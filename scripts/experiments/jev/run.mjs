@@ -154,7 +154,7 @@ function jevProdQuestion(ex) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** fetch with retries on 429 / 5xx / 529 / network errors; returns { res, ms, retries } for the last attempt. */
-async function fetchRetry(url, init, { tries = 4, timeoutMs = 30_000 } = {}) {
+async function fetchRetry(url, init, { tries = 6, timeoutMs = 30_000 } = {}) {
   let last;
   for (let i = 0; i < tries; i++) {
     const t0 = performance.now();
@@ -222,7 +222,7 @@ async function haikuWordCall(p, ex) {
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
       model: app.HAIKU_MODEL,
-      max_tokens: 20,
+      max_tokens: 64,
       thinking: { type: 'disabled' },
       system: `${productionSystem(ex)}\n\nFor this request, give ONLY the verdict, with the verdict tool.`,
       tools: [{ name: 'verdict', description: 'The verdict, one word.', input_schema: { type: 'object', properties: { verdict: { type: 'string', enum: labels } }, required: ['verdict'] } }],
@@ -241,7 +241,8 @@ async function haikuWordCall(p, ex) {
   p.usage.output += json?.usage?.output_tokens ?? 0;
   const tool = (json?.content ?? []).find((b) => b.type === 'tool_use');
   const label = toLabel(ex.kind, tool?.input?.verdict);
-  return label ? { ok: true, label, ms } : { ok: false, error: 'bad_answer', ms };
+  if (label) return { ok: true, label, ms };
+  return { ok: false, error: json?.stop_reason === 'max_tokens' ? 'cut_off' : 'bad_answer', ms };
 }
 
 let geminiModel = null;
@@ -341,7 +342,7 @@ async function claudeAgainCall(p, ex) {
 const ALL = {
   jev: { need: 'TYPESAFE_AI_KEY', call: (p, ex) => jevCall(p, ex, jevShortQuestion(ex)), note: `Jev (${JEV_MODEL}), one Choice question right / close / wrong with condensed definitions; state = the production user turn.` },
   jev_prod: { need: 'TYPESAFE_AI_KEY', call: (p, ex) => jevCall(p, ex, jevProdQuestion(ex)), note: `Jev (${JEV_MODEL}) with the production system prompt as its instructions and the production labels as options (correct / acceptable / almost / wrong; right / needs_work / wrong), mapped to 3. Calibration uses Jev's confidence in the 4-way choice.` },
-  haiku_word: { need: 'ANTHROPIC_API_KEY', call: haikuWordCall, note: 'Claude Haiku (the production check\'s model) with the production system prompt + user turn, forced to a one-word verdict tool (max_tokens 20, thinking off).' },
+  haiku_word: { need: 'ANTHROPIC_API_KEY', call: haikuWordCall, note: 'Claude Haiku (the production check\'s model) with the production system prompt + user turn, forced to a one-word verdict tool (max_tokens 64 — a tool call needs more than 20, thinking off).' },
   gemini_word: { need: 'GEMINI_API_KEY', call: geminiWordCall, note: 'Gemini Flash (the app\'s model list) with the production prompt, a one-word enum answer (text/x.enum), least thinking.' },
   claude_again: { need: 'ANTHROPIC_API_KEY', call: claudeAgainCall, note: 'The production check itself, run again now (worker code bundled: Haiku, Sonnet as the last-attempt fallback, full feedback). Its agreement with the stored verdict is the ceiling — Claude agreeing with itself — and its latency is what a learner waits today (plus the hop to the worker).' },
 };
