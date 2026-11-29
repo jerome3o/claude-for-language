@@ -273,6 +273,12 @@ object AnswerKey {
      * the read card's "Contains the answer" (ui/study Transcription.compare).
      */
     fun answerWithin(transcript: String, correct: String, alternatives: List<String> = emptyList(), notePinyin: String = ""): Within? {
+        answerWithinAsIs(transcript, correct, alternatives, notePinyin)?.let { return it }
+        val e = erhuaFree(transcript, correct, alternatives, notePinyin) ?: return null
+        return if (e.within) answerWithinAsIs(e.transcript, e.correct, e.alternatives, e.notePinyin) else null
+    }
+
+    private fun answerWithinAsIs(transcript: String, correct: String, alternatives: List<String>, notePinyin: String): Within? {
         if (!hasHan(transcript)) return null
         val heardKey = PictureHuntMatch.toSimplified(hanziAnswerKey(transcript))
         for (t in listOf(correct) + alternatives) {
@@ -297,9 +303,36 @@ object AnswerKey {
      * transcript's toned pinyin is the answer's (an alternative's, or the note's written pinyin; a
      * neutral syllable of the answer matches any tone), [Verdict.CONTAINS] when the answer is said
      * inside a longer sentence ([answerWithin]), [Verdict.CLOSE] when only the toneless syllables of
-     * the whole match. Nothing Chinese heard is wrong.
+     * the whole match. Nothing Chinese heard is wrong. An optional erhua 儿 ([Erhua]) apart is still the answer:
+     * the check runs again without them ([Verdict.EQUIVALENT] when only 儿 differs).
      */
     fun checkSpoken(transcript: String, correct: String, alternatives: List<String> = emptyList(), notePinyin: String = ""): Verdict {
+        val v = spokenVerdictAsIs(transcript, correct, alternatives, notePinyin)
+        if (isAccepted(v) && v != Verdict.CONTAINS) return v
+        val e = erhuaFree(transcript, correct, alternatives, notePinyin) ?: return v
+        val w = spokenVerdictAsIs(e.transcript, e.correct, e.alternatives, e.notePinyin, e.within)
+        // Only an optional 儿 apart: the same answer (EQUIVALENT); a homophone / the answer inside a sentence keeps its verdict.
+        if (isAccepted(w) && w != Verdict.CONTAINS) return if (w == Verdict.EXACT || w == Verdict.PUNCTUATION_ONLY) Verdict.EQUIVALENT else w
+        if (isAccepted(v)) return v
+        if (isAccepted(w)) return w
+        return if (w == Verdict.CLOSE) Verdict.CLOSE else v
+    }
+
+    private fun hanCount(s: String): Int = codePoints(hanziAnswerKey(s)).count(::hasHan)
+
+    /** Port of `erhuaFree`: both sides (+ alternatives, the card's pinyin) without the optional erhua 儿; null = none. */
+    private class ErhuaFree(val transcript: String, val correct: String, val alternatives: List<String>, val notePinyin: String, val within: Boolean)
+
+    private fun erhuaFree(transcript: String, correct: String, alternatives: List<String>, notePinyin: String): ErhuaFree? {
+        val t = Erhua.withoutOptional(transcript)
+        val c = Erhua.withoutOptional(correct, notePinyin)
+        val alts = alternatives.map { Erhua.withoutOptional(it) }
+        if (t == transcript && c == correct && alts == alternatives) return null
+        val py = if (notePinyin.isNotEmpty()) Erhua.withoutOptionalPinyin(correct, notePinyin) ?: "" else ""
+        return ErhuaFree(t, c, alts, py, c == correct || hanCount(c) >= 2)
+    }
+
+    private fun spokenVerdictAsIs(transcript: String, correct: String, alternatives: List<String>, notePinyin: String, within: Boolean = true): Verdict {
         val typed = check(transcript, correct, alternatives)
         if (typed != Verdict.WRONG) return typed
         if (!hasHan(transcript)) return Verdict.WRONG
@@ -310,7 +343,7 @@ object AnswerKey {
         if (heard in live) return Verdict.SOUND
         val syllables = spokenSyllables(transcript)
         if (allSyllables(syllables) && soundsLike(syllables.map { it!! }, spokenTargets(correct, alternatives, notePinyin))) return Verdict.SOUND
-        if (answerWithin(transcript, correct, alternatives, notePinyin) != null) return Verdict.CONTAINS
+        if (within && answerWithinAsIs(transcript, correct, alternatives, notePinyin) != null) return Verdict.CONTAINS
         val bare = tonelessPinyin(heard)
         if (live.any { tonelessPinyin(it) == bare }) return Verdict.CLOSE
         return Verdict.WRONG
@@ -326,6 +359,12 @@ object AnswerKey {
      * everything else said — by hanzi (traditional → simplified, the answer key) or by sound. null = not that.
      */
     fun droppedFunctionChar(transcript: String, correct: String): String? {
+        droppedAsIs(transcript, correct)?.let { return it }
+        val e = erhuaFree(transcript, correct, emptyList(), "") ?: return null
+        return droppedAsIs(e.transcript, e.correct)
+    }
+
+    private fun droppedAsIs(transcript: String, correct: String): String? {
         val heardKey = PictureHuntMatch.toSimplified(hanziAnswerKey(transcript))
         val t = codePoints(PictureHuntMatch.toSimplified(hanziAnswerKey(correct)))
         val h = codePoints(heardKey)

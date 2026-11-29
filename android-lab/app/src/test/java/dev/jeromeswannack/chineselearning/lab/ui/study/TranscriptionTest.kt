@@ -49,6 +49,17 @@ class TranscriptionTest {
         assertFalse(Transcription.compare("他很高", "长得").containsExpected)
     }
 
+    /** Jerome, Nov 2026: recognisers drop the erhua 儿 (有点儿 → 有点) — optional both ways (core Erhua); 女儿 keeps it. */
+    @Test fun erhuaIsOptional() {
+        assertTrue(Transcription.compare("我妈妈做的菜有点偏淡", "我妈妈做的菜有点儿偏淡").isMatch)
+        assertTrue(Transcription.compare("我有点儿累", "我有点累").isMatch)
+        assertTrue(Transcription.compare("你去哪", "你去哪儿").isMatch)
+        assertFalse(Transcription.compare("女", "女儿").isMatch)
+        assertFalse(Transcription.compare("子", "儿子").isMatch)
+        assertFalse(Transcription.compare("哪个", "哪儿").containsExpected)
+        assertTrue(Transcription.compare("我们等一会再走", "一会儿").containsExpected)
+    }
+
     /** Jerome, Nov 2026: the recogniser's quote marks (英语很"繁琐") — punctuation of any kind never matters. */
     @Test fun quotesNeverMatter() {
         val card = "我越学中文，越觉得英文很繁琐。"

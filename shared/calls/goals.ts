@@ -20,6 +20,7 @@
  */
 import { digitsToHanzi } from '../text/numberHanzi';
 import { isHanChar } from './gloss';
+import { withoutOptionalErhua } from '../cards/erhua';
 
 /** A structure as the picker sees it (shared/lesson/learnerStructures.ts `LearnerStructure`). */
 export interface GoalStructure {
@@ -210,9 +211,12 @@ export function parseGoalPattern(raw: string): { name: string; fixed: string[] }
 /** Recognisers swap these freely and they never decide a structure: one class each. */
 const FOLD: Record<string, string> = { 得: '的', 地: '的', 她: '他', 它: '他', 嘛: '吗' };
 
-/** The comparable form of a sentence: digits as Chinese, only Chinese characters, homophone particles folded. */
+/**
+ * The comparable form of a sentence: digits as Chinese, only Chinese characters, homophone particles folded, and
+ * no optional erhua 儿 (shared/cards/erhua.ts — the recogniser drops it: 有点儿 ≡ 有点; 女儿 keeps its 儿).
+ */
 export function goalMatchKey(text: string): string {
-  const s = digitsToHanzi(String(text ?? '').normalize('NFKC'));
+  const s = withoutOptionalErhua(digitsToHanzi(String(text ?? '').normalize('NFKC')));
   let out = '';
   for (const ch of Array.from(s)) if (isHanChar(ch)) out += FOLD[ch] ?? ch;
   return out;

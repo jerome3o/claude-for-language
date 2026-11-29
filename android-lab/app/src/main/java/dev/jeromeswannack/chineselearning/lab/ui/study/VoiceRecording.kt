@@ -5,6 +5,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import dev.jeromeswannack.chineselearning.lab.core.AnswerKey
+import dev.jeromeswannack.chineselearning.lab.core.Erhua
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,16 +54,26 @@ object Transcription {
         val eKey = key(expected)
         val tAlt = key(heard.replace("两", "二"))
         val eAlt = key(expected.replace("两", "二"))
-        val exact = tKey == eKey || tAlt == eAlt
+        // The same keys with every optional erhua 儿 out of both sides (core Erhua — recognisers drop it).
+        val heardE = Erhua.withoutOptional(heard)
+        val expectedE = Erhua.withoutOptional(expected)
+        val erhua = heardE != heard || expectedE != expected
+        val tKeyE = if (erhua) key(heardE.replace("两", "二")) else tAlt
+        val eKeyE = if (erhua) key(expectedE.replace("两", "二")) else eAlt
+        val erhuaWithin = expectedE == expected || expectedE.codePoints().filter { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }.count() >= 2
+        val exact = tKey == eKey || tAlt == eAlt || (erhua && eKeyE.isNotEmpty() && tKeyE == eKeyE)
         // A sentence read with one little word swallowed (是 / 的 / 了 …) is the recogniser's, not his.
         val dropped = if (!exact && eKey.isNotEmpty()) AnswerKey.droppedFunctionChar(bareSpokenText(original), expectedHanzi) else null
         val match = exact || dropped != null
         // "Contains the answer": also the typing cards' spoken rule (AnswerKey.answerWithin —
         // the hanzi inside, or a syllable window that sounds like it), as in shared/recordings/transcript.ts.
         val contains = !match && eKey.isNotEmpty() &&
-            (tKey.contains(eKey) || tAlt.contains(eAlt) || AnswerKey.answerWithin(original, expectedHanzi) != null)
+            (tKey.contains(eKey) || tAlt.contains(eAlt) ||
+                (erhua && erhuaWithin && eKeyE.isNotEmpty() && tKeyE.contains(eKeyE)) ||
+                AnswerKey.answerWithin(original, expectedHanzi) != null)
         val tonesOff = !match && !contains && eKey.isNotEmpty() &&
-            (AnswerKey.tonelessPinyin(tKey) == AnswerKey.tonelessPinyin(eKey) || AnswerKey.tonelessPinyin(tAlt) == AnswerKey.tonelessPinyin(eAlt))
+            (AnswerKey.tonelessPinyin(tKey) == AnswerKey.tonelessPinyin(eKey) || AnswerKey.tonelessPinyin(tAlt) == AnswerKey.tonelessPinyin(eAlt) ||
+                (erhua && eKeyE.isNotEmpty() && AnswerKey.tonelessPinyin(tKeyE) == AnswerKey.tonelessPinyin(eKeyE)))
         return TranscriptionComparison(original, pinyin(heardShown), match, contains, tonesOff, dropped)
     }
 }

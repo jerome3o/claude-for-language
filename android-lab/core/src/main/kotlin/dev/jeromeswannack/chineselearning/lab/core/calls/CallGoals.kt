@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.core.calls
 
 import dev.jeromeswannack.chineselearning.lab.core.AnswerKey
+import dev.jeromeswannack.chineselearning.lab.core.Erhua
 import dev.jeromeswannack.chineselearning.lab.core.Js
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -190,9 +191,9 @@ object CallGoals {
 
     private val FOLD = mapOf("得" to "的", "地" to "的", "她" to "他", "它" to "他", "嘛" to "吗")
 
-    /** Port of goalMatchKey(). */
+    /** Port of goalMatchKey(): no optional erhua 儿 either ([Erhua]). */
     fun goalMatchKey(text: String): String {
-        val s = AnswerKey.digitsToHanzi(Normalizer.normalize(text, Normalizer.Form.NFKC))
+        val s = Erhua.withoutOptional(AnswerKey.digitsToHanzi(Normalizer.normalize(text, Normalizer.Form.NFKC)))
         val sb = StringBuilder()
         for (ch in chars(s)) if (CallGloss.isHan(ch)) sb.append(FOLD[ch] ?: ch)
         return sb.toString()

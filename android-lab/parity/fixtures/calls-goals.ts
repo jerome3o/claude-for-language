@@ -110,6 +110,10 @@ const sentences = [
   '他她它嘛吗', '不但便宜而且好吃', '既然你来了，就坐吧', '我们越聊越开心！', 'Hello world', '',
 ];
 const matches = sentences.flatMap((s) => POOL.map(([name, fixed]) => ({ s, name, fixed, key: goalMatchKey(s), m: matchStructure(s, fixed) })));
+// The erhua 儿 is optional (shared/cards/erhua.ts): 有点儿 used as 有点 (the recogniser dropped it) and the reverse; 女儿 keeps it.
+const ERHUA_POOL: Array<[string, string[]]> = [['有点儿 + adj', ['有点儿']], ['一会儿', ['一会儿']], ['有点 + adj', ['有点']], ['女儿…', ['女儿']]];
+const ERHUA_SENTENCES = ['我妈妈做的菜有点偏淡', '我妈妈做的菜有点儿偏淡', '我们等一会再走吧', '我女在这儿等你', '我女儿在这等你'];
+matches.push(...ERHUA_SENTENCES.flatMap((s) => ERHUA_POOL.map(([name, fixed]) => ({ s, name, fixed, key: goalMatchKey(s), m: matchStructure(s, fixed) }))));
 
 // ---- seeded runs through the room's reducer
 const people = [{ userId: 'tut', name: 'Minghui Li' }, { userId: 'stu', name: 'Jerome Swannack' }];
