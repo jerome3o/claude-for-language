@@ -57,7 +57,7 @@ export interface ResumeExtras {
   /** The read card's "You said" for `recording` (not transcribed again on the way back). */
   transcription?: TranscriptionComparison | null;
   /** A typing card's answer as spoken (checked in spoken mode while the answer is still exactly it). */
-  spoken?: { text: string; reviewed: boolean } | null;
+  spoken?: { text: string; reviewed: boolean; /** The English example he picked to say ("Or say a sentence"). */ example?: string | null } | null;
   /** "🎤 Say it" practice: the last transcript (shown as "You said" only). */
   practiceSaid?: string | null;
 }

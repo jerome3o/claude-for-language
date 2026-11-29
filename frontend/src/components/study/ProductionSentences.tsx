@@ -1,0 +1,151 @@
+/**
+ * "Or say a sentence" on the English → 汉字 card (meaning_to_hanzi; docs/STUDY_SESSION.md "Say the answer" → "Or say a
+ * sentence"; rules shared/study/productionSentence.ts, Lab ui/study/ProductionSentenceUi.kt).
+ *
+ * Question side — under the English meaning, a compact list of ≤ 2 of the note's example sentences IN ENGLISH (never
+ * their Chinese / pinyin before the answer):
+ *
+ *     Or say a sentence:
+ *     ( I'm going to the bank to get money. )  ( Let's go to the bank. )
+ *
+ * A tap picks one (highlighted; "Say this in Chinese:"), and the 🎤 then records his Chinese for it; a second tap
+ * clears it. Not picking = as before (the word, or a sentence of his own).
+ *
+ * Answer side — a spoken answer that used the word in a sentence (`isProductionSentenceAttempt`) counts as right
+ * ("✓ Used in a sentence" on the You said row, YouSaidRow `sentence`), and under it: the example he translated
+ * ("The example: … ▶", to compare) and Jev's instant read of his sentence (InstantFeedbackLine — chips that open a
+ * reason on tap, ✓ Natural + 💬 Coach, or the flags + ✨ Say it better + Open in Coach). Practice only: no review
+ * event, the rating is never blocked; offline → the word match only.
+ */
+import { useMemo } from 'react';
+import {
+  PRODUCTION_EXAMPLE_LABEL, PRODUCTION_SENTENCE_CHOSEN, PRODUCTION_SENTENCE_PROMPT, productionExamples, productionSentenceApplies,
+  productionSentenceFixTask, productionSentenceRequest, type ProductionExample,
+} from '@shared/study/productionSentence';
+import { isCardSentenceKey } from '@shared/study/cardSentence';
+import { sentenceHistoryKey, type SentenceStats } from '@shared/study/sentenceHistory';
+import type { Note } from '../../types';
+import { useRoundSentences } from './SentenceRound';
+import { InstantFeedbackLine, useInstantFeedback } from '../instantFeedback/InstantFeedbackLine';
+import type { InstantRequest } from '../../api/instantFeedback';
+import { track } from '../../services/analytics';
+import './ProductionSentences.css';
+
+/** An offered example and its clip (▶ on the answer side). */
+export type ProductionExampleWithAudio = ProductionExample & { audio_url: string | null };
+
+/** The examples this card offers (device data: the note's sentence rows + their cached English; [] while loading). */
+export function useProductionExamples(
+  note: Note,
+  cardType: string,
+  stats: ReadonlyMap<string, SentenceStats> | null,
+): ProductionExampleWithAudio[] {
+  const applies = productionSentenceApplies(cardType, note.hanzi);
+  // The card's own sentence may lack its English (MCP-added / older notes): fetched once when online, cached on the row.
+  const rows = useRoundSentences(note, applies, { fetchMissingEnglish: true });
+  return useMemo(() => {
+    if (!applies || !rows) return [];
+    let alternatives: string[] = [];
+    try { alternatives = note.alternatives ? (JSON.parse(note.alternatives) as string[]) : []; } catch { alternatives = []; }
+    const hiddenKeys = rows.filter((r) => !!stats?.get(sentenceHistoryKey(r.key))?.hidden).map((r) => r.key);
+    const audio = new Map(rows.map((r) => [r.key, r.audio_url]));
+    return productionExamples({
+      cardType,
+      word: note.hanzi,
+      alternatives,
+      rows: rows.map((r) => ({ key: r.key, hanzi: r.hanzi, translation: r.translation, pinyin: r.pinyin, focus: r.focus ?? null, fromCard: isCardSentenceKey(r.key) })),
+      hiddenKeys,
+    }).map((e) => ({ ...e, audio_url: audio.get(e.key) ?? null }));
+  }, [applies, rows, stats, cardType, note.hanzi, note.alternatives]);
+}
+
+/** The question side's list: tap to pick (and tap again to clear). */
+export function ProductionSentencePicker({ examples, chosenKey, onPick, where }: {
+  examples: ProductionExample[];
+  chosenKey: string | null;
+  onPick: (key: string | null) => void;
+  where?: string;
+}) {
+  if (examples.length === 0) return null;
+  const chosen = examples.find((e) => e.key === chosenKey) ?? null;
+  return (
+    <div className="production-sentences" data-testid="production-sentences" data-chosen={chosen ? chosen.key : ''}>
+      <div className="production-sentences-label" id="production-sentences-label">{chosen ? PRODUCTION_SENTENCE_CHOSEN : PRODUCTION_SENTENCE_PROMPT}</div>
+      <div className="production-sentences-list" role="group" aria-labelledby="production-sentences-label">
+        {examples.map((e, i) => {
+          const on = e.key === chosenKey;
+          return (
+            <button
+              key={e.key}
+              type="button"
+              className={`production-sentence${on ? ' production-sentence--on' : ''}`}
+              aria-pressed={on}
+              data-testid={`production-sentence-${i}`}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                const next = on ? null : e.key;
+                track('study.production_sentence_pick', { action: next ? 'select' : 'clear', index: i, source: e.fromCard ? 'card' : 'set', offered: examples.length, ...(where ? { where } : {}) });
+                onPick(next);
+              }}
+            >
+              {on && <span className="production-sentence-tick" aria-hidden="true">✓</span>}
+              <span lang="en">{e.english}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The answer side under "You said": the example to compare (when one was picked) + the instant read of his sentence. */
+export function ProductionSentenceResult({ word, english, sentence, example, online, onCoach, onPlayExample, where }: {
+  word: string;
+  english: string;
+  /** His sentence (the transcript, tidied). */
+  sentence: string;
+  /** The English example he picked (null = a sentence of his own). */
+  example: ProductionExampleWithAudio | null;
+  online: boolean;
+  onCoach: (sentence: string) => void;
+  onPlayExample: (example: ProductionExampleWithAudio) => void;
+  where?: string;
+}) {
+  const request = useMemo<InstantRequest>(
+    () => productionSentenceRequest({ word, english, answer: sentence, example }),
+    [word, english, sentence, example],
+  );
+  const instant = useInstantFeedback(request, online);
+  const task = productionSentenceFixTask(word, english, example);
+  return (
+    <div className="production-result" data-testid="production-result" data-surface={request.surface}>
+      {example && (
+        <div className="production-example" data-testid="production-example">
+          <span className="production-example-label">{PRODUCTION_EXAMPLE_LABEL}:</span>{' '}
+          <span className="production-example-hanzi" lang="zh-CN" data-testid="production-example-hanzi">{example.hanzi}</span>
+          <button
+            type="button"
+            className="production-example-play"
+            aria-label="Play the example"
+            data-testid="production-example-play"
+            onClick={(e) => { e.stopPropagation(); onPlayExample(example); }}
+          >
+            ▶
+          </button>
+          {example.pinyin && <div className="production-example-pinyin">{example.pinyin}</div>}
+        </div>
+      )}
+      <InstantFeedbackLine
+        surface={request.surface}
+        state={instant}
+        sentence={sentence}
+        fix={{ words: [word], task, input: 'spoken' }}
+        onCoach={onCoach}
+        allowFinal
+        online={online}
+        where={where ?? 'session'}
+        reasonRequest={request}
+      />
+    </div>
+  );
+}

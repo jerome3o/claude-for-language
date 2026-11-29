@@ -184,6 +184,19 @@ describe('YouSaidRow', () => {
     expect(marks(el)).toEqual(['他:plain', '长:right', '得:right', '很:plain', '好:plain']);
   });
 
+  it('the word used in a sentence on an English → 汉字 card (`sentence`): ✓ Used in a sentence, all in ink, no ✎', () => {
+    const el = render(<YouSaidRow transcript="你需要请假" correct="请假" verdict="contains" onCoach={() => {}} sentence />);
+    expect(q(el, 'spoken-result')!.dataset.state).toBe('sentence');
+    expect(chip(el).textContent).toBe('Used in a sentence');
+    expect(chip(el).dataset.icon).toBe('check');
+    expect(marks(el)).toEqual(['你:right', '需:right', '要:right', '请:right', '假:right']);
+    expect(q(el, 'you-said-coach')).toBeNull();
+    expect(q(el, 'spoken-result-label')!.textContent).toContain('Used in a sentence.');
+    // Not a contains verdict: `sentence` changes nothing.
+    const wrong = render(<YouSaidRow transcript="我去商店" correct="请假" verdict="wrong" sentence />);
+    expect(wrong.querySelectorAll('[data-testid="spoken-result"]')[0]!.getAttribute('data-state')).toBe('wrong');
+  });
+
   it('the visible parts are hidden from screen readers; the label says it all', () => {
     const el = render(<YouSaidRow transcript="猫" correct="狼" verdict="wrong" />);
     expect(el.querySelector('.spoken-result-said')!.getAttribute('aria-hidden')).toBe('true');

@@ -13,11 +13,12 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import {
-  INSTANT_COACH_LABEL, INSTANT_COACH_PILL_LABEL, INSTANT_SAY_BETTER_LABEL, instantFixProblem, instantView,
-  type InstantResult, type InstantSurface,
+  INSTANT_COACH_LABEL, INSTANT_COACH_PILL_LABEL, INSTANT_SAY_BETTER_LABEL, PILL_REASON_FAILED, PILL_REASON_LOADING, PILL_REASON_OFFLINE,
+  instantFixProblem, instantView,
+  type InstantResult, type InstantSurface, type PillId, type PillReview,
 } from '@shared/instant-feedback';
 import type { SentenceFix } from '@shared/lesson/sentenceCheck';
-import { getInstantFeedback, instantKey, type InstantRequest, type InstantResponse } from '../../api/instantFeedback';
+import { explainPill, getInstantFeedback, instantKey, PillReasonUnavailable, type InstantRequest, type InstantResponse } from '../../api/instantFeedback';
 import { fixMadeSentence } from '../../api/lessonPractice';
 import { PractiseSentence } from '../coach/PractiseSentence';
 import { track } from '../../services/analytics';
@@ -48,6 +49,49 @@ export function useInstantFeedback(request: InstantRequest | null, enabled = tru
   return state.key === key ? state.value : { status: 'loading' };
 }
 
+/** A tapped pill's reason, inline under the pills (loading → the reason, or why there is none). */
+export type PillReasonState = { pill: PillId; status: 'loading' | 'done' | 'offline' | 'failed'; text?: string };
+
+/**
+ * Tap a pill → its 1–2 line reason, specific to HIS answer (`POST /api/instant-feedback/explain`; docs/INSTANT_FEEDBACK.md
+ * "Pills Claude sees"); a second tap on the same pill closes it. Shared by the kept pill row and the instant line.
+ */
+export function usePillReason(request: InstantRequest | null, where?: string) {
+  const [reason, setReason] = useState<PillReasonState | null>(null);
+  const tap = (pill: PillId, state: string, review: PillReview | null = null) => {
+    if (!request) return;
+    if (reason?.pill === pill) { setReason(null); return; }
+    track('feedback.pill_tap', { surface: request.surface, pill, state, ...(where ? { where } : {}) });
+    setReason({ pill, status: 'loading' });
+    const began = Date.now();
+    explainPill(request, pill, review).then(
+      (r) => {
+        setReason((cur) => (cur?.pill === pill ? { pill, status: 'done', text: r.reason } : cur));
+        track('feedback.pill_reason', { surface: request.surface, pill, result: 'shown', cached: r.cached, ms: Date.now() - began, ...(where ? { where } : {}) });
+      },
+      (e) => {
+        const offline = e instanceof PillReasonUnavailable && e.offline;
+        setReason((cur) => (cur?.pill === pill ? { pill, status: offline ? 'offline' : 'failed' } : cur));
+        track('feedback.pill_reason', { surface: request.surface, pill, result: offline ? 'offline' : 'failed', cached: false, ms: Date.now() - began, ...(where ? { where } : {}) });
+      },
+    );
+  };
+  return { reason, tap };
+}
+
+/** The reason line under the pills. */
+export function PillReasonLine({ reason }: { reason: PillReasonState | null }) {
+  if (!reason) return null;
+  return (
+    <div className="instant-pill-reason" role="status" data-testid="instant-pill-reason" data-state={reason.status}>
+      {reason.status === 'loading' && <><span className="instant-dots" aria-hidden="true"><span /><span /><span /></span> {PILL_REASON_LOADING}</>}
+      {reason.status === 'done' && reason.text}
+      {reason.status === 'offline' && PILL_REASON_OFFLINE}
+      {reason.status === 'failed' && PILL_REASON_FAILED}
+    </div>
+  );
+}
+
 export interface InstantFeedbackLineProps {
   surface: InstantSurface;
   state: InstantState;
@@ -63,6 +107,11 @@ export interface InstantFeedbackLineProps {
   allowFinal?: boolean;
   where?: string;
   online?: boolean;
+  /**
+   * The request the read was made for: each chip becomes a button that opens its 1–2 line reason (the kept pills'
+   * `POST /api/instant-feedback/explain`). Omitted = plain chips (the read card).
+   */
+  reasonRequest?: InstantRequest | null;
 }
 
 function chipGlyph(tone: 'good' | 'flag' | 'neutral'): string {
@@ -70,8 +119,9 @@ function chipGlyph(tone: 'good' | 'flag' | 'neutral'): string {
 }
 
 export function InstantFeedbackLine({
-  surface, state, sentence, fix, onCoach, claudeChecking = false, allowFinal = false, where, online = true,
+  surface, state, sentence, fix, onCoach, claudeChecking = false, allowFinal = false, where, online = true, reasonRequest = null,
 }: InstantFeedbackLineProps) {
+  const pillReason = usePillReason(reasonRequest, where);
   const result: InstantResult | null = state.status === 'done' ? state.response.result : null;
   const view = instantView(result, { claudeChecking, allowFinal });
   const [fixState, setFixState] = useState<{ for: string; status: 'loading' | 'done' | 'failed'; fix?: SentenceFix } | null>(null);
@@ -124,12 +174,25 @@ export function InstantFeedbackLine({
     <div className="instant-line" data-testid="instant-feedback" data-route={outcome} data-final={view.final ? 'true' : 'false'}>
       <div className="instant-row">
         <span className="instant-chips" aria-label={view.label}>
-          {view.chips.map((c) => (
+          {view.chips.map((c) => (reasonRequest && !claudeChecking ? (
+            <button
+              key={c.id}
+              type="button"
+              className={`instant-chip instant-chip--${c.tone} instant-pill${pillReason.reason?.pill === c.id ? ' instant-pill--open' : ''}`}
+              data-testid={`instant-chip-${c.id}`}
+              aria-expanded={pillReason.reason?.pill === c.id}
+              onClick={(e) => { e.stopPropagation(); pillReason.tap(c.id, 'plain'); }}
+            >
+              {chipGlyph(c.tone) && <span className="instant-chip-icon" aria-hidden="true">{chipGlyph(c.tone)}</span>}
+              <span className="instant-pill-label">{c.label}</span>
+              <span className="instant-pill-caret" aria-hidden="true">▸</span>
+            </button>
+          ) : (
             <span key={c.id} className={`instant-chip instant-chip--${c.tone}`} data-testid={`instant-chip-${c.id}`}>
               {chipGlyph(c.tone) && <span className="instant-chip-icon" aria-hidden="true">{chipGlyph(c.tone)}</span>}
               {c.label}
             </span>
-          ))}
+          )))}
         </span>
         {view.coach === 'quiet' && onCoach && (
           <button type="button" className="instant-chip instant-chip--neutral instant-coach-pill" data-testid="instant-coach-pill" onClick={(e) => { e.stopPropagation(); coach(true); }}>
@@ -137,6 +200,7 @@ export function InstantFeedbackLine({
           </button>
         )}
       </div>
+      <PillReasonLine reason={pillReason.reason} />
       {(showImprove || showCoach) && (
         <div className="instant-actions">
           {showImprove && (

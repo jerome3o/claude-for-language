@@ -28,8 +28,9 @@ and a poor **grader**, and this tooling is built on exactly that:
 | Web | `frontend/src/api/instantFeedback.ts`, `components/instantFeedback/InstantFeedbackLine.tsx` | `getInstantFeedback` (never throws, 4 s client timeout, one request per distinct answer a session), `useInstantFeedback(request)`, `InstantFeedbackLine` (chips, ✨ Say it better → `/api/lessons/sentence-fix` → the rewrite + why + ▶ / 🎤 Say it, Open in Coach). |
 | Lab | `data/api/InstantFeedbackApi.kt`, `ui/study/InstantFeedbackViews.kt` | `InstantFeedbackCache.get` (same contract), `InstantSentenceLine`, `InstantLineContent` (stateless, screenshots). |
 
-Surfaces (the `surface` field): `read_sentence` (a read card's word used in a sentence), `sentence_making`, `translate`,
-`oral`. Each surface's context is the experiment's (translate) or written the same way.
+Surfaces (the `surface` field): `read_sentence` (a word card's word used in a sentence of his own — the read card, and the
+English → 汉字 card when no example was picked), `sentence_making`, `translate` (also the English → 汉字 card's picked
+English example), `oral`. Each surface's context is the experiment's (translate) or written the same way.
 
 ### The E2E stand-in
 
@@ -82,6 +83,22 @@ and get immediate feedback — could I have said it better? is there a more idio
   Tests: `shared/instant-feedback/instant.test.ts`, `worker/src/services/__tests__/instant-feedback.test.ts`,
   `InstantFeedbackLine.test.tsx`, E2E `e2e/tests/read-card-sentence.spec.ts`, Lab `InstantFeedbackParityTest`,
   `InstantFeedbackScreenshots`.
+
+### English → 汉字 cards: say a sentence (`read_sentence` / `translate`)
+
+Jerome (Nov 2026): "On the English → 汉字 cards, show some of the example sentences in English and let me record THAT
+instead … if it includes the word, it's okay. If it's unnatural, give me a pointer to why / what's better." Full rules in
+docs/STUDY_SESSION.md "Say the answer" → "Or say a sentence" (`shared/study/productionSentence.ts`, Lab core
+`ProductionSentence.kt`, parity-tested).
+
+- The question offers ≤ 2 of the note's examples in English; a picked one is what the 🎤 records.
+- A spoken answer holding the word in a sentence (`contains` + ≥ 2 more characters) is right: "✓ Used in a sentence".
+- The instant read, practice only, with no Claude grade behind it (`allowFinal`): a picked example → `translate` (its
+  English, its Chinese as the model answer, the word as the focus) + "The example: … ▶" to compare; his own sentence →
+  `read_sentence` (the read card's request). ✓ Natural + 💬 Coach / the flags + ✨ Say it better + Open in Coach, as on
+  the read card — and each chip opens its reason on a tap (the kept pills' `POST /api/instant-feedback/explain`).
+- Web `components/study/ProductionSentences.tsx` (`InstantFeedbackLine reasonRequest`), Lab `ui/study/ProductionSentenceUi.kt`
+  (`InstantSentenceLine request / tappableChips`). E2E `production-card-sentence.spec.ts`.
 
 ### Rollout: instant read while Claude checks (`translate`, `oral`, `sentence_making`)
 
@@ -160,7 +177,8 @@ pills stay, Claude reads them, and either can correct the other — by one docum
 | Read card (中文 → meaning), the 🎤 take — word only | StudyPage `YouSaid` / CardStage `YouSaidBox` | Device: `compareTranscription` (by sound, punctuation ignored, one swallowed 是/的/了 forgiven, tones off = ≈) | instant | No — deterministic and right. |
 | Read card, **the word used in a sentence** | same | Device: contains the word → match (was "≈ Contains the answer") | instant | **Yes (PR 1)**: `read_sentence` instant read, ✓ Natural may stand (practice, a wrong ✓ is cheap), flags → ✨ Say it better / Coach. |
 | Read card, take the device can't accept (✗) | same | Claude read-aloud check (`/api/lessons/answer-check`, `read_aloud`) | ~1.8 s | No — the question is "did he READ these characters" (a same-meaning word = ≈); the rubric judges a sentence of his own, not a reading. |
-| Typing cards: "Say the answer" (🎤), Say it again, 🎤 Say it practice | `useSpokenAnswer` / StudyViewModel | Device: `checkSpokenAnswer` (homophones by sound, contains, tones off) | instant | No — deterministic, exact. |
+| Typing cards: "Say the answer" (🎤), Say it again, 🎤 Say it practice | `useSpokenAnswer` / StudyViewModel | Device: `checkSpokenAnswer` (homophones by sound, contains, tones off) | instant | No for the word itself — deterministic, exact. |
+| English → 汉字 card, **the word said in a sentence** (an English example picked, or his own) | same | Device: contains the word → right ("✓ Used in a sentence") | instant | **Yes**: `translate` (a picked example) / `read_sentence` (his own) instant read, ✓ Natural may stand, flags → ✨ Say it better / Coach, chips tap for a reason. |
 | Typing card sentence answer the device doesn't accept (Hard mode's question) | `useSentenceQuestionCheck` / Lab | Claude answer check (translate) | ~1.8 s | Not yet — it would fit (`translate`, chips while checking), but Hard mode's question card is a gate with its own "Checking…" layout; left for a follow-up rather than squeezing chips into it. |
 | Homework pass word | StudyPage `pass` / StudyRoute pass | Same as the study card (device, read-take check) | as above | Inherits the read card's sentence read (PR 1). |
 | Sentence round (between question and answer) | `SentenceRound`, `SentenceListenExercise` / Lab | Device first; translate / listen answers the device doesn't accept → Claude answer check | ~1.8 s | Not yet — the round's exercises have a compact one-line result; candidate for the chips-while-checking line. |

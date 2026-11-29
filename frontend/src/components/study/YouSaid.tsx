@@ -285,6 +285,12 @@ export interface YouSaidRowProps {
    * its pinyin when it sounded different; a plain match is just "You said ✓ Match" on one line.
    */
   compact?: { transcript: boolean; pinyin: boolean };
+  /**
+   * The word used in a sentence of his own on a meaning → hanzi card (shared/study/productionSentence.ts
+   * `isProductionSentenceAttempt`): green "✓ Used in a sentence" (the read card's words) instead of "≈ Contains the
+   * answer", his sentence in ink, no ✎ (the instant line under the row carries the Coach).
+   */
+  sentence?: boolean;
   testId?: string;
 }
 
@@ -301,8 +307,13 @@ export interface YouSaidRowProps {
  * has its own icon and words; a screen reader hears the whole row as one sentence
  * (`spokenResultLabel`). Lab: `SpokenResultRow` in ui/study/YouSaidBox.kt.
  */
-export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, testId = 'spoken-result' }: YouSaidRowProps) {
-  const r = spokenResult(transcript, correct, verdict);
+export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, testId = 'spoken-result' }: YouSaidRowProps) {
+  const base = spokenResult(transcript, correct, verdict);
+  // A sentence with the word: a match in its own words — every character in ink, no ✎ (the instant line has the Coach).
+  const r = sentence && base.state === 'contains'
+    ? { ...base, chip: INSTANT_USED_IN_SENTENCE, icon: 'check' as const, coach: false, chars: base.chars.map((c) => (c.mark === 'plain' && /[\p{L}\p{Nd}]/u.test(c.char) ? { ...c, mark: 'right' as const } : c)) }
+    : base;
+  const stateClass = r !== base ? 'sentence' : r.state;
   // His words' pinyin, joined by word (card standard), from the device — the same line as everywhere (devicePinyinLine).
   const fullPinyin = tidyPinyin(spokenPinyinLine(transcript));
   // Close / didn't match: the row is the slim diff — its pinyin marks his wrong syllables like the characters.
@@ -313,9 +324,9 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
   const coach = r.coach ? onCoach : undefined;
   return (
     <div
-      className={`spoken-result spoken-result--${r.state}${compact ? ' spoken-result--compact' : ''}`}
+      className={`spoken-result spoken-result--${stateClass}${compact ? ' spoken-result--compact' : ''}`}
       data-testid={testId}
-      data-state={r.state}
+      data-state={stateClass}
       data-verdict={verdict}
       data-compact={compact ? (showHanzi ? 'transcript' : 'chip') : undefined}
     >
@@ -324,7 +335,7 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
         ? <RoundButton icon={ICON.play} label={YOU_SAID_PLAY_LABEL} onClick={onPlay} testId="you-said-play" />
         : coach && <span className="spoken-result-side" aria-hidden="true" />}
       <div className="spoken-result-body">
-        <span className="spoken-result-sr" data-testid="spoken-result-label">{spokenResultLabel(r, correct, fullPinyin)}</span>
+        <span className="spoken-result-sr" data-testid="spoken-result-label">{r !== base ? `You said ${transcript.trim()}${fullPinyin ? ` (${fullPinyin})` : ''}. ${INSTANT_USED_IN_SENTENCE}.` : spokenResultLabel(r, correct, fullPinyin)}</span>
         <span className="spoken-result-said" aria-hidden="true">
           <span className="spoken-result-label">You said</span>
           {showHanzi && (

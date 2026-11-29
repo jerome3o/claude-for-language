@@ -3678,6 +3678,48 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   (↻ circle on the left, the whole box is the button — also the say-it flow's retry) are the same shell
   with the same minimum height (88 px), so the result replaces them without a jump. Tests: unit
   `answer.test.ts`, `useTranscription.test.ts`; Lab `TranscriptionTest`, `YouSaidBoxUiTest`.
+- **Or say a sentence** (the English → 汉字 card, Nov 2026; Jerome: "On the English → 汉字 cards, show some of the
+  example sentences in English and let me record THAT instead (say the sentence in Chinese). On the answer side, if I
+  recorded a sentence, figure out if it was natural, and whether it includes the word I was meant to use. If it includes
+  the word, it's okay. If it's unnatural, give me a pointer to why / what's better."). Rules: `shared/study/productionSentence.ts`
+  (Lab core `ProductionSentence.kt`, parity-tested by `parity/fixtures/production-sentence.ts` → `ProductionSentenceParityTest`).
+  - **Question side** of a meaning → hanzi card of a WORD (`noteKind` word), study session and homework pass alike: under
+    the English meaning, "Or say a sentence:" and ≤ 2 of the note's example sentences **in English only** — never their
+    Chinese or pinyin before the answer (`productionExamples`): the card's own sentence first, then the set in its order
+    (easiest first), each with an English line (the row's own or its cached translation; a card sentence without one is
+    translated once when online, like the Sentence round's), whose Chinese holds the word (or a listed alternative) and
+    is longer than it, not hidden by him, not contrived (written around a look-alike), the same English / Chinese once,
+    English ≤ 100 characters. A tap picks one — outlined in the accent with a ✓, the label "Say this in Chinese:" — and the
+    🎤 then records his Chinese for it; a second tap clears it. Not picking = as before (the word, or any sentence of his
+    own). Shown while the 🎤 can be used (online), never under the multiple-choice grid or Hard mode's check; hidden when
+    the note has no usable English example. Pill buttons ≥ 44 px, compact (a label line + one or two pills) so the card
+    still fits a folded Pixel Fold. Device data only (the note's sentence rows in IndexedDB / Room).
+  - **Detection** (`isProductionSentenceAttempt`): the spoken answer's check says `contains` — the word inside it, by hanzi or
+    by sound, the erhua 儿 optional (`checkSpokenAnswer` → `spokenAnswerWithin`) — and it has at least 2 more Chinese
+    characters than the word (the read card's `SENTENCE_ATTEMPT_EXTRA_CHARS`). Then it is RIGHT: the "You said" row says
+    green **"✓ Used in a sentence"** (the read card's words; his sentence in ink, no ✎) instead of "≈ Contains the answer" —
+    `contains` was already an accepted verdict, so Good / Easy, Hard mode and the homework pass's Got it suggestion follow
+    unchanged. A take without the word is judged as before (✕ Didn't match / ≈ Close). Jerome's case: "to ask for time
+    off", no example tapped, 你需要请假 for 请假 → ✓ Used in a sentence + the read of his own sentence.
+  - **Answer side** under the row: the example he translated, "The example: 我去银行取钱。 ▶" (+ its pinyin; ▶ plays its
+    clip) to compare, then Jev's instant read of his sentence (docs/INSTANT_FEEDBACK.md; `productionSentenceRequest`): a
+    picked example → surface `translate` (its English as `prompt_en`, its Chinese as the model answer, the word + meaning as
+    the focus); his own sentence → `read_sentence` (the word + its meaning — the read card's very request, so a cached read
+    is shared). Clean → "✓ Natural" + the 💬 Coach pill; flagged → the flags + **✨ Say it better** (the sentence-fix path,
+    told "Say “<English>” in Chinese, using 银行." or the read card's task; his sentence minimally rewritten + one line why,
+    ▶ + 🎤 Say it) + Open in Coach. Each chip is a button that opens its 1–2 line reason (`POST /api/instant-feedback/explain`,
+    the kept pills' reason; web `usePillReason`, Lab `InstantSentenceLine tappableChips`). Practice only: no extra review
+    event, the rating is never blocked; offline → just the word match.
+  - Analytics `study.production_sentence_pick { action: select | clear, index, source: card | set, offered, where }`,
+    `study.production_sentence_said { chosen, result: sentence | word | missed, where }` (+ the instant line's
+    `feedback.instant_*` / `feedback.pill_*`).
+  - Web `components/study/ProductionSentences.tsx` (`useProductionExamples`, `ProductionSentencePicker`,
+    `ProductionSentenceResult`), `YouSaidRow sentence`, `pages/StudyPage.tsx` (`renderFront`, `spokenBack`); the picked
+    example rides in the card's resume extras (`spoken.example`). Lab `ui/study/ProductionSentenceUi.kt`, `CardStage.kt`
+    (`CardFront` examples, `CardBack` `productionExample`), `YouSaidBox.kt` (`SpokenResultRow sentence`). Tests: unit
+    `shared/study/productionSentence.test.ts`, E2E `production-card-sentence.spec.ts`, Lab `ProductionSentenceParityTest`,
+    `ProductionSentenceScreenshots` (Roborazzi `study-production-01…08` + tag assertions). Screenshots
+    `docs/pr-screenshots/production-card-sentences/`.
 - **Use the word in a sentence** (Nov 2026; Jerome: "when I see a Chinese word I want to be able to use it in a
   SENTENCE instead of just saying the word, and get immediate feedback"; docs/INSTANT_FEEDBACK.md). On a read card of a
   WORD (`noteKind` word: 1–4 characters, no sentence punctuation), a take that contains the word (by hanzi or sound —
