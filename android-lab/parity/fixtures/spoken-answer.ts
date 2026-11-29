@@ -31,6 +31,7 @@ import {
 } from '../../../shared/cards/answer';
 import { spokenResult, spokenResultLabel } from '../../../shared/cards/spoken-result';
 import { practiseSentence } from '../../../shared/coach/practise';
+import { erhuaPinyinSignals, optionalErhuaMask, withoutOptionalErhua, withoutOptionalErhuaPinyin } from '../../../shared/cards/erhua';
 
 const OUT = process.argv[2];
 if (!OUT) throw new Error('usage: spoken-answer <out-dir>');
@@ -111,6 +112,27 @@ TABLE.push(
   { transcript: '好', correct: '好的', alternatives: [], note_pinyin: '' },
   { transcript: '我去银行', correct: '我去了银行', alternatives: ['我去过银行'], note_pinyin: '' },
 );
+// The erhua 儿 is optional when spoken (shared/cards/erhua.ts): Jerome's take (the recogniser dropped the 儿), both
+// directions, the card's pinyin deciding (yǒudiǎnr / pinyin-pro's "yǒu diǎn er" / a toned ér), the dictionary's
+// full-syllable 儿 (女儿, 儿子, 婴儿, 孤儿, 儿童) staying required, 哪儿 ≡ 哪 but never 哪里 or 哪个, a homophone /
+// tones off / a sentence around it on top, a dropped 的 and a dropped 儿 together, traditional 兒.
+const ERHUA: [string, string, string][] = [
+  ['我妈妈做的菜有点偏淡', '我妈妈做的菜有点儿偏淡', ''],
+  ['我妈妈做的菜有点偏淡。', '我妈妈做的菜有点儿偏淡。', 'Wǒ māma zuò de cài yǒudiǎnr piāndàn.'],
+  ['我妈妈做的菜有点偏淡', '我妈妈做的菜有点儿偏淡', 'wǒ mā ma zuò de cài yǒu diǎn er piān dàn'],
+  ['我妈妈做的菜有点儿偏淡', '我妈妈做的菜有点偏淡', ''],
+  ['我妈妈做菜有点偏淡', '我妈妈做的菜有点儿偏淡', ''],
+  ['有点', '有点儿', ''], ['有点儿', '有点', ''], ['有点', '有点儿', 'yǒudiǎnr'], ['有电', '有点儿', ''], ['油点', '有点儿', 'yǒu diǎnr'],
+  ['一会', '一会儿', 'yíhuìr'], ['一会儿', '一会', ''], ['我等一会再走', '一会儿', ''], ['一点', '一点儿', ''], ['一块', '一块儿', ''],
+  ['哪', '哪儿', ''], ['哪儿', '哪', ''], ['哪里', '哪儿', ''], ['哪个', '哪儿', ''], ['你去哪', '你去哪儿', ''], ['你去哪里', '你去哪儿', ''],
+  ['这', '这儿', 'zhèr'], ['我在这等你', '我在这儿等你', ''], ['那', '那儿', ''], ['他在玩', '他在玩儿', ''], ['好好学习', '好好儿学习', ''],
+  ['慢慢说', '慢慢儿说', ''], ['小孩', '小孩儿', ''], ['小孩儿', '小孩', ''], ['花', '花儿', ''], ['门口', '门口儿', ''],
+  ['女', '女儿', ''], ['女', '女儿', "nǚ'ér"], ['女', '女儿', 'nǚ er'], ['旅', '女儿', ''], ['女儿', '女', ''], ['子', '儿子', ''],
+  ['儿子', '子', ''], ['我的子很高', '我的儿子很高', ''], ['婴', '婴儿', ''], ['孤', '孤儿', ''], ['童', '儿童', ''], ['弃', '弃儿', "qì'ér"],
+  ['弃', '弃儿', ''], ['孙女', '孙女儿', ''], ['我的女在这', '我的女儿在这儿', ''], ['我的女儿在这', '我的女儿在这儿', "wǒ de nǚ'ér zài zhèr"],
+  ['我的女儿在這', '我的女兒在這兒', ''], ['儿', '儿', ''], ['', '儿', ''], ['他是我儿', '他是我儿子', ''],
+];
+for (const [transcript, correct, note_pinyin] of ERHUA) TABLE.push({ transcript, correct, alternatives: [], note_pinyin });
 
 // A pool of common characters, grouped by toned and toneless pinyin.
 const POOL = Array.from(new Set(Array.from(
@@ -238,4 +260,22 @@ const TIDY: [string, string][] = [
   ['他说“好”。', '他说“好”。'], ['hěn “ fán suǒ ” le', '很繁琐了'], ['‘好’', '好'], ['a’b \'c\' d', '好'],
 ];
 const tidy = TIDY.map(([transcript, correct]) => ({ transcript, correct, tidy: tidySpokenTranscript(transcript, correct) }));
-writeFileSync(join(OUT, 'spoken-answer.json'), JSON.stringify({ cases: out, notes, counts, tidy, results_by_verdict: resultsByVerdict }));
+// The optional-erhua rule itself (shared/cards/erhua.ts → core Erhua): which 儿 may go, the text and pinyin without them,
+// what the pinyin says per 儿.
+const ERHUA_TEXTS: [string, string][] = [
+  ...ERHUA.map(([, correct, py]): [string, string] => [correct, py]),
+  ...ERHUA.map(([transcript]): [string, string] => [transcript, '']),
+  ['我的女儿在这儿', "Wǒ de nǚ'ér zài zhèr"], ['我的女儿在这儿', 'wǒ de nǚér zài zhèr'], ['我的女儿在这儿', 'wǒ de nǚer zài zher'],
+  ['我的女儿在这儿', 'wǒ de nǚ ér'], ['儿子', 'érzi'], ['儿子', 'ér zi'], ['有点儿偏淡', 'yǒudiǎnrpiāndàn'], ['女儿', 'NǙ ÉR'], ['女儿', 'nü3 er2'],
+  ['猫儿', "māo'er"], ['猫儿', 'māor'], ['猫儿', "māo'ér"], ['一会儿', 'yí huì er'], ['哥儿们', 'gērmen'], ['小儿子', "xiǎo'érzi"],
+  ['好儿子', ''], ['这儿童', ''], ['孙女儿', ''], ['女孩儿', ''], ['一点儿也不', ''], ['玩儿', 'wánr'], ['兒', ''], ['，儿', ''], ['a儿', ''],
+  ['事儿', 'shìr'], ['没事儿', ''], ['今儿个', ''], ['儿歌', ''], ['一个劲儿', ''], ['我女儿的儿子', ''],
+];
+const erhua = ERHUA_TEXTS.map(([text, pinyin]) => ({
+  text, pinyin,
+  mask: optionalErhuaMask(text, pinyin),
+  without: withoutOptionalErhua(text, pinyin),
+  signals: erhuaPinyinSignals(pinyin),
+  without_pinyin: withoutOptionalErhuaPinyin(text, pinyin),
+}));
+writeFileSync(join(OUT, 'spoken-answer.json'), JSON.stringify({ cases: out, notes, counts, tidy, results_by_verdict: resultsByVerdict, erhua }));

@@ -122,4 +122,20 @@ class LessonFeedbackScreenshots : LabScreenshotTest() {
             SayItAgainRow(brother.referenceHanzi, "translate", "answer", ExerciseEnv(), preview = PractiseUi(result = CoachPractise.practise("你哥哥怎么突然回轮蹲了", brother.referenceHanzi)))
         }
     }
+
+    /**
+     * Jerome, Nov 2026 (a scramble's 🎤 Say it again): he said 有点儿, the recogniser wrote 有点 — now a Match, not
+     * "Missing 儿" (core Erhua). Below: a real slip beside a dropped 儿 (the 儿 quiet, only the tone named), and 女儿
+     * said as 女 — that 儿 is a syllable of its own, still missing.
+     */
+    @Test
+    fun sayItAgainErhua() = shoot("lesson-feedback-05-say-again-erhua") {
+        val jerome = "我妈妈做的菜有点儿偏淡。"
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Reference(LessonSentence(jerome, "Wǒ māma zuò de cài yǒudiǎnr piāndàn."), ExerciseEnv())
+            SayItAgainRow(jerome, "scramble", "answer", ExerciseEnv(), preview = PractiseUi(result = CoachPractise.practise("我妈妈做的菜有点偏淡。", jerome)))
+            SayItAgainRow(jerome, "scramble", "answer", ExerciseEnv(), preview = PractiseUi(result = CoachPractise.practise("我妈妈做的菜有点偏单。", jerome)))
+            SayItAgainRow("我的女儿在这儿。", "scramble", "answer", ExerciseEnv(), preview = PractiseUi(result = CoachPractise.practise("我的女在这。", "我的女儿在这儿。")))
+        }
+    }
 }

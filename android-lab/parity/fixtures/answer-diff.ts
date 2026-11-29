@@ -66,6 +66,12 @@ const PAIRS: [string, string][] = [
   ['“我去”', '我去'],
   ['我去～', '我去。'],
   ['我去——北京', '我去北京'],
+  // The erhua 儿 is optional when spoken (shared/cards/erhua.ts): left out, added, at the end; 女儿 keeps its 儿.
+  ['我妈妈做的菜有点偏淡', '我妈妈做的菜有点儿偏淡。'],
+  ['有点儿累', '有点累'],
+  ['你去哪', '你去哪儿？'],
+  ['我的女在这', '我的女儿在这儿'],
+  ['有电累', '有点儿累'],
 ];
 const HEADLINES = [null, '', 'A different sentence. Use 去 for going.', 'Almost — the 即使…也 is right, but make it a command and keep it short so it reads naturally in Chinese conversation every day.'];
 

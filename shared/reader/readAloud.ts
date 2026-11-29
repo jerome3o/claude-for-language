@@ -20,6 +20,10 @@
  *   `missed`; what was said that isn't on the page is an EXTRA, shown as a caret before the
  *   character it came before (or at the end). Punctuation / spaces are `plain`.
  * - A digit run on the page ("12") is one unit: right only when every one of its keys is.
+ * - The erhua 儿 is optional (shared/cards/erhua.ts — recognisers drop it; 女儿 / 儿子 keep theirs): an optional 儿
+ *   of the page left out costs nothing and counts as read (`ok`, `optional: true`, nothing heard); one he added
+ *   costs nothing and is no extra (`plain` in the heard row). `opts.erhua = false` (a WRITTEN answer in
+ *   shared/cards/answer-diff.ts) keeps every 儿.
  *
  * - Stopped early (Jerome: "when I cancel it early … it comes up with a ton of things to look at"):
  *   the page characters AFTER the last one that was paired with something heard (right or not) were
@@ -37,6 +41,7 @@ import { applyYiBuToneChanges } from '../pinyin/toneChange';
 import { normalizeNumbersToHanzi } from '../text/numberHanzi';
 import { toSimplified } from '../picture-hunt/match';
 import { normalizeSpokenPinyin, tonelessPinyin } from '../cards/answer';
+import { optionalErhuaMask } from '../cards/erhua';
 import { takePhase, TAKE_LOCK_STOP } from '../voice/takeLock';
 
 /**
@@ -64,6 +69,8 @@ export interface ReadAloudChar {
   extraBeforePinyin?: string;
   /** A later character of a multi-character unit (a digit run "12"): its mark / heard repeat the first's. */
   unitCont?: boolean;
+  /** An optional erhua 儿 of the page he left out: `ok`, nothing heard (shared/cards/erhua.ts). Absent otherwise. */
+  optional?: boolean;
 }
 
 /** How one character of the transcript lined up: `extra` = said but not on the page. */
@@ -117,15 +124,18 @@ interface Keys {
   unit: number[];
   /** True where a run of characters is broken before this key (a gap, punctuation, a non-Han key). */
   breakBefore: boolean[];
+  /** True for an optional erhua 儿 (left out or added for free). */
+  optional: boolean[];
 }
 
 interface Unit { start: number; end: number; firstKey: number; keyCount: number }
 
 /** The page's units (code-point spans) and their keys. */
-function pageKeys(text: string): { units: Unit[]; keys: Keys; cps: string[] } {
+function pageKeys(text: string, erhua: boolean): { units: Unit[]; keys: Keys; cps: string[] } {
   const cps = [...text];
+  const optional = erhua ? optionalErhuaMask(text) : [];
   const units: Unit[] = [];
-  const keys: Keys = { keys: [], unit: [], breakBefore: [] };
+  const keys: Keys = { keys: [], unit: [], breakBefore: [], optional: [] };
   let gap = true;
   let i = 0;
   while (i < cps.length) {
@@ -139,6 +149,7 @@ function pageKeys(text: string): { units: Unit[]; keys: Keys; cps: string[] } {
         keys.keys.push(key);
         keys.unit.push(units.length - 1);
         keys.breakBefore.push(n === 0 && gap);
+        keys.optional.push(false);
       });
       gap = false;
       i = j;
@@ -149,6 +160,7 @@ function pageKeys(text: string): { units: Unit[]; keys: Keys; cps: string[] } {
       keys.keys.push(keyOf(c));
       keys.unit.push(units.length - 1);
       keys.breakBefore.push(gap);
+      keys.optional.push(optional[i] === true);
       gap = false;
     } else {
       gap = true;
@@ -163,16 +175,20 @@ function transcriptText(transcript: string): string {
   return normalizeNumbersToHanzi(transcript.trim().toLowerCase());
 }
 
-/** The transcript's keys, character by character. */
-function transcriptKeys(transcript: string): Keys {
+/** The transcript's keys, character by character (`erhua`: its optional erhua 儿 flagged). */
+function transcriptKeys(transcript: string, erhua = false): Keys {
   const text = transcriptText(transcript);
-  const keys: Keys = { keys: [], unit: [], breakBefore: [] };
+  const optional = erhua ? optionalErhuaMask(text) : [];
+  const keys: Keys = { keys: [], unit: [], breakBefore: [], optional: [] };
   let gap = true;
+  let i = 0;
   for (const c of text) {
+    const at = i++;
     if (MARKABLE.test(c)) {
       keys.keys.push(keyOf(c));
       keys.unit.push(-1);
       keys.breakBefore.push(gap);
+      keys.optional.push(optional[at] === true);
       gap = false;
     } else {
       gap = true;
@@ -243,10 +259,11 @@ export function readAloudHeardAnything(transcript: string): boolean {
   return transcriptKeys(transcript).keys.length > 0;
 }
 
-/** The page's Chinese read aloud as `transcript`: every character marked, the score. */
-export function judgeReadAloud(pageText: string, transcript: string): ReadAloudResult {
-  const { units, keys: page, cps } = pageKeys(pageText);
-  const heard = transcriptKeys(transcript);
+/** The page's Chinese read aloud as `transcript`: every character marked, the score. `erhua: false` = every 儿 counts. */
+export function judgeReadAloud(pageText: string, transcript: string, opts: { erhua?: boolean } = {}): ReadAloudResult {
+  const erhua = opts.erhua !== false;
+  const { units, keys: page, cps } = pageKeys(pageText, erhua);
+  const heard = transcriptKeys(transcript, erhua);
   const ps = syllablesOf(page);
   const hs = syllablesOf(heard);
   const n = page.keys.length;
@@ -256,13 +273,16 @@ export function judgeReadAloud(pageText: string, transcript: string): ReadAloudR
   // dp[i][j] = the cheapest way to line up page[i..] with heard[j..].
   const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   const pair: PairMark[][] = Array.from({ length: n }, () => new Array<PairMark>(m).fill('wrong'));
-  for (let j = m; j >= 0; j--) dp[n][j] = (m - j) * C.gap;
+  // An optional erhua 儿 left out / added costs nothing.
+  const gapPage = (i: number) => (page.optional[i] ? 0 : C.gap);
+  const gapHeard = (j: number) => (heard.optional[j] ? 0 : C.gap);
+  for (let j = m - 1; j >= 0; j--) dp[n][j] = gapHeard(j) + dp[n][j + 1];
   for (let i = n - 1; i >= 0; i--) {
-    dp[i][m] = (n - i) * C.gap;
+    dp[i][m] = gapPage(i) + dp[i + 1][m];
     for (let j = m - 1; j >= 0; j--) {
       const pm = pairMark(page.keys[i], heard.keys[j], ps[i], hs[j]);
       pair[i][j] = pm;
-      dp[i][j] = Math.min(C[pm] + dp[i + 1][j + 1], C.gap + dp[i + 1][j], C.gap + dp[i][j + 1]);
+      dp[i][j] = Math.min(C[pm] + dp[i + 1][j + 1], gapPage(i) + dp[i + 1][j], gapHeard(j) + dp[i][j + 1]);
     }
   }
 
@@ -282,12 +302,16 @@ export function judgeReadAloud(pageText: string, transcript: string): ReadAloudR
       heardMark[j] = pair[i][j];
       i++;
       j++;
-    } else if (i < n && dp[i][j] === C.gap + dp[i + 1][j]) {
-      keyMarks[i] = 'missed';
+    } else if (i < n && dp[i][j] === gapPage(i) + dp[i + 1][j]) {
+      // An optional 儿 he left out is read (nothing heard for it).
+      keyMarks[i] = page.optional[i] ? 'ok' : 'missed';
       i++;
     } else {
-      extraBeforeKey[i] += heard.keys[j];
-      extraBeforePy[i] += hs[j] ?? '';
+      if (heard.optional[j]) heardMark[j] = 'plain';
+      else {
+        extraBeforeKey[i] += heard.keys[j];
+        extraBeforePy[i] += hs[j] ?? '';
+      }
       j++;
     }
   }
@@ -295,7 +319,12 @@ export function judgeReadAloud(pageText: string, transcript: string): ReadAloudR
   // Stopped early: the units after the last one paired with something heard were never reached.
   let lastPaired = -1;
   for (let k = 0; k < n; k++) if (keyHeardIdx[k] >= 0) lastPaired = k;
-  const readUnits = lastPaired < 0 ? units.length : page.unit[lastPaired] + 1;
+  let readUnits = lastPaired < 0 ? units.length : page.unit[lastPaired] + 1;
+  // Optional 儿s left out at the very end of the page (哪儿 said 哪) are read, not "stopped before".
+  const optionalLeftOut = (u: Unit) => u.keyCount === 1 && page.optional[u.firstKey] && keyHeardIdx[u.firstKey] < 0;
+  let tail = readUnits;
+  while (tail < units.length && optionalLeftOut(units[tail])) tail++;
+  if (tail === units.length) readUnits = tail;
   const stoppedEarly = readUnits < units.length;
   const unreadFrom = stoppedEarly ? units[readUnits].start : cps.length;
 
@@ -330,6 +359,7 @@ export function judgeReadAloud(pageText: string, transcript: string): ReadAloudR
         extraBeforePinyin: first ? extraPy : '',
         unitCont: !first,
       };
+      if (!unread && optionalLeftOut(u)) chars[c].optional = true;
     }
     if (unread) continue;
     if (mark === 'ok' || mark === 'sound') right++;

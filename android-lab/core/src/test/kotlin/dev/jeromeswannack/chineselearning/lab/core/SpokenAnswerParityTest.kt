@@ -60,6 +60,29 @@ class SpokenAnswerParityTest {
     private fun within(el: kotlinx.serialization.json.JsonElement?): String? = if (el == null || el is JsonNull) null else el.jsonPrimitive.content
 
     @Test
+    fun optionalErhuaMatchesTypeScript() {
+        val rows = fixture["erhua"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(rows.size >= 100)
+        for (o in rows) {
+            val text = o["text"]!!.jsonPrimitive.content
+            val pinyin = o["pinyin"]!!.jsonPrimitive.content
+            val what = "'$text' / '$pinyin'"
+            assertEquals(o["mask"]!!.jsonArray.map { it.jsonPrimitive.content.toBoolean() }, Erhua.optionalMask(text, pinyin), "mask $what")
+            assertEquals(o["without"]!!.jsonPrimitive.content, Erhua.withoutOptional(text, pinyin), "without $what")
+            assertEquals(
+                o["signals"]!!.jsonArray.map { if (it is JsonNull) null else it.jsonPrimitive.content },
+                Erhua.pinyinSignals(pinyin).map { it?.name?.lowercase() },
+                "signals $what",
+            )
+            assertEquals(within(o["without_pinyin"]), Erhua.withoutOptionalPinyin(text, pinyin), "without pinyin $what")
+        }
+        // Jerome's take: the recogniser dropped the 儿 of 有点儿 — the same answer; 女儿 / 儿子 keep their 儿.
+        assertEquals(AnswerKey.Verdict.EQUIVALENT, AnswerKey.checkSpoken("我妈妈做的菜有点偏淡", "我妈妈做的菜有点儿偏淡"))
+        assertEquals(AnswerKey.Verdict.WRONG, AnswerKey.checkSpoken("女", "女儿"))
+        assertEquals(AnswerKey.Verdict.WRONG, AnswerKey.checkSpoken("子", "儿子"))
+    }
+
+    @Test
     fun tidyTranscriptMatchesTypeScript() {
         val rows = fixture["tidy"]!!.jsonArray.map { it.jsonObject }
         assertTrue(rows.size >= 10)

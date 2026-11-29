@@ -31,6 +31,13 @@
  * counts as right: an unstressed 是 / 的 / 了 is the first thing a recogniser loses when the learner
  * pauses (Jerome: "it interprets my pause as grammar"). By hanzi or by sound (`droppedFunctionChar`).
  *
+ * The erhua 儿 is optional (shared/cards/erhua.ts; Jerome, Nov 2026: he said 有点儿, the recogniser wrote 有点 and
+ * the app said "Missing 儿"): when a check finds the take wrong, it runs again with every optional erhua 儿 taken out
+ * of both sides (有点儿 ≡ 有点, 一会儿 ≡ 一会, 哪儿 ≡ 哪 — never 女儿 ≡ 女 or 儿子 ≡ 子; the card's pinyin decides first,
+ * else the word dictionary). Only 儿 differing = `equivalent` (the same answer); a homophone or the answer inside a
+ * sentence on top keeps its own verdict (`sound`, `contains`). Applies to `checkSpokenAnswer`, `spokenAnswerWithin`
+ * and `droppedFunctionChar`; the typed check stays strict.
+ *
  * Never used to bias recognition: the expected answer is NOT sent to the recogniser
  * (shared/transcription/soniox.ts `buildSonioxConfig` has no context).
  *
@@ -41,6 +48,7 @@ import { pinyin } from 'pinyin-pro';
 import { hanziAnswerKey, stripAnswerPunctuation } from '../text/numberHanzi';
 import { applyYiBuToneChanges } from '../pinyin/toneChange';
 import { toSimplified } from '../picture-hunt/match';
+import { withoutOptionalErhua, withoutOptionalErhuaPinyin } from './erhua';
 
 export type AnswerVerdict =
   | 'exact'
@@ -186,6 +194,18 @@ export function spokenAnswerWithin(
   alternatives: readonly string[] = [],
   notePinyin = '',
 ): 'hanzi' | 'sound' | null {
+  const found = answerWithinAsIs(transcript, correct, alternatives, notePinyin);
+  if (found) return found;
+  const e = erhuaFree(transcript, correct, alternatives, notePinyin);
+  return e?.within ? answerWithinAsIs(e.transcript, e.correct, e.alternatives, e.notePinyin) : null;
+}
+
+function answerWithinAsIs(
+  transcript: string,
+  correct: string,
+  alternatives: readonly string[],
+  notePinyin: string,
+): 'hanzi' | 'sound' | null {
   if (!HAN.test(transcript)) return null;
   const heardKey = toSimplified(hanziAnswerKey(transcript));
   for (const t of [correct, ...alternatives]) {
@@ -218,6 +238,51 @@ export function checkSpokenAnswer(
   alternatives: readonly string[] = [],
   notePinyin = '',
 ): AnswerVerdict {
+  const v = spokenVerdictAsIs(transcript, correct, alternatives, notePinyin);
+  if (isAcceptedVerdict(v) && v !== 'contains') return v;
+  const e = erhuaFree(transcript, correct, alternatives, notePinyin);
+  if (!e) return v;
+  const w = spokenVerdictAsIs(e.transcript, e.correct, e.alternatives, e.notePinyin, e.within);
+  // Only an optional 儿 apart: the same answer (`equivalent`, also over "contains": 小孩儿 said for 小孩); a homophone
+  // keeps its verdict (`sound`), and so does the answer said inside a sentence.
+  if (isAcceptedVerdict(w) && w !== 'contains') return w === 'exact' || w === 'punctuation_only' ? 'equivalent' : w;
+  if (isAcceptedVerdict(v)) return v;
+  if (isAcceptedVerdict(w)) return w;
+  return w === 'close' ? 'close' : v;
+}
+
+/** Han characters in an answer key. */
+const hanCount = (s: string) => [...hanziAnswerKey(s)].filter((c) => HAN.test(c)).length;
+
+/**
+ * Both sides (and the alternatives, and the card's pinyin) with every optional erhua 儿 out; null = no such 儿.
+ * `within`: the answer may still be found INSIDE the transcript — only while it keeps two characters or more
+ * (一会儿 → 一会 inside 我等一会再走); 哪儿 → 哪 alone would be "found" in 哪个, so a one-character remainder must
+ * be the whole take.
+ */
+interface ErhuaFree { transcript: string; correct: string; alternatives: string[]; notePinyin: string; within: boolean }
+function erhuaFree(transcript: string, correct: string, alternatives: readonly string[], notePinyin: string): ErhuaFree | null {
+  const t = withoutOptionalErhua(transcript);
+  const c = withoutOptionalErhua(correct, notePinyin);
+  const alts = alternatives.map((a) => withoutOptionalErhua(a));
+  if (t === transcript && c === correct && alts.every((a, i) => a === alternatives[i])) return null;
+  return {
+    transcript: t,
+    correct: c,
+    alternatives: alts,
+    notePinyin: notePinyin ? withoutOptionalErhuaPinyin(correct, notePinyin) ?? '' : '',
+    within: c === correct || hanCount(c) >= 2,
+  };
+}
+
+
+function spokenVerdictAsIs(
+  transcript: string,
+  correct: string,
+  alternatives: readonly string[],
+  notePinyin: string,
+  within = true,
+): AnswerVerdict {
   const typed = checkTypedAnswer(transcript, correct, alternatives);
   if (typed !== 'wrong') return typed;
   if (!HAN.test(transcript)) return 'wrong';
@@ -229,7 +294,7 @@ export function checkSpokenAnswer(
   if (live.includes(heard)) return 'sound';
   const syllables = spokenSyllables(transcript);
   if (allSyllables(syllables) && soundsLike(syllables, spokenTargets(correct, alternatives, notePinyin))) return 'sound';
-  if (spokenAnswerWithin(transcript, correct, alternatives, notePinyin)) return 'contains';
+  if (within && answerWithinAsIs(transcript, correct, alternatives, notePinyin)) return 'contains';
   const bare = tonelessPinyin(heard);
   if (live.some(t => tonelessPinyin(t) === bare)) return 'close';
   return 'wrong';
@@ -250,6 +315,13 @@ export const DROPPED_MIN_CHARS = 4;
  * not that (more or other differences, a short answer, not all Chinese).
  */
 export function droppedFunctionChar(transcript: string, correct: string): string | null {
+  const found = droppedAsIs(transcript, correct);
+  if (found !== null) return found;
+  const e = erhuaFree(transcript, correct, [], '');
+  return e ? droppedAsIs(e.transcript, e.correct) : null;
+}
+
+function droppedAsIs(transcript: string, correct: string): string | null {
   const heardKey = toSimplified(hanziAnswerKey(transcript));
   const t = [...toSimplified(hanziAnswerKey(correct))];
   const h = [...heardKey];

@@ -17,7 +17,8 @@
  *    - `wrong` another character (rose); `extra` a character he added (violet); `missing` an expected character
  *      he left out (shown as the expected character in grey) — the apps draw marks as colour only (no box,
  *      tint or underline; index.css `--mark-*`, Lab `LabColors.mark*`);
- *    - `plain` punctuation / spaces of the expected answer.
+ *    - `plain` punctuation / spaces of the expected answer, and (spoken) an optional erhua 儿 he left out
+ *      (shared/cards/erhua.ts: 有点 for 有点儿 is right — never "Missing 儿"); an optional 儿 he added is no extra.
  * 2. `answerDiffSummary(diff)` — ONE short sentence from the diff, no explanations: "Right", "Sounded right —
  *    written 由", "Tone off on 都", "Extra 了 at the end", "Missing 了", "得 instead of 的", "Right words,
  *    different order", "2 wrong characters, 1 missing", "Quite different from the answer".
@@ -75,7 +76,9 @@ export interface AnswerDiffOptions {
 
 /** His answer against the expected one, character by character (see the file comment). */
 export function answerDiff(said: string, expected: string, opts: AnswerDiffOptions = {}): AnswerDiff {
-  return diffOfJudged(judgeReadAloud(expected, said), said, expected, false, opts.written === true);
+  const written = opts.written === true;
+  // Spoken: an optional erhua 儿 left out / added is no difference (shared/cards/erhua.ts); written: every 儿 counts.
+  return diffOfJudged(judgeReadAloud(expected, said, { erhua: !written }), said, expected, false, written);
 }
 
 /** The diff of a judged reading; `reading` = a page read aloud: the part after where he stopped is skipped, not missing. */
@@ -106,7 +109,10 @@ function diffOfJudged(r: ReadAloudResult, said: string, expected: string, readin
     const py = c.heardPinyin ?? '';
     switch (c.mark) {
       case 'plain': push({ text: c.char, kind: 'plain', expected: '', pinyin: '' }); break;
-      case 'ok': push({ text: c.heard || unit, kind: 'ok', expected: unit, pinyin: py }); break;
+      case 'ok':
+        // An optional erhua 儿 he left out: shown quietly, as the answer's own (plain), never "Missing 儿".
+        if (c.optional) { push({ text: unit, kind: 'plain', expected: '', pinyin: '' }); break; }
+        push({ text: c.heard || unit, kind: 'ok', expected: unit, pinyin: py }); break;
       case 'sound':
       case 'close':
         // Written: another character is wrong, whatever it sounds like.

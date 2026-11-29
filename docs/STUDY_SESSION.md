@@ -2486,6 +2486,44 @@ transcript was gone through (tests: `shared/cards/spoken-punctuation.test.ts`, w
   punctuation-free (`checkKey` / `normalizeHanziAnswer`): 我去。 and 我去 share one cached verdict.
 - "You said" may keep the recogniser's punctuation for reading; nothing marks it.
 
+### 儿 is optional when spoken (erhua)
+
+Jerome (Nov 2026, a homework scramble's 🎤 Say it again): he said 我妈妈做的菜有点儿偏淡 WITH the 儿, the recogniser
+wrote 我妈妈做的菜有点偏淡 — recognisers routinely drop the erhua — and the app said "✕ Missing 儿"; it happened
+regularly, and the sentence is right without the 儿 anyway. Every SPOKEN comparison now treats an erhua 儿 as optional,
+both ways (the answer has it and the take doesn't, or the reverse). ONE rule, `optionalErhuaMask` /
+`withoutOptionalErhua` (shared/cards/erhua.ts; Lab core `Erhua`, parity-tested in `spoken-answer.ts`):
+
+1. A 儿 with no Chinese character right before it is a syllable of its own (儿 alone, 儿子 at the start) — required.
+2. The card's own pinyin, when it accounts for every 儿 of the answer in order: an "r" on a syllable (yǒudiǎnr, zhèr) =
+   erhua → optional; a toned ér (nǚ'ér, érzi, nǚér) = required. An untoned separate "er" can't tell (pinyin-pro writes
+   有点儿 "yǒu diǎn er", and 女儿 is sometimes "nǚ'er") — the dictionary decides that one.
+3. The word dictionary: `shared/data/erhua/erhua-words.txt` (`npm run build:erhua-words` from the word dictionary —
+   CC-CEDICT's own readings: 有点儿 yǒudiǎnr vs 女儿 nǚ'ér; 花儿 / 猫儿 / 鸡儿 / 猴儿 / 娃儿, which CC-CEDICT reads ér, are
+   moved to erhua). The LONGEST listed word covering the 儿 decides (孙女儿 over 女儿; a tie goes to the full syllable):
+   `#syllable` (儿子, 女儿, 儿童, 婴儿, 孤儿, 幼儿, 健儿, 儿科, 儿歌, 儿女, 儿时, 儿媳 …) = required, `#erhua` (有点儿,
+   一点儿, 一会儿, 哪儿, 这儿, 那儿, 玩儿, 一块儿, 小孩儿 …) = optional.
+4. Otherwise optional (好好儿, 慢慢儿, 门口儿 — a 儿 no dictionary word reads as ér is the erhua suffix).
+
+Only the 儿 itself is optional: 哪儿 ≡ 哪, never 哪里. Traditional 兒 counts. Where it applies:
+- `checkSpokenAnswer` (Lab `AnswerKey.checkSpoken`): a take judged wrong is checked again with the optional 儿s out of
+  both sides (and the card's pinyin, `withoutOptionalErhuaPinyin`); only 儿 apart = `equivalent` ("Match"), a homophone
+  on top keeps `sound`, tones off stays `close`. So the typing cards' 🎤 answer, "You said", 🎤 Say it again in mini
+  lessons, the Coach's Practise saying it, the Sentence round / sentence rows' 🎤 (`practiseSentence`), lesson spoken
+  answers (`lessonSpokenCheck`), Hard mode, the homework pass's Got it suggestion, clips' speak scenes and the VR study
+  panel all follow. `spokenAnswerWithin` (the answer said inside a sentence) only while the answer keeps two characters
+  without its 儿 (一会儿 → 一会 inside 我等一会再走; 哪儿 → 哪 is never "found" in 哪个); `droppedFunctionChar` too (a
+  swallowed 的 and a dropped 儿 together).
+- The read card's take (`compareTranscription`, Lab `Transcription.compare`): match / contains / tones off also compared
+  without the optional 儿s.
+- The slim diff (`answerDiff` → `judgeReadAloud`, Lab `AnswerDiff.of` / `ReadAloud.judge`): an optional 儿 left out costs
+  nothing and counts as read (`ok`, `optional: true`); one he added is no extra. In a close / wrong diff a left-out 儿
+  shows quietly as the answer's own text (`plain`) — never "Missing 儿". A reader page read aloud scores the same way.
+- The call's 🎯 structures (`goalMatchKey`): 有点儿 used as 有点 ticks it.
+
+Typed answers stay strict (his keyboard isn't the recogniser): `checkTypedAnswer`, `answerDiff(…, { written: true })`
+still say "Missing 儿".
+
 ### Answer feedback: one line and a diff (every "how your answer differs" surface)
 
 **Since Nov 2026 (second round): verdict line + diff + ONE why sentence + "Explain more ›".** Jerome, on the Sentence
@@ -3538,6 +3576,8 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   written differently". The same syllables with other tones is **close** — still wrong ("≈ Close —
   tones off", the characters marked red). Exact hanzi = right, as typed. Edited after speaking = a typed answer again.
   The expected answer is never sent to Soniox (no context) — it would bias recognition.
+- **The erhua 儿 is optional** (有点儿 ≡ 有点, 一会儿, 哪儿 ≡ 哪; never 女儿 ≡ 女 or 儿子 ≡ 子): recognisers drop it, so a
+  take that differs only by an erhua 儿 is `equivalent` ("Match") — see "儿 is optional when spoken (erhua)".
 - **Said inside a sentence** (`contains`, the read card's rule — Jerome said 他长得很好。 for
   长得 and got every character red): a spoken answer that CONTAINS the answer is right, exactly like
   the read card's yellow "Contains the answer" (the "You said" row's ≈ chip). `spokenAnswerWithin`
