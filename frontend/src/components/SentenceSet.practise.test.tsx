@@ -170,7 +170,7 @@ describe('SentenceSet 🎤', () => {
     act(() => dictation().land('银行在什么地方'));
     expect(checkLessonAnswer).toHaveBeenCalledWith(expect.objectContaining({
       prompt_en: 'Where is the bank?', model_answer: '银行在哪儿？', answer: '银行在什么地方', exercise_type: 'translate', input: 'spoken',
-    }));
+    }), { instant: true });
     expect(inRow(1, 'sentence-practise-checking')).not.toBeNull();
     await act(async () => resolve({ check: { verdict: 'acceptable', headline: 'Also natural.', corrected: '', corrected_pinyin: '', tips: [], suggested: 'got_it' }, cached: false }));
     expect(inRow(1, 'sentence-practise-verdict')!.dataset.verdict).toBe('acceptable');

@@ -33,6 +33,13 @@ import dev.jeromeswannack.chineselearning.lab.core.SentenceFeedback
 import dev.jeromeswannack.chineselearning.lab.core.SentenceFix
 import dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics
 import dev.jeromeswannack.chineselearning.lab.data.api.isOffline
+import dev.jeromeswannack.chineselearning.lab.data.api.ClaudePills
+import dev.jeromeswannack.chineselearning.lab.data.api.ClaudeContextDto
+import dev.jeromeswannack.chineselearning.lab.data.claude.ClaudeThreads
+import dev.jeromeswannack.chineselearning.lab.LabApp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst
 import dev.jeromeswannack.chineselearning.lab.ui.kit.VoiceTextField
 import dev.jeromeswannack.chineselearning.lab.ui.study.AnswerDiffView
@@ -56,6 +63,41 @@ object SentenceCheckTags {
     const val FIX = "sentence-fix"
     const val RETRY = "sentence-retry"
     const val EXAMPLE_TOGGLE = "sentence-example-toggle"
+    const val OPEN_COACH = "sentence-open-coach"
+    const val OPEN_COACH_OFFLINE = "sentence-open-coach-offline"
+}
+
+/** 💬 Open in Coach — prominent (the way into "why?"): a full-width purple button with a one-line hint. */
+@Composable
+fun OpenCoachButton(enabled: Boolean = true, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(androidx.compose.ui.graphics.Color(0xFF7C3AED).copy(alpha = if (enabled) 1f else 0.7f))
+            .bouncyClickable(onClick = { if (enabled) onClick() })
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag(SentenceCheckTags.OPEN_COACH),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("💬 ${SentenceCheck.OPEN_COACH_LABEL}", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(SentenceCheck.OPEN_COACH_HINT, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f), fontSize = 13.sp)
+    }
+}
+
+/** The `sentence_check` a seeded Coach thread is started with (the web's SentenceCheckPanel.openCoach). */
+fun sentenceCheckJson(words: List<String>, task: String?, input: String, feedback: SentenceFeedback, claude: ClaudePills?): kotlinx.serialization.json.JsonObject {
+    val json = kotlinx.serialization.json.Json { encodeDefaults = false; explicitNulls = false }
+    return kotlinx.serialization.json.buildJsonObject {
+        put("words", kotlinx.serialization.json.JsonArray(words.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        if (!task.isNullOrBlank()) put("task", kotlinx.serialization.json.JsonPrimitive(task))
+        put("input", kotlinx.serialization.json.JsonPrimitive(input))
+        put("feedback", json.encodeToJsonElement(SentenceFeedback.serializer(), feedback))
+        claude?.instant?.let { put("instant", kotlinx.serialization.json.buildJsonObject { put("signals", json.encodeToJsonElement(dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.Signals.serializer(), it.signals)) }) }
+        claude?.pills?.let { put("pills", json.encodeToJsonElement(dev.jeromeswannack.chineselearning.lab.core.InstantPills.Reply.serializer(), it)) }
+    }
 }
 
 /** The grade line: icon + headline in the grade's colour, the reason under it, More ▸ when there is more. */
@@ -78,13 +120,20 @@ fun SentenceVerdictLine(f: SentenceFeedback, words: List<String>, tag: String = 
 }
 
 /** One 🎤 Try again: his new sentence and its check (practice only). */
-data class SentenceRetry(val text: String, val input: String, val state: String, val feedback: SentenceFeedback? = null)
+data class SentenceRetry(val text: String, val input: String, val state: String, val feedback: SentenceFeedback? = null, val claude: ClaudePills? = null)
 
 /** A ✨ fixed version: for which sentence, loading / done / offline / failed. */
 data class SentenceFixState(val forText: String, val state: String, val fix: SentenceFix? = null)
 
 /** Screenshots / tests: a fixed starting state. */
-data class SentenceCheckPreview(val retries: List<SentenceRetry> = emptyList(), val fix: SentenceFixState? = null, val composing: Boolean = false)
+data class SentenceCheckPreview(
+    val retries: List<SentenceRetry> = emptyList(),
+    val fix: SentenceFixState? = null,
+    val composing: Boolean = false,
+    /** Screenshots: the pills' fixed read and an open reason (pill id → text). */
+    val pills: dev.jeromeswannack.chineselearning.lab.data.api.InstantRead? = null,
+    val reason: Pair<String, String>? = null,
+)
 
 /**
  * The grade + the iterate actions. [feedback] = the first check (the one that counts); Try again's checks live here and
@@ -94,6 +143,8 @@ data class SentenceCheckPreview(val retries: List<SentenceRetry> = emptyList(), 
 @Composable
 fun SentenceCheckPanel(
     feedback: SentenceFeedback,
+    /** What the first check said about the instant pills (its reply's `instant` + `pills`). */
+    claude: ClaudePills? = null,
     sentence: String,
     input: String,
     words: List<String>,
@@ -114,6 +165,10 @@ fun SentenceCheckPanel(
     val currentText = if (lastView != null) last.text else sentence
     val currentInput = if (lastView != null) last.input else input
     val currentFeedback = if (lastView != null) last.feedback!! else feedback
+    val currentClaude = if (lastView != null) last.claude else claude
+    val currentTry = if (lastView != null) retries.size + 1 else 1
+    var coach by remember { mutableStateOf<Pair<String, String?>?>(null) } // (opening | open | offline | failed, thread id)
+    val app = LocalContext.current.applicationContext as? LabApp
     val current = lastView ?: first
     val solved = current.right
     val busy = last?.state == "checking"
@@ -127,14 +182,15 @@ fun SentenceCheckPanel(
         fix = null
         retries += SentenceRetry(text, source, "checking")
         scope.launch {
-            val (state, fb) = try {
+            val (state, reply) = try {
                 "done" to env.sentenceFeedback(words, task, text, source)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 // Only a real network failure is "offline"; a server error (HttpException) is "Claude couldn't".
                 (if (e.isOffline()) "offline" else "error") to null
             }
-            if (n - 1 < retries.size) retries[n - 1] = retries[n - 1].copy(state = state, feedback = fb)
+            val fb = reply?.feedback
+            if (n - 1 < retries.size) retries[n - 1] = retries[n - 1].copy(state = state, feedback = fb, claude = reply?.claude)
             val result = fb?.let { SentenceCheck.view(it, words).grade } ?: state
             Analytics.track("lesson.sentence_retry", mapOf("result" to result, "try" to n, "input" to source))
             if (fb != null) {
@@ -167,10 +223,37 @@ fun SentenceCheckPanel(
 
     val shownFix = fix?.takeIf { it.forText == currentText }
 
+    /** 💬 Open in Coach: a Coach thread seeded with THIS check (the web's `startLessonSentenceCoach`), in a sheet. */
+    fun openCoach() {
+        val a = app ?: return
+        val text = currentText
+        val grade = current.grade
+        coach = "opening" to null
+        scope.launch {
+            coach = try {
+                if (!a.online.value) throw java.io.IOException("offline")
+                val check = sentenceCheckJson(words, task, currentInput, currentFeedback, currentClaude)
+                val id = ClaudeThreads.of(a).startLessonSentenceCoach(text, check)
+                Analytics.track("lesson.sentence_open_coach", mapOf("grade" to grade, "result" to "opened", "try" to currentTry))
+                "open" to id
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val offline = e.isOffline() || !a.online.value
+                Analytics.track("lesson.sentence_open_coach", mapOf("grade" to grade, "result" to if (offline) "offline" else "failed", "try" to currentTry))
+                (if (offline) "offline" else "failed") to null
+            }
+        }
+    }
+
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FeelBox(if (first.right) LessonFeedback.CLAUDE_RIGHT else null, env, key = feedback.grade ?: feedback.verdict) {
             SentenceVerdictLine(feedback, words)
         }
+        // The instant pills, kept with Claude's word on each (docs/INSTANT_FEEDBACK.md "Pills Claude sees").
+        dev.jeromeswannack.chineselearning.lab.ui.study.InstantWhileChecking(
+            dev.jeromeswannack.chineselearning.lab.ui.study.instantSentenceBody(sentence, input, words, task), checking = false, done = true,
+            claude = claude, preview = preview?.pills, previewReason = preview?.reason,
+        )
 
         retries.forEachIndexed { i, r ->
             Column(Modifier.fillMaxWidth().testTag(SentenceCheckTags.RETRY), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -189,11 +272,29 @@ fun SentenceCheckPanel(
                             SentenceVerdictLine(fb, words, tag = SentenceCheckTags.RETRY_VERDICT, compact = true)
                             if (right) ConfettiBurst(key = "retry-$i", colors = Palette.Confetti, modifier = Modifier.matchParentSize())
                         }
+                        dev.jeromeswannack.chineselearning.lab.ui.study.InstantWhileChecking(
+                            dev.jeromeswannack.chineselearning.lab.ui.study.instantSentenceBody(r.text, r.input, words, task), checking = false, done = true, claude = r.claude,
+                        )
                     }
                     "offline" -> Text(SentenceCheck.RETRY_OFFLINE, color = Lab.colors.muted, fontSize = 14.sp)
                     else -> Text("Claude couldn’t check it just now — try once more.", color = Lab.colors.muted, fontSize = 14.sp)
                 }
             }
+        }
+
+        if (SentenceCheck.coachOffered(current) && !busy) {
+            OpenCoachButton(enabled = coach?.first != "opening", onClick = { openCoach() })
+            when (coach?.first) {
+                "offline" -> Text(SentenceCheck.OPEN_COACH_OFFLINE, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(SentenceCheckTags.OPEN_COACH_OFFLINE))
+                "failed" -> Text("The Coach couldn’t open just now — try again.", color = Lab.colors.muted, fontSize = 14.sp)
+            }
+        }
+        val openThread = coach?.takeIf { it.first == "open" }?.second
+        if (openThread != null) {
+            dev.jeromeswannack.chineselearning.lab.ui.claude.ContextClaudeSheet(
+                context = ClaudeContextDto(), fields = null, source = "lesson_sentence", explorerSource = "lesson",
+                onDismiss = { coach = null }, initialThread = openThread,
+            )
         }
 
         if (!solved && !busy && !composing) {

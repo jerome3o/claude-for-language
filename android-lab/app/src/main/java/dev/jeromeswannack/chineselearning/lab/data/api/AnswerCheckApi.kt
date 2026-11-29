@@ -25,7 +25,12 @@ import java.security.MessageDigest
  */
 
 @Serializable
-private data class AnswerCheckReply(val check: JsonElement? = null, val cached: Boolean = false)
+private data class AnswerCheckReply(
+    val check: JsonElement? = null,
+    val cached: Boolean = false,
+    val instant: InstantFeedbackResultDto? = null,
+    val pills: dev.jeromeswannack.chineselearning.lab.core.InstantPills.Reply? = null,
+)
 
 @Serializable
 data class AskTurnDto(val role: String, val text: String)
@@ -52,7 +57,8 @@ private data class AnswerAskReply(val reply: String = "")
 /** No check to be had (offline, busy, no key, declined): the exercise is self-assessed as before. */
 class AnswerCheckUnavailable(message: String, val offline: Boolean = false) : IOException(message)
 
-data class AnswerCheckResult(val check: AnswerCheck, val cached: Boolean)
+/** [claude] = what the check said about the instant pills (only when asked with `instant`; null from the device cache). */
+data class AnswerCheckResult(val check: AnswerCheck, val cached: Boolean, val claude: ClaudePills? = null)
 
 private fun cacheKey(input: AnswerCheckInput): String {
     val digest = MessageDigest.getInstance("SHA-256").digest(LessonAnswerCheck.cacheText(input).toByteArray(Charsets.UTF_8))
@@ -76,18 +82,28 @@ private suspend fun <T> retryBusy(block: suspend () -> T): T {
     throw AnswerCheckUnavailable("busy")
 }
 
-suspend fun Api.checkLessonAnswer(input: AnswerCheckInput, cache: JsonCache, online: Boolean): AnswerCheckResult {
+/**
+ * [instant] = the app shows the instant pills for this answer: the server tells Claude about them and returns its word
+ * on each (docs/INSTANT_FEEDBACK.md "Pills Claude sees"; the web's `checkLessonAnswer(input, { instant })`).
+ */
+suspend fun Api.checkLessonAnswer(input: AnswerCheckInput, cache: JsonCache, online: Boolean, instant: Boolean = false): AnswerCheckResult {
     // The model answer itself: no call (LessonAnswerCheckState shows it before ever getting here).
     LessonAnswerCheck.exact(input)?.let { return AnswerCheckResult(it, cached = false) }
     val key = cacheKey(input)
     // Heard only (listen_translate): he / she / it, an unmarked tense are never faults by ear (core HeardCheck).
     runCatching { cache.get<AnswerCheck>(key) }.getOrNull()?.let { return AnswerCheckResult(HeardCheck.forgive(it, input), cached = true) }
     if (!online) throw AnswerCheckUnavailable("offline", offline = true)
-    val reply = retryBusy { post<AnswerCheckInput, AnswerCheckReply>("/api/lessons/answer-check", input) }
+    val reply = retryBusy {
+        if (!instant) post<AnswerCheckInput, AnswerCheckReply>("/api/lessons/answer-check", input)
+        else {
+            val body = JsonObject(Json.encodeToJsonElement(AnswerCheckInput.serializer(), input).let { it as JsonObject } + ("instant" to kotlinx.serialization.json.JsonPrimitive(true)))
+            post<JsonObject, AnswerCheckReply>("/api/lessons/answer-check", body)
+        }
+    }
     val parsed = LessonAnswerCheck.parse(reply.check, input.answer, input.modelAnswer) ?: throw AnswerCheckUnavailable("bad reply")
     val check = HeardCheck.forgive(parsed, input)
     runCatching { cache.put(key, "lesson_answer_check", check) }
-    return AnswerCheckResult(check, reply.cached)
+    return AnswerCheckResult(check, reply.cached, if (instant) ClaudePills.of(reply.instant, reply.pills) else null)
 }
 
 suspend fun Api.askAboutLessonAnswer(input: AnswerCheckInput, check: AnswerCheck?, history: List<AskTurnDto>, question: String): String =

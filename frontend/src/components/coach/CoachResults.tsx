@@ -129,7 +129,7 @@ export function CoachResultBlock({ result, mistakeLesson }: { result: SentenceCo
             ))}
           </div>
         )}
-        <CoachSentence hanzi={result.corrected.hanzi} pinyin={result.corrected.pinyin} english={result.corrected.english} />
+        {result.corrected.hanzi && <CoachSentence hanzi={result.corrected.hanzi} pinyin={result.corrected.pinyin} english={result.corrected.english} />}
         {result.critique && <p className="coach-critique"><CoachZh text={result.critique} /></p>}
         {mistakeLesson && (
           <button

@@ -129,6 +129,8 @@ fun SentenceMakingView(
     var hw by remember { mutableStateOf<HandwritingAnswer?>(null) }
     var phase by remember { mutableStateOf(if (preview != null) "result" else "answer") }
     var feedback by remember { mutableStateOf(preview?.feedback) }
+    /** What Claude's check said about the instant pills (kept on its result, docs/INSTANT_FEEDBACK.md). */
+    var claudePills by remember { mutableStateOf(preview?.claude) }
     var offlineNote by remember { mutableStateOf<String?>(null) }
     var exampleOpen by remember { mutableStateOf(preview?.exampleOpen ?: false) }
     // Claude's check runs behind the result (no loading state; core LessonFeedback).
@@ -150,10 +152,13 @@ fun SentenceMakingView(
         val started = System.currentTimeMillis()
         scope.launch {
             try {
-                val f = env.sentenceFeedback(words, ex.task, sentence, given)
+                // `input` always goes with it (spoken / edited / typed).
+                val r = env.sentenceFeedback(words, ex.task, sentence, given ?: source ?: "typed")
+                val f = r.feedback
                 feedback = f
+                claudePills = r.claude
                 val v = SentenceCheck.view(f, words)
-                Analytics.track("lesson.sentence_verdict", mapOf("verdict" to v.grade, "downgraded" to v.downgraded, "ms" to System.currentTimeMillis() - started, "cached" to false, "input" to (given ?: "typed")))
+                Analytics.track("lesson.sentence_verdict", mapOf("verdict" to v.grade, "downgraded" to v.downgraded, "upgraded" to v.upgraded, "vetoed" to (r.claude?.pills?.vetoed?.isNotEmpty() == true), "ms" to System.currentTimeMillis() - started, "cached" to false, "input" to (given ?: "typed")))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val offline = e.isOffline()
@@ -209,7 +214,7 @@ fun SentenceMakingView(
         val f = feedback
         if (f != null) {
             SentenceCheckPanel(
-                feedback = f, sentence = text.trim(), input = source ?: "typed", words = words, task = ex.task, env = env,
+                feedback = f, claude = claudePills, sentence = text.trim(), input = source ?: "typed", words = words, task = ex.task, env = env,
                 onExample = { exampleOpen = true }, preview = preview?.panel,
             )
             // Only "right" counts as right first time (needs work comes back in the retry round, like "almost").
@@ -234,6 +239,7 @@ data class SentenceMakingPreview(
     val checking: Boolean = false,
     val exampleOpen: Boolean = false,
     val panel: SentenceCheckPreview? = null,
+    val claude: dev.jeromeswannack.chineselearning.lab.data.api.ClaudePills? = null,
 )
 
 // ============ Writing: cues ============

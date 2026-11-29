@@ -21,7 +21,7 @@ and a poor **grader**, and this tooling is built on exactly that:
 | Piece | Where | What |
 |---|---|---|
 | Client | `worker/src/services/jev/client.ts` | `askJev(state, questions, deps)`: ONE batched request to `POST https://api.typesafe.ai/v1/systemone` (model `jev-latest`, bearer `TYPESAFE_AI_KEY`), 1.5 s hard timeout per attempt, one retry on 429 / 5xx / a network error within 2.5 s, **never throws** (null = the surface behaves as before). Nothing is logged but the status. |
-| Rubric | `worker/src/services/jev/rubric.ts` | The experiment's five questions — meaning (choice yes / partly / no), understandable (score 1–4), natural (score 1–4), errors (score serious / minor / none), better way (noul) — with a context per surface. The "target words used right" question is dropped (it said yes to nearly everything). `readJevSignals`: scores rounded to the nearest level. |
+| Rubric | `worker/src/services/jev/rubric.ts` | The experiment's five questions — meaning (choice yes / partly / no), understandable (score 1–4), natural (score 1–4), errors (score serious / minor / none), better way (noul) — with a context per surface. The old yes/no "target words used right" question was dropped (it said yes to nearly everything); for `sentence_making` it is back as ONE question per target word with three options — correct / misused / missing (`targetWordQuestion`, experiment part 3) — read into `signals.target` (the worst word). `readJevSignals`: scores rounded to the nearest level. |
 | Route + view | `shared/instant-feedback/instant.ts` (Lab `core/…/InstantFeedback.kt`, parity-tested by `parity/fixtures/instant-feedback.ts`) | `instantRoute(signals)` → `clean` / `flagged` (+ flags, most important first) / `unsure`; `instantView(result, { claudeChecking, allowFinal })` → chips, whether to offer ✨ Say it better / the Coach, whether the ✓ is final; `instantFixProblem` (what Claude's fix is told); `isSentenceAttempt`, the tip rule, the read card's task line. |
 | Service | `worker/src/services/instant-feedback.ts` | Validates the request (`pickInstantInput`), builds the STATE (the same user turn Claude's check of that surface sees), caches the signals for everyone in `lesson_answer_checks` (`instant:` + surface + context + answer without punctuation; `exercise_type` `instant:<surface>`, verdict = route; `INSTANT_FEEDBACK_VERSION`). E2E_TEST_MODE → `fakeInstantSignals` FIRST. |
 | Endpoint | `worker/src/routes/instant-feedback.ts` | `POST /api/instant-feedback { surface, answer, input?, words?, task?, prompt_en?, model_answer?, model_pinyin?, exercise_type?, focus?, hints? }` → 200 `{ result: { route, flags, signals } \| null, cached, ms, reason? }` (null: no key = `unavailable`, Jev failed / timed out = `failed`); 400 `problems`. Cost guard group **`ai`**. |
@@ -106,6 +106,49 @@ Used on:
 
 E2E `e2e/tests/instant-while-checking.spec.ts` (Claude's check held so the wait can be seen); Lab
 `InstantFeedbackScreenshots` (`instant-07-while-claude-checks`, `whileCheckingIsChipsOnly`).
+
+### Pills Claude sees (Nov 2026)
+
+Jerome: the pills vanished once Claude's card landed, and Claude's grade sometimes said the opposite of a pill. Now the
+pills stay, Claude reads them, and either can correct the other — by one documented rule. Rules in
+`shared/instant-feedback/pills.ts` (Lab `core/…/InstantPills.kt`, parity-tested in `parity/fixtures/instant-feedback.ts`).
+
+- **Claude is told the pills.** Every check on an instant surface — the lesson answer check (translate /
+  listen_translate), the speaking check (oral / speak), the sentence_making check (the one checker, docs/STUDY_SESSION.md
+  "Sentence making: an honest verdict"), the ✨ fix and the Coach thread seeded from a lesson — gets the read in its user
+  turn (`pillsPromptBlock`): "An instant check flagged: <labels> — <what each means>. Say for each whether you agree." The
+  tool gains `pills: { review: [{ id, agree, note }] }` (`PILLS_TOOL_PROPERTY`, `normalizePillReview`). The answer
+  check's cache key carries the pills it was told (`pillCacheTag`), and the review is stored with the check.
+  The apps ask for it with `instant: true` on `/api/lessons/answer-check` (the sentence check always runs it); the reply
+  carries `instant` (the read Claude saw) + `pills` (its review), so the app shows the same read Claude judged.
+- **The rule (`reconcileWithPills`).** The grade of record is Claude's, with ONE veto:
+  - a ✓ under a **strong** flag (Doesn't quite make sense · A target word is missing · Hard to follow · Something's
+    off — the experiment's ≥ 97 % "not right" ends) Claude **agreed** with — or never reviewed — becomes ≈ (needs_work /
+    almost; suggested Missed it), the headline Claude's note on that flag (else "<label> — worth a second look");
+  - a strong flag Claude **disagreed** with: Claude's ✓ stands; the pill is struck "Checked again: fine"
+    (`checked_again`, recorded);
+  - **soft** flags (Could be more natural · Check the target word) never change the grade — Claude's disagreement just
+    strikes the pill ("Claude: <note>"), its agreement marks it.
+  A not-right grade is never raised by a pill. Server: `sentenceCheckRecord` / `reconcileAnswerCheck`; analytics
+  `server.pill_review { surface, agreed, disagreed, vetoed, checked_again, unreviewed, cached }`.
+- **The kept row** (`pillRow(result, { review, checkedAgain })` → states plain / agreed / cleared / checked_again /
+  flagged): under Claude's card, compact, a pill per flag (or "Clear" with Claude's word), each tappable. Web
+  `InstantPillRow` in `components/instantFeedback/InstantWhileChecking.tsx` (`done` + `claude` props); Lab
+  `InstantPillRow` in `ui/study/InstantWhileChecking.kt`. On every surface that shows the instant read (translate /
+  listen_translate, oral / speak, sentence_making first check and Try again, the sentence rows' English-first 🎤).
+- **Tap a pill → why** (1–2 lines about HIS answer): `POST /api/instant-feedback/explain { …the instant request, pill,
+  review? }` → `{ reason, cached, ms }` (`services/pill-reason.ts`: the small model through `structuredCall`, thinking off,
+  the larger as the last attempt, told Claude's word on the pill; cached for everyone per (surface, context, answer, pill,
+  agreement), version 1; E2E_TEST_MODE → `fakePillReason` FIRST). Cost guard group **`ai`**. 400 `problems`, 503
+  retryable (the apps retry once), 502. Offline → "Needs a connection"; a server failure → "Claude couldn't explain
+  this one". Shown inline under the row; a second tap closes it.
+- **Costs**: the review rides on the existing check (~60 more output tokens); a pill reason ≈ $0.0005 on the small model,
+  only on a tap, cached.
+- **Analytics** (Kotlin mirror `AnalyticsEvents.kt`): `feedback.pill_tap { surface, pill, state, where }`,
+  `feedback.pill_reason { surface, pill, result: shown | offline | failed, cached, ms, where }`, `server.pill_review`,
+  `server.pill_reason { surface, pill, cached, ms, claude }`.
+- E2E `e2e/tests/lesson-sentence-verdict.spec.ts` (garbled vetoed, a pill reason, Claude striking a pill); Lab
+  `SentenceGradingScreenshots`. Screenshots `docs/pr-screenshots/sentence-grading/`.
 
 ## Audit: every graded answer in the app (Nov 2026)
 

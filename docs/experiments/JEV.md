@@ -365,4 +365,21 @@ Agreement on right vs not (72 each):
 - The Coach's model is ~5× slower than the old lesson check: the instant line (Jev) has to carry the wait.
 
 The change built on this: docs/STUDY_SESSION.md "Sentence making: an honest verdict" and docs/INSTANT_FEEDBACK.md
-"Pills Claude sees"; the after-run is below once it is made.
+"Pills Claude sees".
+
+## After: the one checker (run on the branch, Nov 2026)
+
+The same workflow (`mode: sentence`) on the branch with the one checker (the Coach's model and rubric for the lesson,
+told the pills): 87 recent answers, the $1.20 budget reached after 51 lesson and 48 Coach checks.
+
+| | before | after |
+|---|---|---|
+| lesson vs coach_ctx agreement | 66.7% | **89.6%** |
+| lesson ✓ under a strong Jev flag | 3 / 8 (37.5%) | **0 / 7** |
+| lesson p50 / p90 | 1.34 s / 2.2 s | 4.53 s / 6.55 s |
+| Claude cost per sentence | ~$0.003 | ~$0.011 |
+
+- The two modes still differ on ~1 answer in 10 (same model and rubric, separate calls; the Coach's mode writes a
+  longer critique), on a budget-capped sample — worth re-measuring on more answers.
+- The slower check is why the pills carry the wait (Jev p50 63 ms) and why they stay afterwards.
+- Total experiment spend (both runs) ≈ $3.0.

@@ -75,7 +75,7 @@ class SentenceVerdictScreenshots : LabScreenshotTest() {
         var problemSent = ""
         val env = ExerciseEnv(
             random = Random(7),
-            sentenceFeedback = { _, _, _, _ -> checks.removeFirst() },
+            sentenceFeedback = { _, _, _, _ -> dev.jeromeswannack.chineselearning.lab.data.api.SentenceCheckReply(checks.removeFirst()) },
             sentenceFix = { _, _, _, _, problem -> fixes++; problemSent = problem; fix },
         )
         var correct: Boolean? = null

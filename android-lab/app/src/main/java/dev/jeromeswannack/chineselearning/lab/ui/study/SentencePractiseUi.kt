@@ -84,7 +84,7 @@ object SentencePractiseTags {
 /** Claude's check of a translate take that wasn't the row's sentence. */
 sealed interface SentenceClaude {
     data object Checking : SentenceClaude
-    data class Done(val check: AnswerCheck) : SentenceClaude
+    data class Done(val check: AnswerCheck, val pills: dev.jeromeswannack.chineselearning.lab.data.api.ClaudePills? = null) : SentenceClaude
     data object Unavailable : SentenceClaude
 }
 
@@ -195,12 +195,14 @@ fun rememberSentencePractise(key: Any?): SentencePractiseState {
             return@rememberVoiceFirstActions
         }
         scope.launch {
-            val check = runCatching {
+            // A translation shows the instant pills: Claude is told them and reviews each (docs/INSTANT_FEEDBACK.md).
+            val r = runCatching {
                 val input = SentencePractise.checkInput(row.hanzi, row.pinyin, row.translation, take.practised.said)
-                app!!.repo.api.checkLessonAnswer(input, app.cache, app.online.value).check
+                app!!.repo.api.checkLessonAnswer(input, app.cache, app.online.value, instant = mode == "translate")
             }.getOrNull()
+            val check = r?.check
             if (state.takes[row.key]?.take !== take) return@launch
-            state.takes[row.key] = SentenceRowTake(mode, take, check?.let { SentenceClaude.Done(it) } ?: SentenceClaude.Unavailable)
+            state.takes[row.key] = SentenceRowTake(mode, take, check?.let { SentenceClaude.Done(it, r.claude) } ?: SentenceClaude.Unavailable)
             finish(row.key, mode, take, check)
         }
     }
@@ -386,6 +388,11 @@ fun SentencePractiseOutcome(
                 instantBodyOf(SentencePractise.checkInput(row.hanzi, row.pinyin, row.translation, t.take.practised.said)), checking = true, where = "sentence_row",
             )
         }
+        // …kept on Claude's result with its word on each pill (docs/INSTANT_FEEDBACK.md "Pills Claude sees").
+        if (claude is SentenceClaude.Done && t.mode == "translate") InstantWhileChecking(
+            instantBodyOf(SentencePractise.checkInput(row.hanzi, row.pinyin, row.translation, t.take.practised.said)), checking = false, where = "sentence_row",
+            done = true, claude = claude.pills,
+        )
         if (SentencePractise.showCheckOnline(t.take, claude is SentenceClaude.Done, claude == SentenceClaude.Checking)) {
             Text(SentencePractise.CHECK_ONLINE, color = Lab.colors.muted, fontSize = 13.sp, modifier = Modifier.testTag(SentencePractiseTags.CHECK_ONLINE))
         }

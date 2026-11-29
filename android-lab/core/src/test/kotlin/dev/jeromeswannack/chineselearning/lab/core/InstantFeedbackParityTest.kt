@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.int
@@ -34,6 +35,7 @@ class InstantFeedbackParityTest {
         natural = o["natural"]!!.jsonPrimitive.int,
         errors = o["errors"]!!.str!!,
         p_better = o["p_better"]!!.jsonPrimitive.double,
+        target = o["target"]?.str,
     )
 
     private fun assertResult(expected: JsonElement, got: InstantFeedback.Result?, ctx: String) {
@@ -70,6 +72,69 @@ class InstantFeedbackParityTest {
         assertEquals(setOf("clean", "flagged", "unsure"), seen)
         assertEquals<InstantFeedback.View?>(null, InstantFeedback.view(null))
         assertEquals("", InstantFeedback.fixProblem(null))
+    }
+
+    private fun pill(o: JsonObject) = InstantPills.Pill(
+        o["id"]!!.str!!, o["label"]!!.str!!, o["tone"]!!.str!!, o["state"]!!.str!!, o["note"]!!.str!!, o["tappable"]!!.jsonPrimitive.boolean,
+    )
+    private fun review(e: JsonElement) = e.jsonArray.map { r -> r.jsonObject.let { InstantPills.Review(it["id"]!!.str!!, it["agree"]!!.jsonPrimitive.boolean, it["note"]?.str ?: "") } }
+    private fun strs(e: JsonElement) = e.jsonArray.map { it.str!! }
+
+    /** Nov 2026: the per-target-word flags + the pills Claude sees (shared/instant-feedback/pills.ts). */
+    @Test
+    fun targetWordsAndPills() {
+        val f = fixture()
+        for (c in f["targetRoutes"]!!.jsonArray) {
+            val o = c.jsonObject
+            val result = InstantFeedback.route(signals(o["signals"]!!.jsonObject))
+            assertResult(o["result"]!!, result, o.toString())
+            assertEquals(o["problem"]!!.str, InstantFeedback.fixProblem(result), o.toString())
+            val chips = o["checking"]!!.jsonObject["chips"]!!.jsonArray.map { c2 -> c2.jsonObject.let { InstantFeedback.Chip(it["id"]!!.str!!, it["label"]!!.str!!, it["tone"]!!.str!!) } }
+            assertEquals(chips, InstantFeedback.view(result, claudeChecking = true)!!.chips, o.toString())
+        }
+        for (c in f["pills"]!!.jsonArray) {
+            val o = c.jsonObject
+            val result = InstantFeedback.route(signals(o["signals"]!!.jsonObject))
+            assertEquals(strs(o["ids"]!!), InstantPills.reviewPillIds(result), o.toString())
+            assertEquals(o["checkingRow"]!!.jsonArray.map { pill(it.jsonObject) }, InstantPills.row(result, checking = true), o.toString())
+            for (k in o["cases"]!!.jsonArray) {
+                val ko = k.jsonObject
+                val rv = review(ko["review"]!!)
+                val again = strs(ko["checkedAgain"]!!)
+                assertEquals(ko["row"]!!.jsonArray.map { pill(it.jsonObject) }, InstantPills.row(result, checking = false, review = rv, checkedAgain = again), ko.toString())
+                for (r in ko["reconcile"]!!.jsonArray) {
+                    val ro = r.jsonObject
+                    val want = ro["out"]!!.jsonObject
+                    val got = InstantPills.reconcile(ro["state"]!!.str!!, result, rv)
+                    assertEquals(want["state"]!!.str, got.state, ro.toString())
+                    assertEquals(strs(want["vetoed"]!!), got.vetoed, ro.toString())
+                    assertEquals(strs(want["checked_again"]!!), got.checkedAgain, ro.toString())
+                    assertEquals(strs(want["unreviewed"]!!), got.unreviewed, ro.toString())
+                    assertEquals(want["headline"]!!.str, got.headline, ro.toString())
+                }
+            }
+        }
+        for (c in f["reviews"]!!.jsonArray) {
+            val o = c.jsonObject
+            val raw = o["raw"]!!.jsonArray.mapNotNull { r ->
+                val ro = r.jsonObject
+                val agree = ro["agree"]?.jsonPrimitive?.booleanOrNull ?: return@mapNotNull null
+                InstantPills.Review(ro["id"]!!.str!!, agree, ro["note"]?.str ?: "")
+            }
+            assertEquals(review(o["out"]!!), InstantPills.normalizeReview(raw, strs(o["ids"]!!)), o.toString())
+        }
+        for (c in f["surfaces"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["surface"]!!.str, InstantPills.surfaceForExercise(o["type"]!!.str!!), o.toString())
+        }
+        val copy = f["pillCopy"]!!.jsonObject
+        assertEquals(copy["cleared"]!!.str, InstantPills.CLEARED_NOTE)
+        assertEquals(copy["checkedAgain"]!!.str, InstantPills.CHECKED_AGAIN_NOTE)
+        assertEquals(copy["flagged"]!!.str, InstantPills.FLAGGED_NOTE)
+        assertEquals(copy["loading"]!!.str, InstantPills.REASON_LOADING)
+        assertEquals(copy["offline"]!!.str, InstantPills.REASON_OFFLINE)
+        assertEquals(copy["failed"]!!.str, InstantPills.REASON_FAILED)
+        assertEquals(copy["secondLook"]!!.str, InstantPills.SECOND_LOOK)
     }
 
     @Test

@@ -88,7 +88,7 @@ sealed interface AnswerCheckUi {
     data object Idle : AnswerCheckUi
     data object Checking : AnswerCheckUi
     /** local = the answer IS the model answer: checked on the device, no call (LessonAnswerCheck.exact). */
-    data class Done(val check: AnswerCheck, val cached: Boolean, val local: Boolean = false) : AnswerCheckUi
+    data class Done(val check: AnswerCheck, val cached: Boolean, val local: Boolean = false, val claude: dev.jeromeswannack.chineselearning.lab.data.api.ClaudePills? = null) : AnswerCheckUi
     data class Unavailable(val offline: Boolean) : AnswerCheckUi
 }
 
@@ -145,7 +145,7 @@ class LessonAnswerCheckState(
             ui = try {
                 val r = env.answerCheck(next)
                 Analytics.track("lesson.answer_check", mapOf("verdict" to r.check.verdict, "ms" to System.currentTimeMillis() - began, "cached" to r.cached, "exercise_type" to exerciseType, "input" to next.input, "try" to tryNumber))
-                AnswerCheckUi.Done(r.check, r.cached)
+                AnswerCheckUi.Done(r.check, r.cached, claude = r.claude)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -220,8 +220,11 @@ fun AnswerCheckView(state: LessonAnswerCheckState, answer: String, env: Exercise
         )
     }
     // Jev's instant read while Claude checks (docs/INSTANT_FEEDBACK.md): flags at once, never a verdict.
+    // …and kept on Claude's result, with Claude's word on each pill, tappable for a reason ("Pills Claude sees").
+    val doneUi = state.ui as? AnswerCheckUi.Done
     dev.jeromeswannack.chineselearning.lab.ui.study.InstantWhileChecking(
         state.input?.let { dev.jeromeswannack.chineselearning.lab.ui.study.instantBodyOf(it) }, checking = state.ui == AnswerCheckUi.Checking,
+        done = doneUi != null && !doneUi.local, claude = doneUi?.claude,
     )
     val fix = done?.let { LessonFeedback.sayAgainFix(it.cleaned ?: it.corrected, answer, offered ?: state.input?.modelAnswer) }
     if (fix != null) SayItAgainRow(fix, state.exerciseTypeName, kind = "fix", env = env)

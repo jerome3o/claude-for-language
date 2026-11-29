@@ -137,7 +137,8 @@ test('本来…要: ≈ needs work (not ✓), the fix on tap with 🎤 Say it, T
   await expect(page.getByTestId('sentence-fix-expected')).toContainText(FIXED, { timeout: 15_000 });
   expect(fixCalls).toBe(1);
   await expect(page.getByTestId('sentence-fix-play')).toBeVisible();
-  await expect(page.getByTestId('sentence-fix-expected')).toContainText('běnlái');
+  // The check's own correction, its pinyin made by the app (never the model's).
+  await expect(page.getByTestId('sentence-fix-expected')).toContainText(/běn ?lái/);
   await expect(page.getByTestId('sentence-show-fix')).toHaveCount(0);
   await page.getByTestId('lesson-say-fix-row-mic').click();
   const stop = page.getByTestId('take-lock-stop');
@@ -244,4 +245,117 @@ test('a fixer that only re-punctuates: 502, not retryable, "couldn’t fix" — 
   });
   expect(res.status()).toBe(502);
   expect(await res.json()).toEqual({ error: 'Claude couldn’t fix this one — try saying it another way.', retryable: false });
+});
+
+/**
+ * Nov 2026 (docs/STUDY_SESSION.md "Sentence making: an honest verdict", docs/INSTANT_FEEDBACK.md "Pills Claude sees"):
+ * ONE checker for the lesson and the Coach, the Jev veto, the pills kept with Claude's word on each, Open in Coach
+ * seeded with THIS check. The stand-in grades the garbled 定下来乱我的东西去不吃了 RIGHT but agrees with Jev's "Hard to
+ * follow" — the rule makes it ≈; 定下来的时间我们还不知道 is right and Claude strikes Jev's "Could be more natural".
+ */
+const dingSpec = (title: string) => ({
+  title,
+  icon: '📅',
+  sections: [{
+    exercises: [
+      {
+        type: 'sentence_making',
+        words: [{ hanzi: '定下来', pinyin: 'dìng xiàlái', english: 'to settle, to fix' }],
+        task: 'Structure ④ — talk about a plan whose date isn’t fixed yet.',
+        example: { hanzi: '我们去旅行的时间还没定下来。', pinyin: 'Wǒmen qù lǚxíng de shíjiān hái méi dìng xiàlái.', english: 'The date of our trip isn’t fixed yet.' },
+      },
+      { type: 'note', title: 'Done', body: 'That was the last one.' },
+    ],
+  }],
+});
+
+async function openDingLesson(page: Page, request: APIRequestContext, tag: string) {
+  const email = `sentence-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const { session_token: token } = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Jerome' } });
+  const created = await api<{ lesson: { id: string } } | { id: string }>(request, '/api/custom-lessons', { method: 'POST', token, data: { spec: dingSpec(`定下来 · ${tag}`) } });
+  const id = 'lesson' in created ? created.lesson.id : created.id;
+  await page.goto(`/lessons/${id}/play?from=lessons_page&session_token=${token}`);
+  await expect(page.getByText('talk about a plan whose date')).toBeVisible({ timeout: 30_000 });
+}
+
+test('a garbled sentence is never ✓: the agreed pill vetoes it, its reason on tap, Open in Coach shows the same verdict', async ({ page, request }) => {
+  await openDingLesson(page, request, 'garbled');
+  await typeInto(page, 'lesson-voice', '定下来乱我的东西去不吃了');
+
+  await expect(page.getByTestId('sentence-feedback')).toHaveAttribute('data-grade', 'needs_work', { timeout: 15_000 });
+  await expect(page.getByTestId('sentence-feedback-headline')).toHaveText('After 乱 the sentence can’t be followed');
+  await expect(page.getByText('Natural and correct')).toHaveCount(0);
+
+  // The pills stay under the grade, with Claude's word on each.
+  await expect(page.getByTestId('sentence-pills')).toBeVisible();
+  await expect(page.getByTestId('instant-pill-hard_to_follow')).toHaveAttribute('data-state', 'agreed');
+  await page.mouse.move(0, 0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-07-garbled-flagged.png`, fullPage: true });
+
+  // Tap a pill → a 1–2 line reason about THIS sentence; a second tap closes it.
+  await page.getByTestId('instant-pill-hard_to_follow').click();
+  const reason = page.getByTestId('instant-pill-reason');
+  await expect(reason).toHaveAttribute('data-state', 'done', { timeout: 10_000 });
+  await expect(reason).toContainText('乱 breaks the sentence');
+  await page.mouse.move(0, 0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-08-pill-reason.png`, fullPage: true });
+  await page.getByTestId('instant-pill-hard_to_follow').click();
+  await expect(reason).toHaveCount(0);
+
+  // 💬 Open in Coach: the thread STARTS with this check — the same grade and headline, the exercise, the pills.
+  await page.getByTestId('sentence-open-coach').click();
+  await expect(page.getByTestId('coach-grade')).toHaveAttribute('data-grade', 'needs_work', { timeout: 20_000 });
+  await expect(page.getByTestId('coach-grade-headline')).toHaveText('After 乱 the sentence can’t be followed');
+  await expect(page.getByTestId('coach-exercise')).toContainText('定下来');
+  await expect(page.getByTestId('coach-pill-hard_to_follow')).toBeVisible();
+  // The same pills as the lesson's row, and his garbled sentence is never shown as the corrected one.
+  await expect(page.getByTestId('coach-pill-more_natural')).toHaveCount(0);
+  await expect(page.locator('.coach-corrected-hanzi')).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-09-open-in-coach.png`, fullPage: true });
+});
+
+test('Claude corrects a pill: right, "Could be more natural" struck with its note', async ({ page, request }) => {
+  await openDingLesson(page, request, 'overrule');
+  await typeInto(page, 'lesson-voice', '定下来的时间我们还不知道');
+
+  await expect(page.getByTestId('sentence-feedback')).toHaveAttribute('data-grade', 'right', { timeout: 15_000 });
+  const pill = page.getByTestId('instant-pill-more_natural');
+  await expect(pill).toHaveAttribute('data-state', 'cleared');
+  await expect(page.getByTestId('instant-pill-note-more_natural')).toContainText('Topic first is natural here');
+  await expect(page.getByTestId('sentence-open-coach')).toHaveCount(0);
+  await pill.click();
+  await expect(page.getByTestId('instant-pill-reason')).toContainText('Actually this is fine', { timeout: 10_000 });
+  await page.mouse.move(0, 0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-10-claude-corrects-a-pill.png`, fullPage: true });
+});
+
+test('a long spoken sentence is graded right, its pills kept', async ({ page, request }) => {
+  const long = '我们打算明年去中国旅行但是具体的时间还没定下来因为我妹妹的工作还不确定';
+  await fakeSoniox(page, long);
+  await openDingLesson(page, request, 'long');
+  await page.getByTestId('lesson-voice-say').click();
+  await expect(page.getByTestId('lesson-voice-live')).toContainText('定下来', { timeout: 10_000 });
+  await page.getByTestId('lesson-voice-stop').click();
+  await expect(page.getByTestId('lesson-voice-review-text')).toContainText('定下来', { timeout: 10_000 });
+  await page.getByTestId('lesson-voice-submit').click();
+
+  await expect(page.getByTestId('sentence-feedback')).toHaveAttribute('data-grade', 'right', { timeout: 15_000 });
+  await expect(page.getByTestId('sentence-feedback-headline')).toHaveText('定下来 used naturally — a clear, connected plan');
+  await expect(page.getByTestId('sentence-pills')).toBeVisible();
+  await page.mouse.move(0, 0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-11-long-spoken-right.png`, fullPage: true });
+});
+
+test('punctuation is never the problem: 除非…否则 said without a pause, and a praise headline with "isn’t", are right', async ({ request }) => {
+  const email = `sentence-punct-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const { session_token: token } = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Jerome' } });
+  const unless = await api<{ feedback: { grade: string } }>(request, '/api/lessons/sentence-feedback', {
+    method: 'POST', token, data: { words: ['除非', '否则'], sentence: '除非我爸爸妈妈搬到英国去否则我不会住在伦敦', input: 'spoken' },
+  });
+  expect(unless.feedback.grade).toBe('right');
+  const plan = await api<{ feedback: { grade: string } }>(request, '/api/lessons/sentence-feedback', {
+    method: 'POST', token, data: { words: ['定下来'], sentence: '我去中国的打算还没定下来', input: 'spoken' },
+  });
+  expect(plan.feedback.grade).toBe('right');
 });

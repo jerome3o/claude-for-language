@@ -19,6 +19,8 @@ object InstantFeedback {
         val natural: Int,
         val errors: String,
         val p_better: Double,
+        /** sentence_making only: the worst per-target-word answer — correct | misused | missing (null elsewhere). */
+        val target: String? = null,
     )
 
     /** Port of InstantResult. */
@@ -41,8 +43,10 @@ object InstantFeedback {
         "clear" to "Clear",
         "mostly_clear" to "Mostly clear",
         "meaning_off" to "Doesn’t quite make sense",
+        "word_missing" to "A target word is missing",
         "hard_to_follow" to "Hard to follow",
         "something_off" to "Something’s off",
+        "word_misused" to "Check the target word",
         "more_natural" to "Could be more natural",
     )
     const val CHECKING_SUFFIX = " · checking…"
@@ -56,8 +60,10 @@ object InstantFeedback {
     fun flags(s: Signals): List<String> {
         val out = mutableListOf<String>()
         if (s.meaning == "no") out += "meaning_off"
+        if (s.target == "missing") out += "word_missing"
         if (s.understandable <= 2) out += "hard_to_follow"
         if (s.errors == "serious") out += "something_off"
+        if (s.target == "misused") out += "word_misused"
         if (s.p_better >= BETTER_FLAG_P || s.natural <= 2) out += "more_natural"
         return out
     }
@@ -79,7 +85,8 @@ object InstantFeedback {
         if (s.meaning !in setOf("yes", "partly", "no") || s.errors !in setOf("none", "minor", "serious")) return null
         if (s.understandable !in 1..4 || s.natural !in 1..4) return null
         if (!s.p_meaning_yes.isFinite() || !s.p_better.isFinite()) return null
-        return route(s.copy(p_meaning_yes = s.p_meaning_yes.coerceIn(0.0, 1.0), p_better = s.p_better.coerceIn(0.0, 1.0)))
+        val target = s.target?.takeIf { it in setOf("correct", "misused", "missing") }
+        return route(s.copy(p_meaning_yes = s.p_meaning_yes.coerceIn(0.0, 1.0), p_better = s.p_better.coerceIn(0.0, 1.0), target = target))
     }
 
     /** Port of instantView(). */
@@ -117,6 +124,8 @@ object InstantFeedback {
         val parts = result.flags.map {
             when (it) {
                 "meaning_off" -> "it does not quite make sense as a whole"
+                "word_missing" -> "a target word is missing"
+                "word_misused" -> "a target word is not used the way a native speaker would use it here"
                 "hard_to_follow" -> "a native speaker would find it hard to follow"
                 "something_off" -> "it has a grammar or word-choice error"
                 else -> "a native speaker would say it more naturally"

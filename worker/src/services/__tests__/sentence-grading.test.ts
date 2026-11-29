@@ -124,6 +124,10 @@ describe('Open in Coach', () => {
     const coach = seed?.kind === 'chinese' ? seed.coach : null;
     expect(coach).toMatchObject({ isCorrect: false, grade: 'needs_work', headline: out.feedback.headline, exercise: { words, task: 'A plan not fixed yet' } });
     expect(coach?.pills?.find((p) => p.id === 'hard_to_follow')).toMatchObject({ agree: true });
+    // Only the pills the lesson's row showed; and a vetoed ✓ has no correction — his garbled sentence is never shown as one.
+    expect(coach?.pills?.map((p) => p.id)).toEqual(['hard_to_follow', 'something_off']);
+    expect(coach?.corrected.hanzi).toBe('');
+    expect(coach?.critique).toBe('去不吃了 doesn’t fit with the start.');
   });
 
   it('no stored check: the app\'s copy of what it showed (shape-checked)', async () => {

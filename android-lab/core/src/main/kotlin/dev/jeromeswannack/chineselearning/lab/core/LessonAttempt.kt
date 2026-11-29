@@ -41,7 +41,13 @@ data class SentenceFeedback(
     val reason: String? = null,
     val more: String? = null,
     val fixable: Boolean? = null,
+    /** v3: what the check says is wrong (empty = nothing to fix); the grade's coherence comes from it ([SentenceCheck.view]). */
+    val issues: List<SentenceIssue>? = null,
 )
+
+/** One problem a v3 check names (shared/lesson/sentenceCheck.ts `SentenceIssue`). */
+@Serializable
+data class SentenceIssue(val kind: String = "grammar", val quote: String? = null, val text: String = "")
 
 /** ✨ Show a fixed version: his sentence minimally fixed (shared/lesson/sentenceCheck.ts `SentenceFix`). */
 @Serializable

@@ -38,7 +38,7 @@ import { parseStoredAttachment } from './chat/media';
 import { latestSentenceCheck, sentenceCheckRecord } from './sentence-making';
 import { appPinyin } from './answer-check';
 import { pickSentenceCheckInput, sentenceCheckView, type SentenceFeedback } from '@shared/lesson/sentenceCheck';
-import { INSTANT_CHIP_LABEL, normalizePillReview, parseInstantResult, reviewPillIds, type InstantResult, type PillReview } from '@shared/instant-feedback';
+import { INSTANT_CHIP_LABEL, normalizePillReview, parseInstantResult, pillRow, reviewPillIds, type InstantResult, type PillReview } from '@shared/instant-feedback';
 import { COACH_ASK_ACTION } from '@shared/coach/askChat';
 import { coachAskTurns, defaultCoachAskReply, storedAskAnswer, type CoachAskReplyFn } from './claude-chat';
 import { askSettings, pregenerateAskClip, type AskClipMaker } from './ask-claude';
@@ -349,12 +349,21 @@ export function coachAnalysisFromSentenceCheck(
   text: string, words: string[], task: string | undefined, feedback: SentenceFeedback, instant: InstantResult | null, review: PillReview[],
 ): CoachAnalysis {
   const v = sentenceCheckView(feedback, words);
-  const hanzi = v.right ? text.trim() : feedback.corrected?.hanzi || text.trim();
+  // The big sentence: his own when right; else the check's correction — never his sentence passed off as one (a ✓
+  // the Jev veto turned ≈ carries no correction): no big sentence then, the critique says what's wrong.
+  const bare = (t: string) => t.replace(/[\p{P}\s]/gu, '');
+  const fix = feedback.corrected?.hanzi?.trim() ?? '';
+  const hanzi = v.right ? text.trim() : fix && bare(fix) !== bare(text) ? fix : '';
   const byId = new Map(review.map((r) => [r.id, r]));
-  const pills = reviewPillIds(instant).map((id) => {
-    const r = byId.get(id);
-    return { id, label: INSTANT_CHIP_LABEL[id], agree: r ? r.agree : null, ...(r?.note ? { note: r.note } : {}) };
+  // The same pills the lesson showed (its kept row), with Claude's word on each.
+  const pills = pillRow(instant, { checking: false, review }).map((p) => {
+    const r = byId.get(p.id);
+    return { id: p.id, label: INSTANT_CHIP_LABEL[p.id], agree: r ? r.agree : null, ...(r?.note ? { note: r.note } : {}) };
   });
+  // The reason under the headline — never the headline again: a vetoed ✓ has no reason of its own, so Claude's notes
+  // on the other pills it agreed with say what's wrong.
+  const notes = review.filter((r) => r.agree && r.note && r.note !== v.headline).map((r) => r.note!.replace(/[.。]?$/u, '.'));
+  const critique = [v.reason, v.more].filter(Boolean).join(' ') || (v.right ? '' : notes.join(' '));
   return {
     kind: 'chinese',
     coach: {
@@ -365,8 +374,8 @@ export function coachAnalysisFromSentenceCheck(
       headline: v.headline,
       exercise: { words, ...(task ? { task } : {}) },
       ...(pills.length ? { pills } : {}),
-      corrected: { hanzi, pinyin: appPinyin(hanzi), english: feedback.corrected?.english ?? '' },
-      critique: [v.reason, v.more].filter(Boolean).join(' ') || v.headline,
+      corrected: { hanzi, pinyin: hanzi ? appPinyin(hanzi) : '', english: hanzi ? feedback.corrected?.english ?? '' : '' },
+      critique,
       issues: (feedback.issues ?? []).map((i) => ({ type: i.kind === 'naturalness' ? 'naturalness' as const : i.kind === 'word' || i.kind === 'target_word' ? 'word_choice' as const : 'grammar' as const, original: i.quote ?? '', suggestion: '', explanation: i.text })),
       alternatives: [],
       vocabSuggestions: [],

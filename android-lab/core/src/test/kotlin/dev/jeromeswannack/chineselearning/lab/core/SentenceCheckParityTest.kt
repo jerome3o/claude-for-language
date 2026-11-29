@@ -53,6 +53,9 @@ class SentenceCheckParityTest {
         assertEquals(c["right"].str, SentenceCheck.RIGHT_HEADLINE)
         assertEquals(c["missing"].str, SentenceCheck.MISSING_WORD_HEADLINE)
         assertEquals(c["wrong"].str, SentenceCheck.WRONG_HEADLINE)
+        assertEquals(c["openCoach"].str, SentenceCheck.OPEN_COACH_LABEL)
+        assertEquals(c["openCoachHint"].str, SentenceCheck.OPEN_COACH_HINT)
+        assertEquals(c["openCoachOffline"].str, SentenceCheck.OPEN_COACH_OFFLINE)
         for (e in f["chips"]!!.jsonArray) {
             val o = e.jsonObject
             val chip = SentenceCheck.chip(o["grade"].str!!)
@@ -112,6 +115,34 @@ class SentenceCheckParityTest {
             assertEquals(want["fixable"]!!.jsonPrimitive.boolean, v.fixable, ctx)
             assertEquals(want["right"]!!.jsonPrimitive.boolean, v.right, ctx)
             assertEquals(want["downgraded"]!!.jsonPrimitive.boolean, v.downgraded, ctx)
+            assertEquals(want["upgraded"]!!.jsonPrimitive.boolean, v.upgraded, ctx)
+        }
+        val offered = fixture()["coachOffered"]!!.jsonArray
+        fixture()["views"]!!.jsonArray.forEachIndexed { i, e ->
+            val o = e.jsonObject
+            val fb = json.decodeFromJsonElement(SentenceFeedback.serializer(), o["feedback"]!!)
+            assertEquals(offered[i].jsonPrimitive.boolean, SentenceCheck.coachOffered(SentenceCheck.view(fb, o["words"]!!.strings())), o.toString())
+        }
+    }
+
+    /** Nov 2026: the structured issues, the clear-phrase last resort (never negation), punctuation never a problem. */
+    @Test
+    fun issuesAndPunctuation() {
+        val f = fixture()
+        for (e in f["headlineCues"]!!.jsonArray) {
+            val o = e.jsonObject
+            assertEquals(o["clear"]!!.jsonPrimitive.boolean, SentenceCheck.clearProblemPhrase(o["text"].str), o.toString())
+            assertEquals(o["names"]!!.jsonPrimitive.boolean, SentenceCheck.namesProblem(o["text"].str), o.toString())
+        }
+        for (e in f["punctuationOnly"]!!.jsonArray) {
+            val o = e.jsonObject
+            assertEquals(o["out"]!!.jsonPrimitive.boolean, SentenceCheck.punctuationOnlyProblem(o["lines"]!!.strings()), o.toString())
+        }
+        for (e in f["realIssues"]!!.jsonArray) {
+            val o = e.jsonObject
+            val issues = json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(SentenceIssue.serializer()), o["issues"]!!)
+            val want = json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(SentenceIssue.serializer()), o["out"]!!)
+            assertEquals(want, SentenceCheck.realIssues(issues), o.toString())
         }
     }
 

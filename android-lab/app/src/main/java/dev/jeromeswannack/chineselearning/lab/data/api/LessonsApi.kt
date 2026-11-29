@@ -98,7 +98,16 @@ data class CompletionUploadBody(val events: List<CompletionUpload>)
 data class SentenceFeedbackBody(val words: List<String>, val task: String?, val sentence: String, val input: String? = null)
 
 @Serializable
-data class SentenceFeedbackDto(val feedback: SentenceFeedback, val cached: Boolean = false)
+data class SentenceFeedbackDto(
+    val feedback: SentenceFeedback,
+    val cached: Boolean = false,
+    /** The instant read Claude was told about + its word on each pill (docs/INSTANT_FEEDBACK.md "Pills Claude sees"). */
+    val instant: InstantFeedbackResultDto? = null,
+    val pills: dev.jeromeswannack.chineselearning.lab.core.InstantPills.Reply? = null,
+)
+
+/** A sentence check: the grade + what it said about the pills. */
+data class SentenceCheckReply(val feedback: SentenceFeedback, val claude: ClaudePills? = null)
 
 @Serializable
 data class SentenceFixDto(val fix: dev.jeromeswannack.chineselearning.lab.core.SentenceFix, val cached: Boolean = false)
@@ -156,9 +165,15 @@ suspend fun Api.customLessons(): CustomLessonsDto = get("/api/custom-lessons")
 
 suspend fun Api.deleteCustomLesson(id: String): Unit = delete("/api/custom-lessons/${enc(id)}")
 
-/** Claude's grade of a made sentence (shared/lesson/sentenceCheck.ts); a spoken one is sent with [input] (scrubbed by the server). */
-suspend fun Api.sentenceFeedback(words: List<String>, task: String?, sentence: String, input: String? = null): SentenceFeedback =
-    post<SentenceFeedbackBody, SentenceFeedbackDto>("/api/lessons/sentence-feedback", SentenceFeedbackBody(words, task, sentence, input)).feedback
+/**
+ * Claude's grade of a made sentence (shared/lesson/sentenceCheck.ts — the Coach's own checker); [input] ALWAYS goes
+ * with it (spoken / edited / typed: the server reads a spoken sentence as one utterance, never grading the recogniser's
+ * punctuation — Jerome's 除非…否则 "missing comma", Nov 2026).
+ */
+suspend fun Api.sentenceFeedback(words: List<String>, task: String?, sentence: String, input: String? = null): SentenceCheckReply {
+    val dto = post<SentenceFeedbackBody, SentenceFeedbackDto>("/api/lessons/sentence-feedback", SentenceFeedbackBody(words, task, sentence, input ?: "typed"))
+    return SentenceCheckReply(dto.feedback, ClaudePills.of(dto.instant, dto.pills))
+}
 
 /** The fix request: the check's request + [problem] (what the check found wrong — prompt text for the fixer). */
 @Serializable

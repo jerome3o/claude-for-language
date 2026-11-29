@@ -79,10 +79,19 @@ data class CoachResultDto(
     /** What he wrote (the mistake lesson compares it with [corrected]). */
     val originalInput: String = "",
     val isCorrect: Boolean = false,
+    /** The one checker's grade (right · needs_work · wrong) + headline — the same call as a lesson's sentence_making grade. */
+    val grade: String? = null,
+    val headline: String? = null,
+    /** "Open in Coach" from a lesson: the exercise it was checked for, and the pills with Claude's word on each. */
+    val exercise: CoachExercise? = null,
+    val pills: List<CoachPill> = emptyList(),
     val corrected: CoachLine = CoachLine(),
     val critique: String = "",
     val alternatives: List<CoachLine> = emptyList(),
 )
+
+@Serializable data class CoachExercise(val words: List<String> = emptyList(), val task: String? = null)
+@Serializable data class CoachPill(val id: String = "", val label: String = "", val agree: Boolean? = null, val note: String? = null)
 
 @Serializable
 data class CoachExplanationDto(

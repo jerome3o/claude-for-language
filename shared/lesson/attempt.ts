@@ -9,7 +9,7 @@
  * by media key (see exerciseMediaKey) once the attempt is on the server.
  */
 
-import type { SentenceFeedback } from './sentenceCheck';
+import { normalizeSentenceIssues, type SentenceFeedback } from './sentenceCheck';
 import { parseAnswerCheck, type AnswerCheck, type AnswerTry } from './answerCheck';
 
 /** Handwriting as vector strokes — small, and re-drawable at any size. */
@@ -305,6 +305,8 @@ function cleanAnswer(v: unknown): ExerciseAnswer | undefined {
       if (reason) out.feedback.reason = reason;
       if (more) out.feedback.more = more;
       if (typeof f.fixable === 'boolean') out.feedback.fixable = f.fixable;
+      // v3: the structured issues (the grade's coherence — sentenceCheckView).
+      if (Array.isArray(f.issues)) out.feedback.issues = normalizeSentenceIssues(f.issues);
     }
   }
   // A word order Claude checked (shared/lesson/scrambleCheck.ts) carries its check with the order, no text.
