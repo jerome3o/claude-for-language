@@ -218,6 +218,10 @@ fun SentenceMakingView(
             SelfAssess(if (typed) SentenceCheck.SELF_CHECK else SentenceCheck.SELF_CHECK_HANDWRITTEN) { ok -> onNext(ok, answer()) }
         }
         if (checking) ClaudeCheckingRow()
+        // Jev's instant read of the sentence while Claude grades it (docs/INSTANT_FEEDBACK.md).
+        if (typed) dev.jeromeswannack.chineselearning.lab.ui.study.InstantWhileChecking(
+            dev.jeromeswannack.chineselearning.lab.ui.study.instantSentenceBody(text, source ?: "typed", words, ex.task), checking,
+        )
         offlineNote?.let { Explanation(it) }
     }
 }

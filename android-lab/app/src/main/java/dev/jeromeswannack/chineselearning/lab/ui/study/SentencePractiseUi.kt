@@ -381,6 +381,10 @@ fun SentencePractiseOutcome(
         }
         if (claude == SentenceClaude.Checking) {
             Text("  ${SentencePractise.CHECKING}", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(SentencePractiseTags.CHECKING))
+            // Jev's instant read while Claude checks a translation (docs/INSTANT_FEEDBACK.md): chips only.
+            if (t.mode == "translate") InstantWhileChecking(
+                instantBodyOf(SentencePractise.checkInput(row.hanzi, row.pinyin, row.translation, t.take.practised.said)), checking = true, where = "sentence_row",
+            )
         }
         if (SentencePractise.showCheckOnline(t.take, claude is SentenceClaude.Done, claude == SentenceClaude.Checking)) {
             Text(SentencePractise.CHECK_ONLINE, color = Lab.colors.muted, fontSize = 13.sp, modifier = Modifier.testTag(SentencePractiseTags.CHECK_ONLINE))

@@ -177,7 +177,12 @@ fun SentenceCheckPanel(
                 HorizontalDivider(color = Lab.colors.cardBorder)
                 Text("🎤 Try ${i + 2}   ${r.text}", color = Lab.colors.ink, fontSize = 16.sp)
                 when (r.state) {
-                    "checking" -> ClaudeCheckingRow()
+                    "checking" -> {
+                        ClaudeCheckingRow()
+                        dev.jeromeswannack.chineselearning.lab.ui.study.InstantWhileChecking(
+                            dev.jeromeswannack.chineselearning.lab.ui.study.instantSentenceBody(r.text, r.input, words, task), checking = true,
+                        )
+                    }
                     "done" -> r.feedback?.let { fb ->
                         val right = SentenceCheck.view(fb, words).right && i == retries.lastIndex
                         Box(Modifier.fillMaxWidth()) {

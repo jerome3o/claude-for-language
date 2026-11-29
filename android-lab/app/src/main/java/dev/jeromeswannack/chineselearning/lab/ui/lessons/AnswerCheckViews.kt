@@ -219,6 +219,10 @@ fun AnswerCheckView(state: LessonAnswerCheckState, answer: String, env: Exercise
             askLabel = if (claude != null) "💬 Ask Claude" else null,
         )
     }
+    // Jev's instant read while Claude checks (docs/INSTANT_FEEDBACK.md): flags at once, never a verdict.
+    dev.jeromeswannack.chineselearning.lab.ui.study.InstantWhileChecking(
+        state.input?.let { dev.jeromeswannack.chineselearning.lab.ui.study.instantBodyOf(it) }, checking = state.ui == AnswerCheckUi.Checking,
+    )
     val fix = done?.let { LessonFeedback.sayAgainFix(it.cleaned ?: it.corrected, answer, offered ?: state.input?.modelAnswer) }
     if (fix != null) SayItAgainRow(fix, state.exerciseTypeName, kind = "fix", env = env)
     val input = state.input

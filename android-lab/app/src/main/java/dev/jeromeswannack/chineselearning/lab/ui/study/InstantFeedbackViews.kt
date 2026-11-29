@@ -160,6 +160,8 @@ fun InstantLineContent(
     allowFinal: Boolean = true,
     /** The rewrite's ▶ + 🎤 Say it runs the real voice pipeline (false = its idle look, for screenshots). */
     practiseLive: Boolean = false,
+    /** ✨ Say it better can run here (false: chips only — a lesson answer Claude is checking). */
+    canImprove: Boolean = true,
 ) {
     if (ui.state == "none") return
     Column(
@@ -187,7 +189,7 @@ fun InstantLineContent(
                 }
             }
         }
-        val showImprove = view.improve && ui.online && ui.fixState == null
+        val showImprove = canImprove && view.improve && ui.online && ui.fixState == null
         val showCoach = view.coach == "button" && onCoach != null
         if (showImprove || showCoach) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

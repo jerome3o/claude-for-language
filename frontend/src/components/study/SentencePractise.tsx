@@ -11,6 +11,8 @@
  * 🎤 again, press Enter or the pinned "■ Stop recording" bar (`SentenceStopBar`) to stop. A tap or a scroll
  * anywhere else NEVER stops it (Jerome: finishing should be an intentional action — `sentenceStopBar`). Lab: `SentencePractiseState` in ui/study/Sentences.kt.
  */
+import { InstantWhileChecking } from '../instantFeedback/InstantWhileChecking';
+import { instantRequestOf } from '../lessons/useLessonAnswerCheck';
 import { RightMoment } from './RightMoment';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -339,6 +341,12 @@ export function SentencePractiseOutcome({ practise, row, full, onPlayModel, spea
           <span className="answer-check-dot" aria-hidden="true" /> {SENTENCE_PRACTISE_CHECKING}
         </div>
       )}
+      {/* Jev's instant read while Claude checks a translation (docs/INSTANT_FEEDBACK.md): chips only. */}
+      <InstantWhileChecking
+        request={take.mode === 'translate' && claude?.status === 'checking' ? instantRequestOf(sentenceAnswerCheckInput(row, practised.said)) : null}
+        checking={claude?.status === 'checking'}
+        where="sentence_row"
+      />
       {showCheckOnline(take.take, claude?.status === 'done', claude?.status === 'checking') && (
         <p className="sentence-practise-hint" data-testid="sentence-practise-check-online">{SENTENCE_PRACTISE_CHECK_ONLINE}</p>
       )}

@@ -11,6 +11,7 @@
  * for what the check found (its problem goes with the request), lined up with it (the slim answer diff), ▶ + pinyin,
  * then 🎤 Say it (checked on the device, like Say it again). Only a real network failure says "needs a connection".
  */
+import { InstantWhileChecking } from '../instantFeedback/InstantWhileChecking';
 import { useEffect, useRef, useState } from 'react';
 import {
   sentenceCheckView, sentenceFixProblem, SENTENCE_FIX_FAILED, SENTENCE_FIX_LABEL, SENTENCE_FIX_OFFLINE, SENTENCE_FIXING_LINE, SENTENCE_MORE_LABEL,
@@ -171,6 +172,11 @@ export function SentenceCheckPanel({ feedback, sentence, input, words, task, spe
               <span className="answer-check-dot" aria-hidden="true" /> {CLAUDE_CHECKING_LINE}
             </div>
           )}
+          <InstantWhileChecking
+            request={{ surface: 'sentence_making', answer: r.text, input: r.input, words, ...(task ? { task } : {}) }}
+            checking={r.state === 'checking'}
+            testId="sentence-retry-instant"
+          />
           {r.state === 'done' && r.feedback && (
             <div className="lesson-feel-host">
               <SentenceVerdictLine feedback={r.feedback} words={words} testId="sentence-retry-feedback" compact />
