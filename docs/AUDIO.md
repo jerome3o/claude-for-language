@@ -413,6 +413,51 @@ voice / listening bubbles, the voice take's preview, clips and the admin voice s
   speech synthesis (the Android WebView). `useAudio` / `useTTS`, chat Read aloud (`speakWithBrowserTTS` = it with a
   gender) and the VR room all use it.
 
+## Playback rules (moving on, the microphone)
+
+Jerome (Nov 2026, mostly the Lab app, mini lessons and homework passes): "Audio plays (e.g. giving me the answer), then
+I click to the next question and it CONTINUES playing" and "word-order questions play the answer — I tap record to
+practise speaking (🎤 Say it again), the audio keeps playing and gets picked up by the recording." Two rules, each in
+ONE place per app — a **playback bus** every app player joins:
+
+1. **Moving on stops every clip.** Next / Continue / skip / the retry round's next / ↺ undo / start over / leaving a
+   mini lesson, the next card (or the end) of a study session or homework pass, leaving Study: `stopAllPlayback()`
+   (web) / `PlaybackBus.stopAll()` (Lab). Not only a clip still loading (the old `cancelPending`, which left a playing
+   clip alone) — the clip playing, a conversation mid-line AND its pending line gaps (the sequence compares
+   `playbackGeneration()` / `PlaybackBus.generation` and goes no further), a sentence row's ▶, "Play my recording",
+   the tutor's model clip, the device voice.
+2. **A recorder opening the microphone stops everything, and nothing starts while it records.** Every take takes a
+   hold first — `holdMic()` / `PlaybackBus.holdMic()` — and releases it when the recorder has stopped (or failed to
+   start). While a hold is open every player refuses to start (web: a player's `play` "ends" unheard — `onEnded`
+   fires, no sound —, a track's `play` resolves false, the device voice stays quiet; Lab: `PlaybackBus.mayPlay()` is
+   checked before a clip starts and again when it is prepared), so an auto-play queued before the tap (a clip still
+   downloading, a listening message arriving) can't leak into the take.
+
+Where it lives:
+
+- **Web** — `frontend/src/utils/audioPlayback.ts` (`stopAllPlayback`, `onStopAllPlayback`, `playbackGeneration`,
+  `holdMic`, `isMicOpen`): a `createAudioPlayer` joins while it plays or holds a claim (so a clip still on its way is
+  dropped — `isCurrent` turns false), a non-ambient `createMediaTrack` while it plays (the bus pauses it: `onPause`
+  fires); a stopped clip never fires `onEnded` (a sequence must not go on) but `onInterrupted`, and `useNoteAudio` /
+  `useAudioPlayer` reset their "playing" state. The device voice (`speakFallback`) is cancelled by a listener in
+  `services/audioCache.ts`. Holds: `useAudioRecorder` (every take: the read card, Say the answer / Say it again,
+  sentence rows 🎤, the Sentence round, oral expression, Coach practise, voice dictation boxes, the tutor's model
+  recording) and the chat's `VoiceComposer`. Moving on: `StudyCustomLesson` (`moveOn` + unmount), the study card
+  (a cleanup on `card.id`, so it runs before the next card's auto-play; the homework pass uses the same card).
+  Tests: `utils/playbackBus.test.ts`, `hooks/useAudioRecorder.mic.test.tsx`, `components/StudyCustomLesson.playback.test.tsx`.
+- **Lab** — `data/audio/PlaybackBus.kt` (members held weakly): `WordAudio`, `LessonAudio` (an awaited conversation
+  line settles false at once when stopped), `LessonSpeaker`, `QuestSpeech`, `DeviceChineseVoice`, `VoiceRecorder`'s
+  "Play my recording", the chat (`ChatViewModel`, listening bubbles), the reader's scrubber. Holds: `VoiceRecorder`
+  (study takes, Say it again, Say the answer, voice dictation / the kit's voice boxes, the recording queue),
+  `LessonRecorder` (lesson takes), `ChatVoiceRecorder`. Moving on: `LessonPlayer.movedOn()` (+ leaving),
+  `StudyViewModel.present` / `presentNext` (every next card, pass word, undo, the end) and `onLeave`. Tests:
+  `PlaybackBusTest`, `LessonPlaybackStopTest`.
+
+**Exempt by design** — continuous listening and live media never join the bus: the audio lesson / podcast players,
+Watch (YouTube), the lesson / clips music beds (web `ambient` tracks), call audio, chimes and the goal listener (a call
+holds no mic hold), sound effects (Web Audio / SoundPool). Inside the reader, "▶ Play whole story" plays on page after
+page (nothing in the reader moves on); leaving the reader (or the session moving on) stops it.
+
 ## Private media (who may fetch an R2 object)
 
 `GET /api/audio/<key>` (`worker/src/routes/media.ts`) serves the whole bucket by an ALLOWLIST,

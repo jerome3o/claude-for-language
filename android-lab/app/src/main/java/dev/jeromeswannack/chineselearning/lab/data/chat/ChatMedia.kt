@@ -320,22 +320,32 @@ object ChatPicked {
 class ChatVoiceRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var startedAt = 0L
+    /** The microphone's hold on the playback bus while a voice message records: a playing bubble stops, none starts. */
+    private var micHold: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.MicHold? = null
     var file: File? = null
         private set
 
     fun start(dest: File) {
         stopQuietly()
+        micHold = dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.holdMic()
         @Suppress("DEPRECATION")
         val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-        r.setAudioSource(MediaRecorder.AudioSource.MIC)
-        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        r.setAudioChannels(1)
-        r.setAudioSamplingRate(44_100)
-        r.setAudioEncodingBitRate(64_000)
-        r.setOutputFile(dest.absolutePath)
-        r.prepare()
-        r.start()
+        try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioChannels(1)
+            r.setAudioSamplingRate(44_100)
+            r.setAudioEncodingBitRate(64_000)
+            r.setOutputFile(dest.absolutePath)
+            r.prepare()
+            r.start()
+        } catch (e: Exception) {
+            runCatching { r.release() }
+            micHold?.close()
+            micHold = null
+            throw e
+        }
         recorder = r
         file = dest
         startedAt = System.currentTimeMillis()
@@ -348,6 +358,8 @@ class ChatVoiceRecorder(private val context: Context) {
 
     /** Stops and returns (file, duration ms); null when it was too short to keep or failed. */
     fun stop(): Pair<File, Long>? {
+        micHold?.close()
+        micHold = null
         val r = recorder ?: return null
         val duration = elapsedMs()
         recorder = null
@@ -360,6 +372,8 @@ class ChatVoiceRecorder(private val context: Context) {
     fun cancel() { stopQuietly(); file?.delete(); file = null }
 
     private fun stopQuietly() {
+        micHold?.close()
+        micHold = null
         recorder?.let { r -> runCatching { r.stop() }; r.release() }
         recorder = null
     }

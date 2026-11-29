@@ -19,7 +19,7 @@ vi.mock('../../services/answerCheck', () => ({
   AnswerCheckUnavailable: class extends Error {},
 }));
 vi.mock('../../services/analytics', () => ({ track: vi.fn() }));
-vi.mock('../../utils/audioPlayback', () => ({ createAudioPlayer: () => ({ play: vi.fn(), stop: vi.fn(), dispose: vi.fn() }) }));
+vi.mock('../../utils/audioPlayback', async (orig) => ({ ...(await orig<typeof import('../../utils/audioPlayback')>()), createAudioPlayer: () => ({ play: vi.fn(), stop: vi.fn(), dispose: vi.fn() }) }));
 const take = {
   isRecording: false, audioLevel: 0, error: null as string | null, elapsed: 0, durationMs: 42_000,
   take: new Blob(['x'], { type: 'audio/webm' }) as Blob | null, liveText: '',

@@ -17,10 +17,20 @@ import java.security.MessageDigest
  * `files/tts-clips/`, and played from there on the train. No clip and no connection → the
  * phone's own Chinese voice (WordAudio's fallback).
  */
-class QuestSpeech(private val app: LabApp) {
+class QuestSpeech(private val app: LabApp) : dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Member {
     private val dir = File(app.filesDir, "tts-clips")
     private var player: MediaPlayer? = null
     private var generation = 0
+
+    init {
+        // Moving on / a microphone opening stops it, and a clip still on its way never plays (PlaybackBus).
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.register(this)
+    }
+
+    override fun stopForBus(reason: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason) {
+        generation++
+        stop()
+    }
 
     private fun fileFor(text: String): File {
         val hash = MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -70,6 +80,8 @@ class QuestSpeech(private val app: LabApp) {
 
     private fun play(file: File, onEnd: (() -> Unit)?) {
         stop()
+        // A recorder holds the microphone: nothing plays into the take.
+        if (!dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.mayPlay()) { onEnd?.invoke(); return }
         val mp = MediaPlayer()
         player = mp
         runCatching {

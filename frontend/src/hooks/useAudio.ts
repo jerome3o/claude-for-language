@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { cancelSpeakFallback, getAudioWithCache, getCachedAudio, speakFallback } from '../services/audioCache';
 import { isEffectivelyOffline } from '../services/offlineMode';
-import { createAudioPlayer } from '../utils/audioPlayback';
+import { createAudioPlayer, holdMic, onStopAllPlayback } from '../utils/audioPlayback';
 import { withMediaCredential } from '../api/mediaToken';
 
 /**
@@ -24,6 +24,14 @@ export function useAudioRecorder(initialBlob: Blob | null = null) {
   const audioContextRef = useRef<AudioContext | null>(null);
   // Set by cancelRecording: the take being made is thrown away when the recorder stops.
   const discardRef = useRef(false);
+  // The microphone's hold on the playback bus (utils/audioPlayback.ts): taken when a take starts — every
+  // clip stops and none starts into the take — and released once the recorder has stopped.
+  const micReleaseRef = useRef<(() => void) | null>(null);
+  const releaseMic = useCallback(() => {
+    micReleaseRef.current?.();
+    micReleaseRef.current = null;
+  }, []);
+  useEffect(() => () => releaseMic(), [releaseMic]);
 
   const stopLevelMonitor = useCallback(() => {
     if (animFrameRef.current) {
@@ -52,6 +60,10 @@ export function useAudioRecorder(initialBlob: Blob | null = null) {
       setErrorName(null);
       discardRef.current = false;
       if (!keepPrevious) setAudioBlob(null);
+      // Before the microphone opens: whatever plays stops (a scramble's answer, the card's clip).
+      releaseMic();
+      const micRelease = holdMic();
+      micReleaseRef.current = micRelease;
 
       const constraints: MediaStreamConstraints = {
         audio: deviceId ? { deviceId: { exact: deviceId } } : true,
@@ -91,6 +103,9 @@ export function useAudioRecorder(initialBlob: Blob | null = null) {
       mediaRecorder.onstop = () => {
         stream.getTracks().forEach((track) => track.stop());
         stopLevelMonitor();
+        // This take's hold only (a new take may already hold the microphone).
+        micRelease();
+        if (micReleaseRef.current === micRelease) micReleaseRef.current = null;
         if (discardRef.current) {
           discardRef.current = false;
           chunksRef.current = [];
@@ -107,6 +122,7 @@ export function useAudioRecorder(initialBlob: Blob | null = null) {
       setIsRecording(true);
       return true;
     } catch (err: unknown) {
+      releaseMic();
       const e = err as DOMException;
       setErrorName(typeof e?.name === 'string' ? e.name : 'Error');
       if (e.name === 'NotAllowedError') {
@@ -121,7 +137,7 @@ export function useAudioRecorder(initialBlob: Blob | null = null) {
       console.error('Recording error:', err);
       return false;
     }
-  }, [stopLevelMonitor]);
+  }, [stopLevelMonitor, releaseMic]);
 
   // The recorder's own state, not `isRecording`: a caller holding an older callback (the spoken
   // answer's controller, right after `startRecording` resolved) must still be able to stop it.
@@ -178,7 +194,12 @@ export function useAudioPlayer(url?: string) {
 
   useEffect(() => {
     const player = playerRef.current;
-    return () => player.dispose();
+    // Moving on / the microphone opening stopped it (utils/audioPlayback.ts): not playing any more.
+    const off = onStopAllPlayback(() => setIsPlaying(false));
+    return () => {
+      off();
+      player.dispose();
+    };
   }, []);
 
   const play = useCallback(
@@ -290,7 +311,15 @@ export function useNoteAudio(label: string = 'note', options: { onBroken?: (audi
 
   useEffect(() => {
     const player = playerRef.current;
-    return () => player.dispose();
+    // Moving on / the microphone opening (utils/audioPlayback.ts): a clip still on its way is dropped too.
+    const off = onStopAllPlayback(() => {
+      playIdRef.current++;
+      setIsPlaying(false);
+    });
+    return () => {
+      off();
+      player.dispose();
+    };
   }, []);
 
   const play = useCallback((audioUrl: string | null, text: string, apiBase: string) => {

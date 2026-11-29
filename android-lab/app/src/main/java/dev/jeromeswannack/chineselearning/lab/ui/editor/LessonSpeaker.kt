@@ -19,9 +19,16 @@ import java.security.MessageDigest
  * spoken once is kept on the phone; offline with nothing cached it falls back to the phone's
  * Chinese voice. One clip at a time — a new tap stops the last.
  */
-class LessonSpeaker(private val app: LabApp, private val scope: CoroutineScope) {
+class LessonSpeaker(private val app: LabApp, private val scope: CoroutineScope) : dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Member {
     private var player: MediaPlayer? = null
     private var job: Job? = null
+
+    init {
+        // Moving on / a microphone opening stops it (PlaybackBus).
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.register(this)
+    }
+
+    override fun stopForBus(reason: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason) = stop()
     private val dir: File by lazy { File(app.filesDir, "lesson-tts").apply { mkdirs() } }
 
     private fun fileFor(text: String): File {
@@ -48,6 +55,8 @@ class LessonSpeaker(private val app: LabApp, private val scope: CoroutineScope) 
 
     private fun play(file: File) {
         app.audio.stop()
+        // A recorder holds the microphone: nothing plays into the take.
+        if (!dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.mayPlay()) return
         val mp = MediaPlayer()
         player = mp
         runCatching {

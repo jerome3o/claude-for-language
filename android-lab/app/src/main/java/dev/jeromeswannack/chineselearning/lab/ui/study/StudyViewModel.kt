@@ -154,6 +154,8 @@ class StudyViewModel(
 
     /** Shows what [StudyExtras.next] picked: a card, a lesson, or nothing. */
     private suspend fun presentNext(item: dev.jeromeswannack.chineselearning.lab.core.SessionItem?) {
+        // Moving on (a card, the story, the end): every clip of the last card stops (PlaybackBus).
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
         if (practice == null && !extrasMode && (item is dev.jeromeswannack.chineselearning.lab.core.SessionItem.Lesson || item is dev.jeromeswannack.chineselearning.lab.core.SessionItem.Reader)) {
             // The cards come first: a learning card still due today that fell out of the queue
             // is shown before the pause, so "Flashcards done" really means done.
@@ -491,6 +493,7 @@ class StudyViewModel(
         saveResumePoint()
         app.audio.stop()
         extras.stopAudio() // Package B
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.LEFT)
         // A spoken answer being said is dropped (the box keeps what it had); a read card's take is kept.
         if (_ui.value.extras.spoken.busy) cancelSpokenAnswer()
         if (recorder.recording) currentView()?.let { stopRecording(flipped = false) }
@@ -668,6 +671,10 @@ class StudyViewModel(
     }
 
     private suspend fun present(card: QueueCard?, start: CardStartState = CardStartState()) {
+        // A new card (or the end) — the next one, a pass word, an undo: whatever the last card was
+        // playing stops — its clip, a sentence row's ▶, "Play my recording", the tutor's model clip
+        // (docs/AUDIO.md "Playback rules"). Its own auto-play starts after this, from the card.
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
         if (card == null) {
             val wasDone = _ui.value.phase is StudyPhase.Done
             _ui.update { it.copy(phase = StudyPhase.Done, counts = StudyQueue.counts(queue, reviewedNoteIds)) }

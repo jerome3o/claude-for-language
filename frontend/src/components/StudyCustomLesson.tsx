@@ -63,7 +63,7 @@ import { runEndLine, runOutcome, type LessonRunOutcome } from '@shared/study/les
 import { track } from '../services/analytics';
 import { ExerciseView } from './ExerciseView';
 import { getTTSWithCache } from '../services/ttsCache';
-import { createAudioPlayer } from '../utils/audioPlayback';
+import { createAudioPlayer, stopAllPlayback } from '../utils/audioPlayback';
 import { useLessonAudio } from '../hooks/useLessonAudio';
 import type { LessonRecording } from '../services/custom-lesson-study';
 import { clearLessonRun, loadLessonRun, saveLessonRun } from '../services/lessonRuns';
@@ -245,6 +245,14 @@ function StudyCustomLessonPlayer({
   // Every clip of the lesson is fetched as it opens (current exercise first); a late clip never
   // plays on a later exercise (docs/AUDIO.md "Lesson audio prefetch").
   const { speak, cancelPending } = useLessonAudio(lesson.spec, Math.max(0, flatIndex), preview ? 'preview' : source);
+  // Moving on (next / the retry round's next / undo / start over) or leaving stops EVERY clip — the answer
+  // a scramble plays, a conversation mid-line, a sentence's ▶ — not only one still loading (docs/AUDIO.md
+  // "Playback rules"; Jerome heard the last exercise's answer go on over the next one).
+  const moveOn = () => {
+    cancelPending();
+    stopAllPlayback('moved_on');
+  };
+  useEffect(() => () => stopAllPlayback('left'), []);
 
   function attemptData(): LessonAttemptData {
     const resumedRun = resumed;
@@ -330,7 +338,7 @@ function StudyCustomLessonPlayer({
       recordings.current = [...recordings.current, { media_key: answer.recording.media_key, blob: recording }];
     }
     exerciseStart.current = Date.now();
-    cancelPending();
+    moveOn();
     // Wrong = owed (main pass) / back of the queue (retry round): a conversation with a missed question too.
     const wrong = verdictWrong(correct, scoredPoints, correct === null ? 0 : maxPoints);
     const next = advanceRun(state, steps, correct === null ? null : !wrong);
@@ -360,7 +368,7 @@ function StudyCustomLessonPlayer({
     setUndoStack(u.stack);
     setUndone(prev => ({ seq: prev.seq + 1, key: frame.key, answer: row && undoKeepsAnswer(frame.type, row.answer) ? row.answer : undefined }));
     exerciseStart.current = Date.now();
-    cancelPending();
+    moveOn();
     track('lesson.undo', { exercise_type: frame.type, from: frame.phase });
     persist(frame.state, restoredScore, u.stack);
   }
@@ -379,7 +387,7 @@ function StudyCustomLessonPlayer({
     setKeys(revisionKeys);
     setResumed(false);
     setFinishedLine(null);
-    cancelPending();
+    moveOn();
     if (real && lessonId) {
       void clearLessonRun(lessonId);
       track('lesson.start_over', { source });
