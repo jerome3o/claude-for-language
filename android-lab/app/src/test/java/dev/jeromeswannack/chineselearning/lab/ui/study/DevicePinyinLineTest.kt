@@ -1,5 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.study
 
+import androidx.compose.runtime.snapshots.Snapshot
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.AnswerDiff
 import dev.jeromeswannack.chineselearning.lab.core.chinese.Segmenter
@@ -18,10 +19,19 @@ import kotlin.test.assertEquals
 @RunWith(RobolectricTestRunner::class)
 @RoboConfig(sdk = [34], application = LabApp::class)
 class DevicePinyinLineTest {
-    @After fun noWords() = DeviceWords.setForTests(null)
+    /**
+     * DeviceWords keeps its lists in Compose state: with no composition in this test, nothing would send the global
+     * snapshot's apply notifications, and a later Compose test in the same JVM would never get idle.
+     */
+    private fun words(dict: Segmenter.Dictionary?) {
+        DeviceWords.setForTests(dict)
+        Snapshot.sendApplyNotifications()
+    }
+
+    @After fun noWords() = words(null)
 
     @Test fun wordsJoinedOnceTheListsAreLoaded() {
-        DeviceWords.setForTests(Segmenter.shipped)
+        words(Segmenter.shipped)
         assertEquals("zhège chéngshì hěn fánhuá", devicePinyinLine("这个城市很繁华"))
         assertEquals("zhège chéngshì hěn fánhuá", spokenPinyinLine("这个城市很繁华"))
         assertEquals("wǒ yǒu sāngè", spokenPinyinLine("我有3个"))
@@ -32,7 +42,7 @@ class DevicePinyinLineTest {
     }
 
     @Test fun oneSyllableAtATimeUntilThen() {
-        DeviceWords.setForTests(null)
+        words(null)
         assertEquals("zhè ge chéng shì hěn fán huá", devicePinyinLine("这个城市很繁华"))
     }
 }
