@@ -371,6 +371,8 @@ class StudyViewModel(
     fun passAnswered(right: Boolean) {
         if (pass == null || busy) return
         busy = true
+        // Moving on: the word's clips stop, even when the same word comes straight back (PlaybackBus).
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
         _ui.value.extras.spoken.let { if (it.phase != SpokenPhase.IDLE) cancelSpokenAnswer() }
         val seenNotes = _ui.value.extras.tutorNotes.map { it.id }
         if (seenNotes.isNotEmpty()) app.scope.launch { TutorNotes.markSeen(app.cache, app.outbox, seenNotes) }
@@ -389,6 +391,7 @@ class StudyViewModel(
      */
     fun passUndone() {
         if (pass == null) return
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
         _ui.value.extras.spoken.let { if (it.phase != SpokenPhase.IDLE) cancelSpokenAnswer() }
         _ui.update { it.copy(lastRating = null) }
         viewModelScope.launch {

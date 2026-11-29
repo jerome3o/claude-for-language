@@ -443,14 +443,16 @@ Where it lives:
   `services/audioCache.ts`. Holds: `useAudioRecorder` (every take: the read card, Say the answer / Say it again,
   sentence rows 🎤, the Sentence round, oral expression, Coach practise, voice dictation boxes, the tutor's model
   recording) and the chat's `VoiceComposer`. Moving on: `StudyCustomLesson` (`moveOn` + unmount), the study card
-  (a cleanup on `card.id`, so it runs before the next card's auto-play; the homework pass uses the same card).
+  (a cleanup on `card.id`, so it runs before the next card's auto-play; the homework pass uses the same card), the
+  pass's Got it / Not yet / ↺ (`HomeworkPassPage`: the same word may come straight back).
   Tests: `utils/playbackBus.test.ts`, `hooks/useAudioRecorder.mic.test.tsx`, `components/StudyCustomLesson.playback.test.tsx`.
 - **Lab** — `data/audio/PlaybackBus.kt` (members held weakly): `WordAudio`, `LessonAudio` (an awaited conversation
   line settles false at once when stopped), `LessonSpeaker`, `QuestSpeech`, `DeviceChineseVoice`, `VoiceRecorder`'s
   "Play my recording", the chat (`ChatViewModel`, listening bubbles), the reader's scrubber. Holds: `VoiceRecorder`
   (study takes, Say it again, Say the answer, voice dictation / the kit's voice boxes, the recording queue),
   `LessonRecorder` (lesson takes), `ChatVoiceRecorder`. Moving on: `LessonPlayer.movedOn()` (+ leaving),
-  `StudyViewModel.present` / `presentNext` (every next card, pass word, undo, the end) and `onLeave`. Tests:
+  `StudyViewModel.present` / `presentNext` (every next card, pass word, undo, the end), `passAnswered` /
+  `passUndone` and `onLeave`. Tests:
   `PlaybackBusTest`, `LessonPlaybackStopTest`.
 
 **Exempt by design** — continuous listening and live media never join the bus: the audio lesson / podcast players,

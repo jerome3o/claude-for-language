@@ -15,6 +15,7 @@ import { LongTermSwitch, longTermLine } from '../components/homework/LongTermSwi
 import { db, type LocalCard, type LocalHomeworkEvent, type LocalNote } from '../db/database';
 import { recordPassEvent, recordPassUndo, syncHomework, titleParts } from '../services/homework';
 import { track } from '../services/analytics';
+import { stopAllPlayback } from '../utils/audioPlayback';
 import { completeCustomLesson, syncCustomLessons } from '../services/custom-lesson-study';
 import { recordReaderFinish } from '../services/reader-study';
 import { StudyCustomLesson } from '../components/StudyCustomLesson';
@@ -243,6 +244,8 @@ function DeckPass({
     const word = words.find((w) => w.id === currentId) ?? { id: currentId, cardTypes: [], hasAudio: false };
     // Got it on a hard first angle owed a second: a step (`<note>#<card type>`), the word not done yet.
     const itemId = passAnswerItemId({ showing, word, right, hard: info.hard });
+    // Moving on: the word's clips stop even when the same word comes straight back (docs/AUDIO.md "Playback rules").
+    stopAllPlayback('moved_on');
     setBusy(true);
     try {
       await recordPassEvent(assignmentId, itemId, right ? 'right' : 'wrong');
@@ -271,6 +274,7 @@ function DeckPass({
   const canUndo = !busy && lastPassAnswer(events) !== null;
   const undo = useCallback(async () => {
     if (busy) return;
+    stopAllPlayback('moved_on');
     setBusy(true);
     try {
       const wasComplete = progress.complete;
