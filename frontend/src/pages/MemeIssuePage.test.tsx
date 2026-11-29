@@ -38,7 +38,8 @@ vi.mock('../services/ttsCache', () => ({ getTTSWithCache: vi.fn(async () => null
 vi.mock('../services/studyBumps', () => ({ findExistingNotes: vi.fn(async () => []) }));
 vi.mock('../services/readerWords', () => ({ invalidateKnownHanzi: vi.fn() }));
 vi.mock('../hooks/useAudio', () => ({ useTTS: () => ({ speak: vi.fn() }) }));
-vi.mock('../utils/audioPlayback', () => ({
+vi.mock('../utils/audioPlayback', async (orig) => ({
+  ...(await orig<typeof import('../utils/audioPlayback')>()),
   createAudioPlayer: () => ({ claim: () => 1, isCurrent: () => true, play: vi.fn(), stop: vi.fn(), dispose: vi.fn() }),
 }));
 vi.mock('../contexts/NetworkContext', () => ({ useNetwork: () => ({ isOnline: true }) }));

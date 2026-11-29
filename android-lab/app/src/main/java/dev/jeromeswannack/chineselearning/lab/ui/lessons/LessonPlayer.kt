@@ -266,6 +266,18 @@ fun LessonPlayer(
         onDispose { latestEnv.lessonAudioDone(lessonSource(context)) }
     }
     LaunchedEffect(spec) { latestEnv.prefetchLesson(spec, audioIndex) }
+    // Leaving the lesson stops every clip it started (docs/AUDIO.md "Playback rules").
+    DisposableEffect(Unit) { onDispose { dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.LEFT) } }
+
+    /**
+     * Moving on (next / the retry round's next / undo / start over): a clip still on its way is dropped
+     * (env.exerciseChanged) AND every clip still playing stops — the answer a scramble plays, a conversation
+     * mid-line, a sentence's ▶ (Jerome heard the last exercise's answer go on over the next one).
+     */
+    fun movedOn() {
+        env.exerciseChanged()
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.stopAll(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
+    }
 
     fun attemptData(): LessonAttemptData {
         // A run continued on another day: the time spent on its exercises, not the days between.
@@ -324,7 +336,7 @@ fun LessonPlayer(
         if (recording != null && rec != null) recordings += LessonRecording(rec.mediaKey, recording, rec.mime ?: "audio/mp4")
         exerciseStart = System.currentTimeMillis()
         // A clip still on its way never plays on the next exercise.
-        env.exerciseChanged()
+        movedOn()
         // Wrong = owed (main pass) / back of the queue (retry round): a conversation with a missed question too.
         val wrong = LessonRun.verdictWrong(isCorrect, attempt.points, attempt.maxPoints)
         val next = LessonRun.advance(state, steps, if (isCorrect == null) null else !wrong)
@@ -361,7 +373,7 @@ fun LessonPlayer(
         undoSeq++
         continuing = false
         exerciseStart = System.currentTimeMillis()
-        env.exerciseChanged()
+        movedOn()
         if (!preview) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("lesson.undo", mapOf("exercise_type" to f.type, "from" to f.phase))
         save(f.state)
     }
@@ -369,7 +381,7 @@ fun LessonPlayer(
     fun startOver() {
         resume?.onStartOver()
         continuing = false
-        env.exerciseChanged()
+        movedOn()
         if (!preview) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("lesson.start_over", mapOf("source" to lessonSource(context)))
         run++
     }

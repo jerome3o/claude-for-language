@@ -43,6 +43,7 @@ import { answerDiff, answerDiffSummary } from '@shared/cards/answer-diff';
 import { AnswerDiff } from './study/AnswerDiff';
 import { SpeakingAnswer } from './lessons/SpeakingAnswer';
 import { useLessonClips } from '../hooks/useLessonClips';
+import { playbackGeneration } from '../utils/audioPlayback';
 import { shuffledIndexes } from '../utils/shuffle';
 import { audioForConversation, onConversationAudioChange } from '../services/conversationAudio';
 import { ConversationAudioSheet } from './lesson/ConversationAudioSheet';
@@ -732,18 +733,24 @@ export function ConversationExercise(props: {
 
   async function playAll() {
     const run = ++runRef.current;
+    // stopAllPlayback (moving on, a microphone opening) ends the whole conversation, gaps included.
+    const generation = playbackGeneration();
+    const interrupted = () => playbackGeneration() !== generation;
     setPlaying(true);
     plays.current++;
     let failures = 0;
     for (let i = 0; i < lines.length; i++) {
       if (runRef.current !== run) return;
+      if (interrupted()) return stopPlaying();
       setCurrentLine(i);
       const ok = await playClip(lines[i].hanzi, audioRef.current.voices[lines[i].speaker]);
-      if (!ok) failures++;
       if (runRef.current !== run) return;
+      if (interrupted()) return stopPlaying();
+      if (!ok) failures++;
       // A natural turn-taking beat before the next speaker, no more.
       if (i < lines.length - 1) await new Promise(r => setTimeout(r, CONVERSATION_LINE_GAP_MS));
     }
+    if (interrupted() && runRef.current === run) return stopPlaying();
     if (runRef.current !== run) return;
     setPlaying(false);
     setCurrentLine(null);

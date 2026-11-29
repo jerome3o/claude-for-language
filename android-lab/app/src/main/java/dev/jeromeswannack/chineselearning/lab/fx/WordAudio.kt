@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import dev.jeromeswannack.chineselearning.lab.Config
 import dev.jeromeswannack.chineselearning.lab.data.Repository
+import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -14,7 +15,7 @@ import java.util.Locale
  * Card / sentence audio: the downloaded clip if we have it, else stream it, else the
  * device's Chinese voice (like the web app's offline fallback). One clip at a time.
  */
-class WordAudio(private val context: Context, private val repo: Repository) {
+class WordAudio(private val context: Context, private val repo: Repository) : PlaybackBus.Member {
     private var player: MediaPlayer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -23,8 +24,17 @@ class WordAudio(private val context: Context, private val repo: Repository) {
     /** What is playing now (the audio key, or "tts:<text>"), for the lit-up ▶ buttons. */
     val playingKey: StateFlow<String?> = _playingKey
 
+    init {
+        // Moving on / a microphone opening stops the card's clip and the device voice (PlaybackBus).
+        PlaybackBus.register(this)
+    }
+
+    override fun stopForBus(reason: PlaybackBus.Reason) = stop()
+
     fun play(key: String?, fallbackText: String, online: Boolean) {
         stop()
+        // A recorder holds the microphone: nothing plays into the take.
+        if (!PlaybackBus.mayPlay()) return
         val file = repo.cachedAudio(key)
         val source = when {
             file != null -> file.absolutePath
@@ -45,7 +55,7 @@ class WordAudio(private val context: Context, private val repo: Repository) {
             // A stream from our API carries the session (private recordings need it; Api.mediaHeaders).
             if (file == null) mp.setDataSource(context, android.net.Uri.parse(source), repo.api.mediaHeaders(source))
             else mp.setDataSource(source)
-            mp.setOnPreparedListener { it.start() }
+            mp.setOnPreparedListener { if (player === it && PlaybackBus.mayPlay()) it.start() }
             mp.setOnCompletionListener { if (player === it) { _playingKey.value = null; it.release(); player = null } }
             mp.setOnErrorListener { p, _, _ ->
                 if (player === p) { p.release(); player = null; speak(fallbackText) }
@@ -66,6 +76,7 @@ class WordAudio(private val context: Context, private val repo: Repository) {
      */
     fun playClip(key: String?, online: Boolean, speed: Double = 1.0, onUnavailable: () -> Unit = {}) {
         stop()
+        if (!PlaybackBus.mayPlay()) return
         val file = repo.cachedAudio(key)
         val source = when {
             file != null -> file.absolutePath
@@ -109,6 +120,7 @@ class WordAudio(private val context: Context, private val repo: Repository) {
      */
     fun playFile(key: String, file: java.io.File) {
         stop()
+        if (!PlaybackBus.mayPlay()) return
         val mp = MediaPlayer()
         player = mp
         _playingKey.value = key
@@ -130,7 +142,7 @@ class WordAudio(private val context: Context, private val repo: Repository) {
     }
 
     private fun speak(text: String) {
-        if (text.isBlank()) { _playingKey.value = null; return }
+        if (text.isBlank() || !PlaybackBus.mayPlay()) { _playingKey.value = null; return }
         _playingKey.value = "tts:$text"
         val engine = tts
         if (engine == null) {
@@ -150,6 +162,7 @@ class WordAudio(private val context: Context, private val repo: Repository) {
     fun stop() {
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
+        pendingSpeech = null
         tts?.stop()
         _playingKey.value = null
     }

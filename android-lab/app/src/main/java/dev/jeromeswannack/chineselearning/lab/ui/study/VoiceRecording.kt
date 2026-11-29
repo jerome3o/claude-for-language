@@ -142,8 +142,27 @@ object TakeTranscription {
  * [startLive] records raw 16 kHz mono PCM instead (AudioRecord), hands every 100 ms to the
  * live transcriber (Soniox) and keeps the take as a WAV — so "You said" is ready at Stop.
  */
-open class VoiceRecorder(private val context: Context, private val scope: CoroutineScope) {
+open class VoiceRecorder(private val context: Context, private val scope: CoroutineScope) : dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Member {
     private var recorder: MediaRecorder? = null
+    /** The microphone's hold on the playback bus while a take records: every clip stops, none starts. */
+    private var micHold: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.MicHold? = null
+
+    init {
+        // "Play my recording" stops when the session moves on or a microphone opens.
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.register(this)
+    }
+
+    override fun stopForBus(reason: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason) = stopPlayback()
+
+    private fun holdMic() {
+        micHold?.close()
+        micHold = dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.holdMic()
+    }
+
+    private fun releaseMic() {
+        micHold?.close()
+        micHold = null
+    }
     private var file: File? = null
     private var meter: Job? = null
     private var player: MediaPlayer? = null
@@ -163,8 +182,10 @@ open class VoiceRecorder(private val context: Context, private val scope: Corout
     @android.annotation.SuppressLint("MissingPermission") // the card asks for RECORD_AUDIO first
     open fun startLive(onAudio: (ByteArray, Int) -> Unit): Boolean {
         stopQuietly()
+        // Before the microphone opens: whatever plays stops (a scramble's answer, the card's clip).
+        holdMic()
         val out = File(File(context.cacheDir, "takes").apply { mkdirs() }, "take-${System.currentTimeMillis()}.wav")
-        val take = PcmTake.start(out, SonioxProtocol.SAMPLE_RATE, onAudio) { _level.value = it } ?: return false
+        val take = PcmTake.start(out, SonioxProtocol.SAMPLE_RATE, onAudio) { _level.value = it } ?: run { releaseMic(); return false }
         pcm = take
         file = out
         mime = "audio/wav"
@@ -174,6 +195,7 @@ open class VoiceRecorder(private val context: Context, private val scope: Corout
     /** Starts a new take; false when the microphone can't be opened. */
     open fun start(): Boolean {
         stopQuietly()
+        holdMic()
         val out = File(File(context.cacheDir, "takes").apply { mkdirs() }, "take-${System.currentTimeMillis()}.$ext")
         val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
         mime = defaultMime
@@ -203,12 +225,14 @@ open class VoiceRecorder(private val context: Context, private val scope: Corout
         } catch (e: Exception) {
             runCatching { r.release() }
             out.delete()
+            releaseMic()
             false
         }
     }
 
     /** Stops and returns the take (null when it failed or was too short to hold anything). */
     open fun stop(): File? {
+        releaseMic()
         pcm?.let { take ->
             pcm = null
             _level.value = 0f
@@ -234,6 +258,9 @@ open class VoiceRecorder(private val context: Context, private val scope: Corout
 
     open fun play(take: File, onDone: () -> Unit = {}) {
         player?.release()
+        player = null
+        // A recorder holds the microphone (PlaybackBus): nothing plays into the take.
+        if (!dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.mayPlay()) return
         player = MediaPlayer().apply {
             runCatching {
                 setDataSource(take.absolutePath)

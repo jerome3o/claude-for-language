@@ -23,7 +23,7 @@ import { cardToolEffects, undoEditFields, type CardToolResult, type EditedNote }
 import { practiceFromCard } from '@shared/claude/practice';
 import { startPracticeThread } from '../services/claudeThreads';
 import { syncBumps } from '../services/studyBumps';
-import { createAudioPlayer } from '../utils/audioPlayback';
+import { createAudioPlayer, stopAllPlayback } from '../utils/audioPlayback';
 import { AddChunkModal, Chunk } from '../components/AddChunkModal';
 import { BumpBadge } from '../components/bumps/BumpButton';
 import { DeckPill } from '../components/study/DeckPill';
@@ -726,6 +726,11 @@ export function StudyCard({
   const recordings = recordingsQuery.data || [];
   const [recordingIndex, setRecordingIndex] = useState(0);
   const [isGeneratingStudyAudio, setIsGeneratingStudyAudio] = useState(false);
+
+  // Moving to the next card (or leaving) stops EVERY clip still playing for this one — a sentence row's ▶,
+  // "Play my recording", a tutor's model clip — not only the card's own (docs/AUDIO.md "Playback rules").
+  // A cleanup, so it runs before the next card's auto-play starts.
+  useEffect(() => () => stopAllPlayback('moved_on'), [card.id]);
 
   // Reset recording index and MC state when card changes; stop any in-progress
   // audio. Multiple-choice mode is per card: it never carries over.

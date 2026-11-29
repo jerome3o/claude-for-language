@@ -186,6 +186,13 @@ fun ReaderScrubber(
         runCatching { player[0]?.pause() }
         if (play.playing) dispatch(BlockPlayback.Event.Pause(pos)) else head = play.anchorMs
     }
+    // Moving on / a microphone opening pauses the narration (PlaybackBus; "▶ Play whole story" stops with it).
+    val stopNow by rememberUpdatedState({ stop() })
+    val busMember = remember(page.id) { dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Member { stopNow() } }
+    DisposableEffect(busMember) {
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.register(busMember)
+        onDispose { dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.unregister(busMember) }
+    }
     // Play whole story: play this page as soon as its clip is ready (once per page)
     LaunchedEffect(status, story?.autoPlay) {
         if (story?.autoPlay != true) { autoStarted = false; return@LaunchedEffect }

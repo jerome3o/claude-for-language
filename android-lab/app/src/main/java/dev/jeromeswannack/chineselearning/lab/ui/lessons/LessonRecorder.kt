@@ -38,16 +38,30 @@ class LessonRecorder(private val context: Context, private val scope: CoroutineS
     var mime = "audio/mp4"
         private set
     private var pcm: dev.jeromeswannack.chineselearning.lab.ui.study.PcmTake? = null
+    /** The microphone's hold on the playback bus while a take records: every clip stops, none starts. */
+    private var micHold: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.MicHold? = null
+
+    private fun holdMic() {
+        micHold?.close()
+        micHold = dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.holdMic()
+    }
+
+    private fun releaseMic() {
+        micHold?.close()
+        micHold = null
+    }
 
     /** A take streamed as it is spoken: [onAudio] gets 16-bit mono PCM at 16 kHz. False when it can't. */
     @android.annotation.SuppressLint("MissingPermission") // the exercise asks for RECORD_AUDIO first
     fun startLive(onAudio: (ByteArray, Int) -> Unit): Boolean {
         stopRecorder()
+        // Before the microphone opens: whatever plays stops (the conversation, an example's ▶).
+        holdMic()
         val base = newFile()
         val out = File(base.parentFile, base.nameWithoutExtension + ".wav")
         val take = dev.jeromeswannack.chineselearning.lab.ui.study.PcmTake.start(out, dev.jeromeswannack.chineselearning.lab.ui.study.SonioxProtocol.SAMPLE_RATE, onAudio) {
             _level.value = (it * 1.6f).coerceIn(0f, 1f)
-        } ?: return false
+        } ?: run { releaseMic(); return false }
         pcm = take
         file = out
         mime = "audio/wav"
@@ -59,6 +73,7 @@ class LessonRecorder(private val context: Context, private val scope: CoroutineS
     /** Starts a take; false (with [error]) when the microphone can't be used. */
     fun start(): Boolean {
         stopRecorder()
+        holdMic()
         val out = newFile()
         mime = "audio/mp4"
         return try {
@@ -85,6 +100,7 @@ class LessonRecorder(private val context: Context, private val scope: CoroutineS
             true
         } catch (e: Exception) {
             out.delete()
+            releaseMic()
             _error.value = "The microphone isn't available — ${e.message ?: "couldn't start recording"}."
             _recording.value = false
             false
@@ -99,6 +115,7 @@ class LessonRecorder(private val context: Context, private val scope: CoroutineS
     }
 
     private fun stopRecorder(): Boolean {
+        releaseMic()
         levelJob?.cancel()
         levelJob = null
         _level.value = 0f

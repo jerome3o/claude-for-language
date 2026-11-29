@@ -567,9 +567,15 @@ fun ConversationView(ex: ConversationExercise, env: ExerciseEnv, onNext: (Boolea
             try {
                 playing = true
                 var failures = 0
+                // PlaybackBus.stopAll (moving on, a microphone opening) ends the whole conversation, gaps included.
+                val generation = dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.generation.value
+                fun interrupted() = dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.generation.value != generation
                 for ((i, line) in ex.lines.withIndex()) {
+                    if (interrupted()) break
                     currentLine = i
-                    if (!playClip(line)) failures++
+                    val ok = playClip(line)
+                    if (interrupted()) break
+                    if (!ok) failures++
                     // A natural turn-taking beat before the next speaker, no more.
                     if (i < ex.lines.lastIndex) delay(ConversationVoices.LINE_GAP_MS)
                 }

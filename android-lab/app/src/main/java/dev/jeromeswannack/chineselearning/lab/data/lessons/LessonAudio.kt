@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
+import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
 import dev.jeromeswannack.chineselearning.lab.data.readers.ReaderPlaybackSpeed
 import dev.jeromeswannack.chineselearning.lab.data.readers.asSpeedPlayer
 import kotlinx.coroutines.CoroutineScope
@@ -29,8 +30,10 @@ class LessonAudio(
     private val media: LessonMedia,
     private val scope: CoroutineScope,
     private val online: () -> Boolean,
-) {
+) : PlaybackBus.Member {
     private var player: MediaPlayer? = null
+    /** The awaited clip's end ([playClip] / [playLine]): settled false when it is stopped, not after 30 s. */
+    private var awaitedDone: ((Boolean) -> Unit)? = null
     /** The current clip follows the reader's speed chip ([changeSpeed]); lesson clips don't. */
     private var speedControlled = false
     private var job: Job? = null
@@ -43,6 +46,13 @@ class LessonAudio(
     /** The text (or "file:<path>") playing now, for lit-up buttons. */
     val playing: StateFlow<String?> = _playing
 
+    init {
+        // Moving on / a microphone opening stops the clip, a conversation mid-line and the device voice.
+        PlaybackBus.register(this)
+    }
+
+    override fun stopForBus(reason: PlaybackBus.Reason) = stop()
+
     /**
      * Plays [text] (default voice unless [voice]); newest call wins. [speed] = the reader's speed
      * chip (pitch kept, the clip is never regenerated); null = normal and not chip-controlled.
@@ -50,6 +60,8 @@ class LessonAudio(
     fun speak(text: String, voice: String? = null, speed: Double? = null) {
         if (text.isBlank()) return
         val id = stopInternal()
+        // A recorder holds the microphone (PlaybackBus): nothing plays into the take.
+        if (!PlaybackBus.mayPlay()) return
         val asked = System.currentTimeMillis()
         val wasCached = media.cachedTts(media.ttsKey(text, LessonMedia.DEFAULT_SPEED, voice ?: LessonMedia.DEFAULT_VOICE)) != null
         synchronized(this) { if (wasCached) stats.hits++ else stats.misses++ }
@@ -66,7 +78,8 @@ class LessonAudio(
     /**
      * The lesson moved to another exercise: a clip still on its way is dropped — it never plays
      * on the next exercise (Jerome heard a scramble's answer over the card after it). Its download
-     * carries on into the cache; a clip already playing plays on.
+     * carries on into the cache. A clip already PLAYING is stopped by the move itself
+     * (PlaybackBus.stopAll, LessonPlayer's exercise change).
      */
     fun cancelPending() {
         val pending = pendingClaim ?: return
@@ -106,11 +119,14 @@ class LessonAudio(
 
     private suspend fun playAwaited(text: String, load: suspend () -> File?): Boolean {
         val id = stopInternal()
+        if (!PlaybackBus.mayPlay()) return false
         val file = load() ?: return false
-        if (id != claim) return false
+        if (id != claim || !PlaybackBus.mayPlay()) return false
         return withTimeoutOrNull(CLIP_TIMEOUT_MS) {
             suspendCancellableCoroutine { cont ->
-                start(file, text, id, null) { ok -> if (cont.isActive) cont.resume(ok) }
+                val done: (Boolean) -> Unit = { ok -> if (cont.isActive) cont.resume(ok) }
+                awaitedDone = done
+                start(file, text, id, null) { ok -> if (awaitedDone === done) awaitedDone = null; done(ok) }
                 cont.invokeOnCancellation { if (id == claim) scope.launch { stop() } }
             }
         } ?: (id == claim)
@@ -119,12 +135,14 @@ class LessonAudio(
     /** A local recording (oral expression "Listen back"). */
     fun playFile(file: File) {
         val id = stopInternal()
+        if (!PlaybackBus.mayPlay()) return
         start(file, "file:${file.absolutePath}", id, null, null)
     }
 
     /** A reader page's narration, cached under its page key (readerTtsKey); [speed] as in [speak]. */
     fun playFileFor(label: String, file: File, onDone: ((Boolean) -> Unit)? = null, speed: Double? = null) {
         val id = stopInternal()
+        if (!PlaybackBus.mayPlay()) { onDone?.invoke(false); return }
         start(file, label, id, speed, onDone)
     }
 
@@ -149,7 +167,7 @@ class LessonAudio(
             mp.setDataSource(file.absolutePath)
             mp.setOnPreparedListener {
                 when {
-                    id != claim -> finish(false)
+                    id != claim || !PlaybackBus.mayPlay() -> finish(false)
                     speed != null -> ReaderPlaybackSpeed.start(it.asSpeedPlayer(), speed)
                     else -> it.start()
                 }
@@ -163,6 +181,7 @@ class LessonAudio(
     }
 
     private fun deviceSpeak(text: String) {
+        if (!PlaybackBus.mayPlay()) return
         val engine = tts
         if (engine == null) {
             pendingSpeech = text
@@ -183,8 +202,11 @@ class LessonAudio(
         job = null
         player?.let { runCatching { it.stop() }; runCatching { it.release() } }
         player = null
+        pendingSpeech = null
         tts?.stop()
         _playing.value = null
+        // An awaited clip (a conversation line) ends now: its sequence decides whether to go on.
+        awaitedDone?.let { awaitedDone = null; it(false) }
         return ++claim
     }
 

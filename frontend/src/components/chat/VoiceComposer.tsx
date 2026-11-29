@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { baseMime, pickRecorderMime } from '../../services/chatMedia';
 import { formatDuration } from '../../services/chatThread';
-import { createMediaTrack, type MediaTrack } from '../../utils/audioPlayback';
+import { createMediaTrack, type MediaTrack, holdMic } from '../../utils/audioPlayback';
 
 const MAX_MS = 5 * 60 * 1000;
 
@@ -48,8 +48,12 @@ export function VoiceComposer({
 
   useEffect(() => {
     let cancelled = false;
+    // The microphone opens: whatever the app plays stops, and nothing starts until the take ends
+    // (utils/audioPlayback.ts holdMic) — a voice bubble playing must not end up in the message.
+    const releaseMic = holdMic();
     (async () => {
       if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        releaseMic();
         callbacks.current.onError("This browser can't record audio.");
         callbacks.current.onCancel();
         return;
@@ -58,6 +62,7 @@ export function VoiceComposer({
       try {
         s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       } catch (err) {
+        releaseMic();
         const name = (err as { name?: string }).name;
         callbacks.current.onError(
           name === 'NotAllowedError' ? 'Microphone blocked — allow it in the browser settings to send voice messages.' : "Couldn't start the microphone.",
@@ -67,6 +72,7 @@ export function VoiceComposer({
       }
       if (cancelled || earlyStop.current) {
         s.getTracks().forEach((t) => t.stop());
+        releaseMic();
         // Released before the microphone was ready: too short to be a message.
         if (!cancelled) callbacks.current.onCancel();
         return;
@@ -81,6 +87,7 @@ export function VoiceComposer({
       };
       rec.onstop = () => {
         s.getTracks().forEach((t) => t.stop());
+        releaseMic(); // the preview may play now
         const ms = Date.now() - startedAt.current;
         const type = baseMime(rec.mimeType || mime) || 'audio/webm';
         const blob = new Blob(chunks.current, { type });
@@ -98,6 +105,7 @@ export function VoiceComposer({
     })();
     return () => {
       cancelled = true;
+      releaseMic();
       after.current = 'cancel';
       try {
         if (recorder.current && recorder.current.state !== 'inactive') recorder.current.stop();

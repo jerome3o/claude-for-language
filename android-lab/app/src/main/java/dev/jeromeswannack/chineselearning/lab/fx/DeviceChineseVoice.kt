@@ -12,15 +12,23 @@ import java.util.Locale
  * connection (chat read-aloud offline). Always a zh-CN voice, of the sender's gender where the
  * engine names one ([ChatVoice.pickDeviceVoice]) — never whatever the engine's default is.
  */
-class DeviceChineseVoice(private val context: Context) {
+class DeviceChineseVoice(private val context: Context) : dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Member {
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pending: (() -> Unit)? = null
     private var onDone: (() -> Unit)? = null
 
     /** Speaks [text]; [onDone] runs (on the main thread's caller side, best effort) when it ends or can't play. */
+    init {
+        // Moving on / a microphone opening stops the device voice (PlaybackBus).
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.register(this)
+    }
+
+    override fun stopForBus(reason: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason) = stop()
+
     fun speak(text: String, gender: String?, onDone: () -> Unit = {}) {
-        if (text.isBlank()) { onDone(); return }
+        // Blank, or a recorder holds the microphone: nothing is said.
+        if (text.isBlank() || !dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.mayPlay()) { onDone(); return }
         this.onDone = onDone
         val run: () -> Unit = {
             val engine = tts

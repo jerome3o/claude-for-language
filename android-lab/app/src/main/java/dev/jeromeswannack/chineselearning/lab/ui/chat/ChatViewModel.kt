@@ -433,7 +433,7 @@ data class ChatUi(
  * the server's copy replaces the bubble by client_id. The last copy is cached so the history
  * opens offline.
  */
-class ChatViewModel(private val app: LabApp, private val relId: String, private val convId: String) : ViewModel() {
+class ChatViewModel(private val app: LabApp, private val relId: String, private val convId: String) : ViewModel(), dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Member {
     private val _ui = MutableStateFlow(ChatUi())
     val ui: StateFlow<ChatUi> = _ui
     /** Listening mode: the hidden bubbles' state + playback (ChatListeningMode.kt). */
@@ -473,7 +473,11 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     private var draftsReady = false
     private var draftJob: Job? = null
 
+    /** Moving on / a microphone opening (another recorder) stops the chat's audio (PlaybackBus). */
+    override fun stopForBus(reason: dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason) = stopAudio()
+
     init {
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.register(this)
         viewModelScope.launch { app.online.collect { o -> _ui.update { it.copy(online = o) }; if (o) flushOutbox() } }
         listening.start()
         viewModelScope.launch { load() }
@@ -1312,6 +1316,8 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
                 mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 mp.setDataSource(file.absolutePath)
                 mp.setOnPreparedListener {
+                    // A recorder holds the microphone: nothing plays into the take.
+                    if (player !== it || !dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.mayPlay()) { stopAudio(); return@setOnPreparedListener }
                     val speed = _ui.value.voiceSpeed
                     if (speed != 1f) runCatching { it.playbackParams = it.playbackParams.setSpeed(speed) }
                     it.start()
@@ -1685,7 +1691,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
         runCatching {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             mp.setDataSource(file.absolutePath)
-            mp.setOnPreparedListener { it.start() }
+            mp.setOnPreparedListener { if (player === it && dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.mayPlay()) it.start() else if (player === it) stopAudio() }
             mp.setOnCompletionListener { if (player === it) stopAudio() }
             mp.setOnErrorListener { _, _, _ -> stopAudio(); true }
             mp.prepareAsync()
@@ -2138,6 +2144,7 @@ class ChatViewModel(private val app: LabApp, private val relId: String, private 
     // ---------------- new conversation ----------------
 
     override fun onCleared() {
+        dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.unregister(this)
         // Opening the chat reads it, even when it closes before the load got there.
         val newestShown = _ui.value.messages.maxOfOrNull { it.created_at }
         when (val read = ChatRich.leaveRead(readSent, app.online.value, newestShown)) {

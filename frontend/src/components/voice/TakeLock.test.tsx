@@ -24,7 +24,7 @@ vi.mock('../../services/answerCheck', () => ({
   AnswerCheckUnavailable: class extends Error {},
 }));
 vi.mock('../../api/lessonPractice', () => ({ checkMadeSentence: () => new Promise(() => {}) }));
-vi.mock('../../utils/audioPlayback', () => ({ createAudioPlayer: () => ({ play: vi.fn(), stop: vi.fn(), dispose: vi.fn(), claim: vi.fn(), isCurrent: () => true }) }));
+vi.mock('../../utils/audioPlayback', async (orig) => ({ ...(await orig<typeof import('../../utils/audioPlayback')>()), createAudioPlayer: () => ({ play: vi.fn(), stop: vi.fn(), dispose: vi.fn(), claim: vi.fn(), isCurrent: () => true }) }));
 vi.mock('../../hooks/useLessonImage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../hooks/useLessonImage')>()),
   useLessonImage: () => ({ state: { status: 'drawing' }, url: null }),

@@ -86,12 +86,102 @@ export function whenAudioIdle(maxWaitMs = 15_000): Promise<void> {
   });
 }
 
+// ---- The playback bus: moving on, or the microphone opening, stops what plays ----
+//
+// docs/AUDIO.md "Playback rules". Jerome (Nov 2026): a scramble's answer kept playing over the next
+// exercise, and into the take when he tapped 🎤 Say it again. So, in ONE place:
+// - `stopAllPlayback()` stops every player / track that is playing or about to (a pending claim is
+//   invalidated, so a clip still on its way never plays) and the device voice. The lesson player, the
+//   homework pass and the study card call it whenever they move on (next / skip / undo / leave).
+// - `holdMic()` is taken by every recorder (useAudioRecorder, the chat's voice message) before it opens
+//   the microphone: it stops everything, and while any hold is open nothing new starts (a player's
+//   `play` ends at once, a track's `play` resolves false, the device voice stays quiet) — so an
+//   auto-play queued before the tap can't leak into the take. Calls hold no mic here: they are live media.
+// Exempt by design: ambient tracks (the clips' music bed) and media that isn't an app player (the audio
+// lesson / podcast player, Watch's YouTube, call audio).
+
+export type StopReason = 'mic' | 'moved_on' | 'left';
+
+/** Players / tracks that may be playing (registered when they start or claim, dropped when stopped / disposed). */
+const busMembers = new Set<() => void>();
+const stopListeners = new Set<(reason: StopReason) => void>();
+let stopGeneration = 0;
+let micHolds = 0;
+
+/** Stop every app player, track and the device voice; a clip still loading for one of them never plays. */
+export function stopAllPlayback(reason: StopReason = 'moved_on'): void {
+  stopGeneration++;
+  for (const stop of [...busMembers]) {
+    try {
+      stop();
+    } catch {
+      // A player already torn down
+    }
+  }
+  for (const listener of [...stopListeners]) {
+    try {
+      listener(reason);
+    } catch {
+      // A listener's own failure never stops the others
+    }
+  }
+}
+
+/**
+ * Run `fn` on every `stopAllPlayback` — for what plays several clips in a row (a conversation and its
+ * line gaps) or speaks outside a player (the device voice). Returns the unsubscribe.
+ */
+export function onStopAllPlayback(fn: (reason: StopReason) => void): () => void {
+  stopListeners.add(fn);
+  return () => {
+    stopListeners.delete(fn);
+  };
+}
+
+/** Bumped by every `stopAllPlayback`: a sequence compares it before its next clip. */
+export function playbackGeneration(): number {
+  return stopGeneration;
+}
+
+/**
+ * The microphone is opening: everything stops, and nothing plays until the returned release is called
+ * (idempotent). Take it before getUserMedia and release it when the recorder has stopped.
+ */
+export function holdMic(): () => void {
+  micHolds++;
+  stopAllPlayback('mic');
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    micHolds = Math.max(0, micHolds - 1);
+  };
+}
+
+/** A recorder holds the microphone: no app audio may start. */
+export function isMicOpen(): boolean {
+  return micHolds > 0;
+}
+
+/** Tests only: forget every hold, member and listener. */
+export function resetPlaybackBusForTests(): void {
+  busMembers.clear();
+  stopListeners.clear();
+  micHolds = 0;
+  stopGeneration = 0;
+}
+
 export interface PlayHandlers {
   onPlay?: () => void;
   onEnded?: () => void;
   onError?: () => void;
   /** Which feature is playing, for diagnostics. Defaults to 'unknown'. */
   label?: string;
+  /**
+   * `stopAllPlayback` (moving on / the microphone opening) stopped this clip. `onEnded` does NOT fire
+   * then — a sequence must not go on to its next clip — so a "playing" state resets here.
+   */
+  onInterrupted?: () => void;
   /**
    * A stable name for the clip's bytes — the R2 audio key. The native app
    * keeps a copy under it, so replaying the clip skips the base64 hand-off
@@ -344,6 +434,17 @@ export function createAudioPlayer(): AudioPlayer {
   let nativeId: number | null = null;
   // Playback speed (setRate); 1 = normal.
   let rate = 1;
+  // The current clip's handlers, for onInterrupted when the bus stops it.
+  let current: PlayHandlers | null = null;
+  // On the bus while a clip plays or a claim is pending (playback bus, above).
+  const busStop = () => {
+    const interrupted = current;
+    current = null;
+    playId++;
+    release();
+    busMembers.delete(busStop);
+    interrupted?.onInterrupted?.();
+  };
 
   function markActive() {
     if (clipActive) return;
@@ -558,6 +659,17 @@ export function createAudioPlayer(): AudioPlayer {
     play(source, handlers = {}) {
       const id = ++playId;
       release();
+      if (micHolds > 0) {
+        // The microphone is open (holdMic): nothing plays into the take. The clip "ends" unheard.
+        current = null;
+        busMembers.delete(busStop);
+        queueMicrotask(() => {
+          if (playId === id) handlers.onEnded?.();
+        });
+        return id;
+      }
+      current = handlers;
+      busMembers.add(busStop);
       if (!playViaNative(id, source, handlers)) {
         playViaElement(id, source, handlers);
       }
@@ -566,11 +678,15 @@ export function createAudioPlayer(): AudioPlayer {
 
     stop() {
       playId++;
+      current = null;
+      busMembers.delete(busStop);
       release();
     },
 
     dispose() {
       playId++;
+      current = null;
+      busMembers.delete(busStop);
       release();
       if (element) {
         element = null;
@@ -580,7 +696,10 @@ export function createAudioPlayer(): AudioPlayer {
 
     claim() {
       const id = ++playId;
+      current = null;
       release();
+      // A clip on its way (cache lookup, TTS) is dropped by a stopAllPlayback too.
+      busMembers.add(busStop);
       return id;
     },
 
@@ -702,6 +821,11 @@ export function createMediaTrack(options: TrackOptions = {}): MediaTrack {
   const leaveGroup = () => {
     if (options.group && groupPlaying.get(options.group) === track) groupPlaying.delete(options.group);
   };
+  // On the bus while it may be playing (never an ambient track): the bus pauses it (onPause fires).
+  const busPause = () => {
+    busMembers.delete(busPause);
+    element?.pause();
+  };
 
   function ensureElement(): HTMLAudioElement {
     if (element) return element;
@@ -782,6 +906,9 @@ export function createMediaTrack(options: TrackOptions = {}): MediaTrack {
     async play() {
       const el = element;
       if (!el || source === null) return false;
+      // The microphone is open (holdMic): nothing starts. The music bed (ambient) may.
+      if (!options.ambient && micHolds > 0) return false;
+      if (!options.ambient) busMembers.add(busPause);
       if (options.group) {
         const other = groupPlaying.get(options.group);
         if (other && other !== track) other.pause();
@@ -832,6 +959,7 @@ export function createMediaTrack(options: TrackOptions = {}): MediaTrack {
       releaseSource();
     },
     dispose() {
+      busMembers.delete(busPause);
       releaseSource();
       handlers = {};
       if (element) {

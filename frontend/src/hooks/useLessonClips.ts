@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react';
-import { createAudioPlayer } from '../utils/audioPlayback';
+import { createAudioPlayer, onStopAllPlayback } from '../utils/audioPlayback';
 import { getConversationClip, getTTSWithCache, type ConversationClip } from '../services/ttsCache';
 
 /** Longest a single clip may take before the sequence moves on anyway. */
@@ -14,10 +14,18 @@ const CLIP_TIMEOUT_MS = 30_000;
 
 export function useLessonClips() {
   const playerRef = useRef(createAudioPlayer());
+  /** The clip being awaited: settled false at once when the playback bus stops everything. */
+  const pendingRef = useRef<((ok: boolean) => void) | null>(null);
 
   useEffect(() => {
     const player = playerRef.current;
-    return () => player.dispose();
+    // Moving on / the microphone opening (utils/audioPlayback.ts): the awaited clip ends now, not after
+    // CLIP_TIMEOUT_MS — the sequence sees playbackGeneration() changed and goes no further.
+    const off = onStopAllPlayback(() => pendingRef.current?.(false));
+    return () => {
+      off();
+      player.dispose();
+    };
   }, []);
 
   const playBlob = useCallback((load: () => Promise<Blob | null>): Promise<boolean> => {
@@ -29,8 +37,10 @@ export function useLessonClips() {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        if (pendingRef.current === finish) pendingRef.current = null;
         resolve(ok);
       };
+      pendingRef.current = finish;
       const timer = setTimeout(() => finish(player.isCurrent(playId)), CLIP_TIMEOUT_MS);
       void load().then(blob => {
         if (!blob || !player.isCurrent(playId)) return finish(false);

@@ -112,6 +112,8 @@ class MediaListeningPlayer : ListeningPlayer {
 
     override fun play(file: File, speed: Float, fromMs: Int, onDone: () -> Unit) {
         stop()
+        // A recorder holds the microphone (PlaybackBus): a hidden message never plays into the take.
+        if (!dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.mayPlay()) { onDone(); return }
         val p = MediaPlayer()
         mp = p
         pendingMs = fromMs

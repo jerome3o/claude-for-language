@@ -1,7 +1,7 @@
 import { db } from '../db/database';
 import { getAudioUrl, mediaFetchInit } from '../api/client';
 import { DEVICE_SPEECH_RATE } from '@shared/tts';
-import { whenAudioIdle } from '../utils/audioPlayback';
+import { isMicOpen, onStopAllPlayback, whenAudioIdle } from '../utils/audioPlayback';
 
 // Size budget for the audio cache. Audio clips are small (~30-60KB), so this
 // comfortably fits every clip the user owns (Jerome is fine with ~1GB).
@@ -263,6 +263,11 @@ export function speakFallback(text: string, options: SpeakFallbackOptions = {}):
       reject(new Error('Speech synthesis not supported'));
       return;
     }
+    // The microphone is open (utils/audioPlayback.ts holdMic): the device voice must not speak into the take.
+    if (isMicOpen()) {
+      reject(new Error('mic-open'));
+      return;
+    }
     const synth = window.speechSynthesis;
     try {
       synth.cancel();
@@ -290,6 +295,9 @@ export function cancelSpeakFallback(): void {
     // Nothing to cancel
   }
 }
+
+// Moving on / the microphone opening stops the device voice too (the playback bus).
+onStopAllPlayback(() => cancelSpeakFallback());
 
 /** `speakFallback` with the speaker's gender — the name older callers use. */
 export function speakWithBrowserTTS(text: string, gender?: 'male' | 'female' | null): Promise<void> {
