@@ -113,3 +113,189 @@ Suppose the instant ✓ were shown **only when Jev says right with high confiden
 ## Note: the Gemini key
 
 The `gemini_word` baseline stopped on its first call with **HTTP 402 Payment Required** from the Gemini API, using the `GEMINI_API_KEY` Actions secret. `deploy.yml` pushes that same secret to the worker, so the app's Gemini features may be failing in production for the same reason. Those features are picture hunts, illustrations and the call transcription fallback. Worth checking the Google AI Studio billing / prepaid balance.
+
+**Update (29 Nov 2026): fixed.** After the account was topped up, the Part 2 run ([46257422077](https://github.com/jerome3o/claude-for-language/actions/runs/46257422077)) got these statuses from the Gemini requests:
+
+- **HTTP 200 × 251**: `gemini-3.6-flash` answered 251 of the 252 answers.
+- **HTTP 400 × 2**: one was the first request, refused for asking for logprobs (it was retried without them); the other was one answer.
+
+The `gemini_word` result: **66.9%** exact, **76.9%** right-vs-not, κ 0.45, p50 652 ms. That is about the level of the single Jev question, at 10× its latency.
+
+# Part 2: a rubric of narrow questions
+
+*PRs #808 and #809. Runs [46257422077](https://github.com/jerome3o/claude-for-language/actions/runs/46257422077) (every provider) and [46258650277](https://github.com/jerome3o/claude-for-language/actions/runs/46258650277) (Jev only). The experiment only: nothing in the app changed.*
+
+## The idea
+
+Jerome's idea was to stop asking Jev one 3-way question and ask several narrow ones at once. Is it understandable? Is it natural? Is there a better way to say it? Each gives a gradation instantly, and Claude is called for the improvement whenever any of them flags something. Jev is cheap and fast enough to ask a lot.
+
+## Method
+
+The data, reference labels and privacy rules are the same as in Part 1. There were 252 answers this time: 180 translate and 72 sentence_making, 95% of them spoken. Claude's verdicts split 111 right · 107 close · 34 wrong.
+
+Every question gets the same context: the exercise, the "model answer is only one way to say it" rule and the spoken-transcript caveats (punctuation, fillers, homophones and little words are the recogniser's). The state is the production user turn. The questions are defined in `scripts/experiments/jev/rubric.mjs`:
+
+| id | Jev type | question | answers |
+|---|---|---|---|
+| meaning | Choice | translate: does it say what the English asks? sentence_making: does it make sense and fit the task? | yes · partly · no |
+| understandable | Score, 4 levels | Would a native speaker understand it? | 1 couldn't / something else · 2 only with effort, serious problems · 3 clear despite small slips · 4 fully clear |
+| natural | Score, 4 levels | Would a native speaker say it this way? | 1 never · 2 clearly a learner's phrasing · 3 acceptable, a little stiff · 4 exactly what a native would say |
+| errors | Score, 3 levels | Any grammar / word-choice error? | serious · minor (particle, measure word, 不/没, small word order) · none |
+| better | Noul | Would a teacher suggest a better way to say it? | P(yes) |
+| words | Noul, sentence_making only | Is every target word used, and used correctly? | P(yes) |
+
+A Score's level is its score rounded to the nearest level.
+
+**Rules and gates were declared in code before the first run, and nothing was tuned on the results.**
+
+Rules (the verdict derived from the answers):
+- **all**:
+  - right = meaning yes ∧ errors none ∧ natural ≥ 3 (∧ words yes)
+  - wrong = meaning no ∨ errors serious ∨ understandable ≤ 2 (∨ words no)
+  - else close
+- **strict**: `all`, and right also needs P(better) < 0.5.
+- **core**: meaning and errors only (+ words).
+- **prob**:
+  - right when P(meaning yes) × P(errors none) × (1 − P(better)) ≥ 0.5
+  - wrong when a "no" or "serious" is more likely than not, or understandable < 1.5
+  - else close
+
+"Skip Claude" gates (show a final ✓ without calling Claude):
+- **clean**: `all` says right ∧ P(better) < 0.3 ∧ confidence ≥ 0.7 on meaning and errors.
+- **very_clean**: P(meaning yes) ≥ 0.9 ∧ P(errors none) ≥ 0.9 ∧ natural 4 ∧ understandable 4 ∧ P(better) < 0.2.
+- **no_flag**: meaning yes ∧ P(better) < 0.2.
+
+The **exploratory** analyses (labelled as such) are a 5-fold cross-validated logistic combination of the answers and gates on its P(right). Each answer is scored by models that never saw it, so these numbers are held-out, not tuned-on-all.
+
+Sources:
+- **jev_rubric**: every question its own request, all sent at once. Latency is the wall clock of the whole set, i.e. the slowest request.
+- **jev_rubric_one**: all the questions in one request. TypeSafe evaluates them in parallel and in isolation.
+- **haiku_rubric**: the same definitions as Haiku's system prompt, one forced `rubric` tool call, thinking off, max_tokens 200. This is the "one call, all the metadata" baseline.
+- **Baselines**: the single Jev question (`jev`) and Haiku one-word (`haiku_word`) from Part 1, run again on the same answers.
+
+## Results
+
+Run 46257422077, all 252 answers. Latency is the runner's wall clock. Jev's cost is input tokens at $0.042/M; Haiku's is $1 / $5 per M.
+
+| Source · rule | exact 3-way | right vs not | κ | ✓ precision | ✗ recall | p50 | p90 | cost / answer |
+|---|---|---|---|---|---|---|---|---|
+| jev (single question) | 68.7% | 76.6% | 0.47 | 68.3% | 44.1% | 62 ms | 77 ms | $0.00003 |
+| haiku_word | **72.2%** | **83.3%** | **0.55** | 76.3% | 70.6% | 560 ms | 595 ms | $0.0022 |
+| gemini_word | 66.9% | 76.9% | 0.45 | 68.3% | 50.0% | 652 ms | 863 ms | – |
+| jev_rubric · all | 67.1% | 79.8% | 0.47 | 77.8% | 61.8% | 75 ms | 98 ms | $0.00018 |
+| jev_rubric · strict | 67.1% | 79.8% | 0.47 | 80.6% | 61.8% | 75 ms | 98 ms | $0.00018 |
+| jev_rubric · core | 67.9% | 79.8% | 0.48 | 77.8% | 61.8% | 75 ms | 98 ms | $0.00018 |
+| jev_rubric · prob | 60.7% | 74.2% | 0.38 | **85.9%** | 70.6% | 75 ms | 98 ms | $0.00018 |
+| jev_rubric · CV logistic (exploratory) | 71.0% | 80.2% | 0.50 | 76.5% | 32.4% | 75 ms | 98 ms | $0.00018 |
+| jev_rubric_one · all | 65.9% | 79.0% | 0.45 | 76.9% | 61.8% | 67 ms | 76 ms | $0.00011 |
+| jev_rubric_one · strict | 65.9% | 79.0% | 0.45 | 79.6% | 61.8% | 67 ms | 76 ms | $0.00011 |
+| haiku_rubric · all | 66.7% | 81.0% | 0.48 | 79.4% | 82.4% | 1,120 ms | 1,223 ms | $0.0024 |
+
+Run 46258650277 (Jev only, same 252 answers) gave the same picture:
+
+| Source · rule | exact | right vs not | κ | p50 | p90 |
+|---|---|---|---|---|---|
+| jev | 66.7% | 76.2% | 0.44 | 81 ms | 105 ms |
+| jev_rubric · strict | 67.9% | **81.0%** | 0.49 | 101 ms | 133 ms |
+| jev_rubric_one · strict | 67.5% | 80.6% | 0.48 | 86 ms | 111 ms |
+| jev_rubric · CV logistic (exploratory) | 69.8% | 79.0% | 0.48 | 101 ms | 133 ms |
+| jev_rubric · CV logistic, rubric + the single question (exploratory) | 69.0% | 78.2% | 0.47 | 101 ms | 133 ms |
+
+The ceiling from Part 1 is Claude re-running its own check: 78.5% exact, 85.1% right vs not.
+
+### What the rubric changes
+
+- **The 3-way verdict does not improve.** Exact agreement stays at 66–68%, even with a cross-validated combination (70–71%).
+- **Right vs not improves a little**, from 76–77% to 80–81%. That is close to Haiku one-word (83%) at a sixth of the latency and a twelfth to a twentieth of the cost.
+- **The error moves from too lenient to a bit too strict.** Here is the confusion for `jev_rubric · all` in run 2, with Part 1's single question in brackets:
+
+  | | right | close | wrong |
+  |---|---|---|---|
+  | **right** | 83 (97) | 25 (10) | 3 (4) |
+  | **close** | 21 (43) | 63 (57) | 23 (7) |
+  | **wrong** | 2 (3) | 10 (17) | 22 (14) |
+
+  - Slips called right drop from 43 to 21.
+  - "Wrong" is caught 62–65% of the time instead of 41–44%.
+  - On the other side, 23 slips are now called wrong, and 25 right answers are called close.
+- **One request per question vs one batched request**: the two modes gave the same discrete answer 95–98% of the time per question, and the same `all` verdict 94.8% of the time.
+  - Batching is a bit faster (p50 67–86 ms vs 75–101 ms; p90 76–111 vs 98–133).
+  - It is also cheaper, because the state is sent once ($0.00011 vs $0.00018 an answer).
+- **Haiku answering the whole rubric in one call** is no better than Haiku answering one word: 81% vs 83% right vs not. It takes twice as long (1.1 s). Its "skip" gates are worse too: 79% precision at 42% coverage.
+
+### Which questions carry the signal
+
+Each question on its own (jev_rubric, run 1; run 2 within ±0.02). The AUC measures how well the question's value ranks Claude's "right" above the rest:
+
+| question | AUC | the strong cells (n, % Claude-right) |
+|---|---|---|
+| **better** | **0.88** | no: 113, 76% right · yes: 139, 18% right |
+| **understandable** | **0.88** | 4: 130, 74% · 3: 91, 15% · ≤ 2: 31, 3% |
+| **errors** | **0.87** | none: 110, 77% · minor: 105, 24% · serious: 37, 3% |
+| **natural** | **0.87** | 4: 51, 86% · 3: 117, 51% · 2: 78, 9% · 1: 6, 0% |
+| meaning | 0.83 | no: 10, 0% · partly: 53, 11% · yes: 189, 56% (says yes too easily) |
+| words (72 sentence_making) | 0.66–0.70 | says yes 92% of the time; no useful signal |
+
+- Four questions carry almost all the signal, and they largely carry the same signal: better, understandable, errors and natural.
+- Their "bad" ends are reliable **not-right** detectors:
+  - errors = serious → 97% not right per Claude
+  - understandable ≤ 2 → 97% not right
+  - better = yes → 82% not right
+- Their "good" ends are not reliable ✓ detectors. Only natural = 4 reaches 86%, and only on a fifth of the answers.
+
+### Skipping Claude
+
+A gate's **coverage** is the share of all answers that would get a final ✓ with no Claude call. Its **precision** is how many of those Claude also called right.
+
+| gate (same 252 answers) | coverage | precision, run 1 | precision, run 2 |
+|---|---|---|---|
+| single Jev question, confidence ≥ 0.8 (Part 1's guarded ✓) | 23–24% | 82.8% | 86.9% |
+| single Jev question, confidence ≥ 0.9 | 10–12% | 88.5% | 89.7% |
+| rubric `clean` | 19–21% | 88.9% | 87.8% |
+| rubric `no_flag` (meaning yes ∧ P(better) < 0.2) | 18% | **91.3%** | 89.1% |
+| rubric `very_clean` | 8–9% | 90.0% | 90.9% |
+| CV P(right) ≥ 0.7 (exploratory) | 27–28% | – | 84.3% |
+| CV P(right) ≥ 0.8 (exploratory) | 12–15% | – | 89–90% |
+
+- **The best gate skips Claude on about 1 answer in 5, and Claude agrees with about 89–91% of those ✓s.** That is `no_flag` (two questions) or `clean`.
+  - Among the 46 answers `no_flag` passed in run 1, Claude called 3 close and 1 wrong.
+- That is about as high as the reference allows. Part 1 found that Claude's own "right" is only 83% precise against itself.
+  - The rubric gates are a little more precise than the single question's confidence ≥ 0.8 gate, at slightly lower coverage. They are not a step change.
+- No gate reached more than about 25% coverage above 87% precision.
+
+## What it means for the app
+
+**Jerome's design works where it counts: deciding when to call Claude.** It doesn't work as an instant verdict. A recommendation:
+
+1. **Send one batched Jev request when the answer is submitted.** It costs about $0.0001 and takes 70–110 ms. Use these questions:
+   - understandable
+   - errors
+   - natural
+   - better way
+   - meaning
+   - (drop "target words": it says yes to nearly everything)
+
+   Batched, not concurrent: the answers are the same, and the batch is faster and cheaper.
+2. **Instant ✓ and no Claude call** only when meaning = yes and P(better) < 0.2 (`no_flag`), or with the stricter `clean`.
+   - That is about 18–21% of answers, and about 90% of those ✓s are ones Claude also gives.
+   - Optionally still let the learner ask "How else could I say it?".
+3. **Everything else calls Claude as today.** That is about 80% of answers.
+   - When "better way" or "errors" flags something, Claude would call the answer close or wrong 82–97% of the time. So the flag is a good reason to call Claude for the improvement, which is what the call is for.
+4. **What to show instantly while Claude writes**: one gradation, not a verdict, phrased so Claude can't contradict it.
+   - Good candidates are the understandable scale ("Clear" / "Mostly clear" / "Hard to follow") or "errors" ("Looks clean" / "Small slip" / "Something's off"). Shown at their reliable ends only:
+     - **"Hard to follow"** (understandable ≤ 2) or **"Something's off"** (errors = serious): about 97% of each are close or wrong per Claude. Together they cover at least 15% of answers (12% and 15% on their own).
+     - **"Clear"** (understandable 4) agrees with a later ✓ only 72–74% of the time. Show it as "Clear ✓ · checking the details…", not as a verdict.
+   - Don't show a 3-way ✓ / ≈ / ✗ from Jev. It is still wrong about 1 time in 3.
+5. **If one fast verdict is wanted for every answer**, Haiku one-word is still the best: 83% right vs not, ~0.56 s.
+   - The Jev rubric with `strict` is close behind (80–81%) at ~90 ms. Instead of being too lenient it is slightly too strict, so a ✓ is more trustworthy (78–82% vs 68%) and a wrong answer is caught more often.
+
+## Caveats
+
+- These are Part 1's caveats: the reference is Claude itself and noisy (ceiling ~85% right vs not), the sample is small (252 answers, one learner, 95% spoken, only 2 sentence_making answers graded wrong) and the latency was measured from a GitHub runner.
+- The rubric's question wordings were written once and not iterated. Better level descriptions might move the numbers. That would be tuning, though, and it would need a held-out split or a new month of answers to be honest.
+- Jev is close to deterministic but not exactly: the two runs differ by up to about 2 points.
+
+**Spend for Part 2**:
+- Jev: about $0.16 over both runs (≈ 3.7M input tokens).
+- Anthropic: about $1.18 (haiku_word $0.57 + haiku_rubric $0.61, run 1 only).
+- Gemini: about 320k input tokens.
