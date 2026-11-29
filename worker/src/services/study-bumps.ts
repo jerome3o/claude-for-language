@@ -69,6 +69,11 @@ export interface BumpInputItem {
   card_types?: string[] | null;
   /** The device applied the "Study it today" rule already: store as sent (else a whole-note item is planned here). */
   planned?: boolean;
+  /**
+   * "Hold ⚡ to choose the card" (shared/decks/bump-picker.ts): these card types REPLACE the note's active bump —
+   * a whole-note one too, and types taken out go — instead of merging into it.
+   */
+  replace?: boolean;
 }
 
 export interface BumpResult {
@@ -256,7 +261,8 @@ async function reviewSpans(db: D1Database, userId: string, cardIds: string[]): P
  * Card-level items (`card_types`, mergeBumpCardTypes): an active whole-note bump already
  * covers them; an active card-level bump takes the device's merged list and time (the
  * device knows which of its types are still open); a whole-note request on a card-level
- * bump turns it into a fresh whole-note bump.
+ * bump turns it into a fresh whole-note bump. A `replace` item (the picker) sets the active bump's card
+ * types to exactly its own.
  */
 export async function addBumps(
   db: D1Database,
@@ -339,7 +345,10 @@ export async function addBumps(
       }
     };
     if (row && !row.done_at && !row.cleared_at) {
-      const merge = mergeBumpCardTypes(parseBumpCardTypes(row.card_types), stillOpen, wantTypes);
+      // The picker's choice replaces the bump as it is (types added AND taken out); everything else merges.
+      const merge = it.replace === true && !plan && wantTypes
+        ? { action: 'replace' as const, card_types: wantTypes }
+        : mergeBumpCardTypes(parseBumpCardTypes(row.card_types), stillOpen, wantTypes);
       if (merge.action !== 'replace') {
         already.push({ note_id: noteId, hanzi });
         continue;

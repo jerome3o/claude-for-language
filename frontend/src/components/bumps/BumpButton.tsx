@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { studyTodayKindOfRow, studyTodayLabel, type BumpSource } from '@shared/decks';
+import { bumpedTypesLabel, type BumpSource } from '@shared/decks';
 import { bumpNotes, clearBump, findExistingNotes, useBumps, type BumpOutcome } from '../../services/studyBumps';
+import { BumpHoldHint, useBumpPicker } from './BumpPicker';
 import './bumps.css';
 
 /**
@@ -8,6 +9,7 @@ import './bumps.css';
  * "Study it today" rule (shared/decks/study-today.ts — an unstarted word's listening card, a started
  * word's listening card, the whole note without one). Shows "⚡ Listening card today ✓" / "⚡ Today ✓"
  * once they're in the pocket (tap again to take them out when `removable`). Offline-first.
+ * A LONG PRESS (right-click / Shift+F10) opens "Hold ⚡ to choose the card" (BumpPicker): which card types.
  */
 export function BumpButton(props: {
   noteIds: string[];
@@ -28,16 +30,22 @@ export function BumpButton(props: {
   justCreated?: boolean;
   /** The toast line and what the tap did (its `link` = the toast's "Open ›"). */
   onBumped?: (message: string, outcome: BumpOutcome) => void;
+  /** Show the quiet "Hold ⚡ to choose the card" line under it (the first few app sessions). Default: full buttons only. */
+  holdHint?: boolean;
 }) {
   const { noteIds, source, compact, removable, className, onBumped, hanziById, justCreated } = props;
   const bumps = useBumps();
   const [busy, setBusy] = useState(false);
   const inPocket = noteIds.length > 0 && noteIds.every((id) => bumps.has(id));
   const fromTutor = noteIds.map((id) => bumps.get(id)?.bumped_by_name).find(Boolean);
+  const { holdProps, swallowClick, picker } = useBumpPicker({
+    noteIds, source, hanziById, justCreated, onSaved: (m, out) => m && onBumped?.(m, out),
+  });
 
   async function onClick(e: React.MouseEvent) {
     e.stopPropagation();
-    if (busy || noteIds.length === 0) return;
+    if (swallowClick()) return;
+    if (busy || noteIds.length === 0 || (inPocket && !removable)) return;
     setBusy(true);
     try {
       if (inPocket) {
@@ -52,19 +60,37 @@ export function BumpButton(props: {
   }
 
   const text = inPocket
-    ? fromTutor ? `⚡ From ${fromTutor}` : noteIds.length === 1 ? studyTodayLabel(studyTodayKindOfRow(bumps.get(noteIds[0])?.card_types), true) : '⚡ Today ✓'
+    ? fromTutor ? `⚡ From ${fromTutor}` : noteIds.length === 1 ? bumpedTypesLabel(bumps.get(noteIds[0])?.card_types) : '⚡ Today ✓'
     : props.label ?? '⚡ Study today';
-  return (
+  const hold = ' · hold to choose the card';
+  const button = (
     <button
       type="button"
       className={`bump-btn${compact ? ' bump-btn--compact' : ''}${inPocket ? ' bump-btn--on' : ''}${className ? ` ${className}` : ''}`}
       onClick={onClick}
-      disabled={busy || noteIds.length === 0 || (inPocket && !removable)}
+      {...holdProps}
+      // Never `disabled` while in the pocket: a long press still opens the picker.
+      disabled={busy || noteIds.length === 0}
       aria-pressed={inPocket}
-      title={inPocket ? (removable ? 'In today’s study — tap to take it out' : 'Comes first in today’s study') : 'Put it first in today’s study'}
+      data-testid="bump-button"
+      title={(inPocket ? (removable ? 'In today’s study — tap to take it out' : 'Comes first in today’s study') : 'Put it first in today’s study') + hold}
     >
       {text}
     </button>
+  );
+  const showHint = props.holdHint ?? !compact;
+  return (
+    <>
+      {showHint ? (
+        <span className="bump-btn-wrap">
+          {button}
+          <BumpHoldHint />
+        </span>
+      ) : (
+        button
+      )}
+      {picker}
+    </>
   );
 }
 

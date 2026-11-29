@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.CharWordStatus
 import dev.jeromeswannack.chineselearning.lab.core.CharWords
 import dev.jeromeswannack.chineselearning.lab.ui.bumps.STUDY_IT_TODAY
+import dev.jeromeswannack.chineselearning.lab.ui.bumps.bumpHold
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
@@ -68,7 +69,16 @@ fun ownCardColors(status: CharWordStatus): Pair<Color, Color> {
 }
 
 @Composable
-fun OwnCardBlock(char: String, ui: OwnCardUi, onOpenCard: () -> Unit, onBump: () -> Unit, onAdd: () -> Unit, extras: (@Composable () -> Unit)? = null) {
+fun OwnCardBlock(
+    char: String,
+    ui: OwnCardUi,
+    onOpenCard: () -> Unit,
+    onBump: () -> Unit,
+    onAdd: () -> Unit,
+    extras: (@Composable () -> Unit)? = null,
+    /** A long press on ⚡: "Hold ⚡ to choose the card" (null = not offered). */
+    onBumpHold: (() -> Unit)? = null,
+) {
     val own = ui.own
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag(EXPLORER_CHAR_OWN_TAG)) {
         when {
@@ -86,7 +96,7 @@ fun OwnCardBlock(char: String, ui: OwnCardUi, onOpenCard: () -> Unit, onBump: ()
                     Spacer(Modifier.height(10.dp))
                     PrimaryPill(
                         if (ui.bumping) "Bumping…" else STUDY_IT_TODAY,
-                        Modifier.fillMaxWidth().height(48.dp).testTag(EXPLORER_CHAR_BUMP_TAG),
+                        Modifier.fillMaxWidth().height(48.dp).bumpHold(onBumpHold != null) { onBumpHold?.invoke() }.testTag(EXPLORER_CHAR_BUMP_TAG),
                         enabled = !ui.bumping,
                         onClick = onBump,
                     )
@@ -113,7 +123,7 @@ fun OwnCardBlock(char: String, ui: OwnCardUi, onOpenCard: () -> Unit, onBump: ()
                             if (ui.canOpenCard) SecondaryPill("Open card", Modifier.weight(1f).height(48.dp).testTag(EXPLORER_CHAR_OPEN_CARD_TAG), onClick = onOpenCard)
                             if (ui.canBump) PrimaryPill(
                                 if (ui.bumped != null) "⚡ Bumped" else if (ui.bumping) "Bumping…" else STUDY_IT_TODAY,
-                                Modifier.weight(1.3f).height(48.dp).testTag(EXPLORER_CHAR_BUMP_TAG),
+                                Modifier.weight(1.3f).height(48.dp).bumpHold(onBumpHold != null) { onBumpHold?.invoke() }.testTag(EXPLORER_CHAR_BUMP_TAG),
                                 enabled = !ui.bumping && ui.bumped == null,
                                 onClick = onBump,
                             )

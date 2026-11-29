@@ -51,8 +51,9 @@ export function listBumpsApi(): Promise<{ bumps: ApiStudyBump[] }> {
 /**
  * `planned: true` = the device applied the "⚡ Study it today" rule (shared/decks/study-today.ts) already —
  * a whole-note row without it is planned by the server (older builds, a note not on this device).
+ * `replace: true` = the picker's choice ("Hold ⚡ to choose the card"): the card types replace the active bump.
  */
-export function addBumpsApi(items: Array<{ id: string; note_id: string; created_at: string; source: string; card_types?: string[] | null; planned?: boolean }>): Promise<BumpApiResult> {
+export function addBumpsApi(items: Array<{ id: string; note_id: string; created_at: string; source: string; card_types?: string[] | null; planned?: boolean; replace?: boolean }>): Promise<BumpApiResult> {
   return call('/me/bumps', { method: 'POST', body: JSON.stringify({ items }) });
 }
 

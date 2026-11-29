@@ -67,7 +67,7 @@ fun AddWordSheet(
 ) {
     val key = actions.sourceKey
     if (key != null) {
-        SourceAddWordSheet(chunk, actions, key, onDismiss, onAdded, bump)
+        SourceAddWordSheet(chunk, actions, key, onDismiss, onAdded, bump, bumpSource)
         return
     }
     var bumped by remember { mutableStateOf<String?>(null) }
@@ -120,7 +120,7 @@ fun AddWordSheet(
                             error = e.userMessage()
                         } finally { busy = false }
                     }
-                })
+                }, holdHanzi = listOf(chunk.hanzi), holdSource = bumpSource, holdPreferDeck = deckId, onPicked = { bumped = it })
             }
         } else {
             {
@@ -158,6 +158,7 @@ private fun SourceAddWordSheet(
     onDismiss: () -> Unit,
     onAdded: () -> Unit,
     bump: dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpHanzi?,
+    bumpSource: String = "reader",
 ) {
     var have by remember { mutableStateOf<Boolean?>(null) }
     var added by remember { mutableStateOf<AddedNote?>(null) }
@@ -206,7 +207,7 @@ private fun SourceAddWordSheet(
                                 error = e.userMessage()
                             } finally { busy = false }
                         }
-                    })
+                    }, holdHanzi = listOf(chunk.hanzi), holdSource = bumpSource, onPicked = { bumped = it })
                 }
             }
             error != null || have == true -> {

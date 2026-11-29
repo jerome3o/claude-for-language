@@ -62,6 +62,8 @@ data class CardHubUi(
     /** "⚡ Study it today": offered (the app's bump is there) and whether the note is in today's pocket. */
     val canBump: Boolean = false,
     val bumped: Boolean = false,
+    /** The note ("Hold ⚡ to choose the card" opens its picker). */
+    val noteId: String? = null,
     /** "Up next": offered (a NEW card is left) and its 1-based place on the list (0 = not on it). */
     val canUpNext: Boolean = false,
     val upNextPlace: Int = 0,
@@ -110,7 +112,7 @@ class CardHubViewModel(private val env: DecksEnv, private val noteId: String) : 
             _ui.update { s ->
                 build(state, local).copy(
                     tutors = s.tutors, flagBusy = s.flagBusy, notice = s.notice, noticeIsError = s.noticeIsError, online = s.online,
-                    canBump = env.bumps != null && local != null, bumped = bumped,
+                    canBump = env.bumps != null && local != null, bumped = bumped, noteId = noteId,
                     canUpNext = env.upNext != null && local != null && (fresh || place > 0), upNextPlace = place,
                 )
             }

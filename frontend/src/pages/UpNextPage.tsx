@@ -12,6 +12,7 @@ import { addUpNextApi } from '../api/upNext';
 import { syncService } from '../services/sync';
 import { UndoToast, UpNextBoard, type UpNextSearchHit, type UpNextViewRow } from '../components/upNext/UpNextBoard';
 import { BumpButton } from '../components/bumps/BumpButton';
+import { useBumpPicker } from '../components/bumps/BumpPicker';
 import '../components/upNext/upNext.css';
 
 const queuesOf = (c?: { fresh: number; total: number }) => (c ? Array.from({ length: c.total }, (_, i) => ({ queue: i < c.fresh ? 0 : 1 })) : []);
@@ -55,21 +56,7 @@ export function UpNextPage() {
         deckName: note ? data.deckNames.get(note.deck_id) ?? '' : '',
         status: upNextStatusLabel(status, c?.fresh ?? 0),
         addedBy: r.added_by_name,
-        extra: (
-          <button
-            type="button"
-            className="upnext-icon-btn upnext-bolt"
-            aria-label={`Study ${note?.hanzi ?? ''} today instead`}
-            title="Study it today instead (over the budget)"
-            onClick={async () => {
-              const out = await bumpNotes([r.note_id], 'up_next');
-              await removeFromUpNext(r.note_id);
-              setToast({ text: out.message });
-            }}
-          >
-            ⚡
-          </button>
-        ),
+        extra: <UpNextBolt noteId={r.note_id} hanzi={note?.hanzi ?? ''} onDone={(text) => setToast({ text })} />,
       });
     }
     return out;
@@ -201,4 +188,40 @@ export function UpNextPage() {
       studiedAction: studied ? <BumpButton noteIds={[id]} source="up_next" compact removable label="⚡ Today" /> : undefined,
     };
   }
+}
+
+/**
+ * A row's ⚡ "Study it today instead": a tap = the one rule (bumpNotes), a long press = "Hold ⚡ to choose the card"
+ * (components/bumps/BumpPicker.tsx). Either way the word leaves Up next: it is in today's pocket now.
+ */
+function UpNextBolt({ noteId, hanzi, onDone }: { noteId: string; hanzi: string; onDone: (text: string) => void }) {
+  const { holdProps, swallowClick, picker } = useBumpPicker({
+    noteIds: [noteId],
+    source: 'up_next',
+    onSaved: (m, out) => {
+      if (!m) return;
+      if (out.added.length) void removeFromUpNext(noteId);
+      onDone(m);
+    },
+  });
+  return (
+    <>
+      <button
+        type="button"
+        className="upnext-icon-btn upnext-bolt bump-hold"
+        aria-label={`Study ${hanzi} today instead`}
+        title="Study it today instead (over the budget) · hold to choose the card"
+        onClick={async () => {
+          if (swallowClick()) return;
+          const out = await bumpNotes([noteId], 'up_next');
+          await removeFromUpNext(noteId);
+          onDone(out.message);
+        }}
+        {...holdProps}
+      >
+        ⚡
+      </button>
+      {picker}
+    </>
+  );
 }

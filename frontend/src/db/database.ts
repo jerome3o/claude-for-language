@@ -166,6 +166,8 @@ export interface LocalStudyBump {
   card_types?: string[] | null;
   /** The device applied the "⚡ Study it today" rule (study-today.ts); unset = the server plans a whole-note row. */
   planned?: boolean;
+  /** "Hold ⚡ to choose the card" (bump-picker.ts): these card types REPLACE the server's active bump of the note. */
+  replace?: boolean;
   pending?: 'add' | 'clear' | null;
 }
 

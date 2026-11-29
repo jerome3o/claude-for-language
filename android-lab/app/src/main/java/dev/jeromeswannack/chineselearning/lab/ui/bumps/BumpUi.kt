@@ -20,6 +20,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,10 +106,21 @@ const val BUMP_TOGGLE_TAG = "bump-toggle"
  * "⚡ Study it today" as a toggle for ONE word (web: `BumpButton` with `removable`): off → a quiet
  * amber-outlined pill; on → "⚡ Today ✓" (or "⚡ From Minghui"), filled. A tap flips it — on bumps
  * the word to the front of today's study, off takes it out of the pocket (BumpStore.bumpNotes /
- * clear, offline-first). Used on the homework pass's answer side.
+ * clear, offline-first). Used on the homework pass's answer side. A LONG PRESS opens "Hold ⚡ to choose the card"
+ * (BumpPickerUi.kt) for [holdNoteIds] when given.
  */
 @Composable
-fun BumpToggle(on: Boolean, bumpedBy: String?, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, label: String? = null) {
+fun BumpToggle(
+    on: Boolean,
+    bumpedBy: String?,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    label: String? = null,
+    holdNoteIds: List<String> = emptyList(),
+    holdSource: String = "other",
+) {
+    val picker = if (holdNoteIds.isEmpty()) null else rememberBumpPicker(holdSource)
     val text = when {
         on && !bumpedBy.isNullOrBlank() -> "⚡ From ${bumpedBy.substringBefore(' ')}"
         label != null -> label
@@ -125,15 +138,18 @@ fun BumpToggle(on: Boolean, bumpedBy: String?, onChange: (Boolean) -> Unit, modi
             .clip(CircleShape)
             .background(if (on) BumpAmber else BumpAmber.copy(alpha = 0.10f))
             .then(if (on) Modifier else Modifier.buttonBorder(CircleShape, enabled, color = BumpAmber))
+            .bumpHold(picker != null) { picker?.open(holdNoteIds) }
             .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(BUMP_TOGGLE_TAG),
     )
+    picker?.Host()
 }
 
 /**
  * The footer when the word is already a card: "Add anyway" (secondary) beside
- * "⚡ Study it today" (primary; "⚡ Bumped" once done).
+ * "⚡ Study it today" (primary; "⚡ Bumped" once done). A LONG PRESS on ⚡ opens "Hold ⚡ to choose the card" for the
+ * notes spelled [holdHanzi] (BumpPickerUi.kt); [onPicked] gets its toast line.
  */
 @Composable
 fun BumpFirstRow(
@@ -143,13 +159,21 @@ fun BumpFirstRow(
     onBump: () -> Unit,
     modifier: Modifier = Modifier,
     addLabel: String = "Add anyway",
+    holdHanzi: List<String> = emptyList(),
+    holdSource: String = "other",
+    holdPreferDeck: String? = null,
+    onPicked: ((String) -> Unit)? = null,
 ) {
+    val picker = if (holdHanzi.isEmpty()) null else rememberBumpPicker(holdSource, onPicked)
+    val scope = rememberCoroutineScope()
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SecondaryPill(addLabel, Modifier.weight(1f).height(50.dp).testTag("bump-add-anyway"), enabled = !busy && bumpedMessage == null, onClick = onAddAnyway)
         PrimaryPill(
-            if (bumpedMessage != null) "⚡ Bumped" else STUDY_IT_TODAY, Modifier.weight(1.3f).height(50.dp).testTag("bump-study-today"),
+            if (bumpedMessage != null) "⚡ Bumped" else STUDY_IT_TODAY,
+            Modifier.weight(1.3f).height(50.dp).bumpHold(picker != null && !busy) { scope.launch { picker?.openHanzi(holdHanzi, holdPreferDeck) } }.testTag("bump-study-today"),
             enabled = !busy && bumpedMessage == null, onClick = onBump,
         )
     }
+    picker?.Host()
 }
 

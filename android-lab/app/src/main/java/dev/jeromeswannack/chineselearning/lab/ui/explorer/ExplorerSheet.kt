@@ -55,6 +55,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import dev.jeromeswannack.chineselearning.lab.data.chars.CharDict
 import dev.jeromeswannack.chineselearning.lab.data.chars.WordDict
 import dev.jeromeswannack.chineselearning.lab.ui.bumps.STUDY_IT_TODAY
+import dev.jeromeswannack.chineselearning.lab.ui.bumps.bumpHold
 import dev.jeromeswannack.chineselearning.lab.ui.chars.CharMore
 import dev.jeromeswannack.chineselearning.lab.ui.chars.CharSheetUi
 import dev.jeromeswannack.chineselearning.lab.ui.chars.CharacterSheetContent
@@ -306,6 +307,9 @@ private fun CharacterViewHost(
             }
         }
     }
+    // "Hold ⚡ to choose the card" (BumpPickerUi.kt): a long press on ⚡ picks the character's card types.
+    val charPicker = if (env.bump != null) dev.jeromeswannack.chineselearning.lab.ui.bumps.rememberBumpPicker("explorer") { bumped = it } else null
+    charPicker?.Host()
     CharacterView(
         CharSheetUi(char, lookup, rows, more, canWrite = false, decalOf = env.decal),
         controller.stack,
@@ -321,6 +325,13 @@ private fun CharacterViewHost(
         ownCard = OwnCardUi(own, bumped, bumping, canOpenCard = env.openCard != null, canBump = env.bump != null, addedTo = addedTo, adding = addingNow),
         ownCardExtras = own?.noteIds?.firstOrNull()?.takeIf { own?.status != CharWordStatus.None }?.let { noteId -> { CardVariantsHost(noteId, char, "char", env, controller) } },
         onOpenCard = { own?.noteIds?.firstOrNull()?.let { id -> env.openCard?.invoke(id) } },
+        onBumpHold = charPicker?.let { p ->
+            {
+                val ids = own?.noteIds.orEmpty().takeIf { own?.status != CharWordStatus.None }.orEmpty()
+                val fresh = addedTo?.noteId
+                if (ids.isNotEmpty()) p.open(ids) else if (fresh != null) p.open(listOf(fresh), justCreated = mapOf(fresh to char))
+            }
+        },
         onBump = {
             val bump = env.bump ?: return@CharacterView
             bumping = true
@@ -395,6 +406,8 @@ fun CharacterView(
     onOpenCard: () -> Unit = {},
     onBump: () -> Unit = {},
     onAdd: () -> Unit = {},
+    /** A long press on ⚡: "Hold ⚡ to choose the card" (null = not offered: previews). */
+    onBumpHold: (() -> Unit)? = null,
 ) {
     val drill = remember(ui.char, ui.record) { if (onDrill == null) null else charDrill(ui.char, ui.record?.words) }
     ExplorerFrame(
@@ -405,7 +418,7 @@ fun CharacterView(
     ) {
         CharacterSheetContent(
             ui.copy(canWrite = false), onClose = onClose, onMore = onMore, onRow = onRow, onChar = onChar, showClose = false,
-            afterHead = ownCard?.takeIf { CharWords.isSingleHan(ui.char) }?.let { o -> { OwnCardBlock(ui.char, o, onOpenCard, onBump, onAdd, ownCardExtras) } },
+            afterHead = ownCard?.takeIf { CharWords.isSingleHan(ui.char) }?.let { o -> { OwnCardBlock(ui.char, o, onOpenCard, onBump, onAdd, ownCardExtras, onBumpHold) } },
         )
         if (drill != null && onDrill != null) {
             QuickDrillButton({ onDrill(drill.first, drill.second) }, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 16.dp))
@@ -499,6 +512,9 @@ private fun WordViewHost(item: ExplorerItem.Word, controller: ExplorerController
         }
     }
 
+    // "Hold ⚡ to choose the card" (BumpPickerUi.kt): a long press on ⚡ picks the word's card types.
+    val wordPicker = if (env.bump != null) dev.jeromeswannack.chineselearning.lab.ui.bumps.rememberBumpPicker("explorer") { msg -> update { it.copy(bumped = msg) } } else null
+    wordPicker?.Host()
     WordView(
         ui, controller.stack,
         canOpenCard = env.openCard != null,
@@ -519,6 +535,13 @@ private fun WordViewHost(item: ExplorerItem.Word, controller: ExplorerController
             cardExtras = ui.mine?.card?.noteId?.let { noteId -> { CardVariantsHost(noteId, hanzi, "word", env, controller) } },
         ),
         onOpenCard = { ui.mine?.card?.let { c -> env.openCard?.invoke(c.noteId) } },
+        onBumpHold = wordPicker?.let { p ->
+            {
+                val card = ui.mine?.card
+                val fresh = addedTo?.noteId
+                if (card != null) p.open(listOf(card.noteId)) else if (fresh != null) p.open(listOf(fresh), justCreated = mapOf(fresh to hanzi))
+            }
+        },
         onBump = {
             val bump = env.bump ?: return@WordView
             bumping = true
@@ -577,6 +600,8 @@ fun WordView(
     onOpenCard: () -> Unit = {},
     onBump: () -> Unit = {},
     onAdd: () -> Unit = {},
+    /** A long press on ⚡: "Hold ⚡ to choose the card" (null = not offered: previews). */
+    onBumpHold: (() -> Unit)? = null,
 ) {
     val mine = ui.mine
     val card = mine?.card
@@ -593,7 +618,7 @@ fun WordView(
                 if (canOpenCard) SecondaryPill("Open card", Modifier.weight(1f).height(52.dp).testTag("explorer-open-card"), onClick = onOpenCard)
                 if (canBump) PrimaryPill(
                     if (ui.bumped != null) "⚡ Bumped" else if (bumping) "Bumping…" else STUDY_IT_TODAY,
-                    Modifier.weight(1.3f).height(52.dp).testTag("explorer-bump"),
+                    Modifier.weight(1.3f).height(52.dp).bumpHold(onBumpHold != null) { onBumpHold?.invoke() }.testTag("explorer-bump"),
                     enabled = !bumping && ui.bumped == null,
                     onClick = onBump,
                 )
@@ -606,7 +631,7 @@ fun WordView(
             {
                 if (canBump) PrimaryPill(
                     if (ui.bumped != null) "⚡ Bumped" else if (bumping) "Bumping…" else STUDY_IT_TODAY,
-                    Modifier.weight(1f).height(52.dp).testTag("explorer-bump"),
+                    Modifier.weight(1f).height(52.dp).bumpHold(onBumpHold != null) { onBumpHold?.invoke() }.testTag("explorer-bump"),
                     enabled = !bumping && ui.bumped == null,
                     onClick = onBump,
                 )

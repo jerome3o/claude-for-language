@@ -134,6 +134,10 @@ Pure logic lives in `shared/homework/` (unit-tested): `due.ts` (dates, labels), 
     its one early review), the whole note only when it has no listening card or no clip (Nov 2026, Jerome: "the
     'study today' behaviour should all be unified so it behaves the same from anywhere … it should just add the
     listening cards"). The hint is left out for a started word (its other cards keep their own schedule).
+  - **a long press chooses the card** (Nov 2026, Jerome on 哪有哪有: "it's something I will SAY … so I want the
+    English → Hanzi card, not the listening card"): holding the toggle (right-click / Shift+F10 on a desktop) opens
+    the card-type picker — English → 中文 · Listen → 中文 · 中文 → meaning, multi-select — and saves exactly the
+    ticked types ("⚡ English → 中文 today ✓"); the tap is unchanged. See STUDY_SESSION.md "Hold ⚡ to choose the card".
   **This is now the ONE rule every ⚡ follows** — `shared/decks/study-today.ts` (`studyTodayPlan`; `pass-bump.ts`
   keeps the old names as aliases), Lab core `StudyToday.kt` (`PassBump` delegates), the server for bumps without a
   plan; see STUDY_SESSION.md "⚡ Study it today". Analytics: `study.bump_added { source: 'homework_pass', card_types }`

@@ -1957,11 +1957,14 @@ private fun PassChoices(pass: PassCardUi, actions: StudyActions) {
         dev.jeromeswannack.chineselearning.lab.ui.homework.LongTermSwitch(on = pass.longTermOn, started = pass.started, onChange = actions.onPassLongTerm)
         // ⚡ (core PassBump): an unstarted word = its listening card only; the line under it says what comes later.
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // A long press chooses the card types (core BumpPicker, docs/STUDY_SESSION.md "Hold ⚡ to choose the card").
             dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpToggle(
                 on = pass.bumped, bumpedBy = pass.bumpedBy, onChange = actions.onPassBump,
-                label = dev.jeromeswannack.chineselearning.lab.core.PassBump.label(pass.bumpKind, pass.bumped),
+                label = if (pass.bumped) dev.jeromeswannack.chineselearning.lab.core.BumpPicker.bumpedLabel(pass.bumpedTypes)
+                else dev.jeromeswannack.chineselearning.lab.core.PassBump.label(pass.bumpKind, false),
+                holdNoteIds = listOf(pass.noteId), holdSource = "homework_pass",
             )
-            val hint = if (pass.bumped) dev.jeromeswannack.chineselearning.lab.core.PassBump.hint(pass.bumpKind, pass.started) else ""
+            val hint = if (pass.bumped) dev.jeromeswannack.chineselearning.lab.core.BumpPicker.bumpedHint(pass.bumpedTypes, pass.noteCardTypes, pass.started) else ""
             if (hint.isNotEmpty()) {
                 Text(
                     hint,
@@ -1971,6 +1974,7 @@ private fun PassChoices(pass: PassCardUi, actions: StudyActions) {
                     modifier = Modifier.padding(top = 2.dp).widthIn(max = 260.dp).testTag(PASS_BUMP_HINT_TAG),
                 )
             }
+            dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpHoldHint()
         }
     }
 }

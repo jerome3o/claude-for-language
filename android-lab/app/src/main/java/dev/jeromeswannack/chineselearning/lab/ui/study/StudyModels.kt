@@ -112,6 +112,10 @@ data class PassCardUi(
     val bumpedBy: String? = null,
     /** What ⚡ bumps / bumped (core PassBump): listening = the listening card only, lead = one other card, whole = the note. */
     val bumpKind: String = dev.jeromeswannack.chineselearning.lab.core.PassBump.WHOLE,
+    /** The card types in today's pocket (core BumpPicker.bumpedLabel / bumpedHint); null = the whole note / not bumped. */
+    val bumpedTypes: List<String>? = null,
+    /** The note's card types on this phone (the hint's "its other card(s) come later"). */
+    val noteCardTypes: List<String> = emptyList(),
     /** The answer is being written. */
     val busy: Boolean = false,
     /** ↺ in the top bar: a Got it / Not yet to take back (docs/HOMEWORK.md §3b). */

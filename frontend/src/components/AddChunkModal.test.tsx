@@ -31,6 +31,11 @@ vi.mock('../services/studyBumps', () => ({
   findExistingNotes: vi.fn(async () => h.existing),
   bumpNotes: vi.fn(async () => ({ message: '⚡ first today' })),
   useBumps: () => new Set<string>(),
+  readHoldHint: () => ({ sessions: 0, opened: false }),
+  noteHoldHintShown: vi.fn(),
+  noteHoldHintOpened: vi.fn(),
+  loadBumpPickerState: vi.fn(),
+  applyBumpPicker: vi.fn(),
 }));
 vi.mock('../api/client', () => ({ createNote: h.createNote, moveNotesApi: h.moveNotesApi, getDecks: h.getDecks, createNotesBatch: vi.fn() }));
 vi.mock('../services/sync', () => ({ syncService: { syncInBackground: vi.fn(async () => undefined) } }));

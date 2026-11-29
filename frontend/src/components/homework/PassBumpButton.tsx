@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
-import { toLongTermPref, type LongTermPref } from '@shared/decks';
-import { passBumpHint, passBumpKindOfRow, passBumpLabel, passBumpPlan, type PassBumpKind, type PassBumpPlan } from '@shared/homework';
+import { bumpedTypesHint, bumpedTypesLabel, toLongTermPref, type LongTermPref } from '@shared/decks';
+import { passBumpKindOfRow, passBumpLabel, passBumpPlan, type PassBumpKind, type PassBumpPlan } from '@shared/homework';
 import type { LocalCard, LocalNote } from '../../db/database';
 import { bumpNotes, clearBump, useBumps } from '../../services/studyBumps';
 import { setNoteLongTerm } from '../../services/longTerm';
 import { readNewCardOrder } from '../../services/newCardOrder';
+import { BumpHoldHint, useBumpPicker } from '../bumps/BumpPicker';
 import '../bumps/bumps.css';
 
 /**
@@ -13,7 +14,8 @@ import '../bumps/bumps.css';
  * goes into long-term review so its other cards come later as purple cards; a started word its
  * listening card (whole without one). The same rule as every ⚡ (shared/decks/study-today.ts,
  * services/studyBumps.ts bumpNotes). A second tap takes it out (and puts back the long-term choice
- * ⚡ changed).
+ * ⚡ changed). A LONG PRESS opens "Hold ⚡ to choose the card" (components/bumps/BumpPicker.tsx): Jerome wants
+ * 哪有哪有's English → 中文 card, a thing he will SAY, not its listening card.
  */
 export function PassBumpButton(props: {
   note: LocalNote;
@@ -36,9 +38,11 @@ export function PassBumpButton(props: {
   });
   const kind: PassBumpKind = row ? passBumpKindOfRow(row.card_types) : plan().kind;
   const on = !!row;
+  const { holdProps, swallowClick, picker } = useBumpPicker({ noteIds: [note.id], source: 'homework_pass' });
 
   async function onClick(e: React.MouseEvent) {
     e.stopPropagation();
+    if (swallowClick()) return;
     if (busy) return;
     setBusy(true);
     try {
@@ -62,21 +66,24 @@ export function PassBumpButton(props: {
   }
 
   const fromTutor = row?.bumped_by_name;
-  const hint = on ? passBumpHint(kind, started) : '';
+  const hint = on ? bumpedTypesHint(row?.card_types, cards.map((c) => c.card_type), started) : '';
   return (
     <div className="pass-bump" data-testid="pass-bump">
       <button
         type="button"
         className={`bump-btn bump-btn--compact${on ? ' bump-btn--on' : ''}`}
         onClick={onClick}
+        {...holdProps}
         disabled={busy}
         aria-pressed={on}
         data-kind={kind}
-        title={on ? 'In today’s study — tap to take it out' : 'Put it first in today’s study'}
+        title={`${on ? 'In today’s study — tap to take it out' : 'Put it first in today’s study'} · hold to choose the card`}
       >
-        {on && fromTutor ? `⚡ From ${fromTutor}` : passBumpLabel(kind, on)}
+        {on && fromTutor ? `⚡ From ${fromTutor}` : on ? bumpedTypesLabel(row?.card_types) : passBumpLabel(kind, on)}
       </button>
       {hint && <span className="pass-bump-hint" data-testid="pass-bump-hint">{hint}</span>}
+      <BumpHoldHint />
+      {picker}
     </div>
   );
 }

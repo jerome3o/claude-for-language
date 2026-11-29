@@ -188,6 +188,18 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("bury_siblings", v).apply()
 
     /**
+     * "Hold ⚡ to choose the card" (core BumpPicker.showHoldHint): the app sessions the quiet hint was shown in,
+     * and whether the picker was ever opened (then the hint is gone for good). Per phone.
+     */
+    var bumpHoldHintSessions: Int
+        get() = sp.getInt("bump_hold_hint_sessions", 0)
+        set(v) = sp.edit().putInt("bump_hold_hint_sessions", v).apply()
+
+    var bumpHoldHintOpened: Boolean
+        get() = sp.getBoolean("bump_hold_hint_opened", false)
+        set(v) = sp.edit().putBoolean("bump_hold_hint_opened", v).apply()
+
+    /**
      * "Skip handwriting exercises" (core Handwriting; Settings → Study, off by default). From
      * /api/auth/me, /api/sync/changes or a save; the lesson lists and the player read it
      * (data/lessons/SkipHandwriting.kt keeps a flow of it).

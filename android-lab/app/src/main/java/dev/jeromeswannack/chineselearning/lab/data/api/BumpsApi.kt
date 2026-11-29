@@ -37,6 +37,8 @@ data class StudyBumpDto(
     val card_types: List<String>? = null,
     /** The phone applied the "⚡ Study it today" rule (core StudyToday): the server stores it as sent. */
     val planned: Boolean? = null,
+    /** "Hold ⚡ to choose the card" (core BumpPicker): these card types REPLACE the note's active bump. */
+    val replace: Boolean? = null,
 )
 
 @Serializable data class BumpBody(val items: List<BumpItemBody>)

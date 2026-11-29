@@ -224,6 +224,8 @@ sealed interface PassUi {
         val bumpedBy: String? = null,
         /** What the pass's ⚡ bumps / bumped for [note] (core PassBump): listening / lead / whole. */
         val bumpKind: String = dev.jeromeswannack.chineselearning.lab.core.PassBump.WHOLE,
+        /** The card types of [note] in today's pocket (core BumpPicker.bumpedLabel); null = the whole note / not bumped. */
+        val bumpedTypes: List<String>? = null,
         val deckId: String,
         /** One-off only (no long-term review): offer "Add to my daily review" at the end. */
         val oneOffOnly: Boolean,

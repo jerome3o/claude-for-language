@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import dev.jeromeswannack.chineselearning.lab.ui.bumps.bumpHold
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -211,9 +212,11 @@ fun DeckScreen(ui: DeckUi, actions: DeckActions) {
                     RatingsGrid(row.ratings)
                     Spacer(Modifier.width(8.dp))
                     Text("${row.mastery}%", style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted)
-                    // "⚡ Study today" (tap again: "Remove from today").
+                    // "⚡ Study today" (tap again: "Remove from today"); a long press chooses the card (BumpPickerUi.kt).
                     val onBump = actions.onBump
                     if (onBump != null && !selecting && !ui.isTutorAccount) {
+                        val picker = dev.jeromeswannack.chineselearning.lab.ui.bumps.rememberBumpPicker("deck")
+                        picker?.Host()
                         Text(
                             "⚡",
                             fontSize = 17.sp,
@@ -221,6 +224,7 @@ fun DeckScreen(ui: DeckUi, actions: DeckActions) {
                             color = if (row.bumped) androidx.compose.ui.graphics.Color.White else Lab.colors.muted,
                             modifier = Modifier.padding(start = 4.dp).size(40.dp).clip(CircleShape)
                                 .background(if (row.bumped) dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpAmber else androidx.compose.ui.graphics.Color.Transparent)
+                                .bumpHold(picker != null) { picker?.open(listOf(row.id)) }
                                 .clickable(onClickLabel = if (row.bumped) "Remove from today" else "Study today") { if (row.bumped) actions.onUnbump(row.id) else onBump(row.id) }
                                 .padding(top = 8.dp)
                                 .testTag("deck-bump-${row.id}"),
