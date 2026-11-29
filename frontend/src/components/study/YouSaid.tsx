@@ -22,7 +22,7 @@
  */
 import { SIGNED_OUT_TRANSCRIPTION } from '@shared/auth/session';
 import { useMemo, type ReactNode } from 'react';
-import { compareTranscription } from '@shared/recordings/transcript';
+import { spokenPinyinLine } from '../../utils/autoPinyin';
 import type { AnswerVerdict } from '@shared/cards/answer';
 import { spokenResult, spokenResultLabel } from '@shared/cards/spoken-result';
 import { READ_TAKE_CHECKING, READ_TAKE_CHIP } from '@shared/study/readTakeCheck';
@@ -303,7 +303,8 @@ export interface YouSaidRowProps {
  */
 export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, testId = 'spoken-result' }: YouSaidRowProps) {
   const r = spokenResult(transcript, correct, verdict);
-  const fullPinyin = tidyPinyin(compareTranscription(transcript, correct, '').transcribedPinyin);
+  // His words' pinyin, joined by word (card standard), from the device — the same line as everywhere (devicePinyinLine).
+  const fullPinyin = tidyPinyin(spokenPinyinLine(transcript));
   // Close / didn't match: the row is the slim diff — its pinyin marks his wrong syllables like the characters.
   const diff = useMemo(() => (r.state === 'close' || r.state === 'wrong' ? answerDiff(transcript, correct) : null), [r.state, transcript, correct]);
   const pinyin = compact && !compact.pinyin ? '' : fullPinyin;

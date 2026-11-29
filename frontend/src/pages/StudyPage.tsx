@@ -137,7 +137,7 @@ import { DEFAULT_TTS_SPEED } from '../types';
 import { useLiveQuery } from 'dexie-react-hooks';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { devicePinyinLine } from '../utils/autoPinyin';
+import { devicePinyinLine, spokenPinyinLine } from '../utils/autoPinyin';
 import { AnswerDiff as AnswerDiffView } from '../components/study/AnswerDiff';
 import { NewCharsLabel, shimmerText } from '../components/study/NewCharShimmer';
 import { CardControlSheet, type CardControlMode, type CardControlTarget } from '../components/cardControls/CardControlSheet';
@@ -1775,14 +1775,14 @@ export function StudyCard({
     if (transcriptionError) return <YouSaidFailed onRetry={retryTranscription} signedOut={transcriptionError === SIGNED_OUT_TRANSCRIPTION} />;
 
     if (transcriptionComparison) {
-      const { transcribedHanzi, transcribedPinyin, isMatch, containsExpected, tonesOff } = transcriptionComparison;
+      const { transcribedHanzi, isMatch, containsExpected, tonesOff } = transcriptionComparison;
       // The same box as a spoken answer on a typing card ("Record again" under the meaning covers the retry).
       // No ▶ on it (Jerome, Nov 2026: a big ▶ pinned to the side "is weirdly placed"): the take plays from
       // ⋯ → "Play my recording".
       return (
         <YouSaid
           hanzi={tidySpokenTranscript(transcribedHanzi, card.note.hanzi)}
-          pinyin={tidySpokenTranscript(transcribedPinyin, card.note.hanzi)}
+          pinyin={spokenPinyinLine(tidySpokenTranscript(transcribedHanzi, card.note.hanzi))}
           isMatch={isMatch}
           containsExpected={containsExpected}
           tonesOff={!!tonesOff}

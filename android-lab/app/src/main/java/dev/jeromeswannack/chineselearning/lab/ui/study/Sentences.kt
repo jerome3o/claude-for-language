@@ -3,6 +3,9 @@
 package dev.jeromeswannack.chineselearning.lab.ui.study
 
 import dev.jeromeswannack.chineselearning.lab.core.CardSentence
+import dev.jeromeswannack.chineselearning.lab.core.AnswerKey
+import dev.jeromeswannack.chineselearning.lab.core.LessonAnswerCheck
+import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.ui.kit.buttonBorder
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -166,11 +169,21 @@ fun sentenceRows(note: dev.jeromeswannack.chineselearning.lab.data.NoteEntity, s
 private val HAN_RUN = Regex("\\p{IsHan}+")
 
 /**
- * Pinyin of a whole sentence made on the phone (web `devicePinyinLine`): pinyin-pro's
- * `nonZh: 'consecutive'` — only the Han runs become pinyin — then `tidyPinyin`: no space before
- * punctuation or inside quotes, one after a Chinese comma / full stop. "" when it can't.
+ * Pinyin of a whole sentence made on the phone (web `devicePinyinLine`): the card standard's spaces between WORDS, not
+ * syllables ("zhège chéngshì hěn fánhuá") — the phone's segmenter words ([DeviceWords], loaded at app start) through
+ * core `LessonAnswerCheck.wordsPinyinRaw` (the line the server's `appPinyin` makes, parity-tested). Until the lists are
+ * loaded: pinyin-pro's `nonZh: 'consecutive'` per syllable, then `tidyPinyin`. "" when it can't.
  */
-fun devicePinyinLine(text: String): String = runCatching {
+fun devicePinyinLine(text: String): String {
+    val words = runCatching { DeviceWords.of(text) }.getOrNull()
+    val line = words?.let { w -> runCatching { LessonAnswerCheck.wordsPinyinRaw(w.map { it.text to it.pinyin }) }.getOrDefault("") }.orEmpty()
+    return line.ifEmpty { syllablePinyinLine(text) }
+}
+
+/** The pinyin line of what he SAID (a transcript): numbers as numerals (3块 → sānkuài), then [devicePinyinLine]. */
+fun spokenPinyinLine(transcript: String): String = devicePinyinLine(AnswerKey.normalizeNumbersToHanzi(transcript))
+
+private fun syllablePinyinLine(text: String): String = runCatching {
     HAN_RUN.replace(text) { m -> " " + dev.jeromeswannack.chineselearning.lab.core.ToneChange.autoPinyin(m.value).trim() + " " }
         .replace(Regex("\\s+([，。！？、：；”’）」』,.!?;:)])"), "$1")
         .replace(Regex("([“‘（「『(])\\s+"), "$1")

@@ -9,7 +9,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   comparesIdenticalTexts, normalizeAnswerCheck, recommendsText, ANSWER_CHECK_VERSION, PLAIN_ACCEPTABLE_HEADLINE, PLAIN_CORRECT_HEADLINE,
-  checkKey, correctedDisplay, forbidsCorrected, recommendedAt, recommendsWrongForm, wordsPinyinLine, neutralHeadline,
+  checkKey, correctedDisplay, forbidsCorrected, recommendedAt, recommendsWrongForm, wordsPinyinLine, wordsPinyinRaw, neutralHeadline,
 } from '../../../shared/lesson/answerCheck';
 import { answerKey, answerMarks, markedChars, sameCharacters, REORDERED_NOTE } from '../../../shared/lesson/feedback';
 import { digitsToHanzi } from '../../../shared/text/numberHanzi';
@@ -109,8 +109,14 @@ const wordLines = [
   [{ text: '你好', pinyin: 'nǐhǎo' }, { text: '，', pinyin: '' }, { text: '世界', pinyin: 'shìjiè' }, { text: '！', pinyin: '' }],
   [{ text: '你好', pinyin: 'nǐhǎo' }, { text: '，', pinyin: '' }, { text: '世界', pinyin: '' }],
   [{ text: 'Annie', pinyin: '' }, { text: ' ', pinyin: '' }, { text: '来了', pinyin: 'láile' }, { text: '?', pinyin: '' }],
+  // Spaces between WORDS, a sentence capitalised (also after . ! ?), a word not, Latin words / digits kept.
+  [{ text: '我们', pinyin: 'wǒ men' }, { text: '想', pinyin: 'xiǎng' }, { text: '周末', pinyin: 'zhōu mò' }, { text: '一起', pinyin: 'yì qǐ' }, { text: '吃饭', pinyin: 'chī fàn' }],
+  [{ text: '好', pinyin: 'hǎo' }, { text: '。', pinyin: '' }, { text: '我们', pinyin: 'wǒmen' }, { text: '走', pinyin: 'zǒu' }, { text: '吧', pinyin: 'ba' }, { text: '！', pinyin: '' }],
+  [{ text: '银行', pinyin: 'yín háng' }],
+  [{ text: '啊', pinyin: 'ā' }, { text: '？', pinyin: '' }, { text: '嗯', pinyin: 'ēn' }],
+  [{ text: '我', pinyin: 'wǒ' }, { text: '用', pinyin: 'yòng' }, { text: 'iPhone', pinyin: '' }, { text: '3', pinyin: '' }, { text: '年', pinyin: 'nián' }, { text: '了', pinyin: 'le' }],
   [],
-].map((words) => ({ words, line: wordsPinyinLine(words) }));
+].map((words) => ({ words, line: wordsPinyinLine(words), raw: wordsPinyinRaw(words) }));
 const neutral = (['almost', 'wrong'] as const).flatMap((v) => [true, false].map((fix) => ({ verdict: v, fix, headline: neutralHeadline(v, fix) })));
 
 writeFileSync(join(OUT, 'answer-sanity.json'), JSON.stringify({

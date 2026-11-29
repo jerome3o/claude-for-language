@@ -340,3 +340,35 @@ export function answerDiffPinyin(d: AnswerDiff): AnswerDiffSyllable[] | null {
   }
   return out.length > 0 ? out : null;
 }
+
+/** The parts the pinyin line has a group for (same filter as `answerDiffPinyin`). */
+function pinyinParts(d: AnswerDiff): AnswerDiffPart[] {
+  return d.parts.filter((p) => p.kind !== 'missing' && p.kind !== 'plain' && HAN_CHAR.test(p.text));
+}
+
+/** What he said as the pinyin line covers it (its groups' characters, in order): the text to segment into words. */
+export function answerDiffPinyinText(d: AnswerDiff): string {
+  return pinyinParts(d).map((p) => p.text).join('');
+}
+
+/**
+ * Where the pinyin line puts a space: before group i when it starts a WORD of what he said (card standard: spaces between
+ * words, not syllables — "zhège chéngshì hěn fánhuá"). `words` = the segmenter's words of `answerDiffPinyinText(d)`
+ * (shared/chinese/segment.ts, on the device); without them (not loaded, or they don't cover the text) a space before
+ * every group, as before. Lab: `AnswerDiff.pinyinSpaces` (parity-tested).
+ */
+export function answerDiffPinyinSpaces(d: AnswerDiff, words: readonly string[] | null | undefined): boolean[] {
+  const groups = pinyinParts(d).map((p) => cps(p.text).length);
+  const starts = new Set<number>();
+  if (words && words.join('') === answerDiffPinyinText(d)) {
+    let at = 0;
+    for (const w of words) { starts.add(at); at += cps(w).length; }
+  }
+  const out: boolean[] = [];
+  let at = 0;
+  for (let i = 0; i < groups.length; i++) {
+    out.push(i > 0 && (starts.size === 0 || starts.has(at)));
+    at += groups[i];
+  }
+  return out;
+}

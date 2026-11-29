@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.AnswerDiff
 import dev.jeromeswannack.chineselearning.lab.core.AnswerWhy
 import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
@@ -66,13 +67,16 @@ fun DiffPinyinLine(
 ) {
     val colors = Lab.colors
     val syllables = remember(diff) { AnswerDiff.pinyinLine(diff) }
-    val plain = remember(syllables, said) { if (syllables != null || !HAN.containsMatchIn(said)) "" else tidyYouSaidPinyin(devicePinyinLine(said)) }
+    // Spaces between WORDS of what he said, not syllables (card standard: "zhège chéngshì"; core AnswerDiff.pinyinSpaces).
+    val words = DeviceWords.of(AnswerDiff.pinyinText(diff))?.map { it.text }
+    val spaces = remember(diff, words) { AnswerDiff.pinyinSpaces(diff, words) }
+    val plain = remember(syllables, said) { if (syllables != null || !HAN.containsMatchIn(said)) "" else tidyYouSaidPinyin(spokenPinyinLine(said)) }
     if (syllables == null && plain.isBlank()) return
-    val text = remember(syllables, plain, accepted, colors) {
+    val text = remember(syllables, spaces, plain, accepted, colors) {
         buildAnnotatedString {
             if (syllables == null) { append(plain); return@buildAnnotatedString }
             syllables.forEachIndexed { i, s ->
-                if (i > 0) append(" ")
+                if (spaces.getOrElse(i) { i > 0 }) append(" ")
                 val color = if (accepted) null else when (s.kind) {
                     "wrong" -> colors.markWrong
                     "tone" -> colors.markTone

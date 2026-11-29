@@ -117,6 +117,7 @@ class AnswerSanityParityTest {
         for (c in data["wordLines"]!!.jsonArray.map { it.jsonObject }) {
             val words = c["words"]!!.jsonArray.map { it.jsonObject }.map { it["text"].str!! to it["pinyin"].str }
             assertEquals(c["line"].str, LessonAnswerCheck.wordsPinyinLine(words), c.toString())
+            assertEquals(c["raw"].str, LessonAnswerCheck.wordsPinyinRaw(words), c.toString())
         }
     }
 }

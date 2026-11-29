@@ -2,12 +2,13 @@
  * The slim answer feedback (AnswerDiff): his own pinyin under "You said" with his wrong syllables marked, and the small
  * "💬 Ask Claude" link when the check gave no reason (shared/cards/answer-why.ts `answerAskOffered`).
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { AnswerDiff } from './AnswerDiff';
 import { AnswerAskContext } from './answerAsk';
 import { YouSaid, YouSaidRow } from './YouSaid';
+import { loadSegmenter } from '../../services/chineseSegmenter';
 
 vi.mock('../../services/analytics', () => ({ track: vi.fn() }));
 
@@ -28,6 +29,10 @@ afterEach(() => {
   root = null;
   host = null;
 });
+// The device's word lists (as study opens): the pinyin lines put spaces between WORDS (card standard).
+beforeAll(async () => {
+  await loadSegmenter();
+});
 
 const q = (el: HTMLElement, id: string) => el.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 const WRONG = { tone: 'wrong' as const, label: 'Not quite' };
@@ -36,7 +41,7 @@ describe('AnswerDiff — pinyin under "You said"', () => {
   it('shows his own syllables, the wrong one marked like its character', () => {
     const el = render(<AnswerDiff said="他捂住了我" expected="他侮辱了我" expectedPinyin="Tā wǔrǔle wǒ" verdict={WRONG} />);
     const py = q(el, 'answer-diff-said-pinyin')!;
-    expect(py.textContent).toBe('tā wǔ zhù le wǒ');
+    expect(py.textContent).toBe('tā wǔzhù le wǒ');
     const marked = [...py.querySelectorAll('[data-kind]')].map((n) => `${n.textContent}:${(n as HTMLElement).dataset.kind}`);
     expect(marked).toEqual(['zhù:wrong']);
     // The homophone 捂 (wǔ, as in 侮) counts as right: no mark on it.
@@ -46,7 +51,7 @@ describe('AnswerDiff — pinyin under "You said"', () => {
   it('an extra character’s syllable is marked extra; a missing one has no syllable', () => {
     const el = render(<AnswerDiff said="我们去了北京" expected="我们去北京吗" verdict={WRONG} />);
     const py = q(el, 'answer-diff-said-pinyin')!;
-    expect(py.textContent).toBe('wǒ men qù le běi jīng');
+    expect(py.textContent).toBe('wǒmen qù le běijīng');
     expect([...py.querySelectorAll('[data-kind]')].map((n) => n.textContent)).toEqual(['le']);
   });
 
@@ -118,14 +123,19 @@ describe('"You said" rows mark the pinyin too', () => {
   it('the read take’s box: his pinyin with the wrong syllable marked', () => {
     const el = render(<YouSaid hanzi="他捂住了我" pinyin="tā wǔ zhù le wǒ" isMatch={false} containsExpected={false} expected="他侮辱了我" />);
     const py = q(el, 'you-said-pinyin-marked')!;
-    expect(py.textContent).toBe('tā wǔ zhù le wǒ');
+    expect(py.textContent).toBe('tā wǔzhù le wǒ');
     expect([...py.querySelectorAll('[data-kind]')].map((n) => n.textContent)).toEqual(['zhù']);
   });
 
   it('the typing card’s compact row (close / didn’t match)', () => {
     const el = render(<YouSaidRow transcript="他捂住了我" correct="他侮辱了我" verdict="wrong" />);
     const py = q(el, 'spoken-result-pinyin-marked')!;
-    expect(py.textContent).toBe('tā wǔ zhù le wǒ');
+    expect(py.textContent).toBe('tā wǔzhù le wǒ');
     expect([...py.querySelectorAll('[data-kind]')].map((n) => n.textContent)).toEqual(['zhù']);
+  });
+
+  it('a match: the whole line in words, 个 neutral (zhège, never "zhè gè")', () => {
+    const el = render(<YouSaidRow transcript="这个城市很繁华" correct="这个城市很繁华" verdict="exact" />);
+    expect(q(el, 'spoken-result-pinyin')!.textContent).toBe('zhège chéngshì hěn fánhuá');
   });
 });

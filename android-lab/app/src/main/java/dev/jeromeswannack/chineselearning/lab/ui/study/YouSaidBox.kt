@@ -318,8 +318,13 @@ fun YouSaidBox(
         if (diff != null && diffLine != null) {
             // His own pinyin, his wrong syllables marked like the characters above (core AnswerDiff.pinyinLine).
             DiffPinyinLine(diff, r.transcribedHanzi, accepted = claude?.state == "match", tag = YOU_SAID_PINYIN_TAG, textAlign = TextAlign.Center)
-        } else if (r.transcribedPinyin.isNotBlank()) {
-            Text(tidyYouSaidPinyin(r.transcribedPinyin), fontSize = 14.sp, lineHeight = 19.sp, color = Lab.colors.muted, textAlign = TextAlign.Center)
+        } else {
+            // His words' pinyin joined by word (card standard: zhège chéngshì), the phone's one sentence line — never
+            // ICU's per-syllable transliteration (it read 这个 "zhè gè").
+            val saidPinyin = tidyYouSaidPinyin(spokenPinyinLine(r.transcribedHanzi).ifBlank { r.transcribedPinyin })
+            if (saidPinyin.isNotBlank()) {
+                Text(saidPinyin, fontSize = 14.sp, lineHeight = 19.sp, color = Lab.colors.muted, textAlign = TextAlign.Center)
+            }
         }
         // ONE line: what differs (the slim diff), else Claude's one-line reason.
         (diffLine ?: claude?.reason?.reason?.takeIf { it.isNotBlank() })?.let { line ->
@@ -469,7 +474,8 @@ fun SpokenResultRow(
     compact: dev.jeromeswannack.chineselearning.lab.core.AnswerDifference.View? = null,
 ) {
     val r = SpokenAnswerResult.of(transcript, correct, verdict)
-    val fullPinyin = tidyYouSaidPinyin(Transcription.compare(transcript, correct).transcribedPinyin)
+    // His words' pinyin joined by word (card standard), the phone's one sentence line (devicePinyinLine).
+    val fullPinyin = tidyYouSaidPinyin(spokenPinyinLine(transcript))
     // Close / didn't match: the row is the slim diff — its pinyin marks his wrong syllables like the characters.
     val diff = remember(r.state, transcript, correct) {
         if (r.state == SpokenAnswerResult.State.CLOSE || r.state == SpokenAnswerResult.State.WRONG) AnswerDiff.of(transcript, correct).takeIf { !it.empty } else null

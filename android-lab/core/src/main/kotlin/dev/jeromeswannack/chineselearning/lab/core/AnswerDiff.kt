@@ -136,6 +136,31 @@ object AnswerDiff {
         return out.ifEmpty { null }
     }
 
+    private fun pinyinParts(d: Diff): List<Part> = d.parts.filter { it.kind != "missing" && it.kind != "plain" && HAN_CHAR.containsMatchIn(it.text) }
+
+    /** `answerDiffPinyinText`: what he said as the pinyin line covers it — the text to segment into words. */
+    fun pinyinText(d: Diff): String = pinyinParts(d).joinToString("") { it.text }
+
+    /**
+     * `answerDiffPinyinSpaces`: a space before group i only where a WORD of what he said starts (card standard:
+     * "zhège chéngshì"); [words] = the segmenter's words of [pinyinText] — null / not covering it = a space before every group.
+     */
+    fun pinyinSpaces(d: Diff, words: List<String>?): List<Boolean> {
+        val groups = pinyinParts(d).map { cpLen(it.text) }
+        val starts = HashSet<Int>()
+        if (words != null && words.joinToString("") == pinyinText(d)) {
+            var at = 0
+            for (w in words) { starts.add(at); at += cpLen(w) }
+        }
+        val out = ArrayList<Boolean>()
+        var at = 0
+        for ((i, g) in groups.withIndex()) {
+            out.add(i > 0 && (starts.isEmpty() || at in starts))
+            at += g
+        }
+        return out
+    }
+
     const val RIGHT = "Right"
     const val WORDED = "Right — worded differently"
     const val ORDER = "Right words, different order"

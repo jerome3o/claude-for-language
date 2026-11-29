@@ -388,14 +388,39 @@ object LessonAnswerCheck {
     private val ASCII_MARK = Regex("[,.!?;:]")
     private val ENDS_OPEN = Regex("[$WS(“]$")
 
-    /** Port of wordsPinyinLine(): a line's pinyin from its word segments; "" when a Han word has none. */
-    fun wordsPinyinLine(words: List<Pair<String, String?>>): String {
+    private val LETTERS_OR_DIGITS = Regex("^[\\p{L}\\p{N}]+$")
+    private val SENTENCE_START = Regex("(^|[.!?]\\s+)(\\p{Ll})")
+
+    /**
+     * Port of wordsPinyinLine(): the ONE automatic pinyin line of a sentence — [wordsPinyinRaw] (spaces between WORDS,
+     * card standard), capitalised when the text is a sentence (Known.noteKind); a word stays lower case.
+     */
+    fun wordsPinyinLine(words: List<Pair<String, String?>>): String =
+        casedPinyinLine(words.joinToString("") { it.first }, wordsPinyinRaw(words))
+
+    /** Port of casedPinyinLine(). */
+    fun casedPinyinLine(text: String, line: String): String =
+        if (line.isNotEmpty() && Known.noteKind(text) == NoteKind.Sentence) sentenceCasePinyin(line) else line
+
+    /** Port of sentenceCasePinyin(): the first letter, and the first after . ! ? */
+    fun sentenceCasePinyin(line: String): String =
+        SENTENCE_START.replace(line) { it.groupValues[1] + it.groupValues[2].uppercase() }
+
+    /**
+     * Port of wordsPinyinRaw(): a line's pinyin from its word segments — one space between words, none inside one, Latin
+     * words / digits as written, Chinese punctuation as its ASCII mark; "" when a Han word has none. The phone's sentence
+     * line (`devicePinyinLine`, "You said") is this over [chinese.Segmenter].
+     */
+    fun wordsPinyinRaw(words: List<Pair<String, String?>>): String {
         var out = ""
+        fun word(p: String) { out += (if (out.isNotEmpty() && !ENDS_OPEN.containsMatchIn(out)) " " else "") + p }
         for ((text, pinyin) in words) {
             if (hasHan(text)) {
                 val p = WS_RUN.replace(pinyin ?: "", "")
                 if (p.isEmpty()) return ""
-                out += (if (out.isNotEmpty() && !ENDS_OPEN.containsMatchIn(out)) " " else "") + p
+                word(p)
+            } else if (LETTERS_OR_DIGITS.matches(text)) {
+                word(text)
             } else {
                 for (ch in LessonAnswers.chars(text)) {
                     val mark = PINYIN_PUNCT[ch] ?: if (ASCII_MARK.matches(ch)) ch else ""

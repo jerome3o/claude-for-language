@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  checkKey, correctedDisplay, forbidsCorrected, normalizeAnswerCheck, recommendedAt, recommendsWrongForm, wordsPinyinLine,
+  checkKey, correctedDisplay, forbidsCorrected, normalizeAnswerCheck, recommendedAt, recommendsWrongForm, wordsPinyinLine, wordsPinyinRaw, sentenceCasePinyin,
   NEUTRAL_ALMOST_HEADLINE, NEUTRAL_WRONG_NO_FIX_HEADLINE, answerCheckCacheText,
 } from './answerCheck';
 import { answerKey, answerMarks, markedChars } from './feedback';
@@ -44,8 +44,19 @@ describe('the croissant check is made coherent', () => {
     expect(wordsPinyinLine([
       { text: '这个', pinyin: 'zhège' }, { text: '牛角包', pinyin: 'niújiǎobāo' }, { text: '三块', pinyin: 'sānkuài' },
       { text: '多', pinyin: 'duō' }, { text: '钱', pinyin: 'qián' }, { text: '。', pinyin: '' },
-    ])).toBe('zhège niújiǎobāo sānkuài duō qián.');
+    ])).toBe('Zhège niújiǎobāo sānkuài duō qián.');
     expect(wordsPinyinLine([{ text: '你好', pinyin: 'nǐ hǎo' }, { text: '，', pinyin: '' }, { text: '世界', pinyin: '' }])).toBe('');
+  });
+
+  it('pinyin lines: spaces between words, a sentence capitalised, a word not, Latin words kept', () => {
+    // Card standard: "Wǒmen xiǎng zhōumò yìqǐ chīfàn" — never "wǒ men xiǎng zhōu mò".
+    const sentence = [{ text: '我们', pinyin: 'wǒ men' }, { text: '想', pinyin: 'xiǎng' }, { text: '周末', pinyin: 'zhōu mò' }, { text: '一起', pinyin: 'yì qǐ' }, { text: '吃饭', pinyin: 'chī fàn' }];
+    expect(wordsPinyinRaw(sentence)).toBe('wǒmen xiǎng zhōumò yìqǐ chīfàn');
+    expect(wordsPinyinLine(sentence)).toBe('Wǒmen xiǎng zhōumò yìqǐ chīfàn');
+    expect(wordsPinyinLine([{ text: '银行', pinyin: 'yín háng' }])).toBe('yínháng');
+    expect(wordsPinyinLine([{ text: '好', pinyin: 'hǎo' }, { text: '。', pinyin: '' }, { text: '我们', pinyin: 'wǒmen' }, { text: '走', pinyin: 'zǒu' }, { text: '吧', pinyin: 'ba' }, { text: '！', pinyin: '' }])).toBe('Hǎo. Wǒmen zǒu ba!');
+    expect(wordsPinyinRaw([{ text: '我', pinyin: 'wǒ' }, { text: '用', pinyin: 'yòng' }, { text: 'iPhone', pinyin: '' }])).toBe('wǒ yòng iPhone');
+    expect(sentenceCasePinyin('ǎ? ēn')).toBe('Ǎ? Ēn');
   });
 
   it('"You said" never marks 3 against 三', () => {

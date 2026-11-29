@@ -25,6 +25,18 @@ class AnswerDiffParityTest {
     private val JsonElement.str: String? get() = if (this is JsonNull) null else jsonPrimitive.content
 
     @Test
+    fun pinyinLineSpacesFallBetweenWords() {
+        val cases = fixture()["spaces"]!!.jsonArray
+        assertTrue(cases.size >= 30)
+        for (c in cases.map { it.jsonObject }) {
+            val d = AnswerDiff.of(c["said"]!!.str!!, c["expected"]!!.str!!)
+            assertEquals(c["text"]!!.str, AnswerDiff.pinyinText(d), c.toString())
+            val words = c["words"]!!.let { e -> if (e is JsonNull) null else e.jsonArray.map { it.str!! } }
+            assertEquals(c["spaces"]!!.jsonArray.map { it.jsonPrimitive.boolean }, AnswerDiff.pinyinSpaces(d, words), c.toString())
+        }
+    }
+
+    @Test
     fun diffsSummariesAndLines() {
         val cases = fixture()["cases"]!!.jsonArray
         assertTrue(cases.size >= 30)

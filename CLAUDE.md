@@ -238,6 +238,12 @@ service — a card that breaks them is refused with a message saying where the c
 - **一 / 不 tone changes** are written (yí gè, bú shì); no other tone sandhi. ONE function applies it:
   `applyYiBuToneChanges` (`shared/pinyin/toneChange.ts`, Lab `ToneChange.kt`, parity-tested) — every automatic
   pinyin (device or Claude) goes through it.
+- **An automatic sentence line is joined by WORD** ("Wǒmen xiǎng zhōumò yìqǐ chīfàn", never "wǒ men"): the
+  segmenter's words (`shared/chinese/segment.ts`) through ONE helper, `wordsPinyinRaw` / `wordsPinyinLine` (a sentence
+  capitalised) in `shared/lesson/answerCheck.ts` (Lab `LessonAnswerCheck`, parity-tested) — the worker's `appPinyin`
+  (word lists bundled as text modules, `services/segmenter.ts`), the web's `devicePinyinLine` / `spokenPinyinLine`
+  ("You said", chat, card sentences) and their Lab twins in `ui/study/Sentences.kt`; the marked "You said" line spaces
+  by word with `answerDiffPinyinSpaces`.
 
 Change the rules in `shared/cards/standard.ts` only. Reader pages follow `READER_STANDARD`
 (`shared/reader/standard.ts`, docs/READERS.md).

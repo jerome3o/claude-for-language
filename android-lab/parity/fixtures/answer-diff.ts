@@ -3,10 +3,12 @@
  * character, the one-line summary, the line a surface shows, the screen-reader label. Writes answer-diff.json;
  * core AnswerDiffParityTest asserts AnswerDiff.kt matches.
  */
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { parseFrequencyList } from '../../../shared/decks/frequency';
+import { buildSegmentDictionary, parseSegmentWords, segmentChinese } from '../../../shared/chinese/segment';
 import {
-  answerDiff, answerDiffLabel, answerDiffLine, answerDiffPinyin, answerDiffSummary, answerDiffTone, firstSentence, ANSWER_DIFF_VERDICT,
+  answerDiff, answerDiffLabel, answerDiffLine, answerDiffPinyin, answerDiffPinyinSpaces, answerDiffPinyinText, answerDiffSummary, answerDiffTone, firstSentence, ANSWER_DIFF_VERDICT,
   ANSWER_DIFF_EMPTY, ANSWER_DIFF_FAR, ANSWER_DIFF_ORDER, ANSWER_DIFF_RIGHT, ANSWER_DIFF_WORDED, ANSWER_DIFF_YOU_SAID, ANSWER_DIFF_YOUR_ANSWER,
   readAloudResultLine,
 } from '../../../shared/cards/answer-diff';
@@ -81,6 +83,20 @@ const cases = PAIRS.map(([said, expected]) => {
   const lines = [] as unknown[];
   for (const accepted of [false, true]) for (const headline of HEADLINES) lines.push({ accepted, headline, line: answerDiffLine({ diff: d, accepted, headline }) });
   return { said, expected, diff: d, pinyin: answerDiffPinyin(d), summary, tone: answerDiffTone(d), toneAccepted: answerDiffTone(d, true), lines, label: answerDiffLabel(d, summary), labelSaid: answerDiffLabel(d, summary, ANSWER_DIFF_YOU_SAID) };
+});
+// The pinyin line in WORDS (card standard: zhège chéngshì): spaces where the segmenter's words of what he said start.
+let root = OUT;
+while (!existsSync(join(root, 'android-lab', 'parity')) && dirname(root) !== root) root = dirname(root);
+const dict = buildSegmentDictionary(
+  parseFrequencyList(readFileSync(join(root, 'shared/data/frequency/word-freq.txt'), 'utf8')).words,
+  parseSegmentWords(readFileSync(join(root, 'shared/data/frequency/segment-words.txt'), 'utf8')),
+);
+const SPACE_PAIRS: [string, string][] = [...PAIRS, ['这个城市很繁华', '这个城市很繁华'], ['这个城市很繁花', '这个城市很繁华'], ['我们去了北京', '我们去北京吗']];
+const spaces = SPACE_PAIRS.flatMap(([said, expected]) => {
+  const d = answerDiff(said, expected);
+  const text = answerDiffPinyinText(d);
+  const words = segmentChinese(text, dict).map((w) => w.text);
+  return [words, null, ['x']].map((w) => ({ said, expected, text, words: w, spaces: answerDiffPinyinSpaces(d, w) }));
 });
 const sentences = ['', '  Almost.  Then more. ', 'No end mark here', 'Short! And more', '你说得对。但是……', 'x'.repeat(120), `${'y'.repeat(88)}  z`]
   .map((text) => ({ text, first: firstSentence(text), first20: firstSentence(text, 20) }));
@@ -157,7 +173,7 @@ const ASK_QUESTIONS: { said: string; expected: string; prompt?: string | null; s
 const askQuestions = ASK_QUESTIONS.map((q) => ({ ...q, question: answerAskQuestion(q) }));
 
 writeFileSync(join(OUT, 'answer-diff.json'), JSON.stringify({
-  cases, written, asks, askQuestions, askLabel: ANSWER_ASK_CLAUDE, sentences, readings, verdicts: ANSWER_DIFF_VERDICT, whys,
+  cases, spaces, written, asks, askQuestions, askLabel: ANSWER_ASK_CLAUDE, sentences, readings, verdicts: ANSWER_DIFF_VERDICT, whys,
   whyCopy: { max: ANSWER_WHY_MAX, more: ANSWER_WHY_MORE, less: ANSWER_WHY_LESS, corrected: ANSWER_WHY_CORRECTED, alternative: ANSWER_WHY_ALTERNATIVE, stock: ANSWER_WHY_STOCK },
   copy: {
     right: ANSWER_DIFF_RIGHT, worded: ANSWER_DIFF_WORDED, order: ANSWER_DIFF_ORDER, far: ANSWER_DIFF_FAR, empty: ANSWER_DIFF_EMPTY,

@@ -219,7 +219,7 @@ describe('free speaking (oral_expression / speak)', () => {
     expect(c.cleaned).not.toContain('wait');
     expect(c.corrected).toContain('是关于下个月的活动的');
     expect(c.corrected_pinyin).toMatch(/guān ?yú/);
-    expect(c.cleaned_pinyin).toMatch(/nǐ hǎo/);
+    expect(c.cleaned_pinyin).toMatch(/^Nǐ ?hǎo, nǐ jiùshì/);
     expect(c.parts.map((p: { status: string }) => p.status)).toEqual(['used', 'used', 'used_with_issue', 'used']);
     expect(c.tips[0]).toMatchObject({ quote: '是关于下个月的活动', fix: '是关于下个月的活动的' });
     expect(c.cleaned_pinyin).toContain('Annie ba?');

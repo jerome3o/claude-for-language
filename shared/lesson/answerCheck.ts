@@ -23,6 +23,7 @@
 import { isExactHanziMatch, normalizeHanziAnswer } from './answer-check';
 import { digitsToHanzi } from '../text/numberHanzi';
 import { scrubSpokenTranscript } from '../cards/answer';
+import { noteKind } from '../progress/known';
 
 /**
  * Bump when the prompt or the shape changes: cached checks (server + device) are keyed by it.
@@ -750,17 +751,22 @@ export function correctedDisplay(corrected: string): string {
 const PINYIN_PUNCT: Record<string, string> = { '，': ',', '。': '.', '！': '!', '？': '?', '、': ',', '；': ';', '：': ':' };
 
 /**
- * A line's pinyin from its word segments (the device segmenter, shared/chinese/segment.ts): one space between words, none
- * inside one (zhège niújiǎobāo sānkuài duō qián), Chinese punctuation as its ASCII mark, nothing for anything else.
- * '' when a Han word has no pinyin (the server's line is shown instead).
+ * A line's pinyin from its word segments (the segmenter, shared/chinese/segment.ts): one space between words, none
+ * inside one (zhège niújiǎobāo sānkuài duō qián), words in Latin letters / digits as written (Annie), Chinese
+ * punctuation as its ASCII mark, nothing for anything else. '' when a Han word has no pinyin (the caller's fallback).
+ * No capitals — `wordsPinyinLine` adds them. The device's sentence line (web `devicePinyinLine`, the "You said" row)
+ * is this over the device segmenter. Lab: LessonAnswerCheck.wordsPinyinRaw (parity-tested).
  */
-export function wordsPinyinLine(words: ReadonlyArray<{ text: string; pinyin?: string | null }>): string {
+export function wordsPinyinRaw(words: ReadonlyArray<{ text: string; pinyin?: string | null }>): string {
   let out = '';
+  const word = (p: string) => { out += (out && !/[\s(“]$/.test(out) ? ' ' : '') + p; };
   for (const w of words) {
     if (hasHan(w.text)) {
       const p = (w.pinyin ?? '').replace(/\s+/g, '');
       if (!p) return '';
-      out += (out && !/[\s(“]$/.test(out) ? ' ' : '') + p;
+      word(p);
+    } else if (/^[\p{L}\p{N}]+$/u.test(w.text)) {
+      word(w.text);
     } else {
       for (const ch of Array.from(w.text)) {
         const mark = PINYIN_PUNCT[ch] ?? (/[,.!?;:]/.test(ch) ? ch : '');
@@ -769,4 +775,24 @@ export function wordsPinyinLine(words: ReadonlyArray<{ text: string; pinyin?: st
     }
   }
   return out.trim();
+}
+
+/** A sentence's pinyin capitalised like authored sentence pinyin: the first letter, and the first after . ! ? ("Hǎo. Wǒmen zǒu ba."). */
+export function sentenceCasePinyin(line: string): string {
+  return line.replace(/(^|[.!?]\s+)(\p{Ll})/gu, (_m, lead: string, ch: string) => lead + ch.toUpperCase());
+}
+
+/**
+ * The ONE automatic pinyin line of a sentence (card standard: spaces between WORDS, not syllables — "Wǒmen xiǎng zhōumò
+ * yìqǐ chīfàn."): `wordsPinyinRaw`, capitalised like a sentence when the text is one (`noteKind`: more than 4 characters
+ * or punctuated); a word stays lower case (yínháng). The corrected line on the device AND the worker's `appPinyin`
+ * (Claude's corrections, Show a fixed version, Say it better, the Coach). Lab: LessonAnswerCheck.wordsPinyinLine.
+ */
+export function wordsPinyinLine(words: ReadonlyArray<{ text: string; pinyin?: string | null }>): string {
+  return casedPinyinLine(words.map((w) => w.text).join(''), wordsPinyinRaw(words));
+}
+
+/** `line` (the pinyin of `text`) capitalised when `text` is a sentence (`noteKind`), as it is. */
+export function casedPinyinLine(text: string, line: string): string {
+  return line && noteKind(text) === 'sentence' ? sentenceCasePinyin(line) : line;
 }

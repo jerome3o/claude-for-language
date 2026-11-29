@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  answerDiffPinyin, answerDiffPinyinSpaces, answerDiffPinyinText,
   answerDiff, answerDiffLabel, answerDiffLine, answerDiffSummary, firstSentence,
   ANSWER_DIFF_FAR, ANSWER_DIFF_ORDER, ANSWER_DIFF_RIGHT, ANSWER_DIFF_WORDED,
 } from './answer-diff';
@@ -106,5 +107,23 @@ describe('answerDiffLabel', () => {
     expect(answerDiffLabel(d, '1 wrong character, 1 missing')).toBe(
       'Your answer: 他的书. 1 wrong character, 1 missing. 他 — wrong, the answer has 我; missing 呢.',
     );
+  });
+});
+
+describe('the "You said" pinyin line in words', () => {
+  it('a space only where a word of what he said starts (card standard: zhège chéngshì)', () => {
+    const d = answerDiff('这个城市很繁花', '这个城市很繁华');
+    expect(answerDiffPinyin(d)!.map((s) => s.text)).toEqual(['zhè', 'ge', 'chéng', 'shì', 'hěn', 'fán', 'huā']);
+    expect(answerDiffPinyinText(d)).toBe('这个城市很繁花');
+    expect(answerDiffPinyinSpaces(d, ['这个', '城市', '很', '繁花'])).toEqual([false, false, true, false, true, true, false]);
+    // No words (the lists aren't loaded) or words of another text: a space before every syllable, as before.
+    expect(answerDiffPinyinSpaces(d, null)).toEqual([false, true, true, true, true, true, true]);
+    expect(answerDiffPinyinSpaces(d, ['这个', '城市'])).toEqual([false, true, true, true, true, true, true]);
+  });
+
+  it('what he left out has no group; what he added is one group', () => {
+    const d = answerDiff('我们去了北京', '我们去北京吗');
+    expect(answerDiffPinyinText(d)).toBe('我们去了北京');
+    expect(answerDiffPinyinSpaces(d, ['我们', '去', '了', '北京'])).toEqual([false, false, true, true, true, false]);
   });
 });
