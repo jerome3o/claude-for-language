@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Jev experiment (docs/experiments/JEV.md): how often, and how fast, TypeSafe's decision model Jev agrees with
+ * Jev experiment (docs/experiments/JEV.md; part 2 = the rubric of narrow questions, rubric.mjs): how often, and how fast, TypeSafe's decision model Jev agrees with
  * the verdicts the app's Claude answer checks stored, against Claude Haiku answering one word (and Gemini
  * Flash, and Claude re-running the production check itself). Run by .github/workflows/jev-experiment.yml.
  *
@@ -17,9 +17,13 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import {
-  aggregateProvider, collapseProbabilities, describeSample, extractExamples, isCreditStop, renderReport, sample, shapeOf, toLabel,
+  aggregateProvider, collapseProbabilities, describeSample, extractExamples, isCreditStop, percentile, renderReport, sample, shapeOf, toLabel,
   ANSWER_VERDICTS, SENTENCE_GRADES,
 } from './lib.mjs';
+import {
+  GATES, RULES, SINGLE_GATES, crossValidatedLabels, gateStats, questionStats, readHaikuRubric, readJevRubric, renderRubricReport,
+  rubricQuestions, rubricSystemText, rubricToolSchema,
+} from './rubric.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../..');
@@ -28,10 +32,13 @@ const app = await import(path.join(root, 'scripts/.cache/jev-prompts.mjs'));
 const env = process.env;
 const MAX_EXAMPLES = Math.min(300, Math.max(1, Number(env.MAX_EXAMPLES || 300)));
 const CALL_CAP = 400;
-const CONCURRENCY = Math.min(4, Math.max(1, Number(env.CONCURRENCY || 4)));
+const CONCURRENCY = Math.min(4, Math.max(1, Number(env.CONCURRENCY || 3)));
 const JEV_MODEL = env.JEV_MODEL || 'jev-latest';
-const JEV_URL = 'https://api.typesafe.ai/v1/systemone';
-const PROVIDERS = (env.PROVIDERS || 'jev,jev_prod,haiku_word,gemini_word,claude_again').split(',').map((s) => s.trim()).filter(Boolean);
+// JEV_URL / ANTHROPIC_URL / GEMINI_URL are only overridden for a local dry run against a mock server.
+const JEV_URL = env.JEV_URL || 'https://api.typesafe.ai/v1/systemone';
+const ANTHROPIC_URL = env.ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages';
+const GEMINI_BASE = env.GEMINI_URL || 'https://generativelanguage.googleapis.com/v1beta';
+const PROVIDERS = (env.PROVIDERS || 'jev,jev_rubric,jev_rubric_one,haiku_word,haiku_rubric,gemini_word').split(',').map((s) => s.trim()).filter(Boolean);
 // Prices for the cost line (USD per million tokens): Jev 1.14 (input only; output is free) and Haiku 4.5.
 const PRICE = { jev_in: 0.042, haiku_in: 1, haiku_out: 5, sonnet_in: 3, sonnet_out: 15 };
 
@@ -177,16 +184,19 @@ async function fetchRetry(url, init, { tries = 6, timeoutMs = 30_000 } = {}) {
 }
 
 function makeProvider(name, call) {
-  return { name, call, results: [], calls: 0, stopped: null, usage: { input: 0, output: 0, sonnet_input: 0, sonnet_output: 0 }, shapeLogged: false, notes: new Set() };
+  return { name, call, results: [], calls: 0, stopped: null, usage: { input: 0, output: 0, sonnet_input: 0, sonnet_output: 0 }, shapeLogged: false, notes: new Set(), statuses: {} };
 }
 
-async function jevCall(p, ex, question) {
-  const body = { model: JEV_MODEL, state: userTurn(ex), questions: { verdict: question } };
-  const { res, ms } = await fetchRetry(JEV_URL, {
+/** One Jev request with `questions` (id → question); returns { ok, answers, ms } — usage and errors recorded on `p`. */
+async function jevRequest(p, ex, questions) {
+  const body = { model: JEV_MODEL, state: userTurn(ex), questions };
+  const { res, ms, retries } = await fetchRetry(JEV_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${env.TYPESAFE_AI_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
+  p.requests = (p.requests ?? 0) + 1;
+  if (retries) p.retried = (p.retried ?? 0) + 1;
   const text = await res.text();
   if (!res.ok) {
     if (isCreditStop(res.status, text)) p.stopped = `HTTP ${res.status}`;
@@ -198,26 +208,89 @@ async function jevCall(p, ex, question) {
       else shape = ` ${shapeOf(b)}`;
     } catch { /* not JSON */ }
     if (!p.notes.has(`http${res.status}`)) { p.notes.add(`http${res.status}`); say(`[${p.name}] HTTP ${res.status}${shape}`); }
-    return { ok: false, error: `http_${res.status}` };
+    return { ok: false, error: `http_${res.status}`, retries };
   }
   const json = JSON.parse(text);
   if (!p.shapeLogged) {
     p.shapeLogged = true;
-    say(`[${p.name}] first response shape: ${shapeOf(json)} · answer: ${shapeOf(json?.answers?.verdict)} · model: ${typeof json?.model === 'string' ? json.model.replace(/[^\w.-]/g, '') : '?'}`);
+    const first = Object.keys(questions)[0];
+    say(`[${p.name}] first response shape: ${shapeOf(json)} · answer: ${shapeOf(json?.answers?.[first])} · model: ${typeof json?.model === 'string' ? json.model.replace(/[^\w.-]/g, '') : '?'}`);
   }
   if (typeof json?.model === 'string') p.model = json.model.replace(/[^\w.-]/g, '');
   p.usage.input += json?.usage?.input_tokens ?? 0;
   p.usage.output += json?.usage?.output_tokens ?? 0;
-  const ans = json?.answers?.verdict;
+  return { ok: true, answers: json?.answers ?? {}, ms, retries };
+}
+
+async function jevCall(p, ex, question) {
+  const r = await jevRequest(p, ex, { verdict: question });
+  if (!r.ok) return r;
+  const ans = r.answers.verdict;
   const label = toLabel(ex.kind, ans?.choice);
-  if (!label) return { ok: false, error: 'bad_answer', ms };
+  if (!label) return { ok: false, error: 'bad_answer', ms: r.ms };
   const probs = collapseProbabilities(ex.kind, ans.probabilities);
-  return { ok: true, label, ms, confidence: typeof ans.confidence === 'number' ? ans.confidence : null, p_top: Math.max(probs.right, probs.close, probs.wrong) };
+  return { ok: true, label, ms: r.ms, confidence: typeof ans.confidence === 'number' ? ans.confidence : null, p_top: Math.max(probs.right, probs.close, probs.wrong) };
+}
+
+/**
+ * The rubric: every question its own Jev request, all sent at once (`concurrent`), or every question in ONE request.
+ * `ms` = the wall clock of the whole set (the slowest request, retries included); `set_retried` when any request retried.
+ */
+async function jevRubricCall(p, ex, { concurrent }) {
+  const questions = rubricQuestions(ex.kind);
+  const t0 = performance.now();
+  let answers = {};
+  let retried = false;
+  if (concurrent) {
+    const parts = await Promise.all(Object.entries(questions).map(([id, q]) => jevRequest(p, ex, { [id]: q })));
+    const failed = parts.find((x) => !x.ok);
+    if (failed) return { ok: false, error: failed.error };
+    for (const x of parts) { Object.assign(answers, x.answers); if (x.retries) retried = true; }
+  } else {
+    const r = await jevRequest(p, ex, questions);
+    if (!r.ok) return { ok: false, error: r.error };
+    answers = r.answers;
+    retried = !!r.retries;
+  }
+  const ms = performance.now() - t0;
+  const signals = readJevRubric(ex.kind, answers);
+  if (!signals) return { ok: false, error: 'bad_answer', ms };
+  return { ok: true, label: RULES.all(signals), signals, ms, set_retried: retried };
+}
+
+/** The Haiku baseline for "one call, all the metadata": a forced rubric tool, thinking off, tiny output. */
+async function haikuRubricCall(p, ex) {
+  const { res, ms } = await fetchRetry(ANTHROPIC_URL, {
+    method: 'POST',
+    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: app.HAIKU_MODEL,
+      max_tokens: 200,
+      thinking: { type: 'disabled' },
+      system: rubricSystemText(ex.kind),
+      tools: [{ name: 'rubric', description: 'The rubric of the learner\'s answer.', input_schema: rubricToolSchema(ex.kind) }],
+      tool_choice: { type: 'tool', name: 'rubric' },
+      messages: [{ role: 'user', content: userTurn(ex) }],
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    if (isCreditStop(res.status, text)) p.stopped = `HTTP ${res.status}`;
+    if (!p.notes.has(`http${res.status}`)) { p.notes.add(`http${res.status}`); say(`[${p.name}] HTTP ${res.status}`); }
+    return { ok: false, error: `http_${res.status}` };
+  }
+  const json = await res.json();
+  p.usage.input += json?.usage?.input_tokens ?? 0;
+  p.usage.output += json?.usage?.output_tokens ?? 0;
+  const tool = (json?.content ?? []).find((b) => b.type === 'tool_use');
+  const signals = readHaikuRubric(ex.kind, tool?.input);
+  if (!signals) return { ok: false, error: json?.stop_reason === 'max_tokens' ? 'cut_off' : 'bad_answer', ms };
+  return { ok: true, label: RULES.all(signals), signals, ms };
 }
 
 async function haikuWordCall(p, ex) {
   const labels = productionLabels(ex);
-  const { res, ms } = await fetchRetry('https://api.anthropic.com/v1/messages', {
+  const { res, ms } = await fetchRetry(ANTHROPIC_URL, {
     method: 'POST',
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -262,18 +335,20 @@ async function geminiWordCall(p, ex) {
         ...(withLogprobs ? { responseLogprobs: true, logprobs: 3 } : {}),
       },
     });
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const url = `${GEMINI_BASE}/models/${model}:generateContent`;
     const send = (withLogprobs) => fetchRetry(url, {
       method: 'POST',
       headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
       body: JSON.stringify(build(withLogprobs)),
     });
     let { res, ms } = await send(geminiLogprobs !== 'unsupported');
+    p.statuses[res.status] = (p.statuses[res.status] ?? 0) + 1;
     if (res.status === 400 && geminiLogprobs !== 'unsupported') {
       const text = await res.text();
       if (/logprob/i.test(text)) {
         geminiLogprobs = 'unsupported';
         ({ res, ms } = await send(false));
+        p.statuses[res.status] = (p.statuses[res.status] ?? 0) + 1;
       } else if (!geminiModel && /model|thinking/i.test(text) && !/api.key/i.test(text)) {
         continue;
       } else {
@@ -342,12 +417,72 @@ async function claudeAgainCall(p, ex) {
 const ALL = {
   jev: { need: 'TYPESAFE_AI_KEY', call: (p, ex) => jevCall(p, ex, jevShortQuestion(ex)), note: `Jev (${JEV_MODEL}), one Choice question right / close / wrong with condensed definitions; state = the production user turn.` },
   jev_prod: { need: 'TYPESAFE_AI_KEY', call: (p, ex) => jevCall(p, ex, jevProdQuestion(ex)), note: `Jev (${JEV_MODEL}) with the production system prompt as its instructions and the production labels as options (correct / acceptable / almost / wrong; right / needs_work / wrong), mapped to 3. Calibration uses Jev's confidence in the 4-way choice.` },
+  jev_rubric: { need: 'TYPESAFE_AI_KEY', call: (p, ex) => jevRubricCall(p, ex, { concurrent: true }), rubric: true, note: `Jev (${JEV_MODEL}), the rubric: every question its OWN request, all sent at once; latency = the wall clock of the whole set (the slowest request). Its own label = rule \`all\`.` },
+  jev_rubric_one: { need: 'TYPESAFE_AI_KEY', call: (p, ex) => jevRubricCall(p, ex, { concurrent: false }), rubric: true, note: `Jev (${JEV_MODEL}), the same rubric questions in ONE request (TypeSafe evaluates them in parallel and in isolation). Its own label = rule \`all\`.` },
+  haiku_rubric: { need: 'ANTHROPIC_API_KEY', call: haikuRubricCall, rubric: true, note: 'Claude Haiku, the same rubric definitions as its system prompt, one forced `rubric` tool call (max_tokens 200, thinking off): "one call, all the metadata". Its own label = rule `all`.' },
   haiku_word: { need: 'ANTHROPIC_API_KEY', call: haikuWordCall, note: 'Claude Haiku (the production check\'s model) with the production system prompt + user turn, forced to a one-word verdict tool (max_tokens 64 — a tool call needs more than 20, thinking off).' },
   gemini_word: { need: 'GEMINI_API_KEY', call: geminiWordCall, note: 'Gemini Flash (the app\'s model list) with the production prompt, a one-word enum answer (text/x.enum), least thinking.' },
   claude_again: { need: 'ANTHROPIC_API_KEY', call: claudeAgainCall, note: 'The production check itself, run again now (worker code bundled: Haiku, Sonnet as the last-attempt fallback, full feedback). Its agreement with the stored verdict is the ceiling — Claude agreeing with itself — and its latency is what a learner waits today (plus the hop to the worker).' },
 };
 
 // ============ Run ============
+
+/** USD per answer a provider cost (Jev: input tokens; Haiku: input + output), or null. */
+function costPerAnswer(p, n) {
+  if (!n) return null;
+  if (p.name.startsWith('jev')) return (p.usage.input / 1e6) * PRICE.jev_in / n;
+  if (p.name.startsWith('haiku') || p.name === 'claude_again') return (p.usage.input * PRICE.haiku_in + p.usage.output * PRICE.haiku_out + p.usage.sonnet_input * PRICE.sonnet_in + p.usage.sonnet_output * PRICE.sonnet_out) / 1e6 / n;
+  return null;
+}
+
+/**
+ * The rubric's analysis (aggregates only): for every rubric source, the pre-declared rules as verdicts, each question
+ * on its own, the gates, an exploratory cross-validated combination; plus the baselines on the SAME examples (those
+ * every rubric source answered), so every row is comparable.
+ */
+function rubricAnalysis(providers, n) {
+  const sources = providers.filter((p) => p.rubric);
+  if (!sources.length) return null;
+  const single = providers.find((p) => p.name === 'jev');
+  const baselines = providers.filter((p) => !p.rubric);
+  // The common examples: every rubric source has signals for them.
+  const common = [];
+  for (let i = 0; i < n; i++) if (sources.every((p) => p.results[i]?.ok && p.results[i].signals)) common.push(i);
+  const pick = (p) => common.map((i) => p.results[i]).filter(Boolean);
+  const lat = (res) => ({ p50: percentile(res.map((r) => r.ms), 50), p90: percentile(res.map((r) => r.ms), 90), max: res.length ? Math.max(...res.map((r) => r.ms)) : null });
+  const rows = [];
+  for (const b of baselines) {
+    const res = pick(b);
+    rows.push({ source: 'baseline', name: b.name, agg: aggregateProvider(res), cost_per_answer: costPerAnswer(b, b.results.filter((r) => r?.ok).length), latency: lat(res.filter((r) => r.ok)) });
+  }
+  const perSource = [];
+  for (const p of sources) {
+    const res = pick(p);
+    const okAll = p.results.filter((r) => r?.ok);
+    const latency = lat(res);
+    const clean = res.filter((r) => !r.set_retried);
+    const latencyClean = { n: clean.length, ...lat(clean) };
+    const cpa = costPerAnswer(p, okAll.length);
+    for (const [rule, fn] of Object.entries(RULES)) {
+      const derived = res.map((r) => ({ ...r, label: fn(r.signals), confidence: undefined }));
+      rows.push({ source: p.name, name: `${p.name} · rule ${rule}`, agg: aggregateProvider(derived), cost_per_answer: cpa, latency });
+    }
+    const cv = crossValidatedLabels(res.map((r) => ({ reference: r.reference, signals: r.signals })));
+    rows.push({ source: p.name, name: `${p.name} · CV logistic (exploratory)`, agg: aggregateProvider(res.map((r, i) => ({ ...r, label: cv[i], confidence: undefined }))), cost_per_answer: cpa, latency });
+    const gateRows = res.map((r, k) => ({ reference: r.reference, signals: r.signals, single: single?.results[common[k]]?.ok ? single.results[common[k]] : null }));
+    const gates = Object.fromEntries(Object.entries(GATES).map(([g, fn]) => [g, gateStats(gateRows, (x) => fn(x.signals, x.single))]));
+    perSource.push({
+      name: p.name, answered: okAll.length, asked: n, errors: aggregateProvider(p.results.filter(Boolean)).errors, latency, latency_clean: latencyClean,
+      cost_per_answer: cpa, questions: questionStats(gateRows), gates,
+    });
+  }
+  let singleGates = null;
+  if (single) {
+    const gateRows = common.map((i) => ({ reference: single.results[i]?.reference, single: single.results[i]?.ok ? single.results[i] : null })).filter((x) => x.reference);
+    singleGates = Object.fromEntries(Object.entries(SINGLE_GATES).map(([g, fn]) => [g, gateStats(gateRows, (x) => fn(x.single))]));
+  }
+  return { common: common.length, asked: n, rows, sources: perSource, single_gates: singleGates };
+}
 
 async function main() {
   const started_at = new Date().toISOString();
@@ -365,6 +500,7 @@ async function main() {
     if (!env[def.need]) { say(`${name}: ${def.need} not set — skipped`); continue; }
     const p = makeProvider(name, def.call);
     p.note = def.note;
+    p.rubric = !!def.rubric;
     providers.push(p);
   }
 
@@ -373,15 +509,16 @@ async function main() {
   let done = 0;
   async function worker() {
     while (next < picked.length) {
-      const ex = picked[next++];
+      const idx = next++;
+      const ex = picked[idx];
       // Every provider on the same example, in turn (so time-of-run effects hit them alike).
       for (const p of providers) {
-        const base = { reference: ex.reference, exercise_type: ex.exercise_type, input: ex.input };
-        if (p.stopped || p.calls >= CALL_CAP) { p.results.push({ ...base, ok: false, error: p.stopped ? 'stopped' : 'cap' }); continue; }
+        const base = { reference: ex.reference, exercise_type: ex.exercise_type, input: ex.input, kind: ex.kind };
+        if (p.stopped || p.calls >= CALL_CAP) { p.results[idx] = { ...base, ok: false, error: p.stopped ? 'stopped' : 'cap' }; continue; }
         p.calls++;
         let r;
         try { r = await p.call(p, ex); } catch (error) { r = { ok: false, error: error instanceof Error && /^(timeout|network)$/.test(error.message) ? error.message : 'exception' }; }
-        p.results.push({ ...base, ...r });
+        p.results[idx] = { ...base, ...r };
       }
       done++;
       if (done % 25 === 0) { unsilence(); say(`… ${done}/${picked.length}`); silence(); }
@@ -393,23 +530,25 @@ async function main() {
   const out = providers.map((p) => {
     const agg = aggregateProvider(p.results);
     let cost = null;
-    if (p.name.startsWith('jev')) cost = `$${((p.usage.input / 1e6) * PRICE.jev_in).toFixed(4)} (${p.usage.input} input tokens)`;
-    else if (p.name === 'haiku_word' || p.name === 'claude_again') {
+    if (p.name.startsWith('jev')) cost = `$${((p.usage.input / 1e6) * PRICE.jev_in).toFixed(4)} (${p.usage.input} input tokens, ${p.requests ?? 0} requests${p.retried ? `, ${p.retried} retried` : ''})`;
+    else if (p.name.startsWith('haiku') || p.name === 'claude_again') {
       const usd = (p.usage.input * PRICE.haiku_in + p.usage.output * PRICE.haiku_out + p.usage.sonnet_input * PRICE.sonnet_in + p.usage.sonnet_output * PRICE.sonnet_out) / 1e6;
       cost = `~$${usd.toFixed(3)} (${p.usage.input}+${p.usage.sonnet_input} in / ${p.usage.output}+${p.usage.sonnet_output} out)`;
     } else if (p.name === 'gemini_word') cost = `${p.usage.input} in / ${p.usage.output} out tokens`;
     let note = p.note;
     if (p.model) note += ` Model that answered: ${p.model}.`;
-    if (p.name === 'gemini_word') note += ` Logprobs: ${geminiLogprobs}.`;
+    if (p.name === 'gemini_word') note += ` Logprobs: ${geminiLogprobs}. HTTP statuses of the Gemini requests: ${Object.entries(p.statuses).map(([k, v]) => `${k}×${v}`).join(', ') || 'none'}.`;
     if (p.stopped) note += ` **Stopped early: ${p.stopped}.**`;
     return { name: p.name, agg, cost, note };
   });
 
-  const md = renderReport({ meta: { started_at }, extraction: stats, sampleInfo, providers: out });
+  let md = renderReport({ meta: { started_at }, extraction: stats, sampleInfo, providers: out });
+  const rubric = rubricAnalysis(providers, picked.length);
+  if (rubric) md += `\n${renderRubricReport(rubric)}`;
   say('');
   say(md);
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${md}\n`);
-  if (env.REPORT_JSON) writeFileSync(env.REPORT_JSON, JSON.stringify({ started_at, extraction: stats, sample: sampleInfo, providers: out }, null, 2));
+  if (env.REPORT_JSON) writeFileSync(env.REPORT_JSON, JSON.stringify({ started_at, extraction: stats, sample: sampleInfo, providers: out, rubric }, null, 2));
 }
 
 await main();
