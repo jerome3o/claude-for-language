@@ -415,6 +415,10 @@ object StudyQueue {
      * Bumps.bumpPickChance (at least half the picks while any remain; Bumps.mixBumpedCard), else
      * the regular new / review mix without the pocket's cards. The session drops a card from the
      * set once it is rated.
+     *
+     * [freshNoteIds] (core FreshCards — a word he has just seen, bumped ⚡ or added): their NEW / REVIEW cards
+     * wait — picked only when nothing else is left, before the card just rated comes round again (oldest mark
+     * first). Learning cards keep their timers.
      */
     fun selectNext(
         queue: List<QueueCard>,
@@ -429,12 +433,33 @@ object StudyQueue {
         leadCards: Map<String, String> = emptyMap(),
         /** "Start new words by ear" (BuiltQueue.newWordsByEar): a started word's listening card before its other new cards. */
         newWordsByEar: Boolean = false,
-        /** New words bumped DURING this session (core BumpNext): their lead card comes next, in the order bumped. */
-        nextUpIds: List<String> = emptyList(),
+        /** Fresh words (FreshCards.freshNotes: note id → mark): their NEW / REVIEW cards wait. */
+        freshNoteIds: Map<String, Long> = emptyMap(),
     ): QueueCard? {
-        if (queue.isEmpty()) return null
-        // A new word he just put in today (⚡ during the session) — next, before anything else.
-        BumpNext.pickNextUp(queue, nextUpIds) { it.id }?.let { return it }
+        val (ready, waiting) = FreshCards.split(queue, freshNoteIds, { it.noteId }, { it.queue })
+        return selectReady(ready, waiting, reviewedNoteIds, recentNoteIds, lastRatedCardId, nowMs, cutoff, random, bumpedCardIds, leadCards, newWordsByEar)
+    }
+
+    private fun selectReady(
+        queue: List<QueueCard>,
+        waiting: List<QueueCard>,
+        reviewedNoteIds: Set<String>,
+        recentNoteIds: List<String>,
+        lastRatedCardId: String?,
+        nowMs: Long,
+        cutoff: StudyCutoff,
+        random: Random,
+        bumpedCardIds: Set<String>,
+        leadCards: Map<String, String>,
+        newWordsByEar: Boolean,
+    ): QueueCard? {
+        // The fresh words' turn (nothing else left): the word marked first, its card chosen the usual way (lead card…).
+        fun fromWaiting(): QueueCard? {
+            val first = waiting.firstOrNull() ?: return null
+            val word = waiting.filter { it.noteId == first.noteId }
+            return selectReady(word, emptyList(), reviewedNoteIds, emptyList(), lastRatedCardId, nowMs, cutoff, random, bumpedCardIds, leadCards, newWordsByEar) ?: first
+        }
+        if (queue.isEmpty()) return fromWaiting()
         val available = queue.filter { CardQueue.isLearning(it.queue) || it.noteId !in recentNoteIds }
         val choose = available.ifEmpty { queue }
         val learningDue = choose.filter { CardQueue.isLearning(it.queue) && it.state.dueTimestamp != null && it.state.dueTimestamp <= nowMs }
@@ -461,10 +486,11 @@ object StudyQueue {
         val cooldown = choose.filter { CardQueue.isLearning(it.queue) && (it.state.dueTimestamp == null || it.state.dueTimestamp <= cutoff.ts) }
             .sortedBy { it.state.dueTimestamp ?: 0L }
         if (cooldown.isNotEmpty()) {
-            if (lastRatedCardId != null && cooldown.size > 1) cooldown.firstOrNull { it.id != lastRatedCardId }?.let { return it }
-            return cooldown[0]
+            // Another card than the one just rated; else a fresh word before that card comes round again.
+            cooldown.firstOrNull { it.id != lastRatedCardId }?.let { return it }
+            return fromWaiting() ?: cooldown[0]
         }
-        return null
+        return fromWaiting()
     }
 
     private fun pickWeightedLearning(cards: List<QueueCard>, nowMs: Long, random: Random): QueueCard {

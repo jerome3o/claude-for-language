@@ -93,10 +93,13 @@ describe('Practise this word other ways… in the session', () => {
   afterEach(async () => {
     await act(async () => root?.unmount());
     root = null;
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it('the added sibling joins the session, comes up a few cards later, and leaves once rated', async () => {
+  it('the added sibling joins the session, comes up later (a fresh word: 8 other cards), and leaves once rated', async () => {
+    // The ⚡ mix draws 0: once the sibling may come, it comes.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
     await mount();
     expect(latest.counts.new + latest.counts.secondaryNew).toBe(0);
     const first = latest.currentCard!;
@@ -108,14 +111,16 @@ describe('Practise this word other ways… in the session', () => {
     expect(latest.counts.secondaryNew + latest.counts.new).toBe(1);
 
     const shown: string[] = [first.id];
-    for (let i = 0; i < 8 && latest.currentCard; i++) {
+    for (let i = 0; i < 16 && latest.currentCard; i++) {
       await act(async () => { await latest.rateCard(2, 3_000); });
       await act(async () => { await latest.flushWrites(); });
       if (latest.currentCard) shown.push(latest.currentCard.id);
       if (latest.currentCard?.id === siblingId) break;
     }
     const at = shown.indexOf(siblingId);
-    expect(at).toBeGreaterThan(3); // at least 3 other cards between it and its sibling
+    // It is a word he has just looked at (shared/decks/fresh-cards.ts): at least 8 other cards rated before it — the
+    // sibling on screen when he bumped counts once rated; then the recent-notes spacing (only six words cycle here).
+    expect(at).toBeGreaterThanOrEqual(8);
     expect(shown.filter((id) => id.startsWith('m-'))).toEqual([siblingId]); // no other new card got in
 
     await act(async () => { await latest.rateCard(2, 3_000); });

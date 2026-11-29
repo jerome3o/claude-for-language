@@ -21,7 +21,7 @@ Cards exist in one of four queues:
 
 During a study session, cards are selected in this order:
 
-0. **A new word bumped during this session ("⚡ Study it today" → "During a session" below)** - its lead card (the listening card with "Start new words by ear") is the very next card once the one on screen is rated, before learning cards due now, several in the order bumped (`pickNextUpCard`, `shared/decks/bump-next.ts`).
+**Fresh words wait** ("Fresh words wait" below) — before any of this, the NEW / REVIEW cards of a word the learner has JUST SEEN (bumped ⚡ by him, or added as a card, in the last 5 minutes) are taken out: they come only once 8 other cards have been rated since, or 5 minutes have passed — or when nothing else is left (`splitFreshCards`, `shared/decks/fresh-cards.ts`).
 
 1. **Learning/Relearning cards due NOW** - These have active timers and take priority — over bumped cards too. Selected using weighted randomization (more overdue = higher weight).
 
@@ -30,6 +30,48 @@ During a study session, cards are selected in this order:
 3. **Mix of New + Review cards** - While learning cards are on cooldown, new and review cards are shown. Selection is proportional to queue sizes (e.g., if 3 new and 7 review cards, ~30% chance of new).
 
 4. **Learning cards on cooldown (due today)** - When no other cards are available AND learning cards exist with cooldowns that haven't expired BUT are due today, show them immediately. This allows completing all study in one sitting.
+
+5. **Fresh words still waiting** - only when nothing above is left (oldest mark first) — and before the card just rated would come round again (a lone learning card on cooldown).
+
+## Fresh words wait
+
+Jerome (Nov 2026): "When I add a new card during a study session, or click ⚡ Study today to put it in the blue
+queue, it usually comes up as the VERY NEXT card. That's obvious and predictable — I just looked at it, so I get it
+straight away. Cards added later should come up later." (It replaced Nov 2026's "the bumped word comes next",
+`shared/decks/bump-next.ts`, now removed.)
+
+One pure rule, `shared/decks/fresh-cards.ts` (Lab core `FreshCards.kt`, parity-tested by
+`android-lab/parity/fixtures/fresh-cards.ts` — the rule plus whole sessions: a bump made mid-session isn't next and
+comes after 8 other cards; at once when nothing else is left; two bumps in the order bumped; a bump from before the
+session at once; the card-level bump of the word on screen; a brand-new card; slow ratings):
+
+- **A mark** — when the note became fresh: a ⚡ bump by the learner from anywhere (the explorer, a word sheet, the card
+  hub, the deck page, the long-press picker, ⋯ on the study card, Ask Claude's `bump_cards`) — the bump's `created_at`;
+  or a card added — the note's `created_at`, for a note none of whose cards was ever reviewed. The tutor's ⚡ (`bumped_by`
+  someone else) is not a mark: he hasn't seen the word. The latest mark of a note counts.
+- **Fresh** while fewer than `FRESH_GAP_CARDS` (**8**) cards of OTHER notes have been rated since the mark (each rating
+  counts, a learning card rated twice twice; the card on screen when he bumped counts once rated, the word's own cards
+  never) AND less than `FRESH_MAX_WAIT_MS` (**5 min**) have passed — time alone is enough: retrieval 5 minutes later
+  is genuine, and a mark with nothing to count never waits for ever. A mark a little in the future (another device's
+  clock) counts from now; more than 5 min ahead is ignored.
+- **While fresh** its NEW and REVIEW cards wait like a learning card on cooldown (`splitFreshCards`; learning cards keep
+  their own timers): the session picks from everything else first — learning due now, the ⚡ mix, new / review,
+  learning cards on cooldown — and a fresh card comes only when nothing else is left (the word marked first; which of
+  its cards by the usual rules — the lead card, the ⚡ pocket), or rather than show the card just rated again. Never
+  blocks the session.
+- **Once no longer fresh** it is mixed in by the usual order: ⚡ cards still take at least half the picks, the
+  recent-notes filter and the 3-card sibling gap still apply — so a whole-note bump's cards come a few apart.
+- **Survives a restart**: the marks are stored (bump rows, notes) and the count comes from the review events of the
+  last 5 minutes, read at every queue load (web `loadFreshInputs` in `hooks/useStudySession.ts`, Lab
+  `StudyViewModel.loadFresh` + `LabDao.reviewsWithNotesSince`); each rating is added as it happens, an undo takes it
+  back. So a bump made a minute before opening Study is fresh too; yesterday's, the homework pass's an hour ago or
+  the tutor's never are.
+- **Only the order changes**: Home's counts, "⚡ N bumped for today", the pocket and "due today" are untouched.
+- Web: `selectNextItem(…, freshNoteIds)` (`splitFreshCards`, then `selectNextCard` over the ready cards with the waiting
+  ones as the last resort); marks from `takeSessionBumps` (every own bump row, incl. source `study_card`) and
+  `addBumpedCards`. Lab: `StudyQueue.selectNext(…, freshNoteIds)` / `SessionMix.next`, `StudyViewModel.markFresh`.
+- Analytics `study.fresh_card_shown { waited, why: gap | time | nothing_else, card_type }` — the first time a fresh
+  word comes up (replaces `study.bump_next`).
 
 ## When does a new day start ("New day starts at", 4 am by default)
 
@@ -584,20 +626,15 @@ learning card due now ("Card Selection Priority" above). One rule, `shared/decks
   `study.bump_picker_open { source, via: long_press | right_click | keyboard, bumped, words }`, `study.bump_added`
   gains `types` (the card types joined with /, or `whole`) and `via` (tap | long_press | right_click | keyboard |
   card), `study.bump_cleared` gains `via` (tap | picker).
-- **During a session — the new word comes next** (Nov 2026, Jerome: "Don't add the new card to the mix straight
-  away. I think it would be good if that blue card appeared straight away"; `shared/decks/bump-next.ts`, Lab core
-  `BumpNext.kt`, parity-tested by `parity/fixtures/bump-next.ts`). Every bump row written while a session is open —
-  the sentence breakdown → explorer → + Add as card → ⚡, the explorer's / a word sheet's ⚡, Ask Claude's `bump_cards`
-  once synced down — puts its cards in THIS session (web `useStudySession` `takeSessionBumps`, on IndexedDB changes
-  and after each sync; Lab `StudyViewModel.takeSessionBumps`, on `dataVersion`). For an **unstarted** word its lead
-  card (`sessionBumpPlan`: the one card the bump put in the pocket; for a whole-note bump the listening card by ear,
-  else hanzi_to_meaning) is the **very next card** once the card on screen is rated (`pickNextUpCard`, priority 0 —
-  before learning cards due now: he just asked for it, and they're still there one card later); several words
-  bumped on one card come next in the order bumped. Never instead of the card on screen. A just-added word waits
-  for the sync that brings its cards. Its other cards, a **started** word's bumped card, and a bump of the note on
-  screen / just rated (`BUMP_SIBLING_GAP`) join the ⚡ mix as before; ⚡ on one of the word's other cards in ⋯ (source
-  `study_card`) adds its own cards with the sibling spacing. Bumps made outside a session (Home, deck pages) are
-  mixed as before when a session starts. Analytics `study.bump_next`.
+- **During a session — the word joins, but not straight away** (Nov 2026). Every bump row written while a session is
+  open — the sentence breakdown → explorer → + Add as card → ⚡, the explorer's / a word sheet's ⚡, the long-press
+  picker, Ask Claude's `bump_cards` once synced down — puts its cards in THIS session's ⚡ mix (web `useStudySession`
+  `takeSessionBumps`, on IndexedDB changes and after each sync; Lab `StudyViewModel.takeSessionBumps`, on
+  `dataVersion`); ⚡ on one of the word's other cards in ⋯ (source `study_card`) adds its own cards (`addBumpedCards`).
+  The word is **fresh**: it waits until 8 other cards have been rated (or 5 min), at once when nothing else is left
+  ("Fresh words wait" above). Never instead of the card on screen. A just-added word waits for the sync that brings
+  its cards. (Until late Nov 2026 an unstarted word's card was the very next card — `bump-next.ts`; Jerome then: "I
+  just looked at it, so I get it straight away.")
 - **Which cards (a whole-note bump)** — of the note's cards not reviewed since the bump: every NEW card, every card
   already due by the cutoff, plus ONE early review: the most important card that isn't due yet
   (hanzi_to_meaning → meaning_to_hanzi → audio_to_hanzi), unless a due card is already in or a card
@@ -4018,7 +4055,7 @@ day; active study time per day, `shared/study/`, `PUT /api/me/study-time`), and 
 `frontend/src/pages/StudyPage.css`.
 
 **Card Priority:**
-0. A NEW word bumped ⚡ DURING the session (breakdown → explorer → + Add as card → ⚡, any ⚡, Ask Claude's bump_cards): its lead card is the very next card once the one on screen is rated, in the order bumped (`shared/decks/bump-next.ts` `sessionBumpPlan` / `pickNextUpCard`, Lab `BumpNext.kt`, parity-tested; docs/STUDY_SESSION.md "⚡ Study it today" → "During a session")
+0. Fresh words wait: a word just bumped ⚡ / added (last 5 min) is held back until 8 other cards have been rated (or 5 min), shown only when nothing else is left (`shared/decks/fresh-cards.ts`, Lab `FreshCards.kt`, parity-tested; docs/STUDY_SESSION.md "Fresh words wait")
 1. Learning cards due NOW (highest priority - active timers; before ⚡ bumped cards too)
 2. ⚡ Bumped cards MIXED with the reviews: a pocket card with probability max(0.5, pocket ÷ (pocket + other new / review cards)), else step 3 without the pocket's cards (`mixBumpedCard` / `bumpPickChance`, `shared/decks/bumps.ts`, Lab `Bumps.kt`, parity-tested `parity/fixtures/bump-mix.ts`; Nov 2026 — the pocket used to come strictly first and starve the reviews)
 3. Mix of new + review cards (proportional selection)
