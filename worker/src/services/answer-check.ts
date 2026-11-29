@@ -19,15 +19,18 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import {
   answerCheckCacheText, normalizeAnswerCheck, spokenAnswerCheck, isSpeakingCheckType, isMeaningCheck, isReadAloudCheck, isScrambleCheck, speakingTaskParts, suggestedFor,
-  ANSWER_CHECK_VERSION, SPEAKING_CHECK_VERSION, SCRAMBLE_CHECK_VERSION,
+  ANSWER_CHECK_VERSION, SPEAKING_CHECK_VERSION, SCRAMBLE_CHECK_VERSION, casedPinyinLine, sentenceCasePinyin, wordsPinyinRaw,
   type AnswerCheck, type AnswerCheckInput,
 } from '@shared/lesson/answerCheck';
+import { pinyin as pinyinPro } from 'pinyin-pro';
+import { segmentChinese } from '@shared/chinese/segment';
 import { forgiveUnheard } from '@shared/lesson/heardCheck';
 import { applyYiBuToneChanges } from '@shared/pinyin/toneChange';
 import { digitsToHanzi } from '@shared/text/numberHanzi';
 import { scrubSpokenTranscript, spokenCheckAnswer } from '@shared/cards/answer';
 import { structuredCall } from './structured-call';
 import { pinyinProLine } from './pinyin-check';
+import { segmentDictionary } from './segmenter';
 import {
   normalizePillReview, pillCacheTag, pillsPromptBlock, PILLS_TOOL_PROPERTY, reconcileWithPills, reviewPillIds, type InstantResult, type PillReview,
 } from '@shared/instant-feedback';
@@ -324,11 +327,19 @@ export function answerCheckUserTurn(input: AnswerCheckInput): string {
   ].filter(Boolean).join('\n');
 }
 
-/** Pinyin the app's way (pinyin-pro by word + the 一 / 不 tone changes), never the model's. */
-export function appPinyin(hanzi: string): string {
-  if (!hanzi) return '';
-  // Digits are read as numerals (这个牛角包3块多钱 → … sān kuài …): pinyin-pro leaves a digit out.
-  const text = digitsToHanzi(hanzi);
+/** A Han run's syllables (pinyin-pro in context + the 一 / 不 tone changes), one per character — the apps' auto-pinyin. */
+function runSyllables(run: string): string {
+  return applyYiBuToneChanges(run, pinyinPro(run, { toneType: 'symbol', type: 'string' }));
+}
+
+/** The line in words, no capitals; the old syllable-ish line when the words can't be had. */
+function appPinyinRaw(text: string): string {
+  try {
+    const line = wordsPinyinRaw(segmentChinese(text, segmentDictionary(), { pinyinOf: runSyllables }));
+    if (line) return line;
+  } catch {
+    // The fallback below.
+  }
   try {
     return applyYiBuToneChanges(text, pinyinProLine(text));
   } catch {
@@ -336,16 +347,28 @@ export function appPinyin(hanzi: string): string {
   }
 }
 
+/**
+ * Pinyin the app's way, never the model's: the shared segmenter's words with pinyin-pro + the 一 / 不 tone changes,
+ * syllables JOINED within a word as the card standard writes them ("Wǒ běnlái yào qù jiànshēnfáng, …"), a sentence
+ * capitalised (`wordsPinyinLine`, the same line the apps make on the device).
+ */
+export function appPinyin(hanzi: string): string {
+  if (!hanzi) return '';
+  // Digits are read as numerals (这个牛角包3块多钱 → … sānkuài …): pinyin-pro leaves a digit out.
+  const text = digitsToHanzi(hanzi);
+  return casedPinyinLine(text, appPinyinRaw(text));
+}
+
 const SENTENCE_END: Record<string, string> = { '。': '.', '！': '!', '？': '?' };
 
 /**
- * Pinyin of a longer spoken answer: clause by clause through `appPinyin`, sentence ends kept
- * ("…吧？ 欢迎…" → "… ba? huān yíng …") and words in Latin letters left as said (Annie).
+ * Pinyin of a longer spoken answer: clause by clause in words, sentence ends kept and capitalised
+ * ("…吧？欢迎…" → "… ba? Huānyíng …") and words in Latin letters left as said (Annie).
  */
 export function speechPinyin(text: string): string {
   const pieces = text.match(/[\p{Script=Han}，、；：]+|[^\p{Script=Han}，、；：]+/gu) ?? [];
-  const out = pieces.map((p) => (/\p{Script=Han}/u.test(p) ? appPinyin(p) : p.replace(/[。！？]/g, (c) => SENTENCE_END[c] ?? c).replace(/[…]+/g, ' ')));
-  return out.join(' ').replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim();
+  const out = pieces.map((p) => (/\p{Script=Han}/u.test(p) ? appPinyinRaw(p) : p.replace(/[。！？]/g, (c) => SENTENCE_END[c] ?? c).replace(/[…]+/g, ' ')));
+  return sentenceCasePinyin(out.join(' ').replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim());
 }
 
 export function withPinyin(check: AnswerCheck): AnswerCheck {
@@ -490,7 +513,8 @@ export async function checkLessonAnswer(
       .bind(hash, checkVersionFor(input.exercise_type)).first<{ check_json: string }>();
     if (row) {
       const stored = JSON.parse(row.check_json) as Record<string, unknown>;
-      const check = forgiveUnheard(normalizeAnswerCheck(stored, input.answer, input.model_answer, spokenAnswerCheck(input)), input);
+      // The pinyin made afresh (the app's, joined by word): a row stored before that keeps its old syllable line otherwise.
+      const check = withPinyin(forgiveUnheard(normalizeAnswerCheck(stored, input.answer, input.model_answer, spokenAnswerCheck(input)), input));
       const review = normalizePillReview(stored.pill_review, ids);
       return { ...reconcileAnswerCheck(check, instant, review), cached: true, instant, pill_review: review };
     }

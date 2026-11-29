@@ -137,8 +137,9 @@ test('本来…要: ≈ needs work (not ✓), the fix on tap with 🎤 Say it, T
   await expect(page.getByTestId('sentence-fix-expected')).toContainText(FIXED, { timeout: 15_000 });
   expect(fixCalls).toBe(1);
   await expect(page.getByTestId('sentence-fix-play')).toBeVisible();
-  // The check's own correction, its pinyin made by the app (never the model's).
-  await expect(page.getByTestId('sentence-fix-expected')).toContainText(/běn ?lái/);
+  // The check's own correction, its pinyin made by the app (never the model's) — joined by WORD, as the card standard
+  // writes it (worker appPinyin over the shared segmenter): běnlái, never "běn lái".
+  await expect(page.getByTestId('sentence-fix-expected')).toContainText('Wǒ běnlái yào qù jiànshēnfáng, kěshì hòulái qù xué zhōngwén le.');
   await expect(page.getByTestId('sentence-show-fix')).toHaveCount(0);
   await page.getByTestId('lesson-say-fix-row-mic').click();
   const stop = page.getByTestId('take-lock-stop');
