@@ -19,7 +19,7 @@ Rules:
 
 Answer with the coach_sentence tool.`;
 
-const COACH_TOOL = {
+export const COACH_TOOL = {
   name: 'coach_sentence',
   description: "Return the corrected sentence, a short critique and up to two alternatives.",
   input_schema: {
