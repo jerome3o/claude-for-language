@@ -299,3 +299,70 @@ A gate's **coverage** is the share of all answers that would get a final ✓ wit
 - Jev: about $0.16 over both runs (≈ 3.7M input tokens).
 - Anthropic: about $1.18 (haiku_word $0.57 + haiku_rubric $0.61, run 1 only).
 - Gemini: about 320k input tokens.
+
+# Part 3: sentence_making — the lesson's grade vs the Coach vs Jev
+
+*November 2026. PR #815 (`mode: sentence`, `scripts/experiments/jev/sentence.mjs` + `sentence-run.mjs`). Run
+[46280955209](https://github.com/jerome3o/claude-for-language/actions/runs/46280955209). The experiment only.*
+
+## Why
+
+Jerome, on "Make a sentence" exercises: "where I just speak for a lot, the logic that detects whether it's correct is
+pretty jank. It often misfires: I cross-reference with the Coach and the Coach says it's fine, but this says it isn't.
+Sometimes it accepts a completely garbled sentence."
+
+## Method
+
+Every stored sentence_making answer that carries Claude's grade (production D1, SELECT only): **72** (66 spoken, 3 typed,
+3 spoken-then-edited; stored grades 33 right · 37 needs_work · 2 wrong). Every grader sees what production sees (a spoken
+answer scrubbed of the recogniser's punctuation):
+
+- **stored** — the grade at the time;
+- **lesson** — the lesson check re-run now (`checkMadeSentence`, bundled from the worker: Haiku, the lesson prompt);
+- **coach_ctx** — the Coach's "✏️ Check my sentence" (`coachSentence`'s prompt + tool, Sonnet) told the target words +
+  task; **coach_plain** — the sentence alone, as Jerome cross-checks it. Its verdict = `isCorrect`;
+- **jev** — the production instant rubric for sentence_making + one Choice question **per target word**
+  (correct / misused / missing — the word named in the question; "missing" allows a homophone the recogniser picked).
+
+## Results
+
+| grader | says right |
+|---|---|
+| stored | 45.8% |
+| lesson (re-run) | 52.8% |
+| coach_ctx | 27.8% |
+| coach_plain | 23.6% |
+
+Agreement on right vs not (72 each):
+
+| a | b | agree | a right, b not | a not, b right |
+|---|---|---|---|---|
+| stored | lesson | 76.4% | 6 | 11 |
+| **lesson** | **coach_ctx** | **66.7%** | **21** | **3** |
+| lesson | coach_plain | 59.7% | 25 | 4 |
+| coach_ctx | coach_plain | 87.5% | 6 | 3 |
+
+- **Jerome's "they disagree" is real**: the lesson and the Coach agree on only 2 answers in 3. The usual direction is the
+  lesson giving ✓ to a sentence the Coach corrects (21 of 72); the reverse (the Coach fine, the lesson not) is rarer (3).
+  The Coach is told the exercise or not — it hardly matters (87.5% agree).
+- 8 of the Coach's "not correct" came with a "correction" identical to his sentence: the Coach's own verdict and
+  correction disagreeing.
+- **"Garbled accepted"**: Jev's sentence-is-broken flags (understandable ≤ 2, errors serious, meaning no) fired on only 2
+  answers, and nobody called those right. The new **per-word question** flagged 7 (5 missing, 2 misused): the Coach called
+  **all 7** not right; the lesson re-run called **3 of 7 right** (the stored grade 2). Lesson ✓ ∧ a strong flag: 3 answers,
+  0 of them right per the Coach.
+- The per-word question is far better than Part 2's single "every word right?" yes/no (which said yes to 92%): it said
+  "correct" for 65, and its 7 flags are 100% not-right per the Coach on this (small) sample.
+- **Latency** (runner): lesson p50 1.34 s / p90 2.2 s · Coach p50 7.1 s / p90 10.5 s (Sonnet, a correction + two
+  alternatives with pinyin) · Jev p50 62 ms / p90 86 ms.
+- **Spend**: Claude ~$1.85 · Jev $0.008.
+
+## What it means
+
+- The two graders disagree because they are **different checkers** (a small model with a lenient "nothing a teacher would
+  correct" prompt vs a larger one asked to correct and critique). The fix is one checker for both, not tuning either.
+- The Jev per-word flags are worth a veto: they never fired on a sentence the Coach accepted.
+- The Coach's model is ~5× slower than the old lesson check: the instant line (Jev) has to carry the wait.
+
+The change built on this: docs/STUDY_SESSION.md "Sentence making: an honest verdict" and docs/INSTANT_FEEDBACK.md
+"Pills Claude sees"; the after-run is below once it is made.
