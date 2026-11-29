@@ -56,11 +56,9 @@ import { useReadTakeCheck } from '../components/study/useReadTakeCheck';
 import { READ_TAKE_CHECKING } from '@shared/study/readTakeCheck';
 import { useSpokenAnswer } from '../hooks/useSpokenAnswer';
 import { checkSpokenAnswer, checkTypedAnswer, isAcceptedVerdict, tidySpokenTranscript, type AnswerVerdict } from '@shared/cards/answer';
-import { INSTANT_SENTENCE_TIP, isSentenceAttempt, readSentenceTask } from '@shared/instant-feedback';
-import { noteKind } from '@shared/progress/known';
+import { isSentenceAttempt, readSentenceTask } from '@shared/instant-feedback';
 import { InstantFeedbackLine, useInstantFeedback } from '../components/instantFeedback/InstantFeedbackLine';
 import type { InstantRequest } from '../api/instantFeedback';
-import { markSentenceAttempted, takeSentenceTip } from '../services/sentenceTip';
 import { passSuggestion, type PassAnsweredBy, type PassOutcome } from '@shared/homework/pass-card';
 import { PASS_GAVE_UP_LINE, PASS_GOT_IT_OVERRIDE, passRoundDoneCheer } from '@shared/homework/pass-angles';
 import { getLiveSession, LiveTranscriber, liveSessionUnavailable, prefetchLiveSession } from '../services/liveTranscription';
@@ -872,12 +870,6 @@ export function StudyCard({
     [sentenceSaid, card.note.hanzi, sentenceTask],
   );
   const instant = useInstantFeedback(instantRequest, !effectiveOffline);
-  useEffect(() => { if (sentenceAttempt) markSentenceAttempted(); }, [sentenceAttempt]);
-  // The tip "say the word in a sentence for feedback" on the first few word read cards (per device).
-  const [sentenceTip] = useState<number | null>(() => (
-    card.card_type === 'hanzi_to_meaning' && !restored.recording && noteKind(card.note.hanzi) === 'word' ? takeSentenceTip() : null
-  ));
-  useEffect(() => { if (sentenceTip !== null) track('feedback.instant_tip', { n: sentenceTip }); }, [sentenceTip]);
   // The take the card came back with already has its "You said": not transcribed again.
   const restoredTakeRef = useRef<Blob | null>(restored.transcription ? restored.recording : null);
 
@@ -1711,9 +1703,6 @@ export function StudyCard({
             <p className="text-light mb-1" style={{ fontSize: '0.875rem' }}>{cardInfo.prompt}</p>
             <div className="hanzi hanzi-large">{shimmerText(card.note.hanzi, newChars)}</div>
             <NewCharsLabel newChars={newChars} />
-            {sentenceTip !== null && !flipped && (
-              <p className="sentence-tip" data-testid="sentence-tip">{INSTANT_SENTENCE_TIP}</p>
-            )}
           </div>
         );
 

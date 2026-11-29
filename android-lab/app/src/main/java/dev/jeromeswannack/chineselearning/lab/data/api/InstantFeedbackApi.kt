@@ -139,24 +139,3 @@ object InstantFeedbackCache {
         return read
     }
 }
-
-/**
- * The read card's tip "say the word in a sentence for feedback" (core InstantFeedback.tipShows; the web's
- * services/sentenceTip.ts): shown on the first few word read cards of this device, never again once he made a
- * sentence attempt. Its own small preferences file.
- */
-class SentenceTipPref(context: Context) {
-    private val sp = context.getSharedPreferences("instant-feedback", Context.MODE_PRIVATE)
-
-    /** Should this card show the tip? Counts it as shown when it does; returns the new count, or null. */
-    fun take(): Int? {
-        val shown = sp.getInt("tip_shown", 0)
-        if (!InstantFeedback.tipShows(shown, sp.getBoolean("attempted", false))) return null
-        sp.edit().putInt("tip_shown", shown + 1).apply()
-        return shown + 1
-    }
-
-    fun markAttempted() {
-        if (!sp.getBoolean("attempted", false)) sp.edit().putBoolean("attempted", true).apply()
-    }
-}

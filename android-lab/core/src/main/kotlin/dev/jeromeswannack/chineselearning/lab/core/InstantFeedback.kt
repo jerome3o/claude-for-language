@@ -36,7 +36,6 @@ object InstantFeedback {
     const val BETTER_FLAG_P = 0.5
     const val MAX_CHIPS = 2
     const val SENTENCE_ATTEMPT_EXTRA_CHARS = 2
-    const val SENTENCE_TIP_SHOWS = 5
 
     val CHIP_LABEL: Map<String, String> = linkedMapOf(
         "natural" to "Natural",
@@ -52,8 +51,7 @@ object InstantFeedback {
     const val CHECKING_SUFFIX = " · checking…"
     const val SAY_BETTER_LABEL = "✨ Say it better"
     const val COACH_LABEL = "Open in Coach"
-    const val MORE_LABEL = "More ▸"
-    const val SENTENCE_TIP = "Tip: say the word in a sentence for feedback"
+    const val COACH_PILL_LABEL = "💬 Coach"
     const val USED_IN_SENTENCE = "Used in a sentence"
 
     /** Port of instantFlags(): most important first. */
@@ -151,9 +149,6 @@ object InstantFeedback {
         if (Known.noteKind(hanzi) != NoteKind.Word) return false
         return hanCount(transcript) >= hanCount(hanzi) + SENTENCE_ATTEMPT_EXTRA_CHARS
     }
-
-    /** Port of sentenceTipShows(). */
-    fun tipShows(shown: Int, used: Boolean): Boolean = !used && shown < SENTENCE_TIP_SHOWS
 
     /** Port of readSentenceTask(). */
     fun readSentenceTask(hanzi: String, english: String?): String {

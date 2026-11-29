@@ -1,14 +1,14 @@
 /**
  * Instant feedback (shared/instant-feedback, docs/INSTANT_FEEDBACK.md): the flags and route a set of signals raises,
  * the line a surface shows (chips, Say it better, the Coach, final), the fix's problem line, a stored result read
- * back, the read card's "used it in a sentence" rule, the tip rule and the task line. Writes instant-feedback.json;
+ * back, the read card's "used it in a sentence" rule and the task line. Writes instant-feedback.json;
  * core InstantFeedbackParityTest asserts InstantFeedback.kt matches exactly.
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  INSTANT_CHIP_LABEL, INSTANT_COACH_LABEL, INSTANT_MORE_LABEL, INSTANT_SAY_BETTER_LABEL, INSTANT_SENTENCE_TIP, INSTANT_USED_IN_SENTENCE,
-  instantFixProblem, instantRoute, instantView, isSentenceAttempt, parseInstantResult, readSentenceTask, sentenceTipShows,
+  INSTANT_CHIP_LABEL, INSTANT_COACH_LABEL, INSTANT_COACH_PILL_LABEL, INSTANT_SAY_BETTER_LABEL, INSTANT_USED_IN_SENTENCE,
+  instantFixProblem, instantRoute, instantView, isSentenceAttempt, parseInstantResult, readSentenceTask,
   type InstantSignals,
   normalizePillReview, pillRow, reconcileWithPills, reviewPillIds, instantSurfaceForExercise, STRONG_FLAGS,
   PILL_CLEARED_NOTE, PILL_CHECKED_AGAIN_NOTE, PILL_FLAGGED_NOTE, PILL_REASON_LOADING, PILL_REASON_OFFLINE, PILL_REASON_FAILED, PILL_SECOND_LOOK,
@@ -60,9 +60,6 @@ for (const cardType of CARD_TYPES) for (const hanzi of HANZI) for (const transcr
   attempts.push({ cardType, hanzi, transcript, comparison, attempt: isSentenceAttempt({ cardType, hanzi, transcript, comparison }) });
 }
 
-const tips = [] as unknown[];
-for (const shown of [0, 1, 4, 5, 6, 100]) for (const used of [false, true]) tips.push({ shown, used, shows: sentenceTipShows(shown, used) });
-
 const tasks = [['银行', 'bank'], [' 银行 ', ' bank '], ['银行', ''], ['银行', null], ['学中文', 'to study Chinese']]
   .map(([hanzi, english]) => ({ hanzi, english, task: readSentenceTask(hanzi as string, english) }));
 
@@ -108,6 +105,6 @@ const surfaces = ['translate', 'listen_translate', 'oral_expression', 'speak', '
 writeFileSync(join(OUT, 'instant-feedback.json'), JSON.stringify({
   targetRoutes, pills, reviews, surfaces,
   pillCopy: { cleared: PILL_CLEARED_NOTE, checkedAgain: PILL_CHECKED_AGAIN_NOTE, flagged: PILL_FLAGGED_NOTE, loading: PILL_REASON_LOADING, offline: PILL_REASON_OFFLINE, failed: PILL_REASON_FAILED, secondLook: PILL_SECOND_LOOK },
-  labels: { chips: INSTANT_CHIP_LABEL, coach: INSTANT_COACH_LABEL, more: INSTANT_MORE_LABEL, sayBetter: INSTANT_SAY_BETTER_LABEL, tip: INSTANT_SENTENCE_TIP, usedInSentence: INSTANT_USED_IN_SENTENCE },
-  routes, parsed, attempts, tips, tasks,
+  labels: { chips: INSTANT_CHIP_LABEL, coach: INSTANT_COACH_LABEL, coachPill: INSTANT_COACH_PILL_LABEL, sayBetter: INSTANT_SAY_BETTER_LABEL, usedInSentence: INSTANT_USED_IN_SENTENCE },
+  routes, parsed, attempts, tasks,
 }));

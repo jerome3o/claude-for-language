@@ -48,7 +48,7 @@ describe('InstantWhileChecking', () => {
     const el = await render(<InstantWhileChecking request={REQ} checking />);
     expect(q(el, 'instant-chip-clear')!.textContent).toBe('Clear · checking…');
     expect(q(el, 'instant-chip-natural')).toBeNull();
-    expect(q(el, 'instant-more')).toBeNull();
+    expect(q(el, 'instant-coach-pill')).toBeNull();
   });
   it('a flag at once, with no buttons', async () => {
     get.mockResolvedValue({ result: instantRoute({ ...CLEAN, errors: 'serious' }), cached: false, ms: 80 });

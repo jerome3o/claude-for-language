@@ -162,9 +162,8 @@ export const INSTANT_CHIP_LABEL: Record<InstantChip['id'], string> = {
 export const INSTANT_CHECKING_SUFFIX = ' · checking…';
 export const INSTANT_SAY_BETTER_LABEL = '✨ Say it better';
 export const INSTANT_COACH_LABEL = 'Open in Coach';
-export const INSTANT_MORE_LABEL = 'More ▸';
-/** The one-line hint on a read card's question side, the first few times. */
-export const INSTANT_SENTENCE_TIP = 'Tip: say the word in a sentence for feedback';
+/** The clean read's small pill to the Coach (same size as the chips beside it). */
+export const INSTANT_COACH_PILL_LABEL = '💬 Coach';
 /** The read card's "You said" chip when the word was used in a sentence. */
 export const INSTANT_USED_IN_SENTENCE = 'Used in a sentence';
 
@@ -175,7 +174,7 @@ export interface InstantView {
   chips: InstantChip[];
   /** Offer ✨ Say it better (Claude rewrites his sentence minimally): a flag, or unsure. */
   improve: boolean;
-  /** Open in Coach: `button` beside Say it better, `quiet` = a small "More ▸" link (a clean read), null = none. */
+  /** Open in Coach: `button` beside Say it better, `quiet` = a small "💬 Coach" pill beside the chips (a clean read), null = none. */
   coach: 'button' | 'quiet' | null;
   /** The instant ✓ counts as the final word (only `clean`, only on a surface that allows it). */
   final: boolean;
@@ -235,8 +234,6 @@ export function instantFixProblem(result: InstantResult | null): string {
 
 /** At least this many MORE Chinese characters than the word make a take a sentence attempt. */
 export const SENTENCE_ATTEMPT_EXTRA_CHARS = 2;
-/** The tip shows on at most this many read cards (per device), and never again once he used a word in a sentence. */
-export const SENTENCE_TIP_SHOWS = 5;
 
 const HAN_ALL = /\p{Script=Han}/gu;
 function hanCount(text: string): number {
@@ -260,11 +257,6 @@ export function isSentenceAttempt(args: {
   if (args.cardType !== 'hanzi_to_meaning' || !c || c.isMatch || !c.containsExpected) return false;
   if (noteKind(args.hanzi) !== 'word') return false;
   return hanCount(args.transcript) >= hanCount(args.hanzi) + SENTENCE_ATTEMPT_EXTRA_CHARS;
-}
-
-/** Does the read card's question side show the tip? `shown` = read cards it was shown on, `used` = ever made a sentence attempt. */
-export function sentenceTipShows(shown: number, used: boolean): boolean {
-  return !used && shown < SENTENCE_TIP_SHOWS;
 }
 
 /** The instant request's task line for a read card's word (what Jev and Claude's fix are told). */

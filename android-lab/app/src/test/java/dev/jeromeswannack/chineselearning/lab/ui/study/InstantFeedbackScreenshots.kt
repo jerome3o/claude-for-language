@@ -24,7 +24,7 @@ import org.junit.Test
 
 /**
  * A read card's word used in a sentence (docs/INSTANT_FEEDBACK.md): "✓ Used in a sentence" + Jev's instant read —
- * ✓ Natural (no buttons, a quiet More ▸), ≈ Could be more natural with ✨ Say it better / Open in Coach, the rewrite with
+ * ✓ Natural (no buttons, a small 💬 Coach pill), ≈ Could be more natural with ✨ Say it better / Open in Coach, the rewrite with
  * its why and ▶ + 🎤 Say it — and the question side's tip. The web's read-card-sentence.spec.ts screenshots.
  */
 class InstantFeedbackScreenshots : LabScreenshotTest() {
@@ -50,12 +50,6 @@ class InstantFeedbackScreenshots : LabScreenshotTest() {
     @Test fun flagged() = shoot("instant-03-sentence-flagged") { Box("银行我去了明天", InstantLineUi("done", read(cleanSignals.copy(natural = 2, p_better = 0.85)))) }
     @Test fun fixed() = shoot("instant-04-say-it-better") { Box("银行我去了明天", InstantLineUi("done", read(cleanSignals.copy(natural = 2, p_better = 0.85)), fixState = "done", fix = fix)) }
     @Test fun fixedDark() = shoot("instant-05-say-it-better-dark", dark = true) { Box("银行我去了明天", InstantLineUi("done", read(cleanSignals.copy(natural = 2, p_better = 0.85)), fixState = "done", fix = fix)) }
-    @Test fun tip() = shoot("instant-06-tip") {
-        Column(Modifier.fillMaxSize().background(Lab.colors.background).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("银行", fontSize = 72.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink)
-            SentenceTipLine()
-        }
-    }
 
     /** Rollout (docs/INSTANT_FEEDBACK.md): the instant read under "Claude is checking…" in a lesson — chips only. */
     @Test fun whileChecking() = shoot("instant-07-while-claude-checks") {
@@ -89,7 +83,7 @@ class InstantFeedbackScreenshots : LabScreenshotTest() {
         assertEquals(1, count("$YOU_SAID_TAG-sentence"))
         assertEquals(1, count("${InstantFeedbackTags.CHIP}-natural"))
         assertEquals(0, count(InstantFeedbackTags.SAY_BETTER))
-        assertEquals(1, count(InstantFeedbackTags.MORE))
+        assertEquals(1, count(InstantFeedbackTags.COACH_PILL))
         assertEquals(0, count(YOU_SAID_COACH_TAG))
     }
 

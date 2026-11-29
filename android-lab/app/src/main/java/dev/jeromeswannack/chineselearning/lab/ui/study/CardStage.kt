@@ -1320,15 +1320,6 @@ private fun CardFront(
         when (view.card.cardType) {
             CardTypes.HANZI_TO_MEANING -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 FrontHanzi(note.hanzi, rememberShimmerChars(view.newChars))
-                // The tip "say the word in a sentence for feedback" on the first few word read cards (docs/INSTANT_FEEDBACK.md).
-                val tipContext = androidx.compose.ui.platform.LocalContext.current
-                val tipApp = tipContext.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
-                val tip = remember(view.presentation) {
-                    if (view.start.flipped || dev.jeromeswannack.chineselearning.lab.core.Known.noteKind(note.hanzi) != dev.jeromeswannack.chineselearning.lab.core.NoteKind.Word) null
-                    else dev.jeromeswannack.chineselearning.lab.data.api.SentenceTipPref(tipContext).take()
-                }
-                LaunchedEffect(tip) { if (tip != null) tipApp?.analytics?.track("feedback.instant_tip", mapOf("n" to tip)) }
-                if (tip != null && !revealed) SentenceTipLine()
             }
             CardTypes.MEANING_TO_HANZI -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (NoteImage.show(view.card.cardType, front = true, enabled = picturesOn, imageKey = note.imageKey)) {
@@ -2602,8 +2593,6 @@ private fun TranscriptionLine(
             )
             // The word used in a sentence of his own (core InstantFeedback): ✓ Used in a sentence + Jev's instant read.
             val sentence = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.isSentenceAttempt(cardType, answer, t.result.transcribedHanzi, t.result.isMatch, t.result.containsExpected)
-            val context = androidx.compose.ui.platform.LocalContext.current
-            LaunchedEffect(sentence) { if (sentence) dev.jeromeswannack.chineselearning.lab.data.api.SentenceTipPref(context).markAttempted() }
             // A match: the "right" moment over the box (core RightMoment), felt here — nothing else plays it.
             YouSaidBox(
                 r, onCoach?.let { open -> { open(r.transcribedHanzi) } }, onPlay, checking = checking, claude = claude, expected = answer,
