@@ -25,6 +25,7 @@ data class InstantFeedbackBody(
     val model_pinyin: String? = null,
     val exercise_type: String? = null,
     val focus: String? = null,
+    val hints: List<String>? = null,
 )
 
 @Serializable

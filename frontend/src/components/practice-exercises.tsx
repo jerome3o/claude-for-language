@@ -9,6 +9,7 @@
  * can show it to the tutor. Oral expression also hands back the recording.
  */
 
+import { InstantWhileChecking } from './instantFeedback/InstantWhileChecking';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   answerForm,
@@ -300,6 +301,10 @@ export function SentenceMakingExercise(props: {
                   <span className="answer-check-dot" aria-hidden="true" /> {CLAUDE_CHECKING_LINE}
                 </div>
               )}
+              <InstantWhileChecking
+                request={typed && text.trim() ? { surface: 'sentence_making', answer: text.trim(), input: source ?? 'typed', words: hanzi, ...(task ? { task } : {}) } : null}
+                checking={claude === 'checking'}
+              />
               {claude === 'unavailable' && <p className="result-explanation">Claude can’t check it right now — compare with the example.</p>}
             </div>
           )}

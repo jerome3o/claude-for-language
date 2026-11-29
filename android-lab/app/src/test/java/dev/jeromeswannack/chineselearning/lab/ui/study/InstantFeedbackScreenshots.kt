@@ -57,6 +57,30 @@ class InstantFeedbackScreenshots : LabScreenshotTest() {
         }
     }
 
+    /** Rollout (docs/INSTANT_FEEDBACK.md): the instant read under "Claude is checking…" in a lesson — chips only. */
+    @Test fun whileChecking() = shoot("instant-07-while-claude-checks") {
+        Column(Modifier.fillMaxSize().background(Lab.colors.background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Please put the book on the table.", fontSize = 20.sp, color = Lab.colors.ink)
+            Text("请你把书放桌子上吗", fontSize = 22.sp, color = Lab.colors.ink)
+            dev.jeromeswannack.chineselearning.lab.ui.lessons.ClaudeCheckingRow()
+            val body = instantBodyOf(dev.jeromeswannack.chineselearning.lab.core.AnswerCheckInput("Please put the book on the table.", "请把书放在桌子上。", answer = "请你把书放桌子上吗", exerciseType = "translate", input = "spoken"))
+            InstantWhileChecking(body, checking = true, preview = read(cleanSignals.copy(natural = 2, p_better = 0.85)))
+            InstantWhileChecking(body, checking = true, preview = read(cleanSignals))
+        }
+    }
+
+    @Test fun whileCheckingIsChipsOnly() {
+        val body = instantBodyOf(dev.jeromeswannack.chineselearning.lab.core.AnswerCheckInput("x", "请把书放在桌子上。", answer = "请你把书放桌子上", exerciseType = "translate", input = "typed"))
+        assertEquals("translate", body?.surface)
+        assertEquals(null, instantBodyOf(dev.jeromeswannack.chineselearning.lab.core.AnswerCheckInput("x", "y", answer = "z", exerciseType = "read_aloud")))
+        assertEquals("sentence_making", instantSentenceBody("我去银行", "spoken", listOf("银行"), null)?.surface)
+        compose.setContent { LabTheme { InstantWhileChecking(body, checking = true, preview = read(cleanSignals.copy(natural = 2, p_better = 0.85))) } }
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(1, count("${InstantFeedbackTags.CHIP}-more_natural"))
+        assertEquals(0, count(InstantFeedbackTags.SAY_BETTER))
+        assertEquals(0, count(InstantFeedbackTags.COACH))
+    }
+
     private fun count(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
 
     @Test fun cleanHasNoButtonsFlaggedHasBoth() {

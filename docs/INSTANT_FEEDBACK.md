@@ -82,3 +82,59 @@ and get immediate feedback — could I have said it better? is there a more idio
   Tests: `shared/instant-feedback/instant.test.ts`, `worker/src/services/__tests__/instant-feedback.test.ts`,
   `InstantFeedbackLine.test.tsx`, E2E `e2e/tests/read-card-sentence.spec.ts`, Lab `InstantFeedbackParityTest`,
   `InstantFeedbackScreenshots`.
+
+### Rollout: instant read while Claude checks (`translate`, `oral`, `sentence_making`)
+
+Where Claude's check is the grade of record (it is scored: the lesson's right-first-time, the retry round, the
+revision), Jev never replaces it. It fills the 1.5–3 s wait instead: `InstantWhileChecking` (web
+`components/instantFeedback/InstantWhileChecking.tsx`, Lab `ui/study/InstantWhileChecking.kt`) shows the instant read
+UNDER "Claude is checking…", and Claude's card replaces it when it lands:
+
+- a flag at once — "≈ Could be more natural", "Hard to follow", "Something's off", "Doesn't quite make sense";
+- otherwise "Clear · checking…" / "Mostly clear · checking…";
+- chips only. There is never a ✓, never a verdict and never a button (`instantView(…, { claudeChecking: true })`). A
+  cached Claude check that lands first simply means the line is never seen.
+
+Used on:
+- a lesson's **translate / listen_translate** answer (`useLessonAnswerCheck` → surface `translate`, the request
+  carrying the English, the model answer, the exercise type and the focus);
+- **oral_expression / speak** (`SpeakingAnswer` → surface `oral`, with the task's useful words);
+- **sentence_making**: the first check (`SentenceMakingExercise`) and every 🎤 Try again (`SentenceCheckPanel`
+  retries), surface `sentence_making` (the target words and the task).
+- a card's **sentence rows 🎤, English-first** (say the sentence in Chinese; `SentencePractise` / Lab
+  `SentencePractiseUi`), surface `translate`.
+
+E2E `e2e/tests/instant-while-checking.spec.ts` (Claude's check held so the wait can be seen); Lab
+`InstantFeedbackScreenshots` (`instant-07-while-claude-checks`, `whileCheckingIsChipsOnly`).
+
+## Audit: every graded answer in the app (Nov 2026)
+
+"Device" = a deterministic rule on the phone (instant, offline). "Claude" = a model call (latency p50 from the experiment
+/ the code's budgets). The last column says what Jev does there and why.
+
+| Surface | Web / Lab | How it's graded today | Latency | Jev? |
+|---|---|---|---|---|
+| Read card (中文 → meaning), the 🎤 take — word only | StudyPage `YouSaid` / CardStage `YouSaidBox` | Device: `compareTranscription` (by sound, punctuation ignored, one swallowed 是/的/了 forgiven, tones off = ≈) | instant | No — deterministic and right. |
+| Read card, **the word used in a sentence** | same | Device: contains the word → match (was "≈ Contains the answer") | instant | **Yes (PR 1)**: `read_sentence` instant read, ✓ Natural may stand (practice, a wrong ✓ is cheap), flags → ✨ Say it better / Coach. |
+| Read card, take the device can't accept (✗) | same | Claude read-aloud check (`/api/lessons/answer-check`, `read_aloud`) | ~1.8 s | No — the question is "did he READ these characters" (a same-meaning word = ≈); the rubric judges a sentence of his own, not a reading. |
+| Typing cards: "Say the answer" (🎤), Say it again, 🎤 Say it practice | `useSpokenAnswer` / StudyViewModel | Device: `checkSpokenAnswer` (homophones by sound, contains, tones off) | instant | No — deterministic, exact. |
+| Typing card sentence answer the device doesn't accept (Hard mode's question) | `useSentenceQuestionCheck` / Lab | Claude answer check (translate) | ~1.8 s | Not yet — it would fit (`translate`, chips while checking), but Hard mode's question card is a gate with its own "Checking…" layout; left for a follow-up rather than squeezing chips into it. |
+| Homework pass word | StudyPage `pass` / StudyRoute pass | Same as the study card (device, read-take check) | as above | Inherits the read card's sentence read (PR 1). |
+| Sentence round (between question and answer) | `SentenceRound`, `SentenceListenExercise` / Lab | Device first; translate / listen answers the device doesn't accept → Claude answer check | ~1.8 s | Not yet — the round's exercises have a compact one-line result; candidate for the chips-while-checking line. |
+| Sentence rows 🎤 (read / translate a card sentence) | `SentencePractise` / `SentencePractiseUi` | Read: device. Translate: device, else Claude answer check | instant / ~1.8 s | **Yes (PR 2)** for translate takes: chips while Claude checks (`translate`, where `sentence_row`). Claude still decides: the row feeds the optional Good / Easy gate. |
+| Lesson **translate / listen_translate** | `useLessonAnswerCheck` / `AnswerCheckView` | Device exact match; else Claude answer check — scored | ~1.8 s (p90 2.6 s) | **Yes (PR 2)**: chips while Claude checks; Claude stays the grade. |
+| Lesson **oral_expression / speak** | `SpeakingAnswer` / Lab | Claude speaking check at Done (parts covered, cleaner version, tips); offline → on upload | 2–4 s | **Yes (PR 2)**: chips while Claude checks (`oral`). |
+| Lesson **sentence_making** (first check + 🎤 Try again) | `SentenceMakingExercise`, `SentenceCheckPanel` / `PracticeExercises`, `SentenceCheckViews` | Claude grade right / needs_work / wrong — scored (first check) | ~1.5–3 s | **Yes (PR 2)**: chips while Claude checks. No instant ✓ on Try again: "solved" needs every target word used right, which Jev's words question can't judge (AUC 0.66–0.70). |
+| ✨ Show a fixed version · 🎤 Say the corrected version · Say the example | `SayItAgain` / `SayItAgainRow` | Device: `practiseSentence` against the fix | instant | No — deterministic against a known sentence. |
+| Lesson scramble, choice, match, judge, gap_choice, dictation, write_typed / handwriting | lesson-exercises / practice-exercises | Device (order, option, `diffHanzi`, stroke matcher); scramble alternatives → Claude | instant | No — closed answers; nothing for a rubric to add. |
+| Coach 🎤 Practise saying it, word recap Say it, clips speak scenes | `PractiseSentence` / `PractiseSentenceRow` | Device `practiseSentence` | instant | No — a known target sentence. |
+| Coach ✏️ Check my sentence | Claude thread | Claude (correction + critique) | 2–5 s | No — the learner asked Claude for the full answer; an instant chip would only precede it. |
+| Chat auto-check (✎ on my bubble) | `services/chat/auto-check.ts` | Claude in the background after a send | async | No — nobody waits for it. |
+| Ask Claude: the question's auto-check | `ask-claude.ts` | Claude, in the background | async | No — nobody waits. |
+| Reader 🎤 Read it aloud | `ReadAloud` / `ReadAloudViews` | Device per sentence | instant | No — a reading, deterministic. |
+| Video call 🎯 structures to use | `/api/calls/:id/goals/check` | Claude (`STRUCTURE_CHECK_MODEL`): is the STRUCTURE really used | ~1–2 s | Not now — the rubric answers "natural / errors / better", not "is 把 used as a 把-sentence"; a structure question for Jev would need its own experiment against the stored checks. |
+| Picture hunt, phone practice, quests | — | Device matching / engine rules | instant | No. |
+
+**Costs per use**: an instant read ≈ $0.0001 (≈ 2,000–2,600 Jev input tokens), cached for everyone by surface + context +
+answer; it adds nothing to the Claude checks it accompanies (they run as before). ✨ Say it better ≈ $0.002 (Haiku), on a
+tap only.
