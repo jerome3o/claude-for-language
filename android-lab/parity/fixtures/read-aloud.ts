@@ -58,6 +58,11 @@ const FIXED: [string, string][] = [
   ['这是3.5元，不是50%。', '这是三点五元不是百分之五十'],
   ['OK，我们走吧！', 'ok 我们走吧'],
   ['', '你好'],
+  // The erhua 儿 is optional (shared/cards/erhua.ts): left out mid-page and at the end, added, 女儿 kept.
+  ['我妈妈做的菜有点儿偏淡。', '我妈妈做的菜有点偏淡'],
+  ['你去哪儿？', '你去哪'],
+  ['我有点累。', '我有点儿累'],
+  ['我的女儿在这儿。', '我的女在这'],
   ['我想买书。', '。。 '],
   ['成都是四川的省会，人们都说这里是天府之国。', '成都是十船的省会了人们豆说这里是天国'],
   // Jerome's take: 成都 heard as 程度 (成 a homophone, 都 the 4th tone instead of the 1st).

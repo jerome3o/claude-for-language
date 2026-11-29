@@ -51,7 +51,8 @@ object AnswerDiff {
      * a `wrong` character, as the typed answer's own verdict says (`AnswerDiffOptions.written`).
      */
     fun of(said: String, expected: String, written: Boolean = false): Diff =
-        ofJudged(ReadAloud.judge(expected, said), said, expected, false, written)
+        // Spoken: an optional erhua 儿 left out / added is no difference ([Erhua]); written: every 儿 counts.
+        ofJudged(ReadAloud.judge(expected, said, erhua = !written), said, expected, false, written)
 
     /** `diffOfJudged`: a judged reading; [reading] = a page read aloud (after where he stopped is skipped, not missing). */
     private fun ofJudged(r: ReadAloud.Result, said: String, expected: String, reading: Boolean, written: Boolean = false): Diff {
@@ -84,7 +85,8 @@ object AnswerDiff {
             val py = c.heardPinyin
             when (c.mark) {
                 ReadAloud.Mark.PLAIN -> push(Part(c.char, "plain", ""))
-                ReadAloud.Mark.OK -> push(Part(c.heard.ifEmpty { unit }, "ok", unit, py))
+                // An optional erhua 儿 he left out: shown quietly as the answer's own (plain), never "Missing 儿".
+                ReadAloud.Mark.OK -> if (c.optional) push(Part(unit, "plain", "", "")) else push(Part(c.heard.ifEmpty { unit }, "ok", unit, py))
                 // Written: another character is wrong, whatever it sounds like.
                 ReadAloud.Mark.SOUND, ReadAloud.Mark.CLOSE -> when {
                     written -> { push(Part(c.heard, "wrong", unit, py)); wrong++ }

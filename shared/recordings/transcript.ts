@@ -22,10 +22,15 @@
  * with one short unstressed word missing (是 / 的 / 了 …, `droppedFunctionChar` — the recogniser swallows
  * them at a pause, PR #739) is a match (`droppedWord` says which). Anything else the device can't accept on
  * a multi-character card goes to Claude's read-aloud check (shared/study/readTakeCheck.ts).
+ *
+ * The erhua 儿 is optional (shared/cards/erhua.ts — recognisers drop it): both sides are also compared with every
+ * optional 儿 out (有点儿 ≡ 有点, 小孩儿 ≡ 小孩; never 女儿 ≡ 女). "Contains" that way only while the answer keeps two
+ * characters (哪儿 → 哪 is never "found" in 哪个).
  */
 import { pinyin } from 'pinyin-pro';
 import { normalizeNumbersToHanzi } from '../text/numberHanzi';
 import { droppedFunctionChar, spokenAnswerWithin, tonelessPinyin } from '../cards/answer';
+import { withoutOptionalErhua } from '../cards/erhua';
 
 export interface TranscriptionComparison {
   transcribedHanzi: string;
@@ -76,19 +81,30 @@ export function compareTranscription(transcribedText: string, expectedHanzi: str
   const transcribedKeyAlt = pinyinKey(normalizedTranscribedHanzi.replace(/两/g, '二'));
   const expectedKeyAlt = pinyinKey(normalizedExpectedHanzi.replace(/两/g, '二'));
 
-  const exact = transcribedKey === expectedKey || transcribedKeyAlt === expectedKeyAlt;
+  // The same keys with every optional erhua 儿 out of both sides (the word dictionary decides which 儿 may go).
+  const transcribedErhua = withoutOptionalErhua(normalizedTranscribedHanzi);
+  const expectedErhua = withoutOptionalErhua(normalizedExpectedHanzi);
+  const erhua = transcribedErhua !== normalizedTranscribedHanzi || expectedErhua !== normalizedExpectedHanzi;
+  const transcribedKeyE = erhua ? pinyinKey(transcribedErhua.replace(/两/g, '二')) : transcribedKeyAlt;
+  const expectedKeyE = erhua ? pinyinKey(expectedErhua.replace(/两/g, '二')) : expectedKeyAlt;
+  const erhuaWithin = expectedErhua === normalizedExpectedHanzi || [...expectedErhua].filter((c) => /\p{Script=Han}/u.test(c)).length >= 2;
+
+  const exact = transcribedKey === expectedKey || transcribedKeyAlt === expectedKeyAlt || (erhua && expectedKeyE.length > 0 && transcribedKeyE === expectedKeyE);
   // A sentence with one little word swallowed (by hanzi or by sound) is the recogniser's, not his.
   const droppedWord = !exact && expectedKey.length > 0 ? droppedFunctionChar(bareSpokenText(originalTrimmed), expectedHanzi) : null;
   const isMatch = exact || droppedWord !== null;
   const containsExpected =
     !isMatch &&
     expectedKey.length > 0 &&
-    (transcribedKey.includes(expectedKey) || transcribedKeyAlt.includes(expectedKeyAlt) || spokenAnswerWithin(originalTrimmed, expectedHanzi) !== null);
+    (transcribedKey.includes(expectedKey) || transcribedKeyAlt.includes(expectedKeyAlt) ||
+      (erhua && erhuaWithin && expectedKeyE.length > 0 && transcribedKeyE.includes(expectedKeyE)) ||
+      spokenAnswerWithin(originalTrimmed, expectedHanzi) !== null);
   const tonesOff =
     !isMatch &&
     !containsExpected &&
     expectedKey.length > 0 &&
-    (tonelessPinyin(transcribedKey) === tonelessPinyin(expectedKey) || tonelessPinyin(transcribedKeyAlt) === tonelessPinyin(expectedKeyAlt));
+    (tonelessPinyin(transcribedKey) === tonelessPinyin(expectedKey) || tonelessPinyin(transcribedKeyAlt) === tonelessPinyin(expectedKeyAlt) ||
+      (erhua && expectedKeyE.length > 0 && tonelessPinyin(transcribedKeyE) === tonelessPinyin(expectedKeyE)));
 
   return {
     transcribedHanzi: originalTrimmed,

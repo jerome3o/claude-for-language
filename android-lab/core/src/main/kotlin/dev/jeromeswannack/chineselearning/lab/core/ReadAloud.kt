@@ -30,6 +30,8 @@ object ReadAloud {
         val heardPinyin: String = "",
         val extraBeforePinyin: String = "",
         val unitCont: Boolean = false,
+        /** An optional erhua 儿 of the page he left out: OK, nothing heard ([Erhua]). */
+        val optional: Boolean = false,
     )
 
     /** `ReadAloudHeardChar`: a transcript character (numbers as hanzi) and how it lined up — ok | sound | close | wrong | extra | plain. */
@@ -79,12 +81,15 @@ object ReadAloud {
     private class Keys {
         val keys = ArrayList<String>()
         val breakBefore = ArrayList<Boolean>()
+        /** An optional erhua 儿 (left out or added for free). */
+        val optional = ArrayList<Boolean>()
     }
 
     private class Unit(val start: Int, val end: Int, val firstKey: Int, val keyCount: Int)
 
-    private fun pageKeys(cps: List<String>, units: MutableList<Unit>): Keys {
+    private fun pageKeys(cps: List<String>, units: MutableList<Unit>, erhua: Boolean): Keys {
         val keys = Keys()
+        val optional = if (erhua) Erhua.optionalMask(cps.joinToString("")) else emptyList()
         var gap = true
         var i = 0
         while (i < cps.size) {
@@ -97,6 +102,7 @@ object ReadAloud {
                 k.forEachIndexed { n, key ->
                     keys.keys.add(key)
                     keys.breakBefore.add(n == 0 && gap)
+                    keys.optional.add(false)
                 }
                 gap = false
                 i = j
@@ -106,6 +112,7 @@ object ReadAloud {
                 units.add(Unit(i, i + 1, keys.keys.size, 1))
                 keys.keys.add(keyOf(c))
                 keys.breakBefore.add(gap)
+                keys.optional.add(optional.getOrElse(i) { false })
                 gap = false
             } else {
                 gap = true
@@ -118,14 +125,16 @@ object ReadAloud {
     private fun transcriptText(transcript: String): String =
         AnswerKey.normalizeNumbersToHanzi(AnswerKey.jsTrim(transcript).lowercase(java.util.Locale.ROOT))
 
-    private fun transcriptKeys(transcript: String): Keys {
+    private fun transcriptKeys(transcript: String, erhua: Boolean = false): Keys {
         val text = transcriptText(transcript)
+        val optional = if (erhua) Erhua.optionalMask(text) else emptyList()
         val keys = Keys()
         var gap = true
-        for (c in codePoints(text)) {
+        for ((at, c) in codePoints(text).withIndex()) {
             if (markable(c.codePointAt(0))) {
                 keys.keys.add(keyOf(c))
                 keys.breakBefore.add(gap)
+                keys.optional.add(optional.getOrElse(at) { false })
                 gap = false
             } else {
                 gap = true
@@ -193,25 +202,28 @@ object ReadAloud {
     /** `readAloudHeardAnything`: does the transcript have a letter or digit to judge? */
     fun heardAnything(transcript: String): Boolean = transcriptKeys(transcript).keys.isNotEmpty()
 
-    /** `judgeReadAloud`: the page's Chinese read aloud as [transcript]. */
-    fun judge(pageText: String, transcript: String): Result {
+    /** `judgeReadAloud`: the page's Chinese read aloud as [transcript]. [erhua] false = every 儿 counts (a written answer). */
+    fun judge(pageText: String, transcript: String, erhua: Boolean = true): Result {
         val cps = codePoints(pageText)
         val units = ArrayList<Unit>()
-        val page = pageKeys(cps, units)
-        val heard = transcriptKeys(transcript)
+        val page = pageKeys(cps, units, erhua)
+        val heard = transcriptKeys(transcript, erhua)
         val ps = syllablesOf(page)
         val hs = syllablesOf(heard)
         val n = page.keys.size
         val m = heard.keys.size
         val dp = Array(n + 1) { IntArray(m + 1) }
         val pair = Array(n) { arrayOfNulls<Mark>(m) }
-        for (j in m downTo 0) dp[n][j] = (m - j) * COST_GAP
+        // An optional erhua 儿 left out / added costs nothing.
+        fun gapPage(i: Int) = if (page.optional[i]) 0 else COST_GAP
+        fun gapHeard(j: Int) = if (heard.optional[j]) 0 else COST_GAP
+        for (j in m - 1 downTo 0) dp[n][j] = gapHeard(j) + dp[n][j + 1]
         for (i in n - 1 downTo 0) {
-            dp[i][m] = (n - i) * COST_GAP
+            dp[i][m] = gapPage(i) + dp[i + 1][m]
             for (j in m - 1 downTo 0) {
                 val pm = pairMark(page.keys[i], heard.keys[j], ps[i], hs[j])
                 pair[i][j] = pm
-                dp[i][j] = minOf(cost(pm) + dp[i + 1][j + 1], COST_GAP + dp[i + 1][j], COST_GAP + dp[i][j + 1])
+                dp[i][j] = minOf(cost(pm) + dp[i + 1][j + 1], gapPage(i) + dp[i + 1][j], gapHeard(j) + dp[i][j + 1])
             }
         }
         val keyMarks = MutableList(n) { Mark.MISSED }
@@ -230,19 +242,28 @@ object ReadAloud {
                 heardMark[j] = markName(pair[i][j]!!)
                 i++
                 j++
-            } else if (i < n && dp[i][j] == COST_GAP + dp[i + 1][j]) {
-                keyMarks[i] = Mark.MISSED
+            } else if (i < n && dp[i][j] == gapPage(i) + dp[i + 1][j]) {
+                // An optional 儿 he left out is read (nothing heard for it).
+                keyMarks[i] = if (page.optional[i]) Mark.OK else Mark.MISSED
                 i++
             } else {
-                extraBeforeKey[i] = extraBeforeKey[i] + heard.keys[j]
-                extraBeforePy[i] = extraBeforePy[i] + (hs[j] ?: "")
+                if (heard.optional[j]) heardMark[j] = "plain"
+                else {
+                    extraBeforeKey[i] = extraBeforeKey[i] + heard.keys[j]
+                    extraBeforePy[i] = extraBeforePy[i] + (hs[j] ?: "")
+                }
                 j++
             }
         }
         // Stopped early: the units after the last one paired with something heard were never reached.
         var lastPaired = -1
         for (k in 0 until n) if (keyHeardIdx[k] >= 0) lastPaired = k
-        val readUnits = if (lastPaired < 0) units.size else units.indexOfFirst { lastPaired < it.firstKey + it.keyCount } + 1
+        var readUnits = if (lastPaired < 0) units.size else units.indexOfFirst { lastPaired < it.firstKey + it.keyCount } + 1
+        // Optional 儿s left out at the very end of the page (哪儿 said 哪) are read, not "stopped before".
+        fun optionalLeftOut(u: Unit) = u.keyCount == 1 && page.optional[u.firstKey] && keyHeardIdx[u.firstKey] < 0
+        var tail = readUnits
+        while (tail < units.size && optionalLeftOut(units[tail])) tail++
+        if (tail == units.size) readUnits = tail
         val stoppedEarly = readUnits < units.size
         val unreadFrom = if (stoppedEarly) units[readUnits].start else cps.size
 
@@ -270,6 +291,7 @@ object ReadAloud {
                     heardPinyin = if (first && mark != Mark.MISSED && !unread) heardPy.toString() else "",
                     extraBeforePinyin = if (first) extraPy.toString() else "",
                     unitCont = !first,
+                    optional = !unread && optionalLeftOut(u),
                 )
             }
             if (unread) continue

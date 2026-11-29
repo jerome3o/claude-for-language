@@ -303,6 +303,27 @@ test('Jerome\'s 狼 said 朗 (tones off): the answer once with its pinyin and me
   await expect(said.getByTestId('you-said-coach')).toBeVisible(); // ✎ Open in Coach
 });
 
+test('Jerome\'s 有点儿 said, 有点 transcribed (the recogniser dropped the erhua 儿): a Match, never "Missing 儿"', async ({ page, request }) => {
+  // shared/cards/erhua.ts: an erhua 儿 is optional in a spoken answer; 女儿 / 儿子 keep theirs (unit + parity tests).
+  await fakeSoniox(page, 'ok', ['我妈妈做的菜有点偏淡。']);
+  await seed(page, request, { hanzi: '我妈妈做的菜有点儿偏淡。', pinyin: 'Wǒ māma zuò de cài yǒudiǎnr piāndàn.', english: 'My mum’s cooking is a bit bland.' });
+
+  await nextTypingCard(page);
+  await page.getByTestId('spoken-mic').click();
+  await expect(page.getByTestId('spoken-live')).toContainText('有点偏淡', { timeout: 10000 });
+  await page.getByTestId('spoken-mic').click();
+  await page.getByTestId('spoken-review-submit').click();
+
+  const answer = page.getByTestId('spoken-answer');
+  await expect(answer).toBeVisible({ timeout: 8000 });
+  await expect(answer).toHaveAttribute('data-verdict', 'equivalent');
+  const said = page.getByTestId('spoken-result');
+  await expect(said).toHaveAttribute('data-state', 'match');
+  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Match');
+  await expect(said.locator('[data-mark="missing"], [data-mark="wrong"]')).toHaveCount(0);
+  await expect(page.getByText(/Missing 儿/)).toHaveCount(0);
+});
+
 test('live and upload both failing:"Couldn’t transcribe — tap to retry", nothing submitted, the retry fills it', async ({ page, request }) => {
   await fakeSoniox(page, 'refuse');
   let fail = true;
