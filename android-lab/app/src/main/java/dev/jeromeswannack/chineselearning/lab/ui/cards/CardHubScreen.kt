@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.cards
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import dev.jeromeswannack.chineselearning.lab.ui.bumps.bumpHold
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,13 +123,17 @@ fun CardHubScreen(
         if (controls != null) item { controls() }
         // "⚡ Study it today": bring this word to the front of today's study (or take it out again).
         if (ui.canBump) item {
+            // A long press (on ⚡ or on "First in today’s study") chooses the card types (BumpPickerUi.kt).
+            val picker = ui.noteId?.let { dev.jeromeswannack.chineselearning.lab.ui.bumps.rememberBumpPicker("card_hub") }
+            picker?.Host()
+            val hold = Modifier.bumpHold(picker != null) { ui.noteId?.let { picker?.open(listOf(it)) } }
             if (ui.bumped) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("⚡ First in today’s study", color = dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpAmberInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill("Remove from today", onClick = actions.onUnbump)
+                    dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill("Remove from today", hold, onClick = actions.onUnbump)
                 }
             } else {
-                dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill(dev.jeromeswannack.chineselearning.lab.ui.bumps.STUDY_IT_TODAY, Modifier.fillMaxWidth(), onClick = actions.onBump)
+                dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill(dev.jeromeswannack.chineselearning.lab.ui.bumps.STUDY_IT_TODAY, Modifier.fillMaxWidth().then(hold), onClick = actions.onBump)
             }
         }
 

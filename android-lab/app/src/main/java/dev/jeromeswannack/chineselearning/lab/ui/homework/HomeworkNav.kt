@@ -135,6 +135,8 @@ fun passCardUi(deck: PassUi.Deck, word: PassNote): PassCardUi = PassCardUi(
     bumped = deck.bumped,
     bumpedBy = deck.bumpedBy,
     bumpKind = deck.bumpKind,
+    bumpedTypes = deck.bumpedTypes,
+    noteCardTypes = word.cardTypes,
     busy = deck.busy,
     canUndo = deck.canUndo,
 )

@@ -102,7 +102,7 @@ fun ReaderWordSheet(
     bump: dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpHanzi? = dev.jeromeswannack.chineselearning.lab.ui.bumps.rememberBumpHanzi(bumpSource),
 ) {
     LabFooterSheet(onDismiss = onDismiss) {
-        ReaderWordPanel(word, sentence, known, actions, onAdded, initialExplanation, startAdding, bump)
+        ReaderWordPanel(word, sentence, known, actions, onAdded, initialExplanation, startAdding, bump, bumpSource)
     }
 }
 
@@ -118,6 +118,8 @@ fun ReaderWordPanel(
     startAdding: Boolean = false,
     /** "⚡ Study it today" when the word is already a card (null = none: previews). */
     bump: dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpHanzi? = null,
+    /** Where a long-press-chosen ⚡ comes from ("Hold ⚡ to choose the card"). */
+    bumpSource: String = "reader",
 ) {
     var bumped by remember(word.text) { mutableStateOf<String?>(null) }
     var bumping by remember { mutableStateOf(false) }
@@ -269,7 +271,7 @@ fun ReaderWordPanel(
                     // Already a card: "⚡ Study it today" first, adding it again second.
                     !adding && known && bump != null -> {
                         error?.let { InlineNotice(it, kind = NoticeKind.Error) }
-                        dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpFirstRow(bumped, bumping || saving, onAddAnyway = { if (actions.sourceKey != null) addIt() else adding = true }, onBump = ::doBump, addLabel = "+ Add anyway")
+                        dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpFirstRow(bumped, bumping || saving, onAddAnyway = { if (actions.sourceKey != null) addIt() else adding = true }, onBump = ::doBump, addLabel = "+ Add anyway", holdHanzi = listOf(word.text), holdSource = bumpSource, holdPreferDeck = deckId, onPicked = { bumped = it })
                     }
                     // Source decks: ONE tap — no deck chips.
                     !adding || actions.sourceKey != null -> {
@@ -282,7 +284,7 @@ fun ReaderWordPanel(
                         if (duplicate && bumped == null) InlineNotice("This word is already in that deck.", kind = NoticeKind.Warning)
                         error?.let { InlineNotice(it, kind = NoticeKind.Error) }
                         if (duplicate && bump != null) {
-                            dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpFirstRow(bumped, saving || bumping, onAddAnyway = addIt, onBump = ::doBump)
+                            dev.jeromeswannack.chineselearning.lab.ui.bumps.BumpFirstRow(bumped, saving || bumping, onAddAnyway = addIt, onBump = ::doBump, holdHanzi = listOf(word.text), holdSource = bumpSource, holdPreferDeck = deckId, onPicked = { bumped = it })
                         } else {
                             PrimaryPill(
                                 if (saving) "Adding…" else if (duplicate) "Add anyway" else "Add to deck",

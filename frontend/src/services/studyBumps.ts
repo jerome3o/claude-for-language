@@ -24,10 +24,12 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   allCharactersKnown, bumpedCardsForNote, deckInDailyReview, DEFAULT_DECK_SETTINGS, knownCharactersFrom, knownNoteIdsFrom,
   mergeBumpCardTypes, normalizeBumpCardTypes, normalizeBumpSource, studyTodayKindOfRow, studyTodayMessage, studyTodayPlan,
-  toLongTermPref, type BumpSource, type LongTermPref, type StudyTodayKind, type StudyTodayPlan,
+  toLongTermPref, bumpPickerRows, bumpPickerChange, bumpPickerSavedMessage, bumpTypesProp, BUMP_CARD_TYPE_ORDER,
+  type BumpSource, type LongTermPref, type StudyTodayKind, type StudyTodayPlan, type BumpPickerRow, type BumpPickerVia,
 } from '@shared/decks';
+import { activeHoldMap } from './cardHolds';
 import { normalizeHanzi } from '@shared/import/parse';
-import { db, bumpTimeMs, getStudyCutoff, queueInput, type LocalCard, type LocalNote, type LocalStudyBump } from '../db/database';
+import { db, bumpTimeMs, getStudyCutoff, localDateKey, queueInput, type LocalCard, type LocalNote, type LocalStudyBump } from '../db/database';
 import { CardQueue } from '../types';
 import { setNoteLongTerm } from './longTerm';
 import { readNewCardOrder } from './newCardOrder';
@@ -206,7 +208,8 @@ export async function bumpNotes(
     .map((r, i) => ({ r, hanzi: hanziById?.get(r.noteId) ?? notes[i]?.hanzi ?? '' }))
     .filter((x) => x.r.added && x.hanzi);
   const cardLevel = results.filter((r) => r.added && r.cardTypes).length;
-  track('study.bump_added', { source, count: added.length, already: already.length, card_types: cardLevel });
+  const types = [...new Set(results.filter((r) => r.added).map((r) => bumpTypesProp(r.cardTypes)))];
+  track('study.bump_added', { source, count: added.length, already: already.length, card_types: cardLevel, via: 'tap', ...(types.length === 1 ? { types: types[0] } : {}) });
   if (added.length && online()) void flushPendingBumps().catch(() => undefined);
   const named = results.map((r, i) => ({ noteId: r.noteId, hanzi: hanziById?.get(r.noteId) ?? notes[i]?.hanzi ?? '', added: r.added }));
   const link = studyTodayOpenLink(named.some((x) => x.added) ? named.filter((x) => x.added) : named);
@@ -283,13 +286,13 @@ export async function bumpCardTypes(noteId: string, cardTypes: string[], source:
   const want = normalizeBumpCardTypes(cardTypes);
   if (!want) return { added: false, cardTypes: null };
   const outcome = await putCardTypesBump(noteId, want, source);
-  track('study.bump_added', { source, count: outcome.added ? 1 : 0, already: outcome.added ? 0 : 1, card_types: want.length });
+  track('study.bump_added', { source, count: outcome.added ? 1 : 0, already: outcome.added ? 0 : 1, card_types: want.length, types: bumpTypesProp(want), via: 'card' });
   if (outcome.added && online()) void flushPendingBumps().catch(() => undefined);
   return outcome;
 }
 
 /** Take a note out of today's pocket (local at once). */
-export async function clearBump(noteId: string, source: BumpSource = 'other'): Promise<void> {
+export async function clearBump(noteId: string, source: BumpSource = 'other', via: 'tap' | 'picker' = 'tap'): Promise<void> {
   await db.transaction('rw', db.studyBumps, async () => {
     const rows = await db.studyBumps.where('note_id').equals(noteId).toArray();
     for (const r of rows) {
@@ -300,7 +303,7 @@ export async function clearBump(noteId: string, source: BumpSource = 'other'): P
       else await db.studyBumps.update(r.id, { pending: 'clear' });
     }
   });
-  track('study.bump_cleared', { source: normalizeBumpSource(source) });
+  track('study.bump_cleared', { source: normalizeBumpSource(source), via });
   if (online()) void flushPendingBumps().catch(() => undefined);
 }
 
@@ -331,7 +334,7 @@ async function doFlush(): Promise<void> {
   let latest: ApiStudyBump[] | null = null;
   const adds = pending.filter((b) => b.pending === 'add');
   if (adds.length) {
-    const r = await addBumpsApi(adds.map((b) => ({ id: b.id, note_id: b.note_id, created_at: b.created_at, source: b.source, card_types: b.card_types ?? null, ...(b.planned ? { planned: true } : {}) })));
+    const r = await addBumpsApi(adds.map((b) => ({ id: b.id, note_id: b.note_id, created_at: b.created_at, source: b.source, card_types: b.card_types ?? null, ...(b.planned ? { planned: true } : {}), ...(b.replace ? { replace: true } : {}) })));
     latest = r.bumps ?? null;
     await db.transaction('rw', db.studyBumps, async () => {
       for (const b of adds) {
@@ -386,3 +389,155 @@ export async function syncBumps(): Promise<void> {
   }
 }
 
+
+/* ---- "Hold ⚡ to choose the card" (shared/decks/bump-picker.ts; docs/STUDY_SESSION.md) ---- */
+
+/** The card types of a note in today's pocket now (not reviewed since the bump); null = not bumped (or finished). */
+async function pocketTypesOf(noteId: string, cards: ReadonlyArray<LocalCard>): Promise<string[] | null> {
+  const row = (await db.studyBumps.where('note_id').equals(noteId).toArray()).find((b) => b.pending !== 'clear');
+  if (!row) return null;
+  if (cards.length === 0) return normalizeBumpCardTypes(row.card_types) ?? [...BUMP_CARD_TYPE_ORDER];
+  const { last, first } = await noteReviewSpans(cards.map((c) => c.id));
+  const open = bumpedCardsForNote(cards.map(queueInput), { note_id: noteId, created_ms: bumpTimeMs(row.created_at), card_types: row.card_types ?? null }, last, first, getStudyCutoff().ts);
+  return open.length ? normalizeBumpCardTypes(open.map((c) => c.card_type)) : null;
+}
+
+export interface BumpPickerState {
+  rows: BumpPickerRow[];
+  /** The pocket's card types now (null = not in today). Several words: only when they all hold the same. */
+  inToday: string[] | null;
+  hanzi: string;
+  words: number;
+}
+
+/** What the picker shows for these notes, from the device (offline). */
+export async function loadBumpPickerState(
+  noteIds: string[],
+  hanziById?: Map<string, string>,
+  opts: { justCreated?: ReadonlySet<string> } = {},
+): Promise<BumpPickerState> {
+  const ids = [...new Set(noteIds.filter(Boolean))];
+  const notes = await db.notes.bulkGet(ids);
+  let knownOnce: Promise<Set<string>> | null = null;
+  const known = () => (knownOnce ??= knownCharacters());
+  const today = localDateKey();
+  const holds = activeHoldMap((await db.cardHolds.toArray()).filter((h) => h.pending !== 'clear'), today);
+  const per: Array<{ cards: LocalCard[]; inToday: string[] | null; tap: string[] | null }> = [];
+  for (let i = 0; i < ids.length; i++) {
+    const note = notes[i];
+    const cards = note ? await db.cards.where('note_id').equals(ids[i]).toArray() : [];
+    const plan = note
+      ? await studyTodayPlanFor(note, cards, known)
+      : opts.justCreated?.has(ids[i]) ? await studyTodayPlanForJustCreated(hanziById?.get(ids[i]) ?? '', known) : null;
+    per.push({ cards, inToday: await pocketTypesOf(ids[i], cards), tap: plan ? plan.cardTypes : ['audio_to_hanzi'] });
+  }
+  const one = per.length === 1 ? per[0] : null;
+  const first = per[0]?.inToday;
+  const same = per.length > 0 && !!first && per.every((p) => p.inToday !== null && p.inToday.join() === first.join());
+  const inToday = one ? one.inToday : same ? first ?? null : null;
+  const rows = bumpPickerRows({
+    cards: one ? one.cards.map((c) => ({ ...queueInput(c), stability: c.stability, lapses: c.lapses })) : [],
+    inToday,
+    tapTypes: per[0]?.tap ?? null,
+    ctx: { cutoffMs: getStudyCutoff().ts, today, holds },
+  });
+  return { rows, inToday, hanzi: one ? hanziById?.get(ids[0]) ?? notes[0]?.hanzi ?? '' : '', words: ids.length };
+}
+
+/** A card-level bump that REPLACES the note's row (the picker's exact choice), local at once. */
+async function putPickedBump(noteId: string, cardTypes: string[], source: BumpSource): Promise<void> {
+  await db.transaction('rw', db.studyBumps, async () => {
+    const rows = await db.studyBumps.where('note_id').equals(noteId).toArray();
+    if (rows.length) await db.studyBumps.bulkDelete(rows.map((r) => r.id));
+    await db.studyBumps.put({
+      id: crypto.randomUUID(), note_id: noteId, created_at: new Date().toISOString(), source, bumped_by_name: null,
+      card_types: cardTypes, planned: true, replace: true, pending: 'add',
+    });
+  });
+}
+
+/**
+ * Save the picker: each note's pocket becomes exactly the ticked card types it has (bump-picker.ts
+ * `bumpPickerChange`); nothing ticked takes it out of today. An unstarted word goes into long-term review as
+ * with a tap (its other cards come later). Offline-first like every bump.
+ */
+export async function applyBumpPicker(
+  noteIds: string[],
+  picked: string[],
+  source: BumpSource,
+  via: BumpPickerVia,
+  hanziById?: Map<string, string>,
+): Promise<BumpOutcome> {
+  const ids = [...new Set(noteIds.filter(Boolean))];
+  const notes = await db.notes.bulkGet(ids);
+  let set = 0;
+  let cleared = 0;
+  const shown: Array<{ noteId: string; hanzi: string; added: boolean }> = [];
+  for (let i = 0; i < ids.length; i++) {
+    const noteId = ids[i];
+    const note = notes[i];
+    const cards = note ? await db.cards.where('note_id').equals(noteId).toArray() : [];
+    const has = cards.length ? new Set<string>(cards.map((c) => c.card_type)) : null;
+    const want = picked.filter((t) => !has || has.has(t));
+    const change = bumpPickerChange(await pocketTypesOf(noteId, cards), want);
+    const hanzi = hanziById?.get(noteId) ?? note?.hanzi ?? '';
+    if (change.action === 'clear') {
+      await clearBump(noteId, source, 'picker');
+      cleared++;
+    } else if (change.action === 'set') {
+      await putPickedBump(noteId, change.card_types, source);
+      if (note) {
+        const plan = await studyTodayPlanFor(note, cards);
+        if (plan.longTerm !== undefined) await setNoteLongTerm(noteId, plan.longTerm);
+      }
+      set++;
+      shown.push({ noteId, hanzi, added: true });
+    }
+  }
+  if (set) {
+    track('study.bump_added', { source, count: set, already: ids.length - set - cleared, card_types: picked.length, types: bumpTypesProp(picked), via });
+    if (online()) void flushPendingBumps().catch(() => undefined);
+  }
+  return {
+    added: shown.map((x) => x.noteId),
+    already: [],
+    results: [],
+    message: bumpPickerSavedMessage(picked, shown.map((x) => x.hanzi), set, cleared),
+    link: set ? studyTodayOpenLink(shown) : null,
+  };
+}
+
+/** The hold hint (bump-picker.ts showBumpHoldHint): app sessions it was shown in + whether the picker was ever opened. */
+const HOLD_HINT_KEY = 'bump-hold-hint-v1';
+let holdHintCountedThisSession = false;
+
+export function readHoldHint(): { sessions: number; opened: boolean } {
+  try {
+    const v = JSON.parse(localStorage.getItem(HOLD_HINT_KEY) ?? '{}') as { sessions?: unknown; opened?: unknown };
+    return { sessions: typeof v.sessions === 'number' ? v.sessions : 0, opened: v.opened === true };
+  } catch {
+    return { sessions: 0, opened: false };
+  }
+}
+
+function writeHoldHint(v: { sessions: number; opened: boolean }) {
+  try {
+    localStorage.setItem(HOLD_HINT_KEY, JSON.stringify(v));
+  } catch {
+    /* private mode */
+  }
+}
+
+/** The hint was shown on screen: counts once per page load. */
+export function noteHoldHintShown(): void {
+  if (holdHintCountedThisSession) return;
+  holdHintCountedThisSession = true;
+  const v = readHoldHint();
+  writeHoldHint({ ...v, sessions: v.sessions + 1 });
+}
+
+/** The picker was opened: the hint has done its job. */
+export function noteHoldHintOpened(): void {
+  const v = readHoldHint();
+  if (!v.opened) writeHoldHint({ ...v, opened: true });
+}

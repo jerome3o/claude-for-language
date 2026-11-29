@@ -9,6 +9,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.assertIsNotEnabled
+import dev.jeromeswannack.chineselearning.lab.ui.bumps.BUMP_PICKER_TAG
+import dev.jeromeswannack.chineselearning.lab.ui.bumps.BUMP_PICKER_SAVE_TAG
+import dev.jeromeswannack.chineselearning.lab.ui.bumps.bumpPickerRowTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.core.app.ApplicationProvider
 import dev.jeromeswannack.chineselearning.lab.LabApp
@@ -263,7 +269,7 @@ class PassStudyCardTest {
         val row = runBlocking { BumpStore.active(app.repo.dao).single { it.noteId == "n1" } }
         assertEquals("homework_pass", row.source)
         assertEquals(listOf("hanzi_to_meaning"), BumpStore.parseCardTypes(row.cardTypes))
-        settle("the label", { vm.ui.value }) { compose.onAllNodesWithText("⚡ 1 card today ✓").fetchSemanticsNodes().isNotEmpty() }
+        settle("the label", { vm.ui.value }) { compose.onAllNodesWithText("⚡ 中文 → meaning today ✓").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(dev.jeromeswannack.chineselearning.lab.ui.study.PASS_BUMP_HINT_TAG).assertExists()
         assertTrue(runBlocking { app.outbox.all() }.any { it.method == "POST" && it.path == "/api/me/bumps" })
         // The one-off copy's word is first in today's study now — ONE card, outside the pools, past the caps —
@@ -303,6 +309,36 @@ class PassStudyCardTest {
         val queue = todaysQueue()
         assertEquals(listOf("c1a"), queue.bumped.map { it.id })
         assertEquals(listOf("c1a"), queue.dueCards.map { it.id }.filter { it.startsWith("c1") })
+    }
+
+    /**
+     * "Hold ⚡ to choose the card" (core BumpPicker; Jerome on 哪有哪有: "I want the English → Hanzi card, not the
+     * listening card"): a LONG PRESS on the toggle opens the picker — the tap's choice ticked, a missing listening
+     * card disabled —, English → 中文 only is saved as a card-level bump that REPLACES (sent with replace), the label
+     * says so, and that card is the one in today's queue.
+     */
+    @Test
+    fun aLongPressChoosesTheCard() {
+        val vm = HomeworkPassViewModel(app, "a1")
+        compose.setContent { LabTheme { HomeworkPassContent(app, vm, PassActions()) } }
+        showAnswer()
+        compose.onNodeWithTag(BUMP_TOGGLE_TAG).performScrollTo().performTouchInput { longClick() }
+        settle("the picker") { compose.onAllNodesWithTag(BUMP_PICKER_TAG).fetchSemanticsNodes().isNotEmpty() && compose.onAllNodesWithTag(bumpPickerRowTag("meaning_to_hanzi")).fetchSemanticsNodes().isNotEmpty() }
+        // Nothing toggled by the long press itself.
+        runBlocking { assertTrue(BumpStore.active(app.repo.dao).none { it.noteId == "n1" }) }
+        compose.onNodeWithTag(bumpPickerRowTag("hanzi_to_meaning")).assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.On))
+        compose.onNodeWithTag(bumpPickerRowTag("audio_to_hanzi")).assertIsNotEnabled()
+        compose.onNodeWithText("No listening card (no audio)").assertExists()
+        // (A click inside the sheet's dialog window doesn't reach it under Robolectric — BumpPickerTest drives the
+        // sheet's content on its own.) Save what he would pick: English → 中文 only.
+        runBlocking { BumpStore.applyPicker(app, listOf("n1"), listOf("meaning_to_hanzi"), "homework_pass", "long_press") }
+        settle("the pick", { vm.ui.value }) { runBlocking { BumpStore.active(app.repo.dao).any { it.noteId == "n1" } } && (vm.ui.value as? PassUi.Deck)?.bumped == true }
+        val row = runBlocking { BumpStore.active(app.repo.dao).single { it.noteId == "n1" } }
+        assertEquals(listOf("meaning_to_hanzi"), BumpStore.parseCardTypes(row.cardTypes))
+        assertTrue(runBlocking { app.outbox.all() }.any { it.method == "POST" && it.path == "/api/me/bumps" && it.bodyJson.orEmpty().contains("\"replace\":true") })
+        settle("the label", { vm.ui.value }) { compose.onAllNodesWithText("⚡ English → 中文 today ✓").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf("c1m"), todaysQueue().bumped.map { it.id })
+        runBlocking { assertEquals(0, app.repo.dao.allEvents().size) }
     }
 
     private fun todaysQueue(): dev.jeromeswannack.chineselearning.lab.core.BuiltQueue = runBlocking {

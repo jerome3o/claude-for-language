@@ -110,11 +110,56 @@ describe('PassBumpButton', () => {
       await show();
       expect(button().textContent).toBe('⚡ Study it today · 1 card');
       await act(async () => button().click());
-      await waitFor(() => button().textContent === '⚡ 1 card today ✓');
+      await waitFor(() => button().textContent === '⚡ 中文 → meaning today ✓');
       expect((await db.studyBumps.where('note_id').equals('n1').first())?.card_types).toEqual(['hanzi_to_meaning']);
       expect((await getStudyQueue()).dueCards.map((c) => c.id)).toEqual(['c-h']);
     } finally {
       localStorage.removeItem('newCardOrder');
     }
+  });
+  it('a LONG PRESS opens the card picker: English → 中文 only, then the pocket changed by hand, then taken out', async () => {
+    await seed('generated/n1.mp3');
+    await show();
+    const picker = () => document.body.querySelector('[data-testid="bump-picker"]');
+    const row = (t: string) => document.body.querySelector(`[data-testid="bump-picker-${t}"] input`) as HTMLInputElement;
+    const save = () => document.body.querySelector('[data-testid="bump-picker-save"]') as HTMLButtonElement;
+    // Right-click (a desktop's long press) — the tap's choice, the listening card, is ticked.
+    await act(async () => { button().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await waitFor(() => !!picker() && !!row('meaning_to_hanzi'));
+    expect([...document.body.querySelectorAll('.bump-picker-name')].map((n) => n.textContent)).toEqual(['English → 中文', 'Listen → 中文', '中文 → meaning']);
+    expect(row('audio_to_hanzi').checked).toBe(true);
+    expect(row('meaning_to_hanzi').checked).toBe(false);
+    await act(async () => { row('audio_to_hanzi').click(); });
+    await act(async () => { row('meaning_to_hanzi').click(); });
+    expect(save().textContent).toBe('⚡ Study English → 中文 today');
+    await act(async () => { save().click(); });
+    await waitFor(() => !picker() && button().textContent === '⚡ English → 中文 today ✓');
+    const bumped = await db.studyBumps.where('note_id').equals('n1').first();
+    expect(bumped?.card_types).toEqual(['meaning_to_hanzi']);
+    expect(bumped?.replace).toBe(true);
+    expect((await db.notes.get('n1'))?.long_term).toBe(1);
+    expect((await getStudyQueue()).dueCards.map((c) => c.id)).toEqual(['c-m']);
+    expect(host.querySelector('[data-testid="pass-bump-hint"]')?.textContent).toBe('Its other cards come later, with your daily new cards.');
+
+    // Shift+F10 on the now-on button: what is in today is ticked and marked; add the listening card too.
+    await act(async () => { button().dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true })); });
+    await waitFor(() => !!picker() && !!row('meaning_to_hanzi'));
+    expect(row('meaning_to_hanzi').checked).toBe(true);
+    expect(document.body.querySelector('[data-testid="bump-picker-meaning_to_hanzi"]')?.textContent).toContain('⚡ in today');
+    await act(async () => { row('audio_to_hanzi').click(); });
+    expect(save().textContent).toBe('⚡ Study 2 cards today');
+    await act(async () => { save().click(); });
+    await waitFor(() => button().textContent === '⚡ 2 cards today ✓');
+    expect(host.querySelector('[data-testid="pass-bump-hint"]')?.textContent).toBe('Its other card comes later, with your daily new cards.');
+
+    // Untick both: "Take it out of today".
+    await act(async () => { button().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await waitFor(() => !!picker() && !!row('meaning_to_hanzi'));
+    await act(async () => { row('audio_to_hanzi').click(); });
+    await act(async () => { row('meaning_to_hanzi').click(); });
+    expect(save().textContent).toBe('Take it out of today');
+    await act(async () => { save().click(); });
+    await waitFor(() => button().getAttribute('aria-pressed') === 'false');
+    expect(await db.studyBumps.count()).toBe(0);
   });
 });

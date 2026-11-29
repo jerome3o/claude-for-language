@@ -544,6 +544,46 @@ learning card due now ("Card Selection Priority" above). One rule, `shared/decks
   added to today", "⚡ 1 card of 银行 added to today", the whole note "⚡ 银行 will come first in today’s study"; a
   single word's button shows "⚡ Listening card today ✓". **⚡ on one of the word's other cards in ⋯** (below) is an
   explicit choice of a card type and keeps its own rule.
+- **Hold ⚡ to choose the card** (Nov 2026, Jerome on the homework pass for 哪有哪有, "Not at all! — modest reply to a
+  compliment": "Sometimes when I want something studied today I have an opinion on which card form. For this card I
+  need to quickly match the situation to what I say in Chinese — it's something I will SAY, quickly, to be natural — so
+  I want the English → Hanzi card, not the listening card. … a TAP keeps doing what it does now (the listening card),
+  but a LONG PRESS opens a little menu to select which card(s) to study today."). Every ⚡ Study-it-today button keeps
+  its tap; a **long press** (≈ 450 ms; on a desktop **right-click**, or **Shift+F10** / the context-menu key) opens ONE
+  picker (rules `shared/decks/bump-picker.ts`, Lab core `BumpPicker.kt`, parity-tested by
+  `parity/fixtures/bump-picker.ts`; web `components/bumps/BumpPicker.tsx` `useBumpPicker`, Lab `ui/bumps/BumpPickerUi.kt`
+  `BumpPickerSheet` + `Modifier.bumpHold`):
+  - the word's three card types, production first — **English → 中文** "Say it — production", **Listen → 中文**
+    "Understand it — listening", **中文 → meaning** "Read it — recognition" — each with its state on the device (the ⋯
+    tiles' line: "Not started", "Due today", "Known · next in 3mo", "Suspended"…) and "⚡ in today" when it is in the
+    pocket; multi-select checkboxes; a card type the word lacks (no audio → no listening card) or a suspended /
+    snoozed card can't be ticked;
+  - ticked when it opens: what is in today's pocket (the bump's types still to review), else what a tap would bump
+    (`studyTodayPlan`; the whole note = every card it has);
+  - **⚡ Study English → 中文 today** / "⚡ Study 2 cards today" saves a CARD-LEVEL bump of exactly the ticked types
+    (`bumpPickerChange`): on a word already bumped it adds or removes types (the row is replaced, re-dated now — the
+    POST item carries `replace: true`, so the server sets the types as sent, a whole-note bump narrowed too);
+    unticking everything is **Take it out of today**; nothing changed = Done. An unstarted word goes into long-term
+    review as with a tap (its other cards come later). The toast: "⚡ English → 中文 of 哪有哪有 added to today";
+  - the button then says what is in today (`bumpedTypesLabel`): "⚡ Listening card today ✓", "⚡ English → 中文 today ✓",
+    "⚡ 2 cards today ✓", the whole note "⚡ Today ✓"; the hint under it (`bumpedTypesHint`) says "Its other card(s)
+    come later, with your daily new cards." only while an unstarted word has types left out;
+  - the cue: a quiet "Hold ⚡ to choose the card" under the full ⚡ buttons for the first 5 app sessions on the device,
+    gone once the picker was opened (`showBumpHoldHint`; web localStorage `bump-hold-hint-v1`, Lab `Prefs`), plus the
+    button's tooltip / accessibility label;
+  - gestures: the long press swallows the click that follows it, a finger moving > 10 px (a scroll) cancels it, and
+    the button keeps its pointer events from its parents (the study card's / chat's long-press menus, Up next's
+    press-and-hold drag never start under a ⚡); a ⚡ that is ON stays pressable (never `disabled`) so the picker
+    still opens. Haptic tick on open (Lab `haptics.tick`, web `navigator.vibrate`).
+  Where: web — every `BumpButton` (the explorer's Word / Character views, the deck page's rows and edit sheet, the
+  card hub, Paste a list, Make flashcards, Up next's "⚡ Today", idioms, meme review, clips' word rows), the homework
+  pass's `PassBumpButton`, AddChunkModal's "⚡ Study it today" (Coach / chat Explain, sentence rows, picture hunt), Up
+  next's row ⚡; Lab — the homework pass's `BumpToggle`, `BumpFirstRow` (the reader / add-word / chat word sheets),
+  the explorer's ⚡ (Word view, own-card block), the deck page and the card hub (the Lab's Paste a list, Make flashcards, Up next, clips, idioms and meme-review ⚡ chips are tap-only for now — android-lab/PARITY.md). The tutor's ⚡ on a student's card
+  (`bump_student_cards`) and the ⋯ tiles' per-card ⚡ are already one card and stay as they are. Analytics:
+  `study.bump_picker_open { source, via: long_press | right_click | keyboard, bumped, words }`, `study.bump_added`
+  gains `types` (the card types joined with /, or `whole`) and `via` (tap | long_press | right_click | keyboard |
+  card), `study.bump_cleared` gains `via` (tap | picker).
 - **During a session — the new word comes next** (Nov 2026, Jerome: "Don't add the new card to the mix straight
   away. I think it would be good if that blue card appeared straight away"; `shared/decks/bump-next.ts`, Lab core
   `BumpNext.kt`, parity-tested by `parity/fixtures/bump-next.ts`). Every bump row written while a session is open —

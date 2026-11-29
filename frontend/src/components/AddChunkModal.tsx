@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BumpSource } from '@shared/decks';
+import { bumpedTypesLabel, type BumpSource } from '@shared/decks';
 import { sourceDeckForBump, sourceDeckName, type SourceDeckKey } from '@shared/decks/source-decks';
 import { type LocalNote } from '../db/database';
 import { trackError } from '../services/analytics';
 import { bumpNotes, findExistingNotes, useBumps } from '../services/studyBumps';
 import { addCardToSourceDeck, type AddedToDeck } from '../services/sourceDecks';
 import { AddedToDeckLine } from './sourceDecks/AddedToDeckLine';
+import { BumpHoldHint, useBumpPicker } from './bumps/BumpPicker';
 import './bumps/bumps.css';
 import '../pages/RoleplayPage.css';
 import './AddChunkModal.css';
@@ -72,8 +73,20 @@ export function AddChunkModal(props: {
 
   const existingIds = (existing ?? []).map((e) => e.note.id);
   const alreadyBumped = existingIds.length > 0 && existingIds.every((id) => bumps.has(id));
+  // "Hold ⚡ to choose the card": which card types (components/bumps/BumpPicker.tsx).
+  const { holdProps, swallowClick, picker } = useBumpPicker({
+    noteIds: existingIds,
+    source,
+    hanziById: new Map((existing ?? []).map((e) => [e.note.id, e.note.hanzi])),
+    onSaved: (m) => {
+      if (!m) return;
+      setBumpedMsg(m);
+      setTimeout(onClose, 1100);
+    },
+  });
 
   async function bump() {
+    if (swallowClick() || alreadyBumped || bumpedMsg) return;
     setBusy(true);
     setErr(null);
     try {
@@ -153,9 +166,19 @@ export function AddChunkModal(props: {
             <button className="rp-finish" onClick={() => void add()} disabled={busy} data-testid="add-chunk-add-anyway">
               {busy ? 'Adding…' : 'Add anyway'}
             </button>
-            <button className={`bump-btn${alreadyBumped || bumpedMsg ? ' bump-btn--on' : ''}`} onClick={bump} disabled={busy || alreadyBumped || !!bumpedMsg}>
-              {bumpedMsg ? '✓ Bumped' : alreadyBumped ? '⚡ Today ✓' : '⚡ Study it today'}
-            </button>
+            <span className="bump-btn-wrap">
+              <button
+                className={`bump-btn${alreadyBumped || bumpedMsg ? ' bump-btn--on' : ''}`}
+                onClick={bump}
+                {...holdProps}
+                disabled={busy || !!bumpedMsg}
+                title="Put it first in today’s study · hold to choose the card"
+              >
+                {bumpedMsg ? '✓ Bumped' : alreadyBumped ? (existingIds.length === 1 ? bumpedTypesLabel(bumps.get(existingIds[0])?.card_types) : '⚡ Today ✓') : '⚡ Study it today'}
+              </button>
+              <BumpHoldHint />
+            </span>
+            {picker}
           </div>
         ) : (
           <div className="add-chunk-foot">

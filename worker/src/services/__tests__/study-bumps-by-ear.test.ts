@@ -50,3 +50,26 @@ describe('server-planned ⚡ of a word whose clip is still being made', () => {
     expect(JSON.parse(cardTypesOf(id)!)).toEqual(['audio_to_hanzi']);
   });
 });
+
+describe('"Hold ⚡ to choose the card" (shared/decks/bump-picker.ts): a replace item', () => {
+  it('sets the card types exactly — adding English → 中文, then taking the listening card out', async () => {
+    const id = await justAdded('哪有哪有', '/api/audio/generated/n.mp3');
+    await addBumps(db, 'u1', { items: [{ id: 'b1', note_id: id, card_types: ['audio_to_hanzi'], planned: true }] });
+    await addBumps(db, 'u1', { items: [{ id: 'b2', note_id: id, card_types: ['meaning_to_hanzi', 'audio_to_hanzi'], replace: true }] });
+    expect(JSON.parse(cardTypesOf(id)!)).toEqual(['meaning_to_hanzi', 'audio_to_hanzi']);
+    await addBumps(db, 'u1', { items: [{ id: 'b3', note_id: id, card_types: ['meaning_to_hanzi'], replace: true }] });
+    expect(JSON.parse(cardTypesOf(id)!)).toEqual(['meaning_to_hanzi']);
+  });
+
+  it('narrows a whole-note bump to one card (a plain card-level item could not)', async () => {
+    const id = await justAdded('哪有哪有', '/api/audio/generated/n.mp3');
+    await addBumps(db, 'u1', { items: [{ id: 'w1', note_id: id, planned: true }] });
+    expect(cardTypesOf(id)).toBeNull();
+    const plain = await addBumps(db, 'u1', { items: [{ id: 'w2', note_id: id, card_types: ['meaning_to_hanzi'] }] });
+    expect(plain.already.map((a) => a.note_id)).toEqual([id]);
+    expect(cardTypesOf(id)).toBeNull();
+    const r = await addBumps(db, 'u1', { items: [{ id: 'w3', note_id: id, card_types: ['meaning_to_hanzi'], replace: true }] });
+    expect(r.added.map((a) => a.note_id)).toEqual([id]);
+    expect(JSON.parse(cardTypesOf(id)!)).toEqual(['meaning_to_hanzi']);
+  });
+});

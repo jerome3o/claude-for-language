@@ -3,7 +3,9 @@ package dev.jeromeswannack.chineselearning.lab.data.bumps
 import androidx.room.withTransaction
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.BumpMerge
+import dev.jeromeswannack.chineselearning.lab.core.BumpPicker
 import dev.jeromeswannack.chineselearning.lab.core.Bumps
+import dev.jeromeswannack.chineselearning.lab.core.SiblingStatus
 import dev.jeromeswannack.chineselearning.lab.core.CardQueue
 import dev.jeromeswannack.chineselearning.lab.core.LeadCard
 import dev.jeromeswannack.chineselearning.lab.core.LongTerm
@@ -327,26 +329,174 @@ object BumpStore {
             app.repo.notifyLocalChange()
             send(app)
         }
-        app.analytics.track("study.bump_added", mapOf("source" to src, "count" to (if (added) 1 else 0), "already" to (if (added) 0 else 1), "card_types" to want.size))
+        app.analytics.track("study.bump_added", mapOf("source" to src, "count" to (if (added) 1 else 0), "already" to (if (added) 0 else 1), "card_types" to want.size, "types" to BumpPicker.typesProp(want), "via" to "card"))
         return CardTypesResult(added, merge.cardTypes)
     }
 
     /** "Remove from today": hidden here at once, `DELETE /api/me/bumps/:noteId` through the Outbox. */
-    suspend fun clear(app: LabApp, noteId: String, source: String) {
+    suspend fun clear(app: LabApp, noteId: String, source: String, via: String = "tap") {
         val dao = app.repo.dao
         val row = dao.studyBumps().firstOrNull { it.noteId == noteId } ?: return
         withContext(Dispatchers.IO) {
             val outboxId = app.outbox.enqueue(OUTBOX_CLEAR, "DELETE", "/api/me/bumps/${enc(noteId)}")
             dao.upsertStudyBumps(listOf(row.copy(pending = PENDING_CLEAR, outboxId = outboxId)))
         }
-        app.analytics.track("study.bump_cleared", mapOf("source" to Bumps.normalizeBumpSource(source)))
+        app.analytics.track("study.bump_cleared", mapOf("source" to Bumps.normalizeBumpSource(source), "via" to via))
         app.repo.notifyLocalChange()
         send(app)
     }
 
+    /* ---- "Hold ⚡ to choose the card" (core BumpPicker; web services/studyBumps.ts applyBumpPicker) ---- */
+
+    /** The card types of [noteId] in today's pocket now (not reviewed since the bump); null = not bumped (or finished). */
+    private suspend fun pocketTypes(dao: LabDao, noteId: String, cards: List<CardEntity>, nowMs: Long, zone: ZoneId): List<String>? {
+        val row = dao.studyBumps().firstOrNull { it.noteId == noteId && it.pending != PENDING_CLEAR } ?: return null
+        if (cards.isEmpty()) return parseCardTypes(row.cardTypes) ?: Bumps.BUMP_CARD_TYPE_ORDER
+        val spans = dao.reviewSpans(cards.map { it.id })
+        val open = Bumps.bumpedCardsForNote(
+            cards.map { it.toQueueCard() },
+            QueueBump(noteId, Js.parseDate(row.createdAt), parseCardTypes(row.cardTypes)),
+            spans.associate { it.cardId to Js.parseDate(it.lastAt) },
+            spans.associate { it.cardId to Js.parseDate(it.firstAt) },
+            StudyQueue.cutoff(nowMs, zone, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.rolloverHour).ts,
+        )
+        return if (open.isEmpty()) null else Bumps.normalizeBumpCardTypes(open.map { it.cardType })
+    }
+
+    /** What the picker shows (core BumpPicker.rows): [inToday] = the pocket's types (null = not in today). */
+    data class PickerState(val rows: List<BumpPicker.Row>, val inToday: List<String>?, val hanzi: String, val words: Int)
+
+    /** The picker for [noteIds], from the phone (offline). [justCreated] = note id → hanzi of a note "+ Add as card" just made. */
+    suspend fun loadPicker(
+        app: LabApp,
+        noteIds: List<String>,
+        justCreated: Map<String, String> = emptyMap(),
+        nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): PickerState {
+        val dao = app.repo.dao
+        val ids = noteIds.distinct()
+        val notes = dao.notes(ids).associateBy { it.id }
+        val decks = if (notes.isEmpty()) emptyMap() else dao.decks().associateBy { it.id }
+        var knownOnce: Set<String>? = null
+        val known: suspend () -> Set<String> = { knownOnce ?: knownCharacters(app).also { knownOnce = it } }
+        data class Per(val cards: List<CardEntity>, val inToday: List<String>?, val tap: List<String>?)
+        val per = ids.map { id ->
+            val note = notes[id]
+            val cards = if (note != null) dao.cardsOfNotes(listOf(id)) else emptyList()
+            val plan = when {
+                note != null -> studyTodayPlan(app, note, cards, decks[note.deckId], known)
+                justCreated[id] != null -> justCreatedPlan(app, justCreated.getValue(id), known)
+                else -> null
+            }
+            Per(cards, pocketTypes(dao, id, cards, nowMs, zone), if (plan != null) plan.cardTypes else listOf(dev.jeromeswannack.chineselearning.lab.core.CardTypes.AUDIO_TO_HANZI))
+        }
+        val one = per.singleOrNull()
+        val first = per.firstOrNull()?.inToday
+        val same = first != null && per.all { it.inToday == first }
+        val inToday = if (one != null) one.inToday else if (same) first else null
+        val rows = BumpPicker.rows(
+            one?.cards?.map { SiblingStatus.card(it.toQueueCard()) }.orEmpty(),
+            inToday,
+            per.firstOrNull()?.tap,
+            StudyQueue.cutoff(nowMs, zone, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.rolloverHour).ts,
+            dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey(nowMs, zone),
+            dev.jeromeswannack.chineselearning.lab.data.holds.HoldStore.activeByCard(dao, nowMs, zone),
+        )
+        val hanzi = if (one != null) notes[ids[0]]?.hanzi ?: justCreated[ids[0]].orEmpty() else ""
+        return PickerState(rows, inToday, hanzi, ids.size)
+    }
+
+    /** What saving the picker did: the toast and its "Open ›". */
+    data class PickerResult(val message: String, val link: OpenLinks.Link?, val changed: Int)
+
+    /**
+     * Save the picker: each note's pocket becomes exactly the ticked card types it has (core BumpPicker.change);
+     * nothing ticked takes it out of today. Sent with `replace: true`, so the server sets the types as sent (a
+     * whole-note bump narrowed too). An unstarted word goes into long-term review as with a tap.
+     */
+    suspend fun applyPicker(
+        app: LabApp,
+        noteIds: List<String>,
+        picked: List<String>,
+        source: String,
+        via: String,
+        nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        justCreated: Map<String, String> = emptyMap(),
+    ): PickerResult {
+        val src = Bumps.normalizeBumpSource(source)
+        val dao = app.repo.dao
+        val ids = noteIds.distinct()
+        val notes = dao.notes(ids).associateBy { it.id }
+        val decks = if (notes.isEmpty()) emptyMap() else dao.decks().associateBy { it.id }
+        val items = ArrayList<BumpItemBody>()
+        val rows = ArrayList<StudyBumpEntity>()
+        val setIds = ArrayList<String>()
+        val setHanzi = ArrayList<String>()
+        val longTerms = LinkedHashMap<String, Int?>()
+        var cleared = 0
+        for (id in ids) {
+            val note = notes[id]
+            if (note == null && id !in justCreated) continue
+            val cards = if (note != null) dao.cardsOfNotes(listOf(id)) else emptyList()
+            val has = cards.map { it.cardType }.toSet()
+            val want = picked.filter { cards.isEmpty() || it in has }
+            val change = BumpPicker.change(pocketTypes(dao, id, cards, nowMs, zone), want)
+            when (change.action) {
+                BumpPicker.CLEAR -> { clear(app, id, src, via = "picker"); cleared++ }
+                BumpPicker.SET -> {
+                    val clientId = UUID.randomUUID().toString()
+                    items += BumpItemBody(clientId, id, nowIso(nowMs), src, change.cardTypes, planned = true, replace = true)
+                    rows += StudyBumpEntity(id, clientId, nowIso(nowMs), src, bumpedByName = null, pending = PENDING_ADD, cardTypes = encodeCardTypes(change.cardTypes))
+                    setIds += id
+                    setHanzi += note?.hanzi ?: justCreated[id].orEmpty()
+                    if (note != null) {
+                        val plan = studyTodayPlan(app, note, cards, decks[note.deckId])
+                        if (plan.setLongTerm) longTerms[id] = plan.longTerm
+                    }
+                }
+            }
+        }
+        if (items.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                val outboxId = items.first().id
+                app.outbox.enqueueJson(OUTBOX_ADD, "POST", "/api/me/bumps", BumpBody(items), id = outboxId)
+                dao.upsertStudyBumps(rows.map { it.copy(outboxId = outboxId) })
+            }
+            for ((noteId, pref) in longTerms) LongTermStore.set(app, noteId, pref)
+            app.repo.notifyLocalChange()
+            send(app)
+            app.analytics.track(
+                "study.bump_added",
+                mapOf("source" to src, "count" to items.size, "already" to (ids.size - items.size - cleared), "card_types" to picked.size, "types" to BumpPicker.typesProp(picked), "via" to via),
+            )
+        }
+        val message = BumpPicker.savedMessage(picked, setHanzi, items.size, cleared)
+        val link = if (setIds.isEmpty()) null else OpenLinks.studyToday(setIds.mapIndexed { i, nid -> nid to setHanzi.getOrNull(i) })
+        if (message.isNotEmpty()) BumpToasts.remember(message, link)
+        return PickerResult(message, link, items.size + cleared)
+    }
+
+    /** The quiet "Hold ⚡ to choose the card" (core BumpPicker.showHoldHint): counted once per app process. */
+    @Volatile private var holdHintCounted = false
+
+    fun showHoldHint(app: LabApp): Boolean {
+        val show = BumpPicker.showHoldHint(app.prefs.bumpHoldHintSessions, app.prefs.bumpHoldHintOpened)
+        if (show && !holdHintCounted) {
+            holdHintCounted = true
+            app.prefs.bumpHoldHintSessions = app.prefs.bumpHoldHintSessions + 1
+        }
+        return show
+    }
+
+    fun holdHintOpened(app: LabApp) {
+        if (!app.prefs.bumpHoldHintOpened) app.prefs.bumpHoldHintOpened = true
+    }
+
     private fun track(app: LabApp, source: String, r: Result) {
         if (r.added.isEmpty() && r.already.isEmpty()) return
-        app.analytics.track("study.bump_added", mapOf("source" to Bumps.normalizeBumpSource(source), "count" to r.added.size, "already" to r.already.size, "card_types" to r.kinds.count { it != StudyToday.WHOLE }))
+        app.analytics.track("study.bump_added", mapOf("source" to Bumps.normalizeBumpSource(source), "count" to r.added.size, "already" to r.already.size, "card_types" to r.kinds.count { it != StudyToday.WHOLE }, "via" to "tap"))
     }
 
     private fun send(app: LabApp) {

@@ -146,6 +146,7 @@ class HomeworkPassViewModel(private val app: LabApp, private val id: String) : V
             bumped = current != null && current in bumpedNotes,
             bumpedBy = current?.let { bumpedNotes[it]?.by },
             bumpKind = current?.let { c -> bumpedNotes[c]?.let { PassBump.kindOfRow(it.cardTypes) } ?: notes?.get(c)?.let { bumpPlan(it).kind } } ?: PassBump.WHOLE,
+            bumpedTypes = current?.let { bumpedNotes[it]?.cardTypes },
             deckId = a.target_id,
             oneOffOnly = !Homework.hasFsrs(a.mode),
             addState = l.add,
