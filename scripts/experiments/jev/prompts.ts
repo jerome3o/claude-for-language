@@ -11,3 +11,10 @@ export { GEMINI_FLASH_MODELS, leastThinking } from '../../../worker/src/services
 export { sentenceGradeOf } from '../../../shared/lesson/sentenceCheck';
 export { EXACT_ANSWER_HEADLINE } from '../../../shared/lesson/answerCheck';
 export { default as Anthropic } from '@anthropic-ai/sdk';
+// Part 3 (sentence_making: the lesson's grade vs the Coach vs Jev — sentence-run.mjs).
+export { SENTENCE_COACH_SYSTEM_PROMPT, COACH_TOOL, normalizeCoachResult } from '../../../worker/src/services/sentence-coach';
+export { structuredCall } from '../../../worker/src/services/structured-call';
+export { SONNET_MODEL } from '../../../worker/src/services/models';
+export { rubricQuestions, readJevSignals } from '../../../worker/src/services/jev/rubric';
+export { spokenCheckAnswer } from '../../../shared/cards/answer';
+export { withoutPunctuation } from '../../../shared/lesson/sentenceCheck';
