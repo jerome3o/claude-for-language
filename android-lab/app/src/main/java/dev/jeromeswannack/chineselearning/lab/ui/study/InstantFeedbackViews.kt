@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.study
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,12 +30,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.LabApp
@@ -60,11 +61,10 @@ object InstantFeedbackTags {
     const val CHIP = "instant-chip"
     const val SAY_BETTER = "instant-say-better"
     const val COACH = "instant-coach"
-    const val MORE = "instant-more"
+    const val COACH_PILL = "instant-coach-pill"
     const val FIX = "instant-fix"
     const val FIX_HANZI = "instant-fix-hanzi"
     const val FIX_WHY = "instant-fix-why"
-    const val TIP = "sentence-tip"
 }
 
 /** What the line shows (a stateless snapshot: screenshots render it directly). fix = null | "loading" | "failed" | the fix. */
@@ -184,9 +184,7 @@ fun InstantLineContent(
                 for (c in view.chips) InstantChip(c)
             }
             if (view.coach == "quiet" && onCoach != null) {
-                TextButton(onClick = { onCoach(true) }, modifier = Modifier.heightIn(min = 44.dp).testTag(InstantFeedbackTags.MORE)) {
-                    Text(InstantFeedback.MORE_LABEL, color = Lab.colors.muted, fontSize = 13.sp, textDecoration = TextDecoration.Underline)
-                }
+                CoachPill { onCoach(true) }
             }
         }
         val showImprove = canImprove && view.improve && ui.online && ui.fixState == null
@@ -221,6 +219,30 @@ private fun InstantChip(c: InstantFeedback.Chip) {
             .testTag("${InstantFeedbackTags.CHIP}-${c.id}"),
     ) {
         Text(glyph + c.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink)
+    }
+}
+
+/** The clean read's "💬 Coach": chip-sized like [InstantChip] (the web's `.instant-coach-pill`), a 44dp touch target. */
+@Composable
+private fun CoachPill(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .semantics { role = Role.Button }
+            .testTag(InstantFeedbackTags.COACH_PILL),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Lab.colors.faint)
+                .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(50))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Text(InstantFeedback.COACH_PILL_LABEL, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink)
+        }
     }
 }
 
@@ -259,16 +281,4 @@ private fun FixCard(fix: SentenceFix, onPractised: ((String) -> Unit)?, preview:
             }
         }
     }
-}
-
-/** The read card's question-side tip (the web's `.sentence-tip`). */
-@Composable
-fun SentenceTipLine() {
-    Text(
-        InstantFeedback.SENTENCE_TIP,
-        fontSize = 13.sp,
-        color = Lab.colors.muted,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(InstantFeedbackTags.TIP),
-    )
 }

@@ -3685,12 +3685,12 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   (`isSentenceAttempt`, `shared/instant-feedback`, Lab `core/…/InstantFeedback.kt`, parity-tested): the box says green
   **"✓ Used in a sentence"** (the reading counts as a match, as "contains" always did for Good / Hard mode / the pass) and
   under it **Jev's instant read** of the sentence (`POST /api/instant-feedback`, surface `read_sentence`, ~0.1 s):
-  clean → "✓ Natural" + a quiet "More ▸" to the Coach; flagged → "≈ Could be more natural" / "Hard to follow" /
+  clean → "✓ Natural" + a small "💬 Coach" pill to the Coach; flagged → "≈ Could be more natural" / "Hard to follow" /
   "Something's off" + **✨ Say it better** (the sentence-making fix path, `POST /api/lessons/sentence-fix`, his sentence
   minimally rewritten + one line why, cached) and **Open in Coach**; unsure → "Clear" + both buttons. The rewrite gets ▶ +
   🎤 Say it (PractiseSentence / Lab `PractiseSentenceRow`). Practice only: no new review event, the rating is never
-  blocked; offline / no read → nothing extra. The first 5 word read cards show "Tip: say the word in a sentence for
-  feedback" under the hanzi (per device, never again after a sentence attempt). Web `components/instantFeedback/`, Lab
+  blocked; offline / no read → nothing extra. No question-side tip (removed Nov 2026 — "it's going to get old really
+  quick"). Web `components/instantFeedback/`, Lab
   `ui/study/InstantFeedbackViews.kt`; E2E `read-card-sentence.spec.ts`.
 - **Read takes checked by Claude** (Nov 2026; Jerome, Hard mode, the card 我越学中文，越觉得英文很繁琐。 read aloud: "✕
   Didn't match" for 我越学中文，越觉得英语很"繁琐"。 — "I think it's to do with the apostrophes, but can you update the logic of

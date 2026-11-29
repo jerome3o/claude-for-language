@@ -78,11 +78,12 @@ async function sayIt(page: Page, record: ReturnType<Page['getByRole']>) {
   await expect(page.getByTestId('study-card-back')).toBeVisible();
 }
 
-test('the word alone: ✓ Match, no instant read; the tip shows on the question', async ({ page, request }) => {
+test('the word alone: ✓ Match, no instant read; no tip on the question', async ({ page, request }) => {
   test.setTimeout(120_000);
   const { record, instant } = await setUp(page, request, '银行。');
-  await expect(page.getByTestId('sentence-tip')).toHaveText('Tip: say the word in a sentence for feedback');
-  await shot(page, 'read-sentence-01-tip');
+  // Jerome, Nov 2026: the "Tip: say the word in a sentence for feedback" line is gone ("it's going to get old really quick").
+  await expect(page.getByText('say the word in a sentence for feedback')).toHaveCount(0);
+  await shot(page, 'read-sentence-01-question');
   await sayIt(page, record);
   await expect(page.getByTestId('you-said')).toHaveAttribute('data-state', 'match', { timeout: 15000 });
   await expect(page.getByTestId('instant-feedback')).toHaveCount(0);
@@ -90,7 +91,7 @@ test('the word alone: ✓ Match, no instant read; the tip shows on the question'
   expect(instant).toHaveLength(0);
 });
 
-test('a natural sentence: ✓ Used in a sentence + ✓ Natural, no buttons, a quiet More ▸', async ({ page, request }) => {
+test('a natural sentence: ✓ Used in a sentence + ✓ Natural, no buttons, a 💬 Coach pill', async ({ page, request }) => {
   test.setTimeout(120_000);
   const { record, instant } = await setUp(page, request, '我今天下午要去银行取钱。');
   await sayIt(page, record);
@@ -101,7 +102,7 @@ test('a natural sentence: ✓ Used in a sentence + ✓ Natural, no buttons, a qu
   await expect(line).toHaveAttribute('data-route', 'clean', { timeout: 15000 });
   await expect(page.getByTestId('instant-chip-natural')).toHaveText('✓Natural');
   await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
-  await expect(page.getByTestId('instant-more')).toBeVisible();
+  await expect(page.getByTestId('instant-coach-pill')).toHaveText('💬 Coach');
   expect(instant).toHaveLength(1);
   expect(instant[0]).toMatchObject({ surface: 'read_sentence', input: 'spoken', words: ['银行'], task: 'Use 银行 (bank) in a sentence of your own.' });
   // The rating isn't blocked: the ratings are there.

@@ -1156,10 +1156,3 @@
   padding: 0;
 }
 
-/* Instant feedback (docs/INSTANT_FEEDBACK.md): the read card's one-line tip on the first few word cards. */
-.sentence-tip {
-  margin: 0.5rem auto 0;
-  max-width: 22rem;
-  font-size: 0.8125rem;
-  color: var(--color-text-light);
-}

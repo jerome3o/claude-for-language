@@ -432,7 +432,6 @@ object AnalyticsEvents {
         ev("feedback.instant_practise", "feedback", listOf("surface", "result", "where")),
         ev("feedback.pill_tap", "feedback", listOf("surface", "pill", "state", "where")),
         ev("feedback.pill_reason", "feedback", listOf("surface", "pill", "result", "cached", "ms", "where")),
-        ev("feedback.instant_tip", "feedback", listOf("n")),
         ev("notification.tapped", "notifications", listOf("kind")),
         ev("error.shown", "errors", listOf("code", "where", "status")),
         ev("auth.signed_out_detected", "auth", listOf("platform", "where")),

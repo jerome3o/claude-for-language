@@ -176,12 +176,8 @@ class InstantFeedbackParityTest {
     }
 
     @Test
-    fun tipsTasksAndLabels() {
+    fun tasksAndLabels() {
         val f = fixture()
-        for (c in f["tips"]!!.jsonArray) {
-            val o = c.jsonObject
-            assertEquals(o["shows"]!!.jsonPrimitive.boolean, InstantFeedback.tipShows(o["shown"]!!.jsonPrimitive.int, o["used"]!!.jsonPrimitive.boolean), o.toString())
-        }
         for (c in f["tasks"]!!.jsonArray) {
             val o = c.jsonObject
             assertEquals(o["task"]!!.str, InstantFeedback.readSentenceTask(o["hanzi"]!!.str!!, o["english"]!!.str), o.toString())
@@ -189,9 +185,8 @@ class InstantFeedbackParityTest {
         val labels = f["labels"]!!.jsonObject
         assertEquals(labels["chips"]!!.jsonObject.mapValues { it.value.str }, InstantFeedback.CHIP_LABEL)
         assertEquals(labels["coach"]!!.str, InstantFeedback.COACH_LABEL)
-        assertEquals(labels["more"]!!.str, InstantFeedback.MORE_LABEL)
+        assertEquals(labels["coachPill"]!!.str, InstantFeedback.COACH_PILL_LABEL)
         assertEquals(labels["sayBetter"]!!.str, InstantFeedback.SAY_BETTER_LABEL)
-        assertEquals(labels["tip"]!!.str, InstantFeedback.SENTENCE_TIP)
         assertEquals(labels["usedInSentence"]!!.str, InstantFeedback.USED_IN_SENTENCE)
     }
 }

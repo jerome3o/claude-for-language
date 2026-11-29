@@ -3,7 +3,7 @@
  * never a verdict. The rules (route → chips, when to offer ✨ Say it better / the Coach, "Clear · checking…") are the
  * shared `instantView` (shared/instant-feedback); Lab `InstantFeedbackLine` in ui/study/InstantFeedbackViews.kt.
  *
- *   ✓ Natural                                   More ▸          (clean: no buttons)
+ *   ✓ Natural  (💬 Coach)                                       (clean: no buttons, a small pill to the Coach)
  *   ≈ Could be more natural   [✨ Say it better] [Open in Coach]  (flagged)
  *   Clear                     [✨ Say it better] [Open in Coach]  (unsure)
  *
@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import {
-  INSTANT_COACH_LABEL, INSTANT_MORE_LABEL, INSTANT_SAY_BETTER_LABEL, instantFixProblem, instantView,
+  INSTANT_COACH_LABEL, INSTANT_COACH_PILL_LABEL, INSTANT_SAY_BETTER_LABEL, instantFixProblem, instantView,
   type InstantResult, type InstantSurface,
 } from '@shared/instant-feedback';
 import type { SentenceFix } from '@shared/lesson/sentenceCheck';
@@ -132,8 +132,8 @@ export function InstantFeedbackLine({
           ))}
         </span>
         {view.coach === 'quiet' && onCoach && (
-          <button type="button" className="instant-more" data-testid="instant-more" onClick={(e) => { e.stopPropagation(); coach(true); }}>
-            {INSTANT_MORE_LABEL}
+          <button type="button" className="instant-chip instant-chip--neutral instant-coach-pill" data-testid="instant-coach-pill" onClick={(e) => { e.stopPropagation(); coach(true); }}>
+            {INSTANT_COACH_PILL_LABEL}
           </button>
         )}
       </div>

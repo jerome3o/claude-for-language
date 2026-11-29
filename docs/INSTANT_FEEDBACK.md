@@ -22,11 +22,11 @@ and a poor **grader**, and this tooling is built on exactly that:
 |---|---|---|
 | Client | `worker/src/services/jev/client.ts` | `askJev(state, questions, deps)`: ONE batched request to `POST https://api.typesafe.ai/v1/systemone` (model `jev-latest`, bearer `TYPESAFE_AI_KEY`), 1.5 s hard timeout per attempt, one retry on 429 / 5xx / a network error within 2.5 s, **never throws** (null = the surface behaves as before). Nothing is logged but the status. |
 | Rubric | `worker/src/services/jev/rubric.ts` | The experiment's five questions — meaning (choice yes / partly / no), understandable (score 1–4), natural (score 1–4), errors (score serious / minor / none), better way (noul) — with a context per surface. The old yes/no "target words used right" question was dropped (it said yes to nearly everything); for `sentence_making` it is back as ONE question per target word with three options — correct / misused / missing (`targetWordQuestion`, experiment part 3) — read into `signals.target` (the worst word). `readJevSignals`: scores rounded to the nearest level. |
-| Route + view | `shared/instant-feedback/instant.ts` (Lab `core/…/InstantFeedback.kt`, parity-tested by `parity/fixtures/instant-feedback.ts`) | `instantRoute(signals)` → `clean` / `flagged` (+ flags, most important first) / `unsure`; `instantView(result, { claudeChecking, allowFinal })` → chips, whether to offer ✨ Say it better / the Coach, whether the ✓ is final; `instantFixProblem` (what Claude's fix is told); `isSentenceAttempt`, the tip rule, the read card's task line. |
+| Route + view | `shared/instant-feedback/instant.ts` (Lab `core/…/InstantFeedback.kt`, parity-tested by `parity/fixtures/instant-feedback.ts`) | `instantRoute(signals)` → `clean` / `flagged` (+ flags, most important first) / `unsure`; `instantView(result, { claudeChecking, allowFinal })` → chips, whether to offer ✨ Say it better / the Coach, whether the ✓ is final; `instantFixProblem` (what Claude's fix is told); `isSentenceAttempt`, the read card's task line. |
 | Service | `worker/src/services/instant-feedback.ts` | Validates the request (`pickInstantInput`), builds the STATE (the same user turn Claude's check of that surface sees), caches the signals for everyone in `lesson_answer_checks` (`instant:` + surface + context + answer without punctuation; `exercise_type` `instant:<surface>`, verdict = route; `INSTANT_FEEDBACK_VERSION`). E2E_TEST_MODE → `fakeInstantSignals` FIRST. |
 | Endpoint | `worker/src/routes/instant-feedback.ts` | `POST /api/instant-feedback { surface, answer, input?, words?, task?, prompt_en?, model_answer?, model_pinyin?, exercise_type?, focus?, hints? }` → 200 `{ result: { route, flags, signals } \| null, cached, ms, reason? }` (null: no key = `unavailable`, Jev failed / timed out = `failed`); 400 `problems`. Cost guard group **`ai`**. |
 | Web | `frontend/src/api/instantFeedback.ts`, `components/instantFeedback/InstantFeedbackLine.tsx` | `getInstantFeedback` (never throws, 4 s client timeout, one request per distinct answer a session), `useInstantFeedback(request)`, `InstantFeedbackLine` (chips, ✨ Say it better → `/api/lessons/sentence-fix` → the rewrite + why + ▶ / 🎤 Say it, Open in Coach). |
-| Lab | `data/api/InstantFeedbackApi.kt`, `ui/study/InstantFeedbackViews.kt` | `InstantFeedbackCache.get` (same contract), `InstantSentenceLine`, `InstantLineContent` (stateless, screenshots), `SentenceTipPref`. |
+| Lab | `data/api/InstantFeedbackApi.kt`, `ui/study/InstantFeedbackViews.kt` | `InstantFeedbackCache.get` (same contract), `InstantSentenceLine`, `InstantLineContent` (stateless, screenshots). |
 
 Surfaces (the `surface` field): `read_sentence` (a read card's word used in a sentence), `sentence_making`, `translate`,
 `oral`. Each surface's context is the experiment's (translate) or written the same way.
@@ -52,8 +52,7 @@ anything else → clean.
 The learner's sentence (text only, never a recording) is sent to TypeSafe — named on the privacy page (`/privacy`,
 `frontend/src/pages/PrivacyPage.tsx`) with the other processors. Analytics carry ids / enums / counts only:
 `feedback.instant_shown { surface, outcome, flags, cached, ms, where }`, `feedback.instant_improve { surface, outcome,
-result }`, `feedback.instant_coach { surface, outcome, quiet }`, `feedback.instant_practise { surface, result }`,
-`feedback.instant_tip { n }`.
+result }`, `feedback.instant_coach { surface, outcome, quiet }`, `feedback.instant_practise { surface, result }`.
 
 ## Where it is used
 
@@ -68,7 +67,8 @@ and get immediate feedback — could I have said it better? is there a more idio
   "contains" always did for Good / Hard mode / the homework pass) instead of the yellow "≈ Contains the answer".
 - **Instant read** of the sentence (target word + its meaning as context, task "Use 银行 (bank) in a sentence of your
   own."), shown under "You said":
-  - clean → "✓ Natural", no buttons, a quiet "More ▸" to the Coach;
+  - clean → "✓ Natural", no buttons, a small **"💬 Coach"** pill beside it (chip-sized; was a "More ▸" text link
+    until Nov 2026) → `/coach?text=…&action=check` with the sentence;
   - flagged → its chips + **✨ Say it better** + **Open in Coach**;
   - unsure → "Clear" / "Mostly clear" + both buttons.
 - **✨ Say it better** = the sentence-making fix path (`POST /api/lessons/sentence-fix`, words = [the word], told the
@@ -76,9 +76,9 @@ and get immediate feedback — could I have said it better? is there a more idio
   🎤 Say it to practise it (PractiseSentence / Lab `PractiseSentenceRow`; nothing stored).
 - **Open in Coach** = the card's existing "Check in Coach" path (the sentence checked in a Claude thread, back to the card).
 - Never blocks rating; practice only (no new review event); offline → nothing extra (the take still matches the word).
-- The first 5 word read cards (per device) show **"Tip: say the word in a sentence for feedback"** under the hanzi —
-  never again once he has used a word in a sentence.
-- Web `pages/StudyPage.tsx` (session + homework pass), Lab `ui/study/CardStage.kt` (`TranscriptionLine`, `CardFront`).
+- No tip on the question side: the "Tip: say the word in a sentence for feedback" line of PR #812 was removed in
+  Nov 2026 (Jerome: "It's going to get old really quick"); the card's "💡 Use in a sentence" prompt stays.
+- Web `pages/StudyPage.tsx` (session + homework pass), Lab `ui/study/CardStage.kt` (`TranscriptionLine`).
   Tests: `shared/instant-feedback/instant.test.ts`, `worker/src/services/__tests__/instant-feedback.test.ts`,
   `InstantFeedbackLine.test.tsx`, E2E `e2e/tests/read-card-sentence.spec.ts`, Lab `InstantFeedbackParityTest`,
   `InstantFeedbackScreenshots`.

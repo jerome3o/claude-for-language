@@ -1,5 +1,5 @@
 /**
- * The instant-feedback line (docs/INSTANT_FEEDBACK.md): clean → ✓ Natural + a quiet More ▸; flagged → its chips +
+ * The instant-feedback line (docs/INSTANT_FEEDBACK.md): clean → ✓ Natural + a small 💬 Coach pill; flagged → its chips +
  * ✨ Say it better + Open in Coach; Say it better shows Claude's minimal rewrite with its why and ▶ + 🎤 Say it;
  * nothing at all when there is no read. And the read card's "✓ Used in a sentence".
  */
@@ -43,14 +43,15 @@ const done = (s: InstantSignals): InstantState => ({ status: 'done', response: {
 const FIX = { words: ['银行'], task: 'Use 银行 (bank) in a sentence of your own.', input: 'spoken' as const };
 
 describe('InstantFeedbackLine', () => {
-  it('clean: ✓ Natural, no Say it better, a quiet More ▸ to the Coach', () => {
+  it('clean: ✓ Natural, no Say it better, a small 💬 Coach pill to the Coach', () => {
     const onCoach = vi.fn();
     const el = render(<InstantFeedbackLine surface="read_sentence" state={done(CLEAN)} sentence="我去银行取钱" fix={FIX} onCoach={onCoach} allowFinal />);
     expect(q(el, 'instant-feedback')!.dataset.route).toBe('clean');
     expect(q(el, 'instant-feedback')!.dataset.final).toBe('true');
     expect(q(el, 'instant-chip-natural')!.textContent).toBe('✓Natural');
     expect(q(el, 'instant-say-better')).toBeNull();
-    act(() => q(el, 'instant-more')!.click());
+    expect(q(el, 'instant-coach-pill')!.textContent).toBe('💬 Coach');
+    act(() => q(el, 'instant-coach-pill')!.click());
     expect(onCoach).toHaveBeenCalledWith('我去银行取钱');
   });
 

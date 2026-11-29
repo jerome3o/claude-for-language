@@ -494,11 +494,10 @@ export const ANALYTICS_EVENTS = {
   'feedback.sent': e('feedback', 'Sent in-app feedback (kind = feedback | bug; queued = saved offline, sent later).', ['via', 'kind', 'has_screenshot', 'queued']),
   'feedback.instant_shown': e('feedback', 'Instant feedback (docs/INSTANT_FEEDBACK.md, Jev) was shown: surface = read_sentence | sentence_making | translate | oral; outcome = clean | flagged | unsure; flags = how many; cached; ms = the request; where = session | homework | lesson.', ['surface', 'outcome', 'flags', 'cached', 'ms', 'where']),
   'feedback.instant_improve': e('feedback', 'Tapped ✨ Say it better on an instant-feedback line (surface, outcome); result = ok | failed | offline.', ['surface', 'outcome', 'result', 'where']),
-  'feedback.instant_coach': e('feedback', 'Opened the sentence in the Coach from an instant-feedback line (surface, outcome; quiet = the small More ▸ link of a clean read).', ['surface', 'outcome', 'quiet', 'where']),
+  'feedback.instant_coach': e('feedback', 'Opened the sentence in the Coach from an instant-feedback line (surface, outcome; quiet = the small 💬 Coach pill of a clean read).', ['surface', 'outcome', 'quiet', 'where']),
   'feedback.instant_practise': e('feedback', 'Said the improved sentence aloud (▶ + 🎤 Say it under ✨ Say it better): result = right | close | wrong.', ['surface', 'result', 'where']),
   'feedback.pill_tap': e('feedback', 'Tapped an instant pill on a checked answer (docs/INSTANT_FEEDBACK.md "Pills Claude sees"): surface, pill = its id, state = plain | agreed | cleared | checked_again | flagged (Claude\'s word on it).', ['surface', 'pill', 'state', 'where']),
   'feedback.pill_reason': e('feedback', 'A tapped pill\'s 1–2 line reason came back: result = shown | offline | failed; cached; ms.', ['surface', 'pill', 'result', 'cached', 'ms', 'where']),
-  'feedback.instant_tip': e('feedback', 'The read card\'s one-line tip "say the word in a sentence for feedback" was shown (n = how many read cards it has been shown on, this one included).', ['n']),
 
   // ── notifications ──────────────────────────────────────────────────────
   'notification.tapped': e('notifications', 'Opened the app from a notification.', ['kind']),

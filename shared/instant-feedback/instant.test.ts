@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  instantFixProblem, instantRoute, instantView, isSentenceAttempt, parseInstantResult, readSentenceTask, sentenceTipShows,
+  instantFixProblem, instantRoute, instantView, isSentenceAttempt, parseInstantResult, readSentenceTask,
   type InstantSignals,
 } from './instant';
 
@@ -80,10 +80,7 @@ describe('isSentenceAttempt', () => {
 });
 
 describe('the rest', () => {
-  it('tip, task and fix problem', () => {
-    expect(sentenceTipShows(0, false)).toBe(true);
-    expect(sentenceTipShows(5, false)).toBe(false);
-    expect(sentenceTipShows(0, true)).toBe(false);
+  it('task and fix problem', () => {
     expect(readSentenceTask('银行', 'bank')).toBe('Use 银行 (bank) in a sentence of your own.');
     expect(readSentenceTask('银行', ' ')).toBe('Use 银行 in a sentence of your own.');
     expect(instantFixProblem(instantRoute({ ...clean, errors: 'serious' }))).toBe('it has a grammar or word-choice error');
