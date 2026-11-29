@@ -8,19 +8,19 @@
  * - E2E_TEST_MODE takes the deterministic stand-in FIRST (`fakeInstantSignals`), whatever key is set.
  * - No key / Jev down / a timeout → `{ result: null }`: the surface behaves as it did before.
  */
-import { scrubSpokenTranscript, spokenCheckAnswer } from '@shared/cards/answer';
+import { scrubSpokenTranscript } from '@shared/cards/answer';
 import {
   isInstantSurface, instantRoute, parseInstantResult, type InstantResult, type InstantSignals, type InstantSurface,
 } from '@shared/instant-feedback';
-import { withoutPunctuation } from '@shared/lesson/sentenceCheck';
+import { sentenceCheckAnswer, withoutPunctuation } from '@shared/lesson/sentenceCheck';
 import type { AnswerCheckInput } from '@shared/lesson/answerCheck';
 import type { Env } from '../types';
 import { askJev, jevDeps, type JevDeps } from './jev/client';
 import { readJevSignals, rubricQuestions } from './jev/rubric';
 import { answerCheckUserTurn } from './answer-check';
 
-/** Bump when the questions / the state change: older cached reads are then asked again. */
-export const INSTANT_FEEDBACK_VERSION = 1;
+/** Bump when the questions / the state change: older cached reads are then asked again. v2 = the per-word target questions. */
+export const INSTANT_FEEDBACK_VERSION = 2;
 
 export const INSTANT_LIMITS = { answer: 300, word: 40, words: 6, task: 300, prompt: 500, model: 300, focus: 120, hints: 8 } as const;
 
@@ -104,7 +104,8 @@ export function instantState(input: InstantInput): string {
   return [
     input.surface === 'read_sentence' ? `Target word: ${words.join('、')}` : `Target words: ${words.join('、')}`,
     input.task ? `Task: ${input.task}` : null,
-    `The learner's sentence${spoken ? ' (SPOKEN — speech-recognition transcript, punctuation removed)' : ''}: ${spokenCheckAnswer(input.answer, input.input)}`,
+    // The same sentence Claude's check reads: punctuation never graded, hesitation sounds dropped.
+    `The learner's sentence${spoken ? ' (SPOKEN — speech-recognition transcript, punctuation removed)' : ''}: ${sentenceCheckAnswer(input.answer, input.input)}`,
   ].filter(Boolean).join('\n');
 }
 
@@ -131,7 +132,11 @@ async function sha256(text: string): Promise<string> {
  */
 export function fakeInstantSignals(input: InstantInput): InstantSignals {
   const answer = withoutPunctuation(scrubSpokenTranscript(input.answer));
-  const clean: InstantSignals = { meaning: 'yes', p_meaning_yes: 0.96, understandable: 4, natural: 4, errors: 'none', p_better: 0.06 };
+  // sentence_making: the per-word question (a target word not in the sentence → missing).
+  const target = input.surface === 'sentence_making' && input.words?.length
+    ? (input.words.some((w) => !answer.includes(withoutPunctuation(w))) ? 'missing' as const : 'correct' as const)
+    : null;
+  const clean: InstantSignals = { meaning: 'yes', p_meaning_yes: 0.96, understandable: 4, natural: 4, errors: 'none', p_better: 0.06, ...(target ? { target } : {}) };
   if (answer.includes('乱')) return { ...clean, meaning: 'partly', p_meaning_yes: 0.3, understandable: 1, natural: 1, errors: 'serious', p_better: 0.97 };
   const word = input.words?.[0];
   if ((word && answer.startsWith(word)) || answer.includes('吗吗')) return { ...clean, natural: 2, p_better: 0.85 };
@@ -170,8 +175,9 @@ export async function instantFeedback(env: Pick<Env, 'DB' | 'E2E_TEST_MODE' | 'T
     }
   }
   if (!jev) return { result: null, cached: false, ms: Date.now() - started, reason: 'unavailable' };
-  const answer = await askJev(instantState(input), rubricQuestions(input.surface), jev);
-  const signals = answer ? readJevSignals(answer.answers) : null;
+  const words = input.surface === 'sentence_making' ? (input.words ?? []).length : 0;
+  const answer = await askJev(instantState(input), rubricQuestions(input.surface, input.words ?? []), jev);
+  const signals = answer ? readJevSignals(answer.answers, words) : null;
   if (!signals) return { result: null, cached: false, ms: Date.now() - started, reason: 'failed' };
   const result = instantRoute(signals);
   if (db) {

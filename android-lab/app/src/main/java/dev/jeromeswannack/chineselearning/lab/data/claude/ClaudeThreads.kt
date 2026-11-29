@@ -181,6 +181,17 @@ class ClaudeThreads(
         return res.thread.id
     }
 
+    /**
+     * "Open in Coach" under a lesson's sentence_making check (the web's `startLessonSentenceCoach`): a ✏️ Check thread
+     * that starts with THAT check as its analysis. Online only; throws when the server says no.
+     */
+    suspend fun startLessonSentenceCoach(text: String, sentenceCheck: kotlinx.serialization.json.JsonObject): String {
+        val body = ClaudeCreateBody(newId(), newId(), ClaudeContextDto(), "check", text, sentence_check = sentenceCheck)
+        val res = api.createClaudeThread(body)
+        cacheResponse(res, full = true)
+        return res.thread.id
+    }
+
     // ---------------- writing the cache ----------------
 
     private suspend fun save(c: CachedClaudeThread) =

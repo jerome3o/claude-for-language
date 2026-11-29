@@ -962,6 +962,14 @@ export interface SentenceCoachResult {
   inputLanguage: 'chinese' | 'english';
   // True when the learner's sentence was already correct and natural
   isCorrect: boolean;
+  /** The one checker's grade (services/sentence-judge.ts): right · needs_work · wrong (absent on older rows). */
+  grade?: 'right' | 'needs_work' | 'wrong';
+  /** Its one-line headline. */
+  headline?: string;
+  /** "Open in Coach" from a lesson's sentence_making: the exercise it was checked for. */
+  exercise?: { words: string[]; task?: string };
+  /** …and the instant pills he saw with Claude's word on each (labels, never re-judged here). */
+  pills?: Array<{ id: string; label: string; agree: boolean | null; note?: string }>;
   corrected: {
     hanzi: string;
     pinyin: string;

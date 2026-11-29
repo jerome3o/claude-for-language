@@ -283,6 +283,23 @@ export async function startClaudeThread(input: {
 }
 
 /**
+ * "Open in Coach" under a lesson's sentence_making check (docs/STUDY_SESSION.md "Sentence making: an honest verdict"):
+ * a ✏️ Check thread that starts with THAT check as its analysis — the server's stored one (the Coach and the lesson
+ * are the same checker), else the copy sent here. Needs a connection; throws without one or when the server says no.
+ */
+export async function startLessonSentenceCoach(input: {
+  text: string;
+  sentenceCheck: { words: string[]; task?: string; input?: 'spoken' | 'edited' | 'typed'; feedback?: unknown; instant?: unknown; pills?: unknown };
+}): Promise<string> {
+  if (isOffline()) throw Object.assign(new Error('The Coach needs a connection.'), { offline: true });
+  const res = await createClaudeThread({
+    client_id: newClientId(), message_client_id: newClientId(), context: { kind: 'general' }, intent: 'check', text: input.text, sentence_check: input.sentenceCheck,
+  });
+  await cacheThreadResponse(res, { full: true });
+  return res.thread.id;
+}
+
+/**
  * Start a role-play (Practice with Claude, shared/claude/practice.ts): a practice thread with no
  * message — Claude speaks first. Needs a connection (the scene is written by the server); throws when
  * there is none or the server says no. The thread (with Claude's pending opener) is cached at once so

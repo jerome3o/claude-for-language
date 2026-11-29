@@ -388,3 +388,37 @@
 .coach-alternative-item .coach-practise {
   margin-bottom: 0.25rem;
 }
+
+/* The one checker's grade on a ✏️ Check card (CoachResultBlock): the shared result-state icon + colour, its headline —
+   the same line a lesson's sentence_making verdict shows. A lesson's "Open in Coach" adds the exercise and the pills. */
+.coach-grade {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  font-weight: 700;
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+.coach-grade-right { color: var(--result-right-ink); }
+.coach-grade-close { color: var(--color-partial-ink); }
+.coach-grade-wrong { color: var(--result-wrong-ink, #b91c1c); }
+.coach-exercise {
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+  margin-bottom: 0.5rem;
+}
+.coach-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0.25rem 0 0.5rem;
+}
+.coach-pill {
+  font-size: 0.75rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-text-light) 10%, transparent);
+  color: var(--color-text);
+}
+.coach-pill-overruled .coach-pill-label { text-decoration: line-through; opacity: 0.75; }
+.coach-pill-claude { color: var(--color-text-light); }

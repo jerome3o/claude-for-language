@@ -37,6 +37,9 @@ export function isInstantSurface(v: unknown): v is InstantSurface {
 
 export type InstantMeaning = 'yes' | 'partly' | 'no';
 export type InstantErrors = 'none' | 'minor' | 'serious';
+/** sentence_making only: how the target words are used (the WORST word — one question per word). */
+export type InstantTarget = 'correct' | 'misused' | 'missing';
+export const INSTANT_TARGETS: readonly InstantTarget[] = ['correct', 'misused', 'missing'];
 
 /** What Jev's five answers say, normalised (worker `readJevSignals`). Scales: 1 = worst, 4 = best. */
 export interface InstantSignals {
@@ -52,17 +55,24 @@ export interface InstantSignals {
   errors: InstantErrors;
   /** P(a teacher would suggest a better way to say it), 0–1. */
   p_better: number;
+  /**
+   * sentence_making only (docs/experiments/JEV.md Part 3): the worst of Jev's per-target-word questions ("is 定下来
+   * used, and used right, for this task?"). Absent on every other surface and on reads cached before it existed.
+   */
+  target?: InstantTarget;
 }
 
 /**
  * The flags, each one of the experiment's reliable "not right" ends (never a ✓):
  * - `meaning_off`: meaning = no (0% right per Claude);
+ * - `word_missing` / `word_misused` (sentence_making): a target word missing / used wrongly — Part 3: the Coach
+ *   called all 7 such answers not right;
  * - `hard_to_follow`: understandable ≤ 2 (97% not right);
  * - `something_off`: errors = serious (97% not right);
  * - `more_natural`: P(better way) ≥ 0.5 (82% not right) or natural ≤ 2 (91%).
  * In this order: the most important first.
  */
-export const INSTANT_FLAGS = ['meaning_off', 'hard_to_follow', 'something_off', 'more_natural'] as const;
+export const INSTANT_FLAGS = ['meaning_off', 'word_missing', 'hard_to_follow', 'something_off', 'word_misused', 'more_natural'] as const;
 export type InstantFlag = (typeof INSTANT_FLAGS)[number];
 
 /**
@@ -88,8 +98,10 @@ export const INSTANT_BETTER_FLAG_P = 0.5;
 export function instantFlags(s: InstantSignals): InstantFlag[] {
   const out: InstantFlag[] = [];
   if (s.meaning === 'no') out.push('meaning_off');
+  if (s.target === 'missing') out.push('word_missing');
   if (s.understandable <= 2) out.push('hard_to_follow');
   if (s.errors === 'serious') out.push('something_off');
+  if (s.target === 'misused') out.push('word_misused');
   if (s.p_better >= INSTANT_BETTER_FLAG_P || s.natural <= 2) out.push('more_natural');
   return out;
 }
@@ -118,8 +130,9 @@ export function parseInstantResult(raw: unknown): InstantResult | null {
   const pm = p(x.p_meaning_yes);
   const pb = p(x.p_better);
   if (!meaning || !errors || !understandable || !natural || pm === null || pb === null) return null;
+  const target = (INSTANT_TARGETS as readonly unknown[]).includes(x.target) ? x.target as InstantTarget : null;
   // The route is always re-derived: a rule changed since the result was stored applies to it too.
-  return instantRoute({ meaning, p_meaning_yes: pm, understandable, natural, errors, p_better: pb });
+  return instantRoute({ meaning, p_meaning_yes: pm, understandable, natural, errors, p_better: pb, ...(target ? { target } : {}) });
 }
 
 // ============ What a surface shows ============
@@ -138,8 +151,10 @@ export const INSTANT_CHIP_LABEL: Record<InstantChip['id'], string> = {
   clear: 'Clear',
   mostly_clear: 'Mostly clear',
   meaning_off: 'Doesn’t quite make sense',
+  word_missing: 'A target word is missing',
   hard_to_follow: 'Hard to follow',
   something_off: 'Something’s off',
+  word_misused: 'Check the target word',
   more_natural: 'Could be more natural',
 };
 
@@ -206,6 +221,8 @@ export function instantFixProblem(result: InstantResult | null): string {
   const parts: string[] = [];
   for (const f of result.flags) {
     if (f === 'meaning_off') parts.push('it does not quite make sense as a whole');
+    else if (f === 'word_missing') parts.push('a target word is missing');
+    else if (f === 'word_misused') parts.push('a target word is not used the way a native speaker would use it here');
     else if (f === 'hard_to_follow') parts.push('a native speaker would find it hard to follow');
     else if (f === 'something_off') parts.push('it has a grammar or word-choice error');
     else parts.push('a native speaker would say it more naturally');

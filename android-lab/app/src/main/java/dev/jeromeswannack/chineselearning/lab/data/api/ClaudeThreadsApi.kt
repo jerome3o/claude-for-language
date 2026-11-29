@@ -144,6 +144,11 @@ data class ClaudeCreateBody(
      * the analysis at once (no Claude call) and opening it again reuses the chat (docs/CHAT.md "Chat ↔ Coach").
      */
     val chat_message_id: String? = null,
+    /**
+     * "Open in Coach" from a lesson's sentence_making check: `{ words, task?, input?, feedback?, instant?, pills? }` — the
+     * thread starts with THAT check as its analysis, no Claude call (docs/STUDY_SESSION.md "Sentence making").
+     */
+    val sentence_check: kotlinx.serialization.json.JsonObject? = null,
 )
 
 /**

@@ -127,7 +127,7 @@ describe('TranslateExercise with the check', () => {
       <TranslateExercise english="The doctor told me to take medicine and rest well." referenceHanzi="医生让我吃药，好好休息。" speak={() => {}} onNext={onNext} focus="Linking actions" />,
     ));
     await answer('医生让我吃药和好好休息。');
-    expect(checkLessonAnswer).toHaveBeenCalledWith(expect.objectContaining({ answer: '医生让我吃药和好好休息。', exercise_type: 'translate', input: 'typed', focus: 'Linking actions' }));
+    expect(checkLessonAnswer).toHaveBeenCalledWith(expect.objectContaining({ answer: '医生让我吃药和好好休息。', exercise_type: 'translate', input: 'typed', focus: 'Linking actions' }), { instant: true });
     expect(host.querySelector('[data-testid="answer-check-checking"]')).toBeTruthy();
     // The buttons never wait for the check.
     expect((host.querySelector('[data-testid="lesson-got-it"]') as HTMLButtonElement).disabled).toBe(false);

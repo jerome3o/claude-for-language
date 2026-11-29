@@ -10,8 +10,8 @@ import java.util.Locale
  * Parity-tested by parity/fixtures/sentence-check.ts → SentenceCheckParityTest.
  */
 object SentenceCheck {
-    const val CHECK_VERSION = 2
-    const val FIX_VERSION = 2
+    const val CHECK_VERSION = 3
+    const val FIX_VERSION = 3
     val GRADES = listOf("right", "needs_work", "wrong")
 
     const val TRY_AGAIN_LABEL = "Try again"
@@ -30,6 +30,12 @@ object SentenceCheck {
     const val RIGHT_HEADLINE = "Natural and correct"
     const val MISSING_WORD_HEADLINE = "Use every target word"
     const val WRONG_HEADLINE = "Not quite — check how the target words are used"
+    const val OPEN_COACH_LABEL = "Open in Coach"
+    const val OPEN_COACH_HINT = "Ask Claude why, or try another way"
+    const val OPEN_COACH_OFFLINE = "The Coach needs a connection."
+
+    /** Port of sentenceCoachOffered(): the Coach under anything but a ✓. */
+    fun coachOffered(view: View): Boolean = !view.right
 
     private const val LIMIT_HEADLINE = 100
     private const val LIMIT_LINE = 110
@@ -71,13 +77,33 @@ object SentenceCheck {
     private val PROBLEM = Regex(w(listOf(
         "but", "however", "though", "although", "should", "shouldn.t", "instead", "usually", "normally", "typically",
         "rather than", "better", "more natural", "more common", "more idiomatic", "unnatural", "awkward", "odd", "strange",
-        "wrong", "incorrect", "mistake", "mistakes", "error", "missing", "typo", "doesn.t", "does not", "isn.t", "is not",
+        "wrong", "incorrect", "mistake", "mistakes", "error", "missing", "typo",
         "not quite", "needs", "need to", "fix", "replace", "change", "confusing", "unclear", "contrived", "illogical",
-        "doesn.t follow", "mismatch", "misused", "overused",
+        "doesn.t follow", "does not follow", "mismatch", "misused", "overused",
     ).joinToString("|")), RegexOption.IGNORE_CASE)
 
-    /** Port of namesProblem(). */
+    /** Port of namesProblem() (legacy checks; never plain negation — "isn't yet fixed" describes the MEANING). */
     fun namesProblem(text: String?): Boolean = PROBLEM.containsMatchIn(PRAISE.replace(text ?: "", " "))
+
+    private val CLEAR_PROBLEM = Regex(w(listOf(
+        "should be", "should use", "should say", "incorrect", "wrong word", "is wrong", "are wrong", "a mistake", "an error",
+        "is missing", "are missing", "unnatural", "awkward", "misused", "doesn.t follow", "does not follow", "not quite right",
+    ).joinToString("|")), RegexOption.IGNORE_CASE)
+
+    /** Port of clearProblemPhrase(): the last resort on a v3 headline — unmistakable phrases only. */
+    fun clearProblemPhrase(text: String?): Boolean = CLEAR_PROBLEM.containsMatchIn(PRAISE.replace(text ?: "", " "))
+
+    private val PAUSE_LINE = Regex("(?<![A-Za-z0-9_])(?:pause|pauses|pausing|paused)(?![A-Za-z0-9_])", RegexOption.IGNORE_CASE)
+
+    /** Port of punctuationOnlyProblem(): every said line is only about punctuation / a pause / a sentence break. */
+    fun punctuationOnlyProblem(lines: List<String?>): Boolean {
+        val said = lines.map { NoteSearch.jsTrim(it ?: "") }.filter { it.isNotEmpty() }
+        return said.isNotEmpty() && said.all { LessonAnswerCheck.punctuationComplaint(it) || PAUSE_LINE.containsMatchIn(it) }
+    }
+
+    /** Port of realSentenceIssues(): never punctuation. */
+    fun realIssues(issues: List<SentenceIssue>?): List<SentenceIssue> =
+        (issues ?: emptyList()).filter { it.kind != "punctuation" && !punctuationOnlyProblem(listOf(it.text)) }
 
     private val LEAD = Regex("^(?:${w("but|however|though|although|yet|and|so")})[ ,，]*", RegexOption.IGNORE_CASE)
     private val CLAUSE_SPLIT = Regex("(?<=[.!?。！？])[$WS]+|[;；][$WS]*")
@@ -146,6 +172,8 @@ object SentenceCheck {
         val fixable: Boolean,
         val right: Boolean,
         val downgraded: Boolean,
+        /** A not-right grade whose only problem was punctuation / a pause became right. */
+        val upgraded: Boolean = false,
     )
 
     private fun same(a: String, b: String) =
@@ -179,28 +207,49 @@ object SentenceCheck {
         val given = if (!legacy && f.grade in GRADES) f.grade!! else legacyGrade(f.verdict, f.usesAllWords)
         val headline0 = NoteSearch.jsTrim(f.headline ?: "")
         val reason0 = NoteSearch.jsTrim(if (legacy) f.comment else f.reason ?: "")
-        val more0 = NoteSearch.jsTrim(f.more ?: "")
-        val grade = guardGrade(given, listOf(headline0, reason0, more0), f.usesAllWords)
-        val downgraded = grade != given
+        var more0 = NoteSearch.jsTrim(f.more ?: "")
+        // Punctuation is never the learner's problem (Jerome's 除非…否则 "missing comma between clauses", Nov 2026).
+        val grade: String
+        var upgraded = false
+        val issues = f.issues
+        if (issues != null) {
+            // v3: coherence from the check's own issues — right ⇔ nothing real to fix.
+            val real = realIssues(issues)
+            grade = when {
+                !f.usesAllWords -> "wrong"
+                given == "right" -> if (real.isNotEmpty() || clearProblemPhrase(headline0)) "needs_work" else "right"
+                real.isEmpty() && (issues.isNotEmpty() || punctuationOnlyProblem(listOf(headline0, reason0, more0))) -> { upgraded = true; "right" }
+                else -> given
+            }
+        } else {
+            upgraded = given != "right" && f.usesAllWords && punctuationOnlyProblem(listOf(headline0, reason0, more0))
+            grade = if (upgraded) "right" else guardGrade(given, listOf(headline0, reason0, more0), f.usesAllWords)
+        }
+        val downgraded = !upgraded && grade != given
         var headline = headline0
         var reason = reason0
+        if (upgraded) {
+            headline = RIGHT_HEADLINE
+            reason = ""
+            more0 = ""
+        }
         if (!f.usesAllWords && (given != "wrong" || headline0.isEmpty())) {
             headline = MISSING_WORD_HEADLINE
         } else if (downgraded || headline.isEmpty()) {
             headline = when (grade) {
                 "right" -> RIGHT_HEADLINE
-                "needs_work" -> if (headline0.isNotEmpty() && namesProblem(headline0)) headline0 else needsWorkHeadline(words)
+                "needs_work" -> if (headline0.isNotEmpty() && (if (issues != null) clearProblemPhrase(headline0) else namesProblem(headline0))) headline0 else needsWorkHeadline(words)
                 else -> headline0.ifEmpty { WRONG_HEADLINE }
             }
         }
-        if (downgraded && grade == "needs_work") reason = problemClause(reason0) ?: problemClause(more0) ?: reason0
+        if (downgraded && grade == "needs_work") reason = realIssues(issues).firstOrNull()?.text ?: problemClause(reason0) ?: problemClause(more0) ?: reason0
         val headLine = sentenceLine(headline, LIMIT_HEADLINE)
         val reasonLine = sentenceLine(reason)
         val fuller = mutableListOf<String>()
         fun pushMore(t: String) {
             if (t.isNotEmpty() && !same(t, headLine) && !same(t, reasonLine) && fuller.none { same(it, t) }) fuller += t
         }
-        if (reason0.isNotEmpty() && !same(reason0, reasonLine)) pushMore(reason0)
+        if (reason.isNotEmpty() && reason0.isNotEmpty() && !same(reason0, reasonLine)) pushMore(reason0)
         pushMore(more0)
         val c = chip(grade)
         val reasonShown = if (same(reasonLine, headLine)) "" else reasonLine
@@ -214,6 +263,7 @@ object SentenceCheck {
             fixable = grade != "right" && f.fixable != false,
             right = grade == "right",
             downgraded = downgraded,
+            upgraded = upgraded,
         )
     }
 }

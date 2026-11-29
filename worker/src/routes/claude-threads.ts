@@ -8,7 +8,9 @@
  *   GET    /claude/threads?since=&limit=&context_kind=&note_id=&context_ref=&archived=
  *          → { threads: ClaudeThreadSummary[], deleted_ids, server_time } (the first call copies the older
  *            chats in; `since` = a previous server_time: threads changed since + the ids deleted since)
- *   POST   /claude/threads { client_id, context, intent?, text, message_client_id?, language?, title?, quick? }
+ *   POST   /claude/threads { client_id, context, intent?, text, message_client_id?, language?, title?, quick?, chat_message_id?, sentence_check? }
+ *          (sentence_check = "Open in Coach" from a lesson's sentence_making check: { words, task?, input?, feedback?, instant?, pills? } —
+ *          the thread starts with THAT check as its analysis, no Claude call)
  *          → 202 { thread, messages: [mine, pending reply] } (200 { …, existing: true } for a known client_id)
  *          A role-play (context { kind: practice, scenario?, ai_role?, user_role?, level?, note_id? }) may
  *          come with no text: Claude speaks first → 202 { thread, messages: [pending opener] }. The server
@@ -59,7 +61,7 @@ import { COACH_ASK_MAX_CHARS } from '@shared/coach/askChat';
 import { parseAskLanguage, turnLanguage, type AskLanguage } from '@shared/study/askClaude';
 import { askCheckContext, askSettings, checkAskQuestion } from '../services/ask-claude';
 import { fakeAskChecker } from '../services/claude-agent/check-fake';
-import { chatMessageCheckSeed, coachAvailable, enqueueCoachReply, retryCoachReply, sweepStaleCoachReplies } from '../services/coach-replies';
+import { chatMessageCheckSeed, coachAvailable, enqueueCoachReply, lessonSentenceSeed, retryCoachReply, sweepStaleCoachReplies } from '../services/coach-replies';
 import { loadDiscussedMessage } from '../services/claude-agent/contexts/chat_message';
 import { exerciseAt } from '../services/claude-agent/contexts/exercise';
 import { exerciseTypeInfo } from '@shared/lesson/registry';
@@ -286,8 +288,13 @@ threads.post('/claude/threads', async (c) => {
       return c.json({ thread: await store.getThreadSummary(c.env.DB, userId, existing.id), messages: messages.map(store.toThreadMessage), existing: true }, 200);
     }
   }
-  // My own message's stored auto-check IS the ✏️ Check analysis: shown at once, no Claude call.
-  const seeded = chatMessageId && intent !== 'ask' ? await chatMessageCheckSeed(c.env.DB, userId, chatMessageId, intent, text) : null;
+  // My own message's stored auto-check IS the ✏️ Check analysis: shown at once, no Claude call. So is a lesson
+  // sentence's check ("Open in Coach" under a sentence_making verdict — `sentence_check`: the same checker's answer).
+  const sentenceCheck = body.sentence_check;
+  if (sentenceCheck !== undefined && (context.kind !== 'general' || intent !== 'check')) return badRequest(c, 'sentence_check goes with a check in a new chat');
+  const seeded = chatMessageId && intent !== 'ask'
+    ? await chatMessageCheckSeed(c.env.DB, userId, chatMessageId, intent, text)
+    : sentenceCheck !== undefined ? await lessonSentenceSeed(c.env.DB, sentenceCheck, text) : null;
   if (!seeded && !coachAvailable(c.env)) return c.json({ error: 'AI is not configured', retryable: false }, 503);
 
   let snapshot: ClaudeContextSnapshot;

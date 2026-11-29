@@ -164,7 +164,8 @@ fun rememberExerciseEnv(app: LabApp, preview: Boolean = false, prefetch: Boolean
                 app.repo.api.sentenceFix(words, task, sentence, input, problem)
             }
         },
-        answerCheck = { input -> app.repo.api.checkLessonAnswer(input, app.cache, app.online.value) },
+        // The instant pills he sees go to Claude, which reviews each (docs/INSTANT_FEEDBACK.md "Pills Claude sees").
+        answerCheck = { input -> app.repo.api.checkLessonAnswer(input, app.cache, app.online.value, instant = dev.jeromeswannack.chineselearning.lab.ui.study.instantBodyOf(input) != null) },
         choiceCorrection = { input -> app.repo.api.choiceCorrection(input, app.cache, app.online.value) },
         askAboutAnswer = { input, check, history, question ->
             if (!app.online.value) throw dev.jeromeswannack.chineselearning.lab.data.api.AnswerCheckUnavailable("offline", offline = true)

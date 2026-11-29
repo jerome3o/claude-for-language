@@ -25,7 +25,8 @@ import { exerciseAnswerOf, useExerciseClaude } from './ExerciseClaude';
 import { LessonFeel, SayItAgain } from './LessonFeedback';
 import { claudeVerdictMoment, sayAgainFix } from '@shared/lesson/feedback';
 import { track } from '../../services/analytics';
-import { InstantWhileChecking, instantSurfaceForExercise } from '../instantFeedback/InstantWhileChecking';
+import { InstantWhileChecking } from '../instantFeedback/InstantWhileChecking';
+import { instantRequestOfAnswer } from '@shared/instant-feedback';
 import type { InstantRequest } from '../../api/instantFeedback';
 
 type Source = 'spoken' | 'edited' | 'typed';
@@ -66,7 +67,8 @@ export function useLessonAnswerCheck(ctx: {
     if (ctx.hints?.length) next.hints = ctx.hints;
     if (ctx.question) next.question_audio = ctx.question;
     setInput(next);
-    start(next, tries.length + 1);
+    // The instant pills he sees go to Claude, which reviews each (docs/INSTANT_FEEDBACK.md "Pills Claude sees").
+    start(next, tries.length + 1, { instant: !!instantRequestOf(next) });
   }
 
   const check = state.status === 'done' ? state.check : null;
@@ -104,7 +106,12 @@ export function useLessonAnswerCheck(ctx: {
           askLabel={exerciseClaude ? '💬 Ask Claude' : undefined}
         />
         {/* Jev's instant read while Claude checks (docs/INSTANT_FEEDBACK.md): flags at once, never a verdict. */}
-        <InstantWhileChecking request={instantRequestOf(input)} checking={state.status === 'checking'} />
+        <InstantWhileChecking
+          request={instantRequestOf(input)}
+          checking={state.status === 'checking'}
+          done={state.status === 'done' && !state.local}
+          claude={state.status === 'done' ? state.claude : null}
+        />
         {fix && <SayItAgain key={fix} hanzi={fix} exerciseType={ctx.exerciseType} kind="fix" testId="lesson-say-fix" />}
         {asking && <AskAboutAnswerSheet input={input} check={check} onClose={() => setAsking(false)} />}
       </div>
@@ -126,17 +133,5 @@ export function useLessonAnswerCheck(ctx: {
 
 /** The instant-feedback request for an answer Claude is checking (null = an exercise type with no instant surface). */
 export function instantRequestOf(input: AnswerCheckInput): InstantRequest | null {
-  const surface = instantSurfaceForExercise(input.exercise_type);
-  if (!surface || surface === 'sentence_making') return null;
-  return {
-    surface,
-    answer: input.answer,
-    input: input.input,
-    prompt_en: input.prompt_en,
-    ...(input.model_answer ? { model_answer: input.model_answer } : {}),
-    ...(input.model_pinyin ? { model_pinyin: input.model_pinyin } : {}),
-    exercise_type: input.exercise_type,
-    ...(input.focus ? { focus: input.focus } : {}),
-    ...(input.hints?.length ? { hints: input.hints } : {}),
-  };
+  return instantRequestOfAnswer(input);
 }

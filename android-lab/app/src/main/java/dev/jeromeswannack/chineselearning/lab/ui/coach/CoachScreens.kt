@@ -307,14 +307,36 @@ private fun ToolChip(r: CoachToolResultDto, surface: String) {
 }
 
 @Composable
-private fun AnalysisView(a: CoachAnalysisDto, online: Boolean, lesson: (@Composable () -> Unit)?, onAdd: (Chunk) -> Unit) {
+internal fun AnalysisView(a: CoachAnalysisDto, online: Boolean, lesson: (@Composable () -> Unit)?, onAdd: (Chunk) -> Unit) {
     if (a.kind == "explain" && a.breakdown != null) return ExplainResult(a.breakdown, enabled = online, onAdd = onAdd, sentenceCard = false)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (a.kind == "chinese" && a.coach != null) {
             val r = a.coach
             SentenceCard {
-                Badge(if (r.isCorrect) "✓ Looks good!" else "Needs a little work", if (r.isCorrect) Palette.Good else Palette.Hard)
-                Headline(r.corrected, it)
+                if (r.grade != null) {
+                    // The one checker's grade (the same call as a lesson's sentence_making grade): the shared chip + headline.
+                    val chip = dev.jeromeswannack.chineselearning.lab.core.SentenceCheck.chip(r.grade)
+                    val state = dev.jeromeswannack.chineselearning.lab.core.SentenceCheck.resultState(r.grade)
+                    androidx.compose.material3.Text(
+                        "${chip.icon} ${r.headline?.takeIf { it.isNotBlank() } ?: chip.label}", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 16.sp,
+                        color = dev.jeromeswannack.chineselearning.lab.ui.study.ResultColors.ink(state), modifier = Modifier.testTag("coach-grade"),
+                    )
+                } else {
+                    Badge(if (r.isCorrect) "✓ Looks good!" else "Needs a little work", if (r.isCorrect) Palette.Good else Palette.Hard)
+                }
+                r.exercise?.let { ex ->
+                    androidx.compose.material3.Text(
+                        "From your lesson · ${ex.words.joinToString("、")}${ex.task?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}",
+                        fontSize = 13.sp, color = Lab.colors.muted, modifier = Modifier.testTag("coach-exercise"),
+                    )
+                }
+                if (r.pills.isNotEmpty()) {
+                    androidx.compose.material3.Text(
+                        r.pills.joinToString("   ") { p -> p.label + when (p.agree) { true -> " · Claude agrees"; false -> " · Claude: ${p.note?.takeIf { it.isNotBlank() } ?: "actually fine"}"; null -> "" } },
+                        fontSize = 12.sp, color = Lab.colors.muted, modifier = Modifier.testTag("coach-pills"),
+                    )
+                }
+                if (r.corrected.hanzi.isNotBlank()) Headline(r.corrected, it)
                 if (r.critique.isNotBlank()) CoachMarkdown(r.critique, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp))
                 lesson?.invoke()
             }

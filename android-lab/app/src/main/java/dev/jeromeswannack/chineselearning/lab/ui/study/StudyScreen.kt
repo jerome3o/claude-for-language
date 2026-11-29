@@ -419,7 +419,7 @@ fun StudyRoute(
                 vm.passUndone()
                 passActions?.onPassUndo?.invoke()
             },
-            answerCheck = { input -> app.repo.api.checkLessonAnswer(input, app.cache, app.online.value) },
+            answerCheck = { input -> app.repo.api.checkLessonAnswer(input, app.cache, app.online.value, instant = instantBodyOf(input) != null) },
         ),
         pass = pass,
     )

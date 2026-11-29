@@ -8,6 +8,7 @@ import type { CustomLessonSpec, LessonAttemptData, SentenceFeedback } from '@sha
 import { sentenceCheckCacheText, type SentenceFix } from '@shared/lesson/sentenceCheck';
 import { spokenCheckAnswer } from '@shared/cards/answer';
 import { API_BASE, getAuthHeaders } from './client';
+import { parseClaudePills, type ClaudePills } from '@shared/instant-feedback';
 
 const API_PATH = `${API_BASE}/api`;
 
@@ -57,9 +58,11 @@ async function postSentence<T>(path: string, body: Record<string, unknown>): Pro
  */
 export async function checkMadeSentence(
   words: string[], task: string | undefined, sentence: string, input?: SentenceInputMode | null,
-): Promise<{ feedback: SentenceFeedback; cached: boolean; ms?: number }> {
-  const r = await postSentence<{ feedback: SentenceFeedback; cached?: boolean; ms?: number }>('/lessons/sentence-feedback', { words, task, sentence, input: input ?? undefined });
-  return { feedback: r.feedback, cached: !!r.cached, ms: r.ms };
+): Promise<{ feedback: SentenceFeedback; cached: boolean; ms?: number; claude: ClaudePills | null }> {
+  // `input` always goes with the sentence (spoken / spoken-then-edited / typed): the server reads it accordingly.
+  const r = await postSentence<{ feedback: SentenceFeedback; cached?: boolean; ms?: number }>('/lessons/sentence-feedback', { words, task, sentence, input: input ?? 'typed' });
+  // The instant pills Claude was told and its word on each (docs/INSTANT_FEEDBACK.md "Pills Claude sees").
+  return { feedback: r.feedback, cached: !!r.cached, ms: r.ms, claude: parseClaudePills(r) };
 }
 
 /**

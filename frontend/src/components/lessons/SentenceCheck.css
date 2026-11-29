@@ -46,3 +46,37 @@
   font-size: 0.95rem;
   cursor: pointer;
 }
+
+/* 💬 Open in Coach under a not-right sentence check: prominent (the way into "why?"), a full-width purple button
+   with a one-line hint — the Coach's colours (answer-check-action), filled. */
+.sentence-open-coach {
+  margin-top: 0.75rem;
+}
+.sentence-open-coach-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.125rem;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 14px;
+  background: #7c3aed;
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 8px color-mix(in srgb, #7c3aed 30%, transparent);
+}
+.sentence-open-coach-btn:disabled { opacity: 0.7; cursor: progress; }
+.sentence-open-coach-hint {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  opacity: 0.9;
+}
+@media (prefers-color-scheme: dark) {
+  .sentence-open-coach-btn { background: #8b5cf6; }
+}

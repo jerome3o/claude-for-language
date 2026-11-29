@@ -10,6 +10,7 @@ import {
   answerCheckCacheText, exactAnswerCheck, parseAnswerCheck, type AnswerCheck, type AnswerCheckInput,
 } from '@shared/lesson/answerCheck';
 import { forgiveUnheard } from '@shared/lesson/heardCheck';
+import { parseClaudePills, type ClaudePills } from '@shared/instant-feedback';
 import { API_BASE, getAuthHeaders } from '../api/client';
 
 const API_PATH = `${API_BASE}/api`;
@@ -80,20 +81,26 @@ export interface AnswerCheckResult {
   check: AnswerCheck;
   /** From the device or the server cache. */
   cached: boolean;
+  /** The instant pills Claude was told and its word on each (only when asked for with `instant`). */
+  claude?: ClaudePills | null;
 }
 
-export async function checkLessonAnswer(input: AnswerCheckInput): Promise<AnswerCheckResult> {
+/**
+ * `opts.instant` = the app shows the instant pills for this answer: the server tells Claude about them and returns its
+ * word on each (docs/INSTANT_FEEDBACK.md "Pills Claude sees"). A device-cached check comes back without them.
+ */
+export async function checkLessonAnswer(input: AnswerCheckInput, opts: { instant?: boolean } = {}): Promise<AnswerCheckResult> {
   // The model answer itself: no call (useAnswerCheck shows it before ever getting here).
   const exact = exactAnswerCheck(input);
   if (exact) return { check: exact, cached: false };
   const local = cachedAnswerCheck(input);
   if (local) return { check: local, cached: true };
-  const r = await postJson<{ check: unknown; cached?: boolean }>('/lessons/answer-check', input);
+  const r = await postJson<{ check: unknown; cached?: boolean }>('/lessons/answer-check', opts.instant ? { ...input, instant: true } : input);
   const parsed = parseAnswerCheck(r.check, input.answer, input.model_answer);
   if (!parsed) throw new AnswerCheckUnavailable('bad reply');
   const check = forgiveUnheard(parsed, input);
   writeCache(answerCheckCacheText(input), check);
-  return { check, cached: r.cached === true };
+  return { check, cached: r.cached === true, ...(opts.instant ? { claude: parseClaudePills(r) } : {}) };
 }
 
 export interface AskTurn {

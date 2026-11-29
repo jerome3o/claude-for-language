@@ -7,12 +7,13 @@ import { useCallback, useRef, useState } from 'react';
 import { exactAnswerCheck, type AnswerCheck, type AnswerCheckInput } from '@shared/lesson/answerCheck';
 import { AnswerCheckUnavailable, checkLessonAnswer } from '../services/answerCheck';
 import { track } from '../services/analytics';
+import type { ClaudePills } from '@shared/instant-feedback';
 
 export type AnswerCheckState =
   | { status: 'idle' }
   | { status: 'checking' }
   /** local = the answer IS the model answer: checked on the device, no call (exactAnswerCheck). */
-  | { status: 'done'; check: AnswerCheck; cached: boolean; local?: boolean }
+  | { status: 'done'; check: AnswerCheck; cached: boolean; local?: boolean; claude?: ClaudePills }
   /** Offline / failed: no card, the self-assessment as before. */
   | { status: 'unavailable'; offline: boolean };
 
@@ -20,7 +21,7 @@ export function useAnswerCheck() {
   const [state, setState] = useState<AnswerCheckState>({ status: 'idle' });
   const run = useRef(0);
 
-  const start = useCallback((input: AnswerCheckInput, tryNumber = 1) => {
+  const start = useCallback((input: AnswerCheckInput, tryNumber = 1, opts: { instant?: boolean } = {}) => {
     const id = ++run.current;
     // The model answer itself ("✓ Exact match"): nothing for Claude to add — shown at once, offline too.
     const exact = exactAnswerCheck(input);
@@ -31,10 +32,10 @@ export function useAnswerCheck() {
     }
     const began = Date.now();
     setState({ status: 'checking' });
-    checkLessonAnswer(input).then(
-      ({ check, cached }) => {
+    checkLessonAnswer(input, opts).then(
+      ({ check, cached, claude }) => {
         if (run.current !== id) return;
-        setState({ status: 'done', check, cached });
+        setState({ status: 'done', check, cached, ...(claude ? { claude } : {}) });
         track('lesson.answer_check', { verdict: check.verdict, ms: Date.now() - began, cached, exercise_type: input.exercise_type, input: input.input ?? 'typed', try: tryNumber });
       },
       (error: unknown) => {

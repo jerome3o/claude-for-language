@@ -10,11 +10,17 @@
  * only, the first result is the one that counts. ✨ Show a fixed version: on tap, HIS sentence fixed with minimal edits
  * for what the check found (its problem goes with the request), lined up with it (the slim answer diff), ▶ + pinyin,
  * then 🎤 Say it (checked on the device, like Say it again). Only a real network failure says "needs a connection".
+ *
+ * The check is the Coach's own (worker services/sentence-judge.ts): when it isn't ✓, 💬 Open in Coach (prominent) opens
+ * a Coach thread in a sheet over the lesson, seeded with THIS check (no second Claude call, no other verdict) — ask
+ * "why?" there. The instant pills stay under each verdict with Claude's word on them (InstantWhileChecking).
  */
 import { InstantWhileChecking } from '../instantFeedback/InstantWhileChecking';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { ClaudePills } from '@shared/instant-feedback';
+import { startLessonSentenceCoach } from '../../services/claudeThreads';
 import {
-  sentenceCheckView, sentenceFixProblem, SENTENCE_FIX_FAILED, SENTENCE_FIX_LABEL, SENTENCE_FIX_OFFLINE, SENTENCE_FIXING_LINE, SENTENCE_MORE_LABEL,
+  sentenceCheckView, sentenceCoachOffered, sentenceFixProblem, SENTENCE_FIX_FAILED, SENTENCE_OPEN_COACH_HINT, SENTENCE_OPEN_COACH_LABEL, SENTENCE_OPEN_COACH_OFFLINE, SENTENCE_FIX_LABEL, SENTENCE_FIX_OFFLINE, SENTENCE_FIXING_LINE, SENTENCE_MORE_LABEL,
   SENTENCE_RETRY_NOTE, SENTENCE_RETRY_OFFLINE, SENTENCE_SAY_FIX_LABEL, SENTENCE_SHOW_FIX_LABEL, SENTENCE_TRY_AGAIN_LABEL,
   type SentenceFeedback, type SentenceFix, type SentenceGrade,
 } from '@shared/lesson/sentenceCheck';
@@ -29,6 +35,9 @@ import { LessonFeel, SayItAgain } from './LessonFeedback';
 import { spokenCheckAnswer } from '@shared/cards/answer';
 import '../study/AnswerDiff.css';
 import './SentenceCheck.css';
+
+// The Coach thread's sheet (a big chunk): loaded on first use.
+const ContextClaudeSheet = lazy(() => import('../claude/ContextClaudeSheet'));
 
 type Speak = (text: string) => void;
 type InputMode = 'spoken' | 'edited' | 'typed';
@@ -72,14 +81,17 @@ interface Retry {
   input: InputMode;
   state: 'checking' | 'done' | 'offline' | 'error';
   feedback?: SentenceFeedback;
+  claude?: ClaudePills | null;
 }
 
 /**
  * The grade + the iterate actions. `feedback` = the first check (the one that counts); Try again's checks live here and
  * never change it. `onExample` opens the example (offline Try again falls back to comparing with it).
  */
-export function SentenceCheckPanel({ feedback, sentence, input, words, task, speak, onExample }: {
+export function SentenceCheckPanel({ feedback, claude = null, sentence, input, words, task, speak, onExample }: {
   feedback: SentenceFeedback;
+  /** What the first check said about the instant pills (its reply's `instant` + `pills`). */
+  claude?: ClaudePills | null;
   sentence: string;
   input: InputMode;
   words: string[];
@@ -91,6 +103,7 @@ export function SentenceCheckPanel({ feedback, sentence, input, words, task, spe
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState('');
   const [fix, setFix] = useState<{ for: string; state: 'loading' | 'done' | 'offline' | 'failed'; fix?: SentenceFix } | null>(null);
+  const [coach, setCoach] = useState<{ state: 'opening' | 'open' | 'offline' | 'failed'; threadId?: string } | null>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -101,8 +114,8 @@ export function SentenceCheckPanel({ feedback, sentence, input, words, task, spe
   const last = retries[retries.length - 1];
   // The sentence being worked on: the latest one Claude has checked, else his first.
   const current = last && last.state === 'done' && last.feedback
-    ? { text: last.text, input: last.input, feedback: last.feedback, view: sentenceCheckView(last.feedback, words) }
-    : { text: sentence, input, feedback, view: first };
+    ? { text: last.text, input: last.input, feedback: last.feedback, claude: last.claude ?? null, view: sentenceCheckView(last.feedback, words), try: retries.length + 1 }
+    : { text: sentence, input, feedback, claude, view: first, try: 1 };
   const solved = current.view.right;
   const busy = last?.state === 'checking';
 
@@ -122,7 +135,7 @@ export function SentenceCheckPanel({ feedback, sentence, input, words, task, spe
     checkMadeSentence(words, task, text, a.source).then(
       (r) => {
         const grade: SentenceGrade = sentenceCheckView(r.feedback, words).grade;
-        settle({ state: 'done', feedback: r.feedback }, grade);
+        settle({ state: 'done', feedback: r.feedback, claude: r.claude }, grade);
         const f = lessonFeel(grade === 'right' ? 'say_again_right' : 'say_again_miss');
         studyFeel(f.feel);
       },
@@ -156,10 +169,37 @@ export function SentenceCheckPanel({ feedback, sentence, input, words, task, spe
 
   const shownFix = fix && fix.for === current.text ? fix : null;
 
+  /** 💬 Open in Coach: a Coach thread seeded with THIS check, in a sheet over the lesson. */
+  function openCoach() {
+    const target = current;
+    setCoach({ state: 'opening' });
+    startLessonSentenceCoach({
+      text: target.text,
+      sentenceCheck: {
+        words, ...(task ? { task } : {}), input: target.input, feedback: target.feedback,
+        ...(target.claude ? { instant: target.claude.instant, pills: target.claude.pills } : {}),
+      },
+    }).then(
+      (threadId) => {
+        if (!live.current) return;
+        setCoach({ state: 'open', threadId });
+        track('lesson.sentence_open_coach', { grade: target.view.grade, result: 'opened', try: target.try });
+      },
+      (e) => {
+        if (!live.current) return;
+        const offline = !!(e as { offline?: boolean })?.offline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+        setCoach({ state: offline ? 'offline' : 'failed' });
+        track('lesson.sentence_open_coach', { grade: target.view.grade, result: offline ? 'offline' : 'failed', try: target.try });
+      },
+    );
+  }
+  const pillsRequest = (text: string, mode: InputMode) => ({ surface: 'sentence_making' as const, answer: text, input: mode, words, ...(task ? { task } : {}) });
+
   return (
     <div className="sentence-check lesson-feel-host" data-testid="sentence-check">
       {first.right && <LessonFeel moment="claude_right" />}
       <SentenceVerdictLine feedback={feedback} words={words} />
+      <InstantWhileChecking request={pillsRequest(sentence, input)} checking={false} done claude={claude} testId="sentence" />
 
       {retries.map((r, i) => (
         <div key={i} className="sentence-retry" data-testid="sentence-retry" data-state={r.state}>
@@ -173,8 +213,10 @@ export function SentenceCheckPanel({ feedback, sentence, input, words, task, spe
             </div>
           )}
           <InstantWhileChecking
-            request={{ surface: 'sentence_making', answer: r.text, input: r.input, words, ...(task ? { task } : {}) }}
+            request={pillsRequest(r.text, r.input)}
             checking={r.state === 'checking'}
+            done={r.state === 'done'}
+            claude={r.claude ?? null}
             testId="sentence-retry-instant"
           />
           {r.state === 'done' && r.feedback && (
@@ -187,6 +229,34 @@ export function SentenceCheckPanel({ feedback, sentence, input, words, task, spe
           {r.state === 'error' && <p className="sentence-verdict-reason">Claude couldn’t check it just now — try once more.</p>}
         </div>
       ))}
+
+      {sentenceCoachOffered(current.view) && !busy && (
+        <div className="sentence-open-coach">
+          <button
+            type="button"
+            className="sentence-open-coach-btn"
+            onClick={openCoach}
+            disabled={coach?.state === 'opening'}
+            data-testid="sentence-open-coach"
+          >
+            💬 {SENTENCE_OPEN_COACH_LABEL}
+            <span className="sentence-open-coach-hint">{SENTENCE_OPEN_COACH_HINT}</span>
+          </button>
+          {coach?.state === 'offline' && <p className="sentence-verdict-reason" data-testid="sentence-open-coach-offline">{SENTENCE_OPEN_COACH_OFFLINE}</p>}
+          {coach?.state === 'failed' && <p className="sentence-verdict-reason">The Coach couldn’t open just now — try again.</p>}
+        </div>
+      )}
+      {coach?.state === 'open' && coach.threadId && (
+        <Suspense fallback={null}>
+          <ContextClaudeSheet
+            context={{ kind: 'general' }}
+            label="Sentence Coach"
+            source="lesson_sentence"
+            initialThreadId={coach.threadId}
+            onClose={() => setCoach(null)}
+          />
+        </Suspense>
+      )}
 
       {!solved && !busy && !composing && (
         <div className="sentence-check-actions">

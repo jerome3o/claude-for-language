@@ -1421,18 +1421,49 @@ too cluttered, and without having to wait a long time." Rules: `shared/lesson/se
   word used well), **needs_work** (≈ orange — the target words ARE used right, but the sentence has a real problem
   elsewhere: it doesn't make sense or hang together, a wrong word, a grammar slip), **wrong** (✗ red — a target word
   misused or missing). The legacy `verdict` (correct / minor / incorrect) and `comment` are still sent for older apps.
-- **Coherent** — `guardSentenceGrade`: a "right" whose headline / reason / more names a problem ("but", "should",
-  "usually", "instead", "unnatural", "doesn't follow"…; praise like "nothing to fix" excluded) is needs_work, its headline
-  "本来 and 要 used right — one thing to fix" and its reason the clause that names the problem; a typed sentence without a
-  target word is wrong. Applied by the worker AND by both apps on what they get (`sentenceCheckView`), so an older cached
-  check or a stored attempt can't show green over a correction either.
+- **ONE checker for the lesson and the Coach** (Nov 2026; Jerome: the lesson said ✓ where the Coach said it needed work,
+  and a garbled sentence passed). Measured first (docs/experiments/JEV.md "Part 3", 72 real answers): the lesson's small
+  model agreed with the Coach on only 66.7 % (21 lesson ✓ the Coach didn't give, 3 the other way) and accepted 3 of 8
+  answers Jev's strong flags called broken. Now both are the same call — `worker/src/services/sentence-judge.ts`
+  (`sentenceJudgeSystem('lesson' | 'coach')`: the SAME core rubric, `SENTENCE_JUDGE_TOOL` `check_sentence`, the larger
+  model, thinking off; the Coach's mode only adds its longer critique and alternatives); `coachSentence` maps its grade
+  through the same `sentenceCheckView`. After: 89.6 % agreement, the lesson accepted 0 of 7 strong-flagged answers
+  (p50 4.5 s, ~$0.011 a sentence).
+- **Structured issues, not prose** (Jerome: 我去中国的打算还没定下来 got ≈ under the praise "Natural use of 定下来 to say the
+  plan isn't yet fixed" — the old guard read "isn't" as a problem). The tool returns `issues: [{ kind: grammar | word |
+  meaning | naturalness | target_word | punctuation, words?, text }]` and a `corrected` sentence; `sentenceCheckView`
+  decides from them: right needs NO real issue; a not-right grade whose only issues are punctuation becomes right
+  (`upgraded`); not using every target word is wrong. Punctuation issues are dropped (`realSentenceIssues`). The old
+  prose guard (`guardSentenceGrade`) is now only the fallback for checks without `issues` (older cache rows, stored
+  attempts), and a headline lexical check only for very clear problem phrases ("doesn't make sense", "ungrammatical"…) —
+  never negation ("isn't", "doesn't" = praise as often as blame).
+- **Punctuation is never a mistake** (Jerome: 除非我爸爸妈妈搬到英国去否则我不会住在伦敦, said without a pause, got
+  needs_work for "missing comma between clauses"): both apps ALWAYS send `input` (typed / spoken / edited / handwritten);
+  `sentenceCheckAnswer` strips the recogniser's punctuation (and for a spoken one 嗯 / 呃 / um) before anything sees it;
+  `SENTENCE_TRANSCRIPT_RULES` tell the checker AND Jev that punctuation, pauses and sentence breaks are never a mistake
+  (plus fillers, homophones, 儿, digits); and `punctuationOnlyProblem` / the punctuation-issue rule turn a punctuation-only
+  complaint into right — for spoken always, for typed too (a correction identical to his sentence except punctuation is
+  right). `SENTENCE_CHECK_VERSION` = 3, `SENTENCE_FIX_VERSION` = 3.
+- **The Jev veto** (docs/INSTANT_FEEDBACK.md "Pills Claude sees"): the instant read runs first and Claude is TOLD its pills
+  (with the target-word question, one per word: correct / misused / missing) and says per pill whether it agrees. A strong
+  flag (meaning off, a target word missing, hard to follow, something off) can never sit under a ✓: a right grade with a
+  strong flag Claude agreed with — or never reviewed — becomes needs_work, its headline Claude's note on the flag
+  (`reconcileWithPills`, `sentenceCheckRecord`). When Claude disagrees with a strong flag the ✓ stands and the pill shows
+  "Checked again: fine". Soft flags (could be more natural, check the target word) never change the grade.
+- **💬 Open in Coach** (needs_work / wrong, online): a prominent button under the grade ("Ask Claude why, or try another
+  way") opens a ✏️ Check conversation in the Ask-Claude sheet that STARTS with THIS check as its analysis — the same
+  grade, headline, corrected sentence, the exercise (words + task) and the pills with Claude's word on each — no second
+  Claude call (`POST /api/claude/threads` with `sentence_check`; worker `lessonSentenceSeed` /
+  `coachAnalysisFromSentenceCheck`, the server's own stored check first). Web `startLessonSentenceCoach` +
+  `ContextClaudeSheet`; Lab `ClaudeThreads.startLessonSentenceCoach`. Offline the button says it needs a connection.
+  ✨ Show a fixed version now uses the check's own `corrected` (no model call) and only calls the fixer when there is none.
 - **Slim and fast**: ONE coloured headline (icon + colour, never colour alone; no box — #751), at most one short reason
   line, the fuller text behind "More ▸" only when it adds something. **The reason is read once**: when the fuller text
   already holds the reason line (the line was cut with "…", or Claude repeated it there — the view's
   `moreIncludesReason`), More ▸ opens it IN PLACE of the reason line (Jerome, Nov 2026: the cut line and then
-  the whole reason again below it). The first call is the small model through
-  `structuredCall` (forced tool, thinking off, 500 tokens, 20 s; cached for everyone in `lesson_answer_checks` by
-  `sentenceCheckCacheText`, version `SENTENCE_CHECK_VERSION` = 2) and returns NO corrected sentence — only a `fixable` flag.
+  the whole reason again below it). The check is the one checker above through
+  `structuredCall` (forced tool, thinking off, 900 tokens, 30 s; cached for everyone in `lesson_answer_checks` by
+  `sentenceCheckCacheText` + the pills it was told, `SENTENCE_CHECK_VERSION` = 3); the kept pill row sits under the grade.
 - **Scored**: only right counts as right first time; needs_work comes back in the lesson's retry round / revision, like the
   answer check's "almost" (it suggests Missed it). Before, "minor" counted as right.
 - **Iterate** (needs_work / wrong only; two compact actions, nothing pre-made):
@@ -1464,11 +1495,15 @@ too cluttered, and without having to wait a long time." Rules: `shared/lesson/se
 - **Decluttered**: while Claude grades, the unrelated example stays folded under "Example sentence ▸" (shown at once for a
   handwritten answer or offline); once Claude's grade is in, the self-check line "Is your sentence grammatical, and does
   it use every word?" and its Got it / Not quite go — Continue stays.
-- Analytics: `lesson.sentence_verdict { verdict, downgraded, ms, cached, input }`, `lesson.sentence_fix_shown { result, ms,
+- Analytics: `lesson.sentence_verdict { verdict, downgraded, upgraded, vetoed, ms, cached, input }`,
+  `lesson.sentence_open_coach { grade, result, try }`, `lesson.sentence_fix_shown { result, ms,
   cached }`, `lesson.sentence_retry { result, try, input }`. E2E stand-in `services/sentence-making-fake.ts` (本来…要 +
   健身馆 → needs_work + its fix; the paused 不知道 / 有没有 take → needs_work on 有不有 only; 从…的角度 → needs_work for
   meaning with a reason long enough to be cut, whose fix comes only when the request carries the problem — without it the
-  stand-in re-punctuates his sentence, like the real models did, and the route answers 502). Other exercises don't use
+  stand-in re-punctuates his sentence, like the real models did, and the route answers 502; Jerome's 除非…否则 with a
+  "missing comma" needs_work → right; 我去中国的打算还没定下来 with an "isn't" headline → right; the garbled
+  定下来乱我的东西去不吃了 graded right by the model → vetoed to needs_work by the agreed "Hard to follow" pill;
+  定下来的时间我们还不知道 → Claude overrules "Could be more natural"; a long spoken sentence → right). Other exercises don't use
   `sentence-feedback` (speak / oral_expression go through the speaking check).
 
 

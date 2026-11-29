@@ -14,6 +14,8 @@ import {
   SENTENCE_FIXING_LINE, SENTENCE_FIX_OFFLINE, SENTENCE_FIX_FAILED, SENTENCE_RETRY_OFFLINE, SENTENCE_RETRY_NOTE, SENTENCE_SELF_CHECK,
   SENTENCE_SELF_CHECK_HANDWRITTEN, SENTENCE_RIGHT_HEADLINE, SENTENCE_MISSING_WORD_HEADLINE, SENTENCE_WRONG_HEADLINE,
   SENTENCE_CHECK_VERSION, SENTENCE_FIX_VERSION, type SentenceFeedback,
+  SENTENCE_OPEN_COACH_LABEL, SENTENCE_OPEN_COACH_HINT, SENTENCE_OPEN_COACH_OFFLINE, sentenceCoachOffered, clearProblemPhrase,
+  punctuationOnlyProblem, realSentenceIssues,
 } from '../../../shared/lesson/sentenceCheck';
 import { scrubSpokenTranscript, spokenCheckAnswer } from '../../../shared/cards/answer';
 import { normalizeAnswerCheck, punctuationComplaint, ANSWER_CHECK_VERSION, SPEAKING_CHECK_VERSION } from '../../../shared/lesson/answerCheck';
@@ -55,12 +57,40 @@ const ANGLE_STORED = normalizeSentenceFeedback(
   { grade: 'needs_work', headline: '从…的角度 used right — unclear what the angle reveals', reason: ANGLE_REASON, more: 'Add her view, e.g. 她觉得我们住得太远了.', fixable: true, uses_all_words: true },
   { words: ['角度'], sentence: '从我妈妈的角度来看我和我妹妹住在很远的地方', input: 'spoken' },
 );
+// Nov 2026: Jerome's two real misgrades (both regression vectors) + v3 checks with their structured issues.
+const COMMA_LINE = '除非…否则 structure wrong — missing comma between clauses';
+const COMMA_REASON = 'The 除非…否则 structure needs a pause/comma between the condition and consequence for clarity.';
+const PRAISE_ISNT = 'Natural use of 定下来 to say the plan isn\u2019t yet fixed.';
+FEEDBACKS.push(
+  { verdict: 'minor', grade: 'needs_work', headline: COMMA_LINE, reason: COMMA_REASON, uses_all_words: true, comment: '' },
+  { verdict: 'correct', grade: 'right', headline: PRAISE_ISNT, uses_all_words: true, comment: '' },
+  { verdict: 'correct', grade: 'right', headline: PRAISE_ISNT, reason: 'It says the plan doesn\u2019t have a date yet.', uses_all_words: true, comment: '', issues: [] },
+  { verdict: 'correct', grade: 'right', headline: 'Nice', uses_all_words: true, comment: '', issues: [{ kind: 'word', quote: '健身馆', text: '健身馆 is usually 健身房.' }] },
+  { verdict: 'minor', grade: 'needs_work', headline: 'Run-on', uses_all_words: true, comment: '', issues: [{ kind: 'punctuation', text: 'Add a comma.' }] },
+  { verdict: 'minor', grade: 'needs_work', headline: '定下来 used right — 了 is missing', reason: 'A finished decision takes 了.', uses_all_words: true, comment: '', issues: [{ kind: 'grammar', quote: '定下来', text: 'Add 了: 定下来了.' }] },
+  { verdict: 'correct', grade: 'right', headline: '了 is missing at the end', uses_all_words: true, comment: '', issues: [] },
+  { verdict: 'minor', grade: 'needs_work', headline: 'Hmm', uses_all_words: true, comment: '', issues: [] },
+  { verdict: 'incorrect', grade: 'wrong', headline: '否则 is missing', uses_all_words: false, comment: '', issues: [{ kind: 'target_word', text: 'Use 否则.' }] },
+);
 FEEDBACKS.push(
   ANGLE_STORED,
   { verdict: 'minor', grade: 'needs_work', headline: 'x used right — one thing', reason: ANGLE_REASON, more: `${ANGLE_REASON} And more.`, fixable: true, uses_all_words: true, comment: '' },
   { verdict: 'minor', grade: 'needs_work', headline: 'x used right — one thing', reason: 'FROM YOUR MOTHER’S point   of view…', more: ANGLE_REASON, fixable: true, uses_all_words: true, comment: '' },
   { verdict: 'minor', grade: 'needs_work', headline: 'x used right — one thing', reason: 'Short.', more: 'Not the same at all.', fixable: true, uses_all_words: true, comment: '' },
 );
+
+const headlineCues = [
+  ...LINES, PRAISE_ISNT, 'The plan isn\u2019t fixed and doesn\u2019t have a date; there is no time yet.', 'It should be 了.', 'Wrong word: 健身馆.',
+  'An error in the second half.', 'This is wrong.', 'Not quite right.', 'Isn\u2019t fixed yet — not decided', 'Awkwardly natural? no — awkward.',
+].map((t) => ({ text: t, clear: clearProblemPhrase(t), names: namesProblem(t) }));
+const punctuationOnly = [
+  [COMMA_LINE, COMMA_REASON], ['Add a comma.', ''], ['Needs a pause here.'], ['Use 要不然 instead.', 'Add a comma.'], ['', '  '], ['Paused there?'],
+  ['A run-on sentence.', 'Splits it into two sentences.'], [PRAISE_ISNT],
+].map((lines) => ({ lines, out: punctuationOnlyProblem(lines) }));
+const realIssues = [
+  [], [{ kind: 'punctuation', text: 'Add a comma.' }], [{ kind: 'grammar', text: 'Add a comma.' }], [{ kind: 'word', quote: '馆', text: 'Use 房.' }],
+  [{ kind: 'grammar', text: 'Needs a pause.' }, { kind: 'meaning', text: 'The second half doesn\u2019t follow.' }],
+].map((issues) => ({ issues, out: realSentenceIssues(issues as never) }));
 
 const views = FEEDBACKS.flatMap((f) => WORDS.map((words) => ({ feedback: f, words, view: sentenceCheckView(f, words) })));
 const guard = SENTENCE_GRADES.flatMap((g) => [true, false].flatMap((u) => [[], ['Nice.'], ['Nice.', 'Also 健身馆 is usually 健身房.'], [JEROME]].map((lines) => ({ grade: g, uses: u, lines, out: guardSentenceGrade(g, lines, u) }))));
@@ -103,6 +133,7 @@ writeFileSync(join(OUT, 'sentence-check.json'), JSON.stringify({
   copy: {
     tryAgain: SENTENCE_TRY_AGAIN_LABEL, showFix: SENTENCE_SHOW_FIX_LABEL, fixLabel: SENTENCE_FIX_LABEL, sayFix: SENTENCE_SAY_FIX_LABEL,
     more: SENTENCE_MORE_LABEL, example: SENTENCE_EXAMPLE_TOGGLE, fixing: SENTENCE_FIXING_LINE, fixOffline: SENTENCE_FIX_OFFLINE,
+    openCoach: SENTENCE_OPEN_COACH_LABEL, openCoachHint: SENTENCE_OPEN_COACH_HINT, openCoachOffline: SENTENCE_OPEN_COACH_OFFLINE,
     fixFailed: SENTENCE_FIX_FAILED, retryOffline: SENTENCE_RETRY_OFFLINE, retryNote: SENTENCE_RETRY_NOTE, selfCheck: SENTENCE_SELF_CHECK,
     selfCheckHandwritten: SENTENCE_SELF_CHECK_HANDWRITTEN, right: SENTENCE_RIGHT_HEADLINE, missing: SENTENCE_MISSING_WORD_HEADLINE, wrong: SENTENCE_WRONG_HEADLINE,
   },
@@ -110,4 +141,5 @@ writeFileSync(join(OUT, 'sentence-check.json'), JSON.stringify({
   phrases: WORDS.map((w) => ({ words: w, phrase: targetWordsPhrase(w), headline: needsWorkHeadline(w) })),
   problems: LINES.map((t) => ({ text: t, names: namesProblem(t), clause: problemClause(t), clauses: explanationClauses(t) })),
   guard, legacy, lineCuts, views, scrub, complaints, normalized, moreIncludes, fixProblems, cleanProblems,
+  headlineCues, punctuationOnly, realIssues, coachOffered: views.map((x) => sentenceCoachOffered(x.view)),
 }, null, 1));
