@@ -28,6 +28,9 @@ import { digitsToHanzi } from '@shared/text/numberHanzi';
 import { scrubSpokenTranscript, spokenCheckAnswer } from '@shared/cards/answer';
 import { structuredCall } from './structured-call';
 import { pinyinProLine } from './pinyin-check';
+import {
+  normalizePillReview, pillCacheTag, pillsPromptBlock, PILLS_TOOL_PROPERTY, reconcileWithPills, reviewPillIds, type InstantResult, type PillReview,
+} from '@shared/instant-feedback';
 
 export const ANSWER_CHECK_MODEL = 'claude-haiku-4-5';
 export const ANSWER_CHECK_FALLBACK_MODEL = 'claude-sonnet-5';
@@ -371,9 +374,32 @@ export interface AnswerCheckDeps {
   onUsage?: (usage: { input_tokens: number; output_tokens: number }, model: string) => void;
 }
 
+/** A tool with the optional per-pill review (only when the learner is seeing instant pills). */
+function withPills<T extends { input_schema: { properties: Record<string, unknown> } }>(tool: T, instant: InstantResult | null | undefined): T {
+  if (!instant || reviewPillIds(instant).length === 0) return tool;
+  return { ...tool, input_schema: { ...tool.input_schema, properties: { ...tool.input_schema.properties, pills: PILLS_TOOL_PROPERTY } } };
+}
+
+/** The user turn + the pills he is seeing (docs/INSTANT_FEEDBACK.md "Pills Claude sees"). */
+function turnWithPills(turn: string, instant: InstantResult | null | undefined): string {
+  const block = pillsPromptBlock(instant ?? null, { review: true });
+  return block ? `${turn}\n\n${block}` : turn;
+}
+
 /** One model call (no cache). */
-export async function runAnswerCheck(input: AnswerCheckInput, deps: AnswerCheckDeps): Promise<AnswerCheck> {
-  if (isSpeakingCheckType(input.exercise_type)) return runSpeakingCheck(input, deps);
+export async function runAnswerCheck(input: AnswerCheckInput, deps: AnswerCheckDeps, instant?: InstantResult | null): Promise<AnswerCheck> {
+  return (await runAnswerCheckWithPills(input, deps, instant ?? null)).check;
+}
+
+/** One model call (no cache), with Claude's word on each instant pill when he is seeing any. */
+export async function runAnswerCheckWithPills(input: AnswerCheckInput, deps: AnswerCheckDeps, instant: InstantResult | null): Promise<{ check: AnswerCheck; pill_review: PillReview[] }> {
+  const ids = reviewPillIds(instant);
+  let pills: unknown;
+  const grab = (raw: unknown) => { pills = raw && typeof raw === 'object' ? (raw as { pills?: unknown }).pills : undefined; };
+  if (isSpeakingCheckType(input.exercise_type)) {
+    const check = await runSpeakingCheck(input, deps, instant, grab);
+    return { check, pill_review: normalizePillReview(pills, ids) };
+  }
   const check = await structuredCall({
     apiKey: deps.apiKey,
     model: ANSWER_CHECK_MODEL,
@@ -381,34 +407,50 @@ export async function runAnswerCheck(input: AnswerCheckInput, deps: AnswerCheckD
     system: isReadAloudCheck(input.exercise_type) ? READ_ALOUD_CHECK_SYSTEM
       : isScrambleCheck(input.exercise_type) ? SCRAMBLE_CHECK_SYSTEM
         : isMeaningCheck(input) ? MEANING_CHECK_SYSTEM : ANSWER_CHECK_SYSTEM,
-    user: answerCheckUserTurn(input),
-    tool: TOOL,
-    maxTokens: 700,
+    user: turnWithPills(answerCheckUserTurn(input), instant),
+    tool: withPills(TOOL, instant),
+    maxTokens: ids.length ? 900 : 700,
     attempts: 2,
     timeoutMs: 15_000,
-    validate: (raw) => normalizeAnswerCheck(raw, input.answer, input.model_answer, spokenAnswerCheck(input)),
+    validate: (raw) => { grab(raw); return normalizeAnswerCheck(raw, input.answer, input.model_answer, spokenAnswerCheck(input)); },
     onUsage: deps.onUsage,
     client: deps.client,
   });
-  if (isScrambleCheck(input.exercise_type)) return withPinyin(scrambleVerdict(check));
-  if (isReadAloudCheck(input.exercise_type)) return withPinyin(readAloudVerdict(check));
+  const pill_review = normalizePillReview(pills, ids);
+  if (isScrambleCheck(input.exercise_type)) return { check: withPinyin(scrambleVerdict(check)), pill_review };
+  if (isReadAloudCheck(input.exercise_type)) return { check: withPinyin(readAloudVerdict(check)), pill_review };
   // Heard only (listen_translate): he / she / it, an unmarked tense or number are never faults by ear.
-  return withPinyin(forgiveUnheard(check, input));
+  return { check: withPinyin(forgiveUnheard(check, input)), pill_review };
+}
+
+/**
+ * The one rule (shared/instant-feedback/pills.ts `reconcileWithPills`): a strong instant flag Claude agreed with, or
+ * never answered, can't sit under a correct / acceptable verdict — it becomes "almost" with Claude's note.
+ */
+export function reconcileAnswerCheck(check: AnswerCheck, instant: InstantResult | null, review: PillReview[]): { check: AnswerCheck; vetoed: string[]; checked_again: string[]; unreviewed: string[] } {
+  const state = check.verdict === 'correct' || check.verdict === 'acceptable' ? 'right' : check.verdict === 'almost' ? 'close' : 'wrong';
+  const rec = reconcileWithPills(state, instant, review);
+  if (!rec.vetoed.length || state !== 'right') return { check, vetoed: rec.vetoed, checked_again: rec.checked_again, unreviewed: rec.unreviewed };
+  return {
+    check: { ...check, verdict: 'almost', headline: rec.headline, suggested: 'missed_it' },
+    vetoed: rec.vetoed, checked_again: rec.checked_again, unreviewed: rec.unreviewed,
+  };
 }
 
 /** A free-speaking answer: the longer judgement on the larger model, the smaller one as the last attempt. */
-export async function runSpeakingCheck(input: AnswerCheckInput, deps: AnswerCheckDeps): Promise<AnswerCheck> {
+export async function runSpeakingCheck(input: AnswerCheckInput, deps: AnswerCheckDeps, instant?: InstantResult | null, grab?: (raw: unknown) => void): Promise<AnswerCheck> {
   const check = await structuredCall({
     apiKey: deps.apiKey,
     model: ANSWER_CHECK_FALLBACK_MODEL,
     fallbackModel: ANSWER_CHECK_MODEL,
     system: SPEAKING_CHECK_SYSTEM,
-    user: speakingCheckUserTurn(input),
-    tool: SPEAKING_TOOL,
+    user: turnWithPills(speakingCheckUserTurn(input), instant),
+    tool: withPills(SPEAKING_TOOL, instant),
     maxTokens: 2000,
     attempts: 2,
     timeoutMs: 40_000,
     validate: (raw) => {
+      grab?.(raw);
       const c = normalizeAnswerCheck(raw, input.answer, input.model_answer, spokenAnswerCheck(input));
       if (!c.cleaned) throw new Error('Speaking check without the cleaned text');
       return c;
@@ -419,29 +461,57 @@ export async function runSpeakingCheck(input: AnswerCheckInput, deps: AnswerChec
   return withPinyin(check);
 }
 
-/** Cached for everyone; a cache miss asks the model and stores the result. */
+export interface LessonAnswerOutcome {
+  check: AnswerCheck;
+  cached: boolean;
+  /** The instant read Claude was told (null = none) and its word on each pill. */
+  instant: InstantResult | null;
+  pill_review: PillReview[];
+  vetoed: string[];
+  checked_again: string[];
+  unreviewed: string[];
+}
+
+/**
+ * Cached for everyone; a cache miss asks the model and stores the result. With `instant` (the learner is seeing pills)
+ * the cache key also carries the pills (Claude's review is about them) and the one rule is applied.
+ */
 export async function checkLessonAnswer(
   db: D1Database,
   input: AnswerCheckInput,
   deps: AnswerCheckDeps,
-): Promise<{ check: AnswerCheck; cached: boolean }> {
-  const hash = await answerCheckHash(input);
+  instant: InstantResult | null = null,
+): Promise<LessonAnswerOutcome> {
+  const tag = pillCacheTag(instant);
+  const hash = tag ? await sha256Hex(`${answerCheckCacheText(input)}|${tag}`) : await answerCheckHash(input);
+  const ids = reviewPillIds(instant);
   try {
     const row = await db.prepare('SELECT check_json FROM lesson_answer_checks WHERE hash = ? AND version = ?')
       .bind(hash, checkVersionFor(input.exercise_type)).first<{ check_json: string }>();
-    if (row) return { check: forgiveUnheard(normalizeAnswerCheck(JSON.parse(row.check_json), input.answer, input.model_answer, spokenAnswerCheck(input)), input), cached: true };
+    if (row) {
+      const stored = JSON.parse(row.check_json) as Record<string, unknown>;
+      const check = forgiveUnheard(normalizeAnswerCheck(stored, input.answer, input.model_answer, spokenAnswerCheck(input)), input);
+      const review = normalizePillReview(stored.pill_review, ids);
+      return { ...reconcileAnswerCheck(check, instant, review), cached: true, instant, pill_review: review };
+    }
   } catch (error) {
     console.warn('[answer-check] cache read failed:', error instanceof Error ? error.message : error);
   }
-  const check = await runAnswerCheck(input, deps);
+  const { check: raw, pill_review } = await runAnswerCheckWithPills(input, deps, instant);
+  const rec = reconcileAnswerCheck(raw, instant, pill_review);
   try {
     await db.prepare(
       'INSERT OR REPLACE INTO lesson_answer_checks (hash, version, exercise_type, verdict, check_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).bind(hash, checkVersionFor(input.exercise_type), input.exercise_type, check.verdict, JSON.stringify(check), new Date().toISOString()).run();
+    ).bind(hash, checkVersionFor(input.exercise_type), input.exercise_type, raw.verdict, JSON.stringify(tag ? { ...raw, pill_review } : raw), new Date().toISOString()).run();
   } catch (error) {
     console.warn('[answer-check] cache write failed:', error instanceof Error ? error.message : error);
   }
-  return { check, cached: false };
+  return { ...rec, cached: false, instant, pill_review };
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 // ============ 💬 Ask about this ============

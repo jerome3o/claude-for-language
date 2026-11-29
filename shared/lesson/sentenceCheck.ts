@@ -23,14 +23,20 @@
  * Pure; the Lab port is core `SentenceCheck.kt`, parity-tested (android-lab/parity/fixtures/sentence-check.ts).
  */
 import { normalizeHanziAnswer, sentenceUsesWord } from './answer-check';
+import { punctuationComplaint } from './answerCheck';
+import { scrubSpokenTranscript } from '../cards/answer';
 import { digitsToHanzi } from '../text/numberHanzi';
 import { RESULT_STATE_ICON } from '../study/resultState';
 import type { LessonSentence } from './types';
 
-/** v1 = correct / minor / incorrect + comment + a corrected sentence; v2 = the grades, headline, reason, fixable. */
-export const SENTENCE_CHECK_VERSION = 2;
-/** v2 = the fix is told what the check found wrong (a fix made without it may only re-punctuate). */
-export const SENTENCE_FIX_VERSION = 2;
+/**
+ * v1 = correct / minor / incorrect + comment + a corrected sentence; v2 = the grades, headline, reason, fixable;
+ * v3 = ONE checker with the Coach (Sonnet, the Coach's rubric + the exercise), the minimal correction back with the
+ * grade, the instant pills reviewed, punctuation never a problem (Jerome's 除非…否则 "missing comma", Nov 2026).
+ */
+export const SENTENCE_CHECK_VERSION = 3;
+/** v2 = the fix is told what the check found wrong (a fix made without it may only re-punctuate); v3 = the check's own correction. */
+export const SENTENCE_FIX_VERSION = 3;
 /** The exercise type a check / fix is cached under (the answer checks' table, `lesson_answer_checks`). */
 export const SENTENCE_CHECK_CACHE_TYPE = 'sentence_making';
 export const SENTENCE_FIX_CACHE_TYPE = 'sentence_making_fix';
@@ -64,10 +70,15 @@ export interface SentenceFeedback {
   fixable?: boolean;
   /** Did the sentence use every target word (in a sense that fits)? */
   uses_all_words: boolean;
-  /** v1 only: the corrected sentence (no longer made up front — ✨ Show a fixed version asks for it). */
+  /** v1 and v3: his sentence minimally corrected (v3: by the same call as the grade — ✨ Show a fixed version shows it at once). */
   corrected?: LessonSentence;
   /** Legacy (older apps show it): headline + reason. */
   comment: string;
+  /**
+   * v3: what the check says is wrong, one entry per problem (empty = nothing to fix). When present, the grade's
+   * coherence comes from it — never from reading the prose (`sentenceCheckView`).
+   */
+  issues?: SentenceIssue[];
 }
 
 /** His sentence fixed with minimal edits (✨ Show a fixed version). */
@@ -99,6 +110,57 @@ export const SENTENCE_SELF_CHECK_HANDWRITTEN = 'Compare with the example — is 
 export const SENTENCE_RIGHT_HEADLINE = 'Natural and correct';
 export const SENTENCE_MISSING_WORD_HEADLINE = 'Use every target word';
 export const SENTENCE_WRONG_HEADLINE = 'Not quite — check how the target words are used';
+/** Not right → straight into the Coach, seeded with THIS check (no second Claude call, no other verdict). */
+export const SENTENCE_OPEN_COACH_LABEL = 'Open in Coach';
+export const SENTENCE_OPEN_COACH_HINT = 'Ask Claude why, or try another way';
+export const SENTENCE_OPEN_COACH_OFFLINE = 'The Coach needs a connection.';
+
+/** Is the Coach offered under this check (anything but a ✓)? */
+export function sentenceCoachOffered(view: Pick<SentenceCheckView, 'right'>): boolean {
+  return !view.right;
+}
+
+// ============ What the checks read: the transcript rules ============
+
+/**
+ * The rules every check of a made sentence states — Claude's check (the lesson's and the Coach's: the same core) and
+ * Jev's instant read — so a spoken sentence is read the same way everywhere. One text, in one place.
+ */
+export const SENTENCE_TRANSCRIPT_RULES: readonly string[] = [
+  'Punctuation is NEVER a mistake: never judge, mention or ask for a comma, a full stop, a pause or a sentence break. A spoken sentence reaches you with the recogniser\'s punctuation removed — read it as ONE continuous utterance (除非我爸爸妈妈搬到英国去否则我不会住在伦敦 is a perfect sentence).',
+  'Fillers (嗯, 呃, 那个, 就是), a restart or a repeated word are not mistakes.',
+  'A wrong character that sounds like the right one (在/再, 他/她, 的/得/地, 有/又, 做/作) is the recogniser\'s: read the word the learner clearly meant.',
+  'A 儿 the recogniser added or dropped (一点 / 一点儿, 哪 / 哪儿, 玩 / 玩儿) is never a mistake.',
+  'Numbers written as digits (3, 2026) are the same as the characters.',
+  'Judge the words, grammar, word order and meaning only.',
+];
+
+/** Hesitation sounds dropped from a spoken sentence before any check reads it (never words: 那个 / 就是 stay). */
+const SPOKEN_FILLERS = /嗯+|呃+|(?<![A-Za-z])(?:um+|uh+|erm+)(?![A-Za-z])/giu;
+
+/**
+ * The sentence every check reads (Claude's, Jev's, the cache key's): punctuation ALWAYS removed — it is never graded,
+ * and a take whose `input` didn't say "spoken" (an older app) must not be marked for the recogniser's commas — and,
+ * for a spoken / edited take, the hesitation sounds (嗯, 呃) dropped.
+ */
+export function sentenceCheckAnswer(text: string, input?: string | null): string {
+  const scrubbed = scrubSpokenTranscript(text ?? '');
+  if (input !== 'spoken' && input !== 'edited') return scrubbed;
+  return scrubbed.replace(SPOKEN_FILLERS, ' ').replace(/\s+/g, ' ').replace(/(\p{Script=Han})\s+(?=\p{Script=Han})/gu, '$1').trim();
+}
+
+/** A line about a pause (on top of the answer checks' punctuation words). */
+const PAUSE_LINE = /(?<![A-Za-z0-9_])(?:pause|pauses|pausing|paused)(?![A-Za-z0-9_])/i;
+
+/**
+ * Every line of a not-right check is only about punctuation / a pause / a sentence break: nothing a learner can learn
+ * from — never a reason for needs_work (on a typed sentence too, conservatively). Empty lines don't count; at least one
+ * line must say it.
+ */
+export function punctuationOnlyProblem(lines: ReadonlyArray<string | null | undefined>): boolean {
+  const said = lines.map((l) => (l ?? '').trim()).filter(Boolean);
+  return said.length > 0 && said.every((l) => punctuationComplaint(l) || PAUSE_LINE.test(l));
+}
 
 /** The grade's mark: icon + tone + a word for screen readers (never colour alone). */
 export function sentenceGradeChip(grade: SentenceGrade): { icon: string; tone: SentenceTone; label: string } {
@@ -133,19 +195,55 @@ const PRAISE = new RegExp(W([
   'not (?:wrong|a mistake|an error)', 'without (?:any )?(?:mistakes?|errors?)', 'nothing wrong', 'can.t fault',
 ].join('|')), 'gi');
 
-/** A line that names a problem: a contrast / correction cue, or a word that says something is off. */
+/**
+ * A line that names a problem: a contrast / correction cue, or a word that says something is off. LEGACY checks only
+ * (v1 / v2, no `issues`). Never plain negation ("isn't", "doesn't", "not", "no", "never", "without"): those describe
+ * what a sentence MEANS as often as what is wrong with it (Jerome, Nov 2026: "Natural use of 定下来 to say the plan
+ * isn't yet fixed." came out ≈).
+ */
 const PROBLEM = new RegExp(W([
   'but', 'however', 'though', 'although', 'should', 'shouldn.t', 'instead', 'usually', 'normally', 'typically',
   'rather than', 'better', 'more natural', 'more common', 'more idiomatic', 'unnatural', 'awkward', 'odd', 'strange',
-  'wrong', 'incorrect', 'mistake', 'mistakes', 'error', 'missing', 'typo', 'doesn.t', 'does not', 'isn.t', 'is not',
+  'wrong', 'incorrect', 'mistake', 'mistakes', 'error', 'missing', 'typo',
   'not quite', 'needs', 'need to', 'fix', 'replace', 'change', 'confusing', 'unclear', 'contrived', 'illogical',
-  'doesn.t follow', 'mismatch', 'misused', 'overused',
+  'doesn.t follow', 'does not follow', 'mismatch', 'misused', 'overused',
 ].join('|')), 'i');
 
-/** Does this line name a problem (and so can't sit under a ✓)? */
+/** Does this line name a problem (and so can't sit under a ✓)? Legacy checks; v3 checks list their `issues`. */
 export function namesProblem(text: string | null | undefined): boolean {
   const t = (text ?? '').replace(PRAISE, ' ');
   return PROBLEM.test(t);
+}
+
+/**
+ * The last resort on a v3 check (which lists its `issues`): a ✓ HEADLINE that plainly says something is wrong — only
+ * unmistakable phrases, never a contrast word, never negation.
+ */
+const CLEAR_PROBLEM = new RegExp(W([
+  'should be', 'should use', 'should say', 'incorrect', 'wrong word', 'is wrong', 'are wrong', 'a mistake', 'an error',
+  'is missing', 'are missing', 'unnatural', 'awkward', 'misused', 'doesn.t follow', 'does not follow', 'not quite right',
+].join('|')), 'i');
+
+export function clearProblemPhrase(text: string | null | undefined): boolean {
+  return CLEAR_PROBLEM.test((text ?? '').replace(PRAISE, ' '));
+}
+
+// ============ The structured issues (v3) ============
+
+/** What a v3 check says is wrong — one entry per problem; empty = nothing to fix. */
+export type SentenceIssueKind = 'grammar' | 'word' | 'meaning' | 'naturalness' | 'target_word' | 'punctuation';
+export const SENTENCE_ISSUE_KINDS: readonly SentenceIssueKind[] = ['grammar', 'word', 'meaning', 'naturalness', 'target_word', 'punctuation'];
+export interface SentenceIssue {
+  kind: SentenceIssueKind;
+  /** The Chinese at fault, as in his sentence ('' = none). */
+  quote?: string;
+  /** One short line in English. */
+  text: string;
+}
+
+/** The issues a learner can learn from: never punctuation / a pause / a sentence break. */
+export function realSentenceIssues(issues: readonly SentenceIssue[] | null | undefined): SentenceIssue[] {
+  return (issues ?? []).filter((i) => i.kind !== 'punctuation' && !punctuationOnlyProblem([i.text]));
 }
 
 /** A connector the problem clause starts with ("but", "however,") — dropped when the clause stands alone. */
@@ -232,6 +330,8 @@ export interface SentenceCheckView {
   right: boolean;
   /** The guard changed Claude's grade (analytics / tests). */
   downgraded: boolean;
+  /** A not-right grade whose only problem was punctuation / a pause became right (analytics / tests). */
+  upgraded: boolean;
 }
 
 const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -253,20 +353,39 @@ export function sentenceCheckView(f: SentenceFeedback, words: readonly string[])
   const headline0 = (f.headline ?? '').trim();
   // A v1 check had no headline: its comment is the reason.
   const reason0 = (legacy ? f.comment : f.reason ?? '').trim();
-  const more0 = (f.more ?? '').trim();
-  const grade = guardSentenceGrade(given, [headline0, reason0, more0], f.uses_all_words);
-  const downgraded = grade !== given;
+  let more0 = (f.more ?? '').trim();
+  // Punctuation is never the learner's problem (Jerome's 除非…否则 "missing comma between clauses", Nov 2026).
+  let grade: SentenceGrade;
+  let upgraded = false;
+  if (Array.isArray(f.issues)) {
+    // v3: coherence from the check's own list of issues — right ⇔ nothing real to fix.
+    const real = realSentenceIssues(f.issues);
+    if (!f.uses_all_words) grade = 'wrong';
+    else if (given === 'right') grade = real.length || clearProblemPhrase(headline0) ? 'needs_work' : 'right';
+    else if (!real.length && (f.issues.length > 0 || punctuationOnlyProblem([headline0, reason0, more0]))) { grade = 'right'; upgraded = true; }
+    else grade = given;
+  } else {
+    upgraded = given !== 'right' && f.uses_all_words && punctuationOnlyProblem([headline0, reason0, more0]);
+    grade = upgraded ? 'right' : guardSentenceGrade(given, [headline0, reason0, more0], f.uses_all_words);
+  }
+  const downgraded = !upgraded && grade !== given;
   let headline = headline0;
   let reason = reason0;
+  if (upgraded) {
+    headline = SENTENCE_RIGHT_HEADLINE;
+    reason = '';
+    more0 = '';
+  }
   if (!f.uses_all_words && (given !== 'wrong' || !headline0)) {
     headline = SENTENCE_MISSING_WORD_HEADLINE;
   } else if (downgraded || !headline) {
     if (grade === 'right') headline = SENTENCE_RIGHT_HEADLINE;
-    else if (grade === 'needs_work') headline = headline0 && namesProblem(headline0) ? headline0 : needsWorkHeadline(words);
+    else if (grade === 'needs_work') headline = headline0 && (Array.isArray(f.issues) ? clearProblemPhrase(headline0) : namesProblem(headline0)) ? headline0 : needsWorkHeadline(words);
     else headline = headline0 || SENTENCE_WRONG_HEADLINE;
   }
   if (downgraded && grade === 'needs_work') {
-    reason = problemClause(reason0) ?? problemClause(more0) ?? reason0;
+    const firstIssue = realSentenceIssues(f.issues)[0];
+    reason = firstIssue ? firstIssue.text : problemClause(reason0) ?? problemClause(more0) ?? reason0;
   }
   const headLine = sentenceLine(headline, SENTENCE_CHECK_LIMITS.headline);
   const reasonLine = sentenceLine(reason);
@@ -275,7 +394,7 @@ export function sentenceCheckView(f: SentenceFeedback, words: readonly string[])
   const pushMore = (t: string) => {
     if (t && !same(t, headLine) && !same(t, reasonLine) && !fuller.some((x) => same(x, t))) fuller.push(t);
   };
-  if (reason0 && !same(reason0, reasonLine)) pushMore(reason0);
+  if (reason && reason0 && !same(reason0, reasonLine)) pushMore(reason0);
   pushMore(more0);
   const chip = sentenceGradeChip(grade);
   const reasonShown = same(reasonLine, headLine) ? '' : reasonLine;
@@ -293,6 +412,7 @@ export function sentenceCheckView(f: SentenceFeedback, words: readonly string[])
     fixable: grade !== 'right' && f.fixable !== false,
     right: grade === 'right',
     downgraded,
+    upgraded,
   };
 }
 
@@ -325,15 +445,37 @@ export function normalizeSentenceFeedback(raw: unknown, input: { words: readonly
   let grade: SentenceGrade | null = (SENTENCE_GRADES as readonly unknown[]).includes(r.grade) ? r.grade as SentenceGrade : null;
   let headline = str(r.headline, L.headline);
   let reason = str(r.reason, L.reason);
+  let more = str(r.more, L.more);
+  // v3 (the one checker): a critique of 1–3 sentences → its first sentence is the reason, the rest is More ▸.
+  const critique = str(r.critique, L.more);
+  if (critique && !reason) {
+    const clauses = critique.match(/[^.!?。！？]+[.!?。！？]*/gu)?.map((c) => c.trim()).filter(Boolean) ?? [critique];
+    reason = str(clauses[0], L.reason);
+    if (!more) more = str(clauses.slice(1).join(' '), L.more);
+  }
   const v1 = r.verdict === 'correct' || r.verdict === 'minor' || r.verdict === 'incorrect';
   if (!grade && v1) {
     grade = legacyGrade(r.verdict as string, usesAll);
     if (!reason) reason = str(r.comment, L.more);
   }
   if (!grade || (!headline && !reason)) throw new Error('Invalid sentence check from AI');
-  const more = str(r.more, L.more);
+  // v3: the structured issues (the grade's coherence comes from them — sentenceCheckView).
+  let issues: SentenceIssue[] | undefined = Array.isArray(r.issues) ? normalizeSentenceIssues(r.issues) : undefined;
+  // The minimal correction (v3), kept only when it changes WORDS: a "correction" that only re-punctuates his sentence
+  // says the sentence was right all along.
+  const c = (r.corrected && typeof r.corrected === 'object' ? r.corrected : null) as Record<string, unknown> | null;
+  const correctedHanzi = c ? str(c.hanzi, L.sentence) : '';
+  const sameWords = !!correctedHanzi && withoutPunctuation(digitsToHanzi(correctedHanzi)) === withoutPunctuation(digitsToHanzi(input.sentence));
+  if (grade !== 'right' && sameWords && usesAll) {
+    grade = 'right';
+    headline = SENTENCE_RIGHT_HEADLINE;
+    reason = '';
+    more = '';
+    if (issues) issues = [];
+  }
   const draft: SentenceFeedback = {
     verdict: legacyVerdict(grade), grade, headline, reason, more, fixable: r.fixable !== false, uses_all_words: usesAll, comment: '',
+    ...(issues ? { issues } : {}),
   };
   const view = sentenceCheckView(draft, input.words);
   const out: SentenceFeedback = {
@@ -341,11 +483,38 @@ export function normalizeSentenceFeedback(raw: unknown, input: { words: readonly
     grade: view.grade,
     headline: view.headline,
     uses_all_words: usesAll,
-    fixable: view.fixable,
+    fixable: view.fixable && (!correctedHanzi || !sameWords),
     comment: [view.headline, view.reason].filter(Boolean).join(' — '),
   };
   if (view.reason) out.reason = view.reason;
   if (view.more) out.more = view.more;
+  // Stored: the real issues only (punctuation never), none under a ✓ the issues allowed.
+  if (issues) out.issues = view.upgraded ? [] : realSentenceIssues(issues);
+  if (!view.right && correctedHanzi && !sameWords && /\p{Script=Han}/u.test(correctedHanzi)) {
+    const corrected: LessonSentence = { hanzi: correctedHanzi };
+    const english = str(c!.english, L.sentence);
+    const pinyin = str(c!.pinyin, L.sentence * 6);
+    if (pinyin) corrected.pinyin = pinyin;
+    if (english) corrected.english = english;
+    out.corrected = corrected;
+  }
+  return out;
+}
+
+/** A model's / stored issues → at most 4, each with a known kind, a short text and the quoted Chinese. */
+export function normalizeSentenceIssues(raw: unknown): SentenceIssue[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SentenceIssue[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== 'object') continue;
+    const o = x as Record<string, unknown>;
+    const text = str(o.text, 160);
+    if (!text) continue;
+    const kind = (SENTENCE_ISSUE_KINDS as readonly unknown[]).includes(o.kind) ? o.kind as SentenceIssueKind : 'grammar';
+    const quote = str(o.quote, 40);
+    out.push(quote ? { kind, quote, text } : { kind, text });
+    if (out.length === 4) break;
+  }
   return out;
 }
 

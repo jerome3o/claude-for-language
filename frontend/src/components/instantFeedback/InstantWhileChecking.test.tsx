@@ -8,8 +8,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { instantRoute, type InstantSignals } from '@shared/instant-feedback';
 
 const get = vi.fn();
+const explain = vi.fn();
 vi.mock('../../api/instantFeedback', () => ({
   getInstantFeedback: (...a: unknown[]) => get(...a),
+  explainPill: (...a: unknown[]) => explain(...a),
+  PillReasonUnavailable: class extends Error { constructor(m: string, readonly offline = false) { super(m); } },
   instantKey: (r: { surface: string; answer: string }) => `${r.surface}:${r.answer}`,
 }));
 vi.mock('../../services/analytics', () => ({ track: vi.fn() }));
@@ -58,6 +61,31 @@ describe('InstantWhileChecking', () => {
     const el = await render(<InstantWhileChecking request={REQ} checking={false} />);
     expect(el.textContent).toBe('');
     expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe('the pills kept on Claude\'s result (docs/INSTANT_FEEDBACK.md "Pills Claude sees")', () => {
+  const AWKWARD = instantRoute({ ...CLEAN, natural: 2, p_better: 0.85 });
+  it('kept, with Claude\'s word: a flag it disagrees with is struck, with its note', async () => {
+    const el = await render(<InstantWhileChecking request={REQ} checking={false} done claude={{ instant: AWKWARD, pills: { review: [{ id: 'more_natural', agree: false, note: 'Topic first is natural here' }], vetoed: [], checked_again: [], unreviewed: [] } }} />);
+    const pill = q(el, 'instant-pill-more_natural')!;
+    expect(pill.getAttribute('data-state')).toBe('cleared');
+    expect(pill.textContent).toContain('Could be more natural');
+    expect(q(el, 'instant-pill-note-more_natural')!.textContent).toBe('Claude: Topic first is natural here');
+    expect(get).not.toHaveBeenCalled();
+  });
+  it('a tap asks for the reason (with Claude\'s word) and shows it under the row; offline says so quietly', async () => {
+    explain.mockResolvedValueOnce({ reason: '去 should come before 银行.', cached: false });
+    const el = await render(<InstantWhileChecking request={REQ} checking={false} done claude={{ instant: AWKWARD, pills: { review: [{ id: 'more_natural', agree: true, note: '' }], vetoed: [], checked_again: [], unreviewed: [] } }} />);
+    await act(async () => { q(el, 'instant-pill-more_natural')!.click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(explain).toHaveBeenCalledWith(REQ, 'more_natural', { id: 'more_natural', agree: true, note: '' });
+    expect(q(el, 'instant-pill-reason')!.textContent).toBe('去 should come before 银行.');
+  });
+  it('an older server (no review): the fetched read, plain pills', async () => {
+    get.mockResolvedValue({ result: AWKWARD, cached: false, ms: 80 });
+    const el = await render(<InstantWhileChecking request={REQ} checking={false} done />);
+    expect(q(el, 'instant-pill-more_natural')!.getAttribute('data-state')).toBe('plain');
   });
 });
 

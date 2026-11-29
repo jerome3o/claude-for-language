@@ -73,7 +73,7 @@ describe('SpeakingAnswer', () => {
     await act(async () => (host.querySelector('[data-testid="speaking-done"]') as HTMLButtonElement).click());
     expect(checkLessonAnswer).toHaveBeenCalledWith(expect.objectContaining({
       exercise_type: 'oral_expression', input: 'spoken', prompt_en: PROMPT, hints: ['就是', '关于'], model_answer: '你就是Annie吧？', focus: 'At the office',
-    }));
+    }), { instant: true });
     const statuses = Array.from(host.querySelectorAll('.answer-check-part')).map((li) => li.getAttribute('data-status'));
     expect(statuses).toEqual(['used', 'used_with_issue', 'missing']);
     // Slim (docs/STUDY_SESSION.md "Answer feedback: one line and a diff"): the chip, one line and the parts' marks —

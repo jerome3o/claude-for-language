@@ -35,6 +35,10 @@ import { conversationAction, mistakeLessonExerciseCount, parseMistakeLessonConte
 import { writeMistakeLesson, type MistakeLessonInput } from './mistake-lesson';
 import { autoCheckText, parseAutoCheck, type AutoCheckResult } from '@shared/chats/autoCheck';
 import { parseStoredAttachment } from './chat/media';
+import { latestSentenceCheck, sentenceCheckRecord } from './sentence-making';
+import { appPinyin } from './answer-check';
+import { pickSentenceCheckInput, sentenceCheckView, type SentenceFeedback } from '@shared/lesson/sentenceCheck';
+import { INSTANT_CHIP_LABEL, normalizePillReview, parseInstantResult, reviewPillIds, type InstantResult, type PillReview } from '@shared/instant-feedback';
 import { COACH_ASK_ACTION } from '@shared/coach/askChat';
 import { coachAskTurns, defaultCoachAskReply, storedAskAnswer, type CoachAskReplyFn } from './claude-chat';
 import { askSettings, pregenerateAskClip, type AskClipMaker } from './ask-claude';
@@ -302,6 +306,70 @@ export function coachAnalysisFromAutoCheck(r: AutoCheckResult): CoachAnalysis {
       issues: r.mistakes.map((m) => ({ type: 'grammar' as const, original: m.quote, suggestion: m.fix, explanation: m.why })),
       alternatives: r.alternative ? [{ hanzi: r.alternative.hanzi, pinyin: r.alternative.pinyin, english: r.alternative.english, ...(r.alternative.note ? { note: r.alternative.note } : {}) }] : [],
       vocabSuggestions: r.mistakes.flatMap((m) => (m.card ? [{ hanzi: m.card.hanzi, pinyin: m.card.pinyin, english: m.card.english, reason: m.why }] : [])),
+    },
+  };
+}
+
+// ---------- "Open in Coach" from a lesson's sentence_making check ----------
+
+/**
+ * A lesson sentence's check (services/sentence-making.ts — the SAME checker as the Coach's ✏️ Check) as the Coach's
+ * analysis, so "Open in Coach" shows THIS verdict at once — no second Claude call, no other opinion. The server's own
+ * stored check of the sentence first; else the app's copy of what it showed (shape-checked; it is his own thread).
+ * `raw` = the request's `sentence_check: { words, task?, input?, feedback?, instant?, pills? }`; null = not usable.
+ */
+export async function lessonSentenceSeed(database: D1Database, raw: unknown, text: string): Promise<CoachAnalysis | null> {
+  if (!raw || typeof raw !== 'object') return null;
+  const b = raw as Record<string, unknown>;
+  const picked = pickSentenceCheckInput({ words: b.words, task: b.task, sentence: text });
+  if ('problems' in picked) return null;
+  const mode = b.input === 'spoken' || b.input === 'edited' || b.input === 'typed' ? b.input as 'spoken' | 'edited' | 'typed' : undefined;
+  const input = { ...picked.input, ...(mode ? { input: mode } : {}) };
+  let feedback: SentenceFeedback;
+  let instant: InstantResult | null;
+  let review: PillReview[];
+  const stored = await latestSentenceCheck(database, input);
+  if (stored) {
+    ({ feedback, instant, pill_review: review } = stored);
+  } else {
+    try {
+      instant = parseInstantResult(b.instant);
+      const rec = sentenceCheckRecord(b.feedback, input, null);
+      feedback = rec.feedback;
+      const pills = (b.pills && typeof b.pills === 'object' ? (b.pills as { review?: unknown }).review : null);
+      review = normalizePillReview(pills, reviewPillIds(instant));
+    } catch {
+      return null;
+    }
+  }
+  return coachAnalysisFromSentenceCheck(text, input.words, input.task, feedback, instant, review);
+}
+
+export function coachAnalysisFromSentenceCheck(
+  text: string, words: string[], task: string | undefined, feedback: SentenceFeedback, instant: InstantResult | null, review: PillReview[],
+): CoachAnalysis {
+  const v = sentenceCheckView(feedback, words);
+  const hanzi = v.right ? text.trim() : feedback.corrected?.hanzi || text.trim();
+  const byId = new Map(review.map((r) => [r.id, r]));
+  const pills = reviewPillIds(instant).map((id) => {
+    const r = byId.get(id);
+    return { id, label: INSTANT_CHIP_LABEL[id], agree: r ? r.agree : null, ...(r?.note ? { note: r.note } : {}) };
+  });
+  return {
+    kind: 'chinese',
+    coach: {
+      originalInput: text.trim(),
+      inputLanguage: 'chinese',
+      isCorrect: v.right,
+      grade: v.grade,
+      headline: v.headline,
+      exercise: { words, ...(task ? { task } : {}) },
+      ...(pills.length ? { pills } : {}),
+      corrected: { hanzi, pinyin: appPinyin(hanzi), english: feedback.corrected?.english ?? '' },
+      critique: [v.reason, v.more].filter(Boolean).join(' ') || v.headline,
+      issues: (feedback.issues ?? []).map((i) => ({ type: i.kind === 'naturalness' ? 'naturalness' as const : i.kind === 'word' || i.kind === 'target_word' ? 'word_choice' as const : 'grammar' as const, original: i.quote ?? '', suggestion: '', explanation: i.text })),
+      alternatives: [],
+      vocabSuggestions: [],
     },
   };
 }

@@ -37,6 +37,7 @@ import { StrokesView } from './handwriting/StrokesView';
 import { ListenPlayButton, type OnNext } from './lesson-exercises';
 import { checkMadeSentence, FeedbackUnavailable } from '../api/lessonPractice';
 import { SentenceCheckPanel } from './lessons/SentenceCheck';
+import type { ClaudePills } from '@shared/instant-feedback';
 import { sentenceCheckView, SENTENCE_EXAMPLE_TOGGLE, SENTENCE_SELF_CHECK, SENTENCE_SELF_CHECK_HANDWRITTEN } from '@shared/lesson/sentenceCheck';
 import { spokenCheckAnswer } from '@shared/cards/answer';
 import { answerDiff, answerDiffSummary } from '@shared/cards/answer-diff';
@@ -167,6 +168,8 @@ export function SentenceMakingExercise(props: {
   // Claude's check runs behind the result (no loading state): 'checking' → the feedback, or 'unavailable'.
   const [claude, setClaude] = useState<'none' | 'checking' | 'done' | 'unavailable'>('none');
   const [feedback, setFeedback] = useState<SentenceFeedback | null>(null);
+  /** What Claude's check said about the instant pills (kept on its result, docs/INSTANT_FEEDBACK.md). */
+  const [claudePills, setClaudePills] = useState<ClaudePills | null>(null);
   const [exampleOpen, setExampleOpen] = useState(false);
   const live = useRef(true);
   useEffect(() => {
@@ -195,19 +198,22 @@ export function SentenceMakingExercise(props: {
     if (!typed) return;
     setClaude('checking');
     const started = Date.now();
-    checkMadeSentence(hanzi, task, sentence, given?.source).then(
+    // `input` always goes with it (spoken / edited / typed): the server reads a spoken sentence as one utterance.
+    const mode = given?.source ?? source ?? 'typed';
+    checkMadeSentence(hanzi, task, sentence, mode).then(
       (r) => {
         if (!live.current) return;
         setFeedback(r.feedback);
+        setClaudePills(r.claude);
         setClaude('done');
         const v = sentenceCheckView(r.feedback, hanzi);
-        track('lesson.sentence_verdict', { verdict: v.grade, downgraded: v.downgraded, ms: Date.now() - started, cached: r.cached, input: given?.source ?? 'typed' });
+        track('lesson.sentence_verdict', { verdict: v.grade, downgraded: v.downgraded, upgraded: v.upgraded, vetoed: (r.claude?.pills.vetoed.length ?? 0) > 0, ms: Date.now() - started, cached: r.cached, input: mode });
       },
       (e) => {
         if (!live.current) return;
         setClaude('unavailable');
         setExampleOpen(true);
-        track('lesson.sentence_verdict', { verdict: e instanceof FeedbackUnavailable && e.offline ? 'offline' : 'error', downgraded: false, ms: Date.now() - started, cached: false, input: given?.source ?? 'typed' });
+        track('lesson.sentence_verdict', { verdict: e instanceof FeedbackUnavailable && e.offline ? 'offline' : 'error', downgraded: false, ms: Date.now() - started, cached: false, input: mode });
       },
     );
   }
@@ -273,6 +279,7 @@ export function SentenceMakingExercise(props: {
             <>
               <SentenceCheckPanel
                 feedback={feedback}
+                claude={claudePills}
                 sentence={text.trim()}
                 input={source ?? 'typed'}
                 words={hanzi}

@@ -8,7 +8,8 @@
  * chips are decided there, by the apps' shared rules. A Score's level is its score ROUNDED to the nearest level, as in
  * the experiment.
  */
-import type { InstantSignals, InstantSurface } from '@shared/instant-feedback';
+import type { InstantSignals, InstantSurface, InstantTarget } from '@shared/instant-feedback';
+import { SENTENCE_TRANSCRIPT_RULES } from '@shared/lesson/sentenceCheck';
 import type { JevAnswer, JevQuestion } from './client';
 
 const SPOKEN_RULE = 'A SPOKEN answer is a speech-recognition transcript with its punctuation removed: never judge punctuation or pauses; fillers (嗯, 那个) and restarts are not mistakes; a homophone the recogniser picked (在/再, 他/她, 的/得/地, 做/作) or digits for a number are the recogniser\'s, not the learner\'s; neither is one missing or doubled little word (是, 的, 了, 一, 个).';
@@ -30,7 +31,8 @@ const SENTENCE_CONTEXT: Context = {
   context: 'A Chinese learner had to make their OWN Chinese sentence using the target words (in the situation of the task, if a task is given). The state lists the target words, the task and the learner\'s sentence. Judge only the learner\'s sentence.',
   rules: [
     'Any content that plausibly fits the task is fine; there is no model answer.',
-    SPOKEN_RULE,
+    // The same transcript rules as Claude's check of the same sentence (shared/lesson/sentenceCheck.ts).
+    ...SENTENCE_TRANSCRIPT_RULES,
   ],
 };
 
@@ -59,8 +61,35 @@ function contextOf(surface: InstantSurface): Context {
   return READ_SENTENCE_CONTEXT;
 }
 
-/** The five questions for a surface (Jev question objects, keyed by id). Score levels go from the worst (0) to the best. */
-export function rubricQuestions(surface: InstantSurface): Record<string, JevQuestion> {
+/**
+ * sentence_making: one Choice question PER TARGET WORD (docs/experiments/JEV.md Part 3 — the single "every word right?"
+ * yes/no of Part 2 said yes to 92%; asked per word it flagged 7 of 72 answers, all 7 not right per the Coach).
+ */
+export function targetWordQuestion(word: string): JevQuestion {
+  return {
+    type: 'choice',
+    instructions: { ...SENTENCE_CONTEXT, question: `How does the learner's sentence use the target word 「${word}」?` },
+    criteria: {
+      correct: `「${word}」 is in the sentence (a homophone or a 儿 the speech recogniser added or dropped counts as the word) and is used with the meaning, grammatical role and position a native speaker would give it in this sentence, for this task.`,
+      misused: `「${word}」 is in the sentence, but with the wrong meaning, in the wrong grammatical role or position, in a collocation a native speaker would not use, or in a way that ignores what the task asks the word to do.`,
+      missing: `「${word}」 is not in the sentence (not even as a homophone), or a different word stands where it should be.`,
+    },
+  };
+}
+
+/**
+ * The questions for a surface (Jev question objects, keyed by id): the five, + `target_<i>` per word on sentence_making.
+ * Score levels go from the worst (0) to the best.
+ */
+export function rubricQuestions(surface: InstantSurface, words: readonly string[] = []): Record<string, JevQuestion> {
+  const base = baseQuestions(surface);
+  if (surface !== 'sentence_making') return base;
+  const out = { ...base };
+  words.slice(0, 6).forEach((w, i) => { out[`target_${i}`] = targetWordQuestion(w); });
+  return out;
+}
+
+function baseQuestions(surface: InstantSurface): Record<string, JevQuestion> {
   const ctx = contextOf(surface);
   const translate = surface === 'translate';
   const oral = surface === 'oral';
@@ -140,8 +169,23 @@ export function rubricQuestions(surface: InstantSurface): Record<string, JevQues
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null);
 const ERRORS = ['serious', 'minor', 'none'] as const;
 
-/** Jev's answers → the shared signals, or null when one is missing / of the wrong shape. */
-export function readJevSignals(answers: Record<string, JevAnswer> | null | undefined): InstantSignals | null {
+const TARGETS: readonly InstantTarget[] = ['correct', 'misused', 'missing'];
+
+/** The worst of the per-word answers (missing > misused > correct); null when none was asked / one is unreadable. */
+export function readTarget(answers: Record<string, JevAnswer> | null | undefined, words: number): InstantTarget | null {
+  if (words <= 0) return null;
+  let worst = 0;
+  for (let i = 0; i < Math.min(words, 6); i++) {
+    const c = answers?.[`target_${i}`]?.choice;
+    const k = TARGETS.indexOf(c as InstantTarget);
+    if (k < 0) return null;
+    worst = Math.max(worst, k);
+  }
+  return TARGETS[worst];
+}
+
+/** Jev's answers → the shared signals, or null when one is missing / of the wrong shape. `words` = target words asked about. */
+export function readJevSignals(answers: Record<string, JevAnswer> | null | undefined, words = 0): InstantSignals | null {
   const a = answers ?? {};
   const m = a.meaning;
   if (!m || (m.choice !== 'yes' && m.choice !== 'partly' && m.choice !== 'no')) return null;
@@ -156,6 +200,7 @@ export function readJevSignals(answers: Record<string, JevAnswer> | null | undef
   const better = num(a.better?.noul);
   if (u == null || n == null || e == null || better == null) return null;
   const clamp = (p: number) => Math.max(0, Math.min(1, p));
+  const target = readTarget(a, words);
   return {
     meaning: m.choice,
     p_meaning_yes: clamp(pYes),
@@ -163,5 +208,6 @@ export function readJevSignals(answers: Record<string, JevAnswer> | null | undef
     natural: (n + 1) as InstantSignals['natural'],
     errors: ERRORS[e],
     p_better: clamp(better),
+    ...(target ? { target } : {}),
   };
 }

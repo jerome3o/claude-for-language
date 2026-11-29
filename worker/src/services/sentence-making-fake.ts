@@ -13,12 +13,60 @@
  */
 import type Anthropic from '@anthropic-ai/sdk';
 import { normalizeHanziAnswer } from '@shared/lesson/answer-check';
+import { fakePillReview } from './pill-review-fake';
 
 export const SENTENCE_FIXTURES: Array<{
   words: string[]; sentence: string; check: Record<string, unknown>; fix: Record<string, unknown>;
   /** Without being told the problem, the "fix" is this (his sentence re-punctuated). */
   naiveFix?: Record<string, unknown>;
+  /** The stand-in's word on the instant pills: agree with every flag (`flags`), or overrule these pills (with notes). */
+  pills?: { flags?: 'agree'; overrule?: Record<string, string>; notes?: Record<string, string> };
 }> = [
+  {
+    // Jerome, Nov 2026 (Lab, homework pass, retry round): a good sentence, said with no pause. The model that marked it
+    // "≈ missing comma between clauses" is played here — the server's rules turn it right (punctuation never counts).
+    words: ['除非', '否则'],
+    sentence: '除非我爸爸妈妈搬到英国去否则我不会住在伦敦',
+    check: {
+      grade: 'needs_work',
+      headline: '除非…否则 structure wrong — missing comma between clauses',
+      reason: 'The 除非…否则 structure needs a pause/comma between the condition and consequence for clarity.',
+      issues: [{ kind: 'punctuation', text: 'Add a comma between the condition and the consequence.' }],
+      uses_all_words: true,
+    },
+    fix: { hanzi: '除非我爸爸妈妈搬到英国去，否则我不会住在伦敦。', english: 'Unless my parents move to the UK, I won’t live in London.' },
+  },
+  {
+    // Jerome, Nov 2026 (Lab, homework pass): right — and a praise headline with "isn't" in it (the plan's MEANING).
+    words: ['定下来'],
+    sentence: '我去中国的打算还没定下来',
+    check: { grade: 'right', headline: 'Natural use of 定下来 to say the plan isn’t yet fixed.', reason: 'It says exactly what the task asks: the plan has no date yet.', issues: [], uses_all_words: true },
+    fix: { hanzi: '我去中国的打算还没定下来。', english: 'My plan to go to China isn’t settled yet.' },
+  },
+  {
+    // A long spoken answer to the same task, graded right (screenshots).
+    words: ['定下来'],
+    sentence: '我们打算明年去中国旅行但是具体的时间还没定下来因为我妹妹的工作还不确定',
+    check: { grade: 'right', headline: '定下来 used naturally — a clear, connected plan', reason: '还没定下来 says the dates aren’t fixed, and 因为 gives the reason.', issues: [], uses_all_words: true },
+    fix: { hanzi: '我们打算明年去中国旅行。', english: '' },
+  },
+  {
+    // A garbled sentence the old lenient grader would pass: the stand-in calls it right but AGREES with Jev's
+    // "Hard to follow" — the one rule makes it ≈ (never a ✓).
+    words: ['定下来'],
+    sentence: '定下来乱我的东西去不吃了',
+    check: { grade: 'right', headline: 'Natural and correct', reason: 'Every target word fits naturally.', issues: [], uses_all_words: true },
+    pills: { flags: 'agree', notes: { hard_to_follow: 'After 乱 the sentence can’t be followed', something_off: '去不吃了 doesn’t fit with the start' } },
+    fix: { hanzi: '我的计划还没定下来。', english: 'My plan isn’t settled yet.', why: 'Rebuilt around 定下来 so the sentence can be followed.' },
+  },
+  {
+    // A good sentence Jev wrongly flags ("Could be more natural": the target word first): Claude overrules the pill.
+    words: ['定下来'],
+    sentence: '定下来的时间我们还不知道',
+    check: { grade: 'right', headline: 'Natural — 定下来的时间 as the topic works', reason: 'Putting the topic first is natural spoken Chinese.', issues: [], uses_all_words: true },
+    pills: { overrule: { more_natural: 'Topic first is natural here' } },
+    fix: { hanzi: '我们还不知道定下来的时间。', english: 'We don’t know the fixed time yet.' },
+  },
   {
     words: ['本来', '要'],
     sentence: '我本来要去健身馆，但是我学中文。',
@@ -98,13 +146,23 @@ export function fakeSentenceMakingClient(): Pick<Anthropic, 'messages'> {
           input = fixture?.naiveFix && !problemOf(text, params.messages)
             ? fixture.naiveFix
             : fixture?.fix ?? { hanzi: `${sentence.replace(/[。.！!？?]+$/u, '')}了。`, english: '(fixed)' };
-        } else if (fixture) {
-          input = fixture.check;
         } else {
           const missing = words.filter((w) => !key(sentence).includes(key(w)));
-          input = missing.length
+          const check: Record<string, unknown> = fixture?.check ?? (missing.length
             ? { grade: 'wrong', headline: `${missing[0]} is missing`, reason: 'Use every target word.', fixable: true, uses_all_words: false }
-            : { grade: 'right', headline: 'Natural and correct', reason: 'Every target word fits naturally.', fixable: false, uses_all_words: true };
+            : { grade: 'right', headline: 'Natural and correct', reason: 'Every target word fits naturally.', fixable: false, uses_all_words: true });
+          // The one checker's shape (services/sentence-judge.ts): critique, issues, the minimal correction, the pills.
+          const right = check.grade === 'right';
+          const critique = [check.reason, check.more].filter(Boolean).join(' ');
+          input = {
+            grade: check.grade,
+            headline: check.headline,
+            critique,
+            issues: Array.isArray(check.issues) ? check.issues : right ? [] : [{ kind: 'grammar', text: String(check.reason ?? check.headline) }],
+            corrected: right ? { hanzi: sentence } : { hanzi: String(fixture?.fix.hanzi ?? sentence), english: String(fixture?.fix.english ?? '') },
+            uses_all_words: check.uses_all_words !== false,
+            pills: fakePillReview(text, fixture?.pills?.flags === 'agree' ? false : right, fixture?.pills?.overrule ?? {}, fixture?.pills?.notes ?? {}),
+          };
         }
         return {
           stop_reason: 'tool_use',

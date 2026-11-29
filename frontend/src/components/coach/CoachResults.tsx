@@ -39,6 +39,7 @@ import { CoachMarkdown, CoachZh } from './CoachText';
 import { PractiseSentence } from './PractiseSentence';
 import { syncCustomLessons, prefetchCustomLessonMedia } from '../../services/custom-lesson-study';
 import { track } from '../../services/analytics';
+import { sentenceGradeChip, sentenceResultState } from '@shared/lesson/sentenceCheck';
 import './coach.css';
 
 export const ACTION_LOADING: Record<CoachAction, string> = {
@@ -102,9 +103,32 @@ export function CoachResultBlock({ result, mistakeLesson }: { result: SentenceCo
   return (
     <>
       <div className="card">
-        <span className={`coach-badge ${result.isCorrect ? 'coach-badge-correct' : 'coach-badge-needs-work'}`}>
-          {result.isCorrect ? '✓ Looks good!' : 'Needs a little work'}
-        </span>
+        {result.grade ? (
+          // The one checker's grade (the same call as a lesson's sentence_making grade): the shared chip + its headline.
+          <div className={`coach-grade coach-grade-${sentenceResultState(result.grade)}`} data-testid="coach-grade" data-grade={result.grade}>
+            <span className="coach-grade-icon" aria-label={sentenceGradeChip(result.grade).label}>{sentenceGradeChip(result.grade).icon}</span>{' '}
+            <span className="coach-grade-headline" data-testid="coach-grade-headline">{result.headline || sentenceGradeChip(result.grade).label}</span>
+          </div>
+        ) : (
+          <span className={`coach-badge ${result.isCorrect ? 'coach-badge-correct' : 'coach-badge-needs-work'}`}>
+            {result.isCorrect ? '✓ Looks good!' : 'Needs a little work'}
+          </span>
+        )}
+        {result.exercise && (
+          <div className="coach-exercise" data-testid="coach-exercise">
+            From your lesson · <span lang="zh">{result.exercise.words.join('、')}</span>{result.exercise.task ? ` · ${result.exercise.task}` : ''}
+          </div>
+        )}
+        {result.pills && result.pills.length > 0 && (
+          <div className="coach-pills" data-testid="coach-pills">
+            {result.pills.map((p) => (
+              <span key={p.id} className={`coach-pill${p.agree === false ? ' coach-pill-overruled' : ''}`} data-testid={`coach-pill-${p.id}`}>
+                <span className="coach-pill-label">{p.label}</span>
+                {p.agree !== null && <span className="coach-pill-claude">{p.agree ? ' · Claude agrees' : ` · Claude: ${p.note || 'actually fine'}`}</span>}
+              </span>
+            ))}
+          </div>
+        )}
         <CoachSentence hanzi={result.corrected.hanzi} pinyin={result.corrected.pinyin} english={result.corrected.english} />
         {result.critique && <p className="coach-critique"><CoachZh text={result.critique} /></p>}
         {mistakeLesson && (

@@ -2,7 +2,8 @@
  * Lesson attempts (per-exercise answers + time) and the practice-exercise
  * helpers that need the server. Mounted under /api after the auth middleware.
  *
- *   POST /lessons/sentence-feedback                      Claude grades a sentence_making answer: right / needs_work / wrong (cached; 503 retryable / 502)
+ *   POST /lessons/sentence-feedback                      Claude grades a sentence_making answer: right / needs_work / wrong — the Coach's own check +
+ *                                                        the exercise, told the instant pills he sees (+ `instant`, `pills` in the reply; cached; 503 / 502)
  *   POST /lessons/sentence-fix                           ✨ Show a fixed version: his sentence fixed for what the check found (`problem`; cached; on tap only; 502 when no fix)
  *   POST /lessons/answer-check                           Claude checks a self-assessed answer (translate / listen_translate; cached; the model answer itself → no call)
  *                                                        and a free-speaking transcript (oral_expression / speak; never short-circuited)
@@ -39,6 +40,9 @@ import { correctChoiceSentence } from '../services/choice-correction';
 import { pickChoiceCorrectionInput } from '@shared/lesson/choiceMistake';
 import { exactAnswerCheck, pickAnswerCheckInput, parseAnswerCheck, answerCheckApplies, isSpeakingCheckType, type AnswerCheckInput } from '@shared/lesson/answerCheck';
 import { aiSpendToday, dailyCostCap } from '../middleware/cost-guard';
+import { instantFeedback } from '../services/instant-feedback';
+import { instantRequestOfAnswer, pillReviewCounts, type InstantResult } from '@shared/instant-feedback';
+import { trackServer } from '../services/analytics/server-events';
 import { StructuredCallError } from '../services/structured-call';
 import { transcribeAudio, pickTranscriber } from '../services/calls/transcribe';
 import { verifyRelationshipAccess, getMyRole, getOtherUserId } from '../services/relationships';
@@ -76,13 +80,38 @@ lessonAttempts.post('/lessons/sentence-feedback', async (c) => {
   const picked = await sentenceInput(c);
   if ('problems' in picked) return c.json({ error: picked.problems.join('; '), problems: picked.problems }, 400);
   const started = Date.now();
+  // The instant read he is seeing (cached for everyone — usually already there from the app's own request): Claude is
+  // told the pills and reviews each. Never a reason to fail.
+  const read = await instantFeedback(c.env, {
+    surface: 'sentence_making', answer: picked.input.sentence, words: picked.input.words,
+    ...(picked.input.task ? { task: picked.input.task } : {}), ...(picked.input.input ? { input: picked.input.input } : {}),
+  }).catch(() => null);
   try {
-    const { feedback, cached } = await checkMadeSentence(c.env.DB, picked.input, deps);
-    return c.json({ feedback, cached, sentence: picked.input.sentence, ms: Date.now() - started });
+    const out = await checkMadeSentence(c.env.DB, picked.input, { ...deps, instant: read?.result ?? null });
+    trackPillReview('sentence_making', out);
+    return c.json({
+      feedback: out.feedback, cached: out.cached, sentence: picked.input.sentence, ms: Date.now() - started,
+      instant: out.instant, pills: pillsReply(out),
+    });
   } catch (error) {
     return structuredFailure(c, error, 'sentence feedback');
   }
 });
+
+/** The reply's `pills`: Claude's word on each instant pill + what the one rule did. */
+function pillsReply(out: { pill_review: unknown[]; vetoed: string[]; checked_again: string[]; unreviewed: string[] }) {
+  return { review: out.pill_review, vetoed: out.vetoed, checked_again: out.checked_again, unreviewed: out.unreviewed };
+}
+
+/** ids / counts only (docs/ANALYTICS.md). */
+function trackPillReview(surface: string, out: { instant: InstantResult | null; pill_review: Array<{ agree: boolean }>; vetoed: string[]; checked_again: string[]; unreviewed: string[]; cached: boolean }) {
+  if (!out.instant) return;
+  const counts = pillReviewCounts(out.pill_review as never);
+  void trackServer('server.pill_review', {
+    surface, agreed: counts.agreed, disagreed: counts.disagreed, vetoed: out.vetoed.length, checked_again: out.checked_again.length,
+    unreviewed: out.unreviewed.length, cached: out.cached,
+  }).catch(() => undefined);
+}
 
 /**
  * ✨ Show a fixed version: his sentence with the smallest edits that fix what the check found (cached per exercise +
@@ -121,7 +150,8 @@ function structuredFailure(c: Context<AppEnv>, error: unknown, what: string, dec
 }
 
 lessonAttempts.post('/lessons/answer-check', async (c) => {
-  const picked = pickAnswerCheckInput(await c.req.json().catch(() => ({})));
+  const body = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+  const picked = pickAnswerCheckInput(body);
   if ('problems' in picked) return c.json({ error: picked.problems.join('; '), problems: picked.problems }, 400);
   // The model answer itself ("✓ Exact match"): nothing for Claude to add — no call, no cost
   // (the apps already skip it; this covers older clients).
@@ -130,9 +160,13 @@ lessonAttempts.post('/lessons/answer-check', async (c) => {
   const deps = answerCheckDeps(c.env);
   if (!deps) return c.json({ error: 'Claude isn’t set up on this server.', retryable: false }, 503);
   const started = Date.now();
+  // `instant: true` = the app shows the instant pills for this answer: Claude is told them and reviews each.
+  const instantReq = body.instant === true ? instantRequestOfAnswer(picked.input) : null;
+  const read = instantReq ? await instantFeedback(c.env, instantReq).catch(() => null) : null;
   try {
-    const { check, cached } = await checkLessonAnswer(c.env.DB, picked.input, deps);
-    return c.json({ check, cached, ms: Date.now() - started });
+    const out = await checkLessonAnswer(c.env.DB, picked.input, deps, read?.result ?? null);
+    if (instantReq) trackPillReview(instantReq.surface, out);
+    return c.json({ check: out.check, cached: out.cached, ms: Date.now() - started, ...(instantReq ? { instant: out.instant, pills: pillsReply(out) } : {}) });
   } catch (error) {
     return structuredFailure(c, error, 'answer check');
   }

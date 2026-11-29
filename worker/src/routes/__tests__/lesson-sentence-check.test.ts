@@ -31,12 +31,12 @@ describe('POST /api/lessons/sentence-feedback', () => {
     post = client({ DB: db, E2E_TEST_MODE: 'true' } as unknown as Env);
   });
 
-  it('Jerome\'s 本来…要 sentence → needs_work (legacy verdict minor), a headline, fixable, no corrected sentence; cached', async () => {
+  it('Jerome\'s 本来…要 sentence → needs_work (legacy verdict minor), a headline, fixable, its minimal correction (the one checker); cached', async () => {
     const r = await post('/lessons/sentence-feedback', BENLAI);
     expect(r.status).toBe(200);
     expect(r.json.feedback).toMatchObject({ grade: 'needs_work', verdict: 'minor', fixable: true, uses_all_words: true });
     expect(r.json.feedback.headline).toBe('本来…要 used right — the second half doesn’t follow');
-    expect(r.json.feedback.corrected).toBeUndefined();
+    expect(r.json.feedback.corrected).toMatchObject({ hanzi: '我本来要去健身房，可是后来去学中文了。' });
     expect(r.json.cached).toBe(false);
     const again = await post('/lessons/sentence-feedback', { ...BENLAI, sentence: '我本来要去健身馆 但是我学中文' });
     expect(again.json.cached).toBe(true);
@@ -53,6 +53,21 @@ describe('POST /api/lessons/sentence-feedback', () => {
     expect(r.json.sentence).toBe('我不知道我妹妹有不有新电脑');
     expect(r.json.feedback.grade).toBe('needs_work');
     expect(`${r.json.feedback.headline} ${r.json.feedback.reason}`).not.toMatch(/split|separate|punctuation/i);
+  });
+
+  it('the instant pills go to the checker and come back reviewed; a garbled sentence is never ✓', async () => {
+    const r = await post('/lessons/sentence-feedback', { words: ['定下来'], sentence: '定下来乱我的东西去不吃了', input: 'spoken' });
+    expect(r.json.feedback.grade).toBe('needs_work');
+    expect(r.json.instant.flags).toContain('hard_to_follow');
+    expect(r.json.pills.vetoed).toContain('hard_to_follow');
+    expect(r.json.pills.review.find((x: { id: string }) => x.id === 'hard_to_follow')).toMatchObject({ agree: true });
+  });
+
+  it('Jerome\'s 除非…否则 (no pause) and 定下来 sentences are right', async () => {
+    const a = await post('/lessons/sentence-feedback', { words: ['除非', '否则'], task: 'Say something you would never do, unless one thing happens', sentence: '除非我爸爸妈妈搬到英国去否则我不会住在伦敦', input: 'spoken' });
+    expect(a.json.feedback.grade).toBe('right');
+    const b = await post('/lessons/sentence-feedback', { words: ['定下来'], sentence: '我去中国的打算还没定下来', input: 'spoken' });
+    expect(b.json.feedback).toMatchObject({ grade: 'right', headline: 'Natural use of 定下来 to say the plan isn’t yet fixed.' });
   });
 
   it('400 without words or a sentence; 503 without a model', async () => {

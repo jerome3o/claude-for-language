@@ -59,6 +59,11 @@ export function createClaudeThread(body: {
    * the analysis at once, and opening it again reuses the chat (docs/CHAT.md "Chat ↔ Coach").
    */
   chat_message_id?: string;
+  /**
+   * "Open in Coach" from a lesson's sentence_making check: the thread starts with THAT check as its analysis (the server's
+   * stored one, else this copy) — no Claude call, no other verdict (docs/STUDY_SESSION.md "Sentence making").
+   */
+  sentence_check?: { words: string[]; task?: string; input?: 'spoken' | 'edited' | 'typed'; feedback?: unknown; instant?: unknown; pills?: unknown };
 }): Promise<ThreadWithMessages> {
   return call('/claude/threads', { method: 'POST', body: JSON.stringify(body) });
 }

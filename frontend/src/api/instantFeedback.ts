@@ -4,7 +4,7 @@
  * null, and the surface shows nothing extra. One request per distinct (surface, context, answer) a session
  * (in-memory; the server caches for everyone).
  */
-import { parseInstantResult, type InstantResult, type InstantSurface } from '@shared/instant-feedback';
+import { parseInstantResult, type InstantResult, type InstantSurface, type PillId, type PillReview } from '@shared/instant-feedback';
 import { API_BASE, getAuthHeaders } from './client';
 
 export interface InstantRequest {
@@ -75,4 +75,51 @@ export function getInstantFeedback(req: InstantRequest): Promise<InstantResponse
 /** Tests only. */
 export function clearInstantFeedbackMemo(): void {
   memo.clear();
+  reasons.clear();
+}
+
+/** A tapped pill's reason could not be had: `offline` = no connection (a server error says Claude couldn't explain). */
+export class PillReasonUnavailable extends Error {
+  constructor(message: string, readonly offline = false) { super(message); }
+}
+
+const reasons = new Map<string, Promise<{ reason: string; cached: boolean }>>();
+
+/**
+ * A tapped pill's 1–2 line reason, specific to HIS answer (`POST /api/instant-feedback/explain`; docs/INSTANT_FEEDBACK.md
+ * "Pills Claude sees"). `review` = Claude's word on the pill (so the reason never argues with the check). Once per
+ * (request, pill, review) a session; the server caches for everyone. Throws PillReasonUnavailable.
+ */
+export function explainPill(req: InstantRequest, pill: PillId, review?: PillReview | null): Promise<{ reason: string; cached: boolean }> {
+  const key = `${instantKey(req)}|${pill}|${review ? (review.agree ? 'a' : 'd') : '-'}`;
+  const hit = reasons.get(key);
+  if (hit) return hit;
+  const p = (async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new PillReasonUnavailable('offline', true);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(`${API_BASE}/api/instant-feedback/explain`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...req, pill, ...(review ? { review: { agree: review.agree, note: review.note } } : {}) }),
+        });
+      } catch {
+        throw new PillReasonUnavailable('network', true);
+      }
+      if (res.ok) {
+        const body = (await res.json().catch(() => null)) as { reason?: unknown; cached?: unknown } | null;
+        if (typeof body?.reason === 'string' && body.reason) return { reason: body.reason, cached: body.cached === true };
+        throw new PillReasonUnavailable('bad reply');
+      }
+      const err = (await res.json().catch(() => ({}))) as { retryable?: boolean };
+      if (res.status === 503 && err.retryable && attempt === 0) continue;
+      throw new PillReasonUnavailable(`HTTP ${res.status}`);
+    }
+    throw new PillReasonUnavailable('busy');
+  })();
+  reasons.set(key, p);
+  p.catch(() => reasons.delete(key));
+  return p;
 }

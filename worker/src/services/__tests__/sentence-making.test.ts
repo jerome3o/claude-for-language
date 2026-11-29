@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
 import { checkMadeSentence, fixMadeSentence, sentenceFixRepairNote, SENTENCE_CHECK_SYSTEM, SENTENCE_FIX_SYSTEM } from '../sentence-making';
+import { SENTENCE_JUDGE_CORE } from '../sentence-judge';
+import { SENTENCE_COACH_SYSTEM_PROMPT } from '../sentence-coach';
 import { StructuredCallError } from '../structured-call';
 import { fakeSentenceMakingClient } from '../sentence-making-fake';
 import { normalizeSentenceFeedback, SentenceFixRejected, SENTENCE_FIX_FAILED } from '@shared/lesson/sentenceCheck';
@@ -36,23 +38,29 @@ function fakeDb() {
 const input = { words: ['因为', '所以'], task: 'Why were you late?', sentence: '因为堵车，所以我迟到了。' };
 
 describe('sentence making check', () => {
-  it('forces the tool with thinking off, a short budget, and passes words + task', async () => {
-    const { client, calls } = fakeClient([{ grade: 'right', headline: 'Natural and correct', fixable: false, uses_all_words: true }]);
+  it('the Coach\'s own checker: forced tool, thinking off, the larger model, words + task in the turn', async () => {
+    const { client, calls } = fakeClient([{ grade: 'right', headline: 'Natural and correct', critique: 'Clear and natural.', issues: [], corrected: { hanzi: '因为堵车，所以我迟到了。' }, uses_all_words: true }]);
     const { feedback } = await checkMadeSentence(null, input, { apiKey: 'k', client });
-    expect(feedback).toMatchObject({ verdict: 'correct', grade: 'right', headline: 'Natural and correct', fixable: false, uses_all_words: true });
+    expect(feedback).toMatchObject({ verdict: 'correct', grade: 'right', headline: 'Natural and correct', uses_all_words: true, issues: [] });
     expect(feedback.corrected).toBeUndefined();
     expect(calls[0].thinking).toEqual({ type: 'disabled' });
     expect(calls[0].tool_choice).toEqual({ type: 'tool', name: 'check_sentence' });
-    expect(calls[0].max_tokens).toBeLessThanOrEqual(600);
+    expect(calls[0].model).toMatch(/sonnet/);
+    expect(calls[0].system).toBe(SENTENCE_CHECK_SYSTEM);
+    expect(calls[0].max_tokens).toBeLessThanOrEqual(900);
     expect(calls[0].messages[0].content).toContain('因为、所以');
     expect(calls[0].messages[0].content).toContain('Why were you late?');
   });
 
-  it('asks for a grade + headline, never a corrected sentence, and says how to read a transcript', () => {
+  it('the same rubric as the Coach, + the exercise; structured issues; punctuation never a mistake', () => {
     expect(SENTENCE_CHECK_SYSTEM).toMatch(/needs_work/);
-    expect(SENTENCE_CHECK_SYSTEM).toMatch(/Do NOT write a corrected sentence/);
+    expect(SENTENCE_CHECK_SYSTEM).toContain(SENTENCE_JUDGE_CORE.slice(0, 200));
+    expect(SENTENCE_COACH_SYSTEM_PROMPT).toContain(SENTENCE_JUDGE_CORE.slice(0, 200));
+    expect(SENTENCE_CHECK_SYSTEM).toMatch(/target word missing/);
+    expect(SENTENCE_CHECK_SYSTEM).toMatch(/issues: one entry per thing a teacher would correct/);
     expect(SENTENCE_CHECK_SYSTEM).toMatch(/ONE continuous utterance/);
-    expect(SENTENCE_CHECK_SYSTEM).toMatch(/never judge them/);
+    expect(SENTENCE_CHECK_SYSTEM).toMatch(/Punctuation is NEVER a mistake/);
+    expect(SENTENCE_CHECK_SYSTEM).toContain('除非我爸爸妈妈搬到英国去否则我不会住在伦敦');
     expect(SENTENCE_FIX_SYSTEM).toMatch(/SMALLEST edits/);
     expect(SENTENCE_FIX_SYSTEM).toMatch(/must address the problem/);
     expect(SENTENCE_FIX_SYSTEM).toMatch(/only punctuation or spacing is NOT a fix/);

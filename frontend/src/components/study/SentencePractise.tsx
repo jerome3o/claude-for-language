@@ -39,6 +39,7 @@ import {
   type SentenceTake,
 } from '@shared/study/sentencePractise';
 import { type AnswerCheck } from '@shared/lesson/answerCheck';
+import type { ClaudePills } from '@shared/instant-feedback';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import { checkLessonAnswer } from '../../services/answerCheck';
 import { track } from '../../services/analytics';
@@ -67,7 +68,7 @@ export interface RowTake {
   mode: SentencePractiseMode;
   take: SentenceTake;
   /** Claude's check of a translate take that wasn't the sentence. */
-  claude: { status: 'checking' } | { status: 'done'; check: AnswerCheck } | { status: 'unavailable' } | null;
+  claude: { status: 'checking' } | { status: 'done'; check: AnswerCheck; pills?: ClaudePills | null } | { status: 'unavailable' } | null;
 }
 
 export function useSentencePractise({ enabled = true, showingKey, onRight, onTranslated, onResult, feel }: {
@@ -123,10 +124,11 @@ export function useSentencePractise({ enabled = true, showingKey, onRight, onTra
         finish(row.key, mode, take, null);
         return;
       }
-      checkLessonAnswer(sentenceAnswerCheckInput(row, take.practised.said)).then(
-        ({ check }) => {
+      // A translation shows the instant pills: Claude is told them and reviews each (docs/INSTANT_FEEDBACK.md).
+      checkLessonAnswer(sentenceAnswerCheckInput(row, take.practised.said), { instant: mode === 'translate' }).then(
+        ({ check, claude: pills }) => {
           if (showing.current !== forShowing) return;
-          setTakes((prev) => (prev[row.key]?.take === take ? { ...prev, [row.key]: { ...prev[row.key], claude: { status: 'done', check } } } : prev));
+          setTakes((prev) => (prev[row.key]?.take === take ? { ...prev, [row.key]: { ...prev[row.key], claude: { status: 'done', check, pills: pills ?? null } } } : prev));
           finish(row.key, mode, take, check);
         },
         () => {
@@ -343,8 +345,10 @@ export function SentencePractiseOutcome({ practise, row, full, onPlayModel, spea
       )}
       {/* Jev's instant read while Claude checks a translation (docs/INSTANT_FEEDBACK.md): chips only. */}
       <InstantWhileChecking
-        request={take.mode === 'translate' && claude?.status === 'checking' ? instantRequestOf(sentenceAnswerCheckInput(row, practised.said)) : null}
+        request={take.mode === 'translate' && (claude?.status === 'checking' || claude?.status === 'done') ? instantRequestOf(sentenceAnswerCheckInput(row, practised.said)) : null}
         checking={claude?.status === 'checking'}
+        done={claude?.status === 'done'}
+        claude={claude?.status === 'done' ? claude.pills : null}
         where="sentence_row"
       />
       {showCheckOnline(take.take, claude?.status === 'done', claude?.status === 'checking') && (

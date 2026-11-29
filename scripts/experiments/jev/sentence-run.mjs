@@ -121,16 +121,20 @@ function coachUser(ex, withContext) {
 
 async function coachGrader(ex, withContext) {
   try {
-    const { value, ms } = await timed(() => app.structuredCall({
-      apiKey: env.ANTHROPIC_API_KEY,
-      model: app.SONNET_MODEL,
-      system: app.SENTENCE_COACH_SYSTEM_PROMPT,
-      user: coachUser(ex, withContext),
-      tool: app.COACH_TOOL,
-      maxTokens: 2000,
-      validate: (input) => app.normalizeCoachResult(input, ex.sentence),
-      client: countingClient(),
-    }));
+    // The Coach as it is on the branch: `coachSentence` (since the one-checker PR it takes the exercise as context).
+    const run = app.coachSentence.length >= 2 && app.SENTENCE_COACH_SYSTEM_PROMPT.includes('check_sentence')
+      ? () => app.coachSentence(env.ANTHROPIC_API_KEY, ex.sentence, { client: countingClient(), ...(withContext ? { words: ex.words, task: ex.task } : {}) })
+      : () => app.structuredCall({
+        apiKey: env.ANTHROPIC_API_KEY,
+        model: app.SONNET_MODEL,
+        system: app.SENTENCE_COACH_SYSTEM_PROMPT,
+        user: coachUser(ex, withContext),
+        tool: app.COACH_TOOL,
+        maxTokens: 2000,
+        validate: (input) => app.normalizeCoachResult(input, ex.sentence),
+        client: countingClient(),
+      });
+    const { value, ms } = await timed(run);
     const v = coachVerdict(value, app.withoutPunctuation(ex.sentence), app.withoutPunctuation);
     return v ? { ok: true, ...v, ms } : { ok: false, error: 'bad_answer' };
   } catch (error) { return failure(error); }

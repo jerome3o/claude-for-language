@@ -51,6 +51,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/lessons\/sentence-fix$/,
   // Instant feedback (docs/INSTANT_FEEDBACK.md): one Jev request (~$0.0001) — counted like any model call.
   /^\/api\/instant-feedback$/,
+  // A tapped pill's 1–2 line reason (one small model call, cached per answer + pill).
+  /^\/api\/instant-feedback\/explain$/,
   /^\/api\/idioms$/,
   /^\/api\/phone\/persona-reply$/,
   // ＋ Add tab (docs/ADD_TAB.md): photo → Chinese lines (a Gemini vision call). English → words is /api/ai/*.

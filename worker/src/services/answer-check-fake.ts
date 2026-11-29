@@ -6,6 +6,7 @@
  * the model answer and "acceptable" otherwise.
  */
 import type Anthropic from '@anthropic-ai/sdk';
+import { fakePillReview, pillIdsInPrompt } from './pill-review-fake';
 import { normalizeHanziAnswer } from '@shared/lesson/answer-check';
 
 export const ANSWER_CHECK_FIXTURES: Array<{ answer: string; model: string; english: string; result: Record<string, unknown> }> = [
@@ -205,7 +206,29 @@ export const CHOICE_CORRECTION_FIXTURES: Array<{ wrong: string; fixed: string; e
   { wrong: '我昨天了买一本书。', fixed: '我昨天买了一本书。', english: 'I bought a book yesterday.' },
 ];
 
+/**
+ * The stand-in, + its word on the instant pills when the turn names any (docs/INSTANT_FEEDBACK.md "Pills Claude sees"):
+ * agrees with a flag when its verdict is almost / wrong, with a ✓-ish pill when it is correct / acceptable.
+ */
 export function fakeAnswerCheckClient(): Pick<Anthropic, 'messages'> {
+  const base = baseFakeAnswerCheckClient();
+  return {
+    messages: {
+      create: async (params: { messages: Array<{ content: unknown }>; tool_choice?: { name?: string } }) => {
+        const out = await (base.messages.create as unknown as (p: typeof params) => Promise<{ content: Array<{ name: string; input: Record<string, unknown> }> }>)(params);
+        const text = String(params.messages[0]?.content ?? '');
+        const block = out.content[0];
+        if (block && (block.name === 'check_answer' || block.name === 'check_speaking') && pillIdsInPrompt(text).length) {
+          const right = block.input.verdict === 'correct' || block.input.verdict === 'acceptable';
+          block.input = { ...block.input, pills: fakePillReview(text, right) };
+        }
+        return out;
+      },
+    },
+  } as unknown as Pick<Anthropic, 'messages'>;
+}
+
+function baseFakeAnswerCheckClient(): Pick<Anthropic, 'messages'> {
   return {
     messages: {
       create: async (params: { messages: Array<{ content: unknown }>; tool_choice?: { name?: string } }) => {

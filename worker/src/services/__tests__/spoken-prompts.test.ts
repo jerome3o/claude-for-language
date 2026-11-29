@@ -34,7 +34,8 @@ describe('spoken-answer grading prompts', () => {
     expect(DICTATED_TEXT_RULE).toMatch(/speech-recognition transcript/);
     expect(DICTATED_TEXT_RULE).toMatch(/punctuation/);
     expect(AUTO_CHECK_SYSTEM).toContain(DICTATED_TEXT_RULE);
-    expect(SENTENCE_COACH_SYSTEM_PROMPT).toContain(DICTATED_TEXT_RULE);
+    // The Coach's check IS the sentence check (services/sentence-judge.ts): the same transcript rule.
+    expect(SENTENCE_COACH_SYSTEM_PROMPT).toContain(SPOKEN_SENTENCE_RULE);
   });
 });
 

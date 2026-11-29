@@ -3,6 +3,7 @@ import {
   guardSentenceGrade, namesProblem, normalizeSentenceFeedback, normalizeSentenceFix, pickSentenceCheckInput, problemClause,
   sentenceCheckCacheText, sentenceCheckView, needsWorkHeadline, legacyGrade, SENTENCE_RIGHT_HEADLINE, SENTENCE_MISSING_WORD_HEADLINE,
   moreIncludesReason, sentenceFixProblem, cleanSentenceFixProblem, SentenceFixRejected, SENTENCE_FIX_PROBLEM_MAX,
+  punctuationOnlyProblem, sentenceCheckAnswer, sentenceCoachOffered, clearProblemPhrase,
 } from './sentenceCheck';
 import { normalizeAnswerCheck, pickAnswerCheckInput, punctuationComplaint } from './answerCheck';
 import { scrubSpokenTranscript, spokenCheckAnswer } from '../cards/answer';
@@ -135,7 +136,7 @@ describe('the fix, the input, the cache', () => {
     expect(pickSentenceCheckInput({ words: [], sentence: '' })).toEqual({ problems: ['words are required', 'sentence is required'] });
     const a = sentenceCheckCacheText({ words: ['本来', '要'], sentence: '我本来要去健身馆，但是我学中文。' }, 'check');
     expect(a).toBe(sentenceCheckCacheText({ words: ['本来', '要'], sentence: '我本来要去健身馆 但是我学中文' }, 'check'));
-    expect(a.startsWith('sentence_making:check:v2')).toBe(true);
+    expect(a.startsWith('sentence_making:check:v3')).toBe(true);
     expect(a).not.toBe(sentenceCheckCacheText({ words: ['本来', '要'], sentence: BENLAI.sentence }, 'fix'));
   });
 });
@@ -173,5 +174,80 @@ describe('a pause is never grammar (spoken answers)', () => {
     expect(typed.tips).toHaveLength(2);
     expect(punctuationComplaint('A run-on sentence.')).toBe(true);
     expect(punctuationComplaint('有不有 → 有没有')).toBe(false);
+  });
+});
+
+// Jerome, Nov 2026 (Lab, homework pass, retry round): 除非 / 否则, said without a pause the recogniser marked —
+// "≈ 除非…否则 structure wrong — missing comma between clauses" sent him round the retry round again and again.
+describe('punctuation is never the problem', () => {
+  const SAID = '除非我爸爸妈妈搬到英国去否则我不会住在伦敦';
+  const WORDS = ['除非', '否则'];
+  const COMMA = {
+    verdict: 'minor' as const, grade: 'needs_work' as const, uses_all_words: true, comment: '',
+    headline: '除非…否则 structure wrong — missing comma between clauses',
+    reason: 'The 除非…否则 structure needs a pause/comma between the condition and consequence for clarity.',
+  };
+  it('a check whose every line is about a comma / pause is right (spoken or typed)', () => {
+    const v = sentenceCheckView(COMMA, WORDS);
+    expect(v).toMatchObject({ grade: 'right', right: true, upgraded: true, headline: SENTENCE_RIGHT_HEADLINE, reason: '', more: '' });
+    expect(normalizeSentenceFeedback(COMMA, { words: WORDS, sentence: SAID, input: 'spoken' }).grade).toBe('right');
+    expect(normalizeSentenceFeedback(COMMA, { words: WORDS, sentence: SAID, input: 'typed' }).grade).toBe('right');
+  });
+  it('a real problem next to a comma stays', () => {
+    const v = sentenceCheckView({ ...COMMA, reason: '否则 needs a consequence; 我会住 says the opposite.' }, WORDS);
+    expect(v.grade).toBe('needs_work');
+    expect(v.upgraded).toBe(false);
+    expect(punctuationOnlyProblem(['Add a comma.', ''])).toBe(true);
+    expect(punctuationOnlyProblem(['Needs a pause here.'])).toBe(true);
+    expect(punctuationOnlyProblem(['Use 要不然 instead.', 'Add a comma.'])).toBe(false);
+    expect(punctuationOnlyProblem(['', '  '])).toBe(false);
+  });
+  it('a "correction" that only re-punctuates is a right sentence', () => {
+    const fb = normalizeSentenceFeedback(
+      { grade: 'needs_work', headline: 'Clauses run together', critique: 'Separate the condition from the result.', corrected: { hanzi: '除非我爸爸妈妈搬到英国去，否则我不会住在伦敦。' }, uses_all_words: true },
+      { words: WORDS, sentence: SAID, input: 'spoken' },
+    );
+    expect(fb.grade).toBe('right');
+    expect(fb.corrected).toBeUndefined();
+  });
+  it('v3: the critique becomes reason + More, a real correction is kept', () => {
+    const fb = normalizeSentenceFeedback(
+      { grade: 'needs_work', headline: '定下来 used right — 了 is missing', critique: 'A finished decision takes 了: 定下来了. Otherwise it is natural.', corrected: { hanzi: '时间已经定下来了', english: 'The time has been fixed.' }, uses_all_words: true },
+      { words: ['定下来'], sentence: '时间已经定下来', input: 'typed' },
+    );
+    expect(fb).toMatchObject({ grade: 'needs_work', reason: 'A finished decision takes 了: 定下来了.', more: 'Otherwise it is natural.', corrected: { hanzi: '时间已经定下来了', english: 'The time has been fixed.' } });
+  });
+  it('the sentence every check reads: no punctuation, no hesitation sounds (spoken)', () => {
+    expect(sentenceCheckAnswer('除非我爸爸妈妈搬到英国去。 否则我不会住在伦敦。', 'spoken')).toBe(SAID);
+    expect(sentenceCheckAnswer('嗯，我们的时间，呃，还没定下来', 'spoken')).toBe('我们的时间还没定下来');
+    expect(sentenceCheckAnswer('除非我爸爸妈妈搬到英国去，否则我不会住在伦敦。', 'typed')).toBe(SAID);
+    expect(sentenceCheckAnswer('那个时间还没定下来', 'spoken')).toBe('那个时间还没定下来');
+  });
+  it('the Coach is offered on anything but a ✓', () => {
+    expect(sentenceCoachOffered(sentenceCheckView(COMMA, WORDS))).toBe(false);
+    expect(sentenceCoachOffered({ right: false })).toBe(true);
+  });
+});
+
+// Jerome, Nov 2026 (Lab, homework pass): 定下来 + "talk about a plan whose date / place / details aren't fixed yet" —
+// he said 我去中国的打算还没定下来 (right) and got "≈ Natural use of 定下来 to say the plan isn't yet fixed.": the old
+// prose guard read "isn't" (the sentence's MEANING) as a problem.
+describe('coherence from the structured issues, never from negation', () => {
+  const SAID = '我去中国的打算还没定下来';
+  const PRAISE_LINE = 'Natural use of 定下来 to say the plan isn’t yet fixed.';
+  it('his praise headline stays right (legacy v2 shape and v3 shape)', () => {
+    expect(sentenceCheckView({ verdict: 'correct', grade: 'right', headline: PRAISE_LINE, uses_all_words: true, comment: '' }, ['定下来']).grade).toBe('right');
+    const fb = normalizeSentenceFeedback({ grade: 'right', headline: PRAISE_LINE, critique: 'It says the plan doesn’t have a date yet, which is exactly the task.', corrected: { hanzi: SAID }, issues: [], uses_all_words: true }, { words: ['定下来'], sentence: SAID, input: 'spoken' });
+    expect(fb).toMatchObject({ grade: 'right', headline: PRAISE_LINE, issues: [] });
+    expect(namesProblem('The plan isn’t fixed and doesn’t have a date; there is no time yet.')).toBe(false);
+  });
+  it('a ✓ with a real issue is needs_work, its issue the reason', () => {
+    const v = sentenceCheckView({ verdict: 'correct', grade: 'right', headline: 'Nice', uses_all_words: true, comment: '', issues: [{ kind: 'word', quote: '健身馆', text: '健身馆 is usually 健身房.' }] }, ['本来', '要']);
+    expect(v).toMatchObject({ grade: 'needs_work', downgraded: true, headline: '本来 and 要 used right — one thing to fix', reason: '健身馆 is usually 健身房.' });
+  });
+  it('a not-right grade whose only issues are punctuation is right; the last resort on the headline', () => {
+    expect(sentenceCheckView({ verdict: 'minor', grade: 'needs_work', headline: 'Run-on', uses_all_words: true, comment: '', issues: [{ kind: 'punctuation', text: 'Add a comma.' }] }, ['除非']).grade).toBe('right');
+    expect(sentenceCheckView({ verdict: 'correct', grade: 'right', headline: '了 is missing at the end', uses_all_words: true, comment: '', issues: [] }, ['定下来']).grade).toBe('needs_work');
+    expect(clearProblemPhrase('Isn’t fixed yet — not decided')).toBe(false);
   });
 });
