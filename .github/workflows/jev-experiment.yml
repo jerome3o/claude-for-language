@@ -11,8 +11,8 @@ on:
         description: 'Examples to compare (≤ 300)'
         default: '300'
       providers:
-        description: 'Comma-separated: jev, jev_prod, haiku_word, gemini_word, claude_again'
-        default: 'jev,jev_prod,haiku_word,gemini_word,claude_again'
+        description: 'Comma-separated: jev, jev_prod, jev_rubric, jev_rubric_one, haiku_word, haiku_rubric, gemini_word, claude_again'
+        default: 'jev,jev_rubric,jev_rubric_one,haiku_word,haiku_rubric,gemini_word'
 
 permissions:
   contents: read
@@ -38,8 +38,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Unit tests (label mapping, extraction, aggregates)
-        run: node --test scripts/experiments/jev/lib.test.mjs
+      - name: Unit tests (label mapping, extraction, aggregates, the rubric)
+        run: node --test scripts/experiments/jev/lib.test.mjs scripts/experiments/jev/rubric.test.mjs
 
       - name: Bundle the production prompts
         run: npx esbuild scripts/experiments/jev/prompts.ts --bundle --platform=node --format=esm --outfile=scripts/.cache/jev-prompts.mjs --log-level=warning --alias:@shared=./shared
