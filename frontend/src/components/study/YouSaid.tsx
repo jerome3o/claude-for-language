@@ -26,6 +26,7 @@ import { compareTranscription } from '@shared/recordings/transcript';
 import type { AnswerVerdict } from '@shared/cards/answer';
 import { spokenResult, spokenResultLabel } from '@shared/cards/spoken-result';
 import { READ_TAKE_CHECKING, READ_TAKE_CHIP } from '@shared/study/readTakeCheck';
+import { INSTANT_USED_IN_SENTENCE } from '@shared/instant-feedback';
 import { answerDiff, answerDiffLabel, answerDiffLine } from '@shared/cards/answer-diff';
 import { AnswerDiffChars } from './AnswerDiff';
 import { AnswerDiffPinyin } from './AnswerDiffPinyin';
@@ -35,11 +36,13 @@ import './YouSaid.css';
 import { RightMoment } from './RightMoment';
 import './AnswerDiff.css';
 
-export type YouSaidState = 'match' | 'contains' | 'close' | 'miss';
+/** `sentence`: a read card's word used in a sentence of his own (shared/instant-feedback `isSentenceAttempt`) — a match. */
+export type YouSaidState = 'match' | 'sentence' | 'contains' | 'close' | 'miss';
 
 /** The verdict chip's words (Lab: `youSaidVerdictLabel`). */
 export const YOU_SAID_VERDICT: Record<YouSaidState, string> = {
   match: 'Match',
+  sentence: INSTANT_USED_IN_SENTENCE,
   contains: 'Contains the answer',
   close: 'Close — tones off',
   miss: 'Didn’t match',
@@ -76,6 +79,14 @@ export interface YouSaidProps {
    * `celebrated` = Hard mode's check of the question already celebrated it (the tint only). Omitted = none.
    */
   celebrate?: { celebrated: boolean };
+  /**
+   * The word used in a sentence of his own (shared/instant-feedback `isSentenceAttempt`): "✓ Used in a sentence"
+   * instead of "≈ Contains the answer" — the reading counts as a match — and no ✎ (the instant line under it,
+   * `footer`, carries the Coach).
+   */
+  sentence?: boolean;
+  /** Rendered at the end of the box (the instant-feedback line of a sentence). */
+  footer?: ReactNode;
 }
 
 /** The pinyin line under the hanzi: no space before punctuation ("zhōng guó 。" → "zhōng guó。"). Lab: `tidyYouSaidPinyin`. */
@@ -106,6 +117,7 @@ function Icon({ d }: { d: string }) {
 /** The verdict chip's icon: ✓ match, ≈ contains, ✗ miss — never colour alone (Lab: `youSaidVerdictIcon`). */
 export const YOU_SAID_VERDICT_ICON: Record<YouSaidState, 'check' | 'approx' | 'close'> = {
   match: 'check',
+  sentence: 'check',
   contains: 'approx',
   close: 'approx',
   miss: 'close',
@@ -152,8 +164,8 @@ function RoundButton({ icon, label, onClick, testId }: { icon: string; label: st
   );
 }
 
-export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = false, onCoach, onPlay, checking = false, claude = null, expected, celebrate }: YouSaidProps) {
-  const device: YouSaidState = isMatch ? 'match' : containsExpected ? 'contains' : tonesOff ? 'close' : 'miss';
+export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = false, onCoach, onPlay, checking = false, claude = null, expected, celebrate, sentence = false, footer }: YouSaidProps) {
+  const device: YouSaidState = isMatch ? 'match' : containsExpected ? (sentence ? 'sentence' : 'contains') : tonesOff ? 'close' : 'miss';
   const state: YouSaidState = claude ? claude.state : device;
   const diff = expected && hanzi && (state === 'close' || state === 'miss') ? answerDiff(hanzi, expected) : null;
   const diffLine = diff && !diff.empty ? answerDiffLine({ diff, accepted: claude?.state === 'match', headline: claude?.reason }) : null;
@@ -169,7 +181,7 @@ export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = f
       state={waiting ? 'checking' : state}
       left={onPlay && <RoundButton icon={ICON.play} label={YOU_SAID_PLAY_LABEL} onClick={onPlay} testId="you-said-play" />}
       right={coach && <RoundButton icon={ICON.edit} label={YOU_SAID_COACH_LABEL} onClick={coach} testId="you-said-coach" />}
-      moment={celebrate && !waiting && state === 'match'
+      moment={celebrate && !waiting && (state === 'match' || state === 'sentence')
         ? <RightMoment where="typed_answer" celebrated={celebrate.celebrated} feel key={hanzi} />
         : undefined}
     >
@@ -209,6 +221,7 @@ export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = f
           {claude && <AnswerWhy why={null} more={answerMore(whyCheck, claude.reason, hanzi, expected ?? '')} surface="read_take" />}
         </>
       )}
+      {footer}
     </Shell>
   );
 }

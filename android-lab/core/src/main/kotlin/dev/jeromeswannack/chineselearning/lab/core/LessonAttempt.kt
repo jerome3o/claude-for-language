@@ -45,7 +45,7 @@ data class SentenceFeedback(
 
 /** ✨ Show a fixed version: his sentence minimally fixed (shared/lesson/sentenceCheck.ts `SentenceFix`). */
 @Serializable
-data class SentenceFix(val hanzi: String, val pinyin: String? = null, val english: String? = null)
+data class SentenceFix(val hanzi: String, val pinyin: String? = null, val english: String? = null, val why: String? = null)
 
 @Serializable
 data class AttemptRecording(

@@ -1,7 +1,7 @@
 /**
  * Every model call's usage, without touching the ~35 call sites: a wrapper
  * around `fetch` (installed once from index.ts) notices responses from the
- * Anthropic and Gemini APIs, reads the `usage` block from a clone of the JSON
+ * Anthropic, Gemini and TypeSafe (Jev, docs/INSTANT_FEEDBACK.md) APIs, reads the `usage` block from a clone of the JSON
  * body in the background and records `server.ai_call` with the model, tokens
  * and an estimated cost (plus one structured log line for Workers Observability).
  * Streams and non-JSON bodies are passed through untouched. Never changes
@@ -34,6 +34,8 @@ export const MODEL_PRICES: ReadonlyArray<[prefix: string, input: number, output:
   ['gemini-2.5-flash-lite', 0.1, 0.4],
   ['gemini-3.5-flash-lite', 0.1, 0.4],
   ['gemini', 0.3, 2.5],
+  // TypeSafe Jev (instant feedback, docs/INSTANT_FEEDBACK.md): input only, output is free.
+  ['jev', 0.042, 0],
 ];
 
 /**
@@ -53,8 +55,10 @@ export function imageOutputPriceFor(model: string): number | null {
   return GEMINI_IMAGE_OUTPUT_PRICES.find(([prefix]) => m.startsWith(prefix))?.[1] ?? null;
 }
 
+export type AiProvider = 'anthropic' | 'gemini' | 'typesafe';
+
 export interface AiUsage {
-  provider: 'anthropic' | 'gemini';
+  provider: AiProvider;
   model: string;
   input_tokens: number;
   output_tokens: number;
@@ -103,16 +107,26 @@ export function geminiImageOutputTokens(model: string, usageMetadata: Record<str
   return Number(usageMetadata.candidatesTokenCount) || 0;
 }
 
-export function providerOf(url: string): 'anthropic' | 'gemini' | null {
+export function providerOf(url: string): AiProvider | null {
   if (url.startsWith('https://api.anthropic.com/')) return 'anthropic';
   if (url.startsWith('https://generativelanguage.googleapis.com/')) return 'gemini';
+  if (url.startsWith('https://api.typesafe.ai/')) return 'typesafe';
   return null;
 }
 
 /** Reads usage out of a provider's JSON response. Pure. */
-export function parseAiUsage(provider: 'anthropic' | 'gemini', url: string, body: unknown, status: number): AiUsage | null {
+export function parseAiUsage(provider: AiProvider, url: string, body: unknown, status: number): AiUsage | null {
   if (!body || typeof body !== 'object') return null;
   const b = body as Record<string, any>;
+  if (provider === 'typesafe') {
+    // Jev: { model, usage: { input_tokens, output_tokens } } — a model id like "jev-1.14".
+    const u = b.usage;
+    if (!u || typeof u !== 'object') return null;
+    const model = typeof b.model === 'string' && /^[\w.-]{1,40}$/.test(b.model) ? b.model : 'jev';
+    const input = Number(u.input_tokens) || 0;
+    const output = Number(u.output_tokens) || 0;
+    return { provider, model, input_tokens: input, output_tokens: output, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: estimateCost(model, input, output), status };
+  }
   if (provider === 'anthropic') {
     const u = b.usage;
     if (!u || typeof u !== 'object') return null;

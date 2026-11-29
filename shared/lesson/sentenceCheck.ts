@@ -75,6 +75,8 @@ export interface SentenceFix {
   hanzi: string;
   pinyin?: string;
   english?: string;
+  /** One short line: what changed and why (optional; older cached fixes have none). */
+  why?: string;
 }
 
 export const SENTENCE_CHECK_LIMITS = { headline: 100, reason: 220, more: 500, line: 110, sentence: 300, words: 6 } as const;
@@ -386,8 +388,10 @@ export function normalizeSentenceFix(raw: unknown, sentence: string): SentenceFi
   const out: SentenceFix = { hanzi };
   const pinyin = str(r.pinyin, SENTENCE_CHECK_LIMITS.sentence * 6);
   const english = str(r.english, SENTENCE_CHECK_LIMITS.sentence);
+  const why = str(r.why, SENTENCE_CHECK_LIMITS.line);
   if (pinyin) out.pinyin = pinyin;
   if (english) out.english = english;
+  if (why) out.why = why;
   return out;
 }
 

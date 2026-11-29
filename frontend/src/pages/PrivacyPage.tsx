@@ -75,7 +75,8 @@ export function PrivacyPage() {
           <li>
             To power features: text you send to AI features, and recordings to be transcribed, are processed
             by service providers — Anthropic (Claude), Google (sign-in, speech, Gemini), MiniMax (voices),
-            Soniox (transcription) and Cloudflare (hosting, storage and speech recognition). They process it
+            Soniox (transcription), TypeSafe (the instant read of a sentence you say or write — text only, never
+            a recording) and Cloudflare (hosting, storage and speech recognition). They process it
             to provide the feature, not to advertise to you.
           </li>
           <li>Notifications only remind you about due cards, homework and calls. You can turn them off.</li>

@@ -57,6 +57,16 @@ families to keys that already used them (a plain 404 — that broke picture hunt
 isolate, and errors carry Google's message (the key goes in `x-goog-api-key`, never the URL). A rename is a one-line
 change there. `leastThinking(model)` gives the right thinking setting per family (2.5 budget 0, 3.x level).
 
+### Calling Jev — instant feedback (read before adding a Jev call)
+TypeSafe's one-pass decision model Jev (`jev-latest`, `POST https://api.typesafe.ai/v1/systemone`, bearer
+`TYPESAFE_AI_KEY` — optional; unset = no instant read, the apps behave as before) is called ONLY through
+`askJev` (`worker/src/services/jev/client.ts`): one batched request of typed questions (choice / score / noul), a 1.5 s
+hard timeout per attempt, one retry on 429 / 5xx / a network error within 2.5 s, never throws (null → the surface falls
+back). Usage is recorded as `server.ai_call` with provider `typesafe` by the fetch wrapper (`ai-usage.ts`, `jev` priced
+at $0.042 / M input tokens, output free: ~$0.0001 a request). The rubric (`services/jev/rubric.ts`) and the route rules
+(`shared/instant-feedback`) are the experiment's (docs/experiments/JEV.md): a ROUTER, never a grade. Learner text goes to
+TypeSafe — named on `/privacy`. Full design: [docs/INSTANT_FEEDBACK.md](./INSTANT_FEEDBACK.md).
+
 ### Calling Claude reliably (read before adding a Claude call)
 - **Sonnet 5 and Opus 5 think by default** when `thinking` is omitted, and thinking tokens count against
   `max_tokens`. A small `max_tokens` then truncates or empties the answer — this is what broke the

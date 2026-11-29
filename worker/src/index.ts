@@ -176,6 +176,7 @@ import { maybeBackfillWordTags, runWordTags } from './services/word-tags-ai';
 import { prepareNightly } from './services/prepared-activities/run';
 import { enqueueRecordingCheck, runRecordingCheck, RetryLater, type RecordingCheckMessage } from './services/recording-checks';
 import lessonAttemptsRoutes from './routes/lesson-attempts';
+import instantFeedbackRoutes from './routes/instant-feedback';
 import { insertLessonAttempt } from './db/lesson-attempt-queries';
 import { sanitizeAttemptData } from '@shared/lesson';
 import { homeworkRoutes } from './routes/homework';
@@ -666,6 +667,7 @@ app.route('/api', claudeTutorViewRoutes); // What the tutor can read of them: /a
 app.route('/api', mediaRoutes);
 // POST /api/feedback — in-app feedback / bug reports with a screenshot (routes/feedback.ts, docs/FEEDBACK.md).
 app.route('/api', feedbackRoutes);
+app.route('/api', instantFeedbackRoutes); // Instant feedback (docs/INSTANT_FEEDBACK.md): POST /api/instant-feedback — Jev's ~0.1 s read, a router never a grade
 app.route('/api', idiomsRoutes); // 成语 Idioms (beta): GET|POST /api/idioms, GET /api/idioms/:hanzi
 app.route('/api', clipsRoutes); // 🎬 Clips (experimental): GET|POST /api/clips, /generate, /events, /:id/learn-more
 app.route('/api', addWordsRoutes); // ＋ Add tab (docs/ADD_TAB.md): POST /api/ocr/words (photo → Chinese lines), POST /api/ai/english-words

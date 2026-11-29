@@ -56,6 +56,11 @@ import { useReadTakeCheck } from '../components/study/useReadTakeCheck';
 import { READ_TAKE_CHECKING } from '@shared/study/readTakeCheck';
 import { useSpokenAnswer } from '../hooks/useSpokenAnswer';
 import { checkSpokenAnswer, checkTypedAnswer, isAcceptedVerdict, tidySpokenTranscript, type AnswerVerdict } from '@shared/cards/answer';
+import { INSTANT_SENTENCE_TIP, isSentenceAttempt, readSentenceTask } from '@shared/instant-feedback';
+import { noteKind } from '@shared/progress/known';
+import { InstantFeedbackLine, useInstantFeedback } from '../components/instantFeedback/InstantFeedbackLine';
+import type { InstantRequest } from '../api/instantFeedback';
+import { markSentenceAttempted, takeSentenceTip } from '../services/sentenceTip';
 import { passSuggestion, type PassAnsweredBy, type PassOutcome } from '@shared/homework/pass-card';
 import { PASS_GAVE_UP_LINE, PASS_GOT_IT_OVERRIDE, passRoundDoneCheer } from '@shared/homework/pass-angles';
 import { getLiveSession, LiveTranscriber, liveSessionUnavailable, prefetchLiveSession } from '../services/liveTranscription';
@@ -847,6 +852,27 @@ export function StudyCard({
   });
   /** The take as the card judges it: the device's, or Claude's verdict on a take it checked. */
   const takeComparison = readCheck.comparison;
+  // The read card's word used in a sentence of his own (docs/INSTANT_FEEDBACK.md): the reading counts as a match
+  // ("✓ Used in a sentence") and Jev's instant read of the sentence shows under "You said" — practice only.
+  const sentenceAttempt = !!transcriptionComparison && !isTranscribing && isSentenceAttempt({
+    cardType: card.card_type,
+    hanzi: card.note.hanzi,
+    transcript: transcriptionComparison.transcribedHanzi,
+    comparison: transcriptionComparison,
+  });
+  const sentenceSaid = sentenceAttempt && transcriptionComparison ? tidySpokenTranscript(transcriptionComparison.transcribedHanzi, card.note.hanzi) : '';
+  const sentenceTask = readSentenceTask(card.note.hanzi, card.note.english);
+  const instantRequest = useMemo<InstantRequest | null>(
+    () => (sentenceSaid ? { surface: 'read_sentence', answer: sentenceSaid, input: 'spoken', words: [card.note.hanzi], task: sentenceTask } : null),
+    [sentenceSaid, card.note.hanzi, sentenceTask],
+  );
+  const instant = useInstantFeedback(instantRequest, !effectiveOffline);
+  useEffect(() => { if (sentenceAttempt) markSentenceAttempted(); }, [sentenceAttempt]);
+  // The tip "say the word in a sentence for feedback" on the first few word read cards (per device).
+  const [sentenceTip] = useState<number | null>(() => (
+    card.card_type === 'hanzi_to_meaning' && !restored.recording && noteKind(card.note.hanzi) === 'word' ? takeSentenceTip() : null
+  ));
+  useEffect(() => { if (sentenceTip !== null) track('feedback.instant_tip', { n: sentenceTip }); }, [sentenceTip]);
   // The take the card came back with already has its "You said": not transcribed again.
   const restoredTakeRef = useRef<Blob | null>(restored.transcription ? restored.recording : null);
 
@@ -1680,6 +1706,9 @@ export function StudyCard({
             <p className="text-light mb-1" style={{ fontSize: '0.875rem' }}>{cardInfo.prompt}</p>
             <div className="hanzi hanzi-large">{shimmerText(card.note.hanzi, newChars)}</div>
             <NewCharsLabel newChars={newChars} />
+            {sentenceTip !== null && !flipped && (
+              <p className="sentence-tip" data-testid="sentence-tip">{INSTANT_SENTENCE_TIP}</p>
+            )}
           </div>
         );
 
@@ -1768,6 +1797,19 @@ export function StudyCard({
           expected={card.note.hanzi}
           celebrate={{ celebrated: questionResult === 'right' }}
           onCoach={() => openYouSaidInCoach(transcribedHanzi, 'read')}
+          sentence={sentenceAttempt}
+          footer={sentenceAttempt ? (
+            <InstantFeedbackLine
+              surface="read_sentence"
+              state={instant}
+              sentence={sentenceSaid}
+              fix={{ words: [card.note.hanzi], task: sentenceTask, input: 'spoken' }}
+              onCoach={(text) => openYouSaidInCoach(text, 'read')}
+              allowFinal
+              online={aiAvailable}
+              where={pass ? 'homework' : 'session'}
+            />
+          ) : undefined}
         />
       );
     }

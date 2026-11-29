@@ -122,6 +122,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Graded readers, reader editor, reader word chips, reader queue | [docs/READERS.md](./docs/READERS.md) | `shared/reader/`, `worker/src/routes/reader-editor.ts` |
 | Homework (assignments, one-off pass, library, link homework, drafts, e-mails) | [docs/HOMEWORK.md](./docs/HOMEWORK.md) | `shared/homework/`, `worker/src/routes/homework.ts` |
 | Tutor dashboard, student page, insights, card flags & card hub, student profile, session-notes agent, tutor accounts | [docs/TUTORING.md](./docs/TUTORING.md) | `worker/src/routes/tutor-dashboard.ts`, `worker/src/services/tutor-notes-agent.ts` |
+| Instant feedback (Jev): the rubric, routes, where it is used, the audit of every graded surface | [docs/INSTANT_FEEDBACK.md](./docs/INSTANT_FEEDBACK.md) | `shared/instant-feedback/`, `worker/src/services/jev/`, `worker/src/services/instant-feedback.ts` |
 | Recording review ("Needs your ear") | [docs/RECORDING_REVIEW.md](./docs/RECORDING_REVIEW.md) | `shared/recordings/` |
 | Sign-in, sessions, invites, access requests, onboarding (full) | [docs/AUTH.md](./docs/AUTH.md) | `worker/src/services/auth.ts`, `worker/src/services/signup.ts` |
 | MCP server: architecture, OAuth, every tool, tutor MCP Apps, debugging | [docs/MCP.md](./docs/MCP.md) | `mcp-server/src/` |
@@ -284,6 +285,14 @@ Every Gemini call goes through `geminiGenerateContent` (`worker/src/services/gem
 (`GEMINI_FLASH_MODELS` / `GEMINI_IMAGE_MODELS`): a retired model's 404 falls through to the next. The key goes
 in the `x-goog-api-key` header, never the URL. `leastThinking(model)` picks the thinking setting per family.
 
+### Calling Jev (instant feedback)
+
+TypeSafe's Jev answers a batch of narrow questions about a sentence in ~0.1 s for ~$0.0001. Call it ONLY through
+`askJev` (`worker/src/services/jev/client.ts`: hard timeout, one retry, never throws) and use the answer as a ROUTER
+(`shared/instant-feedback`: clean / flagged / unsure) — **never as a grade** (it disagrees with Claude ~1 in 3 on a
+3-way verdict). An instant ✓ without Claude only on `clean` and only where a wrong ✓ is cheap (practice). Details,
+the rubric and the surface audit: docs/INSTANT_FEEDBACK.md.
+
 ### TTS & media
 
 Read docs/AUDIO.md before touching TTS.
@@ -406,6 +415,7 @@ NOT run on PRs automatically — dispatch `e2e-tests.yml` on your branch for any
 
 Worker secrets (pushed by `deploy.yml` from GitHub secrets): `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
 `MINIMAX_API_KEY`, `GOOGLE_TTS_API_KEY`, `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION` (optional), `SONIOX_API_KEY`,
+`TYPESAFE_AI_KEY` (optional — Jev, docs/INSTANT_FEEDBACK.md),
 `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET`, `ADMIN_EMAIL`, `NTFY_TOPIC`, `SENDGRID_API_KEY`,
 `TURN_KEY_ID` / `TURN_KEY_API_TOKEN`, `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT_JSON`,
 `CCR_FEATURE_REQUEST_ROUTINE_URL` / `CCR_FEATURE_REQUEST_ROUTINE_KEY`; the MCP server's

@@ -81,6 +81,8 @@ export interface Env {
   CALL_GEMINI_MODEL?: string;
   /** Soniox API key — the best code-switching transcription; used for calls when set. */
   SONIOX_API_KEY?: string;
+  /** TypeSafe Jev key — instant feedback (docs/INSTANT_FEEDBACK.md). Optional: unset = no instant read, the apps behave as before. */
+  TYPESAFE_AI_KEY?: string;
   CCR_FEATURE_REQUEST_ROUTINE_URL?: string;
   /** Extra exact origins allowed by CORS (comma-separated; services/cors-origins.ts). */
   CORS_EXTRA_ORIGINS?: string;

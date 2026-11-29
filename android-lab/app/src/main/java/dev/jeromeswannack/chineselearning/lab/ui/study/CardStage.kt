@@ -1318,7 +1318,18 @@ private fun CardFront(
         }
         if (!scrolls) Spacer(Modifier.weight(1f)) else if (listening && !short) Spacer(Modifier.height(STUDY_TOP_ROOM))
         when (view.card.cardType) {
-            CardTypes.HANZI_TO_MEANING -> FrontHanzi(note.hanzi, rememberShimmerChars(view.newChars))
+            CardTypes.HANZI_TO_MEANING -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                FrontHanzi(note.hanzi, rememberShimmerChars(view.newChars))
+                // The tip "say the word in a sentence for feedback" on the first few word read cards (docs/INSTANT_FEEDBACK.md).
+                val tipContext = androidx.compose.ui.platform.LocalContext.current
+                val tipApp = tipContext.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
+                val tip = remember(view.presentation) {
+                    if (view.start.flipped || dev.jeromeswannack.chineselearning.lab.core.Known.noteKind(note.hanzi) != dev.jeromeswannack.chineselearning.lab.core.NoteKind.Word) null
+                    else dev.jeromeswannack.chineselearning.lab.data.api.SentenceTipPref(tipContext).take()
+                }
+                LaunchedEffect(tip) { if (tip != null) tipApp?.analytics?.track("feedback.instant_tip", mapOf("n" to tip)) }
+                if (tip != null && !revealed) SentenceTipLine()
+            }
             CardTypes.MEANING_TO_HANZI -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (NoteImage.show(view.card.cardType, front = true, enabled = picturesOn, imageKey = note.imageKey)) {
                     NotePicture(note.imageKey, size = if (short) 88.dp else minOf(200.dp, frontHeight * 0.26f), side = "front", cardType = view.card.cardType, tag = PICTURE_FRONT_TAG, preview = view.picturePreview)
@@ -1500,7 +1511,7 @@ private fun CardBack(
                     TappableHanzi(note.hanzi, hanziSize(note.hanzi) * (if (spokenAnswer) 0.7f else 0.85f), color, onChar, newChars = newChars)
                 }
             }
-            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated) }
+            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session") }
             Spacer(Modifier.height(8.dp))
             Text(note.pinyin, style = MaterialTheme.typography.titleLarge, color = Lab.colors.accent, textAlign = TextAlign.Center)
             if (ui.extras.tutorNotes.isNotEmpty()) {
@@ -2565,6 +2576,10 @@ private fun TranscriptionLine(
     checking: Boolean = false,
     claude: ReadTakeClaude? = null,
     celebrated: Boolean = false,
+    /** The card type + meaning: a word used in a sentence gets the instant read (docs/INSTANT_FEEDBACK.md). */
+    cardType: String = "",
+    english: String? = null,
+    where: String = "session",
 ) {
     if (t == null) return
     Spacer(Modifier.height(6.dp))
@@ -2581,10 +2596,16 @@ private fun TranscriptionLine(
                 transcribedHanzi = AnswerKey.tidySpokenTranscript(t.result.transcribedHanzi, answer),
                 transcribedPinyin = AnswerKey.tidySpokenTranscript(t.result.transcribedPinyin, answer),
             )
+            // The word used in a sentence of his own (core InstantFeedback): ✓ Used in a sentence + Jev's instant read.
+            val sentence = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.isSentenceAttempt(cardType, answer, t.result.transcribedHanzi, t.result.isMatch, t.result.containsExpected)
+            val context = androidx.compose.ui.platform.LocalContext.current
+            LaunchedEffect(sentence) { if (sentence) dev.jeromeswannack.chineselearning.lab.data.api.SentenceTipPref(context).markAttempted() }
             // A match: the "right" moment over the box (core RightMoment), felt here — nothing else plays it.
             YouSaidBox(
                 r, onCoach?.let { open -> { open(r.transcribedHanzi) } }, onPlay, checking = checking, claude = claude, expected = answer,
-                modifier = if (r.isMatch && claude == null && !checking) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = r.transcribedHanzi, celebrated = celebrated, feel = true) else Modifier,
+                modifier = if ((r.isMatch || sentence) && claude == null && !checking) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = r.transcribedHanzi, celebrated = celebrated, feel = true) else Modifier,
+                sentence = sentence,
+                footer = if (sentence) ({ InstantSentenceLine(r.transcribedHanzi, answer, english, where, onCoach) }) else null,
             )
         }
     }
