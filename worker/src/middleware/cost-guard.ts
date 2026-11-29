@@ -49,6 +49,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/lessons\/choice-correction$/,
   /^\/api\/lessons\/sentence-feedback$/,
   /^\/api\/lessons\/sentence-fix$/,
+  // Instant feedback (docs/INSTANT_FEEDBACK.md): one Jev request (~$0.0001) — counted like any model call.
+  /^\/api\/instant-feedback$/,
   /^\/api\/idioms$/,
   /^\/api\/phone\/persona-reply$/,
   // ＋ Add tab (docs/ADD_TAB.md): photo → Chinese lines (a Gemini vision call). English → words is /api/ai/*.

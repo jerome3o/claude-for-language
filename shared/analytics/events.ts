@@ -490,6 +490,11 @@ export const ANALYTICS_EVENTS = {
   // ── feedback (docs/FEEDBACK.md) ─────────────────────────────────────────
   'feedback.open': e('feedback', 'Opened the Send feedback sheet (via = shake | menu | shortcut | vr | fab | settings).', ['via']),
   'feedback.sent': e('feedback', 'Sent in-app feedback (kind = feedback | bug; queued = saved offline, sent later).', ['via', 'kind', 'has_screenshot', 'queued']),
+  'feedback.instant_shown': e('feedback', 'Instant feedback (docs/INSTANT_FEEDBACK.md, Jev) was shown: surface = read_sentence | sentence_making | translate | oral; outcome = clean | flagged | unsure; flags = how many; cached; ms = the request; where = session | homework | lesson.', ['surface', 'outcome', 'flags', 'cached', 'ms', 'where']),
+  'feedback.instant_improve': e('feedback', 'Tapped ✨ Say it better on an instant-feedback line (surface, outcome); result = ok | failed | offline.', ['surface', 'outcome', 'result', 'where']),
+  'feedback.instant_coach': e('feedback', 'Opened the sentence in the Coach from an instant-feedback line (surface, outcome; quiet = the small More ▸ link of a clean read).', ['surface', 'outcome', 'quiet', 'where']),
+  'feedback.instant_practise': e('feedback', 'Said the improved sentence aloud (▶ + 🎤 Say it under ✨ Say it better): result = right | close | wrong.', ['surface', 'result', 'where']),
+  'feedback.instant_tip': e('feedback', 'The read card\'s one-line tip "say the word in a sentence for feedback" was shown (n = how many read cards it has been shown on, this one included).', ['n']),
 
   // ── notifications ──────────────────────────────────────────────────────
   'notification.tapped': e('notifications', 'Opened the app from a notification.', ['kind']),
@@ -512,6 +517,7 @@ export const ANALYTICS_EVENTS = {
   'server.podcast_feed_fetched': e('server', "A podcast app fetched a user's private audio-lesson feed.", ['items'], { server: true }),
   'server.watch_transcribed': e('server', '📺 Watch: a video\'s transcript was finished, or failed (docs/WATCH.md; stage = where it failed, chunks = windows read, skipped = windows given up on).', ['ok', 'stage', 'minutes', 'lines', 'chunks', 'skipped'], { server: true }),
   'server.homework_assigned': e('server', 'Homework assignments were written for a student.', ['kind', 'mode', 'count'], { server: true }),
+  'server.instant_feedback': e('server', 'One instant-feedback request (POST /api/instant-feedback, docs/INSTANT_FEEDBACK.md): surface, outcome = clean | flagged | unsure | none, flags = how many, cached, ms, reason = unavailable | failed when there was no result.', ['surface', 'outcome', 'flags', 'cached', 'ms', 'reason', 'route'], { server: true }),
   'server.ai_call': e('server', 'One model call: model, tokens and an estimated cost.', ['provider', 'model', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'cost_usd', 'status', 'route'], { server: true }),
   'server.claude_turn': e('server', 'One Claude chat reply (surface = ask, coach, coach_ask or discuss): model_tier sonnet, opus or haiku, total_ms of the whole agent loop, first_token_ms when streamed (Claude threads), inline = a thread reply started in the request that asked (false = the watchdog / a retry on coach-reply-queue; absent for the synchronous routes), model rounds, input tokens (uncached incl. cache writes), cache reads / writes.', ['surface', 'model_tier', 'first_token_ms', 'inline', 'total_ms', 'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'rounds', 'route'], { server: true }),
   'server.claude_memory': e('server', "Claude memory (docs/CHAT.md \"Claude threads\" → \"Memory\"): one background model call — kind = summary (a thread's rolling summary after a reply) or digest (the learner's notes + recent-chats index, daily or after 5 new summaries); tokens and how long it took.", ['kind', 'input_tokens', 'output_tokens', 'ms', 'route'], { server: true }),

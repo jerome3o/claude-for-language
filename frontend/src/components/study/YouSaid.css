@@ -28,7 +28,8 @@
 .you-said--sides { grid-template-columns: 44px minmax(0, 1fr) 44px; }
 /* The states (shared/study/resultState.ts): right ✓ green · close ≈ yellow (contains the answer, tones off) · wrong ✗
    red · pending … blue — each ONE colour token and one ink, never a thicker border or a stronger fill for one of them. */
-.you-said--match { --ys-tone: var(--result-right); --ys-ink: var(--result-right-ink); }
+.you-said--match,
+.you-said--sentence { --ys-tone: var(--result-right); --ys-ink: var(--result-right-ink); }
 .you-said--contains,
 .you-said--close { --ys-tone: var(--result-close); --ys-ink: var(--result-close-ink); }
 .you-said--miss,

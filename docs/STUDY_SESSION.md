@@ -3563,6 +3563,20 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   (↻ circle on the left, the whole box is the button — also the say-it flow's retry) are the same shell
   with the same minimum height (88 px), so the result replaces them without a jump. Tests: unit
   `answer.test.ts`, `useTranscription.test.ts`; Lab `TranscriptionTest`, `YouSaidBoxUiTest`.
+- **Use the word in a sentence** (Nov 2026; Jerome: "when I see a Chinese word I want to be able to use it in a
+  SENTENCE instead of just saying the word, and get immediate feedback"; docs/INSTANT_FEEDBACK.md). On a read card of a
+  WORD (`noteKind` word: 1–4 characters, no sentence punctuation), a take that contains the word (by hanzi or sound —
+  `containsExpected`, homophone-aware) and has ≥ 2 more Chinese characters is a **sentence attempt**
+  (`isSentenceAttempt`, `shared/instant-feedback`, Lab `core/…/InstantFeedback.kt`, parity-tested): the box says green
+  **"✓ Used in a sentence"** (the reading counts as a match, as "contains" always did for Good / Hard mode / the pass) and
+  under it **Jev's instant read** of the sentence (`POST /api/instant-feedback`, surface `read_sentence`, ~0.1 s):
+  clean → "✓ Natural" + a quiet "More ▸" to the Coach; flagged → "≈ Could be more natural" / "Hard to follow" /
+  "Something's off" + **✨ Say it better** (the sentence-making fix path, `POST /api/lessons/sentence-fix`, his sentence
+  minimally rewritten + one line why, cached) and **Open in Coach**; unsure → "Clear" + both buttons. The rewrite gets ▶ +
+  🎤 Say it (PractiseSentence / Lab `PractiseSentenceRow`). Practice only: no new review event, the rating is never
+  blocked; offline / no read → nothing extra. The first 5 word read cards show "Tip: say the word in a sentence for
+  feedback" under the hanzi (per device, never again after a sentence attempt). Web `components/instantFeedback/`, Lab
+  `ui/study/InstantFeedbackViews.kt`; E2E `read-card-sentence.spec.ts`.
 - **Read takes checked by Claude** (Nov 2026; Jerome, Hard mode, the card 我越学中文，越觉得英文很繁琐。 read aloud: "✕
   Didn't match" for 我越学中文，越觉得英语很"繁琐"。 — "I think it's to do with the apostrophes, but can you update the logic of
   matching here to be more like the other more advanced answer checking?"). Two differences: the recogniser's quote

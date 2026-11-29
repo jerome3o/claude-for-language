@@ -83,7 +83,7 @@ const CHECK_TOOL = {
 export const SENTENCE_FIX_SYSTEM = `A Chinese learner made their own sentence with some target words, and a check found a problem with it (you are told what). Fix THEIR sentence so that problem is gone, with the SMALLEST edits that do it: keep their idea, their words and their structure wherever you can, and keep every target word.
 - The fix must address the problem you are given. When it is about MEANING — the sentence doesn't hang together, a clause doesn't follow, it states a fact without saying what the target words set up (e.g. 从我妈妈的角度来看 followed by no view of hers) — ADD or change the words that are missing (what the mother thinks, what actually happened…), keeping the rest of their sentence. Example: 我本来要去健身馆，但是我学中文。 → 我本来要去健身房，可是后来去学中文了。
 - Changing only punctuation or spacing is NOT a fix: the words must change.
-- Give the fixed sentence in simplified characters, its English, and pinyin with tone marks.
+- Give the fixed sentence in simplified characters, its English, pinyin with tone marks, and one short line saying what you changed and why.
 
 ${SPOKEN_SENTENCE_RULE}
 Answer with the fix_sentence tool.`;
@@ -97,6 +97,7 @@ const FIX_TOOL = {
       hanzi: { type: 'string' },
       pinyin: { type: 'string', description: 'Tone marks, not numbers' },
       english: { type: 'string' },
+      why: { type: 'string', description: 'One short line in English (at most 15 words): what you changed and why.' },
     },
     required: ['hanzi', 'english'],
   },

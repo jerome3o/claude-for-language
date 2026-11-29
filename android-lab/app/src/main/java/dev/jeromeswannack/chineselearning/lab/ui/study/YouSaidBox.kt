@@ -93,6 +93,7 @@ const val YOU_SAID_VERDICT_TAG = "you-said-verdict"
 /** The verdict chip's words (web `YOU_SAID_VERDICT` in components/study/YouSaid.tsx). */
 fun youSaidVerdictLabel(state: String): String = when (state) {
     "match" -> "Match"
+    "sentence" -> dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.USED_IN_SENTENCE
     "contains" -> "Contains the answer"
     "close" -> "Close — tones off"
     else -> "Didn’t match"
@@ -100,7 +101,7 @@ fun youSaidVerdictLabel(state: String): String = when (state) {
 
 /** The verdict chip's icon: ✓ match, ≈ contains, ✕ miss — no state relies on colour alone (web `YOU_SAID_VERDICT_ICON`). */
 fun youSaidVerdictIcon(state: String): String = when (state) {
-    "match" -> "check"
+    "match", "sentence" -> "check"
     "contains", "close" -> "approx"
     else -> "close"
 }
@@ -282,8 +283,15 @@ fun YouSaidBox(
      */
     expected: String? = null,
     modifier: Modifier = Modifier,
+    /**
+     * The word used in a sentence of his own (core InstantFeedback.isSentenceAttempt): "✓ Used in a sentence" instead
+     * of "≈ Contains the answer" — the reading counts as a match — and no ✎ (the instant line, [footer], has the Coach).
+     */
+    sentence: Boolean = false,
+    /** Drawn at the end of the box: the sentence's instant-feedback line (docs/INSTANT_FEEDBACK.md). */
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val device = if (r.isMatch) "match" else if (r.containsExpected) "contains" else if (r.tonesOff) "close" else "miss"
+    val device = if (r.isMatch) "match" else if (r.containsExpected) (if (sentence) "sentence" else "contains") else if (r.tonesOff) "close" else "miss"
     val state = claude?.state ?: device
     val diff = remember(r.transcribedHanzi, expected, state) {
         if (expected != null && r.transcribedHanzi.isNotBlank() && (state == "close" || state == "miss")) AnswerDiff.of(r.transcribedHanzi, expected).takeIf { !it.empty } else null
@@ -291,7 +299,7 @@ fun YouSaidBox(
     val diffLine = diff?.let { AnswerDiff.line(it, accepted = claude?.state == "match", headline = claude?.reason?.reason) }
     val waiting = checking && claude == null
     // Close — tones off is partly right: the same yellow as Contains (never orange — red / green colour-blind).
-    val tone = if (waiting) YouSaidTone.PENDING else when (state) { "match" -> YouSaidTone.MATCH; "contains", "close" -> YouSaidTone.CONTAINS; else -> YouSaidTone.MISS }
+    val tone = if (waiting) YouSaidTone.PENDING else when (state) { "match", "sentence" -> YouSaidTone.MATCH; "contains", "close" -> YouSaidTone.CONTAINS; else -> YouSaidTone.MISS }
     val coach = onCoach?.takeIf { state == "contains" }
     YouSaidShell(
         tone,
@@ -327,6 +335,7 @@ fun YouSaidBox(
             Spacer(Modifier.size(2.dp))
             AnswerWhyLine(why, more, surface = "read_take")
         }
+        footer?.invoke(this)
     }
 }
 

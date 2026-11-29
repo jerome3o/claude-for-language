@@ -1,6 +1,5 @@
 package dev.jeromeswannack.chineselearning.lab.ui.study
 
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -45,14 +44,15 @@ class YouSaidCoachUiTest : LabScreenshotTest() {
     private fun count(tag: String) =
         compose.onAllNodes(androidx.compose.ui.test.hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
 
-    @Test fun aReadCardsSentenceOpensInTheCoach() {
+    /**
+     * A read card's WORD used in a sentence (docs/INSTANT_FEEDBACK.md): "✓ Used in a sentence", no round ✎ — the Coach
+     * is on the instant-feedback line under it (which needs a connection; none in this test).
+     */
+    @Test fun aReadCardsSentenceIsUsedInASentence() {
         compose.setContent { LabTheme { StudyScreen(ui(CardTypes.HANZI_TO_MEANING, take = readTake(sentence)), playingKey = null, actions = actions, autoplay = false) } }
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onNodeWithTag("$YOU_SAID_TAG-contains", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithTag(YOU_SAID_COACH_TAG, useUnmergedTree = true).assertContentDescriptionEquals(YOU_SAID_COACH_LABEL)
-        compose.onNodeWithTag(YOU_SAID_COACH_TAG, useUnmergedTree = true).performClick()
-        // As shown: a word card drops the recogniser's trailing 。 (AnswerKey.tidySpokenTranscript).
-        assertEquals(listOf("它的作业由我写的" to "read"), opened)
+        compose.onNodeWithTag("$YOU_SAID_TAG-sentence", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, count(YOU_SAID_COACH_TAG))
         // No ▶ on the box (docs/STUDY_SESSION.md "The study card's layout"): the take plays from ⋯ → Play my recording.
         assertEquals(0, count(YOU_SAID_PLAY_TAG))
     }

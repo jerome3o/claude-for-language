@@ -1,0 +1,272 @@
+package dev.jeromeswannack.chineselearning.lab.ui.study
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.core.InstantFeedback
+import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.core.SentenceFix
+import dev.jeromeswannack.chineselearning.lab.data.api.InstantFeedbackBody
+import dev.jeromeswannack.chineselearning.lab.data.api.InstantFeedbackCache
+import dev.jeromeswannack.chineselearning.lab.data.api.InstantRead
+import dev.jeromeswannack.chineselearning.lab.data.api.sentenceFix
+import dev.jeromeswannack.chineselearning.lab.data.lessons.SentenceFixCache
+import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseLabels
+import dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseSentenceRow
+import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
+import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
+import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
+import kotlinx.coroutines.launch
+
+/** Test tags of the instant-feedback line (the web's data-testids). */
+object InstantFeedbackTags {
+    const val LINE = "instant-feedback"
+    const val CHIP = "instant-chip"
+    const val SAY_BETTER = "instant-say-better"
+    const val COACH = "instant-coach"
+    const val MORE = "instant-more"
+    const val FIX = "instant-fix"
+    const val FIX_HANZI = "instant-fix-hanzi"
+    const val FIX_WHY = "instant-fix-why"
+    const val TIP = "sentence-tip"
+}
+
+/** What the line shows (a stateless snapshot: screenshots render it directly). fix = null | "loading" | "failed" | the fix. */
+data class InstantLineUi(
+    val state: String,
+    val read: InstantRead? = null,
+    val fixState: String? = null,
+    val fix: SentenceFix? = null,
+    val online: Boolean = true,
+)
+
+/**
+ * The read card's sentence line (docs/INSTANT_FEEDBACK.md; the web's InstantFeedbackLine on the read card): asks
+ * POST /api/instant-feedback for Jev's read of [sentence] (the word [word] used in a sentence), shows the chips, and
+ * when flagged ✨ Say it better (the sentence-making fix path) + Open in Coach; the rewrite gets ▶ + 🎤 Say it.
+ * Offline / no read → nothing. [preview] renders a fixed state (screenshots).
+ */
+@Composable
+fun InstantSentenceLine(
+    sentence: String,
+    word: String,
+    english: String?,
+    where: String,
+    onCoach: ((String) -> Unit)?,
+    preview: InstantLineUi? = null,
+) {
+    if (preview != null) return InstantLineContent(preview, sentence, onSayBetter = {}, onCoach = onCoach?.let { c -> { _: Boolean -> c(sentence) } })
+    val context = LocalContext.current
+    val app = context.applicationContext as? LabApp ?: return
+    val online by app.online.collectAsState()
+    val scope = rememberCoroutineScope()
+    val task = remember(word, english) { InstantFeedback.readSentenceTask(word, english) }
+    val body = remember(sentence, word, task) { InstantFeedbackBody(surface = "read_sentence", answer = sentence, input = "spoken", words = listOf(word), task = task) }
+    var ui by remember(body) { mutableStateOf(InstantFeedbackCache.cached(body)?.let { InstantLineUi("done", it) } ?: InstantLineUi("loading")) }
+    LaunchedEffect(body, online) {
+        if (ui.state == "done") return@LaunchedEffect
+        if (!online) { ui = InstantLineUi("none"); return@LaunchedEffect }
+        val read = try {
+            InstantFeedbackCache.get(app.repo.api, body)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null // not signed in / no repository yet: nothing extra, as offline
+        }
+        ui = if (read != null) InstantLineUi("done", read) else InstantLineUi("none")
+        if (read != null) {
+            app.analytics.track("feedback.instant_shown", mapOf("surface" to "read_sentence", "outcome" to read.result.route, "flags" to read.result.flags.size, "cached" to read.cached, "ms" to read.ms, "where" to where))
+        }
+    }
+    val read = ui.read
+    InstantLineContent(
+        ui.copy(online = online),
+        sentence,
+        onSayBetter = {
+            if (read == null || ui.fixState == "loading") return@InstantLineContent
+            ui = ui.copy(fixState = "loading")
+            scope.launch {
+                val words = listOf(word)
+                val fix = try {
+                    SentenceFixCache.get(words, task, sentence, "spoken") { app.repo.api.sentenceFix(words, task, sentence, "spoken", InstantFeedback.fixProblem(read.result)) }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                ui = if (fix != null) ui.copy(fixState = "done", fix = fix) else ui.copy(fixState = "failed")
+                app.analytics.track("feedback.instant_improve", mapOf("surface" to "read_sentence", "outcome" to read.result.route, "result" to if (fix != null) "ok" else if (!online) "offline" else "failed", "where" to where))
+            }
+        },
+        onCoach = onCoach?.let { open ->
+            { quiet: Boolean ->
+                read?.let { app.analytics.track("feedback.instant_coach", mapOf("surface" to "read_sentence", "outcome" to it.result.route, "quiet" to quiet, "where" to where)) }
+                open(sentence)
+            }
+        },
+        onPractised = { outcome ->
+            val result = when (outcome) { "match", "sound" -> "right"; "contains", "close" -> "close"; else -> "wrong" }
+            app.analytics.track("feedback.instant_practise", mapOf("surface" to "read_sentence", "result" to result, "where" to where))
+        },
+        practiseLive = true,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun InstantLineContent(
+    ui: InstantLineUi,
+    sentence: String,
+    onSayBetter: () -> Unit,
+    onCoach: ((quiet: Boolean) -> Unit)?,
+    onPractised: ((String) -> Unit)? = null,
+    claudeChecking: Boolean = false,
+    allowFinal: Boolean = true,
+    /** The rewrite's ▶ + 🎤 Say it runs the real voice pipeline (false = its idle look, for screenshots). */
+    practiseLive: Boolean = false,
+) {
+    if (ui.state == "none") return
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .testTag("${InstantFeedbackTags.LINE}-${ui.read?.result?.route ?: ui.state}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // A dashed-looking divider: the box's own content above, the instant read below.
+        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 1.dp).background(Lab.colors.cardBorder))
+        if (ui.state == "loading" || ui.read == null) {
+            Text("…", color = Lab.colors.muted, fontSize = 18.sp, modifier = Modifier.semantics { contentDescription = "Reading your sentence" })
+            return@Column
+        }
+        val view = InstantFeedback.view(ui.read.result, claudeChecking = claudeChecking, allowFinal = allowFinal) ?: return@Column
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics { contentDescription = view.label }) {
+                for (c in view.chips) InstantChip(c)
+            }
+            if (view.coach == "quiet" && onCoach != null) {
+                TextButton(onClick = { onCoach(true) }, modifier = Modifier.heightIn(min = 44.dp).testTag(InstantFeedbackTags.MORE)) {
+                    Text(InstantFeedback.MORE_LABEL, color = Lab.colors.muted, fontSize = 13.sp, textDecoration = TextDecoration.Underline)
+                }
+            }
+        }
+        val showImprove = view.improve && ui.online && ui.fixState == null
+        val showCoach = view.coach == "button" && onCoach != null
+        if (showImprove || showCoach) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (showImprove) PrimaryPill(InstantFeedback.SAY_BETTER_LABEL, Modifier.testTag(InstantFeedbackTags.SAY_BETTER), onClick = onSayBetter)
+                if (showCoach) SecondaryPill(InstantFeedback.COACH_LABEL, Modifier.testTag(InstantFeedbackTags.COACH), onClick = { onCoach?.invoke(false) })
+            }
+        }
+        when (ui.fixState) {
+            "loading" -> Text("Claude is rewriting it…", fontSize = 14.sp, color = Lab.colors.muted, modifier = Modifier.testTag("${InstantFeedbackTags.FIX}-loading"))
+            "failed" -> Text("Couldn’t rewrite it right now.", fontSize = 14.sp, color = Lab.colors.muted, modifier = Modifier.testTag("${InstantFeedbackTags.FIX}-failed"))
+            "done" -> ui.fix?.let { FixCard(it, onPractised, preview = !practiseLive) }
+        }
+    }
+}
+
+@Composable
+private fun InstantChip(c: InstantFeedback.Chip) {
+    val (bg, ink) = when (c.tone) {
+        "good" -> ResultColors.chip(ResultState.RIGHT) to ResultColors.ink(ResultState.RIGHT)
+        "flag" -> ResultColors.chip(ResultState.CLOSE) to ResultColors.ink(ResultState.CLOSE)
+        else -> Lab.colors.faint to Lab.colors.ink
+    }
+    val glyph = when (c.tone) { "good" -> "✓ "; "flag" -> "≈ "; else -> "" }
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .testTag("${InstantFeedbackTags.CHIP}-${c.id}"),
+    ) {
+        Text(glyph + c.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink)
+    }
+}
+
+@Composable
+private fun FixCard(fix: SentenceFix, onPractised: ((String) -> Unit)?, preview: Boolean) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(ResultColors.chip(ResultState.RIGHT).copy(alpha = 0.14f))
+            .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(12.dp))
+            .padding(10.dp)
+            .testTag(InstantFeedbackTags.FIX),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text("A better way to say it", fontSize = 12.sp, color = Lab.colors.muted)
+        Text(fix.hanzi, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, textAlign = TextAlign.Center, modifier = Modifier.testTag(InstantFeedbackTags.FIX_HANZI))
+        fix.pinyin?.let { Text(it, fontSize = 14.sp, color = Lab.colors.muted, textAlign = TextAlign.Center) }
+        fix.english?.let { Text(it, fontSize = 14.sp, color = Lab.colors.ink, textAlign = TextAlign.Center) }
+        fix.why?.let { Text(it, fontSize = 13.sp, fontStyle = FontStyle.Italic, color = Lab.colors.ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp).testTag(InstantFeedbackTags.FIX_WHY)) }
+        Spacer(Modifier.size(6.dp))
+        if (!preview) {
+            PractiseSentenceRow(
+                fix.hanzi,
+                tag = "instant-fix-practise",
+                labels = PractiseLabels(label = "Say it"),
+                surface = "instant_fix_practise",
+                onOutcome = { onPractised?.invoke(it) },
+            )
+        } else {
+            // Screenshots: the row's idle look without the voice pipeline.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(44.dp).clip(CircleShape).border(1.dp, Lab.colors.cardBorder, CircleShape), contentAlignment = Alignment.Center) { Text("▶", color = Lab.colors.ink) }
+                SecondaryPill("🎤  Say it", onClick = {})
+            }
+        }
+    }
+}
+
+/** The read card's question-side tip (the web's `.sentence-tip`). */
+@Composable
+fun SentenceTipLine() {
+    Text(
+        InstantFeedback.SENTENCE_TIP,
+        fontSize = 13.sp,
+        color = Lab.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(InstantFeedbackTags.TIP),
+    )
+}

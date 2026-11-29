@@ -58,6 +58,19 @@ export const SENTENCE_FIXTURES: Array<{
     naiveFix: { hanzi: '从我妈妈的角度来看，我和我妹妹住在很远的地方。', english: 'From my mother’s point of view, my sister and I live very far away.' },
     fix: { hanzi: '从我妈妈的角度来看，我和我妹妹住得太远了。', pinyin: 'Cóng wǒ māma de jiǎodù lái kàn, wǒ hé wǒ mèimei zhù de tài yuǎn le.', english: 'From my mum’s point of view, my sister and I live too far away.' },
   },
+  {
+    // A read card's word used in a sentence (docs/INSTANT_FEEDBACK.md): the word put first, as a learner might.
+    words: ['银行'],
+    sentence: '银行我去了明天',
+    check: {
+      grade: 'needs_work',
+      headline: '银行 used right — the word order is off',
+      reason: 'Time words come before the verb: 明天我去银行.',
+      fixable: true,
+      uses_all_words: true,
+    },
+    fix: { hanzi: '我明天去银行。', pinyin: 'Wǒ míngtiān qù yínháng.', english: 'I’m going to the bank tomorrow.', why: 'Time (明天) goes before the verb, and 了 isn’t used for the future.' },
+  },
 ];
 
 /** The problem the request carries: the check's line in the turn, or the repair note's (after "so the problem is gone: "). */
