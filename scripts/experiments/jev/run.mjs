@@ -21,7 +21,7 @@ import {
   ANSWER_VERDICTS, SENTENCE_GRADES,
 } from './lib.mjs';
 import {
-  GATES, RULES, SINGLE_GATES, crossValidatedLabels, gateStats, questionStats, readHaikuRubric, readJevRubric, renderRubricReport,
+  CV_GATE_THRESHOLDS, GATES, RULES, SINGLE_GATES, crossValidatedLabels, crossValidatedProbs, gateStats, modeAgreement, questionStats, readHaikuRubric, readJevRubric, renderRubricReport,
   rubricQuestions, rubricSystemText, rubricToolSchema,
 } from './rubric.mjs';
 
@@ -229,7 +229,7 @@ async function jevCall(p, ex, question) {
   const label = toLabel(ex.kind, ans?.choice);
   if (!label) return { ok: false, error: 'bad_answer', ms: r.ms };
   const probs = collapseProbabilities(ex.kind, ans.probabilities);
-  return { ok: true, label, ms: r.ms, confidence: typeof ans.confidence === 'number' ? ans.confidence : null, p_top: Math.max(probs.right, probs.close, probs.wrong) };
+  return { ok: true, label, ms: r.ms, confidence: typeof ans.confidence === 'number' ? ans.confidence : null, p_top: Math.max(probs.right, probs.close, probs.wrong), p_right: probs.right };
 }
 
 /**
@@ -471,9 +471,25 @@ function rubricAnalysis(providers, n) {
     rows.push({ source: p.name, name: `${p.name} · CV logistic (exploratory)`, agg: aggregateProvider(res.map((r, i) => ({ ...r, label: cv[i], confidence: undefined }))), cost_per_answer: cpa, latency });
     const gateRows = res.map((r, k) => ({ reference: r.reference, signals: r.signals, single: single?.results[common[k]]?.ok ? single.results[common[k]] : null }));
     const gates = Object.fromEntries(Object.entries(GATES).map(([g, fn]) => [g, gateStats(gateRows, (x) => fn(x.signals, x.single))]));
+    // Cross-validated gates (exploratory): P(right) from the rubric alone, and from the rubric + the single question's P(right).
+    const cvAlone = crossValidatedProbs(gateRows);
+    const cvGates = {};
+    for (const t of CV_GATE_THRESHOLDS) cvGates[`cv_rubric_p_right_≥_${t}`] = gateStats(gateRows.map((x, i) => ({ ...x, pass: cvAlone.pRight[i] >= t })), (x) => x.pass);
+    if (single) {
+      const withSingle = gateRows.map((x) => ({ ...x, extra: [x.single?.p_right ?? 0] }));
+      const cvBoth = crossValidatedProbs(withSingle);
+      const lbl = withSingle.map((_, i) => (cvBoth.pRight[i] >= 0.5 ? 'right' : cvBoth.pWrong[i] >= 0.5 ? 'wrong' : 'close'));
+      rows.push({ source: p.name, name: `${p.name} + jev single · CV logistic (exploratory)`, agg: aggregateProvider(res.map((r, i) => ({ ...r, label: lbl[i], confidence: undefined }))), cost_per_answer: cpa, latency });
+      for (const t of CV_GATE_THRESHOLDS) cvGates[`cv_rubric+single_p_right_≥_${t}`] = gateStats(gateRows.map((x, i) => ({ ...x, pass: cvBoth.pRight[i] >= t })), (x) => x.pass);
+    }
+    const byType = {};
+    for (const rule of ['all', 'strict']) {
+      const agg = aggregateProvider(res.map((r) => ({ ...r, label: RULES[rule](r.signals), confidence: undefined })));
+      byType[rule] = agg.by_type;
+    }
     perSource.push({
       name: p.name, answered: okAll.length, asked: n, errors: aggregateProvider(p.results.filter(Boolean)).errors, latency, latency_clean: latencyClean,
-      cost_per_answer: cpa, questions: questionStats(gateRows), gates,
+      cost_per_answer: cpa, questions: questionStats(gateRows), gates, cv_gates: cvGates, by_type: byType,
     });
   }
   let singleGates = null;
@@ -481,7 +497,10 @@ function rubricAnalysis(providers, n) {
     const gateRows = common.map((i) => ({ reference: single.results[i]?.reference, single: single.results[i]?.ok ? single.results[i] : null })).filter((x) => x.reference);
     singleGates = Object.fromEntries(Object.entries(SINGLE_GATES).map(([g, fn]) => [g, gateStats(gateRows, (x) => fn(x.single))]));
   }
-  return { common: common.length, asked: n, rows, sources: perSource, single_gates: singleGates };
+  const conc = providers.find((p) => p.name === 'jev_rubric');
+  const one = providers.find((p) => p.name === 'jev_rubric_one');
+  const modes = conc && one ? modeAgreement(common.map((i) => [conc.results[i]?.signals, one.results[i]?.signals])) : null;
+  return { common: common.length, asked: n, rows, sources: perSource, single_gates: singleGates, mode_agreement: modes };
 }
 
 async function main() {

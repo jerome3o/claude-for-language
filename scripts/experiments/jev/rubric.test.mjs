@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  GATES, QUESTIONS, RULES, SINGLE_GATES, auc, crossValidatedLabels, fitLogistic, gateStats, questionStats, readHaikuRubric,
+  CV_GATE_THRESHOLDS, GATES, QUESTIONS, RULES, SINGLE_GATES, auc, crossValidatedLabels, crossValidatedProbs, fitLogistic, modeAgreement, gateStats, questionStats, readHaikuRubric,
   readJevRubric, renderRubricReport, rubricQuestions, rubricSystemText, rubricToolSchema,
 } from './rubric.mjs';
 import { aggregateProvider } from './lib.mjs';
@@ -129,6 +129,21 @@ test('logistic regression and cross-validated labels', () => {
   const labels = crossValidatedLabels(rows);
   assert.equal(labels.length, 30);
   assert.ok(labels.filter((l, i) => l === rows[i].reference).length >= 27);
+});
+
+test('cross-validated probabilities (with an extra feature) and mode agreement', () => {
+  const good = readJevRubric('answer', jevAnswers());
+  const bad = readJevRubric('answer', jevAnswers({ meaning: 'no', u: 0, e: 0, pm: { yes: 0, partly: 0, no: 1 }, better: 1 }));
+  const rows = [];
+  for (let i = 0; i < 10; i++) rows.push({ reference: 'right', signals: good, extra: [0.9] }, { reference: 'wrong', signals: bad, extra: [0.1] });
+  const { pRight, pWrong } = crossValidatedProbs(rows);
+  assert.equal(pRight.length, 20);
+  assert.ok(pRight[0] > 0.5 && pRight[1] < 0.5 && pWrong[1] > 0.5);
+  const m = modeAgreement([[good, good], [good, bad], [null, good]]);
+  assert.equal(m.meaning.n, 2);
+  assert.equal(m.meaning.same, 0.5);
+  assert.equal(m.rule_all.same, 0.5);
+  assert.deepEqual(CV_GATE_THRESHOLDS, [0.6, 0.7, 0.8, 0.9]);
 });
 
 test('the rubric report renders numbers only', () => {

@@ -365,24 +365,52 @@ export function fitLogistic(X, y, { l2 = 0.1, steps = 600, lr = 0.5 } = {}) {
  * `rows`: [{ reference, signals }] with signals. Returns the predicted labels in order.
  */
 export function crossValidatedLabels(rows, k = 5, seed = 7) {
+  const { pRight, pWrong } = crossValidatedProbs(rows, k, seed);
+  return rows.map((_, i) => (pRight[i] == null ? null : pRight[i] >= 0.5 ? 'right' : pWrong[i] >= 0.5 ? 'wrong' : 'close'));
+}
+
+/**
+ * k-fold cross-validated P(Claude says right) and P(Claude says wrong) per answer, each from models that never saw
+ * that answer. Features = the rubric's (`features`) plus `extra` per row when given (e.g. the single Jev question's
+ * P(right)). `rows`: [{ reference, signals, extra? }].
+ */
+export function crossValidatedProbs(rows, k = 5, seed = 7) {
   const idx = rows.map((_, i) => i);
   let t = seed;
   const rand = () => { t = (t * 1103515245 + 12345) % 2147483648; return t / 2147483648; };
   for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
-  const labels = new Array(rows.length).fill(null);
+  const x = (r) => [...features(r.signals), ...(r.extra ?? [])];
+  const pRight = new Array(rows.length).fill(null);
+  const pWrong = new Array(rows.length).fill(null);
   for (let f = 0; f < k; f++) {
     const test = new Set(idx.filter((_, i) => i % k === f));
     const train = rows.filter((_, i) => !test.has(i));
     if (!train.length) continue;
-    const X = train.map((r) => features(r.signals));
-    const pRight = fitLogistic(X, train.map((r) => +(r.reference === 'right')));
-    const pWrong = fitLogistic(X, train.map((r) => +(r.reference === 'wrong')));
-    for (const i of test) {
-      const x = features(rows[i].signals);
-      labels[i] = pRight(x) >= 0.5 ? 'right' : pWrong(x) >= 0.5 ? 'wrong' : 'close';
-    }
+    const X = train.map(x);
+    const fitR = fitLogistic(X, train.map((r) => +(r.reference === 'right')));
+    const fitW = fitLogistic(X, train.map((r) => +(r.reference === 'wrong')));
+    for (const i of test) { pRight[i] = fitR(x(rows[i])); pWrong[i] = fitW(x(rows[i])); }
   }
-  return labels;
+  return { pRight, pWrong };
+}
+
+/** Thresholds for a cross-validated "skip Claude" gate on P(right). */
+export const CV_GATE_THRESHOLDS = [0.6, 0.7, 0.8, 0.9];
+
+/**
+ * How often two runs of the same questions (one request each vs all in one request) give the same discrete answer,
+ * per question. `pairs`: [[signalsA, signalsB]].
+ */
+export function modeAgreement(pairs) {
+  const out = {};
+  for (const [id, q] of Object.entries(QUESTIONS)) {
+    const usable = pairs.filter(([a, b]) => a && b && q.level(a) != null && q.level(b) != null);
+    if (!usable.length) continue;
+    out[id] = { n: usable.length, same: usable.filter(([a, b]) => String(q.level(a)) === String(q.level(b))).length / usable.length };
+  }
+  const both = pairs.filter(([a, b]) => a && b);
+  if (both.length) out.rule_all = { n: both.length, same: both.filter(([a, b]) => RULES.all(a) === RULES.all(b)).length / both.length };
+  return out;
 }
 
 export { LABELS };
@@ -428,6 +456,21 @@ export function renderRubricReport(analysis) {
     }
     L.push('', '"Skip Claude" gates (coverage = share of all answers that would get a final ✓ with no Claude call; precision = of those, how many Claude also called right):', '');
     gateTable(L, s.gates);
+    if (s.cv_gates && Object.keys(s.cv_gates).length) {
+      L.push('Cross-validated gates (EXPLORATORY: P(right) from 5-fold logistic models that never saw the answer they score):', '');
+      gateTable(L, s.cv_gates);
+    }
+    if (s.by_type) {
+      L.push('By exercise type:', '', '| rule | type | n | exact 3-way | right vs not |', '|---|---|---|---|---|');
+      for (const [rule, types] of Object.entries(s.by_type)) for (const [t, v] of Object.entries(types)) L.push(`| ${rule} | ${t} | ${v.n} | ${pct(v.exact / v.n)} | ${pct(v.binary / v.n)} |`);
+      L.push('');
+    }
+  }
+  if (analysis.mode_agreement) {
+    L.push('## One request per question vs all questions in one request: same answers?', '');
+    L.push('| question | n | same discrete answer |', '|---|---|---|');
+    for (const [id, v] of Object.entries(analysis.mode_agreement)) L.push(`| ${id} | ${v.n} | ${pct(v.same)} |`);
+    L.push('');
   }
   if (analysis.single_gates) {
     L.push('## Gates on the single Jev question (the first experiment\'s guarded ✓), same examples', '');
