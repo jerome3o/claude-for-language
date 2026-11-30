@@ -421,3 +421,118 @@ export function tidySpokenTranscript(transcript: string, correct: string): strin
   if (TRAILING_SENTENCE_PUNCTUATION.test(target)) return text;
   return text.replace(TRAILING_SENTENCE_PUNCTUATION, '');
 }
+
+// ============ Transcription slips: put the card's word back (docs/INSTANT_FEEDBACK.md "Transcription slips") ============
+
+/** Where a restored word now stands in the text (code points) and what the recogniser had written there. */
+export interface RestoredSwap {
+  /** Code-point index of the word in the RESTORED text. */
+  at: number;
+  /** The word put back (the card's hanzi, or the alternative whose sound matched). */
+  word: string;
+  /** What the recogniser wrote there (the same syllables with the same tones). */
+  heard: string;
+}
+
+export interface RestoredTranscript {
+  /** The transcript with the word put back; the transcript as is when nothing was restored. */
+  text: string;
+  swap: RestoredSwap | null;
+}
+
+const HAN_RUN = /\p{Script=Han}+/gu;
+
+/**
+ * Each code point of a transcript with its syllable: `spokenSyllables` over each run of Chinese characters; null for
+ * anything else, and for a run whose pinyin can't be lined up with its characters.
+ */
+function transcriptSyllables(chars: readonly string[]): (string | null)[] {
+  const out: (string | null)[] = chars.map(() => null);
+  const text = chars.join('');
+  for (const m of text.matchAll(HAN_RUN)) {
+    const start = [...text.slice(0, m.index)].length;
+    const run = [...m[0]];
+    const s = spokenSyllables(m[0]);
+    if (s.length !== run.length) continue;
+    s.forEach((x, i) => { out[start + i] = x; });
+  }
+  return out;
+}
+
+/**
+ * Jerome said 煸 biān in a sentence; the recogniser wrote 先你需要编饭 (编 biān: the same syllable, the same tone) and
+ * every grader then "corrected" 编 → 煸 — a mistake he never made. So before any grading the CARD'S word is put back:
+ * when the transcript doesn't hold the word (or an accepted alternative) as written, the FIRST stretch of Chinese
+ * characters whose toned syllables sound like it is replaced by it — the by-sound rule of `checkSpokenAnswer` /
+ * `spokenAnswerWithin` (automatic pinyin + the 一 / 不 tone changes, tones compared, a neutral syllable of the word
+ * matching any tone; the note's own written pinyin accepted too). Another tone is never restored (that may be his
+ * slip). One swap at most; the transcript as is when there is nothing to restore. Lab: `AnswerKey.restoreTargetWord`,
+ * parity-tested (parity/fixtures/restore-word.ts).
+ */
+export function restoreTargetWord(
+  transcript: string,
+  word: string,
+  alternatives: readonly string[] = [],
+  notePinyin = '',
+): RestoredTranscript {
+  const asIs: RestoredTranscript = { text: transcript, swap: null };
+  const target = (word ?? '').trim();
+  if (!transcript || !HAN.test(target) || !HAN.test(transcript)) return asIs;
+  const forms = [target, ...alternatives.map((a) => a.trim()).filter((a) => HAN.test(a))];
+  const heardKey = toSimplified(hanziAnswerKey(transcript));
+  for (const f of forms) {
+    const k = toSimplified(hanziAnswerKey(f));
+    if (k && heardKey.includes(k)) return asIs;
+  }
+  const targets = forms.map((f) => spokenSyllables(f));
+  const run = normalizeSpokenPinyin(notePinyin);
+  if (!targets.some(allSyllables) && !run) return asIs;
+  const chars = [...transcript];
+  const syl = transcriptSyllables(chars);
+  for (let i = 0; i < chars.length; i++) {
+    for (let j = i + 1; j <= chars.length; j++) {
+      const w = syl.slice(i, j);
+      if (!allSyllables(w)) break;
+      let put: string | null = null;
+      for (let f = 0; f < forms.length && put === null; f++) {
+        const t = targets[f];
+        if (allSyllables(t) && syllablesMatch(w, t)) put = forms[f];
+      }
+      if (put === null && run && runMatches(w, run)) put = target;
+      if (put === null) continue;
+      const heard = chars.slice(i, j).join('');
+      return { text: chars.slice(0, i).join('') + put + chars.slice(j).join(''), swap: { at: i, word: put, heard } };
+    }
+  }
+  return asIs;
+}
+
+/** The subtle hint under a restored word: "heard as 编". Lab: `AnswerKey.restoredHint`. */
+export function restoredHint(swap: Pick<RestoredSwap, 'heard'>): string {
+  return `heard as ${swap.heard}`;
+}
+
+/**
+ * Do two sentences differ ONLY in characters that sound the same — the same syllable with the same tone (a neutral
+ * syllable on either side matches any tone) — punctuation, spacing and numbers ignored? The same number of characters,
+ * at least one different. A grader whose "correction" is only that changed nothing the learner said: it corrected the
+ * speech recogniser (the sentence check's safety net, worker `services/sentence-making.ts`). Pure, tested; server-only.
+ */
+export function differsOnlyBySound(a: string, b: string): boolean {
+  const ka = [...toSimplified(hanziAnswerKey(a ?? ''))];
+  const kb = [...toSimplified(hanziAnswerKey(b ?? ''))];
+  if (ka.length === 0 || ka.length !== kb.length || ka.join('') === kb.join('')) return false;
+  const sa = spokenSyllables(a);
+  const sb = spokenSyllables(b);
+  if (sa.length !== ka.length || sb.length !== kb.length) return false;
+  for (let i = 0; i < ka.length; i++) {
+    if (ka[i] === kb[i]) continue;
+    const x = sa[i];
+    const y = sb[i];
+    if (!x || !y) return false;
+    if (x === y) continue;
+    const neutral = !hasToneMark(x) || !hasToneMark(y);
+    if (!neutral || tonelessPinyin(x) !== tonelessPinyin(y)) return false;
+  }
+  return true;
+}

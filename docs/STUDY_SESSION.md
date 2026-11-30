@@ -3779,6 +3779,14 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   blocked; offline / no read → nothing extra. No question-side tip (removed Nov 2026 — "it's going to get old really
   quick"). Web `components/instantFeedback/`, Lab
   `ui/study/InstantFeedbackViews.kt`; E2E `read-card-sentence.spec.ts`.
+  - **Transcription slips** (Nov 2026; Jerome said 煸 biān, the recogniser wrote 先你需要编饭 and the instant read said
+    "≈ Doesn't quite make sense" while ✨ Say it better "changed 编 (braid) to 煸"): before anything grades the sentence,
+    the card's word is put back where the transcript holds characters that sound EXACTLY like it — the same syllables
+    with the same tones (`restoreTargetWord`, shared/cards/answer.ts; Lab `AnswerKey.restoreTargetWord`, parity-tested).
+    Another tone is never restored. "You said" shows the restored sentence with the word dotted-underlined and a quiet
+    "煸 — heard as 编" under the pinyin (the pinyin is the take's — it sounds the same); the instant read, Say it better
+    and Open in Coach get the restored text. Every grader is also told it reads a speech-recognition transcript, with its
+    pinyin, and that a same-sound swap is never the learner's mistake (docs/INSTANT_FEEDBACK.md "Transcription slips").
 - **Read takes checked by Claude** (Nov 2026; Jerome, Hard mode, the card 我越学中文，越觉得英文很繁琐。 read aloud: "✕
   Didn't match" for 我越学中文，越觉得英语很"繁琐"。 — "I think it's to do with the apostrophes, but can you update the logic of
   matching here to be more like the other more advanced answer checking?"). Two differences: the recogniser's quote

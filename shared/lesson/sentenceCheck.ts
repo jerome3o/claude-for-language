@@ -32,11 +32,15 @@ import type { LessonSentence } from './types';
 /**
  * v1 = correct / minor / incorrect + comment + a corrected sentence; v2 = the grades, headline, reason, fixable;
  * v3 = ONE checker with the Coach (Sonnet, the Coach's rubric + the exercise), the minimal correction back with the
- * grade, the instant pills reviewed, punctuation never a problem (Jerome's 除非…否则 "missing comma", Nov 2026).
+ * grade, the instant pills reviewed, punctuation never a problem (Jerome's 除非…否则 "missing comma", Nov 2026);
+ * v4 = transcription slips: the card's word put back, the transcript's pinyin given, a same-sound "correction" is no issue.
  */
-export const SENTENCE_CHECK_VERSION = 3;
-/** v2 = the fix is told what the check found wrong (a fix made without it may only re-punctuate); v3 = the check's own correction. */
-export const SENTENCE_FIX_VERSION = 3;
+export const SENTENCE_CHECK_VERSION = 4;
+/**
+ * v2 = the fix is told what the check found wrong (a fix made without it may only re-punctuate); v3 = the check's own
+ * correction; v4 = transcription slips (a fix that only swaps same-sounding characters is no fix).
+ */
+export const SENTENCE_FIX_VERSION = 4;
 /** The exercise type a check / fix is cached under (the answer checks' table, `lesson_answer_checks`). */
 export const SENTENCE_CHECK_CACHE_TYPE = 'sentence_making';
 export const SENTENCE_FIX_CACHE_TYPE = 'sentence_making_fix';
@@ -129,7 +133,8 @@ export function sentenceCoachOffered(view: Pick<SentenceCheckView, 'right'>): bo
 export const SENTENCE_TRANSCRIPT_RULES: readonly string[] = [
   'Punctuation is NEVER a mistake: never judge, mention or ask for a comma, a full stop, a pause or a sentence break. A spoken sentence reaches you with the recogniser\'s punctuation removed — read it as ONE continuous utterance (除非我爸爸妈妈搬到英国去否则我不会住在伦敦 is a perfect sentence).',
   'Fillers (嗯, 呃, 那个, 就是), a restart or a repeated word are not mistakes.',
-  'A wrong character that sounds like the right one (在/再, 他/她, 的/得/地, 有/又, 做/作) is the recogniser\'s: read the word the learner clearly meant.',
+  // Transcription slips (docs/INSTANT_FEEDBACK.md): Jerome said 煸 biān, the recogniser wrote 编, the fix "changed 编 to 煸".
+  'A spoken sentence is an automatic speech-recognition transcript (its pinyin with tones is given when known). A character that sounds exactly like a more plausible one — the same syllable AND tone (编 for 煸 biān, 在/再, 他/她, 的/得/地, 做/作) — is a transcription error, the recogniser\'s, not the learner\'s: read the sentence as that plausible reading (the target word, when it sounds like it) and judge THAT. Never mention, "correct" or penalise such a swap, and never list it as a change or an issue.',
   'A 儿 the recogniser added or dropped (一点 / 一点儿, 哪 / 哪儿, 玩 / 玩儿) is never a mistake.',
   'Numbers written as digits (3, 2026) are the same as the characters.',
   'Judge the words, grammar, word order and meaning only.',
@@ -518,10 +523,13 @@ export function normalizeSentenceIssues(raw: unknown): SentenceIssue[] {
   return out;
 }
 
-/** Why a fix_sentence answer isn't a fix: no Chinese, or his own sentence back (only the punctuation changed). */
+/**
+ * Why a fix_sentence answer isn't a fix: no Chinese, his own sentence back (only the punctuation changed), or — a
+ * spoken one — only characters that sound the same swapped (`sound`: it "fixed" the speech recogniser).
+ */
 export class SentenceFixRejected extends Error {
-  constructor(readonly kind: 'invalid' | 'same') {
-    super(kind === 'same' ? 'The fix is the same sentence' : 'Invalid sentence fix from AI');
+  constructor(readonly kind: 'invalid' | 'same' | 'sound') {
+    super(kind === 'same' ? 'The fix is the same sentence' : kind === 'sound' ? 'The fix only swaps same-sounding characters' : 'Invalid sentence fix from AI');
   }
 }
 
