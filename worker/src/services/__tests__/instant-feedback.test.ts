@@ -6,8 +6,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
 import { askJev, JEV_MODEL, JEV_URL, type JevAnswer } from '../jev/client';
-import { readJevSignals, readSlip, rubricQuestions, withSlip } from '../jev/rubric';
-import { fakeInstantSignals, instantCacheText, instantFeedback, instantState, pickInstantInput, restoreInstantInput, type InstantInput } from '../instant-feedback';
+import { readIssues, readJevSignals, readSlip, rubricQuestions, withSlip } from '../jev/rubric';
+import { fakeInstantIssues, fakeInstantSignals, instantCacheText, instantFeedback, instantState, pickInstantInput, restoreInstantInput, type InstantInput } from '../instant-feedback';
 import { costGroupFor } from '../../middleware/cost-guard';
 import { estimateCost, parseAiUsage, providerOf } from '../analytics/ai-usage';
 import instantRoutes from '../../routes/instant-feedback';
@@ -187,6 +187,49 @@ describe('instantFeedback', () => {
     expect((await instantFeedback(env, { ...READ, answer: '我乱银行说' })).result?.flags).toEqual(['hard_to_follow', 'something_off', 'more_natural']);
     expect((await instantFeedback(env, { ...READ, answer: '我们去银行吧' })).result?.route).toBe('unsure');
     expect(fakeInstantSignals(READ).p_better).toBeLessThan(0.2);
+  });
+});
+
+describe('coach_check (the Coach: ✏️ Check, ⚡ Quick check)', () => {
+  let db: SqliteD1;
+  beforeEach(async () => { db = await createSqliteD1(); });
+  const COACH: InstantInput = { surface: 'coach_check', answer: '我吃了饭先', input: 'typed' };
+
+  it('asks the five + one question per issue type; no task needed; the meaning in the state when given', () => {
+    const q = rubricQuestions('coach_check');
+    expect(Object.keys(q)).toEqual(['meaning', 'understandable', 'natural', 'errors', 'better',
+      'issue_word_order', 'issue_wrong_word', 'issue_missing_word', 'issue_extra_word', 'issue_aspect', 'issue_measure_word', 'issue_de', 'issue_negation', 'issue_question_form', 'issue_unnatural']);
+    expect(Object.keys(rubricQuestions('read_sentence', ['银行']))).not.toContain('issue_word_order');
+    expect(pickInstantInput({ surface: 'coach_check', answer: '我吃了饭先' })).toEqual({ input: { surface: 'coach_check', answer: '我吃了饭先' } });
+    expect(instantState(COACH)).toBe("The learner's sentence: 我吃了饭先");
+    expect(instantState({ ...COACH, prompt_en: 'I eat first' })).toContain('What the learner meant (English): I eat first');
+  });
+
+  it('reads P(yes) per issue question, stores it with the read and serves it from the cache', async () => {
+    expect(readIssues({ issue_word_order: { noul: 0.91 }, issue_de: { noul: 2 }, issue_aspect: {} })).toEqual({ word_order: 0.91, de: 1 });
+    let calls = 0;
+    const answers = { ...ANSWERS, issue_word_order: { noul: 0.88 }, issue_aspect: { noul: 0.1 } };
+    const jev = { apiKey: 'k', fetch: (async () => { calls++; return jsonResponse({ answers }); }) as never };
+    const env = { DB: db } as unknown as Env;
+    const first = await instantFeedback(env, COACH, { jev });
+    expect(first.issues).toEqual({ word_order: 0.88, aspect: 0.1 });
+    const again = await instantFeedback(env, COACH, { jev });
+    expect(again).toMatchObject({ cached: true, issues: { word_order: 0.88, aspect: 0.1 } });
+    expect(calls).toBe(1);
+    // Other surfaces carry none.
+    expect((await instantFeedback(env, READ, { jev })).issues).toBeUndefined();
+  });
+
+  it('the E2E stand-in drives every Quick check state', async () => {
+    const env = { DB: db, E2E_TEST_MODE: 'true' } as unknown as Env;
+    const off = await instantFeedback(env, COACH);
+    expect(off.result).toMatchObject({ route: 'flagged', flags: ['more_natural'] });
+    expect(off.issues).toEqual({ word_order: 0.9 });
+    const ok = await instantFeedback(env, { ...COACH, answer: '我先吃了饭' });
+    expect(ok.result?.route).toBe('clean');
+    expect(ok.issues).toEqual({});
+    expect(fakeInstantIssues({ ...COACH, answer: '你好吗吗' })).toEqual({ question_form: 0.95 });
+    expect(fakeInstantIssues({ ...READ })).toEqual({});
   });
 });
 

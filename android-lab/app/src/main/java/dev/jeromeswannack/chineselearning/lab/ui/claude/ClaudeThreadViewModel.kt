@@ -362,6 +362,8 @@ class ClaudeThreadViewModel(
                     app.analytics.track("study.ask_claude", mapOf("card_type" to (cardType ?: u.context.card_type), "language" to language, "quick" to (chip != null), "via" to "thread"))
                 }
                 if (id == null) {
+                    // ✏️ Check: Jev's instant read starts now, beside Claude's check (docs/CHAT.md "Instant read on ✏️ Check").
+                    if (intent == "check") dev.jeromeswannack.chineselearning.lab.data.api.CoachInstant.prefetch(app, msg, spoken)
                     val res = store.start(newContext ?: ClaudeContextDto(), msg, intent, language, online, quick = chip != null, chatMessageId = chatMessageId)
                     app.analytics.track("claude.message_send", mapOf("context_kind" to kind, "intent" to intent, "offline" to res.queued, "chip" to (chip != null), "spoken" to spoken))
                     recap.move(NEW, res.threadId)

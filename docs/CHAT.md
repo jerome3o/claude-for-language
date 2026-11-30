@@ -968,6 +968,66 @@ queue"; `shared/coach/mistakeLesson.ts`, `worker/src/services/mistake-lesson.ts`
 - Lab: core `CoachMistakeLesson.kt` (parity-tested in `parity/fixtures/coach.ts`), `ui/coach/CoachMistakeLessonUi.kt`,
   `LessonPlayer(previewSave = …)`.
 
+## Jev in the Coach: instant read on ✏️ Check + ⚡ Quick check (beta)
+
+Jerome (Nov 2026): "In the coach, when I ask it to check one of my answers, we could use Jev there and then give
+immediate, or very quick, feedback." And then: "we could just give the Jev feedback and then have a follow-up button to
+explain it or go further. But also the ability to retry … maybe every subsequent retry we could get a hint. Maybe this
+can be a new mode for Coach." Rules in `shared/coach/quick.ts` + `shared/instant-feedback/issues.ts` (Lab core
+`CoachQuick.kt` + `InstantIssues.kt`, parity-tested by `parity/fixtures/coach-quick.ts`); Jev surface `coach_check`
+(docs/INSTANT_FEEDBACK.md "The Coach").
+
+**Instant read on ✏️ Check** (Full mode, the default — Claude's check unchanged):
+- The moment he taps ✏️ Check (the Chats box, `/chats/claude/new?…&intent=check`, the study card's ✎ Check) the app
+  fires `POST /api/instant-feedback { surface: 'coach_check', answer, input }` FROM THE CLIENT, in parallel with the
+  thread POST (`prefetchCoachInstant` in `services/coachQuick.ts`; Lab `CoachInstant.prefetch`). Client-side because it
+  is the simpler and faster path: the 202 that starts Claude's check never waits for Jev, nothing new is stored, the
+  existing endpoint, cache (`lesson_answer_checks`, for everyone) and cost guard (`ai`) apply as they are, and the
+  in-memory memo means the thread screen's request is the one already in flight.
+- While the check's analysis is pending, its card shows the read under "Checking your sentence…"
+  (`CoachInstantLine`, web `components/coach/CoachInstantLine.tsx`, Lab `ui/coach/CoachQuickScreen.kt`):
+  flagged → its chips ("≈ Could be more natural", "≈ Hard to follow" …) + "Claude is checking…"; clean →
+  "✓ Looks natural · Claude is checking…"; unsure / offline / Jev down → nothing extra (`coachCheckingLine`).
+- **Hand-over**: the line lives INSIDE the pending card, so when Claude's analysis lands the card — and the line — are
+  replaced by Claude's result. Claude is the grade of record: no instant chip is ever left beside it (Claude may well
+  disagree — the E2E coach answers "Looks good!" to a sentence Jev flagged). The read is never stored as the analysis.
+- Analytics `coach.instant_line { outcome: clean | flagged, flags, ms (from the tap), cached }`.
+
+**⚡ Quick check (beta)** — an experimental Coach MODE; Full stays the default:
+- **The switch**: `Full | ⚡ Quick beta` on the Chats box's suggestions row (learners only) and at the top of the Quick
+  check screen; remembered per device (web localStorage `coach-mode-v1`, Lab `Prefs.coachMode`); `coach.mode { mode }`.
+  In Quick mode the box's ✏️ Check says **⚡ Quick check** and opens `/coach/quick?text=` (immersive; Lab the same
+  route) instead of a Claude thread.
+- **One attempt = Jev only, no Claude.** `coach_check` read (+ "What you meant (English)", optional — then the meaning
+  question is judged against it). The card shows ONE main pill — **✓ Natural** (green) or **Not quite yet** (amber; red
+  when the meaning is off or it is hard to follow: `quickMainPill`) — "passed" = clean, or unsure but fully clear with
+  no error (`quickPassed`, the quiet read); under it the **issue pills** (`issuePills`, at most 3, most confident first:
+  "Meaning off" / "Doesn't quite make sense", then "Word order?", "Word choice?", "了 / 过 / 着?" … — tentative words,
+  hints not verdicts; the rubric's own flags when no issue question fired); then exactly two buttons **💡 Hint ·
+  ↻ Try again** and two quiet links **Explain · Go further ›**.
+- **💡 Hint is on demand**: each tap reveals the next level for the CURRENT attempt — 1 Where ("Look at where 先 is") →
+  2 What kind ("先 is an adverb — it goes before the verb") → 3 The fix (the corrected fragment "…先吃…") → 💡 Show the
+  answer (the corrected sentence + pinyin). Hints already shown stay visible when he tries again (marked "· try 1").
+- **The help** = `POST /api/coach/quick-help { text, meaning?, pills?, input? }` → `{ help: { explanation, hints[3],
+  corrected, corrected_pinyin, ok }, cached }` (`worker/src/services/coach-quick-help.ts`): ONE Haiku `structuredCall`
+  (forced tool, thinking off, Sonnet last) per attempt writes the explanation, all three hint levels and the answer;
+  told the pills he saw so the hints talk about the same thing (or ignore a wrong pill); the explanation may never
+  contain the corrected sentence (rejected and repaired). Cached for everyone by sentence + meaning + pills; fetched only
+  when he taps 💡 / Explain (no call for a sentence he fixes alone). Cost group `ai`; E2E_TEST_MODE → `fakeQuickHelp`.
+- **✓ Natural ends the chain**: "🎉 ✓ Natural — on try 3", **Next sentence** · **Explain anyway**. **Go further ›** =
+  the full Coach (`/coach?text=&action=check` → a Claude thread) on the attempt.
+- **The chain lives on the device** (local only — simpler than a coach conversation, and a Quick check is practice):
+  web localStorage `coach-quick-chain-v1`, Lab `Prefs.coachQuickChain`; it is not in the Coach list.
+- **Offline**: "Quick check needs a connection — your sentence is kept." (the box keeps his text); hints offline →
+  "Hints need a connection."
+- Analytics (ids / enums / counts only): `coach.quick_attempt { attempt, result: read | offline | failed, route, passed,
+  tone, issues, hints, meaning, spoken, cached, ms }`, `coach.quick_help { kind: hint | answer | explain |
+  explain_anyway, level, attempt, result, cached }`, `coach.quick_finish { attempts, hints, answer_shown }`,
+  `coach.quick_go_further { attempt, passed }`, server `server.coach_quick_help { cached, ok, pills, ms }`.
+- Web `pages/CoachQuickPage.tsx`, `components/coach/CoachModeSwitch.tsx`, `coach-quick.css`; Lab
+  `ui/coach/CoachQuickScreen.kt` (`CoachQuickViewModel`, `coachQuickGraph`), `data/api/CoachQuickApi.kt`, the switch in
+  `ui/chats/ChatsComposer.kt`. E2E `e2e/tests/coach-instant-read.spec.ts`; screenshots `docs/pr-screenshots/coach-instant-read/`.
+
 ## Ask Claude chat (the Coach's "💬 Ask Claude", migration 0143_coach_ask.sql)
 
 Jerome: "the coach could actually be a really nice chat interface … a button that is just 'ask a

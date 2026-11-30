@@ -8,7 +8,7 @@
  * chips are decided there, by the apps' shared rules. A Score's level is its score ROUNDED to the nearest level, as in
  * the experiment.
  */
-import type { InstantSignals, InstantSurface, InstantTarget } from '@shared/instant-feedback';
+import { INSTANT_ISSUES, readIssueP, type InstantIssue, type InstantIssueProbs, type InstantSignals, type InstantSurface, type InstantTarget } from '@shared/instant-feedback';
 import { SENTENCE_TRANSCRIPT_RULES } from '@shared/lesson/sentenceCheck';
 import type { JevAnswer, JevQuestion } from './client';
 
@@ -58,7 +58,21 @@ const ORAL_CONTEXT: Context = {
   ],
 };
 
+/**
+ * The Coach (✏️ Check, ⚡ Quick check — docs/CHAT.md): a sentence of his own, no task. The state may give the English
+ * he meant; then "makes sense" means "says that".
+ */
+const COACH_CONTEXT: Context = {
+  context: 'A Chinese learner wrote or said a Chinese sentence of their OWN and asked for it to be checked. There is no task and no model answer. When the state gives "What the learner meant" (in English), the sentence should say that. Judge only the learner\'s sentence.',
+  rules: [
+    'Any content is fine; judge whether it is correct, clear, natural Chinese (and, when the meaning is given, whether it says that).',
+    'A short, simple sentence is fine. Punctuation is never judged.',
+    SPOKEN_RULE,
+  ],
+};
+
 function contextOf(surface: InstantSurface): Context {
+  if (surface === 'coach_check') return COACH_CONTEXT;
   if (surface === 'translate') return ANSWER_CONTEXT;
   if (surface === 'sentence_making') return SENTENCE_CONTEXT;
   if (surface === 'oral') return ORAL_CONTEXT;
@@ -88,6 +102,7 @@ export function targetWordQuestion(word: string): JevQuestion {
 export function rubricQuestions(surface: InstantSurface, words: readonly string[] = [], opts: { spoken?: boolean } = {}): Record<string, JevQuestion> {
   const out = { ...baseQuestions(surface) };
   if (surface === 'sentence_making') words.slice(0, 6).forEach((w, i) => { out[`target_${i}`] = targetWordQuestion(w); });
+  if (surface === 'coach_check') Object.assign(out, issueQuestions(surface));
   if (opts.spoken) out.slip = slipQuestion(surface);
   return out;
 }
@@ -162,7 +177,17 @@ function baseQuestions(surface: InstantSurface): Record<string, JevQuestion> {
           no: 'It does not make sense, or it does not answer the task.',
         },
       }
-      : {
+      : surface === 'coach_check'
+        ? {
+          type: 'choice',
+          instructions: q('Does the learner\'s sentence make sense as a whole (and, when the state gives what the learner meant, say that)?'),
+          criteria: {
+            yes: 'It makes sense as a whole and, when a meaning is given, says it — perhaps in other words.',
+            partly: 'It roughly makes sense, but one part does not hang together with the rest, or it only partly says the meaning given.',
+            no: 'It does not make sense, or it says something other than the meaning given.',
+          },
+        }
+        : {
         type: 'choice',
         instructions: q('Does the learner\'s sentence make sense as a whole, and fit the task?'),
         criteria: {
@@ -211,6 +236,84 @@ function baseQuestions(surface: InstantSurface): Record<string, JevQuestion> {
       },
     },
   };
+}
+
+/**
+ * The issue-type questions (shared/instant-feedback/issues.ts, docs/INSTANT_FEEDBACK.md "Issue types"): one yes / no per
+ * KIND of mistake, asked in the same request, the most useful first. Each criterion names what counts and — as
+ * important — what does NOT (an optional word, a natural alternative order), so a fine sentence stays a "no".
+ */
+export const ISSUE_QUESTION_TEXT: Record<InstantIssue, { question: string; yes: string; no: string }> = {
+  word_order: {
+    question: 'Is a word or phrase of the learner\'s sentence in the wrong place?',
+    yes: 'Yes: something stands where Chinese does not put it — an adverb (先, 也, 都, 常常, 已经) after the verb, a time or place phrase after the verb, a modifier after what it describes, the object before the verb without 把.',
+    no: 'No: every word is where a native speaker could put it (Chinese allows more than one order: a topic first, a time phrase before or after the subject).',
+  },
+  wrong_word: {
+    question: 'Does the learner\'s sentence use a word that does not fit — the wrong word for the meaning, a near-synonym mix-up or a collocation Chinese does not use?',
+    yes: 'Yes: a word does not fit here — e.g. 刚 / 刚才, 再 / 在, 想 / 要, 会 / 能, 知道 / 认识, 看 / 见, 次 / 遍 confused, or a verb–object pair Chinese does not use (做照片 for 拍照片).',
+    no: 'No: every word fits its place, even if another word would also work.',
+  },
+  missing_word: {
+    question: 'Is something the sentence needs left out — a verb, 是, 的, an object, a preposition?',
+    yes: 'Yes: a word the grammar needs is missing (e.g. 我老师 for 我是老师, 我去 for 我去银行 when a place is needed, a missing verb or preposition).',
+    no: 'No: nothing needed is missing. Leaving out a subject, 了, 的 or 很 that Chinese can drop is NOT missing.',
+  },
+  extra_word: {
+    question: 'Does the sentence have an unnecessary or doubled word?',
+    yes: 'Yes: a word should not be there — 很 before 是, 是 before an adjective (我是累), a doubled 的 / 了, 在 twice, a stray English-style word.',
+    no: 'No: no word is out of place or repeated by mistake.',
+  },
+  aspect: {
+    question: 'Is an aspect particle (了, 过, 着) missing, extra or in the wrong place?',
+    yes: 'Yes: 了 / 过 / 着 is wrong — e.g. 了 with 不, 了 after a habitual action, 过 where 了 is meant, a completed action that needs 了 and has none, 了 in the wrong spot.',
+    no: 'No: 了 / 过 / 着 are used right, or the sentence does not need one.',
+  },
+  measure_word: {
+    question: 'Is a measure word missing or wrong?',
+    yes: 'Yes: a number or 这 / 那 / 几 needs a measure word and has none, or uses the wrong one (一个书, 三书, 一张狗).',
+    no: 'No: every measure word is right, or none is needed.',
+  },
+  de: {
+    question: 'Is 的, 得 or 地 used wrongly?',
+    yes: 'Yes: the wrong one of 的 / 得 / 地 (说的很好 for 说得很好, 慢慢的走 written where 地 is needed), or one that is missing or extra.',
+    no: 'No: 的 / 得 / 地 are right, or the sentence has none.',
+  },
+  negation: {
+    question: 'Is the negation wrong — 不 vs 没, or where it stands?',
+    yes: 'Yes: 不 where 没 is needed (or the reverse: 我不去过, 我没是), or the negation in the wrong place.',
+    no: 'No: the negation is right, or there is none.',
+  },
+  question_form: {
+    question: 'Is the question form wrong — 吗 with a question word, a doubled question, A不A misused?',
+    yes: 'Yes: 吗 together with 什么 / 谁 / 哪 / 怎么 / A不A, 吗 doubled, or a question built in a way Chinese does not use.',
+    no: 'No: the question is formed right, or it is not a question.',
+  },
+  unnatural: {
+    question: 'Is the sentence grammatical but phrased the way a native speaker would not say it?',
+    yes: 'Yes: no grammar error, but it sounds translated or stiff — a native speaker would say it another way.',
+    no: 'No: it sounds like something a native speaker would say, or its problem is a grammar error rather than phrasing.',
+  },
+};
+
+export function issueQuestions(surface: InstantSurface): Record<string, JevQuestion> {
+  const ctx = contextOf(surface);
+  const out: Record<string, JevQuestion> = {};
+  for (const id of INSTANT_ISSUES) {
+    const t = ISSUE_QUESTION_TEXT[id];
+    out[`issue_${id}`] = { type: 'noul', instructions: { ...ctx, question: t.question }, criteria: { true: t.yes, false: t.no } };
+  }
+  return out;
+}
+
+/** P(yes) per issue question that was asked and answered (empty when none). */
+export function readIssues(answers: Record<string, JevAnswer> | null | undefined): InstantIssueProbs {
+  const out: InstantIssueProbs = {};
+  for (const id of INSTANT_ISSUES) {
+    const p = readIssueP(answers?.[`issue_${id}`]?.noul);
+    if (p !== null) out[id] = p;
+  }
+  return out;
 }
 
 const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null);

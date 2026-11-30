@@ -25,6 +25,8 @@ import {
 import { headerChipFor } from '@shared/claude/contexts';
 import type { ClaudeIntent } from '@shared/claude/context';
 import { refreshChatListening } from '../services/chatListening';
+import { getCoachMode, prefetchCoachInstant, setCoachMode } from '../services/coachQuick';
+import type { CoachMode } from '@shared/coach/quick';
 import { startClaudeThread, wireClaudeOutbox, type LocalClaudeThread } from '../services/claudeThreads';
 import { PracticeSituationSheet } from '../components/claude/PracticeSituationSheet';
 import { useAskLanguage } from '../services/askClaudeLanguage';
@@ -275,6 +277,13 @@ export function ChatsPage() {
   const [language] = useAskLanguage();
   const [query, setQuery] = useState('');
   const [picking, setPicking] = useState(false);
+  // The Coach's mode (docs/CHAT.md "⚡ Quick check (beta)"): Quick turns ✏️ Check into Jev's ⚡ Quick check.
+  const [coachMode, setCoachModeState] = useState<CoachMode>(() => getCoachMode());
+  const changeCoachMode = (mode: CoachMode) => {
+    setCoachModeState(mode);
+    setCoachMode(mode);
+    track('coach.mode', { mode });
+  };
   const [practising, setPractising] = useState(false);
   const [infoKey, setInfoKey] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -385,6 +394,14 @@ export function ChatsPage() {
   const sendToClaude = async (text: string, intent: ClaudeIntent, spoken: boolean, chip = false) => {
     const msg = text.trim();
     if (!msg || sending) return;
+    if (intent === 'check' && coachMode === 'quick' && !teacher) {
+      // ⚡ Quick check: Jev only, on its own page (the box keeps nothing: the page has the sentence).
+      setDraft('');
+      navigate(`/coach/quick?text=${encodeURIComponent(msg)}${spoken ? '&spoken=1' : ''}`, { state: { from: '/chats' } });
+      return;
+    }
+    // ✏️ Check: Jev's instant read starts now, beside Claude's check (docs/CHAT.md "Instant read on ✏️ Check").
+    if (intent === 'check') prefetchCoachInstant(msg, spoken);
     setSending(true);
     setSendError(null);
     try {
@@ -488,6 +505,8 @@ export function ChatsPage() {
             compact={teacher}
             openRequest={composeRequest}
             onChip={(c) => void sendToClaude(c.question, 'ask', false, true)}
+            coachMode={teacher ? undefined : coachMode}
+            onCoachMode={teacher ? undefined : changeCoachMode}
           />
         </div>
       </div>

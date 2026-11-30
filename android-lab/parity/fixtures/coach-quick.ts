@@ -1,0 +1,115 @@
+/**
+ * Jev in the Coach (shared/coach/quick.ts + shared/instant-feedback/issues.ts; docs/CHAT.md "Instant read on ✏️ Check" +
+ * "⚡ Quick check (beta)"): the issue pills (thresholds, order, the meaning pill, the rubric fallback), Full mode's line
+ * while Claude checks, Quick check's main pill, the chain (hints on demand, the answer, the finish) and the request.
+ * Writes coach-quick.json; core CoachQuickParityTest asserts InstantIssues.kt + CoachQuick.kt match exactly.
+ */
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { instantRoute, type InstantSignals, type InstantResult } from '../../../shared/instant-feedback/instant';
+import {
+  INSTANT_ISSUES, INSTANT_ISSUE_LABEL, INSTANT_ISSUE_THRESHOLD, INSTANT_MAX_ISSUE_PILLS, MEANING_OFF_LABEL, MEANING_UNCLEAR_LABEL,
+  firedIssues, issuePills, parseIssueProbs, type InstantIssueProbs,
+} from '../../../shared/instant-feedback/issues';
+import {
+  coachCheckingLine, coachInstantRequest, emptyQuickChain, quickAddAttempt, quickAddHint, quickFinishLabel, quickFinished,
+  quickHelpLabel, quickIssuePills, quickMainPill, quickNextHelp, quickPassed, quickShowAnswer, parseCoachMode,
+  COACH_CLAUDE_CHECKING, COACH_LOOKS_NATURAL, COACH_MODE_LABEL, COACH_QUICK_CHECK_LABEL, COACH_QUICK_TITLE, QUICK_EXPLAIN_ANYWAY_LABEL,
+  QUICK_EXPLAIN_LABEL, QUICK_FAILED, QUICK_GO_FURTHER_LABEL, QUICK_HELP_FAILED, QUICK_HELP_OFFLINE, QUICK_HINT_LEVEL_NAME, QUICK_MEANING_PLACEHOLDER,
+  QUICK_NEXT_SENTENCE_LABEL, QUICK_OFFLINE, QUICK_PLACEHOLDER, QUICK_TRY_AGAIN_LABEL, QUICK_NATURAL, QUICK_NOT_YET,
+  type QuickChain,
+} from '../../../shared/coach/quick';
+
+const OUT = process.argv[2];
+if (!OUT) throw new Error('usage: coach-quick <out-dir>');
+mkdirSync(OUT, { recursive: true });
+
+const MEANINGS = ['yes', 'partly', 'no'] as const;
+const LEVELS = [1, 2, 3, 4] as const;
+const ERRORS = ['none', 'minor', 'serious'] as const;
+const P_BETTER = [0.05, 0.3, 0.6, 0.9];
+const ISSUE_MAPS: InstantIssueProbs[] = [
+  {},
+  { word_order: 0.69 },
+  { word_order: 0.7, aspect: 0.95 },
+  { wrong_word: 0.74, unnatural: 0.81, de: 0.7 },
+  { negation: 0.8, word_order: 0.8, measure_word: 0.9, question_form: 0.99 },
+  { missing_word: 0.76, extra_word: 0.76 },
+];
+
+const reads = [] as unknown[];
+for (const meaning of MEANINGS) for (const understandable of LEVELS) for (const natural of LEVELS) for (const errors of ERRORS) for (const p_better of P_BETTER) {
+  const signals: InstantSignals = { meaning, p_meaning_yes: meaning === 'yes' ? 0.9 : 0.2, understandable, natural, errors, p_better };
+  const result = instantRoute(signals);
+  reads.push({
+    signals,
+    passed: quickPassed(result),
+    main: quickMainPill(result),
+    checking: coachCheckingLine(result),
+    checkingDone: coachCheckingLine(result, { claudeDone: true }),
+    pills: ISSUE_MAPS.map((issues) => ({ issues, given: quickIssuePills(result, issues, true), plain: issuePills(result, issues, { meaningGiven: false }) })),
+  });
+}
+
+const fired = ISSUE_MAPS.map((issues) => ({ issues, fired: firedIssues(issues) }));
+const parsed = [
+  { word_order: 1.4, de: -1, bogus: 0.9, aspect: 'x', negation: 0.5 },
+  null,
+  [0.5],
+  { unnatural: 0.81 },
+].map((raw) => ({ raw, out: parseIssueProbs(raw) }));
+
+const requests = [
+  ['hello', {}],
+  [' 我去银行 ', {}],
+  ['我去银行', { spoken: true, meaning: ' I go to the bank ' }],
+  ['我去银行', { spoken: false, meaning: '' }],
+  ['我去银行', { meaning: 'x'.repeat(250) }],
+].map(([text, opts]) => ({ text, opts, out: coachInstantRequest(text as string, opts as { spoken?: boolean; meaning?: string }) }));
+
+// Chain scenarios: each op → the chain's state after it.
+const r = (s: Partial<InstantSignals>): InstantResult => instantRoute({ meaning: 'yes', p_meaning_yes: 0.95, understandable: 4, natural: 4, errors: 'none', p_better: 0.05, ...s });
+const CLEAN = r({});
+const OFF = r({ natural: 2, p_better: 0.85 });
+const MINOR = r({ understandable: 3, errors: 'minor', p_better: 0.4 });
+type Op = { op: 'attempt'; text: string; read: 'clean' | 'off' | 'minor' } | { op: 'hint'; level: 1 | 2 | 3; text: string } | { op: 'answer'; text: string; pinyin: string };
+const READS = { clean: CLEAN, off: OFF, minor: MINOR };
+const SCENARIOS: Op[][] = [
+  [{ op: 'attempt', text: '我吃了饭先', read: 'off' }, { op: 'hint', level: 1, text: 'Look at 先' }, { op: 'hint', level: 3, text: 'skip' },
+    { op: 'attempt', text: '我吃饭了先', read: 'minor' }, { op: 'hint', level: 2, text: '先 goes first' }, { op: 'hint', level: 3, text: '先吃饭' },
+    { op: 'answer', text: '  ', pinyin: '' }, { op: 'answer', text: '我先吃了饭。', pinyin: ' Wǒ xiān chī le fàn. ' }, { op: 'hint', level: 1, text: 'late' },
+    { op: 'attempt', text: '我先吃了饭', read: 'clean' }, { op: 'attempt', text: '你好', read: 'off' }],
+  [{ op: 'attempt', text: '我先吃饭', read: 'clean' }, { op: 'hint', level: 1, text: 'x' }, { op: 'answer', text: 'y', pinyin: '' }],
+  [{ op: 'hint', level: 1, text: 'nothing yet' }, { op: 'attempt', text: '我们吧', read: 'minor' }, { op: 'hint', level: 1, text: '  ' }, { op: 'hint', level: 1, text: 'h1' }],
+];
+const scenarios = SCENARIOS.map((ops) => {
+  let chain: QuickChain = emptyQuickChain();
+  const steps = ops.map((o) => {
+    if (o.op === 'attempt') chain = quickAddAttempt(chain, { text: o.text, result: READS[o.read], issues: null });
+    else if (o.op === 'hint') chain = quickAddHint(chain, o.level, o.text);
+    else chain = quickShowAnswer(chain, o.text, o.pinyin);
+    return {
+      ...o,
+      attempts: chain.attempts.map((a) => a.text),
+      hints: chain.hints,
+      answer: chain.answer,
+      finished: quickFinished(chain),
+      next: quickNextHelp(chain),
+      helpLabel: quickHelpLabel(chain),
+    };
+  });
+  return { steps };
+});
+
+writeFileSync(join(OUT, 'coach-quick.json'), JSON.stringify({
+  reads, fired, parsed, requests, scenarios,
+  finish: [0, 1, 2, 3, 10].map((n) => ({ n, label: quickFinishLabel(n) })),
+  modes: ['quick', 'full', 'x', null].map((v) => ({ v, mode: parseCoachMode(v) })),
+  issues: { ids: INSTANT_ISSUES, labels: INSTANT_ISSUE_LABEL, thresholds: INSTANT_ISSUE_THRESHOLD, max: INSTANT_MAX_ISSUE_PILLS, meaningOff: MEANING_OFF_LABEL, meaningUnclear: MEANING_UNCLEAR_LABEL },
+  copy: {
+    checking: COACH_CLAUDE_CHECKING, looksNatural: COACH_LOOKS_NATURAL, modeLabels: COACH_MODE_LABEL, quickCheck: COACH_QUICK_CHECK_LABEL, title: COACH_QUICK_TITLE,
+    natural: QUICK_NATURAL, notYet: QUICK_NOT_YET, explain: QUICK_EXPLAIN_LABEL, explainAnyway: QUICK_EXPLAIN_ANYWAY_LABEL, goFurther: QUICK_GO_FURTHER_LABEL,
+    next: QUICK_NEXT_SENTENCE_LABEL, tryAgain: QUICK_TRY_AGAIN_LABEL, offline: QUICK_OFFLINE, failed: QUICK_FAILED, helpFailed: QUICK_HELP_FAILED,
+    helpOffline: QUICK_HELP_OFFLINE, placeholder: QUICK_PLACEHOLDER, meaningPlaceholder: QUICK_MEANING_PLACEHOLDER, levelNames: QUICK_HINT_LEVEL_NAME,
+  },
+}));

@@ -30,13 +30,64 @@ and a poor **grader**, and this tooling is built on exactly that:
 
 Surfaces (the `surface` field): `read_sentence` (a word card's word used in a sentence of his own — the read card, and the
 English → 汉字 card when no example was picked), `sentence_making`, `translate` (also the English → 汉字 card's picked
-English example), `oral`. Each surface's context is the experiment's (translate) or written the same way.
+English example), `oral`, `coach_check` (a sentence of his own sent to the Coach — ✏️ Check and ⚡ Quick check; no task,
+`prompt_en` = the English he meant when given; also asks the issue-type questions, below). Each surface's context is the
+experiment's (translate) or written the same way.
 
 ### The E2E stand-in
 
 `fakeInstantSignals` (hermetic — no Jev call in E2E, whatever key is set): the answer contains 乱 → hard to follow +
 something off; starts with the target word (银行我去了) or contains 吗吗 → could be more natural; contains 吧 → unsure;
 anything else → clean.
+
+### The Coach (`coach_check`): instant read on ✏️ Check + ⚡ Quick check (beta)
+
+Full rules in docs/CHAT.md "Jev in the Coach". In short:
+
+- **✏️ Check** (Full mode): the app fires the read from the CLIENT the moment he taps, in parallel with starting
+  Claude's check; the pending check card shows it — flags + "Claude is checking…", or "✓ Looks natural · Claude is
+  checking…", or nothing when unsure (`coachCheckingLine`, shared/coach/quick.ts). Claude's result replaces the card;
+  the read is never stored as the analysis and never stands beside Claude's grade.
+- **⚡ Quick check** (an experimental mode): Jev only. "✓ Natural" or "Not quite yet" (amber; red for meaning off /
+  hard to follow) + the issue pills, 💡 Hint (Claude's three levels on demand: where → what kind → the fix → the answer)
+  · ↻ Try again. Here a clean read IS the final word — practice, where a wrong ✓ is cheap (the `allowFinal` rule).
+
+### Issue types (`coach_check` only)
+
+Jerome wanted the "Not quite yet" to say WHAT KIND of problem it is, at once. The same ONE Jev request asks one yes / no
+(noul) question per kind of mistake, the most useful first (`ISSUE_QUESTION_TEXT` / `issueQuestions` in
+`services/jev/rubric.ts`; ids, labels, thresholds and the pill rule in `shared/instant-feedback/issues.ts`, Lab
+`InstantIssues.kt`, parity-tested):
+
+| id | pill | threshold | asks |
+|---|---|---|---|
+| word_order | Word order? | 0.7 | a word / phrase in the wrong place (an adverb after the verb, time / place after the verb) |
+| wrong_word | Word choice? | 0.75 | a word that doesn't fit: near-synonyms (刚 / 刚才, 再 / 在), a collocation Chinese doesn't use |
+| missing_word | Something missing? | 0.75 | a verb, 是, 的, an object or a preposition left out (an optional 了 / 的 / subject is NOT missing) |
+| extra_word | Extra word? | 0.75 | 很 before 是, 是 before an adjective, a doubled word |
+| aspect | 了 / 过 / 着? | 0.7 | an aspect particle missing, extra or misplaced |
+| measure_word | Measure word? | 0.7 | a measure word missing or wrong |
+| de | 的 / 得 / 地? | 0.7 | the wrong one of 的 / 得 / 地 |
+| negation | 不 / 没? | 0.7 | 不 vs 没, or where the negation stands |
+| question_form | Question form? | 0.7 | 吗 with a question word / A不A, a doubled 吗 |
+| unnatural | Unnatural phrasing? | 0.8 | grammatical but not how a native speaker would say it |
+
+- **Meaning** is not a question of its own: the rubric's `meaning = no` (100 % "not right") → "Meaning off" when he gave
+  the English he meant, else "Doesn't quite make sense"; always the first pill.
+- **The rule** (`issuePills`): the meaning pill, then the questions over their threshold, most confident first (ties in
+  the table's order), at most 3; when none fired on a read that isn't fine, the rubric's own flags (Hard to follow ·
+  Something's off · Could be more natural). Only on a read that is NOT fine (`quickPassed` false).
+- **Tentative on purpose**: only the rubric's five questions were calibrated against Claude (parts 1–3); these weren't,
+  so every issue pill ends in "?" and the thresholds favour precision — a missed pill costs nothing (💡 Hint finds it), a
+  wrong one sends him hunting for a mistake he didn't make. The 💡 hint call is told the pills he saw, and may ignore a
+  wrong one.
+- **Sanity check** (part 4, `scripts/experiments/jev/issues.mjs` + `issues-run.mjs`, workflow `jev-experiment.yml`
+  mode `issues`): ~70 SYNTHETIC sentences written for it (5 per kind of mistake + 20 good ones; no learner data), the
+  production `coach_check` questions, precision / recall per type at thresholds 0.5–0.9 in the job summary.
+- Cost: 10 more questions in the same request (≈ 3× the input tokens of the five ≈ $0.0003 a read), only on `coach_check`;
+  cached with the read (`issues` in the stored JSON).
+- E2E stand-in `fakeInstantIssues`: 乱 → word order + something missing; 吗吗 → question form; 先 after 了 at the end
+  (我吃了饭先) → word order (and `fakeInstantSignals` makes that sentence "Could be more natural").
 
 ## Costs
 
@@ -236,7 +287,8 @@ pills stay, Claude reads them, and either can correct the other — by one docum
 | ✨ Show a fixed version · 🎤 Say the corrected version · Say the example | `SayItAgain` / `SayItAgainRow` | Device: `practiseSentence` against the fix | instant | No — deterministic against a known sentence. |
 | Lesson scramble, choice, match, judge, gap_choice, dictation, write_typed / handwriting | lesson-exercises / practice-exercises | Device (order, option, `diffHanzi`, stroke matcher); scramble alternatives → Claude | instant | No — closed answers; nothing for a rubric to add. |
 | Coach 🎤 Practise saying it, word recap Say it, clips speak scenes | `PractiseSentence` / `PractiseSentenceRow` | Device `practiseSentence` | instant | No — a known target sentence. |
-| Coach ✏️ Check my sentence | Claude thread | Claude (correction + critique) | 2–5 s | No — the learner asked Claude for the full answer; an instant chip would only precede it. |
+| Coach ✏️ Check my sentence | Claude thread | Claude (correction + critique) | 2–5 s | **Yes (Nov 2026)**: `coach_check` instant read in the pending card while Claude checks (flags / "✓ Looks natural · Claude is checking…"), replaced by Claude's card. Jerome asked for it. |
+| Coach ⚡ Quick check (beta) | `/coach/quick` | Jev only (+ Claude's 💡 hints / Explain on demand) | ~0.1–0.5 s | **Yes**: the experimental mode — the read IS the result (practice), with issue pills. |
 | Chat auto-check (✎ on my bubble) | `services/chat/auto-check.ts` | Claude in the background after a send | async | No — nobody waits for it. |
 | Ask Claude: the question's auto-check | `ask-claude.ts` | Claude, in the background | async | No — nobody waits. |
 | Reader 🎤 Read it aloud | `ReadAloud` / `ReadAloudViews` | Device per sentence | instant | No — a reading, deterministic. |

@@ -10,13 +10,14 @@
  */
 import { scrubSpokenTranscript, spokenCheckAnswer } from '@shared/cards/answer';
 import {
-  isInstantSurface, instantRoute, parseInstantResult, type InstantResult, type InstantSignals, type InstantSurface,
+  INSTANT_SURFACES, isInstantSurface, instantRoute, parseInstantResult, parseIssueProbs,
+  type InstantIssueProbs, type InstantResult, type InstantSignals, type InstantSurface,
 } from '@shared/instant-feedback';
 import { sentenceCheckAnswer, withoutPunctuation } from '@shared/lesson/sentenceCheck';
 import type { AnswerCheckInput } from '@shared/lesson/answerCheck';
 import type { Env } from '../types';
 import { askJev, jevDeps, type JevDeps } from './jev/client';
-import { readJevSignals, readSlip, rubricQuestions, withSlip } from './jev/rubric';
+import { readIssues, readJevSignals, readSlip, rubricQuestions, withSlip } from './jev/rubric';
 import { answerCheckUserTurn } from './answer-check';
 import { restoreSpokenWords, transcriptPinyinLine, wordWithPinyin } from './transcript-slips';
 
@@ -54,7 +55,7 @@ export function pickInstantInput(raw: unknown): { input: InstantInput } | { prob
   const b = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const L = INSTANT_LIMITS;
   const problems: string[] = [];
-  if (!isInstantSurface(b.surface)) problems.push('surface must be one of read_sentence, sentence_making, translate, oral');
+  if (!isInstantSurface(b.surface)) problems.push(`surface must be one of ${INSTANT_SURFACES.join(', ')}`);
   const answer = str(b.answer, L.answer);
   if (!answer) problems.push('answer is required');
   else if (!HAN.test(answer)) problems.push('answer has no Chinese');
@@ -121,6 +122,15 @@ function answerCheckInputOf(input: InstantInput): AnswerCheckInput {
 
 /** The STATE Jev judges: the same user turn Claude's check of that surface sees (the experiment's set-up). */
 export function instantState(input: InstantInput): string {
+  if (input.surface === 'coach_check') {
+    const spoken = input.input === 'spoken' || input.input === 'edited';
+    const sentence = sentenceCheckAnswer(input.answer, input.input);
+    return [
+      input.prompt_en ? `What the learner meant (English): ${input.prompt_en}` : null,
+      `The learner's sentence${spoken ? ' (SPOKEN — automatic speech-recognition transcript, punctuation removed)' : ''}: ${sentence}`,
+      transcriptPinyinLine(sentence, input.input) || null,
+    ].filter(Boolean).join('\n');
+  }
   if (input.surface === 'translate' || input.surface === 'oral') {
     const turn = answerCheckUserTurn(answerCheckInputOf(input));
     const py = transcriptPinyinLine(spokenCheckAnswer(input.answer, input.input), input.input);
@@ -156,6 +166,7 @@ async function sha256(text: string): Promise<string> {
  * E2E_TEST_MODE (and unit tests): a deterministic stand-in for Jev, keyed on the answer so specs can drive every route:
  * - contains 乱 → hard to follow + something off (understandable 1, errors serious);
  * - starts with the target word (银行我去了) or contains 吗吗 → could be more natural (natural 2, P(better) 0.85);
+ * - coach_check, 先 at the end after 了 (我吃了饭先) → could be more natural (a minor error);
  * - contains 吧 → unsure (P(better) 0.3);
  * - anything else → clean.
  */
@@ -169,12 +180,30 @@ export function fakeInstantSignals(input: InstantInput): InstantSignals {
   if (answer.includes('乱')) return { ...clean, meaning: 'partly', p_meaning_yes: 0.3, understandable: 1, natural: 1, errors: 'serious', p_better: 0.97 };
   const word = input.words?.[0];
   if ((word && answer.startsWith(word)) || answer.includes('吗吗')) return { ...clean, natural: 2, p_better: 0.85 };
+  // coach_check: 先 after the verb phrase (我吃了饭先) → "Not quite yet" with a word-order pill (fakeInstantIssues).
+  if (input.surface === 'coach_check' && /了.*先$/u.test(answer)) return { ...clean, understandable: 3, natural: 2, errors: 'minor', p_better: 0.9 };
   if (answer.includes('吧')) return { ...clean, natural: 3, p_better: 0.3 };
   return clean;
 }
 
+/**
+ * E2E_TEST_MODE: the issue-type answers for the stand-in (coach_check only): 乱 → word order + something missing;
+ * 吗吗 → question form; 先 after 了 (吃了饭先) → word order; anything else → none.
+ */
+export function fakeInstantIssues(input: InstantInput): InstantIssueProbs {
+  if (input.surface !== 'coach_check') return {};
+  const answer = withoutPunctuation(scrubSpokenTranscript(input.answer));
+  const out: InstantIssueProbs = {};
+  if (answer.includes('乱')) Object.assign(out, { word_order: 0.92, missing_word: 0.81 });
+  if (answer.includes('吗吗')) out.question_form = 0.95;
+  if (/了.*先$/u.test(answer)) out.word_order = 0.9;
+  return out;
+}
+
 export interface InstantOutcome {
   result: InstantResult | null;
+  /** coach_check: P(yes) per issue-type question (shared/instant-feedback/issues.ts); absent elsewhere. */
+  issues?: InstantIssueProbs;
   cached: boolean;
   ms: number;
   /** Why there is no result: no key on this server, or Jev failed / timed out. */
@@ -189,7 +218,8 @@ export async function instantFeedback(env: Pick<Env, 'DB' | 'E2E_TEST_MODE' | 'T
   const started = Date.now();
   const input = restoreInstantInput(raw);
   if (env.E2E_TEST_MODE === 'true') {
-    return { result: instantRoute(fakeInstantSignals(input)), cached: false, ms: Date.now() - started };
+    const issues = input.surface === 'coach_check' ? { issues: fakeInstantIssues(input) } : {};
+    return { result: instantRoute(fakeInstantSignals(input)), ...issues, cached: false, ms: Date.now() - started };
   }
   const jev = deps.jev === undefined ? jevDeps(env) : deps.jev;
   const db = env.DB;
@@ -198,8 +228,9 @@ export async function instantFeedback(env: Pick<Env, 'DB' | 'E2E_TEST_MODE' | 'T
     try {
       const row = await db.prepare('SELECT check_json FROM lesson_answer_checks WHERE hash = ? AND version = ?')
         .bind(hash, INSTANT_FEEDBACK_VERSION).first<{ check_json: string }>();
-      const hit = row ? parseInstantResult(JSON.parse(row.check_json)) : null;
-      if (hit) return { result: hit, cached: true, ms: Date.now() - started };
+      const stored = row ? JSON.parse(row.check_json) as { issues?: unknown } : null;
+      const hit = stored ? parseInstantResult(stored) : null;
+      if (hit) return { result: hit, ...(stored?.issues ? { issues: parseIssueProbs(stored.issues) } : {}), cached: true, ms: Date.now() - started };
     } catch (error) {
       console.warn('[instant] cache read failed:', error instanceof Error ? error.message : error);
     }
@@ -214,14 +245,15 @@ export async function instantFeedback(env: Pick<Env, 'DB' | 'E2E_TEST_MODE' | 'T
   const signals = read ? withSlip(read, slip) : null;
   if (!signals) return { result: null, cached: false, ms: Date.now() - started, reason: 'failed' };
   const result = instantRoute(signals);
+  const issues = input.surface === 'coach_check' && answer ? readIssues(answer.answers) : null;
   if (db) {
     try {
       await db.prepare(
         'INSERT OR REPLACE INTO lesson_answer_checks (hash, version, exercise_type, verdict, check_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      ).bind(hash, INSTANT_FEEDBACK_VERSION, `instant:${input.surface}`, result.route, JSON.stringify(slip == null ? { signals } : { signals, slip }), new Date().toISOString()).run();
+      ).bind(hash, INSTANT_FEEDBACK_VERSION, `instant:${input.surface}`, result.route, JSON.stringify({ signals, ...(slip == null ? {} : { slip }), ...(issues ? { issues } : {}) }), new Date().toISOString()).run();
     } catch (error) {
       console.warn('[instant] cache write failed:', error instanceof Error ? error.message : error);
     }
   }
-  return { result, cached: false, ms: Date.now() - started };
+  return { result, ...(issues ? { issues } : {}), cached: false, ms: Date.now() - started };
 }

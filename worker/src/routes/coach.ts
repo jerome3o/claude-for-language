@@ -33,7 +33,11 @@
  *          from this chat": the tapped / said-wrong words first; nothing saved (the app adds the kept
  *          ones with POST /decks/:id/notes/batch)
  *
- * docs/CHAT.md "Chat ↔ Coach".
+ *   POST   /coach/quick-help { text, meaning?, pills?, input? } → { help: { explanation, hints[3], corrected,
+ *          corrected_pinyin, ok }, cached } — ⚡ Quick check's on-demand help for one attempt (services/coach-quick-help.ts;
+ *          Haiku, cached for everyone); 400 problems · 503 retryable (busy / no key) · 502 declined
+ *
+ * docs/CHAT.md "Chat ↔ Coach", "⚡ Quick check (beta)".
  */
 import { outcomeForUpload } from '../services/lesson-revision';
 import { Hono } from 'hono';
@@ -47,6 +51,7 @@ import { parseClientBriefExplanation, toCoachBreakdown } from '../services/sente
 import { checkBriefExplanationPinyin } from '../services/sentence-pinyin';
 import { pinyinSources } from '../services/pinyin-check';
 import { StructuredCallError } from '../services/structured-call';
+import { pickQuickHelpInput, quickHelp } from '../services/coach-quick-help';
 import { trackServer } from '../services/analytics/server-events';
 import { askConversationTitle, conversationKind, COACH_ASK_ACTION, COACH_ASK_MAX_CHARS } from '@shared/coach/askChat';
 import { parseAskLanguage, turnLanguage } from '@shared/study/askClaude';
@@ -463,5 +468,22 @@ function publicCoachMessage(m: CoachMessage): CoachMessage {
   return { ...rest, status: m.status ?? null, error: m.error ?? null };
 }
 
+
+coach.post('/coach/quick-help', async (c) => {
+  const picked = pickQuickHelpInput(await c.req.json().catch(() => ({})));
+  if ('problems' in picked) return c.json({ error: picked.problems.join('; '), problems: picked.problems }, 400);
+  const fake = c.env.E2E_TEST_MODE === 'true';
+  if (!fake && !c.env.ANTHROPIC_API_KEY) return c.json({ error: 'Claude isn’t set up on this server.', retryable: false }, 503);
+  const started = Date.now();
+  try {
+    const { help, cached } = await quickHelp(c.env.DB, picked.input, { apiKey: c.env.ANTHROPIC_API_KEY ?? 'e2e', fake, pinyin: pinyinSources(c.env) });
+    void trackServer('server.coach_quick_help', { cached, ok: help.ok, pills: picked.input.pills?.length ?? 0, ms: Date.now() - started }).catch(() => undefined);
+    return c.json({ help, cached });
+  } catch (error) {
+    console.error('[coach] quick help failed:', error instanceof Error ? error.message : error);
+    const retryable = !(error instanceof StructuredCallError) || error.retryable;
+    return c.json({ error: retryable ? 'Claude is busy right now — try again in a moment.' : 'Claude couldn’t help with this one.', retryable }, retryable ? 503 : 502);
+  }
+});
 
 export default coach;

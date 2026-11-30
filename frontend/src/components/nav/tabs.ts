@@ -90,6 +90,7 @@ const IMMERSIVE = [
   /^\/decks\/[^/]+\/try\/?$/,
   /^\/lessons\/[^/]+\/(edit|print|play)\/?$/,
   /^\/coach\/[^/]+\/lesson\/[^/]+\/?$/,
+  /^\/coach\/quick\/?$/,
   /^\/connections\/[^/]+\/chat(\/|$)/,
   /^\/connections\/[^/]+\/claude\/[^/]+\/?$/,
   /^\/join\//,

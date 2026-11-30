@@ -3,6 +3,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.chats
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,6 +69,8 @@ private fun ChatsRoute(nav: LabNav, entry: NavBackStackEntry) {
         vm.refresh()
         onPauseOrDispose { }
     }
+    // The Coach's mode (docs/CHAT.md "⚡ Quick check (beta)"), per device.
+    var coachMode by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(nav.app.prefs.coachMode) }
     ChatsScreen(
         ui,
         ChatsActions(
@@ -86,8 +89,24 @@ private fun ChatsRoute(nav: LabNav, entry: NavBackStackEntry) {
             onRetry = vm::refresh,
             compose = ChatsComposeActions(
                 onDraft = vm::setDraft,
-                onSendToClaude = { text, intent, spoken -> vm.sendToClaude(text, intent, spoken) { id -> nav.open(Routes.claudeThread(id) + "?source=chats") } },
+                onSendToClaude = { text, intent, spoken ->
+                    if (intent == "check" && coachMode == "quick" && !ui.teacher) {
+                        // ⚡ Quick check: Jev only, on its own screen.
+                        vm.setDraft("")
+                        nav.open("/coach/quick?text=${android.net.Uri.encode(text.trim())}" + if (spoken) "&spoken=1" else "")
+                    } else {
+                        // ✏️ Check: Jev's instant read starts now, beside Claude's check.
+                        if (intent == "check") dev.jeromeswannack.chineselearning.lab.data.api.CoachInstant.prefetch(nav.app, text, spoken)
+                        vm.sendToClaude(text, intent, spoken) { id -> nav.open(Routes.claudeThread(id) + "?source=chats") }
+                    }
+                },
                 onChip = { chip -> vm.sendToClaude(chip.question, "ask", false, chip = true) { id -> nav.open(Routes.claudeThread(id) + "?source=chats") } },
+                coachMode = if (ui.teacher) null else coachMode,
+                onCoachMode = if (ui.teacher) null else { m ->
+                    coachMode = m
+                    nav.app.prefs.coachMode = m
+                    nav.app.analytics.track("coach.mode", mapOf("mode" to m))
+                },
             ),
         ),
     )

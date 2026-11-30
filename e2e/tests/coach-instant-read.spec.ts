@@ -1,0 +1,181 @@
+import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test';
+
+/**
+ * Jev in the Coach (docs/CHAT.md "Instant read on ✏️ Check" + "⚡ Quick check (beta)"). E2E_TEST_MODE's stand-ins
+ * (worker services/instant-feedback.ts `fakeInstantSignals` / `fakeInstantIssues`, services/coach-quick-help.ts
+ * `fakeQuickHelp`): on surface coach_check, 先 at the end after 了 (我吃了饭先) → "Could be more natural" + a word-order
+ * issue; 我先吃了饭 → clean.
+ *
+ * - ✏️ Check (Full mode): while Claude's check is pending (held here so the wait can be seen), the pending card shows
+ *   the instant read — flagged chips + "Claude is checking…", or "✓ Looks natural · Claude is checking…" — and once
+ *   Claude's check lands the line is gone, Claude's card in its place.
+ * - ⚡ Quick check: the mode switch on the Chats box → ✏️ Check becomes ⚡ Quick check → Not quite yet + Word order? +
+ *   💡 Hint / ↻ Try again → 💡 reveals hint 1 → try again (still off, the hint stays) → try again right → "✓ Natural —
+ *   on try 3" → Next sentence. Offline: "Quick check needs a connection", the text kept.
+ */
+
+const API = process.env.E2E_API_URL || 'http://localhost:8787';
+const OFF = '我吃了饭先';
+const STILL_OFF = '我吃饭了先';
+const RIGHT = '我先吃了饭';
+
+interface SeededUser { id: string; token: string }
+
+async function seedUser(request: APIRequestContext, tag: string): Promise<SeededUser> {
+  const email = `coach-instant-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const res = await request.post(`${API}/api/test/auth`, { data: { email, name: 'Jerome' } });
+  expect(res.ok()).toBeTruthy();
+  const r = (await res.json()) as { user: { id: string }; session_token: string };
+  return { id: r.user.id, token: r.session_token };
+}
+
+async function openAs(browser: Browser, user: SeededUser, path: string): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  await page.goto(`${path}${path.includes('?') ? '&' : '?'}session_token=${user.token}`);
+  return page;
+}
+
+async function shoot(page: Page, name: string) {
+  if (!process.env.SHOOT) return;
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `../docs/pr-screenshots/coach-instant-read/${name}.png` });
+}
+
+/**
+ * Hold Claude's check: every thread read answers with the analysis still pending (and no cursor, so the read after
+ * the release fetches it). Returns the release.
+ */
+async function holdClaude(page: Page): Promise<() => void> {
+  let hold = true;
+  await page.route(/\/api\/claude\/threads\/[^/?]+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET' || !hold) return route.fallback();
+    const res = await route.fetch();
+    const body = await res.json() as { messages?: Array<Record<string, unknown>>; server_time?: string };
+    for (const m of body.messages ?? []) {
+      if (m.role === 'assistant' && m.content_type === 'analysis') {
+        m.status = 'pending';
+        m.content = '';
+      }
+    }
+    delete body.server_time;
+    await route.fulfill({ response: res, json: body });
+  });
+  return () => { hold = false; };
+}
+
+async function typeInBox(page: Page, sentence: string) {
+  const text = page.getByTestId('claude-chat-voice-text');
+  const type = page.getByTestId('claude-chat-voice-type');
+  await expect(text.or(type).first()).toBeVisible({ timeout: 15_000 });
+  if (!(await text.isVisible())) {
+    await expect(text).toBeVisible({ timeout: 3000 }).catch(() => type.click());
+  }
+  await text.fill(sentence);
+}
+
+async function fullCheck(page: Page, sentence: string) {
+  await expect(page).toHaveURL(/\/chats(\?.*)?$/);
+  await typeInBox(page, sentence);
+  await expect(page.getByTestId('claude-composer-check')).toHaveText('✏️ Check');
+  await page.getByTestId('claude-composer-check').click();
+  await expect(page).toHaveURL(/\/chats\/claude\/(?!new)[^/?]+/, { timeout: 15_000 });
+}
+
+test('✏️ Check: the instant read shows while Claude checks, then Claude\'s card replaces it', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const user = await seedUser(request, 'full');
+  const page = await openAs(browser, user, '/coach');
+  const release = await holdClaude(page);
+
+  // Flagged: the flags at once, "Claude is checking…".
+  await fullCheck(page, OFF);
+  const line = page.getByTestId('coach-instant-line');
+  await expect(line).toBeVisible({ timeout: 10_000 });
+  await expect(line).toHaveAttribute('data-kind', 'flagged');
+  await expect(page.getByTestId('coach-instant-chip-more_natural')).toContainText('Could be more natural');
+  await expect(line).toContainText('Claude is checking…');
+  await expect(page.getByTestId('coach-reply-pending')).toBeVisible();
+  await shoot(page, 'web-01-check-flagged-instant');
+
+  release();
+  await page.reload();
+  // Claude's check (the E2E coach: "Looks good!") — the grade of record, with no instant chip beside it.
+  await expect(page.getByText('(E2E) Looks fine.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('coach-instant-line')).toHaveCount(0);
+  await expect(page.getByTestId('coach-reply-pending')).toHaveCount(0);
+  await shoot(page, 'web-03-after-claude');
+
+  // Clean: "✓ Looks natural · Claude is checking…".
+  const page2 = await openAs(browser, user, '/coach');
+  await holdClaude(page2);
+  await fullCheck(page2, RIGHT);
+  const clean = page2.getByTestId('coach-instant-line');
+  await expect(clean).toHaveAttribute('data-kind', 'clean', { timeout: 10_000 });
+  await expect(clean).toHaveText('✓Looks natural · Claude is checking…');
+  await shoot(page2, 'web-02-check-clean-instant');
+});
+
+test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural on try 3', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const user = await seedUser(request, 'quick');
+  const page = await openAs(browser, user, '/coach');
+  await expect(page).toHaveURL(/\/chats(\?.*)?$/);
+
+  // The mode switch (Full by default) → ⚡ Quick; ✏️ Check becomes ⚡ Quick check.
+  await expect(page.getByTestId('coach-mode-full')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('coach-mode-quick').click();
+  await expect(page.getByTestId('coach-mode-quick')).toHaveAttribute('aria-checked', 'true');
+  await typeInBox(page, OFF);
+  await expect(page.getByTestId('claude-composer-check')).toHaveText('⚡ Quick check');
+  await shoot(page, 'web-04-mode-switch');
+  await page.getByTestId('claude-composer-check').click();
+  await expect(page).toHaveURL(/\/coach\/quick/);
+
+  // Try 1: Not quite yet + the issue pill, 💡 Hint · ↻ Try again.
+  const card = page.getByTestId('coach-quick-result');
+  await expect(card).toHaveAttribute('data-tone', 'amber', { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-main-pill')).toContainText('Not quite yet');
+  await expect(page.getByTestId('coach-quick-issue-word_order')).toHaveText('Word order?');
+  await expect(page.getByTestId('coach-quick-hint-btn')).toHaveText('💡 Hint');
+  await expect(page.getByTestId('coach-quick-retry')).toHaveText('↻ Try again');
+  await shoot(page, 'web-05-quick-not-yet');
+
+  // 💡 → hint 1 (where).
+  await page.getByTestId('coach-quick-hint-btn').click();
+  await expect(page.getByTestId('coach-quick-hint-1')).toContainText('Look at where 先 is.');
+  await expect(page.getByTestId('coach-quick-hint-btn')).toHaveText('💡 Another hint');
+
+  // Try 2: still off; the hint stays.
+  await page.getByTestId('coach-quick-retry').click();
+  await page.getByTestId('coach-quick-voice-type').click();
+  await page.getByTestId('coach-quick-voice-text').fill(STILL_OFF);
+  await page.getByTestId('coach-quick-voice-submit').click();
+  await expect(page.getByTestId('coach-quick-sentence')).toHaveText(STILL_OFF, { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-hint-1')).toBeVisible();
+  await page.getByTestId('coach-quick-hint-btn').click();
+  await expect(page.getByTestId('coach-quick-hint-2')).toContainText('先 is an adverb');
+  await shoot(page, 'web-06-quick-hint');
+
+  // Try 3: right.
+  await page.getByTestId('coach-quick-retry').click();
+  await page.getByTestId('coach-quick-voice-text').or(page.getByTestId('coach-quick-voice-type')).first().waitFor();
+  if (await page.getByTestId('coach-quick-voice-type').isVisible()) await page.getByTestId('coach-quick-voice-type').click();
+  await page.getByTestId('coach-quick-voice-text').fill(RIGHT);
+  await page.getByTestId('coach-quick-voice-submit').click();
+  await expect(page.getByTestId('coach-quick-finish')).toContainText('✓ Natural — on try 3', { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-result')).toHaveAttribute('data-tone', 'good');
+  await expect(page.getByTestId('coach-quick-next')).toBeVisible();
+  await shoot(page, 'web-07-quick-natural');
+
+  // Next sentence; offline keeps the text.
+  await page.getByTestId('coach-quick-next').click();
+  await expect(page.getByTestId('coach-quick-intro')).toBeVisible();
+  if (await page.getByTestId('coach-quick-voice-type').isVisible()) await page.getByTestId('coach-quick-voice-type').click();
+  await page.getByTestId('coach-quick-voice-text').fill(OFF);
+  await page.context().setOffline(true);
+  await page.getByTestId('coach-quick-voice-submit').click();
+  await expect(page.getByTestId('coach-quick-error')).toContainText('Quick check needs a connection');
+  await expect(page.getByTestId('coach-quick-voice-text')).toHaveValue(OFF);
+  await page.context().setOffline(false);
+});

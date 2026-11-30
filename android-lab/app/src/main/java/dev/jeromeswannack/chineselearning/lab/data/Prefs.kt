@@ -97,6 +97,21 @@ class Prefs(context: Context) {
      * "Ask Claude answers in" (core AskClaude): 'zh' (the default) | 'en' — the account's choice
      * from /api/auth/me, or what was picked on this device since.
      */
+    /** The Coach's mode (docs/CHAT.md "⚡ Quick check (beta)"): full | quick, per device. */
+    var coachMode: String
+        get() = dev.jeromeswannack.chineselearning.lab.core.CoachQuick.parseMode(sp.getString("coach_mode", null))
+        set(v) = sp.edit().putString("coach_mode", v).apply()
+
+    /** ⚡ Quick check's current chain (JSON of core CoachQuick.Chain) — kept on this device only. */
+    var coachQuickChain: String?
+        get() = sp.getString("coach_quick_chain", null)
+        set(v) = sp.edit().putString("coach_quick_chain", v).apply()
+
+    /** ⚡ Quick check's "What you meant (English)". */
+    var coachQuickMeaning: String
+        get() = sp.getString("coach_quick_meaning", null) ?: ""
+        set(v) = sp.edit().putString("coach_quick_meaning", v).apply()
+
     var askClaudeLanguage: String
         get() = dev.jeromeswannack.chineselearning.lab.core.AskClaude.effectiveLanguage(sp.getString("ask_claude_language", null))
         set(v) = sp.edit().putString("ask_claude_language", v).apply()

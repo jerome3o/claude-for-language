@@ -14,10 +14,10 @@ on:
         description: 'Comma-separated: jev, jev_prod, jev_rubric, jev_rubric_one, haiku_word, haiku_rubric, gemini_word, claude_again'
         default: 'jev,jev_rubric,jev_rubric_one,haiku_word,haiku_rubric,gemini_word'
       mode:
-        description: 'answers = parts 1–2 (every checked answer); sentence = part 3 (sentence_making: the lesson grade vs the Coach vs Jev)'
+        description: 'answers = parts 1–2 (every checked answer); sentence = part 3 (sentence_making: the lesson grade vs the Coach vs Jev); issues = part 4 (the Coach''s issue-type questions on SYNTHETIC sentences — no learner data)'
         default: 'answers'
         type: choice
-        options: [answers, sentence]
+        options: [answers, sentence, issues]
       graders:
         description: 'mode sentence: comma-separated lesson, coach_ctx, coach_plain, jev'
         default: 'lesson,coach_ctx,coach_plain,jev'
@@ -50,7 +50,7 @@ jobs:
         run: npm ci
 
       - name: Unit tests (label mapping, extraction, aggregates, the rubric)
-        run: node --test scripts/experiments/jev/lib.test.mjs scripts/experiments/jev/rubric.test.mjs scripts/experiments/jev/sentence.test.mjs
+        run: node --test scripts/experiments/jev/lib.test.mjs scripts/experiments/jev/rubric.test.mjs scripts/experiments/jev/sentence.test.mjs scripts/experiments/jev/issues.test.mjs
 
       - name: Bundle the production prompts
         run: npx esbuild scripts/experiments/jev/prompts.ts --bundle --platform=node --format=esm --outfile=scripts/.cache/jev-prompts.mjs --log-level=warning --alias:@shared=./shared --loader:.txt=text
@@ -66,6 +66,12 @@ jobs:
           MAX_EXAMPLES: ${{ inputs.max_examples }}
           PROVIDERS: ${{ inputs.providers }}
         run: node scripts/experiments/jev/run.mjs
+
+      - name: Run part 4 (issue-type questions, synthetic sentences)
+        if: inputs.mode == 'issues'
+        env:
+          TYPESAFE_AI_KEY: ${{ secrets.TYPESAFE_AI_KEY }}
+        run: node scripts/experiments/jev/issues-run.mjs
 
       - name: Run part 3 (sentence_making)
         if: inputs.mode == 'sentence'

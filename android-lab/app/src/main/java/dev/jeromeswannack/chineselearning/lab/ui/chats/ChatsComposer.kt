@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -68,6 +69,12 @@ class ChatsComposeActions(
     val onSendToClaude: (String, String, Boolean) -> Unit = { _, _, _ -> },
     /** A suggestion chip (learners only): its question as a new thread. Null = no chips. */
     val onChip: ((ClaudeChats.Chip) -> Unit)? = null,
+    /**
+     * The Coach's mode (learners only; docs/CHAT.md "⚡ Quick check (beta)"): full | quick — in Quick ✏️ Check says
+     * "⚡ Quick check" (Jev only). Null = no switch.
+     */
+    val coachMode: String? = null,
+    val onCoachMode: ((String) -> Unit)? = null,
 )
 
 object ChatsComposeTags {
@@ -120,10 +127,17 @@ fun ChatsComposer(ui: ChatsUi, actions: ChatsComposeActions, compact: Boolean, v
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val chips = if (actions.onChip != null) ChatsCompose.chips(ui.language, compact) else emptyList()
-        if (chips.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag(ChatsComposeTags.CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (c in chips) ComposerChip(c.label, ChatsComposeTags.chip(c.id), !ui.sending) { actions.onChip?.invoke(c) }
+        val modeSwitch = !compact && actions.coachMode != null && actions.onCoachMode != null
+        if (chips.isNotEmpty() || modeSwitch) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (chips.isNotEmpty()) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).testTag(ChatsComposeTags.CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (c in chips) ComposerChip(c.label, ChatsComposeTags.chip(c.id), !ui.sending) { actions.onChip?.invoke(c) }
+                } else Spacer(Modifier.weight(1f))
+                if (modeSwitch) dev.jeromeswannack.chineselearning.lab.ui.coach.CoachModeSwitch(actions.coachMode!!, actions.onCoachMode!!)
             }
+        }
+        val intentLabel: (String) -> String = { intent ->
+            if (intent == "check" && actions.coachMode == "quick" && !compact) dev.jeromeswannack.chineselearning.lab.core.CoachQuick.QUICK_CHECK_LABEL else ClaudeChats.INTENT_LABELS.getValue(intent)
         }
         VoiceTextFieldContent(
             ui = voiceUi,
@@ -137,13 +151,13 @@ fun ChatsComposer(ui: ChatsUi, actions: ChatsComposeActions, compact: Boolean, v
             enabled = !ui.sending,
             compact = true,
             submitRowExtra = if (typing && others.isNotEmpty()) {
-                { for (intent in others) IntentButton(ClaudeChats.INTENT_LABELS.getValue(intent), composer.enabled && !ui.sending, ChatsComposeTags.intent(intent), Modifier) { send(intent) } }
+                { for (intent in others) IntentButton(intentLabel(intent), composer.enabled && !ui.sending, ChatsComposeTags.intent(intent), Modifier) { send(intent) } }
             } else null,
         )
         if (!typing && others.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().testTag(ChatsComposeTags.INTENTS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (intent in others) {
-                    IntentButton(ClaudeChats.INTENT_LABELS.getValue(intent), composer.enabled && !ui.sending, ChatsComposeTags.intent(intent), Modifier.weight(1f)) { send(intent) }
+                    IntentButton(intentLabel(intent), composer.enabled && !ui.sending, ChatsComposeTags.intent(intent), Modifier.weight(1f)) { send(intent) }
                 }
             }
         }
