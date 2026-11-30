@@ -67,7 +67,8 @@ class YouSaidCoachUiTest : LabScreenshotTest() {
 
     @Test fun aSpokenAnswerSaidInASentenceOpensInTheCoach() {
         val spoken = SpokenUi(result = SpokenResult(sentence, submit = true, seq = 1))
-        compose.setContent { LabTheme { StudyScreen(ui(CardTypes.MEANING_TO_HANZI, spoken = spoken, start = CardStartState()), playingKey = null, actions = actions, autoplay = false) } }
+        // A listening card: on meaning → hanzi a sentence with the word is "✓ Used in a sentence", its Coach on the instant line (ProductionSentenceScreenshots).
+        compose.setContent { LabTheme { StudyScreen(ui(CardTypes.AUDIO_TO_HANZI, spoken = spoken, start = CardStartState()), playingKey = null, actions = actions, autoplay = false) } }
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithTag(YOU_SAID_COACH_TAG, useUnmergedTree = true).performClick()
         assertEquals(listOf(sentence to "spoken"), opened)
@@ -76,7 +77,7 @@ class YouSaidCoachUiTest : LabScreenshotTest() {
     @Test fun aSpokenAnswerComesBackFromTheCoachStillSpoken() {
         // Back from the coach the card starts from what it reported (StudyViewModel.onCardSpoken).
         val start = CardStartState(flipped = true, answer = sentence, spokenText = sentence, spokenReviewed = true)
-        compose.setContent { LabTheme { StudyScreen(ui(CardTypes.MEANING_TO_HANZI, start = start), playingKey = null, actions = actions, autoplay = false) } }
+        compose.setContent { LabTheme { StudyScreen(ui(CardTypes.AUDIO_TO_HANZI, start = start), playingKey = null, actions = actions, autoplay = false) } }
         compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithTag("$SPOKEN_RESULT_TAG-contains", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(1, count(SAY_AGAIN_TAG))
