@@ -21,7 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
  *   here: they are live media.
  *
  * Exempt by design (never registered): the audio lesson / podcast players (continuous listening), the
- * music beds (lesson music, clips' music), call chimes and audio, sound effects.
+ * music beds (lesson music, clips' music), call chimes and audio, sound effects. The podcast episode
+ * watches [micOpen] instead: its own 🎤 Say it pauses it, and it won't start while [mayPlay] is false.
  *
  * Members are held weakly: a player that is never released can't leak through the bus.
  */

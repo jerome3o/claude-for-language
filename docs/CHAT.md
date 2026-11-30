@@ -846,8 +846,8 @@ character / word graph … When there's the big text at the top, I want to pract
   (the sentence-bump picker, `shared/decks/sentence-bumps.ts`, deleted with its Lab port), "➕ Add new words (N)" and
   "🃏 Card for this sentence" — and Explain's "+ Add whole sentence as card" in the coach (the chat's Explain sheet keeps
   it). Claude still makes cards / bumps / lessons through its chat tools when asked. Analytics `coach.quick_action`,
-  `coach.add_new_words`, `coach.sentence_card` are now old paths. (`shared/coach/newWords.ts` + the Lab's
-  `CoachNewWordsSheet` stay: the Lab's podcast episodes use them.)
+  `coach.add_new_words`, `coach.sentence_card` are now old paths. (`shared/coach/newWords.ts` and its
+  parity-tested Lab port stay; the Lab's `CoachNewWordsSheet` was removed in Dec 2026 with the podcast episodes' "➕ Words".)
 - **"🎯 Mini lesson on this mistake"** moved from the chip row onto the check's own card (a full-width button under the
   critique, `coach-mistake-lesson`); same rules as below.
 - **The follow-up composer's 🎤 says "🎤 Respond"** (`COACH_RESPOND_LABEL`; `sayLabel` on the web's `VoiceTextInputView`,

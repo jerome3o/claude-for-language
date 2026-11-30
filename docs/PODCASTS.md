@@ -2,10 +2,11 @@
 
 Listen to real Chinese podcasts a sentence at a time. Subscribe to a podcast by its RSS feed,
 browse its episodes, tap **✨ Transcribe** on one, and the episode comes back cut into segments
-of about 3–15 seconds — each with its Chinese, pinyin and English. Listen first, then check
-yourself: ▶ plays one segment and stops; a tap on the segment uncovers the Chinese, then the
-pinyin, then the English. Words go to your decks in two taps, and a stretch of an episode can
-become a mini lesson.
+of about 3–15 seconds — each with its Chinese, pinyin and English. The episode plays straight
+through and the transcript follows it like a lyrics view; ▶ on a segment plays from there. Listen
+first, then check yourself: a tap on the segment uncovers the Chinese, then the pinyin, then the
+English, and 🎤 practises saying it. Words go to your decks from the word chips (the language
+explorer), and a stretch of an episode can become a mini lesson.
 
 **Lab app only for now** (More → Practice → 🎙 Podcasts). The web app has no podcast screens
 yet — `android-lab/PARITY.md` row "Podcasts". The API below is shared, so a web version only
@@ -22,25 +23,57 @@ feed", `routes/podcast.ts`), which publishes a learner's own audio lessons as RS
 - **/podcasts/feed?url=** — the podcast's cover, Subscribe / ✓ Subscribed, and every episode with
   its date, length and size; **✨ Transcribe** (or 🎧 Listen once it is), a progress bar while it is
   being made. Episodes over 150 minutes can't be transcribed.
-- **/podcasts/episodes/:id** — the segment player (immersive):
-  - each segment card: number, time, speaker (when the transcript has several), ▶ (just that
-    segment, then silence to think), and the body that a tap uncovers step by step: covered →
-    Chinese (word chips from the on-device segmenter → the language explorer, with + Add as card /
-    ⚡ Study it today) → + pinyin (per word) → + English ("Translation coming…" while translating);
-    a tap on a fully open one covers it again;
-  - the current segment has **↻ Again** and **➕ Words (N)** — the Coach's new-words picker
-    (`CoachNewWordsSheet`): the segment's words that are in none of his decks, nothing ticked,
-    meanings filled in (gloss-words), saved with enrich-words + one batch call (`skip_existing`, a
-    word already in a deck offers ⚡ Study it today);
-  - the bar: a timeline (tap / drag = go to the segment there), ⏮ ↻ ▶/⏸ ⏭, **🐢 0.75×** (pitch
-    kept), **▶▶ Keep playing** (no stop after each segment; the list follows the audio), and
-    **👁** — what untapped segments show (Listen first / Chinese / + pinyin / Everything);
+- **/podcasts/episodes/:id** — the player (immersive). **The episode plays straight through**
+  (Jerome, Dec 2026: "I don't like the way that it cuts up and stops playing … the chopping and
+  deciding when to cut the audio isn't quite right"; before, ▶ played one segment and stopped, with
+  "▶▶ Keep playing" as an option):
+  - **Follow along.** The segment playing is the CURRENT one — orange border, "● Now playing" in
+    its header (even while it is still covered) — picked by `Podcasts.followIndex` (core: binary
+    search over the start times, 150 ms ahead; in a gap between two segments the previous one stays
+    current, where two overlap the later one takes over at its start — only starts decide, so the
+    highlight never flickers back). The list scrolls to keep it near the top third. **Scroll by hand
+    and following pauses** (`Podcasts.Follow`): "↓ Back to now" (↑ when it is above) brings it back,
+    and so does playing from a segment, pressing play, or playback reaching a segment that is on
+    screen again — the usual lyrics-view behaviour.
+  - **Each segment card**: number, time, speaker (when the transcript has several), then two round
+    buttons in the top-right corner: **🎤** (once the Chinese shows) and **▶ = play FROM here** —
+    seek to the segment's start minus 150 ms (`Podcasts.playFrom`) and play on; on the segment
+    playing it is ⏸. **The whole card is the reveal target** (Jerome: the hit box was "really
+    hard"): the header row, the gaps, the English, the open space at the bottom (cards are ≥ 128 dp
+    with 22 dp of open space under the text) — everything except ▶, 🎤 and the word chips, which take
+    their own taps first (a tap between chips reveals). Covered → Chinese (word chips from the
+    on-device segmenter → the language explorer, with + Add as card / ⚡ Study it today) → + pinyin
+    (per word) → + English ("Translation coming…" while translating); a tap on a fully open one
+    covers it again. A tap never changes playback.
+  - **🎤 Say it** (`ui/podcasts/SegmentPractise.kt`): the Coach's "Practise saying it" mechanics
+    (core `CoachPractise.practise`: the transcript tidied, `checkSpoken`, the compact "You said" row
+    with the characters that differ marked — green / yellow / red) against the segment's Chinese.
+    🎤 again (or a tap on the card) stops; retry as often as you like; nothing is stored. The
+    microphone opening pauses the episode (`PlaybackBus.micOpen`), nothing plays into the take, and
+    it stays paused after the result until play is pressed. A long segment (more than 10 Han
+    characters) not all right also says how much of it was: "≈ 82% of the characters right"
+    (`Podcasts.practiseScore`: the "You said" row's answer diff, a character left out counts as missed). 🎤 shows only once the segment's Chinese is
+    uncovered, so a take never gives the text away; the result sits inside the card under the
+    English. One recorder for the episode (one take at a time); results are kept per segment while
+    the screen is open. Analytics `coach.practise_say { result, surface: podcast_segment }`.
+  - **Removed (Dec 2026)**: "↻ Again" (the same as the corner ▶) and "➕ Words" (the Coach's
+    new-words picker — a segment's words are added from the word chips → explorer); the picker's
+    Lab UI (`CoachNewWordsSheet`) went with it. `shared/coach/newWords.ts` and its parity-tested
+    Lab port `CoachNewWords` stay (the web's Coach code and the parity fixtures use them).
+  - The bar: a timeline (tap / drag = that moment of the episode), ⏮ ⏪ 10 s ▶/⏸ ⏩ 10 s ⏭ (⏮ ⏭ =
+    the segment before / after), **🐢 0.75×** (pitch kept) and **👁** — what untapped segments show
+    (Listen first / Chinese / + pinyin / Everything; still useful with continuous playback: listen
+    first, then uncover).
   - ⋯: 🎓 Make a mini lesson from the segment on screen, 🗑 Delete the audio from this phone,
     Remove from My episodes.
   - Offline: the transcript is cached once opened (`podcasts/episode/<id>` in the JSON cache, and
     the sync caches every listenable episode in My episodes); the audio is downloaded when the
     episode is opened (the size shows first) and kept under `files/podcasts/` until deleted.
-  - Remembered per device: the segment each episode was at, the reveal mode, 0.75×, Keep playing.
+  - Remembered per device: the segment each episode was at, the reveal mode, 0.75×.
+  - Screen off: the player (`data/podcasts/EpisodePlayer.kt`, a MediaPlayer in the screen's view
+    model) holds a partial wake lock while it plays, so it carries on with the screen off for as
+    long as Android keeps the app's process — there is no media service / lock-screen controls for
+    podcasts yet (see Not yet). Leaving the screen (back, another screen on top) pauses it.
 
 ## How an episode is transcribed (worker)
 
@@ -140,14 +173,17 @@ the asker's link (the first real Transcribe, 13 Oct 2026, failed on that foreign
 ## Analytics
 
 `podcast.subscribe`, `podcast.transcribe`, `podcast.lesson_created`, `server.podcast_transcribed`
-(server); `podcast.open`, `podcast.download`, `podcast.segment_play`, `podcast.reveal`,
-`podcast.add_card`, `podcast.make_lesson`, `podcast.unsubscribe` (Lab). Ids / enums / counts only.
+(server); `podcast.open`, `podcast.download`, `podcast.play { from: segment | bar, slow }`, `podcast.reveal`,
+`podcast.make_lesson`, `podcast.unsubscribe`, `coach.practise_say { surface: podcast_segment }` (Lab). Old
+paths (Lab apps before Dec 2026): `podcast.segment_play` → `podcast.play`, `podcast.add_card` →
+`explorer.add_card`. Ids / enums / counts only.
 
 ## Not yet
 
 - The web app (screens over the same API).
-- Background playback with the screen off (the audio lessons' media session service) — the player
-  plays while it is on screen.
+- A media session / foreground service for podcasts (lock-screen and headphone controls, playback
+  that survives Android reclaiming the app) — the audio lessons' `AudioLessonService` has one. Today
+  the episode keeps playing with the screen off only on a wake lock while the process lives.
 - Homework from an episode for a tutor (send a mini lesson / the episode as link homework).
 - MCP tools.
 
@@ -166,8 +202,9 @@ translates them 40 a call (`translate.ts`, `structuredCall`), checkpointed per b
 'podcast_episode' }`, resumable stages, 3 attempts per stage, stale jobs nudged). ONE transcription per episode for everyone.
 E2E_TEST_MODE: inline fake (silence + canned lines); no `SONIOX_API_KEY` → `transcription_available: false`. "Make a mini lesson"
 reuses the companion-lesson writer on a 60-segment stretch (`lesson.ts`, `{ kind: 'podcast_lesson' }`), created in the learner's
-own account, never sent. Lab: `ui/podcasts/` (list, feed, the segment player: ▶ one segment, tap to uncover Chinese → pinyin →
-English, word chips → explorer, ➕ Words = the Coach's new-words picker, 0.75×, Keep playing, 👁 reveal mode), `data/podcasts/`
-(`PodcastStore`, `SegmentPlayer`, `PodcastsSync`), core `podcasts/Podcasts.kt`.
+own account, never sent. Lab: `ui/podcasts/` (list, feed, the player: the episode plays straight through and the transcript follows
+it — `Podcasts.followIndex` / `Follow`, "↓ Back to now" after a hand scroll —, ▶ on a segment = play from there, the whole card taps
+to uncover Chinese → pinyin → English, word chips → explorer, 🎤 Say it = the Coach's practise check (`SegmentPractise.kt`), ⏪ / ⏩
+10 s, 0.75×, 👁 reveal mode), `data/podcasts/` (`PodcastStore`, `EpisodePlayer`, `PodcastsSync`), core `podcasts/Podcasts.kt`.
 - `GET /api/podcasts` · `POST /api/podcasts/subscriptions { url }` · `DELETE /api/podcasts/subscriptions/:id` · `GET /api/podcasts/feed?url=&refresh=1`
 - `POST /api/podcasts/episodes { feed_url, guid }` → 202 · `GET|DELETE /api/podcasts/episodes/:id` · `GET …/:id/audio` (Range) · `POST …/:id/retry` · `POST …/:id/lesson { from? }`

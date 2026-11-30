@@ -1,6 +1,5 @@
 package dev.jeromeswannack.chineselearning.lab.ui.coach
 
-import dev.jeromeswannack.chineselearning.lab.core.CoachBreakdownWord
 import dev.jeromeswannack.chineselearning.lab.data.api.CoachBreakdownDto
 import dev.jeromeswannack.chineselearning.lab.data.api.CoachConversationDto
 import dev.jeromeswannack.chineselearning.lab.data.api.CoachMessageDto
@@ -59,7 +58,6 @@ object CoachBackgroundSamples {
         construction = "Time word first, then go + place + what for.",
     )
 
-    val newWords = listOf(CoachBreakdownWord("商店", "shāngdiàn", "shop, store"), CoachBreakdownWord("东西", "dōngxi", "things, stuff"))
 
     const val ANALYSIS = """{"kind":"chinese","coach":{"originalInput":"我昨天去了商店买东西了","inputLanguage":"chinese","isCorrect":false,
 "corrected":{"hanzi":"我昨天去商店买东西了。","pinyin":"Wǒ zuótiān qù shāngdiàn mǎi dōngxi le.","english":"Yesterday I went to the shop to buy things."},
@@ -73,6 +71,4 @@ object CoachBackgroundSamples {
 
     /** A check whose answer is ready (the bottom has only the follow-up box). */
     val quickActions = CoachChatUi(thread = Loadable(ready))
-
-    val sheet = NewWordsSheetUi(newWords, CoachSamples.decks)
 }
