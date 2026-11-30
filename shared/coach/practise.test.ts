@@ -1,5 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { practiseBlockNote, practiseMicEnabled, practiseOutcome, practiseSentence } from './practise';
+import { practiseAgainstVersions, practiseBlockNote, practiseMicEnabled, practiseOutcome, practiseSentence } from './practise';
+
+describe('practiseAgainstVersions', () => {
+  const primary = '在外省生活，在中国很正常吗？';
+  const literal = '中国人住在自己不是在那儿长大的省份，正常吗？';
+
+  it('the line practised wins when the take is right for it', () => {
+    const p = practiseAgainstVersions('在外省生活在中国很正常吗', primary, [primary, literal]);
+    expect(p.other).toBe(false);
+    expect(p.target).toBe(primary);
+    expect(p.result.accepted).toBe(true);
+  });
+
+  it('a take of another shown version counts against that version', () => {
+    const p = practiseAgainstVersions('中国人住在自己不是在那儿长大的省份正常吗', primary, [primary, literal]);
+    expect(p.other).toBe(true);
+    expect(p.target).toBe(literal);
+    expect(p.result.state).toBe('match');
+  });
+
+  it('tones off on another version beats a plain miss on the line practised', () => {
+    const p = practiseAgainstVersions('你号', '谢谢', ['谢谢', '你好']);
+    expect(p.other).toBe(true);
+    expect(p.result.state).toBe('close');
+  });
+
+  it('matches none → today’s result against the line practised', () => {
+    const p = practiseAgainstVersions('他在沙发上放了很多东西', primary, [primary, literal, '']);
+    expect(p.other).toBe(false);
+    expect(p.target).toBe(primary);
+    expect(p.result.state).toBe('wrong');
+  });
+});
 
 describe('practiseSentence', () => {
   it('a take of the sentence matches (trailing 。 tidied, punctuation ignored)', () => {

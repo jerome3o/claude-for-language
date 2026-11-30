@@ -874,6 +874,57 @@ character / word graph … When there's the big text at the top, I want to pract
 - Lab: core `SayBetter.kt` / `MessageMenu.kt` / `CoachActions.kt` / `CoachPractise.kt`, parity-tested
   (`parity/fixtures/chat-round2.ts`, `coach.ts`).
 
+**Translate: the natural way, and a question when it's ambiguous** (Jerome, Nov 2026: "when I type an English sentence,
+it jumps through hoops to translate it literally / faithfully … if there's a more idiomatic way a Chinese person would say
+it, go with that — the spirit of what I said … And if there's ambiguity in my question, it could ask for clarification
+before it answers". His "Is it normal for Chinese people to live in a province that they didn't grow up in?" came back as
+中国人住在自己不是在那儿长大的省份，正常吗？ with a long note on relative clauses; the alternatives (家乡…) were the natural ones):
+- **The prompt** (`worker/src/services/sentence-translate.ts` `SENTENCE_TRANSLATE_RULES`; `structuredCall`, `SONNET_MODEL`,
+  forced `translate_sentence`, thinking off): the RECOMMENDED line is what a native speaker would naturally say in that
+  situation — the spirit, not the wording: restructure, drop what Chinese leaves implicit, add the little words it needs
+  (吧 / 呢 / 一下 / 挺…的), never force an English relative clause or noun phrase into Chinese (外地 / 老家 instead of "a
+  province they didn't grow up in"), the usual collocations and everyday set phrases (no showy 成语), the register of the
+  situation, the simplest natural wording (his level: a sample of his started words, `sampleKnownWords`, rides in the user
+  turn). Up to 2 alternatives (one may stay "closer to the English, but less natural" when seeing that helps); the usage note
+  is one or two lines on WHERE and WHY the line departs from the English — never a grammar essay; each line's `english` is a
+  back-translation of the Chinese as said. Pinyin as the card standard (tone marks, word-joined, 一 / 不 written) and then
+  the deterministic pinyin check (`fixSpecPinyin`). The badge says "How a Chinese person would say it".
+- **"Which do you mean?"** (`shared/coach/clarify.ts`, Lab core `CoachClarify.kt`, parity-tested): the same tool may answer
+  with `clarify: { question, options }` instead of a translation — ONLY when the English means genuinely different things
+  and guessing would teach the wrong Chinese (who "you" is — 你 / 您 / 你们 —, friend vs stranger, which sense of a word,
+  statement vs question); never for trivia, and when one reading is clearly most likely it translates that one and mentions
+  the other in the note. Stored as the analysis `{ kind: 'clarify', clarify: { originalInput, question, options (2–4) } }`
+  (`normalizeClarification`: trimmed, de-duplicated, "Just translate it" dropped; an unusable question = a translation is
+  required, structuredCall asks again).
+- **Only for apps that can show it**: the web and the Lab send `clarify: true` with a translate start
+  (`POST /api/claude/threads`; both apps' API clients add it for `intent: 'translate'`) and with Retry; the route puts it on the
+  coach-reply-queue message (`CoachReplyMessage.clarify` → `runCoachReply(…, { allowClarify })`). Older apps never send it,
+  so they always get a translation.
+- **The apps**: the question is Claude's message ("❓ Which do you mean?" + the question) with a chip per reading +
+  **Just translate it** while it is the thread's LAST message (`openClarification`), and "Tap one, or answer in your own
+  words below." — the composer is the normal one. A chip sends its words as his message (`coach.clarify_pick { option:
+  reading | skip, index }`); once answered the question stays, the chips go. Web `ClarifyBlock` in
+  `components/coach/CoachResults.tsx` (chips from `ClaudeThreadView`); Lab `ClarifyView` in `ui/coach/CoachScreens.kt`
+  (`CoachChatUi.openClarifyId`, `CoachChatActions.onFollowUp` → the thread's send).
+- **The answer**: a message sent while the clarification is the thread's last message (`answersClarification` in
+  `routes/claude-threads.ts`; the old `/coach/conversations/:id/messages` too) gets a pending ANALYSIS reply on the
+  coach-reply-queue, not a chat turn; `runCoachReply` finds the question + his answer (`answeredClarification`) and
+  translates with that reading ("Just translate it" = the most likely reading, the other one in the note) — never a second
+  question. After that the thread is a Coach chat as usual (follow-ups are the `coach` context).
+- **Follow-ups**: the coach chat's persona (`COACH_CHAT_SYSTEM_PROMPT`) has the same rule for "How do I say …?" (the
+  natural way, a line on the departure, ask first when genuinely ambiguous); the role-play's 🆘 help too.
+- **🎤 Practise saying it against the versions shown** (`practiseAgainstVersions` in `shared/coach/practise.ts`, Lab
+  `CoachPractise.practiseVersions`, parity-tested): Jerome said one of the shown translations under ANOTHER line's 🎤 and got
+  "✕ Didn't match". Every practise row of a translation / check now knows the other versions on screen (the recommended line
+  / correction + the alternatives): the line practised wins whenever the take is accepted against it; else the first other
+  version it is accepted against; else, when it was a plain miss, the first other version it is close to (tones off); else
+  today's result. The "You said" row is then judged against that version, with "You said another version shown here —
+  checked against it: …" under it; `coach.practise_say` carries `other`.
+- E2E_TEST_MODE (`fakeTranslate` in `services/coach-replies.ts`): "Can you help me?" → the question (A friend / Someone I
+  don't know) when allowed, then 你 / 您 by the answer; Jerome's province question → 中国人在外地生活很正常吗？ with the literal
+  line as an alternative "closer to the English". E2E `e2e/tests/coach-translate.spec.ts`; worker
+  `services/__tests__/sentence-translate.test.ts`, `routes/__tests__/claude-threads.test.ts`.
+
 **"🎯 Mini lesson on this mistake"** (Jerome: "From the coach menu, I want to start a mini lesson that's just for the
 thing I typed in wrong … a few variants, a few different exercise types … then optionally save that to my mini lesson
 queue"; `shared/coach/mistakeLesson.ts`, `worker/src/services/mistake-lesson.ts`):
@@ -1431,8 +1482,9 @@ Coach" opens the box. The thread view's composer (a new general chat) offers but
 sentence critique + up to 2 alternatives) and **🔍 Explain** (instead of Google Translate: `explainSentenceBriefly`, the
 SAME Haiku breakdown as the example sentences' "What's going on here?" — now with a one-line `translation` — rendered by
 the same component, `components/SentenceWordBreakdown.tsx` / Lab `SentenceBreakdown`: one word per row, each row opens
-that word in the language explorer); English → **Translate** (`translateSentence`: recommended translation + up to 2 alternatives +
-usage note); empty → the two Chinese buttons disabled. The widget's `?focus=1`, the study card's `?draft=` and a Chinese
+that word in the language explorer); English → **Translate** (`translateSentenceOrClarify`: what a native speaker would naturally say — the spirit, not the
+wording — + up to 2 alternatives + a one-line note on where it departs from the English, or "Which do you mean?" first when the
+English is genuinely ambiguous; "Translate: the natural way, and a question when it's ambiguous" above); empty → the two Chinese buttons disabled. The widget's `?focus=1`, the study card's `?draft=` and a Chinese
 `?text=` land on the buttons without sending; an English `?text=` translates at once. `POST /api/coach/conversations`
 takes `action` (check | explain | translate; none = the old auto-detect, `resolveCoachAction`) and, for explain, the
 breakdown the device has cached (stored as is, no Claude call); the action is recorded in `coach_conversations.action`

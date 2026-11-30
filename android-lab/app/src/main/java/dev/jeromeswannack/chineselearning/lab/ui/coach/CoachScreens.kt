@@ -67,10 +67,12 @@ import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.CoachAction
 import dev.jeromeswannack.chineselearning.lab.core.CoachActions
 import dev.jeromeswannack.chineselearning.lab.core.CoachBreakdownWord
+import dev.jeromeswannack.chineselearning.lab.core.CoachClarify
 import dev.jeromeswannack.chineselearning.lab.core.CoachMistakeLesson
 import dev.jeromeswannack.chineselearning.lab.core.CoachPractise
 import dev.jeromeswannack.chineselearning.lab.data.api.CoachAnalysisDto
 import dev.jeromeswannack.chineselearning.lab.data.api.CoachBreakdownDto
+import dev.jeromeswannack.chineselearning.lab.data.api.CoachClarifyDto
 import dev.jeromeswannack.chineselearning.lab.ui.study.AddChunkSheet
 import dev.jeromeswannack.chineselearning.lab.ui.study.Chunk
 import dev.jeromeswannack.chineselearning.lab.ui.study.SentenceActions
@@ -132,6 +134,16 @@ data class CoachChatUi(
     /** The conversation's lesson message (one per conversation), if any. */
     val lessonMessage: CoachMessageDto? get() = thread.data?.messages?.firstOrNull { it.content_type == CoachMistakeLesson.CONTENT_TYPE }
 
+    /**
+     * Translate's "Which do you mean?" still waiting for his answer (core CoachClarify.open): the id of that
+     * message, whose chips show; null otherwise.
+     */
+    val openClarifyId: String? get() {
+        val messages = thread.data?.messages.orEmpty()
+        val open = CoachClarify.open(messages.map { CoachClarify.Message(it.role, it.content_type, it.content, it.status) })
+        return if (open != null) messages.last().id else null
+    }
+
     /** The check found a mistake (core CoachMistakeLesson.offered): the 🎯 button shows on the check's card. */
     val mistakeLessonOffered: Boolean get() {
         val messages = thread.data?.messages.orEmpty()
@@ -192,7 +204,54 @@ internal fun CoachMessageItem(m: CoachMessageDto, ui: CoachChatUi, actions: Coac
             actionLabel = when { ui.retrying -> "Retrying…"; ui.online -> "Retry"; else -> null },
             onAction = { if (!ui.retrying) actions.onRetryReply(m.id) },
         )
-        else -> MessageView(m, ui.online, lesson = if (isFirstAnalysis) ({ MistakeLessonButton(ui, actions) }) else null, onAdd = onAdd)
+        else -> MessageView(
+            m, ui.online, lesson = if (isFirstAnalysis) ({ MistakeLessonButton(ui, actions) }) else null, onAdd = onAdd,
+            clarify = ClarifyChoice(open = ui.openClarifyId == m.id, enabled = !ui.replyPending && !ui.sending, onPick = actions.onFollowUp),
+        )
+    }
+}
+
+/** Translate's "Which do you mean?" answers (core CoachClarify): the chips show while [open]. */
+internal data class ClarifyChoice(val open: Boolean, val enabled: Boolean = true, val onPick: (String) -> Unit = {})
+
+/** Test tags of the clarify message. */
+object CoachClarifyTags {
+    const val ROOT = "coach-clarify"
+    const val QUESTION = "coach-clarify-question"
+    const val SKIP = "coach-clarify-skip"
+    fun option(i: Int) = "coach-clarify-option-$i"
+}
+
+/**
+ * Translate asked first (the web's ClarifyBlock): Claude's question as its message, a chip per reading +
+ * "Just translate it" while unanswered, and the hint that the composer takes an answer in his own words.
+ */
+@Composable
+private fun ClarifyView(c: CoachClarifyDto, choice: ClarifyChoice?) {
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
+    val shape = RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
+    Column(
+        Modifier.fillMaxWidth(0.94f).clip(shape).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, shape).padding(14.dp).testTag(CoachClarifyTags.ROOT),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(CoachClarify.BADGE, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.muted)
+        Text(c.question, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, modifier = Modifier.testTag(CoachClarifyTags.QUESTION))
+        if (choice?.open == true) {
+            val clarification = CoachClarify.Clarification(c.originalInput, c.question, c.options)
+            CoachClarify.chips(clarification).forEachIndexed { i, option ->
+                val skip = option == CoachClarify.SKIP
+                SecondaryPill(
+                    option,
+                    Modifier.fillMaxWidth().height(48.dp).testTag(if (skip) CoachClarifyTags.SKIP else CoachClarifyTags.option(i)),
+                    enabled = choice.enabled,
+                    fontSize = 15.sp,
+                ) {
+                    app?.analytics?.track("coach.clarify_pick", mapOf("option" to if (skip) "skip" else "reading", "index" to i))
+                    choice.onPick(option)
+                }
+            }
+            Text(CoachClarify.HINT, fontSize = 13.sp, color = Lab.colors.muted)
+        }
     }
 }
 
@@ -218,10 +277,11 @@ private fun MistakeLessonButton(ui: CoachChatUi, actions: CoachChatActions) {
 }
 
 @Composable
-private fun MessageView(m: CoachMessageDto, online: Boolean, lesson: (@Composable () -> Unit)? = null, onAdd: (Chunk) -> Unit) {
+private fun MessageView(m: CoachMessageDto, online: Boolean, lesson: (@Composable () -> Unit)? = null, onAdd: (Chunk) -> Unit, clarify: ClarifyChoice? = null) {
     if (m.role == "user") return UserBubble(m.content)
     if (m.content_type == "analysis") {
         val a = CoachAnalysisDto.parse(m.content)
+        if (a != null && a.kind == "clarify" && a.clarify != null) return ClarifyView(a.clarify, clarify)
         if (a != null) return AnalysisView(a, online, lesson, onAdd)
     }
     Column(Modifier.fillMaxWidth(0.94f).clip(RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)).padding(14.dp)) {
@@ -336,21 +396,23 @@ internal fun AnalysisView(a: CoachAnalysisDto, online: Boolean, lesson: (@Compos
                         fontSize = 12.sp, color = Lab.colors.muted, modifier = Modifier.testTag("coach-pills"),
                     )
                 }
-                if (r.corrected.hanzi.isNotBlank()) Headline(r.corrected, it)
+                val versions = (listOf(r.corrected.hanzi) + r.alternatives.map { a -> a.hanzi }).filter { v -> v.isNotBlank() }
+                if (r.corrected.hanzi.isNotBlank()) Headline(r.corrected, it, versions)
                 if (r.critique.isNotBlank()) CoachMarkdown(r.critique, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp))
                 lesson?.invoke()
             }
-            Alternatives(r.alternatives)
+            Alternatives(r.alternatives, (listOf(r.corrected.hanzi) + r.alternatives.map { it.hanzi }).filter { it.isNotBlank() })
             a.explanation?.let { Explanation(it) }
         } else if (a.translation != null) {
             val t = a.translation
+            val versions = listOf(t.primary.hanzi) + t.alternatives.map { alt -> alt.hanzi }
             SentenceCard {
-                Badge("Translation", Palette.Good)
-                Headline(t.primary, it)
+                Badge("How a Chinese person would say it", Palette.Good)
+                Headline(t.primary, it, versions)
                 t.primary.note?.let { n -> CoachZh(n, fontSize = 13.sp, color = Lab.colors.muted) }
                 t.usage_note?.let { n -> CoachMarkdown(n, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp)) }
             }
-            Alternatives(t.alternatives)
+            Alternatives(t.alternatives, versions)
         }
     }
 }
@@ -407,16 +469,16 @@ internal fun ExplainResult(
 
 /** A coach answer's big sentence: its words tappable into the explorer, then ▶ and 🎤 Practise saying it. */
 @Composable
-private fun Headline(l: CoachLine, stop: PractiseStop) {
+private fun Headline(l: CoachLine, stop: PractiseStop, versions: List<String> = emptyList()) {
     CoachZh(l.hanzi, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
     Text(l.pinyin, fontSize = 16.sp, color = Lab.colors.accent)
     Text(l.english, fontSize = 15.sp, color = Lab.colors.muted)
-    PractiseSentenceRow(l.hanzi, stop = stop)
+    PractiseSentenceRow(l.hanzi, stop = stop, versions = versions)
 }
 
 /** "Other ways to say it": each one tappable by word, with its own ▶ / 🎤. */
 @Composable
-private fun Alternatives(alts: List<CoachLine>) {
+private fun Alternatives(alts: List<CoachLine>, versions: List<String> = emptyList()) {
     if (alts.isEmpty()) return
     SentenceCard { stop ->
         Text("Other ways to say it", fontWeight = FontWeight.SemiBold, color = Lab.colors.ink)
@@ -425,7 +487,7 @@ private fun Alternatives(alts: List<CoachLine>) {
                 CoachZh(alt.hanzi, fontSize = 19.sp)
                 Text("${alt.pinyin} — ${alt.english}", fontSize = 14.sp, color = Lab.colors.muted)
                 alt.note?.let { CoachZh(it, fontSize = 13.sp, color = Lab.colors.muted) }
-                PractiseSentenceRow(alt.hanzi, tag = "${CoachPractiseTags.ROOT}-alt-$i", stop = stop)
+                PractiseSentenceRow(alt.hanzi, tag = "${CoachPractiseTags.ROOT}-alt-$i", stop = stop, versions = versions)
             }
         }
     }

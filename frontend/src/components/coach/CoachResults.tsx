@@ -24,8 +24,13 @@ import type {
   SentenceTranslation,
 } from '../../types';
 import {
+  clarifyChips,
+  COACH_CLARIFY_BADGE,
+  COACH_CLARIFY_HINT,
+  COACH_CLARIFY_SKIP,
   mistakeLessonCardLine,
   mistakeLessonExerciseCount,
+  type CoachClarification,
   parseMistakeLessonContent,
   COACH_MISTAKE_LESSON_BUSY,
   MISTAKE_LESSON_CONTENT_TYPE,
@@ -61,8 +66,10 @@ export interface MistakeLessonChip {
  * its words tappable into the language explorer, pinyin and English under it, then ▶ and
  * "🎤 Practise saying it" (components/coach/PractiseSentence.tsx).
  */
-export function CoachSentence({ hanzi, pinyin, english, testId = 'coach-practise' }: {
+export function CoachSentence({ hanzi, pinyin, english, testId = 'coach-practise', versions }: {
   hanzi: string;
+  /** Every version shown with it (the translation + its alternatives): a take of another one counts against that one. */
+  versions?: string[];
   pinyin?: string | null;
   english?: string | null;
   testId?: string;
@@ -72,13 +79,17 @@ export function CoachSentence({ hanzi, pinyin, english, testId = 'coach-practise
       <div className="coach-corrected-hanzi" lang="zh"><CoachZh text={hanzi} /></div>
       {pinyin && <div className="coach-corrected-pinyin">{pinyin}</div>}
       {english && <div className="coach-corrected-english">{english}</div>}
-      <PractiseSentence hanzi={hanzi} testId={testId} />
+      <PractiseSentence hanzi={hanzi} testId={testId} versions={versions} />
     </div>
   );
 }
 
 /** "Other ways to say it": each one tappable by word, with its own ▶ / 🎤. */
-export function AlternativesCard({ alternatives }: { alternatives: Array<{ hanzi: string; pinyin: string; english: string; note?: string | null }> }) {
+export function AlternativesCard({ alternatives, versions }: {
+  alternatives: Array<{ hanzi: string; pinyin: string; english: string; note?: string | null }>;
+  /** Every version on screen (see CoachSentence). */
+  versions?: string[];
+}) {
   if (alternatives.length === 0) return null;
   return (
     <div className="card mt-3">
@@ -89,7 +100,7 @@ export function AlternativesCard({ alternatives }: { alternatives: Array<{ hanzi
             <div className="coach-vocab-hanzi" lang="zh"><CoachZh text={alt.hanzi} /></div>
             <div className="coach-vocab-detail">{alt.pinyin} — {alt.english}</div>
             {alt.note && <div className="coach-vocab-reason"><CoachZh text={alt.note} /></div>}
-            <PractiseSentence hanzi={alt.hanzi} testId={`coach-practise-alt-${i}`} />
+            <PractiseSentence hanzi={alt.hanzi} testId={`coach-practise-alt-${i}`} versions={versions} />
           </div>
         </div>
       ))}
@@ -100,6 +111,7 @@ export function AlternativesCard({ alternatives }: { alternatives: Array<{ hanzi
 // The first reply, kept short on purpose: the correction + a short explanation, then a couple of
 // example phrasings. Anything deeper is a question in the follow-up chat.
 export function CoachResultBlock({ result, mistakeLesson }: { result: SentenceCoachResult; mistakeLesson: MistakeLessonChip | null }) {
+  const versions = [result.corrected.hanzi, ...result.alternatives.map((a) => a.hanzi)].filter(Boolean);
   return (
     <>
       <div className="card">
@@ -129,7 +141,7 @@ export function CoachResultBlock({ result, mistakeLesson }: { result: SentenceCo
             ))}
           </div>
         )}
-        {result.corrected.hanzi && <CoachSentence hanzi={result.corrected.hanzi} pinyin={result.corrected.pinyin} english={result.corrected.english} />}
+        {result.corrected.hanzi && <CoachSentence hanzi={result.corrected.hanzi} pinyin={result.corrected.pinyin} english={result.corrected.english} versions={versions} />}
         {result.critique && <p className="coach-critique"><CoachZh text={result.critique} /></p>}
         {mistakeLesson && (
           <button
@@ -144,7 +156,7 @@ export function CoachResultBlock({ result, mistakeLesson }: { result: SentenceCo
           </button>
         )}
       </div>
-      <AlternativesCard alternatives={result.alternatives} />
+      <AlternativesCard alternatives={result.alternatives} versions={versions} />
     </>
   );
 }
@@ -255,20 +267,67 @@ export function ExplainResultBlock({ breakdown, offlineNote, disabled = false }:
 }
 
 export function TranslationBlock({ translation }: { translation: SentenceTranslation }) {
+  const versions = [translation.primary.hanzi, ...translation.alternatives.map((a) => a.hanzi)];
   return (
     <>
-      <div className="card">
-        <span className="coach-badge coach-badge-correct">Translation</span>
-        <CoachSentence hanzi={translation.primary.hanzi} pinyin={translation.primary.pinyin} english={translation.primary.english} />
+      <div className="card" data-testid="coach-translation">
+        <span className="coach-badge coach-badge-correct">How a Chinese person would say it</span>
+        <CoachSentence hanzi={translation.primary.hanzi} pinyin={translation.primary.pinyin} english={translation.primary.english} versions={versions} />
         {translation.primary.note && (
           <div className="coach-vocab-reason" style={{ marginTop: '0.5rem' }}><CoachZh text={translation.primary.note} /></div>
         )}
         {translation.usage_note && (
-          <p className="coach-critique"><CoachZh text={translation.usage_note} /></p>
+          <p className="coach-critique" data-testid="coach-translation-note"><CoachZh text={translation.usage_note} /></p>
         )}
       </div>
-      <AlternativesCard alternatives={translation.alternatives} />
+      <AlternativesCard alternatives={translation.alternatives} versions={versions} />
     </>
+  );
+}
+
+/** Translate's "Which do you mean?" answers: a chip per reading + "Just translate it" (shared/coach/clarify.ts). */
+export interface ClarifyChoice {
+  /** The question is still waiting for his answer (the thread's last message). */
+  open: boolean;
+  /** A chip: sent as his answer. */
+  onPick: (text: string) => void;
+  /** Sending is not possible right now (a message on its way, offline…). */
+  disabled?: boolean;
+}
+
+/**
+ * Translate asked first: Claude's question as its message, the readings as chips while it is unanswered, and
+ * a hint that the composer takes an answer in his own words. Once answered the question stays, chips gone.
+ */
+export function ClarifyBlock({ clarify, choice }: { clarify: CoachClarification; choice?: ClarifyChoice | null }) {
+  const open = !!choice?.open;
+  return (
+    <div className="coach-bubble coach-bubble-assistant coach-clarify" data-testid="coach-clarify">
+      <div className="coach-clarify-badge">{COACH_CLARIFY_BADGE}</div>
+      <p className="coach-clarify-question" data-testid="coach-clarify-question">{clarify.question}</p>
+      {open && (
+        <>
+          <div className="coach-clarify-chips" role="group" aria-label={clarify.question}>
+            {clarifyChips(clarify).map((option, i) => (
+              <button
+                key={option}
+                type="button"
+                className={`coach-clarify-chip${option === COACH_CLARIFY_SKIP ? ' coach-clarify-chip-skip' : ''}`}
+                onClick={() => {
+                  track('coach.clarify_pick', { option: option === COACH_CLARIFY_SKIP ? 'skip' : 'reading', index: i });
+                  choice!.onPick(option);
+                }}
+                disabled={choice?.disabled}
+                data-testid={option === COACH_CLARIFY_SKIP ? 'coach-clarify-skip' : `coach-clarify-option-${i}`}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+          <p className="coach-clarify-hint">{COACH_CLARIFY_HINT}</p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -279,6 +338,7 @@ export function parseAnalysis(content: string): CoachAnalysis | null {
     const parsed = JSON.parse(content) as CoachAnalysis;
     if (parsed && (parsed.kind === 'chinese' || parsed.kind === 'english')) return parsed;
     if (parsed && parsed.kind === 'explain' && Array.isArray(parsed.breakdown?.words)) return parsed;
+    if (parsed && parsed.kind === 'clarify' && parsed.clarify && typeof parsed.clarify.question === 'string' && Array.isArray(parsed.clarify.options)) return parsed;
     return null;
   } catch {
     return null;
@@ -431,8 +491,10 @@ export function MistakeLessonCard({ conversationId, messageId, content, offlineN
   );
 }
 
-export function CoachMessageView({ message, action, onRetry, retrying, conversationId, onRetryLesson, mistakeLesson, onLessonSaved }: {
+export function CoachMessageView({ message, action, onRetry, retrying, conversationId, onRetryLesson, mistakeLesson, onLessonSaved, clarify }: {
   conversationId: string;
+  /** Translate's "Which do you mean?": its chips (only on the question still waiting for an answer). */
+  clarify?: ClarifyChoice | null;
   /** A failed mistake lesson: ask for it again (same message). */
   onRetryLesson: () => void;
   /** "🎯 Mini lesson on this mistake" on the check's card (the first analysis only). */
@@ -510,6 +572,7 @@ export function CoachMessageView({ message, action, onRetry, retrying, conversat
     if (!analysis) {
       return <div className="coach-bubble coach-bubble-assistant">{message.content}</div>;
     }
+    if (analysis.kind === 'clarify') return <ClarifyBlock clarify={analysis.clarify} choice={clarify} />;
     if (analysis.kind === 'explain') {
       return (
         <div className="coach-analysis">

@@ -130,7 +130,10 @@ data class CoachBreakdownDto(
     }
 }
 
-/** Port of `CoachAnalysis`: `kind` chinese → coach (+ legacy explanation), explain → breakdown, english → translation. */
+/** Translate's "Which do you mean?" (shared/coach/clarify.ts; the rules in core CoachClarify). */
+@Serializable data class CoachClarifyDto(val originalInput: String = "", val question: String = "", val options: List<String> = emptyList())
+
+/** Port of `CoachAnalysis`: `kind` chinese → coach (+ legacy explanation), explain → breakdown, english → translation, clarify → clarify. */
 @Serializable
 data class CoachAnalysisDto(
     val kind: String,
@@ -138,6 +141,7 @@ data class CoachAnalysisDto(
     val explanation: CoachExplanationDto? = null,
     val translation: CoachTranslationDto? = null,
     val breakdown: CoachBreakdownDto? = null,
+    val clarify: CoachClarifyDto? = null,
 ) {
     /** The Chinese sentence the analysis settled on (the web's `analysisSentence`). */
     val sentence: String? get() = when (kind) {
@@ -151,7 +155,7 @@ data class CoachAnalysisDto(
 
         /** The web's `parseAnalysis`: null unless it is a chinese / explain / english analysis. */
         fun parse(content: String): CoachAnalysisDto? = runCatching { json.decodeFromString(serializer(), content) }.getOrNull()
-            ?.takeIf { (it.kind == "chinese" && it.coach != null) || (it.kind == "explain" && it.breakdown != null) || (it.kind == "english" && it.translation != null) }
+            ?.takeIf { (it.kind == "chinese" && it.coach != null) || (it.kind == "explain" && it.breakdown != null) || (it.kind == "english" && it.translation != null) || (it.kind == "clarify" && it.clarify != null && it.clarify.question.isNotBlank()) }
 
         /** The web's `parseToolResults`. */
         fun toolResults(raw: String?): List<CoachToolResultDto> =

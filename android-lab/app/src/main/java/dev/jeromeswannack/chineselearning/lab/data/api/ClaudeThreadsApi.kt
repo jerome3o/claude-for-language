@@ -149,6 +149,8 @@ data class ClaudeCreateBody(
      * thread starts with THAT check as its analysis, no Claude call (docs/STUDY_SESSION.md "Sentence making").
      */
     val sentence_check: kotlinx.serialization.json.JsonObject? = null,
+    /** This app can show Translate's "Which do you mean?" (core CoachClarify); set by [createClaudeThread] for a translate. */
+    val clarify: Boolean? = null,
 )
 
 /**
@@ -196,7 +198,8 @@ const val CLAUDE_THREADS_PATH = "/api/claude/threads"
 fun claudeThreadPath(id: String) = "$CLAUDE_THREADS_PATH/${enc(id)}"
 fun claudeMessagesPath(id: String) = "${claudeThreadPath(id)}/messages"
 
-suspend fun Api.createClaudeThread(body: ClaudeCreateBody): ClaudeThreadRes = post(CLAUDE_THREADS_PATH, body)
+suspend fun Api.createClaudeThread(body: ClaudeCreateBody): ClaudeThreadRes =
+    post(CLAUDE_THREADS_PATH, if (body.intent == "translate") body.copy(clarify = true) else body)
 
 suspend fun Api.claudeThread(id: String, since: String? = null): ClaudeThreadRes =
     get(claudeThreadPath(id) + (since?.let { "?since=${enc(it)}" } ?: ""))
@@ -215,7 +218,7 @@ suspend fun Api.messageClaudeThreads(): ClaudeThreadListRes =
     get("$CLAUDE_THREADS_PATH?context_kind=${ClaudeChats.CHAT_MESSAGE}&limit=100")
 
 suspend fun Api.retryClaudeMessage(id: String, messageId: String): ClaudeThreadRes =
-    exchange("POST", "${claudeMessagesPath(id)}/${enc(messageId)}/retry", "{}", ClaudeThreadRes.serializer())
+    exchange("POST", "${claudeMessagesPath(id)}/${enc(messageId)}/retry", "{\"clarify\":true}", ClaudeThreadRes.serializer()) // a first Translate may ask "Which do you mean?" — this app shows it
 
 /** `GET /api/claude/threads?since=&limit=` — the Chats tab's thread list: changed threads + the ids deleted since. */
 suspend fun Api.claudeThreadList(since: String? = null, limit: Int = 200): ClaudeThreadListRes =

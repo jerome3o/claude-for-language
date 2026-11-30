@@ -31,6 +31,34 @@ object CoachPractise {
         return Practised(said, verdict, SpokenAnswerResult.of(said, target, verdict))
     }
 
+    /** `COACH_PRACTISE_OTHER_VERSION`: the note when the take matched another version shown with it. */
+    const val OTHER_VERSION = "You said another version shown here — checked against it:"
+
+    /** `PractisedVersion`: the result + the sentence it was judged against ([other] = not the one practised). */
+    data class PractisedVersion(val practised: Practised, val target: String, val other: Boolean)
+
+    private val versionNoise = Regex("[\\p{P}\\p{S}\\s]")
+    private fun versionKey(s: String) = versionNoise.replace(s, "").lowercase()
+
+    /**
+     * `practiseAgainstVersions`: a take against the line practised AND the other versions shown with it. The
+     * line practised wins whenever the take is accepted against it; else the first other version the take is
+     * accepted against; else, when the take was a plain miss (✕), the first other version it is close to (tones
+     * off); else today's result against the line practised.
+     */
+    fun practiseVersions(transcript: String, target: String, versions: List<String> = emptyList()): PractisedVersion {
+        val own = practise(transcript, target)
+        if (own.result.accepted) return PractisedVersion(own, target, false)
+        val seen = mutableSetOf(versionKey(target))
+        val others = versions.filter { v -> val key = versionKey(v); key.isNotEmpty() && seen.add(key) }
+        val tried = others.map { it to practise(transcript, it) }
+        tried.firstOrNull { it.second.result.accepted }?.let { return PractisedVersion(it.second, it.first, true) }
+        if (own.result.state == SpokenAnswerResult.State.WRONG) {
+            tried.firstOrNull { it.second.result.state == SpokenAnswerResult.State.CLOSE }?.let { return PractisedVersion(it.second, it.first, true) }
+        }
+        return PractisedVersion(own, target, false)
+    }
+
     /** `practiseOutcome`: `coach.practise_say { result }` — the row's state, or why there was none. */
     fun outcome(p: Practised?, failure: String?): String =
         p?.let { SpokenAnswerResult.stateName(it.result.state) } ?: if (failure == "empty") "empty" else "failed"

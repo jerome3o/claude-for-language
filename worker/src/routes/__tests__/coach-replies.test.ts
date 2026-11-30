@@ -79,7 +79,7 @@ describe('Sentence Coach replies in the background', () => {
     // The client has gone (the response was the last it saw); the consumer runs later.
     const analyse = vi.fn(async () => ANALYSIS as never);
     expect(await runCoachReply(w.env, w.sent[0].messageId, { analyse })).toBe('done');
-    expect(analyse).toHaveBeenCalledWith('check', SENTENCE);
+    expect(analyse).toHaveBeenCalledWith('check', SENTENCE, { userId: USER, allowClarify: false, clarification: null });
 
     const again = await json<ConvBody>(await w.call('GET', `/api/coach/conversations/${body.conversation.id}`));
     expect(again.messages[1].status).toBeNull();

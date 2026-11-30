@@ -24,7 +24,9 @@
 import type { CoachAnalysis, CoachConversation, CoachMessage, Env } from '../types';
 import { applyCheckpointed, runClaudeTurn, type ActionCheckpoint, type ChatTurn as CoachChatTurn, type ReadOnlyToolCall, type ToolAction } from './claude-agent';
 import { coachSentence } from './sentence-coach';
-import { translateSentence } from './sentence-translate';
+import { translateSentenceOrClarify } from './sentence-translate';
+import { sampleKnownWords } from './claude-agent/learner';
+import { isClarifySkip, parseClarification } from '@shared/coach/clarify';
 import { explainSentenceBriefly, toCoachBreakdown } from './sentence-explain-brief';
 import { fixSpecPinyin, pinyinSources } from './pinyin-check';
 import { StructuredCallError } from './structured-call';
@@ -51,6 +53,11 @@ import type { ClaudeTurnEvent } from '@shared/claude/api';
 
 export interface CoachReplyMessage {
   messageId: string;
+  /**
+   * The app that asked can show Translate's "Which do you mean?" (shared/coach/clarify.ts): the first
+   * translation may be a question. Older apps never send it, so they always get a translation.
+   */
+  clarify?: boolean;
 }
 
 export const COACH_REPLY_MAX_ATTEMPTS = 3;
@@ -72,7 +79,15 @@ export type CoachChatFn = (history: CoachChatTurn[], ctx: { db: D1Database; user
   toolActions: ToolAction[];
   readOnlyToolCalls: ReadOnlyToolCall[];
 }>;
-export type CoachAnalyseFn = (action: CoachAction, input: string) => Promise<CoachAnalysis>;
+export interface CoachAnalyseOptions {
+  /** Whose reply (the learner's level for Translate). */
+  userId?: string;
+  /** Translate may answer with a question (the app can show it, and none was asked yet). */
+  allowClarify?: boolean;
+  /** Translate after "Which do you mean?": the question and his answer. */
+  clarification?: { question: string; answer: string } | null;
+}
+export type CoachAnalyseFn = (action: CoachAction, input: string, opts?: CoachAnalyseOptions) => Promise<CoachAnalysis>;
 export type CoachApplyFn = (userId: string, action: ToolAction) => Promise<CoachToolResult>;
 /** "🎯 Mini lesson on this mistake" (services/mistake-lesson.ts): the content JSON of the lesson message. */
 export type CoachMistakeLessonFn = (input: MistakeLessonInput, userId: string) => Promise<MistakeLessonContent>;
@@ -88,6 +103,21 @@ export interface CoachReplyDeps {
   mistakeLesson?: CoachMistakeLessonFn;
   /** Tests: where the finished reply's `claude_turn` frame goes (default: the owner's ChatHub). */
   push?: (userId: string, event: ClaudeTurnEvent) => Promise<unknown>;
+  /** The app can show Translate's "Which do you mean?" (`CoachReplyMessage.clarify`). */
+  allowClarify?: boolean;
+}
+
+/**
+ * The clarification his latest message answers: the messages before this reply end with the question
+ * (an analysis of kind clarify) and then his answer. Null otherwise.
+ */
+export function answeredClarification(before: Array<Pick<CoachMessage, 'role' | 'content_type' | 'content' | 'status'>>): { question: string; answer: string } | null {
+  const done = before.filter((m) => !(m.role === 'assistant' && m.status));
+  const answer = done[done.length - 1];
+  const asked = done[done.length - 2];
+  if (!answer || answer.role !== 'user' || !asked || asked.role !== 'assistant' || asked.content_type !== 'analysis') return null;
+  const c = parseClarification(asked.content);
+  return c && answer.content.trim() ? { question: c.question, answer: answer.content.trim() } : null;
 }
 
 type CoachEnv = Pick<Env, 'DB' | 'ANTHROPIC_API_KEY' | 'E2E_TEST_MODE'> & Partial<Env>;
@@ -105,23 +135,26 @@ export function coachAvailable(env: Pick<Env, 'ANTHROPIC_API_KEY' | 'E2E_TEST_MO
  * corrected): the breakdown's words in `explainSentenceBriefly`, every hanzi + pinyin pair of a check /
  * translation (corrected sentence, alternatives) by `fixSpecPinyin`.
  */
-export function defaultAnalyse(env: Pick<Env, 'ANTHROPIC_API_KEY' | 'E2E_TEST_MODE' | 'CHAR_DICT'>): CoachAnalyseFn | null {
+export function defaultAnalyse(env: Pick<Env, 'ANTHROPIC_API_KEY' | 'E2E_TEST_MODE' | 'CHAR_DICT'> & Partial<Pick<Env, 'DB'>>): CoachAnalyseFn | null {
   // E2E_TEST_MODE always takes the stand-in, like every other fake: the E2E workflow also has a
   // real (or dummy "test-key") ANTHROPIC_API_KEY, and the specs assert the stand-in's answers.
   if (env.E2E_TEST_MODE === 'true') return fakeAnalyse;
   if (!env.ANTHROPIC_API_KEY) return null;
   const key = env.ANTHROPIC_API_KEY;
   const pinyin = pinyinSources(env);
-  return async (action, input) => {
+  return async (action, input, opts = {}) => {
     if (action === 'check') {
       const coach = await coachSentence(key, input);
       await fixSpecPinyin(coach, pinyin).catch(() => []);
       return { kind: 'chinese', coach };
     }
     if (action === 'explain') return { kind: 'explain', breakdown: toCoachBreakdown(input, await explainSentenceBriefly(key, { hanzi: input }, { pinyin })) };
-    const translation = await translateSentence(key, input);
-    await fixSpecPinyin(translation, pinyin).catch(() => []);
-    return { kind: 'english', translation };
+    // Translate: the natural way a Chinese person says it, at his level — or "Which do you mean?" first.
+    const knownWords = env.DB && opts.userId ? await sampleKnownWords(env.DB, opts.userId, 60) : [];
+    const out = await translateSentenceOrClarify(key, input, { allowClarify: opts.allowClarify, clarification: opts.clarification, knownWords });
+    if (out.kind === 'clarify') return { kind: 'clarify', clarify: out.clarify };
+    await fixSpecPinyin(out.translation, pinyin).catch(() => []);
+    return { kind: 'english', translation: out.translation };
   };
 }
 
@@ -136,11 +169,9 @@ export function defaultChat(env: Pick<Env, 'ANTHROPIC_API_KEY' | 'E2E_TEST_MODE'
 // E2E_TEST_MODE stand-ins: slow enough (2.5 s) that a test can leave the page first.
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const fakeAnalyse: CoachAnalyseFn = async (action, input) => {
+const fakeAnalyse: CoachAnalyseFn = async (action, input, opts = {}) => {
   await sleep(2500);
-  if (action === 'translate') {
-    return { kind: 'english', translation: { originalInput: input, primary: { hanzi: '我要迟到了。', pinyin: 'wǒ yào chídào le.', english: input }, alternatives: [], words: [], grammar_points: [] } };
-  }
+  if (action === 'translate') return fakeTranslate(input, opts);
   if (action === 'explain') {
     const words = fakeSegment(input);
     return {
@@ -154,6 +185,42 @@ const fakeAnalyse: CoachAnalyseFn = async (action, input) => {
   }
   return { kind: 'chinese', coach: { originalInput: input, inputLanguage: 'chinese', isCorrect: true, corrected: { hanzi: input, pinyin: '', english: '(E2E) Looks fine.' }, critique: '(E2E) The coach would explain here.', issues: [], alternatives: [], vocabSuggestions: [] } };
 };
+
+/**
+ * E2E: Translate. "Can you help me?" is ambiguous (a friend or a stranger → 你 / 您) — a question first when
+ * the app can show one; Jerome's province question comes back the natural way, with the literal one as an
+ * alternative "closer to the English"; anything else is the old canned line.
+ */
+export const FAKE_AMBIGUOUS_TRANSLATE = 'Can you help me?';
+export const FAKE_PROVINCE_QUESTION = 'Is it normal for Chinese people to live in a province that they didn\'t grow up in?';
+function fakeTranslate(input: string, opts: CoachAnalyseOptions): CoachAnalysis {
+  const line = (hanzi: string, pinyin: string, english: string, note?: string) => ({ hanzi, pinyin, english, ...(note ? { note } : {}) });
+  const t = (primary: ReturnType<typeof line>, alternatives: Array<ReturnType<typeof line>>, usage_note?: string): CoachAnalysis => ({
+    kind: 'english',
+    translation: { originalInput: input, primary, alternatives, words: [], grammar_points: [], ...(usage_note ? { usage_note } : {}) },
+  });
+  if (input.trim().toLowerCase() === FAKE_AMBIGUOUS_TRANSLATE.toLowerCase()) {
+    if (opts.allowClarify && !opts.clarification) {
+      return { kind: 'clarify', clarify: { originalInput: input.trim(), question: '(E2E) Who are you asking?', options: ['A friend', 'Someone I don’t know'] } };
+    }
+    const answer = opts.clarification?.answer ?? '';
+    const polite = !isClarifySkip(answer) && /don.t know|stranger|polite/i.test(answer);
+    return polite
+      ? t(line('请问，您能帮我一下吗？', 'Qǐngwèn, nín néng bāng wǒ yíxià ma?', 'Excuse me, could you help me a moment?'), [], '(E2E) 您 and 请问 for someone you don’t know.')
+      : t(line('你能帮我一下吗？', 'Nǐ néng bāng wǒ yíxià ma?', 'Can you help me a moment?'), [], '(E2E) 你 and 一下 for a friend — casual.');
+  }
+  if (input.trim() === FAKE_PROVINCE_QUESTION) {
+    return t(
+      line('中国人在外地生活很正常吗？', 'Zhōngguórén zài wàidì shēnghuó hěn zhèngcháng ma?', 'Is it normal for Chinese people to live away from home?'),
+      [
+        line('很多中国人离开老家去别的省生活吗？', 'Hěn duō Zhōngguórén líkāi lǎojiā qù bié de shěng shēnghuó ma?', 'Do many Chinese people leave home for another province?', 'more concrete'),
+        line('中国人住在不是自己长大的省份，正常吗？', 'Zhōngguórén zhù zài bú shì zìjǐ zhǎngdà de shěngfèn, zhèngcháng ma?', 'Is it normal to live in a province you didn’t grow up in?', 'closer to the English, but less natural'),
+      ],
+      '(E2E) Chinese says 外地 — "outside place" — instead of a relative clause.',
+    );
+  }
+  return t(line('我要迟到了。', 'wǒ yào chídào le.', input), []);
+}
 
 /** E2E: sentences the fake check corrects (the rest "look fine"). */
 const FAKE_MISTAKES: Record<string, { corrected: { hanzi: string; pinyin: string; english: string }; critique: string }> = {
@@ -390,12 +457,13 @@ export async function enqueueCoachReply(
   env: Env,
   messageId: string,
   waitUntil?: (p: Promise<unknown>) => void,
+  opts: { clarify?: boolean } = {},
 ): Promise<void> {
   if (env.COACH_REPLY_QUEUE) {
-    await env.COACH_REPLY_QUEUE.send({ messageId });
+    await env.COACH_REPLY_QUEUE.send(opts.clarify ? { messageId, clarify: true } : { messageId });
     return;
   }
-  const run = runCoachReply(env, messageId).then((o) => console.log('[coach] reply (inline)', messageId, o));
+  const run = runCoachReply(env, messageId, opts.clarify ? { allowClarify: true } : {}).then((o) => console.log('[coach] reply (inline)', messageId, o));
   if (waitUntil) waitUntil(run);
   else await run;
 }
@@ -517,7 +585,9 @@ async function writeCoachReply(env: CoachEnv, messageId: string, deps: CoachRepl
       const analyse = deps.analyse === undefined ? defaultAnalyse(env) : deps.analyse;
       if (!analyse || !input) throw new StructuredCallError('The coach is not configured', false);
       const action = conversationAction({ action: row.c_action, input_language: row.c_input_language });
-      const analysis = await analyse(action, input);
+      // Translate after "Which do you mean?": the question just before his latest message is the one he answered.
+      const clarification = action === 'translate' ? answeredClarification(before) : null;
+      const analysis = await analyse(action, input, { userId, allowClarify: deps.allowClarify === true && !clarification, clarification });
       await finish(env.DB, messageId, JSON.stringify(analysis), null);
       return 'done';
     }

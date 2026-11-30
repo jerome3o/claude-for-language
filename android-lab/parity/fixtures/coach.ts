@@ -15,6 +15,9 @@ import {
   COACH_RESPOND_LABEL, COACH_PRACTISE_LABEL, COACH_PRACTISE_STOP, COACH_PRACTISE_AGAIN, COACH_PRACTISE_LISTEN,
   COACH_PRACTISE_LISTENING, COACH_PRACTISE_CHECKING, COACH_PRACTISE_OFFLINE, COACH_PRACTISE_EMPTY,
   coachReplyPollMs,
+  practiseAgainstVersions, COACH_PRACTISE_OTHER_VERSION,
+  normalizeClarification, parseClarification, openClarification, clarifyChips, isClarifySkip,
+  COACH_CLARIFY_SKIP, COACH_CLARIFY_BADGE, COACH_CLARIFY_HINT,
 } from '../../../shared/coach';
 
 const OUT = process.argv[2];
@@ -166,11 +169,65 @@ const practiseCopy = {
   offline: COACH_PRACTISE_OFFLINE, empty: COACH_PRACTISE_EMPTY,
 };
 
+// A take against the line practised AND the other versions shown with it (practiseAgainstVersions).
+const PRIMARY = '中国人在外地生活很正常吗？';
+const LITERAL = '中国人住在不是自己长大的省份，正常吗？';
+const versionCases: Array<[string, string, string[]]> = [
+  ['中国人在外地生活很正常吗', PRIMARY, [PRIMARY, LITERAL]],
+  ['中国人住在不是自己长大的省份正常吗', PRIMARY, [PRIMARY, LITERAL]],
+  ['中国人住在不是自己长大的省份正常吗', LITERAL, [PRIMARY, LITERAL]],
+  ['你号', '谢谢', ['谢谢', '你好']],
+  ['你好', '谢谢', ['谢谢', '你好。', '你好']],
+  ['他在沙发上放了很多东西', PRIMARY, [PRIMARY, LITERAL, '']],
+  ['中国人在外地', PRIMARY, [LITERAL]],
+  ['谢谢', '谢谢', []],
+  ['再见', '谢谢', ['谢谢！', ' 谢谢 ']],
+];
+const practiseVersions = versionCases.map(([transcript, target, versions]) => {
+  const p = practiseAgainstVersions(transcript, target, versions);
+  return { transcript, target, versions, judged: p.target, other: p.other, verdict: p.verdict, state: p.result.state };
+});
+
+// Translate's "Which do you mean?" (shared/coach/clarify.ts).
+const clarifyRaw: Array<[unknown, string]> = [
+  [{ question: '  Who are you asking? ', options: [' A friend ', 'a friend.', 'A stranger', 'Your boss', 'Your teacher', 'A child'] }, ' Can you help me? '],
+  [{ question: 'Who?', options: ['A friend', 'Just translate it'] }, 'x'],
+  [{ question: 'Who?', options: ['A friend', 'just translate it!', 'Someone else?'] }, 'x'],
+  [{ question: '', options: ['a', 'b'] }, 'x'],
+  [{ question: 'Q', options: 'a, b' }, 'x'],
+  [{ question: 'Q', options: ['a', 3, null, 'b'] }, 'x'],
+  [null, 'x'],
+  [{ question: 'Which   sense\nof miss?', options: ['Missed it', 'Long for it'] }, 'I miss the bus'],
+];
+const clarifyNormalize = clarifyRaw.map(([raw, input]) => ({ raw, input, result: normalizeClarification(raw, input) }));
+const clarifyJson = (options: unknown[]) => JSON.stringify({ kind: 'clarify', clarify: { originalInput: 'Can you help me?', question: 'Who are you asking?', options } });
+const Q = { role: 'assistant', content_type: 'analysis', content: clarifyJson(['A friend', 'Someone I don’t know']), status: null as string | null };
+const clarifyOpen = [
+  [Q],
+  [{ role: 'user', content_type: 'text', content: 'Can you help me?', status: null }, Q],
+  [Q, { role: 'user', content_type: 'text', content: 'A friend', status: null }],
+  [{ ...Q, status: 'pending' }],
+  [{ ...Q, status: 'failed' }],
+  [{ ...Q, content_type: 'text' }],
+  [{ ...Q, content: JSON.stringify({ kind: 'english', translation: {} }) }],
+  [{ ...Q, content: 'not json' }],
+  [{ ...Q, content: clarifyJson(['only one']) }],
+  [],
+].map((messages) => {
+  const c = openClarification(messages);
+  return { messages, result: c, chips: c ? clarifyChips(c) : null };
+});
+const clarifySkip = ['Just translate it', ' just translate it. ', 'JUST TRANSLATE IT!', 'A friend', '', 'Just translate'].map((answer) => ({ answer, skip: isClarifySkip(answer) }));
+const clarifyParse = [clarifyJson(['A', 'B']), '', 'null', '{"kind":"clarify"}', '{"kind":"english"}'].map((raw) => ({ raw, result: parseClarification(raw) }));
+
 // How often the Coach looks again while a reply is pending (shared/coach/poll.ts).
 const replyPoll = [0, 1, 999, 1000, 14_999, 15_000, 15_001, 60_000, -5].map((pendingForMs) => ({ pendingForMs, ms: coachReplyPollMs(pendingForMs) }));
 
 writeFileSync(join(OUT, 'coach.json'), JSON.stringify({
   replyPoll,
+  practiseVersions, practiseOtherVersion: COACH_PRACTISE_OTHER_VERSION,
+  clarifyNormalize, clarifyOpen, clarifySkip, clarifyParse,
+  clarifyCopy: { skip: COACH_CLARIFY_SKIP, badge: COACH_CLARIFY_BADGE, hint: COACH_CLARIFY_HINT },
   practise, practiseBlocks, practiseOutcomes, practiseCopy,
   mistakeChecks, mistakeCardLines, mistakeContents,
   mistakeLabel: COACH_MISTAKE_LESSON_LABEL, mistakeBusy: COACH_MISTAKE_LESSON_BUSY, mistakeContentType: MISTAKE_LESSON_CONTENT_TYPE,

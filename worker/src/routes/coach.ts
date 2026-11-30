@@ -39,7 +39,7 @@ import { outcomeForUpload } from '../services/lesson-revision';
 import { Hono } from 'hono';
 import type { CoachAnalysis, CoachMessage, Env } from '../types';
 import * as db from '../db/queries';
-import { resolveCoachAction, conversationAction, coachMistakeLessonOffered, parseMistakeLessonContent, MISTAKE_LESSON_CONTENT_TYPE } from '@shared/coach';
+import { resolveCoachAction, conversationAction, coachMistakeLessonOffered, openClarification, parseMistakeLessonContent, MISTAKE_LESSON_CONTENT_TYPE } from '@shared/coach';
 import { sanitizeAttemptData } from '@shared/lesson';
 import { insertLessonAttempt } from '../db/lesson-attempt-queries';
 import { createCustomLessonFromSpec } from '../services/custom-lesson';
@@ -240,8 +240,10 @@ coach.post('/coach/conversations/:id/messages', async (c) => {
     if (stored.some((m) => m.status === 'pending' && m.content_type !== MISTAKE_LESSON_CONTENT_TYPE)) {
       return c.json({ error: 'Claude is still answering your last message.' }, 409);
     }
+    // An answer to Translate's "Which do you mean?" (a thread started in a newer app): its reply is the translation.
+    const answersClarify = !isAsk && !!openClarification(stored);
     const userMsg = await db.addCoachMessage(c.env.DB, id, 'user', 'text', message.trim());
-    const pending = await db.addCoachMessage(c.env.DB, id, 'assistant', 'text', '', null, 'pending');
+    const pending = await db.addCoachMessage(c.env.DB, id, 'assistant', answersClarify ? 'analysis' : 'text', '', null, 'pending');
     if (isAsk) pending.answer_lang = await setTurnLanguage(c.env.DB, userId, pending.id, language, message);
     await enqueueCoachReply(c.env, pending.id, waitUntilOf(c));
     return c.json({ messages: [userMsg, pending].map(publicCoachMessage), toolResults: [] }, 202);
