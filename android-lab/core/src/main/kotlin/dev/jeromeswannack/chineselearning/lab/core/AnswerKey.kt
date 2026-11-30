@@ -462,4 +462,73 @@ object AnswerKey {
 
     /** The verdict's name in shared/cards/answer.ts (`AnswerVerdict`), for parity tests and analytics. */
     fun verdictName(v: Verdict): String = v.name.lowercase(java.util.Locale.ROOT)
+
+    // ---- Transcription slips: put the card's word back (docs/INSTANT_FEEDBACK.md "Transcription slips") ----
+
+    /** Port of `RestoredSwap`: the word's code-point index in the RESTORED text, the word, what the recogniser wrote. */
+    data class RestoredSwap(val at: Int, val word: String, val heard: String)
+
+    /** Port of `RestoredTranscript`: the transcript with the word put back (as is when nothing was restored). */
+    data class RestoredTranscript(val text: String, val swap: RestoredSwap?)
+
+    private fun isHanCodePoint(cp: String): Boolean =
+        Character.UnicodeScript.of(cp.codePointAt(0)) == Character.UnicodeScript.HAN
+
+    /** Port of `transcriptSyllables`: [spokenSyllables] over each run of Chinese characters; null elsewhere. */
+    private fun transcriptSyllables(chars: List<String>): List<String?> {
+        val out = MutableList<String?>(chars.size) { null }
+        var i = 0
+        while (i < chars.size) {
+            if (!isHanCodePoint(chars[i])) { i++; continue }
+            var j = i
+            while (j < chars.size && isHanCodePoint(chars[j])) j++
+            val s = spokenSyllables(chars.subList(i, j).joinToString(""))
+            if (s.size == j - i) for (k in s.indices) out[i + k] = s[k]
+            i = j
+        }
+        return out
+    }
+
+    /**
+     * Port of `restoreTargetWord`: when the transcript doesn't hold the card's word (or an accepted alternative) as
+     * written, the FIRST stretch of Chinese characters whose toned syllables sound like it (the by-sound rule of
+     * [checkSpoken] / [answerWithin]; the note's written pinyin accepted too) is replaced by it — 先你需要编饭 for 煸 biān →
+     * 先你需要煸饭. Another tone is never restored. One swap at most.
+     */
+    fun restoreTargetWord(transcript: String, word: String, alternatives: List<String> = emptyList(), notePinyin: String = ""): RestoredTranscript {
+        val asIs = RestoredTranscript(transcript, null)
+        val target = jsTrim(word)
+        if (transcript.isEmpty() || !hasHan(target) || !hasHan(transcript)) return asIs
+        val forms = listOf(target) + alternatives.map { jsTrim(it) }.filter { hasHan(it) }
+        val heardKey = PictureHuntMatch.toSimplified(hanziAnswerKey(transcript))
+        for (f in forms) {
+            val k = PictureHuntMatch.toSimplified(hanziAnswerKey(f))
+            if (k.isNotEmpty() && heardKey.contains(k)) return asIs
+        }
+        val targets = forms.map(::spokenSyllables)
+        val run = normalizeSpokenPinyin(notePinyin)
+        if (targets.none(::allSyllables) && run.isEmpty()) return asIs
+        val chars = codePoints(transcript)
+        val syl = transcriptSyllables(chars)
+        for (i in chars.indices) {
+            for (j in i + 1..chars.size) {
+                val w = syl.subList(i, j)
+                if (!allSyllables(w)) break
+                val heard = w.map { it!! }
+                var put: String? = null
+                for (f in forms.indices) {
+                    val t = targets[f]
+                    if (allSyllables(t) && syllablesMatch(heard, t.map { it!! })) { put = forms[f]; break }
+                }
+                if (put == null && run.isNotEmpty() && runMatches(heard, run)) put = target
+                if (put == null) continue
+                val text = chars.subList(0, i).joinToString("") + put + chars.subList(j, chars.size).joinToString("")
+                return RestoredTranscript(text, RestoredSwap(i, put, chars.subList(i, j).joinToString("")))
+            }
+        }
+        return asIs
+    }
+
+    /** Port of `restoredHint`: the subtle hint under a restored word ("heard as 编"). */
+    fun restoredHint(swap: RestoredSwap): String = "heard as ${swap.heard}"
 }

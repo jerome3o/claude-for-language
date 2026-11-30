@@ -136,7 +136,7 @@ describe('the fix, the input, the cache', () => {
     expect(pickSentenceCheckInput({ words: [], sentence: '' })).toEqual({ problems: ['words are required', 'sentence is required'] });
     const a = sentenceCheckCacheText({ words: ['本来', '要'], sentence: '我本来要去健身馆，但是我学中文。' }, 'check');
     expect(a).toBe(sentenceCheckCacheText({ words: ['本来', '要'], sentence: '我本来要去健身馆 但是我学中文' }, 'check'));
-    expect(a.startsWith('sentence_making:check:v3')).toBe(true);
+    expect(a.startsWith('sentence_making:check:v4')).toBe(true);
     expect(a).not.toBe(sentenceCheckCacheText({ words: ['本来', '要'], sentence: BENLAI.sentence }, 'fix'));
   });
 });

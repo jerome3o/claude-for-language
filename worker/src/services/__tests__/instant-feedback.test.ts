@@ -6,8 +6,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
 import { askJev, JEV_MODEL, JEV_URL, type JevAnswer } from '../jev/client';
-import { readJevSignals, rubricQuestions } from '../jev/rubric';
-import { fakeInstantSignals, instantCacheText, instantFeedback, instantState, pickInstantInput, type InstantInput } from '../instant-feedback';
+import { readJevSignals, readSlip, rubricQuestions, withSlip } from '../jev/rubric';
+import { fakeInstantSignals, instantCacheText, instantFeedback, instantState, pickInstantInput, restoreInstantInput, type InstantInput } from '../instant-feedback';
 import { costGroupFor } from '../../middleware/cost-guard';
 import { estimateCost, parseAiUsage, providerOf } from '../analytics/ai-usage';
 import instantRoutes from '../../routes/instant-feedback';
@@ -101,10 +101,42 @@ describe('rubric and state', () => {
     expect(JSON.stringify(rubricQuestions('translate'))).toContain('model answer');
   });
   it('the state is the check\'s own user turn (spoken scrubbed)', () => {
-    expect(instantState({ ...READ, answer: '我去，银行。取钱' })).toBe('Target word: 银行\nTask: Use 银行 (bank) in a sentence of your own.\nThe learner\'s sentence (SPOKEN — speech-recognition transcript, punctuation removed): 我去银行取钱');
+    expect(instantState({ ...READ, answer: '我去，银行。取钱' })).toBe('Target word: 银行 (yínháng)\nTask: Use 银行 (bank) in a sentence of your own.\nThe learner\'s sentence (SPOKEN — automatic speech-recognition transcript, punctuation removed): 我去银行取钱\nIts pinyin (with tones, from the app): Wǒ qù yínháng qǔ qián');
     const t = instantState({ surface: 'translate', answer: '我去银行', prompt_en: 'I go to the bank', model_answer: '我去银行。', input: 'typed' });
     expect(t).toContain('English to say in Chinese: I go to the bank');
     expect(t).toContain('<learner_answer>我去银行</learner_answer>');
+  });
+  it('a spoken answer is told it is a transcript, with its pinyin and the slip rule; a slip question is asked', () => {
+    const qs = rubricQuestions('read_sentence', [], { spoken: true });
+    expect(Object.keys(qs)).toEqual(['meaning', 'understandable', 'natural', 'errors', 'better', 'slip']);
+    expect(JSON.stringify(qs.meaning)).toContain('TRANSCRIPTION ERRORS');
+    expect(JSON.stringify(rubricQuestions('sentence_making'))).toContain('transcription error');
+    // The typed translate surface: no pinyin line.
+    const typed = instantState({ surface: 'translate', answer: '我去银行', prompt_en: 'I go to the bank', model_answer: '我去银行。', input: 'typed' });
+    expect(typed).not.toContain('Its pinyin');
+    const spoken = instantState({ surface: 'translate', answer: '我去银行', prompt_en: 'I go to the bank', model_answer: '我去银行。', input: 'spoken' });
+    expect(spoken).toContain('Its pinyin (with tones, from the app): wǒ qù yínháng');
+  });
+  it('a likely slip softens only the flags a same-sounding character causes', () => {
+    const flagged = { meaning: 'no' as const, p_meaning_yes: 0.1, understandable: 2 as const, natural: 2 as const, errors: 'serious' as const, p_better: 0.9 };
+    expect(readSlip({ slip: { noul: 0.8 } })).toBe(0.8);
+    expect(readSlip({})).toBeNull();
+    expect(withSlip(flagged, 0.3)).toEqual(flagged);
+    expect(withSlip(flagged, null)).toEqual(flagged);
+    expect(withSlip(flagged, 0.8)).toEqual({ ...flagged, meaning: 'partly', understandable: 3, errors: 'minor' });
+  });
+  it('Jerome\'s 煸 take: the word is put back before Jev reads it (先你需要编饭 → 先你需要煸饭)', () => {
+    const take = { surface: 'read_sentence' as const, answer: '先你需要编饭', input: 'spoken' as const, words: ['煸'], task: 'Use 煸 (to stir-fry until dry) in a sentence of your own.' };
+    const picked = pickInstantInput(take);
+    expect(picked).toEqual({ input: { ...take, answer: '先你需要煸饭' } });
+    const state = instantState((picked as { input: InstantInput }).input);
+    expect(state).toContain('Target word: 煸 (biān)');
+    expect(state).toContain(': 先你需要煸饭');
+    expect(state).toContain('Its pinyin (with tones, from the app): Xiān nǐ xūyào biān fàn');
+    // Typed: never touched. Another tone: never restored.
+    expect(restoreInstantInput({ ...take, input: 'typed' }).answer).toBe('先你需要编饭');
+    expect(restoreInstantInput({ ...take, answer: '先你需要便饭' }).answer).toBe('先你需要便饭');
+    expect(instantCacheText(restoreInstantInput(take))).toBe(instantCacheText({ ...take, answer: '先你需要煸饭' }));
   });
   it('the cache key ignores punctuation, keeps the context', () => {
     expect(instantCacheText(READ)).toBe(instantCacheText({ ...READ, answer: '我去银行，取钱。' }));

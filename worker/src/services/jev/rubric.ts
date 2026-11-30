@@ -12,7 +12,11 @@ import type { InstantSignals, InstantSurface, InstantTarget } from '@shared/inst
 import { SENTENCE_TRANSCRIPT_RULES } from '@shared/lesson/sentenceCheck';
 import type { JevAnswer, JevQuestion } from './client';
 
-const SPOKEN_RULE = 'A SPOKEN answer is a speech-recognition transcript with its punctuation removed: never judge punctuation or pauses; fillers (嗯, 那个) and restarts are not mistakes; a homophone the recogniser picked (在/再, 他/她, 的/得/地, 做/作) or digits for a number are the recogniser\'s, not the learner\'s; neither is one missing or doubled little word (是, 的, 了, 一, 个).';
+/**
+ * How every surface reads a SPOKEN answer. Transcription slips (docs/INSTANT_FEEDBACK.md): Jerome said 煸 biān in a
+ * sentence, the recogniser wrote 编 (biān — the same syllable and tone) and the read flagged "Doesn't quite make sense".
+ */
+export const SPOKEN_RULE = 'A SPOKEN answer is an automatic speech-recognition transcript with its punctuation removed (the state gives its pinyin with tones): never judge punctuation or pauses; fillers (嗯, 那个) and restarts are not mistakes; digits for a number are the recogniser\'s, and so is one missing or doubled little word (是, 的, 了, 一, 个). TRANSCRIPTION ERRORS: the recogniser often writes a character that sounds exactly like the one the learner said — the same syllable AND tone (编 for 煸 biān, 在 for 再, 他 for 她, 的 / 得 / 地, 做 / 作). That is a transcription error, not the learner\'s mistake: read the sentence as the most plausible same-sounding reading (the target word, when it sounds like it) and judge THAT; never mark the answer down for such a swap.';
 
 interface Context { context: string; rules: string[] }
 
@@ -81,12 +85,55 @@ export function targetWordQuestion(word: string): JevQuestion {
  * The questions for a surface (Jev question objects, keyed by id): the five, + `target_<i>` per word on sentence_making.
  * Score levels go from the worst (0) to the best.
  */
-export function rubricQuestions(surface: InstantSurface, words: readonly string[] = []): Record<string, JevQuestion> {
-  const base = baseQuestions(surface);
-  if (surface !== 'sentence_making') return base;
-  const out = { ...base };
-  words.slice(0, 6).forEach((w, i) => { out[`target_${i}`] = targetWordQuestion(w); });
+export function rubricQuestions(surface: InstantSurface, words: readonly string[] = [], opts: { spoken?: boolean } = {}): Record<string, JevQuestion> {
+  const out = { ...baseQuestions(surface) };
+  if (surface === 'sentence_making') words.slice(0, 6).forEach((w, i) => { out[`target_${i}`] = targetWordQuestion(w); });
+  if (opts.spoken) out.slip = slipQuestion(surface);
   return out;
+}
+
+/**
+ * Spoken answers only — "transcription slip" (docs/INSTANT_FEEDBACK.md): did the recogniser most likely write a wrong
+ * character that sounds exactly the same as what the learner said? One more question in the same request; a likely
+ * slip (`SLIP_P`) softens the flags such a swap alone causes (`withSlip`).
+ */
+export function slipQuestion(surface: InstantSurface): JevQuestion {
+  return {
+    type: 'noul',
+    instructions: {
+      ...contextOf(surface),
+      question: 'Given the context (the target word and what it means, or the task) and the transcript with its pinyin: is it likely that the speech recogniser wrote a wrong character that sounds exactly the same (the same syllable and tone) as what the learner actually said?',
+    },
+    criteria: {
+      true: 'Yes: a character in the transcript makes little sense where it stands, while a character with exactly the same pinyin and tone (often the target word) would make the sentence make sense — the learner most likely said that.',
+      false: 'No: every character makes sense as written, or what is wrong cannot be explained by a same-sounding character.',
+    },
+  };
+}
+
+/** P(slip) at or above which a slip is taken as likely. */
+export const SLIP_P = 0.6;
+
+/** P(a transcription slip), or null when it wasn't asked / is unreadable. */
+export function readSlip(answers: Record<string, JevAnswer> | null | undefined): number | null {
+  const p = num(answers?.slip?.noul);
+  return p == null ? null : Math.max(0, Math.min(1, p));
+}
+
+/**
+ * The signals with a likely transcription slip taken into account: the flags a same-sounding wrong character alone
+ * raises — "Doesn't quite make sense" (meaning no), "Hard to follow" (understandable ≤ 2) and "Something's off" (a
+ * serious error) — are softened to their nearest unflagged level; how natural it is (and P(better way)) stays. The
+ * shared route then decides as usual.
+ */
+export function withSlip(s: InstantSignals, pSlip: number | null): InstantSignals {
+  if (pSlip == null || pSlip < SLIP_P) return s;
+  return {
+    ...s,
+    meaning: s.meaning === 'no' ? 'partly' : s.meaning,
+    understandable: s.understandable <= 2 ? 3 : s.understandable,
+    errors: s.errors === 'serious' ? 'minor' : s.errors,
+  };
 }
 
 function baseQuestions(surface: InstantSurface): Record<string, JevQuestion> {

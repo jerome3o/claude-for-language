@@ -267,6 +267,21 @@ private fun YouSaidHead(tone: YouSaidTone? = null, state: String? = null, label:
  * relies on colour alone. [onPlay] = ▶ on the left (a read card's take); [onCoach] = ✎ Check in Coach
  * on the right of the yellow box only.
  */
+/** Test tag of the "You said" hanzi with a restored word (transcription slips). */
+const val YOU_SAID_RESTORED_TAG = "you-said-restored"
+
+/** [hanzi] with the restored word underlined in [color]; null when the swap doesn't line up with the text. */
+private fun restoredHanzi(hanzi: String, swap: AnswerKey.RestoredSwap, color: androidx.compose.ui.graphics.Color): androidx.compose.ui.text.AnnotatedString? {
+    val cps = hanzi.codePoints().toArray().map { String(Character.toChars(it)) }
+    val len = swap.word.codePointCount(0, swap.word.length)
+    if (swap.at < 0 || swap.at + len > cps.size || cps.subList(swap.at, swap.at + len).joinToString("") != swap.word) return null
+    return buildAnnotatedString {
+        append(cps.subList(0, swap.at).joinToString(""))
+        withStyle(SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline, color = color)) { append(swap.word) }
+        append(cps.subList(swap.at + len, cps.size).joinToString(""))
+    }
+}
+
 @Composable
 fun YouSaidBox(
     r: TranscriptionComparison,
@@ -290,6 +305,11 @@ fun YouSaidBox(
     sentence: Boolean = false,
     /** Drawn at the end of the box: the sentence's instant-feedback line (docs/INSTANT_FEEDBACK.md). */
     footer: (@Composable ColumnScope.() -> Unit)? = null,
+    /**
+     * Transcription slips (core AnswerKey.restoreTargetWord): [r]'s hanzi has the card's word put back where the
+     * recogniser wrote characters that sound exactly like it — that word underlined, "heard as 编" under the pinyin.
+     */
+    restored: AnswerKey.RestoredSwap? = null,
 ) {
     val device = if (r.isMatch) "match" else if (r.containsExpected) (if (sentence) "sentence" else "contains") else if (r.tonesOff) "close" else "miss"
     val state = claude?.state ?: device
@@ -313,7 +333,12 @@ fun YouSaidBox(
         if (diff != null && diffLine != null) {
             DiffMarkedText(diff.cells(), 22.sp, tag = YOU_SAID_DIFF_TAG, label = AnswerDiff.label(diff, diffLine, AnswerDiff.YOU_SAID))
         } else {
-            Text(r.transcribedHanzi.ifEmpty { "…" }, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, textAlign = TextAlign.Center)
+            val marked = restored?.let { restoredHanzi(r.transcribedHanzi, it, Lab.colors.muted) }
+            if (marked != null) {
+                Text(marked, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, textAlign = TextAlign.Center, modifier = Modifier.testTag(YOU_SAID_RESTORED_TAG))
+            } else {
+                Text(r.transcribedHanzi.ifEmpty { "…" }, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, textAlign = TextAlign.Center)
+            }
         }
         if (diff != null && diffLine != null) {
             // His own pinyin, his wrong syllables marked like the characters above (core AnswerDiff.pinyinLine).
@@ -324,6 +349,9 @@ fun YouSaidBox(
             val saidPinyin = tidyYouSaidPinyin(spokenPinyinLine(r.transcribedHanzi).ifBlank { r.transcribedPinyin })
             if (saidPinyin.isNotBlank()) {
                 Text(saidPinyin, fontSize = 14.sp, lineHeight = 19.sp, color = Lab.colors.muted, textAlign = TextAlign.Center)
+            }
+            if (restored != null && r.transcribedHanzi.isNotEmpty()) {
+                Text("${restored.word} — ${AnswerKey.restoredHint(restored)}", fontSize = 13.sp, lineHeight = 18.sp, color = Lab.colors.muted, textAlign = TextAlign.Center)
             }
         }
         // ONE line: what differs (the slim diff), else Claude's one-line reason.

@@ -41,6 +41,7 @@ import { pickChoiceCorrectionInput } from '@shared/lesson/choiceMistake';
 import { exactAnswerCheck, pickAnswerCheckInput, parseAnswerCheck, answerCheckApplies, isSpeakingCheckType, type AnswerCheckInput } from '@shared/lesson/answerCheck';
 import { aiSpendToday, dailyCostCap } from '../middleware/cost-guard';
 import { instantFeedback } from '../services/instant-feedback';
+import { pinyinSources } from '../services/pinyin-check';
 import { instantRequestOfAnswer, pillReviewCounts, type InstantResult } from '@shared/instant-feedback';
 import { trackServer } from '../services/analytics/server-events';
 import { StructuredCallError } from '../services/structured-call';
@@ -125,7 +126,7 @@ lessonAttempts.post('/lessons/sentence-fix', async (c) => {
   if ('problems' in picked) return c.json({ error: picked.problems.join('; '), problems: picked.problems }, 400);
   const started = Date.now();
   try {
-    const { fix, cached } = await fixMadeSentence(c.env.DB, picked.input, deps, picked.body.problem);
+    const { fix, cached } = await fixMadeSentence(c.env.DB, picked.input, { ...deps, pinyin: pinyinSources(c.env) }, picked.body.problem);
     return c.json({ fix, cached, ms: Date.now() - started });
   } catch (error) {
     return structuredFailure(c, error, 'sentence fix', SENTENCE_FIX_FAILED);
