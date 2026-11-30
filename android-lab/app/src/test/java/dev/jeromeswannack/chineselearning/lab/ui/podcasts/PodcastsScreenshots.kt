@@ -1,6 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.podcasts
 
-import dev.jeromeswannack.chineselearning.lab.core.CoachBreakdownWord
+import dev.jeromeswannack.chineselearning.lab.core.CoachPractise
 import dev.jeromeswannack.chineselearning.lab.core.chinese.Segmenter
 import dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts.Reveal
 import dev.jeromeswannack.chineselearning.lab.data.api.FeedEpisodeDto
@@ -15,8 +15,6 @@ import dev.jeromeswannack.chineselearning.lab.data.api.SuggestedPodcastDto
 import dev.jeromeswannack.chineselearning.lab.data.platform.Loadable
 import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
-import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachDeck
-import dev.jeromeswannack.chineselearning.lab.ui.coach.NewWordsSheetUi
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -43,7 +41,7 @@ class PodcastsScreenshots : LabScreenshotTest() {
     }
 
     @Test fun playerCovered() = shoot("podcasts-05-player-listen-first") {
-        EpisodeScreen(PodcastSamples.player(), EpisodeActions())
+        EpisodeScreen(PodcastSamples.player(), EpisodeActions(), practise = EpisodePractise.preview(emptyMap()))
     }
 
     @Test fun playerRevealed() = shoot("podcasts-06-player-revealed") {
@@ -54,23 +52,40 @@ class PodcastsScreenshots : LabScreenshotTest() {
     }
 
     @Test fun playerDark() = shoot("podcasts-07-player-dark", dark = true) {
-        EpisodeScreen(PodcastSamples.player(current = 0, mode = Reveal.ENGLISH, slow = true, auto = true, playing = true), EpisodeActions())
+        EpisodeScreen(PodcastSamples.player(current = 0, mode = Reveal.ENGLISH, slow = true, playing = true), EpisodeActions())
     }
 
     @Test fun downloading() = shoot("podcasts-08-player-downloading") {
         EpisodeScreen(PodcastSamples.player(audio = EpisodeAudio.Downloading(0.42), translating = true), EpisodeActions())
     }
 
-    @Test fun addWords() = shoot("podcasts-09-add-words") {
+    /** Revealed segments carry 🎤 beside ▶; the bottom of the card has no buttons — all of it reveals. */
+    @Test fun revealedWithMic() = shoot("podcasts-09-revealed-mic") {
+        EpisodeScreen(PodcastSamples.player(current = 1, reveals = mapOf(0 to Reveal.ENGLISH, 1 to Reveal.HANZI)), EpisodeActions(), practise = EpisodePractise.preview(emptyMap()))
+    }
+
+    /** 🎤 Say it on a long segment: the "You said" row with the characters that differ, and how much was right. */
+    @Test fun practised() = shoot("podcasts-11-practised") {
         EpisodeScreen(
-            PodcastSamples.player(current = 1, reveals = mapOf(1 to Reveal.ENGLISH)).copy(
-                newWords = NewWordsSheetUi(
-                    words = listOf(CoachBreakdownWord("周末", "zhōu mò", "weekend"), CoachBreakdownWord("散步", "sàn bù", "to take a walk"), CoachBreakdownWord("公园", "gōng yuán", "park")),
-                    decks = listOf(CoachDeck("d1", "Podcast words"), CoachDeck("d2", "HSK 3")),
-                    picked = setOf("散步"),
-                ),
-            ),
+            PodcastSamples.player(current = 1, reveals = mapOf(1 to Reveal.ENGLISH)),
             EpisodeActions(),
+            practise = EpisodePractise.preview(mapOf(1 to PodcastSamples.practised)),
+        )
+    }
+
+    /** Playing: the segment playing is highlighted ("● Now playing", even while it is still covered). */
+    @Test fun playingFollows() = shoot("podcasts-12-playing-follows") {
+        EpisodeScreen(PodcastSamples.player(current = 2, playing = true, reveals = mapOf(0 to Reveal.ENGLISH, 1 to Reveal.PINYIN)), EpisodeActions(), practise = EpisodePractise.preview(emptyMap()))
+    }
+
+    /** Scrolled away by hand while it plays: following pauses and "↓ Back to now" brings it back. */
+    @Test fun followChip() = shoot("podcasts-13-follow-chip") {
+        EpisodeScreen(
+            PodcastSamples.player(current = 1, playing = true, reveals = mapOf(5 to Reveal.ENGLISH, 6 to Reveal.HANZI)),
+            EpisodeActions(),
+            listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 5),
+            practise = EpisodePractise.preview(emptyMap()),
+            initialFollow = dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts.Follow(following = false),
         )
     }
 
@@ -88,6 +103,10 @@ object PodcastSamples {
         PodcastSegmentDto(1, 6100, 11800, "这个周末你一般做什么？我比较喜欢去公园散步。", "2", "zh", "zhè ge zhōu mò nǐ yì bān zuò shén me？ wǒ bǐ jiào xǐ huan qù gōng yuán sàn bù。", "What do you usually do at the weekend? I quite like going for a walk in the park."),
         PodcastSegmentDto(2, 12200, 17500, "有时候我也会去咖啡馆看书，一坐就是一下午。", "1", "zh", "yǒu shí hou wǒ yě huì qù kā fēi guǎn kàn shū， yí zuò jiù shì yí xià wǔ。", "Sometimes I also go to a café to read, and once I sit down I stay the whole afternoon."),
         PodcastSegmentDto(3, 17900, 22100, "哈哈，那你肯定很喜欢喝咖啡吧？", "2", "zh", "hā hā， nà nǐ kěn dìng hěn xǐ huan hē kā fēi ba？", "Haha, then you must really like coffee, right?"),
+        PodcastSegmentDto(4, 22400, 27900, "对，我每天早上都要喝一杯，不然没有精神。", "1", "zh", "duì， wǒ měi tiān zǎo shang dōu yào hē yì bēi， bù rán méi yǒu jīng shen。", "Yes, I have a cup every morning, otherwise I have no energy."),
+        PodcastSegmentDto(5, 28300, 33600, "那你周末会不会睡懒觉？", "2", "zh", "nà nǐ zhōu mò huì bu huì shuì lǎn jiào？", "So do you sleep in at the weekend?"),
+        PodcastSegmentDto(6, 33900, 39800, "当然会！周六我一般睡到十点才起床。", "1", "zh", "dāng rán huì！ zhōu liù wǒ yì bān shuì dào shí diǎn cái qǐ chuáng。", "Of course! On Saturdays I usually sleep until ten before I get up."),
+        PodcastSegmentDto(7, 40200, 45000, "好，今天我们就聊到这儿，下次见！", "2", "zh", "hǎo， jīn tiān wǒ men jiù liáo dào zhèr， xià cì jiàn！", "OK, that's all for today — see you next time!"),
     )
 
     val episode = PodcastEpisodeDto(
@@ -111,7 +130,6 @@ object PodcastSamples {
         mode: Reveal = Reveal.LISTEN,
         reveals: Map<Int, Reveal> = emptyMap(),
         slow: Boolean = false,
-        auto: Boolean = false,
         audio: EpisodeAudio = EpisodeAudio.Saved(74_719_232),
         translating: Boolean = false,
     ) = EpisodeUi(
@@ -123,12 +141,13 @@ object PodcastSamples {
         playing = playing,
         positionMs = segs[current].start_ms + 1500,
         slow = slow,
-        auto = auto,
         mode = mode,
         reveals = reveals,
         known = setOf("咖啡", "喜欢", "周末"),
-        newWordCount = 2,
     )
+
+    /** A take of segment 1 that stopped short (made up — no real recording). */
+    val practised = SegmentPractiseUi(result = CoachPractise.practise("这个周末你一般做什么我比较喜欢去公园", segs[1].text))
 
     val home = PodcastsHomeDto(
         subscriptions = listOf(

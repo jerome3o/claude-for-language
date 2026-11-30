@@ -12,26 +12,14 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import dev.jeromeswannack.chineselearning.lab.LabApp
-import dev.jeromeswannack.chineselearning.lab.core.CoachActions
-import dev.jeromeswannack.chineselearning.lab.core.CoachBreakdownWord
-import dev.jeromeswannack.chineselearning.lab.core.CoachNewWords
-import dev.jeromeswannack.chineselearning.lab.core.PickerDecks
-import dev.jeromeswannack.chineselearning.lab.core.ReaderWords
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerStack
 import dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts
 import dev.jeromeswannack.chineselearning.lab.data.HttpException
-import dev.jeromeswannack.chineselearning.lab.data.api.EnrichWordIn
 import dev.jeromeswannack.chineselearning.lab.data.api.FeedEpisodeDto
-import dev.jeromeswannack.chineselearning.lab.data.api.GlossWordIn
-import dev.jeromeswannack.chineselearning.lab.data.api.NewNoteBody
 import dev.jeromeswannack.chineselearning.lab.data.api.PodcastEpisodeDto
 import dev.jeromeswannack.chineselearning.lab.data.api.PodcastFeedViewDto
-import dev.jeromeswannack.chineselearning.lab.data.api.PodcastSegmentDto
 import dev.jeromeswannack.chineselearning.lab.data.api.PodcastsHomeDto
-import dev.jeromeswannack.chineselearning.lab.data.api.addNotesBatch
-import dev.jeromeswannack.chineselearning.lab.data.api.enrichWords
 import dev.jeromeswannack.chineselearning.lab.data.api.forgetPodcastEpisode
-import dev.jeromeswannack.chineselearning.lab.data.api.glossWords
 import dev.jeromeswannack.chineselearning.lab.data.api.makePodcastLesson
 import dev.jeromeswannack.chineselearning.lab.data.api.podcastFeedView
 import dev.jeromeswannack.chineselearning.lab.data.api.podcastsHome
@@ -41,17 +29,10 @@ import dev.jeromeswannack.chineselearning.lab.data.api.subscribePodcast
 import dev.jeromeswannack.chineselearning.lab.data.api.transcribeEpisode
 import dev.jeromeswannack.chineselearning.lab.data.api.unsubscribePodcast
 import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
-import dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore
+import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
+import dev.jeromeswannack.chineselearning.lab.data.podcasts.EpisodePlayer
 import dev.jeromeswannack.chineselearning.lab.data.podcasts.PodcastPrefs
 import dev.jeromeswannack.chineselearning.lab.data.podcasts.PodcastStore
-import dev.jeromeswannack.chineselearning.lab.data.podcasts.SegmentPlayer
-import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
-import dev.jeromeswannack.chineselearning.lab.fx.Sounds
-import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachDeck
-import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachRules
-import dev.jeromeswannack.chineselearning.lab.ui.coach.NewWordsActions
-import dev.jeromeswannack.chineselearning.lab.ui.coach.NewWordsResult
-import dev.jeromeswannack.chineselearning.lab.ui.coach.NewWordsSheetUi
 import dev.jeromeswannack.chineselearning.lab.ui.explorer.rememberExplorerTap
 import dev.jeromeswannack.chineselearning.lab.ui.nav.LabNav
 import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
@@ -118,14 +99,13 @@ fun NavGraphBuilder.podcastsGraph(nav: LabNav) {
             ui,
             EpisodeActions(
                 onBack = nav::back,
-                onPlay = vm::play,
+                onPlay = vm::playFrom,
                 onToggle = vm::toggle,
-                onReplay = vm::replay,
                 onPrev = vm::prev,
                 onNext = vm::next,
+                onSkip = vm::skip,
                 onSeek = vm::seek,
                 onSlow = vm::toggleSlow,
-                onAuto = vm::toggleAuto,
                 onMode = vm::cycleMode,
                 onReveal = vm::reveal,
                 onWord = { w, sentence ->
@@ -134,7 +114,7 @@ fun NavGraphBuilder.podcastsGraph(nav: LabNav) {
                         explore?.invoke(item)
                     }
                 },
-                onWords = vm::openWords,
+                onPractiseStart = vm::pause,
                 onDownload = vm::download,
                 onDeleteAudio = vm::deleteAudio,
                 onForget = { vm.forget { nav.back() } },
@@ -142,14 +122,6 @@ fun NavGraphBuilder.podcastsGraph(nav: LabNav) {
                 onReload = vm::reload,
                 onMakeLesson = vm::makeLesson,
                 onOpenLessons = { nav.open(Routes.lessons()) },
-                newWords = NewWordsActions(
-                    onToggle = vm::toggleWord,
-                    onDeck = vm::selectDeck,
-                    onAdd = vm::addWords,
-                    onBump = vm::bumpExisting,
-                    onClose = vm::closeWords,
-                    move = dev.jeromeswannack.chineselearning.lab.ui.kit.SourceDeckActions.from(nav.app, "podcast"),
-                ),
             ),
         )
     }
@@ -311,10 +283,8 @@ class PodcastFeedViewModel(private val app: LabApp, private val url: String) : V
 class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewModel() {
     private val store = PodcastStore.of(app, app.cache, app.repo.api)
     private val prefs = PodcastPrefs(app)
-    private val player = SegmentPlayer(viewModelScope)
-    private val local = MutableStateFlow(EpisodeUi(id, current = prefs.segment(id), slow = prefs.slow, auto = prefs.auto, mode = prefs.reveal))
-    private var knownNotes: List<String> = emptyList()
-    private var lastPlayed = -1
+    private val player = EpisodePlayer(viewModelScope, app)
+    private val local = MutableStateFlow(EpisodeUi(id, current = prefs.segment(id), slow = prefs.slow, mode = prefs.reveal))
     private var opened = false
     private var lessonWasGenerating = false
 
@@ -322,18 +292,18 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
         .stateIn(viewModelScope, SharingStarted.Eagerly, local.value)
 
     private val speed: Double get() = if (local.value.slow) 0.75 else 1.0
+    private val starts: List<Long> get() = local.value.segments.map { it.start_ms }
 
     init {
-        player.onStopped = { local.update { it.copy(playing = false) } }
+        player.onEnded = { local.update { it.copy(playing = false) } }
         viewModelScope.launch {
-            knownNotes = app.safely("podcast known words") {
+            val known = app.safely("podcast known words") {
                 withContext(Dispatchers.IO) {
                     val live = app.repo.dao.decks().map { it.id }.toHashSet()
-                    app.repo.dao.allNotes().filter { it.deckId in live }.map { it.hanzi }
+                    app.repo.dao.allNotes().filter { it.deckId in live }.map { it.hanzi.trim() }
                 }
             }.orEmpty()
-            local.update { it.copy(known = knownNotes.mapTo(HashSet()) { h -> h.trim() }) }
-            updateNewWordCount()
+            local.update { it.copy(known = known.toHashSet()) }
         }
         viewModelScope.launch {
             store.cachedEpisode(id)?.let { cached -> setEpisode(cached, fromCache = true) }
@@ -350,14 +320,18 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
             player.state.collect { s ->
                 local.update { u ->
                     var next = u.copy(playing = s.playing, positionMs = s.positionMs)
-                    // Keep playing: the transcript follows the audio.
-                    if (u.auto && s.playing && u.segments.isNotEmpty()) {
-                        val at = Podcasts.segmentAt(u.segments.map { it.start_ms }, s.positionMs + Podcasts.LEAD_MS)
+                    // The transcript follows the audio: the segment playing is the current one.
+                    if (s.playing && u.segments.isNotEmpty()) {
+                        val at = Podcasts.followIndex(u.segments.map { it.start_ms }, s.positionMs)
                         if (at >= 0 && at != u.current) next = next.copy(current = at)
                     }
                     next
                 }
             }
+        }
+        // A microphone opening (🎤 Say it on a segment) pauses the episode: it never plays into the take.
+        viewModelScope.launch {
+            PlaybackBus.micOpen.collect { open -> if (open && player.state.value.playing) pause() }
         }
         viewModelScope.launch {
             store.downloads.collect { d ->
@@ -371,7 +345,6 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
                 if (u.current != last) {
                     last = u.current
                     prefs.saveSegment(id, u.current)
-                    updateNewWordCount()
                 }
             }
         }
@@ -424,7 +397,6 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
                 // Opened to listen: fetch the audio at once (Jerome: prefetch aggressively).
                 if (!wasListenable && app.online.value && ep.has_audio) download()
             }
-            if (!wasListenable) updateNewWordCount()
         }
     }
 
@@ -474,41 +446,52 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
         }
     }
 
-    // ---- playback
+    // ---- playback: the episode plays straight through; the transcript follows it
 
     private fun ensureLoaded(): Boolean {
-        val f = store.savedFile(id) ?: return false
-        return player.load(f)
-    }
-
-    fun play(i: Int) {
-        val u = local.value
-        val segs = u.segments
-        val s = segs.getOrNull(i) ?: return
-        if (u.playing && i == u.current) return pause()
-        if (!ensureLoaded()) {
+        val f = store.savedFile(id)
+        if (f == null || !player.load(f)) {
             local.update { it.copy(notice = "The audio isn't on this phone yet.") }
-            return
+            return false
         }
-        app.haptics.tick()
-        val stop = if (u.auto) null else Podcasts.stopAt(s.end_ms, segs.getOrNull(i + 1)?.start_ms)
-        local.update { it.copy(current = i, notice = null) }
-        player.play(Podcasts.startAt(s.start_ms), stop, speed)
-        app.analytics.track("podcast.segment_play", mapOf("slow" to u.slow, "replay" to (i == lastPlayed), "auto" to u.auto))
-        lastPlayed = i
+        return true
     }
 
+    /** Start playing from [fromMs] (on): never while a microphone is open (🎤 Say it). */
+    private fun startAt(fromMs: Long, from: String): Boolean {
+        if (!PlaybackBus.mayPlay()) return false
+        if (!ensureLoaded()) return false
+        app.haptics.tick()
+        local.update { it.copy(notice = null) }
+        player.play(fromMs, speed)
+        app.analytics.track("podcast.play", mapOf("from" to from, "slow" to local.value.slow))
+        return true
+    }
+
+    /** ▶ in a segment's corner: play the episode FROM there (⏸ when it is the one playing). */
+    fun playFrom(i: Int) {
+        val u = local.value
+        val s = u.segments.getOrNull(i) ?: return
+        if (u.playing && i == u.current) return pause()
+        local.update { it.copy(current = i) }
+        startAt(Podcasts.playFrom(s.start_ms), "segment")
+    }
+
+    /** The bar's ▶ / ⏸: carry on from where it stopped, or from the current segment when it was moved. */
     fun toggle() {
         val u = local.value
         if (u.playing) return pause()
-        play(u.current)
-    }
-
-    fun replay() {
-        val u = local.value
-        if (u.playing) player.pause()
-        local.update { it.copy(playing = false) }
-        play(u.current)
+        val s = u.segments.getOrNull(u.current) ?: return
+        val pos = player.state.value.positionMs
+        val loaded = player.state.value.loaded
+        // Where the player stands is still in the current segment: resume there; else start the segment.
+        if (loaded && pos > 0 && Podcasts.followIndex(starts, pos) == u.current && PlaybackBus.mayPlay()) {
+            app.haptics.tick()
+            player.resume(speed)
+            app.analytics.track("podcast.play", mapOf("from" to "bar", "slow" to u.slow))
+        } else {
+            startAt(Podcasts.playFrom(s.start_ms), "bar")
+        }
     }
 
     fun pause() {
@@ -518,31 +501,35 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
     fun next() = step(+1)
     fun prev() = step(-1)
 
+    /** ⏮ / ⏭: the segment before / after, playing on when it was playing. */
     private fun step(d: Int) {
         val u = local.value
         val i = (u.current + d).coerceIn(0, maxOf(0, u.segments.size - 1))
         if (i == u.current) return
-        if (u.canPlay) {
-            if (u.playing) player.pause()
-            local.update { it.copy(playing = false) }
-            play(i)
-        } else {
-            local.update { it.copy(current = i) }
-        }
+        moveTo(i, Podcasts.playFrom(u.segments[i].start_ms))
     }
 
+    /** ⏪ / ⏩ 10 s. */
+    fun skip(back: Boolean) {
+        val u = local.value
+        if (u.segments.isEmpty()) return
+        val pos = Podcasts.skip(u.positionMs, if (back) -Podcasts.SKIP_MS else Podcasts.SKIP_MS, u.durationMs)
+        moveTo(Podcasts.followIndex(starts, pos), pos)
+    }
+
+    /** The timeline: tap / drag = that moment of the episode. */
     fun seek(fraction: Float) {
         val u = local.value
         if (u.segments.isEmpty()) return
         val ms = (fraction * u.durationMs).toLong()
-        val i = Podcasts.segmentAt(u.segments.map { it.start_ms }, ms).coerceAtLeast(0)
-        if (i == u.current) return
-        local.update { it.copy(current = i) }
-        if (u.playing) {
-            player.pause()
-            local.update { it.copy(playing = false) }
-            play(i)
-        }
+        moveTo(Podcasts.followIndex(starts, ms), ms)
+    }
+
+    private fun moveTo(i: Int, ms: Long) {
+        if (i < 0) return
+        local.update { it.copy(current = i, positionMs = ms) }
+        if (local.value.playing) player.play(ms, speed)
+        else if (player.state.value.loaded || (local.value.canPlay && ensureLoaded())) player.seek(ms)
     }
 
     fun toggleSlow() {
@@ -550,17 +537,6 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
         local.update { it.copy(slow = !it.slow) }
         prefs.slow = local.value.slow
         player.setSpeed(speed)
-    }
-
-    fun toggleAuto() {
-        app.haptics.tick()
-        local.update { it.copy(auto = !it.auto) }
-        val u = local.value
-        prefs.auto = u.auto
-        if (u.playing) {
-            val s = u.segments.getOrNull(u.current)
-            player.setStopAt(if (u.auto || s == null) null else Podcasts.stopAt(s.end_ms, u.segments.getOrNull(u.current + 1)?.start_ms))
-        }
     }
 
     /** 👁: what every untapped segment shows — Listen first → Chinese → + pinyin → Everything. */
@@ -571,141 +547,14 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
         local.update { it.copy(mode = next, reveals = emptyMap()) }
     }
 
+    /** A tap on a segment card: one more line (never changes playback). */
     fun reveal(i: Int) {
         val u = local.value
         val s = u.segments.getOrNull(i) ?: return
         val next = Podcasts.nextReveal(u.reveal(i), hasPinyin = s.lang != "en", hasEnglish = s.english != null)
         app.haptics.tick()
-        local.update { it.copy(current = i, reveals = it.reveals + (i to next)) }
+        local.update { it.copy(reveals = it.reveals + (i to next)) }
         if (next != Podcasts.Reveal.LISTEN) app.analytics.track("podcast.reveal", mapOf("step" to next.analytics))
-    }
-
-    // ---- ➕ Words: the segment's new words as cards (the Coach's picker)
-
-    private fun wordsOf(s: PodcastSegmentDto): List<CoachBreakdownWord> {
-        val words = DeviceWords.of(s.text) ?: return emptyList()
-        val candidates = words.filter { ReaderWords.isTappable(it.text) && CoachActions.hasHan(it.text) }.map { CoachBreakdownWord(it.text.trim(), it.pinyin, it.gloss) }
-        return CoachNewWords.newWordsInSentence(candidates, knownNotes)
-    }
-
-    private fun updateNewWordCount() {
-        val s = local.value.segments.getOrNull(local.value.current)
-        val n = if (s == null) 0 else runCatching { wordsOf(s).size }.getOrDefault(0)
-        local.update { it.copy(newWordCount = n) }
-    }
-
-    fun openWords() {
-        val u = local.value
-        val s = u.segments.getOrNull(u.current) ?: return
-        val words = wordsOf(s)
-        if (words.isEmpty()) {
-            local.update { it.copy(notice = if (DeviceWords.of(s.text) == null) "The word lists are still loading — try again in a second." else "Every word in this segment is already in your decks. Tap a word to study it today.") }
-            return
-        }
-        viewModelScope.launch {
-            val decks = withContext(Dispatchers.IO) {
-                PickerDecks.inQueueOrder(app.repo.dao.decks(), { it.studyPriority }, { it.createdAt }).map { CoachDeck(it.id, it.name) }
-            }
-            if (decks.isEmpty()) {
-                local.update { it.copy(notice = "Make a deck first (More → Decks), then add words to it.") }
-                return@launch
-            }
-            // Source decks: a podcast's words go straight into "From lessons & practice" (no deck to pick).
-            local.update { it.copy(newWords = NewWordsSheetUi(words, decks, sourceKey = "practice")) }
-            // The meanings, so he can choose (Haiku, one call; the picker works without them).
-            if (!app.online.value) return@launch
-            val glossed = app.safely("podcast gloss") { app.repo.api.glossWords(words.map { GlossWordIn(it.hanzi, it.pinyin.ifBlank { null }) }) }.orEmpty()
-            if (glossed.isEmpty()) return@launch
-            val byHanzi = glossed.associateBy { it.hanzi }
-            local.update { st ->
-                val sheet = st.newWords ?: return@update st
-                st.copy(newWords = sheet.copy(words = sheet.words.map { w -> byHanzi[w.hanzi]?.let { g -> w.copy(pinyin = w.pinyin.ifBlank { g.pinyin }, gloss = g.english) } ?: w }))
-            }
-        }
-    }
-
-    fun closeWords() = local.update { if (it.newWords?.saving == true) it else it.copy(newWords = null) }
-
-    fun toggleWord(hanzi: String) = local.update { u ->
-        val s = u.newWords?.takeIf { !it.saving } ?: return@update u
-        u.copy(newWords = s.copy(picked = if (hanzi in s.picked) s.picked - hanzi else s.picked + hanzi, error = null))
-    }
-
-    fun selectDeck(deckId: String) = local.update { u -> u.copy(newWords = u.newWords?.copy(deckId = deckId)) }
-
-    /** Gloss what still has no meaning → card drafts → enrich-words → ONE batch with skip_existing (like the Coach). */
-    fun addWords() {
-        val sheet = local.value.newWords ?: return
-        val seg = local.value.segments.getOrNull(local.value.current) ?: return
-        val target = sheet.sourceKey?.let { dev.jeromeswannack.chineselearning.lab.core.SourceDecks.ref(it) } ?: sheet.deck?.id ?: return
-        val targetName = sheet.sourceKey?.let { dev.jeromeswannack.chineselearning.lab.core.SourceDecks.name(it) } ?: sheet.deck?.name ?: "your deck"
-        val chosen = sheet.chosen
-        if (sheet.saving || chosen.isEmpty()) return
-        if (!app.online.value) {
-            local.update { it.copy(newWords = sheet.copy(error = "You're offline — adding cards needs a connection. Your ticks are kept.")) }
-            return
-        }
-        local.update { it.copy(newWords = sheet.copy(saving = true, error = null)) }
-        viewModelScope.launch {
-            val missing = chosen.filter { it.gloss.isBlank() }
-            val glossed = if (missing.isEmpty()) emptyMap() else app.safely("podcast gloss") {
-                app.repo.api.glossWords(missing.map { GlossWordIn(it.hanzi, it.pinyin.ifBlank { null }) })
-            }.orEmpty().associateBy { it.hanzi }
-            val words = chosen.map { w -> glossed[w.hanzi]?.let { g -> w.copy(pinyin = w.pinyin.ifBlank { g.pinyin }, gloss = g.english) } ?: w }.filter { it.gloss.isNotBlank() }
-            if (words.isEmpty()) {
-                local.update { u -> u.copy(newWords = u.newWords?.copy(saving = false, error = "Couldn't find the meanings — try again.")) }
-                return@launch
-            }
-            val cards = CoachNewWords.newWordCards(words, seg.text, seg.pinyin, seg.english)
-            val enriched = app.safely("podcast enrich") { app.repo.api.enrichWords(cards.map { EnrichWordIn(it.hanzi, it.pinyin, it.english) }) }.orEmpty().associateBy { it.hanzi }
-            val notes = cards.map { c ->
-                val e = enriched[c.hanzi]
-                val ownClue = e?.sentence_clue?.takeIf { it.isNotBlank() && it.contains(c.hanzi) } != null
-                NewNoteBody(
-                    c.hanzi, c.pinyin, c.english,
-                    fun_facts = e?.fun_facts?.takeIf { it.isNotBlank() },
-                    sentence_clue = if (ownClue) e!!.sentence_clue else c.sentenceClue,
-                    sentence_clue_pinyin = if (ownClue) e!!.sentence_clue_pinyin else c.sentenceCluePinyin,
-                    sentence_clue_translation = if (ownClue) e!!.sentence_clue_translation else c.sentenceClueTranslation,
-                )
-            }
-            try {
-                val res = app.repo.api.addNotesBatch(target, notes, skipExisting = true)
-                if (sheet.sourceKey != null) {
-                    app.analytics.track("deck.source_add", mapOf("deck_key" to sheet.sourceKey, "surface" to "podcast", "count" to res.created.size, "source_deck" to true, "existing" to res.existing.size))
-                }
-                knownNotes = knownNotes + res.created.map { it.hanzi } + res.existing.map { it.hanzi }
-                app.analytics.track("podcast.add_card", mapOf("count" to res.created.size, "existing" to res.existing.size))
-                if (res.created.isNotEmpty()) {
-                    app.sounds.play(Sounds.Sfx.CORRECT, 0.6f)
-                    app.haptics.correct()
-                }
-                val failed = res.failed.map { f -> "${f.hanzi}: ${f.error}" }
-                local.update { u ->
-                    u.copy(
-                        newWords = u.newWords?.copy(
-                            saving = false,
-                            result = NewWordsResult(res.created.map { it.hanzi }, res.deck?.name ?: targetName, res.existing, failed, res.created.map { it.id }, res.deck?.id.orEmpty(), sheet.sourceKey),
-                        ),
-                        known = u.known + res.created.map { it.hanzi } + res.existing.map { it.hanzi },
-                    )
-                }
-                updateNewWordCount()
-                app.scope.launch { app.safely("podcast cards sync") { app.repo.sync() } }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                local.update { u -> u.copy(newWords = u.newWords?.copy(saving = false, error = if (!app.online.value) CoachRules.OFFLINE else e.readable())) }
-            }
-        }
-    }
-
-    fun bumpExisting(noteId: String) {
-        viewModelScope.launch {
-            app.safely("podcast bump") { BumpStore.bumpNotes(app, listOf(noteId), "podcast") } ?: return@launch
-            app.haptics.correct()
-            local.update { u -> u.copy(newWords = u.newWords?.let { it.copy(bumped = it.bumped + noteId) }) }
-        }
     }
 
     // ---- 🎓 Make a mini lesson

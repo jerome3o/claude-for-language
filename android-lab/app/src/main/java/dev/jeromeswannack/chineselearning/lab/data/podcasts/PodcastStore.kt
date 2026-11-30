@@ -162,8 +162,4 @@ class PodcastPrefs(context: Context) {
     var slow: Boolean
         get() = sp.getBoolean("slow", false)
         set(v) { sp.edit().putBoolean("slow", v).apply() }
-
-    var auto: Boolean
-        get() = sp.getBoolean("auto", false)
-        set(v) { sp.edit().putBoolean("auto", v).apply() }
 }

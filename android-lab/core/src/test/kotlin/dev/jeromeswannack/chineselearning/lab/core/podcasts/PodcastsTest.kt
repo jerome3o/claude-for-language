@@ -40,12 +40,71 @@ class PodcastsTest {
     }
 
     @Test
-    fun oneSegmentStopsJustAfterItsEndButNeverInTheNext() {
-        assertEquals(4250, Podcasts.stopAt(4000, 6000))
-        assertEquals(4100, Podcasts.stopAt(4000, 4100))
-        assertEquals(4250, Podcasts.stopAt(4000, null))
-        assertEquals(0, Podcasts.startAt(50))
-        assertEquals(880, Podcasts.startAt(1000))
+    fun gapsKeepThePreviousSegmentAndOverlapsNeverFlicker() {
+        // 0: 0–3.8 s · gap · 1: 4.2–9.5 s overlapping 2: 9.1–15 s · 3: 15–20 s
+        val starts = listOf(0L, 4200L, 9100L, 15000L)
+        assertEquals(0, Podcasts.segmentAt(starts, 4000)) // in the gap: the previous one stays current
+        assertEquals(1, Podcasts.segmentAt(starts, 9000))
+        assertEquals(2, Podcasts.segmentAt(starts, 9300)) // in the overlap: the later one has taken over
+        // Sweeping the position forward the index only moves forward, each change once.
+        val seen = (0L..20_000L step 20).map { Podcasts.followIndex(starts, it) }
+        assertEquals(seen.sorted(), seen)
+        assertEquals(listOf(0, 1, 2, 3), seen.distinct())
+    }
+
+    @Test
+    fun playFromSeeksJustBeforeTheSegmentAndItIsCurrentAtOnce() {
+        assertEquals(0, Podcasts.playFrom(50))
+        assertEquals(850, Podcasts.playFrom(1000))
+        val starts = listOf(0L, 1000L, 6000L)
+        assertEquals(1, Podcasts.followIndex(starts, Podcasts.playFrom(1000)))
+        assertEquals(2, Podcasts.followIndex(starts, Podcasts.playFrom(6000)))
+        // Before the first segment starts, the first is the one to follow.
+        assertEquals(0, Podcasts.followIndex(listOf(3000L, 8000L), 0))
+        assertEquals(-1, Podcasts.followIndex(emptyList(), 500))
+    }
+
+    @Test
+    fun skipStaysInsideTheEpisode() {
+        assertEquals(0, Podcasts.skip(4000, -Podcasts.SKIP_MS, 60_000))
+        assertEquals(14_000, Podcasts.skip(4000, Podcasts.SKIP_MS, 60_000))
+        assertEquals(60_000, Podcasts.skip(55_000, Podcasts.SKIP_MS, 60_000))
+        assertEquals(65_000, Podcasts.skip(55_000, Podcasts.SKIP_MS, 0))
+    }
+
+    @Test
+    fun followPausesOnAHandScrollAndComesBack() {
+        var f = Podcasts.Follow()
+        assertTrue(f.scrolls)
+        assertFalse(f.showChip(playing = true, currentVisible = true))
+        f = f.scrolledByHand()
+        assertFalse(f.scrolls)
+        assertTrue(f.showChip(playing = true, currentVisible = false))
+        assertFalse(f.showChip(playing = false, currentVisible = false)) // paused: no chip
+        assertFalse(f.showChip(playing = true, currentVisible = true)) // the one playing is on screen anyway
+        // Playback moves on to a segment he can't see: still paused.
+        f = f.currentChanged(visible = false)
+        assertFalse(f.scrolls)
+        // …to one on screen again: following again.
+        f = f.currentChanged(visible = true)
+        assertTrue(f.scrolls)
+        // "↓ Follow" / play from a segment.
+        assertTrue(f.scrolledByHand().resumed().scrolls)
+        assertTrue(Podcasts.Follow().currentChanged(visible = false).scrolls)
+    }
+
+    @Test
+    fun practiseScoreOnlyForLongSegmentsNotAllRight() {
+        val long = "这个周末你一般做什么？我比较喜欢去公园散步。"
+        // Short line: the row's marks say it all.
+        assertNull(Podcasts.practiseScore("大家好", "大家", accepted = false))
+        assertNull(Podcasts.practiseScore(long, long, accepted = true))
+        val pct = Podcasts.practiseScore(long, "这个周末你一般做什么我比较喜欢去公园", accepted = false)!!
+        // Stopped two characters short of 20: the missing ones count.
+        assertEquals(90, pct)
+        assertEquals("≈ 82% of the characters right", Podcasts.practiseScoreLine(82))
+        assertEquals("≈ 95% of the characters right", Podcasts.practiseScoreLine(95))
+        assertEquals("✕ 40% of the characters right", Podcasts.practiseScoreLine(40))
     }
 
     @Test

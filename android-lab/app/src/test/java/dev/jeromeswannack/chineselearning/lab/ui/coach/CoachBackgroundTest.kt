@@ -1,8 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.coach
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,7 +10,7 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachBackgroundSamples as B
 
-/** Coach replies written in the background, no quick actions; the new-words picker the podcast episodes use (docs/CHAT.md "Chat ↔ Coach"). */
+/** Coach replies written in the background, no quick actions (docs/CHAT.md "Chat ↔ Coach"). */
 class CoachBackgroundTest : dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest() {
 
     @Test fun pendingAnalysisIsTheLoadingCard() {
@@ -37,34 +35,6 @@ class CoachBackgroundTest : dev.jeromeswannack.chineselearning.lab.testing.LabSc
         assertEquals(0, compose.onAllNodesWithTextCount("🃏 Card for this sentence"))
         assertEquals(0, compose.onAllNodesWithTextCount("💬 More examples"))
         assertEquals(0, compose.onAllNodesWithTextCount("📝 Card for the whole sentence"))
-    }
-
-    @Test fun pickerStartsWithNothingTicked() {
-        val ticked = mutableListOf<String>()
-        compose.setContent { LabTheme { CoachNewWordsForm(B.sheet, NewWordsActions(onToggle = { ticked += it })) } }
-        compose.onNodeWithTag(CoachNewWordsTags.ADD).assertIsNotEnabled()
-        compose.onNodeWithText("Tick the words to add").assertIsDisplayed()
-        compose.onNodeWithTag(CoachNewWordsTags.row("商店")).performClick()
-        assertEquals(listOf("商店"), ticked)
-    }
-
-    @Test fun pickerWithTwoTicked() {
-        compose.setContent { LabTheme { CoachNewWordsForm(B.sheet.copy(picked = setOf("商店", "东西")), NewWordsActions()) } }
-        compose.onNodeWithText("➕ Add 2 words").assertIsDisplayed()
-        compose.onNodeWithTag(CoachNewWordsTags.ADD).assertIsEnabled()
-    }
-
-    @Test fun doneScreenOffersStudyItToday() {
-        var bumped: String? = null
-        val done = B.sheet.copy(
-            picked = setOf("商店", "东西"),
-            result = NewWordsResult(listOf("商店"), "HSK 3 · Plans & time", listOf(dev.jeromeswannack.chineselearning.lab.data.api.BatchExistingDto(1, "东西", "n7", "Everyday words")), emptyList()),
-        )
-        compose.setContent { LabTheme { CoachNewWordsForm(done, NewWordsActions(onBump = { bumped = it })) } }
-        compose.onNodeWithText("✓ Added 1 card to HSK 3 · Plans & time: 商店").assertIsDisplayed()
-        compose.onNodeWithText("Already in Everyday words").assertIsDisplayed()
-        compose.onNodeWithTag(CoachNewWordsTags.bump("n7")).performClick()
-        assertEquals("n7", bumped)
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextCount(text: String): Int =

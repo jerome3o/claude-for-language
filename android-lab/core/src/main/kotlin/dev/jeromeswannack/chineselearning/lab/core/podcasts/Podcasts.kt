@@ -5,9 +5,11 @@ package dev.jeromeswannack.chineselearning.lab.core.podcasts
  * podcast player yet, android-lab/PARITY.md "Podcasts"), so there is no TypeScript to be
  * parity-tested against; core/src/test/…/PodcastsTest.kt pins them.
  *
- * A transcribed episode is a list of segments (≈ 3–15 s each). Listen first: a segment starts
- * covered, and each tap uncovers one more line — the Chinese, then its pinyin, then the English —
- * a tap on a fully open one covers it again (like the study card's example-sentence rows).
+ * A transcribed episode is a list of segments (≈ 3–15 s each). The episode plays straight through
+ * and the transcript follows it ([followIndex], [Follow]); ▶ on a segment plays FROM there
+ * ([playFrom]). Listen first: a segment starts covered, and each tap uncovers one more line — the
+ * Chinese, then its pinyin, then the English — a tap on a fully open one covers it again (like the
+ * study card's example-sentence rows).
  */
 object Podcasts {
     /** How much of a segment shows. */
@@ -36,7 +38,12 @@ object Podcasts {
         return Reveal.LISTEN
     }
 
-    /** The segment playing at [ms]: the last one starting at or before it (−1 before the first). */
+    /**
+     * `segmentAt`: the segment playing at [ms] — binary search for the last one starting at or before it (−1 before
+     * the first). Between two segments (a gap in the timestamps) the previous one stays current; where two overlap,
+     * the later one takes over at its start. Only start times decide, so as the position moves forward the index only
+     * ever moves forward too: gaps and overlaps can't make the highlight flicker back and forth.
+     */
     fun segmentAt(starts: List<Long>, ms: Long): Int {
         var lo = 0
         var hi = starts.size - 1
@@ -52,19 +59,69 @@ object Podcasts {
     }
 
     /**
-     * One segment played on its own stops a little after its end (speech recognition puts the end
-     * at the last syllable; the voice trails off) — but never into the next segment's speech.
+     * The segment the player follows at playback position [ms] (the card highlighted and kept in view): [segmentAt]
+     * [PRE_ROLL_MS] ahead — "play from here" seeks that much before the segment's start, so the segment tapped is
+     * current at once — and the first segment before the first one starts (−1 only without segments).
      */
-    fun stopAt(endMs: Long, nextStartMs: Long?): Long {
-        val tail = endMs + TAIL_MS
-        return if (nextStartMs != null && nextStartMs > endMs) minOf(tail, nextStartMs) else tail
+    fun followIndex(starts: List<Long>, ms: Long): Int = if (starts.isEmpty()) -1 else maxOf(0, segmentAt(starts, ms + PRE_ROLL_MS))
+
+    /** ▶ on a segment plays the episode FROM there, a little before its first syllable. */
+    const val PRE_ROLL_MS = 150L
+
+    /** Where "play from here" seeks for a segment starting at [startMs] (never before 0). */
+    fun playFrom(startMs: Long): Long = maxOf(0L, startMs - PRE_ROLL_MS)
+
+    /** The bar's ⏪ / ⏩. */
+    const val SKIP_MS = 10_000L
+
+    /** ⏪ / ⏩ [deltaMs] from [positionMs], kept inside the episode ([durationMs] ≤ 0 = unknown, no upper bound). */
+    fun skip(positionMs: Long, deltaMs: Long, durationMs: Long): Long {
+        val to = maxOf(0L, positionMs + deltaMs)
+        return if (durationMs > 0) minOf(to, durationMs) else to
     }
 
-    const val TAIL_MS = 250L
-    /** ▶ starts a little before the segment's first syllable. */
-    const val LEAD_MS = 120L
+    /**
+     * Follow along like a lyrics view: while following, the list scrolls to keep the current segment near the top
+     * third. Dragging the list by hand pauses it; it comes back when he taps "↓ Follow", plays from a segment or
+     * presses play, or when playback reaches a segment that is on screen again.
+     */
+    data class Follow(val following: Boolean = true) {
+        /** He dragged the list himself. */
+        fun scrolledByHand(): Follow = Follow(false)
 
-    fun startAt(startMs: Long): Long = maxOf(0L, startMs - LEAD_MS)
+        /** "↓ Follow", ▶ on a segment, play on the bar. */
+        fun resumed(): Follow = Follow(true)
+
+        /** Playback moved on to another segment; [visible] = that segment's card is on screen (it caught up with him). */
+        fun currentChanged(visible: Boolean): Follow = if (following || visible) Follow(true) else this
+
+        /** Scroll the list to the new current segment. */
+        val scrolls: Boolean get() = following
+
+        /** The "↓ Follow" chip: only while it plays and he has scrolled away from the segment playing. */
+        fun showChip(playing: Boolean, currentVisible: Boolean): Boolean = playing && !following && !currentVisible
+    }
+
+    /**
+     * 🎤 Say it on a segment: the share of the segment's characters he said right — for a LONG segment
+     * (more than [LONG_SEGMENT_CHARS] Han characters) he didn't get all right. The "You said" row marks which
+     * characters differ; on a 40-character line this says how close the whole was. Null for a short segment or an
+     * accepted take.
+     */
+    fun practiseScore(target: String, said: String, accepted: Boolean): Int? {
+        if (accepted) return null
+        val han = target.codePoints().filter { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }.count()
+        if (han <= LONG_SEGMENT_CHARS) return null
+        // The answer diff the "You said" row draws: a character he left out (stopped early) counts as missed.
+        val parts = dev.jeromeswannack.chineselearning.lab.core.AnswerDiff.of(said, target).parts.filter { it.kind != "plain" && it.kind != "extra" }
+        if (parts.isEmpty()) return null
+        return parts.count { it.kind == "ok" || it.kind == "sound" } * 100 / parts.size
+    }
+
+    const val LONG_SEGMENT_CHARS = 10
+
+    /** "≈ 82% of the characters right" (never ✓: the take wasn't accepted, the row above says what's off). */
+    fun practiseScoreLine(pct: Int): String = "${if (pct >= 60) "≈" else "✕"} $pct% of the characters right"
 
     /** "4:05" / "1:02:03". */
     fun clock(ms: Long): String {
