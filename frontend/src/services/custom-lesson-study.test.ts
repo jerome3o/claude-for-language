@@ -289,6 +289,49 @@ describe('selectNextItem with bumped cards ("⚡ Study it today")', () => {
   });
 });
 
+describe('selectNextItem: fresh words wait (shared/decks/fresh-cards.ts)', () => {
+  const pickId = (p: ReturnType<typeof selectNextItem>) => (p && 'card' in p ? p.card.id : null);
+  const pick = (queue: LocalCard[], fresh: Map<string, number>, opts: { bumped?: string[]; last?: string } = {}) =>
+    pickId(selectNextItem(queue, [], null, [], new Set(), opts.last, undefined, new Set(opts.bumped ?? []), undefined, false, () => 0, fresh));
+
+  it('a fresh word’s bumped card waits while anything else is left — even with a 0 roll', () => {
+    const bumped = makeCard({ queue: CardQueue.NEW, note_id: 'n-fresh' });
+    const review = makeCard();
+    expect(pick([bumped, review], new Map([['n-fresh', Date.now()]]), { bumped: [bumped.id] })).toBe(review.id);
+    // Not fresh any more → the ⚡ mix as before.
+    expect(pick([bumped, review], new Map(), { bumped: [bumped.id] })).toBe(bumped.id);
+  });
+
+  it('nothing else left → the fresh card, oldest mark first', () => {
+    const a = makeCard({ queue: CardQueue.NEW, note_id: 'n-a' });
+    const b = makeCard({ queue: CardQueue.NEW, note_id: 'n-b' });
+    expect(pick([b, a], new Map([['n-a', 1], ['n-b', 2]]))).toBe(a.id);
+  });
+
+  it('a learning card on cooldown comes first, but not the card just rated again', () => {
+    const fresh = makeCard({ queue: CardQueue.NEW, note_id: 'n-fresh' });
+    const cooling = makeCard({ queue: CardQueue.LEARNING, due_timestamp: Date.now() + 300_000 });
+    const marks = new Map([['n-fresh', Date.now()]]);
+    expect(pick([fresh, cooling], marks)).toBe(cooling.id);
+    expect(pick([fresh, cooling], marks, { last: cooling.id })).toBe(fresh.id);
+  });
+
+  it('the fresh word’s turn: its card is chosen the usual way (the lead card)', () => {
+    const read = makeCard({ queue: CardQueue.NEW, note_id: 'n-new', card_type: 'hanzi_to_meaning' });
+    const write = makeCard({ queue: CardQueue.NEW, note_id: 'n-new', card_type: 'meaning_to_hanzi' });
+    const later = makeCard({ queue: CardQueue.NEW, note_id: 'n-later', card_type: 'meaning_to_hanzi' });
+    const marks = new Map([['n-new', 1], ['n-later', 2]]);
+    const pickLead = selectNextItem([later, read, write], [], null, [], new Set(), undefined, undefined, new Set(), new Set(['n-new', 'n-later']), false, () => 0, marks);
+    expect(pickId(pickLead)).toBe(write.id);
+  });
+
+  it('a learning card of a fresh word keeps its own timer', () => {
+    const learning = makeCard({ queue: CardQueue.LEARNING, note_id: 'n-fresh', due_timestamp: Date.now() - 1000 });
+    const review = makeCard();
+    expect(pick([review, learning], new Map([['n-fresh', Date.now()]]))).toBe(learning.id);
+  });
+});
+
 describe('selectNextItem: a word of known characters starts with English → Chinese (shared/decks/lead-card.ts)', () => {
   it('offers the note’s meaning_to_hanzi card first, its hanzi_to_meaning card otherwise', () => {
     const read = makeCard({ queue: CardQueue.NEW, note_id: 'n-known', card_type: 'hanzi_to_meaning' });

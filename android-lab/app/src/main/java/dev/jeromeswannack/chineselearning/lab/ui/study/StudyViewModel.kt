@@ -75,13 +75,17 @@ class StudyViewModel(
     private var recentNoteIds: List<String> = emptyList()
     /** "⚡ Study it today": the pocket's cards still to rate this session (core Bumps.kt), and who bumped which note. */
     private var bumpedCardIds: MutableSet<String> = HashSet()
-    /**
-     * New words bumped DURING this session (core BumpNext — shared/decks/bump-next.ts): their lead card is the
-     * very next card, in the order bumped; a card leaves once rated. [seenBumps] = note id → the bump time
-     * already taken into account (the pocket when the queue loaded, then each one handled here).
-     */
-    private var nextUpIds: List<String> = emptyList()
+    /** Bumps handled so far: note id → the bump time already taken into account (the pocket at load, then [takeSessionBumps]). */
     private var seenBumps: MutableMap<String, Long> = HashMap()
+    /**
+     * Fresh words (core FreshCards — shared/decks/fresh-cards.ts): when each note was last bumped by him / created,
+     * and the ratings of the last few minutes (from the review events at load, then each rating; event id → rating)
+     * — a word he has just seen waits until 8 other cards (or 5 min) have gone by. [freshShown] = notes whose wait
+     * was reported (analytics).
+     */
+    private var freshMarks: MutableMap<String, Long> = HashMap()
+    private var freshReviews: List<Pair<String, dev.jeromeswannack.chineselearning.lab.core.FreshCards.Review>> = emptyList()
+    private var freshShown: MutableSet<String> = HashSet()
     /** Unseen notes whose first card is meaning_to_hanzi (every character known, core LeadCard). */
     /** Which card each unseen note starts with when not hanzi_to_meaning ("by ear", known characters — LeadCard.kt). */
     private var leadCards: Map<String, String> = emptyMap()
@@ -173,7 +177,53 @@ class StudyViewModel(
     }
 
     private fun nextItem(lastRatedCardId: String?) =
-        extras.next(queue, reviewedNoteIds, recentNoteIds, lastRatedCardId, System.currentTimeMillis(), cutoff, random, bumpedCardIds, leadCards, newWordsByEar, nextUpIds)
+        extras.next(queue, reviewedNoteIds, recentNoteIds, lastRatedCardId, System.currentTimeMillis(), cutoff, random, bumpedCardIds, leadCards, newWordsByEar, freshNow())
+
+    /** The notes fresh right now (core FreshCards). */
+    private fun freshNow(): Map<String, Long> = dev.jeromeswannack.chineselearning.lab.core.FreshCards.freshNotes(
+        freshMarks.map { (note, at) -> dev.jeromeswannack.chineselearning.lab.core.FreshCards.Mark(note, at) }, freshReviews.map { it.second }, System.currentTimeMillis(),
+    )
+
+    /** He has just seen [noteId] (a bump of his, a card added): it waits like any fresh word. */
+    private fun markFresh(noteId: String, sinceMs: Long) {
+        if (System.currentTimeMillis() - sinceMs >= dev.jeromeswannack.chineselearning.lab.core.FreshCards.FRESH_MAX_WAIT_MS) return
+        if (sinceMs > (freshMarks[noteId] ?: Long.MIN_VALUE)) {
+            freshMarks[noteId] = sinceMs
+            freshShown.remove(noteId)
+        }
+    }
+
+    /**
+     * Fresh words at a queue load, from what is stored so it survives a restart: his own bumps (not the tutor's —
+     * he hasn't seen those words) and the creation of the queue's unstarted notes' NEW cards, both within the
+     * window, and the ratings of that window (review events → their card's note). Port of useStudySession's
+     * loadFreshInputs.
+     */
+    private suspend fun loadFresh(now: Long) {
+        val window = dev.jeromeswannack.chineselearning.lab.core.FreshCards.FRESH_MAX_WAIT_MS
+        val marks = HashMap<String, Long>()
+        fun mark(note: String, at: Long?) {
+            if (at == null || now - at >= window) return
+            if (at > (marks[note] ?: Long.MIN_VALUE)) marks[note] = at
+        }
+        val parse = { s: String? -> s?.let { runCatching { Js.parseDate(it) }.getOrNull() } }
+        val (bumps, notes, reviews) = withContext(Dispatchers.IO) {
+            val unstarted = queue.filter { it.queue == CardQueue.NEW && it.noteId !in reviewedNoteIds }.map { it.noteId }.distinct()
+            // reviewedAt is ISO; a server-format row sorts below an ISO time of its own day, so read from a day
+            // earlier and apply the window after parsing.
+            val from = Js.toIsoString(now - window - 86_400_000L)
+            Triple(
+                dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.active(repo.dao),
+                if (unstarted.isEmpty()) emptyList() else unstarted.chunked(500).flatMap { repo.dao.notes(it) },
+                repo.dao.reviewsWithNotesSince(from),
+            )
+        }
+        for (b in bumps) if (b.bumpedByName == null) mark(b.noteId, parse(b.createdAt))
+        for (n in notes) mark(n.id, parse(n.createdAt))
+        freshMarks = marks
+        freshReviews = reviews.mapNotNull { r -> parse(r.reviewedAt)?.takeIf { now - it < window }?.let { r.id to dev.jeromeswannack.chineselearning.lab.core.FreshCards.Review(r.noteId, it) } }
+        freshShown = HashSet()
+    }
 
     /** "Flashcards done ✓ — Today's story left · Continue / Later" (celebrates the cards once a day). */
     private fun showExtrasBreak() {
@@ -234,7 +284,7 @@ class StudyViewModel(
             _ui.update { it.copy(showExplainer = pass == null && none && !studyPrefs.explainerSeen) }
         }
         viewModelScope.launch { load(resetRecent = true) }
-        // "⚡ Study it today" during the session (core BumpNext): every local change (a bump written here, a sync
+        // "⚡ Study it today" during the session (core FreshCards): every local change (a bump written here, a sync
         // bringing a just-added word's cards or Claude's bump_cards) — new bump rows join THIS session.
         if (practice == null && pass == null) viewModelScope.launch {
             repo.dataVersion.collect { runCatching { takeSessionBumps() }.onFailure { android.util.Log.w("StudyViewModel", "session bumps", it) } }
@@ -435,10 +485,10 @@ class StudyViewModel(
         bumpedCardIds = built.bumped.mapTo(HashSet()) { it.id }
         leadCards = built.leadCards
         newWordsByEar = built.newWordsByEar
-        // The pocket as the queue saw it: bumps made from now on are "during the session" (core BumpNext).
-        nextUpIds = emptyList()
+        // The pocket as the queue saw it: bumps made from now on join the session in takeSessionBumps.
         seenBumps = withContext(Dispatchers.IO) { dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.active(repo.dao) }
             .associateTo(HashMap()) { it.noteId to Js.parseDate(it.createdAt) }
+        runCatching { loadFresh(now) }.onFailure { android.util.Log.w("StudyViewModel", "fresh words", it) }
         // Usage analytics: once per visit to Study with cards to do.
         if (analyticsStartedAt == null && queue.isNotEmpty()) {
             analyticsStartedAt = now
@@ -684,6 +734,13 @@ class StudyViewModel(
             if (practice == null) dayStore.clearResumePoint()
             if (!wasDone || _ui.value.today == null) celebrate()
             return
+        }
+        // A word that was fresh (core FreshCards) shown for the first time since: how long it waited, and why it came.
+        freshMarks[card.noteId]?.let { mark ->
+            if (freshShown.add(card.noteId)) {
+                val st = dev.jeromeswannack.chineselearning.lab.core.FreshCards.status(dev.jeromeswannack.chineselearning.lab.core.FreshCards.Mark(card.noteId, mark), freshReviews.map { it.second }, System.currentTimeMillis())
+                app.analytics.track("study.fresh_card_shown", mapOf("waited" to st.waited, "why" to (st.why ?: "nothing_else"), "card_type" to card.cardType))
+            }
         }
         val view = withContext(Dispatchers.IO) {
             val note = repo.dao.note(card.noteId)
@@ -1019,7 +1076,6 @@ class StudyViewModel(
             val onScreen = (_ui.value.phase as? StudyPhase.Showing)?.view?.card?.id
             queue.removeAll { it.id in ids }
             bumpedCardIds.removeAll(ids)
-            nextUpIds = nextUpIds - ids
             if (undo?.card?.id in ids) { undo = null; _ui.update { it.copy(canUndo = false) } }
             _ui.update { it.copy(toast = message, counts = StudyQueue.counts(queue, reviewedNoteIds)) }
             toastJob?.cancel()
@@ -1054,7 +1110,6 @@ class StudyViewModel(
         val onScreen = (_ui.value.phase as? StudyPhase.Showing)?.view?.card?.id
         queue.removeAll { it.id in gone }
         bumpedCardIds.removeAll(gone)
-        nextUpIds = nextUpIds - gone
         if (undo?.card?.id in gone) { undo = null; _ui.update { it.copy(canUndo = false) } }
         _ui.update { it.copy(toast = outcome.message, forgetUndoable = true, counts = StudyQueue.counts(queue, reviewedNoteIds)) }
         toastJob?.cancel()
@@ -1939,26 +1994,30 @@ class StudyViewModel(
                 .map { it.toQueueCard() }
         }
         if (rows.isEmpty()) return
+        // He just looked at the word: it waits like any fresh word (core FreshCards).
+        val at = System.currentTimeMillis()
         for (c in rows) {
             bumpedCardIds += c.id
+            markFresh(c.noteId, at)
             if (queue.none { it.id == c.id }) queue += c
         }
         _ui.update { it.copy(counts = StudyQueue.counts(queue, reviewedNoteIds)) }
     }
 
     /**
-     * "⚡ Study it today" DURING the session (core BumpNext — shared/decks/bump-next.ts; Jerome, Nov 2026: "Don't add
-     * the new card to the mix straight away … it would be good if that blue card appeared straight away"): every
-     * bump row written while the session is open — the sentence breakdown → explorer → "+ Add as card" → ⚡, any ⚡,
-     * Ask Claude's bump_cards — puts its cards in THIS session: an unstarted word's lead card as the very next card
-     * (in the order bumped), the rest into the ⚡ mix. A word just added waits for the sync that brings its cards.
-     * ⚡ on the word's other cards in ⋯ (source study_card) adds its own cards ([addBumpedCards], sibling spacing).
-     * Port of useStudySession's takeSessionBumps.
+     * "⚡ Study it today" DURING the session: every bump row written while the session is open — the sentence
+     * breakdown → explorer → "+ Add as card" → ⚡, any ⚡, the long-press picker, Ask Claude's bump_cards — puts its
+     * cards in THIS session's ⚡ mix, and the word is FRESH (core FreshCards — Jerome, Nov 2026: "add a card / Study
+     * today → it immediately comes up" is what he doesn't want): it waits until 8 other cards (or 5 min) have gone
+     * by. A word just added waits for the sync that brings its cards. ⚡ on the word's other cards in ⋯ (source
+     * study_card) adds its own cards ([addBumpedCards]). Port of useStudySession's takeSessionBumps.
      */
     private suspend fun takeSessionBumps() {
         if (loadedDay.isEmpty()) return
-        val rows = withContext(Dispatchers.IO) { dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.active(repo.dao) }
-            .filter { it.source != "study_card" }
+        val all = withContext(Dispatchers.IO) { dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.active(repo.dao) }
+        // His own bumps mark the word fresh (the tutor's don't: he hasn't seen those).
+        for (b in all) if (b.bumpedByName == null) runCatching { Js.parseDate(b.createdAt) }.getOrNull()?.let { markFresh(b.noteId, it) }
+        val rows = all.filter { it.source != "study_card" }
         val fresh = rows.filter { r -> seenBumps[r.noteId].let { seen -> seen == null || Js.parseDate(r.createdAt) > seen + 1000 } }
             .sortedBy { Js.parseDate(it.createdAt) }
         if (fresh.isEmpty()) return
@@ -1980,19 +2039,9 @@ class StudyViewModel(
                 spans.associate { it.cardId to Js.parseDate(it.firstAt) },
                 cutoff.ts,
             ).filter { it.id !in held }
-            val started = row.noteId in reviewedNoteIds || cards.any { it.queue != CardQueue.NEW }
-            val nearby = currentView()?.card?.noteId == row.noteId ||
-                row.noteId in recentNoteIds.takeLast(dev.jeromeswannack.chineselearning.lab.core.Bumps.BUMP_SIBLING_GAP)
-            val plan = dev.jeromeswannack.chineselearning.lab.core.BumpNext.sessionPlan(pocket, started, nearby, newWordsByEar) { it.cardType }
             for (c in pocket) {
                 bumpedCardIds += c.id
                 if (queue.none { it.id == c.id }) queue += c
-            }
-            plan.next?.let { n ->
-                if (n.id !in nextUpIds) {
-                    nextUpIds = nextUpIds + n.id
-                    app.analytics.track("study.bump_next", mapOf("card_type" to n.cardType, "source" to row.source))
-                }
             }
             if (pocket.isNotEmpty()) changed = true
         }
@@ -2068,7 +2117,9 @@ class StudyViewModel(
             undo = UndoSnapshot(eventId, card, snapshotQueue, snapshotReviewed, snapshotRecent, before, wasBumped = card.id in bumpedCardIds)
             val wasBumped = card.id in bumpedCardIds || queue.any { it.noteId == card.noteId && it.id in bumpedCardIds }
             bumpedCardIds.remove(card.id)
-            nextUpIds = nextUpIds - card.id
+            // Fresh words count the cards rated since they were seen (core FreshCards).
+            val ratedAt = System.currentTimeMillis()
+            freshReviews = dev.jeromeswannack.chineselearning.lab.core.FreshCards.prune(freshReviews + (eventId to dev.jeromeswannack.chineselearning.lab.core.FreshCards.Review(card.noteId, ratedAt)), ratedAt) { it.second.atMs }
             queue.removeAll { it.id == card.id }
             // "Don't show a word's other card types on the same day" (core CardHolds): the word's NEW /
             // REVIEW siblings wait until tomorrow — not for a ⚡ bumped word.
@@ -2156,6 +2207,7 @@ class StudyViewModel(
         viewModelScope.launch {
             // The recording tied to that review goes too (the web deletes its pendingRecording).
             app.repo.platform.dao.deleteOutbox("rec-${snap.eventId}")
+            freshReviews = freshReviews.filter { it.first != snap.eventId }
             val restored = repo.undoReview(snap.eventId)?.toQueueCard() ?: snap.card
             queue = snap.queue.map { if (it.id == restored.id) restored else it }.toMutableList()
             if (queue.none { it.id == restored.id }) queue.add(restored)

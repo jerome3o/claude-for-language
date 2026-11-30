@@ -255,6 +255,9 @@ data class ReviewSummary(val reviews: Int, val correct: Int)
 /** A card's first and latest review (ISO). */
 data class ReviewSpan(val cardId: String, val firstAt: String, val lastAt: String)
 
+/** A rating and its card's note (fresh words, core FreshCards). */
+data class NoteReview(val id: String, val noteId: String, val reviewedAt: String)
+
 @Dao
 interface LabDao {
     // decks
@@ -333,6 +336,9 @@ interface LabDao {
     /** Today's numbers on the All done screen (docs/STUDY_SESSION.md): reviews since [sinceIso] and how many were Good / Easy. */
     @Query("SELECT COUNT(*) AS reviews, COALESCE(SUM(CASE WHEN rating >= 2 THEN 1 ELSE 0 END), 0) AS correct FROM review_events WHERE reviewedAt >= :sinceIso AND synced != -1")
     suspend fun reviewSummarySince(sinceIso: String): ReviewSummary
+    /** Ratings since [sinceIso] with their card's note — fresh words (core FreshCards) count the cards rated since a mark. */
+    @Query("SELECT e.id AS id, c.noteId AS noteId, e.reviewedAt AS reviewedAt FROM review_events e JOIN cards c ON c.id = e.cardId WHERE e.reviewedAt >= :sinceIso")
+    suspend fun reviewsWithNotesSince(sinceIso: String): List<NoteReview>
 
     // sentences
     @Query("SELECT * FROM sentences WHERE noteId = :noteId ORDER BY position") suspend fun sentencesFor(noteId: String): List<SentenceEntity>

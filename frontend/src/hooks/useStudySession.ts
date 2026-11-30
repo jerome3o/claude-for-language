@@ -46,7 +46,7 @@ import { markDailyActivity, getLocalDateString } from '../api/client';
 import { resumeCardId, studyScope, countSessionCards, type StudyResumePoint } from '@shared/study';
 import { publishSessionCounts } from '../services/sessionCounts';
 import { studyToday } from '../services/studyDay';
-import { bumpedCardsForNote, isLeadCard, mixBumpedCard, pickNextUpCard, sessionBumpPlan, BUMP_SIBLING_GAP, EAR_LEAD_CARD_TYPE, type LeadCardsArg } from '@shared/decks';
+import { bumpedCardsForNote, isLeadCard, mixBumpedCard, splitFreshCards, freshNotes, freshStatus, pruneFreshReviews, FRESH_MAX_WAIT_MS, EAR_LEAD_CARD_TYPE, type FreshMark, type FreshReview, type LeadCardsArg } from '@shared/decks';
 import { clearResumePoint, loadResumePoint, loadUndoSnapshot, saveUndoSnapshot } from '../services/studyResume';
 import { syncService } from '../services/sync';
 import { Rating, CardQueue, CardWithNote, Note, IntervalPreview, QueueCounts, Deck } from '../types';
@@ -176,16 +176,41 @@ export function selectNextItem(
   /** The random source of the ⚡ / new / review draws (tests inject a seeded one). */
   random: () => number = Math.random,
   /**
-   * New words bumped DURING this session (shared/decks/bump-next.ts): their lead card is the very next card,
-   * in the order bumped — before everything else, learning cards due now included.
+   * Fresh words (shared/decks/fresh-cards.ts `freshNotes`: note id → mark): a word he has just seen — bumped ⚡ or
+   * added — waits until 8 other cards (or 5 min) have gone by; its NEW / REVIEW cards are picked only when nothing
+   * else is left (oldest mark first). Jerome, Nov 2026: "I just looked at it, so I get it straight away."
    */
-  nextUpIds?: ReadonlyArray<string>,
+  freshNoteIds?: ReadonlyMap<string, number>,
 ): NextStudyItem | null {
-  const now = Date.now();
+  const { ready, waiting } = splitFreshCards(queue, freshNoteIds);
+  const card = selectNextCard(ready, waiting, recentNoteIds, reviewedNoteIds, lastRatedCardId, bumpedCardIds, leadCards, newWordsByEar, random);
+  if (card) return { card };
+  return selectNextExtra(readerQueue, grammarLesson, lastRatedReaderId);
+}
 
-  // Priority 0: a new word he just put in today ("⚡ Study it today" during the session) — next, straight away.
-  const nextUp = pickNextUpCard(queue, nextUpIds);
-  if (nextUp) return { card: nextUp };
+/**
+ * The cards part of selectNextItem: `queue` = the cards that may come now, `waiting` = the fresh ones
+ * (splitFreshCards), shown only when nothing else is left — before the card just rated comes round again.
+ */
+function selectNextCard(
+  queue: LocalCard[],
+  waiting: LocalCard[],
+  recentNoteIds: string[],
+  reviewedNoteIds: Set<string>,
+  lastRatedCardId: string | undefined,
+  bumpedCardIds: ReadonlySet<string> | undefined,
+  leadCards: LeadCardsArg | undefined,
+  newWordsByEar: boolean,
+  random: () => number,
+): LocalCard | null {
+  // The fresh words' turn (nothing else left): the word marked first, its card chosen the usual way (lead card…).
+  const fromWaiting = (): LocalCard | null => {
+    if (waiting.length === 0) return null;
+    const word = waiting.filter(c => c.note_id === waiting[0].note_id);
+    return selectNextCard(word, [], [], reviewedNoteIds, lastRatedCardId, bumpedCardIds, leadCards, newWordsByEar, random) ?? waiting[0];
+  };
+  if (queue.length === 0) return fromWaiting();
+  const now = Date.now();
 
   // Filter out recently studied notes (except learning cards)
   const availableCards = queue.filter(card => {
@@ -205,7 +230,7 @@ export function selectNextItem(
 
   if (learningDue.length > 0) {
     const card = pickWeightedLearningCard(learningDue, now);
-    if (card) return { card };
+    if (card) return card;
   }
 
   // Priority 2a: bumped cards ("⚡ Study it today"), in queue order, MIXED with the reviews:
@@ -214,7 +239,7 @@ export function selectNextItem(
   // filter still spaces out a word's sibling cards, and a bumped card never jumps the queue
   // within BUMP_SIBLING_GAP cards of its sibling (pickBumpedCard).
   const bumped = mixBumpedCard(cardsToChooseFrom, bumpedCardIds, recentNoteIds, random);
-  if (bumped) return { card: bumped };
+  if (bumped) return bumped;
 
   // Priority 2b: Mix new and review cards proportionally — without the pocket's cards (their
   // share was drawn above), unless nothing else is left.
@@ -233,15 +258,15 @@ export function selectNextItem(
 
     if (roll < newProbability && newCards.length > 0) {
       const card = pickPrioritizedNewCard(newCards, reviewedNoteIds, leadCards, newWordsByEar);
-      if (card) return { card };
+      if (card) return card;
     }
     if (reviewCards.length > 0) {
       const card = pickRandom(reviewCards);
-      if (card) return { card };
+      if (card) return card;
     }
     if (newCards.length > 0) {
       const card = pickPrioritizedNewCard(newCards, reviewedNoteIds, leadCards, newWordsByEar);
-      if (card) return { card };
+      if (card) return card;
     }
   }
 
@@ -254,14 +279,24 @@ export function selectNextItem(
   );
   if (cooldownCards.length > 0) {
     cooldownCards.sort((a, b) => (a.due_timestamp || 0) - (b.due_timestamp || 0));
-    // Prefer a different card from the one just rated, if alternatives exist
-    if (lastRatedCardId && cooldownCards.length > 1) {
-      const other = cooldownCards.find(c => c.id !== lastRatedCardId);
-      if (other) return { card: other };
-    }
-    return { card: cooldownCards[0] };
+    // Prefer a different card from the one just rated, if alternatives exist — a fresh word
+    // (fresh-cards.ts) before the card just rated comes round again.
+    const other = cooldownCards.find(c => c.id !== lastRatedCardId);
+    if (other) return other;
+    return fromWaiting() ?? cooldownCards[0];
   }
 
+  return fromWaiting();
+}
+
+/** Priority 4–5 of selectNextItem: once no card is left, graded readers, then today's grammar lesson. */
+function selectNextExtra(
+  readerQueue: LocalReader[],
+  grammarLesson: LocalGrammarLesson | null,
+  lastRatedReaderId: string | undefined,
+): NextStudyItem | null {
+  const now = Date.now();
+  const studyCutoff = getStudyCutoff();
   // Priority 4: All cards done — graded readers close out the session.
   // Learning readers whose timer expired first, then new/review readers,
   // then learning readers still on cooldown but due today.
@@ -299,6 +334,50 @@ export function selectNextItem(
   }
 
   return null;
+}
+
+/**
+ * Fresh words at a queue load (shared/decks/fresh-cards.ts), from what is stored so it survives a restart: the
+ * learner's own bumps (not the tutor's: he hasn't seen those words) and the notes created of the queue's unstarted
+ * NEW cards, both within FRESH_MAX_WAIT_MS, and the ratings of that window (review events → their card's note).
+ */
+async function loadFreshInputs(
+  dueCards: LocalCard[],
+  reviewedNoteIds: ReadonlySet<string>,
+  bumps: ReadonlyArray<{ note_id: string; created_at: string; bumped_by_name: string | null; pending?: string | null }>,
+): Promise<{ marks: Map<string, number>; reviews: Array<FreshReview & { id: string }> }> {
+  const now = Date.now();
+  const marks = new Map<string, number>();
+  const mark = (noteId: string, ms: number) => {
+    if (!Number.isFinite(ms) || now - ms >= FRESH_MAX_WAIT_MS) return;
+    if (ms > (marks.get(noteId) ?? -Infinity)) marks.set(noteId, ms);
+  };
+  for (const b of bumps) if (!b.bumped_by_name && b.pending !== 'clear') mark(b.note_id, bumpTimeMs(b.created_at));
+  const unstarted = [...new Set(dueCards.filter((c) => c.queue === CardQueue.NEW && !reviewedNoteIds.has(c.note_id)).map((c) => c.note_id))];
+  if (unstarted.length > 0) {
+    for (const n of await db.notes.bulkGet(unstarted)) if (n?.created_at) mark(n.id, bumpTimeMs(n.created_at));
+  }
+  const reviews: Array<FreshReview & { id: string }> = [];
+  try {
+    // reviewed_at is ISO here; a server-format row ('YYYY-MM-DD HH:MM:SS') sorts below an ISO time of its own day,
+    // so the index is read from a day earlier and the window applied after parsing.
+    const from = new Date(now - FRESH_MAX_WAIT_MS - 86_400_000).toISOString();
+    const events = (await db.reviewEvents.where('reviewed_at').aboveOrEqual(from).toArray())
+      .filter((e) => (e as { _synced?: number })._synced !== -1)
+      .map((e) => ({ id: e.id, card_id: e.card_id, at_ms: bumpTimeMs(e.reviewed_at) }))
+      .filter((e) => Number.isFinite(e.at_ms) && now - e.at_ms < FRESH_MAX_WAIT_MS);
+    if (events.length > 0) {
+      const cards = await db.cards.bulkGet([...new Set(events.map((e) => e.card_id))]);
+      const noteOf = new Map(cards.filter((c): c is LocalCard => !!c).map((c) => [c.id, c.note_id]));
+      for (const e of events) {
+        const note_id = noteOf.get(e.card_id);
+        if (note_id) reviews.push({ id: e.id, note_id, at_ms: e.at_ms });
+      }
+    }
+  } catch (err) {
+    console.warn('[useStudySession] reading the recent reviews for fresh words failed:', err);
+  }
+  return { marks, reviews };
 }
 
 export interface SessionStats {
@@ -397,11 +476,27 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
   const leadCardsRef = useRef<LeadCardsArg>(new Map());
   const newWordsByEarRef = useRef(false);
   const [bumpedCardIds, setBumpedCardIds] = useState<ReadonlySet<string>>(new Set());
-  // New words bumped during this session (shared/decks/bump-next.ts): their lead card comes next, in the
-  // order bumped; a card leaves once rated. `seenBumpsRef` = note id → the bump time already taken into
-  // account (every bump in the pocket when the queue loaded, then each one handled here).
-  const nextUpIdsRef = useRef<string[]>([]);
+  // Bumps handled so far: note id → the bump time already taken into account (every bump in the pocket when
+  // the queue loaded, then each one handled by takeSessionBumps).
   const seenBumpsRef = useRef<Map<string, number>>(new Map());
+  // Fresh words (shared/decks/fresh-cards.ts): when each note was last bumped by the learner / created, and the
+  // ratings of the last few minutes (from the review events at load, then each rating) — a word he has just
+  // seen waits until 8 other cards (or 5 min) have gone by. `freshShownRef` = notes whose wait was reported.
+  const freshMarksRef = useRef<Map<string, number>>(new Map());
+  const freshReviewsRef = useRef<Array<FreshReview & { id: string }>>([]);
+  const freshShownRef = useRef<Set<string>>(new Set());
+  const markFresh = useCallback((noteId: string, sinceMs: number) => {
+    if (!Number.isFinite(sinceMs) || Date.now() - sinceMs >= FRESH_MAX_WAIT_MS) return;
+    if (sinceMs > (freshMarksRef.current.get(noteId) ?? -Infinity)) {
+      freshMarksRef.current.set(noteId, sinceMs);
+      freshShownRef.current.delete(noteId);
+    }
+  }, []);
+  /** The fresh notes right now (selectNextItem's `freshNoteIds`). */
+  const freshNow = useCallback(() => {
+    const marks: FreshMark[] = [...freshMarksRef.current].map(([note_id, since_ms]) => ({ note_id, since_ms }));
+    return freshNotes(marks, freshReviewsRef.current, Date.now());
+  }, []);
 
   // Single-level undo (like Anki): snapshot of the state before the last rating. Kept for
   // the day across visits to Study (services/studyResume.ts) — leaving doesn't end anything.
@@ -452,8 +547,11 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       reviewedNoteIdsRef.current = reviewedIds;
       bumpedCardIdsRef.current = new Set(bumpedIds);
       setBumpedCardIds(new Set(bumpedIds));
-      nextUpIdsRef.current = [];
       seenBumpsRef.current = new Map(bumpsAtLoad.map((b) => [b.note_id, bumpTimeMs(b.created_at)]));
+      const freshAtLoad = await loadFreshInputs(dueCards, reviewedIds, bumpsAtLoad);
+      freshMarksRef.current = freshAtLoad.marks;
+      freshReviewsRef.current = freshAtLoad.reviews;
+      freshShownRef.current = new Set();
       leadCardsRef.current = leadCards ?? new Map();
       newWordsByEarRef.current = !!newWordsByEar;
       // The new-character shimmer reads the same seen set (services/newCharacters.ts).
@@ -568,6 +666,14 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       db.decks.get(card.deck_id),
     ]);
     if (!note) return false;
+
+    // A word that was fresh (fresh-cards.ts) shown for the first time since: how long it waited, and why it came.
+    const mark = freshMarksRef.current.get(card.note_id);
+    if (mark !== undefined && !freshShownRef.current.has(card.note_id)) {
+      freshShownRef.current.add(card.note_id);
+      const status = freshStatus({ note_id: card.note_id, since_ms: mark }, freshReviewsRef.current, Date.now());
+      track('study.fresh_card_shown', { waited: status.waited, why: status.why ?? 'nothing_else', card_type: card.card_type });
+    }
 
     applyQueueUpdates(updates);
     setCardVersion(v => v + 1);
@@ -687,7 +793,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       resumeTargetRef.current = null;
       setResume(null);
     }
-    const selection = selectNextItem(queue, readerQueue, grammarLesson, recentNoteIds, reviewedNoteIdsRef.current, undefined, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, nextUpIdsRef.current);
+    const selection = selectNextItem(queue, readerQueue, grammarLesson, recentNoteIds, reviewedNoteIdsRef.current, undefined, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, freshNow());
 
     if (selection && await presentSelection(selection)) return;
 
@@ -900,7 +1006,8 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     // its remaining NEW siblings count as secondary cards from here on.
     reviewedNoteIdsRef.current.add(noteId);
 
-    nextUpIdsRef.current = nextUpIdsRef.current.filter((id) => id !== cardId);
+    // Fresh words count the cards rated since they were seen (fresh-cards.ts).
+    freshReviewsRef.current = pruneFreshReviews([...freshReviewsRef.current, { id: reviewId, note_id: noteId, at_ms: Date.parse(reviewedAt) }], Date.now());
     // A bumped card is done with once rated (shared/decks/bumps.ts).
     if (bumpedCardIdsRef.current.delete(cardId)) {
       setBumpedCardIds(new Set(bumpedCardIdsRef.current));
@@ -910,7 +1017,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     const updates = { queue: newQueue, recentNoteIds: newRecentNoteIds };
 
     // Select the next item synchronously from the new queues
-    const selection = selectNextItem(newQueue, readerQueue, grammarLesson, newRecentNoteIds, reviewedNoteIdsRef.current, cardId, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, nextUpIdsRef.current);
+    const selection = selectNextItem(newQueue, readerQueue, grammarLesson, newRecentNoteIds, reviewedNoteIdsRef.current, cardId, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, freshNow());
 
     let presented = false;
     if (selection) {
@@ -1009,7 +1116,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       }
 
       const updates = { readerQueue: newReaderQueue };
-      const selection = selectNextItem(queue, newReaderQueue, grammarLesson, recentNoteIds, reviewedNoteIdsRef.current, undefined, reader.id, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, nextUpIdsRef.current);
+      const selection = selectNextItem(queue, newReaderQueue, grammarLesson, recentNoteIds, reviewedNoteIdsRef.current, undefined, reader.id, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, freshNow());
       if (selection && await presentSelection(selection, updates)) return;
 
       const delayed = await findDelayedLearningCard();
@@ -1039,7 +1146,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       syncService.syncEvents().catch(console.error);
     }
 
-    const selection = selectNextItem(queue, readerQueue, null, recentNoteIds, reviewedNoteIdsRef.current, undefined, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, nextUpIdsRef.current);
+    const selection = selectNextItem(queue, readerQueue, null, recentNoteIds, reviewedNoteIdsRef.current, undefined, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, freshNow());
     if (selection && await presentSelection(selection)) return;
 
     const delayed = await findDelayedLearningCard();
@@ -1073,6 +1180,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     // a pure cache, recreated on the next review).
     await db.reviewEvents.delete(snap.eventId);
     sessionEventsRef.current.delete(cardId); // re-read the history on the next rating
+    freshReviewsRef.current = freshReviewsRef.current.filter((r) => r.id !== snap.eventId);
     await db.pendingRecordings.delete(snap.eventId);
     await deleteCardCheckpoint(cardId);
     await db.cards.put(snap.card);
@@ -1200,7 +1308,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     const newRecentNoteIds = recentNoteIds.filter(id => id !== noteId);
     const updates = { queue: newQueue, recentNoteIds: newRecentNoteIds };
 
-    const selection = selectNextItem(newQueue, readerQueue, grammarLesson, newRecentNoteIds, reviewedNoteIdsRef.current, undefined, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, nextUpIdsRef.current);
+    const selection = selectNextItem(newQueue, readerQueue, grammarLesson, newRecentNoteIds, reviewedNoteIdsRef.current, undefined, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, freshNow());
     if (selection && await presentSelection(selection, updates)) return;
 
     // Nothing in the queues — check for delayed learning cards in IndexedDB
@@ -1220,7 +1328,6 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       setCanUndo(false);
     }
     for (const id of ids) bumpedCardIdsRef.current.delete(id);
-    nextUpIdsRef.current = nextUpIdsRef.current.filter((id) => !ids.has(id));
     setBumpedCardIds(new Set(bumpedCardIdsRef.current));
     // A forgotten card replays from its forget from now on: drop the cached history.
     for (const id of ids) sessionEventsRef.current.delete(id);
@@ -1241,7 +1348,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       applyQueueUpdates(updates);
       return;
     }
-    const selection = selectNextItem(newQueue, readerQueue, grammarLesson, recentNoteIds, reviewedNoteIdsRef.current, undefined, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, nextUpIdsRef.current);
+    const selection = selectNextItem(newQueue, readerQueue, grammarLesson, recentNoteIds, reviewedNoteIdsRef.current, undefined, undefined, bumpedCardIdsRef.current, leadCardsRef.current, newWordsByEarRef.current, undefined, freshNow());
     if (selection && await presentSelection(selection, updates)) return;
     const delayed = await findDelayedLearningCard();
     if (delayed && !ids.has(delayed.id) && await presentCard(delayed, updates)) return;
@@ -1256,27 +1363,33 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
   const addBumpedCards = useCallback(async (cardIds: string[]) => {
     const rows = (await db.cards.bulkGet(cardIds)).filter((c): c is LocalCard => !!c && (!deckId || c.deck_id === deckId));
     if (rows.length === 0) return;
-    for (const c of rows) bumpedCardIdsRef.current.add(c.id);
+    // He just looked at the word: it waits like any fresh word (fresh-cards.ts).
+    const at = Date.now();
+    for (const c of rows) {
+      bumpedCardIdsRef.current.add(c.id);
+      markFresh(c.note_id, at);
+    }
     setBumpedCardIds(new Set(bumpedCardIdsRef.current));
     setQueue(prev => {
       const have = new Set(prev.map(c => c.id));
       const extra = rows.filter(c => !have.has(c.id));
       return extra.length ? [...prev, ...extra] : prev;
     });
-  }, [deckId]);
+  }, [deckId, markFresh]);
 
-  // "⚡ Study it today" DURING the session (shared/decks/bump-next.ts — Jerome, Nov 2026: "Don't add the new
-  // card to the mix straight away … it would be good if that blue card appeared straight away"): every bump
-  // row written while the session is open — the sentence breakdown → explorer → "+ Add as card" → ⚡, the
-  // explorer's / a word sheet's ⚡, Ask Claude's bump_cards (synced down) — puts its cards in THIS session: an
-  // unstarted word's lead card as the very next card (in the order bumped), the rest into the ⚡ mix. A word
-  // just added has no cards on this device until the sync brings them: it waits for that sync. "Practise
-  // this word other ways…" (source study_card) adds its cards itself (addBumpedCards, sibling spacing).
-  const liveRef = useRef({ currentNoteId: null as string | null, recentNoteIds: [] as string[] });
-  liveRef.current = { currentNoteId: currentCardState.card?.note_id ?? null, recentNoteIds };
+  // "⚡ Study it today" DURING the session: every bump row written while the session is open — the sentence
+  // breakdown → explorer → "+ Add as card" → ⚡, the explorer's / a word sheet's ⚡, the long-press picker, Ask
+  // Claude's bump_cards (synced down) — puts its cards in THIS session's ⚡ mix, and the word is FRESH
+  // (shared/decks/fresh-cards.ts — Jerome, Nov 2026: "add a card / Study today → it immediately comes up" is what
+  // he doesn't want): it waits until 8 other cards (or 5 min) have gone by. A word just added has no cards on
+  // this device until the sync brings them: it waits for that sync. "Practise this word other ways…" (source
+  // study_card) adds its cards itself (addBumpedCards).
   const takeSessionBumps = useCallback(async () => {
     if (!initializedRef.current) return;
-    const rows = (await db.studyBumps.toArray()).filter((b) => b.pending !== 'clear' && b.source !== 'study_card');
+    const all = (await db.studyBumps.toArray()).filter((b) => b.pending !== 'clear');
+    // His own bumps mark the word fresh (the tutor's don't: he hasn't seen those).
+    for (const b of all) if (!b.bumped_by_name) markFresh(b.note_id, bumpTimeMs(b.created_at));
+    const rows = all.filter((b) => b.source !== 'study_card');
     const fresh = rows.filter((b) => bumpTimeMs(b.created_at) > (seenBumpsRef.current.get(b.note_id) ?? -Infinity) + 1000);
     if (fresh.length === 0) return;
     fresh.sort((a, b) => bumpTimeMs(a.created_at) - bumpTimeMs(b.created_at));
@@ -1303,17 +1416,9 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
           .map((c) => c.id),
       );
       const pocket = cards.filter((c) => pocketIds.has(c.id) && !held.has(c.id));
-      const started = reviewedNoteIdsRef.current.has(row.note_id) || cards.some((c) => c.queue !== CardQueue.NEW);
-      const { currentNoteId, recentNoteIds: recent } = liveRef.current;
-      const nearby = currentNoteId === row.note_id || recent.slice(-BUMP_SIBLING_GAP).includes(row.note_id);
-      const plan = sessionBumpPlan(pocket, started, nearby, newWordsByEarRef.current);
       for (const c of pocket) {
         bumpedCardIdsRef.current.add(c.id);
         addCards.push(c);
-      }
-      if (plan.next && !nextUpIdsRef.current.includes(plan.next.id)) {
-        nextUpIdsRef.current = [...nextUpIdsRef.current, plan.next.id];
-        track('study.bump_next', { card_type: plan.next.card_type, source: row.source });
       }
       changed = changed || pocket.length > 0;
     }
@@ -1324,7 +1429,7 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
       const extra = addCards.filter((c) => !have.has(c.id));
       return extra.length ? [...prev, ...extra] : prev;
     });
-  }, [deckId]);
+  }, [deckId, markFresh]);
   useEffect(() => {
     if (!enabled) return;
     const sub = liveQuery(() => db.studyBumps.toArray()).subscribe({ next: () => { void takeSessionBumps(); }, error: () => undefined });
