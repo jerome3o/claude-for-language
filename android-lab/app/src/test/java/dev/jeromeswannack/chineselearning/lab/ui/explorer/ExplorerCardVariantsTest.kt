@@ -33,8 +33,8 @@ import org.junit.Test
 
 /**
  * The explorer's card variants (CardVariants.kt; web components/explorer/CardVariants.tsx): under "📚 You have
- * this", every card of the word as the study card ⋯ sheet's tiles (core SiblingStatus) — 读 Read · 写 Write ·
- * 听 Listen with status + strength; a tap opens the card's panel; ⚡ there is a card-level bump of that type.
+ * this", every card of the word as the study card ⋯ sheet's tiles (core SiblingStatus) — 字 汉字 · EN English ·
+ * 🔊 Audio with status + strength; a tap opens the card's panel; ⚡ there is a card-level bump of that type.
  * Screenshots: explorer-variants-*.png.
  */
 class ExplorerCardVariantsTest : LabScreenshotTest() {
@@ -80,7 +80,7 @@ class ExplorerCardVariantsTest : LabScreenshotTest() {
     @Test fun tilesDark() = shoot("explorer-variants-02-dark", dark = true) { word(CardVariantsUi(siblings())) }
     @Test fun panelOpen() = shoot("explorer-variants-03-panel", dark = true) { word(CardVariantsUi(siblings(), openId = "c-m")) }
     @Test fun bumped() = shoot("explorer-variants-04-bumped", dark = true) {
-        word(CardVariantsUi(siblings(inToday = setOf("c-m")), done = SiblingStatus.bumpedMessage("English → 汉字", false)))
+        word(CardVariantsUi(siblings(inToday = setOf("c-m")), done = SiblingStatus.bumpedMessage("English → 中文", false)))
     }
     @Test fun dueToday() = shoot("explorer-variants-05-due", dark = true) { word(CardVariantsUi(siblings(), openId = "c-a")) }
 
@@ -115,11 +115,11 @@ class ExplorerCardVariantsTest : LabScreenshotTest() {
 
         compose.onNodeWithTag(explorerVariantTag(CardTypes.MEANING_TO_HANZI)).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("写 English → 汉字 · 银行").assertExists()
+        compose.onNodeWithText("EN English → 中文 · 银行").assertExists()
         compose.onNodeWithTag(EXPLORER_VARIANT_BUMP_TAG).performClick()
         compose.waitForIdle()
         assertEquals(listOf("n-yinhang" to CardTypes.MEANING_TO_HANZI), bumped)
-        compose.onNodeWithText("⚡ English → 汉字 added to today").assertExists()
+        compose.onNodeWithText("⚡ English → 中文 added to today").assertExists()
         compose.onNodeWithText("New · in today’s queue").assertExists()
         compose.onNodeWithTag(EXPLORER_VARIANT_PANEL_TAG).assertDoesNotExist()
         assertTrue(events.any { it.first == "explorer.card_variant_open" && it.second["card_type"] == CardTypes.MEANING_TO_HANZI && it.second["status"] == "not_started" })

@@ -136,7 +136,7 @@ Pure logic lives in `shared/homework/` (unit-tested): `due.ts` (dates, labels), 
     listening cards"). The hint is left out for a started word (its other cards keep their own schedule).
   - **a long press chooses the card** (Nov 2026, Jerome on 哪有哪有: "it's something I will SAY … so I want the
     English → Hanzi card, not the listening card"): holding the toggle (right-click / Shift+F10 on a desktop) opens
-    the card-type picker — English → 中文 · Listen → 中文 · 中文 → meaning, multi-select — and saves exactly the
+    the card-type picker — English → 中文 · Audio → 中文 · 汉字 → meaning, multi-select — and saves exactly the
     ticked types ("⚡ English → 中文 today ✓"); the tap is unchanged. See STUDY_SESSION.md "Hold ⚡ to choose the card".
   **This is now the ONE rule every ⚡ follows** — `shared/decks/study-today.ts` (`studyTodayPlan`; `pass-bump.ts`
   keeps the old names as aliases), Lab core `StudyToday.kt` (`PassBump` delegates), the server for bumps without a

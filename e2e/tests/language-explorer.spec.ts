@@ -252,19 +252,19 @@ test('the Word view shows where each card of a word I have stands; ⚡ on one ca
   await page.getByRole('dialog', { name: 'The character 银' }).getByTestId('char-word-row').filter({ hasText: '银行' }).first().click();
   const explorer = page.getByTestId('explorer');
   await expect(explorer.getByTestId('xp-variants')).toBeVisible({ timeout: 15_000 });
-  // 读 Read · 写 Write · 听 Listen — the study card ⋯ menu's tiles, every card of the word.
-  await expect(explorer.getByTestId('xp-variant-hanzi_to_meaning')).toContainText('Read');
-  const write = explorer.getByTestId('xp-variant-meaning_to_hanzi');
-  await expect(write).toContainText('Write');
-  await expect(write).toContainText('Not started');
-  await expect(explorer.getByTestId('xp-variant-audio_to_hanzi')).toContainText('Listen');
+  // 字 汉字 · EN English · 🔊 Audio — the study card ⋯ menu's tiles, every card of the word.
+  await expect(explorer.getByTestId('xp-variant-hanzi_to_meaning')).toContainText('汉字');
+  const english = explorer.getByTestId('xp-variant-meaning_to_hanzi');
+  await expect(english).toContainText('English');
+  await expect(english).toContainText('Not started');
+  await expect(explorer.getByTestId('xp-variant-audio_to_hanzi')).toContainText('Audio');
 
-  await write.click();
-  await expect(explorer.getByTestId('xp-variant-panel')).toContainText('English → 汉字 · 银行');
+  await english.click();
+  await expect(explorer.getByTestId('xp-variant-panel')).toContainText('English → 中文 · 银行');
   await explorer.getByTestId('xp-variant-bump').click();
-  await expect(explorer.locator('.bump-hint')).toContainText('English → 汉字 added to today');
+  await expect(explorer.locator('.bump-hint')).toContainText('English → 中文 added to today');
   await expect(explorer.getByTestId('xp-variant-panel')).toHaveCount(0);
-  await expect(write).toHaveAttribute('data-status', 'new_today');
+  await expect(english).toHaveAttribute('data-status', 'new_today');
   // The bump is card-level: that one card type, on the server too.
   await expect.poll(async () => {
     const r = await api<{ bumps: Array<{ card_types?: string[] | null }> }>(request, '/api/me/bumps', { token: user.token });

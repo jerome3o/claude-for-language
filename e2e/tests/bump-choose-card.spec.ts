@@ -112,7 +112,7 @@ test('a long press on ⚡ chooses English → 中文 for 哪有哪有; the sessi
   const picker = page.getByTestId('bump-picker');
   await expect(picker).toBeVisible();
   await expect(bump).toHaveAttribute('aria-pressed', 'false');
-  await expect(picker.locator('.bump-picker-name')).toHaveText(['English → 中文', 'Listen → 中文', '中文 → meaning']);
+  await expect(picker.locator('.bump-picker-name')).toHaveText(['English → 中文', 'Audio → 中文', '汉字 → meaning']);
   await expect(picker.getByTestId('bump-picker-audio_to_hanzi').locator('input')).toBeChecked();
   await expect(picker.getByTestId('bump-picker-meaning_to_hanzi')).toContainText('Say it — production');
   await picker.getByTestId('bump-picker-audio_to_hanzi').click();

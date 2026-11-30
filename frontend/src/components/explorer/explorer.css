@@ -847,7 +847,7 @@
 }
 
 /* Card variants (components/explorer/CardVariants.tsx): the study card ⋯ menu's tiles, compact, one row —
-   读 Read · 写 Write · 听 Listen with status + strength; a tap opens the card's panel under the row. */
+   字 汉字 · EN English · 🔊 Audio with status + strength; a tap opens the card's panel under the row. */
 .xp-variants-wrap {
   margin: 0.5rem 0;
 }

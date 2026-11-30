@@ -65,7 +65,7 @@ for (const d of [-DAY, -1, 0, 1, DAY - 1, DAY, DAY + 1, 2 * DAY, 11 * DAY + 5 * 
 }
 
 // Copy.
-const LABELS = ['Read → meaning', 'English → 汉字', 'Listen → 汉字'];
+const LABELS = ['汉字 → meaning', 'English → 中文', 'Audio → 中文'];
 const copy: unknown[] = [];
 for (let n = 0; n <= 3; n++) {
   const labels = LABELS.slice(0, n);

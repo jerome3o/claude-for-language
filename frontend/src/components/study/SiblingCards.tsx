@@ -5,6 +5,7 @@ import {
   missingSiblingTypes,
   siblingBumpedMessage,
   siblingBumpLabel,
+  cardTypeShortLabel,
   siblingTileLabel,
   siblingTiles,
   siblingTypeMeta,
@@ -16,6 +17,9 @@ import { useCardHolds } from '../../services/cardHolds';
 import { bumpCardTypes } from '../../services/studyBumps';
 import { track, trackError } from '../../services/analytics';
 import './SiblingCards.css';
+
+/** `lang="zh"` only for a Chinese symbol (字) — EN / 🔊 aren't Chinese. */
+const symbolLang = (symbol: string) => (/\p{Script=Han}/u.test(symbol) ? 'zh' : undefined);
 
 /**
  * The word's other card types — the top row of the study card's ⋯ menu (shared/decks/sibling-status.ts;
@@ -70,6 +74,7 @@ export function SiblingTilesRow({ scope, onOpen }: { scope: SiblingScope; onOpen
           type="button"
           className={`sibling-tile sibling-tone-${t.tone}`}
           aria-label={siblingTileLabel(t)}
+          title={t.detail}
           data-testid={`sibling-tile-${t.card_type}`}
           data-status={t.status}
           onClick={() => {
@@ -78,7 +83,7 @@ export function SiblingTilesRow({ scope, onOpen }: { scope: SiblingScope; onOpen
           }}
         >
           <span className="sibling-tile-head">
-            <span className="sibling-tile-symbol" lang="zh">{t.symbol}</span>
+            <span className="sibling-tile-symbol" lang={symbolLang(t.symbol)}>{t.symbol}</span>
             <span className="sibling-tile-name">{t.name}</span>
             <StrengthBar strength={t.strength} tone={t.tone} />
           </span>
@@ -88,9 +93,9 @@ export function SiblingTilesRow({ scope, onOpen }: { scope: SiblingScope; onOpen
       {data.missing.map((type) => {
         const meta = siblingTypeMeta(type);
         return (
-          <div key={type} className="sibling-tile is-missing" aria-disabled="true" data-testid={`sibling-tile-${type}`} data-status="missing">
+          <div key={type} className="sibling-tile is-missing" aria-disabled="true" title={cardTypeShortLabel(type)} data-testid={`sibling-tile-${type}`} data-status="missing">
             <span className="sibling-tile-head">
-              <span className="sibling-tile-symbol" lang="zh">{meta.symbol}</span>
+              <span className="sibling-tile-symbol" lang={symbolLang(meta.symbol)}>{meta.symbol}</span>
               <span className="sibling-tile-name">{meta.name}</span>
             </span>
             <span className="sibling-tile-line">{missingSiblingLine(type)}</span>
@@ -210,7 +215,7 @@ export function SiblingCardSheet({
       <div className="study-sheet sibling-sheet" role="dialog" aria-label={`${tile.name} card of ${hanzi}`} data-testid="sibling-sheet">
         <div className="study-sheet-grip" aria-hidden="true" />
         <div className={`sibling-sheet-head sibling-tone-${tile.tone}`}>
-          <span className="sibling-sheet-symbol" lang="zh" aria-hidden="true">{tile.symbol}</span>
+          <span className="sibling-sheet-symbol" lang={symbolLang(tile.symbol)} aria-hidden="true">{tile.symbol}</span>
           <span className="sibling-sheet-text">
             <span className="sibling-sheet-title">
               {tile.detail} · <span lang="zh">{hanzi}</span>

@@ -106,8 +106,8 @@ export function NewCardOrderSection() {
         </li>
       </ol>
       {[
-        { opt: BY_EAR_OPTION, icon: '听', mod: 'ear' },
-        { opt: KNOWN_CHARACTERS_OPTION, icon: '写', mod: 'write' },
+        { opt: BY_EAR_OPTION, icon: '🔊', mod: 'ear' },
+        { opt: KNOWN_CHARACTERS_OPTION, icon: 'EN', mod: 'english' },
       ].map(({ opt, icon, mod }) => (
         <div key={opt.key} className={`nco-list nco-extra nco-row${order[opt.key] ? ' is-on' : ''}`}>
           <label className="nco-label" data-testid={`nco-${opt.key}`}>

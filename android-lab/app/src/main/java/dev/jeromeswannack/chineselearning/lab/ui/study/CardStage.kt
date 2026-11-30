@@ -2058,15 +2058,16 @@ const val PASS_EXTRAS_TAG = "hw-pass-extras"
 /** Test tag of the line under the pass's ⚡ while it is on ("Its other cards come later…"). */
 const val PASS_BUMP_HINT_TAG = "hw-pass-bump-hint"
 
+/** The card's type, named by its PROMPT (what the card shows): "汉字 → meaning" · "English → 中文" · "Audio → 中文". */
 @Composable
 private fun TypeChip(cardType: String) {
-    val (label, color) = when (cardType) {
-        CardTypes.HANZI_TO_MEANING -> "Read · 读" to Palette.Easy
-        CardTypes.MEANING_TO_HANZI -> "Write · 写" to Palette.Secondary
-        else -> "Listen · 听" to Palette.Hard
+    val color = when (cardType) {
+        CardTypes.HANZI_TO_MEANING -> Palette.Easy
+        CardTypes.MEANING_TO_HANZI -> Palette.Secondary
+        else -> Palette.Hard
     }
     Text(
-        label,
+        dev.jeromeswannack.chineselearning.lab.core.OtherCardTypes.shortLabel(cardType),
         style = MaterialTheme.typography.labelMedium,
         color = color,
         modifier = Modifier.clip(CircleShape).background(color.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp),

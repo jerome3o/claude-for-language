@@ -951,8 +951,8 @@ last lesson*:
 
 <img src="guide-images/insights-needs-attention.png" width="300">
 
-Tap a row to see every attempt inline, newest first, with the card type (读 Read / 写
-Write / 听 Listen) and rating:
+Tap a row to see every attempt inline, newest first, with the card type (字 汉字 / EN
+English / 🔊 Audio — named by what the card shows) and rating:
 
 1. For typing cards, the **answer diff**: what they typed on the left with wrong characters
    in red, and the expected characters in blue on the right.
