@@ -15,6 +15,10 @@ import {
   listenRowLabel,
   listenRowState,
   listenHash,
+  listenMoreWant,
+  listenRowsByLevel,
+  listenSimpleCount,
+  listenTopUpPlan,
   listenShownProps,
   listenShownRows,
   listenTopUpWant,
@@ -29,6 +33,7 @@ import {
 import { sentenceStats, type SentencePracticeEvent } from '../../../shared/study/sentenceHistory';
 import { withCardSentence, type NoteCardSentenceFields, type SentenceRowLike } from '../../../shared/study/cardSentence';
 import { clauseBreaks, hanCount, simpleSentenceMaxHan, simpleSentenceProblems } from '../../../shared/study/sentenceSimplicity';
+import { sentenceLevel, simpleLevelMaxHan } from '../../../shared/study/sentenceLevel';
 
 const OUT = process.argv[2];
 if (!OUT) throw new Error('usage: listen-context <out-dir>');
@@ -49,6 +54,7 @@ const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)];
 const SENTENCES = [
   '我去银行。', '银行在哪儿？', '这是银行。', '银行几点开门？', '他在银行工作。', '我们一起去吧。',
   '虽然今天下雨，但是我们还是去银行办事了，因为很急。', '我们公司附近新开的那家银行周末也营业吗？', '因为下雨，所以我没去银行。',
+  '我每天下班以后都去银行取钱。', '你知道附近哪里有银行吗？',
 ];
 const TRANSLATIONS = ['I go to the bank.', '', '  ', 'Where is it?', null];
 const FOCUSES = ['core', 'collocation', 'complex', 'shared_character', 'contrast', null, undefined];
@@ -139,7 +145,7 @@ for (let c = 0; c < 300; c++) {
     translation: pick(TRANSLATIONS),
     audio_url: null,
     position: i,
-    focus: r() < 0.15 ? pick(['shared_character', 'contrast']) : 'core',
+    focus: r() < 0.15 ? pick(['shared_character', 'contrast']) : r() < 0.15 ? 'complex' : 'core',
     focus_note: null,
     explanation: null,
   }));
@@ -172,6 +178,9 @@ for (let c = 0; c < 300; c++) {
   picks.push({
     noteId: `n${c}`, note, sentences, events, seed, word, previous: prev, count: showCount ?? null,
     keys: result.rows.map((x) => x.key), fresh: result.fresh, heardBefore: result.heardBefore, unheardLeft: result.unheardLeft,
+    levels: result.levels, simpleAvailable: result.simpleAvailable,
+    simpleCount: listenSimpleCount(rows, word), moreWant: listenMoreWant(rows, word),
+    byLevel: listenRowsByLevel(rows, word).map((x) => x.key),
     want: listenTopUpWant(result), props: listenShownProps(result),
     added, shown: listenShownRows(rows, [...result.rows.map((x) => x.key)].reverse(), added).map((x) => x.key),
   });
@@ -180,10 +189,17 @@ for (let c = 0; c < 300; c++) {
 const TEXTS = [
   '', '银行', '我去银行。', '因为下雨，所以我没去。', '我去了。你呢？', '虽然下雨，但是我去了，因为很急。', '  我去银行。 ', '你好！！', '“我去银行。”',
   '我们公司附近新开的那家银行周末也营业吗？', '一石二鸟的办法我们都喜欢', 'Hello, world.', '他说：「好的，我们走吧；明天见。」', '〇一二三',
+  '我每天下班以后都去银行取钱。', '我明天去银行取钱。', '这个办法我们都喜欢，你呢？',
 ];
 const simple = TEXTS.flatMap((text) => ['银行', '一石二鸟的办法我们都喜欢', null].map((word) => ({
   text, word, han: hanCount(text), breaks: clauseBreaks(text), max: simpleSentenceMaxHan(word), problems: simpleSentenceProblems(text, word),
 })));
+// Sentence levels (sentenceLevel.ts) over the same texts, focuses and words.
+const levels = TEXTS.flatMap((text) => ['银行', '一石二鸟的办法我们都喜欢', null].flatMap((word) => ['core', 'complex', null].map((focus) => ({
+  text, word, focus, level: sentenceLevel({ hanzi: text, focus }, word), simpleMax: simpleLevelMaxHan(word),
+}))));
+// The background listening top-up's plan over natural / simple counts.
+const plans = Array.from({ length: 8 }, (_, natural) => Array.from({ length: 4 }, (_, simple) => ({ natural, simple, plan: listenTopUpPlan({ natural, simple }) }))).flat();
 const hashes = ['', 'a', 'n1:seed', '银行|clue:n1', 'x'.repeat(40)].map((text) => ({ text, hash: listenHash(text) }));
 const shuffles = Array.from({ length: 40 }, (_, k) => {
   const items = Array.from({ length: k % 9 }, (_, i) => `k${i}`);
@@ -191,4 +207,4 @@ const shuffles = Array.from({ length: 40 }, (_, k) => {
   return { items, seed, out: seededShuffle(items, seed) };
 });
 
-writeFileSync(join(OUT, 'listen-context.json'), JSON.stringify({ cases, picks, simple, hashes, shuffles }));
+writeFileSync(join(OUT, 'listen-context.json'), JSON.stringify({ cases, picks, simple, levels, plans, hashes, shuffles }));

@@ -126,9 +126,9 @@ object SentencePracticeStore {
      * Ask for more sentences for this word (`requestMoreSentences`; [reason] / [count] from core
      * [SentenceHistory.moreWanted]): at most every ten minutes per word; offline → the next sync.
      */
-    fun requestMore(app: LabApp, noteId: String, reason: String, count: Int) {
+    fun requestMore(app: LabApp, noteId: String, reason: String, count: Int, simple: String? = null) {
         appContext = app.applicationContext
-        val want = SentenceTopUps.Want(reason, count)
+        val want = SentenceTopUps.Want(reason, count, simple)
         val t = topUps(app)
         when (t.claim(noteId, want, app.online.value)) {
             SentenceTopUps.Decision.SKIP -> return
@@ -137,7 +137,7 @@ object SentencePracticeStore {
             SentenceTopUps.Decision.SEND -> {
                 Analytics.track("study.sentence_topup_requested", mapOf("why" to reason, "count" to count, "queued" to true))
                 app.scope.launch {
-                    runCatching { app.repo.api.topUpSentences(listOf(noteId), reason, mapOf(noteId to count)) }
+                    runCatching { app.repo.api.topUpSentences(listOf(noteId), reason, mapOf(noteId to count), simple) }
                         .onSuccess { pullNewSentencesSoon(app, listOf(noteId)) }
                         .onFailure { t.failed(noteId, want) }
                 }
@@ -199,7 +199,7 @@ object SentencePracticeStore {
                 if (!res.more) break
             }
             val context = appContext ?: return
-            val sent = topUps(context).flush { ids, reason, counts -> ctx.api.topUpSentences(ids, reason, counts) }
+            val sent = topUps(context).flush { ids, reason, counts, want -> ctx.api.topUpSentences(ids, reason, counts, want) }
             val app = context as? LabApp
             if (sent.isNotEmpty() && app != null) pullNewSentencesSoon(app, sent)
         }

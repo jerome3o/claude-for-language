@@ -3675,6 +3675,7 @@ export function StudyCard({
                   <SentenceSet
                     noteId={card.note.id}
                     note={card.note}
+                    word={card.note.hanzi}
                     {...(pass ? { variant: 'pass' as const } : { compact: true })}
                     practise
                     showingKey={card.id}

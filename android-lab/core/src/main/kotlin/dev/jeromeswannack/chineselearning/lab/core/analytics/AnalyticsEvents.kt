@@ -444,7 +444,7 @@ object AnalyticsEvents {
         ev("auth.unsynced_warning", "auth", listOf("reason", "choice", "reviews", "recordings", "other")),
         ev("server.sentence_practice_events", "server", listOf("count"), server = true),
         ev("server.audio_lesson_feedback", "server", listOf("count"), server = true),
-        ev("server.sentence_topup", "server", listOf("reason", "added", "structured"), server = true),
+        ev("server.sentence_topup", "server", listOf("reason", "added", "structured", "want"), server = true),
         ev("server.content_created", "server", listOf("kind", "count", "via"), server = true),
         ev("server.audio_lesson_built", "server", listOf("format", "minutes", "clips"), server = true),
         ev("server.podcast_transcribed", "server", listOf("ok", "stage", "minutes", "segments"), server = true),

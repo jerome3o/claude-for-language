@@ -64,7 +64,8 @@ import kotlinx.coroutines.launch
 /**
  * "Listen in context" — the question side of a listening card (web
  * `components/study/ListenContext.tsx`; rules in core [ListenContext], parity-tested): the
- * note's sentences as AUDIO-ONLY rows (▶ · number · ✓ once heard; EN shows only the English —
+ * note's sentences as AUDIO-ONLY rows (▶ · number · ✓ once heard · a muted level pill, Simple · Medium · Complex;
+ * listed easy → hard, two simple ones whenever the note has them; EN shows only the English —
  * never the Chinese or pinyin, they would give the answer away), "+ More sentences" (online),
  * then "▶ The word", which asks "Try the sentences first?" while no sentence has been heard.
  */
@@ -126,23 +127,24 @@ const val LISTEN_EN_TAG = "listen-en"
 const val LISTEN_PROMPT_TAG = "listen-prompt"
 const val LISTEN_MORE_TAG = "listen-more"
 const val LISTEN_NEW_TAG = "listen-new"
+const val LISTEN_LEVEL_TAG = "listen-level"
 
 /** All the rows of [view] (the card's own sentence row first, then the set) — the showing offers a few of them. */
 fun listenRows(view: CardView): List<ListenContext.Row> = ListenContext.rows(
     noteSentenceRows(view.note, view.sentences).map { ListenContext.Sentence(it.id, it.hanzi, it.translation, it.audioUrl, it.position, it.focus, it.isCard) },
 )
 
-/** Rows added during the showing ("+ More sentences"): natural ones not there when it was pressed. */
-private fun listenAdded(all: List<ListenContext.Row>, listen: ListenState): List<String> {
+/** Rows added during the showing ("+ More sentences"): natural ones not there when it was pressed, easy → hard. */
+private fun listenAdded(all: List<ListenContext.Row>, listen: ListenState, word: String?): List<String> {
     val base = listen.moreBaseline ?: return emptyList()
-    return all.filter { it.key !in base && !it.contrived }.map { it.key }
+    return ListenContext.byLevel(all.filter { it.key !in base && !it.contrived }, word).map { it.key }
 }
 
 /** The rows on screen: the showing's pick (current data), then rows added during it. Empty until picked. */
 fun listenShown(view: CardView, listen: ListenState): List<ListenContext.Row> {
     val keys = listen.shownKeys ?: return emptyList()
     val all = listenRows(view)
-    return ListenContext.shownRows(all, keys, listenAdded(all, listen))
+    return ListenContext.shownRows(all, keys, listenAdded(all, listen, view.note.hanzi))
 }
 
 /**
@@ -222,7 +224,7 @@ fun ListenContextPanel(
 ) {
     val all = listenRows(view)
     val rows = listenShown(view, listen)
-    val added = listenAdded(all, listen)
+    val added = listenAdded(all, listen, view.note.hanzi)
     val states = listenStates(rows, view, ui.aiAvailable)
     val playable = states.count(ListenContext::isPlayable)
     Column(
@@ -245,6 +247,7 @@ fun ListenContextPanel(
                     state = state,
                     heard = listen.played[row.hanzi] == true,
                     isNew = listen.played[row.hanzi] != true && (row.key in listen.freshKeys || row.key in added),
+                    level = row.level(view.note.hanzi),
                     playing = playingKey != null && (playingKey == row.audioUrl || playingKey == "tts:${row.hanzi}"),
                     coming = listen.coming[row.key] == true || listen.asking[row.key] == true,
                     english = listen.english[row.key] == true,
@@ -284,7 +287,8 @@ fun ListenContextPanel(
                     if (listen.moreBaseline == null) listen.moreBaseline = all.map { it.key }.toSet()
                     scope.launch {
                         try {
-                            actions.sentences.generate(ListenContext.moreCount(ListenContext.naturalCount(all)), true, null)
+                            // Short of simple ones: ask for simple ones (core ListenContext.moreWant).
+                            actions.sentences.generate(ListenContext.moreCount(ListenContext.naturalCount(all)), true, null, ListenContext.moreWant(all, view.note.hanzi))
                             actions.onListenMore(before)
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -371,6 +375,8 @@ private fun ListenRowView(
     state: ListenContext.RowState,
     heard: Boolean,
     isNew: Boolean,
+    /** Core SentenceLevel ("simple" | "medium" | "complex"): the muted pill — says nothing about the content. */
+    level: String,
     playing: Boolean,
     coming: Boolean,
     english: Boolean,
@@ -424,6 +430,8 @@ private fun ListenRowView(
                             .semantics { contentDescription = ListenContext.Copy.NEW_SENTENCE },
                     )
                 }
+                Spacer(Modifier.width(10.dp))
+                ListenLevelPill(level)
                 Spacer(Modifier.weight(1f))
                 when {
                     coming -> Text(SentenceAudioWait.LABEL, style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
@@ -454,6 +462,19 @@ private fun ListenRowView(
             )
         }
     }
+}
+
+/** The row's level (web `.listen-row-level`): a small muted pill; Simple ones get a faint green edge. */
+@Composable
+private fun ListenLevelPill(level: String) {
+    val shape = RoundedCornerShape(50)
+    val edge = if (level == dev.jeromeswannack.chineselearning.lab.core.SentenceLevel.SIMPLE) Palette.Good.copy(alpha = 0.45f) else Lab.colors.cardBorder
+    Text(
+        dev.jeromeswannack.chineselearning.lab.core.SentenceLevel.LABELS[level] ?: level,
+        style = MaterialTheme.typography.labelSmall,
+        color = Lab.colors.muted,
+        modifier = Modifier.border(1.dp, edge, shape).padding(horizontal = 8.dp, vertical = 1.dp).testTag(LISTEN_LEVEL_TAG),
+    )
 }
 
 @Composable

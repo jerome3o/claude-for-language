@@ -8,6 +8,7 @@ import {
   awaitSentenceAudio,
   ensureSentenceAudio,
   getSentenceTranslation,
+  topUpListeningSentences,
   SENTENCE_AUDIO_COMING_LABEL,
 } from '../../services/sentence-sets';
 import { isAudioCached } from '../../services/audioCache';
@@ -21,7 +22,11 @@ import {
   isPlayableRow,
   listenAutoplay,
   listenContextRows,
+  listenMoreWant,
+  listenNeedsSimple,
   listenRowLabel,
+  listenRowLevel,
+  listenRowsByLevel,
   listenRowState,
   listenShownProps,
   listenShownRows,
@@ -34,6 +39,7 @@ import {
   type ListenRowState,
 } from '@shared/study/listenContext';
 import { sentenceHistoryKey } from '@shared/study/sentenceHistory';
+import { SENTENCE_LEVEL_LABELS } from '@shared/study/sentenceLevel';
 import { canonicalSentenceKey, isCardSentenceRow, type NoteCardSentenceFields } from '@shared/study/cardSentence';
 
 /**
@@ -42,10 +48,12 @@ import { canonicalSentenceKey, isCardSentenceRow, type NoteCardSentenceFields } 
  * `ui/study/ListenContext.kt`).
  *
  * A few of the note's sentences (the card's own and the generated set alike),
- * picked fresh for this showing and shuffled (`pickListenRows`: never heard in
- * context first, then the least heard; a new order each showing, the same while
- * the card is up), as AUDIO-ONLY rows: ▶, the row's number, ✓ once heard, a dot
- * while a never-heard one waits. Each sentence played is recorded once per
+ * picked fresh for this showing (`pickListenRows`: never heard in context first,
+ * then the least heard; always two simple ones when the note has them), listed
+ * easy → hard and shuffled within each level (a new order each showing, the same
+ * while the card is up), as AUDIO-ONLY rows: ▶, the row's number, ✓ once heard, a
+ * dot while a never-heard one waits, and a muted level pill (Simple · Medium ·
+ * Complex) that says nothing about the content. Each sentence played is recorded once per
  * showing (`recordSentenceHeard`); a showing that leaves fewer than four unheard
  * asks the sentence top-up for more (`listenTopUpWant` → `requestMoreSentences`). The Chinese,
  * pinyin and English stay hidden (they would give the answer away); EN shows
@@ -205,6 +213,8 @@ export function ListenContext({
     track('study.listen_context_shown', listenShownProps(p));
     const want = listenTopUpWant(p);
     if (want) requestMoreSentences(noteId, want);
+    // Enough fresh ones but fewer than two simple ones: the once-a-day listening top-up writes simple ones.
+    else if (listenNeedsSimple(p)) void topUpListeningSentences([noteId], { want: 'simple' }).catch(() => {});
   }, [pick, settled, stats, allRows, seed, word, noteId, shownKeys]);
 
   const rows = useMemo(() => (pick ? listenShownRows(allRows, pick.keys, added) : []), [pick, allRows, added]);
@@ -368,12 +378,15 @@ export function ListenContext({
     setError(null);
     const forNote = noteId;
     try {
-      await generateAndStoreSentenceSet(noteId, { count: moreSentencesCount(listenNaturalCount(allRows)), keepExisting: true });
+      // Short of simple ones: ask for simple ones (listenMoreWant).
+      const want = listenMoreWant(allRows, word) ?? undefined;
+      await generateAndStoreSentenceSet(noteId, { count: moreSentencesCount(listenNaturalCount(allRows)), keepExisting: true, want });
       const stored = await getNoteSentenceRows(noteId, note);
       if (noteRef.current !== forNote) return;
       // The new sentences join this showing after the ones already up (they are all unheard).
       const before = new Set(allRows.map((r) => r.key));
-      const fresh = listenContextRows(stored).filter((r) => !before.has(r.key) && !r.contrived).map((r) => r.key);
+      // Easy → hard among themselves, like the showing's own rows.
+      const fresh = listenRowsByLevel(listenContextRows(stored).filter((r) => !before.has(r.key) && !r.contrived), word).map((r) => r.key);
       setSentences(stored);
       setAdded((prev) => [...prev, ...fresh]);
       setPick((prev) => (prev ? { ...prev, fresh: new Set([...prev.fresh, ...fresh]) } : prev));
@@ -402,6 +415,7 @@ export function ListenContext({
               const english = row.translation
                 ?? (fetched === 'busy' ? '…' : fetched === 'failed' ? COPY.translationOffline : fetched ?? null);
               const isNew = !heard && !!pick?.fresh.has(row.key);
+              const level = listenRowLevel(row, word);
               return (
                 <li
                   key={row.key}
@@ -409,6 +423,7 @@ export function ListenContext({
                   data-testid="listen-row"
                   data-key={row.key}
                   data-fresh={isNew ? 'true' : undefined}
+                  data-level={level}
                 >
                   <div className="listen-row-line">
                     <button
@@ -422,6 +437,9 @@ export function ListenContext({
                       <span className="listen-row-icon" aria-hidden="true">{isRowPlaying ? '■' : '▶'}</span>
                       <span className="listen-row-num">{i + 1}</span>
                       {isNew && <span className="listen-row-new" title={COPY.newSentence} aria-label={COPY.newSentence} data-testid="listen-row-new" />}
+                      <span className={`listen-row-level listen-row-level--${level}`} data-testid="listen-row-level">
+                        {SENTENCE_LEVEL_LABELS[level]}
+                      </span>
                       <span className="listen-row-status">
                         {wait
                           ? SENTENCE_AUDIO_COMING_LABEL

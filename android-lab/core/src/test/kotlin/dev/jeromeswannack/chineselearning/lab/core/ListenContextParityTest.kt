@@ -73,6 +73,7 @@ class ListenContextParityTest {
                 assertEquals(str(e["audioUrl"]), row.audioUrl)
                 assertEquals(e["fromCard"]!!.jsonPrimitive.boolean, row.fromCard)
                 assertEquals(e["contrived"]!!.jsonPrimitive.boolean, row.contrived, "contrived of ${row.key}")
+                assertEquals(str(e["focus"]), row.focus, "focus of ${row.key}")
             }
             val online = c["online"]!!.jsonPrimitive.boolean
             val cached = c["cached"]!!.jsonArray.map { it.jsonPrimitive.boolean }
@@ -111,6 +112,8 @@ class ListenContextParityTest {
         var changedByPrevious = 0
         var withHeard = 0
         var wants = 0
+        var simpleWants = 0
+        var mixed = 0
         for (c in picks) {
             val noteId = c["noteId"]!!.jsonPrimitive.content
             val events = c["events"]!!.jsonArray.map { it.jsonObject }.map {
@@ -129,12 +132,24 @@ class ListenContextParityTest {
             assertEquals(c["fresh"]!!.jsonPrimitive.int, pick.fresh, what)
             assertEquals(c["heardBefore"]!!.jsonPrimitive.int, pick.heardBefore, what)
             assertEquals(c["unheardLeft"]!!.jsonPrimitive.int, pick.unheardLeft, what)
+            assertEquals(keys(c["levels"]), pick.levels, what)
+            assertEquals(c["simpleAvailable"]!!.jsonPrimitive.int, pick.simpleAvailable, what)
+            val word = str(c["word"])
+            assertEquals(c["simpleCount"]!!.jsonPrimitive.int, ListenContext.simpleCount(rows, word), what)
+            assertEquals(str(c["moreWant"]), ListenContext.moreWant(rows, word), what)
+            assertEquals(keys(c["byLevel"]), ListenContext.byLevel(rows, word).map { it.key }, what)
+            // Easy → hard, and the simple ones reserved: at least min(2, simple available, shown) simple rows.
+            assertEquals(pick.levels.sortedBy { SentenceLevel.rank(it) }, pick.levels, what)
+            assertTrue(pick.levels.count { it == SentenceLevel.SIMPLE } >= minOf(ListenContext.MIN_SIMPLE, pick.rows.size, pick.simpleAvailable), what)
+            if (pick.levels.contains(SentenceLevel.SIMPLE) && pick.levels.any { it != SentenceLevel.SIMPLE }) mixed++
             val want = c["want"]
-            val got = ListenContext.topUpWant(pick.unheardLeft)
+            val got = ListenContext.topUpWant(pick.unheardLeft, pick.simpleAvailable)
             if (want == null || want is JsonNull) assertEquals(null, got, what) else {
                 wants++
                 assertEquals(want.jsonObject["reason"]!!.jsonPrimitive.content, got?.reason, what)
                 assertEquals(want.jsonObject["count"]!!.jsonPrimitive.int, got?.count, what)
+                assertEquals(str(want.jsonObject["want"]), got?.want, what)
+                if (got?.want != null) simpleWants++
             }
             val props = c["props"]!!.jsonObject
             assertEquals(props.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick), what)
@@ -144,6 +159,31 @@ class ListenContextParityTest {
         assertTrue(withHeard > 50, "heard history is exercised")
         assertTrue(wants > 20, "top-ups are exercised")
         assertTrue(changedByPrevious > 5, "the previous set is exercised")
+        assertTrue(simpleWants > 5, "simple top-ups are exercised")
+        assertTrue(mixed > 20, "mixed levels are exercised")
+    }
+
+    @Test
+    fun sentenceLevelsAndTopUpPlansMatchTypeScript() {
+        val levels = fixture["levels"]!!.jsonArray.map { it.jsonObject }
+        val seen = HashSet<String>()
+        for (x in levels) {
+            val text = x["text"]!!.jsonPrimitive.content
+            val word = str(x["word"])
+            val focus = str(x["focus"])
+            assertEquals(x["level"]!!.jsonPrimitive.content, SentenceLevel.of(text, focus, word), "$text / $word / $focus")
+            assertEquals(x["simpleMax"]!!.jsonPrimitive.int, SentenceLevel.simpleMaxHan(word), "$text / $word")
+            seen += SentenceLevel.of(text, focus, word)
+        }
+        assertEquals(SentenceLevel.LEVELS.toSet(), seen, "every level is exercised")
+        for (x in fixture["plans"]!!.jsonArray.map { it.jsonObject }) {
+            val plan = x["plan"]
+            val got = ListenContext.topUpPlan(x["natural"]!!.jsonPrimitive.int, x["simple"]!!.jsonPrimitive.int)
+            if (plan == null || plan is JsonNull) assertEquals(null, got, x.toString()) else {
+                assertEquals(plan.jsonObject["count"]!!.jsonPrimitive.int, got?.count, x.toString())
+                assertEquals(str(plan.jsonObject["want"]), got?.want, x.toString())
+            }
+        }
     }
 
     @Test

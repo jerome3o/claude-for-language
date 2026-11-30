@@ -189,7 +189,7 @@ class NoteMediaController(private val app: LabApp, private val noteId: String, p
     // ---------------- sentence set ----------------
 
     val sentenceActions = SentenceActions(
-        generate = { count, keep, prompt -> _sentences.value = tools.generateSet(noteId, count, prompt, keep); app.haptics.correct() },
+        generate = { count, keep, prompt, want -> _sentences.value = tools.generateSet(noteId, count, prompt, keep, want); app.haptics.correct() },
         clear = { tools.clearSet(noteId); _sentences.value = emptyList() },
         cachedExplanation = { r -> tools.cachedExplanation(r.sentenceId, r.hanzi) },
         explain = { r -> tools.explain(r.sentenceId, r.hanzi, r.pinyin, r.translation) },

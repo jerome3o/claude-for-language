@@ -2,6 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { structuredCall } from './structured-call';
 import { isContrivedSentence } from '@shared/study/sentenceFocus';
 import { SIMPLE_SENTENCE_MAX_HAN, simpleSentenceMaxHan, simpleSentenceProblems } from '@shared/study/sentenceSimplicity';
+import { simpleLevelMaxHan } from '@shared/study/sentenceLevel';
 import { fakeSentenceSet } from './sentence-set-fake';
 import { checkGeneratedSentencesPinyin } from './sentence-pinyin';
 import type { PinyinReadingSources } from './pinyin-check';
@@ -94,6 +95,28 @@ export interface SentenceSetInput {
   structures?: LearnerStructure[];
   /** The owner's "Example sentence style" (`users.sentence_style`); absent = the default, everyday. */
   style?: SentenceStyle | null;
+  /**
+   * 'simple': the learner is short of SIMPLE sentences for this word ("Listen in context" offers two every
+   * showing, shared/study/listenContext.ts) — every sentence is written at the Simple level (`simpleSentencePrompt`).
+   */
+  want?: 'simple' | null;
+}
+
+/**
+ * The extra instructions of a `want: 'simple'` ask: one clause, no comma, about 5–10 Chinese characters (never more
+ * than the Simple level's limit, shared/study/sentenceLevel.ts), only the most frequent everyday words besides the
+ * target, a natural English translation, tagged "core" — Jerome, Nov 2026: "always have one or two simple
+ * sentences to listen to … sometimes it's too hard." Exported for tests.
+ */
+export function simpleSentencePrompt(word: string): string {
+  return [
+    'EASY SENTENCES WANTED: the learner listens to these sentences without seeing them and finds the ones they have too hard to follow by ear. Every sentence in this batch must be EASY:',
+    `- one clause, no comma, about 5–10 Chinese characters — never more than ${simpleLevelMaxHan(word)};`,
+    '- besides the target word, only the most frequent everyday words (HSK 1–2 level: 我, 你, 去, 有, 很, 今天 …) — no idioms, no formal or written words;',
+    '- a plain, concrete everyday situation (subject + verb + object is perfect), and the target word exactly as written;',
+    '- a natural English translation;',
+    '- tag every one "core".',
+  ].join('\n');
 }
 
 export const SENTENCE_SET_SYSTEM_PROMPT = `You are an expert Mandarin teacher building a graded "sentence set" for a single vocabulary item.
@@ -159,6 +182,8 @@ export function buildUserPrompt(input: SentenceSetInput, count: number): string 
       `The learner describes themselves as: "${input.bio}". Where it fits naturally, make a couple of the sentences relevant to their life or interests — but never at the cost of natural sentences or the difficulty ramp.`
     );
   }
+
+  if (input.want === 'simple') parts.push(simpleSentencePrompt(input.hanzi));
 
   if (input.customPrompt) {
     parts.push(`Additional instructions from the learner: "${input.customPrompt}"`);

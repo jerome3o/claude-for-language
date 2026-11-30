@@ -3635,6 +3635,31 @@ export async function getNotesForSentenceTopUp(
 }
 
 /**
+ * The rows "Listen in context" judges a note's sentences by (shared/study/listenContext.ts `listenTopUpCounts`):
+ * per note its hanzi (the word the levels are judged against) and every sentence row's text + focus.
+ */
+export async function getNoteSentenceTexts(
+  db: D1Database,
+  noteIds: string[]
+): Promise<Map<string, { word: string; rows: Array<{ id: string; hanzi: string; focus: string | null; is_card: number }> }>> {
+  const out = new Map<string, { word: string; rows: Array<{ id: string; hanzi: string; focus: string | null; is_card: number }> }>();
+  const ids = noteIds.slice(0, 50);
+  if (ids.length === 0) return out;
+  const placeholders = ids.map(() => '?').join(',');
+  const notes = await db
+    .prepare(`SELECT id, hanzi FROM notes WHERE id IN (${placeholders})`)
+    .bind(...ids)
+    .all<{ id: string; hanzi: string }>();
+  for (const n of notes.results) out.set(n.id, { word: n.hanzi, rows: [] });
+  const rows = await db
+    .prepare(`SELECT id, note_id, hanzi, focus, is_card FROM note_sentences WHERE note_id IN (${placeholders}) ORDER BY position ASC`)
+    .bind(...ids)
+    .all<{ id: string; note_id: string; hanzi: string; focus: string | null; is_card: number }>();
+  for (const r of rows.results) out.get(r.note_id)?.rows.push({ id: r.id, hanzi: r.hanzi, focus: r.focus, is_card: r.is_card });
+  return out;
+}
+
+/**
  * The Sentence round's top-up (shared/study/sentenceHistory.ts moreSentencesWanted): the caller's notes
  * with their sentence total (card sentence + set), skipping a note whose sentence job is already queued
  * in the last 10 minutes (one in flight is enough) or that failed three times today. No once-a-day rule:

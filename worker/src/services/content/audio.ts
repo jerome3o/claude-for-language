@@ -177,10 +177,14 @@ export async function enqueueSentenceTopUp(
   noteId: string,
   count: number,
   round = false,
-  reason?: 'fresh' | 'few' | 'known' | 'production'
+  reason?: 'fresh' | 'few' | 'known' | 'production',
+  /** 'simple': the job writes short, easy, one-clause sentences ("Listen in context" short of simple ones). */
+  want?: 'simple'
 ): Promise<boolean> {
   try {
-    await env.SENTENCE_SET_QUEUE.send({ noteId, count, kind: 'top_up', ...(round ? { round: true } : {}), ...(reason ? { reason } : {}) });
+    await env.SENTENCE_SET_QUEUE.send({
+      noteId, count, kind: 'top_up', ...(round ? { round: true } : {}), ...(reason ? { reason } : {}), ...(want ? { want } : {}),
+    });
     await db.markSentenceSetJobQueued(env.DB, noteId);
     return true;
   } catch (error) {
