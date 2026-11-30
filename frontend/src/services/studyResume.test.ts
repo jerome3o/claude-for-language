@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   _resetStudyResume,
+  _takeWritesSettled,
   claimCelebration,
+  hydrateResumeTake,
+  persistResumeTake,
   clearResumePoint,
   coachReturnPath,
   loadResumePoint,
@@ -39,6 +42,26 @@ describe('study resume store', () => {
     expect(resumeExtras('c1')?.recording).toBe(blob);
     expect(resumeExtras('c2')).toBeNull();
     clearResumePoint('c1');
+    expect(resumeExtras('c1')).toBeNull();
+  });
+
+  it('keeps a read card take through a reload (IndexedDB) for that card only', async () => {
+    const blob = new Blob(['take'], { type: 'audio/webm' });
+    saveResumePoint(point());
+    persistResumeTake('c1', blob);
+    await _takeWritesSettled();
+    _resetStudyResume(); // reload: memory gone
+    await hydrateResumeTake('c2');
+    expect(resumeExtras('c2')).toBeNull();
+    await hydrateResumeTake('c1');
+    const back = resumeExtras('c1')?.recording;
+    expect(back).toBeInstanceOf(Blob);
+    expect(back?.size).toBe(blob.size);
+    // Rated: the take goes too.
+    clearResumePoint('c1');
+    await _takeWritesSettled();
+    _resetStudyResume();
+    await hydrateResumeTake('c1');
     expect(resumeExtras('c1')).toBeNull();
   });
 

@@ -43,11 +43,11 @@ import { ensureDailyReader, syncReadersFromServer, prefetchReaderMedia } from '.
 import { ensureSentenceSetForNote } from '../services/sentence-sets';
 import { readBurySiblings } from '../services/burySiblings';
 import { markDailyActivity, getLocalDateString } from '../api/client';
-import { resumeCardId, studyScope, countSessionCards, type StudyResumePoint } from '@shared/study';
+import { READ_CARD_TYPE, resumeCardId, studyScope, countSessionCards, type StudyResumePoint } from '@shared/study';
 import { publishSessionCounts } from '../services/sessionCounts';
 import { studyToday } from '../services/studyDay';
 import { bumpedCardsForNote, isLeadCard, mixBumpedCard, splitFreshCards, freshNotes, freshStatus, pruneFreshReviews, FRESH_MAX_WAIT_MS, EAR_LEAD_CARD_TYPE, type FreshMark, type FreshReview, type LeadCardsArg } from '@shared/decks';
-import { clearResumePoint, loadResumePoint, loadUndoSnapshot, saveUndoSnapshot } from '../services/studyResume';
+import { clearResumePoint, hydrateResumeTake, loadResumePoint, loadUndoSnapshot, saveUndoSnapshot } from '../services/studyResume';
 import { syncService } from '../services/sync';
 import { Rating, CardQueue, CardWithNote, Note, IntervalPreview, QueueCounts, Deck } from '../types';
 import { track } from '../services/analytics';
@@ -788,6 +788,8 @@ export function useStudySession(options: UseStudySessionOptions = {}) {
     const target = resumeTargetRef.current;
     const resumeCard = target ? queue.find(c => c.id === target.cardId) : undefined;
     if (target && resumeCard) {
+      // After a reload a read card's take is only in IndexedDB: back into memory before the card mounts.
+      if (resumeCard.card_type === READ_CARD_TYPE) await hydrateResumeTake(resumeCard.id);
       setResume(target.point); // before the card renders: it reads the point on mount
       if (await presentCard(resumeCard)) return;
       resumeTargetRef.current = null;

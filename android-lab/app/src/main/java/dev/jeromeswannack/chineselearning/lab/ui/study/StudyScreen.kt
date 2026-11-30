@@ -187,6 +187,8 @@ class StudyActions(
     val onOpenDeck: (deckId: String) -> Unit = {},
     /** CardStage reports a spoken answer's transcript / a practice transcript, so the card comes back from the coach as it was. */
     val onCardSpoken: (presentation: Int, spokenText: String?, spokenReviewed: Boolean, practiceSaid: String?) -> Unit = { _, _, _, _ -> },
+    /** "Or say a sentence": the English example picked on the question (the resume point carries it). */
+    val onCardExample: (presentation: Int, exampleKey: String?) -> Unit = { _, _ -> },
     val sendFlag: suspend (FlagTutor, String) -> Boolean = { _, _ -> false },
     val edit: EditCardActions = EditCardActions(),
     /** Ask Claude: the card's Claude thread (CardClaudeSheet.kt). */
@@ -343,6 +345,7 @@ fun StudyRoute(
             },
             onOpenDeck = { id -> onOpen(dev.jeromeswannack.chineselearning.lab.ui.nav.Routes.deck(id)) },
             onCardSpoken = vm::onCardSpoken,
+            onCardExample = vm::onCardExample,
             onPlayMyRecording = vm::playMyRecording,
             onPlayTutorModel = vm::playTutorModel,
             onStartRecording = vm::startRecording,

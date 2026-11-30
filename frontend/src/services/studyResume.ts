@@ -5,10 +5,13 @@
  *
  * - The resume point (`shared/study/resume.ts`): the card on screen, whether it was revealed,
  *   the typed answer, the time spent on it — in localStorage, so a reload keeps it too.
- * - The card's extras that can't go in localStorage — the recording blob and the multiple-choice
- *   grid as answered, the read card's "You said" for that take, a spoken answer's transcript and a
- *   "Say it" practice transcript — in memory (they survive in-app navigation, not a reload), so the
- *   card comes back from the coach with its "You said" box as it was.
+ * - The card's extras — the recording blob and the multiple-choice grid as answered, the read card's
+ *   "You said" for that take, a spoken answer's transcript and a "Say it" practice transcript — in
+ *   memory, so the card comes back from the coach with its "You said" box as it was. A reload (or a
+ *   tab the phone discarded in the background) loses memory, so the point ALSO carries how the answer
+ *   was given and its transcripts (`resumeAnswerFields` / `restoredAnswer`, shared/study/resume.ts),
+ *   and a read card's take is kept in IndexedDB (`persistResumeTake` / `hydrateResumeTake`): the card
+ *   comes back with its "You said", never as a typed answer.
  * - The undo snapshot, in memory for the rest of the day (per scope).
  * - The celebration mark (`shared/study/celebration.ts`), in localStorage.
  */
@@ -19,6 +22,7 @@ import {
   type CelebrationMark,
   type StudyResumePoint,
 } from '@shared/study';
+import Dexie, { type Table } from 'dexie';
 import { getLocalDateString } from '../api/client';
 import type { TranscriptionComparison } from '@shared/recordings/transcript';
 
@@ -62,6 +66,90 @@ export interface ResumeExtras {
   practiceSaid?: string | null;
 }
 
+/** The read card's take on screen, kept through a reload: one row (the latest card's). */
+interface StoredTake {
+  id: 'current';
+  card_id: string;
+  /** The take's bytes + type (bytes, not a Blob: stored the same in every browser's IndexedDB). */
+  data: ArrayBuffer;
+  type: string;
+  saved_at: number;
+}
+
+class StudyResumeDb extends Dexie {
+  takes!: Table<StoredTake, string>;
+  constructor() {
+    super('study-resume');
+    this.version(1).stores({ takes: 'id' });
+  }
+}
+
+let takeDb: StudyResumeDb | null = null;
+function takes(): Table<StoredTake, string> | null {
+  try {
+    if (typeof indexedDB === 'undefined') return null;
+    takeDb ??= new StudyResumeDb();
+    return takeDb.takes;
+  } catch {
+    return null;
+  }
+}
+let persistedTake: { cardId: string; blob: Blob } | null = null;
+let takeWrites: Promise<unknown> = Promise.resolve();
+
+/** Keep [cardId]'s take through a reload (replaces any other card's). Never throws. */
+export function persistResumeTake(cardId: string, blob: Blob | null): void {
+  if (!blob) return;
+  if (persistedTake?.cardId === cardId && persistedTake.blob === blob) return;
+  persistedTake = { cardId, blob };
+  const table = takes();
+  if (!table) return;
+  takeWrites = takeWrites
+    .then(async () => {
+      const data = await blob.arrayBuffer();
+      // A newer take came while reading this one: that one is written instead.
+      if (persistedTake?.blob !== blob) return;
+      await table.put({ id: 'current', card_id: cardId, data, type: blob.type, saved_at: Date.now() });
+    })
+    .catch(() => {});
+}
+
+function dropPersistedTake(cardId?: string): void {
+  const table = takes();
+  if (persistedTake && (!cardId || persistedTake.cardId === cardId)) persistedTake = null;
+  if (!table) return;
+  takeWrites = takeWrites
+    .then(async () => {
+      if (!cardId) return table.clear();
+      const row = await table.get('current');
+      if (row?.card_id === cardId) await table.delete('current');
+    })
+    .catch(() => {});
+}
+
+/**
+ * Before the resumed card mounts: when memory has no take for [cardId] (a reload), the one kept in IndexedDB
+ * goes back into the extras. Waits at most [timeoutMs]; never throws.
+ */
+export async function hydrateResumeTake(cardId: string, timeoutMs = 1500): Promise<void> {
+  if (extras?.cardId === cardId && extras.recording) return;
+  const table = takes();
+  if (!table) return;
+  try {
+    const row = await Promise.race([
+      takeWrites.then(() => table.get('current')),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), timeoutMs)),
+    ]);
+    if (!row || row.card_id !== cardId || !row.data || !row.data.byteLength) return;
+    if (extras?.cardId === cardId && extras.recording) return;
+    const blob = new Blob([row.data], { type: row.type || 'audio/webm' });
+    extras = { ...(extras?.cardId === cardId ? extras : { cardId }), recording: blob };
+    persistedTake = { cardId, blob };
+  } catch {
+    // no IndexedDB: the "You said" still comes back from the resume point
+  }
+}
+
 let memoryPoint: StudyResumePoint | null = null;
 let extras: ResumeExtras | null = null;
 let undo: { day: string; scope: string; snapshot: unknown } | null = null;
@@ -82,6 +170,7 @@ export function clearResumePoint(cardId?: string): void {
   memoryPoint = null;
   write(POINT_KEY, null);
   if (!cardId || extras?.cardId === cardId) extras = null;
+  dropPersistedTake(cardId);
 }
 
 export function resumeExtras(cardId: string): ResumeExtras | null {
@@ -140,4 +229,10 @@ export function _resetStudyResume(): void {
   memoryPoint = null;
   extras = null;
   undo = null;
+  persistedTake = null;
+}
+
+/** Test hook: wait for the take writes in flight. */
+export function _takeWritesSettled(): Promise<unknown> {
+  return takeWrites;
 }
