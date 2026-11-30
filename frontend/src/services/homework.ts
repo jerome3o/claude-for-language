@@ -157,6 +157,33 @@ export async function recordUndoOf(assignmentId: string, eventId: string): Promi
   }
 }
 
+/**
+ * "📌 Add to my homework" (docs/HOMEWORK.md "Self-set homework"): one of his OWN lessons / readers /
+ * decks on his homework, due `dueDate` (his today by default) — POST /api/me/homework, then the
+ * new rows straight into IndexedDB so Home's card shows it at once. Needs a connection (the server
+ * writes the row); a second add of the same thing is a no-op (`already`).
+ */
+export async function addSelfHomework(
+  kind: 'lesson' | 'reader' | 'deck',
+  targetId: string,
+  dueDate: string,
+): Promise<{ added: HomeworkAssignment[]; already: boolean }> {
+  if (isEffectivelyOffline()) throw new Error('Adding to your homework needs a connection');
+  const response = await fetch(`${API_BASE}/api/me/homework`, {
+    method: 'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: [{ kind, target_id: targetId, mode: 'one_off', due_date: dueDate }], today: studyToday() }),
+  });
+  const data = (await response.json().catch(() => ({}))) as { assignments?: HomeworkAssignment[]; skipped?: unknown[]; error?: string };
+  if (!response.ok) throw new Error(data.error || `Couldn't add it to your homework (${response.status})`);
+  const added = data.assignments ?? [];
+  if (added.length) {
+    const now = Date.now();
+    await db.homeworkAssignments.bulkPut(added.map((a) => ({ ...a, _synced_at: now })));
+  }
+  return { added, already: added.length === 0 && (data.skipped?.length ?? 0) > 0 };
+}
+
 /** Bring a skipped homework back: undo its live skip (false when this device has no skip event to undo). */
 export async function undoSkip(assignmentId: string): Promise<boolean> {
   const events = await db.homeworkEvents.where('assignment_id').equals(assignmentId).toArray();

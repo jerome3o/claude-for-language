@@ -2,7 +2,7 @@ import { test, expect, APIRequestContext } from '@playwright/test';
 
 /**
  * "Start new words by ear" (shared/decks/lead-card.ts, Settings → New cards, ON by default): a new
- * word opens with its listening card (hear it, write it) instead of its characters. Turning the
+ * word opens with its listening card (hear it, say it) instead of its characters. Turning the
  * switch off in Settings brings back the characters first. The test user keeps the real default
  * (`new_words_by_ear: true` on /api/test/auth — other specs get it off).
  */

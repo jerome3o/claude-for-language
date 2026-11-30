@@ -68,7 +68,7 @@ Rating options after each card:
 - "Study Deck" - pulls due cards from specific deck
 - Option to include new cards (cards never studied)
 - **Start new words by ear** (Settings → New cards, on by default): a brand-new word is introduced
-  with its listening card (hear it, write it), and a started word's listening card comes before its
+  with its listening card (hear it, say it), and a started word's listening card comes before its
   other new cards — first for the words already read well. Only which card comes first changes,
   never which words or how many (docs/STUDY_SESSION.md)
 

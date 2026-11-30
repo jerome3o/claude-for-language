@@ -19,11 +19,11 @@ import { siblingTile, type SiblingCardInput, type SiblingContext } from './sibli
 /** The picker's order: production first (what he will SAY), then listening, then reading. */
 export const BUMP_PICKER_ORDER = ['meaning_to_hanzi', 'audio_to_hanzi', 'hanzi_to_meaning'] as const;
 
-/** Each card type's name in the picker and the one line "what it trains". */
+/** Each card type's name in the picker — by its prompt, the same as other-card-types.ts — and the one line "what it trains". */
 export const BUMP_PICKER_TYPES: Readonly<Record<string, { title: string; trains: string }>> = {
   meaning_to_hanzi: { title: 'English → 中文', trains: 'Say it — production' },
-  audio_to_hanzi: { title: 'Listen → 中文', trains: 'Understand it — listening' },
-  hanzi_to_meaning: { title: '中文 → meaning', trains: 'Read it — recognition' },
+  audio_to_hanzi: { title: 'Audio → 中文', trains: 'Understand it — listening' },
+  hanzi_to_meaning: { title: '汉字 → meaning', trains: 'Read it — recognition' },
 };
 
 export function bumpPickerTitle(cardType: string): string {
@@ -59,7 +59,7 @@ export interface BumpPickerInput {
 const NEW_LINE = 'Not started';
 
 function missingLine(cardType: string): string {
-  return cardType === 'audio_to_hanzi' ? 'No listening card (no audio)' : 'No card of this type';
+  return cardType === 'audio_to_hanzi' ? 'No audio for this word' : 'No card of this type';
 }
 
 /** The picker's rows, in BUMP_PICKER_ORDER. */

@@ -52,7 +52,7 @@ class SiblingCardsSessionTest {
         val read = words.indices.map { CardEntity("c$it", "n$it", "d1", CardTypes.HANZI_TO_MEANING) }
         val siblings = words.indices.map { CardEntity("m$it", "n$it", "d1", CardTypes.MEANING_TO_HANZI) }
         dao.insertCardsIfMissing(read + siblings)
-        // Each read card reviewed once long ago → due now; the English → 汉字 siblings are new.
+        // Each read card reviewed once long ago → due now; the English → 中文 siblings are new.
         val events = read.map { ReviewEventEntity("e-${it.id}", it.id, Rating.GOOD, Js.toIsoString(now - 40 * day), 1000, null, synced = true) }
         dao.insertEvents(events)
         dao.upsertCards(read.map { c -> c.withState(CardScheduler.computeCardState(events.filter { it.cardId == c.id }.map { ReviewEventInput(it.id, it.cardId, it.rating, it.reviewedAt) })) })
@@ -87,7 +87,7 @@ class SiblingCardsSessionTest {
         awaitUi(vm, "the sheet") { it.extras.siblingSheet?.cardId == sibling }
         vm.bumpSibling()
         val done = awaitUi(vm, "added") { it.extras.siblingSheet?.done != null }
-        assertEquals("⚡ English → 汉字 comes up in a few cards", done.extras.siblingSheet!!.done)
+        assertEquals("⚡ English → 中文 comes up in a few cards", done.extras.siblingSheet!!.done)
         // The tile now says it is in today's study, and ⚡ is spent.
         val after = awaitUi(vm, "the tile refreshed") { u -> u.extras.siblings?.tiles?.firstOrNull()?.status == SiblingStatus.NEW_TODAY }.extras.siblings!!
         assertEquals("Already in today’s study", after.tiles.single().bumpNote)

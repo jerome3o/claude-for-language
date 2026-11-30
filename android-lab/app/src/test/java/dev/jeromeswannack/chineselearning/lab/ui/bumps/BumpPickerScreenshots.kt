@@ -113,7 +113,7 @@ class BumpPickerScreenshots : LabScreenshotTest() {
         }
         compose.onNodeWithTag(bumpPickerRowTag("hanzi_to_meaning")).assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
         compose.onNodeWithTag(bumpPickerRowTag("audio_to_hanzi")).assertIsNotEnabled()
-        compose.onNodeWithText("⚡ Study 中文 → meaning today").assertExists()
+        compose.onNodeWithText("⚡ Study 汉字 → meaning today").assertExists()
         compose.onNodeWithTag(bumpPickerRowTag("hanzi_to_meaning")).performClick()
         compose.onNodeWithText("Choose a card").assertExists()
         compose.onNodeWithTag(bumpPickerRowTag("meaning_to_hanzi")).performClick()

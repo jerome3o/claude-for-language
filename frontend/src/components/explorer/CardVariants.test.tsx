@@ -1,6 +1,6 @@
 /**
  * The explorer's card variants (components/explorer/CardVariants.tsx): EVERY card of the word as the
- * study card ⋯ menu's tiles (shared/decks/sibling-status.ts) — 读 / 写 / 听 with status + strength from
+ * study card ⋯ menu's tiles (shared/decks/sibling-status.ts) — 字 汉字 / EN English / 🔊 Audio with status + strength from
  * this device; a tap opens the card's panel; ⚡ there is the card-level bump (source explorer); a card
  * in the ⚡ pocket shows as in today; a suspended card offers Unsuspend.
  */
@@ -68,7 +68,7 @@ describe('CardVariants (explorer)', () => {
 
   it('shows all three cards of the word with the ⋯ menu’s status words', async () => {
     await mount();
-    expect(q('xp-variant-hanzi_to_meaning')!.textContent).toMatch(/读Read.*Known · next in \d+mo/);
+    expect(q('xp-variant-hanzi_to_meaning')!.textContent).toMatch(/字汉字.*Known · next in \d+mo/);
     expect(q('xp-variant-meaning_to_hanzi')!.textContent).toContain('Not started');
     expect(q('xp-variant-audio_to_hanzi')!.textContent).toContain('Due today');
     expect(q('xp-variant-hanzi_to_meaning')!.getAttribute('data-status')).toBe('known');
@@ -79,9 +79,9 @@ describe('CardVariants (explorer)', () => {
     const onBumped = await mount();
     await act(async () => { q('xp-variant-meaning_to_hanzi')!.click(); });
     expect(track).toHaveBeenCalledWith('explorer.card_variant_open', { kind: 'word', card_type: 'meaning_to_hanzi', status: 'not_started' });
-    expect(q('xp-variant-panel')!.textContent).toContain('English → 汉字 · 大多数');
+    expect(q('xp-variant-panel')!.textContent).toContain('English → 中文 · 大多数');
     await act(async () => { q('xp-variant-bump')!.click(); });
-    await vi.waitFor(() => expect(onBumped).toHaveBeenCalledWith('⚡ English → 汉字 added to today'));
+    await vi.waitFor(() => expect(onBumped).toHaveBeenCalledWith('⚡ English → 中文 added to today'));
     expect(bumpCardTypes).toHaveBeenCalledWith('n-dds', ['meaning_to_hanzi'], 'explorer');
     expect(track).toHaveBeenCalledWith('explorer.card_variant_action', { kind: 'word', card_type: 'meaning_to_hanzi', action: 'bump' });
     const row = await db.studyBumps.where('note_id').equals('n-dds').first();
@@ -109,7 +109,7 @@ describe('CardVariants (explorer)', () => {
     await vi.waitFor(() => expect(q('xp-variant-meaning_to_hanzi')!.getAttribute('data-status')).toBe('not_started'));
   });
 
-  it('a word with no audio has a dashed Listen tile', async () => {
+  it('a word with no audio has a dashed Audio tile', async () => {
     await db.cards.delete('c-a');
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -119,6 +119,6 @@ describe('CardVariants (explorer)', () => {
     });
     await vi.waitFor(() => expect(q('xp-variant-audio_to_hanzi')).not.toBeNull());
     expect(q('xp-variant-audio_to_hanzi')!.getAttribute('data-status')).toBe('missing');
-    expect(q('xp-variant-audio_to_hanzi')!.textContent).toContain('No listening card (no audio)');
+    expect(q('xp-variant-audio_to_hanzi')!.textContent).toContain('No audio for this word');
   });
 });

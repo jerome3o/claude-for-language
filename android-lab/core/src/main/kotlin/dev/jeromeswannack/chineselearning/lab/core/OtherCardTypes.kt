@@ -18,9 +18,9 @@ object OtherCardTypes {
 
     /** Port of CARD_TYPE_SHORT_LABELS. */
     val SHORT_LABELS = mapOf(
-        CardTypes.HANZI_TO_MEANING to "Read → meaning",
-        CardTypes.MEANING_TO_HANZI to "English → 汉字",
-        CardTypes.AUDIO_TO_HANZI to "Listen → 汉字",
+        CardTypes.HANZI_TO_MEANING to "汉字 → meaning",
+        CardTypes.MEANING_TO_HANZI to "English → 中文",
+        CardTypes.AUDIO_TO_HANZI to "Audio → 中文",
     )
 
     fun shortLabel(cardType: String): String = SHORT_LABELS[cardType] ?: cardType

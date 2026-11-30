@@ -6,8 +6,9 @@
  * click on it, it gives me another menu that lets me bump / study today … indication of whether
  * it's not started yet, in the queue, or how well you know it."
  *
- * One tile per OTHER card of the note: the card type's symbol (读 / 写 / 听 — the card hub's
- * names), a status line computed on the device from the card's replayed state (works offline),
+ * One tile per OTHER card of the note: the card type's symbol and name — named by its PROMPT, what the
+ * card shows (字 汉字 · EN English · 🔊 Audio; Jerome, Nov 2026: "I think of a card by what it shows me
+ * … I don't write the answers any more, I say them", so 写 Write was misleading) —, a status line computed on the device from the card's replayed state (works offline),
  * a strength (the mastery tier: 0 new · 1 learning · 2 familiar · 3 known — the deck page's and
  * Progress's rule, Review with stability > 21 days = known) and what its small menu can do
  * (⚡ Study it today = a card-level bump, release a hold, forget a started card).
@@ -22,11 +23,14 @@ import { cardTypeShortLabel, otherCardsAddedMessage } from './other-card-types';
 
 const DAY_MS = 86_400_000;
 
-/** A card type's symbol and short name — the card hub's 读 Read · 写 Write · 听 Listen. */
+/**
+ * A card type's symbol and short name, by the card's PROMPT (what it shows): 字 汉字 · EN English · 🔊 Audio —
+ * the card hub's names too. The longer "English → 中文" form is other-card-types.ts `cardTypeShortLabel`.
+ */
 export const SIBLING_TYPE_META: Readonly<Record<string, { symbol: string; name: string }>> = {
-  hanzi_to_meaning: { symbol: '读', name: 'Read' },
-  meaning_to_hanzi: { symbol: '写', name: 'Write' },
-  audio_to_hanzi: { symbol: '听', name: 'Listen' },
+  hanzi_to_meaning: { symbol: '字', name: '汉字' },
+  meaning_to_hanzi: { symbol: 'EN', name: 'English' },
+  audio_to_hanzi: { symbol: '🔊', name: 'Audio' },
 };
 
 export function siblingTypeMeta(cardType: string): { symbol: string; name: string } {
@@ -77,11 +81,11 @@ export interface SiblingContext {
 export interface SiblingTile {
   card_id: string;
   card_type: string;
-  /** 读 / 写 / 听 */
+  /** 字 / EN / 🔊 */
   symbol: string;
-  /** Read / Write / Listen */
+  /** 汉字 / English / Audio */
   name: string;
-  /** "Read → meaning" / "English → 汉字" / "Listen → 汉字" (the submenu's heading). */
+  /** "汉字 → meaning" / "English → 中文" / "Audio → 中文" (the submenu's heading, the tile's tooltip). */
   detail: string;
   status: SiblingStatus;
   /** "Not started" · "New · in today's queue" · "Learning · due today" · "Due today" · "Review · next in 12d" · "Known · next in 3mo" · "Suspended" · "Snoozed until 3 Nov" · "Leech · missed 9×" */
@@ -190,7 +194,7 @@ export function siblingTile(card: SiblingCardInput, ctx: SiblingContext): Siblin
   };
 }
 
-/** The ⋯ menu's top row: every OTHER card of the note, in card-type order (read · write · listen). */
+/** The ⋯ menu's top row: every OTHER card of the note, in card-type order (汉字 · English · Audio). */
 export function siblingTiles(
   noteCards: ReadonlyArray<SiblingCardInput>,
   currentCardId: string,
@@ -204,7 +208,7 @@ export function siblingTiles(
 
 /**
  * The card types the word does NOT have, other than the one on screen — a note with no audio has
- * no listening card: "No 听 Listen card (no audio)". Card-type order.
+ * no audio card: "No audio for this word". Card-type order.
  */
 export function missingSiblingTypes(noteCardTypes: ReadonlyArray<string>, currentCardType: string): string[] {
   const have = new Set([...noteCardTypes, currentCardType]);
@@ -213,7 +217,7 @@ export function missingSiblingTypes(noteCardTypes: ReadonlyArray<string>, curren
 
 /** The disabled tile's line for a missing card type. */
 export function missingSiblingLine(cardType: string): string {
-  return cardType === 'audio_to_hanzi' ? 'No listening card (no audio)' : 'No card of this type';
+  return cardType === 'audio_to_hanzi' ? 'No audio for this word' : 'No card of this type';
 }
 
 /** The submenu's ⚡ label. */
@@ -221,14 +225,14 @@ export function siblingBumpLabel(bump: SiblingBump | null): string {
   return bump === 'early' ? '⚡ Study it today (review early)' : '⚡ Study it today';
 }
 
-/** After ⚡: "⚡ English → 汉字 comes up in a few cards" (in a session) / "⚡ English → 汉字 added to today". */
+/** After ⚡: "⚡ English → 中文 comes up in a few cards" (in a session) / "⚡ English → 中文 added to today". */
 export function siblingBumpedMessage(tile: Pick<SiblingTile, 'detail'>, inSession: boolean): string {
   return inSession ? otherCardsAddedMessage([tile.detail]) : `⚡ ${tile.detail} added to today`;
 }
 
-/** The tile's accessible name: never colour alone. */
-export function siblingTileLabel(tile: Pick<SiblingTile, 'symbol' | 'name' | 'line' | 'strength'>): string {
-  return `${tile.name} card (${tile.symbol}): ${tile.line}. Strength ${tile.strength} of 3.`;
+/** The tile's accessible name: never colour alone. "English card (English → 中文): Not started. Strength 0 of 3." */
+export function siblingTileLabel(tile: Pick<SiblingTile, 'name' | 'detail' | 'line' | 'strength'>): string {
+  return `${tile.name} card (${tile.detail}): ${tile.line}. Strength ${tile.strength} of 3.`;
 }
 
 /** The analytics actions of the submenu. */

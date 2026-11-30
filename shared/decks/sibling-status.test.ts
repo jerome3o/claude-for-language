@@ -48,7 +48,7 @@ describe('siblingTile — every status', () => {
   it('not started', () => {
     const t = siblingTile(card({}), ctx());
     expect([t.status, t.line, t.strength, t.tone, t.bump, t.bump_note, t.can_forget]).toEqual(['not_started', 'Not started', 0, 'neutral', 'add', null, false]);
-    expect([t.symbol, t.name, t.detail]).toEqual(['写', 'Write', 'English → 汉字']);
+    expect([t.symbol, t.name, t.detail]).toEqual(['EN', 'English', 'English → 中文']);
   });
 
   it('new, in today’s queue', () => {
@@ -107,14 +107,14 @@ describe('siblingTiles', () => {
       card({ id: 'h', card_type: 'hanzi_to_meaning', queue: 2, stability: 30, due_ms: CUTOFF + 40 * DAY }),
       card({ id: 'm', card_type: 'meaning_to_hanzi' }),
     ];
-    expect(siblingTiles(cards, 'h', ctx()).map(t => [t.card_id, t.symbol])).toEqual([['m', '写'], ['a', '听']]);
-    expect(siblingTiles(cards, 'a', ctx()).map(t => t.name)).toEqual(['Read', 'Write']);
+    expect(siblingTiles(cards, 'h', ctx()).map(t => [t.card_id, t.symbol])).toEqual([['m', 'EN'], ['a', '🔊']]);
+    expect(siblingTiles(cards, 'a', ctx()).map(t => t.name)).toEqual(['汉字', 'English']);
   });
 
   it('a word with no audio has no listening card', () => {
     expect(missingSiblingTypes(['hanzi_to_meaning', 'meaning_to_hanzi'], 'hanzi_to_meaning')).toEqual(['audio_to_hanzi']);
     expect(missingSiblingTypes(['hanzi_to_meaning', 'meaning_to_hanzi', 'audio_to_hanzi'], 'audio_to_hanzi')).toEqual([]);
-    expect(missingSiblingLine('audio_to_hanzi')).toBe('No listening card (no audio)');
+    expect(missingSiblingLine('audio_to_hanzi')).toBe('No audio for this word');
   });
 });
 
@@ -131,8 +131,8 @@ describe('helpers', () => {
   });
 
   it('copy', () => {
-    expect(siblingBumpedMessage({ detail: 'English → 汉字' }, true)).toBe('⚡ English → 汉字 comes up in a few cards');
-    expect(siblingBumpedMessage({ detail: 'Listen → 汉字' }, false)).toBe('⚡ Listen → 汉字 added to today');
-    expect(siblingTileLabel({ symbol: '写', name: 'Write', line: 'Not started', strength: 0 })).toBe('Write card (写): Not started. Strength 0 of 3.');
+    expect(siblingBumpedMessage({ detail: 'English → 中文' }, true)).toBe('⚡ English → 中文 comes up in a few cards');
+    expect(siblingBumpedMessage({ detail: 'Audio → 中文' }, false)).toBe('⚡ Audio → 中文 added to today');
+    expect(siblingTileLabel({ name: 'English', detail: 'English → 中文', line: 'Not started', strength: 0 })).toBe('English card (English → 中文): Not started. Strength 0 of 3.');
   });
 });

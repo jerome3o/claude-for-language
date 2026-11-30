@@ -5,7 +5,7 @@ package dev.jeromeswannack.chineselearning.lab.core
  * shared/decks/sibling-status.ts (parity-tested by parity/fixtures/sibling-status.ts →
  * SiblingStatusParityTest; docs/STUDY_SESSION.md "The word's other cards in ⋯").
  *
- * One tile per OTHER card of the note: 读 / 写 / 听 + a short name, a status line from the card's
+ * One tile per OTHER card of the note: 字 汉字 / EN English / 🔊 Audio (named by the card's prompt), a status line from the card's
  * replayed state (offline), a strength (the mastery tier 0..3) and what its small sheet can do
  * (⚡ Study it today — a card-level bump —, Unsuspend / Wake now, Forget a started card).
  */
@@ -33,11 +33,11 @@ object SiblingStatus {
     /** Port of SIBLING_ACTIONS (the analytics `action`). */
     val ACTIONS = listOf("bump", "snooze", "suspend", "unsuspend", "wake", "forget", "details")
 
-    /** Port of SIBLING_TYPE_META: the card hub's 读 Read · 写 Write · 听 Listen. */
+    /** Port of SIBLING_TYPE_META: each card type named by its PROMPT — 字 汉字 · EN English · 🔊 Audio. */
     val TYPE_META = mapOf(
-        CardTypes.HANZI_TO_MEANING to ("读" to "Read"),
-        CardTypes.MEANING_TO_HANZI to ("写" to "Write"),
-        CardTypes.AUDIO_TO_HANZI to ("听" to "Listen"),
+        CardTypes.HANZI_TO_MEANING to ("字" to "汉字"),
+        CardTypes.MEANING_TO_HANZI to ("EN" to "English"),
+        CardTypes.AUDIO_TO_HANZI to ("🔊" to "Audio"),
     )
 
     fun typeMeta(cardType: String): Pair<String, String> = TYPE_META[cardType] ?: ("•" to cardType)
@@ -182,7 +182,7 @@ object SiblingStatus {
     }
 
     /** Port of missingSiblingLine(). */
-    fun missingLine(cardType: String): String = if (cardType == CardTypes.AUDIO_TO_HANZI) "No listening card (no audio)" else "No card of this type"
+    fun missingLine(cardType: String): String = if (cardType == CardTypes.AUDIO_TO_HANZI) "No audio for this word" else "No card of this type"
 
     /** Port of siblingBumpLabel(). */
     fun bumpLabel(bump: String?): String = if (bump == BUMP_EARLY) "⚡ Study it today (review early)" else "⚡ Study it today"
@@ -192,5 +192,5 @@ object SiblingStatus {
         if (inSession) OtherCardTypes.addedMessage(listOf(detail)) else "⚡ $detail added to today"
 
     /** Port of siblingTileLabel(). */
-    fun tileLabel(tile: Tile): String = "${tile.name} card (${tile.symbol}): ${tile.line}. Strength ${tile.strength} of 3."
+    fun tileLabel(tile: Tile): String = "${tile.name} card (${tile.detail}): ${tile.line}. Strength ${tile.strength} of 3."
 }

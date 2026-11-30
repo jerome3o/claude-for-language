@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.ui.homework
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,9 +66,12 @@ import kotlinx.coroutines.launch
  *  - Stop revising — done for good (a revision / his own lesson) → a revisit retire; Undo = restore.
  *  - Delete lesson → DELETE /api/custom-lessons/:id (confirmed, needs a connection).
  *  - Skip handwriting exercises → the account switch on; Undo turns it off.
+ *  - 📌 Add to my homework (his own lesson on Mini Lessons) → the due-date step (Today · Tomorrow · In 3 days ·
+ *    In a week), then POST /api/me/homework (docs/HOMEWORK.md "Self-set homework"; needs a connection).
+ *  - Remove from my homework (homework he set himself) → a `skip` pass event, no confirm; Undo.
  */
 data class RowActionTarget(
-    /** "assignment" | "tutor_lesson" | "revision" | "lesson" (core HomeworkRowActions). */
+    /** "assignment" | "self_assignment" | "tutor_lesson" | "revision" | "lesson" (core HomeworkRowActions). */
     val kind: String,
     val title: String,
     val tutorName: String?,
@@ -75,11 +79,13 @@ data class RowActionTarget(
     /** The assignment's kind (deck / lesson / reader / link), for analytics. */
     val assignmentKind: String?,
     val lessonId: String?,
+    /** His own lesson with no homework open on it: offer "📌 Add to my homework" (Mini Lessons). */
+    val canAddToHomework: Boolean = false,
 )
 
 /** A Home / homework card row's menu target (web rowActionTarget). */
 fun HomeHomeworkRow.actionTarget(): RowActionTarget = RowActionTarget(
-    kind = HomeworkRowActions.homeRowKind(key),
+    kind = HomeworkRowActions.homeRowKind(key, self),
     title = title,
     tutorName = tutorName,
     assignmentId = assignmentId,
@@ -103,13 +109,15 @@ class RowActionsController(
     var confirm by mutableStateOf<String?>(null)
     var toast by mutableStateOf<RowActionToast?>(null)
     var busy by mutableStateOf(false)
+    /** "📌 Add to my homework": the date step is open with this due date ('YYYY-MM-DD'). */
+    var due by mutableStateOf<String?>(null)
 
     fun open(target: RowActionTarget) {
         scope.launch {
             val hasHandwriting = target.lessonId?.let { id ->
                 runCatching { LessonRuntime.of(app).store.entry(id)?.lesson?.spec?.let(Handwriting::lessonHasHandwriting) }.getOrNull()
             } ?: false
-            val actions = HomeworkRowActions.actions(target.kind, target.assignmentId, target.lessonId, hasHandwriting, app.prefs.skipHandwriting)
+            val actions = HomeworkRowActions.actions(target.kind, target.assignmentId, target.lessonId, hasHandwriting, app.prefs.skipHandwriting, target.canAddToHomework)
             if (actions.isNotEmpty()) {
                 app.haptics.tick()
                 opened = RowMenuOpen(target, actions)
@@ -119,6 +127,10 @@ class RowActionsController(
 
     fun choose(action: String) {
         val o = opened ?: return
+        if (action == HomeworkRowActions.ADD_TO_HOMEWORK && due == null) {
+            due = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey()
+            return
+        }
         if (HomeworkRowActions.confirm(action, o.target.title, o.target.tutorName) != null && confirm == null) {
             confirm = action
             return
@@ -133,7 +145,24 @@ class RowActionsController(
             val props = mapOf("action" to action, "kind" to target.kind, "from" to from)
             try {
                 var undo: (suspend () -> Unit)? = null
+                var toastText: String? = null
                 when (action) {
+                    HomeworkRowActions.ADD_TO_HOMEWORK -> target.lessonId?.let { id ->
+                        val today = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey()
+                        val dueDate = due ?: today
+                        val already = HomeworkStore.addSelfHomework(app, "lesson", id, dueDate, today)
+                        Analytics.track("homework.self_set", mapOf("action" to "add", "kind" to "lesson", "due_in" to dev.jeromeswannack.chineselearning.lab.core.Homework.daysBetween(today, dueDate), "from" to from))
+                        toastText = if (already) "Already on your homework" else dev.jeromeswannack.chineselearning.lab.core.SelfHomework.addedToast(dueDate, today)
+                    }
+                    // No tutor to tell: the same offline-first `skip` event, which hides it from every list.
+                    HomeworkRowActions.REMOVE_HOMEWORK -> target.assignmentId?.let { id ->
+                        val event = HomeworkStore.recordSkip(app, id)
+                        Analytics.track("homework.self_set", mapOf("action" to "remove", "kind" to (target.assignmentKind ?: "lesson"), "from" to from))
+                        undo = {
+                            HomeworkStore.recordUndoOf(app, id, event.id)
+                            Analytics.track("homework.self_set", mapOf("action" to "undo", "kind" to (target.assignmentKind ?: "lesson"), "from" to from))
+                        }
+                    }
                     HomeworkRowActions.SKIP_HOMEWORK -> target.assignmentId?.let { id ->
                         val event = HomeworkStore.recordSkip(app, id)
                         Analytics.track("homework.skipped", mapOf("kind" to (target.assignmentKind ?: "lesson"), "undo" to false))
@@ -157,10 +186,11 @@ class RowActionsController(
                 Analytics.track("lesson.row_action", props + ("undo" to false))
                 app.haptics.correct()
                 opened = null
+                due = null
                 onChanged(action)
                 val undoFn = undo
                 toast = RowActionToast(
-                    HomeworkRowActions.toast(action, target.tutorName),
+                    toastText ?: HomeworkRowActions.toast(action, target.tutorName),
                     if (HomeworkRowActions.undoable(action) && undoFn != null) {
                         {
                             undoFn()
@@ -171,7 +201,15 @@ class RowActionsController(
                 )
             } catch (e: Exception) {
                 opened = null
-                toast = RowActionToast(if (action == HomeworkRowActions.DELETE_LESSON) "Couldn't delete it — are you online?" else "Something went wrong — try again", null)
+                due = null
+                toast = RowActionToast(
+                    when (action) {
+                        HomeworkRowActions.DELETE_LESSON -> "Couldn't delete it — are you online?"
+                        HomeworkRowActions.ADD_TO_HOMEWORK -> "Adding to your homework needs a connection — try again"
+                        else -> "Something went wrong — try again"
+                    },
+                    null,
+                )
             } finally {
                 busy = false
             }
@@ -196,8 +234,21 @@ fun rememberRowActions(app: LabApp, from: String, onChanged: (String) -> Unit = 
 @Composable
 fun RowActionsHost(c: RowActionsController) {
     c.opened?.let { o ->
-        LabBottomSheet(onDismiss = { if (!c.busy) c.opened = null }) {
-            RowActionsSheetContent(o.target, o.actions, onChoose = c::choose)
+        LabBottomSheet(onDismiss = { if (!c.busy) { c.opened = null; c.due = null } }) {
+            val due = c.due
+            if (due != null) {
+                SelfHomeworkDueContent(
+                    title = o.target.title,
+                    due = due,
+                    today = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey(),
+                    busy = c.busy,
+                    onDue = { c.due = it },
+                    onCancel = { c.due = null },
+                    onAdd = { c.choose(HomeworkRowActions.ADD_TO_HOMEWORK) },
+                )
+            } else {
+                RowActionsSheetContent(o.target, o.actions, onChoose = c::choose)
+            }
         }
         c.confirm?.let { action ->
             ConfirmDialog(
@@ -244,6 +295,46 @@ fun RowActionsSheetContent(target: RowActionTarget, actions: List<String>, onCho
                     color = if (danger) Palette.Again else Lab.colors.ink,
                 )
             }
+        }
+    }
+}
+
+/**
+ * "📌 Add to my homework"'s date step (web RowActions.tsx DueDateStep; choices from core SelfHomework):
+ * Today (the default) · Tomorrow · In 3 days · In a week, then "📌 Add to my homework". Stateless, for screenshots.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun SelfHomeworkDueContent(title: String, due: String, today: String, busy: Boolean, onDue: (String) -> Unit, onCancel: () -> Unit, onAdd: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag("self-homework-due"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Lab.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(dev.jeromeswannack.chineselearning.lab.core.SelfHomework.PICKER_TITLE, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (choice in dev.jeromeswannack.chineselearning.lab.core.SelfHomework.dueChoices(today)) {
+                val on = choice.date == due
+                Box(
+                    Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+                        .background(if (on) Lab.colors.accent.copy(alpha = 0.14f) else Lab.colors.card)
+                        .border(1.dp, if (on) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(22.dp))
+                        .clickable { onDue(choice.date) }.padding(horizontal = 16.dp).testTag("self-homework-due-${choice.key}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(choice.label, color = if (on) Lab.colors.accent else Lab.colors.ink, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
+        }
+        Text("It goes on Home's homework card, marked “${dev.jeromeswannack.chineselearning.lab.core.Homework.SELF_HOMEWORK_LABEL}”.", style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(24.dp))
+                    .clickable(enabled = !busy, onClick = onCancel),
+                contentAlignment = Alignment.Center,
+            ) { Text("Cancel", color = Lab.colors.ink) }
+            Box(
+                Modifier.weight(1.6f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(Lab.colors.accent)
+                    .clickable(enabled = !busy, onClick = onAdd).testTag("self-homework-add"),
+                contentAlignment = Alignment.Center,
+            ) { Text(if (busy) "…" else "📌 Add to my homework", color = Color.White, fontWeight = FontWeight.Bold) }
         }
     }
 }

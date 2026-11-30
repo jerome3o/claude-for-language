@@ -113,10 +113,12 @@ function assignment(i: number): HomeworkAssignment {
   const noteIds = kind === 'deck' ? Array.from({ length: int(0, 6) }, (_, k) => `a${i}n${k}`) : null;
   const created = `2026-09-${String(int(10, 27)).padStart(2, '0')}T0${int(0, 9)}:00:00.000Z`;
   const status = pick(['active', 'active', 'active', 'done', 'cancelled'] as const);
+  // Self-set homework (docs/HOMEWORK.md "Self-set homework"): "set by you", never in Skipped.
+  const self = kind !== 'link' && r() < 0.2;
   return {
     id: `a${i}`,
-    relationship_id: 'rel',
-    tutor_id: 't',
+    relationship_id: self ? 'self' : 'rel',
+    tutor_id: self ? 's' : 't',
     student_id: 's',
     batch_id: null,
     kind,
@@ -134,7 +136,7 @@ function assignment(i: number): HomeworkAssignment {
     completed_at: status === 'done' && r() < 0.7 ? `2026-09-2${int(0, 7)}T12:00:00.000Z` : null,
     created_at: created,
     updated_at: `2026-09-2${int(0, 7)}T1${int(0, 9)}:00:00.000Z`,
-    tutor_name: r() < 0.7 ? pick(['王老师', 'Minghui']) : null,
+    tutor_name: !self && r() < 0.7 ? pick(['王老师', 'Minghui']) : null,
     // The server's copy of "Skip this homework" (docs/HOMEWORK.md §3d).
     skipped_at: r() < 0.12 ? `2026-09-2${int(0, 7)}T0${int(0, 9)}:00:00.000Z` : null,
   };

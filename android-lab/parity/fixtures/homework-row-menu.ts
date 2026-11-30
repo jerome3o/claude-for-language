@@ -2,7 +2,8 @@
  * Golden vectors: "Skip handwriting exercises" (shared/lesson/handwriting.ts) and the homework / lesson
  * row menu (shared/homework/row-actions.ts) — the run's steps with handwriting left out, a row's retry bar
  * from a saved run (`savedRunBar`), the keys and attempt rows of the exercises left out, the revision
- * state with them ignored, and which actions a row offers with their words. Writes homework-row-menu.json;
+ * state with them ignored, and which actions a row offers with their words; self-set homework's due-date
+ * choices and toast (shared/homework/self.ts). Writes homework-row-menu.json;
  * checked by core/…/HomeworkRowMenuParityTest.kt.
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -20,6 +21,8 @@ import {
   homeworkRowActionUndoable,
   type HomeworkRowKind,
 } from '../../../shared/homework/row-actions';
+import { selfHomeworkAddedToast, selfHomeworkDueChoices } from '../../../shared/homework/self';
+import { addDays } from '../../../shared/homework/due';
 
 const OUT = process.argv[2];
 mkdirSync(OUT, { recursive: true });
@@ -78,28 +81,38 @@ const lessons = Array.from({ length: 160 }, () => {
   };
 });
 
-const KINDS: HomeworkRowKind[] = ['assignment', 'tutor_lesson', 'revision', 'lesson'];
+const KINDS: HomeworkRowKind[] = ['assignment', 'self_assignment', 'tutor_lesson', 'revision', 'lesson'];
 const menus = [];
 for (const kind of KINDS) {
   for (const assignment_id of [null, 'a1']) {
     for (const lesson_id of [null, 'l1']) {
       for (const has_handwriting of [false, true]) {
         for (const skip_handwriting of [false, true]) {
-          const actions = homeworkRowActions({ kind, assignment_id, lesson_id, has_handwriting, skip_handwriting });
+          for (const can_add_to_homework of [false, true]) {
+          const actions = homeworkRowActions({ kind, assignment_id, lesson_id, has_handwriting, skip_handwriting, can_add_to_homework });
           const tutor = pick([null, '明慧老师', '']);
           menus.push({
-            kind, assignment_id, lesson_id, has_handwriting, skip_handwriting, tutor, actions,
+            kind, assignment_id, lesson_id, has_handwriting, skip_handwriting, can_add_to_homework, tutor, actions,
             labels: actions.map((a) => homeworkRowActionLabel(a, kind)),
             icons: actions.map(homeworkRowActionIcon),
             confirms: actions.map((a) => homeworkRowActionConfirm(a, { title: '把 sentences', tutor_name: tutor })),
             toasts: actions.map((a) => homeworkRowActionToast(a, { tutor_name: tutor })),
             undoable: actions.map(homeworkRowActionUndoable),
           });
+          }
         }
       }
     }
   }
 }
-const rowKinds = ['a1', 'revision:l1', 'lesson:l1', 'lesson', 'revision'].map((key) => ({ key, kind: homeRowKind({ key, kind: 'x' }) }));
+const rowKinds = ['a1', 'revision:l1', 'lesson:l1', 'lesson', 'revision'].flatMap((key) =>
+  [false, true].map((self) => ({ key, self, kind: homeRowKind({ key, kind: 'x', self }) })));
 
-writeFileSync(join(OUT, 'homework-row-menu.json'), JSON.stringify({ lessons, menus, rowKinds }));
+// Self-set homework (shared/homework/self.ts): the picker's choices and the toast for a due date.
+const selfDue = ['2026-11-30', '2026-12-31', '2027-02-25', '2028-02-28', '2026-03-28'].map((today) => ({
+  today,
+  choices: selfHomeworkDueChoices(today),
+  toasts: [null, today, addDays(today, 1), addDays(today, 3), addDays(today, 7), addDays(today, -1), 'not a date'].map((due) => ({ due, text: selfHomeworkAddedToast(due, today) })),
+}));
+
+writeFileSync(join(OUT, 'homework-row-menu.json'), JSON.stringify({ lessons, menus, rowKinds, selfDue }));

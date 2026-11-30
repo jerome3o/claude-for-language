@@ -188,8 +188,11 @@ export interface SentenceSetMessage {
    * at interactive priority. Without it, a listening top-up (only below five sentences).
    */
   round?: boolean;
-  /** For a round 'top_up': why it was asked (`server.sentence_topup`); "Listen in context" asks 'fresh' too. */
-  reason?: 'fresh' | 'few' | 'known';
+  /**
+   * For a round 'top_up': why it was asked (`server.sentence_topup`); "Listen in context" asks 'fresh' too;
+   * 'production' = the English → 汉字 card's "Or say a sentence" had fewer than four examples (one a day per note).
+   */
+  reason?: 'fresh' | 'few' | 'known' | 'production';
   /** For 'sentence_audio': the note_sentences row to regenerate. */
   sentenceId?: string;
   /** For 'clue_audio': replace existing audio rather than only filling a gap. */

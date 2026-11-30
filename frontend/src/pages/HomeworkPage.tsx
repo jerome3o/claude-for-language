@@ -6,6 +6,7 @@ import { HomeworkRowSlim, useHomeworkLessonRows, useSlimRowMenu } from '../compo
 import { useRowActions } from '../components/homework/RowActions';
 import { useLessonRunBars } from '../components/homework/useLessonRunBars';
 import { undoSkip, type HomeworkItem } from '../services/homework';
+import { isSelfAssignment } from '@shared/homework';
 import { track } from '../services/analytics';
 import { readHomeworkSnapshot, type HomeworkView } from '../components/home/useHomework';
 import { Loading } from '../components/Loading';
@@ -27,7 +28,7 @@ export function HomeworkPage() {
   const slimMenu = useSlimRowMenu('homework');
   const rowMenu = useRowActions('homework');
   const openItemMenu = (item: HomeworkItem) => rowMenu.open({
-    kind: 'assignment',
+    kind: isSelfAssignment(item.assignment) ? 'self_assignment' : 'assignment',
     title: item.assignment.title,
     tutor_name: item.assignment.tutor_name ?? null,
     assignment_id: item.assignment.id,
@@ -42,7 +43,7 @@ export function HomeworkPage() {
       <div className="container hw-page">
         <h1>Homework</h1>
         <p className="hw-muted">
-          One-off practice your tutor set, with a date to have it done by. It isn&rsquo;t spaced repetition: go through each item once.
+          One-off practice your tutor set — or you set yourself with 📌 Add to my homework on <Link to="/lessons">Mini Lessons</Link> — with a date to have it done by. It isn&rsquo;t spaced repetition: go through each item once.
         </p>
 
         <section className="card hw-section" aria-label="To do">

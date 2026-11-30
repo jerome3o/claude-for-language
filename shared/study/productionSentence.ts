@@ -9,11 +9,17 @@
  * android-lab/parity/fixtures/production-sentence.ts):
  *
  * - **Which examples the question offers** (`productionExamples`): a meaning → hanzi card of a WORD (`noteKind` word),
- *   at most `PRODUCTION_EXAMPLES_MAX` of the note's example sentences, in the list's own order with the card's own
+ *   at most `PRODUCTION_EXAMPLES_MAX` (5) of the note's example sentences, in the list's own order with the card's own
  *   sentence first (then the set, easiest first — the order both apps already hold them in): only rows with an English
  *   line, whose Chinese holds the word (or a listed alternative) and is longer than it, not hidden by him, not
- *   contrived (written around a look-alike), the same English / Chinese once. Only the English is ever shown before the
- *   answer — never the Chinese or pinyin.
+ *   contrived (written around a look-alike — Jerome doesn't want those, Nov 2026), the same English / Chinese once.
+ *   Only the English is ever shown before the answer — never the Chinese or pinyin. Jerome (Nov 2026): "I love this
+ *   view … about four, maybe more, example sentences to choose from" — it was two.
+ * - **Enough to choose from** (`productionTopUpWant`): fewer than `PRODUCTION_EXAMPLES_TARGET` (4) usable examples →
+ *   the sentence top-up is asked for more (`POST /api/sentences/top-up`, reason `production`: added after the set,
+ *   one job per note a day on the server, at most every ten minutes per word on the device) — when the card shows,
+ *   and ahead of time for the upcoming English → 汉字 cards (web sync, Lab study queue). A row whose English isn't
+ *   on the device yet counts as usable (the card fetches it), so a card sentence without English never asks.
  * - **A sentence attempt** (`isProductionSentenceAttempt`): the spoken answer contains the word — the spoken check's
  *   `contains` verdict (by hanzi or by sound, erhua-aware: `checkSpokenAnswer` → `spokenAnswerWithin`) — and has at
  *   least `SENTENCE_ATTEMPT_EXTRA_CHARS` more Chinese characters than the word (the read card's rule). It counts as
@@ -27,9 +33,14 @@ import { SENTENCE_ATTEMPT_EXTRA_CHARS, readSentenceTask } from '../instant-feedb
 import type { InstantRequestShape } from '../instant-feedback/pills';
 import { noteKind } from '../progress/known';
 import { isContrivedSentence } from './sentenceFocus';
+import { SENTENCE_TOPUP_MAX, SENTENCE_TOPUP_MIN } from './sentenceHistory';
 
 /** At most this many English examples on the question. */
-export const PRODUCTION_EXAMPLES_MAX = 2;
+export const PRODUCTION_EXAMPLES_MAX = 5;
+/** Fewer usable examples than this → ask the sentence top-up for more (`productionTopUpWant`). */
+export const PRODUCTION_EXAMPLES_TARGET = 4;
+/** The top-up's reason (`POST /api/sentences/top-up`, `server.sentence_topup`). */
+export const PRODUCTION_TOPUP_REASON = 'production';
 /** An English line longer than this is not offered (the card has to fit a folded phone). */
 export const PRODUCTION_EXAMPLE_MAX_CHARS = 100;
 
@@ -78,15 +89,18 @@ export function productionSentenceApplies(cardType: string, hanzi: string): bool
   return cardType === 'meaning_to_hanzi' && noteKind(hanzi) === 'word';
 }
 
-/** The English examples the question offers (see the file comment). */
-export function productionExamples(args: {
+/** What `productionExamples` / `productionTopUpWant` read. */
+export interface ProductionExamplesArgs {
   cardType: string;
   word: string;
   alternatives?: readonly string[];
   rows: readonly ProductionSentenceRow[];
   /** Row keys he hid (his practice history). */
   hiddenKeys?: readonly string[];
-}): ProductionExample[] {
+}
+
+/** The English examples the question offers (see the file comment). */
+export function productionExamples(args: ProductionExamplesArgs): ProductionExample[] {
   if (!productionSentenceApplies(args.cardType, args.word)) return [];
   const targets = [args.word, ...(args.alternatives ?? [])].map(bare).filter((t) => t.length > 0);
   const wordHan = hanCount(args.word);
@@ -111,6 +125,27 @@ export function productionExamples(args: {
     out.push({ key: r.key, english, hanzi, pinyin: pinyin || null, fromCard: !!r.fromCard });
   }
   return out;
+}
+
+/** An ask for more sentences (`requestMoreSentences` / Lab `SentencePracticeStore.requestMore`). */
+export interface ProductionTopUpWant {
+  reason: typeof PRODUCTION_TOPUP_REASON;
+  count: number;
+}
+
+/**
+ * Ask the sentence top-up for more: a meaning → hanzi card of a word that would offer fewer than
+ * `PRODUCTION_EXAMPLES_TARGET` examples. A row with no English on the device counts as if it had one (the card
+ * fetches it when it shows). `count` = enough to fill the list with a little to spare (some may be hidden later),
+ * within the top-up's bounds. null = enough.
+ */
+export function productionTopUpWant(args: ProductionExamplesArgs): ProductionTopUpWant | null {
+  if (!productionSentenceApplies(args.cardType, args.word)) return null;
+  const rows = args.rows.map((r) => ((r.translation ?? '').trim() ? r : { ...r, translation: `\u0000${r.key}` }));
+  const offered = productionExamples({ ...args, rows }).length;
+  if (offered >= PRODUCTION_EXAMPLES_TARGET) return null;
+  const count = Math.min(SENTENCE_TOPUP_MAX, Math.max(SENTENCE_TOPUP_MIN, PRODUCTION_EXAMPLES_MAX - offered + 2));
+  return { reason: PRODUCTION_TOPUP_REASON, count };
 }
 
 /**

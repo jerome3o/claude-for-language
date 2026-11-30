@@ -89,14 +89,14 @@ export const NEW_CARD_ORDER_OPTIONS: ReadonlyArray<{ key: NewCardOrderKey; label
 export const KNOWN_CHARACTERS_OPTION: Readonly<{ key: 'known_characters_english_first'; label: string; hint: string }> = Object.freeze({
   key: 'known_characters_english_first',
   label: 'Words made of characters I know: start with English → Chinese',
-  hint: 'When you already know every character of a new word, its first card asks you to write it from the English instead of reading it.',
+  hint: 'When you already know every character of a new word, its first card shows the English and you say it in Chinese, instead of reading the characters.',
 });
 
 /** The switch under the order (lead-card.ts): new words start with their listening card. Shown first — it wins over the known-characters switch. */
 export const BY_EAR_OPTION: Readonly<{ key: 'new_words_by_ear'; label: string; hint: string }> = Object.freeze({
   key: 'new_words_by_ear',
   label: 'Start new words by ear',
-  hint: 'Introduce a new word with its listening card (hear it, write it), and give the words you can already read their listening card first.',
+  hint: 'Introduce a new word with its listening card (hear it, say it), and give the words you can already read their listening card first.',
 });
 
 // ============ Settings ============

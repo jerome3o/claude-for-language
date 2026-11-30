@@ -38,7 +38,7 @@ afterEach(() => {
 
 const row = (over: Partial<HomeHomeworkRow> = {}): HomeHomeworkRow => ({
   key: 'a1', kind: 'deck', icon: '📚', title: '餐厅点菜', progress: '2 / 6', size: '6 words', bar: null,
-  assignment_id: 'a1', lesson_id: null, due: 'due today', tone: 'today', route: '/homework/a1', tutor_name: '明慧老师', ...over,
+  assignment_id: 'a1', lesson_id: null, due: 'due today', tone: 'today', route: '/homework/a1', tutor_name: '明慧老师', self: false, ...over,
 });
 
 function List({ rows }: { rows: HomeHomeworkRow[] }) {

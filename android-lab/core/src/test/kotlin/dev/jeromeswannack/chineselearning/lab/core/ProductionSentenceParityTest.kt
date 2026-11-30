@@ -46,6 +46,27 @@ class ProductionSentenceParityTest {
         assertEquals(l["example"].str, ProductionSentence.EXAMPLE_LABEL)
         assertEquals(l["max"]!!.jsonPrimitive.int, ProductionSentence.EXAMPLES_MAX)
         assertEquals(l["maxChars"]!!.jsonPrimitive.int, ProductionSentence.EXAMPLE_MAX_CHARS)
+        assertEquals(l["target"]!!.jsonPrimitive.int, ProductionSentence.EXAMPLES_TARGET)
+        assertEquals(l["reason"].str, ProductionSentence.TOPUP_REASON)
+    }
+
+    @Test
+    fun topUps() {
+        val cases = fixture()["topUps"]!!.jsonArray
+        assertTrue(cases.size > 100)
+        var asked = 0
+        for (c in cases) {
+            val o = c.jsonObject
+            val got = ProductionSentence.topUpWant(
+                o["cardType"].str!!, o["word"].str!!, strings(o["alternatives"]), o["rows"]!!.jsonArray.map { row(it.jsonObject) }, strings(o["hiddenKeys"]),
+            )
+            val w = o["want"]
+            val expected = if (w == null || w is JsonNull) null else ProductionSentence.TopUpWant(w.jsonObject["reason"].str!!, w.jsonObject["count"]!!.jsonPrimitive.int)
+            assertEquals(expected, got, o.toString())
+            if (got != null) asked++
+        }
+        assertTrue(asked > 20)
+        assertTrue(asked < cases.size)
     }
 
     @Test

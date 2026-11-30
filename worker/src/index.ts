@@ -1979,19 +1979,34 @@ app.post('/api/sentences/top-up', async (c) => {
     return c.json({ error: 'AI service is not configured' }, 503);
   }
   let noteIds: string[] = [];
-  let why: 'known' | 'few' | 'fresh' | null = null;
+  let why: 'known' | 'few' | 'fresh' | 'production' | null = null;
   let counts: Record<string, unknown> = {};
   try {
     const body = await c.req.json<{ note_ids?: unknown; reason?: unknown; counts?: unknown }>();
     if (Array.isArray(body?.note_ids)) {
       noteIds = [...new Set(body.note_ids.filter((id): id is string => typeof id === 'string'))];
     }
-    if (body?.reason === 'known' || body?.reason === 'few' || body?.reason === 'fresh') why = body.reason;
+    if (body?.reason === 'known' || body?.reason === 'few' || body?.reason === 'fresh' || body?.reason === 'production') why = body.reason;
     if (body?.counts && typeof body.counts === 'object' && !Array.isArray(body.counts)) counts = body.counts as Record<string, unknown>;
   } catch {
     // No body
   }
   if (noteIds.length === 0) return c.json({ error: 'note_ids is required' }, 400);
+
+  // "Or say a sentence" (shared/study/productionSentence.ts productionTopUpWant): the device counted fewer than four
+  // usable English examples. ONE job per note a day (any sentence job in the last day skips it), added after the set.
+  if (why === 'production') {
+    const notes = await db.getNotesForSentenceTopUp(c.env.DB, userId, noteIds, SENTENCE_SET_MAX_TOTAL);
+    const queued: string[] = [];
+    for (const note of notes) {
+      const asked = counts[note.id];
+      const wanted = typeof asked === 'number' && Number.isFinite(asked) ? Math.round(asked) : SENTENCE_TOPUP_MIN + 1;
+      const count = Math.min(SENTENCE_SET_MAX_TOTAL - note.total, Math.max(SENTENCE_TOPUP_MIN, Math.min(SENTENCE_TOPUP_MAX, wanted)));
+      if (await enqueueSentenceTopUp(c.env, note.id, count, true, 'production')) queued.push(note.id);
+    }
+    if (queued.length > 0) console.log('[sentence-set] Production top-up queued for', queued.length, 'notes');
+    return c.json({ queued: queued.length, note_ids: queued });
+  }
 
   if (why) {
     const notes = await db.getNotesForRoundTopUp(c.env.DB, userId, noteIds);
@@ -6597,7 +6612,8 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
               }))
             );
             // The round's buffer is played within minutes: its clips go ahead of the backfill.
-            await attachSentenceSetAudio(env, stored.filter((s) => !s.audio_url), round ? 'interactive' : 'batch');
+            // ("Or say a sentence" asks ahead of time and shows the English: its clips wait their turn.)
+            await attachSentenceSetAudio(env, stored.filter((s) => !s.audio_url), round && reason !== 'production' ? 'interactive' : 'batch');
             await db.markSentenceSetJobDone(env.DB, noteId);
             console.log('[Queue] Sentence top-up done:', noteId, fresh.length, 'added', round ? '(round)' : '');
             await trackServer(

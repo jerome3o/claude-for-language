@@ -18,7 +18,7 @@ import org.junit.Test
 
 /**
  * "Or say a sentence" on the English → 汉字 card (docs/STUDY_SESSION.md "Say the answer"; core ProductionSentence; the
- * web's production-card-sentence.spec.ts screenshots): the question with the English examples, one picked, and the
+ * web's production-card-sentence.spec.ts screenshots): the question with the five English examples, one picked, and the
  * answer side of a spoken sentence with the word — ✓ Used in a sentence, the example to compare, ✓ Natural (a reason
  * open), Jerome's own 你需要请假 for 请假, a flagged sentence with ✨ Say it better's rewrite. `study-production-NN-*`.
  */
@@ -31,6 +31,9 @@ class ProductionSentenceScreenshots : LabScreenshotTest() {
     )
     private val bankSet = listOf(
         SentenceEntity("n-bank-s1", "n-bank", 0, "银行几点开门？", "Yínháng jǐ diǎn kāimén?", "What time does the bank open?", null, "core", null),
+        SentenceEntity("n-bank-s2", "n-bank", 1, "我姐姐在银行工作。", "Wǒ jiějie zài yínháng gōngzuò.", "My older sister works at a bank.", null, "core", null),
+        SentenceEntity("n-bank-s3", "n-bank", 2, "这附近有银行吗？", "Zhè fùjìn yǒu yínháng ma?", "Is there a bank near here?", null, "collocation", null),
+        SentenceEntity("n-bank-s4", "n-bank", 3, "周末银行也开门吗？", "Zhōumò yínháng yě kāimén ma?", "Is the bank open at the weekend too?", null, "complex", null),
     )
     private val leave = Samples.note.copy(
         id = "n-leave", hanzi = "请假", pinyin = "qǐngjià", english = "to ask for time off",
@@ -85,8 +88,9 @@ class ProductionSentenceScreenshots : LabScreenshotTest() {
         compose.setContent { LabTheme { StudyScreen(ui(bank, bankSet, CardStartState()), playingKey = null, actions = actions, autoplay = false) } }
         compose.mainClock.advanceTimeBy(1_000)
         assertEquals(1, count(ProductionSentenceTags.LIST))
-        assertEquals(1, count("${ProductionSentenceTags.ITEM}-0"))
-        assertEquals(1, count("${ProductionSentenceTags.ITEM}-1"))
+        // Five to choose from (the card's sentence + the set's four; Jerome: "about four, maybe more").
+        for (i in 0 until 5) assertEquals(1, count("${ProductionSentenceTags.ITEM}-$i"))
+        assertEquals(0, count("${ProductionSentenceTags.ITEM}-5"))
         assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText("我去银行取钱。", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 

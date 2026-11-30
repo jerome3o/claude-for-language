@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   bumpedCardsForNote,
+  cardTypeShortLabel,
   missingSiblingLine,
   missingSiblingTypes,
   siblingBumpedMessage,
@@ -19,6 +20,9 @@ import { StrengthBar } from '../study/SiblingCards';
 import { useExplorer } from './ExplorerContext';
 import '../study/SiblingCards.css';
 
+/** `lang="zh"` only for a Chinese symbol (字) — EN / 🔊 aren't Chinese. */
+const symbolLang = (symbol: string) => (/\p{Script=Han}/u.test(symbol) ? 'zh' : undefined);
+
 /**
  * Where he's at with each card of the word — the explorer's "📚 You have this" block
  * (docs/LANGUAGE_EXPLORER.md "Card variants"). Jerome, Nov 2026: "If I've already got a card, in this
@@ -26,7 +30,7 @@ import '../study/SiblingCards.css';
  * each variation of the card, like the answer card ⋯ menu."
  *
  * The SAME tiles as the study card's ⋯ menu (shared/decks/sibling-status.ts, components/study/SiblingCards.tsx):
- * 读 Read · 写 Write · 听 Listen with the status line and strength from this device's replayed card state
+ * 字 汉字 · EN English · 🔊 Audio with the status line and strength from this device's replayed card state
  * (offline), a dashed one for a type the word lacks. Here EVERY card of the note shows (no card is on
  * screen); "in today" = the cards the ⚡ pocket holds for the note. A tap opens the card's small panel
  * in place: ⚡ Study it today (the card-level bump the ⋯ menu makes) · Unsuspend / Wake now.
@@ -68,7 +72,7 @@ export function CardVariants({
   noteId: string;
   hanzi: string;
   kind: 'word' | 'char';
-  /** After ⚡ on a card: the line under the banner ("⚡ Listen → 汉字 added to today"). */
+  /** After ⚡ on a card: the line under the banner ("⚡ Audio → 中文 added to today"). */
   onBumped?: (message: string) => void;
 }) {
   const explorer = useExplorer();
@@ -123,6 +127,7 @@ export function CardVariants({
             type="button"
             className={`sibling-tile xp-variant sibling-tone-${t.tone}${t.card_id === openId ? ' is-open' : ''}`}
             aria-label={siblingTileLabel(t)}
+            title={t.detail}
             aria-expanded={t.card_id === openId}
             data-testid={`xp-variant-${t.card_type}`}
             data-status={t.status}
@@ -137,7 +142,7 @@ export function CardVariants({
             }}
           >
             <span className="sibling-tile-head">
-              <span className="sibling-tile-symbol" lang="zh">{t.symbol}</span>
+              <span className="sibling-tile-symbol" lang={symbolLang(t.symbol)}>{t.symbol}</span>
               <span className="sibling-tile-name">{t.name}</span>
               <StrengthBar strength={t.strength} tone={t.tone} />
             </span>
@@ -147,9 +152,9 @@ export function CardVariants({
         {data.missing.map((type) => {
           const meta = siblingTypeMeta(type);
           return (
-            <div key={type} className="sibling-tile xp-variant is-missing" aria-disabled="true" data-testid={`xp-variant-${type}`} data-status="missing">
+            <div key={type} className="sibling-tile xp-variant is-missing" aria-disabled="true" title={cardTypeShortLabel(type)} data-testid={`xp-variant-${type}`} data-status="missing">
               <span className="sibling-tile-head">
-                <span className="sibling-tile-symbol" lang="zh">{meta.symbol}</span>
+                <span className="sibling-tile-symbol" lang={symbolLang(meta.symbol)}>{meta.symbol}</span>
                 <span className="sibling-tile-name">{meta.name}</span>
               </span>
               <span className="sibling-tile-line">{missingSiblingLine(type)}</span>
@@ -160,7 +165,7 @@ export function CardVariants({
       {open && (
         <div className="xp-variant-panel" data-testid="xp-variant-panel">
           <div className="xp-variant-panel-head">
-            <span lang="zh" aria-hidden="true">{open.symbol}</span> {open.detail} · <span lang="zh">{hanzi}</span>
+            <span lang={symbolLang(open.symbol)} aria-hidden="true">{open.symbol}</span> {open.detail} · <span lang="zh">{hanzi}</span>
           </div>
           <div className="xp-footer-row">
             <button

@@ -44,6 +44,14 @@ async function api<T = unknown>(
   return (await res.json()) as T;
 }
 
+/** The generated set the `set` option serves (hanzi, pinyin, English). */
+const SET_ROWS: Array<[string, string, string]> = [
+  ['银行几点开门？', 'Yínháng jǐ diǎn kāimén?', 'What time does the bank open?'],
+  ['我姐姐在银行工作。', 'Wǒ jiějie zài yínháng gōngzuò.', 'My older sister works at a bank.'],
+  ['这附近有银行吗？', 'Zhè fùjìn yǒu yínháng ma?', 'Is there a bank near here?'],
+  ['周末银行也开门吗？', 'Zhōumò yínháng yě kāimén ma?', 'Is the bank open at the weekend too?'],
+];
+
 /** A new account with the one word 银行 (its card sentence in English), only its meaning → hanzi card in the queue; takes are heard as `heard`. */
 const BANK = {
   hanzi: '银行', pinyin: 'yínháng', english: 'bank',
@@ -61,9 +69,10 @@ async function setUp(page: Page, request: APIRequestContext, heard: string, word
         id, note_id: noteId, position, hanzi, pinyin, translation, audio_url: null, focus: null, focus_note: null, explanation: null,
         is_card, created_at: '2026-11-29T00:00:00Z', updated_at: '2026-11-29T00:00:00Z',
       });
+      // The card's own sentence + four set rows → five English examples (Jerome: "about four, maybe more").
       return route.fulfill({ json: { sentences: [
         row(`${noteId}-card`, -1, EXAMPLE_ZH, 'Wǒ qù yínháng qǔ qián.', EXAMPLE_EN, true),
-        row(`${noteId}-s1`, 0, '银行几点开门？', 'Yínháng jǐ diǎn kāimén?', 'What time does the bank open?'),
+        ...SET_ROWS.map(([hanzi, pinyin, english], i) => row(`${noteId}-s${i + 1}`, i, hanzi, pinyin, english)),
       ] } });
     });
   }
@@ -71,7 +80,11 @@ async function setUp(page: Page, request: APIRequestContext, heard: string, word
   await page.route('**/api/transcribe/live', (route) => route.fulfill({ json: { provider: 'upload' } }));
   await page.route(/\/api\/transcribe$/, (route) => route.fulfill({ json: { text: heard, language: 'zh', provider: 'e2e' } }));
   await page.route('**/api/notes/*/ensure-audio', (route) => route.abort());
-  await page.route('**/api/sentences/top-up', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":0,"note_ids":[]}' }));
+  const topUps: Array<Record<string, unknown>> = [];
+  await page.route('**/api/sentences/top-up', (route) => {
+    topUps.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":0,"note_ids":[]}' });
+  });
   const instant: Array<Record<string, unknown>> = [];
   page.on('request', (r) => { if (r.url().endsWith('/api/instant-feedback') && r.method() === 'POST') instant.push(r.postDataJSON()); });
   const email = `production-sentence-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
@@ -88,7 +101,7 @@ async function setUp(page: Page, request: APIRequestContext, heard: string, word
     await page.goto(`/study?deck=${deck.id}&autostart=true`);
     await expect(mic).toBeVisible({ timeout: 10000 });
   }).toPass({ timeout: 90000 });
-  return { mic, instant };
+  return { mic, instant, topUps };
 }
 
 /** 🎤 → ⏹ → the review → ✓ Submit → the answer side. */
@@ -110,11 +123,17 @@ test('pick an English example, say it in Chinese: ✓ Used in a sentence, the ex
   const first = page.getByTestId('production-sentence-0');
   await expect(first).toHaveText(EXAMPLE_EN);
   await expect(first).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByTestId('production-sentence-1')).toHaveText('What time does the bank open?');
+  // Five to choose from: the card's sentence, then the set in its order.
+  for (const [i, [, , english]] of SET_ROWS.entries()) await expect(page.getByTestId(`production-sentence-${i + 1}`)).toHaveText(english);
+  await expect(page.getByTestId('production-sentence-5')).toHaveCount(0);
   await expect(page.getByText(EXAMPLE_ZH)).toHaveCount(0);
   await expect(page.getByText('Wǒ qù yínháng')).toHaveCount(0);
   const [box] = [await first.boundingBox()];
   expect(box!.height).toBeGreaterThanOrEqual(44);
+  // All five fit on a phone, above the 🎤 / Type / Show answer row (never under it).
+  const last = (await page.getByTestId('production-sentence-4').boundingBox())!;
+  const micBox = (await mic.boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(micBox.y);
   await shot(page, 'production-01-question', 400);
 
   // Picked: highlighted, "Say this in Chinese:"; a second tap would clear it.
@@ -149,11 +168,16 @@ test('pick an English example, say it in Chinese: ✓ Used in a sentence, the ex
 
 test('Jerome\'s case — "to ask for time off", no example tapped, he says 你需要请假: ✓ Used in a sentence (right) + the read of his own sentence', async ({ page, request }) => {
   test.setTimeout(150_000);
-  const { mic, instant } = await setUp(page, request, '你需要请假。', {
+  const { mic, instant, topUps } = await setUp(page, request, '你需要请假。', {
     hanzi: '请假', pinyin: 'qǐngjià', english: 'to ask for time off',
     sentence_clue: '我明天想请假。', sentence_clue_pinyin: 'Wǒ míngtiān xiǎng qǐngjià.', sentence_clue_translation: 'I want to ask for time off tomorrow.',
   });
   await expect(page.getByTestId('production-sentences')).toBeVisible({ timeout: 15000 });
+  // One example only → more are asked for in the background (reason production; shared/study/productionSentence.ts).
+  await expect.poll(() => topUps.filter((b) => b.reason === 'production').length, { timeout: 15000 }).toBeGreaterThan(0);
+  const ask = topUps.find((b) => b.reason === 'production')!;
+  expect(ask.note_ids).toHaveLength(1);
+  expect(Object.values(ask.counts as Record<string, number>)[0]).toBeGreaterThanOrEqual(3);
   await sayIt(page, mic);
   const said = page.getByTestId('spoken-result');
   // Was the yellow "≈ Contains the answer" with no sentence feedback.

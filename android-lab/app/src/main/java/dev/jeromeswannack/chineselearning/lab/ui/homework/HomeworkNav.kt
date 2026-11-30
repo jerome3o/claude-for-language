@@ -34,7 +34,9 @@ fun NavGraphBuilder.homeworkGraph(nav: LabNav) {
             menus = HomeworkListMenus(
                 onItemMenu = { item ->
                     val a = item.assignment
-                    menu.open(RowActionTarget(dev.jeromeswannack.chineselearning.lab.core.HomeworkRowActions.ASSIGNMENT, a.title, a.tutor_name, a.id, a.kind, if (a.kind == "lesson") a.target_id else null))
+                    val kind = if (dev.jeromeswannack.chineselearning.lab.core.Homework.isSelfAssignment(a)) dev.jeromeswannack.chineselearning.lab.core.HomeworkRowActions.SELF_ASSIGNMENT
+                        else dev.jeromeswannack.chineselearning.lab.core.HomeworkRowActions.ASSIGNMENT
+                    menu.open(RowActionTarget(kind, a.title, a.tutor_name, a.id, a.kind, if (a.kind == "lesson") a.target_id else null))
                 },
                 onRowMenu = { row -> menu.open(row.actionTarget()) },
                 onBringBack = { item ->
