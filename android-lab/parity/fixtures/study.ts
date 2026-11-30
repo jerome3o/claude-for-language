@@ -18,7 +18,7 @@ import {
   todayStudyLine,
   type ActiveTimeState,
 } from '../../../shared/study/activeTime';
-import { resumeCardId, resumeElapsedMs, studyScope, type StudyResumePoint } from '../../../shared/study/resume';
+import { restoredAnswer, resumeAnswerFields, resumeCardId, resumeElapsedMs, studyScope, type StudyResumePoint } from '../../../shared/study/resume';
 import { celebrationMark, shouldCelebrate, type CelebrationMark } from '../../../shared/study/celebration';
 
 const OUT = process.argv[2];
@@ -103,4 +103,31 @@ for (let i = 0; i < 150; i++) {
   celebrate.push({ mark, day, reviews, empty, result: shouldCelebrate(mark, day, reviews, empty) });
 }
 
-writeFileSync(join(OUT, 'study.json'), JSON.stringify({ runs, devices, minutes, lines, resume, scopes, celebrate }));
+// How the answer was given (v2 points): what is saved for a card, and what comes back for it — incl. older points.
+const cardTypes = ['hanzi_to_meaning', 'meaning_to_hanzi', 'audio_to_hanzi'];
+const saidTexts = [null, '', '  ', '强大', '它是一个内心强大的人', '墙大'];
+const answerFields: unknown[] = [];
+const restored: unknown[] = [];
+for (let i = 0; i < 200; i++) {
+  const cardType = pick(cardTypes);
+  const input = {
+    cardType,
+    answer: pick(['', '强大', '它是一个内心强大的人', ' 强大 ']),
+    spokenText: pick(saidTexts),
+    spokenReviewed: r() < 0.5,
+    exampleKey: pick([null, '', 'clue', 'row-1']),
+    practiceSaid: pick(saidTexts),
+    takeTranscript: pick(saidTexts),
+  };
+  const fields = resumeAnswerFields(input);
+  answerFields.push({ input, fields });
+  // A point saved now, or an older one (no v / mode) with random extras.
+  const base = { day: '2026-11-30', scope: 'all', card_id: 'c1', revealed: true, answer: input.answer, elapsed_ms: 1000 };
+  const point: StudyResumePoint | null = r() < 0.05 ? null
+    : r() < 0.6 ? { ...base, ...fields }
+      : { ...base, ...(r() < 0.5 ? { answer_mode: pick(['typed', 'spoken', 'take'] as const) } : {}), ...(r() < 0.5 ? { spoken_text: pick(['强大', '它是一个内心强大的人', '']) } : {}), ...(r() < 0.3 ? { take_transcript: pick(['强大', '']) } : {}) };
+  const asType = pick(cardTypes);
+  restored.push({ point, cardType: asType, out: restoredAnswer(point, asType) });
+}
+
+writeFileSync(join(OUT, 'study.json'), JSON.stringify({ runs, devices, minutes, lines, resume, scopes, celebrate, answerFields, restored }));
