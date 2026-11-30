@@ -23,20 +23,21 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.ZoneId
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
- * "⚡ Study it today" during a Lab session (core BumpNext; web useStudySession.bumpNext.test.tsx): a NEW word
- * bumped while a card is on screen — the sentence breakdown → explorer → "+ Add as card" → ⚡ — never replaces it,
- * and its listening card ("Start new words by ear") is the very next card once it is rated; several words come
- * next in the order bumped.
+ * Fresh words wait in a Lab session (core FreshCards; web useStudySession.freshCards.test.tsx): a NEW word bumped
+ * while a card is on screen — the sentence breakdown → explorer → "+ Add as card" → ⚡ — joins the session but is
+ * NOT the next card: it comes once 8 other cards have been rated (the ⚡ mix is random, so "at least 8"), and at
+ * once when nothing else is left.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = LabApp::class)
-class BumpNextSessionTest {
+class FreshCardsSessionTest {
     private lateinit var app: LabApp
     private val now = System.currentTimeMillis()
     private val day = 86_400_000L
-    private val words = listOf("一", "二", "三", "四", "五", "六")
+    private val words = listOf("一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "百", "千")
 
     @Before
     fun setUp() = runBlocking {
@@ -86,21 +87,40 @@ class BumpNextSessionTest {
         return (next.phase as StudyPhase.Showing).view.card.id
     }
 
+    private fun showingCardId(vm: StudyViewModel) = showing(vm).card.id
+
     @Test
-    fun aNewWordBumpedMidSessionIsTheVeryNextCardInTheOrderBumped() {
+    fun aWordBumpedMidSessionWaitsForEightOtherCards() {
         val vm = StudyViewModel(app, null)
         val first = showing(vm)
-        runBlocking {
-            BumpStore.bumpNotes(app, listOf("n-w2"), "explorer")
-            Thread.sleep(5)
-            BumpStore.bumpNotes(app, listOf("n-w1"), "ask_claude")
+        runBlocking { BumpStore.bumpNotes(app, listOf("n-w1"), "explorer") }
+        // It joined the session (the counts grow) — the card on screen stays.
+        awaitUi(vm, "the bump in the session") { it.counts.new + it.counts.secondaryNew == 1 }
+        assertEquals(first.card.id, showingCardId(vm))
+        val shown = ArrayList<String>()
+        var current = first.presentation
+        repeat(12) {
+            if (vm.ui.value.phase !is StudyPhase.Showing) return@repeat
+            shown += rateAndNext(vm, current).also { current = showing(vm).presentation }
         }
-        // Both joined the session (the counts grow) — the card on screen stays.
-        awaitUi(vm, "bumps in the session") { it.counts.new + it.counts.secondaryNew == 2 }
-        assertEquals(first.card.id, showing(vm).card.id)
-        val second = rateAndNext(vm, first.presentation)
-        assertEquals("w2-a", second)
-        val third = rateAndNext(vm, showing(vm).presentation)
-        assertEquals("w1-a", third)
+        val at = shown.indexOfFirst { it.startsWith("w1-") }
+        // The card on screen + at least 7 more = 8 other cards before it…
+        assertTrue(at >= 7, "the fresh word came after ${at + 1} ratings: $shown")
+        // …and it does come, while reviews are still left.
+        assertTrue(at in 7..11, "never came: $shown")
+    }
+
+    @Test
+    fun nothingElseLeftTheFreshWordComesAtOnce() {
+        runBlocking {
+            val dao = app.repo.dao
+            dao.deleteCards(words.indices.drop(1).map { "c$it" })
+        }
+        val vm = StudyViewModel(app, null)
+        val first = showing(vm)
+        assertEquals("c0", first.card.id)
+        runBlocking { BumpStore.bumpNotes(app, listOf("n-w1"), "explorer") }
+        awaitUi(vm, "the bump in the session") { it.counts.new + it.counts.secondaryNew == 1 }
+        assertTrue(rateAndNext(vm, first.presentation).startsWith("w1-"))
     }
 }
