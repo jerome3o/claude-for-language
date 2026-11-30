@@ -146,6 +146,13 @@ test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural
   await expect(page.getByTestId('coach-quick-hint-1')).toContainText('Look at where 先 is.');
   await expect(page.getByTestId('coach-quick-hint-btn')).toHaveText('💡 Another hint');
 
+  // Explain (on demand): Claude's 1–3 lines, never the answer.
+  await page.getByTestId('coach-quick-explain-btn').click();
+  await expect(page.getByTestId('coach-quick-explain')).toContainText('adverbs go before the verb');
+  await shoot(page, 'web-06-quick-explain');
+  await page.getByTestId('coach-quick-explain-btn').click();
+  await expect(page.getByTestId('coach-quick-explain')).toHaveCount(0);
+
   // Try 2: still off; the hint stays.
   await page.getByTestId('coach-quick-retry').click();
   await page.getByTestId('coach-quick-voice-type').click();
@@ -155,7 +162,7 @@ test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural
   await expect(page.getByTestId('coach-quick-hint-1')).toBeVisible();
   await page.getByTestId('coach-quick-hint-btn').click();
   await expect(page.getByTestId('coach-quick-hint-2')).toContainText('先 is an adverb');
-  await shoot(page, 'web-06-quick-hint');
+  await shoot(page, 'web-07-quick-hint');
 
   // Try 3: right.
   await page.getByTestId('coach-quick-retry').click();
@@ -166,7 +173,7 @@ test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural
   await expect(page.getByTestId('coach-quick-finish')).toContainText('✓ Natural — on try 3', { timeout: 10_000 });
   await expect(page.getByTestId('coach-quick-result')).toHaveAttribute('data-tone', 'good');
   await expect(page.getByTestId('coach-quick-next')).toBeVisible();
-  await shoot(page, 'web-07-quick-natural');
+  await shoot(page, 'web-08-quick-natural');
 
   // Next sentence; offline keeps the text.
   await page.getByTestId('coach-quick-next').click();
