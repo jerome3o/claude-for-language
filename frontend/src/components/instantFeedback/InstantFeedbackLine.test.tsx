@@ -82,6 +82,33 @@ describe('InstantFeedbackLine', () => {
     expect(q(el, 'instant-feedback')!.dataset.route).toBe('loading');
   });
 
+  it('with `reasonRequest` each chip is a button that opens its reason (and closes it on a second tap)', async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      calls.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ reason: 'Time words go before the verb.', cached: false }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const request = { surface: 'read_sentence' as const, answer: '银行我去了', input: 'spoken' as const, words: ['银行'], task: FIX.task };
+      const el = render(<InstantFeedbackLine surface="read_sentence" state={done({ ...CLEAN, p_better: 0.9 })} sentence="银行我去了" fix={FIX} onCoach={() => {}} reasonRequest={request} />);
+      const chip = q(el, 'instant-chip-more_natural')!;
+      expect(chip.tagName).toBe('BUTTON');
+      await act(async () => { chip.click(); });
+      await act(async () => { await Promise.resolve(); });
+      expect(q(el, 'instant-pill-reason')!.textContent).toBe('Time words go before the verb.');
+      expect(calls[0]).toMatchObject({ surface: 'read_sentence', answer: '银行我去了', pill: 'more_natural' });
+      await act(async () => { chip.click(); });
+      expect(q(el, 'instant-pill-reason')).toBeNull();
+      // Without it (the read card) the chips stay plain.
+      act(() => root?.unmount());
+      const plain = render(<InstantFeedbackLine surface="read_sentence" state={done({ ...CLEAN, p_better: 0.9 })} sentence="银行我去了" fix={FIX} />);
+      expect(q(plain, 'instant-chip-more_natural')!.tagName).toBe('SPAN');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('no Say it better offline', () => {
     const el = render(<InstantFeedbackLine surface="read_sentence" state={done({ ...CLEAN, p_better: 0.9 })} sentence="银行我去了" fix={FIX} onCoach={() => {}} online={false} />);
     expect(q(el, 'instant-say-better')).toBeNull();

@@ -37,7 +37,7 @@ const SENTENCE_CONTEXT: Context = {
 };
 
 const READ_SENTENCE_CONTEXT: Context = {
-  context: 'A Chinese learner saw a Chinese word on a flashcard and, instead of only reading the word aloud, used it in a sentence of their OWN, said aloud. The state gives the word (the target word), what it means and the learner\'s sentence. Judge only the learner\'s sentence.',
+  context: 'A Chinese learner was practising a word on a flashcard (shown the Chinese word, or its English meaning) and, instead of only saying the word aloud, used it in a sentence of their OWN, said aloud. The state gives the word (the target word), what it means and the learner\'s sentence. Judge only the learner\'s sentence.',
   rules: [
     'Any content is fine as long as the sentence uses the word with the meaning given; there is no model answer.',
     'A short, simple sentence is fine.',

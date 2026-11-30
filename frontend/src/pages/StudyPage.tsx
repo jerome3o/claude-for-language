@@ -167,6 +167,8 @@ import { AnswerCheckBody } from '../components/lessons/AnswerCheckCard';
 import { sentenceGate, sentenceGateLabel, SENTENCE_GATE_CARD_TYPES } from '@shared/study/sentencePractise';
 import { listenRoundSentenceCount, roundRowMarks, roundSentenceCount, sentenceRoundOpens, type RoundLogEntry } from '@shared/study/sentenceRound';
 import { SentenceRound, useRoundSentences } from '../components/study/SentenceRound';
+import { ProductionSentencePicker, ProductionSentenceResult, useProductionExamples } from '../components/study/ProductionSentences';
+import { isProductionSentenceAttempt, productionSentenceApplies, productionSentenceOutcome } from '@shared/study/productionSentence';
 import { useSentenceStats } from '../services/sentencePractice';
 import { useFeedback } from '../components/feedback/FeedbackProvider';
 import { RightMoment } from '../components/study/RightMoment';
@@ -618,6 +620,11 @@ export function StudyCard({
   const roundSentenceRowsAll = useRoundSentences(card.note, roundCardType, { fetchMissingEnglish: card.card_type === 'audio_to_hanzi' });
   // His practice history of these sentences: hidden ones never come (docs/STUDY_SESSION.md "Sentence practice history").
   const roundStats = useSentenceStats(card.note.id);
+  // "Or say a sentence" (meaning → hanzi of a word; shared/study/productionSentence.ts): ≤ 2 of the note's example
+  // sentences in English under the meaning; a picked one is what the 🎤 records his Chinese for.
+  const productionExampleList = useProductionExamples(card.note, card.card_type, roundStats);
+  const [chosenExampleKey, setChosenExampleKey] = useState<string | null>(() => restored.spoken?.example ?? null);
+  const chosenExample = productionExampleList.find((e) => e.key === chosenExampleKey) ?? null;
   // (null until both the sentences and the history are read)
   const roundSentenceRows = roundCardType ? (roundStats ? roundSentenceRowsAll : null) : roundSentenceRowsAll;
   // The listening card's round asks only for the English sentences that carry the word (shared/study/sentenceRound.ts).
@@ -949,10 +956,10 @@ export function StudyCard({
       recording: audioBlob,
       mc: shuffledMcOptions ? { rows: shuffledMcOptions, selections: mcSelections, answered: mcAnswered, showing: showMultipleChoice } as ResumeMcState : null,
       transcription: transcriptionComparison,
-      spoken: spokenText ? { text: spokenText, reviewed: spokenReviewedRef.current } : null,
+      spoken: spokenText ? { text: spokenText, reviewed: spokenReviewedRef.current, example: chosenExampleKey } : null,
       practiceSaid,
     });
-  }, [scope, card.id, audioBlob, shuffledMcOptions, mcSelections, mcAnswered, showMultipleChoice, transcriptionComparison, spokenText, practiceSaid]);
+  }, [scope, card.id, audioBlob, shuffledMcOptions, mcSelections, mcAnswered, showMultipleChoice, transcriptionComparison, spokenText, practiceSaid, chosenExampleKey]);
   // The transcript on review, with the device's pinyin under it (the app's one automatic pinyin).
   const spokenReviewPinyin = useMemo(
     () => (spoken.phase === 'review' || spoken.phase === 'editing' ? devicePinyinLine(spoken.finalText) : ''),
@@ -1195,14 +1202,23 @@ export function StudyCard({
   const spokenCheckTracked = useRef(!!restored.spoken && !!restored.point?.revealed);
   function trackSpokenCheck(answer: string, retry: boolean, practice = false) {
     const alts: string[] = card.note.alternatives ? (() => { try { return JSON.parse(card.note.alternatives!); } catch { return []; } })() : [];
+    const verdict = checkSpokenAnswer(answer, card.note.hanzi, alts, card.note.pinyin);
     track('study.spoken_answer_checked', {
       card_type: card.card_type,
-      verdict: checkSpokenAnswer(answer, card.note.hanzi, alts, card.note.pinyin),
+      verdict,
       retry,
       reviewed: spokenReviewedRef.current,
       practice,
       ...(where ? { where } : {}),
     });
+    // "Or say a sentence": was it a sentence with the word, the word, or no word (enums only).
+    if (productionSentenceApplies(card.card_type, card.note.hanzi)) {
+      const attempt = isProductionSentenceAttempt({ cardType: card.card_type, hanzi: card.note.hanzi, transcript: answer, verdict });
+      const chosen = !practice && !!chosenExample;
+      if (attempt || chosen || productionExampleList.length > 0) {
+        track('study.production_sentence_said', { chosen, result: productionSentenceOutcome(attempt, verdict), ...(where ? { where } : {}) });
+      }
+    }
   }
   useEffect(() => {
     if (!flipped || !answerWasSpoken || spokenCheckTracked.current) return;
@@ -1715,6 +1731,15 @@ export function StudyCard({
               <NoteImage imageKey={card.note.image_key} side="front" cardType={card.card_type} testId="study-picture-front" />
             )}
             <div style={{ fontSize: '1.5rem', fontWeight: 500 }}>{card.note.english}</div>
+            {/* Or say a sentence: English examples to say in Chinese (needs the 🎤, so online; hidden under a grid / a check). */}
+            {(!flipped || sayingAgain) && aiAvailable && !feedbackOpen && !(showMultipleChoice && shuffledMcOptions) && (
+              <ProductionSentencePicker
+                examples={productionExampleList}
+                chosenKey={chosenExample?.key ?? null}
+                onPick={setChosenExampleKey}
+                where={where}
+              />
+            )}
           </div>
         );
 
@@ -1948,6 +1973,8 @@ export function StudyCard({
     return null;
   })();
   // (A sentence Claude checked counts by its verdict: the "You said" row still compares the words with the card.)
+  // The word used in a sentence of his own (shared/study/productionSentence.ts): ✓ Used in a sentence + the instant read.
+  const productionAttempt = !!spokenBack && isProductionSentenceAttempt({ cardType: card.card_type, hanzi: card.note.hanzi, transcript: spokenBack.transcript, verdict: spokenBack.verdict });
   const spokenAnswerAccepted = !!spokenBack && spokenBack.source === 'spoken'
     && isAcceptedVerdict(sentenceCheckedVerdict(spokenBack.verdict, sentenceCheck.check?.verdict));
 
@@ -2135,7 +2162,21 @@ export function StudyCard({
             verdict={spokenBack.verdict}
             testId={spokenBack.source === 'practice' ? 'practice-you-said' : 'spoken-result'}
             onCoach={() => openYouSaidInCoach(spokenBack.transcript, spokenBack.source)}
+            sentence={productionAttempt}
           />
+          {/* The word used in a sentence: the example he translated (to compare) + the instant read of his sentence. */}
+          {productionAttempt && (
+            <ProductionSentenceResult
+              word={card.note.hanzi}
+              english={card.note.english}
+              sentence={tidySpokenTranscript(spokenBack.transcript, card.note.hanzi)}
+              example={spokenBack.source === 'spoken' ? chosenExample : null}
+              online={aiAvailable}
+              onCoach={(text) => openYouSaidInCoach(text, spokenBack.source)}
+              onPlayExample={(e) => playAudio(e.audio_url, e.hanzi, API_BASE)}
+              where={pass ? 'homework' : 'session'}
+            />
+          )}
           </div>
         )}
         {/* Claude's check of this sentence answer (Hard mode's question): its verdict stays on the answer side. */}

@@ -472,8 +472,19 @@ fun SpokenResultRow(
      * when it sounded different; a plain match is just "You said ✓ Match" on one line.
      */
     compact: dev.jeromeswannack.chineselearning.lab.core.AnswerDifference.View? = null,
+    /**
+     * The word used in a sentence of his own on a meaning → hanzi card (core ProductionSentence.isAttempt): green
+     * "✓ Used in a sentence" (the read card's words) instead of "≈ Contains the answer", his sentence in ink, no ✎
+     * (the instant line under the row carries the Coach). The web's `YouSaidRow sentence`.
+     */
+    sentence: Boolean = false,
 ) {
-    val r = SpokenAnswerResult.of(transcript, correct, verdict)
+    val base = SpokenAnswerResult.of(transcript, correct, verdict)
+    val asSentence = sentence && base.state == SpokenAnswerResult.State.CONTAINS
+    val r = if (!asSentence) base else base.copy(
+        chip = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.USED_IN_SENTENCE, icon = "check", coach = false,
+        chars = base.chars.map { c -> if (c.mark == SpokenAnswerResult.Mark.PLAIN && c.char.isNotEmpty() && Character.isLetterOrDigit(c.char.codePointAt(0))) c.copy(mark = SpokenAnswerResult.Mark.RIGHT) else c },
+    )
     // His words' pinyin joined by word (card standard), the phone's one sentence line (devicePinyinLine).
     val fullPinyin = tidyYouSaidPinyin(spokenPinyinLine(transcript))
     // Close / didn't match: the row is the slim diff — its pinyin marks his wrong syllables like the characters.
@@ -482,8 +493,8 @@ fun SpokenResultRow(
     }
     val showHanzi = compact == null || compact.transcript
     val pinyin = if (showHanzi && (compact == null || compact.pinyin)) fullPinyin else ""
-    val state = SpokenAnswerResult.stateName(r.state)
-    val tone = when (r.state) {
+    val state = if (asSentence) "sentence" else SpokenAnswerResult.stateName(r.state)
+    val tone = if (asSentence) YouSaidTone.MATCH else when (r.state) {
         SpokenAnswerResult.State.MATCH, SpokenAnswerResult.State.SOUND -> YouSaidTone.MATCH
         SpokenAnswerResult.State.CONTAINS, SpokenAnswerResult.State.CLOSE -> YouSaidTone.CONTAINS
         SpokenAnswerResult.State.WRONG -> YouSaidTone.MISS
@@ -491,7 +502,7 @@ fun SpokenResultRow(
     val style = toneStyle(tone)
     val coach = onCoach?.takeIf { r.coach }
     val sides = onPlay != null || coach != null
-    val label = SpokenAnswerResult.label(r, correct, fullPinyin)
+    val label = if (asSentence) "You said ${transcript.trim()}${if (fullPinyin.isNotEmpty()) " ($fullPinyin)" else ""}. ${r.chip}." else SpokenAnswerResult.label(r, correct, fullPinyin)
     Row(
         modifier
             .fillMaxWidth()

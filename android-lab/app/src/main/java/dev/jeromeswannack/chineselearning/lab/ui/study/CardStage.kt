@@ -110,6 +110,7 @@ import dev.jeromeswannack.chineselearning.lab.core.SentenceAnswerCheck
 import dev.jeromeswannack.chineselearning.lab.core.ReadTakeCheck
 import dev.jeromeswannack.chineselearning.lab.core.AnswerDifference
 import dev.jeromeswannack.chineselearning.lab.core.SentenceHistory
+import dev.jeromeswannack.chineselearning.lab.core.ProductionSentence
 import androidx.compose.runtime.SideEffect
 import dev.jeromeswannack.chineselearning.lab.core.ListenContext
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
@@ -165,6 +166,8 @@ data class CardStartState(
      * (core AnswerOrder).
      */
     val listenShown: List<String> = emptyList(),
+    /** "Or say a sentence": the English example picked on the question (core ProductionSentence; its row key). */
+    val exampleKey: String? = null,
 )
 
 /** Claude's check of one answer (core SentenceAnswerCheck): [key] = its cache text; [check] null + !checking = none to be had. */
@@ -377,6 +380,35 @@ fun CardStage(
         onHide = { key, reason -> dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.hide(labApp, note.id, key, reason, "list") },
         onUnhide = { key -> dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.unhide(labApp, note.id, key, "list") },
     ) else null
+    // "Or say a sentence" (meaning → hanzi of a word; core ProductionSentence): ≤ 2 of the note's example sentences in
+    // English under the meaning — the card's own one's English fetched once when it has none — and the one he picked.
+    val productionApplies = ProductionSentence.applies(view.card.cardType, note.hanzi)
+    val productionRows = rememberRoundClueEnglish(
+        view.presentation, enabled = productionApplies, rows = baseRoundRows,
+        cachedTranslation = actions.sentences.cachedTranslation, translate = actions.sentences.translate, online = ui.aiAvailable,
+    )
+    val productionExamples = remember(productionApplies, productionRows, noteStats, view.alternatives) {
+        if (!productionApplies) emptyList()
+        else ProductionSentence.examples(
+            view.card.cardType, note.hanzi, view.alternatives,
+            productionRows.map { ProductionSentence.Row(it.key, it.hanzi, it.translation, it.pinyin, it.focus, it.fromCard) },
+            productionRows.filter { noteStats?.get(SentenceHistory.key(it.key))?.hidden != null }.map { it.key },
+        )
+    }
+    var chosenExampleKey by remember(view.presentation) { mutableStateOf(start.exampleKey) }
+    val chosenExample = productionExamples.firstOrNull { it.key == chosenExampleKey }
+    val productionWhere: Map<String, Any> = if (pass != null) mapOf("where" to "homework") else emptyMap()
+    /** `study.production_sentence_said` for a checked spoken answer (enums only). */
+    fun trackProductionSaid(answerText: String, v: AnswerKey.Verdict) {
+        if (!productionApplies) return
+        val attempt = ProductionSentence.isAttempt(view.card.cardType, note.hanzi, answerText, v)
+        if (attempt || chosenExample != null || productionExamples.isNotEmpty()) {
+            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+                "study.production_sentence_said",
+                mapOf("chosen" to (chosenExample != null), "result" to ProductionSentence.outcome(attempt, v)) + productionWhere,
+            )
+        }
+    }
     var roundOpen by remember(view.presentation) {
         mutableStateOf(!revealed && start.roundOpen && SentenceRound.opens(gateEnabled, view.card.cardType, sentenceCount))
     }
@@ -487,7 +519,10 @@ fun CardStage(
             actions.onListenContext(listen.playedCount, listen.promptShown, listen.anyway)
         }
         actions.onReveal(v)
-        if (v != null && answerIsSpoken(answer)) actions.onSpokenChecked(v, false, spokenReviewed)
+        if (v != null && answerIsSpoken(answer)) {
+            actions.onSpokenChecked(v, false, spokenReviewed)
+            trackProductionSaid(answer.trim(), v)
+        }
         if (v != null && AnswerKey.isAccepted(v)) burst++
         if (v != null && !AnswerKey.isAccepted(v)) scope.launch { shake.shake() }
         scope.launch {
@@ -575,7 +610,10 @@ fun CardStage(
             val v = checkAnswer(r.text)
             verdict = v
             actions.onReveal(v)
-            if (answerIsSpoken(r.text)) actions.onSpokenChecked(v, true, r.reviewed)
+            if (answerIsSpoken(r.text)) {
+                actions.onSpokenChecked(v, true, r.reviewed)
+                trackProductionSaid(r.text.trim(), v)
+            }
             if (AnswerKey.isAccepted(v)) burst++ else scope.launch { shake.shake() }
         } else if (r.submit) reveal() else {
             typingMode = true
@@ -878,6 +916,18 @@ fun CardStage(
                         sayAgainDraft = sayAgainDraft,
                         onSayAgainDraft = { sayAgainDraft = it },
                         hardFeedback = feedbackOpen && (questionResult != null || gaveUp),
+                        // Or say a sentence: needs the 🎤 (online); hidden under the grid and Hard mode's check.
+                        examples = if ((!revealed || sayingAgain) && ui.aiAvailable && !mcGridUp && !(feedbackOpen && (questionResult != null || gaveUp))) productionExamples else emptyList(),
+                        chosenExampleKey = chosenExample?.key,
+                        onPickExample = { key, index ->
+                            val e = productionExamples.getOrNull(index)
+                            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+                                "study.production_sentence_pick",
+                                mapOf("action" to if (key != null) "select" else "clear", "index" to index, "source" to if (e?.fromCard == true) "card" else "set", "offered" to productionExamples.size) + productionWhere,
+                            )
+                            actions.onTick()
+                            chosenExampleKey = key
+                        },
                         onTapToAnswer = {
                             when {
                                 reRecording -> actions.onStopRecording(true)
@@ -901,6 +951,9 @@ fun CardStage(
                         // A tapped character opens the language explorer (ui/explorer) — the old sheet only where there is none (previews).
                         val explore = dev.jeromeswannack.chineselearning.lab.ui.explorer.rememberExplorerTap("study", context = note.hanzi)
                         CardBack(view, ui, typed, verdict, mcSlots, playingKey, actions, wide, canSayAgain = typing && mcSlots == null && answerIsSpoken(answer),
+                            productionExample = chosenExample,
+                            productionPreview = view.instantPreview,
+                            onPlayExample = { ex -> actions.onPlay(productionRows.firstOrNull { it.key == ex.key }?.audioUrl, ex.hanzi) },
                             sentenceCheck = sentenceCheck, localVerdict = localVerdict, readChecking = readChecking, readClaude = readClaude,
                             celebrated = questionResult == "right",
                             canSayPractice = typing && mcSlots == null && answer.isBlank(), practiceSaid = practiceSaid, pass = pass, practise = practise, listHistory = listHistory, roundMarks = roundMarks,
@@ -1274,6 +1327,10 @@ private fun CardFront(
     onSayAgainDraft: (androidx.compose.ui.text.input.TextFieldValue) -> Unit = {},
     /** Hard mode's check is up on the question (✗ Not quite / ≈ Nearly / ✓ Right): no sentence clue / multiple choice (the web hides them too). */
     hardFeedback: Boolean = false,
+    /** "Or say a sentence" (meaning → hanzi; core ProductionSentence): the English examples offered, the picked one. */
+    examples: List<ProductionSentence.Example> = emptyList(),
+    chosenExampleKey: String? = null,
+    onPickExample: (key: String?, index: Int) -> Unit = { _, _ -> },
     onTapToAnswer: () -> Unit,
 ) {
     val note = view.note
@@ -1332,6 +1389,7 @@ private fun CardFront(
                     color = Lab.colors.ink,
                     textAlign = TextAlign.Center,
                 )
+                ProductionSentencePicker(examples, chosenExampleKey, onPickExample)
             }
             // Listen in context: the sentences (audio only), then ▶ The word (ListenContextUi.kt).
             else -> ListenContextPanel(
@@ -1471,6 +1529,11 @@ private fun CardBack(
     readClaude: ReadTakeClaude? = null,
     /** Hard mode's check of the question already celebrated a right answer on this showing: the back's tint only. */
     celebrated: Boolean = false,
+    /** "Or say a sentence": the English example he picked on the question (null = none). */
+    productionExample: ProductionSentence.Example? = null,
+    onPlayExample: (ProductionSentence.Example) -> Unit = { ex -> actions.onPlay(null, ex.hanzi) },
+    /** Screenshots: the instant read under a sentence attempt, fixed. */
+    productionPreview: InstantLineUi? = null,
     onCharacter: (String) -> Unit,
 ) {
     val note = view.note
@@ -1512,6 +1575,8 @@ private fun CardBack(
             Spacer(Modifier.height(4.dp))
             Text(note.english, style = MaterialTheme.typography.titleMedium, color = Lab.colors.ink, textAlign = TextAlign.Center)
             spokenRow?.let { (transcript, v, source) ->
+                // The word used in a sentence of his own (core ProductionSentence): ✓ Used in a sentence + the instant read.
+                val productionAttempt = ProductionSentence.isAttempt(view.card.cardType, note.hanzi, transcript, v)
                 Spacer(Modifier.height(10.dp))
                 KeepTaps {
                     Box(
@@ -1521,7 +1586,21 @@ private fun CardBack(
                     ) {
                         // No ▶ here (Jerome, Nov 2026: a big ▶ pinned to the side "is weirdly placed"): the take plays from
                         // ⋯ → "Play my recording".
-                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) })
+                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt)
+                    }
+                }
+                // The word used in a sentence: the example he translated (to compare) + the instant read of his sentence.
+                if (productionAttempt) {
+                    KeepTaps {
+                        ProductionSentenceResult(
+                            word = note.hanzi, english = note.english,
+                            sentence = AnswerKey.tidySpokenTranscript(transcript, note.hanzi),
+                            example = if (source == "spoken") productionExample else null,
+                            where = if (pass != null) "homework" else "session",
+                            onCoach = { text -> actions.onYouSaidCoach(text, source) },
+                            onPlayExample = onPlayExample,
+                            preview = productionPreview,
+                        )
                     }
                 }
             }

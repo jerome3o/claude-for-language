@@ -167,14 +167,36 @@ async function nextTypingCard(page: Page) {
   await expect(mic).toBeVisible();
 }
 
-async function seed(page: Page, request: APIRequestContext, note = { hanzi: '由', pinyin: 'yóu', english: 'from; by' }) {
+/**
+ * `listenOnly`: the meaning → hanzi card is suspended, so the typing card is the listening one — where an answer said
+ * inside a sentence stays "≈ Contains the answer" (on meaning → hanzi it is "✓ Used in a sentence", covered by
+ * production-card-sentence.spec.ts).
+ */
+async function seed(page: Page, request: APIRequestContext, note = { hanzi: '由', pinyin: 'yóu', english: 'from; by' }, opts: { listenOnly?: boolean } = {}) {
   const email = `speak-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
   const auth = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Speaker' } });
   const token = auth.session_token;
   const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token, data: { name: '说出答案' } });
-  await api(request, `/api/decks/${deck.id}/notes`, { method: 'POST', token, data: note });
+  const created = await api<{ id: string }>(request, `/api/decks/${deck.id}/notes`, { method: 'POST', token, data: note });
+  if (opts.listenOnly) {
+    await api(request, '/api/me/card-holds', { method: 'POST', token, data: { note_ids: [created.id], card_types: ['meaning_to_hanzi'], kind: 'suspend' } });
+  }
   await page.goto(`/decks?session_token=${token}`);
   await expect(page.getByText('说出答案').first()).toBeVisible({ timeout: 30000 });
+  if (opts.listenOnly) {
+    // The hold has to be on the device before the session is built.
+    await expect.poll(() => page.evaluate(() => new Promise<number>((resolve) => {
+      const open = indexedDB.open('ChineseLearningDB');
+      open.onerror = () => resolve(0);
+      open.onsuccess = () => {
+        try {
+          const req = open.result.transaction('cardHolds', 'readonly').objectStore('cardHolds').count();
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(0);
+        } catch { resolve(0); }
+      };
+    })), { timeout: 30000 }).toBeGreaterThan(0);
+  }
   await page.goto(`/study?deck=${deck.id}&autostart=true`);
 }
 
@@ -244,7 +266,7 @@ test('say the answer: live text, then the review (no keyboard), Submit — a hom
 test('the answer said inside a sentence is right — the read card\'s yellow "Contains the answer", nothing red', async ({ page, request }) => {
   // Jerome said 他长得很好。 for 长得 and every character came back red; same rule here with 由.
   await fakeSoniox(page, 'ok', ['这件事由我负责。']);
-  await seed(page, request);
+  await seed(page, request, undefined, { listenOnly: true });
 
   await nextTypingCard(page);
   await page.getByTestId('spoken-mic').click();
@@ -539,7 +561,7 @@ test('"🎤 Say it" practice after Show answer: the say-again flow, shown as "Yo
   // First practice take: the answer inside a sentence; the next one: a wrong word.
   await fakeSoniox(page, 'ok', ['这件事由我负责。', '有']);
   await countCardPlays(page);
-  await seed(page, request);
+  await seed(page, request, undefined, { listenOnly: true });
 
   await nextTypingCard(page);
   await page.getByRole('button', { name: 'Show answer', exact: true }).click();
@@ -597,7 +619,7 @@ test('the yellow "You said" box: the round ✎ Check in Coach checks the sentenc
     started.push(route.request().postDataJSON());
     return route.fulfill({ status: 503, json: { error: 'Claude is busy — try again', retryable: true } });
   });
-  await seed(page, request);
+  await seed(page, request, undefined, { listenOnly: true });
 
   await nextTypingCard(page);
   await page.getByTestId('spoken-mic').click();

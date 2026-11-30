@@ -27,6 +27,8 @@ data class CardView(
     val bumpedBy: String? = null,
     /** Screenshots only: the card picture drawn from this bitmap instead of the note's file. */
     val picturePreview: androidx.compose.ui.graphics.ImageBitmap? = null,
+    /** Screenshots only: the instant read under a sentence said on a meaning → hanzi card (no network). */
+    val instantPreview: InstantLineUi? = null,
     /** Never-seen characters of the hanzi (core NewCharacters), worked out when shown: they shimmer. */
     val newChars: List<String> = emptyList(),
     /** The word's card types (this card's included) — Suspend… / Snooze…'s "All card types of this word". */

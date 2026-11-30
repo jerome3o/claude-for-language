@@ -108,7 +108,8 @@ class SpokenAnswerUiTest : LabScreenshotTest() {
 
     private fun zhangdeUi(spoken: SpokenUi): StudyUi {
         val state = CardScheduler.initialCardState()
-        val v = CardView(QueueCard("c2", zhangde.id, "d1", CardTypes.MEANING_TO_HANZI, state), zhangde, Samples.sentences, CardScheduler.intervalPreviews(state, now), emptyList(), 1, "HSK 3 · Words", true)
+        // A listening card: on meaning → hanzi it is "✓ Used in a sentence" (ProductionSentenceScreenshots).
+        val v = CardView(QueueCard("c2", zhangde.id, "d1", CardTypes.AUDIO_TO_HANZI, state), zhangde, Samples.sentences, CardScheduler.intervalPreviews(state, now), emptyList(), 1, "HSK 3 · Words", true)
         return StudyUi(StudyPhase.Showing(v), Samples.counts, SessionStats(reviews = 14, correct = 12), canUndo = true, online = true, forcedOffline = false, extras = CardExtras(spoken = spoken))
     }
 

@@ -11,14 +11,12 @@
  * Claude stays the grader of record (shared/instant-feedback/pills.ts `reconcileWithPills`). Lab: `InstantWhileChecking`
  * in ui/study/InstantFeedbackViews.kt.
  */
-import { useState } from 'react';
 import {
-  pillRow, PILL_REASON_FAILED, PILL_REASON_LOADING, PILL_REASON_OFFLINE,
-  type ClaudePills, type InstantResult, type PillId, type PillView,
+  pillRow,
+  type ClaudePills, type InstantResult, type PillView,
 } from '@shared/instant-feedback';
-import { explainPill, PillReasonUnavailable, type InstantRequest } from '../../api/instantFeedback';
-import { InstantFeedbackLine, useInstantFeedback } from './InstantFeedbackLine';
-import { track } from '../../services/analytics';
+import type { InstantRequest } from '../../api/instantFeedback';
+import { InstantFeedbackLine, PillReasonLine, useInstantFeedback, usePillReason } from './InstantFeedbackLine';
 import './InstantFeedbackLine.css';
 
 export { instantSurfaceForExercise } from '@shared/instant-feedback';
@@ -61,8 +59,6 @@ export function InstantWhileChecking({ request, checking, done = false, claude, 
   );
 }
 
-type Reason = { pill: PillId; status: 'loading' | 'done' | 'offline' | 'failed'; text?: string };
-
 /** The kept pill row (after Claude's check): tappable, each with Claude's word. */
 export function InstantPillRow({ request, result, claude, where, testId = 'instant-pills' }: {
   request: InstantRequest;
@@ -71,27 +67,12 @@ export function InstantPillRow({ request, result, claude, where, testId = 'insta
   where?: string;
   testId?: string;
 }) {
-  const [reason, setReason] = useState<Reason | null>(null);
+  const { reason, tap: tapPill } = usePillReason(request, where);
   const pills = pillRow(result, { checking: false, review: claude?.pills.review ?? null, checkedAgain: claude?.pills.checked_again ?? [] });
   if (!pills.length) return null;
   const tap = (p: PillView) => {
     if (!p.tappable) return;
-    if (reason?.pill === p.id) { setReason(null); return; }
-    track('feedback.pill_tap', { surface: request.surface, pill: p.id, state: p.state, ...(where ? { where } : {}) });
-    const review = claude?.pills.review.find((r) => r.id === p.id) ?? null;
-    setReason({ pill: p.id, status: 'loading' });
-    const began = Date.now();
-    explainPill(request, p.id, review).then(
-      (r) => {
-        setReason((cur) => (cur?.pill === p.id ? { pill: p.id, status: 'done', text: r.reason } : cur));
-        track('feedback.pill_reason', { surface: request.surface, pill: p.id, result: 'shown', cached: r.cached, ms: Date.now() - began, ...(where ? { where } : {}) });
-      },
-      (e) => {
-        const offline = e instanceof PillReasonUnavailable && e.offline;
-        setReason((cur) => (cur?.pill === p.id ? { pill: p.id, status: offline ? 'offline' : 'failed' } : cur));
-        track('feedback.pill_reason', { surface: request.surface, pill: p.id, result: offline ? 'offline' : 'failed', cached: false, ms: Date.now() - began, ...(where ? { where } : {}) });
-      },
-    );
+    tapPill(p.id, p.state, claude?.pills.review.find((r) => r.id === p.id) ?? null);
   };
   return (
     <div className="instant-pills" data-testid={testId}>
@@ -116,14 +97,7 @@ export function InstantPillRow({ request, result, claude, where, testId = 'insta
       {pills.filter((p) => p.note).map((p) => (
         <div key={p.id} className={`instant-pill-note instant-pill-note--${p.state}`} data-testid={`instant-pill-note-${p.id}`}>{p.note}</div>
       ))}
-      {reason && (
-        <div className="instant-pill-reason" role="status" data-testid="instant-pill-reason" data-state={reason.status}>
-          {reason.status === 'loading' && <><span className="instant-dots" aria-hidden="true"><span /><span /><span /></span> {PILL_REASON_LOADING}</>}
-          {reason.status === 'done' && reason.text}
-          {reason.status === 'offline' && PILL_REASON_OFFLINE}
-          {reason.status === 'failed' && PILL_REASON_FAILED}
-        </div>
-      )}
+      <PillReasonLine reason={reason} />
     </div>
   );
 }
