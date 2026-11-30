@@ -119,32 +119,39 @@ Jerome wanted the "Not quite yet" to say WHAT KIND of problem it is, at once. Th
 `services/jev/rubric.ts`; ids, labels, thresholds and the pill rule in `shared/instant-feedback/issues.ts`, Lab
 `InstantIssues.kt`, parity-tested):
 
-| id | pill | threshold | asks |
-|---|---|---|---|
-| word_order | Word order? | 0.7 | a word / phrase in the wrong place (an adverb after the verb, time / place after the verb) |
-| wrong_word | Word choice? | 0.75 | a word that doesn't fit: near-synonyms (刚 / 刚才, 再 / 在), a collocation Chinese doesn't use |
-| missing_word | Something missing? | 0.75 | a verb, 是, 的, an object or a preposition left out (an optional 了 / 的 / subject is NOT missing) |
-| extra_word | Extra word? | 0.75 | 很 before 是, 是 before an adjective, a doubled word |
-| aspect | 了 / 过 / 着? | 0.7 | an aspect particle missing, extra or misplaced |
-| measure_word | Measure word? | 0.7 | a measure word missing or wrong |
-| de | 的 / 得 / 地? | 0.7 | the wrong one of 的 / 得 / 地 |
-| negation | 不 / 没? | 0.7 | 不 vs 没, or where the negation stands |
-| question_form | Question form? | 0.7 | 吗 with a question word / A不A, a doubled 吗 |
-| unnatural | Unnatural phrasing? | 0.8 | grammatical but not how a native speaker would say it |
+| id | pill | threshold | precision / recall there (synthetic check) | asks |
+|---|---|---|---|---|
+| word_order | Word order? | 0.8 | 100 % / 63 % | a word / phrase in the wrong place (an adverb after the verb, time / place after the verb) |
+| missing_word | Something missing? | 0.7 | 80 % / 80 % | a verb, 是, 的, an object or a preposition left out (an optional 了 / 的 / subject is NOT missing) |
+| extra_word | Extra word? | 0.9 | 67 % / 80 % | 很 before 是, 是 before an adjective, a doubled word |
+| aspect | 了 / 过 / 着? | 0.7 | 83 % / 100 % | an aspect particle missing, extra or misplaced |
+| measure_word | Measure word? | 0.5 | 100 % / 60 % | a measure word missing or wrong |
+| de | 的 / 得 / 地? | 0.7 | 83 % / 100 % | the wrong one of 的 / 得 / 地 |
+| negation | 不 / 没? | 0.5 | 100 % / 83 % | 不 vs 没, or where the negation stands |
+| question_form | Question form? | 0.7 | 100 % / 100 % | 吗 with a question word / A不A, a doubled 吗 |
+| unnatural | Unnatural phrasing? | 0.7 | 100 % / 60 % | grammatical but not how a native speaker would say it |
+
+**Dropped: "Word choice?"** (a word that doesn't fit — 刚 / 刚才, 再 / 在, a collocation Chinese doesn't use): on the
+synthetic check it fired on most wrong sentences of EVERY kind — 14–23 % precision up to 0.8, 50 % / 20 % at 0.9 — so it
+is not asked.
 
 - **Meaning** is not a question of its own: the rubric's `meaning = no` (100 % "not right") → "Meaning off" when he gave
   the English he meant, else "Doesn't quite make sense"; always the first pill.
 - **The rule** (`issuePills`): the meaning pill, then the questions over their threshold, most confident first (ties in
   the table's order), at most 3; when none fired on a read that isn't fine, the rubric's own flags (Hard to follow ·
   Something's off · Could be more natural). Only on a read that is NOT fine (`quickPassed` false).
-- **Tentative on purpose**: only the rubric's five questions were calibrated against Claude (parts 1–3); these weren't,
-  so every issue pill ends in "?" and the thresholds favour precision — a missed pill costs nothing (💡 Hint finds it), a
-  wrong one sends him hunting for a mistake he didn't make. The 💡 hint call is told the pills he saw, and may ignore a
-  wrong one.
+- **Tentative on purpose**: only the rubric's five questions were calibrated against Claude on real answers (parts 1–3);
+  these only on a small synthetic set, so every issue pill ends in "?" and each threshold is the most PRECISE one on that
+  set — a missed pill costs nothing (💡 Hint finds it), a wrong one sends him hunting for a mistake he didn't make. The
+  💡 hint call is told the pills he saw, and may ignore a wrong one.
 - **Sanity check** (part 4, `scripts/experiments/jev/issues.mjs` + `issues-run.mjs`, workflow `jev-experiment.yml`
-  mode `issues`): ~70 SYNTHETIC sentences written for it (5 per kind of mistake + 20 good ones; no learner data), the
-  production `coach_check` questions, precision / recall per type at thresholds 0.5–0.9 in the job summary.
-- Cost: 10 more questions in the same request (≈ 3× the input tokens of the five ≈ $0.0003 a read), only on `coach_check`;
+  mode `issues`, run 30 Nov 2026): 70 SYNTHETIC sentences written for it (5 per kind of mistake, a few with two, + 20
+  good ones; no learner data), the production `coach_check` questions; Jev answered all 70, p50 73 ms. **No question
+  fired on any of the 20 good sentences at any threshold (0.5–0.9)** — the precision lost is one kind of mistake taken
+  for another (word order and extra word fire on other broken sentences; "Word choice?" on nearly all of them). 5
+  sentences a type is small: re-run the workflow (mode `issues`) after changing a question, and grow the set before
+  trusting a recall figure.
+- Cost: 9 more questions in the same request (≈ 3× the input tokens of the five ≈ $0.0003 a read), only on `coach_check`;
   cached with the read (`issues` in the stored JSON).
 - E2E stand-in `fakeInstantIssues`: 乱 → word order + something missing; 吗吗 → question form; 先 after 了 at the end
   (我吃了饭先) → word order (and `fakeInstantSignals` makes that sentence "Could be more natural").

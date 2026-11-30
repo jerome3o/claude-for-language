@@ -1004,7 +1004,7 @@ can be a new mode for Coach." Rules in `shared/coach/quick.ts` + `shared/instant
   question is judged against it). The card shows ONE main pill — **✓ Natural** (green) or **Not quite yet** (amber; red
   when the meaning is off or it is hard to follow: `quickMainPill`) — "passed" = clean, or unsure but fully clear with
   no error (`quickPassed`, the quiet read); under it the **issue pills** (`issuePills`, at most 3, most confident first:
-  "Meaning off" / "Doesn't quite make sense", then "Word order?", "Word choice?", "了 / 过 / 着?" … — tentative words,
+  "Meaning off" / "Doesn't quite make sense", then "Word order?", "了 / 过 / 着?", "Measure word?" … — tentative words,
   hints not verdicts; the rubric's own flags when no issue question fired); then exactly two buttons **💡 Hint ·
   ↻ Try again** and two quiet links **Explain · Go further ›**.
 - **💡 Hint is on demand**: each tap reveals the next level for the CURRENT attempt — 1 Where ("Look at where 先 is") →

@@ -249,11 +249,6 @@ export const ISSUE_QUESTION_TEXT: Record<InstantIssue, { question: string; yes: 
     yes: 'Yes: something stands where Chinese does not put it — an adverb (先, 也, 都, 常常, 已经) after the verb, a time or place phrase after the verb, a modifier after what it describes, the object before the verb without 把.',
     no: 'No: every word is where a native speaker could put it (Chinese allows more than one order: a topic first, a time phrase before or after the subject).',
   },
-  wrong_word: {
-    question: 'Does the learner\'s sentence use a word that does not fit — the wrong word for the meaning, a near-synonym mix-up or a collocation Chinese does not use?',
-    yes: 'Yes: a word does not fit here — e.g. 刚 / 刚才, 再 / 在, 想 / 要, 会 / 能, 知道 / 认识, 看 / 见, 次 / 遍 confused, or a verb–object pair Chinese does not use (做照片 for 拍照片).',
-    no: 'No: every word fits its place, even if another word would also work.',
-  },
   missing_word: {
     question: 'Is something the sentence needs left out — a verb, 是, 的, an object, a preposition?',
     yes: 'Yes: a word the grammar needs is missing (e.g. 我老师 for 我是老师, 我去 for 我去银行 when a place is needed, a missing verb or preposition).',

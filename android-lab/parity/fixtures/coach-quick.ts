@@ -32,9 +32,9 @@ const ISSUE_MAPS: InstantIssueProbs[] = [
   {},
   { word_order: 0.69 },
   { word_order: 0.7, aspect: 0.95 },
-  { wrong_word: 0.74, unnatural: 0.81, de: 0.7 },
+  { word_order: 0.79, unnatural: 0.81, de: 0.7, extra_word: 0.89 },
   { negation: 0.8, word_order: 0.8, measure_word: 0.9, question_form: 0.99 },
-  { missing_word: 0.76, extra_word: 0.76 },
+  { missing_word: 0.76, extra_word: 0.9, measure_word: 0.5, negation: 0.49 },
 ];
 
 const reads = [] as unknown[];

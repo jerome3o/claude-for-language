@@ -1,11 +1,12 @@
 /**
  * Issue-type pills (docs/INSTANT_FEEDBACK.md "Issue types"; the Coach's ⚡ Quick check, docs/CHAT.md): on the
- * `coach_check` surface the same ONE Jev request also asks a yes / no question per KIND of mistake — word order, a word
- * that doesn't fit, a measure word, 了 / 过 / 着, something missing, something extra, 的 / 得 / 地, 不 / 没, the question
+ * `coach_check` surface the same ONE Jev request also asks a yes / no question per KIND of mistake — word order, a
+ * measure word, 了 / 过 / 着, something missing, something extra, 的 / 得 / 地, 不 / 没, the question
  * form, unnatural phrasing. Each answer is P(yes); a question that clears its threshold becomes a pill ("Word order?").
  *
  * The pills are HINTS, never verdicts: the experiment (docs/experiments/JEV.md) only calibrated the rubric's five
- * questions, not these, so every issue pill is worded tentatively ("?") and the thresholds favour precision (a missed
+ * questions on real answers; these only on a small synthetic set (scripts/experiments/jev/issues.mjs), so every issue
+ * pill is worded tentatively ("?") and the thresholds favour precision (a missed
  * pill costs nothing — 💡 Hint still finds it; a wrong one sends him hunting for a mistake he didn't make). The sanity
  * check on synthetic sentences (scripts/experiments/jev/issues-run.mjs) is how they get tuned.
  *
@@ -18,7 +19,7 @@ import type { InstantFlag, InstantResult } from './instant';
 
 /** The asked issue types, most useful first (the order Jev is asked in, and the tie-break). */
 export const INSTANT_ISSUES = [
-  'word_order', 'wrong_word', 'missing_word', 'extra_word', 'aspect', 'measure_word', 'de', 'negation', 'question_form', 'unnatural',
+  'word_order', 'missing_word', 'extra_word', 'aspect', 'measure_word', 'de', 'negation', 'question_form', 'unnatural',
 ] as const;
 export type InstantIssue = (typeof INSTANT_ISSUES)[number];
 
@@ -32,7 +33,6 @@ export function isInstantIssue(v: unknown): v is InstantIssue {
 /** The pills' words — tentative on purpose (hints, not verdicts). */
 export const INSTANT_ISSUE_LABEL: Record<InstantIssue, string> = {
   word_order: 'Word order?',
-  wrong_word: 'Word choice?',
   missing_word: 'Something missing?',
   extra_word: 'Extra word?',
   aspect: '了 / 过 / 着?',
@@ -44,21 +44,21 @@ export const INSTANT_ISSUE_LABEL: Record<InstantIssue, string> = {
 };
 
 /**
- * P(yes) at or above which an issue becomes a pill. Conservative (no labelled data yet): a high bar for the broad,
- * easily-triggered questions (word choice, unnatural, something missing / extra), a lower one for the narrow
- * grammar points, which a sentence either has or hasn't.
+ * P(yes) at or above which an issue becomes a pill — the most precise threshold on the synthetic sanity check
+ * (docs/INSTANT_FEEDBACK.md "Issue types", Nov 2026: 70 sentences, 5 per type + 20 good; no question fired on a good
+ * sentence at any threshold, so precision is about confusing one KIND of mistake for another). "Word choice?" was asked
+ * too and dropped: it fired on most wrong sentences of every kind (≤ 23 % precision).
  */
 export const INSTANT_ISSUE_THRESHOLD: Record<InstantIssue, number> = {
-  word_order: 0.7,
-  wrong_word: 0.75,
-  missing_word: 0.75,
-  extra_word: 0.75,
+  word_order: 0.8,
+  missing_word: 0.7,
+  extra_word: 0.9,
   aspect: 0.7,
-  measure_word: 0.7,
+  measure_word: 0.5,
   de: 0.7,
-  negation: 0.7,
+  negation: 0.5,
   question_form: 0.7,
-  unnatural: 0.8,
+  unnatural: 0.7,
 };
 
 /** At most this many issue pills at once (the meaning pill included). */

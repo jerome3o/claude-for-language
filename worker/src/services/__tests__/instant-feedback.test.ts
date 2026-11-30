@@ -198,7 +198,7 @@ describe('coach_check (the Coach: ✏️ Check, ⚡ Quick check)', () => {
   it('asks the five + one question per issue type; no task needed; the meaning in the state when given', () => {
     const q = rubricQuestions('coach_check');
     expect(Object.keys(q)).toEqual(['meaning', 'understandable', 'natural', 'errors', 'better',
-      'issue_word_order', 'issue_wrong_word', 'issue_missing_word', 'issue_extra_word', 'issue_aspect', 'issue_measure_word', 'issue_de', 'issue_negation', 'issue_question_form', 'issue_unnatural']);
+      'issue_word_order', 'issue_missing_word', 'issue_extra_word', 'issue_aspect', 'issue_measure_word', 'issue_de', 'issue_negation', 'issue_question_form', 'issue_unnatural']);
     expect(Object.keys(rubricQuestions('read_sentence', ['银行']))).not.toContain('issue_word_order');
     expect(pickInstantInput({ surface: 'coach_check', answer: '我吃了饭先' })).toEqual({ input: { surface: 'coach_check', answer: '我吃了饭先' } });
     expect(instantState(COACH)).toBe("The learner's sentence: 我吃了饭先");

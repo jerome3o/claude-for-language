@@ -64,7 +64,7 @@ describe('quick check: the main pill', () => {
 
 describe('issue pills', () => {
   it('fire over their threshold, most confident first, ties in catalogue order', () => {
-    expect(firedIssues({ word_order: 0.69, aspect: 0.9, de: 0.95, unnatural: 0.79 })).toEqual(['de', 'aspect']);
+    expect(firedIssues({ word_order: 0.79, aspect: 0.9, de: 0.95, unnatural: 0.69 })).toEqual(['de', 'aspect']);
     expect(firedIssues({ negation: 0.8, word_order: 0.8 })).toEqual(['word_order', 'negation']);
     expect(firedIssues({ word_order: INSTANT_ISSUE_THRESHOLD.word_order })).toEqual(['word_order']);
     expect(firedIssues(null)).toEqual([]);

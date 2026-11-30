@@ -10,12 +10,11 @@ package dev.jeromeswannack.chineselearning.lab.core
 object InstantIssues {
     /** The asked issue types, most useful first (the tie-break order). */
     val IDS: List<String> = listOf(
-        "word_order", "wrong_word", "missing_word", "extra_word", "aspect", "measure_word", "de", "negation", "question_form", "unnatural",
+        "word_order", "missing_word", "extra_word", "aspect", "measure_word", "de", "negation", "question_form", "unnatural",
     )
 
     val LABEL: Map<String, String> = linkedMapOf(
         "word_order" to "Word order?",
-        "wrong_word" to "Word choice?",
         "missing_word" to "Something missing?",
         "extra_word" to "Extra word?",
         "aspect" to "了 / 过 / 着?",
@@ -27,16 +26,15 @@ object InstantIssues {
     )
 
     val THRESHOLD: Map<String, Double> = linkedMapOf(
-        "word_order" to 0.7,
-        "wrong_word" to 0.75,
-        "missing_word" to 0.75,
-        "extra_word" to 0.75,
+        "word_order" to 0.8,
+        "missing_word" to 0.7,
+        "extra_word" to 0.9,
         "aspect" to 0.7,
-        "measure_word" to 0.7,
+        "measure_word" to 0.5,
         "de" to 0.7,
-        "negation" to 0.7,
+        "negation" to 0.5,
         "question_form" to 0.7,
-        "unnatural" to 0.8,
+        "unnatural" to 0.7,
     )
 
     const val MAX_PILLS = 3
