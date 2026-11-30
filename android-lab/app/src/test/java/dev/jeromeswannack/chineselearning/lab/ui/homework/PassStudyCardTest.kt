@@ -269,7 +269,7 @@ class PassStudyCardTest {
         val row = runBlocking { BumpStore.active(app.repo.dao).single { it.noteId == "n1" } }
         assertEquals("homework_pass", row.source)
         assertEquals(listOf("hanzi_to_meaning"), BumpStore.parseCardTypes(row.cardTypes))
-        settle("the label", { vm.ui.value }) { compose.onAllNodesWithText("⚡ 中文 → meaning today ✓").fetchSemanticsNodes().isNotEmpty() }
+        settle("the label", { vm.ui.value }) { compose.onAllNodesWithText("⚡ 汉字 → meaning today ✓").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(dev.jeromeswannack.chineselearning.lab.ui.study.PASS_BUMP_HINT_TAG).assertExists()
         assertTrue(runBlocking { app.outbox.all() }.any { it.method == "POST" && it.path == "/api/me/bumps" })
         // The one-off copy's word is first in today's study now — ONE card, outside the pools, past the caps —
@@ -328,7 +328,7 @@ class PassStudyCardTest {
         runBlocking { assertTrue(BumpStore.active(app.repo.dao).none { it.noteId == "n1" }) }
         compose.onNodeWithTag(bumpPickerRowTag("hanzi_to_meaning")).assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.On))
         compose.onNodeWithTag(bumpPickerRowTag("audio_to_hanzi")).assertIsNotEnabled()
-        compose.onNodeWithText("No listening card (no audio)").assertExists()
+        compose.onNodeWithText("No audio for this word").assertExists()
         // (A click inside the sheet's dialog window doesn't reach it under Robolectric — BumpPickerTest drives the
         // sheet's content on its own.) Save what he would pick: English → 中文 only.
         runBlocking { BumpStore.applyPicker(app, listOf("n1"), listOf("meaning_to_hanzi"), "homework_pass", "long_press") }

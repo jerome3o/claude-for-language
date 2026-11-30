@@ -16,8 +16,8 @@ object BumpPicker {
     /** Port of BUMP_PICKER_TYPES: each type's name and "what it trains". */
     val TYPES: Map<String, Pair<String, String>> = mapOf(
         CardTypes.MEANING_TO_HANZI to ("English → 中文" to "Say it — production"),
-        CardTypes.AUDIO_TO_HANZI to ("Listen → 中文" to "Understand it — listening"),
-        CardTypes.HANZI_TO_MEANING to ("中文 → meaning" to "Read it — recognition"),
+        CardTypes.AUDIO_TO_HANZI to ("Audio → 中文" to "Understand it — listening"),
+        CardTypes.HANZI_TO_MEANING to ("汉字 → meaning" to "Read it — recognition"),
     )
 
     fun title(cardType: String): String = TYPES[cardType]?.first ?: cardType
@@ -37,7 +37,7 @@ object BumpPicker {
     private const val NEW_LINE = "Not started"
 
     private fun missingLine(cardType: String): String =
-        if (cardType == CardTypes.AUDIO_TO_HANZI) "No listening card (no audio)" else "No card of this type"
+        if (cardType == CardTypes.AUDIO_TO_HANZI) "No audio for this word" else "No card of this type"
 
     /**
      * Port of bumpPickerRows(). [cards] empty = not on the phone yet (three NEW cards); [inToday] = the card types in

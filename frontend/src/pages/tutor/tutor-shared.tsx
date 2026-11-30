@@ -12,6 +12,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { getMyRoleInRelationship, getOtherUserInRelationship, type CardType, type UserSummary } from '../../types';
 import { Loading, ErrorMessage } from '../../components/Loading';
 import { answerDiff, answerDiffLabel, answerDiffSummary } from '@shared/cards/answer-diff';
+import { cardTypeShortLabel } from '@shared/decks/other-card-types';
+import { siblingTypeMeta } from '@shared/decks/sibling-status';
 import { AnswerDiffChars } from '../../components/study/AnswerDiff';
 import './tutor.css';
 
@@ -62,17 +64,15 @@ export function formatSeconds(ms: number | null): string {
 export const RATING_LABELS = ['Forgot', 'Hard', 'Good', 'Easy'] as const;
 export const RATING_CLASS = ['again', 'hard', 'good', 'easy'] as const;
 
-export const CARD_TYPE_SHORT: Record<CardType, string> = {
-  hanzi_to_meaning: '读 Read',
-  meaning_to_hanzi: '写 Write',
-  audio_to_hanzi: '听 Listen',
-};
+const CARD_TYPES: CardType[] = ['hanzi_to_meaning', 'meaning_to_hanzi', 'audio_to_hanzi'];
 
-export const CARD_TYPE_LONG: Record<CardType, string> = {
-  hanzi_to_meaning: 'Hanzi → meaning (spoken)',
-  meaning_to_hanzi: 'Meaning → hanzi (typed)',
-  audio_to_hanzi: 'Audio → hanzi (typed)',
-};
+/** A card type by its PROMPT (what the card shows): 字 汉字 · EN English · 🔊 Audio (shared/decks/sibling-status.ts). */
+export const CARD_TYPE_SHORT = Object.fromEntries(
+  CARD_TYPES.map((t) => [t, `${siblingTypeMeta(t).symbol} ${siblingTypeMeta(t).name}`])
+) as Record<CardType, string>;
+
+/** The longer form: 汉字 → meaning · English → 中文 · Audio → 中文 (shared/decks/other-card-types.ts). */
+export const CARD_TYPE_LONG = Object.fromEntries(CARD_TYPES.map((t) => [t, cardTypeShortLabel(t)])) as Record<CardType, string>;
 
 // ---------- Tiny display components ----------
 

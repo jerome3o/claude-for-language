@@ -63,7 +63,7 @@ class DeckPillTest : LabScreenshotTest() {
 
     @Test fun neverOnTheQuestionSideThenSmallUnderTheMeaningOnceRevealed() {
         studyScreen(bumped = true, revealed = false)
-        compose.onNodeWithText("Read · 读").assertIsDisplayed()
+        compose.onNodeWithText("汉字 → meaning").assertIsDisplayed()
         compose.onNodeWithTag(DECK_PILL_TAG).assertDoesNotExist()
         compose.onRoot().captureRoboImage("screenshots/study-deck-pill-01-question-none.png")
 

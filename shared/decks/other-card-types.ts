@@ -16,11 +16,11 @@ import type { QueueCardInput } from './study-queue';
 
 const DAY_MS = 86_400_000;
 
-/** How the sheet names each card type. */
+/** How the app names each card type to the learner: by its PROMPT (what the card shows) → what he answers. */
 export const CARD_TYPE_SHORT_LABELS: Readonly<Record<string, string>> = {
-  hanzi_to_meaning: 'Read → meaning',
-  meaning_to_hanzi: 'English → 汉字',
-  audio_to_hanzi: 'Listen → 汉字',
+  hanzi_to_meaning: '汉字 → meaning',
+  meaning_to_hanzi: 'English → 中文',
+  audio_to_hanzi: 'Audio → 中文',
 };
 
 export function cardTypeShortLabel(cardType: string): string {
@@ -96,7 +96,7 @@ export function otherCardsButtonLabel(count: number): string {
   return count > 0 ? `⚡ Add ${count} to today` : 'Nothing ticked';
 }
 
-/** The toast after adding: "⚡ English → 汉字 comes up in a few cards". */
+/** The toast after adding: "⚡ English → 中文 comes up in a few cards". */
 export function otherCardsAddedMessage(labels: ReadonlyArray<string>): string {
   if (labels.length === 0) return 'Nothing added';
   const shown = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;

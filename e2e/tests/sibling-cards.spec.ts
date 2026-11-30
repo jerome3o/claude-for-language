@@ -8,7 +8,7 @@ test.use({ deviceScaleFactor: 2 });
 /**
  * ⋯ → the word's other cards (shared/decks/sibling-status.ts; docs/STUDY_SESSION.md "The word's other
  * cards in ⋯"): on a read card's answer side the ⋯ menu's top row has one tile per other card type with
- * its status (写 Write · Not started, 听 Listen · Not started); a tap opens that card's sheet, ⚡ Study it
+ * its status (EN English · Not started, 🔊 Audio · Not started); a tap opens that card's sheet, ⚡ Study it
  * today makes a CARD-LEVEL ⚡ bump, the tile then says it is in today's queue, and the card comes up later
  * in the SAME session with the ⚡ badge — a few cards after its sibling, not straight after. The server has
  * the bump with its card types.
@@ -54,7 +54,7 @@ async function revealCard(page: Page) {
   await page.getByTestId('study-action-row').waitFor({ timeout: 15000 });
 }
 
-test('⋯ shows the other cards; ⚡ on the Write tile sends it into the same session, a few cards later', async ({ page, request }) => {
+test('⋯ shows the other cards; ⚡ on the English tile sends it into the same session, a few cards later', async ({ page, request }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 412, height: 915 });
   const email = `siblings-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
@@ -88,9 +88,9 @@ test('⋯ shows the other cards; ⚡ on the Write tile sends it into the same se
   await expect(tiles).toBeVisible();
   // Two tiles: the word's other card types, not the one on screen; none is in today's study yet.
   await expect(page.getByTestId('sibling-tile-hanzi_to_meaning')).toHaveCount(0);
-  await expect(page.getByTestId('sibling-tile-meaning_to_hanzi')).toContainText('写');
+  await expect(page.getByTestId('sibling-tile-meaning_to_hanzi')).toContainText('English');
   await expect(page.getByTestId('sibling-tile-meaning_to_hanzi')).toContainText('Not started');
-  await expect(page.getByTestId('sibling-tile-audio_to_hanzi')).toContainText('听');
+  await expect(page.getByTestId('sibling-tile-audio_to_hanzi')).toContainText('Audio');
   await expect(page.getByTestId('sibling-tile-audio_to_hanzi')).toContainText('Not started');
   // "Practise this word other ways…" is folded into the tiles.
   await expect(page.getByRole('menuitem', { name: /Practise this word other ways/ })).toHaveCount(0);
@@ -98,16 +98,16 @@ test('⋯ shows the other cards; ⚡ on the Write tile sends it into the same se
 
   await page.getByTestId('sibling-tile-meaning_to_hanzi').click();
   const sheet = page.getByTestId('sibling-sheet');
-  await expect(sheet).toContainText(`English → 汉字 · ${first.hanzi}`);
+  await expect(sheet).toContainText(`English → 中文 · ${first.hanzi}`);
   await expect(page.getByTestId('sibling-sheet-status')).toContainText('Not started');
   await expect(page.getByTestId('sibling-action-forget')).toHaveCount(0); // a NEW card has nothing to forget
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-02-sheet.png` });
   await page.getByTestId('sibling-action-bump').click();
-  await expect(page.getByTestId('sibling-sheet-done')).toHaveText('✓ English → 汉字 comes up in a few cards');
+  await expect(page.getByTestId('sibling-sheet-done')).toHaveText('✓ English → 中文 comes up in a few cards');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-03-added.png` });
   await expect(sheet).toHaveCount(0, { timeout: 5000 });
 
-  // Back in ⋯: the Write tile now says it is in today's queue.
+  // Back in ⋯: the English tile now says it is in today's queue.
   await page.getByRole('button', { name: 'More actions' }).click();
   await expect(page.getByTestId('sibling-tile-meaning_to_hanzi')).toContainText('New · in today’s queue');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-04-menu-after.png` });
@@ -120,7 +120,7 @@ test('⋯ shows the other cards; ⚡ on the Write tile sends it into the same se
     expect(mine.bumps.map((b) => [b.hanzi, b.source, b.card_types])).toEqual([[first.hanzi, 'study_card', ['meaning_to_hanzi']]]);
   }).toPass({ timeout: 15000 });
 
-  // Rate on: the English → 汉字 card of that word comes up with the ⚡ badge, after at least 3 other cards.
+  // Rate on: the English → 中文 card of that word comes up with the ⚡ badge, after at least 3 other cards.
   let shownAfter = 0;
   for (; shownAfter < 10; shownAfter++) {
     await page.locator('.rating-btn.good').click();

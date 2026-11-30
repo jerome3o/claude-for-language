@@ -54,8 +54,8 @@ import kotlinx.coroutines.launch
  * "Card variants"; web components/explorer/CardVariants.tsx). Jerome, Nov 2026: "three little buttons … that show
  * me where I'm at with each variation of the card, like the answer card ⋯ menu."
  *
- * The SAME tiles as the study card's ⋯ sheet (core SiblingStatus, ui/study/SiblingCardsUi.kt): 读 Read · 写 Write ·
- * 听 Listen with the status line + strength from this phone's replayed state (offline), a dashed one for a type the
+ * The SAME tiles as the study card's ⋯ sheet (core SiblingStatus, ui/study/SiblingCardsUi.kt): 字 汉字 · EN English ·
+ * 🔊 Audio with the status line + strength from this phone's replayed state (offline), a dashed one for a type the
  * word lacks. Every card of the note shows (no card on screen); "in today" = the ⚡ pocket's cards of the note. A tap
  * opens the card's panel in place: ⚡ Study it today (the ⋯ sheet's card-level bump) · Unsuspend / Wake now.
  */

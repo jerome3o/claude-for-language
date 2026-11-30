@@ -76,14 +76,14 @@ data class NewCardOrder(
         val KNOWN_CHARACTERS_OPTION = Option(
             "known_characters_english_first",
             "Words made of characters I know: start with English → Chinese",
-            "When you already know every character of a new word, its first card asks you to write it from the English instead of reading it.",
+            "When you already know every character of a new word, its first card shows the English and you say it in Chinese, instead of reading the characters.",
         )
 
         /** BY_EAR_OPTION — "Start new words by ear" (LeadCard.kt), shown above the known-characters switch; same words as the web (parity-tested). */
         val BY_EAR_OPTION = Option(
             "new_words_by_ear",
             "Start new words by ear",
-            "Introduce a new word with its listening card (hear it, write it), and give the words you can already read their listening card first.",
+            "Introduce a new word with its listening card (hear it, say it), and give the words you can already read their listening card first.",
         )
 
         /** Port of parseNewCardOrder(): stored JSON (maybe partial / garbage) → a full set. */

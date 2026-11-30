@@ -110,7 +110,7 @@ describe('PassBumpButton', () => {
       await show();
       expect(button().textContent).toBe('⚡ Study it today · 1 card');
       await act(async () => button().click());
-      await waitFor(() => button().textContent === '⚡ 中文 → meaning today ✓');
+      await waitFor(() => button().textContent === '⚡ 汉字 → meaning today ✓');
       expect((await db.studyBumps.where('note_id').equals('n1').first())?.card_types).toEqual(['hanzi_to_meaning']);
       expect((await getStudyQueue()).dueCards.map((c) => c.id)).toEqual(['c-h']);
     } finally {
@@ -126,7 +126,7 @@ describe('PassBumpButton', () => {
     // Right-click (a desktop's long press) — the tap's choice, the listening card, is ticked.
     await act(async () => { button().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
     await waitFor(() => !!picker() && !!row('meaning_to_hanzi'));
-    expect([...document.body.querySelectorAll('.bump-picker-name')].map((n) => n.textContent)).toEqual(['English → 中文', 'Listen → 中文', '中文 → meaning']);
+    expect([...document.body.querySelectorAll('.bump-picker-name')].map((n) => n.textContent)).toEqual(['English → 中文', 'Audio → 中文', '汉字 → meaning']);
     expect(row('audio_to_hanzi').checked).toBe(true);
     expect(row('meaning_to_hanzi').checked).toBe(false);
     await act(async () => { row('audio_to_hanzi').click(); });

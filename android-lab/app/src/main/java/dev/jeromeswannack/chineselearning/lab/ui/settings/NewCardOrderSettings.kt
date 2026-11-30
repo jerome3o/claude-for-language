@@ -95,7 +95,7 @@ fun NewCardOrderSection(
             }
         }
         // Not orders: which card a new word starts with (core LeadCard) — "by ear" first (it wins), then a word of known characters.
-        for ((opt, icon) in listOf(NewCardOrder.BY_EAR_OPTION to "听", NewCardOrder.KNOWN_CHARACTERS_OPTION to "写")) {
+        for ((opt, icon) in listOf(NewCardOrder.BY_EAR_OPTION to "🔊", NewCardOrder.KNOWN_CHARACTERS_OPTION to "EN")) {
             Column(
                 Modifier
                     .fillMaxWidth()
