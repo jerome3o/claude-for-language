@@ -126,8 +126,9 @@ export const READ_ALOUD_CHECK_TYPE = 'read_aloud';
  */
 export const SCRAMBLE_CHECK_TYPE = 'scramble';
 
-/** Bump when the word-order prompt or its shape changes (its cache texts start `o<version>`). */
-export const SCRAMBLE_CHECK_VERSION = 1;
+/** Bump when the word-order prompt or its shape changes (its cache texts start `o<version>`) — 2: the computed
+ * differences in the prompt + the reason guard (a "not right" reason states where the tile BELONGS). */
+export const SCRAMBLE_CHECK_VERSION = 2;
 
 export function isScrambleCheck(exerciseType: string | null | undefined): boolean {
   return exerciseType === SCRAMBLE_CHECK_TYPE;

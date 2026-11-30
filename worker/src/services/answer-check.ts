@@ -29,6 +29,7 @@ import { applyYiBuToneChanges } from '@shared/pinyin/toneChange';
 import { digitsToHanzi } from '@shared/text/numberHanzi';
 import { scrubSpokenTranscript, spokenCheckAnswer } from '@shared/cards/answer';
 import { structuredCall } from './structured-call';
+import { describeScrambleDiff, quotesExpectedDifference, scrambleDiffHeadline, scrambleOrderDiff } from './scramble-diff';
 import { pinyinProLine } from './pinyin-check';
 import { segmentDictionary } from './segmenter';
 import {
@@ -201,7 +202,9 @@ Verdicts:
 
 Rules:
 - Never call an order wrong only because it differs from the expected order. Missing or moved punctuation never matters.
-- headline: ONE short line in English (≤ 16 words). If right: why their order also works ("With 一…就 the subject can come after the first clause."). If not: the one reason, quoting the Chinese at fault from <learner_order> ("就 must come right before the verb: 就高兴起来了.").
+- The user turn lists what the learner did differently, COMPUTED from the two orders — which tile moved, what it comes before / after in THEIR order and in the expected order. Trust it; never work the direction out yourself, never contradict it.
+- headline: ONE short line in English (≤ 16 words). If right: why their order also works ("With 一…就 the subject can come after the first clause."). If not: the one reason — say where the tile BELONGS and quote the correct fragment from <expected_order>, then the wrong one from <learner_order> after "not": "先 goes after the subject: 你们先坐吧, not 先你们坐吧." / "就 comes right before the verb: 孩子就高兴起来了, not 就孩子高兴起来了."
+- Never state a rule their order already follows as if they broke it. E.g. if they put 先 BEFORE the subject (先你们坐吧), never say "先 must come before the subject" — say it belongs AFTER the subject: 你们先坐吧. Read the computed differences again before you write the headline.
 - tips: at most 1 short line, only when it adds something; quote the Chinese from <learner_order>. None for a right order unless it teaches something.
 - corrected: always empty (the tiles are fixed — the expected order is shown already). No alternative.
 - Answer with the check_answer tool.`;
@@ -209,7 +212,11 @@ Rules:
 /** The user turn of a word-order check: the English, the expected order and his order, each with its tiles. */
 export function scrambleCheckUserTurn(input: AnswerCheckInput): string {
   const sentence = (order: string) => order.replace(/\s+/g, '');
-  const tiles = (order: string) => order.split(/\s+/).filter(Boolean).join(' / ');
+  const tiles = (order: string) => scrambleTiles(order).join(' / ');
+  const learner = scrambleTiles(input.answer);
+  const expected = scrambleTiles(input.model_answer);
+  const diff = scrambleOrderDiff(learner, expected);
+  const facts = diff ? describeScrambleDiff(diff, learner, expected) : '';
   return [
     input.focus ? `Lesson focus: ${input.focus}` : null,
     `English: ${input.prompt_en}`,
@@ -217,13 +224,35 @@ export function scrambleCheckUserTurn(input: AnswerCheckInput): string {
     `Expected order tiles: ${tiles(input.model_answer)}`,
     `The learner's order — the only one you judge: <learner_order>${sentence(input.answer)}</learner_order>`,
     `Learner order tiles: ${tiles(input.answer)}`,
+    facts ? `What the learner did differently (computed from the two orders — trust it, it gives the direction of each move):\n${facts}` : null,
   ].filter(Boolean).join('\n');
 }
 
-/** A word order: the tiles are fixed, so nothing to correct and no alternative; at most one tip. */
-export function scrambleVerdict(check: AnswerCheck): AnswerCheck {
+/** An order as it travels (scrambleOrderText): its tiles, split at the spaces. */
+function scrambleTiles(order: string): string[] {
+  return order.split(/\s+/).filter(Boolean);
+}
+
+/**
+ * A word order: the tiles are fixed, so nothing to correct and no alternative; at most one tip. A "not right" reason
+ * must quote the expected order where it differs from his (`quotesExpectedDifference`) — one that doesn't may state the
+ * rule backwards (先 "must come before the subject" when he put it there), so it is replaced by the reason computed
+ * from the orders ("先 goes after 你们: 你们先坐吧, not 先你们坐吧.").
+ */
+export function scrambleVerdict(check: AnswerCheck, input?: Pick<AnswerCheckInput, 'answer' | 'model_answer'>): AnswerCheck {
   const out: AnswerCheck = { ...check, corrected: '', corrected_pinyin: '', tips: check.tips.slice(0, 1) };
   delete out.alternative;
+  if (input && (check.verdict === 'almost' || check.verdict === 'wrong')) {
+    const learner = scrambleTiles(input.answer);
+    const expected = scrambleTiles(input.model_answer);
+    const diff = scrambleOrderDiff(learner, expected);
+    const computed = diff ? scrambleDiffHeadline(diff) : '';
+    if (computed && !quotesExpectedDifference(check.headline, learner, expected)) {
+      out.headline = computed;
+      // The tip came with the doubtful reason.
+      out.tips = [];
+    }
+  }
   return out;
 }
 
@@ -440,7 +469,7 @@ export async function runAnswerCheckWithPills(input: AnswerCheckInput, deps: Ans
     client: deps.client,
   });
   const pill_review = normalizePillReview(pills, ids);
-  if (isScrambleCheck(input.exercise_type)) return { check: withPinyin(scrambleVerdict(check)), pill_review };
+  if (isScrambleCheck(input.exercise_type)) return { check: withPinyin(scrambleVerdict(check, input)), pill_review };
   if (isReadAloudCheck(input.exercise_type)) return { check: withPinyin(readAloudVerdict(check)), pill_review };
   // Heard only (listen_translate): he / she / it, an unmarked tense or number are never faults by ear.
   return { check: withPinyin(forgiveUnheard(check, input)), pill_review };

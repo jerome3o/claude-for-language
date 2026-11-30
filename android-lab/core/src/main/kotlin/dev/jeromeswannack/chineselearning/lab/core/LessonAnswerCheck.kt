@@ -87,8 +87,8 @@ object LessonAnswerCheck {
     const val READ_ALOUD_TYPE = "read_aloud"
     /** Port of SCRAMBLE_CHECK_TYPE: a word order built in an order the lesson didn't list ([ScrambleCheck]). */
     const val SCRAMBLE_TYPE = "scramble"
-    /** Port of SCRAMBLE_CHECK_VERSION (cache texts start `o<version>`). */
-    const val SCRAMBLE_VERSION = 1
+    /** Port of SCRAMBLE_CHECK_VERSION (cache texts start `o<version>`) — 2: the reason states where a tile belongs. */
+    const val SCRAMBLE_VERSION = 2
     val TYPES = listOf("translate", "listen_translate", READ_ALOUD_TYPE, SCRAMBLE_TYPE)
 
     fun isScramble(exerciseType: String?): Boolean = exerciseType == SCRAMBLE_TYPE

@@ -169,7 +169,7 @@ export function fakeScrambleCheck(expectedTiles: string[], learnerTiles: string[
   const movedSubject = at > 0 && without.join('|') === rest.join('|') && /^[就也都才还又]/.test(learnerTiles[at + 1] ?? '');
   return movedSubject
     ? { verdict: 'correct', headline: `Also natural — ${subject} can come later, right before ${learnerTiles[at + 1].slice(0, 1)}.`, corrected: '', tips: [] }
-    : { verdict: 'wrong', headline: `That order doesn't read naturally — start with ${subject}.`, corrected: '', tips: [] };
+    : { verdict: 'wrong', headline: `That order doesn't read naturally — start with ${subject}: ${expectedTiles.join('')}.`, corrected: '', tips: [] };
 }
 
 /** Jerome's "Annie" speaking task (docs/STUDY_SESSION.md "Claude checks your speaking"): a realistic transcript. */
