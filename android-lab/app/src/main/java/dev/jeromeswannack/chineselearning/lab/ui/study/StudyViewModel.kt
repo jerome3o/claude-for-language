@@ -129,6 +129,9 @@ class StudyViewModel(
     private var loadedDay = ""
     /** The saved resume point is looked at once per day (the first load). */
     private var resumeChecked = false
+    /** A read card's take coming back from the resume point (the file when it survived, its transcript). */
+    private class ResumedTake(val file: java.io.File?, val transcript: String)
+    private var resumeTake: ResumedTake? = null
     /** When the card on screen came up (moved forward on return by the time spent away). */
     private var shownAt = 0L
     /** Set while Study is left (the time away doesn't count on the card). */
@@ -507,9 +510,14 @@ class StudyViewModel(
             val id = dev.jeromeswannack.chineselearning.lab.core.StudyResume.cardId(point, today(), scope, queue.map { it.id })
             val card = id?.let { i -> queue.firstOrNull { it.id == i } }
             if (point != null && card != null) {
-                present(card, CardStartState(flipped = point.revealed, answer = point.answer, elapsedMs = dev.jeromeswannack.chineselearning.lab.core.StudyResume.elapsedMs(point), roundOpen = point.roundOpen && !point.revealed, sentencesRight = point.sentencesRight, feedbackOpen = point.feedbackOpen && !point.revealed, gaveUp = point.gaveUp, roundLog = point.roundLog,
+                // How the answer was given (core StudyResume.restoredAnswer): a spoken answer comes back spoken, a
+                // read card's take with its "You said" (and the take file when it's still there) — never typed.
+                val restored = dev.jeromeswannack.chineselearning.lab.core.StudyResume.restoredAnswer(point, card.cardType)
+                resumeTake = restored.takeTranscript?.let { t -> ResumedTake(dayStore.resumeTakePath()?.let { java.io.File(it) }?.takeIf { it.isFile && it.length() > 0 }, t) }
+                present(card, CardStartState(flipped = point.revealed, answer = restored.answer, elapsedMs = dev.jeromeswannack.chineselearning.lab.core.StudyResume.elapsedMs(point), roundOpen = point.roundOpen && !point.revealed, sentencesRight = point.sentencesRight, feedbackOpen = point.feedbackOpen && !point.revealed, gaveUp = point.gaveUp, roundLog = point.roundLog,
                     // A key saved before the card's sentence was a row (`clue:<note>`) is that row's id now.
-                    listenShown = point.listenShown.map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, card.noteId) }))
+                    listenShown = point.listenShown.map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, card.noteId) },
+                    spokenText = restored.spokenText, spokenReviewed = restored.spokenReviewed, practiceSaid = restored.practiceSaid, exampleKey = restored.exampleKey))
                 return
             }
         }
@@ -637,7 +645,7 @@ class StudyViewModel(
             spokenText = prev.spokenText, spokenReviewed = prev.spokenReviewed, practiceSaid = prev.practiceSaid,
             roundOpen = prev.roundOpen && !revealed, sentencesRight = prev.sentencesRight,
             feedbackOpen = prev.feedbackOpen && !revealed, gaveUp = prev.gaveUp, roundLog = prev.roundLog,
-            listenShown = prev.listenShown,
+            listenShown = prev.listenShown, exampleKey = prev.exampleKey,
         )
         progress = p
         progressPresentation = presentation
@@ -662,6 +670,21 @@ class StudyViewModel(
         progress = p
         progressPresentation = presentation
         setViewStart(presentation, p)
+        // The resume point says the answer was spoken (core StudyResume): a process the system kills keeps it.
+        saveResumePoint()
+    }
+
+    /** "Or say a sentence": the English example picked on the question (it comes back with the card). */
+    fun onCardExample(presentation: Int, exampleKey: String?) {
+        val v = currentView() ?: return
+        if (v.presentation != presentation) return
+        val prev = (if (progressPresentation == presentation) progress else null) ?: v.start
+        val p = prev.copy(exampleKey = exampleKey)
+        if (p == prev) return
+        progress = p
+        progressPresentation = presentation
+        setViewStart(presentation, p)
+        saveResumePoint()
     }
 
     /** CardStage reports the Sentence round (up or not) and what was said right on this showing (the resume point carries both). */
@@ -718,8 +741,14 @@ class StudyViewModel(
         val v = currentView() ?: return
         val p = (if (progressPresentation == v.presentation) progress else null) ?: v.start
         val end = leftAt ?: System.currentTimeMillis()
+        val point = dev.jeromeswannack.chineselearning.lab.core.StudyResume.Point(today(), scope, v.card.id, p.flipped, p.answer, (end - shownAt).coerceAtLeast(0), p.roundOpen && !p.flipped, p.sentencesRight, p.feedbackOpen && !p.flipped, p.gaveUp, p.roundLog, p.listenShown)
+        // How the answer was given + what its answer side shows (a spoken answer's / a read card's take's "You said"),
+        // so a process the system killed brings the card back the same — never a spoken answer as a typed one.
+        val takeUi = _ui.value.extras.take
+        val takeText = (takeUi.transcription as? TranscriptionUi.Done)?.result?.transcribedHanzi
         dayStore.saveResumePoint(
-            dev.jeromeswannack.chineselearning.lab.core.StudyResume.Point(today(), scope, v.card.id, p.flipped, p.answer, (end - shownAt).coerceAtLeast(0), p.roundOpen && !p.flipped, p.sentencesRight, p.feedbackOpen && !p.flipped, p.gaveUp, p.roundLog, p.listenShown),
+            dev.jeromeswannack.chineselearning.lab.core.StudyResume.withAnswerFields(point, v.card.cardType, p.spokenText, p.spokenReviewed, p.exampleKey, p.practiceSaid, takeText),
+            takePath = take?.takeIf { v.card.cardType == dev.jeromeswannack.chineselearning.lab.core.StudyResume.READ_CARD_TYPE }?.absolutePath,
         )
     }
 
@@ -797,6 +826,14 @@ class StudyViewModel(
         recordingAgain = false
         replayJob?.cancel()
         _ui.update { it.copy(phase = StudyPhase.Showing(view), counts = StudyQueue.counts(queue, reviewedNoteIds), extras = CardExtras(), practice = it.practice?.copy(counts = practiceCounts(card))) }
+        // Back after the process was gone: the read card's take and its "You said" (resume point), as they were.
+        resumeTake?.let { r ->
+            resumeTake = null
+            if (card.cardType == dev.jeromeswannack.chineselearning.lab.core.StudyResume.READ_CARD_TYPE) {
+                take = r.file
+                updateExtras(view) { it.copy(take = TakeUi(hasTake = r.file != null, transcription = TranscriptionUi.Done(Transcription.compare(r.transcript, view.note.hanzi)))) }
+            }
+        }
         playWhenMade = null
         revealedPresentation = null
         comingPoll?.cancel()

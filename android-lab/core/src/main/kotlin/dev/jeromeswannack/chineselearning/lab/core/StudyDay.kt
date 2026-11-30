@@ -97,7 +97,90 @@ object StudyResume {
         val roundLog: List<SentenceRound.LogEntry> = emptyList(),
         /** `listen_shown`: a listening card's "Listen in context" rows as this showing offered them (core AnswerOrder). */
         val listenShown: List<String> = emptyList(),
+        /** `v`: [VERSION] when saved; null = an older point ([restoredAnswer]). */
+        val version: Int? = null,
+        /** `answer_mode`: how [answer] (typing card) / the take (read card) was given — [MODE_TYPED] / [MODE_SPOKEN] / [MODE_TAKE]. */
+        val answerMode: String? = null,
+        /** `spoken_text`: a typing card's answer as spoken (the transcript). */
+        val spokenText: String? = null,
+        /** `spoken_reviewed`: the spoken answer went through the review step. */
+        val spokenReviewed: Boolean = false,
+        /** `example_key`: "Or say a sentence" — the English example picked on the question. */
+        val exampleKey: String? = null,
+        /** `practice_said`: the last "🎤 Say it" practice transcript ("You said" only). */
+        val practiceSaid: String? = null,
+        /** `take_transcript`: a read card's take — its transcript (the "You said" box is worked out from it again). */
+        val takeTranscript: String? = null,
     )
+
+    /** `RESUME_POINT_VERSION` */
+    const val VERSION = 2
+
+    /** `ResumeAnswerMode` */
+    const val MODE_TYPED = "typed"
+    const val MODE_SPOKEN = "spoken"
+    const val MODE_TAKE = "take"
+    const val MODE_NONE = "none"
+
+    /** `READ_CARD_TYPE` */
+    const val READ_CARD_TYPE = "hanzi_to_meaning"
+
+    /** `RestoredAnswer` */
+    data class Restored(
+        val answer: String = "",
+        val mode: String = MODE_NONE,
+        val spokenText: String? = null,
+        val spokenReviewed: Boolean = false,
+        val exampleKey: String? = null,
+        val practiceSaid: String? = null,
+        val takeTranscript: String? = null,
+    )
+
+    private fun text(v: String?): String? = v?.takeIf { it.isNotBlank() }
+
+    /**
+     * `restoredAnswer`: a read card never gets a typed answer (its take's transcript comes back as the "You said"
+     * box; an older point's answer on a read card is taken as it); a typing card's answer is spoken when the point
+     * says so; an older point can't say, so it stays typed.
+     */
+    fun restoredAnswer(point: Point?, cardType: String): Restored {
+        if (point == null) return Restored()
+        val answer = point.answer
+        if (cardType == READ_CARD_TYPE) {
+            val take = text(point.takeTranscript) ?: text(answer)
+            return Restored(mode = if (take != null) MODE_TAKE else MODE_NONE, takeTranscript = take?.trim())
+        }
+        val base = Restored(answer = answer, practiceSaid = text(point.practiceSaid), exampleKey = text(point.exampleKey))
+        if (answer.isBlank()) return base
+        val spoken = if (point.answerMode == MODE_SPOKEN) (text(point.spokenText) ?: answer).trim() else null
+        if (!spoken.isNullOrEmpty()) return base.copy(mode = MODE_SPOKEN, spokenText = spoken, spokenReviewed = point.spokenReviewed)
+        return base.copy(mode = MODE_TYPED)
+    }
+
+    /** `resumeAnswerFields`: the answer fields of a point being saved ([restoredAnswer] reads them back). */
+    fun withAnswerFields(
+        point: Point,
+        cardType: String,
+        spokenText: String?,
+        spokenReviewed: Boolean,
+        exampleKey: String?,
+        practiceSaid: String?,
+        takeTranscript: String?,
+    ): Point {
+        val base = point.copy(version = VERSION, answerMode = null, spokenText = null, spokenReviewed = false, exampleKey = null, practiceSaid = null, takeTranscript = null)
+        if (cardType == READ_CARD_TYPE) {
+            val take = text(takeTranscript) ?: return base
+            return base.copy(answerMode = MODE_TAKE, takeTranscript = take.trim())
+        }
+        val answer = point.answer.trim()
+        val spoken = text(spokenText)
+        var out = base
+        if (answer.isNotEmpty()) {
+            out = if (spoken != null && spoken.trim() == answer) out.copy(answerMode = MODE_SPOKEN, spokenText = spoken.trim(), spokenReviewed = spokenReviewed)
+            else out.copy(answerMode = MODE_TYPED)
+        }
+        return out.copy(exampleKey = text(exampleKey), practiceSaid = text(practiceSaid))
+    }
 
     /** `RESUME_MAX_ELAPSED_MS` */
     const val MAX_ELAPSED_MS = 3_600_000L

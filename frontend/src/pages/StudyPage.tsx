@@ -52,6 +52,7 @@ import { ensureAudioForNote, isPending, nextAskInMs, reportBrokenClip } from '..
 import { useNativeOutputHold } from '../hooks/useNativeOutputHold';
 import { FirstCardExplainer } from '../components/onboarding/FirstCardExplainer';
 import { useTranscription } from '../hooks/useTranscription';
+import { compareTranscription } from '@shared/recordings/transcript';
 import { useReadTakeCheck } from '../components/study/useReadTakeCheck';
 import { READ_TAKE_CHECKING } from '@shared/study/readTakeCheck';
 import { useSpokenAnswer } from '../hooks/useSpokenAnswer';
@@ -115,13 +116,14 @@ import { syncCustomLessons, prefetchCustomLessonMedia } from '../services/custom
 import { useStudySession } from '../hooks/useStudySession';
 import { getCardReviewEvents, LocalReviewEvent, LocalRecordingNote, db, removeNotesLocally } from '../db/database';
 import { readBonus, writeBonus } from '../utils/bonusNewCards';
-import { resumeElapsedMs, studyScope, todayStudyLine, type StudyResumePoint } from '@shared/study';
+import { READ_CARD_TYPE, resumeAnswerFields, resumeElapsedMs, restoredAnswer, studyScope, todayStudyLine, type StudyResumePoint } from '@shared/study';
 import {
   claimCelebration,
   clearResumePoint,
   resumeExtras,
   saveResumeExtras,
   saveResumePoint,
+  persistResumeTake,
   setCoachReturn,
   type ResumeMcState,
 } from '../services/studyResume';
@@ -467,17 +469,31 @@ export function StudyCard({
   // in the flashcard session only (never the homework pass / tutor-notes practice).
   const newChars = useNewCharacters(card.id, card.note.hanzi, inStudySession && !pass);
 
-  // What this card was left with (resume point + in-memory extras), read once at mount.
+  // What this card was left with (resume point + in-memory extras), read once at mount. The extras live in
+  // memory (in-app navigation); after a reload / a discarded tab only the point is left, and it says how the
+  // answer was given (shared/study/resume.ts `restoredAnswer`): a spoken answer comes back with its "You said",
+  // a read card's take with its "You said" box (the take itself from IndexedDB) — never as a typed answer.
   const [restored] = useState(() => {
     const point = resume && resume.card_id === card.id ? resume : null;
     const extras = point ? resumeExtras(card.id) : null;
+    const saved = restoredAnswer(point, card.card_type);
+    const memorySpoken = extras?.spoken && extras.spoken.text ? extras.spoken : null;
+    const spoken = memorySpoken
+      ?? (saved.spokenText ? { text: saved.spokenText, reviewed: saved.spokenReviewed, example: saved.exampleKey } : null);
+    // A read card's "You said": the in-memory one, else worked out again from the saved transcript.
+    const transcription = extras?.transcription
+      ?? (saved.takeTranscript ? compareTranscription(saved.takeTranscript, card.note.hanzi, card.note.pinyin) : null);
     return {
       point,
+      // The typing box (a read card never has a typed answer).
+      answer: saved.answer,
       recording: extras?.recording ?? null,
       mc: (extras?.mc ?? null) as (ResumeMcState<McOptionRow> & { showing?: boolean }) | null,
-      transcription: extras?.transcription ?? null,
-      spoken: extras?.spoken ?? null,
-      practiceSaid: extras?.practiceSaid ?? null,
+      transcription,
+      // The take's "You said" came back without the take (the recording couldn't be kept): shown all the same.
+      takeOnly: !extras?.recording && !!transcription && saved.mode === 'take',
+      spoken: spoken ? { ...spoken, example: spoken.example ?? saved.exampleKey } : (saved.exampleKey ? { text: '', reviewed: false, example: saved.exampleKey } : null),
+      practiceSaid: extras?.practiceSaid ?? saved.practiceSaid,
     };
   });
   // Set once the card is rated / removed, so leaving doesn't save it back as "to resume".
@@ -491,7 +507,7 @@ export function StudyCard({
   const pressRef = useRef<PressPoint | null>(null);
   const cardContentRef = useRef<HTMLDivElement>(null);
   const backScrollRef = useRef(0);
-  const [userAnswer, setUserAnswer] = useState(() => restored.point?.answer ?? '');
+  const [userAnswer, setUserAnswer] = useState(() => restored.answer);
   const [startTime] = useState(() => Date.now() - resumeElapsedMs(restored.point));
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -788,6 +804,11 @@ export function StudyCard({
 
   const { isRecording, audioBlob, audioLevel, error: recorderError, startRecording, stopRecording, cancelRecording, clearRecording, restoreRecording } =
     useAudioRecorder(restored.recording);
+  // A read card's "You said" back from a reload without its take (the recording couldn't be kept): shown until a
+  // new take starts. Everything that needs the take itself (play it, upload it) still looks at `audioBlob`.
+  const [takeOnly, setTakeOnly] = useState(restored.takeOnly);
+  useEffect(() => { if (takeOnly && (isRecording || audioBlob)) setTakeOnly(false); }, [takeOnly, isRecording, audioBlob]);
+  const hasTake = !!audioBlob || takeOnly;
   // Record again (answer side): the card turns to the question while the new take records, so
   // the word is read from the hanzi alone; a tap anywhere on the card (or Stop) stops it and
   // turns back to the answer, where the new take is transcribed. Back / Esc / Cancel drops the
@@ -800,30 +821,6 @@ export function StudyCard({
   // that never opened clears it, so nothing plays then.
   const replayAfterReRecordRef = useRef(false);
 
-  // Resume point (shared/study/resume.ts): the card on screen, revealed or not, its answer and
-  // time so far — saved as it changes and when leaving, so coming back to Study (from the coach,
-  // Home, a reload) shows this card again as it was. Cleared once it is rated.
-  const savePoint = useCallback(() => {
-    if (doneWithCardRef.current || !scope) return;
-    saveResumePoint({
-      day: getLocalDateString(),
-      scope,
-      card_id: card.id,
-      revealed: flipped,
-      answer: userAnswer,
-      elapsed_ms: Date.now() - startTime,
-      ...(roundOpen ? { round_open: true } : {}),
-      ...(gateKeys.length ? { sentences_right: gateKeys } : {}),
-      ...(feedbackOpen ? { feedback_open: true } : {}),
-      ...(gaveUp ? { gave_up: true } : {}),
-      ...(roundLog.length ? { round_log: roundLog } : {}),
-      ...(listenShown?.length ? { listen_shown: listenShown } : {}),
-    });
-  }, [scope, card.id, flipped, userAnswer, startTime, roundOpen, gateKeys, feedbackOpen, gaveUp, roundLog, listenShown]);
-  const savePointRef = useRef(savePoint);
-  savePointRef.current = savePoint;
-  useEffect(() => { savePoint(); }, [savePoint]);
-  useEffect(() => () => savePointRef.current(), []);
   // A clip that fails to load is reported, and the card asks for it again (docs/AUDIO.md).
   const [brokenTick, setBrokenTick] = useState(0);
   const { isPlaying, play: playAudio, stop: stopAudio } = useNoteAudio('note', {
@@ -846,7 +843,7 @@ export function StudyCard({
     error: transcriptionError,
     transcribe,
     retry: retryTranscription,
-  } = useTranscription(restored.recording ? restored.transcription : null, where);
+  } = useTranscription(restored.recording || restored.takeOnly ? restored.transcription : null, where);
   // A read card's take the device couldn't accept (✗) goes to Claude's read-aloud check when online
   // (shared/study/readTakeCheck.ts): ✓ Right / ≈ Close with its reason / ✗ with its tip, "Checking…" meanwhile.
   const readCheck = useReadTakeCheck({
@@ -891,7 +888,7 @@ export function StudyCard({
   // pinyin; 🔁 Retry · ✏️ Edit · ✓ Submit) unless Settings → "Skip the review" checks it at once.
   // `spokenText` = the answer as spoken — while the box still holds exactly it, the back checks it in
   // spoken mode (homophones count by sound).
-  const [spokenText, setSpokenText] = useState<string | null>(() => restored.spoken?.text ?? null);
+  const [spokenText, setSpokenText] = useState<string | null>(() => restored.spoken?.text || null);
   // The spoken answer went through the review step (study.spoken_answer_checked `reviewed`).
   const spokenReviewedRef = useRef(restored.spoken?.reviewed ?? false);
   const [micHint, setMicHint] = useState(false);
@@ -900,7 +897,7 @@ export function StudyCard({
   // Voice first (docs/STUDY_SESSION.md): a typing card's question opens on the big 🎤, no box and no
   // keyboard; ✏️ Type switches THIS card to the box (focused). A resumed card with an answer in the
   // box, or a transcript sent to the box by ✏️ Edit, shows the box.
-  const [typingMode, setTypingMode] = useState(() => !!restored.point?.answer?.trim());
+  const [typingMode, setTypingMode] = useState(() => !!restored.answer.trim());
   // ✏️ Edit on a "Say it again" review: the box on the question side.
   const [sayAgainDraft, setSayAgainDraft] = useState('');
   // "🎤 Say it" practice (answer side after 👁 Show answer with no attempt): what he said last, shown
@@ -960,6 +957,47 @@ export function StudyCard({
       practiceSaid,
     });
   }, [scope, card.id, audioBlob, shuffledMcOptions, mcSelections, mcAnswered, showMultipleChoice, transcriptionComparison, spokenText, practiceSaid, chosenExampleKey]);
+  // A read card's take outlives a reload too (IndexedDB; services/studyResume.ts) — its "You said" comes back
+  // from the resume point, the take itself from here (played, uploaded with the review).
+  useEffect(() => {
+    if (doneWithCardRef.current || !scope || card.card_type !== READ_CARD_TYPE) return;
+    if (audioBlob) persistResumeTake(card.id, audioBlob);
+  }, [scope, card.id, card.card_type, audioBlob]);
+  // Resume point (shared/study/resume.ts): the card on screen, revealed or not, its answer and
+  // time so far — saved as it changes and when leaving, so coming back to Study (from the coach,
+  // Home, a reload) shows this card again as it was. Cleared once it is rated.
+  const savePoint = useCallback(() => {
+    if (doneWithCardRef.current || !scope) return;
+    saveResumePoint({
+      day: getLocalDateString(),
+      scope,
+      card_id: card.id,
+      revealed: flipped,
+      answer: userAnswer,
+      elapsed_ms: Date.now() - startTime,
+      ...(roundOpen ? { round_open: true } : {}),
+      ...(gateKeys.length ? { sentences_right: gateKeys } : {}),
+      ...(feedbackOpen ? { feedback_open: true } : {}),
+      ...(gaveUp ? { gave_up: true } : {}),
+      ...(roundLog.length ? { round_log: roundLog } : {}),
+      ...(listenShown?.length ? { listen_shown: listenShown } : {}),
+      // How the answer was given + what its answer side shows (a spoken answer's / a take's "You said"), so a
+      // reload brings it back the same — never a spoken answer as a typed one (docs/STUDY_SESSION.md).
+      ...resumeAnswerFields({
+        cardType: card.card_type,
+        answer: userAnswer,
+        spokenText,
+        spokenReviewed: spokenReviewedRef.current,
+        exampleKey: chosenExampleKey,
+        practiceSaid,
+        takeTranscript: hasTake ? transcriptionComparison?.transcribedHanzi : null,
+      }),
+    });
+  }, [scope, card.id, card.card_type, flipped, userAnswer, startTime, roundOpen, gateKeys, feedbackOpen, gaveUp, roundLog, listenShown, spokenText, chosenExampleKey, practiceSaid, hasTake, transcriptionComparison]);
+  const savePointRef = useRef(savePoint);
+  savePointRef.current = savePoint;
+  useEffect(() => { savePoint(); }, [savePoint]);
+  useEffect(() => () => savePointRef.current(), []);
   // The transcript on review, with the device's pinyin under it (the app's one automatic pinyin).
   const spokenReviewPinyin = useMemo(
     () => (spoken.phase === 'review' || spoken.phase === 'editing' ? devicePinyinLine(spoken.finalText) : ''),
@@ -1199,7 +1237,7 @@ export function StudyCard({
   // A spoken answer, checked: which way it went (enums only — never the transcript).
   const answerWasSpoken = isTypingCard && !!spokenText && userAnswer.trim() === spokenText;
   // A card back from the coach was checked (and reported) before it left.
-  const spokenCheckTracked = useRef(!!restored.spoken && !!restored.point?.revealed);
+  const spokenCheckTracked = useRef(!!restored.spoken?.text && !!restored.point?.revealed);
   function trackSpokenCheck(answer: string, retry: boolean, practice = false) {
     const alts: string[] = card.note.alternatives ? (() => { try { return JSON.parse(card.note.alternatives!); } catch { return []; } })() : [];
     const verdict = checkSpokenAnswer(answer, card.note.hanzi, alts, card.note.pinyin);
@@ -1790,7 +1828,7 @@ export function StudyCard({
   };
 
   const renderTranscriptionResult = () => {
-    if (!isSpeakingCard || !audioBlob) return null;
+    if (!isSpeakingCard || !hasTake) return null;
 
     if (isTranscribing) return <YouSaidPending />;
 
@@ -1990,7 +2028,7 @@ export function StudyCard({
     if (!feedbackOpen) return null;
     if (isTypingCard && questionVerdict && sentenceCheck.checking) return 'checking' as const;
     if (isTypingCard) return questionVerdict ? hardModeQuestionResult({ answerVerdict: questionVerdict }) : null;
-    if (!audioBlob) return null;
+    if (!hasTake) return null;
     const take: HardModeTake = takeComparison && !isTranscribing && !readCheck.checking
       ? { status: 'done', isMatch: takeComparison.isMatch, containsExpected: takeComparison.containsExpected, tonesOff: !!takeComparison.tonesOff }
       : transcriptionOffline || transcriptionError ? { status: 'unknown' } : { status: 'checking' };
@@ -2051,6 +2089,7 @@ export function StudyCard({
     stopAudio();
     if (!isTypingCard) {
       clearRecording();
+      setTakeOnly(false);
       if (aiAvailable) startRecordingWithDelay();
       return;
     }
@@ -2103,15 +2142,18 @@ export function StudyCard({
       checkTypedAnswer(userAnswer.trim(), card.note.hanzi, card.note.alternatives ? JSON.parse(card.note.alternatives) : []),
       sentenceCheck.check?.verdict,
     ));
+  // The typed-answer diff ("✗ N extra characters · YOUR ANSWER") belongs to the typing cards only: a read card's
+  // answer is a take, shown as its "You said" box — never as a typed answer, whatever came back from a resume point.
+  const typedDiffAllowed = isTypingCard && card.card_type !== READ_CARD_TYPE;
   const renderBackMain = () => {
     return (
       <div className="text-center">
-        {isTypingCard && userAnswer && mcBackSlots ? (
+        {typedDiffAllowed && userAnswer && mcBackSlots ? (
           // Multiple-choice answer (possibly partial): row by row
           <div className="mb-3">
             <McAnswerDiff slots={mcBackSlots} onCharacterClick={handleCharacterClick} newChars={newChars} />
           </div>
-        ) : isTypingCard && userAnswer && !(spokenBack?.source === 'spoken') ? (
+        ) : typedDiffAllowed && userAnswer && !(spokenBack?.source === 'spoken') ? (
           // Show character-by-character diff for typed answers; a right one gets the "right" moment (wash, ✓, a small
           // burst, the feel — once: Hard mode's check of the question already celebrated it).
           <div className={`mb-3${typedAnswerRight ? ' right-moment-host result-surface result-surface--right study-back-right' : ''}`}>

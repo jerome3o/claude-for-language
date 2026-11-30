@@ -147,6 +147,25 @@ needs to end anything and there is no "End session?" confirm or recap:
   file, the undo, the queue — and `onReturn` rebuilds today's queue while keeping the card on
   screen; the point is also saved in SharedPreferences (`data/study/StudyDayStore.kt`) so a process
   death keeps the card, revealed state and answer.
+- **A spoken answer comes back spoken** (Nov 2026; Jerome said "它是一个内心强大的人" for 强大, saw "You said … ✓ Used
+  in a sentence", then after a reload the same card showed "✗ 8 extra characters · YOUR ANSWER …" — the typed
+  diff, because only the text had survived, not that it was SPOKEN). The point is **v2**
+  (`RESUME_POINT_VERSION`): `resumeAnswerFields` writes `answer_mode` (`typed` | `spoken` | `take`), a typing card's
+  `spoken_text` (+ `spoken_reviewed`, `example_key` = "Or say a sentence"'s pick, `practice_said`), and a read card's
+  `take_transcript`; `restoredAnswer(point, cardType)` reads them back. So after a reload (web: a discarded tab;
+  Lab: a process death) the card shows the same components — the spoken answer's "You said" row, ✓ Used in a
+  sentence and 🎤 Say it again; a read card's "You said" box recomputed from its transcript
+  (`compareTranscription` / `Transcription.compare`, the sentence check with it). The instant read and Claude's
+  take check are asked again (cached on the server); offline they simply don't show. The read card's take
+  itself survives too: web IndexedDB `study-resume` (`persistResumeTake`, put back into the extras by
+  `hydrateResumeTake` before the card mounts), Lab the take file in the cache (`take_path` on the stored point);
+  if it is gone, the "You said" still shows (no ▶ / upload). **Older points** (no `v`): a read card's `answer`
+  is taken as its take's transcript ("You said", verdict recomputed) — a read card never gets a typed answer
+  (`READ_CARD_TYPE`); a typing card's answer stays typed (an old point can't say). And in the render itself the
+  typed-answer diff is the typing cards' only (web `typedDiffAllowed`, Lab `typing`). Parity: `restoredAnswer` /
+  `resumeAnswerFields` vectors in `parity/fixtures/study.ts` (Lab `StudyResume.restoredAnswer` /
+  `withAnswerFields`). Tests: `shared/study/resume.test.ts`, `services/studyResume.test.ts`, e2e
+  `study-resume-spoken.spec.ts`.
 - The server's session endpoints (`POST /api/study/sessions`…) are unchanged; the web still creates
   one best-effort so older app versions keep working, but nothing reads them for time.
 
