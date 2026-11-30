@@ -26,7 +26,12 @@ object ListenContext {
         val fromCard: Boolean,
         /** A set row written around a look-alike ([SentenceFocus.isContrived]): listed last, never counted. */
         val contrived: Boolean = false,
-    )
+        /** The set row's focus (null for the card's own sentence) — one input of its level ([SentenceLevel]). */
+        val focus: String? = null,
+    ) {
+        /** Port of listenRowLevel. */
+        fun level(word: String?): String = SentenceLevel.of(hanzi, focus, word)
+    }
 
     enum class RowState(val wire: String) { READY("ready"), FETCH("fetch"), UNAVAILABLE("unavailable") }
 
@@ -57,6 +62,7 @@ object ListenContext {
                 Row(
                     s.id, s.id, s.hanzi, blankToNull(s.translation), s.audioUrl?.takeIf { it.isNotEmpty() },
                     fromCard = isCard(s), contrived = !isCard(s) && SentenceFocus.isContrived(s.focus),
+                    focus = if (isCard(s)) null else s.focus?.takeIf { it.isNotEmpty() },
                 )
             }
 
@@ -138,13 +144,34 @@ object ListenContext {
         return out
     }
 
-    /** Port of ListenPick. */
-    data class Pick(val rows: List<Row>, val fresh: Int, val heardBefore: Int, val unheardLeft: Int)
+    /** Port of ListenPick: the rows easy → hard with their [levels]; [simpleAvailable] = natural visible simple ones. */
+    data class Pick(
+        val rows: List<Row>,
+        val fresh: Int,
+        val heardBefore: Int,
+        val unheardLeft: Int,
+        val levels: List<String> = emptyList(),
+        val simpleAvailable: Int = 0,
+    )
+
+    /** LISTEN_CONTEXT_MIN_SIMPLE: every showing offers at least this many simple sentences (when the note has them). */
+    const val MIN_SIMPLE = 2
+    /** LISTEN_SIMPLE_TOPUP_COUNT: a top-up asked only because simple ones are short makes this many. */
+    const val SIMPLE_TOPUP_COUNT = 3
+
+    /** Port of listenRowsByLevel: easy → hard, each level in its own order (stable). */
+    fun byLevel(rows: List<Row>, word: String?): List<Row> = rows.withIndex()
+        .sortedWith(compareBy<IndexedValue<Row>> { SentenceLevel.rank(it.value.level(word)) }.thenBy { it.index })
+        .map { it.value }
+
+    /** Port of listenSimpleCount: natural (not contrived) simple sentences. */
+    fun simpleCount(rows: List<Row>, word: String?): Int = rows.count { !it.contrived && it.level(word) == SentenceLevel.SIMPLE }
 
     /**
      * Port of pickListenRows: the natural, visible sentences (contrived ones only when nothing else), never heard
-     * in context first, then fewest heard; simple before long; heard longest ago; a seeded tie-break; never the
-     * previous showing's exact set when there are more; shuffled with the showing's seed.
+     * in context first, then fewest heard; easier before harder; heard longest ago; a seeded tie-break; the best
+     * [MIN_SIMPLE] simple ones reserved; never the previous showing's exact set when there are more (without
+     * dropping below the reserved simple ones); listed easy → hard, shuffled with the showing's seed within a level.
      */
     fun pick(
         rows: List<Row>,
@@ -157,32 +184,77 @@ object ListenContext {
         val n = maxOf(0, count)
         fun statOf(r: Row) = stats[SentenceHistory.key(r.key)]
         fun heardCount(r: Row) = statOf(r)?.heard?.count ?: 0
+        fun isSimple(r: Row) = r.level(word) == SentenceLevel.SIMPLE
         val visible = rows.filter { statOf(it)?.hidden == null }
         val natural = visible.filter { !it.contrived }
         val candidates = natural.ifEmpty { visible }
-        data class Ranked(val row: Row, val heard: Int, val long: Int, val last: String, val tie: Long)
+        data class Ranked(val row: Row, val heard: Int, val level: Int, val last: String, val tie: Long)
         val ranked = candidates
-            .map { Ranked(it, heardCount(it), if (SentenceSimplicity.isSimple(it.hanzi, word)) 0 else 1, statOf(it)?.heard?.lastAt ?: "", hash("$seed|${it.key}")) }
-            .sortedWith(compareBy<Ranked> { it.heard }.thenBy { it.long }.thenBy { it.last }.thenBy { it.tie }.thenBy { it.row.key })
+            .map { Ranked(it, heardCount(it), SentenceLevel.rank(it.level(word)), statOf(it)?.heard?.lastAt ?: "", hash("$seed|${it.key}")) }
+            .sortedWith(compareBy<Ranked> { it.heard }.thenBy { it.level }.thenBy { it.last }.thenBy { it.tie }.thenBy { it.row.key })
             .map { it.row }
-        val chosen = ranked.take(n).toMutableList()
+        val simpleRanked = ranked.filter(::isSimple)
+        val need = minOf(MIN_SIMPLE, simpleRanked.size, n)
+        val reserved = simpleRanked.take(need).map { it.key }.toHashSet()
+        var open = n - need
+        val chosen = ArrayList<Row>()
+        for (row in ranked) {
+            if (row.key in reserved) chosen += row
+            else if (open > 0) {
+                chosen += row
+                open--
+            }
+        }
         val prev = previous.orEmpty()
         if (ranked.size > chosen.size && chosen.isNotEmpty() && prev.size == chosen.size && chosen.all { it.key in prev }) {
-            chosen[chosen.size - 1] = ranked[chosen.size]
+            val inChosen = chosen.map { it.key }.toHashSet()
+            val simpleChosen = chosen.count(::isSimple)
+            var swapped = false
+            for (next in ranked) {
+                if (swapped) break
+                if (next.key in inChosen) continue
+                for (i in chosen.indices.reversed()) {
+                    if (simpleChosen - (if (isSimple(chosen[i])) 1 else 0) + (if (isSimple(next)) 1 else 0) < need) continue
+                    chosen[i] = next
+                    swapped = true
+                    break
+                }
+            }
         }
-        val shown = shuffle(chosen, seed)
+        val shown = byLevel(shuffle(chosen, seed), word)
         val fresh = shown.count { heardCount(it) == 0 }
         val shownKeys = shown.map { it.key }.toHashSet()
         val unheardLeft = natural.count { heardCount(it) == 0 && it.key !in shownKeys }
-        return Pick(shown, fresh, shown.size - fresh, unheardLeft)
+        return Pick(shown, fresh, shown.size - fresh, unheardLeft, shown.map { it.level(word) }, natural.count(::isSimple))
     }
 
-    /** Port of listenTopUpWant: reason "fresh" + how many, or null when enough unheard sentences wait. */
-    fun topUpWant(unheardLeft: Int): SentenceHistory.MoreWanted? {
+    /** One ask for more sentences: [reason] "fresh", [count], [want] "simple" when simple ones are short too. */
+    data class TopUpWant(val reason: String, val count: Int, val want: String? = null)
+
+    /**
+     * Port of listenTopUpWant: reason "fresh" + how many (+ want "simple" when the note has fewer than [MIN_SIMPLE]
+     * simple ones), or null when enough unheard sentences wait.
+     */
+    fun topUpWant(unheardLeft: Int, simpleAvailable: Int? = null): TopUpWant? {
         if (unheardLeft >= FRESH_LOW) return null
         val count = minOf(SentenceHistory.TOPUP_MAX, maxOf(SentenceHistory.TOPUP_MIN, FRESH_BUFFER - maxOf(0, unheardLeft)))
-        return SentenceHistory.MoreWanted("fresh", unheardLeft, count)
+        return TopUpWant("fresh", count, if (needsSimple(simpleAvailable)) "simple" else null)
     }
+
+    /** Port of listenNeedsSimple (unknown = no). */
+    fun needsSimple(simpleAvailable: Int?): Boolean = simpleAvailable != null && simpleAvailable < MIN_SIMPLE
+
+    /** Port of listenTopUpPlan: the background listening top-up — how many and whether simple ones. */
+    data class TopUpPlan(val count: Int, val want: String? = null)
+
+    fun topUpPlan(natural: Int, simple: Int): TopUpPlan? {
+        val simpleShort = simple < MIN_SIMPLE
+        if (needsTopUp(natural)) return TopUpPlan(topUpCount(natural), if (simpleShort) "simple" else null)
+        return if (simpleShort) TopUpPlan(SIMPLE_TOPUP_COUNT, "simple") else null
+    }
+
+    /** Port of listenMoreWant: "+ More sentences" asks for simple ones while the note has fewer than [MIN_SIMPLE]. */
+    fun moreWant(rows: List<Row>, word: String?): String? = if (simpleCount(rows, word) < MIN_SIMPLE) "simple" else null
 
     /** Port of listenShownProps (analytics `study.listen_context_shown`). */
     fun shownProps(pick: Pick): Map<String, Any> = mapOf("shown" to pick.rows.size, "fresh" to pick.fresh, "heard_before" to pick.heardBefore)

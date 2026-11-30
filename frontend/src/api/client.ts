@@ -528,6 +528,8 @@ export interface GenerateSentenceSetOptions {
   customPrompt?: string;
   /** Append to the existing set instead of replacing it. */
   keepExisting?: boolean;
+  /** 'simple': short, easy, one-clause sentences ("Listen in context" while the note has fewer than two simple ones). */
+  want?: 'simple';
 }
 
 export async function fetchNoteSentences(noteId: string): Promise<NoteSentence[]> {
@@ -618,13 +620,14 @@ export async function prefetchSentenceSets(
 }
 
 /**
- * Listening cards: notes with fewer than five sentences get more ADDED in the
- * background (shared/study/listenContext.ts); the rows arrive with a later sync.
+ * Listening cards: notes with fewer than five sentences — or fewer than two simple ones — get more ADDED in
+ * the background (shared/study/listenContext.ts `listenTopUpPlan`; the server decides per note, once a day);
+ * the rows arrive with a later sync. `want: 'simple'` = these notes are short of simple sentences.
  */
-export async function topUpSentenceSetsApi(noteIds: string[]): Promise<{ queued: number; note_ids: string[] }> {
+export async function topUpSentenceSetsApi(noteIds: string[], opts: { want?: 'simple' } = {}): Promise<{ queued: number; note_ids: string[] }> {
   return fetchJSON<{ queued: number; note_ids: string[] }>('/sentences/top-up', {
     method: 'POST',
-    body: JSON.stringify({ note_ids: noteIds }),
+    body: JSON.stringify({ note_ids: noteIds, ...(opts.want ? { want: opts.want } : {}) }),
   });
 }
 

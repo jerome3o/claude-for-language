@@ -517,7 +517,7 @@ export const ANALYTICS_EVENTS = {
   // ── server (written by the worker) ─────────────────────────────────────
   'server.sentence_practice_events': e('server', 'Example-sentence practice events stored (🎤 attempts, hide / show again; docs/STUDY_SESSION.md "Sentence practice history").', ['count'], { server: true }),
   'server.audio_lesson_feedback': e('server', 'Audio-lesson feedback events stored ("Too hard", back / next a section; docs/AUDIO_LESSONS.md "Feedback while listening").', ['count'], { server: true }),
-  'server.sentence_topup': e('server', 'A sentence top-up job added example sentences to a word\'s set: reason (fresh | few | known | listen), added = sentences stored, structured = how many use one of the learner\'s lesson structures.', ['reason', 'added', 'structured'], { server: true }),
+  'server.sentence_topup': e('server', 'A sentence top-up job added example sentences to a word\'s set: reason (fresh | few | known | listen), added = sentences stored, structured = how many use one of the learner\'s lesson structures, want = simple when it asked for simple ones (Listen in context short of them).', ['reason', 'added', 'structured', 'want'], { server: true }),
   'server.content_created': e('server', 'A deck / notes / lesson / reader was created through the API.', ['kind', 'count', 'via'], { server: true }),
   'server.audio_lesson_built': e('server', 'An audio lesson finished rendering.', ['format', 'minutes', 'clips'], { server: true }),
   'server.podcast_transcribed': e('server', 'A podcast episode finished transcribing, or failed (docs/PODCASTS.md; stage = where it failed).', ['ok', 'stage', 'minutes', 'segments'], { server: true }),

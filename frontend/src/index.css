@@ -1964,6 +1964,16 @@ button.queue-counts:active {
   white-space: nowrap;
 }
 
+/* An open row's level (Simple · Medium · Complex, shared/study/sentenceLevel.ts) — the listening card's pill. */
+.sentence-set-level {
+  background-color: transparent;
+  border: 1px solid var(--color-border);
+}
+
+.sentence-set-level--simple {
+  border-color: color-mix(in srgb, var(--result-right) 40%, var(--color-border));
+}
+
 /* The card sentence's English while it is fetched / can't be */
 .sentence-set-translation.is-pending {
   font-style: italic;

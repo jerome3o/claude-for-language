@@ -126,8 +126,8 @@ class CardTools(private val app: LabApp) {
     }
 
     /** `generateAndStoreSentenceSet`. */
-    suspend fun generateSet(noteId: String, count: Int? = 6, customPrompt: String? = null, keepExisting: Boolean = false): List<SentenceEntity> =
-        storeSet(noteId, api.generateSentenceSet(noteId, GenerateSentencesBody(count, customPrompt, if (keepExisting) true else null)))
+    suspend fun generateSet(noteId: String, count: Int? = 6, customPrompt: String? = null, keepExisting: Boolean = false, want: String? = null): List<SentenceEntity> =
+        storeSet(noteId, api.generateSentenceSet(noteId, GenerateSentencesBody(count, customPrompt, if (keepExisting) true else null, want)))
 
     /** No set cached (the card's own row isn't one) but online: the set may exist server-side and not have synced down yet. */
     suspend fun fetchSetIfMissing(noteId: String): List<SentenceEntity>? {
@@ -178,8 +178,10 @@ class CardTools(private val app: LabApp) {
 
     /**
      * Web `topUpListeningSentences` ("Listen in context", core ListenContext): of these notes, the
-     * ones with fewer than five sentences on the device (card sentence + set) are sent to
-     * `POST /api/sentences/top-up`, which queues more — added after the set, never replacing it.
+     * ones with fewer than five sentences on the device (card sentence + set) — or fewer than two simple ones
+     * (core [dev.jeromeswannack.chineselearning.lab.core.ListenContext.topUpPlan]) — are sent to
+     * `POST /api/sentences/top-up`, which queues more (simple ones when simple ones are short; the server counts
+     * again, once a day per note) — added after the set, never replacing it.
      * Online only, once per note per run; the rows come down with a later sentence sync.
      */
     suspend fun topUpListening(noteIds: List<String>): Int {
@@ -190,8 +192,9 @@ class CardTools(private val app: LabApp) {
                 val rows = dev.jeromeswannack.chineselearning.lab.core.ListenContext.rows(
                     noteSentenceRows(note, repo.dao.sentencesFor(id)).map { dev.jeromeswannack.chineselearning.lab.core.ListenContext.Sentence(it.id, it.hanzi, it.translation, it.audioUrl, it.position, it.focus, it.isCard) },
                 )
-                // Natural sentences only: a contrived row (core SentenceFocus) never makes "enough".
-                dev.jeromeswannack.chineselearning.lab.core.ListenContext.needsTopUp(dev.jeromeswannack.chineselearning.lab.core.ListenContext.naturalCount(rows))
+                // Natural sentences only: a contrived row (core SentenceFocus) never makes "enough"; nor do too few simple ones.
+                val lc = dev.jeromeswannack.chineselearning.lab.core.ListenContext
+                lc.topUpPlan(lc.naturalCount(rows), lc.simpleCount(rows, note.hanzi)) != null
             }
         }
         if (ask.isEmpty()) return 0

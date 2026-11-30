@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
-import { generateSentenceSet, keepSimpleSentences, SENTENCE_SET_SYSTEM_PROMPT } from '../sentence-set';
+import { buildUserPrompt, generateSentenceSet, keepSimpleSentences, simpleSentencePrompt, SENTENCE_SET_SYSTEM_PROMPT } from '../sentence-set';
 import { simpleSentenceProblems } from '@shared/study/sentenceSimplicity';
 
 const structures = [{
@@ -77,5 +77,25 @@ describe('simple sentences, known words and the learner\'s structures', () => {
     expect(await generateSentenceSet('k', input, 6, { fake: true })).toEqual(first);
     const more = await generateSentenceSet('k', { ...input, existing: first.map((s) => s.hanzi) }, 4, { fake: true });
     expect(more.map((s) => s.hanzi)).toEqual(['银行在这儿。', '你的银行呢？', '今天没有银行。', '她也说银行。']);
+  });
+});
+
+describe('want: simple — "Listen in context" short of simple sentences', () => {
+  it('the user message asks for easy, one-clause sentences within the Simple level only when asked', () => {
+    const asked = buildUserPrompt({ ...input, want: 'simple' }, 3);
+    expect(asked).toContain(simpleSentencePrompt('银行'));
+    expect(simpleSentencePrompt('银行')).toMatch(/one clause, no comma, about 5–10 Chinese characters — never more than 10/);
+    expect(simpleSentencePrompt('银行')).toMatch(/HSK 1–2/);
+    expect(simpleSentencePrompt('银行')).toMatch(/English translation/);
+    // A long word (a sentence card) gets its room, like the level itself.
+    expect(simpleSentencePrompt('一石二鸟的办法我们都喜欢')).toMatch(/never more than 17/);
+    expect(buildUserPrompt(input, 3)).not.toContain('EASY SENTENCES WANTED');
+  });
+
+  it('the hint reaches the model through generateSentenceSet', async () => {
+    const { client, calls } = fake([reply({ sentences: [{ hanzi: '我去银行。', pinyin: 'wǒ qù yínháng', translation: 'I go to the bank.', focus: 'core' }] })]);
+    const out = await generateSentenceSet('key', { ...input, want: 'simple' }, 3, { client, sleep: noSleep });
+    expect(out.map((s) => s.hanzi)).toEqual(['我去银行。']);
+    expect(JSON.stringify(calls[0].messages)).toContain('EASY SENTENCES WANTED');
   });
 });

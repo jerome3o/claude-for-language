@@ -111,18 +111,22 @@ data class SentenceRow(
      * around a look-alike / homophone) is listed last and never a Sentence round exercise.
      */
     val focus: String? = null,
+    /** The row's level label — Simple · Medium · Complex (core [dev.jeromeswannack.chineselearning.lab.core.SentenceLevel]), shown once open. */
+    val level: String? = null,
 )
 
 /** This row as the Sentence round sees it (core [SentenceRound.Sentence], its focus included). */
 fun SentenceRow.toRoundSentence(audio: Boolean = false): dev.jeromeswannack.chineselearning.lab.core.SentenceRound.Sentence =
     dev.jeromeswannack.chineselearning.lab.core.SentenceRound.Sentence(key, hanzi, translation, audio, focus)
 
-/** SentenceSet.tsx `FOCUS_LABELS`. */
+/**
+ * SentenceSet.tsx `FOCUS_LABELS`. How hard a sentence is is no longer a focus ("complex" was the generator's tag):
+ * every open row shows its level instead ([SentenceRow.level], core SentenceLevel — the listening card's pill).
+ */
 private val FOCUS_LABELS = mapOf(
     "shared_character" to "Shared character",
     "contrast" to "Contrast",
     "collocation" to "Collocation",
-    "complex" to "Complex",
 )
 
 fun sentenceRows(view: CardView): List<SentenceRow> = sentenceRows(view.note, view.sentences)
@@ -155,12 +159,13 @@ fun sentenceRows(note: dev.jeromeswannack.chineselearning.lab.data.NoteEntity, s
         // automatic pinyin), so it reveals hanzi → pinyin → English like every other row.
         val pinyin = s.pinyin?.takeIf { it.isNotBlank() } ?: devicePinyinLine(s.hanzi).takeIf { it.isNotEmpty() }
         val translation = s.translation?.takeIf { it.isNotBlank() }
+        val level = dev.jeromeswannack.chineselearning.lab.core.SentenceLevel.label(s.hanzi, if (s.isCard) null else s.focus, note.hanzi)
         if (s.isCard) {
-            SentenceRow(s.id, s.id, s.hanzi, pinyin, translation, s.audioUrl, "From the card", fromCard = true, fetchTranslation = translation == null)
+            SentenceRow(s.id, s.id, s.hanzi, pinyin, translation, s.audioUrl, "From the card", fromCard = true, fetchTranslation = translation == null, level = level)
         } else {
             SentenceRow(
-                s.id, s.id, s.hanzi, pinyin, translation, s.audioUrl, s.focus?.let { FOCUS_LABELS[it] ?: it.takeIf { f -> f != "core" }?.replace('_', ' ') }, s.focusNote,
-                fetchTranslation = translation == null, focus = s.focus,
+                s.id, s.id, s.hanzi, pinyin, translation, s.audioUrl, s.focus?.let { FOCUS_LABELS[it] ?: it.takeIf { f -> f != "core" && f != "complex" }?.replace('_', ' ') }, s.focusNote,
+                fetchTranslation = translation == null, focus = s.focus, level = level,
             )
         }
     }
@@ -228,8 +233,11 @@ data class Chunk(val hanzi: String, val pinyin: String, val english: String, val
 
 /** The sentence list's network side (all online; the list itself is offline). */
 class SentenceActions(
-    /** `generateAndStoreSentenceSet` for the current note; the card shows the new set. */
-    val generate: suspend (count: Int, keepExisting: Boolean, customPrompt: String?) -> Unit = { _, _, _ -> },
+    /**
+     * `generateAndStoreSentenceSet` for the current note; the card shows the new set. [want] "simple" = short, easy
+     * sentences ("+ More sentences" on a listening card short of simple ones, core ListenContext.moreWant).
+     */
+    val generate: suspend (count: Int, keepExisting: Boolean, customPrompt: String?, want: String?) -> Unit = { _, _, _, _ -> },
     val clear: suspend () -> Unit = {},
     /**
      * ▶ on a set row with no clip yet: the clip's key when it is there, [SentenceAudioWait.COMING]
@@ -381,7 +389,7 @@ fun SentenceList(
         generating = true
         error = null
         scope.launch {
-            try { s.generate(count, keep, customPrompt) } catch (e: Exception) { error = "Could not generate sentences. Try again in a moment." } finally { generating = false }
+            try { s.generate(count, keep, customPrompt, null) } catch (e: Exception) { error = "Could not generate sentences. Try again in a moment." } finally { generating = false }
         }
     }
 
@@ -651,7 +659,7 @@ fun SentenceRowView(
                     )
                 }
                 if (audioNote != null) Text(audioNote, style = MaterialTheme.typography.labelSmall, color = Lab.colors.accent, modifier = Modifier.padding(top = 2.dp).testTag(SENTENCE_AUDIO_COMING_TAG))
-                val focusLine = listOfNotNull(row.badge?.takeIf { !row.fromCard }, row.focusNote)
+                val focusLine = listOfNotNull(row.level, row.badge?.takeIf { !row.fromCard }, row.focusNote)
                 if (open && focusLine.isNotEmpty()) {
                     Spacer(Modifier.height(2.dp))
                     Text(focusLine.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)

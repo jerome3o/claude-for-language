@@ -2080,6 +2080,36 @@ sentence as a clue to the word … Variety and amount is key."*
   ，；; or a mid-sentence 。！？) drops NEW sentences over it (the call is retried when none is left; the
   learner's own "custom prompt" wins over it). Stored sentences are never deleted; "Listen in context" just
   prefers the simple ones.
+- **Always some simple ones, easy → hard** (Jerome, Nov 2026: *"I kind of want to pull through the complexity
+  rating of them … always have one or two simple sentences to listen to so that I can have an easier time.
+  Because sometimes it's too hard. And I don't know if I'm learning a bad habit of just listening for
+  keywords."*):
+  - **One level per sentence, derived** (`sentenceLevel`, `shared/study/sentenceLevel.ts`; Lab core
+    `SentenceLevel.kt`, parity-tested in `parity/fixtures/listen-context.ts`) from what every stored row already
+    has — no column, every existing sentence gets one: **Complex** = not simple by the generator's yardstick
+    (over 16 Han characters / the word + 8, or more than one clause break); **Simple** = one clause (no ，；/
+    inner 。！？), at most **10** Han characters (or the word's own + 5, for a long word / a sentence card) and not
+    tagged `complex` by the generator; **Medium** = in between (11–16 characters, 因为…，所以…, or tagged `complex`).
+    The position in the set is deliberately not an input: top-ups append (often easy) sentences after the set.
+  - **The pill**: every row on the question carries a small muted pill — Simple · Medium · Complex (Simple with a
+    faint green edge) — that says nothing about the content. The answer side's open rows show the same level
+    (the old "Complex" focus badge is gone; Collocation / Contrast / Shared character / "From the card" stay).
+  - **Two simple ones every showing**: `pickListenRows` reserves the best-ranked **two** simple sentences (one when
+    the note has one) — so they are the freshest simple ones and change across showings like the rest — and fills
+    the other slots by rank as before; "never the same set twice" swaps without dropping below them.
+  - **Easy → hard**: the showing lists simple, then medium, then complex, the seeded shuffle applied only WITHIN a
+    level (positions still give nothing away); rows "+ More sentences" adds are ordered the same way among
+    themselves.
+  - **Simple top-ups**: a note with fewer than two natural simple sentences asks for simple ones — a showing short
+    of fresh ones sends its usual `reason: 'fresh'` ask with `want: 'simple'`; otherwise the once-a-day listening
+    top-up (`POST /api/sentences/top-up` without a reason — web `topUpListeningSentences`, Lab
+    `CardTools.topUpListening`) now asks for notes with fewer than five natural sentences OR fewer than two simple
+    ones (`listenTopUpPlan`; the server counts again on its rows, `getNoteSentenceTexts` + `listenTopUpCounts`, and
+    the job once more before writing). A `want: 'simple'` job (`SentenceSetMessage.want`) adds `simpleSentencePrompt`
+    to the generator's user message: one clause, no comma, about 5–10 characters (never over the Simple limit),
+    HSK 1–2 everyday words besides the word, with English, tagged core (3 sentences when asked only for simple ones).
+    **+ More sentences** passes `want: 'simple'` to the generate route while the note has fewer than two simple
+    ones (`listenMoreWant`). Older apps send no `want` and get what they got.
 - **Sentences that use his structures** (*"look at what sentence structures I should ostensibly know based
   on my lessons, cache those somewhere, and say 'use these sentence structures'"*): the grammar structures
   of the mini lessons he has DONE — their notes' `patterns`, else the free-text structures parsed into the

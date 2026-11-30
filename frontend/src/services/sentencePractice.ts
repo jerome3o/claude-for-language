@@ -173,7 +173,8 @@ export async function syncSentencePractice(): Promise<void> {
 // --- "✨ New sentences coming for this word" ---------------------------------------------------
 
 const TOPUP_KEY = 'sentence-round-topups-v2';
-type TopUpWant = { reason: MoreSentencesReason; count: number };
+/** `want: 'simple'` — "Listen in context" is short of simple sentences too (shared/study/listenContext.ts). */
+type TopUpWant = { reason: MoreSentencesReason; count: number; want?: 'simple' };
 /** asked = when each word last asked (ISO); pending = asks made offline / that failed, sent with the next sync. */
 interface TopUpState { asked: Record<string, string>; pending: Record<string, TopUpWant> }
 
@@ -202,8 +203,8 @@ function askedRecently(s: TopUpState, noteId: string, now = Date.now()): boolean
   return !!at && now - Date.parse(at) < SENTENCE_TOPUP_RETRY_MS;
 }
 
-async function postTopUp(noteIds: string[], reason: MoreSentencesReason, counts: Record<string, number>): Promise<void> {
-  await call('/sentences/top-up', { method: 'POST', body: JSON.stringify({ note_ids: noteIds, reason, counts }) });
+async function postTopUp(noteIds: string[], reason: MoreSentencesReason, counts: Record<string, number>, want?: 'simple'): Promise<void> {
+  await call('/sentences/top-up', { method: 'POST', body: JSON.stringify({ note_ids: noteIds, reason, counts, ...(want ? { want } : {}) }) });
 }
 
 /**
@@ -236,7 +237,7 @@ export function requestMoreSentences(noteId: string, want: TopUpWant): void {
     s.asked[noteId] = new Date().toISOString();
     writeTopUps(s);
     track('study.sentence_topup_requested', { why: want.reason, count: want.count, queued: true });
-    postTopUp([noteId], want.reason, { [noteId]: want.count })
+    postTopUp([noteId], want.reason, { [noteId]: want.count }, want.want)
       .then(() => pullNewSentencesSoon([noteId]))
       .catch(() => {
         const again = readTopUps();
@@ -255,11 +256,11 @@ async function flushPendingTopUps(): Promise<void> {
   const entries = Object.entries(s.pending);
   if (!entries.length) return;
   const now = new Date().toISOString();
-  for (const reason of ['few', 'fresh'] as const) {
-    const batch = entries.filter(([, w]) => w?.reason === reason).slice(0, 50);
+  for (const [reason, want] of [['few', undefined], ['fresh', undefined], ['few', 'simple'], ['fresh', 'simple']] as const) {
+    const batch = entries.filter(([, w]) => w?.reason === reason && (w.want === 'simple' ? 'simple' : undefined) === want).slice(0, 50);
     if (!batch.length) continue;
     try {
-      await postTopUp(batch.map(([id]) => id), reason, Object.fromEntries(batch.map(([id, w]) => [id, w.count])));
+      await postTopUp(batch.map(([id]) => id), reason, Object.fromEntries(batch.map(([id, w]) => [id, w.count])), want);
       for (const [id] of batch) {
         delete s.pending[id];
         s.asked[id] = now;

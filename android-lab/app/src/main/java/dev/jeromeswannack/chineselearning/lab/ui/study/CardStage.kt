@@ -353,8 +353,10 @@ fun CardStage(
         freezeListenPick(currentView, listen, stats, shownStore.last(labApp, note.id).map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, note.id) }) { pick ->
             if (pick.rows.isNotEmpty()) shownStore.remember(labApp, note.id, pick.rows.map { it.key })
             dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.listen_context_shown", ListenContext.shownProps(pick))
-            val want = ListenContext.topUpWant(pick.unheardLeft)
-            if (want != null && labApp != null) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.requestMore(labApp, note.id, want.reason, want.count)
+            // Short of fresh ones: the round's top-up (simple ones too when simple ones are short). Short of simple ones
+            // only: the once-a-day listening top-up StudyViewModel asks for every listening card (CardTools.topUpListening).
+            val want = ListenContext.topUpWant(pick.unheardLeft, pick.simpleAvailable)
+            if (want != null && labApp != null) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.requestMore(labApp, note.id, want.reason, want.count, want.want)
         }
     }
     val sentencesByEar by StudyPrefs.get(appCtx).sentencesByEar.collectAsState()

@@ -15,7 +15,7 @@ import {
 import { SentenceBriefExplanation } from '../types';
 import { preCacheAudio } from './audioCache';
 import { isEffectivelyOffline } from './offlineMode';
-import { listenContextRows, listenNaturalCount, needsSentenceTopUp } from '@shared/study/listenContext';
+import { listenContextRows, listenNaturalCount, listenSimpleCount, listenTopUpPlan } from '@shared/study/listenContext';
 import { withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
 import { isContrivedSentence } from '@shared/study/sentenceFocus';
 
@@ -333,24 +333,26 @@ export async function countListenSentences(noteId: string, note: NoteCardSentenc
 
 /**
  * Listening cards ("Listen in context", shared/study/listenContext.ts): of these notes, the
- * ones with fewer than five sentences on the device are sent to `POST /api/sentences/top-up`,
- * which queues more (added after the set, never replacing it). Fire-and-forget: online only,
- * once per note per session; the new rows come down with a later sentence sync.
+ * ones with fewer than five sentences on the device — or fewer than two SIMPLE ones (`listenTopUpPlan`) —
+ * are sent to `POST /api/sentences/top-up`, which queues more (added after the set, never replacing it;
+ * simple ones when simple ones are short — the server counts again, once a day per note). Fire-and-forget:
+ * online only, once per note per session; the new rows come down with a later sentence sync.
  */
-export async function topUpListeningSentences(noteIds: string[]): Promise<number> {
+export async function topUpListeningSentences(noteIds: string[], opts: { want?: 'simple' } = {}): Promise<number> {
   if (!navigator.onLine || isEffectivelyOffline() || noteIds.length === 0) return 0;
   const ask: string[] = [];
   for (const noteId of noteIds) {
     if (topUpAsked.has(noteId)) continue;
     const note = await db.notes.get(noteId);
     if (!note) continue;
-    if (!needsSentenceTopUp(await countListenSentences(noteId, note))) continue;
+    const rows = listenContextRows(await getNoteSentenceRows(noteId, note));
+    if (!listenTopUpPlan({ natural: listenNaturalCount(rows), simple: listenSimpleCount(rows, note.hanzi) })) continue;
     ask.push(noteId);
   }
   if (ask.length === 0) return 0;
   ask.forEach((id) => topUpAsked.add(id));
   try {
-    const result = await topUpSentenceSetsApi(ask.slice(0, 50));
+    const result = await topUpSentenceSetsApi(ask.slice(0, 50), opts);
     return result.queued;
   } catch (err) {
     ask.forEach((id) => topUpAsked.delete(id));

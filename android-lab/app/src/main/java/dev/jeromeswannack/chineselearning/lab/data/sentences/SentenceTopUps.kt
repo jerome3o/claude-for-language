@@ -10,11 +10,11 @@ import kotlinx.coroutines.CancellationException
  * "Fresh sentences first"): a word asks at most once per [SentenceHistory.TOPUP_RETRY_MS] (one top-up in flight —
  * the round re-checks after every take, so this guard is what dedupes), offline (or a failed ask) waits as
  * PENDING for the next sync. Kept in [prefs]: `asked:<note>` = epoch ms of the last ask, `pending:<note>` =
- * "<reason>:<count>". Pure bookkeeping — the posting is the caller's ([SentencePracticeStore]).
+ * "<reason>:<count>" or "<reason>:<count>:simple" (want simple ones, core ListenContext.topUpWant). Pure bookkeeping — the posting is the caller's ([SentencePracticeStore]).
  */
 class SentenceTopUps(private val prefs: SharedPreferences, private val now: () -> Long = System::currentTimeMillis) {
-    /** One ask: [reason] "few" | "fresh", [count] sentences to make. */
-    data class Want(val reason: String, val count: Int)
+    /** One ask: [reason] "few" | "fresh", [count] sentences to make, [want] "simple" for short, easy ones. */
+    data class Want(val reason: String, val count: Int, val want: String? = null)
 
     enum class Decision {
         /** Asked within the last ten minutes, or already waiting for a connection. */
@@ -62,15 +62,15 @@ class SentenceTopUps(private val prefs: SharedPreferences, private val now: () -
      * sent ones are marked asked. An entry of another shape is dropped (the round asks again when it opens).
      * Returns the notes sent.
      */
-    suspend fun flush(post: suspend (noteIds: List<String>, reason: String, counts: Map<String, Int>) -> Unit): List<String> {
+    suspend fun flush(post: suspend (noteIds: List<String>, reason: String, counts: Map<String, Int>, want: String?) -> Unit): List<String> {
         val entries = prefs.all.entries.filter { it.key.startsWith(PENDING) }.map { it.key.removePrefix(PENDING) to parse(it.value as? String) }
         if (entries.isEmpty()) return emptyList()
         val sent = ArrayList<String>()
-        for (reason in REASONS) {
-            val batch = entries.filter { it.second?.reason == reason }.take(BATCH)
+        for (want in listOf(null, SIMPLE)) for (reason in REASONS) {
+            val batch = entries.filter { it.second?.reason == reason && it.second?.want == want }.take(BATCH)
             if (batch.isEmpty()) continue
             try {
-                post(batch.map { it.first }, reason, batch.associate { (id, w) -> id to w!!.count })
+                post(batch.map { it.first }, reason, batch.associate { (id, w) -> id to w!!.count }, want)
                 val at = now()
                 synchronized(this) {
                     val edit = prefs.edit()
@@ -101,12 +101,14 @@ class SentenceTopUps(private val prefs: SharedPreferences, private val now: () -
         private const val PENDING = "pending:"
         private const val BATCH = 50
         private val REASONS = listOf("few", "fresh")
+        private const val SIMPLE = "simple"
 
-        private fun format(w: Want) = "${w.reason}:${w.count}"
+        private fun format(w: Want) = "${w.reason}:${w.count}" + if (w.want == SIMPLE) ":$SIMPLE" else ""
         private fun parse(v: String?): Want? {
-            val (reason, count) = v?.split(':')?.takeIf { it.size == 2 } ?: return null
+            val parts = v?.split(':')?.takeIf { it.size == 2 || (it.size == 3 && it[2] == SIMPLE) } ?: return null
+            val reason = parts[0]
             if (reason !in REASONS) return null
-            return Want(reason, count.toIntOrNull() ?: return null)
+            return Want(reason, parts[1].toIntOrNull() ?: return null, parts.getOrNull(2))
         }
     }
 }

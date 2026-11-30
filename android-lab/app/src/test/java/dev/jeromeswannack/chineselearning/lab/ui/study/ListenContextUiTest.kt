@@ -62,7 +62,7 @@ class ListenContextUiTest : LabScreenshotTest() {
         onPlay = { key, text -> played += key to text },
         onPlayWord = { wordPlays++ },
         onListenContext = { n, prompt, anyway -> listenStats = Triple(n, prompt, anyway) },
-        sentences = SentenceActions(generate = { count, keep, _ -> generated = count to keep }),
+        sentences = SentenceActions(generate = { count, keep, _, _ -> generated = count to keep }),
     )
 
     private fun screen(online: Boolean = true, cached: Set<String> = emptySet(), autoplay: Boolean = false, dark: Boolean = false) {

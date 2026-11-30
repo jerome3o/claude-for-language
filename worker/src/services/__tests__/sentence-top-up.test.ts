@@ -7,7 +7,8 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
-import { appendNoteSentences, getNotesForRoundTopUp, getNotesForSentenceTopUp } from '../../db/queries';
+import { appendNoteSentences, getNoteSentenceTexts, getNotesForRoundTopUp, getNotesForSentenceTopUp } from '../../db/queries';
+import { listenTopUpCounts, listenTopUpPlan } from '@shared/study/listenContext';
 import { syncCardSentences } from '../../db/card-sentence';
 
 let db: SqliteD1;
@@ -96,5 +97,30 @@ describe('appendNoteSentences', () => {
     const stamps = new Set(rows.map((r) => r.updated_at));
     expect(stamps.size).toBe(1);
     expect([...stamps][0]).not.toBe('2026-01-01T00:00:00Z');
+  });
+});
+
+describe('simple sentences in the listening top-up (getNoteSentenceTexts + listenTopUpPlan)', () => {
+  it('a note with enough sentences but fewer than two simple ones gets three simple ones; others as before', async () => {
+    const hard = ['你知道附近哪里有银行吗？', '因为下雨，所以我没去银行。', '我每天下班以后都去银行取钱。', '我们公司附近新开的那家银行周末也营业吗？'];
+    await addNote('hard', 'u1', '我去银行。', hard); // 5 natural, 1 simple (the card's own)
+    await addNote('easy', 'u1', '我去银行。', ['这是银行。', ...hard]); // 6 natural, 2 simple
+    await addNote('few', 'u1', null, ['我去银行。', '这是银行。']); // 2 natural, 2 simple
+    await addNote('few-hard', 'u1', null, hard.slice(0, 2)); // 2 natural, 0 simple
+    const ids = ['hard', 'easy', 'few', 'few-hard'];
+    const eligible = await getNotesForSentenceTopUp(db, 'u1', ids, Number.POSITIVE_INFINITY);
+    expect(eligible.map((n) => n.id).sort()).toEqual([...ids].sort());
+    const texts = await getNoteSentenceTexts(db, ids);
+    expect(texts.get('hard')?.word).toBe('银行');
+    const plans = Object.fromEntries(ids.map((id) => {
+      const t = texts.get(id)!;
+      return [id, listenTopUpPlan(listenTopUpCounts(t.rows, t.word))];
+    }));
+    expect(plans).toEqual({
+      hard: { count: 3, want: 'simple' },
+      easy: null,
+      few: { count: 3 },
+      'few-hard': { count: 3, want: 'simple' },
+    });
   });
 });

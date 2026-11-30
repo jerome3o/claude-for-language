@@ -190,6 +190,11 @@ export interface SentenceSetMessage {
   round?: boolean;
   /** For a round 'top_up': why it was asked (`server.sentence_topup`); "Listen in context" asks 'fresh' too. */
   reason?: 'fresh' | 'few' | 'known';
+  /**
+   * For 'top_up': 'simple' = write short, easy, one-clause sentences (the note has fewer than two simple ones,
+   * shared/study/listenContext.ts `listenTopUpPlan`; sentence-set.ts `want`). Absent = as before.
+   */
+  want?: 'simple';
   /** For 'sentence_audio': the note_sentences row to regenerate. */
   sentenceId?: string;
   /** For 'clue_audio': replace existing audio rather than only filling a gap. */
