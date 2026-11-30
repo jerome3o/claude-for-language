@@ -15,6 +15,10 @@ export { default as Anthropic } from '@anthropic-ai/sdk';
 export { SENTENCE_COACH_SYSTEM_PROMPT, COACH_TOOL, normalizeCoachResult, coachSentence } from '../../../worker/src/services/sentence-coach';
 export { structuredCall } from '../../../worker/src/services/structured-call';
 export { SONNET_MODEL } from '../../../worker/src/services/models';
-export { rubricQuestions, readJevSignals } from '../../../worker/src/services/jev/rubric';
+export { rubricQuestions, readJevSignals, readIssues } from '../../../worker/src/services/jev/rubric';
+// Part 4 (issue-type questions on synthetic sentences — issues-run.mjs).
+export { instantState } from '../../../worker/src/services/instant-feedback';
+export { askJev } from '../../../worker/src/services/jev/client';
+export { INSTANT_ISSUES, INSTANT_ISSUE_THRESHOLD } from '../../../shared/instant-feedback/issues';
 export { spokenCheckAnswer } from '../../../shared/cards/answer';
 export { withoutPunctuation, sentenceCheckAnswer } from '../../../shared/lesson/sentenceCheck';

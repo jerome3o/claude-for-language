@@ -4,7 +4,7 @@
  * null, and the surface shows nothing extra. One request per distinct (surface, context, answer) a session
  * (in-memory; the server caches for everyone).
  */
-import { parseInstantResult, type InstantResult, type InstantSurface, type PillId, type PillReview } from '@shared/instant-feedback';
+import { parseInstantResult, parseIssueProbs, type InstantIssueProbs, type InstantResult, type InstantSurface, type PillId, type PillReview } from '@shared/instant-feedback';
 import { API_BASE, getAuthHeaders } from './client';
 
 export interface InstantRequest {
@@ -23,6 +23,8 @@ export interface InstantRequest {
 
 export interface InstantResponse {
   result: InstantResult;
+  /** coach_check: P(yes) per issue type (shared/instant-feedback/issues.ts). */
+  issues?: InstantIssueProbs;
   cached: boolean;
   ms: number;
 }
@@ -49,9 +51,10 @@ async function post(req: InstantRequest): Promise<InstantResponse | null> {
       signal: controller.signal,
     });
     if (!res.ok) return null;
-    const body = (await res.json().catch(() => null)) as { result?: unknown; cached?: boolean; ms?: number } | null;
+    const body = (await res.json().catch(() => null)) as { result?: unknown; issues?: unknown; cached?: boolean; ms?: number } | null;
     const result = parseInstantResult(body?.result);
-    return result ? { result, cached: !!body?.cached, ms: typeof body?.ms === 'number' ? body.ms : 0 } : null;
+    if (!result) return null;
+    return { result, ...(body?.issues ? { issues: parseIssueProbs(body.issues) } : {}), cached: !!body?.cached, ms: typeof body?.ms === 'number' ? body.ms : 0 };
   } catch {
     return null;
   } finally {

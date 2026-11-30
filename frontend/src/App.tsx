@@ -76,6 +76,7 @@ const ClaudeThreadPage = lazy(() => import('./pages/ClaudeThreadPage').then(m =>
 const AddPage = lazy(() => import('./pages/AddPage').then(m => ({ default: m.AddPage })));
 const CoachChatRedirect = lazy(() => import('./pages/ClaudeThreadPage').then(m => ({ default: m.CoachChatRedirect })));
 const ClaudeChatRecapPage = lazy(() => import('./pages/ClaudeChatRecapPage').then(m => ({ default: m.ClaudeChatRecapPage })));
+const CoachQuickPage = lazy(() => import('./pages/CoachQuickPage').then(m => ({ default: m.CoachQuickPage })));
 const CoachLessonPage = lazy(() => import('./pages/CoachLessonPage').then(m => ({ default: m.CoachLessonPage })));
 const GenerateReaderPage = lazy(() => import('./pages/GenerateReaderPage').then(m => ({ default: m.GenerateReaderPage })));
 const NewReaderPage = lazy(() => import('./pages/NewReaderPage').then(m => ({ default: m.NewReaderPage })));
@@ -751,6 +752,8 @@ function AppRoutes() {
       <Route path="/lessons/:id/edit" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load the editor"><LessonEditorPage target="lesson" /></ErrorBoundary></ProtectedRoute>} />
       <Route path="/lessons/:id/print" element={<ProtectedRoute><LessonPrintPage target="lesson" /></ProtectedRoute>} />
       <Route path="/lessons/:id/play" element={<ProtectedRoute><LessonReplayPage /></ProtectedRoute>} />
+      {/* ⚡ Quick check (beta, docs/CHAT.md): the Coach's Jev-only mode. */}
+      <Route path="/coach/quick" element={<ProtectedRoute><CoachQuickPage /></ProtectedRoute>} />
       <Route path="/coach/:conversationId/lesson/:messageId" element={<ProtectedRoute><CoachLessonPage /></ProtectedRoute>} />
       {/* Claude threads (docs/CHAT.md "Claude thread view"): every chat with Claude, one screen. The
           Coach's "💬 Ask Claude" chats were /coach/chat/:id — the same rows, redirected. */}

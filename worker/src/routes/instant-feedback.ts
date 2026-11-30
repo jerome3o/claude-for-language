@@ -3,7 +3,8 @@
  *
  *   POST /api/instant-feedback  { surface, answer, input?, words?, task?, prompt_en?, model_answer?, model_pinyin?,
  *                                 exercise_type?, focus?, hints? }
- *     → 200 { result: { route, flags, signals } | null, cached, ms, reason? }   (null = no key / Jev failed: show nothing extra)
+ *     → 200 { result: { route, flags, signals } | null, issues?, cached, ms, reason? }
+ *       (`issues` on surface coach_check: P(yes) per issue type — shared/instant-feedback/issues.ts)   (null = no key / Jev failed: show nothing extra)
  *     → 400 { error, problems }
  *
  *   POST /api/instant-feedback/explain  { …the same request, pill, review?: { agree, note } }
@@ -35,7 +36,7 @@ instant.post('/instant-feedback', async (c) => {
     ms: out.ms,
     ...(out.reason ? { reason: out.reason } : {}),
   }).catch(() => undefined);
-  return c.json({ result: out.result, cached: out.cached, ms: out.ms, ...(out.reason ? { reason: out.reason } : {}) });
+  return c.json({ result: out.result, ...(out.issues ? { issues: out.issues } : {}), cached: out.cached, ms: out.ms, ...(out.reason ? { reason: out.reason } : {}) });
 });
 
 instant.post('/instant-feedback/explain', async (c) => {

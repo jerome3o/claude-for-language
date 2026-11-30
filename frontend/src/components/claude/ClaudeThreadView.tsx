@@ -28,6 +28,7 @@
  *   Claude", `/connections/:relId/claude/:id` — pages/tutor/StudentClaudeThreadPage.tsx): the thread
  *   she was given, no composer, chips, 🎧 / 中文 | EN or ⋯; the card chip opens her card hub view.
  */
+import { prefetchCoachInstant } from '../../services/coachQuick';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { contextRefOf, readClaudeReturn, ResultOpenProvider, type ClaudeReturn } from './ResultLink';
@@ -344,6 +345,8 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
       let res;
       if (!threadId) {
         const context: ClaudeThreadContext = newContext ? stripSnapshot(newContext) : { kind: 'general' };
+        // ✏️ Check: Jev's instant read starts now, beside Claude's check (docs/CHAT.md "Instant read on ✏️ Check").
+        if (intent === 'check') prefetchCoachInstant(msg, spoken);
         res = await startClaudeThread({ context, snapshot: snapshotOf(newContext), text: msg, intent, language, quick, chatMessageId });
         props.onThreadCreated?.(res.threadId);
       } else {
@@ -475,6 +478,7 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
         action={action}
         conversationId={threadId}
         mistakeLesson={row.id === firstAnalysisRow?.id ? lessonChip : null}
+        instantText={row.status === 'pending' && row.content_type === 'analysis' && action === 'check' ? firstUser?.content ?? null : null}
         onRetry={(id) => void retry({ id })}
         retrying={retryingId === row.id || lessonBusy}
         onRetryLesson={() => void askForLesson()}

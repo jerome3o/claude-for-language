@@ -18,6 +18,8 @@ import { chipsFor, composerFor, type ClaudeChip, type ClaudeComposer } from '@sh
 import type { ClaudeIntent } from '@shared/claude/context';
 import type { AskLanguage } from '@shared/study/askClaude';
 import { ClaudeChatComposer } from '../claudeChat/ClaudeChatComposer';
+import { COACH_QUICK_CHECK_LABEL, type CoachMode } from '@shared/coach/quick';
+import { CoachModeSwitch } from '../coach/CoachModeSwitch';
 import '../claudeChat/claude-chat.css';
 
 export const CHATS_COMPOSE_PLACEHOLDER = 'Ask Claude anything…';
@@ -43,6 +45,12 @@ export interface ChatsComposerProps {
   openRequest?: number;
   /** A suggestion chip was tapped (learners only): send its question as a new thread. */
   onChip?: (chip: ClaudeChip) => void;
+  /**
+   * The Coach's mode (learners only; docs/CHAT.md "⚡ Quick check (beta)"): Full (✏️ Check = Claude's check) or ⚡ Quick
+   * (✏️ Check becomes "⚡ Quick check" — Jev only). The switch sits on the suggestions row. Absent = no switch.
+   */
+  coachMode?: CoachMode;
+  onCoachMode?: (mode: CoachMode) => void;
 }
 
 /** The chips over a learner's box (none in the compact tutor box). */
@@ -59,16 +67,22 @@ export function ChatsComposer(props: ChatsComposerProps) {
   }, [openRequest]);
 
   const chips = props.onChip ? chatsComposerChips(language, compact) : [];
+  const modeSwitch = !compact && props.coachMode && props.onCoachMode;
 
   return (
     <div className="chats-composer" data-testid="chats-composer">
-      {chips.length > 0 && (
-        <div className="claude-thread-chips chats-composer-chips" role="group" aria-label="Suggestions" data-testid="chats-composer-chips">
-          {chips.map((c) => (
-            <button key={c.id} type="button" onClick={() => props.onChip?.(c)} disabled={busy} data-testid={`chats-chip-${c.id}`}>
-              {c.label}
-            </button>
-          ))}
+      {(chips.length > 0 || modeSwitch) && (
+        <div className="chats-composer-toprow">
+          {chips.length > 0 && (
+            <div className="claude-thread-chips chats-composer-chips" role="group" aria-label="Suggestions" data-testid="chats-composer-chips">
+              {chips.map((c) => (
+                <button key={c.id} type="button" onClick={() => props.onChip?.(c)} disabled={busy} data-testid={`chats-chip-${c.id}`}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {modeSwitch && <CoachModeSwitch mode={props.coachMode!} onChange={props.onCoachMode!} />}
         </div>
       )}
       <ClaudeChatComposer
@@ -84,6 +98,7 @@ export function ChatsComposer(props: ChatsComposerProps) {
         submitLabel="Ask"
         intentsLabel="Or send as"
         composer={(text) => chatsComposerFor(text, compact)}
+        intentLabels={props.coachMode === 'quick' && !compact ? { check: COACH_QUICK_CHECK_LABEL } : undefined}
         typeRequest={typeRequest}
         intentsOnlyWithText
       />

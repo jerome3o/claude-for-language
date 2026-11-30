@@ -1,0 +1,360 @@
+/**
+ * ⚡ Quick check (beta) — the Coach's experimental mode (docs/CHAT.md "⚡ Quick check (beta)"; rules shared/coach/quick.ts,
+ * issue pills shared/instant-feedback/issues.ts; Lab `ui/coach/CoachQuickScreen.kt`).
+ *
+ * Jerome: "we could just give the Jev feedback and then have a follow-up button to explain it or go further. But also
+ * the ability to retry … every subsequent retry we could get a hint." He writes / says a sentence → ONLY Jev's instant
+ * read (no Claude): "✓ Natural" or "Not quite yet" (amber; red when the meaning is off / hard to follow) + the issue
+ * pills, then 💡 Hint · ↻ Try again; small Explain · Go further links. 💡 reveals one level per tap for the current
+ * attempt (where → what kind → the fix → Show the answer, Claude's help — /api/coach/quick-help); hints stay when he
+ * tries again. ✓ Natural ends the chain: "✓ Natural — on try 3" → Next sentence / Explain anyway.
+ *
+ * Offline: "Quick check needs a connection" and his text stays in the box. The chain is kept on this device.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  coachInstantRequest, emptyQuickChain, quickAddAttempt, quickAddHint, quickFinished, quickFinishLabel, quickHelpLabel,
+  quickHintText, quickIssuePills, quickMainPill, quickNextHelp, quickPassed, quickShowAnswer,
+  COACH_QUICK_TITLE, QUICK_EXPLAIN_ANYWAY_LABEL, QUICK_EXPLAIN_LABEL, QUICK_FAILED, QUICK_GO_FURTHER_LABEL,
+  QUICK_HELP_FAILED, QUICK_HELP_OFFLINE, QUICK_HINT_LEVEL_NAME, QUICK_MEANING_PLACEHOLDER, QUICK_NEXT_SENTENCE_LABEL,
+  QUICK_OFFLINE, QUICK_PLACEHOLDER, QUICK_TRY_AGAIN_LABEL,
+  type CoachMode, type QuickChain, type QuickHelp,
+} from '@shared/coach/quick';
+import { getInstantFeedback } from '../api/instantFeedback';
+import { VoiceTextInput, type DictatedAnswer } from '../components/voice/VoiceTextInput';
+import { CoachModeSwitch } from '../components/coach/CoachModeSwitch';
+import { getQuickHelp, loadQuickChain, loadQuickMeaning, QuickHelpUnavailable, saveQuickChain, saveQuickMeaning, setCoachMode } from '../services/coachQuick';
+import { useNetwork } from '../contexts/NetworkContext';
+import { track } from '../services/analytics';
+import '../components/coach/coach-quick.css';
+
+type HelpState = { status: 'loading' | 'done' | 'offline' | 'failed'; help?: QuickHelp; cached?: boolean };
+
+export function CoachQuickPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const { isOnline } = useNetwork();
+  const [chain, setChainState] = useState<QuickChain>(() => loadQuickChain());
+  const [draft, setDraft] = useState('');
+  const [meaning, setMeaningState] = useState(() => loadQuickMeaning());
+  const [meaningOpen, setMeaningOpen] = useState(() => !!loadQuickMeaning());
+  const [composing, setComposing] = useState(() => chain.attempts.length === 0 || quickFinished(chain));
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState<'offline' | 'failed' | null>(null);
+  const [helps, setHelps] = useState<Record<string, HelpState>>({});
+  const [explainOpen, setExplainOpen] = useState(false);
+  const [helpError, setHelpError] = useState<'offline' | 'failed' | null>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  const setChain = (next: QuickChain) => {
+    setChainState(next);
+    saveQuickChain(next);
+  };
+  const setMeaning = (v: string) => {
+    setMeaningState(v);
+    saveQuickMeaning(v);
+  };
+
+  const current = chain.attempts[chain.attempts.length - 1] ?? null;
+  const finished = quickFinished(chain);
+  const meaningText = meaning.trim();
+  const pills = useMemo(() => (current ? quickIssuePills(current.result, current.issues, !!meaningText) : []), [current, meaningText]);
+  const helpKey = current ? JSON.stringify([current.text, meaningText, pills.map((p) => p.label)]) : '';
+  const help = helps[helpKey];
+
+  const fetchHelp = (forCurrent = true): Promise<HelpState> => {
+    if (!current || !forCurrent) return Promise.resolve({ status: 'failed' });
+    const key = helpKey;
+    const known = helps[key];
+    if (known?.status === 'done') return Promise.resolve(known);
+    setHelps((h) => ({ ...h, [key]: { status: 'loading' } }));
+    return getQuickHelp({ text: current.text, ...(meaningText ? { meaning: meaningText } : {}), pills: pills.map((p) => p.label) }).then(
+      (r) => {
+        const s: HelpState = { status: 'done', help: r.help, cached: r.cached };
+        setHelps((h) => ({ ...h, [key]: s }));
+        return s;
+      },
+      (e) => {
+        const s: HelpState = { status: e instanceof QuickHelpUnavailable && e.offline ? 'offline' : 'failed' };
+        setHelps((h) => ({ ...h, [key]: s }));
+        return s;
+      },
+    );
+  };
+
+  const check = async (text: string, spoken: boolean) => {
+    const t = text.trim();
+    const req = coachInstantRequest(t, { spoken, meaning: meaningText });
+    if (!req || reading) return;
+    const attemptNo = (finished ? 0 : chain.attempts.length) + 1;
+    if (!isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      setDraft(t);
+      setError('offline');
+      track('coach.quick_attempt', { attempt: attemptNo, result: 'offline', meaning: !!meaningText, spoken });
+      return;
+    }
+    setReading(true);
+    setError(null);
+    setHelpError(null);
+    const began = Date.now();
+    const res = await getInstantFeedback(req);
+    setReading(false);
+    if (!res) {
+      setDraft(t);
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      setError(offline ? 'offline' : 'failed');
+      track('coach.quick_attempt', { attempt: attemptNo, result: offline ? 'offline' : 'failed', meaning: !!meaningText, spoken });
+      return;
+    }
+    const next = quickAddAttempt(chain, { text: t, result: res.result, issues: res.issues ?? null });
+    setChain(next);
+    setDraft('');
+    setComposing(false);
+    setExplainOpen(false);
+    const passed = quickPassed(res.result);
+    const shown = quickIssuePills(res.result, res.issues, !!meaningText);
+    track('coach.quick_attempt', {
+      attempt: next.attempts.length, result: 'read', route: res.result.route, passed, tone: quickMainPill(res.result)?.tone ?? 'amber',
+      issues: shown.length, hints: next.hints.length, meaning: !!meaningText, spoken, cached: res.cached, ms: Date.now() - began,
+    });
+    if (passed) track('coach.quick_finish', { attempts: next.attempts.length, hints: next.hints.length, answer_shown: !!next.answer });
+  };
+
+  // ?text= from the Chats box's ⚡ Quick check: read it at once (then drop it from the address).
+  const handed = useRef(false);
+  useEffect(() => {
+    const text = params.get('text');
+    if (handed.current || !text) return;
+    handed.current = true;
+    const spoken = params.get('spoken') === '1';
+    setParams({}, { replace: true, state: location.state });
+    void check(text, spoken);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [chain, composing, help?.status, explainOpen]);
+
+  const onHelp = async () => {
+    const next = quickNextHelp(chain);
+    if (!next) return;
+    setHelpError(null);
+    const s = await fetchHelp();
+    const kind = next.kind === 'hint' ? 'hint' : 'answer';
+    if (s.status !== 'done' || !s.help) {
+      setHelpError(s.status === 'offline' ? 'offline' : 'failed');
+      track('coach.quick_help', { kind, ...(next.kind === 'hint' ? { level: next.level } : {}), attempt: chain.attempts.length, result: s.status === 'offline' ? 'offline' : 'failed' });
+      return;
+    }
+    if (next.kind === 'hint') setChain(quickAddHint(chain, next.level, quickHintText(s.help, next.level)));
+    else setChain(quickShowAnswer(chain, s.help.corrected, s.help.corrected_pinyin));
+    track('coach.quick_help', { kind, ...(next.kind === 'hint' ? { level: next.level } : {}), attempt: chain.attempts.length, result: 'shown', cached: !!s.cached });
+  };
+
+  const onExplain = async () => {
+    if (explainOpen) { setExplainOpen(false); return; }
+    setExplainOpen(true);
+    setHelpError(null);
+    const s = await fetchHelp();
+    track('coach.quick_help', { kind: finished ? 'explain_anyway' : 'explain', attempt: chain.attempts.length, result: s.status === 'done' ? 'shown' : s.status === 'offline' ? 'offline' : 'failed', cached: !!s.cached });
+  };
+
+  const goFurther = () => {
+    if (!current) return;
+    track('coach.quick_go_further', { attempt: chain.attempts.length, passed: finished });
+    navigate(`/coach?text=${encodeURIComponent(current.text)}&action=check`);
+  };
+
+  const tryAgain = () => {
+    setComposing(true);
+    setDraft('');
+    setExplainOpen(false);
+    setError(null);
+  };
+
+  const nextSentence = () => {
+    setChain(emptyQuickChain());
+    setHelps({});
+    setExplainOpen(false);
+    setComposing(true);
+    setDraft('');
+  };
+
+  const changeMode = (mode: CoachMode) => {
+    setCoachMode(mode);
+    track('coach.mode', { mode });
+    if (mode === 'full') navigate('/chats', { replace: true });
+  };
+
+  const back = () => {
+    const from = (location.state as { from?: string } | null)?.from;
+    if (from) navigate(-1);
+    else navigate('/chats');
+  };
+
+  const main = current ? quickMainPill(current.result) : null;
+  const helpLabel = quickHelpLabel(chain);
+  const earlier = chain.attempts.slice(0, -1);
+
+  return (
+    <div className="coach-quick-page" data-testid="coach-quick-page">
+      <header className="coach-quick-header">
+        <button type="button" className="coach-quick-back" onClick={back} aria-label="Back">←</button>
+        <h1>{COACH_QUICK_TITLE}</h1>
+        <CoachModeSwitch mode="quick" onChange={changeMode} />
+      </header>
+
+      <main className="coach-quick-main">
+        {chain.attempts.length === 0 && !reading && (
+          <p className="coach-quick-intro" data-testid="coach-quick-intro">
+            Write or say a sentence — you get a quick read in a blink. Hints only when you ask.
+          </p>
+        )}
+
+        {earlier.length > 0 && (
+          <ol className="coach-quick-earlier" aria-label="Earlier tries" data-testid="coach-quick-earlier">
+            {earlier.map((a, i) => {
+              const p = quickMainPill(a.result);
+              return (
+                <li key={i} className={`coach-quick-try coach-quick-try--${p?.tone ?? 'amber'}`}>
+                  <span className="coach-quick-try-n">Try {i + 1}</span>
+                  <span className="coach-quick-try-text" lang="zh-CN">{a.text}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {current && main && (
+          <section className={`coach-quick-card coach-quick-card--${main.tone}`} data-testid="coach-quick-result" data-tone={main.tone}>
+            <p className="coach-quick-sentence" lang="zh-CN" data-testid="coach-quick-sentence">{current.text}</p>
+            {finished ? (
+              <p className="coach-quick-finish" data-testid="coach-quick-finish">
+                <span aria-hidden="true">🎉 </span>
+                {quickFinishLabel(chain.attempts.length)}
+              </p>
+            ) : (
+              <>
+                <span className={`coach-quick-main-pill coach-quick-main-pill--${main.tone}`} data-testid="coach-quick-main-pill">
+                  <span className="coach-quick-main-icon" aria-hidden="true">{main.tone === 'red' ? '✗' : '≈'}</span>
+                  {main.label}
+                </span>
+                {pills.length > 0 && (
+                  <div className="coach-quick-issues" data-testid="coach-quick-issues">
+                    {pills.map((p) => (
+                      <span key={p.id} className="coach-quick-issue" data-testid={`coach-quick-issue-${p.id}`}>{p.label}</span>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {chain.hints.length > 0 && (
+              <ol className="coach-quick-hints" data-testid="coach-quick-hints">
+                {chain.hints.map((h) => (
+                  <li key={h.level} data-testid={`coach-quick-hint-${h.level}`}>
+                    <span className="coach-quick-hint-level">💡 {QUICK_HINT_LEVEL_NAME[h.level]}</span>
+                    <span className="coach-quick-hint-text">{h.text}</span>
+                    {h.attempt !== chain.attempts.length && <span className="coach-quick-hint-try"> · try {h.attempt}</span>}
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            {chain.answer && (
+              <div className="coach-quick-answer" data-testid="coach-quick-answer">
+                <span className="coach-quick-answer-label">The answer</span>
+                <span className="coach-quick-answer-text" lang="zh-CN">{chain.answer.text}</span>
+                {chain.answer.pinyin && <span className="coach-quick-answer-pinyin">{chain.answer.pinyin}</span>}
+              </div>
+            )}
+
+            {explainOpen && (
+              <div className="coach-quick-explain" data-testid="coach-quick-explain" aria-live="polite">
+                {help?.status === 'loading' && <p className="coach-quick-muted"><span className="answer-check-dot" aria-hidden="true" /> Claude is looking…</p>}
+                {help?.status === 'done' && help.help && help.help.explanation.split('\n').map((l, i) => <p key={i}>{l}</p>)}
+                {help?.status === 'offline' && <p className="coach-quick-muted">{QUICK_HELP_OFFLINE}</p>}
+                {help?.status === 'failed' && <p className="coach-quick-muted">{QUICK_HELP_FAILED}</p>}
+              </div>
+            )}
+            {helpError && !explainOpen && (
+              <p className="coach-quick-muted" role="status" data-testid="coach-quick-help-error">{helpError === 'offline' ? QUICK_HELP_OFFLINE : QUICK_HELP_FAILED}</p>
+            )}
+
+            {!composing && (
+              <div className="coach-quick-actions">
+                {finished ? (
+                  <>
+                    <button type="button" className="btn btn-primary" onClick={nextSentence} data-testid="coach-quick-next">{QUICK_NEXT_SENTENCE_LABEL}</button>
+                    <button type="button" className="btn btn-secondary" onClick={() => void onExplain()} data-testid="coach-quick-explain-btn">{QUICK_EXPLAIN_ANYWAY_LABEL}</button>
+                  </>
+                ) : (
+                  <>
+                    {helpLabel && (
+                      <button type="button" className="btn btn-secondary" onClick={() => void onHelp()} disabled={help?.status === 'loading'} data-testid="coach-quick-hint-btn">
+                        {help?.status === 'loading' && !explainOpen ? '💡 …' : helpLabel}
+                      </button>
+                    )}
+                    <button type="button" className="btn btn-primary" onClick={tryAgain} data-testid="coach-quick-retry">{QUICK_TRY_AGAIN_LABEL}</button>
+                  </>
+                )}
+              </div>
+            )}
+            <div className="coach-quick-links">
+              {!finished && (
+                <button type="button" className="coach-quick-link" onClick={() => void onExplain()} data-testid="coach-quick-explain-btn">{QUICK_EXPLAIN_LABEL}</button>
+              )}
+              <button type="button" className="coach-quick-link" onClick={goFurther} data-testid="coach-quick-further">{QUICK_GO_FURTHER_LABEL} ›</button>
+            </div>
+          </section>
+        )}
+
+        {reading && (
+          <p className="coach-quick-reading" role="status" data-testid="coach-quick-reading">
+            <span className="answer-check-dot" aria-hidden="true" /> Reading…
+          </p>
+        )}
+        {error && (
+          <p className="coach-quick-error" role="alert" data-testid="coach-quick-error">{error === 'offline' ? QUICK_OFFLINE : QUICK_FAILED}</p>
+        )}
+        <div ref={bottomRef} />
+      </main>
+
+      {composing && (
+        <footer className="coach-quick-compose page-footer" data-testid="coach-quick-compose">
+          {meaningOpen ? (
+            <input
+              className="coach-quick-meaning"
+              type="text"
+              value={meaning}
+              onChange={(e) => setMeaning(e.target.value)}
+              placeholder={QUICK_MEANING_PLACEHOLDER}
+              aria-label="What you meant, in English"
+              maxLength={200}
+              data-testid="coach-quick-meaning"
+            />
+          ) : (
+            <button type="button" className="coach-quick-link" onClick={() => setMeaningOpen(true)} data-testid="coach-quick-meaning-open">
+              + What you meant (English)
+            </button>
+          )}
+          <VoiceTextInput
+            surface="coach_quick"
+            value={draft}
+            onChange={setDraft}
+            onSubmit={(a: DictatedAnswer) => void check(a.text, a.source === 'spoken')}
+            submitLabel="Check"
+            placeholder={QUICK_PLACEHOLDER}
+            listeningPlaceholder="Listening… say your sentence"
+            multiline
+            disabled={reading}
+            testId="coach-quick-voice"
+          />
+        </footer>
+      )}
+    </div>
+  );
+}

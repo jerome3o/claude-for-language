@@ -4,3 +4,4 @@ export * from './mistakeLesson';
 export * from './practise';
 export * from './poll';
 export * from './clarify';
+export * from './quick';
