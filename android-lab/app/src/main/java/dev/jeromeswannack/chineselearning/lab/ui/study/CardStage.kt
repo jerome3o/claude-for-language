@@ -210,6 +210,8 @@ fun CardStage(
     practisePreview: SentencePractiseState? = null,
 ) {
     val note = view.note
+    // The typed-answer diff is the typing cards' only: a read card's answer is a take (its "You said" box), never typed —
+    // whatever a resume point holds (core StudyResume.restoredAnswer gives a read card no typed answer).
     val typing = view.card.cardType != CardTypes.HANZI_TO_MEANING
     // [revealed]: the answer has been shown (checked once — the ratings are up). [flipped]: which
     // face is showing. They only differ while peeking back at the question (tap empty space on the
@@ -396,6 +398,7 @@ fun CardStage(
         )
     }
     var chosenExampleKey by remember(view.presentation) { mutableStateOf(start.exampleKey) }
+    LaunchedEffect(view.presentation, chosenExampleKey) { actions.onCardExample(view.presentation, chosenExampleKey) }
     val chosenExample = productionExamples.firstOrNull { it.key == chosenExampleKey }
     val productionWhere: Map<String, Any> = if (pass != null) mapOf("where" to "homework") else emptyMap()
     /** `study.production_sentence_said` for a checked spoken answer (enums only). */
