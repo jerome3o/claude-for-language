@@ -9,9 +9,11 @@ import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test
  * - ✏️ Check (Full mode): while Claude's check is pending (held here so the wait can be seen), the pending card shows
  *   the instant read — flagged chips + "Claude is checking…", or "✓ Looks natural · Claude is checking…" — and once
  *   Claude's check lands the line is gone, Claude's card in its place.
- * - ⚡ Quick check: the mode switch on the Chats box → ✏️ Check becomes ⚡ Quick check → Not quite yet + Word order? +
+ * - ⚡ Quick check: the ⚡ Quick toggle under the Chats box (beside the hint, only once ✏️ Check is offered — never on
+ *   the suggestions row) → ✏️ Check becomes ⚡ Quick check → Not quite yet + Word order? +
  *   💡 Hint / ↻ Try again → 💡 reveals hint 1 → try again (still off, the hint stays) → try again right → "✓ Natural —
- *   on try 3" → Next sentence. Offline: "Quick check needs a connection", the text kept.
+ *   on try 3" → Next sentence. Offline: "Quick check needs a connection", the text kept. The page's own toggle, off →
+ *   back to the Chats box in Full mode.
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -39,7 +41,7 @@ async function openAs(browser: Browser, user: SeededUser, path: string): Promise
 async function shoot(page: Page, name: string) {
   if (!process.env.SHOOT) return;
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `../docs/pr-screenshots/coach-instant-read/${name}.png` });
+  await page.screenshot({ path: `../docs/pr-screenshots/${process.env.SHOOT_DIR ?? 'coach-instant-read'}/${name}.png` });
 }
 
 /**
@@ -122,15 +124,33 @@ test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural
   const page = await openAs(browser, user, '/coach');
   await expect(page).toHaveURL(/\/chats(\?.*)?$/);
 
-  // The mode switch (Full by default) → ⚡ Quick; ✏️ Check becomes ⚡ Quick check.
-  await expect(page.getByTestId('coach-mode-full')).toHaveAttribute('aria-checked', 'true');
-  await page.getByTestId('coach-mode-quick').click();
-  await expect(page.getByTestId('coach-mode-quick')).toHaveAttribute('aria-checked', 'true');
+  // The ⚡ Quick toggle: not on the suggestions row; under the box beside the hint once ✏️ Check is offered. Full
+  // (off) by default → on: ✏️ Check becomes ⚡ Quick check and the hint says so for a moment.
+  await expect(page.getByTestId('chats-composer-chips')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('coach-quick-toggle')).toHaveCount(0);
   await typeInBox(page, OFF);
+  const toggle = page.getByTestId('claude-composer-hintrow').getByTestId('coach-quick-toggle');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(toggle).toHaveAccessibleName('Quick check mode (beta)');
+  await expect(page.getByTestId('claude-composer-check')).toHaveText('✏️ Check');
+  await shoot(page, 'web-04a-toggle-full');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('claude-composer-hint')).toHaveText('⚡ Quick check on — instant feedback, Claude on demand');
   await expect(page.getByTestId('claude-composer-check')).toHaveText('⚡ Quick check');
-  await shoot(page, 'web-04-mode-switch');
+  await shoot(page, 'web-04b-toggle-quick');
+  if (process.env.SHOOT) {
+    // The unfolded Pixel Fold: the same row, nothing clipped.
+    await page.setViewportSize({ width: 884, height: 1104 });
+    await shoot(page, 'web-04c-toggle-quick-unfolded');
+    await page.setViewportSize({ width: 412, height: 915 });
+  }
+  // The note gives way to the hint again.
+  await expect(page.getByTestId('claude-composer-hint')).not.toHaveText(/Quick check on/, { timeout: 6000 });
+  await expect(page.getByTestId('chats-composer-chips').getByTestId('coach-quick-toggle')).toHaveCount(0);
   await page.getByTestId('claude-composer-check').click();
   await expect(page).toHaveURL(/\/coach\/quick/);
+  await expect(page.getByTestId('coach-quick-toggle')).toHaveAttribute('aria-checked', 'true');
 
   // Try 1: Not quite yet + the issue pill, 💡 Hint · ↻ Try again.
   const card = page.getByTestId('coach-quick-result');
@@ -185,4 +205,11 @@ test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural
   await expect(page.getByTestId('coach-quick-error')).toContainText('Quick check needs a connection');
   await expect(page.getByTestId('coach-quick-voice-text')).toHaveValue(OFF);
   await page.context().setOffline(false);
+
+  // The page's toggle, off → Full, back on the Chats box (where ✏️ Check is ✏️ Check again).
+  await page.getByTestId('coach-quick-toggle').click();
+  await expect(page).toHaveURL(/\/chats(\?.*)?$/);
+  await typeInBox(page, RIGHT);
+  await expect(page.getByTestId('coach-quick-toggle')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('claude-composer-check')).toHaveText('✏️ Check');
 });

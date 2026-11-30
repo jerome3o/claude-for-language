@@ -19,6 +19,14 @@ object CoachQuick {
     const val TITLE = "Quick check"
     val MODES = listOf("full", "quick")
     val MODE_LABEL: Map<String, String> = linkedMapOf("full" to "Full", "quick" to "⚡ Quick")
+    /** The ⚡ Quick toggle's accessibility label (on the Chats box under the box, only while ✏️ Check is offered). */
+    const val TOGGLE_A11Y = "Quick check mode (beta)"
+    /** The short note shown in place of the hint for a few seconds after a switch. */
+    val MODE_NOTE: Map<String, String> = linkedMapOf(
+        "full" to "✏️ Full check on — Claude checks every sentence",
+        "quick" to "⚡ Quick check on — instant feedback, Claude on demand",
+    )
+    const val MODE_NOTE_MS = 3000L
 
     const val NATURAL = "✓ Natural"
     const val NOT_YET = "Not quite yet"

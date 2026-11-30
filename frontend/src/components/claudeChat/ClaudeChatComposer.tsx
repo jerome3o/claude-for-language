@@ -16,7 +16,7 @@ import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import { VoiceTextInputView } from '../voice/VoiceTextInput';
 import { enterToSubmit } from '../voice/enterToSubmit';
 
-export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, language, online, surface = 'claude_chat', composer, placeholder, submitLabel = 'Send', typeRequest = 0, intentsLabel = 'Or', intentsOnlyWithText = false, compact = false, intentLabels }: {
+export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, language, online, surface = 'claude_chat', composer, placeholder, submitLabel = 'Send', typeRequest = 0, intentsLabel = 'Or', intentsOnlyWithText = false, compact = false, intentLabels, checkToggle, hintOverride }: {
   value: string;
   onChange: (value: string) => void;
   /** `spoken` = sent from the review of a take; `intent` = one of the other buttons (default Ask). */
@@ -32,6 +32,13 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
   intentsLabel?: string;
   /** A button's words instead of CLAUDE_INTENT_LABELS (the Chats box's ✏️ Check in ⚡ Quick mode). */
   intentLabels?: Partial<Record<ClaudeIntent, string>>;
+  /**
+   * A control that belongs with ✏️ Check (the Chats box's ⚡ Quick toggle): shown at the end of the hint row, only while
+   * Check is offered.
+   */
+  checkToggle?: ReactNode;
+  /** Words shown in the hint's place while `checkToggle` is shown (the note after a mode switch). */
+  hintOverride?: string | null;
   /** Hide the other intents until there is text; while typing they share the main button's row. */
   intentsOnlyWithText?: boolean;
   /** One-row typing (box 1 → 4 lines · 🎤 · ➤), a lower voice row — the Claude thread view / sheets. */
@@ -63,6 +70,7 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
   const ready = !!current && (voice.state.mode === 'type' || voice.state.phase === 'review');
   const others = c && (!intentsOnlyWithText || ready) ? c.intents.filter((i) => i !== 'ask') : [];
   const inline = intentsOnlyWithText && voice.state.mode === 'type';
+  const showToggle = !!checkToggle && others.includes('check');
   useEffect(() => {
     if (failed && value.trim() && voiceIdle) voice.type();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,7 +120,16 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
         submitRowExtra={inline && others.length > 0 ? intentButtons : undefined}
       />
       {others.length > 0 && !inline && intentButtons}
-      {c?.hint && current && <p className="claude-composer-hint">{c.hint}</p>}
+      {showToggle ? (
+        <div className="claude-composer-hintrow" data-testid="claude-composer-hintrow">
+          <p className="claude-composer-hint" role="status" aria-live="polite" data-testid="claude-composer-hint">
+            {hintOverride ?? (c?.hint && current ? c.hint : '')}
+          </p>
+          {checkToggle}
+        </div>
+      ) : (
+        c?.hint && current && <p className="claude-composer-hint">{c.hint}</p>
+      )}
     </div>
   );
 }

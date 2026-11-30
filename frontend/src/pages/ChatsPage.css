@@ -449,18 +449,3 @@ html.has-tab-bar .chats-compose.page-footer {
 :root[data-theme='dark'] .chats-row-claude-today {
   color: #f0b08f;
 }
-
-/* The suggestions row + the Coach's mode switch (Full | ⚡ Quick beta) at its end. */
-.chats-composer-toprow {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.chats-composer-toprow .chats-composer-chips {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.chats-composer-toprow > .coach-mode-switch {
-  flex: 0 0 auto;
-  margin-left: auto;
-}

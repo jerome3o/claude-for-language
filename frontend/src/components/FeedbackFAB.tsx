@@ -158,6 +158,9 @@ export function FeedbackFAB() {
   if (/^\/coach\/chat\/[^/]+\/?$/.test(location.pathname)) return null;
   if (/^\/chats\/claude\/[^/]+\/?$/.test(location.pathname)) return null;
   if (/^\/claude\/?$/.test(location.pathname)) return null; // the ✦ Claude tab's composer
+  // The Chats tab: its Ask Claude box fills the bottom edge — ✏️ Check / 🔍 Explain and the ⚡ Quick toggle sit in that
+  // corner (Nov 2026). Feedback stays a tap away in More / Settings, Shift + ? and a shake.
+  if (/^\/chats\/?$/.test(location.pathname)) return null;
   // 🎬 Clips: full-screen video-style feed with its own right rail.
   if (/^\/clips(\/[^/]+)?\/?$/.test(location.pathname)) return null;
   // 🥽 VR: the room has its own 💬 Feedback on the tray (with a screenshot of the 3D view).

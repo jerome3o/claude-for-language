@@ -23,7 +23,7 @@ import {
 } from '@shared/coach/quick';
 import { getInstantFeedback } from '../api/instantFeedback';
 import { VoiceTextInput, type DictatedAnswer } from '../components/voice/VoiceTextInput';
-import { CoachModeSwitch } from '../components/coach/CoachModeSwitch';
+import { CoachQuickToggle } from '../components/coach/CoachQuickToggle';
 import { getQuickHelp, loadQuickChain, loadQuickMeaning, QuickHelpUnavailable, saveQuickChain, saveQuickMeaning, setCoachMode } from '../services/coachQuick';
 import { useNetwork } from '../contexts/NetworkContext';
 import { track } from '../services/analytics';
@@ -204,7 +204,7 @@ export function CoachQuickPage() {
       <header className="coach-quick-header">
         <button type="button" className="coach-quick-back" onClick={back} aria-label="Back">←</button>
         <h1>{COACH_QUICK_TITLE}</h1>
-        <CoachModeSwitch mode="quick" onChange={changeMode} />
+        <CoachQuickToggle mode="quick" onChange={changeMode} />
       </header>
 
       <main className="coach-quick-main">
