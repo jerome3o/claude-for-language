@@ -105,6 +105,23 @@ export const MODE_LABELS: Record<HomeworkMode, string> = {
   both: 'One-off + long-term',
 };
 
+/**
+ * Self-set homework (docs/HOMEWORK.md "Self-set homework"): a learner gives himself homework —
+ * one of his OWN lessons, readers or decks, with a due date — so it shows on Home like his tutor's.
+ * Same `assignments` row, no relationship: `relationship_id` is this sentinel and `tutor_id` =
+ * `student_id` = him. Every tutor view reads assignments by a real relationship id (or excludes
+ * it), so a tutor never sees it; the joined `tutor_name` is null.
+ */
+export const SELF_RELATIONSHIP_ID = 'self';
+
+/** The muted line on a self-set row: "Set by you". */
+export const SELF_HOMEWORK_LABEL = 'Set by you';
+
+/** Homework the learner set himself (no tutor). */
+export function isSelfAssignment(a: Pick<HomeworkAssignment, 'relationship_id'>): boolean {
+  return a.relationship_id === SELF_RELATIONSHIP_ID;
+}
+
 /** The item ids a pass walks: the deck part's notes, or the lesson / reader itself. */
 export function passItemIds(a: Pick<HomeworkAssignment, 'kind' | 'item_ids' | 'target_id'>): string[] {
   if (a.kind === 'deck') return a.item_ids ?? [];

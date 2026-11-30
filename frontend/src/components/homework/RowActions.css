@@ -159,3 +159,44 @@
   .row-actions-backdrop { align-items: center; }
   .row-actions-sheet { border-radius: 1rem; padding-bottom: 1rem; }
 }
+
+/* "📌 Add to my homework": the due-date step (docs/HOMEWORK.md "Self-set homework"). */
+.row-actions-due { margin: 0.25rem 0 0.75rem; }
+.row-actions-due-title { font-weight: 600; margin: 0 0 0.6rem; }
+.row-actions-due-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.row-actions-due-chip {
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: 999px;
+  border: 1px solid #d6d3d1;
+  background: var(--color-surface, #fff);
+  font-size: 0.95rem;
+  color: inherit;
+  cursor: pointer;
+}
+.row-actions-due-chip.is-on {
+  border-color: var(--color-primary);
+  background: #fef2f2;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.row-actions-due-date {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+  color: #57534e;
+}
+.row-actions-due-date input {
+  font-size: 1rem; /* no zoom on iOS */
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 1px solid #d6d3d1;
+  border-radius: 0.5rem;
+  background: var(--color-surface, #fff);
+  color: inherit;
+}
+.row-actions-due-date.is-on input { border-color: var(--color-primary); }
+.row-actions-due-note { margin: 0.6rem 0 0; font-size: 0.85rem; color: #78716c; }

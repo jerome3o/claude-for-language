@@ -339,6 +339,41 @@ these, as I'm not going to come back to them for a long time, so it's good to do
   / `study.sentence_round` events carry `where: homework`. Tests: `pass-angles.test.ts`, E2E
   `homework-pass-hard-mode.spec.ts`, Lab `PassHardModeTest`.
 
+## 3f. Self-set homework (Jerome, Nov 2026)
+
+"Claude makes me mini lessons in my own account — a hotel-booking dialogue — and they never reach my Home screen.
+I want to give them to myself as homework, with a due date, like my tutor's."
+
+Home's card deliberately leaves out his own / agent-made / companion lessons never started (§3, `homeHomework`); they
+wait on the Mini Lessons page. **Self-set homework** puts one there on purpose: one of his OWN lessons, readers or
+decks becomes an ordinary assignment of his own — the same `assignments` row, pass, events, statuses, Home card,
+`/homework` list and sync; never a second queue (§2).
+
+- **Representation** (no migration): `relationship_id = 'self'` (`SELF_RELATIONSHIP_ID`, shared/homework/types.ts),
+  `tutor_id = student_id = him`, `source_id = target_id` (his own item), `notified_at` set at insert (the "sent you
+  homework" e-mail never sees it; the "due tomorrow" reminder already skips `tutor_id = student_id`). `assignments`
+  has no foreign key on `relationship_id`, and every tutor view reads assignments by a REAL relationship id
+  (`listRelationshipAssignments`, the homework library, the dashboard's one-off headline, the call recap, prepared
+  activities) — the one student-wide tutor query, the load gauge's `listActiveForStudent`, excludes `'self'`. The
+  joined `tutor_name` is NULL for these rows (`homework-queries.ts` SELECT), so nothing ever says "From <tutor>".
+- **Rules** (`isSelfAssignment`; Lab `Homework.isSelfAssignment`, parity-tested): Home's row carries `self: true`
+  (`HomeHomeworkRow.self`) and shows **"Set by you"** muted before its size (`SELF_HOMEWORK_LABEL`); the heading is
+  never "From <tutor>" over it; `/homework`'s row line ends "· set by you" (`homeworkRowDetail`).
+- **Adding** — Mini Lessons page → a lesson's ⋯ / long-press → **📌 Add to my homework** (first in the menu, only on his
+  own lessons with nothing open on them: `can_add_to_homework`, shared/homework/row-actions.ts) → a due-date step:
+  **Today** (default) · Tomorrow · In 3 days · In a week (`selfHomeworkDueChoices`, shared/homework/self.ts) — the web
+  also has "Or pick a date" → `POST /api/me/homework` (needs a connection; the rows go straight into the device's
+  copy) → toast "📌 Added to your homework — due today" (`selfHomeworkAddedToast`). The card then says "📌 On your
+  homework · due today". Claude: the MCP `add_to_my_homework`, or `create_custom_lesson { as_homework: true }`.
+- **Removing** — the row menu on a self-set row (Home, `/homework`, Mini Lessons) offers **Remove from my homework**
+  (kind `self_assignment`): the same offline-first `skip` event as §3d, no confirm (no tutor to see it), Undo. A removed
+  self-set item is in no list (`sortHomeworkItems` leaves it out of `skipped`; Mini Lessons shows it as his plain
+  lesson again). Adding it again cancels the removed row and writes a fresh one. `PATCH /api/me/homework/:id`
+  moves the date or cancels (self-set rows only).
+- **Idempotent**: an active, not-removed self-set assignment on the same target → `skipped` ("Already on your homework").
+- Analytics: `homework.self_set { action: add | remove | undo, kind, due_in, from }` (web + Lab),
+  `server.homework_self_assigned { kind, mode, count }`.
+
 ## 4. Tutor flow (student page)
 
 1. **Lesson notes** (replaces "Session notes"): one entry per lesson — date, title, and its homework
@@ -399,6 +434,10 @@ Student:
   active ones).
 - `POST /api/me/homework/events` `{ events: [{ id, assignment_id, item_id, result, created_at, undoes? }] }` (`result: 'undo'` + `undoes` takes an answer back, §3b) →
   `{ accepted, assignments }` (recomputed rows).
+- `POST /api/me/homework` `{ items: [{ kind: 'lesson' | 'reader' | 'deck', target_id, mode?: 'one_off' (default) | 'fsrs' |
+  'both', due_date? }], today? }` → 201 `{ assignments, skipped, errors, today }` — self-set homework on his OWN items (§3f;
+  due today in his time zone by default; 200 when everything was already on; 404 when nothing is his).
+  `PATCH /api/me/homework/:id` `{ due_date?, status?: 'cancelled' | 'active' }` — self-set rows only (404 otherwise).
 
 Tutor (relationship's tutor only):
 - `GET /api/relationships/:relId/homework?today=YYYY-MM-DD` → `{ assignments, load }`.
@@ -416,6 +455,9 @@ Tutor (relationship's tutor only):
   `GET …/removal` preview. Deletes only the student's COPY of what this tutor sent (tombstones reach their
   devices), drops the share row and cancels the assignments that pointed at it (the student's Homework card
   drops them on sync). MCP: `remove_student_deck`, `remove_student_lesson`, `remove_student_reader`.
+
+MCP (learner, `mcp-server/src/tools/self-homework.ts`): `add_to_my_homework { lesson_ids?, reader_ids?, deck_ids?, due_date?,
+mode? }` and `create_custom_lesson { …, as_homework?, due_date? }` (§3f) — the user's own account, not send tools.
 
 MCP (tutor, `mcp-server/src/tools/homework.ts`): `get_student_homework`, `assign_homework`,
 `update_homework_assignment`, `add_student_lesson_notes`, `get_homework_draft`, `revise_homework_draft`,

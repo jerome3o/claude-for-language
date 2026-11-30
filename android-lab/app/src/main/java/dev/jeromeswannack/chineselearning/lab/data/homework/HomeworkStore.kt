@@ -6,6 +6,9 @@ import dev.jeromeswannack.chineselearning.lab.core.HomeworkAssignment
 import dev.jeromeswannack.chineselearning.lab.core.HomeworkEvent
 import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.data.api.PassEventsBody
+import dev.jeromeswannack.chineselearning.lab.data.api.SelfHomeworkBody
+import dev.jeromeswannack.chineselearning.lab.data.api.SelfHomeworkItem
+import dev.jeromeswannack.chineselearning.lab.data.api.addSelfHomework
 import dev.jeromeswannack.chineselearning.lab.data.api.LessonSummaryDto
 import dev.jeromeswannack.chineselearning.lab.data.api.OnboardingDto
 import dev.jeromeswannack.chineselearning.lab.data.api.SharedDeckDto
@@ -157,6 +160,22 @@ object HomeworkStore {
     /** Lessons / readers assigned one-off only — package B leaves them out of the lesson mix and the daily reader. */
     suspend fun oneOffOnlyTargetIds(cache: JsonCache): Set<String> =
         runCatching { Homework.oneOffOnlyTargets(cache.get<List<HomeworkAssignment>>(HomeworkKeys.ASSIGNMENTS).orEmpty()) }.getOrDefault(emptySet())
+
+    /**
+     * "📌 Add to my homework" (docs/HOMEWORK.md "Self-set homework"; web services/homework.ts `addSelfHomework`):
+     * POST /api/me/homework for one of my own lessons / readers, then the new rows straight into the cache so
+     * Home's card shows it at once. Needs a connection (the server writes the row). Returns whether it was
+     * already on my homework.
+     */
+    suspend fun addSelfHomework(app: LabApp, kind: String, targetId: String, dueDate: String, today: String): Boolean {
+        val res = app.repo.api.addSelfHomework(SelfHomeworkBody(listOf(SelfHomeworkItem(kind, targetId, "one_off", dueDate)), today))
+        if (res.assignments.isNotEmpty()) {
+            val ids = res.assignments.mapTo(HashSet()) { it.id }
+            val current = app.cache.get<List<HomeworkAssignment>>(HomeworkKeys.ASSIGNMENTS).orEmpty().filter { it.id !in ids }
+            app.cache.put(HomeworkKeys.ASSIGNMENTS, HomeworkKeys.KIND, res.assignments + current)
+        }
+        return res.assignments.isEmpty() && res.skipped.isNotEmpty()
+    }
 
     /** Server events + this phone's events still waiting in the outbox (web: syncHomework's merge). */
     fun mergeEvents(server: List<HomeworkEvent>, local: List<HomeworkEvent>, pendingIds: Set<String>): List<HomeworkEvent> {

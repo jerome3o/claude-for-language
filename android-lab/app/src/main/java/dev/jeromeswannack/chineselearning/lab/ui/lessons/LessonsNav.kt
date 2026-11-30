@@ -138,7 +138,8 @@ class MiniLessonsViewModel(private val app: LabApp) : ViewModel() {
                     dev.jeromeswannack.chineselearning.lab.core.Homework.isSkipped(events.filter { it.assignment_id == a.id }, a.skipped_at)
                 val open = active.filter { !skipped(it) }
                 val openIds = open.mapTo(HashSet()) { it.target_id }
-                _ui.update { u -> u.copy(openHomework = open.associateBy { it.target_id }, skippedHomework = active.filter { skipped(it) && it.target_id !in openIds }.mapTo(HashSet()) { it.target_id }) }
+                // Self-set homework he removed is simply his own lesson again (no tutor sees a skip).
+                _ui.update { u -> u.copy(openHomework = open.associateBy { it.target_id }, skippedHomework = active.filter { skipped(it) && !dev.jeromeswannack.chineselearning.lab.core.Homework.isSelfAssignment(it) && it.target_id !in openIds }.mapTo(HashSet()) { it.target_id }) }
             }
         }
         // Runs saved / cleared (a lesson finished, Start over): the bars follow.
@@ -210,11 +211,13 @@ class MiniLessonsViewModel(private val app: LabApp) : ViewModel() {
     fun menuTarget(entry: dev.jeromeswannack.chineselearning.lab.data.lessons.LessonEntry): dev.jeromeswannack.chineselearning.lab.ui.homework.RowActionTarget {
         val a = _ui.value.openHomework[entry.id]
         val kind = when {
+            a != null && dev.jeromeswannack.chineselearning.lab.core.Homework.isSelfAssignment(a) -> "self_assignment"
             a != null -> if (dev.jeromeswannack.chineselearning.lab.core.Homework.hasOneOff(a.mode)) "assignment" else "tutor_lesson"
             entry.isRevision -> "revision"
             else -> "lesson"
         }
-        return dev.jeromeswannack.chineselearning.lab.ui.homework.RowActionTarget(kind, entry.lesson.title, a?.tutor_name, a?.id, if (a != null) "lesson" else null, entry.id)
+        // His own lesson, nothing open on it: "📌 Add to my homework" (docs/HOMEWORK.md "Self-set homework").
+        return dev.jeromeswannack.chineselearning.lab.ui.homework.RowActionTarget(kind, entry.lesson.title, a?.tutor_name, a?.id, if (a != null) "lesson" else null, entry.id, canAddToHomework = a == null)
     }
 
     fun delete(id: String) {

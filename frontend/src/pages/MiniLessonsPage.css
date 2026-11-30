@@ -179,3 +179,11 @@
   -webkit-touch-callout: none;
   user-select: none;
 }
+
+/* His own lesson on his homework ("📌 Add to my homework", docs/HOMEWORK.md "Self-set homework"). */
+.mini-lesson-homework {
+  margin-top: 0.2rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-primary, #2563eb);
+}

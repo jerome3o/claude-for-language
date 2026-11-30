@@ -13,8 +13,12 @@ import {
   computeHomeworkLoad,
   dedupeWords,
   hasFsrs,
+  hasOneOff,
   isDateString,
   isHomeworkMode,
+  isSelfAssignment,
+  localDate,
+  SELF_RELATIONSHIP_ID,
   passItemIds,
   passProgress,
   livePassEvents,
@@ -36,6 +40,7 @@ import { queueLessonAudio } from './lesson-audio';
 import { getLink } from '../db/homework-links-queries';
 import { cleanLinkNote } from '@shared/homework';
 import { scheduleAssignedEmail } from './homework-emails';
+import { studyDayIn } from './homework-emails/copy';
 
 export class HomeworkError extends Error {
   constructor(public status: 400 | 403 | 404 | 409, message: string) {
@@ -292,4 +297,154 @@ export async function studentLoadInputs(db: D1Database, studentId: string): Prom
 export async function studentLoad(db: D1Database, studentId: string, today: string): Promise<HomeworkLoad> {
   const i = await studentLoadInputs(db, studentId);
   return computeHomeworkLoad({ assignments: i.active, today, fsrsWordsToGo: i.fsrsWordsToGo, newPerDay: i.newPerDay });
+}
+
+// ============ Self-set homework (docs/HOMEWORK.md "Self-set homework") ============
+
+export interface SelfAssignItem {
+  kind: 'deck' | 'lesson' | 'reader';
+  /** The caller's OWN deck / custom_lessons row / graded reader. */
+  target_id: string;
+  mode: HomeworkMode;
+  /** 'YYYY-MM-DD'; default: today in the caller's time zone. Ignored for fsrs-only. */
+  due_date: string | null;
+}
+
+export interface SelfAssignResult {
+  assignments: HomeworkAssignment[];
+  /** Already on his homework (an active, not removed, self-set assignment on the same target). */
+  skipped: Array<{ kind: string; target_id: string; assignment_id: string; reason: string }>;
+  errors: Array<{ kind: string; target_id: string; error: string }>;
+}
+
+/** Validate POST /api/me/homework's items; throws HomeworkError(400). */
+export function parseSelfAssignItems(raw: unknown): SelfAssignItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new HomeworkError(400, 'items is required');
+  if (raw.length > 20) throw new HomeworkError(400, 'At most 20 items at once');
+  return raw.map((r, i) => {
+    const it = (r ?? {}) as Record<string, unknown>;
+    const kind = it.kind;
+    if (kind !== 'deck' && kind !== 'lesson' && kind !== 'reader') throw new HomeworkError(400, `items[${i}].kind must be lesson, reader or deck`);
+    if (typeof it.target_id !== 'string' || !it.target_id) throw new HomeworkError(400, `items[${i}].target_id is required`);
+    const mode = it.mode == null ? 'one_off' : isHomeworkMode(it.mode) ? it.mode : null;
+    if (!mode) throw new HomeworkError(400, `items[${i}].mode must be one_off, fsrs or both`);
+    if (it.due_date != null && !isDateString(it.due_date)) throw new HomeworkError(400, `items[${i}].due_date must be YYYY-MM-DD`);
+    return { kind, target_id: it.target_id, mode, due_date: (it.due_date as string | null | undefined) ?? null };
+  });
+}
+
+/** The caller's study day in their own time zone (users.time_zone; UTC when unset). */
+export async function userToday(db: D1Database, userId: string, now = new Date()): Promise<string> {
+  const row = await db
+    .prepare('SELECT time_zone, day_rollover_hour FROM users WHERE id = ?')
+    .bind(userId)
+    .first<{ time_zone: string | null; day_rollover_hour: number | null }>()
+    .catch(() => null);
+  try {
+    return studyDayIn(now, row?.time_zone || 'UTC', row?.day_rollover_hour ?? null);
+  } catch {
+    return localDate(now);
+  }
+}
+
+/**
+ * A learner gives himself homework: one assignment per item, on his OWN deck / lesson / reader
+ * (anything else → that item's error "… not found in your account"), relationship_id 'self',
+ * tutor_id = student_id = him, due today unless he said otherwise. Idempotent per target: an
+ * active self-set assignment that he hasn't removed is reported in `skipped`; one he removed
+ * (a live `skip`) is cancelled and a fresh one written. Never e-mails, never reaches a tutor.
+ */
+export async function assignSelfHomework(env: Env, userId: string, items: SelfAssignItem[], today: string): Promise<SelfAssignResult> {
+  const db = env.DB;
+  const batchId = crypto.randomUUID();
+  const rows: hw.NewAssignment[] = [];
+  const skipped: SelfAssignResult['skipped'] = [];
+  const errors: SelfAssignResult['errors'] = [];
+  const seen = new Set<string>();
+
+  for (const item of items) {
+    try {
+      const key = `${item.kind}:${item.target_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let title: string;
+      let noteIds: string[] | null = null;
+      if (item.kind === 'lesson') {
+        const lesson = await db.prepare('SELECT id, title FROM custom_lessons WHERE id = ? AND user_id = ?').bind(item.target_id, userId).first<{ id: string; title: string }>();
+        if (!lesson) throw new HomeworkError(404, 'Lesson not found in your account');
+        title = lesson.title;
+      } else if (item.kind === 'reader') {
+        const reader = await db
+          .prepare('SELECT id, title_english, title_chinese FROM graded_readers WHERE id = ? AND user_id = ?')
+          .bind(item.target_id, userId)
+          .first<{ id: string; title_english: string | null; title_chinese: string | null }>();
+        if (!reader) throw new HomeworkError(404, 'Reader not found in your account');
+        title = reader.title_english || reader.title_chinese || 'Reader';
+      } else {
+        const deck = await db.prepare('SELECT id, name FROM decks WHERE id = ? AND user_id = ?').bind(item.target_id, userId).first<{ id: string; name: string }>();
+        if (!deck) throw new HomeworkError(404, 'Deck not found in your account');
+        noteIds = (await hw.listDeckNotes(db, deck.id)).map((n) => n.id);
+        if (noteIds.length === 0) throw new HomeworkError(400, 'This deck has no words yet');
+        title = deck.name;
+      }
+
+      const existing = await hw.listActiveSelfAssignments(db, userId, item.kind, item.target_id);
+      if (existing.length > 0) {
+        const events = await hw.listEvents(db, existing.map((a) => a.id));
+        const open = existing.find((a) => !liveSkip(events.filter((e) => e.assignment_id === a.id)));
+        if (open) {
+          skipped.push({ kind: item.kind, target_id: item.target_id, assignment_id: open.id, reason: 'Already on your homework' });
+          continue;
+        }
+        // Removed earlier ("Remove from my homework" = a skip): retire those, then add it afresh.
+        for (const a of existing) await hw.patchAssignment(db, a.id, { status: 'cancelled' });
+      }
+
+      const due = hasOneOff(item.mode) ? item.due_date ?? today : null;
+      for (const r of assignmentRowsFor({ kind: item.kind, mode: item.mode, title, due_date: due }, noteIds, today)) {
+        rows.push({
+          relationship_id: SELF_RELATIONSHIP_ID,
+          tutor_id: userId,
+          student_id: userId,
+          batch_id: batchId,
+          kind: item.kind,
+          target_id: item.target_id,
+          source_id: item.target_id,
+          mode: item.mode,
+          notified: true,
+          ...r,
+        });
+      }
+    } catch (error) {
+      errors.push({ kind: item.kind, target_id: item.target_id, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  const assignments = await hw.insertAssignments(db, rows);
+  for (const kind of ['deck', 'lesson', 'reader'] as const) {
+    const mine = assignments.filter((a) => a.kind === kind);
+    if (mine.length) void trackServer('server.homework_self_assigned', { kind, mode: mine[0].mode, count: mine.length }, { env, userId });
+  }
+  return { assignments, skipped, errors };
+}
+
+/** PATCH /api/me/homework/:id — only homework he set himself: move the due date, cancel or re-activate. */
+export async function patchSelfHomework(db: D1Database, userId: string, id: string, body: { due_date?: unknown; status?: unknown }): Promise<HomeworkAssignment> {
+  const a = await hw.getAssignment(db, id);
+  if (!a || a.student_id !== userId || !isSelfAssignment(a)) throw new HomeworkError(404, 'Self-set homework not found');
+  const patch: { due_date?: string | null; status?: 'active' | 'cancelled' } = {};
+  if (body.due_date !== undefined) {
+    if (body.due_date !== null && !isDateString(body.due_date)) throw new HomeworkError(400, 'due_date must be YYYY-MM-DD');
+    if (a.mode === 'fsrs') throw new HomeworkError(400, 'A long-term-only assignment has no due date');
+    patch.due_date = body.due_date as string | null;
+  }
+  if (body.status !== undefined) {
+    if (body.status !== 'cancelled' && body.status !== 'active') throw new HomeworkError(400, "status must be 'cancelled' or 'active'");
+    patch.status = body.status;
+  }
+  if (patch.due_date === undefined && patch.status === undefined) throw new HomeworkError(400, 'Nothing to change: give due_date or status');
+  await hw.patchAssignment(db, a.id, patch);
+  let updated = (await hw.getAssignment(db, a.id))!;
+  if (patch.status === 'active') [updated] = await recomputeProgress(db, [updated]);
+  return updated;
 }

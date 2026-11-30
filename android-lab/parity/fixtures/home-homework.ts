@@ -49,10 +49,12 @@ function assignment(i: number): HomeworkAssignment {
   const partIndex = int(0, partCount - 1);
   const noteIds = kind === 'deck' ? Array.from({ length: int(0, 12) }, (_, k) => `a${i}n${k}`) : null;
   const status = pick(['active', 'active', 'active', 'done', 'cancelled'] as const);
+  // Self-set homework (docs/HOMEWORK.md "Self-set homework"): no relationship, no tutor name.
+  const self = kind !== 'link' && r() < 0.2;
   return {
     id: `a${i}`,
-    relationship_id: 'rel',
-    tutor_id: 't',
+    relationship_id: self ? 'self' : 'rel',
+    tutor_id: self ? 's' : 't',
     student_id: 's',
     batch_id: null,
     kind,
@@ -70,7 +72,7 @@ function assignment(i: number): HomeworkAssignment {
     completed_at: null,
     created_at: `2026-09-${String(int(10, 28)).padStart(2, '0')}T0${int(0, 9)}:00:00.000Z`,
     updated_at: '2026-09-28T10:00:00.000Z',
-    tutor_name: r() < 0.85 ? pick(TUTORS) : null,
+    tutor_name: self ? null : r() < 0.85 ? pick(TUTORS) : null,
   };
 }
 
@@ -198,6 +200,12 @@ function caseOf(
   cases.push(caseOf(assignments, [], longTerm, 4, null, lessons.filter((x) => x.id !== 'rev-own'), {}));
   // Only his own lessons, never started: no rows at all.
   cases.push(caseOf([], [], [], 4, null, lessons.filter((x) => x.id.startsWith('china') || x.id === 'companion'), {}));
+  // …until he adds one to his homework ("📌 Add to my homework"): a row beside the tutor's, "Set by you".
+  const selfHw: HomeworkAssignment = { ...oneOff('hw-self', 'china-5', TODAY), relationship_id: 'self', tutor_id: 's', tutor_name: null };
+  cases.push(caseOf([...assignments, selfHw], [], longTerm, 10, null, lessons, {}));
+  cases.push(caseOf([selfHw], [], [], 4, null, lessons.filter((x) => x.id.startsWith('china')), {}));
+  // Removed again (a skip): gone.
+  cases.push(caseOf([selfHw], [{ id: 'sk', assignment_id: 'hw-self', item_id: 'china-5', result: 'skip', created_at: '2026-09-28T20:00:00.000Z' }], [], 4, null, [], {}));
 }
 
 const due = Array.from({ length: 30 }, () => {

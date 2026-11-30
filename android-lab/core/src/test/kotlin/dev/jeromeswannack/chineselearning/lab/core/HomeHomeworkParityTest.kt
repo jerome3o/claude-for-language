@@ -92,6 +92,7 @@ class HomeHomeworkParityTest {
                 assertEquals(eo["tone"]!!.str, row.tone, "$where tone")
                 assertEquals(eo["route"]!!.str, row.route, "$where route")
                 assertEquals(eo["tutor_name"]!!.str, row.tutorName, "$where tutor")
+                assertEquals(eo["self"]!!.jsonPrimitive.boolean, row.self, "$where self")
             }
         }
         assertTrue(cases.size >= 155)
