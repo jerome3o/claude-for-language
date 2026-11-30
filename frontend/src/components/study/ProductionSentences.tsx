@@ -2,11 +2,16 @@
  * "Or say a sentence" on the English → 汉字 card (meaning_to_hanzi; docs/STUDY_SESSION.md "Say the answer" → "Or say a
  * sentence"; rules shared/study/productionSentence.ts, Lab ui/study/ProductionSentenceUi.kt).
  *
- * Question side — under the English meaning, a compact list of ≤ 2 of the note's example sentences IN ENGLISH (never
- * their Chinese / pinyin before the answer):
+ * Question side — under the English meaning, a compact list of ≤ 5 of the note's example sentences IN ENGLISH (never
+ * their Chinese / pinyin before the answer), one per row:
  *
  *     Or say a sentence:
- *     ( I'm going to the bank to get money. )  ( Let's go to the bank. )
+ *     │ I'm going to the bank to get money.  │
+ *     │ Let's go to the bank.                │
+ *     │ What time does the bank open?        │
+ *
+ * Fewer than four → the sentence top-up is asked for more (`productionTopUpWant` → `requestMoreSentences`), so the
+ * next showing has more to choose from.
  *
  * A tap picks one (highlighted; "Say this in Chinese:"), and the 🎤 then records his Chinese for it; a second tap
  * clears it. Not picking = as before (the word, or a sentence of his own).
@@ -17,10 +22,10 @@
  * reason on tap, ✓ Natural + 💬 Coach, or the flags + ✨ Say it better + Open in Coach). Practice only: no review
  * event, the rating is never blocked; offline → the word match only.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   PRODUCTION_EXAMPLE_LABEL, PRODUCTION_SENTENCE_CHOSEN, PRODUCTION_SENTENCE_PROMPT, productionExamples, productionSentenceApplies,
-  productionSentenceFixTask, productionSentenceRequest, type ProductionExample,
+  productionSentenceFixTask, productionSentenceRequest, productionTopUpWant, type ProductionExample, type ProductionSentenceRow,
 } from '@shared/study/productionSentence';
 import { isCardSentenceKey } from '@shared/study/cardSentence';
 import { sentenceHistoryKey, type SentenceStats } from '@shared/study/sentenceHistory';
@@ -29,6 +34,7 @@ import { useRoundSentences } from './SentenceRound';
 import { InstantFeedbackLine, useInstantFeedback } from '../instantFeedback/InstantFeedbackLine';
 import type { InstantRequest } from '../../api/instantFeedback';
 import { track } from '../../services/analytics';
+import { requestMoreSentences } from '../../services/sentencePractice';
 import './ProductionSentences.css';
 
 /** An offered example and its clip (▶ on the answer side). */
@@ -43,20 +49,28 @@ export function useProductionExamples(
   const applies = productionSentenceApplies(cardType, note.hanzi);
   // The card's own sentence may lack its English (MCP-added / older notes): fetched once when online, cached on the row.
   const rows = useRoundSentences(note, applies, { fetchMissingEnglish: true });
-  return useMemo(() => {
-    if (!applies || !rows) return [];
+  const args = useMemo(() => {
+    if (!applies || !rows) return null;
     let alternatives: string[] = [];
     try { alternatives = note.alternatives ? (JSON.parse(note.alternatives) as string[]) : []; } catch { alternatives = []; }
     const hiddenKeys = rows.filter((r) => !!stats?.get(sentenceHistoryKey(r.key))?.hidden).map((r) => r.key);
-    const audio = new Map(rows.map((r) => [r.key, r.audio_url]));
-    return productionExamples({
-      cardType,
-      word: note.hanzi,
-      alternatives,
-      rows: rows.map((r) => ({ key: r.key, hanzi: r.hanzi, translation: r.translation, pinyin: r.pinyin, focus: r.focus ?? null, fromCard: isCardSentenceKey(r.key) })),
-      hiddenKeys,
-    }).map((e) => ({ ...e, audio_url: audio.get(e.key) ?? null }));
+    const productionRows: ProductionSentenceRow[] = rows.map((r) => ({
+      key: r.key, hanzi: r.hanzi, translation: r.translation, pinyin: r.pinyin, focus: r.focus ?? null, fromCard: isCardSentenceKey(r.key),
+    }));
+    return { cardType, word: note.hanzi, alternatives, rows: productionRows, hiddenKeys };
   }, [applies, rows, stats, cardType, note.hanzi, note.alternatives]);
+  // Fewer than four to choose from → more are made in the background for the next showing (one job per note a
+  // day on the server, at most every ten minutes here; offline it waits for the sync). Once the history is read.
+  const topUp = args && stats ? productionTopUpWant(args) : null;
+  const topUpCount = topUp?.count ?? 0;
+  useEffect(() => {
+    if (topUpCount > 0) requestMoreSentences(note.id, { reason: 'production', count: topUpCount });
+  }, [note.id, topUpCount]);
+  return useMemo(() => {
+    if (!args || !rows) return [];
+    const audio = new Map(rows.map((r) => [r.key, r.audio_url]));
+    return productionExamples(args).map((e) => ({ ...e, audio_url: audio.get(e.key) ?? null }));
+  }, [args, rows]);
 }
 
 /** The question side's list: tap to pick (and tap again to clear). */

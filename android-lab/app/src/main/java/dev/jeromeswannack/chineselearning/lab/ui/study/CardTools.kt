@@ -48,6 +48,8 @@ import dev.jeromeswannack.chineselearning.lab.data.api.studyNote
 import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import dev.jeromeswannack.chineselearning.lab.data.platform.Outbox
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -202,6 +204,37 @@ class CardTools(private val app: LabApp) {
             topUpAsked -= ask.toSet()
             throw e
         }
+    }
+
+    /**
+     * "Or say a sentence" (core ProductionSentence.topUpWant; the web's `topUpProductionSentences`): of these notes
+     * (this English → 汉字 card and the next ones in the queue), the ones that would offer fewer than four English
+     * examples — counted from the phone's rows and his hidden ones, like the card — ask the sentence top-up for more
+     * (reason "production", one post; at most every ten minutes per word here, one job per note a day on the server).
+     * Online only.
+     */
+    suspend fun topUpProduction(noteIds: List<String>) {
+        if (!app.online.value || StudyPrefs.get(app).forcedOffline.value) return
+        val store = dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore
+        runCatching { store.load(app) }
+        val events = store.events.value.orEmpty()
+        val wants = withContext(Dispatchers.IO) {
+            noteIds.distinct().mapNotNull { id ->
+                val note = repo.dao.note(id) ?: return@mapNotNull null
+                val rows = noteSentenceRows(note, repo.dao.sentencesFor(id))
+                val stats = store.stats(events, id)
+                val alternatives = note.alternatives?.let {
+                    runCatching { repo.api.json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrDefault(emptyList())
+                }.orEmpty()
+                val want = dev.jeromeswannack.chineselearning.lab.core.ProductionSentence.topUpWant(
+                    dev.jeromeswannack.chineselearning.lab.core.CardTypes.MEANING_TO_HANZI, note.hanzi, alternatives,
+                    rows.map { dev.jeromeswannack.chineselearning.lab.core.ProductionSentence.Row(it.id, it.hanzi, it.translation, it.pinyin, it.focus, it.isCard) },
+                    rows.filter { stats[dev.jeromeswannack.chineselearning.lab.core.SentenceHistory.key(it.id)]?.hidden != null }.map { it.id },
+                ) ?: return@mapNotNull null
+                id to want.count
+            }.toMap()
+        }
+        store.requestMoreBatch(app, dev.jeromeswannack.chineselearning.lab.core.ProductionSentence.TOPUP_REASON, wants)
     }
 
     fun explainKey(sentenceId: String) = "study/explain/v2/$sentenceId"

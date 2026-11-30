@@ -380,7 +380,7 @@ fun CardStage(
         onHide = { key, reason -> dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.hide(labApp, note.id, key, reason, "list") },
         onUnhide = { key -> dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.unhide(labApp, note.id, key, "list") },
     ) else null
-    // "Or say a sentence" (meaning → hanzi of a word; core ProductionSentence): ≤ 2 of the note's example sentences in
+    // "Or say a sentence" (meaning → hanzi of a word; core ProductionSentence): ≤ 5 of the note's example sentences in
     // English under the meaning — the card's own one's English fetched once when it has none — and the one he picked.
     val productionApplies = ProductionSentence.applies(view.card.cardType, note.hanzi)
     val productionRows = rememberRoundClueEnglish(

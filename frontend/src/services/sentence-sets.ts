@@ -18,6 +18,10 @@ import { isEffectivelyOffline } from './offlineMode';
 import { listenContextRows, listenNaturalCount, needsSentenceTopUp } from '@shared/study/listenContext';
 import { withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
 import { isContrivedSentence } from '@shared/study/sentenceFocus';
+import { productionSentenceApplies, productionTopUpWant } from '@shared/study/productionSentence';
+import { isCardSentenceKey } from '@shared/study/cardSentence';
+import { sentenceHistoryKey } from '@shared/study/sentenceHistory';
+import { getSentenceStats, requestMoreSentencesBatch } from './sentencePractice';
 
 /**
  * Sentence sets: offline-first storage + sync.
@@ -319,7 +323,39 @@ export async function topUpSentenceSets(): Promise<{ queued: number; remaining: 
   await topUpListeningSentences(await getUpcomingListeningNoteIds()).catch((err) =>
     console.error('[sentence-sets] Listening top-up failed:', err)
   );
+  // …and the upcoming English → 汉字 cards with fewer than four English examples to choose from.
+  await topUpProductionSentences(await getUpcomingNoteIdsOfType('meaning_to_hanzi')).catch((err) =>
+    console.error('[sentence-sets] Production top-up failed:', err)
+  );
   return result;
+}
+
+/**
+ * "Or say a sentence" ahead of time (shared/study/productionSentence.ts `productionTopUpWant`): of these notes (the
+ * upcoming English → 汉字 cards), the ones that would offer fewer than four English examples — counted from the
+ * device's rows and his hidden ones, like the card — ask the sentence top-up for more (reason `production`; at most
+ * every ten minutes per word here, one job per note a day on the server). Online only; the card asks again itself.
+ */
+export async function topUpProductionSentences(noteIds: string[]): Promise<number> {
+  if (!navigator.onLine || isEffectivelyOffline() || noteIds.length === 0) return 0;
+  const wants: Record<string, { reason: 'production'; count: number }> = {};
+  for (const noteId of noteIds) {
+    const note = await db.notes.get(noteId);
+    if (!note || !productionSentenceApplies('meaning_to_hanzi', note.hanzi)) continue;
+    const rows = await getNoteSentenceRows(noteId, note);
+    const stats = await getSentenceStats(noteId);
+    let alternatives: string[] = [];
+    try { alternatives = note.alternatives ? (JSON.parse(note.alternatives) as string[]) : []; } catch { alternatives = []; }
+    const want = productionTopUpWant({
+      cardType: 'meaning_to_hanzi',
+      word: note.hanzi,
+      alternatives,
+      rows: rows.map((r) => ({ key: r.id, hanzi: r.hanzi, translation: cachedSentenceTranslation(r), focus: r.focus ?? null, fromCard: isCardSentenceKey(r.id) })),
+      hiddenKeys: rows.filter((r) => !!stats.get(sentenceHistoryKey(r.id))?.hidden).map((r) => r.id),
+    });
+    if (want) wants[noteId] = want;
+  }
+  return requestMoreSentencesBatch(wants);
 }
 
 /** Notes a listening top-up was asked for this session (the server keeps its own once-a-day rule). */
@@ -359,12 +395,17 @@ export async function topUpListeningSentences(noteIds: string[]): Promise<number
 }
 
 /** Upcoming listening cards' notes (due within a day, then new ones), soonest first. */
-async function getUpcomingListeningNoteIds(limit = 30): Promise<string[]> {
+function getUpcomingListeningNoteIds(limit = 30): Promise<string[]> {
+  return getUpcomingNoteIdsOfType('audio_to_hanzi', limit);
+}
+
+/** Upcoming cards of one type (due within a day), their notes soonest first. */
+async function getUpcomingNoteIdsOfType(cardType: string, limit = 30): Promise<string[]> {
   const now = Date.now();
   const due = await db.cards
     .where('due_timestamp')
     .belowOrEqual(now + 24 * 60 * 60 * 1000)
-    .filter((c) => c.card_type === 'audio_to_hanzi')
+    .filter((c) => c.card_type === cardType)
     .limit(limit)
     .toArray();
   const ordered = due.sort((a, b) => (a.due_timestamp ?? Infinity) - (b.due_timestamp ?? Infinity));

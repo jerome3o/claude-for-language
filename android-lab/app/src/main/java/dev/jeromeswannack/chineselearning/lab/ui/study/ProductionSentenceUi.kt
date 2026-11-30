@@ -5,13 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -39,7 +38,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
  * "Or say a sentence" on the English → 汉字 card (meaning_to_hanzi; docs/STUDY_SESSION.md "Say the answer" → "Or say a
  * sentence"; rules core ProductionSentence, the web's components/study/ProductionSentences.tsx).
  *
- * Question: under the English meaning, ≤ 2 of the note's example sentences IN ENGLISH (never their Chinese / pinyin);
+ * Question: under the English meaning, ≤ 5 of the note's example sentences IN ENGLISH (never their Chinese / pinyin), one per row;
  * a tap picks one (outlined, ✓, "Say this in Chinese:") and the 🎤 records his Chinese for it; a second tap clears it.
  * Answer: a spoken answer holding the word in a sentence is right ("✓ Used in a sentence", SpokenResultRow `sentence`);
  * under it the example he translated ("The example: … ▶") and Jev's instant read of his sentence (InstantSentenceLine:
@@ -54,8 +53,11 @@ object ProductionSentenceTags {
     const val EXAMPLE_PLAY = "production-example-play"
 }
 
-/** The question's list (the web's ProductionSentencePicker). [onPick] gets the new key (null = cleared) and the index. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * The question's list (the web's ProductionSentencePicker): ≤ 5 English examples, one per row, full width and
+ * left-aligned so four or five read as a list and stay compact (each row ≥ 44dp; the card scrolls if it must).
+ * [onPick] gets the new key (null = cleared) and the index.
+ */
 @Composable
 fun ProductionSentencePicker(
     examples: List<ProductionSentence.Example>,
@@ -66,37 +68,32 @@ fun ProductionSentencePicker(
     if (examples.isEmpty()) return
     val chosen = examples.firstOrNull { it.key == chosenKey }
     Column(
-        modifier.fillMaxWidth().padding(top = 10.dp).testTag(ProductionSentenceTags.LIST),
+        modifier.fillMaxWidth().widthIn(max = 480.dp).padding(top = 10.dp).testTag(ProductionSentenceTags.LIST),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Text(if (chosen != null) ProductionSentence.CHOSEN else ProductionSentence.PROMPT, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Lab.colors.muted)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            examples.forEachIndexed { i, e ->
-                val on = e.key == chosenKey
-                val shape = RoundedCornerShape(14.dp)
-                Box(
-                    Modifier
-                        .heightIn(min = 44.dp)
-                        .clip(shape)
-                        .background(if (on) Lab.colors.accent.copy(alpha = 0.10f) else Lab.colors.card)
-                        .border(if (on) 2.dp else 1.dp, if (on) Lab.colors.accent else Lab.colors.cardBorder, shape)
-                        .bouncyClickable { onPick(if (on) null else e.key, i) }
-                        .semantics { role = Role.Button; selected = on }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("${ProductionSentenceTags.ITEM}-$i"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        (if (on) "✓ " else "") + e.english,
-                        fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
-                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = Lab.colors.ink,
-                    )
-                }
+        examples.forEachIndexed { i, e ->
+            val on = e.key == chosenKey
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(shape)
+                    .background(if (on) Lab.colors.accent.copy(alpha = 0.10f) else Lab.colors.card)
+                    .border(if (on) 2.dp else 1.dp, if (on) Lab.colors.accent else Lab.colors.cardBorder, shape)
+                    .bouncyClickable { onPick(if (on) null else e.key, i) }
+                    .semantics { role = Role.Button; selected = on }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("${ProductionSentenceTags.ITEM}-$i"),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    (if (on) "✓ " else "") + e.english,
+                    fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Start,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = Lab.colors.ink,
+                )
             }
         }
     }

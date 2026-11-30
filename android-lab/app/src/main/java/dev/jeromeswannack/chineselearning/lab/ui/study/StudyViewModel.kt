@@ -838,6 +838,12 @@ class StudyViewModel(
                 val upcoming = queue.asSequence().filter { it.cardType == dev.jeromeswannack.chineselearning.lab.core.CardTypes.AUDIO_TO_HANZI }.map { it.noteId }.take(10).toList()
                 runCatching { tools.topUpListening(listOf(view.note.id) + upcoming) }
             }
+            // "Or say a sentence": this English → 汉字 card and the next ones with fewer than four English examples
+            // to choose from get more queued (core ProductionSentence.topUpWant; reason "production").
+            if (view.card.cardType == dev.jeromeswannack.chineselearning.lab.core.CardTypes.MEANING_TO_HANZI) {
+                val upcoming = queue.asSequence().filter { it.cardType == dev.jeromeswannack.chineselearning.lab.core.CardTypes.MEANING_TO_HANZI }.map { it.noteId }.take(10).toList()
+                runCatching { tools.topUpProduction(listOf(view.note.id) + upcoming) }
+            }
             backgroundFill(view.note)
         }
     }

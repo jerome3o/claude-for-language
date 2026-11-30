@@ -145,6 +145,27 @@ object SentencePracticeStore {
         }
     }
 
+    /**
+     * Several words at once (the web's `requestMoreSentencesBatch`: the look-ahead over the upcoming English → 汉字
+     * cards, core ProductionSentence.topUpWant): the same per-word rule as [requestMore] (at most every ten minutes, a
+     * waiting one isn't asked again), one post. Online only — offline the card asks when it shows. [wants] = note → count.
+     */
+    fun requestMoreBatch(app: LabApp, reason: String, wants: Map<String, Int>) {
+        if (wants.isEmpty() || !app.online.value) return
+        appContext = app.applicationContext
+        val t = topUps(app)
+        val ask = wants.entries.take(50)
+            .filter { (id, count) -> t.claim(id, SentenceTopUps.Want(reason, count), online = true) == SentenceTopUps.Decision.SEND }
+            .associate { it.key to it.value }
+        if (ask.isEmpty()) return
+        for (count in ask.values) Analytics.track("study.sentence_topup_requested", mapOf("why" to reason, "count" to count, "queued" to true))
+        app.scope.launch {
+            runCatching { app.repo.api.topUpSentences(ask.keys.toList(), reason, ask) }
+                .onSuccess { pullNewSentencesSoon(app, ask.keys.toList()) }
+                .onFailure { for ((id, count) in ask) t.failed(id, SentenceTopUps.Want(reason, count)) }
+        }
+    }
+
     /** `pullNewSentencesSoon`: when the new rows are pulled after an ask (the server writes them in well under a minute). */
     val PULL_DELAYS_MS = listOf(45_000L, 150_000L)
 
