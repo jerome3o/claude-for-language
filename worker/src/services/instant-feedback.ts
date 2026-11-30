@@ -8,7 +8,7 @@
  * - E2E_TEST_MODE takes the deterministic stand-in FIRST (`fakeInstantSignals`), whatever key is set.
  * - No key / Jev down / a timeout → `{ result: null }`: the surface behaves as it did before.
  */
-import { scrubSpokenTranscript } from '@shared/cards/answer';
+import { scrubSpokenTranscript, spokenCheckAnswer } from '@shared/cards/answer';
 import {
   isInstantSurface, instantRoute, parseInstantResult, type InstantResult, type InstantSignals, type InstantSurface,
 } from '@shared/instant-feedback';
@@ -16,11 +16,15 @@ import { sentenceCheckAnswer, withoutPunctuation } from '@shared/lesson/sentence
 import type { AnswerCheckInput } from '@shared/lesson/answerCheck';
 import type { Env } from '../types';
 import { askJev, jevDeps, type JevDeps } from './jev/client';
-import { readJevSignals, rubricQuestions } from './jev/rubric';
+import { readJevSignals, readSlip, rubricQuestions, withSlip } from './jev/rubric';
 import { answerCheckUserTurn } from './answer-check';
+import { restoreSpokenWords, transcriptPinyinLine, wordWithPinyin } from './transcript-slips';
 
-/** Bump when the questions / the state change: older cached reads are then asked again. v2 = the per-word target questions. */
-export const INSTANT_FEEDBACK_VERSION = 2;
+/**
+ * Bump when the questions / the state change: older cached reads are then asked again. v2 = the per-word target
+ * questions; v3 = transcription slips (the target word put back, the transcript's pinyin, the slip question).
+ */
+export const INSTANT_FEEDBACK_VERSION = 3;
 
 export const INSTANT_LIMITS = { answer: 300, word: 40, words: 6, task: 300, prompt: 500, model: 300, focus: 120, hints: 8 } as const;
 
@@ -80,7 +84,26 @@ export function pickInstantInput(raw: unknown): { input: InstantInput } | { prob
   if (focus) out.focus = focus;
   const hints = Array.isArray(b.hints) ? b.hints.filter((h): h is string => typeof h === 'string' && !!h.trim()).map((h) => str(h, L.word)).slice(0, L.hints) : [];
   if (hints.length) out.hints = hints;
-  return { input: out };
+  return { input: restoreInstantInput(out) };
+}
+
+/** A focus that is one word (1–4 Chinese characters): the translate surface's target word. */
+const ONE_WORD = /^\p{Script=Han}{1,4}$/u;
+
+/** The words a spoken answer is restored to: the target words, or a translate answer's one-word focus. */
+function slipWords(input: InstantInput): string[] {
+  if (input.words?.length) return input.words;
+  if (input.surface === 'translate' && input.focus && ONE_WORD.test(input.focus)) return [input.focus];
+  return [];
+}
+
+/**
+ * Transcription slips (services/transcript-slips.ts): a spoken answer with the target word(s) put back where the
+ * recogniser wrote same-sounding characters. The apps restore first; idempotent.
+ */
+export function restoreInstantInput(input: InstantInput): InstantInput {
+  const { text } = restoreSpokenWords(input.answer, slipWords(input), input.input);
+  return text === input.answer ? input : { ...input, answer: text };
 }
 
 function answerCheckInputOf(input: InstantInput): AnswerCheckInput {
@@ -98,14 +121,20 @@ function answerCheckInputOf(input: InstantInput): AnswerCheckInput {
 
 /** The STATE Jev judges: the same user turn Claude's check of that surface sees (the experiment's set-up). */
 export function instantState(input: InstantInput): string {
-  if (input.surface === 'translate' || input.surface === 'oral') return answerCheckUserTurn(answerCheckInputOf(input));
+  if (input.surface === 'translate' || input.surface === 'oral') {
+    const turn = answerCheckUserTurn(answerCheckInputOf(input));
+    const py = transcriptPinyinLine(spokenCheckAnswer(input.answer, input.input), input.input);
+    return py ? `${turn}\n${py}` : turn;
+  }
   const spoken = input.input === 'spoken' || input.input === 'edited';
-  const words = input.words ?? [];
+  const words = (input.words ?? []).map((w) => (spoken ? wordWithPinyin(w) : w));
+  const sentence = sentenceCheckAnswer(input.answer, input.input);
   return [
     input.surface === 'read_sentence' ? `Target word: ${words.join('、')}` : `Target words: ${words.join('、')}`,
     input.task ? `Task: ${input.task}` : null,
     // The same sentence Claude's check reads: punctuation never graded, hesitation sounds dropped.
-    `The learner's sentence${spoken ? ' (SPOKEN — speech-recognition transcript, punctuation removed)' : ''}: ${sentenceCheckAnswer(input.answer, input.input)}`,
+    `The learner's sentence${spoken ? ' (SPOKEN — automatic speech-recognition transcript, punctuation removed)' : ''}: ${sentence}`,
+    transcriptPinyinLine(sentence, input.input) || null,
   ].filter(Boolean).join('\n');
 }
 
@@ -156,8 +185,9 @@ export interface InstantDeps {
   jev?: JevDeps | null;
 }
 
-export async function instantFeedback(env: Pick<Env, 'DB' | 'E2E_TEST_MODE' | 'TYPESAFE_AI_KEY'>, input: InstantInput, deps: InstantDeps = {}): Promise<InstantOutcome> {
+export async function instantFeedback(env: Pick<Env, 'DB' | 'E2E_TEST_MODE' | 'TYPESAFE_AI_KEY'>, raw: InstantInput, deps: InstantDeps = {}): Promise<InstantOutcome> {
   const started = Date.now();
+  const input = restoreInstantInput(raw);
   if (env.E2E_TEST_MODE === 'true') {
     return { result: instantRoute(fakeInstantSignals(input)), cached: false, ms: Date.now() - started };
   }
@@ -176,15 +206,19 @@ export async function instantFeedback(env: Pick<Env, 'DB' | 'E2E_TEST_MODE' | 'T
   }
   if (!jev) return { result: null, cached: false, ms: Date.now() - started, reason: 'unavailable' };
   const words = input.surface === 'sentence_making' ? (input.words ?? []).length : 0;
-  const answer = await askJev(instantState(input), rubricQuestions(input.surface, input.words ?? []), jev);
-  const signals = answer ? readJevSignals(answer.answers, words) : null;
+  const spoken = input.input === 'spoken' || input.input === 'edited';
+  const answer = await askJev(instantState(input), rubricQuestions(input.surface, input.words ?? [], { spoken }), jev);
+  const read = answer ? readJevSignals(answer.answers, words) : null;
+  // A likely transcription slip softens the flags a same-sounding wrong character alone raises (jev/rubric withSlip).
+  const slip = spoken && answer ? readSlip(answer.answers) : null;
+  const signals = read ? withSlip(read, slip) : null;
   if (!signals) return { result: null, cached: false, ms: Date.now() - started, reason: 'failed' };
   const result = instantRoute(signals);
   if (db) {
     try {
       await db.prepare(
         'INSERT OR REPLACE INTO lesson_answer_checks (hash, version, exercise_type, verdict, check_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      ).bind(hash, INSTANT_FEEDBACK_VERSION, `instant:${input.surface}`, result.route, JSON.stringify({ signals }), new Date().toISOString()).run();
+      ).bind(hash, INSTANT_FEEDBACK_VERSION, `instant:${input.surface}`, result.route, JSON.stringify(slip == null ? { signals } : { signals, slip }), new Date().toISOString()).run();
     } catch (error) {
       console.warn('[instant] cache write failed:', error instanceof Error ? error.message : error);
     }

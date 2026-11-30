@@ -20,7 +20,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import {
   cleanSentenceFixProblem, normalizeSentenceFeedback, normalizeSentenceFix, sentenceCheckAnswer, sentenceCheckCacheText, sentenceFixProblem,
   sentenceResultState, legacyVerdict, SentenceFixRejected, SENTENCE_FIX_FAILED, SENTENCE_CHECK_CACHE_TYPE, SENTENCE_CHECK_VERSION,
-  SENTENCE_FIX_CACHE_TYPE, SENTENCE_FIX_VERSION, type SentenceCheckInput, type SentenceFeedback, type SentenceFix,
+  SENTENCE_FIX_CACHE_TYPE, SENTENCE_FIX_VERSION, SENTENCE_RIGHT_HEADLINE, type SentenceCheckInput, type SentenceFeedback, type SentenceFix,
 } from '@shared/lesson/sentenceCheck';
 import {
   normalizePillReview, parseInstantResult, pillCacheTag, pillsPromptBlock, reconcileWithPills, reviewPillIds,
@@ -29,9 +29,12 @@ import {
 import { applyYiBuToneChanges } from '@shared/pinyin/toneChange';
 import { structuredCall, StructuredCallError } from './structured-call';
 import { HAIKU_MODEL, SONNET_MODEL } from './models';
-import { appPinyin } from './answer-check';
+import { appPinyinFull } from './answer-check';
+import type { PinyinReadingSources } from './pinyin-check';
 import { judgeSentence, sentenceJudgeSystem, SPOKEN_SENTENCE_RULE } from './sentence-judge';
 import { instantFeedback } from './instant-feedback';
+import { restoreSpokenWords, transcriptPinyinLine } from './transcript-slips';
+import { differsOnlyBySound } from '@shared/cards/answer';
 
 export { withoutPunctuation } from '@shared/lesson/sentenceCheck';
 export { SPOKEN_SENTENCE_RULE } from './sentence-judge';
@@ -49,6 +52,7 @@ export const SENTENCE_CHECK_SYSTEM = sentenceJudgeSystem('lesson');
 export const SENTENCE_FIX_SYSTEM = `A Chinese learner made their own sentence with some target words, and a check found a problem with it (you are told what). Fix THEIR sentence so that problem is gone, with the SMALLEST edits that do it: keep their idea, their words and their structure wherever you can, and keep every target word.
 - The fix must address the problem you are given. When it is about MEANING — the sentence doesn't hang together, a clause doesn't follow, it states a fact without saying what the target words set up (e.g. 从我妈妈的角度来看 followed by no view of hers) — ADD or change the words that are missing (what the mother thinks, what actually happened…), keeping the rest of their sentence. Example: 我本来要去健身馆，但是我学中文。 → 我本来要去健身房，可是后来去学中文了。
 - Changing only punctuation or spacing is NOT a fix: the words must change.
+- Swapping a character for one that sounds exactly the same (the same syllable and tone) is NOT a fix either: in a spoken sentence that character is the speech recogniser's, not the learner's — keep it as the word they meant, and never mention it in "why".
 - Give the fixed sentence in simplified characters, its English, pinyin with tone marks, and one short line saying what you changed and why.
 
 ${SPOKEN_SENTENCE_RULE}
@@ -78,19 +82,28 @@ export interface SentenceMakingDeps {
   instant?: InstantResult | null;
   /** Jev, for callers without a read in hand (the experiment). */
   jev?: { apiKey: string };
+  /** CC-CEDICT readings for a character pinyin-pro doesn't know (the fix's pinyin; `pinyinSources(env)`). */
+  pinyin?: PinyinReadingSources;
 }
 
-/** What the check sees: the sentence through `sentenceCheckAnswer` (punctuation never graded; spoken fillers dropped). */
+/**
+ * What the check sees: the sentence through `sentenceCheckAnswer` (punctuation never graded; spoken fillers dropped),
+ * and — spoken — each target word put back where the recogniser wrote same-sounding characters (transcription slips).
+ */
 export function checkedSentenceInput(input: SentenceMakingInput): SentenceMakingInput {
-  return { ...input, sentence: sentenceCheckAnswer(input.sentence, input.input) || input.sentence.trim() };
+  const sentence = sentenceCheckAnswer(input.sentence, input.input) || input.sentence.trim();
+  return { ...input, sentence: restoreSpokenWords(sentence, input.words, input.input).text };
 }
+
+const spokenInput = (input: SentenceMakingInput) => input.input === 'spoken' || input.input === 'edited';
 
 function fixUserTurn(input: SentenceMakingInput, problem: string, instant: InstantResult | null): string {
   const spoken = input.input === 'spoken' || input.input === 'edited';
   return [
     `Target words: ${input.words.join('、')}`,
     input.task ? `Task: ${input.task}` : null,
-    `The learner's sentence${spoken ? ' (SPOKEN — speech-recognition transcript, punctuation removed)' : ''}: ${input.sentence.trim()}`,
+    `The learner's sentence${spoken ? ' (SPOKEN — automatic speech-recognition transcript, punctuation removed)' : ''}: ${input.sentence.trim()}`,
+    transcriptPinyinLine(input.sentence.trim(), input.input) || null,
     `What the check found wrong: ${problem || '(not given — make it natural and make it hang together)'}`,
     pillsPromptBlock(instant) || null,
   ].filter(Boolean).join('\n');
@@ -100,6 +113,7 @@ function fixUserTurn(input: SentenceMakingInput, problem: string, instant: Insta
 export function sentenceFixRepairNote(error: unknown, problem: string): string | null {
   if (!(error instanceof SentenceFixRejected)) return null;
   if (error.kind === 'invalid') return 'That is not a fixed sentence: give the whole fixed sentence in simplified Chinese characters.';
+  if (error.kind === 'sound') return `That only swaps characters that sound exactly the same — in a spoken sentence those are the speech recogniser's, not the learner's mistake. Keep them as the word they meant; change only what is really wrong${problem ? `: ${problem}` : ''}.`;
   return `That is the learner's own sentence again — only the punctuation or spacing changed, so it fixes nothing. Change the WORDS so the problem is gone${problem ? `: ${problem}` : ''}. Keep their words and every target word; add what is missing.`;
 }
 
@@ -154,7 +168,7 @@ export interface SentenceCheckOutcome extends SentenceCheckRecord {
 
 /** The check's answer → the record, the one rule applied (a strong flag never silently ignored). */
 export function sentenceCheckRecord(raw: unknown, input: SentenceMakingInput, instant: InstantResult | null): SentenceCheckRecord {
-  let feedback = normalizeSentenceFeedback(raw, input);
+  let feedback = soundOnlyIsRight(normalizeSentenceFeedback(raw, input), input);
   const review = normalizePillReview((raw as { pills?: unknown } | null)?.pills, reviewPillIds(instant));
   const rec = reconcileWithPills(sentenceResultState(feedback.grade ?? 'wrong'), instant, review);
   if (rec.vetoed.length && feedback.grade === 'right') {
@@ -170,6 +184,30 @@ export function sentenceCheckRecord(raw: unknown, input: SentenceMakingInput, in
     };
   }
   return { feedback, instant, pill_review: review, vetoed: rec.vetoed, checked_again: rec.checked_again, unreviewed: rec.unreviewed };
+}
+
+/**
+ * The safety net for transcription slips: a SPOKEN sentence whose only "correction" swaps characters that sound exactly
+ * the same (`differsOnlyBySound`) has nothing wrong with it — the check corrected the speech recogniser. Then it is
+ * right: no issues, his sentence as the correction (so ✨ Show a fixed version has nothing to show from it).
+ */
+export function soundOnlyIsRight(feedback: SentenceFeedback, input: SentenceMakingInput): SentenceFeedback {
+  if (!spokenInput(input) || (feedback.grade ?? 'wrong') === 'right') return feedback;
+  const corrected = feedback.corrected?.hanzi;
+  if (!corrected || !differsOnlyBySound(input.sentence, corrected)) return feedback;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { reason: _reason, more: _more, ...rest } = feedback;
+  return {
+    ...rest,
+    verdict: legacyVerdict('right'),
+    grade: 'right',
+    headline: SENTENCE_RIGHT_HEADLINE,
+    comment: SENTENCE_RIGHT_HEADLINE,
+    uses_all_words: true,
+    fixable: false,
+    issues: [],
+    corrected: { ...feedback.corrected!, hanzi: input.sentence },
+  };
 }
 
 /** A stored record read back (re-normalised: a rule added since applies to it too). */
@@ -255,7 +293,7 @@ export async function fixMadeSentence(
   if (corrected?.hanzi) {
     try {
       const fix = normalizeSentenceFix({ hanzi: corrected.hanzi, english: corrected.english, why: check!.feedback.reason ?? check!.feedback.headline }, input.sentence);
-      const pinyin = appPinyin(fix.hanzi);
+      const pinyin = await appPinyinFull(fix.hanzi, deps.pinyin);
       return { fix: pinyin ? { ...fix, pinyin } : fix, cached: true, problem };
     } catch {
       // Not a fix after all (his own sentence): ask for one below.
@@ -276,7 +314,12 @@ export async function fixMadeSentence(
       maxTokens: 400,
       attempts: 3,
       timeoutMs: 20_000,
-      validate: (out) => normalizeSentenceFix(out, input.sentence),
+      validate: (out) => {
+        const fix = normalizeSentenceFix(out, input.sentence);
+        // A spoken sentence: swapping same-sounding characters only "fixes" the speech recogniser.
+        if (spokenInput(input) && differsOnlyBySound(input.sentence, fix.hanzi)) throw new SentenceFixRejected('sound');
+        return fix;
+      },
       repair: (error) => sentenceFixRepairNote(error, problem),
       client: deps.client,
     });
@@ -287,9 +330,15 @@ export async function fixMadeSentence(
     }
     throw error;
   }
-  // The model's pinyin through the 一 / 不 rule; the app's own when it gave none.
-  const pinyin = fix.pinyin ? applyYiBuToneChanges(fix.hanzi, fix.pinyin) : appPinyin(fix.hanzi);
+  // The app's pinyin (never hanzi glued into the line: the model once wrote "xūyào煸fàn"); the model's, through the
+  // 一 / 不 rule, only when the app has none.
+  const pinyin = (await appPinyinFull(fix.hanzi, deps.pinyin)) || (fix.pinyin && !/\p{Script=Han}/u.test(fix.pinyin) ? applyYiBuToneChanges(fix.hanzi, fix.pinyin) : '');
   if (pinyin) fix = { ...fix, pinyin };
+  else if (fix.pinyin) {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { pinyin: _hanziInIt, ...rest } = fix;
+    fix = rest;
+  }
   await writeRow(db, fixKey, SENTENCE_FIX_VERSION, SENTENCE_FIX_CACHE_TYPE, 'fix', fix);
   return { fix, cached: false, problem };
 }

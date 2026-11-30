@@ -56,7 +56,7 @@ import { compareTranscription } from '@shared/recordings/transcript';
 import { useReadTakeCheck } from '../components/study/useReadTakeCheck';
 import { READ_TAKE_CHECKING } from '@shared/study/readTakeCheck';
 import { useSpokenAnswer } from '../hooks/useSpokenAnswer';
-import { checkSpokenAnswer, checkTypedAnswer, isAcceptedVerdict, tidySpokenTranscript, type AnswerVerdict } from '@shared/cards/answer';
+import { checkSpokenAnswer, checkTypedAnswer, isAcceptedVerdict, restoreTargetWord, tidySpokenTranscript, type AnswerVerdict } from '@shared/cards/answer';
 import { isSentenceAttempt, readSentenceTask } from '@shared/instant-feedback';
 import { InstantFeedbackLine, useInstantFeedback } from '../components/instantFeedback/InstantFeedbackLine';
 import type { InstantRequest } from '../api/instantFeedback';
@@ -867,7 +867,15 @@ export function StudyCard({
     transcript: transcriptionComparison.transcribedHanzi,
     comparison: transcriptionComparison,
   });
-  const sentenceSaid = sentenceAttempt && transcriptionComparison ? tidySpokenTranscript(transcriptionComparison.transcribedHanzi, card.note.hanzi) : '';
+  // Transcription slips (docs/INSTANT_FEEDBACK.md): the card's word put back where the recogniser wrote characters that
+  // sound exactly like it (先你需要编饭 for 煸 biān → 先你需要煸饭) — what every grader reads and "You said" shows.
+  const sentenceRestored = useMemo(
+    () => (sentenceAttempt && transcriptionComparison
+      ? restoreTargetWord(tidySpokenTranscript(transcriptionComparison.transcribedHanzi, card.note.hanzi), card.note.hanzi, [], card.note.pinyin ?? '')
+      : null),
+    [sentenceAttempt, transcriptionComparison, card.note.hanzi, card.note.pinyin],
+  );
+  const sentenceSaid = sentenceRestored?.text ?? '';
   const sentenceTask = readSentenceTask(card.note.hanzi, card.note.english);
   const instantRequest = useMemo<InstantRequest | null>(
     () => (sentenceSaid ? { surface: 'read_sentence', answer: sentenceSaid, input: 'spoken', words: [card.note.hanzi], task: sentenceTask } : null),
@@ -1844,8 +1852,10 @@ export function StudyCard({
       // ⋯ → "Play my recording".
       return (
         <YouSaid
-          hanzi={tidySpokenTranscript(transcribedHanzi, card.note.hanzi)}
+          hanzi={sentenceRestored?.swap ? sentenceRestored.text : tidySpokenTranscript(transcribedHanzi, card.note.hanzi)}
+          // What he said sounds the same either way: the pinyin of the take as heard.
           pinyin={spokenPinyinLine(tidySpokenTranscript(transcribedHanzi, card.note.hanzi))}
+          restored={sentenceRestored?.swap ?? null}
           isMatch={isMatch}
           containsExpected={containsExpected}
           tonesOff={!!tonesOff}

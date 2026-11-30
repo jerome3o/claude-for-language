@@ -1570,7 +1570,7 @@ private fun CardBack(
                     TappableHanzi(note.hanzi, hanziSize(note.hanzi) * (if (spokenAnswer) 0.7f else 0.85f), color, onChar, newChars = newChars)
                 }
             }
-            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session") }
+            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session", notePinyin = note.pinyin) }
             Spacer(Modifier.height(8.dp))
             Text(note.pinyin, style = MaterialTheme.typography.titleLarge, color = Lab.colors.accent, textAlign = TextAlign.Center)
             if (ui.extras.tutorNotes.isNotEmpty()) {
@@ -2660,6 +2660,8 @@ private fun TranscriptionLine(
     cardType: String = "",
     english: String? = null,
     where: String = "session",
+    /** The card's pinyin: the word put back by sound (core AnswerKey.restoreTargetWord). */
+    notePinyin: String = "",
 ) {
     if (t == null) return
     Spacer(Modifier.height(6.dp))
@@ -2678,12 +2680,20 @@ private fun TranscriptionLine(
             )
             // The word used in a sentence of his own (core InstantFeedback): ✓ Used in a sentence + Jev's instant read.
             val sentence = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.isSentenceAttempt(cardType, answer, t.result.transcribedHanzi, t.result.isMatch, t.result.containsExpected)
+            // Transcription slips (docs/INSTANT_FEEDBACK.md): the card's word put back where the recogniser wrote
+            // characters that sound exactly like it (先你需要编饭 for 煸 → 先你需要煸饭) — what the instant read and
+            // Say it better read, and what the box shows (the word underlined, "heard as 编").
+            val restored = remember(sentence, r.transcribedHanzi, answer, notePinyin) {
+                if (sentence) AnswerKey.restoreTargetWord(r.transcribedHanzi, answer, emptyList(), notePinyin) else null
+            }
+            val shown = if (restored?.swap != null) r.copy(transcribedHanzi = restored.text) else r
             // A match: the "right" moment over the box (core RightMoment), felt here — nothing else plays it.
             YouSaidBox(
-                r, onCoach?.let { open -> { open(r.transcribedHanzi) } }, onPlay, checking = checking, claude = claude, expected = answer,
+                shown, onCoach?.let { open -> { open(r.transcribedHanzi) } }, onPlay, checking = checking, claude = claude, expected = answer,
                 modifier = if ((r.isMatch || sentence) && claude == null && !checking) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = r.transcribedHanzi, celebrated = celebrated, feel = true) else Modifier,
                 sentence = sentence,
-                footer = if (sentence) ({ InstantSentenceLine(r.transcribedHanzi, answer, english, where, onCoach) }) else null,
+                footer = if (sentence) ({ InstantSentenceLine(shown.transcribedHanzi, answer, english, where, onCoach) }) else null,
+                restored = restored?.swap,
             )
         }
     }

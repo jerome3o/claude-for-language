@@ -182,7 +182,8 @@ private val HAN_RUN = Regex("\\p{IsHan}+")
 fun devicePinyinLine(text: String): String {
     val words = runCatching { DeviceWords.of(text) }.getOrNull()
     val line = words?.let { w -> runCatching { LessonAnswerCheck.wordsPinyinRaw(w.map { it.text to it.pinyin }) }.getOrDefault("") }.orEmpty()
-    return line.ifEmpty { syllablePinyinLine(text) }
+    // Never hanzi in a pinyin line (core PinyinLine, web pinyinWithoutHanzi): a character the port doesn't know is left out.
+    return dev.jeromeswannack.chineselearning.lab.core.PinyinLine.withoutHanzi(line.ifEmpty { syllablePinyinLine(text) })
 }
 
 /** The pinyin line of what he SAID (a transcript): numbers as numerals (3块 → sānkuài), then [devicePinyinLine]. */

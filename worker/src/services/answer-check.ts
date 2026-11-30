@@ -30,7 +30,8 @@ import { digitsToHanzi } from '@shared/text/numberHanzi';
 import { scrubSpokenTranscript, spokenCheckAnswer } from '@shared/cards/answer';
 import { structuredCall } from './structured-call';
 import { describeScrambleDiff, quotesExpectedDifference, scrambleDiffHeadline, scrambleOrderDiff } from './scramble-diff';
-import { pinyinProLine } from './pinyin-check';
+import { pinyinProLine, type PinyinReadingSources } from './pinyin-check';
+import { hanziInPinyin, pinyinWithoutHanzi } from '@shared/pinyin/noHanzi';
 import { segmentDictionary } from './segmenter';
 import {
   normalizePillReview, pillCacheTag, pillsPromptBlock, PILLS_TOOL_PROPERTY, reconcileWithPills, reviewPillIds, type InstantResult, type PillReview,
@@ -381,11 +382,31 @@ function appPinyinRaw(text: string): string {
  * syllables JOINED within a word as the card standard writes them ("Wǒ běnlái yào qù jiànshēnfáng, …"), a sentence
  * capitalised (`wordsPinyinLine`, the same line the apps make on the device).
  */
-export function appPinyin(hanzi: string): string {
+export function appPinyin(hanzi: string, readings: Readonly<Record<string, string>> = {}): string {
   if (!hanzi) return '';
   // Digits are read as numerals (这个牛角包3块多钱 → … sānkuài …): pinyin-pro leaves a digit out.
   const text = digitsToHanzi(hanzi);
-  return casedPinyinLine(text, appPinyinRaw(text));
+  // Never hanzi in the line (shared/pinyin/noHanzi.ts): a character no source knows is left out.
+  return casedPinyinLine(text, pinyinWithoutHanzi(appPinyinRaw(text), (ch) => readings[ch]));
+}
+
+/**
+ * `appPinyin`, with CC-CEDICT (the `CHAR_DICT` assets, `pinyinSources`) asked for any character pinyin-pro doesn't
+ * know — its first reading goes in the line instead of the character being left out.
+ */
+export async function appPinyinFull(hanzi: string, sources: PinyinReadingSources = {}): Promise<string> {
+  if (!hanzi) return '';
+  const raw = appPinyinRaw(digitsToHanzi(hanzi));
+  const missing = hanziInPinyin(raw);
+  if (!missing.length || !sources.charReadings) return appPinyin(hanzi);
+  let readings: Record<string, string> = {};
+  try {
+    const found = await sources.charReadings(missing);
+    readings = Object.fromEntries(Object.entries(found).filter(([, r]) => r.length > 0).map(([ch, r]) => [ch, r[0]]));
+  } catch {
+    // Left out below.
+  }
+  return appPinyin(hanzi, readings);
 }
 
 const SENTENCE_END: Record<string, string> = { '。': '.', '！': '!', '？': '?' };
@@ -396,7 +417,7 @@ const SENTENCE_END: Record<string, string> = { '。': '.', '！': '!', '？': '?
  */
 export function speechPinyin(text: string): string {
   const pieces = text.match(/[\p{Script=Han}，、；：]+|[^\p{Script=Han}，、；：]+/gu) ?? [];
-  const out = pieces.map((p) => (/\p{Script=Han}/u.test(p) ? appPinyinRaw(p) : p.replace(/[。！？]/g, (c) => SENTENCE_END[c] ?? c).replace(/[…]+/g, ' ')));
+  const out = pieces.map((p) => (/\p{Script=Han}/u.test(p) ? pinyinWithoutHanzi(appPinyinRaw(p)) : p.replace(/[。！？]/g, (c) => SENTENCE_END[c] ?? c).replace(/[…]+/g, ' ')));
   return sentenceCasePinyin(out.join(' ').replace(/\s+/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim());
 }
 
