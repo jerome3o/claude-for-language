@@ -13,13 +13,13 @@
  * the ✦ Claude tab's (Jerome, Nov 2026: "having those extra options there is actually kind of nice"); the
  * tab became ＋ Add (docs/ADD_TAB.md) and its box moved here.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { chipsFor, composerFor, type ClaudeChip, type ClaudeComposer } from '@shared/claude/contexts';
 import type { ClaudeIntent } from '@shared/claude/context';
 import type { AskLanguage } from '@shared/study/askClaude';
 import { ClaudeChatComposer } from '../claudeChat/ClaudeChatComposer';
-import { COACH_QUICK_CHECK_LABEL, type CoachMode } from '@shared/coach/quick';
-import { CoachModeSwitch } from '../coach/CoachModeSwitch';
+import { COACH_MODE_NOTE, COACH_MODE_NOTE_MS, COACH_QUICK_CHECK_LABEL, type CoachMode } from '@shared/coach/quick';
+import { CoachQuickToggle } from '../coach/CoachQuickToggle';
 import '../claudeChat/claude-chat.css';
 
 export const CHATS_COMPOSE_PLACEHOLDER = 'Ask Claude anything…';
@@ -47,7 +47,9 @@ export interface ChatsComposerProps {
   onChip?: (chip: ClaudeChip) => void;
   /**
    * The Coach's mode (learners only; docs/CHAT.md "⚡ Quick check (beta)"): Full (✏️ Check = Claude's check) or ⚡ Quick
-   * (✏️ Check becomes "⚡ Quick check" — Jev only). The switch sits on the suggestions row. Absent = no switch.
+   * (✏️ Check becomes "⚡ Quick check" — Jev only). The ⚡ Quick toggle sits under the box at the end of the hint row,
+   * only while ✏️ Check is offered (never on the suggestions row: Jerome, Nov 2026 — it clipped the chips); a switch
+   * shows the mode's note in the hint's place for a few seconds. Absent = no toggle.
    */
   coachMode?: CoachMode;
   onCoachMode?: (mode: CoachMode) => void;
@@ -68,21 +70,26 @@ export function ChatsComposer(props: ChatsComposerProps) {
 
   const chips = props.onChip ? chatsComposerChips(language, compact) : [];
   const modeSwitch = !compact && props.coachMode && props.onCoachMode;
+  // The note after a switch ("⚡ Quick check on — …"), in the hint's place for a few seconds.
+  const [modeNote, setModeNote] = useState<string | null>(null);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (noteTimer.current) clearTimeout(noteTimer.current); }, []);
+  const changeMode = (mode: CoachMode) => {
+    props.onCoachMode?.(mode);
+    setModeNote(COACH_MODE_NOTE[mode]);
+    if (noteTimer.current) clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setModeNote(null), COACH_MODE_NOTE_MS);
+  };
 
   return (
     <div className="chats-composer" data-testid="chats-composer">
-      {(chips.length > 0 || modeSwitch) && (
-        <div className="chats-composer-toprow">
-          {chips.length > 0 && (
-            <div className="claude-thread-chips chats-composer-chips" role="group" aria-label="Suggestions" data-testid="chats-composer-chips">
-              {chips.map((c) => (
-                <button key={c.id} type="button" onClick={() => props.onChip?.(c)} disabled={busy} data-testid={`chats-chip-${c.id}`}>
-                  {c.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {modeSwitch && <CoachModeSwitch mode={props.coachMode!} onChange={props.onCoachMode!} />}
+      {chips.length > 0 && (
+        <div className="claude-thread-chips chats-composer-chips" role="group" aria-label="Suggestions" data-testid="chats-composer-chips">
+          {chips.map((c) => (
+            <button key={c.id} type="button" onClick={() => props.onChip?.(c)} disabled={busy} data-testid={`chats-chip-${c.id}`}>
+              {c.label}
+            </button>
+          ))}
         </div>
       )}
       <ClaudeChatComposer
@@ -100,6 +107,8 @@ export function ChatsComposer(props: ChatsComposerProps) {
         composer={(text) => chatsComposerFor(text, compact)}
         intentLabels={props.coachMode === 'quick' && !compact ? { check: COACH_QUICK_CHECK_LABEL } : undefined}
         typeRequest={typeRequest}
+        checkToggle={modeSwitch ? <CoachQuickToggle mode={props.coachMode!} onChange={changeMode} /> : undefined}
+        hintOverride={modeSwitch ? modeNote : null}
         intentsOnlyWithText
       />
       {error && (

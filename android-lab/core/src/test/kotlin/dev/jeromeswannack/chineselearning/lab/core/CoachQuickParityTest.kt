@@ -13,6 +13,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -117,6 +118,9 @@ class CoachQuickParityTest {
         assertEquals(c["modeLabels"]!!.jsonObject.mapValues { it.value.str }, CoachQuick.MODE_LABEL)
         assertEquals(c["quickCheck"]!!.str, CoachQuick.QUICK_CHECK_LABEL)
         assertEquals(c["title"]!!.str, CoachQuick.TITLE)
+        assertEquals(c["toggleA11y"]!!.str, CoachQuick.TOGGLE_A11Y)
+        assertEquals(c["modeNotes"]!!.jsonObject.mapValues { it.value.str }, CoachQuick.MODE_NOTE)
+        assertEquals(c["modeNoteMs"]!!.jsonPrimitive.long, CoachQuick.MODE_NOTE_MS)
         assertEquals(c["natural"]!!.str, CoachQuick.NATURAL)
         assertEquals(c["notYet"]!!.str, CoachQuick.NOT_YET)
         assertEquals(c["explain"]!!.str, CoachQuick.EXPLAIN_LABEL)

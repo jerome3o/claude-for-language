@@ -82,6 +82,17 @@ export const COACH_QUICK_BETA = 'beta';
 /** The Chats box's ✏️ Check in Quick mode. */
 export const COACH_QUICK_CHECK_LABEL = '⚡ Quick check';
 export const COACH_QUICK_TITLE = 'Quick check';
+/**
+ * The ⚡ Quick toggle (an on / off switch, labelled `COACH_MODE_LABEL.quick` + beta). On the Chats box it sits under the
+ * box beside the hint, only while ✏️ Check / ⚡ Quick check is offered; on the Quick check page in its header.
+ */
+export const COACH_QUICK_TOGGLE_A11Y = 'Quick check mode (beta)';
+/** The short note shown in place of the hint for a few seconds after a switch. */
+export const COACH_MODE_NOTE: Record<CoachMode, string> = {
+  full: '✏️ Full check on — Claude checks every sentence',
+  quick: '⚡ Quick check on — instant feedback, Claude on demand',
+};
+export const COACH_MODE_NOTE_MS = 3000;
 
 export function parseCoachMode(v: unknown): CoachMode {
   return v === 'quick' ? 'quick' : 'full';

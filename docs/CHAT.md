@@ -996,8 +996,14 @@ can be a new mode for Coach." Rules in `shared/coach/quick.ts` + `shared/instant
 - Analytics `coach.instant_line { outcome: clean | flagged, flags, ms (from the tap), cached }`.
 
 **⚡ Quick check (beta)** — an experimental Coach MODE; Full stays the default:
-- **The switch**: `Full | ⚡ Quick beta` on the Chats box's suggestions row (learners only) and at the top of the Quick
-  check screen; remembered per device (web localStorage `coach-mode-v1`, Lab `Prefs.coachMode`); `coach.mode { mode }`.
+- **The toggle**: one on / off switch **⚡ Quick BETA ◯—** (a11y "Quick check mode (beta)"), tied to the Check action:
+  on the Chats box (learners only) it sits UNDER the box at the end of the hint row, and only while ✏️ Check / ⚡ Quick
+  check is offered (Chinese typed, or a take under review) — never on the suggestions row, which only holds chips and
+  scrolls cleanly (Jerome, Nov 2026: the old `Full | ⚡ Quick` segmented control at the end of that row clipped the
+  chips). A switch shows the mode's note in the hint's place for 3 s ("⚡ Quick check on — instant feedback, Claude on
+  demand" / "✏️ Full check on — Claude checks every sentence"; `COACH_MODE_NOTE`). The Quick check screen has the same
+  toggle, on, in its header (off → Full, back to Chats). Remembered per device (web localStorage `coach-mode-v1`, Lab
+  `Prefs.coachMode`); `coach.mode { mode }`.
   In Quick mode the box's ✏️ Check says **⚡ Quick check** and opens `/coach/quick?text=` (immersive; Lab the same
   route) instead of a Claude thread.
 - **One attempt = Jev only, no Claude.** `coach_check` read (+ "What you meant (English)", optional — then the meaning
@@ -1026,9 +1032,9 @@ can be a new mode for Coach." Rules in `shared/coach/quick.ts` + `shared/instant
   tone, issues, hints, meaning, spoken, cached, ms }`, `coach.quick_help { kind: hint | answer | explain |
   explain_anyway, level, attempt, result, cached }`, `coach.quick_finish { attempts, hints, answer_shown }`,
   `coach.quick_go_further { attempt, passed }`, server `server.coach_quick_help { cached, ok, pills, ms }`.
-- Web `pages/CoachQuickPage.tsx`, `components/coach/CoachModeSwitch.tsx`, `coach-quick.css`; Lab
-  `ui/coach/CoachQuickScreen.kt` (`CoachQuickViewModel`, `coachQuickGraph`), `data/api/CoachQuickApi.kt`, the switch in
-  `ui/chats/ChatsComposer.kt`. E2E `e2e/tests/coach-instant-read.spec.ts`; screenshots `docs/pr-screenshots/coach-instant-read/`.
+- Web `pages/CoachQuickPage.tsx`, `components/coach/CoachQuickToggle.tsx`, `coach-quick.css`; Lab
+  `ui/coach/CoachQuickScreen.kt` (`CoachQuickViewModel`, `coachQuickGraph`), `data/api/CoachQuickApi.kt`, the toggle
+  (`CoachQuickToggle`) in `ui/chats/ChatsComposer.kt`. E2E `e2e/tests/coach-instant-read.spec.ts`; screenshots `docs/pr-screenshots/coach-instant-read/`.
 
 ## Ask Claude chat (the Coach's "💬 Ask Claude", migration 0143_coach_ask.sql)
 

@@ -17,8 +17,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
+import dev.jeromeswannack.chineselearning.lab.core.CoachQuick
+import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachQuickToggle
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -71,7 +79,8 @@ class ChatsComposeActions(
     val onChip: ((ClaudeChats.Chip) -> Unit)? = null,
     /**
      * The Coach's mode (learners only; docs/CHAT.md "⚡ Quick check (beta)"): full | quick — in Quick ✏️ Check says
-     * "⚡ Quick check" (Jev only). Null = no switch.
+     * "⚡ Quick check" (Jev only) and the ⚡ Quick toggle sits at the end of the hint row while ✏️ Check is offered
+     * (never on the suggestions row: Jerome, Nov 2026 — it clipped the chips). Null = no toggle.
      */
     val coachMode: String? = null,
     val onCoachMode: ((String) -> Unit)? = null,
@@ -83,6 +92,8 @@ object ChatsComposeTags {
     const val ERROR = "chats-compose-error"
     const val OFFLINE = "chats-compose-offline"
     const val CHIPS = "chats-composer-chips"
+    const val HINT_ROW = "chats-compose-hint-row"
+    const val HINT = "chats-compose-hint"
     fun chip(id: String) = "chats-chip-$id"
     fun intent(id: String) = "chats-compose-$id"
 }
@@ -122,22 +133,28 @@ fun ChatsComposer(ui: ChatsUi, actions: ChatsComposeActions, compact: Boolean, v
         actions.onDraft(current)
         actions.onSendToClaude(current, intent, !typing && voiceUi.finalText.isNotEmpty())
     }
+    // The note after a ⚡ Quick switch ("⚡ Quick check on — …"), in the hint's place for a few seconds.
+    var modeNote by remember { mutableStateOf<String?>(null) }
+    var noteSeq by remember { mutableStateOf(0) }
+    LaunchedEffect(noteSeq) {
+        if (modeNote != null) {
+            delay(CoachQuick.MODE_NOTE_MS)
+            modeNote = null
+        }
+    }
     Column(
         Modifier.fillMaxWidth().background(Lab.colors.background).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp).testTag(ChatsComposeTags.ROOT),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val chips = if (actions.onChip != null) ChatsCompose.chips(ui.language, compact) else emptyList()
-        val modeSwitch = !compact && actions.coachMode != null && actions.onCoachMode != null
-        if (chips.isNotEmpty() || modeSwitch) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (chips.isNotEmpty()) Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).testTag(ChatsComposeTags.CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (c in chips) ComposerChip(c.label, ChatsComposeTags.chip(c.id), !ui.sending) { actions.onChip?.invoke(c) }
-                } else Spacer(Modifier.weight(1f))
-                if (modeSwitch) dev.jeromeswannack.chineselearning.lab.ui.coach.CoachModeSwitch(actions.coachMode!!, actions.onCoachMode!!)
+        // The suggestions row holds only chips and scrolls on its own (the ⚡ Quick toggle lives with ✏️ Check, below).
+        if (chips.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag(ChatsComposeTags.CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (c in chips) ComposerChip(c.label, ChatsComposeTags.chip(c.id), !ui.sending) { actions.onChip?.invoke(c) }
             }
         }
         val intentLabel: (String) -> String = { intent ->
-            if (intent == "check" && actions.coachMode == "quick" && !compact) dev.jeromeswannack.chineselearning.lab.core.CoachQuick.QUICK_CHECK_LABEL else ClaudeChats.INTENT_LABELS.getValue(intent)
+            if (intent == "check" && actions.coachMode == "quick" && !compact) CoachQuick.QUICK_CHECK_LABEL else ClaudeChats.INTENT_LABELS.getValue(intent)
         }
         VoiceTextFieldContent(
             ui = voiceUi,
@@ -161,7 +178,21 @@ fun ChatsComposer(ui: ChatsUi, actions: ChatsComposeActions, compact: Boolean, v
                 }
             }
         }
-        composer.hint?.takeIf { others.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = Lab.colors.muted) }
+        // The ⚡ Quick toggle (learners): at the end of the hint row, only while ✏️ Check / ⚡ Quick check is offered.
+        val toggle = !compact && actions.coachMode != null && actions.onCoachMode != null && "check" in others
+        if (toggle) {
+            Row(Modifier.fillMaxWidth().testTag(ChatsComposeTags.HINT_ROW), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    modeNote ?: composer.hint.orEmpty(), fontSize = 12.sp, color = Lab.colors.muted,
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }.testTag(ChatsComposeTags.HINT),
+                )
+                CoachQuickToggle(actions.coachMode!!, onChange = { m ->
+                    actions.onCoachMode!!.invoke(m)
+                    modeNote = CoachQuick.MODE_NOTE.getValue(m)
+                    noteSeq++
+                })
+            }
+        } else composer.hint?.takeIf { others.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = Lab.colors.muted) }
         ui.sendError?.let { Text(it, fontSize = 14.sp, color = Lab.colors.ink, modifier = Modifier.testTag(ChatsComposeTags.ERROR)) }
         if (ui.offline) Text(ChatsCompose.OFFLINE_NOTE, fontSize = 13.sp, color = Lab.colors.muted, modifier = Modifier.testTag(ChatsComposeTags.OFFLINE))
     }

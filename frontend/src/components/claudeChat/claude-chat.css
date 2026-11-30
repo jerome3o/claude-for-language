@@ -398,6 +398,22 @@ button.claude-thread-chip::after {
   color: var(--color-text-light, #666);
   margin: 0.35rem 0 0;
 }
+/* The hint with a control at its end (the Chats box's ⚡ Quick toggle): the hint wraps, the control never does. */
+.claude-composer-hintrow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+.claude-composer-hintrow > p.claude-composer-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.claude-composer-hintrow > :last-child {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
 
 /* The sheet variant (Ask Claude on a card, later): no page chrome, the sheet scrolls. */
 .claude-thread-sheet {

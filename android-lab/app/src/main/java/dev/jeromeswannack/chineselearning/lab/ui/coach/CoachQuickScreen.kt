@@ -1,5 +1,12 @@
 package dev.jeromeswannack.chineselearning.lab.ui.coach
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -33,8 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -77,13 +82,12 @@ import kotlinx.serialization.json.Json
 
 /*
  * Jev in the Coach (docs/CHAT.md "Instant read on ✏️ Check" + "⚡ Quick check (beta)"; rules core CoachQuick +
- * InstantIssues; the web's components/coach/CoachInstantLine.tsx, CoachModeSwitch.tsx, pages/CoachQuickPage.tsx).
+ * InstantIssues; the web's components/coach/CoachInstantLine.tsx, CoachQuickToggle.tsx, pages/CoachQuickPage.tsx).
  */
 
 object CoachQuickTags {
     const val INSTANT_LINE = "coach-instant-line"
-    const val MODE_SWITCH = "coach-mode-switch"
-    fun mode(m: String) = "coach-mode-$m"
+    const val TOGGLE = "coach-quick-toggle"
     const val RESULT = "coach-quick-result"
     const val MAIN_PILL = "coach-quick-main-pill"
     fun issue(id: String) = "coach-quick-issue-$id"
@@ -150,29 +154,35 @@ private fun Pill(label: String, bg: Color, ink: Color, dashed: Boolean = false, 
     ) { Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink) }
 }
 
-// ---------------- The mode switch ----------------
+// ---------------- The ⚡ Quick toggle ----------------
 
-/** Full | ⚡ Quick beta (remembered per device: Prefs.coachMode). */
+/**
+ * "⚡ Quick BETA ◯—": the Coach's mode as ONE on / off switch (on = Quick, off = Full; remembered per device:
+ * Prefs.coachMode). On the Chats box it sits under the box at the end of the hint row, only while ✏️ Check is offered
+ * ([dev.jeromeswannack.chineselearning.lab.ui.chats.ChatsComposer]); on the Quick check screen in its title bar (on).
+ * The web's components/coach/CoachQuickToggle.tsx.
+ */
 @Composable
-fun CoachModeSwitch(mode: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+fun CoachQuickToggle(mode: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val on = mode == "quick"
+    val thumb by animateDpAsState(if (on) 16.dp else 0.dp, label = "coach-quick-thumb")
     Row(
-        modifier.clip(RoundedCornerShape(50)).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(50)).background(Lab.colors.faint).padding(2.dp)
-            .testTag(CoachQuickTags.MODE_SWITCH),
+        modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+            .toggleable(value = on, role = Role.Switch) { onChange(if (it) "quick" else "full") }
+            .semantics { contentDescription = CoachQuick.TOGGLE_A11Y }
+            .padding(start = 8.dp, end = 4.dp).testTag(CoachQuickTags.TOGGLE),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        for (m in CoachQuick.MODES) {
-            val on = m == mode
-            Box(
-                Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).background(if (on) Lab.colors.accent else Color.Transparent)
-                    .bouncyClickable(true, 0.95f) { if (!on) onChange(m) }
-                    .semantics { role = Role.RadioButton; selected = on }
-                    .padding(horizontal = 12.dp).testTag(CoachQuickTags.mode(m)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    CoachQuick.MODE_LABEL.getValue(m) + if (m == "quick") " · ${CoachQuick.QUICK_BETA}" else "",
-                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) Color.White else Lab.colors.muted,
-                )
-            }
+        Text(CoachQuick.MODE_LABEL.getValue("quick"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) Lab.colors.ink else Lab.colors.muted, maxLines = 1)
+        Box(Modifier.clip(RoundedCornerShape(4.dp)).background(Lab.colors.faint).padding(horizontal = 4.dp, vertical = 1.dp)) {
+            Text(CoachQuick.QUICK_BETA.uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp, color = Lab.colors.muted, maxLines = 1)
+        }
+        Box(
+            Modifier.width(36.dp).height(20.dp).clip(RoundedCornerShape(50))
+                .background(if (on) Lab.colors.accent else Lab.colors.muted.copy(alpha = 0.35f)).padding(2.dp),
+        ) {
+            Box(Modifier.offset(x = thumb).size(16.dp).clip(CircleShape).background(Color.White))
         }
     }
 }
@@ -390,7 +400,7 @@ fun CoachQuickScreen(ui: CoachQuickUi, actions: CoachQuickActions) {
         if (n > 0) listState.animateScrollToItem(n - 1)
     }
     LabScreenFrame { Column(Modifier.fillMaxSize()) {
-        ScreenTitle(CoachQuick.TITLE, null, actions.onBack) { CoachModeSwitch("quick", actions.onMode) }
+        ScreenTitle(CoachQuick.TITLE, null, actions.onBack) { CoachQuickToggle("quick", actions.onMode) }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,
