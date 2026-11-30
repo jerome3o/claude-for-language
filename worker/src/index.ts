@@ -6449,9 +6449,9 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           }
           continue;
         }
-        const { messageId } = message.body as CoachReplyMessage;
+        const { messageId, clarify } = message.body as CoachReplyMessage;
         try {
-          const outcome = await runCoachReply(env, messageId);
+          const outcome = await runCoachReply(env, messageId, clarify === true ? { allowClarify: true } : {});
           console.log('[Queue] coach reply', messageId, outcome);
           // Claude memory: the Coach / Ask chat is a thread too (its summary; never throws).
           if (outcome === 'done') rememberInBackground(env, { messageId });

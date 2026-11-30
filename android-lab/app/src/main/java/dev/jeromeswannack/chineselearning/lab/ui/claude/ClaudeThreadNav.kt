@@ -258,6 +258,8 @@ fun ClaudeThreadContent(
                 onMoved = vm::reviewMoved,
             ),
             coach = CoachChatActions(
+                // Translate's "Which do you mean?": a chip is sent as his answer (the server writes the translation).
+                onFollowUp = { text -> vm.send(text, false, "ask", null, started) },
                 onRetryReply = vm::retry,
                 onMistakeLesson = vm::requestMistakeLesson,
                 onPlayLesson = { messageId, content -> vm.playLesson(messageId, content) { path -> open(path) } },

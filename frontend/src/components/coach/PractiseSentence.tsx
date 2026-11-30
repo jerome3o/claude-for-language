@@ -19,13 +19,16 @@ import {
   COACH_PRACTISE_LABEL,
   COACH_PRACTISE_LISTEN,
   COACH_PRACTISE_LISTENING,
+  COACH_PRACTISE_OTHER_VERSION,
   COACH_PRACTISE_STOP,
+  practiseAgainstVersions,
   practiseBlockNote,
   practiseMicEnabled,
   practiseOutcome,
   practiseSentence,
   type PractiseOutcome,
   type PractisedSentence,
+  type PractisedVersion,
 } from '@shared/coach';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import { useLessonSpeak } from '../editor/useLessonSpeak';
@@ -55,18 +58,26 @@ export interface PractiseSentenceProps {
   againLabel?: string;
   againIcon?: string;
   className?: string;
+  /**
+   * The other versions shown with this sentence (a translation's alternatives, a check's correction + its
+   * alternatives): a take far from this one that matches another is judged against that one
+   * (`practiseAgainstVersions`, shared/coach/practise.ts).
+   */
+  versions?: string[];
 }
 
 export function PractiseSentence({
   hanzi, testId = 'coach-practise', label = COACH_PRACTISE_LABEL, listeningLine = COACH_PRACTISE_LISTENING,
-  surface = 'coach_practise', showListen = true, onOutcome, onPractised, onStart, againLabel = COACH_PRACTISE_AGAIN, againIcon = '🔁', className,
+  surface = 'coach_practise', showListen = true, onOutcome, onPractised, onStart, againLabel = COACH_PRACTISE_AGAIN, againIcon = '🔁', className, versions,
 }: PractiseSentenceProps) {
   const speak = useLessonSpeak();
-  const [result, setResult] = useState<PractisedSentence | null>(null);
+  const [result, setResult] = useState<PractisedVersion | null>(null);
   const target = useRef(hanzi);
   target.current = hanzi;
-  const report = useRef<(o: PractiseOutcome) => void>(() => {});
-  report.current = onOutcome ?? ((o) => track('coach.practise_say', { result: o }));
+  const others = useRef(versions);
+  others.current = versions;
+  const report = useRef<(o: PractiseOutcome, other: boolean) => void>(() => {});
+  report.current = onOutcome ? (o) => onOutcome(o) : (o, other) => track('coach.practise_say', { result: o, other });
   const practised = useRef(onPractised);
   practised.current = onPractised;
   const dictation = useVoiceDictation({
@@ -75,10 +86,12 @@ export function PractiseSentence({
     onChange: () => {},
     autoSubmit: true,
     onSubmit: (answer) => {
-      const p = practiseSentence(answer.text, target.current);
+      const p: PractisedVersion = others.current?.length
+        ? practiseAgainstVersions(answer.text, target.current, others.current)
+        : { ...practiseSentence(answer.text, target.current), target: target.current, other: false };
       setResult(p);
       practised.current?.(p);
-      report.current(practiseOutcome(p, null));
+      report.current(practiseOutcome(p, null), p.other);
     },
   });
   const { state } = dictation;
@@ -91,7 +104,7 @@ export function PractiseSentence({
   useEffect(() => {
     if (failed && !reportedFailure.current) {
       reportedFailure.current = true;
-      report.current(practiseOutcome(null, state.failure === 'signed_out' ? 'failed' : state.failure));
+      report.current(practiseOutcome(null, state.failure === 'signed_out' ? 'failed' : state.failure), false);
     }
     if (!failed) reportedFailure.current = false;
   }, [failed, state.failure]);
@@ -184,7 +197,12 @@ export function PractiseSentence({
         </div>
       )}
       {result && !listening && !finishing && (
-        <YouSaidRow transcript={result.said} correct={hanzi} verdict={result.verdict} testId={`${testId}-result`} />
+        <YouSaidRow transcript={result.said} correct={result.target} verdict={result.verdict} testId={`${testId}-result`} />
+      )}
+      {result && result.other && !listening && !finishing && (
+        <p className="coach-practise-hint coach-practise-other" data-testid={`${testId}-other`}>
+          {COACH_PRACTISE_OTHER_VERSION} <span lang="zh-CN">{result.target}</span>
+        </p>
       )}
       {failed && state.failure !== 'empty' && (
         <YouSaidFailed onRetry={dictation.retryUpload} note="Or record it again" testId={`${testId}-retry`} />

@@ -34,7 +34,11 @@
  *
  * Intents: `ask` (every context) is answered by the Claude agent harness, streamed; a general chat may
  * START with ✏️ check / 🔍 explain / translate — the Coach's structured first replies (coach-replies.ts,
- * not streamed); its later messages are the Coach's follow-ups.
+ * not streamed); its later messages are the Coach's follow-ups. A translate start with `clarify: true` (the
+ * app can show it) may be answered by "Which do you mean?" (an analysis `{ kind: 'clarify' }`,
+ * shared/coach/clarify.ts); the next message sent while that question is the thread's last message is the
+ * answer, and its reply is the translation for that reading (an analysis again, never a chat turn). The
+ * retry takes `{ clarify: true }` too.
  */
 import { Hono } from 'hono';
 import type { Context } from 'hono';
@@ -56,7 +60,7 @@ import {
   type ClaudeThreadContext,
 } from '@shared/claude/context';
 import { practiceReplyLanguage, practiceSnapshot, practiceVoiceFor } from '@shared/claude/practice';
-import { conversationAction, resolveCoachAction } from '@shared/coach';
+import { conversationAction, openClarification, resolveCoachAction } from '@shared/coach';
 import { COACH_ASK_MAX_CHARS } from '@shared/coach/askChat';
 import { parseAskLanguage, turnLanguage, type AskLanguage } from '@shared/study/askClaude';
 import { askCheckContext, askSettings, checkAskQuestion } from '../services/ask-claude';
@@ -344,7 +348,8 @@ threads.post('/claude/threads', async (c) => {
     { contentType: intent === 'ask' ? 'text' : 'analysis', answerLang: language },
   );
   if (turn.reply && seeded && turn.created) await store.finishTurn(c.env.DB, turn.reply.id, thread.id, JSON.stringify(seeded), null, null);
-  else if (turn.reply) await startReply(c, turn.reply);
+  // `clarify: true` = this app can show Translate's "Which do you mean?" (shared/coach/clarify.ts).
+  else if (turn.reply) await startReply(c, turn.reply, { clarify: body.clarify === true && intent === 'translate' });
   if (context.kind === 'card' && intent === 'ask' && body.quick !== true) await checkCardQuestion(c, userId, context.note_id, thread.id, turn.user);
   const rows = seeded && turn.created ? await store.getThreadMessages(c.env.DB, thread.id) : [turn.user, turn.reply].filter((m): m is store.MessageRow => !!m);
   const messages = rows.map(store.toThreadMessage);
@@ -352,9 +357,22 @@ threads.post('/claude/threads', async (c) => {
 });
 
 /** The reply starts: a structured Coach reply on its queue, an ask turn inline (+ the watchdog). */
-async function startReply(c: Context<{ Bindings: Env }>, reply: store.MessageRow): Promise<void> {
+async function startReply(c: Context<{ Bindings: Env }>, reply: store.MessageRow, opts: { clarify?: boolean } = {}): Promise<void> {
   if (reply.content_type === 'text') await startThreadTurn(c.env, reply.id, { waitUntil: waitUntilOf(c) });
-  else await enqueueCoachReply(c.env, reply.id, waitUntilOf(c));
+  else await enqueueCoachReply(c.env, reply.id, waitUntilOf(c), opts);
+}
+
+/**
+ * Translate asked "Which do you mean?" and nothing came after it (shared/coach/clarify.ts `openClarification`):
+ * the message being sent answers it, so its reply is the translation for that reading (an analysis on the
+ * coach-reply-queue), not a follow-up chat turn.
+ */
+async function answersClarification(database: D1Database, threadId: string): Promise<boolean> {
+  const last = await database
+    .prepare('SELECT role, content_type, content, status FROM coach_messages WHERE conversation_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
+    .bind(threadId)
+    .first<{ role: string; content_type: string; content: string; status: string | null }>();
+  return !!last && !!openClarification([last]);
 }
 
 threads.get('/claude/threads/:id', async (c) => {
@@ -418,13 +436,15 @@ threads.post('/claude/threads/:id/messages', async (c) => {
     if (fields) await store.setContextFields(c.env.DB, userId, id, kind, fields);
   }
   const coachFollowUp = kind === 'general' && !!(await c.env.DB.prepare("SELECT 1 FROM coach_messages WHERE conversation_id = ? AND content_type = 'analysis' LIMIT 1").bind(id).first());
+  // An answer to Translate's "Which do you mean?": the reply is the translation (an analysis), never a chat turn.
+  const clarifyAnswer = coachFollowUp && (await answersClarification(c.env.DB, id));
   const language =
     kind === 'chat_message' || coachFollowUp
       ? null
       : kind === 'practice'
         ? await practiceTurnLanguage(c.env.DB, userId, body.language, thread.language, text)
         : await askTurnLanguage(c.env.DB, userId, body.language, thread.language, text);
-  const turn = await store.appendTurn(c.env.DB, { threadId: id, clientId, role: 'user', content: text, intent: 'ask' }, { contentType: 'text', answerLang: language });
+  const turn = await store.appendTurn(c.env.DB, { threadId: id, clientId, role: 'user', content: text, intent: 'ask' }, { contentType: clarifyAnswer ? 'analysis' : 'text', answerLang: language });
   if (turn.reply && turn.created) await startReply(c, turn.reply);
   if (turn.created && kind === 'card' && body.quick !== true) {
     const ctx = parseStoredContext(thread.context_kind, thread.context_json);
@@ -447,7 +467,8 @@ threads.post('/claude/threads/:id/messages/:messageId/retry', async (c) => {
   if (!row) return c.json({ error: 'Message not found' }, 404);
   const reopened = row.content_type === 'text' ? await store.reopenTurn(c.env.DB, messageId) : await retryCoachReply(c.env.DB, messageId);
   if (!reopened) return c.json({ error: 'That reply is not waiting for a retry' }, 409);
-  await startReply(c, row);
+  const retryBody = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+  await startReply(c, row, { clarify: retryBody.clarify === true });
   const messages = await store.getThreadMessages(c.env.DB, id);
   return c.json({ thread: await store.getThreadSummary(c.env.DB, userId, id), messages: messages.map(store.toThreadMessage) }, 202);
 });

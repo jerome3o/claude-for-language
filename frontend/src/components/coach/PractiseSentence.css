@@ -60,3 +60,9 @@
 .coach-practise .you-said {
   margin: 0.5rem 0 0;
 }
+
+/* The take matched another version shown with this sentence (practiseAgainstVersions). */
+.coach-practise-other span[lang] {
+  color: var(--color-text);
+  font-weight: 500;
+}

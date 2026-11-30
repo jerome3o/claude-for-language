@@ -16,6 +16,7 @@ import { LESSON_VOICE_IDS } from '@shared/lesson/voices';
 import type { Env } from '../../types';
 import { seedReaderAndLesson } from '../../services/claude-agent/__tests__/context-seed';
 import { listCardQuestions } from '../../services/claude-agent/card-questions';
+import { runCoachReply } from '../../services/coach-replies';
 
 const U = 'u1';
 
@@ -189,6 +190,43 @@ describe('/api/claude/threads', () => {
     expect(w.sent).toEqual([{ messageId: res.body.messages[1].id }]);
     // Older apps see it on the Coach page as a check.
     expect(db.rows('SELECT action, kind FROM coach_conversations WHERE id = ?', [res.body.thread.id])).toEqual([{ action: 'check', kind: null }]);
+  });
+
+  it('Translate: "Which do you mean?" only for an app that can show it; the answer brings the translation for that reading', async () => {
+    const ASK = 'Can you help me?';
+    const CLARIFY = { kind: 'clarify', clarify: { originalInput: ASK, question: 'Who are you asking?', options: ['A friend', 'Someone I don’t know'] } };
+    const ENGLISH = { kind: 'english', translation: { originalInput: ASK, primary: { hanzi: '你能帮我一下吗？', pinyin: 'Nǐ néng bāng wǒ yíxià ma?', english: 'Can you help me a moment?' }, alternatives: [], words: [], grammar_points: [] } };
+    const analyse = vi.fn(async (_action: string, _input: string, opts?: { allowClarify?: boolean }) => (opts?.allowClarify ? CLARIFY : ENGLISH) as never);
+
+    // An older app (no `clarify`): the queue message says nothing, so the reply is always a translation.
+    const old = await w.call<ThreadBody>('POST', '/api/claude/threads', { context: { kind: 'general' }, intent: 'translate', text: ASK });
+    expect(w.sent.at(-1)).toEqual({ messageId: old.body.messages[1].id });
+
+    const res = await w.call<ThreadBody>('POST', '/api/claude/threads', { context: { kind: 'general' }, intent: 'translate', text: ASK, clarify: true });
+    expect(res.status).toBe(202);
+    const firstId = res.body.messages[1].id;
+    expect(w.sent.at(-1)).toEqual({ messageId: firstId, clarify: true });
+    expect(await runCoachReply(w.env, firstId, { analyse, allowClarify: true })).toBe('done');
+    expect(analyse).toHaveBeenLastCalledWith('translate', ASK, { userId: U, allowClarify: true, clarification: null });
+    const id = res.body.thread.id;
+    const asked = await w.call<ThreadBody>('GET', `/api/claude/threads/${id}`);
+    expect(JSON.parse(asked.body.messages[1].content)).toMatchObject({ kind: 'clarify' });
+
+    // His answer (a chip's words): its reply is the translation — an analysis on the Coach's queue, not a chat turn.
+    const answer = await w.call<ThreadBody>('POST', `/api/claude/threads/${id}/messages`, { client_id: 'a-1', text: 'A friend' });
+    expect(answer.status).toBe(202);
+    expect(answer.body.messages.map((m) => [m.role, m.content_type, m.status])).toEqual([['user', 'text', null], ['assistant', 'analysis', 'pending']]);
+    const secondId = answer.body.messages[1].id;
+    expect(w.sent.at(-1)).toEqual({ messageId: secondId });
+    // Even a redelivery that says clarify never asks twice.
+    expect(await runCoachReply(w.env, secondId, { analyse, allowClarify: true })).toBe('done');
+    expect(analyse).toHaveBeenLastCalledWith('translate', ASK, { userId: U, allowClarify: false, clarification: { question: 'Who are you asking?', answer: 'A friend' } });
+    const done = await w.call<ThreadBody>('GET', `/api/claude/threads/${id}`);
+    expect(JSON.parse(done.body.messages[3].content)).toMatchObject({ kind: 'english', translation: { primary: { hanzi: '你能帮我一下吗？' } } });
+
+    // Then the thread is a Coach chat as usual: the next message is a follow-up (text).
+    const follow = await w.call<ThreadBody>('POST', `/api/claude/threads/${id}/messages`, { text: 'Why 一下?' });
+    expect(follow.body.messages[1]).toMatchObject({ content_type: 'text', status: 'pending' });
   });
 
   it('"Open in Coach" from a chat message: my stored auto-check IS the analysis (no Claude call), the same open reuses the chat', async () => {

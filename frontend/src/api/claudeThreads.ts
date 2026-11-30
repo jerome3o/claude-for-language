@@ -65,7 +65,8 @@ export function createClaudeThread(body: {
    */
   sentence_check?: { words: string[]; task?: string; input?: 'spoken' | 'edited' | 'typed'; feedback?: unknown; instant?: unknown; pills?: unknown };
 }): Promise<ThreadWithMessages> {
-  return call('/claude/threads', { method: 'POST', body: JSON.stringify(body) });
+  // `clarify`: this app can show Translate's "Which do you mean?" (shared/coach/clarify.ts).
+  return call('/claude/threads', { method: 'POST', body: JSON.stringify(body.intent === 'translate' ? { ...body, clarify: true } : body) });
 }
 
 export function getClaudeThread(id: string, since?: string | null): Promise<ThreadWithMessages> {
@@ -93,7 +94,7 @@ export function sendClaudeThreadMessage(
 }
 
 export function retryClaudeThreadMessage(id: string, messageId: string): Promise<ThreadWithMessages> {
-  return call(`/claude/threads/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/retry`, { method: 'POST', body: '{}' });
+  return call(`/claude/threads/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/retry`, { method: 'POST', body: JSON.stringify({ clarify: true }) });
 }
 
 export function patchClaudeThread(id: string, patch: { title?: string; archived?: boolean; read?: true; language?: 'zh' | 'en' | null; tutor_visible?: boolean | null }): Promise<{ thread: ClaudeThreadSummary }> {

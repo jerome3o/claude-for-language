@@ -206,4 +206,66 @@ class CoachParityTest {
         assertEquals(copy["offline"]!!.str, CoachPractise.OFFLINE)
         assertEquals(copy["empty"]!!.str, CoachPractise.EMPTY)
     }
+    @Test
+    fun practiseVersionsMatchTypeScript() {
+        val f = fixture()
+        val cases = f["practiseVersions"]!!.jsonArray
+        assertTrue(cases.size >= 8)
+        for (c in cases) {
+            val o = c.jsonObject
+            val transcript = o["transcript"]!!.str!!
+            val target = o["target"]!!.str!!
+            val versions = o["versions"]!!.jsonArray.map { it.str!! }
+            val p = CoachPractise.practiseVersions(transcript, target, versions)
+            val what = "'$transcript' for '$target' among $versions"
+            assertEquals(o["judged"]!!.str, p.target, "judged $what")
+            assertEquals(o["other"]!!.jsonPrimitive.boolean, p.other, "other $what")
+            assertEquals(o["verdict"]!!.str, AnswerKey.verdictName(p.practised.verdict), "verdict $what")
+            assertEquals(o["state"]!!.str, SpokenAnswerResult.stateName(p.practised.result.state), "state $what")
+        }
+        assertEquals(f["practiseOtherVersion"]!!.str, CoachPractise.OTHER_VERSION)
+    }
+
+    private fun clarifyKey(c: CoachClarify.Clarification?): String? =
+        c?.let { "${it.originalInput}|${it.question}|${it.options.joinToString("¦")}" }
+
+    private fun clarifyKey(e: JsonElement?): String? {
+        if (e == null || e is JsonNull) return null
+        val o = e.jsonObject
+        return "${o["originalInput"]!!.str}|${o["question"]!!.str}|${o["options"]!!.jsonArray.joinToString("¦") { it.str!! }}"
+    }
+
+    @Test
+    fun clarifyMatchesTypeScript() {
+        val f = fixture()
+        for (c in f["clarifyNormalize"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(clarifyKey(o["result"]), clarifyKey(CoachClarify.normalize(o["raw"], o["input"]!!.str!!)), "normalize ${o["raw"]}")
+        }
+        val open = f["clarifyOpen"]!!.jsonArray
+        assertTrue(open.size >= 8)
+        for (c in open) {
+            val o = c.jsonObject
+            val messages = o["messages"]!!.jsonArray.map { m ->
+                val mo = m.jsonObject
+                CoachClarify.Message(mo["role"]!!.str!!, mo["content_type"]?.str, mo["content"]!!.str!!, mo["status"]?.str)
+            }
+            val got = CoachClarify.open(messages)
+            assertEquals(clarifyKey(o["result"]), clarifyKey(got), "open $messages")
+            val chips = o["chips"]?.takeIf { it !is JsonNull }?.jsonArray?.map { it.str!! }
+            assertEquals(chips, got?.let { CoachClarify.chips(it) }, "chips $messages")
+        }
+        for (c in f["clarifySkip"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["skip"]!!.jsonPrimitive.boolean, CoachClarify.isSkip(o["answer"]!!.str!!), "skip '${o["answer"]}'")
+        }
+        for (c in f["clarifyParse"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(clarifyKey(o["result"]), clarifyKey(CoachClarify.parse(o["raw"]!!.str)), "parse ${o["raw"]}")
+        }
+        val copy = f["clarifyCopy"]!!.jsonObject
+        assertEquals(copy["skip"]!!.str, CoachClarify.SKIP)
+        assertEquals(copy["badge"]!!.str, CoachClarify.BADGE)
+        assertEquals(copy["hint"]!!.str, CoachClarify.HINT)
+    }
 }

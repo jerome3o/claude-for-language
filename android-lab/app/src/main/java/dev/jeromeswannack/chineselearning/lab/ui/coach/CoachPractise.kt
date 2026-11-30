@@ -77,6 +77,7 @@ object CoachPractiseTags {
     fun retry(tag: String) = "$tag-retry"
     fun empty(tag: String) = "$tag-empty"
     fun blocked(tag: String) = "$tag-blocked"
+    fun other(tag: String) = "$tag-other"
 }
 
 /** What the practise row shows (stateless, so every state renders in screenshot tests). */
@@ -88,6 +89,8 @@ data class PractiseUi(
     val finalText: String = "",
     val partialText: String = "",
     val result: CoachPractise.Practised? = null,
+    /** The sentence [result] was judged against when that was another version shown with this one. */
+    val otherVersion: String? = null,
 )
 
 /**
@@ -154,6 +157,12 @@ fun PractiseSentenceRow(
     onStart: (() -> Unit)? = null,
     /** Its own haptic per take (off when the caller plays a StudyFeel instead: a lesson's Say it again). */
     haptics: Boolean = true,
+    /**
+     * The other versions shown with this sentence (a translation's alternatives, a check's correction + its
+     * alternatives): a take far from this one that matches another is judged against that one
+     * ([CoachPractise.practiseVersions]).
+     */
+    versions: List<String> = emptyList(),
 ) {
     if (preview != null) return PractiseRowContent(hanzi, preview, PractiseActions(), tag, labels)
     val context = LocalContext.current
@@ -164,18 +173,24 @@ fun PractiseSentenceRow(
     val controller = rememberVoiceDictation(surface, autoSubmit = true)
     val dictation by controller.ui.collectAsState()
     var result by remember(hanzi) { mutableStateOf<CoachPractise.Practised?>(null) }
+    var otherVersion by remember(hanzi) { mutableStateOf<String?>(null) }
     val target by rememberUpdatedState(hanzi)
-    val report by rememberUpdatedState<(String) -> Unit>(onOutcome ?: { o -> app?.analytics?.track("coach.practise_say", mapOf("result" to o)); Unit })
+    val others by rememberUpdatedState(versions)
+    var lastOther by remember { mutableStateOf(false) }
+    val report by rememberUpdatedState<(String) -> Unit>(onOutcome ?: { o -> app?.analytics?.track("coach.practise_say", mapOf("result" to o, "other" to lastOther)); Unit })
     val voice = rememberVoiceFirstActions(controller, value = "", onFill = {}) { answer ->
-        val p = CoachPractise.practise(answer.text, target)
+        val v = CoachPractise.practiseVersions(answer.text, target, others)
+        val p = v.practised
         result = p
+        otherVersion = v.target.takeIf { v.other }
+        lastOther = v.other
         onPractised?.invoke(p)
         report(CoachPractise.outcome(p, null))
         if (haptics) { if (p.result.accepted) app?.haptics?.correct() else app?.haptics?.tick() }
     }
     // A take that gave nothing is reported once (a result is reported when it lands).
     LaunchedEffect(dictation.phase, dictation.failure) {
-        if (dictation.phase == "failed") report(CoachPractise.outcome(null, dictation.failure))
+        if (dictation.phase == "failed") { lastOther = false; report(CoachPractise.outcome(null, dictation.failure)) }
     }
     val listening by rememberUpdatedState(dictation.phase == "listening")
     DisposableEffect(stop, controller) {
@@ -184,14 +199,14 @@ fun PractiseSentenceRow(
     }
     PractiseRowContent(
         hanzi,
-        PractiseUi(dictation.phase, dictation.failure, dictation.blocked, dictation.finalText, dictation.partialText, result),
+        PractiseUi(dictation.phase, dictation.failure, dictation.blocked, dictation.finalText, dictation.partialText, result, otherVersion),
         PractiseActions(
             onListen = { speaker?.speak(hanzi) },
             onMic = {
                 when (dictation.phase) {
                     "listening" -> controller.stop()
                     "finishing" -> Unit
-                    else -> { result = null; onStart?.invoke(); voice.say() }
+                    else -> { result = null; otherVersion = null; onStart?.invoke(); voice.say() }
                 }
             },
             onRetryUpload = controller::retryUpload,
@@ -268,7 +283,10 @@ fun PractiseRowContent(hanzi: String, ui: PractiseUi, actions: PractiseActions, 
         }
         val r = ui.result
         if (r != null && !listening && !finishing) {
-            Box(Modifier.testTag(CoachPractiseTags.result(tag))) { SpokenResultRow(r.said, hanzi, r.verdict) }
+            Box(Modifier.testTag(CoachPractiseTags.result(tag))) { SpokenResultRow(r.said, ui.otherVersion ?: hanzi, r.verdict) }
+            ui.otherVersion?.let { other ->
+                Text("${CoachPractise.OTHER_VERSION} $other", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(CoachPractiseTags.other(tag)))
+            }
         }
         if (failed && ui.failure != "empty") Box(Modifier.testTag(CoachPractiseTags.retry(tag))) { YouSaidFailed("Or record it again", actions.onRetryUpload) }
         if (failed && ui.failure == "empty") Text(CoachPractise.EMPTY, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(CoachPractiseTags.empty(tag)))

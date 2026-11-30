@@ -1005,7 +1005,9 @@ export type CoachAnalysis =
   | { kind: 'chinese'; coach: SentenceCoachResult; explanation?: SentenceExplanation }
   | { kind: 'english'; translation: SentenceTranslation }
   // Explain (Chinese input): translation + the word-by-word breakdown, each word addable as a card.
-  | { kind: 'explain'; breakdown: CoachBreakdown };
+  | { kind: 'explain'; breakdown: CoachBreakdown }
+  // Translate, when the English is genuinely ambiguous: a question first (shared/coach/clarify.ts); his answer brings the translation.
+  | { kind: 'clarify'; clarify: import('@shared/coach/clarify').CoachClarification };
 
 export interface CoachConversation {
   id: string;

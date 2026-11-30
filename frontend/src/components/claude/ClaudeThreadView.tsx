@@ -47,6 +47,7 @@ import {
   COACH_MISTAKE_LESSON_BUSY,
   COACH_MISTAKE_LESSON_LABEL,
   MISTAKE_LESSON_CONTENT_TYPE,
+  openClarification,
   type CoachAction,
 } from '@shared/coach';
 import { apiErrorStatus, getConversation, proposeCoachFlashcards, requestCoachMistakeLesson, translateCoachMessage } from '../../api/client';
@@ -460,11 +461,16 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
   const firstUser = rows.find((m) => m.role === 'user');
   const action: CoachAction = firstUser?.intent && firstUser.intent !== 'ask' ? firstUser.intent : conversationAction({ action: null, input_language: null });
 
+  // Translate asked "Which do you mean?": the chips stay on the question while it is the thread's last
+  // message; a chip (or anything typed in the composer) answers it — the server writes the translation.
+  const waitingClarification = openClarification(rows);
+  const lastRowId = rows[rows.length - 1]?.id;
   const renderSpecial = (m: ClaudeChatMessage) => {
     const row = rows.find((r) => r.id === m.id);
     if (!row || !threadId) return null;
     return (
       <CoachMessageView
+        clarify={waitingClarification && row.id === lastRowId ? { open: true, onPick: (t) => void send(t, false), disabled: busy || readOnly } : null}
         message={{ ...row, content_type: row.content_type as 'text' | 'analysis' | 'mistake_lesson' }}
         action={action}
         conversationId={threadId}

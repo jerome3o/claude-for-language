@@ -43,6 +43,47 @@ export function practiseSentence(transcript: string, target: string): PractisedS
   return { said, verdict, result: spokenResult(said, target, verdict) };
 }
 
+/** The note under the "You said" row when the take matched another version shown with it. */
+export const COACH_PRACTISE_OTHER_VERSION = 'You said another version shown here — checked against it:';
+
+export interface PractisedVersion extends PractisedSentence {
+  /** The sentence the take was judged against: the one practised, or another version it matched. */
+  target: string;
+  /** True when `target` is another version (the take was far from the one practised). */
+  other: boolean;
+}
+
+/** Spaces, punctuation and case out: two versions that differ only there are the same version. */
+const versionKey = (s: string) => s.replace(/[\p{P}\p{S}\s]/gu, '').toLowerCase();
+
+/**
+ * A take against the line being practised AND the other versions shown with it (Jerome, Nov 2026: he said
+ * one of the shown translations under another line's 🎤 and got "✕ Didn't match"). The line practised
+ * wins whenever the take is accepted against it. Otherwise the first other version the take is ACCEPTED
+ * against is used; failing that, when the take was a plain miss against the line (✕), the first other
+ * version it is close to (tones off). No match anywhere → today's result against the line practised.
+ */
+export function practiseAgainstVersions(transcript: string, target: string, versions: readonly string[] = []): PractisedVersion {
+  const own = practiseSentence(transcript, target);
+  if (own.result.accepted) return { ...own, target, other: false };
+  const seen = new Set([versionKey(target)]);
+  const others: string[] = [];
+  for (const v of versions) {
+    const key = versionKey(v ?? '');
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    others.push(v);
+  }
+  const tried = others.map((v) => ({ v, p: practiseSentence(transcript, v) }));
+  const accepted = tried.find((t) => t.p.result.accepted);
+  if (accepted) return { ...accepted.p, target: accepted.v, other: true };
+  if (own.result.state === 'wrong') {
+    const close = tried.find((t) => t.p.result.state === 'close');
+    if (close) return { ...close.p, target: close.v, other: true };
+  }
+  return { ...own, target, other: false };
+}
+
 /** `coach.practise_say { result }`: the row's state, or why there was none. */
 export type PractiseOutcome = SpokenResultState | 'failed' | 'empty';
 

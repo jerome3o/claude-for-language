@@ -422,3 +422,57 @@
 }
 .coach-pill-overruled .coach-pill-label { text-decoration: line-through; opacity: 0.75; }
 .coach-pill-claude { color: var(--color-text-light); }
+
+/* Translate's "Which do you mean?" (shared/coach/clarify.ts): Claude's question, a chip per reading. */
+.coach-clarify {
+  max-width: 94%;
+}
+
+.coach-clarify-badge {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-light);
+  margin-bottom: 0.25rem;
+}
+
+.coach-clarify-question {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.coach-clarify-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.coach-clarify-chip {
+  min-height: 44px;
+  padding: 0.5rem 0.875rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-primary);
+  background: var(--color-surface, #fff);
+  color: var(--color-primary);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.coach-clarify-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.coach-clarify-chip-skip {
+  border-color: var(--color-border, #e5e7eb);
+  color: var(--color-text-light);
+}
+
+.coach-clarify-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+}
