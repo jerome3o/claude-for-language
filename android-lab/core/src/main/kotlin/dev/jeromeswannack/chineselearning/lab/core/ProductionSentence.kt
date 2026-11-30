@@ -10,11 +10,15 @@ import dev.jeromeswannack.chineselearning.lab.core.spec.JsJson
  * - [examples]: ≤ [EXAMPLES_MAX] of the note's example sentences offered IN ENGLISH on the question (the card's own
  *   first, then the set in its order): an English line, the word (or an alternative) inside a longer Chinese sentence,
  *   not hidden, not contrived, the same English / Chinese once.
+ * - [topUpWant]: fewer than [EXAMPLES_TARGET] usable examples (a row whose English isn't on the phone yet counts) →
+ *   ask the sentence top-up for more (reason [TOPUP_REASON]).
  * - [isAttempt]: the spoken answer is the word used in a sentence (`contains` + ≥ 2 more characters) → right.
  * - [request]: the instant read — a picked example → `translate`, else his own sentence → `read_sentence`.
  */
 object ProductionSentence {
-    const val EXAMPLES_MAX = 2
+    const val EXAMPLES_MAX = 5
+    const val EXAMPLES_TARGET = 4
+    const val TOPUP_REASON = "production"
     const val EXAMPLE_MAX_CHARS = 100
     const val PROMPT = "Or say a sentence:"
     const val CHOSEN = "Say this in Chinese:"
@@ -91,6 +95,19 @@ object ProductionSentence {
             out += Example(r.key, english, hanzi, pinyin.ifEmpty { null }, r.fromCard)
         }
         return out
+    }
+
+    /** An ask for more sentences (the web's `ProductionTopUpWant`). */
+    data class TopUpWant(val reason: String, val count: Int)
+
+    /** Port of productionTopUpWant(): fewer than [EXAMPLES_TARGET] examples → how many more to ask for; null = enough. */
+    fun topUpWant(cardType: String, word: String, alternatives: List<String>, rows: List<Row>, hiddenKeys: Collection<String> = emptyList()): TopUpWant? {
+        if (!applies(cardType, word)) return null
+        val filled = rows.map { if (JsJson.trim(it.translation ?: "").isNotEmpty()) it else it.copy(translation = "\u0000" + it.key) }
+        val offered = examples(cardType, word, alternatives, filled, hiddenKeys).size
+        if (offered >= EXAMPLES_TARGET) return null
+        val count = minOf(SentenceHistory.TOPUP_MAX, maxOf(SentenceHistory.TOPUP_MIN, EXAMPLES_MAX - offered + 2))
+        return TopUpWant(TOPUP_REASON, count)
     }
 
     /** Port of isProductionSentenceAttempt(): the spoken check said `contains` and it has ≥ 2 more characters than the word. */

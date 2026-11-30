@@ -17,6 +17,7 @@ import {
   getLocalSentenceSetStats,
   awaitSentenceAudio,
   SENTENCE_AUDIO_POLLS,
+  topUpProductionSentences,
 } from './sentence-sets';
 import { db, LocalNote, LocalCard } from '../db/database';
 import { NoteSentence } from '../types';
@@ -685,5 +686,36 @@ describe('awaitSentenceAudio — ▶ on a row whose clip is still being made', (
     expect(ask).toHaveBeenCalledTimes(SENTENCE_AUDIO_POLLS);
     let moved = false;
     expect(await awaitSentenceAudio(asker(['coming', 'coming']), { sleep: async () => { moved = true; }, stopped: () => moved })).toEqual({ kind: 'stopped' });
+  });
+});
+
+describe('topUpProductionSentences ("Or say a sentence" ahead of time)', () => {
+  it('asks for more for the words that would offer fewer than four English examples, one post', async () => {
+    const posts: Array<{ note_ids: string[]; reason: string; counts: Record<string, number> }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/sentences/top-up')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        posts.push(body);
+        return new Response(JSON.stringify({ queued: body.note_ids.length, note_ids: body.note_ids }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    localStorage.removeItem('sentence-round-topups-v2');
+    // few: the card sentence + one set row → 2 examples; enough: four set rows; sentence: a sentence note (no examples).
+    await db.notes.bulkPut([
+      { ...makeNote('pn-few'), sentence_clue: '我明白你的意思。', sentence_clue_translation: 'I understand what you mean.' },
+      makeNote('pn-enough'),
+      { ...makeNote('pn-sentence'), hanzi: '我明白你的意思。' },
+    ]);
+    await putLocalNoteSentences('pn-few', [makeSentence({ id: 'pf-1', note_id: 'pn-few' })]);
+    await putLocalNoteSentences('pn-enough', ['我明白了。', '你明白吗？', '他不明白。', '我终于明白了。'].map((hanzi, i) =>
+      makeSentence({ id: `pe-${i}`, note_id: 'pn-enough', position: i, hanzi, translation: `English ${i}` })));
+    const asked = await topUpProductionSentences(['pn-few', 'pn-enough', 'pn-sentence', 'pn-missing']);
+    expect(asked).toBe(1);
+    expect(posts).toEqual([{ note_ids: ['pn-few'], reason: 'production', counts: { 'pn-few': 5 } }]);
+    // Asked a moment ago: not again.
+    expect(await topUpProductionSentences(['pn-few'])).toBe(0);
+    vi.unstubAllGlobals();
   });
 });

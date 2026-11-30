@@ -3757,7 +3757,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   the word, it's okay. If it's unnatural, give me a pointer to why / what's better."). Rules: `shared/study/productionSentence.ts`
   (Lab core `ProductionSentence.kt`, parity-tested by `parity/fixtures/production-sentence.ts` → `ProductionSentenceParityTest`).
   - **Question side** of a meaning → hanzi card of a WORD (`noteKind` word), study session and homework pass alike: under
-    the English meaning, "Or say a sentence:" and ≤ 2 of the note's example sentences **in English only** — never their
+    the English meaning, "Or say a sentence:" and ≤ 5 of the note's example sentences **in English only** — never their
     Chinese or pinyin before the answer (`productionExamples`): the card's own sentence first, then the set in its order
     (easiest first), each with an English line (the row's own or its cached translation; a card sentence without one is
     translated once when online, like the Sentence round's), whose Chinese holds the word (or a listed alternative) and
@@ -3765,8 +3765,22 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     English ≤ 100 characters. A tap picks one — outlined in the accent with a ✓, the label "Say this in Chinese:" — and the
     🎤 then records his Chinese for it; a second tap clears it. Not picking = as before (the word, or any sentence of his
     own). Shown while the 🎤 can be used (online), never under the multiple-choice grid or Hard mode's check; hidden when
-    the note has no usable English example. Pill buttons ≥ 44 px, compact (a label line + one or two pills) so the card
-    still fits a folded Pixel Fold. Device data only (the note's sentence rows in IndexedDB / Room).
+    the note has no usable English example. One full-width, left-aligned row per sentence (≥ 44 px, small gaps) so four or
+    five fit a folded Pixel Fold above the Type / Show answer / Say it row; when they don't (a picture, long lines), the
+    card scrolls under its footer. Device data only (the note's sentence rows in IndexedDB / Room). It was ≤ 2 until Nov
+    2026 (Jerome: "I love this view … about four, maybe more, example sentences to choose from").
+  - **Enough to choose from** (`productionTopUpWant`, Lab `ProductionSentence.topUpWant`, parity-tested): a word that
+    would offer fewer than **4** (`PRODUCTION_EXAMPLES_TARGET`) asks the sentence top-up for more — `POST
+    /api/sentences/top-up { note_ids, reason: 'production', counts }`, 3–8 sentences (enough for five with a little to
+    spare), ADDED after the set (never regenerating it) with their English, the word inside, natural focuses only (the
+    generator's own rules). Counted like the question (hidden / contrived / no-word rows don't count; a row whose English
+    isn't on the device yet does — the card fetches it). Throttles: at most every ten minutes per word on the device
+    (`requestMoreSentences` / Lab `SentenceTopUps`, offline asks wait for the sync), and ONE job per note a day on the
+    server (any sentence job of the note in the last day, or one given up on, skips it; `getNotesForSentenceTopUp`).
+    When: the card itself on showing (web `useProductionExamples`), and AHEAD — the web's hourly sentence-set sweep in
+    the sync (`topUpSentenceSets` → `topUpProductionSentences`, the meaning → hanzi cards due within a day), the Lab app
+    on each English → 汉字 card for it and the next ten in the session's queue (`CardTools.topUpProduction`, one post).
+    The new rows come down a little later (`pullNewSentencesSoon`), so the next showing has more.
   - **Detection** (`isProductionSentenceAttempt`): the spoken answer's check says `contains` — the word inside it, by hanzi or
     by sound, the erhua 儿 optional (`checkSpokenAnswer` → `spokenAnswerWithin`) — and it has at least 2 more Chinese
     characters than the word (the read card's `SENTENCE_ATTEMPT_EXTRA_CHARS`). Then it is RIGHT: the "You said" row says
@@ -3790,7 +3804,9 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     `ProductionSentenceResult`), `YouSaidRow sentence`, `pages/StudyPage.tsx` (`renderFront`, `spokenBack`); the picked
     example rides in the card's resume extras (`spoken.example`). Lab `ui/study/ProductionSentenceUi.kt`, `CardStage.kt`
     (`CardFront` examples, `CardBack` `productionExample`), `YouSaidBox.kt` (`SpokenResultRow sentence`). Tests: unit
-    `shared/study/productionSentence.test.ts`, E2E `production-card-sentence.spec.ts`, Lab `ProductionSentenceParityTest`,
+    `shared/study/productionSentence.test.ts`, `frontend/src/services/sentencePractice.test.ts` + `sentence-sets.test.ts`
+    (the top-up asks), E2E `production-card-sentence.spec.ts` (five rows above the footer; one example → a `production`
+    top-up), Lab `ProductionSentenceParityTest`, `SentenceTopUpsTest`,
     `ProductionSentenceScreenshots` (Roborazzi `study-production-01…08` + tag assertions). Screenshots
     `docs/pr-screenshots/production-card-sentences/`.
 - **Use the word in a sentence** (Nov 2026; Jerome: "when I see a Chinese word I want to be able to use it in a
