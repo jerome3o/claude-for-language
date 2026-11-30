@@ -81,6 +81,48 @@ class StudyDayParityTest {
         }
     }
 
+    private fun JsonElement?.optStr(): String? = if (this == null || this is JsonNull) null else jsonPrimitive.content
+    private fun JsonElement?.optBool(): Boolean = this != null && this !is JsonNull && jsonPrimitive.boolean
+
+    private fun JsonObject.point(): StudyResume.Point = StudyResume.Point(
+        this["day"]!!.str!!, this["scope"]!!.str!!, this["card_id"]!!.str!!, this["revealed"]!!.jsonPrimitive.boolean, this["answer"]!!.str!!, this["elapsed_ms"]!!.lng,
+        version = this["v"]?.jsonPrimitive?.int,
+        answerMode = this["answer_mode"].optStr(),
+        spokenText = this["spoken_text"].optStr(),
+        spokenReviewed = this["spoken_reviewed"].optBool(),
+        exampleKey = this["example_key"].optStr(),
+        practiceSaid = this["practice_said"].optStr(),
+        takeTranscript = this["take_transcript"].optStr(),
+    )
+
+    @Test
+    fun answerModeMatchesTypeScript() {
+        val fields = fixture["answerFields"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(fields.size >= 100)
+        for ((i, c) in fields.withIndex()) {
+            val input = c["input"]!!.jsonObject
+            val base = StudyResume.Point("2026-11-30", "all", "c1", true, input["answer"]!!.str!!, 1000)
+            val got = StudyResume.withAnswerFields(
+                base, input["cardType"]!!.str!!, input["spokenText"].optStr(), input["spokenReviewed"].optBool(),
+                input["exampleKey"].optStr(), input["practiceSaid"].optStr(), input["takeTranscript"].optStr(),
+            )
+            val want = JsonObject(mapOf("day" to kotlinx.serialization.json.JsonPrimitive("2026-11-30"), "scope" to kotlinx.serialization.json.JsonPrimitive("all"), "card_id" to kotlinx.serialization.json.JsonPrimitive("c1"),
+                "revealed" to kotlinx.serialization.json.JsonPrimitive(true), "answer" to input["answer"]!!, "elapsed_ms" to kotlinx.serialization.json.JsonPrimitive(1000)) + c["fields"]!!.jsonObject).point()
+            assertEquals(want, got, "fields $i")
+        }
+        val restored = fixture["restored"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(restored.size >= 100)
+        for ((i, c) in restored.withIndex()) {
+            val p = c["point"]!!.let { if (it is JsonNull) null else it.jsonObject.point() }
+            val o = c["out"]!!.jsonObject
+            val want = StudyResume.Restored(
+                answer = o["answer"]!!.str!!, mode = o["mode"]!!.str!!, spokenText = o["spokenText"].optStr(), spokenReviewed = o["spokenReviewed"].optBool(),
+                exampleKey = o["exampleKey"].optStr(), practiceSaid = o["practiceSaid"].optStr(), takeTranscript = o["takeTranscript"].optStr(),
+            )
+            assertEquals(want, StudyResume.restoredAnswer(p, c["cardType"]!!.str!!), "restored $i")
+        }
+    }
+
     @Test
     fun celebrationMatchesTypeScript() {
         for ((i, c) in fixture["celebrate"]!!.jsonArray.map { it.jsonObject }.withIndex()) {

@@ -34,7 +34,9 @@ class StudyDayStore private constructor(context: Context, private val zone: Zone
 
     @Serializable private data class LastDto(val at: Long, val day: String)
     @Serializable private data class StateDto(val totals: Map<String, Long> = emptyMap(), val last: LastDto? = null)
-    @Serializable private data class PointDto(val day: String, val scope: String, val card_id: String, val revealed: Boolean, val answer: String, val elapsed_ms: Long, val round_open: Boolean = false, val sentences_right: List<String> = emptyList(), val feedback_open: Boolean = false, val gave_up: Boolean = false, val round_log: List<RoundLogDto> = emptyList(), val listen_shown: List<String> = emptyList())
+    @Serializable private data class PointDto(val day: String, val scope: String, val card_id: String, val revealed: Boolean, val answer: String, val elapsed_ms: Long, val round_open: Boolean = false, val sentences_right: List<String> = emptyList(), val feedback_open: Boolean = false, val gave_up: Boolean = false, val round_log: List<RoundLogDto> = emptyList(), val listen_shown: List<String> = emptyList(),
+        // v2 (core StudyResume.VERSION): how the answer was given + its transcripts; `take_path` = the read card's take file (Lab only).
+        val v: Int? = null, val answer_mode: String? = null, val spoken_text: String? = null, val spoken_reviewed: Boolean = false, val example_key: String? = null, val practice_said: String? = null, val take_transcript: String? = null, val take_path: String? = null)
     @Serializable private data class RoundLogDto(val id: String, val result: String? = null)
     @Serializable private data class MarkDto(val day: String, val reviews: Int)
 
@@ -115,9 +117,14 @@ class StudyDayStore private constructor(context: Context, private val zone: Zone
 
     // ---------------- resume point ----------------
 
-    fun resumePoint(): StudyResume.Point? = read<PointDto>(POINT)?.let { StudyResume.Point(it.day, it.scope, it.card_id, it.revealed, it.answer, it.elapsed_ms, it.round_open, it.sentences_right, it.feedback_open, it.gave_up, it.round_log.map { e -> dev.jeromeswannack.chineselearning.lab.core.SentenceRound.LogEntry(e.id, e.result) }, it.listen_shown) }
+    fun resumePoint(): StudyResume.Point? = read<PointDto>(POINT)?.let { StudyResume.Point(it.day, it.scope, it.card_id, it.revealed, it.answer, it.elapsed_ms, it.round_open, it.sentences_right, it.feedback_open, it.gave_up, it.round_log.map { e -> dev.jeromeswannack.chineselearning.lab.core.SentenceRound.LogEntry(e.id, e.result) }, it.listen_shown,
+        it.v, it.answer_mode, it.spoken_text, it.spoken_reviewed, it.example_key, it.practice_said, it.take_transcript) }
 
-    fun saveResumePoint(p: StudyResume.Point) = write(POINT, PointDto(p.day, p.scope, p.cardId, p.revealed, p.answer, p.elapsedMs, p.roundOpen, p.sentencesRight, p.feedbackOpen, p.gaveUp, p.roundLog.map { RoundLogDto(it.id, it.result) }, p.listenShown))
+    /** The saved point's read-card take file (it lives in the cache: it may be gone). */
+    fun resumeTakePath(): String? = read<PointDto>(POINT)?.take_path
+
+    fun saveResumePoint(p: StudyResume.Point, takePath: String? = null) = write(POINT, PointDto(p.day, p.scope, p.cardId, p.revealed, p.answer, p.elapsedMs, p.roundOpen, p.sentencesRight, p.feedbackOpen, p.gaveUp, p.roundLog.map { RoundLogDto(it.id, it.result) }, p.listenShown,
+        p.version, p.answerMode, p.spokenText, p.spokenReviewed, p.exampleKey, p.practiceSaid, p.takeTranscript, takePath))
 
     /** The card was rated / removed: clear its point (another card's point is left alone). */
     fun clearResumePoint(cardId: String? = null) {
