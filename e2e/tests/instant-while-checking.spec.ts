@@ -3,7 +3,7 @@ import { test, expect, APIRequestContext, Page, Route } from '@playwright/test';
 /**
  * Instant feedback while Claude checks (docs/INSTANT_FEEDBACK.md "Rollout"): a lesson's "Say it in Chinese" answer and a
  * "Make a sentence" answer show Jev's instant read (the worker's E2E stand-in, `fakeInstantSignals`) under "Claude is
- * checking…" — "Clear · checking…" or a flag, never a verdict and never a button — and Claude's card replaces it.
+ * checking…" — "Mostly clear · checking…", a flag or nothing (nothing wrong), never a verdict and never a button — and Claude's card replaces it.
  * Claude's check is held here so the waiting state can be seen.
  */
 test.use({
@@ -68,19 +68,23 @@ test('translate: a flag at once while Claude checks, then Claude\'s card replace
   await expect(line).toHaveCount(0);
 });
 
-test('translate: "Clear · checking…" for a clean answer', async ({ page, request }) => {
+test('translate: nothing extra for a clean answer while Claude checks; "Mostly clear · checking…" for a slip', async ({ page, request }) => {
   test.setTimeout(120_000);
   const token = await seedUser(request);
   const release = await hold(page, '**/api/lessons/answer-check');
+  const instant: Array<Record<string, unknown>> = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/instant-feedback')) instant.push(r.postDataJSON()); });
   await page.goto(`/library/catalogue?session_token=${token}`);
   await expect(page.getByRole('heading', { name: /Exercise catalogue/ })).toBeVisible({ timeout: 30000 });
   await page.locator('#type-translate').getByRole('link', { name: /Try it/ }).click();
   await expect(page.getByText('Please put the book on the table.')).toBeVisible({ timeout: 15000 });
-  await answer(page, '请你把书放桌子上');
-  await expect(page.getByTestId('instant-while-checking').getByTestId('instant-chip-clear')).toHaveText('Clear · checking…', { timeout: 15000 });
-  await shot(page, 'instant-check-02-translate-clear');
+  await answer(page, '请你把书放桌子上吧');
+  // 吧 → the stand-in's unsure read with a minor slip.
+  await expect(page.getByTestId('instant-while-checking').getByTestId('instant-chip-mostly_clear')).toHaveText('Mostly clear · checking…', { timeout: 15000 });
+  await shot(page, 'instant-check-02-translate-mostly-clear');
   release();
   await expect(page.getByTestId('answer-check')).toBeVisible({ timeout: 15000 });
+  expect(instant.length).toBeGreaterThan(0);
 });
 
 test('sentence making: the instant read under "Claude is checking…"', async ({ page, request }) => {

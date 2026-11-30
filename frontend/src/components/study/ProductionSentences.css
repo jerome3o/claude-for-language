@@ -90,3 +90,13 @@
   position: absolute;
   inset: -6px;
 }
+
+/* His take differs from the picked example: the characters of the example he did not say (diffHanzi). Colour + underline
+   (never colour alone — Jerome is red / green colour-blind). */
+.production-example-missed {
+  color: var(--result-close-ink);
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
+}
+/* 🎤 Say it under the example (the Coach's practise row): practice only. */
+.production-example-practise { margin-top: 0.375rem; }

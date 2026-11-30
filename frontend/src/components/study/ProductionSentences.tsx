@@ -32,6 +32,9 @@ import { sentenceHistoryKey, type SentenceStats } from '@shared/study/sentenceHi
 import type { Note } from '../../types';
 import { useRoundSentences } from './SentenceRound';
 import { InstantFeedbackLine, useInstantFeedback } from '../instantFeedback/InstantFeedbackLine';
+import { matchesExampleSentence } from '@shared/instant-feedback/exampleMatch';
+import { diffHanzi } from '@shared/lesson/answer-check';
+import { PractiseSentence } from '../coach/PractiseSentence';
 import type { InstantRequest } from '../../api/instantFeedback';
 import { track } from '../../services/analytics';
 import { requestMoreSentences } from '../../services/sentencePractice';
@@ -113,7 +116,7 @@ export function ProductionSentencePicker({ examples, chosenKey, onPick, where }:
 }
 
 /** The answer side under "You said": the example to compare (when one was picked) + the instant read of his sentence. */
-export function ProductionSentenceResult({ word, english, sentence, example, online, onCoach, onPlayExample, where }: {
+export function ProductionSentenceResult({ word, english, sentence, example, online, onCoach, onPlayExample, exampleSentences, where }: {
   word: string;
   english: string;
   /** His sentence (the transcript, tidied). */
@@ -123,20 +126,35 @@ export function ProductionSentenceResult({ word, english, sentence, example, onl
   online: boolean;
   onCoach: (sentence: string) => void;
   onPlayExample: (example: ProductionExampleWithAudio) => void;
+  /**
+   * The note's example sentences (the card's own + the set): saying one of them (or the picked example) is clean — no
+   * instant read (docs/INSTANT_FEEDBACK.md "Quiet when clear"). null = still being read (the read waits); omitted = none.
+   */
+  exampleSentences?: readonly string[] | null;
   where?: string;
 }) {
   const request = useMemo<InstantRequest>(
     () => productionSentenceRequest({ word, english, answer: sentence, example }),
     [word, english, sentence, example],
   );
-  const instant = useInstantFeedback(request, online);
+  const known = exampleSentences === undefined ? [] : exampleSentences;
+  const isExample = !!known && matchesExampleSentence(sentence, [example?.hanzi, ...known]);
+  const instant = useInstantFeedback(known && !isExample ? request : null, online);
   const task = productionSentenceFixTask(word, english, example);
+  // His take differs from the picked example: the example's characters he didn't say are marked (device-side LCS).
+  const exampleDiff = useMemo(() => (example && !isExample ? diffHanzi(sentence, example.hanzi) : null), [example, isExample, sentence]);
   return (
-    <div className="production-result" data-testid="production-result" data-surface={request.surface}>
+    <div className="production-result" data-testid="production-result" data-surface={request.surface} data-example-match={isExample ? 'true' : 'false'}>
       {example && (
         <div className="production-example" data-testid="production-example">
           <span className="production-example-label">{PRODUCTION_EXAMPLE_LABEL}:</span>{' '}
-          <span className="production-example-hanzi" lang="zh-CN" data-testid="production-example-hanzi">{example.hanzi}</span>
+          <span className="production-example-hanzi" lang="zh-CN" data-testid="production-example-hanzi" data-diff={exampleDiff ? 'true' : undefined}>
+            {exampleDiff
+              ? exampleDiff.expected.map((c, i) => (
+                <span key={i} className={c.hit ? undefined : 'production-example-missed'} data-missed={c.hit ? undefined : 'true'}>{c.ch}</span>
+              ))
+              : example.hanzi}
+          </span>
           <button
             type="button"
             className="production-example-play"
@@ -147,9 +165,19 @@ export function ProductionSentenceResult({ word, english, sentence, example, onl
             ▶
           </button>
           {example.pinyin && <div className="production-example-pinyin">{example.pinyin}</div>}
+          {/* 🎤 Practise saying the example (the Coach's practise row: practice only — no review event, nothing kept). */}
+          <PractiseSentence
+            hanzi={example.hanzi}
+            testId="production-example-practise"
+            label="Say it"
+            showListen={false}
+            surface="production_example_practise"
+            className="production-example-practise"
+            onOutcome={(o) => track('coach.practise_say', { result: o, other: false, surface: 'production_example', ...(where ? { where } : {}) })}
+          />
         </div>
       )}
-      <InstantFeedbackLine
+      {!isExample && <InstantFeedbackLine
         surface={request.surface}
         state={instant}
         sentence={sentence}
@@ -159,7 +187,7 @@ export function ProductionSentenceResult({ word, english, sentence, example, onl
         online={online}
         where={where ?? 'session'}
         reasonRequest={request}
-      />
+      />}
     </div>
   );
 }

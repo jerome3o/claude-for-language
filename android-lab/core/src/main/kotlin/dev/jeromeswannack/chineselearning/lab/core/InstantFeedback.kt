@@ -29,8 +29,12 @@ object InstantFeedback {
 
     data class Chip(val id: String, val label: String, val tone: String)
 
-    /** Port of InstantView. coach = "button" | "quiet" | null. */
-    data class View(val chips: List<Chip>, val improve: Boolean, val coach: String?, val final: Boolean, val label: String)
+    /**
+     * Port of InstantView. coach = "button" | null. [quiet] = nothing to say (a clean read, or an unsure one that is fully
+     * clear with no error): the surface shows nothing — no chip, no ✨ Say it better, no Coach (docs/INSTANT_FEEDBACK.md
+     * "Quiet when clear").
+     */
+    data class View(val quiet: Boolean, val chips: List<Chip>, val improve: Boolean, val coach: String?, val final: Boolean, val label: String)
 
     const val CLEAN_MAX_P_BETTER = 0.2
     const val BETTER_FLAG_P = 0.5
@@ -51,7 +55,6 @@ object InstantFeedback {
     const val CHECKING_SUFFIX = " · checking…"
     const val SAY_BETTER_LABEL = "✨ Say it better"
     const val COACH_LABEL = "Open in Coach"
-    const val COACH_PILL_LABEL = "💬 Coach"
     const val USED_IN_SENTENCE = "Used in a sentence"
 
     /** Port of instantFlags(): most important first. */
@@ -87,6 +90,14 @@ object InstantFeedback {
         return route(s.copy(p_meaning_yes = s.p_meaning_yes.coerceIn(0.0, 1.0), p_better = s.p_better.coerceIn(0.0, 1.0), target = target))
     }
 
+    /** Port of isQuietInstant(): clean, or unsure with meaning yes + understandable 4 + errors none. */
+    fun isQuiet(result: Result?): Boolean {
+        if (result == null || result.route == "flagged") return false
+        if (result.route == "clean") return true
+        val s = result.signals
+        return s.meaning == "yes" && s.understandable == 4 && s.errors == "none"
+    }
+
     /** Port of instantView(). */
     fun view(result: Result?, claudeChecking: Boolean = false, allowFinal: Boolean = false): View? {
         if (result == null) return null
@@ -95,26 +106,93 @@ object InstantFeedback {
         val chips: List<Chip>
         val improve: Boolean
         val coach: String?
-        when (result.route) {
-            "flagged" -> {
+        val quiet = isQuiet(result)
+        when {
+            result.route == "flagged" -> {
                 chips = result.flags.take(MAX_CHIPS).map { chip(it, "flag") }
                 improve = true
                 coach = "button"
             }
-            "clean" -> {
-                chips = listOf(chip(if (claudeChecking) "clear" else "natural", if (claudeChecking) "neutral" else "good", claudeChecking))
+            quiet -> {
+                // Silence means it's fine: the green "You said" box alone (the card's ⋯ → Sentence coach is still there).
+                chips = emptyList()
                 improve = false
-                coach = "quiet"
+                coach = null
             }
             else -> {
-                chips = listOf(chip(if (result.signals.understandable == 4) "clear" else "mostly_clear", "neutral", claudeChecking))
+                // Unsure with something small (a minor error, understandable 3, meaning "partly").
+                chips = listOf(chip("mostly_clear", "neutral", claudeChecking))
                 improve = !claudeChecking
                 coach = if (claudeChecking) null else "button"
             }
         }
         val final = result.route == "clean" && !claudeChecking && allowFinal
-        return View(chips, improve, coach, final, chips.joinToString(", ") { it.label })
+        return View(quiet, chips, improve, coach, final, chips.joinToString(", ") { it.label })
     }
+
+    // ---- The sentence's tone (port of sentenceTone & co.): the word ✓, the sentence ✓ / ≈ / ✗ ----
+
+    /** Port of SENTENCE_WRONG_FLAGS: the flags that make the sentence ✗; every other flag is ≈. */
+    val SENTENCE_WRONG_FLAGS = listOf("meaning_off", "word_missing", "hard_to_follow")
+
+    /** Port of sentenceTone(): right | close | wrong | checking | unknown. */
+    fun sentenceTone(exampleMatch: Boolean, result: Result?, reading: Boolean): String {
+        if (exampleMatch) return "right"
+        if (result == null) return if (reading) "checking" else "unknown"
+        if (result.flags.any { it in SENTENCE_WRONG_FLAGS }) return "wrong"
+        return if (isQuiet(result)) "right" else "close"
+    }
+
+    /** Port of SENTENCE_TONE_CHIP. */
+    val SENTENCE_TONE_CHIP: Map<String, String> = linkedMapOf(
+        "right" to "Good sentence",
+        "close" to "Sentence could be better",
+        "wrong" to "Sentence unclear",
+        "checking" to "Checking the sentence…",
+        "unknown" to "Used in a sentence",
+    )
+    const val SENTENCE_TONE_EXAMPLE_CHIP = "Matches the example"
+
+    /** Port of SENTENCE_TONE_ICON: check | approx | close | checking | none. */
+    val SENTENCE_TONE_ICON: Map<String, String> = linkedMapOf(
+        "right" to "check", "close" to "approx", "wrong" to "close", "checking" to "checking", "unknown" to "none",
+    )
+
+    /** Port of sentenceToneChip(). */
+    fun sentenceToneChip(tone: String, exampleMatch: Boolean): String =
+        if (tone == "right" && exampleMatch) SENTENCE_TONE_EXAMPLE_CHIP else SENTENCE_TONE_CHIP.getValue(tone)
+
+    /** Port of sentenceWordPill(): "✓ 方面". */
+    fun sentenceWordPill(word: String): String = "✓ ${JsJson.trim(word)}"
+
+    private fun hasHan(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            if (Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN) return true
+            i += Character.charCount(cp)
+        }
+        return false
+    }
+
+    /**
+     * Port of matchedExampleSentence() (shared/instant-feedback/exampleMatch.ts): the note example [transcript] says —
+     * the Coach's practise rule ([CoachPractise.practise]: punctuation, numbers, homophones by sound, an optional 儿, one
+     * swallowed 是 / 的 / 了), accepted and not "contains". null = none.
+     */
+    fun matchedExample(transcript: String, examples: List<String?>): String? {
+        val said = JsJson.trim(transcript)
+        if (said.isEmpty() || !hasHan(said)) return null
+        for (raw in examples) {
+            val example = JsJson.trim(raw ?: "")
+            if (example.isEmpty() || !hasHan(example)) continue
+            val v = CoachPractise.practise(said, example).verdict
+            if (AnswerKey.isAccepted(v) && v != AnswerKey.Verdict.CONTAINS) return example
+        }
+        return null
+    }
+
+    fun matchesExample(transcript: String, examples: List<String?>): Boolean = matchedExample(transcript, examples) != null
 
     /** Port of instantFixProblem(). */
     fun fixProblem(result: Result?): String {
