@@ -140,7 +140,8 @@ export function fakeInstantSignals(input: InstantInput): InstantSignals {
   if (answer.includes('乱')) return { ...clean, meaning: 'partly', p_meaning_yes: 0.3, understandable: 1, natural: 1, errors: 'serious', p_better: 0.97 };
   const word = input.words?.[0];
   if ((word && answer.startsWith(word)) || answer.includes('吗吗')) return { ...clean, natural: 2, p_better: 0.85 };
-  if (answer.includes('吧')) return { ...clean, natural: 3, p_better: 0.3 };
+  // Unsure with a small slip ("Mostly clear"; a fully clear unsure read is quiet — docs/INSTANT_FEEDBACK.md).
+  if (answer.includes('吧')) return { ...clean, natural: 3, errors: 'minor', p_better: 0.3 };
   return clean;
 }
 

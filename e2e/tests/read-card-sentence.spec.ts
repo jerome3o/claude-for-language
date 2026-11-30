@@ -43,7 +43,7 @@ async function api<T = unknown>(
 }
 
 /** A new account with the one word 银行, only its read card in the queue; the take is heard as `heard`. */
-async function setUp(page: Page, request: APIRequestContext, heard: string) {
+async function setUp(page: Page, request: APIRequestContext, heard: string, clue?: string) {
   await skipFirstCardExplainer(page.context());
   await page.route('**/api/transcribe/live', (route) => route.fulfill({ json: { provider: 'upload' } }));
   await page.route(/\/api\/transcribe$/, (route) => route.fulfill({ json: { text: heard, language: 'zh', provider: 'e2e' } }));
@@ -55,7 +55,7 @@ async function setUp(page: Page, request: APIRequestContext, heard: string) {
   const { session_token: token } = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Read sentence' } });
   const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token, data: { name: 'Everyday words' } });
   const note = await api<{ id: string }>(request, `/api/decks/${deck.id}/notes?check=none`, {
-    method: 'POST', token, data: { hanzi: '银行', pinyin: 'yínháng', english: 'bank' },
+    method: 'POST', token, data: { hanzi: '银行', pinyin: 'yínháng', english: 'bank', ...(clue ? { sentence_clue: clue } : {}) },
   });
   await api(request, '/api/me/card-holds', { method: 'POST', token, data: { note_ids: [note.id], card_types: ['meaning_to_hanzi', 'audio_to_hanzi'], kind: 'suspend' } });
   await page.goto(`/decks?session_token=${token}`);
@@ -91,18 +91,23 @@ test('the word alone: ✓ Match, no instant read; no tip on the question', async
   expect(instant).toHaveLength(0);
 });
 
-test('a natural sentence: ✓ Used in a sentence + ✓ Natural, no buttons, a 💬 Coach pill', async ({ page, request }) => {
+test('a natural sentence: the green box alone — ✓ 银行 + ✓ Good sentence, no chip, no buttons, no Coach', async ({ page, request }) => {
   test.setTimeout(120_000);
   const { record, instant } = await setUp(page, request, '我今天下午要去银行取钱。');
   await sayIt(page, record);
   const box = page.getByTestId('you-said');
   await expect(box).toHaveAttribute('data-state', 'sentence', { timeout: 15000 });
-  await expect(page.getByTestId('you-said-verdict')).toHaveText('Used in a sentence');
+  // Jerome (Nov 2026): "absence of other things means that I said the thing well" — quiet when clear.
   const line = page.getByTestId('instant-feedback');
   await expect(line).toHaveAttribute('data-route', 'clean', { timeout: 15000 });
-  await expect(page.getByTestId('instant-chip-natural')).toHaveText('✓Natural');
+  await expect(line).toHaveAttribute('data-quiet', 'true');
+  await expect(line).toBeHidden();
+  await expect(box).toHaveAttribute('data-sentence-tone', 'right');
+  await expect(page.getByTestId('you-said-word')).toHaveText('✓ 银行');
+  await expect(page.getByTestId('you-said-verdict')).toHaveText('Good sentence');
+  await expect(page.locator('[data-testid^="instant-chip"]')).toHaveCount(0);
   await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
-  await expect(page.getByTestId('instant-coach-pill')).toHaveText('💬 Coach');
+  await expect(page.getByTestId('instant-coach')).toHaveCount(0);
   expect(instant).toHaveLength(1);
   expect(instant[0]).toMatchObject({ surface: 'read_sentence', input: 'spoken', words: ['银行'], task: 'Use 银行 (bank) in a sentence of your own.' });
   // The rating isn't blocked: the ratings are there.
@@ -119,6 +124,10 @@ test('a flagged sentence: ≈ Could be more natural, ✨ Say it better → the r
   await expect(line).toHaveAttribute('data-route', 'flagged', { timeout: 15000 });
   await expect(page.getByTestId('instant-chip-more_natural')).toHaveText('≈Could be more natural');
   await expect(page.getByTestId('instant-coach')).toBeVisible();
+  // The word ✓, the sentence ≈: the box takes the sentence's colour.
+  await expect(page.getByTestId('you-said')).toHaveAttribute('data-sentence-tone', 'close');
+  await expect(page.getByTestId('you-said-word')).toHaveText('✓ 银行');
+  await expect(page.getByTestId('you-said-verdict')).toHaveText('Sentence could be better');
   await shot(page, 'read-sentence-04-flagged');
   await page.getByTestId('instant-say-better').click();
   await expect(page.getByTestId('instant-fix-hanzi')).toHaveText('我明天去银行。', { timeout: 15000 });
@@ -126,4 +135,34 @@ test('a flagged sentence: ≈ Could be more natural, ✨ Say it better → the r
   await expect(page.getByTestId('instant-fix-practise')).toBeVisible();
   await page.getByTestId('instant-fix').scrollIntoViewIfNeeded();
   await shot(page, 'read-sentence-05-say-it-better');
+});
+
+test('the card\'s own sentence said: green, "Matches the example", no instant read at all', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const { record, instant } = await setUp(page, request, '我去银行取钱。', '我去银行取钱。');
+  await sayIt(page, record);
+  const box = page.getByTestId('you-said');
+  await expect(box).toHaveAttribute('data-state', 'sentence', { timeout: 15000 });
+  await expect(box).toHaveAttribute('data-sentence-tone', 'right', { timeout: 15000 });
+  await expect(page.getByTestId('you-said-verdict')).toHaveText('Matches the example');
+  await expect(page.getByTestId('instant-feedback')).toHaveCount(0);
+  await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  expect(instant).toHaveLength(0);
+  await shot(page, 'read-sentence-06-example');
+});
+
+test('a sentence that makes no sense: ✓ 银行 but the box ✗ red, "Sentence unclear", with the flags and Say it better', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  // 乱 → the stand-in's "Hard to follow" + "Something's off".
+  const { record } = await setUp(page, request, '我乱去银行了。');
+  await sayIt(page, record);
+  const box = page.getByTestId('you-said');
+  await expect(box).toHaveAttribute('data-state', 'sentence', { timeout: 15000 });
+  await expect(box).toHaveAttribute('data-sentence-tone', 'wrong', { timeout: 15000 });
+  await expect(page.getByTestId('you-said-word')).toHaveText('✓ 银行');
+  await expect(page.getByTestId('you-said-verdict')).toHaveText('Sentence unclear');
+  await expect(page.getByTestId('instant-chip-hard_to_follow')).toBeVisible();
+  await expect(page.getByTestId('instant-say-better')).toBeVisible();
+  await shot(page, 'read-sentence-07-unclear');
 });

@@ -8,7 +8,9 @@
  *   serious (97%), "a teacher would say it better" = yes (82%);
  * - `no_flag` (meaning yes ∧ P(better way) < 0.2) covers ~18–20% of answers at ~90% agreement with Claude's
  *   "right" — the only place an instant ✓ is allowed, and only where a wrong ✓ is cheap;
- * - "Clear" (understandable 4) is only ~72% a later ✓ — shown as "Clear · checking…" while Claude checks.
+ * - "Clear" (understandable 4) is only ~72% a later ✓ — so it was shown as "Clear · checking…" while Claude checked;
+ *   since Nov 2026 a read with nothing wrong shows NOTHING (`isQuietInstant`): silence means it's fine, Claude's card
+ *   (where there is one) is the word.
  *
  * This file is the pure part both apps follow: the signals the worker reads out of Jev's answers, the ROUTE
  * (`clean` / `flagged` / `unsure`) and its flags, the chips a surface shows, and the read card's "used it in
@@ -162,8 +164,6 @@ export const INSTANT_CHIP_LABEL: Record<InstantChip['id'], string> = {
 export const INSTANT_CHECKING_SUFFIX = ' · checking…';
 export const INSTANT_SAY_BETTER_LABEL = '✨ Say it better';
 export const INSTANT_COACH_LABEL = 'Open in Coach';
-/** The clean read's small pill to the Coach (same size as the chips beside it). */
-export const INSTANT_COACH_PILL_LABEL = '💬 Coach';
 /** The read card's "You said" chip when the word was used in a sentence. */
 export const INSTANT_USED_IN_SENTENCE = 'Used in a sentence';
 
@@ -171,11 +171,21 @@ export const INSTANT_USED_IN_SENTENCE = 'Used in a sentence';
 export const INSTANT_MAX_CHIPS = 2;
 
 export interface InstantView {
+  /**
+   * Nothing to say (Jerome, Nov 2026: "absence of other things means that I said the thing well"): a clean read, or
+   * an unsure one that is fully clear with no error (meaning yes, understandable 4, errors none, no flag). The surface
+   * shows NOTHING — no chip, no ✨ Say it better, no Coach — so the green "You said" box stands alone; while Claude
+   * checks the same answer, nothing either (Claude's card is the word). `chips` is then [].
+   */
+  quiet: boolean;
   chips: InstantChip[];
   /** Offer ✨ Say it better (Claude rewrites his sentence minimally): a flag, or unsure. */
   improve: boolean;
-  /** Open in Coach: `button` beside Say it better, `quiet` = a small "💬 Coach" pill beside the chips (a clean read), null = none. */
-  coach: 'button' | 'quiet' | null;
+  /**
+   * Open in Coach beside Say it better (`button`), or none (null). The clean read's small "💬 Coach" pill went in Nov
+   * 2026 with the quiet read: the card's ⋯ → Sentence coach still opens it.
+   */
+  coach: 'button' | null;
   /** The instant ✓ counts as the final word (only `clean`, only on a surface that allows it). */
   final: boolean;
   /** What a screen reader says for the line. */
@@ -183,9 +193,21 @@ export interface InstantView {
 }
 
 /**
+ * Nothing wrong was found (`InstantView.quiet`): route `clean`, or route `unsure` that is fully clear — meaning yes,
+ * understandable 4, errors none (no flag, by being unsure). Minor errors, understandable 3 or meaning "partly" still say
+ * "Mostly clear" with ✨ Say it better / the Coach: there is something small to look at.
+ */
+export function isQuietInstant(result: InstantResult | null): boolean {
+  if (!result || result.route === 'flagged') return false;
+  if (result.route === 'clean') return true;
+  const s = result.signals;
+  return s.meaning === 'yes' && s.understandable === 4 && s.errors === 'none';
+}
+
+/**
  * The line a surface shows for an instant result. `claudeChecking`: the surface's own Claude check of the same
- * answer is running (then "Clear" says "· checking…", and nothing is final); `allowFinal`: a wrong ✓ is cheap
- * here (practice), so `clean` may be the final word.
+ * answer is running (then "Mostly clear" says "· checking…", and nothing is final); `allowFinal`: a wrong ✓ is cheap
+ * here (practice), so `clean` may be the final word. A quiet read (`isQuietInstant`) shows nothing at all.
  */
 export function instantView(result: InstantResult | null, opts: { claudeChecking?: boolean; allowFinal?: boolean } = {}): InstantView | null {
   if (!result) return null;
@@ -194,6 +216,7 @@ export function instantView(result: InstantResult | null, opts: { claudeChecking
   const chip = (id: InstantChip['id'], tone: InstantChipTone, withSuffix = false): InstantChip => ({
     id, tone, label: INSTANT_CHIP_LABEL[id] + (withSuffix ? suffix : ''),
   });
+  const quiet = isQuietInstant(result);
   let chips: InstantChip[];
   let improve: boolean;
   let coach: InstantView['coach'];
@@ -201,17 +224,87 @@ export function instantView(result: InstantResult | null, opts: { claudeChecking
     chips = result.flags.slice(0, INSTANT_MAX_CHIPS).map((f) => chip(f, 'flag'));
     improve = true;
     coach = 'button';
-  } else if (result.route === 'clean') {
-    chips = [chip(checking ? 'clear' : 'natural', checking ? 'neutral' : 'good', checking)];
+  } else if (quiet) {
+    // Silence means it's fine: the green "You said" box alone (the card's ⋯ → Sentence coach is still there).
+    chips = [];
     improve = false;
-    coach = 'quiet';
+    coach = null;
   } else {
-    chips = [chip(result.signals.understandable === 4 ? 'clear' : 'mostly_clear', 'neutral', checking)];
+    // Unsure with something small (a minor error, understandable 3, meaning "partly").
+    chips = [chip('mostly_clear', 'neutral', checking)];
     improve = !checking;
     coach = checking ? null : 'button';
   }
   const final = result.route === 'clean' && !checking && !!opts.allowFinal;
-  return { chips, improve, coach, final, label: chips.map((c) => c.label).join(', ') };
+  return { quiet, chips, improve, coach, final, label: chips.map((c) => c.label).join(', ') };
+}
+
+// ============ The sentence's tone (word ✓, sentence ✓ / ≈ / ✗) ============
+
+/**
+ * A word used in a sentence of his own has TWO verdicts (Jerome, Nov 2026, on 方面: he said 学习方面他很聪明 for the
+ * picked example 他在学习方面很聪明 and the box went fully green — "I got the WORD right but didn't really say the
+ * sentence right … green around the word, but orange or red around the sentence"):
+ *
+ * - the WORD: the card's word was said (`isSentenceAttempt` / `isProductionSentenceAttempt`) — a small green
+ *   "✓ 方面" pill, and the card counts it right as before (the rating, Hard mode, the homework pass are unchanged);
+ * - the SENTENCE (`sentenceTone`), the colour of the whole "You said" box:
+ *   - `right` ✓ green: one of the note's example sentences said (`matchesExampleSentence` — no instant read at all), or a
+ *     read with nothing wrong (`isQuietInstant`: clean, or fully clear with no error) — nothing else is shown;
+ *   - `close` ≈ yellow: understandable but not good Chinese — a minor error, understandable 3, meaning "partly" (a
+ *     paraphrase that drops or changes part of the picked example), or a soft / grammar flag (Could be more natural,
+ *     Something's off = errors serious, Check the target word);
+ *   - `wrong` ✗ red: it doesn't make sense — Doesn't quite make sense (meaning no), Hard to follow (understandable ≤ 2),
+ *     A target word is missing. A serious grammar error in a sentence that is still understandable stays ≈: Jerome's
+ *     line is "understandable but not good Chinese → orange, made no sense → red";
+ *   - `checking` (blue, dots): the instant read is on its way — never green before something said it's fine;
+ *   - `unknown` (grey, no icon): no read (offline, a failure, no key) — the word pill alone says what is known.
+ *
+ * A re-ordering alone never makes it red: that is the instant read's call (natural Chinese word order is fine).
+ */
+export type SentenceTone = 'right' | 'close' | 'wrong' | 'checking' | 'unknown';
+
+/** The flags that make the sentence ✗ (it doesn't make sense); every other flag is ≈. */
+export const SENTENCE_WRONG_FLAGS: readonly InstantFlag[] = ['meaning_off', 'word_missing', 'hard_to_follow'];
+
+export function sentenceTone(args: {
+  /** He said one of the note's example sentences (`matchesExampleSentence`). */
+  exampleMatch: boolean;
+  /** The instant read (null = none yet / none at all). */
+  result: InstantResult | null;
+  /** A read is on its way. */
+  reading: boolean;
+}): SentenceTone {
+  if (args.exampleMatch) return 'right';
+  const r = args.result;
+  if (!r) return args.reading ? 'checking' : 'unknown';
+  if (r.flags.some((f) => SENTENCE_WRONG_FLAGS.includes(f))) return 'wrong';
+  return isQuietInstant(r) ? 'right' : 'close';
+}
+
+/** The sentence chip's words (with an icon — ✓ / ≈ / ✗ / dots / none — so no tone relies on colour alone). */
+export const SENTENCE_TONE_CHIP: Record<SentenceTone, string> = {
+  right: 'Good sentence',
+  close: 'Sentence could be better',
+  wrong: 'Sentence unclear',
+  checking: 'Checking the sentence…',
+  unknown: 'Used in a sentence',
+};
+/** The chip when he said one of the note's examples. */
+export const SENTENCE_TONE_EXAMPLE_CHIP = 'Matches the example';
+
+/** The sentence chip's icon: check | approx | close | checking | none. */
+export const SENTENCE_TONE_ICON: Record<SentenceTone, 'check' | 'approx' | 'close' | 'checking' | 'none'> = {
+  right: 'check', close: 'approx', wrong: 'close', checking: 'checking', unknown: 'none',
+};
+
+export function sentenceToneChip(tone: SentenceTone, exampleMatch: boolean): string {
+  return tone === 'right' && exampleMatch ? SENTENCE_TONE_EXAMPLE_CHIP : SENTENCE_TONE_CHIP[tone];
+}
+
+/** The word pill inside the box: "✓ 方面" (the word was said — the card's own verdict). */
+export function sentenceWordPill(word: string): string {
+  return `✓ ${word.trim()}`;
 }
 
 /** The "problem" Claude's fix is told about (sentence-fix's `problem`), from the flags. '' = none named. */

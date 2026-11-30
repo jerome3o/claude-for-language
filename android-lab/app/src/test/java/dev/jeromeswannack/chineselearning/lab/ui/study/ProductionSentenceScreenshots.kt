@@ -13,6 +13,9 @@ import dev.jeromeswannack.chineselearning.lab.data.api.InstantRead
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.testing.Samples
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -84,6 +87,57 @@ class ProductionSentenceScreenshots : LabScreenshotTest() {
 
     private fun count(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
 
+    // Jerome's 方面 (Nov 2026): picked 他在学习方面很聪明, said 学习方面他很聪明 — the word ✓, the sentence ≈ (在 dropped).
+    private val fangmian = Samples.note.copy(
+        id = "n-fm", hanzi = "方面", pinyin = "fāngmiàn", english = "respect; aspect",
+        funFacts = "**方** (fāng) side + **面** (miàn) face — a side of something.",
+        sentenceClue = "他在学习方面很聪明。", sentenceCluePinyin = "Tā zài xuéxí fāngmiàn hěn cōngmíng.", sentenceClueTranslation = "He is very smart when it comes to studying.",
+    )
+    private val slip = InstantFeedback.Signals("yes", 0.85, 4, 3, "minor", 0.4)
+
+    @Test fun sentenceToneClose() = card(
+        "study-production-09-sentence-close",
+        ui(fangmian, emptyList(), CardStartState(exampleKey = "n-fm-card"), said("学习方面他很聪明。"), InstantLineUi("done", read(slip))),
+    )
+    @Test fun sentenceToneWrong() = card(
+        "study-production-10-sentence-wrong",
+        ui(bank, bankSet, CardStartState(), said("我乱银行吗吗去。"), InstantLineUi("done", read(clean.copy(understandable = 1, errors = "serious", natural = 1, p_better = 0.97)))),
+    )
+    @Test fun sentenceIsTheExample() = card(
+        "study-production-11-sentence-example",
+        ui(fangmian, emptyList(), CardStartState(exampleKey = "n-fm-card"), said("他在学习方面很聪明。"), InstantLineUi("none")),
+    )
+    @Test fun examplePractised() = shoot("study-production-12-example-practised") {
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(dev.jeromeswannack.chineselearning.lab.ui.theme.Lab.colors.background).padding(16.dp)) {
+            SpokenResultRow("学习方面他很聪明", "方面", dev.jeromeswannack.chineselearning.lab.core.AnswerKey.Verdict.CONTAINS, sentence = true, sentenceTone = "close")
+            ProductionSentenceResult(
+                word = "方面", english = "respect; aspect", sentence = "学习方面他很聪明",
+                example = dev.jeromeswannack.chineselearning.lab.core.ProductionSentence.Example("n-fm-card", "He is very smart when it comes to studying.", "他在学习方面很聪明。", "Tā zài xuéxí fāngmiàn hěn cōngmíng.", true),
+                where = "session", onCoach = null, onPlayExample = {},
+                preview = InstantLineUi("done", read(slip)),
+                practisePreview = dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseUi(result = dev.jeromeswannack.chineselearning.lab.core.CoachPractise.practise("他再学习方面很聪明", "他在学习方面很聪明。")),
+            )
+        }
+    }
+
+    @Test fun fangmianIsWordRightSentenceClose() {
+        compose.setContent { LabTheme { StudyScreen(ui(fangmian, emptyList(), CardStartState(exampleKey = "n-fm-card"), said("学习方面他很聪明。"), InstantLineUi("done", read(slip))), playingKey = null, actions = actions, autoplay = false) } }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(1, count("$SPOKEN_RESULT_TAG-sentence"))
+        assertEquals(1, count("$YOU_SAID_TONE_TAG-close"))
+        assertEquals(1, count(YOU_SAID_WORD_TAG))
+        assertEquals(1, count(ProductionSentenceTags.EXAMPLE_DIFF))
+        assertEquals(1, count("${InstantFeedbackTags.CHIP}-mostly_clear"))
+    }
+
+    @Test fun sayingTheExampleIsGreenWithNoRead() {
+        compose.setContent { LabTheme { StudyScreen(ui(fangmian, emptyList(), CardStartState(exampleKey = "n-fm-card"), said("他在学习方面很聪明。"), InstantLineUi("none")), playingKey = null, actions = actions, autoplay = false) } }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(1, count("$YOU_SAID_TONE_TAG-right"))
+        assertEquals(0, count(ProductionSentenceTags.EXAMPLE_DIFF))
+        assertEquals(0, count(InstantFeedbackTags.SAY_BETTER))
+    }
+
     @Test fun questionOffersTheEnglishOnly() {
         compose.setContent { LabTheme { StudyScreen(ui(bank, bankSet, CardStartState()), playingKey = null, actions = actions, autoplay = false) } }
         compose.mainClock.advanceTimeBy(1_000)
@@ -100,7 +154,9 @@ class ProductionSentenceScreenshots : LabScreenshotTest() {
         assertEquals(1, count("$SPOKEN_RESULT_TAG-sentence"))
         assertEquals(1, count("${ProductionSentenceTags.RESULT}-read_sentence"))
         assertEquals(0, count(ProductionSentenceTags.EXAMPLE))
-        assertEquals(1, count("${InstantFeedbackTags.CHIP}-natural"))
+        // Nothing wrong found: quiet — the row ✓ green with the word pill, no chip under it.
+        assertEquals(0, count("${InstantFeedbackTags.CHIP}-natural"))
+        assertEquals(1, count("$YOU_SAID_TONE_TAG-right"))
     }
 
     @Test fun pickedExampleIsTheTranslateSurface() {

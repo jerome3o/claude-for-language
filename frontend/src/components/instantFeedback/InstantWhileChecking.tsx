@@ -2,7 +2,7 @@
  * Jev's instant pills on a checked answer (docs/INSTANT_FEEDBACK.md "Rollout" + "Pills Claude sees"; Jerome says "GIF"):
  *
  * - WHILE Claude checks: the reliable flags at once ("Hard to follow", "Something's off", "Could be more natural") or
- *   "Clear · checking…" — chips only, never a verdict, never a button.
+ *   "Mostly clear · checking…" — chips only, never a verdict, never a button; a read with nothing wrong shows nothing.
  * - AFTER Claude's check lands (`done`): the same pills KEPT as a compact row on Claude's result, each with Claude's word
  *   on it (the check was told the pills — `claude`): a flag Claude disagrees with is struck ("Claude: actually fine" /
  *   "Checked again: fine"), a ✓-ish pill it disagrees with turns into a flag with its note. Tapping a pill opens a 1–2
@@ -12,7 +12,7 @@
  * in ui/study/InstantFeedbackViews.kt.
  */
 import {
-  pillRow,
+  isQuietInstant, pillRow,
   type ClaudePills, type InstantResult, type PillView,
 } from '@shared/instant-feedback';
 import type { InstantRequest } from '../../api/instantFeedback';
@@ -37,7 +37,9 @@ export function InstantWhileChecking({ request, checking, done = false, claude, 
   const state = useInstantFeedback(wanted ? request : null, wanted && online);
   if (!request) return null;
   if (checking) {
-    if (state.status !== 'done') return null;
+    // A read with nothing wrong shows nothing while Claude checks: Claude's card is the word (docs/INSTANT_FEEDBACK.md
+    // "Quiet when clear"); "Claude is checking…" above is the only thing on screen meanwhile.
+    if (state.status !== 'done' || isQuietInstant(state.response.result)) return null;
     return (
       <div className="instant-while-checking" data-testid={testId ?? 'instant-while-checking'}>
         <InstantFeedbackLine surface={request.surface} state={state} sentence={request.answer} claudeChecking where={where} />

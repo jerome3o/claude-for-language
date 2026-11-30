@@ -7,13 +7,15 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  INSTANT_CHIP_LABEL, INSTANT_COACH_LABEL, INSTANT_COACH_PILL_LABEL, INSTANT_SAY_BETTER_LABEL, INSTANT_USED_IN_SENTENCE,
-  instantFixProblem, instantRoute, instantView, isSentenceAttempt, parseInstantResult, readSentenceTask,
+  INSTANT_CHIP_LABEL, INSTANT_COACH_LABEL, INSTANT_SAY_BETTER_LABEL, INSTANT_USED_IN_SENTENCE,
+  instantFixProblem, instantRoute, instantView, isQuietInstant, isSentenceAttempt, parseInstantResult, readSentenceTask,
+  sentenceTone, sentenceToneChip, sentenceWordPill, SENTENCE_TONE_ICON,
   type InstantSignals,
   normalizePillReview, pillRow, reconcileWithPills, reviewPillIds, instantSurfaceForExercise, STRONG_FLAGS,
   PILL_CLEARED_NOTE, PILL_CHECKED_AGAIN_NOTE, PILL_FLAGGED_NOTE, PILL_REASON_LOADING, PILL_REASON_OFFLINE, PILL_REASON_FAILED, PILL_SECOND_LOOK,
   type PillReview,
 } from '../../../shared/instant-feedback';
+import { matchedExampleSentence } from '../../../shared/instant-feedback/exampleMatch';
 
 const OUT = process.argv[2];
 if (!OUT) throw new Error('usage: instant-feedback <out-dir>');
@@ -32,7 +34,9 @@ for (const meaning of MEANINGS) for (const understandable of LEVELS) for (const 
   for (const claudeChecking of [false, true]) for (const allowFinal of [false, true]) {
     views.push({ claudeChecking, allowFinal, view: instantView(result, { claudeChecking, allowFinal }) });
   }
-  routes.push({ signals, result, views, problem: instantFixProblem(result) });
+  const tones = [] as unknown[];
+  for (const exampleMatch of [false, true]) for (const reading of [false, true]) tones.push({ exampleMatch, reading, tone: sentenceTone({ exampleMatch, result, reading }) });
+  routes.push({ signals, result, views, quiet: isQuietInstant(result), tones, problem: instantFixProblem(result) });
 }
 
 const parsed = [
@@ -102,9 +106,28 @@ const reviews = [
 ].map((c) => ({ ...c, out: normalizePillReview(c.raw, c.ids as never) }));
 const surfaces = ['translate', 'listen_translate', 'oral_expression', 'speak', 'sentence_making', 'read_aloud', 'scramble'].map((t) => ({ type: t, surface: instantSurfaceForExercise(t) }));
 
+// Saying one of the note's example sentences (shared/instant-feedback/exampleMatch.ts): no instant read.
+const EXAMPLE_SETS: string[][] = [
+  ['他是一个内心强大的人。', '我们的国家越来越强大。'],
+  ['他在学习方面很聪明。', '在这方面，我们还要努力。'],
+  ['我有三本书。'],
+];
+const EXAMPLE_TAKES = [
+  '他是一个内心强大的人', '她是一个内心强大的人', '它是一个内心强大的人', '他一个内心强大的人', '我们的国家 越来越强大！',
+  '我觉得他是一个内心强大的人', '学习方面他很聪明', '他在学习方面很聪明', '他再学习方面很聪明', '在这方面我们还要努力',
+  '我有3本书', '我有三本树', '', 'hello', '我有三本书儿',
+];
+const exampleMatches = EXAMPLE_SETS.flatMap((examples) => EXAMPLE_TAKES.map((take) => ({ take, examples, match: matchedExampleSentence(take, examples) })));
+
 writeFileSync(join(OUT, 'instant-feedback.json'), JSON.stringify({
   targetRoutes, pills, reviews, surfaces,
   pillCopy: { cleared: PILL_CLEARED_NOTE, checkedAgain: PILL_CHECKED_AGAIN_NOTE, flagged: PILL_FLAGGED_NOTE, loading: PILL_REASON_LOADING, offline: PILL_REASON_OFFLINE, failed: PILL_REASON_FAILED, secondLook: PILL_SECOND_LOOK },
-  labels: { chips: INSTANT_CHIP_LABEL, coach: INSTANT_COACH_LABEL, coachPill: INSTANT_COACH_PILL_LABEL, sayBetter: INSTANT_SAY_BETTER_LABEL, usedInSentence: INSTANT_USED_IN_SENTENCE },
+  labels: { chips: INSTANT_CHIP_LABEL, coach: INSTANT_COACH_LABEL, sayBetter: INSTANT_SAY_BETTER_LABEL, usedInSentence: INSTANT_USED_IN_SENTENCE },
+  sentenceTones: (['right', 'close', 'wrong', 'checking', 'unknown'] as const).flatMap((tone) => [false, true].map((example) => ({
+    tone, example, chip: sentenceToneChip(tone, example), icon: SENTENCE_TONE_ICON[tone],
+  }))),
+  noToneRead: [false, true].flatMap((exampleMatch) => [false, true].map((reading) => ({ exampleMatch, reading, tone: sentenceTone({ exampleMatch, result: null, reading }) }))),
+  wordPills: ['方面', ' 银行 ', ''].map((word) => ({ word, pill: sentenceWordPill(word) })),
+  exampleMatches,
   routes, parsed, attempts, tasks,
 }));

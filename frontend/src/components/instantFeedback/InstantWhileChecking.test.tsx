@@ -43,12 +43,20 @@ const CLEAN: InstantSignals = { meaning: 'yes', p_meaning_yes: 0.95, understanda
 const REQ = { surface: 'translate' as const, answer: '请你把书放桌子上', prompt_en: 'Put the book on the table.', model_answer: '请把书放在桌子上。' };
 
 describe('InstantWhileChecking', () => {
-  it('a clean read says "Clear · checking…", never a ✓', async () => {
+  it('a read with nothing wrong shows nothing while Claude checks (and nothing after)', async () => {
     get.mockResolvedValue({ result: instantRoute(CLEAN), cached: false, ms: 80 });
     const el = await render(<InstantWhileChecking request={REQ} checking />);
-    expect(q(el, 'instant-chip-clear')!.textContent).toBe('Clear · checking…');
-    expect(q(el, 'instant-chip-natural')).toBeNull();
-    expect(q(el, 'instant-coach-pill')).toBeNull();
+    expect(el.textContent).toBe('');
+    expect(q(el, 'instant-while-checking')).toBeNull();
+    act(() => root?.unmount());
+    const after = await render(<InstantWhileChecking request={REQ} checking={false} done claude={{ instant: instantRoute(CLEAN), pills: { review: [], vetoed: [], checked_again: [], unreviewed: [] } }} />);
+    expect(after.textContent).toBe('');
+  });
+  it('a small slip says "Mostly clear · checking…", never a ✓', async () => {
+    get.mockResolvedValue({ result: instantRoute({ ...CLEAN, errors: 'minor', p_better: 0.3 }), cached: false, ms: 80 });
+    const el = await render(<InstantWhileChecking request={REQ} checking />);
+    expect(q(el, 'instant-chip-mostly_clear')!.textContent).toBe('Mostly clear · checking…');
+    expect(q(el, 'instant-say-better')).toBeNull();
   });
   it('a flag at once, with no buttons', async () => {
     get.mockResolvedValue({ result: instantRoute({ ...CLEAN, errors: 'serious' }), cached: false, ms: 80 });

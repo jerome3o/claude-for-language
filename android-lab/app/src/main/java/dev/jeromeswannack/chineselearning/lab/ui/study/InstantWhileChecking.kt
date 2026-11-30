@@ -73,7 +73,8 @@ object InstantPillTags {
 /**
  * Jev's instant pills on a checked answer (docs/INSTANT_FEEDBACK.md "Rollout" + "Pills Claude sees"; the web's
  * InstantWhileChecking):
- * - WHILE Claude checks ([checking]): the reliable flags at once, or "Clear · checking…" — chips only, never a verdict;
+ * - WHILE Claude checks ([checking]): the reliable flags at once, or "Mostly clear · checking…" — chips only, never a
+ *   verdict; a read with nothing wrong shows nothing (docs/INSTANT_FEEDBACK.md "Quiet when clear");
  * - AFTER Claude's check lands ([done]): the same pills KEPT as a compact row, each with Claude's word ([claude]) —
  *   struck "Claude: actually fine" / "Checked again: fine", or a ✓-ish pill turned into a flag — and tappable: a tap
  *   opens a 1–2 line reason specific to HIS answer (`POST /api/instant-feedback/explain`), inline under the row.
@@ -92,7 +93,7 @@ fun InstantWhileChecking(
     if (body == null || (!checking && !done)) return
     if (preview != null) {
         if (checking) {
-            Box(Modifier.testTag("instant-while-checking")) {
+            if (!InstantFeedback.isQuiet(preview.result)) Box(Modifier.testTag("instant-while-checking")) {
                 InstantLineContent(InstantLineUi("done", preview), body.answer, onSayBetter = {}, onCoach = null, claudeChecking = true, canImprove = false)
             }
         } else {
@@ -115,11 +116,13 @@ fun InstantWhileChecking(
             null
         }
         read?.let { r ->
-            if (checking) app.analytics.track("feedback.instant_shown", mapOf("surface" to body.surface, "outcome" to r.result.route, "flags" to r.result.flags.size, "cached" to r.cached, "ms" to r.ms, "where" to where))
+            if (checking) app.analytics.track("feedback.instant_shown", mapOf("surface" to body.surface, "outcome" to r.result.route, "flags" to r.result.flags.size, "quiet" to InstantFeedback.isQuiet(r.result), "cached" to r.cached, "ms" to r.ms, "where" to where))
         }
     }
     if (checking) {
         val r = read ?: return
+        // Nothing wrong found: nothing while Claude checks — its card is the word.
+        if (InstantFeedback.isQuiet(r.result)) return
         Box(Modifier.testTag("instant-while-checking")) {
             InstantLineContent(InstantLineUi("done", r), body.answer, onSayBetter = {}, onCoach = null, claudeChecking = true, canImprove = false)
         }

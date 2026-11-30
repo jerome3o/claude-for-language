@@ -130,10 +130,15 @@ export function normalizePillReview(raw: unknown, ids: readonly PillId[]): PillR
   return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
 }
 
-/** What the cache key of a check carries for its pills ('' = none): the pill ids, which are all Claude is told about. */
+/**
+ * What the cache key of a check carries for its pills ('' = no instant read at all): the pill ids, which are all Claude
+ * is told about; `pills:none` = a quiet read (nothing wrong, no pill) — never the same key as "no read", which a check
+ * with pills also writes as "the latest check of this sentence".
+ */
 export function pillCacheTag(result: InstantResult | null): string {
+  if (!result) return '';
   const ids = reviewPillIds(result);
-  return ids.length ? `pills:${ids.join(',')}` : '';
+  return `pills:${ids.length ? ids.join(',') : 'none'}`;
 }
 
 // ============ The grade ============

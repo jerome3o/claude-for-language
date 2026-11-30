@@ -75,7 +75,7 @@ class SentenceGradingScreenshots : LabScreenshotTest() {
         assertTrue(compose.onAllNodesWithTag(SentenceCheckTags.OPEN_COACH).fetchSemanticsNodes().isNotEmpty())
     }
 
-    /** A long spoken sentence graded right; its "Clear" pill kept, Claude agreeing. */
+    /** A long spoken sentence graded right; the instant read found nothing wrong, so no pill (docs/INSTANT_FEEDBACK.md "Quiet when clear"). */
     @Test fun longSpokenRight() = shoot("sentence-grading-02-long-spoken-right") {
         val said = "我们打算明年去中国旅行但是具体的时间还没定下来因为我妹妹的工作还不确定"
         val fb = SentenceFeedback(verdict = "correct", usesAllWords = true, comment = "", grade = "right", headline = "定下来 used naturally — a clear, connected plan", reason = "还没定下来 says the dates aren’t fixed, and 因为 gives the reason.", issues = emptyList())

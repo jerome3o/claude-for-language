@@ -221,6 +221,66 @@ private fun YouSaidRound(icon: ImageVector, label: String, tone: YouSaidTone, ta
     }
 }
 
+/** A sentence tone (core InstantFeedback.sentenceTone) → the box's colour (the web's `SENTENCE_TONE_CLASS`). */
+private fun sentenceToneColour(t: String): YouSaidTone = when (t) {
+    "right" -> YouSaidTone.MATCH
+    "close" -> YouSaidTone.CONTAINS
+    "wrong" -> YouSaidTone.MISS
+    "checking" -> YouSaidTone.PENDING
+    else -> YouSaidTone.NEUTRAL
+}
+
+/** Test tags of the sentence's own verdict: `you-said-word` (the word's ✓ pill) and `you-said-tone-<tone>` (its chip). */
+const val YOU_SAID_WORD_TAG = "you-said-word"
+const val YOU_SAID_TONE_TAG = "you-said-tone"
+
+/** The word's own ✓ inside a sentence box: a small green pill ("✓ 方面"; the web's `SentenceWordPill`). */
+@Composable
+private fun SentenceWordPill(word: String) {
+    val right = dev.jeromeswannack.chineselearning.lab.core.ResultState.RIGHT
+    Text(
+        dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceWordPill(word),
+        fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = ResultColors.ink(right),
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(ResultColors.chip(right)).padding(horizontal = 8.dp, vertical = 2.dp).testTag(YOU_SAID_WORD_TAG),
+    )
+}
+
+/** The sentence verdict's chip: ✓ / ≈ / ✕ / dots / no icon + its words (the web's `SentenceToneChip`). */
+@Composable
+private fun SentenceToneChip(toneName: String, example: Boolean) {
+    val style = toneStyle(sentenceToneColour(toneName))
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(style.chip)
+            .padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)
+            .testTag("$YOU_SAID_TONE_TAG-$toneName"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (val icon = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.SENTENCE_TONE_ICON[toneName]) {
+            "checking" -> {
+                val pulse = rememberInfiniteTransition(label = "sentence-checking")
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    repeat(3) { i ->
+                        val a by pulse.animateFloat(0.3f, 1f, infiniteRepeatable(tween(480), RepeatMode.Reverse, StartOffset(i * 150)), label = "s$i")
+                        Box(Modifier.size(4.dp).alpha(a).clip(CircleShape).background(style.chipInk))
+                    }
+                }
+                Spacer(Modifier.width(3.dp))
+            }
+            "check", "approx", "close" -> {
+                Icon(
+                    when (icon) { "check" -> Icons.Rounded.Check; "approx" -> YouSaidApproxIcon; else -> Icons.Rounded.Close },
+                    contentDescription = null, tint = style.chipInk, modifier = Modifier.size(14.dp).testTag("$YOU_SAID_VERDICT_TAG-$icon"),
+                )
+                Spacer(Modifier.width(3.dp))
+            }
+            else -> {}
+        }
+        Text(dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceToneChip(toneName, example), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = style.chipInk)
+    }
+}
+
 @Composable
 private fun YouSaidHead(tone: YouSaidTone? = null, state: String? = null, label: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -267,6 +327,7 @@ private fun YouSaidHead(tone: YouSaidTone? = null, state: String? = null, label:
  * relies on colour alone. [onPlay] = ▶ on the left (a read card's take); [onCoach] = ✎ Check in Coach
  * on the right of the yellow box only.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun YouSaidBox(
     r: TranscriptionComparison,
@@ -290,6 +351,13 @@ fun YouSaidBox(
     sentence: Boolean = false,
     /** Drawn at the end of the box: the sentence's instant-feedback line (docs/INSTANT_FEEDBACK.md). */
     footer: (@Composable ColumnScope.() -> Unit)? = null,
+    /**
+     * A [sentence]'s own verdict (core InstantFeedback.sentenceTone: right | close | wrong | checking | unknown): the box
+     * takes the SENTENCE's colour and the word's ✓ becomes a small green pill inside it ("✓ 方面").
+     */
+    sentenceTone: String? = null,
+    /** The sentence is one of the note's examples ("Matches the example"). */
+    sentenceExample: Boolean = false,
 ) {
     val device = if (r.isMatch) "match" else if (r.containsExpected) (if (sentence) "sentence" else "contains") else if (r.tonesOff) "close" else "miss"
     val state = claude?.state ?: device
@@ -299,7 +367,8 @@ fun YouSaidBox(
     val diffLine = diff?.let { AnswerDiff.line(it, accepted = claude?.state == "match", headline = claude?.reason?.reason) }
     val waiting = checking && claude == null
     // Close — tones off is partly right: the same yellow as Contains (never orange — red / green colour-blind).
-    val tone = if (waiting) YouSaidTone.PENDING else when (state) { "match", "sentence" -> YouSaidTone.MATCH; "contains", "close" -> YouSaidTone.CONTAINS; else -> YouSaidTone.MISS }
+    val toned = if (!waiting && state == "sentence") sentenceTone else null
+    val tone = if (waiting) YouSaidTone.PENDING else if (toned != null) sentenceToneColour(toned) else when (state) { "match", "sentence" -> YouSaidTone.MATCH; "contains", "close" -> YouSaidTone.CONTAINS; else -> YouSaidTone.MISS }
     val coach = onCoach?.takeIf { state == "contains" }
     YouSaidShell(
         tone,
@@ -307,7 +376,14 @@ fun YouSaidBox(
         left = onPlay?.let { play -> { YouSaidRound(Icons.Rounded.PlayArrow, YOU_SAID_PLAY_LABEL, tone, YOU_SAID_PLAY_TAG, play) } },
         right = coach?.let { open -> { YouSaidRound(Icons.Rounded.Edit, YOU_SAID_COACH_LABEL, tone, YOU_SAID_COACH_TAG, open) } },
     ) {
-        if (waiting) YouSaidHead(tone, "checking", label = ReadTakeCheck.CHECKING)
+        if (toned != null) {
+            // The word ✓ (a green pill) and the sentence's own verdict.
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("You said", fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = Lab.colors.muted, modifier = Modifier.align(Alignment.CenterVertically))
+                expected?.let { Box(Modifier.align(Alignment.CenterVertically)) { SentenceWordPill(it) } }
+                Box(Modifier.align(Alignment.CenterVertically)) { SentenceToneChip(toned, sentenceExample) }
+            }
+        } else if (waiting) YouSaidHead(tone, "checking", label = ReadTakeCheck.CHECKING)
         else YouSaidHead(tone, state, label = claude?.let { ReadTakeCheck.CHIP[it.state] })
         Spacer(Modifier.size(4.dp))
         if (diff != null && diffLine != null) {
@@ -478,12 +554,18 @@ fun SpokenResultRow(
      * (the instant line under the row carries the Coach). The web's `YouSaidRow sentence`.
      */
     sentence: Boolean = false,
+    /** A [sentence]'s own verdict (core InstantFeedback.sentenceTone): the row takes its colour, the word a green pill. */
+    sentenceTone: String? = null,
+    sentenceExample: Boolean = false,
 ) {
     val base = SpokenAnswerResult.of(transcript, correct, verdict)
     val asSentence = sentence && base.state == SpokenAnswerResult.State.CONTAINS
+    val toned = if (asSentence) sentenceTone else null
     val r = if (!asSentence) base else base.copy(
         chip = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.USED_IN_SENTENCE, icon = "check", coach = false,
-        chars = base.chars.map { c -> if (c.mark == SpokenAnswerResult.Mark.PLAIN && c.char.isNotEmpty() && Character.isLetterOrDigit(c.char.codePointAt(0))) c.copy(mark = SpokenAnswerResult.Mark.RIGHT) else c },
+        // The word stands out green (the rest muted) until the sentence itself is ✓.
+        chars = if (toned != null && toned != "right") base.chars
+        else base.chars.map { c -> if (c.mark == SpokenAnswerResult.Mark.PLAIN && c.char.isNotEmpty() && Character.isLetterOrDigit(c.char.codePointAt(0))) c.copy(mark = SpokenAnswerResult.Mark.RIGHT) else c },
     )
     // His words' pinyin joined by word (card standard), the phone's one sentence line (devicePinyinLine).
     val fullPinyin = tidyYouSaidPinyin(spokenPinyinLine(transcript))
@@ -494,7 +576,7 @@ fun SpokenResultRow(
     val showHanzi = compact == null || compact.transcript
     val pinyin = if (showHanzi && (compact == null || compact.pinyin)) fullPinyin else ""
     val state = if (asSentence) "sentence" else SpokenAnswerResult.stateName(r.state)
-    val tone = if (asSentence) YouSaidTone.MATCH else when (r.state) {
+    val tone = if (toned != null) sentenceToneColour(toned) else if (asSentence) YouSaidTone.MATCH else when (r.state) {
         SpokenAnswerResult.State.MATCH, SpokenAnswerResult.State.SOUND -> YouSaidTone.MATCH
         SpokenAnswerResult.State.CONTAINS, SpokenAnswerResult.State.CLOSE -> YouSaidTone.CONTAINS
         SpokenAnswerResult.State.WRONG -> YouSaidTone.MISS
@@ -502,13 +584,14 @@ fun SpokenResultRow(
     val style = toneStyle(tone)
     val coach = onCoach?.takeIf { r.coach }
     val sides = onPlay != null || coach != null
-    val label = if (asSentence) "You said ${transcript.trim()}${if (fullPinyin.isNotEmpty()) " ($fullPinyin)" else ""}. ${r.chip}." else SpokenAnswerResult.label(r, correct, fullPinyin)
+    val chipWords = if (toned != null) "${dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceWordPill(correct)} — ${dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceToneChip(toned, sentenceExample)}" else r.chip
+    val label = if (asSentence) "You said ${transcript.trim()}${if (fullPinyin.isNotEmpty()) " ($fullPinyin)" else ""}. $chipWords." else SpokenAnswerResult.label(r, correct, fullPinyin)
     Row(
         modifier
             .fillMaxWidth()
             // The one result surface, compact or not, in every state (core ResultState; was: the full row boxed with a
             // thicker yellow outline for "contains", the compact row bare — two looks for the same result).
-            .resultSurface(stateOf(tone))
+            .then(if (tone == YouSaidTone.NEUTRAL) Modifier.border(1.dp, Lab.colors.cardBorder, ResultShape) else Modifier.resultSurface(stateOf(tone)))
             .padding(if (compact != null) 2.dp else 4.dp)
             .testTag("$SPOKEN_RESULT_TAG-$state"),
         verticalAlignment = Alignment.CenterVertically,
@@ -533,7 +616,10 @@ fun SpokenResultRow(
                 if (diff != null) DiffPinyinLine(diff, transcript, Modifier.align(Alignment.CenterVertically), fontSize = if (compact != null) 13.sp else 14.sp, tag = SPOKEN_RESULT_PINYIN_TAG)
                 else Text(pinyin, fontSize = if (compact != null) 13.sp else 14.sp, lineHeight = 18.sp, color = Lab.colors.muted, modifier = Modifier.align(Alignment.CenterVertically).testTag(SPOKEN_RESULT_PINYIN_TAG))
             }
-            Row(
+            if (toned != null) {
+                Box(Modifier.align(Alignment.CenterVertically)) { SentenceWordPill(correct) }
+                Box(Modifier.align(Alignment.CenterVertically).testTag(SPOKEN_RESULT_CHIP_TAG)) { SentenceToneChip(toned, sentenceExample) }
+            } else Row(
                 Modifier
                     .align(Alignment.CenterVertically)
                     .clip(RoundedCornerShape(12.dp))

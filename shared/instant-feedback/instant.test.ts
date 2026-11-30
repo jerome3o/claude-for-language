@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  instantFixProblem, instantRoute, instantView, isSentenceAttempt, parseInstantResult, readSentenceTask,
+  instantFixProblem, instantRoute, instantView, isQuietInstant, sentenceTone, sentenceToneChip, sentenceWordPill, isSentenceAttempt, parseInstantResult, readSentenceTask,
   type InstantSignals,
 } from './instant';
 
@@ -26,32 +26,42 @@ describe('instantRoute', () => {
 });
 
 describe('instantView', () => {
-  it('clean: ✓ Natural, no buttons, a quiet link; final only where allowed', () => {
+  it('clean: quiet — no chip, no buttons, no Coach; final only where allowed', () => {
     const v = instantView(instantRoute(clean))!;
-    expect(v.chips).toEqual([{ id: 'natural', label: 'Natural', tone: 'good' }]);
-    expect(v).toMatchObject({ improve: false, coach: 'quiet', final: false });
+    expect(v).toMatchObject({ quiet: true, chips: [], improve: false, coach: null, final: false, label: '' });
     expect(instantView(instantRoute(clean), { allowFinal: true })!.final).toBe(true);
   });
-  it('while Claude checks: "Clear · checking…", never final', () => {
+  it('unsure but fully clear (meaning yes, understandable 4, no error): quiet too', () => {
+    const r = instantRoute({ ...clean, p_better: 0.3 });
+    expect(r.route).toBe('unsure');
+    expect(isQuietInstant(r)).toBe(true);
+    expect(instantView(r)).toMatchObject({ quiet: true, chips: [], improve: false, coach: null, final: false });
+  });
+  it('unsure with something small: Mostly clear + both buttons', () => {
+    for (const s of [{ ...clean, p_better: 0.3, errors: 'minor' as const }, { ...clean, p_better: 0.3, understandable: 3 as const }, { ...clean, meaning: 'partly' as const }]) {
+      const v = instantView(instantRoute(s))!;
+      expect(v.quiet).toBe(false);
+      expect(v.chips).toEqual([{ id: 'mostly_clear', label: 'Mostly clear', tone: 'neutral' }]);
+      expect(v).toMatchObject({ improve: true, coach: 'button' });
+    }
+  });
+  it('while Claude checks: a quiet read shows nothing; "Mostly clear · checking…" otherwise, never final', () => {
     const v = instantView(instantRoute(clean), { claudeChecking: true, allowFinal: true })!;
-    expect(v.chips[0]).toEqual({ id: 'clear', label: 'Clear · checking…', tone: 'neutral' });
-    expect(v.final).toBe(false);
+    expect(v).toMatchObject({ quiet: true, chips: [], final: false });
     const u = instantView(instantRoute({ ...clean, p_better: 0.3, understandable: 3 }), { claudeChecking: true })!;
     expect(u.chips[0].label).toBe('Mostly clear · checking…');
-    expect(u).toMatchObject({ improve: false, coach: null });
+    expect(u).toMatchObject({ improve: false, coach: null, quiet: false });
   });
   it('flagged: at most two flag chips, Say it better + Coach', () => {
     const v = instantView(instantRoute({ ...clean, meaning: 'no', understandable: 1, errors: 'serious', natural: 1 }))!;
     expect(v.chips.map((c) => c.id)).toEqual(['meaning_off', 'hard_to_follow']);
-    expect(v).toMatchObject({ improve: true, coach: 'button', final: false });
+    expect(v).toMatchObject({ quiet: false, improve: true, coach: 'button', final: false });
     expect(v.label).toBe('Doesn’t quite make sense, Hard to follow');
   });
-  it('unsure without a check: Clear + both buttons', () => {
-    const v = instantView(instantRoute({ ...clean, p_better: 0.3 }))!;
-    expect(v.chips[0].label).toBe('Clear');
-    expect(v).toMatchObject({ improve: true, coach: 'button' });
+  it('null in, null out', () => {
+    expect(instantView(null)).toBeNull();
+    expect(isQuietInstant(null)).toBe(false);
   });
-  it('null in, null out', () => expect(instantView(null)).toBeNull());
 });
 
 describe('parseInstantResult', () => {
@@ -86,5 +96,43 @@ describe('the rest', () => {
     expect(instantFixProblem(instantRoute({ ...clean, errors: 'serious' }))).toBe('it has a grammar or word-choice error');
     expect(instantFixProblem(instantRoute(clean))).toBe('make it sound the way a native speaker would say it');
     expect(instantFixProblem(null)).toBe('');
+  });
+});
+
+describe('sentenceTone (the word ✓, the sentence ✓ / ≈ / ✗)', () => {
+  const tone = (s: InstantSignals | null, extra: { exampleMatch?: boolean; reading?: boolean } = {}) =>
+    sentenceTone({ exampleMatch: !!extra.exampleMatch, result: s ? instantRoute(s) : null, reading: !!extra.reading });
+  it('an example said: green without a read', () => {
+    expect(tone(null, { exampleMatch: true })).toBe('right');
+    expect(sentenceToneChip('right', true)).toBe('Matches the example');
+  });
+  it('a natural paraphrase (nothing wrong): green', () => {
+    expect(tone(clean)).toBe('right');
+    expect(tone({ ...clean, p_better: 0.3, natural: 3 })).toBe('right');
+    expect(sentenceToneChip('right', false)).toBe('Good sentence');
+  });
+  it('方面: 学习方面他很聪明 for the picked 他在学习方面很聪明 — understandable, 在 dropped (a minor slip) → ≈', () => {
+    // Representative instant read of that take (translate surface, the example as the model answer).
+    expect(tone({ meaning: 'yes', p_meaning_yes: 0.85, understandable: 4, natural: 3, errors: 'minor', p_better: 0.4 })).toBe('close');
+    // The same read without the slip would be green: a re-ordering alone is not a fault.
+    expect(tone({ meaning: 'yes', p_meaning_yes: 0.9, understandable: 4, natural: 3, errors: 'none', p_better: 0.4 })).toBe('right');
+  });
+  it('understandable but not good Chinese → ≈ (soft flags, serious grammar, a changed meaning)', () => {
+    expect(tone({ ...clean, natural: 2, p_better: 0.85 })).toBe('close');
+    expect(tone({ ...clean, errors: 'serious' })).toBe('close');
+    expect(tone({ ...clean, meaning: 'partly' })).toBe('close');
+    expect(tone({ ...clean, understandable: 3, p_better: 0.3 })).toBe('close');
+  });
+  it('made no sense → ✗', () => {
+    expect(tone({ ...clean, meaning: 'no' })).toBe('wrong');
+    expect(tone({ ...clean, understandable: 2 })).toBe('wrong');
+    expect(tone({ ...clean, understandable: 1, errors: 'serious', natural: 1, p_better: 0.97 })).toBe('wrong');
+    expect(tone({ ...clean, target: 'missing' })).toBe('wrong');
+  });
+  it('never green before something said it is fine', () => {
+    expect(tone(null, { reading: true })).toBe('checking');
+    expect(tone(null)).toBe('unknown');
+    expect(sentenceToneChip('unknown', false)).toBe('Used in a sentence');
+    expect(sentenceWordPill(' 方面 ')).toBe('✓ 方面');
   });
 });

@@ -1,6 +1,6 @@
 /**
- * The instant-feedback line (docs/INSTANT_FEEDBACK.md): clean → ✓ Natural + a small 💬 Coach pill; flagged → its chips +
- * ✨ Say it better + Open in Coach; Say it better shows Claude's minimal rewrite with its why and ▶ + 🎤 Say it;
+ * The instant-feedback line (docs/INSTANT_FEEDBACK.md): nothing wrong (quiet) → nothing at all; flagged → its chips +
+ * ✨ Say it better + Open in Coach; unsure with a slip → Mostly clear + both; Say it better shows Claude's minimal rewrite with its why and ▶ + 🎤 Say it;
  * nothing at all when there is no read. And the read card's "✓ Used in a sentence".
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -16,7 +16,8 @@ vi.mock('../../api/lessonPractice', () => ({ fixMadeSentence: (...args: unknown[
 vi.mock('../../services/analytics', () => ({ track: vi.fn() }));
 
 import { InstantFeedbackLine, type InstantState } from './InstantFeedbackLine';
-import { YouSaid } from '../study/YouSaid';
+import { YouSaid, YouSaidRow } from '../study/YouSaid';
+import type { SentenceTone } from '@shared/instant-feedback';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,16 +44,29 @@ const done = (s: InstantSignals): InstantState => ({ status: 'done', response: {
 const FIX = { words: ['银行'], task: 'Use 银行 (bank) in a sentence of your own.', input: 'spoken' as const };
 
 describe('InstantFeedbackLine', () => {
-  it('clean: ✓ Natural, no Say it better, a small 💬 Coach pill to the Coach', () => {
+  it('quiet (clean, or unsure but fully clear): nothing shown — no chip, no Say it better, no Coach', () => {
+    for (const signals of [CLEAN, { ...CLEAN, p_better: 0.3 }]) {
+      const el = render(<InstantFeedbackLine surface="read_sentence" state={done(signals)} sentence="它是一个内心强大的人" fix={FIX} onCoach={() => {}} allowFinal />);
+      const line = q(el, 'instant-feedback')!;
+      expect(line.dataset.quiet).toBe('true');
+      expect(line.hidden).toBe(true);
+      expect(el.textContent).toBe('');
+      expect(el.querySelector('[data-testid^="instant-chip"]')).toBeNull();
+      expect(q(el, 'instant-say-better')).toBeNull();
+      expect(q(el, 'instant-coach')).toBeNull();
+      act(() => root?.unmount());
+    }
+  });
+
+  it('unsure with a small slip: Mostly clear + ✨ Say it better + Open in Coach', () => {
     const onCoach = vi.fn();
-    const el = render(<InstantFeedbackLine surface="read_sentence" state={done(CLEAN)} sentence="我去银行取钱" fix={FIX} onCoach={onCoach} allowFinal />);
-    expect(q(el, 'instant-feedback')!.dataset.route).toBe('clean');
-    expect(q(el, 'instant-feedback')!.dataset.final).toBe('true');
-    expect(q(el, 'instant-chip-natural')!.textContent).toBe('✓Natural');
-    expect(q(el, 'instant-say-better')).toBeNull();
-    expect(q(el, 'instant-coach-pill')!.textContent).toBe('💬 Coach');
-    act(() => q(el, 'instant-coach-pill')!.click());
-    expect(onCoach).toHaveBeenCalledWith('我去银行取钱');
+    const el = render(<InstantFeedbackLine surface="read_sentence" state={done({ ...CLEAN, errors: 'minor', p_better: 0.3 })} sentence="我去了银行取钱" fix={FIX} onCoach={onCoach} allowFinal />);
+    expect(q(el, 'instant-feedback')!.dataset.route).toBe('unsure');
+    expect(q(el, 'instant-chip-mostly_clear')!.textContent).toBe('Mostly clear');
+    expect(q(el, 'instant-chip-clear')).toBeNull();
+    expect(q(el, 'instant-say-better')).not.toBeNull();
+    act(() => q(el, 'instant-coach')!.click());
+    expect(onCoach).toHaveBeenCalledWith('我去了银行取钱');
   });
 
   it('flagged: the flag chips, then ✨ Say it better → the rewrite with why and ▶ + 🎤 Say it', async () => {
@@ -82,7 +96,7 @@ describe('InstantFeedbackLine', () => {
     expect(q(el, 'instant-feedback')!.dataset.route).toBe('loading');
   });
 
-  it('with `reasonRequest` each chip is a button that opens its reason (and closes it on a second tap)', async () => {
+  it('the chips are plain labels; ONE ✨ Say it better card — and only when the rewrite fails, the top chip\'s reason is its why', async () => {
     const calls: Array<Record<string, unknown>> = [];
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
@@ -91,22 +105,28 @@ describe('InstantFeedbackLine', () => {
     }) as typeof fetch;
     try {
       const request = { surface: 'read_sentence' as const, answer: '银行我去了', input: 'spoken' as const, words: ['银行'], task: FIX.task };
+      fix.mockRejectedValue(new Error('busy'));
       const el = render(<InstantFeedbackLine surface="read_sentence" state={done({ ...CLEAN, p_better: 0.9 })} sentence="银行我去了" fix={FIX} onCoach={() => {}} reasonRequest={request} />);
-      const chip = q(el, 'instant-chip-more_natural')!;
-      expect(chip.tagName).toBe('BUTTON');
-      await act(async () => { chip.click(); });
-      await act(async () => { await Promise.resolve(); });
+      expect(q(el, 'instant-chip-more_natural')!.tagName).toBe('SPAN');
+      expect(calls).toHaveLength(0);
+      await act(async () => { q(el, 'instant-say-better')!.click(); });
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      expect(q(el, 'instant-fix-failed')).not.toBeNull();
       expect(q(el, 'instant-pill-reason')!.textContent).toBe('Time words go before the verb.');
       expect(calls[0]).toMatchObject({ surface: 'read_sentence', answer: '银行我去了', pill: 'more_natural' });
-      await act(async () => { chip.click(); });
-      expect(q(el, 'instant-pill-reason')).toBeNull();
-      // Without it (the read card) the chips stay plain.
-      act(() => root?.unmount());
-      const plain = render(<InstantFeedbackLine surface="read_sentence" state={done({ ...CLEAN, p_better: 0.9 })} sentence="银行我去了" fix={FIX} />);
-      expect(q(plain, 'instant-chip-more_natural')!.tagName).toBe('SPAN');
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  it('a rewrite that lands: its own why only, no reason box', async () => {
+    fix.mockResolvedValue({ fix: { hanzi: '我明天去银行。', pinyin: '', english: '', why: 'Time goes before the verb.' }, cached: false });
+    const request = { surface: 'read_sentence' as const, answer: '银行我去了', input: 'spoken' as const, words: ['银行'], task: FIX.task };
+    const el = render(<InstantFeedbackLine surface="read_sentence" state={done({ ...CLEAN, p_better: 0.9 })} sentence="银行我去了" fix={FIX} onCoach={() => {}} reasonRequest={request} />);
+    await act(async () => { q(el, 'instant-say-better')!.click(); });
+    expect(q(el, 'instant-fix-why')!.textContent).toBe('Time goes before the verb.');
+    expect(q(el, 'instant-pill-reason')).toBeNull();
+    expect(q(el, 'instant-coach')).not.toBeNull();
   });
 
   it('no Say it better offline', () => {
@@ -124,5 +144,38 @@ describe('YouSaid: the word used in a sentence', () => {
     expect(q(el, 'you-said-verdict')!.textContent).toBe('Used in a sentence');
     expect(q(el, 'you-said-coach')).toBeNull();
     expect(q(el, 'the-footer')).not.toBeNull();
+  });
+
+  it('the sentence\'s own tone: the box takes its colour, the word a green pill (✓ 方面)', () => {
+    const cases: Array<[SentenceTone, string, string, string]> = [
+      ['right', 'sentence', 'check', 'Good sentence'],
+      ['close', 'contains', 'approx', 'Sentence could be better'],
+      ['wrong', 'miss', 'close', 'Sentence unclear'],
+      ['checking', 'pending', 'checking', 'Checking the sentence…'],
+      ['unknown', 'neutral', 'none', 'Used in a sentence'],
+    ];
+    for (const [tone, cls, icon, words] of cases) {
+      const el = render(<YouSaid hanzi="学习方面他很聪明" pinyin="xuéxí fāngmiàn tā hěn cōngmíng" isMatch={false} containsExpected sentence expected="方面" sentenceTone={tone} />);
+      const box = q(el, 'you-said')!;
+      expect(box.dataset.sentenceTone).toBe(tone);
+      expect(box.className).toContain(`you-said--${cls}`);
+      expect(q(el, 'you-said-word')!.textContent).toBe('✓ 方面');
+      expect(q(el, 'you-said-verdict')!.dataset.icon).toBe(icon);
+      expect(q(el, 'you-said-verdict')!.textContent).toBe(words);
+      act(() => root?.unmount());
+    }
+    const ex = render(<YouSaid hanzi="他在学习方面很聪明" pinyin="" isMatch={false} containsExpected sentence expected="方面" sentenceTone="right" sentenceExample />);
+    expect(q(ex, 'you-said-verdict')!.textContent).toBe('Matches the example');
+  });
+
+  it('YouSaidRow (English → 汉字): the same tones on the compact row', () => {
+    const el = render(<YouSaidRow transcript="学习方面他很聪明" correct="方面" verdict="contains" sentence sentenceTone="close" />);
+    const row = q(el, 'spoken-result')!;
+    expect(row.dataset.state).toBe('sentence');
+    expect(row.dataset.sentenceTone).toBe('close');
+    expect(row.className).toContain('spoken-result--tone-close');
+    expect(q(el, 'you-said-word')!.textContent).toBe('✓ 方面');
+    expect(q(el, 'spoken-result-chip')!.textContent).toBe('Sentence could be better');
+    expect(q(el, 'spoken-result-label')!.textContent).toContain('✓ 方面 — Sentence could be better');
   });
 });

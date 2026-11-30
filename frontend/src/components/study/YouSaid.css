@@ -304,3 +304,32 @@ button.you-said-round:focus-visible {
 .spoken-mark--tone { color: var(--mark-tone); }
 .spoken-mark--extra { color: var(--mark-extra); }
 .spoken-mark--missing { color: var(--mark-missing); }
+
+/* A word used in a sentence of his own (shared/instant-feedback sentenceTone): the box / row takes the SENTENCE's colour
+   (✓ green · ≈ yellow · ✗ red · … blue while the instant read comes · grey when there is none); the word's own ✓ is a
+   small green pill inside it ("✓ 方面"), so "word right, sentence off" reads at a glance. Lab: YouSaidBox / SpokenResultRow. */
+.you-said--neutral { --ys-tone: var(--color-text-light); --ys-ink: var(--color-text-light); }
+.spoken-result--tone-close { --ys-tone: var(--result-close); --ys-ink: var(--result-close-ink); }
+.spoken-result--tone-wrong { --ys-tone: var(--result-wrong); --ys-ink: var(--result-wrong-ink); }
+.spoken-result--tone-checking { --ys-tone: var(--result-pending); --ys-ink: var(--result-pending-ink); }
+.spoken-result--tone-unknown { --ys-tone: var(--color-text-light); --ys-ink: var(--color-text-light); }
+.you-said-word {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--result-right) 16%, transparent);
+  color: var(--result-right-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.spoken-result-tone {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+}
