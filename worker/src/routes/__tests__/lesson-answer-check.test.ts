@@ -489,12 +489,49 @@ describe('word order (scramble) — an order the lesson didn\'t list', () => {
   it('the model\'s correction / alternative / extra tips are dropped (the tiles are fixed)', async () => {
     const create = vi.fn(async (params: { system?: unknown }) => {
       expect(JSON.stringify(params.system)).toContain('word-order exercise');
-      return { stop_reason: 'tool_use', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'tool_use', id: 'x', name: 'check_answer', input: { verdict: 'almost', headline: 'Stilted — 孩子 reads better first.', corrected: '孩子一看见蛋糕就高兴起来了', tips: [{ text: 'a', quote: '孩子' }, { text: 'b', quote: '就' }], alternative: { hanzi: '孩子看见蛋糕就高兴了' } } }] };
+      return { stop_reason: 'tool_use', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'tool_use', id: 'x', name: 'check_answer', input: { verdict: 'almost', headline: 'Stilted — 蛋糕 goes after the verb: 一看见蛋糕, not 蛋糕孩子一看见.', corrected: '孩子一看见蛋糕就高兴起来了', tips: [{ text: 'a', quote: '孩子' }, { text: 'b', quote: '就' }], alternative: { hanzi: '孩子看见蛋糕就高兴了' } } }] };
     });
     const check = await runAnswerCheck(scrambleCheckInput(cake, ['蛋糕', '孩子', '一看见', '就', '高兴起来了'])!, { apiKey: 'k', client: { messages: { create } } as unknown as Pick<Anthropic, 'messages'> });
     expect(check.verdict).toBe('almost');
     expect(check.corrected).toBe('');
     expect(check.alternative).toBeUndefined();
     expect(check.tips).toHaveLength(1);
+  });
+
+  // Jerome (Nov 2026): 饭快做好了先你们坐吧 — ✗ was right, but the reason said "先 must come before the subject" (he had).
+  const food = { english: 'The food is almost ready; you all sit down first.', correct_order: ['饭', '快', '做好', '了', '你们', '先', '坐吧'] };
+  const foodOrder = ['饭', '快', '做好', '了', '先', '你们', '坐吧'];
+
+  it('the user turn carries the computed direction of each move', () => {
+    const turn = answerCheckUserTurn(scrambleCheckInput(food, foodOrder)!);
+    expect(turn).toContain('What the learner did differently (computed from the two orders');
+    expect(turn).toContain("- 先: in the learner's order it comes BEFORE 你们 (饭 快 做好 了 [先] 你们 坐吧); in the expected order it comes AFTER 你们 (饭 快 做好 了 你们 [先] 坐吧). Theirs: 先你们坐吧 — expected: 你们先坐吧.");
+    expect(SCRAMBLE_CHECK_SYSTEM).toMatch(/say where the tile BELONGS/);
+    expect(SCRAMBLE_CHECK_SYSTEM).toMatch(/Never state a rule their order already follows/);
+  });
+
+  const reply = (input: Record<string, unknown>) => vi.fn(async () => ({ stop_reason: 'tool_use', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'tool_use', id: 'x', name: 'check_answer', input }] }));
+  const run = (create: ReturnType<typeof reply>) => runAnswerCheck(scrambleCheckInput(food, foodOrder)!, { apiKey: 'k', client: { messages: { create } } as unknown as Pick<Anthropic, 'messages'> });
+
+  it('a backwards reason (no quote of the expected order) is replaced by the computed one', async () => {
+    const check = await run(reply({ verdict: 'wrong', headline: '先 must come before the subject, not after the verb phrase.', corrected: '', tips: [{ text: '先 before 你们', quote: '先' }] }));
+    expect(check.verdict).toBe('wrong');
+    expect(check.headline).toBe('先 goes after 你们: 你们先坐吧, not 先你们坐吧.');
+    expect(check.tips).toEqual([]);
+  });
+
+  it('a reason quoting his own order as the target is replaced too', async () => {
+    const check = await run(reply({ verdict: 'almost', headline: '先 comes before the subject: 先你们坐吧.', corrected: '', tips: [] }));
+    expect(check.headline).toBe('先 goes after 你们: 你们先坐吧, not 先你们坐吧.');
+  });
+
+  it('a reason that quotes where the tile belongs is kept', async () => {
+    const check = await run(reply({ verdict: 'wrong', headline: '先 is an adverb — it goes after the subject: 你们先坐吧, not 先你们坐吧.', corrected: '', tips: [] }));
+    expect(check.headline).toBe('先 is an adverb — it goes after the subject: 你们先坐吧, not 先你们坐吧.');
+  });
+
+  it('a right order keeps its reason untouched', async () => {
+    const check = await runAnswerCheck(scrambleCheckInput(cake, ['一看见', '蛋糕', '孩子', '就', '高兴起来了'])!, { apiKey: 'k', client: { messages: { create: reply({ verdict: 'correct', headline: 'With 一…就 the subject can come after the first clause.', corrected: '', tips: [] }) } } as unknown as Pick<Anthropic, 'messages'> });
+    expect(check.headline).toBe('With 一…就 the subject can come after the first clause.');
   });
 });

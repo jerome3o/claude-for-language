@@ -1400,7 +1400,15 @@ Chinese (like 一到家，我就睡觉了) — and got "✗ Not quite": the less
   `alt_orders` entry is ✓ Correct on the device as before. Every tile in ANOTHER order, online → the same answer check
   (`exercise_type: 'scramble'`, the orders as their tiles joined with spaces; its own prompt `SCRAMBLE_CHECK_SYSTEM` — the
   same tiles in a natural, grammatical order with the same meaning is right; merely possible but stilted = almost; cache
-  texts `o<SCRAMBLE_CHECK_VERSION>|scramble|english|model|answer`). The banner says **Checking…** in place (same box — nothing
+  texts `o<SCRAMBLE_CHECK_VERSION>|scramble|english|model|answer`). **The direction of a move is computed, never left to
+  the model** (`worker/src/services/scramble-diff.ts`, server-only): the tiles kept in place are the longest run in the
+  expected order (most tiles, then most characters — so a short adverb like 先 is the one that moved), and the user turn
+  says for each moved tile what it comes before / after in his order and in the expected one ("先: in the learner's order it
+  comes BEFORE 你们 …; in the expected order it comes AFTER 你们 …"). A "not right" reason must say where the tile BELONGS,
+  quoting the expected order ("先 goes after the subject: 你们先坐吧, not 先你们坐吧."); one that quotes no piece of the
+  expected order that differs from his (`quotesExpectedDifference`) is replaced by the computed one
+  (`scrambleDiffHeadline`) — Jerome's 饭快做好了先你们坐吧 was told "先 must come before the subject", which he had done
+  (Nov 2026; `SCRAMBLE_CHECK_VERSION` 2 dropped the cached reasons). The banner says **Checking…** in place (same box — nothing
   moves) with "Claude is checking…" below the buttons; then **✓ Also right** (scored right: no retry round, no revision
   for it; the expected order shown as "Also: …" with ▶; his order is played) or **✗ Not quite** + Claude's one line below
   the buttons. Offline / failed / no key → ✗ Not quite at once, never blocking. A check seen before (device cache) or an
