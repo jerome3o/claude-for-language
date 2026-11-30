@@ -9,7 +9,7 @@ import { compareDue, dueLabel, type DueLabel } from './due';
 import { libraryStatus, type LibraryStatus } from './library';
 import { isSkipped, liveSkip, passProgress, passSummary, type PassProgress } from './pass';
 import { passRetryBar, type RetryBar } from './retry-bar';
-import { passItemIds, type HomeworkAssignment, type HomeworkEvent } from './types';
+import { isSelfAssignment, passItemIds, type HomeworkAssignment, type HomeworkEvent } from './types';
 
 export interface HomeworkItemView<A extends HomeworkAssignment = HomeworkAssignment> {
   assignment: A;
@@ -57,7 +57,8 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * To do first: overdue, then by due date, then by part; done ones newest first; skipped ones (not
- * done) on their own, most recently skipped first — never in To do.
+ * done) on their own, most recently skipped first — never in To do. Self-set homework he removed
+ * ("Remove from my homework" = a skip event) is in no list: there is no tutor to show it to.
  */
 export function sortHomeworkItems<A extends HomeworkAssignment>(items: HomeworkItemView<A>[]): { todo: HomeworkItemView<A>[]; done: HomeworkItemView<A>[]; skipped: HomeworkItemView<A>[] } {
   const todo = items
@@ -67,7 +68,7 @@ export function sortHomeworkItems<A extends HomeworkAssignment>(items: HomeworkI
     .filter((i) => i.done)
     .sort((a, b) => (b.assignment.completed_at ?? b.assignment.updated_at).localeCompare(a.assignment.completed_at ?? a.assignment.updated_at));
   const skipped = items
-    .filter((i) => !i.done && i.skipped)
+    .filter((i) => !i.done && i.skipped && !isSelfAssignment(i.assignment))
     .sort((a, b) => cmp(b.skipped_at ?? '', a.skipped_at ?? '') || cmp(a.assignment.id, b.assignment.id));
   return { todo, done, skipped };
 }
@@ -101,13 +102,13 @@ export function homeworkPassTargets(list: Pick<HomeworkAssignment, 'mode' | 'tar
 
 const KIND_WORD: Record<string, string> = { lesson: 'mini lesson', reader: 'reader', link: 'link' };
 
-/** The meta line of a homework row: "Day 1 of 2 · 3 of 12 words left · then long-term review · from 老师". */
+/** The meta line of a homework row: "Day 1 of 2 · 3 of 12 words left · then long-term review · from 老师" (self-set: "· set by you"). */
 export function homeworkRowDetail(item: HomeworkItemView, showTutor: boolean): string {
   const a = item.assignment;
   const { part } = titleParts(a);
   const progress = item.skipped ? 'skipped' : a.kind === 'deck' ? passSummary(item.progress, 'deck') : item.done ? 'done' : KIND_WORD[a.kind] ?? a.kind;
   const detail = part ? `${part.replace(/^d/, 'D')} · ${progress}` : progress;
-  return detail + (a.mode === 'both' && !item.done && !item.skipped ? ' · then long-term review' : '') + (showTutor && a.tutor_name ? ` · from ${a.tutor_name}` : '');
+  return detail + (a.mode === 'both' && !item.done && !item.skipped ? ' · then long-term review' : '') + (showTutor && a.tutor_name ? ` · from ${a.tutor_name}` : '') + (showTutor && isSelfAssignment(a) ? ' · set by you' : '');
 }
 
 export const KIND_ICON: Record<string, string> = { deck: '📚', lesson: '🎓', reader: '📖', link: '🔗' };

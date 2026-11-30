@@ -19,6 +19,8 @@
  *  assignments were all CANCELLED (the tutor took it back; it is in no `todo` / `longTerm` list),
  *  and his own / agent-made / companion lessons never started — those stay on the Mini Lessons
  *  page (/lessons), which lists every lesson. A revision due (row 2) is a row whoever made it.
+ *  He can put one of those on the card himself: "📌 Add to my homework" (docs/HOMEWORK.md "Self-set
+ *  homework") makes it an assignment of his own — row 1, with a due date and "Set by you".
  *  Mini lessons are no longer mixed into the study session (Oct 2026): Home's card, /homework and
  *  the Mini Lessons page are where they are done. Anything covered by an earlier row is left out.
  *
@@ -34,7 +36,7 @@
 
 import type { DueLabel, DueTone } from './due';
 import type { HomeworkItemView } from './items';
-import type { HomeworkAssignment } from './types';
+import { isSelfAssignment, type HomeworkAssignment } from './types';
 import type { RetryBar } from './retry-bar';
 import { deckSizeLabel } from './size';
 
@@ -81,6 +83,8 @@ export interface HomeHomeworkRow {
   /** Where a tap goes — a web path; the Lab app opens web paths natively (LabNav). */
   route: string;
   tutor_name: string | null;
+  /** Homework he set himself ("📌 Add to my homework", docs/HOMEWORK.md "Self-set homework"): shown with "Set by you", no tutor. */
+  self: boolean;
 }
 
 export interface HomeHomework {
@@ -209,6 +213,7 @@ export function homeHomeworkRows(
       tone: item.due.tone,
       route: assignmentRoute(a),
       tutor_name: a.tutor_name ?? null,
+      self: isSelfAssignment(a),
     });
   }
 
@@ -242,6 +247,7 @@ export function homeHomeworkRows(
       tone: 'today',
       route: lessonPlayRoute(l.id, true),
       tutor_name: l.tutor_name ?? tutorOf.get(l.id) ?? null,
+      self: false,
     });
   }
   const tutorNew = lessons.filter((x) => x.status === 'new' && !covered.has(x.id) && tutorOf.has(x.id)).sort(byCreated);
@@ -261,6 +267,7 @@ export function homeHomeworkRows(
       tone: 'none',
       route: lessonPlayRoute(l.id, false),
       tutor_name: l.tutor_name ?? tutorOf.get(l.id) ?? null,
+      self: false,
     });
   }
   return rows;

@@ -52,6 +52,7 @@ import { registerAudioLessonFeedbackTools } from './tools/audio-lesson-feedback.
 import { registerLessonRecapTools } from './tools/lesson-recap.js';
 import { registerBumpTools } from './tools/bumps.js';
 import { registerCardHoldTools } from './tools/card-holds.js';
+import { registerSelfHomeworkTools, addToMyHomework, selfHomeworkSummary } from './tools/self-homework.js';
 import { registerNoteImageTools } from './tools/note-images.js';
 import { registerUpNextTools } from './tools/up-next.js';
 import { registerPinyinScanTools } from './tools/pinyin-scan.js';
@@ -490,7 +491,7 @@ export class ChineseLearningMCPv2 extends McpAgent<Env, Record<string, never>, P
 
     this.server.tool(
       "create_custom_lesson",
-      `Create a custom mini lesson for the SIGNED-IN USER THEMSELVES — it appears in their own next study session (fully offline). A tutor making a lesson for a student uses create_library_lesson instead (it waits in their library; nothing is sent). A lesson is ordered sections, each holding any number of exercises of any type in any order. Exercise objects (each needs a "type"):
+      `Create a custom mini lesson for the SIGNED-IN USER THEMSELVES — it waits on their Mini Lessons page (fully offline). Pass as_homework: true (+ due_date, default today) to ALSO put it on their own homework so it shows on the Home screen's homework card, marked "Set by you" — do that whenever the user wants to actually do it (e.g. "make me a lesson for tonight"); add_to_my_homework does the same for an existing lesson. as_homework only changes the user's own account and sends nothing to anyone (not a send tool, no confirm). A tutor making a lesson for a student uses create_library_lesson instead (it waits in their library; nothing is sent). A lesson is ordered sections, each holding any number of exercises of any type in any order. Exercise objects (each needs a "type"):
 ${LESSON_EXERCISE_DOC}
 ${LESSON_AUTHORING_RULES} Invalid specs are rejected with a list of problems — fix them and retry.
 Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in today's lessons) until the user has done something real: { kind: "audio_lesson", audio_lesson_id } unlocks by itself when they have listened to that audio lesson (list_audio_lessons; for a podcast's own companion lesson prefer create_companion_lesson, which writes it for you), { kind: "manual", prompt } waits for "✓ Done — unlock" next to the prompt ("Watch episode 3 of 家有儿女", "Go to a restaurant and order 打包"). Once unlocked it is offered today, on top of the daily new-lesson place.`,
@@ -506,8 +507,10 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
           z.object({ kind: z.literal('audio_lesson'), audio_lesson_id: z.string() }),
           z.object({ kind: z.literal('manual'), prompt: z.string().max(200) }),
         ]).optional().describe('Keep it locked until this is done: an audio lesson listened to, or a real-world task the user confirms.'),
+        as_homework: z.boolean().optional().describe("Also put it on the user's OWN homework (Home's homework card, \"Set by you\"), due due_date. Sends nothing to anyone."),
+        due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("With as_homework: due date 'YYYY-MM-DD' (default: today in the user's time zone)."),
       },
-      async ({ title, icon, description, sections, unlock }) => guard(async () => {
+      async ({ title, icon, description, sections, unlock, as_homework, due_date }) => guard(async () => {
         // The main API is the single write path: it validates the spec and
         // queues illustration generation for describe_image exercises.
         let data: { id?: string; image_jobs?: number; pinyin_fixes?: PinyinFix[] };
@@ -519,8 +522,18 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
         }
         const when = unlock
           ? ` It is LOCKED until ${unlock.kind === 'audio_lesson' ? 'the user has listened to that audio lesson' : `the user taps Done for: "${unlock.prompt}"`}; then it is offered that day.`
-          : " It will appear in the user's next study session.";
-        return textResult(`Created custom lesson "${title}" (id=${data.id}).${when}${data.image_jobs ? ` ${data.image_jobs} illustration(s) generating in the background.` : ''}${introWarningText({ title, sections })}${pinyinNote(data.pinyin_fixes)}`);
+          : " It is on the user's Mini Lessons page.";
+        let homework = '';
+        if (as_homework && data.id) {
+          try {
+            homework = ` ${selfHomeworkSummary(await addToMyHomework(api, [{ kind: 'lesson', target_id: data.id }], { due_date }))}`;
+          } catch (err) {
+            homework = ` The lesson was created, but adding it to the homework failed (${err instanceof Error ? err.message : String(err)}) — retry with add_to_my_homework.`;
+          }
+        } else if (!unlock) {
+          homework = ' It is NOT on their Home screen: call add_to_my_homework (or pass as_homework next time) if they want to see it there.';
+        }
+        return textResult(`Created custom lesson "${title}" (id=${data.id}).${when}${homework}${data.image_jobs ? ` ${data.image_jobs} illustration(s) generating in the background.` : ''}${introWarningText({ title, sections })}${pinyinNote(data.pinyin_fixes)}`);
       })
     );
 
@@ -1391,6 +1404,8 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
     registerLessonRecapTools(ctx);
     registerBumpTools(ctx);
     registerCardHoldTools(ctx);
+    // Self-set homework: the user's OWN lessons / readers / decks on their Home homework card (docs/HOMEWORK.md).
+    registerSelfHomeworkTools(ctx);
     registerNoteImageTools(ctx);
     registerUpNextTools(ctx);
     registerPinyinScanTools(ctx);

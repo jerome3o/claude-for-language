@@ -233,6 +233,17 @@ private fun LessonCard(entry: LessonEntry, ui: MiniLessonsUi, actions: MiniLesso
                     shortDate(l.createdAt).takeIf { it.isNotEmpty() }?.let { append(" · $it") }
                 }
                 Text(meta, style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, modifier = Modifier.testTag("mini-lesson-size"))
+                // On his homework (self-set, open): "📌 On your homework · due today" (web: .mini-lesson-homework).
+                ui.openHomework[entry.id]?.takeIf { dev.jeromeswannack.chineselearning.lab.core.Homework.isSelfAssignment(it) }?.let { a ->
+                    val dueText = dev.jeromeswannack.chineselearning.lab.core.HomeHomework.compactDue(
+                        dev.jeromeswannack.chineselearning.lab.core.Homework.dueLabel(a.due_date, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey()),
+                    )
+                    Text(
+                        "📌 On your homework" + (if (dueText.isNotEmpty()) " · $dueText" else ""),
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Lab.colors.accent,
+                        modifier = Modifier.testTag("mini-lesson-on-homework"),
+                    )
+                }
             }
             StatusPill(chip, chipColor, Modifier.padding(start = 8.dp))
             if (onMenu != null) dev.jeromeswannack.chineselearning.lab.ui.homework.RowMenuButton(l.title) { onMenu(entry) }

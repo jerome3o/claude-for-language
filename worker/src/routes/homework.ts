@@ -5,6 +5,9 @@
  * Student:
  *   GET   /me/homework                         { assignments, events } — the offline sync
  *   POST  /me/homework/events                  { events } → { accepted, assignments } (idempotent by event id)
+ *   POST  /me/homework                         { items: [{ kind: lesson | reader | deck, target_id, mode?, due_date? }], today? }
+ *                                              → 201 { assignments, skipped, errors } — self-set homework on his OWN items
+ *   PATCH /me/homework/:id                     { due_date?, status?: 'cancelled' | 'active' } — self-set homework only
  *
  * Tutor (the relationship's tutor only):
  *   GET   /relationships/:relId/homework       ?today=YYYY-MM-DD → { assignments, load }
@@ -17,7 +20,18 @@ import type { Env, TutorRelationship } from '../types';
 import { isDateString, localDate, passItemIds } from '@shared/homework';
 import { verifyRelationshipAccess, getMyRole, getOtherUserId } from '../services/relationships';
 import * as hw from '../db/homework-queries';
-import { assignHomework, parseAssignItems, recordEvents, recomputeProgress, studentLoad, HomeworkError } from '../services/homework';
+import {
+  assignHomework,
+  assignSelfHomework,
+  parseAssignItems,
+  parseSelfAssignItems,
+  patchSelfHomework,
+  recordEvents,
+  recomputeProgress,
+  studentLoad,
+  userToday,
+  HomeworkError,
+} from '../services/homework';
 
 const homework = new Hono<{ Bindings: Env }>();
 
@@ -64,6 +78,35 @@ homework.post('/me/homework/events', async (c) => {
     return c.json(result);
   } catch (error) {
     return homeworkErrorResponse(c, error, 'Failed to record homework progress');
+  }
+});
+
+// Self-set homework (docs/HOMEWORK.md "Self-set homework"): his OWN lessons / readers / decks on his
+// homework, due today unless he says otherwise. Sends nothing to anyone.
+homework.post('/me/homework', async (c) => {
+  try {
+    const me = c.get('user').id;
+    const body = await c.req.json<{ items?: unknown; today?: unknown }>().catch(() => ({} as { items?: unknown; today?: unknown }));
+    const items = parseSelfAssignItems(body.items);
+    const today = isDateString(body.today) ? body.today : await userToday(c.env.DB, me);
+    const result = await assignSelfHomework(c.env, me, items, today);
+    if (result.assignments.length === 0 && result.skipped.length === 0 && result.errors.length > 0) {
+      const notFound = result.errors.every((e) => / not found /.test(e.error));
+      return c.json({ ...result, error: result.errors[0].error }, notFound ? 404 : 400);
+    }
+    return c.json({ ...result, today }, result.assignments.length > 0 ? 201 : 200);
+  } catch (error) {
+    return homeworkErrorResponse(c, error, 'Failed to add to your homework');
+  }
+});
+
+homework.patch('/me/homework/:id', async (c) => {
+  try {
+    const body = await c.req.json<{ due_date?: unknown; status?: unknown }>().catch(() => ({} as { due_date?: unknown; status?: unknown }));
+    const assignment = await patchSelfHomework(c.env.DB, c.get('user').id, c.req.param('id'), body);
+    return c.json({ assignment, item_ids: passItemIds(assignment) });
+  } catch (error) {
+    return homeworkErrorResponse(c, error, 'Failed to update your homework');
   }
 });
 
