@@ -100,6 +100,17 @@ class SentenceTopUpsTest {
     }
 
     @Test
+    fun orSayASentenceAsksToo() = runBlocking {
+        // The English → 汉字 card's examples (core ProductionSentence.topUpWant): reason "production", kept offline too.
+        val want = SentenceTopUps.Want("production", 6)
+        assertEquals(SentenceTopUps.Decision.QUEUE, topUps.claim("n4", want, online = false))
+        assertEquals(mapOf("n4" to want), topUps.pending())
+        val posts = ArrayList<SentenceTopUpBody>()
+        assertEquals(listOf("n4"), topUps.flush { ids, reason, counts, _ -> posts += SentenceTopUpBody(ids, reason, counts) })
+        assertEquals(listOf(SentenceTopUpBody(listOf("n4"), "production", mapOf("n4" to 6))), posts)
+    }
+
+    @Test
     fun theBodyIsNoteIdsReasonAndCounts() {
         val api = Api("http://localhost") { null }
         val body = api.json.encodeToString(SentenceTopUpBody.serializer(), SentenceTopUpBody(listOf("n1"), "fresh", mapOf("n1" to 4)))

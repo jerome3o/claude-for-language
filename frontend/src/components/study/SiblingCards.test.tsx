@@ -68,10 +68,10 @@ describe('SiblingTilesRow / SiblingCardSheet', () => {
     await mount(<SiblingTilesRow scope={scope()} onOpen={onOpen} />);
     await vi.waitFor(() => expect(q('sibling-tile-meaning_to_hanzi')).not.toBeNull());
     expect(q('sibling-tile-hanzi_to_meaning')).toBeNull();
-    expect(q('sibling-tile-meaning_to_hanzi')!.textContent).toContain('写Write');
+    expect(q('sibling-tile-meaning_to_hanzi')!.textContent).toContain('ENEnglish');
     expect(q('sibling-tile-meaning_to_hanzi')!.textContent).toContain('Not started');
     expect(q('sibling-tile-audio_to_hanzi')!.textContent).toMatch(/Known · next in \d+d/);
-    expect(q('sibling-tile-audio_to_hanzi')!.getAttribute('aria-label')).toMatch(/^Listen card \(听\): Known · next in \d+d\. Strength 3 of 3\.$/);
+    expect(q('sibling-tile-audio_to_hanzi')!.getAttribute('aria-label')).toMatch(/^Audio card \(Audio → 中文\): Known · next in \d+d\. Strength 3 of 3\.$/);
     expect(q('sibling-tile-audio_to_hanzi')!.querySelectorAll('.sibling-strength-step.is-on').length).toBe(3);
     await act(async () => { q('sibling-tile-meaning_to_hanzi')!.click(); });
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ card_id: 'c-m', status: 'not_started' }));
@@ -83,7 +83,7 @@ describe('SiblingTilesRow / SiblingCardSheet', () => {
     await mount(<SiblingTilesRow scope={scope()} onOpen={vi.fn()} />);
     await vi.waitFor(() => expect(q('sibling-tile-audio_to_hanzi')).not.toBeNull());
     expect(q('sibling-tile-audio_to_hanzi')!.getAttribute('aria-disabled')).toBe('true');
-    expect(q('sibling-tile-audio_to_hanzi')!.textContent).toContain('No listening card (no audio)');
+    expect(q('sibling-tile-audio_to_hanzi')!.textContent).toContain('No audio for this word');
   });
 
   it('⚡ Study it today: a card-level bump of that card, handed to the session', async () => {
@@ -92,7 +92,7 @@ describe('SiblingTilesRow / SiblingCardSheet', () => {
       <SiblingCardSheet scope={scope()} cardId="c-m" hanzi="银行" inSession onBumped={onBumped} onHold={vi.fn()} onForget={vi.fn()} onDetails={vi.fn()} onClose={vi.fn()} />
     );
     await vi.waitFor(() => expect(q('sibling-sheet')).not.toBeNull());
-    expect(q('sibling-sheet')!.textContent).toContain('English → 汉字 · 银行');
+    expect(q('sibling-sheet')!.textContent).toContain('English → 中文 · 银行');
     expect(q('sibling-sheet-status')!.textContent).toContain('Not started');
     // NEW card: no Forget; Snooze / Suspend; details.
     expect(q('sibling-action-forget')).toBeNull();
@@ -102,7 +102,7 @@ describe('SiblingTilesRow / SiblingCardSheet', () => {
     await vi.waitFor(() => expect(onBumped).toHaveBeenCalledWith(['c-m']));
     const bump = await db.studyBumps.where('note_id').equals('n-bank').first();
     expect(bump).toMatchObject({ card_types: ['meaning_to_hanzi'], pending: 'add', source: 'study_card' });
-    expect(q('sibling-sheet-done')!.textContent).toBe('✓ English → 汉字 comes up in a few cards');
+    expect(q('sibling-sheet-done')!.textContent).toBe('✓ English → 中文 comes up in a few cards');
     expect(track).toHaveBeenCalledWith('study.sibling_action', { card_type: 'meaning_to_hanzi', action: 'bump' });
   });
 

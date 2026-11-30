@@ -13,7 +13,10 @@ import kotlinx.coroutines.CancellationException
  * "<reason>:<count>" or "<reason>:<count>:simple" (want simple ones, core ListenContext.topUpWant). Pure bookkeeping — the posting is the caller's ([SentencePracticeStore]).
  */
 class SentenceTopUps(private val prefs: SharedPreferences, private val now: () -> Long = System::currentTimeMillis) {
-    /** One ask: [reason] "few" | "fresh", [count] sentences to make, [want] "simple" for short, easy ones. */
+    /**
+     * One ask: [reason] "few" | "fresh" | "production" (the English → 汉字 card's examples), [count] sentences to make,
+     * [want] "simple" for short, easy ones (core ListenContext.topUpWant).
+     */
     data class Want(val reason: String, val count: Int, val want: String? = null)
 
     enum class Decision {
@@ -30,7 +33,7 @@ class SentenceTopUps(private val prefs: SharedPreferences, private val now: () -
     /** This word asked within [SentenceHistory.TOPUP_RETRY_MS]. */
     fun askedRecently(noteId: String): Boolean = askedAt(noteId)?.let { now() - it < SentenceHistory.TOPUP_RETRY_MS } == true
 
-    /** The asks waiting for a connection (only "few" / "fresh" ones; anything else is dropped by [flush]). */
+    /** The asks waiting for a connection (only "few" / "fresh" / "production" ones; anything else is dropped by [flush]). */
     fun pending(): Map<String, Want> = prefs.all.entries
         .filter { it.key.startsWith(PENDING) }
         .mapNotNull { (k, v) -> parse(v as? String)?.let { k.removePrefix(PENDING) to it } }
@@ -58,7 +61,7 @@ class SentenceTopUps(private val prefs: SharedPreferences, private val now: () -
     }
 
     /**
-     * The sync step: the waiting asks, one post per reason ("few" first, ≤ 50 notes each) with their counts; the
+     * The sync step: the waiting asks, one post per reason ("few" first, then "fresh", "production"; ≤ 50 notes each) with their counts; the
      * sent ones are marked asked. An entry of another shape is dropped (the round asks again when it opens).
      * Returns the notes sent.
      */
@@ -100,7 +103,7 @@ class SentenceTopUps(private val prefs: SharedPreferences, private val now: () -
         private const val ASKED = "asked:"
         private const val PENDING = "pending:"
         private const val BATCH = 50
-        private val REASONS = listOf("few", "fresh")
+        private val REASONS = listOf("few", "fresh", "production")
         private const val SIMPLE = "simple"
 
         private fun format(w: Want) = "${w.reason}:${w.count}" + if (w.want == SIMPLE) ":$SIMPLE" else ""

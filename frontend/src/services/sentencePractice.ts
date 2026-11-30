@@ -107,6 +107,15 @@ export function unhideSentence(noteId: string, rowKey: string, where: 'round' | 
   return addEvent({ note_id: noteId, sentence_key: sentenceHistoryKey(rowKey), kind: 'unhide', mode: null, result: null, reason: null });
 }
 
+/** The note's stats per sentence key, read once (the sync's look-ahead; empty without IndexedDB). */
+export async function getSentenceStats(noteId: string): Promise<Map<string, SentenceStats>> {
+  try {
+    return sentenceStats(await db().events.where('note_id').equals(noteId).toArray(), noteId);
+  } catch {
+    return new Map();
+  }
+}
+
 /** The note's stats per sentence key (live; null while loading; empty without IndexedDB). */
 export function useSentenceStats(noteId: string): Map<string, SentenceStats> | null {
   const events = useLiveQuery(async () => {
@@ -173,8 +182,11 @@ export async function syncSentencePractice(): Promise<void> {
 // --- "✨ New sentences coming for this word" ---------------------------------------------------
 
 const TOPUP_KEY = 'sentence-round-topups-v2';
+/** Why: the round's buffer ('few' / 'fresh', sentenceHistory.ts) or the English → 汉字 card's examples ('production', productionSentence.ts). */
+type TopUpReason = MoreSentencesReason | 'production';
 /** `want: 'simple'` — "Listen in context" is short of simple sentences too (shared/study/listenContext.ts). */
-type TopUpWant = { reason: MoreSentencesReason; count: number; want?: 'simple' };
+type TopUpWant = { reason: TopUpReason; count: number; want?: 'simple' };
+const TOPUP_REASONS: readonly TopUpReason[] = ['few', 'fresh', 'production'];
 /** asked = when each word last asked (ISO); pending = asks made offline / that failed, sent with the next sync. */
 interface TopUpState { asked: Record<string, string>; pending: Record<string, TopUpWant> }
 
@@ -203,7 +215,7 @@ function askedRecently(s: TopUpState, noteId: string, now = Date.now()): boolean
   return !!at && now - Date.parse(at) < SENTENCE_TOPUP_RETRY_MS;
 }
 
-async function postTopUp(noteIds: string[], reason: MoreSentencesReason, counts: Record<string, number>, want?: 'simple'): Promise<void> {
+async function postTopUp(noteIds: string[], reason: TopUpReason, counts: Record<string, number>, want?: 'simple'): Promise<void> {
   await call('/sentences/top-up', { method: 'POST', body: JSON.stringify({ note_ids: noteIds, reason, counts, ...(want ? { want } : {}) }) });
 }
 
@@ -251,12 +263,41 @@ export function requestMoreSentences(noteId: string, want: TopUpWant): void {
   }
 }
 
+/**
+ * Several words at once (the sync's look-ahead for the upcoming English → 汉字 cards): the same rule per word
+ * as `requestMoreSentences` (at most every ten minutes, a waiting one isn't asked again), one post per reason.
+ * Online only — offline the card asks when it shows. Returns how many words were asked for.
+ */
+export async function requestMoreSentencesBatch(wants: Record<string, TopUpWant>): Promise<number> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
+  const s = readTopUps();
+  const ask = Object.entries(wants).filter(([id]) => !askedRecently(s, id) && !s.pending[id]);
+  if (!ask.length) return 0;
+  let asked = 0;
+  for (const reason of TOPUP_REASONS) {
+    const batch = ask.filter(([, w]) => w.reason === reason).slice(0, 50);
+    if (!batch.length) continue;
+    try {
+      await postTopUp(batch.map(([id]) => id), reason, Object.fromEntries(batch.map(([id, w]) => [id, w.count])));
+      const now = new Date().toISOString();
+      const again = readTopUps();
+      for (const [id] of batch) again.asked[id] = now;
+      writeTopUps(again);
+      asked += batch.length;
+      for (const [, w] of batch) track('study.sentence_topup_requested', { why: reason, count: w.count, queued: true });
+    } catch {
+      /* the next sync, or the card itself */
+    }
+  }
+  return asked;
+}
+
 async function flushPendingTopUps(): Promise<void> {
   const s = readTopUps();
   const entries = Object.entries(s.pending);
   if (!entries.length) return;
   const now = new Date().toISOString();
-  for (const [reason, want] of [['few', undefined], ['fresh', undefined], ['few', 'simple'], ['fresh', 'simple']] as const) {
+  for (const want of [undefined, 'simple'] as const) for (const reason of TOPUP_REASONS) {
     const batch = entries.filter(([, w]) => w?.reason === reason && (w.want === 'simple' ? 'simple' : undefined) === want).slice(0, 50);
     if (!batch.length) continue;
     try {
@@ -271,7 +312,7 @@ async function flushPendingTopUps(): Promise<void> {
     }
   }
   // Anything else (an older shape) is dropped: the round asks again when it opens.
-  for (const [id, w] of entries) if (w?.reason !== 'few' && w?.reason !== 'fresh') delete s.pending[id];
+  for (const [id, w] of entries) if (!TOPUP_REASONS.includes(w?.reason)) delete s.pending[id];
   writeTopUps(s);
 }
 

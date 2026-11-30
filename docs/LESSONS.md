@@ -85,7 +85,9 @@ Ask Claude chat's `create_custom_lesson` tool, or the REST endpoint. The shared 
 views live in `frontend/src/components/lesson-exercises.tsx` (StudyGrammar reuses the
 scramble/choice/translate ones). The **Mini Lessons page** (`/lessons`, in the profile
 menu) lists To do (▶ Continue / ▶ Revision / ▶ Start) / Revision coming / Done for good with sizes — full exercise listing per lesson, delete, and an
-**Edit** link into the lesson editor (see "Lesson library & editor" below).
+**Edit** link into the lesson editor (see "Lesson library & editor" below). A lesson's ⋯ / long-press menu has
+**📌 Add to my homework** (a due date, then it is on Home's homework card, "Set by you" — docs/HOMEWORK.md §3f
+"Self-set homework"; MCP `add_to_my_homework` / `create_custom_lesson { as_homework }`).
 - `GET /api/custom-lessons` - Active lessons with parsed spec (`?status=done|all` for the rest)
 - `POST /api/custom-lessons` - Create from `{ spec }` (validated; queues describe_image illustrations)
 - `PUT /api/custom-lessons/:id` - Replace a lesson's spec in place (validated; same id so history/schedule carry over; keeps generated illustrations whose image_prompt is unchanged)

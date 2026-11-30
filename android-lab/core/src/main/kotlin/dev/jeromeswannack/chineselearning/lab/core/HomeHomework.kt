@@ -62,6 +62,8 @@ data class HomeHomeworkRow(
     val tone: String,
     val route: String,
     val tutorName: String?,
+    /** Homework he set himself ("📌 Add to my homework"): shown with "Set by you", no tutor. */
+    val self: Boolean = false,
 )
 
 data class HomeHomeworkCard(val rows: List<HomeHomeworkRow>, val more: Int, val heading: String)
@@ -129,7 +131,7 @@ object HomeHomework {
             val size = if (a.kind == "deck") HomeworkSize.deckSizeLabel(item.progress.total) else sizes[a.target_id] ?: ""
             rows += HomeHomeworkRow(
                 a.id, a.kind, ICON[a.kind] ?: "📝", a.title, progress, size, bar, a.id, if (a.kind == "lesson") a.target_id else null,
-                compactDue(item.due), item.due.tone, assignmentRoute(a.id), a.tutor_name,
+                compactDue(item.due), item.due.tone, assignmentRoute(a.id), a.tutor_name, Homework.isSelfAssignment(a),
             )
         }
         // Lessons a tutor sent for long-term review (the only NEW lessons that are rows).

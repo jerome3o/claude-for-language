@@ -17,6 +17,22 @@ data class PassEventsBody(val events: List<HomeworkEvent>)
 
 suspend fun Api.myHomework(): MyHomeworkDto = get("/api/me/homework")
 
+/** Self-set homework (docs/HOMEWORK.md "Self-set homework"): one of my OWN lessons / readers / decks. */
+@Serializable
+data class SelfHomeworkItem(val kind: String, val target_id: String, val mode: String = "one_off", val due_date: String? = null)
+
+@Serializable
+data class SelfHomeworkBody(val items: List<SelfHomeworkItem>, val today: String? = null)
+
+@Serializable
+data class SelfHomeworkSkippedDto(val target_id: String = "", val assignment_id: String = "")
+
+@Serializable
+data class SelfHomeworkDto(val assignments: List<HomeworkAssignment> = emptyList(), val skipped: List<SelfHomeworkSkippedDto> = emptyList())
+
+/** POST /api/me/homework → the new self-set assignments (none + `skipped` when it was already on). */
+suspend fun Api.addSelfHomework(body: SelfHomeworkBody): SelfHomeworkDto = post("/api/me/homework", body)
+
 /** PUT /api/decks/:id/settings — "Add to my daily review" (caps back to DEFAULT_DECK_SETTINGS, 3 + 6). */
 @Serializable
 data class DeckCapsBody(val new_cards_per_day: Int, val secondary_cards_per_day: Int)

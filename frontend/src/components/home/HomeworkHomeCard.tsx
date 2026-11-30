@@ -8,6 +8,7 @@ import {
   isLessonRow,
   isSkipped,
   readerSizeLabel,
+  SELF_HOMEWORK_LABEL,
   WORD_UNIT,
   type HomeHomeworkRow,
   type HomeLesson,
@@ -75,6 +76,7 @@ function useHomeLessons(): { lessons: HomeLesson[]; sizes: Record<string, string
       if (spec) runBars[run.lesson_id] = savedRunBar(run, run.lesson_id, spec, stepOptions(skipHandwriting));
     }
     const tutorOf = new Map<string, string | null>();
+    // (Self-set homework has no tutor_name: it never makes his own lesson look "from" a tutor.)
     for (const a of assignments) if (a.kind === 'lesson' && a.tutor_name) tutorOf.set(a.target_id, a.tutor_name);
     const sizes: Record<string, string> = {};
     const lessons = rows.map((row) => {
@@ -128,7 +130,7 @@ export function HomeworkRowSlim({ row, onMenu }: { row: HomeHomeworkRow; onMenu?
         to={row.route}
         className="hw-slim"
         data-testid="home-hw-row"
-        aria-label={`${row.title}, ${row.progress}${row.size ? `, ${row.size}` : ''}${row.due ? `, ${row.due}` : ''}`}
+        aria-label={`${row.title}, ${row.progress}${row.self ? `, ${SELF_HOMEWORK_LABEL.toLowerCase()}` : ''}${row.size ? `, ${row.size}` : ''}${row.due ? `, ${row.due}` : ''}`}
         {...(onMenu ? press.handlers : {})}
         onClick={(e) => { if (onMenu && press.suppressTap()) e.preventDefault(); }}
       >
@@ -138,7 +140,13 @@ export function HomeworkRowSlim({ row, onMenu }: { row: HomeHomeworkRow; onMenu?
             <span className="hw-slim-title" lang="zh">{row.title}</span>
             {row.progress && <span className="hw-slim-progress">{row.progress}</span>}
           </span>
-          {row.size && <span className="hw-slim-size" data-testid="hw-size">{row.size}</span>}
+          {(row.self || row.size) && (
+            <span className="hw-slim-meta">
+              {row.self && <span className="hw-slim-self" data-testid="hw-self">{SELF_HOMEWORK_LABEL}</span>}
+              {row.self && row.size && ' · '}
+              {row.size && <span className="hw-slim-size" data-testid="hw-size">{row.size}</span>}
+            </span>
+          )}
           {row.bar && <RetryProgressBar bar={row.bar} unit={unit} className="hw-slim-retry-bar" testId="hw-row-bar" />}
         </span>
         {row.due && <span className={`hw-slim-due hw-slim-due-${row.tone}`} data-testid="hw-due">{row.due}</span>}

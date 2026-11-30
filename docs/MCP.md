@@ -105,7 +105,8 @@ https://chinese-learning-mcp.jeromeswannack.workers.dev/callback
 | `check_deck_for_errors` | Word check of a whole deck (yours, or a student's copy with `relationship_id` + `shared_deck_id`): waits for the run, returns proposals (current → proposed + reason) and the cost; changes nothing |
 | `scan_content_pinyin` | Scan the user's lessons (+ copies they assigned), library lessons and readers for impossible pinyin (扶梯 fúqī → fútī): a readable dry-run report by default; `dry_run: false` corrects it in place (ids, history, schedule kept) — only when the user asked (`tools/pinyin-scan.ts`) |
 | `apply_note_fixes` | Apply ONLY the fixes the user approved: `job_id` + `proposal_ids` (+ `also_source`), or `fixes: [{ note_id, issue_id }]` from a create tool's `check_warnings` |
-| `create_custom_lesson` | Author a custom mini lesson (sections of exercises) for the user's next study session |
+| `create_custom_lesson` | Author a custom mini lesson (sections of exercises) in the user's own account (Mini Lessons page); `as_homework: true` (+ `due_date`, default today) also puts it on their Home homework card |
+| `add_to_my_homework` | `{ lesson_ids?, reader_ids?, deck_ids?, due_date?, mode? }` — the user's OWN lessons / readers / decks on their own homework (Home's card, "Set by you"; `POST /api/me/homework`, `tools/self-homework.ts`, docs/HOMEWORK.md §3f). Not a send tool: sends nothing to anyone |
 | `list_custom_lessons` | List custom mini lessons (pending and completed) |
 | `get_custom_lesson` | Get one lesson with its full spec (fetch before editing) |
 | `update_custom_lesson` | Replace a lesson's content in place (same id — completion history + revisit schedule kept) |

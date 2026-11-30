@@ -14,16 +14,16 @@ const card = (id: string, type: string, queue: number, due: number | null = null
 });
 
 describe('otherCardTypeRows', () => {
-  it('Jerome’s case: on the read card, English → 汉字 new, Listen → 汉字 in review', () => {
+  it('Jerome’s case: on the 汉字 card, English → 中文 new, Audio → 中文 in review', () => {
     const rows = otherCardTypeRows([
       card('a', 'audio_to_hanzi', 2, CUTOFF + 11 * DAY + 5 * H),
       card('h', 'hanzi_to_meaning', 2, NOW - H),
       card('m', 'meaning_to_hanzi', 0),
     ], 'h', CUTOFF);
     expect(rows.map(r => [r.label, r.status, r.action])).toEqual([
-      ['Read → meaning', 'this card', null],
-      ['English → 汉字', 'new', 'add'],
-      ['Listen → 汉字', 'in review, due in 12 days', 'early'],
+      ['汉字 → meaning', 'this card', null],
+      ['English → 中文', 'new', 'add'],
+      ['Audio → 中文', 'in review, due in 12 days', 'early'],
     ]);
     expect(defaultOtherCardPicks(rows)).toEqual(['m']);
   });
@@ -60,8 +60,8 @@ describe('copy', () => {
   it('button, toast, analytics token, menu visibility', () => {
     expect(otherCardsButtonLabel(0)).toBe('Nothing ticked');
     expect(otherCardsButtonLabel(2)).toBe('⚡ Add 2 to today');
-    expect(otherCardsAddedMessage(['English → 汉字'])).toBe('⚡ English → 汉字 comes up in a few cards');
-    expect(otherCardsAddedMessage(['English → 汉字', 'Listen → 汉字'])).toBe('⚡ English → 汉字 and Listen → 汉字 come up in a few cards');
+    expect(otherCardsAddedMessage(['English → 中文'])).toBe('⚡ English → 中文 comes up in a few cards');
+    expect(otherCardsAddedMessage(['English → 中文', 'Audio → 中文'])).toBe('⚡ English → 中文 and Audio → 中文 come up in a few cards');
     expect(otherCardTypesProp(['audio_to_hanzi', 'meaning_to_hanzi'])).toBe('meaning_to_hanzi/audio_to_hanzi');
     expect(hasOtherCardTypes([{ id: 'h' }], 'h')).toBe(false);
     expect(hasOtherCardTypes([{ id: 'h' }, { id: 'm' }], 'h')).toBe(true);

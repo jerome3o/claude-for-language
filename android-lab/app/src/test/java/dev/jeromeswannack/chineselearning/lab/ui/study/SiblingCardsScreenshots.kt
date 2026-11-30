@@ -42,7 +42,7 @@ class SiblingCardsScreenshots : LabScreenshotTest() {
     private fun card(id: String, type: String, queue: Int, due: Long?, stability: Double = 0.0, lapses: Int = 0) =
         SiblingStatus.Card(id, type, queue, due, stability, lapses)
 
-    /** On the read card of 银行: 写 Write not started, 听 Listen known. */
+    /** On the 汉字 card of 银行: EN English not started, 🔊 Audio known. */
     private val notStartedAndKnown = SiblingsUi(
         SiblingStatus.tiles(
             listOf(
@@ -54,7 +54,7 @@ class SiblingCardsScreenshots : LabScreenshotTest() {
         ),
     )
 
-    /** Other states: 写 Write in review (12 d), 听 Listen snoozed. */
+    /** Other states: EN English in review (12 d), 🔊 Audio snoozed. */
     private val reviewAndSnoozed = SiblingsUi(
         SiblingStatus.tiles(
             listOf(
@@ -123,7 +123,7 @@ class SiblingCardsScreenshots : LabScreenshotTest() {
     @Test fun menuOtherStates() = shoot("sibling-cards-03-menu-review-snoozed", dark = true) { more(reviewAndSnoozed) }
     @Test fun sheetNotStarted() = shoot("sibling-cards-04-sheet", dark = true) { sheet(notStartedAndKnown.tiles[0]) }
     @Test fun sheetAdded() = shoot("sibling-cards-05-added", dark = true) {
-        sheet(notStartedAndKnown.tiles[0], SiblingSheetUi("m", done = SiblingStatus.bumpedMessage("English → 汉字", true)))
+        sheet(notStartedAndKnown.tiles[0], SiblingSheetUi("m", done = SiblingStatus.bumpedMessage("English → 中文", true)))
     }
     @Test fun sheetKnown() = shoot("sibling-cards-06-sheet-known", dark = true) { sheet(notStartedAndKnown.tiles[1]) }
     @Test fun menuNoListening() = shoot("sibling-cards-07-no-listening", dark = true) { more(noListening) }
@@ -163,7 +163,7 @@ class SiblingCardsScreenshots : LabScreenshotTest() {
     fun aMissingCardTypeIsADisabledTile() {
         compose.setContent { dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme { more(noListening) } }
         compose.onNodeWithTag("sibling-tile-audio_to_hanzi").assertIsNotEnabled()
-        compose.onNodeWithText("No listening card (no audio)").assertExists()
+        compose.onNodeWithText("No audio for this word").assertExists()
         compose.onNodeWithText("Due today").assertExists()
     }
 }

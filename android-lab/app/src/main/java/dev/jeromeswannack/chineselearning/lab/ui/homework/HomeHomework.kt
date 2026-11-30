@@ -195,7 +195,17 @@ internal fun SlimRow(row: HomeHomeworkRow, onMenu: (() -> Unit)? = null, onClick
                 Spacer(Modifier.width(8.dp))
                 if (row.progress.isNotEmpty()) Text(row.progress, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
             }
-            if (row.size.isNotEmpty()) Text(row.size, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.testTag("hw-size"))
+            // Self-set homework (docs/HOMEWORK.md "Self-set homework"): "Set by you" before the size, muted.
+            if (row.self || row.size.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (row.self) Text(
+                        dev.jeromeswannack.chineselearning.lab.core.Homework.SELF_HOMEWORK_LABEL + if (row.size.isNotEmpty()) " ·" else "",
+                        style = MaterialTheme.typography.bodySmall, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = Lab.colors.muted,
+                        modifier = Modifier.testTag("hw-self"),
+                    )
+                    if (row.size.isNotEmpty()) Text(row.size, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.testTag("hw-size"))
+                }
+            }
             row.bar?.let { bar ->
                 dev.jeromeswannack.chineselearning.lab.ui.kit.RetryProgressBar(
                     bar, Modifier.fillMaxWidth().testTag("hw-row-bar"),

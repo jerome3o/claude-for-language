@@ -133,10 +133,10 @@ character record's word list, else the learner's own card, else what the tapped 
 Jerome (Nov 2026): "If I've already got a card, in this lookup view, from anywhere really, I'd love three little
 buttons that show me where I'm at with each variation of the card, like the answer card ⋯ menu." Under "📚 You have
 this in <deck>" (Word view) and the Character view's "📚 You have 性 as a card…" line, ONE compact row of the study
-card ⋯ menu's tiles (`shared/decks/sibling-status.ts`, the same rule and words — never forked): **读 Read · 写 Write ·
-听 Listen**, each with its status (Not started · New · in today's queue · Learning · Due today · Review · next in 12d ·
+card ⋯ menu's tiles (`shared/decks/sibling-status.ts`, the same rule and words — never forked): **字 汉字 · EN English ·
+🔊 Audio**, each with its status (Not started · New · in today's queue · Learning · Due today · Review · next in 12d ·
 Known · next in 3mo · Suspended · Snoozed until … · Leech · missed 9×) and the 3-step strength bar; a dashed tile for a
-type the word lacks ("No listening card (no audio)"). Here EVERY card of the note shows (`siblingTiles(cards, '', …)` —
+type the word lacks ("No audio for this word"). Here EVERY card of the note shows (`siblingTiles(cards, '', …)` —
 no card is on screen), for the note the banner points at (its Open card →); "in today" = the cards the ⚡ pocket holds
 for that note (`bumpedCardsForNote`). Computed on the device from the replayed card state + holds, so it works offline.
 
@@ -358,7 +358,7 @@ touched, the character lists' only cut.
 → Open card / ⚡, else "+ Add 性 as a card" (web `components/explorer/CardTieIn.tsx`, shared with the Word view's footer;
 Lab `ui/explorer/OwnCardBlock.kt`) — and the Word view's character chips carry 📚 / ✓. **Word tag sheets** ("Word tags on the
 answer side") render their Chinese through ExplorableText by word (device segmenter): a tap opens the explorer (source
-`word_tag`), the sheet returns when it closes (`ExplorerOpenOptions.onClosed`). **Card variants** (docs/LANGUAGE_EXPLORER.md "Card variants"): under "📚 You have this" (both views) the study card ⋯ menu's tiles for EVERY card of the word — 读 Read · 写 Write · 听 Listen, status + strength from `shared/decks/sibling-status.ts` (`siblingTiles(cards, '', …)`, the ⚡ pocket's cards as in today), offline; a tap → ⚡ Study it today = a card-level bump of that type (source `explorer`) / Unsuspend / Wake now (web `components/explorer/CardVariants.tsx` in `CardTieIn`, Lab `ui/explorer/CardVariants.kt`; `explorer.card_variant_open` / `_action`). **🎯 Quick drill** on both views (`shared/explorer/drill.ts` `buildDrill`: meaning / listen / tone / reverse / write, seeded so the Lab port is parity-tested) — practice only, never review events. Analytics `explorer.open / push / more / add_card / bump / write / drill_start / drill_finish`.
+`word_tag`), the sheet returns when it closes (`ExplorerOpenOptions.onClosed`). **Card variants** (docs/LANGUAGE_EXPLORER.md "Card variants"): under "📚 You have this" (both views) the study card ⋯ menu's tiles for EVERY card of the word — 字 汉字 · EN English · 🔊 Audio, status + strength from `shared/decks/sibling-status.ts` (`siblingTiles(cards, '', …)`, the ⚡ pocket's cards as in today), offline; a tap → ⚡ Study it today = a card-level bump of that type (source `explorer`) / Unsuspend / Wake now (web `components/explorer/CardVariants.tsx` in `CardTieIn`, Lab `ui/explorer/CardVariants.kt`; `explorer.card_variant_open` / `_action`). **🎯 Quick drill** on both views (`shared/explorer/drill.ts` `buildDrill`: meaning / listen / tone / reverse / write, seeded so the Lab port is parity-tested) — practice only, never review events. Analytics `explorer.open / push / more / add_card / bump / write / drill_start / drill_finish`.
 
 ### Character sheet (tap a character on the card back; docs/STUDY_SESSION.md "Character sheet")
 Card-INDEPENDENT dictionary data — readings, meaning, radical / components, strokes, frequency rank and

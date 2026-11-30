@@ -87,7 +87,10 @@ class HomeworkRowMenuParityTest {
             val o = c.jsonObject
             val kind = o["kind"]!!.str!!
             val tutor = o["tutor"]!!.str
-            val actions = HomeworkRowActions.actions(kind, o["assignment_id"]!!.str, o["lesson_id"]!!.str, o["has_handwriting"]!!.jsonPrimitive.boolean, o["skip_handwriting"]!!.jsonPrimitive.boolean)
+            val actions = HomeworkRowActions.actions(
+                kind, o["assignment_id"]!!.str, o["lesson_id"]!!.str, o["has_handwriting"]!!.jsonPrimitive.boolean, o["skip_handwriting"]!!.jsonPrimitive.boolean,
+                o["can_add_to_homework"]!!.jsonPrimitive.boolean,
+            )
             val where = "menu[$i]"
             assertEquals(strings(o["actions"]), actions, "$where actions")
             assertEquals(strings(o["labels"]), actions.map { HomeworkRowActions.label(it, kind) }, "$where labels")
@@ -98,7 +101,18 @@ class HomeworkRowMenuParityTest {
         }
         for (k in f["rowKinds"]!!.jsonArray) {
             val o = k.jsonObject
-            assertEquals(o["kind"]!!.str, HomeworkRowActions.homeRowKind(o["key"]!!.str!!), "rowKind ${o["key"]}")
+            assertEquals(o["kind"]!!.str, HomeworkRowActions.homeRowKind(o["key"]!!.str!!, o["self"]!!.jsonPrimitive.boolean), "rowKind ${o["key"]} ${o["self"]}")
+        }
+        // Self-set homework: the due-date picker and the toast (shared/homework/self.ts).
+        for (d in f["selfDue"]!!.jsonArray) {
+            val o = d.jsonObject
+            val today = o["today"]!!.str!!
+            val choices = SelfHomework.dueChoices(today)
+            assertEquals(o["choices"]!!.jsonArray.map { val c = it.jsonObject; Triple(c["key"]!!.str, c["label"]!!.str, c["date"]!!.str) }, choices.map { Triple(it.key, it.label, it.date) }, "choices $today")
+            for (t in o["toasts"]!!.jsonArray) {
+                val to = t.jsonObject
+                assertEquals(to["text"]!!.str, SelfHomework.addedToast(to["due"]!!.str, today), "toast $today ${to["due"]}")
+            }
         }
     }
 }

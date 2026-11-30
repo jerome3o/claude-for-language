@@ -26,6 +26,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.Js
+import dev.jeromeswannack.chineselearning.lab.core.OtherCardTypes
+import dev.jeromeswannack.chineselearning.lab.core.SiblingStatus
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
@@ -83,8 +85,13 @@ object TutorPageFormat {
     fun daysAgo(n: Int, today: LocalDate = LocalDate.now()): String = today.minusDays(n.toLong()).toString()
 
     val RATING_LABELS = listOf("Forgot", "Hard", "Good", "Easy")
-    val CARD_TYPE_SHORT = mapOf("hanzi_to_meaning" to "读 Read", "meaning_to_hanzi" to "写 Write", "audio_to_hanzi" to "听 Listen")
-    val CARD_TYPE_LONG = mapOf("hanzi_to_meaning" to "Hanzi → meaning (spoken)", "meaning_to_hanzi" to "Meaning → hanzi (typed)", "audio_to_hanzi" to "Audio → hanzi (typed)")
+    private val CARD_TYPES = listOf("hanzi_to_meaning", "meaning_to_hanzi", "audio_to_hanzi")
+
+    /** A card type by its PROMPT: 字 汉字 · EN English · 🔊 Audio (core SiblingStatus, as the web's tutor-shared.tsx). */
+    val CARD_TYPE_SHORT: Map<String, String> = CARD_TYPES.associateWith { SiblingStatus.typeMeta(it).let { (symbol, name) -> "$symbol $name" } }
+
+    /** The longer form: 汉字 → meaning · English → 中文 · Audio → 中文 (core OtherCardTypes). */
+    val CARD_TYPE_LONG: Map<String, String> = CARD_TYPES.associateWith { OtherCardTypes.shortLabel(it) }
 
     private val ANSWER_PUNCT = Regex("[\\s。，！？、；：,.!?;:'\"“”‘’…—·\\-()（）]")
     private fun normalize(s: String) = s.replace(ANSWER_PUNCT, "").lowercase()

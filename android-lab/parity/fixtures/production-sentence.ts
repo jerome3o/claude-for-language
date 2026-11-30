@@ -8,7 +8,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkSpokenAnswer, type AnswerVerdict } from '../../../shared/cards/answer';
 import {
-  PRODUCTION_EXAMPLE_LABEL, PRODUCTION_EXAMPLES_MAX, PRODUCTION_EXAMPLE_MAX_CHARS, PRODUCTION_SENTENCE_CHOSEN, PRODUCTION_SENTENCE_PROMPT,
+  PRODUCTION_EXAMPLE_LABEL, PRODUCTION_EXAMPLES_MAX, PRODUCTION_EXAMPLES_TARGET, PRODUCTION_EXAMPLE_MAX_CHARS, PRODUCTION_TOPUP_REASON, productionTopUpWant, PRODUCTION_SENTENCE_CHOSEN, PRODUCTION_SENTENCE_PROMPT,
   isProductionSentenceAttempt, productionExamples, productionSentenceApplies, productionSentenceFixTask, productionSentenceOutcome,
   productionSentenceRequest, type ProductionSentenceRow,
 } from '../../../shared/study/productionSentence';
@@ -44,6 +44,18 @@ for (const cardType of ['meaning_to_hanzi', 'hanzi_to_meaning', 'audio_to_hanzi'
   }
 }
 
+// "Enough to choose from": the same inputs, plus rows still waiting for their English, each count of rows.
+const topUps = [] as unknown[];
+const WAITING: ProductionSentenceRow[] = [
+  { key: 'w-card', hanzi: '我去银行取钱。', translation: null, fromCard: true },
+  { key: 'w1', hanzi: '银行几点关门？', translation: '   ' },
+];
+for (const cardType of ['meaning_to_hanzi', 'audio_to_hanzi']) for (const w of WORDS) for (const hiddenKeys of HIDDEN) {
+  for (const rows of [ROWS, ROWS.slice(3), ROWS.slice(8), ROWS.slice(11), [], WAITING, [...WAITING, ...ROWS.slice(1, 3)], [...WAITING, ...ROWS.slice(8)]]) {
+    topUps.push({ cardType, ...w, rows, hiddenKeys, want: productionTopUpWant({ cardType, word: w.word, alternatives: w.alternatives, rows, hiddenKeys }) });
+  }
+}
+
 const NOTES: Array<{ hanzi: string; pinyin: string }> = [
   { hanzi: '银行', pinyin: 'yínháng' }, { hanzi: '请假', pinyin: 'qǐngjià' }, { hanzi: '由', pinyin: 'yóu' }, { hanzi: '一会儿', pinyin: 'yíhuìr' },
   { hanzi: '我去银行。', pinyin: 'Wǒ qù yínháng.' },
@@ -74,6 +86,6 @@ for (const word of ['银行', ' 请假 ']) for (const english of ['bank', '  ', 
 const applies = ['meaning_to_hanzi', 'hanzi_to_meaning'].flatMap((cardType) => ['银行', '请假了吗', '我想去银行取钱', '我去银行。', 'ABC', ''].map((hanzi) => ({ cardType, hanzi, applies: productionSentenceApplies(cardType, hanzi) })));
 
 writeFileSync(join(OUT, 'production-sentence.json'), JSON.stringify({
-  labels: { prompt: PRODUCTION_SENTENCE_PROMPT, chosen: PRODUCTION_SENTENCE_CHOSEN, example: PRODUCTION_EXAMPLE_LABEL, max: PRODUCTION_EXAMPLES_MAX, maxChars: PRODUCTION_EXAMPLE_MAX_CHARS },
-  examples, attempts, requests, applies,
+  labels: { prompt: PRODUCTION_SENTENCE_PROMPT, chosen: PRODUCTION_SENTENCE_CHOSEN, example: PRODUCTION_EXAMPLE_LABEL, max: PRODUCTION_EXAMPLES_MAX, maxChars: PRODUCTION_EXAMPLE_MAX_CHARS, target: PRODUCTION_EXAMPLES_TARGET, reason: PRODUCTION_TOPUP_REASON },
+  examples, topUps, attempts, requests, applies,
 }));

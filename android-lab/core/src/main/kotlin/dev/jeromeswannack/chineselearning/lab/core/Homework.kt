@@ -98,6 +98,15 @@ data class TitleParts(val base: String, val part: String?)
 object Homework {
     private val DATE_RE = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
+    /** Port of SELF_RELATIONSHIP_ID: self-set homework (docs/HOMEWORK.md "Self-set homework") has this relationship id, tutor = him. */
+    const val SELF_RELATIONSHIP_ID = "self"
+
+    /** Port of SELF_HOMEWORK_LABEL. */
+    const val SELF_HOMEWORK_LABEL = "Set by you"
+
+    /** Port of isSelfAssignment: homework the learner set himself (no tutor). */
+    fun isSelfAssignment(a: HomeworkAssignment): Boolean = a.relationship_id == SELF_RELATIONSHIP_ID
+
     fun hasOneOff(mode: String) = mode == "one_off" || mode == "both"
     fun hasFsrs(mode: String) = mode == "fsrs" || mode == "both"
 
@@ -267,7 +276,8 @@ object Homework {
         val done = items.filter { it.done }.sortedWith { x, y ->
             (y.assignment.completed_at ?: y.assignment.updated_at).compareTo(x.assignment.completed_at ?: x.assignment.updated_at)
         }
-        val skipped = items.filter { !it.done && it.skipped }.sortedWith { x, y ->
+        // Self-set homework he removed (a skip) is in no list: there is no tutor to show it to.
+        val skipped = items.filter { !it.done && it.skipped && !isSelfAssignment(it.assignment) }.sortedWith { x, y ->
             (y.skippedAt ?: "").compareTo(x.skippedAt ?: "").takeIf { it != 0 } ?: x.assignment.id.compareTo(y.assignment.id)
         }
         return Sorted(todo, done, skipped)
@@ -294,7 +304,8 @@ object Homework {
         val detail = if (part != null) "${part.replaceFirst(Regex("^d"), "D")} · $progress" else progress
         return detail +
             (if (a.mode == "both" && !item.done && !item.skipped) " · then long-term review" else "") +
-            (if (showTutor && !a.tutor_name.isNullOrEmpty()) " · from ${a.tutor_name}" else "")
+            (if (showTutor && !a.tutor_name.isNullOrEmpty()) " · from ${a.tutor_name}" else "") +
+            (if (showTutor && isSelfAssignment(a)) " · set by you" else "")
     }
 
     /** Port of homeworkPassTargets: lessons / readers with a pass (one_off / both, not cancelled) — on top of the daily new-lesson place. */

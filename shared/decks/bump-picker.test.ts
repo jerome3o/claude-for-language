@@ -26,7 +26,7 @@ describe('bumpPickerRows — 哪有哪有 on the homework pass', () => {
   it('lists English → 中文 first, says what each trains, ticks what a tap would bump (the listening card)', () => {
     const rows = bumpPickerRows({ cards: THREE, inToday: null, tapTypes: ['audio_to_hanzi'], ctx });
     expect(rows.map(r => r.card_type)).toEqual([...BUMP_PICKER_ORDER]);
-    expect(rows.map(r => r.title)).toEqual(['English → 中文', 'Listen → 中文', '中文 → meaning']);
+    expect(rows.map(r => r.title)).toEqual(['English → 中文', 'Audio → 中文', '汉字 → meaning']);
     expect(rows[0].trains).toBe('Say it — production');
     expect(rows.map(r => r.state)).toEqual(['Not started', 'Not started', 'Not started']);
     expect(rows.map(r => r.checked)).toEqual([false, true, false]);
@@ -50,7 +50,7 @@ describe('bumpPickerRows — 哪有哪有 on the homework pass', () => {
     });
     expect(rows.map(r => [r.card_type, r.state, r.disabled, r.checked])).toEqual([
       ['meaning_to_hanzi', 'Due today', false, true],
-      ['audio_to_hanzi', 'No listening card (no audio)', true, false],
+      ['audio_to_hanzi', 'No audio for this word', true, false],
       ['hanzi_to_meaning', 'Suspended', true, false],
     ]);
   });
@@ -91,7 +91,7 @@ describe('the ⚡ button once on', () => {
   it('names what is in today', () => {
     expect(bumpedTypesLabel(['audio_to_hanzi'])).toBe('⚡ Listening card today ✓');
     expect(bumpedTypesLabel(['meaning_to_hanzi'])).toBe('⚡ English → 中文 today ✓');
-    expect(bumpedTypesLabel(['hanzi_to_meaning'])).toBe('⚡ 中文 → meaning today ✓');
+    expect(bumpedTypesLabel(['hanzi_to_meaning'])).toBe('⚡ 汉字 → meaning today ✓');
     expect(bumpedTypesLabel(['meaning_to_hanzi', 'audio_to_hanzi'])).toBe('⚡ 2 cards today ✓');
     expect(bumpedTypesLabel(null)).toBe('⚡ Today ✓');
   });

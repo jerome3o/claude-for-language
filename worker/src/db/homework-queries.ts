@@ -4,7 +4,7 @@
  * by services/homework.ts through the usual share / assign paths.
  */
 
-import type { HomeworkAssignment, HomeworkDetails, HomeworkEvent, HomeworkMode, HomeworkStatus } from '@shared/homework';
+import { SELF_RELATIONSHIP_ID, type HomeworkAssignment, type HomeworkDetails, type HomeworkEvent, type HomeworkMode, type HomeworkStatus } from '@shared/homework';
 
 interface AssignmentRow extends Omit<HomeworkAssignment, 'item_ids' | 'details'> {
   item_ids: string | null;
@@ -51,9 +51,12 @@ export interface NewAssignment {
   part_count: number;
   /** Link homework: the link snapshot. */
   details?: HomeworkDetails | null;
+  /** Never e-mail it ("<tutor> sent you homework"): self-set homework is stored as already told. */
+  notified?: boolean;
 }
 
-const SELECT = `SELECT a.*, u.name AS tutor_name FROM assignments a LEFT JOIN users u ON u.id = a.tutor_id`;
+// Self-set homework (relationship_id = 'self', tutor_id = the learner) has no tutor: tutor_name stays null.
+const SELECT = `SELECT a.*, CASE WHEN a.relationship_id = '${SELF_RELATIONSHIP_ID}' THEN NULL ELSE u.name END AS tutor_name FROM assignments a LEFT JOIN users u ON u.id = a.tutor_id`;
 
 export async function insertAssignments(db: D1Database, rows: NewAssignment[]): Promise<HomeworkAssignment[]> {
   if (rows.length === 0) return [];
@@ -63,8 +66,8 @@ export async function insertAssignments(db: D1Database, rows: NewAssignment[]): 
     ids.push(id);
     return db
       .prepare(
-        `INSERT INTO assignments (id, relationship_id, tutor_id, student_id, batch_id, kind, target_id, source_id, title, mode, due_date, item_ids, item_count, part_index, part_count, details)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO assignments (id, relationship_id, tutor_id, student_id, batch_id, kind, target_id, source_id, title, mode, due_date, item_ids, item_count, part_index, part_count, details, notified_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN datetime('now') ELSE NULL END)`
       )
       .bind(
         id,
@@ -82,7 +85,8 @@ export async function insertAssignments(db: D1Database, rows: NewAssignment[]): 
         r.item_count,
         r.part_index,
         r.part_count,
-        r.details ? JSON.stringify(r.details) : null
+        r.details ? JSON.stringify(r.details) : null,
+        r.notified ? 1 : 0
       );
   });
   await db.batch(stmts);
@@ -123,9 +127,21 @@ export async function listBatchAssignments(db: D1Database, batchId: string): Pro
   return r.results.map(parseRow);
 }
 
-/** Active assignments of the student (for the load gauge). */
+/** Active assignments of the student (for the TUTOR's load gauge — never the homework he set himself). */
 export async function listActiveForStudent(db: D1Database, studentId: string): Promise<HomeworkAssignment[]> {
-  const r = await db.prepare(`${SELECT} WHERE a.student_id = ? AND a.status = 'active' ORDER BY a.due_date`).bind(studentId).all<AssignmentRow>();
+  const r = await db
+    .prepare(`${SELECT} WHERE a.student_id = ? AND a.status = 'active' AND a.relationship_id != '${SELF_RELATIONSHIP_ID}' ORDER BY a.due_date`)
+    .bind(studentId)
+    .all<AssignmentRow>();
+  return r.results.map(parseRow);
+}
+
+/** The learner's active self-set homework on one target (deck / lesson / reader), newest first. */
+export async function listActiveSelfAssignments(db: D1Database, userId: string, kind: string, targetId: string): Promise<HomeworkAssignment[]> {
+  const r = await db
+    .prepare(`${SELECT} WHERE a.student_id = ? AND a.relationship_id = '${SELF_RELATIONSHIP_ID}' AND a.kind = ? AND a.target_id = ? AND a.status = 'active' ORDER BY a.created_at DESC`)
+    .bind(userId, kind, targetId)
+    .all<AssignmentRow>();
   return r.results.map(parseRow);
 }
 

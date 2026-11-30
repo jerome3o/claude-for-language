@@ -177,7 +177,7 @@ export async function enqueueSentenceTopUp(
   noteId: string,
   count: number,
   round = false,
-  reason?: 'fresh' | 'few' | 'known',
+  reason?: 'fresh' | 'few' | 'known' | 'production',
   /** 'simple': the job writes short, easy, one-clause sentences ("Listen in context" short of simple ones). */
   want?: 'simple'
 ): Promise<boolean> {

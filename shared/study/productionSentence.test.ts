@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkSpokenAnswer } from '../cards/answer';
 import {
-  PRODUCTION_EXAMPLES_MAX, isProductionSentenceAttempt, productionExamples, productionSentenceApplies, productionSentenceFixTask,
+  PRODUCTION_EXAMPLES_MAX, PRODUCTION_EXAMPLES_TARGET, isProductionSentenceAttempt, productionTopUpWant, productionExamples, productionSentenceApplies, productionSentenceFixTask,
   productionSentenceOutcome, productionSentenceRequest, type ProductionSentenceRow,
 } from './productionSentence';
 
@@ -13,12 +13,18 @@ const ROWS: ProductionSentenceRow[] = [
 ];
 
 describe('productionExamples', () => {
-  it('offers the card sentence first, then the set in order, at most two', () => {
+  it('offers the card sentence first, then the set in order', () => {
     const out = productionExamples({ cardType: 'meaning_to_hanzi', word: '银行', rows: ROWS });
-    expect(out.map((e) => e.key)).toEqual(['n-card', 's1']);
-    expect(out).toHaveLength(PRODUCTION_EXAMPLES_MAX);
+    expect(out.map((e) => e.key)).toEqual(['n-card', 's1', 's2']);
     expect(out[0]).toEqual({ key: 'n-card', english: 'I’m going to the bank to get money.', hanzi: '我去银行取钱。', pinyin: null, fromCard: true });
     expect(out[1].pinyin).toBe('Wǒmen qù yínháng ba.');
+  });
+
+  it('at most five (about four to choose from — Jerome, Nov 2026)', () => {
+    expect(PRODUCTION_EXAMPLES_MAX).toBe(5);
+    const rows: ProductionSentenceRow[] = ['我去银行。', '银行关门了。', '银行在哪儿？', '我在银行工作。', '银行几点开门？', '这家银行很大。', '我想开一个银行账户。']
+      .map((hanzi, i) => ({ key: `r${i}`, hanzi, translation: `English ${i}` }));
+    expect(productionExamples({ cardType: 'meaning_to_hanzi', word: '银行', rows }).map((e) => e.key)).toEqual(['r0', 'r1', 'r2', 'r3', 'r4']);
   });
 
   it('only for a meaning → hanzi card of a word', () => {
@@ -42,9 +48,9 @@ describe('productionExamples', () => {
       { key: 'i', hanzi: '我在银行上班。', translation: 'I work at a bank.' },
     ];
     // a no English · b no word · c hidden · d contrived · e too long · f offered (c, with the same Chinese, is hidden) ·
-    // g the word itself · h offered (its English is c's, but c is hidden) · i past the limit of two.
-    expect(productionExamples({ cardType: 'meaning_to_hanzi', word: '银行', rows, hiddenKeys: ['c'] }).map((e) => e.key)).toEqual(['f', 'h']);
-    expect(productionExamples({ cardType: 'meaning_to_hanzi', word: '银行', rows: rows.filter((r) => r.key !== 'f'), hiddenKeys: ['c'] }).map((e) => e.key)).toEqual(['h', 'i']);
+    // g the word itself · h offered (its English is c's, but c is hidden) · i offered.
+    expect(productionExamples({ cardType: 'meaning_to_hanzi', word: '银行', rows, hiddenKeys: ['c'] }).map((e) => e.key)).toEqual(['f', 'h', 'i']);
+    expect(productionExamples({ cardType: 'meaning_to_hanzi', word: '银行', rows, hiddenKeys: [] }).map((e) => e.key)).toEqual(['c', 'i']);
   });
 
   it('the same English or the same Chinese is offered once', () => {
@@ -61,6 +67,38 @@ describe('productionExamples', () => {
     const rows = [{ key: 'a', hanzi: '我们一起走吧。', translation: 'Let’s go together.' }];
     expect(productionExamples({ cardType: 'meaning_to_hanzi', word: '一块儿', rows })).toEqual([]);
     expect(productionExamples({ cardType: 'meaning_to_hanzi', word: '一块儿', alternatives: ['一起'], rows }).map((e) => e.key)).toEqual(['a']);
+  });
+});
+
+describe('productionTopUpWant', () => {
+  const row = (i: number, extra: Partial<ProductionSentenceRow> = {}): ProductionSentenceRow => ({ key: `r${i}`, hanzi: `我们${'一二三四五六七八九'[i]}点去银行。`, translation: `At ${i} we go to the bank.`, ...extra });
+  const want = (rows: ProductionSentenceRow[], hiddenKeys: string[] = [], cardType = 'meaning_to_hanzi') =>
+    productionTopUpWant({ cardType, word: '银行', rows, hiddenKeys });
+
+  it('fewer than four usable examples ask for more, enough to fill the list', () => {
+    expect(PRODUCTION_EXAMPLES_TARGET).toBe(4);
+    expect(want([])).toEqual({ reason: 'production', count: 7 });
+    expect(want([row(0)])).toEqual({ reason: 'production', count: 6 });
+    expect(want([row(0), row(1), row(2)])).toEqual({ reason: 'production', count: 4 });
+    expect(want([row(0), row(1), row(2), row(3)])).toBeNull();
+    expect(want([row(0), row(1), row(2), row(3), row(4), row(5)])).toBeNull();
+  });
+
+  it('counts what the question would offer: hidden, contrived, no-word rows don\'t count', () => {
+    const four = [row(0), row(1), row(2), row(3)];
+    expect(want(four, ['r1'])).toEqual({ reason: 'production', count: 4 });
+    expect(want([...four.slice(0, 3), row(3, { focus: 'contrast' })])).toEqual({ reason: 'production', count: 4 });
+    expect(want([...four.slice(0, 3), row(3, { hanzi: '他很行。' })])).toEqual({ reason: 'production', count: 4 });
+  });
+
+  it('a row whose English is still to come counts (the card fetches it)', () => {
+    expect(want([row(0, { translation: null, fromCard: true }), row(1), row(2), row(3)])).toBeNull();
+    expect(want([row(0, { translation: '  ' }), row(1), row(2), row(3)])).toBeNull();
+  });
+
+  it('only for a meaning → hanzi card of a word', () => {
+    expect(want([], [], 'audio_to_hanzi')).toBeNull();
+    expect(productionTopUpWant({ cardType: 'meaning_to_hanzi', word: '我想去银行取钱。', rows: [] })).toBeNull();
   });
 });
 

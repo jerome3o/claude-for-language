@@ -791,3 +791,12 @@
   background: #f1f0ee;
   color: #57534e;
 }
+
+/* A self-set homework row (docs/HOMEWORK.md "Self-set homework"): "Set by you · 9 exercises · ~6 min". */
+.hw-slim-meta {
+  font-size: 0.75rem;
+  color: var(--color-text-light);
+}
+.hw-slim-self {
+  font-style: italic;
+}

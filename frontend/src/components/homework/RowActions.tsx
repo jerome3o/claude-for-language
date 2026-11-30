@@ -7,11 +7,18 @@
  *  - Stop revising — done for good (a revision / his own lesson) → a revisit_events retire; Undo = restore.
  *  - Delete lesson → DELETE /api/custom-lessons/:id (confirmed, needs a connection).
  *  - Skip handwriting exercises → the account switch on; Undo turns it off.
+ *  - 📌 Add to my homework (his own lesson on Mini Lessons) → a due-date step (Today · Tomorrow · In 3
+ *    days · In a week · a date), then POST /api/me/homework (docs/HOMEWORK.md "Self-set homework").
+ *  - Remove from my homework (homework he set himself) → a `skip` event, no confirm; Undo.
  *
  * `useRowActions(from)` gives `open(target)` for a row and the element to render (sheet + toast).
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  selfHomeworkAddedToast,
+  selfHomeworkDueChoices,
+  daysBetween,
+  SELF_HOMEWORK_PICKER_TITLE,
   homeworkRowActionConfirm,
   homeworkRowActionIcon,
   homeworkRowActionLabel,
@@ -23,7 +30,8 @@ import {
 } from '@shared/homework';
 import { lessonHasHandwriting } from '@shared/lesson';
 import { db } from '../../db/database';
-import { recordSkip, recordUndoOf } from '../../services/homework';
+import { addSelfHomework, recordSkip, recordUndoOf } from '../../services/homework';
+import { studyToday } from '../../services/studyDay';
 import { markLessonDone } from '../../services/lessonLearn';
 import { deleteLessonOfflineFirst } from '../../services/lessonDeletes';
 import { readSkipHandwriting, saveSkipHandwriting } from '../../services/skipHandwriting';
@@ -42,6 +50,8 @@ export interface RowActionTarget {
   /** The assignment's kind (deck / lesson / reader / link) for analytics; null without one. */
   assignment_kind: string | null;
   lesson_id: string | null;
+  /** His own lesson with no homework open on it: offer "📌 Add to my homework" (the Mini Lessons page). */
+  can_add_to_homework?: boolean;
 }
 
 interface Opened {
@@ -50,6 +60,8 @@ interface Opened {
   confirm: HomeworkRowAction | null;
   busy: boolean;
   error: string | null;
+  /** "📌 Add to my homework": the due date picked in its date step. */
+  due: string;
 }
 
 interface ToastState {
@@ -79,9 +91,10 @@ export function useRowActions(from: RowActionsFrom, onChanged?: (action: Homewor
         lesson_id: target.lesson_id,
         has_handwriting: hasHandwriting,
         skip_handwriting: readSkipHandwriting(),
+        can_add_to_homework: target.can_add_to_homework,
       });
       if (actions.length === 0) return;
-      setOpened({ target, actions, confirm: null, busy: false, error: null });
+      setOpened({ target, actions, confirm: null, busy: false, error: null, due: studyToday() });
     })();
   }, []);
 
@@ -89,7 +102,21 @@ export function useRowActions(from: RowActionsFrom, onChanged?: (action: Homewor
     const { target } = o;
     const props = { action, kind: target.kind, from };
     let undo: (() => Promise<void>) | null = null;
-    if (action === 'skip_homework' && target.assignment_id) {
+    let toastText: string | null = null;
+    if (action === 'add_to_homework' && target.lesson_id) {
+      const today = studyToday();
+      const res = await addSelfHomework('lesson', target.lesson_id, o.due);
+      track('homework.self_set', { action: 'add', kind: 'lesson', due_in: daysBetween(today, o.due), from });
+      toastText = res.already ? 'Already on your homework' : selfHomeworkAddedToast(o.due, today);
+    } else if (action === 'remove_homework' && target.assignment_id) {
+      // No tutor to tell: the same offline-first `skip` event, which hides it from every list.
+      const event = await recordSkip(target.assignment_id);
+      track('homework.self_set', { action: 'remove', kind: target.assignment_kind ?? 'lesson', from });
+      undo = async () => {
+        await recordUndoOf(target.assignment_id!, event.id);
+        track('homework.self_set', { action: 'undo', kind: target.assignment_kind ?? 'lesson', from });
+      };
+    } else if (action === 'skip_homework' && target.assignment_id) {
       const event = await recordSkip(target.assignment_id);
       track('homework.skipped', { kind: target.assignment_kind ?? 'lesson', undo: false });
       undo = async () => {
@@ -114,7 +141,7 @@ export function useRowActions(from: RowActionsFrom, onChanged?: (action: Homewor
     changed.current?.(action);
     setOpened(null);
     setToast({
-      text: homeworkRowActionToast(action, target),
+      text: toastText ?? homeworkRowActionToast(action, target),
       undo: homeworkRowActionUndoable(action) && undo
         ? async () => {
           await undo!();
@@ -127,7 +154,7 @@ export function useRowActions(from: RowActionsFrom, onChanged?: (action: Homewor
 
   const choose = useCallback((action: HomeworkRowAction) => {
     if (!opened || opened.busy) return;
-    if (!opened.confirm && homeworkRowActionConfirm(action, opened.target)) {
+    if (!opened.confirm && (action === 'add_to_homework' || homeworkRowActionConfirm(action, opened.target))) {
       setOpened({ ...opened, confirm: action, error: null });
       return;
     }
@@ -147,6 +174,7 @@ export function useRowActions(from: RowActionsFrom, onChanged?: (action: Homewor
           onChoose={choose}
           onCancel={() => setOpened(opened.confirm ? { ...opened, confirm: null, error: null } : null)}
           onClose={() => setOpened(null)}
+          onDue={(due) => setOpened({ ...opened, due, error: null })}
         />
       )}
       {toast && (
@@ -161,11 +189,12 @@ export function useRowActions(from: RowActionsFrom, onChanged?: (action: Homewor
   return { open, element };
 }
 
-function RowActionsSheet({ opened, onChoose, onCancel, onClose }: {
+function RowActionsSheet({ opened, onChoose, onCancel, onClose, onDue }: {
   opened: Opened;
   onChoose: (a: HomeworkRowAction) => void;
   onCancel: () => void;
   onClose: () => void;
+  onDue: (due: string) => void;
 }) {
   const { target, actions, confirm, busy, error } = opened;
   useEffect(() => {
@@ -179,7 +208,24 @@ function RowActionsSheet({ opened, onChoose, onCancel, onClose }: {
       <div className="row-actions-sheet" role="dialog" aria-modal="true" aria-label={target.title} onClick={(e) => e.stopPropagation()} data-testid="row-actions-sheet">
         <div className="row-actions-grip" aria-hidden="true" />
         <div className="row-actions-title" lang="zh">{target.title}</div>
-        {confirm && confirmText ? (
+        {confirm === 'add_to_homework' ? (
+          <>
+            <DueDateStep due={opened.due} onDue={onDue} />
+            {error && <p className="row-actions-error" role="alert">{error}</p>}
+            <div className="row-actions-confirm-row">
+              <button type="button" className="row-actions-btn row-actions-btn--secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+              <button
+                type="button"
+                className="row-actions-btn row-actions-btn--primary"
+                onClick={() => onChoose(confirm)}
+                disabled={busy || !opened.due}
+                data-testid="row-actions-confirm-go"
+              >
+                {busy ? '…' : `📌 ${homeworkRowActionLabel(confirm, target.kind)}`}
+              </button>
+            </div>
+          </>
+        ) : confirm && confirmText ? (
           <>
             <p className="row-actions-confirm" data-testid="row-actions-confirm">{confirmText}</p>
             {error && <p className="row-actions-error" role="alert">{error}</p>}
@@ -219,6 +265,38 @@ function RowActionsSheet({ opened, onChoose, onCancel, onClose }: {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** "📌 Add to my homework"'s date step: quick choices (Today first) and any other date. */
+function DueDateStep({ due, onDue }: { due: string; onDue: (due: string) => void }) {
+  const today = studyToday();
+  const choices = selfHomeworkDueChoices(today);
+  const custom = !choices.some((c) => c.date === due);
+  return (
+    <div className="row-actions-due" data-testid="self-homework-due">
+      <p className="row-actions-due-title">{SELF_HOMEWORK_PICKER_TITLE}</p>
+      <div className="row-actions-due-chips" role="radiogroup" aria-label="Due date">
+        {choices.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            role="radio"
+            aria-checked={due === c.date}
+            className={`row-actions-due-chip${due === c.date ? ' is-on' : ''}`}
+            onClick={() => onDue(c.date)}
+            data-testid={`self-homework-due-${c.key}`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      <label className={`row-actions-due-date${custom ? ' is-on' : ''}`}>
+        <span>Or pick a date</span>
+        <input type="date" value={due} min={today} onChange={(e) => onDue(e.target.value)} data-testid="self-homework-due-date" />
+      </label>
+      <p className="row-actions-due-note">It goes on Home&rsquo;s homework card, marked &ldquo;Set by you&rdquo;.</p>
     </div>
   );
 }

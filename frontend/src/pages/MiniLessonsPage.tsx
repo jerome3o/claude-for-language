@@ -17,12 +17,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { CustomLessonSpec, LessonExercise, countScoreable, EXERCISE_TYPE_INFO, exercisePrimaryText } from '@shared/lesson';
 import { computeLessonLearnState, isRevisionDue, revisionKeys, type LessonLearnState } from '@shared/study/lessonRevision';
 import { EXERCISE_UNIT, lessonSteps, savedRunBar, type SavedLessonRunCore } from '@shared/study/lessonRun';
-import { hasOneOff, isSkipped, lessonSizeLabel, revisionSizeLabel, type HomeworkRowKind } from '@shared/homework';
+import { hasOneOff, isSelfAssignment, isSkipped, lessonSizeLabel, revisionSizeLabel, type HomeworkRowKind } from '@shared/homework';
 import { getCustomLessons, CustomLessonListItem } from '../api/client';
 import { deleteLessonOfflineFirst, pendingLessonDeletes } from '../services/lessonDeletes';
 import { db, getStudyCutoff, type LocalRevisitEvent } from '../db/database';
 import { ignoredKeys, learnChip, runRecord, stepOptions } from '../services/lessonLearn';
 import { RetryProgressBar } from '../components/homework/RetryProgressBar';
+import { compactDue, dueLabel } from '@shared/homework';
+import { studyToday } from '../services/studyDay';
 import { RowMenuButton, useRowActions, useRowPress, type RowActionTarget } from '../components/homework/RowActions';
 import { useSkipHandwriting } from '../components/settings/SkipHandwritingSetting';
 import { lessonRunsInProgress } from '../services/lessonRuns';
@@ -80,7 +82,7 @@ function exerciseCount(spec: CustomLessonSpec): number {
   return spec.sections.reduce((sum, s) => sum + s.exercises.length, 0);
 }
 
-function LessonCard({ lesson, learn, run, onDelete, deleting, onMenu, skipHandwriting }: {
+function LessonCard({ lesson, learn, run, onDelete, deleting, onMenu, skipHandwriting, onHomework }: {
   lesson: CustomLessonListItem;
   learn: LessonLearnState;
   /** A run in progress on this device. */
@@ -90,6 +92,8 @@ function LessonCard({ lesson, learn, run, onDelete, deleting, onMenu, skipHandwr
   /** The row's long-press / ⋯ menu (To do and Revision coming). */
   onMenu?: () => void;
   skipHandwriting: boolean;
+  /** On his homework (self-set, open): "📌 On your homework · due …". */
+  onHomework?: { due: string | null };
 }) {
   const [expanded, setExpanded] = useState(false);
   const press = useRowPress(() => onMenu?.());
@@ -127,6 +131,11 @@ function LessonCard({ lesson, learn, run, onDelete, deleting, onMenu, skipHandwr
             {' · '}from {lesson.source}
             {' · '}{created.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
           </div>
+          {onHomework && (
+            <div className="mini-lesson-homework" data-testid="mini-lesson-on-homework">
+              📌 On your homework{onHomework.due ? ` · ${compactDue(dueLabel(onHomework.due, studyToday()))}` : ''}
+            </div>
+          )}
         </div>
         <span className={`mini-lesson-status ${chip.cls}`}>{chip.label}</span>
         {onMenu && <span onClick={e => e.stopPropagation()}><RowMenuButton onClick={onMenu} label={lesson.title} /></span>}
@@ -226,8 +235,9 @@ export function MiniLessonsPage() {
     const skippedOf = (a: (typeof active)[number]) => isSkipped(events.filter(e => e.assignment_id === a.id), a.skipped_at);
     const open = active.filter(a => !skippedOf(a));
     const openIds = new Set(open.map(a => a.target_id));
-    // Homework he skipped (and nothing else open on it) leaves To do (docs/HOMEWORK.md §3d).
-    const skipped = new Set(active.filter(a => skippedOf(a) && !openIds.has(a.target_id)).map(a => a.target_id));
+    // Homework he skipped (and nothing else open on it) leaves To do (docs/HOMEWORK.md §3d). Self-set
+    // homework he removed is simply his own lesson again (there is no tutor to see a skip).
+    const skipped = new Set(active.filter(a => skippedOf(a) && !isSelfAssignment(a) && !openIds.has(a.target_id)).map(a => a.target_id));
     return { open, skipped };
   }, []);
   const openAssignments = homework?.open ?? [];
@@ -315,12 +325,17 @@ export function MiniLessonsPage() {
   // coming later, and done for good (everything right first time).
   const cutoff = getStudyCutoff();
   const withLearn = lessons.filter(l => !lockedIds.has(l.id)).map(lesson => ({ lesson, learn: learnFor(lesson, marks, skipHandwriting) }));
-  // What a card's menu acts on (shared/homework/row-actions.ts): the tutor's homework is skipped, his own lessons / revisions done for good or deleted.
+  // What a card's menu acts on (shared/homework/row-actions.ts): the tutor's homework is skipped, his own lessons / revisions done for good or deleted
+  // — or put on his homework ("📌 Add to my homework", docs/HOMEWORK.md "Self-set homework"); homework he set himself is removed.
   const menuTarget = (lesson: CustomLessonListItem, learn: LessonLearnState): RowActionTarget => {
     const a = openAssignments.find(x => x.target_id === lesson.id);
-    const kind: HomeworkRowKind = a ? (hasOneOff(a.mode) ? 'assignment' : 'tutor_lesson') : learn.status === 'revision' ? 'revision' : 'lesson';
-    return { kind, title: lesson.title, tutor_name: a?.tutor_name ?? null, assignment_id: a?.id ?? null, assignment_kind: a ? 'lesson' : null, lesson_id: lesson.id };
+    const kind: HomeworkRowKind = a
+      ? (isSelfAssignment(a) ? 'self_assignment' : hasOneOff(a.mode) ? 'assignment' : 'tutor_lesson')
+      : learn.status === 'revision' ? 'revision' : 'lesson';
+    return { kind, title: lesson.title, tutor_name: a?.tutor_name ?? null, assignment_id: a?.id ?? null, assignment_kind: a ? 'lesson' : null, lesson_id: lesson.id, can_add_to_homework: !a };
   };
+  // On his homework (self-set, open): the card says so.
+  const selfHomeworkDue = new Map(openAssignments.filter(a => isSelfAssignment(a)).map(a => [a.target_id, a.due_date] as const));
   const skippedHomework = withLearn.filter(x => skippedLessonIds.has(x.lesson.id) && x.learn.status === 'new' && !runs.has(x.lesson.id));
   const skippedIds = new Set(skippedHomework.map(x => x.lesson.id));
   const toDo = withLearn.filter(x => !skippedIds.has(x.lesson.id) && (runs.has(x.lesson.id) || x.learn.status === 'new' || isRevisionDue(x.learn, cutoff.ts)))
@@ -339,6 +354,7 @@ export function MiniLessonsPage() {
       deleting={deleteMutation.isPending && deleteMutation.variables?.id === lesson.id}
       onMenu={menu ? () => rowMenu.open(menuTarget(lesson, learn)) : undefined}
       skipHandwriting={skipHandwriting}
+      onHomework={selfHomeworkDue.has(lesson.id) ? { due: selfHomeworkDue.get(lesson.id) ?? null } : undefined}
     />
   );
 

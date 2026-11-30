@@ -75,4 +75,29 @@ describe('sentencePractice', () => {
       vi.useRealTimers();
     }
   });
+
+  it('"Or say a sentence" asks too (reason production): one card, the look-ahead batch, offline at the sync', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-30T10:00:00Z'));
+      const m = await import('./sentencePractice');
+      const topUps = () => calls.filter((c) => c.path === '/sentences/top-up');
+      m.requestMoreSentences('n1', { reason: 'production', count: 6 });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(topUps().at(-1)!.body).toEqual({ note_ids: ['n1'], reason: 'production', counts: { n1: 6 } });
+      // The look-ahead: n1 was just asked for, so only n2 and n3 go, in one post.
+      expect(await m.requestMoreSentencesBatch({ n1: { reason: 'production', count: 6 }, n2: { reason: 'production', count: 7 }, n3: { reason: 'production', count: 4 } })).toBe(2);
+      expect(topUps().at(-1)!.body).toEqual({ note_ids: ['n2', 'n3'], reason: 'production', counts: { n2: 7, n3: 4 } });
+      expect(await m.requestMoreSentencesBatch({ n2: { reason: 'production', count: 7 } })).toBe(0);
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      expect(await m.requestMoreSentencesBatch({ n5: { reason: 'production', count: 5 } })).toBe(0);
+      m.requestMoreSentences('n4', { reason: 'production', count: 5 });
+      online.mockReturnValue(true);
+      await m.syncSentencePractice();
+      expect(topUps().at(-1)!.body).toEqual({ note_ids: ['n4'], reason: 'production', counts: { n4: 5 } });
+      online.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
