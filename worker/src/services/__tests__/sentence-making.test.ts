@@ -192,6 +192,55 @@ describe('sentence making fix', () => {
   });
 });
 
+// Jerome's take (docs/INSTANT_FEEDBACK.md "Transcription slips"): 煸 biān said, 编 biān written by the recogniser.
+const BIAN = { words: ['煸'], task: 'Use 煸 (to stir-fry until dry) in a sentence of your own.', sentence: '先你需要编饭', input: 'spoken' as const };
+
+describe('transcription slips', () => {
+  it('the check reads the restored sentence, its pinyin and the slip rule; the word with its pinyin', async () => {
+    const { client, calls } = fakeClient([{ grade: 'needs_work', headline: 'Word order', issues: [{ kind: 'grammar', text: '先 goes after the subject' }], critique: 'x', corrected: { hanzi: '你需要先煸饭' }, uses_all_words: true }]);
+    const out = await checkMadeSentence(null, BIAN, { apiKey: 'k', client });
+    const turn = calls[0].messages[0].content as string;
+    expect(turn).toContain('Target words: 煸 (biān)');
+    expect(turn).toContain(': 先你需要煸饭');
+    expect(turn).not.toContain('编');
+    expect(turn).toContain('Its pinyin (with tones, from the app): Xiān nǐ xūyào biān fàn');
+    expect(calls[0].system).toMatch(/transcription error, the recogniser's, not the learner's/);
+    // A real correction (word order) stands.
+    expect(out.feedback.grade).toBe('needs_work');
+  });
+
+  it('a "correction" that only swaps a same-sounding character is no issue: right, no issues', async () => {
+    const { client } = fakeClient([{ grade: 'needs_work', headline: 'Changed 再 to 在', issues: [{ kind: 'word', quote: '再', text: '在 = at' }], critique: 'x', corrected: { hanzi: '我在家吃饭' }, uses_all_words: true }]);
+    const out = await checkMadeSentence(null, { words: ['吃饭'], sentence: '我再家吃饭', input: 'spoken' }, { apiKey: 'k', client });
+    expect(out.feedback).toMatchObject({ grade: 'right', verdict: 'correct', issues: [], uses_all_words: true, fixable: false });
+    expect(out.feedback.corrected?.hanzi).toBe('我再家吃饭');
+    // Typed: 再 / 在 is HIS mistake.
+    const typed = fakeClient([{ grade: 'needs_work', headline: 'Changed 再 to 在', issues: [{ kind: 'word', quote: '再', text: '在 = at' }], critique: 'x', corrected: { hanzi: '我在家吃饭' }, uses_all_words: true }]);
+    const t = await checkMadeSentence(null, { words: ['吃饭'], sentence: '我再家吃饭', input: 'typed' }, { apiKey: 'k', client: typed.client });
+    expect(t.feedback.grade).toBe('needs_work');
+  });
+
+  it('a fix that only swaps same-sounding characters goes back with why; the next one stands; pinyin never holds hanzi', async () => {
+    const { client, calls } = fakeClient([
+      { hanzi: '我在家吃饭', english: 'x', why: 'Changed 再 to 在' },
+      { hanzi: '我在家里吃饭', english: 'y', pinyin: 'wǒ zài jiālǐ chī饭' },
+    ], 'fix_sentence');
+    const { fix } = await fixMadeSentence(null, { words: ['吃饭'], sentence: '我再家吃饭', input: 'spoken' }, { apiKey: 'k', client }, 'x');
+    expect(fix.hanzi).toBe('我在家里吃饭');
+    expect(fix.pinyin).not.toMatch(/\p{Script=Han}/u);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].messages[2].content[0].content).toMatch(/sound exactly the same/);
+    expect(SENTENCE_FIX_SYSTEM).toMatch(/NOT a fix either/);
+  });
+
+  it('the fix is asked of the restored sentence (煸 put back)', async () => {
+    const { client, calls } = fakeClient([{ hanzi: '你需要先煸饭', english: 'You need to stir-fry the rice first.' }], 'fix_sentence');
+    const { fix } = await fixMadeSentence(null, BIAN, { apiKey: 'k', client }, 'it does not quite make sense');
+    expect(calls[0].messages[0].content).toContain(': 先你需要煸饭');
+    expect(fix.pinyin).toBe('Nǐ xūyào xiān biān fàn');
+  });
+});
+
 describe('the E2E stand-in', () => {
   const deps = { apiKey: 'e2e', client: fakeSentenceMakingClient() };
   it('从…的角度 (a problem of meaning): no fix without the problem — with it, the fix', async () => {

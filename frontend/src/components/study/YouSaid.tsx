@@ -23,7 +23,7 @@
 import { SIGNED_OUT_TRANSCRIPTION } from '@shared/auth/session';
 import { useMemo, type ReactNode } from 'react';
 import { spokenPinyinLine } from '../../utils/autoPinyin';
-import type { AnswerVerdict } from '@shared/cards/answer';
+import { restoredHint, type AnswerVerdict, type RestoredSwap } from '@shared/cards/answer';
 import { spokenResult, spokenResultLabel } from '@shared/cards/spoken-result';
 import { READ_TAKE_CHECKING, READ_TAKE_CHIP } from '@shared/study/readTakeCheck';
 import { INSTANT_USED_IN_SENTENCE, SENTENCE_TONE_ICON, sentenceToneChip, sentenceWordPill, type SentenceTone } from '@shared/instant-feedback';
@@ -94,6 +94,11 @@ export interface YouSaidProps {
   sentenceTone?: SentenceTone | null;
   /** The sentence is one of the note's examples ("Matches the example"). */
   sentenceExample?: boolean;
+  /**
+   * Transcription slips (shared/cards/answer.ts `restoreTargetWord`): `hanzi` has the card's word put back where the
+   * recogniser wrote characters that sound exactly like it — that word gets a dotted underline and "heard as 编".
+   */
+  restored?: RestoredSwap | null;
 }
 
 /** A sentence tone → the box's colour class (`.you-said--<x>`; `neutral` = the default grey). */
@@ -116,6 +121,20 @@ export function SentenceToneChip({ tone, example, testId = 'you-said-verdict' }:
 /** The word's own ✓ inside a sentence box: a small green pill ("✓ 方面"). */
 export function SentenceWordPill({ word }: { word: string }) {
   return <span className="you-said-word" data-testid="you-said-word" lang="zh-CN">{sentenceWordPill(word)}</span>;
+}
+
+/** `hanzi` with the restored word marked (a dotted underline; its title says what was heard). */
+function RestoredHanzi({ hanzi, swap }: { hanzi: string; swap: RestoredSwap }) {
+  const chars = Array.from(hanzi);
+  const end = swap.at + Array.from(swap.word).length;
+  if (chars.slice(swap.at, end).join('') !== swap.word) return <>{hanzi}</>;
+  return (
+    <>
+      {chars.slice(0, swap.at).join('')}
+      <span className="you-said-restored" title={restoredHint(swap)} data-testid="you-said-restored">{swap.word}</span>
+      {chars.slice(end).join('')}
+    </>
+  );
 }
 
 /** The pinyin line under the hanzi: no space before punctuation ("zhōng guó 。" → "zhōng guó。"). Lab: `tidyYouSaidPinyin`. */
@@ -195,7 +214,7 @@ function RoundButton({ icon, label, onClick, testId }: { icon: string; label: st
   );
 }
 
-export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = false, onCoach, onPlay, checking = false, claude = null, expected, celebrate, sentence = false, footer, sentenceTone = null, sentenceExample = false }: YouSaidProps) {
+export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = false, onCoach, onPlay, checking = false, claude = null, expected, celebrate, sentence = false, footer, sentenceTone = null, sentenceExample = false, restored = null }: YouSaidProps) {
   const device: YouSaidState = isMatch ? 'match' : containsExpected ? (sentence ? 'sentence' : 'contains') : tonesOff ? 'close' : 'miss';
   const state: YouSaidState = claude ? claude.state : device;
   const diff = expected && hanzi && (state === 'close' || state === 'miss') ? answerDiff(hanzi, expected) : null;
@@ -252,8 +271,13 @@ export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = f
         </>
       ) : (
         <>
-          <div className="you-said-hanzi" lang="zh-CN" data-testid="you-said-hanzi">{hanzi || '…'}</div>
+          <div className="you-said-hanzi" lang="zh-CN" data-testid="you-said-hanzi">{restored && hanzi ? <RestoredHanzi hanzi={hanzi} swap={restored} /> : (hanzi || '…')}</div>
           {pinyin && <div className="you-said-pinyin" data-testid="you-said-pinyin">{tidyPinyin(pinyin)}</div>}
+          {restored && hanzi && (
+            <div className="you-said-restored-hint" data-testid="you-said-restored-hint">
+              <span lang="zh-CN">{restored.word}</span> — {restoredHint(restored)}
+            </div>
+          )}
           {claude && claude.reason && (
             <div className="you-said-reason" data-testid="you-said-reason"><span lang="zh-CN">{claude.reason}</span></div>
           )}

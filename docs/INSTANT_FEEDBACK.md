@@ -81,7 +81,7 @@ Web `YouSaid` / `YouSaidRow` (`sentenceTone`), Lab `YouSaidBox` / `SpokenResultR
 | Piece | Where | What |
 |---|---|---|
 | Client | `worker/src/services/jev/client.ts` | `askJev(state, questions, deps)`: ONE batched request to `POST https://api.typesafe.ai/v1/systemone` (model `jev-latest`, bearer `TYPESAFE_AI_KEY`), 1.5 s hard timeout per attempt, one retry on 429 / 5xx / a network error within 2.5 s, **never throws** (null = the surface behaves as before). Nothing is logged but the status. |
-| Rubric | `worker/src/services/jev/rubric.ts` | The experiment's five questions — meaning (choice yes / partly / no), understandable (score 1–4), natural (score 1–4), errors (score serious / minor / none), better way (noul) — with a context per surface. The old yes/no "target words used right" question was dropped (it said yes to nearly everything); for `sentence_making` it is back as ONE question per target word with three options — correct / misused / missing (`targetWordQuestion`, experiment part 3) — read into `signals.target` (the worst word). `readJevSignals`: scores rounded to the nearest level. |
+| Rubric | `worker/src/services/jev/rubric.ts` | The experiment's five questions (+ the "transcription slip" question on a spoken answer, "Transcription slips" below) — meaning (choice yes / partly / no), understandable (score 1–4), natural (score 1–4), errors (score serious / minor / none), better way (noul) — with a context per surface. The old yes/no "target words used right" question was dropped (it said yes to nearly everything); for `sentence_making` it is back as ONE question per target word with three options — correct / misused / missing (`targetWordQuestion`, experiment part 3) — read into `signals.target` (the worst word). `readJevSignals`: scores rounded to the nearest level. |
 | Route + view | `shared/instant-feedback/instant.ts` (Lab `core/…/InstantFeedback.kt`, parity-tested by `parity/fixtures/instant-feedback.ts`) | `instantRoute(signals)` → `clean` / `flagged` (+ flags, most important first) / `unsure`; `instantView(result, { claudeChecking, allowFinal })` → chips, whether to offer ✨ Say it better / the Coach, whether the ✓ is final; `instantFixProblem` (what Claude's fix is told); `isSentenceAttempt`, the read card's task line. |
 | Service | `worker/src/services/instant-feedback.ts` | Validates the request (`pickInstantInput`), builds the STATE (the same user turn Claude's check of that surface sees), caches the signals for everyone in `lesson_answer_checks` (`instant:` + surface + context + answer without punctuation; `exercise_type` `instant:<surface>`, verdict = route; `INSTANT_FEEDBACK_VERSION`). E2E_TEST_MODE → `fakeInstantSignals` FIRST. |
 | Endpoint | `worker/src/routes/instant-feedback.ts` | `POST /api/instant-feedback { surface, answer, input?, words?, task?, prompt_en?, model_answer?, model_pinyin?, exercise_type?, focus?, hints? }` → 200 `{ result: { route, flags, signals } \| null, cached, ms, reason? }` (null: no key = `unavailable`, Jev failed / timed out = `failed`); 400 `problems`. Cost guard group **`ai`**. |
@@ -143,6 +143,53 @@ and get immediate feedback — could I have said it better? is there a more idio
   Tests: `shared/instant-feedback/instant.test.ts`, `worker/src/services/__tests__/instant-feedback.test.ts`,
   `InstantFeedbackLine.test.tsx`, E2E `e2e/tests/read-card-sentence.spec.ts`, Lab `InstantFeedbackParityTest`,
   `InstantFeedbackScreenshots`.
+
+### Transcription slips (Nov 2026)
+
+Jerome said 煸 biān ("to stir-fry until dry") in a sentence; the recogniser wrote **先你需要编饭** — 编 is biān too, the
+same syllable and tone. The You-said box rightly said "✓ Used in a sentence" (that check is by sound), but the instant
+read flagged "≈ Doesn't quite make sense" + "≈ Hard to follow", and "A better way to say it" said "Changed 编 (braid) to
+煸 (stir-fry)" — feedback on a mistake he never made. Its pinyin also read "xiān nǐ xūyào煸fàn". Jerome: "prompt it to
+not care that much about transcription errors if the tones were correct … make sure the feedback I get is relevant."
+
+1. **The word is put back first** (`restoreTargetWord`, shared/cards/answer.ts; Lab `AnswerKey.restoreTargetWord`,
+   parity-tested by `parity/fixtures/restore-word.ts`): when a spoken transcript doesn't hold the card's word (or an
+   accepted alternative) as written, the FIRST stretch of Chinese characters whose toned syllables sound like it — the
+   by-sound rule of `checkSpokenAnswer` (automatic pinyin + 一 / 不, tones compared, a neutral syllable of the word
+   matching any tone, the note's own pinyin accepted) — becomes the word. Another tone is never restored (that may be
+   his slip). The apps do it on the read card (web `StudyPage`, Lab `CardStage.TranscriptionLine`) and send the restored
+   text; the worker does it again for every spoken surface (`restoreSpokenWords`, `services/transcript-slips.ts`: the
+   target words, or a translate answer's one-word focus — idempotent, covers older apps): `pickInstantInput` /
+   `instantFeedback`, the sentence check and the fix (`checkedSentenceInput`). Typed answers are never touched.
+   "You said" shows the restored sentence, the word dotted-underlined (Lab: underlined) and "煸 — heard as 编" under the
+   pinyin (`restoredHint`).
+2. **Every grader is told it reads speech recognition.** Jev's `SPOKEN_RULE` (every spoken surface: read_sentence, oral,
+   spoken translate / Sentence round, sentence_making when spoken) and the shared `SENTENCE_TRANSCRIPT_RULES` (Claude's
+   sentence check, the Coach's spoken check, ✨ the fix, a pill's reason) now say: it is an automatic speech-recognition
+   transcript; a character that sounds exactly like a more plausible one (same syllable AND tone) is a transcription
+   error — judge the plausible reading, never mention, "correct" or penalise the swap, never list it as a change. The
+   state / user turn carries the transcript's pinyin ("Its pinyin (with tones, from the app): Xiān nǐ xūyào biān fàn",
+   `transcriptPinyinLine`) and the target word with its pinyin ("Target word: 煸 (biān)"); the task line already gives
+   its meaning. The fix's system prompt adds: swapping a same-sounding character is NOT a fix.
+3. **Jev's slip question** (spoken answers only, one more question in the same request, `slipQuestion` in
+   `services/jev/rubric.ts`): "Given the context and the transcript with its pinyin, is it likely that the recogniser
+   wrote a wrong character that sounds exactly the same as what the learner said?" P ≥ `SLIP_P` (0.6) softens the flags a
+   same-sounding character alone raises — meaning no → partly, understandable ≤ 2 → 3, a serious error → minor
+   (`withSlip`); how natural it is stays. Stored with the cached read (`slip`). Costs ~one more question's input tokens.
+4. **Safety net** (`differsOnlyBySound`, shared/cards/answer.ts, tested): a SPOKEN sentence whose check's `corrected`
+   differs from it only by same-sound characters is right — no issues, no "better way" (`soundOnlyIsRight`,
+   services/sentence-making.ts); a fix that only swaps same-sound characters is refused and asked again with why
+   (`SentenceFixRejected('sound')`), never shown.
+5. **Pinyin never holds hanzi** (`pinyinWithoutHanzi`, shared/pinyin/noHanzi.ts; Lab `PinyinLine.withoutHanzi`,
+   parity-tested): the fix's pinyin is the app's (`appPinyinFull` — a character pinyin-pro doesn't know takes
+   CC-CEDICT's reading from `CHAR_DICT`, else is left out), never the model's when it holds a character; the worker's
+   `appPinyin` / `speechPinyin` and the device lines (web `devicePinyinLine`, Lab `devicePinyinLine`) drop any character
+   left in the line.
+6. **Caches**: `INSTANT_FEEDBACK_VERSION` 3, `SENTENCE_CHECK_VERSION` / `SENTENCE_FIX_VERSION` 4 (Lab `SentenceCheck`).
+
+Tests: `shared/cards/restore-word.test.ts`, `worker/src/services/__tests__/transcript-slips.test.ts`,
+`instant-feedback.test.ts`, `sentence-making.test.ts` ("transcription slips"), Lab `RestoreWordParityTest`, E2E
+`read-card-sentence.spec.ts` (银航 → 银行). Screenshots `docs/pr-screenshots/transcription-tolerant-feedback/`.
 
 ### English → 汉字 cards: say a sentence (`read_sentence` / `translate`)
 

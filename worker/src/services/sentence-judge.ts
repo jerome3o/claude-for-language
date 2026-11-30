@@ -14,6 +14,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { pillsPromptBlock, PILLS_TOOL_PROPERTY, type InstantResult } from '@shared/instant-feedback';
 import { SENTENCE_TRANSCRIPT_RULES } from '@shared/lesson/sentenceCheck';
 import { structuredCall } from './structured-call';
+import { transcriptPinyinLine, wordWithPinyin } from './transcript-slips';
 import { SONNET_MODEL } from './models';
 
 /** How every check of a made sentence reads a spoken / dictated one (shared/lesson/sentenceCheck.ts SENTENCE_TRANSCRIPT_RULES). */
@@ -105,10 +106,13 @@ export interface SentenceJudgeInput {
 
 export function sentenceJudgeUserTurn(j: SentenceJudgeInput): string {
   const spoken = j.input === 'spoken' || j.input === 'edited';
+  // Spoken: the words with their pinyin and the transcript's pinyin, so a same-sounding character reads as the
+  // recogniser's (transcription slips, services/transcript-slips.ts).
   const lines = [
-    j.words?.length ? `Target words: ${j.words.join('、')}` : null,
+    j.words?.length ? `Target words: ${j.words.map((w) => (spoken ? wordWithPinyin(w) : w)).join('、')}` : null,
     j.task ? `Task: ${j.task}` : null,
-    `The learner's sentence${spoken ? ' (SPOKEN — speech-recognition transcript, punctuation removed)' : ''}: ${j.sentence.trim()}`,
+    `The learner's sentence${spoken ? ' (SPOKEN — automatic speech-recognition transcript, punctuation removed)' : ''}: ${j.sentence.trim()}`,
+    transcriptPinyinLine(j.sentence.trim(), j.input) || null,
   ];
   const pills = pillsPromptBlock(j.instant ?? null, { review: true });
   if (pills) lines.push('', pills);

@@ -166,3 +166,19 @@ test('a sentence that makes no sense: ✓ 银行 but the box ✗ red, "Sentence 
   await expect(page.getByTestId('instant-say-better')).toBeVisible();
   await shot(page, 'read-sentence-07-unclear');
 });
+
+test('a transcription slip: the card word put back (银航 → 银行), marked "heard as", read as said — no flag', async ({ page, request }) => {
+  // Jerome, Nov 2026: he said 煸 biān, the recogniser wrote 编 (the same syllable and tone) and the feedback "corrected"
+  // a mistake he never made (docs/INSTANT_FEEDBACK.md "Transcription slips").
+  test.setTimeout(120_000);
+  const { record, instant } = await setUp(page, request, '我去银航取钱。');
+  await sayIt(page, record);
+  await expect(page.getByTestId('you-said')).toHaveAttribute('data-state', 'sentence', { timeout: 15000 });
+  await expect(page.getByTestId('you-said-hanzi')).toHaveText('我去银行取钱');
+  await expect(page.getByTestId('you-said-restored')).toHaveText('银行');
+  await expect(page.getByTestId('you-said-restored-hint')).toHaveText('银行 — heard as 银航');
+  await expect(page.getByTestId('instant-feedback')).toHaveAttribute('data-route', 'clean', { timeout: 15000 });
+  expect(instant).toHaveLength(1);
+  expect(instant[0]).toMatchObject({ surface: 'read_sentence', answer: '我去银行取钱', words: ['银行'] });
+  await shot(page, 'read-sentence-06-transcription-slip');
+});

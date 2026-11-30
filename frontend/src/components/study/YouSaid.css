@@ -82,6 +82,18 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
+/* Transcription slips: the card's word put back where the recogniser wrote a same-sounding character. */
+.you-said-restored {
+  text-decoration: underline dotted;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+  text-decoration-color: var(--color-text-light);
+}
+.you-said-restored-hint {
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+}
 .you-said-pinyin {
   font-size: 0.875rem;
   line-height: 1.35;

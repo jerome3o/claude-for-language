@@ -9,6 +9,7 @@ import { applyYiBuToneChanges } from '@shared/pinyin/toneChange';
 import type { DevicePinyin } from '@shared/pinyin/wordSyllables';
 import { wordsPinyinRaw } from '@shared/lesson/answerCheck';
 import { normalizeNumbersToHanzi } from '@shared/text/numberHanzi';
+import { pinyinWithoutHanzi } from '@shared/pinyin/noHanzi';
 // A cycle (the segmenter's runs take their pinyin from `autoPinyin`), safe: both are only called at run time.
 import { segmentNow } from '../services/chineseSegmenter';
 
@@ -33,7 +34,8 @@ export function tidyPinyin(s: string): string {
  * Pinyin of a whole sentence, made on the device (chat messages, a card sentence written without any, "You said"): the
  * card standard's spaces between WORDS, not syllables ("zhège chéngshì hěn fánhuá") — the device segmenter's words
  * through the shared `wordsPinyinRaw` (the same line the server's `appPinyin` makes) once the word lists are loaded
- * (they load as study / chat open); one syllable at a time until then. Lab: `devicePinyinLine` in ui/study/Sentences.kt.
+ * (they load as study / chat open); one syllable at a time until then. Never a Chinese character in the line
+ * (`pinyinWithoutHanzi`). Lab: `devicePinyinLine` in ui/study/Sentences.kt.
  */
 export function devicePinyinLine(text: string): string {
   let line = '';
@@ -43,9 +45,10 @@ export function devicePinyinLine(text: string): string {
   } catch {
     // The syllable line below.
   }
-  if (line) return line;
+  // Never hanzi in a pinyin line (shared/pinyin/noHanzi.ts): a character pinyin-pro doesn't know is left out.
+  if (line) return pinyinWithoutHanzi(line);
   try {
-    return tidyPinyin(autoPinyin(text, { nonZh: 'consecutive' }));
+    return pinyinWithoutHanzi(tidyPinyin(autoPinyin(text, { nonZh: 'consecutive' })));
   } catch {
     return '';
   }
