@@ -33,8 +33,11 @@ describe('coachCheckingLine (Full mode, while Claude checks)', () => {
     expect(l && l.kind === 'flagged' ? l.chips.map((c) => c.id) : []).toEqual(['hard_to_follow', 'something_off']);
     expect(l && l.kind === 'flagged' ? l.note : '').toBe('Claude is checking…');
   });
-  it('unsure / no read / Claude done → nothing', () => {
-    expect(coachCheckingLine(quietUnsure)).toBeNull();
+  it('a quiet unsure read (fully clear, no error) also looks natural', () => {
+    expect(coachCheckingLine(quietUnsure)?.kind).toBe('clean');
+  });
+  it('unsure with a slip / no read / Claude done → nothing', () => {
+    expect(coachCheckingLine(minor)).toBeNull();
     expect(coachCheckingLine(null)).toBeNull();
     expect(coachCheckingLine(garbled, { claudeDone: true })).toBeNull();
     expect(coachCheckingLine(clean, { claudeDone: true })).toBeNull();

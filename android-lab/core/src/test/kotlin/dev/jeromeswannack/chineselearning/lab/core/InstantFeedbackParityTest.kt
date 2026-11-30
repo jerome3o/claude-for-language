@@ -57,12 +57,18 @@ class InstantFeedbackParityTest {
             assertResult(o["result"]!!, result, o["signals"].toString())
             seen += result.route
             assertEquals(o["problem"]!!.str, InstantFeedback.fixProblem(result), o.toString())
+            assertEquals(o["quiet"]!!.jsonPrimitive.boolean, InstantFeedback.isQuiet(result), o.toString())
+            for (t in o["tones"]!!.jsonArray) {
+                val to = t.jsonObject
+                assertEquals(to["tone"]!!.str, InstantFeedback.sentenceTone(to["exampleMatch"]!!.jsonPrimitive.boolean, result, to["reading"]!!.jsonPrimitive.boolean), to.toString() + o["signals"])
+            }
             for (v in o["views"]!!.jsonArray) {
                 val vo = v.jsonObject
                 val view = InstantFeedback.view(result, vo["claudeChecking"]!!.jsonPrimitive.boolean, vo["allowFinal"]!!.jsonPrimitive.boolean)!!
                 val ev = vo["view"]!!.jsonObject
                 val chips = ev["chips"]!!.jsonArray.map { c -> c.jsonObject.let { InstantFeedback.Chip(it["id"]!!.str!!, it["label"]!!.str!!, it["tone"]!!.str!!) } }
                 assertEquals(chips, view.chips, vo.toString())
+                assertEquals(ev["quiet"]!!.jsonPrimitive.boolean, view.quiet, vo.toString())
                 assertEquals(ev["improve"]!!.jsonPrimitive.boolean, view.improve, vo.toString())
                 assertEquals(ev["coach"]!!.str, view.coach, vo.toString())
                 assertEquals(ev["final"]!!.jsonPrimitive.boolean, view.final, vo.toString())
@@ -185,8 +191,37 @@ class InstantFeedbackParityTest {
         val labels = f["labels"]!!.jsonObject
         assertEquals(labels["chips"]!!.jsonObject.mapValues { it.value.str }, InstantFeedback.CHIP_LABEL)
         assertEquals(labels["coach"]!!.str, InstantFeedback.COACH_LABEL)
-        assertEquals(labels["coachPill"]!!.str, InstantFeedback.COACH_PILL_LABEL)
         assertEquals(labels["sayBetter"]!!.str, InstantFeedback.SAY_BETTER_LABEL)
         assertEquals(labels["usedInSentence"]!!.str, InstantFeedback.USED_IN_SENTENCE)
+    }
+
+    /** Nov 2026: the sentence's own tone (word ✓, sentence ✓ / ≈ / ✗) and saying one of the note's examples. */
+    @Test
+    fun sentenceTonesAndExampleMatches() {
+        val f = fixture()
+        for (c in f["sentenceTones"]!!.jsonArray) {
+            val o = c.jsonObject
+            val tone = o["tone"]!!.str!!
+            assertEquals(o["chip"]!!.str, InstantFeedback.sentenceToneChip(tone, o["example"]!!.jsonPrimitive.boolean), o.toString())
+            assertEquals(o["icon"]!!.str, InstantFeedback.SENTENCE_TONE_ICON[tone], o.toString())
+        }
+        for (c in f["noToneRead"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["tone"]!!.str, InstantFeedback.sentenceTone(o["exampleMatch"]!!.jsonPrimitive.boolean, null, o["reading"]!!.jsonPrimitive.boolean), o.toString())
+        }
+        for (c in f["wordPills"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["pill"]!!.str, InstantFeedback.sentenceWordPill(o["word"]!!.str!!), o.toString())
+        }
+        val matches = f["exampleMatches"]!!.jsonArray
+        assertTrue(matches.size > 30)
+        var hits = 0
+        for (c in matches) {
+            val o = c.jsonObject
+            val want = o["match"]!!.str
+            if (want != null) hits++
+            assertEquals(want, InstantFeedback.matchedExample(o["take"]!!.str!!, o["examples"]!!.jsonArray.map { it.str }), o.toString())
+        }
+        assertTrue(hits >= 5)
     }
 }

@@ -986,8 +986,10 @@ can be a new mode for Coach." Rules in `shared/coach/quick.ts` + `shared/instant
   in-memory memo means the thread screen's request is the one already in flight.
 - While the check's analysis is pending, its card shows the read under "Checking your sentence…"
   (`CoachInstantLine`, web `components/coach/CoachInstantLine.tsx`, Lab `ui/coach/CoachQuickScreen.kt`):
-  flagged → its chips ("≈ Could be more natural", "≈ Hard to follow" …) + "Claude is checking…"; clean →
-  "✓ Looks natural · Claude is checking…"; unsure / offline / Jev down → nothing extra (`coachCheckingLine`).
+  flagged → its chips ("≈ Could be more natural", "≈ Hard to follow" …) + "Claude is checking…"; nothing wrong (the
+  quiet read: clean, or unsure but fully clear — `isQuietInstant`) → "✓ Looks natural · Claude is checking…"; any other
+  unsure / offline / Jev down → nothing extra (`coachCheckingLine`). Unlike the lessons' chips-while-checking (silent on
+  a quiet read since "Quiet when clear"), the Coach says "Looks natural": Jerome asked for immediate feedback here.
 - **Hand-over**: the line lives INSIDE the pending card, so when Claude's analysis lands the card — and the line — are
   replaced by Claude's result. Claude is the grade of record: no instant chip is ever left beside it (Claude may well
   disagree — the E2E coach answers "Looks good!" to a sentence Jev flagged). The read is never stored as the analysis.

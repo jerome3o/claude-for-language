@@ -26,7 +26,7 @@ import { spokenPinyinLine } from '../../utils/autoPinyin';
 import { restoredHint, type AnswerVerdict, type RestoredSwap } from '@shared/cards/answer';
 import { spokenResult, spokenResultLabel } from '@shared/cards/spoken-result';
 import { READ_TAKE_CHECKING, READ_TAKE_CHIP } from '@shared/study/readTakeCheck';
-import { INSTANT_USED_IN_SENTENCE } from '@shared/instant-feedback';
+import { INSTANT_USED_IN_SENTENCE, SENTENCE_TONE_ICON, sentenceToneChip, sentenceWordPill, type SentenceTone } from '@shared/instant-feedback';
 import { answerDiff, answerDiffLabel, answerDiffLine } from '@shared/cards/answer-diff';
 import { AnswerDiffChars } from './AnswerDiff';
 import { AnswerDiffPinyin } from './AnswerDiffPinyin';
@@ -88,10 +88,39 @@ export interface YouSaidProps {
   /** Rendered at the end of the box (the instant-feedback line of a sentence). */
   footer?: ReactNode;
   /**
+   * A `sentence`'s own verdict (shared/instant-feedback `sentenceTone`): the box takes the SENTENCE's colour (✓ green /
+   * ≈ yellow / ✗ red / … checking / grey unknown) and the word's ✓ becomes a small green pill inside it ("✓ 方面").
+   */
+  sentenceTone?: SentenceTone | null;
+  /** The sentence is one of the note's examples ("Matches the example"). */
+  sentenceExample?: boolean;
+  /**
    * Transcription slips (shared/cards/answer.ts `restoreTargetWord`): `hanzi` has the card's word put back where the
    * recogniser wrote characters that sound exactly like it — that word gets a dotted underline and "heard as 编".
    */
   restored?: RestoredSwap | null;
+}
+
+/** A sentence tone → the box's colour class (`.you-said--<x>`; `neutral` = the default grey). */
+export const SENTENCE_TONE_CLASS: Record<SentenceTone, string> = {
+  right: 'sentence', close: 'contains', wrong: 'miss', checking: 'pending', unknown: 'neutral',
+};
+
+/** The sentence verdict's chip: its icon (or dots while checking, none when unknown) + words. */
+export function SentenceToneChip({ tone, example, testId = 'you-said-verdict' }: { tone: SentenceTone; example: boolean; testId?: string }) {
+  const icon = SENTENCE_TONE_ICON[tone];
+  return (
+    <span className="you-said-verdict" data-testid={testId} data-icon={icon} data-sentence-tone={tone} role={tone === 'checking' ? 'status' : undefined}>
+      {icon === 'checking' && <span className="you-said-dots" aria-hidden="true"><span /><span /><span /></span>}
+      {(icon === 'check' || icon === 'approx' || icon === 'close') && <Icon d={ICON[icon]} />}
+      {sentenceToneChip(tone, example)}
+    </span>
+  );
+}
+
+/** The word's own ✓ inside a sentence box: a small green pill ("✓ 方面"). */
+export function SentenceWordPill({ word }: { word: string }) {
+  return <span className="you-said-word" data-testid="you-said-word" lang="zh-CN">{sentenceWordPill(word)}</span>;
 }
 
 /** `hanzi` with the restored word marked (a dotted underline; its title says what was heard). */
@@ -143,9 +172,10 @@ export const YOU_SAID_VERDICT_ICON: Record<YouSaidState, 'check' | 'approx' | 'c
 };
 
 /** The shell every state shares: optional round buttons in equal side columns, the text centred between. */
-function Shell({ tone, state, left, right, children, testId = 'you-said', moment }: {
+function Shell({ tone, state, left, right, children, testId = 'you-said', moment, sentenceTone }: {
   tone: string;
   state: string;
+  sentenceTone?: string;
   left?: ReactNode;
   right?: ReactNode;
   children: ReactNode;
@@ -159,6 +189,7 @@ function Shell({ tone, state, left, right, children, testId = 'you-said', moment
       className={`transcription-result you-said you-said--${tone}${sides ? ' you-said--sides' : ''}${moment ? ' right-moment-host' : ''}`}
       data-testid={testId}
       data-state={state}
+      data-sentence-tone={sentenceTone}
     >
       {moment}
       {sides && <span className="you-said-side">{left}</span>}
@@ -183,7 +214,7 @@ function RoundButton({ icon, label, onClick, testId }: { icon: string; label: st
   );
 }
 
-export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = false, onCoach, onPlay, checking = false, claude = null, expected, celebrate, sentence = false, footer, restored = null }: YouSaidProps) {
+export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = false, onCoach, onPlay, checking = false, claude = null, expected, celebrate, sentence = false, footer, sentenceTone = null, sentenceExample = false, restored = null }: YouSaidProps) {
   const device: YouSaidState = isMatch ? 'match' : containsExpected ? (sentence ? 'sentence' : 'contains') : tonesOff ? 'close' : 'miss';
   const state: YouSaidState = claude ? claude.state : device;
   const diff = expected && hanzi && (state === 'close' || state === 'miss') ? answerDiff(hanzi, expected) : null;
@@ -194,19 +225,27 @@ export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = f
   // its tip (shared/cards/answer-why.ts).
   const whyCheck = claude ? { headline: claude.reason, tips: claude.tip ? [{ text: claude.tip }] : [] } : null;
   const why = diff ? answerWhy({ diff, check: whyCheck, line: diffLine }) : null;
+  // The word in a sentence: the box is the SENTENCE's colour, the word a green pill inside it.
+  const toned = !waiting && state === 'sentence' && sentenceTone ? sentenceTone : null;
   return (
     <Shell
-      tone={waiting ? 'pending' : state}
+      tone={waiting ? 'pending' : toned ? SENTENCE_TONE_CLASS[toned] : state}
       state={waiting ? 'checking' : state}
+      sentenceTone={toned ?? undefined}
       left={onPlay && <RoundButton icon={ICON.play} label={YOU_SAID_PLAY_LABEL} onClick={onPlay} testId="you-said-play" />}
       right={coach && <RoundButton icon={ICON.edit} label={YOU_SAID_COACH_LABEL} onClick={coach} testId="you-said-coach" />}
-      moment={celebrate && !waiting && (state === 'match' || state === 'sentence')
+      moment={celebrate && !waiting && (state === 'match' || (state === 'sentence' && (!toned || toned === 'right')))
         ? <RightMoment where="typed_answer" celebrated={celebrate.celebrated} feel key={hanzi} />
         : undefined}
     >
       <div className="you-said-head">
         <span className="you-said-label">You said</span>
-        {waiting ? (
+        {toned ? (
+          <>
+            {expected && <SentenceWordPill word={expected} />}
+            <SentenceToneChip tone={toned} example={sentenceExample} />
+          </>
+        ) : waiting ? (
           <span className="you-said-verdict" data-testid="you-said-verdict" data-icon="checking" role="status">
             <span className="you-said-dots" aria-hidden="true"><span /><span /><span /></span>
             {READ_TAKE_CHECKING}
@@ -315,6 +354,9 @@ export interface YouSaidRowProps {
    * answer", his sentence in ink, no ✎ (the instant line under the row carries the Coach).
    */
   sentence?: boolean;
+  /** A `sentence`'s own verdict (`sentenceTone`): the row takes the sentence's colour, the word a green pill. */
+  sentenceTone?: SentenceTone | null;
+  sentenceExample?: boolean;
   testId?: string;
 }
 
@@ -331,11 +373,14 @@ export interface YouSaidRowProps {
  * has its own icon and words; a screen reader hears the whole row as one sentence
  * (`spokenResultLabel`). Lab: `SpokenResultRow` in ui/study/YouSaidBox.kt.
  */
-export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, testId = 'spoken-result' }: YouSaidRowProps) {
+export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, sentenceTone = null, sentenceExample = false, testId = 'spoken-result' }: YouSaidRowProps) {
   const base = spokenResult(transcript, correct, verdict);
+  const asSentence = sentence && base.state === 'contains';
+  // The sentence's own verdict: the row is its colour; the word stands out green (the rest in ink) until it's ✓.
+  const toned = asSentence && sentenceTone ? sentenceTone : null;
   // A sentence with the word: a match in its own words — every character in ink, no ✎ (the instant line has the Coach).
-  const r = sentence && base.state === 'contains'
-    ? { ...base, chip: INSTANT_USED_IN_SENTENCE, icon: 'check' as const, coach: false, chars: base.chars.map((c) => (c.mark === 'plain' && /[\p{L}\p{Nd}]/u.test(c.char) ? { ...c, mark: 'right' as const } : c)) }
+  const r = asSentence
+    ? { ...base, chip: INSTANT_USED_IN_SENTENCE, icon: 'check' as const, coach: false, chars: toned && toned !== 'right' ? base.chars : base.chars.map((c) => (c.mark === 'plain' && /[\p{L}\p{Nd}]/u.test(c.char) ? { ...c, mark: 'right' as const } : c)) }
     : base;
   const stateClass = r !== base ? 'sentence' : r.state;
   // His words' pinyin, joined by word (card standard), from the device — the same line as everywhere (devicePinyinLine).
@@ -348,9 +393,10 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
   const coach = r.coach ? onCoach : undefined;
   return (
     <div
-      className={`spoken-result spoken-result--${stateClass}${compact ? ' spoken-result--compact' : ''}`}
+      className={`spoken-result spoken-result--${stateClass}${toned ? ` spoken-result--tone-${toned}` : ''}${compact ? ' spoken-result--compact' : ''}`}
       data-testid={testId}
       data-state={stateClass}
+      data-sentence-tone={toned ?? undefined}
       data-verdict={verdict}
       data-compact={compact ? (showHanzi ? 'transcript' : 'chip') : undefined}
     >
@@ -359,7 +405,7 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
         ? <RoundButton icon={ICON.play} label={YOU_SAID_PLAY_LABEL} onClick={onPlay} testId="you-said-play" />
         : coach && <span className="spoken-result-side" aria-hidden="true" />}
       <div className="spoken-result-body">
-        <span className="spoken-result-sr" data-testid="spoken-result-label">{r !== base ? `You said ${transcript.trim()}${fullPinyin ? ` (${fullPinyin})` : ''}. ${INSTANT_USED_IN_SENTENCE}.` : spokenResultLabel(r, correct, fullPinyin)}</span>
+        <span className="spoken-result-sr" data-testid="spoken-result-label">{r !== base ? `You said ${transcript.trim()}${fullPinyin ? ` (${fullPinyin})` : ''}. ${toned ? `${sentenceWordPill(correct)} — ${sentenceToneChip(toned, sentenceExample)}` : INSTANT_USED_IN_SENTENCE}.` : spokenResultLabel(r, correct, fullPinyin)}</span>
         <span className="spoken-result-said" aria-hidden="true">
           <span className="spoken-result-label">You said</span>
           {showHanzi && (
@@ -375,10 +421,17 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
             </span>
           )}
         </span>
-        <span className="spoken-result-chip" aria-hidden="true" data-testid="spoken-result-chip" data-icon={r.icon}>
-          <Icon d={ICON[r.icon]} />
-          {r.chip}
-        </span>
+        {toned ? (
+          <span className="spoken-result-tone" aria-hidden="true">
+            <SentenceWordPill word={correct} />
+            <SentenceToneChip tone={toned} example={sentenceExample} testId="spoken-result-chip" />
+          </span>
+        ) : (
+          <span className="spoken-result-chip" aria-hidden="true" data-testid="spoken-result-chip" data-icon={r.icon}>
+            <Icon d={ICON[r.icon]} />
+            {r.chip}
+          </span>
+        )}
       </div>
       {coach
         ? <RoundButton icon={ICON.edit} label={YOU_SAID_COACH_LABEL} onClick={coach} testId="you-said-coach" />

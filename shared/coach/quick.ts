@@ -16,7 +16,7 @@
  * Pure; Lab port core `CoachQuick.kt`, parity-tested (android-lab/parity/fixtures/coach-quick.ts).
  */
 import type { InstantResult, InstantChip } from '../instant-feedback/instant';
-import { INSTANT_CHIP_LABEL, INSTANT_MAX_CHIPS } from '../instant-feedback/instant';
+import { INSTANT_CHIP_LABEL, INSTANT_MAX_CHIPS, isQuietInstant } from '../instant-feedback/instant';
 import { issuePills, type InstantIssueProbs, type IssuePill } from '../instant-feedback/issues';
 
 // ============ The request ============
@@ -54,13 +54,15 @@ export type CoachCheckingLine =
   | { kind: 'flagged'; chips: InstantChip[]; note: string };
 
 /**
- * What the pending ✏️ Check shows from the instant read: clean → "✓ Looks natural · Claude is checking…"; flagged →
- * its chips (the most important first) + "Claude is checking…"; unsure / no read → null (only Claude's own
- * "Checking your sentence…"). Gone once Claude's check is in (`claudeDone`): never a chip beside the grade of record.
+ * What the pending ✏️ Check shows from the instant read: nothing wrong (the quiet read, `isQuietInstant` — clean, or
+ * unsure but fully clear) → "✓ Looks natural · Claude is checking…"; flagged → its chips (the most important first) +
+ * "Claude is checking…"; any other unsure / no read → null (only Claude's own "Checking your sentence…"). Gone once
+ * Claude's check is in (`claudeDone`): never a chip beside the grade of record. (Unlike the lessons' chips-while-checking,
+ * which stay silent on a quiet read, the Coach says it: Jerome asked for immediate feedback on ✏️ Check.)
  */
 export function coachCheckingLine(result: InstantResult | null, opts: { claudeDone?: boolean } = {}): CoachCheckingLine | null {
   if (!result || opts.claudeDone) return null;
-  if (result.route === 'clean') return { kind: 'clean', label: `${COACH_LOOKS_NATURAL} · ${COACH_CLAUDE_CHECKING}` };
+  if (isQuietInstant(result)) return { kind: 'clean', label: `${COACH_LOOKS_NATURAL} · ${COACH_CLAUDE_CHECKING}` };
   if (result.route === 'flagged') {
     return {
       kind: 'flagged',
@@ -86,14 +88,11 @@ export function parseCoachMode(v: unknown): CoachMode {
 }
 
 /**
- * The read says nothing is wrong: route clean, or unsure but fully clear with no error (meaning yes, understandable 4,
- * errors none — the "quiet" read of docs/INSTANT_FEEDBACK.md). That is the finish line of a Quick check chain.
+ * The read says nothing is wrong — the quiet read of docs/INSTANT_FEEDBACK.md (`isQuietInstant`: route clean, or unsure
+ * but fully clear with no error). That is the finish line of a Quick check chain.
  */
 export function quickPassed(result: InstantResult | null): boolean {
-  if (!result || result.route === 'flagged') return false;
-  if (result.route === 'clean') return true;
-  const s = result.signals;
-  return s.meaning === 'yes' && s.understandable === 4 && s.errors === 'none';
+  return isQuietInstant(result);
 }
 
 export type QuickTone = 'good' | 'amber' | 'red';

@@ -60,7 +60,7 @@ class SentenceTopUpsTest {
         assertEquals(mapOf("n2" to SentenceTopUps.Want("few", 5), "n3" to SentenceTopUps.Want("fresh", 3)), topUps.pending())
 
         val posts = ArrayList<SentenceTopUpBody>()
-        val sent = topUps.flush { ids, reason, counts -> posts += SentenceTopUpBody(ids, reason, counts) }
+        val sent = topUps.flush { ids, reason, counts, want -> posts += SentenceTopUpBody(ids, reason, counts, want) }
         assertEquals(listOf("n2", "n3"), sent)
         assertEquals(listOf(SentenceTopUpBody(listOf("n2"), "few", mapOf("n2" to 5)), SentenceTopUpBody(listOf("n3"), "fresh", mapOf("n3" to 3))), posts)
         assertTrue(topUps.pending().isEmpty())
@@ -75,11 +75,28 @@ class SentenceTopUpsTest {
         assertEquals(SentenceTopUps.Decision.SEND, topUps.claim("n1", want, online = true))
         topUps.failed("n1", want)
         assertEquals(mapOf("n1" to want), topUps.pending())
-        assertEquals(emptyList(), topUps.flush { _, _, _ -> error("offline") })
+        assertEquals(emptyList(), topUps.flush { _, _, _, _ -> error("offline") })
         assertEquals(mapOf("n1" to want), topUps.pending())
         now += 30 * minute
-        assertEquals(listOf("n1"), topUps.flush { _, _, _ -> })
+        assertEquals(listOf("n1"), topUps.flush { _, _, _, _ -> })
         assertTrue(topUps.pending().isEmpty())
+    }
+
+    @Test
+    fun aSimpleAskWaitsWithItsWantAndGoesInItsOwnPost() = runBlocking {
+        val simple = SentenceTopUps.Want("fresh", 6, "simple")
+        assertEquals(SentenceTopUps.Decision.QUEUE, topUps.claim("n1", simple, online = false))
+        assertEquals(SentenceTopUps.Decision.QUEUE, topUps.claim("n2", SentenceTopUps.Want("fresh", 4), online = false))
+        assertEquals(mapOf("n1" to simple, "n2" to SentenceTopUps.Want("fresh", 4)), topUps.pending())
+        val posts = ArrayList<SentenceTopUpBody>()
+        assertEquals(listOf("n2", "n1"), topUps.flush { ids, reason, counts, want -> posts += SentenceTopUpBody(ids, reason, counts, want) })
+        assertEquals(
+            listOf(SentenceTopUpBody(listOf("n2"), "fresh", mapOf("n2" to 4)), SentenceTopUpBody(listOf("n1"), "fresh", mapOf("n1" to 6), "simple")),
+            posts,
+        )
+        val api = Api("http://localhost") { null }
+        val body = api.json.encodeToString(SentenceTopUpBody.serializer(), posts[1])
+        assertEquals(Json.parseToJsonElement("""{"note_ids":["n1"],"reason":"fresh","counts":{"n1":6},"want":"simple"}"""), Json.parseToJsonElement(body))
     }
 
     @Test
@@ -89,7 +106,7 @@ class SentenceTopUpsTest {
         assertEquals(SentenceTopUps.Decision.QUEUE, topUps.claim("n4", want, online = false))
         assertEquals(mapOf("n4" to want), topUps.pending())
         val posts = ArrayList<SentenceTopUpBody>()
-        assertEquals(listOf("n4"), topUps.flush { ids, reason, counts -> posts += SentenceTopUpBody(ids, reason, counts) })
+        assertEquals(listOf("n4"), topUps.flush { ids, reason, counts, _ -> posts += SentenceTopUpBody(ids, reason, counts) })
         assertEquals(listOf(SentenceTopUpBody(listOf("n4"), "production", mapOf("n4" to 6))), posts)
     }
 

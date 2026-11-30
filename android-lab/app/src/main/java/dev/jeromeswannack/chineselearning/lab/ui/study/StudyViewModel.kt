@@ -1861,9 +1861,9 @@ class StudyViewModel(
     }
 
     /** Sentence list ⋯ / "+ 5 more": generate for the current note and show the new set. */
-    suspend fun generateSentences(count: Int, keepExisting: Boolean, customPrompt: String?) {
+    suspend fun generateSentences(count: Int, keepExisting: Boolean, customPrompt: String?, want: String?) {
         val v = currentView() ?: return
-        showSentences(v.note.id, tools.generateSet(v.note.id, count, customPrompt, keepExisting))
+        showSentences(v.note.id, tools.generateSet(v.note.id, count, customPrompt, keepExisting, want))
         app.haptics.correct()
     }
 

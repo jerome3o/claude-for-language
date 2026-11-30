@@ -126,7 +126,9 @@ test('a read card take with a sentence comes back with its You said box after le
     const box = page.getByTestId('you-said');
     await expect(box).toHaveAttribute('data-state', 'sentence', { timeout: 15000 });
     await expect(box).toContainText(SAID_SHOWN);
-    await expect(page.getByTestId('you-said-verdict')).toHaveText('Used in a sentence');
+    // The word ✓ as a pill; the box carries the sentence's own tone (docs/INSTANT_FEEDBACK.md "Word ✓, sentence ✓ / ≈ / ✗").
+    await expect(page.getByTestId('you-said-word')).toBeVisible();
+    await expect(box).toHaveAttribute('data-sentence-tone', /right|close|wrong|checking|unknown/);
     await expect(page.getByRole('button', { name: 'Record again' })).toBeVisible();
     await expect(page.getByTestId('typed-answer-diff')).toHaveCount(0);
     await expect(page.getByText(/extra characters?/)).toHaveCount(0);

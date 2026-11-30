@@ -62,7 +62,6 @@ object InstantFeedbackTags {
     const val CHIP = "instant-chip"
     const val SAY_BETTER = "instant-say-better"
     const val COACH = "instant-coach"
-    const val COACH_PILL = "instant-coach-pill"
     const val FIX = "instant-fix"
     const val FIX_HANZI = "instant-fix-hanzi"
     const val FIX_WHY = "instant-fix-why"
@@ -98,15 +97,18 @@ fun InstantSentenceLine(
     request: InstantFeedbackBody? = null,
     /** ✨ Say it better's task line (default: the read card's "Use 银行 (bank) in a sentence of your own."). */
     fixTask: String? = null,
-    /** Each chip opens its 1–2 line reason on tap (`POST /api/instant-feedback/explain`). */
-    tappableChips: Boolean = false,
-    /** Screenshots: a reason already open (pill id → text). */
+    /**
+     * Unused since Nov 2026 (kept for callers): the chips are plain labels — ONE ✨ Say it better card carries the better
+     * version and its one why line; the chip's own reason (`POST /api/instant-feedback/explain`) is only the fallback why
+     * when the rewrite failed.
+     */
+    @Suppress("UNUSED_PARAMETER") tappableChips: Boolean = false,
+    /** Screenshots: the fallback why already in (pill id → text). */
     previewReason: Pair<String, String>? = null,
 ) {
     if (preview != null) {
         return InstantLineContent(
             preview, sentence, onSayBetter = {}, onCoach = onCoach?.let { c -> { _: Boolean -> c(sentence) } },
-            onChipTap = if (tappableChips) ({ _ -> }) else null,
             reason = previewReason?.let { Triple(it.first, "done", it.second) },
         )
     }
@@ -132,7 +134,7 @@ fun InstantSentenceLine(
         }
         ui = if (read != null) InstantLineUi("done", read) else InstantLineUi("none")
         if (read != null) {
-            app.analytics.track("feedback.instant_shown", mapOf("surface" to surface, "outcome" to read.result.route, "flags" to read.result.flags.size, "cached" to read.cached, "ms" to read.ms, "where" to where))
+            app.analytics.track("feedback.instant_shown", mapOf("surface" to surface, "outcome" to read.result.route, "flags" to read.result.flags.size, "quiet" to InstantFeedback.isQuiet(read.result), "cached" to read.cached, "ms" to read.ms, "where" to where))
         }
     }
     val read = ui.read
@@ -153,6 +155,21 @@ fun InstantSentenceLine(
                 }
                 ui = if (fix != null) ui.copy(fixState = "done", fix = fix) else ui.copy(fixState = "failed")
                 app.analytics.track("feedback.instant_improve", mapOf("surface" to surface, "outcome" to read.result.route, "result" to if (fix != null) "ok" else if (!online) "offline" else "failed", "where" to where))
+                // The rewrite failed: the top chip's own 1–2 line reason is the card's why (the only call to explain).
+                val id = InstantFeedback.view(read.result)?.chips?.firstOrNull()?.id
+                if (fix == null && id != null && online) {
+                    reason = Triple(id, "loading", "")
+                    val started = System.currentTimeMillis()
+                    reason = try {
+                        val (text, cached) = dev.jeromeswannack.chineselearning.lab.data.api.PillReasons.get(app.repo.api, body, id, null, app.online.value)
+                        app.analytics.track("feedback.pill_reason", mapOf("surface" to surface, "pill" to id, "result" to "shown", "cached" to cached, "ms" to System.currentTimeMillis() - started, "where" to where))
+                        Triple(id, "done", text)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        app.analytics.track("feedback.pill_reason", mapOf("surface" to surface, "pill" to id, "result" to "failed", "cached" to false, "ms" to System.currentTimeMillis() - started, "where" to where))
+                        null
+                    }
+                }
             }
         },
         onCoach = onCoach?.let { open ->
@@ -166,27 +183,6 @@ fun InstantSentenceLine(
             app.analytics.track("feedback.instant_practise", mapOf("surface" to surface, "result" to result, "where" to where))
         },
         practiseLive = true,
-        onChipTap = if (!tappableChips) null else { id ->
-            if (reason?.first == id) {
-                reason = null
-            } else {
-                app.analytics.track("feedback.pill_tap", mapOf("surface" to surface, "pill" to id, "state" to "plain", "where" to where))
-                reason = Triple(id, "loading", "")
-                val started = System.currentTimeMillis()
-                scope.launch {
-                    reason = try {
-                        val (text, cached) = dev.jeromeswannack.chineselearning.lab.data.api.PillReasons.get(app.repo.api, body, id, null, app.online.value)
-                        app.analytics.track("feedback.pill_reason", mapOf("surface" to surface, "pill" to id, "result" to "shown", "cached" to cached, "ms" to System.currentTimeMillis() - started, "where" to where))
-                        if (reason?.first == id) Triple(id, "done", text) else reason
-                    } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        val offline = e is dev.jeromeswannack.chineselearning.lab.data.api.PillReasonUnavailable && e.offline
-                        app.analytics.track("feedback.pill_reason", mapOf("surface" to surface, "pill" to id, "result" to if (offline) "offline" else "failed", "cached" to false, "ms" to System.currentTimeMillis() - started, "where" to where))
-                        if (reason?.first == id) Triple(id, if (offline) "offline" else "failed", "") else reason
-                    }
-                }
-            }
-        },
         reason = reason,
     )
 }
@@ -211,6 +207,8 @@ fun InstantLineContent(
     reason: Triple<String, String, String>? = null,
 ) {
     if (ui.state == "none") return
+    // Nothing wrong found: nothing shown — the green "You said" box stands alone (docs/INSTANT_FEEDBACK.md "Quiet when clear").
+    if (ui.read != null && InstantFeedback.isQuiet(ui.read.result)) return
     Column(
         Modifier
             .fillMaxWidth()
@@ -226,25 +224,9 @@ fun InstantLineContent(
             return@Column
         }
         val view = InstantFeedback.view(ui.read.result, claudeChecking = claudeChecking, allowFinal = allowFinal) ?: return@Column
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics { contentDescription = view.label }) {
-                for (c in view.chips) InstantChip(c, open = reason?.first == c.id, onClick = if (claudeChecking) null else onChipTap?.let { tap -> { tap(c.id) } })
-            }
-            if (view.coach == "quiet" && onCoach != null) {
-                CoachPill { onCoach(true) }
-            }
-        }
-        reason?.let { (_, state, text) ->
-            val line = when (state) {
-                "loading" -> dev.jeromeswannack.chineselearning.lab.core.InstantPills.REASON_LOADING
-                "offline" -> dev.jeromeswannack.chineselearning.lab.core.InstantPills.REASON_OFFLINE
-                "failed" -> dev.jeromeswannack.chineselearning.lab.core.InstantPills.REASON_FAILED
-                else -> text
-            }
-            Text(
-                line, fontSize = 14.sp, color = if (state == "done") Lab.colors.ink else Lab.colors.muted,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Lab.colors.faint).padding(horizontal = 10.dp, vertical = 8.dp).testTag(InstantPillTags.REASON),
-            )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.semantics { contentDescription = view.label }) {
+            // Plain labels (Nov 2026): the ONE ✨ Say it better card is where the better version and its why live.
+            for (c in view.chips) InstantChip(c, onClick = if (claudeChecking) null else onChipTap?.let { tap -> { tap(c.id) } })
         }
         val showImprove = canImprove && view.improve && ui.online && ui.fixState == null
         val showCoach = view.coach == "button" && onCoach != null
@@ -257,6 +239,23 @@ fun InstantLineContent(
         when (ui.fixState) {
             "loading" -> Text("Claude is rewriting it…", fontSize = 14.sp, color = Lab.colors.muted, modifier = Modifier.testTag("${InstantFeedbackTags.FIX}-loading"))
             "failed" -> Text("Couldn’t rewrite it right now.", fontSize = 14.sp, color = Lab.colors.muted, modifier = Modifier.testTag("${InstantFeedbackTags.FIX}-failed"))
+        }
+        // The why when the rewrite failed (or a screenshot's): the top chip's own reason — never beside a rewrite's why.
+        if (ui.fixState != "done") {
+            reason?.let { (_, state, text) ->
+                val line = when (state) {
+                    "loading" -> dev.jeromeswannack.chineselearning.lab.core.InstantPills.REASON_LOADING
+                    "offline" -> dev.jeromeswannack.chineselearning.lab.core.InstantPills.REASON_OFFLINE
+                    "failed" -> dev.jeromeswannack.chineselearning.lab.core.InstantPills.REASON_FAILED
+                    else -> text
+                }
+                Text(
+                    line, fontSize = 14.sp, color = if (state == "done") Lab.colors.ink else Lab.colors.muted,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Lab.colors.faint).padding(horizontal = 10.dp, vertical = 8.dp).testTag(InstantPillTags.REASON),
+                )
+            }
+        }
+        when (ui.fixState) {
             "done" -> ui.fix?.let { FixCard(it, onPractised, preview = !practiseLive) }
         }
     }
@@ -281,30 +280,6 @@ private fun InstantChip(c: InstantFeedback.Chip, open: Boolean = false, onClick:
         contentAlignment = Alignment.Center,
     ) {
         Text(glyph + c.label + if (onClick == null) "" else if (open) "  ▾" else "  ▸", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ink)
-    }
-}
-
-/** The clean read's "💬 Coach": chip-sized like [InstantChip] (the web's `.instant-coach-pill`), a 44dp touch target. */
-@Composable
-private fun CoachPill(onClick: () -> Unit) {
-    Box(
-        Modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .semantics { role = Role.Button }
-            .testTag(InstantFeedbackTags.COACH_PILL),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Lab.colors.faint)
-                .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(50))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        ) {
-            Text(InstantFeedback.COACH_PILL_LABEL, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink)
-        }
     }
 }
 
@@ -343,4 +318,33 @@ private fun FixCard(fix: SentenceFix, onPractised: ((String) -> Unit)?, preview:
             }
         }
     }
+}
+
+/** An instant read's state for a caller that needs the result itself (the box's sentence tone): idle | loading | done | none. */
+data class InstantReadState(val state: String, val read: InstantRead? = null)
+
+/**
+ * The instant read of [body] (null = don't ask) — the same cache as [InstantSentenceLine], which asks for the same body
+ * under the box (one request: [InstantFeedbackCache] shares a read on its way). Offline / no read → "none".
+ */
+@Composable
+fun rememberInstantRead(body: InstantFeedbackBody?): InstantReadState {
+    val context = LocalContext.current
+    val app = context.applicationContext as? LabApp ?: return InstantReadState("none")
+    val online by app.online.collectAsState()
+    var st by remember(body) { mutableStateOf(body?.let { b -> InstantFeedbackCache.cached(b)?.let { InstantReadState("done", it) } } ?: InstantReadState(if (body == null) "idle" else "loading")) }
+    LaunchedEffect(body, online) {
+        if (body == null || st.state == "done") return@LaunchedEffect
+        if (!online) { st = InstantReadState("none"); return@LaunchedEffect }
+        st = InstantReadState("loading")
+        val read = try {
+            InstantFeedbackCache.get(app.repo.api, body)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        st = if (read != null) InstantReadState("done", read) else InstantReadState("none")
+    }
+    return st
 }

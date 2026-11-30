@@ -121,10 +121,27 @@ object InstantFeedbackCache {
 
     fun cached(b: InstantFeedbackBody): InstantRead? = reads[key(b)]
 
+    /** Reads on their way: a second caller (the box's tone + the line under it) waits for the same request. */
+    private val inflight = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<InstantRead?>>()
+
     /** The instant read, or null (never throws). A failed read may be asked again later. */
     suspend fun get(api: Api, b: InstantFeedbackBody): InstantRead? {
         val k = key(b)
         reads[k]?.let { return it }
+        val mine = kotlinx.coroutines.CompletableDeferred<InstantRead?>()
+        inflight.putIfAbsent(k, mine)?.let { return it.await() }
+        try {
+            val read = fetch(api, b)
+            mine.complete(read)
+            return read
+        } finally {
+            mine.complete(null)
+            inflight.remove(k, mine)
+        }
+    }
+
+    private suspend fun fetch(api: Api, b: InstantFeedbackBody): InstantRead? {
+        val k = key(b)
         val read = try {
             withTimeoutOrNull(INSTANT_CLIENT_TIMEOUT_MS) {
                 val dto = api.post<InstantFeedbackBody, InstantFeedbackDto>("/api/instant-feedback", b)

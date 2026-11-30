@@ -193,6 +193,11 @@ export interface SentenceSetMessage {
    * 'production' = the English → 汉字 card's "Or say a sentence" had fewer than four examples (one a day per note).
    */
   reason?: 'fresh' | 'few' | 'known' | 'production';
+  /**
+   * For 'top_up': 'simple' = write short, easy, one-clause sentences (the note has fewer than two simple ones,
+   * shared/study/listenContext.ts `listenTopUpPlan`; sentence-set.ts `want`). Absent = as before.
+   */
+  want?: 'simple';
   /** For 'sentence_audio': the note_sentences row to regenerate. */
   sentenceId?: string;
   /** For 'clue_audio': replace existing audio rather than only filling a gap. */

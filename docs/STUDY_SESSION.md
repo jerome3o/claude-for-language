@@ -2108,6 +2108,36 @@ sentence as a clue to the word … Variety and amount is key."*
   ，；; or a mid-sentence 。！？) drops NEW sentences over it (the call is retried when none is left; the
   learner's own "custom prompt" wins over it). Stored sentences are never deleted; "Listen in context" just
   prefers the simple ones.
+- **Always some simple ones, easy → hard** (Jerome, Nov 2026: *"I kind of want to pull through the complexity
+  rating of them … always have one or two simple sentences to listen to so that I can have an easier time.
+  Because sometimes it's too hard. And I don't know if I'm learning a bad habit of just listening for
+  keywords."*):
+  - **One level per sentence, derived** (`sentenceLevel`, `shared/study/sentenceLevel.ts`; Lab core
+    `SentenceLevel.kt`, parity-tested in `parity/fixtures/listen-context.ts`) from what every stored row already
+    has — no column, every existing sentence gets one: **Complex** = not simple by the generator's yardstick
+    (over 16 Han characters / the word + 8, or more than one clause break); **Simple** = one clause (no ，；/
+    inner 。！？), at most **10** Han characters (or the word's own + 5, for a long word / a sentence card) and not
+    tagged `complex` by the generator; **Medium** = in between (11–16 characters, 因为…，所以…, or tagged `complex`).
+    The position in the set is deliberately not an input: top-ups append (often easy) sentences after the set.
+  - **The pill**: every row on the question carries a small muted pill — Simple · Medium · Complex (Simple with a
+    faint green edge) — that says nothing about the content. The answer side's open rows show the same level
+    (the old "Complex" focus badge is gone; Collocation / Contrast / Shared character / "From the card" stay).
+  - **Two simple ones every showing**: `pickListenRows` reserves the best-ranked **two** simple sentences (one when
+    the note has one) — so they are the freshest simple ones and change across showings like the rest — and fills
+    the other slots by rank as before; "never the same set twice" swaps without dropping below them.
+  - **Easy → hard**: the showing lists simple, then medium, then complex, the seeded shuffle applied only WITHIN a
+    level (positions still give nothing away); rows "+ More sentences" adds are ordered the same way among
+    themselves.
+  - **Simple top-ups**: a note with fewer than two natural simple sentences asks for simple ones — a showing short
+    of fresh ones sends its usual `reason: 'fresh'` ask with `want: 'simple'`; otherwise the once-a-day listening
+    top-up (`POST /api/sentences/top-up` without a reason — web `topUpListeningSentences`, Lab
+    `CardTools.topUpListening`) now asks for notes with fewer than five natural sentences OR fewer than two simple
+    ones (`listenTopUpPlan`; the server counts again on its rows, `getNoteSentenceTexts` + `listenTopUpCounts`, and
+    the job once more before writing). A `want: 'simple'` job (`SentenceSetMessage.want`) adds `simpleSentencePrompt`
+    to the generator's user message: one clause, no comma, about 5–10 characters (never over the Simple limit),
+    HSK 1–2 everyday words besides the word, with English, tagged core (3 sentences when asked only for simple ones).
+    **+ More sentences** passes `want: 'simple'` to the generate route while the note has fewer than two simple
+    ones (`listenMoreWant`). Older apps send no `want` and get what they got.
 - **Sentences that use his structures** (*"look at what sentence structures I should ostensibly know based
   on my lessons, cache those somewhere, and say 'use these sentence structures'"*): the grammar structures
   of the mini lessons he has DONE — their notes' `patterns`, else the free-text structures parsed into the
@@ -3792,11 +3822,20 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     clip) to compare, then Jev's instant read of his sentence (docs/INSTANT_FEEDBACK.md; `productionSentenceRequest`): a
     picked example → surface `translate` (its English as `prompt_en`, its Chinese as the model answer, the word + meaning as
     the focus); his own sentence → `read_sentence` (the word + its meaning — the read card's very request, so a cached read
-    is shared). Clean → "✓ Natural" + the 💬 Coach pill; flagged → the flags + **✨ Say it better** (the sentence-fix path,
+    is shared). Saying one of the note's example sentences (the picked one or any other) = no read at all; nothing wrong
+    → nothing under the row; otherwise the flags / "Mostly clear" + **✨ Say it better** (the sentence-fix path,
     told "Say “<English>” in Chinese, using 银行." or the read card's task; his sentence minimally rewritten + one line why,
-    ▶ + 🎤 Say it) + Open in Coach. Each chip is a button that opens its 1–2 line reason (`POST /api/instant-feedback/explain`,
-    the kept pills' reason; web `usePillReason`, Lab `InstantSentenceLine tappableChips`). Practice only: no extra review
+    ▶ + 🎤 Say it — ONE card with ONE why; the chips are plain labels, the chip's own reason
+    (`POST /api/instant-feedback/explain`) only the fallback why when the rewrite failed; docs/INSTANT_FEEDBACK.md "One Say
+    it better card") + Open in Coach. Practice only: no extra review
     event, the rating is never blocked; offline → just the word match.
+  - **Word ✓, sentence ✓ / ≈ / ✗** (Nov 2026, Jerome on 方面: picked 他在学习方面很聪明, said 学习方面他很聪明, and the row was
+    fully green — "I got the WORD right but didn't really say the sentence right"): the row takes the SENTENCE's colour
+    (`sentenceTone`, docs/INSTANT_FEEDBACK.md "Word ✓, sentence ✓ / ≈ / ✗") and the word's ✓ is a small green pill inside
+    it ("✓ 方面"). The example row marks the example's characters he didn't say (`diffHanzi`, underlined + yellow ink),
+    and under it **🎤 Say it** practises the example itself (the Coach's practise row — `practiseSentence`, the compact
+    "You said" row green / yellow / red, characters marked; practice only, nothing kept, retry at will; analytics
+    `coach.practise_say { surface: production_example }`).
   - Analytics `study.production_sentence_pick { action: select | clear, index, source: card | set, offered, where }`,
     `study.production_sentence_said { chosen, result: sentence | word | missed, where }` (+ the instant line's
     `feedback.instant_*` / `feedback.pill_*`).
@@ -3814,11 +3853,15 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   WORD (`noteKind` word: 1–4 characters, no sentence punctuation), a take that contains the word (by hanzi or sound —
   `containsExpected`, homophone-aware) and has ≥ 2 more Chinese characters is a **sentence attempt**
   (`isSentenceAttempt`, `shared/instant-feedback`, Lab `core/…/InstantFeedback.kt`, parity-tested): the box says green
-  **"✓ Used in a sentence"** (the reading counts as a match, as "contains" always did for Good / Hard mode / the pass) and
-  under it **Jev's instant read** of the sentence (`POST /api/instant-feedback`, surface `read_sentence`, ~0.1 s):
-  clean → "✓ Natural" + a small "💬 Coach" pill to the Coach; flagged → "≈ Could be more natural" / "Hard to follow" /
+  ✓ for the WORD (a small green "✓ 方面" pill; the reading counts as a match, as "contains" always did for Good / Hard
+  mode / the pass) and the box takes the SENTENCE's colour (`sentenceTone`: ✓ Good sentence / ≈ Sentence could be
+  better / ✗ Sentence unclear / … while it's read / grey when there is no read; docs/INSTANT_FEEDBACK.md). Under it
+  **Jev's instant read** of the sentence (`POST /api/instant-feedback`, surface `read_sentence`, ~0.1 s) — **only when
+  there is something to say** ("Quiet when clear"): nothing wrong (clean, or unsure but fully clear) → nothing at all;
+  one of the note's example sentences said → no read at all; flagged → "≈ Could be more natural" / "Hard to follow" /
   "Something's off" + **✨ Say it better** (the sentence-making fix path, `POST /api/lessons/sentence-fix`, his sentence
-  minimally rewritten + one line why, cached) and **Open in Coach**; unsure → "Clear" + both buttons. The rewrite gets ▶ +
+  minimally rewritten + one line why, cached) and **Open in Coach**; unsure with a slip → "Mostly clear" + both buttons.
+  The Coach is always one tap away in ⋯ → Sentence coach. The rewrite gets ▶ +
   🎤 Say it (PractiseSentence / Lab `PractiseSentenceRow`). Practice only: no new review event, the rating is never
   blocked; offline / no read → nothing extra. No question-side tip (removed Nov 2026 — "it's going to get old really
   quick"). Web `components/instantFeedback/`, Lab

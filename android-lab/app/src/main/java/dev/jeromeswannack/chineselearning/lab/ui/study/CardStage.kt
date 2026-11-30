@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.AnswerKey
+import dev.jeromeswannack.chineselearning.lab.data.api.InstantFeedbackBody
 import dev.jeromeswannack.chineselearning.lab.core.SentencePractise
 import dev.jeromeswannack.chineselearning.lab.core.SentenceRound
 import dev.jeromeswannack.chineselearning.lab.core.HardMode
@@ -355,8 +356,10 @@ fun CardStage(
         freezeListenPick(currentView, listen, stats, shownStore.last(labApp, note.id).map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, note.id) }) { pick ->
             if (pick.rows.isNotEmpty()) shownStore.remember(labApp, note.id, pick.rows.map { it.key })
             dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.listen_context_shown", ListenContext.shownProps(pick))
-            val want = ListenContext.topUpWant(pick.unheardLeft)
-            if (want != null && labApp != null) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.requestMore(labApp, note.id, want.reason, want.count)
+            // Short of fresh ones: the round's top-up (simple ones too when simple ones are short). Short of simple ones
+            // only: the once-a-day listening top-up StudyViewModel asks for every listening card (CardTools.topUpListening).
+            val want = ListenContext.topUpWant(pick.unheardLeft, pick.simpleAvailable)
+            if (want != null && labApp != null) dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.requestMore(labApp, note.id, want.reason, want.count, want.want)
         }
     }
     val sentencesByEar by StudyPrefs.get(appCtx).sentencesByEar.collectAsState()
@@ -1541,6 +1544,8 @@ private fun CardBack(
 ) {
     val note = view.note
     val picturesOn by StudyPrefs.get(androidx.compose.ui.platform.LocalContext.current).picturesOn.collectAsState()
+    // The note's example sentences (the card's own + the set): saying one of them needs no instant read.
+    val exampleSentences = remember(note, view.sentences) { noteSentenceRows(note, view.sentences).map { it.hanzi } }
     val onChar: (String) -> Unit = { ch -> if (CardExtrasLogic.isLookupCharacter(ch)) onCharacter(ch) }
     // Never-seen characters shimmer (core NewCharacters; worked out when the card was shown).
     val newChars = rememberShimmerChars(view.newChars)
@@ -1568,7 +1573,7 @@ private fun CardBack(
                     TappableHanzi(note.hanzi, hanziSize(note.hanzi) * (if (spokenAnswer) 0.7f else 0.85f), color, onChar, newChars = newChars)
                 }
             }
-            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session", notePinyin = note.pinyin) }
+            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session", notePinyin = note.pinyin, examples = exampleSentences) }
             Spacer(Modifier.height(8.dp))
             Text(note.pinyin, style = MaterialTheme.typography.titleLarge, color = Lab.colors.accent, textAlign = TextAlign.Center)
             if (ui.extras.tutorNotes.isNotEmpty()) {
@@ -1580,6 +1585,22 @@ private fun CardBack(
             spokenRow?.let { (transcript, v, source) ->
                 // The word used in a sentence of his own (core ProductionSentence): ✓ Used in a sentence + the instant read.
                 val productionAttempt = ProductionSentence.isAttempt(view.card.cardType, note.hanzi, transcript, v)
+                // The sentence's own verdict (core InstantFeedback.sentenceTone): one of the note's examples said (the
+                // picked one first) = ✓ without a read; else the instant read the result below shows (one shared request).
+                val productionSaid = AnswerKey.tidySpokenTranscript(transcript, note.hanzi)
+                val productionPicked = if (source == "spoken") productionExample else null
+                val productionIsExample = productionAttempt && remember(productionSaid, productionPicked, exampleSentences) {
+                    dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.matchesExample(productionSaid, listOf(productionPicked?.hanzi) + exampleSentences)
+                }
+                val productionBody = remember(productionAttempt, productionIsExample, productionSaid, productionPicked) {
+                    if (productionAttempt && !productionIsExample && productionPreview == null) ProductionSentence.request(note.hanzi, note.english, productionSaid, productionPicked).body() else null
+                }
+                val productionRead = rememberInstantRead(productionBody)
+                val productionTone = if (!productionAttempt) null else dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceTone(
+                    productionIsExample,
+                    productionPreview?.read?.result ?: productionRead.read?.result,
+                    productionRead.state == "loading" || productionPreview?.state == "loading",
+                )
                 Spacer(Modifier.height(10.dp))
                 KeepTaps {
                     Box(
@@ -1589,7 +1610,7 @@ private fun CardBack(
                     ) {
                         // No ▶ here (Jerome, Nov 2026: a big ▶ pinned to the side "is weirdly placed"): the take plays from
                         // ⋯ → "Play my recording".
-                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt)
+                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample)
                     }
                 }
                 // The word used in a sentence: the example he translated (to compare) + the instant read of his sentence.
@@ -1603,6 +1624,7 @@ private fun CardBack(
                             onCoach = { text -> actions.onYouSaidCoach(text, source) },
                             onPlayExample = onPlayExample,
                             preview = productionPreview,
+                            exampleMatch = productionIsExample,
                         )
                     }
                 }
@@ -2660,6 +2682,8 @@ private fun TranscriptionLine(
     where: String = "session",
     /** The card's pinyin: the word put back by sound (core AnswerKey.restoreTargetWord). */
     notePinyin: String = "",
+    /** The note's example sentences: saying one of them is a ✓ sentence with no instant read. */
+    examples: List<String> = emptyList(),
 ) {
     if (t == null) return
     Spacer(Modifier.height(6.dp))
@@ -2685,13 +2709,23 @@ private fun TranscriptionLine(
                 if (sentence) AnswerKey.restoreTargetWord(r.transcribedHanzi, answer, emptyList(), notePinyin) else null
             }
             val shown = if (restored?.swap != null) r.copy(transcribedHanzi = restored.text) else r
+            // One of the note's example sentences said: ✓ with no instant read (docs/INSTANT_FEEDBACK.md "Quiet when clear").
+            val isExample = sentence && remember(shown.transcribedHanzi, examples) { dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.matchesExample(shown.transcribedHanzi, examples) }
+            // The sentence's own verdict: the same request the line under the box makes (one shared read).
+            val body = remember(sentence, isExample, shown.transcribedHanzi, answer, english) {
+                if (sentence && !isExample) InstantFeedbackBody(surface = "read_sentence", answer = shown.transcribedHanzi, input = "spoken", words = listOf(answer), task = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.readSentenceTask(answer, english)) else null
+            }
+            val read = rememberInstantRead(body)
+            val tone = if (!sentence) null else dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceTone(isExample, read.read?.result, read.state == "loading")
             // A match: the "right" moment over the box (core RightMoment), felt here — nothing else plays it.
             YouSaidBox(
                 shown, onCoach?.let { open -> { open(r.transcribedHanzi) } }, onPlay, checking = checking, claude = claude, expected = answer,
-                modifier = if ((r.isMatch || sentence) && claude == null && !checking) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = r.transcribedHanzi, celebrated = celebrated, feel = true) else Modifier,
+                modifier = if ((r.isMatch || (sentence && tone == "right")) && claude == null && !checking) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = r.transcribedHanzi, celebrated = celebrated, feel = true) else Modifier,
                 sentence = sentence,
-                footer = if (sentence) ({ InstantSentenceLine(shown.transcribedHanzi, answer, english, where, onCoach) }) else null,
+                footer = if (sentence && !isExample) ({ InstantSentenceLine(shown.transcribedHanzi, answer, english, where, onCoach) }) else null,
                 restored = restored?.swap,
+                sentenceTone = tone,
+                sentenceExample = isExample,
             )
         }
     }

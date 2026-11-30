@@ -21,6 +21,12 @@
  * (a `heard` event, sentenceHistory.ts), and when a showing leaves fewer than LISTEN_CONTEXT_FRESH_LOW unheard
  * sentences the word asks the sentence top-up for more (`listenTopUpWant`).
  *
+ * Always some simple ones, easy → hard (Jerome, Nov 2026: "always have one or two simple sentences to listen to
+ * … sometimes it's too hard"): every sentence has a level — Simple · Medium · Complex (`sentenceLevel`,
+ * sentenceLevel.ts) — shown as a muted pill on its row; each showing reserves LISTEN_CONTEXT_MIN_SIMPLE simple
+ * sentences (one if the note has one), lists simple, then medium, then complex (shuffled only within a level),
+ * and a note with fewer than two simple ones asks the top-up for simple ones (`want: 'simple'`).
+ *
  * Pure rules, shared by the web (`components/study/ListenContext.tsx`) and the
  * Lab app (`core/…/ListenContext.kt`, parity-tested by
  * android-lab/parity/fixtures/listen-context.ts).
@@ -33,7 +39,7 @@ import {
   sentenceHistoryKey,
   type SentenceStats,
 } from './sentenceHistory';
-import { isSimpleSentence } from './sentenceSimplicity';
+import { sentenceLevel, sentenceLevelRank, type SentenceLevel } from './sentenceLevel';
 
 /** Fewer sentences than this (card sentence + set) → the background top-up asks for more. */
 export const LISTEN_CONTEXT_MIN_SENTENCES = 5;
@@ -67,6 +73,8 @@ export interface ListenRow {
   fromCard: boolean;
   /** A set row written around a look-alike / homophone (`isContrivedSentence`): listed last, never counted. */
   contrived: boolean;
+  /** The set row's focus (null for the card's own sentence) — one input of its level (`sentenceLevel`). */
+  focus: string | null;
 }
 
 /**
@@ -90,6 +98,7 @@ export function listenContextRows(sentences: readonly ListenSentenceInput[]): Li
       audioUrl: s.audio_url || null,
       fromCard: isCardSentenceRow(s),
       contrived: !isCardSentenceRow(s) && isContrivedSentence(s.focus),
+      focus: isCardSentenceRow(s) ? null : s.focus || null,
     }));
 }
 
@@ -210,25 +219,57 @@ export function seededShuffle<T>(items: readonly T[], seed: string): T[] {
 }
 
 export interface ListenPick {
-  /** The rows of this showing, in their shuffled order. */
+  /** The rows of this showing: easy → hard (simple, medium, complex), shuffled within each level. */
   rows: ListenRow[];
+  /** Each row's level (`sentenceLevel` for this word), in the same order — the pill on the row. */
+  levels: SentenceLevel[];
   /** Of them, never heard in context before. */
   fresh: number;
   /** Of them, heard before. */
   heardBefore: number;
   /** Natural, visible sentences never heard in context that this showing leaves for later. */
   unheardLeft: number;
+  /** Natural, visible SIMPLE sentences the note has (heard or not): fewer than LISTEN_CONTEXT_MIN_SIMPLE asks for more. */
+  simpleAvailable: number;
+}
+
+/** Every showing offers at least this many simple sentences (when the note has them; one if it has one). */
+export const LISTEN_CONTEXT_MIN_SIMPLE = 2;
+/** A top-up asked only because simple sentences are short makes this many (all simple). */
+export const LISTEN_SIMPLE_TOPUP_COUNT = 3;
+
+/** A row's level for this word (`sentenceLevel`: its text + the generator's `complex` tag). */
+export function listenRowLevel(row: Pick<ListenRow, 'hanzi' | 'focus'>, word?: string | null): SentenceLevel {
+  return sentenceLevel(row, word);
+}
+
+/** Rows easy → hard (simple, medium, complex), each level in its own order (stable). */
+export function listenRowsByLevel<T extends Pick<ListenRow, 'hanzi' | 'focus'>>(rows: readonly T[], word?: string | null): T[] {
+  return rows
+    .map((row, i) => ({ row, i, rank: sentenceLevelRank(sentenceLevel(row, word)) }))
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map((x) => x.row);
+}
+
+/** Natural (not contrived) simple sentences among these rows — what "always some simple ones" counts. */
+export function listenSimpleCount(rows: readonly Pick<ListenRow, 'hanzi' | 'focus' | 'contrived'>[], word?: string | null): number {
+  return rows.filter((r) => !r.contrived && sentenceLevel(r, word) === 'simple').length;
 }
 
 /**
  * The sentences of one showing:
  * 1. candidates = the natural sentences not hidden (contrived / hidden ones never come — contrived ones only
  *    when there is nothing else);
- * 2. ranked: never heard in context first, then fewest times heard; among equals simple before long
- *    (`isSimpleSentence` for this word), then heard longest ago, then a seeded tie-break (variety);
- * 3. the first `count`; when that is exactly the previous showing's set and there are more candidates,
- *    the last one is swapped for the next best — never the same set twice in a row;
- * 4. shuffled with the showing's seed: a new order every showing, the same while the card is up.
+ * 2. ranked: never heard in context first, then fewest times heard; among equals easier before harder (the
+ *    level, `sentenceLevel` for this word), then heard longest ago, then a seeded tie-break (variety);
+ * 3. ALWAYS SOME SIMPLE ONES: the best-ranked LISTEN_CONTEXT_MIN_SIMPLE simple sentences (one when the note has
+ *    one) are reserved, the other slots go to the best-ranked rest — so the simple ones are the freshest simple
+ *    ones, and change across showings like the rest;
+ * 4. never the same set twice in a row: when that is exactly the previous showing's set and there are more
+ *    candidates, the best one left takes the place of the lowest-ranked one it can replace without dropping
+ *    below the simple ones reserved;
+ * 5. easy → hard: simple, then medium, then complex — each level shuffled with the showing's seed (a new order
+ *    every showing, the same while the card is up), so the positions still give nothing away.
  */
 export function pickListenRows(
   rows: readonly ListenRow[],
@@ -241,22 +282,36 @@ export function pickListenRows(
   const natural = visible.filter((r) => !r.contrived);
   const candidates = natural.length > 0 ? natural : visible;
   const heardCount = (r: ListenRow) => statOf(r)?.heard?.count ?? 0;
+  const levelOf = (r: ListenRow) => sentenceLevel(r, opts.word);
+  const isSimple = (r: ListenRow) => levelOf(r) === 'simple';
   const ranked = candidates
     .map((row) => ({
       row,
       heard: heardCount(row),
-      long: isSimpleSentence(row.hanzi, opts.word) ? 0 : 1,
+      level: sentenceLevelRank(levelOf(row)),
       last: statOf(row)?.heard?.last_at ?? '',
       tie: listenHash(`${opts.seed}|${row.key}`),
     }))
     .sort((a, b) =>
       a.heard - b.heard
-      || a.long - b.long
+      || a.level - b.level
       || (a.last < b.last ? -1 : a.last > b.last ? 1 : 0)
       || a.tie - b.tie
       || (a.row.key < b.row.key ? -1 : a.row.key > b.row.key ? 1 : 0))
     .map((x) => x.row);
-  const chosen = ranked.slice(0, count);
+  // Always some simple ones: the best-ranked simple sentences are reserved, the rest of the slots by rank.
+  const simpleRanked = ranked.filter(isSimple);
+  const need = Math.min(LISTEN_CONTEXT_MIN_SIMPLE, simpleRanked.length, count);
+  const reserved = new Set(simpleRanked.slice(0, need).map((r) => r.key));
+  let open = count - need;
+  const chosen: ListenRow[] = [];
+  for (const row of ranked) {
+    if (reserved.has(row.key)) chosen.push(row);
+    else if (open > 0) {
+      chosen.push(row);
+      open--;
+    }
+  }
   const previous = opts.previous ?? [];
   if (
     ranked.length > chosen.length
@@ -264,24 +319,76 @@ export function pickListenRows(
     && previous.length === chosen.length
     && chosen.every((r) => previous.includes(r.key))
   ) {
-    chosen[chosen.length - 1] = ranked[chosen.length];
+    const inChosen = new Set(chosen.map((r) => r.key));
+    const simpleChosen = chosen.filter(isSimple).length;
+    let swapped = false;
+    for (const next of ranked) {
+      if (swapped) break;
+      if (inChosen.has(next.key)) continue;
+      for (let i = chosen.length - 1; i >= 0; i--) {
+        if (simpleChosen - Number(isSimple(chosen[i])) + Number(isSimple(next)) < need) continue;
+        chosen[i] = next;
+        swapped = true;
+        break;
+      }
+    }
   }
-  const shown = seededShuffle(chosen, opts.seed);
+  const shown = listenRowsByLevel(seededShuffle(chosen, opts.seed), opts.word);
   const fresh = shown.filter((r) => heardCount(r) === 0).length;
   const shownKeys = new Set(shown.map((r) => r.key));
   const unheardLeft = natural.filter((r) => heardCount(r) === 0 && !shownKeys.has(r.key)).length;
-  return { rows: shown, fresh, heardBefore: shown.length - fresh, unheardLeft };
+  return {
+    rows: shown,
+    levels: shown.map(levelOf),
+    fresh,
+    heardBefore: shown.length - fresh,
+    unheardLeft,
+    simpleAvailable: natural.filter(isSimple).length,
+  };
 }
 
 /**
  * Ask the sentence top-up for more (reason 'fresh', ADDED to the set with their clips, sentenceHistory.ts):
  * the showing left fewer than LISTEN_CONTEXT_FRESH_LOW unheard sentences — enough to get back to
- * LISTEN_CONTEXT_FRESH_BUFFER, 3–8 at a time. null = enough waiting.
+ * LISTEN_CONTEXT_FRESH_BUFFER, 3–8 at a time; with `want: 'simple'` when the note also has fewer than
+ * LISTEN_CONTEXT_MIN_SIMPLE simple ones (the job then writes short, easy sentences). null = enough waiting.
  */
-export function listenTopUpWant(pick: Pick<ListenPick, 'unheardLeft'>): { reason: 'fresh'; count: number } | null {
+export function listenTopUpWant(
+  pick: Pick<ListenPick, 'unheardLeft'> & Partial<Pick<ListenPick, 'simpleAvailable'>>,
+): { reason: 'fresh'; count: number; want?: 'simple' } | null {
   if (pick.unheardLeft >= LISTEN_CONTEXT_FRESH_LOW) return null;
   const count = Math.min(SENTENCE_TOPUP_MAX, Math.max(SENTENCE_TOPUP_MIN, LISTEN_CONTEXT_FRESH_BUFFER - Math.max(0, pick.unheardLeft)));
-  return { reason: 'fresh', count };
+  return listenNeedsSimple(pick) ? { reason: 'fresh', count, want: 'simple' } : { reason: 'fresh', count };
+}
+
+/** The note has fewer than LISTEN_CONTEXT_MIN_SIMPLE simple sentences (unknown = no). */
+export function listenNeedsSimple(pick: Partial<Pick<ListenPick, 'simpleAvailable'>>): boolean {
+  return pick.simpleAvailable != null && pick.simpleAvailable < LISTEN_CONTEXT_MIN_SIMPLE;
+}
+
+/**
+ * The listening top-up (the background one, at most once a day per note on the server — `POST
+ * /api/sentences/top-up` without a reason): fewer than LISTEN_CONTEXT_MIN_SENTENCES natural sentences → enough to
+ * reach it (simple ones when simple ones are short too); else fewer than LISTEN_CONTEXT_MIN_SIMPLE simple ones →
+ * LISTEN_SIMPLE_TOPUP_COUNT simple ones. null = nothing to ask. The server runs it on its own rows, the job again.
+ */
+export function listenTopUpPlan(counts: { natural: number; simple: number }): { count: number; want?: 'simple' } | null {
+  const simpleShort = counts.simple < LISTEN_CONTEXT_MIN_SIMPLE;
+  if (needsSentenceTopUp(counts.natural)) {
+    return simpleShort ? { count: topUpCount(counts.natural), want: 'simple' } : { count: topUpCount(counts.natural) };
+  }
+  return simpleShort ? { count: LISTEN_SIMPLE_TOPUP_COUNT, want: 'simple' } : null;
+}
+
+/** The counts `listenTopUpPlan` reads, from a note's stored rows (the server's side: card row + set). */
+export function listenTopUpCounts(sentences: readonly ListenSentenceInput[], word?: string | null): { natural: number; simple: number } {
+  const rows = listenContextRows(sentences);
+  return { natural: listenNaturalCount(rows), simple: listenSimpleCount(rows, word) };
+}
+
+/** "+ More sentences": simple ones while the note has fewer than LISTEN_CONTEXT_MIN_SIMPLE. */
+export function listenMoreWant(rows: readonly Pick<ListenRow, 'hanzi' | 'focus' | 'contrived'>[], word?: string | null): 'simple' | null {
+  return listenSimpleCount(rows, word) < LISTEN_CONTEXT_MIN_SIMPLE ? 'simple' : null;
 }
 
 /** The analytics props of `study.listen_context_shown` (counts only). */

@@ -19,7 +19,7 @@ import * as db from './db/queries';
 import { reconcileCardSentencesForUser } from './db/card-sentence';
 import * as content from './services/content';
 import { enqueueSentenceSet, enqueueSentenceTopUp, ensureSentenceClueAudio, enqueueClueAudio, ContentError } from './services/content';
-import { LISTEN_CONTEXT_MIN_SENTENCES, needsSentenceTopUp, topUpCount } from '@shared/study/listenContext';
+import { listenTopUpCounts, listenTopUpPlan, needsSentenceTopUp, topUpCount } from '@shared/study/listenContext';
 import { naturalSentenceCount } from '@shared/study/sentenceFocus';
 import { sentenceLearnerContext } from './services/sentence-learner-context';
 import { SENTENCE_TOPUP_MAX, SENTENCE_TOPUP_MIN, freshTopUpCount } from '@shared/study/sentenceHistory';
@@ -1729,11 +1729,14 @@ app.post('/api/notes/:id/sentences/generate', async (c) => {
   let count: number | undefined;
   let customPrompt: string | null = null;
   let keepExisting = false;
+  // 'simple': "+ More sentences" on a listening card short of simple ones (shared/study/listenContext.ts listenMoreWant).
+  let want: 'simple' | null = null;
   try {
-    const body = await c.req.json<{ count?: number; customPrompt?: string; keepExisting?: boolean }>();
+    const body = await c.req.json<{ count?: number; customPrompt?: string; keepExisting?: boolean; want?: unknown }>();
     count = body?.count;
     customPrompt = body?.customPrompt?.trim() || null;
     keepExisting = body?.keepExisting === true;
+    if (body?.want === 'simple') want = 'simple';
   } catch {
     // No body — use defaults
   }
@@ -1759,6 +1762,7 @@ app.post('/api/notes/:id/sentences/generate', async (c) => {
         knownWords: learner.knownWords,
         structures: learner.structures,
         style: learner.style,
+        want,
       },
       count,
       { fake: c.env.E2E_TEST_MODE === 'true', pinyin: pinyinSources(c.env) }
@@ -1969,8 +1973,11 @@ app.post('/api/sentences/prefetch', async (c) => {
  *   fresh (or four in rotation) → `counts[noteId]` more (3–8), at most one job in flight per note, no
  *   daily limit, until the word holds SENTENCE_SET_MAX_TOTAL. Older apps' 'known' asks count as 4 more.
  * - Listening cards ("Listen in context", shared/study/listenContext.ts), no reason: a note with fewer
- *   than five natural sentences in total (contrived rows never count, shared/study/sentenceFocus.ts)
- *   gets more, at most one job per note a day.
+ *   than five natural sentences in total (contrived rows never count, shared/study/sentenceFocus.ts) — or
+ *   fewer than two SIMPLE ones (`listenTopUpPlan`, counted here on the stored rows) — gets more, simple ones
+ *   when simple ones are short, at most one job per note a day.
+ * `want: 'simple'` (optional) asks the round's job for short, easy sentences ("Listen in context" short of
+ * simple ones); the listening path decides that per note by itself. Older apps send no `want`.
  * Never one given up on; ≤ 50 notes a call.
  */
 app.post('/api/sentences/top-up', async (c) => {
@@ -1981,8 +1988,10 @@ app.post('/api/sentences/top-up', async (c) => {
   let noteIds: string[] = [];
   let why: 'known' | 'few' | 'fresh' | 'production' | null = null;
   let counts: Record<string, unknown> = {};
+  let want: 'simple' | undefined;
   try {
-    const body = await c.req.json<{ note_ids?: unknown; reason?: unknown; counts?: unknown }>();
+    const body = await c.req.json<{ note_ids?: unknown; reason?: unknown; counts?: unknown; want?: unknown }>();
+    if (body?.want === 'simple') want = 'simple';
     if (Array.isArray(body?.note_ids)) {
       noteIds = [...new Set(body.note_ids.filter((id): id is string => typeof id === 'string'))];
     }
@@ -2018,16 +2027,23 @@ app.post('/api/sentences/top-up', async (c) => {
         ? Math.round(asked)
         : why === 'known' ? SENTENCE_KNOWN_TOPUP_COUNT : freshTopUpCount(0);
       const count = Math.min(SENTENCE_SET_MAX_TOTAL - note.total, Math.max(SENTENCE_TOPUP_MIN, Math.min(SENTENCE_TOPUP_MAX, wanted)));
-      if (await enqueueSentenceTopUp(c.env, note.id, count, true, why)) queued.push(note.id);
+      if (await enqueueSentenceTopUp(c.env, note.id, count, true, why, want)) queued.push(note.id);
     }
     if (queued.length > 0) console.log('[sentence-set] Round top-up queued for', queued.length, 'notes (', why, ')');
     return c.json({ queued: queued.length, note_ids: queued });
   }
 
-  const notes = await db.getNotesForSentenceTopUp(c.env.DB, userId, noteIds, LISTEN_CONTEXT_MIN_SENTENCES);
+  // Every note that may be asked today (the once-a-day rule); which need more — and simple ones — is decided on
+  // their stored rows (listenTopUpPlan: fewer than five natural sentences, or fewer than two simple ones).
+  const eligible = await db.getNotesForSentenceTopUp(c.env.DB, userId, noteIds, Number.POSITIVE_INFINITY);
+  const texts = await db.getNoteSentenceTexts(c.env.DB, eligible.map((n) => n.id));
   const queued: string[] = [];
-  for (const note of notes) {
-    if (await enqueueSentenceTopUp(c.env, note.id, topUpCount(note.total))) queued.push(note.id);
+  for (const note of eligible) {
+    const t = texts.get(note.id);
+    const counts = t ? listenTopUpCounts(t.rows, t.word) : { natural: note.total, simple: 0 };
+    const plan = listenTopUpPlan(counts);
+    if (!plan) continue;
+    if (await enqueueSentenceTopUp(c.env, note.id, plan.count, false, undefined, plan.want)) queued.push(note.id);
   }
   if (queued.length > 0) console.log('[sentence-set] Top-up queued for', queued.length, 'notes');
   return c.json({ queued: queued.length, note_ids: queued });
@@ -6544,7 +6560,7 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
     } else if (queueName === 'sentence-set-queue') {
       // Pre-generate a note's sentence set so study never waits on the AI
       for (const message of batch.messages) {
-        const { noteId, count, kind, sentenceId, force, round, reason, attempt: priorAttempt } = message.body as SentenceSetMessage;
+        const { noteId, count, kind, sentenceId, force, round, reason, want, attempt: priorAttempt } = message.body as SentenceSetMessage;
 
         // Clip-only messages from before tts-queue existed: hand them over (docs/AUDIO.md).
         if (kind === 'clue_audio' || kind === 'note_audio' || kind === 'sentence_audio') {
@@ -6572,8 +6588,10 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
             const total = current.length;
             // Contrived rows (written around a look-alike, shared/study/sentenceFocus.ts) never make "enough".
             const natural = naturalSentenceCount(current);
-            // A Sentence round top-up adds to any set (up to the cap); a listening one only below five natural.
-            if (round ? total >= SENTENCE_SET_MAX_TOTAL : !needsSentenceTopUp(natural)) {
+            // A listening one asked for simple ones runs while the note still has fewer than two simple ones.
+            const simpleShort = want === 'simple' && (listenTopUpPlan(listenTopUpCounts(current, note.hanzi))?.want === 'simple');
+            // A Sentence round top-up adds to any set (up to the cap); a listening one only below five natural (or simple ones short).
+            if (round ? total >= SENTENCE_SET_MAX_TOTAL : !needsSentenceTopUp(natural) && !simpleShort) {
               await db.markSentenceSetJobDone(env.DB, noteId);
               message.ack();
               continue;
@@ -6590,6 +6608,7 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
                 knownWords: learner.knownWords,
                 structures: learner.structures,
                 style: learner.style,
+                ...(want === 'simple' ? { want: 'simple' as const } : {}),
               },
               round ? Math.max(1, Math.min(count ?? SENTENCE_TOPUP_MIN, SENTENCE_SET_MAX_TOTAL - total)) : count ?? topUpCount(natural),
               { fake: env.E2E_TEST_MODE === 'true', pinyin: pinyinSources(env) }
@@ -6618,7 +6637,7 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
             console.log('[Queue] Sentence top-up done:', noteId, fresh.length, 'added', round ? '(round)' : '');
             await trackServer(
               'server.sentence_topup',
-              { reason: reason ?? (round ? 'fresh' : 'listen'), added: fresh.length, structured: fresh.filter((s) => s.structure).length },
+              { reason: reason ?? (round ? 'fresh' : 'listen'), added: fresh.length, structured: fresh.filter((s) => s.structure).length, ...(want ? { want } : {}) },
               { env, userId: learner.userId }
             ).catch(() => {});
             message.ack();

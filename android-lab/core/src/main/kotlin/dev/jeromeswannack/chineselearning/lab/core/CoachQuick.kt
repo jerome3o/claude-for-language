@@ -71,8 +71,8 @@ object CoachQuick {
     /** Port of coachCheckingLine(). */
     fun checkingLine(result: InstantFeedback.Result?, claudeDone: Boolean = false): CheckingLine? {
         if (result == null || claudeDone) return null
+        if (InstantFeedback.isQuiet(result)) return CheckingLine("clean", label = "$LOOKS_NATURAL · $CLAUDE_CHECKING")
         return when (result.route) {
-            "clean" -> CheckingLine("clean", label = "$LOOKS_NATURAL · $CLAUDE_CHECKING")
             "flagged" -> CheckingLine(
                 "flagged",
                 chips = result.flags.take(InstantFeedback.MAX_CHIPS).map { InstantFeedback.Chip(it, InstantFeedback.CHIP_LABEL.getValue(it), "flag") },
@@ -85,12 +85,7 @@ object CoachQuick {
     fun parseMode(v: String?): String = if (v == "quick") "quick" else "full"
 
     /** Port of quickPassed(). */
-    fun passed(result: InstantFeedback.Result?): Boolean {
-        if (result == null || result.route == "flagged") return false
-        if (result.route == "clean") return true
-        val s = result.signals
-        return s.meaning == "yes" && s.understandable == 4 && s.errors == "none"
-    }
+    fun passed(result: InstantFeedback.Result?): Boolean = InstantFeedback.isQuiet(result)
 
     /** Port of QuickMainPill (tone good | amber | red). */
     data class MainPill(val label: String, val tone: String)

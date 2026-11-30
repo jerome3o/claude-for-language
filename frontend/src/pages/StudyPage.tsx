@@ -57,7 +57,9 @@ import { useReadTakeCheck } from '../components/study/useReadTakeCheck';
 import { READ_TAKE_CHECKING } from '@shared/study/readTakeCheck';
 import { useSpokenAnswer } from '../hooks/useSpokenAnswer';
 import { checkSpokenAnswer, checkTypedAnswer, isAcceptedVerdict, restoreTargetWord, tidySpokenTranscript, type AnswerVerdict } from '@shared/cards/answer';
-import { isSentenceAttempt, readSentenceTask } from '@shared/instant-feedback';
+import { isSentenceAttempt, readSentenceTask, sentenceTone, type InstantResult, type SentenceTone } from '@shared/instant-feedback';
+import { productionSentenceRequest } from '@shared/study/productionSentence';
+import { matchesExampleSentence } from '@shared/instant-feedback/exampleMatch';
 import { InstantFeedbackLine, useInstantFeedback } from '../components/instantFeedback/InstantFeedbackLine';
 import type { InstantRequest } from '../api/instantFeedback';
 import { passSuggestion, type PassAnsweredBy, type PassOutcome } from '@shared/homework/pass-card';
@@ -639,6 +641,16 @@ export function StudyCard({
   // "Or say a sentence" (meaning → hanzi of a word; shared/study/productionSentence.ts): ≤ 2 of the note's example
   // sentences in English under the meaning; a picked one is what the 🎤 records his Chinese for.
   const productionExampleList = useProductionExamples(card.note, card.card_type, roundStats);
+  // A sentence said on a read / English → 汉字 card that IS one of the note's examples (the card's own or a set row)
+  // gets no instant read: the green "You said" box alone (docs/INSTANT_FEEDBACK.md "Quiet when clear").
+  const exampleMatchCard = card.card_type === 'hanzi_to_meaning' || card.card_type === 'meaning_to_hanzi';
+  const exampleMatchRowsOwn = useRoundSentences(card.note, exampleMatchCard && !roundCardType);
+  const exampleMatchRows = roundCardType ? roundSentenceRowsAll : exampleMatchRowsOwn;
+  /** The note's example sentences (null while the set is read from the device). */
+  const exampleSentences = useMemo<string[] | null>(
+    () => (!exampleMatchCard ? [] : exampleMatchRows ? [card.note.sentence_clue ?? '', ...exampleMatchRows.map((r) => r.hanzi)] : null),
+    [exampleMatchCard, exampleMatchRows, card.note.sentence_clue],
+  );
   const [chosenExampleKey, setChosenExampleKey] = useState<string | null>(() => restored.spoken?.example ?? null);
   const chosenExample = productionExampleList.find((e) => e.key === chosenExampleKey) ?? null;
   // (null until both the sentences and the history are read)
@@ -877,11 +889,21 @@ export function StudyCard({
   );
   const sentenceSaid = sentenceRestored?.text ?? '';
   const sentenceTask = readSentenceTask(card.note.hanzi, card.note.english);
+  // He said one of the note's example sentences: nothing to read (no Jev call). Waits for the set to be read.
+  const sentenceIsExample = !!sentenceSaid && !!exampleSentences && matchesExampleSentence(sentenceSaid, exampleSentences);
   const instantRequest = useMemo<InstantRequest | null>(
-    () => (sentenceSaid ? { surface: 'read_sentence', answer: sentenceSaid, input: 'spoken', words: [card.note.hanzi], task: sentenceTask } : null),
-    [sentenceSaid, card.note.hanzi, sentenceTask],
+    () => (sentenceSaid && exampleSentences && !sentenceIsExample
+      ? { surface: 'read_sentence', answer: sentenceSaid, input: 'spoken', words: [card.note.hanzi], task: sentenceTask }
+      : null),
+    [sentenceSaid, card.note.hanzi, sentenceTask, exampleSentences, sentenceIsExample],
   );
   const instant = useInstantFeedback(instantRequest, !effectiveOffline);
+  // The sentence's own verdict (shared/instant-feedback `sentenceTone`): the box's colour; the word is a green pill.
+  const readSentenceTone: SentenceTone | null = !sentenceAttempt ? null : sentenceTone({
+    exampleMatch: sentenceIsExample,
+    result: instant.status === 'done' ? instant.response.result : null,
+    reading: !effectiveOffline && (instant.status === 'loading' || (instant.status === 'idle' && !sentenceIsExample)),
+  });
   // The take the card came back with already has its "You said": not transcribed again.
   const restoredTakeRef = useRef<Blob | null>(restored.transcription ? restored.recording : null);
 
@@ -1865,13 +1887,16 @@ export function StudyCard({
           celebrate={{ celebrated: questionResult === 'right' }}
           onCoach={() => openYouSaidInCoach(transcribedHanzi, 'read')}
           sentence={sentenceAttempt}
-          footer={sentenceAttempt ? (
+          sentenceTone={readSentenceTone}
+          sentenceExample={sentenceIsExample}
+          footer={sentenceAttempt && !sentenceIsExample ? (
             <InstantFeedbackLine
               surface="read_sentence"
               state={instant}
               sentence={sentenceSaid}
               fix={{ words: [card.note.hanzi], task: sentenceTask, input: 'spoken' }}
               onCoach={(text) => openYouSaidInCoach(text, 'read')}
+              reasonRequest={instantRequest}
               allowFinal
               online={aiAvailable}
               where={pass ? 'homework' : 'session'}
@@ -2023,6 +2048,24 @@ export function StudyCard({
   // (A sentence Claude checked counts by its verdict: the "You said" row still compares the words with the card.)
   // The word used in a sentence of his own (shared/study/productionSentence.ts): ✓ Used in a sentence + the instant read.
   const productionAttempt = !!spokenBack && isProductionSentenceAttempt({ cardType: card.card_type, hanzi: card.note.hanzi, transcript: spokenBack.transcript, verdict: spokenBack.verdict });
+  // The sentence's own verdict on this card too: one of the note's examples said (the picked one first) = ✓ without a
+  // read; else the instant read the result below shows (the same request — getInstantFeedback shares one call).
+  const productionSaid = productionAttempt && spokenBack ? tidySpokenTranscript(spokenBack.transcript, card.note.hanzi) : '';
+  const productionExample = spokenBack?.source === 'spoken' ? chosenExample : null;
+  const productionIsExample = !!productionSaid && !!exampleSentences && matchesExampleSentence(productionSaid, [productionExample?.hanzi, ...exampleSentences]);
+  const productionRequest = useMemo<InstantRequest | null>(
+    () => (productionSaid && exampleSentences && !productionIsExample
+      ? productionSentenceRequest({ word: card.note.hanzi, english: card.note.english, answer: productionSaid, example: productionExample })
+      : null),
+    [productionSaid, exampleSentences, productionIsExample, card.note.hanzi, card.note.english, productionExample],
+  );
+  const productionInstant = useInstantFeedback(productionRequest, aiAvailable);
+  const productionResult: InstantResult | null = productionInstant.status === 'done' ? productionInstant.response.result : null;
+  const productionTone: SentenceTone | null = !productionAttempt ? null : sentenceTone({
+    exampleMatch: productionIsExample,
+    result: productionResult,
+    reading: aiAvailable && (productionInstant.status === 'loading' || (productionInstant.status === 'idle' && !productionIsExample)),
+  });
   const spokenAnswerAccepted = !!spokenBack && spokenBack.source === 'spoken'
     && isAcceptedVerdict(sentenceCheckedVerdict(spokenBack.verdict, sentenceCheck.check?.verdict));
 
@@ -2215,6 +2258,8 @@ export function StudyCard({
             testId={spokenBack.source === 'practice' ? 'practice-you-said' : 'spoken-result'}
             onCoach={() => openYouSaidInCoach(spokenBack.transcript, spokenBack.source)}
             sentence={productionAttempt}
+            sentenceTone={productionTone}
+            sentenceExample={productionIsExample}
           />
           {/* The word used in a sentence: the example he translated (to compare) + the instant read of his sentence. */}
           {productionAttempt && (
@@ -2226,6 +2271,7 @@ export function StudyCard({
               online={aiAvailable}
               onCoach={(text) => openYouSaidInCoach(text, spokenBack.source)}
               onPlayExample={(e) => playAudio(e.audio_url, e.hanzi, API_BASE)}
+              exampleSentences={exampleSentences}
               where={pass ? 'homework' : 'session'}
             />
           )}
@@ -3675,6 +3721,7 @@ export function StudyCard({
                   <SentenceSet
                     noteId={card.note.id}
                     note={card.note}
+                    word={card.note.hanzi}
                     {...(pass ? { variant: 'pass' as const } : { compact: true })}
                     practise
                     showingKey={card.id}

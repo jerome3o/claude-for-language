@@ -432,6 +432,7 @@ export default function CardEditModal({ card, onClose, onSave, onDeleteCard, onP
             <h3>Sentence Set</h3>
             <SentenceSet
               noteId={card.note.id}
+              word={card.note.hanzi}
               note={{
                 id: card.note.id,
                 // The card sentence being edited (unsaved) leads the list as the note's own row.

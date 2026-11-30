@@ -331,7 +331,7 @@ test('Claude corrects a pill: right, "Could be more natural" struck with its not
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-10-claude-corrects-a-pill.png`, fullPage: true });
 });
 
-test('a long spoken sentence is graded right, its pills kept', async ({ page, request }) => {
+test('a long spoken sentence is graded right — the instant read found nothing wrong, so no pill under it', async ({ page, request }) => {
   const long = '我们打算明年去中国旅行但是具体的时间还没定下来因为我妹妹的工作还不确定';
   await fakeSoniox(page, long);
   await openDingLesson(page, request, 'long');
@@ -343,7 +343,8 @@ test('a long spoken sentence is graded right, its pills kept', async ({ page, re
 
   await expect(page.getByTestId('sentence-feedback')).toHaveAttribute('data-grade', 'right', { timeout: 15_000 });
   await expect(page.getByTestId('sentence-feedback-headline')).toHaveText('定下来 used naturally — a clear, connected plan');
-  await expect(page.getByTestId('sentence-pills')).toBeVisible();
+  // Quiet when clear (docs/INSTANT_FEEDBACK.md): a read with nothing wrong keeps no pill — Claude's card is the word.
+  await expect(page.getByTestId('sentence-pills')).toHaveCount(0);
   await page.mouse.move(0, 0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-11-long-spoken-right.png`, fullPage: true });
 });

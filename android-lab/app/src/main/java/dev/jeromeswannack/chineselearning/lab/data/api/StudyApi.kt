@@ -210,7 +210,13 @@ data class SentenceDto(
 data class SentencesAnswer(val sentences: List<SentenceDto> = emptyList())
 
 @Serializable
-data class GenerateSentencesBody(val count: Int? = null, val customPrompt: String? = null, val keepExisting: Boolean? = null)
+data class GenerateSentencesBody(
+    val count: Int? = null,
+    val customPrompt: String? = null,
+    val keepExisting: Boolean? = null,
+    /** "simple": short, easy sentences ("+ More sentences" on a listening card short of simple ones, core ListenContext.moreWant). */
+    val want: String? = null,
+)
 
 suspend fun Api.noteSentences(noteId: String): List<SentenceDto> = get<SentencesAnswer>("/api/notes/${enc(noteId)}/sentences").sentences
 
@@ -222,14 +228,14 @@ suspend fun Api.generateSentenceSet(noteId: String, body: GenerateSentencesBody)
  * Sentence round's buffer (core SentenceHistory.moreWanted), [counts] = how many to make per note.
  */
 @Serializable
-data class SentenceTopUpBody(val note_ids: List<String>, val reason: String? = null, val counts: Map<String, Int>? = null)
+data class SentenceTopUpBody(val note_ids: List<String>, val reason: String? = null, val counts: Map<String, Int>? = null, val want: String? = null)
 
 @Serializable
 data class SentenceTopUpAnswer(val queued: Int = 0, val note_ids: List<String> = emptyList())
 
 /** "Listen in context": notes with fewer than five sentences get more ADDED in the background (POST /api/sentences/top-up). */
-suspend fun Api.topUpSentences(noteIds: List<String>, reason: String? = null, counts: Map<String, Int>? = null): SentenceTopUpAnswer =
-    post<SentenceTopUpBody, SentenceTopUpAnswer>("/api/sentences/top-up", SentenceTopUpBody(noteIds, reason, counts))
+suspend fun Api.topUpSentences(noteIds: List<String>, reason: String? = null, counts: Map<String, Int>? = null, want: String? = null): SentenceTopUpAnswer =
+    post<SentenceTopUpBody, SentenceTopUpAnswer>("/api/sentences/top-up", SentenceTopUpBody(noteIds, reason, counts, want))
 
 suspend fun Api.deleteSentenceSet(noteId: String) {
     val res = send("DELETE", "/api/notes/${enc(noteId)}/sentences")

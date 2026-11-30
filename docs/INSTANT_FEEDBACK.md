@@ -14,7 +14,67 @@ and a poor **grader**, and this tooling is built on exactly that:
 - **`clean` (the `no_flag` gate)**: meaning = yes ∧ P(better way) < 0.2 ∧ no flag — ~18–20% of answers, ~90% of them a
   later ✓ from Claude. The only case where an instant ✓ may stand without Claude, and only where a wrong ✓ is cheap
   (practice).
-- **"Clear" is not a ✓**: understandable 4 is only ~72% a later ✓ → "Clear · checking…" while Claude checks.
+- **"Clear" is not a ✓**: understandable 4 is only ~72% a later ✓ — it used to say "Clear · checking…" while Claude
+  checked; since Nov 2026 a read with nothing wrong says NOTHING ("Quiet when clear" below).
+
+## Quiet when clear (Nov 2026)
+
+Jerome, on 强大 (他 said 它是一个内心强大的人; the box was green, then a "Clear ▸" chip, ✨ Say it better and Open in
+Coach): "if I said the thing clearly, or even if it matches one of the example sentences perfectly, the say it better and
+… open in coach buttons probably just shouldn't appear … It could just be green and successful. And absence of other
+things means that I said the thing well."
+
+- **Nothing wrong = nothing shown** (`isQuietInstant`, `InstantView.quiet`): route `clean`, or route `unsure` with meaning
+  yes + understandable 4 + errors none (no flag). No chip, no ✨ Say it better, no Open in Coach, no 💬 Coach pill (gone);
+  the Coach stays in the card's ⋯ → Sentence coach. While Claude checks the same answer: nothing either (Claude's card is
+  the word), and after it no kept pill — Claude is not told about one (`reviewPillIds` → []).
+- **Something small still says so**: unsure with a minor error, understandable 3 or meaning "partly" → **"Mostly clear"**
+  (+ ✨ Say it better / Open in Coach; "Mostly clear · checking…" while Claude checks). Every flag shows as before.
+- **An example sentence said = no read at all** (`matchedExampleSentence`, `shared/instant-feedback/exampleMatch.ts`, Lab
+  `InstantFeedback.matchedExample`, parity-tested): the take is the card's own sentence or a sentence of its set by the
+  Coach's practise rule (`practiseSentence`: punctuation / spaces / numbers ignored, homophones by sound — 他 / 她 / 它 —,
+  an optional 儿, one swallowed 是 / 的 / 了; NOT `contains` — more words around it get the read). No Jev call; the read
+  card and the English → 汉字 card (the picked example first) show the green box alone.
+- Analytics: `feedback.instant_shown { …, quiet }` (quiet = nothing was shown).
+
+## One Say it better card (Nov 2026)
+
+Jerome: a chip's reason box ("≈ Could be more natural ▾" → "我整天逛了逛 doesn't quite fit…") and the ✨ Say it better card
+under it "do the same thing". Now ONE affordance on the read card and the English → 汉字 card (web `InstantFeedbackLine`,
+Lab `InstantSentenceLine` / `InstantLineContent`):
+
+- the chips are **plain labels** (never toggles);
+- **✨ Say it better** opens ONE card: the better version (sentence, pinyin, English, ▶ + 🎤 Say it) and ONE why line — the
+  rewrite's own (`sentence-fix`'s `why`);
+- the chip's own reason (`POST /api/instant-feedback/explain`) is only the fallback why when the rewrite FAILED (the top
+  chip's; "Couldn't rewrite it right now." + that line) — never beside the rewrite's why. The endpoint stays for old
+  apps and the kept pill row after a Claude check (lessons), which still opens a reason per pill;
+- **Open in Coach** stays the one secondary action.
+
+## Word ✓, sentence ✓ / ≈ / ✗ (Nov 2026)
+
+Jerome, on 方面 (English → 汉字 card; picked 他在学习方面很聪明, said 学习方面他很聪明; the box went fully green): "I got the
+WORD right but didn't really say the sentence right … green around the word, but orange or red around the sentence."
+`sentenceTone({ exampleMatch, result, reading })` (`shared/instant-feedback/instant.ts`, Lab `InstantFeedback.sentenceTone`,
+parity-tested) gives the "You said" box / row the SENTENCE's colour; the word's ✓ is a small green pill inside it
+("✓ 方面"). The card's own verdict (rating, Hard mode, the homework pass) is unchanged: the word was said.
+
+| Tone | When | Box |
+|---|---|---|
+| `right` | an example said (`Matches the example`), or a read with nothing wrong (`isQuietInstant`) | ✓ green "Good sentence", nothing under it |
+| `close` | understandable but not good Chinese: a minor error, understandable 3, meaning partly (a paraphrase that drops / changes part of the picked example), Could be more natural, Something's off (errors serious), Check the target word | ≈ yellow "Sentence could be better" + the chips + ✨ Say it better / Open in Coach |
+| `wrong` | it makes no sense: Doesn't quite make sense (meaning no), Hard to follow (understandable ≤ 2), A target word is missing | ✗ red "Sentence unclear" + the chips + buttons |
+| `checking` | the read is on its way | blue dots "Checking the sentence…" — never green first |
+| `unknown` | no read (offline, a failure, no key) | grey "Used in a sentence", the word pill only |
+
+A serious grammar error in a sentence that is still understandable is ≈, not ✗ (Jerome: "understandable but not good
+Chinese → orange, made no sense → red"). A re-ordering alone is the instant read's call, never red by itself. **The 方面
+case**: a representative read of 学习方面他很聪明 against the picked example (meaning yes, understandable 4, natural 3,
+errors minor — 在 dropped —, P(better) 0.4) is ≈ "Sentence could be better"; the same read with no error would be ✓.
+On the English → 汉字 card the example row marks the example's characters he didn't say (`diffHanzi`) and has **🎤 Say
+it** — the Coach's practise row on the example (practice only; `coach.practise_say { surface: production_example }`).
+Web `YouSaid` / `YouSaidRow` (`sentenceTone`), Lab `YouSaidBox` / `SpokenResultRow`; screenshots
+`docs/pr-screenshots/quiet-when-clear/`.
 
 ## The pieces
 
@@ -37,7 +97,7 @@ experiment's (translate) or written the same way.
 ### The E2E stand-in
 
 `fakeInstantSignals` (hermetic — no Jev call in E2E, whatever key is set): the answer contains 乱 → hard to follow +
-something off; starts with the target word (银行我去了) or contains 吗吗 → could be more natural; contains 吧 → unsure;
+something off; starts with the target word (银行我去了) or contains 吗吗 → could be more natural; contains 吧 → unsure with a minor slip ("Mostly clear");
 anything else → clean.
 
 ### The Coach (`coach_check`): instant read on ✏️ Check + ⚡ Quick check (beta)
@@ -119,10 +179,10 @@ and get immediate feedback — could I have said it better? is there a more idio
   "contains" always did for Good / Hard mode / the homework pass) instead of the yellow "≈ Contains the answer".
 - **Instant read** of the sentence (target word + its meaning as context, task "Use 银行 (bank) in a sentence of your
   own."), shown under "You said":
-  - clean → "✓ Natural", no buttons, a small **"💬 Coach"** pill beside it (chip-sized; was a "More ▸" text link
-    until Nov 2026) → `/coach?text=…&action=check` with the sentence;
+  - nothing wrong (clean, or unsure but fully clear) → nothing ("Quiet when clear"; the 💬 Coach pill went with it);
   - flagged → its chips + **✨ Say it better** + **Open in Coach**;
-  - unsure → "Clear" / "Mostly clear" + both buttons.
+  - unsure with a slip → "Mostly clear" + both buttons;
+  - the box itself takes the sentence's tone ("Word ✓, sentence ✓ / ≈ / ✗").
 - **✨ Say it better** = the sentence-making fix path (`POST /api/lessons/sentence-fix`, words = [the word], told the
   flags as the problem): his sentence minimally rewritten + one line why (the fix tool's new optional `why`), then ▶ +
   🎤 Say it to practise it (PractiseSentence / Lab `PractiseSentenceRow`; nothing stored).
@@ -193,10 +253,10 @@ docs/STUDY_SESSION.md "Say the answer" → "Or say a sentence" (`shared/study/pr
 - A spoken answer holding the word in a sentence (`contains` + ≥ 2 more characters) is right: "✓ Used in a sentence".
 - The instant read, practice only, with no Claude grade behind it (`allowFinal`): a picked example → `translate` (its
   English, its Chinese as the model answer, the word as the focus) + "The example: … ▶" to compare; his own sentence →
-  `read_sentence` (the read card's request). ✓ Natural + 💬 Coach / the flags + ✨ Say it better + Open in Coach, as on
-  the read card — and each chip opens its reason on a tap (the kept pills' `POST /api/instant-feedback/explain`).
+  `read_sentence` (the read card's request). Nothing when nothing is wrong / the flags + ✨ Say it better + Open in Coach,
+  as on the read card (the chips are plain labels — "One Say it better card" below).
 - Web `components/study/ProductionSentences.tsx` (`InstantFeedbackLine reasonRequest`), Lab `ui/study/ProductionSentenceUi.kt`
-  (`InstantSentenceLine request / tappableChips`). E2E `production-card-sentence.spec.ts`.
+  (`InstantSentenceLine request`). E2E `production-card-sentence.spec.ts`.
 
 ### Rollout: instant read while Claude checks (`translate`, `oral`, `sentence_making`)
 
@@ -206,7 +266,7 @@ revision), Jev never replaces it. It fills the 1.5–3 s wait instead: `InstantW
 UNDER "Claude is checking…", and Claude's card replaces it when it lands:
 
 - a flag at once — "≈ Could be more natural", "Hard to follow", "Something's off", "Doesn't quite make sense";
-- otherwise "Clear · checking…" / "Mostly clear · checking…";
+- otherwise "Mostly clear · checking…" — or nothing when the read found nothing wrong ("Quiet when clear");
 - chips only. There is never a ✓, never a verdict and never a button (`instantView(…, { claudeChecking: true })`). A
   cached Claude check that lands first simply means the line is never seen.
 
@@ -276,7 +336,7 @@ pills stay, Claude reads them, and either can correct the other — by one docum
 | Read card, **the word used in a sentence** | same | Device: contains the word → match (was "≈ Contains the answer") | instant | **Yes (PR 1)**: `read_sentence` instant read, ✓ Natural may stand (practice, a wrong ✓ is cheap), flags → ✨ Say it better / Coach. |
 | Read card, take the device can't accept (✗) | same | Claude read-aloud check (`/api/lessons/answer-check`, `read_aloud`) | ~1.8 s | No — the question is "did he READ these characters" (a same-meaning word = ≈); the rubric judges a sentence of his own, not a reading. |
 | Typing cards: "Say the answer" (🎤), Say it again, 🎤 Say it practice | `useSpokenAnswer` / StudyViewModel | Device: `checkSpokenAnswer` (homophones by sound, contains, tones off) | instant | No for the word itself — deterministic, exact. |
-| English → 汉字 card, **the word said in a sentence** (an English example picked, or his own) | same | Device: contains the word → right ("✓ Used in a sentence") | instant | **Yes**: `translate` (a picked example) / `read_sentence` (his own) instant read, ✓ Natural may stand, flags → ✨ Say it better / Coach, chips tap for a reason. |
+| English → 汉字 card, **the word said in a sentence** (an English example picked, or his own) | same | Device: contains the word → right ("✓ Used in a sentence") | instant | **Yes**: `translate` (a picked example) / `read_sentence` (his own) instant read, ✓ Natural may stand, flags → ✨ Say it better (one card: the better version + its why) / Coach. |
 | Typing card sentence answer the device doesn't accept (Hard mode's question) | `useSentenceQuestionCheck` / Lab | Claude answer check (translate) | ~1.8 s | Not yet — it would fit (`translate`, chips while checking), but Hard mode's question card is a gate with its own "Checking…" layout; left for a follow-up rather than squeezing chips into it. |
 | Homework pass word | StudyPage `pass` / StudyRoute pass | Same as the study card (device, read-take check) | as above | Inherits the read card's sentence read (PR 1). |
 | Sentence round (between question and answer) | `SentenceRound`, `SentenceListenExercise` / Lab | Device first; translate / listen answers the device doesn't accept → Claude answer check | ~1.8 s | Not yet — the round's exercises have a compact one-line result; candidate for the chips-while-checking line. |

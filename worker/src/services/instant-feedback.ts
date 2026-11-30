@@ -182,7 +182,8 @@ export function fakeInstantSignals(input: InstantInput): InstantSignals {
   if ((word && answer.startsWith(word)) || answer.includes('吗吗')) return { ...clean, natural: 2, p_better: 0.85 };
   // coach_check: 先 after the verb phrase (我吃了饭先) → "Not quite yet" with a word-order pill (fakeInstantIssues).
   if (input.surface === 'coach_check' && /了.*先$/u.test(answer)) return { ...clean, understandable: 3, natural: 2, errors: 'minor', p_better: 0.9 };
-  if (answer.includes('吧')) return { ...clean, natural: 3, p_better: 0.3 };
+  // Unsure with a small slip ("Mostly clear"; a fully clear unsure read is quiet — docs/INSTANT_FEEDBACK.md).
+  if (answer.includes('吧')) return { ...clean, natural: 3, errors: 'minor', p_better: 0.3 };
   return clean;
 }
 

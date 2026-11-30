@@ -231,3 +231,76 @@ test('a listening card shown twice: fresh sentences, a new set and order the sec
   await expect(page.getByTestId('listen-row-new')).toHaveCount(fresh.length);
   for (const key of fresh) await expect(page.locator(`[data-testid="listen-row"][data-key="${key}"]`)).toHaveAttribute('data-fresh', 'true');
 });
+
+// Jerome, Nov 2026: "always have one or two simple sentences to listen to … sometimes it's too hard."
+const LEVELLED = [
+  { hanzi: '虽然我们打算去北京，但是下雨了，所以没去成。', translation: 'We planned to go to Beijing, but it rained, so we didn’t make it.' },
+  { hanzi: '我们公司明年打算在上海开一家新的分店。', translation: 'Our company plans to open a new branch in Shanghai next year.' },
+  { hanzi: '他算了算钱，打算买那辆车。', translation: 'He counted his money and decided to buy that car.' },
+  { hanzi: '你知道他们这个周末打算和朋友一起去哪儿玩吗？', translation: 'Do you know where they plan to go with friends this weekend?' },
+  { hanzi: '我打算学中文。', translation: 'I plan to study Chinese.' },
+];
+
+test('levels: every row has a level pill, two simple sentences first, then the harder ones', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const email = `listen-levels-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const auth = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Jerome' } });
+  const token = auth.session_token;
+  const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token, data: { name: 'Plans' } });
+  const note = await api<{ id: string }>(request, `/api/decks/${deck.id}/notes`, {
+    method: 'POST', token, data: {
+      hanzi: '打算', pinyin: 'dǎsuàn', english: 'to plan; to intend',
+      sentence_clue: CLUE, sentence_clue_pinyin: 'Nǐ zhōumò dǎsuàn zuò shénme?', sentence_clue_translation: 'What are you planning to do this weekend?',
+    },
+  });
+  await page.route(`**/api/notes/${note.id}/sentences`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const now = new Date().toISOString();
+    const sentences = LEVELLED.map((s, i) => ({
+      id: `lv-s${i}`, note_id: note.id, position: i, ...s, pinyin: null, audio_url: null, focus: i === 0 ? 'complex' : 'core',
+      focus_note: null, explanation: null, created_at: now, updated_at: now,
+    }));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sentences }) });
+  });
+  const topUps: Array<{ note_ids?: string[]; want?: string }> = [];
+  await page.route('**/api/sentences/top-up', async (route) => {
+    topUps.push(JSON.parse(route.request().postData() || '{}'));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"queued":0,"note_ids":[]}' });
+  });
+  await page.route('**/api/sentences/*/ensure-audio', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":"failed","audio_url":null}' }));
+
+  await page.goto(`/decks?session_token=${token}`);
+  await page.locator('.header').waitFor({ timeout: 30000 });
+  await expect(page.getByText('Plans')).toBeVisible({ timeout: 30000 });
+  await page.goto(`/study?deck=${deck.id}&autostart=true`);
+  await untilListeningCard(page);
+
+  const rows = page.getByTestId('listen-row');
+  await expect(rows).toHaveCount(4);
+  // Six sentences, two simple (the card's own + 我打算学中文): both are on, first, then medium, then complex.
+  const levels = await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-level') ?? ''));
+  expect(levels.slice(0, 2)).toEqual(['simple', 'simple']);
+  const rank = (l: string) => ['simple', 'medium', 'complex'].indexOf(l);
+  expect([...levels].sort((a, b) => rank(a) - rank(b))).toEqual(levels);
+  await expect(page.getByTestId('listen-row-level')).toHaveText(levels.map((l) => l[0].toUpperCase() + l.slice(1)));
+  // The pill says nothing about the content.
+  await expect(page.getByTestId('listen-context')).not.toContainText('打算');
+  // Enough simple ones: no simple top-up asked for.
+  expect(topUps.filter((b) => b.want === 'simple')).toEqual([]);
+  await page.waitForTimeout(600);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/01-question-levels.png` });
+
+  // The answer side: an open row shows the same level.
+  await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
+  const showAll = page.getByRole('button', { name: 'Show all' });
+  await showAll.waitFor({ timeout: 15000 });
+  await showAll.click();
+  await expect(page.getByTestId('sentence-set-level').first()).toBeVisible();
+  const answerLevels = await page.getByTestId('sentence-set-level').allTextContents();
+  expect(answerLevels.slice(0, 4)).toEqual(levels.map((l) => l[0].toUpperCase() + l.slice(1)));
+  if (SHOTS) {
+    await page.getByTestId('study-sentences').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOTS}/02-answer-levels.png` });
+  }
+});

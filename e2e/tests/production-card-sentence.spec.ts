@@ -113,7 +113,7 @@ async function sayIt(page: Page, mic: ReturnType<Page['getByTestId']>) {
   await expect(page.getByTestId('study-card-back')).toBeVisible({ timeout: 15000 });
 }
 
-test('pick an English example, say it in Chinese: ✓ Used in a sentence, the example to compare, ✓ Natural (tap → why)', async ({ page, request }) => {
+test('pick an English example, say it in other words: ✓ 银行 + ✓ Good sentence, the example to compare (marked) with 🎤 Say it', async ({ page, request }) => {
   test.setTimeout(150_000);
   const { mic, instant } = await setUp(page, request, '我要去银行拿钱。', BANK, { set: true });
   // The question: the English example only — never its Chinese or pinyin before the answer.
@@ -145,25 +145,41 @@ test('pick an English example, say it in Chinese: ✓ Used in a sentence, the ex
   await sayIt(page, mic);
   const said = page.getByTestId('spoken-result');
   await expect(said).toHaveAttribute('data-state', 'sentence');
-  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Used in a sentence');
   await expect(said.getByTestId('you-said-coach')).toHaveCount(0);
   await expect(page.getByTestId('spoken-answer')).toHaveAttribute('data-verdict', 'contains');
-  // The example to compare, with ▶.
-  await expect(page.getByTestId('production-example-hanzi')).toHaveText(EXAMPLE_ZH);
+  // The example to compare, with ▶ — the characters he didn't say marked — and 🎤 Say it to practise it.
+  await expect(page.getByTestId('production-example-hanzi')).toHaveText(/我去银行取钱/);
+  await expect(page.getByTestId('production-example-hanzi')).toHaveAttribute('data-diff', 'true');
   await expect(page.getByTestId('production-example-play')).toBeVisible();
-  // The instant read: the translate surface (the English, the example as the model answer).
+  await expect(page.getByTestId('production-example-practise')).toBeVisible();
+  // The instant read: the translate surface (the English, the example as the model answer) — ONE request for the
+  // row's tone and the line under it.
   const line = page.getByTestId('instant-feedback');
   await expect(line).toHaveAttribute('data-route', 'clean', { timeout: 15000 });
   await expect(page.getByTestId('production-result')).toHaveAttribute('data-surface', 'translate');
   expect(instant).toHaveLength(1);
   expect(instant[0]).toMatchObject({ surface: 'translate', input: 'spoken', prompt_en: EXAMPLE_EN, model_answer: EXAMPLE_ZH, words: ['银行'], focus: '银行 (bank)' });
-  await expect(page.getByTestId('instant-coach-pill')).toBeVisible();
-  // A chip opens its reason (POST /api/instant-feedback/explain; the stand-in answers).
-  await page.getByTestId('instant-chip-natural').click();
-  await expect(page.getByTestId('instant-pill-reason')).toHaveAttribute('data-state', 'done', { timeout: 15000 });
+  // Nothing wrong found: the green row alone — the word pill + ✓ Good sentence, no chip, no buttons.
+  await expect(said).toHaveAttribute('data-sentence-tone', 'right');
+  await expect(said.getByTestId('you-said-word')).toHaveText('✓ 银行');
+  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Good sentence');
+  await expect(page.locator('[data-testid^="instant-chip"]')).toHaveCount(0);
+  await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
+  await expect(page.getByTestId('instant-coach')).toHaveCount(0);
   // Practice only: the ratings are there, nothing blocks them.
   await expect(page.getByRole('button', { name: /Good/ }).first()).toBeVisible();
   await shot(page, 'production-03-answer-clean');
+
+  // 🎤 Say it under the example: the Coach's practise row on the example itself (practice only). Heard 我去银行拿钱。
+  await page.unroute(/\/api\/transcribe$/);
+  await page.route(/\/api\/transcribe$/, (route) => route.fulfill({ json: { text: '我去银行拿钱。', language: 'zh', provider: 'e2e' } }));
+  await page.getByTestId('production-example-practise-mic').click();
+  await page.waitForTimeout(1200);
+  await page.getByTestId('production-example-practise-mic').click();
+  const practised = page.getByTestId('production-example-practise-result');
+  await expect(practised).toHaveAttribute('data-state', 'wrong', { timeout: 20000 });
+  await page.getByTestId('production-example').scrollIntoViewIfNeeded();
+  await shot(page, 'production-03c-example-practised');
 });
 
 test('Jerome\'s case — "to ask for time off", no example tapped, he says 你需要请假: ✓ Used in a sentence (right) + the read of his own sentence', async ({ page, request }) => {
@@ -182,14 +198,15 @@ test('Jerome\'s case — "to ask for time off", no example tapped, he says 你�
   const said = page.getByTestId('spoken-result');
   // Was the yellow "≈ Contains the answer" with no sentence feedback.
   await expect(said).toHaveAttribute('data-state', 'sentence');
-  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Used in a sentence');
   await expect(page.getByTestId('spoken-answer')).toHaveClass(/spoken-answer-hanzi--right/);
   await expect(page.getByTestId('production-example')).toHaveCount(0);
   await expect(page.getByTestId('production-result')).toHaveAttribute('data-surface', 'read_sentence');
   await expect(page.getByTestId('instant-feedback')).toHaveAttribute('data-route', 'clean', { timeout: 15000 });
   expect(instant[0]).toMatchObject({ surface: 'read_sentence', input: 'spoken', words: ['请假'], task: 'Use 请假 (to ask for time off) in a sentence of your own.' });
-  await expect(page.getByTestId('instant-chip-natural')).toBeVisible();
-  await expect(page.getByTestId('instant-coach-pill')).toBeVisible();
+  // Quiet when clear: ✓ 请假 + ✓ Good sentence, nothing under it.
+  await expect(said).toHaveAttribute('data-sentence-tone', 'right');
+  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Good sentence');
+  await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
   await shot(page, 'production-03b-free-sentence');
 });
 
@@ -207,11 +224,18 @@ test('a sentence of his own, flagged: ≈ Could be more natural, ✨ Say it bett
   expect(instant[0]).toMatchObject({ surface: 'read_sentence', words: ['银行'], task: 'Use 银行 (bank) in a sentence of your own.' });
   await expect(page.getByTestId('instant-chip-more_natural')).toContainText('Could be more natural');
   await expect(page.getByTestId('instant-coach')).toBeVisible();
+  // The word ✓, the sentence ≈.
+  await expect(page.getByTestId('spoken-result')).toHaveAttribute('data-sentence-tone', 'close');
+  await expect(page.getByTestId('spoken-result').getByTestId('spoken-result-chip')).toHaveText('Sentence could be better');
+  // The chips are plain labels (ONE ✨ Say it better card carries the better version + its why).
+  await expect(page.getByTestId('instant-chip-more_natural')).toHaveJSProperty('tagName', 'SPAN');
   await shot(page, 'production-04-answer-flagged');
   await page.getByTestId('instant-say-better').click();
   await expect(page.getByTestId('instant-fix-hanzi')).toHaveText('我明天去银行。', { timeout: 15000 });
   await expect(page.getByTestId('instant-fix-why')).toBeVisible();
   await expect(page.getByTestId('instant-fix-practise')).toBeVisible();
+  // One why only: the rewrite's — no chip reason box beside it.
+  await expect(page.getByTestId('instant-pill-reason')).toHaveCount(0);
   await page.getByTestId('instant-fix').scrollIntoViewIfNeeded();
   await shot(page, 'production-05-say-it-better');
 });
@@ -227,5 +251,21 @@ test('a take without the word is judged as before: not right, no instant read', 
   await expect(page.getByTestId('spoken-answer')).toHaveAttribute('data-verdict', 'wrong');
   await expect(page.getByTestId('production-result')).toHaveCount(0);
   await expect(page.getByTestId('instant-feedback')).toHaveCount(0);
+  expect(instant).toHaveLength(0);
+});
+
+test('the picked example said as it is: ✓ Matches the example, no instant read, nothing marked', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const { mic, instant } = await setUp(page, request, '我去银行取钱。', BANK, { set: true });
+  await expect(page.getByTestId('production-sentences')).toBeVisible({ timeout: 15000 });
+  await page.getByTestId('production-sentence-0').click();
+  await sayIt(page, mic);
+  const said = page.getByTestId('spoken-result');
+  await expect(said).toHaveAttribute('data-sentence-tone', 'right', { timeout: 15000 });
+  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Matches the example');
+  await expect(page.getByTestId('production-result')).toHaveAttribute('data-example-match', 'true');
+  await expect(page.getByTestId('production-example-hanzi')).not.toHaveAttribute('data-diff', 'true');
+  await expect(page.getByTestId('instant-feedback')).toHaveCount(0);
+  await page.waitForTimeout(1500);
   expect(instant).toHaveLength(0);
 });

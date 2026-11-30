@@ -41,6 +41,7 @@ import { useLongPress } from './chat/useLongPress';
 import { UndoToast } from './upNext/UpNextBoard';
 import { SentenceHideSheet } from './study/SentenceHideSheet';
 import { naturalSentencesFirst } from '@shared/study/sentenceFocus';
+import { sentenceLevel, SENTENCE_LEVEL_LABELS } from '@shared/study/sentenceLevel';
 import { canonicalSentenceKey, isCardSentenceRow, withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
 
 /**
@@ -66,13 +67,17 @@ import { canonicalSentenceKey, isCardSentenceRow, withCardSentence, type NoteCar
 /** A collapsed row's words (Lab `SENTENCE_TAP_TO_REVEAL` in ui/study/Sentences.kt). */
 export const SENTENCE_TAP_TO_REVEAL = 'Tap to reveal';
 
+/**
+ * The focus badges an open row carries. How HARD a sentence is is no longer a focus ("Complex" was the generator's
+ * tag): every open row shows its level instead — Simple · Medium · Complex (shared/study/sentenceLevel.ts), the
+ * same pill as on the listening card's question (Lab: ui/study/Sentences.kt).
+ */
 const FOCUS_LABELS: Record<string, string> = {
   from_card: 'From the card',
   core: 'Core',
   shared_character: 'Shared character',
   contrast: 'Contrast',
   collocation: 'Collocation',
-  complex: 'Complex',
 };
 
 const COUNT_OPTIONS = [5, 10];
@@ -137,6 +142,8 @@ interface SentenceSetProps {
    * synced yet, the editor's unsaved text) it is made from these (shared/study/cardSentence.ts).
    */
   note?: NoteCardSentenceFields | null;
+  /** The note's hanzi: each sentence's level (Simple · Medium · Complex) is judged against it. */
+  word?: string | null;
   /** Rendered inside the study card: always open, tighter spacing. */
   compact?: boolean;
   /** Start with the list expanded (non-compact only; the study card is always open). */
@@ -182,6 +189,7 @@ interface SentenceSetProps {
 export function SentenceSet({
   noteId,
   note,
+  word,
   compact = false,
   defaultOpen = true,
   variant = 'card',
@@ -791,6 +799,7 @@ export function SentenceSet({
             const isFullyShown = stage >= steps.length;
             const isBlank = stage === 0 && !isEnglishFirst;
             const focusLabel = row.focus ? FOCUS_LABELS[row.focus] : null;
+            const level = sentenceLevel(row, word);
             const showFocus = focusLabel && row.focus !== 'core';
             const isThisPlaying = isPlaying && playingId === row.key;
             const practiseMode = practiseOn
@@ -908,8 +917,11 @@ export function SentenceSet({
                       {SENTENCE_AUDIO_COMING_LABEL}
                     </span>
                   )}
-                  {isFullyShown && ((showFocus && !row.fromCard) || row.focus_note) && (
+                  {isFullyShown && (
                     <div className="sentence-set-focus">
+                      <span className={`sentence-set-badge sentence-set-level sentence-set-level--${level}`} data-testid="sentence-set-level">
+                        {SENTENCE_LEVEL_LABELS[level]}
+                      </span>
                       {showFocus && !row.fromCard && (
                         <span className="sentence-set-badge">{focusLabel}</span>
                       )}

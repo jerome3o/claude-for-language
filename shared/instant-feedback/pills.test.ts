@@ -7,6 +7,7 @@ import {
 const clean: InstantSignals = { meaning: 'yes', p_meaning_yes: 0.95, understandable: 4, natural: 4, errors: 'none', p_better: 0.05 };
 const garbled = instantRoute({ ...clean, understandable: 1, errors: 'serious', natural: 1, p_better: 0.97 });
 const awkward = instantRoute({ ...clean, natural: 2, p_better: 0.85 });
+const slip = instantRoute({ ...clean, errors: 'minor', p_better: 0.3 });
 
 describe('the target-word flags (sentence_making)', () => {
   it('missing first, misused after the sentence flags', () => {
@@ -18,7 +19,11 @@ describe('the target-word flags (sentence_making)', () => {
 
 describe('the pills Claude reviews', () => {
   it('the shown chips, then every other flag', () => {
-    expect(reviewPillIds(instantRoute(clean))).toEqual(['clear']);
+    // A quiet read (nothing wrong) has no pill: Claude's card is the word (docs/INSTANT_FEEDBACK.md "Quiet when clear").
+    expect(reviewPillIds(instantRoute(clean))).toEqual([]);
+    expect(pillCacheTag(instantRoute(clean))).toBe('pills:none');
+    expect(pillsPromptBlock(instantRoute(clean), { review: true })).toBe('');
+    expect(reviewPillIds(slip)).toEqual(['mostly_clear']);
     expect(reviewPillIds(garbled)).toEqual(['hard_to_follow', 'something_off', 'more_natural']);
     expect(reviewPillIds(null)).toEqual([]);
     expect(pillCacheTag(garbled)).toBe('pills:hard_to_follow,something_off,more_natural');
@@ -61,16 +66,18 @@ describe('a strong flag is never silently ignored', () => {
 
 describe('the pill row', () => {
   it('while Claude checks: Jev\'s chips, not tappable', () => {
-    expect(pillRow(instantRoute(clean), { checking: true })).toEqual([{ id: 'clear', label: 'Clear · checking…', tone: 'neutral', state: 'checking', note: '', tappable: false }]);
+    expect(pillRow(slip, { checking: true })).toEqual([{ id: 'mostly_clear', label: 'Mostly clear · checking…', tone: 'neutral', state: 'checking', note: '', tappable: false }]);
+    expect(pillRow(instantRoute(clean), { checking: true })).toEqual([]);
   });
   it('after: kept, Claude\'s word on each', () => {
     expect(pillRow(awkward, { checking: false, review: [{ id: 'more_natural', agree: false, note: '' }] })[0])
       .toMatchObject({ label: 'Could be more natural', state: 'cleared', tone: 'neutral', note: PILL_CLEARED_NOTE, tappable: true });
     expect(pillRow(awkward, { checking: false, review: [{ id: 'more_natural', agree: true, note: 'x' }] })[0]).toMatchObject({ state: 'agreed', tone: 'flag', note: '' });
-    expect(pillRow(instantRoute(clean), { checking: false, review: [{ id: 'clear', agree: false, note: '了 is missing' }] })[0])
-      .toMatchObject({ label: 'Clear', state: 'flagged', tone: 'flag', note: 'Claude: 了 is missing' });
+    expect(pillRow(slip, { checking: false, review: [{ id: 'mostly_clear', agree: false, note: '了 is missing' }] })[0])
+      .toMatchObject({ label: 'Mostly clear', state: 'flagged', tone: 'flag', note: 'Claude: 了 is missing' });
     expect(pillRow(garbled, { checking: false, review: [{ id: 'hard_to_follow', agree: false, note: 'reads fine' }], checkedAgain: ['hard_to_follow'] })[0])
       .toMatchObject({ state: 'checked_again', note: 'Checked again: fine — reads fine' });
-    expect(pillRow(instantRoute(clean), { checking: false })[0]).toMatchObject({ label: 'Clear', state: 'plain', tappable: true });
+    expect(pillRow(slip, { checking: false })[0]).toMatchObject({ label: 'Mostly clear', state: 'plain', tappable: true });
+    expect(pillRow(instantRoute(clean), { checking: false, review: [{ id: 'clear', agree: false, note: 'x' }] })).toEqual([]);
   });
 });
