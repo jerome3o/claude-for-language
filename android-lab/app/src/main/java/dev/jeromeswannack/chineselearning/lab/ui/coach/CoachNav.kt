@@ -51,6 +51,8 @@ fun NavGraphBuilder.coachGraph(nav: LabNav) {
     claudeChatGraph(nav)
     // "🎯 Mini lesson on this mistake": the lesson in the player (preview), `/coach/:c/lesson/:m`.
     coachLessonGraph(nav)
+    // ⚡ Quick check (beta): Jev only, `/coach/quick?text=&spoken=` (docs/CHAT.md "⚡ Quick check (beta)").
+    coachQuickGraph(nav)
 }
 
 /**

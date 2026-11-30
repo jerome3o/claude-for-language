@@ -16,7 +16,7 @@ import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import { VoiceTextInputView } from '../voice/VoiceTextInput';
 import { enterToSubmit } from '../voice/enterToSubmit';
 
-export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, language, online, surface = 'claude_chat', composer, placeholder, submitLabel = 'Send', typeRequest = 0, intentsLabel = 'Or', intentsOnlyWithText = false, compact = false }: {
+export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, language, online, surface = 'claude_chat', composer, placeholder, submitLabel = 'Send', typeRequest = 0, intentsLabel = 'Or', intentsOnlyWithText = false, compact = false, intentLabels }: {
   value: string;
   onChange: (value: string) => void;
   /** `spoken` = sent from the review of a take; `intent` = one of the other buttons (default Ask). */
@@ -30,6 +30,8 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
   typeRequest?: number;
   /** The aria label of the row of other intents. */
   intentsLabel?: string;
+  /** A button's words instead of CLAUDE_INTENT_LABELS (the Chats box's ✏️ Check in ⚡ Quick mode). */
+  intentLabels?: Partial<Record<ClaudeIntent, string>>;
   /** Hide the other intents until there is text; while typing they share the main button's row. */
   intentsOnlyWithText?: boolean;
   /** One-row typing (box 1 → 4 lines · 🎤 · ➤), a lower voice row — the Claude thread view / sheets. */
@@ -83,7 +85,7 @@ export function ClaudeChatComposer({ value, onChange, onSend, busy, failed, lang
           }}
           data-testid={`claude-composer-${intent}`}
         >
-          {CLAUDE_INTENT_LABELS[intent]}
+          {intentLabels?.[intent] ?? CLAUDE_INTENT_LABELS[intent]}
         </button>
       ))}
     </div>

@@ -127,6 +127,8 @@ data class CoachChatUi(
     /** The lesson message being saved ("Save to my mini lessons"). */
     val lessonSaving: String? = null,
     val lessonError: String? = null,
+    /** Screenshots / tests: the instant read the pending ✏️ Check shows (no request). */
+    val instantPreview: dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.Result? = null,
 ) {
     /** A reply is being written in the background: Send waits for it (a mini lesson being written doesn't). */
     val replyPending: Boolean get() = thread.data?.messages?.any { it.isPending && it.content_type != CoachMistakeLesson.CONTENT_TYPE } == true
@@ -195,7 +197,13 @@ internal fun CoachMessageItem(m: CoachMessageDto, ui: CoachChatUi, actions: Coac
                 MistakeLessonCard(content, saving = ui.lessonSaving == m.id, error = null, onPlay = { actions.onPlayLesson(m.id, content) }, onSave = { actions.onSaveLesson(m.id) })
             }
         }
-        m.isPending && m.content_type == "analysis" -> ThinkingCard(ACTION_LOADING.getValue(convAction), note = "You can leave — the answer will be here when you come back.", modifier = Modifier.testTag(COACH_REPLY_PENDING_TAG))
+        m.isPending && m.content_type == "analysis" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThinkingCard(ACTION_LOADING.getValue(convAction), note = "You can leave — the answer will be here when you come back.", modifier = Modifier.testTag(COACH_REPLY_PENDING_TAG))
+            // ✏️ Check: Jev's instant read while Claude checks (docs/CHAT.md "Instant read on ✏️ Check"); gone with the card.
+            if (convAction == CoachAction.CHECK) {
+                ui.thread.data?.messages?.firstOrNull { it.role == "user" }?.content?.let { CoachInstantLine(it, preview = ui.instantPreview) }
+            }
+        }
         m.isPending -> ThinkingBubble(Modifier.testTag(COACH_REPLY_PENDING_TAG))
         m.isFailed -> InlineNotice(
             m.error?.takeIf { it.isNotBlank() } ?: "Claude couldn’t answer — try again.",

@@ -32,7 +32,7 @@ data class InstantFeedbackBody(
 data class InstantFeedbackResultDto(val route: String? = null, val flags: List<String> = emptyList(), val signals: InstantFeedback.Signals? = null)
 
 @Serializable
-data class InstantFeedbackDto(val result: InstantFeedbackResultDto? = null, val cached: Boolean = false, val ms: Double = 0.0)
+data class InstantFeedbackDto(val result: InstantFeedbackResultDto? = null, val issues: Map<String, Double?>? = null, val cached: Boolean = false, val ms: Double = 0.0)
 
 /**
  * What a Claude check says about the instant pills (its reply's `instant` + `pills`; the web's `ClaudePills` /
@@ -108,7 +108,7 @@ object PillReasons {
 }
 
 /** A read, re-derived on the device by the shared rules (a rule changed since the server answered applies too). */
-data class InstantRead(val result: InstantFeedback.Result, val cached: Boolean, val ms: Long)
+data class InstantRead(val result: InstantFeedback.Result, val cached: Boolean, val ms: Long, val issues: Map<String, Double> = emptyMap())
 
 /** How long the app waits for an instant read (the server's own budget is 2.5 s). */
 const val INSTANT_CLIENT_TIMEOUT_MS = 4000L
@@ -145,7 +145,7 @@ object InstantFeedbackCache {
         val read = try {
             withTimeoutOrNull(INSTANT_CLIENT_TIMEOUT_MS) {
                 val dto = api.post<InstantFeedbackBody, InstantFeedbackDto>("/api/instant-feedback", b)
-                InstantFeedback.parse(dto.result?.signals)?.let { InstantRead(it, dto.cached, dto.ms.toLong()) }
+                InstantFeedback.parse(dto.result?.signals)?.let { InstantRead(it, dto.cached, dto.ms.toLong(), dev.jeromeswannack.chineselearning.lab.core.InstantIssues.parse(dto.issues)) }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

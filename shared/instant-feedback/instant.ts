@@ -26,9 +26,11 @@ import { noteKind } from '../progress/known';
  * - `read_sentence`: a read card (中文 → meaning) whose take used the card's word in a sentence of his own;
  * - `sentence_making`: a lesson's "make your own sentence with these words";
  * - `translate`: an English → Chinese answer (lesson translate / listen_translate, the Sentence round);
- * - `oral`: an answer said aloud to a question (oral_expression).
+ * - `oral`: an answer said aloud to a question (oral_expression);
+ * - `coach_check`: a sentence of his own sent to the Coach (✏️ Check, ⚡ Quick check) — no task; `prompt_en` = the English
+ *   he meant, when given. Also asks the issue-type questions (issues.ts).
  */
-export const INSTANT_SURFACES = ['read_sentence', 'sentence_making', 'translate', 'oral'] as const;
+export const INSTANT_SURFACES = ['read_sentence', 'sentence_making', 'translate', 'oral', 'coach_check'] as const;
 export type InstantSurface = (typeof INSTANT_SURFACES)[number];
 
 export function isInstantSurface(v: unknown): v is InstantSurface {

@@ -1,0 +1,275 @@
+/* ⚡ Quick check (beta) + the Coach's mode switch (docs/CHAT.md "⚡ Quick check (beta)"). Tones carry an icon AND words
+   (Jerome is red / green colour-blind): ✓ green, ≈ amber, ✗ red. Mobile first. */
+
+/* ---------- The mode switch: Full | ⚡ Quick beta ---------- */
+.coach-mode-switch {
+  display: inline-flex;
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 999px;
+  padding: 2px;
+  background: var(--color-surface, #f8fafc);
+  white-space: nowrap;
+}
+.coach-mode-switch button {
+  border: none;
+  background: transparent;
+  min-height: 36px;
+  padding: 0 0.6rem;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-light);
+  cursor: pointer;
+  position: relative;
+}
+.coach-mode-switch button::after {
+  /* 44px touch target */
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.coach-mode-switch button.coach-mode-on {
+  background: var(--color-primary);
+  color: #fff;
+}
+.coach-mode-beta {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  background: color-mix(in srgb, var(--color-text-light) 18%, transparent);
+  color: inherit;
+}
+
+/* ---------- The page ---------- */
+.coach-quick-page {
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--color-background);
+  max-width: 720px;
+  margin: 0 auto;
+}
+.coach-quick-header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+  background: var(--color-background);
+  border-bottom: 1px solid var(--color-border, #e2e8f0);
+}
+.coach-quick-header h1 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.0625rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.coach-quick-back {
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  background: none;
+  font-size: 1.25rem;
+  cursor: pointer;
+  color: var(--color-text);
+}
+.coach-quick-main {
+  flex: 1 1 auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.coach-quick-intro,
+.coach-quick-muted {
+  color: var(--color-text-light);
+  font-size: 0.9375rem;
+  margin: 0;
+}
+.coach-quick-earlier {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.coach-quick-try {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-size: 0.9375rem;
+  color: var(--color-text-light);
+}
+.coach-quick-try-n {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.coach-quick-try-text {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--color-text-light) 60%, transparent);
+}
+
+.coach-quick-card {
+  border-radius: 14px;
+  padding: 1rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border, #e2e8f0);
+  border-left-width: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.coach-quick-card--good { border-left-color: var(--result-right); }
+.coach-quick-card--amber { border-left-color: var(--color-partial); }
+.coach-quick-card--red { border-left-color: var(--result-wrong); }
+.coach-quick-sentence {
+  margin: 0;
+  font-size: 1.375rem;
+  line-height: 1.5;
+}
+.coach-quick-finish {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--result-right-ink);
+}
+.coach-quick-main-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  border: 1px solid transparent;
+}
+.coach-quick-main-icon { margin-right: 0.35rem; }
+.coach-quick-main-pill--amber {
+  color: var(--color-partial-ink);
+  background: var(--color-partial-soft);
+  border-color: var(--color-partial);
+}
+.coach-quick-main-pill--red {
+  color: var(--result-wrong-ink);
+  background: color-mix(in srgb, var(--result-wrong) 14%, transparent);
+  border-color: color-mix(in srgb, var(--result-wrong) 45%, transparent);
+}
+.coach-quick-issues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.coach-quick-issue {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-text-light) 10%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--color-text-light) 45%, transparent);
+}
+.coach-quick-hints {
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  font-size: 0.9375rem;
+}
+.coach-quick-hint-level {
+  font-weight: 700;
+  margin-right: 0.375rem;
+}
+.coach-quick-hint-try {
+  color: var(--color-text-light);
+  font-size: 0.8125rem;
+}
+.coach-quick-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--result-right) 10%, transparent);
+}
+.coach-quick-answer-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--color-text-light);
+}
+.coach-quick-answer-text { font-size: 1.25rem; }
+.coach-quick-answer-pinyin { color: var(--color-text-light); }
+.coach-quick-explain p {
+  margin: 0 0 0.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.coach-quick-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.coach-quick-actions .btn {
+  flex: 1 1 0;
+  min-height: 44px;
+}
+.coach-quick-links {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+}
+.coach-quick-link {
+  border: none;
+  background: none;
+  min-height: 44px;
+  padding: 0 0.25rem;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.coach-quick-reading,
+.coach-quick-error {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+.coach-quick-error { color: var(--result-wrong-ink); }
+.coach-quick-compose {
+  padding-left: 1rem;
+  padding-right: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.coach-quick-compose .coach-quick-link { align-self: flex-start; min-height: 36px; }
+.coach-quick-meaning {
+  width: 100%;
+  font-size: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  background: var(--color-surface);
+  color: var(--color-text);
+}

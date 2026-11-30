@@ -5,6 +5,7 @@
  * (the word-by-word breakdown), Translate, the mistake-lesson card, the tool-result chips, and
  * `CoachMessageView` (one coach message: pending / failed / analysis / Markdown reply).
  */
+import { CoachInstantLine } from './CoachInstantLine';
 import { useEffect, useState } from 'react';
 import { isSourceDeckKey } from '@shared/decks/source-decks';
 import { AddedToDeckLine } from '../sourceDecks/AddedToDeckLine';
@@ -491,8 +492,13 @@ export function MistakeLessonCard({ conversationId, messageId, content, offlineN
   );
 }
 
-export function CoachMessageView({ message, action, onRetry, retrying, conversationId, onRetryLesson, mistakeLesson, onLessonSaved, clarify }: {
+export function CoachMessageView({ message, action, onRetry, retrying, conversationId, onRetryLesson, mistakeLesson, onLessonSaved, clarify, instantText }: {
   conversationId: string;
+  /**
+   * ✏️ Check's sentence: while this analysis is pending, Jev's instant read of it shows in the card (CoachInstantLine,
+   * docs/CHAT.md "Instant read on ✏️ Check"). Claude's result replaces the card.
+   */
+  instantText?: string | null;
   /** Translate's "Which do you mean?": its chips (only on the question still waiting for an answer). */
   clarify?: ClarifyChoice | null;
   /** A failed mistake lesson: ask for it again (same message). */
@@ -544,6 +550,7 @@ export function CoachMessageView({ message, action, onRetry, retrying, conversat
           <div className="sentence-loading">
             <div className="sentence-loading-spinner" />
             <p>{ACTION_LOADING[action]}</p>
+            {instantText && action === 'check' && <CoachInstantLine text={instantText} />}
             <p className="coach-pending-note">You can leave — the answer will be here when you come back.</p>
           </div>
         </div>
