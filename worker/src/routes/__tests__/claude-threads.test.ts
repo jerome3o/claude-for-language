@@ -11,7 +11,7 @@ import { Hono } from 'hono';
 import type { ClaudeThreadMessage, ClaudeThreadSummary } from '@shared/claude/api';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import claudeThreads from '../claude-threads';
-import { FAKE_FUN_FACT, FAKE_PRACTICE_CHUNKS, FAKE_STREAM_CHUNKS } from '../../services/claude-agent/fake';
+import { FAKE_EXPLANATION, FAKE_PRACTICE_CHUNKS, FAKE_STREAM_CHUNKS } from '../../services/claude-agent/fake';
 import { LESSON_VOICE_IDS } from '@shared/lesson/voices';
 import type { Env } from '../../types';
 import { seedReaderAndLesson } from '../../services/claude-agent/__tests__/context-seed';
@@ -116,7 +116,7 @@ describe('/api/claude/threads', () => {
     });
   });
 
-  it('a card thread: my Chinese question is checked (not a chip), the typed answer follows the card, the fun-fact tool edits the card', async () => {
+  it('a card thread: my Chinese question is checked (not a chip), the typed answer follows the card, the explanation tool edits the card', async () => {
     const created = await w.call<ThreadBody>('POST', '/api/claude/threads', { client_id: 'c-card', context: { kind: 'card', note_id: 'n1', typed: { answer: '很行', correct: '银行' } }, text: '银行是什么意？', language: 'zh' });
     expect(created.status).toBe(202);
     const mine = created.body.messages[0];
@@ -128,18 +128,18 @@ describe('/api/claude/threads', () => {
     expect(JSON.parse(db.rows<{ context_json: string }>('SELECT context_json FROM coach_conversations WHERE id = ?', [created.body.thread.id])[0].context_json).typed).toEqual({ answer: '很行', correct: '银行' });
 
     // A suggestion chip (quick) isn't checked; a later showing of the card without a typed answer clears it.
-    const chip = await w.call<ThreadBody>('POST', `/api/claude/threads/${created.body.thread.id}/messages`, { client_id: 'chip-1', text: '请给这张卡片加一个有意思的小知识。', quick: true, typed: null });
+    const chip = await w.call<ThreadBody>('POST', `/api/claude/threads/${created.body.thread.id}/messages`, { client_id: 'chip-1', text: '请给这张卡片加个简短的解释。', quick: true, typed: null });
     expect(chip.status).toBe(202);
     const after = await w.call<ThreadBody>('GET', `/api/claude/threads/${created.body.thread.id}`);
     const reply = after.body.messages[3];
     expect(after.body.messages[2].auto_check).toBeNull();
     expect(JSON.parse(db.rows<{ context_json: string }>('SELECT context_json FROM coach_conversations WHERE id = ?', [created.body.thread.id])[0].context_json).typed).toBeUndefined();
-    // The stand-in's fun-fact tool: the card edited through the content service, the result on the reply.
+    // The stand-in's explanation tool: the card edited through the content service, the result on the reply.
     expect(reply).toMatchObject({ role: 'assistant', status: null, content: FAKE_STREAM_CHUNKS.zh.join('') });
     const results = JSON.parse(reply.tool_results!) as Array<{ tool: string; success: boolean; data: { note: { id: string; fun_facts: string } } }>;
     expect(results.map((r) => [r.tool, r.success])).toEqual([['edit_current_card', true]]);
-    expect(results[0].data.note).toMatchObject({ id: 'n1', fun_facts: FAKE_FUN_FACT });
-    expect(db.rows("SELECT fun_facts FROM notes WHERE id = 'n1'")).toEqual([{ fun_facts: FAKE_FUN_FACT }]);
+    expect(results[0].data.note).toMatchObject({ id: 'n1', fun_facts: FAKE_EXPLANATION });
+    expect(db.rows("SELECT fun_facts FROM notes WHERE id = 'n1'")).toEqual([{ fun_facts: FAKE_EXPLANATION }]);
   });
 
   it('a reader page / an exercise: checked against the caller, badged, the context kept up to date by follow-ups, listed by context_ref', async () => {

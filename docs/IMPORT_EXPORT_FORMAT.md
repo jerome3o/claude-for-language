@@ -115,7 +115,7 @@ app's card types:
 
 The Audio → Hanzi card only exists when the note has audio (the model's `req` table and a
 `{{#Audio}}…{{/Audio}}` conditional on the front both say so), so words without a clip never
-produce a blank card. `Notes` holds the fun facts (and the card context, if any).
+produce a blank card. `Notes` holds the explanation (`fun_facts`; and the card context, if any) — the field keeps its name so re-exports update notes.
 
 **汉语学习 Sentence** — fields `Chinese, Pinyin, English, Audio, SourceId`, one Chinese → English
 card. Used for reader pages and for sentences harvested from lessons.

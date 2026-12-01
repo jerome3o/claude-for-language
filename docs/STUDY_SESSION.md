@@ -2975,7 +2975,7 @@ easily-confused / similar-sounding word or near-synonym (`contrast`). Now:
   every sentence must be something a native speaker would naturally say, the word in its common meanings and usual
   collocations, spread over different everyday situations, easiest → hardest; never a sentence built to squeeze in a
   look-alike, homophone, near-synonym or shared-character word. The tool's focus enum is `core` / `collocation` /
-  `complex` only. (A contrast still belongs in a sentence's "What's going on here?" breakdown or the card's fun facts.)
+  `complex` only. (A contrast still belongs in a sentence's "What's going on here?" breakdown or the card's explanation.)
 - **Old rows are kept** (nothing deleted, nothing regenerated) but, by their focus (`isContrivedSentence`,
   `shared/study/sentenceFocus.ts`; Lab `core/…/SentenceFocus.kt`, parity-tested in `parity/fixtures/sentence-round.ts`
   `natural` and `listen-context.ts`):
@@ -3045,7 +3045,7 @@ both apps, for the question, the Sentence round and the answer side (and the nor
 - **No boxes inside it**: the Sentence round's exercises are separated by hairlines, their state is the small number
   mark (✓ green when right, red while recording, amber when close / missed) plus their own controls — never a coloured
   outline; Hard mode's check of the question (✓ Right / ✗ Not quite / 👁 The answer) is a coloured title, not a
-  panel; "You said" keeps its chip, hero text and round buttons but no tinted box; the fun fact is plain text.
+  panel; "You said" keeps its chip, hero text and round buttons but no tinted box; the explanation is plain text.
 - **Sentence rows span the width**: the sentence takes the whole row with only a small ▶ at the end of its first line;
   EN · 🎤 · What's going on here? · + Add as card · 🙈 Hide are ONE quiet line under it (glyph buttons, 44px targets,
   no outlined circles) with the row's small marks at its end ("In the round · ✓ Right", "From the card" — an inline
@@ -3076,7 +3076,7 @@ the edge of the screen and then using the white space to emphasise the important
 - **Ask Claude · Edit card · ⋯ are light outlined buttons**: 1px muted border, small radius, no fill; the two halves equal,
   ⋯ a 44px square of the same height; the gap between them the standard one. The ratings are unchanged.
 - **The example sentences get ONE light outline again** ("it's kind of confusing" without): one 1px muted, 10px-radius
-  box around the header and the rows — the only box inside the frame. The rows stay unboxed with hairlines; the fun fact
+  box around the header and the rows — the only box inside the frame. The rows stay unboxed with hairlines; the explanation
   is plain text (the web's grey box went).
 - **One line per collapsed sentence row**: `[EN] Tap to reveal · From the card … [🎤] [▶]`, everything centred on that
   line, about one touch target tall (it was two lines — "Tap to reveal" with a bare ▶ above, then EN / From the card
@@ -3462,7 +3462,7 @@ the device, "Earlier about 银行"), `shared/study/askClaude.ts` + `askClaudeMen
   whole width (my own stay narrower, on the right); word chips sit a little closer together; a Chinese reply is word
   chips even when the turn asked for English (`replyLanguage`); the typed composer is one row (box 1 → 4 lines · 🎤 · ➤). The card's suggestion
   chips (`chipsFor` → `cardChips`: 造句 Use in sentence · 每个字 Explain characters · 相关的词 Related words · 我的答案
-  Check my answer (typing card with an answer) · 语法 · 小知识 Add a fun fact · 例句 Explain sentence (with an example
+  Check my answer (typing card with an answer) · 语法 · 加个解释 Add an explanation · 例句 Explain sentence (with an example
   sentence)) only before the thread's first message (`started`) — none once anything was sent;
   the composer is **Ask only** (`composerFor('card')` — no ✏️ Check / 🔍 Explain: those start a Coach chat). Replies
   STREAM in (`claude_turn` over the ChatHub socket, else the poll). The thread is in the Chats tab with "📇 Asked on
@@ -3487,8 +3487,8 @@ the device, "Earlier about 银行"), `shared/study/askClaude.ts` + `askClaudeMen
   already made. The sheet stays mounted (hidden) while closed (web) / its ViewModel keeps listening
   (`CardClaudeEffects`, Lab), so a reply still being written lands and its tools apply. The leech sheet's "memory
   hook" asks into the card's thread at once (`autoSend` with a key).
-- **E2E stand-in**: the worker's fake model streams three chunks; on a card turn asking for a fun fact (小知识 / "fun
-  fact") it first calls `edit_current_card` (`FAKE_FUN_FACT`), so `e2e/tests/ask-claude-card-thread.spec.ts` sees a
+- **E2E stand-in**: the worker's fake model streams three chunks; on a card turn asking for an explanation (加个解释 / "add an
+  explanation") it first calls `edit_current_card` (`FAKE_EXPLANATION`), so `e2e/tests/ask-claude-card-thread.spec.ts` sees a
   card tool reach the device and Undo.
 
 - **Speed.** The reply is a `card` turn of the Claude agent harness (`worker/src/services/claude-agent/`, shared with
@@ -3636,7 +3636,7 @@ shortened on phones) and a tap cycles auto → forced → auto. When offline:
 
 - audio plays from the IndexedDB cache or the device voice, and the card says so in one line
   when this word's clip was never downloaded;
-- every AI button (Ask Claude, generate sentences/fun fact/audio, new voice, roleplay,
+- every AI button (Ask Claude, generate sentences/explanation/audio, new voice, roleplay,
   multiple choice) is disabled with a "Needs internet" title. Cached sentences and cached
   multiple-choice options still work.
 

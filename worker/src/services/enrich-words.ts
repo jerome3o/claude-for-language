@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { CARD_STANDARD, cardTextProblems } from '@shared/cards/standard';
+import { CARD_STANDARD, EXPLANATION_FIELD_DESCRIPTION, cardTextProblems } from '@shared/cards/standard';
 import { applyYiBuToneChanges } from '@shared/pinyin/toneChange';
 
 /**
@@ -19,7 +19,7 @@ const SYSTEM_PROMPT = `You complete flashcards for a Chinese learner. For each w
 ${CARD_STANDARD}
 
 For every word return:
-- fun_facts: the explanation exactly as the standard describes (plain text, 3–6 short lines, each line a separate line; no markdown, no bullets, no trivia).
+- fun_facts: the explanation exactly as the standard describes — a plain reference note (3–6 short lines, each line a separate line; no markdown, no bullets).
 - sentence_clue: one short natural sentence that contains the word EXACTLY as written, at the learner's level (HSK 1–3 vocabulary around it), with sentence_clue_pinyin (tone marks, spaces between words) and sentence_clue_translation (plain English).
 
 Keep anything the teacher already supplied EXACTLY as given — return it unchanged rather than improving it. Only fill in what is missing. Return the list via the enrich_words tool, in the same order.`;
@@ -126,7 +126,7 @@ export async function enrichWords(apiKey: string, words: EnrichInput[]): Promise
                     type: 'object',
                     properties: {
                       hanzi: { type: 'string' },
-                      fun_facts: { type: 'string', description: 'The explanation, 3–6 short lines separated by newlines' },
+                      fun_facts: { type: 'string', description: `${EXPLANATION_FIELD_DESCRIPTION} Lines separated by newlines.` },
                       sentence_clue: { type: 'string', description: 'One short sentence containing the word exactly' },
                       sentence_clue_pinyin: { type: 'string', description: 'Tone marks, spaces between words' },
                       sentence_clue_translation: { type: 'string' },

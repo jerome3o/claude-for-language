@@ -329,7 +329,7 @@ const NAMING_TOOL = {
             english: { type: 'string', description: 'One clear English meaning' },
             alternatives: { type: 'array', items: { type: 'string' }, description: 'Other names a learner could fairly type for THIS object: common synonyms, the general word (杯子 for 茶杯), shorter/longer everyday forms. Hanzi only.' },
             difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'] },
-            fun_facts: { type: 'string', description: 'Card explanation: each character (汉字 (pīnyīn) meaning) and how they combine, then usage / measure word / a common confusion. 2–4 short lines.' },
+            fun_facts: { type: 'string', description: 'The card\'s explanation, a plain reference note in 2–4 short lines: each character (汉字 (pīnyīn) meaning) and how they combine, then usage / measure word / a common confusion.' },
             sentence_clue: { type: 'string', description: 'One short, natural sentence containing the hanzi exactly' },
             sentence_clue_pinyin: { type: 'string' },
             sentence_clue_translation: { type: 'string' },

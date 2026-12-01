@@ -56,7 +56,7 @@ data class StudyNoteDto(
 
 // ---------------- AI helpers on the card ----------------
 
-suspend fun Api.generateFunFact(noteId: String): StudyNoteDto = post("/api/notes/${enc(noteId)}/generate-fun-fact")
+suspend fun Api.generateFunFact(noteId: String): StudyNoteDto = post("/api/notes/${enc(noteId)}/generate-explanation")
 
 @Serializable
 data class SentenceClueOptions(val modifier: String? = null, val customPrompt: String? = null)

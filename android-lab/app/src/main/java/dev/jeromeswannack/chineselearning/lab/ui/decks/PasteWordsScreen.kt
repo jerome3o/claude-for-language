@@ -294,7 +294,7 @@ private fun PlanRow(p: ImportPlanner.Planned, ui: PasteUi, d: PasteDerived, a: P
                 if (x.readings.isNotEmpty()) Text("Check the reading: ${x.readings.joinToString(" / ")}", style = MaterialTheme.typography.labelMedium, color = Palette.Hard)
                 if (p.action == ImportPlanner.Action.UPDATE) {
                     for (ch in p.changes) {
-                        val field = when (ch.field) { "fun_facts" -> "notes"; "sentence_clue" -> "sentence"; else -> ch.field }
+                        val field = when (ch.field) { "fun_facts" -> "explanation"; "sentence_clue" -> "sentence"; else -> ch.field }
                         Row {
                             Text("$field  ", style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)
                             Text(ch.from.ifEmpty { "—" }, style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted, textDecoration = TextDecoration.LineThrough, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
@@ -324,7 +324,7 @@ private fun PlanRow(p: ImportPlanner.Planned, ui: PasteUi, d: PasteDerived, a: P
                 Field("Pinyin", row.pinyin, hint = "píng guǒ") { v -> a.onEdit(x.key) { it.copy(pinyin = v) } }
                 Field("English", row.english, hint = "apple") { v -> a.onEdit(x.key) { it.copy(english = v) } }
                 Field("Example sentence (optional)", row.sentence, hint = "我每天吃一个苹果。") { v -> a.onEdit(x.key) { it.copy(sentence = v) } }
-                Field("Explanation / fun facts (optional)", row.notes, lines = 4, hint = "苹 (píng) apple + 果 (guǒ) fruit") { v -> a.onEdit(x.key) { it.copy(notes = v) } }
+                Field("Explanation (optional)", row.notes, lines = 4, hint = "苹 (píng) apple + 果 (guǒ) fruit") { v -> a.onEdit(x.key) { it.copy(notes = v) } }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { a.onToggleExcluded(x.key) }) {
                     Checkbox(checked = x.key in ui.inputs.excluded, onCheckedChange = { a.onToggleExcluded(x.key) }, colors = CheckboxDefaults.colors(checkedColor = Lab.colors.accent))
                     Text("Skip this row", color = Lab.colors.ink)

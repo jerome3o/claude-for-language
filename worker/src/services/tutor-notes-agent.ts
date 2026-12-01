@@ -30,7 +30,7 @@
 import { listMaterials, listPages as listMaterialPages, requireMaterial } from './materials';
 import { materialText } from '@shared/materials';
 import Anthropic from '@anthropic-ai/sdk';
-import { CARD_STANDARD } from '@shared/cards/standard';
+import { CARD_STANDARD, EXPLANATION_FIELD_DESCRIPTION } from '@shared/cards/standard';
 import { validateLessonSpec, type CustomLessonSpec } from '@shared/lesson';
 import { validateReaderSpec, normalizeReaderSpec, readerPageWarnings, type ReaderSpec } from '@shared/reader';
 import { READER_STANDARD } from '@shared/reader/standard';
@@ -56,6 +56,7 @@ import { addDays, isHomeworkMode, localDate, normalizeDraftPlan, type DraftConte
 import { studentProfilePrompt, type StudentProfileFields } from '@shared/students';
 import { getStudentProfile } from '../db/student-profile-queries';
 import { OPUS_MODEL, withEffort } from './models';
+import { polishExplanations } from './explanation-rewrite';
 
 /** Opus 5.5: thinking always on (counted in MAX_TOKENS), tool_choice auto, effort set per call. */
 export const TUTOR_NOTES_MODEL = OPUS_MODEL;
@@ -75,7 +76,7 @@ const FLASHCARD_ITEM_SCHEMA = {
     hanzi: { type: 'string', description: 'Simplified characters — ONE clean form, no slashes, parentheses, brackets, ellipses or blanks.' },
     pinyin: { type: 'string', description: 'Tone-marked pinyin (nǐ hǎo), spaces between words.' },
     english: { type: 'string', description: 'ONE clear meaning. Other senses go in fun_facts after "Also:".' },
-    fun_facts: { type: 'string', description: 'The explanation, 3–6 short lines: each character / each word glossed, then usage, common mistake, contrast, register. Never trivia.' },
+    fun_facts: { type: 'string', description: EXPLANATION_FIELD_DESCRIPTION },
     sentence_clue: { type: 'string', description: 'For a word or short phrase: one short natural sentence containing the word exactly as written. Prefer the tutor\'s own example from the notes. Omit when hanzi is already a sentence.' },
     sentence_clue_pinyin: { type: 'string' },
     sentence_clue_translation: { type: 'string' },
@@ -223,7 +224,7 @@ const TOOLS: Array<{ name: string; description: string; input_schema: ToolSchema
         new_hanzi: { type: 'string' },
         pinyin: { type: 'string' },
         english: { type: 'string' },
-        fun_facts: { type: 'string' },
+        fun_facts: { type: 'string', description: EXPLANATION_FIELD_DESCRIPTION },
         sentence_clue: { type: 'string' },
         sentence_clue_pinyin: { type: 'string' },
         sentence_clue_translation: { type: 'string' },
@@ -816,7 +817,7 @@ async function executeTool(ctx: RunContext, name: string, input: Record<string, 
           existing.add(note.hanzi);
           toAdd.push(note);
         }
-        const res = await content.createNotes(env, job.tutor_id, deckId, toAdd, { audio: 'queue', sentences: true });
+        const res = await content.createNotes(env, job.tutor_id, deckId, await polishExplanations(env, toAdd), { audio: 'queue', sentences: true });
         ctx.result.deck.note_count += res.created.length;
         await jobs.patchJob(env.DB, job.id, { result: ctx.result });
         return {

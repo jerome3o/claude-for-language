@@ -122,10 +122,10 @@ describe('plainAnswerText', () => {
 describe('askQuickActions', () => {
   it('Chinese questions in Chinese mode, English in English mode; the optional chips', () => {
     const zh = askQuickActions({ language: 'zh', typedAnswer: false, hasSentence: false });
-    expect(zh.map((a) => a.id)).toEqual(['sentences', 'characters', 'related', 'grammar', 'fun_fact']);
+    expect(zh.map((a) => a.id)).toEqual(['sentences', 'characters', 'related', 'grammar', 'explanation']);
     expect(zh[0].question).toBe('请用这个词造几个简单的句子。');
     const en = askQuickActions({ language: 'en', typedAnswer: true, hasSentence: true });
-    expect(en.map((a) => a.id)).toEqual(['sentences', 'characters', 'related', 'check_answer', 'grammar', 'fun_fact', 'sentence']);
+    expect(en.map((a) => a.id)).toEqual(['sentences', 'characters', 'related', 'check_answer', 'grammar', 'explanation', 'sentence']);
     expect(en[0].label).toBe('Use in sentence');
   });
 });

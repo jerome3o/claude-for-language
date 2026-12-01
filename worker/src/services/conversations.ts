@@ -1127,7 +1127,7 @@ Respond with ONLY a JSON object in this exact format:
   "hanzi": "汉字",
   "pinyin": "hànzì",
   "english": "Chinese characters",
-  "fun_facts": "汉字 refers specifically to the logographic script, distinguishing it from 拼音 (pīnyīn), the romanization system"
+  "fun_facts": "汉 (hàn) Han, Chinese + 字 (zì) character: the written characters.\nContrast 拼音 (pīnyīn), the romanisation."
 }`;
 }
 

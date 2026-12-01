@@ -7,14 +7,14 @@ test.beforeEach(async ({ context }) => skipFirstCardExplainer(context));
 /**
  * Ask Claude on a study card = the card's Claude THREAD in a sheet (docs/STUDY_SESSION.md "Ask
  * Claude"; components/claude/CardClaudeSheet.tsx). Against the real worker and its E2E stand-in
- * model (services/claude-agent/fake.ts: the answer streams in three chunks; the "Add a fun fact"
+ * model (services/claude-agent/fake.ts: the answer streams in three chunks; the "Add an explanation"
  * question makes it call edit_current_card) and the stand-in "check my Chinese"
  * (claude-agent/check-fake.ts: 什么意 without 思 is improvable):
  *
  * study a card → Ask Claude → the compact sheet (near full height, a grab handle instead of ✕, no
  * context chip; the card's chips, Ask only — no Check / Explain) → my question streams a reply (the
- * chips go; Claude's bubble is the full width), my Chinese gets the ✎ check → ⋯ has "＋ New chat" → a fun-fact question:
- * Claude edits the card, "✓ Claude edited this card · Undo" and the card back shows the new notes →
+ * chips go; Claude's bubble is the full width), my Chinese gets the ✎ check → ⋯ has "＋ New chat" → an explanation question:
+ * Claude edits the card, "✓ Claude edited this card · Undo" and the card back shows the new explanation →
  * Undo puts them back → the thread is in the Chats tab with its 📇 chip → the chip opens the card
  * hub, which links back to the conversation. Offline, a question waits ("Will send when you're
  * online") and is sent when the connection is back.
@@ -24,7 +24,7 @@ test.beforeEach(async ({ context }) => skipFirstCardExplainer(context));
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
 const SHOTS = process.env.ASK_CARD_SHOTS;
 const FINAL = '有不懂的词，你可以点一下。';
-const FUN_FACT = '(E2E) 小知识: Claude added this fun fact.';
+const EXPLANATION = '(E2E) Claude added this explanation.';
 const NOTES = '银 (yín) silver · 行 (háng) business';
 
 test.use({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2 });
@@ -85,7 +85,7 @@ test('Ask Claude on a card: the card’s thread — streamed answer, ✎ check, 
   await expect(sheet.getByTestId('claude-thread-card-hint')).toBeVisible();
   // The card's suggestions; the composer asks only (no ✏️ Check / 🔍 Explain on a card).
   await expect(sheet.getByTestId('claude-thread-chip-sentences')).toContainText('造句');
-  await expect(sheet.getByTestId('claude-thread-chip-fun_fact')).toBeVisible();
+  await expect(sheet.getByTestId('claude-thread-chip-explanation')).toBeVisible();
   await expect(sheet.getByTestId('claude-composer-intents')).toHaveCount(0);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-01-sheet-empty.png` });
 
@@ -107,10 +107,10 @@ test('Ask Claude on a card: the card’s thread — streamed answer, ✎ check, 
   await expect(mine.getByTestId('chat-open-in-coach')).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-03-reply-check.png` });
 
-  // Asking for a fun fact: Claude edits the card (the stand-in calls edit_current_card); the device follows.
-  await typeQuestion(sheet, '请给这张卡片加一个有意思的小知识。');
+  // Asking for an explanation: Claude edits the card (the stand-in calls edit_current_card); the device follows.
+  await typeQuestion(sheet, '请给这张卡片加个简短的解释。');
   const edited = sheet.getByTestId('card-claude-tool-edited');
-  await expect(edited).toContainText('✓ Claude edited this card · notes', { timeout: 30_000 });
+  await expect(edited).toContainText('✓ Claude edited this card · explanation', { timeout: 30_000 });
   await expect(sheet.getByTestId('card-claude-undo')).toBeVisible();
   if (SHOTS) {
     await edited.scrollIntoViewIfNeeded();
@@ -118,10 +118,10 @@ test('Ask Claude on a card: the card’s thread — streamed answer, ✎ check, 
   }
   await sheet.getByTestId('claude-thread-close').click();
   await expect(sheet).toBeHidden();
-  await expect(page.getByTestId('study-card-back')).toContainText('Claude added this fun fact');
+  await expect(page.getByTestId('study-card-back')).toContainText('Claude added this explanation');
   // Saved on the server too (the content service).
   const afterEdit = await api<{ fun_facts: string }>(request, `/api/notes/${note.id}`, { token });
-  expect(afterEdit.fun_facts).toBe(FUN_FACT);
+  expect(afterEdit.fun_facts).toBe(EXPLANATION);
 
   // Undo: the notes as they were, on the card and on the server.
   await page.getByRole('button', { name: 'Ask Claude' }).click();
@@ -130,7 +130,7 @@ test('Ask Claude on a card: the card’s thread — streamed answer, ✎ check, 
   await expect(edited).toContainText('Undone', { timeout: 15_000 });
   await sheet.getByTestId('claude-thread-close').click();
   await expect(page.getByTestId('study-card-back')).toContainText('silver');
-  await expect(page.getByTestId('study-card-back')).not.toContainText('Claude added this fun fact');
+  await expect(page.getByTestId('study-card-back')).not.toContainText('Claude added this explanation');
   expect((await api<{ fun_facts: string }>(request, `/api/notes/${note.id}`, { token })).fun_facts).toBe(NOTES);
 
   // The Chats tab lists the card's thread with its 📇 emoji; its popover's "Open card ›" opens the card hub.

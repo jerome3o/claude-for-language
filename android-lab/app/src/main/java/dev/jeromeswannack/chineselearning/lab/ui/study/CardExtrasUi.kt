@@ -123,7 +123,7 @@ data class StudyMenuItem(
 )
 
 /**
- * The card's ⋯ items, in the web's order (`renderBackActions`): fun fact (only when the
+ * The card's ⋯ items, in the web's order (`renderBackActions`): explanation (only when the
  * note has none), regenerate audio, new voice, roleplay (with a Claude tutor), Practise this
  * word other ways… (the flashcard session, a note with another card), Write it,
  * flag for tutor (human tutors only), play my recording (when there is one).
@@ -132,7 +132,7 @@ fun studyMenuItems(view: CardView, ui: StudyUi, actions: StudyActions, hasRecord
     val needsInternet = if (ui.aiAvailable) null else NEEDS_INTERNET
     val busy = ui.extras.busy
     return buildList {
-        if (view.note.funFacts.isNullOrBlank()) add(StudyMenuItem("fun-fact", "Generate fun fact", "💡", needsInternet, !ui.aiAvailable, CardBusy.FUN_FACT in busy, actions.onGenerateFunFact))
+        if (view.note.funFacts.isNullOrBlank()) add(StudyMenuItem("fun-fact", "Write an explanation", "💡", needsInternet, !ui.aiAvailable, CardBusy.FUN_FACT in busy, actions.onGenerateFunFact))
         add(StudyMenuItem("regen-audio", "Regenerate audio", "🔊", needsInternet, !ui.aiAvailable, CardBusy.REGEN_AUDIO in busy, actions.onRegenerateAudio))
         add(StudyMenuItem("new-voice", "New voice", "🗣️", needsInternet, !ui.aiAvailable, CardBusy.NEW_VOICE in busy, actions.onNewVoice))
         // A role-play with Claude around this word (a practice thread) — no Claude connection needed any more.

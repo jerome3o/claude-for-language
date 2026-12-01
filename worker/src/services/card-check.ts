@@ -38,8 +38,11 @@ import { normalizeHanzi } from '@shared/import/parse';
 import { fakeCheckClient } from './card-check-fake';
 
 export interface CardCheckMessage {
-  /** word_tags = the AI word tags (services/word-tags-ai.ts), sharing this queue. */
-  kind: 'notes' | 'deck' | 'word_tags';
+  /**
+   * word_tags = the AI word tags (services/word-tags-ai.ts); explanations = a run rewriting card
+   * explanations in plain style (services/explanation-rewrite.ts, `jobId`) — both share this queue.
+   */
+  kind: 'notes' | 'deck' | 'word_tags' | 'explanations';
   userId?: string;
   noteIds?: string[];
   jobId?: string;

@@ -1512,12 +1512,12 @@ function NoteForm({
       </div>
 
       <div className="form-group">
-        <label className="form-label">Fun Facts / Notes (optional)</label>
+        <label className="form-label">Explanation (optional)</label>
         <textarea
           className="form-textarea"
           value={funFacts}
           onChange={(e) => setFunFacts(e.target.value)}
-          placeholder="Cultural context, usage notes, memory aids..."
+          placeholder="What each character means, how the word is used, the common mistake"
         />
       </div>
 

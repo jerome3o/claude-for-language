@@ -470,6 +470,7 @@ object AnalyticsEvents {
         ev("server.email_sent", "server", listOf("kind", "ok"), server = true),
         ev("server.word_tags_batch", "server", listOf("batch_size", "tagged", "shown", "everyday", "input_tokens", "output_tokens", "cost_usd", "via"), server = true),
         ev("server.word_tags_backfill", "server", listOf("queued", "via"), server = true),
+        ev("server.explanations_rewritten", "server", listOf("count", "skipped", "via"), server = true),
         ev("server.prepared_activities", "server", listOf("trigger", "count", "refused", "rounds", "input_tokens", "output_tokens", "ms"), server = true),
         ev("server.recording_check", "server", listOf("scored", "match", "note", "audio_ms"), server = true),
         ev("server.coach_auto_detect", "server", emptyList(), server = true, replacedBy = "coach.start"),

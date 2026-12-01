@@ -64,9 +64,9 @@ export function cardChips(opts: { language: AskLanguage; typedAnswer: boolean; h
       question: zh ? '请讲一下这个词的用法和语法。' : 'Can you explain the grammar of this sentence and break down each word?',
     },
     {
-      id: 'fun_fact',
-      label: zh ? '小知识 Add a fun fact' : 'Add a fun fact',
-      question: zh ? '请给这张卡片加一个有意思的小知识。' : 'Add a brief, interesting fun fact or cultural context to this card.',
+      id: 'explanation',
+      label: zh ? '加个解释 Add an explanation' : 'Add an explanation',
+      question: zh ? '请给这张卡片加个简短的解释。' : "Add a short explanation to this card: what it means and how it is used.",
     },
   );
   if (opts.hasSentence) {

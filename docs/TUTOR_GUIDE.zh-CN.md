@@ -246,7 +246,7 @@
 
 <img src="guide-images/study-more.png" width="300">
 
-1. **⋯ 面板**：**Generate fun fact**（生成趣味知识：Claude 写一条记忆技巧并保存到词条）、**Regenerate audio**（重新生成音频）、**New voice**（换个声音）、**Roleplay**（围绕这个词的角色扮演对话）、**🚩 Flag for tutor**（标记给老师，见下文）、**Play my recording**（播放我的录音，录过之后出现），最下面是这张卡片的添加日期。
+1. **⋯ 面板**：**Write an explanation**（写解释：Claude 写一段简短的解释并保存到词条）、**Regenerate audio**（重新生成音频）、**New voice**（换个声音）、**Roleplay**（围绕这个词的角色扮演对话）、**🚩 Flag for tutor**（标记给老师，见下文）、**Play my recording**（播放我的录音，录过之后出现），最下面是这张卡片的添加日期。
 
 ### 把卡片标记给老师
 
@@ -324,7 +324,7 @@
 1. **Hanzi（汉字）** —— 简体字。
 2. **Pinyin（拼音）** —— 带声调符号（nuǎn huo）。请不要用数字声调。
 3. **English Meaning（英文释义）** —— 尽量简短；有需要可以在括号里注明词性。
-4. **Fun Facts / Notes（趣味知识/备注）** —— 记忆技巧、用法说明、方言说明（例如"东北话：……"）。选填。
+4. **Explanation（解释）** —— 每个字的意思、用法说明、方言说明（例如"东北话：……"）。选填。
 
 保存几秒钟后自动生成音频，例句也会在后台排队生成。
 

@@ -18,6 +18,7 @@ import { normalizeHanziAnswer } from '@shared/lesson/answer-check';
 import type { Env, TutorRelationship } from '../../types';
 import { FLASHCARD_ITEM_SCHEMA } from '../ai';
 import { structuredCall } from '../structured-call';
+import { polishExplanations } from '../explanation-rewrite';
 import { ChatMessageError } from './messages';
 import { parseStoredAttachment } from './media';
 import { getConversationParticipants, normalizeTimestamp } from './reads';
@@ -365,10 +366,11 @@ export async function proposeChatFlashcards(
     validate: (input) => normalizeProposedCards(input, context.ids),
   });
 
+  const polished = opts.client ? cards : await polishExplanations(env as Env, cards);
   const known = await knownHanziOf(env.DB, userId);
   // Cards from corrected messages first (stable otherwise: Claude's order).
   const fromCorrection = (c: { source_message_id: string | null }) => (c.source_message_id && context.correctedIds.has(c.source_message_id) ? 0 : 1);
-  const ordered = cards.map((c, i) => ({ c, i })).sort((a, b) => fromCorrection(a.c) - fromCorrection(b.c) || a.i - b.i).map(({ c }) => c);
+  const ordered = polished.map((c, i) => ({ c, i })).sort((a, b) => fromCorrection(a.c) - fromCorrection(b.c) || a.i - b.i).map(({ c }) => c);
   return {
     cards: ordered.map((card) => ({ ...card, already_have: known.has(normalizeHanziAnswer(card.hanzi)) })),
   };

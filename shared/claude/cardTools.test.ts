@@ -55,7 +55,7 @@ describe('card tools in a card thread', () => {
       ),
     );
     expect(lines).toEqual([
-      { kind: 'edited', text: '✓ Claude edited this card · notes, example sentence', undo: true, link: { kind: 'edited', target: 'card', id: 'n1', path: '/cards/n1', label: 'Open card', aria: 'Open the card 银行' } },
+      { kind: 'edited', text: '✓ Claude edited this card · explanation, example sentence', undo: true, link: { kind: 'edited', target: 'card', id: 'n1', path: '/cards/n1', label: 'Open card', aria: 'Open the card 银行' } },
       { kind: 'added', text: '✓ Added 1 card: 存钱', undo: false, head: '✓ Added 1 card', cards: [] },
       // An old row without the lesson's id: a plain line pointing at the page.
       { kind: 'lesson', text: '🎓 Mini lesson made: 存钱和取钱 — it’s on your Mini Lessons page', undo: false },

@@ -14,6 +14,7 @@ import { Hono } from 'hono';
 import type { Env } from '../types';
 import { glossWords, MAX_GLOSS_WORDS } from '../services/gloss-words';
 import { enrichWords, MAX_ENRICH_WORDS } from '../services/enrich-words';
+import { polishExplanations } from '../services/explanation-rewrite';
 import { getDeckById } from '../db/queries';
 import { sharedCopyDrift } from '../services/relationships';
 
@@ -50,7 +51,13 @@ wordImport.post('/ai/enrich-words', async (c) => {
   if (words.length > MAX_ENRICH_WORDS) return c.json({ error: `At most ${MAX_ENRICH_WORDS} words per call` }, 400);
   if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: 'AI is not configured' }, 503);
   try {
-    return c.json({ words: await enrichWords(c.env.ANTHROPIC_API_KEY, words) });
+    const enriched = await enrichWords(c.env.ANTHROPIC_API_KEY, words);
+    // The repair round only for explanations Claude wrote — the teacher's own text is never touched.
+    const written = enriched.map((w, i) => ({ ...w, english: words[i]?.english ?? '', pinyin: words[i]?.pinyin ?? '', mine: !words[i]?.fun_facts }));
+    const polished = await polishExplanations(c.env, written.filter(w => w.mine));
+    let k = 0;
+    const out = enriched.map((w, i) => (written[i].mine ? { ...w, fun_facts: polished[k++]?.fun_facts ?? w.fun_facts } : w));
+    return c.json({ words: out });
   } catch (error) {
     console.error('[enrich-words] failed:', error);
     return c.json({ error: 'Could not write the explanations right now' }, 502);

@@ -253,7 +253,7 @@ describe('CardClaudeSheet', () => {
     await waitFor(() => !!q('card-claude-tool-edited'), 'the edit line');
     expect(onToolResults).toHaveBeenCalledTimes(1);
     expect(onToolResults.mock.calls[0][0]).toEqual([expect.objectContaining({ tool: 'edit_current_card', success: true })]);
-    expect(q('card-claude-tool-edited')!.textContent).toContain('✓ Claude edited this card · notes');
+    expect(q('card-claude-tool-edited')!.textContent).toContain('✓ Claude edited this card · explanation');
     // The streamed reply that finished with a card edit: tappable word chips (Jerome, Nov 2026: "the text isn't clickable").
     const reply = host.querySelector('[data-testid="claude-chat-reply"]')!;
     expect([...reply.querySelectorAll('.chat-word')].map((c) => c.textContent)).toEqual(['好的', '我', '加', '了', '一个', '小知识']);

@@ -272,7 +272,7 @@ A tutor's More page has a **Teaching** group (1) with the **Lesson Library** (2)
 ### Notes and cards
 
 A **note** is one vocabulary item: hanzi, pinyin (with tone marks — nǐ hǎo, not
-ni3 hao3), English meaning, optional notes/fun facts, optional example sentence,
+ni3 hao3), English meaning, optional explanation, optional example sentence,
 and generated audio.
 
 Each note automatically produces **three cards**, one for each skill:
@@ -374,11 +374,11 @@ disappear; the session has the whole screen.
 10. **⋯** — everything else (next picture).
 11–14. **Again / Hard / Good / Easy**.
 
-Fun facts, if the note has any, show between the meaning and the sentences.
+The explanation, if the note has one, shows between the meaning and the sentences.
 
 <img src="guide-images/study-more.png" width="300">
 
-1. The **⋯ sheet**: **Generate fun fact** (Claude writes a memory aid and saves it to the note),
+1. The **⋯ sheet**: **Write an explanation** (Claude writes a short plain explanation and saves it to the note),
    **Regenerate audio**, **New voice**, **Roleplay** (a practice conversation around this
    word), **🚩 Flag for tutor** (below), **Play my recording** (after recording) and, at the
    bottom, when the card was added.
@@ -493,7 +493,7 @@ to edit the card.
 1. **Hanzi** — simplified characters.
 2. **Pinyin with tone marks** (nuǎn huo). Please do not use tone numbers.
 3. **English meaning** — keep it short; add part of speech in brackets if useful.
-4. **Fun facts / notes** — mnemonics, usage notes, regional notes (e.g. "东北话:
+4. **Explanation** — what the characters mean, usage notes, regional notes (e.g. "东北话:
    …"). Optional.
 
 Audio is generated automatically a few seconds after saving. An example sentence is
@@ -579,7 +579,7 @@ Deck page → ⋯ → **Settings**:
 <img src="guide-images/generate-deck.png" width="300">
 
 Describe what to learn (1) — "Vocabulary for taking the bus in Changchun", "HSK 2 verbs
-about daily routine" — and Claude generates 8–12 words with pinyin, meaning, fun facts
+about daily routine" — and Claude generates 8–12 words with pinyin, meaning, explanation
 and audio. Review the words afterwards and delete any you don't want. The same page is
 behind **Generate** on the Decks page.
 
