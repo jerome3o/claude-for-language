@@ -51,7 +51,8 @@ import { analyzeSentence } from './services/sentence';
 import { coachSentence } from './services/sentence-coach';
 import { StructuredCallError } from './services/structured-call';
 import { LESSON_VOICE_IDS } from '@shared/lesson';
-import { isHanziOption } from '@shared/cards';
+import { ensureMcOptions, loadOwnNotes, mcCharacters, MC_PREFETCH_MAX, notesNeedingMc, runMcPrefetch } from './services/multiple-choice';
+import { SONNET_MODEL } from './services/models';
 import { explainSentence } from './services/sentence-explain';
 import { generateSentenceSet } from './services/sentence-set';
 import { generateQuestWorld } from './services/quest';
@@ -1576,7 +1577,7 @@ app.post('/api/notes/:id/generate-sentence-clue', async (c) => {
     const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. IMPORTANT: Do NOT use commas or semicolons in the sentence — write a single clause with no internal punctuation breaks (only a final period/question mark is OK). This is critical because the text-to-speech system may cut off at commas. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
 
     const response = await client.messages.create({
-      model: 'claude-sonnet-4-5-20250929',
+      model: SONNET_MODEL, thinking: { type: 'disabled' },
       max_tokens: 400,
       tools: [{
         name: 'create_sentence_clue',
@@ -2214,7 +2215,10 @@ for (const path of ['/api/notes/:id/generate-explanation', '/api/notes/:id/gener
   });
 }
 
-// Generate per-character multiple choice options for meaning_to_hanzi cards
+// Multiple-choice options of a typing card (services/multiple-choice.ts): generated now and stored on the
+// note. The generation is kept alive with waitUntil, so a device that gives up after its 8 s still finds
+// the options stored on its next showing. Always regenerates (the card's "Regenerate"; the apps read
+// existing options with GET /api/notes/:id first).
 app.post('/api/notes/:id/generate-multiple-choice', async (c) => {
   const userId = c.get('user').id;
   const id = c.req.param('id');
@@ -2230,135 +2234,50 @@ app.post('/api/notes/:id/generate-multiple-choice', async (c) => {
   if (!c.env.ANTHROPIC_API_KEY || c.env.E2E_TEST_MODE === 'true') {
     return c.json({ error: 'AI service is not configured' }, 500);
   }
+  if (mcCharacters(note.hanzi).length === 0) {
+    return c.json({ error: 'No characters to generate options for' }, 400);
+  }
 
+  const started = Date.now();
+  const work = ensureMcOptions(c.env.DB, note, { apiKey: c.env.ANTHROPIC_API_KEY });
   try {
-    const client = new Anthropic({ apiKey: c.env.ANTHROPIC_API_KEY });
-    const allCharacters = [...note.hanzi];
-    // Filter out punctuation - only generate MC options for actual Chinese characters
-    const punctuationRegex = /[\u3000-\u303F\uFF00-\uFFEF\u2000-\u206F\u0020-\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007E]/;
-    const characters = allCharacters.filter(ch => !punctuationRegex.test(ch));
-
-    if (characters.length === 0) {
-      return c.json({ error: 'No characters to generate options for' }, 400);
-    }
-
-    const prompt = `For each Chinese character below, generate exactly 4 tricky alternative characters that a learner might confuse with the correct one. Choose alternatives that are:
-- Visually similar (same radical, similar stroke count, similar shape)
-- Similar sounding (homophones or near-homophones)
-- Commonly confused with the correct character
-
-IMPORTANT: Only use characters from modern everyday simplified Chinese. Do NOT use classical, archaic, traditional-only, or rare characters that a modern Mandarin learner would not encounter in daily life or standard courses (HSK 1-6 vocabulary is a good reference). Every alternative must be a character a learner would plausibly see in modern contexts.
-
-Each alternative is ONE Chinese character — never pinyin, a romanised syllable, a latin letter, a number or punctuation. A homophone means another CHARACTER with the same sound (习 → 席, not "xi").
-
-Characters to generate alternatives for:
-${characters.map((char, i) => `${i + 1}. ${char}`).join('\n')}
-
-The word is "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}).`;
-
-    console.log(`[MC Generation] Starting for note ${id}, hanzi="${note.hanzi}", ${characters.length} characters`);
-    const response = await client.messages.create({
-      model: 'claude-sonnet-4-5-20250929',
-      max_tokens: 1024,
-      tools: [{
-        name: 'generate_character_alternatives',
-        description: 'Generate tricky alternative characters for a multiple choice quiz',
-        input_schema: {
-          type: 'object' as const,
-          properties: {
-            characters: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  correct: { type: 'string', description: 'The correct character' },
-                  alternatives: {
-                    type: 'array',
-                    items: { type: 'string' },
-                    description: '4 tricky alternative characters (one Chinese character each, never pinyin) that could be mistaken for the correct one',
-                  },
-                },
-                required: ['correct', 'alternatives'],
-              },
-            },
-          },
-          required: ['characters'],
-        },
-      }],
-      tool_choice: { type: 'tool', name: 'generate_character_alternatives' },
-      messages: [{ role: 'user', content: prompt }],
-    });
-
-    console.log(`[MC Generation] Response stop_reason=${response.stop_reason}, content blocks=${response.content.length}`);
-
-    if (response.stop_reason === 'max_tokens') {
-      console.error(`[MC Generation] Response truncated by max_tokens for note ${id}`);
-      return c.json({ error: 'Response was truncated - word may be too long' }, 500);
-    }
-
-    const toolUseBlock = response.content.find(b => b.type === 'tool_use');
-    if (!toolUseBlock || toolUseBlock.type !== 'tool_use') {
-      console.error(`[MC Generation] No tool_use block in response for note ${id}. Content types: ${response.content.map(b => b.type).join(', ')}`);
-      return c.json({ error: 'Failed to generate alternatives' }, 500);
-    }
-
-    const input = toolUseBlock.input as { characters: Array<{ correct: string; alternatives: string[] }> };
-    console.log(`[MC Generation] Got ${input.characters?.length ?? 0} character alternatives from AI (expected ${characters.length})`);
-
-    // Build options arrays with correct answer shuffled in, deduplicating
-    // Re-insert punctuation characters as pass-through (correct only, no alternatives)
-    let aiCharIndex = 0;
-    const multipleChoiceOptions = allCharacters.map((originalChar) => {
-      if (punctuationRegex.test(originalChar)) {
-        // Punctuation: no MC options, just the character itself
-        return { correct: originalChar, options: [originalChar] };
-      }
-      const charData = input.characters[aiCharIndex++];
-      if (!charData) {
-        console.error(`[MC Generation] AI returned fewer characters than expected at index ${aiCharIndex - 1} for note ${id}`);
-        // Fallback: just show the correct character
-        return { correct: originalChar, options: [originalChar] };
-      }
-      // The row is for THIS character of the answer, whatever the model echoed back.
-      const correct = originalChar;
-      // Alternatives: Chinese characters only — the model sometimes offers a
-      // pinyin syllable ("xi" for 习) as a "sound-alike". Drop those, the
-      // correct character itself and duplicates.
-      const seen = new Set<string>([correct]);
-      const uniqueAlts: string[] = [];
-      for (const raw of (charData.alternatives ?? [])) {
-        const alt = typeof raw === 'string' ? raw.trim() : '';
-        if (!seen.has(alt) && isHanziOption(alt, correct)) {
-          seen.add(alt);
-          uniqueAlts.push(alt);
-        }
-        if (uniqueAlts.length >= 4) break;
-      }
-      const options = [...uniqueAlts];
-      // Insert correct character at a random position
-      const insertPos = Math.floor(Math.random() * (options.length + 1));
-      options.splice(insertPos, 0, correct);
-      return { correct, options };
-    });
-
-    const optionsJson = JSON.stringify(multipleChoiceOptions);
-
-    await db.updateNote(c.env.DB, id, userId, {
-      multipleChoiceOptions: optionsJson,
-    });
-
+    c.executionCtx.waitUntil(work.catch(() => undefined));
+  } catch {
+    // no execution context (tests): the await below carries it
+  }
+  try {
+    await work;
+    void trackServer('server.mc_generated', { via: 'card', ms: Date.now() - started, ok: true }, { env: c.env, userId }).catch(() => undefined);
     const updatedNote = await db.getNoteById(c.env.DB, id, userId);
     return c.json(updatedNote);
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : String(error);
-    const errName = error instanceof Error ? error.constructor.name : 'Unknown';
-    console.error(`[MC Generation] Error for note ${id}: [${errName}] ${errMsg}`);
-    if (error instanceof Error && error.stack) {
-      console.error(`[MC Generation] Stack: ${error.stack}`);
-    }
-    // Pass through a more descriptive error for debugging
-    return c.json({ error: `Failed to generate multiple choice options: ${errMsg}` }, 500);
+    console.error(`[MC Generation] Error for note ${id}: ${errMsg}`);
+    void trackServer('server.mc_generated', { via: 'card', ms: Date.now() - started, ok: false }, { env: c.env, userId }).catch(() => undefined);
+    const retryable = !(error instanceof StructuredCallError) || error.retryable;
+    return c.json({ error: 'Couldn’t build options for this word right now.', retryable }, retryable ? 503 : 502);
   }
+});
+
+// Make multiple-choice options AHEAD of study (services/multiple-choice.ts): the apps' sync sends the
+// upcoming queue's typing cards whose notes have none (shared/cards/multipleChoice.ts mcPrefetchNoteIds);
+// they are generated on card-check-queue and read with the note on the next showing / sync.
+//   POST { note_ids (≤ 20) } → { queued, note_ids }   (E2E_TEST_MODE / no key / no queue: { queued: 0 })
+app.post('/api/notes/multiple-choice/prefetch', async (c) => {
+  const userId = c.get('user').id;
+  const body = await c.req.json<{ note_ids?: unknown }>().catch(() => ({} as { note_ids?: unknown }));
+  if (!Array.isArray(body?.note_ids)) return c.json({ error: 'note_ids must be a list', problems: ['note_ids must be a list'] }, 400);
+  const ids = [...new Set(body.note_ids.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 100))];
+  if (ids.length > MC_PREFETCH_MAX) return c.json({ error: `At most ${MC_PREFETCH_MAX} notes a call`, problems: [`at most ${MC_PREFETCH_MAX} note_ids`] }, 400);
+  // A stand-in in E2E: never turn another spec's typing card into a multiple-choice one.
+  if (c.env.E2E_TEST_MODE === 'true' || !c.env.ANTHROPIC_API_KEY || !c.env.CARD_CHECK_QUEUE || ids.length === 0) {
+    return c.json({ queued: 0, note_ids: [] });
+  }
+  const todo = notesNeedingMc(await loadOwnNotes(c.env.DB, userId, ids)).map((n) => n.id);
+  if (todo.length === 0) return c.json({ queued: 0, note_ids: [] });
+  await c.env.CARD_CHECK_QUEUE.send({ kind: 'multiple_choice', userId, noteIds: todo });
+  void trackServer('server.mc_prefetch', { asked: ids.length, queued: todo.length }, { env: c.env, userId }).catch(() => undefined);
+  return c.json({ queued: todo.length, note_ids: todo });
 });
 
 // Regenerate all audio in a deck with MiniMax
@@ -3630,7 +3549,7 @@ app.post('/api/readers/:readerId/pages/:pageId/generate-text', async (c) => {
   }
 
   const response = await anthropic.messages.create({
-    model: 'claude-sonnet-4-5-20250929',
+    model: SONNET_MODEL, thinking: { type: 'disabled' },
     max_tokens: 500,
     system: systemPrompt,
     messages: [{ role: 'user', content: userPrompt }],
@@ -3940,7 +3859,7 @@ app.post('/api/conversations/:id/generate-flashcard', async (c) => {
         'anthropic-version': '2024-10-22',
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5-20250929',
+        model: SONNET_MODEL, thinking: { type: 'disabled' },
         max_tokens: 500,
         messages: [{ role: 'user', content: prompt }],
       }),
@@ -4271,7 +4190,7 @@ Respond with ONLY a JSON object in this exact format:
 
     const client = new Anthropic({ apiKey: c.env.ANTHROPIC_API_KEY });
     const aiResponse = await client.messages.create({
-      model: 'claude-sonnet-4-5-20250929',
+      model: SONNET_MODEL, thinking: { type: 'disabled' },
       max_tokens: 500,
       messages: [{ role: 'user', content: prompt }],
     });
@@ -4371,7 +4290,7 @@ Respond with ONLY a JSON object in this exact format:
         'anthropic-version': '2023-06-01'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5-20250929',
+        model: SONNET_MODEL, thinking: { type: 'disabled' },
         max_tokens: 500,
         messages: [{ role: 'user', content: prompt }]
       })
@@ -6373,6 +6292,12 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
             console.log('[Queue] deck check', body.jobId, await runDeckCheckJob(env, body.jobId));
           } else if (body.kind === 'notes' && body.userId && body.noteIds?.length) {
             await runNotesCheck(env, body.userId, body.noteIds);
+          } else if (body.kind === 'multiple_choice' && body.userId && body.noteIds?.length) {
+            // Multiple-choice options made ahead (services/multiple-choice.ts): a failed note stays without
+            // options — the next sync asks again — so the message is acked either way.
+            if (env.ANTHROPIC_API_KEY && env.E2E_TEST_MODE !== 'true') {
+              console.log('[Queue] multiple choice', JSON.stringify(await runMcPrefetch(env.DB, body.userId, body.noteIds, { apiKey: env.ANTHROPIC_API_KEY })));
+            }
           } else if (body.kind === 'word_tags' && body.userId && body.noteIds?.length) {
             // AI word tags (services/word-tags-ai.ts): a failed model call writes nothing and
             // the next hour's backfill tries again, so the message is acked either way.

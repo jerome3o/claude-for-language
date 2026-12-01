@@ -688,6 +688,17 @@ export async function generateMultipleChoice(noteId: string): Promise<Note> {
   });
 }
 
+/**
+ * Multiple-choice options made ahead of study (worker services/multiple-choice.ts): ≤ 20 notes of the
+ * upcoming queue's typing cards that have none → `{ queued, note_ids }` (generated in the background).
+ */
+export async function prefetchMultipleChoice(noteIds: string[]): Promise<{ queued: number; note_ids: string[] }> {
+  return fetchJSON<{ queued: number; note_ids: string[] }>('/notes/multiple-choice/prefetch', {
+    method: 'POST',
+    body: JSON.stringify({ note_ids: noteIds }),
+  });
+}
+
 export async function regenerateAllDeckAudio(deckId: string, noteIds?: string[]): Promise<{ regenerating: number; message: string }> {
   return fetchJSON<{ regenerating: number; message: string }>(`/decks/${deckId}/regenerate-all-audio`, {
     method: 'POST',

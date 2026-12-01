@@ -66,6 +66,7 @@ import { flushAnalytics } from './analytics';
 import { reportStudyTimeIfDue } from './studyTime';
 import { topUpLessonImagesIfDue } from './lessonImages';
 import { prefetchQueueCharsIfDue } from './charDict';
+import { prefetchMcOptionsIfDue } from './mcPrefetch';
 import { syncBoardPagesIfDue } from './boardPages';
 
 const API_PATH = `${API_BASE}/api`;
@@ -673,6 +674,11 @@ class SyncService {
     // cached), so tapping a character on the card back works offline (services/charDict.ts).
     prefetchQueueCharsIfDue().catch(err =>
       console.error('[Sync] Character dictionary prefetch failed:', err)
+    );
+    // Multiple-choice options of the coming typing cards, made ahead on the server and read back on the
+    // next sync (services/mcPrefetch.ts), so a listen card rarely waits for its options.
+    prefetchMcOptionsIfDue().catch(err =>
+      console.error('[Sync] Multiple-choice prefetch failed:', err)
     );
     try {
       // Sentence sets are text-only here; their audio comes down with the

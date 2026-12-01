@@ -1750,8 +1750,16 @@ class StudyViewModel(
         updateMc(view) { it.copy(cached = cached, auto = auto) }
         if (!auto) return
         // Offline with nothing cached: straight to typing, no pre-load, no spinner.
-        if (!aiAvailable && !cached) return updateMc(view) { it.copy(skip = true) }
+        if (!aiAvailable && !cached) {
+            trackMcFallback(view, MultipleChoice.Fallback.OFFLINE)
+            return updateMc(view) { it.copy(skip = true) }
+        }
         loadMc(view, hideInitially = isAudio, fresh = false)
+    }
+
+    /** `study.mc_fallback`: a card meant to offer multiple choice fell back to typing (enums only). */
+    private fun trackMcFallback(view: CardView, reason: MultipleChoice.Fallback) {
+        app.analytics.track("study.mc_fallback", mapOf("reason" to MultipleChoice.fallbackReason(reason), "card_type" to view.card.cardType))
     }
 
     /**
@@ -1764,19 +1772,26 @@ class StudyViewModel(
             val noteId = view.note.id
             val cachedRaw = if (fresh) null else mcExtra(noteId)?.options
             val result = MultipleChoice.load(cachedRaw, aiAvailable) {
-                // The server may already hold options (made on another device): use them first.
-                val existing = if (fresh) null else runCatching { tools.api().studyNote(noteId) }.getOrNull()
-                val raw = existing?.multiple_choice_options?.takeIf { MultipleChoice.parse(it) != null }
-                    ?: tools.api().generateMultipleChoice(noteId).multiple_choice_options
-                if (raw != null) cacheMc(noteId, MultipleChoice.NoteExtra(raw, mcExtra(noteId)?.pinyinOnly ?: (existing?.pinyin_only == 1)))
+                // The server may already hold options (made ahead by the sync's prefetch, or on another
+                // device): use them first (MultipleChoice.fetchOrGenerate).
+                var pinyinOnly: Boolean? = null
+                val raw = MultipleChoice.fetchOrGenerate(
+                    fresh,
+                    fetchStored = { tools.api().studyNote(noteId).also { pinyinOnly = it.pinyin_only == 1 }.multiple_choice_options },
+                    generate = { tools.api().generateMultipleChoice(noteId).multiple_choice_options },
+                )
+                if (raw != null) cacheMc(noteId, MultipleChoice.NoteExtra(raw, mcExtra(noteId)?.pinyinOnly ?: (pinyinOnly == true)))
                 raw
             }
             when (result) {
                 is MultipleChoice.Load.Ready -> updateMc(view) {
                     it.copy(rows = MultipleChoice.shuffle(result.rows, random), loading = false, cached = true, ready = hideInitially, showing = !hideInitially, skip = false)
                 }
-                is MultipleChoice.Load.Fallen -> updateMc(view) {
-                    it.copy(loading = false, skip = true, showing = false, ready = false, fallbackNote = result.reason.message)
+                is MultipleChoice.Load.Fallen -> {
+                    trackMcFallback(view, result.reason)
+                    updateMc(view) {
+                        it.copy(loading = false, skip = true, showing = false, ready = false, fallbackNote = result.reason.message)
+                    }
                 }
             }
         }

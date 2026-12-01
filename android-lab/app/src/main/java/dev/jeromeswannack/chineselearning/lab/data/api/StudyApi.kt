@@ -69,6 +69,16 @@ suspend fun Api.generateMultipleChoice(noteId: String): StudyNoteDto = post("/ap
 
 suspend fun Api.studyNote(noteId: String): StudyNoteDto = get("/api/notes/${enc(noteId)}")
 
+@Serializable
+data class McPrefetchBody(val note_ids: List<String>)
+
+@Serializable
+data class McPrefetchDto(val queued: Int = 0, val note_ids: List<String> = emptyList())
+
+/** Multiple-choice options made ahead of study (worker services/multiple-choice.ts; ≤ 20 notes). */
+suspend fun Api.prefetchMultipleChoice(noteIds: List<String>): McPrefetchDto =
+    post<McPrefetchBody, McPrefetchDto>("/api/notes/multiple-choice/prefetch", McPrefetchBody(noteIds))
+
 // ---------------- audio ----------------
 
 /** `GenerateAudioOptions` — MiniMax voice / speed for a regenerated word clip. */

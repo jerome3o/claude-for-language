@@ -12,6 +12,7 @@ import {
   generateNoteAudioRecording,
   generateSentenceClue,
   generateMultipleChoice,
+  getNote,
   generateExplanation,
   getLocalDateString,
   analyzeSentence,
@@ -1600,7 +1601,16 @@ export function StudyCard({
 
   // Generate options on the server and cache them on the note. Wrapped by
   // loadMultipleChoice, which applies the 8s timeout and the offline rule.
-  const generateMcOptions = async (): Promise<string | null> => {
+  const generateMcOptions = async (fresh = false): Promise<string | null> => {
+    // The server may already hold options (made ahead by the sync's prefetch, or on another device).
+    if (!fresh) {
+      const existing = await getNote(card.note.id).catch(() => null);
+      if (existing && parseMcOptions(existing.multiple_choice_options)) {
+        await db.notes.update(card.note.id, { multiple_choice_options: existing.multiple_choice_options });
+        onUpdateNote({ id: card.note.id, multiple_choice_options: existing.multiple_choice_options });
+        return existing.multiple_choice_options ?? null;
+      }
+    }
     const updatedNote = await generateMultipleChoice(card.note.id);
     onUpdateNote(updatedNote);
     await db.notes.update(card.note.id, {
@@ -1623,8 +1633,9 @@ export function StudyCard({
       const result = await loadMultipleChoice({
         cachedOptions: options.forceCached ? null : card.note.multiple_choice_options,
         online: aiAvailable,
-        generate: generateMcOptions,
+        generate: () => generateMcOptions(!!options.forceCached),
       });
+      if (result.status === 'fallback') track('study.mc_fallback', { reason: result.reason, card_type: card.card_type });
       if (cardIdAtStart !== card.id) return;
       if (result.status === 'ready') {
         applyMcOptions(result.options, hideInitially);
@@ -1654,6 +1665,7 @@ export function StudyCard({
       autoMcTriggeredRef.current = card.id;
       if (!aiAvailable && !hasCachedMc) {
         setSkipMcForCard(true);
+        track('study.mc_fallback', { reason: 'offline', card_type: card.card_type });
         return;
       }
       // Audio cards: load MC in background but keep hidden until user reveals

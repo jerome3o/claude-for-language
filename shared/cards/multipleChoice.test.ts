@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isHanziOption, sanitizeMcRow, mcChoiceRowCount, isMcCompact, nextUnansweredRow, MC_COMPACT_AFTER_ROWS } from './multipleChoice';
+import { isHanziOption, sanitizeMcRow, mcChoiceRowCount, isMcCompact, nextUnansweredRow, MC_COMPACT_AFTER_ROWS, mcPrefetchNoteIds, MC_PREFETCH_MAX, type McPrefetchCard } from './multipleChoice';
 
 describe('isHanziOption', () => {
   it('accepts one character standing in for one character', () => {
@@ -62,5 +62,32 @@ describe('grid helpers', () => {
     almost[2] = null;
     expect(nextUnansweredRow(sentence, almost, 10)).toBe(2);
     expect(nextUnansweredRow(sentence, sentence.map((r) => r.correct), 3)).toBeNull();
+  });
+});
+
+describe('mcPrefetchNoteIds', () => {
+  const card = (noteId: string, cardType: string, isNew: boolean, hasOptions = false): McPrefetchCard => ({ noteId, cardType, isNew, hasOptions });
+
+  it('asks for the typing cards whose notes have no options, NEW cards first, each note once', () => {
+    const cards = [
+      card('a', 'audio_to_hanzi', false),
+      card('b', 'hanzi_to_meaning', true),
+      card('c', 'meaning_to_hanzi', true),
+      card('d', 'audio_to_hanzi', true, true),
+      card('c', 'audio_to_hanzi', true),
+      card('e', 'audio_to_hanzi', true),
+      card('a', 'meaning_to_hanzi', true),
+    ];
+    expect(mcPrefetchNoteIds(cards)).toEqual(['c', 'e', 'a']);
+  });
+
+  it('leaves out notes asked for recently and stops at the batch size', () => {
+    const many = Array.from({ length: 30 }, (_, i) => card(`n${i}`, 'audio_to_hanzi', i % 2 === 0));
+    const out = mcPrefetchNoteIds(many, ['n0', 'n1']);
+    expect(out).toHaveLength(MC_PREFETCH_MAX);
+    expect(out).not.toContain('n0');
+    expect(out.slice(0, 14)).toEqual(Array.from({ length: 14 }, (_, i) => `n${(i + 1) * 2}`));
+    expect(mcPrefetchNoteIds(many, [], 3)).toEqual(['n0', 'n2', 'n4']);
+    expect(mcPrefetchNoteIds([], [], 5)).toEqual([]);
   });
 });

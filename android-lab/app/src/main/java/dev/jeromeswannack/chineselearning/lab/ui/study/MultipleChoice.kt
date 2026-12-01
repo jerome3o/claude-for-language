@@ -143,6 +143,27 @@ object MultipleChoice {
         }
     }
 
+    /**
+     * What the card's generation step does (inside [load]'s timeout): the options the server already
+     * holds for the note — made ahead by the sync's prefetch ([McPrefetch]) or on another device — else a
+     * fresh generation. [fresh] = Regenerate (always generates). A failed lookup falls through to generating.
+     */
+    suspend fun fetchOrGenerate(fresh: Boolean, fetchStored: suspend () -> String?, generate: suspend () -> String?): String? {
+        if (!fresh) {
+            val stored = try { fetchStored() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (parse(stored) != null) return stored
+        }
+        return generate()
+    }
+
+    /** The `study.mc_fallback` reason of a fallback (shared/analytics/events.ts). */
+    fun fallbackReason(reason: Fallback): String = when (reason) {
+        Fallback.OFFLINE -> "offline"
+        Fallback.TIMEOUT -> "timeout"
+        Fallback.ERROR -> "error"
+        Fallback.EMPTY -> "empty"
+    }
+
     /** The note fields the Room mirror doesn't keep, cached per note for offline cards. */
     @Serializable
     data class NoteExtra(val options: String? = null, val pinyinOnly: Boolean = false)

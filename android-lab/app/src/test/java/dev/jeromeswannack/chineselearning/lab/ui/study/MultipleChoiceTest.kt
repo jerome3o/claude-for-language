@@ -101,4 +101,40 @@ class MultipleChoiceTest {
         assertFalse(MultipleChoice.allRight(slots))
         assertTrue(MultipleChoice.allRight(MultipleChoice.answerSlots(library, listOf("图", "书", "馆", "。"))))
     }
+
+    /** loadMc's generation step: options the sync's prefetch had the server make are used — no generation. */
+    @Test fun loadUsesOptionsMadeByAPrefetch() = runBlocking {
+        var generated = 0
+        // Nothing on the phone yet; the server made them ahead (POST /api/notes/multiple-choice/prefetch).
+        val load = MultipleChoice.load(cached = null, online = true) {
+            MultipleChoice.fetchOrGenerate(fresh = false, fetchStored = { raw }, generate = { generated++; null })
+        }
+        assertTrue(load is MultipleChoice.Load.Ready)
+        assertEquals(listOf("打", "算", "。"), (load as MultipleChoice.Load.Ready).rows.map { it.correct })
+        assertEquals(0, generated)
+
+        // Not made yet (or the lookup fails): generated on the card.
+        assertEquals(raw, MultipleChoice.fetchOrGenerate(false, fetchStored = { null }, generate = { generated++; raw }))
+        assertEquals(raw, MultipleChoice.fetchOrGenerate(false, fetchStored = { error("offline") }, generate = { generated++; raw }))
+        // Regenerate never reads the stored ones.
+        assertEquals("x", MultipleChoice.fetchOrGenerate(true, fetchStored = { raw }, generate = { generated++; "x" }))
+        assertEquals(3, generated)
+    }
+
+    @Test fun fallbackReasonsAreTheEventsEnums() {
+        assertEquals(
+            listOf("offline", "timeout", "error", "empty"),
+            MultipleChoice.Fallback.values().map { MultipleChoice.fallbackReason(it) },
+        )
+    }
+
+    @Test fun prefetchAsksOncePerDayAndReadsBackForTwoHours() {
+        val day = dev.jeromeswannack.chineselearning.lab.data.study.McPrefetch.ASK_AGAIN_MS
+        val now = 10 * day
+        val asked = mapOf("a" to now - 60_000L, "b" to now - 3 * 60 * 60 * 1000L, "c" to now - day)
+        val live = dev.jeromeswannack.chineselearning.lab.data.study.McPrefetch.liveAsked(asked, now)
+        assertEquals(setOf("a", "b"), live.keys)
+        assertEquals(listOf("a"), dev.jeromeswannack.chineselearning.lab.data.study.McPrefetch.toPull(live, { false }, now))
+        assertEquals(emptyList<String>(), dev.jeromeswannack.chineselearning.lab.data.study.McPrefetch.toPull(live, { it == "a" }, now))
+    }
 }

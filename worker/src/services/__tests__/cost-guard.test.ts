@@ -62,6 +62,10 @@ describe('which requests count', () => {
     expect(costGroupFor('POST', '/api/transcribe')).toBe('ai');
     expect(costGroupFor('POST', '/api/transcribe/live')).toBe('ai');
     expect(costGroupFor('POST', '/api/notes/n1/ask')).toBe('ai');
+    // Multiple-choice options: the card's request and the sync's prefetch are model calls, never jobs.
+    expect(costGroupFor('POST', '/api/notes/n1/generate-multiple-choice')).toBe('ai');
+    expect(costGroupFor('POST', '/api/notes/multiple-choice/prefetch')).toBe('ai');
+    expect(costGroupFor('GET', '/api/notes/n1')).toBeNull();
     expect(costGroupFor('POST', '/api/lessons/answer-check/ask')).toBe('ai');
     expect(costGroupFor('POST', '/api/lessons/choice-correction')).toBe('ai');
     expect(costGroupFor('POST', '/api/practice/tts')).toBe('tts');
