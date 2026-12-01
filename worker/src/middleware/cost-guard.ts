@@ -86,6 +86,8 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/relationships\/[^/]+\/homework-drafts\/[^/]+\/messages$/,
   /^\/api\/meme-review\/[^/]+\/lesson$/,
   /^\/api\/clips\/generate$/,
+  // Rewriting card explanations: a dry run rewrites a sample, applying starts a job (services/explanation-rewrite.ts).
+  /^\/api\/me\/notes\/rewrite-explanations$/,
   /^\/api\/clips\/[^/]+\/(learn-more|retry)$/,
 ];
 

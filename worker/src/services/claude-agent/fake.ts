@@ -5,8 +5,8 @@
  * whole. Also used by the unit tests of the turn runner.
  *
  * One tool, so a spec can see a card tool reach the device: on a card turn (edit_current_card among
- * the tools) whose question asks for a fun fact (the "Add a fun fact" chip, 小知识 / "fun fact"), the
- * first round calls edit_current_card with `FAKE_FUN_FACT`; the round after the tool result is the
+ * the tools) whose question asks for an explanation (the "Add an explanation" chip, 加个解释 / "add an explanation"), the
+ * first round calls edit_current_card with `FAKE_EXPLANATION`; the round after the tool result is the
  * usual streamed answer.
  *
  * A second one: in any context offering create_flashcards, a question asking for a card (卡片 /
@@ -30,8 +30,8 @@ export const FAKE_PRACTICE_CHUNKS: readonly string[] = ['你好！欢迎光临�
 
 export const FAKE_STREAM_MODEL = 'e2e-fake-model';
 
-/** What the stand-in writes into the card's notes when asked for a fun fact. */
-export const FAKE_FUN_FACT = '(E2E) 小知识: Claude added this fun fact.';
+/** What the stand-in writes into the card's explanation when asked for one. */
+export const FAKE_EXPLANATION = '(E2E) Claude added this explanation.';
 
 /** The cards the stand-in makes when asked for a card (card-standard complete, so the content service takes them). */
 export const FAKE_CARDS = [
@@ -60,8 +60,8 @@ function textOf(content: unknown): string {
   return content.map((b) => (b && typeof b === 'object' && (b as { type?: string }).type === 'text' ? String((b as { text?: unknown }).text ?? '') : '')).join('\n');
 }
 
-/** The fun-fact tool call, when this round should make it (see the file comment). */
-function funFactToolUse(params: Params | undefined): Anthropic.Message | null {
+/** The explanation tool call, when this round should make it (see the file comment). */
+function explanationToolUse(params: Params | undefined): Anthropic.Message | null {
   if (!params?.tools?.some((t) => t.name === 'edit_current_card')) return null;
   const messages = params.messages ?? [];
   const last = messages[messages.length - 1];
@@ -69,9 +69,9 @@ function funFactToolUse(params: Params | undefined): Anthropic.Message | null {
   // Already answered with a tool result: this is the round after it.
   if (Array.isArray(last.content) && last.content.some((b) => (b as { type?: string })?.type === 'tool_result')) return null;
   const text = textOf(last.content);
-  if (!/小知识|fun fact/i.test(text)) return null;
+  if (!/加.{0,4}解释|add (?:an|a short) explanation|fun fact|小知识/i.test(text)) return null;
   const m = message('', 'tool_use');
-  m.content = [{ type: 'tool_use', id: `toolu_e2e_${Math.random().toString(36).slice(2, 10)}`, name: 'edit_current_card', input: { fun_facts: FAKE_FUN_FACT } } as Anthropic.ToolUseBlock];
+  m.content = [{ type: 'tool_use', id: `toolu_e2e_${Math.random().toString(36).slice(2, 10)}`, name: 'edit_current_card', input: { fun_facts: FAKE_EXPLANATION } } as Anthropic.ToolUseBlock];
   return m;
 }
 
@@ -153,8 +153,8 @@ export function fakeStreamingClient(language: AskLanguage = 'zh', delayMs = 250,
   const chunks = variant === 'practice' ? FAKE_PRACTICE_CHUNKS : FAKE_STREAM_CHUNKS[language];
   return {
     messages: {
-      create: async (params: Params) => funFactToolUse(params) ?? cardsToolUse(params) ?? lessonToolUse(params) ?? message(chunks.join(''), 'end_turn'),
-      stream: (params: Params) => new FakeMessageStream(chunks, delayMs, funFactToolUse(params) ?? cardsToolUse(params) ?? lessonToolUse(params)),
+      create: async (params: Params) => explanationToolUse(params) ?? cardsToolUse(params) ?? lessonToolUse(params) ?? message(chunks.join(''), 'end_turn'),
+      stream: (params: Params) => new FakeMessageStream(chunks, delayMs, explanationToolUse(params) ?? cardsToolUse(params) ?? lessonToolUse(params)),
     },
   } as unknown as Pick<Anthropic, 'messages'>;
 }

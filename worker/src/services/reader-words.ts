@@ -1,7 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { structuredCall } from './structured-call';
 import { alignReaderWords, parseReaderWords, type ReaderWord, type ReaderWordExplanation } from '@shared/reader/words';
-import { CARD_STANDARD, cardTextProblems } from '@shared/cards/standard';
+import { CARD_STANDARD, EXPLANATION_FIELD_DESCRIPTION, cardTextProblems } from '@shared/cards/standard';
 import { applyYiBuToneChanges } from '@shared/pinyin/toneChange';
 import { checkAuthoredPinyin, fixSpecPinyin, type PinyinReadingSources } from './pinyin-check';
 
@@ -319,8 +319,8 @@ const EXPLAIN_SYSTEM = `A Chinese learner is reading a graded story and tapped o
 Return via the explain_word tool:
 - pinyin: tone marks, the reading in this sentence.
 - english: ONE clear meaning — the one this sentence uses (a flashcard's English field).
-- explanation: 2–4 short plain-text lines for the learner: what it means here, how the characters build it, one usage note (a common pairing, register, or a look-alike to not confuse it with). No trivia.
-- fun_facts: the flashcard explanation, following the card standard below.
+- explanation: 2–4 short plain-text lines for the learner: what it means here, how the characters build it, one usage note (a common pairing, register, or a look-alike to not confuse it with). Plain and factual.
+- fun_facts: the flashcard's explanation, following the card standard below (a plain reference note).
 - sentence_clue: ONE short real sentence that contains the word exactly — the story's sentence when it is short and clean, else a simpler one; no quotes, brackets, slashes, ellipses or blanks. With its pinyin (tone marks, spaces between words) and an English translation.
 
 ${CARD_STANDARD}`;
@@ -334,7 +334,7 @@ const EXPLAIN_TOOL = {
       pinyin: { type: 'string' },
       english: { type: 'string' },
       explanation: { type: 'string' },
-      fun_facts: { type: 'string' },
+      fun_facts: { type: 'string', description: EXPLANATION_FIELD_DESCRIPTION },
       sentence_clue: { type: 'string' },
       sentence_clue_pinyin: { type: 'string' },
       sentence_clue_translation: { type: 'string' },

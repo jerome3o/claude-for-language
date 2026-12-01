@@ -95,7 +95,7 @@ words; the tint only repeats them.
   "From Claude", sentence breakdowns and the Sentence round → "From example sentences", practice screens → "From lessons &
   practice", anywhere else → "From the explorer" (`sourceDeckForExplorer`; docs/STUDY_SESSION.md
   "Source decks"). The footer says "✓ Added to From readers · Change", and Change moves the note. The
-  "More about" explanation's fun facts and sentence go with it when they were loaded. **Right after an add** the
+  "More about" explanation's card explanation and sentence go with it when they were loaded. **Right after an add** the
   footer says "✓ Added to <deck>" with ⚡ Study it today (web: + Open card →) at once — the new note
   reaches the device only with the sync the add starts (web `AddChunkModal` → `onAdded(AddedCard)` +
   `syncService.syncInBackground()`, `CardTieIn`; Lab `AddChunkSheet.onAddedTo` → `ExplorerHost`'s

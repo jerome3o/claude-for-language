@@ -14,7 +14,7 @@ export interface StudyMenuItem {
 
 /**
  * The card's ⋯ menu: a bottom sheet (thumb reach on a phone) holding every
- * secondary action that used to sit on the card back — edit, fun fact,
+ * secondary action that used to sit on the card back — edit, explanation,
  * regenerate audio, new voice, roleplay, debug — plus the "Added <date>"
  * line as a footer. Nothing was removed from the card; it moved here so the
  * back can be read at a glance.

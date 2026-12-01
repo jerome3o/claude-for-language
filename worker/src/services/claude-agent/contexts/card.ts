@@ -113,7 +113,7 @@ export function cardFacts(note: Note, lines: string[], typed?: { answer: string;
     `- Pinyin: ${note.pinyin}`,
     `- English: ${note.english}`,
   ];
-  if (note.fun_facts) parts.push(`- Notes: ${note.fun_facts}`);
+  if (note.fun_facts) parts.push(`- Explanation: ${note.fun_facts}`);
   if (note.sentence_clue) {
     let clueStr = `- Sentence clue: ${note.sentence_clue}`;
     if (note.sentence_clue_pinyin) clueStr += ` (${note.sentence_clue_pinyin})`;

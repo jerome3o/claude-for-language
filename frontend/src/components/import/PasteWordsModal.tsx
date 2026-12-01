@@ -10,7 +10,7 @@
  *      Missing pinyin is filled from pinyin-pro on the device; missing English
  *      (and better pinyin) comes from one Claude call when online. A second
  *      step, "Write explanations & example sentences", asks Claude (Sonnet, to
- *      the card standard) for the fun facts and the card sentence of every
+ *      the card standard) for the explanation and the card sentence of every
  *      row that has none — so a pasted list of bare words becomes the same
  *      quality of card the MCP tools make. Anything filled in is marked ✨
  *      until the tutor edits it. Rows can be edited or skipped inline.
@@ -404,7 +404,7 @@ export function PasteWordsModal({ deckId, deckName, existingNotes, onClose, onIm
             <span className="pw-changes">
               {p.changes.map(ch => (
                 <span key={ch.field} className="pw-change">
-                  <span className="pw-change-field">{ch.field === 'fun_facts' ? 'notes' : ch.field === 'sentence_clue' ? 'sentence' : ch.field}</span>
+                  <span className="pw-change-field">{ch.field === 'fun_facts' ? 'explanation' : ch.field === 'sentence_clue' ? 'sentence' : ch.field}</span>
                   <s>{ch.from || '—'}</s> → {ch.to}
                 </span>
               ))}
@@ -452,7 +452,7 @@ export function PasteWordsModal({ deckId, deckName, existingNotes, onClose, onIm
               <input className="form-input" value={row.sentence} onChange={e => setEdit(key, { sentence: e.target.value })} placeholder="我每天吃一个苹果。" />
             </label>
             <label>
-              <span>Explanation / fun facts (optional)</span>
+              <span>Explanation (optional)</span>
               <textarea className="form-textarea pw-notes-input" value={row.notes} onChange={e => setEdit(key, { notes: e.target.value })} rows={4} placeholder={'苹 (píng) apple + 果 (guǒ) fruit\nUsed for the fruit only; the company is 苹果公司.'} />
             </label>
             <label className="pw-skip">

@@ -70,7 +70,7 @@ data class NoteEditActions(
 
 /**
  * The card editor as a bottom sheet (web: components/CardEditModal.tsx; "+ Add word" =
- * NoteForm). Hanzi, pinyin, English, fun facts, accepted alternatives (one per line) and the
+ * NoteForm). Hanzi, pinyin, English, explanation, accepted alternatives (one per line) and the
  * card's example sentence; ⋯ holds Move to another deck, the card page and Delete (with the
  * web's "Delete this note and all three of its cards?" strip).
  */
@@ -152,7 +152,7 @@ fun NoteEditForm(ui: NoteEditUi, actions: NoteEditActions, extras: (@Composable 
         Field("Hanzi", f.hanzi, big = true) { f = f.copy(hanzi = it) }
         Field("Pinyin", f.pinyin, hint = "with tone marks: nǐ hǎo") { f = f.copy(pinyin = it) }
         Field("English", f.english) { f = f.copy(english = it) }
-        Field("Fun facts", f.funFacts, lines = 3, hint = "Every character, how it's used, the common mistake") { f = f.copy(funFacts = it) }
+        Field("Explanation", f.funFacts, lines = 3, hint = "Every character, how it's used, the common mistake") { f = f.copy(funFacts = it) }
         Field("Acceptable alternatives", f.alternatives, lines = 2, hint = "One alternative per line, e.g. 我很高兴") { f = f.copy(alternatives = it) }
         Text("Other valid hanzi answers (one per line). Marked correct during review.", style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
 

@@ -38,6 +38,11 @@ export interface CreateNoteOptions {
 export interface UpdateNoteOptions {
   /** Re-check the word when hanzi / pinyin / english changed (default true; false when applying a check's own fix). */
   check?: boolean;
+  /**
+   * Fill a missing sentence-clue clip as part of the edit (default true). False for bulk edits of
+   * other fields (rewriting explanations): no TTS work rides along with them.
+   */
+  audio?: boolean;
 }
 
 /** Fields a note edit may change. Anything omitted is left alone. */

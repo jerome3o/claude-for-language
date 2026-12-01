@@ -664,7 +664,7 @@ route / Ask-Claude tool / coach tool / queue job / MCP (via HTTP)  →  services
   `POST /api/decks/:id/notes/batch`, `PUT|DELETE /api/notes/:id`, `POST /api/notes/move`).
 
 ### Data Model
-- **Note**: The source of truth. Contains hanzi, pinyin, english, audio URL, fun facts.
+- **Note**: The source of truth. Contains hanzi, pinyin, english, audio URL, the explanation (`fun_facts`, labelled "Explanation").
 - **Example sentences**: ONE model — `note_sentences` rows. The card's own sentence (the card standard's `sentence_clue`)
   is the row `<note id>-card` (`is_card = 1`, position −1, migration 0154; `shared/study/cardSentence.ts`, Lab core
   `CardSentence.kt`, docs/STUDY_SESSION.md "Example sentences — one model"); the generated set follows it.

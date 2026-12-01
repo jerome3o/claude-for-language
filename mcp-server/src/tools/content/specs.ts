@@ -128,6 +128,8 @@ export interface NoteInput {
   pinyin: string;
   english: string;
   fun_facts?: string;
+  /** Alias of fun_facts (the apps call the field "Explanation"). */
+  explanation?: string;
   sentence_clue?: string;
 }
 
@@ -167,7 +169,8 @@ export function normalizeNotes(input: NoteInput[]): NormalizedNotes {
     }
     seen.add(hanzi);
     const note: NoteInput = { hanzi, pinyin, english };
-    if (raw.fun_facts?.trim()) note.fun_facts = raw.fun_facts.trim();
+    const explanation = raw.fun_facts?.trim() || raw.explanation?.trim();
+    if (explanation) note.fun_facts = explanation;
     if (raw.sentence_clue?.trim()) note.sentence_clue = raw.sentence_clue.trim();
     notes.push(note);
   }

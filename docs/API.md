@@ -24,7 +24,7 @@ API there (see the index in CLAUDE.md, "Where to find things").
   explanation textarea; the done screen reminds the tutor when words were saved bare. Saving is one `createNote` / `updateNote` per row (3 in flight, per-row failures
   reported) so TTS and sentence sets are generated as usual. The done screen lists a tutor's
   student copies (`GET /api/decks/:id/student-shares`) with "Update their copy".
-- Each note has: hanzi, pinyin (with tone marks), English, optional fun facts
+- Each note has: hanzi, pinyin (with tone marks), English, an optional explanation (`fun_facts`)
 - Each note auto-generates 3 cards (one per card type)
 - **Play audio** button on each note in deck view
 - **Generate audio** button if TTS is missing (🔊+)

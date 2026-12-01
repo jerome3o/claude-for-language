@@ -25,7 +25,7 @@ import {
   type AutoCheckResult,
   type AutoCheckSeverity,
 } from '@shared/chats/autoCheck';
-import { CARD_STANDARD, cardTextProblems } from '@shared/cards/standard';
+import { CARD_STANDARD, EXPLANATION_FIELD_DESCRIPTION, cardTextProblems } from '@shared/cards/standard';
 import { structuredCall } from '../structured-call';
 import { DICTATED_TEXT_RULE } from '../sentence-making';
 import { getMyRole } from '../relationships';
@@ -68,7 +68,7 @@ const CARD_SCHEMA = {
     hanzi: { type: 'string' },
     pinyin: { type: 'string' },
     english: { type: 'string' },
-    fun_facts: { type: 'string', description: 'The explanation per the card standard (3–6 short lines)' },
+    fun_facts: { type: 'string', description: EXPLANATION_FIELD_DESCRIPTION },
   },
   required: ['hanzi', 'pinyin', 'english', 'fun_facts'],
 };

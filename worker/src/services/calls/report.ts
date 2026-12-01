@@ -7,7 +7,7 @@
  */
 
 import Anthropic from '@anthropic-ai/sdk';
-import { CARD_STANDARD, cardTextProblems } from '@shared/cards/standard';
+import { CARD_STANDARD, EXPLANATION_FIELD_DESCRIPTION, cardTextProblems } from '@shared/cards/standard';
 import { goalsNotes, goalsSummary, mergeTranscript, transcriptToText, type BoardItem, type CallChatMessage, type CallGoal, type GoalsSummary } from '@shared/calls';
 import type { Env } from '../../types';
 import type { CallParticipant, CallRow } from './store';
@@ -176,7 +176,7 @@ ${sharedNotes ? `\nSHARED NOTES (typed together on the board during the lesson):
                   hanzi: { type: 'string' },
                   pinyin: { type: 'string' },
                   english: { type: 'string' },
-                  fun_facts: { type: 'string' },
+                  fun_facts: { type: 'string', description: EXPLANATION_FIELD_DESCRIPTION },
                   sentence_clue: { type: 'string' },
                   sentence_clue_pinyin: { type: 'string' },
                   sentence_clue_translation: { type: 'string' },
