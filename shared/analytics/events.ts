@@ -367,9 +367,10 @@ export const ANALYTICS_EVENTS = {
   'watch.listen_first': e('lessons', '📺 Watch: turned listen-first (hide the Chinese) on or off.', ['on']),
   'watch.reveal': e('lessons', '📺 Watch: revealed the next part of a line in listen-first mode (step = hanzi / pinyin / english / listen; where = card — the line on screen — or row — a transcript row).', ['step', 'where']),
   'watch.scroll': e('lessons', '📺 Watch: dragged the transcript by hand (it stops following the video; paused = it paused the video — listen first only).', ['paused', 'listen_first']),
-  'watch.player_ready': e('lessons', '📺 Watch: YouTube\'s player said it was ready (ms = since the player was made; frame_w / frame_h = its size in CSS px; Lab only: hw = the WebView is hardware accelerated, layer = hardware | none — the video display mode, webview = the WebView major version).', ['ms', 'frame_w', 'frame_h', 'hw', 'layer', 'webview']),
+  'watch.player_ready': e('lessons', '📺 Watch: YouTube\'s player said it was ready (ms = since the player was made; frame_w / frame_h = its size in CSS px — frame_h 0 was the Lab app\'s black picture; Lab only: vh = the page\'s innerHeight, lp = the WebView\'s LayoutParams height match / wrap / fixed / none, hw = the WebView is hardware accelerated, layer = hardware | none — the video display mode, webview = the WebView major version).', ['ms', 'frame_w', 'frame_h', 'vh', 'lp', 'hw', 'layer', 'webview']),
+  'watch.player_size': e('lessons', '📺 Watch (Lab app): the player\'s size again ~3 s after ready (frame_w / frame_h in CSS px, vh = the page\'s innerHeight, pushed = the frame was 0 tall and the app pushed the WebView\'s own size).', ['frame_w', 'frame_h', 'vh', 'pushed']),
   'watch.player_error': e('lessons', '📺 Watch: the video didn\'t play (stage = error — YouTube\'s onError, code = its code; ready_timeout — no onReady within 10 s; script — the IFrame API didn\'t load).', ['code', 'stage']),
-  'watch.video_mode': e('lessons', '📺 Watch (Lab app): switched the video display mode from the ⋮ menu (mode = layer — drawn into the WebView, the default — or direct — the system video overlay).', ['mode']),
+  'watch.video_mode': e('lessons', '📺 Watch (Lab app): switched the video display mode from the ⋮ menu (mode = layer — drawn into the WebView\'s hardware layer — or direct — the system\'s usual video overlay, the default).', ['mode']),
   'watch.retry': e('lessons', '📺 Watch: retried a failed transcript.', [], { server: true }),
 
   // ── lessons ────────────────────────────────────────────────────────────

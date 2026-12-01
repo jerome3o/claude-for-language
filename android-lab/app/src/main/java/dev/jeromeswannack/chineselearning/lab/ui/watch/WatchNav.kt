@@ -396,10 +396,19 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
                 "ms" to diag.msToReady,
                 "frame_w" to diag.frameW,
                 "frame_h" to diag.frameH,
+                "vh" to diag.viewportH,
+                "lp" to diag.layoutParams,
                 "hw" to diag.hardwareAccelerated,
                 "layer" to diag.layer,
                 "webview" to diag.webviewMajor,
             ),
+        )
+    }
+
+    override fun onSize(sample: YouTubeSizeSample) {
+        app.analytics.track(
+            "watch.player_size",
+            mapOf("frame_w" to sample.frameW, "frame_h" to sample.frameH, "vh" to sample.viewportH, "pushed" to sample.pushed),
         )
     }
 
@@ -441,7 +450,7 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         app.haptics.tick()
     }
 
-    /** ⋮ → "Picture black? Switch video display": the WebView's hardware layer on / off (docs/WATCH.md). */
+    /** ⋮ → "Picture black? Try the other video display": the WebView's hardware layer on / off (docs/WATCH.md). */
     fun toggleVideoMode() {
         val v = !local.value.videoLayer
         prefs.videoLayer = v

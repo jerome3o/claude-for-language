@@ -138,11 +138,12 @@ class WatchPrefs(context: Context) {
         set(v) { sp.edit().putString("speed", Watch.speedLabel(v).removeSuffix("×")).apply() }
 
     /**
-     * How the WebView shows the video (docs/WATCH.md "Black picture"): true (the default) = drawn into
-     * the WebView's own hardware layer; false = the system's video overlay under the window — what
-     * left the picture black (audio playing) on a Pixel. ⋮ → "Picture black? Switch video display".
+     * How the WebView shows the video (docs/WATCH.md "The black picture"): false (the default) = the system's
+     * usual video overlay; true = drawn into the WebView's own hardware layer. ⋮ → "Picture black? Try the
+     * other video display". A new key ("-v2"): choices made while the player was 0 px tall (Lab v0.1167–1171)
+     * proved nothing, so everyone starts again from the default.
      */
     var videoLayer: Boolean
-        get() = sp.getBoolean("video-layer", true)
-        set(v) { sp.edit().putBoolean("video-layer", v).apply() }
+        get() = sp.getBoolean("video-layer-v2", false)
+        set(v) { sp.edit().putBoolean("video-layer-v2", v).apply() }
 }
