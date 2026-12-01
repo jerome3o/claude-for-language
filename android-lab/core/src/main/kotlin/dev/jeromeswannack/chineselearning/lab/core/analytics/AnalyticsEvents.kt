@@ -462,6 +462,7 @@ object AnalyticsEvents {
         ev("server.pill_review", "server", listOf("surface", "agreed", "disagreed", "vetoed", "checked_again", "unreviewed", "cached"), server = true),
         ev("server.pill_reason", "server", listOf("surface", "pill", "cached", "ms", "claude"), server = true),
         ev("server.coach_quick_help", "server", listOf("cached", "ok", "pills", "ms"), server = true),
+        ev("server.answer_check_skipped", "server", listOf("surface", "reason", "cached"), server = true),
         ev("server.instant_feedback", "server", listOf("surface", "outcome", "flags", "cached", "ms", "reason", "route"), server = true),
         ev("server.ai_call", "server", listOf("provider", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd", "status", "route"), server = true),
         ev("server.claude_turn", "server", listOf("surface", "model_tier", "first_token_ms", "inline", "total_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "rounds", "route"), server = true),

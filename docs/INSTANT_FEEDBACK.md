@@ -243,7 +243,8 @@ not care that much about transcription errors if the tones were correct … make
    CC-CEDICT's reading from `CHAR_DICT`, else is left out), never the model's when it holds a character; the worker's
    `appPinyin` / `speechPinyin` and the device lines (web `devicePinyinLine`, Lab `devicePinyinLine`) drop any character
    left in the line.
-6. **Caches**: `INSTANT_FEEDBACK_VERSION` 3, `SENTENCE_CHECK_VERSION` / `SENTENCE_FIX_VERSION` 4 (Lab `SentenceCheck`).
+6. **Caches**: `INSTANT_FEEDBACK_VERSION` 3 (4 since Dec 2026: the translate context judges naturalness — "Sentence
+   rows: instant read first" below), `SENTENCE_CHECK_VERSION` / `SENTENCE_FIX_VERSION` 4 (Lab `SentenceCheck`).
 
 Tests: `shared/cards/restore-word.test.ts`, `worker/src/services/__tests__/transcript-slips.test.ts`,
 `instant-feedback.test.ts`, `sentence-making.test.ts` ("transcription slips"), Lab `RestoreWordParityTest`, E2E
@@ -283,11 +284,34 @@ Used on:
 - **oral_expression / speak** (`SpeakingAnswer` → surface `oral`, with the task's useful words);
 - **sentence_making**: the first check (`SentenceMakingExercise`) and every 🎤 Try again (`SentenceCheckPanel`
   retries), surface `sentence_making` (the target words and the task).
-- a card's **sentence rows 🎤, English-first** (say the sentence in Chinese; `SentencePractise` / Lab
-  `SentencePractiseUi`), surface `translate`.
+- the **Sentence round**'s translate exercises (Hard mode; `SentencePractise` with `full`), surface `translate`.
+  (A card's sentence rows used this until Dec 2026 — now "Sentence rows: instant read first" below.)
 
 E2E `e2e/tests/instant-while-checking.spec.ts` (Claude's check held so the wait can be seen); Lab
 `InstantFeedbackScreenshots` (`instant-07-while-claude-checks`, `whileCheckingIsChipsOnly`).
+
+### Sentence rows: instant read first (Dec 2026)
+
+Jerome, on a card's English-first row ("Today I'm treating everyone to a meal" → said 今天我请客): "we're not using Jev
+on this check … it felt slow anyway … and looking for naturalness". The chips-while-checking line above stayed silent on
+a quiet read, so all he saw was Claude's verdict ~2 s later. Now (full rules docs/STUDY_SESSION.md "Practise a sentence
+aloud" → "Instant read first"; `sentenceRowStep` in shared/study/sentencePractise.ts, Lab `SentencePractise.rowStep`,
+parity-tested):
+
+- The take fires Jev (`translate`: the row's English, the sentence as the model answer, the card's word as the focus)
+  and Claude's answer check AT ONCE — the check with `skip_if_quiet: true`: when the server's read of the same answer is
+  quiet it replies `{ check: null, skipped: 'quiet', instant }` without calling Claude (`server.answer_check_skipped`).
+- **Quiet read → final**: "✓ Natural" at once, the row right (the Good / Easy gate counts it), Claude's verdict ignored
+  if it comes; "Explain more ›" asks Claude on demand. Practice, so a wrong ✓ is cheap (the `allowFinal` rule).
+- **Otherwise** "≈ Could be better" (yellow) / "✗ Meaning off · Hard to follow" (red) + the rubric's flags as pills
+  (`sentenceRowLine`; the issue-type questions are NOT asked on `translate` — tuned on sentences of his own with no model
+  answer, "Something missing?" would fire on a shorter natural translation), until Claude's verdict replaces them.
+- **The translate rubric judges naturalness** (v4): the context now asks whether the answer is what a native speaker
+  would naturally say to mean the English, in that situation — not merely grammatical or word for word — and says that
+  leaving unsaid what natural Chinese leaves unsaid is not a missing piece; the `natural` question reads "Would a native
+  Chinese speaker say it this way to mean what the English says, in that situation?". Lesson translate answers get the
+  same framing.
+- Analytics `feedback.instant_shown { where: sentence_row }`. E2E `e2e/tests/sentence-row-instant.spec.ts`.
 
 ### Pills Claude sees (Nov 2026)
 
@@ -347,7 +371,7 @@ pills stay, Claude reads them, and either can correct the other — by one docum
 | Typing card sentence answer the device doesn't accept (Hard mode's question) | `useSentenceQuestionCheck` / Lab | Claude answer check (translate) | ~1.8 s | Not yet — it would fit (`translate`, chips while checking), but Hard mode's question card is a gate with its own "Checking…" layout; left for a follow-up rather than squeezing chips into it. |
 | Homework pass word | StudyPage `pass` / StudyRoute pass | Same as the study card (device, read-take check) | as above | Inherits the read card's sentence read (PR 1). |
 | Sentence round (between question and answer) | `SentenceRound`, `SentenceListenExercise` / Lab | Device first; translate / listen answers the device doesn't accept → Claude answer check | ~1.8 s | Not yet — the round's exercises have a compact one-line result; candidate for the chips-while-checking line. |
-| Sentence rows 🎤 (read / translate a card sentence) | `SentencePractise` / `SentencePractiseUi` | Read: device. Translate: device, else Claude answer check | instant / ~1.8 s | **Yes (PR 2)** for translate takes: chips while Claude checks (`translate`, where `sentence_row`). Claude still decides: the row feeds the optional Good / Easy gate. |
+| Sentence rows 🎤 (read / translate a card sentence) | `SentencePractise` / `SentencePractiseUi` | Read: device. Translate: device, else Jev + Claude at once | instant / ~0.1–0.5 s (quiet) / ~1.8 s | **Yes — instant read first (Dec 2026)**: a quiet read is final (✓ Natural, counts for the gate, Claude skipped server-side / ignored); otherwise the instant line until Claude's verdict replaces it ("Sentence rows: instant read first"). |
 | Lesson **translate / listen_translate** | `useLessonAnswerCheck` / `AnswerCheckView` | Device exact match; else Claude answer check — scored | ~1.8 s (p90 2.6 s) | **Yes (PR 2)**: chips while Claude checks; Claude stays the grade. |
 | Lesson **oral_expression / speak** | `SpeakingAnswer` / Lab | Claude speaking check at Done (parts covered, cleaner version, tips); offline → on upload | 2–4 s | **Yes (PR 2)**: chips while Claude checks (`oral`). |
 | Lesson **sentence_making** (first check + 🎤 Try again) | `SentenceMakingExercise`, `SentenceCheckPanel` / `PracticeExercises`, `SentenceCheckViews` | Claude grade right / needs_work / wrong — scored (first check) | ~1.5–3 s | **Yes (PR 2)**: chips while Claude checks. No instant ✓ on Try again: "solved" needs every target word used right, which Jev's words question can't judge (AUC 0.66–0.70). |

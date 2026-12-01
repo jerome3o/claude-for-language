@@ -1835,6 +1835,49 @@ button.queue-counts:active {
 .sentence-practise-result .answer-check.checking {
   margin-top: 0.375rem;
 }
+/* A sentence row's instant read (docs/STUDY_SESSION.md "Instant read first"): the main pill — ≈ yellow, ✗ red, icon
+   AND words (never colour alone) — then the issue pills, plain labels. */
+.sentence-row-instant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+.sentence-row-instant-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.sentence-row-instant-main--right {
+  color: var(--result-right-ink);
+  background: color-mix(in srgb, var(--result-right) 14%, transparent);
+  border-color: color-mix(in srgb, var(--result-right) 40%, transparent);
+}
+.sentence-row-instant-main--close {
+  color: var(--color-partial-ink);
+  background: var(--color-partial-soft);
+  border-color: var(--color-partial);
+}
+.sentence-row-instant-main--wrong {
+  color: var(--result-wrong-ink);
+  background: color-mix(in srgb, var(--result-wrong) 14%, transparent);
+  border-color: color-mix(in srgb, var(--result-wrong) 45%, transparent);
+}
+.sentence-row-instant-issue {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-text-light) 10%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--color-text-light) 45%, transparent);
+}
 .sentence-practise-said {
   margin-top: 0.25rem;
   font-size: 0.9375rem;
