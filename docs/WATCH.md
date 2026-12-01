@@ -19,7 +19,12 @@ Lab app: the same paths (`ui/watch/`), with YouTube's player in a WebView.
 - The only picture of a video we show outside the player is YouTube's public thumbnail
   (`https://i.ytimg.com/vi/<id>/mqdefault.jpg`, `youtubeThumbnailUrl`).
 - Public videos only: the worker checks YouTube's public oEmbed when a video is first added (private or
-  embedding-disabled → "This video can't be played outside YouTube").
+  embedding-disabled → "This video can't be played outside YouTube"). In practice the player says it first
+  (error 101 / 150, below): such a video never reports its length, so it is never added.
+- **No surprise trips to YouTube**: the Lab WebView opens a main-frame navigation in the YouTube app / browser
+  only when it came from a TAP (the YouTube logo, the title, "Watch on YouTube" on an error screen —
+  `WebResourceRequest.hasGesture()`); anything else (a redirect while loading) is refused and stays put.
+  "Open on YouTube ↗" (⋮ menu, and on a failed player) is the deliberate way out.
 
 ## Adding a video
 
@@ -108,8 +113,18 @@ restrictions on some uploads (Gemini answers 400 → the window fails, then the 
 - ⏮ / ⏭ = the line before / after the one on screen (`stepLine`); 🔁 = the one on screen again.
 - **Speed** 1× → 0.75× → 0.5× (`setPlaybackRate`, remembered per device).
 - **Listen first** (switch, remembered): the line card starts covered; each tap uncovers the Chinese, then the
-  pinyin, then the English (`nextWatchReveal`, as the podcast player); lines from the one on screen onwards are
-  covered in the transcript too.
+  pinyin, then the English (`nextWatchReveal`, as the podcast player). **Nothing is ever uncovered by itself**
+  (Jerome, Dec 2026: "I don't think that we should display the text after it's finished that section"): a line
+  that has played stays covered in the transcript; the highlight moves on down and the list follows it.
+  `watchLineReveal(listenFirst, tapped)` — a row shows only what he tapped open, on the row (its text) or on the
+  card while it was on screen (one reveal per line, shared by both); a tapped-open row stays open. In listen first
+  a row's ▶ time plays from it; its text uncovers it. Outside listen first a tap anywhere on a row plays from it.
+- **Following the transcript**: the list keeps the line on screen in view until he drags it (or wheels it) by
+  hand. In **listen first** that drag also **pauses** a playing video (`watchScrollPauses`), so he can look back
+  and tap lines to read them; ▶, ⏮ / 🔁 / ⏭ or a row's ▶ time play again and follow again. Outside listen first
+  the video plays on (the text is all there to glance at) — only the following stops. **↓ Back to now** shows
+  while he is scrolled away from the line on screen (`watchShowFollowChip`, the podcast player's chip); the list
+  also follows again by itself when the line on screen reaches a row he can see (`watchFollowOnLineChange`).
 - **拼 / EN** toggles for the card and the transcript (remembered per device).
 - The line card's Chinese is word chips from the device segmenter (`ChatWordsText` over
   `shared/chinese/segment.ts`) → the language explorer (source `watch`). The transcript list highlights the
@@ -120,6 +135,46 @@ restrictions on some uploads (Gemini answers 400 → the window fails, then the 
   appear as windows finish (polled every 5 s).
 - Layout: phone = video on top (16:9, full width), card + controls, transcript; landscape / ≥ 900 px wide =
   video left, the rest right.
+
+### When the video doesn't play (`shared/watch/player.ts`, Lab `Watch.playerProblem`)
+
+Every outcome of YouTube's player reaches the screen — never a silent black box. A failure takes the player
+AWAY and says why in its place (nothing is drawn over a working player), with **Open on YouTube ↗** and, when
+it may help, **Try again** (a fresh player); the transcript, the card and ⏮ / ⏭ keep working against nothing.
+
+| What | Says | Try again |
+|---|---|---|
+| no `onReady` within 10 s (`WATCH_PLAYER_READY_TIMEOUT_MS`) | "The video didn't load" | ✓ |
+| the IFrame API script didn't load | "YouTube's player couldn't load" | ✓ |
+| 101 / 150 | "This video's owner doesn't allow it to play inside other apps" | — |
+| 100 | "This video isn't available" (removed / private) | — |
+| 2 | "YouTube didn't recognise this video" | — |
+| 5 | "The video couldn't play here" | ✓ |
+| 152 / 153 | "YouTube refused the embedded player" | ✓ |
+| anything else | "The video couldn't play" (with the code) | ✓ |
+
+Analytics: `watch.player_error { code, stage: error | ready_timeout | script }` and, when it works,
+`watch.player_ready { ms, frame_w, frame_h }` (+ Lab: `hw` = the WebView is hardware accelerated, `layer` =
+hardware | none, `webview` = the system WebView's major version) — so the next report carries the facts.
+E2E: `window.__watchStandInFail = 150 | 'timeout'` makes the stand-in fail.
+
+### The black picture in the Lab app (Dec 2026)
+
+Jerome shared a video from the YouTube app: the transcript was there, **the sound played, the picture was
+black** (Lab v0.1167, Pixel). The page itself is fine — the same HTML in Chromium (desktop and with an Android
+WebView user agent) decodes 854×480 frames into a correctly sized iframe — so it is how the WebView shows
+video. Android's WebView puts a playing `<video>` on a system overlay UNDER the app's window (HWUI's
+`WebViewFunctor` creates a SurfaceControl at z −1) and punches a transparent hole in its own drawing for it;
+when that overlay doesn't show (the GPU / compositor path on that device), the hole is just black while the
+audio plays. HWUI skips the overlay path when the WebView draws into a layer (`drawInfo.isLayer` →
+`OverlaysMode::Disabled`), and the frames are then composited into the WebView's own output like the rest of
+the page. So the player's WebView gets a **hardware layer** (`setLayerType(LAYER_TYPE_HARDWARE)`), and a
+transparent default video poster. ⋮ → **"Picture black? Switch video display"** flips back to the overlay path
+(remembered per device, `watch.video_mode`), in case a device does better that way. Never a software layer:
+video doesn't draw there at all. Not reproducible without the device (no emulator here); `watch.player_ready`
+now carries the numbers to confirm it. The earlier report "Watch just links me out to YouTube" fits the same
+picture: YouTube's own controls (title, logo, "More videos") sit invisibly in the black box and are links, so a
+tap there opened YouTube.
 
 Offline: the list and every opened transcript are kept on the device (web: own IndexedDB `watch`; Lab:
 JsonCache `watch/…`); the player shows "The video needs a connection" in the player's place and the
@@ -150,5 +205,7 @@ deletion removes his rows and detaches `requested_by`; transcripts are shared an
 ## Analytics
 
 `watch.add` (server), `watch.open`, `watch.line { action: prev | replay | next | tap }`, `watch.speed`,
-`watch.pause_mode`, `watch.listen_first`, `watch.reveal`, `watch.retry` (server), `server.watch_transcribed`;
+`watch.pause_mode`, `watch.listen_first`, `watch.reveal { step, where: card | row }`, `watch.scroll { paused,
+listen_first }`, `watch.player_ready`, `watch.player_error { code, stage }`, `watch.video_mode` (Lab),
+`watch.retry` (server), `server.watch_transcribed`;
 the explorer's own `explorer.open` with source `watch`. Ids / counts / enums only — never URLs or text.

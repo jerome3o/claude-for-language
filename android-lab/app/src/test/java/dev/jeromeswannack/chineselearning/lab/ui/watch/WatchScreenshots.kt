@@ -42,7 +42,32 @@ class WatchScreenshots : LabScreenshotTest() {
 
     @Test fun playerListenFirstRevealed() = shoot("watch-05-player-listen-first-pinyin") {
         val ui = WatchSamples.player(positionMs = 13_400, listenFirst = true)
-        WatchPlayerScreen(ui.copy(reveal = Watch.Reveal.PINYIN, revealFor = ui.active), WatchPlayerActions()) { m -> VideoStandIn(m, "0:13") }
+        WatchPlayerScreen(ui.copy(revealed = mapOf(ui.active to Watch.Reveal.PINYIN)), WatchPlayerActions()) { m -> VideoStandIn(m, "0:13") }
+    }
+
+    /** Listen first after three lines have played: they stay covered; the one he tapped twice shows its pinyin. */
+    @Test fun playerListenFirstPlayedStayCovered() = shoot("watch-09-listen-first-played-lines-covered") {
+        val ui = WatchSamples.player(positionMs = 13_400, listenFirst = true)
+        WatchPlayerScreen(ui, WatchPlayerActions()) { m -> VideoStandIn(m, "0:13") }
+    }
+
+    @Test fun playerListenFirstRowTapped() = shoot("watch-10-listen-first-row-tapped-open") {
+        val ui = WatchSamples.player(positionMs = 13_400, listenFirst = true).copy(playing = false, following = false)
+        WatchPlayerScreen(ui.copy(revealed = mapOf(1 to Watch.Reveal.ENGLISH, 0 to Watch.Reveal.HANZI)), WatchPlayerActions()) { m -> VideoStandIn(m, "0:13  ❚❚") }
+    }
+
+    @Test fun playerEmbeddingOff() = shoot("watch-11-player-embedding-off") {
+        WatchPlayerScreen(
+            WatchSamples.player(positionMs = 0).copy(ready = false, playing = false, playerProblem = Watch.playerProblem(Watch.PlayerFailure.Error(150))),
+            WatchPlayerActions(),
+        ) { m -> VideoStandIn(m, "0:00") }
+    }
+
+    @Test fun playerDidNotLoad() = shoot("watch-12-player-did-not-load") {
+        WatchPlayerScreen(
+            WatchSamples.player(positionMs = 0).copy(ready = false, playing = false, playerProblem = Watch.playerProblem(Watch.PlayerFailure.Timeout)),
+            WatchPlayerActions(),
+        ) { m -> VideoStandIn(m, "0:00") }
     }
 
     @Test fun transcribing() = shoot("watch-06-player-transcribing") {

@@ -136,4 +136,13 @@ class WatchPrefs(context: Context) {
     var speed: Double
         get() = Watch.parseSpeed(sp.getString("speed", null))
         set(v) { sp.edit().putString("speed", Watch.speedLabel(v).removeSuffix("×")).apply() }
+
+    /**
+     * How the WebView shows the video (docs/WATCH.md "Black picture"): true (the default) = drawn into
+     * the WebView's own hardware layer; false = the system's video overlay under the window — what
+     * left the picture black (audio playing) on a Pixel. ⋮ → "Picture black? Switch video display".
+     */
+    var videoLayer: Boolean
+        get() = sp.getBoolean("video-layer", true)
+        set(v) { sp.edit().putBoolean("video-layer", v).apply() }
 }

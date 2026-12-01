@@ -19,6 +19,13 @@ import {
   tidyWatchLines,
   watchClock,
   watchStatusLine,
+  watchLineReveal,
+  watchScrollPauses,
+  watchFollowOnLineChange,
+  watchShowFollowChip,
+  watchPlayerProblem,
+  watchPlayerTimedOut,
+  WATCH_PLAYER_READY_TIMEOUT_MS,
 } from './index';
 
 const ID = 'dQw4w9WgXcQ';
@@ -195,5 +202,63 @@ describe('transcript', () => {
       [1, 4200, 5000, '吃了。'],
       [2, 5000, 6000, '我先走了。'],
     ]);
+  });
+});
+
+describe('listen first: no auto-reveal', () => {
+  it('a line shows only what was tapped open, played or not', () => {
+    expect(watchLineReveal(true, undefined)).toBe('listen');
+    expect(watchLineReveal(true, null)).toBe('listen');
+    expect(watchLineReveal(true, 'hanzi')).toBe('hanzi');
+    expect(watchLineReveal(true, 'english')).toBe('english');
+  });
+  it('outside listen first everything shows', () => {
+    expect(watchLineReveal(false, undefined)).toBe('english');
+    expect(watchLineReveal(false, 'listen')).toBe('english');
+  });
+});
+
+describe('following the transcript', () => {
+  it('a hand drag pauses a playing video only in listen first', () => {
+    expect(watchScrollPauses(true, true)).toBe(true);
+    expect(watchScrollPauses(true, false)).toBe(false);
+    expect(watchScrollPauses(false, true)).toBe(false);
+  });
+  it('following comes back when the line on screen reaches a visible row', () => {
+    expect(watchFollowOnLineChange(false, false)).toBe(false);
+    expect(watchFollowOnLineChange(false, true)).toBe(true);
+    expect(watchFollowOnLineChange(true, false)).toBe(true);
+  });
+  it('"Back to now" shows only when scrolled away from the line on screen', () => {
+    expect(watchShowFollowChip(false, false, true)).toBe(true);
+    expect(watchShowFollowChip(false, true, true)).toBe(false);
+    expect(watchShowFollowChip(true, false, true)).toBe(false);
+    expect(watchShowFollowChip(false, false, false)).toBe(false);
+  });
+});
+
+describe('player problems', () => {
+  it('embedding off → says so and offers YouTube, no retry', () => {
+    for (const code of [101, 150]) {
+      const p = watchPlayerProblem({ kind: 'error', code });
+      expect(p).toMatchObject({ stage: 'error', code, openOnYouTube: true, retry: false });
+      expect(p.headline).toContain("doesn't allow it to play inside other apps");
+    }
+  });
+  it('152 / 153 → YouTube refused the embedded player, with retry', () => {
+    expect(watchPlayerProblem({ kind: 'error', code: 153 })).toMatchObject({ headline: 'YouTube refused the embedded player', retry: true, openOnYouTube: true });
+  });
+  it('timeout and script failures', () => {
+    expect(watchPlayerProblem({ kind: 'timeout' })).toMatchObject({ stage: 'ready_timeout', code: 0, headline: "The video didn't load", retry: true });
+    expect(watchPlayerProblem({ kind: 'script' }).stage).toBe('script');
+  });
+  it('unknown codes name the code', () => {
+    expect(watchPlayerProblem({ kind: 'error', code: 999 }).detail).toContain('999');
+  });
+  it('times out after 10 s without onReady', () => {
+    expect(WATCH_PLAYER_READY_TIMEOUT_MS).toBe(10_000);
+    expect(watchPlayerTimedOut(1000, 10_999, false)).toBe(false);
+    expect(watchPlayerTimedOut(1000, 11_000, false)).toBe(true);
+    expect(watchPlayerTimedOut(1000, 60_000, true)).toBe(false);
   });
 });

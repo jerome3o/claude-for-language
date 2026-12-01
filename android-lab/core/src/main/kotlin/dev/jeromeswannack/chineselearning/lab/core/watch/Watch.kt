@@ -187,6 +187,87 @@ object Watch {
         return Reveal.LISTEN
     }
 
+    /** Port of watchLineReveal(): outside listen first everything; in listen first only what was tapped open. */
+    fun lineReveal(listenFirst: Boolean, tapped: Reveal?): Reveal = if (!listenFirst) Reveal.ENGLISH else tapped ?: Reveal.LISTEN
+
+    // ---- following the transcript
+
+    /** Port of watchScrollPauses(): a hand drag on the transcript pauses a playing video — in listen first. */
+    fun scrollPauses(listenFirst: Boolean, playing: Boolean): Boolean = listenFirst && playing
+
+    /** Port of watchFollowOnLineChange(). */
+    fun followOnLineChange(following: Boolean, visible: Boolean): Boolean = following || visible
+
+    /** Port of watchShowFollowChip(): "↓ Back to now". */
+    fun showFollowChip(following: Boolean, currentVisible: Boolean, hasCurrent: Boolean): Boolean = hasCurrent && !following && !currentVisible
+
+    // ---- the player's failures (shared/watch/player.ts)
+
+    /** Port of WATCH_PLAYER_READY_TIMEOUT_MS. */
+    const val PLAYER_READY_TIMEOUT_MS = 10_000L
+
+    /** Port of WatchPlayerFailure. */
+    sealed interface PlayerFailure {
+        data class Error(val code: Int) : PlayerFailure
+        data object Timeout : PlayerFailure
+        data object Script : PlayerFailure
+    }
+
+    /** Port of WatchPlayerProblem. */
+    data class PlayerProblem(
+        val stage: String,
+        val code: Int,
+        val headline: String,
+        val detail: String,
+        val openOnYouTube: Boolean,
+        val retry: Boolean,
+    )
+
+    /** Port of watchPlayerProblem(). */
+    fun playerProblem(failure: PlayerFailure): PlayerProblem = when (failure) {
+        PlayerFailure.Timeout -> PlayerProblem(
+            "ready_timeout", 0, "The video didn't load",
+            "YouTube's player didn't start. The connection may be slow — try again, or watch it in YouTube. The transcript below still works.",
+            openOnYouTube = true, retry = true,
+        )
+        PlayerFailure.Script -> PlayerProblem(
+            "script", 0, "YouTube's player couldn't load",
+            "Check the connection and try again. The transcript below still works.",
+            openOnYouTube = true, retry = true,
+        )
+        is PlayerFailure.Error -> when (val code = failure.code) {
+            101, 150 -> PlayerProblem(
+                "error", code, "This video's owner doesn't allow it to play inside other apps",
+                "Watch it in YouTube instead — the transcript below still works for following along.",
+                openOnYouTube = true, retry = false,
+            )
+            100 -> PlayerProblem("error", code, "This video isn't available", "It was removed, or it's private.", openOnYouTube = true, retry = false)
+            2 -> PlayerProblem(
+                "error", code, "YouTube didn't recognise this video",
+                "The link may be cut short. Open it in YouTube and share it again.",
+                openOnYouTube = true, retry = false,
+            )
+            5 -> PlayerProblem(
+                "error", code, "The video couldn't play here",
+                "This device's player couldn't play it (error 5). Try again, or watch it in YouTube.",
+                openOnYouTube = true, retry = true,
+            )
+            152, 153 -> PlayerProblem(
+                "error", code, "YouTube refused the embedded player",
+                "YouTube didn't accept where the player is running (error $code). Try again, or watch it in YouTube.",
+                openOnYouTube = true, retry = true,
+            )
+            else -> PlayerProblem(
+                "error", code, "The video couldn't play",
+                "YouTube's player stopped with error $code. Try again, or watch it in YouTube.",
+                openOnYouTube = true, retry = true,
+            )
+        }
+    }
+
+    /** Port of watchPlayerTimedOut(). */
+    fun playerTimedOut(startedAt: Long, now: Long, ready: Boolean): Boolean = !ready && now - startedAt >= PLAYER_READY_TIMEOUT_MS
+
     // ---- speed
 
     val SPEEDS: List<Double> = listOf(1.0, 0.75, 0.5)

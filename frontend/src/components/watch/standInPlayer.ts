@@ -62,7 +62,10 @@ export function createStandInPlayer(container: HTMLElement, durationMs: number, 
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);
-  window.setTimeout(() => !destroyed && events.onReady({ durationMs, title: 'Stand-in video' }), 50);
+  // E2E: `window.__watchStandInFail` = a YouTube error code (sent instead of onReady) or 'timeout' (never ready).
+  const fail = window.__watchStandInFail;
+  if (typeof fail === 'number') window.setTimeout(() => !destroyed && events.onError({ kind: 'error', code: fail }), 50);
+  else if (fail !== 'timeout') window.setTimeout(() => !destroyed && events.onReady({ durationMs, title: 'Stand-in video', frameW: canvas.clientWidth, frameH: canvas.clientHeight }), 50);
   canvas.addEventListener('click', () => setPlaying(!playing));
 
   return {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,6 +55,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -142,8 +144,11 @@ object WatchTags {
     const val TRANSCRIPT = "watch-transcript"
     const val CARD = "watch-card"
     const val VIDEO = "watch-video"
+    const val PROBLEM = "watch-player-problem"
+    const val FOLLOW = "watch-follow"
     fun video(id: String) = "watch-video-$id"
     fun line(i: Int) = "watch-line-$i"
+    fun lineTime(i: Int) = "watch-line-time-$i"
 }
 
 @Composable
@@ -298,7 +303,14 @@ data class WatchPlayerUi(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val playerTitle: String = "",
-    val playerError: String? = null,
+    /** The player failed (an onError code, no onReady in 10 s, the API script): shown in the player's place. */
+    val playerProblem: Watch.PlayerProblem? = null,
+    /** Bumped by "Try again": the player is made afresh. */
+    val playerKey: Int = 0,
+    /** The video drawn into the WebView's own hardware layer (true, the default) or the system overlay. */
+    val videoLayer: Boolean = true,
+    /** The transcript follows the line on screen; false once he drags it by hand (shared/watch "following"). */
+    val following: Boolean = true,
     /** The line jumped to or paused after (lines.ts `focus`). */
     val focus: Int? = null,
     val pinyin: Boolean = true,
@@ -306,17 +318,18 @@ data class WatchPlayerUi(
     val pauseEachLine: Boolean = false,
     val listenFirst: Boolean = false,
     val speed: Double = 1.0,
-    /** How much of the line card shows in listen-first mode (resets on each new line). */
-    val reveal: Reveal = Reveal.LISTEN,
-    val revealFor: Int = -1,
+    /** Listen first: how much of each line he tapped open (line index → reveal); a line never opens by itself. */
+    val revealed: Map<Int, Reveal> = emptyMap(),
     val known: Set<String> = emptySet(),
     val retrying: Boolean = false,
 ) {
     val lines: List<WatchLineDto> get() = video?.lines.orEmpty()
     val spans: List<Watch.Span> get() = lines.map { Watch.Span(it.start_ms, it.end_ms) }
     val active: Int get() = Watch.activeLineIndex(spans, positionMs, focus, playing)
-    /** The reveal of the line on screen (a line not tapped yet starts covered). */
-    val cardReveal: Reveal get() = if (!listenFirst) Reveal.ENGLISH else if (revealFor == active) reveal else Reveal.LISTEN
+    /** The reveal of line [i] (Watch.lineReveal: listen first shows only what was tapped open). */
+    fun lineReveal(i: Int): Reveal = Watch.lineReveal(listenFirst, revealed[i])
+    /** The reveal of the line on screen. */
+    val cardReveal: Reveal get() = lineReveal(active)
     val title: String get() = video?.title?.takeIf { it.isNotBlank() } ?: playerTitle.ifBlank { "Watch" }
 }
 
@@ -338,6 +351,16 @@ class WatchPlayerActions(
     val onReload: () -> Unit = {},
     val onOpenOnYouTube: () -> Unit = {},
     val onRemove: () -> Unit = {},
+    /** Listen first: a tap on a transcript row uncovers one more step of it. */
+    val onRevealLine: (Int) -> Unit = {},
+    /** He started dragging the transcript by hand. */
+    val onTranscriptDrag: () -> Unit = {},
+    /** Follow the line on screen again ("↓ Back to now", or the line caught up with a visible row). */
+    val onFollow: () -> Unit = {},
+    /** The player failed: make it afresh. */
+    val onRetryPlayer: () -> Unit = {},
+    /** ⋮ → "Picture black? Switch video display". */
+    val onVideoMode: () -> Unit = {},
 )
 
 /**
@@ -361,6 +384,10 @@ fun WatchPlayerScreen(
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Lab.colors.ink) }
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Open on YouTube ↗") }, onClick = { menu = false; actions.onOpenOnYouTube() })
+                            DropdownMenuItem(
+                                text = { Text(if (ui.videoLayer) "Picture black? Switch video display" else "Picture black? Switch back to the usual display") },
+                                onClick = { menu = false; actions.onVideoMode() },
+                            )
                             if (ui.video != null) DropdownMenuItem(text = { Text("Remove from My videos") }, enabled = ui.online, onClick = { menu = false; actions.onRemove() })
                         }
                     }
@@ -372,7 +399,7 @@ fun WatchPlayerScreen(
                             Controls(ui, actions)
                         }
                         Column(Modifier.weight(0.42f).fillMaxHeight().padding(start = 6.dp, end = 12.dp)) {
-                            Transcript(ui, actions, listState, Modifier.fillMaxSize(), header = false)
+                            TranscriptWithFollow(ui, actions, listState, Modifier.fillMaxSize(), header = false)
                         }
                     }
                 } else {
@@ -380,20 +407,53 @@ fun WatchPlayerScreen(
                     Column(Modifier.fillMaxSize()) {
                         VideoArea(ui, actions, video)
                         Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) { Controls(ui, actions) }
-                        Transcript(ui, actions, listState, Modifier.weight(1f).fillMaxWidth(), header = true)
+                        TranscriptWithFollow(ui, actions, listState, Modifier.weight(1f).fillMaxWidth(), header = true)
                     }
                 }
             }
         }
     }
-    // Keep the line on screen in view (the list's first item is the header on a phone).
+    // Keep the line on screen in view while following (a drag by hand stops that until ▶ / a jump /
+    // "↓ Back to now", or until the line on screen reaches a row he can see).
     val active = ui.active
-    LaunchedEffect(active, ui.lines.size) {
+    LaunchedEffect(active, ui.lines.size, ui.following) {
         if (active < 0) return@LaunchedEffect
         val target = itemIndexOfLine(ui, active) ?: return@LaunchedEffect
-        val info = listState.layoutInfo
-        val shown = info.visibleItemsInfo.any { it.index == target && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
+        val shown = rowShown(listState, target)
+        if (!ui.following) {
+            if (Watch.followOnLineChange(false, shown)) actions.onFollow()
+            return@LaunchedEffect
+        }
         if (!shown) runCatching { listState.animateScrollToItem(target, -160) }
+    }
+    // A drag on the transcript by hand (never the scrolling above).
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) actions.onTranscriptDrag() }
+    }
+}
+
+private fun rowShown(listState: LazyListState, index: Int): Boolean {
+    val info = listState.layoutInfo
+    return info.visibleItemsInfo.any { it.index == index && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
+}
+
+/** The transcript, with "↓ Back to now" over its bottom while he has scrolled away from the line on screen. */
+@Composable
+private fun TranscriptWithFollow(ui: WatchPlayerUi, actions: WatchPlayerActions, listState: LazyListState, modifier: Modifier, header: Boolean) {
+    Box(modifier) {
+        Transcript(ui, actions, listState, Modifier.fillMaxSize(), header)
+        val target = if (ui.active >= 0) itemIndexOfLine(ui, ui.active) else null
+        val visible by remember(target) { derivedStateOf { target != null && rowShown(listState, target) } }
+        if (Watch.showFollowChip(ui.following, visible, target != null)) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+                    .background(Lab.colors.accent).bouncyClickable(pressedScale = 0.95f, onClick = actions.onFollow)
+                    .padding(horizontal = 18.dp).testTag(WatchTags.FOLLOW),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("↓ Back to now", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -410,11 +470,31 @@ private fun VideoArea(ui: WatchPlayerUi, actions: WatchPlayerActions, video: @Co
                     Text("The transcript below is on this phone.", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                 }
             }
+            ui.playerProblem != null -> PlayerProblemBox(ui.playerProblem, actions, box)
             ui.startMs == null -> Box(box)
-            else -> video(box)
+            else -> androidx.compose.runtime.key(ui.playerKey) { video(box) }
         }
-        ui.playerError?.let {
-            InlineNotice(it, Modifier.padding(horizontal = 12.dp), kind = NoticeKind.Error, actionLabel = "Open on YouTube", onAction = actions.onOpenOnYouTube)
+    }
+}
+
+/**
+ * The player failed: what happened IN THE PLAYER'S PLACE (the WebView is gone — nothing is ever drawn
+ * over a working player), with Open on YouTube ↗ and, when it may help, Try again.
+ */
+@Composable
+fun PlayerProblemBox(problem: Watch.PlayerProblem, actions: WatchPlayerActions, modifier: Modifier) {
+    Box(modifier.background(Color(0xFF1F2937)), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.fillMaxWidth().testTag(WatchTags.PROBLEM).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(problem.headline, color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(problem.detail, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                if (problem.retry) SecondaryPill("Try again", Modifier.height(44.dp), horizontalPadding = 16.dp, fontSize = 15.sp, onClick = actions.onRetryPlayer)
+                if (problem.openOnYouTube) PrimaryPill("Open on YouTube ↗", Modifier.height(44.dp), onClick = actions.onOpenOnYouTube)
+            }
         }
     }
 }
@@ -606,7 +686,7 @@ private fun Transcript(ui: WatchPlayerUi, actions: WatchPlayerActions, listState
                     style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Lab.colors.faint.copy(alpha = 0.5f)).padding(12.dp),
                 )
-                is Row_.Line -> LineRow(r.i, r.line, ui, current = r.i == active, covered = ui.listenFirst && active >= 0 && r.i >= active || ui.listenFirst && active < 0, onTap = { actions.onTapLine(r.i) })
+                is Row_.Line -> LineRow(r.i, r.line, ui, current = r.i == active, reveal = ui.lineReveal(r.i), onSeek = { actions.onTapLine(r.i) }, onReveal = { actions.onRevealLine(r.i) })
             }
         }
         if (ui.lines.isEmpty() && ui.video?.gaps.isNullOrEmpty()) item(key = "none") {
@@ -618,29 +698,50 @@ private fun Transcript(ui: WatchPlayerUi, actions: WatchPlayerActions, listState
     }
 }
 
+/**
+ * One transcript row. Outside listen first a tap anywhere plays from it. In listen first the row stays
+ * covered after it has played (nothing opens by itself): a tap on its text uncovers the Chinese, then
+ * the pinyin, then the English; the time on the left plays from it.
+ */
 @Composable
-private fun LineRow(i: Int, line: WatchLineDto, ui: WatchPlayerUi, current: Boolean, covered: Boolean, onTap: () -> Unit) {
+private fun LineRow(i: Int, line: WatchLineDto, ui: WatchPlayerUi, current: Boolean, reveal: Reveal, onSeek: () -> Unit, onReveal: () -> Unit) {
     val border by animateColorAsState(if (current) Lab.colors.accent else Color.Transparent, label = "watchLine")
-    Column(
+    val listen = ui.listenFirst
+    Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(if (current) Lab.colors.accentSoft else Lab.colors.card)
             .border(2.dp, border, RoundedCornerShape(14.dp))
-            .clickable(onClick = onTap)
+            .then(if (listen) Modifier else Modifier.clickable(onClick = onSeek))
             .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(WatchTags.line(i)),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Text(Watch.clock(line.start_ms), style = MaterialTheme.typography.labelSmall, color = if (current) Lab.colors.accent else Lab.colors.muted, modifier = Modifier.width(44.dp).padding(top = 4.dp))
-            Column(Modifier.weight(1f)) {
-                if (covered) {
-                    Box(Modifier.padding(vertical = 4.dp).width((line.zh.length.coerceIn(3, 16) * 16).dp).height(16.dp).clip(RoundedCornerShape(8.dp)).background(Lab.colors.faint))
-                } else {
-                    Text(line.zh, color = Lab.colors.ink, fontSize = 18.sp, lineHeight = 26.sp)
-                    if (ui.pinyin && line.pinyin != null) Text(line.pinyin, color = Lab.colors.accent, fontSize = 13.sp)
-                    if (ui.english && line.english != null) Text(line.english, color = Lab.colors.muted, fontSize = 14.sp)
+        val timeColor = if (current) Lab.colors.accent else Lab.colors.muted
+        Box(
+            Modifier.width(if (listen) 60.dp else 56.dp).heightIn(min = 48.dp)
+                .then(if (listen) Modifier.clickable(onClick = onSeek).semantics { contentDescription = "Play from ${Watch.clock(line.start_ms)}" } else Modifier)
+                .padding(start = 12.dp, top = 12.dp)
+                .testTag(WatchTags.lineTime(i)),
+        ) {
+            Text(if (listen) "▶ ${Watch.clock(line.start_ms)}" else Watch.clock(line.start_ms), style = MaterialTheme.typography.labelSmall, color = timeColor)
+        }
+        Column(
+            Modifier.weight(1f).heightIn(min = 48.dp)
+                .then(if (listen) Modifier.clickable(onClick = onReveal) else Modifier)
+                .padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            if (reveal == Reveal.LISTEN) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.padding(vertical = 4.dp).width((line.zh.length.coerceIn(3, 12) * 14).dp).height(16.dp).clip(RoundedCornerShape(8.dp)).background(Lab.colors.faint))
+                    Text("tap to see", style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)
                 }
+            } else {
+                val showPinyin = if (listen) reveal == Reveal.PINYIN || reveal == Reveal.ENGLISH else ui.pinyin
+                val showEnglish = if (listen) reveal == Reveal.ENGLISH else ui.english
+                Text(line.zh, color = Lab.colors.ink, fontSize = 18.sp, lineHeight = 26.sp)
+                if (showPinyin && line.pinyin != null) Text(line.pinyin, color = Lab.colors.accent, fontSize = 13.sp)
+                if (showEnglish && line.english != null) Text(line.english, color = Lab.colors.muted, fontSize = 14.sp)
             }
         }
     }

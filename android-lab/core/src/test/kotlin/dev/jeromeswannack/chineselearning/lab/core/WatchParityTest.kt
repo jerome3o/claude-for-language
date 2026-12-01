@@ -113,6 +113,55 @@ class WatchParityTest {
     }
 
     @Test
+    fun listenFirstAndFollowing() {
+        val reveals = f["lineReveals"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(10, reveals.size)
+        for (r in reveals) {
+            val tapped = r["tapped"]!!.str?.let { Watch.Reveal.of(it) }
+            assertEquals(r["reveal"]!!.str, Watch.lineReveal(r["listen"]!!.jsonPrimitive.boolean, tapped).wire, "lineReveal $r")
+        }
+        val follow = f["follow"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(8, follow.size)
+        for (c in follow) {
+            val a = c["a"]!!.jsonPrimitive.boolean
+            val b = c["b"]!!.jsonPrimitive.boolean
+            val k = c["c"]!!.jsonPrimitive.boolean
+            assertEquals(c["pauses"]!!.jsonPrimitive.boolean, Watch.scrollPauses(a, b), "scrollPauses $c")
+            assertEquals(c["follows"]!!.jsonPrimitive.boolean, Watch.followOnLineChange(a, b), "followOnLineChange $c")
+            assertEquals(c["chip"]!!.jsonPrimitive.boolean, Watch.showFollowChip(a, b, k), "showFollowChip $c")
+        }
+    }
+
+    @Test
+    fun playerProblems() {
+        val problems = f["problems"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(13, problems.size)
+        for (c in problems) {
+            val fj = c["failure"]!!.jsonObject
+            val failure = when (fj["kind"]!!.str) {
+                "timeout" -> Watch.PlayerFailure.Timeout
+                "script" -> Watch.PlayerFailure.Script
+                else -> Watch.PlayerFailure.Error(fj["code"]!!.jsonPrimitive.int)
+            }
+            val p = c["problem"]!!.jsonObject
+            val k = Watch.playerProblem(failure)
+            assertEquals(p["stage"]!!.str, k.stage, "stage $fj")
+            assertEquals(p["code"]!!.jsonPrimitive.int, k.code, "code $fj")
+            assertEquals(p["headline"]!!.str, k.headline, "headline $fj")
+            assertEquals(p["detail"]!!.str, k.detail, "detail $fj")
+            assertEquals(p["openOnYouTube"]!!.jsonPrimitive.boolean, k.openOnYouTube, "open $fj")
+            assertEquals(p["retry"]!!.jsonPrimitive.boolean, k.retry, "retry $fj")
+        }
+        for (c in f["timeouts"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(
+                c["out"]!!.jsonPrimitive.boolean,
+                Watch.playerTimedOut(c["s"]!!.jsonPrimitive.long, c["n"]!!.jsonPrimitive.long, c["ready"]!!.jsonPrimitive.boolean),
+                "timedOut $c",
+            )
+        }
+    }
+
+    @Test
     fun labels() {
         for (c in f["clocks"]!!.jsonArray.map { it.jsonObject }) {
             val ms = c["ms"]!!.jsonPrimitive.long

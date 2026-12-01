@@ -103,6 +103,24 @@ test('watch: paste a link → transcript → line by line, pause after each line
   await card.click({ position: { x: 8, y: 8 } });
   await expect(card).toContainText('xué xiào');
 
+  // Listen first: a line that has played stays covered in the transcript until he taps it…
+  const first = page.getByTestId('watch-line-0');
+  await expect(first).toContainText('tap to see');
+  await expect(first).not.toContainText('你怎么才回来');
+  await first.locator('.watch-line-body').click();
+  await expect(first).toContainText('你怎么才回来？饭都凉了。');
+  await first.locator('.watch-line-body').click();
+  await expect(first).toContainText('nǐ');
+  // …and the row the card opened is open in the transcript too.
+  await expect(page.getByTestId('watch-line-1')).toContainText('学校今天开家长会');
+
+  // Scrolling the transcript by hand pauses the video (listen first).
+  await play.click();
+  await expect(play).toHaveAttribute('aria-label', 'Pause');
+  await page.getByTestId('watch-lines').hover();
+  await page.mouse.wheel(0, 300);
+  await expect(play).toHaveAttribute('aria-label', 'Play', { timeout: 3_000 });
+
   // Back to the list: the video with its status.
   await page.getByRole('button', { name: 'Back to my videos' }).click();
   await expect(page).toHaveURL(/\/watch$/);
@@ -127,4 +145,33 @@ test('watch: the share target opens the player; a share without a video link say
   await expect(page.getByTestId('watch-stand-in')).toBeVisible();
   await page.goto('/watch/share?text=hello');
   await expect(page.getByRole('alert')).toContainText("wasn't a YouTube video link");
+});
+
+test('watch: a player that fails says why in its place — embedding off, or never ready', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const email = `watch-fail-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const { session_token: token } = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Jerome' } });
+  await standIn(page);
+  await page.addInitScript(() => {
+    (window as unknown as { __watchStandInFail: number }).__watchStandInFail = 150;
+  });
+  await page.goto(`/?session_token=${token}`);
+  await page.waitForLoadState('networkidle');
+  await page.goto(`/watch/${VIDEO_ID}?source=paste`);
+  const problem = page.getByTestId('watch-player-problem');
+  await expect(problem).toContainText("This video's owner doesn't allow it to play inside other apps");
+  await expect(problem.getByRole('link', { name: 'Open on YouTube ↗' })).toHaveAttribute('href', `https://www.youtube.com/watch?v=${VIDEO_ID}`);
+  await expect(problem.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expect(page.getByTestId('watch-stand-in')).toHaveCount(0);
+
+  // Never ready → after 10 s "The video didn't load", with Try again.
+  await page.addInitScript(() => {
+    (window as unknown as { __watchStandInFail: string }).__watchStandInFail = 'timeout';
+  });
+  await page.reload();
+  await expect(page.getByTestId('watch-stand-in')).toBeVisible();
+  await expect(problem).toContainText("The video didn't load", { timeout: 15_000 });
+  await expect(problem.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await problem.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('watch-stand-in')).toBeVisible();
 });
