@@ -307,8 +307,8 @@ data class WatchPlayerUi(
     val playerProblem: Watch.PlayerProblem? = null,
     /** Bumped by "Try again": the player is made afresh. */
     val playerKey: Int = 0,
-    /** The video drawn into the WebView's own hardware layer (true, the default) or the system overlay. */
-    val videoLayer: Boolean = true,
+    /** The video drawn into the WebView's own hardware layer (true) or the system's usual overlay (false, the default). */
+    val videoLayer: Boolean = false,
     /** The transcript follows the line on screen; false once he drags it by hand (shared/watch "following"). */
     val following: Boolean = true,
     /** The line jumped to or paused after (lines.ts `focus`). */
@@ -359,7 +359,7 @@ class WatchPlayerActions(
     val onFollow: () -> Unit = {},
     /** The player failed: make it afresh. */
     val onRetryPlayer: () -> Unit = {},
-    /** ⋮ → "Picture black? Switch video display". */
+    /** ⋮ → "Picture black? Try the other video display". */
     val onVideoMode: () -> Unit = {},
 )
 
@@ -385,7 +385,7 @@ fun WatchPlayerScreen(
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Open on YouTube ↗") }, onClick = { menu = false; actions.onOpenOnYouTube() })
                             DropdownMenuItem(
-                                text = { Text(if (ui.videoLayer) "Picture black? Switch video display" else "Picture black? Switch back to the usual display") },
+                                text = { Text(if (ui.videoLayer) "Picture black? Switch back to the usual display" else "Picture black? Try the other video display") },
                                 onClick = { menu = false; actions.onVideoMode() },
                             )
                             if (ui.video != null) DropdownMenuItem(text = { Text("Remove from My videos") }, enabled = ui.online, onClick = { menu = false; actions.onRemove() })

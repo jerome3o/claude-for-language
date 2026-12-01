@@ -154,27 +154,52 @@ it may help, **Try again** (a fresh player); the transcript, the card and ⏮ / 
 | anything else | "The video couldn't play" (with the code) | ✓ |
 
 Analytics: `watch.player_error { code, stage: error | ready_timeout | script }` and, when it works,
-`watch.player_ready { ms, frame_w, frame_h }` (+ Lab: `hw` = the WebView is hardware accelerated, `layer` =
-hardware | none, `webview` = the system WebView's major version) — so the next report carries the facts.
+`watch.player_ready { ms, frame_w, frame_h }` (+ Lab: `vh` = the page's innerHeight, `lp` = the WebView's
+LayoutParams height match | wrap | fixed | none, `hw` = the WebView is hardware accelerated, `layer` = hardware |
+none, `webview` = the system WebView's major version) and, Lab only, `watch.player_size { frame_w, frame_h, vh,
+pushed }` ~3 s after ready — so the next report carries the facts.
 E2E: `window.__watchStandInFail = 150 | 'timeout'` makes the stand-in fail.
 
 ### The black picture in the Lab app (Dec 2026)
 
 Jerome shared a video from the YouTube app: the transcript was there, **the sound played, the picture was
-black** (Lab v0.1167, Pixel). The page itself is fine — the same HTML in Chromium (desktop and with an Android
-WebView user agent) decodes 854×480 frames into a correctly sized iframe — so it is how the WebView shows
-video. Android's WebView puts a playing `<video>` on a system overlay UNDER the app's window (HWUI's
-`WebViewFunctor` creates a SurfaceControl at z −1) and punches a transparent hole in its own drawing for it;
-when that overlay doesn't show (the GPU / compositor path on that device), the hole is just black while the
-audio plays. HWUI skips the overlay path when the WebView draws into a layer (`drawInfo.isLayer` →
-`OverlaysMode::Disabled`), and the frames are then composited into the WebView's own output like the rest of
-the page. So the player's WebView gets a **hardware layer** (`setLayerType(LAYER_TYPE_HARDWARE)`), and a
-transparent default video poster. ⋮ → **"Picture black? Switch video display"** flips back to the overlay path
-(remembered per device, `watch.video_mode`), in case a device does better that way. Never a software layer:
-video doesn't draw there at all. Not reproducible without the device (no emulator here); `watch.player_ready`
-now carries the numbers to confirm it. The earlier report "Watch just links me out to YouTube" fits the same
-picture: YouTube's own controls (title, logo, "More videos") sit invisibly in the black box and are links, so a
-tap there opened YouTube.
+black** (Lab v0.1167–0.1171, Pixel Fold, both video display modes).
+
+**Cause: the YouTube iframe was 0 px tall.** `watch.player_ready` from his phone said
+`{ ms: 928, frame_w: 443, frame_h: 0, hw: true, layer: "hardware", webview: 158 }`: the player was ready and
+playing into a frame 443 px wide and 0 px tall, so only the WebView's black background showed. Why: Compose's
+`AndroidView` adds the WebView to its holder with ViewGroup's default LayoutParams — WRAP_CONTENT × WRAP_CONTENT
+(the holder measures it with the box's exact size, so the WebView itself was 443 × 249 dp) — and Chromium's
+WebView answers a WRAP_CONTENT **height** with `setForceZeroLayoutHeight(true)` (`AwLayoutSizer` /
+`AwContents.isLayoutParamsHeightWrapContent`): the page is laid out in a viewport 0 px tall so its content can
+decide the WebView's height. The embed page sized `html, body, #p` and the YT.Player at `100%` — 100% of 0.
+Headless Chromium has a real viewport, so the earlier investigation never saw it; Blink's same setting
+(`--blink-settings=forceZeroLayoutHeight=true`) reproduces it exactly: the old page reports 443 × 0
+(`e2e/tests/watch-lab-player-height.spec.ts`).
+
+The fix keeps the height at every level:
+- the WebView's own LayoutParams are **MATCH_PARENT × MATCH_PARENT**, set before AndroidView adds it
+  (`playerLayoutParams()` in `ui/watch/YouTubePlayer.kt`) — the real fix;
+- the page sizes the player in **pixels**: `YT.Player` is made with numbers, `fit()` calls `player.setSize(w, h)`
+  and sets the iframe's inline px size on `resize` and whenever the app pushes the WebView's real size
+  (`labSize(w, h)` in CSS px = dp: on every size change of the WebView, when the page has loaded, and at once
+  if the frame is still 0 tall at ready / 3 s later); the CSS fallback is `position: fixed` 100vw × 100vh;
+- the 16:9 box on the screen (`fillMaxWidth().aspectRatio(16f / 9f).heightIn(min = 200.dp)`) was already definite.
+
+Tests: `WatchPlayerSizeTest` (Lab, Robolectric — the box is 16:9 and non-zero, the WebView's LayoutParams are
+MATCH_PARENT, the page's pixel sizing) and the spec above (the Lab page under the zero-layout-height setting keeps
+443 × 249 at ready and 3 s later; `labSize` wins).
+
+**#837's hardware layer was the wrong guess** (it assumed the system video overlay didn't show). It stays as a
+spare: ⋮ → **"Picture black? Try the other video display"** draws the video into a hardware layer of the WebView
+(`watch.video_mode`, remembered per device under a new key so everyone starts from the default). The default is
+the platform's usual display (no layer, the system video overlay) — what every other Android app embedding a
+WebView video uses, without an extra GPU copy of every frame. Never a software layer: video doesn't draw there at
+all. The earlier report "Watch just links me out to YouTube" fits the same picture: YouTube's controls (title,
+logo, "More videos") were in the page but had no height to be seen in, and a tap there opened YouTube.
+
+The web app's player can't collapse this way: `.watch-video` has its own `aspect-ratio: 16 / 9` and the iframe is
+`position: absolute; inset: 0` inside it.
 
 Offline: the list and every opened transcript are kept on the device (web: own IndexedDB `watch`; Lab:
 JsonCache `watch/…`); the player shows "The video needs a connection" in the player's place and the
@@ -206,6 +231,6 @@ deletion removes his rows and detaches `requested_by`; transcripts are shared an
 
 `watch.add` (server), `watch.open`, `watch.line { action: prev | replay | next | tap }`, `watch.speed`,
 `watch.pause_mode`, `watch.listen_first`, `watch.reveal { step, where: card | row }`, `watch.scroll { paused,
-listen_first }`, `watch.player_ready`, `watch.player_error { code, stage }`, `watch.video_mode` (Lab),
+listen_first }`, `watch.player_ready`, `watch.player_size` (Lab), `watch.player_error { code, stage }`, `watch.video_mode` (Lab),
 `watch.retry` (server), `server.watch_transcribed`;
 the explorer's own `explorer.open` with source `watch`. Ids / counts / enums only — never URLs or text.
