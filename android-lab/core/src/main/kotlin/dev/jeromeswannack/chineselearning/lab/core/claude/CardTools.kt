@@ -25,7 +25,7 @@ object CardTools {
     val EDIT_FIELDS = listOf("hanzi", "pinyin", "english", "fun_facts", "sentence_clue", "sentence_clue_pinyin", "sentence_clue_translation")
     private val KEPT_FIELDS = EDIT_FIELDS + listOf("sentence_clue_audio_url", "audio_url", "updated_at")
     private val FIELD_LABELS = mapOf(
-        "hanzi" to "characters", "pinyin" to "pinyin", "english" to "meaning", "fun_facts" to "notes",
+        "hanzi" to "characters", "pinyin" to "pinyin", "english" to "meaning", "fun_facts" to "explanation",
         "sentence_clue" to "example sentence", "sentence_clue_pinyin" to "example sentence", "sentence_clue_translation" to "example sentence",
     )
 

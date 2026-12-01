@@ -668,7 +668,7 @@ fun SentenceRowView(
             }
             // Collapsed, the row's small marks sit on the same line; once it opens they move under it.
             if (step == 0 && hasMarks) SentenceRowMarks(row, roundMark, Modifier.padding(horizontal = 4.dp))
-            if (practise != null && practiseMode != null) SentenceMicButton(practise, row, practiseMode)
+            if (practise != null && practiseMode != null) SentenceMicButton(practise, row, practiseMode, instantFirst = true)
             // ▶: the card's one round play button (a 36dp circle with a hairline in a 44dp target), never a bare triangle.
             Box(
                 Modifier.size(SENTENCE_CONTROL)

@@ -51,7 +51,7 @@ object AskClaude {
             add(qa("related", "相关的词 Related words", "Related words", "跟这个词有关的词还有哪些？", "What are some related words or phrases I should learn alongside this one?"))
             if (typedAnswer) add(qa("check_answer", "我的答案 Check my answer", "Check my answer", "我的答案对吗？如果不对，哪里错了？", "Is my answer correct, grammatically and in meaning? If not, explain what is wrong and how I can improve."))
             add(qa("grammar", "语法 Explain grammar", "Explain grammar", "请讲一下这个词的用法和语法。", "Can you explain the grammar of this sentence and break down each word?"))
-            add(qa("fun_fact", "小知识 Add a fun fact", "Add a fun fact", "请给这张卡片加一个有意思的小知识。", "Add a brief, interesting fun fact or cultural context to this card."))
+            add(qa("explanation", "加个解释 Add an explanation", "Add an explanation", "请给这张卡片加个简短的解释。", "Add a short explanation to this card: what it means and how it is used."))
             if (hasSentence) add(qa("sentence", "例句 Explain sentence", "Explain sentence", "请解释一下这张卡片的例句。", "Please explain the example sentence for this card. Break down the grammar, explain each word, and provide any cultural context."))
         }
     }

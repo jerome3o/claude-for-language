@@ -15,7 +15,8 @@ import type { ApiClient } from '../../api.js';
 import { jsonResult, errorResult, guard } from '../context.js';
 import { checkWarningsMessage, type CheckWarning } from '../checks.js';
 import { normalizeNotes, notesMissingAudio, type NoteInput } from './specs.js';
-import { CARD_STANDARD_SHORT } from '../../../../shared/cards/standard';
+import { CARD_STANDARD_SHORT, EXPLANATION_FIELD_DESCRIPTION } from '../../../../shared/cards/standard';
+import { EXPLANATION_PARAM } from '../notes.js';
 import { NOT_SENT, SEND_DUE_DATE, SEND_MODE, SEND_TODAY, STUDENT_NAME, assignmentSummary, describeSend, resolveStudent, sendAsHomework, sentTo, type ResolvedStudent, type Sent } from '../homework-send.js';
 
 const RELATIONSHIP_ID = z.string().describe('The tutor–student relationship id (from list_students or the students tools)');
@@ -24,7 +25,8 @@ const noteShape = z.object({
   hanzi: z.string().describe('Chinese characters (simplified). ONE clean form — no slashes, parentheses, brackets, ellipses or blanks (rejected); alternatives go in fun_facts'),
   pinyin: z.string().describe('Pinyin with tone marks (nǐ hǎo) — tone numbers are rejected'),
   english: z.string().describe('English meaning'),
-  fun_facts: z.string().optional().describe(`The explanation: every word of a sentence (汉字 (pīnyīn) meaning) or every character of a word, then usage / common mistake / contrast, and any alternatives kept off the card. ${CARD_STANDARD_SHORT}`),
+  fun_facts: z.string().optional().describe(`${EXPLANATION_FIELD_DESCRIPTION} ${CARD_STANDARD_SHORT}`),
+  explanation: EXPLANATION_PARAM,
   sentence_clue: z.string().optional().describe('One short example sentence in Chinese using the word (gets its own TTS)'),
 });
 

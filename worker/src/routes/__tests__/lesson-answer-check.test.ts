@@ -111,6 +111,24 @@ describe('POST /api/lessons/answer-check', () => {
     expect(r.json.retryable).toBe(false);
   });
 
+  it('skip_if_quiet (a card\'s sentence row): a quiet instant read answers alone — Claude is never asked', async () => {
+    const r = await post('/lessons/answer-check', body(worry, { instant: true, skip_if_quiet: true }));
+    expect(r.status).toBe(200);
+    expect(r.json.check).toBeNull();
+    expect(r.json.skipped).toBe('quiet');
+    expect(r.json.instant.route).toBe('clean');
+    expect(db.rows('SELECT * FROM lesson_answer_checks WHERE exercise_type = ?', ['translate'])).toHaveLength(0);
+    // Without the flag (Explain more ›, the lessons) the same answer is checked as before.
+    const full = await post('/lessons/answer-check', body(worry, { instant: true }));
+    expect(full.json.check.verdict).toBe('almost');
+    // A read with something wrong (the stand-in: 乱 → hard to follow) never skips: Claude decides.
+    const flagged = await post('/lessons/answer-check', body(worry, { answer: '即使你不记得这些词也不着急乱练习', instant: true, skip_if_quiet: true }));
+    expect(flagged.json.skipped).toBeUndefined();
+    expect(flagged.json.check.verdict).toBeTruthy();
+    // skip_if_quiet alone (no instant) is ignored: no read was taken.
+    expect((await post('/lessons/answer-check', body(cheap, { skip_if_quiet: true }))).json.check.verdict).toBe('correct');
+  });
+
   it('💬 Ask about this replies with the exercise as context', async () => {
     const r = await post('/lessons/answer-check/ask', { ...body(worry), question: 'Why 别 and not 不?', history: [{ role: 'user', text: 'hi' }] });
     expect(r.status).toBe(200);

@@ -676,8 +676,8 @@ export async function fetchSentenceChanges(
   );
 }
 
-export async function generateFunFact(noteId: string): Promise<Note> {
-  return fetchJSON<Note>(`/notes/${noteId}/generate-fun-fact`, {
+export async function generateExplanation(noteId: string): Promise<Note> {
+  return fetchJSON<Note>(`/notes/${noteId}/generate-explanation`, {
     method: 'POST',
   });
 }

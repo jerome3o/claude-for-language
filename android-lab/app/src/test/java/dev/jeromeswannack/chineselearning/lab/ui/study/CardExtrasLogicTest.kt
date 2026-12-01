@@ -88,9 +88,9 @@ class CardExtrasLogicTest {
     // The quick-question chips moved to core AskClaude.quickActions (parity-tested against shared/study/askClaude.ts).
     @Test fun quickActionsFollowTheCardAndTheLanguage() {
         val read = dev.jeromeswannack.chineselearning.lab.core.AskClaude.quickActions("en", typedAnswer = false, hasSentence = false).map { it.label }
-        assertEquals(listOf("Use in sentence", "Explain characters", "Related words", "Explain grammar", "Add a fun fact"), read)
+        assertEquals(listOf("Use in sentence", "Explain characters", "Related words", "Explain grammar", "Add an explanation"), read)
         val typed = dev.jeromeswannack.chineselearning.lab.core.AskClaude.quickActions("en", typedAnswer = true, hasSentence = true).map { it.label }
-        assertEquals(listOf("Use in sentence", "Explain characters", "Related words", "Check my answer", "Explain grammar", "Add a fun fact", "Explain sentence"), typed)
+        assertEquals(listOf("Use in sentence", "Explain characters", "Related words", "Check my answer", "Explain grammar", "Add an explanation", "Explain sentence"), typed)
         assertEquals("请用这个词造几个简单的句子。", dev.jeromeswannack.chineselearning.lab.core.AskClaude.quickActions("zh", false, false).first().question)
     }
 

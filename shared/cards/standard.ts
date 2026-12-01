@@ -6,7 +6,8 @@
  *
  * Why it exists: cards written by different Claudes drifted — slashes and
  * parentheses on the card (which TTS reads aloud and pauses at), placeholders
- * instead of real words, fun facts that were trivia instead of an explanation.
+ * instead of real words, explanations (fun_facts) written as trivia or entertainment
+ * instead of a plain reference note.
  */
 
 export const CARD_STANDARD = `# Card standard
@@ -27,7 +28,9 @@ pinyin — tone marks (nǐ hǎo), never tone numbers; spaces between words, not 
 
 english — one clear meaning, the one this card teaches. Further senses go in fun_facts after "Also:", not as a slash list in the field.
 
-fun_facts — the explanation (plain text, 3–6 short lines, no trivia)
+fun_facts — the card's explanation (the apps label it "Explanation")
+- Write it the way a good learner's dictionary entry or a teacher's margin note reads: plain, factual and brief. Every line should help the learner understand the word or use it correctly; leave out anything that is only there to be interesting.
+- Neutral prose, plain text, 3–6 short lines. No heading or label, no hype, no jokes or comparisons made for effect, no emphatic punctuation. State a fact once and move on.
 - For a sentence or multi-word phrase: gloss each word in order — 汉字 (pīnyīn) meaning — then the structure in one line.
 - For a single word, character or short saying: explain each character (what it means, how they combine), then how the word is used.
 - Then what helps most: the common mistake, the contrast with a look-alike or homophone, register, and the alternatives that were kept off the card.
@@ -36,7 +39,14 @@ sentence_clue — one short natural sentence containing the word exactly as writ
 
 /** One paragraph for tool descriptions and short prompts. */
 export const CARD_STANDARD_SHORT =
-  'Card standard: hanzi is ONE clean form — no slashes, parentheses, brackets, ellipses or blanks (put alternatives and optional characters in fun_facts; the server rejects them); pinyin with tone marks, spaces between words, 一/不 tone changes written (yí gè, bú shì) but no third-tone sandhi; english = one clear meaning; fun_facts explains every word of a sentence (汉字 (pīnyīn) meaning) or every character of a word, then usage / common mistake / contrast; sentence_clue is one short real sentence containing the word, no brackets or slashes.';
+  'Card standard: hanzi is ONE clean form — no slashes, parentheses, brackets, ellipses or blanks (put alternatives and optional characters in fun_facts; the server rejects them); pinyin with tone marks, spaces between words, 一/不 tone changes written (yí gè, bú shì) but no third-tone sandhi; english = one clear meaning; fun_facts = the explanation, plain and factual like a dictionary note: every word of a sentence (汉字 (pīnyīn) meaning) or every character of a word, then usage / common mistake / contrast; sentence_clue is one short real sentence containing the word, no brackets or slashes.';
+
+/**
+ * The description of a `fun_facts` property in every tool schema a model fills (create_flashcards,
+ * edit_current_card, add_cards, enrich_words, …): one place, so the framing is the same everywhere.
+ */
+export const EXPLANATION_FIELD_DESCRIPTION =
+  "The card's explanation (shown as \"Explanation\"), written like a learner's dictionary entry or a teacher's margin note: plain, factual, 3–6 short lines. Every word of a sentence (汉字 (pīnyīn) meaning) then the structure, or every character of a word then how the word is used; then the common mistake / contrast / register and any alternatives kept off the card. Neutral prose with no heading and nothing written to entertain.";
 
 export interface CardProblem {
   field: 'hanzi' | 'pinyin' | 'english' | 'sentence_clue';

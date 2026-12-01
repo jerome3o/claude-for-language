@@ -20,7 +20,7 @@ describe('chipsFor', () => {
   it('a card: the old Ask Claude chips (askQuickActions is the same function)', () => {
     expect(askQuickActions).toBe(cardChips);
     const ids = chipsFor({ kind: 'card' }, { language: 'zh', hasSentence: true }).map((c) => c.id);
-    expect(ids).toEqual(['sentences', 'characters', 'related', 'grammar', 'fun_fact', 'sentence']);
+    expect(ids).toEqual(['sentences', 'characters', 'related', 'grammar', 'explanation', 'sentence']);
     // The context's typed answer offers "Check my answer".
     expect(chipsFor({ kind: 'card', typed: { answer: '银航' } }, { language: 'en' }).map((c) => c.id)).toContain('check_answer');
   });
@@ -40,7 +40,7 @@ describe('chipsFor', () => {
     expect(chipsFor({ kind: 'reader' }, { language: 'en', started: true })).toEqual([]);
     expect(chipsFor({ kind: 'practice' }, { language: 'en', started: true })).toHaveLength(3);
     const unused = chipsFor({ kind: 'card' }, { language: 'zh', hasSentence: true, used: ['sentences'] });
-    expect(unused.map((c) => c.id)).toEqual(['characters', 'related', 'grammar', 'fun_fact', 'sentence']);
+    expect(unused.map((c) => c.id)).toEqual(['characters', 'related', 'grammar', 'explanation', 'sentence']);
   });
 });
 

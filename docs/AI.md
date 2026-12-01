@@ -201,6 +201,30 @@ message's auto-check, new idiom entries, the reader word sheet's "More about thi
 (note fields — the word check's job): Generate / gloss / enrich / add-words / create_flashcards / chat & call flashcards / picture
 hunts (一 / 不 only).
 
+### The card's explanation (`fun_facts`, labelled "Explanation") — `shared/cards/explanation-style.ts`, `services/explanation-rewrite.ts`
+The field is a plain reference note — the register of a learner's dictionary or a teacher's margin note (the framing is
+in `CARD_STANDARD` and `EXPLANATION_FIELD_DESCRIPTION`, which every tool schema that fills `fun_facts` uses). The column
+and API name stay `fun_facts` (installed apps, the Lab Room schema, sync and MCP all use it); the apps label it
+"Explanation"; the MCP note tools also take `explanation` as an alias.
+- **Style check** (`explanationStyleIssues`, pure, code only — never prompt text): a heading / label at the start of a
+  line ("Fun fact:", "Did you know?", "小知识：", "## …"), ASCII `!` (a full-width `！` only when it doesn't close quoted
+  Chinese), emoji, and a few performance-only phrases ("<word> alert!", "believe it or not"). It never refuses a
+  person's typed text.
+- **One repair round on AI-written explanations** (`polishExplanations`): Generate deck / suggest cards, Paste a list's
+  ✨ Write them with Claude (only explanations Claude wrote), chat Make flashcards, Ask Claude's `edit_current_card` /
+  `create_flashcards`, the Coach's `create_flashcards`, the session-notes agent's `add_cards`, the card's ⋯ → "Write
+  an explanation" (`POST /api/notes/:id/generate-explanation`; the old `/generate-fun-fact` path answers the same for
+  installed apps). Flagged ones go through the rewriter once; what can't be fixed is kept as written.
+- **Rewriting stored cards**: `POST /api/me/notes/rewrite-explanations { dry_run? (default true), deck_id?, limit? (200,
+  ≤ 1000), note_ids? }` — the caller's OWN notes whose explanation the style check flags (or exactly `note_ids`).
+  Dry run → `{ matched, selected, sample (≤ 10 rewritten, nothing written), estimate_usd }`; apply → 202 `{ job }`, run
+  on **card-check-queue** (`{ kind: 'explanations', jobId }`, table `explanation_rewrite_jobs`, cursor saved per batch,
+  a note already plain since the start is skipped) through `content.updateNote(…, { check: false, audio: false })`;
+  `GET /api/me/notes/rewrite-explanations/:jobId` → `{ job: { status, done, total, changed, skipped, cost_usd } }`.
+  Sonnet `structuredCall`, 15 notes a call, thinking off; each answer checked (style, no Chinese the card didn't have,
+  not longer than the original), one repair round, else skipped. Cost guard group `jobs`; analytics
+  `server.explanations_rewritten`. E2E_TEST_MODE: `fakeRewriteClient` strips the performance. MCP `rewrite_card_explanations`.
+
 ### Word checks — "⚠ Possible issue" (`worker/src/services/card-check.ts`, `routes/card-checks.ts`, `shared/cards/check.ts`)
 A cheap batched Haiku check (`structuredCall`, `CHECK_BATCH_SIZE` 40 words per call, forced `report_issues`
 tool) for likely-wrong pinyin (wrong tones, a missing 一/不 tone change, the wrong reading of a multi-reading

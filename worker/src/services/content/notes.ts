@@ -200,7 +200,9 @@ export async function updateNote(
   const clueChanged =
     !!note.sentence_clue &&
     note.sentence_clue !== before.sentence_clue;
-  if (hanziChanged) {
+  if (options.audio === false) {
+    // A bulk edit of other fields: no clip work (a changed hanzi / clue never comes this way).
+  } else if (hanziChanged) {
     await later(generateNoteAudioNow(env, noteId, { force: true }).catch(err => console.error('[content] audio failed for', noteId, err)));
   } else if (clueChanged || (note.sentence_clue && !note.sentence_clue_audio_url)) {
     await later(ensureSentenceClueAudio(env, noteId, { force: clueChanged }).catch(() => false));

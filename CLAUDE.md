@@ -233,7 +233,10 @@ service — a card that breaks them is refused with a message saying where the c
   Alternatives / variants go in `fun_facts` (accepted typed answers in `alternatives`). TTS reads every symbol.
 - **pinyin** with tone marks (nǐ hǎo, never ni3 hao3; proper Unicode ā á ǎ à …), spaces between words.
   **english**: one clear meaning; other senses in fun_facts.
-- **fun_facts is the explanation**: each word / character, then structure / usage, then the common mistake.
+- **fun_facts is the explanation** (labelled "Explanation" in both apps; the column / API name stays `fun_facts`): a plain
+  reference note — each word / character, then structure / usage, then the common mistake. `explanationStyleIssues`
+  (`shared/cards/explanation-style.ts`) only triggers one repair round on AI-written text (`polishExplanations`,
+  `worker/src/services/explanation-rewrite.ts`) and picks cards for `POST /api/me/notes/rewrite-explanations`; it never refuses typed text.
 - **sentence_clue**: one short real sentence containing the word exactly; no brackets, slashes, ellipses, blanks.
 - **一 / 不 tone changes** are written (yí gè, bú shì); no other tone sandhi. ONE function applies it:
   `applyYiBuToneChanges` (`shared/pinyin/toneChange.ts`, Lab `ToneChange.kt`, parity-tested) — every automatic

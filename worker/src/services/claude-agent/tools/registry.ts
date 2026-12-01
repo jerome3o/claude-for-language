@@ -14,7 +14,7 @@
  * its checkpoint, run.ts `applyCheckpointed`), Discuss with Claude's review sheet.
  */
 import type Anthropic from '@anthropic-ai/sdk';
-import { CARD_STANDARD_SHORT } from '@shared/cards';
+import { CARD_STANDARD_SHORT, EXPLANATION_FIELD_DESCRIPTION } from '@shared/cards';
 import { LESSON_SPEC_INPUT_SCHEMA } from '../../custom-lesson';
 import { executeReadTool } from './read';
 import type { BoundTool, ContextKind, ToolContext, ToolKind, ToolName } from '../types';
@@ -30,7 +30,7 @@ export const FLASHCARD_ITEM_SCHEMA = {
     hanzi: { type: 'string', description: 'Chinese characters (simplified). ONE clean form: no slashes, parentheses, brackets, ellipses or blanks (the server rejects them).' },
     pinyin: { type: 'string', description: 'Pinyin with tone marks (e.g., nǐ hǎo). Use tone marks, NOT tone numbers. Spaces between words, not syllables.' },
     english: { type: 'string', description: 'ONE clear English meaning (the one this card teaches). Other senses go in fun_facts after "Also:".' },
-    fun_facts: { type: 'string', description: `REQUIRED in practice — the explanation, 3–6 short lines: every word of a sentence (汉字 (pīnyīn) meaning) then the structure, or every character of a word then how the word is used; then the common mistake / contrast / register and any alternatives kept off the card. Never a critique of the learner or trivia. ${CARD_STANDARD_SHORT}` },
+    fun_facts: { type: 'string', description: `REQUIRED in practice. ${EXPLANATION_FIELD_DESCRIPTION} Never a critique of the learner. ${CARD_STANDARD_SHORT}` },
     sentence_clue: { type: 'string', description: 'For a WORD or short phrase card: one short natural example sentence containing the word exactly as written (prefer a single clause; no brackets, slashes, ellipses or blanks). Omit when hanzi is already a full sentence.' },
     sentence_clue_pinyin: { type: 'string', description: 'Pinyin (tone marks) for sentence_clue.' },
     sentence_clue_translation: { type: 'string', description: 'English translation of sentence_clue.' },
@@ -106,14 +106,14 @@ export const TOOL_REGISTRY: Record<ToolName, ToolEntry> = {
     contexts: ['card'],
     schema: {
       name: 'edit_current_card',
-      description: `Edit the current flashcard's note — the card described at the start of the conversation ("The user is studying this vocabulary": Chinese = hanzi, Pinyin, English, Notes = fun_facts, Sentence clue = sentence_clue with its pinyin and translation). Only provide the fields you want to change.`,
+      description: `Edit the current flashcard's note — the card described at the start of the conversation ("The user is studying this vocabulary": Chinese = hanzi, Pinyin, English, Explanation = fun_facts, Sentence clue = sentence_clue with its pinyin and translation). Only provide the fields you want to change.`,
       input_schema: {
         type: 'object' as const,
         properties: {
           hanzi: { type: 'string', description: 'Updated Chinese characters (simplified). ONE clean form: no slashes, parentheses, brackets, ellipses or blanks (the server rejects them).' },
           pinyin: { type: 'string', description: 'Updated pinyin with tone marks (e.g., nǐ hǎo). Use tone marks, NOT tone numbers.' },
           english: { type: 'string', description: 'Updated English translation' },
-          fun_facts: { type: 'string', description: `The explanation: every word of a sentence (汉字 (pīnyīn) meaning) or every character of a word, then usage / common mistake / contrast, and any alternatives kept off the card. ${CARD_STANDARD_SHORT}` },
+          fun_facts: { type: 'string', description: `${EXPLANATION_FIELD_DESCRIPTION} ${CARD_STANDARD_SHORT}` },
           sentence_clue: { type: 'string', description: 'A contextual example sentence (in Chinese) that helps disambiguate this word from similar-sounding words. Useful for homophones.' },
           sentence_clue_pinyin: { type: 'string', description: 'Pinyin for the sentence clue' },
           sentence_clue_translation: { type: 'string', description: 'English translation of the sentence clue' },

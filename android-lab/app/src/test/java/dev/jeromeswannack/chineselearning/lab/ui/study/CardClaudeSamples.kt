@@ -65,13 +65,13 @@ object CardClaudeSamples {
     /** An empty card thread (the card's chips, Ask only). */
     val empty = ui(emptyList())
 
-    /** My checked question, Claude's answer, then the fun fact Claude added to the card. */
+    /** My checked question, Claude's answer, then the explanation Claude added to the card. */
     val conversation = ui(
         listOf(
             mine("u1", "银行是什么意？", check),
             claude("a2", "「银行」就是放钱的地方。\n「行」在这里读 háng，意思是做生意的地方。\n比如：我去银行取钱。"),
-            mine("u3", "请给这张卡片加一个有意思的小知识。"),
-            claude("a4", "好的！我给这张卡片加了一个小知识：「银」是银子，「行」是做生意的地方。", tools = EDIT),
+            mine("u3", "请给这张卡片加个简短的解释。"),
+            claude("a4", "好的，我给这张卡片加了一个解释：「银」是银子，「行」是做生意的地方。", tools = EDIT),
         ),
     )
 
@@ -86,11 +86,11 @@ object CardClaudeSamples {
         hanzi = "这里",
     ).copy(title = "I struggle to tell the difference between 治理 and 这里.")
 
-    /** A short thread: my checked question, then Claude added a fun fact to the card ("✓ Claude edited this card · Undo"). */
+    /** A short thread: my checked question, then Claude added an explanation to the card ("✓ Claude edited this card · Undo"). */
     val edited = ui(
         listOf(
             mine("u1", "银行是什么意？", check),
-            claude("a2", "「银行」就是放钱的地方。我给这张卡片加了一个小知识：「银」是银子，「行」是做生意的地方。", tools = EDIT),
+            claude("a2", "「银行」就是放钱的地方。我给这张卡片加了一个解释：「银」是银子，「行」是做生意的地方。", tools = EDIT),
         ),
     )
 

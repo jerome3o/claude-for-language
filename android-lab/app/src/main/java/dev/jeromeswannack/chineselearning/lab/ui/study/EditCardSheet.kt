@@ -148,7 +148,7 @@ fun EditCardForm(note: NoteEntity, aiAvailable: Boolean, actions: EditCardAction
         Field("Hanzi", hanzi) { hanzi = it }
         Field("Pinyin", pinyin) { pinyin = it }
         Field("English", english) { english = it }
-        Field("Fun facts", funFacts, minLines = 3) { funFacts = it }
+        Field("Explanation", funFacts, minLines = 3) { funFacts = it }
         Field("Acceptable alternatives", alternatives, minLines = 2, placeholder = "One alternative per line, e.g. 我很高兴") { alternatives = it }
         Text("Other valid hanzi answers (one per line). Marked correct during review.", style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
 

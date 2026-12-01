@@ -12,7 +12,7 @@ For each vocabulary item, provide:
 - hanzi: Chinese characters (simplified)
 - pinyin: Romanized pronunciation with tone marks/accents (e.g., "nǐ hǎo" for 你好, "māma" for 妈妈)
 - english: Clear, concise English translation
-- fun_facts: Substantive learning note — explain grammar patterns, cultural context, common mistakes, disambiguation from similar-sounding words, or what makes this word/phrase distinctive. Focus on what helps the learner understand and remember correctly. NOT trivial trivia. (can be empty string)
+- fun_facts: the card's explanation — a short reference note in the register of a learner's dictionary: what the parts mean, how it is used, the common mistake or contrast. Plain and factual. (can be empty string)
 
 Important guidelines:
 - Use simplified Chinese characters
@@ -23,7 +23,7 @@ Important guidelines:
   - WRONG: "wǒ xiǎng mǎi zhè ge" - splits "zhège" incorrectly
   - WRONG: "qǐng wèn xǐ shǒu jiān zài nǎ lǐ" - splits every syllable
 - Prefer practical sentences and phrases over single words - things the learner would actually say or hear in real conversations
-- In fun_facts, prioritize: grammar explanations, cultural nuance, common errors learners make, and disambiguation — not amusing trivia
+- fun_facts is read as a reference note, not entertainment: state what helps the learner understand and use the item, in neutral prose, and stop
 
 ${CARD_STANDARD}
 
@@ -61,7 +61,7 @@ Respond with JSON in this exact format:
       "hanzi": "Chinese characters",
       "pinyin": "pīnyīn with tone marks",
       "english": "English meaning",
-      "fun_facts": "Grammar explanation, cultural context, common mistakes, or disambiguation note"
+      "fun_facts": "Plain explanation: the parts and how it is used (and the common mistake, when there is one)"
     }
   ]
 }`;
@@ -119,7 +119,7 @@ Respond with JSON in this exact format:
       "hanzi": "Chinese characters",
       "pinyin": "pīnyīn with tone marks",
       "english": "English meaning",
-      "fun_facts": "Grammar explanation, cultural context, common mistakes, or disambiguation note"
+      "fun_facts": "Plain explanation: the parts and how it is used (and the common mistake, when there is one)"
     }
   ]
 }`;
@@ -215,7 +215,7 @@ Respond with JSON in this exact format:
       "hanzi": "Corrected Chinese",
       "pinyin": "pinyin with tone marks",
       "english": "English meaning",
-      "fun_facts": "Explanation of the grammatical rule or usage pattern behind this correction"
+      "fun_facts": "Plain explanation of the grammatical rule or usage pattern behind this correction"
     }
   ]
 }
@@ -288,7 +288,7 @@ Respond with JSON in this exact format:
       "hanzi": "Chinese characters",
       "pinyin": "pinyin with tone marks",
       "english": "English meaning",
-      "fun_facts": "Explanation of grammar patterns, cultural context, when/how to use this phrase, or common mistakes to avoid",
+      "fun_facts": "Plain explanation: the parts, when / how to use this phrase, the common mistake to avoid",
       "context": "The conversation context that led to this suggestion"
     }
   ]

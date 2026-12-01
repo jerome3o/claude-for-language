@@ -38,7 +38,7 @@ import { registerCheckTools, checkWarningsMessage, type CheckWarning } from './t
 import { parseCheckIssues } from '../../shared/cards/check';
 import { registerHomeworkTools } from './tools/homework.js';
 import { registerHomeworkHubTools } from './tools/homework-hub.js';
-import { registerNoteUpdateTool } from './tools/notes.js';
+import { EXPLANATION_PARAM, FUN_FACTS_PARAM, registerNoteUpdateTool, withExplanationAlias } from './tools/notes.js';
 import { UPDATE_STUDENT_COPIES, updateStudentCopies } from './tools/student-copies.js';
 import { registerAdminTools } from './tools/admin.js';
 import { registerDebugTools } from './tools/debug.js';
@@ -56,6 +56,7 @@ import { registerSelfHomeworkTools, addToMyHomework, selfHomeworkSummary } from 
 import { registerNoteImageTools } from './tools/note-images.js';
 import { registerUpNextTools } from './tools/up-next.js';
 import { registerPinyinScanTools } from './tools/pinyin-scan.js';
+import { registerExplanationTools } from './tools/explanations.js';
 import { registerMaterialTools } from './tools/materials.js';
 import { registerPreparedActivityTools } from './tools/prepared-activities.js';
 import { registerTutorApps } from './tools/apps.js';
@@ -638,13 +639,15 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
         hanzi: z.string().describe("Chinese characters (simplified)"),
         pinyin: z.string().describe("Pinyin with tone marks (e.g., nǐ hǎo)"),
         english: z.string().describe("English translation"),
-        fun_facts: z.string().optional().describe("Substantive learning note: grammar patterns, cultural context, common mistakes, or disambiguation from similar words. Focus on what helps the learner understand and remember correctly."),
+        fun_facts: FUN_FACTS_PARAM,
+        explanation: EXPLANATION_PARAM,
         sentence_clue: z.string().optional().describe("A contextual example sentence (in Chinese) that helps disambiguate this word from similar-sounding words"),
         sentence_clue_pinyin: z.string().optional().describe("Pinyin for the sentence clue"),
         sentence_clue_translation: z.string().optional().describe("English translation of the sentence clue"),
         update_student_copies: UPDATE_STUDENT_COPIES,
       },
-      async ({ deck_id, hanzi, pinyin, english, fun_facts, sentence_clue, sentence_clue_pinyin, sentence_clue_translation, update_student_copies }) => guard(async () => {
+      async ({ deck_id, hanzi, pinyin, english, fun_facts: funFactsParam, explanation, sentence_clue, sentence_clue_pinyin, sentence_clue_translation, update_student_copies }) => guard(async () => {
+        const fun_facts = funFactsParam ?? explanation;
         // Read-only pre-check across every deck the user owns; the API itself
         // only rejects duplicates within a deck.
         const existing = await this.env.DB
@@ -685,14 +688,16 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
           hanzi: z.string().describe("Chinese characters (simplified)"),
           pinyin: z.string().describe("Pinyin with tone marks (e.g., nǐ hǎo)"),
           english: z.string().describe("English translation"),
-          fun_facts: z.string().optional().describe("Substantive learning note: grammar patterns, cultural context, common mistakes, or disambiguation from similar words. Focus on what helps the learner understand and remember correctly."),
+          fun_facts: FUN_FACTS_PARAM,
+          explanation: EXPLANATION_PARAM,
           sentence_clue: z.string().optional().describe("A contextual example sentence (in Chinese) that helps disambiguate this word from similar-sounding words"),
           sentence_clue_pinyin: z.string().optional().describe("Pinyin for the sentence clue"),
           sentence_clue_translation: z.string().optional().describe("English translation of the sentence clue"),
         })).min(1).max(500).describe("Array of notes to add (max 500)"),
         update_student_copies: UPDATE_STUDENT_COPIES,
       },
-      async ({ deck_id, notes, update_student_copies }) => guard(async () => {
+      async ({ deck_id, notes: given, update_student_copies }) => guard(async () => {
+        const notes = given.map(withExplanationAlias);
         // Read-only pre-check: which hanzi already exist across all the user's decks.
         const incomingHanzi = notes.map(n => n.hanzi);
         const placeholders = incomingHanzi.map(() => '?').join(', ');
@@ -1409,6 +1414,7 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
     registerNoteImageTools(ctx);
     registerUpNextTools(ctx);
     registerPinyinScanTools(ctx);
+    registerExplanationTools(ctx);
     registerPreparedActivityTools(ctx);
     registerMaterialTools(ctx);
   }

@@ -326,7 +326,7 @@ fun CardStage(
     var gaveUp by remember(view.presentation) { mutableStateOf(start.gaveUp) }
     val roundLog = remember(view.presentation) { androidx.compose.runtime.mutableStateListOf<SentenceRound.LogEntry>().apply { addAll(start.roundLog) } }
     LaunchedEffect(view.presentation, feedbackOpen, gaveUp, roundLog.toList()) { actions.onCardHard(view.presentation, feedbackOpen, gaveUp, roundLog.toList()) }
-    val practise = practisePreview ?: rememberSentencePractise(view.presentation)
+    val practise = practisePreview ?: rememberSentencePractise(view.presentation, word = note.hanzi)
     // A resumed showing: what was already right (the round's exercises / the rows) still counts.
     remember(practise) { if (practise.rightKeys.isEmpty() && start.sentencesRight.isNotEmpty()) practise.rightKeys.addAll(start.sentencesRight); 0 }
     val baseRoundRows = remember(view.presentation, view.sentences, note.sentenceClue, note.sentenceClueTranslation) { sentenceRows(view) }

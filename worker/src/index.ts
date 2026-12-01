@@ -174,6 +174,8 @@ import cardCheckRoutes from './routes/card-checks';
 import { cardCheckEnabled, runDeckCheckJob, runNotesCheck, type CardCheckMessage } from './services/card-check';
 import wordTagsRoutes from './routes/word-tags';
 import { maybeBackfillWordTags, runWordTags } from './services/word-tags-ai';
+import { polishExplanations, runRewriteJob, writeExplanation } from './services/explanation-rewrite';
+import { explanationRewriteRoutes } from './routes/explanation-rewrite';
 import { prepareNightly } from './services/prepared-activities/run';
 import { enqueueRecordingCheck, runRecordingCheck, RetryLater, type RecordingCheckMessage } from './services/recording-checks';
 import lessonAttemptsRoutes from './routes/lesson-attempts';
@@ -686,6 +688,8 @@ app.route('/api', readerEditor);
 app.route('/api', readerQueueRoutes);
 // Pinyin check of stored lessons / library lessons / readers: POST /api/me/pinyin-scan (routes/pinyin-scan.ts)
 app.route('/api', pinyinScanRoutes);
+// Card explanations in plain reference style: /api/me/notes/rewrite-explanations (routes/explanation-rewrite.ts)
+app.route('/api', explanationRewriteRoutes);
 
 // Invite-only sign-up: invites, access requests, can_invite (see routes/invites.ts)
 app.route('/api', invitesRoutes);
@@ -2184,49 +2188,32 @@ app.post('/api/sentences/:id/explain', async (c) => {
   }
 });
 
-// Generate a fun fact for a note that doesn't have one
-app.post('/api/notes/:id/generate-fun-fact', async (c) => {
-  const userId = c.get('user').id;
-  const id = c.req.param('id');
+// Write the explanation (fun_facts, shown as "Explanation") of a note that has none — the card's
+// ⋯ → "Write an explanation" and the study card's background fill. The old path stays for installed apps.
+for (const path of ['/api/notes/:id/generate-explanation', '/api/notes/:id/generate-fun-fact']) {
+  app.post(path, async (c) => {
+    const userId = c.get('user').id;
+    const id = c.req.param('id') as string;
 
-  const note = await db.getNoteById(c.env.DB, id, userId);
-  if (!note) {
-    return c.json({ error: 'Note not found' }, 404);
-  }
-
-  if (!c.env.ANTHROPIC_API_KEY) {
-    return c.json({ error: 'AI service is not configured' }, 500);
-  }
-
-  try {
-    const client = new Anthropic({ apiKey: c.env.ANTHROPIC_API_KEY });
-
-    const prompt = `Write a brief fun fact about the Chinese word "${note.hanzi}" (${note.pinyin}: ${note.english}).
-
-Pick ONE of: character breakdown, cultural context, common usage, or a mnemonic.
-1-2 sentences max. Be punchy and memorable. Use tone marks for pinyin (nǐ hǎo) NOT tone numbers.`;
-
-    const response = await client.messages.create({
-      model: SONNET_MODEL, thinking: { type: 'disabled' },
-      max_tokens: 150,
-      messages: [{ role: 'user', content: prompt }],
-    });
-
-    const textContent = response.content.find(c => c.type === 'text');
-    if (!textContent || textContent.type !== 'text') {
-      return c.json({ error: 'Failed to generate fun fact' }, 500);
+    const note = await db.getNoteById(c.env.DB, id, userId);
+    if (!note) {
+      return c.json({ error: 'Note not found' }, 404);
     }
 
-    // Save the fun fact to the note
-    await db.updateNote(c.env.DB, id, userId, { funFacts: textContent.text });
+    if (!c.env.ANTHROPIC_API_KEY && c.env.E2E_TEST_MODE !== 'true') {
+      return c.json({ error: 'AI service is not configured' }, 500);
+    }
 
-    const updatedNote = await db.getNoteById(c.env.DB, id, userId);
-    return c.json(updatedNote);
-  } catch (error) {
-    console.error('Fun fact generation error:', error);
-    return c.json({ error: 'Failed to generate fun fact' }, 500);
-  }
-});
+    try {
+      const text = await writeExplanation(c.env, note);
+      await content.updateNote(c.env, userId, id, { fun_facts: text }, c.executionCtx, { check: false, audio: false });
+      return c.json(await db.getNoteById(c.env.DB, id, userId));
+    } catch (error) {
+      console.error('Explanation generation error:', error);
+      return c.json({ error: 'Failed to write an explanation' }, 500);
+    }
+  });
+}
 
 // Multiple-choice options of a typing card (services/multiple-choice.ts): generated now and stored on the
 // note. The generation is kept alive with waitUntil, so a device that gives up after its 8 s still finds
@@ -3020,6 +3007,8 @@ app.post('/api/ai/generate-deck', async (c) => {
   try {
     // E2E_TEST_MODE: a canned deck (services/generate-deck-fake.ts), whatever key is set.
     const generated = e2e ? fakeGeneratedDeck(prompt, deck_name) : await generateDeck(c.env.ANTHROPIC_API_KEY!, prompt, deck_name);
+    // One repair round for explanations that still read as a performance (services/explanation-rewrite.ts).
+    generated.notes = await polishExplanations(c.env, generated.notes);
 
     const deck = await content.createDeck(c.env.DB, userId, { name: generated.deck_name, description: generated.deck_description });
     // Audio is awaited so the response already carries the clip URLs.
@@ -3045,7 +3034,7 @@ app.post('/api/ai/suggest-cards', async (c) => {
   }
 
   try {
-    const suggestions = await suggestCards(c.env.ANTHROPIC_API_KEY, context, count);
+    const suggestions = await polishExplanations(c.env, await suggestCards(c.env.ANTHROPIC_API_KEY, context, count));
     return c.json({ suggestions });
   } catch (error) {
     console.error('AI suggestion error:', error);
@@ -6314,6 +6303,10 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
             // the next hour's backfill tries again, so the message is acked either way.
             const via = body.via ?? 'create';
             console.log('[Queue] word tags', via, JSON.stringify(await runWordTags(env, body.userId, body.noteIds, {}, via)));
+          } else if (body.kind === 'explanations' && body.jobId) {
+            // Rewriting card explanations (services/explanation-rewrite.ts): progress per batch, so
+            // a redelivery resumes; a failure is written to the job row.
+            console.log('[Queue] explanation rewrite', body.jobId, await runRewriteJob(env, body.jobId));
           }
           message.ack();
         } catch (err) {

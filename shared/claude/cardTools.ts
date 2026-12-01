@@ -22,12 +22,12 @@ export interface CardToolResult {
 export const CARD_EDIT_FIELDS = ['hanzi', 'pinyin', 'english', 'fun_facts', 'sentence_clue', 'sentence_clue_pinyin', 'sentence_clue_translation'] as const;
 export type CardEditField = (typeof CARD_EDIT_FIELDS)[number];
 
-/** How a changed field reads in the line ("✓ Claude edited this card · notes, example sentence"). */
+/** How a changed field reads in the line ("✓ Claude edited this card · explanation, example sentence"). */
 const FIELD_LABELS: Record<CardEditField, string> = {
   hanzi: 'characters',
   pinyin: 'pinyin',
   english: 'meaning',
-  fun_facts: 'notes',
+  fun_facts: 'explanation',
   sentence_clue: 'example sentence',
   sentence_clue_pinyin: 'example sentence',
   sentence_clue_translation: 'example sentence',

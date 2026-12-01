@@ -57,7 +57,7 @@ class CardClaudeSheetTest : LabScreenshotTest() {
         assertTrue(compose.onAllNodesWithText("✕").fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodesWithTag(ClaudeThreadTags.SHARED).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag(ClaudeThreadTags.EMPTY).assertTextContains("simple Chinese", substring = true)
-        compose.onNodeWithTag(ClaudeThreadTags.chip("fun_fact")).assertExists()
+        compose.onNodeWithTag(ClaudeThreadTags.chip("explanation")).assertExists()
         compose.onNodeWithTag(ClaudeThreadTags.chip("sentence")).assertExists()
         assertEquals(0, compose.onAllNodesWithTag(ClaudeThreadTags.INTENTS).fetchSemanticsNodes().size)
         compose.onNodeWithTag(ClaudeThreadTags.chip("sentences")).performClick()
@@ -82,7 +82,7 @@ class CardClaudeSheetTest : LabScreenshotTest() {
         assertEquals(listOf("u1:chip"), coach)
         // Claude's edit: a line with Undo.
         compose.onNodeWithTag(CardClaudeTags.tool("edited")).assertExists()
-        compose.onNodeWithText("✓ Claude edited this card · notes", substring = true).assertExists()
+        compose.onNodeWithText("✓ Claude edited this card · explanation", substring = true).assertExists()
         compose.onNodeWithTag(CardClaudeTags.UNDO).performClick()
         compose.waitForIdle()
         assertEquals("a4", undone)

@@ -7,6 +7,7 @@
 import type { Env, Note } from '../../types';
 import * as content from '../content';
 import { createCustomLessonFromSpec } from '../custom-lesson';
+import { polishExplanation, polishExplanations } from '../explanation-rewrite';
 import type { ToolAction } from './types';
 
 export interface AppliedToolResult {
@@ -22,7 +23,11 @@ export async function applyCardAction(env: Env, userId: string, note: Note, acti
   try {
     switch (action.tool) {
       case 'edit_current_card': {
-        const input = action.input as { hanzi?: string; pinyin?: string; english?: string; fun_facts?: string; sentence_clue?: string; sentence_clue_pinyin?: string; sentence_clue_translation?: string };
+        const input = { ...(action.input as { hanzi?: string; pinyin?: string; english?: string; fun_facts?: string; sentence_clue?: string; sentence_clue_pinyin?: string; sentence_clue_translation?: string }) };
+        // The repair round for an explanation that still reads as a performance (Claude wrote it, not him).
+        if (input.fun_facts?.trim()) {
+          input.fun_facts = (await polishExplanation(env, { hanzi: input.hanzi || note.hanzi, pinyin: input.pinyin || note.pinyin, english: input.english || note.english, fun_facts: input.fun_facts, sentence_clue: input.sentence_clue ?? note.sentence_clue })) ?? input.fun_facts;
+        }
         const updatedNote = await content.updateNote(env, userId, id, {
           hanzi: input.hanzi || undefined,
           pinyin: input.pinyin || undefined,
@@ -42,7 +47,8 @@ export async function applyCardAction(env: Env, userId: string, note: Note, acti
         // The target deck: the one he named when it is his, else his "From Claude" source deck.
         const targetDeck = await content.flashcardDeckFor(env.DB, userId, input.deck_id, 'claude');
         const targetDeckId = targetDeck.id;
-        const made = await content.createNotes(env, userId, targetDeckId, input.flashcards, bg ? { audio: 'background', bg } : { audio: 'queue' });
+        const flashcards = await polishExplanations(env, input.flashcards ?? []);
+        const made = await content.createNotes(env, userId, targetDeckId, flashcards, bg ? { audio: 'background', bg } : { audio: 'queue' });
         // deck_name: Claude is told on its next turns where the cards went (tool-record.ts).
         return { tool: 'create_flashcards', success: true, data: { created: made.created, count: made.created.length, targetDeckId, deck_name: targetDeck.name, deck_source_key: targetDeck.source_key ?? null } };
       }

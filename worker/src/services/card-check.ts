@@ -39,10 +39,11 @@ import { fakeCheckClient } from './card-check-fake';
 
 export interface CardCheckMessage {
   /**
-   * word_tags = the AI word tags (services/word-tags-ai.ts), multiple_choice = multiple-choice options
-   * made ahead of study (services/multiple-choice.ts), sharing this queue.
+   * word_tags = the AI word tags (services/word-tags-ai.ts); explanations = a run rewriting card
+   * explanations in plain style (services/explanation-rewrite.ts, `jobId`); multiple_choice =
+   * multiple-choice options made ahead of study (services/multiple-choice.ts) — all share this queue.
    */
-  kind: 'notes' | 'deck' | 'word_tags' | 'multiple_choice';
+  kind: 'notes' | 'deck' | 'word_tags' | 'explanations' | 'multiple_choice';
   userId?: string;
   noteIds?: string[];
   jobId?: string;

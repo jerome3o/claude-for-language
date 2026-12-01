@@ -18,7 +18,7 @@ Notes are the source of truth for vocabulary. Each note contains:
 - **Pinyin**: Romanized pronunciation with tone marks
 - **English**: English translation/meaning
 - **Audio URL**: Link to audio file (generated or uploaded)
-- **Fun Facts** (optional): Cultural context, usage notes, mnemonics
+- **Explanation** (`fun_facts`, optional): a plain reference note — what the characters mean, usage, the common mistake
 
 #### Generated Cards
 From each note, three card types are automatically generated:
@@ -129,7 +129,7 @@ User provides a prompt:
 
 AI generates:
 1. Deck name and description
-2. Multiple notes with hanzi, pinyin, english, fun facts
+2. Multiple notes with hanzi, pinyin, english, explanation
 3. Audio is auto-generated via gTTS
 
 User can review and edit before saving.

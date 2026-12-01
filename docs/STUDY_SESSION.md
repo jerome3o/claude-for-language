@@ -2214,7 +2214,45 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
   (`POST /api/lessons/answer-check`, `exercise_type: translate`, `input: spoken`, cached; its verdict
   shows compactly — chip, headline, what was said, the fix — and correct / acceptable count as
   right). Offline / no check: "You said" vs the sentence (the hanzi diff) and "Check online for other
-  ways to say it". After the take the row reveals its Chinese to compare.
+  ways to say it". After the take the row reveals its Chinese to compare. On the card's rows (not the
+  Sentence round) the instant read comes first — below.
+- **Instant read first** (Dec 2026; rules `sentenceRowStep` / `sentenceRowView` / `sentenceRowLine` in
+  `shared/study/sentencePractise.ts`, Lab `SentencePractise.rowStep` …, parity-tested). Jerome, on an
+  English-first row "Today I'm treating everyone to a meal", said 今天我请客 and the result ("✓ Also right ·
+  Worded differently", 吃饭 greyed) only came after Claude's check: "we're not using Jev on this check … it
+  felt slow anyway … and looking for naturalness". Now a translate take that isn't the sentence asks BOTH
+  at the same moment: Jev's instant read (`POST /api/instant-feedback`, surface `translate` — the row's
+  English as `prompt_en`, the sentence as the model answer, the card's word as the focus; docs/INSTANT_FEEDBACK.md)
+  and Claude's answer check, sent with **`skip_if_quiet: true`** (with `instant: true`). Whichever is final
+  first decides, and never flips:
+  - **a quiet read** (nothing wrong — `isQuietInstant`) → **✓ Natural · Worded differently** at once (~0.1–0.5 s),
+    his take against the sentence with what he left out greyed (吃饭), the row RIGHT (it counts for the gate).
+    Claude's verdict, if one comes, is ignored. The server skips Claude itself when ITS read of the same answer
+    is quiet (the reply `{ check: null, skipped: 'quiet', instant }`, `server.answer_check_skipped`), so a quiet
+    take costs one Jev read (~$0.0001) and no Claude call. **Explain more ›** asks Claude on demand: the check on
+    hand (one that went to Claude anyway), the one still on its way, else `checkLessonAnswer` now (cached on the
+    device and for everyone) — its why + tips in place;
+  - **anything else** → the instant line at once under "You said": **≈ Could be better** (yellow) or **✗ Meaning
+    off / Hard to follow** (red), plus the issue pills — the rubric's own flags (`issuePills` with no issue-type
+    answers: the Coach's issue questions were tuned on his own sentences with no model answer, and "Something
+    missing?" would fire on a shorter natural translation) — and "Checking your translation…". Claude's verdict
+    REPLACES the line when it lands (the Coach's hand-over: never an instant chip beside Claude's grade; the kept
+    pills only when Claude reviewed them). Yellow / red never count for the gate until Claude says correct /
+    acceptable;
+  - **Claude first** (a device-cached check) decides as before; a later quiet read doesn't turn it green;
+  - **no Claude** (offline, a failure): once the read is in (or failed) the device's judgement stands, the
+    instant line if there is one, and "Checking needs a connection" offline ("Couldn't check it right now"
+    online). Offline the 🎤 is off anyway; the device-only match (the sentence / a homophone) needs no network.
+  - **Cancel or ignore**: nothing is aborted. The server's skip is the cost saver (deterministic, no race); a
+    check that did reach Claude is already being paid for (input tokens), so cancelling it would save little and
+    lose the result "Explain more ›" reuses and the cache everyone shares. A late reply for another showing / a
+    newer take is dropped by the same take-identity check as before.
+  - Analytics: `feedback.instant_shown { …, where: sentence_row }`, `study.sentence_practise { via: instant |
+    claude | offline }`, `study.answer_why_more { surface: sentence_row_instant }`. Web `SentenceRowOutcome` in
+    `components/study/SentencePractise.tsx` (`useSentencePractise({ instantFirst })`, `checkSentenceRowAnswer`
+    in `services/answerCheck.ts`); Lab `SentenceRowOutcome` in `ui/study/SentencePractiseUi.kt`
+    (`SentenceMicButton(instantFirst = true)`, `Api.checkSentenceRowAnswer`). E2E
+    `e2e/tests/sentence-row-instant.spec.ts`; screenshots `docs/pr-screenshots/sentence-row-instant/`.
 - ONE microphone per list. **Stopping is intentional** (Jerome, Nov 2026: "when I tap anywhere on the screen
   it finishes the audio recording, which is bad — e.g. I scroll down because something popped up"): a tap or a
   scroll elsewhere NEVER stops the take — only the 🎤 again (it toggles off), Enter, or ONE big red
@@ -2234,7 +2272,7 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
   `sentence_practise`) in `components/SentenceSet.tsx` (`practise`); Lab: `ui/study/SentencePractiseUi.kt`
   (`rememberSentencePractise`, `SentenceMicButton`, `SentencePractiseOutcome`) in `SentenceRowView`.
   Analytics `study.sentence_practise { mode: read | translate, result: right | close | wrong | failed |
-  empty, via: local | claude | offline }`. Tests: `SentenceSet.practise.test.tsx`, Lab
+  empty, via: local | claude | offline | instant }`. Tests: `SentenceSet.practise.test.tsx`, Lab
   `SentencePractiseUiTest`.
 
 ### Hard mode (question → check → Sentence round → answer)
@@ -2975,7 +3013,7 @@ easily-confused / similar-sounding word or near-synonym (`contrast`). Now:
   every sentence must be something a native speaker would naturally say, the word in its common meanings and usual
   collocations, spread over different everyday situations, easiest → hardest; never a sentence built to squeeze in a
   look-alike, homophone, near-synonym or shared-character word. The tool's focus enum is `core` / `collocation` /
-  `complex` only. (A contrast still belongs in a sentence's "What's going on here?" breakdown or the card's fun facts.)
+  `complex` only. (A contrast still belongs in a sentence's "What's going on here?" breakdown or the card's explanation.)
 - **Old rows are kept** (nothing deleted, nothing regenerated) but, by their focus (`isContrivedSentence`,
   `shared/study/sentenceFocus.ts`; Lab `core/…/SentenceFocus.kt`, parity-tested in `parity/fixtures/sentence-round.ts`
   `natural` and `listen-context.ts`):
@@ -3045,7 +3083,7 @@ both apps, for the question, the Sentence round and the answer side (and the nor
 - **No boxes inside it**: the Sentence round's exercises are separated by hairlines, their state is the small number
   mark (✓ green when right, red while recording, amber when close / missed) plus their own controls — never a coloured
   outline; Hard mode's check of the question (✓ Right / ✗ Not quite / 👁 The answer) is a coloured title, not a
-  panel; "You said" keeps its chip, hero text and round buttons but no tinted box; the fun fact is plain text.
+  panel; "You said" keeps its chip, hero text and round buttons but no tinted box; the explanation is plain text.
 - **Sentence rows span the width**: the sentence takes the whole row with only a small ▶ at the end of its first line;
   EN · 🎤 · What's going on here? · + Add as card · 🙈 Hide are ONE quiet line under it (glyph buttons, 44px targets,
   no outlined circles) with the row's small marks at its end ("In the round · ✓ Right", "From the card" — an inline
@@ -3076,7 +3114,7 @@ the edge of the screen and then using the white space to emphasise the important
 - **Ask Claude · Edit card · ⋯ are light outlined buttons**: 1px muted border, small radius, no fill; the two halves equal,
   ⋯ a 44px square of the same height; the gap between them the standard one. The ratings are unchanged.
 - **The example sentences get ONE light outline again** ("it's kind of confusing" without): one 1px muted, 10px-radius
-  box around the header and the rows — the only box inside the frame. The rows stay unboxed with hairlines; the fun fact
+  box around the header and the rows — the only box inside the frame. The rows stay unboxed with hairlines; the explanation
   is plain text (the web's grey box went).
 - **One line per collapsed sentence row**: `[EN] Tap to reveal · From the card … [🎤] [▶]`, everything centred on that
   line, about one touch target tall (it was two lines — "Tap to reveal" with a bare ▶ above, then EN / From the card
@@ -3137,8 +3175,9 @@ Good / Easy stay greyed whatever (`goodEasyGate`). With Hard mode on for the car
 twice"; never locked — "Tap again to rate Good anyway", then a second tap rates, Hard suggested) until two example
 sentences were said right with the rows' 🎤 on this showing of the card (the listening card: as many as its round has,
 at most two) — read or
-translate mode both count; "right" = the device's exact / homophone match or Claude's correct /
-acceptable; close / wrong don't count; each sentence counts once. **Again** and **Hard** are always
+translate mode both count; "right" = the device's exact / homophone match, an instant green "✓ Natural" on a card's
+row (a quiet Jev read — "Instant read first" above), or Claude's correct / acceptable; close / wrong don't count, nor
+does a yellow / red instant line until Claude says right (`sentenceRowCountsForGate`); each sentence counts once. **Again** and **Hard** are always
 there. **No bar above the ratings** (Jerome, Nov 2026: "I don't think we need that extra bar above the ratings at
 all" — the "✓ 2/2 right — Good and Easy unlocked" banner, "🎤 Try the sentences first · 1/2 right" and "👁 You looked at
 the answer" are gone): the greyed Good / Easy ("tap twice"), the ringed Hard and, once tapped, "tap again" say it on the
@@ -3462,7 +3501,7 @@ the device, "Earlier about 银行"), `shared/study/askClaude.ts` + `askClaudeMen
   whole width (my own stay narrower, on the right); word chips sit a little closer together; a Chinese reply is word
   chips even when the turn asked for English (`replyLanguage`); the typed composer is one row (box 1 → 4 lines · 🎤 · ➤). The card's suggestion
   chips (`chipsFor` → `cardChips`: 造句 Use in sentence · 每个字 Explain characters · 相关的词 Related words · 我的答案
-  Check my answer (typing card with an answer) · 语法 · 小知识 Add a fun fact · 例句 Explain sentence (with an example
+  Check my answer (typing card with an answer) · 语法 · 加个解释 Add an explanation · 例句 Explain sentence (with an example
   sentence)) only before the thread's first message (`started`) — none once anything was sent;
   the composer is **Ask only** (`composerFor('card')` — no ✏️ Check / 🔍 Explain: those start a Coach chat). Replies
   STREAM in (`claude_turn` over the ChatHub socket, else the poll). The thread is in the Chats tab with "📇 Asked on
@@ -3487,8 +3526,8 @@ the device, "Earlier about 银行"), `shared/study/askClaude.ts` + `askClaudeMen
   already made. The sheet stays mounted (hidden) while closed (web) / its ViewModel keeps listening
   (`CardClaudeEffects`, Lab), so a reply still being written lands and its tools apply. The leech sheet's "memory
   hook" asks into the card's thread at once (`autoSend` with a key).
-- **E2E stand-in**: the worker's fake model streams three chunks; on a card turn asking for a fun fact (小知识 / "fun
-  fact") it first calls `edit_current_card` (`FAKE_FUN_FACT`), so `e2e/tests/ask-claude-card-thread.spec.ts` sees a
+- **E2E stand-in**: the worker's fake model streams three chunks; on a card turn asking for an explanation (加个解释 / "add an
+  explanation") it first calls `edit_current_card` (`FAKE_EXPLANATION`), so `e2e/tests/ask-claude-card-thread.spec.ts` sees a
   card tool reach the device and Undo.
 
 - **Speed.** The reply is a `card` turn of the Claude agent harness (`worker/src/services/claude-agent/`, shared with
@@ -3636,7 +3675,7 @@ shortened on phones) and a tap cycles auto → forced → auto. When offline:
 
 - audio plays from the IndexedDB cache or the device voice, and the card says so in one line
   when this word's clip was never downloaded;
-- every AI button (Ask Claude, generate sentences/fun fact/audio, new voice, roleplay,
+- every AI button (Ask Claude, generate sentences/explanation/audio, new voice, roleplay,
   multiple choice) is disabled with a "Needs internet" title. Cached sentences and cached
   multiple-choice options still work.
 

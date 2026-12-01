@@ -50,6 +50,7 @@ import { NOW_ISO, touchThreadStatement } from './claude-agent/store';
 import { withToolRecord } from './claude-agent/tool-record';
 import { broadcastToUser } from './chat/hub';
 import type { ClaudeTurnEvent } from '@shared/claude/api';
+import { polishExplanations } from './explanation-rewrite';
 
 export interface CoachReplyMessage {
   messageId: string;
@@ -337,7 +338,8 @@ export function defaultApply(env: Env, bg?: ExecutionContext): CoachApplyFn {
       const input = action.input as { deck_id?: string; flashcards: Array<{ hanzi: string; pinyin: string; english: string; fun_facts?: string }> };
       // The deck he named when it is his, else his "From Claude" source deck (made on first use).
       const targetDeck = await content.flashcardDeckFor(env.DB, userId, input.deck_id, 'claude');
-      const made = await content.createNotes(env, userId, targetDeck.id, input.flashcards || [], bg ? { audio: 'background', bg } : { audio: 'queue' });
+      const flashcards = await polishExplanations(env, input.flashcards || []);
+      const made = await content.createNotes(env, userId, targetDeck.id, flashcards, bg ? { audio: 'background', bg } : { audio: 'queue' });
       return {
         tool: 'create_flashcards',
         success: true,

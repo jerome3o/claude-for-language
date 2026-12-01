@@ -335,7 +335,7 @@ export default function CardEditModal({ card, onClose, onSave, onDeleteCard, onP
               />
             </div>
             <div className="card-edit-field">
-              <label>Fun Facts</label>
+              <label>Explanation</label>
               <textarea
                 value={funFacts}
                 onChange={e => setFunFacts(e.target.value)}

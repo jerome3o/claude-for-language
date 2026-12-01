@@ -13,7 +13,7 @@ import {
   generateSentenceClue,
   generateMultipleChoice,
   getNote,
-  generateFunFact,
+  generateExplanation,
   getLocalDateString,
   analyzeSentence,
 } from '../api/client';
@@ -1534,11 +1534,11 @@ export function StudyCard({
   const handleGenerateFunFact = async () => {
     setIsGeneratingFunFact(true);
     try {
-      const updatedNote = await generateFunFact(card.note.id);
+      const updatedNote = await generateExplanation(card.note.id);
       onUpdateNote(updatedNote);
       await db.notes.update(card.note.id, { fun_facts: updatedNote.fun_facts });
     } catch (error) {
-      console.error('Failed to generate fun fact:', error);
+      console.error('Failed to write an explanation:', error);
       if (error instanceof Error && error.message === 'Note not found') {
         setDataError('This card has a missing note in the database. Please skip this card.');
       }
@@ -1547,23 +1547,23 @@ export function StudyCard({
     }
   };
 
-  // Auto-generate fun facts and sentence clues in background when missing
+  // Auto-write explanations and sentence clues in background when missing
   const bgGenTriggeredRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isOnline || bgGenTriggeredRef.current === card.note.id) return;
     bgGenTriggeredRef.current = card.note.id;
 
     const bgGenerate = async () => {
-      // Generate fun fact if missing
+      // Write the explanation if missing
       if (!card.note.fun_facts) {
         try {
-          const updatedNote = await generateFunFact(card.note.id);
+          const updatedNote = await generateExplanation(card.note.id);
           onUpdateNote(updatedNote);
           await db.notes.update(card.note.id, { fun_facts: updatedNote.fun_facts });
         } catch (error) {
-          console.error('[bg] Failed to generate fun fact:', error);
+          console.error('[bg] Failed to write an explanation:', error);
           // Silently skip Note not found — note may have been deleted on server.
-          // The card still works; it just won't have a fun fact.
+          // The card still works; it just won't have an explanation.
         }
       }
       // Generate sentence clue if missing
@@ -2401,7 +2401,7 @@ export function StudyCard({
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{card.note.fun_facts}</ReactMarkdown>
           </div>
         )}
-        {/* "Generate fun fact" and "Added <date>" moved into the ⋯ menu (D2, D5) */}
+        {/* "Write an explanation" and "Added <date>" moved into the ⋯ menu (D2, D5) */}
       </div>
     );
   };
@@ -2819,7 +2819,7 @@ export function StudyCard({
     const needsInternet = aiAvailable ? undefined : NEEDS_INTERNET;
     const menuItems: StudyMenuItem[] = [
       ...(!card.note.fun_facts
-        ? [{ key: 'fun-fact', label: 'Generate fun fact', icon: '💡', hint: needsInternet, disabled: !aiAvailable, busy: isGeneratingFunFact, onSelect: handleGenerateFunFact }]
+        ? [{ key: 'fun-fact', label: 'Write an explanation', icon: '💡', hint: needsInternet, disabled: !aiAvailable, busy: isGeneratingFunFact, onSelect: handleGenerateFunFact }]
         : []),
       { key: 'regen-audio', label: 'Regenerate audio', icon: '🔊', hint: needsInternet, disabled: !aiAvailable, busy: isRegeneratingAudio, onSelect: regenerateAudio },
       { key: 'new-voice', label: 'New voice', icon: '🗣️', hint: needsInternet, disabled: !aiAvailable, busy: isGeneratingStudyAudio, onSelect: generateStudyAudio },
