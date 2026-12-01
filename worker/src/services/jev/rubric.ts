@@ -21,9 +21,10 @@ export const SPOKEN_RULE = 'A SPOKEN answer is an automatic speech-recognition t
 interface Context { context: string; rules: string[] }
 
 const ANSWER_CONTEXT: Context = {
-  context: 'A Chinese learner answered a lesson exercise: say the English (given in the state) in Chinese. The state gives the English, ONE model answer (only one of many correct ways to say it, written by someone else) and the learner\'s answer in <learner_answer>. Judge only the learner\'s answer.',
+  context: 'A Chinese learner answered a lesson exercise: say the English (given in the state) in Chinese. The state gives the English, ONE model answer (only one of many correct ways to say it, written by someone else) and the learner\'s answer in <learner_answer>. Judge only the learner\'s answer, as a native speaker would hear it: does it say what the English says, and is it what a native speaker would naturally say to mean that, in that situation — natural Chinese for the meaning, not merely grammatical or a word-for-word rendering of the English.',
   rules: [
     'Different but natural wording or word order from the model answer is fine; never mark an answer down just for differing from it.',
+    'Leaving unsaid what natural Chinese leaves unsaid (a part of the English that the rest of the answer already implies) is not a missing piece.',
     'Optional words (了, 的, 很, a subject Chinese leaves out) are never mistakes.',
     'Arabic digits and Chinese numerals are the same.',
     SPOKEN_RULE,
@@ -210,7 +211,9 @@ function baseQuestions(surface: InstantSurface): Record<string, JevQuestion> {
     },
     natural: {
       type: 'score',
-      instructions: q(`Would a native Chinese speaker say ${it} this way?`),
+      instructions: q(translate
+        ? 'Would a native Chinese speaker say it this way to mean what the English says, in that situation?'
+        : `Would a native Chinese speaker say ${it} this way?`),
       criteria: [
         'No native speaker would say it like this: word for word from English, or a construction Chinese does not use.',
         'Understandable, but clearly a learner\'s phrasing: an awkward word choice, an odd collocation or word order, a missing or extra word a native speaker would notice.',

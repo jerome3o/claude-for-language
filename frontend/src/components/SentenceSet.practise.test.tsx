@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { instantRoute } from '@shared/instant-feedback';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -51,7 +52,15 @@ vi.mock('../hooks/useVoiceDictation', async () => {
 const track = vi.fn();
 vi.mock('../services/analytics', () => ({ track: (...a: unknown[]) => track(...a), trackError: vi.fn() }));
 const checkLessonAnswer = vi.fn();
-vi.mock('../services/answerCheck', () => ({ checkLessonAnswer: (...a: unknown[]) => checkLessonAnswer(...a) }));
+const checkSentenceRowAnswer = vi.fn();
+vi.mock('../services/answerCheck', () => ({
+  checkLessonAnswer: (...a: unknown[]) => checkLessonAnswer(...a),
+  checkSentenceRowAnswer: (...a: unknown[]) => checkSentenceRowAnswer(...a),
+  AnswerCheckUnavailable: class extends Error { offline = false; },
+}));
+const getInstantFeedback = vi.fn();
+vi.mock('../api/instantFeedback', () => ({ getInstantFeedback: (...a: unknown[]) => getInstantFeedback(...a), instantKey: () => 'k' }));
+const sig = (o: Record<string, unknown> = {}) => ({ meaning: 'yes', p_meaning_yes: 0.95, understandable: 4, natural: 4, errors: 'none', p_better: 0.05, ...o });
 vi.mock('../contexts/NetworkContext', () => ({ useNetwork: () => ({ isOnline: true }) }));
 vi.mock('../hooks/useAudio', () => ({ useNoteAudio: () => ({ isPlaying: false, play: vi.fn() }) }));
 vi.mock('../services/offlineMode', () => ({ isEffectivelyOffline: () => false }));
@@ -96,7 +105,7 @@ const onCount = vi.fn();
 
 async function render(practise = true) {
   const { SentenceSet } = await import('./SentenceSet');
-  await act(async () => root.render(<SentenceSet noteId="n1" compact practise={practise} showingKey="c1" onPractiseRight={onRight} onRowCount={onCount} />));
+  await act(async () => root.render(<SentenceSet noteId="n1" word="银行" compact practise={practise} showingKey="c1" onPractiseRight={onRight} onRowCount={onCount} />));
   await flush();
 }
 
@@ -109,6 +118,9 @@ beforeEach(() => {
   onRight.mockClear();
   onCount.mockClear();
   checkLessonAnswer.mockReset();
+  checkSentenceRowAnswer.mockReset();
+  getInstantFeedback.mockReset();
+  getInstantFeedback.mockResolvedValue(null);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -161,36 +173,69 @@ describe('SentenceSet 🎤', () => {
     expect(onRight).toHaveBeenCalledWith('s2');
   });
 
-  it("translate: another way of saying it goes to Claude's check", async () => {
+  it("translate, not quiet: the instant line at once, then Claude's check (asked at the same moment) replaces it", async () => {
     let resolve!: (v: unknown) => void;
-    checkLessonAnswer.mockReturnValue(new Promise((r) => { resolve = r; }));
+    checkSentenceRowAnswer.mockReturnValue(new Promise((r) => { resolve = r; }));
+    getInstantFeedback.mockResolvedValue({ result: instantRoute(sig({ natural: 2, p_better: 0.85 }) as never), cached: false, ms: 80 });
     await render();
     act(() => (rows()[1].querySelector('.sentence-set-en') as HTMLElement).click());
     act(() => inRow(1, 'sentence-practise-mic')!.click());
     act(() => dictation().land('银行在什么地方'));
-    expect(checkLessonAnswer).toHaveBeenCalledWith(expect.objectContaining({
-      prompt_en: 'Where is the bank?', model_answer: '银行在哪儿？', answer: '银行在什么地方', exercise_type: 'translate', input: 'spoken',
-    }), { instant: true });
+    // Both asked at once, the card's word as the focus.
+    expect(checkSentenceRowAnswer).toHaveBeenCalledWith(expect.objectContaining({
+      prompt_en: 'Where is the bank?', model_answer: '银行在哪儿？', answer: '银行在什么地方', exercise_type: 'translate', input: 'spoken', focus: '银行',
+    }));
+    expect(getInstantFeedback).toHaveBeenCalledWith(expect.objectContaining({ surface: 'translate', answer: '银行在什么地方', focus: '银行' }));
+    await flush();
+    expect(inRow(1, 'sentence-row-instant')!.dataset.tone).toBe('close');
+    expect(inRow(1, 'sentence-row-instant')!.textContent).toContain('Could be better');
     expect(inRow(1, 'sentence-practise-checking')).not.toBeNull();
-    await act(async () => resolve({ check: { verdict: 'acceptable', headline: 'Also natural.', corrected: '', corrected_pinyin: '', tips: [], suggested: 'got_it' }, cached: false }));
+    expect(onRight).not.toHaveBeenCalled();
+    expect(track).toHaveBeenCalledWith('feedback.instant_shown', expect.objectContaining({ surface: 'translate', where: 'sentence_row', quiet: false }));
+    await act(async () => resolve({ kind: 'check', result: { check: { verdict: 'acceptable', headline: 'Also natural.', corrected: '', corrected_pinyin: '', tips: [], suggested: 'got_it' }, cached: false } }));
     expect(inRow(1, 'sentence-practise-verdict')!.dataset.verdict).toBe('acceptable');
     expect(inRow(1, 'sentence-practise-verdict')!.textContent).toContain('Also right');
+    expect(inRow(1, 'sentence-row-instant')).toBeNull();
     expect(inRow(1, 'sentence-practise-result')!.dataset.result).toBe('right');
     expect(onRight).toHaveBeenCalledWith('s2');
     expect(track).toHaveBeenCalledWith('study.sentence_practise', { mode: 'translate', result: 'right', via: 'claude' });
   });
 
-  it('translate without a check: "You said" vs the sentence and "Check online…"', async () => {
-    checkLessonAnswer.mockRejectedValue(new Error('offline'));
+  it('translate, a quiet read: green "Natural" at once, counted right; Claude\'s later verdict is ignored', async () => {
+    let resolve!: (v: unknown) => void;
+    checkSentenceRowAnswer.mockReturnValue(new Promise((r) => { resolve = r; }));
+    getInstantFeedback.mockResolvedValue({ result: instantRoute(sig() as never), cached: false, ms: 80 });
     await render();
-    act(() => (rows()[0].querySelector('.sentence-set-en') as HTMLElement).click());
-    act(() => inRow(0, 'sentence-practise-mic')!.click());
-    act(() => dictation().land('我要去银行'));
+    act(() => (rows()[1].querySelector('.sentence-set-en') as HTMLElement).click());
+    act(() => inRow(1, 'sentence-practise-mic')!.click());
+    act(() => dictation().land('银行在什么地方'));
     await flush();
-    expect(inRow(0, 'sentence-practise-said')).not.toBeNull();
-    expect(inRow(0, 'sentence-practise-check-online')!.textContent).toContain('Check online');
-    expect(onRight).not.toHaveBeenCalled();
-    expect(track).toHaveBeenCalledWith('study.sentence_practise', { mode: 'translate', result: 'wrong', via: 'offline' });
+    expect(inRow(1, 'sentence-row-natural')!.textContent).toContain('Natural');
+    expect(inRow(1, 'sentence-practise-result')!.dataset.result).toBe('right');
+    expect(onRight).toHaveBeenCalledWith('s2');
+    expect(track).toHaveBeenCalledWith('study.sentence_practise', { mode: 'translate', result: 'right', via: 'instant' });
+    await act(async () => resolve({ kind: 'check', result: { check: { verdict: 'almost', headline: 'Close.', corrected: '', corrected_pinyin: '', tips: [], suggested: 'missed_it' }, cached: false } }));
+    expect(inRow(1, 'sentence-practise-result')!.dataset.claude).toBe('ignored');
+    expect(inRow(1, 'sentence-row-natural')).not.toBeNull();
+    expect(inRow(1, 'sentence-practise-verdict')).toBeNull();
+  });
+
+  it('translate without a check: "You said" vs the sentence and "Checking needs a connection"', async () => {
+    checkSentenceRowAnswer.mockRejectedValue(new Error('offline'));
+    const spy = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      await render();
+      act(() => (rows()[0].querySelector('.sentence-set-en') as HTMLElement).click());
+      act(() => inRow(0, 'sentence-practise-mic')!.click());
+      act(() => dictation().land('我要去银行'));
+      await flush();
+      expect(inRow(0, 'sentence-practise-said')).not.toBeNull();
+      expect(inRow(0, 'sentence-practise-check-online')!.textContent).toContain('Checking needs a connection');
+      expect(onRight).not.toHaveBeenCalled();
+      expect(track).toHaveBeenCalledWith('study.sentence_practise', { mode: 'translate', result: 'wrong', via: 'offline' });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('one microphone: a tap or scroll elsewhere never stops the take — the 🎤 again or the pinned Stop bar do; no 🎤 in the card editor', async () => {

@@ -67,14 +67,76 @@ class SentencePractiseParityTest {
         for (c in fixture()["checkInputs"]!!.jsonArray) {
             val o = c.jsonObject
             val i = o["input"]!!.jsonObject
-            val got = SentencePractise.checkInput(o["hanzi"]!!.str!!, o["pinyin"]?.str, o["translation"]?.str, o["said"]!!.str!!)
+            val got = SentencePractise.checkInput(o["hanzi"]!!.str!!, o["pinyin"]?.str, o["translation"]?.str, o["said"]!!.str!!, o["word"]?.str)
             assertEquals(i["prompt_en"]!!.str, got.promptEn)
             assertEquals(i["model_answer"]!!.str, got.modelAnswer)
             assertEquals(i["model_pinyin"]?.str, got.modelPinyin)
             assertEquals(i["answer"]!!.str, got.answer)
             assertEquals(i["exercise_type"]!!.str, got.exerciseType)
             assertEquals(i["input"]!!.str, got.input)
+            assertEquals(i["focus"]?.str, got.focus)
         }
+    }
+
+    private fun reads(f: JsonObject): Map<String, InstantFeedback.Result> =
+        f["reads"]!!.jsonObject.mapValues { (_, v) -> InstantFeedback.route(Json.decodeFromJsonElement(InstantFeedback.Signals.serializer(), v)) }
+
+    private fun lineOf(e: JsonElement?): SentencePractise.RowLine? {
+        if (e == null || e is JsonNull) return null
+        val o = e.jsonObject
+        return SentencePractise.RowLine(
+            o["tone"]!!.str!!, o["label"]!!.str!!,
+            o["pills"]!!.jsonArray.map { InstantIssues.Pill(it.jsonObject["id"]!!.str!!, it.jsonObject["label"]!!.str!!) },
+        )
+    }
+
+    @Test
+    fun instantFirstRowsMatch() {
+        val f = fixture()
+        val reads = reads(f)
+        val cases = f["rows"]!!.jsonArray
+        assertTrue(cases.size >= 200)
+        for (c in cases) {
+            val o = c.jsonObject
+            val take = SentencePractise.take("translate", o["transcript"]!!.str!!, o["target"]!!.str!!)
+            var check = SentencePractise.rowStart()
+            val steps = o["steps"]!!.jsonArray
+            o["events"]!!.jsonArray.forEachIndexed { i, ev ->
+                val e = ev.jsonObject
+                val read = e["read"]?.str?.let { reads.getValue(it) }
+                check = SentencePractise.rowStep(check, SentencePractise.RowEvent(e["kind"]!!.str!!, read, e["verdict"]?.str))
+                val want = steps[i].jsonObject
+                val what = "$o step $i"
+                val wc = want["check"]!!.jsonObject
+                assertEquals(wc["decided"]?.str, check.decided, what)
+                assertEquals(wc["instant"]!!.jsonObject["status"]!!.str, check.instant.status, what)
+                assertEquals(wc["instant"]!!.jsonObject["result"]?.let { if (it is JsonNull) null else it.jsonObject["route"]!!.str }, check.instant.result?.route, what)
+                assertEquals(wc["claude"]!!.jsonObject["status"]!!.str, check.claude.status, what)
+                assertEquals(wc["claude"]!!.jsonObject["verdict"]?.str, check.claude.verdict, what)
+                assertEquals(want["result"]?.str, SentencePractise.rowResult(take.practised, check), what)
+                assertEquals(want["gate"]!!.bool, SentencePractise.rowCountsForGate(take.practised, check), what)
+                assertEquals(want["via"]!!.str, SentencePractise.rowVia(check), what)
+                assertEquals(want["claudeUse"]!!.str, SentencePractise.rowClaudeUse(check), what)
+                for ((key, online) in listOf("online" to true, "offline" to false)) {
+                    val v = want[key]!!.jsonObject
+                    val got = SentencePractise.rowView(check, online)
+                    assertEquals(SentencePractise.RowView(v["kind"]!!.str!!, lineOf(v["line"]), v["checking"]!!.bool, v["note"]?.str), got, "$what $key")
+                }
+            }
+        }
+        for (l in f["lines"]!!.jsonArray) {
+            val o = l.jsonObject
+            assertEquals(lineOf(o["line"]), SentencePractise.rowLine(reads.getValue(o["read"]!!.str!!)), o.toString())
+        }
+        val copy = f["rowCopy"]!!.jsonObject
+        assertEquals(copy["natural"]!!.str, SentencePractise.ROW_NATURAL)
+        assertEquals(copy["better"]!!.str, SentencePractise.ROW_BETTER)
+        assertEquals(copy["icon"]!!.jsonObject.mapValues { it.value.str }, SentencePractise.ROW_ICON)
+        assertEquals(copy["needsConnection"]!!.str, SentencePractise.ROW_NEEDS_CONNECTION)
+        assertEquals(copy["checkFailed"]!!.str, SentencePractise.ROW_CHECK_FAILED)
+        assertEquals(copy["explaining"]!!.str, SentencePractise.ROW_EXPLAINING)
+        assertEquals(copy["explainOffline"]!!.str, SentencePractise.ROW_EXPLAIN_OFFLINE)
+        assertEquals(copy["explainFailed"]!!.str, SentencePractise.ROW_EXPLAIN_FAILED)
     }
 
     @Test

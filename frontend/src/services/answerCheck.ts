@@ -10,7 +10,7 @@ import {
   answerCheckCacheText, exactAnswerCheck, parseAnswerCheck, type AnswerCheck, type AnswerCheckInput,
 } from '@shared/lesson/answerCheck';
 import { forgiveUnheard } from '@shared/lesson/heardCheck';
-import { parseClaudePills, type ClaudePills } from '@shared/instant-feedback';
+import { parseClaudePills, parseInstantResult, type ClaudePills, type InstantResult } from '@shared/instant-feedback';
 import { API_BASE, getAuthHeaders } from '../api/client';
 
 const API_PATH = `${API_BASE}/api`;
@@ -101,6 +101,35 @@ export async function checkLessonAnswer(input: AnswerCheckInput, opts: { instant
   const check = forgiveUnheard(parsed, input);
   writeCache(answerCheckCacheText(input), check);
   return { check, cached: r.cached === true, ...(opts.instant ? { claude: parseClaudePills(r) } : {}) };
+}
+
+/**
+ * A card's sentence row (docs/STUDY_SESSION.md "Instant read first"): the check sent at the same moment as the device's
+ * own instant read, with `skip_if_quiet` — when the server's read of the same answer finds nothing wrong it answers with
+ * that read alone (`quiet`) and never asks Claude (the row takes a quiet read as final, so Claude's verdict would only be
+ * dropped). Anything else is the normal check (with Claude's word on the pills). A device-cached check comes back as is.
+ * Throws AnswerCheckUnavailable like `checkLessonAnswer`.
+ */
+export type SentenceRowAnswer =
+  | { kind: 'check'; result: AnswerCheckResult }
+  | { kind: 'quiet'; instant: InstantResult };
+
+export async function checkSentenceRowAnswer(input: AnswerCheckInput): Promise<SentenceRowAnswer> {
+  const exact = exactAnswerCheck(input);
+  if (exact) return { kind: 'check', result: { check: exact, cached: false } };
+  const local = cachedAnswerCheck(input);
+  if (local) return { kind: 'check', result: { check: local, cached: true } };
+  const r = await postJson<{ check: unknown; cached?: boolean; skipped?: string; instant?: unknown }>('/lessons/answer-check', { ...input, instant: true, skip_if_quiet: true });
+  if (r.skipped === 'quiet') {
+    const instant = parseInstantResult(r.instant);
+    if (instant) return { kind: 'quiet', instant };
+    throw new AnswerCheckUnavailable('bad reply');
+  }
+  const parsed = parseAnswerCheck(r.check, input.answer, input.model_answer);
+  if (!parsed) throw new AnswerCheckUnavailable('bad reply');
+  const check = forgiveUnheard(parsed, input);
+  writeCache(answerCheckCacheText(input), check);
+  return { kind: 'check', result: { check, cached: r.cached === true, claude: parseClaudePills(r) } };
 }
 
 export interface AskTurn {

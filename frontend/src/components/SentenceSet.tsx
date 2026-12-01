@@ -263,6 +263,9 @@ export function SentenceSet({
   const practise = useSentencePractise({
     enabled: practiseOn,
     showingKey: showingKey ?? noteId,
+    // A translate take: Jev's read first, Claude in parallel (docs/STUDY_SESSION.md "Instant read first").
+    instantFirst: true,
+    word,
     onRight: onPractiseRight,
     onResult: (key, mode, result) => {
       if (historyOn) recordSentenceAttempt(noteId, key, mode, result);

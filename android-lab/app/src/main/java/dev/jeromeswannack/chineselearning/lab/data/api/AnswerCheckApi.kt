@@ -28,6 +28,8 @@ import java.security.MessageDigest
 private data class AnswerCheckReply(
     val check: JsonElement? = null,
     val cached: Boolean = false,
+    /** "quiet" = asked with skip_if_quiet and the server's instant read found nothing wrong: no Claude check. */
+    val skipped: String? = null,
     val instant: InstantFeedbackResultDto? = null,
     val pills: dev.jeromeswannack.chineselearning.lab.core.InstantPills.Reply? = null,
 )
@@ -104,6 +106,37 @@ suspend fun Api.checkLessonAnswer(input: AnswerCheckInput, cache: JsonCache, onl
     val check = HeardCheck.forgive(parsed, input)
     runCatching { cache.put(key, "lesson_answer_check", check) }
     return AnswerCheckResult(check, reply.cached, if (instant) ClaudePills.of(reply.instant, reply.pills) else null)
+}
+
+/** A card's sentence row's check: Claude's, or the server's quiet instant read alone (Claude never asked). */
+sealed interface SentenceRowAnswer {
+    data class Check(val result: AnswerCheckResult) : SentenceRowAnswer
+    data class Quiet(val instant: dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.Result) : SentenceRowAnswer
+}
+
+/**
+ * A card's sentence row (docs/STUDY_SESSION.md "Instant read first"; the web's `checkSentenceRowAnswer`): sent at the
+ * same moment as the device's own instant read, with `skip_if_quiet` — a quiet server read answers alone (the row takes a
+ * quiet read as final, so Claude's verdict would only be dropped). Device cache first. Throws [AnswerCheckUnavailable].
+ */
+suspend fun Api.checkSentenceRowAnswer(input: AnswerCheckInput, cache: JsonCache, online: Boolean): SentenceRowAnswer {
+    LessonAnswerCheck.exact(input)?.let { return SentenceRowAnswer.Check(AnswerCheckResult(it, cached = false)) }
+    val key = cacheKey(input)
+    runCatching { cache.get<AnswerCheck>(key) }.getOrNull()?.let { return SentenceRowAnswer.Check(AnswerCheckResult(HeardCheck.forgive(it, input), cached = true)) }
+    if (!online) throw AnswerCheckUnavailable("offline", offline = true)
+    val reply = retryBusy {
+        val flags = mapOf("instant" to kotlinx.serialization.json.JsonPrimitive(true), "skip_if_quiet" to kotlinx.serialization.json.JsonPrimitive(true))
+        val body = JsonObject((Json.encodeToJsonElement(AnswerCheckInput.serializer(), input) as JsonObject) + flags)
+        post<JsonObject, AnswerCheckReply>("/api/lessons/answer-check", body)
+    }
+    if (reply.skipped == "quiet") {
+        val read = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.parse(reply.instant?.signals) ?: throw AnswerCheckUnavailable("bad reply")
+        return SentenceRowAnswer.Quiet(read)
+    }
+    val parsed = LessonAnswerCheck.parse(reply.check, input.answer, input.modelAnswer) ?: throw AnswerCheckUnavailable("bad reply")
+    val check = HeardCheck.forgive(parsed, input)
+    runCatching { cache.put(key, "lesson_answer_check", check) }
+    return SentenceRowAnswer.Check(AnswerCheckResult(check, reply.cached, ClaudePills.of(reply.instant, reply.pills)))
 }
 
 suspend fun Api.askAboutLessonAnswer(input: AnswerCheckInput, check: AnswerCheck?, history: List<AskTurnDto>, question: String): String =
