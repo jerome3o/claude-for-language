@@ -30,6 +30,14 @@ import {
   youtubeWatchUrl,
   youtubeSearchUrl,
   WATCH_SHOWS,
+  watchLineReveal,
+  watchScrollPauses,
+  watchFollowOnLineChange,
+  watchShowFollowChip,
+  watchPlayerProblem,
+  watchPlayerTimedOut,
+  type WatchPlayerFailure,
+  type WatchReveal,
 } from '../../../shared/watch';
 
 const OUT = process.argv[2];
@@ -116,4 +124,20 @@ const statuses = [
   { status: 'ready' }, { status: 'ready', progress_total: 812 }, { status: 'failed' }, { status: 'failed', error: 'video unavailable' }, { status: 'weird' },
 ].map((v) => ({ v, line: watchStatusLine(v), working: watchIsWorking(v.status) }));
 
-writeFileSync(join(OUT, 'watch.json'), JSON.stringify({ parse, urls, lineCases, reveals, speeds, speedParse, clocks, resumes, statuses }));
+const bools = [true, false];
+const lineReveals = bools.flatMap((listen) => ([...WATCH_REVEALS, null] as Array<WatchReveal | null>).map((tapped) => ({ listen, tapped, reveal: watchLineReveal(listen, tapped) })));
+const follow = bools.flatMap((a) => bools.flatMap((b) => bools.map((c) => ({
+  a, b, c,
+  pauses: watchScrollPauses(a, b),
+  follows: watchFollowOnLineChange(a, b),
+  chip: watchShowFollowChip(a, b, c),
+}))));
+const failures: WatchPlayerFailure[] = [
+  { kind: 'timeout' }, { kind: 'script' },
+  ...[-1, 0, 2, 5, 100, 101, 150, 152, 153, 154, 999].map((code) => ({ kind: 'error' as const, code })),
+];
+const problems = failures.map((failure) => ({ failure, problem: watchPlayerProblem(failure) }));
+const timeouts = [[0, 0, false], [0, 9_999, false], [0, 10_000, false], [0, 10_000, true], [5_000, 20_000, false], [5_000, 14_999, false], [100, 50, false]]
+  .map(([s, n, ready]) => ({ s, n, ready, out: watchPlayerTimedOut(s as number, n as number, ready as boolean) }));
+
+writeFileSync(join(OUT, 'watch.json'), JSON.stringify({ parse, urls, lineCases, reveals, speeds, speedParse, clocks, resumes, statuses, lineReveals, follow, problems, timeouts }));

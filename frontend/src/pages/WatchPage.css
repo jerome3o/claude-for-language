@@ -369,11 +369,36 @@
   font-size: 1.6rem;
 }
 
-.watch-player-error {
-  margin: 0;
-  padding: 0.5rem 1rem;
-  color: #fecaca;
+.watch-video-problem {
+  background: #1f2937;
+  color: #f1f5f9;
+}
+
+.watch-video-problem strong {
+  font-size: 1rem;
+  max-width: 28rem;
+}
+
+.watch-video-problem small {
+  color: var(--w-dim);
   font-size: 0.85rem;
+  max-width: 28rem;
+  line-height: 1.4;
+}
+
+.watch-video-problem-actions {
+  display: flex;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.watch-video-problem-actions .btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .watch-side {
@@ -537,6 +562,31 @@
   color: var(--w-text);
 }
 
+.watch-lines-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+}
+
+.watch-follow {
+  position: absolute;
+  left: 50%;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--w-accent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.95rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
 .watch-lines {
   position: relative;
   list-style: none;
@@ -577,6 +627,36 @@
   min-width: 0;
 }
 
+/* Listen first: the time plays from the line, the text uncovers it. */
+.watch-line.listen {
+  cursor: default;
+  padding: 0;
+}
+
+.watch-line.listen .watch-line-body {
+  flex: 1;
+  padding: 0.5rem 0.4rem 0.5rem 0;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+.watch-line-seek {
+  flex: 0 0 3.6rem;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.75rem 0 0 0.4rem;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+  color: var(--w-dim);
+}
+
+.watch-line.current .watch-line-seek {
+  color: var(--w-accent);
+}
+
 .watch-line-zh {
   font-size: 1.02rem;
   line-height: 1.45;
@@ -585,6 +665,11 @@
 .watch-line-dots {
   color: var(--w-dim);
   letter-spacing: 0.2em;
+}
+
+.watch-line-tap {
+  color: var(--w-dim);
+  font-size: 0.75rem;
 }
 
 .watch-line-py {

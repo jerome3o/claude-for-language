@@ -5,6 +5,7 @@
 export * from './video';
 export * from './lines';
 export * from './transcript';
+export * from './player';
 
 import type { WatchLine, WatchStatus } from './lines';
 

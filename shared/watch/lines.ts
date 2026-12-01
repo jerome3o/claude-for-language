@@ -126,6 +126,39 @@ export function nextWatchReveal(current: WatchReveal, hasPinyin: boolean, hasEng
   return 'listen';
 }
 
+/**
+ * How much of transcript line `i` shows. Outside listen first: everything (the 拼 / EN switches decide
+ * the rest). In listen first: only what he uncovered by tapping that line (or the card while it was on
+ * screen) — a line that has played stays covered; nothing is ever uncovered by itself.
+ */
+export function watchLineReveal(listenFirst: boolean, tapped: WatchReveal | null | undefined): WatchReveal {
+  if (!listenFirst) return 'english';
+  return tapped && WATCH_REVEALS.includes(tapped) ? tapped : 'listen';
+}
+
+// ---------------- following the transcript
+
+/**
+ * The transcript follows the line on screen (scrolls to keep it in view) until he drags the list by
+ * hand. In listen first, that drag also PAUSES a playing video, so he can look back and tap lines to
+ * read them; outside listen first the video plays on (the text is all there to glance at). Following
+ * comes back with ▶, ⏮ / 🔁 / ⏭, a jump to a line, "↓ Back to now", or when the line on screen
+ * catches up with a row he can see.
+ */
+export function watchScrollPauses(listenFirst: boolean, playing: boolean): boolean {
+  return listenFirst && playing;
+}
+
+/** Still following after the line on screen changed? (`visible` = its row is on screen.) */
+export function watchFollowOnLineChange(following: boolean, visible: boolean): boolean {
+  return following || visible;
+}
+
+/** The "↓ Back to now" chip: he scrolled away and the line on screen's row is out of view. */
+export function watchShowFollowChip(following: boolean, currentVisible: boolean, hasCurrent: boolean): boolean {
+  return hasCurrent && !following && !currentVisible;
+}
+
 // ---------------- speed
 
 export const WATCH_SPEEDS: readonly number[] = [1, 0.75, 0.5];

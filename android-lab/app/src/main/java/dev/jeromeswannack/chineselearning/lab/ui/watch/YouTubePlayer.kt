@@ -1,9 +1,12 @@
 package dev.jeromeswannack.chineselearning.lab.ui.watch
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -25,18 +28,44 @@ import java.util.Locale
  *
  * The page is loaded with the app's web origin as its base URL: YouTube's embed needs an origin /
  * referrer (error 152 / 153 without one). JS → Kotlin through one bridge object ([Bridge]): ready,
- * a tick every 150 ms (time, duration, state, title), errors. Kotlin → JS through [YouTubeController]
- * (play, pause, seekTo(seconds, true), setPlaybackRate).
+ * a tick every 150 ms (time, duration, state, title), errors, the IFrame API script failing to load.
+ * Kotlin → JS through [YouTubeController] (play, pause, seekTo(seconds, true), setPlaybackRate).
+ *
+ * THE BLACK PICTURE (Dec 2026, Pixel, audio playing, picture black): Android's WebView normally shows
+ * a playing <video> as a system overlay UNDER the app's window (HWUI WebViewFunctor: a SurfaceControl at
+ * z −1) and punches a transparent hole in its own drawing for it. That path is skipped when the WebView
+ * draws into a layer (`drawInfo.isLayer` → OverlaysMode::Disabled), and the video frames are then
+ * composited into the WebView's own output like any other part of the page. So the WebView gets a
+ * HARDWARE layer by default (`videoLayer`); ⋮ → "Picture black? Switch video display" flips back to the
+ * overlay path in case a device does better with it. Never a SOFTWARE layer: video doesn't draw at all there.
  */
 
 /** What the player tells the screen (called on the main thread). */
 interface YouTubeListener {
-    fun onReady()
+    /** Ready to play: a few numbers about the player for the `watch.player_ready` diagnostics. */
+    fun onReady(diag: YouTubePlayerDiag)
     /** Every ~150 ms: position, length (0 until known), YT.PlayerState (-1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued), title. */
     fun onTick(positionMs: Long, durationMs: Long, state: Int, title: String)
     /** YT error codes: 2 bad id, 5 HTML5 error, 100 not found / private, 101 / 150 embedding off, 152 / 153 no origin. */
     fun onError(code: Int)
+
+    /** https://www.youtube.com/iframe_api didn't load (offline, blocked). */
+    fun onScriptError() {}
 }
+
+/**
+ * What the player knew when it got ready (analytics `watch.player_ready`; numbers / enums only): [frameW] /
+ * [frameH] = the player's size in CSS px (0 = laid out at nothing), [hardwareAccelerated] = the WebView's
+ * own flag, [layer] = "hardware" | "none", [webviewMajor] = the system WebView's major version (0 unknown).
+ */
+data class YouTubePlayerDiag(
+    val frameW: Int,
+    val frameH: Int,
+    val hardwareAccelerated: Boolean,
+    val layer: String,
+    val webviewMajor: Int,
+    val msToReady: Long,
+)
 
 /** Kotlin → the player. Calls before the page is ready are dropped (the screen retries on the next action). */
 class YouTubeController {
@@ -74,20 +103,22 @@ function onYouTubeIframeAPIReady(){
  player=new YT.Player('p',{host:'https://www.youtube-nocookie.com',videoId:'$videoId',width:'100%',height:'100%',
   playerVars:{playsinline:1,rel:0,cc_load_policy:0,fs:0,start:$start,origin:'$origin'},
   events:{
-   onReady:function(){try{player.setPlaybackRate($r);}catch(e){}LabWatch.onReady();tick();setInterval(tick,150);},
+   onReady:function(){try{player.setPlaybackRate($r);}catch(e){}var f=document.querySelector('iframe');LabWatch.onReady(f?f.clientWidth:0,f?f.clientHeight:0);tick();setInterval(tick,150);},
    onStateChange:function(){tick();},
    onError:function(e){LabWatch.onError(e&&e.data!=null?e.data:-1);}
   }});
 }
-</script><script src="https://www.youtube.com/iframe_api"></script></body></html>"""
+</script><script src="https://www.youtube.com/iframe_api" onerror="LabWatch.onScriptError()"></script></body></html>"""
     }
 }
 
 /** The JS bridge: every call hops to the main thread before it reaches the listener. */
-private class Bridge(private val listener: () -> YouTubeListener?) {
+private class Bridge(private val listener: () -> YouTubeListener?, private val ready: (Int, Int) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
 
-    @JavascriptInterface fun onReady() { main.post { listener()?.onReady() } }
+    @JavascriptInterface fun onReady(frameW: Int, frameH: Int) { main.post { ready(frameW, frameH) } }
+
+    @JavascriptInterface fun onScriptError() { main.post { listener()?.onScriptError() } }
 
     @JavascriptInterface fun onTick(positionMs: Double, durationMs: Double, state: Int, title: String?) {
         val p = positionMs.toLong()
@@ -112,6 +143,7 @@ fun YouTubePlayerView(
     controller: YouTubeController,
     listener: YouTubeListener,
     modifier: Modifier = Modifier,
+    videoLayer: Boolean = true,
 ) {
     val holder = remember { arrayOfNulls<YouTubeListener>(1) }
     holder[0] = listener
@@ -120,27 +152,56 @@ fun YouTubePlayerView(
         modifier = modifier,
         factory = { ctx ->
             WebView(ctx).apply {
+                val createdAt = SystemClock.elapsedRealtime()
                 setBackgroundColor(AndroidColor.BLACK)
+                setLayerType(if (videoLayer) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE, null)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 // ⏮ 🔁 ⏭ start playback from our buttons, not a tap inside the frame.
                 settings.mediaPlaybackRequiresUserGesture = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
-                webChromeClient = WebChromeClient()
+                webChromeClient = object : WebChromeClient() {
+                    // No poster of our own: a transparent pixel instead of the platform's grey play icon
+                    // (a null poster draws nothing on some devices).
+                    override fun getDefaultVideoPoster(): Bitmap =
+                        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).apply { eraseColor(AndroidColor.TRANSPARENT) }
+                }
                 webViewClient = object : WebViewClient() {
-                    // A tap on the YouTube logo / title goes to the YouTube app or browser, never inside this frame.
+                    // A TAP on the YouTube logo / title / "Watch on YouTube" opens the YouTube app or browser.
+                    // A main-frame navigation nobody tapped for (a redirect while loading) is refused —
+                    // never a surprise trip out of the app.
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         if (!request.isForMainFrame) return false
-                        val url = request.url.toString()
-                        dev.jeromeswannack.chineselearning.lab.ui.homework.openExternal(view.context, url)
+                        if (request.hasGesture()) {
+                            dev.jeromeswannack.chineselearning.lab.ui.homework.openExternal(view.context, request.url.toString())
+                        }
                         return true
                     }
                 }
-                addJavascriptInterface(Bridge { holder[0] }, "LabWatch")
+                val web = this
+                addJavascriptInterface(
+                    Bridge({ holder[0] }) { w, h ->
+                        holder[0]?.onReady(
+                            YouTubePlayerDiag(
+                                frameW = w,
+                                frameH = h,
+                                hardwareAccelerated = web.isHardwareAccelerated,
+                                layer = if (web.layerType == View.LAYER_TYPE_HARDWARE) "hardware" else "none",
+                                webviewMajor = webViewMajor(),
+                                msToReady = SystemClock.elapsedRealtime() - createdAt,
+                            ),
+                        )
+                    },
+                    "LabWatch",
+                )
                 loadDataWithBaseURL(YouTubePage.BASE_URL, html, "text/html", "utf-8", null)
                 controller.web = this
             }
+        },
+        update = { web ->
+            val want = if (videoLayer) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+            if (web.layerType != want) web.setLayerType(want, null)
         },
         onRelease = { web ->
             if (controller.web === web) controller.web = null
@@ -153,3 +214,9 @@ fun YouTubePlayerView(
     )
     DisposableEffect(Unit) { onDispose { holder[0] = null } }
 }
+
+
+/** The system WebView's major version ("142.0.7444.102" → 142), 0 when unknown. */
+private fun webViewMajor(): Int = runCatching {
+    WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
+}.getOrDefault(0)

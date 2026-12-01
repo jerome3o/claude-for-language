@@ -365,7 +365,11 @@ export const ANALYTICS_EVENTS = {
   'watch.speed': e('lessons', '📺 Watch: changed the playback speed (speed = 1 / 0.75 / 0.5).', ['speed']),
   'watch.pause_mode': e('lessons', '📺 Watch: turned "Pause after each line" on or off.', ['on']),
   'watch.listen_first': e('lessons', '📺 Watch: turned listen-first (hide the Chinese) on or off.', ['on']),
-  'watch.reveal': e('lessons', '📺 Watch: revealed the next part of the line in listen-first mode (step = hanzi / pinyin / english / listen).', ['step']),
+  'watch.reveal': e('lessons', '📺 Watch: revealed the next part of a line in listen-first mode (step = hanzi / pinyin / english / listen; where = card — the line on screen — or row — a transcript row).', ['step', 'where']),
+  'watch.scroll': e('lessons', '📺 Watch: dragged the transcript by hand (it stops following the video; paused = it paused the video — listen first only).', ['paused', 'listen_first']),
+  'watch.player_ready': e('lessons', '📺 Watch: YouTube\'s player said it was ready (ms = since the player was made; frame_w / frame_h = its size in CSS px; Lab only: hw = the WebView is hardware accelerated, layer = hardware | none — the video display mode, webview = the WebView major version).', ['ms', 'frame_w', 'frame_h', 'hw', 'layer', 'webview']),
+  'watch.player_error': e('lessons', '📺 Watch: the video didn\'t play (stage = error — YouTube\'s onError, code = its code; ready_timeout — no onReady within 10 s; script — the IFrame API didn\'t load).', ['code', 'stage']),
+  'watch.video_mode': e('lessons', '📺 Watch (Lab app): switched the video display mode from the ⋮ menu (mode = layer — drawn into the WebView, the default — or direct — the system video overlay).', ['mode']),
   'watch.retry': e('lessons', '📺 Watch: retried a failed transcript.', [], { server: true }),
 
   // ── lessons ────────────────────────────────────────────────────────────

@@ -4,17 +4,22 @@
  * or — in a dev build when `window.__watchStandIn` is set by an E2E spec / screenshot script — a
  * stand-in that draws its own colour clip with a clock, so no YouTube frame is ever recorded.
  */
+import type { WatchPlayerFailure } from '@shared/watch';
 import { createStandInPlayer } from './standInPlayer';
 
 export interface WatchPlayerInfo {
   durationMs: number;
   title: string | null;
+  /** The player's size in CSS px when it got ready (0 = laid out at nothing) — diagnostics only. */
+  frameW?: number;
+  frameH?: number;
 }
 
 export interface WatchPlayerEvents {
   onReady: (info: WatchPlayerInfo) => void;
   onPlayingChange: (playing: boolean) => void;
-  onError: (message: string) => void;
+  /** YouTube's onError code, or the IFrame API script failing to load (the page words it: watchPlayerProblem). */
+  onError: (failure: WatchPlayerFailure) => void;
 }
 
 export interface WatchPlayer {
@@ -50,6 +55,8 @@ declare global {
     onYouTubeIframeAPIReady?: () => void;
     /** Dev builds only: use the stand-in player (seconds of fake video, or true = 60). */
     __watchStandIn?: boolean | number;
+    /** Dev builds only, with the stand-in: fail with this YouTube error code, or never get ready ('timeout'). */
+    __watchStandInFail?: number | 'timeout';
   }
 }
 
@@ -76,16 +83,6 @@ export function loadYouTubeApi(): Promise<YTNamespace> {
     document.head.appendChild(s);
   });
   return apiPromise;
-}
-
-/** YouTube's onError codes, in words. */
-export function youtubeErrorMessage(code: number): string {
-  if (code === 100) return "This video isn't on YouTube any more (or it's private)";
-  if (code === 101 || code === 150) return "This video's owner doesn't allow it to be played outside YouTube";
-  if (code === 2) return "YouTube didn't recognise this video";
-  if (code === 5) return "This browser can't play the video";
-  if (code === 152 || code === 153) return "YouTube refused to play it here (error " + code + ')';
-  return `YouTube couldn't play this video (error ${code})`;
 }
 
 function createYouTubePlayer(container: HTMLElement, videoId: string, startMs: number, events: WatchPlayerEvents): WatchPlayer {
@@ -119,7 +116,10 @@ function createYouTubePlayer(container: HTMLElement, videoId: string, startMs: n
             const report = (tries: number) => {
               if (destroyed || !yt) return;
               const d = yt.getDuration?.() ?? 0;
-              if (d > 0 || tries <= 0) events.onReady({ durationMs: Math.round(d * 1000), title: yt.getVideoData?.().title || null });
+              if (d > 0 || tries <= 0) {
+                const frame = container.querySelector('iframe');
+                events.onReady({ durationMs: Math.round(d * 1000), title: yt.getVideoData?.().title || null, frameW: frame?.clientWidth ?? 0, frameH: frame?.clientHeight ?? 0 });
+              }
               else window.setTimeout(() => report(tries - 1), 500);
             };
             report(20);
@@ -132,11 +132,11 @@ function createYouTubePlayer(container: HTMLElement, videoId: string, startMs: n
               events.onPlayingChange(now);
             }
           },
-          onError: (e: { data: number }) => events.onError(youtubeErrorMessage(e.data)),
+          onError: (e: { data: number }) => events.onError({ kind: 'error', code: typeof e?.data === 'number' ? e.data : -1 }),
         },
       });
     })
-    .catch((err: unknown) => events.onError(err instanceof Error ? err.message : "YouTube's player couldn't load"));
+    .catch(() => events.onError({ kind: 'script' }));
   return {
     play: () => yt?.playVideo(),
     pause: () => yt?.pauseVideo(),

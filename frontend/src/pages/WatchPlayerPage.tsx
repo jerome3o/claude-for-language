@@ -17,6 +17,14 @@ import {
   youtubeWatchUrl,
   type WatchLine,
   type WatchReveal,
+  type WatchPlayerFailure,
+  type WatchPlayerProblem,
+  watchLineReveal,
+  watchScrollPauses,
+  watchFollowOnLineChange,
+  watchShowFollowChip,
+  watchPlayerProblem,
+  WATCH_PLAYER_READY_TIMEOUT_MS,
   type WatchVideoDetail,
 } from '@shared/watch';
 import { useNetwork } from '../contexts/NetworkContext';
@@ -59,7 +67,9 @@ export function WatchPlayerPage() {
   const [loaded, setLoaded] = useState(false);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [playerError, setPlayerError] = useState<string | null>(null);
+  // The player failed (YouTube's onError, no onReady within 10 s, the API script): shown in its place.
+  const [problem, setProblem] = useState<WatchPlayerProblem | null>(null);
+  const [playerKey, setPlayerKey] = useState(0);
   const [info, setInfo] = useState<WatchPlayerInfo | null>(null);
   const [ms, setMs] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -71,7 +81,13 @@ export function WatchPlayerPage() {
     pause: readWatchPref('pause'),
     listen: readWatchPref('listen'),
   }));
-  const [reveal, setReveal] = useState<WatchReveal>('listen');
+  // Listen first: how much of each line he tapped open — a line never opens by itself (watchLineReveal).
+  const [revealed, setRevealed] = useState<Record<number, WatchReveal>>({});
+  // The transcript follows the line on screen until he drags it by hand.
+  const [following, setFollowing] = useState(true);
+  const followingRef = useRef(true);
+  followingRef.current = following;
+  const [currentVisible, setCurrentVisible] = useState(true);
   const [startMs, setStartMs] = useState<number | null>(null);
 
   const playerRef = useRef<WatchPlayer | null>(null);
@@ -160,22 +176,41 @@ export function WatchPlayerPage() {
     track('watch.open', { status: video.status, offline: !navigator.onLine, lines: video.lines.length });
   }, [video]);
 
-  // ---- The player (only online; YouTube's embed is the only way the video plays).
-  const canPlay = isOnline && startMs !== null && !!id;
+  // ---- The player (only online; YouTube's embed is the only way the video plays). A failure takes the
+  // player away and says why in its place; "Try again" makes a new one (docs/WATCH.md).
+  const canPlay = isOnline && startMs !== null && !!id && !problem;
   useEffect(() => {
     if (!canPlay || !boxRef.current) return;
-    setPlayerError(null);
+    const madeAt = Date.now();
+    let ready = false;
+    const fail = (failure: WatchPlayerFailure) => {
+      const p = watchPlayerProblem(failure);
+      track('watch.player_error', { code: p.code, stage: p.stage });
+      setPlaying(false);
+      setProblem(p);
+    };
+    // No onReady within 10 s → "The video didn't load".
+    const watchdog = window.setTimeout(() => {
+      if (!ready) fail({ kind: 'timeout' });
+    }, WATCH_PLAYER_READY_TIMEOUT_MS);
     const player = createWatchPlayer(boxRef.current, id, startMs ?? 0, {
       onReady: (i) => {
+        ready = true;
+        window.clearTimeout(watchdog);
         setInfo(i);
         player.setRate(readWatchSpeed());
+        track('watch.player_ready', { ms: Date.now() - madeAt, frame_w: i.frameW ?? 0, frame_h: i.frameH ?? 0 });
       },
       onPlayingChange: setPlaying,
-      onError: setPlayerError,
+      onError: (failure) => {
+        window.clearTimeout(watchdog);
+        fail(failure);
+      },
     });
     playerRef.current = player;
     lastMsRef.current = startMs ?? 0;
     return () => {
+      window.clearTimeout(watchdog);
       const at = player.currentMs();
       if (at > 0) void rememberPosition(id, at, true, true);
       player.destroy();
@@ -183,7 +218,12 @@ export function WatchPlayerPage() {
     };
     // startMs is read once, when the player is made.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canPlay, id]);
+  }, [canPlay, id, playerKey]);
+
+  const retryPlayer = () => {
+    setProblem(null);
+    setPlayerKey((k) => k + 1);
+  };
 
   // ---- The clock: the line on screen, "Pause after each line", the resume point.
   useEffect(() => {
@@ -240,21 +280,44 @@ export function WatchPlayerPage() {
   const active = activeLineIndex(lines, ms, focus, playing && !held);
   const line = active >= 0 ? lines[active] : null;
 
-  // A new line on screen starts covered in listen-first mode.
-  useEffect(() => {
-    setReveal('listen');
-  }, [active]);
+  /** Is the line on screen's row inside the transcript's view? */
+  const rowVisible = useCallback(() => {
+    const list = listRef.current;
+    const el = lineRef.current;
+    if (!list || !el) return true;
+    const top = el.offsetTop;
+    return top >= list.scrollTop && top + el.offsetHeight <= list.scrollTop + list.clientHeight;
+  }, []);
 
-  // Keep the current transcript row in view — scrolling the list only, never the page (the video stays put).
+  // Keep the current transcript row in view while following — scrolling the list only, never the page
+  // (the video stays put). Not following: it follows again once the line reaches a row he can see.
   useEffect(() => {
     const list = listRef.current;
     const el = lineRef.current;
     if (!list || !el) return;
-    const top = el.offsetTop;
-    if (top < list.scrollTop || top + el.offsetHeight > list.scrollTop + list.clientHeight) {
-      list.scrollTo({ top: Math.max(0, top - list.clientHeight / 3), behavior: 'smooth' });
+    const visible = rowVisible();
+    setCurrentVisible(visible);
+    if (!following) {
+      if (watchFollowOnLineChange(false, visible)) setFollowing(true);
+      return;
     }
-  }, [active]);
+    if (!visible) list.scrollTo({ top: Math.max(0, el.offsetTop - list.clientHeight / 3), behavior: 'smooth' });
+  }, [active, following, rowVisible]);
+
+  /** A drag / wheel on the transcript by hand: stop following; in listen first, pause a playing video. */
+  const scrolledByHand = () => {
+    const p = playerRef.current;
+    const pause = watchScrollPauses(prefsRef.current.listen, !!p?.isPlaying());
+    if (pause) p?.pause();
+    if (followingRef.current || pause) track('watch.scroll', { paused: pause, listen_first: prefsRef.current.listen });
+    followingRef.current = false;
+    setFollowing(false);
+  };
+
+  const backToNow = () => {
+    followingRef.current = true;
+    setFollowing(true);
+  };
 
   const goLine = useCallback(
     (i: number, action: 'prev' | 'replay' | 'next' | 'tap') => {
@@ -262,6 +325,8 @@ export function WatchPlayerPage() {
       const ls = linesRef.current;
       if (i < 0 || i >= ls.length) return;
       track('watch.line', { action });
+      followingRef.current = true;
+      setFollowing(true);
       focusRef.current = i;
       setFocus(i);
       const at = lineSeekMs(ls, i);
@@ -285,6 +350,8 @@ export function WatchPlayerPage() {
     else {
       heldRef.current = false;
       setHeld(false);
+      followingRef.current = true;
+      setFollowing(true);
       p.play();
     }
   };
@@ -293,7 +360,10 @@ export function WatchPlayerPage() {
     writeWatchPref(k, on);
     setPrefs((old) => ({ ...old, [k]: on }));
     if (k === 'pause') track('watch.pause_mode', { on });
-    if (k === 'listen') track('watch.listen_first', { on });
+    if (k === 'listen') {
+      setRevealed({});
+      track('watch.listen_first', { on });
+    }
   };
 
   const changeSpeed = () => {
@@ -311,11 +381,18 @@ export function WatchPlayerPage() {
     explorer.open(item, { source: 'watch' });
   };
 
+  /** Listen first: one more step of line `i` (Chinese → pinyin → English → covered); it stays as he leaves it. */
+  const revealLine = (i: number, where: 'card' | 'row') => {
+    const l = lines[i];
+    if (!prefs.listen || !l) return;
+    const next = nextWatchReveal(watchLineReveal(true, revealed[i]), !!l.pinyin, !!l.english);
+    setRevealed((old) => ({ ...old, [i]: next }));
+    track('watch.reveal', { step: next, where });
+  };
+
   const tapCard = () => {
-    if (!prefs.listen || !line) return;
-    const next = nextWatchReveal(reveal, !!line.pinyin, !!line.english);
-    setReveal(next);
-    track('watch.reveal', { step: next });
+    if (!line) return;
+    revealLine(active, 'card');
   };
 
   const retry = async () => {
@@ -327,6 +404,7 @@ export function WatchPlayerPage() {
     }
   };
 
+  const reveal = watchLineReveal(prefs.listen, revealed[active]);
   const covered = prefs.listen && reveal === 'listen';
   const showHanzi = !prefs.listen || reveal !== 'listen';
   const showPinyin = prefs.listen ? reveal === 'pinyin' || reveal === 'english' : prefs.pinyin;
@@ -358,12 +436,26 @@ export function WatchPlayerPage() {
                 The video needs a connection — the transcript is below.
               </div>
             )}
+            {isOnline && problem && (
+              // In the player's place — the player is gone, never covered (YouTube's terms).
+              <div className="watch-video-msg watch-video-problem" role="alert" data-testid="watch-player-problem">
+                <strong>{problem.headline}</strong>
+                <small>{problem.detail}</small>
+                <div className="watch-video-problem-actions">
+                  {problem.retry && (
+                    <button type="button" className="btn btn-sm btn-secondary" onClick={retryPlayer}>
+                      Try again
+                    </button>
+                  )}
+                  {problem.openOnYouTube && (
+                    <a className="btn btn-sm btn-primary" href={youtubeWatchUrl(id)} target="_blank" rel="noopener noreferrer">
+                      Open on YouTube ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-          {playerError && (
-            <p className="watch-player-error" role="alert">
-              {playerError}
-            </p>
-          )}
         </div>
 
         <div className="watch-side">
@@ -411,7 +503,7 @@ export function WatchPlayerPage() {
               </>
             ) : (
               <div className="watch-card-empty">
-                {lines.length ? (isOnline ? 'Press ▶ — the first line is at ' + watchClock(lines[0].start_ms) : 'Tap a line, or ⏭, to read it here.') : working ? 'The first lines are on their way…' : loaded ? 'No transcript yet.' : ''}
+                {lines.length ? (isOnline && !problem ? 'Press ▶ — the first line is at ' + watchClock(lines[0].start_ms) : 'Tap a line, or ⏭, to read it here.') : working ? 'The first lines are on their way…' : loaded ? 'No transcript yet.' : ''}
               </div>
             )}
           </div>
@@ -453,39 +545,70 @@ export function WatchPlayerPage() {
             )}
           </div>
 
-          <ol className="watch-lines" data-testid="watch-lines" ref={listRef}>
-            {lines.map((l, i) => {
-              const hidden = prefs.listen && i >= active;
-              return (
-                <li
-                  key={l.i}
-                  ref={i === active ? lineRef : undefined}
-                  className={`watch-line${i === active ? ' current' : ''}${hidden ? ' hidden' : ''}`}
-                  onClick={() => goLine(i, 'tap')}
-                >
-                  <span className="watch-line-time">{watchClock(l.start_ms)}</span>
-                  <span className="watch-line-body">
-                    {hidden ? (
-                      <span className="watch-line-zh watch-line-dots" aria-label="Hidden until you listen">· · ·</span>
+          <div className="watch-lines-wrap">
+            <ol
+              className="watch-lines"
+              data-testid="watch-lines"
+              ref={listRef}
+              onWheel={scrolledByHand}
+              onTouchMove={scrolledByHand}
+              onScroll={() => setCurrentVisible(rowVisible())}
+            >
+              {lines.map((l, i) => {
+                // Listen first: a row shows only what he tapped open — a line that has played stays covered.
+                const r = watchLineReveal(prefs.listen, revealed[i]);
+                const hidden = r === 'listen';
+                const time = watchClock(l.start_ms);
+                return (
+                  <li
+                    key={l.i}
+                    ref={i === active ? lineRef : undefined}
+                    className={`watch-line${i === active ? ' current' : ''}${hidden ? ' hidden' : ''}${prefs.listen ? ' listen' : ''}`}
+                    onClick={prefs.listen ? undefined : () => goLine(i, 'tap')}
+                    data-testid={`watch-line-${i}`}
+                  >
+                    {prefs.listen ? (
+                      <button type="button" className="watch-line-time watch-line-seek" onClick={() => goLine(i, 'tap')} aria-label={`Play from ${time}`}>
+                        ▶ {time}
+                      </button>
                     ) : (
-                      <>
-                        <span className="watch-line-zh" lang="zh-CN">
-                          {l.zh}
-                        </span>
-                        {!prefs.listen && prefs.pinyin && l.pinyin && <span className="watch-line-py">{l.pinyin}</span>}
-                        {!prefs.listen && prefs.english && l.english && <span className="watch-line-en">{l.english}</span>}
-                      </>
+                      <span className="watch-line-time">{time}</span>
                     )}
-                  </span>
+                    <span
+                      className="watch-line-body"
+                      onClick={prefs.listen ? () => revealLine(i, 'row') : undefined}
+                      role={prefs.listen ? 'button' : undefined}
+                      aria-label={prefs.listen && hidden ? 'Hidden — tap to see the Chinese' : undefined}
+                    >
+                      {hidden ? (
+                        <span className="watch-line-zh">
+                          <span className="watch-line-dots">· · ·</span> <span className="watch-line-tap">tap to see</span>
+                        </span>
+                      ) : (
+                        <>
+                          <span className="watch-line-zh" lang="zh-CN">
+                            {l.zh}
+                          </span>
+                          {(prefs.listen ? r === 'pinyin' || r === 'english' : prefs.pinyin) && l.pinyin && <span className="watch-line-py">{l.pinyin}</span>}
+                          {(prefs.listen ? r === 'english' : prefs.english) && l.english && <span className="watch-line-en">{l.english}</span>}
+                        </>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+              {(video?.gaps ?? []).map((g) => (
+                <li key={`gap-${g.start_ms}`} className="watch-line watch-gap">
+                  No transcript for {watchClock(g.start_ms)}–{watchClock(g.end_ms)}
                 </li>
-              );
-            })}
-            {(video?.gaps ?? []).map((g) => (
-              <li key={`gap-${g.start_ms}`} className="watch-line watch-gap">
-                No transcript for {watchClock(g.start_ms)}–{watchClock(g.end_ms)}
-              </li>
-            ))}
-          </ol>
+              ))}
+            </ol>
+            {watchShowFollowChip(following, currentVisible, active >= 0) && (
+              <button type="button" className="watch-follow" onClick={backToNow} data-testid="watch-follow">
+                ↓ Back to now
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

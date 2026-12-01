@@ -40,6 +40,8 @@ import dev.jeromeswannack.chineselearning.lab.ui.nav.LabNav
 import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -109,6 +111,11 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
                 onReload = vm::reload,
                 onOpenOnYouTube = { openExternal(context, Watch.youtubeWatchUrl(id)) },
                 onRemove = { vm.remove { nav.back() } },
+                onRevealLine = vm::revealLine,
+                onTranscriptDrag = vm::transcriptDragged,
+                onFollow = vm::follow,
+                onRetryPlayer = vm::retryPlayer,
+                onVideoMode = vm::toggleVideoMode,
             ),
             video = { m ->
                 YouTubePlayerView(
@@ -118,6 +125,7 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
                     controller = controller,
                     listener = vm,
                     modifier = m,
+                    videoLayer = ui.videoLayer,
                 )
             },
         )
@@ -253,6 +261,7 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
             listenFirst = prefs.listenFirst,
             speed = prefs.speed,
             startMs = prefs.position(id)?.let { Watch.resumeAtMs(it, null) },
+            videoLayer = prefs.videoLayer,
         ),
     )
 
@@ -274,7 +283,22 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
 
     private enum class AddState { UNKNOWN, NEEDED, ADDING, DONE }
 
+    /** Counts YouTube's player up to onReady: no ready within 10 s → "The video didn't load". */
+    private var watchdog: Job? = null
+
     init {
+        armWatchdog()
+        // The player is rebuilt when the connection comes back (the offline box stood in for it).
+        viewModelScope.launch {
+            var was = app.online.value
+            app.online.collect { on ->
+                if (on && !was) {
+                    local.update { it.copy(ready = false, playerProblem = null) }
+                    armWatchdog()
+                }
+                was = on
+            }
+        }
         viewModelScope.launch {
             val known = app.safely("watch known words") {
                 withContext(Dispatchers.IO) {
@@ -356,17 +380,77 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
             } catch (e: Exception) {
                 addState = AddState.DONE // don't hammer the server; Retry on the screen tries again
                 local.update { it.copy(error = e.readable()) }
-                if (local.value.video == null) local.update { it.copy(playerError = e.readable()) }
             }
         }
     }
 
     // ---- the player's events (main thread)
 
-    override fun onReady() {
+    override fun onReady(diag: YouTubePlayerDiag) {
         readyAt = SystemClock.elapsedRealtime()
-        local.update { it.copy(ready = true, playerError = null) }
+        watchdog?.cancel()
+        local.update { it.copy(ready = true, playerProblem = null) }
+        app.analytics.track(
+            "watch.player_ready",
+            mapOf(
+                "ms" to diag.msToReady,
+                "frame_w" to diag.frameW,
+                "frame_h" to diag.frameH,
+                "hw" to diag.hardwareAccelerated,
+                "layer" to diag.layer,
+                "webview" to diag.webviewMajor,
+            ),
+        )
     }
+
+    private fun fail(failure: Watch.PlayerFailure) {
+        watchdog?.cancel()
+        val problem = Watch.playerProblem(failure)
+        if (local.value.playerProblem == problem) return
+        controller?.pause()
+        local.update { it.copy(playerProblem = problem, ready = false, playing = false) }
+        app.analytics.track("watch.player_error", mapOf("code" to problem.code, "stage" to problem.stage))
+    }
+
+    /** No onReady within Watch.PLAYER_READY_TIMEOUT_MS of the player being on screen (online, start known). */
+    private fun armWatchdog() {
+        watchdog?.cancel()
+        watchdog = viewModelScope.launch {
+            while (isActive) {
+                ui.first { it.online && it.startMs != null && it.playerProblem == null }
+                val started = SystemClock.elapsedRealtime()
+                while (isActive) {
+                    delay(500)
+                    val u = local.value
+                    if (u.ready || u.playerProblem != null) return@launch
+                    if (!app.online.value) break // the offline box replaced the player: count again once it's back
+                    if (Watch.playerTimedOut(started, SystemClock.elapsedRealtime(), u.ready)) {
+                        fail(Watch.PlayerFailure.Timeout)
+                        return@launch
+                    }
+                }
+            }
+        }
+    }
+
+    /** "Try again" on a failed player: a fresh WebView, a fresh 10 s. */
+    fun retryPlayer() {
+        local.update { it.copy(playerProblem = null, ready = false, playing = false, playerKey = it.playerKey + 1) }
+        lastTickMs = null
+        armWatchdog()
+        app.haptics.tick()
+    }
+
+    /** ⋮ → "Picture black? Switch video display": the WebView's hardware layer on / off (docs/WATCH.md). */
+    fun toggleVideoMode() {
+        val v = !local.value.videoLayer
+        prefs.videoLayer = v
+        local.update { it.copy(videoLayer = v) }
+        app.haptics.tick()
+        app.analytics.track("watch.video_mode", mapOf("mode" to if (v) "layer" else "direct"))
+    }
+
+    override fun onScriptError() = fail(Watch.PlayerFailure.Script)
 
     override fun onTick(positionMs: Long, durationMs: Long, state: Int, title: String) {
         val playing = state == 1
@@ -404,16 +488,7 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         if (!settling && playing) savePosition(now, force = false)
     }
 
-    override fun onError(code: Int) {
-        val text = when (code) {
-            101, 150 -> "This video can't be played outside YouTube (its owner turned embedding off)."
-            100 -> "This video isn't available (removed or private)."
-            2 -> "YouTube didn't recognise this video."
-            152, 153 -> "YouTube refused the embedded player (error $code)."
-            else -> "The YouTube player hit an error ($code)."
-        }
-        local.update { it.copy(playerError = text) }
-    }
+    override fun onError(code: Int) = fail(Watch.PlayerFailure.Error(code))
 
     // ---- position
 
@@ -449,7 +524,7 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         lastTickMs = seek
         controller?.seekTo(seek)
         controller?.play()
-        local.update { it.copy(focus = i, positionMs = seek) }
+        local.update { it.copy(focus = i, positionMs = seek, following = true) }
         app.haptics.tick()
         app.analytics.track("watch.line", mapOf("action" to action))
     }
@@ -467,9 +542,28 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
     fun tapLine(i: Int) = jump(i, "tap")
 
     fun toggle() {
-        if (local.value.playing) controller?.pause() else controller?.play()
+        if (local.value.playing) controller?.pause()
+        else {
+            controller?.play()
+            local.update { it.copy(following = true) }
+        }
         app.haptics.tick()
     }
+
+    /**
+     * He dragged the transcript by hand: it stops following the video, and in listen first a playing
+     * video pauses (Watch.scrollPauses) so he can look back and tap lines open.
+     */
+    fun transcriptDragged() {
+        val u = local.value
+        val pause = Watch.scrollPauses(u.listenFirst, u.playing)
+        if (pause) controller?.pause()
+        if (u.following || pause) app.analytics.track("watch.scroll", mapOf("paused" to pause, "listen_first" to u.listenFirst))
+        local.update { it.copy(following = false) }
+    }
+
+    /** "↓ Back to now" / the line on screen reached a row he can see. */
+    fun follow() = local.update { it.copy(following = true) }
 
     fun cycleSpeed() {
         val next = Watch.nextSpeed(local.value.speed)
@@ -503,19 +597,25 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
     fun toggleListenFirst() {
         val v = !local.value.listenFirst
         prefs.listenFirst = v
-        local.update { it.copy(listenFirst = v, reveal = Watch.Reveal.LISTEN, revealFor = -1) }
+        local.update { it.copy(listenFirst = v, revealed = emptyMap()) }
         app.haptics.tick()
         app.analytics.track("watch.listen_first", mapOf("on" to v))
     }
 
-    /** Listen first: each tap on the card uncovers one more step (Chinese → pinyin → English → covered). */
-    fun reveal() {
+    /** Listen first: each tap on the card uncovers one more step of the line on screen (Chinese → pinyin → English → covered). */
+    fun reveal() = revealAt(local.value.active, "card")
+
+    /** Listen first: a tap on a transcript row uncovers one more step of it; it stays as he left it. */
+    fun revealLine(i: Int) = revealAt(i, "row")
+
+    private fun revealAt(i: Int, where: String) {
         val u = local.value
-        val line = u.lines.getOrNull(u.active) ?: return
-        val next = Watch.nextReveal(u.cardReveal, hasPinyin = !line.pinyin.isNullOrBlank(), hasEnglish = !line.english.isNullOrBlank())
-        local.update { it.copy(reveal = next, revealFor = u.active) }
+        if (!u.listenFirst) return
+        val line = u.lines.getOrNull(i) ?: return
+        val next = Watch.nextReveal(u.lineReveal(i), hasPinyin = !line.pinyin.isNullOrBlank(), hasEnglish = !line.english.isNullOrBlank())
+        local.update { it.copy(revealed = it.revealed + (i to next)) }
         app.haptics.flip()
-        app.analytics.track("watch.reveal", mapOf("step" to next.wire))
+        app.analytics.track("watch.reveal", mapOf("step" to next.wire, "where" to where))
     }
 
     fun retry() {
