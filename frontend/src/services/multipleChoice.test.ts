@@ -13,6 +13,8 @@ import {
   MC_TIMEOUT_MS,
   MC_FALLBACK_MESSAGES,
 } from './multipleChoice';
+import { sanitizeProps } from '@shared/analytics/privacy';
+import { liveAsked, MC_ASK_AGAIN_MS } from './mcPrefetch';
 
 const CACHED = JSON.stringify([
   { correct: '点', options: ['点', '店', '典'] },
@@ -188,5 +190,27 @@ describe('parseMcOptions keeps characters only', () => {
     expect(rows[1].options).toEqual(['学', '刁', '习', '羽']);
     expect(rows.flatMap(r => r.options).some(o => /[a-z]/i.test(o))).toBe(false);
     expect(rows[2]).toEqual({ correct: '，', options: ['，'] });
+  });
+});
+
+describe('study.mc_fallback (the fallback is visible in analytics)', () => {
+  it('every fallback reason is reported with the card type — and nothing about the card', async () => {
+    const reasons = new Set<string>();
+    reasons.add((await loadMultipleChoice({ cachedOptions: null, online: false, generate: async () => CACHED })).status === 'fallback' ? 'offline' : '');
+    for (const generate of [async () => null, async () => { throw new Error('503'); }]) {
+      const r = await loadMultipleChoice({ cachedOptions: null, online: true, generate });
+      if (r.status === 'fallback') reasons.add(r.reason);
+    }
+    const slow = await loadMultipleChoice({ cachedOptions: null, online: true, generate: () => new Promise(() => {}), timeoutMs: 5 });
+    if (slow.status === 'fallback') reasons.add(slow.reason);
+    expect([...reasons].sort()).toEqual(['empty', 'error', 'offline', 'timeout']);
+    for (const reason of reasons) {
+      expect(sanitizeProps('study.mc_fallback', { reason, card_type: 'audio_to_hanzi', hanzi: '你好' })).toEqual({ reason, card_type: 'audio_to_hanzi' });
+    }
+  });
+
+  it('a note asked for ahead is not asked again for a day', () => {
+    const now = 10 * MC_ASK_AGAIN_MS;
+    expect(liveAsked({ a: now - 1000, b: now - MC_ASK_AGAIN_MS, c: 'x' as unknown as number }, now)).toEqual({ a: now - 1000 });
   });
 });

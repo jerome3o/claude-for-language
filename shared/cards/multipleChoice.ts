@@ -88,3 +88,43 @@ export function nextUnansweredRow(rows: McRow[], selections: (string | null)[], 
   }
   return null;
 }
+
+// ---------- options made ahead of study ----------
+
+/** Notes per `POST /api/notes/multiple-choice/prefetch` (the worker refuses more). */
+export const MC_PREFETCH_MAX = 20;
+
+/** The card types that may show multiple choice (the typing cards). */
+export const MC_CARD_TYPES: readonly string[] = ['audio_to_hanzi', 'meaning_to_hanzi'];
+
+/** One card of the upcoming study queue, as the prefetch sees it. */
+export interface McPrefetchCard {
+  noteId: string;
+  cardType: string;
+  /** A NEW card (never reviewed) — the ones whose notes most often have no options yet. */
+  isNew: boolean;
+  /** The note already has usable options on the device. */
+  hasOptions: boolean;
+}
+
+/**
+ * Which notes the sync asks the server to make options for (Lab core McOptions.prefetchNoteIds,
+ * parity-tested): the queue's typing cards (in study order) whose note has no options and was not asked
+ * for recently (`skip`) — NEW cards first (the cards most likely to have none), then the rest — each note
+ * once, at most `max`.
+ */
+export function mcPrefetchNoteIds(cards: McPrefetchCard[], skip: Iterable<string> = [], max: number = MC_PREFETCH_MAX): string[] {
+  const skipped = new Set(skip);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const wanted = (c: McPrefetchCard) => MC_CARD_TYPES.includes(c.cardType) && !c.hasOptions && !skipped.has(c.noteId);
+  for (const pass of [true, false]) {
+    for (const c of cards) {
+      if (out.length >= max) return out;
+      if (c.isNew !== pass || seen.has(c.noteId) || !wanted(c)) continue;
+      seen.add(c.noteId);
+      out.push(c.noteId);
+    }
+  }
+  return out;
+}

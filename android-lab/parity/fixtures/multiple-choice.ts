@@ -12,6 +12,8 @@ import {
   mcChoiceRowCount,
   isMcCompact,
   nextUnansweredRow,
+  mcPrefetchNoteIds,
+  type McPrefetchCard,
   type McRow,
 } from '../../../shared/cards/multipleChoice';
 
@@ -67,4 +69,20 @@ for (let g = 0; g < 120; g++) {
   });
 }
 
-writeFileSync(join(OUT, 'multiple-choice.json'), JSON.stringify({ hanzi, sanitized, grids }, null, 1));
+// mcPrefetchNoteIds: which notes the sync asks the server to make options for.
+const cardTypes = ['audio_to_hanzi', 'meaning_to_hanzi', 'hanzi_to_meaning', 'other'];
+const prefetch: unknown[] = [];
+for (let p = 0; p < 150; p++) {
+  const n = Math.floor(r() * 40);
+  const cards: McPrefetchCard[] = Array.from({ length: n }, () => ({
+    noteId: `n${Math.floor(r() * 25)}`,
+    cardType: pick(cardTypes),
+    isNew: r() < 0.5,
+    hasOptions: r() < 0.3,
+  }));
+  const skip = Array.from({ length: Math.floor(r() * 5) }, () => `n${Math.floor(r() * 25)}`);
+  const max = r() < 0.3 ? Math.floor(r() * 8) : 20;
+  prefetch.push({ cards, skip, max, result: mcPrefetchNoteIds(cards, skip, max) });
+}
+
+writeFileSync(join(OUT, 'multiple-choice.json'), JSON.stringify({ hanzi, sanitized, grids, prefetch }, null, 1));

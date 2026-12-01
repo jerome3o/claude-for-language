@@ -57,6 +57,20 @@ class McOptionsParityTest {
     }
 
     @Test
+    fun prefetchSelectionMatchesTypeScript() {
+        val cases = fixture["prefetch"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size > 100)
+        for ((i, c) in cases.withIndex()) {
+            val cards = c["cards"]!!.jsonArray.map { it.jsonObject }.map { o ->
+                McOptions.PrefetchCard(o["noteId"]!!.str!!, o["cardType"]!!.str!!, o["isNew"]!!.jsonPrimitive.boolean, o["hasOptions"]!!.jsonPrimitive.boolean)
+            }
+            val skip = c["skip"]!!.jsonArray.map { it.str!! }
+            val max = c["max"]!!.jsonPrimitive.int
+            assertEquals(c["result"]!!.jsonArray.map { it.str!! }, McOptions.prefetchNoteIds(cards, skip, max), "prefetch case $i")
+        }
+    }
+
+    @Test
     fun pinyinSyllableIsNeverAnOption() {
         val row = McOptions.sanitize(McOptions.Row("习", listOf("学", "刁", "习", "xi", "羽")))
         assertEquals(listOf("学", "刁", "习", "羽"), row.options)

@@ -45,6 +45,11 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/claude\/threads(\/|$)/,
   /^\/api\/transcribe(\/|$)/,
   /^\/api\/notes\/[^/]+\/ask$/,
+  // Multiple-choice options (services/multiple-choice.ts): one small model call per note — on a card, or
+  // ahead of study from the sync (≤ 20 notes a call, one call per sync). `ai`, not `jobs`: the sync's
+  // calls must never use up the 30-an-hour job budget of audio lessons / readers.
+  /^\/api\/notes\/[^/]+\/generate-multiple-choice$/,
+  /^\/api\/notes\/multiple-choice\/prefetch$/,
   /^\/api\/lessons\/answer-check(\/|$)/,
   /^\/api\/lessons\/choice-correction$/,
   /^\/api\/lessons\/sentence-feedback$/,

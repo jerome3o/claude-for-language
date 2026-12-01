@@ -4085,6 +4085,21 @@ that times out after 8 seconds (`services/multipleChoice.ts`). On timeout, error
 the card falls back to typing with a one-line note. The mode is per card — it never sticks to
 the next one — and nothing is pre-loaded while offline.
 
+**Made ahead, never lost** (Dec 2026: every new card's options failed for a day — the route called the retired
+a model by a dated id that had just been retired, the API answered 404, the card said "Couldn't build options"). The worker's
+`services/multiple-choice.ts` makes the options with ONE `structuredCall` on the small model (`HAIKU_MODEL`, forced
+tool, thinking off; Sonnet on the last attempt; `validate` wants one row per Han character, each with ≥ 2 real
+character distractors — punctuation, Latin letters and digits pass through as given rows). `POST
+/api/notes/:id/generate-multiple-choice` keeps the generation alive with `waitUntil`, so a device that gave up after
+its 8 s finds the options stored next time; the options are written without touching the note's `updated_at`.
+**Prefetch**: every sync (≤ every 15 min) sends today's queue's typing cards whose notes have no options — NEW cards
+first, ≤ 20, a note not asked again for a day (`mcPrefetchNoteIds` in `shared/cards/multipleChoice.ts`, Lab
+`McOptions.prefetchNoteIds`, parity-tested) — to `POST /api/notes/multiple-choice/prefetch`, which generates them on
+card-check-queue (`{ kind: 'multiple_choice' }`; a no-op in E2E_TEST_MODE), and reads the made ones back on the next
+sync (web `services/mcPrefetch.ts` → IndexedDB; Lab `data/study/McPrefetch.kt` → the `study/mc` cache). On the card both
+apps read the server's options (`GET /api/notes/:id`) before generating. Every fallback is reported:
+`study.mc_fallback { reason: timeout | error | empty | offline, card_type }`.
+
 **One tap, partial answers allowed.** The grid's button flips the card straight to the answer
 side — there is no separate check / continue step — and it never waits for every row. With
 nothing picked it reads **Show answer** (give up and move on: the review has no `user_answer`,

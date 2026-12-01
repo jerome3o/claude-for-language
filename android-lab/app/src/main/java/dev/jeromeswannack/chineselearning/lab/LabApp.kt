@@ -93,6 +93,7 @@ class LabApp : Application(), androidx.work.Configuration.Provider {
             online.value && !dev.jeromeswannack.chineselearning.lab.data.settings.SettingsStore.forcedOffline(this)
         })
         dev.jeromeswannack.chineselearning.lab.data.audio.NoteAudioFixer.current = noteAudio
+        dev.jeromeswannack.chineselearning.lab.data.study.McPrefetch.prefs = prefs
         analytics = dev.jeromeswannack.chineselearning.lab.data.analytics.AnalyticsSetup.create(this)
         repo.session.track = { event, props -> analytics.track(event, props) } // auth.signed_out_detected (data/auth/SessionHealth.kt)
         FeatureSyncs.registerAll(repo.platform)

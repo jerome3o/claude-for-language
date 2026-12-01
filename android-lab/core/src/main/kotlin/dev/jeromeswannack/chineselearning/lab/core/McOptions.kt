@@ -69,4 +69,35 @@ object McOptions {
         }
         return null
     }
+
+    // ---------- options made ahead of study ----------
+
+    /** Port of MC_PREFETCH_MAX: notes per POST /api/notes/multiple-choice/prefetch. */
+    const val PREFETCH_MAX = 20
+
+    /** Port of MC_CARD_TYPES: the typing cards that may show multiple choice. */
+    val CARD_TYPES: List<String> = listOf("audio_to_hanzi", "meaning_to_hanzi")
+
+    /** Port of McPrefetchCard: one card of the upcoming queue. */
+    data class PrefetchCard(val noteId: String, val cardType: String, val isNew: Boolean, val hasOptions: Boolean)
+
+    /**
+     * Port of mcPrefetchNoteIds: the queue's typing cards (in study order) whose note has no options and
+     * was not asked for recently ([skip]) — NEW cards first, then the rest — each note once, at most [max].
+     */
+    fun prefetchNoteIds(cards: List<PrefetchCard>, skip: Collection<String> = emptyList(), max: Int = PREFETCH_MAX): List<String> {
+        val skipped = skip.toHashSet()
+        val out = ArrayList<String>()
+        val seen = HashSet<String>()
+        for (pass in listOf(true, false)) {
+            for (c in cards) {
+                if (out.size >= max) return out
+                if (c.isNew != pass || c.noteId in seen) continue
+                if (c.cardType !in CARD_TYPES || c.hasOptions || c.noteId in skipped) continue
+                seen += c.noteId
+                out += c.noteId
+            }
+        }
+        return out
+    }
 }
