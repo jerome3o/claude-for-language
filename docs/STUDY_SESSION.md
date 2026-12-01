@@ -2214,7 +2214,45 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
   (`POST /api/lessons/answer-check`, `exercise_type: translate`, `input: spoken`, cached; its verdict
   shows compactly — chip, headline, what was said, the fix — and correct / acceptable count as
   right). Offline / no check: "You said" vs the sentence (the hanzi diff) and "Check online for other
-  ways to say it". After the take the row reveals its Chinese to compare.
+  ways to say it". After the take the row reveals its Chinese to compare. On the card's rows (not the
+  Sentence round) the instant read comes first — below.
+- **Instant read first** (Dec 2026; rules `sentenceRowStep` / `sentenceRowView` / `sentenceRowLine` in
+  `shared/study/sentencePractise.ts`, Lab `SentencePractise.rowStep` …, parity-tested). Jerome, on an
+  English-first row "Today I'm treating everyone to a meal", said 今天我请客 and the result ("✓ Also right ·
+  Worded differently", 吃饭 greyed) only came after Claude's check: "we're not using Jev on this check … it
+  felt slow anyway … and looking for naturalness". Now a translate take that isn't the sentence asks BOTH
+  at the same moment: Jev's instant read (`POST /api/instant-feedback`, surface `translate` — the row's
+  English as `prompt_en`, the sentence as the model answer, the card's word as the focus; docs/INSTANT_FEEDBACK.md)
+  and Claude's answer check, sent with **`skip_if_quiet: true`** (with `instant: true`). Whichever is final
+  first decides, and never flips:
+  - **a quiet read** (nothing wrong — `isQuietInstant`) → **✓ Natural · Worded differently** at once (~0.1–0.5 s),
+    his take against the sentence with what he left out greyed (吃饭), the row RIGHT (it counts for the gate).
+    Claude's verdict, if one comes, is ignored. The server skips Claude itself when ITS read of the same answer
+    is quiet (the reply `{ check: null, skipped: 'quiet', instant }`, `server.answer_check_skipped`), so a quiet
+    take costs one Jev read (~$0.0001) and no Claude call. **Explain more ›** asks Claude on demand: the check on
+    hand (one that went to Claude anyway), the one still on its way, else `checkLessonAnswer` now (cached on the
+    device and for everyone) — its why + tips in place;
+  - **anything else** → the instant line at once under "You said": **≈ Could be better** (yellow) or **✗ Meaning
+    off / Hard to follow** (red), plus the issue pills — the rubric's own flags (`issuePills` with no issue-type
+    answers: the Coach's issue questions were tuned on his own sentences with no model answer, and "Something
+    missing?" would fire on a shorter natural translation) — and "Checking your translation…". Claude's verdict
+    REPLACES the line when it lands (the Coach's hand-over: never an instant chip beside Claude's grade; the kept
+    pills only when Claude reviewed them). Yellow / red never count for the gate until Claude says correct /
+    acceptable;
+  - **Claude first** (a device-cached check) decides as before; a later quiet read doesn't turn it green;
+  - **no Claude** (offline, a failure): once the read is in (or failed) the device's judgement stands, the
+    instant line if there is one, and "Checking needs a connection" offline ("Couldn't check it right now"
+    online). Offline the 🎤 is off anyway; the device-only match (the sentence / a homophone) needs no network.
+  - **Cancel or ignore**: nothing is aborted. The server's skip is the cost saver (deterministic, no race); a
+    check that did reach Claude is already being paid for (input tokens), so cancelling it would save little and
+    lose the result "Explain more ›" reuses and the cache everyone shares. A late reply for another showing / a
+    newer take is dropped by the same take-identity check as before.
+  - Analytics: `feedback.instant_shown { …, where: sentence_row }`, `study.sentence_practise { via: instant |
+    claude | offline }`, `study.answer_why_more { surface: sentence_row_instant }`. Web `SentenceRowOutcome` in
+    `components/study/SentencePractise.tsx` (`useSentencePractise({ instantFirst })`, `checkSentenceRowAnswer`
+    in `services/answerCheck.ts`); Lab `SentenceRowOutcome` in `ui/study/SentencePractiseUi.kt`
+    (`SentenceMicButton(instantFirst = true)`, `Api.checkSentenceRowAnswer`). E2E
+    `e2e/tests/sentence-row-instant.spec.ts`; screenshots `docs/pr-screenshots/sentence-row-instant/`.
 - ONE microphone per list. **Stopping is intentional** (Jerome, Nov 2026: "when I tap anywhere on the screen
   it finishes the audio recording, which is bad — e.g. I scroll down because something popped up"): a tap or a
   scroll elsewhere NEVER stops the take — only the 🎤 again (it toggles off), Enter, or ONE big red
@@ -2234,7 +2272,7 @@ Rules: `shared/study/sentencePractise.ts` (Lab `core/…/SentencePractise.kt`, p
   `sentence_practise`) in `components/SentenceSet.tsx` (`practise`); Lab: `ui/study/SentencePractiseUi.kt`
   (`rememberSentencePractise`, `SentenceMicButton`, `SentencePractiseOutcome`) in `SentenceRowView`.
   Analytics `study.sentence_practise { mode: read | translate, result: right | close | wrong | failed |
-  empty, via: local | claude | offline }`. Tests: `SentenceSet.practise.test.tsx`, Lab
+  empty, via: local | claude | offline | instant }`. Tests: `SentenceSet.practise.test.tsx`, Lab
   `SentencePractiseUiTest`.
 
 ### Hard mode (question → check → Sentence round → answer)
@@ -3137,8 +3175,9 @@ Good / Easy stay greyed whatever (`goodEasyGate`). With Hard mode on for the car
 twice"; never locked — "Tap again to rate Good anyway", then a second tap rates, Hard suggested) until two example
 sentences were said right with the rows' 🎤 on this showing of the card (the listening card: as many as its round has,
 at most two) — read or
-translate mode both count; "right" = the device's exact / homophone match or Claude's correct /
-acceptable; close / wrong don't count; each sentence counts once. **Again** and **Hard** are always
+translate mode both count; "right" = the device's exact / homophone match, an instant green "✓ Natural" on a card's
+row (a quiet Jev read — "Instant read first" above), or Claude's correct / acceptable; close / wrong don't count, nor
+does a yellow / red instant line until Claude says right (`sentenceRowCountsForGate`); each sentence counts once. **Again** and **Hard** are always
 there. **No bar above the ratings** (Jerome, Nov 2026: "I don't think we need that extra bar above the ratings at
 all" — the "✓ 2/2 right — Good and Easy unlocked" banner, "🎤 Try the sentences first · 1/2 right" and "👁 You looked at
 the answer" are gone): the greyed Good / Easy ("tap twice"), the ringed Hard and, once tapped, "tap again" say it on the

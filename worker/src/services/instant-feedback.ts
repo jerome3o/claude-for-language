@@ -23,9 +23,10 @@ import { restoreSpokenWords, transcriptPinyinLine, wordWithPinyin } from './tran
 
 /**
  * Bump when the questions / the state change: older cached reads are then asked again. v2 = the per-word target
- * questions; v3 = transcription slips (the target word put back, the transcript's pinyin, the slip question).
+ * questions; v3 = transcription slips (the target word put back, the transcript's pinyin, the slip question); v4 = the
+ * translate context judges naturalness for the English (a card's sentence rows, docs/STUDY_SESSION.md "Instant read first").
  */
-export const INSTANT_FEEDBACK_VERSION = 3;
+export const INSTANT_FEEDBACK_VERSION = 4;
 
 export const INSTANT_LIMITS = { answer: 300, word: 40, words: 6, task: 300, prompt: 500, model: 300, focus: 120, hints: 8 } as const;
 

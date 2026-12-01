@@ -204,6 +204,71 @@ class SentencePractiseUiTest : LabScreenshotTest() {
         }
     }
 
+    // ---- instant read first (docs/STUDY_SESSION.md "Instant read first")
+
+    private fun read(meaning: String = "yes", understandable: Int = 4, natural: Int = 4, errors: String = "none", pBetter: Double = 0.05) =
+        dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.route(
+            dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.Signals(meaning, 0.9, understandable, natural, errors, pBetter),
+        )
+
+    private fun rowTake(said: String, target: String, vararg events: SentencePractise.RowEvent, claude: SentenceClaude = SentenceClaude.Checking): SentenceRowTake {
+        val check = events.fold(SentencePractise.rowStart()) { c, e -> SentencePractise.rowStep(c, e) }
+        val t = SentencePractise.take(SentencePractise.TRANSLATE, said, target)
+        return SentenceRowTake(SentencePractise.TRANSLATE, t, claude, check, SentencePractise.checkInput(target, null, "x", said, "银行"))
+    }
+
+    private fun instantRows(takes: Map<String, SentenceRowTake>) {
+        val state = SentenceRowsState().apply { steps.putAll(takes.keys.associateWith { 1 }); takes.keys.forEach { english[it] = true } }
+        val practise = previewSentencePractise(takes = takes)
+        compose.setContent {
+            LabTheme {
+                Column(Modifier.padding(16.dp)) {
+                    for (row in sentenceRows(note, set)) SentenceRowView(row, state, true, null, SentenceActions(), onPlay = { _, _ -> }, onAdd = {}, practise = practise)
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+    }
+
+    @Test fun instantFirstStates() {
+        instantRows(mapOf(
+            // Quiet: green at once (decided), Claude still on its way.
+            clueKey to rowTake("我去银行", note.sentenceClue!!, SentencePractise.RowEvent("instant", read())),
+            // Yellow while Claude checks.
+            "s1" to rowTake("银行在哪里吗吗", "银行在哪儿？", SentencePractise.RowEvent("instant", read(natural = 2, pBetter = 0.85))),
+            // Red, then Claude's verdict replaced it.
+            "s2" to rowTake(
+                "银行乱开门", "这家银行几点开门？",
+                SentencePractise.RowEvent("instant", read(meaning = "partly", understandable = 1, natural = 1, errors = "serious", pBetter = 0.97)),
+                SentencePractise.RowEvent("claude", verdict = "wrong"),
+                claude = SentenceClaude.Done(AnswerCheck("wrong", "Not quite — it asks when the bank opens.", suggested = "missed_it")),
+            ),
+        ))
+        compose.onNodeWithTag(SentenceRowTags.NATURAL, useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("${SentenceRowTags.INSTANT}-close", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("${SentenceRowTags.ISSUE}-more_natural", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag(SentencePractiseTags.CHECKING, useUnmergedTree = true).assertExists()
+        // Claude decided the red row: its verdict, and no instant chip beside it.
+        compose.onNodeWithTag(SentencePractiseTags.VERDICT, useUnmergedTree = true).assertExists()
+        assertEquals(0, compose.onAllNodesWithTag("${SentenceRowTags.INSTANT}-wrong", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithTag("${SentencePractiseTags.RESULT}-right", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithTag("${SentencePractiseTags.RESULT}-checking", useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    @Test fun shotInstantFirst() = shoot("sentence-practise-07-instant-first") {
+        val state = SentenceRowsState().apply { listOf(clueKey, "s1", "s2").forEach { steps[it] = 1; english[it] = true } }
+        val practise = previewSentencePractise(
+            takes = mapOf(
+                clueKey to rowTake("我去银行", note.sentenceClue!!, SentencePractise.RowEvent("instant", read())),
+                "s1" to rowTake("银行在哪里吗吗", "银行在哪儿？", SentencePractise.RowEvent("instant", read(natural = 2, pBetter = 0.85))),
+                "s2" to rowTake("银行乱开门", "这家银行几点开门？", SentencePractise.RowEvent("instant", read(meaning = "partly", understandable = 1, natural = 1, errors = "serious", pBetter = 0.97))),
+            ),
+        )
+        Column(Modifier.padding(16.dp)) {
+            for (row in sentenceRows(note, set)) SentenceRowView(row, state, true, null, SentenceActions(), onPlay = { _, _ -> }, onAdd = {}, practise = practise)
+        }
+    }
+
     @Test fun shotSetting() = shoot("sentence-practise-06-setting") {
         Column(Modifier.padding(16.dp)) {
             SpokenAnswerSection(false, wordTagsOn = true, picturesOn = true, newCharShimmerOn = true, hardMode = "red") {}

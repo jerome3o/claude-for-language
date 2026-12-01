@@ -25,6 +25,8 @@ import { practiseSentence, type PractisedSentence } from '../coach/practise';
 import type { SpokenResultState } from '../cards/spoken-result';
 import { hasHan, type AnswerCheckInput, type AnswerCheckVerdict } from '../lesson/answerCheck';
 import { scrubSpokenTranscript } from '../cards/answer';
+import { INSTANT_CHIP_LABEL, isQuietInstant, SENTENCE_WRONG_FLAGS, type InstantResult } from '../instant-feedback/instant';
+import { issuePills, MEANING_OFF_LABEL, type IssuePill } from '../instant-feedback/issues';
 
 export type SentencePractiseMode = 'read' | 'translate';
 
@@ -97,10 +99,16 @@ export function sentenceTake(mode: SentencePractiseMode, transcript: string, han
   return { practised, askClaude };
 }
 
-/** Claude's check of a translate take (the lesson "Say it in Chinese" check, spoken). */
+/**
+ * Claude's check of a translate take (the lesson "Say it in Chinese" check, spoken) — and, the same input, Jev's
+ * instant read of it (`instantRequestOfAnswer`: surface translate). `word` = the card's word (the focus: the tips stay on
+ * it, and the server puts it back when the recogniser wrote a same-sounding character — docs/INSTANT_FEEDBACK.md
+ * "Transcription slips").
+ */
 export function sentenceAnswerCheckInput(
   row: { hanzi: string; pinyin?: string | null; translation?: string | null },
   said: string,
+  word?: string | null,
 ): AnswerCheckInput {
   const input: AnswerCheckInput = {
     prompt_en: (row.translation ?? '').trim(),
@@ -111,6 +119,8 @@ export function sentenceAnswerCheckInput(
   };
   const pinyin = (row.pinyin ?? '').trim();
   if (pinyin) input.model_pinyin = pinyin;
+  const focus = (word ?? '').trim();
+  if (focus) input.focus = focus;
   return input;
 }
 
@@ -143,6 +153,191 @@ export function sentencePractiseVia(take: SentenceTake, claudeAnswered: boolean)
 /** Show "Check online for other ways to say it" (a translate take Claude never judged). */
 export function showCheckOnline(take: SentenceTake, claudeAnswered: boolean, checking: boolean): boolean {
   return take.askClaude && !claudeAnswered && !checking;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Instant read first (docs/STUDY_SESSION.md "Practise a sentence aloud" → "Instant read first")
+// ---------------------------------------------------------------------------------------------
+//
+// Jerome (Dec 2026), English-first row "Today I'm treating everyone to a meal", said 今天我请客: the result only came
+// after Claude's check — "we're not using Jev on this check … it felt slow anyway … and looking for naturalness". So a
+// sentence row's translate take that isn't the sentence fires BOTH at once: Jev's instant read (surface `translate`,
+// ~0.1–0.5 s) and Claude's answer check (asked to skip itself when the server's own read is quiet — `skip_if_quiet`).
+//
+// - A quiet read (nothing wrong — `isQuietInstant`) decides: green "✓ Natural" at once, the row counts as right for the
+//   gate, and Claude's verdict is DROPPED when it lands (kept only for "Explain more ›").
+// - Anything else: the instant line at once — "≈ Could be better" (yellow) or "✗ Meaning off / Hard to follow" (red) with
+//   the issue pills — and Claude's verdict REPLACES it when it lands (the Coach's hand-over: never an instant chip
+//   beside Claude's grade). Yellow / red never count for the gate until Claude says right.
+// - Whichever is final first wins and never flips: a Claude verdict that lands before any quiet read (a cached check)
+//   decides as before; a later quiet read doesn't turn it green.
+// - Claude unavailable (offline, a failure): the device's judgement, the instant line if there is one, and "Checking
+//   needs a connection" offline.
+//
+// The Sentence round keeps Claude as the judge (its exercises are Hard mode's) — only the rows use this.
+
+/** Jev's read of the take: on its way, in, or none to be had (offline, a failure, no key). */
+export type SentenceRowInstant = { status: 'waiting' } | { status: 'done'; result: InstantResult } | { status: 'none' };
+/**
+ * Claude's check of the take: running, its verdict, `quiet` = the server skipped Claude because ITS read (carried here,
+ * the read Claude would have been told) found nothing wrong, or none to be had.
+ */
+export type SentenceRowClaude =
+  | { status: 'checking' }
+  | { status: 'done'; verdict: AnswerCheckVerdict }
+  | { status: 'quiet'; instant: InstantResult }
+  | { status: 'unavailable' };
+/** Who decided the row's result — set once, never changed. */
+export type SentenceRowDecider = 'instant' | 'claude' | 'device';
+
+export interface SentenceRowCheck {
+  instant: SentenceRowInstant;
+  claude: SentenceRowClaude;
+  decided: SentenceRowDecider | null;
+}
+
+export type SentenceRowEvent =
+  | { kind: 'instant'; result: InstantResult | null }
+  | { kind: 'claude'; verdict: AnswerCheckVerdict }
+  | { kind: 'claude_quiet'; instant: InstantResult }
+  | { kind: 'claude_unavailable' };
+
+/** Both asked at the same moment: nothing in yet. */
+export function sentenceRowStart(): SentenceRowCheck {
+  return { instant: { status: 'waiting' }, claude: { status: 'checking' }, decided: null };
+}
+
+function decideRow(instant: SentenceRowInstant, claude: SentenceRowClaude): SentenceRowDecider | null {
+  if (instant.status === 'done' && isQuietInstant(instant.result)) return 'instant';
+  if (claude.status === 'done') return 'claude';
+  if (claude.status === 'unavailable' && instant.status !== 'waiting') return 'device';
+  return null;
+}
+
+/**
+ * One reply in (pure; both apps keep the state and call this — order-independent: whichever is final first wins).
+ * A second reply of the same kind is ignored. `claude_quiet`: the server's read stands in for the device's (they are the
+ * same request; the server's is what decided to skip Claude), so a quiet server read turns the row green even when the
+ * device's own read came back unsure.
+ */
+export function sentenceRowStep(check: SentenceRowCheck, event: SentenceRowEvent): SentenceRowCheck {
+  let { instant, claude } = check;
+  if (event.kind === 'instant') {
+    if (instant.status === 'waiting') instant = event.result ? { status: 'done', result: event.result } : { status: 'none' };
+  } else if (claude.status === 'checking') {
+    if (event.kind === 'claude') claude = { status: 'done', verdict: event.verdict };
+    else if (event.kind === 'claude_quiet') {
+      claude = { status: 'quiet', instant: event.instant };
+      if (!check.decided) instant = { status: 'done', result: event.instant };
+    } else claude = { status: 'unavailable' };
+  }
+  return { instant, claude, decided: check.decided ?? decideRow(instant, claude) };
+}
+
+/** The take's result once decided (null = still waiting): instant = right; Claude's verdict; else the device's. */
+export function sentenceRowResult(practised: PractisedSentence, check: SentenceRowCheck): SentencePractiseResult | null {
+  if (!check.decided) return null;
+  if (check.decided === 'instant') return 'right';
+  return sentencePractiseResult(practised, check.decided === 'claude' && check.claude.status === 'done' ? check.claude.verdict : null);
+}
+
+/**
+ * Does this take count toward "Get two sentences right before Good / Easy"? Only a DECIDED right: an instant green
+ * (a quiet read) counts at once; a yellow / red instant line never does by itself — only Claude's correct / acceptable
+ * after it (or a device match, which never reaches here).
+ */
+export function sentenceRowCountsForGate(practised: PractisedSentence, check: SentenceRowCheck): boolean {
+  return sentenceRowResult(practised, check) === 'right';
+}
+
+/** `study.sentence_practise { via }` for a decided row: instant (Jev's quiet read) | claude | offline (the device's). */
+export function sentenceRowVia(check: SentenceRowCheck): 'instant' | 'claude' | 'offline' {
+  return check.decided === 'instant' ? 'instant' : check.decided === 'claude' ? 'claude' : 'offline';
+}
+
+/**
+ * What became of Claude's verdict: `shown` (it decided), `ignored` (it landed after a quiet read had decided — dropped,
+ * kept for "Explain more ›"), `pending` (still on its way), `none` (skipped as quiet, or unavailable).
+ */
+export function sentenceRowClaudeUse(check: SentenceRowCheck): 'shown' | 'ignored' | 'pending' | 'none' {
+  if (check.claude.status === 'checking') return 'pending';
+  if (check.claude.status !== 'done') return 'none';
+  return check.decided === 'claude' ? 'shown' : 'ignored';
+}
+
+export type SentenceRowTone = 'right' | 'close' | 'wrong';
+
+/** The instant line's words: ✓ Natural · ≈ Could be better · ✗ Meaning off / Hard to follow. */
+export const SENTENCE_ROW_NATURAL = 'Natural';
+export const SENTENCE_ROW_BETTER = 'Could be better';
+export const SENTENCE_ROW_ICON: Record<SentenceRowTone, string> = { right: '✓', close: '≈', wrong: '✗' };
+/** No check could be had: offline, or the check failed. */
+export const SENTENCE_ROW_NEEDS_CONNECTION = 'Checking needs a connection';
+export const SENTENCE_ROW_CHECK_FAILED = 'Couldn’t check it right now';
+/**
+ * "Explain more ›" under a green "✓ Natural": Claude on demand — the check already on hand (a check that went to Claude
+ * anyway and was ignored), else one asked now (cached for everyone). While it comes / when it can't.
+ */
+export const SENTENCE_ROW_EXPLAINING = 'Asking Claude…';
+export const SENTENCE_ROW_EXPLAIN_OFFLINE = 'Explaining needs a connection';
+export const SENTENCE_ROW_EXPLAIN_FAILED = 'Claude couldn’t explain this one';
+
+export interface SentenceRowLine {
+  tone: SentenceRowTone;
+  /** The main pill, without its icon. */
+  label: string;
+  /**
+   * The issue pills (shared/instant-feedback/issues.ts `issuePills`, meaning given — he was given the English): the
+   * rubric's own flags only. The Coach's issue-type questions are NOT asked on a translate: they were tuned on sentences
+   * of his own with no model answer, and "Something missing?" would fire on a shorter natural translation (今天我请客 for
+   * "…treating everyone to a meal") — exactly what this row must not mark down.
+   */
+  pills: IssuePill[];
+}
+
+/**
+ * The instant line for a read (null = none): quiet → ✓ Natural (no pills); a flag that makes it unclear (meaning off,
+ * hard to follow) → red with that flag as the label; anything else → ≈ Could be better (yellow) + its pills. A pill that
+ * says what the label already says is left out.
+ */
+export function sentenceRowLine(result: InstantResult | null): SentenceRowLine | null {
+  if (!result) return null;
+  if (isQuietInstant(result)) return { tone: 'right', label: SENTENCE_ROW_NATURAL, pills: [] };
+  const pills = issuePills(result, null, { meaningGiven: true });
+  const unclear = result.flags.find((f) => SENTENCE_WRONG_FLAGS.includes(f));
+  if (unclear) {
+    const label = unclear === 'meaning_off' ? MEANING_OFF_LABEL : INSTANT_CHIP_LABEL[unclear];
+    return { tone: 'wrong', label, pills: pills.filter((p) => p.label !== label) };
+  }
+  return { tone: 'close', label: SENTENCE_ROW_BETTER, pills };
+}
+
+/**
+ * What the row shows under its text:
+ * - `natural` — decided by a quiet read: "✓ Natural" + his take against the sentence (what he left out greyed) +
+ *   "Explain more ›" (Claude on demand);
+ * - `claude` — Claude's verdict (the slim diff + its one why) and the kept pills;
+ * - `waiting` — "You said" + the instant line once it is in (never a green one: a quiet read decides) + "Checking…";
+ * - `device` — no check: "You said" (the device's judgement) + the instant line if any + `note`.
+ */
+export interface SentenceRowView {
+  kind: 'natural' | 'claude' | 'waiting' | 'device';
+  line: SentenceRowLine | null;
+  /** Claude is still checking (the "Checking your translation…" line). */
+  checking: boolean;
+  /** Under a `device` row: why there is no check. */
+  note: string | null;
+}
+
+export function sentenceRowView(check: SentenceRowCheck, opts: { online: boolean }): SentenceRowView {
+  const read = check.instant.status === 'done' ? check.instant.result : null;
+  const line = sentenceRowLine(read);
+  if (check.decided === 'instant') return { kind: 'natural', line, checking: false, note: null };
+  if (check.decided === 'claude') return { kind: 'claude', line: null, checking: false, note: null };
+  if (check.decided === 'device') {
+    return { kind: 'device', line, checking: false, note: opts.online ? SENTENCE_ROW_CHECK_FAILED : SENTENCE_ROW_NEEDS_CONNECTION };
+  }
+  return { kind: 'waiting', line, checking: true, note: null };
 }
 
 // ---------------------------------------------------------------------------------------------

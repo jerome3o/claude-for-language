@@ -42,7 +42,7 @@ import { exactAnswerCheck, pickAnswerCheckInput, parseAnswerCheck, answerCheckAp
 import { aiSpendToday, dailyCostCap } from '../middleware/cost-guard';
 import { instantFeedback } from '../services/instant-feedback';
 import { pinyinSources } from '../services/pinyin-check';
-import { instantRequestOfAnswer, pillReviewCounts, type InstantResult } from '@shared/instant-feedback';
+import { instantRequestOfAnswer, isQuietInstant, pillReviewCounts, type InstantResult } from '@shared/instant-feedback';
 import { trackServer } from '../services/analytics/server-events';
 import { StructuredCallError } from '../services/structured-call';
 import { transcribeAudio, pickTranscriber } from '../services/calls/transcribe';
@@ -164,6 +164,12 @@ lessonAttempts.post('/lessons/answer-check', async (c) => {
   // `instant: true` = the app shows the instant pills for this answer: Claude is told them and reviews each.
   const instantReq = body.instant === true ? instantRequestOfAnswer(picked.input) : null;
   const read = instantReq ? await instantFeedback(c.env, instantReq).catch(() => null) : null;
+  // `skip_if_quiet` (a card's sentence row, docs/STUDY_SESSION.md "Instant read first"): the app takes a read with nothing
+  // wrong as the final word and drops Claude's verdict — so don't ask Claude at all. `instant` = the read that decided it.
+  if (instantReq && body.skip_if_quiet === true && read?.result && isQuietInstant(read.result)) {
+    trackServer('server.answer_check_skipped', { surface: instantReq.surface, reason: 'quiet', cached: read.cached });
+    return c.json({ check: null, skipped: 'quiet', instant: read.result, cached: read.cached, ms: Date.now() - started });
+  }
   try {
     const out = await checkLessonAnswer(c.env.DB, picked.input, deps, read?.result ?? null);
     if (instantReq) trackPillReview(instantReq.surface, out);
