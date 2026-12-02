@@ -162,6 +162,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   // 📺 Watch (docs/WATCH.md): his video list goes; the shared transcripts stay (detached).
   { label: 'watch_video_users', sql: `DELETE FROM watch_video_users WHERE user_id = ?1` },
   { label: 'watch_videos_unlinked', sql: `UPDATE watch_videos SET requested_by = NULL WHERE requested_by = ?1` },
+  { label: 'transcript_timing_checks_unlinked', sql: `UPDATE transcript_timing_checks SET requested_by = NULL WHERE requested_by = ?1` },
   { label: 'decks', sql: `DELETE FROM decks WHERE user_id = ?1` },
 
   // Readers.

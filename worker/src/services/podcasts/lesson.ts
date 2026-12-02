@@ -24,11 +24,21 @@ export interface PodcastLessonMessage {
 
 /** Segments one lesson is written from (≈ 3–6 minutes of speech). */
 export const LESSON_SEGMENTS = 60;
+/** …and at most this many characters of it (segments are sentence-sized since Dec 2026, ≈ 2× longer). */
+export const LESSON_MAX_CHARS = 1800;
 
-/** The stretch of the episode a lesson is about: from `from`, the next LESSON_SEGMENTS with Chinese. */
+/** The stretch of the episode a lesson is about: from `from`, the next LESSON_SEGMENTS with Chinese (≤ LESSON_MAX_CHARS, at least one). */
 export function lessonStretch(segments: readonly PodcastSegment[], from: number): PodcastSegment[] {
   const start = Math.max(0, Math.min(from, Math.max(0, segments.length - 1)));
-  return segments.slice(start).filter((s) => s.lang !== 'en').slice(0, LESSON_SEGMENTS);
+  const out: PodcastSegment[] = [];
+  let chars = 0;
+  for (const s of segments.slice(start)) {
+    if (s.lang === 'en') continue;
+    if (out.length >= LESSON_SEGMENTS || (out.length > 0 && chars + [...s.text].length > LESSON_MAX_CHARS)) break;
+    out.push(s);
+    chars += [...s.text].length;
+  }
+  return out;
 }
 
 /** The episode as the companion writer's source row (format "story": speakers + chunks). */

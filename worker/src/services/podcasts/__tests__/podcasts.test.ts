@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Hono } from 'hono';
 import { applePodcastId, discoverFeedLink, fetchFeed, parseDuration, parseFeed, plainText, safeFetch, FeedError, type Fetcher } from '../rss';
-import { pinyinLine, segmentLang, tokensToSegments, untranslated, withPinyin, type SttToken } from '../segments';
+import { mergeSegmentsIntoSentences, pinyinLine, segmentLang, tokensToSegments, untranslated, withPinyin, type PodcastSegment, type SttToken } from '../segments';
 import { signSource, sourceUrl, verifySource } from '../source-url';
 import { copyEnclosureToR2, fakeTokens, MAX_AUDIO_BYTES, runPodcastEpisodeJob, sonioxClient, type PodcastEpisodeMessage, type SttClient } from '../job';
 import { lessonSource, lessonStretch } from '../lesson';
@@ -143,28 +143,67 @@ function say(text: string, start: number, ms = 250, speaker?: string): SttToken[
 }
 
 describe('segments from timed tokens', () => {
-  it('ends a segment at a sentence end once it is long enough, and merges scraps', () => {
-    const tokens = [...say('我今天去了公园散步。', 0), ...say('对。', 2600), ...say('然后我们一起吃了午饭。', 3200)];
+  it('ends a segment at a sentence end once it is ≥ 6 s (short sentences join), and merges scraps', () => {
+    const tokens = [...say('我今天去了公园散步。', 0), ...say('然后我们一起吃了午饭。', 2600), ...say('下午我们在家休息了一会儿。', 5500), ...say('晚上看电影。', 8900)];
     const segs = tokensToSegments(tokens);
-    expect(segs.map((s) => s.text)).toEqual(['我今天去了公园散步。对。', '然后我们一起吃了午饭。']);
-    expect(segs[0]).toMatchObject({ i: 0, start_ms: 0, end_ms: 3100, lang: 'zh' });
-    expect(segs[1].i).toBe(1);
+    expect(segs.map((s) => s.text)).toEqual(['我今天去了公园散步。然后我们一起吃了午饭。下午我们在家休息了一会儿。', '晚上看电影。']);
+    expect(segs[0]).toMatchObject({ i: 0, start_ms: 0, end_ms: 8750, lang: 'zh' });
+    expect(segs[1]).toMatchObject({ i: 1, start_ms: 8900, end_ms: 10400 });
+    // A scrap before the other speaker joins the segment before it.
+    const scrap = tokensToSegments([...say('我觉得这个地方真的很好玩儿。我们下次再来吧。', 0, 300, '1'), ...say('对。', 7000, 250, '1'), ...say('好啊，没问题。', 8000, 250, '2')]);
+    expect(scrap.map((s) => s.text)).toEqual(['我觉得这个地方真的很好玩儿。我们下次再来吧。对。', '好啊，没问题。']);
+    expect(scrap[0].end_ms).toBe(7500);
+  });
+
+  it('takes its times from the tokens themselves', () => {
+    const tokens = [tok('你', 61_230, 61_400), tok('好', 61_400, 61_610), tok('。', 61_610, 61_620), ...say('我们今天说一说怎么在中国坐火车。', 64_000)];
+    const segs = tokensToSegments(tokens);
+    expect(segs.map((s) => [s.start_ms, s.end_ms])).toEqual([[61_230, 61_620], [64_000, 64_000 + 16 * 250]]);
   });
 
   it('cuts at a long pause and at a change of speaker', () => {
-    const tokens = [...say('你好', 0, 250, '1'), ...say('你好你好', 2000, 250, '1'), ...say('我很好', 3200, 250, '2')];
+    const tokens = [...say('你好', 0, 250, '1'), ...say('你好你好', 2600, 250, '1'), ...say('我很好', 3700, 250, '2')];
     const segs = tokensToSegments(tokens);
     expect(segs.map((s) => [s.text, s.speaker])).toEqual([['你好', '1'], ['你好你好', '1'], ['我很好', '2']]);
   });
 
-  it('never goes past the hard maximum and cuts a long one at a comma', () => {
-    const long = say('一二三四五六七八九十'.repeat(10), 0, 250); // 25 s with no punctuation
+  it('never goes past the hard maximum, and cuts a very long sentence at a comma', () => {
+    const long = say('一二三四五六七八九十'.repeat(14), 0, 250); // 35 s with no punctuation
     const segs = tokensToSegments(long);
     expect(segs.length).toBeGreaterThan(1);
-    for (const s of segs) expect(s.end_ms - s.start_ms).toBeLessThanOrEqual(20_250);
-    const commas = say('我们先去这个地方看一看，然后再去那个地方吃饭，最后回家休息一下，好不好呢', 0, 400);
+    for (const s of segs) expect(s.end_ms - s.start_ms).toBeLessThanOrEqual(30_250);
+    const commas = say('我们先去这个地方看一看，然后再去那个地方吃饭，最后回家休息一下，好不好呢', 0, 700);
     const cut = tokensToSegments(commas);
+    expect(cut.length).toBe(2);
     expect(cut[0].text.endsWith('，')).toBe(true);
+    // Under 20 s a sentence is never cut at a comma.
+    expect(tokensToSegments(say('我们先去这个地方看一看，然后再去那个地方吃饭，好不好呢', 0, 400))).toHaveLength(1);
+  });
+
+  it('merges an episode cut by the old, short rules into sentence-sized segments', () => {
+    const seg = (i: number, start: number, end: number, text: string, speaker: string | null = '1', english: string | null = `E${i}`): PodcastSegment => ({
+      i, start_ms: start, end_ms: end, text, speaker, lang: 'zh', pinyin: `p${i}`, english,
+    });
+    const old = [
+      seg(0, 0, 3000, '今天我们聊一聊，'),
+      seg(1, 3100, 5000, '周末去哪儿玩。'),
+      seg(2, 5100, 8000, '我比较喜欢去公园。'),
+      seg(3, 8100, 9000, '你呢？', '2'),
+      seg(4, 12_000, 15_000, '我常常在家看书。', '2'),
+      seg(5, 15_100, 17_000, '有时候去咖啡馆。', '2', null),
+    ];
+    const merged = mergeSegmentsIntoSentences(old);
+    expect(merged.map((s) => [s.i, s.start_ms, s.end_ms, s.text, s.speaker])).toEqual([
+      [0, 0, 8000, '今天我们聊一聊，周末去哪儿玩。我比较喜欢去公园。', '1'],
+      [1, 8100, 9000, '你呢？', '2'],
+      [2, 12_000, 17_000, '我常常在家看书。有时候去咖啡馆。', '2'],
+    ]);
+    expect(merged[0]).toMatchObject({ english: 'E0 E1 E2', pinyin: 'p0 p1 p2' });
+    expect(merged[2].english).toBeNull(); // half translated: translated again
+    expect(mergeSegmentsIntoSentences(merged)).toEqual(merged);
+    // Never past the hard maximum.
+    const many = Array.from({ length: 20 }, (_, i) => seg(i, i * 3000, i * 3000 + 2900, '一二三四五六七八'));
+    for (const s of mergeSegmentsIntoSentences(many)) expect(s.end_ms - s.start_ms).toBeLessThanOrEqual(30_000);
   });
 
   it('keeps English spacing and marks the language', () => {
@@ -345,7 +384,7 @@ describe('runPodcastEpisodeJob', () => {
 
   it('keeps translated batches when a later one fails, and resumes from there', async () => {
     const many: SttToken[] = [];
-    for (let k = 0; k < 50; k++) many.push(...say(`第${k}句话说完了。`, k * 4000));
+    for (let k = 0; k < 50; k++) many.push(...say(`第${k}句话说完了。`, k * 5000)); // a 2.5 s+ pause between: 50 segments
     let fails = 1;
     let asked: number[][] = [];
     const translate = async (req: { segments: Array<{ i: number }> }) => {
@@ -537,7 +576,7 @@ describe('a real episode, from Transcribe to segments (Cozy Mandarin)', () => {
 
 describe('a mini lesson from an episode', () => {
   it('takes the stretch from a segment on, Chinese only, as a story', () => {
-    const segs = withPinyin(tokensToSegments([...say('你好，欢迎收听今天的节目。', 0, 250, '1'), tok('OK', 4000, 4300, '2'), tok('.', 4300, 4320, '2'), ...say('我们今天聊天气。', 6000, 250, '2')]));
+    const segs = withPinyin(tokensToSegments([...say('你好，欢迎收听今天的节目。', 0, 250, '1'), tok('OK', 4000, 4300, '2'), tok('.', 4300, 4320, '2'), ...say('我们今天聊天气。', 6400, 250, '2')]));
     const stretch = lessonStretch(segs, 0);
     expect(stretch.map((s) => s.text)).toEqual(['你好，欢迎收听今天的节目。', '我们今天聊天气。']);
     const src = lessonSource({ id: 'pe_1', title: 'Ep', podcast_title: 'Show' }, 'u1', stretch);

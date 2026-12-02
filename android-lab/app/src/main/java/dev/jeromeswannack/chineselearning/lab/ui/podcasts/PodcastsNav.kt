@@ -296,6 +296,7 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
 
     init {
         player.onEnded = { local.update { it.copy(playing = false) } }
+        player.onError = { msg -> local.update { it.copy(playing = false, notice = msg) } }
         viewModelScope.launch {
             val known = app.safely("podcast known words") {
                 withContext(Dispatchers.IO) {

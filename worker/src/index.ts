@@ -188,6 +188,8 @@ import { homeworkLibraryRoutes } from './routes/homework-library';
 import { homeworkDraftRoutes } from './routes/homework-drafts';
 import adminRoutes from './routes/admin';
 import audioBackfillRoutes from './routes/audio-backfill';
+import transcriptTimingRoutes from './routes/transcript-timing';
+import { runTimingCheckJob } from './services/transcript-timing/job';
 import audioSettingsRoutes from './routes/audio-settings';
 import studyTimeRoutes from './routes/study-time';
 import foldersRoutes from './routes/folders';
@@ -768,6 +770,7 @@ app.route('/api', sentenceStyleRoutes); // "Example sentence style" — PUT /api
 app.route('/api', studyBumpsRoutes); // "⚡ Study it today" — GET/POST/DELETE /api/me/bumps, POST /api/relationships/:relId/student-bumps
 app.route('/api', upNextRoutes); // "Up next" — GET/POST/DELETE /api/me/up-next, PUT /api/me/up-next/order, /api/relationships/:relId/student-up-next…
 app.route('/api', audioBackfillRoutes); // /api/admin/audio/* (docs/AUDIO.md)
+app.route('/api', transcriptTimingRoutes); // /api/admin/transcript-timing*, /api/admin/podcasts/episodes/:id/resegment (docs/PODCASTS.md "Checking the timing")
 app.route('/api', audioSettingsRoutes); // /api/admin/audio/settings|sample (docs/AUDIO.md "Providers")
 
 // Study-state debug reports from the web + Lab apps, and their diff (routes/debug-reports.ts)
@@ -6419,6 +6422,18 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
       for (const message of batch.messages) {
         // Podcast episodes (docs/PODCASTS.md) ride this queue too: transcription jobs and their mini lessons.
         // 📺 Watch transcripts (docs/WATCH.md) ride it too: Gemini reads the video window by window.
+        // Admin transcript timing checks (docs/PODCASTS.md "Checking the timing"): a podcast's / a video's lines re-transcribed.
+        const timing = message.body as { kind?: string; checkId?: string };
+        if (timing.kind === 'timing_check' && timing.checkId) {
+          try {
+            console.log('[Queue] timing check', timing.checkId, await runTimingCheckJob(env, timing.checkId));
+            message.ack();
+          } catch (err) {
+            console.error('[Queue] timing check crashed:', timing.checkId, err);
+            message.retry({ delaySeconds: 60 });
+          }
+          continue;
+        }
         const watch = message.body as { kind?: string; videoId?: string };
         if (watch.kind === 'video_transcript' && watch.videoId) {
           try {
