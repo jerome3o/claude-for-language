@@ -24,6 +24,14 @@
  * "Save to my mini lessons" with this run as its first completion.
  *
  * Closing (✕) never records a completion; the run waits, saved.
+ *
+ * - **A verdict that lands late** (docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first"): a "Make a sentence"
+ *   continued on Jev's instant ✓ hands its running Claude check here (LateVerdicts.ts). When it lands the attempt row
+ *   records it; an overturn takes the point back and puts the exercise in the retry round (shared/study/lessonRun.ts
+ *   `applyLateVerdict`), or — the run already through — counts it missed first time: the end waits up to
+ *   LATE_VERDICT_WAIT_MS for it before recording the completion ("Claude is still checking a sentence…"); Done / ✕ /
+ *   leaving record it at once with the instant ✓ standing. A run closed mid-way keeps the row `instant: 'pending'` and
+ *   asks again (the check is cached) when it continues.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -55,11 +63,19 @@ import {
   runUndoFrame,
   undoKeepsAnswer,
   undoRun,
+  applyLateVerdict,
+  lateVerdictFrames,
+  LATE_VERDICT_WAIT_MS,
+  type LessonRunPhase,
   type LessonRunUndoFrame,
   type LessonRunMode,
   type LessonRunState,
 } from '@shared/study/lessonRun';
 import { runEndLine, runOutcome, type LessonRunOutcome } from '@shared/study/lessonRevision';
+import { sentenceInstantVerdict, sentenceInstantWhen, SENTENCE_INSTANT_END_WAITING } from '@shared/instant-feedback/sentenceMaking';
+import { sentenceCheckView } from '@shared/lesson/sentenceCheck';
+import { checkMadeSentence } from '../api/lessonPractice';
+import { LateVerdictProvider, type LateCheck, type LateSentenceVerdict, type LateVerdictSink } from './lessons/LateVerdicts';
 import { track } from '../services/analytics';
 import { ExerciseView } from './ExerciseView';
 import { getTTSWithCache } from '../services/ttsCache';
@@ -207,6 +223,18 @@ function StudyCustomLessonPlayer({
     return map;
   }, [lesson.spec, skipHandwriting]);
 
+  // The latest run, for a verdict that lands late (its callback outlives the render that started it).
+  const live = useRef({ state, score, undo: undoStack, steps });
+  live.current = { state, score, undo: undoStack, steps };
+  // A check handed off by the exercise on screen (LateVerdicts.ts), taken by the answer it goes with.
+  const handedOff = useRef<LateCheck | null>(null);
+  const lateSink = useMemo<LateVerdictSink>(() => ({ handOff: (c) => { handedOff.current = c; } }), []);
+  // Answers continued on an instant ✓ whose verdict hasn't landed (by attempt row).
+  const lateRows = useRef(new Set<ExerciseAttempt>());
+  // The end is waiting for those verdicts before it records the completion.
+  const [awaitingLate, setAwaitingLate] = useState(false);
+  const lateTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (!real || !lessonId) return;
     let cancelled = false;
@@ -289,6 +317,26 @@ function StudyCustomLessonPlayer({
     const outcome = runOutcome(attempt) ?? { keys: [], missed: [] };
     setFinishedLine(runEndLine(outcome, mode === 'revision'));
     if (preview || completedRef.current) return;
+    // A sentence continued on the instant ✓ is still being checked: its verdict may make it missed first time.
+    if (lateRows.current.size > 0) {
+      setAwaitingLate(true);
+      if (!lateTimer.current) lateTimer.current = setTimeout(() => recordCompletion(), LATE_VERDICT_WAIT_MS);
+      // Kept (finished) until the completion is recorded: a closed app records it when the lesson opens again.
+      persist(live.current.state, nextScore, live.current.undo);
+      return;
+    }
+    recordCompletion(nextScore);
+  }
+
+  /** The completion: recorded once, from the attempt rows as they stand (late verdicts applied). */
+  function recordCompletion(finalScore?: { correct: number; total: number }) {
+    if (lateTimer.current) { clearTimeout(lateTimer.current); lateTimer.current = null; }
+    setAwaitingLate(false);
+    if (preview || completedRef.current || !real) return;
+    const nextScore = finalScore ?? live.current.score;
+    const attempt = attemptData();
+    const outcome = runOutcome(attempt) ?? { keys: [], missed: [] };
+    setFinishedLine(runEndLine(outcome, mode === 'revision'));
     completedRef.current = true;
     track('lesson.complete', {
       source, mode, duration_ms: attempt.duration_ms,
@@ -299,7 +347,82 @@ function StudyCustomLessonPlayer({
     }
   }
 
+  // Leaving while the end waits for a late verdict: record the completion now (the instant ✓ stands).
+  const recordNow = useRef(recordCompletion);
+  recordNow.current = recordCompletion;
+  useEffect(() => () => { if (lateTimer.current) recordNow.current(); }, []);
+  const leave = () => {
+    if (lateTimer.current) recordCompletion();
+    onEnd();
+  };
+
+  /** Watch a check handed off with the answer in `row`: apply Claude's verdict when it lands. */
+  function watchLate(row: ExerciseAttempt, key: string, phase: LessonRunPhase, check: LateCheck) {
+    lateRows.current.add(row);
+    void check.promise.catch(() => null).then((verdict) => settleLate(row, key, phase, verdict, check));
+  }
+
+  function settleLate(row: ExerciseAttempt, key: string, phase: LessonRunPhase, verdict: LateSentenceVerdict | null, check: LateCheck) {
+    if (!lateRows.current.delete(row)) return;
+    const i = attempts.current.indexOf(row);
+    const { steps: st } = live.current;
+    // Undone, started over, or the completion already recorded: the verdict has nothing left to change.
+    if (i < 0 || completedRef.current) return;
+    const right = verdict ? verdict.right : null;
+    attempts.current = attempts.current.map((r, j) => (j !== i ? r : {
+      ...r,
+      ...(right === false ? { correct: false, points: 0 } : {}),
+      answer: { ...r.answer, ...(verdict ? { feedback: verdict.feedback, self_assessed: false } : {}), instant: sentenceInstantVerdict(right) },
+    }));
+    let run = { state: live.current.state, correct: live.current.score.correct, total: live.current.score.total };
+    let frames = live.current.undo;
+    if (right === false) {
+      const late = { key, phase, points: row.points, right: false };
+      run = applyLateVerdict(run, st, late);
+      frames = lateVerdictFrames(frames, i, st, late);
+      live.current = { ...live.current, state: run.state, score: { correct: run.correct, total: run.total }, undo: frames };
+      setState(run.state);
+      setScore({ correct: run.correct, total: run.total });
+      setUndoStack(frames);
+    }
+    const through = !runCurrent(run.state, st);
+    track('lesson.sentence_instant_verdict', { claude: sentenceInstantVerdict(right), when: sentenceInstantWhen(true, through), ms: Date.now() - check.started, input: check.input });
+    if (through) {
+      setFinishedLine(runEndLine(runOutcome(attemptData()) ?? { keys: [], missed: [] }, mode === 'revision'));
+      if (lateRows.current.size === 0 && lateTimer.current) recordCompletion({ correct: run.correct, total: run.total });
+    } else {
+      persist(run.state, { correct: run.correct, total: run.total }, frames);
+    }
+  }
+
+  /** A run continued with answers still `instant: 'pending'`: ask again (the server's check is cached). */
+  function reaskPending() {
+    for (const row of attempts.current) {
+      if (row.answer?.instant !== 'pending' || row.type !== 'sentence_making' || !row.answer.text) continue;
+      const key = `s${row.section}e${row.index}`;
+      const ex = exercises.get(key)?.exercise;
+      if (!ex || ex.type !== 'sentence_making') continue;
+      const words = ex.words.map(w => w.hanzi);
+      const input = row.answer.input ?? 'typed';
+      const promise = checkMadeSentence(words, ex.task, row.answer.text, input)
+        .then((r) => ({ right: sentenceCheckView(r.feedback, words).right, feedback: r.feedback }), () => null);
+      watchLate(row, key, (row.retry ?? 0) > 0 ? 'retry' : 'main', { promise, started: Date.now(), input });
+    }
+  }
+
+  // Continued: re-ask the pending verdicts; a run kept finished (the app closed while the end waited) is completed.
+  const resumeDone = useRef(false);
+  useEffect(() => {
+    if (!loaded || !resumed || resumeDone.current) return;
+    resumeDone.current = true;
+    reaskPending();
+    if (!runCurrent(state, steps)) finish(score);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, resumed]);
+
   function advance(correct: boolean | null, answer?: ExerciseAnswer, recording?: Blob) {
+    const late = handedOff.current;
+    handedOff.current = null;
     if (!current) return;
     // Never moved on while a take records (the footer is "■ Stop recording" then; this is the backstop).
     if (takeLock && !takeLock.mayProceed()) {
@@ -323,7 +446,7 @@ function StudyCustomLessonPlayer({
       nextScore = { correct: score.correct + scoredPoints, total: score.total + maxPoints };
       setScore(nextScore);
     }
-    attempts.current = [...attempts.current, {
+    const row: ExerciseAttempt = {
       section: step.section,
       index: step.index,
       type: step.type,
@@ -333,7 +456,8 @@ function StudyCustomLessonPlayer({
       duration_ms: Date.now() - exerciseStart.current,
       answer,
       ...(retry > 0 ? { retry } : {}),
-    }];
+    };
+    attempts.current = [...attempts.current, row];
     if (recording && answer?.recording) {
       recordings.current = [...recordings.current, { media_key: answer.recording.media_key, blob: recording }];
     }
@@ -343,6 +467,9 @@ function StudyCustomLessonPlayer({
     const wrong = verdictWrong(correct, scoredPoints, correct === null ? 0 : maxPoints);
     const next = advanceRun(state, steps, correct === null ? null : !wrong);
     setState(next);
+    live.current = { ...live.current, state: next, score: nextScore, undo: nextUndo };
+    // Continued on the instant ✓: Claude's verdict follows (an overturn → the retry round / missed first time).
+    if (late && correct === true && answer?.instant === 'pending') watchLate(row, step.key, phase, late);
     if (phase === 'retry') track('lesson.retry', { type: step.type, right: !wrong, left: runRetryBar(next, steps).retries });
     if (!runCurrent(next, steps)) finish(nextScore);
     else persist(next, nextScore, nextUndo);
@@ -374,6 +501,9 @@ function StudyCustomLessonPlayer({
   }
 
   function startOver() {
+    lateRows.current.clear();
+    if (lateTimer.current) { clearTimeout(lateTimer.current); lateTimer.current = null; }
+    setAwaitingLate(false);
     attempts.current = [];
     recordings.current = [];
     setUndoStack([]);
@@ -407,6 +537,7 @@ function StudyCustomLessonPlayer({
 
   return (
     <ExerciseClaudeProvider target={done ? null : claudeTarget}>
+    <LateVerdictProvider value={lateSink}>
     <div className="study-fullscreen">
       <div className="study-topbar">
         {preview && previewSave ? (
@@ -433,7 +564,7 @@ function StudyCustomLessonPlayer({
             </button>
           )}
           {claudeTarget && !done && <LessonAskClaudeButton />}
-          <button className="study-close-btn" onClick={() => (takeLock ? takeLock.guardLeave(onEnd) : onEnd())} aria-label={preview ? 'Close preview' : 'Close lesson'}>✕</button>
+          <button className="study-close-btn" onClick={() => (takeLock ? takeLock.guardLeave(leave) : leave())} aria-label={preview ? 'Close preview' : 'Close lesson'}>✕</button>
         </div>
       </div>
 
@@ -471,7 +602,12 @@ function StudyCustomLessonPlayer({
                   {score.correct}/{score.total} right first time ({pct}%)
                 </div>
               )}
-              {finishedLine && !preview && <p className="lesson-end-line" data-testid="lesson-end-line">{finishedLine}</p>}
+              {finishedLine && !preview && !awaitingLate && <p className="lesson-end-line" data-testid="lesson-end-line">{finishedLine}</p>}
+              {awaitingLate && (
+                <p className="lesson-end-waiting" role="status" data-testid="lesson-end-waiting">
+                  <span className="answer-check-dot" aria-hidden="true" /> {SENTENCE_INSTANT_END_WAITING}
+                </p>
+              )}
               {preview && !previewSave && <p className="text-light">Preview — nothing was recorded.</p>}
               {preview && previewSave?.saved && <p className="text-light" data-testid="lesson-preview-saved">✓ In your mini lessons.</p>}
             </div>
@@ -492,7 +628,7 @@ function StudyCustomLessonPlayer({
       {done && !preview && (
         <div className="study-rating-sticky">
           <div className="exercise-actions" style={{ padding: '0 1rem 1rem' }}>
-            <button className="practice-btn primary" onClick={onEnd} data-testid="lesson-done">Done</button>
+            <button className="practice-btn primary" onClick={leave} data-testid="lesson-done">Done</button>
           </div>
         </div>
       )}
@@ -536,6 +672,7 @@ function StudyCustomLessonPlayer({
         </div>
       )}
     </div>
+    </LateVerdictProvider>
     </ExerciseClaudeProvider>
   );
 }

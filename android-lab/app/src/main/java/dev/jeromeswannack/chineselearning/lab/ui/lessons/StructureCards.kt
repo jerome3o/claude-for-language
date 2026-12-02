@@ -217,7 +217,7 @@ private fun CardView(card: LessonPatterns.Card, index: Int, count: Int, showHead
         if (showHead && (name.isNotEmpty() || marker != null || count > 1)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 marker?.let { Text(it, color = structurePalette().fixed, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
-                if (name.isNotEmpty()) Text(name, color = Lab.colors.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                if (name.isNotEmpty()) ExplorableText(name, source = "lesson", color = Lab.colors.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
                 Box(Modifier.weight(1f))
                 if (count > 1) Text("${index + 1} / $count", color = Lab.colors.muted, fontSize = 13.sp)
             }
@@ -339,6 +339,10 @@ private fun ExampleRow(example: LessonPatterns.Example, tones: List<String>, env
             contentAlignment = Alignment.Center,
         ) { Text("▶", color = palette.onFixed, fontSize = 16.sp) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // Coloured by part, tapped by word: the words are cut over the WHOLE sentence (签证 in one part, a
+            // word across two parts), so a tap opens the word it sits in (docs/LANGUAGE_EXPLORER.md).
+            val whole = remember(example) { example.parts.joinToString("") { it.text } }
+            val starts = remember(example) { example.parts.runningFold(0) { n, p -> n + p.text.length } }
             FlowRow {
                 example.parts.forEachIndexed { i, part ->
                     val tone = part.piece?.let { tones.getOrNull(it) }
@@ -348,6 +352,8 @@ private fun ExampleRow(example: LessonPatterns.Example, tones: List<String>, env
                     ExplorableText(
                         part.text,
                         source = "lesson",
+                        fullText = whole,
+                        fullStart = starts[i],
                         fontSize = 28.sp,
                         fontWeight = if (tone == "fixed") FontWeight.ExtraBold else FontWeight.SemiBold,
                         color = color,
@@ -386,7 +392,7 @@ fun NoteBlocks(blocks: List<LessonPatterns.Block>) {
                     ExplorableText(b.text, source = "lesson", fontSize = 19.sp, color = color)
                 }
             }
-            else -> Text(b.text, color = Lab.colors.ink, fontSize = 15.sp, lineHeight = 22.sp)
+            else -> ExplorableText(b.text, source = "lesson", color = Lab.colors.ink, fontSize = 15.sp, lineHeight = 22.sp)
         }
     }
 }

@@ -13,7 +13,6 @@ import {
 } from '@shared/lesson/pattern';
 import type { LessonSentence, PatternExamplePart, PatternPiece } from '@shared/lesson/types';
 import { ExplorableText } from '../explorer/ExplorableText';
-import { segmentNow, useSegmentedWords } from '../../services/chineseSegmenter';
 import { useLessonImage } from '../../hooks/useLessonImage';
 import { DescribeImagePicture } from '../lesson-exercises';
 import { TakeLockActions } from '../voice/TakeLock';
@@ -44,7 +43,7 @@ export function NoteBlocks({ blocks }: { blocks: NoteBlock[] }) {
             </div>
           );
         }
-        return <p key={i} className="sc-block-text">{b.text}</p>;
+        return <p key={i} className="sc-block-text"><ExplorableText text={b.text} source="lesson" /></p>;
       })}
     </div>
   );
@@ -83,11 +82,11 @@ function ExampleRow({ example, tones, speak, onPlay }: {
   speak: Speak;
   onPlay: () => void;
 }) {
-  const words = useSegmentedWords(example.hanzi);
   const [lit, setLit] = useState<number | null>(null);
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
 
+  const partsText = example.parts.map((p) => p.text).join('');
   const play = () => {
     speak(example.hanzi);
     onPlay();
@@ -108,9 +107,12 @@ function ExampleRow({ example, tones, speak, onPlay }: {
         <div className="sc-example-zh" lang="zh-CN">
           {example.parts.map((part, i) => {
             const tone = part.piece === undefined ? undefined : tones[part.piece];
+            // Coloured by part, tapped by word: the words are cut over the WHOLE sentence (签证 in
+            // one part, a word across two parts), so a tap opens the word it sits in.
+            const at = example.parts.slice(0, i).reduce((n, p) => n + p.text.length, 0);
             return (
               <span key={i} className={`sc-part ${toneClass(tone)}${lit === i ? ' sc-lit' : ''}`} data-tone={tone ?? 'plain'}>
-                <ExplorableText text={part.text} segments={words ? segmentNow(part.text) : null} source="lesson" />
+                <ExplorableText text={part.text} fullText={partsText} fullStart={at} source="lesson" />
               </span>
             );
           })}
@@ -145,7 +147,7 @@ function CardView({ card, index, count, showHead, speak, onPlay, onIntro }: {
     <article className="sc-card" data-testid="structure-card">
       {showHead && (name || marker || count > 1) && <header className="sc-head">
         {marker && <span className="sc-marker">{marker}</span>}
-        {name && <span className="sc-name" lang="zh-CN">{name}</span>}
+        {name && <span className="sc-name" lang="zh-CN"><ExplorableText text={name} source="lesson" /></span>}
         {count > 1 && <span className="sc-count">{index + 1} / {count}</span>}
       </header>}
       <div className="sc-intro-row">

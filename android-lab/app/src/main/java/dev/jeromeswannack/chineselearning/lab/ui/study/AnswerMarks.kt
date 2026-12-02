@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.ui.explorer.CharTap
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
@@ -82,8 +83,11 @@ const val EXPECTED_CHAR_TAG = "answer-expected-char"
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ExpectedAnswerRow(chars: List<String>, matched: List<Boolean>, size: TextUnit, other: Color, onChar: (String) -> Unit, newChars: Set<String> = emptySet()) {
+fun ExpectedAnswerRow(chars: List<String>, matched: List<Boolean>, size: TextUnit, other: Color, onChar: CharTap, newChars: Set<String> = emptySet()) {
     val right = ResultColors.ink(ResultState.RIGHT)
+    // The row as one text and where each character starts in it (code points): a tap opens the word it sits in.
+    val text = remember(chars) { chars.joinToString("") }
+    val starts = remember(chars) { chars.runningFold(0) { n, c -> n + c.codePointCount(0, c.length) } }
     FlowRow(horizontalArrangement = Arrangement.Center) {
         for (group in AnswerMarks.wrapGroups(chars)) {
             Row {
@@ -99,7 +103,7 @@ fun ExpectedAnswerRow(chars: List<String>, matched: List<Boolean>, size: TextUni
                         color = if (matched.getOrElse(i) { false }) right else other,
                         fontWeight = FontWeight.Medium,
                         index = i,
-                        modifier = Modifier.testTag(EXPECTED_CHAR_TAG).clickable(interactionSource = source, indication = null) { onChar(ch) },
+                        modifier = Modifier.testTag(EXPECTED_CHAR_TAG).clickable(interactionSource = source, indication = null) { onChar(text, starts[i]) },
                     )
                 }
             }

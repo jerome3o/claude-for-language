@@ -1,6 +1,9 @@
 package dev.jeromeswannack.chineselearning.lab.ui.study
 
 import dev.jeromeswannack.chineselearning.lab.core.auth.SessionRules
+import dev.jeromeswannack.chineselearning.lab.ui.explorer.CharTap
+import dev.jeromeswannack.chineselearning.lab.ui.explorer.TapWord
+import dev.jeromeswannack.chineselearning.lab.ui.explorer.explorableMarkdown
 import dev.jeromeswannack.chineselearning.lab.ui.kit.buttonBorder
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NotePicture
 import dev.jeromeswannack.chineselearning.lab.core.cards.NoteImage
@@ -1008,8 +1011,9 @@ fun CardStage(
                             onLeech = {
                                 sheet = CardSheet.Leech
                                 dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("card.leech_open", mapOf("lapses" to view.card.state.lapses, "card_type" to view.card.cardType))
-                            }, onCharacter = { ch ->
-                            if (explore != null) explore(dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerItem.Char(ch)) else sheet = CardSheet.Character(ch)
+                            }, onCharacter = { item ->
+                            // The tapped character's WORD (or the character), docs/LANGUAGE_EXPLORER.md; the old sheet only without an explorer.
+                            if (explore != null) explore(item) else (item as? dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerItem.Char)?.let { sheet = CardSheet.Character(it.char) }
                         })
                     }
                 }
@@ -1583,13 +1587,19 @@ private fun CardBack(
     onPlayExample: (ProductionSentence.Example) -> Unit = { ex -> actions.onPlay(null, ex.hanzi) },
     /** Screenshots: the instant read under a sentence attempt, fixed. */
     productionPreview: InstantLineUi? = null,
-    onCharacter: (String) -> Unit,
+    onCharacter: (dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerItem) -> Unit,
 ) {
     val note = view.note
     val picturesOn by StudyPrefs.get(androidx.compose.ui.platform.LocalContext.current).picturesOn.collectAsState()
     // The note's example sentences (the card's own + the set): saying one of them needs no instant read.
     val exampleSentences = remember(note, view.sentences) { noteSentenceRows(note, view.sentences).map { it.hanzi } }
-    val onChar: (String) -> Unit = { ch -> if (CardExtrasLogic.isLookupCharacter(ch)) onCharacter(ch) }
+    // A tapped character opens the WORD it belongs to in its row: the card's own word when the row is its one-word
+    // hanzi, else the device's words over the row (ui/explorer/TapWord.kt; docs/LANGUAGE_EXPLORER.md).
+    val onChar: CharTap = { text, i ->
+        TapWord.itemAt(text, i, note.hanzi, note.pinyin)?.let { item ->
+            if (item !is dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerItem.Char || CardExtrasLogic.isLookupCharacter(item.char)) onCharacter(item)
+        }
+    }
     // Never-seen characters shimmer (core NewCharacters; worked out when the card was shown).
     val newChars = rememberShimmerChars(view.newChars)
     // A SPOKEN answer (🎤) or 🎤 Say it practice: the card's answer once, big, with its own pinyin and
@@ -1749,6 +1759,9 @@ private fun CardBack(
             }
         }
     }
+    // The explanation's Chinese opens the word it belongs to (docs/LANGUAGE_EXPLORER.md).
+    val tapItem by rememberUpdatedState(onCharacter)
+    val explanationZh = remember { explorableMarkdown { tapItem(it) } }
     val details: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
             note.funFacts?.takeIf { it.isNotBlank() }?.let {
@@ -1757,6 +1770,7 @@ private fun CardBack(
                     // Plain text, not a box (no boxes inside the card).
                     Modifier.fillMaxWidth().keepTaps().padding(horizontal = 2.dp),
                     style = MaterialTheme.typography.bodyLarge,
+                    chinese = explanationZh,
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -1864,7 +1878,7 @@ private fun TappableHanzi(
     text: String,
     size: TextUnit,
     color: Color,
-    onChar: (String) -> Unit,
+    onChar: CharTap,
     weight: FontWeight = FontWeight.Medium,
     /** Never-seen characters: they shimmer ([NewCharGlyph]). */
     newChars: Set<String> = emptySet(),
@@ -1883,7 +1897,7 @@ private fun TappableHanzi(
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                ) { onChar(ch) },
+                ) { onChar(text, i) },
             )
         }
     }
@@ -1907,7 +1921,7 @@ private fun FrontHanzi(hanzi: String, newChars: Set<String>) {
  * "You said" row ([SpokenResultRow], core SpokenAnswerResult).
  */
 @Composable
-private fun AnswerDiff(typed: String, correct: String, verdict: AnswerKey.Verdict, onChar: (String) -> Unit, newChars: Set<String> = emptySet(), celebrated: Boolean = false) {
+private fun AnswerDiff(typed: String, correct: String, verdict: AnswerKey.Verdict, onChar: CharTap, newChars: Set<String> = emptySet(), celebrated: Boolean = false) {
     val size = hanziSize(correct) * 0.7f
     val pinyinStyle = MaterialTheme.typography.bodyMedium
     when (verdict) {

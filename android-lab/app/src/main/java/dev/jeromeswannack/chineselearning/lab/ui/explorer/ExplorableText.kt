@@ -19,15 +19,21 @@ import androidx.compose.ui.unit.TextUnit
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorableSegments
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerItem
 import dev.jeromeswannack.chineselearning.lab.core.explorer.WordSegmentInput
+import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerStack
+import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 
 /**
- * `<ExplorableText>` (docs/LANGUAGE_EXPLORER.md "Explorable text"): Chinese where every word —
- * or, without word [segments] that line up with the text, every character — can be tapped to
- * explore it (core ExplorableSegments, parity-tested). Inside the explorer a tap pushes another
- * view; elsewhere it opens a fresh stack from [source] (with [context], e.g. the card's hanzi).
- * With no explorer in reach (previews) it is plain text. [sentenceOf] gives a word the sentence
- * it sits in (UTF-16 offsets into [text]); by default the whole text.
+ * `<ExplorableText>` (docs/LANGUAGE_EXPLORER.md "Explorable text"): Chinese where a tap opens the
+ * WORD the tapped character belongs to (core ExplorableSegments.tapSegments, parity-tested): the
+ * place's [segments] when they line up with the text, the card's own word ([cardHanzi], when the
+ * text is it and it is one word), else the device segmenter ([DeviceWords]) over the whole text —
+ * by character only while its lists load. A coloured span of a longer sentence passes [fullText] +
+ * [fullStart]: the words are cut over the whole sentence, so a word across two spans opens whole.
+ * Inside the explorer a tap pushes another view; elsewhere it opens a fresh stack from [source]
+ * (with [context], e.g. the card's hanzi). With no explorer in reach (previews) it is plain text.
+ * [sentenceOf] gives a word the sentence it sits in (UTF-16 offsets into the whole text); by
+ * default the whole text.
  */
 @Composable
 fun ExplorableText(
@@ -35,7 +41,7 @@ fun ExplorableText(
     source: String,
     modifier: Modifier = Modifier,
     segments: List<WordSegmentInput>? = null,
-    sentenceOf: ((start: Int, end: Int) -> String)? = { _, _ -> text },
+    sentenceOf: ((start: Int, end: Int) -> String)? = WholeTextSentence,
     context: String? = null,
     style: TextStyle = LocalTextStyle.current,
     fontSize: TextUnit = TextUnit.Unspecified,
@@ -57,12 +63,34 @@ fun ExplorableText(
      */
     marks: List<Boolean>? = null,
     markStyle: SpanStyle? = null,
+    /** The whole sentence [text] is one span of (`text == fullText.substring(fullStart, fullStart + text.length)`). */
+    fullText: String? = null,
+    fullStart: Int = 0,
+    /** The card's own hanzi / pinyin: when the text IS a one-word card hanzi, a tap opens that word. */
+    cardHanzi: String? = null,
+    cardPinyin: String? = null,
 ) {
     val explorerTap = rememberExplorerTap(source, context)
     val tap: ((ExplorerItem) -> Unit)? = remember(explorerTap, onTap) {
         explorerTap?.let { go -> { item: ExplorerItem -> onTap?.invoke(item); go(item) } }
     }
-    val pieces = remember(text, segments) { ExplorableSegments.explorableSegments(text, segments, sentenceOf) }
+    val inFull = fullText != null && fullStart >= 0 && fullStart + text.length <= fullText.length &&
+        fullText.regionMatches(fullStart, text, 0, text.length)
+    val whole = if (inFull) fullText!! else text
+    val start = if (inFull) fullStart else 0
+    val own = remember(whole, segments, cardHanzi, cardPinyin) {
+        ExplorableSegments.tapSegments(whole, words = segments, cardHanzi = cardHanzi, cardPinyin = cardPinyin)
+    }
+    // The device's words only when the place has none that line up (read in composition: Compose state, so
+    // the text turns into words as soon as the lists have loaded).
+    val device = if (own == null && hanCount(whole) > 1) DeviceWords.of(whole) else null
+    val pieces = remember(whole, start, text, own, device) {
+        val words = own ?: ExplorableSegments.tapSegments(whole, device = device?.map { WordSegmentInput(it.text, it.pinyin, it.gloss) })
+        // By default a word's sentence is the whole text — none when the word is all there is (the card's own word).
+        val sentence: ((Int, Int) -> String)? =
+            if (sentenceOf === WholeTextSentence) { s, e -> if (whole.trim() == whole.substring(s, e)) "" else whole } else sentenceOf
+        ExplorableSegments.explorableSlice(whole, words, start, start + text.length, sentence)
+    }
     val linkColor = if (tint) Lab.colors.accent else color
     val highlightColor = Lab.colors.accent
     val annotated = remember(pieces, tap, linkColor, highlight, underline, marks, markStyle) {
@@ -115,6 +143,11 @@ fun ExplorableText(
         lineHeight = lineHeight,
     )
 }
+
+/** [ExplorableText]'s default `sentenceOf`: a word's sentence is the whole text it was tapped in. */
+val WholeTextSentence: (Int, Int) -> String = { _, _ -> "" }
+
+private fun hanCount(text: String): Int = ExplorerStack.hanOnly(text).let { it.codePointCount(0, it.length) }
 
 private fun explorerTag(item: ExplorerItem) = when (item) {
     is ExplorerItem.Char -> "c:${item.char}"

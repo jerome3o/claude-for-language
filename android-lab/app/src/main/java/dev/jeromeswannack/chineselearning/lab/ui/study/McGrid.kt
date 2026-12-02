@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.testTag
 import dev.jeromeswannack.chineselearning.lab.core.McOptions
+import dev.jeromeswannack.chineselearning.lab.ui.explorer.CharTap
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -161,14 +162,14 @@ fun McGrid(
  * "N of M left blank", then the answer with the missed rows marked. Characters are tappable.
  */
 @Composable
-fun McAnswerDiff(slots: List<MultipleChoice.Slot>, size: TextUnit, onChar: (String) -> Unit, newChars: Set<String> = emptySet()) {
+fun McAnswerDiff(slots: List<MultipleChoice.Slot>, size: TextUnit, onChar: CharTap, newChars: Set<String> = emptySet()) {
     val picked = slots.joinToString("") { it.chosen.orEmpty() }
     val choiceRows = slots.count { it.status != MultipleChoice.SlotStatus.GIVEN }
     val skipped = slots.count { it.status == MultipleChoice.SlotStatus.SKIPPED }
     val muted = Lab.colors.muted
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         // Each row's pick, colour only: the right ink when right, rose when wrong, a grey "?" when blank.
-        MarkedAnswerRow(slots.map(AnswerMarks::forSlot), size * 0.8f, onChar)
+        MarkedAnswerRow(slots.map(AnswerMarks::forSlot), size * 0.8f) { ch -> onChar(ch, 0) }
         if (picked.isNotEmpty()) Text(Pinyin.of(picked), style = MaterialTheme.typography.bodyMedium, color = muted, textAlign = TextAlign.Center)
         if (skipped > 0) Text("$skipped of $choiceRows left blank", style = MaterialTheme.typography.labelMedium, color = muted)
         Text("↓", color = muted)

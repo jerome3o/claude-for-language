@@ -909,3 +909,48 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* sentence_making: Jev's instant ✓ while Claude checks underneath (docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓
+   first") — the green headline of Claude's own "right" (SentenceCheck.css), and a quiet line under it. */
+.sentence-instant-ok {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-top: 0.5rem;
+  text-align: left;
+}
+.sentence-instant-ok-head {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--result-right-ink);
+}
+.sentence-instant-details {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-light, #6b7280);
+}
+
+/* While Claude checks a made sentence (online): the self-check waits behind this quiet link. */
+.sentence-skip-wait {
+  align-self: center;
+  display: block;
+  margin: 0.75rem auto 0;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  background: none;
+  border: none;
+  color: var(--text-secondary, #6b7280);
+  font-size: 0.9rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.word-chip-heard {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-secondary, #6b7280);
+}

@@ -42,7 +42,8 @@ How to read the sentence: ${SPOKEN_SENTENCE_RULE}`;
 const EXERCISE_RULES = `This sentence was made in a lesson exercise: the learner had to make their OWN sentence using the target words (in the task's situation, when a task is given).
 - A target word missing, or used with the wrong meaning or in the wrong role → "wrong" and uses_all_words false. Otherwise uses_all_words true.
 - Never lower the grade for the content they chose when it plausibly fits the task.
-- alternatives: leave empty.`;
+- alternatives: leave empty.
+- Keep it lean (the learner is waiting): critique at most 2 short sentences; each issue's text at most 12 words; for "right", corrected = their sentence as it is, with no English.`;
 
 const COACH_RULES = `- alternatives: up to 2 other natural ways to say it, only when genuinely useful (another register, more colloquial, more formal); empty otherwise.`;
 
@@ -136,6 +137,9 @@ export function judgeSentence<T>(j: SentenceJudgeInput, deps: SentenceJudgeDeps,
     maxTokens: j.mode === 'lesson' ? 900 : 1500,
     attempts: 2,
     timeoutMs: 30_000,
+    // The system + tool are the same for every check of a mode: a cached prefix (docs/INSTANT_FEEDBACK.md "Why the check
+    // is slow").
+    cacheSystem: true,
     validate,
     client: deps.client,
   });

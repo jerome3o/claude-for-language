@@ -26,7 +26,7 @@ import { restoreSpokenWords, transcriptPinyinLine, wordWithPinyin } from './tran
  * questions; v3 = transcription slips (the target word put back, the transcript's pinyin, the slip question); v4 = the
  * translate context judges naturalness for the English (a card's sentence rows, docs/STUDY_SESSION.md "Instant read first").
  */
-export const INSTANT_FEEDBACK_VERSION = 4;
+export const INSTANT_FEEDBACK_VERSION = 5;
 
 export const INSTANT_LIMITS = { answer: 300, word: 40, words: 6, task: 300, prompt: 500, model: 300, focus: 120, hints: 8 } as const;
 
@@ -188,6 +188,8 @@ export function fakeInstantSignals(input: InstantInput): InstantSignals {
   if (input.surface === 'coach_check' && answer.includes('看到')) return { ...clean, meaning: 'partly', p_meaning_yes: 0.4, understandable: 3, natural: 2, errors: 'minor', p_better: 0.9 };
   // Unsure with a small slip ("Mostly clear"; a fully clear unsure read is quiet — docs/INSTANT_FEEDBACK.md).
   if (answer.includes('吧')) return { ...clean, natural: 3, errors: 'minor', p_better: 0.3 };
+  // Unsure with nothing wrong but P(better) in the upper unsure band: sentence_making's soft "might" line.
+  if (answer.includes('其实')) return { ...clean, p_better: 0.4 };
   return clean;
 }
 

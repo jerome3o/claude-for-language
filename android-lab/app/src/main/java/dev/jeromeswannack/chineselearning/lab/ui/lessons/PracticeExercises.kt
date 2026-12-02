@@ -95,7 +95,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import dev.jeromeswannack.chineselearning.lab.core.SentenceInstant
 import java.io.File
 
 /*
@@ -114,6 +116,13 @@ import java.io.File
  * ([SentenceCheckPanel]) — practice only, the first grade counts. The example stays folded under "Example sentence ▸"
  * while Claude grades; handwritten / offline it shows at once with the self-check. A spoken sentence is shown and
  * checked without the recogniser's punctuation (a pause is never grammar). [preview] = a fixed state (screenshots).
+ *
+ * Instant ✓ first (core SentenceInstant; docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first"): when Jev's read is
+ * clean on every question and every target word is used right, "✓ Looks natural" + Continue show at once while Claude
+ * checks underneath ("Checking the details…"); Claude's card replaces it when it lands first. Continuing first hands the
+ * check (run in the player's scope, [LocalLateChecks]) to the player, which applies the verdict late. Online, while
+ * Claude checks, the self-check waits behind "Don't wait — check it myself". A spoken word found by sound (住的里 for
+ * 住得 + 离) is ✓ on its chip with "heard as 住的" (core AnswerKey.spokenWordUse).
  */
 @Composable
 fun SentenceMakingView(
@@ -137,7 +146,37 @@ fun SentenceMakingView(
     var checking by remember { mutableStateOf(preview?.checking ?: false) }
     val scope = rememberCoroutineScope()
     val canCheck = if (typed) text.isNotBlank() else hasStrokes(hw)
-    val marks = if (typed && phase == "result") ex.words.map { LessonAnswers.sentenceUsesWord(text, it.hanzi) } else null
+    // The word chips: as written — or, SPOKEN, by sound (住的里 for 住得 + 离: ✓ with "heard as 住的").
+    val spokenAnswer = source == "spoken" || source == "edited"
+    val wordUses = if (typed && phase == "result") ex.words.map {
+        if (LessonAnswers.sentenceUsesWord(text, it.hanzi) || !spokenAnswer) AnswerKey.SpokenWordUse(LessonAnswers.sentenceUsesWord(text, it.hanzi))
+        else AnswerKey.spokenWordUse(text, it.hanzi)
+    } else null
+    val marks = wordUses?.map { it.used }
+    // The check, handed to the player when he continues on the instant ✓ (run in its scope: it outlives this view).
+    val lateChecks = LocalLateChecks.current
+    val pending = remember { arrayOfNulls<LateCheck>(1) }
+    var instantShown by remember { mutableStateOf(false) }
+    var selfCheck by remember { mutableStateOf(false) }
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
+    val onlineFlow = remember(app) { app?.online }
+    val online = onlineFlow?.collectAsState()?.value ?: true
+    // Jev's read while Claude checks (the same request as the chips: one fetch, memoised).
+    val instantBody = if (typed && phase == "result" && checking) dev.jeromeswannack.chineselearning.lab.ui.study.instantSentenceBody(text, source ?: "typed", words, ex.task) else null
+    var instantRead by remember { mutableStateOf(preview?.instant) }
+    LaunchedEffect(instantBody) {
+        if (instantBody == null || instantRead != null || app == null) return@LaunchedEffect
+        instantRead = dev.jeromeswannack.chineselearning.lab.data.api.InstantFeedbackCache.get(app.repo.api, instantBody)
+    }
+    val instantOk = SentenceInstant.ok(instantRead?.result, words.size)
+    val claudeState = when { feedback != null -> "done"; checking -> "checking"; offlineNote != null -> "unavailable"; else -> "none" }
+    val screen = SentenceInstant.screen(claudeState, instantOk)
+    LaunchedEffect(screen) {
+        if (screen != "instant_ok" || instantShown) return@LaunchedEffect
+        instantShown = true
+        LessonFeedback.feel(LessonFeedback.CHECKED_RIGHT).feel?.let { env.feel(it) }
+        Analytics.track("lesson.sentence_instant_shown", mapOf("input" to (source ?: "typed"), "ms" to (pending[0]?.let { System.currentTimeMillis() - it.started } ?: 0L)))
+    }
 
     fun answer() = ExerciseAnswer(
         text = if (typed) text.trim() else hw?.text,
@@ -150,29 +189,56 @@ fun SentenceMakingView(
         phase = "result"
         checking = true
         val started = System.currentTimeMillis()
-        scope.launch {
+        val mode = given ?: source ?: "typed"
+        // The check runs in the player's scope when there is one (it may outlive this view: the late verdict).
+        val checkScope = lateChecks?.scope ?: scope
+        val reply = checkScope.async {
             try {
                 // `input` always goes with it (spoken / edited / typed).
-                val r = env.sentenceFeedback(words, ex.task, sentence, given ?: source ?: "typed")
-                val f = r.feedback
-                feedback = f
-                claudePills = r.claude
-                val v = SentenceCheck.view(f, words)
-                Analytics.track("lesson.sentence_verdict", mapOf("verdict" to v.grade, "downgraded" to v.downgraded, "upgraded" to v.upgraded, "vetoed" to (r.claude?.pills?.vetoed?.isNotEmpty() == true), "ms" to System.currentTimeMillis() - started, "cached" to false, "input" to (given ?: "typed")))
+                Result.success(env.sentenceFeedback(words, ex.task, sentence, mode))
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                val offline = e.isOffline()
+                Result.failure(e)
+            }
+        }
+        pending[0] = LateCheck(
+            checkScope.async {
+                try { reply.await().getOrNull()?.let { LateSentenceVerdict(SentenceCheck.view(it.feedback, words).right, it.feedback) } }
+                catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; null }
+            },
+            started, mode,
+        )
+        scope.launch {
+            val r = reply.await()
+            r.onSuccess { out ->
+                val f = out.feedback
+                feedback = f
+                claudePills = out.claude
+                val v = SentenceCheck.view(f, words)
+                Analytics.track("lesson.sentence_verdict", mapOf("verdict" to v.grade, "downgraded" to v.downgraded, "upgraded" to v.upgraded, "vetoed" to (out.claude?.pills?.vetoed?.isNotEmpty() == true), "ms" to System.currentTimeMillis() - started, "cached" to false, "input" to mode))
+                // Claude's card replaces the instant ✓ he was still looking at: did it agree?
+                if (instantShown) Analytics.track("lesson.sentence_instant_verdict", mapOf("claude" to SentenceInstant.verdict(v.right), "when" to "on_screen", "ms" to System.currentTimeMillis() - started, "input" to mode))
+            }.onFailure { e ->
+                val offline = e is Exception && e.isOffline()
                 offlineNote = "Claude can’t check it right now — compare with the example."
                 exampleOpen = true
-                Analytics.track("lesson.sentence_verdict", mapOf("verdict" to if (offline) "offline" else "error", "downgraded" to false, "ms" to System.currentTimeMillis() - started, "cached" to false, "input" to (given ?: "typed")))
+                Analytics.track("lesson.sentence_verdict", mapOf("verdict" to if (offline) "offline" else "error", "downgraded" to false, "ms" to System.currentTimeMillis() - started, "cached" to false, "input" to mode))
+                if (instantShown) Analytics.track("lesson.sentence_instant_verdict", mapOf("claude" to "unchecked", "when" to "on_screen", "ms" to System.currentTimeMillis() - started, "input" to mode))
             }
             checking = false
         }
     }
 
+    /** Continue on the instant ✓: right for now; the player gets the running check and applies Claude's verdict late. */
+    fun continueOnInstant() {
+        val p = pending[0]
+        if (p != null && lateChecks != null) lateChecks.handOff(p)
+        onNext(true, answer().copy(selfAssessed = false, instant = if (p != null && lateChecks != null) "pending" else "unchecked"))
+    }
+
     PhaseLabel("Make a sentence ${if (typed) "⌨️" else "✍️"}")
     PromptText(ex.task?.takeIf { it.isNotBlank() } ?: "Write your own sentence using these words.")
-    WordChips(ex.words, env, marks)
+    WordChips(ex.words, env, marks, heard = wordUses?.map { it.heard })
 
     if (phase != "result") {
         when {
@@ -219,13 +285,24 @@ fun SentenceMakingView(
             )
             // Only "right" counts as right first time (needs work comes back in the retry round, like "almost").
             ActionRow { Primary("Continue") { onNext(SentenceCheck.view(f, words).right, answer()) } }
+        } else if (screen == "instant_ok") {
+            // Jev's instant ✓ (clean on every question, every target word used right): Continue now, Claude underneath.
+            SentenceInstantOkLine()
+            ActionRow { Primary("Continue") { continueOnInstant() } }
+        } else if (checking && !selfCheck && online) {
+            Text(
+                SentenceInstant.SKIP_WAIT, color = Lab.colors.muted, fontSize = 15.sp, textAlign = TextAlign.Center,
+                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).bouncyClickable(onClick = { selfCheck = true }).padding(vertical = 12.dp).testTag(SentenceCheckTags.SKIP_WAIT),
+            )
         } else {
             SelfAssess(if (typed) SentenceCheck.SELF_CHECK else SentenceCheck.SELF_CHECK_HANDWRITTEN) { ok -> onNext(ok, answer()) }
         }
-        if (checking) ClaudeCheckingRow()
+        if (checking && screen != "instant_ok") ClaudeCheckingRow()
         // Jev's instant read of the sentence while Claude grades it (docs/INSTANT_FEEDBACK.md).
-        if (typed) dev.jeromeswannack.chineselearning.lab.ui.study.InstantWhileChecking(
+        if (typed && screen != "instant_ok") dev.jeromeswannack.chineselearning.lab.ui.study.InstantWhileChecking(
             dev.jeromeswannack.chineselearning.lab.ui.study.instantSentenceBody(text, source ?: "typed", words, ex.task), checking,
+            preview = preview?.instant,
         )
         offlineNote?.let { Explanation(it) }
     }
@@ -240,7 +317,26 @@ data class SentenceMakingPreview(
     val exampleOpen: Boolean = false,
     val panel: SentenceCheckPreview? = null,
     val claude: dev.jeromeswannack.chineselearning.lab.data.api.ClaudePills? = null,
+    /** Screenshots: Jev's read while Claude checks (the instant ✓ / the soft line / the chips). */
+    val instant: dev.jeromeswannack.chineselearning.lab.data.api.InstantRead? = null,
 )
+
+/** "✓ Looks natural" + "Checking the details…" — the instant ✓ while Claude checks underneath (core SentenceInstant). */
+@Composable
+fun SentenceInstantOkLine() {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp).testTag(SentenceCheckTags.INSTANT_OK), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            "✓ ${SentenceInstant.OK_LABEL}", color = dev.jeromeswannack.chineselearning.lab.ui.study.ResultColors.ink(dev.jeromeswannack.chineselearning.lab.core.ResultState.RIGHT),
+            fontWeight = FontWeight.Bold, fontSize = 17.sp,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "details")
+            val a by t.animateFloat(0.3f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(500), androidx.compose.animation.core.RepeatMode.Reverse), label = "dot")
+            Box(Modifier.size(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFFA855F7).copy(alpha = a)))
+            Text(SentenceInstant.DETAILS, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(SentenceCheckTags.INSTANT_DETAILS))
+        }
+    }
+}
 
 // ============ Writing: cues ============
 

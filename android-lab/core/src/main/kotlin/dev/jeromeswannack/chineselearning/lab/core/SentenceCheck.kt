@@ -10,7 +10,7 @@ import java.util.Locale
  * Parity-tested by parity/fixtures/sentence-check.ts → SentenceCheckParityTest.
  */
 object SentenceCheck {
-    const val CHECK_VERSION = 4
+    const val CHECK_VERSION = 5
     const val FIX_VERSION = 4
     val GRADES = listOf("right", "needs_work", "wrong")
 

@@ -132,6 +132,9 @@ describe('lesson answer feedback', () => {
     // A spoken sentence is shown without the recogniser's punctuation (a pause is never grammar).
     expect(q('lesson-your-answer')?.textContent).toContain('我本来要去健身馆但是我学中文');
     expect(q('answer-check-checking')?.textContent).toContain('Claude is checking');
+    // Online, the self-check waits behind "Don't wait" while Claude checks (it doesn't compete with the read / the ✓).
+    expect(q('lesson-got-it')).toBeNull();
+    await act(async () => (q('lesson-skip-wait') as HTMLButtonElement).click());
     expect(q('lesson-got-it')).not.toBeNull();
     // The unrelated example is folded while Claude grades.
     expect(q('lesson-feedback-sentence')).toBeNull();

@@ -68,6 +68,13 @@ export const SENTENCE_FIXTURES: Array<{
     fix: { hanzi: '我们还不知道定下来的时间。', english: 'We don’t know the fixed time yet.' },
   },
   {
+    // Instant ✓ first (docs/INSTANT_FEEDBACK.md): a made-up sentence with 对 + 有希望 — right, after the instant ✓.
+    words: ['对', '有希望'],
+    sentence: '我对我们的足球队还有希望',
+    check: { grade: 'right', headline: 'Clear and natural use of 对…有希望', reason: 'You say what you still have hope for, and 对 introduces it naturally.', issues: [], uses_all_words: true },
+    fix: { hanzi: '我对我们的足球队还有希望。', english: 'I still have hope for our football team.' },
+  },
+  {
     words: ['本来', '要'],
     sentence: '我本来要去健身馆，但是我学中文。',
     check: {
