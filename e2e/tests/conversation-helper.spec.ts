@@ -190,3 +190,80 @@ test('the conversation helper pops up new words, helps when he asks twice, and k
   await page.getByTestId('conversation-session').click();
   await expect(page.getByTestId('conversation-word')).toHaveCount(2);
 });
+
+/**
+ * 🎙 Keep the audio + ✨ Make flashcards from this conversation (docs/CONVERSATION_HELPER.md "Kept
+ * audio and flashcards"). The microphone is Chromium's FAKE device (a synthetic tone — no real
+ * voice), the transcript the fake Soniox above; the cards come from the E2E stand-in proposer.
+ */
+test('keep the audio: the recording is kept privately; flashcards from the popped words', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const email = `conv-audio-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const { session_token: token } = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Conversation Tester' } });
+
+  await fakeConversationSoniox(page);
+  await page.goto(`/conversation?session_token=${token}`);
+  await expect(page.getByTestId('conversation-start')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('conversation-calibrate').uncheck();
+  await page.getByTestId('conversation-keep-audio').check();
+  await expect(page.getByTestId('conversation-consent')).toHaveText('🎙 Ask before recording — the audio is kept privately in your account.');
+  await expect(page.getByTestId('conversation-keep')).toBeChecked();
+  await page.getByTestId('conversation-go').click();
+
+  await expect(page.getByTestId('conversation-recording')).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __soniox: { config: unknown } }).__soniox.config)).toBe(true);
+  await expect(page.getByTestId('conversation-status')).toHaveText('Listening…');
+  await say(page, '2', '这个可以报销。');
+  await expect(page.getByTestId('conversation-popup')).toHaveAttribute('data-hanzi', '报销', { timeout: 5_000 });
+  await say(page, '2', '我上周出差了。');
+  await page.waitForTimeout(1500);
+
+  await page.getByTestId('conversation-stop').click();
+  await expect(page.getByTestId('conversation-after')).toBeVisible();
+  await expect(page.getByTestId('conversation-kept-audio')).toBeVisible();
+
+  // The recording reaches the server (after the session), private to its owner.
+  let sessionId = '';
+  await expect
+    .poll(async () => {
+      const { sessions } = await api<{ sessions: Array<{ id: string; has_audio: boolean; has_transcript: boolean }> }>(request, '/api/conversation-sessions', { token });
+      sessionId = sessions[0]?.id ?? '';
+      return sessions[0];
+    }, { timeout: 20_000 })
+    .toMatchObject({ has_audio: true, has_transcript: true });
+  const mine = await request.fetch(`${API}/api/conversation-audio/${sessionId}`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(mine.status()).toBe(200);
+  expect(mine.headers()['content-type']).toMatch(/^audio\//);
+  const nobody = await request.fetch(`${API}/api/conversation-audio/${sessionId}`);
+  expect(nobody.status()).toBe(404);
+  const { session } = await api<{ session: { transcript: Array<{ text: string; start_ms?: number; end_ms?: number }> } }>(request, `/api/conversation-sessions/${sessionId}`, { token });
+  const line = session.transcript.find((l) => l.text === '这个可以报销。');
+  expect(line?.start_ms).toBeGreaterThanOrEqual(0);
+  expect(line!.end_ms!).toBeGreaterThan(line!.start_ms!);
+
+  // ✨ Make flashcards: untick one word, Claude's (stand-in) cards with the heard sentence, add them.
+  const box = page.getByTestId('conversation-flashcards');
+  await expect(box.getByTestId('conversation-flashcards-word')).toHaveCount(2);
+  await box.getByTestId('conversation-flashcards-word').filter({ hasText: '出差' }).click();
+  await box.getByTestId('conversation-flashcards-go').click();
+  await expect(page.getByTestId('chat-card-item')).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByTestId('chat-card-item')).toContainText('报销');
+  await expect(page.getByTestId('chat-card-item')).toContainText('这个可以报销。');
+  await page.locator('.chat-cards-add').click();
+  await expect(page.getByTestId('chat-cards-added')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('chat-cards-done').click();
+  await expect(box.locator('.cf-done')).toBeVisible();
+
+  // The note exists in "From chats", with the heard sentence as its clue.
+  await expect
+    .poll(async () => {
+      const decks = await api<Array<{ id: string; name: string }>>(request, '/api/decks', { token });
+      const out: Array<[string, string | null]> = [];
+      for (const d of decks) {
+        const deck = await api<{ notes?: Array<{ hanzi: string; sentence_clue?: string | null }> }>(request, `/api/decks/${d.id}`, { token });
+        for (const n of deck.notes ?? []) out.push([n.hanzi, n.sentence_clue ?? null]);
+      }
+      return out;
+    }, { timeout: 15_000 })
+    .toContainEqual(['报销', '这个可以报销。']);
+});

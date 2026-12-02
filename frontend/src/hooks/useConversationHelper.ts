@@ -2,7 +2,9 @@
  * 💬 Conversation helper — the live screen's state (docs/CONVERSATION_HELPER.md): the microphone, the
  * live stream (services/conversation/liveStream.ts), the engine (services/conversation/helper.ts),
  * the screen kept awake, the pop-up on screen with its ding, "Paused — no connection", and the
- * session saved to the device (and the server when online) as words pop.
+ * session saved to the device (and the server when online) as words pop. "🎙 Keep the audio": the mic
+ * is also recorded (Opus, ~32 kbit/s) while the conversation runs; at the end the recording waits on
+ * the device and is uploaded once the session is on the server (services/conversation/sessions.ts).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DING_TONES, POPUP_SHOW_MS, markSpeakerAsMe, markSpeakerAsThem, sessionMinutes, type ConversationSession, type ConversationWord } from '@shared/conversation';
@@ -11,7 +13,7 @@ import { checkStruggle, deleteConversationWord } from '../api/conversationHelp';
 import { ConversationStream, type StreamState } from '../services/conversation/liveStream';
 import { ConversationHelperEngine, CALIBRATION_MAX_MS, type ShownPopup } from '../services/conversation/helper';
 import { loadConversationLexicon } from '../services/conversation/device';
-import { flushConversationSessions, saveLocalSession } from '../services/conversation/sessions';
+import { flushConversationSessions, saveLocalAudio, saveLocalSession } from '../services/conversation/sessions';
 import { playTones } from '../services/calls/callSounds';
 import { track } from '../services/analytics';
 
@@ -33,7 +35,9 @@ export interface UseConversationHelper {
   line: LiveLine | null;
   words: ConversationWord[];
   session: ConversationSession | null;
-  start: (opts: { calibrate: boolean; ding: boolean; keepTranscript: boolean }) => Promise<void>;
+  start: (opts: { calibrate: boolean; ding: boolean; keepTranscript: boolean; keepAudio?: boolean }) => Promise<void>;
+  /** The conversation is being recorded ("🎙 Keep the audio"). */
+  recording: boolean;
   skipCalibration: () => void;
   swap: (to: 'me' | 'them') => void;
   dismissPopup: () => void;
@@ -47,6 +51,44 @@ function newSessionId(): string {
   return `conv_${crypto.randomUUID()}`;
 }
 
+/** The kept recording: Opus in WebM where the browser has it (Chrome / Android), else its default. */
+function startKeptRecorder(track: MediaStreamTrack): { recorder: MediaRecorder; chunks: Blob[] } | null {
+  if (typeof MediaRecorder === 'undefined') return null;
+  const chunks: Blob[] = [];
+  const types = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+  const mimeType = types.find((t) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t));
+  try {
+    const recorder = new MediaRecorder(new MediaStream([track]), { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 });
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+    recorder.start(10_000);
+    return { recorder, chunks };
+  } catch {
+    return null;
+  }
+}
+
+/** Stop the recorder and hand back the whole recording (its last chunk included). */
+function finishKeptRecorder(kept: { recorder: MediaRecorder; chunks: Blob[] }): Promise<Blob> {
+  const { recorder, chunks } = kept;
+  const done = () => new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || 'audio/webm' });
+  if (recorder.state === 'inactive') return Promise.resolve(done());
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(done()), 3000);
+    recorder.onstop = () => {
+      clearTimeout(t);
+      resolve(done());
+    };
+    try {
+      recorder.stop();
+    } catch {
+      clearTimeout(t);
+      resolve(done());
+    }
+  });
+}
+
 export function useConversationHelper(): UseConversationHelper {
   const [phase, setPhase] = useState<HelperPhase>('start');
   const [error, setError] = useState<string | null>(null);
@@ -55,6 +97,8 @@ export function useConversationHelper(): UseConversationHelper {
   const [line, setLine] = useState<LiveLine | null>(null);
   const [words, setWords] = useState<ConversationWord[]>([]);
   const [session, setSession] = useState<ConversationSession | null>(null);
+  const [recording, setRecording] = useState(false);
+  const keptRef = useRef<{ recorder: MediaRecorder; chunks: Blob[] } | null>(null);
 
   const engineRef = useRef<ConversationHelperEngine | null>(null);
   const streamRef = useRef<ConversationStream | null>(null);
@@ -92,6 +136,17 @@ export function useConversationHelper(): UseConversationHelper {
   }, []);
 
   const cleanup = useCallback(() => {
+    // Unmounted mid-recording: nothing is kept (the end of a conversation hands the recording over first).
+    const kept = keptRef.current;
+    keptRef.current = null;
+    if (kept && kept.recorder.state !== 'inactive') {
+      kept.recorder.ondataavailable = null;
+      try {
+        kept.recorder.stop();
+      } catch {
+        /* stopped */
+      }
+    }
     streamRef.current?.stop();
     streamRef.current = null;
     trackRef.current?.stop();
@@ -137,8 +192,9 @@ export function useConversationHelper(): UseConversationHelper {
   }, []);
 
   const start = useCallback(
-    async (opts: { calibrate: boolean; ding: boolean; keepTranscript: boolean }) => {
-      optsRef.current = { ding: opts.ding, keepTranscript: opts.keepTranscript };
+    async (opts: { calibrate: boolean; ding: boolean; keepTranscript: boolean; keepAudio?: boolean }) => {
+      // Kept audio needs the transcript (its lines, with their times, are what Real voices plays).
+      optsRef.current = { ding: opts.ding, keepTranscript: opts.keepTranscript || !!opts.keepAudio };
       setError(null);
       setPhase('preparing');
       let media: MediaStream;
@@ -182,6 +238,11 @@ export function useConversationHelper(): UseConversationHelper {
       setWords([]);
       const track0 = media.getAudioTracks()[0];
       trackRef.current = track0;
+      if (opts.keepAudio) {
+        keptRef.current = startKeptRecorder(track0);
+        if (keptRef.current) engine.recordingStartedAt = Date.now();
+        setRecording(!!keptRef.current);
+      }
       const live = new ConversationStream({
         getSession: getCallListenSession,
         diarize: true,
@@ -201,7 +262,7 @@ export function useConversationHelper(): UseConversationHelper {
       } else live.start(track0);
       void wake();
       timers.current.push(setInterval(() => engine.tick(), 1000));
-      track('conversation.start', { calibrate: opts.calibrate, ding: opts.ding, keep_transcript: opts.keepTranscript });
+      track('conversation.start', { calibrate: opts.calibrate, ding: opts.ding, keep_transcript: opts.keepTranscript, keep_audio: !!keptRef.current });
       if (opts.calibrate) {
         engine.startCalibration();
         setPhase('calibrate');
@@ -237,9 +298,15 @@ export function useConversationHelper(): UseConversationHelper {
 
   const stop = useCallback(async () => {
     const engine = engineRef.current;
+    const kept = keptRef.current;
+    keptRef.current = null;
+    const audio = kept ? finishKeptRecorder(kept) : null;
     cleanup();
+    setRecording(false);
     setPopup(null);
     if (engine) await engine.collectLeftovers();
+    const sid = sessionRef.current?.id;
+    if (audio && sid) await saveLocalAudio(sid, await audio).catch(() => undefined);
     persist(true);
     setPhase('ended');
     const s = sessionRef.current;
@@ -259,5 +326,5 @@ export function useConversationHelper(): UseConversationHelper {
     [persist, phase],
   );
 
-  return { phase, error, stream, popup, line, words, session, start, skipCalibration, swap, dismissPopup: () => setPopup(null), stop, removeWord };
+  return { phase, error, stream, popup, line, words, session, recording, start, skipCalibration, swap, dismissPopup: () => setPopup(null), stop, removeWord };
 }

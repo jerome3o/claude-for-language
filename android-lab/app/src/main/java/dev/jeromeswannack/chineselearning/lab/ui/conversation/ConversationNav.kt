@@ -28,6 +28,7 @@ import dev.jeromeswannack.chineselearning.lab.core.conversation.ConversationSess
 import dev.jeromeswannack.chineselearning.lab.core.conversation.ConversationSpeech
 import dev.jeromeswannack.chineselearning.lab.core.conversation.PopupReason
 import dev.jeromeswannack.chineselearning.lab.core.conversation.SpeakerRole
+import dev.jeromeswannack.chineselearning.lab.data.api.ConversationProposeBody
 import dev.jeromeswannack.chineselearning.lab.data.api.ConversationSessionDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ConversationSummaryDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ConversationWordDto
@@ -42,6 +43,7 @@ import dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationLexi
 import dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationListener
 import dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationMic
 import dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationStore
+import dev.jeromeswannack.chineselearning.lab.data.conversation.KeptAudioRecorder
 import dev.jeromeswannack.chineselearning.lab.data.conversation.ShownPopup
 import dev.jeromeswannack.chineselearning.lab.data.conversation.notesForWord
 import dev.jeromeswannack.chineselearning.lab.data.upnext.UpNextStore
@@ -84,7 +86,10 @@ fun NavGraphBuilder.conversationGraph(nav: LabNav) {
         var words by remember { mutableStateOf<List<ConversationWordDto>?>(null) }
         LaunchedEffect(id) { words = app.safely("call words") { ConversationStore.callWords(app, id) } ?: emptyList() }
         words?.let { list ->
-            ConversationWordsRoute(app, list, where = "call", title = "🔔 Words that popped up", onBack = nav::back, onRemove = { w -> words = list.filter { it.id != w.id } })
+            ConversationWordsRoute(
+                app, list, where = "call", title = "🔔 Words that popped up", onBack = nav::back, onRemove = { w -> words = list.filter { it.id != w.id } },
+                target = ConversationProposeBody(call_id = id),
+            )
         }
     }
     composable(Routes.route("/conversation/history/{id}")) { entry ->
@@ -96,7 +101,8 @@ fun NavGraphBuilder.conversationGraph(nav: LabNav) {
         session?.let { s ->
             ConversationWordsRoute(
                 app, s.words, where = "history",
-                title = sessionTitle(ConversationSummaryDto(s.id, s.kind, s.call_id, s.started_at, s.ended_at, s.minutes, s.words.size, s.transcript != null)),
+                title = sessionTitle(ConversationSummaryDto(s.id, s.kind, s.call_id, s.started_at, s.ended_at, s.minutes, s.words.size, s.transcript != null, s.has_audio)),
+                target = ConversationProposeBody(session_id = s.id),
                 transcript = s.transcript?.map { (if (it.role == "me") "You  " else if (it.role == "them") "Them  " else "…  ") + it.text } ?: emptyList(),
                 onBack = nav::back,
                 onRemove = { w -> scope.launch { session = ConversationStore.removeWord(app, s.id, w.id) ?: s.copy(words = s.words.filter { it.id != w.id }) } },
@@ -118,8 +124,11 @@ fun ConversationWordsRoute(
     transcript: List<String> = emptyList(),
     onHistory: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    /** "✨ Make flashcards from this conversation": a session or a call (null = none). */
+    target: ConversationProposeBody? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val cards = rememberConversationFlashcards(app, words, target, where)
     var notes by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var messages by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var adding by remember { mutableStateOf<ConversationWordDto?>(null) }
@@ -153,7 +162,11 @@ fun ConversationWordsRoute(
             },
         ),
         onBack = onBack, onHistory = onHistory, onDelete = onDelete,
+        flashcards = cards?.let { c ->
+            { ConversationFlashcardsCard(c.chosen, words, c.busy, c.error, c.done, onToggle = c::toggle, onMake = { scope.launch { c.propose() } }) }
+        },
     )
+    cards?.let { ConversationFlashcardsSheet(app, it) }
     adding?.let { w ->
         val tools = remember(app) { CardTools(app) }
         AddWordSheet(
@@ -198,6 +211,7 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
             start = ConversationStartUi(
                 ding = ConversationStore.readSwitch(app, ConversationSessions.DING_KEY, true),
                 keepTranscript = ConversationStore.readSwitch(app, ConversationSessions.KEEP_TRANSCRIPT_KEY, false),
+                keepAudio = ConversationStore.readSwitch(app, ConversationSessions.KEEP_AUDIO_KEY, false),
             ),
         ),
     )
@@ -209,10 +223,13 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
     private var popupFade: Job? = null
     private var network: Job? = null
     private var session: ConversationSessionDto? = null
+    /** "🎙 Keep the audio": the recording being written (null = off / no recorder). */
+    private var kept: KeptAudioRecorder? = null
 
     fun setCalibrate(on: Boolean) = _ui.update { it.copy(start = it.start.copy(calibrate = on)) }
     fun setDing(on: Boolean) { ConversationStore.writeSwitch(app, ConversationSessions.DING_KEY, on); _ui.update { it.copy(start = it.start.copy(ding = on)) } }
     fun setKeep(on: Boolean) { ConversationStore.writeSwitch(app, ConversationSessions.KEEP_TRANSCRIPT_KEY, on); _ui.update { it.copy(start = it.start.copy(keepTranscript = on)) } }
+    fun setKeepAudio(on: Boolean) { ConversationStore.writeSwitch(app, ConversationSessions.KEEP_AUDIO_KEY, on); _ui.update { it.copy(start = it.start.copy(keepAudio = on)) } }
     fun micDenied() = _ui.update { it.copy(start = it.start.copy(starting = false, error = "The app can’t use the microphone. Allow it in Android’s settings and try again.")) }
 
     private fun show(p: ShownPopup) {
@@ -260,8 +277,17 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
                 },
             )
             listener = l
-            val m = ConversationMic { pcm, n -> l.feed(pcm, n) }
+            // The kept recording counts the same samples the listener does, so the lines' times point into it.
+            val rec = if (opts.keepAudio) withContext(Dispatchers.IO) { KeptAudioRecorder.open(app.outbox.stageFile("conversation-${session!!.id}"), ConversationMic.RATE) } else null
+            kept = rec
+            eng.recording = rec != null
+            val m = ConversationMic { pcm, n ->
+                l.feed(pcm, n)
+                rec?.write(pcm, n)
+            }
             if (!m.start()) {
+                rec?.cancel()
+                kept = null
                 micDenied()
                 return@launch
             }
@@ -271,7 +297,7 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
                 app.online.collect { on -> if (on) l.resume() else if (l.state != "idle") l.pause() }
             }
             ticker = viewModelScope.launch { while (isActive) { delay(1000); eng.tick() } }
-            app.analytics.track("conversation.start", mapOf("calibrate" to opts.calibrate, "ding" to opts.ding, "keep_transcript" to opts.keepTranscript))
+            app.analytics.track("conversation.start", mapOf("calibrate" to opts.calibrate, "ding" to opts.ding, "keep_transcript" to opts.keepTranscript, "keep_audio" to (rec != null)))
             if (opts.calibrate) {
                 eng.startCalibration()
                 viewModelScope.launch {
@@ -279,7 +305,7 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
                     if (eng.calibrating) eng.finishCalibration()
                 }
             } else app.analytics.track("conversation.calibrated", mapOf("result" to "skipped"))
-            _ui.update { it.copy(listening = true, start = it.start.copy(starting = false), live = ConversationLiveUi(calibrating = opts.calibrate, stream = l.state)) }
+            _ui.update { it.copy(listening = true, start = it.start.copy(starting = false), live = ConversationLiveUi(calibrating = opts.calibrate, stream = l.state, recording = rec != null)) }
         }
     }
 
@@ -297,7 +323,7 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
 
     fun dismissPopup() = _ui.update { it.copy(live = it.live.copy(popup = null)) }
 
-    private fun persist(ended: Boolean) {
+    private fun persist(ended: Boolean, after: (suspend () -> Unit)? = null) {
         val eng = engine ?: return
         val s = session ?: return
         val endedAt = if (ended) (s.ended_at ?: Instant.now().toString()) else s.ended_at
@@ -305,11 +331,14 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
             ended_at = endedAt,
             minutes = ConversationSessions.minutes(s.started_at, endedAt ?: Instant.now().toString()),
             words = eng.wordsSnapshot(),
-            transcript = if (_ui.value.start.keepTranscript) eng.transcript() else null,
+            transcript = if (_ui.value.start.keepTranscript || eng.recording) eng.transcript() else null,
         )
         session = next
         _ui.update { it.copy(session = next) }
-        app.scope.launch { app.safely("conversation save") { ConversationStore.save(app, next, upload = ended) } }
+        app.scope.launch {
+            app.safely("conversation save") { ConversationStore.save(app, next, upload = ended) }
+            after?.let { app.safely("conversation audio") { it() } }
+        }
     }
 
     private fun release() {
@@ -320,9 +349,15 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
 
     fun stop() {
         release()
+        val rec = kept
+        kept = null
         viewModelScope.launch {
             engine?.collectLeftovers()
-            persist(true)
+            val file = rec?.let { r -> withContext(Dispatchers.IO) { r.finish() } }
+            val sid = session?.id
+            if (file != null && sid != null) session = session?.copy(has_audio = true)
+            // The recording is queued right after the session (the Outbox keeps order).
+            persist(true, after = if (file != null && sid != null) ({ ConversationStore.saveAudio(app, sid, file, rec.mime) }) else null)
             val s = session
             val eng = engine
             if (s != null && eng != null) {
@@ -341,6 +376,9 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
     override fun onCleared() {
         if (_ui.value.listening) {
             release()
+            // Left mid-conversation: the words are saved, the half-made recording is not.
+            kept?.cancel()
+            kept = null
             persist(true)
         }
     }
@@ -363,6 +401,7 @@ private fun ConversationRoute(nav: LabNav) {
         ui.ended -> ConversationWordsRoute(
             app, ui.session?.words ?: emptyList(), where = "table", title = "After the conversation",
             onBack = nav::back, onRemove = vm::removeWord, onHistory = { nav.open("/conversation/history") },
+            target = ui.session?.let { ConversationProposeBody(session_id = it.id) },
         )
         ui.listening -> ConversationLiveScreen(
             ui.live,
@@ -377,6 +416,7 @@ private fun ConversationRoute(nav: LabNav) {
                     onCalibrate = vm::setCalibrate,
                     onDing = vm::setDing,
                     onKeep = vm::setKeep,
+                    onKeepAudio = vm::setKeepAudio,
                     onStart = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.start()
                         else permission.launch(Manifest.permission.RECORD_AUDIO)

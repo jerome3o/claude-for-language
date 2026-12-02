@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { popupSummaryLine, type ConversationWord } from '@shared/conversation';
 import { ConversationWordList } from './ConversationWordList';
+import { ConversationFlashcards } from './ConversationFlashcards';
 import { loadCallWords } from '../../services/conversation/sessions';
 import './conversation.css';
 
@@ -23,6 +24,7 @@ export function CallPopupWords({ callId }: { callId: string }) {
     <section className="detail-section cr-section" data-testid="review-popup-words">
       <h2>🔔 Words that popped up</h2>
       <p className="cr-muted">{popupSummaryLine(words)} — add them as cards or study them today.</p>
+      <ConversationFlashcards words={words} target={{ call_id: callId }} where="call" />
       <ConversationWordList words={words} where="call" />
     </section>
   );

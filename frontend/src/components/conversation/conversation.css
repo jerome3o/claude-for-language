@@ -385,3 +385,67 @@
 .cw-empty {
   color: var(--color-text-light);
 }
+
+/* ── 🎙 Keep the audio + ✨ Make flashcards from this conversation ─────── */
+.ch-consent.strong {
+  background: color-mix(in srgb, var(--color-error) 10%, var(--color-surface));
+  color: var(--color-error);
+  border: 1px solid currentColor;
+}
+.ch-rec-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #ef9a9a;
+}
+.ch-kept {
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+  margin: 0 0 0.75rem;
+}
+.cf-box {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 0.85rem 0.9rem 0.95rem;
+  margin: 0 0 1rem;
+}
+.cf-title {
+  font-size: 1.05rem;
+  margin: 0 0 0.2rem;
+}
+.cf-hint {
+  color: var(--color-text-light);
+  font-size: 0.875rem;
+  margin: 0 0 0.65rem;
+}
+.cf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+.cf-chip {
+  min-height: 44px;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-background);
+  color: var(--color-text-light);
+  font-size: 1.05rem;
+}
+.cf-chip.on {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-background));
+  font-weight: 600;
+}
+.cf-go {
+  width: 100%;
+  min-height: 48px;
+}
+.cf-done {
+  margin: 0.6rem 0 0;
+  color: var(--color-success);
+  font-weight: 600;
+}

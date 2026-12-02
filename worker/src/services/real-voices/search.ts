@@ -14,6 +14,7 @@
  */
 import { characterRank, type FrequencyIndex } from '@shared/decks/frequency';
 import { segmentTexts, type SegmentDictionary } from '@shared/chinese/segment';
+import { preferSourceMatches } from '@shared/conversation';
 import { normalizeRealVoiceQuery, orderRealVoiceMatches, type RealVoiceKind, type RealVoiceMatch, type RealVoicePlayable, type RealVoiceSearchResult } from '@shared/real-voices';
 import { codePointIndexOf, matchTimes, parseCharTimes } from './build';
 import { accessSql, addedAtSql } from './store';
@@ -111,7 +112,7 @@ export async function searchRealVoices(
   db: D1Database,
   userId: string,
   rawQuery: string,
-  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null },
+  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null; prefer?: ReadonlySet<string> },
 ): Promise<RealVoiceSearchResult> {
   const q = normalizeRealVoiceQuery(rawQuery);
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(opts.limit ?? DEFAULT_LIMIT)));
@@ -146,7 +147,10 @@ export async function searchRealVoices(
       candidates.push(toMatch(r, at, len, false));
     }
   }
-  return { q, matches: orderRealVoiceMatches(candidates, limit), total: candidates.length, sources: new Set(candidates.map((c) => c.src)).size };
+  const ordered = orderRealVoiceMatches(candidates, limit);
+  // The hook for sources the learner's own cards came from (💬 a conversation his card was made in): first.
+  const matches = opts.prefer?.size ? preferSourceMatches(candidates, ordered, opts.prefer, limit) : ordered;
+  return { q, matches, total: candidates.length, sources: new Set(candidates.map((c) => c.src)).size };
 }
 
 /** How many indexed sources this user can hear (the empty state says "nothing indexed yet"). */

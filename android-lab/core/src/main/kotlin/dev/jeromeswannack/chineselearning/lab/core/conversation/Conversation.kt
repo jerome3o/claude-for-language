@@ -580,6 +580,10 @@ object ConversationSessions {
     const val DING_KEY = "conversation-ding-v1"
     const val CALL_POPUPS_KEY = "call-word-popups-v1"
     const val CONSENT_NOTE = "Tell the people you’re talking with that the app is listening."
+    /** "🎙 Keep the audio" (per device, off by default) and its stronger note. */
+    const val KEEP_AUDIO_KEY = "conversation-keep-audio-v1"
+    const val KEEP_AUDIO_NOTE = "Ask before recording — the audio is kept privately in your account."
+    const val MAX_CONVERSATION_AUDIO_BYTES = 60L * 1024 * 1024
 
     data class Tone(val freq: Double, val at: Int, val ms: Int, val gain: Double)
 

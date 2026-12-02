@@ -83,7 +83,9 @@ export class ConversationHelperEngine {
   popups: PopupState = EMPTY_POPUPS;
   struggle: StruggleState = EMPTY_STRUGGLE;
   /** Every finished line of this session (for the check's context; saved only with "Keep the transcript"). */
-  lines: Array<TranscriptLine & { speaker: string | null }> = [];
+  lines: Array<TranscriptLine & { speaker: string | null; wall_start: number; wall_end: number }> = [];
+  /** "🎙 Keep the audio": when the kept recording started (epoch ms); lines are placed in it. */
+  recordingStartedAt: number | null = null;
   words: ConversationWord[] = [];
   speakersSeen: string[] = [];
   private calibration: ConversationUtterance[] | null = null;
@@ -132,7 +134,7 @@ export class ConversationHelperEngine {
       return;
     }
     const role = speakerRole(u.speaker, this.speakers);
-    const line = { role, text: u.text, at, speaker: u.speaker };
+    const line = { role, text: u.text, at, speaker: u.speaker, wall_start: u.start_ms, wall_end: u.end_ms };
     this.lines.push(line);
     if (this.lines.length > 4000) this.lines.splice(0, this.lines.length - 4000);
     this.events.onLine?.(line);
@@ -257,6 +259,15 @@ export class ConversationHelperEngine {
 
   /** The transcript as saved (only with "Keep the transcript"). */
   transcript(): ConversationLine[] {
-    return this.lines.map((l) => ({ role: l.role, text: l.text, at: new Date(l.at).toISOString() }));
+    const t0 = this.recordingStartedAt;
+    return this.lines.map((l) => {
+      const line: ConversationLine = { role: l.role, text: l.text, at: new Date(l.at).toISOString() };
+      // Wall-clock token times (> 1e12) → ms into the kept recording.
+      if (t0 !== null && l.wall_start > 1e12 && l.wall_end > l.wall_start && l.wall_start >= t0) {
+        line.start_ms = l.wall_start - t0;
+        line.end_ms = l.wall_end - t0;
+      }
+      return line;
+    });
   }
 }

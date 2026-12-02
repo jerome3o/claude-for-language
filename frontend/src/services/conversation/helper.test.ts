@@ -96,3 +96,25 @@ describe('ConversationHelperEngine', () => {
     expect(engine.words[1].english).toBe('出差-en');
   });
 });
+
+describe('🎙 Keep the audio: lines placed in the recording', () => {
+  it('turns wall-clock token times into ms from the recording’s start', async () => {
+    const { wallClock } = await import('./liveStream');
+    const t0 = 1_764_000_000_000;
+    expect(wallClock({ speaker: '2', text: '这个可以报销。', start_ms: 1200, end_ms: 2400 }, t0)).toMatchObject({ start_ms: t0 + 1200, end_ms: t0 + 2400 });
+    expect(wallClock({ speaker: '2', text: 'x', start_ms: -1, end_ms: -1 }, t0)).toMatchObject({ start_ms: -1, end_ms: -1 });
+
+    const { engine } = setup();
+    engine.recordingStartedAt = t0;
+    engine.hear({ speaker: '2', text: '这个可以报销。', start_ms: t0 + 31_000, end_ms: t0 + 33_200 });
+    engine.hear({ speaker: '2', text: '没有时间。', start_ms: -1, end_ms: -1 });
+    const t = engine.transcript();
+    expect(t[0]).toMatchObject({ text: '这个可以报销。', start_ms: 31_000, end_ms: 33_200 });
+    expect(t[1].start_ms).toBeUndefined();
+
+    // Without a recording: no times.
+    const other = setup().engine;
+    other.hear({ speaker: '2', text: '这个可以报销。', start_ms: t0 + 31_000, end_ms: t0 + 33_200 });
+    expect(other.transcript()[0].start_ms).toBeUndefined();
+  });
+});

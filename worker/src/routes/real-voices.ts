@@ -17,6 +17,7 @@ import { clipResponse, ClipError } from '../services/real-voices/clip';
 import { sourceForUser, sourceSegments } from '../services/real-voices/store';
 import { backfillTargets, enqueueRealVoicesIndex, indexStats, runRealVoicesIndex } from '../services/real-voices/job';
 import { realVoicesEnabled, setRealVoices } from '../services/real-voices/setting';
+import { preferredConversationSources } from '../services/conversation-kept-audio';
 
 const routes = new Hono<{ Bindings: Env }>();
 routes.use('/admin/real-voices/*', adminMiddleware);
@@ -26,7 +27,8 @@ routes.get('/real-voices', async (c) => {
   const q = c.req.query('q') ?? '';
   const limit = Number(c.req.query('limit')) || undefined;
   const started = Date.now();
-  const result = await searchRealVoices(c.env.DB, user.id, q, { limit, dict: segmentDictionary(), freq: frequencyIndex() });
+  const prefer = await preferredConversationSources(c.env.DB, user.id, q);
+  const result = await searchRealVoices(c.env.DB, user.id, q, { limit, dict: segmentDictionary(), freq: frequencyIndex(), prefer });
   const available = result.matches.length ? result.sources : await countMySources(c.env.DB, user.id);
   return c.json({ ...result, available_sources: available, enabled: realVoicesEnabled(user), ms: Date.now() - started });
 });
