@@ -31,6 +31,7 @@ data class RealVoiceSourceDto(
     val title: String = "",
     val label: String? = null,
     val playable: String = "clip",
+    val media_path: String? = null,
     val segment_count: Int = 0,
     val duration_ms: Long? = null,
 )
@@ -90,6 +91,12 @@ object RealVoicesStore {
     suspend fun segments(app: LabApp, src: String, fromI: Int, toI: Int): RealVoiceSegmentsDto {
         if (!app.online.value) throw RealVoicesOffline()
         return app.repo.api.get("/api/real-voices/segments?src=${enc(src)}&from_i=$fromI&to_i=$toI")
+    }
+
+    /** The 40 segments around [atMs] (the source page). */
+    suspend fun segmentsAt(app: LabApp, src: String, atMs: Long): RealVoiceSegmentsDto {
+        if (!app.online.value) throw RealVoicesOffline()
+        return app.repo.api.get("/api/real-voices/segments?src=${enc(src)}&at=$atMs")
     }
 
     private fun clipDir(app: LabApp) = File(app.filesDir, "real-voices")
@@ -153,7 +160,48 @@ class RealClipPlayer : PlaybackBus.Member {
         }
     }
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var stopAt: Runnable? = null
+
+    /**
+     * A `seek` source (a file that can't be cut — an .m4a upload): the file streamed from [url] (with
+     * [headers]), played from [fromMs] to [toMs].
+     */
+    fun playStream(id: String, context: android.content.Context, url: String, headers: Map<String, String>, fromMs: Long, toMs: Long): Boolean {
+        stop()
+        if (!PlaybackBus.mayPlay()) return false
+        return runCatching {
+            val mp = MediaPlayer()
+            mp.setDataSource(context, android.net.Uri.parse(url), headers)
+            mp.setOnErrorListener { p, _, _ -> if (player === p) stop(); true }
+            mp.setOnCompletionListener { if (player === it) stop() }
+            mp.setOnPreparedListener { p ->
+                if (player !== p) return@setOnPreparedListener
+                if (android.os.Build.VERSION.SDK_INT >= 26) p.seekTo(fromMs, MediaPlayer.SEEK_CLOSEST) else p.seekTo(fromMs.toInt())
+                p.start()
+                val check = object : Runnable {
+                    override fun run() {
+                        val cur = player ?: return
+                        if (cur !== p) return
+                        if (runCatching { p.currentPosition.toLong() }.getOrDefault(toMs) >= toMs) stop() else handler.postDelayed(this, 100)
+                    }
+                }
+                stopAt = check
+                handler.postDelayed(check, 200)
+            }
+            player = mp
+            _playing.value = id
+            mp.prepareAsync()
+            true
+        }.getOrElse {
+            stop()
+            false
+        }
+    }
+
     fun stop() {
+        stopAt?.let { handler.removeCallbacks(it) }
+        stopAt = null
         player?.let { p -> runCatching { p.stop() }; runCatching { p.release() } }
         player = null
         _playing.value = null

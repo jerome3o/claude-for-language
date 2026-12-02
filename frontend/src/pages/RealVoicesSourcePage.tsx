@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { formatClipTime, REAL_VOICE_KIND_LABELS, sentenceClipWindow, type RealVoiceSegment } from '@shared/real-voices';
+import { formatClipTime, isAudioPlayable, REAL_VOICE_KIND_LABELS, sentenceClipWindow, type RealVoiceSegment } from '@shared/real-voices';
 import { getSegments, OfflineError, playRealClip, stopRealClip, type SourceInfo } from '../services/realVoices';
 import { onStopAllPlayback, stopAllPlayback } from '../utils/audioPlayback';
 import { track } from '../services/analytics';
@@ -63,14 +63,14 @@ export function RealVoicesSourcePage() {
           if (next) void play(next, true);
           else setPlayOn(false);
         },
-      });
+      }, source);
       track('real_voices.play', { what: 'sentence', kind: source?.kind ?? 'podcast', where: 'source', cached: false });
     } catch (err) {
       setPlaying(null);
       setPlayOn(false);
       setError(err instanceof OfflineError ? 'Playing needs a connection.' : err instanceof Error ? err.message : 'It didn’t play');
     }
-  }, [src, source?.kind]);
+  }, [src, source]);
 
   const stop = () => {
     playOnRef.current = false;
@@ -91,7 +91,7 @@ export function RealVoicesSourcePage() {
           </p>
         )}
         {error && <p className="rv-notice" role="alert">{error}</p>}
-        {source?.playable === 'clip' && first && (
+        {source && isAudioPlayable(source.playable) && first && (
           <div className="rv-actions" style={{ marginBottom: '0.5rem' }}>
             {playOn ? (
               <button type="button" className="rv-btn playing" onClick={stop} data-testid="real-voices-source-stop">■ Stop</button>
@@ -109,7 +109,7 @@ export function RealVoicesSourcePage() {
                 <p className="rv-zh" lang="zh-CN">{s.text}</p>
                 {s.english && <p className="rv-en">{s.english}</p>}
               </div>
-              {source?.playable === 'clip' && (
+              {source && isAudioPlayable(source.playable) && (
                 <button type="button" className={`rv-btn${playing === s.i ? ' playing' : ''}`} onClick={() => (playing === s.i ? stop() : void play(s, false))} aria-label="Play this sentence">
                   {playing === s.i ? '■' : '▶'}
                 </button>

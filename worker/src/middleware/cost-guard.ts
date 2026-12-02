@@ -82,6 +82,9 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/podcasts\/episodes\/[^/]+\/(retry|lesson)$/,
   // 📺 Watch (docs/WATCH.md): a video's transcript (Gemini reads it, Claude translates it).
   /^\/api\/watch\/videos$/,
+  // 🎧 My audio: a new upload (it will be transcribed) and a retry.
+  /^\/api\/my-audio$/,
+  /^\/api\/my-audio\/[^/]+\/retry$/,
   /^\/api\/watch\/videos\/[^/]+\/retry$/,
   /^\/api\/relationships\/[^/]+\/session-notes$/,
   /^\/api\/relationships\/[^/]+\/session-notes\/[^/]+\/retry$/,

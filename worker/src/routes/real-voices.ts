@@ -61,7 +61,7 @@ routes.get('/real-voices/segments', async (c) => {
   }
   const segments = await sourceSegments(c.env.DB, src.rid, fromI, toI);
   return c.json({
-    source: { src: src.ref, kind: src.kind, source_id: src.source_id, title: src.title, label: src.label, playable: src.playable, segment_count: src.segment_count, duration_ms: src.duration_ms },
+    source: { src: src.ref, kind: src.kind, source_id: src.source_id, title: src.title, label: src.label, playable: src.playable, media_path: src.media_path, segment_count: src.segment_count, duration_ms: src.duration_ms },
     segments,
   });
 });
@@ -84,7 +84,7 @@ routes.post('/admin/real-voices/backfill', async (c) => {
   let queued = 0;
   const indexed: unknown[] = [];
   if (!dryRun) {
-    const all = [...plan.podcasts.map((id) => ['podcast', id] as const), ...plan.videos.map((id) => ['video', id] as const)];
+    const all = Object.entries(plan).flatMap(([kind, ids]) => ids.map((id) => [kind, id] as const));
     // `inline`: index the first few right here (to check the index at once), queue the rest.
     const inlineN = body.inline ? Math.min(3, all.length) : 0;
     for (const [kind, id] of all.slice(0, inlineN)) indexed.push({ kind, id, ...(await runRealVoicesIndex(c.env, kind, id)) });
@@ -93,7 +93,7 @@ routes.post('/admin/real-voices/backfill', async (c) => {
       queued++;
     }
   }
-  return c.json({ dry_run: dryRun, plan: { podcasts: plan.podcasts.length, videos: plan.videos.length }, queued, indexed, stats: await indexStats(c.env.DB) });
+  return c.json({ dry_run: dryRun, plan: Object.fromEntries(Object.entries(plan).map(([k, ids]) => [k, ids.length])), queued, indexed, stats: await indexStats(c.env.DB) });
 });
 
 export default routes;

@@ -12,12 +12,14 @@ import type { Env } from '../../types';
 import { segmentDictionary } from '../segmenter';
 import { parseSegments, getEpisode } from '../podcasts/store';
 import { getVideo, parseLines } from '../watch/store';
+import { getUserAudio, parseSegments as parseUserAudioSegments } from '../user-audio';
 import { indexMp3, NotMp3Error } from '../transcript-timing/mp3-index';
 import { trackServer } from '../analytics/server-events';
 import { charTimesForSegments, unpackTokenTimes } from './build';
 import { REAL_VOICES_INDEX_VERSION, deleteSource, sourceRef, writeSourceIndex, type IndexSegment, type IndexSourceInput } from './store';
 
-export type RealVoicesSourceKind = 'podcast' | 'video';
+/** A source kind with an adapter in SOURCE_ADAPTERS ('podcast', 'video', 'upload', …). */
+export type RealVoicesSourceKind = string;
 
 export interface RealVoicesIndexMessage {
   kind: 'real_voices_index';
@@ -27,7 +29,7 @@ export interface RealVoicesIndexMessage {
 
 export function isRealVoicesIndexMessage(body: unknown): body is RealVoicesIndexMessage {
   const b = body as Partial<RealVoicesIndexMessage> | null;
-  return !!b && b.kind === 'real_voices_index' && (b.sourceKind === 'podcast' || b.sourceKind === 'video') && typeof b.sourceId === 'string';
+  return !!b && b.kind === 'real_voices_index' && typeof b.sourceKind === 'string' && !!SOURCE_ADAPTERS[b.sourceKind] && typeof b.sourceId === 'string';
 }
 
 export async function enqueueRealVoicesIndex(env: Pick<Env, 'AUDIO_LESSON_QUEUE'>, sourceKind: RealVoicesSourceKind, sourceId: string, delaySeconds = 0): Promise<void> {
@@ -53,41 +55,108 @@ async function frameTable(env: Pick<Env, 'AUDIO_BUCKET'>, key: string): Promise<
   }
 }
 
-/** What a podcast episode / Watch video indexes as (null: not ready / gone). */
-export async function indexInputFor(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, kind: RealVoicesSourceKind, id: string): Promise<IndexSourceInput | null> {
-  if (kind === 'podcast') {
-    const ep = await getEpisode(env.DB, id);
-    if (!ep || ep.status !== 'ready') return null;
-    const segs = parseSegments(ep.segments_json);
-    const charTimes = charTimesForSegments(segs, unpackTokenTimes(ep.token_times_json));
-    const frames = ep.audio_key && isMp3(ep.audio_mime, ep.audio_key) ? await frameTable(env, ep.audio_key) : null;
-    const segments: IndexSegment[] = segs.map((s, k) => ({ i: s.i, start_ms: s.start_ms, end_ms: s.end_ms, text: s.text, pinyin: s.pinyin, english: s.english, speaker: s.speaker, char_times: charTimes[k] }));
-    return {
-      kind,
-      source_id: id,
-      title: ep.title,
-      label: ep.podcast_title,
-      playable: frames ? 'clip' : 'none',
-      audio_key: ep.audio_key,
-      audio_mime: ep.audio_mime,
-      duration_ms: ep.duration_ms,
-      segments,
-      frames,
-    };
-  }
-  const v = await getVideo(env.DB, id);
-  if (!v || v.status !== 'ready') return null;
-  const lines = parseLines(v.lines_json);
-  return {
-    kind,
-    source_id: id,
-    title: v.title,
-    label: v.channel,
-    playable: 'youtube',
-    duration_ms: v.duration_ms,
-    segments: lines.map((l) => ({ i: l.i, start_ms: l.start_ms, end_ms: l.end_ms, text: l.zh, pinyin: l.pinyin, english: l.english, speaker: l.speaker, char_times: null })),
-    frames: null,
+/** The segments of a transcript with their per-character times. */
+function withCharTimes(segs: Array<{ i: number; start_ms: number; end_ms: number; text: string; pinyin: string | null; english: string | null; speaker: string | null }>, tokenTimesJson: string | null | undefined): IndexSegment[] {
+  const charTimes = charTimesForSegments(segs, unpackTokenTimes(tokenTimesJson));
+  return segs.map((s, k) => ({ i: s.i, start_ms: s.start_ms, end_ms: s.end_ms, text: s.text, pinyin: s.pinyin, english: s.english, speaker: s.speaker, char_times: charTimes[k] }));
+}
+
+/**
+ * One kind of Real voices source (docs/REAL_VOICES.md "Adding a source"): how to read one source
+ * for the index, and which ready ones still need indexing (the backfill). Who may hear it is
+ * `owner_id` (owner-only sources) or a clause in access.ts (shared ones).
+ */
+export interface RealVoiceSourceAdapter {
+  /** The source as the index stores it; null = gone / not ready (a stale index is dropped). */
+  load(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, id: string): Promise<IndexSourceInput | null>;
+  /** Ready sources with no index of `version` (oldest first). */
+  pending(db: D1Database, version: number, limit: number): Promise<string[]>;
+}
+
+/** `SELECT id` of a table's ready rows with no current index of `kind`. */
+function pendingSql(table: string, kind: string): (db: D1Database, version: number, limit: number) => Promise<string[]> {
+  return async (db, version, limit) => {
+    const rows = await db
+      .prepare(
+        `SELECT t.id FROM ${table} t
+          LEFT JOIN real_audio_sources s ON s.ref = '${kind}:' || t.id
+          WHERE t.status = 'ready' AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)
+          ORDER BY t.finished_at LIMIT ?`,
+      )
+      .bind(version, limit)
+      .all<{ id: string }>();
+    return (rows.results ?? []).map((r) => r.id);
   };
+}
+
+export const SOURCE_ADAPTERS: Record<string, RealVoiceSourceAdapter> = {
+  // 🎙 A podcast episode: shared; an MP3 copy is cut into clips (anything else: text + Open › only).
+  podcast: {
+    async load(env, id) {
+      const ep = await getEpisode(env.DB, id);
+      if (!ep || ep.status !== 'ready') return null;
+      const frames = ep.audio_key && isMp3(ep.audio_mime, ep.audio_key) ? await frameTable(env, ep.audio_key) : null;
+      return {
+        kind: 'podcast',
+        source_id: id,
+        title: ep.title,
+        label: ep.podcast_title,
+        playable: frames ? 'clip' : 'none',
+        audio_key: ep.audio_key,
+        audio_mime: ep.audio_mime,
+        duration_ms: ep.duration_ms,
+        segments: withCharTimes(parseSegments(ep.segments_json), ep.token_times_json),
+        frames,
+      };
+    },
+    pending: pendingSql('podcast_episodes', 'podcast'),
+  },
+  // 📺 A Watch video: shared; lines only, played through YouTube's embed (never cut).
+  video: {
+    async load(env, id) {
+      const v = await getVideo(env.DB, id);
+      if (!v || v.status !== 'ready') return null;
+      return {
+        kind: 'video',
+        source_id: id,
+        title: v.title,
+        label: v.channel,
+        playable: 'youtube',
+        duration_ms: v.duration_ms,
+        segments: parseLines(v.lines_json).map((l) => ({ i: l.i, start_ms: l.start_ms, end_ms: l.end_ms, text: l.zh, pinyin: l.pinyin, english: l.english, speaker: l.speaker, char_times: null })),
+        frames: null,
+      };
+    },
+    pending: pendingSql('watch_videos', 'video'),
+  },
+  // 🎧 My audio: its owner only; an MP3 is cut into clips, any other format played by seeking the streamed file.
+  upload: {
+    async load(env, id) {
+      const ua = await getUserAudio(env.DB, id);
+      if (!ua || ua.status !== 'ready') return null;
+      const frames = isMp3(ua.mime, ua.audio_key) ? await frameTable(env, ua.audio_key) : null;
+      return {
+        kind: 'upload',
+        source_id: id,
+        owner_id: ua.user_id,
+        title: ua.title,
+        label: ua.label,
+        playable: frames ? 'clip' : 'seek',
+        media_path: frames ? null : `/api/user-audio-media/${encodeURIComponent(id)}`,
+        audio_key: ua.audio_key,
+        audio_mime: ua.mime,
+        duration_ms: ua.duration_ms,
+        segments: withCharTimes(parseUserAudioSegments(ua.segments_json), ua.token_times_json),
+        frames,
+      };
+    },
+    pending: pendingSql('user_audio', 'upload'),
+  },
+};
+
+/** What a source indexes as (null: not ready / gone / no such kind). */
+export async function indexInputFor(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, kind: RealVoicesSourceKind, id: string): Promise<IndexSourceInput | null> {
+  return SOURCE_ADAPTERS[kind]?.load(env, id) ?? null;
 }
 
 export type IndexOutcome = { status: 'indexed'; segments: number; terms: number; frames: number; ms: number } | { status: 'skipped'; reason: string };
@@ -108,32 +177,13 @@ export async function runRealVoicesIndex(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'> &
   return { status: 'indexed', segments: out.segments, terms: out.terms, frames: out.frames, ms };
 }
 
-export interface BackfillPlan {
-  podcasts: string[];
-  videos: string[];
-}
+/** Per kind: ready sources with no index of the current version (oldest first). */
+export type BackfillPlan = Record<string, string[]>;
 
-/** Ready podcast episodes / Watch videos with no index of the current version (oldest first). */
 export async function backfillTargets(db: D1Database, limit: number): Promise<BackfillPlan> {
-  const podcasts = await db
-    .prepare(
-      `SELECT e.id FROM podcast_episodes e
-        LEFT JOIN real_audio_sources s ON s.ref = 'podcast:' || e.id
-        WHERE e.status = 'ready' AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)
-        ORDER BY e.finished_at LIMIT ?`,
-    )
-    .bind(REAL_VOICES_INDEX_VERSION, limit)
-    .all<{ id: string }>();
-  const videos = await db
-    .prepare(
-      `SELECT v.id FROM watch_videos v
-        LEFT JOIN real_audio_sources s ON s.ref = 'video:' || v.id
-        WHERE v.status = 'ready' AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)
-        ORDER BY v.finished_at LIMIT ?`,
-    )
-    .bind(REAL_VOICES_INDEX_VERSION, limit)
-    .all<{ id: string }>();
-  return { podcasts: (podcasts.results ?? []).map((r) => r.id), videos: (videos.results ?? []).map((r) => r.id) };
+  const out: BackfillPlan = {};
+  for (const [kind, adapter] of Object.entries(SOURCE_ADAPTERS)) out[kind] = await adapter.pending(db, REAL_VOICES_INDEX_VERSION, limit);
+  return out;
 }
 
 /** The index's size overall (the admin backfill reports it). */

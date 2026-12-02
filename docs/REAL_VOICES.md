@@ -134,8 +134,59 @@ segments, terms, clip, ms }`. Ids / enums / counts only.
   shows the section, ▶ plays a clip, the Add page finds a phrase, a listening card shows the real rows.
   Synthetic audio only — never real podcast / YouTube audio in the repo.
 
-## Not yet
+## My audio (his own audio files)
 
-- **My audio** (his own audio files: upload, transcribe, index) — the next PR; `owner_id` and `kind: 'upload'` are ready for it.
+Jerome buys and downloads Chinese audio (courses, audiobooks) and wants its voices too. **🎧 My audio**
+(web `/my-audio` — More → Practice / Tools; Lab `/my-audio`, the system file picker): pick a file (mp3, m4a /
+m4b / mp4, aac, wav, ogg / opus, webm, flac; ≤ 500 MB), give it a title and an optional series / source, upload.
+
+- **Upload** — an R2 multipart upload driven by the app in **8 MiB parts** (`POST /api/my-audio` →
+  `PUT /api/my-audio/:id/parts/:n` raw bytes → `POST …/complete`). **Resumable**: each part that arrived is a row
+  in `user_audio_parts`; a part is retried (4 tries, growing wait); after a lost connection, picking the same file
+  again (same name + size) sends only the missing parts. Kept privately in R2 **`user-audio/<user>/<id>.<ext>`**
+  (person-made: never collected — `STORAGE_PREFIXES`; never served by `/api/audio` — `OWN_ROUTE_MEDIA_PREFIXES` in
+  `shared/media/access.ts`; account deletion removes the rows and the files).
+- **Transcription** — the podcast pipeline's pieces, not a fork (`services/user-audio/index.ts` on
+  audio-lesson-queue, `{ kind: 'user_audio', audioId }`, the row is the checkpoint): Soniox async on a signed link
+  (`/api/user-audio-source/:id?exp=&sig=`, the podcasts' HMAC), diarization + token times, the same sentence-sized
+  segments, automatic pinyin, the same translator 40 a call; 3 tries a stage, then failed with a reason (↻ Try again).
+  E2E_TEST_MODE: the podcasts' stand-in lines, run inline. Without `SONIOX_API_KEY` the page says so.
+- **Indexed** when ready (kind `upload`, `owner_id` = the uploader — nobody else ever hears it). An **MP3** gets the
+  frame table and plays as cut clips like podcasts; **any other format** can't be cut at byte ranges, so it is
+  `playable: 'seek'`: the apps stream the whole file from **`/api/user-audio-media/:id`** (the owner only: the web's
+  media token `?mt=` — an `<audio>` element can't send a header — or the Lab's Bearer; Range → 206) and play
+  [from, to] by seeking (web `services/realVoices.ts` `playSeek`, Lab `RealClipPlayer.playStream`). Seek clips need a
+  connection; cut clips are kept on the device.
+- **Open** = the source page (web `/real-voices/source?src=upload:<id>`, Lab the same path — its own screen in
+  `ui/myaudio/MyAudioNav.kt`): the transcript, ▶ per sentence, ▶ Play on (web). Rename (`PATCH`), Delete (the file,
+  its index and the row).
+- Data: `user_audio` + `user_audio_parts` (migration 0163). Cost guard `jobs`: `POST /api/my-audio` and `…/retry`.
+- Analytics: `my_audio.upload { mb, parts }` (server), `my_audio.open { status }`, `my_audio.delete`,
+  `server.user_audio_transcribed { ok, stage, minutes, segments }`.
+- Tests: worker `services/user-audio/__tests__/user-audio.test.ts` (parts in any order / twice, refused sizes, missing
+  parts, the transcription with a stand-in transcriber, the index for its owner only, a non-MP3 file as `seek`, the
+  owner-only media route, delete); E2E `e2e/tests/my-audio.spec.ts` (a generated WAV uploaded from the page, transcribed
+  by the stand-in, found by search for its owner only, opened); Lab `MyAudioScreenshotTest`.
+
+## Adding a source
+
+A source is **segments** (index, start / end ms, text, pinyin, English, speaker) + **who may hear it** + **how
+its audio is played**. Nothing in the search, the apps or the clip route knows the kinds beyond their labels:
+
+1. **An adapter** in `SOURCE_ADAPTERS` (`services/real-voices/job.ts`): `load(env, id)` → `IndexSourceInput`
+   (`kind`, `source_id`, title, label, segments, optional `char_times` per segment from token times — else times
+   are interpolated) or null when it is gone / not ready; `pending(db, version, limit)` for the backfill.
+2. **Who hears it**: a source only its owner hears sets `owner_id` — nothing else to do. A shared one adds a SQL
+   clause for its kind to `SHARED_ACCESS` / `SHARED_ADDED_AT` (`services/real-voices/access.ts`).
+3. **How it plays** (`playable`): an **MP3 in R2** → pass `audio_key` + the frame table (`frameTable`) and it is
+   `clip` (cut by `/api/real-voices/clip`, kept on the device); any other file → `seek` with `media_path` = the
+   kind's own owner-only route that streams the file with Range (the web adds its media token `?mt=`, the Lab app
+   its Bearer — `routes/user-audio.ts` `userAudioMediaPublic` is the model); `youtube` / `none` otherwise.
+4. **Index it** when it becomes ready: `enqueueRealVoicesIndex(env, kind, id)` (audio-lesson-queue), and
+   `deleteSource(db, sourceRef(kind, id))` when it is deleted.
+5. **A label** in `REAL_VOICE_KIND_LABELS` (`shared/real-voices`; Lab `RealVoices.KIND_LABELS` — parity-tested). An
+   unknown kind still works (its label is its name; "Open ›" goes to the generic source page).
+
+## Not yet
 - **Lessons** — recorded video-call lessons as a third source (the tutor's own track), ranked first on cards made from that lesson.
 - "🎧 Hear it said for real" on the reading / meaning cards' answer side.

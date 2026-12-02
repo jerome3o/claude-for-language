@@ -43,8 +43,8 @@ const r = rng(162);
 const int = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
 const pick = <T,>(xs: readonly T[]): T => xs[int(0, xs.length - 1)];
 
-const KINDS: RealVoiceKind[] = ['podcast', 'video', 'upload', 'call'];
-const PLAYABLE: RealVoicePlayable[] = ['clip', 'youtube', 'none'];
+const KINDS: RealVoiceKind[] = ['podcast', 'video', 'upload', 'call', 'conversation', 'meetup'];
+const PLAYABLE: RealVoicePlayable[] = ['clip', 'seek', 'youtube', 'none'];
 
 function randomMatch(): RealVoiceMatch {
   const kind = pick(KINDS);

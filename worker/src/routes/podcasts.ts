@@ -323,7 +323,7 @@ routes.post('/podcasts/episodes/:id/lesson', async (c) => {
 });
 
 /** An R2 object as audio, with Range (players and downloads resume with it). */
-async function serveAudio(c: { req: { header: (n: string) => string | undefined; method: string }; env: Env }, key: string, mime: string, filename: string): Promise<Response> {
+export async function serveAudio(c: { req: { header: (n: string) => string | undefined; method: string }; env: Env }, key: string, mime: string, filename: string): Promise<Response> {
   const head = await c.env.AUDIO_BUCKET.head(key);
   if (!head) return new Response('Not found', { status: 404 });
   const size = head.size;

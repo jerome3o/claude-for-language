@@ -161,7 +161,7 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
         FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val wordId = "${m.id}:word"
             val sentId = "${m.id}:sentence"
-            if (m.playable == "clip") {
+            if (RealVoices.isAudioPlayable(m.playable)) {
                 PrimaryPill(
                     (if (playing == wordId) "■ " else "▶ ") + parts[1] + if (m.approx) " ≈" else "",
                     Modifier.testTag("real-voice-play-word"),
@@ -252,7 +252,7 @@ private fun rememberRealVoiceSearch(app: LabApp, query: String, enabled: Boolean
 
 /** One clip player for a host, released when it leaves the screen. */
 @Composable
-private fun rememberClipPlayer(): RealClipPlayer {
+internal fun rememberClipPlayer(): RealClipPlayer {
     val player = remember { RealClipPlayer() }
     DisposableEffect(player) { onDispose { player.release() } }
     return player
@@ -308,7 +308,7 @@ fun RealVoicesSection(app: LabApp, query: String, where: String, onOpen: (String
     )
 }
 
-private fun playClip(app: LabApp, scope: kotlinx.coroutines.CoroutineScope, player: RealClipPlayer, id: String, m: RealVoiceMatch, w: ClipWindow, what: String, where: String, notice: (String?) -> Unit) {
+internal fun playClip(app: LabApp, scope: kotlinx.coroutines.CoroutineScope, player: RealClipPlayer, id: String, m: RealVoiceMatch, w: ClipWindow, what: String, where: String, notice: (String?) -> Unit) {
     notice(null)
     if (player.playing.value == id) {
         player.stop()
@@ -317,6 +317,14 @@ private fun playClip(app: LabApp, scope: kotlinx.coroutines.CoroutineScope, play
     // One sound at a time: whatever else plays stops first.
     PlaybackBus.stopAll()
     if (!PlaybackBus.mayPlay()) return
+    // A file that can't be cut (an .m4a upload): streamed and played by seeking (needs a connection).
+    if (m.playable == "seek" && m.media_path != null) {
+        if (!app.online.value) { notice("Needs a connection — this audio plays from the server."); return }
+        val url = app.repo.api.baseUrl + m.media_path
+        if (!player.playStream(id, app, url, app.repo.api.mediaHeaders(url), w.from, w.to)) notice("The audio couldn't play")
+        else Analytics.track("real_voices.play", mapOf("what" to what, "kind" to m.kind, "where" to where, "cached" to false))
+        return
+    }
     scope.launch {
         try {
             val (file, cached) = RealVoicesStore.clip(app, m.src, w)

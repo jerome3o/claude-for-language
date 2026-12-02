@@ -8,13 +8,24 @@
  * core/…/realvoices/RealVoices.kt, parity-tested by android-lab/parity/fixtures/real-voices.ts).
  */
 
-export type RealVoiceKind = 'podcast' | 'video' | 'upload' | 'call';
+/**
+ * Where the audio comes from. Known kinds have labels; the list is open — a new source kind (a
+ * recorded lesson, a real-life conversation…) is a string the index and both apps carry as is
+ * (docs/REAL_VOICES.md "Adding a source").
+ */
+export type RealVoiceKind = 'podcast' | 'video' | 'upload' | 'call' | 'conversation' | (string & {});
 
 /**
- * How a source is heard: an audio clip cut by the server (an MP3 copy in R2), YouTube's embedded
- * player, or not at all here (an audio format that can't be cut — "Open in source" only).
+ * How a source is heard: an audio clip cut by the server (an MP3 copy in R2); `seek` = the whole file
+ * streamed from `media_path` and played from `from` to `to` by seeking (a format that can't be cut at
+ * byte ranges: .m4a / .aac / .wav / .ogg uploads); YouTube's embedded player; or not at all here.
  */
-export type RealVoicePlayable = 'clip' | 'youtube' | 'none';
+export type RealVoicePlayable = 'clip' | 'seek' | 'youtube' | 'none';
+
+/** Can the clip be played as audio only (the question side, the ▶ buttons)? */
+export function isAudioPlayable(p: RealVoicePlayable): boolean {
+  return p === 'clip' || p === 'seek';
+}
 
 export interface RealVoiceSegment {
   /** Index of the segment in its source (0-based). */
@@ -40,6 +51,8 @@ export interface RealVoiceMatch {
   /** The podcast's / channel's / series' name, when known. */
   label: string | null;
   playable: RealVoicePlayable;
+  /** `seek` sources: the file's API path (Range; web adds its media token). */
+  media_path?: string | null;
   /** Segments in the source (context expansion stops at the ends). */
   segment_count: number;
   /** When the learner added the source (ISO), for "newest first". */
@@ -199,16 +212,22 @@ export function expandContext(state: ContextState): ContextState {
   return { before: Math.min(MAX_CONTEXT_STEPS, state.before + 1), after: Math.min(MAX_CONTEXT_STEPS, state.after + 1) };
 }
 
-export const REAL_VOICE_KIND_LABELS: Record<RealVoiceKind, string> = {
+export const REAL_VOICE_KIND_LABELS: Record<string, string> = {
   podcast: 'podcast',
   video: 'video',
   upload: 'my audio',
   call: 'lesson',
+  conversation: 'conversation',
 };
+
+/** A kind's label (an unknown kind: itself). */
+export function kindLabel(kind: RealVoiceKind): string {
+  return REAL_VOICE_KIND_LABELS[kind] ?? kind;
+}
 
 /** The label of a card's question-side row: never the title (it may contain the word). */
 export function questionRowLabel(kind: RealVoiceKind): string {
-  return `🎧 Real · ${REAL_VOICE_KIND_LABELS[kind] ?? kind}`;
+  return `🎧 Real · ${kindLabel(kind)}`;
 }
 
 /**
@@ -216,7 +235,7 @@ export function questionRowLabel(kind: RealVoiceKind): string {
  * up to `max`, different sources first, in the given (already varied) order.
  */
 export function questionSideMatches(matches: readonly RealVoiceMatch[], max = 2): RealVoiceMatch[] {
-  const clips = matches.filter((m) => m.playable === 'clip');
+  const clips = matches.filter((m) => isAudioPlayable(m.playable));
   const out: RealVoiceMatch[] = [];
   const srcs = new Set<string>();
   for (const m of clips) {

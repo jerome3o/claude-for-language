@@ -1,0 +1,286 @@
+package dev.jeromeswannack.chineselearning.lab.ui.myaudio
+
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSegment
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
+import dev.jeromeswannack.chineselearning.lab.data.realvoices.MyAudioItemDto
+import dev.jeromeswannack.chineselearning.lab.data.realvoices.MyAudioStore
+import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoiceSourceDto
+import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore
+import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
+import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
+import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
+import dev.jeromeswannack.chineselearning.lab.ui.kit.LabScreen
+import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
+import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
+import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
+import dev.jeromeswannack.chineselearning.lab.ui.nav.LabNav
+import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
+import dev.jeromeswannack.chineselearning.lab.ui.realvoices.playClip
+import dev.jeromeswannack.chineselearning.lab.ui.realvoices.rememberClipPlayer
+import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/*
+ * 🎧 My audio (docs/REAL_VOICES.md "My audio"; web pages/MyAudioPage.tsx + RealVoicesSourcePage.tsx):
+ * - `/my-audio`: his own audio files — ＋ Add (the system file picker), title + series, the upload in
+ *   8 MiB parts with progress (resumes from the parts the server has), status, Open, Try again, Delete.
+ * - `/real-voices/source?src=&at=`: a source's transcript around a moment, ▶ per sentence (a clip, or a
+ *   seek into the streamed file) — "Open ›" for an upload in Real voices, and a ready file's Open.
+ */
+
+fun NavGraphBuilder.myAudioGraph(nav: LabNav) {
+    composable(Routes.route("/my-audio")) { MyAudioRoute(nav) }
+    composable(
+        Routes.route("/real-voices/source?src={src}&at={at}"),
+        arguments = listOf(
+            navArgument("src") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("at") { type = NavType.StringType; nullable = true; defaultValue = null },
+        ),
+    ) { entry ->
+        SourceRoute(nav, entry.arguments?.getString("src").orEmpty(), entry.arguments?.getString("at")?.toLongOrNull() ?: 0L)
+    }
+}
+
+data class MyAudioUi(
+    val items: List<MyAudioItemDto>? = null,
+    val available: Boolean = true,
+    val picked: PickedFile? = null,
+    val title: String = "",
+    val label: String = "",
+    val uploading: Float? = null,
+    val error: String? = null,
+)
+
+data class PickedFile(val uri: Uri?, val name: String, val bytes: Long)
+
+class MyAudioActions(
+    val onBack: () -> Unit = {},
+    val onPick: () -> Unit = {},
+    val onTitle: (String) -> Unit = {},
+    val onLabel: (String) -> Unit = {},
+    val onUpload: () -> Unit = {},
+    val onCancel: () -> Unit = {},
+    val onOpen: (MyAudioItemDto) -> Unit = {},
+    val onRetry: (MyAudioItemDto) -> Unit = {},
+    val onDelete: (MyAudioItemDto) -> Unit = {},
+)
+
+private fun megabytes(b: Long) = if (b >= 1_048_576) "%.1f MB".format(b / 1_048_576.0) else "${maxOf(1, b / 1024)} KB"
+
+fun MyAudioItemDto.statusLine(): String = when (status) {
+    "ready" -> "$segment_count sentences" + (duration_ms?.let { " · ${RealVoices.formatTime(it)}" } ?: "")
+    "failed" -> error ?: "Something went wrong"
+    "uploading" -> "Upload not finished — pick the file again to resume"
+    else -> progress ?: "Working on it…"
+}
+
+@Composable
+fun MyAudioScreen(ui: MyAudioUi, actions: MyAudioActions) {
+    LabScreen("🎧 My audio", onBack = actions.onBack, modifier = Modifier.testTag("my-audio")) {
+        item {
+            Text(
+                "Add audio you have — a course, an audiobook, a recording. It is transcribed sentence by sentence (Chinese, pinyin, English), and its voices then play your words in the explorer and on listening cards. Only you can hear it.",
+                style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted,
+            )
+        }
+        if (!ui.available) item { InlineNotice("Transcription isn't set up on the server yet.") }
+        item {
+            LabCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val p = ui.picked
+                    if (p == null) {
+                        PrimaryPill("＋ Add an audio file", Modifier.fillMaxWidth().testTag("my-audio-pick"), enabled = ui.available, onClick = actions.onPick)
+                    } else {
+                        Text("${p.name} · ${megabytes(p.bytes)}", color = Lab.colors.ink, fontWeight = FontWeight.SemiBold)
+                        OutlinedTextField(ui.title, actions.onTitle, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(ui.label, actions.onLabel, label = { Text("Series or source (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        ui.uploading?.let { f -> LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = Lab.colors.accent) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PrimaryPill(ui.uploading?.let { "Uploading… ${(it * 100).toInt()}%" } ?: "Upload", Modifier.weight(1f).testTag("my-audio-upload"), enabled = ui.uploading == null, onClick = actions.onUpload)
+                            SecondaryPill("Cancel", enabled = ui.uploading == null, onClick = actions.onCancel)
+                        }
+                    }
+                }
+            }
+        }
+        ui.error?.let { e -> item { InlineNotice(e, kind = NoticeKind.Error) } }
+        val items = ui.items
+        if (items != null && items.isEmpty()) item { Text("No audio yet.", color = Lab.colors.muted) }
+        items(items.orEmpty(), key = { it.id }) { it ->
+            LabCard(Modifier.testTag("my-audio-item")) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(it.title, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = Lab.colors.ink)
+                    Text(listOfNotNull(it.label, megabytes(it.bytes), it.statusLine()).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (it.status == "ready") PrimaryPill("▶ Open", Modifier.testTag("my-audio-open")) { actions.onOpen(it) }
+                        if (it.status == "failed") SecondaryPill("↻ Try again") { actions.onRetry(it) }
+                        SecondaryPill("🗑 Delete", danger = true) { actions.onDelete(it) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyAudioRoute(nav: LabNav) {
+    val app = nav.app
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var ui by remember { mutableStateOf(MyAudioUi()) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(reload) {
+        runCatching { MyAudioStore.list(app) }
+            .onSuccess { r -> ui = ui.copy(items = r.items, available = r.transcription_available, error = null) }
+            .onFailure { e -> ui = ui.copy(error = if (!app.online.value) "My audio needs a connection." else e.userMessage()) }
+    }
+    // While something is being transcribed, look again every 5 s.
+    val working = ui.items.orEmpty().any { it.status in setOf("queued", "transcribing", "translating") }
+    LaunchedEffect(working) {
+        while (working) {
+            delay(5000)
+            reload++
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        var name = "audio"
+        var size = 0L
+        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) ?: name }
+                c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 }?.let { size = c.getLong(it) }
+            }
+        }
+        val resume = ui.items.orEmpty().firstOrNull { it.status == "uploading" && it.filename == name && it.bytes == size }
+        ui = ui.copy(picked = PickedFile(uri, name, size), title = resume?.title ?: name.substringBeforeLast('.'), label = resume?.label.orEmpty(), error = null)
+    }
+    MyAudioScreen(
+        ui,
+        MyAudioActions(
+            onBack = nav::back,
+            onPick = { picker.launch(arrayOf("audio/*")) },
+            onTitle = { ui = ui.copy(title = it) },
+            onLabel = { ui = ui.copy(label = it) },
+            onCancel = { ui = ui.copy(picked = null) },
+            onUpload = {
+                val p = ui.picked ?: return@MyAudioActions
+                val uri = p.uri ?: return@MyAudioActions
+                ui = ui.copy(uploading = 0f, error = null)
+                scope.launch {
+                    val resume = ui.items.orEmpty().firstOrNull { it.status == "uploading" && it.filename == p.name && it.bytes == p.bytes }
+                    runCatching {
+                        MyAudioStore.upload(app, uri, p.name, p.bytes, ui.title.trim().ifEmpty { p.name }, ui.label.trim().ifEmpty { null }, resume) { f -> ui = ui.copy(uploading = f) }
+                    }.onSuccess { ui = ui.copy(picked = null, uploading = null) }
+                        .onFailure { e -> ui = ui.copy(uploading = null, error = "${e.userMessage()} — pick the file again to resume.") }
+                    reload++
+                }
+            },
+            onOpen = { item ->
+                app.analytics.track("my_audio.open", mapOf("status" to item.status))
+                nav.open(RealVoices.sourcePath("upload", item.id, 0.0, "lab"))
+            },
+            onRetry = { item -> scope.launch { runCatching { MyAudioStore.retry(app, item.id) }; reload++ } },
+            onDelete = { item ->
+                scope.launch {
+                    runCatching { MyAudioStore.delete(app, item.id) }.onFailure { e -> ui = ui.copy(error = e.userMessage()) }
+                    app.analytics.track("my_audio.delete")
+                    reload++
+                }
+            },
+        ),
+    )
+}
+
+// ── The source page ─────────────────────────────────────────────────────────
+
+data class SourceUi(val source: RealVoiceSourceDto? = null, val segments: List<RealVoiceSegment> = emptyList(), val at: Long = 0, val error: String? = null)
+
+@Composable
+fun SourceScreen(ui: SourceUi, playing: String?, onBack: () -> Unit, onPlay: (RealVoiceSegment) -> Unit, notice: String? = null) {
+    val src = ui.source
+    val atIndex = ui.segments.lastOrNull { it.start_ms <= ui.at }?.i ?: ui.segments.firstOrNull()?.i
+    LabScreen(src?.title ?: "🎧 Real voices", onBack = onBack, subtitle = src?.let { s -> listOfNotNull(RealVoices.KIND_LABELS[s.kind], s.label).joinToString(" · ") }, modifier = Modifier.testTag("real-voices-source")) {
+        ui.error?.let { e -> item { InlineNotice(e, kind = NoticeKind.Error) } }
+        notice?.let { n -> item { InlineNotice(n) } }
+        items(ui.segments, key = { it.i }) { s ->
+            val at = s.i == atIndex
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (at) Lab.colors.accentSoft else Lab.colors.card).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(RealVoices.formatTime(s.start_ms), style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted, modifier = Modifier.width(52.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(s.text, fontSize = 18.sp, lineHeight = 26.sp, color = Lab.colors.ink)
+                    s.english?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
+                }
+                Spacer(Modifier.width(8.dp))
+                if (src != null && RealVoices.isAudioPlayable(src.playable)) {
+                    SecondaryPill(if (playing == "seg:${s.i}") "■" else "▶", horizontalPadding = 14.dp) { onPlay(s) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceRoute(nav: LabNav, src: String, at: Long) {
+    val app = nav.app
+    var ui by remember { mutableStateOf(SourceUi(at = at)) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val player = rememberClipPlayer()
+    val playing by player.playing.collectAsState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(src, at) {
+        runCatching { RealVoicesStore.segmentsAt(app, src, at) }
+            .onSuccess { r -> ui = ui.copy(source = r.source, segments = r.segments, error = null) }
+            .onFailure { e -> ui = ui.copy(error = e.userMessage()) }
+    }
+    SourceScreen(ui, playing, nav::back, { s ->
+        val source = ui.source ?: return@SourceScreen
+        val m = RealVoiceMatch(id = "seg", src = source.src, kind = source.kind, source_id = source.source_id, playable = source.playable, media_path = source.media_path, segment = s, segment_count = source.segment_count)
+        playClip(app, scope, player, "seg:${s.i}", m, RealVoices.sentenceWindow(s), "sentence", "source") { notice = it }
+    }, notice)
+}

@@ -22,11 +22,14 @@ export async function signSource(secret: string, episodeId: string, exp: number)
   return b64url(await crypto.subtle.sign('HMAC', await key(secret), enc.encode(`${episodeId}.${exp}`)));
 }
 
-/** The full link (origin = this worker's public origin). */
-export async function sourceUrl(secret: string, origin: string, episodeId: string, nowMs = Date.now()): Promise<string> {
+/**
+ * The full link (origin = this worker's public origin). `route` = which public route serves the id:
+ * podcast-source (episodes, `pe_…`) or user-audio-source (🎧 My audio, `ua_…` — ids never collide).
+ */
+export async function sourceUrl(secret: string, origin: string, episodeId: string, nowMs = Date.now(), route: 'podcast-source' | 'user-audio-source' = 'podcast-source'): Promise<string> {
   const exp = Math.floor(nowMs / 1000) + SOURCE_LINK_TTL_S;
   const sig = await signSource(secret, episodeId, exp);
-  return `${origin.replace(/\/+$/, '')}/api/podcast-source/${encodeURIComponent(episodeId)}?exp=${exp}&sig=${sig}`;
+  return `${origin.replace(/\/+$/, '')}/api/${route}/${encodeURIComponent(episodeId)}?exp=${exp}&sig=${sig}`;
 }
 
 /** Constant-time check of a link's signature and expiry. */

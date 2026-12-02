@@ -376,6 +376,9 @@ export const ANALYTICS_EVENTS = {
   'real_voices.play': e('study', '🎧 Real voices: played a real clip (what = word / sentence / context; kind = podcast / video / upload / call; where = explorer / add / card / question / source; cached = from the device).', ['what', 'kind', 'where', 'cached']),
   'real_voices.context': e('study', '🎧 Real voices: "＋ More context" (steps = segments now on each side).', ['steps', 'kind']),
   'real_voices.open_source': e('study', '🎧 Real voices: opened a match in its podcast / video / file (kind).', ['kind', 'where']),
+  'my_audio.upload': e('study', '🎧 My audio (docs/REAL_VOICES.md): a file finished uploading and was queued for transcription (mb = size, parts = upload parts).', ['mb', 'parts'], { server: true }),
+  'my_audio.open': e('study', '🎧 My audio: opened a file\'s transcript (status).', ['status']),
+  'my_audio.delete': e('study', '🎧 My audio: deleted a file.', []),
   'real_voices.setting': e('settings', '🎧 Real voices: turned the experimental setting on or off.', ['on']),
 
   // ── lessons ────────────────────────────────────────────────────────────
@@ -541,6 +544,7 @@ export const ANALYTICS_EVENTS = {
   'server.audio_lesson_built': e('server', 'An audio lesson finished rendering.', ['format', 'minutes', 'clips'], { server: true }),
   'server.podcast_transcribed': e('server', 'A podcast episode finished transcribing, or failed (docs/PODCASTS.md; stage = where it failed).', ['ok', 'stage', 'minutes', 'segments'], { server: true }),
   'server.podcast_feed_fetched': e('server', "A podcast app fetched a user's private audio-lesson feed.", ['items'], { server: true }),
+  'server.user_audio_transcribed': e('server', '🎧 My audio: an uploaded file\'s transcript was finished, or failed (stage = where it failed, minutes, segments).', ['ok', 'stage', 'minutes', 'segments'], { server: true }),
   'server.real_voices_indexed': e('server', '🎧 Real voices: a source\'s words were indexed (kind = podcast / video / upload / call; segments, terms = index rows; clip = an MP3 frame table was built; ms = time taken).', ['kind', 'segments', 'terms', 'clip', 'ms'], { server: true }),
   'server.watch_transcribed': e('server', '📺 Watch: a video\'s transcript was finished, or failed (docs/WATCH.md; stage = where it failed, chunks = windows read, skipped = windows given up on).', ['ok', 'stage', 'minutes', 'lines', 'chunks', 'skipped'], { server: true }),
   'server.homework_assigned': e('server', 'Homework assignments were written for a student.', ['kind', 'mode', 'count'], { server: true }),

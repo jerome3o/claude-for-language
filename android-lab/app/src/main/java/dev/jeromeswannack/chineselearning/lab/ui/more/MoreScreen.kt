@@ -145,6 +145,7 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
                         row("📜", "成语 Idioms (beta)", "The story behind each idiom, and how to use it", Routes.idioms()),
                         row("🌀", "梗 Meme review · prototype", "What the Chinese internet said this month — with real sources", Routes.memeReview()),
                         row("📺", "Watch", "追剧 · Chinese TV on YouTube with a tappable transcript", Routes.watch()),
+                        row("🎧", "My audio", "Your own audio files, transcribed — real voices for your words", "/my-audio"),
                     ),
                 )
             }
@@ -168,6 +169,7 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
                         add(row("🎧", "Audio lessons", "Listen on the train, or fall asleep to slow Chinese", Routes.audioLessons()))
                         add(row("🎙", "Podcasts", "Real Chinese podcasts, a sentence at a time", Routes.podcasts()))
                         add(row("📺", "Watch", "追剧 · Chinese TV on YouTube with a tappable transcript", Routes.watch()))
+                        add(row("🎧", "My audio", "Your own audio files, transcribed — real voices for your words", "/my-audio"))
                         add(row("📹", "Video calls (beta)", "Live lessons with a whiteboard, then a transcript", Routes.calls()))
                     },
                 )
