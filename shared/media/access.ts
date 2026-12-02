@@ -24,6 +24,13 @@ export const PUBLIC_MEDIA_PREFIXES = ['generated/', 'reader-images/', 'lesson-im
 /** Person-made media served through /api/audio/* with a credential + an authorisation check. */
 export const PRIVATE_MEDIA_PREFIXES = ['recordings/', 'calls/', 'note-uploads/', 'lesson-notes/', 'feedback/'] as const;
 
+/**
+ * Person-made media that `/api/audio/*` never serves (`none` here) because a route of its own does,
+ * to its owner only: 🎧 My audio uploads (`/api/user-audio-media/:id`, the media token or Bearer;
+ * docs/REAL_VOICES.md "My audio"). Listed so the classification is on purpose.
+ */
+export const OWN_ROUTE_MEDIA_PREFIXES = ['user-audio/'] as const;
+
 /** Query parameter of the user's media token (`?mt=`). */
 export const MEDIA_TOKEN_PARAM = 'mt';
 

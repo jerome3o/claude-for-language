@@ -39,6 +39,7 @@ paths (`android-lab/app/…/ui/nav`).
 - `/audio-lessons`, `/audio-lessons/:id` - Audio lessons: list + New audio lesson (Dialogue / Sleep / Story; More → Practice), the player (immersive; offline once opened)
 - `/podcasts`, `/podcasts/feed?url=`, `/podcasts/episodes/:id` - 🎙 Podcasts — **Lab app only** (no web page yet; docs/PODCASTS.md)
 - `/watch`, `/watch/:id`, `/watch/share?text=&url=` - 📺 Watch (追剧, docs/WATCH.md; More → Practice, tutors More → Tools): my videos + paste a YouTube link + Find on YouTube, the player (immersive: YouTube's embed, the line card, ⏮ 🔁 ⏭, speed, Pause after each line, Listen first, the transcript), and the installed app's share target (manifest `share_target`)
+- `/my-audio` - 🎧 My audio (docs/REAL_VOICES.md "My audio"; More → Practice / Tools): upload his own audio files (in parts, resumable), their status, Open (→ the source page), Try again, Delete
 - `/real-voices/source?src=&at=` - 🎧 Real voices' "Open ›" on the web for a podcast episode (no web podcast player): the transcript around that moment, ▶ per sentence, ▶ Play on (docs/REAL_VOICES.md). `/watch/:id?at=ms` (and the Lab's `/podcasts/episodes/:id?at=ms`) start at that moment
 - `/idioms`, `/idioms/:hanzi` - 成语 Idioms (beta): look one up / browse the starter list, and one idiom's page (More → Practice; tutors More → Tools; the explorer's "📜 Story & usage")
 - `/clips`, `/clips/:id[?scene=N]` - 🎬 Clips (experimental; More → Practice "🎬 Clips (beta)"): the vertical feed (immersive, its own chrome; /clips/:id starts at that clip, `?scene=` at a scene)

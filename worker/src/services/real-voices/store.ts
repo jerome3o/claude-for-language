@@ -8,6 +8,7 @@
 import type { RealVoiceKind, RealVoicePlayable, RealVoiceSegment } from '@shared/real-voices';
 import type { SegmentDictionary } from '@shared/chinese/segment';
 import { encodeOffsets, FRAMES_PER_CHUNK, TERM_RE, termsForText } from './build';
+import { SHARED_ACCESS, SHARED_ADDED_AT } from './access';
 
 /** Bump to re-index every source (the backfill picks up older versions). */
 export const REAL_VOICES_INDEX_VERSION = 1;
@@ -21,6 +22,8 @@ export interface SourceRow {
   title: string;
   label: string | null;
   playable: RealVoicePlayable;
+  /** `seek` sources: the API path the apps stream the file from (Range; owner-only routes). */
+  media_path: string | null;
   audio_key: string | null;
   audio_mime: string | null;
   frame_ms: number | null;
@@ -48,6 +51,7 @@ export interface IndexSourceInput {
   title: string;
   label?: string | null;
   playable: RealVoicePlayable;
+  media_path?: string | null;
   audio_key?: string | null;
   audio_mime?: string | null;
   duration_ms?: number | null;
@@ -61,7 +65,7 @@ export function sourceRef(kind: RealVoiceKind, id: string): string {
 }
 
 export function parseSourceRef(ref: string | null | undefined): { kind: RealVoiceKind; id: string } | null {
-  const m = /^(podcast|video|upload|call):(.+)$/.exec(ref ?? '');
+  const m = /^([a-z_]+):(.+)$/.exec(ref ?? '');
   return m ? { kind: m[1] as RealVoiceKind, id: m[2] } : null;
 }
 
@@ -104,9 +108,9 @@ export async function writeSourceIndex(db: D1Database, input: IndexSourceInput, 
   const tokenTimes = input.segments.some((s) => s.char_times) ? 1 : 0;
   await db
     .prepare(
-      `INSERT INTO real_audio_sources (ref, kind, source_id, owner_id, title, label, playable, audio_key, audio_mime, frame_ms, frame_count, duration_ms, token_times, status, error, index_version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexing', NULL, ?)
-       ON CONFLICT(ref) DO UPDATE SET owner_id = excluded.owner_id, title = excluded.title, label = excluded.label, playable = excluded.playable,
+      `INSERT INTO real_audio_sources (ref, kind, source_id, owner_id, title, label, playable, media_path, audio_key, audio_mime, frame_ms, frame_count, duration_ms, token_times, status, error, index_version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexing', NULL, ?)
+       ON CONFLICT(ref) DO UPDATE SET owner_id = excluded.owner_id, title = excluded.title, label = excluded.label, playable = excluded.playable, media_path = excluded.media_path,
          audio_key = excluded.audio_key, audio_mime = excluded.audio_mime, frame_ms = excluded.frame_ms, frame_count = excluded.frame_count,
          duration_ms = excluded.duration_ms, token_times = excluded.token_times, status = 'indexing', error = NULL, index_version = excluded.index_version`,
     )
@@ -118,6 +122,7 @@ export async function writeSourceIndex(db: D1Database, input: IndexSourceInput, 
       input.title || '',
       input.label ?? null,
       input.playable,
+      input.media_path ?? null,
       input.audio_key ?? null,
       input.audio_mime ?? null,
       input.frames ? input.frames.frame_ms : null,
@@ -186,22 +191,18 @@ export async function writeSourceIndex(db: D1Database, input: IndexSourceInput, 
 
 /**
  * Who may hear a source (SQL over `src` = a real_audio_sources alias and `?uid` bound by the caller):
- * a podcast episode on my list, a Watch video on my list, or a source I own.
+ * a shared source by its kind's clause (access.ts — a podcast episode / Watch video on my list), or
+ * a source I own (`owner_id`).
  */
 export function accessSql(src: string, uidParam: string): string {
-  return `(
-    (${src}.kind = 'podcast' AND EXISTS (SELECT 1 FROM podcast_episode_users pu WHERE pu.user_id = ${uidParam} AND pu.episode_id = ${src}.source_id))
-    OR (${src}.kind = 'video' AND EXISTS (SELECT 1 FROM watch_video_users wu WHERE wu.user_id = ${uidParam} AND wu.video_id = ${src}.source_id))
-    OR (${src}.owner_id = ${uidParam})
-  )`;
+  const shared = Object.entries(SHARED_ACCESS).map(([kind, clause]) => `(${src}.kind = '${kind}' AND ${clause(src, uidParam)})`);
+  return `(${[...shared, `(${src}.owner_id = ${uidParam})`].join(' OR ')})`;
 }
 
 /** When I added the source (for "newest first"). */
 export function addedAtSql(src: string, uidParam: string): string {
-  return `COALESCE(
-    (SELECT pu.created_at FROM podcast_episode_users pu WHERE ${src}.kind = 'podcast' AND pu.user_id = ${uidParam} AND pu.episode_id = ${src}.source_id),
-    (SELECT wu.created_at FROM watch_video_users wu WHERE ${src}.kind = 'video' AND wu.user_id = ${uidParam} AND wu.video_id = ${src}.source_id),
-    ${src}.created_at)`;
+  const shared = Object.entries(SHARED_ADDED_AT).map(([kind, q]) => `CASE WHEN ${src}.kind = '${kind}' THEN ${q(src, uidParam)} END`);
+  return `COALESCE(${[...shared, `${src}.created_at`].join(', ')})`;
 }
 
 /** The source, when this user may hear it and it is indexed. */

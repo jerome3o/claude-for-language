@@ -6,7 +6,8 @@
  */
 import Dexie, { type Table } from 'dexie';
 import { API_BASE, getAuthHeaders } from '../api/client';
-import { createAudioPlayer, isMicOpen, type AudioPlayer } from '../utils/audioPlayback';
+import { createAudioPlayer, createMediaTrack, isMicOpen, onStopAllPlayback, type AudioPlayer, type MediaTrack } from '../utils/audioPlayback';
+import { getMediaToken } from '../api/mediaToken';
 import { normalizeRealVoiceQuery, type ClipWindow, type RealVoiceSearchResult, type RealVoiceSegment, type RealVoiceKind, type RealVoicePlayable } from '@shared/real-voices';
 
 interface CachedResult {
@@ -122,6 +123,7 @@ export interface SourceInfo {
   title: string;
   label: string | null;
   playable: RealVoicePlayable;
+  media_path?: string | null;
   segment_count: number;
   duration_ms: number | null;
 }
@@ -177,8 +179,17 @@ function realPlayer(): AudioPlayer {
  * Play a real clip (stops anything else playing; refused while the microphone is open). Resolves
  * when it starts; `onEnded` when it finishes or is stopped.
  */
-export async function playRealClip(src: string, w: ClipWindow, handlers: { onEnded?: () => void; onError?: (message: string) => void } = {}): Promise<{ cached: boolean }> {
+export async function playRealClip(
+  src: string,
+  w: ClipWindow,
+  handlers: { onEnded?: () => void; onError?: (message: string) => void } = {},
+  seek?: { media_path?: string | null; playable?: string } | null,
+): Promise<{ cached: boolean }> {
   if (isMicOpen()) throw new Error('The microphone is on');
+  if (seek?.playable === 'seek' && seek.media_path) {
+    playSeek(seek.media_path, w, handlers);
+    return { cached: false };
+  }
   const p = realPlayer();
   const id = p.claim();
   const { blob, cached } = await getClip(src, w);
@@ -192,8 +203,55 @@ export async function playRealClip(src: string, w: ClipWindow, handlers: { onEnd
   return { cached };
 }
 
+let seekTrack: MediaTrack | null = null;
+let seekEnd: (() => void) | null = null;
+
+/** A `seek` source (a file that can't be cut — an .m4a upload): the file streamed, played from `from` to `to`. */
+export function seekMediaUrl(mediaPath: string): string {
+  const token = getMediaToken();
+  return `${API_BASE}${mediaPath}${token ? `${mediaPath.includes('?') ? '&' : '?'}mt=${encodeURIComponent(token)}` : ''}`;
+}
+
+function playSeek(mediaPath: string, w: ClipWindow, handlers: { onEnded?: () => void; onError?: (message: string) => void }): void {
+  if (!online()) throw new OfflineError();
+  if (!seekTrack) {
+    seekTrack = createMediaTrack();
+    onStopAllPlayback(() => {
+      seekTrack?.pause();
+      const end = seekEnd;
+      seekEnd = null;
+      end?.();
+    });
+  }
+  const t = seekTrack;
+  let started = false;
+  seekEnd = handlers.onEnded ?? null;
+  const finish = () => {
+    t.pause();
+    const end = seekEnd;
+    seekEnd = null;
+    end?.();
+  };
+  t.load(seekMediaUrl(mediaPath), {
+    label: 'real_voices',
+    onLoaded: () => {
+      if (started) return;
+      started = true;
+      t.seek(w.from);
+      void t.play();
+    },
+    onTime: (pos) => {
+      if (started && pos >= w.to) finish();
+    },
+    onEnded: finish,
+    onError: () => handlers.onError?.("The audio couldn't play"),
+  });
+}
+
 export function stopRealClip(): void {
   player?.stop();
+  seekTrack?.pause();
+  seekEnd = null;
 }
 
 /** Tests: forget the device copies. */

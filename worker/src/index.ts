@@ -190,6 +190,8 @@ import adminRoutes from './routes/admin';
 import audioBackfillRoutes from './routes/audio-backfill';
 import transcriptTimingRoutes from './routes/transcript-timing';
 import realVoicesRoutes from './routes/real-voices';
+import userAudioRoutes, { userAudioMediaPublic, userAudioSourcePublic } from './routes/user-audio';
+import { isUserAudioMessage, runUserAudioJob } from './services/user-audio';
 import { isRealVoicesIndexMessage, runRealVoicesIndex } from './services/real-voices/job';
 import { realVoicesEnabled, realVoicesSetting } from './services/real-voices/setting';
 import { runTimingCheckJob } from './services/transcript-timing/job';
@@ -660,6 +662,9 @@ app.route('/api/email', emailPublic);
 app.route('/api/podcast', podcastPublic);
 // Podcasts (docs/PODCASTS.md): an episode's audio for the transcription service, by a signed, expiring link.
 app.route('/api/podcast-source', podcastSourcePublic);
+// 🎧 My audio (docs/REAL_VOICES.md): the transcription service's signed link + the owner's file (media token / Bearer).
+app.route('/api/user-audio-source', userAudioSourcePublic);
+app.route('/api/user-audio-media', userAudioMediaPublic);
 
 app.use('/api/*', authMiddleware);
 // Hand the signed-in user + route pattern to analytics (server events, AI calls).
@@ -777,6 +782,7 @@ app.route('/api', studyBumpsRoutes); // "⚡ Study it today" — GET/POST/DELETE
 app.route('/api', upNextRoutes); // "Up next" — GET/POST/DELETE /api/me/up-next, PUT /api/me/up-next/order, /api/relationships/:relId/student-up-next…
 app.route('/api', audioBackfillRoutes); // /api/admin/audio/* (docs/AUDIO.md)
 app.route('/api', transcriptTimingRoutes); // /api/admin/transcript-timing*, /api/admin/podcasts/episodes/:id/resegment (docs/PODCASTS.md "Checking the timing")
+app.route('/api', userAudioRoutes); // 🎧 My audio: /api/my-audio* (docs/REAL_VOICES.md "My audio")
 app.route('/api', realVoicesRoutes); // 🎧 Real voices: /api/real-voices[/clip|/segments], PUT /api/profile/real-voices, /api/admin/real-voices/* (docs/REAL_VOICES.md)
 app.route('/api', audioSettingsRoutes); // /api/admin/audio/settings|sample (docs/AUDIO.md "Providers")
 
@@ -6430,6 +6436,18 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
         // Podcast episodes (docs/PODCASTS.md) ride this queue too: transcription jobs and their mini lessons.
         // 📺 Watch transcripts (docs/WATCH.md) ride it too: Gemini reads the video window by window.
         // Admin transcript timing checks (docs/PODCASTS.md "Checking the timing"): a podcast's / a video's lines re-transcribed.
+        // 🎧 My audio (docs/REAL_VOICES.md): an uploaded file transcribed like a podcast episode.
+        if (isUserAudioMessage(message.body)) {
+          const m = message.body;
+          try {
+            console.log('[Queue] my audio', m.audioId, await runUserAudioJob(env, m.audioId));
+            message.ack();
+          } catch (err) {
+            console.error('[Queue] my audio crashed:', m.audioId, err);
+            message.retry({ delaySeconds: 60 });
+          }
+          continue;
+        }
         // 🎧 Real voices (docs/REAL_VOICES.md): a ready podcast episode / Watch video indexed by word.
         if (isRealVoicesIndexMessage(message.body)) {
           const m = message.body;

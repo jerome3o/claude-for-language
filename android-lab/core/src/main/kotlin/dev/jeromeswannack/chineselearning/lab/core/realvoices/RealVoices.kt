@@ -29,8 +29,10 @@ data class RealVoiceMatch(
     val source_id: String = "",
     val title: String = "",
     val label: String? = null,
-    /** clip | youtube | none */
+    /** clip | seek | youtube | none */
     val playable: String = "clip",
+    /** `seek` sources: the file's API path (Range, Bearer). */
+    val media_path: String? = null,
     val segment_count: Int = 1,
     val added_at: String? = null,
     val segment: RealVoiceSegment = RealVoiceSegment(),
@@ -67,7 +69,7 @@ object RealVoices {
 
     val NO_CONTEXT = ContextState(0, 0)
 
-    val KIND_LABELS = mapOf("podcast" to "podcast", "video" to "video", "upload" to "my audio", "call" to "lesson")
+    val KIND_LABELS = mapOf("podcast" to "podcast", "video" to "video", "upload" to "my audio", "call" to "lesson", "conversation" to "conversation")
 
     private fun isHan(cp: Int): Boolean = cp in 0x3400..0x9FFF || cp in 0xF900..0xFAFF
 
@@ -174,12 +176,15 @@ object RealVoices {
     fun expandContext(state: ContextState): ContextState =
         ContextState(minOf(MAX_CONTEXT_STEPS, state.before + 1), minOf(MAX_CONTEXT_STEPS, state.after + 1))
 
+    /** `isAudioPlayable`. */
+    fun isAudioPlayable(p: String): Boolean = p == "clip" || p == "seek"
+
     /** `questionRowLabel`: never the title. */
     fun questionRowLabel(kind: String): String = "🎧 Real · ${KIND_LABELS[kind] ?: kind}"
 
     /** `questionSideMatches`: audio clips only, different sources first. */
     fun questionSide(matches: List<RealVoiceMatch>, max: Int = 2): List<RealVoiceMatch> {
-        val clips = matches.filter { it.playable == "clip" }
+        val clips = matches.filter { isAudioPlayable(it.playable) }
         val out = mutableListOf<RealVoiceMatch>()
         val srcs = HashSet<String>()
         for (m in clips) {

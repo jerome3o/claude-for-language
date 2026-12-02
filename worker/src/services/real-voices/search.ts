@@ -41,6 +41,7 @@ interface HitRow {
   title: string;
   label: string | null;
   playable: RealVoicePlayable;
+  media_path: string | null;
   segment_count: number;
   added_at: string | null;
 }
@@ -50,7 +51,7 @@ export const PER_SOURCE = 6;
 
 function hitSql(like: boolean): string {
   return `SELECT h.src, h.idx, h.char_start, h.word, g.start_ms, g.end_ms, g.text, g.pinyin, g.english, g.speaker, g.char_times,
-      s.ref, s.kind, s.source_id, s.title, s.label, s.playable, s.segment_count, ${addedAtSql('s', '?2')} AS added_at
+      s.ref, s.kind, s.source_id, s.title, s.label, s.playable, s.media_path, s.segment_count, ${addedAtSql('s', '?2')} AS added_at
     FROM (
       SELECT t.src, t.idx, t.char_start, t.word, ROW_NUMBER() OVER (PARTITION BY t.src ORDER BY t.idx, t.char_start) AS rn
         FROM real_audio_terms t${like ? ' JOIN real_audio_segments g0 ON g0.src = t.src AND g0.idx = t.idx' : ''}
@@ -93,6 +94,7 @@ function toMatch(r: HitRow, charStart: number, len: number, exact: boolean): Rea
     title: r.title,
     label: r.label,
     playable: r.playable,
+    media_path: r.media_path,
     segment_count: r.segment_count,
     added_at: r.added_at,
     segment: seg,

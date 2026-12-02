@@ -10,6 +10,7 @@ import {
   canExpandContext,
   contextRange,
   expandContext,
+  isAudioPlayable,
   NO_CONTEXT,
   questionRowLabel,
   questionSideMatches,
@@ -94,7 +95,7 @@ function usePlaying() {
     return off;
   }, []);
   useEffect(() => () => stopRealClip(), []);
-  const play = useCallback(async (id: string, m: Pick<RealVoiceMatch, 'src' | 'kind'>, w: ClipWindow, what: 'word' | 'sentence' | 'context', where: RealVoicesWhere) => {
+  const play = useCallback(async (id: string, m: Pick<RealVoiceMatch, 'src' | 'kind' | 'playable' | 'media_path'>, w: ClipWindow, what: 'word' | 'sentence' | 'context', where: RealVoicesWhere) => {
     setNotice(null);
     if (playing === id) {
       stopRealClip();
@@ -105,7 +106,7 @@ function usePlaying() {
     stopAllPlayback('moved_on');
     setPlaying(id);
     try {
-      const { cached } = await playRealClip(m.src, w, { onEnded: () => setPlaying((p) => (p === id ? null : p)), onError: (msg) => setNotice(msg) });
+      const { cached } = await playRealClip(m.src, w, { onEnded: () => setPlaying((p) => (p === id ? null : p)), onError: (msg) => setNotice(msg) }, m);
       track('real_voices.play', { what, kind: m.kind, where, cached });
     } catch (err) {
       setPlaying(null);
@@ -186,7 +187,7 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
         <p key={s.i} className="rv-context" data-testid="real-voice-context">{s.text}</p>
       ))}
       <div className="rv-actions">
-        {m.playable === 'clip' && (
+        {isAudioPlayable(m.playable) && (
           <>
             <button type="button" className={`rv-btn rv-btn--word${playing === wordId ? ' playing' : ''}`} onClick={() => void play(wordId, m, wordClipWindow(m), 'word', where)} data-testid="real-voice-play-word">
               <span aria-hidden="true">{playing === wordId ? '■' : '▶'}</span> {Array.from(m.segment.text).slice(m.char_start, m.char_end).join('')}
