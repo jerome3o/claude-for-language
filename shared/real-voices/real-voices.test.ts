@@ -4,6 +4,7 @@ import {
   contextRange,
   expandContext,
   formatClipTime,
+  lessonBadge,
   NO_CONTEXT,
   normalizeRealVoiceQuery,
   orderRealVoiceMatches,
@@ -94,5 +95,27 @@ describe('real voices rules', () => {
     expect(sourcePath('podcast', 'pe_1', 10, 'web')).toBe('/real-voices/source?src=podcast%3Ape_1&at=10');
     expect(sourcePath('video', 'abc', 10, 'web')).toBe('/watch/abc?at=10');
     expect(splitAtMatch('我们去银行', 3, 5)).toEqual(['我们去', '银行', '']);
+  });
+});
+
+describe('real voices: lessons', () => {
+  it('puts moments of the lesson a card was made in first, the other person before the learner', () => {
+    const newer = match({ src: 'podcast:new', i: 1, added_at: '2026-12-01' });
+    const mine = match({ src: 'call:p-me', i: 4, kind: 'call', preferred: true, own_voice: true, added_at: '2026-10-03', exact: false });
+    const tutor = match({ src: 'call:p-tutor', i: 2, kind: 'call', preferred: true, own_voice: false, added_at: '2026-10-03', exact: false });
+    const otherLesson = match({ src: 'call:p-old', i: 1, kind: 'call', added_at: '2026-09-01' });
+    expect(orderRealVoiceMatches([newer, mine, otherLesson, tutor], 4).map((m) => m.src)).toEqual(['call:p-tutor', 'call:p-me', 'podcast:new', 'call:p-old']);
+  });
+
+  it('cuts a lesson word ±3 s', () => {
+    expect(wordClipWindow({ kind: 'call', word_start_ms: 10_000, word_end_ms: 10_400 })).toEqual({ from: 7000, to: 13_400 });
+    expect(wordClipWindow({ kind: 'call', word_start_ms: 1000, word_end_ms: 1400 })).toEqual({ from: 0, to: 4400 });
+  });
+
+  it('labels a lesson row with its date only, and badges a preferred moment', () => {
+    expect(questionRowLabel('call', '3 Oct')).toBe('🎧 Real · lesson · 3 Oct');
+    expect(questionRowLabel('podcast', 'Show')).toBe('🎧 Real · podcast');
+    expect(lessonBadge({ preferred: true, title: 'Minghui in your lesson', label: '3 Oct' })).toBe('🎓 Minghui in your lesson · 3 Oct');
+    expect(lessonBadge({ preferred: false, title: 'Minghui in your lesson', label: '3 Oct' })).toBeNull();
   });
 });

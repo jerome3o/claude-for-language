@@ -24,6 +24,8 @@ export interface SourceRow {
   playable: RealVoicePlayable;
   /** `seek` sources: the API path the apps stream the file from (Range; owner-only routes). */
   media_path: string | null;
+  /** The event it belongs to (a lesson piece → its call id). */
+  group_id: string | null;
   audio_key: string | null;
   audio_mime: string | null;
   frame_ms: number | null;
@@ -52,6 +54,7 @@ export interface IndexSourceInput {
   label?: string | null;
   playable: RealVoicePlayable;
   media_path?: string | null;
+  group_id?: string | null;
   audio_key?: string | null;
   audio_mime?: string | null;
   duration_ms?: number | null;
@@ -108,9 +111,9 @@ export async function writeSourceIndex(db: D1Database, input: IndexSourceInput, 
   const tokenTimes = input.segments.some((s) => s.char_times) ? 1 : 0;
   await db
     .prepare(
-      `INSERT INTO real_audio_sources (ref, kind, source_id, owner_id, title, label, playable, media_path, audio_key, audio_mime, frame_ms, frame_count, duration_ms, token_times, status, error, index_version)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexing', NULL, ?)
-       ON CONFLICT(ref) DO UPDATE SET owner_id = excluded.owner_id, title = excluded.title, label = excluded.label, playable = excluded.playable, media_path = excluded.media_path,
+      `INSERT INTO real_audio_sources (ref, kind, source_id, owner_id, title, label, playable, media_path, group_id, audio_key, audio_mime, frame_ms, frame_count, duration_ms, token_times, status, error, index_version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'indexing', NULL, ?)
+       ON CONFLICT(ref) DO UPDATE SET owner_id = excluded.owner_id, title = excluded.title, label = excluded.label, playable = excluded.playable, media_path = excluded.media_path, group_id = excluded.group_id,
          audio_key = excluded.audio_key, audio_mime = excluded.audio_mime, frame_ms = excluded.frame_ms, frame_count = excluded.frame_count,
          duration_ms = excluded.duration_ms, token_times = excluded.token_times, status = 'indexing', error = NULL, index_version = excluded.index_version`,
     )
@@ -123,6 +126,7 @@ export async function writeSourceIndex(db: D1Database, input: IndexSourceInput, 
       input.label ?? null,
       input.playable,
       input.media_path ?? null,
+      input.group_id ?? null,
       input.audio_key ?? null,
       input.audio_mime ?? null,
       input.frames ? input.frames.frame_ms : null,

@@ -1731,7 +1731,7 @@ private fun CardBack(
                 if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && rvApp != null) {
                     dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
                         rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
-                        modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = true,
+                        modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = true, noteId = note.id,
                     )
                 }
             }

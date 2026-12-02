@@ -168,6 +168,39 @@ m4b / mp4, aac, wav, ogg / opus, webm, flac; ≤ 500 MB), give it a title and an
   owner-only media route, delete); E2E `e2e/tests/my-audio.spec.ts` (a generated WAV uploaded from the page, transcribed
   by the stand-in, found by search for its owner only, opened); Lab `MyAudioScreenshotTest`.
 
+## Lessons (recorded video calls, migration 0164)
+
+Every recorded lesson is a source too: each **call piece** (one person's own microphone, ≤ 5 minutes — see
+docs/VIDEO_CALLS.md) is indexed when its transcript is written (`processPiece` → `enqueueRealVoicesIndex(env,
+'call', pieceId)`; the admin backfill picks up older pieces). Ref `call:<piece id>`, `group_id` = the call id,
+title "**Minghui in your lesson**" (the speaker's first name), label = the lesson's date ("3 Oct"), speaker = the
+name. The transcript stores epoch ms on the server clock; a moment in the piece is `start_ms − piece.started_at`
+(`pieceSegments`, unit-tested). No token times: word times are interpolated (≈).
+
+- **Who hears it**: the call's members only — the two people of the relationship, or whoever made a solo call
+  (`SHARED_ACCESS.call`, the same rule as `callMemberIds`). Never the tutor's other students, never anyone else
+  (tests: `services/real-voices/__tests__/lessons.test.ts`, E2E `real-voices.spec.ts`). R2 `calls/` stays
+  person-made (never collected); deleting a call (`deleteCallRows`) or an account drops its index.
+- **How it plays**: a piece is WebM / Opus with no cues, which no device seeks reliably — so `/api/real-voices/clip`
+  reads the piece (≈ 1–2 MB) and **cuts a standalone WebM** of the blocks in [from, to), rebased to 0
+  (`services/real-voices/webm.ts`: EBML parse, SimpleBlocks re-timed into new clusters, Info without its
+  Duration; Opus frames are independent so any block is a clean cut). An MP3 piece uses the frame table; any other
+  format (Safari's mp4) is `seek` through `/api/audio/<key>` (call members; media token / Bearer). The Lab app
+  keeps lesson clips as `.webm`.
+- **Word clips are ±3 s** (`LESSON_CLIP_PAD_MS`, `wordClipWindow` with `kind: 'call'`): people speak around the
+  word in a lesson; "＋ More context" widens to whole sentences as usual.
+- **The lesson a card was made in comes first.** `notes.source_call_id` records it: the call review's **Make
+  flashcards** (`POST /api/calls/:id/flashcards`) and the homework agent working on a recorded lesson
+  (`job.source_call_id`, `add_cards`) set it through `content.setNotesSourceCall`; a student's copy keeps it
+  (`insertNoteCopy`); migration 0164 back-fills it from session-notes jobs' decks and their shared copies.
+  The apps send the card's note with the search (`GET /api/real-voices?q=&note_id=`): every call of that LESSON
+  (`lessonGroupsForNote` — calls within the lesson gap are one lesson) is read first by its own query, so a
+  common word's newer sources never crowd it out, and those matches carry `preferred` (+ `own_voice` for the
+  learner's own track). `orderRealVoiceMatches` puts preferred first — the other person's voice before the
+  learner's own — and the row shows **🎓 Minghui in your lesson · 3 Oct** (`lessonBadge`). Any other lesson
+  matches like every source. On the question side a lesson row says **🎧 Real · lesson · 3 Oct** (the date gives
+  nothing away; never the text). The device caches a card's search under `q#noteId`.
+
 ## Adding a source
 
 A source is **segments** (index, start / end ms, text, pinyin, English, speaker) + **who may hear it** + **how
@@ -179,14 +212,20 @@ its audio is played**. Nothing in the search, the apps or the clip route knows t
 2. **Who hears it**: a source only its owner hears sets `owner_id` — nothing else to do. A shared one adds a SQL
    clause for its kind to `SHARED_ACCESS` / `SHARED_ADDED_AT` (`services/real-voices/access.ts`).
 3. **How it plays** (`playable`): an **MP3 in R2** → pass `audio_key` + the frame table (`frameTable`) and it is
-   `clip` (cut by `/api/real-voices/clip`, kept on the device); any other file → `seek` with `media_path` = the
+   `clip` (cut by `/api/real-voices/clip`, kept on the device); a **WebM / Opus** file → `clip` without a frame table
+   (cut by `webm.ts`, like lesson pieces); any other file → `seek` with `media_path` = the
    kind's own owner-only route that streams the file with Range (the web adds its media token `?mt=`, the Lab app
    its Bearer — `routes/user-audio.ts` `userAudioMediaPublic` is the model); `youtube` / `none` otherwise.
 4. **Index it** when it becomes ready: `enqueueRealVoicesIndex(env, kind, id)` (audio-lesson-queue), and
    `deleteSource(db, sourceRef(kind, id))` when it is deleted.
-5. **A label** in `REAL_VOICE_KIND_LABELS` (`shared/real-voices`; Lab `RealVoices.KIND_LABELS` — parity-tested). An
+5. **Ranked first on cards made from it** (optional): set `group_id` on the source (the event it belongs to — a
+   call, a conversation) and record that event on the notes made from it; `lessonGroupsForNote`
+   (`services/real-voices/search.ts`) turns a note into the groups to prefer — extend it for another column
+   (e.g. a conversation id) and the search, ordering and "🎓" badge follow. For a 💬 conversation source the
+   badge text comes from the source's title / label ("💬 From your conversation · 3 Oct" = title + label).
+6. **A label** in `REAL_VOICE_KIND_LABELS` (`shared/real-voices`; Lab `RealVoices.KIND_LABELS` — parity-tested). An
    unknown kind still works (its label is its name; "Open ›" goes to the generic source page).
 
 ## Not yet
-- **Lessons** — recorded video-call lessons as a third source (the tutor's own track), ranked first on cards made from that lesson.
+- The explorer's Word view doesn't send a note yet (no "🎓 first" there — only on study cards).
 - "🎧 Hear it said for real" on the reading / meaning cards' answer side.

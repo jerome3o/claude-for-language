@@ -259,7 +259,14 @@ export async function deleteCallRows(db: D1Database, callId: string): Promise<st
     for (const c of chunks.results ?? []) keys.push(c.r2_key);
   }
   const ids = (pieces.results ?? []).map((p) => p.id);
+  // 🎧 Real voices: the pieces' index (sources 'call:<piece id>').
+  const rv = (table: string) =>
+    db.prepare(`DELETE FROM ${table} WHERE src IN (SELECT rid FROM real_audio_sources WHERE kind = 'call' AND group_id = ?)`).bind(callId);
   const stmts = [
+    rv('real_audio_terms'),
+    rv('real_audio_segments'),
+    rv('real_audio_frames'),
+    db.prepare("DELETE FROM real_audio_sources WHERE kind = 'call' AND group_id = ?").bind(callId),
     db.prepare('DELETE FROM call_transcript_segments WHERE call_id = ?').bind(callId),
     db.prepare('DELETE FROM call_recording_pieces WHERE call_id = ?').bind(callId),
     db.prepare('DELETE FROM call_activities WHERE call_id = ?').bind(callId),

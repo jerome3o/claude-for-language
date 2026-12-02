@@ -12,6 +12,7 @@ import {
   expandContext,
   isAudioPlayable,
   NO_CONTEXT,
+  lessonBadge,
   questionRowLabel,
   questionSideMatches,
   REAL_VOICE_KIND_LABELS,
@@ -56,21 +57,21 @@ export function useRealVoicesEnabled(): boolean {
 type SearchState = { kind: 'loading' } | { kind: 'ready'; result: RealVoiceSearchResult } | { kind: 'offline' } | { kind: 'error'; message: string };
 
 /** The device's answer at once, the server's when it is stale or missing. */
-export function useRealVoiceSearch(query: string, enabled: boolean, where: RealVoicesWhere): SearchState {
+export function useRealVoiceSearch(query: string, enabled: boolean, where: RealVoicesWhere, noteId?: string | null): SearchState {
   const [state, setState] = useState<SearchState>({ kind: 'loading' });
   useEffect(() => {
     if (!enabled || !query.trim()) return;
     let alive = true;
     setState({ kind: 'loading' });
     void (async () => {
-      const cached = await cachedSearch(query).catch(() => null);
+      const cached = await cachedSearch(query, noteId).catch(() => null);
       if (cached && alive) setState({ kind: 'ready', result: cached.result });
       if (cached?.fresh) {
         track('real_voices.search', { where, results: cached.result.matches.length, cached: true });
         return;
       }
       try {
-        const result = await searchRealVoices(query);
+        const result = await searchRealVoices(query, 12, noteId);
         if (!alive) return;
         setState({ kind: 'ready', result });
         track('real_voices.search', { where, results: result.matches.length, cached: false });
@@ -82,7 +83,7 @@ export function useRealVoiceSearch(query: string, enabled: boolean, where: RealV
     return () => {
       alive = false;
     };
-  }, [query, enabled, where]);
+  }, [query, enabled, where, noteId]);
   return state;
 }
 
@@ -176,8 +177,10 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
 
   const wordId = `${m.id}:word`;
   const sentId = `${m.id}:sentence`;
+  const badge = lessonBadge(m);
   return (
-    <li className="rv-row" data-testid="real-voice-row" data-kind={m.kind}>
+    <li className={`rv-row${badge ? ' rv-row--lesson' : ''}`} data-testid="real-voice-row" data-kind={m.kind}>
+      {badge && <p className="rv-lesson-badge" data-testid="real-voice-lesson-badge">{badge}</p>}
       {before.map((s) => (
         <p key={s.i} className="rv-context" data-testid="real-voice-context">{s.text}</p>
       ))}
@@ -212,7 +215,7 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
       {ctxError && <p className="rv-notice" role="status">{ctxError}</p>}
       <div className="rv-source">
         <span className={`rv-kind rv-kind--${m.kind}`}>{REAL_VOICE_KIND_LABELS[m.kind]}</span>
-        <span className="rv-source-line">{sourceLine(m)}{m.segment.speaker ? ` · speaker ${m.segment.speaker}` : ''}</span>
+        <span className="rv-source-line">{sourceLine(m)}{m.segment.speaker && m.kind !== 'call' ? ` · speaker ${m.segment.speaker}` : ''}</span>
         <button type="button" className="rv-open" onClick={open} data-testid="real-voice-open">Open ›</button>
       </div>
     </li>
@@ -223,9 +226,9 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
  * "🎧 Heard in your audio (N)": every row with its text and source. Renders nothing while the
  * setting is off, and nothing when the audio has no match (`showEmpty` says so instead).
  */
-export function RealVoicesSection({ query, where, showEmpty = false, collapsed = false }: { query: string; where: RealVoicesWhere; showEmpty?: boolean; collapsed?: boolean }) {
+export function RealVoicesSection({ query, where, showEmpty = false, collapsed = false, noteId }: { query: string; where: RealVoicesWhere; showEmpty?: boolean; collapsed?: boolean; noteId?: string | null }) {
   const enabled = useRealVoicesEnabled();
-  const state = useRealVoiceSearch(query, enabled, where);
+  const state = useRealVoiceSearch(query, enabled, where, noteId);
   const { playing, play, notice } = usePlaying();
   const [open, setOpen] = useState(!collapsed);
   if (!enabled || !query.trim()) return null;
@@ -262,9 +265,9 @@ export function RealVoicesSection({ query, where, showEmpty = false, collapsed =
  * A listening card's question side (experimental): up to two real clips of the word — audio only,
  * labelled "🎧 Real · podcast", never the title or the text (they would give the answer away).
  */
-export function RealVoiceQuestionRows({ word, onPlayed }: { word: string; onPlayed?: () => void }) {
+export function RealVoiceQuestionRows({ word, noteId, onPlayed }: { word: string; noteId?: string | null; onPlayed?: () => void }) {
   const enabled = useRealVoicesEnabled();
-  const state = useRealVoiceSearch(word, enabled, 'question');
+  const state = useRealVoiceSearch(word, enabled, 'question', noteId);
   const { playing, play, notice } = usePlaying();
   const played = useRef(new Set<string>());
   const [, force] = useState(0);
@@ -284,7 +287,7 @@ export function RealVoiceQuestionRows({ word, onPlayed }: { word: string; onPlay
         const sentId = `${m.id}:sentence`;
         return (
           <div key={m.id} className="rv-question-row" data-testid="real-voice-question-row">
-            <span className="rv-question-label">{questionRowLabel(m.kind)}</span>
+            <span className="rv-question-label">{questionRowLabel(m.kind, m.label)}</span>
             <button type="button" className={`rv-btn${playing === sentId ? ' playing' : ''}`} onClick={() => tap(sentId, m, sentenceClipWindow(m.segment), 'sentence')} aria-label="Play the real sentence" data-testid="real-voice-question-sentence">
               <span aria-hidden="true">{playing === sentId ? '■' : '▶'}</span> Sentence{played.current.has(sentId) ? ' ✓' : ''}
             </button>

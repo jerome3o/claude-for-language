@@ -96,23 +96,32 @@ export async function saveRealVoicesEnabled(on: boolean): Promise<void> {
 
 // ---------------- search ----------------
 
+/** The device's key of a search: the query, + the card asking (its lesson is heard first). */
+function searchKey(q: string, noteId?: string | null): string {
+  return noteId ? `${q}#${noteId}` : q;
+}
+
 /** The device's copy of a search (any age), null when never searched here. */
-export async function cachedSearch(query: string): Promise<{ result: RealVoiceSearchResult; fresh: boolean } | null> {
+export async function cachedSearch(query: string, noteId?: string | null): Promise<{ result: RealVoiceSearchResult; fresh: boolean } | null> {
   const q = normalizeRealVoiceQuery(query);
   if (!q) return null;
-  const row = await rvdb().results.get(q).catch(() => undefined);
+  const row = await rvdb().results.get(searchKey(q, noteId)).catch(() => undefined);
   return row ? { result: row.result, fresh: Date.now() - row.at < RESULT_FRESH_MS } : null;
 }
 
-/** Search the server and keep the answer. Throws OfflineError offline. */
-export async function searchRealVoices(query: string, limit = 12): Promise<RealVoiceSearchResult> {
+/**
+ * Search the server and keep the answer. With the card asking (`noteId`), the lesson it was made in
+ * comes first (docs/REAL_VOICES.md "Lessons"). Throws OfflineError offline.
+ */
+export async function searchRealVoices(query: string, limit = 12, noteId?: string | null): Promise<RealVoiceSearchResult> {
   const q = normalizeRealVoiceQuery(query);
   if (!q) return { q, matches: [], total: 0, sources: 0 };
   if (!online()) throw new OfflineError();
-  const res = await fetch(`${API_BASE}/api/real-voices?q=${encodeURIComponent(q)}&limit=${limit}`, { headers: getAuthHeaders() });
+  const note = noteId ? `&note_id=${encodeURIComponent(noteId)}` : '';
+  const res = await fetch(`${API_BASE}/api/real-voices?q=${encodeURIComponent(q)}&limit=${limit}${note}`, { headers: getAuthHeaders() });
   if (!res.ok) throw new Error(`Search failed (${res.status})`);
   const result = (await res.json()) as RealVoiceSearchResult;
-  await rvdb().results.put({ q, at: Date.now(), result }).catch(() => undefined);
+  await rvdb().results.put({ q: searchKey(q, noteId), at: Date.now(), result }).catch(() => undefined);
   return result;
 }
 

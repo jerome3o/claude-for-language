@@ -358,6 +358,7 @@ calls.post('/calls/:id/flashcards', async (c) => {
       })),
       { audio: 'background', sentences: true, bg: c.executionCtx },
     );
+    await content.setNotesSourceCall(c.env.DB, made.created.map((n) => n.id), call.id);
     return c.json({ deck_id: deckId, deck_name: deckName, source_key: sourceKey, note_ids: made.created.map((n) => n.id), created: made.created.length, failed: made.failed }, 201);
   } catch (error) {
     return errorResponse(c, error, 'Failed to make the flashcards');

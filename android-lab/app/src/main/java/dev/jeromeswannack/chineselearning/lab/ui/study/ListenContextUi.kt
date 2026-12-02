@@ -278,7 +278,7 @@ fun ListenContextPanel(
         }
         // 🎧 Real voices (experimental): the word said by real people in his podcasts — audio only (docs/REAL_VOICES.md).
         (androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp)?.let { app ->
-            dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoiceQuestionRows(app, view.note.hanzi)
+            dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoiceQuestionRows(app, view.note.hanzi, noteId = view.note.id)
         }
         if (ui.aiAvailable) {
             TextButton(

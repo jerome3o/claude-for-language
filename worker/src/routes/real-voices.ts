@@ -12,7 +12,7 @@ import { Hono } from 'hono';
 import type { Env } from '../types';
 import { adminMiddleware } from '../middleware/auth';
 import { frequencyIndex, segmentDictionary } from '../services/segmenter';
-import { searchRealVoices, countMySources } from '../services/real-voices/search';
+import { searchRealVoices, countMySources, lessonGroupsForNote } from '../services/real-voices/search';
 import { clipResponse, ClipError } from '../services/real-voices/clip';
 import { sourceForUser, sourceSegments } from '../services/real-voices/store';
 import { backfillTargets, enqueueRealVoicesIndex, indexStats, runRealVoicesIndex } from '../services/real-voices/job';
@@ -26,7 +26,9 @@ routes.get('/real-voices', async (c) => {
   const q = c.req.query('q') ?? '';
   const limit = Number(c.req.query('limit')) || undefined;
   const started = Date.now();
-  const result = await searchRealVoices(c.env.DB, user.id, q, { limit, dict: segmentDictionary(), freq: frequencyIndex() });
+  // ?note_id=: the card asking — the lesson it was made in is heard first (docs/REAL_VOICES.md "Lessons").
+  const preferGroups = await lessonGroupsForNote(c.env.DB, user.id, c.req.query('note_id'));
+  const result = await searchRealVoices(c.env.DB, user.id, q, { limit, dict: segmentDictionary(), freq: frequencyIndex(), preferGroups });
   const available = result.matches.length ? result.sources : await countMySources(c.env.DB, user.id);
   return c.json({ ...result, available_sources: available, enabled: realVoicesEnabled(user), ms: Date.now() - started });
 });

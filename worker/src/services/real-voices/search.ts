@@ -8,7 +8,9 @@
  * - Any query longer than one character also reads the index for its RAREST character (the shipped
  *   frequency list) with `text LIKE '%query%'` — phrases, and a word inside a longer word (银行 in
  *   银行卡) — after the whole-word matches.
- * Access (my podcast episodes, my Watch videos, my own sources) is part of each query.
+ * Access (my podcast episodes, my Watch videos, my lessons, my own sources) is part of each query.
+ * - With a card (`note_id`) made in a lesson (notes.source_call_id): the moments of THAT lesson (every
+ *   call of it) are read first, by a query limited to its sources, and marked `preferred`.
  * (No FTS5: the tests' SQLite (sql.js) has no FTS5, and the rarest-character + LIKE path is one
  * indexed query too.)
  */
@@ -42,6 +44,8 @@ interface HitRow {
   label: string | null;
   playable: RealVoicePlayable;
   media_path: string | null;
+  group_id: string | null;
+  own_voice: number;
   segment_count: number;
   added_at: string | null;
 }
@@ -49,9 +53,13 @@ interface HitRow {
 /** At most this many matches per source are read (variety: one long episode never fills the list). */
 export const PER_SOURCE = 6;
 
-function hitSql(like: boolean): string {
+/** `groups` > 0: only sources of those groups (bound from ?4 / ?5 on). */
+function hitSql(like: boolean, groups = 0): string {
+  const first = like ? 5 : 4;
+  const groupClause = groups > 0 ? ` AND s.group_id IN (${Array.from({ length: groups }, (_, k) => `?${first + k}`).join(', ')})` : '';
   return `SELECT h.src, h.idx, h.char_start, h.word, g.start_ms, g.end_ms, g.text, g.pinyin, g.english, g.speaker, g.char_times,
-      s.ref, s.kind, s.source_id, s.title, s.label, s.playable, s.media_path, s.segment_count, ${addedAtSql('s', '?2')} AS added_at
+      s.ref, s.kind, s.source_id, s.title, s.label, s.playable, s.media_path, s.group_id, s.segment_count, ${addedAtSql('s', '?2')} AS added_at,
+      CASE WHEN s.kind = 'call' THEN EXISTS (SELECT 1 FROM call_recording_pieces op WHERE op.id = s.source_id AND op.user_id = ?2) ELSE 0 END AS own_voice
     FROM (
       SELECT t.src, t.idx, t.char_start, t.word, ROW_NUMBER() OVER (PARTITION BY t.src ORDER BY t.idx, t.char_start) AS rn
         FROM real_audio_terms t${like ? ' JOIN real_audio_segments g0 ON g0.src = t.src AND g0.idx = t.idx' : ''}
@@ -59,7 +67,7 @@ function hitSql(like: boolean): string {
     ) h
     JOIN real_audio_sources s ON s.rid = h.src
     JOIN real_audio_segments g ON g.src = h.src AND g.idx = h.idx
-    WHERE h.rn <= ${PER_SOURCE} AND s.status = 'ready' AND ${accessSql('s', '?2')}
+    WHERE h.rn <= ${PER_SOURCE} AND s.status = 'ready' AND ${accessSql('s', '?2')}${groupClause}
     ORDER BY h.src DESC, h.rn LIMIT ?3`;
 }
 
@@ -83,7 +91,7 @@ export function rarestChar(q: string, freq: FrequencyIndex | null): string {
   return best;
 }
 
-function toMatch(r: HitRow, charStart: number, len: number, exact: boolean): RealVoiceMatch {
+function toMatch(r: HitRow, charStart: number, len: number, exact: boolean, preferred: ReadonlySet<string>): RealVoiceMatch {
   const seg = { i: r.idx, start_ms: r.start_ms, end_ms: r.end_ms, text: r.text, pinyin: r.pinyin, english: r.english, speaker: r.speaker };
   const times = matchTimes(seg, parseCharTimes(r.char_times), charStart, charStart + len);
   return {
@@ -95,6 +103,8 @@ function toMatch(r: HitRow, charStart: number, len: number, exact: boolean): Rea
     label: r.label,
     playable: r.playable,
     media_path: r.media_path,
+    group_id: r.group_id,
+    ...(r.group_id && preferred.has(r.group_id) ? { preferred: true, own_voice: Number(r.own_voice) === 1 } : {}),
     segment_count: r.segment_count,
     added_at: r.added_at,
     segment: seg,
@@ -111,7 +121,7 @@ export async function searchRealVoices(
   db: D1Database,
   userId: string,
   rawQuery: string,
-  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null },
+  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null; preferGroups?: string[] },
 ): Promise<RealVoiceSearchResult> {
   const q = normalizeRealVoiceQuery(rawQuery);
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(opts.limit ?? DEFAULT_LIMIT)));
@@ -121,18 +131,39 @@ export async function searchRealVoices(
 
   const candidates: RealVoiceMatch[] = [];
   const seen = new Set<string>();
-  if (isOneWord) {
-    const rows = await db.prepare(hitSql(false)).bind(q, userId, CANDIDATES).all<HitRow>();
-    for (const r of rows.results ?? []) {
-      const key = `${r.src}:${r.idx}:${r.char_start}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      candidates.push(toMatch(r, r.char_start, len, len > 1 || r.word === 1));
+  const groups = (opts.preferGroups ?? []).filter(Boolean).slice(0, 20);
+  const preferred = new Set(groups);
+  // The lesson's own moments first (a common word's newest sources must never crowd them out).
+  for (const g of groups.length ? [groups, []] : [[]]) {
+    if (isOneWord) {
+      const rows = await db.prepare(hitSql(false, g.length)).bind(q, userId, CANDIDATES, ...g).all<HitRow>();
+      for (const r of rows.results ?? []) {
+        const key = `${r.src}:${r.idx}:${r.char_start}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        candidates.push(toMatch(r, r.char_start, len, len > 1 || r.word === 1, preferred));
+      }
     }
+    if (len > 1) await phraseHits(db, userId, q, len, opts.freq, g, preferred, seen, candidates);
   }
-  if (len > 1) {
-    const driver = rarestChar(q, opts.freq);
-    const rows = await db.prepare(hitSql(true)).bind(driver, userId, CANDIDATES, likePattern(q)).all<HitRow>();
+  return { q, matches: orderRealVoiceMatches(candidates, limit), total: candidates.length, sources: new Set(candidates.map((c) => c.src)).size };
+}
+
+/** Matches of a phrase / a word inside a longer word (rarest character + LIKE). */
+async function phraseHits(
+  db: D1Database,
+  userId: string,
+  q: string,
+  len: number,
+  freq: FrequencyIndex | null,
+  groups: string[],
+  preferred: ReadonlySet<string>,
+  seen: Set<string>,
+  candidates: RealVoiceMatch[],
+): Promise<void> {
+  {
+    const driver = rarestChar(q, freq);
+    const rows = await db.prepare(hitSql(true, groups.length)).bind(driver, userId, CANDIDATES, likePattern(q), ...groups).all<HitRow>();
     const doneSeg = new Set<string>();
     for (const r of rows.results ?? []) {
       const segKey = `${r.src}:${r.idx}`;
@@ -143,10 +174,28 @@ export async function searchRealVoices(
       const key = `${r.src}:${r.idx}:${at}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      candidates.push(toMatch(r, at, len, false));
+      candidates.push(toMatch(r, at, len, false, preferred));
     }
   }
-  return { q, matches: orderRealVoiceMatches(candidates, limit), total: candidates.length, sources: new Set(candidates.map((c) => c.src)).size };
+}
+
+/**
+ * The lesson a card was made in, as the call ids of that lesson (calls of the same lesson are one
+ * lesson: services/calls/lessons.ts). Empty for a card not made in a lesson or not this user's.
+ */
+export async function lessonGroupsForNote(db: D1Database, userId: string, noteId: string | null | undefined): Promise<string[]> {
+  if (!noteId) return [];
+  const note = await db
+    .prepare('SELECT n.source_call_id AS call_id FROM notes n JOIN decks d ON d.id = n.deck_id WHERE n.id = ? AND d.user_id = ?')
+    .bind(noteId, userId)
+    .first<{ call_id: string | null }>();
+  if (!note?.call_id) return [];
+  const rows = await db
+    .prepare('SELECT id FROM calls WHERE id = ?1 OR (lesson_id IS NOT NULL AND lesson_id = (SELECT lesson_id FROM calls WHERE id = ?1)) LIMIT 20')
+    .bind(note.call_id)
+    .all<{ id: string }>();
+  const ids = (rows.results ?? []).map((r) => r.id);
+  return ids.length ? ids : [note.call_id];
 }
 
 /** How many indexed sources this user can hear (the empty state says "nothing indexed yet"). */
