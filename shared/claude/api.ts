@@ -135,3 +135,36 @@ export interface TutorClaudeThreadResponse {
   thread: TutorClaudeThread;
   messages: TutorClaudeMessage[];
 }
+
+/**
+ * The learner's OWN read-only view of his Claude chats (`GET /api/me/claude-threads[/:id]`, the MCP
+ * tools list_my_claude_chats / get_my_claude_thread): the tutor view's shape for every chat of his —
+ * private ones included, nothing filtered by what his tutor may read — plus a few owner-only fields.
+ * Reading never marks a chat read.
+ */
+export interface MyClaudeThread extends TutorClaudeThread {
+  /** coach | ask | app | note_questions | practice | discussion */
+  source: string | null;
+  /** The first message's intent (a chat started with ✏️ Check / 🔍 Explain / Translate). */
+  first_intent: ClaudeIntent | null;
+  archived: boolean;
+  /** The chat's own choice (null = the account's). */
+  tutor_visible: boolean | null;
+  /** Whether his tutor can read this chat (`tutorCanSee` with the account's choice). */
+  tutor_can_read: boolean;
+}
+
+export interface MyClaudeThreadsResponse {
+  threads: MyClaudeThread[];
+  /** The account's choice of what his tutor reads. */
+  tutor_visibility: 'card_only' | 'all' | 'none';
+  /** Chats matching the filters in all. */
+  total: number;
+  /** Pass back as `before` for older chats; null = no more. */
+  next_cursor: string | null;
+}
+
+export interface MyClaudeThreadResponse {
+  thread: MyClaudeThread;
+  messages: TutorClaudeMessage[];
+}

@@ -61,7 +61,13 @@ chat.get('/conversations/:id/messages', async (c) => {
     // `?exclude_ai=1` (the MCP tools): a practice chat with Claude already copied into the Claude
     // threads is read there now — 404 with the thread's id.
     if ((c.req.query('exclude_ai') === '1' || c.req.query('exclude_ai') === 'true') && (await migratedPracticeChatIds(c.env.DB, userId, [convId])).has(convId)) {
-      return c.json({ error: 'This practice chat with Claude is now a Claude chat (thread)', moved_to_thread: `pc-${convId}` }, 404);
+      return c.json(
+        {
+          error: `This practice chat with Claude is now a Claude chat (thread pc-${convId}). Read it with get_my_claude_thread { thread_id: "pc-${convId}" } (GET /api/me/claude-threads/pc-${convId}); list all your Claude chats with list_my_claude_chats`,
+          moved_to_thread: `pc-${convId}`,
+        },
+        404,
+      );
     }
     const result = await getMessages(c.env.DB, convId, userId, since);
     const participants = await getConversationParticipants(c.env.DB, convId);
