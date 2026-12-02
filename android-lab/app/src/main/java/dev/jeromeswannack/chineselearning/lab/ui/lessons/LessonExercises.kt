@@ -404,6 +404,10 @@ fun TranslateView(ex: TranslateExercise, env: ExerciseEnv, onNext: (Boolean, Exe
             ex.note?.takeIf { it.isNotBlank() } ?: "Did yours match the meaning? (Different wording is fine.)",
             no = "✗ Missed it",
             suggested = ac.suggested?.let { it == "got_it" },
+            verdict = ac.verdict,
+            checking = ac.checking,
+            far = !matched && dev.jeromeswannack.chineselearning.lab.core.SelfAssessRule.farOff(typed, ex.referenceHanzi, source != "spoken" && source != "edited"),
+            exerciseType = ex.type,
         ) { ok -> onNext(ok, ac.report(ExerciseAnswer(text = typed.ifEmpty { null }, selfAssessed = true, input = source?.takeIf { typed.isNotEmpty() }))) }
         if (typed.isNotEmpty()) AnswerCheckView(ac, typed, env, offered = ex.referenceHanzi, celebrated = matched)
     }
@@ -615,7 +619,7 @@ fun ListenTranslateView(ex: ListenTranslateExercise, env: ExerciseEnv, onNext: (
         }
         Reference(ex.audio, env, exerciseType = ex.type)
         SayItAgainRow(ex.audio.hanzi, ex.type, "answer", env)
-        SelfAssess(ex.note?.takeIf { it.isNotBlank() } ?: "Did you catch the meaning? (Different wording is fine.)", no = "✗ Missed it", suggested = ac.suggested?.let { it == "got_it" }) { ok -> onNext(ok, report()) }
+        SelfAssess(ex.note?.takeIf { it.isNotBlank() } ?: "Did you catch the meaning? (Different wording is fine.)", no = "✗ Missed it", suggested = ac.suggested?.let { it == "got_it" }, verdict = ac.verdict, checking = ac.checking, exerciseType = ex.type) { ok -> onNext(ok, report()) }
         if (typed.isNotEmpty()) AnswerCheckView(ac, typed, env, offered = ex.audio.hanzi, celebrated = matched)
     }
 }
