@@ -53,7 +53,10 @@ class RealVoicesParityTest {
             val ms = matches(c["matches"]!!)
             assertEquals(c["out"]!!.jsonArray.map { it.str }, RealVoices.questionSide(ms, c["max"]!!.jsonPrimitive.int).map { it.id })
         }
-        for (c in f["labels"]!!.jsonArray.map { it.jsonObject }) assertEquals(c["out"]!!.str, RealVoices.questionRowLabel(c["kind"]!!.str!!))
+        for (c in f["labels"]!!.jsonArray.map { it.jsonObject }) assertEquals(c["out"]!!.str, RealVoices.questionRowLabel(c["kind"]!!.str!!, c["label"]!!.str))
+        val badges = f["badges"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(badges.any { it["out"]!!.str != null })
+        for (c in badges) assertEquals(c["out"]!!.str, RealVoices.lessonBadge(json.decodeFromJsonElement(RealVoiceMatch.serializer(), c["match"]!!)))
     }
 
     @Test
@@ -62,6 +65,7 @@ class RealVoicesParityTest {
             val ws = c["ws"]!!.jsonPrimitive.long
             val we = c["we"]!!.jsonPrimitive.long
             assertEquals(window(c["word"]!!), RealVoices.wordWindow(ws, we), "word $ws $we")
+            assertEquals(window(c["lesson"]!!), RealVoices.wordWindow(ws, we, c["kind"]!!.str), "word ${c["kind"]} $ws $we")
             val s = c["s"]!!.jsonPrimitive.long
             val e = c["e"]!!.jsonPrimitive.long
             assertEquals(window(c["sentence"]!!), RealVoices.sentenceWindow(s, e))

@@ -69,22 +69,25 @@ object RealVoicesStore {
         }
     }
 
-    private fun key(q: String) = "realvoices/search/$q"
+    /** The query, + the card asking (its lesson is heard first). */
+    private fun key(q: String, noteId: String?) = if (noteId.isNullOrEmpty()) "realvoices/search/$q" else "realvoices/search/$q#$noteId"
 
     /** The phone's copy (any age) and whether it is still fresh. */
-    suspend fun cached(app: LabApp, query: String): Pair<RealVoiceSearchResult, Boolean>? {
+    suspend fun cached(app: LabApp, query: String, noteId: String? = null): Pair<RealVoiceSearchResult, Boolean>? {
         val q = RealVoices.normalizeQuery(query)
         if (q.isEmpty()) return null
-        val c = runCatching { app.cache.get<CachedRealVoiceSearch>(key(q)) }.getOrNull() ?: return null
+        val c = runCatching { app.cache.get<CachedRealVoiceSearch>(key(q, noteId)) }.getOrNull() ?: return null
         return c.result to (System.currentTimeMillis() - c.at < FRESH_MS)
     }
 
-    suspend fun search(app: LabApp, query: String, limit: Int = 12): RealVoiceSearchResult {
+    /** With the card asking ([noteId]), the lesson it was made in comes first (docs/REAL_VOICES.md "Lessons"). */
+    suspend fun search(app: LabApp, query: String, limit: Int = 12, noteId: String? = null): RealVoiceSearchResult {
         val q = RealVoices.normalizeQuery(query)
         if (q.isEmpty()) return RealVoiceSearchResult(q)
         if (!app.online.value) throw RealVoicesOffline()
-        val result = app.repo.api.get<RealVoiceSearchResult>("/api/real-voices?q=${enc(q)}&limit=$limit")
-        runCatching { app.cache.put(key(q), "realvoices", CachedRealVoiceSearch(System.currentTimeMillis(), result)) }
+        val note = if (noteId.isNullOrEmpty()) "" else "&note_id=${enc(noteId)}"
+        val result = app.repo.api.get<RealVoiceSearchResult>("/api/real-voices?q=${enc(q)}&limit=$limit$note")
+        runCatching { app.cache.put(key(q, noteId), "realvoices", CachedRealVoiceSearch(System.currentTimeMillis(), result)) }
         return result
     }
 
@@ -103,7 +106,8 @@ object RealVoicesStore {
 
     private fun clipName(src: String, w: ClipWindow): String {
         val digest = MessageDigest.getInstance("SHA-1").digest("$src:${w.from}:${w.to}".toByteArray())
-        return digest.joinToString("") { "%02x".format(it) } + ".mp3"
+        // A lesson piece's clip is WebM / Opus (the extension only helps a reader; players sniff the bytes).
+        return digest.joinToString("") { "%02x".format(it) } + if (src.startsWith("call:")) ".webm" else ".mp3"
     }
 
     fun hasClip(app: LabApp, src: String, w: ClipWindow): Boolean = File(clipDir(app), clipName(src, w)).length() > 0
@@ -118,7 +122,7 @@ object RealVoicesStore {
         }
         if (!app.online.value) throw RealVoicesOffline()
         app.repo.api.downloadAuthed("/api/real-voices/clip?src=${enc(src)}&from=${w.from}&to=${w.to}", f)
-        val all = dir.listFiles()?.filter { it.name.endsWith(".mp3") }.orEmpty()
+        val all = dir.listFiles()?.filter { it.name.endsWith(".mp3") || it.name.endsWith(".webm") }.orEmpty()
         if (all.size > MAX_CLIPS) all.sortedBy { it.lastModified() }.take(all.size - MAX_CLIPS).forEach { it.delete() }
         f to false
     }

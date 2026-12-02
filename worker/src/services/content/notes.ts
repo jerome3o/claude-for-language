@@ -265,3 +265,16 @@ export async function moveNotes(d1: D1Database, userId: string, noteIds: string[
     throw err;
   }
 }
+
+/**
+ * Which recorded lesson these notes were made from (notes.source_call_id; a student's copy keeps
+ * it): 🎧 Real voices plays that lesson's moments first on these cards (docs/REAL_VOICES.md "Lessons").
+ * Provenance only — `updated_at` is not touched.
+ */
+export async function setNotesSourceCall(db: D1Database, noteIds: string[], callId: string | null | undefined): Promise<void> {
+  if (!callId || !noteIds.length) return;
+  for (let k = 0; k < noteIds.length; k += 90) {
+    const part = noteIds.slice(k, k + 90);
+    await db.prepare(`UPDATE notes SET source_call_id = ? WHERE id IN (${part.map(() => '?').join(', ')})`).bind(callId, ...part).run();
+  }
+}

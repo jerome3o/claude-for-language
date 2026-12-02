@@ -23,6 +23,7 @@ import { writeCallReport, writeReport } from './report';
 import { lessonGoals } from './goals';
 import { advanceLessonProcessing, getLesson, lessonCalls, lessonMaterial } from './lessons';
 import { prepareAfterLesson, runPrepareJob } from '../prepared-activities/run';
+import { enqueueRealVoicesIndex } from '../real-voices/job';
 
 export async function advanceCallProcessing(env: Env, callId: string): Promise<void> {
   const call = await getCall(env.DB, callId);
@@ -150,6 +151,8 @@ export async function processPiece(env: Env, pieceId: string): Promise<void> {
         .bind(result.provider, pieceId),
     );
     await env.DB.batch(stmts);
+    // 🎧 Real voices: this piece's moments, heard by the call's members (docs/REAL_VOICES.md "Lessons").
+    await enqueueRealVoicesIndex(env, 'call', pieceId).catch((err) => console.warn('[calls] real voices index not queued:', pieceId, String(err)));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error('[calls] piece transcription failed:', pieceId, message);

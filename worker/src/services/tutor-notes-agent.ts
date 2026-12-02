@@ -818,6 +818,8 @@ async function executeTool(ctx: RunContext, name: string, input: Record<string, 
           toAdd.push(note);
         }
         const res = await content.createNotes(env, job.tutor_id, deckId, await polishExplanations(env, toAdd), { audio: 'queue', sentences: true });
+        // Made from a recorded lesson: these cards hear that lesson first (🎧 Real voices).
+        if (job.source_call_id) await content.setNotesSourceCall(env.DB, res.created.map((n) => n.id), job.source_call_id);
         ctx.result.deck.note_count += res.created.length;
         await jobs.patchJob(env.DB, job.id, { result: ctx.result });
         return {

@@ -1847,7 +1847,7 @@ export function StudyCard({
               onStats={onListenStats}
               shownKeys={listenShown}
               onShown={onListenShown}
-              extraRows={<RealVoiceQuestionRows word={card.note.hanzi} />}
+              extraRows={<RealVoiceQuestionRows word={card.note.hanzi} noteId={card.note.id} />}
               wordNote={
                 <>
                   {wordAudioComing && recordings.length === 0 && (
@@ -3746,7 +3746,7 @@ export function StudyCard({
                   />
                   {/* 🎧 Real voices (experimental): the word heard in his own podcasts / videos, with the
                       text and the source now the answer is out (docs/REAL_VOICES.md). */}
-                  {card.card_type === 'audio_to_hanzi' && !pass && <RealVoicesSection query={card.note.hanzi} where="card" collapsed />}
+                  {card.card_type === 'audio_to_hanzi' && !pass && <RealVoicesSection query={card.note.hanzi} where="card" collapsed noteId={card.note.id} />}
                 </div>
               </div>
             </>

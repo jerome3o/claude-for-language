@@ -42,6 +42,12 @@ data class RealVoiceMatch(
     val word_end_ms: Long = 0,
     val approx: Boolean = false,
     val exact: Boolean = false,
+    /** The event the source belongs to (a lesson piece → its call id). */
+    val group_id: String? = null,
+    /** A moment of the lesson this card was made in (`?note_id=`): first, "🎓 … in your lesson · 3 Oct". */
+    val preferred: Boolean = false,
+    /** The searcher's own voice (their own lesson track): after the other person's. */
+    val own_voice: Boolean = false,
 )
 
 @Serializable
@@ -64,6 +70,8 @@ object RealVoices {
     const val WORD_CLIP_TAIL_MS = 180L
     const val SENTENCE_CLIP_LEAD_MS = 100L
     const val SENTENCE_CLIP_TAIL_MS = 200L
+    /** A lesson's word clip: ±3 s around the moment. */
+    const val LESSON_CLIP_PAD_MS = 3000L
     const val MAX_CONTEXT_STEPS = 6
     const val MAX_QUERY_CHARS = 30
 
@@ -97,6 +105,8 @@ object RealVoices {
     }
 
     private val compare = Comparator<RealVoiceMatch> { a, b ->
+        if (a.preferred != b.preferred) return@Comparator if (a.preferred) -1 else 1
+        if (a.preferred && a.own_voice != b.own_voice) return@Comparator if (a.own_voice) 1 else -1
         if (a.exact != b.exact) return@Comparator if (a.exact) -1 else 1
         val fa = durationFits(a.segment)
         val fb = durationFits(b.segment)
@@ -139,10 +149,11 @@ object RealVoices {
         return out
     }
 
-    /** `wordClipWindow`. */
-    fun wordWindow(wordStartMs: Long, wordEndMs: Long): ClipWindow {
-        var from = maxOf(0L, wordStartMs - WORD_CLIP_LEAD_MS)
-        var to = wordEndMs + WORD_CLIP_TAIL_MS
+    /** `wordClipWindow` (a lesson, kind "call": ±LESSON_CLIP_PAD_MS). */
+    fun wordWindow(wordStartMs: Long, wordEndMs: Long, kind: String? = null): ClipWindow {
+        val lesson = kind == "call"
+        var from = maxOf(0L, wordStartMs - (if (lesson) LESSON_CLIP_PAD_MS else WORD_CLIP_LEAD_MS))
+        var to = wordEndMs + (if (lesson) LESSON_CLIP_PAD_MS else WORD_CLIP_TAIL_MS)
         if (to - from < WORD_CLIP_MIN_MS) {
             val extra = WORD_CLIP_MIN_MS - (to - from)
             from = maxOf(0L, from - Math.floorDiv(extra, 2L))
@@ -151,7 +162,7 @@ object RealVoices {
         return ClipWindow(from, to)
     }
 
-    fun wordWindow(m: RealVoiceMatch): ClipWindow = wordWindow(m.word_start_ms, m.word_end_ms)
+    fun wordWindow(m: RealVoiceMatch): ClipWindow = wordWindow(m.word_start_ms, m.word_end_ms, m.kind)
 
     /** `sentenceClipWindow`. */
     fun sentenceWindow(startMs: Long, endMs: Long): ClipWindow =
@@ -180,7 +191,16 @@ object RealVoices {
     fun isAudioPlayable(p: String): Boolean = p == "clip" || p == "seek"
 
     /** `questionRowLabel`: never the title. */
-    fun questionRowLabel(kind: String): String = "🎧 Real · ${KIND_LABELS[kind] ?: kind}"
+    fun questionRowLabel(kind: String, label: String? = null): String {
+        val base = "🎧 Real · ${KIND_LABELS[kind] ?: kind}"
+        return if (kind == "call" && !label.isNullOrEmpty()) "$base · $label" else base
+    }
+
+    /** `lessonBadge`: "🎓 Minghui in your lesson · 3 Oct" over a preferred moment; null otherwise. */
+    fun lessonBadge(m: RealVoiceMatch): String? {
+        if (!m.preferred) return null
+        return listOf("🎓 ${m.title}", m.label).filter { !it.isNullOrBlank() }.joinToString(" · ")
+    }
 
     /** `questionSideMatches`: audio clips only, different sources first. */
     fun questionSide(matches: List<RealVoiceMatch>, max: Int = 2): List<RealVoiceMatch> {

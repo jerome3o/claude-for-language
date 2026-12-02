@@ -143,9 +143,12 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
     val first = before.firstOrNull() ?: m.segment
     val last = after.lastOrNull() ?: m.segment
     val hasContext = before.isNotEmpty() || after.isNotEmpty()
+    val badge = RealVoices.lessonBadge(m)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, shape).padding(12.dp).testTag("real-voice-row"),
+        Modifier.fillMaxWidth().clip(shape).background(if (badge != null) Lab.colors.accentSoft.copy(alpha = 0.35f) else Lab.colors.card)
+            .border(1.dp, if (badge != null) Lab.colors.accent.copy(alpha = 0.55f) else Lab.colors.cardBorder, shape).padding(12.dp).testTag("real-voice-row"),
     ) {
+        badge?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = Lab.colors.accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 4.dp).testTag("real-voice-lesson-badge")) }
         for (s in before) Text(s.text, fontSize = 15.sp, color = Lab.colors.muted, modifier = Modifier.padding(vertical = 2.dp).testTag("real-voice-context"))
         val parts = RealVoices.splitAtMatch(m.segment.text, m.char_start, m.char_end)
         Text(
@@ -187,7 +190,7 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                RealVoices.sourceLine(m) + (m.segment.speaker?.let { " · speaker $it" } ?: ""),
+                RealVoices.sourceLine(m) + (m.segment.speaker?.takeIf { m.kind != "call" }?.let { " · speaker $it" } ?: ""),
                 style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
             Text(
@@ -211,7 +214,7 @@ fun RealVoiceQuestionContent(rows: List<RealVoiceMatch>, playing: String?, playe
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(RealVoices.questionRowLabel(m.kind), style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted, modifier = Modifier.weight(1f))
+                Text(RealVoices.questionRowLabel(m.kind, m.label), style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted, modifier = Modifier.weight(1f))
                 SecondaryPill((if (playing == sentId) "■ " else "▶ ") + "Sentence" + if (sentId in played) " ✓" else "", Modifier.testTag("real-voice-question-sentence"), horizontalPadding = 12.dp, fontSize = 15.sp) {
                     onPlay(sentId, m, RealVoices.sentenceWindow(m.segment), "sentence")
                 }
@@ -228,18 +231,18 @@ fun RealVoiceQuestionContent(rows: List<RealVoiceMatch>, playing: String?, playe
 
 /** Loads the search cache-first (fresh within 6 h, else the server) for [query]. */
 @Composable
-private fun rememberRealVoiceSearch(app: LabApp, query: String, enabled: Boolean, where: String): RealVoicesState {
-    var state by remember(query) { mutableStateOf<RealVoicesState>(RealVoicesState.Loading) }
-    LaunchedEffect(query, enabled) {
+private fun rememberRealVoiceSearch(app: LabApp, query: String, enabled: Boolean, where: String, noteId: String? = null): RealVoicesState {
+    var state by remember(query, noteId) { mutableStateOf<RealVoicesState>(RealVoicesState.Loading) }
+    LaunchedEffect(query, enabled, noteId) {
         if (!enabled || query.isBlank()) return@LaunchedEffect
-        val cached = RealVoicesStore.cached(app, query)
+        val cached = RealVoicesStore.cached(app, query, noteId)
         if (cached != null) state = RealVoicesState.Ready(cached.first.matches)
         if (cached?.second == true) {
             Analytics.track("real_voices.search", mapOf("where" to where, "results" to cached.first.matches.size, "cached" to true))
             return@LaunchedEffect
         }
         try {
-            val r = RealVoicesStore.search(app, query)
+            val r = RealVoicesStore.search(app, query, noteId = noteId)
             state = RealVoicesState.Ready(r.matches)
             Analytics.track("real_voices.search", mapOf("where" to where, "results" to r.matches.size, "cached" to false))
         } catch (e: Throwable) {
@@ -264,10 +267,10 @@ internal fun rememberClipPlayer(): RealClipPlayer {
  * Watch, `RealVoices.sourcePath`).
  */
 @Composable
-fun RealVoicesSection(app: LabApp, query: String, where: String, onOpen: (String) -> Unit, modifier: Modifier = Modifier, collapsed: Boolean = false, showEmpty: Boolean = false) {
+fun RealVoicesSection(app: LabApp, query: String, where: String, onOpen: (String) -> Unit, modifier: Modifier = Modifier, collapsed: Boolean = false, showEmpty: Boolean = false, noteId: String? = null) {
     val enabled by RealVoicesStore.enabled.collectAsState()
     if (!enabled || query.isBlank()) return
-    val state = rememberRealVoiceSearch(app, query, true, where)
+    val state = rememberRealVoiceSearch(app, query, true, where, noteId)
     val player = rememberClipPlayer()
     val playing by player.playing.collectAsState()
     val scope = rememberCoroutineScope()
@@ -339,10 +342,10 @@ internal fun playClip(app: LabApp, scope: kotlinx.coroutines.CoroutineScope, pla
 
 /** A listening card's question side: up to two real clips, audio only (nothing while the setting is off). */
 @Composable
-fun RealVoiceQuestionRows(app: LabApp, word: String, modifier: Modifier = Modifier) {
+fun RealVoiceQuestionRows(app: LabApp, word: String, modifier: Modifier = Modifier, noteId: String? = null) {
     val enabled by RealVoicesStore.enabled.collectAsState()
     if (!enabled || word.isBlank()) return
-    val state = rememberRealVoiceSearch(app, word, true, "question")
+    val state = rememberRealVoiceSearch(app, word, true, "question", noteId)
     val player = rememberClipPlayer()
     val playing by player.playing.collectAsState()
     val scope = rememberCoroutineScope()

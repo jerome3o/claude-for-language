@@ -68,6 +68,15 @@ export interface RealVoiceMatch {
   approx: boolean;
   /** True when the query is a whole word of the segment (not inside a longer word). */
   exact: boolean;
+  /** The event the source belongs to (a lesson piece → its call id), when it has one. */
+  group_id?: string | null;
+  /**
+   * A moment of the lesson this card was made in (`?note_id=` and the note's source_call_id):
+   * shown first, as "🎓 <speaker> in your lesson · 3 Oct".
+   */
+  preferred?: boolean;
+  /** The searcher's own voice (their own lesson track): after the other person's. */
+  own_voice?: boolean;
 }
 
 export interface RealVoiceSearchResult {
@@ -91,6 +100,8 @@ export const WORD_CLIP_LEAD_MS = 120;
 export const WORD_CLIP_TAIL_MS = 180;
 export const SENTENCE_CLIP_LEAD_MS = 100;
 export const SENTENCE_CLIP_TAIL_MS = 200;
+/** A lesson's word clip: ±3 s around the moment (people speak slowly, often around the word). */
+export const LESSON_CLIP_PAD_MS = 3000;
 /** "＋ More context" adds one segment on each side, at most this many per side. */
 export const MAX_CONTEXT_STEPS = 6;
 /** Longest query (characters) the search takes. */
@@ -112,6 +123,10 @@ function durationFits(seg: RealVoiceSegment): number {
 }
 
 function compareMatches(a: RealVoiceMatch, b: RealVoiceMatch): number {
+  const pa = !!a.preferred;
+  const pb = !!b.preferred;
+  if (pa !== pb) return pa ? -1 : 1;
+  if (pa && !!a.own_voice !== !!b.own_voice) return a.own_voice ? 1 : -1;
   if (a.exact !== b.exact) return a.exact ? -1 : 1;
   const fa = durationFits(a.segment);
   const fb = durationFits(b.segment);
@@ -125,7 +140,8 @@ function compareMatches(a: RealVoiceMatch, b: RealVoiceMatch): number {
 }
 
 /**
- * The matches to show, varied: whole-word matches first, sentences of a sensible length, the newest
+ * The matches to show, varied: moments of the lesson the card was made in first (the other person's
+ * voice before the learner's own), then whole-word matches, sentences of a sensible length, the newest
  * sources first; one match per segment; then round-robin over the sources (one each per round, in
  * the order they first appear), each source preferring a speaker it hasn't shown yet.
  */
@@ -169,10 +185,14 @@ export function orderRealVoiceMatches(matches: readonly RealVoiceMatch[], limit:
   return out;
 }
 
-/** The word alone: its moment with a little lead and tail, at least WORD_CLIP_MIN_MS long. */
-export function wordClipWindow(m: Pick<RealVoiceMatch, 'word_start_ms' | 'word_end_ms'>): ClipWindow {
-  let from = Math.max(0, Math.round(m.word_start_ms) - WORD_CLIP_LEAD_MS);
-  let to = Math.round(m.word_end_ms) + WORD_CLIP_TAIL_MS;
+/**
+ * The word alone: its moment with a little lead and tail, at least WORD_CLIP_MIN_MS long. A lesson
+ * (kind 'call') takes LESSON_CLIP_PAD_MS each side — "＋ More context" widens it to whole sentences.
+ */
+export function wordClipWindow(m: Pick<RealVoiceMatch, 'word_start_ms' | 'word_end_ms'> & { kind?: RealVoiceKind }): ClipWindow {
+  const lesson = m.kind === 'call';
+  let from = Math.max(0, Math.round(m.word_start_ms) - (lesson ? LESSON_CLIP_PAD_MS : WORD_CLIP_LEAD_MS));
+  let to = Math.round(m.word_end_ms) + (lesson ? LESSON_CLIP_PAD_MS : WORD_CLIP_TAIL_MS);
   if (to - from < WORD_CLIP_MIN_MS) {
     const extra = WORD_CLIP_MIN_MS - (to - from);
     from = Math.max(0, from - Math.floor(extra / 2));
@@ -225,9 +245,19 @@ export function kindLabel(kind: RealVoiceKind): string {
   return REAL_VOICE_KIND_LABELS[kind] ?? kind;
 }
 
-/** The label of a card's question-side row: never the title (it may contain the word). */
-export function questionRowLabel(kind: RealVoiceKind): string {
-  return `🎧 Real · ${kindLabel(kind)}`;
+/**
+ * The label of a card's question-side row: never the title (it may contain the word). A lesson adds
+ * its date (the label: "3 Oct"), which gives nothing away.
+ */
+export function questionRowLabel(kind: RealVoiceKind, label?: string | null): string {
+  const base = `🎧 Real · ${kindLabel(kind)}`;
+  return kind === 'call' && label ? `${base} · ${label}` : base;
+}
+
+/** "🎓 Minghui in your lesson · 3 Oct" over a moment of the lesson the card was made in; null otherwise. */
+export function lessonBadge(m: Pick<RealVoiceMatch, 'preferred' | 'title' | 'label'>): string | null {
+  if (!m.preferred) return null;
+  return [`🎓 ${m.title}`, m.label].filter((p): p is string => !!p && p.trim() !== '').join(' · ');
 }
 
 /**

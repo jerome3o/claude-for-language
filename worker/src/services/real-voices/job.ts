@@ -13,6 +13,8 @@ import { segmentDictionary } from '../segmenter';
 import { parseSegments, getEpisode } from '../podcasts/store';
 import { getVideo, parseLines } from '../watch/store';
 import { getUserAudio, parseSegments as parseUserAudioSegments } from '../user-audio';
+import { getPiece, type PieceRow } from '../calls/recording';
+import { getCall } from '../calls/store';
 import { conversationIndexInput, pendingConversationSources } from '../conversation-kept-audio';
 import { indexMp3, NotMp3Error } from '../transcript-timing/mp3-index';
 import { trackServer } from '../analytics/server-events';
@@ -158,6 +160,86 @@ export const SOURCE_ADAPTERS: Record<string, RealVoiceSourceAdapter> = {
   conversation: {
     load: (env, id) => conversationIndexInput(env.DB, id),
     pending: pendingConversationSources,
+  },
+};
+
+/** A call transcript segment row (epoch ms on the server clock). */
+export interface CallSegmentRow {
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  pinyin: string | null;
+  translation: string | null;
+}
+
+/**
+ * A lesson piece's segments in the piece's own time: the transcript stores epoch ms (piece start +
+ * offset), the recording starts at 0 — so a moment is `start_ms − piece.started_at` into the file.
+ */
+export function pieceSegments(piece: Pick<PieceRow, 'started_at'>, rows: CallSegmentRow[], speaker: string | null): IndexSegment[] {
+  return rows
+    .filter((r) => (r.text ?? '').trim() !== '')
+    .map((r, i) => {
+      const start = Math.max(0, Math.round(r.start_ms - piece.started_at));
+      const end = Math.max(start, Math.round(r.end_ms - piece.started_at));
+      return { i, start_ms: start, end_ms: end, text: r.text.trim(), pinyin: r.pinyin, english: r.translation, speaker, char_times: null };
+    });
+}
+
+/** "3 Oct" — a lesson's label (its date; safe on a card's question side). */
+export function lessonDateLabel(epochMs: number | null | undefined): string | null {
+  if (!epochMs || !Number.isFinite(epochMs)) return null;
+  return new Date(epochMs).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+function isWebm(mime: string | null | undefined, key: string | null | undefined): boolean {
+  return /webm/i.test(mime ?? '') || /\.webm$/i.test(key ?? '');
+}
+
+// 🎓 A recorded lesson: one source per piece (one person's own microphone, ≤ 5 min), heard by the
+// call's members only (access.ts). WebM / Opus is cut into standalone clips (webm.ts); an MP3 by its
+// frame table; anything else (Safari's mp4) is played by seeking the piece through /api/audio.
+SOURCE_ADAPTERS.call = {
+  async load(env, id) {
+    const piece = await getPiece(env.DB, id);
+    if (!piece || piece.status !== 'done' || !piece.audio_key) return null;
+    const call = await getCall(env.DB, piece.call_id);
+    if (!call) return null;
+    const who = await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(piece.user_id).first<{ name: string | null }>();
+    const name = (who?.name ?? '').trim().split(/\s+/)[0] || 'Someone';
+    const rows = await env.DB
+      .prepare('SELECT start_ms, end_ms, text, pinyin, translation FROM call_transcript_segments WHERE piece_id = ? ORDER BY start_ms')
+      .bind(id)
+      .all<CallSegmentRow>();
+    const mime = piece.mime_type;
+    const frames = isMp3(mime, piece.audio_key) ? await frameTable(env, piece.audio_key) : null;
+    const cut = isWebm(mime, piece.audio_key) || !!frames;
+    return {
+      kind: 'call',
+      source_id: id,
+      group_id: piece.call_id,
+      title: `${name} in your lesson`,
+      label: lessonDateLabel(piece.started_at || call.started_at),
+      playable: cut ? 'clip' : 'seek',
+      media_path: cut ? null : `/api/audio/${piece.audio_key}`,
+      audio_key: piece.audio_key,
+      audio_mime: mime,
+      duration_ms: piece.duration_ms,
+      segments: pieceSegments(piece, rows.results ?? [], name),
+      frames,
+    };
+  },
+  async pending(db, version, limit) {
+    const rows = await db
+      .prepare(
+        `SELECT p.id FROM call_recording_pieces p
+          LEFT JOIN real_audio_sources s ON s.ref = 'call:' || p.id
+          WHERE p.status = 'done' AND p.audio_key IS NOT NULL AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)
+          ORDER BY p.started_at LIMIT ?`,
+      )
+      .bind(version, limit)
+      .all<{ id: string }>();
+    return (rows.results ?? []).map((r) => r.id);
   },
 };
 

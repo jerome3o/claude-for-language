@@ -11,6 +11,7 @@ import {
   contextRange,
   expandContext,
   formatClipTime,
+  lessonBadge,
   normalizeRealVoiceQuery,
   orderRealVoiceMatches,
   questionRowLabel,
@@ -72,6 +73,7 @@ function randomMatch(): RealVoiceMatch {
     word_end_ms: ws + int(0, 900),
     approx: r() < 0.5,
     exact: r() < 0.6,
+    ...(kind === 'call' && r() < 0.6 ? { group_id: `c${int(0, 2)}`, preferred: r() < 0.6, own_voice: r() < 0.5 } : {}),
   };
 }
 
@@ -96,7 +98,8 @@ for (let c = 0; c < 200; c++) {
   const s = int(0, 9000);
   const e = s + int(0, 9000);
   const e2 = e + int(0, 9000);
-  windows.push({ ws, we, word: wordClipWindow({ word_start_ms: ws, word_end_ms: we }), s, e, e2, sentence: sentenceClipWindow({ start_ms: s, end_ms: e }), run: sentenceClipWindow({ start_ms: s, end_ms: e }, { end_ms: e2 }) });
+  const kind = pick(KINDS);
+  windows.push({ ws, we, kind, word: wordClipWindow({ word_start_ms: ws, word_end_ms: we }), lesson: wordClipWindow({ kind, word_start_ms: ws, word_end_ms: we }), s, e, e2, sentence: sentenceClipWindow({ start_ms: s, end_ms: e }), run: sentenceClipWindow({ start_ms: s, end_ms: e }, { end_ms: e2 }) });
 }
 
 const context = [] as unknown[];
@@ -109,7 +112,11 @@ for (let c = 0; c < 200; c++) {
 
 const queries = ['', ' 银行。', '“你 好”！', 'hello', '好'.repeat(40), '…去银行，', 'abc银行', '  \t学校\n', '——吃饭——', '(电影)', 'Hello 世界!'].map((q) => ({ q, out: normalizeRealVoiceQuery(q) }));
 const times = [0, 999, 1000, 59_999, 65_000, 600_000, 3_599_999, 3_600_000, 3_723_000, 36_000_000, -5].map((ms) => ({ ms, out: formatClipTime(ms) }));
-const labels = KINDS.map((k) => ({ kind: k, out: questionRowLabel(k) }));
+const labels = KINDS.flatMap((k) => [null, '3 Oct'].map((label) => ({ kind: k, label, out: questionRowLabel(k, label) })));
+const badges = Array.from({ length: 40 }, () => {
+  const m = randomMatch();
+  return { match: m, out: lessonBadge(m) };
+});
 const lines = Array.from({ length: 40 }, () => {
   const m = randomMatch();
   return { label: m.label, title: m.title, start: m.segment.start_ms, out: sourceLine(m) };
@@ -118,4 +125,4 @@ const paths = [] as unknown[];
 for (const k of KINDS) for (const app of ['web', 'lab'] as const) for (const at of [0, 1234.6, -3]) for (const id of ['pe_1', 'a b/c']) paths.push({ kind: k, id, at, app, out: sourcePath(k, id, at, app) });
 const splits = [['我们去银行', 3, 5], ['我们去银行', 0, 0], ['我们去银行', 4, 9], ['a𠀀b', 1, 2], ['', 0, 1], ['你好', -1, 1]].map(([t, s, e]) => ({ t, s, e, out: splitAtMatch(t as string, s as number, e as number) }));
 
-writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, windows, context, queries, times, labels, lines, paths, splits }));
+writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, windows, context, queries, times, labels, badges, lines, paths, splits }));

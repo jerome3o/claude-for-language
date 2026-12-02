@@ -207,3 +207,16 @@
   flex: 1;
   min-width: 0;
 }
+
+/* 🎓 A moment of the lesson this card was made in (docs/REAL_VOICES.md "Lessons"). */
+.rv-row--lesson {
+  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface));
+}
+
+.rv-lesson-badge {
+  margin: 0 0 0.35rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}

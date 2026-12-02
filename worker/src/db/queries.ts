@@ -915,6 +915,10 @@ export async function insertNoteCopy(db: D1Database, targetDeckId: string, note:
       .bind(...prov.map((k) => (note[k] as string | null | undefined) ?? null), newNoteId)
       .run();
   }
+  // The recorded lesson it was made from (🎧 Real voices plays it first on the student's card too).
+  if (typeof note.source_call_id === 'string' && note.source_call_id) {
+    await db.prepare('UPDATE notes SET source_call_id = ? WHERE id = ?').bind(note.source_call_id, newNoteId).run();
+  }
   // The AI word tags are about the word, so the copy shares them (shared/cards/word-tags-ai.ts).
   if (note.word_tags != null) {
     await db.prepare("UPDATE notes SET word_tags = ?, word_tags_at = datetime('now') WHERE id = ?").bind(note.word_tags as string, newNoteId).run();

@@ -103,6 +103,11 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'call_goals', sql: `DELETE FROM call_goals WHERE call_id IN ${CALLS} OR student_id = ?1` },
 
   // Video calls (no foreign keys): segments → chunks → pieces → calls.
+  // 🎧 Real voices lesson sources of those pieces (ref 'call:<piece id>').
+  { label: 'real_audio_terms_calls', sql: `DELETE FROM real_audio_terms WHERE src IN (SELECT rid FROM real_audio_sources WHERE kind = 'call' AND source_id IN ${PIECES})` },
+  { label: 'real_audio_segments_calls', sql: `DELETE FROM real_audio_segments WHERE src IN (SELECT rid FROM real_audio_sources WHERE kind = 'call' AND source_id IN ${PIECES})` },
+  { label: 'real_audio_frames_calls', sql: `DELETE FROM real_audio_frames WHERE src IN (SELECT rid FROM real_audio_sources WHERE kind = 'call' AND source_id IN ${PIECES})` },
+  { label: 'real_audio_sources_calls', sql: `DELETE FROM real_audio_sources WHERE kind = 'call' AND source_id IN ${PIECES}` },
   { label: 'call_transcript_segments', sql: `DELETE FROM call_transcript_segments WHERE call_id IN ${CALLS} OR user_id = ?1` },
   { label: 'call_recording_chunks', sql: `DELETE FROM call_recording_chunks WHERE piece_id IN ${PIECES}` },
   { label: 'call_recording_pieces', sql: `DELETE FROM call_recording_pieces WHERE call_id IN ${CALLS} OR user_id = ?1` },

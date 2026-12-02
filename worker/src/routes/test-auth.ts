@@ -12,6 +12,8 @@ import { pinyinLine } from '../services/podcasts/segments';
 import { assembleMp3 } from '../services/audio-lessons/mp3';
 import { packTokenTimes } from '../services/real-voices/build';
 import { runRealVoicesIndex } from '../services/real-voices/job';
+import { syntheticWebm } from '../services/real-voices/webm-fixture';
+import { setNotesSourceCall } from '../services/content/notes';
 import type { HuntObject } from '@shared/picture-hunt';
 
 /**
@@ -444,6 +446,42 @@ testAuth.post('/real-voices', async (c) => {
     out.video = await runRealVoicesIndex(c.env, 'video', vid);
   }
   return c.json(out);
+});
+
+/**
+ * 🎧 Real voices — a recorded lesson (docs/REAL_VOICES.md "Lessons"): a made-up tutor, an active
+ * relationship with `user_id`, an ended call whose tutor piece is a synthetic WebM (no real audio)
+ * with the given made-up lines, indexed at once; `note_id` (the student's note) is marked as made
+ * in that lesson. Returns the call id and the tutor's id.
+ */
+testAuth.post('/real-voices-lesson', async (c) => {
+  const b = await c.req.json<{ user_id: string; note_id?: string; lines?: string[]; tutor_name?: string }>();
+  const lines = b.lines?.length ? b.lines : ['我们明天去银行开个账户吧。', '银行几点开门？'];
+  const db = c.env.DB;
+  const tag = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const tutorId = `e2e-tutor-${tag}`;
+  await db.prepare('INSERT INTO users (id, email, name, role) VALUES (?, ?, ?, ?)').bind(tutorId, `tutor-${tag}@test.e2e`, b.tutor_name ?? 'Minghui Li', 'tutor').run();
+  const relId = `e2e-rel-${tag}`;
+  await db.prepare("INSERT INTO tutor_relationships (id, requester_id, recipient_id, requester_role, status) VALUES (?, ?, ?, 'tutor', 'active')").bind(relId, tutorId, b.user_id).run();
+  const startedAt = Date.UTC(2026, 9, 3, 10, 0, 0);
+  const callId = `e2e-call-${tag}`;
+  await db.prepare("INSERT INTO calls (id, relationship_id, created_by, status, started_at, ended_at) VALUES (?, ?, ?, 'ended', ?, ?)").bind(callId, relId, tutorId, startedAt, startedAt + 3_600_000).run();
+  const pieceId = `e2e-piece-${tag}`;
+  const key = `calls/${callId}/${pieceId}.webm`;
+  const ms = lines.length * 6000 + 2000;
+  await c.env.AUDIO_BUCKET.put(key, syntheticWebm(ms), { httpMetadata: { contentType: 'audio/webm' } });
+  await db
+    .prepare("INSERT INTO call_recording_pieces (id, call_id, user_id, piece_index, started_at, duration_ms, mime_type, chunk_count, status, audio_key) VALUES (?, ?, ?, 0, ?, ?, 'audio/webm;codecs=opus', 1, 'done', ?)")
+    .bind(pieceId, callId, tutorId, startedAt, ms, key)
+    .run();
+  for (const [i, text] of lines.entries()) {
+    await db
+      .prepare("INSERT INTO call_transcript_segments (id, call_id, piece_id, user_id, start_ms, end_ms, text, language, pinyin, translation) VALUES (?, ?, ?, ?, ?, ?, ?, 'zh', ?, NULL)")
+      .bind(`${pieceId}-${i}`, callId, pieceId, tutorId, startedAt + i * 6000 + 1000, startedAt + i * 6000 + 5000, text, pinyinLine(text))
+      .run();
+  }
+  if (b.note_id) await setNotesSourceCall(db, [b.note_id], callId);
+  return c.json({ call_id: callId, tutor_id: tutorId, piece_id: pieceId, index: await runRealVoicesIndex(c.env, 'call', pieceId) });
 });
 
 testAuth.post('/cleanup', async (c) => {
