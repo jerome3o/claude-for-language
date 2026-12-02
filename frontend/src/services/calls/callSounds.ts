@@ -32,8 +32,24 @@ export function playChime(kind: ChimeKind, sinkId?: string | null): void {
   // The chosen speaker, where the browser lets a context pick one (Chrome 110+).
   const withSink = ac as AudioContext & { setSinkId?: (id: string) => Promise<void>; sinkId?: string };
   if (sinkId && withSink.setSinkId && withSink.sinkId !== sinkId) void withSink.setSinkId(sinkId).catch(() => {});
+  scheduleTones(ac, CHIME_TONES[kind]);
+}
+
+/**
+ * Any short synthesised tone sequence (the conversation helper's pop-up ding, shared/conversation
+ * DING_TONES): the same envelope as the call chimes.
+ */
+export function playTones(tones: ReadonlyArray<{ freq: number; at: number; ms: number; gain: number }>, seam = 'tones'): void {
+  (window as unknown as { __callChimes?: string[] }).__callChimes?.push(seam);
+  const ac = audioContext();
+  if (!ac) return;
+  if (ac.state === 'suspended') void ac.resume().catch(() => {});
+  scheduleTones(ac, tones);
+}
+
+function scheduleTones(ac: AudioContext, tones: ReadonlyArray<{ freq: number; at: number; ms: number; gain: number }>): void {
   const t0 = ac.currentTime + 0.02;
-  for (const tone of CHIME_TONES[kind]) {
+  for (const tone of tones) {
     const osc = ac.createOscillator();
     const gain = ac.createGain();
     osc.type = 'sine';

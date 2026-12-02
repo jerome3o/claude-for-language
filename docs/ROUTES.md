@@ -43,6 +43,7 @@ paths (`android-lab/app/…/ui/nav`).
 - `/real-voices/source?src=&at=` - 🎧 Real voices' "Open ›" on the web for a podcast episode (no web podcast player): the transcript around that moment, ▶ per sentence, ▶ Play on (docs/REAL_VOICES.md). `/watch/:id?at=ms` (and the Lab's `/podcasts/episodes/:id?at=ms`) start at that moment
 - `/idioms`, `/idioms/:hanzi` - 成语 Idioms (beta): look one up / browse the starter list, and one idiom's page (More → Practice; tutors More → Tools; the explorer's "📜 Story & usage")
 - `/clips`, `/clips/:id[?scene=N]` - 🎬 Clips (experimental; More → Practice "🎬 Clips (beta)"): the vertical feed (immersive, its own chrome; /clips/:id starts at that clip, `?scene=` at a scene)
+- `/conversation`, `/conversation/history[/:id]` - 💬 Conversation helper (beta; More → Practice; docs/CONVERSATION_HELPER.md): the dark live screen on the table (immersive, Wake Lock, word pop-ups with a ding) and past conversations' word lists
 - `/phone`, `/phone/:id` - 📱 Phone practice (More → Practice, tutors More → Tools): the task list (✓ Done · best time, local only) and one task on the simulated phone (immersive; full screen on a phone, a phone frame + task card on a desktop)
 - `/meme-review`, `/meme-review/:month` - 梗 Meme review (prototype; More → Practice, tutors More → Tools): the monthly issues (admin: Generate now) and one issue (offline once opened; links need a connection)
 - `/picture-hunt`, `/picture-hunt/:id` - Picture hunt: list + make / upload, and the game (immersive; More → Practice)

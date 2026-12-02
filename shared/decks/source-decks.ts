@@ -156,6 +156,7 @@ export const BUMP_SOURCE_DECKS: Readonly<Record<string, SourceDeckKey>> = {
   reader: 'readers',
   chat: 'chats',
   chat_discuss: 'chats',
+  conversation: 'chats',
   coach: 'claude',
   coach_chat: 'claude',
   ask_claude: 'claude',

@@ -52,6 +52,7 @@ export const BUMP_SOURCES = [
   'char_sheet',
   'explorer',
   'idioms',
+  'conversation',
   'homework_pass',
   'deck',
   'up_next',

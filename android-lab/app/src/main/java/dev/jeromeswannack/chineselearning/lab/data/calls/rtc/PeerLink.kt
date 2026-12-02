@@ -195,8 +195,16 @@ class PeerLink(
     }
 
     /** A video track arrived: remembered by its receiver, shown as their camera or their screen. */
+    /** 🔔 Word pop-ups: the link's first remote audio track is their microphone ([RemoteAudioTap]). */
+    private var remoteAudioSeen = false
+
     private fun incoming(receiver: RtpReceiver) {
         if (closed) return
+        (receiver.track() as? AudioTrack)?.let { audioTrack ->
+            val first = synchronized(remoteLock) { !remoteAudioSeen.also { remoteAudioSeen = true } }
+            RemoteAudioTap.onTrack(audioTrack, first)
+            return
+        }
         val track = receiver.track() as? VideoTrack ?: return
         val id = runCatching { receiver.id() }.getOrNull() ?: return
         synchronized(remoteLock) { remoteByReceiver[id] = track }
@@ -359,6 +367,7 @@ class PeerLink(
     override fun close() {
         if (closed) return
         closed = true
+        RemoteAudioTap.onLinkClosed()
         signals.close()
         scope.cancel()
         runCatching { pc.dispose() }

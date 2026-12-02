@@ -142,10 +142,16 @@ data class CallScreenInfo(
     val activitySeed: ActivityUiSeed = ActivityUiSeed(),
     /** The tutor's activities prepared for this student (⋯ → 🎲 Activities, first section); null otherwise. */
     val prepared: PickerPreparedUi? = null,
+    /** 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): on for this phone, and the word on screen. */
+    val wordPopupsOn: Boolean = false,
+    val wordPopup: dev.jeromeswannack.chineselearning.lab.data.conversation.ShownPopup? = null,
 )
 
 data class CallActions(
     val onBack: () -> Unit = {},
+    /** 🔔 Word pop-ups on / off (⋯ menu, per phone) and a tap on the card. */
+    val onWordPopups: (Boolean) -> Unit = {},
+    val onDismissWordPopup: () -> Unit = {},
     /** Ask again for the missing mic / camera permissions ("Try again"). */
     val onAllowMedia: () -> Unit = {},
     /** The app's page in Settings (a permission Android won't ask for again). */
@@ -880,6 +886,7 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                 onBring = { actions.onTick(); actions.view.onBring() },
             ), close = { viewMenu = false })
         }
+        info.wordPopup?.let { p -> CallWordPopupCard(p, actions.onDismissWordPopup) }
         if (s.goalsOpen && s.goals != null) LabBottomSheet(onDismiss = { actions.goals.onOpen(false, "chip") }, title = CallGoals.GOALS_TITLE) {
             CallGoalsSheet(s, actions.goals.copy(onAction = { actions.onTick(); actions.goals.onAction(it) }))
         }
@@ -1078,6 +1085,9 @@ fun CallMoreMenu(s: CallState, info: CallScreenInfo, actions: CallActions, close
     }
     // Join / leave chimes and the timer's bell (core CallChime), per phone.
     NavRow(if (s.callSounds) "🔔" else "🔕", if (s.callSounds) "Call sounds: on" else "Call sounds: off", desc = "A soft chime when someone joins or leaves, a bell when the timer ends", trailing = { check(s.callSounds) }, onClick = { actions.timer.onSounds(!s.callSounds) })
+    RowDivider()
+    // 🔔 Word pop-ups (core ConversationSessions.callPopupsLabel): a word they say that I don't know pops up.
+    NavRow(if (info.wordPopupsOn) "🔔" else "🔕", dev.jeromeswannack.chineselearning.lab.core.conversation.ConversationSessions.callPopupsLabel(info.wordPopupsOn).drop(2).trim(), desc = "A word they say that you don't know pops up, with a soft ding", trailing = { check(info.wordPopupsOn) }, onClick = { actions.onWordPopups(!info.wordPopupsOn) })
     RowDivider()
     if (s.screenShareSupported) NavRow("🖥️", if (s.sharingScreen) "Stop sharing your screen" else "Share your screen", onClick = { close(); if (s.sharingScreen) actions.onStopShare() else actions.onShareScreen() })
     if (s.recordSupported && s.hasMic) { RowDivider(); NavRow(if (s.recording) "⏹" else "⏺", if (s.recording) "Stop recording my mic" else "Record my mic", onClick = { close(); actions.onToggleRecording() }) }

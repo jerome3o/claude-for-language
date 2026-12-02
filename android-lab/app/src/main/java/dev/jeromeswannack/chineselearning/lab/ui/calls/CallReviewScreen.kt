@@ -125,6 +125,8 @@ data class CallHomeworkUi(
 
 data class CallReviewUi(
     val callId: String,
+    /** 🔔 Words that popped up in this call on this account (docs/CONVERSATION_HELPER.md "In a video call"). */
+    val popupWords: Int = 0,
     val detail: Loadable<CallDetailDto> = Loadable(loading = true),
     val myId: String? = null,
     /** This phone's recording parts still waiting to upload. */
@@ -151,6 +153,8 @@ fun callPageHeader(p: dev.jeromeswannack.chineselearning.lab.data.api.CallBoardP
 
 data class CallReviewActions(
     val onBack: () -> Unit = {},
+    /** 🔔 The call's popped words → the word list (+ Add as card / ⚡ / ↑ Up next). */
+    val onPopupWords: () -> Unit = {},
     val onJoin: () -> Unit = {},
     /** Another call of the lesson that is live: join it. */
     val onOpenCall: (String) -> Unit = {},
@@ -292,6 +296,16 @@ private fun CallReviewContent(ui: CallReviewUi, actions: CallReviewActions) {
                             report.follow_ups.forEach { f -> Row { Text("•  ", color = Lab.colors.accent); Text(f, color = Lab.colors.ink, style = MaterialTheme.typography.bodyMedium) } }
                         }
                     }
+                }
+            }
+        }
+
+        // 🔔 Word pop-ups: the words that popped up in this call (web components/conversation/CallPopupWords.tsx).
+        if (ui.popupWords > 0) {
+            item { SectionHeader("🔔 Words that popped up") }
+            item(key = "popup-words") {
+                LabCard(Modifier.testTag("review-popup-words")) {
+                    NavRow("🔔", "${ui.popupWords} new word${if (ui.popupWords == 1) "" else "s"}", desc = "Add them as cards or study them today", onClick = actions.onPopupWords)
                 }
             }
         }

@@ -52,6 +52,7 @@ import { uploadPendingCardFlags } from './cardFlags';
 import { flushAudioLessonFeedback } from './audioLessonFeedback';
 import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
+import { flushConversationSessions } from './conversation/sessions';
 import { flushClaudeOutbox } from './claudeThreads';
 import { applyPendingNotePrefs, uploadPendingNotePrefs } from './longTerm';
 import { syncPictureHunts } from './pictureHunts';
@@ -635,6 +636,13 @@ class SyncService {
       if (claude.sent > 0 || claude.failed > 0) console.log('[Sync] Claude messages sent:', claude.sent, 'refused:', claude.failed);
     } catch (err) {
       console.error('[Sync] Claude message upload failed:', err);
+    }
+    try {
+      // 💬 Conversation-helper sessions saved offline (docs/CONVERSATION_HELPER.md); idempotent by client ids.
+      const conv = await flushConversationSessions();
+      if (conv.sent > 0) console.log('[Sync] Conversations saved:', conv.sent);
+    } catch (err) {
+      console.error('[Sync] Conversation upload failed:', err);
     }
     try {
       // In-app feedback written offline (docs/FEEDBACK.md); idempotent by client id.
