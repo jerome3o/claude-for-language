@@ -119,6 +119,8 @@ object Routes {
     fun memeReview() = "/meme-review"
     /** 📱 Phone practice (docs/PHONE_PRACTICE.md): the task list and one task, played on a simulated Chinese phone. */
     fun phone() = "/phone"
+    /** 💬 Conversation helper (docs/CONVERSATION_HELPER.md): the live screen and past conversations. */
+    fun conversation() = "/conversation"
     fun phoneScenario(id: String) = "/phone/${seg(id)}"
     fun clips() = "/clips"
     fun clip(id: String, scene: Int? = null) = "/clips/${seg(id)}" + query("scene" to scene?.toString())

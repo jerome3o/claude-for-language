@@ -201,6 +201,9 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'learner_structures', sql: `DELETE FROM learner_structures WHERE user_id = ?1` },
   { label: 'homework_email_log', sql: `DELETE FROM homework_email_log WHERE student_id = ?1` },
   { label: 'up_next', sql: `DELETE FROM up_next WHERE user_id = ?1 OR note_id IN ${NOTES}` },
+  // 💬 Conversation helper (migration 0164): the sessions and the words they popped.
+  { label: 'conversation_words', sql: `DELETE FROM conversation_words WHERE user_id = ?1 OR session_id IN (SELECT id FROM conversation_sessions WHERE user_id = ?1)` },
+  { label: 'conversation_sessions', sql: `DELETE FROM conversation_sessions WHERE user_id = ?1` },
   { label: 'revisit_events', sql: `DELETE FROM revisit_events WHERE user_id = ?1` },
   { label: 'lesson_note_files', sql: `DELETE FROM lesson_note_files WHERE lesson_note_id IN (SELECT id FROM lesson_notes WHERE user_id = ?1)` },
   { label: 'lesson_notes', sql: `DELETE FROM lesson_notes WHERE user_id = ?1` },

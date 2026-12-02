@@ -58,7 +58,7 @@ object SourceDecks {
     /** `BUMP_SOURCE_DECKS`: an add sheet's bump source → its source deck. */
     val BUMP: Map<String, String> = mapOf(
         "reader" to "readers",
-        "chat" to "chats", "chat_discuss" to "chats",
+        "chat" to "chats", "chat_discuss" to "chats", "conversation" to "chats",
         "coach" to "claude", "coach_chat" to "claude", "ask_claude" to "claude",
         "breakdown" to "sentences", "homework_pass" to "sentences",
         "picture_hunt" to "practice", "idioms" to "practice",

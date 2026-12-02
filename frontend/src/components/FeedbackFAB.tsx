@@ -167,6 +167,8 @@ export function FeedbackFAB() {
   if (/^\/vr\/?$/.test(location.pathname)) return null;
   // 📱 Phone practice: the simulated phone fills the screen; its navigation bar is where the FAB would sit.
   if (/^\/phone\/[^/]+\/?$/.test(location.pathname)) return null;
+  // 💬 Conversation helper: the dark live screen on the table (its own End button).
+  if (/^\/conversation\/?$/.test(location.pathname)) return null;
   // The study card: its rating buttons fill the bottom edge, where the button sat over Easy (Nov 2026). Feedback is
   // in the card's ⋯ menu there ("Send feedback"), like the homework pass that uses the same card.
   if (hidesFeedbackFab(location.pathname)) return null;

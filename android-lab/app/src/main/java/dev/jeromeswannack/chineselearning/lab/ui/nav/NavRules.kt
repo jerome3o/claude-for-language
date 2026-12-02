@@ -119,6 +119,7 @@ object NavRules {
         Regex("^/quests/[^/]+/?$"),
         Regex("^/picture-hunt/[^/]+/?$"),
         Regex("^/phone/[^/]+/?$"),
+        Regex("^/conversation/?$"), // 💬 Conversation helper: the dark live screen
         Regex("^/coach/chat/[^/]+(/recap)?/?$"),
         Regex("^/chats/claude/[^/]+(/recap)?/?$"),
         Regex("^/connections/[^/]+/claude/[^/]+/?$"),
