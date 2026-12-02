@@ -127,6 +127,8 @@ export function useLessonAnswerCheck(ctx: {
     suggested: check?.suggested ?? null,
     /** Claude's verdict once it landed (the device's marks go on a right one, `answerMarks`). */
     verdict: check?.verdict ?? null,
+    /** Claude's check is on its way (the self-check fills neither button meanwhile — shared/lesson/selfAssess.ts). */
+    checking: state.status === 'checking',
     tries: tries.length,
   };
 }

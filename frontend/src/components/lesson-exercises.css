@@ -954,3 +954,38 @@
   font-size: 0.72rem;
   color: var(--text-secondary, #6b7280);
 }
+
+/* A lone ✗ Missed it (the check says it was clearly wrong — shared/lesson/selfAssess.ts): a quiet way to dispute it. */
+.self-assess-dispute {
+  display: block;
+  margin: 0.5rem auto 0;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  background: none;
+  border: none;
+  color: var(--text-secondary, #6b7280);
+  font-size: 0.875rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.self-assess-dispute-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--text-secondary, #6b7280);
+  text-align: center;
+}
+.self-assess-dispute-yes {
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, #d1d5db);
+  background: var(--card-bg, #fff);
+  color: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}

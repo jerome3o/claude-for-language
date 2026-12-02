@@ -10,6 +10,8 @@
  * lesson-exercises.css for the new match / describe-image views.
  */
 
+import { SelfAssessButtons } from './lessons/SelfAssessButtons';
+import { answerFarOff } from '@shared/lesson/selfAssess';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ExplorableText } from './explorer/ExplorableText';
 import type { ExerciseAnswer, LessonPattern } from '@shared/lesson';
@@ -527,14 +529,15 @@ export function TranslateExercise(props: {
           <p className="result-explanation">
             {note || 'Did yours match the meaning? (Different wording is fine.)'}
           </p>
-          <TakeLockActions>
-            <button className={`practice-btn${ac.suggested === 'missed_it' ? ' suggested' : ''}`} onClick={() => onNext(false, report())} data-testid="lesson-missed-it">
-              ✗ Missed it
-            </button>
-            <button className={`practice-btn primary${ac.suggested === 'got_it' ? ' suggested' : ''}`} onClick={() => onNext(true, report())} data-testid="lesson-got-it">
-              ✓ Got it
-            </button>
-          </TakeLockActions>
+          <SelfAssessButtons
+            exerciseType="translate"
+            suggested={ac.suggested}
+            verdict={ac.verdict}
+            checking={ac.checking}
+            far={!matched && answerFarOff(answer, referenceHanzi, source !== 'spoken' && source !== 'edited')}
+            onMissed={() => onNext(false, report())}
+            onGot={() => onNext(true, report())}
+          />
           {answer.trim() && ac.view(answer.trim(), speak, { offered: referenceHanzi, celebrated: matched })}
         </>
       )}
@@ -938,14 +941,16 @@ export function ListenTranslateExercise(props: {
           <p className="result-explanation">
             {note || 'Did you catch the meaning? (Different wording is fine.)'}
           </p>
-          <TakeLockActions>
-            <button className={`practice-btn${ac.suggested === 'missed_it' ? ' suggested' : ''}`} onClick={() => onNext(false, report())}>
-              ✗ Missed it
-            </button>
-            <button className={`practice-btn primary${ac.suggested === 'got_it' ? ' suggested' : ''}`} onClick={() => onNext(true, report())}>
-              ✓ Got it
-            </button>
-          </TakeLockActions>
+          {/* What it meant, usually in English: no device diff — Claude's verdict alone decides "clearly wrong". */}
+          <SelfAssessButtons
+            exerciseType="listen_translate"
+            suggested={ac.suggested}
+            verdict={ac.verdict}
+            checking={ac.checking}
+            far={false}
+            onMissed={() => onNext(false, report())}
+            onGot={() => onNext(true, report())}
+          />
           {answer.trim() && ac.view(answer.trim(), speak, { offered: audio.hanzi, celebrated: isListenAnswerMatch(answer, audio) })}
         </>
       )}

@@ -69,6 +69,15 @@ they are done from **Home's homework / to-do card** (revisions due + new lessons
 - **The retry round**: every scored exercise wrong on the main pass comes back after the last one until right
   ("Let's put this one right · 2 left"); the bar is the homework pass's retry bar (`runRetryBar` → `retryBar`,
   `components/homework/RetryProgressBar.tsx`, Lab `ui/kit/RetryProgressBar`). Retry rows carry `retry: n` in the attempt.
+- **The self-assessment buttons follow the check** (Dec 2026; `shared/lesson/selfAssess.ts`, Lab core `SelfAssessRule.kt`,
+  parity-tested; web `components/lessons/SelfAssessButtons.tsx`, Lab `SelfAssess` in `ui/lessons/ExerciseKit.kt`) on
+  translate, listen_translate, oral / speak (and sentence_making's self-check). Jerome kept hitting the big ✓ Got it
+  under "Quite different from the answer". Clearly wrong — Claude's verdict `wrong`, or no verdict and the device's
+  "Quite different from the answer" — → ✗ Missed it alone, filled, full width, + a quiet "I think I was right" link that
+  asks first ("Count it as right? Only if the check got it wrong." → Yes, count it as right); otherwise the SUGGESTED one
+  is the filled (primary) one (Got it with no check, as before); while Claude checks, neither is filled. The practice
+  🎤 Say it again never changes it. `lesson.self_assess_dispute { exercise_type, step: asked | confirmed }`.
+  E2E `lesson-self-assess.spec.ts`, Lab `SelfAssessScreenshots`.
 - **A verdict that lands late** (Dec 2026; docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first"): a "Make a
   sentence" may be continued on Jev's instant ✓ before Claude's check lands. The row counts right (`answer.instant:
   'pending'`); the player keeps the check (web `components/lessons/LateVerdicts.ts`, Lab `ui/lessons/LateChecks.kt`) and

@@ -363,6 +363,7 @@ object AnalyticsEvents {
         ev("lesson.sentence_fix_shown", "lessons", listOf("result", "ms", "cached")),
         ev("lesson.sentence_instant_shown", "lessons", listOf("input", "ms")),
         ev("lesson.sentence_instant_verdict", "lessons", listOf("claude", "when", "ms", "input")),
+        ev("lesson.self_assess_dispute", "lessons", listOf("exercise_type", "step")),
         ev("lesson.sentence_retry", "lessons", listOf("result", "try", "input")),
         ev("lesson.say_again", "lessons", listOf("exercise_type", "target", "result")),
         ev("lesson.answer_retry", "lessons", listOf("verdict", "exercise_type", "try")),

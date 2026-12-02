@@ -119,6 +119,10 @@ class LessonAnswerCheckState(
     val exerciseTypeName: String get() = exerciseType
     /** got_it | missed_it | null while checking / without a check. */
     val suggested: String? get() = check?.suggested
+    /** Claude's verdict once it landed (correct | acceptable | almost | wrong), else null. */
+    val verdict: String? get() = check?.verdict
+    /** Claude's check is on its way (the self-check fills neither button meanwhile — core SelfAssessRule). */
+    val checking: Boolean get() = ui is AnswerCheckUi.Checking
 
     fun onFinal(text: String, source: String?) {
         job?.cancel()

@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -203,17 +204,64 @@ fun Reference(sentence: LessonSentence, env: ExerciseEnv, label: String? = null,
 }
 
 /**
- * Two self-assessment buttons with the question above them. [suggested] = Claude's answer check
- * suggests one (true = yes, false = no): it is ringed — the learner still decides.
+ * The self-assessment buttons with the question above them, by ONE rule (core SelfAssessRule = shared/lesson/selfAssess.ts;
+ * web SelfAssessButtons): [suggested] = Claude's answer check suggests one (true = yes, false = no) — it is ringed AND the
+ * filled (primary) one; while Claude [checking], neither is filled; clearly wrong (Claude [verdict] `wrong`, or no verdict
+ * and the device's "Quite different from the answer" — [far]) → ✗ alone, filled, full width, and a quiet "I think I was
+ * right" link that asks first (no big ✓ to hit by accident). The learner still decides.
  */
 @Composable
-fun SelfAssess(question: String, no: String = "✗ Not quite", yes: String = "✓ Got it", suggested: Boolean? = null, onAnswer: (Boolean) -> Unit) {
+fun SelfAssess(
+    question: String,
+    no: String = "✗ Not quite",
+    yes: String = "✓ Got it",
+    suggested: Boolean? = null,
+    verdict: String? = null,
+    checking: Boolean = false,
+    far: Boolean = false,
+    exerciseType: String = "lesson",
+    onAnswer: (Boolean) -> Unit,
+) {
     Explanation(question)
+    val view = dev.jeromeswannack.chineselearning.lab.core.SelfAssessRule.view(suggested?.let { if (it) "got_it" else "missed_it" }, verdict, checking, far)
     val ring = Modifier.border(3.dp, Violet.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-    ActionRow {
-        SecondaryPill(no, Modifier.weight(1f).heightIn(min = 54.dp).then(if (suggested == false) ring else Modifier)) { onAnswer(false) }
-        PrimaryPill(yes, Modifier.weight(1f).heightIn(min = 54.dp).then(if (suggested == true) ring else Modifier)) { onAnswer(true) }
+    if (!view.gotIt) {
+        var asking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+        ActionRow { PrimaryPill(no, Modifier.weight(1f).heightIn(min = 54.dp).then(ring).testTag(SelfAssessTags.MISSED)) { onAnswer(false) } }
+        if (!asking) {
+            Text(
+                dev.jeromeswannack.chineselearning.lab.core.SelfAssessRule.DISPUTE, color = Lab.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+                textDecoration = TextDecoration.Underline,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).bouncyClickable(onClick = {
+                    asking = true
+                    dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("lesson.self_assess_dispute", mapOf("exercise_type" to exerciseType, "step" to "asked"))
+                }).padding(vertical = 12.dp).testTag(SelfAssessTags.DISPUTE),
+            )
+        } else {
+            Column(Modifier.fillMaxWidth().testTag(SelfAssessTags.DISPUTE_ASK), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(dev.jeromeswannack.chineselearning.lab.core.SelfAssessRule.DISPUTE_ASK, color = Lab.colors.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+                SecondaryPill(dev.jeromeswannack.chineselearning.lab.core.SelfAssessRule.DISPUTE_YES, Modifier.heightIn(min = 44.dp).testTag(SelfAssessTags.DISPUTE_YES)) {
+                    dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("lesson.self_assess_dispute", mapOf("exercise_type" to exerciseType, "step" to "confirmed"))
+                    onAnswer(true)
+                }
+            }
+        }
+        return
     }
+    ActionRow {
+        val noMod = Modifier.weight(1f).heightIn(min = 54.dp).then(if (suggested == false) ring else Modifier).testTag(SelfAssessTags.MISSED)
+        val yesMod = Modifier.weight(1f).heightIn(min = 54.dp).then(if (suggested == true) ring else Modifier).testTag(SelfAssessTags.GOT)
+        if (view.primary == "missed_it") PrimaryPill(no, noMod) { onAnswer(false) } else SecondaryPill(no, noMod) { onAnswer(false) }
+        if (view.primary == "got_it") PrimaryPill(yes, yesMod) { onAnswer(true) } else SecondaryPill(yes, yesMod) { onAnswer(true) }
+    }
+}
+
+object SelfAssessTags {
+    const val MISSED = "lesson-missed-it"
+    const val GOT = "lesson-got-it"
+    const val DISPUTE = "lesson-dispute"
+    const val DISPUTE_ASK = "lesson-dispute-ask"
+    const val DISPUTE_YES = "lesson-dispute-yes"
 }
 
 /** `contrast-option`: one choice; turns green / red once answered. */

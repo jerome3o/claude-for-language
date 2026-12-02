@@ -343,7 +343,7 @@ fun SpeakingAnswerView(
         example?.let { Reference(it, env, label = dev.jeromeswannack.chineselearning.lab.core.LessonFeedback.EXAMPLE_LABEL, exerciseType = exerciseType) }
         example?.let { SayItAgainRow(it.hanzi, exerciseType, "example", env) }
         if (mediaKey != null && file != null) Explanation("Your tutor can listen to this recording.")
-        SelfAssess("How did it go?", yes = gotItLabel, suggested = ac.suggested?.let { it == "got_it" }) { ok -> onDone(ok, answer(), file) }
+        SelfAssess("How did it go?", yes = gotItLabel, suggested = ac.suggested?.let { it == "got_it" }, verdict = ac.verdict, checking = ac.checking, exerciseType = exerciseType) { ok -> onDone(ok, answer(), file) }
         // Claude's check LAST, below the buttons: nothing above moves when it lands (core LessonFeedback).
         if (file != null && text.isNotEmpty()) AnswerCheckView(ac, text, env, offered = example?.hanzi)
     }
