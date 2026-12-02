@@ -3,7 +3,7 @@ import oneChatRoutes, { mountMergedConversations } from './routes/one-chat';
 import coachRoutes from './routes/coach';
 import idiomsRoutes from './routes/idioms';
 import phoneRoutes from './routes/phone';
-import conversationHelpRoutes from './routes/conversation-help';
+import conversationHelpRoutes, { conversationAudioPublic } from './routes/conversation-help';
 import addWordsRoutes from './routes/add-words';
 import { runLessonRequest, type LessonRequestQueueMessage } from './services/lesson-requests';
 import memeReviewRoutes from './routes/meme-review';
@@ -666,6 +666,7 @@ app.route('/api/podcast-source', podcastSourcePublic);
 // 🎧 My audio (docs/REAL_VOICES.md): the transcription service's signed link + the owner's file (media token / Bearer).
 app.route('/api/user-audio-source', userAudioSourcePublic);
 app.route('/api/user-audio-media', userAudioMediaPublic);
+app.route('/api/conversation-audio', conversationAudioPublic); // 💬 a kept conversation, owner only (docs/CONVERSATION_HELPER.md)
 
 app.use('/api/*', authMiddleware);
 // Hand the signed-in user + route pattern to analytics (server events, AI calls).

@@ -35,13 +35,23 @@ object ConversationStore {
         }
     }
 
+    /**
+     * "🎙 Keep the audio": the recording goes up after the session (the Outbox keeps order, so the PUT
+     * follows the POST queued just before it); the staged file is the Outbox's to delete.
+     */
+    suspend fun saveAudio(app: LabApp, sessionId: String, file: java.io.File, mime: String) {
+        if (!file.exists() || file.length() == 0L) return
+        app.outbox.enqueueRaw(KIND, "PUT", "/api/conversation-sessions/${java.net.URLEncoder.encode(sessionId, "UTF-8")}/audio", file, mime, id = "conv-audio-$sessionId")
+        app.scheduleBackgroundUpload()
+    }
+
     /** Past conversations: the server's list merged with this phone's. */
     suspend fun list(app: LabApp): List<ConversationSummaryDto> {
-        val mine = local(app).map { ConversationSummaryDto(it.id, it.kind, it.call_id, it.started_at, it.ended_at, it.minutes, it.words.size, it.transcript != null) }
+        val mine = local(app).map { ConversationSummaryDto(it.id, it.kind, it.call_id, it.started_at, it.ended_at, it.minutes, it.words.size, it.transcript != null, it.has_audio) }
         val server = runCatching { app.repo.api.conversationSessions().sessions }.getOrDefault(emptyList())
         val byId = LinkedHashMap<String, ConversationSummaryDto>()
         for (s in server) byId[s.id] = s
-        for (s in mine) byId[s.id] = s
+        for (s in mine) byId[s.id] = s.copy(has_audio = s.has_audio || byId[s.id]?.has_audio == true)
         return byId.values.sortedByDescending { it.started_at }
     }
 

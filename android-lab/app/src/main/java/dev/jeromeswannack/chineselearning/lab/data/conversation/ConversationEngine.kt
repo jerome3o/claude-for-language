@@ -108,6 +108,10 @@ class ConversationEngine(
         private set
     private var struggle: StruggleState = ConversationStruggle.EMPTY
     val lines = ArrayList<ConversationStruggle.Line>()
+    /** Each line's place in the kept recording (ms; -1 unknown), in step with [lines]. */
+    private val spans = ArrayList<LongArray>()
+    /** "🎙 Keep the audio": the lines carry their times in the recording (the listener's sample clock). */
+    @Volatile var recording = false
     val words = ArrayList<ConversationWordDto>()
     val speakersSeen = ArrayList<String>()
     private var calibration: MutableList<ConversationSpeech.Utterance>? = null
@@ -143,7 +147,11 @@ class ConversationEngine(
             }
             val role = ConversationSpeech.role(u.speaker, me)
             lines += ConversationStruggle.Line(role, u.text, at)
-            if (lines.size > 4000) lines.subList(0, lines.size - 4000).clear()
+            spans += longArrayOf(u.startMs, u.endMs)
+            if (lines.size > 4000) {
+                lines.subList(0, lines.size - 4000).clear()
+                spans.subList(0, spans.size - 4000).clear()
+            }
             onLine(role, u.text, u.speaker)
             popups = ConversationPopups.hear(popups, u.text, role, at, lexicon.segment(u.text), lexicon.facts)
             val asks = if (role == SpeakerRole.THEM) emptyList() else ConversationStruggle.detectAsks(u.text)
@@ -230,7 +238,13 @@ class ConversationEngine(
 
     fun wordsSnapshot(): List<ConversationWordDto> = synchronized(lock) { words.toList() }
 
-    fun transcript(): List<ConversationLineDto> = synchronized(lock) { lines.map { ConversationLineDto(it.role.wire, it.text, Js.toIsoString(it.at)) } }
+    fun transcript(): List<ConversationLineDto> = synchronized(lock) {
+        lines.mapIndexed { i, l ->
+            val span = spans.getOrNull(i)
+            val timed = recording && span != null && span[0] >= 0 && span[1] > span[0]
+            ConversationLineDto(l.role.wire, l.text, Js.toIsoString(l.at), start_ms = if (timed) span!![0] else null, end_ms = if (timed) span!![1] else null)
+        }
+    }
 
     companion object {
         const val CALIBRATION_MAX_MS = 10_000L

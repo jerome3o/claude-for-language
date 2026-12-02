@@ -122,20 +122,70 @@ client ids; web: on end, `online` and every sync; Lab: the Outbox). `GET /api/co
 [?call_id=]`, `GET|DELETE /api/conversation-sessions/:id`, `DELETE …/:id/words/:wordId`. Account deletion
 removes both tables.
 
+## Kept audio and flashcards
+
+**🎙 Keep the audio** (start screen, per device, off by default; `KEEP_AUDIO_KEY`): the conversation is
+recorded too, and the consent note turns into the stronger **"Ask before recording — the audio is kept
+privately in your account."** (`KEEP_AUDIO_NOTE`). Turning it on keeps the transcript as well (its timed lines
+are what is played back). The live screen shows **REC** next to the dot.
+
+- **Recording.** Web: a second `MediaRecorder` on the same mic track (Opus in WebM, ~32 kbit/s, 10 s chunks
+  in memory), kept in IndexedDB (`conversation-helper` → `audio`) when the conversation ends and PUT once the
+  session itself is on the server, then dropped from the device. Lab: the same 16 kHz PCM the transcription
+  streams, written as it comes by `KeptAudioRecorder` — AAC in an .m4a through MediaCodec + MediaMuxer (~14 MB
+  an hour), a WAV when the phone has no AAC encoder (stops at the size limit, ~30 min) — staged in the Outbox
+  and PUT right after the session's POST (the Outbox keeps order). Leaving mid-conversation keeps the words,
+  never a half recording.
+- **Times.** Each kept transcript line carries `start_ms` / `end_ms` into the recording. Web: Soniox token times
+  count from each stream segment's start, so the stream hands lines on in wall-clock time (`wallClock`) and the
+  engine subtracts the recording's start. Lab: the listener counts the samples it was fed and places every
+  segment's tokens at that offset (the recorder counts the same samples), so the clock is exact.
+- **Storage.** `PUT /api/conversation-sessions/:id/audio` (raw webm / ogg / m4a / wav, sniffed from the bytes,
+  ≤ 60 MB `MAX_CONVERSATION_AUDIO_BYTES`) → R2 `conversation-audio/<user>/<session>.<ext>`, columns
+  `conversation_sessions.audio_key / audio_mime / audio_bytes` (migration 0165). Person-made: never collected
+  (`STORAGE_PREFIXES`), served only by its own owner-only route `GET|HEAD /api/conversation-audio/:id` (media
+  token `?mt=` or Bearer, Range; `/api/audio/*` never serves it — `OWN_ROUTE_MEDIA_PREFIXES`). Deleting the
+  conversation, and account deletion, remove the object, its links and its Real voices index. Video calls keep
+  no second copy: the call's own recording is the audio there (a call's popped words are linked without times).
+- **Real voices.** A session with kept audio becomes a Real voices source of kind `conversation`
+  (`SOURCE_ADAPTERS.conversation` → `conversationIndexInput`: owner only, `playable: 'seek'` on the route above,
+  title "💬 From your conversation · 3 Dec", the timed lines as segments with speaker `me` / `them`), indexed on
+  upload and in the backfill (`pendingConversationSources`).
+
+**✨ Make flashcards from this conversation** (the after-conversation list, a past conversation, the call
+review page's "Words that popped up"): the popped words as chips (all ticked), then the chat's **Make
+flashcards** review sheet — `POST /api/conversation-sessions/flashcards/propose { session_id | call_id,
+word_ids? }` runs the chat's writer (`proposeFlashcardsTool`, `normalizeProposedCards`, `CARD_STANDARD`,
+`FLASHCARD_ITEM_SCHEMA`, the explanation polish, `already_have` from his notes; cost guard `ai`; E2E stand-in
+`fakeCard`) on those words with the sentence each was heard in, which becomes the card's `sentence_clue` when it
+is a short clean sentence containing the word. Nothing is saved there: the sheet adds the kept cards with one
+`POST /api/decks/source:chats/notes/batch`, then `POST /api/conversation-sessions/links { links: [{ note_id,
+word_id }] }` writes `conversation_note_links` (session, word, note, normalised hanzi, and `start_ms / end_ms` of
+the line the word was heard in — `wordAudioWindow`: the other person's sentence first). Web
+`components/conversation/ConversationFlashcards.tsx` (on `MakeFlashcardsSheet` with a propose override +
+`onCreated`), Lab `ui/conversation/ConversationFlashcards.kt` (on the chat's `ReviewPanel`).
+
+**Cards play that moment first.** `GET /api/real-voices?q=` asks `preferredConversationSources` for the
+conversations (with kept audio) his cards for that word were made in, and `searchRealVoices` puts up to two of
+their clips ahead of the usual order (`preferSourceMatches`, `shared/conversation/ranking.ts`: the other
+person's lines before his own, whole-word matches first).
+
 ## Cost
 
 Soniox real-time is billed per streamed minute: ≈ **$0.12 an hour** of conversation (plus ~2–3 key
 mints). The struggle check runs only after a second ask: ~400 tokens in / ~60 out on the small model
 (≈ $0.0006), a handful an hour at most → **≈ $0.12–0.13 per hour**. The unknown-word pop-ups cost nothing
-(on the device).
+(on the device). "Make flashcards" is one chat-sized call (~$0.01–0.03) when he asks; kept audio costs R2
+storage only (~14 MB an hour).
 
 ## Analytics
 
 `conversation.open | start | calibrated | swap_speaker | popup | struggle_check | listen_state | end |
-word_action`, `call.word_popups { on }`, `server.conversation_saved` — enums and counts only, never a word or a sentence.
+word_action | flashcards`, `call.word_popups { on }`, `server.conversation_saved | conversation_audio_kept` — enums and counts only, never a word or a sentence.
 
 ## Tests
 
 `shared/conversation/conversation.test.ts`, `frontend/src/services/conversation/helper.test.ts`,
-`worker/src/services/__tests__/conversation-help.test.ts`, `e2e/tests/conversation-helper.spec.ts` (a fake
+`worker/src/services/__tests__/conversation-help.test.ts`, `conversation-kept-audio.test.ts` (storage, the
+Real voices source, links, the search hook; a synthetic WAV header), `e2e/tests/conversation-helper.spec.ts` (a fake
 Soniox socket the test feeds diarized tokens), Lab `ConversationParityTest` + `ConversationScreenshots`.

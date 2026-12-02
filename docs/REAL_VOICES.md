@@ -187,6 +187,10 @@ its audio is played**. Nothing in the search, the apps or the clip route knows t
 5. **A label** in `REAL_VOICE_KIND_LABELS` (`shared/real-voices`; Lab `RealVoices.KIND_LABELS` — parity-tested). An
    unknown kind still works (its label is its name; "Open ›" goes to the generic source page).
 
+Kinds today: `podcast`, `video`, `upload` (🎧 My audio) and `conversation` (💬 a conversation kept with
+"🎙 Keep the audio", docs/CONVERSATION_HELPER.md "Kept audio and flashcards" — its clips come first on the cards
+made from it: the search's `prefer` hook).
+
 ## Not yet
 - **Lessons** — recorded video-call lessons as a third source (the tutor's own track), ranked first on cards made from that lesson.
 - "🎧 Hear it said for real" on the reading / meaning cards' answer side.

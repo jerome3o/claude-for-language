@@ -62,6 +62,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/phone\/persona-reply$/,
   // 💬 Conversation helper: the struggle check (one small model call, only after he asked twice).
   /^\/api\/conversation-help\/struggle$/,
+  // …and "Make flashcards from this conversation" (one structuredCall, like the chat's).
+  /^\/api\/conversation-sessions\/flashcards\/propose$/,
   // ＋ Add tab (docs/ADD_TAB.md): photo → Chinese lines (a Gemini vision call). English → words is /api/ai/*.
   /^\/api\/ocr\/words$/,
   // 🎯 Structures in a video call: is the structure really used in what he said (one small model call)?

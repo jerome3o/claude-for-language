@@ -208,7 +208,7 @@ describe('the index: build, search, access, clips', () => {
     await insertVideo(db, { id: 'abcdefghijk', title: 'A made-up drama', channel: 'Channel', duration_ms: 60_000, userId: 'jerome' });
     await updateVideo(db, 'abcdefghijk', { status: 'ready', lines_json: JSON.stringify([{ i: 0, start_ms: 4000, end_ms: 8000, zh: '你去银行了吗？', pinyin: null, english: null, speaker: null }]) });
     await linkVideoUser(db, 'jerome', 'abcdefghijk');
-    expect(await backfillTargets(db, 10)).toEqual({ podcast: [], video: ['abcdefghijk'], upload: [] });
+    expect(await backfillTargets(db, 10)).toEqual({ podcast: [], video: ['abcdefghijk'], upload: [], conversation: [] });
     await runRealVoicesIndex(env, 'video', 'abcdefghijk');
     const r = await search(db, 'jerome', '银行');
     const v = r.matches.find((m) => m.kind === 'video')!;

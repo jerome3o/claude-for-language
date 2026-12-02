@@ -1,6 +1,7 @@
 /** API client for 💬 Conversation helper (worker routes/conversation-help.ts, docs/CONVERSATION_HELPER.md). */
 import { API_BASE, getAuthHeaders, authEvents } from './client';
 import type { AskKind, ConversationSession, ConversationWord } from '@shared/conversation';
+import type { ProposedChatCard } from '../types';
 
 export interface StruggleAnswer {
   show: boolean;
@@ -19,6 +20,7 @@ export interface ConversationSessionSummary {
   minutes: number;
   word_count: number;
   has_transcript: boolean;
+  has_audio?: boolean;
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -64,6 +66,31 @@ export function deleteConversationSession(id: string): Promise<{ deleted: boolea
 
 export function deleteConversationWord(sessionId: string, wordId: string): Promise<{ deleted: boolean }> {
   return call(`/conversation-sessions/${encodeURIComponent(sessionId)}/words/${encodeURIComponent(wordId)}`, { method: 'DELETE' });
+}
+
+/** "🎙 Keep the audio": the recording, after the session itself was posted (raw body; ≤ 60 MB). */
+export async function putConversationAudio(id: string, audio: Blob): Promise<void> {
+  const response = await fetch(`${API_BASE}/api/conversation-sessions/${encodeURIComponent(id)}/audio`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': audio.type || 'application/octet-stream', ...getAuthHeaders() },
+    body: audio,
+  });
+  if (response.status === 401) authEvents.onUnauthorized('/conversation-sessions/audio');
+  if (!response.ok) {
+    const e = (await response.json().catch(() => ({}))) as { error?: string };
+    throw Object.assign(new Error(e.error || `HTTP ${response.status}`), { status: response.status });
+  }
+}
+
+/** "Make flashcards from this conversation": the chat's proposals, for popped words (source_message_id = word id). */
+export function proposeConversationFlashcards(body: { session_id?: string; call_id?: string; word_ids?: string[] }): Promise<{ cards: ProposedChatCard[] }> {
+  return call('/conversation-sessions/flashcards/propose', { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** Link the notes just made to the words (and the kept audio's moment) they came from. */
+export function linkConversationNotes(links: Array<{ note_id: string; word_id: string }>): Promise<{ linked: number }> {
+  return call('/conversation-sessions/links', { method: 'POST', body: JSON.stringify({ links }) });
 }
 
 export type { ConversationWord };

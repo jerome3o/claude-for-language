@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { popupSummaryLine, sessionTitle, type ConversationSession } from '@shared/conversation';
 import { ConversationWordList } from '../components/conversation/ConversationWordList';
+import { ConversationFlashcards } from '../components/conversation/ConversationFlashcards';
 import { listConversations, loadConversation, removeConversation, removeConversationWord, type ConversationListItem } from '../services/conversation/sessions';
 import { track } from '../services/analytics';
 import '../components/conversation/conversation.css';
@@ -36,7 +37,7 @@ export function ConversationHistoryPage() {
           {items.map((s) => (
             <li key={s.id}>
               <Link to={`/conversation/history/${s.id}`} className="ch-session-row" data-testid="conversation-session">
-                <span>{sessionTitle(s)}</span>
+                <span>{sessionTitle(s)}{s.has_audio ? ' · 🎙' : ''}</span>
                 <span className="ch-session-side">{s.pending ? '🕓 not saved yet' : '›'}</span>
               </Link>
             </li>
@@ -63,7 +64,8 @@ export function ConversationSessionPage() {
   return (
     <div className="container ch-history" data-testid="conversation-session-page">
       <h1>{sessionTitle({ ...session, word_count: session.words.length })}</h1>
-      <p className="ch-summary">{popupSummaryLine(session.words)}</p>
+      <p className="ch-summary">{popupSummaryLine(session.words)}{session.has_audio ? ' · 🎙 audio kept' : ''}</p>
+      <ConversationFlashcards words={session.words} target={{ session_id: session.id }} where="history" />
       <ConversationWordList
         words={session.words}
         where="history"

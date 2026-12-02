@@ -156,6 +156,7 @@ interface SessionRow {
   ended_at: string | null;
   minutes: number;
   transcript_json: string | null;
+  audio_key?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -181,6 +182,7 @@ export interface SessionSummary {
   minutes: number;
   word_count: number;
   has_transcript: boolean;
+  has_audio: boolean;
 }
 
 export class ConversationSessionError extends Error {
@@ -202,7 +204,7 @@ function sessionOf(r: SessionRow, words: WordRow[]): ConversationSession {
       transcript = null;
     }
   }
-  return { id: r.id, kind: r.kind, call_id: r.call_id, started_at: r.started_at, ended_at: r.ended_at, minutes: r.minutes, words: words.map(wordOf), transcript };
+  return { id: r.id, kind: r.kind, call_id: r.call_id, started_at: r.started_at, ended_at: r.ended_at, minutes: r.minutes, words: words.map(wordOf), transcript, has_audio: !!r.audio_key };
 }
 
 /**
@@ -247,13 +249,13 @@ export async function listSessions(db: D1Database, userId: string, opts: { callI
   const limit = Math.max(1, Math.min(200, opts.limit ?? 50));
   const where = opts.callId ? 'AND s.call_id = ?2' : '';
   const stmt = db.prepare(
-    `SELECT s.id, s.kind, s.call_id, s.started_at, s.ended_at, s.minutes, s.transcript_json IS NOT NULL AS has_transcript,
+    `SELECT s.id, s.kind, s.call_id, s.started_at, s.ended_at, s.minutes, s.transcript_json IS NOT NULL AS has_transcript, s.audio_key IS NOT NULL AS has_audio,
             (SELECT COUNT(*) FROM conversation_words w WHERE w.session_id = s.id) AS word_count
        FROM conversation_sessions s WHERE s.user_id = ?1 ${where}
       ORDER BY s.started_at DESC LIMIT ${limit}`,
   );
-  const { results } = await (opts.callId ? stmt.bind(userId, opts.callId) : stmt.bind(userId)).all<Omit<SessionSummary, 'has_transcript'> & { has_transcript: number }>();
-  return (results ?? []).map((r) => ({ ...r, has_transcript: !!r.has_transcript, word_count: Number(r.word_count) || 0 }));
+  const { results } = await (opts.callId ? stmt.bind(userId, opts.callId) : stmt.bind(userId)).all<Omit<SessionSummary, 'has_transcript' | 'has_audio'> & { has_transcript: number; has_audio: number }>();
+  return (results ?? []).map((r) => ({ ...r, has_transcript: !!r.has_transcript, has_audio: !!r.has_audio, word_count: Number(r.word_count) || 0 }));
 }
 
 export async function getSession(db: D1Database, userId: string, id: string): Promise<ConversationSession | null> {
@@ -278,10 +280,11 @@ export async function callWords(db: D1Database, userId: string, callId: string):
 
 export async function deleteSession(db: D1Database, userId: string, id: string): Promise<boolean> {
   const res = await db.batch([
+    db.prepare('DELETE FROM conversation_note_links WHERE session_id = ? AND user_id = ?').bind(id, userId),
     db.prepare('DELETE FROM conversation_words WHERE session_id = ? AND user_id = ?').bind(id, userId),
     db.prepare('DELETE FROM conversation_sessions WHERE id = ? AND user_id = ?').bind(id, userId),
   ]);
-  return Number(res[1]?.meta?.changes ?? 0) > 0;
+  return Number(res[2]?.meta?.changes ?? 0) > 0;
 }
 
 export async function deleteWord(db: D1Database, userId: string, sessionId: string, wordId: string): Promise<boolean> {

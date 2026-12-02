@@ -194,6 +194,14 @@ export const STORAGE_PREFIXES: StoragePrefix[] = [
     protectedReason: PERSON_MADE + ' (bought / personal audio; the delete path and account deletion remove it)',
   },
   {
+    prefix: 'conversation-audio/',
+    what: '💬 Conversation helper: a conversation recorded with "🎙 Keep the audio" (`conversation-audio/<user>/<session>.<ext>`), private to its owner (docs/CONVERSATION_HELPER.md)',
+    writtenBy: 'services/conversation-kept-audio storeConversationAudio (PUT /api/conversation-sessions/:id/audio)',
+    referencedBy: ['conversation_sessions.audio_key'],
+    collectable: false,
+    protectedReason: PERSON_MADE + ' (a recorded conversation; the session delete and account deletion remove it)',
+  },
+  {
     prefix: 'podcast-episodes/',
     what: 'Podcast episodes copied for transcription (`podcast-episodes/<episode>.<ext>`), shared by every account (docs/PODCASTS.md)',
     writtenBy: 'services/podcasts/job.ts copyEnclosureToR2 (PODCAST_AUDIO_PREFIX)',
@@ -302,6 +310,7 @@ export const REFERENCE_SOURCES: ReferenceSource[] = [
   { source: 'tutor_recording_marks.model_audio_key', sql: 'SELECT model_audio_key AS v FROM tutor_recording_marks WHERE model_audio_key IS NOT NULL' },
   { source: 'audio_lessons.audio_key', sql: 'SELECT audio_key AS v FROM audio_lessons WHERE audio_key IS NOT NULL' },
   { source: 'user_audio.audio_key', sql: 'SELECT audio_key AS v FROM user_audio WHERE audio_key IS NOT NULL' },
+  { source: 'conversation_sessions.audio_key', sql: 'SELECT audio_key AS v FROM conversation_sessions WHERE audio_key IS NOT NULL' },
   { source: 'podcast_episodes.audio_key', sql: 'SELECT audio_key AS v FROM podcast_episodes WHERE audio_key IS NOT NULL' },
   { source: 'meme_issues.issue', sql: 'SELECT issue AS v FROM meme_issues WHERE issue IS NOT NULL' },
   { source: 'meme_issues.agent_key', sql: 'SELECT agent_key AS v FROM meme_issues WHERE agent_key IS NOT NULL' },

@@ -17,6 +17,8 @@ import {
   noteAsk,
   noteThemSpoke,
   pickConversationSession,
+  conversationAudioSegments,
+  wordAudioWindow,
   pickMeSpeaker,
   popupLeftovers,
   popupSkipReason,
@@ -238,5 +240,42 @@ describe('sessions', () => {
     expect(s.transcript).toBeNull();
     expect(pickConversationSession({ id: 'sess_123456', kind: 'call', started_at: '2026-12-02T10:00:00Z' })).toBe('call_id is required for a call');
     expect(sessionMinutes('2026-12-02T10:00:00Z', null)).toBe(0);
+  });
+});
+
+describe('kept audio', () => {
+  const lines = [
+    { role: 'me' as const, text: '我们去吃饭吧。', at: '2026-12-03T10:00:30Z', start_ms: 1000, end_ms: 2600 },
+    { role: 'them' as const, text: '好，这个可以报销。', at: '2026-12-03T10:01:00Z', start_ms: 31_000, end_ms: 33_200 },
+    { role: 'unknown' as const, text: '报销要发票。', at: '2026-12-03T10:01:20Z', start_ms: 40_000, end_ms: 41_500 },
+    { role: 'them' as const, text: '没有时间。', at: '2026-12-03T10:03:00Z' },
+  ];
+  it('keeps line times through validation (only sane ones)', () => {
+    const s = pickConversationSession({
+      id: 'sess_123456',
+      kind: 'table',
+      started_at: '2026-12-02T10:00:00Z',
+      transcript: [
+        { role: 'me', text: '你好', at: '2026-12-02T10:00:01Z', start_ms: 100.4, end_ms: 900 },
+        { role: 'them', text: '你好', at: '2026-12-02T10:00:02Z', start_ms: 900, end_ms: 900 },
+      ],
+    });
+    if (typeof s === 'string') throw new Error(s);
+    expect(s.transcript).toEqual([
+      { role: 'me', text: '你好', at: '2026-12-02T10:00:01.000Z', start_ms: 100, end_ms: 900 },
+      { role: 'them', text: '你好', at: '2026-12-02T10:00:02.000Z' },
+    ]);
+  });
+  it('turns timed lines into Real voices segments', () => {
+    expect(conversationAudioSegments(lines).map((s) => [s.i, s.speaker, s.start_ms])).toEqual([
+      [0, 'me', 1000],
+      [1, 'them', 31_000],
+      [2, 'them', 40_000],
+    ]);
+  });
+  it('finds where a word was said: its own sentence by them first, else a line with it', () => {
+    expect(wordAudioWindow({ hanzi: '报销', sentence: '好，这个可以报销。' }, lines)).toEqual({ start_ms: 31_000, end_ms: 33_200 });
+    expect(wordAudioWindow({ hanzi: '发票', sentence: '' }, lines)).toEqual({ start_ms: 40_000, end_ms: 41_500 });
+    expect(wordAudioWindow({ hanzi: '时间', sentence: '没有时间。' }, lines)).toBeNull();
   });
 });

@@ -69,4 +69,21 @@ class ConversationScreenshots : LabScreenshotTest() {
             onBack = {}, onNew = {}, onOpen = {},
         )
     }
+
+    // PR C: 🎙 Keep the audio + ✨ Make flashcards from this conversation → docs/pr-screenshots/live-word-popups-flashcards/.
+    @Test fun startKeepAudio() = shoot("conversation-09-keep-audio") {
+        ConversationStartScreen(ConversationStartUi(keepAudio = true), ConversationStartActions())
+    }
+
+    @Test fun recording() = shoot("conversation-10-recording") {
+        ConversationLiveScreen(ConversationLiveUi(stream = "listening", words = 2, recording = true, line = LiveLine("这个可以报销吗？", SpeakerRole.THEM, "2", false)), ConversationLiveActions())
+    }
+
+    @Test fun afterFlashcards() = shoot("conversation-11-make-flashcards") {
+        ConversationAfterScreen(
+            ConversationAfterUi("After the conversation", "3 new words · 1 you asked about", listOf(WordRowUi(words[0], emptyList()), WordRowUi(words[1], listOf("n1")), WordRowUi(words[2], emptyList()))),
+            WordRowActions(), onBack = {}, onHistory = {},
+            flashcards = { ConversationFlashcardsCard(setOf("w1", "w3"), words, busy = false, error = null, done = null, onToggle = {}, onMake = {}) },
+        )
+    }
 }

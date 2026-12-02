@@ -13,6 +13,7 @@ import { segmentDictionary } from '../segmenter';
 import { parseSegments, getEpisode } from '../podcasts/store';
 import { getVideo, parseLines } from '../watch/store';
 import { getUserAudio, parseSegments as parseUserAudioSegments } from '../user-audio';
+import { conversationIndexInput, pendingConversationSources } from '../conversation-kept-audio';
 import { indexMp3, NotMp3Error } from '../transcript-timing/mp3-index';
 import { trackServer } from '../analytics/server-events';
 import { charTimesForSegments, unpackTokenTimes } from './build';
@@ -151,6 +152,12 @@ export const SOURCE_ADAPTERS: Record<string, RealVoiceSourceAdapter> = {
       };
     },
     pending: pendingSql('user_audio', 'upload'),
+  },
+  // 💬 A conversation kept with "🎙 Keep the audio" (docs/CONVERSATION_HELPER.md): its owner only, played by
+  // seeking the kept recording (webm / ogg / m4a / wav — never cut); the kept transcript's timed lines.
+  conversation: {
+    load: (env, id) => conversationIndexInput(env.DB, id),
+    pending: pendingConversationSources,
   },
 };
 

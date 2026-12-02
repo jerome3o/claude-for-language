@@ -32,7 +32,14 @@ data class ConversationWordDto(
 )
 
 @Serializable
-data class ConversationLineDto(val role: String, val text: String, val at: String)
+data class ConversationLineDto(
+    val role: String,
+    val text: String,
+    val at: String,
+    /** ms into the kept recording ("🎙 Keep the audio" only). */
+    val start_ms: Long? = null,
+    val end_ms: Long? = null,
+)
 
 @Serializable
 data class ConversationSessionDto(
@@ -44,6 +51,8 @@ data class ConversationSessionDto(
     val minutes: Int = 0,
     val words: List<ConversationWordDto> = emptyList(),
     val transcript: List<ConversationLineDto>? = null,
+    /** Server only: the kept recording is stored. */
+    val has_audio: Boolean = false,
 )
 
 @Serializable
@@ -59,6 +68,7 @@ data class ConversationSummaryDto(
     val minutes: Int = 0,
     val word_count: Int = 0,
     val has_transcript: Boolean = false,
+    val has_audio: Boolean = false,
 )
 
 @Serializable
@@ -77,6 +87,26 @@ suspend fun Api.callWords(callId: String): CallWordsDto = get("/api/conversation
 suspend fun Api.conversationSession(id: String): ConversationSessionEnvelope = get("/api/conversation-sessions/${enc(id)}")
 
 suspend fun Api.deleteConversationSession(id: String): DeletedDto = delete("/api/conversation-sessions/${enc(id)}")
+
+@Serializable
+data class ConversationProposeBody(val session_id: String? = null, val call_id: String? = null, val word_ids: List<String>? = null)
+
+/** "Make flashcards from this conversation": the chat's proposals for popped words (source_message_id = word id). */
+suspend fun Api.proposeConversationFlashcards(body: ConversationProposeBody): ProposedCardsDto =
+    post("/api/conversation-sessions/flashcards/propose", body)
+
+@Serializable
+data class ConversationLinkDto(val note_id: String, val word_id: String)
+
+@Serializable
+data class ConversationLinksBody(val links: List<ConversationLinkDto>)
+
+@Serializable
+data class LinkedDto(val linked: Int = 0)
+
+/** The notes just made, linked back to the words (and the kept audio's moment) they came from. */
+suspend fun Api.linkConversationNotes(links: List<ConversationLinkDto>): LinkedDto =
+    post("/api/conversation-sessions/links", ConversationLinksBody(links))
 
 suspend fun Api.deleteConversationWord(sessionId: String, wordId: String): DeletedDto =
     delete("/api/conversation-sessions/${enc(sessionId)}/words/${enc(wordId)}")

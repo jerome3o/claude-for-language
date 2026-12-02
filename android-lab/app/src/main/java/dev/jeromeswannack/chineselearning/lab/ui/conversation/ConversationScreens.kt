@@ -66,6 +66,8 @@ data class ConversationStartUi(
     val calibrate: Boolean = true,
     val ding: Boolean = true,
     val keepTranscript: Boolean = false,
+    /** "🎙 Keep the audio" (per device, off by default). */
+    val keepAudio: Boolean = false,
     val starting: Boolean = false,
     val error: String? = null,
 )
@@ -75,6 +77,7 @@ class ConversationStartActions(
     val onCalibrate: (Boolean) -> Unit = {},
     val onDing: (Boolean) -> Unit = {},
     val onKeep: (Boolean) -> Unit = {},
+    val onKeepAudio: (Boolean) -> Unit = {},
     val onStart: () -> Unit = {},
     val onHistory: () -> Unit = {},
 )
@@ -89,10 +92,13 @@ fun ConversationStartScreen(ui: ConversationStartUi, actions: ConversationStartA
             )
         }
         item {
+            // With "🎙 Keep the audio" the note is the stronger one: ask before recording.
             Text(
-                "🎙 ${ConversationSessions.CONSENT_NOTE}",
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFFFEF9C3)).padding(12.dp),
-                color = Color(0xFF713F12), fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                "🎙 ${if (ui.keepAudio) ConversationSessions.KEEP_AUDIO_NOTE else ConversationSessions.CONSENT_NOTE}",
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                    .then(if (ui.keepAudio) Modifier.border(1.dp, Color(0xFFB91C1C), RoundedCornerShape(10.dp)) else Modifier)
+                    .background(if (ui.keepAudio) Color(0xFFFEE2E2) else Color(0xFFFEF9C3)).padding(12.dp).testTag("conversation-consent"),
+                color = if (ui.keepAudio) Color(0xFF991B1B) else Color(0xFF713F12), fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
             )
         }
         item {
@@ -101,7 +107,9 @@ fun ConversationStartScreen(ui: ConversationStartUi, actions: ConversationStartA
                 RowDivider()
                 ToggleRow("🔔", "Ding", ui.ding, "A quiet tone when a word pops up", actions.onDing)
                 RowDivider()
-                ToggleRow("📝", "Keep the transcript", ui.keepTranscript, "Off: only the words are saved, never what was said", actions.onKeep)
+                ToggleRow("📝", "Keep the transcript", ui.keepTranscript || ui.keepAudio, "Off: only the words are saved, never what was said", actions.onKeep)
+                RowDivider()
+                ToggleRow("🎙", "Keep the audio", ui.keepAudio, "Record the conversation privately in your account, so the cards you make from it play the moment you heard each word", actions.onKeepAudio)
             }
         }
         ui.error?.let { item { InlineNotice(it, kind = NoticeKind.Error) } }
@@ -127,6 +135,8 @@ data class ConversationLiveUi(
     val popup: ShownPopup? = null,
     val line: LiveLine? = null,
     val words: Int = 0,
+    /** "🎙 Keep the audio": the conversation is being recorded. */
+    val recording: Boolean = false,
 )
 
 class ConversationLiveActions(
@@ -152,6 +162,7 @@ fun ConversationLiveScreen(ui: ConversationLiveUi, actions: ConversationLiveActi
             val off = ui.stream == "paused" || ui.stream == "unavailable"
             val pulse by rememberInfiniteTransition(label = "rec").animateFloat(0.45f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "rec-a")
             Box(Modifier.size(11.dp).alpha(if (off) 1f else pulse).clip(CircleShape).background(if (off) Color(0xFF555555) else Color(0xFFC62828)))
+            if (ui.recording) Text("REC", Modifier.testTag("conversation-recording"), color = Color(0xFFEF9A9A), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Text(status, Modifier.weight(1f).testTag("conversation-status"), color = Dim, fontSize = 15.sp)
             if (ui.words > 0) Text("${ui.words} word${if (ui.words == 1) "" else "s"}", color = Color(0xFF6B6F78), fontSize = 15.sp)
         }
@@ -252,9 +263,18 @@ fun ConversationWordRow(row: WordRowUi, actions: WordRowActions) {
 data class ConversationAfterUi(val title: String, val summary: String, val rows: List<WordRowUi>, val transcript: List<String> = emptyList())
 
 @Composable
-fun ConversationAfterScreen(ui: ConversationAfterUi, actions: WordRowActions, onBack: () -> Unit, onHistory: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
+fun ConversationAfterScreen(
+    ui: ConversationAfterUi,
+    actions: WordRowActions,
+    onBack: () -> Unit,
+    onHistory: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    /** "✨ Make flashcards from this conversation" (null = none). */
+    flashcards: (@Composable () -> Unit)? = null,
+) {
     LabScreen(ui.title, onBack = onBack, subtitle = ui.summary) {
         if (ui.rows.isEmpty()) item { Text("No new words popped up this time.", color = Lab.colors.muted, fontSize = 16.sp) }
+        flashcards?.let { f -> if (ui.rows.isNotEmpty()) item(key = "flashcards") { f() } }
         for (r in ui.rows) item(key = r.word.id) { ConversationWordRow(r, actions) }
         if (ui.transcript.isNotEmpty()) item {
             LabCard { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { ui.transcript.forEach { Text(it, fontSize = 15.sp, color = Lab.colors.ink) } } }
@@ -288,7 +308,7 @@ fun ConversationHistoryScreen(sessions: List<ConversationSummaryDto>?, onBack: (
                     sessions.forEachIndexed { i, s ->
                         if (i > 0) RowDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onOpen(s.id) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(sessionTitle(s), Modifier.weight(1f), fontSize = 16.sp, color = Lab.colors.ink)
+                            Text(sessionTitle(s) + if (s.has_audio) " · 🎙" else "", Modifier.weight(1f), fontSize = 16.sp, color = Lab.colors.ink)
                             Text("›", color = Lab.colors.muted, fontSize = 20.sp)
                         }
                     }
