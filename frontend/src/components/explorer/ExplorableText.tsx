@@ -1,15 +1,23 @@
 import type { KeyboardEvent, MouseEvent } from 'react';
-import { explorableSegments, type ExplorerItem, type WordSegmentInput } from '@shared/explorer';
+import { explorableSlice, hanOnly, tapSegments, type ExplorerItem, type WordSegmentInput } from '@shared/explorer';
 import { sentenceAround } from '@shared/reader/words';
+import { preloadSegmenter, useSegmentedWords } from '../../services/chineseSegmenter';
 import { useExplorer, type ExplorerOpenOptions, type ExplorerSource } from './ExplorerContext';
 import { shimmerText } from '../study/NewCharShimmer';
 
+// The device segmenter's word lists, so a tap opens the word from the first screen with Chinese.
+preloadSegmenter();
+
 /**
- * Any Chinese text, tappable into the language explorer (docs/LANGUAGE_EXPLORER.md): by word
- * when `segments` line up with the text (reader / chat words, a breakdown), by character
- * otherwise (shared/explorer/segments.ts). Inside the explorer a tap pushes a view; anywhere
- * else it opens the explorer at that character / word. Taps never bubble (a card flip, a
- * "hide the Chinese" tap, a row reveal).
+ * Any Chinese text, tappable into the language explorer (docs/LANGUAGE_EXPLORER.md): a tap opens
+ * the WORD the tapped character belongs to (`tapSegments`, shared/explorer/segments.ts): the
+ * place's `segments` when they line up with the text (reader / chat words, a breakdown), the
+ * card's own word (`cardHanzi`, when the text is it and it is one word), else the device
+ * segmenter over the whole text; by character only while its word lists load. A coloured span of
+ * a longer sentence passes `fullText` + `fullStart`: the words are cut over the whole sentence,
+ * so a word that runs across two spans opens whole from either. Inside the explorer a tap pushes
+ * a view; anywhere else it opens the explorer at that character / word. Taps never bubble (a
+ * card flip, a "hide the Chinese" tap, a row reveal).
  */
 export function ExplorableText({
   text,
@@ -26,9 +34,18 @@ export function ExplorableText({
   suppressTap,
   marks,
   markClassName = 'miss',
+  fullText,
+  fullStart = 0,
+  cardPinyin,
 }: {
   text: string;
+  /** Word segments of the text (of `fullText` when given); unused unless they line up with it exactly. */
   segments?: readonly WordSegmentInput[] | null;
+  /** The whole sentence this text is one span of (`text` = `fullText.slice(fullStart, fullStart + text.length)`). */
+  fullText?: string;
+  fullStart?: number;
+  /** The card's pinyin, for the card's own word (`cardHanzi`). */
+  cardPinyin?: string | null;
   source: ExplorerSource;
   className?: string;
   /** Class of each tappable piece (the study card keeps its own look). */
@@ -53,7 +70,19 @@ export function ExplorableText({
   markClassName?: string;
 }) {
   const explorer = useExplorer();
-  const pieces = explorableSegments(text, segments, (s, e) => sentenceAround(text, s, e));
+  const inFull = fullText !== undefined && fullText.slice(fullStart, fullStart + text.length) === text;
+  const whole = inFull ? fullText! : text;
+  const start = inFull ? fullStart : 0;
+  // The device's words only when the place has none that line up (and there is Chinese to cut).
+  const own = tapSegments(whole, { words: segments, cardHanzi, cardPinyin });
+  const device = useSegmentedWords(whole, !own && [...hanOnly(whole)].length > 1);
+  const words = own ?? tapSegments(whole, { device });
+  // A word's sentence is the one it sits in — none when the word is all there is (the card's own word).
+  const sentenceOf = (s: number, e: number) => {
+    const sentence = sentenceAround(whole, s, e);
+    return sentence.trim() === whole.slice(s, e) ? '' : sentence;
+  };
+  const pieces = explorableSlice(whole, words, start, start + text.length, sentenceOf);
   // Where the explored word occurs in the text (code-unit offsets), to mark it.
   const marked = new Set<number>();
   if (highlight) {

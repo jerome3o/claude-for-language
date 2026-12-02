@@ -259,6 +259,23 @@ object ListenContext {
     /** Port of listenShownProps (analytics `study.listen_context_shown`). */
     fun shownProps(pick: Pick): Map<String, Any> = mapOf("shown" to pick.rows.size, "fresh" to pick.fresh, "heard_before" to pick.heardBefore)
 
+    /** Port of listenShownPropsWithReal: + `real`, the 🎧 real rows on top. */
+    fun shownProps(pick: Pick, realRows: Int): Map<String, Any> = shownProps(pick) + ("real" to maxOf(0, realRows))
+
+    // ── 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first") ──
+
+    /** Port of LISTEN_TTS_WITH_REAL: under real rows, at least this many TTS sentences. */
+    const val TTS_WITH_REAL = 2
+
+    /** Port of listenTtsCount: 0 real → [SHOWN], one fewer per real row, never below [TTS_WITH_REAL]. */
+    fun ttsCount(realRows: Int): Int {
+        val real = maxOf(0, realRows)
+        return if (real == 0) SHOWN else maxOf(TTS_WITH_REAL, SHOWN - real)
+    }
+
+    /** Port of listenAutoplayReal: the first real row whose clip is on the phone, else -1. */
+    fun autoplayReal(enabled: Boolean, realCached: List<Boolean>): Int = if (enabled) realCached.indexOf(true) else -1
+
     /** Port of listenShownRows: the picked keys in order with current data, then rows added during the showing. */
     fun shownRows(rows: List<Row>, shownKeys: List<String>, added: List<String> = emptyList()): List<Row> {
         val byKey = rows.associateBy { it.key }
@@ -267,10 +284,11 @@ object ListenContext {
     }
 
     /** Port of listenContextProps (analytics `study.listen_context`). */
-    fun props(sentencesPlayed: Int, promptShown: Boolean, playedWordAnyway: Boolean): Map<String, Any> = mapOf(
+    fun props(sentencesPlayed: Int, promptShown: Boolean, playedWordAnyway: Boolean, realPlayed: Int = 0): Map<String, Any> = mapOf(
         "sentences_played" to sentencesPlayed,
         "word_first_prompt_shown" to promptShown,
         "played_word_anyway" to playedWordAnyway,
+        "real_played" to realPlayed,
     )
 
     /** Port of listenRowLabel. */

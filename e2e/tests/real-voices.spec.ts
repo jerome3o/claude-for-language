@@ -10,7 +10,8 @@ test.use({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2 });
  * made of generated silence and made-up lines (one token per character) + a Watch video with the
  * same lines, both indexed at once. The explorer's Word view shows "Heard in your audio" with a
  * playable clip, the Add page finds a phrase, and a listening card's question side has audio-only
- * real rows. Synthetic audio only.
+ * real rows ON TOP of its TTS sentences (never his own voice), in the study session and the homework
+ * pass; every card type's answer side has the section. Synthetic audio only.
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -127,25 +128,42 @@ async function untilListeningCard(page: Page) {
   await expect(listen).toBeVisible();
 }
 
-test('a listening card: real rows on the question side, audio only', async ({ page, request }) => {
+/** The real rows sit ABOVE the TTS sentences ("Listen in context"). */
+async function expectRealOnTop(page: Page) {
+  const real = page.getByTestId('listen-real-row').first();
+  const tts = page.getByTestId('listen-row').first();
+  await expect(real).toBeVisible({ timeout: 30_000 });
+  await expect(tts).toBeVisible();
+  const [r, t] = [await real.boundingBox(), await tts.boundingBox()];
+  expect(r!.y).toBeLessThan(t!.y);
+}
+
+test('a listening card: real rows on top of the sentences, audio only', async ({ page, request }) => {
   test.setTimeout(150_000);
   const a = await seed(request, 'card');
   const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token: a.token, data: { name: 'Errands' } });
-  await api(request, `/api/decks/${deck.id}/notes`, { method: 'POST', token: a.token, data: { hanzi: '银行', pinyin: 'yínháng', english: 'bank' } });
+  await api(request, `/api/decks/${deck.id}/notes`, {
+    method: 'POST', token: a.token, data: { hanzi: '银行', pinyin: 'yínháng', english: 'bank', sentence_clue: '我去银行取钱。', sentence_clue_translation: 'I am going to the bank to take out money.' },
+  });
   await page.goto(`/decks?session_token=${a.token}`);
   await expect(page.getByText('Errands')).toBeVisible({ timeout: 30000 });
   await page.goto(`/study?deck=${deck.id}&autostart=true`);
   await untilListeningCard(page);
-  const rows = page.getByTestId('real-voice-question-row');
-  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+  await expectRealOnTop(page);
+  const rows = page.getByTestId('listen-real-row');
   await expect(rows.first()).toContainText('🎧 Real · podcast');
   // Never the text or the source's title on the question side.
-  await expect(page.getByTestId('real-voice-question')).not.toContainText('银行');
-  await expect(page.getByTestId('real-voice-question')).not.toContainText('Episode');
-  const clip = page.waitForResponse((r) => r.url().includes('/api/real-voices/clip') && r.status() === 200);
-  await rows.first().getByTestId('real-voice-question-sentence').click();
-  await clip;
+  await expect(page.getByTestId('listen-real-rows')).not.toContainText('银行');
+  await expect(page.getByTestId('listen-real-rows')).not.toContainText('Episode');
+  // ▶ plays it (its clip may already be on the device — the prefetch / auto-play — so no request is awaited).
+  await rows.first().getByTestId('listen-real-play').click();
+  await expect(rows.first()).toHaveClass(/listen-row--played/);
   await shot(page, '05-listening-question');
+  // The answer: the real lines it played lead, open, with their text and source.
+  await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
+  const section = page.getByTestId('real-voices-section').first();
+  await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
+  await expect(section.getByTestId('real-voice-row').first()).toContainText('银行');
 });
 
 test('a card made in a recorded lesson hears that lesson first; nobody else hears it', async ({ page, request }) => {
@@ -153,13 +171,23 @@ test('a card made in a recorded lesson hears that lesson first; nobody else hear
   const a = await seed(request, 'lesson');
   const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token: a.token, data: { name: 'Lesson words' } });
   const note = await api<{ id: string }>(request, `/api/decks/${deck.id}/notes`, { method: 'POST', token: a.token, data: { hanzi: '银行', pinyin: 'yínháng', english: 'bank' } });
-  const lesson = await api<{ call_id: string; index: { status: string } }>(request, '/api/test/real-voices-lesson', { method: 'POST', data: { user_id: a.userId, note_id: note.id } });
+  const lesson = await api<{ call_id: string; index: { status: string }; student_piece_id: string; student: { status: string } }>(request, '/api/test/real-voices-lesson', {
+    method: 'POST', data: { user_id: a.userId, note_id: note.id, student_lines: ['我觉得，呃，银行。', '银行。再说一遍？'] },
+  });
   expect(lesson.index.status).toBe('indexed');
+  expect(lesson.student.status).toBe('indexed');
 
   // The API: the lesson's moment first for this card, labelled with the tutor and the date.
   type M = { kind: string; preferred?: boolean; title: string; label: string; src: string };
   const r = await api<{ matches: M[] }>(request, `/api/real-voices?q=${encodeURIComponent('银行')}&note_id=${note.id}`, { token: a.token });
   expect(r.matches[0]).toMatchObject({ kind: 'call', preferred: true, title: 'Minghui in your lesson', label: '3 Oct' });
+  // The lesson's lines carry English (the transcriber gave none: the index filled it in).
+  expect((r.matches[0] as M & { segment: { english: string | null } }).segment.english).toBeTruthy();
+  // His own lines: marked, and last.
+  const own = r.matches.filter((m) => (m as M & { own_voice?: boolean }).own_voice);
+  expect(own.length).toBeGreaterThan(0);
+  expect(own.every((m) => m.src === `call:${lesson.student_piece_id}`)).toBe(true);
+  expect((r.matches[r.matches.length - 1] as M & { own_voice?: boolean }).own_voice).toBe(true);
   const clipUrl = `${API}/api/real-voices/clip?src=${encodeURIComponent(r.matches[0].src)}&from=0&to=4000`;
   const clip = await request.fetch(clipUrl, { headers: { Authorization: `Bearer ${a.token}` } });
   expect(clip.status()).toBe(200);
@@ -171,25 +199,107 @@ test('a card made in a recorded lesson hears that lesson first; nobody else hear
   const denied = await request.fetch(clipUrl, { headers: { Authorization: `Bearer ${b.token}` } });
   expect(denied.status()).toBe(404);
 
-  // The listening card: the lesson's row first, with its date — never the text.
+  // The listening card: the lesson's rows first, with its date — never the text, never his own voice.
   await page.goto(`/decks?session_token=${a.token}`);
   await expect(page.getByText('Lesson words')).toBeVisible({ timeout: 30000 });
   await page.goto(`/study?deck=${deck.id}&autostart=true`);
   await untilListeningCard(page);
-  const rows = page.getByTestId('real-voice-question-row');
+  const rows = page.getByTestId('listen-real-row');
   await expect(rows.first()).toContainText('🎧 Real · lesson · 3 Oct', { timeout: 30_000 });
-  await expect(page.getByTestId('real-voice-question')).not.toContainText('银行');
-  const played = page.waitForResponse((res) => res.url().includes('/api/real-voices/clip') && res.status() === 200);
-  await rows.first().getByTestId('real-voice-question-sentence').click();
-  await played;
+  await expect(page.getByTestId('listen-real-rows')).not.toContainText('银行');
+  await expect(page.locator(`[data-testid="listen-real-row"][data-src="call:${lesson.student_piece_id}"]`)).toHaveCount(0);
+  expect(await rows.count()).toBeLessThanOrEqual(3);
+  // ▶ plays it (the clip may already be on the device — the prefetch / auto-play — so no request is awaited).
+  await rows.first().getByTestId('listen-real-play').click();
+  await expect(rows.first()).toHaveClass(/listen-row--played/);
   await shot(page, '06-lesson-question');
 
-  // The answer side: the section (collapsed) opens on the lesson's moment, badged.
+  // The answer side: open on the lesson's moment, badged, with its English; his own lines collapsed, last.
   await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
-  const section = page.getByTestId('real-voices-section');
-  await expect(section).toBeVisible({ timeout: 30_000 });
-  await section.getByRole('button', { name: /Heard in your audio/ }).click();
-  await expect(page.getByTestId('real-voice-lesson-badge').first()).toHaveText('🎓 Minghui in your lesson · 3 Oct');
+  const section = page.getByTestId('real-voices-section').first();
+  await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
+  await expect(section.getByTestId('real-voice-lesson-badge').first()).toHaveText('🎓 Minghui in your lesson · 3 Oct');
+  await expect(section.getByTestId('real-voice-row').first().locator('.rv-en')).not.toBeEmpty();
+  await expect(section.getByTestId('real-voices-own-toggle')).toContainText('Your own voice (');
   await section.scrollIntoViewIfNeeded();
   await shot(page, '07-lesson-answer');
+});
+
+test('the homework pass: a listening card leads with the lesson, a reading card\'s answer has the section', async ({ page, request }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => localStorage.setItem('pass-hard-mode-v1', 'off'));
+  const a = await seed(request, 'pass');
+  const tutorEmail = `rv-pass-tutor-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const tutor = await api<{ user: { id: string }; session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email: tutorEmail, name: 'Minghui' } });
+  const me = await api<{ email: string }>(request, '/api/auth/me', { token: a.token });
+  const rel = await api<{ data: { id: string } }>(request, '/api/relationships', {
+    method: 'POST', token: tutor.session_token, data: { recipient_email: me.email, role: 'tutor' },
+  });
+  await api(request, `/api/relationships/${rel.data.id}/accept`, { method: 'POST', token: a.token });
+  const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token: tutor.session_token, data: { name: 'Lesson 3 Oct' } });
+  for (const n of [
+    { hanzi: '银行', pinyin: 'yínháng', english: 'bank', sentence_clue: '我去银行取钱。' },
+    { hanzi: '电影', pinyin: 'diànyǐng', english: 'film' },
+  ]) await api(request, `/api/decks/${deck.id}/notes`, { method: 'POST', token: tutor.session_token, data: n });
+  const due = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  await api(request, `/api/relationships/${rel.data.id}/homework`, {
+    method: 'POST', token: tutor.session_token, data: { items: [{ kind: 'deck', source_id: deck.id, mode: 'one_off', due_date: due }] },
+  });
+  const mine = await api<{ assignments: Array<{ id: string; target_id: string }> }>(request, '/api/me/homework', { token: a.token });
+  const copy = await api<{ notes: Array<{ id: string; hanzi: string }> }>(request, `/api/decks/${mine.assignments[0].target_id}`, { token: a.token });
+  const yinhang = copy.notes.find((n) => n.hanzi === '银行')!.id;
+  // The homework was made in a recorded lesson: its 银行 was said there (and he said it too).
+  const lesson = await api<{ student_piece_id: string }>(request, '/api/test/real-voices-lesson', {
+    method: 'POST', data: { user_id: a.userId, note_id: yinhang, student_lines: ['我觉得，呃，银行。'] },
+  });
+  // 银行 reaches the device with only its listening card, so the pass shows it as one (its first angle).
+  const listeningOnly = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(listeningOnly).filter((x) => x !== undefined);
+    if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>;
+      if (o.note_id === yinhang && typeof o.card_type === 'string' && o.card_type !== 'audio_to_hanzi') return undefined;
+      return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, listeningOnly(x)]));
+    }
+    return v;
+  };
+  await page.route('**/api/**', async (route) => {
+    const req = route.request();
+    if (req.method() !== 'GET' || /\/api\/(audio|real-voices)/.test(req.url())) return route.fallback();
+    const res = await route.fetch();
+    if (!(res.headers()['content-type'] ?? '').includes('application/json')) return route.fulfill({ response: res });
+    return route.fulfill({ response: res, json: listeningOnly(await res.json()) });
+  });
+  await page.goto(`/?session_token=${a.token}`);
+  await expect(page.getByTestId('homework-home-card')).toBeVisible({ timeout: 60_000 });
+  await page.goto(`/homework/${mine.assignments[0].id}`);
+  await expect(page.getByTestId('hw-pass-card')).toBeVisible({ timeout: 30_000 });
+
+  // Whichever word comes first: 银行 is a listening card with the lesson on top; 电影 a reading card.
+  for (let step = 0; step < 2; step++) {
+    const listening = await page.getByTestId('listen-context').isVisible().catch(() => false);
+    if (listening) {
+      await expectRealOnTop(page);
+      await expect(page.getByTestId('listen-real-row').first()).toContainText('🎧 Real · lesson · 3 Oct');
+      await expect(page.getByTestId('listen-real-rows')).not.toContainText('银行');
+      await expect(page.locator(`[data-testid="listen-real-row"][data-src="call:${lesson.student_piece_id}"]`)).toHaveCount(0);
+      await shot(page, '08-pass-listening-question');
+      await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
+      const section = page.getByTestId('real-voices-section').first();
+      await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
+      await expect(section.getByTestId('real-voice-lesson-badge').first()).toContainText('in your lesson');
+    } else {
+      await expect(page.locator('.hanzi-large')).toHaveText('电影', { timeout: 15_000 });
+      // The question side of a reading card never has real rows (the text would spoil it).
+      await expect(page.getByTestId('listen-real-row')).toHaveCount(0);
+      await page.getByTestId('skip-recording').click();
+      const section = page.getByTestId('real-voices-section').first();
+      await expect(section).toBeVisible({ timeout: 30_000 });
+      await expect(section).toHaveAttribute('data-open', 'false');
+      await section.getByRole('button', { name: /Heard in your audio/ }).click();
+      await expect(section.getByTestId('real-voice-row').first()).toContainText('电影');
+      await section.scrollIntoViewIfNeeded();
+      await shot(page, '09-pass-reading-answer');
+    }
+    await page.getByTestId('hw-gotit').click();
+  }
 });

@@ -98,7 +98,7 @@ class StudyActions(
     /** The word itself: its recordings in turn ([advance] = next voice), else its own clip. */
     val onPlayWord: (advance: Boolean) -> Unit = {},
     /** "Listen in context" (a listening card's question): its numbers once the card is answered (`study.listen_context`). */
-    val onListenContext: (sentencesPlayed: Int, promptShown: Boolean, playedWordAnyway: Boolean) -> Unit = { _, _, _ -> },
+    val onListenContext: (sentencesPlayed: Int, promptShown: Boolean, playedWordAnyway: Boolean, realPlayed: Int) -> Unit = { _, _, _, _ -> },
     /** "+ More sentences" on a listening card's question wrote more ([before] = rows before; `study.listen_more_sentences`). */
     val onListenMore: (before: Int) -> Unit = {},
     /** "Couldn't make audio — retry" (auto-audio). */

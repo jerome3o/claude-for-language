@@ -211,7 +211,7 @@ describe('flashcards from a conversation', () => {
 
 describe('preferSourceMatches', () => {
   const m = (src: string, i: number, speaker: string | null, start = i * 1000, exact = true): RealVoiceMatch =>
-    ({ id: `${src}:${i}:0`, src, segment: { i, start_ms: start, end_ms: start + 500, text: '报销', pinyin: null, english: null, speaker }, exact }) as unknown as RealVoiceMatch;
+    ({ id: `${src}:${i}:0`, src, kind: src.split(':')[0], segment: { i, start_ms: start, end_ms: start + 500, text: '报销', pinyin: null, english: null, speaker }, exact }) as unknown as RealVoiceMatch;
   it('puts the preferred source first, the other person before me, capped, nothing twice', () => {
     const conv = [m('conversation:s', 0, 'me'), m('conversation:s', 1, 'them'), m('conversation:s', 2, 'them')];
     const pod = [m('podcast:p', 0, null), m('podcast:p', 1, null)];

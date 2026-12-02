@@ -61,7 +61,7 @@ class ListenContextUiTest : LabScreenshotTest() {
     private fun actions() = StudyActions(
         onPlay = { key, text -> played += key to text },
         onPlayWord = { wordPlays++ },
-        onListenContext = { n, prompt, anyway -> listenStats = Triple(n, prompt, anyway) },
+        onListenContext = { n, prompt, anyway, _ -> listenStats = Triple(n, prompt, anyway) },
         sentences = SentenceActions(generate = { count, keep, _, _ -> generated = count to keep }),
     )
 

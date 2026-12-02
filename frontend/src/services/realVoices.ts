@@ -8,7 +8,19 @@ import Dexie, { type Table } from 'dexie';
 import { API_BASE, getAuthHeaders } from '../api/client';
 import { createAudioPlayer, createMediaTrack, isMicOpen, onStopAllPlayback, type AudioPlayer, type MediaTrack } from '../utils/audioPlayback';
 import { getMediaToken } from '../api/mediaToken';
-import { normalizeRealVoiceQuery, type ClipWindow, type RealVoiceSearchResult, type RealVoiceSegment, type RealVoiceKind, type RealVoicePlayable } from '@shared/real-voices';
+import {
+  isAudioPlayable,
+  isOwnVoice,
+  listenRealRows,
+  normalizeRealVoiceQuery,
+  questionClipWindow,
+  type ClipWindow,
+  type RealVoiceMatch,
+  type RealVoiceSearchResult,
+  type RealVoiceSegment,
+  type RealVoiceKind,
+  type RealVoicePlayable,
+} from '@shared/real-voices';
 
 interface CachedResult {
   q: string;
@@ -43,8 +55,8 @@ export const RESULT_FRESH_MS = 6 * 3600_000;
 /** An EMPTY answer is asked again soon: the index fills in after a source is transcribed / backfilled. */
 export const EMPTY_RESULT_FRESH_MS = 10 * 60_000;
 
-/** Bumped when results kept on the device must not be trusted any more (v2: empties from before the lesson backfill). */
-const SEARCH_KEY_VERSION = 'v2';
+/** Bumped when results kept on the device must not be trusted any more (v2: empties from before the lesson backfill; v3: own_voice on every match). */
+const SEARCH_KEY_VERSION = 'v3';
 
 /** How long a kept answer counts as fresh: long for one with matches, short for an empty one. */
 export function resultFreshMs(result: { matches: unknown[] }): number {
@@ -277,4 +289,43 @@ export function stopRealClip(): void {
 export async function clearRealVoicesCache(): Promise<void> {
   await rvdb().results.clear().catch(() => undefined);
   await rvdb().clips.clear().catch(() => undefined);
+}
+
+// ---------------- a listening card's question side ----------------
+
+/**
+ * The real rows of a listening card's question side from a search result (`listenRealRows`): online, every
+ * audio clip can play (fetched on the tap); offline, only clips already on the device (a `seek` source
+ * streams, so never offline). Also says which of them are on the device (auto-play plays only those).
+ */
+export async function listenRealRowsFor(
+  matches: readonly RealVoiceMatch[],
+  isOnline: boolean,
+): Promise<{ rows: RealVoiceMatch[]; cached: boolean[] }> {
+  const candidates = matches.filter((m) => isAudioPlayable(m.playable) && !isOwnVoice(m));
+  const onDevice = new Map<string, boolean>();
+  await Promise.all(
+    candidates.map(async (m) => {
+      onDevice.set(m.id, m.playable === 'clip' && (await hasCachedClip(m.src, questionClipWindow(m)).catch(() => false)));
+    }),
+  );
+  const rows = listenRealRows(matches, { available: (m) => isOnline || !!onDevice.get(m.id) });
+  return { rows, cached: rows.map((m) => !!onDevice.get(m.id)) };
+}
+
+/** Keep a listening card's question clips on the device (the prefetch). Returns how many were fetched. */
+export async function prefetchQuestionClips(matches: readonly RealVoiceMatch[]): Promise<number> {
+  let fetched = 0;
+  for (const m of listenRealRows(matches)) {
+    if (m.playable !== 'clip') continue;
+    const w = questionClipWindow(m);
+    if (await hasCachedClip(m.src, w).catch(() => true)) continue;
+    try {
+      await getClip(m.src, w);
+      fetched++;
+    } catch {
+      // offline / gone: next time
+    }
+  }
+  return fetched;
 }

@@ -1,10 +1,12 @@
 /**
  * 🎧 Real voices (experimental, docs/REAL_VOICES.md): the word / phrase heard in the learner's real
- * audio. `RealVoicesSection` (the explorer's Word view, the Add page, a card's answer side): rows
- * with ▶ the word alone, ▶ the sentence, ＋ More context, the source and Open in source.
- * `RealVoiceQuestionRows` (a listening card's question side): audio only — no text, no title.
+ * audio. `RealVoicesSection` (the explorer's Word view, the Add page, every card's answer side): rows
+ * with ▶ the word alone, ▶ the sentence, ＋ More context, the source and Open in source — the
+ * learner's own voice last, collapsed behind "Your own voice (N)".
+ * A listening card's question side has its real rows inside "Listen in context"
+ * (components/study/ListenContext.tsx): audio only — no text, no title.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   canExpandContext,
@@ -13,8 +15,9 @@ import {
   isAudioPlayable,
   NO_CONTEXT,
   lessonBadge,
-  questionRowLabel,
-  questionSideMatches,
+  answerSectionOpen,
+  realSourceTier,
+  splitOwnVoice,
   REAL_VOICE_KIND_LABELS,
   sentenceClipWindow,
   sourceLine,
@@ -88,7 +91,7 @@ export function useRealVoiceSearch(query: string, enabled: boolean, where: RealV
 }
 
 /** Which clip is playing (one at a time across every row on screen). */
-function usePlaying() {
+export function usePlaying() {
   const [playing, setPlaying] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -223,22 +226,35 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
 }
 
 /**
- * "🎧 Heard in your audio (N)": every row with its text and source. Renders nothing while the
- * setting is off, and nothing when the audio has no match (`showEmpty` says so instead).
+ * "🎧 Heard in your audio (N)": every row with its text and source; his own lines last, behind
+ * "Your own voice (N)". Renders nothing while the setting is off, and nothing when the audio has no
+ * match (`showEmpty` says so instead).
+ * - `collapsed: 'auto'` (a card's answer side): open by itself when a line of the lesson the card was
+ *   made in is there (`answerSectionOpen`), else collapsed with its count;
+ * - `firstIds`: the rows the card's question side played, first (in that order);
+ * - `byTier`: lessons first, then conversations, podcasts / uploads, videos (`realSourceTier`).
  */
-export function RealVoicesSection({ query, where, showEmpty = false, collapsed = false, noteId }: { query: string; where: RealVoicesWhere; showEmpty?: boolean; collapsed?: boolean; noteId?: string | null }) {
+export function RealVoicesSection({ query, where, showEmpty = false, collapsed = false, noteId, firstIds, byTier = false }: { query: string; where: RealVoicesWhere; showEmpty?: boolean; collapsed?: boolean | 'auto'; noteId?: string | null; firstIds?: readonly string[] | null; byTier?: boolean }) {
   const enabled = useRealVoicesEnabled();
   const state = useRealVoiceSearch(query, enabled, where, noteId);
   const { playing, play, notice } = usePlaying();
-  const [open, setOpen] = useState(!collapsed);
+  const [openChoice, setOpen] = useState<boolean | null>(collapsed === 'auto' ? null : !collapsed);
+  const [ownOpen, setOwnOpen] = useState(false);
   if (!enabled || !query.trim()) return null;
-  const matches = state.kind === 'ready' ? state.result.matches : [];
-  if (state.kind === 'ready' && !matches.length && !showEmpty) return null;
+  const all = state.kind === 'ready' ? state.result.matches : [];
+  if (state.kind === 'ready' && !all.length && !showEmpty) return null;
   if ((state.kind === 'offline' || state.kind === 'error') && !showEmpty) return null;
+  const { others: rawOthers, own } = splitOwnVoice(all);
+  const first = firstIds ?? [];
+  const others = rawOthers
+    .map((m, i) => ({ m, i, f: first.indexOf(m.id) }))
+    .sort((a, b) => (a.f < 0 ? 1e6 : a.f) - (b.f < 0 ? 1e6 : b.f) || (byTier ? realSourceTier(a.m) - realSourceTier(b.m) : 0) || a.i - b.i)
+    .map((x) => x.m);
+  const open = openChoice ?? (first.length > 0 || answerSectionOpen(all));
   return (
-    <section className="rv-section" aria-label="Heard in your audio" data-testid="real-voices-section">
-      <button type="button" className="rv-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span>🎧 Heard in your audio{state.kind === 'ready' && matches.length ? ` (${matches.length})` : ''}</span>
+    <section className="rv-section" aria-label="Heard in your audio" data-testid="real-voices-section" data-open={open ? 'true' : 'false'}>
+      <button type="button" className="rv-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span>🎧 Heard in your audio{state.kind === 'ready' && others.length ? ` (${others.length})` : ''}</span>
         <span className="rv-head-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
       </button>
       {open && (
@@ -246,58 +262,32 @@ export function RealVoicesSection({ query, where, showEmpty = false, collapsed =
           {state.kind === 'loading' && <p className="rv-muted">Looking through your podcasts and videos…</p>}
           {state.kind === 'offline' && <p className="rv-muted">Needs a connection.</p>}
           {state.kind === 'error' && <p className="rv-muted">{state.message}</p>}
-          {state.kind === 'ready' && !matches.length && <p className="rv-muted" data-testid="real-voices-empty">Not in your podcasts or videos yet.</p>}
+          {state.kind === 'ready' && !all.length && <p className="rv-muted" data-testid="real-voices-empty">Not in your podcasts or videos yet.</p>}
           {notice && <p className="rv-notice" role="status">{notice}</p>}
-          {matches.length > 0 && (
+          {others.length > 0 && (
             <ul className="rv-rows">
-              {matches.map((m) => (
+              {others.map((m) => (
                 <RealVoiceRow key={m.id} m={m} where={where} playing={playing} play={play} />
               ))}
             </ul>
           )}
+          {own.length > 0 && (
+            <div className="rv-own" data-testid="real-voices-own">
+              <button type="button" className="rv-own-head" onClick={() => setOwnOpen((o) => !o)} aria-expanded={ownOpen} data-testid="real-voices-own-toggle">
+                <span>Your own voice ({own.length})</span>
+                <span className="rv-head-chevron" aria-hidden="true">{ownOpen ? '▾' : '▸'}</span>
+              </button>
+              {ownOpen && (
+                <ul className="rv-rows">
+                  {own.map((m) => (
+                    <RealVoiceRow key={m.id} m={m} where={where} playing={playing} play={play} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>
-  );
-}
-
-/**
- * A listening card's question side (experimental): up to two real clips of the word — audio only,
- * labelled "🎧 Real · podcast", never the title or the text (they would give the answer away).
- */
-export function RealVoiceQuestionRows({ word, noteId, onPlayed }: { word: string; noteId?: string | null; onPlayed?: () => void }) {
-  const enabled = useRealVoicesEnabled();
-  const state = useRealVoiceSearch(word, enabled, 'question', noteId);
-  const { playing, play, notice } = usePlaying();
-  const played = useRef(new Set<string>());
-  const [, force] = useState(0);
-  if (!enabled || state.kind !== 'ready') return null;
-  const rows = questionSideMatches(state.result.matches, 2);
-  if (!rows.length) return null;
-  const tap = (id: string, m: RealVoiceMatch, w: ClipWindow, what: 'word' | 'sentence') => {
-    void play(id, m, w, what, 'question');
-    played.current.add(id);
-    force((n) => n + 1);
-    onPlayed?.();
-  };
-  return (
-    <div className="rv-question" data-testid="real-voice-question">
-      {rows.map((m) => {
-        const wordId = `${m.id}:word`;
-        const sentId = `${m.id}:sentence`;
-        return (
-          <div key={m.id} className="rv-question-row" data-testid="real-voice-question-row">
-            <span className="rv-question-label">{questionRowLabel(m.kind, m.label)}</span>
-            <button type="button" className={`rv-btn${playing === sentId ? ' playing' : ''}`} onClick={() => tap(sentId, m, sentenceClipWindow(m.segment), 'sentence')} aria-label="Play the real sentence" data-testid="real-voice-question-sentence">
-              <span aria-hidden="true">{playing === sentId ? '■' : '▶'}</span> Sentence{played.current.has(sentId) ? ' ✓' : ''}
-            </button>
-            <button type="button" className={`rv-btn rv-btn--quiet${playing === wordId ? ' playing' : ''}`} onClick={() => tap(wordId, m, wordClipWindow(m), 'word')} aria-label="Play the real word" data-testid="real-voice-question-word">
-              <span aria-hidden="true">{playing === wordId ? '■' : '▶'}</span> Word
-            </button>
-          </div>
-        );
-      })}
-      {notice && <p className="rv-notice" role="status">{notice}</p>}
-    </div>
   );
 }

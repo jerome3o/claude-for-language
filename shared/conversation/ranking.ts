@@ -5,15 +5,16 @@
  * conversation sources the learner's cards for this word were made in (`prefer`); this puts their
  * clips ahead of the usual order.
  */
-import type { RealVoiceMatch } from '../real-voices';
+import { isOwnVoice, type RealVoiceMatch } from '../real-voices';
 
 /** At most this many clips from preferred sources lead; the usual mix follows. */
 export const PREFERRED_CLIPS = 2;
 
 /**
  * `ordered` (orderRealVoiceMatches' result) with up to PREFERRED_CLIPS clips of the `prefer`
- * sources first: the other person's lines first, then whole-word matches, then in time order;
- * one clip per line; nothing twice; at most `limit`.
+ * sources first: the other person's lines (never mine — `isOwnVoice`: mine stay where the usual
+ * order puts them, last), whole-word matches first, then in time order; one clip per line;
+ * nothing twice; at most `limit`.
  */
 export function preferSourceMatches(
   candidates: readonly RealVoiceMatch[],
@@ -21,12 +22,11 @@ export function preferSourceMatches(
   prefer: ReadonlySet<string>,
   limit: number,
 ): RealVoiceMatch[] {
-  const rank = (m: RealVoiceMatch) => (m.segment.speaker === 'me' ? 1 : 0);
   const lead: RealVoiceMatch[] = [];
   const segs = new Set<string>();
   const sorted = candidates
-    .filter((m) => prefer.has(m.src))
-    .sort((a, b) => rank(a) - rank(b) || Number(b.exact) - Number(a.exact) || a.segment.start_ms - b.segment.start_ms);
+    .filter((m) => prefer.has(m.src) && !isOwnVoice(m))
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || a.segment.start_ms - b.segment.start_ms);
   for (const m of sorted) {
     const seg = `${m.src}:${m.segment.i}`;
     if (segs.has(seg)) continue;

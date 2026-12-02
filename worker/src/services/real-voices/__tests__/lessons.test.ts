@@ -12,8 +12,9 @@ import { setNotesSourceCall } from '../../content/notes';
 import { insertNoteCopy } from '../../../db/queries';
 import { lessonGroupsForNote, searchRealVoices } from '../search';
 import { clipResponse } from '../clip';
-import { getSource, sourceForUser } from '../store';
-import { backfillTargets, lessonDateLabel, pieceSegments, runRealVoicesIndex } from '../job';
+import { getSource, indexVersionFor, REAL_VOICES_INDEX_VERSION, sourceForUser } from '../store';
+import { backfillTargets, fillCallTranslations, lessonDateLabel, pieceSegments, runRealVoicesIndex } from '../job';
+
 import { cutWebm, parseWebm } from '../webm';
 import { syntheticWebm } from '../webm-fixture';
 
@@ -111,6 +112,40 @@ describe('lesson pieces as Real voices sources', () => {
     expect(lessonDateLabel(LESSON_AT)).toBe('3 Oct');
   });
 
+  it('gives a lesson line its English when the transcriber gave none, and writes it back', async () => {
+    db.raw.exec("UPDATE call_transcript_segments SET translation = NULL WHERE piece_id = 'p-tutor'");
+    db.raw.exec(`INSERT INTO call_transcript_segments (id, call_id, piece_id, user_id, start_ms, end_ms, text, language, pinyin, translation)
+      VALUES ('p-tutor-en', 'call-j', 'p-tutor', 'minghui', ${LESSON_AT + 30_000}, ${LESSON_AT + 31_000}, 'OK, again', 'en', NULL, NULL)`);
+    // The E2E stand-in translator (E2E_TEST_MODE) — the real one is Claude with the podcasts' prompt.
+    await runRealVoicesIndex({ ...env, E2E_TEST_MODE: 'true' }, 'call', 'p-tutor');
+    const m = (await search(db, 'jerome', '银行')).matches.find((x) => x.src === 'call:p-tutor')!;
+    expect(m.segment.english).toBe('Segment 1 of the episode.');
+    const rows = await db.prepare("SELECT id, translation FROM call_transcript_segments WHERE piece_id = 'p-tutor' ORDER BY start_ms").all<{ id: string; translation: string | null }>();
+    expect(rows.results.map((r) => [r.id, r.translation])).toEqual([
+      ['p-tutor-s0', 'Segment 1 of the episode.'],
+      ['p-tutor-s1', 'Segment 2 of the episode.'],
+      ['p-tutor-en', null],
+    ]);
+    // Lessons are indexed at their own version: the hourly backfill re-indexes old ones (and translates them).
+    expect(indexVersionFor('call')).toBeGreaterThan(REAL_VOICES_INDEX_VERSION);
+    expect(indexVersionFor('podcast')).toBe(REAL_VOICES_INDEX_VERSION);
+    expect(await getSource(db, 'call:p-tutor')).toMatchObject({ index_version: indexVersionFor('call') });
+  });
+
+  it('keeps lines it could not translate, and leaves translated ones alone', async () => {
+    const calls: number[] = [];
+    const out = await fillCallTranslations(db, [
+      { id: 'x1', start_ms: 0, end_ms: 1, text: '你好', pinyin: null, translation: 'hello' },
+      { id: 'x2', start_ms: 1, end_ms: 2, text: '银行', pinyin: null, translation: null },
+    ], async (req) => {
+      calls.push(req.segments.length);
+      throw new Error('down');
+    }, { speaker: 'Minghui', date: '3 Oct' });
+    expect(calls).toEqual([1]);
+    expect(out.map((r) => r.translation)).toEqual(['hello', null]);
+    expect(await fillCallTranslations(db, out, null, { speaker: 'M', date: null })).toEqual(out);
+  });
+
   it('indexes a piece with its speaker, date and call', async () => {
     const src = await getSource(db, 'call:p-tutor');
     expect(src).toMatchObject({ kind: 'call', group_id: 'call-j', title: 'Minghui in your lesson', label: '3 Oct', playable: 'clip', segment_count: 2 });
@@ -152,7 +187,7 @@ describe('lesson pieces as Real voices sources', () => {
     expect(await getSource(db, 'call:p-mp4')).toMatchObject({ playable: 'seek', media_path: '/api/audio/calls/call-j/p-mp4.m4a' });
   });
 
-  it('puts the lesson a card was made in first, the tutor before the learner', async () => {
+  it('puts the lesson a card was made in first, the learner\'s own voice last', async () => {
     db.raw.exec("INSERT INTO decks (id, user_id, name) VALUES ('deck-j', 'jerome', 'Lesson 3 Oct'), ('deck-a', 'anna', 'Mine')");
     db.raw.exec("INSERT INTO notes (id, deck_id, hanzi, pinyin, english) VALUES ('n-1', 'deck-j', '银行', 'yínháng', 'bank'), ('n-a', 'deck-a', '银行', 'yínháng', 'bank')");
     await setNotesSourceCall(db, ['n-1'], 'call-j2');
@@ -163,11 +198,17 @@ describe('lesson pieces as Real voices sources', () => {
     expect(await lessonGroupsForNote(db, 'anna', 'n-a')).toEqual([]);
 
     const r = await search(db, 'jerome', '银行', groups);
-    expect(r.matches.slice(0, 2).map((m) => [m.src, m.preferred, m.own_voice])).toEqual([
-      ['call:p-tutor', true, false],
-      ['call:p-student', true, true],
-    ]);
+    expect([r.matches[0].src, r.matches[0].preferred, r.matches[0].own_voice]).toEqual(['call:p-tutor', true, undefined]);
+    const last = r.matches[r.matches.length - 1];
+    expect([last.src, last.preferred, last.own_voice]).toEqual(['call:p-student', true, true]);
     expect(r.matches.find((m) => m.src === 'call:p-tutor-old')?.preferred).toBeUndefined();
+    // His own lesson track is marked on EVERY search (no card), so no app plays it as a model.
+    const plain = await search(db, 'jerome', '银行', []);
+    expect(plain.matches.filter((m) => m.own_voice).map((m) => m.src)).toEqual(['call:p-student']);
+    expect(plain.matches[plain.matches.length - 1].src).toBe('call:p-student');
+    // The tutor hearing the same lesson: the student's track is not HER voice.
+    const tutor = await search(db, 'minghui', '银行', []);
+    expect(tutor.matches.filter((m) => m.own_voice).map((m) => m.src)).not.toContain('call:p-student');
   });
 
   it("a student's copy of a card keeps the lesson it was made in", async () => {

@@ -36,6 +36,9 @@ import { Confetti } from '../components/Confetti';
 import { ExplorableText } from '../components/explorer/ExplorableText';
 import { useExplorer } from '../components/explorer/ExplorerContext';
 import { isLookupChar } from '../services/charDict';
+import { tapItemAt } from '../components/explorer/tapItem';
+import { loadSegmenter, segmenterReady } from '../services/chineseSegmenter';
+import { CoachMarkdown } from '../components/coach/CoachText';
 import {
   CardWithNote,
   Rating,
@@ -75,7 +78,7 @@ import { StudyCardFooter, type ReRecordBarProps } from '../components/study/ReRe
 import { StudyMenuItem } from '../components/study/StudyMoreMenu';
 import { OfflineAudioNote } from '../components/study/OfflineAudioNote';
 import { ListenContext, type ListenContextStats } from '../components/study/ListenContext';
-import { RealVoiceQuestionRows, RealVoicesSection } from '../components/realVoices/RealVoices';
+import { RealVoicesSection } from '../components/realVoices/RealVoices';
 import { listenContextProps } from '@shared/study/listenContext';
 import { TutorNoteLine } from '../components/study/TutorNoteLine';
 import { YouSaid, YouSaidFailed, YouSaidOffline, YouSaidPending, YouSaidRow } from '../components/study/YouSaid';
@@ -141,8 +144,6 @@ import { playFanfare } from '../utils/fanfare';
 import { getTodayReviewSummary } from '../db/database';
 import { DEFAULT_TTS_SPEED } from '../types';
 import { useLiveQuery } from 'dexie-react-hooks';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { devicePinyinLine, spokenPinyinLine } from '../utils/autoPinyin';
 import { AnswerDiff as AnswerDiffView } from '../components/study/AnswerDiff';
 import { NewCharsLabel, shimmerText } from '../components/study/NewCharShimmer';
@@ -209,13 +210,13 @@ function formatAddedDate(createdAt: string | null | undefined): string | null {
  * A SPOKEN answer (🎤) never comes here: the back shows the card's answer once and one compact
  * "You said" row (`YouSaidRow`, shared/cards/spoken-result.ts).
  */
-function AnswerDiff(props: { userAnswer: string; correctAnswer: string; alternatives?: string[]; onCharacterClick?: (char: string) => void; newChars?: ReadonlySet<string>; claudeVerdict?: AnswerCheckVerdict | null }) {
+function AnswerDiff(props: { userAnswer: string; correctAnswer: string; alternatives?: string[]; onCharacterClick?: (text: string, index: number) => void; newChars?: ReadonlySet<string>; claudeVerdict?: AnswerCheckVerdict | null }) {
   // A sentence Claude judged right (shared/study/sentenceAnswerCheck.ts) shows as accepted + the card's answer.
   const verdict = sentenceCheckedVerdict(checkTypedAnswer(props.userAnswer, props.correctAnswer, props.alternatives ?? []), props.claudeVerdict);
   return <AnswerDiffBody {...props} verdict={verdict} />;
 }
 
-function AnswerDiffBody({ userAnswer, correctAnswer, onCharacterClick, verdict, newChars }: { userAnswer: string; correctAnswer: string; onCharacterClick?: (char: string) => void; verdict: AnswerVerdict; newChars?: ReadonlySet<string> }) {
+function AnswerDiffBody({ userAnswer, correctAnswer, onCharacterClick, verdict, newChars }: { userAnswer: string; correctAnswer: string; onCharacterClick?: (text: string, index: number) => void; verdict: AnswerVerdict; newChars?: ReadonlySet<string> }) {
   const isFullyCorrect = verdict === 'exact';
   // A punctuation-only difference (e.g. a missing trailing 。) is functionally correct.
   const isPunctuationOnlyMatch = verdict === 'punctuation_only';
@@ -239,7 +240,7 @@ function AnswerDiffBody({ userAnswer, correctAnswer, onCharacterClick, verdict, 
       <div className="answer-diff">
         <div className="answer-diff-row">
           {greenChars.map((ch, i) => (
-            <span key={i} className={`diff-char diff-correct${clickable}`} onClick={() => onCharacterClick?.(ch)}>{shimmerText(ch, newChars, i)}</span>
+            <span key={i} className={`diff-char diff-correct${clickable}`} onClick={() => onCharacterClick?.(greenChars.join(''), i)}>{shimmerText(ch, newChars, i)}</span>
           ))}
         </div>
       </div>
@@ -253,14 +254,14 @@ function AnswerDiffBody({ userAnswer, correctAnswer, onCharacterClick, verdict, 
       <div className="answer-diff">
         <div className="answer-diff-row">
           {userChars.map((c, i) => (
-            <span key={i} className={`diff-char diff-correct${clickable}`} onClick={() => onCharacterClick?.(c)}>{shimmerText(c, newChars, i)}</span>
+            <span key={i} className={`diff-char diff-correct${clickable}`} onClick={() => onCharacterClick?.(userAnswer, i)}>{shimmerText(c, newChars, i)}</span>
           ))}
         </div>
         <div className="answer-diff-pinyin">{userPinyin}</div>
         <div className="answer-diff-alternative-label">Also accepted — canonical answer:</div>
         <div className="answer-diff-row">
           {canonicalChars.map((c, i) => (
-            <span key={i} className={`diff-char diff-expected${clickable}`} onClick={() => onCharacterClick?.(c)}>{shimmerText(c, newChars, i)}</span>
+            <span key={i} className={`diff-char diff-expected${clickable}`} onClick={() => onCharacterClick?.(correctAnswer, i)}>{shimmerText(c, newChars, i)}</span>
           ))}
         </div>
         <div className="answer-diff-pinyin">{canonicalPinyin}</div>
@@ -276,7 +277,7 @@ function AnswerDiffBody({ userAnswer, correctAnswer, onCharacterClick, verdict, 
       <AnswerDiffView said={userAnswer} expected={correctAnswer} written showExpected={false} saidLabel={ANSWER_DIFF_YOUR_ANSWER} whySurface="typed_answer" />
       <div className="answer-diff-row" data-testid="typed-answer-expected">
         {[...correctAnswer].map((c, i) => (
-          <span key={i} className={`diff-char diff-expected${clickable}`} onClick={() => onCharacterClick?.(c)}>{shimmerText(c, newChars, i)}</span>
+          <span key={i} className={`diff-char diff-expected${clickable}`} onClick={() => onCharacterClick?.(correctAnswer, i)}>{shimmerText(c, newChars, i)}</span>
         ))}
       </div>
     </div>
@@ -290,7 +291,7 @@ type DiffCell = { char: string; mark: 'correct' | 'wrong' | 'missing' };
  * One multiple-choice row's pick, colour only: the "right" ink when right; the wrong mark's colour when wrong; a "?"
  * in the missing grey when left blank. Wrong / missing cells carry an aria-label.
  */
-function DiffCellView({ cell, status, clickable, onCharacterClick }: { cell: DiffCell; status?: string; clickable: string; onCharacterClick?: (char: string) => void }) {
+function DiffCellView({ cell, status, clickable, onCharacterClick }: { cell: DiffCell; status?: string; clickable: string; onCharacterClick?: (text: string, index: number) => void }) {
   if (cell.mark === 'missing') {
     return <span className="diff-char diff-skipped" data-status="skipped" aria-label="missing">?</span>;
   }
@@ -300,7 +301,7 @@ function DiffCellView({ cell, status, clickable, onCharacterClick }: { cell: Dif
       className={`diff-char ${wrong ? 'diff-wrong' : 'diff-correct'}${clickable}`}
       data-status={status ?? (wrong ? 'wrong' : 'right')}
       aria-label={wrong ? `${cell.char}, wrong` : undefined}
-      onClick={() => onCharacterClick?.(cell.char)}
+      onClick={() => onCharacterClick?.(cell.char, 0)}
     >
       {cell.char}
     </span>
@@ -313,9 +314,12 @@ function DiffCellView({ cell, status, clickable, onCharacterClick }: { cell: Dif
  * row's pick is green / red, a skipped row is a dashed "?", and the answer
  * below marks the rows that were missed.
  */
-function McAnswerDiff({ slots, onCharacterClick, newChars }: { slots: McAnswerSlot[]; onCharacterClick?: (char: string) => void; newChars?: ReadonlySet<string> }) {
+function McAnswerDiff({ slots, onCharacterClick, newChars }: { slots: McAnswerSlot[]; onCharacterClick?: (text: string, index: number) => void; newChars?: ReadonlySet<string> }) {
   const clickable = onCharacterClick ? ' diff-char-clickable' : '';
   const picked = slots.map(s => s.chosen ?? '').join('');
+  // The answer row as one text, and where each slot starts in it (code points): a tap opens its word.
+  const answerText = slots.map(s => s.correct).join('');
+  const slotStart = slots.map((_, i) => [...slots.slice(0, i).map(s => s.correct).join('')].length);
   const choiceRows = slots.filter(s => s.status !== 'given').length;
   const skipped = slots.filter(s => s.status === 'skipped').length;
   return (
@@ -341,7 +345,7 @@ function McAnswerDiff({ slots, onCharacterClick, newChars }: { slots: McAnswerSl
           <span
             key={i}
             className={`diff-char ${s.status === 'right' || s.status === 'given' ? 'diff-correct' : 'diff-expected'}${clickable}`}
-            onClick={() => onCharacterClick?.(s.correct)}
+            onClick={() => onCharacterClick?.(answerText, slotStart[i])}
           >
             {shimmerText(s.correct, newChars, i)}
           </span>
@@ -627,6 +631,13 @@ export function StudyCard({
   const onListenShown = useCallback((keys: string[]) => {
     setListenShown((prev) => (prev && prev.length === keys.length && prev.every((k, i) => k === keys[i]) ? prev : keys));
   }, []);
+  // 🎧 The real rows the listening question showed (match ids): a peek back shows the same, and the answer
+  // side's "Heard in your audio" lists them first, open (docs/STUDY_SESSION.md "Real voices first").
+  const [listenRealShown, setListenRealShown] = useState<string[] | null>(null);
+  const onListenRealShown = useCallback((ids: string[]) => {
+    setListenRealShown((prev) => (prev && prev.length === ids.length && prev.every((k, i) => k === ids[i]) ? prev : ids));
+  }, []);
+  const realFirst = card.card_type === 'audio_to_hanzi' && (listenRealShown?.length ?? 0) > 0;
   const onRoundPicked = useCallback((ids: string[]) => {
     setRoundLog((prev) => ids.map((id) => prev.find((e) => e.id === id) ?? { id }));
   }, []);
@@ -1847,7 +1858,8 @@ export function StudyCard({
               onStats={onListenStats}
               shownKeys={listenShown}
               onShown={onListenShown}
-              extraRows={<RealVoiceQuestionRows word={card.note.hanzi} noteId={card.note.id} />}
+              realShownIds={listenRealShown}
+              onRealShown={onListenRealShown}
               wordNote={
                 <>
                   {wordAudioComing && recordings.length === 0 && (
@@ -1978,8 +1990,18 @@ export function StudyCard({
     setWritingText(ch);
     setShowWriting(true);
   };
-  const handleCharacterClick = (char: string) => {
-    if (isLookupChar(char)) explorer.open({ kind: 'char', char }, { source: 'study', cardHanzi: card.note.hanzi, onWrite: writeChar });
+  // A tap on a character of an answer row opens the WORD it belongs to (the card's own word when the
+  // row is its one-word hanzi; else the device's words over the row) — docs/LANGUAGE_EXPLORER.md.
+  const handleCharacterClick = (text: string, index: number) => {
+    const open = () => {
+      const item = tapItemAt(text, index, { cardHanzi: card.note.hanzi, cardPinyin: card.note.pinyin });
+      if (item && (item.kind === 'word' || isLookupChar(item.char))) {
+        explorer.open(item, { source: 'study', cardHanzi: card.note.hanzi, onWrite: writeChar });
+      }
+    };
+    // The word lists are normally loaded long before (preloaded at idle); if not, wait for them (offline: precached).
+    if (segmenterReady()) open();
+    else void loadSegmenter().finally(open);
   };
 
   // A multiple-choice answer that isn't fully right is shown row by row; a
@@ -2248,6 +2270,7 @@ export function StudyCard({
               source="study"
               tapClassName="hanzi-char-clickable"
               cardHanzi={card.note.hanzi}
+              cardPinyin={card.note.pinyin}
               onWrite={writeChar}
               newChars={newChars}
             />
@@ -2400,7 +2423,8 @@ export function StudyCard({
 
         {card.note.fun_facts && (
           <div className="study-fun-fact text-light claude-response">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{card.note.fun_facts}</ReactMarkdown>
+            {/* The explanation's Chinese opens the word it belongs to (docs/LANGUAGE_EXPLORER.md). */}
+            <CoachMarkdown source="study">{card.note.fun_facts}</CoachMarkdown>
           </div>
         )}
         {/* "Write an explanation" and "Added <date>" moved into the ⋯ menu (D2, D5) */}
@@ -3732,6 +3756,9 @@ export function StudyCard({
                     the ratings, which stay put in the footer. The pass keeps
                     its calm version (the Chinese up, the set behind "+ N more"). */}
                 <div className="study-sentences" data-testid="study-sentences">
+                  {/* 🎧 Real voices (experimental, docs/REAL_VOICES.md): the real lines the listening question just
+                      played lead the answer, open, with their text, English and source. */}
+                  {realFirst && <RealVoicesSection query={card.note.hanzi} where="card" collapsed={false} noteId={card.note.id} firstIds={listenRealShown} byTier />}
                   <SentenceSet
                     noteId={card.note.id}
                     note={card.note}
@@ -3744,9 +3771,10 @@ export function StudyCard({
                     roundRows={roundMarks}
                     questionOrder={listenShown ?? undefined}
                   />
-                  {/* 🎧 Real voices (experimental): the word heard in his own podcasts / videos, with the
-                      text and the source now the answer is out (docs/REAL_VOICES.md). */}
-                  {card.card_type === 'audio_to_hanzi' && !pass && <RealVoicesSection query={card.note.hanzi} where="card" collapsed noteId={card.note.id} />}
+                  {/* 🎧 Real voices (experimental): the word heard in his lessons / conversations / podcasts / videos,
+                      with the text and the source now the answer is out — every card type, the study session and the
+                      homework pass alike; open by itself when the card's own lesson says it (docs/REAL_VOICES.md). */}
+                  {!realFirst && <RealVoicesSection query={card.note.hanzi} where="card" collapsed="auto" noteId={card.note.id} byTier />}
                 </div>
               </div>
             </>

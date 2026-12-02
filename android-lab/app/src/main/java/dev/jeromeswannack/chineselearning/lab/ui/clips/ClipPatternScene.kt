@@ -77,13 +77,16 @@ fun PatternSceneView(scene: ClipScene, ctx: SceneCtx, clock: SpeechClock?, build
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // Coloured by part, tapped by word over the whole sentence (docs/LANGUAGE_EXPLORER.md).
+                val whole = parts.joinToString("") { it.text }
+                val starts = parts.runningFold(0) { n, x -> n + x.text.length }
                 FlowRow(horizontalArrangement = Arrangement.Center) {
                     parts.forEachIndexed { i, part ->
                         val tone = part.piece?.let { tones.getOrNull(it) }
                         val color = structureToneColor(tone) ?: Lab.colors.ink
                         val on = lit == i
                         ExplorableText(
-                            part.text, source = "clips", fontSize = 30.sp,
+                            part.text, source = "clips", fullText = whole, fullStart = starts[i], fontSize = 30.sp,
                             fontWeight = if (tone == "fixed") FontWeight.ExtraBold else FontWeight.Bold, color = color,
                             onTap = { ctx.onExplore() },
                             modifier = Modifier.graphicsLayer { translationY = if (on) -6f else 0f; scaleX = if (on) 1.06f else 1f; scaleY = if (on) 1.06f else 1f }

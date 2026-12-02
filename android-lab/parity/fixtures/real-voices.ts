@@ -15,7 +15,12 @@ import {
   normalizeRealVoiceQuery,
   orderRealVoiceMatches,
   questionRowLabel,
-  questionSideMatches,
+  answerSectionOpen,
+  isOwnVoice,
+  listenRealRows,
+  questionClipWindow,
+  realSourceTier,
+  realVoicesPrefetchNotes,
   sentenceClipWindow,
   sourceLine,
   sourcePath,
@@ -66,14 +71,15 @@ function randomMatch(): RealVoiceMatch {
     playable: pick(PLAYABLE),
     segment_count: int(1, 40),
     added_at: pick([null, '2026-10-01T00:00:00Z', '2026-11-15T08:00:00Z', '2026-12-01 10:00:00']),
-    segment: { i, start_ms: start, end_ms: end, text: '我们今天去银行取钱吧', pinyin: null, english: null, speaker: pick([null, '1', '2', '3']) },
+    segment: { i, start_ms: start, end_ms: end, text: pick(['我们今天去银行取钱吧', '你好你好，我们今天去银行取钱吧。好的好的', '银行', '嗯，那个，就是说我们明天一起去银行，好不好？']), pinyin: null, english: null, speaker: kind === 'conversation' ? pick(['me', 'them']) : pick([null, '1', '2', '3', 'Minghui']) },
     char_start: cs,
     char_end: cs + len,
     word_start_ms: ws,
     word_end_ms: ws + int(0, 900),
     approx: r() < 0.5,
     exact: r() < 0.6,
-    ...(kind === 'call' && r() < 0.6 ? { group_id: `c${int(0, 2)}`, preferred: r() < 0.6, own_voice: r() < 0.5 } : {}),
+    ...(kind === 'call' && r() < 0.6 ? { group_id: `c${int(0, 2)}`, preferred: r() < 0.6 } : {}),
+    ...(kind === 'call' && r() < 0.35 ? { own_voice: true } : {}),
   };
 }
 
@@ -81,15 +87,31 @@ const order = [] as unknown[];
 for (let c = 0; c < 120; c++) {
   const ms = Array.from({ length: int(0, 14) }, randomMatch);
   const limit = int(0, 12);
-  order.push({ matches: ms, limit, out: orderRealVoiceMatches(ms, limit).map((m) => m.id), question: questionSideMatches(ms, int(1, 3)).map((m) => m.id) });
+  order.push({ matches: ms, limit, out: orderRealVoiceMatches(ms, limit).map((m) => m.id) });
 }
-// questionSideMatches needs its max too: write it.
+// A listening card's real rows (listenRealRows), with an "available" set (offline: clips on the device).
 const question = [] as unknown[];
-for (let c = 0; c < 80; c++) {
-  const ms = Array.from({ length: int(0, 8) }, randomMatch);
-  const max = int(0, 3);
-  question.push({ matches: ms, max, out: questionSideMatches(ms, max).map((m) => m.id) });
+for (let c = 0; c < 200; c++) {
+  const ms = Array.from({ length: int(0, 10) }, randomMatch);
+  const max = int(0, 4);
+  const available = ms.filter(() => r() < 0.7).map((m) => m.id);
+  const avail = new Set(available);
+  question.push({
+    matches: ms, max, available,
+    out: listenRealRows(ms, { max }).map((m) => m.id),
+    outAvailable: listenRealRows(ms, { max, available: (m) => avail.has(m.id) }).map((m) => m.id),
+    own: ms.map((m) => isOwnVoice(m)),
+    tiers: ms.map((m) => realSourceTier(m)),
+    windows: ms.map((m) => questionClipWindow(m)),
+    open: answerSectionOpen(ms),
+  });
 }
+const prefetch = Array.from({ length: 60 }, () => {
+  const cards = Array.from({ length: int(0, 12) }, () => ({ noteId: `n${int(0, 8)}`, cardType: pick(['audio_to_hanzi', 'hanzi_to_meaning', 'meaning_to_hanzi']) }));
+  const skip = Array.from({ length: int(0, 3) }, () => `n${int(0, 8)}`);
+  const max = int(0, 6);
+  return { cards, skip, max, out: realVoicesPrefetchNotes(cards, skip, max) };
+});
 
 const windows = [] as unknown[];
 for (let c = 0; c < 200; c++) {
@@ -125,4 +147,4 @@ const paths = [] as unknown[];
 for (const k of KINDS) for (const app of ['web', 'lab'] as const) for (const at of [0, 1234.6, -3]) for (const id of ['pe_1', 'a b/c']) paths.push({ kind: k, id, at, app, out: sourcePath(k, id, at, app) });
 const splits = [['我们去银行', 3, 5], ['我们去银行', 0, 0], ['我们去银行', 4, 9], ['a𠀀b', 1, 2], ['', 0, 1], ['你好', -1, 1]].map(([t, s, e]) => ({ t, s, e, out: splitAtMatch(t as string, s as number, e as number) }));
 
-writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, windows, context, queries, times, labels, badges, lines, paths, splits }));
+writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, prefetch, windows, context, queries, times, labels, badges, lines, paths, splits }));
