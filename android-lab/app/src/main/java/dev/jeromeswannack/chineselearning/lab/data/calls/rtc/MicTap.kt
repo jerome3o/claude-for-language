@@ -23,6 +23,8 @@ class MicTap {
     @Volatile private var recorder: ((ShortArray) -> Unit)? = null
     /** 🎯 The structure listener (data/calls/GoalListener.kt): the student's speech, streamed while the call has goals. */
     @Volatile private var listener: ((ShortArray) -> Unit)? = null
+    /** 🔔 Word pop-ups (data/conversation/CallWordPopups.kt): my own speech, for the struggle rules. */
+    @Volatile private var popups: ((ShortArray) -> Unit)? = null
     @Volatile private var consumer: ((ShortArray) -> Unit)? = null
     @Volatile private var lastWebRtcAt = 0L
     private var webrtcConverter: Pair<Pair<Int, Int>, PcmTo48kMono>? = null
@@ -42,12 +44,19 @@ class MicTap {
         rewire()
     }
 
+    /** A third consumer (🔔 Word pop-ups); null stops it. */
+    @Synchronized
+    fun setPopupsListener(onPcm: ((ShortArray) -> Unit)?) {
+        popups = onPcm
+        rewire()
+    }
+
     private fun rewire() {
-        val r = recorder
-        val l = listener
-        consumer = when {
-            r != null && l != null -> { pcm -> r(pcm); runCatching { l(pcm) } }
-            else -> r ?: l
+        val all = listOfNotNull(recorder, listener, popups)
+        consumer = when (all.size) {
+            0 -> null
+            1 -> all[0]
+            else -> { pcm -> all[0](pcm); for (i in 1 until all.size) runCatching { all[i](pcm) } }
         }
         if (consumer != null && thread == null) thread = Thread(::fallbackLoop, "call-mic-fallback").also { it.start() }
         if (consumer == null) { thread?.interrupt(); thread = null }

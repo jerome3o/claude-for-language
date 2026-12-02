@@ -21,6 +21,9 @@ import { annotationPipSupported, openAnnotationPip, type AnnotationPip } from '.
 import { useDesktopOverlay } from '../services/calls/desktopOverlay';
 import { ANNOT_COLORS, defaultAnnotColor, myShareTile, myShareHint, shareAudioNote, theirShareSoundLabel, HIDE_MY_SHARE_LABEL, ANNOT_PIP_LABEL, ANNOT_PIP_HINT, DRAW_ON_MY_SHARE_LABEL, canControlTimer, callSoundsLabel, TIMER_UP_LABEL, TIMER_BUTTON_LABEL } from '@shared/calls';
 import { loadCallSounds, playChime, saveCallSounds } from '../services/calls/callSounds';
+import { loadCallPopups, saveCallPopups, useCallWordPopups } from '../hooks/useCallWordPopups';
+import { CallWordPopup } from '../components/calls/CallWordPopup';
+import { callPopupsLabel } from '@shared/conversation';
 import { CallTimerPill } from '../components/calls/CallTimerPill';
 import { CallGoalsChip, CallGoalsPanel } from '../components/calls/CallGoalsPanel';
 import { useCallGoals } from '../hooks/useCallGoals';
@@ -345,6 +348,17 @@ export function CallPage() {
     micTrack: call.localStream?.getAudioTracks()[0] ?? null,
   });
   const [goalsOpen, setGoalsOpen] = useState(false);
+  // ---- 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): their audio → words I don't know.
+  const [popupsOn, setPopupsOn] = useState(loadCallPopups);
+  const wordPopups = useCallWordPopups({
+    callId,
+    live: call.phase === 'live',
+    enabled: popupsOn,
+    remoteTrack: call.remote?.stream?.getAudioTracks()[0] ?? null,
+    micTrack: call.localStream?.getAudioTracks()[0] ?? null,
+    micOn: call.micOn,
+    soundsOn,
+  });
   const [goalsFlashAt, setGoalsFlashAt] = useState(0);
   const toggleGoals = useCallback((how: 'chip' | 'menu' | 'auto') => {
     setGoalsOpen((open) => {
@@ -916,6 +930,7 @@ export function CallPage() {
             <button type="button" onClick={call.dismissShareStopped} aria-label="Dismiss">✕</button>
           </div>
         )}
+        {wordPopups.popup && <CallWordPopup popup={wordPopups.popup} onDismiss={wordPopups.dismiss} />}
         {goalsOpen && call.goals && (
           <CallGoalsPanel
             goals={call.goals}
@@ -1122,6 +1137,20 @@ export function CallPage() {
                 data-testid="menu-sounds"
               >
                 {callSoundsLabel(soundsOn)}
+              </button>
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={popupsOn}
+                onClick={() => {
+                  const next = !popupsOn;
+                  setPopupsOn(next);
+                  saveCallPopups(next);
+                  track('call.word_popups', { on: next });
+                }}
+                data-testid="menu-word-popups"
+              >
+                {callPopupsLabel(popupsOn)}
               </button>
               {call.hasCamera && <button type="button" role="menuitem" onClick={() => void call.flipCamera()}>🔄 Flip camera</button>}
               {CallRecorder.supported() && (

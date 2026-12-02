@@ -37,6 +37,7 @@ import {
   sessionMinutes,
   speakerRole,
   storedSwitch,
+  callPopupsLabel,
   struggleContext,
   wordFacts,
   wordStatusIndex,
@@ -268,6 +269,7 @@ const sessions = {
   ].map(([a, b]) => ({ started: a, ended: b, out: sessionMinutes(a as string, b) })),
   summary: [[], ['unknown'], ['unknown', 'asked'], ['english_word', 'asked', 'unknown']].map((rs) => ({ reasons: rs, out: popupSummaryLine(rs.map((x) => ({ reason: x as 'unknown' }))) })),
   labels: (['unknown', 'asked', 'english_word'] as const).map((x) => ({ reason: x, out: popupReasonLabel(x) })),
+  callLabels: [true, false].map((on) => ({ on, out: callPopupsLabel(on) })),
   numbers: ['十二', '第一', '几个', '三本', '三明治', '两', '第', '一百块', '一二三四'].map((w) => ({ word: w, out: isNumberWord(w) })),
 };
 

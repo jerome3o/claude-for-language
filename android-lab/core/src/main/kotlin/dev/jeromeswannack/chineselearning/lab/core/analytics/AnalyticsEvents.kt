@@ -290,6 +290,7 @@ object AnalyticsEvents {
         ev("conversation.struggle_check", "conversation", listOf("where", "kind", "show", "outcome", "ms")),
         ev("conversation.listen_state", "conversation", listOf("where", "state", "reason")),
         ev("conversation.end", "conversation", listOf("where", "minutes", "words", "asked")),
+        ev("call.word_popups", "calls", listOf("on")),
         ev("conversation.word_action", "conversation", listOf("action", "where")),
         ev("audio_lesson.create", "lessons", listOf("format", "target_minutes", "chunks")),
         ev("audio_lesson.play", "lessons", listOf("format", "offline", "resumed")),

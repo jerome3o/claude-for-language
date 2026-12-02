@@ -11,10 +11,12 @@ import {
   KEEP_TRANSCRIPT_KEY,
   storedSwitch,
   type ConversationSession,
+  type ConversationWord,
 } from '@shared/conversation';
 import {
   deleteConversationSession,
   deleteConversationWord,
+  getCallWords,
   getConversationSession,
   listConversationSessions,
   postConversationSession,
@@ -111,6 +113,20 @@ export async function loadConversation(id: string): Promise<ConversationSession 
   } catch {
     return null;
   }
+}
+
+/** A call's popped words (the review page): the server's, plus this device's not yet uploaded; once per word. */
+export async function loadCallWords(callId: string): Promise<ConversationWord[]> {
+  const local = (await cdb().sessions.toArray().catch(() => [] as LocalConversation[])).filter((l) => l.session.call_id === callId);
+  let server: ConversationWord[] = [];
+  try {
+    server = (await getCallWords(callId)).words;
+  } catch {
+    /* offline: this device's */
+  }
+  const out: ConversationWord[] = [];
+  for (const w of [...server, ...local.flatMap((l) => l.session.words)]) if (!out.some((x) => x.hanzi === w.hanzi)) out.push(w);
+  return out;
 }
 
 export async function removeConversation(id: string): Promise<void> {

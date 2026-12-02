@@ -25,6 +25,7 @@ import { getRelationship } from '../api/client';
 import { getMyRoleInRelationship } from '../types';
 import { formatOffset, goalsSummary, groupTurns, type TranscriptSegment } from '@shared/calls';
 import type { CallDetail, CallProcessingStatus, CallReportWord } from '../types/calls';
+import { CallPopupWords } from '../components/conversation/CallPopupWords';
 import './CallPage.css';
 import './CallReviewPage.css';
 
@@ -388,6 +389,8 @@ export function CallReviewPage() {
             </section>
           );
         })()}
+
+        <CallPopupWords callId={callId} />
 
         {iAmTutor && relId && (
           <CallHomeworkSection

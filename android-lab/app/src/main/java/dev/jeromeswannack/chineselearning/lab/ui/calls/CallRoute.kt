@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.webrtc.VideoTrack
 
@@ -174,7 +175,17 @@ class CallViewModel(private val app: LabApp, val callId: String) : ViewModel() {
         }
     }
 
+    /** 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): their voice → words I don't know. */
+    val wordPopups = dev.jeromeswannack.chineselearning.lab.data.conversation.CallWordPopups(app, callId, media.mic, viewModelScope, soundsOn = { controller.state.value.callSounds })
+
+    init {
+        viewModelScope.launch {
+            controller.state.map { it.phase == CallPhase.LIVE }.distinctUntilChanged().collect { wordPopups.setLive(it) }
+        }
+    }
+
     override fun onCleared() {
+        wordPopups.release()
         overlay.hide()
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
         controller.dispose()
@@ -279,6 +290,8 @@ fun CallRoute(nav: LabNav, id: String) {
         if (uri != null) vm.materials.add(context, uri) { mid -> vm.controller.presentMaterial(mid) }
     }
     val presentSheet by vm.materials.sheet.collectAsStateWithLifecycle()
+    val wordPopupsOn by vm.wordPopups.on.collectAsStateWithLifecycle()
+    val wordPopup by vm.wordPopups.popup.collectAsStateWithLifecycle()
     val askScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK && r.data != null) vm.controller.startScreenShare(r.data!!)
     }
@@ -339,6 +352,8 @@ fun CallRoute(nav: LabNav, id: String) {
             materialSource = vm.materials,
             presentSheet = presentSheet,
             prepared = preparedUi,
+            wordPopupsOn = wordPopupsOn,
+            wordPopup = wordPopup,
         ),
         CallActions(
             onBack = nav::back,
@@ -390,6 +405,8 @@ fun CallRoute(nav: LabNav, id: String) {
                 )
             },
             onBoardGlossOn = { on -> glossOn = on; glossPrefs.edit().putBoolean("board-gloss:$myId", on).apply() },
+            onWordPopups = vm.wordPopups::setOn,
+            onDismissWordPopup = vm.wordPopups::dismiss,
             pages = BoardPageActions(
                 onOpen = vm.controller::openPage,
                 onNew = vm.controller::newPage,

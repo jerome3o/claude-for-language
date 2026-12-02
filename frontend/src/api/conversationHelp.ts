@@ -50,6 +50,10 @@ export function listConversationSessions(callId?: string): Promise<{ sessions: C
   return call(`/conversation-sessions${callId ? `?call_id=${encodeURIComponent(callId)}` : ''}`);
 }
 
+export function getCallWords(callId: string): Promise<{ words: ConversationWord[] }> {
+  return call(`/conversation-sessions/call-words?call_id=${encodeURIComponent(callId)}`);
+}
+
 export function getConversationSession(id: string): Promise<{ session: ConversationSession }> {
   return call(`/conversation-sessions/${encodeURIComponent(id)}`);
 }
