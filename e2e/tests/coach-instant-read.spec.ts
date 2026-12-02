@@ -14,6 +14,8 @@ import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test
  *   💡 Hint / ↻ Try again → 💡 reveals hint 1 → try again (still off, the hint stays) → try again right → "✓ Natural —
  *   on try 3" → Next sentence. Offline: "Quick check needs a connection", the text kept. The page's own toggle, off →
  *   back to the Chats box in Full mode.
+ * - What he said, in English: ✓ Natural shows the English of his sentence under the pill; a word that changes the
+ *   meaning (看到 for watching, 我最近看到了很多YouTube视频) puts "What you wrote reads as: ‘…’" + why in the first hint.
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -165,6 +167,8 @@ test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural
   await page.getByTestId('coach-quick-hint-btn').click();
   await expect(page.getByTestId('coach-quick-hint-1')).toContainText('Look at where 先 is.');
   await expect(page.getByTestId('coach-quick-hint-btn')).toHaveText('💡 Another hint');
+  // A word-order slip that keeps the meaning: no literal reading, the usual hint.
+  await expect(page.getByTestId('coach-quick-literal-1')).toHaveCount(0);
 
   // Explain (on demand): Claude's 1–3 lines, never the answer.
   await page.getByTestId('coach-quick-explain-btn').click();
@@ -193,6 +197,8 @@ test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural
   await expect(page.getByTestId('coach-quick-finish')).toContainText('✓ Natural — on try 3', { timeout: 10_000 });
   await expect(page.getByTestId('coach-quick-result')).toHaveAttribute('data-tone', 'good');
   await expect(page.getByTestId('coach-quick-next')).toBeVisible();
+  // The English of what he said, under the pill (the help asked at once on a pass).
+  await expect(page.getByTestId('coach-quick-translation')).toHaveText('“I ate first.”', { timeout: 10_000 });
   await shoot(page, 'web-08-quick-natural');
 
   // Next sentence; offline keeps the text.
@@ -212,4 +218,51 @@ test('⚡ Quick check: Not quite yet → 💡 hint → try again → ✓ Natural
   await typeInBox(page, RIGHT);
   await expect(page.getByTestId('coach-quick-toggle')).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('claude-composer-check')).toHaveText('✏️ Check');
+});
+
+async function quickType(page: Page, sentence: string) {
+  await page.getByTestId('coach-quick-voice-text').or(page.getByTestId('coach-quick-voice-type')).first().waitFor({ timeout: 15_000 });
+  if (await page.getByTestId('coach-quick-voice-type').isVisible()) await page.getByTestId('coach-quick-voice-type').click();
+  await page.getByTestId('coach-quick-voice-text').fill(sentence);
+  await page.getByTestId('coach-quick-voice-submit').click();
+}
+
+test('⚡ Quick check: the hint says what he actually wrote; ✓ Natural shows his sentence in English', async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const user = await seedUser(request, 'literal');
+  const page = await openAs(browser, user, '/coach/quick');
+  await expect(page.getByTestId('coach-quick-intro')).toBeVisible({ timeout: 15_000 });
+
+  // 看到 for watching: a word that changes the meaning → the first hint carries the literal reading + why. No
+  // translation of the target anywhere.
+  await quickType(page, '我最近看到了很多YouTube视频');
+  await expect(page.getByTestId('coach-quick-main-pill')).toContainText('Not quite yet', { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-translation')).toHaveCount(0);
+  await page.getByTestId('coach-quick-hint-btn').click();
+  await expect(page.getByTestId('coach-quick-hint-1')).toContainText('Look at the verb.');
+  const literal = page.getByTestId('coach-quick-literal-1');
+  await expect(literal).toContainText('What you wrote reads as: ‘Lately I\'ve caught sight of a lot of YouTube videos.’');
+  await expect(literal).toContainText('看到 means ‘caught sight of’');
+  await expect(literal).not.toContainText('我最近看了很多');
+  await shoot(page, 'web-01-quick-literal-hint');
+
+  // The next hint of the same attempt doesn't repeat it.
+  await page.getByTestId('coach-quick-hint-btn').click();
+  await expect(page.getByTestId('coach-quick-hint-2')).toBeVisible();
+  await expect(page.getByTestId('coach-quick-literal-2')).toHaveCount(0);
+
+  // Try 2: right → ✓ Natural + the English of what he said; the literal reading stays with try 1's hint.
+  await page.getByTestId('coach-quick-retry').click();
+  await quickType(page, '我最近看了很多YouTube视频');
+  await expect(page.getByTestId('coach-quick-finish')).toContainText('✓ Natural — on try 2', { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-translation')).toHaveText('“I\'ve been watching a lot of YouTube videos lately.”', { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-literal-1')).toBeVisible();
+  await shoot(page, 'web-02-quick-natural-translation');
+
+  // First try: the line shows too.
+  await page.getByTestId('coach-quick-next').click();
+  await quickType(page, '我先吃了饭');
+  await expect(page.getByTestId('coach-quick-finish')).toContainText('✓ Natural — first try', { timeout: 10_000 });
+  await expect(page.getByTestId('coach-quick-translation')).toHaveText('“I ate first.”', { timeout: 10_000 });
+  await shoot(page, 'web-03-quick-first-try-translation');
 });

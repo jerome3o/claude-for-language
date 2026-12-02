@@ -229,6 +229,26 @@
   color: var(--color-text-light);
   font-size: 0.8125rem;
 }
+/* What his sentence literally reads as + why — inside the hint, quieter than the hint itself. */
+.coach-quick-literal {
+  display: block;
+  margin: 0.25rem 0 0 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--color-text-light);
+}
+.coach-quick-literal-reading {
+  display: block;
+  font-style: italic;
+}
+/* The English of what he said, under ✓ Natural: a short, quiet line. */
+.coach-quick-translation {
+  margin: -0.25rem 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--color-text-light);
+  font-style: italic;
+}
 .coach-quick-answer {
   display: flex;
   flex-direction: column;

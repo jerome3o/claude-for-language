@@ -7,7 +7,9 @@ import kotlinx.serialization.Serializable
  * Port of shared/coach/quick.ts (docs/CHAT.md "Instant read on ✏️ Check" + "⚡ Quick check (beta)"):
  * - Full mode: the line ✏️ Check's pending card shows from Jev's read while Claude checks ([checkingLine]);
  * - ⚡ Quick check: Jev only — the main pill (✓ Natural / Not quite yet amber · red), the issue pills, the chain of
- *   attempts with 💡 hints on demand (where → what kind → the fix → the answer), the finish ("✓ Natural — on try 3").
+ *   attempts with 💡 hints on demand (where → what kind → the fix → the answer), the finish ("✓ Natural — on try 3");
+ * - what he said, in English: the quiet line under ✓ Natural ([translationLine]) and, on a not-quite attempt whose
+ *   mistake changes the meaning, "What you wrote reads as: ‘…’" + why on that attempt's first hint ([literalReading]).
  * Parity-tested (parity/fixtures/coach-quick.ts → CoachQuickParityTest).
  */
 object CoachQuick {
@@ -112,8 +114,13 @@ object CoachQuick {
     @Serializable
     data class Attempt(val text: String, val result: InstantFeedback.Result? = null, val issues: Map<String, Double>? = null)
 
+    /** Port of QuickLiteral: what his sentence literally reads as + one line why. */
     @Serializable
-    data class Hint(val level: Int, val text: String, val attempt: Int)
+    data class Literal(val reading: String, val why: String)
+
+    /** Port of QuickHint ([literal] only on the first hint revealed for its attempt). */
+    @Serializable
+    data class Hint(val level: Int, val text: String, val attempt: Int, val literal: Literal? = null)
 
     @Serializable
     data class Answer(val text: String, val pinyin: String, val attempt: Int)
@@ -147,11 +154,16 @@ object CoachQuick {
         return base.copy(attempts = base.attempts + attempt)
     }
 
-    fun addHint(chain: Chain, level: Int, text: String): Chain {
+    /** Port of quickAddHint(): [literal] rides on the first hint revealed for the current attempt only. */
+    fun addHint(chain: Chain, level: Int, text: String, literal: Literal? = null): Chain {
         val next = nextHelp(chain)
         val t = JsJson.trim(text)
         if (next == null || next.kind != "hint" || next.level != level || t.isEmpty()) return chain
-        return chain.copy(hints = chain.hints + Hint(level, t, chain.attempts.size))
+        val attempt = chain.attempts.size
+        val reading = literal?.reading?.let { JsJson.trim(it) }.orEmpty()
+        val why = literal?.why?.let { JsJson.trim(it) }.orEmpty()
+        val lit = if (reading.isNotEmpty() && why.isNotEmpty() && chain.hints.none { it.attempt == attempt }) Literal(reading, why) else null
+        return chain.copy(hints = chain.hints + Hint(level, t, attempt, lit))
     }
 
     fun showAnswer(chain: Chain, text: String, pinyin: String = ""): Chain {
@@ -162,7 +174,71 @@ object CoachQuick {
 
     /** Port of QuickHelp (`POST /api/coach/quick-help`). */
     @Serializable
-    data class Help(val explanation: String = "", val hints: List<String> = emptyList(), val corrected: String = "", val corrected_pinyin: String = "", val ok: Boolean = false)
+    data class Help(
+        val explanation: String = "",
+        val hints: List<String> = emptyList(),
+        val corrected: String = "",
+        val corrected_pinyin: String = "",
+        val ok: Boolean = false,
+        val translation: String? = null,
+        val literal_reading: String? = null,
+        val literal_why: String? = null,
+    )
 
     fun hintText(help: Help?, level: Int): String = help?.hints?.getOrNull(level - 1)?.let { JsJson.trim(it) } ?: ""
+
+    // ---------------- What he said, in English (Dec 2026) ----------------
+
+    const val LITERAL_LEAD = "What you wrote reads as:"
+
+    /** Pill kinds that are a small grammar-word slip: no literal reading when these are ALL the pills he saw. */
+    val LITERAL_SKIP_PILLS = listOf("aspect", "de", "measure_word", "question_form")
+
+    private val QUOTE_CHARS = setOf("\"", "'", "“", "”", "‘", "’", "「", "」", "『", "』", "«", "»")
+    private val LETTER = Regex("(?U)[\\p{L}\\p{N}]")
+
+    private fun codePoints(s: String): List<String> {
+        val out = ArrayList<String>()
+        var i = 0
+        while (i < s.length) {
+            val cp = s.codePointAt(i)
+            out += String(Character.toChars(cp))
+            i += Character.charCount(cp)
+        }
+        return out
+    }
+
+    /** A line with its spaces collapsed and the quotes around it taken off (shared `bare`). */
+    private fun bare(v: String?): String {
+        if (v == null) return ""
+        val cs = codePoints(JsJson.trim(JsJson.replaceSpaceRuns(v, " ")))
+        var a = 0
+        var b = cs.size
+        while (a < b && (cs[a] in QUOTE_CHARS || cs[a] == " ")) a++
+        while (b > a && (cs[b - 1] in QUOTE_CHARS || cs[b - 1] == " ")) b--
+        return cs.subList(a, b).joinToString("")
+    }
+
+    private fun lettersOnly(s: String): String = codePoints(s).filter { LETTER.matches(it) }.joinToString("")
+
+    /** Port of quickTranslationLine(): “…” under ✓ Natural, or null. */
+    fun translationLine(help: Help?): String? {
+        val t = bare(help?.translation)
+        return if (t.isEmpty()) null else "“$t”"
+    }
+
+    /** Port of quickLiteralReading(). */
+    fun literalReading(help: Help?, pillIds: List<String>): Literal? {
+        if (help == null || help.ok) return null
+        val reading = bare(help.literal_reading)
+        val why = help.literal_why?.let { JsJson.trim(JsJson.replaceSpaceRuns(it, " ")) }.orEmpty()
+        if (reading.isEmpty() || why.isEmpty()) return null
+        if (pillIds.isNotEmpty() && pillIds.all { it in LITERAL_SKIP_PILLS }) return null
+        val answer = lettersOnly(help.corrected)
+        if (answer.length >= 4 && (lettersOnly(reading).contains(answer) || lettersOnly(why).contains(answer))) return null
+        return Literal(reading, why)
+    }
+
+    /** Port of quickLiteralLine(). */
+    fun literalLine(literal: Literal): String = "$LITERAL_LEAD ‘${bare(literal.reading)}’"
 }

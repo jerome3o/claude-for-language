@@ -137,6 +137,41 @@ class CoachQuickParityTest {
         assertEquals(c["levelNames"]!!.jsonObject.mapKeys { it.key.toInt() }.mapValues { it.value.str }, CoachQuick.HINT_LEVEL_NAME)
     }
 
+    private fun literal(e: JsonElement?): CoachQuick.Literal? =
+        if (e == null || e is JsonNull) null else e.jsonObject.let { CoachQuick.Literal(it["reading"]!!.str!!, it["why"]!!.str!!) }
+
+    @Test
+    fun whatHeSaidInEnglish() {
+        val f = fixture()
+        assertEquals(f["literalLead"]!!.str, CoachQuick.LITERAL_LEAD)
+        assertEquals(f["literalSkip"]!!.jsonArray.map { it.str }, CoachQuick.LITERAL_SKIP_PILLS)
+        assertEquals(null, CoachQuick.translationLine(null))
+        val english = f["english"]!!.jsonArray
+        assertTrue(english.size > 10)
+        for (x in english) {
+            val o = x.jsonObject
+            val h = o["help"]!!.jsonObject
+            val help = CoachQuick.Help(
+                explanation = h["explanation"]!!.str!!,
+                hints = h["hints"]!!.jsonArray.map { it.str!! },
+                corrected = h["corrected"]!!.str!!,
+                corrected_pinyin = h["corrected_pinyin"]!!.str!!,
+                ok = h["ok"]!!.jsonPrimitive.boolean,
+                translation = h["translation"]?.str,
+                literal_reading = h["literal_reading"]?.str,
+                literal_why = h["literal_why"]?.str,
+            )
+            assertEquals(o["translation"]!!.str, CoachQuick.translationLine(help), h.toString())
+            for (l in o["literal"]!!.jsonArray) {
+                val lo = l.jsonObject
+                val pills = lo["pills"]!!.jsonArray.map { it.str!! }
+                val got = CoachQuick.literalReading(help, pills)
+                assertEquals(literal(lo["out"]), got, "$h $pills")
+                assertEquals(lo["line"]!!.str, got?.let { CoachQuick.literalLine(it) }, "$h $pills")
+            }
+        }
+    }
+
     @Test
     fun chains() {
         val clean = InstantFeedback.route(InstantFeedback.Signals("yes", 0.95, 4, 4, "none", 0.05))
@@ -149,13 +184,13 @@ class CoachQuickParityTest {
                 val o = step.jsonObject
                 chain = when (o["op"]!!.str) {
                     "attempt" -> CoachQuick.addAttempt(chain, CoachQuick.Attempt(o["text"]!!.str!!, reads.getValue(o["read"]!!.str!!)))
-                    "hint" -> CoachQuick.addHint(chain, o["level"]!!.jsonPrimitive.int, o["text"]!!.str!!)
+                    "hint" -> CoachQuick.addHint(chain, o["level"]!!.jsonPrimitive.int, o["text"]!!.str!!, literal(o["literal"]))
                     else -> CoachQuick.showAnswer(chain, o["text"]!!.str!!, o["pinyin"]!!.str!!)
                 }
                 val ctx = o.toString()
                 assertEquals(o["attempts"]!!.jsonArray.map { it.str }, chain.attempts.map { it.text }, ctx)
                 assertEquals(
-                    o["hints"]!!.jsonArray.map { h -> h.jsonObject.let { CoachQuick.Hint(it["level"]!!.jsonPrimitive.int, it["text"]!!.str!!, it["attempt"]!!.jsonPrimitive.int) } },
+                    o["hints"]!!.jsonArray.map { h -> h.jsonObject.let { CoachQuick.Hint(it["level"]!!.jsonPrimitive.int, it["text"]!!.str!!, it["attempt"]!!.jsonPrimitive.int, literal(it["literal"])) } },
                     chain.hints, ctx,
                 )
                 val a = o["answer"]!!

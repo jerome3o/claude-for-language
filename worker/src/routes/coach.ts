@@ -34,7 +34,7 @@
  *          ones with POST /decks/:id/notes/batch)
  *
  *   POST   /coach/quick-help { text, meaning?, pills?, input? } → { help: { explanation, hints[3], corrected,
- *          corrected_pinyin, ok }, cached } — ⚡ Quick check's on-demand help for one attempt (services/coach-quick-help.ts;
+ *          corrected_pinyin, ok, translation, literal_reading, literal_why }, cached } — ⚡ Quick check's on-demand help for one attempt (services/coach-quick-help.ts;
  *          Haiku, cached for everyone); 400 problems · 503 retryable (busy / no key) · 502 declined
  *
  * docs/CHAT.md "Chat ↔ Coach", "⚡ Quick check (beta)".

@@ -1017,11 +1017,25 @@ can be a new mode for Coach." Rules in `shared/coach/quick.ts` + `shared/instant
   2 What kind ("先 is an adverb — it goes before the verb") → 3 The fix (the corrected fragment "…先吃…") → 💡 Show the
   answer (the corrected sentence + pinyin). Hints already shown stay visible when he tries again (marked "· try 1").
 - **The help** = `POST /api/coach/quick-help { text, meaning?, pills?, input? }` → `{ help: { explanation, hints[3],
-  corrected, corrected_pinyin, ok }, cached }` (`worker/src/services/coach-quick-help.ts`): ONE Haiku `structuredCall`
+  corrected, corrected_pinyin, ok, translation, literal_reading, literal_why }, cached }`
+  (`worker/src/services/coach-quick-help.ts`, `QUICK_HELP_VERSION` 2): ONE Haiku `structuredCall`
   (forced tool, thinking off, Sonnet last) per attempt writes the explanation, all three hint levels and the answer;
   told the pills he saw so the hints talk about the same thing (or ignore a wrong pill); the explanation may never
-  contain the corrected sentence (rejected and repaired). Cached for everyone by sentence + meaning + pills; fetched only
-  when he taps 💡 / Explain (no call for a sentence he fixes alone). Cost group `ai`; E2E_TEST_MODE → `fakeQuickHelp`.
+  contain the corrected sentence (rejected and repaired). Cached for everyone by sentence + meaning + pills; fetched
+  when he taps 💡 / Explain on a not-quite attempt (no call for a sentence he fixes alone), and at once on ✓ Natural
+  (below). Cost group `ai`; E2E_TEST_MODE → `fakeQuickHelp`.
+- **What he said, in English** (Jerome, Dec 2026; `quickTranslationLine` / `quickLiteralReading` in
+  `shared/coach/quick.ts`, Lab `CoachQuick.translationLine` / `literalReading`, parity-tested): Jev, the instant read,
+  only answers questions (it writes no text), so both lines come from the same help call. **✓ Natural** asks for the
+  help at once (no pills — the request "Explain anyway" makes, which is then instant) and shows its `translation` under
+  the pill as a short quiet line — “I've been watching a lot of YouTube videos lately.” — on the first try and after
+  retries (~1–2 s after the pill; a repeat sentence is a cache hit; nothing offline). On a **not-quite** attempt the
+  FIRST 💡 hint of that attempt carries "What you wrote reads as: ‘…’" + one line why ("看到 means ‘caught sight of’,
+  so…") when Claude gave a `literal_reading` — only for a mistake that changes the meaning (a wrong word, the wrong
+  order); none for a tone / character slip or a missing / extra particle (the prompt), never when every pill he saw is a
+  small grammar-word kind (了 / 过 / 着, 的 / 得 / 地, measure word, question form — `QUICK_LITERAL_SKIP_PILLS`), never a
+  line that contains the corrected sentence (dropped server-side and on the device). Never the English of the target
+  on a not-quite attempt.
 - **✓ Natural ends the chain**: "🎉 ✓ Natural — on try 3", **Next sentence** · **Explain anyway**. **Go further ›** =
   the full Coach (`/coach?text=&action=check` → a Claude thread) on the attempt.
 - **The chain lives on the device** (local only — simpler than a coach conversation, and a Quick check is practice):

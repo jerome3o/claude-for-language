@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -92,6 +93,8 @@ object CoachQuickTags {
     const val MAIN_PILL = "coach-quick-main-pill"
     fun issue(id: String) = "coach-quick-issue-$id"
     fun hint(level: Int) = "coach-quick-hint-$level"
+    fun literal(level: Int) = "coach-quick-literal-$level"
+    const val TRANSLATION = "coach-quick-translation"
     const val HINT_BTN = "coach-quick-hint-btn"
     const val RETRY = "coach-quick-retry"
     const val FINISH = "coach-quick-finish"
@@ -240,9 +243,19 @@ class CoachQuickViewModel(private val app: LabApp) : ViewModel() {
     fun openMeaning() = _ui.update { it.copy(meaningOpen = true) }
 
     private fun current() = _ui.value.chain.attempts.lastOrNull()
-    private fun pills(): List<String> {
+    private fun pillList(): List<dev.jeromeswannack.chineselearning.lab.core.InstantIssues.Pill> {
         val c = current() ?: return emptyList()
-        return CoachQuick.issuePills(c.result, c.issues, _ui.value.meaning.isNotBlank()).map { it.label }
+        return CoachQuick.issuePills(c.result, c.issues, _ui.value.meaning.isNotBlank())
+    }
+    private fun pills(): List<String> = pillList().map { it.label }
+
+    /**
+     * ✓ Natural: ask for the help at once (no pills) — its translation is the quiet English line under the pill, and
+     * "Explain anyway" is instant afterwards. Quietly nothing offline / on a failure.
+     */
+    private fun fetchTranslation() {
+        if (!CoachQuick.finished(_ui.value.chain) || !app.online.value) return
+        viewModelScope.launch { fetchHelp() }
     }
 
     fun check(text: String, spoken: Boolean) {
@@ -275,7 +288,10 @@ class CoachQuickViewModel(private val app: LabApp) : ViewModel() {
                 "tone" to (CoachQuick.mainPill(read.result)?.tone ?: "amber"), "issues" to CoachQuick.issuePills(read.result, read.issues, meaning.isNotEmpty()).size,
                 "hints" to next.hints.size, "meaning" to meaning.isNotEmpty(), "spoken" to spoken, "cached" to read.cached, "ms" to (System.currentTimeMillis() - began),
             ))
-            if (passed) app.analytics.track("coach.quick_finish", mapOf("attempts" to next.attempts.size, "hints" to next.hints.size, "answer_shown" to (next.answer != null)))
+            if (passed) {
+                app.analytics.track("coach.quick_finish", mapOf("attempts" to next.attempts.size, "hints" to next.hints.size, "answer_shown" to (next.answer != null)))
+                fetchTranslation()
+            }
         }
     }
 
@@ -308,7 +324,10 @@ class CoachQuickViewModel(private val app: LabApp) : ViewModel() {
                 return@launch
             }
             val chain = _ui.value.chain
-            setChain(if (next.kind == "hint") CoachQuick.addHint(chain, next.level ?: 1, CoachQuick.hintText(h, next.level ?: 1)) else CoachQuick.showAnswer(chain, h.corrected, h.corrected_pinyin))
+            setChain(
+                if (next.kind == "hint") CoachQuick.addHint(chain, next.level ?: 1, CoachQuick.hintText(h, next.level ?: 1), CoachQuick.literalReading(h, pillList().map { it.id }))
+                else CoachQuick.showAnswer(chain, h.corrected, h.corrected_pinyin),
+            )
             app.analytics.track("coach.quick_help", buildMap { put("kind", next.kind); next.level?.let { put("level", it) }; put("attempt", attempt); put("result", "shown") })
         }
     }
@@ -342,6 +361,11 @@ class CoachQuickViewModel(private val app: LabApp) : ViewModel() {
         val c = current() ?: return null
         app.analytics.track("coach.quick_go_further", mapOf("attempt" to _ui.value.chain.attempts.size, "passed" to CoachQuick.finished(_ui.value.chain)))
         return Routes.coach(text = c.text, action = "check")
+    }
+
+    init {
+        // Back on a finished chain (kept on the device): the English line again.
+        fetchTranslation()
     }
 
     class Factory(private val app: LabApp) : ViewModelProvider.Factory {
@@ -430,6 +454,10 @@ fun CoachQuickScreen(ui: CoachQuickUi, actions: CoachQuickActions) {
                     Text(current.text, fontSize = 22.sp, color = Lab.colors.ink)
                     if (finished) {
                         Text("🎉 " + CoachQuick.finishLabel(chain.attempts.size), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = ResultColors.ink(ResultState.RIGHT), modifier = Modifier.testTag(CoachQuickTags.FINISH))
+                        // The English of what he said — only on ✓ Natural, never on a not-quite attempt.
+                        ui.help?.takeIf { ui.helpState == "done" }?.let { CoachQuick.translationLine(it) }?.let { line ->
+                            Text(line, fontSize = 15.sp, fontStyle = FontStyle.Italic, color = Lab.colors.muted, modifier = Modifier.testTag(CoachQuickTags.TRANSLATION))
+                        }
                     } else {
                         Pill((if (main.tone == "red") "✗ " else "≈ ") + main.label, ResultColors.chip(toneState), ResultColors.ink(toneState), modifier = Modifier.testTag(CoachQuickTags.MAIN_PILL))
                         if (pills.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -443,6 +471,13 @@ fun CoachQuickScreen(ui: CoachQuickUi, actions: CoachQuickActions) {
                         for (h in chain.hints) {
                             val where = if (h.attempt != chain.attempts.size) " · try ${h.attempt}" else ""
                             Text("💡 ${CoachQuick.HINT_LEVEL_NAME.getValue(h.level)}  ${h.text}$where", fontSize = 15.sp, color = Lab.colors.ink, modifier = Modifier.testTag(CoachQuickTags.hint(h.level)))
+                            h.literal?.let { lit ->
+                                // What his sentence literally reads as + why — inside the hint, quieter than it.
+                                Column(Modifier.padding(start = 22.dp).semantics(mergeDescendants = true) {}.testTag(CoachQuickTags.literal(h.level))) {
+                                    Text(CoachQuick.literalLine(lit), fontSize = 14.sp, fontStyle = FontStyle.Italic, color = Lab.colors.muted)
+                                    Text(lit.why, fontSize = 14.sp, color = Lab.colors.muted)
+                                }
+                            }
                         }
                     }
                     chain.answer?.let { a ->
