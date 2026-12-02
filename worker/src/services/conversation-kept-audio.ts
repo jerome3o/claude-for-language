@@ -25,7 +25,7 @@ import { normalizeHanziAnswer } from '@shared/lesson/answer-check';
 import { CARD_STANDARD } from '@shared/cards/standard';
 import type { Env } from '../types';
 import { sniffAudio } from './pronunciation/audio-convert';
-import { deleteSource, sourceRef } from './real-voices/store';
+import { backfillGuardSql, deleteSource, sourceRef, type BackfillGuard } from './real-voices/store';
 import { structuredCall } from './structured-call';
 import { polishExplanations } from './explanation-rewrite';
 import {
@@ -123,15 +123,16 @@ export async function conversationIndexInput(db: D1Database, sessionId: string) 
 }
 
 /** Sessions with kept audio not indexed at the current version (the Real voices backfill). */
-export async function pendingConversationSources(db: D1Database, version: number, limit: number): Promise<string[]> {
+export async function pendingConversationSources(db: D1Database, version: number, limit: number, guard?: BackfillGuard): Promise<string[]> {
+  const g = backfillGuardSql("'conversation:' || t.id", version, guard);
   const rows = await db
     .prepare(
       `SELECT t.id FROM conversation_sessions t
          LEFT JOIN real_audio_sources s ON s.ref = 'conversation:' || t.id
-        WHERE t.audio_key IS NOT NULL AND t.transcript_json IS NOT NULL AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)
+        WHERE t.audio_key IS NOT NULL AND t.transcript_json IS NOT NULL AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)${g.sql}
         ORDER BY t.started_at LIMIT ?`,
     )
-    .bind(version, limit)
+    .bind(version, ...g.binds, limit)
     .all<{ id: string }>();
   return (rows.results ?? []).map((r) => r.id);
 }
