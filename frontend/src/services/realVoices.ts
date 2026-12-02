@@ -40,6 +40,16 @@ function rvdb(): RealVoicesDB {
 
 /** A search answered from the device is used at once; refreshed in the background after this. */
 export const RESULT_FRESH_MS = 6 * 3600_000;
+/** An EMPTY answer is asked again soon: the index fills in after a source is transcribed / backfilled. */
+export const EMPTY_RESULT_FRESH_MS = 10 * 60_000;
+
+/** Bumped when results kept on the device must not be trusted any more (v2: empties from before the lesson backfill). */
+const SEARCH_KEY_VERSION = 'v2';
+
+/** How long a kept answer counts as fresh: long for one with matches, short for an empty one. */
+export function resultFreshMs(result: { matches: unknown[] }): number {
+  return result.matches.length > 0 ? RESULT_FRESH_MS : EMPTY_RESULT_FRESH_MS;
+}
 const MAX_CLIPS = 400;
 
 export class OfflineError extends Error {
@@ -98,7 +108,7 @@ export async function saveRealVoicesEnabled(on: boolean): Promise<void> {
 
 /** The device's key of a search: the query, + the card asking (its lesson is heard first). */
 function searchKey(q: string, noteId?: string | null): string {
-  return noteId ? `${q}#${noteId}` : q;
+  return `${SEARCH_KEY_VERSION}:` + (noteId ? `${q}#${noteId}` : q);
 }
 
 /** The device's copy of a search (any age), null when never searched here. */
@@ -106,7 +116,7 @@ export async function cachedSearch(query: string, noteId?: string | null): Promi
   const q = normalizeRealVoiceQuery(query);
   if (!q) return null;
   const row = await rvdb().results.get(searchKey(q, noteId)).catch(() => undefined);
-  return row ? { result: row.result, fresh: Date.now() - row.at < RESULT_FRESH_MS } : null;
+  return row ? { result: row.result, fresh: Date.now() - row.at < resultFreshMs(row.result) } : null;
 }
 
 /**

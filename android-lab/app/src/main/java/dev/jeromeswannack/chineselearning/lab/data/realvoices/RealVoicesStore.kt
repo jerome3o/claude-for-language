@@ -53,6 +53,11 @@ class RealVoicesOffline : Exception("Needs a connection")
  */
 object RealVoicesStore {
     const val FRESH_MS = 6 * 3600_000L
+    /** An EMPTY answer is asked again soon: the index fills in after a source is transcribed / backfilled. */
+    const val EMPTY_FRESH_MS = 10 * 60_000L
+
+    /** How long a kept answer counts as fresh (web resultFreshMs). */
+    fun freshMs(result: RealVoiceSearchResult): Long = if (result.matches.isNotEmpty()) FRESH_MS else EMPTY_FRESH_MS
     const val MAX_CLIPS = 400
 
     /** What applies on this phone (Prefs keeps it; false in plain data tests). */
@@ -70,14 +75,14 @@ object RealVoicesStore {
     }
 
     /** The query, + the card asking (its lesson is heard first). */
-    private fun key(q: String, noteId: String?) = if (noteId.isNullOrEmpty()) "realvoices/search/$q" else "realvoices/search/$q#$noteId"
+    private fun key(q: String, noteId: String?) = if (noteId.isNullOrEmpty()) "realvoices/search2/$q" else "realvoices/search2/$q#$noteId"
 
     /** The phone's copy (any age) and whether it is still fresh. */
     suspend fun cached(app: LabApp, query: String, noteId: String? = null): Pair<RealVoiceSearchResult, Boolean>? {
         val q = RealVoices.normalizeQuery(query)
         if (q.isEmpty()) return null
         val c = runCatching { app.cache.get<CachedRealVoiceSearch>(key(q, noteId)) }.getOrNull() ?: return null
-        return c.result to (System.currentTimeMillis() - c.at < FRESH_MS)
+        return c.result to (System.currentTimeMillis() - c.at < freshMs(c.result))
     }
 
     /** With the card asking ([noteId]), the lesson it was made in comes first (docs/REAL_VOICES.md "Lessons"). */
