@@ -223,6 +223,9 @@ translates — every older piece by itself (25 sources a run) without touching p
 - **Word clips are ±0.45 s** (`LESSON_CLIP_PAD_MS`, `wordClipWindow` with `kind: 'call'`): a little more slack than a
   podcast's word, because lesson word times are interpolated. (They were ±3 s until Dec 2026, which made a lesson row's
   "Word" longer than its "Sentence".) "Sentence" and "＋ More context" give the surrounding speech.
+- **No English on a question side** (Dec 2026, `speaksEnglish`): a line with a run of 2+ Latin letters — a tutor saying
+  "银行 is bank" — never becomes a listening card's question-side row (it would give the answer away); it still shows
+  on the answer side, in the explorer and on the Add page.
 - **His own voice is never returned** (Dec 2026): `GET /api/real-voices` leaves out the learner's own lesson microphone
   and the "me" of a kept conversation unless `include_own=1` is passed (no app does). The recordings stay — the lesson
   review page and the source page still play them. Before, they came last, behind "Your own voice (N)".

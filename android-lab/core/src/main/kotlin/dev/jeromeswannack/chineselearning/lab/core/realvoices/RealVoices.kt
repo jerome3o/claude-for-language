@@ -246,11 +246,16 @@ object RealVoices {
      * segments, whole words; the card's own lesson keeps up to [LISTEN_REAL_LESSON_MAX]; the rest varied by
      * source and speaker; up to [max], in rank order.
      */
+    private val LATIN_WORD = Regex("[A-Za-z]{2,}")
+
+    /** `speaksEnglish`: the line has English in it (a tutor saying the word's meaning gives the answer away). */
+    fun speaksEnglish(m: RealVoiceMatch): Boolean = LATIN_WORD.containsMatchIn(m.segment.text)
+
     fun listenRealRows(matches: List<RealVoiceMatch>, max: Int = LISTEN_REAL_MAX, available: (RealVoiceMatch) -> Boolean = { true }): List<RealVoiceMatch> {
         val n = maxOf(0, max)
         fun short(m: RealVoiceMatch) = if (m.segment.end_ms - m.segment.start_ms <= SHORT_SEGMENT_MS) 0 else 1
         val ranked = matches.withIndex()
-            .filter { (_, m) -> isAudioPlayable(m.playable) && !isOwnVoice(m) && available(m) }
+            .filter { (_, m) -> isAudioPlayable(m.playable) && !isOwnVoice(m) && !speaksEnglish(m) && available(m) }
             .sortedWith(
                 compareBy<IndexedValue<RealVoiceMatch>> { sourceTier(it.value) }
                     .thenBy { short(it.value) }
