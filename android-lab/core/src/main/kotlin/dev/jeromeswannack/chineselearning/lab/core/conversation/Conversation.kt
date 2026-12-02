@@ -585,6 +585,9 @@ object ConversationSessions {
 
     val DING_TONES = listOf(Tone(1046.5, 0, 260, 0.07), Tone(1318.51, 90, 420, 0.06))
 
+    /** Port of callPopupsLabel(). */
+    fun callPopupsLabel(on: Boolean): String = if (on) "🔔 Word pop-ups: on" else "🔕 Word pop-ups: off"
+
     /** Port of storedSwitch(). */
     fun storedSwitch(stored: String?, fallback: Boolean): Boolean = when (stored) {
         "on" -> true

@@ -58,6 +58,11 @@ export const DING_KEY = 'conversation-ding-v1';
 /** 🔔 Word pop-ups in a video call — per device, off by default. */
 export const CALL_POPUPS_KEY = 'call-word-popups-v1';
 
+/** The call ⋯ menu item (docs/CONVERSATION_HELPER.md "In a video call"). */
+export function callPopupsLabel(on: boolean): string {
+  return on ? '🔔 Word pop-ups: on' : '🔕 Word pop-ups: off';
+}
+
 export function storedSwitch(stored: string | null, fallback: boolean): boolean {
   if (stored === 'on') return true;
   if (stored === 'off') return false;

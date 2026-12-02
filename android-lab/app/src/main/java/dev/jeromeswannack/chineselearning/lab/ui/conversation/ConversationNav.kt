@@ -77,6 +77,16 @@ fun NavGraphBuilder.conversationGraph(nav: LabNav) {
         }
         ConversationHistoryScreen(sessions, onBack = nav::back, onNew = { nav.open("/conversation") }, onOpen = { nav.open("/conversation/history/${Routes.seg(it)}") })
     }
+    // 🔔 A call's popped words (the call review page's "Words that popped up").
+    composable(Routes.route("/calls/{id}/words")) { entry ->
+        val app = nav.app
+        val id = entry.arguments?.getString("id").orEmpty()
+        var words by remember { mutableStateOf<List<ConversationWordDto>?>(null) }
+        LaunchedEffect(id) { words = app.safely("call words") { ConversationStore.callWords(app, id) } ?: emptyList() }
+        words?.let { list ->
+            ConversationWordsRoute(app, list, where = "call", title = "🔔 Words that popped up", onBack = nav::back, onRemove = { w -> words = list.filter { it.id != w.id } })
+        }
+    }
     composable(Routes.route("/conversation/history/{id}")) { entry ->
         val app = nav.app
         val id = entry.arguments?.getString("id").orEmpty()

@@ -69,6 +69,11 @@ suspend fun Api.checkStruggle(body: StruggleRequestDto): StruggleAnswerDto = pos
 suspend fun Api.conversationSessions(callId: String? = null): ConversationSummariesDto =
     get("/api/conversation-sessions${if (callId != null) "?call_id=${enc(callId)}" else ""}")
 
+@Serializable
+data class CallWordsDto(val words: List<ConversationWordDto> = emptyList())
+
+suspend fun Api.callWords(callId: String): CallWordsDto = get("/api/conversation-sessions/call-words?call_id=${enc(callId)}")
+
 suspend fun Api.conversationSession(id: String): ConversationSessionEnvelope = get("/api/conversation-sessions/${enc(id)}")
 
 suspend fun Api.deleteConversationSession(id: String): DeletedDto = delete("/api/conversation-sessions/${enc(id)}")

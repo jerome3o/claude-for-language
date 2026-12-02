@@ -349,6 +349,7 @@ export const ANALYTICS_EVENTS = {
   'conversation.struggle_check': e('conversation', 'The struggle rules fired and the check ran (kind = the ask kind; show = it popped a word; outcome = ok | offline | failed; ms).', ['where', 'kind', 'show', 'outcome', 'ms']),
   'conversation.listen_state': e('conversation', 'The live transcription changed state (state = connecting | listening | paused | unavailable; reason = an enum).', ['where', 'state', 'reason']),
   'conversation.end': e('conversation', 'Stopped listening (minutes, words popped, asked = struggle pop-ups among them).', ['where', 'minutes', 'words', 'asked']),
+  'call.word_popups': e('calls', '🔔 Word pop-ups switched on / off in a call\'s ⋯ menu (per device).', ['on']),
   'conversation.word_action': e('conversation', 'Did something with a popped word afterwards (action = add | bump | up_next | delete; where = table | call | history).', ['action', 'where']),
   'audio_lesson.create': e('lessons', 'Asked for a new audio lesson (docs/AUDIO_LESSONS.md; format dialogue / sleep / story, chunks = a story lesson\'s lines).', ['format', 'target_minutes', 'chunks']),
   'audio_lesson.play': e('lessons', 'Started playing an audio lesson.', ['format', 'offline', 'resumed']),

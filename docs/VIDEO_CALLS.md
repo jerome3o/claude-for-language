@@ -885,6 +885,13 @@ the call's menu.
   `parity/fixtures/prepared-activities.ts`), `ui/teaching/PreparedActivitiesSection.kt` (+ controller),
   `ui/calls/PreparedPicker.kt`.
 
+## 🔔 Word pop-ups (Dec 2026)
+
+⋯ → 🔔 Word pop-ups (per device, off by default): the conversation helper in a call — the other person's audio
+track and my own mic stream to Soniox separately, and a word they say that I don't know pops up as a small card
+over the stage with a soft ding; the review page lists the call's words ("🔔 Words that popped up"). Details:
+docs/CONVERSATION_HELPER.md "In a video call".
+
 ## Structures to use: goals for the conversation (Nov 2026)
 
 Jerome: "a few sentence structures I should be trying to use, that I've had homework for or studied in the last

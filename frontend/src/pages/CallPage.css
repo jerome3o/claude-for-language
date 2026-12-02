@@ -1389,3 +1389,40 @@
 .call-goals-add button { min-height: 44px; padding: 0 1rem; border-radius: 10px; border: none; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
 .call-goals-add button:disabled { opacity: 0.5; cursor: default; }
 .call-goals-problem { margin: 0.4rem 0 0; color: #fca5a5; font-size: 0.8rem; }
+
+/* 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): a small card at the top of the stage. */
+.call-word-popup {
+  position: absolute;
+  top: 3.6rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: max-content;
+  max-width: min(92vw, 26rem);
+  padding: 0.6rem 0.95rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(12, 13, 16, 0.86);
+  color: #f6f6f7;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  animation: cwp-life 7s ease-out forwards;
+}
+@keyframes cwp-life {
+  0% { opacity: 0; transform: translate(-50%, -6px); }
+  5% { opacity: 1; transform: translate(-50%, 0); }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.call-word-popup .cwp-label { font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; color: #9aa0aa; }
+.call-word-popup.asked .cwp-label,
+.call-word-popup.english_word .cwp-label { color: #f5c542; }
+.call-word-popup .cwp-main { display: flex; align-items: center; gap: 0.75rem; }
+.call-word-popup .cwp-hanzi { font-size: 2.1rem; font-weight: 600; line-height: 1.15; white-space: nowrap; flex: none; }
+.call-word-popup .cwp-text { display: flex; flex-direction: column; }
+.call-word-popup .cwp-pinyin { font-size: 1.05rem; color: #e6e1c8; }
+.call-word-popup .cwp-english { font-size: 0.95rem; color: #cfd3da; }

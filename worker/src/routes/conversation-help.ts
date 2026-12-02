@@ -7,6 +7,7 @@
  *   POST   /conversation-sessions             a whole ConversationSession (shared/conversation/sessions.ts),
  *                                             idempotent by client ids → { session }
  *   GET    /conversation-sessions[?call_id=]  → { sessions: SessionSummary[] }
+ *   GET    /conversation-sessions/call-words?call_id= → { words } (a call's popped words, once each: the review page)
  *   GET    /conversation-sessions/:id         → { session }
  *   DELETE /conversation-sessions/:id         → { deleted }
  *   DELETE /conversation-sessions/:id/words/:wordId → { deleted }
@@ -18,6 +19,7 @@ import { Hono } from 'hono';
 import type { Env } from '../types';
 import { pickConversationSession } from '@shared/conversation';
 import {
+  callWords,
   ConversationSessionError,
   deleteSession,
   deleteWord,
@@ -70,6 +72,15 @@ conversationHelp.get('/conversation-sessions', async (c) => {
   if (!user) return c.json({ error: 'Unauthorized' }, 401);
   const callId = c.req.query('call_id') || null;
   return c.json({ sessions: await listSessions(c.env.DB, user.id, { callId, limit: Number(c.req.query('limit')) || 50 }) });
+});
+
+// Before /:id. The call review page's "🔔 Words that popped up": every word of my sessions in that call, once each.
+conversationHelp.get('/conversation-sessions/call-words', async (c) => {
+  const user = c.get('user');
+  if (!user) return c.json({ error: 'Unauthorized' }, 401);
+  const callId = c.req.query('call_id') || '';
+  if (!callId) return c.json({ error: 'call_id is required' }, 400);
+  return c.json({ words: await callWords(c.env.DB, user.id, callId) });
 });
 
 conversationHelp.get('/conversation-sessions/:id', async (c) => {
