@@ -98,7 +98,8 @@ experiment's (translate) or written the same way.
 
 `fakeInstantSignals` (hermetic — no Jev call in E2E, whatever key is set): the answer contains 乱 → hard to follow +
 something off; starts with the target word (银行我去了) or contains 吗吗 → could be more natural; contains 吧 → unsure with a minor slip ("Mostly clear");
-anything else → clean.
+contains 其实 → unsure with nothing wrong and P(better) 0.4 (sentence_making's soft line); anything else → clean (on
+sentence_making: every target word in the sentence → target correct, so the instant ✓; one missing → word missing).
 
 ### The Coach (`coach_check`): instant read on ✏️ Check + ⚡ Quick check (beta)
 
@@ -283,7 +284,8 @@ Used on:
   carrying the English, the model answer, the exercise type and the focus);
 - **oral_expression / speak** (`SpeakingAnswer` → surface `oral`, with the task's useful words);
 - **sentence_making**: the first check (`SentenceMakingExercise`) and every 🎤 Try again (`SentenceCheckPanel`
-  retries), surface `sentence_making` (the target words and the task).
+  retries), surface `sentence_making` (the target words and the task). Since Dec 2026 the first check shows an instant ✓
+  on a fully clean read and an unsure read says its soft "might" — "Make a sentence: instant ✓ first" below.
 - the **Sentence round**'s translate exercises (Hard mode; `SentencePractise` with `full`), surface `translate`.
   (A card's sentence rows used this until Dec 2026 — now "Sentence rows: instant read first" below.)
 
@@ -312,6 +314,102 @@ parity-tested):
   Chinese speaker say it this way to mean what the English says, in that situation?". Lesson translate answers get the
   same framing.
 - Analytics `feedback.instant_shown { where: sentence_row }`. E2E `e2e/tests/sentence-row-instant.spec.ts`.
+
+### Make a sentence: instant ✓ first (Dec 2026)
+
+Jerome (Lab, a mini lesson in a homework pass; target words 对 + 有希望): the answer "took quite a while" to pop up —
+"✓ Clear and natural use of 对…有希望", one line and Continue — "can we use Jev for these?". Rules:
+`shared/instant-feedback/sentenceMaking.ts` (Lab core `SentenceInstant.kt`, parity-tested by
+`parity/fixtures/sentence-instant.ts` → `SentenceInstantParityTest`); the late verdict in `shared/study/lessonRun.ts`
+(docs/LESSONS.md "A verdict that lands late"). Web `SentenceMakingExercise` (`components/practice-exercises.tsx`) +
+`StudyCustomLesson`; Lab `SentenceMakingView` (`ui/lessons/PracticeExercises.kt`) + `LessonPlayer`.
+
+- **The instant ✓** (`sentenceInstantOk`): the read is `clean` (no flag, meaning yes, P(better) < 0.2) AND clean on
+  every other question — understandable 4, natural 4 (86 % a later ✓ in Part 2; natural 3 only 51 %), errors none — AND
+  Jev's per-word question says **correct for every target word** (the worst word; 1–6 words — Jev is asked about six).
+  Then at once: **"✓ Looks natural"** (green), **Continue** enabled, and Claude's check running underneath, quietly
+  ("Checking the details…" with a dot). An old cached read without the word question never gives it.
+- **Claude lands first** → its card replaces the line, as before (`lesson.sentence_instant_verdict { when: on_screen }`).
+- **He continues first** → the check goes to the player and its verdict is applied late (docs/LESSONS.md): agreed →
+  recorded; needs work / wrong → the exercise joins the retry round exactly as a wrong answer would; the run already
+  through → missed first time (the end waits up to 20 s for it). A late "wrong" is cheap: the retry round is where a
+  wrong answer goes anyway. Why the target-word question is safe here although on its own it is only moderately
+  reliable (Part 2's yes/no: AUC 0.66–0.70; Part 3's per-word flags: 7 / 7 not right): it is required ON TOP of a fully
+  clean read, never instead of one, and Claude still grades.
+- **Unchanged**: offline / handwritten (self-assessed — Jev needs a connection too), a flagged / unsure read (chips while
+  Claude checks, then Claude's verdict), 🎤 Try again (`SentenceCheckPanel` is another component and practice only — it
+  keeps its chips-while-checking line; the instant ✓ is for the first check). Spoken: the read carries the
+  transcription-slip question as everywhere (a likely slip only softens flags — it never makes a read clean).
+- **The self-check doesn't compete** (Jerome: "Is your sentence grammatical…?" + ✗ Not quite / ✓ Got it showed under
+  "Claude is checking…"): online, while Claude checks, the self-check waits behind a quiet **"Don't wait — check it
+  myself"** link (`SENTENCE_SKIP_WAIT`); the instant ✓ replaces it with Continue. Offline, handwritten or a failed check:
+  the self-check as before.
+- **Analytics** (enums only): `lesson.sentence_instant_shown { input, ms }`, `lesson.sentence_instant_verdict { claude:
+  agreed | overturned | unchecked, when: on_screen | after_continue | after_finish, ms, input }` — the overturn rate is
+  `overturned / (agreed + overturned)`; the attempt row keeps `answer.instant` for the tutor.
+
+#### Why sentence_making reads were "unsure" — the soft line
+
+Production (Dec 2026, his account): every sentence_making read came back `unsure`, `flags: 0`, `quiet: true` (~180 ms),
+including one Claude then graded needs work, so the read was invisible (Jerome: he has "said a lot of wrong stuff" and
+rarely sees a flag; flagged reads DO show — "Check the target word", "Could be more natural"). The routing is right — it
+is the rubric's: a quiet unsure read is, by `isQuietInstant`, meaning yes ∧ understandable 4 ∧ errors none ∧ no flag ∧
+NOT clean, i.e. **P(a teacher would suggest a better way) between 0.2 and 0.5** — above the clean gate, under the "Could
+be more natural" flag (thresholds from Part 2, the same on every surface; the per-word question can only ADD a flag). The
+sentence_making context is deliberately forgiving (any content that fits, transcript slips never count), and on HIS
+sentences the Coach calls ~3 in 4 not right (Part 3) while Jev's hard flags fire on ~1 in 8. So:
+
+- **The soft line** (`sentenceSoftLine`, sentence_making only, while Claude checks): a quiet read with P(better) ≥ 0.35
+  (`SENTENCE_SOFT_BETTER_P`, the upper half of the band; `better` is the strongest single question, AUC 0.88) or natural
+  3 (51 % a later ✓) says **"A teacher might phrase it differently · checking…"** — a neutral chip, a possibility in the
+  question's own words, never ≈ / ✗, never kept, never told to Claude. The lower half next to the clean gate (0.2–0.35,
+  natural 4) stays quiet: mostly a ✓ there, and a "might" would be noise.
+- **Expected split** on his sentence_making answers (no new calibration — Part 3 measured flags on 72 of his answers, not
+  the clean / unsure cut): flagged ~10–15 % (the per-word flags 7 / 72 + the broken-sentence flags 2 / 72); the instant
+  ✓ rare (well under the ~18 % `no_flag` coverage of Part 2's translate answers — today none of his reads reached P(better)
+  < 0.2); unsure the rest, the upper half of it now visible as the soft line. To measure it, `feedback.instant_shown`
+  carries `better` (lt20 | 20_35 | 35_50 | ge50), `target` and `soft` — the split per band, then the agreement per band
+  from `lesson.sentence_verdict`, before moving any threshold.
+
+#### Spoken target words: by sound on the chips
+
+Jerome said 住得 + 离; the recogniser wrote 我想住的里我爸爸妈妈很近… (住的 zhù de, 里 lǐ for 离 lí) and both word chips went
+✗ red while Jev flagged "Check the target word". Now:
+
+- **The chips** (`spokenWordUse`, shared/cards/answer.ts; Lab `AnswerKey.spokenWordUse`, parity-tested in
+  `sentence-instant.ts`): in a SPOKEN sentence a stretch of characters whose syllables equal the word's — compared
+  without tones (a tone heard through a sentence is the least reliable thing in it) — counts as the word: ✓ with
+  "heard as 住的" under the chip. Typed sentences are never read by sound.
+- **The graders** get the same tolerance: `SENTENCE_TRANSCRIPT_RULES` (Claude's check, the fix, the Coach's spoken check)
+  — a target word written as same-syllable characters, even with another tone, where the word belongs is the
+  recogniser's; Jev's per-word question counts such characters as the word. `SENTENCE_CHECK_VERSION` 5,
+  `INSTANT_FEEDBACK_VERSION` 5 (cached reads / checks of the old wording are not reused). The automatic restore
+  (`restoreTargetWord`) still only swaps a same-TONE match: a whole-sentence rewrite on a toneless match could replace a
+  word he really said.
+
+#### Why the check is slow, and what changed
+
+- **Where the wait goes**: `POST /api/lessons/sentence-feedback` first waited for the server's own Jev read (~0.1–0.2 s,
+  but up to ~4 s on its 1.5 s timeout + one retry), then ONE Sonnet call (`judgeSentence`: forced tool, thinking off,
+  `max_tokens` 900, `attempts` 2 — the second on Haiku) writing grade + headline + issues + a 1–3 sentence critique + the
+  correction with English + the pill review: ~200–350 output tokens. Production: `lesson.sentence_verdict` 4.8 s and
+  5.2 s on his last two; Part 3 "After": p50 4.53 s / p90 6.55 s. The translate answer check (Haiku, a one-line answer)
+  lands in ~2 s.
+- **Not changed: the model.** The lesson's old small-model check agreed with the Coach on only 66.7 % of his sentences
+  (Part 3); the one checker (the Coach's model) reached 89.6 %. Moving the grade of record back to the small model would
+  bring back Jerome's "the Coach says it's fine but this says it isn't". Worth re-measuring the small model on the
+  CURRENT rubric (`jev-experiment.yml` mode `sentence`) before any switch.
+- **Changed**: the server's Jev read is capped at 1 s before Claude is asked (`SENTENCE_CHECK_JEV_BUDGET_MS`; past it
+  Claude checks without the pills — the app still shows its own read): saves up to ~3 s in the tail. The system + tool
+  are a prompt-cache prefix (`cacheSystem`, the same for every check). The lesson's output is leaner (critique ≤ 2
+  sentences, an issue ≤ 12 words, no English on a right sentence's correction): roughly 20–30 % fewer output tokens,
+  ~0.5–1 s. Expected: p50 ~3.5–4 s for Claude's card (was ~4.5–5 s), and for a fully clean read the wait is gone —
+  Continue is there at ~0.2 s. `server.sentence_check { cached, ms, jev_ms, check_ms, jev }` measures it from now on.
+- An identical sentence + words + task was already cached for everyone (`lesson_answer_checks`).
+
+E2E `e2e/tests/sentence-making-instant.spec.ts` (Claude's check held: the instant ✓ + Continue, Claude's card landing,
+the late overturn → the retry round, the end waiting → missed first time, the soft line + "Don't wait"); Lab
+`SentenceInstantScreenshots`. Screenshots `docs/pr-screenshots/sentence-making-instant/`.
 
 ### Pills Claude sees (Nov 2026)
 
@@ -374,7 +472,7 @@ pills stay, Claude reads them, and either can correct the other — by one docum
 | Sentence rows 🎤 (read / translate a card sentence) | `SentencePractise` / `SentencePractiseUi` | Read: device. Translate: device, else Jev + Claude at once | instant / ~0.1–0.5 s (quiet) / ~1.8 s | **Yes — instant read first (Dec 2026)**: a quiet read is final (✓ Natural, counts for the gate, Claude skipped server-side / ignored); otherwise the instant line until Claude's verdict replaces it ("Sentence rows: instant read first"). |
 | Lesson **translate / listen_translate** | `useLessonAnswerCheck` / `AnswerCheckView` | Device exact match; else Claude answer check — scored | ~1.8 s (p90 2.6 s) | **Yes (PR 2)**: chips while Claude checks; Claude stays the grade. |
 | Lesson **oral_expression / speak** | `SpeakingAnswer` / Lab | Claude speaking check at Done (parts covered, cleaner version, tips); offline → on upload | 2–4 s | **Yes (PR 2)**: chips while Claude checks (`oral`). |
-| Lesson **sentence_making** (first check + 🎤 Try again) | `SentenceMakingExercise`, `SentenceCheckPanel` / `PracticeExercises`, `SentenceCheckViews` | Claude grade right / needs_work / wrong — scored (first check) | ~1.5–3 s | **Yes (PR 2)**: chips while Claude checks. No instant ✓ on Try again: "solved" needs every target word used right, which Jev's words question can't judge (AUC 0.66–0.70). |
+| Lesson **sentence_making** (first check + 🎤 Try again) | `SentenceMakingExercise`, `SentenceCheckPanel` / `PracticeExercises`, `SentenceCheckViews` | Claude grade right / needs_work / wrong — scored (first check) | ~4.5–5 s (Sonnet; ~3.5–4 s after Dec 2026) | **Yes — instant ✓ first (Dec 2026)**: a read clean on every question with every target word correct shows "✓ Looks natural" + Continue at once; Claude still grades, late (an overturn → the retry round / missed first time). Otherwise chips while Claude checks, an unsure read's soft "might". Try again (practice): chips while checking. "Make a sentence: instant ✓ first". |
 | ✨ Show a fixed version · 🎤 Say the corrected version · Say the example | `SayItAgain` / `SayItAgainRow` | Device: `practiseSentence` against the fix | instant | No — deterministic against a known sentence. |
 | Lesson scramble, choice, match, judge, gap_choice, dictation, write_typed / handwriting | lesson-exercises / practice-exercises | Device (order, option, `diffHanzi`, stroke matcher); scramble alternatives → Claude | instant | No — closed answers; nothing for a rubric to add. |
 | Coach 🎤 Practise saying it, word recap Say it, clips speak scenes | `PractiseSentence` / `PractiseSentenceRow` | Device `practiseSentence` | instant | No — a known target sentence. |

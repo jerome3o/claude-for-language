@@ -531,4 +531,33 @@ object AnswerKey {
 
     /** Port of `restoredHint`: the subtle hint under a restored word ("heard as 编"). */
     fun restoredHint(swap: RestoredSwap): String = "heard as ${swap.heard}"
+
+    /** Port of `SpokenWordUse`: used, and — found by sound only — the characters the recogniser wrote for it. */
+    data class SpokenWordUse(val used: Boolean, val heard: String? = null)
+
+    /**
+     * Port of `spokenWordUse`: a target word in a SPOKEN sentence, as written or as characters whose syllables equal the
+     * word's without tones (住的里 for 住得 + 离) — sentence_making's word chips (✓ + "heard as 住的").
+     */
+    fun spokenWordUse(sentence: String, word: String): SpokenWordUse {
+        val none = SpokenWordUse(false, null)
+        val target = jsTrim(word)
+        if (sentence.isEmpty() || !hasHan(target) || !hasHan(sentence)) return none
+        val wk = PictureHuntMatch.toSimplified(hanziAnswerKey(target))
+        if (wk.isNotEmpty() && PictureHuntMatch.toSimplified(hanziAnswerKey(sentence)).contains(wk)) return SpokenWordUse(true, null)
+        val t = spokenSyllables(target)
+        if (!allSyllables(t)) return none
+        val bare = t.map { tonelessPinyin(it!!) }
+        val chars = codePoints(sentence)
+        val syl = transcriptSyllables(chars)
+        var i = 0
+        while (i + bare.size <= chars.size) {
+            val w = syl.subList(i, i + bare.size)
+            if (allSyllables(w) && w.indices.all { k -> tonelessPinyin(w[k]!!) == bare[k] }) {
+                return SpokenWordUse(true, chars.subList(i, i + bare.size).joinToString(""))
+            }
+            i++
+        }
+        return none
+    }
 }

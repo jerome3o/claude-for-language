@@ -82,22 +82,40 @@ lessonAttempts.post('/lessons/sentence-feedback', async (c) => {
   if ('problems' in picked) return c.json({ error: picked.problems.join('; '), problems: picked.problems }, 400);
   const started = Date.now();
   // The instant read he is seeing (cached for everyone — usually already there from the app's own request): Claude is
-  // told the pills and reviews each. Never a reason to fail.
-  const read = await instantFeedback(c.env, {
+  // told the pills and reviews each. Never a reason to fail — and never a reason to WAIT: Jev answers in ~0.1 s, but a
+  // slow or retried read (1.5 s timeout + one retry) used to hold Claude's check back by up to ~4 s. Past
+  // SENTENCE_CHECK_JEV_BUDGET_MS Claude checks without the pills (the app still shows its own read).
+  const read = await withinBudget(instantFeedback(c.env, {
     surface: 'sentence_making', answer: picked.input.sentence, words: picked.input.words,
     ...(picked.input.task ? { task: picked.input.task } : {}), ...(picked.input.input ? { input: picked.input.input } : {}),
-  }).catch(() => null);
+  }).catch(() => null), SENTENCE_CHECK_JEV_BUDGET_MS);
+  const jevMs = Date.now() - started;
   try {
     const out = await checkMadeSentence(c.env.DB, picked.input, { ...deps, instant: read?.result ?? null });
     trackPillReview('sentence_making', out);
+    const ms = Date.now() - started;
+    // Where the wait goes (docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first" → "Why the check is slow").
+    void trackServer('server.sentence_check', {
+      cached: out.cached, ms, jev_ms: jevMs, check_ms: ms - jevMs, jev: read === undefined ? 'late' : read?.result?.route ?? 'none',
+    }).catch(() => undefined);
     return c.json({
-      feedback: out.feedback, cached: out.cached, sentence: picked.input.sentence, ms: Date.now() - started,
+      feedback: out.feedback, cached: out.cached, sentence: picked.input.sentence, ms,
       instant: out.instant, pills: pillsReply(out),
     });
   } catch (error) {
     return structuredFailure(c, error, 'sentence feedback');
   }
 });
+
+/** The longest the sentence check waits for the server's own instant read before asking Claude without it. */
+export const SENTENCE_CHECK_JEV_BUDGET_MS = 1_000;
+
+/** `p`, or undefined once `ms` have passed (the promise runs on; its result is dropped). */
+export function withinBudget<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); });
+  return Promise.race([p, late]).finally(() => { if (timer) clearTimeout(timer); });
+}
 
 /** The reply's `pills`: Claude's word on each instant pill + what the one rule did. */
 function pillsReply(out: { pill_review: unknown[]; vetoed: string[]; checked_again: string[]; unreviewed: string[] }) {

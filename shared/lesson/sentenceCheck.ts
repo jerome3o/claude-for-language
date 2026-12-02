@@ -33,9 +33,10 @@ import type { LessonSentence } from './types';
  * v1 = correct / minor / incorrect + comment + a corrected sentence; v2 = the grades, headline, reason, fixable;
  * v3 = ONE checker with the Coach (Sonnet, the Coach's rubric + the exercise), the minimal correction back with the
  * grade, the instant pills reviewed, punctuation never a problem (Jerome's 除非…否则 "missing comma", Nov 2026);
- * v4 = transcription slips: the card's word put back, the transcript's pinyin given, a same-sound "correction" is no issue.
+ * v4 = transcription slips: the card's word put back, the transcript's pinyin given, a same-sound "correction" is no issue;
+ * v5 = a target word heard as same-syllable characters (even another tone: 住的里 for 住得离) counts as used; the lesson's lean output.
  */
-export const SENTENCE_CHECK_VERSION = 4;
+export const SENTENCE_CHECK_VERSION = 5;
 /**
  * v2 = the fix is told what the check found wrong (a fix made without it may only re-punctuate); v3 = the check's own
  * correction; v4 = transcription slips (a fix that only swaps same-sounding characters is no fix).
@@ -136,6 +137,8 @@ export const SENTENCE_TRANSCRIPT_RULES: readonly string[] = [
   // Transcription slips (docs/INSTANT_FEEDBACK.md): Jerome said 煸 biān, the recogniser wrote 编, the fix "changed 编 to 煸".
   'A spoken sentence is an automatic speech-recognition transcript (its pinyin with tones is given when known). A character that sounds exactly like a more plausible one — the same syllable AND tone (编 for 煸 biān, 在/再, 他/她, 的/得/地, 做/作) — is a transcription error, the recogniser\'s, not the learner\'s: read the sentence as that plausible reading (the target word, when it sounds like it) and judge THAT. Never mention, "correct" or penalise such a swap, and never list it as a change or an issue.',
   'A 儿 the recogniser added or dropped (一点 / 一点儿, 哪 / 哪儿, 玩 / 玩儿) is never a mistake.',
+  // Jerome, Dec 2026: 住得离 said, the recogniser wrote 住的里 — "Check the target word" and both word chips went red.
+  'In a spoken sentence, a TARGET WORD written as other characters with the same syllables — even with another tone (住的 for 住得, 里 for 离) — standing where the word belongs is the recogniser\'s: count the target word as used, with its own meaning; never call it missing or misused for that.',
   'Numbers written as digits (3, 2026) are the same as the characters.',
   'Judge the words, grammar, word order and meaning only.',
 ];

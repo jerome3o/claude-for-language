@@ -322,7 +322,7 @@ fun YourAnswer(text: String, exact: Boolean, label: String = "Your answer", badg
 /** `word-chips`: target words / hints; tap to hear. [marks] = used ✓ / missing ✗ after checking. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WordChips(words: List<LessonWord>, env: ExerciseEnv, marks: List<Boolean>? = null) {
+fun WordChips(words: List<LessonWord>, env: ExerciseEnv, marks: List<Boolean>? = null, heard: List<String?>? = null) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         words.forEachIndexed { i, w ->
             val mark = marks?.getOrNull(i)
@@ -335,6 +335,8 @@ fun WordChips(words: List<LessonWord>, env: ExerciseEnv, marks: List<Boolean>? =
                 Text((if (mark == true) "✓ " else if (mark == false) "✗ " else "") + w.hanzi, fontSize = 20.sp, color = Lab.colors.ink)
                 w.pinyin?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = Lab.colors.accent) }
                 w.english?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = Lab.colors.muted) }
+                // A spoken word found by sound (core AnswerKey.spokenWordUse): ✓, and what the recogniser wrote.
+                heard?.getOrNull(i)?.let { Text(dev.jeromeswannack.chineselearning.lab.core.AnswerKey.restoredHint(dev.jeromeswannack.chineselearning.lab.core.AnswerKey.RestoredSwap(0, w.hanzi, it)), fontSize = 11.sp, color = Lab.colors.muted, modifier = Modifier.testTag("word-chip-heard")) }
             }
         }
     }

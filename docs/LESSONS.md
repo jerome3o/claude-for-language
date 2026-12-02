@@ -69,6 +69,17 @@ they are done from **Home's homework / to-do card** (revisions due + new lessons
 - **The retry round**: every scored exercise wrong on the main pass comes back after the last one until right
   ("Let's put this one right · 2 left"); the bar is the homework pass's retry bar (`runRetryBar` → `retryBar`,
   `components/homework/RetryProgressBar.tsx`, Lab `ui/kit/RetryProgressBar`). Retry rows carry `retry: n` in the attempt.
+- **A verdict that lands late** (Dec 2026; docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first"): a "Make a
+  sentence" may be continued on Jev's instant ✓ before Claude's check lands. The row counts right (`answer.instant:
+  'pending'`); the player keeps the check (web `components/lessons/LateVerdicts.ts`, Lab `ui/lessons/LateChecks.kt`) and
+  applies Claude's verdict when it lands (`applyLateVerdict` / `lateVerdictFrames` in `shared/study/lessonRun.ts`, Lab
+  `LessonRun.applyLateVerdict`, parity-tested): agreed → the row records the check (`instant: 'agreed'`); needs work /
+  wrong → the row turns wrong, the point goes back and the exercise joins the retry round (a retry answered on the ✓ goes
+  back to the end of the queue); the run already through → not reopened, the row is missed first time (the revision).
+  The end waits up to `LATE_VERDICT_WAIT_MS` (20 s) for such a verdict before recording the completion ("Claude is still
+  checking a sentence…"); Done / ✕ / leaving record it at once with the ✓ standing (`instant: 'unchecked'`, like offline).
+  A run closed mid-way keeps `instant: 'pending'` and asks again (cached on the server) when it continues; ↺ Undo past
+  the answer drops its verdict.
 - **Revise until right first time** (`shared/study/lessonRevision.ts`, Lab `core/…/LessonRevision.kt` parity-tested; no
   rating, no Done for good): each completion carries its **outcome** (main-pass scored keys + those missed first time;
   `custom_lesson_completions.outcome`, migration 0133; derived from the attempt when an older app sends none,

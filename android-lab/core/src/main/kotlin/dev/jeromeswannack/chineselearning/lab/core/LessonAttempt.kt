@@ -89,6 +89,11 @@ data class ExerciseAnswer(
     val tries: List<AnswerTry>? = null,
     /** Judge / gap_choice: one entry per sentence. */
     val items: List<ItemAnswer>? = null,
+    /**
+     * sentence_making: continued on Jev's instant ✓ before Claude's check landed (core SentenceInstant) — what Claude said
+     * after: pending | agreed | overturned | unchecked (shared/lesson/attempt.ts `instant`).
+     */
+    val instant: String? = null,
 )
 
 @Serializable

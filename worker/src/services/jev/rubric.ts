@@ -89,7 +89,7 @@ export function targetWordQuestion(word: string): JevQuestion {
     type: 'choice',
     instructions: { ...SENTENCE_CONTEXT, question: `How does the learner's sentence use the target word 「${word}」?` },
     criteria: {
-      correct: `「${word}」 is in the sentence (a homophone or a 儿 the speech recogniser added or dropped counts as the word) and is used with the meaning, grammatical role and position a native speaker would give it in this sentence, for this task.`,
+      correct: `「${word}」 is in the sentence (in a spoken sentence, characters with the same syllables — even with another tone, as 住的 for 住得 or 里 for 离 — standing where the word belongs, or a 儿 the speech recogniser added or dropped, count as the word) and is used with the meaning, grammatical role and position a native speaker would give it in this sentence, for this task.`,
       misused: `「${word}」 is in the sentence, but with the wrong meaning, in the wrong grammatical role or position, in a collocation a native speaker would not use, or in a way that ignores what the task asks the word to do.`,
       missing: `「${word}」 is not in the sentence (not even as a homophone), or a different word stands where it should be.`,
     },

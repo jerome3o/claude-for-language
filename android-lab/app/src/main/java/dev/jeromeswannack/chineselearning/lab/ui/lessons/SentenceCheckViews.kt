@@ -65,6 +65,9 @@ object SentenceCheckTags {
     const val EXAMPLE_TOGGLE = "sentence-example-toggle"
     const val OPEN_COACH = "sentence-open-coach"
     const val OPEN_COACH_OFFLINE = "sentence-open-coach-offline"
+    const val INSTANT_OK = "sentence-instant-ok"
+    const val INSTANT_DETAILS = "sentence-instant-details"
+    const val SKIP_WAIT = "lesson-skip-wait"
 }
 
 /** 💬 Open in Coach — prominent (the way into "why?"): a full-width purple button with a one-line hint. */

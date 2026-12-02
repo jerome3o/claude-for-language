@@ -35,6 +35,7 @@ import dev.jeromeswannack.chineselearning.lab.core.AnswerCheckInput
 import dev.jeromeswannack.chineselearning.lab.core.InstantFeedback
 import dev.jeromeswannack.chineselearning.lab.core.InstantPills
 import dev.jeromeswannack.chineselearning.lab.core.ResultState
+import dev.jeromeswannack.chineselearning.lab.core.SentenceInstant
 import dev.jeromeswannack.chineselearning.lab.data.api.ClaudePills
 import dev.jeromeswannack.chineselearning.lab.data.api.InstantFeedbackBody
 import dev.jeromeswannack.chineselearning.lab.data.api.InstantFeedbackCache
@@ -95,7 +96,7 @@ fun InstantWhileChecking(
         if (checking) {
             if (!InstantFeedback.isQuiet(preview.result)) Box(Modifier.testTag("instant-while-checking")) {
                 InstantLineContent(InstantLineUi("done", preview), body.answer, onSayBetter = {}, onCoach = null, claudeChecking = true, canImprove = false)
-            }
+            } else softLineOf(body, preview.result)?.let { SoftLine(it) }
         } else {
             InstantPillRow(body, claude?.instant ?: preview.result, claude, where, previewReason)
         }
@@ -116,13 +117,23 @@ fun InstantWhileChecking(
             null
         }
         read?.let { r ->
-            if (checking) app.analytics.track("feedback.instant_shown", mapOf("surface" to body.surface, "outcome" to r.result.route, "flags" to r.result.flags.size, "quiet" to InstantFeedback.isQuiet(r.result), "cached" to r.cached, "ms" to r.ms, "where" to where))
+            val soft = softLineOf(body, r.result) != null
+            if (checking) app.analytics.track(
+                "feedback.instant_shown",
+                mapOf(
+                    "surface" to body.surface, "outcome" to r.result.route, "flags" to r.result.flags.size, "quiet" to (InstantFeedback.isQuiet(r.result) && !soft),
+                    "cached" to r.cached, "ms" to r.ms, "where" to where, "better" to SentenceInstant.betterBand(r.result.signals.p_better), "soft" to soft,
+                ) + (r.result.signals.target?.let { mapOf("target" to it) } ?: emptyMap()),
+            )
         }
     }
     if (checking) {
         val r = read ?: return
-        // Nothing wrong found: nothing while Claude checks — its card is the word.
-        if (InstantFeedback.isQuiet(r.result)) return
+        // Nothing wrong found: nothing while Claude checks — its card is the word. sentence_making: the soft "might".
+        if (InstantFeedback.isQuiet(r.result)) {
+            softLineOf(body, r.result)?.let { SoftLine(it) }
+            return
+        }
         Box(Modifier.testTag("instant-while-checking")) {
             InstantLineContent(InstantLineUi("done", r), body.answer, onSayBetter = {}, onCoach = null, claudeChecking = true, canImprove = false)
         }
@@ -130,6 +141,23 @@ fun InstantWhileChecking(
     }
     val result = claude?.instant ?: read?.result ?: return
     InstantPillRow(body, result, claude, where, null)
+}
+
+/**
+ * sentence_making only: an otherwise quiet read's honest "might" while Claude checks (core SentenceInstant.softLine —
+ * docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first" → "The soft line"); never a verdict, never kept.
+ */
+private fun softLineOf(body: InstantFeedbackBody, result: InstantFeedback.Result): String? =
+    if (body.surface == "sentence_making") SentenceInstant.softLine(result, body.words.orEmpty().size) else null
+
+@Composable
+private fun SoftLine(text: String) {
+    Box(Modifier.testTag("instant-while-checking")) {
+        Text(
+            text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink,
+            modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50)).background(Lab.colors.faint).padding(horizontal = 12.dp, vertical = 8.dp).testTag("instant-chip-soft"),
+        )
+    }
 }
 
 /** The kept pill row (after Claude's check): tappable, each with Claude's word (core InstantPills.row). */

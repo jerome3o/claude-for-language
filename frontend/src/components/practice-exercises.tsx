@@ -37,9 +37,15 @@ import { StrokesView } from './handwriting/StrokesView';
 import { ListenPlayButton, type OnNext } from './lesson-exercises';
 import { checkMadeSentence, FeedbackUnavailable } from '../api/lessonPractice';
 import { SentenceCheckPanel } from './lessons/SentenceCheck';
-import type { ClaudePills } from '@shared/instant-feedback';
+import {
+  sentenceInstantOk, sentenceInstantVerdict, sentenceMakingScreen, SENTENCE_INSTANT_DETAILS, SENTENCE_INSTANT_OK_LABEL, SENTENCE_SKIP_WAIT,
+  type ClaudePills,
+} from '@shared/instant-feedback';
+import { useInstantFeedback } from './instantFeedback/InstantFeedbackLine';
+import type { InstantRequest } from '../api/instantFeedback';
+import { useLateVerdicts, type LateSentenceVerdict } from './lessons/LateVerdicts';
 import { sentenceCheckView, SENTENCE_EXAMPLE_TOGGLE, SENTENCE_SELF_CHECK, SENTENCE_SELF_CHECK_HANDWRITTEN } from '@shared/lesson/sentenceCheck';
-import { spokenCheckAnswer } from '@shared/cards/answer';
+import { restoredHint, spokenCheckAnswer, spokenWordUse } from '@shared/cards/answer';
 import { answerDiff, answerDiffSummary } from '@shared/cards/answer-diff';
 import { AnswerDiff } from './study/AnswerDiff';
 import { SpeakingAnswer } from './lessons/SpeakingAnswer';
@@ -61,7 +67,7 @@ type Speak = (text: string) => void;
 
 // ============ Small shared pieces ============
 
-function WordChips({ words, speak, marks }: { words: LessonWord[]; speak: Speak; marks?: boolean[] }) {
+function WordChips({ words, speak, marks, heard }: { words: LessonWord[]; speak: Speak; marks?: boolean[]; heard?: (string | null)[] }) {
   return (
     <div className="word-chips">
       {words.map((w, i) => (
@@ -74,6 +80,8 @@ function WordChips({ words, speak, marks }: { words: LessonWord[]; speak: Speak;
           <span className="word-chip-hanzi" lang="zh-CN">{marks ? (marks[i] ? '✓ ' : '✗ ') : ''}{w.hanzi}</span>
           {w.pinyin && <span className="word-chip-pinyin">{w.pinyin}</span>}
           {w.english && <span className="word-chip-english">{w.english}</span>}
+          {/* A spoken word found by sound (spokenWordUse): ✓, and what the recogniser wrote. */}
+          {heard?.[i] && <span className="word-chip-heard" lang="zh-CN" data-testid="word-chip-heard">{restoredHint({ heard: heard[i]! })}</span>}
         </button>
       ))}
     </div>
@@ -152,6 +160,12 @@ function HandwritingCompare({ hw, model, speak }: { hw: HandwritingAnswer | null
  * (SentenceCheck.tsx) — practice only, the first grade is the one that counts. The example sentence stays folded
  * under "Example sentence ▸" while Claude grades (it is ANOTHER answer, not his); offline / handwritten it is shown at
  * once with the self-check.
+ *
+ * Instant ✓ first (docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first"; shared/instant-feedback/sentenceMaking.ts):
+ * when Jev's read is clean on every question and says every target word is used correctly, "✓ Looks natural" + Continue
+ * show at once while Claude checks underneath ("Checking the details…"). Claude's card replaces it when it lands first;
+ * when he continues first, the check is handed to the lesson player (LateVerdicts.ts), which applies Claude's verdict
+ * late — an overturn sends the exercise to the retry round.
  */
 export function SentenceMakingExercise(props: {
   words: LessonWord[];
@@ -177,11 +191,38 @@ export function SentenceMakingExercise(props: {
     live.current = true; // (StrictMode re-runs effects: set it again after the dev-only cleanup)
     return () => { live.current = false; };
   }, []);
+  // The running check, handed to the player when he continues on the instant ✓ (its verdict is applied late).
+  const lateSink = useLateVerdicts();
+  const pending = useRef<{ promise: Promise<LateSentenceVerdict | null>; started: number } | null>(null);
+  const instantShown = useRef(false);
 
   const typed = input === 'type';
   const hanzi = words.map(w => w.hanzi);
+  const inputMode = source ?? 'typed';
+  // Jev's read of the sentence while Claude checks (the same request as the chips — one fetch, memoised).
+  const instantRequest: InstantRequest | null = typed && phase === 'result' && claude === 'checking' && text.trim()
+    ? { surface: 'sentence_making', answer: text.trim(), input: inputMode, words: hanzi, ...(task ? { task } : {}) }
+    : null;
+  const instant = useInstantFeedback(instantRequest);
+  const instantOk = instant.status === 'done' && sentenceInstantOk(instant.response.result, hanzi.length);
+  const screen = sentenceMakingScreen(claude, instantOk);
+  useEffect(() => {
+    if (screen !== 'instant_ok' || instantShown.current) return;
+    instantShown.current = true;
+    studyFeel(lessonFeel('checked_right').feel);
+    track('lesson.sentence_instant_shown', { input: inputMode, ms: pending.current ? Date.now() - pending.current.started : 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen]);
   const canCheck = typed ? text.trim().length > 0 : hasStrokes(hw);
-  const marks = typed && phase === 'result' ? words.map(w => sentenceUsesWord(text, w.hanzi)) : undefined;
+  // The word chips: as written — or, SPOKEN, by sound (住的里 for 住得 + 离: ✓ with "heard as 住的"; spokenWordUse).
+  const spokenAnswer = source === 'spoken' || source === 'edited';
+  const wordUses = typed && phase === 'result'
+    ? words.map(w => (sentenceUsesWord(text, w.hanzi) || !spokenAnswer ? { used: sentenceUsesWord(text, w.hanzi), heard: null } : spokenWordUse(text, w.hanzi)))
+    : undefined;
+  const marks = wordUses?.map(u => u.used);
+  // Online, while Claude checks, the self-check waits behind "Don't wait" (Claude's verdict is seconds away; the
+  // instant ✓ / the chips are what to look at). Offline, handwritten or a failed check: the self-check as before.
+  const [selfCheck, setSelfCheck] = useState(false);
 
   function check(given?: DictatedAnswer) {
     setPhase('result');
@@ -201,7 +242,12 @@ export function SentenceMakingExercise(props: {
     const started = Date.now();
     // `input` always goes with it (spoken / edited / typed): the server reads a spoken sentence as one utterance.
     const mode = given?.source ?? source ?? 'typed';
-    checkMadeSentence(hanzi, task, sentence, mode).then(
+    const checked = checkMadeSentence(hanzi, task, sentence, mode);
+    pending.current = {
+      started,
+      promise: checked.then((r) => ({ right: sentenceCheckView(r.feedback, hanzi).right, feedback: r.feedback }), () => null),
+    };
+    checked.then(
       (r) => {
         if (!live.current) return;
         setFeedback(r.feedback);
@@ -209,14 +255,24 @@ export function SentenceMakingExercise(props: {
         setClaude('done');
         const v = sentenceCheckView(r.feedback, hanzi);
         track('lesson.sentence_verdict', { verdict: v.grade, downgraded: v.downgraded, upgraded: v.upgraded, vetoed: (r.claude?.pills.vetoed.length ?? 0) > 0, ms: Date.now() - started, cached: r.cached, input: mode });
+        // Claude's card replaces the instant ✓ he was still looking at: did it agree?
+        if (instantShown.current) track('lesson.sentence_instant_verdict', { claude: sentenceInstantVerdict(v.right), when: 'on_screen', ms: Date.now() - started, input: mode });
       },
       (e) => {
         if (!live.current) return;
         setClaude('unavailable');
         setExampleOpen(true);
         track('lesson.sentence_verdict', { verdict: e instanceof FeedbackUnavailable && e.offline ? 'offline' : 'error', downgraded: false, ms: Date.now() - started, cached: false, input: mode });
+        if (instantShown.current) track('lesson.sentence_instant_verdict', { claude: 'unchecked', when: 'on_screen', ms: Date.now() - started, input: mode });
       },
     );
+  }
+
+  /** Continue on the instant ✓: right for now; the player gets the running check and applies Claude's verdict late. */
+  function continueOnInstant() {
+    const p = pending.current;
+    if (p && lateSink) lateSink.handOff({ promise: p.promise, started: p.started, input: inputMode });
+    onNext(true, { ...answer(), self_assessed: false, instant: p && lateSink ? 'pending' : 'unchecked' });
   }
 
   const answer = (): ExerciseAnswer => ({
@@ -233,7 +289,7 @@ export function SentenceMakingExercise(props: {
     <div className="exercise">
       <div className="phase-label">Make a sentence {typed ? '⌨️' : '✍️'}</div>
       <div className="translate-prompt">{task || 'Write your own sentence using these words.'}</div>
-      <WordChips words={words} speak={speak} marks={marks} />
+      <WordChips words={words} speak={speak} marks={marks} heard={wordUses?.map(u => u.heard)} />
 
       {phase !== 'result' ? (
         typed ? (
@@ -292,6 +348,25 @@ export function SentenceMakingExercise(props: {
                 <button className="practice-btn primary" onClick={() => onNext(claudeRight === true, answer())} data-testid="lesson-continue">Continue</button>
               </TakeLockActions>
             </>
+          ) : screen === 'instant_ok' ? (
+            <>
+              {/* Jev's instant ✓ (clean on every question, every target word used right): Continue now, Claude underneath. */}
+              <div className="sentence-instant-ok" role="status" aria-live="polite" data-testid="sentence-instant-ok">
+                <p className="sentence-instant-ok-head">
+                  <span className="sentence-verdict-icon" aria-hidden="true">✓</span> {SENTENCE_INSTANT_OK_LABEL}
+                </p>
+                <p className="sentence-instant-details" data-testid="sentence-instant-details">
+                  <span className="answer-check-dot" aria-hidden="true" /> {SENTENCE_INSTANT_DETAILS}
+                </p>
+              </div>
+              <TakeLockActions>
+                <button className="practice-btn primary" onClick={continueOnInstant} data-testid="lesson-continue">Continue</button>
+              </TakeLockActions>
+            </>
+          ) : claude === 'checking' && !selfCheck && navigator.onLine !== false ? (
+            <button type="button" className="sentence-skip-wait" onClick={() => setSelfCheck(true)} data-testid="lesson-skip-wait">
+              {SENTENCE_SKIP_WAIT}
+            </button>
           ) : (
             <>
               <p className="result-explanation">{typed ? SENTENCE_SELF_CHECK : SENTENCE_SELF_CHECK_HANDWRITTEN}</p>
@@ -302,17 +377,14 @@ export function SentenceMakingExercise(props: {
             </>
           )}
 
-          {(claude === 'checking' || claude === 'unavailable') && (
+          {((claude === 'checking' && screen !== 'instant_ok') || claude === 'unavailable') && (
             <div className="lesson-claude-slot" data-testid="lesson-claude-slot">
               {claude === 'checking' && (
                 <div className="answer-check checking" role="status" aria-live="polite" data-testid="answer-check-checking">
                   <span className="answer-check-dot" aria-hidden="true" /> {CLAUDE_CHECKING_LINE}
                 </div>
               )}
-              <InstantWhileChecking
-                request={typed && text.trim() ? { surface: 'sentence_making', answer: text.trim(), input: source ?? 'typed', words: hanzi, ...(task ? { task } : {}) } : null}
-                checking={claude === 'checking'}
-              />
+              <InstantWhileChecking request={instantRequest} checking={claude === 'checking'} />
               {claude === 'unavailable' && <p className="result-explanation">Claude can’t check it right now — compare with the example.</p>}
             </div>
           )}

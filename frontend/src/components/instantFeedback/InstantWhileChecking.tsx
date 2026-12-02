@@ -12,11 +12,13 @@
  * in ui/study/InstantFeedbackViews.kt.
  */
 import {
-  isQuietInstant, pillRow,
+  instantBetterBand, isQuietInstant, pillRow, sentenceSoftLine,
   type ClaudePills, type InstantResult, type PillView,
 } from '@shared/instant-feedback';
 import type { InstantRequest } from '../../api/instantFeedback';
 import { InstantFeedbackLine, PillReasonLine, useInstantFeedback, usePillReason } from './InstantFeedbackLine';
+import { useEffect, useRef } from 'react';
+import { track } from '../../services/analytics';
 import './InstantFeedbackLine.css';
 
 export { instantSurfaceForExercise } from '@shared/instant-feedback';
@@ -35,11 +37,42 @@ export function InstantWhileChecking({ request, checking, done = false, claude, 
   // After Claude's check: the read it was told about (none to fetch); else the one this device asks for.
   const wanted = checking || (done && !claude?.instant);
   const state = useInstantFeedback(wanted ? request : null, wanted && online);
+  // A quiet read while Claude checks renders no InstantFeedbackLine (which records the others): record it here, so the
+  // dashboard sees every read's route and where P(better) fell (`feedback.instant_shown`, enums only).
+  const quietShown = useRef<string | null>(null);
+  const quietRead = checking && request && state.status === 'done' && isQuietInstant(state.response.result) ? state.response : null;
+  useEffect(() => {
+    if (!quietRead || !request || quietShown.current === request.answer) return;
+    quietShown.current = request.answer;
+    const r = quietRead.result;
+    const soft = request.surface === 'sentence_making' && !!sentenceSoftLine(r, request.words?.length ?? 0);
+    track('feedback.instant_shown', {
+      surface: request.surface, outcome: r.route, flags: r.flags.length, quiet: !soft, cached: quietRead.cached, ms: Math.round(quietRead.ms), where,
+      better: instantBetterBand(r.signals.p_better), ...(r.signals.target ? { target: r.signals.target } : {}), soft,
+    });
+  }, [quietRead, request, where]);
   if (!request) return null;
   if (checking) {
     // A read with nothing wrong shows nothing while Claude checks: Claude's card is the word (docs/INSTANT_FEEDBACK.md
     // "Quiet when clear"); "Claude is checking…" above is the only thing on screen meanwhile.
-    if (state.status !== 'done' || isQuietInstant(state.response.result)) return null;
+    if (state.status !== 'done') return null;
+    if (isQuietInstant(state.response.result)) {
+      // sentence_making only: an unsure read that is otherwise quiet says its honest "might" (sentenceSoftLine —
+      // docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first" → "The soft line"); never a verdict, never kept.
+      const soft = request.surface === 'sentence_making' ? sentenceSoftLine(state.response.result, request.words?.length ?? 0) : null;
+      if (!soft) return null;
+      return (
+        <div className="instant-while-checking" data-testid={testId ?? 'instant-while-checking'}>
+          <div className="instant-line" data-testid="instant-feedback" data-route={state.response.result.route} data-soft="true">
+            <div className="instant-row">
+              <span className="instant-chips">
+                <span className="instant-chip instant-chip--neutral" data-testid="instant-chip-soft">{soft}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="instant-while-checking" data-testid={testId ?? 'instant-while-checking'}>
         <InstantFeedbackLine surface={request.surface} state={state} sentence={request.answer} claudeChecking where={where} />

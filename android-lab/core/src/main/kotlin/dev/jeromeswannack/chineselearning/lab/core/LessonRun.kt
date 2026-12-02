@@ -211,4 +211,41 @@ object LessonRun {
      * picture) come back on their answer side with what he gave; everything else comes back fresh.
      */
     fun undoKeepsAnswer(type: String, selfAssessed: Boolean?): Boolean = type in UNDO_KEEPS_ANSWER && selfAssessed == true
+
+    // ============ A verdict that lands LATE ============
+    //
+    // Port of the late-verdict rules (shared/study/lessonRun.ts; docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓
+    // first"): a "Make a sentence" continued on Jev's instant ✓ counts right at once; Claude's verdict, when it lands,
+    // agrees (nothing changes) or overturns it — the points go back (main pass) and the exercise joins the retry round,
+    // unless the run is already through (then the row is missed first time: the revision brings it back).
+
+    /** Port of LATE_VERDICT_WAIT_MS: how long the end waits for a late verdict before recording the completion. */
+    const val LATE_VERDICT_WAIT_MS = 20_000L
+
+    /** Port of LessonRunTally. */
+    data class Tally(val state: State, val correct: Int, val total: Int)
+
+    /** Port of LateVerdict: [phase] = "main" | "retry"; [right] = Claude's verdict. */
+    data class Late(val key: String, val phase: String, val points: Int, val right: Boolean)
+
+    /** Port of applyLateVerdict(). */
+    fun applyLateVerdict(run: Tally, steps: List<Step>, late: Late): Tally {
+        if (late.right) return run
+        val correct = if (late.phase == "main") Math.max(0, run.correct - Math.max(0, late.points)) else run.correct
+        val st = run.state
+        val known = steps.any { it.key == late.key && it.scored }
+        if (!known || current(st, steps) == null) return Tally(st, correct, run.total)
+        val owed = if (late.key in st.owed) st.owed else st.owed + late.key
+        val fixed = if (late.phase == "retry") Math.max(0, st.fixed - 1) else st.fixed
+        return Tally(State(st.pos, owed, fixed, st.retried), correct, run.total)
+    }
+
+    /** Port of lateVerdictFrames(): ↺'s frames pushed after the answer's row ([row]) get the same change. */
+    fun lateVerdictFrames(frames: List<UndoFrame>, row: Int, steps: List<Step>, late: Late): List<UndoFrame> = frames.map { f ->
+        if (late.right || f.attempts <= row) f
+        else {
+            val t = applyLateVerdict(Tally(f.state, f.correct, f.total), steps, late)
+            f.copy(state = t.state, correct = t.correct, total = t.total)
+        }
+    }
 }
