@@ -64,6 +64,12 @@ class ConversationListener(
         var speech = ConversationSpeech.State(speaker = lastSpeaker)
         val queue = ArrayList<ByteString>()
         var rotate: Job? = null
+        /** Where this segment's audio starts in everything fed since [start] (ms; -1 = nothing yet). */
+        var baseMs = -1L
+
+        /** Token times count from the segment's own audio: place them in the whole stream ("🎙 Keep the audio"). */
+        fun place(u: ConversationSpeech.Utterance): ConversationSpeech.Utterance =
+            if (baseMs < 0 || u.startMs < 0) u.copy(startMs = -1, endMs = -1) else u.copy(startMs = baseMs + u.startMs, endMs = baseMs + u.endMs)
     }
 
     private val lock = Any()
@@ -73,6 +79,8 @@ class ConversationListener(
     private var failures = 0
     private var retry: Job? = null
     private var lastSpeaker: String? = null
+    /** Samples fed since this listener was made (the kept recording counts the same samples). */
+    private var fedSamples = 0L
     var state: String = "idle"
         private set
 
@@ -124,8 +132,11 @@ class ConversationListener(
         }
         val chunk = bytes.toByteString()
         synchronized(lock) {
+            val at = fedSamples
+            fedSamples += count
             val seg = current ?: return
             if (seg.dead || seg.ending) return
+            if (seg.baseMs < 0) seg.baseMs = at * 1000 / sampleRate
             if (seg.open) seg.socket?.send(chunk)
             else if (seg.queue.sumOf { it.size } < sampleRate * 2 * 10) seg.queue.add(chunk)
         }
@@ -180,7 +191,7 @@ class ConversationListener(
                 val (utterances, partial) = synchronized(lock) {
                     val (s, u) = ConversationSpeech.fold(seg.speech, text, fixedSpeaker)
                     seg.speech = s
-                    u to (s.partial to s.partialSpeaker)
+                    u.map(seg::place) to (s.partial to s.partialSpeaker)
                 }
                 emit(utterances)
                 if (synchronized(lock) { current === seg }) onPartial(partial.first, partial.second)
@@ -232,7 +243,7 @@ class ConversationListener(
             seg.rotate?.cancel()
             val (s, u) = ConversationSpeech.flush(seg.speech)
             seg.speech = s
-            flushed = u
+            flushed = u.map(seg::place)
         }
         emit(flushed)
         seg.socket?.cancel()

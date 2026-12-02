@@ -68,6 +68,10 @@ class ConversationParityTest {
             c["DING_TONES"]!!.jsonArray.map { val o = it.jsonObject; ConversationSessions.Tone(o["freq"]!!.jsonPrimitive.double, o["at"]!!.jsonPrimitive.int, o["ms"]!!.jsonPrimitive.int, o["gain"]!!.jsonPrimitive.double) },
             ConversationSessions.DING_TONES,
         )
+        assertEquals(c["KEEP_AUDIO_KEY"]!!.jsonPrimitive.content, ConversationSessions.KEEP_AUDIO_KEY)
+        assertEquals(c["KEEP_AUDIO_NOTE"]!!.jsonPrimitive.content, ConversationSessions.KEEP_AUDIO_NOTE)
+        assertEquals(c["CONSENT_NOTE"]!!.jsonPrimitive.content, ConversationSessions.CONSENT_NOTE)
+        assertEquals(c["MAX_CONVERSATION_AUDIO_BYTES"]!!.jsonPrimitive.long, ConversationSessions.MAX_CONVERSATION_AUDIO_BYTES)
     }
 
     @Test fun speech() {

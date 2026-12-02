@@ -202,6 +202,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'homework_email_log', sql: `DELETE FROM homework_email_log WHERE student_id = ?1` },
   { label: 'up_next', sql: `DELETE FROM up_next WHERE user_id = ?1 OR note_id IN ${NOTES}` },
   // 💬 Conversation helper (migration 0164): the sessions and the words they popped.
+  { label: 'conversation_note_links', sql: `DELETE FROM conversation_note_links WHERE user_id = ?1 OR session_id IN (SELECT id FROM conversation_sessions WHERE user_id = ?1)` },
   { label: 'conversation_words', sql: `DELETE FROM conversation_words WHERE user_id = ?1 OR session_id IN (SELECT id FROM conversation_sessions WHERE user_id = ?1)` },
   { label: 'conversation_sessions', sql: `DELETE FROM conversation_sessions WHERE user_id = ?1` },
   { label: 'revisit_events', sql: `DELETE FROM revisit_events WHERE user_id = ?1` },
@@ -372,6 +373,7 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT r2_key AS k FROM lesson_note_files WHERE lesson_note_id IN (SELECT id FROM lesson_notes WHERE user_id = ?1)`,
     `SELECT audio_key AS k FROM audio_lessons WHERE user_id = ?1`,
     `SELECT audio_key AS k FROM user_audio WHERE user_id = ?1`,
+    `SELECT audio_key AS k FROM conversation_sessions WHERE user_id = ?1`,
     `SELECT image_url AS k FROM roleplay_messages WHERE session_id IN (SELECT id FROM roleplay_sessions WHERE user_id = ?1)`,
     `SELECT audio_url AS k FROM homework_recordings WHERE homework_id IN ${HOMEWORK}`,
     `SELECT audio_feedback_url AS k FROM homework_feedback WHERE tutor_id = ?1 OR homework_id IN ${HOMEWORK}`,

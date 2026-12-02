@@ -16,6 +16,7 @@
  */
 import { characterRank, type FrequencyIndex } from '@shared/decks/frequency';
 import { segmentTexts, type SegmentDictionary } from '@shared/chinese/segment';
+import { preferSourceMatches } from '@shared/conversation';
 import { normalizeRealVoiceQuery, orderRealVoiceMatches, type RealVoiceKind, type RealVoiceMatch, type RealVoicePlayable, type RealVoiceSearchResult } from '@shared/real-voices';
 import { codePointIndexOf, matchTimes, parseCharTimes } from './build';
 import { accessSql, addedAtSql } from './store';
@@ -121,7 +122,7 @@ export async function searchRealVoices(
   db: D1Database,
   userId: string,
   rawQuery: string,
-  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null; preferGroups?: string[] },
+  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null; preferGroups?: string[]; prefer?: ReadonlySet<string> },
 ): Promise<RealVoiceSearchResult> {
   const q = normalizeRealVoiceQuery(rawQuery);
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(opts.limit ?? DEFAULT_LIMIT)));
@@ -146,7 +147,10 @@ export async function searchRealVoices(
     }
     if (len > 1) await phraseHits(db, userId, q, len, opts.freq, g, preferred, seen, candidates);
   }
-  return { q, matches: orderRealVoiceMatches(candidates, limit), total: candidates.length, sources: new Set(candidates.map((c) => c.src)).size };
+  const ordered = orderRealVoiceMatches(candidates, limit);
+  // The hook for sources the learner's own cards came from (💬 a conversation his card was made in): first.
+  const matches = opts.prefer?.size ? preferSourceMatches(candidates, ordered, opts.prefer, limit) : ordered;
+  return { q, matches, total: candidates.length, sources: new Set(candidates.map((c) => c.src)).size };
 }
 
 /** Matches of a phrase / a word inside a longer word (rarest character + LIKE). */

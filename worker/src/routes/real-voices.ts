@@ -17,6 +17,7 @@ import { clipResponse, ClipError } from '../services/real-voices/clip';
 import { sourceForUser, sourceSegments } from '../services/real-voices/store';
 import { backfillTargets, enqueueRealVoicesIndex, indexStats, runRealVoicesIndex } from '../services/real-voices/job';
 import { realVoicesEnabled, setRealVoices } from '../services/real-voices/setting';
+import { preferredConversationSources } from '../services/conversation-kept-audio';
 
 const routes = new Hono<{ Bindings: Env }>();
 routes.use('/admin/real-voices/*', adminMiddleware);
@@ -26,9 +27,11 @@ routes.get('/real-voices', async (c) => {
   const q = c.req.query('q') ?? '';
   const limit = Number(c.req.query('limit')) || undefined;
   const started = Date.now();
-  // ?note_id=: the card asking — the lesson it was made in is heard first (docs/REAL_VOICES.md "Lessons").
+  // ?note_id=: the card asking — the lesson it was made in is heard first (docs/REAL_VOICES.md "Lessons");
+  // a 💬 conversation the learner's card for this word came from, too.
   const preferGroups = await lessonGroupsForNote(c.env.DB, user.id, c.req.query('note_id'));
-  const result = await searchRealVoices(c.env.DB, user.id, q, { limit, dict: segmentDictionary(), freq: frequencyIndex(), preferGroups });
+  const prefer = await preferredConversationSources(c.env.DB, user.id, q);
+  const result = await searchRealVoices(c.env.DB, user.id, q, { limit, dict: segmentDictionary(), freq: frequencyIndex(), preferGroups, prefer });
   const available = result.matches.length ? result.sources : await countMySources(c.env.DB, user.id);
   return c.json({ ...result, available_sources: available, enabled: realVoicesEnabled(user), ms: Date.now() - started });
 });

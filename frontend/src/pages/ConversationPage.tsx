@@ -7,10 +7,11 @@
  */
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CONSENT_NOTE, popupReasonLabel, popupSummaryLine } from '@shared/conversation';
+import { CONSENT_NOTE, KEEP_AUDIO_NOTE, popupReasonLabel, popupSummaryLine } from '@shared/conversation';
 import { useConversationHelper } from '../hooks/useConversationHelper';
 import { ConversationWordList } from '../components/conversation/ConversationWordList';
-import { loadDing, loadKeepTranscript, saveDing, saveKeepTranscript } from '../services/conversation/sessions';
+import { ConversationFlashcards } from '../components/conversation/ConversationFlashcards';
+import { loadDing, loadKeepAudio, loadKeepTranscript, saveDing, saveKeepAudio, saveKeepTranscript } from '../services/conversation/sessions';
 import { track } from '../services/analytics';
 import '../components/conversation/conversation.css';
 
@@ -31,6 +32,7 @@ export function ConversationPage() {
   const navigate = useNavigate();
   const [ding, setDing] = useState(loadDing);
   const [keep, setKeep] = useState(loadKeepTranscript);
+  const [keepAudio, setKeepAudio] = useState(loadKeepAudio);
   const [calibrate, setCalibrate] = useState(true);
 
   useEffect(() => {
@@ -48,15 +50,27 @@ export function ConversationPage() {
           Talking Chinese with someone? Put the phone on the table. When they say a word you don’t know, it pops up — 汉字, pinyin and meaning — with a soft ding. Ask
           what something means a couple of times and it shows you that word too.
         </p>
-        <p className="ch-consent" role="note">🎙 {CONSENT_NOTE}</p>
+        <p className={`ch-consent ${keepAudio ? 'strong' : ''}`} role="note" data-testid="conversation-consent">
+          🎙 {keepAudio ? KEEP_AUDIO_NOTE : CONSENT_NOTE}
+        </p>
         <div className="ch-switches">
           <Switch label="Learn my voice first" desc="Say one sentence so the app knows which voice is yours" on={calibrate} onChange={setCalibrate} testId="conversation-calibrate" />
           <Switch label="🔔 Ding" desc="A quiet tone when a word pops up" on={ding} onChange={(v) => { setDing(v); saveDing(v); }} testId="conversation-ding" />
-          <Switch label="Keep the transcript" desc="Off: only the words are saved, never what was said" on={keep} onChange={(v) => { setKeep(v); saveKeepTranscript(v); }} testId="conversation-keep" />
+          <Switch label="Keep the transcript" desc="Off: only the words are saved, never what was said" on={keep || keepAudio} onChange={(v) => { setKeep(v); saveKeepTranscript(v); }} testId="conversation-keep" />
+          <Switch
+            label="🎙 Keep the audio"
+            desc="Record the conversation privately in your account, so the cards you make from it play the moment you heard each word"
+            on={keepAudio}
+            onChange={(v) => {
+              setKeepAudio(v);
+              saveKeepAudio(v);
+            }}
+            testId="conversation-keep-audio"
+          />
         </div>
         {h.error && <p className="ch-error" role="alert">{h.error}</p>}
         <div className="ch-actions">
-          <button type="button" className="btn btn-primary ch-go" disabled={h.phase === 'preparing'} onClick={() => void h.start({ calibrate, ding, keepTranscript: keep })} data-testid="conversation-go">
+          <button type="button" className="btn btn-primary ch-go" disabled={h.phase === 'preparing'} onClick={() => void h.start({ calibrate, ding, keepTranscript: keep, keepAudio })} data-testid="conversation-go">
             {h.phase === 'preparing' ? 'Starting…' : '▶ Start listening'}
           </button>
           <Link to="/conversation/history" className="ch-history-link" data-testid="conversation-history-link">Past conversations →</Link>
@@ -73,6 +87,8 @@ export function ConversationPage() {
           <h1>After the conversation</h1>
         </header>
         <p className="ch-summary">{popupSummaryLine(h.words)}{h.session?.minutes ? ` · ${h.session.minutes} min` : ''}</p>
+        {h.session?.transcript && keepAudio && <p className="ch-kept" data-testid="conversation-kept-audio">🎙 The recording is kept privately in your account.</p>}
+        {h.session && <ConversationFlashcards words={h.words} target={{ session_id: h.session.id }} where="table" />}
         <ConversationWordList words={h.words} where="table" onRemove={h.removeWord} />
         <div className="ch-after-links">
           <Link to="/conversation/history">Past conversations</Link>
@@ -90,6 +106,7 @@ export function ConversationPage() {
     <div className="ch-live" data-testid="conversation-live" data-stream={h.stream}>
       <div className="ch-live-top">
         <span className={`ch-rec ${paused || unavailable ? 'off' : ''}`} aria-hidden />
+        {h.recording && <span className="ch-rec-label" data-testid="conversation-recording">REC</span>}
         <span className="ch-status" data-testid="conversation-status">{status}</span>
         <span className="ch-count" aria-label={`${h.words.length} words so far`}>{h.words.length > 0 ? `${h.words.length} word${h.words.length === 1 ? '' : 's'}` : ''}</span>
       </div>

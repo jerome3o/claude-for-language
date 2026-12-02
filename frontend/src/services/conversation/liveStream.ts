@@ -72,6 +72,20 @@ interface Segment {
   dead: boolean;
   rotateTimer: ReturnType<typeof setTimeout> | null;
   endTimer: ReturnType<typeof setTimeout> | null;
+  /** When this segment's recorder started (epoch ms): its token times count from here. */
+  startedAt: number;
+}
+
+/**
+ * Token times count from the segment's start; the stream hands utterances on with wall-clock times
+ * (epoch ms, -1 unknown), so a kept recording that runs across segments can place every line.
+ */
+export function wallClock(u: ConversationUtterance, startedAt: number): ConversationUtterance {
+  return {
+    ...u,
+    start_ms: u.start_ms >= 0 ? startedAt + u.start_ms : -1,
+    end_ms: u.end_ms >= 0 ? startedAt + u.end_ms : -1,
+  };
 }
 
 /** The first frame: the shared config plus diarization + language identification for the table. */
@@ -162,7 +176,7 @@ export class ConversationStream {
       this.unavailable(session ? 'no_provider' : 'no_key');
       return;
     }
-    const seg: Segment = { socket: null, recorder: null, speech: { ...EMPTY_SPEECH, speaker: this.lastSpeaker }, queue: [], ending: false, dead: false, rotateTimer: null, endTimer: null };
+    const seg: Segment = { socket: null, recorder: null, speech: { ...EMPTY_SPEECH, speaker: this.lastSpeaker }, queue: [], ending: false, dead: false, rotateTimer: null, endTimer: null, startedAt: this.opts.now?.() ?? Date.now() };
     this.seg = seg;
     this.live.add(seg);
     const s = session as SonioxSession;
@@ -188,7 +202,7 @@ export class ConversationStream {
       if (typeof ev.data !== 'string') return;
       const r = foldConversationSpeech(seg.speech, ev.data, this.opts.fixedSpeaker ?? null);
       seg.speech = r.state;
-      this.emit(r.utterances);
+      this.emit(r.utterances.map((u) => wallClock(u, seg.startedAt)));
       if (seg === this.seg) this.opts.onPartial?.(r.state.partial, r.state.partial_speaker);
       try {
         const msg = JSON.parse(ev.data) as { error_code?: unknown; error_message?: unknown; finished?: unknown };
@@ -208,6 +222,7 @@ export class ConversationStream {
         else seg.queue.push(ev.data);
       };
       recorder.start(CHUNK_MS);
+      seg.startedAt = this.opts.now?.() ?? Date.now();
       seg.recorder = recorder;
     } catch {
       this.segmentFailed(seg, 'recorder');
@@ -256,7 +271,7 @@ export class ConversationStream {
     this.stopRecorder(seg);
     const r = flushConversationSpeech(seg.speech);
     seg.speech = r.state;
-    this.emit(r.utterances);
+    this.emit(r.utterances.map((u) => wallClock(u, seg.startedAt)));
     const s = seg.socket;
     seg.socket = null;
     if (s) {

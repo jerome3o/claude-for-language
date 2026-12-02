@@ -47,6 +47,7 @@ export function MakeFlashcardsSheet({
   fromLabel,
   initiallyChecked,
   onAddedCount,
+  onCreated,
   deckSource = 'chats',
 }: {
   conversationId: string;
@@ -64,6 +65,11 @@ export function MakeFlashcardsSheet({
   initiallyChecked?: (card: ProposedChatCard) => boolean;
   /** Replaces the chat's `chat.make_flashcards` event. */
   onAddedCount?: (count: number) => void;
+  /**
+   * The notes just made, with the proposals they came from (`source_message_id`): 💬 a conversation's
+   * "Make flashcards" links them back to its words (POST /api/conversation-sessions/links).
+   */
+  onCreated?: (created: Array<{ id: string; hanzi: string }>, drafts: CardDraft[]) => void;
   /** The text of a source message (for the "from …" line under a card). */
   sourceText: (messageId: string) => string | null;
   onClose: () => void;
@@ -124,6 +130,7 @@ export function MakeFlashcardsSheet({
       invalidateKnownHanzi();
       void queryClient.invalidateQueries({ queryKey: ['decks'] });
       const created = res.created?.length ?? 0;
+      if (created && onCreated) onCreated(res.created, drafts);
       if (onAddedCount) onAddedCount(created);
       else track('chat.make_flashcards', { count: created, focus: scope.kind });
       if (!res.failed || res.failed.length === 0) {

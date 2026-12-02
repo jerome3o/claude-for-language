@@ -168,7 +168,7 @@ m4b / mp4, aac, wav, ogg / opus, webm, flac; ≤ 500 MB), give it a title and an
   owner-only media route, delete); E2E `e2e/tests/my-audio.spec.ts` (a generated WAV uploaded from the page, transcribed
   by the stand-in, found by search for its owner only, opened); Lab `MyAudioScreenshotTest`.
 
-## Lessons (recorded video calls, migration 0165)
+## Lessons (recorded video calls, migration 0166)
 
 Every recorded lesson is a source too: each **call piece** (one person's own microphone, ≤ 5 minutes — see
 docs/VIDEO_CALLS.md) is indexed when its transcript is written (`processPiece` → `enqueueRealVoicesIndex(env,
@@ -192,7 +192,7 @@ name. The transcript stores epoch ms on the server clock; a moment in the piece 
 - **The lesson a card was made in comes first.** `notes.source_call_id` records it: the call review's **Make
   flashcards** (`POST /api/calls/:id/flashcards`) and the homework agent working on a recorded lesson
   (`job.source_call_id`, `add_cards`) set it through `content.setNotesSourceCall`; a student's copy keeps it
-  (`insertNoteCopy`); migration 0165 back-fills it from session-notes jobs' decks and their shared copies.
+  (`insertNoteCopy`); migration 0166 back-fills it from session-notes jobs' decks and their shared copies.
   The apps send the card's note with the search (`GET /api/real-voices?q=&note_id=`): every call of that LESSON
   (`lessonGroupsForNote` — calls within the lesson gap are one lesson) is read first by its own query, so a
   common word's newer sources never crowd it out, and those matches carry `preferred` (+ `own_voice` for the
@@ -221,10 +221,14 @@ its audio is played**. Nothing in the search, the apps or the clip route knows t
 5. **Ranked first on cards made from it** (optional): set `group_id` on the source (the event it belongs to — a
    call, a conversation) and record that event on the notes made from it; `lessonGroupsForNote`
    (`services/real-voices/search.ts`) turns a note into the groups to prefer — extend it for another column
-   (e.g. a conversation id) and the search, ordering and "🎓" badge follow. For a 💬 conversation source the
-   badge text comes from the source's title / label ("💬 From your conversation · 3 Oct" = title + label).
+   (e.g. a conversation id) and the search, ordering and "🎓" badge follow. (The 💬 conversation source uses
+   the search's other hook, `prefer` — a set of source refs, applied after the ordering.)
 6. **A label** in `REAL_VOICE_KIND_LABELS` (`shared/real-voices`; Lab `RealVoices.KIND_LABELS` — parity-tested). An
    unknown kind still works (its label is its name; "Open ›" goes to the generic source page).
+
+Kinds today: `podcast`, `video`, `upload` (🎧 My audio), `call` (🎓 recorded lessons, above) and `conversation` (💬 a conversation kept with
+"🎙 Keep the audio", docs/CONVERSATION_HELPER.md "Kept audio and flashcards" — its clips come first on the cards
+made from it: the search's `prefer` hook).
 
 ## Not yet
 - The explorer's Word view doesn't send a note yet (no "🎓 first" there — only on study cards).
