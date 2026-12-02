@@ -1,7 +1,8 @@
 /**
  * Jev in the Coach (shared/coach/quick.ts + shared/instant-feedback/issues.ts; docs/CHAT.md "Instant read on ✏️ Check" +
  * "⚡ Quick check (beta)"): the issue pills (thresholds, order, the meaning pill, the rubric fallback), Full mode's line
- * while Claude checks, Quick check's main pill, the chain (hints on demand, the answer, the finish) and the request.
+ * while Claude checks, Quick check's main pill, the chain (hints on demand with the literal reading, the answer, the
+ * finish), the request, and what he said in English (the translation line, the literal reading).
  * Writes coach-quick.json; core CoachQuickParityTest asserts InstantIssues.kt + CoachQuick.kt match exactly.
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -17,7 +18,8 @@ import {
   COACH_CLAUDE_CHECKING, COACH_LOOKS_NATURAL, COACH_MODE_LABEL, COACH_QUICK_CHECK_LABEL, COACH_QUICK_TITLE, COACH_QUICK_TOGGLE_A11Y, COACH_MODE_NOTE, COACH_MODE_NOTE_MS, QUICK_EXPLAIN_ANYWAY_LABEL,
   QUICK_EXPLAIN_LABEL, QUICK_FAILED, QUICK_GO_FURTHER_LABEL, QUICK_HELP_FAILED, QUICK_HELP_OFFLINE, QUICK_HINT_LEVEL_NAME, QUICK_MEANING_PLACEHOLDER,
   QUICK_NEXT_SENTENCE_LABEL, QUICK_OFFLINE, QUICK_PLACEHOLDER, QUICK_TRY_AGAIN_LABEL, QUICK_NATURAL, QUICK_NOT_YET,
-  type QuickChain,
+  QUICK_LITERAL_LEAD, QUICK_LITERAL_SKIP_PILLS, quickLiteralLine, quickLiteralReading, quickTranslationLine,
+  type QuickChain, type QuickHelp, type QuickLiteral,
 } from '../../../shared/coach/quick';
 
 const OUT = process.argv[2];
@@ -72,7 +74,7 @@ const r = (s: Partial<InstantSignals>): InstantResult => instantRoute({ meaning:
 const CLEAN = r({});
 const OFF = r({ natural: 2, p_better: 0.85 });
 const MINOR = r({ understandable: 3, errors: 'minor', p_better: 0.4 });
-type Op = { op: 'attempt'; text: string; read: 'clean' | 'off' | 'minor' } | { op: 'hint'; level: 1 | 2 | 3; text: string } | { op: 'answer'; text: string; pinyin: string };
+type Op = { op: 'attempt'; text: string; read: 'clean' | 'off' | 'minor' } | { op: 'hint'; level: 1 | 2 | 3; text: string; literal?: QuickLiteral } | { op: 'answer'; text: string; pinyin: string };
 const READS = { clean: CLEAN, off: OFF, minor: MINOR };
 const SCENARIOS: Op[][] = [
   [{ op: 'attempt', text: '我吃了饭先', read: 'off' }, { op: 'hint', level: 1, text: 'Look at 先' }, { op: 'hint', level: 3, text: 'skip' },
@@ -81,12 +83,18 @@ const SCENARIOS: Op[][] = [
     { op: 'attempt', text: '我先吃了饭', read: 'clean' }, { op: 'attempt', text: '你好', read: 'off' }],
   [{ op: 'attempt', text: '我先吃饭', read: 'clean' }, { op: 'hint', level: 1, text: 'x' }, { op: 'answer', text: 'y', pinyin: '' }],
   [{ op: 'hint', level: 1, text: 'nothing yet' }, { op: 'attempt', text: '我们吧', read: 'minor' }, { op: 'hint', level: 1, text: '  ' }, { op: 'hint', level: 1, text: 'h1' }],
+  // The literal reading: on the first hint of each attempt only; blank lines are no literal.
+  [{ op: 'attempt', text: '我看到了电影', read: 'off' }, { op: 'hint', level: 1, text: 'Look at the verb', literal: { reading: ' I caught sight of a film. ', why: '看到 = spotted' } },
+    { op: 'hint', level: 2, text: 'A watching verb', literal: { reading: 'again', why: 'again' } },
+    { op: 'attempt', text: '我看见了电影', read: 'minor' }, { op: 'hint', level: 3, text: '…看了…', literal: { reading: 'I saw a film.', why: '看见 = saw' } }],
+  [{ op: 'attempt', text: '我看到了', read: 'off' }, { op: 'hint', level: 1, text: 'h', literal: { reading: '  ', why: 'x' } }, { op: 'attempt', text: '我看到', read: 'off' },
+    { op: 'hint', level: 2, text: 'h2', literal: { reading: 'r', why: ' ' } }],
 ];
 const scenarios = SCENARIOS.map((ops) => {
   let chain: QuickChain = emptyQuickChain();
   const steps = ops.map((o) => {
     if (o.op === 'attempt') chain = quickAddAttempt(chain, { text: o.text, result: READS[o.read], issues: null });
-    else if (o.op === 'hint') chain = quickAddHint(chain, o.level, o.text);
+    else if (o.op === 'hint') chain = quickAddHint(chain, o.level, o.text, o.literal);
     else chain = quickShowAnswer(chain, o.text, o.pinyin);
     return {
       ...o,
@@ -101,8 +109,41 @@ const scenarios = SCENARIOS.map((ops) => {
   return { steps };
 });
 
+// What he said, in English: the translation line and the literal reading over helps × the pills he saw.
+const HELP: QuickHelp = { explanation: 'e', hints: ['a', 'b', 'c'], corrected: '我最近看了很多视频。', corrected_pinyin: '', ok: false };
+const HELPS: Partial<QuickHelp>[] = [
+  {},
+  { translation: "  I've been watching a lot of videos lately. " },
+  { translation: '"I ate first."' },
+  { translation: '“ ”' },
+  { translation: '「我」' },
+  { translation: '‘Quoted’\n twice ' },
+  { ok: true, translation: 'Fine.', literal_reading: 'x', literal_why: 'y' },
+  { literal_reading: '‘Lately I caught sight of a lot of videos.’', literal_why: '看到 means “caught sight of”,\n  not watching.' },
+  { literal_reading: 'Reads oddly', literal_why: null },
+  { literal_reading: null, literal_why: 'why' },
+  { literal_reading: '  ', literal_why: 'why' },
+  { literal_reading: 'I spotted them.', literal_why: 'Say 我最近看了很多视频 instead.' },
+  { literal_reading: '我最近看了很多视频', literal_why: 'why' },
+  { literal_reading: 'I spotted them.', literal_why: 'It should be 看了.', corrected: '看了' },
+  { literal_reading: 'I spotted ①② them.', literal_why: 'ok', corrected: '' },
+];
+const PILL_SETS: string[][] = [[], ['unnatural'], ['aspect'], ['aspect', 'de', 'measure_word', 'question_form'], ['aspect', 'word_order'], ['meaning']];
+const english = HELPS.map((over) => {
+  const help = { ...HELP, ...over };
+  return {
+    help,
+    translation: quickTranslationLine(help),
+    literal: PILL_SETS.map((pills) => {
+      const lit = quickLiteralReading(help, pills);
+      return { pills, out: lit, line: lit ? quickLiteralLine(lit) : null };
+    }),
+  };
+});
+
 writeFileSync(join(OUT, 'coach-quick.json'), JSON.stringify({
-  reads, fired, parsed, requests, scenarios,
+  reads, fired, parsed, requests, scenarios, english, literalLead: QUICK_LITERAL_LEAD, literalSkip: QUICK_LITERAL_SKIP_PILLS,
+  translationNull: quickTranslationLine(null),
   finish: [0, 1, 2, 3, 10].map((n) => ({ n, label: quickFinishLabel(n) })),
   modes: ['quick', 'full', 'x', null].map((v) => ({ v, mode: parseCoachMode(v) })),
   issues: { ids: INSTANT_ISSUES, labels: INSTANT_ISSUE_LABEL, thresholds: INSTANT_ISSUE_THRESHOLD, max: INSTANT_MAX_ISSUE_PILLS, meaningOff: MEANING_OFF_LABEL, meaningUnclear: MEANING_UNCLEAR_LABEL },
