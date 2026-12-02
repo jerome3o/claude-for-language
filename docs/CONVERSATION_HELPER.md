@@ -92,7 +92,7 @@ Not done (left for later): "saying it wrong repeatedly" as its own rule, and gra
 
 ## Saving
 
-D1 (migration 0162): `conversation_sessions` (id = client id, user, kind table | call, call_id, started /
+D1 (migration 0164): `conversation_sessions` (id = client id, user, kind table | call, call_id, started /
 ended, minutes, `transcript_json` only with "Keep the transcript", off by default) and
 `conversation_words` (session, hanzi, pinyin, english, sentence, speaker role, reason unknown | asked |
 english_word, at). The device keeps every session whole (web own IndexedDB `conversation-helper`, Lab
