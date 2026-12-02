@@ -46,7 +46,7 @@ data class RealVoiceMatch(
     val group_id: String? = null,
     /** A moment of the lesson this card was made in (`?note_id=`): first, "🎓 … in your lesson · 3 Oct". */
     val preferred: Boolean = false,
-    /** The searcher's own voice (their own lesson track): after the other person's. */
+    /** The searcher's own voice (his own lesson microphone; `isOwnVoice`): never on a question side, last elsewhere. */
     val own_voice: Boolean = false,
 )
 
@@ -106,7 +106,6 @@ object RealVoices {
 
     private val compare = Comparator<RealVoiceMatch> { a, b ->
         if (a.preferred != b.preferred) return@Comparator if (a.preferred) -1 else 1
-        if (a.preferred && a.own_voice != b.own_voice) return@Comparator if (a.own_voice) 1 else -1
         if (a.exact != b.exact) return@Comparator if (a.exact) -1 else 1
         val fa = durationFits(a.segment)
         val fb = durationFits(b.segment)
@@ -119,8 +118,28 @@ object RealVoices {
         a.char_start - b.char_start
     }
 
-    /** `orderRealVoiceMatches`: varied — whole words first, round-robin over sources, new speakers first. */
+    /** His own lines kept in a list even when other voices fill it (lists of at least [OWN_VOICE_KEEP_FROM]). */
+    const val OWN_VOICE_KEEP = 2
+    const val OWN_VOICE_KEEP_FROM = 6
+
+    /** `isOwnVoice`: his own lesson microphone (`own_voice`, from the server) or the "me" of his kept conversation. */
+    fun isOwnVoice(m: RealVoiceMatch): Boolean = m.own_voice || (m.kind == "conversation" && m.segment.speaker == "me")
+
+    /**
+     * `orderRealVoiceMatches`: varied — whole words first, round-robin over sources, new speakers first; his own
+     * voice after every other voice (at least [OWN_VOICE_KEEP] of his lines in a list of [OWN_VOICE_KEEP_FROM]+).
+     */
     fun order(matches: List<RealVoiceMatch>, limit: Int): List<RealVoiceMatch> {
+        val max = maxOf(0, limit)
+        val others = varietyOrder(matches.filter { !isOwnVoice(it) }, max)
+        val own = varietyOrder(matches.filter { isOwnVoice(it) }, max)
+        val keep = if (max >= OWN_VOICE_KEEP_FROM) OWN_VOICE_KEEP else 0
+        val ownTake = minOf(own.size, maxOf(keep, max - others.size))
+        val othersTake = minOf(others.size, max - ownTake)
+        return others.take(othersTake) + own.take(ownTake)
+    }
+
+    private fun varietyOrder(matches: List<RealVoiceMatch>, max: Int): List<RealVoiceMatch> {
         val sorted = matches.sortedWith(compare)
         val seen = HashSet<String>()
         val bySource = LinkedHashMap<String, MutableList<RealVoiceMatch>>()
@@ -130,7 +149,6 @@ object RealVoices {
         }
         val out = mutableListOf<RealVoiceMatch>()
         val used = HashMap<String, MutableSet<String>>()
-        val max = maxOf(0, limit)
         var progressed = true
         while (out.size < max && progressed) {
             progressed = false
@@ -202,19 +220,121 @@ object RealVoices {
         return listOf("🎓 ${m.title}", m.label).filter { !it.isNullOrBlank() }.joinToString(" · ")
     }
 
-    /** `questionSideMatches`: audio clips only, different sources first. */
-    fun questionSide(matches: List<RealVoiceMatch>, max: Int = 2): List<RealVoiceMatch> {
-        val clips = matches.filter { isAudioPlayable(it.playable) }
-        val out = mutableListOf<RealVoiceMatch>()
+    // ── The listening card's "Listen in context" (docs/STUDY_SESSION.md "Real voices first") ──
+
+    const val LISTEN_REAL_MAX = 3
+    const val LISTEN_REAL_LESSON_MAX = 2
+    const val QUESTION_CLIP_MAX_MS = 8000L
+    const val QUESTION_CLIP_MIN_MS = 2500L
+    const val SHORT_SEGMENT_MS = 8000L
+    const val PREFETCH_MAX = 12
+
+    /** `realSourceTier`: the card's own lesson, other lessons, conversations, podcasts / uploads, others. */
+    fun sourceTier(m: RealVoiceMatch): Int = when {
+        m.preferred -> 0
+        m.kind == "call" -> 1
+        m.kind == "conversation" -> 2
+        m.kind == "podcast" || m.kind == "upload" -> 3
+        else -> 4
+    }
+
+    private fun speakerKey(m: RealVoiceMatch): String =
+        if (m.kind == "call") "call|${m.segment.speaker ?: ""}" else "${m.src}|${m.segment.speaker ?: ""}"
+
+    /**
+     * `listenRealRows`: audio clips only, never his own voice, only [available] ones; ranked by tier, short
+     * segments, whole words; the card's own lesson keeps up to [LISTEN_REAL_LESSON_MAX]; the rest varied by
+     * source and speaker; up to [max], in rank order.
+     */
+    fun listenRealRows(matches: List<RealVoiceMatch>, max: Int = LISTEN_REAL_MAX, available: (RealVoiceMatch) -> Boolean = { true }): List<RealVoiceMatch> {
+        val n = maxOf(0, max)
+        fun short(m: RealVoiceMatch) = if (m.segment.end_ms - m.segment.start_ms <= SHORT_SEGMENT_MS) 0 else 1
+        val ranked = matches.withIndex()
+            .filter { (_, m) -> isAudioPlayable(m.playable) && !isOwnVoice(m) && available(m) }
+            .sortedWith(
+                compareBy<IndexedValue<RealVoiceMatch>> { sourceTier(it.value) }
+                    .thenBy { short(it.value) }
+                    .thenBy { if (it.value.exact) 0 else 1 }
+                    .thenBy { it.index },
+            )
+            .map { it.value }
+        val chosen = mutableListOf<Int>()
         val srcs = HashSet<String>()
-        for (m in clips) {
-            if (out.size >= max) break
-            if (!srcs.add(m.src)) continue
-            out.add(m)
+        val speakers = HashSet<String>()
+        val segs = HashSet<String>()
+        for (pass in listOf(-1, 0, 1, 2)) {
+            for (k in ranked.indices) {
+                if (chosen.size >= n) break
+                if (k in chosen) continue
+                val m = ranked[k]
+                val seg = "${m.src}:${m.segment.i}"
+                if (seg in segs) continue
+                if (pass == -1 && (sourceTier(m) != 0 || chosen.size >= LISTEN_REAL_LESSON_MAX)) continue
+                if (pass in 0..1 && m.src in srcs) continue
+                if (pass == 0 && speakerKey(m) in speakers) continue
+                chosen.add(k)
+                srcs.add(m.src)
+                speakers.add(speakerKey(m))
+                segs.add(seg)
+            }
         }
-        for (m in clips) {
-            if (out.size >= max) break
-            if (out.none { it === m }) out.add(m)
+        return chosen.sorted().map { ranked[it] }
+    }
+
+    private const val CLAUSE_BREAKS = "，。！？；、,.!?;…"
+
+    /** `questionClipWindow`: the whole sentence when short, else the clause around the word (2.5–8 s), inside the segment. */
+    fun questionClipWindow(m: RealVoiceMatch): ClipWindow {
+        val seg = m.segment
+        val dur = seg.end_ms - seg.start_ms
+        if (dur <= QUESTION_CLIP_MAX_MS) return sentenceWindow(seg)
+        val cps = seg.text.codePoints().toArray()
+        val n = cps.size
+        val perChar = dur.toDouble() / maxOf(1, n)
+        val cs = maxOf(0, minOf(n, m.char_start))
+        val ce = maxOf(cs, minOf(n, m.char_end))
+        fun isBreak(cp: Int) = CLAUSE_BREAKS.indexOf(String(Character.toChars(cp))) >= 0
+        var a = cs
+        while (a > 0 && !isBreak(cps[a - 1])) a--
+        var b = ce
+        while (b < n && !isBreak(cps[b])) b++
+        var from = m.word_start_ms - (cs - a) * perChar
+        var to = m.word_end_ms + (b - ce) * perChar
+        if (to - from < QUESTION_CLIP_MIN_MS) {
+            val pad = (QUESTION_CLIP_MIN_MS - (to - from)) / 2
+            from -= pad
+            to += pad
+        }
+        if (to - from > QUESTION_CLIP_MAX_MS) {
+            val center = (m.word_start_ms + m.word_end_ms) / 2.0
+            from = maxOf(from, minOf(center - QUESTION_CLIP_MAX_MS / 2.0, to - QUESTION_CLIP_MAX_MS))
+            to = minOf(to, from + QUESTION_CLIP_MAX_MS)
+        }
+        from = maxOf(seg.start_ms.toDouble(), from)
+        to = minOf(seg.end_ms.toDouble(), to)
+        return ClipWindow(maxOf(0L, Js.roundToLong(from) - SENTENCE_CLIP_LEAD_MS), Js.roundToLong(to) + SENTENCE_CLIP_TAIL_MS)
+    }
+
+    /** `splitOwnVoice`: (others, his own). */
+    fun splitOwnVoice(matches: List<RealVoiceMatch>): Pair<List<RealVoiceMatch>, List<RealVoiceMatch>> = matches.partition { !isOwnVoice(it) }
+
+    /** `answerSectionOpen`: a line of the card's own lesson (not his own voice) is there. */
+    fun answerSectionOpen(matches: List<RealVoiceMatch>): Boolean = matches.any { it.preferred && !isOwnVoice(it) }
+
+    data class PrefetchCard(val noteId: String, val cardType: String)
+
+    /** `realVoicesPrefetchNotes`: listening cards first, then any other, each note once, skipping [skip], up to [max]. */
+    fun prefetchNotes(cards: List<PrefetchCard>, skip: Collection<String> = emptyList(), max: Int = PREFETCH_MAX): List<String> {
+        val skipped = skip.toSet()
+        val out = mutableListOf<String>()
+        val seen = HashSet<String>()
+        for (listening in listOf(true, false)) {
+            for (c in cards) {
+                if (out.size >= max) return out
+                if ((c.cardType == "audio_to_hanzi") != listening || c.noteId in seen || c.noteId in skipped) continue
+                seen.add(c.noteId)
+                out.add(c.noteId)
+            }
         }
         return out
     }

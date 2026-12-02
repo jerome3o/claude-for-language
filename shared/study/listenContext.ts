@@ -419,12 +419,47 @@ export function listenContextProps(state: {
   sentencesPlayed: number;
   wordFirstPromptShown: boolean;
   playedWordAnyway: boolean;
-}): { sentences_played: number; word_first_prompt_shown: boolean; played_word_anyway: boolean } {
+  /** 🎧 Real rows played on the question side (each once). */
+  realPlayed?: number;
+}): { sentences_played: number; word_first_prompt_shown: boolean; played_word_anyway: boolean; real_played: number } {
   return {
     sentences_played: state.sentencesPlayed,
     word_first_prompt_shown: state.wordFirstPromptShown,
     played_word_anyway: state.playedWordAnyway,
+    real_played: state.realPlayed ?? 0,
   };
+}
+
+// --- 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first") ------------------------------------
+
+/** With real rows on top, a showing still offers at least this many TTS sentences (never none). */
+export const LISTEN_TTS_WITH_REAL = 2;
+
+/**
+ * How many TTS sentences a showing offers under `realRows` real ones (Jerome, Dec 2026: "ideally, if there is
+ * real audio available, we should use it"): LISTEN_CONTEXT_SHOWN (4) with none, one fewer per real row, never
+ * fewer than LISTEN_TTS_WITH_REAL (2) — so 0 real → 4, 1 → 3, 2+ → 2.
+ */
+export function listenTtsCount(realRows: number): number {
+  const real = Math.max(0, Math.floor(realRows));
+  return real === 0 ? LISTEN_CONTEXT_SHOWN : Math.max(LISTEN_TTS_WITH_REAL, LISTEN_CONTEXT_SHOWN - real);
+}
+
+/**
+ * Auto-play with real rows on top: the first real row whose clip is already on the device (index into the
+ * real rows), else -1 — then `listenAutoplay` over the TTS rows as before (auto-play never waits on the
+ * network for a real clip).
+ */
+export function listenAutoplayReal(autoplay: boolean, realCached: readonly boolean[]): number {
+  return autoplay ? realCached.indexOf(true) : -1;
+}
+
+/** The analytics props of `study.listen_context_shown` with the real rows on top (counts only). */
+export function listenShownPropsWithReal(
+  pick: Pick<ListenPick, 'rows' | 'fresh' | 'heardBefore'>,
+  realRows: number,
+): { shown: number; fresh: number; heard_before: number; real: number } {
+  return { ...listenShownProps(pick), real: Math.max(0, realRows) };
 }
 
 /** Copy, the same in both apps. */

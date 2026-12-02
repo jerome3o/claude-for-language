@@ -18,11 +18,12 @@ import { getPiece, type PieceRow } from '../calls/recording';
 import { getCall } from '../calls/store';
 import { conversationIndexInput, pendingConversationSources } from '../conversation-kept-audio';
 import { indexMp3, NotMp3Error } from '../transcript-timing/mp3-index';
+import { anthropicSegmentTranslate, fakeSegmentTranslate, SEGMENT_SYSTEM, TRANSLATE_BATCH, type SegmentTranslate } from '../podcasts/translate';
 import { trackServer } from '../analytics/server-events';
 import { charTimesForSegments, unpackTokenTimes } from './build';
 import {
-  REAL_VOICES_INDEX_VERSION,
   backfillGuardSql,
+  indexVersionFor,
   deleteSource,
   sourceRef,
   writeSourceIndex,
@@ -30,6 +31,9 @@ import {
   type IndexSegment,
   type IndexSourceInput,
 } from './store';
+
+/** What indexing reads: D1, R2, and (a lesson's English) the translator's key / the E2E stand-in. */
+export type IndexEnv = Pick<Env, 'DB' | 'AUDIO_BUCKET'> & Partial<Pick<Env, 'ANTHROPIC_API_KEY' | 'E2E_TEST_MODE'>>;
 
 /** A source kind with an adapter in SOURCE_ADAPTERS ('podcast', 'video', 'upload', …). */
 export type RealVoicesSourceKind = string;
@@ -81,7 +85,7 @@ function withCharTimes(segs: Array<{ i: number; start_ms: number; end_ms: number
  */
 export interface RealVoiceSourceAdapter {
   /** The source as the index stores it; null = gone / not ready (a stale index is dropped). */
-  load(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, id: string): Promise<IndexSourceInput | null>;
+  load(env: IndexEnv, id: string): Promise<IndexSourceInput | null>;
   /** Ready sources with no index of `version` (oldest first); `guard` = the hourly backfill's (store.ts). */
   pending(db: D1Database, version: number, limit: number, guard?: BackfillGuard): Promise<string[]>;
 }
@@ -176,6 +180,8 @@ export const SOURCE_ADAPTERS: Record<string, RealVoiceSourceAdapter> = {
 
 /** A call transcript segment row (epoch ms on the server clock). */
 export interface CallSegmentRow {
+  /** The row's id (to write a translation back); absent in older callers / tests. */
+  id?: string;
   start_ms: number;
   end_ms: number;
   text: string;
@@ -195,6 +201,62 @@ export function pieceSegments(piece: Pick<PieceRow, 'started_at'>, rows: CallSeg
       const end = Math.max(start, Math.round(r.end_ms - piece.started_at));
       return { i, start_ms: start, end_ms: end, text: r.text.trim(), pinyin: r.pinyin, english: r.translation, speaker, char_times: null };
     });
+}
+
+const HAN = /[㐀-鿿]/;
+
+/** The translator's brief for a lesson piece (the podcast one, about one speaker of a recorded lesson). */
+export const LESSON_SEGMENT_SYSTEM = SEGMENT_SYSTEM.replace(
+  'the transcript of a Chinese podcast',
+  'the transcript of ONE speaker in a recorded Chinese lesson (a tutor or a learner on a video call; Chinese mixed with English)',
+);
+
+/** The translator the index job uses: E2E_TEST_MODE's stand-in first, else Claude, else none. */
+export function lessonTranslator(env: Partial<Pick<Env, 'ANTHROPIC_API_KEY' | 'E2E_TEST_MODE'>>): SegmentTranslate | null {
+  if (env.E2E_TEST_MODE === 'true') return fakeSegmentTranslate();
+  return env.ANTHROPIC_API_KEY ? anthropicSegmentTranslate(env.ANTHROPIC_API_KEY, { system: LESSON_SEGMENT_SYSTEM }) : null;
+}
+
+/**
+ * 🎓 The English of a lesson piece's lines (docs/REAL_VOICES.md "Lessons"): the transcriber may give none
+ * (Soniox gives no translation), so every line with Chinese and no English is translated — the podcasts'
+ * translator, TRANSLATE_BATCH lines a call — and written back to call_transcript_segments (the call review
+ * page shows it too). Returns the rows with their English; a failed call leaves those lines without English
+ * (the index is still written; the next re-index tries again).
+ */
+export async function fillCallTranslations(
+  db: D1Database,
+  rows: CallSegmentRow[],
+  translate: SegmentTranslate | null,
+  context: { speaker: string; date: string | null },
+): Promise<CallSegmentRow[]> {
+  const out = rows.map((r) => ({ ...r }));
+  const todo = out.map((r, i) => ({ r, i })).filter(({ r }) => !(r.translation ?? '').trim() && HAN.test(r.text ?? ''));
+  if (!translate || !todo.length) return out;
+  for (let k = 0; k < todo.length; k += TRANSLATE_BATCH) {
+    const batch = todo.slice(k, k + TRANSLATE_BATCH);
+    const first = batch[0].i;
+    try {
+      const res = await translate({
+        segments: batch.map(({ r, i }) => ({ i, text: r.text.trim(), speaker: null })),
+        before: out.slice(Math.max(0, first - 3), first).map((r) => r.text),
+        podcastTitle: null,
+        episodeTitle: '',
+        label: `A recorded Chinese lesson — ${context.speaker} speaking${context.date ? `, ${context.date}` : ''}`,
+      });
+      const writes: D1PreparedStatement[] = [];
+      for (const it of res.items) {
+        const row = out[it.i];
+        if (!row) continue;
+        row.translation = it.english;
+        if (row.id) writes.push(db.prepare('UPDATE call_transcript_segments SET translation = ? WHERE id = ?').bind(it.english, row.id));
+      }
+      if (writes.length) await db.batch(writes);
+    } catch (err) {
+      console.warn('[real-voices] lesson lines not translated:', batch.length, String(err).slice(0, 160));
+    }
+  }
+  return out;
 }
 
 /** "3 Oct" — a lesson's label (its date; safe on a card's question side). */
@@ -218,10 +280,12 @@ SOURCE_ADAPTERS.call = {
     if (!call) return null;
     const who = await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(piece.user_id).first<{ name: string | null }>();
     const name = (who?.name ?? '').trim().split(/\s+/)[0] || 'Someone';
-    const rows = await env.DB
-      .prepare('SELECT start_ms, end_ms, text, pinyin, translation FROM call_transcript_segments WHERE piece_id = ? ORDER BY start_ms')
+    const read = await env.DB
+      .prepare('SELECT id, start_ms, end_ms, text, pinyin, translation FROM call_transcript_segments WHERE piece_id = ? ORDER BY start_ms')
       .bind(id)
       .all<CallSegmentRow>();
+    const label = lessonDateLabel(piece.started_at || call.started_at);
+    const rows = { results: await fillCallTranslations(env.DB, read.results ?? [], lessonTranslator(env), { speaker: name, date: label }) };
     const mime = piece.mime_type;
     const frames = isMp3(mime, piece.audio_key) ? await frameTable(env, piece.audio_key) : null;
     const cut = isWebm(mime, piece.audio_key) || !!frames;
@@ -230,7 +294,7 @@ SOURCE_ADAPTERS.call = {
       source_id: id,
       group_id: piece.call_id,
       title: `${name} in your lesson`,
-      label: lessonDateLabel(piece.started_at || call.started_at),
+      label,
       playable: cut ? 'clip' : 'seek',
       media_path: cut ? null : `/api/audio/${piece.audio_key}`,
       audio_key: piece.audio_key,
@@ -256,7 +320,7 @@ SOURCE_ADAPTERS.call = {
 };
 
 /** What a source indexes as (null: not ready / gone / no such kind). */
-export async function indexInputFor(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, kind: RealVoicesSourceKind, id: string): Promise<IndexSourceInput | null> {
+export async function indexInputFor(env: IndexEnv, kind: RealVoicesSourceKind, id: string): Promise<IndexSourceInput | null> {
   return SOURCE_ADAPTERS[kind]?.load(env, id) ?? null;
 }
 
@@ -283,7 +347,7 @@ export type BackfillPlan = Record<string, string[]>;
 
 export async function backfillTargets(db: D1Database, limit: number, guard?: BackfillGuard): Promise<BackfillPlan> {
   const out: BackfillPlan = {};
-  for (const [kind, adapter] of Object.entries(SOURCE_ADAPTERS)) out[kind] = await adapter.pending(db, REAL_VOICES_INDEX_VERSION, limit, guard);
+  for (const [kind, adapter] of Object.entries(SOURCE_ADAPTERS)) out[kind] = await adapter.pending(db, indexVersionFor(kind), limit, guard);
   return out;
 }
 
@@ -344,7 +408,7 @@ export async function runRealVoicesBackfillCron(env: Pick<Env, 'DB' | 'AUDIO_LES
            ON CONFLICT(ref) DO UPDATE SET attempts = CASE WHEN index_version = excluded.index_version THEN attempts + 1 ELSE 1 END,
              index_version = excluded.index_version, last_tried_at = excluded.last_tried_at`,
         )
-        .bind(sourceRef(kind, id), REAL_VOICES_INDEX_VERSION, now),
+        .bind(sourceRef(kind, id), indexVersionFor(kind), now),
     ),
   );
   for (const { kind } of picks) by_kind[kind] = (by_kind[kind] ?? 0) + 1;

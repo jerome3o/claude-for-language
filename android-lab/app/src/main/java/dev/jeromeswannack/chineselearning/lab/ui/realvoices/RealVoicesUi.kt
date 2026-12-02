@@ -55,11 +55,11 @@ import kotlinx.coroutines.launch
 /*
  * 🎧 Real voices (experimental, docs/REAL_VOICES.md; web components/realVoices/RealVoices.tsx):
  * - [RealVoicesSection]: "🎧 Heard in your audio (N)" — each match with ▶ the word alone, ▶ the
- *   sentence, ＋ More context, the source line and Open ›. The explorer's Word view, the Add screen
- *   and a listening card's answer side.
- * - [RealVoiceQuestionRows]: a listening card's question side — audio only, "🎧 Real · podcast",
- *   never the text or the title.
- * Stateless content ([RealVoicesContent], [RealVoiceQuestionContent]) + hosts that load / play.
+ *   sentence, ＋ More context, the source line and Open ›; his own voice last, behind "Your own voice (N)".
+ *   The explorer's Word view, the Add screen and every card's answer side (study + homework pass).
+ * - A listening card's question side has its real rows inside "Listen in context" (ui/study/ListenContextUi.kt):
+ *   audio only, never the text or the title.
+ * Stateless content ([RealVoicesContent]) + hosts that load / play.
  */
 
 sealed interface RealVoicesState {
@@ -84,10 +84,17 @@ data class RealVoicesUi(
     val notice: String? = null,
     val open: Boolean = true,
     val showEmpty: Boolean = false,
+    /** "Your own voice (N)" is open. */
+    val ownOpen: Boolean = false,
+    /** The rows the card's question played (match ids), first. */
+    val firstIds: List<String> = emptyList(),
+    /** Lessons first, then conversations, podcasts / uploads, videos (core RealVoices.sourceTier). */
+    val byTier: Boolean = false,
 )
 
 class RealVoicesActions(
     val onToggle: () -> Unit = {},
+    val onToggleOwn: () -> Unit = {},
     val onPlay: (id: String, match: RealVoiceMatch, window: ClipWindow, what: String) -> Unit = { _, _, _, _ -> },
     val onMoreContext: (RealVoiceMatch) -> Unit = {},
     val onOpen: (RealVoiceMatch) -> Unit = {},
@@ -101,9 +108,20 @@ fun shownContext(m: RealVoiceMatch, ctx: RowContext?): Pair<List<RealVoiceSegmen
     return all.filter { it.i < m.segment.i } to all.filter { it.i > m.segment.i }
 }
 
+/** The other voices in order (the question's rows first; by tier when asked) and his own lines (web RealVoicesSection). */
+fun sectionRows(matches: List<RealVoiceMatch>, firstIds: List<String>, byTier: Boolean): Pair<List<RealVoiceMatch>, List<RealVoiceMatch>> {
+    val (others, own) = RealVoices.splitOwnVoice(matches)
+    fun firstRank(m: RealVoiceMatch) = firstIds.indexOf(m.id).let { if (it < 0) 1_000_000 else it }
+    val sorted = others.withIndex().sortedWith(
+        compareBy<IndexedValue<RealVoiceMatch>> { firstRank(it.value) }.thenBy { if (byTier) RealVoices.sourceTier(it.value) else 0 }.thenBy { it.index },
+    ).map { it.value }
+    return sorted to own
+}
+
 @Composable
 fun RealVoicesContent(ui: RealVoicesUi, actions: RealVoicesActions, modifier: Modifier = Modifier) {
-    val matches = (ui.state as? RealVoicesState.Ready)?.matches.orEmpty()
+    val all = (ui.state as? RealVoicesState.Ready)?.matches.orEmpty()
+    val (matches, own) = sectionRows(all, ui.firstIds, ui.byTier)
     Column(modifier.fillMaxWidth().testTag("real-voices-section")) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp).bouncyClickable(onClick = actions.onToggle),
@@ -126,6 +144,19 @@ fun RealVoicesContent(ui: RealVoicesUi, actions: RealVoicesActions, modifier: Mo
         for (m in matches) {
             Spacer(Modifier.padding(top = 8.dp))
             RealVoiceRow(m, ui.context[m.id], ui.playing, actions)
+        }
+        if (own.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 44.dp).bouncyClickable(onClick = actions.onToggleOwn).testTag("real-voices-own-toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Your own voice (${own.size})", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(if (ui.ownOpen) "▾" else "▸", color = Lab.colors.muted)
+            }
+            if (ui.ownOpen) for (m in own) {
+                Spacer(Modifier.padding(top = 8.dp))
+                RealVoiceRow(m, ui.context[m.id], ui.playing, actions)
+            }
         }
     }
 }
@@ -201,37 +232,11 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
     }
 }
 
-/** The question side's rows (stateless). */
-@Composable
-fun RealVoiceQuestionContent(rows: List<RealVoiceMatch>, playing: String?, played: Set<String>, notice: String?, onPlay: (id: String, match: RealVoiceMatch, window: ClipWindow, what: String) -> Unit, modifier: Modifier = Modifier) {
-    if (rows.isEmpty()) return
-    Column(modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("real-voice-question"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (m in rows) {
-            val sentId = "${m.id}:sentence"
-            val wordId = "${m.id}:word"
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp).testTag("real-voice-question-row"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(RealVoices.questionRowLabel(m.kind, m.label), style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted, modifier = Modifier.weight(1f))
-                SecondaryPill((if (playing == sentId) "■ " else "▶ ") + "Sentence" + if (sentId in played) " ✓" else "", Modifier.testTag("real-voice-question-sentence"), horizontalPadding = 12.dp, fontSize = 15.sp) {
-                    onPlay(sentId, m, RealVoices.sentenceWindow(m.segment), "sentence")
-                }
-                SecondaryPill((if (playing == wordId) "■ " else "▶ ") + "Word", Modifier.testTag("real-voice-question-word"), horizontalPadding = 12.dp, fontSize = 15.sp) {
-                    onPlay(wordId, m, RealVoices.wordWindow(m), "word")
-                }
-            }
-        }
-        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
-    }
-}
-
 // ── Hosts ──────────────────────────────────────────────────────────────────
 
 /** Loads the search cache-first (fresh within 6 h, else the server) for [query]. */
 @Composable
-private fun rememberRealVoiceSearch(app: LabApp, query: String, enabled: Boolean, where: String, noteId: String? = null): RealVoicesState {
+private fun rememberRealVoiceSearch(app: LabApp?, query: String, enabled: Boolean, where: String, noteId: String? = null): RealVoicesState {
     var state by remember(query, noteId) { mutableStateOf<RealVoicesState>(RealVoicesState.Loading) }
     LaunchedEffect(query, enabled, noteId) {
         if (!enabled || query.isBlank()) return@LaunchedEffect
@@ -239,6 +244,10 @@ private fun rememberRealVoiceSearch(app: LabApp, query: String, enabled: Boolean
         if (cached != null) state = RealVoicesState.Ready(cached.first.matches)
         if (cached?.second == true) {
             Analytics.track("real_voices.search", mapOf("where" to where, "results" to cached.first.matches.size, "cached" to true))
+            return@LaunchedEffect
+        }
+        if (app == null) {
+            if (cached == null) state = RealVoicesState.Offline
             return@LaunchedEffect
         }
         try {
@@ -266,24 +275,32 @@ internal fun rememberClipPlayer(): RealClipPlayer {
  * match unless [showEmpty]). [onOpen] opens a match in its source (the Lab app's podcast player /
  * Watch, `RealVoices.sourcePath`).
  */
+/**
+ * …[collapsed] null = a card's answer side: open by itself when a line of the card's own lesson is there (core
+ * RealVoices.answerSectionOpen), else collapsed with its count; [firstIds] = the rows the card's question played,
+ * first; [byTier] = lessons first.
+ */
 @Composable
-fun RealVoicesSection(app: LabApp, query: String, where: String, onOpen: (String) -> Unit, modifier: Modifier = Modifier, collapsed: Boolean = false, showEmpty: Boolean = false, noteId: String? = null) {
+fun RealVoicesSection(app: LabApp?, query: String, where: String, onOpen: (String) -> Unit, modifier: Modifier = Modifier, collapsed: Boolean? = false, showEmpty: Boolean = false, noteId: String? = null, firstIds: List<String> = emptyList(), byTier: Boolean = false) {
     val enabled by RealVoicesStore.enabled.collectAsState()
     if (!enabled || query.isBlank()) return
     val state = rememberRealVoiceSearch(app, query, true, where, noteId)
     val player = rememberClipPlayer()
     val playing by player.playing.collectAsState()
     val scope = rememberCoroutineScope()
-    var open by remember(query) { mutableStateOf(!collapsed) }
+    var openChoice by remember(query) { mutableStateOf(collapsed?.let { !it }) }
+    var ownOpen by remember(query) { mutableStateOf(false) }
     var context by remember(query) { mutableStateOf(mapOf<String, RowContext>()) }
     var notice by remember(query) { mutableStateOf<String?>(null) }
     val ready = state as? RealVoicesState.Ready
     if (!showEmpty && (state is RealVoicesState.Offline || state is RealVoicesState.Error || (ready != null && ready.matches.isEmpty()))) return
+    val open = openChoice ?: (firstIds.isNotEmpty() || RealVoices.answerSectionOpen(ready?.matches.orEmpty()))
     RealVoicesContent(
-        RealVoicesUi(state, context, playing, notice, open, showEmpty),
+        RealVoicesUi(state, context, playing, notice, open, showEmpty, ownOpen, firstIds, byTier),
         RealVoicesActions(
-            onToggle = { open = !open },
-            onPlay = { id, m, w, what -> playClip(app, scope, player, id, m, w, what, where) { notice = it } },
+            onToggle = { openChoice = !open },
+            onToggleOwn = { ownOpen = !ownOpen },
+            onPlay = { id, m, w, what -> if (app != null) playClip(app, scope, player, id, m, w, what, where) { notice = it } },
             onMoreContext = { m ->
                 val cur = context[m.id] ?: RowContext()
                 val next = RealVoices.expandContext(cur.state)
@@ -292,7 +309,7 @@ fun RealVoicesSection(app: LabApp, query: String, where: String, onOpen: (String
                 scope.launch {
                     val updated = try {
                         val have = cur.segments + (m.segment.i to m.segment)
-                        val segs = if (r.fromI in have && r.toI in have) have else have + RealVoicesStore.segments(app, m.src, r.fromI, r.toI).segments.associateBy { it.i }
+                        val segs = if (r.fromI in have && r.toI in have) have else have + RealVoicesStore.segments(app ?: throw RealVoicesOffline(), m.src, r.fromI, r.toI).segments.associateBy { it.i }
                         Analytics.track("real_voices.context", mapOf("steps" to next.before, "kind" to m.kind))
                         cur.copy(state = next, segments = segs, busy = false)
                     } catch (e: Throwable) {
@@ -338,22 +355,4 @@ internal fun playClip(app: LabApp, scope: kotlinx.coroutines.CoroutineScope, pla
             notice(if (e is RealVoicesOffline) "Needs a connection — this clip isn't on the phone yet." else (e.message ?: "The clip didn't play"))
         }
     }
-}
-
-/** A listening card's question side: up to two real clips, audio only (nothing while the setting is off). */
-@Composable
-fun RealVoiceQuestionRows(app: LabApp, word: String, modifier: Modifier = Modifier, noteId: String? = null) {
-    val enabled by RealVoicesStore.enabled.collectAsState()
-    if (!enabled || word.isBlank()) return
-    val state = rememberRealVoiceSearch(app, word, true, "question", noteId)
-    val player = rememberClipPlayer()
-    val playing by player.playing.collectAsState()
-    val scope = rememberCoroutineScope()
-    var played by remember(word) { mutableStateOf(setOf<String>()) }
-    var notice by remember(word) { mutableStateOf<String?>(null) }
-    val rows = RealVoices.questionSide((state as? RealVoicesState.Ready)?.matches.orEmpty(), 2)
-    RealVoiceQuestionContent(rows, playing, played, notice, { id, m, w, what ->
-        played = played + id
-        playClip(app, scope, player, id, m, w, what, "question") { notice = it }
-    }, modifier)
 }

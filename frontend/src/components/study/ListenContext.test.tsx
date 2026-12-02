@@ -43,10 +43,51 @@ const shown = vi.hoisted(() => ({
   newListenSeed: vi.fn(),
 }));
 vi.mock('../../services/listenShown', () => shown);
+// 🎧 Real voices: the device's search (cachedSearch), the late one (searchRealVoices), the player.
+const rv = vi.hoisted(() => ({
+  enabled: false,
+  onDevice: new Set<string>(),
+  cachedSearch: vi.fn(),
+  searchRealVoices: vi.fn(),
+  playRealClip: vi.fn(),
+}));
+vi.mock('../../services/realVoices', async () => {
+  const { listenRealRows } = await import('@shared/real-voices');
+  return {
+    readRealVoicesEnabled: () => rv.enabled,
+    REAL_VOICES_CHANGED: 'real-voices-changed',
+    OfflineError: class extends Error {},
+    stopRealClip: vi.fn(),
+    getSegments: vi.fn(),
+    cachedSearch: rv.cachedSearch,
+    searchRealVoices: rv.searchRealVoices,
+    playRealClip: rv.playRealClip,
+    listenRealRowsFor: async (ms: never[], online: boolean) => {
+      const rows = listenRealRows(ms, { available: (m) => online || rv.onDevice.has(m.id) });
+      return { rows, cached: rows.map((m) => rv.onDevice.has(m.id)) };
+    },
+  };
+});
 
 import { ListenContext, type ListenContextStats } from './ListenContext';
 import { listenContextRows, pickListenRows } from '@shared/study/listenContext';
 import { withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
+import { questionClipWindow, type RealVoiceMatch } from '@shared/real-voices';
+
+/** A made-up real match of 银行 (synthetic; no real audio or transcript). */
+function realMatch(over: Partial<RealVoiceMatch> & { src: string; i: number }): RealVoiceMatch {
+  const { i, ...rest } = over;
+  return {
+    id: `${over.src}:${i}:3`, kind: 'podcast', source_id: over.src.split(':')[1], title: 'Episode 1', label: 'Show', playable: 'clip',
+    segment_count: 20, added_at: '2026-11-01', char_start: 3, char_end: 5, word_start_ms: 1500, word_end_ms: 2000, approx: false, exact: true,
+    segment: { i, start_ms: 0, end_ms: 4000, text: '我们去银行吧', pinyin: null, english: 'Let us go to the bank.', speaker: null },
+    ...rest,
+  };
+}
+const TUTOR = realMatch({ src: 'call:p-t', i: 1, kind: 'call', preferred: true, title: 'Minghui in your lesson', label: '3 Oct', segment: { i: 1, start_ms: 0, end_ms: 4000, text: '我们去银行吧', pinyin: null, english: null, speaker: 'Minghui' } });
+const MINE = realMatch({ src: 'call:p-me', i: 2, kind: 'call', preferred: true, own_voice: true, title: 'Jerome in your lesson', label: '3 Oct' });
+const POD = realMatch({ src: 'podcast:e1', i: 4 });
+const result = (matches: RealVoiceMatch[]) => ({ q: '银行', matches, total: matches.length, sources: matches.length });
 
 const SET = [
   { id: 's1', note_id: 'n1', position: 0, hanzi: '银行在哪儿？', pinyin: 'yínháng zài nǎr?', translation: 'Where is the bank?', audio_url: 'generated/s1.mp3' },
@@ -123,6 +164,11 @@ beforeEach(() => {
   shown.rememberShownListenKeys.mockReset();
   shown.newListenSeed.mockReturnValue('seed-1');
   stats = null;
+  rv.enabled = false;
+  rv.onDevice = new Set();
+  rv.cachedSearch.mockReset().mockResolvedValue(null);
+  rv.searchRealVoices.mockReset().mockRejectedValue(new Error('offline'));
+  rv.playRealClip.mockReset().mockResolvedValue({ cached: true });
 });
 
 afterEach(() => {
@@ -141,7 +187,7 @@ describe('ListenContext', () => {
     expect(all('listen-row-play').map((b) => b.getAttribute('aria-label'))).toEqual(['Sentence 1', 'Sentence 2', 'Sentence 3']);
     // The set is remembered and counted.
     expect(shown.rememberShownListenKeys).toHaveBeenCalledWith('n1', order());
-    expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 3, fresh: 3, heard_before: 0 });
+    expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 3, fresh: 3, heard_before: 0, real: 0 });
     // EN shows just the English of that row.
     await click(inRow('s1', 'listen-row-en'));
     expect(q('listen-row-translation')?.textContent).toBe('Where is the bank?');
@@ -194,7 +240,7 @@ describe('ListenContext', () => {
     expect(q('listen-word-prompt')?.textContent).toContain('Try the sentences first?');
     await click(q('listen-word-anyway'));
     expect(onPlayWord).toHaveBeenCalledTimes(1);
-    expect(stats).toEqual({ sentencesPlayed: 0, wordFirstPromptShown: true, playedWordAnyway: true });
+    expect(stats).toEqual({ sentencesPlayed: 0, realPlayed: 0, wordFirstPromptShown: true, playedWordAnyway: true });
     // Chosen once: no second ask on this card.
     await click(q('listen-word'));
     expect(onPlayWord).toHaveBeenCalledTimes(2);
@@ -226,7 +272,7 @@ describe('ListenContext', () => {
     // All three still fit (four a showing), but the never-heard one is the only "new".
     expect(new Set(keys)).toEqual(new Set(['n1-card', 's1', 's2']));
     expect(all('listen-row-new').map((d) => d.closest('[data-testid="listen-row"]')?.getAttribute('data-key'))).toEqual(['s2']);
-    expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 3, fresh: 1, heard_before: 2 });
+    expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 3, fresh: 1, heard_before: 2, real: 0 });
   });
 
   it('offline: rows without a cached clip are unavailable, the cached ones play, no + More', async () => {
@@ -290,5 +336,66 @@ describe('ListenContext', () => {
     await render({ shownKeys: ['gone'], onShown });
     expect(all('listen-row')).toHaveLength(3);
     expect(shown.rememberShownListenKeys).toHaveBeenCalled();
+  });
+
+  describe('🎧 real voices first', () => {
+    it('puts the real rows on top (lesson first, never his own voice), audio only, and keeps 2 TTS sentences', async () => {
+      rv.enabled = true;
+      rv.cachedSearch.mockResolvedValue({ result: result([POD, MINE, TUTOR]), fresh: true });
+      const onRealShown = vi.fn();
+      await act(async () => {
+        root.render(
+          <ListenContext noteId="n1" word="银行" note={noteOf(CLUE)} online playAudio={playAudio} isPlaying={false}
+            onPlayWord={onPlayWord} autoplay={false} onStats={(st) => { stats = st; }} onRealShown={onRealShown} />,
+        );
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      const real = all('listen-real-row');
+      expect(real.map((r) => r.getAttribute('data-src'))).toEqual(['call:p-t', 'podcast:e1']);
+      expect(real[0].textContent).toContain('🎧 Real · lesson · 3 Oct');
+      expect(real[1].textContent).toContain('🎧 Real · podcast');
+      // Two real rows → two TTS sentences, under them.
+      expect(all('listen-row')).toHaveLength(2);
+      expect(real[1].compareDocumentPosition(all('listen-row')[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // Never the text, the English or the title.
+      expect(container.textContent).not.toContain('银行');
+      expect(container.textContent).not.toContain('Episode');
+      expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 2, fresh: 2, heard_before: 0, real: 2 });
+      expect(onRealShown).toHaveBeenLastCalledWith([TUTOR.id, POD.id]);
+      // ▶ plays the question clip; it is not a "heard" TTS sentence.
+      await click(real[0].querySelector('[data-testid="listen-real-play"]'));
+      expect(rv.playRealClip).toHaveBeenCalledWith('call:p-t', questionClipWindow(TUTOR), expect.anything(), expect.anything());
+      expect(practice.recordSentenceHeard).not.toHaveBeenCalled();
+      expect(stats).toMatchObject({ sentencesPlayed: 0, realPlayed: 1 });
+      // A real row heard counts for "Try the sentences first?": the word plays at once.
+      await click(q('listen-word'));
+      expect(onPlayWord).toHaveBeenCalledTimes(1);
+    });
+
+    it('offline: only real rows whose clip is on the device; auto-play plays one of them first', async () => {
+      rv.enabled = true;
+      rv.onDevice = new Set([POD.id]);
+      rv.cachedSearch.mockResolvedValue({ result: result([TUTOR, POD]), fresh: false });
+      cache.cached = new Set(['generated/s1.mp3', 'generated/clue.mp3']);
+      await render({ online: false, autoplay: true });
+      expect(all('listen-real-row').map((r) => r.getAttribute('data-src'))).toEqual(['podcast:e1']);
+      expect(all('listen-row')).toHaveLength(3);
+      expect(rv.playRealClip).toHaveBeenCalledTimes(1);
+      expect(playAudio).not.toHaveBeenCalled();
+      expect(rv.searchRealVoices).not.toHaveBeenCalled();
+    });
+
+    it('a search that arrives late leads an empty showing without reshuffling its sentences', async () => {
+      rv.enabled = true;
+      let answer: (v: unknown) => void = () => {};
+      rv.searchRealVoices.mockReturnValue(new Promise((r) => { answer = r; }));
+      await render({ autoplay: true });
+      const before = all('listen-row').map((r) => r.getAttribute('data-key'));
+      expect(before).toEqual(order());
+      expect(all('listen-real-row')).toHaveLength(0);
+      await act(async () => { answer(result([POD])); await new Promise((r) => setTimeout(r, 0)); });
+      expect(all('listen-real-row')).toHaveLength(1);
+      expect(all('listen-row').map((r) => r.getAttribute('data-key'))).toEqual(before);
+    });
   });
 });

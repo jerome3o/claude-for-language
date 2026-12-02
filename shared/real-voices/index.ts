@@ -126,7 +126,6 @@ function compareMatches(a: RealVoiceMatch, b: RealVoiceMatch): number {
   const pa = !!a.preferred;
   const pb = !!b.preferred;
   if (pa !== pb) return pa ? -1 : 1;
-  if (pa && !!a.own_voice !== !!b.own_voice) return a.own_voice ? 1 : -1;
   if (a.exact !== b.exact) return a.exact ? -1 : 1;
   const fa = durationFits(a.segment);
   const fb = durationFits(b.segment);
@@ -140,12 +139,39 @@ function compareMatches(a: RealVoiceMatch, b: RealVoiceMatch): number {
 }
 
 /**
- * The matches to show, varied: moments of the lesson the card was made in first (the other person's
- * voice before the learner's own), then whole-word matches, sentences of a sensible length, the newest
- * sources first; one match per segment; then round-robin over the sources (one each per round, in
- * the order they first appear), each source preferring a speaker it hasn't shown yet.
+ * Is this line the learner's OWN voice? His own microphone in a recorded lesson (`own_voice`, set by
+ * the server: the piece was recorded from the searcher's mic), or the diarized "me" of a kept
+ * conversation (only its owner ever hears one, so "me" is the searcher). His own halting lines are
+ * never a model to imitate: never on a card's question side, last (collapsed) elsewhere.
+ */
+export function isOwnVoice(m: Pick<RealVoiceMatch, 'own_voice' | 'kind'> & { segment: Pick<RealVoiceSegment, 'speaker'> }): boolean {
+  return m.own_voice === true || (m.kind === 'conversation' && m.segment.speaker === 'me');
+}
+
+/** His own lines kept in a list even when other voices fill it (lists of at least OWN_VOICE_KEEP_FROM). */
+export const OWN_VOICE_KEEP = 2;
+export const OWN_VOICE_KEEP_FROM = 6;
+
+/**
+ * The matches to show, varied: moments of the lesson the card was made in first, then whole-word
+ * matches, sentences of a sensible length, the newest sources first; one match per segment; then
+ * round-robin over the sources (one each per round, in the order they first appear), each source
+ * preferring a speaker it hasn't shown yet. The learner's OWN voice (`isOwnVoice`) comes after every
+ * other voice: the other lines fill the list, then his own (at least OWN_VOICE_KEEP of them in a list
+ * of OWN_VOICE_KEEP_FROM or more, when he has some).
  */
 export function orderRealVoiceMatches(matches: readonly RealVoiceMatch[], limit: number): RealVoiceMatch[] {
+  const max = Math.max(0, Math.floor(limit));
+  const others = varietyOrder(matches.filter((m) => !isOwnVoice(m)), max);
+  const own = varietyOrder(matches.filter((m) => isOwnVoice(m)), max);
+  const keep = max >= OWN_VOICE_KEEP_FROM ? OWN_VOICE_KEEP : 0;
+  const ownTake = Math.min(own.length, Math.max(keep, max - others.length));
+  const othersTake = Math.min(others.length, max - ownTake);
+  return [...others.slice(0, othersTake), ...own.slice(0, ownTake)];
+}
+
+/** The variety order of `orderRealVoiceMatches` over one group of matches. */
+function varietyOrder(matches: readonly RealVoiceMatch[], max: number): RealVoiceMatch[] {
   const sorted = [...matches].sort(compareMatches);
   const seenSegment = new Set<string>();
   const bySource = new Map<string, RealVoiceMatch[]>();
@@ -164,7 +190,6 @@ export function orderRealVoiceMatches(matches: readonly RealVoiceMatch[], limit:
   }
   const out: RealVoiceMatch[] = [];
   const speakersUsed = new Map<string, Set<string>>();
-  const max = Math.max(0, Math.floor(limit));
   let progressed = true;
   while (out.length < max && progressed) {
     progressed = false;
@@ -260,23 +285,166 @@ export function lessonBadge(m: Pick<RealVoiceMatch, 'preferred' | 'title' | 'lab
   return [`🎓 ${m.title}`, m.label].filter((p): p is string => !!p && p.trim() !== '').join(' · ');
 }
 
+// --- The listening card's "Listen in context" (docs/STUDY_SESSION.md "Real voices first") ---------------
+
+/** At most this many real rows lead a listening card's question side. */
+export const LISTEN_REAL_MAX = 3;
+/** Of them, the lesson the card was made in keeps up to this many. */
+export const LISTEN_REAL_LESSON_MAX = 2;
+/** A segment up to this long plays whole on the question side; a longer one plays the clause around the word. */
+export const QUESTION_CLIP_MAX_MS = 8000;
+/** …and never less than this around the word. */
+export const QUESTION_CLIP_MIN_MS = 2500;
+/** A segment up to this long counts as "short" (an example sentence rather than a monologue). */
+export const SHORT_SEGMENT_MS = 8000;
+
 /**
- * The real clips a card's question side plays: audio clips only (a YouTube line can't play hidden),
- * up to `max`, different sources first, in the given (already varied) order.
+ * Where a real row ranks on a card: the lesson the card was made in (`preferred`) first, then other
+ * lessons, kept conversations, podcasts / his own audio files, anything else (videos).
  */
-export function questionSideMatches(matches: readonly RealVoiceMatch[], max = 2): RealVoiceMatch[] {
-  const clips = matches.filter((m) => isAudioPlayable(m.playable));
-  const out: RealVoiceMatch[] = [];
+export function realSourceTier(m: Pick<RealVoiceMatch, 'preferred' | 'kind'>): number {
+  if (m.preferred) return 0;
+  if (m.kind === 'call') return 1;
+  if (m.kind === 'conversation') return 2;
+  if (m.kind === 'podcast' || m.kind === 'upload') return 3;
+  return 4;
+}
+
+/** Who is speaking, across sources: a lesson's speaker is a person (the same tutor in every piece). */
+function speakerKey(m: RealVoiceMatch): string {
+  return m.kind === 'call' ? `call|${m.segment.speaker ?? ''}` : `${m.src}|${m.segment.speaker ?? ''}`;
+}
+
+/**
+ * The real rows on a listening card's question side ("Listen in context", above the sentences):
+ * - audio clips only (`clip` / `seek`): a YouTube line plays only in YouTube's own player, which shows
+ *   the video, so videos never come on the question side (they are on the answer side);
+ * - never the learner's own voice (`isOwnVoice`);
+ * - only those `available` says can play now (offline: clips already on the device);
+ * - ranked: the card's own lesson, other lessons, conversations, podcasts / uploads, others
+ *   (`realSourceTier`); within a tier short segments first, whole-word matches first, then as given;
+ * - the card's own lesson keeps up to LISTEN_REAL_LESSON_MAX (2) rows — the tutor saying it is the point;
+ * - the rest varied: different sources AND speakers first, then different sources, then any (one per
+ *   segment); up to `max`, listed in rank order.
+ */
+export function listenRealRows(
+  matches: readonly RealVoiceMatch[],
+  opts: { max?: number; available?: (m: RealVoiceMatch) => boolean } = {},
+): RealVoiceMatch[] {
+  const max = Math.max(0, Math.floor(opts.max ?? LISTEN_REAL_MAX));
+  const short = (m: RealVoiceMatch) => (m.segment.end_ms - m.segment.start_ms <= SHORT_SEGMENT_MS ? 0 : 1);
+  const ranked = matches
+    .map((m, i) => ({ m, i }))
+    .filter(({ m }) => isAudioPlayable(m.playable) && !isOwnVoice(m) && (opts.available ? opts.available(m) : true))
+    .sort((a, b) =>
+      realSourceTier(a.m) - realSourceTier(b.m)
+      || short(a.m) - short(b.m)
+      || Number(b.m.exact) - Number(a.m.exact)
+      || a.i - b.i)
+    .map(({ m }) => m);
+  const chosen: number[] = [];
   const srcs = new Set<string>();
-  for (const m of clips) {
-    if (out.length >= max) break;
-    if (srcs.has(m.src)) continue;
-    srcs.add(m.src);
-    out.push(m);
+  const speakers = new Set<string>();
+  const segs = new Set<string>();
+  // Pass -1: the card's own lesson keeps up to LISTEN_REAL_LESSON_MAX rows; then the variety passes.
+  for (const pass of [-1, 0, 1, 2]) {
+    for (let k = 0; k < ranked.length && chosen.length < max; k++) {
+      if (chosen.includes(k)) continue;
+      const m = ranked[k];
+      const seg = `${m.src}:${m.segment.i}`;
+      if (segs.has(seg)) continue;
+      if (pass === -1 && (realSourceTier(m) !== 0 || chosen.length >= LISTEN_REAL_LESSON_MAX)) continue;
+      if (pass >= 0 && pass < 2 && srcs.has(m.src)) continue;
+      if (pass >= 0 && pass < 1 && speakers.has(speakerKey(m))) continue;
+      chosen.push(k);
+      srcs.add(m.src);
+      speakers.add(speakerKey(m));
+      segs.add(seg);
+    }
   }
-  for (const m of clips) {
-    if (out.length >= max) break;
-    if (!out.includes(m)) out.push(m);
+  return chosen.sort((a, b) => a - b).map((k) => ranked[k]);
+}
+
+const CLAUSE_BREAK = /[，。！？；、,.!?;…]/;
+
+/**
+ * What a real row on the question side plays: the whole sentence when it is short (≤ QUESTION_CLIP_MAX_MS);
+ * a longer segment (a lesson's 6–25 s stretch) plays the clause around the word, its time estimated from
+ * the word's own moment and the segment's speed (ms per character), at least QUESTION_CLIP_MIN_MS and at
+ * most QUESTION_CLIP_MAX_MS around the word, inside the segment, with the sentence's lead and tail.
+ */
+export function questionClipWindow(m: Pick<RealVoiceMatch, 'segment' | 'char_start' | 'char_end' | 'word_start_ms' | 'word_end_ms'>): ClipWindow {
+  const seg = m.segment;
+  const dur = seg.end_ms - seg.start_ms;
+  if (dur <= QUESTION_CLIP_MAX_MS) return sentenceClipWindow(seg);
+  const cps = Array.from(seg.text);
+  const n = cps.length;
+  const perChar = dur / Math.max(1, n);
+  const cs = Math.max(0, Math.min(n, m.char_start));
+  const ce = Math.max(cs, Math.min(n, m.char_end));
+  let a = cs;
+  while (a > 0 && !CLAUSE_BREAK.test(cps[a - 1])) a--;
+  let b = ce;
+  while (b < n && !CLAUSE_BREAK.test(cps[b])) b++;
+  let from = m.word_start_ms - (cs - a) * perChar;
+  let to = m.word_end_ms + (b - ce) * perChar;
+  if (to - from < QUESTION_CLIP_MIN_MS) {
+    const pad = (QUESTION_CLIP_MIN_MS - (to - from)) / 2;
+    from -= pad;
+    to += pad;
+  }
+  if (to - from > QUESTION_CLIP_MAX_MS) {
+    const center = (m.word_start_ms + m.word_end_ms) / 2;
+    from = Math.max(from, Math.min(center - QUESTION_CLIP_MAX_MS / 2, to - QUESTION_CLIP_MAX_MS));
+    to = Math.min(to, from + QUESTION_CLIP_MAX_MS);
+  }
+  from = Math.max(seg.start_ms, from);
+  to = Math.min(seg.end_ms, to);
+  return {
+    from: Math.max(0, Math.round(from) - SENTENCE_CLIP_LEAD_MS),
+    to: Math.round(to) + SENTENCE_CLIP_TAIL_MS,
+  };
+}
+
+/** "🎧 Heard in your audio": the other voices, then his own lines (shown collapsed, "Your own voice (N)"). */
+export function splitOwnVoice<T extends Pick<RealVoiceMatch, 'own_voice' | 'kind'> & { segment: Pick<RealVoiceSegment, 'speaker'> }>(
+  matches: readonly T[],
+): { others: T[]; own: T[] } {
+  return { others: matches.filter((m) => !isOwnVoice(m)), own: matches.filter((m) => isOwnVoice(m)) };
+}
+
+/**
+ * A card's answer side opens its "🎧 Heard in your audio" section by itself when a line of the lesson the
+ * card was made in is there (a card made in a lesson, homework made from one); otherwise it stays
+ * collapsed with its count.
+ */
+export function answerSectionOpen(matches: readonly (Pick<RealVoiceMatch, 'preferred' | 'own_voice' | 'kind'> & { segment: Pick<RealVoiceSegment, 'speaker'> })[]): boolean {
+  return matches.some((m) => !!m.preferred && !isOwnVoice(m));
+}
+
+/** Searches kept ahead per prefetch run (each with up to LISTEN_REAL_MAX question clips): a small budget. */
+export const REAL_VOICES_PREFETCH_MAX = 12;
+
+/**
+ * The background prefetch (web services/realVoicesPrefetch.ts, Lab RealVoicesPrefetch): the notes of the
+ * coming cards whose search to keep on the device. Listening cards first (their question side), then any
+ * other card (its answer side), in the given order, each note once, skipping `skip`, up to `max`.
+ */
+export function realVoicesPrefetchNotes(
+  cards: readonly { noteId: string; cardType: string }[],
+  skip: Iterable<string> = [],
+  max: number = REAL_VOICES_PREFETCH_MAX,
+): string[] {
+  const skipped = new Set(skip);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const listening of [true, false]) {
+    for (const c of cards) {
+      if (out.length >= max) return out;
+      if ((c.cardType === 'audio_to_hanzi') !== listening || seen.has(c.noteId) || skipped.has(c.noteId)) continue;
+      seen.add(c.noteId);
+      out.push(c.noteId);
+    }
   }
   return out;
 }
