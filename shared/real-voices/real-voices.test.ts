@@ -12,6 +12,7 @@ import {
   answerSectionOpen,
   isOwnVoice,
   listenRealRows,
+  speaksEnglish,
   questionClipWindow,
   realVoicesPrefetchNotes,
   splitOwnVoice,
@@ -90,6 +91,16 @@ describe('real voices rules', () => {
     expect(listenRealRows(ms).map((m) => m.segment.i)).toEqual([2, 3, 4]);
     expect(questionRowLabel('podcast')).toBe('🎧 Real · podcast');
     expect(questionRowLabel('upload')).toBe('🎧 Real · my audio');
+  });
+
+  it('never puts a line with English on the question side (the tutor saying the meaning gives it away)', () => {
+    const say = (m: RealVoiceMatch, text: string): RealVoiceMatch => ({ ...m, segment: { ...m.segment, text } });
+    const explained = say(match({ src: 'call:t', i: 1, kind: 'call', speaker: 'Minghui' }), '银行就是 bank 的意思');
+    const plain = say(match({ src: 'call:t2', i: 2, kind: 'call', speaker: 'Minghui' }), '我们去银行吧');
+    expect(speaksEnglish(explained)).toBe(true);
+    expect(speaksEnglish(plain)).toBe(false);
+    expect(speaksEnglish(say(plain, '我要去 A 口'))).toBe(false);
+    expect(listenRealRows([explained, plain]).map((m) => m.src)).toEqual(['call:t2']);
   });
 
   it('formats the source', () => {
@@ -177,9 +188,9 @@ describe('real voices: lessons', () => {
     expect(realVoicesPrefetchNotes(cards, ['b'], 2)).toEqual(['a', 'c']);
   });
 
-  it('cuts a lesson word ±3 s', () => {
-    expect(wordClipWindow({ kind: 'call', word_start_ms: 10_000, word_end_ms: 10_400 })).toEqual({ from: 7000, to: 13_400 });
-    expect(wordClipWindow({ kind: 'call', word_start_ms: 1000, word_end_ms: 1400 })).toEqual({ from: 0, to: 4400 });
+  it('cuts a lesson word tightly (±0.45 s): "Word" is never longer than the sentence around it', () => {
+    expect(wordClipWindow({ kind: 'call', word_start_ms: 10_000, word_end_ms: 10_400 })).toEqual({ from: 9550, to: 10_850 });
+    expect(wordClipWindow({ kind: 'call', word_start_ms: 200, word_end_ms: 600 })).toEqual({ from: 0, to: 1050 });
   });
 
   it('labels a lesson row with its date only, and badges a preferred moment', () => {

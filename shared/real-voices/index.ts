@@ -100,8 +100,8 @@ export const WORD_CLIP_LEAD_MS = 120;
 export const WORD_CLIP_TAIL_MS = 180;
 export const SENTENCE_CLIP_LEAD_MS = 100;
 export const SENTENCE_CLIP_TAIL_MS = 200;
-/** A lesson's word clip: ±3 s around the moment (people speak slowly, often around the word). */
-export const LESSON_CLIP_PAD_MS = 3000;
+/** A lesson's word clip: ±0.45 s — a little more slack than a podcast's (lesson word times are interpolated); was ±3 s, which made "Word" longer than "Sentence" (Dec 2026). */
+export const LESSON_CLIP_PAD_MS = 450;
 /** "＋ More context" adds one segment on each side, at most this many per side. */
 export const MAX_CONTEXT_STEPS = 6;
 /** Longest query (characters) the search takes. */
@@ -320,6 +320,7 @@ function speakerKey(m: RealVoiceMatch): string {
  * - audio clips only (`clip` / `seek`): a YouTube line plays only in YouTube's own player, which shows
  *   the video, so videos never come on the question side (they are on the answer side);
  * - never the learner's own voice (`isOwnVoice`);
+ * - never a line with English in it (`speaksEnglish`): it would give the answer away;
  * - only those `available` says can play now (offline: clips already on the device);
  * - ranked: the card's own lesson, other lessons, conversations, podcasts / uploads, others
  *   (`realSourceTier`); within a tier short segments first, whole-word matches first, then as given;
@@ -327,6 +328,15 @@ function speakerKey(m: RealVoiceMatch): string {
  * - the rest varied: different sources AND speakers first, then different sources, then any (one per
  *   segment); up to `max`, listed in rank order.
  */
+/**
+ * Does this line contain English (a run of 2+ Latin letters)? A tutor explaining a word in a lesson often
+ * says its English ("银行 is bank"), which on a question side gives the answer away (Dec 2026). The whole
+ * segment counts, not only the clause the row plays.
+ */
+export function speaksEnglish(m: Pick<RealVoiceMatch, 'segment'>): boolean {
+  return /[A-Za-z]{2,}/.test(m.segment.text);
+}
+
 export function listenRealRows(
   matches: readonly RealVoiceMatch[],
   opts: { max?: number; available?: (m: RealVoiceMatch) => boolean } = {},
@@ -335,7 +345,7 @@ export function listenRealRows(
   const short = (m: RealVoiceMatch) => (m.segment.end_ms - m.segment.start_ms <= SHORT_SEGMENT_MS ? 0 : 1);
   const ranked = matches
     .map((m, i) => ({ m, i }))
-    .filter(({ m }) => isAudioPlayable(m.playable) && !isOwnVoice(m) && (opts.available ? opts.available(m) : true))
+    .filter(({ m }) => isAudioPlayable(m.playable) && !isOwnVoice(m) && !speaksEnglish(m) && (opts.available ? opts.available(m) : true))
     .sort((a, b) =>
       realSourceTier(a.m) - realSourceTier(b.m)
       || short(a.m) - short(b.m)

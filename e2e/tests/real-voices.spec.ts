@@ -183,11 +183,13 @@ test('a card made in a recorded lesson hears that lesson first; nobody else hear
   expect(r.matches[0]).toMatchObject({ kind: 'call', preferred: true, title: 'Minghui in your lesson', label: '3 Oct' });
   // The lesson's lines carry English (the transcriber gave none: the index filled it in).
   expect((r.matches[0] as M & { segment: { english: string | null } }).segment.english).toBeTruthy();
-  // His own lines: marked, and last.
-  const own = r.matches.filter((m) => (m as M & { own_voice?: boolean }).own_voice);
+  // His own lines are never returned (Dec 2026) — only with include_own=1, and then marked and last.
+  expect(r.matches.some((m) => m.src === `call:${lesson.student_piece_id}`)).toBe(false);
+  const withOwn = await api<{ matches: M[] }>(request, `/api/real-voices?q=${encodeURIComponent('银行')}&note_id=${note.id}&include_own=1`, { token: a.token });
+  const own = withOwn.matches.filter((m) => (m as M & { own_voice?: boolean }).own_voice);
   expect(own.length).toBeGreaterThan(0);
   expect(own.every((m) => m.src === `call:${lesson.student_piece_id}`)).toBe(true);
-  expect((r.matches[r.matches.length - 1] as M & { own_voice?: boolean }).own_voice).toBe(true);
+  expect((withOwn.matches[withOwn.matches.length - 1] as M & { own_voice?: boolean }).own_voice).toBe(true);
   const clipUrl = `${API}/api/real-voices/clip?src=${encodeURIComponent(r.matches[0].src)}&from=0&to=4000`;
   const clip = await request.fetch(clipUrl, { headers: { Authorization: `Bearer ${a.token}` } });
   expect(clip.status()).toBe(200);
@@ -214,13 +216,13 @@ test('a card made in a recorded lesson hears that lesson first; nobody else hear
   await expect(rows.first()).toHaveClass(/listen-row--played/);
   await shot(page, '06-lesson-question');
 
-  // The answer side: open on the lesson's moment, badged, with its English; his own lines collapsed, last.
+  // The answer side: open on the lesson's moment, badged, with its English; never his own lines.
   await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
   const section = page.getByTestId('real-voices-section').first();
   await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
   await expect(section.getByTestId('real-voice-lesson-badge').first()).toHaveText('🎓 Minghui in your lesson · 3 Oct');
   await expect(section.getByTestId('real-voice-row').first().locator('.rv-en')).not.toBeEmpty();
-  await expect(section.getByTestId('real-voices-own-toggle')).toContainText('Your own voice (');
+  await expect(section.getByTestId('real-voices-own-toggle')).toHaveCount(0);
   await section.scrollIntoViewIfNeeded();
   await shot(page, '07-lesson-answer');
 });
