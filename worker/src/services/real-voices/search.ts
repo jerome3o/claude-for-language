@@ -1,0 +1,156 @@
+/**
+ * 🎧 Real voices search (docs/REAL_VOICES.md "The index"): where a word / phrase is said in the
+ * audio the learner has.
+ *
+ * - A one-word query (one word of the shared segmenter, or one character) reads the inverted index
+ *   for that exact term: one range of the WITHOUT ROWID table, at most PER_SOURCE per source,
+ *   newest sources first — one query.
+ * - Any query longer than one character also reads the index for its RAREST character (the shipped
+ *   frequency list) with `text LIKE '%query%'` — phrases, and a word inside a longer word (银行 in
+ *   银行卡) — after the whole-word matches.
+ * Access (my podcast episodes, my Watch videos, my own sources) is part of each query.
+ * (No FTS5: the tests' SQLite (sql.js) has no FTS5, and the rarest-character + LIKE path is one
+ * indexed query too.)
+ */
+import { characterRank, type FrequencyIndex } from '@shared/decks/frequency';
+import { segmentTexts, type SegmentDictionary } from '@shared/chinese/segment';
+import { normalizeRealVoiceQuery, orderRealVoiceMatches, type RealVoiceKind, type RealVoiceMatch, type RealVoicePlayable, type RealVoiceSearchResult } from '@shared/real-voices';
+import { codePointIndexOf, matchTimes, parseCharTimes } from './build';
+import { accessSql, addedAtSql } from './store';
+
+/** Candidates read per query before the variety cut. */
+export const CANDIDATES = 240;
+export const DEFAULT_LIMIT = 12;
+export const MAX_LIMIT = 40;
+
+interface HitRow {
+  src: number;
+  idx: number;
+  char_start: number;
+  word: number;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  pinyin: string | null;
+  english: string | null;
+  speaker: string | null;
+  char_times: string | null;
+  ref: string;
+  kind: RealVoiceKind;
+  source_id: string;
+  title: string;
+  label: string | null;
+  playable: RealVoicePlayable;
+  media_path: string | null;
+  segment_count: number;
+  added_at: string | null;
+}
+
+/** At most this many matches per source are read (variety: one long episode never fills the list). */
+export const PER_SOURCE = 6;
+
+function hitSql(like: boolean): string {
+  return `SELECT h.src, h.idx, h.char_start, h.word, g.start_ms, g.end_ms, g.text, g.pinyin, g.english, g.speaker, g.char_times,
+      s.ref, s.kind, s.source_id, s.title, s.label, s.playable, s.media_path, s.segment_count, ${addedAtSql('s', '?2')} AS added_at
+    FROM (
+      SELECT t.src, t.idx, t.char_start, t.word, ROW_NUMBER() OVER (PARTITION BY t.src ORDER BY t.idx, t.char_start) AS rn
+        FROM real_audio_terms t${like ? ' JOIN real_audio_segments g0 ON g0.src = t.src AND g0.idx = t.idx' : ''}
+       WHERE t.term = ?1${like ? " AND g0.text LIKE ?4 ESCAPE '\\'" : ''}
+    ) h
+    JOIN real_audio_sources s ON s.rid = h.src
+    JOIN real_audio_segments g ON g.src = h.src AND g.idx = h.idx
+    WHERE h.rn <= ${PER_SOURCE} AND s.status = 'ready' AND ${accessSql('s', '?2')}
+    ORDER BY h.src DESC, h.rn LIMIT ?3`;
+}
+
+function likePattern(q: string): string {
+  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** The query's character the fewest segments are likely to have (highest frequency rank). */
+export function rarestChar(q: string, freq: FrequencyIndex | null): string {
+  const chars = Array.from(q).filter((c) => /[㐀-鿿豈-﫿]/.test(c));
+  if (!freq) return chars[chars.length - 1] ?? '';
+  let best = chars[0] ?? '';
+  let bestRank = -1;
+  for (const c of chars) {
+    const r = characterRank(c, freq);
+    if (r > bestRank) {
+      best = c;
+      bestRank = r;
+    }
+  }
+  return best;
+}
+
+function toMatch(r: HitRow, charStart: number, len: number, exact: boolean): RealVoiceMatch {
+  const seg = { i: r.idx, start_ms: r.start_ms, end_ms: r.end_ms, text: r.text, pinyin: r.pinyin, english: r.english, speaker: r.speaker };
+  const times = matchTimes(seg, parseCharTimes(r.char_times), charStart, charStart + len);
+  return {
+    id: `${r.ref}:${r.idx}:${charStart}`,
+    src: r.ref,
+    kind: r.kind,
+    source_id: r.source_id,
+    title: r.title,
+    label: r.label,
+    playable: r.playable,
+    media_path: r.media_path,
+    segment_count: r.segment_count,
+    added_at: r.added_at,
+    segment: seg,
+    char_start: charStart,
+    char_end: charStart + len,
+    word_start_ms: times.start_ms,
+    word_end_ms: times.end_ms,
+    approx: times.approx,
+    exact,
+  };
+}
+
+export async function searchRealVoices(
+  db: D1Database,
+  userId: string,
+  rawQuery: string,
+  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null },
+): Promise<RealVoiceSearchResult> {
+  const q = normalizeRealVoiceQuery(rawQuery);
+  const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(opts.limit ?? DEFAULT_LIMIT)));
+  if (!q) return { q, matches: [], total: 0, sources: 0 };
+  const len = Array.from(q).length;
+  const isOneWord = len === 1 || segmentTexts(q, opts.dict).length === 1;
+
+  const candidates: RealVoiceMatch[] = [];
+  const seen = new Set<string>();
+  if (isOneWord) {
+    const rows = await db.prepare(hitSql(false)).bind(q, userId, CANDIDATES).all<HitRow>();
+    for (const r of rows.results ?? []) {
+      const key = `${r.src}:${r.idx}:${r.char_start}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push(toMatch(r, r.char_start, len, len > 1 || r.word === 1));
+    }
+  }
+  if (len > 1) {
+    const driver = rarestChar(q, opts.freq);
+    const rows = await db.prepare(hitSql(true)).bind(driver, userId, CANDIDATES, likePattern(q)).all<HitRow>();
+    const doneSeg = new Set<string>();
+    for (const r of rows.results ?? []) {
+      const segKey = `${r.src}:${r.idx}`;
+      if (doneSeg.has(segKey)) continue;
+      doneSeg.add(segKey);
+      const at = codePointIndexOf(r.text, q);
+      if (at < 0) continue;
+      const key = `${r.src}:${r.idx}:${at}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push(toMatch(r, at, len, false));
+    }
+  }
+  return { q, matches: orderRealVoiceMatches(candidates, limit), total: candidates.length, sources: new Set(candidates.map((c) => c.src)).size };
+}
+
+/** How many indexed sources this user can hear (the empty state says "nothing indexed yet"). */
+export async function countMySources(db: D1Database, userId: string): Promise<number> {
+  const row = await db.prepare(`SELECT COUNT(*) AS n FROM real_audio_sources s WHERE s.status = 'ready' AND ${accessSql('s', '?1')}`).bind(userId).first<{ n: number }>();
+  return Number(row?.n ?? 0);
+}

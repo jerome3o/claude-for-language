@@ -97,6 +97,8 @@ const IdiomsPage = lazy(() => import('./pages/IdiomsPage').then(m => ({ default:
 const IdiomPage = lazy(() => import('./pages/IdiomPage').then(m => ({ default: m.IdiomPage })));
 const WatchPage = lazy(() => import('./pages/WatchPage').then(m => ({ default: m.WatchPage })));
 const WatchPlayerPage = lazy(() => import('./pages/WatchPlayerPage').then(m => ({ default: m.WatchPlayerPage })));
+const MyAudioPage = lazy(() => import('./pages/MyAudioPage').then(m => ({ default: m.MyAudioPage })));
+const RealVoicesSourcePage = lazy(() => import('./pages/RealVoicesSourcePage').then(m => ({ default: m.RealVoicesSourcePage })));
 const WatchSharePage = lazy(() => import('./pages/WatchSharePage').then(m => ({ default: m.WatchSharePage })));
 // 📱 Phone practice (docs/PHONE_PRACTICE.md): the simulated apps live only in these chunks.
 const ConversationPage = lazy(() => import('./pages/ConversationPage').then(m => ({ default: m.ConversationPage })));
@@ -675,6 +677,8 @@ function AppRoutes() {
       {/* 📺 Watch (docs/WATCH.md): my videos + add one; the share target; the player (immersive, its own chrome). */}
       <Route path="/watch" element={<ProtectedRoute><Header /><WatchPage /></ProtectedRoute>} />
       <Route path="/watch/share" element={<ProtectedRoute><Header /><WatchSharePage /></ProtectedRoute>} />
+      <Route path="/my-audio" element={<ProtectedRoute><Header /><MyAudioPage /></ProtectedRoute>} />
+      <Route path="/real-voices/source" element={<ProtectedRoute><Header /><RealVoicesSourcePage /></ProtectedRoute>} />
       <Route path="/watch/:id" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load this video"><WatchPlayerPage /></ErrorBoundary></ProtectedRoute>} />
       {/* 📱 Phone practice (docs/PHONE_PRACTICE.md): the task list, and one task on the simulated phone (immersive, its own chrome). */}
       {/* 💬 Conversation helper (beta, docs/CONVERSATION_HELPER.md): the live screen (immersive, dark), past conversations. */}

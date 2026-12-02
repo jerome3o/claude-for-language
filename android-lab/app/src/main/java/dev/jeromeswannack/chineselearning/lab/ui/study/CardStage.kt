@@ -1726,6 +1726,14 @@ private fun CardBack(
                 )
             } else {
                 SentenceList(view, ui, playingKey, actions, modifier = Modifier.keepTaps().sentencesOutline(), practise = practise, history = listHistory, roundMarks = if (pass == null) roundMarks else emptyList(), questionOrder = questionOrder)
+                // 🎧 Real voices (experimental): the word in his podcasts / videos, text + source now the answer is out.
+                val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
+                if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && rvApp != null) {
+                    dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
+                        rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
+                        modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = true,
+                    )
+                }
             }
         }
     }

@@ -34,6 +34,8 @@ export interface EpisodeRow {
   stt_started_at: string | null;
   api_origin: string | null;
   segments_json: string | null;
+  /** Soniox's token times (🎧 Real voices word clips; services/real-voices/build.ts packTokenTimes), NULL before Dec 2026. */
+  token_times_json?: string | null;
   provider: string | null;
   usage_json: string | null;
   requested_by: string | null;

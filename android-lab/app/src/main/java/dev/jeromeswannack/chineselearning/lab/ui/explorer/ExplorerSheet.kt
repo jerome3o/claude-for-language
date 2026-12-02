@@ -533,6 +533,7 @@ private fun WordViewHost(item: ExplorerItem.Word, controller: ExplorerController
             onDrill = { t, pool -> controller.startDrill(t, pool) },
             onIdiom = env.openIdiom?.let { open -> { open(hanzi) } },
             cardExtras = ui.mine?.card?.noteId?.let { noteId -> { CardVariantsHost(noteId, hanzi, "word", env, controller) } },
+            realVoices = env.realVoices?.let { section -> { section(hanzi) } },
         ),
         onOpenCard = { ui.mine?.card?.let { c -> env.openCard?.invoke(c.noteId) } },
         onBumpHold = wordPicker?.let { p ->

@@ -1,0 +1,192 @@
+# 🎧 Real voices (experimental)
+
+Jerome (Dec 2026): the app's voices are AI voices, and he worries he hears too few voices and picks up
+AI-specific intonation. The app already holds real audio — transcribed podcast episodes (an R2 copy +
+Soniox's token times) and Watch videos (Gemini's timed lines, played through YouTube's embed). **Real
+voices** indexes every word and sentence of that audio, so a word he is learning can be **heard said by
+real people**: the word alone, the sentence around it, more context on request, and the source to open it in.
+
+Behind Settings → Study → **"🎧 Real voices (experimental)"** (`users.real_voices`, NULL = the default:
+on for admins, off for everyone else; `PUT /api/profile/real-voices`, `real_voices` / `real_voices_setting`
+on `/api/auth/me`, cached on the device — web localStorage `realVoices`, Lab `Prefs.realVoices`).
+
+## Where it shows
+
+| | Web | Lab app |
+|---|---|---|
+| The explorer's Word view: **🎧 Heard in your audio (N)** after "In context" | `components/explorer/WordView.tsx` → `components/realVoices/RealVoices.tsx` `RealVoicesSection` | `ui/explorer/ExplorerViews.kt` (`WordViewActions.realVoices`, `ExplorerEnv.realVoices`) → `ui/realvoices/RealVoicesUi.kt` |
+| The ＋ Add page: Chinese typed / said → the same section under the box ("Not in your podcasts or videos yet" when none) | `pages/AddPage.tsx` | `ui/add/AddScreen.kt` (`AddUi.realQuery`, `AddActions.realVoices`) |
+| A listening card's QUESTION side (audio → 汉字, "Listen in context"): up to two rows **🎧 Real · podcast** with ▶ Sentence / ▶ Word — audio only, never the text or the title | `components/study/ListenContext.tsx` (`extraRows`) ← `RealVoiceQuestionRows` | `ui/study/ListenContextUi.kt` → `RealVoiceQuestionRows` |
+| The listening card's ANSWER side: the section, collapsed, with the text and the source now the answer is out | `pages/StudyPage.tsx` (under the sentence list) | `ui/study/CardStage.kt` (under `SentenceList`) |
+| Settings toggle | `components/settings/RealVoicesSetting.tsx` | `ui/realvoices/RealVoicesSettings.kt` |
+
+Each row: the segment's Chinese with the match marked, its English, then **▶ <the word>** (a tight clip of the
+word alone; "≈" when its time is interpolated), **▶ Sentence** (the segment), **＋ More context** (one segment
+more on each side, up to six a side; the row shows them and ▶ becomes "With context", playing the whole run),
+the source line ("Podcast · Episode · 12:34 · speaker 2") and **Open ›**:
+- a podcast episode → the Lab app's episode player at that segment (`/podcasts/episodes/:id?at=ms`); the web has
+  no podcast player, so its **source page** `/real-voices/source?src=&at=` lists the 40 segments around that
+  moment with ▶ per sentence and ▶ Play on (sentence after sentence);
+- a Watch video → `/watch/:id?at=ms` (both apps start the player there, 250 ms early). A video row has
+  **▶ Watch the line** instead of the clip buttons: YouTube media is only ever played in YouTube's own embedded
+  player (docs/WATCH.md), so it is never cut, downloaded or played hidden — videos never appear on the question side.
+
+Playback follows the playback bus: a real clip stops whatever else plays, and never starts while the microphone
+is open (web `holdMic` / `stopAllPlayback`, Lab `PlaybackBus`).
+
+**Offline**: searches are kept on the device (web IndexedDB `real-voices` → `results`; Lab JsonCache
+`realvoices/search/<q>`), used at once and refreshed when older than 6 h; clips are kept too (web IndexedDB
+`clips`, Lab `files/real-voices/*.mp3`, the oldest dropped past 400), so a clip heard once plays again at once,
+offline included. A clip never fetched says "Needs a connection".
+
+Shared rules: `shared/real-voices/index.ts` (the query, the variety order, word / sentence windows, context
+expansion, the question side, labels, "Open in source" paths) — Lab `core/…/realvoices/RealVoices.kt`,
+parity-tested (`android-lab/parity/fixtures/real-voices.ts` → `RealVoicesParityTest`).
+
+## The index (D1, migration 0162)
+
+- `real_audio_sources` — one row per source (`rid` INTEGER key, `ref` = `podcast:<id>` / `video:<id>`, kind,
+  title, label, `playable` clip | youtube | none, the R2 key, the MP3 frame length + count, segment / term
+  counts, `token_times` 1 = exact word times, status indexing | ready | failed, `index_version`). Shared:
+  ONE index per episode / video for everyone, like the transcripts. `owner_id` is for sources only their owner
+  hears (uploads, later).
+- `real_audio_segments` — (src, idx): start / end ms, text, pinyin, English, speaker, and `char_times`
+  (JSON `[s0, e0, s1, e1, …]` per code point, ms from the segment start, -1 unknown) when token times exist.
+- `real_audio_terms` — the inverted index, **WITHOUT ROWID with PRIMARY KEY (term, src, idx, char_start)**: every
+  word of a segment from the shared deterministic segmenter (`shared/chinese/segment.ts`, the same dictionary
+  as the apps) plus every Han character of a longer word (`word` 0). All the rows of a term sit together, so a
+  lookup is one range read of the table itself.
+- `real_audio_frames` — an MP3 source's frame table in chunks of 2048 frames: base64 little-endian uint32
+  byte offsets of every audio frame (+ the end of the audio).
+- `podcast_episodes.token_times_json` — Soniox's tokens of an episode, packed (`{ t, s (delta-coded), d }`),
+  written by the transcription job from Dec 2026 so a word can be cut tightly. Episodes transcribed before
+  have none: their word times are **interpolated** by character position (`approx: true`, shown as "≈").
+
+**Who hears what**: decided in every query, never copied — a podcast episode on my list
+(`podcast_episode_users`), a Watch video on my list (`watch_video_users`), or a source I own (`owner_id`).
+Taking an episode off My episodes takes its clips away at once. Nothing reaches anyone who hasn't the source.
+
+### Search (`GET /api/real-voices?q=&limit=`)
+
+`services/real-voices/search.ts`: the query normalised (`normalizeRealVoiceQuery`: Chinese only, ≤ 30
+characters), then
+1. a one-word query (one segmenter word, or one character): `WHERE term = ?` on the term table — at most
+   `PER_SOURCE` (6) matches per source (a window function), newest sources first, up to 240 candidates;
+2. any query longer than one character, also: its **rarest character** (the shipped frequency list) with
+   `text LIKE '%query%'` — phrases ("一起去看"), and a word inside a longer word (银行 in 银行卡, `exact: false`).
+Each candidate gets the match's own times (token times, else interpolated), and `orderRealVoiceMatches`
+picks the list: whole-word matches first, sentences of 1.5–20 s, newest sources, one per segment, round-robin
+over sources, each preferring a speaker it hasn't shown. **No FTS5**: the trigram tokenizer would serve
+phrases, but the tests' real SQLite (sql.js, `services/__tests__/sqlite-d1.ts`) has no FTS5, so a migration
+with it would break every D1 test; the rarest-character path is one indexed query too.
+
+**Speed** (`__tests__/real-voices.test.ts`, sql.js / wasm — slower than D1's native SQLite): over 60 sources ×
+200 segments (≈ 240k term rows) a word lookup took ≈ 16 ms and a phrase ≈ 7 ms. The route returns its own
+`ms`.
+
+### Clips (`GET /api/real-voices/clip?src=&from=&to=`)
+
+`services/real-voices/clip.ts`: the whole MP3 frames covering [from, to) (+ one frame before, for the MP3 bit
+reservoir), found in the frame table chunk rows (ONE indexed D1 read) and cut from the R2 copy with ONE range
+read — a small standalone MP3 that plays from its first byte (no seeking on the device, so no VBR seek error).
+`X-Clip-From-Ms` / `X-Clip-To-Ms` say where in the source it starts / ends (exact to a frame, ≈ 26 ms). ≤ 5
+minutes. Signed in + the access rule above (404 otherwise); `applyStoredFileHeaders`; `Cache-Control: private`.
+The windows are the apps' (`wordClipWindow`: the word −120 / +180 ms, at least 700 ms; `sentenceClipWindow`:
+−100 / +200 ms). A non-MP3 podcast copy (`.m4a`) is indexed with `playable: 'none'`: its text and "Open ›"
+show, no clip (cutting AAC out of MP4 needs its sample tables — not built).
+
+`GET /api/real-voices/segments?src=&from_i=&to_i=` (≤ 40) — "＋ More context" and the web's source page
+(`&at=ms` = the 40 around that moment).
+
+## Indexing
+
+`services/real-voices/job.ts` on **audio-lesson-queue** (`{ kind: 'real_voices_index', sourceKind, sourceId }`):
+queued when a podcast episode becomes ready (`services/podcasts/job.ts` `finish`), a Watch video becomes ready
+(`services/watch/job.ts`) and when an admin re-segments an episode. A podcast's R2 copy is walked once,
+streaming (`transcript-timing/mp3-index.ts` `indexMp3`), into the frame table. A re-index replaces the rows;
+a source no longer ready is dropped. Writes are batched (segments with bound values, terms as inline literals
+— Han characters and integers only, checked).
+
+**Backfill**: `POST /api/admin/real-voices/backfill { dry_run? = true, limit?, inline? }` (every ready episode /
+video with no index of the current `REAL_VOICES_INDEX_VERSION`; `inline` indexes the first three in the
+request) and `GET /api/admin/real-voices/stats`. MCP: `real_voices_backfill` (admin) and `real_voices_search
+{ q }` (the signed-in user's own matches + the server's lookup ms).
+
+Account deletion removes sources the user owns with their rows; shared sources stay (like the transcripts).
+
+## Analytics
+
+`real_voices.search { where, results, cached }`, `real_voices.play { what: word | sentence | context, kind,
+where: explorer | add | card | question | source, cached }`, `real_voices.context { steps, kind }`,
+`real_voices.open_source { kind, where }`, `real_voices.setting { on }`, `server.real_voices_indexed { kind,
+segments, terms, clip, ms }`. Ids / enums / counts only.
+
+## Tests
+
+- Worker `services/real-voices/__tests__/real-voices.test.ts` (real SQLite with every migration): build (token
+  packing, per-character times, terms), the index from synthetic podcast + Watch fixtures, word / phrase /
+  substring search, access control (another user, a removed episode, owned sources), clips cut at real MP3 frame
+  boundaries that decode, context, interpolated times, re-index / delete, speed.
+- `shared/real-voices/real-voices.test.ts`; Lab `RealVoicesParityTest`; Lab screenshots
+  (`RealVoicesScreenshotTest`).
+- E2E `e2e/tests/real-voices.spec.ts`: `POST /api/test/real-voices` seeds a ready podcast episode made of
+  generated silence and made-up lines (one token per character) + a Watch video, indexed inline; the explorer
+  shows the section, ▶ plays a clip, the Add page finds a phrase, a listening card shows the real rows.
+  Synthetic audio only — never real podcast / YouTube audio in the repo.
+
+## My audio (his own audio files)
+
+Jerome buys and downloads Chinese audio (courses, audiobooks) and wants its voices too. **🎧 My audio**
+(web `/my-audio` — More → Practice / Tools; Lab `/my-audio`, the system file picker): pick a file (mp3, m4a /
+m4b / mp4, aac, wav, ogg / opus, webm, flac; ≤ 500 MB), give it a title and an optional series / source, upload.
+
+- **Upload** — an R2 multipart upload driven by the app in **8 MiB parts** (`POST /api/my-audio` →
+  `PUT /api/my-audio/:id/parts/:n` raw bytes → `POST …/complete`). **Resumable**: each part that arrived is a row
+  in `user_audio_parts`; a part is retried (4 tries, growing wait); after a lost connection, picking the same file
+  again (same name + size) sends only the missing parts. Kept privately in R2 **`user-audio/<user>/<id>.<ext>`**
+  (person-made: never collected — `STORAGE_PREFIXES`; never served by `/api/audio` — `OWN_ROUTE_MEDIA_PREFIXES` in
+  `shared/media/access.ts`; account deletion removes the rows and the files).
+- **Transcription** — the podcast pipeline's pieces, not a fork (`services/user-audio/index.ts` on
+  audio-lesson-queue, `{ kind: 'user_audio', audioId }`, the row is the checkpoint): Soniox async on a signed link
+  (`/api/user-audio-source/:id?exp=&sig=`, the podcasts' HMAC), diarization + token times, the same sentence-sized
+  segments, automatic pinyin, the same translator 40 a call; 3 tries a stage, then failed with a reason (↻ Try again).
+  E2E_TEST_MODE: the podcasts' stand-in lines, run inline. Without `SONIOX_API_KEY` the page says so.
+- **Indexed** when ready (kind `upload`, `owner_id` = the uploader — nobody else ever hears it). An **MP3** gets the
+  frame table and plays as cut clips like podcasts; **any other format** can't be cut at byte ranges, so it is
+  `playable: 'seek'`: the apps stream the whole file from **`/api/user-audio-media/:id`** (the owner only: the web's
+  media token `?mt=` — an `<audio>` element can't send a header — or the Lab's Bearer; Range → 206) and play
+  [from, to] by seeking (web `services/realVoices.ts` `playSeek`, Lab `RealClipPlayer.playStream`). Seek clips need a
+  connection; cut clips are kept on the device.
+- **Open** = the source page (web `/real-voices/source?src=upload:<id>`, Lab the same path — its own screen in
+  `ui/myaudio/MyAudioNav.kt`): the transcript, ▶ per sentence, ▶ Play on (web). Rename (`PATCH`), Delete (the file,
+  its index and the row).
+- Data: `user_audio` + `user_audio_parts` (migration 0163). Cost guard `jobs`: `POST /api/my-audio` and `…/retry`.
+- Analytics: `my_audio.upload { mb, parts }` (server), `my_audio.open { status }`, `my_audio.delete`,
+  `server.user_audio_transcribed { ok, stage, minutes, segments }`.
+- Tests: worker `services/user-audio/__tests__/user-audio.test.ts` (parts in any order / twice, refused sizes, missing
+  parts, the transcription with a stand-in transcriber, the index for its owner only, a non-MP3 file as `seek`, the
+  owner-only media route, delete); E2E `e2e/tests/my-audio.spec.ts` (a generated WAV uploaded from the page, transcribed
+  by the stand-in, found by search for its owner only, opened); Lab `MyAudioScreenshotTest`.
+
+## Adding a source
+
+A source is **segments** (index, start / end ms, text, pinyin, English, speaker) + **who may hear it** + **how
+its audio is played**. Nothing in the search, the apps or the clip route knows the kinds beyond their labels:
+
+1. **An adapter** in `SOURCE_ADAPTERS` (`services/real-voices/job.ts`): `load(env, id)` → `IndexSourceInput`
+   (`kind`, `source_id`, title, label, segments, optional `char_times` per segment from token times — else times
+   are interpolated) or null when it is gone / not ready; `pending(db, version, limit)` for the backfill.
+2. **Who hears it**: a source only its owner hears sets `owner_id` — nothing else to do. A shared one adds a SQL
+   clause for its kind to `SHARED_ACCESS` / `SHARED_ADDED_AT` (`services/real-voices/access.ts`).
+3. **How it plays** (`playable`): an **MP3 in R2** → pass `audio_key` + the frame table (`frameTable`) and it is
+   `clip` (cut by `/api/real-voices/clip`, kept on the device); any other file → `seek` with `media_path` = the
+   kind's own owner-only route that streams the file with Range (the web adds its media token `?mt=`, the Lab app
+   its Bearer — `routes/user-audio.ts` `userAudioMediaPublic` is the model); `youtube` / `none` otherwise.
+4. **Index it** when it becomes ready: `enqueueRealVoicesIndex(env, kind, id)` (audio-lesson-queue), and
+   `deleteSource(db, sourceRef(kind, id))` when it is deleted.
+5. **A label** in `REAL_VOICE_KIND_LABELS` (`shared/real-voices`; Lab `RealVoices.KIND_LABELS` — parity-tested). An
+   unknown kind still works (its label is its name; "Open ›" goes to the generic source page).
+
+## Not yet
+- **Lessons** — recorded video-call lessons as a third source (the tutor's own track), ranked first on cards made from that lesson.
+- "🎧 Hear it said for real" on the reading / meaning cards' answer side.

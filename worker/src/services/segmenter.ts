@@ -6,16 +6,23 @@
  * Used for the server's automatic sentence pinyin (answer-check.ts `appPinyin`): words joined, as the card standard
  * writes them ("wǒmen", "běnlái"), never one syllable at a time.
  */
-import { parseFrequencyList } from '@shared/decks/frequency';
+import { parseFrequencyList, type FrequencyIndex } from '@shared/decks/frequency';
 import { buildSegmentDictionary, parseSegmentWords, type SegmentDictionary } from '@shared/chinese/segment';
 // Relative paths, not '@shared': wrangler's module rules resolve the file from the importer's folder.
 import wordFreqText from '../../../shared/data/frequency/word-freq.txt';
 import segmentWordsText from '../../../shared/data/frequency/segment-words.txt';
 
 let dict: SegmentDictionary | null = null;
+let freq: FrequencyIndex | null = null;
+
+/** The shipped frequency list (word + character ranks), parsed on first use. */
+export function frequencyIndex(): FrequencyIndex {
+  if (!freq) freq = parseFrequencyList(wordFreqText);
+  return freq;
+}
 
 /** The segment dictionary (built on first use, then kept for the isolate's life). */
 export function segmentDictionary(): SegmentDictionary {
-  if (!dict) dict = buildSegmentDictionary(parseFrequencyList(wordFreqText).words, parseSegmentWords(segmentWordsText));
+  if (!dict) dict = buildSegmentDictionary(frequencyIndex().words, parseSegmentWords(segmentWordsText));
   return dict;
 }

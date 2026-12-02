@@ -12,6 +12,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import { adminMiddleware } from '../middleware/auth';
+import { enqueueRealVoicesIndex } from '../services/real-voices/job';
 import { resolveUserRef } from '../services/admin/inspect';
 import { getEpisode, parseSegments, updateEpisode } from '../services/podcasts/store';
 import { mergeSegmentsIntoSentences, untranslated, type PodcastSegment } from '../services/podcasts/segments';
@@ -131,6 +132,8 @@ routes.post('/admin/podcasts/episodes/:id/resegment', async (c) => {
     ...(needsEnglish ? { status: 'translating', progress: 'Translating…', progress_done: after.length - untranslated(after).length, progress_total: after.length, attempts: 0 } : { progress_done: after.length, progress_total: after.length }),
   });
   if (needsEnglish) await c.env.AUDIO_LESSON_QUEUE.send({ kind: 'podcast_episode', episodeId: ep.id } as never);
+  // 🎧 Real voices: the segments changed — re-index (a translating episode is re-indexed when it is ready again).
+  else await enqueueRealVoicesIndex(c.env, 'podcast', ep.id).catch(() => {});
   console.log('[podcasts] re-segmented', ep.id, before.length, '→', after.length, 'by', c.get('user').id);
   return c.json({ id: ep.id, title: ep.title, dry_run: false, changed: true, ...view });
 });

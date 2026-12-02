@@ -35,6 +35,7 @@ import { itemForText } from '@shared/explorer/stack';
 import type { ReaderWord } from '@shared/reader/words';
 import { useNetwork } from '../contexts/NetworkContext';
 import { useExplorer } from '../components/explorer/ExplorerContext';
+import { RealVoicesSection } from '../components/realVoices/RealVoices';
 import { useVoiceDictation, type DictatedAnswer } from '../hooks/useVoiceDictation';
 import { VoiceTextInputView } from '../components/voice/VoiceTextInput';
 import { preloadSegmenter, useSegmentedWords } from '../services/chineseSegmenter';
@@ -445,6 +446,7 @@ export function AddPage() {
   const [photo, setPhoto] = useState<PhotoState | null>(null);
   const [focus, setFocus] = useState(0);
   const [typedLine, setTypedLine] = useState<string | null>(null);
+  const [realQuery, setRealQuery] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<ChineseCandidate[] | null>(null);
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -526,7 +528,10 @@ export function AddPage() {
     setLookupError(null);
     setCandidates(null);
     setTypedLine(null);
+    setRealQuery(null);
     if (kind === 'chinese') {
+      // 🎧 Real voices: the same text in his real audio, under the box (docs/REAL_VOICES.md).
+      setRealQuery(text);
       // A word → straight to the explorer; a sentence → its words to pick from.
       if (hanCount(text) <= 4) lookUp(text);
       else setTypedLine(text);
@@ -552,6 +557,7 @@ export function AddPage() {
     setMethod(m);
     setPhoto(null);
     setTypedLine(null);
+    setRealQuery(null);
     setCandidates(null);
     setLookupError(null);
     const next = boxKey + 1;
@@ -643,6 +649,7 @@ export function AddPage() {
           {lookupError && <p className="add-error" role="alert">{lookupError}</p>}
           {typedLine && <WordLine text={typedLine} primary onLookUp={(w, hint) => lookUp(w, hint, typedLine)} testId="add-typed-line" />}
           {candidates && <Candidates words={candidates} onLookUp={(c) => lookUp(c.hanzi, { pinyin: c.pinyin, gloss: c.english })} />}
+          {realQuery && method && method !== 'photo' && <RealVoicesSection key={realQuery} query={realQuery} where="add" showEmpty />}
         </section>
 
         {results.length > 0 && (

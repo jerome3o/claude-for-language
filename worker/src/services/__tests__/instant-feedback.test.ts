@@ -229,6 +229,12 @@ describe('coach_check (the Coach: ✏️ Check, ⚡ Quick check)', () => {
     expect(ok.result?.route).toBe('clean');
     expect(ok.issues).toEqual({});
     expect(fakeInstantIssues({ ...COACH, answer: '你好吗吗' })).toEqual({ question_form: 0.95 });
+    // A word that changes the meaning (the literal-reading hint).
+    const seen = await instantFeedback(env, { ...COACH, answer: '我最近看到了很多YouTube视频' });
+    expect(seen.result?.route).toBe('flagged');
+    expect(seen.result?.signals.meaning).toBe('partly');
+    expect(seen.issues).toEqual({ unnatural: 0.85 });
+    expect((await instantFeedback(env, { ...COACH, answer: '我最近看了很多YouTube视频' })).result?.route).toBe('clean');
     expect(fakeInstantIssues({ ...READ })).toEqual({});
   });
 });

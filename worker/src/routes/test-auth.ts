@@ -6,6 +6,12 @@ import * as tutorJobs from '../db/tutor-notes-queries';
 import * as insightsQ from '../db/insights-queries';
 import * as huntDb from '../db/picture-hunt-queries';
 import { ensureClaudeRelationship } from '../services/relationships';
+import * as podcastStore from '../services/podcasts/store';
+import * as watchStore from '../services/watch/store';
+import { pinyinLine } from '../services/podcasts/segments';
+import { assembleMp3 } from '../services/audio-lessons/mp3';
+import { packTokenTimes } from '../services/real-voices/build';
+import { runRealVoicesIndex } from '../services/real-voices/job';
 import type { HuntObject } from '@shared/picture-hunt';
 
 /**
@@ -403,6 +409,41 @@ testAuth.post('/recordings', async (c) => {
     events.push({ id: eventId, note_id: noteId, card_id: cardId });
   }
   return c.json({ deck_id: deckId, events });
+});
+
+/**
+ * 🎧 Real voices (docs/REAL_VOICES.md): a ready podcast episode made of generated silence and the
+ * given (made-up) Chinese lines with one token per character, on the user's list, indexed at once —
+ * and, with `video: true`, a ready Watch video with the same lines.
+ */
+testAuth.post('/real-voices', async (c) => {
+  const b = await c.req.json<{ user_id: string; lines?: string[]; title?: string; podcast?: string; guid?: string; video?: boolean }>();
+  const lines = b.lines?.length ? b.lines : ['我们今天去银行取钱吧。', '你的银行卡在哪里？', '明天下午我们一起去看电影。', '这个问题有点难，我们慢慢说。'];
+  const feed = { feed_url: 'https://feeds.example.com/e2e-real-voices.rss', title: b.podcast ?? 'Made-up Mandarin Chat', image_url: null };
+  const guid = b.guid ?? `rv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const ep = { guid, title: b.title ?? 'Episode 3: Errands', published_at: null, duration_s: lines.length * 5, enclosure_url: `https://cdn.example.com/${guid}.mp3`, enclosure_type: 'audio/mpeg', enclosure_bytes: null, image_url: null, description: '', link: null };
+  const id = await podcastStore.episodeIdFor(feed.feed_url, guid);
+  await podcastStore.insertEpisode(c.env.DB, id, feed, ep, b.user_id, new URL(c.req.url).origin);
+  const segments = lines.map((text, i) => ({ i, start_ms: i * 5000, end_ms: i * 5000 + Math.min(4800, Array.from(text).length * 250), text, speaker: i % 2 ? '2' : '1', lang: 'zh', pinyin: pinyinLine(text), english: null }));
+  const tokens = lines.flatMap((text, i) => Array.from(text).map((ch, k) => ({ text: ch, start_ms: i * 5000 + k * 250, end_ms: i * 5000 + (k + 1) * 250 - 20 })));
+  const mp3 = assembleMp3([{ kind: 'silence', ms: lines.length * 5000 + 1000 }]);
+  const key = `podcast-episodes/${id}.mp3`;
+  await c.env.AUDIO_BUCKET.put(key, mp3.bytes, { httpMetadata: { contentType: 'audio/mpeg' } });
+  await podcastStore.updateEpisode(c.env.DB, id, {
+    status: 'ready', audio_key: key, audio_mime: 'audio/mpeg', audio_bytes: mp3.bytes.byteLength, duration_ms: lines.length * 5000,
+    segments_json: JSON.stringify(segments), token_times_json: JSON.stringify(packTokenTimes(tokens)), finished_at: new Date().toISOString(),
+  });
+  await podcastStore.linkEpisodeUser(c.env.DB, b.user_id, id);
+  const out: Record<string, unknown> = { episode_id: id, podcast: await runRealVoicesIndex(c.env, 'podcast', id) };
+  if (b.video) {
+    const vid = `rv${Math.random().toString(36).slice(2, 11)}`.slice(0, 11);
+    await watchStore.insertVideo(c.env.DB, { id: vid, title: 'A made-up family drama, episode 1', channel: 'Made-up Channel', duration_ms: lines.length * 4000, userId: b.user_id });
+    await watchStore.updateVideo(c.env.DB, vid, { status: 'ready', lines_json: JSON.stringify(lines.map((zh, i) => ({ i, start_ms: i * 4000, end_ms: i * 4000 + 3500, zh, pinyin: pinyinLine(zh), english: null, speaker: null }))), finished_at: new Date().toISOString() });
+    await watchStore.linkVideoUser(c.env.DB, b.user_id, vid);
+    out.video_id = vid;
+    out.video = await runRealVoicesIndex(c.env, 'video', vid);
+  }
+  return c.json(out);
 });
 
 testAuth.post('/cleanup', async (c) => {

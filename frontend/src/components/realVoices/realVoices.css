@@ -1,0 +1,209 @@
+/* 🎧 Real voices (docs/REAL_VOICES.md) — mobile first. */
+.rv-section {
+  margin-top: 1rem;
+}
+
+.rv-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-light);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rv-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.rv-row {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--color-surface);
+  padding: 0.75rem;
+}
+
+.rv-zh {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.rv-mark {
+  background: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+.rv-en {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.rv-context {
+  margin: 0.25rem 0;
+  font-size: 0.95rem;
+  color: var(--color-text-light);
+}
+
+.rv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+}
+
+.rv-btn {
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-primary);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rv-btn.playing {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.rv-btn--word {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.rv-btn--word.playing {
+  filter: brightness(0.9);
+}
+
+.rv-btn--quiet {
+  border-color: var(--color-border);
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.rv-btn:disabled {
+  opacity: 0.6;
+}
+
+.rv-approx {
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.rv-source {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--color-text-light);
+}
+
+.rv-kind {
+  flex: none;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  font-size: 0.72rem;
+}
+
+.rv-source-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-open {
+  flex: none;
+  min-height: 44px;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.rv-muted,
+.rv-notice {
+  margin: 0.25rem 0;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.rv-question {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.rv-question-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--color-surface);
+}
+
+.rv-question-label {
+  flex: 1;
+  min-width: 8rem;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-text-light);
+}
+
+/* The web's source page (podcast episodes have no web player). */
+.rv-source-page .rv-seg {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.rv-source-page .rv-seg--at {
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-radius: 8px;
+}
+
+.rv-source-page .rv-seg-time {
+  flex: none;
+  width: 3.25rem;
+  font-size: 0.75rem;
+  color: var(--color-text-light);
+  padding-top: 0.75rem;
+}
+
+.rv-source-page .rv-seg-text {
+  flex: 1;
+  min-width: 0;
+}

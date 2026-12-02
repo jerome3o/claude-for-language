@@ -56,6 +56,16 @@ describe('normalizeQuickHelp', () => {
     expect(normalizeQuickHelp({ ok: true, explanation: 'Fine.', hint_where: '', hint_what: '', hint_fragment: '', corrected: '' }, INPUT))
       .toMatchObject({ ok: true, corrected: '我吃了饭先' });
   });
+  it('the translation and the literal reading: both lines or neither, never on ok, never the answer', () => {
+    const lit = { literal_reading: 'I ate the meal, then first.', literal_why: '先 at the end reads like an afterthought.' };
+    expect(normalizeQuickHelp({ ...GOOD, translation: ' I ate first. ', ...lit }, INPUT)).toMatchObject({ translation: 'I ate first.', ...lit });
+    expect(normalizeQuickHelp({ ...GOOD, ...lit, literal_why: '' }, INPUT)).toMatchObject({ literal_reading: null, literal_why: null });
+    expect(normalizeQuickHelp({ ...GOOD, literal_reading: '', literal_why: 'x' }, INPUT)).toMatchObject({ literal_reading: null, literal_why: null });
+    expect(normalizeQuickHelp({ ...GOOD, ...lit, ok: true }, INPUT)).toMatchObject({ ok: true, literal_reading: null, literal_why: null });
+    expect(normalizeQuickHelp({ ...GOOD, ...lit, literal_why: 'It should be 我先吃了饭.' }, INPUT)).toMatchObject({ literal_reading: null, literal_why: null });
+    // Older answers without the fields still normalise (translation empty).
+    expect(normalizeQuickHelp(GOOD, INPUT)).toMatchObject({ translation: '', literal_reading: null, literal_why: null });
+  });
   it('the user turn carries the meaning and the pills', () => {
     expect(quickHelpUserTurn({ ...INPUT, meaning: 'I eat first' })).toBe("What the learner meant (English): I eat first\nThe learner's sentence: 我吃了饭先\nThe instant check's pills: Word order?");
     expect(quickHelpCacheText({ text: '我吃了饭先。', pills: ['b', 'a'] })).toBe(quickHelpCacheText({ text: '我吃了饭先', pills: ['a', 'b'] }));
@@ -87,7 +97,13 @@ describe('quickHelp', () => {
 
   it('E2E stand-in', async () => {
     expect(fakeQuickHelp(INPUT).hints[0]).toBe('Look at where 先 is.');
+    expect(fakeQuickHelp(INPUT).literal_reading).toBeNull(); // a word-order slip that keeps the meaning
     expect(fakeQuickHelp({ text: '你好' }).ok).toBe(true);
+    expect(fakeQuickHelp({ text: '我先吃了饭。' }).translation).toBe('I ate first.');
+    const seen = fakeQuickHelp({ text: '我最近看到了很多YouTube视频', pills: ['Unnatural phrasing?'] });
+    expect(seen.literal_reading).toMatch(/caught sight of/);
+    expect(seen.literal_why).toMatch(/看到/);
+    expect(normalizeQuickHelp({ ...seen, hint_where: seen.hints[0], hint_what: seen.hints[1], hint_fragment: seen.hints[2] }, { text: '我最近看到了很多YouTube视频' }).literal_reading).toBe(seen.literal_reading);
     expect((await quickHelp(null, INPUT, { apiKey: 'x', fake: true })).help.corrected).toBe('我先吃了饭。');
   });
 });

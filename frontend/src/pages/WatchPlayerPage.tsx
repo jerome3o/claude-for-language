@@ -61,6 +61,9 @@ export function WatchPlayerPage() {
   const explorer = useExplorer();
   const { isOnline } = useNetwork();
   const known = useKnownHanzi();
+  // ?at=ms (🎧 Real voices' "Open in source"): start at that line, a little early (WATCH_LINE_LEAD_MS).
+  const atParam = params.get('at');
+  const atMs = atParam !== null && atParam !== '' && Number.isFinite(Number(atParam)) ? Math.max(0, Number(atParam) - 250) : null;
   const source = params.get('source') === 'share' ? 'share' : params.get('source') === 'show' ? 'show' : 'paste';
 
   const [video, setVideo] = useState<WatchVideoDetail | null>(null);
@@ -118,7 +121,7 @@ export function WatchPlayerPage() {
       const cached = await cachedWatchVideo(id);
       if (cached && alive) setVideo(cached);
       const local = await localPosition(id);
-      if (alive) setStartMs(resumeAtMs(local ?? cached?.position_ms ?? 0, cached?.duration_ms ?? null));
+      if (alive) setStartMs(atMs ?? resumeAtMs(local ?? cached?.position_ms ?? 0, cached?.duration_ms ?? null));
       if (!navigator.onLine) {
         if (alive) setLoaded(true);
         return;
@@ -127,7 +130,7 @@ export function WatchPlayerPage() {
         const fresh = await fetchWatchVideo(id);
         if (!alive) return;
         setVideo(fresh);
-        if (local === null && !cached) setStartMs(resumeAtMs(fresh.position_ms, fresh.duration_ms));
+        if (local === null && !cached && atMs === null) setStartMs(resumeAtMs(fresh.position_ms, fresh.duration_ms));
       } catch (err) {
         if (!alive) return;
         if ((err as { status?: number }).status === 404) setMissing(true);

@@ -75,6 +75,7 @@ import { StudyCardFooter, type ReRecordBarProps } from '../components/study/ReRe
 import { StudyMenuItem } from '../components/study/StudyMoreMenu';
 import { OfflineAudioNote } from '../components/study/OfflineAudioNote';
 import { ListenContext, type ListenContextStats } from '../components/study/ListenContext';
+import { RealVoiceQuestionRows, RealVoicesSection } from '../components/realVoices/RealVoices';
 import { listenContextProps } from '@shared/study/listenContext';
 import { TutorNoteLine } from '../components/study/TutorNoteLine';
 import { YouSaid, YouSaidFailed, YouSaidOffline, YouSaidPending, YouSaidRow } from '../components/study/YouSaid';
@@ -1846,6 +1847,7 @@ export function StudyCard({
               onStats={onListenStats}
               shownKeys={listenShown}
               onShown={onListenShown}
+              extraRows={<RealVoiceQuestionRows word={card.note.hanzi} />}
               wordNote={
                 <>
                   {wordAudioComing && recordings.length === 0 && (
@@ -3742,6 +3744,9 @@ export function StudyCard({
                     roundRows={roundMarks}
                     questionOrder={listenShown ?? undefined}
                   />
+                  {/* 🎧 Real voices (experimental): the word heard in his own podcasts / videos, with the
+                      text and the source now the answer is out (docs/REAL_VOICES.md). */}
+                  {card.card_type === 'audio_to_hanzi' && !pass && <RealVoicesSection query={card.note.hanzi} where="card" collapsed />}
                 </div>
               </div>
             </>

@@ -163,6 +163,14 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'watch_video_users', sql: `DELETE FROM watch_video_users WHERE user_id = ?1` },
   { label: 'watch_videos_unlinked', sql: `UPDATE watch_videos SET requested_by = NULL WHERE requested_by = ?1` },
   { label: 'transcript_timing_checks_unlinked', sql: `UPDATE transcript_timing_checks SET requested_by = NULL WHERE requested_by = ?1` },
+  // 🎧 Real voices: sources only this user hears (their own uploads / lessons) with their index rows; shared sources stay.
+  { label: 'real_audio_terms_owned', sql: `DELETE FROM real_audio_terms WHERE src IN (SELECT rid FROM real_audio_sources WHERE owner_id = ?1)` },
+  { label: 'real_audio_segments_owned', sql: `DELETE FROM real_audio_segments WHERE src IN (SELECT rid FROM real_audio_sources WHERE owner_id = ?1)` },
+  { label: 'real_audio_frames_owned', sql: `DELETE FROM real_audio_frames WHERE src IN (SELECT rid FROM real_audio_sources WHERE owner_id = ?1)` },
+  { label: 'real_audio_sources_owned', sql: `DELETE FROM real_audio_sources WHERE owner_id = ?1` },
+  // 🎧 My audio: the uploads (their R2 files are listed below).
+  { label: 'user_audio_parts', sql: `DELETE FROM user_audio_parts WHERE audio_id IN (SELECT id FROM user_audio WHERE user_id = ?1)` },
+  { label: 'user_audio', sql: `DELETE FROM user_audio WHERE user_id = ?1` },
   { label: 'decks', sql: `DELETE FROM decks WHERE user_id = ?1` },
 
   // Readers.
@@ -358,6 +366,7 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT r2_key AS k FROM call_recording_chunks WHERE piece_id IN ${PIECES}`,
     `SELECT r2_key AS k FROM lesson_note_files WHERE lesson_note_id IN (SELECT id FROM lesson_notes WHERE user_id = ?1)`,
     `SELECT audio_key AS k FROM audio_lessons WHERE user_id = ?1`,
+    `SELECT audio_key AS k FROM user_audio WHERE user_id = ?1`,
     `SELECT image_url AS k FROM roleplay_messages WHERE session_id IN (SELECT id FROM roleplay_sessions WHERE user_id = ?1)`,
     `SELECT audio_url AS k FROM homework_recordings WHERE homework_id IN ${HOMEWORK}`,
     `SELECT audio_feedback_url AS k FROM homework_feedback WHERE tutor_id = ?1 OR homework_id IN ${HOMEWORK}`,

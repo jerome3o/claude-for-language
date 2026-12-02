@@ -5,6 +5,7 @@ import { writeDayRolloverHour } from '../services/studyDay';
 import { writeSentenceStyle } from '../services/sentenceStyle';
 import { writeBurySiblings } from '../services/burySiblings';
 import { writeSkipHandwriting } from '../services/skipHandwriting';
+import { writeRealVoicesEnabled } from '../services/realVoices';
 import type { StudyBudgetInfo } from '@shared/decks';
 import { writeConversationVoices } from '../services/conversationVoices';
 import { writeConversationAudio } from '../services/conversationAudio';
@@ -88,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       writeSentenceStyle(userData);
       writeBurySiblings(userData as { bury_siblings?: unknown });
       writeSkipHandwriting(userData as { skip_handwriting?: unknown });
+      writeRealVoicesEnabled(userData as { real_voices?: unknown });
       writeConversationVoices(userData.conversation_voices);
       writeConversationAudio(userData.conversation_audio);
       if (typeof userData.share_usage === 'boolean') setSharingUsage(userData.share_usage);
@@ -175,6 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeNewCardOrder(userData as { new_card_order?: unknown });
         writeDayRolloverHour(userData);
         writeSentenceStyle(userData);
+        writeRealVoicesEnabled(userData as { real_voices?: unknown });
         writeConversationVoices(userData.conversation_voices);
         writeConversationAudio(userData.conversation_audio);
         if (typeof userData.share_usage === 'boolean') setSharingUsage(userData.share_usage);

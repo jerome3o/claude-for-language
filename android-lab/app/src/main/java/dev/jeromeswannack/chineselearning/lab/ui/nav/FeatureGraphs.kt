@@ -43,6 +43,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.upnext.upNextGraph
 import dev.jeromeswannack.chineselearning.lab.ui.podcasts.podcastsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.phone.phoneGraph
 import dev.jeromeswannack.chineselearning.lab.ui.watch.watchGraph
+import dev.jeromeswannack.chineselearning.lab.ui.myaudio.myAudioGraph
 
 /**
  * THE registry of screens — one line per feature, nothing else. Each feature registers its
@@ -92,6 +93,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     phoneGraph(nav)         // "/phone", "/phone/:id" — 📱 Phone practice (simulated Chinese phone)
     claudeThreadGraph(nav)  // "/chats/claude/:id" (+ /recap) — one screen for every Claude chat (docs/CHAT.md "Claude thread view")
     watchGraph(nav)         // "/watch", "/watch/share?text=", "/watch/:id" — 📺 Watch (YouTube + a timed transcript)
+    myAudioGraph(nav)       // "/my-audio", "/real-voices/source" — 🎧 My audio + Real voices' source page
     // Add yours above this line, one line each.
     placeholderGraph(nav)   // everything else → main app (keep last)
 }

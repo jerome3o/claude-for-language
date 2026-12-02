@@ -17,7 +17,7 @@
  */
 import type { InstantResult, InstantChip } from '../instant-feedback/instant';
 import { INSTANT_CHIP_LABEL, INSTANT_MAX_CHIPS, isQuietInstant } from '../instant-feedback/instant';
-import { issuePills, type InstantIssueProbs, type IssuePill } from '../instant-feedback/issues';
+import { issuePills, type InstantIssueProbs, type IssuePill, type IssuePillId } from '../instant-feedback/issues';
 
 // ============ The request ============
 
@@ -133,11 +133,24 @@ export interface QuickAttempt {
   issues?: InstantIssueProbs | null;
 }
 
-/** A revealed hint: its level (1 where · 2 what kind · 3 the fixed fragment), the attempt (1-based) it was for. */
+/**
+ * What his sentence literally says when the mistake changes the meaning (`quickLiteralReading`): "What you wrote reads
+ * as: ‘…’" + one line why.
+ */
+export interface QuickLiteral {
+  reading: string;
+  why: string;
+}
+
+/**
+ * A revealed hint: its level (1 where · 2 what kind · 3 the fixed fragment), the attempt (1-based) it was for, and —
+ * on the first hint revealed for that attempt — the literal reading of that attempt, when there is one.
+ */
 export interface QuickHint {
   level: 1 | 2 | 3;
   text: string;
   attempt: number;
+  literal?: QuickLiteral;
 }
 
 /** The answer, once "Show the answer" was used (for the attempt it was asked on). */
@@ -213,12 +226,19 @@ export function quickAddAttempt(chain: QuickChain, attempt: QuickAttempt): Quick
   return { ...base, attempts: [...base.attempts, attempt] };
 }
 
-/** A hint revealed for the current attempt (ignored when it is not the next level). */
-export function quickAddHint(chain: QuickChain, level: 1 | 2 | 3, text: string): QuickChain {
+/**
+ * A hint revealed for the current attempt (ignored when it is not the next level). `literal` (the current attempt's
+ * `quickLiteralReading`) rides on the FIRST hint revealed for this attempt only — once per attempt, never repeated.
+ */
+export function quickAddHint(chain: QuickChain, level: 1 | 2 | 3, text: string, literal?: QuickLiteral | null): QuickChain {
   const next = quickNextHelp(chain);
   const t = text.trim();
   if (!next || next.kind !== 'hint' || next.level !== level || !t) return chain;
-  return { ...chain, hints: [...chain.hints, { level, text: t, attempt: chain.attempts.length }] };
+  const attempt = chain.attempts.length;
+  const reading = literal?.reading.trim() ?? '';
+  const why = literal?.why.trim() ?? '';
+  const lit = reading && why && !chain.hints.some((h) => h.attempt === attempt) ? { literal: { reading, why } } : {};
+  return { ...chain, hints: [...chain.hints, { level, text: t, attempt, ...lit }] };
 }
 
 /** "Show the answer" used: the corrected sentence (+ pinyin) for the current attempt. */
@@ -243,7 +263,10 @@ export function parseQuickChain(raw: unknown, parseResult: (r: unknown) => Insta
     const x = h as Record<string, unknown>;
     const level = x.level === 1 || x.level === 2 || x.level === 3 ? x.level : null;
     if (!level || typeof x.text !== 'string' || !x.text.trim()) return [];
-    return [{ level, text: x.text, attempt: typeof x.attempt === 'number' ? x.attempt : 1 }];
+    const l = x.literal as Record<string, unknown> | null | undefined;
+    const literal = l && typeof l === 'object' && typeof l.reading === 'string' && l.reading.trim() && typeof l.why === 'string' && l.why.trim()
+      ? { literal: { reading: l.reading, why: l.why } } : {};
+    return [{ level, text: x.text, attempt: typeof x.attempt === 'number' ? x.attempt : 1, ...literal }];
   }).slice(0, QUICK_HINT_LEVELS);
   const a = r.answer as Record<string, unknown> | null | undefined;
   const answer = a && typeof a === 'object' && typeof a.text === 'string' && a.text.trim()
@@ -265,9 +288,82 @@ export interface QuickHelp {
   corrected_pinyin: string;
   /** Claude found nothing to change. */
   ok: boolean;
+  /**
+   * What HIS sentence says, in natural English (shown under ✓ Natural as a quiet quoted line — `quickTranslationLine`).
+   * Optional: help written before Dec 2026 has none.
+   */
+  translation?: string;
+  /**
+   * Not quite only: what his sentence LITERALLY says, when the mistake changes the meaning (a wrong word, the wrong
+   * order); null for a tone / character slip, a missing or extra particle, or when it still means what he meant.
+   */
+  literal_reading?: string | null;
+  /** One short line: why it reads that way (never the corrected sentence). null with `literal_reading`. */
+  literal_why?: string | null;
 }
 
 /** The hint text for a level (1-based). */
 export function quickHintText(help: QuickHelp | null, level: 1 | 2 | 3): string {
   return help?.hints[level - 1]?.trim() ?? '';
+}
+
+// ============ What he said, in English (Dec 2026) ============
+
+/**
+ * Jerome (Dec 2026): when it's right, show the English of what he said under the pill; when it's not, where it helps,
+ * say what he ACTUALLY wrote reads as and why — inside the hint, no new screen. Both come from the same Claude call as
+ * the hints (`POST /api/coach/quick-help`; Jev, the instant read, only answers questions — it writes no text). A pass
+ * asks for that help at once (no pills — the same request "Explain anyway" makes) and shows the line when it arrives.
+ */
+export const QUICK_LITERAL_LEAD = 'What you wrote reads as:';
+
+/**
+ * Pill kinds that are a small grammar-word slip (了 / 过 / 着, 的 / 得 / 地, a measure word, the question form): a literal
+ * reading is never shown when these are ALL the pills he saw — the usual hint is enough for those.
+ */
+export const QUICK_LITERAL_SKIP_PILLS: readonly IssuePillId[] = ['aspect', 'de', 'measure_word', 'question_form'];
+
+const QUOTE_CHARS = new Set(['"', "'", '“', '”', '‘', '’', '「', '」', '『', '』', '«', '»']);
+
+/** A line with its spaces collapsed and the quotes around it taken off. */
+function bare(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const cs = Array.from(v.replace(/\s+/gu, ' ').trim());
+  let a = 0;
+  let b = cs.length;
+  while (a < b && (QUOTE_CHARS.has(cs[a]) || cs[a] === ' ')) a++;
+  while (b > a && (QUOTE_CHARS.has(cs[b - 1]) || cs[b - 1] === ' ')) b--;
+  return cs.slice(a, b).join('');
+}
+
+/** Letters and digits only (any script): how "does this line contain the answer?" is compared. */
+function lettersOnly(s: string): string {
+  return Array.from(s).filter((c) => /^[\p{L}\p{N}]$/u.test(c)).join('');
+}
+
+/** The quiet line under ✓ Natural: “I've been watching a lot of YouTube videos lately.” (null = none yet). */
+export function quickTranslationLine(help: QuickHelp | null | undefined): string | null {
+  const t = bare(help?.translation);
+  return t ? `“${t}”` : null;
+}
+
+/**
+ * The literal reading to show with a hint on a not-quite attempt, or null: Claude found something to change, gave both
+ * lines, the pills he saw are not ALL small grammar-word slips (`QUICK_LITERAL_SKIP_PILLS`), and neither line contains
+ * the corrected sentence (never a spoiler for the retry).
+ */
+export function quickLiteralReading(help: QuickHelp | null | undefined, pillIds: readonly string[]): QuickLiteral | null {
+  if (!help || help.ok) return null;
+  const reading = bare(help.literal_reading);
+  const why = typeof help.literal_why === 'string' ? help.literal_why.replace(/\s+/gu, ' ').trim() : '';
+  if (!reading || !why) return null;
+  if (pillIds.length > 0 && pillIds.every((id) => (QUICK_LITERAL_SKIP_PILLS as readonly string[]).includes(id))) return null;
+  const answer = lettersOnly(help.corrected ?? '');
+  if (answer.length >= 4 && (lettersOnly(reading).includes(answer) || lettersOnly(why).includes(answer))) return null;
+  return { reading, why };
+}
+
+/** "What you wrote reads as: ‘I caught sight of a lot of YouTube videos lately.’" */
+export function quickLiteralLine(literal: QuickLiteral): string {
+  return `${QUICK_LITERAL_LEAD} ‘${bare(literal.reading)}’`;
 }
