@@ -59,6 +59,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
+import dev.jeromeswannack.chineselearning.lab.core.ChatBubbles
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.AnnotatedString
@@ -153,7 +157,7 @@ fun ChineseWords(
     if (words == null) {
         val line = if (showPinyin) ChatPinyin.line(text) else null
         val plainReserve = if (line == null) reserve else 0.dp
-        if (plain != null) plain(plainReserve) else ReservedText(AnnotatedString(text), plainReserve, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f)
+        if (plain != null) plain(plainReserve) else ReservedText(withLinks(AnnotatedString(text)), plainReserve, color = color, fontSize = fontSize, lineHeight = fontSize * 1.42f)
         if (line != null) ReservedText(AnnotatedString(line), reserve, color = pinyinColor, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 2.dp).testTag("chat-pinyin"))
         return
     }
@@ -162,26 +166,36 @@ fun ChineseWords(
         horizontalArrangement = Arrangement.spacedBy(1.dp),
         verticalArrangement = Arrangement.spacedBy(if (showPinyin) 4.dp else 3.dp),
     ) {
+        // Links first (ChatBubbles.linkPieces, shared/chats/bubbles.ts): ONE link per URL however the
+        // words split it — never chips — so a long URL wraps as one text and opens when tapped.
+        val pieces = remember(words) { ChatBubbles.linkPieces(words.map { it.text }) }
+        fun isChip(p: ChatBubbles.LinkPiece) = p.word != null && MessageTools.looksLikeChinese(p.text) && ReaderWords.isTappable(p.text)
         // Punctuation wraps with its word (never a "。" alone at the start of a line): one FlowRow item per group.
-        for (group in wrapGroups(words.map { it.text })) {
-            val first = words[group.first()]
+        for (group in wrapGroups(pieces.map { it.text })) {
+            val first = pieces[group.first()]
             if (first.text.contains('\n')) {
                 Spacer(Modifier.fillMaxWidth())
                 continue
             }
             Row {
-                // A chip on its own; the plain text around it (punctuation, a space, an English word) as ONE run.
+                // A chip / a link on its own; the plain text around it (punctuation, a space, an English word) as ONE run.
                 var k = 0
                 while (k < group.size) {
-                    val i = group[k]
-                    val w = words[i]
-                    if (MessageTools.looksLikeChinese(w.text) && ReaderWords.isTappable(w.text)) {
-                        Segment(w, chip = true, known = w.text.trim() in known, showPinyin, isMe, color, pinyinColor, fontSize, onLongPress, chipColors) { onChip(i) }
+                    val p = pieces[group[k]]
+                    val url = p.url
+                    if (url != null) {
+                        LinkSegment(url, color, showPinyin, fontSize)
+                        k++
+                        continue
+                    }
+                    if (isChip(p)) {
+                        val i = p.word!!
+                        Segment(words[i], chip = true, known = p.text.trim() in known, showPinyin, isMe, color, pinyinColor, fontSize, onLongPress, chipColors) { onChip(i) }
                         k++
                         continue
                     }
                     val run = StringBuilder()
-                    while (k < group.size && words[group[k]].let { !(MessageTools.looksLikeChinese(it.text) && ReaderWords.isTappable(it.text)) }) run.append(words[group[k++]].text)
+                    while (k < group.size && pieces[group[k]].let { it.url == null && !isChip(it) }) run.append(pieces[group[k++]].text)
                     Segment(ReaderWordDto(run.toString(), "", ""), chip = false, known = false, showPinyin, isMe, color, pinyinColor, fontSize, onLongPress, chipColors) {}
                 }
             }
@@ -285,6 +299,34 @@ private fun Segment(w: ReaderWordDto, chip: Boolean, known: Boolean, showPinyin:
                 .padding(horizontal = 1.dp),
         )
     }
+}
+
+/** A link inside a word-chip message: one underlined text (a long URL wraps inside it); a tap opens it. */
+@Composable
+private fun LinkSegment(url: String, color: Color, showPinyin: Boolean, fontSize: TextUnit) {
+    Column {
+        if (showPinyin) Text(" ", fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1)
+        Text(
+            withLinks(AnnotatedString(url)),
+            color = color,
+            fontSize = fontSize,
+            lineHeight = fontSize * 1.42f,
+            modifier = Modifier.testTag("chat-link"),
+        )
+    }
+}
+
+/**
+ * [text] with every http(s) link in it (ChatBubbles.linkSpans) as a tappable, underlined link that
+ * opens in the browser — the plain-text bubbles and the word-chip ones alike.
+ */
+fun withLinks(text: AnnotatedString): AnnotatedString {
+    val spans = ChatBubbles.linkSpans(text.text)
+    if (spans.isEmpty()) return text
+    return AnnotatedString.Builder(text).apply {
+        val styles = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+        for (s in spans) addLink(LinkAnnotation.Url(s.url, styles), s.start, s.end)
+    }.toAnnotatedString()
 }
 
 /** [ChineseWords]' colours on a screen with its own palette: chip background, a known word's underline, pinyin. */

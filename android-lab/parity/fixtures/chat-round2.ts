@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { messageMenu, menuText, type MenuMessage } from '../../../shared/chats/messageMenu';
 import { queueLabel, loadDraft, saveDraft } from '../../../frontend/src/services/chatDrafts';
 import { sayBetterState, sayBetterLabel, autoCheckSettingShown, autoCheckText, openInCoachRequest, showCoachChip, coachDeepLink } from '../../../shared/chats/autoCheck';
-import { layoutBubbles, tickFor, localDay, firstLink, GROUP_GAP_MS, type BubbleMessage } from '../../../shared/chats/bubbles';
+import { layoutBubbles, tickFor, localDay, firstLink, linkPieces, linkSpans, GROUP_GAP_MS, type BubbleMessage } from '../../../shared/chats/bubbles';
+import { textRuns } from '../../../shared/chinese/segment';
 
 const OUT = process.argv[2];
 mkdirSync(OUT, { recursive: true });
@@ -135,8 +136,17 @@ const linkTexts = [
   'httpss://example.com', 'xhttps://example.com', 'https://example.com/(a)(b)', 'https://example.com/a)(', 'https://example.com/((a)',
   'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s', 'Look: https://bit.ly/3abc 😀', 'https://example.com/😀/x', 'https://example.com/a#frag.',
   'https://example.com sep', 'https://example.com﻿bom', 'http://1.2.3.4/x', 'https://user:pass@host.com/', 'https://host.com:443',
+  // Links inside Chinese (word-chip messages): a link stops at Chinese / full-width / astral text; several links.
+  '你好，这是我们刚聊的视频 https://www.youtube.com/watch?v=abcdEFGhijk&list=PLLGT0cEMIAze5tmNSlEvUKo-abcdefg&index=5',
+  '视频https://youtu.be/abcdEFGhijk我听不懂', '（https://example.com/a）', '看https://a.com/x和https://b.org/y。', 'https://a.com/😀x https://b.com',
+  'http://localhost/a https://ok.com/b', 'https://ok.com/a？b=1', '「https://example.com/q」', 'https://example.com/𠀀x', 'a https://x.com/b.) c',
 ];
-const links = linkTexts.map((text) => ({ text, link: firstLink(text) }));
+const links = linkTexts.map((text) => ({ text, link: firstLink(text), spans: linkSpans(text).map((sp) => [sp.start, sp.end, sp.url]) }));
+// linkPieces over two ways of cutting each text into words: the segmenter's runs (Han / Latin /
+// punctuation / spaces) and one word per code point.
+const linkPieceCases = linkTexts.flatMap((text) =>
+  [textRuns(text).map((r) => r.text), [...text]].map((words) => ({ words, pieces: linkPieces(words.map((w) => ({ text: w }))) })),
+);
 
 // ---- Round 2 PR 3: queueLabel + drafts per conversation (frontend/src/services/chatDrafts.ts) ----
 const queueLabels: unknown[] = [];
@@ -223,4 +233,4 @@ const sayBetterLabels = (['corrected', 'improvable', null] as const).flatMap((st
 const settingShown = [true, false, null].flatMap((setting) =>
   ['tutor', 'student', null, ''].map((role) => ({ setting, role, shown: autoCheckSettingShown(setting, role) })));
 
-writeFileSync(join(OUT, 'chat-round2.json'), JSON.stringify({ menus, layouts, ticks, days, links, groupGapMs: GROUP_GAP_MS, queueLabels, draftOps, finalDrafts, sayBetter, sayBetterLabels, settingShown, coachMsgs, coachLinks }));
+writeFileSync(join(OUT, 'chat-round2.json'), JSON.stringify({ menus, layouts, ticks, days, links, linkPieceCases, groupGapMs: GROUP_GAP_MS, queueLabels, draftOps, finalDrafts, sayBetter, sayBetterLabels, settingShown, coachMsgs, coachLinks }));

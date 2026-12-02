@@ -61,4 +61,26 @@ describe('link previews', () => {
     const loop = vi.fn(async () => new Response(null, { status: 302, headers: { Location: 'https://x.com/a' } })) as unknown as typeof fetch;
     expect(await fetchLinkPreview('https://x.com/a', loop)).toBeNull();
   });
+
+  it('YouTube links take their card from oEmbed + the public thumbnail, else the page as before', async () => {
+    const link = 'https://www.youtube.com/watch?v=abcdEFGhijk&list=PLLGT0cEMIAze5tmNSlEvUKo-abcdefg&index=5';
+    const seen: string[] = [];
+    const oembed = vi.fn(async (u: string) => {
+      seen.push(u);
+      return Response.json({ title: '中文听力 &amp; 练习', author_name: 'Example Channel', thumbnail_url: 'https://i.ytimg.com/vi/x/hqdefault.jpg' });
+    }) as unknown as typeof fetch;
+    expect(await fetchLinkPreview(link, oembed)).toEqual({
+      url: link,
+      title: '中文听力 & 练习',
+      description: 'Example Channel',
+      image: 'https://i.ytimg.com/vi/abcdEFGhijk/mqdefault.jpg',
+      site_name: 'YouTube',
+    });
+    expect(seen).toEqual([`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=abcdEFGhijk')}`]);
+    // oEmbed has nothing (a made-up / private video): the page's own tags, as for any link.
+    const fallback = vi.fn(async (u: string) => u.includes('/oembed')
+      ? new Response('Not Found', { status: 404 })
+      : new Response('<title>Some video - YouTube</title>', { headers: { 'Content-Type': 'text/html' } })) as unknown as typeof fetch;
+    expect(await fetchLinkPreview('https://youtu.be/abcdEFGhijk', fallback)).toMatchObject({ title: 'Some video - YouTube' });
+  });
 });

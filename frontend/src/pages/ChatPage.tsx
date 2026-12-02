@@ -1811,7 +1811,7 @@ export function ChatPage() {
       .join(' ');
 
     return (
-      <div key={album ? `album-${layout.id}` : msg.id}>
+      <div className="chat-msg-row" key={album ? `album-${layout.id}` : msg.id}>
         {layout.newDay && (
           <div className="chat-date-divider">
             <span>{formatDate(album ? album.photos[0].created_at : msg.created_at)}</span>
