@@ -25,9 +25,12 @@ object ChatPersonLinks {
 
     const val CONNECTIONS_TITLE = "Tutors & connections"
 
+    /** JS `\s` (Unicode spaces incl. the ideographic space); spelled out because Android's ICU rejects the JVM's Unicode-class flag. */
+    private val JS_WHITESPACE = Regex("[\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
+
     /** Port of personFirstName(): "Minghui Li" → "Minghui"; blank → null. */
     fun firstName(name: String?): String? {
-        val first = (name ?: "").trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+        val first = (name ?: "").trim().split(JS_WHITESPACE).firstOrNull().orEmpty()
         return first.ifEmpty { null }
     }
 
