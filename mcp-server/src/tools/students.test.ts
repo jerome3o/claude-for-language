@@ -1058,6 +1058,25 @@ describe('card flags & Ask-Claude history tools', () => {
     expect(convs[1].word).toBeUndefined();
   });
 
+  it('the student-chat tools point a non-tutor (reading their OWN chats) at list_my_claude_chats / get_my_claude_thread', async () => {
+    const forbidden = () => {
+      throw new ApiError(403, 'Only the tutor can view this', null);
+    };
+    const { tools } = fakeContext({
+      'GET /api/relationships/rel-ai/claude-threads': forbidden,
+      'GET /api/relationships/rel-ai/claude-threads/th-1': forbidden,
+    });
+    for (const r of [
+      await tools.get('list_student_claude_chats')!.handler({ relationship_id: 'rel-ai' }),
+      await tools.get('get_student_claude_thread')!.handler({ relationship_id: 'rel-ai', thread_id: 'th-1' }),
+    ]) {
+      expect(r.isError).toBe(true);
+      expect((r.content[0] as { text: string }).text).toContain('Only the tutor can view this');
+      expect((r.content[0] as { text: string }).text).toContain('list_my_claude_chats');
+      expect((r.content[0] as { text: string }).text).toContain('get_my_claude_thread');
+    }
+  });
+
   it('get_student_claude_thread returns one chat read-only; a private one is not found', async () => {
     const { tools } = fakeContext({
       'GET /api/relationships/rel-1/claude-threads/th-p': {

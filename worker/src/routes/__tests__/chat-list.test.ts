@@ -7,6 +7,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import chatLive from '../chat-live';
+import myClaudeThreads from '../my-claude-threads';
+import type { MyClaudeThreadResponse } from '@shared/claude/api';
 import type { Env } from '../../types';
 import type { ChatListResponse } from '@shared/chats/inbox';
 
@@ -97,5 +99,37 @@ describe('GET /api/me/chats', () => {
     expect((await list(ME, '?exclude_ai=1')).conversations.map((c) => c.conversation_id)).toEqual(['c-li', 'c-home']);
     // Without the flag (older apps): as before.
     expect((await list(ME)).conversations.map((c) => c.conversation_id)).toEqual(['c-li', 'c-home', 'c-ai']);
+  });
+
+  it('the old practice chat read with ?exclude_ai=1 answers 404 naming the tools for my own Claude chats; /api/me/claude-threads/pc-<id> reads it', async () => {
+    const app = new Hono<{ Bindings: Env }>();
+    app.use('/api/*', async (c, next) => {
+      c.set('user', { id: ME } as never);
+      await next();
+    });
+    app.route('/api', chatLive);
+    app.route('/api', myClaudeThreads);
+    const env = { DB: db } as unknown as Env;
+    // Not copied yet: get_my_claude_thread's endpoint copies it on demand.
+    const mine = await app.request('/api/me/claude-threads/pc-c-ai', { method: 'GET' }, env);
+    expect(mine.status).toBe(200);
+    const body = (await mine.json()) as MyClaudeThreadResponse;
+    expect(body.thread).toMatchObject({ id: 'pc-c-ai', context_kind: 'practice' });
+    expect(body.messages.map((m) => [m.role, m.content])).toEqual([['assistant', '欢迎光临']]);
+    // Copied now: the MCP chat tools' read is turned away with the way to the thread.
+    const old = await app.request('/api/conversations/c-ai/messages?exclude_ai=1', { method: 'GET' }, env);
+    expect(old.status).toBe(404);
+    const err = (await old.json()) as { error: string; moved_to_thread: string };
+    expect(err.moved_to_thread).toBe('pc-c-ai');
+    expect(err.error).toContain('get_my_claude_thread');
+    expect(err.error).toContain('list_my_claude_chats');
+    // Someone else can't read it by its id.
+    const other = new Hono<{ Bindings: Env }>();
+    other.use('/api/*', async (c, next) => {
+      c.set('user', { id: 'tutor' } as never);
+      await next();
+    });
+    other.route('/api', myClaudeThreads);
+    expect((await other.request('/api/me/claude-threads/pc-c-ai', { method: 'GET' }, env)).status).toBe(404);
   });
 });

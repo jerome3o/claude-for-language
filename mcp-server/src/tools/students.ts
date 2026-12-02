@@ -12,6 +12,7 @@
 import { z } from 'zod';
 import type { ToolContext } from './context.js';
 import { errorResult, guard, jsonResult, textResult } from './context.js';
+import { ApiError } from '../api.js';
 import { signMediaUrls } from './media.js';
 import { CONFIRM_SEND, NEEDS_CONFIRM, SEND_DUE_DATE, SEND_MODE, SEND_RULE, SEND_TODAY, STUDENT_NAME, assignmentSummary, describeSend, resolveStudent, sendAsHomework, sentTo } from './homework-send.js';
 import type { StudyBudgetInfo } from '../../../shared/decks/tutor-budget';
@@ -98,6 +99,22 @@ const rel = (id: string) => `/api/relationships/${encodeURIComponent(id)}`;
 
 const PROFILE_DOC =
   "The student profile is the tutor's PRIVATE note on this student (the student never sees it): what kind of learner they are and what homework suits them — level, whether they write characters by hand, how many new words per lesson, which kinds of homework work (listening, radicals, own sentences, grammar mini lessons, readers, writing in formats, oral recordings…), interests for reader topics, weak spots, pace. Read it before making homework, lessons, readers or cards for the student and follow it; never quote it to the student.";
+
+/**
+ * A 403 from the tutor-only Claude-chat routes: the caller is not the tutor of this relationship —
+ * usually someone reading their OWN chats with Claude, which the list_my_claude_chats /
+ * get_my_claude_thread tools do. Exported for the tests.
+ */
+export function ownClaudeChatsHint(err: unknown): unknown {
+  if (err instanceof ApiError && err.status === 403) {
+    return new ApiError(
+      403,
+      `${err.message}. These tools read a STUDENT's Claude chats (only the tutor can). To read your OWN chats with Claude, use list_my_claude_chats and get_my_claude_thread`,
+      err.body,
+    );
+  }
+  return err;
+}
 
 export function registerStudentTools(ctx: ToolContext): void {
   const { server, api } = ctx;
@@ -453,7 +470,7 @@ export function registerStudentTools(ctx: ToolContext): void {
 
   server.tool(
     'list_student_claude_chats',
-    `What the student has been asking Claude in the app — the chats they let you read, newest first. By default that is the questions they ask Claude on a study card (the in-app "Ask Claude" on the card back); a student may also share all their Claude chats (practice role-plays, readers, exercises, plain chats), share single chats, or none — \`visibility\` says which (card_only | all | none), and anything they keep private is simply not listed. A window on what they find confusing. Each conversation: \`thread_id\`, \`badge\` (where it happened, e.g. "📇 Asked on card · 银行", "🎭 Practice · 在饭店点菜", "📖 Reader · 小明在巴黎 p.3"), \`context_kind\`, the \`word\` for a card chat, when, and the questions with Claude's answers (answers trimmed to \`answer_chars\`; Claude's opening line of a role-play has question null). Read one whole chat with get_student_claude_thread. \`note_id\` narrows to one card. Read-only: never quote these to the student as if they were private notes, and never tell them what they kept private.`,
+    `What the student has been asking Claude in the app — the chats they let you read, newest first. By default that is the questions they ask Claude on a study card (the in-app "Ask Claude" on the card back); a student may also share all their Claude chats (practice role-plays, readers, exercises, plain chats), share single chats, or none — \`visibility\` says which (card_only | all | none), and anything they keep private is simply not listed. A window on what they find confusing. Each conversation: \`thread_id\`, \`badge\` (where it happened, e.g. "📇 Asked on card · 银行", "🎭 Practice · 在饭店点菜", "📖 Reader · 小明在巴黎 p.3"), \`context_kind\`, the \`word\` for a card chat, when, and the questions with Claude's answers (answers trimmed to \`answer_chars\`; Claude's opening line of a role-play has question null). Read one whole chat with get_student_claude_thread. \`note_id\` narrows to one card. Read-only: never quote these to the student as if they were private notes, and never tell them what they kept private. Tutor only — for the signed-in user's OWN chats with Claude use list_my_claude_chats / get_my_claude_thread.`,
     {
       relationship_id: RELATIONSHIP_ID,
       limit: z.number().int().min(1).max(50).optional().describe('Max conversations, newest activity first (default 20).'),
@@ -462,10 +479,14 @@ export function registerStudentTools(ctx: ToolContext): void {
     },
     async ({ relationship_id, limit, note_id, answer_chars }) =>
       guard(async () => {
-        const list = await api.get<TutorClaudeThreadsResponse>(`${rel(relationship_id)}/claude-threads`, {
-          limit: String(clampInt(limit, 1, 50, 20)),
-          ...(note_id ? { note_id } : {}),
-        });
+        const list = await api
+          .get<TutorClaudeThreadsResponse>(`${rel(relationship_id)}/claude-threads`, {
+            limit: String(clampInt(limit, 1, 50, 20)),
+            ...(note_id ? { note_id } : {}),
+          })
+          .catch((err) => {
+            throw ownClaudeChatsHint(err);
+          });
         const chars = clampInt(answer_chars, 50, 5000, 400);
         const full = await Promise.all(
           list.threads.map((t) =>
@@ -487,7 +508,7 @@ export function registerStudentTools(ctx: ToolContext): void {
 
   server.tool(
     'get_student_claude_thread',
-    `One of the student's chats with Claude, whole and read-only (only one they let you read — a private chat answers "not found"). \`thread_id\` from list_student_claude_chats. Each message: \`from\` "student" | "claude", the text, when, and Claude's stored translation when there is one. A Coach check / explanation is \`kind: analysis\` (JSON as the app stores it).`,
+    `One of the student's chats with Claude, whole and read-only (only one they let you read — a private chat answers "not found"). \`thread_id\` from list_student_claude_chats. Each message: \`from\` "student" | "claude", the text, when, and Claude's stored translation when there is one. A Coach check / explanation is \`kind: analysis\` (JSON as the app stores it). Tutor only — your OWN chats with Claude: get_my_claude_thread.`,
     {
       relationship_id: RELATIONSHIP_ID,
       thread_id: z.string().describe('The conversation\'s `thread_id` from list_student_claude_chats.'),
@@ -495,7 +516,9 @@ export function registerStudentTools(ctx: ToolContext): void {
     },
     async ({ relationship_id, thread_id, max_chars }) =>
       guard(async () => {
-        const r = await api.get<TutorClaudeThreadResponse>(`${rel(relationship_id)}/claude-threads/${encodeURIComponent(thread_id)}`);
+        const r = await api.get<TutorClaudeThreadResponse>(`${rel(relationship_id)}/claude-threads/${encodeURIComponent(thread_id)}`).catch((err) => {
+          throw ownClaudeChatsHint(err);
+        });
         return jsonResult(compactTutorClaudeThreadFull(r, clampInt(max_chars, 50, 20000, 4000), relationship_id));
       })
   );
@@ -577,7 +600,7 @@ export function registerStudentTools(ctx: ToolContext): void {
 
   server.tool(
     'list_conversations',
-    'The chat with the other person of a relationship — one conversation per pair — with the last message. (Practice chats with Claude are Claude chats now and are not listed here; a student\'s shared Claude chats are in list_student_claude_chats.) Usually you want get_conversation_messages with the relationship_id directly.',
+    'The chat with the other person of a relationship — one conversation per pair — with the last message. (Practice chats with Claude are Claude chats now and are not listed here: your own are in list_my_claude_chats / get_my_claude_thread, a student\'s shared ones in list_student_claude_chats.) Usually you want get_conversation_messages with the relationship_id directly.',
     { relationship_id: RELATIONSHIP_ID },
     async ({ relationship_id }) =>
       guard(async () => {
@@ -589,7 +612,7 @@ export function registerStudentTools(ctx: ToolContext): void {
 
   server.tool(
     'get_conversation_messages',
-    `The messages of the chat with a student, in chronological order (the last \`limit\`). Pass \`relationship_id\` (the one chat of that pair) or a \`conversation_id\` (old ids of merged chats still work). Each message: who sent it (\`from\` is "me" for the signed-in user, otherwise the sender's name), content, time, and when present the stored translation, the "check my Chinese" result on the student's messages, an \`audio_url\` for voice messages and what it replied to. Use this to see what the student asked or wrote before answering with send_message_to_student.`,
+    `The messages of the chat with a student, in chronological order (the last \`limit\`). Pass \`relationship_id\` (the one chat of that pair) or a \`conversation_id\` (old ids of merged chats still work). Each message: who sent it (\`from\` is "me" for the signed-in user, otherwise the sender's name), content, time, and when present the stored translation, the "check my Chinese" result on the student's messages, an \`audio_url\` for voice messages and what it replied to. Use this to see what the student asked or wrote before answering with send_message_to_student. A practice chat with Claude (e.g. a "Claude AI" relationship) is a Claude chat now: read it with get_my_claude_thread / list_my_claude_chats.`,
     {
       relationship_id: RELATIONSHIP_ID.optional(),
       conversation_id: z.string().optional().describe('Instead of relationship_id: a conversation id (e.g. `last_conversation_id` on list_students).'),

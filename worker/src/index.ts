@@ -84,6 +84,7 @@ import { fixSpecPinyin, logPinyinFixes, pinyinSources, type PinyinFix } from './
 import { createCustomLessonFromSpec, updateCustomLessonFromSpec } from './services/custom-lesson';
 import askClaudeRoutes from './routes/ask-claude';
 import claudeThreadsRoutes from './routes/claude-threads';
+import myClaudeThreadsRoutes from './routes/my-claude-threads';
 import claudeTutorViewRoutes from './routes/claude-tutor-view';
 import { parseTutorVisibility } from '@shared/claude/visibility';
 import { shapeNoteQuestion } from './services/ask-claude';
@@ -666,6 +667,7 @@ app.route('/api', oneChatRoutes);
 app.route('/api', coachRoutes);
 app.route('/api', claudeThreadsRoutes); // Claude threads (docs/CHAT.md "Claude threads"): /api/claude/threads*
 app.route('/api', claudeTutorViewRoutes); // What the tutor can read of them: /api/relationships/:relId/claude-threads*, PUT /api/profile/claude-tutor-visibility
+app.route('/api', myClaudeThreadsRoutes); // My own Claude chats, read-only (MCP list_my_claude_chats / get_my_claude_thread): GET /api/me/claude-threads[/:id]
 // GET /api/media/token, POST /api/media/sign — credentials for private media (routes/media.ts).
 app.route('/api', mediaRoutes);
 // POST /api/feedback — in-app feedback / bug reports with a screenshot (routes/feedback.ts, docs/FEEDBACK.md).

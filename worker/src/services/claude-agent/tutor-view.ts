@@ -42,9 +42,9 @@ export async function setTutorVisibility(db: D1Database, userId: string, value: 
 }
 
 /** A finished, non-empty message (what the tutor reads; a reply being written / failed is left out). */
-const DONE = `m.status IS NULL AND m.content != '' AND m.content_type IN ('text', 'analysis')`;
+export const DONE = `m.status IS NULL AND m.content != '' AND m.content_type IN ('text', 'analysis')`;
 
-interface TutorThreadRow {
+export interface TutorThreadRow {
   id: string;
   title: string;
   context_kind: string | null;
@@ -57,11 +57,13 @@ interface TutorThreadRow {
   message_count: number;
   first_intent: string | null;
   action: string | null;
+  archived_at: string | null;
+  source: string | null;
 }
 
-const THREAD_SELECT = `
+export const THREAD_SELECT = `
   SELECT c.id, c.title, c.context_kind, c.context_json, c.tutor_visible, c.preview, c.last_message_at, c.changed_at,
-         c.created_at, c.action,
+         c.created_at, c.action, c.archived_at, c.source,
          (SELECT COUNT(*) FROM coach_messages m WHERE m.conversation_id = c.id AND ${DONE}) AS message_count,
          (SELECT m.intent FROM coach_messages m WHERE m.conversation_id = c.id AND m.role = 'user' ORDER BY m.created_at ASC, m.rowid ASC LIMIT 1) AS first_intent
   FROM coach_conversations c`;
@@ -92,7 +94,7 @@ function tutorContext(ctx: StoredClaudeContext): StoredClaudeContext {
   }
 }
 
-function toTutorThread(row: TutorThreadRow): TutorClaudeThread {
+export function toTutorThread(row: TutorThreadRow): TutorClaudeThread {
   const stored = parseStoredContext(row.context_kind, row.context_json);
   const context = tutorContext(stored);
   const intent = parseIntent(row.first_intent) ?? parseIntent(row.action);
@@ -179,6 +181,11 @@ export async function getTutorThread(db: D1Database, studentId: string, threadId
     .bind(threadId, studentId)
     .first<TutorThreadRow>();
   if (!row) return null;
+  return { thread: toTutorThread(row), messages: await finishedThreadMessages(db, threadId) };
+}
+
+/** A thread's finished messages in order, trimmed (the tutor's view and the learner's own read-only view). */
+export async function finishedThreadMessages(db: D1Database, threadId: string): Promise<TutorClaudeMessage[]> {
   const res = await db
     .prepare(
       `SELECT m.id, m.role, m.content_type, m.content, m.answer_lang, m.translation, m.tool_results, m.created_at
@@ -187,19 +194,16 @@ export async function getTutorThread(db: D1Database, studentId: string, threadId
     )
     .bind(threadId)
     .all<TutorMessageRow>();
-  return {
-    thread: toTutorThread(row),
-    messages: (res.results ?? []).map((m) => ({
-      id: m.id,
-      role: m.role,
-      content_type: m.content_type === 'analysis' ? 'analysis' : 'text',
-      content: m.content,
-      answer_lang: m.answer_lang === 'zh' || m.answer_lang === 'en' ? m.answer_lang : null,
-      translation: m.translation ?? null,
-      tool_results: m.tool_results ?? null,
-      created_at: sqliteToIso(m.created_at),
-    })),
-  };
+  return (res.results ?? []).map((m) => ({
+    id: m.id,
+    role: m.role,
+    content_type: m.content_type === 'analysis' ? 'analysis' : 'text',
+    content: m.content,
+    answer_lang: m.answer_lang === 'zh' || m.answer_lang === 'en' ? m.answer_lang : null,
+    translation: m.translation ?? null,
+    tool_results: m.tool_results ?? null,
+    created_at: sqliteToIso(m.created_at),
+  }));
 }
 
 /** How many of the student's chats the tutor may read had something said in them since `sinceIso`. */
