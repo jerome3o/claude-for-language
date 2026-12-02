@@ -372,6 +372,11 @@ export const ANALYTICS_EVENTS = {
   'watch.player_error': e('lessons', '📺 Watch: the video didn\'t play (stage = error — YouTube\'s onError, code = its code; ready_timeout — no onReady within 10 s; script — the IFrame API didn\'t load).', ['code', 'stage']),
   'watch.video_mode': e('lessons', '📺 Watch (Lab app): switched the video display mode from the ⋮ menu (mode = layer — drawn into the WebView\'s hardware layer — or direct — the system\'s usual video overlay, the default).', ['mode']),
   'watch.retry': e('lessons', '📺 Watch: retried a failed transcript.', [], { server: true }),
+  'real_voices.search': e('study', '🎧 Real voices (docs/REAL_VOICES.md): looked a word / phrase up in the real audio (where = explorer / add / card; results = matches shown; cached = from the device).', ['where', 'results', 'cached']),
+  'real_voices.play': e('study', '🎧 Real voices: played a real clip (what = word / sentence / context; kind = podcast / video / upload / call; where = explorer / add / card / question / source; cached = from the device).', ['what', 'kind', 'where', 'cached']),
+  'real_voices.context': e('study', '🎧 Real voices: "＋ More context" (steps = segments now on each side).', ['steps', 'kind']),
+  'real_voices.open_source': e('study', '🎧 Real voices: opened a match in its podcast / video / file (kind).', ['kind', 'where']),
+  'real_voices.setting': e('settings', '🎧 Real voices: turned the experimental setting on or off.', ['on']),
 
   // ── lessons ────────────────────────────────────────────────────────────
   'lesson.start': e('lessons', 'Started a mini lesson run (mode full / revision).', ['source', 'exercises', 'mode']),
@@ -536,6 +541,7 @@ export const ANALYTICS_EVENTS = {
   'server.audio_lesson_built': e('server', 'An audio lesson finished rendering.', ['format', 'minutes', 'clips'], { server: true }),
   'server.podcast_transcribed': e('server', 'A podcast episode finished transcribing, or failed (docs/PODCASTS.md; stage = where it failed).', ['ok', 'stage', 'minutes', 'segments'], { server: true }),
   'server.podcast_feed_fetched': e('server', "A podcast app fetched a user's private audio-lesson feed.", ['items'], { server: true }),
+  'server.real_voices_indexed': e('server', '🎧 Real voices: a source\'s words were indexed (kind = podcast / video / upload / call; segments, terms = index rows; clip = an MP3 frame table was built; ms = time taken).', ['kind', 'segments', 'terms', 'clip', 'ms'], { server: true }),
   'server.watch_transcribed': e('server', '📺 Watch: a video\'s transcript was finished, or failed (docs/WATCH.md; stage = where it failed, chunks = windows read, skipped = windows given up on).', ['ok', 'stage', 'minutes', 'lines', 'chunks', 'skipped'], { server: true }),
   'server.homework_assigned': e('server', 'Homework assignments were written for a student.', ['kind', 'mode', 'count'], { server: true }),
   'server.homework_self_assigned': e('server', 'A learner set himself homework on his own lesson / reader / deck (POST /api/me/homework — the app\'s "📌 Add to my homework" or the MCP add_to_my_homework / create_custom_lesson as_homework).', ['kind', 'mode', 'count'], { server: true }),

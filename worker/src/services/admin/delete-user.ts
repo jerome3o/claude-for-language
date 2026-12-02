@@ -163,6 +163,11 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'watch_video_users', sql: `DELETE FROM watch_video_users WHERE user_id = ?1` },
   { label: 'watch_videos_unlinked', sql: `UPDATE watch_videos SET requested_by = NULL WHERE requested_by = ?1` },
   { label: 'transcript_timing_checks_unlinked', sql: `UPDATE transcript_timing_checks SET requested_by = NULL WHERE requested_by = ?1` },
+  // 🎧 Real voices: sources only this user hears (their own uploads / lessons) with their index rows; shared sources stay.
+  { label: 'real_audio_terms_owned', sql: `DELETE FROM real_audio_terms WHERE src IN (SELECT rid FROM real_audio_sources WHERE owner_id = ?1)` },
+  { label: 'real_audio_segments_owned', sql: `DELETE FROM real_audio_segments WHERE src IN (SELECT rid FROM real_audio_sources WHERE owner_id = ?1)` },
+  { label: 'real_audio_frames_owned', sql: `DELETE FROM real_audio_frames WHERE src IN (SELECT rid FROM real_audio_sources WHERE owner_id = ?1)` },
+  { label: 'real_audio_sources_owned', sql: `DELETE FROM real_audio_sources WHERE owner_id = ?1` },
   { label: 'decks', sql: `DELETE FROM decks WHERE user_id = ?1` },
 
   // Readers.

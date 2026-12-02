@@ -13,6 +13,7 @@
  *
  * ONE transcript per video id for everyone; Retry resumes from where it failed.
  */
+import { enqueueRealVoicesIndex } from '../real-voices/job';
 import type { Env } from '../../types';
 import { planWatchChunks, tidyWatchLines, type WatchLine } from '@shared/watch';
 import { trackServer } from '../analytics/server-events';
@@ -266,6 +267,8 @@ export async function runWatchTranscriptJob(env: Env, videoId: string, deps: Wat
       { ok: true, stage: 'done', minutes: Math.round((row.duration_ms ?? 0) / 60000), lines: lines.length, chunks: chunks.length, skipped: chunks.filter((c) => c.status === 'skipped').length },
       { env, userId: row.requested_by },
     );
+    // 🎧 Real voices: index the video's lines (docs/REAL_VOICES.md); never fails the transcript.
+    await enqueueRealVoicesIndex(env, 'video', videoId).catch((err) => console.error('[watch] real voices index not queued:', videoId, err));
     return 'done';
   }
   return 'skipped';

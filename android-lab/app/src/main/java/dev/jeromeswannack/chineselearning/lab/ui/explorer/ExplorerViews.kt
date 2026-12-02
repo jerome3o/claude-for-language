@@ -213,6 +213,8 @@ class WordViewActions(
     val onIdiom: (() -> Unit)? = null,
     /** Under "📚 You have this": the word's card tiles (CardVariants.kt); null = none. */
     val cardExtras: (@Composable () -> Unit)? = null,
+    /** 🎧 Real voices: "Heard in your audio" (after In context); null = none. */
+    val realVoices: (@Composable () -> Unit)? = null,
 )
 
 const val EXPLORER_WORD_TAG = "explorer-word"
@@ -368,6 +370,9 @@ fun WordViewContent(ui: WordViewUi, actions: WordViewActions, modifier: Modifier
                 }
             }
         }
+
+        // 🎧 Real voices (experimental): the word in his podcasts / videos (docs/REAL_VOICES.md)
+        actions.realVoices?.let { Spacer(Modifier.height(8.dp)); it() }
 
         // ✨ More about this word
         Spacer(Modifier.height(14.dp))

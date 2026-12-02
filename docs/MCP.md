@@ -287,6 +287,8 @@ Audio (same file, docs/AUDIO.md): `audio_settings_get` / `audio_settings_update`
 
 Transcript timing (`tools/transcript-timing.ts`, admin; docs/PODCASTS.md "Checking the timing"): `list_transcripts_to_verify` (`user?` id / e-mail, `kind?`: ready podcast episodes + Watch videos with segment counts / average length), `verify_transcript_timing` (`kind` podcast | video, `id`, `samples?` 12 — or `job_id`: re-transcribes a sample of lines cut at their stored times, reports similarity, offset per sample, drift per minute and a verdict; waits ≤ ~60 s then returns the job id), `podcast_resegment` (`id`, `dry_run` default true: an old episode's short segments joined into sentence-sized ones). API `routes/transcript-timing.ts`.
 
+🎧 Real voices (`tools/real-voices.ts`; docs/REAL_VOICES.md): `real_voices_search` (`q`, `limit?`: where a word / phrase is said in the signed-in user's own podcast episodes + Watch videos — source, time, sentence, exact / interpolated word time, the server's lookup ms), `real_voices_backfill` (ADMIN, `dry_run` default true, `limit?`, `inline?`: index every ready episode / video with no index yet; reports the index size). API `routes/real-voices.ts`.
+
 #### Debug tools (`mcp-server/src/tools/debug.ts`)
 
 The signed-in user's own study-state reports (see "Debug reports" above); nothing returns a whole report.

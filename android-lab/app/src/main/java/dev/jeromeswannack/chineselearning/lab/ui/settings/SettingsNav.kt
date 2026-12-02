@@ -57,6 +57,8 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                     dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.CardControlsSettingsCard(app) { nav.open(it) }
                     // "Skip handwriting exercises" (core Handwriting).
                     dev.jeromeswannack.chineselearning.lab.ui.lessons.SkipHandwritingSettingsCard(app)
+                    // "🎧 Real voices (experimental)" (docs/REAL_VOICES.md).
+                    dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSettingsCard(app)
                 }
             },
             newCardOrder = { NewCardOrderSettingsCard(app) },
