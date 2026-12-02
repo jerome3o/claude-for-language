@@ -10,8 +10,30 @@ import type { SegmentDictionary } from '@shared/chinese/segment';
 import { encodeOffsets, FRAMES_PER_CHUNK, TERM_RE, termsForText } from './build';
 import { SHARED_ACCESS, SHARED_ADDED_AT } from './access';
 
-/** Bump to re-index every source (the backfill picks up older versions). */
+/** Bump to re-index every source (the hourly backfill picks up older versions by itself). */
 export const REAL_VOICES_INDEX_VERSION = 1;
+
+/**
+ * The automatic backfill's guard (docs/REAL_VOICES.md "Backfill"): leave out a source the cron queued
+ * after `triedAfter` (epoch ms) or already queued `maxAttempts` times at this index version. The admin
+ * backfill passes none (it forces).
+ */
+export interface BackfillGuard {
+  triedAfter: number;
+  maxAttempts: number;
+}
+
+/**
+ * `AND NOT EXISTS (…)` over real_voices_backfill_tries for a source ref expression, with its binds
+ * (index version, triedAfter, maxAttempts) — '' and [] without a guard.
+ */
+export function backfillGuardSql(refExpr: string, version: number, guard?: BackfillGuard): { sql: string; binds: number[] } {
+  if (!guard) return { sql: '', binds: [] };
+  return {
+    sql: ` AND NOT EXISTS (SELECT 1 FROM real_voices_backfill_tries b WHERE b.ref = ${refExpr} AND b.index_version = ? AND (b.last_tried_at > ? OR b.attempts >= ?))`,
+    binds: [version, guard.triedAfter, guard.maxAttempts],
+  };
+}
 
 export interface SourceRow {
   rid: number;

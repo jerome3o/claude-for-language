@@ -193,7 +193,7 @@ import transcriptTimingRoutes from './routes/transcript-timing';
 import realVoicesRoutes from './routes/real-voices';
 import userAudioRoutes, { userAudioMediaPublic, userAudioSourcePublic } from './routes/user-audio';
 import { isUserAudioMessage, runUserAudioJob } from './services/user-audio';
-import { isRealVoicesIndexMessage, runRealVoicesIndex } from './services/real-voices/job';
+import { isRealVoicesIndexMessage, runRealVoicesIndex, runRealVoicesBackfillCron, REAL_VOICES_BACKFILL_CRON } from './services/real-voices/job';
 import { realVoicesEnabled, realVoicesSetting } from './services/real-voices/setting';
 import { runTimingCheckJob } from './services/transcript-timing/job';
 import audioSettingsRoutes from './routes/audio-settings';
@@ -5905,6 +5905,17 @@ export default {
         if (checked) console.log(JSON.stringify({ type: 'cron', job: 'sentence_pinyin', checked, fixed }));
       } catch (err) {
         console.error('[cron] sentence pinyin check failed:', err);
+      }
+      // 🎧 Real voices (docs/REAL_VOICES.md "Backfill"): hourly, a few ready sources with no current index
+      // (older podcasts / videos / lessons, or after an index version bump) queued for indexing; guarded
+      // so a source that never indexes is not re-queued forever.
+      if (event.cron === REAL_VOICES_BACKFILL_CRON) {
+        try {
+          const rv = await runRealVoicesBackfillCron(env, event.scheduledTime || Date.now());
+          if (rv.queued) console.log(JSON.stringify({ type: 'cron', job: 'real_voices_backfill', ...rv }));
+        } catch (err) {
+          console.error('[cron] real voices backfill failed:', err);
+        }
       }
       // Audio backfill (docs/AUDIO.md): nightly at London midnight, kept alive hourly.
       const audio = await runAudioCron(env, event.cron, new Date(event.scheduledTime || Date.now()));

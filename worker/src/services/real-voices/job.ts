@@ -1,7 +1,8 @@
 /**
  * 🎧 Real voices (docs/REAL_VOICES.md "Indexing"): building a source's index on audio-lesson-queue
  * (`{ kind: 'real_voices_index', sourceKind, sourceId }`) when a podcast episode / Watch video
- * becomes ready, and the admin backfill of everything ready before.
+ * becomes ready, the hourly backfill of everything ready before (or indexed at an older version), and the
+ * admin backfill that forces it.
  *
  * A podcast episode: its segments (+ Soniox's token times when kept — exact word times, else
  * interpolated) and, for an MP3 copy, the frame table (the R2 copy walked once, streaming), so any
@@ -19,7 +20,16 @@ import { conversationIndexInput, pendingConversationSources } from '../conversat
 import { indexMp3, NotMp3Error } from '../transcript-timing/mp3-index';
 import { trackServer } from '../analytics/server-events';
 import { charTimesForSegments, unpackTokenTimes } from './build';
-import { REAL_VOICES_INDEX_VERSION, deleteSource, sourceRef, writeSourceIndex, type IndexSegment, type IndexSourceInput } from './store';
+import {
+  REAL_VOICES_INDEX_VERSION,
+  backfillGuardSql,
+  deleteSource,
+  sourceRef,
+  writeSourceIndex,
+  type BackfillGuard,
+  type IndexSegment,
+  type IndexSourceInput,
+} from './store';
 
 /** A source kind with an adapter in SOURCE_ADAPTERS ('podcast', 'video', 'upload', …). */
 export type RealVoicesSourceKind = string;
@@ -72,21 +82,22 @@ function withCharTimes(segs: Array<{ i: number; start_ms: number; end_ms: number
 export interface RealVoiceSourceAdapter {
   /** The source as the index stores it; null = gone / not ready (a stale index is dropped). */
   load(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, id: string): Promise<IndexSourceInput | null>;
-  /** Ready sources with no index of `version` (oldest first). */
-  pending(db: D1Database, version: number, limit: number): Promise<string[]>;
+  /** Ready sources with no index of `version` (oldest first); `guard` = the hourly backfill's (store.ts). */
+  pending(db: D1Database, version: number, limit: number, guard?: BackfillGuard): Promise<string[]>;
 }
 
 /** `SELECT id` of a table's ready rows with no current index of `kind`. */
-function pendingSql(table: string, kind: string): (db: D1Database, version: number, limit: number) => Promise<string[]> {
-  return async (db, version, limit) => {
+function pendingSql(table: string, kind: string): RealVoiceSourceAdapter['pending'] {
+  return async (db, version, limit, guard) => {
+    const g = backfillGuardSql(`'${kind}:' || t.id`, version, guard);
     const rows = await db
       .prepare(
         `SELECT t.id FROM ${table} t
           LEFT JOIN real_audio_sources s ON s.ref = '${kind}:' || t.id
-          WHERE t.status = 'ready' AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)
+          WHERE t.status = 'ready' AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)${g.sql}
           ORDER BY t.finished_at LIMIT ?`,
       )
-      .bind(version, limit)
+      .bind(version, ...g.binds, limit)
       .all<{ id: string }>();
     return (rows.results ?? []).map((r) => r.id);
   };
@@ -229,15 +240,16 @@ SOURCE_ADAPTERS.call = {
       frames,
     };
   },
-  async pending(db, version, limit) {
+  async pending(db, version, limit, guard) {
+    const g = backfillGuardSql("'call:' || p.id", version, guard);
     const rows = await db
       .prepare(
         `SELECT p.id FROM call_recording_pieces p
           LEFT JOIN real_audio_sources s ON s.ref = 'call:' || p.id
-          WHERE p.status = 'done' AND p.audio_key IS NOT NULL AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)
+          WHERE p.status = 'done' AND p.audio_key IS NOT NULL AND (s.rid IS NULL OR s.status != 'ready' OR s.index_version < ?)${g.sql}
           ORDER BY p.started_at LIMIT ?`,
       )
-      .bind(version, limit)
+      .bind(version, ...g.binds, limit)
       .all<{ id: string }>();
     return (rows.results ?? []).map((r) => r.id);
   },
@@ -269,10 +281,74 @@ export async function runRealVoicesIndex(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'> &
 /** Per kind: ready sources with no index of the current version (oldest first). */
 export type BackfillPlan = Record<string, string[]>;
 
-export async function backfillTargets(db: D1Database, limit: number): Promise<BackfillPlan> {
+export async function backfillTargets(db: D1Database, limit: number, guard?: BackfillGuard): Promise<BackfillPlan> {
   const out: BackfillPlan = {};
-  for (const [kind, adapter] of Object.entries(SOURCE_ADAPTERS)) out[kind] = await adapter.pending(db, REAL_VOICES_INDEX_VERSION, limit);
+  for (const [kind, adapter] of Object.entries(SOURCE_ADAPTERS)) out[kind] = await adapter.pending(db, REAL_VOICES_INDEX_VERSION, limit, guard);
   return out;
+}
+
+// ------------------------------------------------------------------ the hourly backfill
+
+/** The hourly run (":37", the homework e-mail / audio keep-alive slot) that keeps the index complete by itself. */
+export const REAL_VOICES_BACKFILL_CRON = '37 * * * *';
+/** Sources queued per run, across kinds. */
+export const AUTO_BACKFILL_PER_RUN = 25;
+/** A source the cron queued is not queued again for this long (it indexes in minutes when it can). */
+export const AUTO_BACKFILL_RETRY_GAP_MS = 6 * 60 * 60 * 1000;
+/** After this many tries at one index version a source is left to the admin backfill. */
+export const AUTO_BACKFILL_MAX_ATTEMPTS = 5;
+
+/**
+ * Up to `max` sources from a plan, taken round-robin across kinds (oldest first within a kind), so
+ * a long podcast backlog never starves Watch videos or lessons.
+ */
+export function pickBackfill(plan: BackfillPlan, max: number): Array<{ kind: RealVoicesSourceKind; id: string }> {
+  const out: Array<{ kind: RealVoicesSourceKind; id: string }> = [];
+  const lists = Object.entries(plan).filter(([, ids]) => ids.length);
+  for (let round = 0; out.length < max; round++) {
+    let took = false;
+    for (const [kind, ids] of lists) {
+      if (round < ids.length && out.length < max) {
+        out.push({ kind, id: ids[round] });
+        took = true;
+      }
+    }
+    if (!took) break;
+  }
+  return out;
+}
+
+export interface AutoBackfillResult {
+  queued: number;
+  by_kind: Record<string, number>;
+}
+
+/**
+ * The hourly backfill (docs/REAL_VOICES.md "Backfill"): queue up to AUTO_BACKFILL_PER_RUN ready sources
+ * with no index of the current version on the live path's queue message, leaving out those queued in
+ * the last 6 h or tried AUTO_BACKFILL_MAX_ATTEMPTS times. Nothing pending = one plain SELECT per kind
+ * and an empty plan. Each queued source gets a try recorded (real_voices_backfill_tries).
+ */
+export async function runRealVoicesBackfillCron(env: Pick<Env, 'DB' | 'AUDIO_LESSON_QUEUE'>, now = Date.now(), perRun = AUTO_BACKFILL_PER_RUN): Promise<AutoBackfillResult> {
+  const guard: BackfillGuard = { triedAfter: now - AUTO_BACKFILL_RETRY_GAP_MS, maxAttempts: AUTO_BACKFILL_MAX_ATTEMPTS };
+  const picks = pickBackfill(await backfillTargets(env.DB, perRun, guard), perRun);
+  const by_kind: Record<string, number> = {};
+  if (!picks.length) return { queued: 0, by_kind };
+  const messages = picks.map(({ kind, id }): { body: RealVoicesIndexMessage } => ({ body: { kind: 'real_voices_index', sourceKind: kind, sourceId: id } }));
+  await env.AUDIO_LESSON_QUEUE.sendBatch(messages as never);
+  await env.DB.batch(
+    picks.map(({ kind, id }) =>
+      env.DB
+        .prepare(
+          `INSERT INTO real_voices_backfill_tries (ref, index_version, attempts, last_tried_at) VALUES (?, ?, 1, ?)
+           ON CONFLICT(ref) DO UPDATE SET attempts = CASE WHEN index_version = excluded.index_version THEN attempts + 1 ELSE 1 END,
+             index_version = excluded.index_version, last_tried_at = excluded.last_tried_at`,
+        )
+        .bind(sourceRef(kind, id), REAL_VOICES_INDEX_VERSION, now),
+    ),
+  );
+  for (const { kind } of picks) by_kind[kind] = (by_kind[kind] ?? 0) + 1;
+  return { queued: picks.length, by_kind };
 }
 
 /** The index's size overall (the admin backfill reports it). */

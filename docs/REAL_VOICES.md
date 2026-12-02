@@ -107,9 +107,20 @@ streaming (`transcript-timing/mp3-index.ts` `indexMp3`), into the frame table. A
 a source no longer ready is dropped. Writes are batched (segments with bound values, terms as inline literals
 — Han characters and integers only, checked).
 
-**Backfill**: `POST /api/admin/real-voices/backfill { dry_run? = true, limit?, inline? }` (every ready episode /
-video with no index of the current `REAL_VOICES_INDEX_VERSION`; `inline` indexes the first three in the
-request) and `GET /api/admin/real-voices/stats`. MCP: `real_voices_backfill` (admin) and `real_voices_search
+**Backfill — automatic** (`runRealVoicesBackfillCron` in `job.ts`): every hourly ":37" cron run
+(`REAL_VOICES_BACKFILL_CRON`) queues up to **25** ready sources (`AUTO_BACKFILL_PER_RUN`) with no index of
+the current `REAL_VOICES_INDEX_VERSION` — sources ready before Real voices shipped, ones the live path
+missed, and every source after a version bump — taken round-robin across kinds, oldest first
+(`pickBackfill`), on the same `real_voices_index` message the live path sends (never indexed inline in the
+cron). Nothing pending = one plain SELECT per kind and an empty plan. Each queued source gets a try in
+`real_voices_backfill_tries` (migration 0167: ref, index version, attempts, last tried): a source queued in
+the last 6 h is left out, and after 5 tries at one index version it is left to the admin backfill — so a
+source that never indexes (no segments, a broken file) is not re-queued forever; a version bump starts its
+tries again. Logs `{ type: 'cron', job: 'real_voices_backfill', queued, by_kind }` when it queued anything.
+
+**Backfill — forced** (admin): `POST /api/admin/real-voices/backfill { dry_run? = true, limit?, inline? }`
+(every ready source with no index of the current version, ignoring the cron's tries; `inline` indexes the
+first three in the request) and `GET /api/admin/real-voices/stats`. MCP: `real_voices_backfill` (admin) and `real_voices_search
 { q }` (the signed-in user's own matches + the server's lookup ms).
 
 Account deletion removes sources the user owns with their rows; shared sources stay (like the transcripts).
@@ -172,7 +183,7 @@ m4b / mp4, aac, wav, ogg / opus, webm, flac; ≤ 500 MB), give it a title and an
 
 Every recorded lesson is a source too: each **call piece** (one person's own microphone, ≤ 5 minutes — see
 docs/VIDEO_CALLS.md) is indexed when its transcript is written (`processPiece` → `enqueueRealVoicesIndex(env,
-'call', pieceId)`; the admin backfill picks up older pieces). Ref `call:<piece id>`, `group_id` = the call id,
+'call', pieceId)`; the hourly backfill picks up older pieces). Ref `call:<piece id>`, `group_id` = the call id,
 title "**Minghui in your lesson**" (the speaker's first name), label = the lesson's date ("3 Oct"), speaker = the
 name. The transcript stores epoch ms on the server clock; a moment in the piece is `start_ms − piece.started_at`
 (`pieceSegments`, unit-tested). No token times: word times are interpolated (≈).
@@ -208,7 +219,7 @@ its audio is played**. Nothing in the search, the apps or the clip route knows t
 
 1. **An adapter** in `SOURCE_ADAPTERS` (`services/real-voices/job.ts`): `load(env, id)` → `IndexSourceInput`
    (`kind`, `source_id`, title, label, segments, optional `char_times` per segment from token times — else times
-   are interpolated) or null when it is gone / not ready; `pending(db, version, limit)` for the backfill.
+   are interpolated) or null when it is gone / not ready; `pending(db, version, limit, guard?)` for the backfill (add `backfillGuardSql` to its WHERE so the hourly run skips recently tried sources).
 2. **Who hears it**: a source only its owner hears sets `owner_id` — nothing else to do. A shared one adds a SQL
    clause for its kind to `SHARED_ACCESS` / `SHARED_ADDED_AT` (`services/real-voices/access.ts`).
 3. **How it plays** (`playable`): an **MP3 in R2** → pass `audio_key` + the frame table (`frameTable`) and it is
