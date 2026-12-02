@@ -71,7 +71,7 @@ object RealVoices {
     const val SENTENCE_CLIP_LEAD_MS = 100L
     const val SENTENCE_CLIP_TAIL_MS = 200L
     /** A lesson's word clip: ±3 s around the moment. */
-    const val LESSON_CLIP_PAD_MS = 3000L
+    const val LESSON_CLIP_PAD_MS = 450L
     const val MAX_CONTEXT_STEPS = 6
     const val MAX_QUERY_CHARS = 30
 

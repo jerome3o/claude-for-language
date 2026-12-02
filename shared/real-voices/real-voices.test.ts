@@ -177,9 +177,9 @@ describe('real voices: lessons', () => {
     expect(realVoicesPrefetchNotes(cards, ['b'], 2)).toEqual(['a', 'c']);
   });
 
-  it('cuts a lesson word ±3 s', () => {
-    expect(wordClipWindow({ kind: 'call', word_start_ms: 10_000, word_end_ms: 10_400 })).toEqual({ from: 7000, to: 13_400 });
-    expect(wordClipWindow({ kind: 'call', word_start_ms: 1000, word_end_ms: 1400 })).toEqual({ from: 0, to: 4400 });
+  it('cuts a lesson word tightly (±0.45 s): "Word" is never longer than the sentence around it', () => {
+    expect(wordClipWindow({ kind: 'call', word_start_ms: 10_000, word_end_ms: 10_400 })).toEqual({ from: 9550, to: 10_850 });
+    expect(wordClipWindow({ kind: 'call', word_start_ms: 200, word_end_ms: 600 })).toEqual({ from: 0, to: 1050 });
   });
 
   it('labels a lesson row with its date only, and badges a preferred moment', () => {

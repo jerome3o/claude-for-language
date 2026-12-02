@@ -100,8 +100,8 @@ export const WORD_CLIP_LEAD_MS = 120;
 export const WORD_CLIP_TAIL_MS = 180;
 export const SENTENCE_CLIP_LEAD_MS = 100;
 export const SENTENCE_CLIP_TAIL_MS = 200;
-/** A lesson's word clip: ±3 s around the moment (people speak slowly, often around the word). */
-export const LESSON_CLIP_PAD_MS = 3000;
+/** A lesson's word clip: ±0.45 s — a little more slack than a podcast's (lesson word times are interpolated); was ±3 s, which made "Word" longer than "Sentence" (Dec 2026). */
+export const LESSON_CLIP_PAD_MS = 450;
 /** "＋ More context" adds one segment on each side, at most this many per side. */
 export const MAX_CONTEXT_STEPS = 6;
 /** Longest query (characters) the search takes. */
