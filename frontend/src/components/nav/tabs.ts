@@ -102,6 +102,8 @@ const IMMERSIVE = [
   /^\/vr\/?$/,
   /^\/vr\/worlds\/[^/]+\/?$/,
   /^\/phone\/[^/]+\/?$/,
+  // 💬 Conversation helper: the live screen (dark, phone on the table).
+  /^\/conversation\/?$/,
   // 📺 Watch (docs/WATCH.md): the player.
   /^\/watch\/(?!share$)[^/]+\/?$/,
   /^\/coach\/chat\/[^/]+(\/recap)?\/?$/,

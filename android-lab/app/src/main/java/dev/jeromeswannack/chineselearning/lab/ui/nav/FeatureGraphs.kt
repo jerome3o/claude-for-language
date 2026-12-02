@@ -1,5 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.nav
 
+import dev.jeromeswannack.chineselearning.lab.ui.conversation.conversationGraph
 import dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.heldCardsGraph
 import androidx.navigation.NavGraphBuilder
 import dev.jeromeswannack.chineselearning.lab.ui.catalogue.catalogueGraph
@@ -88,6 +89,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     memeReviewGraph(nav)    // "/meme-review", "/meme-review/:month" — 梗 Meme review (prototype)
     clipsGraph(nav)         // "/clips", "/clips/:id" — 🎬 Clips (experimental)
     podcastsGraph(nav)      // "/podcasts", "/podcasts/feed", "/podcasts/episodes/:id" — 🎙 Podcasts (Lab only for now)
+    conversationGraph(nav)  // "/conversation", "/conversation/history[/:id]" — 💬 Conversation helper (beta)
     phoneGraph(nav)         // "/phone", "/phone/:id" — 📱 Phone practice (simulated Chinese phone)
     claudeThreadGraph(nav)  // "/chats/claude/:id" (+ /recap) — one screen for every Claude chat (docs/CHAT.md "Claude thread view")
     watchGraph(nav)         // "/watch", "/watch/share?text=", "/watch/:id" — 📺 Watch (YouTube + a timed transcript)
