@@ -1,11 +1,21 @@
 package dev.jeromeswannack.chineselearning.lab.data.podcasts
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.os.PowerManager
-import dev.jeromeswannack.chineselearning.lab.data.readers.ReaderPlaybackSpeed
-import dev.jeromeswannack.chineselearning.lab.data.readers.asSpeedPlayer
+import android.net.Uri
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -18,15 +28,28 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Plays a podcast episode straight through (docs/PODCASTS.md "The player"): one [MediaPlayer] over the
- * saved file. [play] seeks and plays on — there is no stop at a segment's end any more (Jerome, Dec 2026:
- * "the chopping and deciding when to cut the audio isn't quite right"); the screen follows the position
- * ([state] ticks every 40 ms while playing) to highlight the segment playing. Speed at playback with the
- * pitch kept, like the reader ([ReaderPlaybackSpeed]). A partial wake lock is held while it plays, so it
- * goes on with the screen off for as long as the app's process lives (there is no media service /
- * lock-screen controls for podcasts yet — the audio lessons' AudioLessonService has them).
+ * Plays a podcast episode straight through (docs/PODCASTS.md "The player"): one [ExoPlayer] over the
+ * saved file. [play] seeks and plays on — there is no stop at a segment's end (Jerome, Dec 2026: "the
+ * chopping and deciding when to cut the audio isn't quite right"); the screen follows the position
+ * ([state] ticks every 40 ms while playing) to highlight the segment playing. Speed with the pitch kept.
+ *
+ * **Exact seeking** (docs/PODCASTS.md "Checking the timing", Dec 2026 — Jerome: "the actual spoken
+ * stuff gets ahead of the segmented stuff"): until Dec 2026 this was a [android.media.MediaPlayer].
+ * On a variable-bitrate MP3 (most podcasts) MediaPlayer seeks by bitrate arithmetic — the first frame's
+ * bitrate when the file has no Xing table, the table's 100 coarse points when it has — then REPORTS the
+ * time it was asked for while it plays from wherever that byte is: every resume / ▶ on a segment / ⏩
+ * left the audio seconds away from the highlighted text, more the further into the episode. ExoPlayer
+ * with [Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING] builds a time → byte index by reading the frames, so a
+ * seek lands on the exact frame and the position is the audio's (the audio lessons' player does the
+ * same). The cost: a seek far ahead reads the file up to there once (a local file: well under a second);
+ * MP3 only — other formats' own seek tables are exact. [SeekParameters.EXACT]: never snap to a sync point.
+ *
+ * A partial wake lock is held while it plays ([C.WAKE_MODE_LOCAL]), so it goes on with the screen off
+ * for as long as the app's process lives (there is no media service / lock-screen controls for podcasts
+ * yet). Audio focus is handled (a call pauses it) and unplugging headphones pauses it. Main thread only.
  */
-class EpisodePlayer(private val scope: CoroutineScope, private val context: Context? = null) {
+@OptIn(UnstableApi::class)
+class EpisodePlayer(private val scope: CoroutineScope, private val context: Context) {
     data class State(val playing: Boolean = false, val positionMs: Long = 0, val durationMs: Long = 0, val loaded: Boolean = false)
 
     private val _state = MutableStateFlow(State())
@@ -35,44 +58,69 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
     /** Called once when playback reaches the end of the file. */
     var onEnded: (() -> Unit)? = null
 
-    private var player: MediaPlayer? = null
+    /** Called when the file can't be played (a readable reason). */
+    var onError: ((String) -> Unit)? = null
+
+    private var player: ExoPlayer? = null
     private var file: File? = null
-    /** Where [play] seeked to: the position only counts once the player reports one near it
-     *  (right after a seek it can still report the old one, which would flash the old segment). */
+    /** Where [play] seeked to: the position only counts once the player reports one near it. */
     private var seekedTo: Long? = null
     private var seekedAt = 0L
     private var ticker: Job? = null
 
-    /** Load [f] (a no-op when it is already loaded). False when the file can't be played. */
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val p = player ?: return
+            if (playbackState == Player.STATE_READY) {
+                val d = p.duration
+                if (d != C.TIME_UNSET && d > 0) _state.update { it.copy(durationMs = d) }
+            }
+            if (playbackState == Player.STATE_ENDED) {
+                stopTicker()
+                _state.update { it.copy(playing = false, positionMs = it.durationMs) }
+                p.playWhenReady = false
+                onEnded?.invoke()
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Paused by something else (audio focus lost to a call, headphones unplugged).
+            if (!playWhenReady && _state.value.playing) {
+                stopTicker()
+                _state.update { it.copy(playing = false, positionMs = position()) }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            stopTicker()
+            _state.update { it.copy(playing = false) }
+            onError?.invoke("The audio couldn't be played (${error.errorCodeName}).")
+        }
+    }
+
+    /** Load [f] (a no-op when it is already loaded). False when there is no file to play. */
     fun load(f: File): Boolean {
         if (file == f && player != null) return true
         release()
-        val mp = runCatching {
-            MediaPlayer().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                context?.let { runCatching { setWakeMode(it.applicationContext, PowerManager.PARTIAL_WAKE_LOCK) } }
-                setDataSource(f.absolutePath)
-                prepare()
-                setOnCompletionListener {
-                    stopTicker()
-                    _state.update { it.copy(playing = false, positionMs = it.durationMs) }
-                    onEnded?.invoke()
-                }
-            }
-        }.getOrNull() ?: return false
-        player = mp
+        if (!f.exists() || f.length() == 0L) return false
+        val exo = runCatching { build(context) }.getOrNull() ?: return false
+        exo.addListener(listener)
+        exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
+        exo.prepare()
+        player = exo
         file = f
-        _state.value = State(loaded = true, durationMs = runCatching { mp.duration.toLong() }.getOrDefault(0))
+        _state.value = State(loaded = true)
         return true
     }
 
     /** Seek to [fromMs] and play on at [speed]. */
     fun play(fromMs: Long, speed: Double) {
-        val mp = player ?: return
+        val p = player ?: return
         markSeek(fromMs)
         runCatching {
-            mp.seekTo(fromMs, MediaPlayer.SEEK_CLOSEST)
-            ReaderPlaybackSpeed.start(mp.asSpeedPlayer(), speed)
+            p.playbackParameters = PlaybackParameters(speed.toFloat(), 1f)
+            p.seekTo(fromMs)
+            p.playWhenReady = true
         }.onFailure { return }
         _state.update { it.copy(playing = true, positionMs = fromMs) }
         startTicker()
@@ -80,33 +128,40 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
 
     /** Continue from where it is, at [speed]. */
     fun resume(speed: Double) {
-        val mp = player ?: return
-        runCatching { ReaderPlaybackSpeed.start(mp.asSpeedPlayer(), speed) }.onFailure { return }
+        val p = player ?: return
+        runCatching {
+            p.playbackParameters = PlaybackParameters(speed.toFloat(), 1f)
+            p.playWhenReady = true
+        }.onFailure { return }
         _state.update { it.copy(playing = true) }
         startTicker()
     }
 
     fun setSpeed(speed: Double) {
-        player?.let { ReaderPlaybackSpeed.change(it.asSpeedPlayer(), speed) }
+        player?.playbackParameters = PlaybackParameters(speed.toFloat(), 1f)
     }
 
     fun pause() {
-        runCatching { player?.pause() }
+        _state.update { it.copy(playing = false) }
+        runCatching { player?.playWhenReady = false }
         stopTicker()
-        _state.update { it.copy(playing = false, positionMs = if (seekedTo != null) it.positionMs else position()) }
+        _state.update { it.copy(positionMs = if (seekedTo != null) it.positionMs else position()) }
     }
 
     /** Move to [ms] without changing whether it plays. */
     fun seek(ms: Long) {
-        if (player == null) return
+        val p = player ?: return
         markSeek(ms)
-        runCatching { player?.seekTo(ms, MediaPlayer.SEEK_CLOSEST) }
+        runCatching { p.seekTo(ms) }
         _state.update { it.copy(positionMs = ms) }
     }
 
     fun release() {
         stopTicker()
-        runCatching { player?.release() }
+        player?.let { p ->
+            p.removeListener(listener)
+            runCatching { p.release() }
+        }
         player = null
         file = null
         _state.value = State()
@@ -117,7 +172,7 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
         seekedAt = System.currentTimeMillis()
     }
 
-    private fun position(): Long = runCatching { player?.currentPosition?.toLong() }.getOrNull() ?: _state.value.positionMs
+    private fun position(): Long = runCatching { player?.currentPosition }.getOrNull() ?: _state.value.positionMs
 
     private fun startTicker() {
         ticker?.cancel()
@@ -136,5 +191,26 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
     private fun stopTicker() {
         ticker?.cancel()
         ticker = null
+    }
+
+    companion object {
+        /**
+         * The MP3 extractor's flags: index seeking (exact on VBR files, with or without a Xing table) and
+         * never constant-bitrate seeking. Tested in EpisodePlayerSeekTest.
+         */
+        const val MP3_FLAGS: Int = Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING
+
+        /** The extractors the player reads episodes with. */
+        fun extractors(): DefaultExtractorsFactory = DefaultExtractorsFactory().setMp3ExtractorFlags(MP3_FLAGS)
+
+        fun build(context: Context): ExoPlayer =
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(context, extractors()))
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), /* handleAudioFocus = */ true)
+                .setHandleAudioBecomingNoisy(true)
+                .setWakeMode(C.WAKE_MODE_LOCAL)
+                .setSeekParameters(SeekParameters.EXACT)
+                .setLooper(Looper.getMainLooper())
+                .build()
     }
 }

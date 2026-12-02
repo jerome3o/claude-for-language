@@ -188,7 +188,7 @@ export function parseWhisperSegments(result: { text?: string; segments?: Array<{
 const SONIOX_API = 'https://api.soniox.com/v1';
 export const SONIOX_MODEL = 'stt-async-v5';
 
-interface SonioxToken {
+export interface SonioxToken {
   text: string;
   start_ms: number;
   end_ms: number;
@@ -210,6 +210,11 @@ export interface SonioxAsyncOptions {
 }
 
 export async function transcribeWithSoniox(apiKey: string, bytes: Uint8Array, mime: string, opts: SonioxAsyncOptions = {}): Promise<RawSegment[]> {
+  return sonioxTokensToSegments(await sonioxAsyncTokens(apiKey, bytes, mime, opts));
+}
+
+/** The timed tokens of one uploaded file (ms from its start): Soniox async, file and transcription deleted after. */
+export async function sonioxAsyncTokens(apiKey: string, bytes: Uint8Array, mime: string, opts: SonioxAsyncOptions = {}): Promise<SonioxToken[]> {
   const form = new FormData();
   form.append('file', new Blob([bytes], { type: baseMime(mime) }), opts.filename ?? 'piece.webm');
   const poll = opts.pollMs ?? { first: 1000, later: 3000 };
@@ -231,7 +236,7 @@ export async function transcribeWithSoniox(apiKey: string, bytes: Uint8Array, mi
       if (i === 79) throw new Error('Soniox: timed out');
     }
     const transcript = await sonioxFetch<{ tokens?: SonioxToken[] }>(apiKey, `/transcriptions/${job.id}/transcript`);
-    return sonioxTokensToSegments(transcript.tokens ?? []);
+    return transcript.tokens ?? [];
   } finally {
     // Soniox keeps files for 30 days and caps stored transcriptions; clean up.
     if (transcriptionId) await sonioxFetch(apiKey, `/transcriptions/${transcriptionId}`, { method: 'DELETE' }).catch(() => {});

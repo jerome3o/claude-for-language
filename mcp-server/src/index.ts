@@ -42,6 +42,7 @@ import { EXPLANATION_PARAM, FUN_FACTS_PARAM, registerNoteUpdateTool, withExplana
 import { UPDATE_STUDENT_COPIES, updateStudentCopies } from './tools/student-copies.js';
 import { registerAdminTools } from './tools/admin.js';
 import { registerDebugTools } from './tools/debug.js';
+import { registerTranscriptTimingTools } from './tools/transcript-timing.js';
 import { registerUsageTools } from './tools/usage.js';
 import { registerPictureHuntTools } from './tools/picture-hunts.js';
 import { registerIdiomTools } from './tools/idioms.js';
@@ -1394,6 +1395,8 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
     registerAdminTools(ctx);
     // Study-state debug reports from the web + Lab apps and their server-side diff.
     registerDebugTools(ctx);
+    // Is a podcast's / Watch video's transcript timed right? (admin; docs/PODCASTS.md "Checking the timing").
+    registerTranscriptTimingTools(ctx);
     // Usage analytics: who used which feature, timelines, errors, AI cost (admin only; docs/ANALYTICS.md).
     registerUsageTools(ctx);
     registerPictureHuntTools(ctx);

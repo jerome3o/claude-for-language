@@ -98,6 +98,31 @@ whether its times are absolute or relative (both handled), how well low resoluti
 (if poorly: `MEDIA_RESOLUTION_MEDIUM` in `transcribe.ts` — ≈ 3–4× the video tokens), and region / age
 restrictions on some uploads (Gemini answers 400 → the window fails, then the video).
 
+### Checking the timing (Dec 2026)
+
+Jerome reported the speech getting ahead of the transcript (podcasts and Watch). For a video the check
+is admin MCP `verify_transcript_timing { kind: 'video', id: <YouTube video id>, samples? = 12 }` (ids from
+`list_transcripts_to_verify { user?, kind: 'video' }`), the same job as podcasts (docs/PODCASTS.md
+"Checking the timing", `services/transcript-timing/`) but through Gemini — **we still never download or
+proxy YouTube media**: Gemini reads the public URL clipped with `video_metadata` offsets (sub-second,
+2 frames a second; a model that refuses `fps` is asked again without it):
+- `heard` = "write exactly the Chinese spoken (or the burned-in subtitle shown) in THIS clip", clipped to
+  the line's stored [start, end] → `similarity` with the stored line;
+- `offset_ms` = a ±5 s window around where the line is expected (centred on the offsets found so far)
+  read with timestamps of when each line is SPOKEN, aligned character by character with the stored line
+  (negative = the speech comes before the text);
+- the summary's drift line through the offsets and its verdict (aligned / constant offset / drifting /
+  unreliable).
+Gemini's times in the check are themselves estimates — but from a ~15 s clip at 2 fps rather than a
+5-minute window at 1 fps, so a systematic shift or a drift inside the 5-minute windows (a time-base
+error, "MM:SS" rounding, the relative-times heuristic of `parseGeminiWatchLines` shifting a window
+wrongly) shows as offsets that jump at the 5-minute seams or grow inside a window. The code was read
+for such errors and none was found: the windows' offsets are whole seconds of the same video, the
+relative-times shift only applies when most lines sit outside the window but inside its length, and
+the player (YouTube's `getCurrentTime`) is exact. If the check shows drift, the next steps are a
+higher time resolution (`fps` / `MEDIA_RESOLUTION_MEDIUM`) or a second "align" pass per window.
+Subtitle lines are kept as they are (short by nature).
+
 ## The player (`/watch/:id`)
 
 `frontend/src/pages/WatchPlayerPage.tsx` (Lab `ui/watch/WatchPlayerScreen.kt`). Rules in

@@ -1,8 +1,8 @@
 # Podcasts 🎙
 
 Listen to real Chinese podcasts a sentence at a time. Subscribe to a podcast by its RSS feed,
-browse its episodes, tap **✨ Transcribe** on one, and the episode comes back cut into segments
-of about 3–15 seconds — each with its Chinese, pinyin and English. The episode plays straight
+browse its episodes, tap **✨ Transcribe** on one, and the episode comes back cut into
+sentence-sized segments of about 6–25 seconds — each with its Chinese, pinyin and English. The episode plays straight
 through and the transcript follows it like a lyrics view; ▶ on a segment plays from there. Listen
 first, then check yourself: a tap on the segment uncovers the Chinese, then the pinyin, then the
 English, and 🎤 practises saying it. Words go to your decks from the word chips (the language
@@ -70,8 +70,8 @@ feed", `routes/podcast.ts`), which publishes a learner's own audio lessons as RS
     the sync caches every listenable episode in My episodes); the audio is downloaded when the
     episode is opened (the size shows first) and kept under `files/podcasts/` until deleted.
   - Remembered per device: the segment each episode was at, the reveal mode, 0.75×.
-  - Screen off: the player (`data/podcasts/EpisodePlayer.kt`, a MediaPlayer in the screen's view
-    model) holds a partial wake lock while it plays, so it carries on with the screen off for as
+  - Screen off: the player (`data/podcasts/EpisodePlayer.kt`, an ExoPlayer in the screen's view
+    model — MediaPlayer until Dec 2026, see "Checking the timing") holds a partial wake lock while it plays, so it carries on with the screen off for as
     long as Android keeps the app's process — there is no media service / lock-screen controls for
     podcasts yet (see Not yet). Leaving the screen (back, another screen on top) pauses it.
 
@@ -94,14 +94,32 @@ person asking gets the same transcript at once. `services/podcasts/job.ts`, resu
    `SESSION_SECRET`, 6 h, mounted before the auth middleware; `services/podcasts/source-url.ts`).
    Polled every 20 s (each poll touches the row), given up after an hour. The permanent Soniox key
    never leaves the worker.
-3. **translating** — the timed tokens cut into segments (`services/podcasts/segments.ts`: a sentence
-   end once ≥ 3 s, a pause ≥ 0.55 s once ≥ 3 s, any pause ≥ 1.2 s, a change of speaker, a comma past
-   12 s, never over 20 s; scraps under 1.2 s join the segment before), each with the app's automatic
+3. **translating** — the timed tokens cut into segments (`services/podcasts/segments.ts`,
+   `SEGMENT_OPTIONS` — see "Segments" below), each with the app's automatic
    pinyin (pinyin-pro + the 一 / 不 rule — `applyYiBuToneChanges`), then the English 40 segments a
    call (`structuredCall`, forced tool, thinking off — the story lessons' translation model;
    `services/podcasts/translate.ts`), written after every batch. Segments are served while
    translating, so listening can start before the English is done. Without a Claude key the
    transcript is finished with hanzi + pinyin only.
+
+### Segments
+
+Sentence-sized, about 6–25 s (Dec 2026, Jerome: "should we do longer amounts of text per segment" —
+they were 3–15 s, often half a sentence). `SEGMENT_OPTIONS` in `segments.ts`, one place to tune:
+- a sentence end (。？！…；) ends a segment once it is ≥ 6 s (`minMs`) — shorter sentences of one
+  speaker join the next one;
+- a change of speaker or a pause ≥ 2 s (`longPauseMs`) always ends one;
+- a very long sentence is cut at a comma or a ≥ 250 ms pause once past 20 s (`targetMaxMs`), and
+  never runs past 30 s (`hardMaxMs`) — the only cuts inside a sentence;
+- a last scrap under 1.5 s ("嗯。", "对。") joins the segment before it.
+
+A segment's times are its first token's `start_ms` and its last token's `end_ms`, straight from
+Soniox's transcript of the R2 copy the app plays — nothing accumulated or estimated, one file, no
+chunked uploads. Episodes transcribed before keep their segments until an admin re-segments them
+(`podcast_resegment` / `POST /api/admin/podcasts/episodes/:id/resegment`, dry run by default):
+`mergeSegmentsIntoSentences` joins the stored segments by the same rules (the tokens aren't kept),
+English and pinyin joined, so nothing is transcribed or translated again. "Make a mini lesson" takes
+the next 60 segments of up to 1,800 characters (`LESSON_MAX_CHARS`), about what 60 short ones were.
 
 A stage that fails is retried (60 s × attempt) up to 3 times, then `failed` with a readable error;
 **Retry** (`POST …/retry`, also the feed's ↻ Try again) restarts the failed stage. A job that went
@@ -134,6 +152,63 @@ The lesson is created in the learner's **own** account, unlocked, source `podcas
 Mini Lessons; it is never sent to anyone. Its state is on `podcast_episode_users`
 (`lesson_status` generating / ready / failed, `lesson_id`, `lesson_error`).
 
+## Checking the timing (Dec 2026)
+
+Jerome: "I'm not convinced that the segmenting or the timestamping … is correct. I think it drifts such
+that the actual spoken stuff gets ahead of the segmented stuff … generate an audio file … take those
+segments and transcribe them again and see if the text is the same."
+
+**The check** (admin; `services/transcript-timing/`, migration 0161 `transcript_timing_checks`): MCP
+`verify_transcript_timing { kind: 'podcast', id, samples? = 12 }` (or `job_id` to read one; ids from
+`list_transcripts_to_verify { user? }`) → `POST /api/admin/transcript-timing` queues
+`{ kind: 'timing_check', checkId }` on audio-lesson-queue (resumable, the row's result is the checkpoint):
+1. `samples` segments spread evenly over the episode BY TIME (first, last, evenly between; lines of < 4
+   characters skipped) — so a drift shows as offsets growing from start to end;
+2. the R2 copy is walked frame by frame (`mp3-index.ts`, streaming, ID3 / Xing / VBRI aware) into an
+   exact time ↔ byte map, and each segment's audio is CUT out of it — whole MP3 frames from the one
+   holding `start_ms` to the one holding `end_ms`, no padding — and transcribed again (Soniox async with
+   token times; Workers AI Whisper when Soniox isn't configured, then offsets are coarse) → `heard` and
+   `similarity` (2 × LCS / total over Han characters, simplified, numbers as hanzi; `compare.ts`);
+3. a wider cut around where the segment is expected (±4 s, then ±20 s, centred on the trend of the
+   offsets found so far, so a large drift is still followed) is transcribed with token times; the stored
+   characters are aligned with the heard ones (LCS) and `offset_ms` = the median of (heard − expected)
+   — **negative = the words are heard BEFORE the transcript says, i.e. the speech runs ahead of the text**;
+4. summary: median similarity, a least-squares line through the offsets → offset at the start / end,
+   drift in ms per minute, and a verdict: `aligned`, `constant_offset` (|median| ≥ 400 ms), `drifting`
+   (≥ 1 s change over the episode at ≥ 100 ms / min) or `unreliable` (the stored text found in fewer
+   than half the samples). A low similarity of the exact cuts alone is a symptom (a mistimed cut hears
+   another line), not unreliability.
+The report also carries the file's facts (`file`: VBR?, bitrates, Xing table?, frames, the length a
+constant-bitrate player would believe) and, per sample, `seek_error_ms` — where a player that seeks by
+bitrate arithmetic (`cbr`, from the first frame's bitrate) or by the Xing table's 100 points (`toc`)
+would land (+ = later audio than it reports = speech ahead of the text); `player_seek` sums it up.
+Only MP3 copies can be cut (an `.m4a` copy fails the check with a readable error: cutting AAC out of
+MP4 needs its sample tables — not built; most podcast enclosures are MP3). Tested end to end on a
+synthetic VBR MP3 whose frames carry their own index, with a stand-in transcriber that only hears what
+is inside the bytes it gets: it proves the cuts, finds an injected 800 ms offset (constant_offset) and
+an injected 1 s per minute drift (drifting, −1000 ms / min) (`__tests__/transcript-timing.test.ts`).
+
+**What was found**:
+- **The Lab player (proven by code, the likely cause).** `EpisodePlayer` was an Android `MediaPlayer`.
+  Its MP3 extractor seeks a variable-bitrate file by bitrate arithmetic — the first frame's bitrate when
+  there is no Xing / VBRI table, the table's 100 coarse points (each a 1/256 fraction of the file: ≈ 14 s
+  of audio in a 60-minute episode) when there is — and then reports the time it was ASKED for while it
+  plays from wherever that byte is. Every listen starts with a seek (the remembered segment, ▶ on a
+  segment, ⏮ ⏭, ⏪ ⏩, the timeline), so the highlighted text and the audio were seconds apart, more the
+  further into the episode — a "drift". Continuous playback from 0 is exact, which is why it isn't
+  always visible. The audio lessons' player had already met this ("a Xing TOC would be off by seconds").
+  **Fix**: the player is now Media3's ExoPlayer with `Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING` and
+  `SeekParameters.EXACT` (`EpisodePlayer.extractors()`): it builds the time → byte index from the frames
+  as it reads (a seek far ahead reads the local file up to there once — well under a second), so seeks
+  land on the exact frame and the position is the audio's. MP3 only; other formats' own tables are exact.
+  Audio focus and unplugged headphones now pause it too. Tested: `EpisodePlayerSeekTest` runs the very
+  extractor the player builds over a synthetic VBR MP3 and checks every seek point's byte.
+  The server copy is NOT re-encoded or re-tagged (no encoder in a Worker; a Xing TOC is coarse anyway).
+- **The segment times (checked, no bug found).** They are Soniox's own token times on the very file the
+  app plays (one upload, no chunks); nothing is added, accumulated or lost. Whether Soniox's times
+  themselves drift is what `verify_transcript_timing` answers on a real episode.
+- **Longer segments** (above), so a small timing error matters less.
+
 ## Data (migration 0125)
 
 - `podcast_subscriptions` — user + feed URL (unique), title, author, image, description.
@@ -162,6 +237,10 @@ Signed in (`routes/podcasts.ts`):
 | `POST /api/podcasts/episodes/:id/retry` | a failed one, from its stage → 202 |
 | `POST /api/podcasts/episodes/:id/lesson` | `{ from? }` → 202 `{ lesson }` (409 not ready, 503 no key) |
 | `DELETE /api/podcasts/episodes/:id` | off My episodes (`{ removed }`) |
+| `GET /api/admin/transcript-timing/targets?user=&kind=` | admin: ready episodes + videos to check (segment count, average length) |
+| `POST /api/admin/transcript-timing` | admin: `{ kind: podcast \| video, id, samples? }` → 202 `{ check }` |
+| `GET /api/admin/transcript-timing/:id` · `GET /api/admin/transcript-timing?kind=&id=` | admin: one check (samples, summary, file) / the latest |
+| `POST /api/admin/podcasts/episodes/:id/resegment` | admin: `{ dry_run? = true }` → before / after (sentence-sized segments) |
 
 Public: `GET|HEAD /api/podcast-source/:id?exp=&sig=` (the transcription service's audio link).
 
@@ -185,7 +264,8 @@ paths (Lab apps before Dec 2026): `podcast.segment_play` → `podcast.play`, `po
   that survives Android reclaiming the app) — the audio lessons' `AudioLessonService` has one. Today
   the episode keeps playing with the screen off only on a wake lock while the process lives.
 - Homework from an episode for a tutor (send a mini lesson / the episode as link homework).
-- MCP tools.
+- MCP tools for learners (admins have `verify_transcript_timing`, `list_transcripts_to_verify`,
+  `podcast_resegment`).
 
 ## Code map & API (moved from CLAUDE.md, Nov 2026)
 
@@ -197,7 +277,7 @@ Subscribe to real Chinese podcasts by RSS (or an Apple Podcasts link / the show'
 worker streams the enclosure into R2 `podcast-episodes/` (multipart, ≤ 200 MB, every redirect hop SSRF-checked like link previews —
 `services/podcasts/rss.ts` `safeFetch`), has Soniox async (stt-async-v5, diarization) transcribe a SIGNED link to that copy
 (`GET /api/podcast-source/:id?exp=&sig=`, before auth; HMAC from `SESSION_SECRET`, 6 h — the Soniox key never leaves the worker),
-cuts the timed tokens into ≈ 3–15 s segments (`segments.ts`) with automatic pinyin (pinyin-pro + `applyYiBuToneChanges`) and
+cuts the timed tokens into sentence-sized ≈ 6–25 s segments (`segments.ts`) with automatic pinyin (pinyin-pro + `applyYiBuToneChanges`) and
 translates them 40 a call (`translate.ts`, `structuredCall`), checkpointed per batch, on **audio-lesson-queue** (`{ kind:
 'podcast_episode' }`, resumable stages, 3 attempts per stage, stale jobs nudged). ONE transcription per episode for everyone.
 E2E_TEST_MODE: inline fake (silence + canned lines); no `SONIOX_API_KEY` → `transcription_available: false`. "Make a mini lesson"
