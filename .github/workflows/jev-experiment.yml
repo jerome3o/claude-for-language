@@ -1,0 +1,86 @@
+name: Jev experiment
+
+# A one-off measurement (docs/experiments/JEV.md): how often, and how fast, TypeSafe's Jev agrees with
+# the verdicts the app's Claude answer checks stored. Reads production D1 with SELECT only and writes
+# AGGREGATES ONLY to the job summary — this repo and its logs are public, so no learner text is ever
+# printed, logged or uploaded (scripts/experiments/jev/run.mjs).
+on:
+  workflow_dispatch:
+    inputs:
+      max_examples:
+        description: 'Examples to compare (≤ 300)'
+        default: '300'
+      providers:
+        description: 'Comma-separated: jev, jev_prod, jev_rubric, jev_rubric_one, haiku_word, haiku_rubric, gemini_word, claude_again'
+        default: 'jev,jev_rubric,jev_rubric_one,haiku_word,haiku_rubric,gemini_word'
+      mode:
+        description: 'answers = parts 1–2 (every checked answer); sentence = part 3 (sentence_making: the lesson grade vs the Coach vs Jev); issues = part 4 (the Coach''s issue-type questions on SYNTHETIC sentences — no learner data)'
+        default: 'answers'
+        type: choice
+        options: [answers, sentence, issues]
+      graders:
+        description: 'mode sentence: comma-separated lesson, coach_ctx, coach_plain, jev'
+        default: 'lesson,coach_ctx,coach_plain,jev'
+      budget_usd:
+        description: 'mode sentence: stop calling Claude once this run has spent this much (USD)'
+        default: '2.4'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jev-experiment
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests (label mapping, extraction, aggregates, the rubric)
+        run: node --test scripts/experiments/jev/lib.test.mjs scripts/experiments/jev/rubric.test.mjs scripts/experiments/jev/sentence.test.mjs scripts/experiments/jev/issues.test.mjs
+
+      - name: Bundle the production prompts
+        run: npx esbuild scripts/experiments/jev/prompts.ts --bundle --platform=node --format=esm --outfile=scripts/.cache/jev-prompts.mjs --log-level=warning --alias:@shared=./shared --loader:.txt=text
+
+      - name: Run the comparison
+        if: inputs.mode != 'sentence'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT }}
+          TYPESAFE_AI_KEY: ${{ secrets.TYPESAFE_AI_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MAX_EXAMPLES: ${{ inputs.max_examples }}
+          PROVIDERS: ${{ inputs.providers }}
+        run: node scripts/experiments/jev/run.mjs
+
+      - name: Run part 4 (issue-type questions, synthetic sentences)
+        if: inputs.mode == 'issues'
+        env:
+          TYPESAFE_AI_KEY: ${{ secrets.TYPESAFE_AI_KEY }}
+        run: node scripts/experiments/jev/issues-run.mjs
+
+      - name: Run part 3 (sentence_making)
+        if: inputs.mode == 'sentence'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT }}
+          TYPESAFE_AI_KEY: ${{ secrets.TYPESAFE_AI_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MAX_EXAMPLES: ${{ inputs.max_examples }}
+          GRADERS: ${{ inputs.graders }}
+          BUDGET_USD: ${{ inputs.budget_usd }}
+        run: node scripts/experiments/jev/sentence-run.mjs
