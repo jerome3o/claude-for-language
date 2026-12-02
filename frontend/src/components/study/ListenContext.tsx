@@ -107,6 +107,8 @@ export interface ListenContextProps {
   shownKeys?: readonly string[] | null;
   /** The rows on screen, in order, once picked (and as "+ More sentences" adds some): the answer side follows them. */
   onShown?: (keys: string[]) => void;
+  /** Under the sentences, before "+ More sentences": 🎧 Real voices' audio-only rows (docs/REAL_VOICES.md). */
+  extraRows?: React.ReactNode;
 }
 
 export function ListenContext({
@@ -125,6 +127,7 @@ export function ListenContext({
   onStats,
   shownKeys,
   onShown,
+  extraRows,
 }: ListenContextProps) {
   const [sentences, setSentences] = useState<LocalNoteSentence[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -479,6 +482,8 @@ export function ListenContext({
       ) : pick ? (
         <p className="listen-context-empty">{COPY.noSentences}</p>
       ) : null}
+
+      {extraRows}
 
       {online && loaded && (
         <button

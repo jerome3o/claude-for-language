@@ -185,6 +185,8 @@ class StudyActions(
     val onDeckPill: (action: String) -> Unit = {},
     /** "Open deck →" in the deck pill's popup: the deck page; back returns to this card as it is. */
     val onOpenDeck: (deckId: String) -> Unit = {},
+    /** 🎧 Real voices' "Open ›": the match in its source (podcast player / Watch); back returns to this card. */
+    val onOpenPath: (path: String) -> Unit = {},
     /** CardStage reports a spoken answer's transcript / a practice transcript, so the card comes back from the coach as it was. */
     val onCardSpoken: (presentation: Int, spokenText: String?, spokenReviewed: Boolean, practiceSaid: String?) -> Unit = { _, _, _, _ -> },
     /** "Or say a sentence": the English example picked on the question (the resume point carries it). */
@@ -344,6 +346,7 @@ fun StudyRoute(
                 app.analytics.track("study.deck_pill", mapOf("action" to action) + where)
             },
             onOpenDeck = { id -> onOpen(dev.jeromeswannack.chineselearning.lab.ui.nav.Routes.deck(id)) },
+            onOpenPath = { path -> onOpen(path) },
             onCardSpoken = vm::onCardSpoken,
             onCardExample = vm::onCardExample,
             onPlayMyRecording = vm::playMyRecording,

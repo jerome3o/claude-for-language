@@ -21,6 +21,7 @@ import { useTTS } from '../../hooks/useAudio';
 import { db, type LocalNote } from '../../db/database';
 import { WordTagPills } from '../wordTags/WordTagPills';
 import { CardTieIn } from './CardTieIn';
+import { RealVoicesSection } from '../realVoices/RealVoices';
 import { ExplorableText } from './ExplorableText';
 import { useExplorer } from './ExplorerContext';
 import { WordRows } from './CharacterView';
@@ -346,6 +347,8 @@ export function WordView({
           ))}
         </section>
       )}
+
+      <RealVoicesSection query={hanzi} where="explorer" />
 
       <section className="xp-section">
         {explanation ? (

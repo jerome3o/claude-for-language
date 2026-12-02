@@ -68,6 +68,8 @@ class ExplorerEnv(
     /** Frequency decals (outlines on word / character tiles) from the shipped list; null = none. */
     val decal: DecalOf? = null,
     val online: () -> Boolean = { false },
+    /** 🎧 Real voices: "Heard in your audio" for a word (null = not shown: previews; docs/REAL_VOICES.md). */
+    val realVoices: (@androidx.compose.runtime.Composable (String) -> Unit)? = null,
     /** "✨ More about this word": the reader-word explanation (cached on the server and the device). */
     val cachedExplanation: suspend (word: String, sentence: String) -> ReaderWordExplanationDto? = { _, _ -> null },
     val explain: suspend (word: String, sentence: String, pinyin: String?, gloss: String?) -> ReaderWordExplanationDto =
@@ -252,6 +254,9 @@ fun rememberExplorerEnv(app: LabApp, nav: LabNav?, close: () -> Unit): ExplorerE
             rank = { h -> WordFrequency.shipped?.words?.get(h) },
             decal = shippedDecals(),
             online = online,
+            realVoices = { q ->
+                dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(app, q, "explorer", onOpen = { path -> if (nav != null) { close(); nav.open(path) } })
+            },
             cachedExplanation = { w, s -> runCatching { readers.cachedExplanation(w, s) }.getOrNull() },
             explain = { w, s, p, g -> readers.explainWord(w, s, p, g) },
             play = { speech.speak(it) },

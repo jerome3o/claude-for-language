@@ -214,6 +214,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         me.new_card_order?.let { prefs.newCardOrder = dev.jeromeswannack.chineselearning.lab.core.NewCardOrder.parse(it.toString()) }
         me.bury_siblings?.let { prefs.burySiblings = it }
         me.skip_handwriting?.let { prefs.skipHandwriting = it }
+        me.real_voices?.let { prefs.realVoices = it }
         me.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         me.sentence_style?.let { prefs.sentenceStyle = it }
         me.conversation_voices?.let { dev.jeromeswannack.chineselearning.lab.data.lessons.ConversationVoiceCache.put(platform.cache, it) }

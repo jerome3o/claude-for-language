@@ -1,0 +1,121 @@
+/**
+ * 🎧 Real voices (docs/REAL_VOICES.md): the shared rules (shared/real-voices) — the query, the
+ * variety ordering, word / sentence clip windows, context expansion, the question side, labels and
+ * source paths. Writes real-voices.json; core RealVoicesParityTest asserts realvoices/RealVoices.kt
+ * matches exactly.
+ */
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  canExpandContext,
+  contextRange,
+  expandContext,
+  formatClipTime,
+  normalizeRealVoiceQuery,
+  orderRealVoiceMatches,
+  questionRowLabel,
+  questionSideMatches,
+  sentenceClipWindow,
+  sourceLine,
+  sourcePath,
+  splitAtMatch,
+  wordClipWindow,
+  type RealVoiceKind,
+  type RealVoiceMatch,
+  type RealVoicePlayable,
+} from '../../../shared/real-voices';
+
+const OUT = process.argv[2];
+if (!OUT) throw new Error('usage: real-voices <out-dir>');
+mkdirSync(OUT, { recursive: true });
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const r = rng(162);
+const int = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
+const pick = <T,>(xs: readonly T[]): T => xs[int(0, xs.length - 1)];
+
+const KINDS: RealVoiceKind[] = ['podcast', 'video', 'upload', 'call'];
+const PLAYABLE: RealVoicePlayable[] = ['clip', 'youtube', 'none'];
+
+function randomMatch(): RealVoiceMatch {
+  const kind = pick(KINDS);
+  const srcId = `s${int(0, 5)}`;
+  const i = int(0, 30);
+  const start = i * 4000 + int(0, 500);
+  const end = start + pick([800, 1400, 4000, 9000, 19000, 25000]);
+  const cs = int(0, 6);
+  const len = int(1, 3);
+  const ws = start + int(0, 2000);
+  return {
+    id: `${kind}:${srcId}:${i}:${cs}`,
+    src: `${kind}:${srcId}`,
+    kind,
+    source_id: srcId,
+    title: pick(['Episode 1', '第二集', '']),
+    label: pick([null, 'Show', '慢速中文']),
+    playable: pick(PLAYABLE),
+    segment_count: int(1, 40),
+    added_at: pick([null, '2026-10-01T00:00:00Z', '2026-11-15T08:00:00Z', '2026-12-01 10:00:00']),
+    segment: { i, start_ms: start, end_ms: end, text: '我们今天去银行取钱吧', pinyin: null, english: null, speaker: pick([null, '1', '2', '3']) },
+    char_start: cs,
+    char_end: cs + len,
+    word_start_ms: ws,
+    word_end_ms: ws + int(0, 900),
+    approx: r() < 0.5,
+    exact: r() < 0.6,
+  };
+}
+
+const order = [] as unknown[];
+for (let c = 0; c < 120; c++) {
+  const ms = Array.from({ length: int(0, 14) }, randomMatch);
+  const limit = int(0, 12);
+  order.push({ matches: ms, limit, out: orderRealVoiceMatches(ms, limit).map((m) => m.id), question: questionSideMatches(ms, int(1, 3)).map((m) => m.id) });
+}
+// questionSideMatches needs its max too: write it.
+const question = [] as unknown[];
+for (let c = 0; c < 80; c++) {
+  const ms = Array.from({ length: int(0, 8) }, randomMatch);
+  const max = int(0, 3);
+  question.push({ matches: ms, max, out: questionSideMatches(ms, max).map((m) => m.id) });
+}
+
+const windows = [] as unknown[];
+for (let c = 0; c < 200; c++) {
+  const ws = int(0, 4000);
+  const we = ws + int(0, 1500);
+  const s = int(0, 9000);
+  const e = s + int(0, 9000);
+  const e2 = e + int(0, 9000);
+  windows.push({ ws, we, word: wordClipWindow({ word_start_ms: ws, word_end_ms: we }), s, e, e2, sentence: sentenceClipWindow({ start_ms: s, end_ms: e }), run: sentenceClipWindow({ start_ms: s, end_ms: e }, { end_ms: e2 }) });
+}
+
+const context = [] as unknown[];
+for (let c = 0; c < 200; c++) {
+  const count = int(0, 20);
+  const center = int(0, Math.max(0, count - 1));
+  const state = { before: int(0, 7), after: int(0, 7) };
+  context.push({ count, center, state, range: contextRange(center, state, count), can: canExpandContext(center, state, count), next: expandContext(state) });
+}
+
+const queries = ['', ' 银行。', '“你 好”！', 'hello', '好'.repeat(40), '…去银行，', 'abc银行', '  \t学校\n', '——吃饭——', '(电影)', 'Hello 世界!'].map((q) => ({ q, out: normalizeRealVoiceQuery(q) }));
+const times = [0, 999, 1000, 59_999, 65_000, 600_000, 3_599_999, 3_600_000, 3_723_000, 36_000_000, -5].map((ms) => ({ ms, out: formatClipTime(ms) }));
+const labels = KINDS.map((k) => ({ kind: k, out: questionRowLabel(k) }));
+const lines = Array.from({ length: 40 }, () => {
+  const m = randomMatch();
+  return { label: m.label, title: m.title, start: m.segment.start_ms, out: sourceLine(m) };
+});
+const paths = [] as unknown[];
+for (const k of KINDS) for (const app of ['web', 'lab'] as const) for (const at of [0, 1234.6, -3]) for (const id of ['pe_1', 'a b/c']) paths.push({ kind: k, id, at, app, out: sourcePath(k, id, at, app) });
+const splits = [['我们去银行', 3, 5], ['我们去银行', 0, 0], ['我们去银行', 4, 9], ['a𠀀b', 1, 2], ['', 0, 1], ['你好', -1, 1]].map(([t, s, e]) => ({ t, s, e, out: splitAtMatch(t as string, s as number, e as number) }));
+
+writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, windows, context, queries, times, labels, lines, paths, splits }));

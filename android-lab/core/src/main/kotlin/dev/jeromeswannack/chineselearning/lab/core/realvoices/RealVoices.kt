@@ -1,0 +1,230 @@
+package dev.jeromeswannack.chineselearning.lab.core.realvoices
+
+import dev.jeromeswannack.chineselearning.lab.core.Js
+import dev.jeromeswannack.chineselearning.lab.core.spec.JsJson
+import kotlinx.serialization.Serializable
+
+/**
+ * 🎧 Real voices (docs/REAL_VOICES.md): port of shared/real-voices/index.ts — the query, the variety
+ * order, word / sentence clip windows, "＋ More context", the question side's rows, labels and the
+ * "Open in source" paths. Parity-tested (parity/fixtures/real-voices.ts → RealVoicesParityTest).
+ */
+@Serializable
+data class RealVoiceSegment(
+    val i: Int = 0,
+    val start_ms: Long = 0,
+    val end_ms: Long = 0,
+    val text: String = "",
+    val pinyin: String? = null,
+    val english: String? = null,
+    val speaker: String? = null,
+)
+
+/** One place a word / phrase is said (GET /api/real-voices; `RealVoiceMatch`). */
+@Serializable
+data class RealVoiceMatch(
+    val id: String,
+    val src: String,
+    val kind: String = "podcast",
+    val source_id: String = "",
+    val title: String = "",
+    val label: String? = null,
+    /** clip | youtube | none */
+    val playable: String = "clip",
+    val segment_count: Int = 1,
+    val added_at: String? = null,
+    val segment: RealVoiceSegment = RealVoiceSegment(),
+    val char_start: Int = 0,
+    val char_end: Int = 0,
+    val word_start_ms: Long = 0,
+    val word_end_ms: Long = 0,
+    val approx: Boolean = false,
+    val exact: Boolean = false,
+)
+
+@Serializable
+data class RealVoiceSearchResult(
+    val q: String = "",
+    val matches: List<RealVoiceMatch> = emptyList(),
+    val total: Int = 0,
+    val sources: Int = 0,
+)
+
+data class ClipWindow(val from: Long, val to: Long)
+
+data class ContextState(val before: Int = 0, val after: Int = 0)
+
+data class ContextRange(val fromI: Int, val toI: Int)
+
+object RealVoices {
+    const val WORD_CLIP_MIN_MS = 700L
+    const val WORD_CLIP_LEAD_MS = 120L
+    const val WORD_CLIP_TAIL_MS = 180L
+    const val SENTENCE_CLIP_LEAD_MS = 100L
+    const val SENTENCE_CLIP_TAIL_MS = 200L
+    const val MAX_CONTEXT_STEPS = 6
+    const val MAX_QUERY_CHARS = 30
+
+    val NO_CONTEXT = ContextState(0, 0)
+
+    val KIND_LABELS = mapOf("podcast" to "podcast", "video" to "video", "upload" to "my audio", "call" to "lesson")
+
+    private fun isHan(cp: Int): Boolean = cp in 0x3400..0x9FFF || cp in 0xF900..0xFAFF
+
+    private const val EDGE_CHARS = "，。！？、：；“”‘’「」『』（）()…,.!?:;\"'-—·"
+
+    private fun isEdge(c: Char): Boolean = JsJson.isJsSpace(c) || EDGE_CHARS.indexOf(c) >= 0
+
+    /** `normalizeRealVoiceQuery`. */
+    fun normalizeQuery(q: String?): String {
+        var s = q ?: ""
+        var a = 0
+        var b = s.length
+        while (a < b && isEdge(s[a])) a++
+        while (b > a && isEdge(s[b - 1])) b--
+        s = s.substring(a, b)
+        val noSpace = buildString { for (c in s) if (!JsJson.isJsSpace(c)) append(c) }
+        val cps = noSpace.codePoints().toArray()
+        if (cps.none { isHan(it) }) return ""
+        return cps.take(MAX_QUERY_CHARS).joinToString("") { String(Character.toChars(it)) }
+    }
+
+    private fun durationFits(seg: RealVoiceSegment): Int {
+        val d = seg.end_ms - seg.start_ms
+        return if (d in 1500..20_000) 0 else 1
+    }
+
+    private val compare = Comparator<RealVoiceMatch> { a, b ->
+        if (a.exact != b.exact) return@Comparator if (a.exact) -1 else 1
+        val fa = durationFits(a.segment)
+        val fb = durationFits(b.segment)
+        if (fa != fb) return@Comparator fa - fb
+        val aa = a.added_at ?: ""
+        val ba = b.added_at ?: ""
+        if (aa != ba) return@Comparator if (aa > ba) -1 else 1
+        if (a.src != b.src) return@Comparator if (a.src < b.src) -1 else 1
+        if (a.segment.i != b.segment.i) return@Comparator a.segment.i - b.segment.i
+        a.char_start - b.char_start
+    }
+
+    /** `orderRealVoiceMatches`: varied — whole words first, round-robin over sources, new speakers first. */
+    fun order(matches: List<RealVoiceMatch>, limit: Int): List<RealVoiceMatch> {
+        val sorted = matches.sortedWith(compare)
+        val seen = HashSet<String>()
+        val bySource = LinkedHashMap<String, MutableList<RealVoiceMatch>>()
+        for (m in sorted) {
+            if (!seen.add("${m.src}:${m.segment.i}")) continue
+            bySource.getOrPut(m.src) { mutableListOf() }.add(m)
+        }
+        val out = mutableListOf<RealVoiceMatch>()
+        val used = HashMap<String, MutableSet<String>>()
+        val max = maxOf(0, limit)
+        var progressed = true
+        while (out.size < max && progressed) {
+            progressed = false
+            for ((src, list) in bySource) {
+                if (out.size >= max) break
+                if (list.isEmpty()) continue
+                val sp = used.getOrPut(src) { mutableSetOf() }
+                var pick = list.indexOfFirst { (it.segment.speaker ?: "") !in sp }
+                if (pick < 0) pick = 0
+                val m = list.removeAt(pick)
+                sp.add(m.segment.speaker ?: "")
+                out.add(m)
+                progressed = true
+            }
+        }
+        return out
+    }
+
+    /** `wordClipWindow`. */
+    fun wordWindow(wordStartMs: Long, wordEndMs: Long): ClipWindow {
+        var from = maxOf(0L, wordStartMs - WORD_CLIP_LEAD_MS)
+        var to = wordEndMs + WORD_CLIP_TAIL_MS
+        if (to - from < WORD_CLIP_MIN_MS) {
+            val extra = WORD_CLIP_MIN_MS - (to - from)
+            from = maxOf(0L, from - Math.floorDiv(extra, 2L))
+            to = from + WORD_CLIP_MIN_MS
+        }
+        return ClipWindow(from, to)
+    }
+
+    fun wordWindow(m: RealVoiceMatch): ClipWindow = wordWindow(m.word_start_ms, m.word_end_ms)
+
+    /** `sentenceClipWindow`. */
+    fun sentenceWindow(startMs: Long, endMs: Long): ClipWindow =
+        ClipWindow(maxOf(0L, startMs - SENTENCE_CLIP_LEAD_MS), endMs + SENTENCE_CLIP_TAIL_MS)
+
+    fun sentenceWindow(first: RealVoiceSegment, last: RealVoiceSegment = first): ClipWindow = sentenceWindow(first.start_ms, last.end_ms)
+
+    /** `contextRange`. */
+    fun contextRange(center: Int, state: ContextState, segmentCount: Int): ContextRange {
+        val last = maxOf(0, segmentCount - 1)
+        return ContextRange(maxOf(0, center - state.before), minOf(last, center + state.after))
+    }
+
+    /** `canExpandContext`. */
+    fun canExpandContext(center: Int, state: ContextState, segmentCount: Int): Boolean {
+        val r = contextRange(center, state, segmentCount)
+        val room = r.fromI > 0 || r.toI < segmentCount - 1
+        return room && maxOf(state.before, state.after) < MAX_CONTEXT_STEPS
+    }
+
+    /** `expandContext`. */
+    fun expandContext(state: ContextState): ContextState =
+        ContextState(minOf(MAX_CONTEXT_STEPS, state.before + 1), minOf(MAX_CONTEXT_STEPS, state.after + 1))
+
+    /** `questionRowLabel`: never the title. */
+    fun questionRowLabel(kind: String): String = "🎧 Real · ${KIND_LABELS[kind] ?: kind}"
+
+    /** `questionSideMatches`: audio clips only, different sources first. */
+    fun questionSide(matches: List<RealVoiceMatch>, max: Int = 2): List<RealVoiceMatch> {
+        val clips = matches.filter { it.playable == "clip" }
+        val out = mutableListOf<RealVoiceMatch>()
+        val srcs = HashSet<String>()
+        for (m in clips) {
+            if (out.size >= max) break
+            if (!srcs.add(m.src)) continue
+            out.add(m)
+        }
+        for (m in clips) {
+            if (out.size >= max) break
+            if (out.none { it === m }) out.add(m)
+        }
+        return out
+    }
+
+    /** `formatClipTime`. */
+    fun formatTime(ms: Long): String {
+        val total = maxOf(0L, Math.floorDiv(ms, 1000L))
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        val ss = if (s < 10) "0$s" else "$s"
+        return if (h > 0) "$h:${if (m < 10) "0$m" else "$m"}:$ss" else "$m:$ss"
+    }
+
+    /** `sourceLine`. */
+    fun sourceLine(label: String?, title: String?, startMs: Long): String =
+        (listOf(label, title).filter { !it.isNullOrBlank() && JsJson.trim(it) != "" }.map { it!! } + formatTime(startMs)).joinToString(" · ")
+
+    fun sourceLine(m: RealVoiceMatch): String = sourceLine(m.label, m.title, m.segment.start_ms)
+
+    /** `sourcePath` (the Lab app: podcasts open in its own player). */
+    fun sourcePath(kind: String, sourceId: String, atMs: Double, app: String = "lab"): String {
+        val at = Js.roundToLong(maxOf(0.0, atMs))
+        val id = Js.encodeURIComponent(sourceId)
+        if (kind == "video") return "/watch/$id?at=$at"
+        if (kind == "podcast" && app == "lab") return "/podcasts/episodes/$id?at=$at"
+        return "/real-voices/source?src=${Js.encodeURIComponent("$kind:$sourceId")}&at=$at"
+    }
+
+    /** `splitAtMatch`: [before, match, after] in code points. */
+    fun splitAtMatch(text: String, charStart: Int, charEnd: Int): List<String> {
+        val cps = text.codePoints().toArray()
+        val s = maxOf(0, minOf(cps.size, charStart))
+        val e = maxOf(s, minOf(cps.size, charEnd))
+        fun join(a: Int, b: Int) = buildString { for (k in a until b) appendCodePoint(cps[k]) }
+        return listOf(join(0, s), join(s, e), join(e, cps.size))
+    }
+}

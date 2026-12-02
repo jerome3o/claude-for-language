@@ -80,6 +80,8 @@ class AddActions(
     val onSheetLevel: (String) -> Unit = {},
     val onCreate: (DictatedAnswer) -> Unit = {},
     val onCloseSheet: () -> Unit = {},
+    /** 🎧 Real voices for the Chinese typed / said (null = not shown: previews). */
+    val realVoices: (@Composable (String) -> Unit)? = null,
 )
 
 object AddTags {
@@ -162,6 +164,7 @@ private fun WordCard(ui: AddUi, actions: AddActions, voicePreview: VoiceDictatio
         ui.lookupError?.let { ErrorText(it) }
         ui.typedLine?.let { line -> WordLine(line, primary = true, onLookUp = { w, p, g -> actions.onLookUp(w, p, g, line) }) }
         ui.candidates?.let { Candidates(it, actions) }
+        if (ui.method != null && ui.method != AddMethod.PHOTO) ui.realQuery?.let { q -> key(q) { actions.realVoices?.invoke(q) } }
     }
 }
 

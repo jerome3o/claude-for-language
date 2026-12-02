@@ -73,6 +73,7 @@ fun NavGraphBuilder.addGraph(nav: LabNav) {
                 onSheetLevel = vm::sheetLevel,
                 onCreate = { a -> vm.create(a.text, a.source == "spoken") { path -> nav.open(path) } },
                 onCloseSheet = vm::closeSheet,
+                realVoices = { q -> dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(nav.app, q, "add", onOpen = { path -> nav.open(path) }, showEmpty = true) },
             ),
         )
     }
