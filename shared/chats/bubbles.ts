@@ -205,15 +205,95 @@ export function albumCounter(index: number, count: number): string {
 
 const TRAILING = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', "'", '。', '，', '；', '：', '！', '？', '）', '」', '』', '》', '、']);
 
+/**
+ * An http(s) link runs until a space, < > " ' or anything CJK / full-width / astral (a Chinese
+ * word, ，。！？（）「」…, an emoji): "视频https://youtu.be/x我听不懂" links only the URL. `\s` is spelt
+ * out (JS's) so the Kotlin port (Java's `\s` is ASCII only) matches it exactly.
+ */
+const LINK_RE =
+  /https?:\/\/[^\t\n\u000B\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\uFEFF<>"'\u2E80-\u9FFF\uAC00-\uD7AF\uD800-\uDFFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]+/gi;
+
+/** A link inside a message's text: [start, end) in UTF-16 code units (JS / Kotlin string indices). */
+export interface LinkSpan {
+  start: number;
+  end: number;
+  url: string;
+}
+
+/**
+ * Every http(s) link in a text, in order, without trailing punctuation — what the bubbles render
+ * as links (inside word chips too) and what the link preview card reads (firstLink). A match
+ * without a dotted host (http://localhost) is no link.
+ */
+export function linkSpans(text: string): LinkSpan[] {
+  const out: LinkSpan[] = [];
+  for (const m of (text || '').matchAll(LINK_RE)) {
+    let url = m[0];
+    while (url.length > 0 && TRAILING.has(url[url.length - 1])) {
+      // Keep a closing parenthesis that has its opening one in the URL (wikipedia links).
+      if (url.endsWith(')') && url.split('(').length > url.split(')').length - 1) break;
+      url = url.slice(0, -1);
+    }
+    if (!/^https?:\/\/[^/]+\.[^/]+/i.test(url)) continue;
+    out.push({ start: m.index!, end: m.index! + url.length, url });
+  }
+  return out;
+}
+
 /** The first http(s) link in a text, without trailing punctuation; null when there is none. */
 export function firstLink(text: string): string | null {
-  const m = /https?:\/\/[^\s<>"'，。！？、）」』》]+/i.exec(text || '');
-  if (!m) return null;
-  let url = m[0];
-  while (url.length > 0 && TRAILING.has(url[url.length - 1])) {
-    // Keep a closing parenthesis that has its opening one in the URL (wikipedia links).
-    if (url.endsWith(')') && url.split('(').length > url.split(')').length - 1) break;
-    url = url.slice(0, -1);
+  return linkSpans(text)[0]?.url ?? null;
+}
+
+/** One piece of a word-chip message once its links are cut out (linkPieces). */
+export interface LinkPiece {
+  text: string;
+  /** The word's index when the piece IS that whole word (a chip / plain word as before); null otherwise. */
+  word: number | null;
+  /** The link's URL when the piece is a link (its text = the URL); null otherwise. */
+  url: string | null;
+}
+
+/**
+ * A message's words (segments that concatenate to its text — the device segmenter's or Claude's)
+ * with its links cut out: each link is ONE piece however the words split it ("https", "://", "www",
+ * ".", …) — a link, never chips — and what is left of a word beside a link is a plain piece. Words
+ * that touch no link come back as themselves. Concatenating the pieces gives the text back.
+ */
+export function linkPieces(words: ReadonlyArray<{ text: string }>): LinkPiece[] {
+  const spans = linkSpans(words.map((w) => w.text).join(''));
+  if (spans.length === 0) return words.map((w, i) => ({ text: w.text, word: i, url: null }));
+  const out: LinkPiece[] = [];
+  const done = new Set<number>();
+  let s = 0;
+  words.forEach((w, i) => {
+    const e = s + w.text.length;
+    let at = s;
+    spans.forEach((sp, k) => {
+      if (sp.start >= e || sp.end <= s) return;
+      if (sp.start > at) out.push({ text: w.text.slice(at - s, sp.start - s), word: null, url: null });
+      if (!done.has(k)) {
+        done.add(k);
+        out.push({ text: sp.url, word: null, url: sp.url });
+      }
+      at = Math.min(e, sp.end);
+    });
+    if (at === s) out.push({ text: w.text, word: i, url: null });
+    else if (at < e) out.push({ text: w.text.slice(at - s), word: null, url: null });
+    s = e;
+  });
+  return out;
+}
+
+/** A text cut into plain runs and links (concatenating the parts gives the text back). */
+export function splitLinks(text: string): Array<{ text: string; url: string | null }> {
+  const out: Array<{ text: string; url: string | null }> = [];
+  let at = 0;
+  for (const s of linkSpans(text)) {
+    if (s.start > at) out.push({ text: text.slice(at, s.start), url: null });
+    out.push({ text: s.url, url: s.url });
+    at = s.end;
   }
-  return /^https?:\/\/[^/]+\.[^/]+/i.test(url) ? url : null;
+  if (at < text.length || out.length === 0) out.push({ text: text.slice(at), url: null });
+  return out;
 }

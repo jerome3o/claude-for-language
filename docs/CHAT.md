@@ -309,6 +309,18 @@ The bubbles carry **no buttons**; every tool is in the message menu. Same rules 
   title, 2-line description; tap opens the link. `GET /api/link-preview?url=` → `{ url, title, description, image, site_name }`
   (worker fetches the page — http(s) only, public hosts only, ≤ 512 KB, 5 s, Open Graph / Twitter / <title>; cached a day;
   404 when nothing usable). Clients cache previews per URL (web localStorage LRU 200; Lab JsonCache `chat/link/<hash>`).
+  A YouTube video's card comes from YouTube's public oEmbed (title + channel) and its public thumbnail
+  (`fetchYouTubePreview`): the watch page often answers a Worker with a consent page, so those links had no card.
+- **Links in messages** (`linkSpans` / `linkPieces` / `splitLinks`, `shared/chats/bubbles.ts`; Lab `ChatBubbles.kt`,
+  parity-tested): every http(s) URL in a message is ONE underlined link that opens in a new tab / the browser — in
+  plain text and in a word-chip (Chinese) message alike, never chips or the segmenter's pieces ("https", "://", "www" …).
+  A link stops at a space, `< > " '` or anything CJK / full-width / emoji (`视频https://youtu.be/x我听不懂` links only the
+  URL), loses trailing punctuation, and needs a dotted host. Long URLs and Latin runs wrap ANYWHERE
+  (`overflow-wrap: anywhere`, not `break-word`): `break-word` left the bubble's min-content as wide as the longest
+  unbreakable run, so a right-aligned (mine) bubble with a long URL — or a reply quoting one (its quote was `nowrap`; now
+  a 1-line clamp) — grew past the column and spilled off its LEFT edge with its first characters clipped (Dec 2026).
+  Web `MessageLink` in `components/chat/ChatWords.tsx`; Lab `LinkSegment` / `withLinks` in `ui/chat/ChatLearningViews.kt`.
+  Each message's row (`.chat-msg-row`) is a flex column, so mine sit at the column's right edge.
 - **Header**: ← · name (+ "typing…") · 📹 call · ⋯ (make flashcards, pinyin for all, translations for all; a Claude
   practice chat adds voice settings and "All practice chats"). No rename / new conversation: one chat per pair. No "+ Cards" button any more (it is in ⋯ and in the message menu).
 - **Jump to latest**: the round ↓ button bottom-right while scrolled up, with the "N new" badge.

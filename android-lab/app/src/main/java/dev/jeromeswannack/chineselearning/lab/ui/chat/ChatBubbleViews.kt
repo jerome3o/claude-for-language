@@ -548,8 +548,10 @@ private fun TextContent(m: ChatMessageDto, mine: Boolean, fg: Color, meta: Annot
 }
 
 
-/** The search query marked in the text (case-insensitive). */
-fun highlight(text: String, query: String?): AnnotatedString = buildAnnotatedString {
+/** A bubble's text: its links tappable ([withLinks]) and the search query marked (case-insensitive). */
+fun highlight(text: String, query: String?): AnnotatedString = withLinks(highlightQuery(text, query))
+
+private fun highlightQuery(text: String, query: String?): AnnotatedString = buildAnnotatedString {
     val q = query?.trim()?.lowercase()
     if (q.isNullOrEmpty()) { append(text); return@buildAnnotatedString }
     val lower = text.lowercase()

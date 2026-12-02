@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALBUM_LEGACY_GAP_MS, albumCounter, albumTiles, layoutBubbles, type BubbleMessage } from './bubbles';
+import { ALBUM_LEGACY_GAP_MS, albumCounter, albumTiles, firstLink, layoutBubbles, linkPieces, linkSpans, splitLinks, type BubbleMessage } from './bubbles';
 import { albumMenu, messageMenu } from './messageMenu';
 
 const t0 = Date.parse('2026-10-08T09:00:00.000Z');
@@ -169,5 +169,64 @@ describe('system messages (docs/CHAT.md "System messages")', () => {
   it('a deleted system message is an ordinary "Message deleted" bubble', () => {
     const l = layoutBubbles([{ id: 's', sender_id: 'me', created_at: at(0), content: '', deleted_at: at(1), system_kind: 'study_budget' }], 'me', null, 0);
     expect(l[0].kind).toBe('message');
+  });
+});
+
+describe('linkSpans / splitLinks — links inside a message (word-chip messages too)', () => {
+  const url = 'https://www.youtube.com/watch?v=abcdEFGhijk&list=PLLGT0cEMIAze5tmNSlEvUKo-abcdefg&index=5';
+  const msg = `你好，这是我们刚聊的视频 ${url}`;
+
+  it('finds the whole URL after Chinese text, with its offsets', () => {
+    expect(linkSpans(msg)).toEqual([{ start: msg.indexOf('https'), end: msg.length, url }]);
+    expect(firstLink(msg)).toBe(url);
+  });
+
+  it('stops at Chinese, full-width punctuation and emoji; finds every link; skips host-less ones', () => {
+    expect(linkSpans('视频https://youtu.be/abcdEFGhijk我听不懂').map((s) => s.url)).toEqual(['https://youtu.be/abcdEFGhijk']);
+    expect(linkSpans('（https://example.com/a）').map((s) => s.url)).toEqual(['https://example.com/a']);
+    expect(linkSpans('看https://a.com/x和https://b.org/y。').map((s) => s.url)).toEqual(['https://a.com/x', 'https://b.org/y']);
+    expect(linkSpans('https://a.com/😀x').map((s) => s.url)).toEqual(['https://a.com/']);
+    expect(linkSpans('http://localhost/a then https://ok.com/b.').map((s) => s.url)).toEqual(['https://ok.com/b']);
+    expect(firstLink('http://localhost/a then https://ok.com/b')).toBe('https://ok.com/b');
+    expect(linkSpans('no links here')).toEqual([]);
+  });
+
+  it('linkPieces cuts each link out of the words as ONE piece; other words stay themselves', () => {
+    const words = ['你好', '，', '视频', ' ', 'https', '://', 'www', '.', 'ok', '.', 'com', '/', 'a', '：', '我', '听不懂'].map((text) => ({ text }));
+    const pieces = linkPieces(words);
+    expect(pieces).toEqual([
+      { text: '你好', word: 0, url: null },
+      { text: '，', word: 1, url: null },
+      { text: '视频', word: 2, url: null },
+      { text: ' ', word: 3, url: null },
+      { text: 'https://www.ok.com/a', word: null, url: 'https://www.ok.com/a' },
+      { text: '：', word: 13, url: null },
+      { text: '我', word: 14, url: null },
+      { text: '听不懂', word: 15, url: null },
+    ]);
+    expect(pieces.map((p) => p.text).join('')).toBe(words.map((w) => w.text).join(''));
+    // A word straddling a link's edge: its leftovers are plain pieces (never chips).
+    expect(linkPieces([{ text: '看https://ok.com/a。' }, { text: '好' }])).toEqual([
+      { text: '看', word: null, url: null },
+      { text: 'https://ok.com/a', word: null, url: 'https://ok.com/a' },
+      { text: '。', word: null, url: null },
+      { text: '好', word: 1, url: null },
+    ]);
+    expect(linkPieces([{ text: '没有' }, { text: '链接' }])).toEqual([
+      { text: '没有', word: 0, url: null },
+      { text: '链接', word: 1, url: null },
+    ]);
+  });
+
+  it('splitLinks gives the text back in plain runs and links', () => {
+    const parts = splitLinks(`看 ${url}，好吗？`);
+    expect(parts).toEqual([
+      { text: '看 ', url: null },
+      { text: url, url },
+      { text: '，好吗？', url: null },
+    ]);
+    expect(parts.map((p) => p.text).join('')).toBe(`看 ${url}，好吗？`);
+    expect(splitLinks('https://ok.com')).toEqual([{ text: 'https://ok.com', url: 'https://ok.com' }]);
+    expect(splitLinks('')).toEqual([{ text: '', url: null }]);
   });
 });
