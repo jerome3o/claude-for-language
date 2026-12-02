@@ -75,6 +75,8 @@ import dev.jeromeswannack.chineselearning.lab.data.lessons.SavedRecording
 import dev.jeromeswannack.chineselearning.lab.ui.kit.RetryProgressBar
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 
 /** One exercise in play order (`flattenSpec`). */
 data class FlatExercise(val exercise: LessonExercise, val section: Int, val index: Int, val sectionTitle: String?, val sectionStart: Boolean)
@@ -144,6 +146,7 @@ const val LESSON_BAR_TAG = "lesson-run-bar"
 const val LESSON_RETRY_TAG = "lesson-retry-line"
 const val LESSON_END_TAG = "lesson-end-line"
 const val LESSON_DONE_TAG = "lesson-done"
+const val LESSON_END_WAITING_TAG = "lesson-end-waiting"
 /** ↺ Undo the last answer (top bar). */
 const val LESSON_UNDO_TAG = "lesson-undo"
 
@@ -166,6 +169,13 @@ private fun lessonSource(context: PlayerContext): String = when (context) {
  * ↺ in the top bar takes back the last graded answer exactly (core LessonRun.undo; repeatable to the run's
  * start, saved with the run) — a self-checked exercise comes back on its answer side, any other fresh.
  * [PlayerContext.Preview] records nothing.
+ *
+ * A verdict that lands LATE (docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first"; [LateChecks]): a "Make a
+ * sentence" continued on Jev's instant ✓ hands its running Claude check here. When it lands the attempt row records it;
+ * an overturn takes the point back and puts the exercise in the retry round (core LessonRun.applyLateVerdict), or — the
+ * run already through — counts it missed first time: the end waits up to LATE_VERDICT_WAIT_MS for it before recording
+ * the completion ("Claude is still checking a sentence…"); Done / ✕ / leaving record it at once with the instant ✓
+ * standing. A run closed mid-way keeps the row `instant = pending` and asks again (cached) when it continues.
  */
 @Composable
 fun LessonPlayer(
@@ -237,6 +247,13 @@ fun LessonPlayer(
     // An undone self-checked exercise comes back on its answer side with this answer; [undoSeq] restarts it.
     var undoSeq by remember(run) { mutableIntStateOf(0) }
     var restoredAnswer by remember(run) { mutableStateOf<Pair<String, dev.jeromeswannack.chineselearning.lab.core.ExerciseAnswer>?>(null) }
+    val recordCompletionRef = remember { arrayOf<() -> Unit>({}) }
+    // Late verdicts: checks handed off on an instant ✓ (run in this scope), the rows still waiting, the end's wait.
+    val lateScope = androidx.compose.runtime.rememberCoroutineScope()
+    val lateChecks = remember { LateChecks(lateScope) }
+    val lateRows = remember(run) { java.util.Collections.newSetFromMap(java.util.IdentityHashMap<ExerciseAttempt, Boolean>()) }
+    var awaitingLate by remember(run) { mutableStateOf(false) }
+    val lateTimer = remember(run) { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     val current = LessonRun.current(state, steps)
     val done = current == null
     // 💬 Ask Claude about the exercise on screen: a real run of one of his stored lessons only.
@@ -287,11 +304,14 @@ fun LessonPlayer(
         return LessonAttemptData(Js.toIsoString(startedAt), duration, attempts.toList() + skipped)
     }
 
-    fun finish() {
+    /** The completion: recorded once, from the attempt rows as they stand (late verdicts applied). */
+    fun recordCompletion() {
+        lateTimer[0]?.let { lateTimer[0] = null; it.cancel() }
+        awaitingLate = false
+        if (preview || completed) return
         val attempt = attemptData()
         val outcome = LessonRevision.runOutcome(attempt) ?: LessonRevision.Outcome()
         endLine = LessonRevision.runEndLine(outcome, mode == "revision")
-        if (preview || completed) return
         completed = true
         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
             "lesson.complete",
@@ -316,7 +336,90 @@ fun LessonPlayer(
         )
     }
 
+    /** Claude's verdict on an answer continued on the instant ✓ landed: record it; an overturn → the retry round. */
+    fun finish() {
+        val attempt = attemptData()
+        val outcome = LessonRevision.runOutcome(attempt) ?: LessonRevision.Outcome()
+        endLine = LessonRevision.runEndLine(outcome, mode == "revision")
+        if (preview || completed) return
+        // A sentence continued on the instant ✓ is still being checked: its verdict may make it missed first time.
+        if (lateRows.isNotEmpty()) {
+            awaitingLate = true
+            if (lateTimer[0] == null) lateTimer[0] = lateScope.launch {
+                kotlinx.coroutines.delay(LessonRun.LATE_VERDICT_WAIT_MS)
+                lateTimer[0] = null
+                recordCompletionRef[0]()
+            }
+            // Kept (finished) until the completion is recorded: a closed app records it when the lesson opens again.
+            save(state)
+            return
+        }
+        recordCompletion()
+    }
+
+    fun settleLate(row: ExerciseAttempt, key: String, phase: String, verdict: LateSentenceVerdict?, check: LateCheck) {
+        if (!lateRows.remove(row)) return
+        val i = attempts.indexOfFirst { it === row }
+        // Undone, started over, or the completion already recorded: the verdict has nothing left to change.
+        if (i < 0 || completed) return
+        val right = verdict?.right
+        val a = row.answer ?: dev.jeromeswannack.chineselearning.lab.core.ExerciseAnswer()
+        attempts[i] = row.copy(
+            correct = if (right == false) false else row.correct,
+            points = if (right == false) 0 else row.points,
+            answer = a.copy(feedback = verdict?.feedback ?: a.feedback, selfAssessed = if (verdict != null) false else a.selfAssessed, instant = dev.jeromeswannack.chineselearning.lab.core.SentenceInstant.verdict(right)),
+        )
+        var tally = LessonRun.Tally(state, correct, total)
+        if (right == false) {
+            val late = LessonRun.Late(key, phase, row.points, false)
+            tally = LessonRun.applyLateVerdict(tally, steps, late)
+            undoStack = LessonRun.lateVerdictFrames(undoStack, i, steps, late)
+            state = tally.state
+            correct = tally.correct
+            total = tally.total
+        }
+        val through = LessonRun.finished(tally.state, steps)
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "lesson.sentence_instant_verdict",
+            mapOf("claude" to dev.jeromeswannack.chineselearning.lab.core.SentenceInstant.verdict(right), "when" to dev.jeromeswannack.chineselearning.lab.core.SentenceInstant.whenLanded(true, through), "ms" to System.currentTimeMillis() - check.started, "input" to check.input),
+        )
+        if (through) {
+            endLine = LessonRevision.runEndLine(LessonRevision.runOutcome(attemptData()) ?: LessonRevision.Outcome(), mode == "revision")
+            if (lateRows.isEmpty() && lateTimer[0] != null) recordCompletion()
+        } else {
+            save(tally.state)
+        }
+    }
+
+    fun watchLate(row: ExerciseAttempt, key: String, phase: String, check: LateCheck) {
+        lateRows.add(row)
+        lateScope.launch {
+            val v = try { check.verdict.await() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; null }
+            settleLate(row, key, phase, v, check)
+        }
+    }
+
+    /** A run continued with answers still `instant = pending`: ask again (the server's check is cached). */
+    fun reaskPending() {
+        for (row in attempts.toList()) {
+            val text = row.answer?.text
+            if (row.answer?.instant != "pending" || row.type != "sentence_making" || text.isNullOrBlank()) continue
+            val key = LessonRun.exerciseKey(row.section, row.index)
+            val ex = exercises[key]?.first as? dev.jeromeswannack.chineselearning.lab.core.SentenceMakingExercise ?: continue
+            val words = ex.words.map { it.hanzi }
+            val input = row.answer?.input ?: "typed"
+            val verdict = lateScope.async {
+                try {
+                    val r = env.sentenceFeedback(words, ex.task, text, input)
+                    LateSentenceVerdict(dev.jeromeswannack.chineselearning.lab.core.SentenceCheck.view(r.feedback, words).right, r.feedback)
+                } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; null }
+            }
+            watchLate(row, key, if ((row.retry ?: 0) > 0) "retry" else "main", LateCheck(verdict, System.currentTimeMillis(), input))
+        }
+    }
+
     fun advance(isCorrect: Boolean?, answer: dev.jeromeswannack.chineselearning.lab.core.ExerciseAnswer?, recording: java.io.File?) {
+        val late = lateChecks.take()
         // Never moved on while a take records (the footer is "■ Stop recording" then; this is the backstop).
         if (!takeLock.mayProceed()) { takeLock.stop("advance"); return }
         val cur = LessonRun.current(state, steps) ?: return
@@ -332,6 +435,8 @@ fun LessonPlayer(
             total += attempt.maxPoints
         }
         attempts += attempt
+        // Continued on the instant ✓: Claude's verdict follows (an overturn → the retry round / missed first time).
+        if (late != null && isCorrect == true && answer?.instant == "pending") watchLate(attempt, cur.step.key, cur.phase, late)
         val rec = answer?.recording
         if (recording != null && rec != null) recordings += LessonRecording(rec.mediaKey, recording, rec.mime ?: "audio/mp4")
         exerciseStart = System.currentTimeMillis()
@@ -379,11 +484,25 @@ fun LessonPlayer(
     }
 
     fun startOver() {
+        lateRows.clear()
+        lateTimer[0]?.let { lateTimer[0] = null; it.cancel() }
+        awaitingLate = false
         resume?.onStartOver()
         continuing = false
         movedOn()
         if (!preview) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("lesson.start_over", mapOf("source" to lessonSource(context)))
         run++
+    }
+
+    // Leaving while the end waits for a late verdict records the completion now (the instant ✓ stands).
+    recordCompletionRef[0] = { recordCompletion() }
+    val leave = { if (lateTimer[0] != null) recordCompletion(); onEnd() }
+    DisposableEffect(Unit) { onDispose { if (lateTimer[0] != null) recordCompletionRef[0]() } }
+    // Continued: re-ask the pending verdicts; a run kept finished (the app closed while the end waited) is completed.
+    LaunchedEffect(Unit) {
+        if (restored == null || preview) return@LaunchedEffect
+        reaskPending()
+        if (LessonRun.finished(state, steps)) finish()
     }
 
     androidx.activity.compose.BackHandler(enabled = takeLock.phase == dev.jeromeswannack.chineselearning.lab.core.TakeLock.RECORDING) { takeLock.stop("back") }
@@ -412,7 +531,7 @@ fun LessonPlayer(
                     }
                 }
                 claudeTarget?.let { t -> LessonAskClaudeButton { claudeState.open = Triple(t, "toolbar", null) } }
-                IconButton(onClick = { takeLock.guardLeave(onEnd) }) { Icon(Icons.Filled.Close, if (preview) "Close preview" else "Close lesson", tint = Lab.colors.muted) }
+                IconButton(onClick = { takeLock.guardLeave(leave) }) { Icon(Icons.Filled.Close, if (preview) "Close preview" else "Close lesson", tint = Lab.colors.muted) }
             }
 
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -449,7 +568,7 @@ fun LessonPlayer(
                         val key = target.third.first
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (key == null) {
-                                DoneBody(icon, title, correct, total, preview && previewSave == null, mode == "revision", if (preview) null else endLine)
+                                DoneBody(icon, title, correct, total, preview && previewSave == null, mode == "revision", if (preview || awaitingLate) null else endLine, waiting = awaitingLate)
                             } else {
                                 val (exercise, sectionTitle) = exercises[key] ?: return@Column
                                 val step = steps.first { it.key == key }
@@ -462,7 +581,9 @@ fun LessonPlayer(
                                 if (Lessons.renderable(exercise)) {
                                     androidx.compose.runtime.CompositionLocalProvider(LocalLessonFocus provides title) {
                                         ExerciseClaudeHost(claudeTarget, claudeState) {
-                                            ExerciseView(exercise, env, mediaKey, initial = restoredAnswer?.takeIf { it.first == key }?.second) { c, a, r -> if (stillHere()) advance(c, a, r) }
+                                            androidx.compose.runtime.CompositionLocalProvider(LocalLateChecks provides lateChecks) {
+                                                ExerciseView(exercise, env, mediaKey, initial = restoredAnswer?.takeIf { it.first == key }?.second) { c, a, r -> if (stillHere()) advance(c, a, r) else lateChecks.take() }
+                                            }
                                         }
                                     }
                                 } else {
@@ -480,7 +601,7 @@ fun LessonPlayer(
 
             if (done && !preview) {
                 Row(Modifier.fillMaxWidth().background(Lab.colors.card).padding(16.dp)) {
-                    PrimaryPill("Done", Modifier.fillMaxWidth().height(54.dp).testTag(LESSON_DONE_TAG), onClick = onEnd)
+                    PrimaryPill("Done", Modifier.fillMaxWidth().height(54.dp).testTag(LESSON_DONE_TAG), onClick = leave)
                 }
             }
             if (done && preview && previewSave != null) {
@@ -543,7 +664,7 @@ const val CONTINUE_TAG = "lesson-continue"
 const val PRACTICE_ONLY_TAG = "lesson-practice-only"
 
 @Composable
-private fun DoneBody(icon: String?, title: String, correct: Int, total: Int, preview: Boolean, revision: Boolean = false, endLine: String? = null) {
+private fun DoneBody(icon: String?, title: String, correct: Int, total: Int, preview: Boolean, revision: Boolean = false, endLine: String? = null, waiting: Boolean = false) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val scale by animateFloatAsState(if (shown) 1f else 0.3f, spring(dampingRatio = 0.45f, stiffness = 200f), label = "lessonTrophy")
@@ -558,6 +679,8 @@ private fun DoneBody(icon: String?, title: String, correct: Int, total: Int, pre
         // All right first time → done for good; otherwise back in a week as a revision (core LessonRevision).
         endLine?.let { Text(it, color = Lab.colors.ink, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp).testTag(LESSON_END_TAG)) }
         if (preview) Text("Preview — nothing was recorded.", color = Lab.colors.muted)
+        // A sentence continued on the instant ✓ is still being checked: the completion waits for it.
+        if (waiting) Text(dev.jeromeswannack.chineselearning.lab.core.SentenceInstant.END_WAITING, color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(LESSON_END_WAITING_TAG))
     }
 }
 

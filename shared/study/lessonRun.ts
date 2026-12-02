@@ -317,3 +317,68 @@ const UNDO_KEEPS_ANSWER = new Set(['translate', 'listen_translate', 'describe_im
 export function undoKeepsAnswer(type: string, answer: { self_assessed?: boolean } | null | undefined): boolean {
   return UNDO_KEEPS_ANSWER.has(type) && answer?.self_assessed === true;
 }
+
+// ============ A verdict that lands LATE ============
+//
+// A lesson's "Make a sentence" may be continued on Jev's instant ✓ before Claude's check lands
+// (shared/instant-feedback/sentenceMaking.ts; docs/INSTANT_FEEDBACK.md "Make a sentence: instant ✓ first"). The
+// answer counts as right on the spot (its attempt row says so, `instant: 'pending'`); Claude's verdict is still the
+// grade of record and is applied when it lands:
+// - right → nothing changes (the row records Claude's check, `instant: 'agreed'`);
+// - needs work / wrong → the row turns wrong (0 points, `instant: 'overturned'`), the score loses its points (main
+//   pass) and the exercise joins the retry round at the end of the queue — exactly as if he had got it wrong — while
+//   the run is still going (the main pass, or the retry round: a retry answered on the instant ✓ goes back to the end);
+// - the run already through (nothing left on screen): the run is not reopened — the row is missed first time, so the
+//   completion's outcome (`runOutcome`) brings it back in the week's revision. The player waits up to
+//   LATE_VERDICT_WAIT_MS for such a verdict before it records the completion; after that (or when he leaves the end
+//   screen first) the instant ✓ stands;
+// - no verdict (offline, a failure): the instant ✓ stands (`instant: 'unchecked'`).
+
+/** How long the end of a run waits for a late verdict before it records the completion with the instant ✓ standing. */
+export const LATE_VERDICT_WAIT_MS = 20_000;
+
+/** The run's tally: where it stands and its score. */
+export interface LessonRunTally {
+  state: LessonRunState;
+  correct: number;
+  total: number;
+}
+
+/** A late verdict for an answer already counted right: its exercise, the pass it was answered in, the points it scored. */
+export interface LateVerdict {
+  key: string;
+  phase: LessonRunPhase;
+  /** The points the instant ✓ gave it (taken back on an overturn — main pass only). */
+  points: number;
+  /** Claude's verdict: true agrees; false overturns. */
+  right: boolean;
+}
+
+/** A late verdict applied to the run (pure). Right → unchanged; wrong → points back, owed (unless the run is through). */
+export function applyLateVerdict(run: LessonRunTally, steps: readonly LessonRunStep[], late: LateVerdict): LessonRunTally {
+  if (late.right) return run;
+  const correct = late.phase === 'main' ? Math.max(0, run.correct - Math.max(0, late.points)) : run.correct;
+  const st = run.state;
+  const known = steps.some(s => s.key === late.key && s.scored);
+  if (!known || runCurrent(st, steps) === null) return { state: st, correct, total: run.total };
+  const owed = st.owed.includes(late.key) ? [...st.owed] : [...st.owed, late.key];
+  const fixed = late.phase === 'retry' ? Math.max(0, st.fixed - 1) : st.fixed;
+  return { state: { pos: st.pos, owed, fixed, retried: st.retried ?? 0 }, correct, total: run.total };
+}
+
+/**
+ * ↺ Undo's frames after a late verdict: every frame pushed AFTER the answer's row (`attempts > row`) gets the same
+ * change, so stepping back past later answers keeps the overturn (frames before the row don't know the answer).
+ */
+export function lateVerdictFrames(
+  frames: readonly LessonRunUndoFrame[],
+  row: number,
+  steps: readonly LessonRunStep[],
+  late: LateVerdict,
+): LessonRunUndoFrame[] {
+  return frames.map(f => {
+    if (late.right || f.attempts <= row) return f;
+    const t = applyLateVerdict({ state: f.state, correct: f.correct, total: f.total }, steps, late);
+    return { ...f, state: t.state, correct: t.correct, total: t.total };
+  });
+}

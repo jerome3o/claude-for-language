@@ -17,6 +17,8 @@ import {
   runUndoFrame,
   undoKeepsAnswer,
   undoRun,
+  applyLateVerdict,
+  lateVerdictFrames,
   type LessonRunStep,
   type LessonRunUndoFrame,
   type LessonRunState,
@@ -286,5 +288,50 @@ describe('↺ undo', () => {
     expect(undoKeepsAnswer('translate', null)).toBe(false);
     expect(undoKeepsAnswer('speak', { self_assessed: true })).toBe(false);
     expect(undoKeepsAnswer('choice', { self_assessed: true })).toBe(false);
+  });
+});
+
+describe('a late verdict (sentence_making continued on the instant ✓)', () => {
+  const late = { sections: [{ exercises: [{ type: 'sentence_making' }, { type: 'note' }, { type: 'choice' }] }] };
+  const steps = lessonSteps(late as never);
+
+  it('right agrees: nothing changes', () => {
+    const run = { state: { pos: 1, owed: [], fixed: 0, retried: 0 }, correct: 1, total: 1 };
+    expect(applyLateVerdict(run, steps, { key: 's0e0', phase: 'main', points: 1, right: true })).toBe(run);
+  });
+
+  it('wrong during the main pass: the point back, owed at the end of the queue → the retry round', () => {
+    let state = advanceRun(NEW_RUN, steps, true); // the instant ✓
+    const t = applyLateVerdict({ state, correct: 1, total: 1 }, steps, { key: 's0e0', phase: 'main', points: 1, right: false });
+    expect(t).toEqual({ state: { pos: 1, owed: ['s0e0'], fixed: 0, retried: 0 }, correct: 0, total: 1 });
+    state = advanceRun(advanceRun(t.state, steps, null), steps, false);
+    expect(state.owed).toEqual(['s0e0', 's0e2']);
+    expect(runCurrent(state, steps)).toMatchObject({ phase: 'retry', step: { key: 's0e0' } });
+  });
+
+  it('wrong on a retry answered on the instant ✓: back to the end of the queue, not fixed', () => {
+    const state = { pos: 3, owed: ['s0e2'], fixed: 1, retried: 1 };
+    const t = applyLateVerdict({ state, correct: 1, total: 2 }, steps, { key: 's0e0', phase: 'retry', points: 1, right: false });
+    expect(t).toEqual({ state: { pos: 3, owed: ['s0e2', 's0e0'], fixed: 0, retried: 1 }, correct: 1, total: 2 });
+  });
+
+  it('wrong after the run is through: not reopened — the row is missed first time (the revision)', () => {
+    const state = { pos: 3, owed: [], fixed: 0, retried: 0 };
+    expect(runFinished(state, steps)).toBe(true);
+    const t = applyLateVerdict({ state, correct: 2, total: 2 }, steps, { key: 's0e0', phase: 'main', points: 1, right: false });
+    expect(t).toEqual({ state, correct: 1, total: 2 });
+    expect(runOutcome({ exercises: [
+      { section: 0, index: 0, correct: false, points: 0, max_points: 1 },
+      { section: 0, index: 2, correct: true, points: 1, max_points: 1 },
+    ] })!.missed).toEqual(['s0e0']);
+  });
+
+  it('↺ frames pushed after the answer get the overturn; earlier ones do not', () => {
+    const f0 = runUndoFrame(NEW_RUN, steps, { correct: 0, total: 0 }, 0, 0)!;
+    const s1 = advanceRun(NEW_RUN, steps, true);
+    const f1 = runUndoFrame(s1, steps, { correct: 1, total: 1 }, 1, 0)!;
+    const out = lateVerdictFrames([f0, f1], 0, steps, { key: 's0e0', phase: 'main', points: 1, right: false });
+    expect(out[0]).toBe(f0);
+    expect(out[1]).toMatchObject({ state: { pos: 1, owed: ['s0e0'] }, correct: 0, total: 1 });
   });
 });

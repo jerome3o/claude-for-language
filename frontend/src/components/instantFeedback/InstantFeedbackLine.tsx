@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   INSTANT_COACH_LABEL, INSTANT_SAY_BETTER_LABEL, PILL_REASON_FAILED, PILL_REASON_LOADING, PILL_REASON_OFFLINE,
-  instantFixProblem, instantView, isQuietInstant,
+  instantBetterBand, instantFixProblem, instantView, isQuietInstant,
   type InstantResult, type InstantSurface, type PillId, type PillReview,
 } from '@shared/instant-feedback';
 import type { SentenceFix } from '@shared/lesson/sentenceCheck';
@@ -138,6 +138,8 @@ export function InstantFeedbackLine({
       surface, outcome: state.response.result.route, flags: state.response.result.flags.length,
       quiet: isQuietInstant(state.response.result),
       cached: state.response.cached, ms: Math.round(state.response.ms), ...(where ? { where } : {}),
+      better: instantBetterBand(state.response.result.signals.p_better),
+      ...(state.response.result.signals.target ? { target: state.response.result.signals.target } : {}),
     });
   }, [state, sentence, surface, where]);
 

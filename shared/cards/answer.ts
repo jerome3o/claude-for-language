@@ -512,6 +512,42 @@ export function restoredHint(swap: Pick<RestoredSwap, 'heard'>): string {
   return `heard as ${swap.heard}`;
 }
 
+/** A target word in a sentence: used, and — found by sound only — the characters the recogniser wrote for it. */
+export interface SpokenWordUse {
+  used: boolean;
+  /** "住的" when 住得 was found by sound; null when it is there as written (or not there). */
+  heard: string | null;
+}
+
+/**
+ * Is a target word in a SPOKEN sentence — as written, or as characters that SOUND like it (sentence_making's word chips;
+ * docs/INSTANT_FEEDBACK.md "Transcription slips"). Jerome said 住得离 (Dec 2026, "where do you want to live"), the
+ * recogniser wrote 我想住的里我爸爸妈妈很近… and both chips went ✗ red. A stretch of Chinese characters whose syllables
+ * equal the word's — compared WITHOUT tones (里 lǐ for 离 lí: a recogniser picks the commoner character, and a tone heard
+ * through a sentence is the least reliable thing in it) — counts as the word, with what was heard. Chips only: the
+ * graders get the same tolerance in their own words (SENTENCE_TRANSCRIPT_RULES, Jev's target-word question). Typed
+ * sentences are never read by sound. Lab: `AnswerKey.spokenWordUse`, parity-tested (parity/fixtures/sentence-instant.ts).
+ */
+export function spokenWordUse(sentence: string, word: string): SpokenWordUse {
+  const none: SpokenWordUse = { used: false, heard: null };
+  const target = (word ?? '').trim();
+  if (!sentence || !HAN.test(target) || !HAN.test(sentence)) return none;
+  const wk = toSimplified(hanziAnswerKey(target));
+  if (wk && toSimplified(hanziAnswerKey(sentence)).includes(wk)) return { used: true, heard: null };
+  const t = spokenSyllables(target);
+  if (!allSyllables(t)) return none;
+  const bare = t.map((x) => tonelessPinyin(x));
+  const chars = [...sentence];
+  const syl = transcriptSyllables(chars);
+  for (let i = 0; i + bare.length <= chars.length; i++) {
+    const w = syl.slice(i, i + bare.length);
+    if (allSyllables(w) && w.every((h, k) => tonelessPinyin(h) === bare[k])) {
+      return { used: true, heard: chars.slice(i, i + bare.length).join('') };
+    }
+  }
+  return none;
+}
+
 /**
  * Do two sentences differ ONLY in characters that sound the same — the same syllable with the same tone (a neutral
  * syllable on either side matches any tone) — punctuation, spacing and numbers ignored? The same number of characters,

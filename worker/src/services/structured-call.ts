@@ -50,6 +50,12 @@ export interface StructuredCallOptions<T> {
   maxRetries?: number;
   /** Called with each successful reply's token usage (cost accounting). */
   onUsage?: (usage: { input_tokens: number; output_tokens: number }, model: string) => void;
+  /**
+   * Mark the system prompt (and so the tool before it) as a prompt-cache prefix — for a call made often with the same
+   * system + tool (the sentence check): the repeated prefix is read from the cache, a little faster and cheaper. Below
+   * the model's minimum cacheable length the mark is simply ignored.
+   */
+  cacheSystem?: boolean;
   /** Test seam: supply a client instead of constructing one. */
   client?: Pick<Anthropic, 'messages'>;
   sleep?: (ms: number) => Promise<void>;
@@ -80,7 +86,7 @@ export async function structuredCall<T>(opts: StructuredCallOptions<T>): Promise
         model,
         max_tokens: maxTokens,
         thinking: { type: 'disabled' },
-        system: opts.system,
+        system: opts.cacheSystem ? [{ type: 'text', text: opts.system, cache_control: { type: 'ephemeral' } }] : opts.system,
         tools: [opts.tool],
         tool_choice: { type: 'tool', name: opts.tool.name },
         messages,

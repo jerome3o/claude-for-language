@@ -46,7 +46,8 @@ describe('sentence making check', () => {
     expect(calls[0].thinking).toEqual({ type: 'disabled' });
     expect(calls[0].tool_choice).toEqual({ type: 'tool', name: 'check_sentence' });
     expect(calls[0].model).toMatch(/sonnet/);
-    expect(calls[0].system).toBe(SENTENCE_CHECK_SYSTEM);
+    // The static system + tool: a prompt-cache prefix (the same for every check).
+    expect(calls[0].system).toEqual([{ type: 'text', text: SENTENCE_CHECK_SYSTEM, cache_control: { type: 'ephemeral' } }]);
     expect(calls[0].max_tokens).toBeLessThanOrEqual(900);
     expect(calls[0].messages[0].content).toContain('因为、所以');
     expect(calls[0].messages[0].content).toContain('Why were you late?');
@@ -204,7 +205,7 @@ describe('transcription slips', () => {
     expect(turn).toContain(': 先你需要煸饭');
     expect(turn).not.toContain('编');
     expect(turn).toContain('Its pinyin (with tones, from the app): Xiān nǐ xūyào biān fàn');
-    expect(calls[0].system).toMatch(/transcription error, the recogniser's, not the learner's/);
+    expect(JSON.stringify(calls[0].system)).toMatch(/transcription error, the recogniser's, not the learner's/);
     // A real correction (word order) stands.
     expect(out.feedback.grade).toBe('needs_work');
   });

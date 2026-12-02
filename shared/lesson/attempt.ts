@@ -80,6 +80,12 @@ export interface ExerciseAnswer {
   /** A recording made in this exercise, uploaded under this media key. */
   recording?: { media_key: string; duration_ms: number; mime?: string };
   feedback?: SentenceFeedback;
+  /**
+   * sentence_making: he continued on Jev's instant ✓ before Claude's check landed (docs/INSTANT_FEEDBACK.md "Make a
+   * sentence: instant ✓ first") — what Claude said after: pending (not in yet), agreed, overturned (the row was turned
+   * wrong: the retry round / missed first time), unchecked (no verdict came — the instant ✓ stood).
+   */
+  instant?: 'pending' | 'agreed' | 'overturned' | 'unchecked';
   /** Claude's check of `text` (shared/lesson/answerCheck.ts), or of a word order's `order` (scrambleCheck.ts), when it came back. */
   check?: AnswerCheck;
   /** Earlier answers to this exercise (🔁 Try again), oldest first, each with its check. */
@@ -263,6 +269,7 @@ function cleanAnswer(v: unknown): ExerciseAnswer | undefined {
   const mistakes = int(v.mistakes, 0, 1000);
   if (mistakes !== undefined) out.mistakes = mistakes;
   if (typeof v.self_assessed === 'boolean') out.self_assessed = v.self_assessed;
+  if (v.instant === 'pending' || v.instant === 'agreed' || v.instant === 'overturned' || v.instant === 'unchecked') out.instant = v.instant;
   if (typeof v.hint_used === 'boolean') out.hint_used = v.hint_used;
   const plays = int(v.plays, 0, 1000);
   if (plays !== undefined) out.plays = plays;
