@@ -78,7 +78,7 @@ import { StudyCardFooter, type ReRecordBarProps } from '../components/study/ReRe
 import { StudyMenuItem } from '../components/study/StudyMoreMenu';
 import { OfflineAudioNote } from '../components/study/OfflineAudioNote';
 import { ListenContext, type ListenContextStats } from '../components/study/ListenContext';
-import { RealVoiceQuestionRows, RealVoicesSection } from '../components/realVoices/RealVoices';
+import { RealVoicesSection } from '../components/realVoices/RealVoices';
 import { listenContextProps } from '@shared/study/listenContext';
 import { TutorNoteLine } from '../components/study/TutorNoteLine';
 import { YouSaid, YouSaidFailed, YouSaidOffline, YouSaidPending, YouSaidRow } from '../components/study/YouSaid';
@@ -631,6 +631,13 @@ export function StudyCard({
   const onListenShown = useCallback((keys: string[]) => {
     setListenShown((prev) => (prev && prev.length === keys.length && prev.every((k, i) => k === keys[i]) ? prev : keys));
   }, []);
+  // 🎧 The real rows the listening question showed (match ids): a peek back shows the same, and the answer
+  // side's "Heard in your audio" lists them first, open (docs/STUDY_SESSION.md "Real voices first").
+  const [listenRealShown, setListenRealShown] = useState<string[] | null>(null);
+  const onListenRealShown = useCallback((ids: string[]) => {
+    setListenRealShown((prev) => (prev && prev.length === ids.length && prev.every((k, i) => k === ids[i]) ? prev : ids));
+  }, []);
+  const realFirst = card.card_type === 'audio_to_hanzi' && (listenRealShown?.length ?? 0) > 0;
   const onRoundPicked = useCallback((ids: string[]) => {
     setRoundLog((prev) => ids.map((id) => prev.find((e) => e.id === id) ?? { id }));
   }, []);
@@ -1851,7 +1858,8 @@ export function StudyCard({
               onStats={onListenStats}
               shownKeys={listenShown}
               onShown={onListenShown}
-              extraRows={<RealVoiceQuestionRows word={card.note.hanzi} noteId={card.note.id} />}
+              realShownIds={listenRealShown}
+              onRealShown={onListenRealShown}
               wordNote={
                 <>
                   {wordAudioComing && recordings.length === 0 && (
@@ -3748,6 +3756,9 @@ export function StudyCard({
                     the ratings, which stay put in the footer. The pass keeps
                     its calm version (the Chinese up, the set behind "+ N more"). */}
                 <div className="study-sentences" data-testid="study-sentences">
+                  {/* 🎧 Real voices (experimental, docs/REAL_VOICES.md): the real lines the listening question just
+                      played lead the answer, open, with their text, English and source. */}
+                  {realFirst && <RealVoicesSection query={card.note.hanzi} where="card" collapsed={false} noteId={card.note.id} firstIds={listenRealShown} byTier />}
                   <SentenceSet
                     noteId={card.note.id}
                     note={card.note}
@@ -3760,9 +3771,10 @@ export function StudyCard({
                     roundRows={roundMarks}
                     questionOrder={listenShown ?? undefined}
                   />
-                  {/* 🎧 Real voices (experimental): the word heard in his own podcasts / videos, with the
-                      text and the source now the answer is out (docs/REAL_VOICES.md). */}
-                  {card.card_type === 'audio_to_hanzi' && !pass && <RealVoicesSection query={card.note.hanzi} where="card" collapsed noteId={card.note.id} />}
+                  {/* 🎧 Real voices (experimental): the word heard in his lessons / conversations / podcasts / videos,
+                      with the text and the source now the answer is out — every card type, the study session and the
+                      homework pass alike; open by itself when the card's own lesson says it (docs/REAL_VOICES.md). */}
+                  {!realFirst && <RealVoicesSection query={card.note.hanzi} where="card" collapsed="auto" noteId={card.note.id} byTier />}
                 </div>
               </div>
             </>

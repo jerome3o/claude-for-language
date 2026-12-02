@@ -14,6 +14,19 @@ import { SHARED_ACCESS, SHARED_ADDED_AT } from './access';
 export const REAL_VOICES_INDEX_VERSION = 1;
 
 /**
+ * One kind's own index version, when it is ahead of REAL_VOICES_INDEX_VERSION (bump only that kind: the
+ * hourly backfill re-indexes those sources and nothing else).
+ * - call 2 (Dec 2026): a lesson's lines carry their English (filled in at indexing when the transcriber gave
+ *   none — Soniox gives none — and written back to call_transcript_segments).
+ */
+export const REAL_VOICES_KIND_VERSION: Record<string, number> = { call: 2 };
+
+/** The index version a source of this kind is written at / must have. */
+export function indexVersionFor(kind: string): number {
+  return Math.max(REAL_VOICES_INDEX_VERSION, REAL_VOICES_KIND_VERSION[kind] ?? 0);
+}
+
+/**
  * The automatic backfill's guard (docs/REAL_VOICES.md "Backfill"): leave out a source the cron queued
  * after `triedAfter` (epoch ms) or already queued `maxAttempts` times at this index version. The admin
  * backfill passes none (it forces).
@@ -155,7 +168,7 @@ export async function writeSourceIndex(db: D1Database, input: IndexSourceInput, 
       input.frames ? input.frames.offsets.length - 1 : null,
       input.duration_ms ?? null,
       tokenTimes,
-      REAL_VOICES_INDEX_VERSION,
+      indexVersionFor(input.kind),
     )
     .run();
   const row = await getSource(db, ref);

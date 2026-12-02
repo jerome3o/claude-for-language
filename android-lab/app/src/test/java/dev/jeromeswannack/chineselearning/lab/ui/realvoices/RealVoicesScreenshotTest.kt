@@ -50,13 +50,6 @@ class RealVoicesScreenshotTest : LabScreenshotTest() {
         }
     }
 
-    @Test fun questionSide() = shoot("real-voices-03-question-side") {
-        Column(Modifier.padding(16.dp)) {
-            Text("LISTEN IN CONTEXT", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, modifier = Modifier.fillMaxWidth())
-            RealVoiceQuestionContent(RealVoices.questionSide(matches), playing = null, played = setOf("${podcast.id}:sentence"), notice = null, onPlay = { _, _, _, _ -> })
-        }
-    }
-
     @Test fun emptyAndSettings() = shoot("real-voices-04-empty-and-setting") {
         Column(Modifier.padding(16.dp)) {
             RealVoicesSettingsView(on = true) {}

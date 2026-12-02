@@ -43,11 +43,4 @@ class RealVoicesLessonScreenshotTest : LabScreenshotTest() {
             RealVoicesContent(RealVoicesUi(RealVoicesState.Ready(matches)), RealVoicesActions())
         }
     }
-
-    @Test fun questionSide() = shoot("real-voices-lesson-02-question-side") {
-        Column(Modifier.padding(16.dp)) {
-            Text("LISTEN IN CONTEXT", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, modifier = Modifier.fillMaxWidth())
-            RealVoiceQuestionContent(RealVoices.questionSide(matches), playing = null, played = emptySet(), notice = null, onPlay = { _, _, _, _ -> })
-        }
-    }
 }
