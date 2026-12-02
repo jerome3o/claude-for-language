@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -123,6 +124,26 @@ class ChatRound2ParityTest {
         for (c in cases) {
             val o = c.jsonObject
             assertEquals(o.str("link"), ChatBubbles.firstLink(o.str("text")), "firstLink(${o.str("text")})")
+            val spans = o["spans"]!!.jsonArray.map { s ->
+                val a = s.jsonArray
+                ChatBubbles.LinkSpan(a[0].jsonPrimitive.int, a[1].jsonPrimitive.int, a[2].jsonPrimitive.content)
+            }
+            assertEquals(spans, ChatBubbles.linkSpans(o.str("text")), "linkSpans(${o.str("text")})")
+        }
+    }
+
+    @Test
+    fun linkPiecesMatchTypeScript() {
+        val cases = f["linkPieceCases"]!!.jsonArray
+        assertTrue(cases.size >= 100)
+        for (c in cases) {
+            val o = c.jsonObject
+            val words = o["words"]!!.jsonArray.map { it.jsonPrimitive.content }
+            val want = o["pieces"]!!.jsonArray.map { p ->
+                val po = p.jsonObject
+                ChatBubbles.LinkPiece(po.str("text")!!, po["word"]?.jsonPrimitive?.intOrNull, po.str("url"))
+            }
+            assertEquals(want, ChatBubbles.linkPieces(words), "linkPieces($words)")
         }
     }
 

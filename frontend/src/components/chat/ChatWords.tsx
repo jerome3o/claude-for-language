@@ -1,6 +1,7 @@
 import { autoPinyin, devicePinyinLine } from '../../utils/autoPinyin';
 import { isTappableWord, sentenceAround, wordOffsets } from '@shared/reader/words';
 import { looksLikeChinese } from './messageTools';
+import { linkPieces, splitLinks } from '@shared/chats/bubbles';
 import { preloadSegmenter, useSegmentedWords } from '../../services/chineseSegmenter';
 import type { ChatWord } from '../../types';
 import type { ReadAloudResult } from '@shared/reader/readAloud';
@@ -20,6 +21,41 @@ function wordPinyin(w: ChatWord): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * A link in a message: opens in a new tab, never a word chip. Long unbreakable URLs wrap
+ * anywhere (`.chat-link`), so a bubble never grows past its column (docs/CHAT.md "Links").
+ */
+function MessageLink({ url, suppressTap }: { url: string; suppressTap?: () => boolean }) {
+  return (
+    <a
+      className="chat-link"
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid="chat-link"
+      onClick={(e) => {
+        // Picking messages / right after a long-press: the tap belongs to the message.
+        if (suppressTap?.()) {
+          e.preventDefault();
+          return;
+        }
+        e.stopPropagation();
+      }}
+    >
+      {url}
+    </a>
+  );
+}
+
+/** Plain text with its links as links (what a message without word chips shows). */
+function TextWithLinks({ text, suppressTap }: { text: string; suppressTap?: () => boolean }) {
+  return (
+    <>
+      {splitLinks(text).map((p, i) => (p.url ? <MessageLink key={i} url={p.url} suppressTap={suppressTap} /> : p.text))}
+    </>
+  );
 }
 
 export interface TappedWord {
@@ -76,7 +112,7 @@ export function ChatWordsText({
     return (
       <>
         <span className="chat-text" lang={looksLikeChinese(text) ? 'zh' : undefined}>
-          {text}
+          <TextWithLinks text={text} suppressTap={suppressTap} />
         </span>
         {line && <span className="chat-pinyin-line">{line}</span>}
       </>
@@ -86,9 +122,23 @@ export function ChatWordsText({
   const offsets = wordOffsets(words);
   // The words concatenate to the text, so a running code-point count lines each up with its marks.
   let cp = 0;
+  // Links are cut out of the words first (shared/chats/bubbles.ts linkPieces): ONE link each, never
+  // chips. A read-aloud result marks every character in place, so it keeps the words as they are.
+  const pieces = markedChars ? words.map((w, i) => ({ text: w.text, word: i, url: null })) : linkPieces(words);
   return (
     <span className={`chat-words${showPinyin ? ' with-pinyin' : ''}`} lang={lang} data-testid="chat-words" data-read-aloud={markedChars ? 'marked' : undefined}>
-      {words.map((w, i) => {
+      {pieces.map((piece, k) => {
+        if (piece.url) return <MessageLink key={k} url={piece.url} suppressTap={suppressTap} />;
+        if (piece.word === null) {
+          // What is left of a segment beside a link: plain text, never a chip.
+          return piece.text.includes('\n') ? <br key={k} /> : (
+            <span key={k} className="chat-word-punct">
+              {piece.text}
+            </span>
+          );
+        }
+        const i = piece.word;
+        const w = words[i];
         const len = [...w.text].length;
         const marked = markedChars ? markedChars.slice(cp, cp + len) : null;
         cp += len;
@@ -99,7 +149,7 @@ export function ChatWordsText({
           const py = showPinyin ? wordPinyin(w) : '';
           return (
             <button
-              key={i}
+              key={k}
               type="button"
               className={`chat-word${isKnown ? ' known' : ''}`}
               aria-label={isKnown ? `${w.text} (in your decks)` : w.text}
@@ -123,9 +173,9 @@ export function ChatWordsText({
             </button>
           );
         }
-        if (w.text.includes('\n')) return <br key={i} />;
+        if (w.text.includes('\n')) return <br key={k} />;
         return (
-          <span key={i} className="chat-word-punct">
+          <span key={k} className="chat-word-punct">
             {marked ? <MarkedChars chars={marked} /> : w.text}
           </span>
         );

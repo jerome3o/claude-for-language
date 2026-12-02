@@ -61,4 +61,36 @@ describe('ChatWordsText — word chips made on the device', () => {
     expect(chips()).toHaveLength(0);
     expect(host.textContent).toBe('Good question!');
   });
+
+  const URL = 'https://www.youtube.com/watch?v=abcdEFGhijk&list=PLLGT0cEMIAze5tmNSlEvUKo-abcdefg&index=5';
+  const links = () => Array.from(host.querySelectorAll<HTMLAnchorElement>('a.chat-link'));
+
+  it('a URL inside a word-chip message is ONE link, not chips or pieces', async () => {
+    const text = `你好，这是我们刚聊的视频 ${URL}`;
+    await act(async () => root.render(<ChatWordsText text={text} words={null} showPinyin={false} known={new Set()} onTapWord={() => {}} />));
+    expect(links().map((a) => a.getAttribute('href'))).toEqual([URL]);
+    expect(links()[0].textContent).toBe(URL);
+    expect(links()[0].target).toBe('_blank');
+    expect(links()[0].rel).toContain('noopener');
+    expect(chips().map((c) => c.textContent)).toEqual(['你好', '这', '是', '我们', '刚', '聊', '的', '视频']);
+    expect(host.querySelector('[data-testid="chat-words"]')?.textContent).toBe(text);
+  });
+
+  it("a URL split into Claude's words (and Chinese right after it) is one link too", async () => {
+    const words = [
+      { text: '看', pinyin: 'kàn', gloss: 'look' },
+      { text: 'https', pinyin: '', gloss: '' },
+      { text: '://', pinyin: '', gloss: '' },
+      { text: 'ok.com/a', pinyin: '', gloss: '' },
+      { text: '我听不懂', pinyin: 'wǒ tīng bu dǒng', gloss: "I don't understand" },
+    ];
+    await act(async () => root.render(<ChatWordsText text="看https://ok.com/a我听不懂" words={words} showPinyin={false} known={new Set()} onTapWord={() => {}} />));
+    expect(links().map((a) => a.textContent)).toEqual(['https://ok.com/a']);
+    expect(chips().map((c) => c.textContent)).toEqual(['看', '我听不懂']);
+  });
+
+  it('a plain (non-Chinese) message shows its link as a link', async () => {
+    await act(async () => root.render(<ChatWordsText text="https://www.youtube.com/watch?v=Zz9YxWvUt0s" words={null} showPinyin={false} known={new Set()} onTapWord={() => {}} />));
+    expect(links().map((a) => a.textContent)).toEqual(['https://www.youtube.com/watch?v=Zz9YxWvUt0s']);
+  });
 });

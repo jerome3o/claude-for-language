@@ -43,6 +43,15 @@
   padding: 0.5rem 0.75rem 0.75rem;
 }
 
+/* One message's row (its date divider, unread divider and the message): a column, so a sent
+   message's align-self: flex-end puts it at the column's right edge (it was a plain block, so
+   mine sat on the left side of a max-width box, short of the edge). */
+.chat-msg-row {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .chat-message {
   max-width: 82%;
   position: relative;
@@ -70,6 +79,7 @@
   align-items: center;
   gap: 0.25rem;
   min-width: 0;
+  max-width: 100%;
 }
 .chat-message.sent .chat-bubble-row {
   flex-direction: row-reverse;
@@ -77,6 +87,11 @@
 
 .chat-bubble {
   position: relative;
+  max-width: 100%;
+  /* Long URLs / Latin runs wrap anywhere, and count as breakable in the bubble's min-content width:
+     with break-word a right-aligned (mine) bubble sized itself to the longest run and spilled off the
+     column's LEFT edge, its first characters clipped. */
+  overflow-wrap: anywhere;
   padding: 0.5rem 0.75rem 0.4rem;
   border-radius: 18px;
   font-size: 1rem;
@@ -210,8 +225,14 @@
   opacity: 0.85;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* One line with an ellipsis — as a 1-line clamp, not nowrap: a nowrap quote of a long message (a
+     URL) made the bubble's min-content that whole line, so a reply to it spilled off the column. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Translation inside the bubble, under a hairline */
@@ -704,7 +725,7 @@
     max-width: 72%;
   }
   .chat-bubble {
-    max-width: 480px;
+    max-width: min(480px, 100%);
   }
 }
 
