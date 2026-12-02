@@ -16,9 +16,15 @@ on `/api/auth/me`, cached on the device — web localStorage `realVoices`, Lab `
 |---|---|---|
 | The explorer's Word view: **🎧 Heard in your audio (N)** after "In context" | `components/explorer/WordView.tsx` → `components/realVoices/RealVoices.tsx` `RealVoicesSection` | `ui/explorer/ExplorerViews.kt` (`WordViewActions.realVoices`, `ExplorerEnv.realVoices`) → `ui/realvoices/RealVoicesUi.kt` |
 | The ＋ Add page: Chinese typed / said → the same section under the box ("Not in your podcasts or videos yet" when none) | `pages/AddPage.tsx` | `ui/add/AddScreen.kt` (`AddUi.realQuery`, `AddActions.realVoices`) |
-| A listening card's QUESTION side (audio → 汉字, "Listen in context"): up to two rows **🎧 Real · podcast** with ▶ Sentence / ▶ Word — audio only, never the text or the title | `components/study/ListenContext.tsx` (`extraRows`) ← `RealVoiceQuestionRows` | `ui/study/ListenContextUi.kt` → `RealVoiceQuestionRows` |
-| The listening card's ANSWER side: the section, collapsed, with the text and the source now the answer is out | `pages/StudyPage.tsx` (under the sentence list) | `ui/study/CardStage.kt` (under `SentenceList`) |
+| A listening card's QUESTION side (audio → 汉字, "Listen in context"), study session AND homework pass: up to three real rows **on top** of the TTS sentences, **🎧 Real · lesson · 3 Oct** / **🎧 Real · podcast** with ▶ (the question clip) and Word — audio only, never the text or the title, never his own voice (docs/STUDY_SESSION.md "Real voices first") | `components/study/ListenContext.tsx` (real rows inside the list) | `ui/study/ListenContextUi.kt` (`RealListenRowView`) + `CardStage.kt` (loads them) |
+| EVERY card's ANSWER side (reading, meaning, listening; study session and homework pass): the section with the text, English and source now the answer is out — after a listening question that played real rows, those first, open, above the sentences; otherwise under them, **open by itself when a line of the card's own lesson is there** (`answerSectionOpen`), else collapsed with its count. Reading / meaning cards' QUESTION sides never get real rows (the text would spoil, the audio would give the meaning card's answer away) | `pages/StudyPage.tsx` | `ui/study/CardStage.kt` (`CardBack`) |
 | Settings toggle | `components/settings/RealVoicesSetting.tsx` | `ui/realvoices/RealVoicesSettings.kt` |
+
+**His own voice** (`isOwnVoice`, shared/real-voices): a lesson piece recorded from the searcher's own microphone
+(the server marks `own_voice` on EVERY match of such a piece, not only on the card's lesson) or the diarized `me` of
+his kept conversation. Never on a question side; in a list his lines come after every other voice
+(`orderRealVoiceMatches`: the others fill the list, then his own — at least two of his in a list of six or more), shown
+collapsed behind **Your own voice (N)** (`splitOwnVoice`). Kept: they are occasionally useful.
 
 Each row: the segment's Chinese with the match marked, its English, then **▶ <the word>** (a tight clip of the
 word alone; "≈" when its time is interpolated), **▶ Sentence** (the segment), **＋ More context** (one segment
@@ -34,10 +40,16 @@ the source line ("Podcast · Episode · 12:34 · speaker 2") and **Open ›**:
 Playback follows the playback bus: a real clip stops whatever else plays, and never starts while the microphone
 is open (web `holdMic` / `stopAllPlayback`, Lab `PlaybackBus`).
 
-**Offline**: searches are kept on the device (web IndexedDB `real-voices` → `results`; Lab JsonCache
-`realvoices/search/<q>`), used at once and refreshed when older than 6 h; clips are kept too (web IndexedDB
+**Offline**: searches are kept on the device (web IndexedDB `real-voices` → `results`, key `v3:`; Lab JsonCache
+`realvoices/search3/<q>`), used at once and refreshed when older than 6 h; clips are kept too (web IndexedDB
 `clips`, Lab `files/real-voices/*.mp3`, the oldest dropped past 400), so a clip heard once plays again at once,
 offline included. A clip never fetched says "Needs a connection".
+
+**Kept ahead** (web `services/realVoicesPrefetch.ts` from the sync, Lab `RealVoicesPrefetch` FeatureSync; at most every
+30 min, only with the setting on, online): the searches of today's queue's words and of the active word-list homework
+(listening cards first, `realVoicesPrefetchNotes`), up to 12 searches over the network a run (a fresh one on the device
+costs nothing) with each listening card's question clips (≤ 3 short clips). A homework pass also does it for its words
+as it opens. A seek source (an upload / conversation that can't be cut) is never kept, so it never shows offline.
 
 Shared rules: `shared/real-voices/index.ts` (the query, the variety order, word / sentence windows, context
 expansion, the question side, labels, "Open in source" paths) — Lab `core/…/realvoices/RealVoices.kt`,
@@ -128,7 +140,9 @@ Account deletion removes sources the user owns with their rows; shared sources s
 ## Analytics
 
 `real_voices.search { where, results, cached }`, `real_voices.play { what: word | sentence | context, kind,
-where: explorer | add | card | question | source, cached }`, `real_voices.context { steps, kind }`,
+where: explorer | add | card | question | source, cached }` (every real clip played on a listening question goes out
+with `where: question`; the card's own `study.listen_context_shown` carries `real` = real rows shown and
+`study.listen_context` `real_played`), `real_voices.context { steps, kind }`,
 `real_voices.open_source { kind, where }`, `real_voices.setting { on }`, `server.real_voices_indexed { kind,
 segments, terms, clip, ms }`. Ids / enums / counts only.
 
@@ -188,6 +202,14 @@ title "**Minghui in your lesson**" (the speaker's first name), label = the lesso
 name. The transcript stores epoch ms on the server clock; a moment in the piece is `start_ms − piece.started_at`
 (`pieceSegments`, unit-tested). No token times: word times are interpolated (≈).
 
+**English** (Dec 2026): Soniox — the transcriber used whenever its key is set — gives no translation, so lesson lines
+came back with `english: null`. Indexing a piece now translates every line with Chinese and no English
+(`fillCallTranslations` in `services/real-voices/job.ts`: the podcasts' translator, `LESSON_SEGMENT_SYSTEM`, 40 lines a
+call; E2E_TEST_MODE: the stand-in) and writes it back to `call_transcript_segments.translation` (the call review page
+shows it too). A failed call leaves those lines without English; the index is still written. Lessons are indexed at
+their own version (`REAL_VOICES_KIND_VERSION.call = 2`, `indexVersionFor`), so the hourly backfill re-indexes — and
+translates — every older piece by itself (25 sources a run) without touching podcasts or videos.
+
 - **Who hears it**: the call's members only — the two people of the relationship, or whoever made a solo call
   (`SHARED_ACCESS.call`, the same rule as `callMemberIds`). Never the tutor's other students, never anyone else
   (tests: `services/real-voices/__tests__/lessons.test.ts`, E2E `real-voices.spec.ts`). R2 `calls/` stays
@@ -243,4 +265,4 @@ made from it: the search's `prefer` hook).
 
 ## Not yet
 - The explorer's Word view doesn't send a note yet (no "🎓 first" there — only on study cards).
-- "🎧 Hear it said for real" on the reading / meaning cards' answer side.
+- Videos on a listening card's question side (YouTube plays only in its own embed, which shows the video).

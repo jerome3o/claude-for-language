@@ -33,6 +33,7 @@ import { StudyCard, type PassAnswerInfo } from './StudyPage';
 import { useNetwork } from '../contexts/NetworkContext';
 import { usePassHardMode } from '../services/hardModePrefs';
 import { ensurePassSentences } from '../services/passSentences';
+import { prefetchRealVoicesForNotes } from '../services/realVoicesPrefetch';
 import './StudyPage.css';
 import '../components/homework/homework.css';
 
@@ -177,6 +178,15 @@ function DeckPass({
     return byNote;
   }, [idsKey]);
   const deck = useLiveQuery(() => db.decks.get(deckId), [deckId]);
+  // 🎧 Real voices: the pass's words were often said in the lesson the homework came from — keep their
+  // searches and listening clips on the device as it opens (services/realVoicesPrefetch.ts; small budget).
+  const realPrefetched = useRef<string | null>(null);
+  useEffect(() => {
+    if (!notes || !isOnline || realPrefetched.current === assignmentId) return;
+    realPrefetched.current = assignmentId;
+    const words = itemIds.map((id) => notes.get(id)).filter((n): n is LocalNote => !!n);
+    void prefetchRealVoicesForNotes(words.map((n) => ({ id: n.id, hanzi: n.hanzi, listening: true }))).catch(() => undefined);
+  }, [notes, isOnline, assignmentId, idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // "Add to my long-term review": the deck's own default (a one-off copy is 0 + 0) and
   // the words already started (their switch is fixed — they are in the reviews).
   const longTerm = useLiveQuery(async () => {

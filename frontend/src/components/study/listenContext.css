@@ -244,3 +244,29 @@
 @media (prefers-reduced-motion: reduce) {
   .listen-word-prompt { animation: none; }
 }
+
+/* 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first"): real recordings of the word lead the
+   list — audio only, labelled by where they come from ("🎧 Real · lesson · 3 Oct"), never the text. */
+.listen-real-rows {
+  margin-bottom: 0.125rem;
+}
+
+.listen-row--real {
+  border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface));
+}
+
+.listen-row--real.listen-row--played {
+  border-color: color-mix(in srgb, var(--result-right) 45%, var(--color-border));
+}
+
+.listen-real-label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.listen-real-word {
+  letter-spacing: 0;
+  font-weight: 600;
+}

@@ -105,7 +105,10 @@ function toMatch(r: HitRow, charStart: number, len: number, exact: boolean, pref
     playable: r.playable,
     media_path: r.media_path,
     group_id: r.group_id,
-    ...(r.group_id && preferred.has(r.group_id) ? { preferred: true, own_voice: Number(r.own_voice) === 1 } : {}),
+    ...(r.group_id && preferred.has(r.group_id) ? { preferred: true } : {}),
+    // The searcher's own voice (shared/real-voices `isOwnVoice`): his own lesson microphone, or the "me" of
+    // his kept conversation — every match, so no app ever plays his halting lines as a model.
+    ...(Number(r.own_voice) === 1 || (r.kind === 'conversation' && r.speaker === 'me') ? { own_voice: true } : {}),
     segment_count: r.segment_count,
     added_at: r.added_at,
     segment: seg,

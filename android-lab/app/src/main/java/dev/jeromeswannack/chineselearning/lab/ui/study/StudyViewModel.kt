@@ -1895,8 +1895,8 @@ class StudyViewModel(
     }
 
     /** "Listen in context": the listening card's question-side numbers, once answered. */
-    fun trackListenContext(sentencesPlayed: Int, promptShown: Boolean, playedWordAnyway: Boolean) =
-        app.analytics.track("study.listen_context", dev.jeromeswannack.chineselearning.lab.core.ListenContext.props(sentencesPlayed, promptShown, playedWordAnyway))
+    fun trackListenContext(sentencesPlayed: Int, promptShown: Boolean, playedWordAnyway: Boolean, realPlayed: Int = 0) =
+        app.analytics.track("study.listen_context", dev.jeromeswannack.chineselearning.lab.core.ListenContext.props(sentencesPlayed, promptShown, playedWordAnyway, realPlayed))
 
     /** "+ More sentences" on the listening card's question wrote more. */
     fun trackListenMore(before: Int) {

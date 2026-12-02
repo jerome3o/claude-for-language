@@ -9,7 +9,12 @@ import {
   normalizeRealVoiceQuery,
   orderRealVoiceMatches,
   questionRowLabel,
-  questionSideMatches,
+  answerSectionOpen,
+  isOwnVoice,
+  listenRealRows,
+  questionClipWindow,
+  realVoicesPrefetchNotes,
+  splitOwnVoice,
   sentenceClipWindow,
   sourceLine,
   sourcePath,
@@ -81,8 +86,8 @@ describe('real voices rules', () => {
 
   it('keeps the question side audio-only and varied', () => {
     const ms = [match({ src: 'video:v', i: 1, kind: 'video', playable: 'youtube' }), match({ src: 'podcast:a', i: 2 }), match({ src: 'podcast:a', i: 3 }), match({ src: 'podcast:b', i: 4 })];
-    expect(questionSideMatches(ms).map((m) => m.segment.i)).toEqual([2, 4]);
-    expect(questionSideMatches(ms, 3).map((m) => m.segment.i)).toEqual([2, 4, 3]);
+    expect(listenRealRows(ms, { max: 2 }).map((m) => m.segment.i)).toEqual([2, 4]);
+    expect(listenRealRows(ms).map((m) => m.segment.i)).toEqual([2, 3, 4]);
     expect(questionRowLabel('podcast')).toBe('🎧 Real · podcast');
     expect(questionRowLabel('upload')).toBe('🎧 Real · my audio');
   });
@@ -104,7 +109,72 @@ describe('real voices: lessons', () => {
     const mine = match({ src: 'call:p-me', i: 4, kind: 'call', preferred: true, own_voice: true, added_at: '2026-10-03', exact: false });
     const tutor = match({ src: 'call:p-tutor', i: 2, kind: 'call', preferred: true, own_voice: false, added_at: '2026-10-03', exact: false });
     const otherLesson = match({ src: 'call:p-old', i: 1, kind: 'call', added_at: '2026-09-01' });
-    expect(orderRealVoiceMatches([newer, mine, otherLesson, tutor], 4).map((m) => m.src)).toEqual(['call:p-tutor', 'call:p-me', 'podcast:new', 'call:p-old']);
+    expect(orderRealVoiceMatches([newer, mine, otherLesson, tutor], 4).map((m) => m.src)).toEqual(['call:p-tutor', 'podcast:new', 'call:p-old', 'call:p-me']);
+  });
+
+  it('puts his own voice last, keeping a couple of his lines in a full list', () => {
+    const others = Array.from({ length: 10 }, (_, k) => match({ src: `podcast:p${k}`, i: k }));
+    const own = [0, 1, 2].map((k) => match({ src: `call:me${k}`, i: k, kind: 'call', own_voice: true }));
+    const convMe = match({ src: 'conversation:c1', i: 0, kind: 'conversation', speaker: 'me' });
+    expect(isOwnVoice(own[0])).toBe(true);
+    expect(isOwnVoice(convMe)).toBe(true);
+    expect(isOwnVoice(match({ src: 'conversation:c1', i: 1, kind: 'conversation', speaker: 'them' }))).toBe(false);
+    const out = orderRealVoiceMatches([...own, convMe, ...others], 8);
+    expect(out.length).toBe(8);
+    expect(out.slice(0, 6).every((m) => !isOwnVoice(m))).toBe(true);
+    expect(out.slice(6).every((m) => isOwnVoice(m))).toBe(true);
+    // Few other voices: his own fill the rest.
+    expect(orderRealVoiceMatches([...own, others[0]], 12).map((m) => m.src)).toEqual(['podcast:p0', 'call:me0', 'call:me1', 'call:me2']);
+    // A short list: other voices only.
+    expect(orderRealVoiceMatches([...own, ...others], 3).every((m) => !isOwnVoice(m))).toBe(true);
+    expect(splitOwnVoice(out).own.length).toBe(2);
+  });
+
+  it('picks the card question side: the lesson first, varied, never his own voice', () => {
+    const lessonTutor = match({ src: 'call:t1', i: 1, kind: 'call', preferred: true, speaker: 'Minghui' });
+    const lessonTutor2 = match({ src: 'call:t2', i: 2, kind: 'call', preferred: true, speaker: 'Minghui' });
+    const lessonMe = match({ src: 'call:m1', i: 3, kind: 'call', preferred: true, own_voice: true, speaker: 'Jerome' });
+    const otherLesson = match({ src: 'call:o1', i: 4, kind: 'call', speaker: 'Minghui' });
+    const podcast = match({ src: 'podcast:a', i: 5 });
+    const longPodcast = match({ src: 'podcast:b', i: 6, segment: { i: 6, start_ms: 0, end_ms: 20_000, text: '我们去银行', pinyin: null, english: null, speaker: null } });
+    const video = match({ src: 'video:v', i: 7, kind: 'video', playable: 'youtube' });
+    const all = [video, longPodcast, podcast, otherLesson, lessonMe, lessonTutor2, lessonTutor];
+    const rows = listenRealRows(all).map((m) => m.src);
+    expect(rows[0]).toBe('call:t2');
+    expect(rows).not.toContain('call:m1');
+    expect(rows).not.toContain('video:v');
+    expect(rows).toEqual(['call:t2', 'call:t1', 'podcast:a']);
+    // Offline: only what can play.
+    expect(listenRealRows(all, { available: (m) => m.src === 'podcast:b' }).map((m) => m.src)).toEqual(['podcast:b']);
+    expect(listenRealRows([lessonMe, video])).toEqual([]);
+    expect(answerSectionOpen([lessonMe])).toBe(false);
+    expect(answerSectionOpen([lessonTutor, podcast])).toBe(true);
+    expect(answerSectionOpen([podcast])).toBe(false);
+  });
+
+  it('plays a short window of a long segment on the question side', () => {
+    const short = match({ src: 'podcast:a', i: 1 });
+    expect(questionClipWindow(short)).toEqual(sentenceClipWindow(short.segment));
+    // 20 s over 22 characters; 银行 at 9–11 s, its clause 我们去银行吧 around it.
+    const long = match({
+      src: 'call:t1', i: 0, kind: 'call',
+      segment: { i: 0, start_ms: 0, end_ms: 20_000, text: '你好你好你好，我们去银行吧。好的好的好的好的', pinyin: null, english: null, speaker: 'Minghui' },
+      char_start: 10, char_end: 12, word_start_ms: 9000, word_end_ms: 11_000,
+    });
+    const w = questionClipWindow(long);
+    expect(w).toEqual({ from: 6173, to: 12_109 });
+    expect(w.to - w.from).toBeLessThanOrEqual(8000 + 300);
+  });
+
+  it('prefetches listening cards first, each note once', () => {
+    const cards = [
+      { noteId: 'a', cardType: 'hanzi_to_meaning' },
+      { noteId: 'b', cardType: 'audio_to_hanzi' },
+      { noteId: 'a', cardType: 'audio_to_hanzi' },
+      { noteId: 'c', cardType: 'meaning_to_hanzi' },
+    ];
+    expect(realVoicesPrefetchNotes(cards)).toEqual(['b', 'a', 'c']);
+    expect(realVoicesPrefetchNotes(cards, ['b'], 2)).toEqual(['a', 'c']);
   });
 
   it('cuts a lesson word ±3 s', () => {
