@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+import {
+  EMPTY_POPUPS,
+  EMPTY_SPEECH,
+  EMPTY_STRUGGLE,
+  POPUP_MIN_GAP_MS,
+  QUEUE_TTL_MS,
+  addStrugglePopup,
+  detectAsks,
+  flushConversationSpeech,
+  foldConversationSpeech,
+  hearUtterance,
+  isNumberWord,
+  markSpeakerAsMe,
+  markSpeakerAsThem,
+  nextPopup,
+  noteAsk,
+  noteThemSpoke,
+  pickConversationSession,
+  pickMeSpeaker,
+  popupLeftovers,
+  popupSkipReason,
+  popupSummaryLine,
+  sessionMinutes,
+  speakerRole,
+  wordFacts,
+  wordStatusIndex,
+  type WordFacts,
+} from './index';
+
+const tok = (text: string, speaker: string | null, final = true, start = 0, end = 0) => ({ text, is_final: final, speaker, start_ms: start, end_ms: end });
+const msg = (...tokens: object[]) => JSON.stringify({ tokens });
+
+describe('foldConversationSpeech', () => {
+  it('cuts at a speaker change, punctuation and <end>, keeping token times', () => {
+    let s = EMPTY_SPEECH;
+    const r1 = foldConversationSpeech(s, msg(tok('你好', '1', true, 100, 400), tok('，', '1', true, 400, 410), tok('我叫小明', '1', true, 500, 900), tok('你', '2', true, 1200, 1300)));
+    expect(r1.utterances).toEqual([{ speaker: '1', text: '你好，我叫小明', start_ms: 100, end_ms: 900 }]);
+    s = r1.state;
+    const r2 = foldConversationSpeech(s, msg(tok('好。', '2', true, 1300, 1500), tok('<end>', null), tok('谢谢', '1', false)));
+    expect(r2.utterances).toEqual([{ speaker: '2', text: '你好。', start_ms: 1200, end_ms: 1500 }]);
+    expect(r2.state.partial).toBe('谢谢');
+    expect(r2.state.partial_speaker).toBe('1');
+    const r3 = foldConversationSpeech(r2.state, msg(tok('谢谢', '1', true, 2000, 2200)));
+    expect(r3.utterances).toEqual([]);
+    expect(flushConversationSpeech(r3.state).utterances).toEqual([{ speaker: '1', text: '谢谢', start_ms: 2000, end_ms: 2200 }]);
+  });
+
+  it('uses the fixed speaker of a call stream and ignores bad JSON', () => {
+    const r = foldConversationSpeech(EMPTY_SPEECH, msg(tok('对不起。', null)), 'them');
+    expect(r.utterances[0].speaker).toBe('them');
+    expect(foldConversationSpeech(EMPTY_SPEECH, 'nope').utterances).toEqual([]);
+  });
+
+  it('cuts a very long utterance at its last comma', () => {
+    const long = '我'.repeat(50) + '，' + '你'.repeat(40);
+    const r = foldConversationSpeech(EMPTY_SPEECH, msg(tok(long, '1')));
+    expect(r.utterances).toHaveLength(1);
+    expect(r.utterances[0].text).toBe('我'.repeat(50) + '，');
+    expect(r.state.pending).toBe('你'.repeat(40));
+  });
+});
+
+describe('speakers', () => {
+  it('picks the speaker who said the most in the "say a sentence" step', () => {
+    expect(pickMeSpeaker([{ speaker: '2', text: '嗯', start_ms: 0, end_ms: 0 }, { speaker: '1', text: '我今天想练习中文', start_ms: 0, end_ms: 0 }])).toBe('1');
+    expect(pickMeSpeaker([])).toBeNull();
+  });
+  it('maps roles and swaps', () => {
+    expect(speakerRole('1', { me: '1' })).toBe('me');
+    expect(speakerRole('2', { me: '1' })).toBe('them');
+    expect(speakerRole('2', { me: null })).toBe('unknown');
+    expect(markSpeakerAsMe({ me: '1' }, '2')).toEqual({ me: '2' });
+    expect(markSpeakerAsThem({ me: '1' }, '1', ['1', '2'])).toEqual({ me: '2' });
+    expect(markSpeakerAsThem({ me: '1' }, '1', ['1', '2', '3'])).toEqual({ me: null });
+    expect(markSpeakerAsThem({ me: '1' }, '2', ['1', '2'])).toEqual({ me: '1' });
+  });
+});
+
+const FACTS: Record<string, WordFacts> = {
+  报销: { status: 'none', rank: 9000, in_dictionary: true, hsk: null },
+  发票: { status: 'in_decks', rank: 7000, in_dictionary: true, hsk: 5 },
+  银行: { status: 'known', rank: 2000, in_dictionary: true, hsk: 3 },
+  今天: { status: 'none', rank: 80, in_dictionary: true, hsk: 1 },
+  小明: { status: 'none', rank: null, in_dictionary: false, hsk: null },
+  出差: { status: 'none', rank: 5000, in_dictionary: true, hsk: null },
+  咖啡: { status: 'none', rank: 2548, in_dictionary: true, hsk: 1 },
+};
+const facts = (w: string): WordFacts => FACTS[w] ?? { status: 'none', rank: 50, in_dictionary: true, hsk: null };
+
+describe('popupSkipReason', () => {
+  it('applies the rules in order', () => {
+    expect(popupSkipReason('abc', facts('abc'), 'them', EMPTY_POPUPS)).toBe('not_chinese');
+    expect(popupSkipReason('的', facts('的'), 'them', EMPTY_POPUPS)).toBe('function_word');
+    expect(popupSkipReason('两次', facts('两次'), 'them', EMPTY_POPUPS)).toBe('number');
+    expect(popupSkipReason('小明', facts('小明'), 'them', EMPTY_POPUPS)).toBe('not_in_dictionary');
+    expect(popupSkipReason('今天', facts('今天'), 'them', EMPTY_POPUPS)).toBe('common');
+    expect(popupSkipReason('咖啡', facts('咖啡'), 'them', EMPTY_POPUPS)).toBe('common');
+    expect(popupSkipReason('你好', facts('你好'), 'them', EMPTY_POPUPS)).toBe('function_word');
+    expect(popupSkipReason('银行', facts('银行'), 'them', EMPTY_POPUPS)).toBe('known');
+    expect(popupSkipReason('报销', facts('报销'), 'me', EMPTY_POPUPS)).toBe('mine');
+    expect(popupSkipReason('报销', facts('报销'), 'them', { ...EMPTY_POPUPS, popped: ['报销'] })).toBe('popped');
+    expect(popupSkipReason('报销', facts('报销'), 'them', EMPTY_POPUPS)).toBeNull();
+    expect(popupSkipReason('报销', facts('报销'), 'unknown', EMPTY_POPUPS)).toBeNull();
+  });
+  it('knows numbers', () => {
+    expect(isNumberWord('十二')).toBe(true);
+    expect(isNumberWord('第一')).toBe(true);
+    expect(isNumberWord('几个')).toBe(true);
+    expect(isNumberWord('三本')).toBe(true);
+    expect(isNumberWord('三明治')).toBe(false);
+  });
+});
+
+describe('the pop-up queue', () => {
+  it('pops one word, then waits the gap; drops stale words; repeats jump ahead', () => {
+    let s = hearUtterance(EMPTY_POPUPS, { text: '这个要报销，发票呢？', role: 'them', at: 1000 }, ['这个', '要', '报销', '，', '发票', '呢', '？'], facts);
+    expect(s.queue.map((c) => c.hanzi)).toEqual(['报销', '发票']);
+    let r = nextPopup(s, 1000);
+    expect(r.popup?.hanzi).toBe('报销');
+    expect(r.popup?.sentence).toBe('这个要报销，发票呢？');
+    s = r.state;
+    r = nextPopup(s, 1000 + POPUP_MIN_GAP_MS - 1);
+    expect(r.popup).toBeNull();
+    // 出差 heard twice → ahead of 发票.
+    s = hearUtterance(r.state, { text: '我要出差', role: 'them', at: 3000 }, ['我', '要', '出差'], facts);
+    s = hearUtterance(s, { text: '出差三天', role: 'them', at: 4000 }, ['出差', '三天'], facts);
+    expect(s.queue.map((c) => [c.hanzi, c.repeats])).toEqual([['出差', 2], ['发票', 1]]);
+    r = nextPopup(s, 1000 + POPUP_MIN_GAP_MS);
+    expect(r.popup?.hanzi).toBe('出差');
+    // 发票 is stale by now.
+    r = nextPopup(r.state, 1000 + QUEUE_TTL_MS + 1 + POPUP_MIN_GAP_MS * 2);
+    expect(r.popup).toBeNull();
+    expect(r.state.popped).toEqual(['报销', '出差']);
+    // …but it goes on the list afterwards.
+    expect(popupLeftovers(r.state).map((c) => c.hanzi)).toEqual(['发票']);
+  });
+
+  it('never pops what he said himself, and a struggle pop-up shows at once', () => {
+    let s = hearUtterance(EMPTY_POPUPS, { text: '报销', role: 'them', at: 0 }, ['报销'], facts);
+    s = hearUtterance(s, { text: '报销是什么意思', role: 'me', at: 100 }, ['报销', '是', '什么', '意思'], facts);
+    expect(s.queue).toEqual([]);
+    expect(s.mine).toContain('报销');
+    s = { ...s, last_shown_at: 50 };
+    s = addStrugglePopup(s, { hanzi: '发票', sentence: '发票', reason: 'asked', status: 'none', role: 'me', heard_at: 200, pinyin: 'fāpiào', english: 'receipt' });
+    const r = nextPopup(s, 300);
+    expect(r.popup?.hanzi).toBe('发票');
+    expect(r.popup?.priority).toBe(true);
+  });
+});
+
+describe('wordStatusIndex / wordFacts', () => {
+  it('known = a mature card; in_decks otherwise', () => {
+    const idx = wordStatusIndex(
+      [{ id: 'n1', hanzi: '银行。' }, { id: 'n2', hanzi: '发票' }],
+      [{ note_id: 'n1', queue: 2, stability: 40 }, { note_id: 'n2', queue: 2, stability: 3 }],
+    );
+    expect(idx.get('银行')).toBe('known');
+    expect(idx.get('发票')).toBe('in_decks');
+    expect(wordFacts('银行', idx, new Map([['银行', 300]]), () => false)).toEqual({ status: 'known', rank: 300, in_dictionary: true, hsk: null });
+    expect(wordFacts('报销', idx, new Map(), (w) => w === '报销')).toEqual({ status: 'none', rank: null, in_dictionary: true, hsk: null });
+    expect(wordFacts('咖啡', idx, new Map(), () => false, () => 1)).toEqual({ status: 'none', rank: null, in_dictionary: true, hsk: 1 });
+  });
+  it('summarises', () => {
+    expect(popupSummaryLine([])).toBe('No new words this time');
+    expect(popupSummaryLine([{ reason: 'unknown' }, { reason: 'asked' }])).toBe('2 new words · 1 you asked about');
+  });
+});
+
+describe('detectAsks', () => {
+  it('finds the asks and what they are about', () => {
+    expect(detectAsks('报销是什么意思？')).toEqual([{ kind: 'what_means', target: '报销' }]);
+    expect(detectAsks('什么意思？')).toEqual([{ kind: 'what_means', target: null }]);
+    expect(detectAsks('这是什么意思')).toEqual([{ kind: 'what_means', target: null }]);
+    expect(detectAsks('发票是什么？')).toEqual([{ kind: 'what_means', target: '发票' }]);
+    expect(detectAsks('这是什么？')).toEqual([]);
+    expect(detectAsks('receipt 中文怎么说')).toEqual([{ kind: 'how_say', target: 'receipt' }]);
+    expect(detectAsks('How do you say receipt in Chinese?')).toEqual([{ kind: 'how_say', target: 'receipt' }]);
+    expect(detectAsks('what does 报销 mean')).toEqual([{ kind: 'what_means', target: '报销' }]);
+    expect(detectAsks('不好意思，再说一遍')).toEqual([{ kind: 'repeat', target: null }]);
+    expect(detectAsks('我听不懂')).toEqual([{ kind: 'not_understood', target: null }]);
+    expect(detectAsks('我需要一个 receipt')).toEqual([{ kind: 'english_word', target: 'receipt' }]);
+    expect(detectAsks('OK 好的')).toEqual([]);
+    expect(detectAsks('I think so')).toEqual([]);
+  });
+});
+
+describe('noteAsk — let him ask a couple of times', () => {
+  it('fires on the second ask about the same word, once', () => {
+    let st = EMPTY_STRUGGLE;
+    let r = noteAsk(st, { kind: 'what_means', target: '报销' }, 0);
+    expect(r.fire).toBeNull();
+    r = noteAsk(r.state, { kind: 'what_means', target: '报销' }, 20_000);
+    expect(r.fire).toEqual({ kind: 'what_means', target: '报销', asks: 2 });
+    r = noteAsk(r.state, { kind: 'what_means', target: '报销' }, 40_000);
+    expect(r.fire).toBeNull();
+    st = r.state;
+    expect(st.fired.map((f) => f.key)).toEqual(['mean:报销']);
+  });
+
+  it('a bare ask fires only after the other person explained, about the earlier word', () => {
+    let r = noteAsk(EMPTY_STRUGGLE, { kind: 'what_means', target: '发票' }, 0);
+    r = noteAsk(r.state, { kind: 'what_means', target: null }, 2_000);
+    expect(r.fire).toBeNull();
+    const st = noteThemSpoke(r.state, 5_000);
+    r = noteAsk(st, { kind: 'not_understood', target: null }, 9_000);
+    expect(r.fire).toEqual({ kind: 'what_means', target: '发票', asks: 3 });
+  });
+
+  it('an English word twice → fires; asks outside the window don’t count', () => {
+    let r = noteAsk(EMPTY_STRUGGLE, { kind: 'english_word', target: 'receipt' }, 0);
+    r = noteAsk(r.state, { kind: 'how_say', target: 'receipt' }, 30_000);
+    expect(r.fire?.target).toBe('receipt');
+    r = noteAsk(EMPTY_STRUGGLE, { kind: 'what_means', target: '报销' }, 0);
+    r = noteAsk(r.state, { kind: 'what_means', target: '报销' }, 200_000);
+    expect(r.fire).toBeNull();
+  });
+});
+
+describe('sessions', () => {
+  it('validates a posted session', () => {
+    expect(pickConversationSession(null)).toBe('A JSON body is required');
+    expect(pickConversationSession({ id: 'x' })).toBe('id must be a client id');
+    const s = pickConversationSession({
+      id: 'sess_123456',
+      kind: 'table',
+      started_at: '2026-12-02T10:00:00.000Z',
+      ended_at: '2026-12-02T10:12:30.000Z',
+      words: [
+        { id: 'word_123456', hanzi: '报销', pinyin: 'bàoxiāo', english: 'to claim expenses', sentence: '这个可以报销。', speaker_role: 'them', reason: 'unknown', at: '2026-12-02T10:03:00Z' },
+        { id: 'bad', hanzi: '发票' },
+      ],
+    });
+    expect(typeof s).toBe('object');
+    if (typeof s === 'string') return;
+    expect(s.minutes).toBe(13);
+    expect(s.words).toHaveLength(1);
+    expect(s.transcript).toBeNull();
+    expect(pickConversationSession({ id: 'sess_123456', kind: 'call', started_at: '2026-12-02T10:00:00Z' })).toBe('call_id is required for a call');
+    expect(sessionMinutes('2026-12-02T10:00:00Z', null)).toBe(0);
+  });
+});

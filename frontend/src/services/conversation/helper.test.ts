@@ -1,0 +1,98 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ConversationHelperEngine, type HelperDeps, type ShownPopup } from './helper';
+import type { WordFacts } from '@shared/conversation';
+
+const facts = (w: string): WordFacts =>
+  ({
+    报销: { status: 'none', rank: 12000, in_dictionary: true, hsk: null },
+    出差: { status: 'none', rank: 9800, in_dictionary: true, hsk: null },
+    发票: { status: 'in_decks', rank: 10800, in_dictionary: true, hsk: 5 },
+  } as Record<string, WordFacts>)[w] ?? { status: 'none', rank: 10, in_dictionary: true, hsk: 1 };
+
+function setup(over: Partial<HelperDeps> = {}) {
+  let now = 1_000_000;
+  let n = 0;
+  const popups: ShownPopup[] = [];
+  const checks = vi.fn(async () => ({ show: true, hanzi: '发票', pinyin: 'fāpiào', english: 'receipt', why: 'Asked twice' }));
+  const engine = new ConversationHelperEngine(
+    {
+      // A toy segmenter: known words first, else one character at a time.
+      segment: (t) => {
+        const out: string[] = [];
+        const words = ['报销', '出差', '发票', '可以', '这个', '我们', '明天', 'receipt'];
+        let i = 0;
+        while (i < t.length) {
+          const w = words.find((x) => t.startsWith(x, i));
+          out.push(w ?? t[i]);
+          i += w ? w.length : 1;
+        }
+        return out;
+      },
+      facts,
+      describe: async (w) => ({ pinyin: `${w}-py`, english: `${w}-en` }),
+      checkStruggle: checks,
+      online: () => true,
+      now: () => now,
+      newId: () => `id_${++n}`,
+      ...over,
+    },
+    { onPopup: (p) => popups.push(p) },
+  );
+  return { engine, popups, checks, advance: (ms: number) => (now += ms) };
+}
+
+describe('ConversationHelperEngine', () => {
+  it('learns my voice, pops the other person’s unknown words, never mine', async () => {
+    const { engine, popups, advance } = setup();
+    engine.startCalibration();
+    engine.hear({ speaker: '1', text: '我今天想练习说中文。', start_ms: 0, end_ms: 0 });
+    expect(engine.calibrating).toBe(false);
+    expect(engine.speakers).toEqual({ me: '1' });
+    engine.hear({ speaker: '1', text: '我们明天出差。', start_ms: 0, end_ms: 0 });
+    expect(popups).toHaveLength(0);
+    advance(1000);
+    engine.hear({ speaker: '2', text: '这个可以报销。', start_ms: 0, end_ms: 0 });
+    expect(popups.map((p) => p.hanzi)).toEqual(['报销']);
+    expect(engine.words.map((w) => w.speaker_role)).toEqual(['them']);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(engine.words[0].pinyin).toBe('报销-py');
+  });
+
+  it('asks twice → one check → an "In Chinese" pop-up at once', async () => {
+    const { engine, popups, checks, advance } = setup();
+    engine.setSpeakers({ me: '1' });
+    engine.hear({ speaker: '1', text: 'receipt 怎么说？', start_ms: 0, end_ms: 0 });
+    advance(3000);
+    engine.hear({ speaker: '2', text: '嗯？', start_ms: 0, end_ms: 0 });
+    advance(3000);
+    engine.hear({ speaker: '1', text: 'receipt 怎么说？', start_ms: 0, end_ms: 0 });
+    expect(checks).toHaveBeenCalledTimes(1);
+    expect(checks.mock.calls[0]).toEqual([{ trigger: { kind: 'how_say', target: 'receipt' }, lines: [
+      { role: 'me', text: 'receipt 怎么说？' },
+      { role: 'them', text: '嗯？' },
+      { role: 'me', text: 'receipt 怎么说？' },
+    ] }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(popups.map((p) => [p.hanzi, p.reason, p.why])).toEqual([['发票', 'english_word', 'Asked twice']]);
+  });
+
+  it('offline → no check', () => {
+    const { engine, checks, advance } = setup({ online: () => false });
+    engine.setSpeakers({ me: '1' });
+    engine.hear({ speaker: '1', text: '报销是什么意思', start_ms: 0, end_ms: 0 });
+    advance(1000);
+    engine.hear({ speaker: '1', text: '报销是什么意思', start_ms: 0, end_ms: 0 });
+    expect(checks).not.toHaveBeenCalled();
+  });
+
+  it('afterwards, words that never got their turn go on the list too', async () => {
+    const { engine, popups } = setup();
+    engine.setSpeakers({ me: '1' });
+    engine.hear({ speaker: '2', text: '这个可以报销，我们明天出差。', start_ms: 0, end_ms: 0 });
+    expect(popups).toHaveLength(1);
+    await engine.collectLeftovers();
+    expect(engine.words.map((w) => w.hanzi)).toEqual(['报销', '出差']);
+    expect(engine.words[1].english).toBe('出差-en');
+  });
+});

@@ -30,6 +30,7 @@ export type AnalyticsArea =
   | 'clips'
   | 'vr'
   | 'phone'
+  | 'conversation'
   | 'lessons'
   | 'coach'
   | 'decks'
@@ -338,6 +339,17 @@ export const ANALYTICS_EVENTS = {
   'phone.scenario_finish': e('phone', 'Finished (success) or left (gave_up) a phone-practice scenario; hints / mistakes / slips are counts, duration_bucket = lt2m / 2-5m / 5-10m / 10-20m / gt20m.', ['scenario', 'success', 'gave_up', 'hints', 'mistakes', 'slips', 'bonus', 'duration_bucket']),
   'phone.persona_message': e('phone', 'Sent a message to a persona in a simulated app (counts only: turn = the learner\'s nth message, actions = actions it triggered; outcome = ok / offline / failed; via = typed / voice / quick).', ['scenario', 'persona', 'turn', 'actions', 'outcome', 'via']),
   'phone.add_card': e('phone', '"+ Add as card" / ⚡ from a phone-practice summary (action = add / bump).', ['scenario', 'action']),
+
+  // ── 💬 conversation helper (docs/CONVERSATION_HELPER.md) — never a word, sentence or transcript
+  'conversation.open': e('conversation', 'Opened 💬 Conversation helper (sessions = past conversations listed).', ['sessions']),
+  'conversation.start': e('conversation', 'Started listening (calibrate = the "say a sentence" step was offered; ding / keep_transcript = the switches).', ['calibrate', 'ding', 'keep_transcript']),
+  'conversation.calibrated': e('conversation', 'The "say a sentence so I know your voice" step ended: result = found | none | skipped.', ['result']),
+  'conversation.swap_speaker': e('conversation', 'Tapped "That\'s me" / "That\'s them" on a line (to = me | them).', ['to']),
+  'conversation.popup': e('conversation', 'A word popped up (where = table | call; reason = unknown | asked | english_word; status = none | in_decks; repeats = times heard).', ['where', 'reason', 'status', 'repeats']),
+  'conversation.struggle_check': e('conversation', 'The struggle rules fired and the check ran (kind = the ask kind; show = it popped a word; outcome = ok | offline | failed; ms).', ['where', 'kind', 'show', 'outcome', 'ms']),
+  'conversation.listen_state': e('conversation', 'The live transcription changed state (state = connecting | listening | paused | unavailable; reason = an enum).', ['where', 'state', 'reason']),
+  'conversation.end': e('conversation', 'Stopped listening (minutes, words popped, asked = struggle pop-ups among them).', ['where', 'minutes', 'words', 'asked']),
+  'conversation.word_action': e('conversation', 'Did something with a popped word afterwards (action = add | bump | up_next | delete; where = table | call | history).', ['action', 'where']),
   'audio_lesson.create': e('lessons', 'Asked for a new audio lesson (docs/AUDIO_LESSONS.md; format dialogue / sleep / story, chunks = a story lesson\'s lines).', ['format', 'target_minutes', 'chunks']),
   'audio_lesson.play': e('lessons', 'Started playing an audio lesson.', ['format', 'offline', 'resumed']),
   'audio_lesson.complete': e('lessons', 'Listened to an audio lesson to the end.', ['format', 'duration_ms']),
@@ -531,6 +543,7 @@ export const ANALYTICS_EVENTS = {
   // ── server (written by the worker) ─────────────────────────────────────
   'server.sentence_practice_events': e('server', 'Example-sentence practice events stored (🎤 attempts, hide / show again; docs/STUDY_SESSION.md "Sentence practice history").', ['count'], { server: true }),
   'server.audio_lesson_feedback': e('server', 'Audio-lesson feedback events stored ("Too hard", back / next a section; docs/AUDIO_LESSONS.md "Feedback while listening").', ['count'], { server: true }),
+  'server.conversation_saved': e('server', 'A conversation-helper session was saved for the first time (kind = table | call; words; minutes).', ['kind', 'words', 'minutes'], { server: true }),
   'server.sentence_topup': e('server', 'A sentence top-up job added example sentences to a word\'s set: reason (fresh | few | known | listen | production), added = sentences stored, structured = how many use one of the learner\'s lesson structures, want = simple when it asked for simple ones (Listen in context short of them).', ['reason', 'added', 'structured', 'want'], { server: true }),
   'server.content_created': e('server', 'A deck / notes / lesson / reader was created through the API.', ['kind', 'count', 'via'], { server: true }),
   'server.audio_lesson_built': e('server', 'An audio lesson finished rendering.', ['format', 'minutes', 'clips'], { server: true }),
