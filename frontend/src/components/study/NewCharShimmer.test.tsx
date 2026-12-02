@@ -49,7 +49,7 @@ function Card({ id, hanzi, inStudySession = true }: { id: string; hanzi: string;
     <div>
       <div className="hanzi hanzi-large" data-testid={`front-${id}`}>{shimmerText(hanzi, newChars)}</div>
       <div className="hanzi hanzi-large" data-testid={`back-${id}`}>
-        <ExplorableText text={hanzi} source="study" tapClassName="hanzi-char-clickable" newChars={newChars} />
+        <ExplorableText text={hanzi} source="study" tapClassName="hanzi-char-clickable" cardHanzi={hanzi} newChars={newChars} />
       </div>
       <NewCharsLabel newChars={newChars} />
     </div>
@@ -94,10 +94,10 @@ describe('new characters shimmer', () => {
     expect(shimmering(front)).toEqual(['行']);
     expect(shimmering(back)).toEqual(['行']);
     expect(front?.textContent).toBe('银行');
-    // Still one tappable piece per character; the shimmer span sits inside 行's.
+    // One tappable piece for the word (a tap opens 银行, docs/LANGUAGE_EXPLORER.md); the shimmer span sits inside it.
     const taps = back?.querySelectorAll('.hanzi-char-clickable') ?? [];
-    expect([...taps].map(t => t.textContent)).toEqual(['银', '行']);
-    expect(taps[1].querySelector('.new-char')).not.toBeNull();
+    expect([...taps].map(t => t.textContent)).toEqual(['银行']);
+    expect(taps[0].querySelector('.new-char')?.textContent).toBe('行');
     expect(container.querySelector('.new-char-sr')?.textContent).toBe('New character: 行');
   });
 

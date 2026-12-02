@@ -47,6 +47,7 @@ vi.mock('../../services/chineseSegmenter', () => ({
     if (plain) out.push({ text: plain, pinyin: '', gloss: '' });
     return out;
   },
+  preloadSegmenter: () => {},
 }));
 
 // The app's explorer: open / push recorded; `inside` = the pills sit in the explorer's Word view.

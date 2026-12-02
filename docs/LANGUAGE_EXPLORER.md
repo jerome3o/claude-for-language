@@ -234,12 +234,37 @@ don't tick too) and ignores the same word opened again within 600 ms.
 ## Explorable text (`shared/explorer/segments.ts`)
 
 `<ExplorableText text segments? />` (web, `components/explorer/ExplorableText.tsx`) and
-`ExplorableText` (Lab) make Chinese tappable: **by word** when the place has word segments that
-line up with the text exactly (reader words, chat words — Claude's or the device's deterministic ones, see "Word chips
-without an LLM" —, a breakdown), **by character** otherwise.
+`ExplorableText` (Lab) make Chinese tappable. **A tap opens the WORD the tapped character belongs to
+in its context** (Jerome, Dec 2026: "when I click a character, it opens the Explorer view for that specific
+character, even if it was part of a word" — 签 in a grammar note's 再过半年，我的签证就到期了。 opened 签).
+The rule, `tapSegments` + `itemAt` / `explorableSlice` in `shared/explorer/segments.ts` (Lab core
+`ExplorableSegments`, parity-tested by `parity/fixtures/explorer-tap.ts` → `ExplorerTapParityTest`):
+
+1. the place's own word segments when they line up with the text exactly (reader words, chat words — Claude's —,
+   a breakdown);
+2. the card's own hanzi when the text IS it and it is one word (`noteKind` 'word': ≤ 4 Han characters, no sentence
+   punctuation) — the whole card word with the card's pinyin (银行: 行 opens 银行; `cardHanzi` / `cardPinyin`);
+3. else the device segmenter's words (see "Word chips without an LLM") over the **whole** text run, never character by
+   character — **by character** only while its word lists load (preloaded when the first screen with Chinese loads).
+
+A one-character word (就, 的) or a character outside any multi-character word opens the Character view as before;
+the Word view's character chips still push each character, so drilling down is one more tap. Punctuation, Latin and
+spaces are plain.
+
+**Coloured / structured text** — the structure card's part-coloured example, the clip pattern scene — is drawn span
+by span for colour, but each span passes the whole sentence (`fullText` + `fullStart`): the words are cut over the
+whole sentence and each span shows its slice of them (`explorableSlice`), so 签证 inside one part is one tap, and a
+word that runs across two spans opens whole from either half. **Per-character rows** (the study card's answer diffs,
+where each character is its own coloured cell; web `AnswerDiff` / `McAnswerDiff`, Lab `TappableHanzi` /
+`ExpectedAnswerRow`) map the tapped cell back to the row's text: web `components/explorer/tapItem.ts` (`tapItemAt`),
+Lab `ui/explorer/TapWord.kt` (`TapWord.itemAt`, `CharTap`). A multiple-choice row's own picks stay per character.
+
 Inside a view it pushes; elsewhere it opens a fresh stack. Used on:
 
-- the study card's answer side (the hanzi, the typed / multiple-choice answer diff),
+- the study card's answer side (the hanzi — the card's word whole, a sentence card by word —, the typed /
+  multiple-choice answer diff, and the **explanation**: its Chinese tappable by word, web `CoachMarkdown source="study"`,
+  Lab `MarkdownText(chinese = explorableMarkdown(…))`),
+- a mini lesson's structure cards: the pattern's name, the coloured examples, the usage lines and the ✗ / ✓ rows,
 - the homework pass answer side (word list hanzi),
 - graded reader pages (word chips → Word view with the chip's pinyin / gloss / sentence),
 - chat word chips (→ Word view),
@@ -337,7 +362,10 @@ word (the cached `/api/reader-words/explain`, online only) · related words shar
 Every Chinese character / word inside a view pushes another view; ← / the breadcrumb pop, ✕ closes. Rules in
 `shared/explorer` (Lab `core/…/explorer`, parity-tested). Web: `components/explorer/` — `ExplorerProvider` (App.tsx,
 `useExplorer().open(item, { source })`), `LanguageExplorer`, `CharacterView`, `WordView`, and **`<ExplorableText text
-segments? source />`**: makes any Chinese tappable, by word when segments match the text, by character otherwise. Used on
+segments? source />`**: makes any Chinese tappable; a tap opens the WORD the character belongs to (the place's segments
+when they match the text, the card's own one-word hanzi, else the device segmenter over the whole text — `fullText` /
+`fullStart` for a coloured span of a sentence; `tapSegments` / `itemAt` / `explorableSlice` in `shared/explorer/segments.ts`,
+per-character rows via `tapItemAt` / Lab `TapWord`), by character only while the segmenter's lists load. Used on
 the study card answer side, the homework pass answer side, reader word chips, chat word chips, sentence breakdown rows
 (study / homework / chat Explain / Coach) and lesson note sentences — never where a tap already means something (answer
 inputs, call board, games, the sentence rows' reveal). Word data: **`GET /api/words?w=银行,学生`** (≤ 50) → `{ version,
