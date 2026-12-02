@@ -1,0 +1,166 @@
+package dev.jeromeswannack.chineselearning.lab.data.realvoices
+
+import android.media.MediaPlayer
+import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.ClipWindow
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSearchResult
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSegment
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
+import dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics
+import dev.jeromeswannack.chineselearning.lab.data.api.downloadAuthed
+import dev.jeromeswannack.chineselearning.lab.data.api.enc
+import dev.jeromeswannack.chineselearning.lab.data.api.get
+import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.security.MessageDigest
+
+@Serializable
+data class RealVoicesBody(val real_voices: Boolean)
+
+@Serializable
+data class RealVoiceSourceDto(
+    val src: String = "",
+    val kind: String = "podcast",
+    val source_id: String = "",
+    val title: String = "",
+    val label: String? = null,
+    val playable: String = "clip",
+    val segment_count: Int = 0,
+    val duration_ms: Long? = null,
+)
+
+@Serializable
+data class RealVoiceSegmentsDto(val source: RealVoiceSourceDto = RealVoiceSourceDto(), val segments: List<RealVoiceSegment> = emptyList())
+
+/** A search answer kept on the phone, with when it was fetched. */
+@Serializable
+data class CachedRealVoiceSearch(val at: Long, val result: RealVoiceSearchResult)
+
+class RealVoicesOffline : Exception("Needs a connection")
+
+/**
+ * 🎧 Real voices on this phone (docs/REAL_VOICES.md; web services/realVoices.ts): the setting
+ * (`users.real_voices`, cached in Prefs), searches kept in the JSON cache (used at once, refreshed
+ * after [FRESH_MS]), and clips kept as small MP3 files under `files/real-voices/` (the oldest dropped
+ * past [MAX_CLIPS]) so a word heard once plays again at once — offline too.
+ */
+object RealVoicesStore {
+    const val FRESH_MS = 6 * 3600_000L
+    const val MAX_CLIPS = 400
+
+    /** What applies on this phone (Prefs keeps it; false in plain data tests). */
+    val enabled = MutableStateFlow(false)
+
+    fun save(app: LabApp, on: Boolean) {
+        app.prefs.realVoices = on
+        Analytics.track("real_voices.setting", mapOf("on" to on))
+        app.scope.launch {
+            runCatching {
+                app.outbox.enqueueJson("settings", "PUT", "/api/profile/real-voices", RealVoicesBody(on), id = "real-voices-${System.currentTimeMillis()}")
+                if (app.online.value) app.outbox.drain() else app.scheduleBackgroundUpload()
+            }
+        }
+    }
+
+    private fun key(q: String) = "realvoices/search/$q"
+
+    /** The phone's copy (any age) and whether it is still fresh. */
+    suspend fun cached(app: LabApp, query: String): Pair<RealVoiceSearchResult, Boolean>? {
+        val q = RealVoices.normalizeQuery(query)
+        if (q.isEmpty()) return null
+        val c = runCatching { app.cache.get<CachedRealVoiceSearch>(key(q)) }.getOrNull() ?: return null
+        return c.result to (System.currentTimeMillis() - c.at < FRESH_MS)
+    }
+
+    suspend fun search(app: LabApp, query: String, limit: Int = 12): RealVoiceSearchResult {
+        val q = RealVoices.normalizeQuery(query)
+        if (q.isEmpty()) return RealVoiceSearchResult(q)
+        if (!app.online.value) throw RealVoicesOffline()
+        val result = app.repo.api.get<RealVoiceSearchResult>("/api/real-voices?q=${enc(q)}&limit=$limit")
+        runCatching { app.cache.put(key(q), "realvoices", CachedRealVoiceSearch(System.currentTimeMillis(), result)) }
+        return result
+    }
+
+    suspend fun segments(app: LabApp, src: String, fromI: Int, toI: Int): RealVoiceSegmentsDto {
+        if (!app.online.value) throw RealVoicesOffline()
+        return app.repo.api.get("/api/real-voices/segments?src=${enc(src)}&from_i=$fromI&to_i=$toI")
+    }
+
+    private fun clipDir(app: LabApp) = File(app.filesDir, "real-voices")
+
+    private fun clipName(src: String, w: ClipWindow): String {
+        val digest = MessageDigest.getInstance("SHA-1").digest("$src:${w.from}:${w.to}".toByteArray())
+        return digest.joinToString("") { "%02x".format(it) } + ".mp3"
+    }
+
+    fun hasClip(app: LabApp, src: String, w: ClipWindow): Boolean = File(clipDir(app), clipName(src, w)).length() > 0
+
+    /** The clip's file: the phone's copy, else downloaded (`GET /api/real-voices/clip`). */
+    suspend fun clip(app: LabApp, src: String, w: ClipWindow): Pair<File, Boolean> = withContext(Dispatchers.IO) {
+        val dir = clipDir(app)
+        val f = File(dir, clipName(src, w))
+        if (f.length() > 0) {
+            f.setLastModified(System.currentTimeMillis())
+            return@withContext f to true
+        }
+        if (!app.online.value) throw RealVoicesOffline()
+        app.repo.api.downloadAuthed("/api/real-voices/clip?src=${enc(src)}&from=${w.from}&to=${w.to}", f)
+        val all = dir.listFiles()?.filter { it.name.endsWith(".mp3") }.orEmpty()
+        if (all.size > MAX_CLIPS) all.sortedBy { it.lastModified() }.take(all.size - MAX_CLIPS).forEach { it.delete() }
+        f to false
+    }
+}
+
+/**
+ * One player for real clips (small local MP3 files, played from their first byte — no seeking).
+ * On the playback bus: anything moving on / the microphone opening stops it, and it never starts
+ * while a recorder holds the mic.
+ */
+class RealClipPlayer : PlaybackBus.Member {
+    private var player: MediaPlayer? = null
+    private val _playing = MutableStateFlow<String?>(null)
+    /** The id of the clip playing (null = quiet). */
+    val playing: StateFlow<String?> = _playing
+
+    init {
+        PlaybackBus.register(this)
+    }
+
+    override fun stopForBus(reason: PlaybackBus.Reason) = stop()
+
+    fun play(id: String, file: File): Boolean {
+        stop()
+        if (!PlaybackBus.mayPlay()) return false
+        return runCatching {
+            val mp = MediaPlayer()
+            mp.setDataSource(file.absolutePath)
+            mp.setOnCompletionListener { if (player === it) stop() }
+            mp.setOnErrorListener { p, _, _ -> if (player === p) stop(); true }
+            mp.prepare()
+            player = mp
+            _playing.value = id
+            mp.start()
+            true
+        }.getOrElse {
+            stop()
+            false
+        }
+    }
+
+    fun stop() {
+        player?.let { p -> runCatching { p.stop() }; runCatching { p.release() } }
+        player = null
+        _playing.value = null
+    }
+
+    fun release() {
+        stop()
+        PlaybackBus.unregister(this)
+    }
+}

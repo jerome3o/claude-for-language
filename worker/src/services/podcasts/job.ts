@@ -22,6 +22,8 @@ import { trackServer } from '../analytics/server-events';
 import { safeFetch, FeedError, type Fetcher } from './rss';
 import { tokensToSegments, untranslated, withPinyin, type PodcastSegment, type SttToken } from './segments';
 import { sourceUrl } from './source-url';
+import { packTokenTimes } from '../real-voices/build';
+import { enqueueRealVoicesIndex } from '../real-voices/job';
 import { audioKeyFor, getEpisode, parseSegments, updateEpisode, type EpisodeRow } from './store';
 import { anthropicSegmentTranslate, fakeSegmentTranslate, TRANSLATE_BATCH, translateCostUsd, type SegmentTranslate } from './translate';
 
@@ -303,6 +305,8 @@ export async function runPodcastEpisodeJob(env: Env, episodeId: string, deps: Po
       status: 'translating',
       stt_job_id: null,
       segments_json: JSON.stringify(segments),
+      // Kept for 🎧 Real voices: a word inside a segment can then be clipped tightly (docs/REAL_VOICES.md).
+      token_times_json: JSON.stringify(packTokenTimes(tokens)),
       duration_ms: durationMs ?? (fake ? 30_000 : lastEnd),
       attempts: 0,
       error: null,
@@ -380,6 +384,8 @@ async function finish(env: Env, row: EpisodeRow, segments: PodcastSegment[], usa
   });
   const minutes = Math.round((row.duration_ms ?? segments[segments.length - 1]?.end_ms ?? 0) / 60000);
   void trackServer('server.podcast_transcribed', { ok: true, stage: 'done', minutes, segments: segments.length }, { env, userId: row.requested_by });
+  // 🎧 Real voices: index the episode's words (docs/REAL_VOICES.md); never fails the transcript.
+  await enqueueRealVoicesIndex(env, 'podcast', row.id).catch((err) => console.error('[podcasts] real voices index not queued:', row.id, err));
   return 'done';
 }
 

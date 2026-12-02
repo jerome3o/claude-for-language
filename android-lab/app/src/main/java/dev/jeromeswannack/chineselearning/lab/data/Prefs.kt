@@ -251,7 +251,16 @@ class Prefs(context: Context) {
             SentenceStyleStore.style.value = style
         }
 
+    /** "🎧 Real voices (experimental)" (docs/REAL_VOICES.md): from /api/auth/me or a save; default off (on for admins server-side). */
+    var realVoices: Boolean
+        get() = sp.getBoolean("real_voices", false)
+        set(v) {
+            sp.edit().putBoolean("real_voices", v).apply()
+            dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore.enabled.value = v
+        }
+
     init {
+        dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore.enabled.value = sp.getBoolean("real_voices", false)
         dev.jeromeswannack.chineselearning.lab.data.lessons.SkipHandwriting.state.value = sp.getBoolean("skip_handwriting", false)
         StudyDayClock.hour.value = dayRolloverHour
         SentenceStyleStore.style.value = sentenceStyle

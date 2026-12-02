@@ -276,6 +276,10 @@ fun ListenContextPanel(
         } else if (listen.shownKeys != null) {
             Text(ListenContext.Copy.NO_SENTENCES, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
+        // 🎧 Real voices (experimental): the word said by real people in his podcasts — audio only (docs/REAL_VOICES.md).
+        (androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp)?.let { app ->
+            dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoiceQuestionRows(app, view.note.hanzi)
+        }
         if (ui.aiAvailable) {
             TextButton(
                 enabled = !listen.generating,

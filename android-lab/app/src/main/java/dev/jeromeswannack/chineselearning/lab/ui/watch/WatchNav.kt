@@ -66,13 +66,18 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
         WatchListRoute(nav, sharedText = entry.arguments?.getString("text").orEmpty())
     }
     composable(
-        Routes.route("/watch/{id}?source={source}"),
-        arguments = listOf(navArgument("source") { type = NavType.StringType; nullable = true; defaultValue = null }),
+        Routes.route("/watch/{id}?source={source}&at={at}"),
+        arguments = listOf(
+            navArgument("source") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("at") { type = NavType.StringType; nullable = true; defaultValue = null },
+        ),
     ) { entry ->
         val id = entry.arguments?.getString("id").orEmpty()
         val source = entry.arguments?.getString("source")
+        // ?at=ms (🎧 Real voices' "Open ›"): start at that line, a little early (Watch.LINE_LEAD_MS on the web: 250 ms).
+        val atMs = entry.arguments?.getString("at")?.toLongOrNull()?.let { maxOf(0L, it - 250L) }
         val app = nav.app
-        val vm: WatchPlayerViewModel = viewModel(key = "watch-$id", factory = factory { WatchPlayerViewModel(app, id, source) })
+        val vm: WatchPlayerViewModel = viewModel(key = "watch-$id-${atMs ?: ""}", factory = factory { WatchPlayerViewModel(app, id, source, atMs) })
         val ui by vm.ui.collectAsStateWithLifecycle()
         val context = LocalContext.current
         val explore = rememberExplorerTap("watch")
@@ -249,7 +254,7 @@ class WatchListViewModel(private val app: LabApp) : ViewModel() {
  * and with "Pause after each line" pause when a line's pause point was played through
  * (lineEndCrossed) and hold that line. ⏮ 🔁 ⏭ / a tap on a row seek to lineSeekMs and focus that line.
  */
-class WatchPlayerViewModel(private val app: LabApp, private val id: String, private val source: String?) : ViewModel(), YouTubeListener {
+class WatchPlayerViewModel(private val app: LabApp, private val id: String, private val source: String?, private val atMs: Long? = null) : ViewModel(), YouTubeListener {
     private val store = WatchStore(app.cache, app.repo.api, app.outbox)
     private val prefs = WatchPrefs(app)
     private val local = MutableStateFlow(
@@ -260,7 +265,7 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
             pauseEachLine = prefs.pauseEachLine,
             listenFirst = prefs.listenFirst,
             speed = prefs.speed,
-            startMs = prefs.position(id)?.let { Watch.resumeAtMs(it, null) },
+            startMs = atMs ?: prefs.position(id)?.let { Watch.resumeAtMs(it, null) },
             videoLayer = prefs.videoLayer,
         ),
     )

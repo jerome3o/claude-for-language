@@ -85,6 +85,8 @@ data class AddUi(
     val photo: PhotoUi? = null,
     /** A typed / spoken Chinese line longer than a word: its words to pick from. */
     val typedLine: String? = null,
+    /** 🎧 Real voices: the Chinese typed / said, looked up in his real audio under the box (docs/REAL_VOICES.md). */
+    val realQuery: String? = null,
     val candidates: List<ChineseCandidateDto>? = null,
     val lookupBusy: Boolean = false,
     val lookupError: String? = null,
@@ -132,7 +134,7 @@ class AddViewModel(
     fun pickMethod(method: String) = _ui.update {
         val box = it.boxKey + 1
         val listen = if (method == AddMethod.SAY_ZH || method == AddMethod.SAY_EN) box else null
-        it.copy(method = method, photo = null, typedLine = null, candidates = null, lookupError = null, boxKey = box, listenBox = listen)
+        it.copy(method = method, photo = null, typedLine = null, realQuery = null, candidates = null, lookupError = null, boxKey = box, listenBox = listen)
     }
 
     /** The word box started listening for the tap that opened it: never again by itself. */
@@ -203,8 +205,9 @@ class AddViewModel(
         val kind = AddTab.classify(t)
         if (kind == AddTab.EMPTY) return
         app.analytics.track("add.word_input", mapOf("method" to (_ui.value.method ?: AddMethod.TYPE), "kind" to kind))
-        _ui.update { it.copy(candidates = null, typedLine = null, lookupError = null) }
+        _ui.update { it.copy(candidates = null, typedLine = null, realQuery = null, lookupError = null) }
         if (kind == AddTab.CHINESE) {
+            _ui.update { it.copy(realQuery = t) }
             if (AddTab.hanCount(t) <= 4) open(t) else _ui.update { it.copy(typedLine = t) }
             return
         }

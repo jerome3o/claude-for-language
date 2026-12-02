@@ -87,10 +87,15 @@ fun NavGraphBuilder.podcastsGraph(nav: LabNav) {
             ),
         )
     }
-    composable(Routes.route("/podcasts/episodes/{id}")) { entry ->
+    composable(
+        Routes.route("/podcasts/episodes/{id}?at={at}"),
+        arguments = listOf(androidx.navigation.navArgument("at") { type = androidx.navigation.NavType.StringType; nullable = true; defaultValue = null }),
+    ) { entry ->
         val id = entry.arguments?.getString("id").orEmpty()
+        // ?at=ms (🎧 Real voices' "Open ›"): the segment at that moment is the current one.
+        val atMs = entry.arguments?.getString("at")?.toLongOrNull()
         val app = nav.app
-        val vm: EpisodeViewModel = viewModel(key = "podcast-episode-$id", factory = factory { EpisodeViewModel(app, id) })
+        val vm: EpisodeViewModel = viewModel(key = "podcast-episode-$id-${atMs ?: ""}", factory = factory { EpisodeViewModel(app, id, atMs) })
         val ui by vm.ui.collectAsStateWithLifecycle()
         val explore = rememberExplorerTap("podcast")
         // Stop the audio when the screen goes (back, or another screen on top).
@@ -280,7 +285,7 @@ class PodcastFeedViewModel(private val app: LabApp, private val url: String) : V
 
 // ---------------------------------------------------------------- /podcasts/episodes/:id
 
-class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewModel() {
+class EpisodeViewModel(private val app: LabApp, private val id: String, private val atMs: Long? = null) : ViewModel() {
     private val store = PodcastStore.of(app, app.cache, app.repo.api)
     private val prefs = PodcastPrefs(app)
     private val player = EpisodePlayer(viewModelScope, app)
@@ -376,7 +381,8 @@ class EpisodeViewModel(private val app: LabApp, private val id: String) : ViewMo
                 episode = ep,
                 loading = false,
                 error = null,
-                current = u.current.coerceIn(0, maxOf(0, ep.segments.size - 1)),
+                current = (atMs?.takeIf { ep.segments.isNotEmpty() }?.let { at -> maxOf(0, ep.segments.indexOfLast { s -> s.start_ms <= at }) } ?: u.current)
+                    .coerceIn(0, maxOf(0, ep.segments.size - 1)),
             )
         }
         if (!opened) {
