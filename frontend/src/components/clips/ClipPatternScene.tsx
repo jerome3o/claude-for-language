@@ -61,11 +61,14 @@ export function PatternSceneView({ scene, ctx, clock, building }: {
       {example && (
         <div className="clip-pattern-example" data-testid="clip-pattern-example">
           <div className="clip-pattern-example-zh" lang="zh-CN">
-            {(example.parts ?? [{ text: example.hanzi }]).map((part, i) => {
+            {(example.parts ?? [{ text: example.hanzi }]).map((part, i, parts) => {
               const tone = part.piece === undefined ? 'plain' : tones[part.piece];
+              // Coloured by part, tapped by word over the whole sentence (docs/LANGUAGE_EXPLORER.md).
+              const whole = parts.map((x) => x.text).join('');
+              const start = parts.slice(0, i).reduce((n, x) => n + x.text.length, 0);
               return (
                 <span key={i} className={`sc-part sc-tone-${tone}${lit === i ? ' sc-lit' : ''}`} data-tone={tone}>
-                  <ExplorableText text={part.text} source="clips" onTap={ctx.onExplore} onClosed={ctx.onExplorerClosed} />
+                  <ExplorableText text={part.text} fullText={whole} fullStart={start} source="clips" onTap={ctx.onExplore} onClosed={ctx.onExplorerClosed} />
                 </span>
               );
             })}

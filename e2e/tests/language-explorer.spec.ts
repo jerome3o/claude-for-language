@@ -12,8 +12,9 @@ test.beforeEach(async ({ context }) => skipFirstCardExplainer(context));
 
 /**
  * The language explorer (docs/LANGUAGE_EXPLORER.md) from the homework pass's answer side:
- * tap a character → its Character view → a word with it → the Word view (pinyin, how common,
- * a chip per character) → one of its characters → back twice → close. The word dictionary
+ * tap a character of the card's word → the WORD's view (a tap opens the word it belongs to) → one
+ * of its characters → its Character view → a word with it → the Word view (pinyin, how common, a
+ * chip per character) → one of its characters → back three times → close. The word dictionary
  * endpoint answers from the static shards.
  */
 
@@ -71,8 +72,12 @@ test('homework answer side → character → word → character → back, back �
   await expect(page.getByTestId('hw-pass-card').getByTestId('explorable-text')).toHaveCount(0);
   await page.getByTestId('skip-recording').click();
 
-  await page.getByTestId('study-card-back').locator('.hanzi-large').getByRole('button', { name: '行', exact: true }).click();
+  // 行 is part of the card's word 银行: the tap opens the word; its 行 chip opens the character.
+  await page.getByTestId('study-card-back').locator('.hanzi-large').getByRole('button', { name: '银行', exact: true }).click();
   const explorer = page.getByTestId('explorer');
+  const bank = page.getByRole('dialog', { name: 'The word 银行' });
+  await expect(bank.getByTestId('explorer-word-view')).toContainText('yínháng');
+  await bank.getByRole('button', { name: /^The character 行/ }).click();
   await expect(page.getByRole('dialog', { name: 'The character 行' })).toContainText('Words with 行');
   // The card's own word comes first; open another word with 行.
   const rows = explorer.getByTestId('char-word-row');
@@ -90,16 +95,18 @@ test('homework answer side → character → word → character → back, back �
   const word = page.getByRole('dialog', { name: 'The word 进行' });
   await expect(word.getByTestId('explorer-word-view')).toContainText('jìnxíng');
   await expect(word.getByTestId('explorer-word-freq')).toContainText('most common word');
-  await expect(explorer.locator('.xp-crumb')).toHaveText(['行', '进行']);
+  await expect(explorer.locator('.xp-crumb')).toHaveText(['银行', '行', '进行']);
   await word.getByRole('button', { name: /^The character 进/ }).click();
 
   await expect(page.getByRole('dialog', { name: 'The character 进' })).toBeVisible();
-  await expect(explorer.locator('.xp-crumb')).toHaveText(['行', '进行', '进']);
+  await expect(explorer.locator('.xp-crumb')).toHaveText(['银行', '行', '进行', '进']);
 
   await page.getByTestId('explorer-back').click();
   await expect(page.getByRole('dialog', { name: 'The word 进行' })).toBeVisible();
   await page.getByTestId('explorer-back').click();
   await expect(page.getByRole('dialog', { name: 'The character 行' })).toBeVisible();
+  await page.getByTestId('explorer-back').click();
+  await expect(bank).toBeVisible();
   await expect(page.getByTestId('explorer-back')).toHaveCount(0);
   await page.getByTestId('explorer-close').click();
   await expect(explorer).toHaveCount(0);
@@ -116,7 +123,7 @@ test('a quick drill from the Word view: answer, see the score, keep exploring �
 
   await page.goto(`/decks?session_token=${user.token}`);
   await expect(page.getByText('HSK 3').first()).toBeVisible({ timeout: 30_000 });
-  // The study card's answer side: a character → its words → a Word view → 🎯 Quick drill.
+  // The study card's answer side: a character of the card's word → that Word view → 🎯 Quick drill.
   await page.goto(`/study?deck=${deck.id}&autostart=true`);
   const reveal = page.getByRole('button', { name: /Skip recording|Show Answer|Check Answer|Reveal/i }).first();
   await reveal.waitFor({ timeout: 30_000 });
@@ -132,7 +139,6 @@ test('a quick drill from the Word view: answer, see the score, keep exploring �
   }));
 
   await page.locator('.diff-char-clickable, .hanzi-char-clickable').filter({ hasText: '银' }).first().click();
-  await page.getByRole('dialog', { name: 'The character 银' }).getByTestId('char-word-row').filter({ hasText: '银行' }).first().click();
   const word = page.getByRole('dialog', { name: 'The word 银行' });
   await word.getByTestId('explorer-drill-start').click();
 
@@ -183,34 +189,38 @@ test('Android / browser back pops ONE explorer level (the drill first); ✕ leav
   const studyUrl = page.url();
   const explorer = page.getByTestId('explorer');
   const word = page.getByRole('dialog', { name: 'The word 银行' });
+  const char = page.getByRole('dialog', { name: 'The character 银' });
+  // A tap on 银 opens the card's word 银行 (the word it belongs to); its 银 chip opens the character.
   const openTwoDeep = async () => {
     await page.locator('.diff-char-clickable, .hanzi-char-clickable').filter({ hasText: '银' }).first().click();
-    await page.getByRole('dialog', { name: 'The character 银' }).getByTestId('char-word-row').filter({ hasText: '银行' }).first().click();
     await expect(word).toBeVisible();
+    await word.getByRole('button', { name: /^The character 银/ }).click();
+    await expect(char).toBeVisible();
   };
 
-  // 银 › 银行 › 行 — three views deep.
+  // 银行 › 银 › 银子 — three views deep.
   await openTwoDeep();
-  await word.getByRole('button', { name: /^The character 行/ }).click();
-  await expect(page.getByRole('dialog', { name: 'The character 行' })).toBeVisible();
-  await expect(explorer.locator('.xp-crumb')).toHaveText(['银', '银行', '行']);
-
-  // Back → 银行 (the page under it never moves).
-  await page.goBack();
-  await expect(word).toBeVisible();
-  await expect(explorer.locator('.xp-crumb')).toHaveText(['银', '银行']);
-  expect(page.url()).toBe(studyUrl);
+  await char.getByTestId('char-word-row').filter({ hasText: '银子' }).first().click();
+  const coin = page.getByRole('dialog', { name: 'The word 银子' });
+  await expect(coin).toBeVisible();
+  await expect(explorer.locator('.xp-crumb')).toHaveText(['银行', '银', '银子']);
 
   // A drill there: back leaves the drill first, the Word view stays.
-  await word.getByTestId('explorer-drill-start').click();
+  await coin.getByTestId('explorer-drill-start').click();
   await expect(page.getByTestId('explorer-drill')).toBeVisible();
   await page.goBack();
   await expect(page.getByTestId('explorer-drill')).toHaveCount(0);
-  await expect(word.getByTestId('explorer-word-view')).toBeVisible();
+  await expect(coin.getByTestId('explorer-word-view')).toBeVisible();
 
-  // Back → 银, back → closed, still on the study card.
+  // Back → 银 (the page under it never moves).
   await page.goBack();
-  await expect(page.getByRole('dialog', { name: 'The character 银' })).toBeVisible();
+  await expect(char).toBeVisible();
+  await expect(explorer.locator('.xp-crumb')).toHaveText(['银行', '银']);
+  expect(page.url()).toBe(studyUrl);
+
+  // Back → 银行, back → closed, still on the study card.
+  await page.goBack();
+  await expect(word).toBeVisible();
   await expect(page.getByTestId('explorer-back')).toHaveCount(0);
   await page.goBack();
   await expect(explorer).toHaveCount(0);
@@ -249,7 +259,7 @@ test('the Word view shows where each card of a word I have stands; ⚡ on one ca
   await page.getByTestId('study-action-row').waitFor({ timeout: 15_000 });
 
   await page.locator('.diff-char-clickable, .hanzi-char-clickable').filter({ hasText: '银' }).first().click();
-  await page.getByRole('dialog', { name: 'The character 银' }).getByTestId('char-word-row').filter({ hasText: '银行' }).first().click();
+  await expect(page.getByRole('dialog', { name: 'The word 银行' })).toBeVisible();
   const explorer = page.getByTestId('explorer');
   await expect(explorer.getByTestId('xp-variants')).toBeVisible({ timeout: 15_000 });
   // 字 汉字 · EN English · 🔊 Audio — the study card ⋯ menu's tiles, every card of the word.
