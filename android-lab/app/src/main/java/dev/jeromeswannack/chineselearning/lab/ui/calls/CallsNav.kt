@@ -15,6 +15,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import dev.jeromeswannack.chineselearning.lab.ui.nav.LabNav
 import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
+import androidx.compose.runtime.setValue
 import dev.jeromeswannack.chineselearning.lab.ui.teaching.JobActions
 
 /**
@@ -49,10 +50,15 @@ private fun CallReviewRoute(nav: LabNav, id: String) {
     val removal by vm.removal.sheet.collectAsStateWithLifecycle()
     val toast by vm.removal.toast.collectAsStateWithLifecycle()
     val sentToast by vm.sender.toast.collectAsStateWithLifecycle()
+    var popupWords by androidx.compose.runtime.remember(id) { androidx.compose.runtime.mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(id) {
+        popupWords = nav.app.safely("call popup words") { dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationStore.callWords(nav.app, id).size } ?: 0
+    }
     CallReviewScreen(
-        ui.copy(removal = removal, toast = sentToast ?: toast),
+        ui.copy(removal = removal, toast = sentToast ?: toast, popupWords = popupWords),
         CallReviewActions(
             onBack = nav::back,
+            onPopupWords = { nav.open("/calls/${Routes.seg(id)}/words") },
             onJoin = { nav.open(Routes.call(id)) },
             onOpenCall = { other -> nav.open(Routes.call(other)) },
             onRefresh = vm::refresh,

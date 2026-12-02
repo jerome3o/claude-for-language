@@ -252,6 +252,10 @@ class ConversationParityTest {
             val o = e.jsonObject
             assertEquals(str(o["out"]), ConversationPopups.reasonLabel(PopupReason.of(str(o["reason"]))))
         }
+        for (e in s["callLabels"]!!.jsonArray) {
+            val o = e.jsonObject
+            assertEquals(str(o["out"]), ConversationSessions.callPopupsLabel(o["on"]!!.jsonPrimitive.boolean))
+        }
         for (e in s["numbers"]!!.jsonArray) {
             val o = e.jsonObject
             assertEquals(o["out"]!!.jsonPrimitive.boolean, ConversationPopups.isNumberWord(str(o["word"])!!), "number ${o["word"]}")

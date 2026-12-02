@@ -13,7 +13,7 @@ Two places use the same engine:
    the list of this conversation's words, each with the sentence it was heard in and **+ Add as card**
    (into "From chats") / **⚡ Study it today** / **↑ Up next** for a word he already has. Past
    conversations at `/conversation/history[/:id]`. Entry: More → Practice "💬 Conversation helper (beta)".
-2. **Video calls** (PR B): ⋯ → 🔔 Word pop-ups (per device, off by default).
+2. **Video calls**: ⋯ → 🔔 Word pop-ups (per device, off by default) — see "In a video call" below.
 
 ## Transcription
 
@@ -85,6 +85,27 @@ still go on the list afterwards (`popupLeftovers`). Pinyin + meaning come from t
 
 Not done (left for later): "saying it wrong repeatedly" as its own rule, and grammar-pattern pop-ups.
 
+## In a video call
+
+⋯ → **🔔 Word pop-ups** (per device, off by default; `CALL_POPUPS_KEY`, `callPopupsLabel`). Web
+`hooks/useCallWordPopups.ts` + `components/calls/CallWordPopup.tsx`; Lab `data/conversation/CallWordPopups.kt` +
+`ui/calls/CallWordPopupUi.kt`. While the call is live:
+
+- **Who is speaking is known from the audio**: the OTHER person's audio track (web: the peer connection's remote
+  `MediaStreamTrack` → its own MediaRecorder; Lab: `RemoteAudioTap`, an `org.webrtc.AudioTrackSink` on the link's
+  first remote audio track — their microphone, never their screen's sound) streams to Soniox from this device as
+  "them", and my own mic (web: the mic track, only while it is on; Lab: a third consumer on `MicTap`) as "me" — two
+  streams, `fixedSpeaker`, no diarization. Each is its own temporary `{ purpose: 'call' }` key / segment chain.
+- The same engine: their unknown words pop up as a **small card at the top of the stage** (7 s, tap dismisses) with
+  the ding when call sounds are on; my asks run the struggle rules + check.
+- The words are a session of kind `call` with the `call_id` (saved like the table's); the **call review page** lists
+  them as **🔔 Words that popped up** (`GET /api/conversation-sessions/call-words?call_id=` merged with this device's
+  not yet uploaded; web `components/conversation/CallPopupWords.tsx` inline; Lab a row → `/calls/:id/words`).
+- The call's own recording is unchanged; nothing new is recorded. Cost: two real-time streams while on, ≈ $0.24 an
+  hour of call (each stream ≈ $0.12; my mic stops while muted).
+- E2E seam: `window.__callPopupsTest = true` → no streams; `window.__callPopupsHear(role, text)` feeds an utterance
+  (`e2e/tests/call-word-popups.spec.ts`).
+
 ## The ding
 
 `DING_TONES` (two quiet sine notes, the call chimes' envelope): web `playTones` in
@@ -111,7 +132,7 @@ mints). The struggle check runs only after a second ask: ~400 tokens in / ~60 ou
 ## Analytics
 
 `conversation.open | start | calibrated | swap_speaker | popup | struggle_check | listen_state | end |
-word_action`, `server.conversation_saved` — enums and counts only, never a word or a sentence.
+word_action`, `call.word_popups { on }`, `server.conversation_saved` — enums and counts only, never a word or a sentence.
 
 ## Tests
 

@@ -3,6 +3,7 @@ package dev.jeromeswannack.chineselearning.lab.data.conversation
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.data.api.ConversationSessionDto
 import dev.jeromeswannack.chineselearning.lab.data.api.ConversationSummaryDto
+import dev.jeromeswannack.chineselearning.lab.data.api.callWords
 import dev.jeromeswannack.chineselearning.lab.data.api.conversationSession
 import dev.jeromeswannack.chineselearning.lab.data.api.conversationSessions
 import dev.jeromeswannack.chineselearning.lab.data.api.deleteConversationSession
@@ -42,6 +43,15 @@ object ConversationStore {
         for (s in server) byId[s.id] = s
         for (s in mine) byId[s.id] = s
         return byId.values.sortedByDescending { it.started_at }
+    }
+
+    /** A call's popped words: the server's plus this phone's not yet uploaded, once per word (web loadCallWords). */
+    suspend fun callWords(app: LabApp, callId: String): List<dev.jeromeswannack.chineselearning.lab.data.api.ConversationWordDto> {
+        val server = runCatching { app.repo.api.callWords(callId).words }.getOrDefault(emptyList())
+        val mine = local(app).filter { it.call_id == callId }.flatMap { it.words }
+        val out = ArrayList<dev.jeromeswannack.chineselearning.lab.data.api.ConversationWordDto>()
+        for (w in server + mine) if (out.none { it.hanzi == w.hanzi }) out += w
+        return out
     }
 
     suspend fun load(app: LabApp, id: String): ConversationSessionDto? {
