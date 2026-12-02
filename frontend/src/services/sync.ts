@@ -68,6 +68,7 @@ import { reportStudyTimeIfDue } from './studyTime';
 import { topUpLessonImagesIfDue } from './lessonImages';
 import { prefetchQueueCharsIfDue } from './charDict';
 import { prefetchMcOptionsIfDue } from './mcPrefetch';
+import { prefetchRealVoicesIfDue } from './realVoicesPrefetch';
 import { syncBoardPagesIfDue } from './boardPages';
 
 const API_PATH = `${API_BASE}/api`;
@@ -687,6 +688,11 @@ class SyncService {
     // next sync (services/mcPrefetch.ts), so a listen card rarely waits for its options.
     prefetchMcOptionsIfDue().catch(err =>
       console.error('[Sync] Multiple-choice prefetch failed:', err)
+    );
+    // 🎧 Real voices of the coming cards and the active homework: searches + the listening cards' question
+    // clips kept on the device (services/realVoicesPrefetch.ts; only with the setting on).
+    prefetchRealVoicesIfDue().catch(err =>
+      console.error('[Sync] Real voices prefetch failed:', err)
     );
     try {
       // Sentence sets are text-only here; their audio comes down with the

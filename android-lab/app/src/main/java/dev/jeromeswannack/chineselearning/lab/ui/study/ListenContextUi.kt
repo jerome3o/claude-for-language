@@ -52,7 +52,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.ListenContext
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
+import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealClipPlayer
+import dev.jeromeswannack.chineselearning.lab.ui.realvoices.playClip
+import androidx.compose.runtime.collectAsState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.buttonBorder
@@ -68,6 +74,12 @@ import kotlinx.coroutines.launch
  * listed easy → hard, two simple ones whenever the note has them; EN shows only the English —
  * never the Chinese or pinyin, they would give the answer away), "+ More sentences" (online),
  * then "▶ The word", which asks "Try the sentences first?" while no sentence has been heard.
+ *
+ * 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first"; web the same component): when the word is said
+ * in his real audio — lessons first, never his own voice — up to three real rows lead the list, audio only
+ * ("🎧 Real · lesson · 3 Oct"), and the TTS sentences under them shrink (core [ListenContext.ttsCount]). The rows
+ * come from the phone's copy of the search (CardStage reads it before the pick); a search that arrives later leads
+ * only an empty showing nothing was tapped on. Offline only clips on the phone. Never "heard" TTS sentences.
  */
 
 /**
@@ -119,6 +131,18 @@ class ListenState(val seed: String = ListenSeeds.next()) {
     var tracked = false
 
     val playedCount: Int get() = played.size
+
+    /** 🎧 This showing's real rows (null until the phone's search was read; core RealVoices.listenRealRows). */
+    var realRows by mutableStateOf<List<RealVoiceMatch>?>(null)
+    /** Which of [realRows] are on the phone (auto-play plays only those). */
+    var realCached by mutableStateOf<List<Boolean>>(emptyList())
+    /** Real rows played on this showing (by match id). */
+    val realPlayed = mutableStateMapOf<String, Boolean>()
+    /** He tapped a row (auto-play doesn't count): a late search no longer changes the list. */
+    var touched = false
+    /** The card's real clip player (CardStage owns it). */
+    var realPlayer: RealClipPlayer? = null
+    var realNotice by mutableStateOf<String?>(null)
 }
 
 const val LISTEN_CONTEXT_TAG = "listen-context"
@@ -128,6 +152,8 @@ const val LISTEN_PROMPT_TAG = "listen-prompt"
 const val LISTEN_MORE_TAG = "listen-more"
 const val LISTEN_NEW_TAG = "listen-new"
 const val LISTEN_LEVEL_TAG = "listen-level"
+const val LISTEN_REAL_ROW_TAG = "listen-real-row"
+const val LISTEN_REAL_WORD_TAG = "listen-real-word"
 
 /** All the rows of [view] (the card's own sentence row first, then the set) — the showing offers a few of them. */
 fun listenRows(view: CardView): List<ListenContext.Row> = ListenContext.rows(
@@ -160,7 +186,8 @@ fun freezeListenPick(
     onPicked: (ListenContext.Pick) -> Unit = {},
 ) {
     if (listen.shownKeys != null) return
-    val pick = ListenContext.pick(listenRows(view), stats, listen.seed, view.note.hanzi, previous)
+    // Under real rows, fewer TTS sentences (never none): core ListenContext.ttsCount.
+    val pick = ListenContext.pick(listenRows(view), stats, listen.seed, view.note.hanzi, previous, ListenContext.ttsCount(listen.realRows?.size ?: 0))
     listen.freshKeys = pick.rows.filter { (stats[dev.jeromeswannack.chineselearning.lab.core.SentenceHistory.key(it.key)]?.heard?.count ?: 0) == 0 }.map { it.key }.toSet()
     listen.shownKeys = pick.rows.map { it.key }
     onPicked(pick)
@@ -208,6 +235,20 @@ fun listenPlay(
     actions.onPlay(if (state == ListenContext.RowState.READY) row.audioUrl else null, row.hanzi)
 }
 
+/**
+ * ▶ a real row: its question clip (a short window of a long lesson stretch, core RealVoices.questionClipWindow) or
+ * the word alone. Never a "heard" TTS sentence. [byTap] = his tap (auto-play passes false).
+ */
+fun listenPlayReal(app: LabApp?, listen: ListenState, m: RealVoiceMatch, what: String, scope: CoroutineScope, byTap: Boolean = true) {
+    val player = listen.realPlayer ?: return
+    if (app == null) return
+    if (byTap) listen.touched = true
+    listen.prompt = false
+    listen.realPlayed[m.id] = true
+    val w = if (what == "word") RealVoices.wordWindow(m) else RealVoices.questionClipWindow(m)
+    playClip(app, scope, player, "${m.id}:$what", m, w, what, "question") { listen.realNotice = it }
+}
+
 @Composable
 fun ListenContextPanel(
     view: CardView,
@@ -226,12 +267,15 @@ fun ListenContextPanel(
     val rows = listenShown(view, listen)
     val added = listenAdded(all, listen, view.note.hanzi)
     val states = listenStates(rows, view, ui.aiAvailable)
-    val playable = states.count(ListenContext::isPlayable)
+    val realRows = listen.realRows.orEmpty()
+    val playable = states.count(ListenContext::isPlayable) + realRows.size
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? LabApp
+    val realPlaying by (listen.realPlayer?.playing ?: kotlinx.coroutines.flow.MutableStateFlow<String?>(null)).collectAsState()
     Column(
         Modifier.fillMaxWidth().widthIn(max = 520.dp).testTag(LISTEN_CONTEXT_TAG),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (rows.isNotEmpty()) {
+        if (rows.isNotEmpty() || (listen.shownKeys != null && realRows.isNotEmpty())) {
             Text(
                 ListenContext.Copy.HEADING.uppercase(),
                 style = MaterialTheme.typography.labelMedium,
@@ -239,6 +283,25 @@ fun ListenContextPanel(
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp,
             )
+        }
+        // 🎧 Real voices first: audio only, labelled by where they come from — never the text or the title.
+        if (listen.shownKeys != null) {
+            for (m in realRows) {
+                RealListenRowView(
+                    label = RealVoices.questionRowLabel(m.kind, m.label),
+                    heard = listen.realPlayed[m.id] == true,
+                    playing = realPlaying == "${m.id}:sentence",
+                    wordPlaying = realPlaying == "${m.id}:word",
+                    onPlay = {
+                        actions.onTick()
+                        listenPlayReal(app, listen, m, "sentence", scope)
+                    },
+                    onWord = { listenPlayReal(app, listen, m, "word", scope) },
+                )
+            }
+            listen.realNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
+        }
+        if (rows.isNotEmpty()) {
             rows.forEachIndexed { i, row ->
                 val state = states[i]
                 ListenRowView(
@@ -262,6 +325,7 @@ fun ListenContextPanel(
                     },
                     onPlay = {
                         actions.onTick()
+                        listen.touched = true
                         listenPlay(row, state, listen, actions, scope, isCurrent)
                     },
                     onEnglish = {
@@ -273,12 +337,8 @@ fun ListenContextPanel(
                     },
                 )
             }
-        } else if (listen.shownKeys != null) {
+        } else if (listen.shownKeys != null && realRows.isEmpty()) {
             Text(ListenContext.Copy.NO_SENTENCES, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
-        // 🎧 Real voices (experimental): the word said by real people in his podcasts — audio only (docs/REAL_VOICES.md).
-        (androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp)?.let { app ->
-            dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoiceQuestionRows(app, view.note.hanzi, noteId = view.note.id)
         }
         if (ui.aiAvailable) {
             TextButton(
@@ -327,15 +387,19 @@ fun ListenContextPanel(
                     actions.onPlayWord(true)
                 },
                 onSentence = {
-                    val i = states.indexOfFirst(ListenContext::isPlayable)
                     listen.prompt = false
-                    if (i >= 0) listenPlay(rows[i], states[i], listen, actions, scope, isCurrent)
+                    if (realRows.isNotEmpty()) {
+                        listenPlayReal(app, listen, realRows[0], "sentence", scope)
+                    } else {
+                        val i = states.indexOfFirst(ListenContext::isPlayable)
+                        if (i >= 0) listenPlay(rows[i], states[i], listen, actions, scope, isCurrent)
+                    }
                 },
             )
         }
         Spacer(Modifier.height(2.dp))
         ListenWordButton(playing = wordPlaying, generating = wordGenerating) {
-            when (ListenContext.wordTap(listen.playedCount, playable, listen.anyway)) {
+            when (ListenContext.wordTap(listen.playedCount + listen.realPlayed.size, playable, listen.anyway)) {
                 ListenContext.WordTap.PROMPT -> {
                     actions.onTick()
                     listen.prompt = true
@@ -464,6 +528,54 @@ private fun ListenRowView(
                 color = if (translation != null) Lab.colors.ink else Lab.colors.muted,
                 modifier = Modifier.padding(start = 56.dp, end = 12.dp, bottom = 10.dp),
             )
+        }
+    }
+}
+
+/** A 🎧 real row (web `.listen-row--real`): ▶ + where it comes from + ✓ once heard, and "Word" (the word alone). */
+@Composable
+private fun RealListenRowView(label: String, heard: Boolean, playing: Boolean, wordPlaying: Boolean, onPlay: () -> Unit, onWord: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val border by animateColorAsState(if (heard) Palette.Good.copy(alpha = 0.55f) else Lab.colors.accent.copy(alpha = 0.45f), label = "real-row-border")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Lab.colors.accentSoft.copy(alpha = 0.25f))
+            .border(1.dp, border, shape)
+            .testTag(LISTEN_REAL_ROW_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clickable(onClick = onPlay)
+                .semantics { contentDescription = label + if (heard) ", played" else "" }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val pulse by animateFloatAsState(if (playing) 1.12f else 1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "real-pulse")
+            Box(
+                Modifier.size(32.dp).scale(pulse).clip(CircleShape).background(if (playing) Lab.colors.accent else Lab.colors.faint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (playing) Icons.Filled.Stop else Icons.Filled.PlayArrow, null, Modifier.size(18.dp), tint = if (playing) Lab.colors.onAccent else Lab.colors.ink)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, modifier = Modifier.weight(1f))
+            if (heard) Text("✓", color = Palette.Good, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .widthIn(min = 60.dp)
+                .clickable(onClick = onWord)
+                .testTag(LISTEN_REAL_WORD_TAG)
+                .semantics { contentDescription = "Play the real word" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (wordPlaying) "■" else "Word", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = if (wordPlaying) Lab.colors.accent else Lab.colors.muted)
         }
     }
 }

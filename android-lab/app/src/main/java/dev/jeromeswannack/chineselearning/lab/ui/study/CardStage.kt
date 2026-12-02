@@ -285,12 +285,50 @@ fun CardStage(
     val currentView by rememberUpdatedState(view)
     val currentUi by rememberUpdatedState(ui)
     val isCurrent: () -> Boolean = { currentView.presentation == view.presentation }
+    // 🎧 Real voices first (ListenContextUi.kt): the card's real clip player, and its real rows from the phone's copy
+    // of the search — read before the pick, never waiting on the network; a late search leads an untouched,
+    // empty showing only (core RealVoices.listenRealRows; docs/STUDY_SESSION.md "Real voices first").
+    val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
+    val realPlayer = dev.jeromeswannack.chineselearning.lab.ui.realvoices.rememberClipPlayer()
+    SideEffect { listen.realPlayer = realPlayer }
+    val realOn by dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore.enabled.collectAsState()
+    LaunchedEffect(view.presentation, realOn) {
+        val app = rvApp
+        val store = dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore
+        // (No LabApp: previews / screenshots, answered from RealVoicesStore.preview only.)
+        if (view.card.cardType != CardTypes.AUDIO_TO_HANZI || (app == null && store.preview == null) || !realOn || note.hanzi.isBlank()) {
+            if (listen.realRows == null) listen.realRows = emptyList()
+            return@LaunchedEffect
+        }
+        val online = currentUi.aiAvailable
+        val kept = runCatching { store.cached(app, note.hanzi, note.id) }.getOrNull()
+        if (listen.realRows == null) {
+            val r = kept?.let { runCatching { store.listenRealRowsFor(app, it.first.matches, online) }.getOrNull() }
+            listen.realCached = r?.cached.orEmpty()
+            listen.realRows = r?.rows.orEmpty()
+        }
+        if (online && kept?.second != true && app != null) {
+            val fresh = runCatching { store.search(app, note.hanzi, noteId = note.id) }.getOrNull() ?: return@LaunchedEffect
+            val r = runCatching { store.listenRealRowsFor(app, fresh.matches, online) }.getOrNull() ?: return@LaunchedEffect
+            if (r.rows.isNotEmpty() && listen.realRows.isNullOrEmpty() && !listen.touched) {
+                listen.realCached = r.cached
+                listen.realRows = r.rows
+            }
+        }
+    }
     LaunchedEffect(view.presentation) {
         if (!autoplay) return@LaunchedEffect
         if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && !revealed) {
             delay(250)
             // The showing's sentences are picked once the heard history is read (below; a moment at most).
             kotlinx.coroutines.withTimeoutOrNull(2_000) { androidx.compose.runtime.snapshotFlow { listen.shownKeys }.first { it != null } }
+            // A real row whose clip is on the phone plays first (core ListenContext.autoplayReal).
+            val real = listen.realRows.orEmpty()
+            val r = ListenContext.autoplayReal(true, listen.realCached)
+            if (r in real.indices) {
+                listenPlayReal(rvApp, listen, real[r], "sentence", this, byTap = false)
+                return@LaunchedEffect
+            }
             val rows = listenShown(currentView, listen)
             val states = listenStates(rows, currentView, currentUi.aiAvailable)
             when (val a = ListenContext.autoplay(true, states)) {
@@ -346,16 +384,18 @@ fun CardStage(
     SideEffect {
         listen.onHeard = if (labApp == null) null else { key -> dev.jeromeswannack.chineselearning.lab.data.sentences.SentencePracticeStore.recordHeard(labApp, note.id, key) }
     }
-    LaunchedEffect(view.presentation, noteStats != null) {
+    LaunchedEffect(view.presentation, noteStats != null, listen.realRows != null) {
         val stats = noteStats ?: return@LaunchedEffect
         if (view.card.cardType != CardTypes.AUDIO_TO_HANZI) return@LaunchedEffect
+        // The real rows first (the phone's search, read at once): how many TTS sentences go under them.
+        if (listen.realRows == null) return@LaunchedEffect
         // A kept pick none of whose sentences is still there (a regenerated set): pick afresh.
         if (listen.shownKeys != null && listenShown(currentView, listen).isEmpty() && listenRows(currentView).isNotEmpty()) listen.shownKeys = null
         if (listen.shownKeys != null) return@LaunchedEffect
         val shownStore = dev.jeromeswannack.chineselearning.lab.data.sentences.ListenShownStore
         freezeListenPick(currentView, listen, stats, shownStore.last(labApp, note.id).map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, note.id) }) { pick ->
             if (pick.rows.isNotEmpty()) shownStore.remember(labApp, note.id, pick.rows.map { it.key })
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.listen_context_shown", ListenContext.shownProps(pick))
+            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.listen_context_shown", ListenContext.shownProps(pick, listen.realRows?.size ?: 0))
             // Short of fresh ones: the round's top-up (simple ones too when simple ones are short). Short of simple ones
             // only: the once-a-day listening top-up StudyViewModel asks for every listening card (CardTools.topUpListening).
             val want = ListenContext.topUpWant(pick.unheardLeft, pick.simpleAvailable)
@@ -522,7 +562,7 @@ fun CardStage(
         flipped = true
         if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && !listen.tracked) {
             listen.tracked = true
-            actions.onListenContext(listen.playedCount, listen.promptShown, listen.anyway)
+            actions.onListenContext(listen.playedCount, listen.promptShown, listen.anyway, listen.realPlayed.size)
         }
         actions.onReveal(v)
         if (v != null && answerIsSpoken(answer)) {
@@ -964,6 +1004,7 @@ fun CardStage(
                             celebrated = questionResult == "right",
                             canSayPractice = typing && mcSlots == null && answer.isBlank(), practiceSaid = practiceSaid, pass = pass, practise = practise, listHistory = listHistory, roundMarks = roundMarks,
                             questionOrder = listenOrder,
+                            realFirstIds = if (view.card.cardType == CardTypes.AUDIO_TO_HANZI) listen.realRows.orEmpty().map { it.id } else emptyList(),
                             onLeech = {
                                 sheet = CardSheet.Leech
                                 dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("card.leech_open", mapOf("lapses" to view.card.state.lapses, "card_type" to view.card.cardType))
@@ -1526,6 +1567,8 @@ private fun CardBack(
     roundMarks: List<SentenceRound.RowMark> = emptyList(),
     /** The rows the question side showed on this showing, in its order ("Listen in context"): the list starts with them (core AnswerOrder). */
     questionOrder: List<String> = emptyList(),
+    /** 🎧 The real rows the listening question played (match ids): the answer's "Heard in your audio" leads with them, open. */
+    realFirstIds: List<String> = emptyList(),
     /** Claude's check of this sentence answer (Hard mode's question; core SentenceAnswerCheck): kept on the answer side. */
     sentenceCheck: AnswerCheck? = null,
     /** The device's own verdict of the answer: the "You said" row compares the words with the card. */
@@ -1717,6 +1760,18 @@ private fun CardBack(
                 )
                 Spacer(Modifier.height(10.dp))
             }
+            // 🎧 Real voices (experimental): every card type's answer side, the study session and the homework pass
+            // alike — the word said in his lessons / conversations / podcasts / videos, with text + source now the
+            // answer is out; lessons first, his own voice last and collapsed (docs/REAL_VOICES.md). After a listening
+            // question that played real rows: those first, open, above the sentences; else under them, open by itself
+            // only when the card's own lesson says it (core RealVoices.answerSectionOpen).
+            val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
+            if (realFirstIds.isNotEmpty()) {
+                dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
+                    rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
+                    modifier = Modifier.keepTaps().padding(bottom = 8.dp), collapsed = false, noteId = note.id, firstIds = realFirstIds, byTier = true,
+                )
+            }
             if (pass != null) {
                 // The pass keeps its calm rows: the Chinese up, the generated set behind "+ N more".
                 dev.jeromeswannack.chineselearning.lab.ui.homework.PassSentences(
@@ -1726,14 +1781,12 @@ private fun CardBack(
                 )
             } else {
                 SentenceList(view, ui, playingKey, actions, modifier = Modifier.keepTaps().sentencesOutline(), practise = practise, history = listHistory, roundMarks = if (pass == null) roundMarks else emptyList(), questionOrder = questionOrder)
-                // 🎧 Real voices (experimental): the word in his podcasts / videos, text + source now the answer is out.
-                val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
-                if (view.card.cardType == CardTypes.AUDIO_TO_HANZI && rvApp != null) {
-                    dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
-                        rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
-                        modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = true, noteId = note.id,
-                    )
-                }
+            }
+            if (realFirstIds.isEmpty()) {
+                dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
+                    rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
+                    modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = null, noteId = note.id, byTier = true,
+                )
             }
         }
     }

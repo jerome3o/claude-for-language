@@ -452,10 +452,12 @@ testAuth.post('/real-voices', async (c) => {
  * 🎧 Real voices — a recorded lesson (docs/REAL_VOICES.md "Lessons"): a made-up tutor, an active
  * relationship with `user_id`, an ended call whose tutor piece is a synthetic WebM (no real audio)
  * with the given made-up lines, indexed at once; `note_id` (the student's note) is marked as made
- * in that lesson. Returns the call id and the tutor's id.
+ * in that lesson; `student_lines` adds the STUDENT's own piece (his own voice — never on a card's question
+ * side). Lines carry no English: the index fills it in (E2E: the stand-in translator). Returns the call id
+ * and the tutor's id.
  */
 testAuth.post('/real-voices-lesson', async (c) => {
-  const b = await c.req.json<{ user_id: string; note_id?: string; lines?: string[]; tutor_name?: string }>();
+  const b = await c.req.json<{ user_id: string; note_id?: string; lines?: string[]; tutor_name?: string; student_lines?: string[] }>();
   const lines = b.lines?.length ? b.lines : ['我们明天去银行开个账户吧。', '银行几点开门？'];
   const db = c.env.DB;
   const tag = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -466,22 +468,29 @@ testAuth.post('/real-voices-lesson', async (c) => {
   const startedAt = Date.UTC(2026, 9, 3, 10, 0, 0);
   const callId = `e2e-call-${tag}`;
   await db.prepare("INSERT INTO calls (id, relationship_id, created_by, status, started_at, ended_at) VALUES (?, ?, ?, 'ended', ?, ?)").bind(callId, relId, tutorId, startedAt, startedAt + 3_600_000).run();
-  const pieceId = `e2e-piece-${tag}`;
-  const key = `calls/${callId}/${pieceId}.webm`;
-  const ms = lines.length * 6000 + 2000;
-  await c.env.AUDIO_BUCKET.put(key, syntheticWebm(ms), { httpMetadata: { contentType: 'audio/webm' } });
-  await db
-    .prepare("INSERT INTO call_recording_pieces (id, call_id, user_id, piece_index, started_at, duration_ms, mime_type, chunk_count, status, audio_key) VALUES (?, ?, ?, 0, ?, ?, 'audio/webm;codecs=opus', 1, 'done', ?)")
-    .bind(pieceId, callId, tutorId, startedAt, ms, key)
-    .run();
-  for (const [i, text] of lines.entries()) {
+  const addPiece = async (pieceId: string, userId: string, pieceLines: string[], index: number) => {
+    const key = `calls/${callId}/${pieceId}.webm`;
+    const ms = pieceLines.length * 6000 + 2000;
+    await c.env.AUDIO_BUCKET.put(key, syntheticWebm(ms), { httpMetadata: { contentType: 'audio/webm' } });
     await db
-      .prepare("INSERT INTO call_transcript_segments (id, call_id, piece_id, user_id, start_ms, end_ms, text, language, pinyin, translation) VALUES (?, ?, ?, ?, ?, ?, ?, 'zh', ?, NULL)")
-      .bind(`${pieceId}-${i}`, callId, pieceId, tutorId, startedAt + i * 6000 + 1000, startedAt + i * 6000 + 5000, text, pinyinLine(text))
+      .prepare("INSERT INTO call_recording_pieces (id, call_id, user_id, piece_index, started_at, duration_ms, mime_type, chunk_count, status, audio_key) VALUES (?, ?, ?, ?, ?, ?, 'audio/webm;codecs=opus', 1, 'done', ?)")
+      .bind(pieceId, callId, userId, index, startedAt, ms, key)
       .run();
-  }
+    for (const [i, text] of pieceLines.entries()) {
+      await db
+        .prepare("INSERT INTO call_transcript_segments (id, call_id, piece_id, user_id, start_ms, end_ms, text, language, pinyin, translation) VALUES (?, ?, ?, ?, ?, ?, ?, 'zh', ?, NULL)")
+        .bind(`${pieceId}-${i}`, callId, pieceId, userId, startedAt + i * 6000 + 1000, startedAt + i * 6000 + 5000, text, pinyinLine(text))
+        .run();
+    }
+  };
+  const pieceId = `e2e-piece-${tag}`;
+  await addPiece(pieceId, tutorId, lines, 0);
+  const studentPieceId = b.student_lines?.length ? `e2e-piece-me-${tag}` : null;
+  if (studentPieceId) await addPiece(studentPieceId, b.user_id, b.student_lines!, 1);
   if (b.note_id) await setNotesSourceCall(db, [b.note_id], callId);
-  return c.json({ call_id: callId, tutor_id: tutorId, piece_id: pieceId, index: await runRealVoicesIndex(c.env, 'call', pieceId) });
+  const index = await runRealVoicesIndex(c.env, 'call', pieceId);
+  const student = studentPieceId ? await runRealVoicesIndex(c.env, 'call', studentPieceId) : null;
+  return c.json({ call_id: callId, tutor_id: tutorId, piece_id: pieceId, student_piece_id: studentPieceId, index, student });
 });
 
 testAuth.post('/cleanup', async (c) => {

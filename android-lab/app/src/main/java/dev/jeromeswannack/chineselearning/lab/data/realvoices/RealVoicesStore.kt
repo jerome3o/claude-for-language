@@ -3,6 +3,7 @@ package dev.jeromeswannack.chineselearning.lab.data.realvoices
 import android.media.MediaPlayer
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.ClipWindow
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSearchResult
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSegment
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
@@ -74,13 +75,18 @@ object RealVoicesStore {
         }
     }
 
-    /** The query, + the card asking (its lesson is heard first). */
-    private fun key(q: String, noteId: String?) = if (noteId.isNullOrEmpty()) "realvoices/search2/$q" else "realvoices/search2/$q#$noteId"
+    /** The query, + the card asking (its lesson is heard first). search3: own_voice on every match (Dec 2026). */
+    private fun key(q: String, noteId: String?) = if (noteId.isNullOrEmpty()) "realvoices/search3/$q" else "realvoices/search3/$q#$noteId"
+
+    /** Tests / screenshots: searches answered from here as fresh (by query), never the network. */
+    @Volatile var preview: Map<String, RealVoiceSearchResult>? = null
 
     /** The phone's copy (any age) and whether it is still fresh. */
-    suspend fun cached(app: LabApp, query: String, noteId: String? = null): Pair<RealVoiceSearchResult, Boolean>? {
+    suspend fun cached(app: LabApp?, query: String, noteId: String? = null): Pair<RealVoiceSearchResult, Boolean>? {
         val q = RealVoices.normalizeQuery(query)
         if (q.isEmpty()) return null
+        preview?.let { p -> p[q]?.let { return it to true } }
+        if (app == null) return null
         val c = runCatching { app.cache.get<CachedRealVoiceSearch>(key(q, noteId)) }.getOrNull() ?: return null
         return c.result to (System.currentTimeMillis() - c.at < freshMs(c.result))
     }
@@ -116,6 +122,52 @@ object RealVoicesStore {
     }
 
     fun hasClip(app: LabApp, src: String, w: ClipWindow): Boolean = File(clipDir(app), clipName(src, w)).length() > 0
+
+    /** A listening card's real rows ([RealVoices.listenRealRows]) and which are on the phone: offline only those. */
+    data class ListenReal(val rows: List<RealVoiceMatch>, val cached: List<Boolean>)
+
+    /** Web `listenRealRowsFor`: online every audio clip may play (fetched on the tap); offline only clips on the phone. */
+    suspend fun listenRealRowsFor(app: LabApp?, matches: List<RealVoiceMatch>, online: Boolean): ListenReal = withContext(Dispatchers.IO) {
+        val onPhone = matches.associate { m -> m.id to (app != null && m.playable == "clip" && hasClip(app, m.src, RealVoices.questionClipWindow(m))) }
+        val rows = RealVoices.listenRealRows(matches) { online || onPhone[it.id] == true }
+        ListenReal(rows, rows.map { onPhone[it.id] == true })
+    }
+
+    /** Keep a listening card's question clips on the phone (the prefetch). Returns how many were fetched. */
+    suspend fun prefetchQuestionClips(app: LabApp, matches: List<RealVoiceMatch>): Int {
+        var n = 0
+        for (m in RealVoices.listenRealRows(matches)) {
+            if (m.playable != "clip") continue
+            val w = RealVoices.questionClipWindow(m)
+            if (hasClip(app, m.src, w)) continue
+            if (runCatching { clip(app, m.src, w) }.isSuccess) n++
+        }
+        return n
+    }
+
+    /**
+     * Keep these notes' searches (+ the listening cards' question clips) on the phone — web
+     * `prefetchRealVoicesForNotes`: at most [budget] searches over the network; fresh ones cost nothing.
+     */
+    suspend fun prefetchNotes(app: LabApp, notes: List<Triple<String, String, Boolean>>, budget: Int = RealVoices.PREFETCH_MAX): Pair<Int, Int> {
+        if (!enabled.value || !app.online.value) return 0 to 0
+        var searched = 0
+        var clips = 0
+        for ((id, hanzi, listening) in notes) {
+            if (searched >= budget) break
+            if (hanzi.isBlank()) continue
+            try {
+                val kept = cached(app, hanzi, id)
+                val result = if (kept?.second == true) kept.first else search(app, hanzi, noteId = id).also { searched++ }
+                if (listening && result.matches.isNotEmpty()) clips += prefetchQuestionClips(app, result.matches)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // offline / failed: next run
+            }
+        }
+        return searched to clips
+    }
 
     /** The clip's file: the phone's copy, else downloaded (`GET /api/real-voices/clip`). */
     suspend fun clip(app: LabApp, src: String, w: ClipWindow): Pair<File, Boolean> = withContext(Dispatchers.IO) {
@@ -220,4 +272,38 @@ class RealClipPlayer : PlaybackBus.Member {
         stop()
         PlaybackBus.unregister(this)
     }
+}
+
+/**
+ * 🎧 Real voices kept ahead (web services/realVoicesPrefetch.ts): every sync (at most every 30 minutes) the
+ * searches of today's queue's words and the active word-list homework, listening cards first
+ * ([RealVoices.prefetchNotes]), with the listening cards' question clips. Only with the setting on, online.
+ */
+object RealVoicesPrefetch {
+    /** Set by LabApp. */
+    @Volatile var app: LabApp? = null
+    private const val RUN_KEY = "realvoices/prefetch-run"
+    private const val EVERY_MS = 30 * 60 * 1000L
+
+    val Sync = dev.jeromeswannack.chineselearning.lab.data.platform.FeatureSync { ctx ->
+        val app = app ?: return@FeatureSync
+        if (!RealVoicesStore.enabled.value || !app.online.value) return@FeatureSync
+        if (!ctx.full && ctx.cache.isFresh(RUN_KEY, EVERY_MS)) return@FeatureSync
+        ctx.cache.put(RUN_KEY, "realvoices", System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val queue = dev.jeromeswannack.chineselearning.lab.ui.home.TodayCounts.allDecksQueue(ctx.db.dao(), app.prefs, now, java.time.ZoneId.systemDefault())
+        val cards = queue?.dueCards.orEmpty().map { RealVoices.PrefetchCard(it.noteId, it.cardType) }.toMutableList()
+        cards += homeworkWords(app).map { RealVoices.PrefetchCard(it, "audio_to_hanzi") }
+        val listening = cards.filter { it.cardType == "audio_to_hanzi" }.map { it.noteId }.toSet()
+        val ids = RealVoices.prefetchNotes(cards, emptyList(), RealVoices.PREFETCH_MAX * 3)
+        val notes = ids.mapNotNull { id -> runCatching { ctx.db.dao().note(id) }.getOrNull()?.let { Triple(id, it.hanzi, id in listening) } }
+        RealVoicesStore.prefetchNotes(app, notes)
+    }
+
+    /** The words of the active one-off (word-list) homework on the phone. */
+    private suspend fun homeworkWords(app: LabApp): List<String> = runCatching {
+        app.cache.get<List<dev.jeromeswannack.chineselearning.lab.core.HomeworkAssignment>>(dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkKeys.ASSIGNMENTS).orEmpty()
+            .filter { it.status == "active" && it.kind == "deck" }
+            .flatMap { dev.jeromeswannack.chineselearning.lab.core.Homework.passItemIds(it) }
+    }.getOrDefault(emptyList())
 }

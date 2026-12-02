@@ -49,9 +49,28 @@ class RealVoicesParityTest {
 
     @Test
     fun questionSide() {
+        var withOwn = 0
+        var nonEmpty = 0
         for (c in f["question"]!!.jsonArray.map { it.jsonObject }) {
             val ms = matches(c["matches"]!!)
-            assertEquals(c["out"]!!.jsonArray.map { it.str }, RealVoices.questionSide(ms, c["max"]!!.jsonPrimitive.int).map { it.id })
+            val max = c["max"]!!.jsonPrimitive.int
+            val out = RealVoices.listenRealRows(ms, max).map { it.id }
+            assertEquals(c["out"]!!.jsonArray.map { it.str }, out)
+            if (out.isNotEmpty()) nonEmpty++
+            val avail = c["available"]!!.jsonArray.map { it.str }.toSet()
+            assertEquals(c["outAvailable"]!!.jsonArray.map { it.str }, RealVoices.listenRealRows(ms, max) { it.id in avail }.map { it.id })
+            assertEquals(c["own"]!!.jsonArray.map { it.jsonPrimitive.boolean }, ms.map(RealVoices::isOwnVoice))
+            if (ms.any(RealVoices::isOwnVoice)) withOwn++
+            assertEquals(c["tiers"]!!.jsonArray.map { it.jsonPrimitive.int }, ms.map(RealVoices::sourceTier))
+            assertEquals(c["windows"]!!.jsonArray.map { window(it) }, ms.map(RealVoices::questionClipWindow))
+            assertEquals(c["open"]!!.jsonPrimitive.boolean, RealVoices.answerSectionOpen(ms))
+        }
+        assertTrue(withOwn > 30, "own voice is exercised")
+        assertTrue(nonEmpty > 50, "real rows are exercised")
+        for (c in f["prefetch"]!!.jsonArray.map { it.jsonObject }) {
+            val cards = c["cards"]!!.jsonArray.map { it.jsonObject }.map { RealVoices.PrefetchCard(it["noteId"]!!.str!!, it["cardType"]!!.str!!) }
+            val skip = c["skip"]!!.jsonArray.map { it.str!! }
+            assertEquals(c["out"]!!.jsonArray.map { it.str }, RealVoices.prefetchNotes(cards, skip, c["max"]!!.jsonPrimitive.int))
         }
         for (c in f["labels"]!!.jsonArray.map { it.jsonObject }) assertEquals(c["out"]!!.str, RealVoices.questionRowLabel(c["kind"]!!.str!!, c["label"]!!.str))
         val badges = f["badges"]!!.jsonArray.map { it.jsonObject }

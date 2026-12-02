@@ -23,6 +23,7 @@ object FeatureSyncs {
         platform.register("study-audio", dev.jeromeswannack.chineselearning.lab.data.audio.NoteAudioFixer.Sync) // A: missing / broken clips of the upcoming queue, offline queue (background)
         platform.register("study-mc", dev.jeromeswannack.chineselearning.lab.ui.study.MultipleChoice.Sync) // multiple-choice options for offline listen cards (A)
         platform.register("study-mc-prefetch", dev.jeromeswannack.chineselearning.lab.data.study.McPrefetch.Sync) // multiple-choice options made ahead for the coming typing cards, read back on the next sync
+        platform.register("real-voices-prefetch", dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesPrefetch.Sync) // 🎧 real-voices searches + listening question clips of the coming cards / homework (30 min)
         platform.register("note-images", dev.jeromeswannack.chineselearning.lab.data.noteimages.NoteImages.Sync) // pictures on cards: download the ones not on the phone yet (offline study)
         platform.register("chars", dev.jeromeswannack.chineselearning.lab.data.chars.CharDict.Sync) // character sheet: dictionary records of the upcoming queue's characters (hourly)
         platform.register("study-time", dev.jeromeswannack.chineselearning.lab.data.study.StudyDayStore.Sync) // A: active study time per day → PUT /api/me/study-time

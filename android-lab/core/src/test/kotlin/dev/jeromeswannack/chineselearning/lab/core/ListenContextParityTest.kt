@@ -153,6 +153,7 @@ class ListenContextParityTest {
             }
             val props = c["props"]!!.jsonObject
             assertEquals(props.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick), what)
+            assertEquals(c["propsReal"]!!.jsonObject.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick, c["realRows"]!!.jsonPrimitive.int), what)
             if (previous != null && previous.size == pick.rows.size && pick.rows.any { it.key !in previous }) changedByPrevious++
             assertEquals(keys(c["shown"]), ListenContext.shownRows(rows, pick.rows.map { it.key }.reversed(), keys(c["added"])!!).map { it.key }, what)
         }
@@ -201,6 +202,23 @@ class ListenContextParityTest {
         }
         for (x in fixture["shuffles"]!!.jsonArray.map { it.jsonObject }) {
             assertEquals(keys(x["out"]), ListenContext.shuffle(keys(x["items"])!!, x["seed"]!!.jsonPrimitive.content))
+        }
+    }
+
+    @Test
+    fun realVoicesFirstMatchesTypeScript() {
+        for (x in fixture["realFirst"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(x["tts"]!!.jsonPrimitive.int, ListenContext.ttsCount(x["n"]!!.jsonPrimitive.int))
+        }
+        for (x in fixture["realAutoplay"]!!.jsonArray.map { it.jsonObject }) {
+            val cached = x["cached"]!!.jsonArray.map { it.jsonPrimitive.boolean }
+            assertEquals(x["out"]!!.jsonPrimitive.int, ListenContext.autoplayReal(x["on"]!!.jsonPrimitive.boolean, cached))
+        }
+        for (x in fixture["contextProps"]!!.jsonArray.map { it.jsonObject }) {
+            val out = x["out"]!!.jsonObject
+            val got = ListenContext.props(2, true, false, x["realPlayed"]!!.jsonPrimitive.int)
+            assertEquals(out.keys, got.keys)
+            assertEquals(out["real_played"]!!.jsonPrimitive.int, got["real_played"])
         }
     }
 }
