@@ -4,6 +4,8 @@
  * need CORS. Only public http(s) URLs; at most 512 KB read; 5 s.
  */
 
+import { parseYouTubeVideoId, youtubeThumbnailUrl, youtubeWatchUrl } from '@shared/watch';
+
 export interface LinkPreview {
   url: string;
   title: string | null;
@@ -128,9 +130,46 @@ async function readCapped(res: Response): Promise<string> {
 
 const MAX_REDIRECTS = 5;
 
+/**
+ * A YouTube video's card from YouTube's public oEmbed endpoint (title, channel) + its public
+ * thumbnail. The watch page itself often answers a Worker with a consent / bot page (no og:title),
+ * so YouTube links in the chat had no card. null when oEmbed has nothing (private, removed, made up).
+ */
+export async function fetchYouTubePreview(raw: string, fetcher: typeof fetch = fetch): Promise<LinkPreview | null> {
+  const id = parseYouTubeVideoId(raw);
+  if (!id) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetcher(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(youtubeWatchUrl(id))}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ChineseLearningLinkPreview/1.0)', Accept: 'application/json' },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { title?: unknown; author_name?: unknown };
+    const title = typeof data.title === 'string' ? clean(data.title, 200) : null;
+    if (!title) return null;
+    return {
+      url: raw,
+      title,
+      description: typeof data.author_name === 'string' ? clean(data.author_name, 300) : null,
+      image: youtubeThumbnailUrl(id),
+      site_name: 'YouTube',
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchLinkPreview(raw: string, fetcher: typeof fetch = fetch): Promise<LinkPreview | null> {
   let url = safePreviewUrl(raw);
   if (!url) return null;
+  if (parseYouTubeVideoId(raw)) {
+    const yt = await fetchYouTubePreview(raw, fetcher);
+    if (yt) return yt;
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {

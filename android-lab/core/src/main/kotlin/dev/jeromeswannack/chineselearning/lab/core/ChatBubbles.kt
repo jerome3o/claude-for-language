@@ -3,7 +3,7 @@ package dev.jeromeswannack.chineselearning.lab.core
 /**
  * How a chat thread is drawn — chat round 2 (docs/CHAT.md "Round 2"): Signal-like groups of
  * consecutive bubbles, delivery ticks and the first link of a message (its link preview). Port of
- * shared/chats/bubbles.ts (`layoutBubbles`, `tickFor`, `localDay`, `firstLink`, `GROUP_GAP_MS`),
+ * shared/chats/bubbles.ts (`layoutBubbles`, `tickFor`, `localDay`, `firstLink`, `linkSpans`, `GROUP_GAP_MS`),
  * parity-tested (parity/fixtures/chat-round2.ts → ChatRound2ParityTest).
  */
 object ChatBubbles {
@@ -193,23 +193,68 @@ object ChatBubbles {
 
     private val TRAILING = setOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'', '。', '，', '；', '：', '！', '？', '）', '」', '』', '》', '、')
 
-    /** `/https?:\/\/[^\s<>"'，。！？、）」』》]+/i` — JS `\s` spelt out (Java's is ASCII only). */
+    /**
+     * shared/chats/bubbles.ts LINK_RE: a link runs until a space, < > " ' or anything CJK / full-width /
+     * astral (a Chinese word, ，。！？（）「」, an emoji). JS `\s` spelt out (Java's is ASCII only);
+     * Java matches code points, so the astral planes are named as well as JS's surrogate halves.
+     */
     private val LINK = java.util.regex.Pattern.compile(
-        "https?://[^\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF<>\"'，。！？、）」』》]+",
+        "https?://[^\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\uFEFF<>\"'" +
+            "\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uD800-\\uDFFF\\uF900-\\uFAFF\\uFE30-\\uFE4F\\uFF00-\\uFFEF\\x{10000}-\\x{10FFFF}]+",
         java.util.regex.Pattern.CASE_INSENSITIVE,
     )
     private val HOST = java.util.regex.Pattern.compile("^https?://[^/]+\\.[^/]+", java.util.regex.Pattern.CASE_INSENSITIVE)
 
-    /** Port of firstLink: the first http(s) link in a text, without trailing punctuation; null when there is none. */
-    fun firstLink(text: String?): String? {
+    /** A link inside a message's text: [start, end) in UTF-16 units (String indices, as in JS). */
+    data class LinkSpan(val start: Int, val end: Int, val url: String)
+
+    /** Port of linkSpans: every http(s) link in a text, in order, without trailing punctuation. */
+    fun linkSpans(text: String?): List<LinkSpan> {
+        val out = mutableListOf<LinkSpan>()
         val m = LINK.matcher(text.orEmpty())
-        if (!m.find()) return null
-        var url = m.group()
-        while (url.isNotEmpty() && url.last() in TRAILING) {
-            // Keep a closing parenthesis that has its opening one in the URL (wikipedia links).
-            if (url.endsWith(")") && url.count { it == '(' } >= url.count { it == ')' }) break
-            url = url.dropLast(1)
+        while (m.find()) {
+            var url = m.group()
+            while (url.isNotEmpty() && url.last() in TRAILING) {
+                // Keep a closing parenthesis that has its opening one in the URL (wikipedia links).
+                if (url.endsWith(")") && url.count { it == '(' } >= url.count { it == ')' }) break
+                url = url.dropLast(1)
+            }
+            if (!HOST.matcher(url).find()) continue
+            out += LinkSpan(m.start(), m.start() + url.length, url)
         }
-        return if (HOST.matcher(url).find()) url else null
+        return out
+    }
+
+    /** Port of firstLink: the first http(s) link in a text, without trailing punctuation; null when there is none. */
+    fun firstLink(text: String?): String? = linkSpans(text).firstOrNull()?.url
+
+    /** `LinkPiece`: [word] = the word's index when the piece IS that whole word; [url] when the piece is a link. */
+    data class LinkPiece(val text: String, val word: Int?, val url: String?)
+
+    /**
+     * Port of linkPieces: a message's words (concatenating to its text) with its links cut out — each
+     * link ONE piece however the words split it (a link, never chips), what is left of a word beside
+     * a link a plain piece, every other word itself.
+     */
+    fun linkPieces(words: List<String>): List<LinkPiece> {
+        val spans = linkSpans(words.joinToString(""))
+        if (spans.isEmpty()) return words.mapIndexed { i, w -> LinkPiece(w, i, null) }
+        val out = mutableListOf<LinkPiece>()
+        val done = mutableSetOf<Int>()
+        var s = 0
+        words.forEachIndexed { i, w ->
+            val e = s + w.length
+            var at = s
+            spans.forEachIndexed { k, sp ->
+                if (sp.start >= e || sp.end <= s) return@forEachIndexed
+                if (sp.start > at) out += LinkPiece(w.substring(at - s, sp.start - s), null, null)
+                if (done.add(k)) out += LinkPiece(sp.url, null, sp.url)
+                at = minOf(e, sp.end)
+            }
+            if (at == s) out += LinkPiece(w, i, null)
+            else if (at < e) out += LinkPiece(w.substring(at - s), null, null)
+            s = e
+        }
+        return out
     }
 }
