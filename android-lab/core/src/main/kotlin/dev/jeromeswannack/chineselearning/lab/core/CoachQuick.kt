@@ -195,7 +195,7 @@ object CoachQuick {
     val LITERAL_SKIP_PILLS = listOf("aspect", "de", "measure_word", "question_form")
 
     private val QUOTE_CHARS = setOf("\"", "'", "“", "”", "‘", "’", "「", "」", "『", "』", "«", "»")
-    private val LETTER = Regex("(?U)[\\p{L}\\p{N}]")
+    private val LETTER = Regex("[\\p{L}\\p{N}]")
 
     private fun codePoints(s: String): List<String> {
         val out = ArrayList<String>()

@@ -27,7 +27,7 @@ object ChatPersonLinks {
 
     /** Port of personFirstName(): "Minghui Li" → "Minghui"; blank → null. */
     fun firstName(name: String?): String? {
-        val first = (name ?: "").trim().split(Regex("(?U)\\s+")).firstOrNull().orEmpty()
+        val first = (name ?: "").trim().split(Regex("\\s+")).firstOrNull().orEmpty()
         return first.ifEmpty { null }
     }
 
