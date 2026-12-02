@@ -168,6 +168,7 @@ async function sha256(text: string): Promise<string> {
  * - contains 乱 → hard to follow + something off (understandable 1, errors serious);
  * - starts with the target word (银行我去了) or contains 吗吗 → could be more natural (natural 2, P(better) 0.85);
  * - coach_check, 先 at the end after 了 (我吃了饭先) → could be more natural (a minor error);
+ * - coach_check, 看到 (我最近看到了很多YouTube视频) → meaning partly + could be more natural (a word that changes the meaning);
  * - contains 吧 → unsure (P(better) 0.3);
  * - anything else → clean.
  */
@@ -183,6 +184,8 @@ export function fakeInstantSignals(input: InstantInput): InstantSignals {
   if ((word && answer.startsWith(word)) || answer.includes('吗吗')) return { ...clean, natural: 2, p_better: 0.85 };
   // coach_check: 先 after the verb phrase (我吃了饭先) → "Not quite yet" with a word-order pill (fakeInstantIssues).
   if (input.surface === 'coach_check' && /了.*先$/u.test(answer)) return { ...clean, understandable: 3, natural: 2, errors: 'minor', p_better: 0.9 };
+  // coach_check: 看到 for watching (我最近看到了很多YouTube视频) → a word that changes the meaning ("Unnatural phrasing?").
+  if (input.surface === 'coach_check' && answer.includes('看到')) return { ...clean, meaning: 'partly', p_meaning_yes: 0.4, understandable: 3, natural: 2, errors: 'minor', p_better: 0.9 };
   // Unsure with a small slip ("Mostly clear"; a fully clear unsure read is quiet — docs/INSTANT_FEEDBACK.md).
   if (answer.includes('吧')) return { ...clean, natural: 3, errors: 'minor', p_better: 0.3 };
   return clean;
@@ -190,7 +193,7 @@ export function fakeInstantSignals(input: InstantInput): InstantSignals {
 
 /**
  * E2E_TEST_MODE: the issue-type answers for the stand-in (coach_check only): 乱 → word order + something missing;
- * 吗吗 → question form; 先 after 了 (吃了饭先) → word order; anything else → none.
+ * 吗吗 → question form; 先 after 了 (吃了饭先) → word order; 看到 → unnatural phrasing; anything else → none.
  */
 export function fakeInstantIssues(input: InstantInput): InstantIssueProbs {
   if (input.surface !== 'coach_check') return {};
@@ -199,6 +202,7 @@ export function fakeInstantIssues(input: InstantInput): InstantIssueProbs {
   if (answer.includes('乱')) Object.assign(out, { word_order: 0.92, missing_word: 0.81 });
   if (answer.includes('吗吗')) out.question_form = 0.95;
   if (/了.*先$/u.test(answer)) out.word_order = 0.9;
+  if (answer.includes('看到')) out.unnatural = 0.85;
   return out;
 }
 

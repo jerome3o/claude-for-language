@@ -4,6 +4,7 @@ import { firedIssues, issuePills, parseIssueProbs, INSTANT_ISSUE_THRESHOLD } fro
 import {
   coachCheckingLine, coachInstantRequest, emptyQuickChain, parseCoachMode, parseQuickChain, quickAddAttempt, quickAddHint,
   quickFinishLabel, quickFinished, quickHelpLabel, quickIssuePills, quickMainPill, quickNextHelp, quickPassed, quickShowAnswer,
+  quickLiteralLine, quickLiteralReading, quickTranslationLine, type QuickHelp,
 } from './quick';
 
 const CLEAN: InstantSignals = { meaning: 'yes', p_meaning_yes: 0.95, understandable: 4, natural: 4, errors: 'none', p_better: 0.05 };
@@ -120,5 +121,45 @@ describe('quick check: the chain', () => {
     const c = parseQuickChain({ attempts: [{ text: '我', result: null }, { text: '' }, 3], hints: [{ level: 2, text: 'h', attempt: 1 }, { level: 4, text: 'x' }], answer: { text: '我们' } }, () => null);
     expect(c).toEqual({ attempts: [{ text: '我', result: null, issues: null }], hints: [{ level: 2, text: 'h', attempt: 1 }], answer: { text: '我们', pinyin: '', attempt: 1 } });
     expect(parseQuickChain(null, () => null)).toEqual(emptyQuickChain());
+  });
+});
+
+describe('what he said, in English', () => {
+  const help = (over: Partial<QuickHelp>): QuickHelp => ({
+    explanation: 'e', hints: ['a', 'b', 'c'], corrected: '我最近看了很多视频。', corrected_pinyin: '', ok: false, ...over,
+  });
+  it('the translation line under ✓ Natural: quoted once, quiet when missing', () => {
+    expect(quickTranslationLine(help({ ok: true, translation: "  I've been watching a lot of videos lately. " }))).toBe("“I've been watching a lot of videos lately.”");
+    expect(quickTranslationLine(help({ translation: '"I ate first."' }))).toBe('“I ate first.”');
+    expect(quickTranslationLine(help({ translation: '“ ”' }))).toBeNull();
+    expect(quickTranslationLine(help({}))).toBeNull();
+    expect(quickTranslationLine(null)).toBeNull();
+  });
+  it('the literal reading: both lines, a meaningful mistake, never the answer', () => {
+    const h = help({ literal_reading: '‘Lately I caught sight of a lot of videos.’', literal_why: '看到 means “caught sight of”, not watching on purpose.' });
+    const lit = quickLiteralReading(h, ['unnatural']);
+    expect(lit).toEqual({ reading: 'Lately I caught sight of a lot of videos.', why: '看到 means “caught sight of”, not watching on purpose.' });
+    expect(quickLiteralLine(lit!)).toBe('What you wrote reads as: ‘Lately I caught sight of a lot of videos.’');
+    expect(quickLiteralReading(h, [])).not.toBeNull();
+    expect(quickLiteralReading(h, ['aspect', 'de'])).toBeNull(); // only small grammar-word slips
+    expect(quickLiteralReading(h, ['aspect', 'word_order'])).not.toBeNull();
+    expect(quickLiteralReading({ ...h, ok: true }, [])).toBeNull();
+    expect(quickLiteralReading({ ...h, literal_why: null }, [])).toBeNull();
+    expect(quickLiteralReading({ ...h, literal_reading: '  ' }, [])).toBeNull();
+    expect(quickLiteralReading({ ...h, literal_why: 'Say 我最近看了很多视频 instead.' }, [])).toBeNull(); // a spoiler
+  });
+  it('the literal rides on the first hint of its attempt only, and is kept', () => {
+    const lit = { reading: 'I caught sight of it.', why: '看到 = spotted.' };
+    let c = quickAddAttempt(emptyQuickChain(), { text: '我看到了', result: unnatural });
+    c = quickAddHint(c, 1, 'Look at 看到', lit);
+    expect(c.hints[0]).toEqual({ level: 1, text: 'Look at 看到', attempt: 1, literal: lit });
+    c = quickAddHint(c, 2, 'A word choice', lit);
+    expect(c.hints[1].literal).toBeUndefined();
+    c = quickAddAttempt(c, { text: '我看见了', result: unnatural });
+    c = quickAddHint(c, 3, '…看…', { reading: 'I saw it.', why: '看见 = saw.' });
+    expect(c.hints[2]).toMatchObject({ attempt: 2, literal: { reading: 'I saw it.' } });
+    const back = parseQuickChain(JSON.parse(JSON.stringify(c)), () => unnatural);
+    expect(back.hints).toEqual(c.hints);
+    expect(parseQuickChain({ attempts: [], hints: [{ level: 1, text: 'h', attempt: 1, literal: { reading: '', why: 'x' } }] }, () => null).hints[0].literal).toBeUndefined();
   });
 });

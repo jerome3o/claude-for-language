@@ -9,13 +9,19 @@
  * attempt (where → what kind → the fix → Show the answer, Claude's help — /api/coach/quick-help); hints stay when he
  * tries again. ✓ Natural ends the chain: "✓ Natural — on try 3" → Next sentence / Explain anyway.
  *
+ * What he said, in English (Dec 2026): under ✓ Natural a quiet line with the English of his sentence (the same help
+ * call, asked at once on a pass — it also makes "Explain anyway" instant); on a not-quite attempt whose mistake changes
+ * the meaning, the first 💡 hint of that attempt carries "What you wrote reads as: ‘…’" + one line why
+ * (`quickLiteralReading`). Never the target sentence's English on a not-quite attempt.
+ *
  * Offline: "Quick check needs a connection" and his text stays in the box. The chain is kept on this device.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   coachInstantRequest, emptyQuickChain, quickAddAttempt, quickAddHint, quickFinished, quickFinishLabel, quickHelpLabel,
-  quickHintText, quickIssuePills, quickMainPill, quickNextHelp, quickPassed, quickShowAnswer,
+  quickHintText, quickIssuePills, quickLiteralLine, quickLiteralReading, quickMainPill, quickNextHelp, quickPassed, quickShowAnswer,
+  quickTranslationLine,
   COACH_QUICK_TITLE, QUICK_EXPLAIN_ANYWAY_LABEL, QUICK_EXPLAIN_LABEL, QUICK_FAILED, QUICK_GO_FURTHER_LABEL,
   QUICK_HELP_FAILED, QUICK_HELP_OFFLINE, QUICK_HINT_LEVEL_NAME, QUICK_MEANING_PLACEHOLDER, QUICK_NEXT_SENTENCE_LABEL,
   QUICK_OFFLINE, QUICK_PLACEHOLDER, QUICK_TRY_AGAIN_LABEL,
@@ -134,6 +140,14 @@ export function CoachQuickPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ✓ Natural: ask for the help at once (no pills) for the English of what he said — the same request Explain anyway
+  // makes, so that is instant afterwards. Quietly nothing offline / on a failure.
+  useEffect(() => {
+    if (!finished || !current || help || !isOnline) return;
+    void fetchHelp();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished, helpKey, isOnline]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
   }, [chain, composing, help?.status, explainOpen]);
@@ -149,7 +163,9 @@ export function CoachQuickPage() {
       track('coach.quick_help', { kind, ...(next.kind === 'hint' ? { level: next.level } : {}), attempt: chain.attempts.length, result: s.status === 'offline' ? 'offline' : 'failed' });
       return;
     }
-    if (next.kind === 'hint') setChain(quickAddHint(chain, next.level, quickHintText(s.help, next.level)));
+    if (next.kind === 'hint') {
+      setChain(quickAddHint(chain, next.level, quickHintText(s.help, next.level), quickLiteralReading(s.help, pills.map((p) => p.id))));
+    }
     else setChain(quickShowAnswer(chain, s.help.corrected, s.help.corrected_pinyin));
     track('coach.quick_help', { kind, ...(next.kind === 'hint' ? { level: next.level } : {}), attempt: chain.attempts.length, result: 'shown', cached: !!s.cached });
   };
@@ -196,6 +212,8 @@ export function CoachQuickPage() {
   };
 
   const main = current ? quickMainPill(current.result) : null;
+  // The English of what he said — only once it read ✓ Natural (never on a not-quite attempt).
+  const translation = finished && help?.status === 'done' ? quickTranslationLine(help.help) : null;
   const helpLabel = quickHelpLabel(chain);
   const earlier = chain.attempts.slice(0, -1);
 
@@ -232,10 +250,15 @@ export function CoachQuickPage() {
           <section className={`coach-quick-card coach-quick-card--${main.tone}`} data-testid="coach-quick-result" data-tone={main.tone}>
             <p className="coach-quick-sentence" lang="zh-CN" data-testid="coach-quick-sentence">{current.text}</p>
             {finished ? (
-              <p className="coach-quick-finish" data-testid="coach-quick-finish">
-                <span aria-hidden="true">🎉 </span>
-                {quickFinishLabel(chain.attempts.length)}
-              </p>
+              <>
+                <p className="coach-quick-finish" data-testid="coach-quick-finish">
+                  <span aria-hidden="true">🎉 </span>
+                  {quickFinishLabel(chain.attempts.length)}
+                </p>
+                {translation && (
+                  <p className="coach-quick-translation" data-testid="coach-quick-translation">{translation}</p>
+                )}
+              </>
             ) : (
               <>
                 <span className={`coach-quick-main-pill coach-quick-main-pill--${main.tone}`} data-testid="coach-quick-main-pill">
@@ -259,6 +282,12 @@ export function CoachQuickPage() {
                     <span className="coach-quick-hint-level">💡 {QUICK_HINT_LEVEL_NAME[h.level]}</span>
                     <span className="coach-quick-hint-text">{h.text}</span>
                     {h.attempt !== chain.attempts.length && <span className="coach-quick-hint-try"> · try {h.attempt}</span>}
+                    {h.literal && (
+                      <span className="coach-quick-literal" data-testid={`coach-quick-literal-${h.level}`}>
+                        <span className="coach-quick-literal-reading">{quickLiteralLine(h.literal)}</span>
+                        <span className="coach-quick-literal-why">{h.literal.why}</span>
+                      </span>
+                    )}
                   </li>
                 ))}
               </ol>
