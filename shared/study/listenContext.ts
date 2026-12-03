@@ -430,31 +430,13 @@ export function listenContextProps(state: {
   };
 }
 
-// --- 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first") ------------------------------------
+// --- 🎧 Real voices under the sentences (docs/STUDY_SESSION.md "Real voices under the sentences") ---------
+//
+// Jerome, Dec 2026: "I had the four AI sentences and then the real ones if I wanted to play them — purely
+// additive." Real rows never cut the TTS sentences (always `pickListenRows`' full count) and never auto-play:
+// they sit under the sentences, one tap each.
 
-/** With real rows on top, a showing still offers at least this many TTS sentences (never none). */
-export const LISTEN_TTS_WITH_REAL = 2;
-
-/**
- * How many TTS sentences a showing offers under `realRows` real ones (Jerome, Dec 2026: "ideally, if there is
- * real audio available, we should use it"): LISTEN_CONTEXT_SHOWN (4) with none, one fewer per real row, never
- * fewer than LISTEN_TTS_WITH_REAL (2) — so 0 real → 4, 1 → 3, 2+ → 2.
- */
-export function listenTtsCount(realRows: number): number {
-  const real = Math.max(0, Math.floor(realRows));
-  return real === 0 ? LISTEN_CONTEXT_SHOWN : Math.max(LISTEN_TTS_WITH_REAL, LISTEN_CONTEXT_SHOWN - real);
-}
-
-/**
- * Auto-play with real rows on top: the first real row whose clip is already on the device (index into the
- * real rows), else -1 — then `listenAutoplay` over the TTS rows as before (auto-play never waits on the
- * network for a real clip).
- */
-export function listenAutoplayReal(autoplay: boolean, realCached: readonly boolean[]): number {
-  return autoplay ? realCached.indexOf(true) : -1;
-}
-
-/** The analytics props of `study.listen_context_shown` with the real rows on top (counts only). */
+/** The analytics props of `study.listen_context_shown` with the real rows under the sentences (counts only). */
 export function listenShownPropsWithReal(
   pick: Pick<ListenPick, 'rows' | 'fresh' | 'heardBefore'>,
   realRows: number,

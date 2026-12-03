@@ -111,6 +111,9 @@ class RealVoicesParityTest {
         for (c in f["queries"]!!.jsonArray.map { it.jsonObject }) assertEquals(c["out"]!!.str, RealVoices.normalizeQuery(c["q"]!!.str), "query ${c["q"]}")
         for (c in f["times"]!!.jsonArray.map { it.jsonObject }) assertEquals(c["out"]!!.str, RealVoices.formatTime(c["ms"]!!.jsonPrimitive.long))
         for (c in f["lines"]!!.jsonArray.map { it.jsonObject }) assertEquals(c["out"]!!.str, RealVoices.sourceLine(c["label"]!!.str, c["title"]!!.str, c["start"]!!.jsonPrimitive.long))
+        for (c in f["compact"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["out"]!!.str, RealVoices.compactSourceLine(json.decodeFromJsonElement(RealVoiceMatch.serializer(), c["match"]!!)))
+        }
         for (c in f["paths"]!!.jsonArray.map { it.jsonObject }) {
             assertEquals(c["out"]!!.str, RealVoices.sourcePath(c["kind"]!!.str!!, c["id"]!!.str!!, c["at"]!!.jsonPrimitive.double, c["app"]!!.str!!))
         }

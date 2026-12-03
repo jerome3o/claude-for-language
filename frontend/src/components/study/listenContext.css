@@ -245,10 +245,11 @@
   .listen-word-prompt { animation: none; }
 }
 
-/* 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first"): real recordings of the word lead the
-   list — audio only, labelled by where they come from ("🎧 Real · lesson · 3 Oct"), never the text. */
+/* 🎧 Real voices under the sentences (docs/STUDY_SESSION.md "Real voices under the sentences"): real
+   recordings of the word come under the TTS sentences — audio only, labelled by where they come from
+   ("🎧 Real · lesson · 3 Oct"), never the text. */
 .listen-real-rows {
-  margin-bottom: 0.125rem;
+  margin-top: 0.125rem;
 }
 
 .listen-row--real {

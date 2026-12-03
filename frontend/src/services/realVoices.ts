@@ -296,7 +296,7 @@ export async function clearRealVoicesCache(): Promise<void> {
 /**
  * The real rows of a listening card's question side from a search result (`listenRealRows`): online, every
  * audio clip can play (fetched on the tap); offline, only clips already on the device (a `seek` source
- * streams, so never offline). Also says which of them are on the device (auto-play plays only those).
+ * streams, so never offline). Also says which of them are on the device.
  */
 export async function listenRealRowsFor(
   matches: readonly RealVoiceMatch[],

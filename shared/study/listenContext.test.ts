@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   listenAutoplay,
-  listenAutoplayReal,
-  listenTtsCount,
   listenContextProps,
   listenContextRows,
   listenRowLabel,
@@ -84,12 +82,5 @@ describe('labels and analytics', () => {
       real_played: 0,
     });
     expect(listenContextProps({ sentencesPlayed: 1, wordFirstPromptShown: false, playedWordAnyway: false, realPlayed: 2 }).real_played).toBe(2);
-  });
-
-  it('keeps some TTS sentences under the real rows', () => {
-    expect([0, 1, 2, 3, 5].map(listenTtsCount)).toEqual([4, 3, 2, 2, 2]);
-    expect(listenAutoplayReal(true, [false, true])).toBe(1);
-    expect(listenAutoplayReal(true, [false])).toBe(-1);
-    expect(listenAutoplayReal(false, [true])).toBe(-1);
   });
 });

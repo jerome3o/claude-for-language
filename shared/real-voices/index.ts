@@ -285,9 +285,9 @@ export function lessonBadge(m: Pick<RealVoiceMatch, 'preferred' | 'title' | 'lab
   return [`🎓 ${m.title}`, m.label].filter((p): p is string => !!p && p.trim() !== '').join(' · ');
 }
 
-// --- The listening card's "Listen in context" (docs/STUDY_SESSION.md "Real voices first") ---------------
+// --- The listening card's "Listen in context" (docs/STUDY_SESSION.md "Real voices under the sentences") ---
 
-/** At most this many real rows lead a listening card's question side. */
+/** At most this many real rows go under the TTS sentences on a listening card's question side. */
 export const LISTEN_REAL_MAX = 3;
 /** Of them, the lesson the card was made in keeps up to this many. */
 export const LISTEN_REAL_LESSON_MAX = 2;
@@ -474,6 +474,16 @@ export function formatClipTime(ms: number): string {
 export function sourceLine(m: Pick<RealVoiceMatch, 'label' | 'title' | 'segment'>): string {
   const parts = [m.label, m.title].filter((p): p is string => !!p && p.trim() !== '');
   return [...parts, formatClipTime(m.segment.start_ms)].join(' · ');
+}
+
+/**
+ * The compact row's source line (Jerome, Dec 2026: "these blocks are huge … like one line"): the kind, its label,
+ * then who said it (a lesson / conversation: the speaker) or what it is (anything else: the title) —
+ * "lesson · 2 Dec · Minghui", "podcast · Slow Chinese · Episode 3". The clip's time is in the row's ⋯ menu.
+ */
+export function compactSourceLine(m: Pick<RealVoiceMatch, 'kind' | 'label' | 'title' | 'segment'>): string {
+  const who = m.kind === 'call' || m.kind === 'conversation' ? m.segment.speaker : m.title;
+  return [kindLabel(m.kind), m.label, who].filter((p): p is string => !!p && p.trim() !== '').join(' · ');
 }
 
 /** Where "Open in source" goes, by app (the web has no podcast player: its source page plays the segments). */
