@@ -10,6 +10,8 @@ import dev.jeromeswannack.chineselearning.lab.core.spec.JsJson
  * - [examples]: ≤ [EXAMPLES_MAX] of the note's example sentences offered IN ENGLISH on the question (the card's own
  *   first, then the set in its order): an English line, the word (or an alternative) inside a longer Chinese sentence,
  *   not hidden, not contrived, the same English / Chinese once.
+ * - [shownKeys] / [shownExamples]: the list holds still for a showing — frozen once the rows and his history are read;
+ *   a sentence arriving meanwhile waits for the next showing (resume point `production_shown`); [pickKey] = by key.
  * - [topUpWant]: fewer than [EXAMPLES_TARGET] usable examples (a row whose English isn't on the phone yet counts) →
  *   ask the sentence top-up for more (reason [TOPUP_REASON]).
  * - [isAttempt]: the spoken answer is the word used in a sentence (`contains` + ≥ 2 more characters) → right.
@@ -69,10 +71,24 @@ object ProductionSentence {
     /** Port of productionSentenceApplies(). */
     fun applies(cardType: String, hanzi: String): Boolean = cardType == "meaning_to_hanzi" && Known.noteKind(hanzi) == NoteKind.Word
 
+    /** Port of exampleOf(): one row as an example, or null when it can't be one. */
+    private fun exampleOf(r: Row, targets: List<String>, wordHan: Int): Example? {
+        val english = JsJson.trim(r.translation ?: "")
+        if (english.isEmpty() || english.length > EXAMPLE_MAX_CHARS) return null
+        if (SentenceFocus.isContrived(r.focus)) return null
+        val hanzi = JsJson.trim(r.hanzi)
+        val h = bare(hanzi)
+        if (hanCount(hanzi) <= wordHan || targets.none { h.contains(it) }) return null
+        val pinyin = JsJson.trim(r.pinyin ?: "")
+        return Example(r.key, english, hanzi, pinyin.ifEmpty { null }, r.fromCard)
+    }
+
+    private fun targets(word: String, alternatives: List<String>): List<String> = (listOf(word) + alternatives).map(::bare).filter { it.isNotEmpty() }
+
     /** Port of productionExamples(). */
     fun examples(cardType: String, word: String, alternatives: List<String>, rows: List<Row>, hiddenKeys: Collection<String> = emptyList()): List<Example> {
         if (!applies(cardType, word)) return emptyList()
-        val targets = (listOf(word) + alternatives).map(::bare).filter { it.isNotEmpty() }
+        val targets = targets(word, alternatives)
         val wordHan = hanCount(word)
         val hidden = hiddenKeys.toSet()
         val ordered = rows.filter { it.fromCard } + rows.filter { !it.fromCard }
@@ -81,21 +97,58 @@ object ProductionSentence {
         val seenHanzi = mutableSetOf<String>()
         for (r in ordered) {
             if (out.size >= EXAMPLES_MAX) break
-            val english = JsJson.trim(r.translation ?: "")
-            if (english.isEmpty() || english.length > EXAMPLE_MAX_CHARS) continue
-            if (r.key in hidden || SentenceFocus.isContrived(r.focus)) continue
-            val hanzi = JsJson.trim(r.hanzi)
-            val h = bare(hanzi)
-            if (hanCount(hanzi) <= wordHan || targets.none { h.contains(it) }) continue
-            val ek = english.lowercase(java.util.Locale.ROOT)
+            if (r.key in hidden) continue
+            val e = exampleOf(r, targets, wordHan) ?: continue
+            val ek = e.english.lowercase(java.util.Locale.ROOT)
+            val h = bare(e.hanzi)
             if (ek in seenEnglish || h in seenHanzi) continue
             seenEnglish += ek
             seenHanzi += h
-            val pinyin = JsJson.trim(r.pinyin ?: "")
-            out += Example(r.key, english, hanzi, pinyin.ifEmpty { null }, r.fromCard)
+            out += e
         }
         return out
     }
+
+    /**
+     * Port of productionShownKeys(): the keys this showing's list is frozen to. [shown] already frozen (or restored
+     * from the resume point) → kept; else the pick as it stands ([offered]) once [ready] (the rows and his history
+     * read) and it offers something; null = not frozen yet. Jerome (Dec 2026): "Sometimes when I click the first one
+     * to select it, another one pops up on top of it."
+     */
+    fun shownKeys(shown: List<String>?, offered: List<Example>, ready: Boolean): List<String>? {
+        if (!shown.isNullOrEmpty()) return shown.toList()
+        if (!ready || offered.isEmpty()) return null
+        return offered.map { it.key }
+    }
+
+    /**
+     * Port of productionShownExamples(): not frozen ([shown] empty) → [examples]; frozen → exactly those rows in that
+     * order, read from the rows as they are now (hidden / outranked meanwhile stays, a new one never comes in; a key
+     * whose row is gone or can't be an example is left out, never replaced).
+     */
+    fun shownExamples(cardType: String, word: String, alternatives: List<String>, rows: List<Row>, hiddenKeys: Collection<String>, shown: List<String>?): List<Example> {
+        if (shown.isNullOrEmpty()) return examples(cardType, word, alternatives, rows, hiddenKeys)
+        if (!applies(cardType, word)) return emptyList()
+        val targets = targets(word, alternatives)
+        val wordHan = hanCount(word)
+        val byKey = LinkedHashMap<String, Row>()
+        for (r in rows) if (r.key !in byKey) byKey[r.key] = r
+        val out = mutableListOf<Example>()
+        val seen = mutableSetOf<String>()
+        for (key in shown) {
+            if (out.size >= EXAMPLES_MAX) break
+            if (!seen.add(key)) continue
+            val e = byKey[key]?.let { exampleOf(it, targets, wordHan) } ?: continue
+            out += e
+        }
+        return out
+    }
+
+    /** Port of productionPickKey(): a tap on the row [tapped] picks it, or clears it when it was the picked one. */
+    fun pickKey(chosen: String?, tapped: String): String? = if (chosen == tapped) null else tapped
+
+    /** Port of productionChosenExample(): the picked example, by key, never by position. */
+    fun chosen(examples: List<Example>, chosen: String?): Example? = if (chosen.isNullOrEmpty()) null else examples.firstOrNull { it.key == chosen }
 
     /** An ask for more sentences (the web's `ProductionTopUpWant`). */
     data class TopUpWant(val reason: String, val count: Int)

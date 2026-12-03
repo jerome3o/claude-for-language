@@ -172,6 +172,8 @@ data class CardStartState(
     val listenShown: List<String> = emptyList(),
     /** "Or say a sentence": the English example picked on the question (core ProductionSentence; its row key). */
     val exampleKey: String? = null,
+    /** "Or say a sentence": the examples as this showing froze them (core ProductionSentence.shownKeys): the same list comes back. */
+    val productionShown: List<String> = emptyList(),
 )
 
 /** Claude's check of one answer (core SentenceAnswerCheck): [key] = its cache text; [check] null + !checking = none to be had. */
@@ -424,21 +426,34 @@ fun CardStage(
     // "Or say a sentence" (meaning → hanzi of a word; core ProductionSentence): ≤ 5 of the note's example sentences in
     // English under the meaning — the card's own one's English fetched once when it has none — and the one he picked.
     val productionApplies = ProductionSentence.applies(view.card.cardType, note.hanzi)
-    val productionRows = rememberRoundClueEnglish(
+    val productionClue = rememberRoundClueEnglishState(
         view.presentation, enabled = productionApplies, rows = baseRoundRows,
         cachedTranslation = actions.sentences.cachedTranslation, translate = actions.sentences.translate, online = ui.aiAvailable,
     )
-    val productionExamples = remember(productionApplies, productionRows, noteStats, view.alternatives) {
-        if (!productionApplies) emptyList()
-        else ProductionSentence.examples(
-            view.card.cardType, note.hanzi, view.alternatives,
-            productionRows.map { ProductionSentence.Row(it.key, it.hanzi, it.translation, it.pinyin, it.focus, it.fromCard) },
-            productionRows.filter { noteStats?.get(SentenceHistory.key(it.key))?.hidden != null }.map { it.key },
-        )
+    val productionRows = productionClue.rows
+    // The list holds still for the showing (core ProductionSentence.shownKeys; Jerome, Dec 2026: "when I click the first
+    // one … another one pops up on top of it"): frozen once his history and the card sentence's cached English are read;
+    // a sentence arriving later (its English fetched, the set / a top-up synced) waits for the next showing.
+    var productionShown by remember(view.presentation) { mutableStateOf(start.productionShown.takeIf { it.isNotEmpty() }) }
+    val productionArgs = remember(productionApplies, productionRows, noteStats, view.alternatives) {
+        productionRows.map { ProductionSentence.Row(it.key, it.hanzi, it.translation, it.pinyin, it.focus, it.fromCard) } to
+            productionRows.filter { noteStats?.get(SentenceHistory.key(it.key))?.hidden != null }.map { it.key }
+    }
+    val productionOffered = remember(productionApplies, productionArgs) {
+        if (!productionApplies) emptyList() else ProductionSentence.examples(view.card.cardType, note.hanzi, view.alternatives, productionArgs.first, productionArgs.second)
+    }
+    val productionKeys = ProductionSentence.shownKeys(productionShown, productionOffered, ready = noteStats != null && productionClue.cacheChecked)
+    SideEffect { if (productionShown == null && productionKeys != null) productionShown = productionKeys }
+    LaunchedEffect(view.presentation, productionKeys) { productionKeys?.let { actions.onCardProductionShown(view.presentation, it) } }
+    // Nothing shows until it is frozen (his history and the cached English are local reads: a moment), so nothing late
+    // ever reshuffles a list already on screen.
+    val productionExamples = remember(productionApplies, productionArgs, productionKeys) {
+        if (!productionApplies || productionKeys == null) emptyList()
+        else ProductionSentence.shownExamples(view.card.cardType, note.hanzi, view.alternatives, productionArgs.first, productionArgs.second, productionKeys)
     }
     var chosenExampleKey by remember(view.presentation) { mutableStateOf(start.exampleKey) }
     LaunchedEffect(view.presentation, chosenExampleKey) { actions.onCardExample(view.presentation, chosenExampleKey) }
-    val chosenExample = productionExamples.firstOrNull { it.key == chosenExampleKey }
+    val chosenExample = ProductionSentence.chosen(productionExamples, chosenExampleKey)
     val productionWhere: Map<String, Any> = if (pass != null) mapOf("where" to "homework") else emptyMap()
     /** `study.production_sentence_said` for a checked spoken answer (enums only). */
     fun trackProductionSaid(answerText: String, v: AnswerKey.Verdict) {

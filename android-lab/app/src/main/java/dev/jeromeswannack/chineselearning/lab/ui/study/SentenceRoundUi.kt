@@ -137,19 +137,43 @@ fun rememberRoundClueEnglish(
     cachedTranslation: suspend (SentenceRow) -> String?,
     translate: (suspend (SentenceRow) -> String)?,
     online: Boolean,
-): List<SentenceRow> {
+): List<SentenceRow> = rememberRoundClueEnglishState(showing, enabled, rows, cachedTranslation, translate, online).rows
+
+/**
+ * [rememberRoundClueEnglish]'s rows + whether the device's own copy has been looked at ([cacheChecked]): true when
+ * there is no card sentence waiting for its English, or once the phone's cache answered (found or not; the online
+ * fetch may still be on its way). "Or say a sentence" freezes its list only then, so a cached English is in it and a
+ * slow fetch never inserts a row above the one he is tapping (core ProductionSentence.shownKeys).
+ */
+class ClueEnglishRows(val rows: List<SentenceRow>, val cacheChecked: Boolean)
+
+@Composable
+fun rememberRoundClueEnglishState(
+    showing: Any?,
+    enabled: Boolean,
+    rows: List<SentenceRow>,
+    cachedTranslation: suspend (SentenceRow) -> String?,
+    translate: (suspend (SentenceRow) -> String)?,
+    online: Boolean,
+): ClueEnglishRows {
     var english by remember(showing) { mutableStateOf<Pair<String, String>?>(null) }
+    var checked by remember(showing) { mutableStateOf<String?>(null) }
     val clue = rows.firstOrNull { SentenceRound.isCardSentenceKey(it.key) && it.translation.isNullOrBlank() }
     val latestCached by rememberUpdatedState(cachedTranslation)
     val latestTranslate by rememberUpdatedState(translate)
     LaunchedEffect(showing, enabled, clue?.key, clue?.hanzi, online) {
         if (!enabled || clue == null || english?.first == clue.key) return@LaunchedEffect
-        val t = runCatching { latestCached(clue) }.getOrNull()
-            ?: latestTranslate?.takeIf { online }?.let { f -> runCatching { f(clue) }.getOrNull() }
+        val cached = runCatching { latestCached(clue) }.getOrNull()
+        if (!cached.isNullOrBlank()) english = clue.key to cached
+        checked = clue.key
+        if (!cached.isNullOrBlank()) return@LaunchedEffect
+        val t = latestTranslate?.takeIf { online }?.let { f -> runCatching { f(clue) }.getOrNull() }
         if (!t.isNullOrBlank()) english = clue.key to t
     }
-    val e = english ?: return rows
-    return remember(rows, e) { rows.map { if (it.key == e.first && it.translation.isNullOrBlank()) it.copy(translation = e.second) else it } }
+    val settled = !enabled || clue == null || checked == clue.key || english?.first == clue.key
+    val e = english ?: return ClueEnglishRows(rows, settled)
+    val filled = remember(rows, e) { rows.map { if (it.key == e.first && it.translation.isNullOrBlank()) it.copy(translation = e.second) else it } }
+    return ClueEnglishRows(filled, settled)
 }
 
 /** The round's exercises over the card's sentence rows and his history of them (core [SentenceRound.pick]). */

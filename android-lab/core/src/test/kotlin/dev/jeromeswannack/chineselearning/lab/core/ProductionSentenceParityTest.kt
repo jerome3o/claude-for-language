@@ -86,6 +86,52 @@ class ProductionSentenceParityTest {
         assertTrue(offered > 50)
     }
 
+    private fun keysOrNull(e: JsonElement?): List<String>? = if (e == null || e is JsonNull) null else strings(e)
+
+    @Test
+    fun shownKeysFreeze() {
+        val cases = fixture()["shownKeys"]!!.jsonArray
+        assertTrue(cases.size > 100)
+        var frozen = 0
+        for (c in cases) {
+            val o = c.jsonObject
+            val got = ProductionSentence.shownKeys(keysOrNull(o["shown"]), o["offered"]!!.jsonArray.map { example(it)!! }, o["ready"]!!.jsonPrimitive.boolean)
+            assertEquals(keysOrNull(o["keys"]), got, o.toString())
+            if (got != null) frozen++
+        }
+        assertTrue(frozen > 20)
+        assertTrue(frozen < cases.size)
+    }
+
+    @Test
+    fun shownExamplesHoldStill() {
+        val cases = fixture()["shownExamples"]!!.jsonArray
+        assertTrue(cases.size > 100)
+        var shownAny = 0
+        for (c in cases) {
+            val o = c.jsonObject
+            val got = ProductionSentence.shownExamples(
+                o["cardType"].str!!, o["word"].str!!, strings(o["alternatives"]), o["rows"]!!.jsonArray.map { row(it.jsonObject) }, strings(o["hiddenKeys"]),
+                keysOrNull(o["shown"]),
+            )
+            assertEquals(o["out"]!!.jsonArray.map { example(it)!! }, got, o.toString())
+            shownAny += got.size
+        }
+        assertTrue(shownAny > 50)
+    }
+
+    @Test
+    fun picksByKey() {
+        for (c in fixture()["picks"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["next"].str, ProductionSentence.pickKey(o["chosen"].str, o["tapped"].str!!), o.toString())
+        }
+        for (c in fixture()["chosenOf"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(example(o["out"]), ProductionSentence.chosen(o["examples"]!!.jsonArray.map { example(it)!! }, o["chosen"].str), o.toString())
+        }
+    }
+
     @Test
     fun attemptsAndOutcomes() {
         var attempts = 0

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkSpokenAnswer } from '../cards/answer';
 import {
   PRODUCTION_EXAMPLES_MAX, PRODUCTION_EXAMPLES_TARGET, isProductionSentenceAttempt, productionTopUpWant, productionExamples, productionSentenceApplies, productionSentenceFixTask,
-  productionSentenceOutcome, productionSentenceRequest, type ProductionSentenceRow,
+  productionSentenceOutcome, productionSentenceRequest, productionShownKeys, productionShownExamples, productionPickKey, productionChosenExample, type ProductionSentenceRow,
 } from './productionSentence';
 
 const ROWS: ProductionSentenceRow[] = [
@@ -140,5 +140,65 @@ describe('the instant request', () => {
   it('the fix task', () => {
     expect(productionSentenceFixTask('银行', 'bank', { english: 'Let’s go to the bank.' })).toBe('Say “Let’s go to the bank.” in Chinese, using 银行.');
     expect(productionSentenceFixTask('银行', 'bank', null)).toBe('Use 银行 (bank) in a sentence of your own.');
+  });
+});
+
+describe('the list holds still for a showing (Jerome, Dec 2026: "another one pops up on top of it")', () => {
+  const args = (rows: ProductionSentenceRow[], hiddenKeys: string[] = []) => ({ cardType: 'meaning_to_hanzi', word: '银行', rows, hiddenKeys });
+  const SET: ProductionSentenceRow[] = [
+    { key: 's1', hanzi: '我们去银行吧。', translation: 'Let’s go to the bank.' },
+    { key: 's2', hanzi: '银行几点开门？', translation: 'What time does the bank open?' },
+    { key: 's4', hanzi: '银行关门了。', translation: 'The bank is closed.' },
+  ];
+  // The card's own sentence, its English fetched a moment after the question showed: it would go FIRST.
+  const CARD_LATE: ProductionSentenceRow = { key: 'n-card', hanzi: '我去银行取钱。', translation: 'I’m going to the bank to get money.', fromCard: true };
+  const NEW_ROW: ProductionSentenceRow = { key: 's9', hanzi: '我常去银行。', translation: 'I often go to the bank.' };
+
+  it('freezes once the rows and his history are read and there is something to offer', () => {
+    const offered = productionExamples(args(SET));
+    expect(productionShownKeys({ shown: null, offered, ready: false })).toBeNull();
+    expect(productionShownKeys({ shown: null, offered: [], ready: true })).toBeNull();
+    expect(productionShownKeys({ shown: null, offered, ready: true })).toEqual(['s1', 's2', 's4']);
+    expect(productionShownKeys({ shown: ['s2'], offered, ready: true })).toEqual(['s2']);
+    expect(productionShownKeys({ shown: [], offered, ready: true })).toEqual(['s1', 's2', 's4']);
+  });
+
+  it('a sentence arriving mid-showing is never inserted: row 1 stays first and stays picked', () => {
+    const shown = productionShownKeys({ shown: null, offered: productionExamples(args(SET)), ready: true });
+    const chosen = productionPickKey(null, 's1');
+    // The live pick would now put the card's sentence on top (the bug) …
+    expect(productionExamples(args([CARD_LATE, ...SET, NEW_ROW])).map((e) => e.key)).toEqual(['n-card', 's1', 's2', 's4', 's9']);
+    // … the showing keeps its list.
+    const after = productionShownExamples(args([...SET, CARD_LATE, NEW_ROW]), shown);
+    expect(after.map((e) => e.key)).toEqual(['s1', 's2', 's4']);
+    expect(productionChosenExample(after, chosen)?.key).toBe('s1');
+    expect(after.findIndex((e) => e.key === chosen)).toBe(0);
+  });
+
+  it('a row hidden or reordered meanwhile stays where it was; its current text is read', () => {
+    const reordered = [SET[2], { ...SET[1], translation: 'When does the bank open?' }, SET[0]];
+    const out = productionShownExamples(args(reordered, ['s2']), ['s1', 's2', 's4']);
+    expect(out.map((e) => e.key)).toEqual(['s1', 's2', 's4']);
+    expect(out[1].english).toBe('When does the bank open?');
+  });
+
+  it('a kept row that is gone, or not an example any more, is left out and never replaced', () => {
+    const out = productionShownExamples(args([CARD_LATE, SET[0], { ...SET[2], translation: null }]), ['s1', 's2', 's4', 's1']);
+    expect(out.map((e) => e.key)).toEqual(['s1']);
+    expect(productionShownExamples({ ...args(SET), cardType: 'hanzi_to_meaning' }, ['s1'])).toEqual([]);
+  });
+
+  it('not frozen yet → the pick as it stands', () => {
+    expect(productionShownExamples(args(SET), null)).toEqual(productionExamples(args(SET)));
+    expect(productionShownExamples(args(SET), [])).toEqual(productionExamples(args(SET)));
+  });
+
+  it('a tap picks that row by key; a second tap clears it', () => {
+    expect(productionPickKey(null, 's2')).toBe('s2');
+    expect(productionPickKey('s1', 's2')).toBe('s2');
+    expect(productionPickKey('s2', 's2')).toBeNull();
+    expect(productionChosenExample([{ key: 'a' }, { key: 'b' }], 'b')).toEqual({ key: 'b' });
+    expect(productionChosenExample([{ key: 'a' }], 'z')).toBeNull();
+    expect(productionChosenExample([{ key: 'a' }], null)).toBeNull();
   });
 });

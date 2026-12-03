@@ -15,6 +15,15 @@
  *   contrived (written around a look-alike — Jerome doesn't want those, Nov 2026), the same English / Chinese once.
  *   Only the English is ever shown before the answer — never the Chinese or pinyin. Jerome (Nov 2026): "I love this
  *   view … about four, maybe more, example sentences to choose from" — it was two.
+ * - **The list holds still for a showing** (`productionShownKeys` / `productionShownExamples`). Jerome (Dec 2026, the Lab
+ *   app): "Sometimes when I click the first one to select it, another one pops up on top of it." A row arriving
+ *   mid-showing (the card's own sentence once its English is fetched: it goes first; a set row from the top-up or a
+ *   sync; his history read a moment after the rows) re-ran the pick and pushed the list down under his finger, so the
+ *   row he pressed ended up selected one place lower. Now, like "Listen in context" (`pickListenRows` + `listen_shown`),
+ *   the pick is frozen the first time it can offer something once the rows and his history are read: the examples
+ *   and their order stay until the card leaves (the resume point carries the keys, `production_shown`, so a resumed
+ *   card shows the same list); a sentence that arrives meanwhile waits for the next showing, never inserted. The
+ *   selection is the tapped row's KEY (`productionPickKey`), never an index.
  * - **Enough to choose from** (`productionTopUpWant`): fewer than `PRODUCTION_EXAMPLES_TARGET` (4) usable examples →
  *   the sentence top-up is asked for more (`POST /api/sentences/top-up`, reason `production`: added after the set,
  *   one job per note a day on the server, at most every ten minutes per word on the device) — when the card shows,
@@ -99,10 +108,26 @@ export interface ProductionExamplesArgs {
   hiddenKeys?: readonly string[];
 }
 
+/** One row as an example, or null when it can't be one (no / too long English, contrived, the word not inside a longer sentence). */
+function exampleOf(r: ProductionSentenceRow, targets: readonly string[], wordHan: number): ProductionExample | null {
+  const english = (r.translation ?? '').trim();
+  if (!english || english.length > PRODUCTION_EXAMPLE_MAX_CHARS) return null;
+  if (isContrivedSentence(r.focus)) return null;
+  const hanzi = r.hanzi.trim();
+  const h = bare(hanzi);
+  if (hanCount(hanzi) <= wordHan || !targets.some((t) => h.includes(t))) return null;
+  const pinyin = (r.pinyin ?? '').trim();
+  return { key: r.key, english, hanzi, pinyin: pinyin || null, fromCard: !!r.fromCard };
+}
+
+function wordTargets(args: ProductionExamplesArgs): string[] {
+  return [args.word, ...(args.alternatives ?? [])].map(bare).filter((t) => t.length > 0);
+}
+
 /** The English examples the question offers (see the file comment). */
 export function productionExamples(args: ProductionExamplesArgs): ProductionExample[] {
   if (!productionSentenceApplies(args.cardType, args.word)) return [];
-  const targets = [args.word, ...(args.alternatives ?? [])].map(bare).filter((t) => t.length > 0);
+  const targets = wordTargets(args);
   const wordHan = hanCount(args.word);
   const hidden = new Set(args.hiddenKeys ?? []);
   const ordered = [...args.rows.filter((r) => !!r.fromCard), ...args.rows.filter((r) => !r.fromCard)];
@@ -111,20 +136,66 @@ export function productionExamples(args: ProductionExamplesArgs): ProductionExam
   const seenHanzi = new Set<string>();
   for (const r of ordered) {
     if (out.length >= PRODUCTION_EXAMPLES_MAX) break;
-    const english = (r.translation ?? '').trim();
-    if (!english || english.length > PRODUCTION_EXAMPLE_MAX_CHARS) continue;
-    if (hidden.has(r.key) || isContrivedSentence(r.focus)) continue;
-    const hanzi = r.hanzi.trim();
-    const h = bare(hanzi);
-    if (hanCount(hanzi) <= wordHan || !targets.some((t) => h.includes(t))) continue;
-    const ek = english.toLowerCase();
+    if (hidden.has(r.key)) continue;
+    const e = exampleOf(r, targets, wordHan);
+    if (!e) continue;
+    const ek = e.english.toLowerCase();
+    const h = bare(e.hanzi);
     if (seenEnglish.has(ek) || seenHanzi.has(h)) continue;
     seenEnglish.add(ek);
     seenHanzi.add(h);
-    const pinyin = (r.pinyin ?? '').trim();
-    out.push({ key: r.key, english, hanzi, pinyin: pinyin || null, fromCard: !!r.fromCard });
+    out.push(e);
   }
   return out;
+}
+
+/**
+ * The keys this showing's list is frozen to (see the file comment). `shown` = the keys already frozen (or restored from
+ * the resume point): kept as they are. Otherwise the pick as it stands (`offered`) is frozen once `ready` (the rows
+ * and his history read) and it offers something. An empty list shows nothing, so nothing can move: it keeps waiting.
+ * null = not frozen yet.
+ */
+export function productionShownKeys(args: { shown: readonly string[] | null | undefined; offered: readonly Pick<ProductionExample, 'key'>[]; ready: boolean }): string[] | null {
+  if (args.shown && args.shown.length > 0) return [...args.shown];
+  if (!args.ready || args.offered.length === 0) return null;
+  return args.offered.map((e) => e.key);
+}
+
+/**
+ * The examples the question shows. Not frozen (`shown` empty) → the pick as it stands (`productionExamples`).
+ * Frozen → exactly those rows, in that order, each read from the rows as they are now: one hidden or outranked
+ * meanwhile stays, a new one never comes in; a key whose row is gone or can't be an example (a resumed card whose
+ * English isn't back yet) is left out, never replaced.
+ */
+export function productionShownExamples(args: ProductionExamplesArgs, shown: readonly string[] | null | undefined): ProductionExample[] {
+  if (!shown || shown.length === 0) return productionExamples(args);
+  if (!productionSentenceApplies(args.cardType, args.word)) return [];
+  const targets = wordTargets(args);
+  const wordHan = hanCount(args.word);
+  const byKey = new Map<string, ProductionSentenceRow>();
+  for (const r of args.rows) if (!byKey.has(r.key)) byKey.set(r.key, r);
+  const out: ProductionExample[] = [];
+  const seen = new Set<string>();
+  for (const key of shown) {
+    if (out.length >= PRODUCTION_EXAMPLES_MAX) break;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const r = byKey.get(key);
+    const e = r ? exampleOf(r, targets, wordHan) : null;
+    if (e) out.push(e);
+  }
+  return out;
+}
+
+/** A tap on the row `tapped` (its key): picks it, or clears it when it was the picked one. */
+export function productionPickKey(chosen: string | null | undefined, tapped: string): string | null {
+  return chosen === tapped ? null : tapped;
+}
+
+/** The picked example, found by key, never by position (null when it isn't in the list). */
+export function productionChosenExample<T extends Pick<ProductionExample, 'key'>>(examples: readonly T[], chosen: string | null | undefined): T | null {
+  if (!chosen) return null;
+  return examples.find((e) => e.key === chosen) ?? null;
 }
 
 /** An ask for more sentences (`requestMoreSentences` / Lab `SentencePracticeStore.requestMore`). */

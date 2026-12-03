@@ -517,7 +517,8 @@ class StudyViewModel(
                 present(card, CardStartState(flipped = point.revealed, answer = restored.answer, elapsedMs = dev.jeromeswannack.chineselearning.lab.core.StudyResume.elapsedMs(point), roundOpen = point.roundOpen && !point.revealed, sentencesRight = point.sentencesRight, feedbackOpen = point.feedbackOpen && !point.revealed, gaveUp = point.gaveUp, roundLog = point.roundLog,
                     // A key saved before the card's sentence was a row (`clue:<note>`) is that row's id now.
                     listenShown = point.listenShown.map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, card.noteId) },
-                    spokenText = restored.spokenText, spokenReviewed = restored.spokenReviewed, practiceSaid = restored.practiceSaid, exampleKey = restored.exampleKey))
+                    spokenText = restored.spokenText, spokenReviewed = restored.spokenReviewed, practiceSaid = restored.practiceSaid, exampleKey = restored.exampleKey,
+                    productionShown = point.productionShown))
                 return
             }
         }
@@ -645,7 +646,7 @@ class StudyViewModel(
             spokenText = prev.spokenText, spokenReviewed = prev.spokenReviewed, practiceSaid = prev.practiceSaid,
             roundOpen = prev.roundOpen && !revealed, sentencesRight = prev.sentencesRight,
             feedbackOpen = prev.feedbackOpen && !revealed, gaveUp = prev.gaveUp, roundLog = prev.roundLog,
-            listenShown = prev.listenShown, exampleKey = prev.exampleKey,
+            listenShown = prev.listenShown, exampleKey = prev.exampleKey, productionShown = prev.productionShown,
         )
         progress = p
         progressPresentation = presentation
@@ -680,6 +681,19 @@ class StudyViewModel(
         if (v.presentation != presentation) return
         val prev = (if (progressPresentation == presentation) progress else null) ?: v.start
         val p = prev.copy(exampleKey = exampleKey)
+        if (p == prev) return
+        progress = p
+        progressPresentation = presentation
+        setViewStart(presentation, p)
+        saveResumePoint()
+    }
+
+    /** "Or say a sentence": the English examples as this showing froze them (core ProductionSentence.shownKeys; resume point). */
+    fun onCardProductionShown(presentation: Int, keys: List<String>) {
+        val v = currentView() ?: return
+        if (v.presentation != presentation) return
+        val prev = (if (progressPresentation == presentation) progress else null) ?: v.start
+        val p = prev.copy(productionShown = keys)
         if (p == prev) return
         progress = p
         progressPresentation = presentation
@@ -741,7 +755,7 @@ class StudyViewModel(
         val v = currentView() ?: return
         val p = (if (progressPresentation == v.presentation) progress else null) ?: v.start
         val end = leftAt ?: System.currentTimeMillis()
-        val point = dev.jeromeswannack.chineselearning.lab.core.StudyResume.Point(today(), scope, v.card.id, p.flipped, p.answer, (end - shownAt).coerceAtLeast(0), p.roundOpen && !p.flipped, p.sentencesRight, p.feedbackOpen && !p.flipped, p.gaveUp, p.roundLog, p.listenShown)
+        val point = dev.jeromeswannack.chineselearning.lab.core.StudyResume.Point(today(), scope, v.card.id, p.flipped, p.answer, (end - shownAt).coerceAtLeast(0), p.roundOpen && !p.flipped, p.sentencesRight, p.feedbackOpen && !p.flipped, p.gaveUp, p.roundLog, p.listenShown, productionShown = p.productionShown)
         // How the answer was given + what its answer side shows (a spoken answer's / a read card's take's "You said"),
         // so a process the system killed brings the card back the same — never a spoken answer as a typed one.
         val takeUi = _ui.value.extras.take
