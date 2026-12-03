@@ -342,9 +342,9 @@ these, as I'm not going to come back to them for a long time, so it's good to do
 ## 3g. 🎧 Real voices in the pass (Jerome, Dec 2026)
 
 Homework is usually made from a lesson, so its words were often said in it. The pass is the study card, so it gets
-the same Real voices treatment (docs/REAL_VOICES.md, docs/STUDY_SESSION.md "Real voices first"): the card's note id
+the same Real voices treatment (docs/REAL_VOICES.md, docs/STUDY_SESSION.md "Real voices under the sentences"): the card's note id
 goes with the search (a copy keeps its `source_call_id`, so that lesson's lines come first); a **listening** card's
-question leads with real rows (audio only, the lesson first, never his own voice); **every** card's answer side has
+question gets real rows under its TTS sentences (audio only, the lesson first, never his own voice); **every** card's answer side has
 "🎧 Heard in your audio", open by itself when a line of the card's own lesson is there. Opening a pass keeps its
 words' searches and listening clips on the device (`prefetchRealVoicesForNotes`, a small budget), and the background
 sync does it for active word-list homework too, so the pass has them offline once fetched.

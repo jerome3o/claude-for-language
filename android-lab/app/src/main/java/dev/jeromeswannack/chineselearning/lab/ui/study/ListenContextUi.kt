@@ -75,11 +75,12 @@ import kotlinx.coroutines.launch
  * never the Chinese or pinyin, they would give the answer away), "+ More sentences" (online),
  * then "▶ The word", which asks "Try the sentences first?" while no sentence has been heard.
  *
- * 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first"; web the same component): when the word is said
- * in his real audio — lessons first, never his own voice — up to three real rows lead the list, audio only
- * ("🎧 Real · lesson · 3 Oct"), and the TTS sentences under them shrink (core [ListenContext.ttsCount]). The rows
- * come from the phone's copy of the search (CardStage reads it before the pick); a search that arrives later leads
- * only an empty showing nothing was tapped on. Offline only clips on the phone. Never "heard" TTS sentences.
+ * 🎧 Real voices under the sentences (docs/STUDY_SESSION.md "Real voices under the sentences"; web the same
+ * component): when the word is said in his real audio — lessons first, never his own voice — up to three real rows,
+ * audio only ("🎧 Real · lesson · 3 Oct"), come UNDER the full set of TTS sentences — purely additive: they never
+ * cut the sentences and never auto-play. The rows come from the phone's copy of the search (CardStage reads it
+ * before the pick); a search that arrives later fills only an empty showing nothing was tapped on. Offline only
+ * clips on the phone. Never "heard" TTS sentences.
  */
 
 /**
@@ -134,8 +135,6 @@ class ListenState(val seed: String = ListenSeeds.next()) {
 
     /** 🎧 This showing's real rows (null until the phone's search was read; core RealVoices.listenRealRows). */
     var realRows by mutableStateOf<List<RealVoiceMatch>?>(null)
-    /** Which of [realRows] are on the phone (auto-play plays only those). */
-    var realCached by mutableStateOf<List<Boolean>>(emptyList())
     /** Real rows played on this showing (by match id). */
     val realPlayed = mutableStateMapOf<String, Boolean>()
     /** He tapped a row (auto-play doesn't count): a late search no longer changes the list. */
@@ -186,8 +185,8 @@ fun freezeListenPick(
     onPicked: (ListenContext.Pick) -> Unit = {},
 ) {
     if (listen.shownKeys != null) return
-    // Under real rows, fewer TTS sentences (never none): core ListenContext.ttsCount.
-    val pick = ListenContext.pick(listenRows(view), stats, listen.seed, view.note.hanzi, previous, ListenContext.ttsCount(listen.realRows?.size ?: 0))
+    // Always the full set of TTS sentences: the real rows go under them, never instead of them.
+    val pick = ListenContext.pick(listenRows(view), stats, listen.seed, view.note.hanzi, previous)
     listen.freshKeys = pick.rows.filter { (stats[dev.jeromeswannack.chineselearning.lab.core.SentenceHistory.key(it.key)]?.heard?.count ?: 0) == 0 }.map { it.key }.toSet()
     listen.shownKeys = pick.rows.map { it.key }
     onPicked(pick)
@@ -237,12 +236,12 @@ fun listenPlay(
 
 /**
  * ▶ a real row: its question clip (a short window of a long lesson stretch, core RealVoices.questionClipWindow) or
- * the word alone. Never a "heard" TTS sentence. [byTap] = his tap (auto-play passes false).
+ * the word alone — always his tap (auto-play never plays a real row). Never a "heard" TTS sentence.
  */
-fun listenPlayReal(app: LabApp?, listen: ListenState, m: RealVoiceMatch, what: String, scope: CoroutineScope, byTap: Boolean = true) {
+fun listenPlayReal(app: LabApp?, listen: ListenState, m: RealVoiceMatch, what: String, scope: CoroutineScope) {
     val player = listen.realPlayer ?: return
     if (app == null) return
-    if (byTap) listen.touched = true
+    listen.touched = true
     listen.prompt = false
     listen.realPlayed[m.id] = true
     val w = if (what == "word") RealVoices.wordWindow(m) else RealVoices.questionClipWindow(m)
@@ -284,23 +283,6 @@ fun ListenContextPanel(
                 letterSpacing = 0.6.sp,
             )
         }
-        // 🎧 Real voices first: audio only, labelled by where they come from — never the text or the title.
-        if (listen.shownKeys != null) {
-            for (m in realRows) {
-                RealListenRowView(
-                    label = RealVoices.questionRowLabel(m.kind, m.label),
-                    heard = listen.realPlayed[m.id] == true,
-                    playing = realPlaying == "${m.id}:sentence",
-                    wordPlaying = realPlaying == "${m.id}:word",
-                    onPlay = {
-                        actions.onTick()
-                        listenPlayReal(app, listen, m, "sentence", scope)
-                    },
-                    onWord = { listenPlayReal(app, listen, m, "word", scope) },
-                )
-            }
-            listen.realNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
-        }
         if (rows.isNotEmpty()) {
             rows.forEachIndexed { i, row ->
                 val state = states[i]
@@ -339,6 +321,23 @@ fun ListenContextPanel(
             }
         } else if (listen.shownKeys != null && realRows.isEmpty()) {
             Text(ListenContext.Copy.NO_SENTENCES, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        // 🎧 Real voices under the sentences: one tap plays the clip; audio only, labelled by where they come from — never the text or the title.
+        if (listen.shownKeys != null) {
+            for (m in realRows) {
+                RealListenRowView(
+                    label = RealVoices.questionRowLabel(m.kind, m.label),
+                    heard = listen.realPlayed[m.id] == true,
+                    playing = realPlaying == "${m.id}:sentence",
+                    wordPlaying = realPlaying == "${m.id}:word",
+                    onPlay = {
+                        actions.onTick()
+                        listenPlayReal(app, listen, m, "sentence", scope)
+                    },
+                    onWord = { listenPlayReal(app, listen, m, "word", scope) },
+                )
+            }
+            listen.realNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
         }
         if (ui.aiAvailable) {
             TextButton(
@@ -388,12 +387,10 @@ fun ListenContextPanel(
                 },
                 onSentence = {
                     listen.prompt = false
-                    if (realRows.isNotEmpty()) {
-                        listenPlayReal(app, listen, realRows[0], "sentence", scope)
-                    } else {
-                        val i = states.indexOfFirst(ListenContext::isPlayable)
-                        if (i >= 0) listenPlay(rows[i], states[i], listen, actions, scope, isCurrent)
-                    }
+                    // The first TTS sentence that can play; a real row only when none can.
+                    val i = states.indexOfFirst(ListenContext::isPlayable)
+                    if (i >= 0) listenPlay(rows[i], states[i], listen, actions, scope, isCurrent)
+                    else if (realRows.isNotEmpty()) listenPlayReal(app, listen, realRows[0], "sentence", scope)
                 },
             )
         }

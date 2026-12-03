@@ -23,6 +23,7 @@ import {
   realVoicesPrefetchNotes,
   sentenceClipWindow,
   sourceLine,
+  compactSourceLine,
   sourcePath,
   splitAtMatch,
   wordClipWindow,
@@ -143,8 +144,12 @@ const lines = Array.from({ length: 40 }, () => {
   const m = randomMatch();
   return { label: m.label, title: m.title, start: m.segment.start_ms, out: sourceLine(m) };
 });
+const compact = Array.from({ length: 60 }, () => {
+  const m = randomMatch();
+  return { match: m, out: compactSourceLine(m) };
+});
 const paths = [] as unknown[];
 for (const k of KINDS) for (const app of ['web', 'lab'] as const) for (const at of [0, 1234.6, -3]) for (const id of ['pe_1', 'a b/c']) paths.push({ kind: k, id, at, app, out: sourcePath(k, id, at, app) });
 const splits = [['我们去银行', 3, 5], ['我们去银行', 0, 0], ['我们去银行', 4, 9], ['a𠀀b', 1, 2], ['', 0, 1], ['你好', -1, 1]].map(([t, s, e]) => ({ t, s, e, out: splitAtMatch(t as string, s as number, e as number) }));
 
-writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, prefetch, windows, context, queries, times, labels, badges, lines, paths, splits }));
+writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, prefetch, windows, context, queries, times, labels, badges, lines, compact, paths, splits }));

@@ -21,8 +21,6 @@ import {
   listenTopUpPlan,
   listenShownProps,
   listenShownPropsWithReal,
-  listenTtsCount,
-  listenAutoplayReal,
   listenContextProps,
   listenShownRows,
   listenTopUpWant,
@@ -211,9 +209,7 @@ const shuffles = Array.from({ length: 40 }, (_, k) => {
   return { items, seed, out: seededShuffle(items, seed) };
 });
 
-// 🎧 Real voices first: TTS sentences under n real rows, auto-play of a real row on the device, the event props.
-const realFirst = Array.from({ length: 7 }, (_, n) => ({ n: n - 1, tts: listenTtsCount(n - 1) }));
-const realAutoplay = [[], [false], [true], [false, true, false], [false, false]].flatMap((cached) => [true, false].map((on) => ({ on, cached, out: listenAutoplayReal(on, cached) })));
+// 🎧 Real voices under the sentences: the event props.
 const contextProps = [0, 1, 3].map((realPlayed) => ({ realPlayed, out: listenContextProps({ sentencesPlayed: 2, wordFirstPromptShown: true, playedWordAnyway: false, realPlayed }) }));
 
-writeFileSync(join(OUT, 'listen-context.json'), JSON.stringify({ cases, picks, simple, levels, plans, hashes, shuffles, realFirst, realAutoplay, contextProps }));
+writeFileSync(join(OUT, 'listen-context.json'), JSON.stringify({ cases, picks, simple, levels, plans, hashes, shuffles, contextProps }));

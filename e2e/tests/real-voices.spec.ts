@@ -9,9 +9,9 @@ test.use({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2 });
  * 🎧 Real voices (docs/REAL_VOICES.md): `POST /api/test/real-voices` seeds a ready podcast episode
  * made of generated silence and made-up lines (one token per character) + a Watch video with the
  * same lines, both indexed at once. The explorer's Word view shows "Heard in your audio" with a
- * playable clip, the Add page finds a phrase, and a listening card's question side has audio-only
- * real rows ON TOP of its TTS sentences (never his own voice), in the study session and the homework
- * pass; every card type's answer side has the section. Synthetic audio only.
+ * playable clip, the Add page finds a phrase, and a listening card's question side has its full four
+ * TTS sentences, then audio-only real rows UNDER them (never his own voice), in the study session and
+ * the homework pass; every card type's answer side has the section. Synthetic audio only.
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -90,6 +90,9 @@ test('explorer Word view + Add page: heard in your audio, ▶ plays a clip, more
   await section.getByTestId('real-voice-play-word').first().click();
   await clip;
   const podcastRow = section.locator('[data-testid="real-voice-row"][data-kind="podcast"]').first();
+  // ＋ More context and Open in source live in the row's ⋯ menu (a compact row, like the example sentences).
+  await podcastRow.getByTestId('real-voice-menu').click();
+  await expect(podcastRow.getByTestId('real-voice-open')).toBeVisible();
   await podcastRow.getByTestId('real-voice-more-context').click();
   await expect(podcastRow.getByTestId('real-voice-context').first()).toBeVisible();
   await expect(section.locator('[data-testid="real-voice-row"][data-kind="video"]').getByTestId('real-voice-watch').first()).toBeVisible();
@@ -107,7 +110,9 @@ test('explorer Word view + Add page: heard in your audio, ▶ plays a clip, more
   await shot(page, '03-add-page');
 
   // Open › → the web's source page for a podcast.
-  await addSection.locator('[data-testid="real-voice-row"][data-kind="podcast"]').first().getByTestId('real-voice-open').click();
+  const addRow = addSection.locator('[data-testid="real-voice-row"][data-kind="podcast"]').first();
+  await addRow.getByTestId('real-voice-menu').click();
+  await addRow.getByTestId('real-voice-open').click();
   await expect(page.getByTestId('real-voices-source-page')).toBeVisible();
   await expect(page.getByTestId('real-voices-source-seg').first()).toBeVisible();
   await shot(page, '04-source-page');
@@ -128,28 +133,51 @@ async function untilListeningCard(page: Page) {
   await expect(listen).toBeVisible();
 }
 
-/** The real rows sit ABOVE the TTS sentences ("Listen in context"). */
-async function expectRealOnTop(page: Page) {
-  const real = page.getByTestId('listen-real-row').first();
-  const tts = page.getByTestId('listen-row').first();
-  await expect(real).toBeVisible({ timeout: 30_000 });
-  await expect(tts).toBeVisible();
-  const [r, t] = [await real.boundingBox(), await tts.boundingBox()];
-  expect(r!.y).toBeLessThan(t!.y);
+/**
+ * The note's sentence set as the server would hand it out (the local worker writes no sets without a model):
+ * with the card's own sentence that is five, more than the four a showing offers.
+ */
+async function stubSentences(page: Page, noteId: string) {
+  const SET = [
+    { hanzi: '银行在哪儿？', pinyin: 'Yínháng zài nǎr?', translation: 'Where is the bank?' },
+    { hanzi: '银行几点开门？', pinyin: 'Yínháng jǐ diǎn kāimén?', translation: 'What time does the bank open?' },
+    { hanzi: '我在银行工作。', pinyin: 'Wǒ zài yínháng gōngzuò.', translation: 'I work at a bank.' },
+    { hanzi: '这家银行很大。', pinyin: 'Zhè jiā yínháng hěn dà.', translation: 'This bank is very big.' },
+  ];
+  await page.route(`**/api/notes/${noteId}/sentences`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const now = new Date().toISOString();
+    const sentences = SET.map((x, i) => ({
+      id: `rv-s${i}`, note_id: noteId, position: i, ...x, audio_url: null, focus: 'core', focus_note: null,
+      explanation: null, created_at: now, updated_at: now,
+    }));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sentences }) });
+  });
 }
 
-test('a listening card: real rows on top of the sentences, audio only', async ({ page, request }) => {
+/** "Listen in context": the full four TTS sentences first, then the real rows UNDER them. */
+async function expectRealUnderSentences(page: Page) {
+  const real = page.getByTestId('listen-real-row').first();
+  const tts = page.getByTestId('listen-row');
+  await expect(real).toBeVisible({ timeout: 30_000 });
+  await expect(tts).toHaveCount(4);
+  const [r, t] = [await real.boundingBox(), await tts.last().boundingBox()];
+  expect(r!.y).toBeGreaterThanOrEqual(t!.y + t!.height);
+}
+
+test('a listening card: real rows under the four sentences, audio only', async ({ page, request }) => {
   test.setTimeout(150_000);
   const a = await seed(request, 'card');
   const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token: a.token, data: { name: 'Errands' } });
-  await api(request, `/api/decks/${deck.id}/notes`, {
+  const note = await api<{ id: string }>(request, `/api/decks/${deck.id}/notes`, {
     method: 'POST', token: a.token, data: { hanzi: '银行', pinyin: 'yínháng', english: 'bank', sentence_clue: '我去银行取钱。', sentence_clue_translation: 'I am going to the bank to take out money.' },
   });
+  await stubSentences(page, note.id);
   await page.goto(`/decks?session_token=${a.token}`);
   await expect(page.getByText('Errands')).toBeVisible({ timeout: 30000 });
   await page.goto(`/study?deck=${deck.id}&autostart=true`);
   await untilListeningCard(page);
-  await expectRealOnTop(page);
+  await expectRealUnderSentences(page);
   const rows = page.getByTestId('listen-real-row');
   await expect(rows.first()).toContainText('🎧 Real · podcast');
   // Never the text or the source's title on the question side.
@@ -220,14 +248,24 @@ test('a card made in a recorded lesson hears that lesson first; nobody else hear
   await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
   const section = page.getByTestId('real-voices-section').first();
   await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
-  await expect(section.getByTestId('real-voice-lesson-badge').first()).toHaveText('🎓 Minghui in your lesson · 3 Oct');
+  await expect(section.getByTestId('real-voice-lesson-badge').first()).toContainText('🎓 lesson · 3 Oct');
   await expect(section.getByTestId('real-voice-row').first().locator('.rv-en')).not.toBeEmpty();
   await expect(section.getByTestId('real-voices-own-toggle')).toHaveCount(0);
+  // Compact rows: about two lines each, like the example sentences — not a big card per match.
+  const firstRow = section.getByTestId('real-voice-row').first();
+  expect((await firstRow.boundingBox())!.height).toBeLessThan(110);
   await section.scrollIntoViewIfNeeded();
   await shot(page, '07-lesson-answer');
+  // ⋯ holds the secondary actions.
+  await firstRow.getByTestId('real-voice-menu').click();
+  await expect(firstRow.getByTestId('real-voice-open')).toBeVisible();
+  await expect(firstRow.getByTestId('real-voice-more-context')).toBeVisible();
+  await shot(page, '07b-lesson-answer-menu');
+  await page.keyboard.press('Escape');
+  await expect(firstRow.getByTestId('real-voice-open')).toBeHidden();
 });
 
-test('the homework pass: a listening card leads with the lesson, a reading card\'s answer has the section', async ({ page, request }) => {
+test('the homework pass: a listening card has the lesson under its sentences, a reading card\'s answer has the section', async ({ page, request }) => {
   test.setTimeout(180_000);
   await page.addInitScript(() => localStorage.setItem('pass-hard-mode-v1', 'off'));
   const a = await seed(request, 'pass');
@@ -271,16 +309,17 @@ test('the homework pass: a listening card leads with the lesson, a reading card\
     if (!(res.headers()['content-type'] ?? '').includes('application/json')) return route.fulfill({ response: res });
     return route.fulfill({ response: res, json: listeningOnly(await res.json()) });
   });
+  await stubSentences(page, yinhang);
   await page.goto(`/?session_token=${a.token}`);
   await expect(page.getByTestId('homework-home-card')).toBeVisible({ timeout: 60_000 });
   await page.goto(`/homework/${mine.assignments[0].id}`);
   await expect(page.getByTestId('hw-pass-card')).toBeVisible({ timeout: 30_000 });
 
-  // Whichever word comes first: 银行 is a listening card with the lesson on top; 电影 a reading card.
+  // Whichever word comes first: 银行 is a listening card with the lesson under its sentences; 电影 a reading card.
   for (let step = 0; step < 2; step++) {
     const listening = await page.getByTestId('listen-context').isVisible().catch(() => false);
     if (listening) {
-      await expectRealOnTop(page);
+      await expectRealUnderSentences(page);
       await expect(page.getByTestId('listen-real-row').first()).toContainText('🎧 Real · lesson · 3 Oct');
       await expect(page.getByTestId('listen-real-rows')).not.toContainText('银行');
       await expect(page.locator(`[data-testid="listen-real-row"][data-src="call:${lesson.student_piece_id}"]`)).toHaveCount(0);
@@ -288,7 +327,7 @@ test('the homework pass: a listening card leads with the lesson, a reading card\
       await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
       const section = page.getByTestId('real-voices-section').first();
       await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
-      await expect(section.getByTestId('real-voice-lesson-badge').first()).toContainText('in your lesson');
+      await expect(section.getByTestId('real-voice-lesson-badge').first()).toContainText('🎓 lesson');
     } else {
       await expect(page.locator('.hanzi-large')).toHaveText('电影', { timeout: 15_000 });
       // The question side of a reading card never has real rows (the text would spoil it).

@@ -206,14 +206,7 @@ class ListenContextParityTest {
     }
 
     @Test
-    fun realVoicesFirstMatchesTypeScript() {
-        for (x in fixture["realFirst"]!!.jsonArray.map { it.jsonObject }) {
-            assertEquals(x["tts"]!!.jsonPrimitive.int, ListenContext.ttsCount(x["n"]!!.jsonPrimitive.int))
-        }
-        for (x in fixture["realAutoplay"]!!.jsonArray.map { it.jsonObject }) {
-            val cached = x["cached"]!!.jsonArray.map { it.jsonPrimitive.boolean }
-            assertEquals(x["out"]!!.jsonPrimitive.int, ListenContext.autoplayReal(x["on"]!!.jsonPrimitive.boolean, cached))
-        }
+    fun realVoicesPropsMatchTypeScript() {
         for (x in fixture["contextProps"]!!.jsonArray.map { it.jsonObject }) {
             val out = x["out"]!!.jsonObject
             val got = ListenContext.props(2, true, false, x["realPlayed"]!!.jsonPrimitive.int)

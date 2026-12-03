@@ -16,7 +16,7 @@ on `/api/auth/me`, cached on the device — web localStorage `realVoices`, Lab `
 |---|---|---|
 | The explorer's Word view: **🎧 Heard in your audio (N)** after "In context" | `components/explorer/WordView.tsx` → `components/realVoices/RealVoices.tsx` `RealVoicesSection` | `ui/explorer/ExplorerViews.kt` (`WordViewActions.realVoices`, `ExplorerEnv.realVoices`) → `ui/realvoices/RealVoicesUi.kt` |
 | The ＋ Add page: Chinese typed / said → the same section under the box ("Not in your podcasts or videos yet" when none) | `pages/AddPage.tsx` | `ui/add/AddScreen.kt` (`AddUi.realQuery`, `AddActions.realVoices`) |
-| A listening card's QUESTION side (audio → 汉字, "Listen in context"), study session AND homework pass: up to three real rows **on top** of the TTS sentences, **🎧 Real · lesson · 3 Oct** / **🎧 Real · podcast** with ▶ (the question clip) and Word — audio only, never the text or the title, never his own voice (docs/STUDY_SESSION.md "Real voices first") | `components/study/ListenContext.tsx` (real rows inside the list) | `ui/study/ListenContextUi.kt` (`RealListenRowView`) + `CardStage.kt` (loads them) |
+| A listening card's QUESTION side (audio → 汉字, "Listen in context"), study session AND homework pass: up to three real rows **under** the full set of TTS sentences (purely additive: they never cut the sentences and never auto-play), **🎧 Real · lesson · 3 Oct** / **🎧 Real · podcast** with ▶ (one tap plays the question clip) and Word — audio only, never the text or the title, never his own voice (docs/STUDY_SESSION.md "Real voices under the sentences") | `components/study/ListenContext.tsx` (real rows under the sentence rows) | `ui/study/ListenContextUi.kt` (`RealListenRowView`) + `CardStage.kt` (loads them) |
 | EVERY card's ANSWER side (reading, meaning, listening; study session and homework pass): the section with the text, English and source now the answer is out — after a listening question that played real rows, those first, open, above the sentences; otherwise under them, **open by itself when a line of the card's own lesson is there** (`answerSectionOpen`), else collapsed with its count. Reading / meaning cards' QUESTION sides never get real rows (the text would spoil, the audio would give the meaning card's answer away) | `pages/StudyPage.tsx` | `ui/study/CardStage.kt` (`CardBack`) |
 | Settings toggle | `components/settings/RealVoicesSetting.tsx` | `ui/realvoices/RealVoicesSettings.kt` |
 
@@ -26,15 +26,24 @@ his kept conversation. Never on a question side; in a list his lines come after 
 (`orderRealVoiceMatches`: the others fill the list, then his own — at least two of his in a list of six or more), shown
 collapsed behind **Your own voice (N)** (`splitOwnVoice`). Kept: they are occasionally useful.
 
-Each row: the segment's Chinese with the match marked, its English, then **▶ <the word>** (a tight clip of the
-word alone; "≈" when its time is interpolated), **▶ Sentence** (the segment), **＋ More context** (one segment
-more on each side, up to six a side; the row shows them and ▶ becomes "With context", playing the whole run),
-the source line ("Podcast · Episode · 12:34 · speaker 2") and **Open ›**:
+Each row is **compact, like the example-sentence rows** (Jerome, Dec 2026: *"These blocks are huge. Could we make
+them like one line, basically? … hide extra stuff in a dot menu"*) — hairlines between rows, never a box, about two
+lines tall; one row component per app (web `RealVoiceRow` in `components/realVoices/RealVoices.tsx`, Lab
+`RealVoiceRow` in `ui/realvoices/RealVoicesUi.kt`):
+- **▶** (the round play button, left) plays the segment — the default, one tap; once context is open it plays the
+  whole run;
+- the segment's Chinese with the match marked (two lines at most), and under it ONE small muted line: its English,
+  then the source (`compactSourceLine`, shared/real-voices, parity-tested: "lesson · 2 Dec · 明慧",
+  "podcast · Slow Chinese · Episode 3"; a moment of the card's own lesson is marked "🎓 lesson · 2 Dec · 明慧");
+- **Word** (a small chip, right) plays the word alone (a tight clip; "≈" when its time is interpolated);
+- **⋯** holds the secondary actions: **＋ More context** (one segment more on each side, up to six a side, shown
+  inline above / below the line), **Open in source · 12:34 ›**, and the full source line ("Show · Episode · 12:34 ·
+  speaker 2"). **Open in source** goes to:
 - a podcast episode → the Lab app's episode player at that segment (`/podcasts/episodes/:id?at=ms`); the web has
   no podcast player, so its **source page** `/real-voices/source?src=&at=` lists the 40 segments around that
   moment with ▶ per sentence and ▶ Play on (sentence after sentence);
-- a Watch video → `/watch/:id?at=ms` (both apps start the player there, 250 ms early). A video row has
-  **▶ Watch the line** instead of the clip buttons: YouTube media is only ever played in YouTube's own embedded
+- a Watch video → `/watch/:id?at=ms` (both apps start the player there, 250 ms early). A video row's ▶
+  is **Watch the line** (it opens the video there) and it has no Word chip: YouTube media is only ever played in YouTube's own embedded
   player (docs/WATCH.md), so it is never cut, downloaded or played hidden — videos never appear on the question side.
 
 Playback follows the playback bus: a real clip stops whatever else plays, and never starts while the microphone
@@ -237,7 +246,7 @@ translates — every older piece by itself (25 sources a run) without touching p
   (`lessonGroupsForNote` — calls within the lesson gap are one lesson) is read first by its own query, so a
   common word's newer sources never crowd it out, and those matches carry `preferred` (+ `own_voice` for the
   learner's own track). `orderRealVoiceMatches` puts preferred first — the other person's voice before the
-  learner's own — and the row shows **🎓 Minghui in your lesson · 3 Oct** (`lessonBadge`). Any other lesson
+  learner's own — and the row's source line is marked **🎓 lesson · 3 Oct · Minghui** (`lessonBadge` is its tooltip). Any other lesson
   matches like every source. On the question side a lesson row says **🎧 Real · lesson · 3 Oct** (the date gives
   nothing away; never the text). The device caches a card's search under `q#noteId`.
 
