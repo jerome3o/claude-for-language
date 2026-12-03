@@ -68,6 +68,11 @@ export interface StudyResumePoint {
   spoken_reviewed?: boolean;
   /** "Or say a sentence": the English example picked on the question (its row key). */
   example_key?: string;
+  /**
+   * "Or say a sentence": the English examples as this showing offered them, in order (shared/study/productionSentence.ts
+   * `productionShownKeys`): the question comes back with the same list, never re-picked.
+   */
+  production_shown?: string[];
   /** "🎤 Say it" practice on the answer side: the last transcript ("You said" only, never the answer). */
   practice_said?: string;
   /** A read card's take: its transcript (the "You said" box is worked out from it again, with the card). */

@@ -10,7 +10,7 @@ import { checkSpokenAnswer, type AnswerVerdict } from '../../../shared/cards/ans
 import {
   PRODUCTION_EXAMPLE_LABEL, PRODUCTION_EXAMPLES_MAX, PRODUCTION_EXAMPLES_TARGET, PRODUCTION_EXAMPLE_MAX_CHARS, PRODUCTION_TOPUP_REASON, productionTopUpWant, PRODUCTION_SENTENCE_CHOSEN, PRODUCTION_SENTENCE_PROMPT,
   isProductionSentenceAttempt, productionExamples, productionSentenceApplies, productionSentenceFixTask, productionSentenceOutcome,
-  productionSentenceRequest, type ProductionSentenceRow,
+  productionSentenceRequest, productionShownKeys, productionShownExamples, productionPickKey, productionChosenExample, type ProductionSentenceRow,
 } from '../../../shared/study/productionSentence';
 
 const OUT = process.argv[2];
@@ -43,6 +43,32 @@ for (const cardType of ['meaning_to_hanzi', 'hanzi_to_meaning', 'audio_to_hanzi'
     examples.push({ cardType, ...w, rows, hiddenKeys, out: productionExamples({ cardType, word: w.word, alternatives: w.alternatives, rows, hiddenKeys }) });
   }
 }
+
+// The list holds still for a showing: which keys freeze, and what a frozen list shows over changed rows.
+const SHOWN: Array<string[] | null> = [
+  null, [], ['s1'], ['n-card', 's1', 's2'], ['s2', 's1', 'n-card'], ['s4', 'gone', 's1', 's4'], ['s12', 's3', 's6', 's7', 's9', 's13'],
+  ['s1', 's2', 's4', 's5', 's8', 's10', 's11'],
+];
+const shownKeys = [] as unknown[];
+const shownExamples = [] as unknown[];
+for (const w of WORDS.slice(0, 3)) for (const hiddenKeys of HIDDEN) {
+  for (const rows of [ROWS, ROWS.slice(3), [...ROWS].reverse(), []]) {
+    const offered = productionExamples({ cardType: 'meaning_to_hanzi', word: w.word, alternatives: w.alternatives, rows, hiddenKeys });
+    for (const shown of SHOWN) for (const ready of [true, false]) {
+      shownKeys.push({ shown, offered, ready, keys: productionShownKeys({ shown, offered, ready }) });
+    }
+  }
+}
+for (const cardType of ['meaning_to_hanzi', 'hanzi_to_meaning']) for (const w of WORDS) for (const hiddenKeys of HIDDEN) {
+  for (const rows of [ROWS, [...ROWS].reverse(), ROWS.slice(3), []]) for (const shown of SHOWN) {
+    shownExamples.push({ cardType, ...w, rows, hiddenKeys, shown, out: productionShownExamples({ cardType, word: w.word, alternatives: w.alternatives, rows, hiddenKeys }, shown) });
+  }
+}
+const picks = [null, '', 's1', 's2'].flatMap((chosen) => ['s1', 's2'].map((tapped) => ({ chosen, tapped, next: productionPickKey(chosen, tapped) })));
+const chosenOf = [null, '', 's1', 'n-card', 'gone'].map((chosen) => {
+  const examples = productionExamples({ cardType: 'meaning_to_hanzi', word: '银行', rows: ROWS });
+  return { examples, chosen, out: productionChosenExample(examples, chosen) };
+});
 
 // "Enough to choose from": the same inputs, plus rows still waiting for their English, each count of rows.
 const topUps = [] as unknown[];
@@ -87,5 +113,5 @@ const applies = ['meaning_to_hanzi', 'hanzi_to_meaning'].flatMap((cardType) => [
 
 writeFileSync(join(OUT, 'production-sentence.json'), JSON.stringify({
   labels: { prompt: PRODUCTION_SENTENCE_PROMPT, chosen: PRODUCTION_SENTENCE_CHOSEN, example: PRODUCTION_EXAMPLE_LABEL, max: PRODUCTION_EXAMPLES_MAX, maxChars: PRODUCTION_EXAMPLE_MAX_CHARS, target: PRODUCTION_EXAMPLES_TARGET, reason: PRODUCTION_TOPUP_REASON },
-  examples, topUps, attempts, requests, applies,
+  examples, topUps, attempts, requests, applies, shownKeys, shownExamples, picks, chosenOf,
 }));

@@ -14,7 +14,8 @@
  * next showing has more to choose from.
  *
  * A tap picks one (highlighted; "Say this in Chinese:"), and the 🎤 then records his Chinese for it; a second tap
- * clears it. Not picking = as before (the word, or a sentence of his own).
+ * clears it. Not picking = as before (the word, or a sentence of his own). The list holds still for the showing
+ * (`useProductionExamples`, `productionShownKeys`): nothing new is ever inserted while it is up.
  *
  * Answer side — a spoken answer that used the word in a sentence (`isProductionSentenceAttempt`) counts as right
  * ("✓ Used in a sentence" on the You said row, YouSaidRow `sentence`), and under it: the example he translated
@@ -22,9 +23,10 @@
  * reason on tap, ✓ Natural + 💬 Coach, or the flags + ✨ Say it better + Open in Coach). Practice only: no review
  * event, the rating is never blocked; offline → the word match only.
  */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  PRODUCTION_EXAMPLE_LABEL, PRODUCTION_SENTENCE_CHOSEN, PRODUCTION_SENTENCE_PROMPT, productionExamples, productionSentenceApplies,
+  PRODUCTION_EXAMPLE_LABEL, PRODUCTION_SENTENCE_CHOSEN, PRODUCTION_SENTENCE_PROMPT, productionChosenExample, productionExamples, productionPickKey,
+  productionSentenceApplies, productionShownExamples, productionShownKeys,
   productionSentenceFixTask, productionSentenceRequest, productionTopUpWant, type ProductionExample, type ProductionSentenceRow,
 } from '@shared/study/productionSentence';
 import { isCardSentenceKey } from '@shared/study/cardSentence';
@@ -43,12 +45,19 @@ import './ProductionSentences.css';
 /** An offered example and its clip (▶ on the answer side). */
 export type ProductionExampleWithAudio = ProductionExample & { audio_url: string | null };
 
-/** The examples this card offers (device data: the note's sentence rows + their cached English; [] while loading). */
+/**
+ * The examples this card offers (device data: the note's sentence rows + their cached English; [] while loading),
+ * frozen for the showing (`productionShownKeys`): once the rows and his history are read, the list and its order stay
+ * until the card leaves — a sentence whose English is fetched meanwhile, or one a top-up / sync brings, waits for the
+ * next showing instead of pushing the rows down under his finger. `restoredShown` = the list a resumed card showed
+ * (`production_shown`). Returns the examples and the frozen keys (for the resume point; null = not frozen yet).
+ */
 export function useProductionExamples(
   note: Note,
   cardType: string,
   stats: ReadonlyMap<string, SentenceStats> | null,
-): ProductionExampleWithAudio[] {
+  restoredShown: readonly string[] | null = null,
+): { examples: ProductionExampleWithAudio[]; shown: string[] | null } {
   const applies = productionSentenceApplies(cardType, note.hanzi);
   // The card's own sentence may lack its English (MCP-added / older notes): fetched once when online, cached on the row.
   const rows = useRoundSentences(note, applies, { fetchMissingEnglish: true });
@@ -69,11 +78,25 @@ export function useProductionExamples(
   useEffect(() => {
     if (topUpCount > 0) requestMoreSentences(note.id, { reason: 'production', count: topUpCount });
   }, [note.id, topUpCount]);
-  return useMemo(() => {
-    if (!args || !rows) return [];
+  // The showing's list: frozen the first time it can offer something once the rows AND the history are read.
+  const [frozen, setFrozen] = useState<string[] | null>(() => (restoredShown?.length ? [...restoredShown] : null));
+  const offered = useMemo(() => (args ? productionExamples(args) : []), [args]);
+  const shownKeys = productionShownKeys({ shown: frozen, offered, ready: !!args && !!stats });
+  const shownSig = shownKeys?.join('\n') ?? '';
+  useEffect(() => {
+    if (!frozen && shownSig) setFrozen(shownSig.split('\n'));
+  }, [frozen, shownSig]);
+  // Nothing shows until it is frozen (the history is a local read: a moment), so a late history never reshuffles a
+  // list already on screen. The rows re-read (a note field synced): the frozen list stays meanwhile, never blinks out.
+  const last = useRef<ProductionExampleWithAudio[]>([]);
+  const examples = useMemo(() => {
+    if (!shownSig) return [];
+    if (!args || !rows) return last.current;
     const audio = new Map(rows.map((r) => [r.key, r.audio_url]));
-    return productionExamples(args).map((e) => ({ ...e, audio_url: audio.get(e.key) ?? null }));
-  }, [args, rows]);
+    return productionShownExamples(args, shownSig.split('\n')).map((e) => ({ ...e, audio_url: audio.get(e.key) ?? null }));
+  }, [args, rows, shownSig]);
+  last.current = examples;
+  return useMemo(() => ({ examples, shown: shownSig ? shownSig.split('\n') : null }), [examples, shownSig]);
 }
 
 /** The question side's list: tap to pick (and tap again to clear). */
@@ -84,9 +107,9 @@ export function ProductionSentencePicker({ examples, chosenKey, onPick, where }:
   where?: string;
 }) {
   if (examples.length === 0) return null;
-  const chosen = examples.find((e) => e.key === chosenKey) ?? null;
+  const chosen = productionChosenExample(examples, chosenKey);
   return (
-    <div className="production-sentences" data-testid="production-sentences" data-chosen={chosen ? chosen.key : ''}>
+    <div className="production-sentences" data-testid="production-sentences" data-chosen={chosen ? chosen.key : ''} data-keys={examples.map((e) => e.key).join(' ')}>
       <div className="production-sentences-label" id="production-sentences-label">{chosen ? PRODUCTION_SENTENCE_CHOSEN : PRODUCTION_SENTENCE_PROMPT}</div>
       <div className="production-sentences-list" role="group" aria-labelledby="production-sentences-label">
         {examples.map((e, i) => {
@@ -98,9 +121,11 @@ export function ProductionSentencePicker({ examples, chosenKey, onPick, where }:
               className={`production-sentence${on ? ' production-sentence--on' : ''}`}
               aria-pressed={on}
               data-testid={`production-sentence-${i}`}
+              data-key={e.key}
               onClick={(ev) => {
                 ev.stopPropagation();
-                const next = on ? null : e.key;
+                // The row's own key (never its position): this row is the one picked.
+                const next = productionPickKey(chosenKey, e.key);
                 track('study.production_sentence_pick', { action: next ? 'select' : 'clear', index: i, source: e.fromCard ? 'card' : 'set', offered: examples.length, ...(where ? { where } : {}) });
                 onPick(next);
               }}

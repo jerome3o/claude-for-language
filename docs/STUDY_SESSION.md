@@ -151,7 +151,7 @@ needs to end anything and there is no "End session?" confirm or recap:
   in a sentence", then after a reload the same card showed "✗ 8 extra characters · YOUR ANSWER …" — the typed
   diff, because only the text had survived, not that it was SPOKEN). The point is **v2**
   (`RESUME_POINT_VERSION`): `resumeAnswerFields` writes `answer_mode` (`typed` | `spoken` | `take`), a typing card's
-  `spoken_text` (+ `spoken_reviewed`, `example_key` = "Or say a sentence"'s pick, `practice_said`), and a read card's
+  `spoken_text` (+ `spoken_reviewed`, `example_key` = "Or say a sentence"'s pick + `production_shown` = its list as shown, `practice_said`), and a read card's
   `take_transcript`; `restoredAnswer(point, cardType)` reads them back. So after a reload (web: a discarded tab;
   Lab: a process death) the card shows the same components — the spoken answer's "You said" row, ✓ Used in a
   sentence and 🎤 Say it again; a read card's "You said" box recomputed from its transcript
@@ -3870,6 +3870,20 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     five fit a folded Pixel Fold above the Type / Show answer / Say it row; when they don't (a picture, long lines), the
     card scrolls under its footer. Device data only (the note's sentence rows in IndexedDB / Room). It was ≤ 2 until Nov
     2026 (Jerome: "I love this view … about four, maybe more, example sentences to choose from").
+  - **The list holds still for a showing** (Dec 2026; Jerome, Lab app: "Sometimes when I click the first one to select
+    it, another one pops up on top of it"; later he saw it with no tap at all). Cause: the pick re-ran whenever a row arrived mid-showing — the card's own
+    sentence once its English was fetched (it goes FIRST), the card sentence written by the background fill, the set /
+    a production top-up synced in, his history read a moment after the rows — pushing the list down under his finger,
+    so the row he pressed was selected one place lower. Now, like "Listen in context", the pick is **frozen**
+    (`productionShownKeys` / `productionShownExamples`, Lab `ProductionSentence.shownKeys` / `shownExamples`,
+    parity-tested) the first time it can offer something once the rows AND his history are read (Lab: and the card
+    sentence's cached English looked up — a slow online fetch doesn't wait). Nothing shows before that (local reads: a
+    moment), so a late history never reshuffles a list already on screen. Then the examples and their order stay until the
+    card leaves; a sentence that arrives meanwhile waits for the next showing, never inserted (a row hidden meanwhile
+    stays; the rows re-read on the web keep the list on screen). The pick is the tapped row's KEY
+    (`productionPickKey`; Lab rows are keyed nodes), never an index. The resume point carries the list
+    (`production_shown`, beside `example_key`), so a reload / process death shows the same list with the same pick.
+    Tests: `productionSentence.test.ts`, web `ProductionSentences.test.tsx`, Lab `ProductionExamplesStableUiTest`.
   - **Enough to choose from** (`productionTopUpWant`, Lab `ProductionSentence.topUpWant`, parity-tested): a word that
     would offer fewer than **4** (`PRODUCTION_EXAMPLES_TARGET`) asks the sentence top-up for more — `POST
     /api/sentences/top-up { note_ids, reason: 'production', counts }`, 3–8 sentences (enough for five with a little to

@@ -175,7 +175,7 @@ import { sentenceGate, sentenceGateLabel, SENTENCE_GATE_CARD_TYPES } from '@shar
 import { listenRoundSentenceCount, roundRowMarks, roundSentenceCount, sentenceRoundOpens, type RoundLogEntry } from '@shared/study/sentenceRound';
 import { SentenceRound, useRoundSentences } from '../components/study/SentenceRound';
 import { ProductionSentencePicker, ProductionSentenceResult, useProductionExamples } from '../components/study/ProductionSentences';
-import { isProductionSentenceAttempt, productionSentenceApplies, productionSentenceOutcome } from '@shared/study/productionSentence';
+import { isProductionSentenceAttempt, productionChosenExample, productionSentenceApplies, productionSentenceOutcome } from '@shared/study/productionSentence';
 import { useSentenceStats } from '../services/sentencePractice';
 import { useFeedback } from '../components/feedback/FeedbackProvider';
 import { RightMoment } from '../components/study/RightMoment';
@@ -651,9 +651,10 @@ export function StudyCard({
   const roundSentenceRowsAll = useRoundSentences(card.note, roundCardType, { fetchMissingEnglish: card.card_type === 'audio_to_hanzi' });
   // His practice history of these sentences: hidden ones never come (docs/STUDY_SESSION.md "Sentence practice history").
   const roundStats = useSentenceStats(card.note.id);
-  // "Or say a sentence" (meaning → hanzi of a word; shared/study/productionSentence.ts): ≤ 2 of the note's example
+  // "Or say a sentence" (meaning → hanzi of a word; shared/study/productionSentence.ts): ≤ 5 of the note's example
   // sentences in English under the meaning; a picked one is what the 🎤 records his Chinese for.
-  const productionExampleList = useProductionExamples(card.note, card.card_type, roundStats);
+  // The list holds still for the showing (frozen keys; a resumed card shows the same list: `production_shown`).
+  const { examples: productionExampleList, shown: productionShown } = useProductionExamples(card.note, card.card_type, roundStats, restored.point?.production_shown ?? null);
   // A sentence said on a read / English → 汉字 card that IS one of the note's examples (the card's own or a set row)
   // gets no instant read: the green "You said" box alone (docs/INSTANT_FEEDBACK.md "Quiet when clear").
   const exampleMatchCard = card.card_type === 'hanzi_to_meaning' || card.card_type === 'meaning_to_hanzi';
@@ -665,7 +666,7 @@ export function StudyCard({
     [exampleMatchCard, exampleMatchRows, card.note.sentence_clue],
   );
   const [chosenExampleKey, setChosenExampleKey] = useState<string | null>(() => restored.spoken?.example ?? null);
-  const chosenExample = productionExampleList.find((e) => e.key === chosenExampleKey) ?? null;
+  const chosenExample = productionChosenExample(productionExampleList, chosenExampleKey);
   // (null until both the sentences and the history are read)
   const roundSentenceRows = roundCardType ? (roundStats ? roundSentenceRowsAll : null) : roundSentenceRowsAll;
   // The listening card's round asks only for the English sentences that carry the word (shared/study/sentenceRound.ts).
@@ -1024,6 +1025,7 @@ export function StudyCard({
       ...(gaveUp ? { gave_up: true } : {}),
       ...(roundLog.length ? { round_log: roundLog } : {}),
       ...(listenShown?.length ? { listen_shown: listenShown } : {}),
+      ...(productionShown?.length ? { production_shown: productionShown } : {}),
       // How the answer was given + what its answer side shows (a spoken answer's / a take's "You said"), so a
       // reload brings it back the same — never a spoken answer as a typed one (docs/STUDY_SESSION.md).
       ...resumeAnswerFields({
@@ -1036,7 +1038,7 @@ export function StudyCard({
         takeTranscript: hasTake ? transcriptionComparison?.transcribedHanzi : null,
       }),
     });
-  }, [scope, card.id, card.card_type, flipped, userAnswer, startTime, roundOpen, gateKeys, feedbackOpen, gaveUp, roundLog, listenShown, spokenText, chosenExampleKey, practiceSaid, hasTake, transcriptionComparison]);
+  }, [scope, card.id, card.card_type, flipped, userAnswer, startTime, roundOpen, gateKeys, feedbackOpen, gaveUp, roundLog, listenShown, productionShown, spokenText, chosenExampleKey, practiceSaid, hasTake, transcriptionComparison]);
   const savePointRef = useRef(savePoint);
   savePointRef.current = savePoint;
   useEffect(() => { savePoint(); }, [savePoint]);

@@ -111,6 +111,8 @@ object StudyResume {
         val practiceSaid: String? = null,
         /** `take_transcript`: a read card's take — its transcript (the "You said" box is worked out from it again). */
         val takeTranscript: String? = null,
+        /** `production_shown`: "Or say a sentence" — the English examples as this showing offered them (core ProductionSentence.shownKeys). */
+        val productionShown: List<String> = emptyList(),
     )
 
     /** `RESUME_POINT_VERSION` */

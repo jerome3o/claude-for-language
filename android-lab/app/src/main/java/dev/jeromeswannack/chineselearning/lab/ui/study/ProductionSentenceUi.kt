@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +79,8 @@ fun ProductionSentencePicker(
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Text(if (chosen != null) ProductionSentence.CHOSEN else ProductionSentence.PROMPT, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Lab.colors.muted)
-        examples.forEachIndexed { i, e ->
+        // Each row is its own node by KEY: a press stays with the sentence it started on.
+        examples.forEachIndexed { i, e -> key(e.key) {
             val on = e.key == chosenKey
             val shape = RoundedCornerShape(12.dp)
             Box(
@@ -88,7 +90,8 @@ fun ProductionSentencePicker(
                     .clip(shape)
                     .background(if (on) Lab.colors.accent.copy(alpha = 0.10f) else Lab.colors.card)
                     .border(if (on) 2.dp else 1.dp, if (on) Lab.colors.accent else Lab.colors.cardBorder, shape)
-                    .bouncyClickable { onPick(if (on) null else e.key, i) }
+                    // The row's own key, never its position (core ProductionSentence.pickKey): this row is the one picked.
+                    .bouncyClickable { onPick(ProductionSentence.pickKey(chosenKey, e.key), i) }
                     .semantics { role = Role.Button; selected = on }
                     .padding(horizontal = 12.dp, vertical = 6.dp)
                     .testTag("${ProductionSentenceTags.ITEM}-$i"),
@@ -100,7 +103,7 @@ fun ProductionSentencePicker(
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = Lab.colors.ink,
                 )
             }
-        }
+        } }
     }
 }
 
