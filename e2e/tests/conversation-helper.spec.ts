@@ -7,9 +7,10 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
  * messages into it, as Soniox would while two people talk.
  *
  * Covers: "say a sentence" → that speaker is me; the other person's unknown word pops up with a
- * ding; his own words never pop; asking twice ("receipt 怎么说") fires the struggle check (the E2E
- * stand-in answers 发票) → an "In Chinese" pop-up at once; offline → "Paused — no connection"; the
- * after-conversation list (+ Add as card / ⚡ for a word he has) and the saved session.
+ * ding; his own words never pop; a direct word ask ("receipt 中文怎么说") pops the word at once (the E2E
+ * stand-in of the word search answers 发票); offline → "Paused — no connection"; the after-conversation list
+ * (+ Add as card / ⚡ for a word he has) and the saved session. Then Jerome's own test (alone, asked ONCE:
+ * "我不知道怎么说"rocket"" → rocket → 火箭) and the Jev-routed "searching" pop-up.
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -147,16 +148,13 @@ test('the conversation helper pops up new words, helps when he asks twice, and k
   await say(page, '1', '我下周要出差。');
   await expect(page.getByTestId('conversation-line')).toContainText('You');
 
-  // "Let me ask a couple of times": the first ask does nothing, the second pops the word at once.
+  // A direct word ask fires at once — no second ask (Dec 2026).
   await page.getByTestId('conversation-popup').click(); // dismiss
   await say(page, '1', 'receipt 中文怎么说？');
-  await page.waitForTimeout(500);
-  await expect(page.getByTestId('conversation-popup')).toHaveCount(0);
-  await say(page, '2', '你说什么？');
-  await say(page, '1', 'receipt 怎么说？');
   await expect(page.getByTestId('conversation-popup')).toHaveAttribute('data-hanzi', '发票', { timeout: 5_000 });
-  await expect(page.getByTestId('conversation-popup')).toHaveAttribute('data-reason', 'english_word');
+  await expect(page.getByTestId('conversation-popup')).toHaveAttribute('data-reason', 'asked');
   await expect(page.getByTestId('conversation-popup')).toContainText('fāpiào');
+  await expect(page.getByTestId('conversation-popup')).toContainText('receipt → 发票 fāpiào');
 
   // Offline → paused; back online → listening again.
   await page.context().setOffline(true);
@@ -189,6 +187,60 @@ test('the conversation helper pops up new words, helps when he asks twice, and k
   await expect(page.getByTestId('conversation-session')).toHaveCount(1);
   await page.getByTestId('conversation-session').click();
   await expect(page.getByTestId('conversation-word')).toHaveCount(2);
+});
+
+/**
+ * Finding the word (docs/CONVERSATION_HELPER.md): Jerome's test — alone, three lines of his, the last
+ * "我不知道怎么说"rocket"。" said ONCE → rocket → 火箭 pops at once; then an English word inside his Chinese
+ * is a struggle signal → the Jev stand-in says "yes" → the word search → a "Looking for this?" pop-up (苹果).
+ * Both stand-ins (Jev and the model) are the E2E ones; no real Soniox, no real microphone audio.
+ */
+test('finding the word: an explicit ask pops at once, a Jev-routed search pops "Looking for this?"', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const email = `conv-word-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const { session_token: token } = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Conversation Tester' } });
+  await fakeConversationSoniox(page);
+  const searches: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/conversation-help/')) searches.push(r.url().split('/api/conversation-help/')[1]);
+  });
+  await page.goto(`/conversation?session_token=${token}`);
+  await page.getByTestId('conversation-go').click();
+  await expect(page.getByTestId('conversation-calibrate-step')).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __soniox: { config: unknown } }).__soniox.config)).toBe(true);
+  await say(page, '1', '我今天想练习说中文。');
+  await expect(page.getByTestId('conversation-status')).toHaveText('Listening…');
+
+  await say(page, '1', '没有别的人。');
+  await say(page, '1', '现在。');
+  await say(page, '1', '我不知道怎么说"rocket"。');
+  const popup = page.getByTestId('conversation-popup');
+  await expect(popup).toHaveAttribute('data-hanzi', '火箭', { timeout: 5_000 });
+  await expect(popup).toHaveAttribute('data-reason', 'asked');
+  await expect(popup).toContainText('huǒjiàn');
+  await expect(popup).toContainText('rocket → 火箭 huǒjiàn');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __callChimes: string[] }).__callChimes)).toContain('conversation_ding');
+  expect(searches).toContain('find-word');
+  expect(searches).not.toContain('struggle');
+
+  // An English word inside his Chinese → Jev (stand-in: yes) → the word search → "Looking for this?".
+  await popup.click();
+  await say(page, '1', '我想吃一个 apple。');
+  await expect(popup).toHaveAttribute('data-hanzi', '苹果', { timeout: 5_000 });
+  await expect(popup).toHaveAttribute('data-reason', 'searching');
+  await expect(popup).toContainText('Looking for this?');
+  await expect(popup).toContainText('apple → 苹果 píngguǒ');
+  expect(searches).toContain('searching');
+
+  await page.getByTestId('conversation-stop').click();
+  await expect(page.getByTestId('conversation-after')).toBeVisible();
+  const words = page.getByTestId('conversation-word');
+  await expect(words).toHaveCount(2);
+  await expect(words.nth(0)).toHaveAttribute('data-hanzi', '火箭');
+  await expect(words.nth(0)).toContainText('You asked about this');
+  await expect(words.nth(1)).toHaveAttribute('data-hanzi', '苹果');
+  await expect(words.nth(1)).toContainText('Looking for this?');
+  await expect(page.getByText('2 new words · 1 you asked about · 1 you were looking for')).toBeVisible();
 });
 
 /**

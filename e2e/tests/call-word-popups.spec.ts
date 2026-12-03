@@ -6,7 +6,7 @@ import { pressJoin } from './fixtures/calls';
  * (per device, off by default). Hermetic: the page sets `window.__callPopupsTest` — no streams, no real
  * Soniox — and feeds finished utterances through `window.__callPopupsHear(role, text)` (the stand-in of
  * hooks/useCallWordPopups.ts; in a real call the other person's audio track is "them", my mic "me").
- * Their unknown word pops up as a card with the ding (call sounds on); mine never; asking twice pops
+ * Their unknown word pops up as a card with the ding (call sounds on); mine never; a direct word ask pops
  * the word I'm missing (the worker's E2E stand-in); the review page lists the call's words.
  */
 
@@ -66,10 +66,8 @@ test('word pop-ups in a call: off by default, their unknown words pop up, the re
   await expect.poll(() => page.evaluate(() => (window as unknown as { __callChimes: string[] }).__callChimes)).toContain('conversation_ding');
   await card.click();
 
-  // Asking twice → the word I'm missing, at once.
+  // A direct word ask → the word I'm missing, at once (no second ask).
   await hear('me', 'receipt 怎么说？');
-  await hear('them', '你说什么？');
-  await hear('me', 'receipt 中文怎么说？');
   await expect(page.getByTestId('call-word-popup')).toHaveAttribute('data-hanzi', '发票', { timeout: 5000 });
 
   // The switch is remembered on this device.

@@ -189,7 +189,9 @@ fun ConversationLiveScreen(ui: ConversationLiveUi, actions: ConversationLiveActi
                     Text(p.hanzi, color = Color(0xFFF8F8F8), fontSize = 92.sp, fontWeight = FontWeight.SemiBold, lineHeight = 100.sp)
                     Text(p.pinyin.ifEmpty { " " }, color = Color(0xFFE6E1C8), fontSize = 34.sp)
                     Text(p.english.ifEmpty { " " }, color = Color(0xFFCFD3DA), fontSize = 24.sp, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
-                    if (p.why.isNotEmpty()) Text(p.why, color = Dim, fontSize = 15.sp, textAlign = TextAlign.Center)
+                    // "rocket → 火箭 huǒjiàn": what the word answers (brighter for a word he asked / was looking for).
+                    val answers = p.reason == PopupReason.ASKED || p.reason == PopupReason.SEARCHING
+                    if (p.why.isNotEmpty()) Text(p.why, color = if (answers) Color(0xFFE6E1C8) else Dim, fontSize = if (answers) 17.sp else 15.sp, textAlign = TextAlign.Center)
                 }
             }
         }
