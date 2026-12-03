@@ -4,8 +4,10 @@
  *
  *  1. Rules on the LEARNER's own speech (`detectAsks`): 什么意思 / 是什么 / 怎么说 / 再说一遍 /
  *     听不懂 / "what does … mean" / "how do you say …", or an English word inside his Chinese.
- *  2. `noteAsk` — Jerome: "let me ask a couple of times first". The FIRST ask about something never
- *     fires. It fires on the second ask about the same word (or English word) within ASK_WINDOW_MS,
+ *  2. `noteAsk` — an EXPLICIT word ask (`isExplicitAsk`: "how do you say rocket", "rocket 中文怎么说",
+ *     "X是什么意思" about a word just heard) fires AT ONCE (Dec 2026: Jerome, alone, said "我不知道怎么说
+ *     'rocket'" once and nothing came). Anything else — Jerome: "let me ask a couple of times first" —: the
+ *     FIRST ask never fires. It fires on the second ask about the same word (or English word) within ASK_WINDOW_MS,
  *     or — for an ask with no word in it ("什么意思？", "再说一遍") — on a second ask after the other
  *     person has spoken in between (they explained and he still asks). Once fired, the same thing
  *     doesn't fire again for REFIRE_MS, and nothing fires within STRUGGLE_COOLDOWN_MS of the last.
@@ -46,6 +48,11 @@ const FILLER_SET = new Set(ENGLISH_FILLERS);
 /** Demonstratives / pronouns that make "X是什么" an ordinary question, not "what does X mean". */
 const NOT_A_TARGET_START = '这那你我他她它谁哪';
 const LANGUAGE_WORDS = ['用中文', '用汉语', '用普通话', '中文', '汉语', '普通话', '的话'];
+/**
+ * "How do you say …" in Chinese, the first one found wins: 怎么说 / 怎么讲 / 咋说, and "<English> 中文叫什么 /
+ * 中文是什么" (a 是什么 inside these is not a "what does X mean").
+ */
+export const HOW_SAY_PHRASES: readonly string[] = ['怎么说', '怎么讲', '咋说', '中文叫什么', '汉语叫什么', '中文是什么', '汉语是什么'];
 
 function isHan(ch: string): boolean {
   return isHanCodePoint(ch.codePointAt(0)!);
@@ -152,7 +159,8 @@ export function detectAsks(text: string): Ask[] {
     // "X是什么" in a short question — X a word, not 这 / 那 / 你的…
     const shi = indexOfCp(chars, '是什么');
     const hanCount = chars.filter(isHan).length;
-    if (shi > 0 && hanCount <= 10) {
+    const langAsk = HOW_SAY_PHRASES.some((p) => p.endsWith('是什么') && indexOfCp(chars, p) >= 0);
+    if (shi > 0 && hanCount <= 10 && !langAsk) {
       const x = hanBefore(chars, shi, 4);
       if (Array.from(x).length >= 2 && !NOT_A_TARGET_START.includes(Array.from(x)[0])) out.push({ kind: 'what_means', target: x });
     }
@@ -164,8 +172,17 @@ export function detectAsks(text: string): Ask[] {
     out.push({ kind: 'what_means', target: t || null });
   }
 
-  // 怎么说 — "apple 中文怎么说" / "X用中文怎么说" / "how do you say …"
-  const how = indexOfCp(chars, '怎么说');
+  // 怎么说 — "apple 中文怎么说" / "X用中文怎么说" / "rocket 中文叫什么" / "how do you say …"
+  let how = -1;
+  let howLen = 0;
+  for (const p of HOW_SAY_PHRASES) {
+    const at = indexOfCp(chars, p);
+    if (at >= 0) {
+      how = at;
+      howLen = Array.from(p).length;
+      break;
+    }
+  }
   if (how >= 0) {
     const eng = englishWords(chars.slice(0, how).join('')).filter((w) => !FILLER_SET.has(w));
     let target: string | null = eng.length ? eng.slice(-3).join(' ') : null;
@@ -175,7 +192,7 @@ export function detectAsks(text: string): Ask[] {
     }
     if (target === null) {
       // "用中文怎么说 passport": the English after it.
-      const after = englishWords(chars.slice(how + 3).join('')).filter((w) => !FILLER_SET.has(w));
+      const after = englishWords(chars.slice(how + howLen).join('')).filter((w) => !FILLER_SET.has(w));
       if (after.length > 0) target = after.slice(0, 3).join(' ');
     }
     out.push({ kind: 'how_say', target });
@@ -186,7 +203,11 @@ export function detectAsks(text: string): Ask[] {
       englishAfter(lower, 'how would you say ', 3) ??
       englishAfter(lower, "what's the chinese for ", 3) ??
       englishAfter(lower, 'what is the chinese for ', 3) ??
-      englishAfter(lower, 'the word for ', 3);
+      englishAfter(lower, 'the word for ', 3) ??
+      // "what's rocket in Chinese" (the English up to "in")
+      (lower.includes(' in chinese') || lower.includes(' in mandarin')
+        ? englishAfter(lower, "what's ", 3) ?? englishAfter(lower, 'what is ', 3)
+        : null);
     if (t !== null) out.push({ kind: 'how_say', target: t });
   }
 
@@ -232,6 +253,27 @@ export interface StruggleFire {
   target: string | null;
   /** How many times he has asked about it in the window, this one included. */
   asks: number;
+  /** An explicit word ask that fired at once (`isExplicitAsk`): the word-finding call answers it. */
+  explicit: boolean;
+}
+
+/**
+ * A DIRECT question for one word — it fires at once, no second ask (the "not too eager" rule is about
+ * GUESSING he struggles, not about a question he asked):
+ *  - how_say with an English word or phrase ("rocket 中文怎么说", "how do you say rocket", "我不知道怎么说
+ *    'rocket'", "what's rocket in Chinese");
+ *  - what_means about a Chinese word he has just HEARD: the word is in a line of the other person's (or of
+ *    an unknown speaker's) in the last STRUGGLE_CONTEXT_MS ("报销是什么意思？" right after 这个可以报销).
+ * `heard` = the lines BEFORE this one.
+ */
+export function isExplicitAsk(ask: Ask, heard: readonly TranscriptLine[], at: number): boolean {
+  if (ask.target === null) return false;
+  if (ask.kind === 'how_say') return Array.from(ask.target).some(isAsciiLetter);
+  if (ask.kind === 'what_means' && hasHan(ask.target)) {
+    const t = ask.target;
+    return heard.some((l) => l.role !== 'me' && at - l.at <= STRUGGLE_CONTEXT_MS && l.text.includes(t));
+  }
+  return false;
 }
 
 /** The other person said something: every pending ask has now been "explained". */
@@ -245,11 +287,13 @@ function keyOf(ask: Ask): string {
 
 /**
  * One ask of his. Fires (once) when:
+ *  - it is `explicit` (`isExplicitAsk`) — at once, whatever came before; only the same word fired within
+ *    REFIRE_MS holds it back (the global STRUGGLE_COOLDOWN_MS does not: he asked), or
  *  - it names a word and he asked about the same word before within ASK_WINDOW_MS, or
  *  - it names nothing ("什么意思？") and an earlier ask in the window was followed by the other
  *    person speaking (they explained and he still asks) — then it is about that earlier ask's word.
  */
-export function noteAsk(state: StruggleState, ask: Ask, at: number): { state: StruggleState; fire: StruggleFire | null } {
+export function noteAsk(state: StruggleState, ask: Ask, at: number, explicit = false): { state: StruggleState; fire: StruggleFire | null } {
   const asks = state.asks.filter((a) => at - a.at <= ASK_WINDOW_MS);
   const fired = state.fired.filter((f) => at - f.at <= REFIRE_MS);
   let key = keyOf(ask);
@@ -270,11 +314,12 @@ export function noteAsk(state: StruggleState, ask: Ask, at: number): { state: St
   }
   const record: StruggleAsk = { key, kind, target, at, them_after: false };
   const next: StruggleState = { asks: [...asks, record], fired, last_fired_at: state.last_fired_at };
-  const cooling = state.last_fired_at !== null && at - state.last_fired_at < STRUGGLE_COOLDOWN_MS;
-  if (prior.length === 0 || cooling || fired.some((f) => f.key === key)) return { state: next, fire: null };
+  const direct = explicit && ask.target !== null;
+  const cooling = !direct && state.last_fired_at !== null && at - state.last_fired_at < STRUGGLE_COOLDOWN_MS;
+  if ((prior.length === 0 && !direct) || cooling || fired.some((f) => f.key === key)) return { state: next, fire: null };
   return {
     state: { asks: next.asks.filter((a) => a.key !== key), fired: [...fired, { key, at }], last_fired_at: at },
-    fire: { kind, target, asks: prior.length + 1 },
+    fire: { kind, target, asks: prior.length + 1, explicit: direct },
   };
 }
 

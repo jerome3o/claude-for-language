@@ -7,6 +7,8 @@ import dev.jeromeswannack.chineselearning.lab.core.conversation.ConversationSpee
 import dev.jeromeswannack.chineselearning.lab.data.api.ConversationSessionDto
 import dev.jeromeswannack.chineselearning.lab.data.api.callListenSession
 import dev.jeromeswannack.chineselearning.lab.data.api.checkStruggle
+import dev.jeromeswannack.chineselearning.lab.data.api.checkSearching
+import dev.jeromeswannack.chineselearning.lab.data.api.findConversationWord
 import dev.jeromeswannack.chineselearning.lab.data.calls.rtc.MicTap
 import dev.jeromeswannack.chineselearning.lab.data.calls.rtc.RemoteAudioTap
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +79,9 @@ class CallWordPopups(
             val eng = ConversationEngine(
                 lexicon, scope,
                 checkStruggle = { app.repo.api.checkStruggle(it) },
+                findWord = { app.repo.api.findConversationWord(it) },
+                searching = { app.repo.api.checkSearching(it) },
+                onWordSearch = { e -> app.analytics.track("conversation.word_search", e.props("call")) },
                 online = { app.online.value },
                 onPopup = { p ->
                     _popup.value = p
@@ -120,7 +125,7 @@ class CallWordPopups(
         if (eng != null) {
             persist(true)
             val words = eng.wordsSnapshot()
-            app.analytics.track("conversation.end", mapOf("where" to "call", "minutes" to (session?.minutes ?: 0), "words" to words.size, "asked" to words.count { it.reason != "unknown" }))
+            app.analytics.track("conversation.end", mapOf("where" to "call", "minutes" to (session?.minutes ?: 0), "words" to words.size, "asked" to words.count { it.reason != "unknown" }, "searching" to words.count { it.reason == "searching" }))
         }
         engine = null
         session = null

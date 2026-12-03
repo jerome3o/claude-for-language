@@ -213,20 +213,24 @@ class ConversationParityTest {
         for ((ci, ce) in root["struggleCases"]!!.jsonArray.withIndex()) {
             val c = ce.jsonObject
             var state = ConversationStruggle.EMPTY
+            val heard = ArrayList<ConversationStruggle.Line>()
             for ((i, oe) in c["ops"]!!.jsonArray.withIndex()) {
                 val op = oe.jsonObject
                 val at = op["at"]!!.jsonPrimitive.long
                 val expected = c["fires"]!!.jsonArray[i]
+                val text = str(op["text"])!!
                 if (str(op["op"]) == "them") {
                     state = ConversationStruggle.themSpoke(state, at)
+                    heard += ConversationStruggle.Line(SpeakerRole.THEM, text, at)
                     assertEquals(JsonNull, expected)
                 } else {
                     val fires = ArrayList<JsonElement>()
-                    for (a in ConversationStruggle.detectAsks(str(op["text"])!!)) {
-                        val (s, f) = ConversationStruggle.ask(state, a, at)
+                    for (a in ConversationStruggle.detectAsks(text)) {
+                        val (s, f) = ConversationStruggle.ask(state, a, at, ConversationStruggle.isExplicitAsk(a, heard, at))
                         state = s
-                        fires += f?.let { buildJsonObject { put("kind", it.kind); put("target", jstr(it.target)); put("asks", it.asks) } } ?: JsonNull
+                        fires += f?.let { buildJsonObject { put("kind", it.kind); put("target", jstr(it.target)); put("asks", it.asks); put("explicit", it.explicit) } } ?: JsonNull
                     }
+                    heard += ConversationStruggle.Line(SpeakerRole.ME, text, at)
                     assertJson(expected, JsonArray(fires), "struggle case $ci op $i")
                 }
             }
@@ -236,6 +240,79 @@ class ConversationParityTest {
         val lines = ctx["lines"]!!.jsonArray.map { val o = it.jsonObject; ConversationStruggle.Line(SpeakerRole.of(str(o["role"])), str(o["text"])!!, o["at"]!!.jsonPrimitive.long) }
         val out = ConversationStruggle.context(lines, ctx["now"]!!.jsonPrimitive.long)
         assertJson(ctx["out"], buildJsonArray { out.forEach { add(buildJsonObject { put("role", it.role.wire); put("text", it.text); put("at", it.at) }) } }, "context")
+    }
+
+    private fun searchState(s: SearchingState) = buildJsonObject {
+        put("pending_since", jlong(s.pendingSince)); put("pending_lines", s.pendingLines); put("last_check_at", jlong(s.lastCheckAt))
+        put("partly_at", jlong(s.partlyAt)); put("checks", JsonArray(s.checks.map { JsonPrimitive(it) })); put("routed", JsonArray(s.routed.map { JsonPrimitive(it) }))
+    }
+
+    private fun line(e: JsonElement): ConversationStruggle.Line {
+        val o = e.jsonObject
+        return ConversationStruggle.Line(SpeakerRole.of(str(o["role"])), str(o["text"])!!, o["at"]!!.jsonPrimitive.long)
+    }
+
+    @Test fun searching() {
+        val c = root["constants"]!!.jsonObject
+        assertEquals(c["HOW_SAY_PHRASES"]!!.jsonArray.map { it.jsonPrimitive.content }, ConversationStruggle.HOW_SAY_PHRASES)
+        assertEquals(c["JEV_INTERVAL_MS"]!!.jsonPrimitive.long, ConversationSearching.JEV_INTERVAL_MS)
+        assertEquals(c["JEV_MIN_GAP_MS"]!!.jsonPrimitive.long, ConversationSearching.JEV_MIN_GAP_MS)
+        assertEquals(c["JEV_ROUTED_COOLDOWN_MS"]!!.jsonPrimitive.long, ConversationSearching.JEV_ROUTED_COOLDOWN_MS)
+        assertEquals(c["JEV_ROUTED_PER_HOUR"]!!.jsonPrimitive.int, ConversationSearching.JEV_ROUTED_PER_HOUR)
+        assertEquals(c["JEV_CHECKS_PER_HOUR"]!!.jsonPrimitive.int, ConversationSearching.JEV_CHECKS_PER_HOUR)
+        assertEquals(c["JEV_YES_P"]!!.jsonPrimitive.double, ConversationSearching.JEV_YES_P)
+        assertEquals(c["JEV_PARTLY_WINDOW_MS"]!!.jsonPrimitive.long, ConversationSearching.JEV_PARTLY_WINDOW_MS)
+        assertEquals(c["JEV_CONTEXT_LINES"]!!.jsonPrimitive.int, ConversationSearching.JEV_CONTEXT_LINES)
+        assertEquals(c["FIND_WORD_MIN_CONFIDENCE"]!!.jsonPrimitive.double, ConversationSearching.FIND_WORD_MIN_CONFIDENCE)
+        assertEquals(c["FIND_WORD_MIN_CONFIDENCE_SEARCHING"]!!.jsonPrimitive.double, ConversationSearching.FIND_WORD_MIN_CONFIDENCE_SEARCHING)
+        assertEquals(c["ZH_FILLERS"]!!.jsonArray.map { it.jsonPrimitive.content }, ConversationSearching.ZH_FILLERS)
+
+        val sr = root["searching"]!!.jsonObject
+        for (e in sr["explicit"]!!.jsonArray) {
+            val o = e.jsonObject
+            val a = o["ask"]!!.jsonObject
+            val ask = Ask(str(a["kind"])!!, str(a["target"]))
+            assertEquals(o["out"]!!.jsonPrimitive.boolean, ConversationStruggle.isExplicitAsk(ask, o["heard"]!!.jsonArray.map(::line), o["at"]!!.jsonPrimitive.long), "explicit $o")
+        }
+        for (e in sr["signals"]!!.jsonArray) {
+            val o = e.jsonObject
+            val text = str(o["text"])!!
+            assertEquals(o["out"]!!.jsonArray.map { it.jsonPrimitive.content }, ConversationSearching.struggleSignals(text), "signals of \"$text\"")
+            assertEquals(str(o["hint"]), ConversationSearching.englishHint(text), "hint of \"$text\"")
+        }
+        for ((ci, ce) in sr["cases"]!!.jsonArray.withIndex()) {
+            val cs = ce.jsonObject
+            var state = ConversationSearching.EMPTY
+            for ((i, oe) in cs["ops"]!!.jsonArray.withIndex()) {
+                val op = oe.jsonObject
+                val at = op["at"]!!.jsonPrimitive.long
+                val expected = cs["results"]!!.jsonArray[i]
+                if (str(op["op"]) == "line") {
+                    val (st, check) = ConversationSearching.noteMyLine(state, str(op["text"])!!, at, op["explicit"]!!.jsonPrimitive.boolean)
+                    state = st
+                    assertJson(expected, buildJsonObject { put("state", searchState(state)); put("check", jstr(check)); put("blocked", jstr(ConversationSearching.blocked(state, at))) }, "searching case $ci op $i")
+                } else {
+                    val (st, proceed) = ConversationSearching.route(state, str(op["choice"]), op["p_yes"]!!.jsonPrimitive.double, at)
+                    state = st
+                    assertJson(expected, buildJsonObject { put("state", searchState(state)); put("proceed", proceed) }, "searching case $ci op $i")
+                }
+            }
+            assertJson(cs["final"], searchState(state), "searching case $ci final")
+        }
+        var capState = ConversationSearching.EMPTY
+        for (i in 0 until ConversationSearching.JEV_ROUTED_PER_HOUR) capState = ConversationSearching.route(capState, "yes", 1.0, i * 60_000L).first
+        assertJson(sr["capState"], searchState(capState), "cap state")
+        for (e in sr["cap"]!!.jsonArray) {
+            val o = e.jsonObject
+            assertEquals(str(o["out"]), ConversationSearching.blocked(capState, o["at"]!!.jsonPrimitive.long))
+        }
+        val ctx = sr["context"]!!.jsonObject
+        val out = ConversationSearching.context(ctx["lines"]!!.jsonArray.map(::line), ctx["now"]!!.jsonPrimitive.long)
+        assertJson(ctx["out"], buildJsonArray { out.forEach { add(buildJsonObject { put("role", it.role.wire); put("text", it.text); put("at", it.at) }) } }, "searching context")
+        for (e in sr["whys"]!!.jsonArray) {
+            val o = e.jsonObject
+            assertEquals(str(o["out"]), ConversationSearching.wordFoundWhy(str(o["kind"])!!, str(o["target"]), str(o["hanzi"])!!, str(o["pinyin"])!!, str(o["english"])!!))
+        }
     }
 
     @Test fun sessions() {

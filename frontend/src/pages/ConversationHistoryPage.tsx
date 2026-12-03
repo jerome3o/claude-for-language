@@ -71,7 +71,7 @@ export function ConversationSessionPage() {
         where="history"
         onRemove={(wordId) => {
           void removeConversationWord(session.id, wordId).then((s) => setSession(s ?? { ...session, words: session.words.filter((w) => w.id !== wordId) }));
-          track('conversation.word_action', { action: 'delete', where: 'history' });
+          track('conversation.word_action', { action: 'delete', where: 'history', reason: session.words.find((w) => w.id === wordId)?.reason ?? 'unknown' });
         }}
       />
       {session.transcript && session.transcript.length > 0 && (

@@ -183,7 +183,7 @@ object ConversationSpeech {
 enum class WordStatus(val wire: String) { KNOWN("known"), IN_DECKS("in_decks"), NONE("none") }
 
 enum class PopupReason(val wire: String) {
-    UNKNOWN("unknown"), ASKED("asked"), ENGLISH_WORD("english_word");
+    UNKNOWN("unknown"), ASKED("asked"), ENGLISH_WORD("english_word"), SEARCHING("searching");
 
     companion object {
         fun of(s: String?): PopupReason = entries.firstOrNull { it.wire == s } ?: UNKNOWN
@@ -367,15 +367,19 @@ object ConversationPopups {
     fun summaryLine(reasons: List<PopupReason>): String {
         val n = reasons.size
         if (n == 0) return "No new words this time"
-        val asked = reasons.count { it != PopupReason.UNKNOWN }
-        val head = "$n new word${if (n == 1) "" else "s"}"
-        return if (asked > 0) "$head · $asked you asked about" else head
+        val asked = reasons.count { it == PopupReason.ASKED || it == PopupReason.ENGLISH_WORD }
+        val searching = reasons.count { it == PopupReason.SEARCHING }
+        var line = "$n new word${if (n == 1) "" else "s"}"
+        if (asked > 0) line += " · $asked you asked about"
+        if (searching > 0) line += " · $searching you were looking for"
+        return line
     }
 
     /** Port of popupReasonLabel(). */
     fun reasonLabel(reason: PopupReason): String = when (reason) {
         PopupReason.ASKED -> "You asked about this"
         PopupReason.ENGLISH_WORD -> "In Chinese"
+        PopupReason.SEARCHING -> "Looking for this?"
         PopupReason.UNKNOWN -> "New word"
     }
 }
@@ -385,7 +389,7 @@ object ConversationPopups {
 data class Ask(val kind: String, val target: String?)
 data class StruggleAsk(val key: String, val kind: String, val target: String?, val at: Long, val themAfter: Boolean)
 data class StruggleState(val asks: List<StruggleAsk> = emptyList(), val fired: List<Pair<String, Long>> = emptyList(), val lastFiredAt: Long? = null)
-data class StruggleFire(val kind: String, val target: String?, val asks: Int)
+data class StruggleFire(val kind: String, val target: String?, val asks: Int, val explicit: Boolean = false)
 
 object ConversationStruggle {
     const val ASK_WINDOW_MS = 120_000L
@@ -402,6 +406,8 @@ object ConversationStruggle {
     private val FILLERS = ENGLISH_FILLERS.toHashSet()
     private const val NOT_A_TARGET_START = "这那你我他她它谁哪"
     private val LANGUAGE_WORDS = listOf("用中文", "用汉语", "用普通话", "中文", "汉语", "普通话", "的话")
+    /** Port of HOW_SAY_PHRASES. */
+    val HOW_SAY_PHRASES = listOf("怎么说", "怎么讲", "咋说", "中文叫什么", "汉语叫什么", "中文是什么", "汉语是什么")
     val EMPTY = StruggleState()
 
     private fun isAsciiLetter(ch: String): Boolean {
@@ -490,7 +496,8 @@ object ConversationStruggle {
         } else {
             val shi = indexOfCp(chars, "是什么")
             val hanCount = chars.count(::isHanStr)
-            if (shi > 0 && hanCount <= 10) {
+            val langAsk = HOW_SAY_PHRASES.any { it.endsWith("是什么") && indexOfCp(chars, it) >= 0 }
+            if (shi > 0 && hanCount <= 10 && !langAsk) {
                 val x = hanBefore(chars, shi, 4)
                 if (cps(x).size >= 2 && !NOT_A_TARGET_START.contains(cps(x)[0])) out += Ask("what_means", x)
             }
@@ -501,7 +508,16 @@ object ConversationStruggle {
             out += Ask("what_means", t?.ifEmpty { null })
         }
 
-        val how = indexOfCp(chars, "怎么说")
+        var how = -1
+        var howLen = 0
+        for (p in HOW_SAY_PHRASES) {
+            val at = indexOfCp(chars, p)
+            if (at >= 0) {
+                how = at
+                howLen = cps(p).size
+                break
+            }
+        }
         if (how >= 0) {
             val eng = englishWords(chars.subList(0, how).joinToString("")).filter { it !in FILLERS }
             var target: String? = if (eng.isNotEmpty()) eng.takeLast(3).joinToString(" ") else null
@@ -510,7 +526,7 @@ object ConversationStruggle {
                 target = if (x.isNotEmpty() && !NOT_A_TARGET_START.contains(cps(x)[0]) && x != "这个") x else null
             }
             if (target == null) {
-                val after = englishWords(chars.subList(how + 3, chars.size).joinToString("")).filter { it !in FILLERS }
+                val after = englishWords(chars.subList(how + howLen, chars.size).joinToString("")).filter { it !in FILLERS }
                 if (after.isNotEmpty()) target = after.take(3).joinToString(" ")
             }
             out += Ask("how_say", target)
@@ -521,6 +537,7 @@ object ConversationStruggle {
                 ?: englishAfter(lower, "what's the chinese for ", 3)
                 ?: englishAfter(lower, "what is the chinese for ", 3)
                 ?: englishAfter(lower, "the word for ", 3)
+                ?: if (lower.contains(" in chinese") || lower.contains(" in mandarin")) englishAfter(lower, "what's ", 3) ?: englishAfter(lower, "what is ", 3) else null
             if (t != null) out += Ask("how_say", t)
         }
 
@@ -543,8 +560,16 @@ object ConversationStruggle {
     private fun keyOf(ask: Ask): String =
         if (ask.target == null) "*" else "${if (ask.kind == "english_word" || ask.kind == "how_say") "say" else "mean"}:${ask.target}"
 
+    /** Port of isExplicitAsk(): a direct question for one word fires at once. `heard` = the lines BEFORE this one. */
+    fun isExplicitAsk(ask: Ask, heard: List<Line>, at: Long): Boolean {
+        val t = ask.target ?: return false
+        if (ask.kind == "how_say") return cps(t).any(::isAsciiLetter)
+        if (ask.kind == "what_means" && cps(t).any(::isHanStr)) return heard.any { it.role != SpeakerRole.ME && at - it.at <= STRUGGLE_CONTEXT_MS && it.text.contains(t) }
+        return false
+    }
+
     /** Port of noteAsk(). */
-    fun ask(state: StruggleState, ask: Ask, at: Long): Pair<StruggleState, StruggleFire?> {
+    fun ask(state: StruggleState, ask: Ask, at: Long, explicit: Boolean = false): Pair<StruggleState, StruggleFire?> {
         val asks = state.asks.filter { at - it.at <= ASK_WINDOW_MS }
         val fired = state.fired.filter { at - it.second <= REFIRE_MS }
         var key = keyOf(ask)
@@ -562,15 +587,147 @@ object ConversationStruggle {
         }
         val record = StruggleAsk(key, kind, target, at, false)
         val next = StruggleState(asks + record, fired, state.lastFiredAt)
-        val cooling = state.lastFiredAt != null && at - state.lastFiredAt < STRUGGLE_COOLDOWN_MS
-        if (prior.isEmpty() || cooling || fired.any { it.first == key }) return next to null
-        return StruggleState(next.asks.filter { it.key != key }, fired + (key to at), at) to StruggleFire(kind, target, prior.size + 1)
+        val direct = explicit && ask.target != null
+        val cooling = !direct && state.lastFiredAt != null && at - state.lastFiredAt < STRUGGLE_COOLDOWN_MS
+        if ((prior.isEmpty() && !direct) || cooling || fired.any { it.first == key }) return next to null
+        return StruggleState(next.asks.filter { it.key != key }, fired + (key to at), at) to StruggleFire(kind, target, prior.size + 1, direct)
     }
 
     data class Line(val role: SpeakerRole, val text: String, val at: Long)
 
     /** Port of struggleContext(). */
     fun context(lines: List<Line>, now: Long): List<Line> = lines.filter { now - it.at <= STRUGGLE_CONTEXT_MS }.takeLast(STRUGGLE_CONTEXT_LINES)
+}
+
+// ------------------------------------------------------------------ searching.ts
+
+data class SearchingState(
+    val pendingSince: Long? = null,
+    val pendingLines: Int = 0,
+    val lastCheckAt: Long? = null,
+    val partlyAt: Long? = null,
+    val checks: List<Long> = emptyList(),
+    val routed: List<Long> = emptyList(),
+)
+
+/** Port of shared/conversation/searching.ts — when to ask Jev "is he searching for a word?", and what its answer does. */
+object ConversationSearching {
+    const val JEV_INTERVAL_MS = 9_000L
+    const val JEV_MIN_GAP_MS = 4_000L
+    const val JEV_ROUTED_COOLDOWN_MS = 20_000L
+    const val JEV_ROUTED_PER_HOUR = 8
+    const val JEV_CHECKS_PER_HOUR = 360
+    const val JEV_YES_P = 0.6
+    const val JEV_PARTLY_WINDOW_MS = 30_000L
+    const val JEV_CONTEXT_LINES = 6
+    private const val HOUR_MS = 3_600_000L
+    const val FIND_WORD_MIN_CONFIDENCE = 0.5
+    const val FIND_WORD_MIN_CONFIDENCE_SEARCHING = 0.7
+
+    val ZH_FILLERS = listOf("呃", "嗯", "额", "啊啊", "那个那个", "就是就是", "这个这个")
+    private val EN_HESITATIONS = setOf("um", "umm", "uh", "uhh", "er", "erm", "hmm")
+    private val FILLERS = ConversationStruggle.ENGLISH_FILLERS.toHashSet()
+    private val DANGLING_END = listOf("的", "一个", "那个", "这个", "个", "是", "在", "要", "想", "很", "把", "给", "跟", "和", "对", "有", "去", "用", "叫", "说")
+    private val SENTENCE_END = listOf("。", "？", "！", "?", "!", ".")
+    val EMPTY = SearchingState()
+
+    /** Port of struggleSignals(): filler · restart · unfinished · english, in that order. */
+    fun struggleSignals(text: String): List<String> {
+        val out = ArrayList<String>()
+        val chars = cps(text)
+        val words = ConversationStruggle.englishWords(text)
+        val han = chars.filter(::isHanStr)
+        if (ZH_FILLERS.any { text.contains(it) } || words.any { it in EN_HESITATIONS }) out += "filler"
+
+        var restart = text.contains("…") || text.contains("...") || text.contains("——")
+        val h = chars.filter { isHanStr(it) || it == "，" || it == "," }
+        for (n in 1..3) {
+            if (restart) break
+            var i = 0
+            while (i + 2 * n <= h.size) {
+                val a = h.subList(i, i + n).joinToString("")
+                val b = h.subList(i + n, i + 2 * n).joinToString("")
+                if (a == b && cps(a).all(::isHanStr) && !(n == 1 && !"我你他她它那这就".contains(a))) {
+                    restart = true
+                    break
+                }
+                i++
+            }
+        }
+        if (!restart) {
+            for (i in 0 until words.size - 1) {
+                if (words[i] == words[i + 1] && words[i].isNotEmpty()) {
+                    restart = true
+                    break
+                }
+            }
+        }
+        if (restart) out += "restart"
+
+        val trimmed = jsTrim(text)
+        val last = cps(trimmed).lastOrNull() ?: ""
+        val endsOpen = last !in SENTENCE_END
+        if (han.size >= 2 && (last == "，" || last == "," || (endsOpen && DANGLING_END.any { trimmed.endsWith(it) }))) out += "unfinished"
+
+        if (han.isNotEmpty() && words.any { it.length >= 2 && it !in FILLERS }) out += "english"
+        return out
+    }
+
+    /** Port of searchingBlocked(): "gap" | "cooldown" | "cap" | null. */
+    fun blocked(state: SearchingState, at: Long): String? {
+        val lastRouted = state.routed.lastOrNull()
+        if (lastRouted != null && at - lastRouted < JEV_ROUTED_COOLDOWN_MS) return "cooldown"
+        if (state.routed.count { at - it < HOUR_MS } >= JEV_ROUTED_PER_HOUR) return "cap"
+        if (state.checks.count { at - it < HOUR_MS } >= JEV_CHECKS_PER_HOUR) return "cap"
+        if (state.lastCheckAt != null && at - state.lastCheckAt < JEV_MIN_GAP_MS) return "gap"
+        return null
+    }
+
+    /** Port of noteMyLine(): whether to ask Jev now ("interval" | "signal" | "armed"), or null. */
+    fun noteMyLine(state: SearchingState, text: String, at: Long, explicit: Boolean = false): Pair<SearchingState, String?> {
+        val checks = state.checks.filter { at - it < HOUR_MS }
+        val routed = state.routed.filter { at - it < HOUR_MS }
+        val partlyAt = if (state.partlyAt != null && at - state.partlyAt <= JEV_PARTLY_WINDOW_MS) state.partlyAt else null
+        if (explicit) return state.copy(checks = checks, routed = routed, partlyAt = partlyAt, pendingSince = null, pendingLines = 0) to null
+        val pendingSince = state.pendingSince ?: at
+        val next = state.copy(checks = checks, routed = routed, partlyAt = partlyAt, pendingSince = pendingSince, pendingLines = state.pendingLines + 1)
+        if (blocked(next, at) != null) return next to null
+        val reason = when {
+            struggleSignals(text).isNotEmpty() -> "signal"
+            partlyAt != null -> "armed"
+            at - pendingSince >= JEV_INTERVAL_MS -> "interval"
+            else -> null
+        } ?: return next to null
+        return next.copy(pendingSince = null, pendingLines = 0, lastCheckAt = at, checks = checks + at) to reason
+    }
+
+    /** Port of routeSearching(): only a strong yes proceeds; partly waits for a second signal; no disarms. */
+    fun route(state: SearchingState, choice: String?, pYes: Double, at: Long): Pair<SearchingState, Boolean> {
+        if (choice == null) return state to false
+        if (choice == "no") return state.copy(partlyAt = null) to false
+        val strong = choice == "yes" && pYes >= JEV_YES_P
+        val armed = state.partlyAt != null && at - state.partlyAt <= JEV_PARTLY_WINDOW_MS
+        if (strong || armed) return state.copy(partlyAt = null, routed = state.routed + at) to true
+        return state.copy(partlyAt = at) to false
+    }
+
+    /** Port of searchingContext(). */
+    fun context(lines: List<ConversationStruggle.Line>, now: Long): List<ConversationStruggle.Line> =
+        lines.filter { now - it.at <= ConversationStruggle.STRUGGLE_CONTEXT_MS }.takeLast(JEV_CONTEXT_LINES)
+
+    /** Port of englishHint(). */
+    fun englishHint(text: String): String? {
+        val words = ConversationStruggle.englishWords(text).filter { it.length >= 2 && it !in FILLERS }
+        return if (words.isNotEmpty() && words.size <= 3) words.joinToString(" ") else null
+    }
+
+    /** Port of wordFoundWhy(): "rocket → 火箭 huǒjiàn". */
+    fun wordFoundWhy(kind: String, target: String?, hanzi: String, pinyin: String, english: String): String {
+        val py = if (pinyin.isNotEmpty()) " $pinyin" else ""
+        if (target != null && target.any { it in 'a'..'z' || it in 'A'..'Z' }) return "$target → $hanzi$py"
+        if (kind == "what_means") return "$hanzi$py${if (english.isNotEmpty()) " — $english" else ""}"
+        return "Looking for this word?"
+    }
 }
 
 // ------------------------------------------------------------------ sessions.ts

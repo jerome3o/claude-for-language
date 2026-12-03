@@ -197,7 +197,8 @@
   color: #8b8f98;
 }
 .ch-popup-asked .ch-popup-label,
-.ch-popup-english_word .ch-popup-label {
+.ch-popup-english_word .ch-popup-label,
+.ch-popup-searching .ch-popup-label {
   color: #f5c542;
 }
 .ch-popup-hanzi {
@@ -218,6 +219,12 @@
   margin-top: 0.5rem;
   font-size: 0.95rem;
   color: #8b8f98;
+}
+/* "rocket → 火箭 huǒjiàn": what the word answers. */
+.ch-popup-asked .ch-popup-why,
+.ch-popup-searching .ch-popup-why {
+  font-size: 1.05rem;
+  color: #e6e1c8;
 }
 .ch-line {
   position: absolute;

@@ -11,6 +11,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { structuredCall, StructuredCallError } from './structured-call';
 import { isHanCodePoint } from '@shared/progress/known';
+import { ENGLISH_INDEX_FILE, englishIndexKey } from '@shared/chars/englishIndex';
 import {
   CHAR_BATCH_MAX,
   CHAR_DICT_VERSION,
@@ -160,6 +161,36 @@ export async function getWordRecords(
     else missing.push(w);
   }
   return { records, missing };
+}
+
+// ── English → Chinese, clear hits only (shared/chars/englishIndex.ts) ─────
+
+const englishIndexCache = new Map<string, Promise<Record<string, string>>>();
+
+/** The English index (words/en-index.dat), kept in memory per isolate; {} when it isn't deployed. */
+export function getEnglishIndex(loader: ShardLoader, cacheKey = 'assets'): Promise<Record<string, string>> {
+  let p = englishIndexCache.get(cacheKey);
+  if (!p) {
+    p = (readShard(loader, ENGLISH_INDEX_FILE) as unknown as Promise<Record<string, string>>).catch((err) => {
+      englishIndexCache.delete(cacheKey);
+      throw err;
+    });
+    englishIndexCache.set(cacheKey, p);
+  }
+  return p;
+}
+
+/** The one word the dictionary clearly gives for a short English phrase ("rocket" → 火箭), or null. */
+export async function lookupEnglish(loader: ShardLoader, english: string, cacheKey = 'assets'): Promise<string | null> {
+  const key = englishIndexKey(english);
+  if (!key) return null;
+  const index = await getEnglishIndex(loader, cacheKey);
+  return Object.prototype.hasOwnProperty.call(index, key) ? index[key] : null;
+}
+
+/** Test hook. */
+export function clearEnglishIndexCache(): void {
+  englishIndexCache.clear();
 }
 
 // ── "More about 字" ───────────────────────────────────────────────────────

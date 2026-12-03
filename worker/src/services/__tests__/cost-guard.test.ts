@@ -56,6 +56,8 @@ describe('which requests count', () => {
     expect(costGroupFor('POST', '/api/claude/threads/t1/messages/m1/retry')).toBe('ai');
     expect(costGroupFor('POST', '/api/phone/persona-reply')).toBe('ai');
     expect(costGroupFor('POST', '/api/conversation-help/struggle')).toBe('ai');
+    expect(costGroupFor('POST', '/api/conversation-help/searching')).toBe('ai');
+    expect(costGroupFor('POST', '/api/conversation-help/find-word')).toBe('ai');
     expect(costGroupFor('POST', '/api/conversation-sessions')).toBeNull();
     expect(costGroupFor('POST', '/api/ocr/words')).toBe('ai');
     expect(costGroupFor('POST', '/api/ai/english-words')).toBe('ai');

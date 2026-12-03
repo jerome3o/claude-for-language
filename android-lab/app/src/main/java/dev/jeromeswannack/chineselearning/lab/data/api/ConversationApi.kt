@@ -19,6 +19,27 @@ data class StruggleRequestDto(val trigger: StruggleTriggerDto, val lines: List<S
 @Serializable
 data class StruggleAnswerDto(val show: Boolean = false, val hanzi: String = "", val pinyin: String = "", val english: String = "", val why: String = "")
 
+/** POST /api/conversation-help/searching — "is he searching for a word?" (one Jev question, a router). */
+@Serializable
+data class SearchingRequestDto(val lines: List<StruggleLineDto>)
+
+@Serializable
+data class SearchingAnswerDto(val outcome: String? = null, val p_yes: Double = 0.0, val ms: Long = 0, val reason: String? = null)
+
+/** POST /api/conversation-help/find-word — the word he is looking for (the dictionary, else one small model call). */
+@Serializable
+data class FindWordRequestDto(val trigger: StruggleTriggerDto, val lines: List<StruggleLineDto>)
+
+@Serializable
+data class FoundWordDto(
+    val found: Boolean = false,
+    val hanzi: String = "",
+    val pinyin: String = "",
+    val english: String = "",
+    val confidence: Double = 0.0,
+    val source: String = "none",
+)
+
 @Serializable
 data class ConversationWordDto(
     val id: String,
@@ -75,6 +96,10 @@ data class ConversationSummaryDto(
 data class ConversationSummariesDto(val sessions: List<ConversationSummaryDto> = emptyList())
 
 suspend fun Api.checkStruggle(body: StruggleRequestDto): StruggleAnswerDto = post("/api/conversation-help/struggle", body)
+
+suspend fun Api.checkSearching(body: SearchingRequestDto): SearchingAnswerDto = post("/api/conversation-help/searching", body)
+
+suspend fun Api.findConversationWord(body: FindWordRequestDto): FoundWordDto = post("/api/conversation-help/find-word", body)
 
 suspend fun Api.conversationSessions(callId: String? = null): ConversationSummariesDto =
     get("/api/conversation-sessions${if (callId != null) "?call_id=${enc(callId)}" else ""}")
