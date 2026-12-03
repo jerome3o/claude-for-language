@@ -454,6 +454,26 @@ pills stay, Claude reads them, and either can correct the other — by one docum
 - E2E `e2e/tests/lesson-sentence-verdict.spec.ts` (garbled vetoed, a pill reason, Claude striking a pill); Lab
   `SentenceGradingScreenshots`. Screenshots `docs/pr-screenshots/sentence-grading/`.
 
+## 💬 Conversation helper: "is he searching for a word?" (Dec 2026) — UNVALIDATED
+
+Not a graded answer and not a surface of the five-question rubric: ONE choice question (`searchingQuestion` in
+`worker/src/services/jev/rubric.ts`, context `SEARCHING_CONTEXT`) about the learner's last ≤ 6 transcript lines during a
+live conversation — "In their last lines, is the learner searching for a word they don't know in Chinese?" yes / partly /
+no — asked through `askJev` only (`POST /api/conversation-help/searching`, cost guard `ai`, E2E `fakeSearching`).
+
+- **A router, never a verdict**: only a strong yes (P(yes) ≥ 0.6) leads to the one small word-search call; partly waits
+  for a second partly / yes within 30 s; no does nothing. Nothing is ever shown from Jev alone — the word comes from the
+  dictionary or the model (`shared/conversation/searching.ts` `routeSearching`, docs/CONVERSATION_HELPER.md "Finding the
+  word").
+- **Unvalidated**: unlike the rubric above, this question has had NO experiment against labelled transcripts. Its
+  yes-rate, how often a yes leads to a word, and how often he keeps that word are unknown. Cheap limits keep a bad
+  question harmless: ≥ 20 s between routed searches, ≤ 8 an hour, ≤ 360 checks an hour, a higher confidence bar for the
+  word search it routes into (0.7 vs 0.5).
+- **Measured**: `conversation.word_search { trigger: ask | jev, jev: yes | partly | no | failed | none, routed, found,
+  source, outcome, ms }` per check, `conversation.word_action { …, reason }` (did he add / delete a `searching` word) and
+  `conversation.end { …, searching }` (Jev-routed words still on the list). Enums and counts only — never a line.
+- Cost: ≈ $0.0001 a check, ≈ $0.02–0.04 an hour of conversation.
+
 ## Audit: every graded answer in the app (Nov 2026)
 
 "Device" = a deterministic rule on the phone (instant, offline). "Claude" = a model call (latency p50 from the experiment

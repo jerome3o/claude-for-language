@@ -359,3 +359,43 @@ export function readJevSignals(answers: Record<string, JevAnswer> | null | undef
     ...(target ? { target } : {}),
   };
 }
+
+// ------------------------------------------------------------------ 💬 conversation helper: searching for a word
+
+/**
+ * 💬 Conversation helper (docs/CONVERSATION_HELPER.md "Finding the word"): ONE narrow question about the learner's
+ * last few lines of a live conversation — is he searching for a word he doesn't know in Chinese? Not a surface of
+ * the five-question rubric and no grading at all: a ROUTER into the one small word-search call
+ * (shared/conversation/searching.ts `routeSearching`: only a strong yes proceeds). UNVALIDATED — no experiment yet;
+ * every answer is logged (`conversation.word_search`) so it can be measured (docs/INSTANT_FEEDBACK.md).
+ */
+export const SEARCHING_CONTEXT: Context = {
+  context: 'A learner of Mandarin (an English speaker) is having a live spoken conversation in Chinese. The state is the last few lines of the speech-recognition transcript, oldest first: "Me" is the learner, "Them" the person they are talking with, "Someone" a speaker not yet told apart (often the learner, when they are alone). Judge only the learner\'s LAST lines.',
+  rules: [
+    'It is an automatic transcript: punctuation, a missing or doubled little word and a same-sounding wrong character are the recogniser\'s, not the learner\'s.',
+    'Fillers (嗯, 那个, um) and pauses while the learner is saying something they clearly know are ordinary speech, not searching.',
+    'An English word inside the learner\'s Chinese usually stands in for a Chinese word they don\'t know.',
+  ],
+};
+
+export const SEARCHING_QUESTION_ID = 'searching';
+
+export function searchingQuestion(): JevQuestion {
+  return {
+    type: 'choice',
+    instructions: { ...SEARCHING_CONTEXT, question: 'In their last lines, is the learner searching for a word they don\'t know in Chinese?' },
+    criteria: {
+      yes: 'Yes: the learner is stuck on a word — an English word stands in for the Chinese one, they say they don\'t know how to say something, or they hesitate, restart or break off right where a word should come.',
+      partly: 'Maybe: there is some hesitation, a restart or an unfinished sentence, but it may be ordinary thinking; it is not clear that a word is missing.',
+      no: 'No: the learner says what they mean (perhaps simply, with ordinary fillers), or the last lines are not the learner\'s.',
+    },
+  };
+}
+
+/** Jev's answer → { choice, p_yes }, or null when missing / of the wrong shape. */
+export function readSearching(answers: Record<string, JevAnswer> | null | undefined): { choice: 'yes' | 'partly' | 'no'; p_yes: number } | null {
+  const a = answers?.[SEARCHING_QUESTION_ID];
+  if (!a || (a.choice !== 'yes' && a.choice !== 'partly' && a.choice !== 'no')) return null;
+  const p = num(a.probabilities?.yes) ?? (a.choice === 'yes' ? 1 : 0);
+  return { choice: a.choice, p_yes: Math.max(0, Math.min(1, p)) };
+}

@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DING_TONES, POPUP_SHOW_MS, markSpeakerAsMe, markSpeakerAsThem, sessionMinutes, type ConversationSession, type ConversationWord } from '@shared/conversation';
 import { getCallListenSession } from '../api/client';
-import { checkStruggle, deleteConversationWord } from '../api/conversationHelp';
+import { checkSearching, checkStruggle, deleteConversationWord, findConversationWord } from '../api/conversationHelp';
 import { ConversationStream, type StreamState } from '../services/conversation/liveStream';
 import { ConversationHelperEngine, CALIBRATION_MAX_MS, type ShownPopup } from '../services/conversation/helper';
 import { loadConversationLexicon } from '../services/conversation/device';
@@ -212,6 +212,8 @@ export function useConversationHelper(): UseConversationHelper {
           facts: lexicon.facts,
           describe: lexicon.describe,
           checkStruggle: (body) => checkStruggle(body),
+          findWord: (body) => findConversationWord(body),
+          searching: (body) => checkSearching(body),
           online: () => navigator.onLine,
         },
         {
@@ -229,6 +231,7 @@ export function useConversationHelper(): UseConversationHelper {
             setPhase('listening');
           },
           onStruggleCheck: (r) => track('conversation.struggle_check', { where: 'table', kind: r.kind, show: r.show, outcome: r.outcome, ms: r.ms }),
+          onWordSearch: (r) => track('conversation.word_search', { where: 'table', ...r }),
         },
       );
       engineRef.current = engine;
@@ -311,17 +314,18 @@ export function useConversationHelper(): UseConversationHelper {
     setPhase('ended');
     const s = sessionRef.current;
     if (engine && s) {
-      track('conversation.end', { where: 'table', minutes: s.minutes, words: engine.words.length, asked: engine.words.filter((w) => w.reason !== 'unknown').length });
+      track('conversation.end', { where: 'table', minutes: s.minutes, words: engine.words.length, asked: engine.words.filter((w) => w.reason !== 'unknown').length, searching: engine.words.filter((w) => w.reason === 'searching').length });
     }
   }, [cleanup, persist]);
 
   const removeWord = useCallback(
     (id: string) => {
+      const reason = engineRef.current?.words.find((w) => w.id === id)?.reason ?? 'unknown';
       engineRef.current?.removeWord(id);
       persist(phase === 'ended');
       const sid = sessionRef.current?.id;
       if (sid && phase === 'ended') void deleteConversationWord(sid, id).catch(() => undefined);
-      track('conversation.word_action', { action: 'delete', where: 'table' });
+      track('conversation.word_action', { action: 'delete', where: 'table', reason });
     },
     [persist, phase],
   );

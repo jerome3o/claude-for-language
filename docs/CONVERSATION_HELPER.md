@@ -74,7 +74,9 @@ still go on the list afterwards (`popupLeftovers`). Pinyin + meaning come from t
 - **Rules on his speech** (`detectAsks`): 什么意思 / X是什么 (a short question, X not 这 / 那 / 你…) /
   怎么说 / 再说一遍 / 你说什么 / 听不懂 / 不明白 / "what does … mean" / "how do you say …" / "the Chinese for
   …", and an English word inside his Chinese (fillers like OK / um ignored).
-- **"Let me ask a couple of times"** (`noteAsk`): the first ask never fires. It fires on the second ask
+- **A direct word ask fires at once** (Dec 2026 — see "Finding the word" below): `isExplicitAsk` → the word
+  search, no second ask.
+- **"Let me ask a couple of times"** (`noteAsk`) for everything else: the first ask never fires. It fires on the second ask
   about the same word / English word within 2 min, or — for an ask with no word ("什么意思？") — on a
   second ask after the other person spoke in between (they explained and he still asks; it is then about
   the earlier word). The same thing never fires twice within 3 min; nothing within 10 s of the last.
@@ -84,6 +86,69 @@ still go on the list afterwards (`popupLeftovers`). Pinyin + meaning come from t
   once, labelled "You asked about this" / "In Chinese". Offline → no check.
 
 Not done (left for later): "saying it wrong repeatedly" as its own rule, and grammar-pattern pop-ups.
+
+## Finding the word (Dec 2026)
+
+Jerome tested the Lab app alone ("2 Dec · 1 min · 0 words"): 没有别的人。 / 现在。 / 我不知道怎么说"rocket"。 — and
+waited for 火箭. Nothing came: an ask never fired the FIRST time, and alone nobody spoke in between. "It would be good
+if it notices me struggling. A little Jev thing like 'is he struggling to find a word?', then a quick Claude call with
+the transcript … just one word: pinyin, 汉字, English, and use our dictionary." Two triggers, ONE word search:
+
+**1. An explicit ask fires at once** (`isExplicitAsk` + `noteAsk(…, explicit)`, `shared/conversation/struggle.ts`). The
+"not too eager" rule was about guessing he struggles, not about a question he asked. Explicit:
+
+- `how_say` with an English word or phrase: "<English> 怎么说 / 怎么讲 / 咋说 / 中文叫什么 / 中文是什么 / 用中文怎么说
+  <English>", "how do you say / how do I say / how would you say X", "what's the Chinese for X", "the word for X",
+  "what's / what is X in Chinese / in Mandarin", and Jerome's 我不知道怎么说"rocket" (`HOW_SAY_PHRASES`);
+- `what_means` about a Chinese word he has just HEARD: "X是什么意思 / X是什么" where X is in a line of the other
+  person's (or an unknown speaker's) in the last 30 s.
+
+Only the same word fired within 3 min holds it back (the 10 s global cooldown doesn't apply: he asked). Everything else
+(再说一遍, 听不懂, a bare 什么意思, an English word inside his Chinese, a Chinese `how_say`) keeps the two-ask rule and the
+old `/struggle` check. An explicit ask is never sent to Jev.
+
+**2. Jev at an interval for implicit struggle** (`shared/conversation/searching.ts`, a ROUTER — docs/INSTANT_FEEDBACK.md):
+
+- **When** (`noteMyLine`, on each finished line of his — role me, or unknown when nobody is mapped): at once at the
+  pause after a line with a struggle signal (`struggleSignals`: a filler 呃 / 嗯 / 额 / um / uh, a restart — 我我, 我想我想,
+  "the the", "…" —, a clause broken off — "，" at the end, or no full stop after 的 / 一个 / 想 / 要… —, an English word
+  inside his Chinese), else every `JEV_INTERVAL_MS` (9 s) of new speech from him. Never two checks within
+  `JEV_MIN_GAP_MS` (4 s), none during `JEV_ROUTED_COOLDOWN_MS` (20 s) after a Jev-routed search, at most
+  `JEV_ROUTED_PER_HOUR` (8) routed searches and `JEV_CHECKS_PER_HOUR` (360) checks an hour.
+- **The question** (`POST /api/conversation-help/searching { lines }` → `{ outcome: yes | partly | no | null, p_yes }`;
+  rubric `searchingQuestion`, `worker/src/services/jev/rubric.ts`; through `askJev` only — 1.5 s timeout, never throws):
+  "In their last lines, is the learner searching for a word they don't know in Chinese?" about his last ≤ 6 lines
+  (≤ 30 s). No key / a failure → `outcome: null`, nothing happens.
+- **What the answer does** (`routeSearching`): only a strong yes (P(yes) ≥ `JEV_YES_P` 0.6) proceeds to the word
+  search; partly (or a weaker yes) arms — the next line of his is checked at once, and a second partly / yes within
+  `JEV_PARTLY_WINDOW_MS` (30 s) proceeds; no disarms. **Unvalidated** (no experiment yet): every check is logged.
+
+**The word search** (`POST /api/conversation-help/find-word { trigger: { kind: how_say | what_means | searching, target },
+lines }` → `{ found, hanzi, pinyin, english, confidence, source: dictionary | model | none }`,
+`worker/src/services/conversation-word.ts`):
+
+1. **The dictionary first, no model**: a Chinese word asked about is its own word / character record; an English word
+   with a CLEAR hit in the English index answers directly ("rocket" → 火箭, "passport" → 护照). The index
+   (`worker/char-dict/words/en-index.dat`, ~29k keys, 300 kB; `npm run build:english-index` after a word-dictionary
+   rebuild; rules `shared/chars/englishIndex.ts`) indexes each word's FIRST sense (and single characters with their
+   word-frequency rank), a later gloss of that sense counting 4× rarer, and keeps a key only when one word owns it —
+   the only candidate, or ≥ 3× more frequent than the next (and ranked ≤ 30,000). "receipt" (收据 vs 凭证), "run",
+   "subway" are not clear → the model, which sees the context. "to run" stays a verb key: a verb never answers a noun.
+2. **Else ONE small model call** (`structuredCall`, the fast model, thinking off, forced `word` tool, 10 s): the last
+   ~30 s / 12 lines + what was asked → `{ found, hanzi, pinyin, english, confidence }`. Found only at confidence ≥
+   `FIND_WORD_MIN_CONFIDENCE` (0.5; a Jev-routed search `FIND_WORD_MIN_CONFIDENCE_SEARCHING` 0.7). The hanzi is checked
+   against the word / character dictionary: its pinyin wins; a word the dictionary lacks needs confidence ≥ 0.8.
+3. E2E_TEST_MODE → `fakeFindWord` / `fakeSearching` FIRST (rocket → 火箭, apple → 苹果, an English word in his last line
+   → Jev yes, 呃 → partly). Cost guard group **`ai`** for both routes. Offline → nothing (the stream is paused anyway).
+
+**The pop-up**: the same big hanzi / pinyin / English card with the ding, shown at once (a priority pop-up). Reason
+`asked` ("You asked about this") for an explicit ask, `searching` ("Looking for this?") for a Jev-routed one; the line
+under it says what it answers (`wordFoundWhy`): "rocket → 火箭 huǒjiàn", "报销 bàoxiāo — to claim expenses", "Looking for
+this word?". It goes on the session's list like any word; the summary says "· 1 you were looking for".
+
+Web `services/conversation/helper.ts` (`runFindWord`, `runSearching`), Lab `data/conversation/ConversationEngine.kt`;
+both on the table and in a call (my own lines). Parity: `parity/fixtures/conversation.ts` (Jerome's exact transcript
+among the struggle cases, the signals, random Jev sequences) ↔ `ConversationParityTest`.
 
 ## In a video call
 
@@ -174,18 +239,23 @@ person's lines before his own, whole-word matches first).
 
 Soniox real-time is billed per streamed minute: ≈ **$0.12 an hour** of conversation (plus ~2–3 key
 mints). The struggle check runs only after a second ask: ~400 tokens in / ~60 out on the small model
-(≈ $0.0006), a handful an hour at most → **≈ $0.12–0.13 per hour**. The unknown-word pop-ups cost nothing
+(≈ $0.0006), a handful an hour at most. Finding the word adds: Jev ≈ $0.0001 a check, at most one per ~9 s of his own
+speech plus signal checks (≈ 150–250 an hour when he talks half the time, capped at 360) → ≈ $0.02–0.04; the word
+search ≈ $0.0008 a model call (≈ 500 tokens in / 60 out), ≤ 8 Jev-routed an hour plus his explicit asks — many answered
+by the dictionary for free → ≤ $0.01. **≈ $0.15–0.17 per hour** in all. The unknown-word pop-ups cost nothing
 (on the device). "Make flashcards" is one chat-sized call (~$0.01–0.03) when he asks; kept audio costs R2
 storage only (~14 MB an hour).
 
 ## Analytics
 
 `conversation.open | start | calibrated | swap_speaker | popup | struggle_check | listen_state | end |
-word_action | flashcards`, `call.word_popups { on }`, `server.conversation_saved | conversation_audio_kept` — enums and counts only, never a word or a sentence.
+word_action | flashcards | word_search`, `call.word_popups { on }`, `server.conversation_saved | conversation_audio_kept` — enums and counts only, never a word or a sentence.
 
 ## Tests
 
 `shared/conversation/conversation.test.ts`, `frontend/src/services/conversation/helper.test.ts`,
-`worker/src/services/__tests__/conversation-help.test.ts`, `conversation-kept-audio.test.ts` (storage, the
+`worker/src/services/__tests__/conversation-help.test.ts`, `conversation-word.test.ts` (the English index, the Jev
+question, the word search), `conversation-kept-audio.test.ts` (storage, the
 Real voices source, links, the search hook; a synthetic WAV header), `e2e/tests/conversation-helper.spec.ts` (a fake
-Soniox socket the test feeds diarized tokens), Lab `ConversationParityTest` + `ConversationScreenshots`.
+Soniox socket the test feeds diarized tokens; "finding the word": Jerome's test → 火箭 at once, a Jev-routed 苹果), Lab
+`ConversationParityTest`, `ConversationEngineWordFindingTest` + `ConversationScreenshots`.

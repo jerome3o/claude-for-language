@@ -3,11 +3,22 @@
  * (docs/CONVERSATION_HELPER.md). Framework-free: finished utterances in (services/conversation/
  * liveStream.ts), pop-ups and the session's word list out. The rules are all shared
  * (shared/conversation): who is speaking, which words pop (deterministic, no model), when he is
- * struggling (rules, then ONE small model check only when they fire).
+ * struggling (rules, then ONE small model check only when they fire), and the word he is looking for
+ * (an explicit ask at once; Jev at an interval as a router — shared/conversation/searching.ts).
  */
 import {
   addStrugglePopup,
   detectAsks,
+  EMPTY_SEARCHING,
+  englishHint,
+  isExplicitAsk,
+  noteMyLine,
+  routeSearching,
+  searchingContext,
+  wordFoundWhy,
+  type FindWordKind,
+  type JevSearchingChoice,
+  type SearchingState,
   EMPTY_POPUPS,
   EMPTY_STRUGGLE,
   hearUtterance,
@@ -40,6 +51,25 @@ export interface StruggleAnswerLike {
   why: string;
 }
 
+export interface FoundWordLike {
+  found: boolean;
+  hanzi: string;
+  pinyin: string;
+  english: string;
+  source: 'dictionary' | 'model' | 'none';
+}
+
+/** One run of the word search, for `conversation.word_search` (enums / counts only). */
+export interface WordSearchEvent {
+  trigger: 'ask' | 'jev';
+  jev: JevSearchingChoice | 'failed' | 'none';
+  routed: boolean;
+  found: boolean;
+  source: 'dictionary' | 'model' | 'none';
+  outcome: 'ok' | 'offline' | 'failed' | 'skipped';
+  ms: number;
+}
+
 export interface HelperDeps {
   /** Word texts of an utterance, in order (the device segmenter). */
   segment: (text: string) => string[];
@@ -47,6 +77,10 @@ export interface HelperDeps {
   /** Pinyin + meaning from the device dictionaries (may be '' when nothing is known). */
   describe: (word: string) => Promise<{ pinyin: string; english: string }>;
   checkStruggle: (body: { trigger: { kind: StruggleFire['kind']; target: string | null }; lines: Array<{ role: SpeakerRole; text: string }> }) => Promise<StruggleAnswerLike>;
+  /** POST /api/conversation-help/find-word (absent → explicit asks fall back to the struggle check). */
+  findWord?: (body: { trigger: { kind: FindWordKind; target: string | null }; lines: Array<{ role: SpeakerRole; text: string }> }) => Promise<FoundWordLike>;
+  /** POST /api/conversation-help/searching (absent → no Jev checks). */
+  searching?: (body: { lines: Array<{ role: SpeakerRole; text: string }> }) => Promise<{ outcome: JevSearchingChoice | null; p_yes: number }>;
   online: () => boolean;
   now?: () => number;
   newId?: () => string;
@@ -73,6 +107,7 @@ export interface HelperEvents {
   onLine?: (line: TranscriptLine & { speaker: string | null }) => void;
   onCalibrated?: (result: 'found' | 'none') => void;
   onStruggleCheck?: (r: { kind: StruggleFire['kind']; show: boolean; outcome: 'ok' | 'offline' | 'failed'; ms: number }) => void;
+  onWordSearch?: (r: WordSearchEvent) => void;
 }
 
 /** How long the "say a sentence so I know your voice" step listens at most. */
@@ -82,6 +117,7 @@ export class ConversationHelperEngine {
   speakers: SpeakerMap;
   popups: PopupState = EMPTY_POPUPS;
   struggle: StruggleState = EMPTY_STRUGGLE;
+  searching: SearchingState = EMPTY_SEARCHING;
   /** Every finished line of this session (for the check's context; saved only with "Keep the transcript"). */
   lines: Array<TranscriptLine & { speaker: string | null; wall_start: number; wall_end: number }> = [];
   /** "🎙 Keep the audio": when the kept recording started (epoch ms); lines are placed in it. */
@@ -144,12 +180,78 @@ export class ConversationHelperEngine {
 
     const asks = role === 'them' ? [] : detectAsks(u.text);
     if (role === 'them' || (role === 'unknown' && asks.length === 0)) this.struggle = noteThemSpoke(this.struggle, at);
+    const before = this.lines.slice(0, -1);
+    let explicitAsk = false;
     for (const ask of asks) {
-      const r = noteAsk(this.struggle, ask, at);
+      const explicit = !!this.deps.findWord && isExplicitAsk(ask, before, at);
+      explicitAsk = explicitAsk || explicit;
+      const r = noteAsk(this.struggle, ask, at, explicit);
       this.struggle = r.state;
-      if (r.fire) void this.runCheck(r.fire, u.text);
+      if (r.fire?.explicit && (r.fire.kind === 'how_say' || r.fire.kind === 'what_means')) void this.runFindWord(r.fire.kind, r.fire.target, u.text, 'ask', 'none');
+      else if (r.fire) void this.runCheck(r.fire, u.text);
+    }
+    // "Is he searching for a word?" — his lines, at an interval or after a struggle signal (Jev, a router).
+    if (role !== 'them' && this.deps.searching) {
+      const s = noteMyLine(this.searching, u.text, at, explicitAsk);
+      this.searching = s.state;
+      if (s.check) void this.runSearching(u.text);
     }
     this.tick();
+  }
+
+  /** One Jev question about his last lines; a routed answer goes on to the word search. */
+  private async runSearching(sentence: string): Promise<void> {
+    const started = this.now();
+    if (!this.deps.online() || !this.deps.searching) return;
+    let answer: { outcome: JevSearchingChoice | null; p_yes: number } | null = null;
+    try {
+      const lines = searchingContext(this.lines, this.now()).map((l) => ({ role: l.role, text: l.text }));
+      answer = await this.deps.searching({ lines });
+    } catch {
+      answer = null;
+    }
+    const r = routeSearching(this.searching, answer?.outcome ? { choice: answer.outcome, p_yes: answer.p_yes } : null, this.now());
+    this.searching = r.state;
+    const jev = answer?.outcome ?? 'failed';
+    if (!r.proceed) {
+      this.events.onWordSearch?.({ trigger: 'jev', jev, routed: false, found: false, source: 'none', outcome: answer ? 'ok' : 'failed', ms: this.now() - started });
+      return;
+    }
+    await this.runFindWord('searching', englishHint(sentence), sentence, 'jev', jev, started);
+  }
+
+  /** The word he is looking for (an explicit ask, or a Jev-routed search) → a pop-up at once. */
+  private async runFindWord(
+    kind: FindWordKind,
+    target: string | null,
+    sentence: string,
+    trigger: 'ask' | 'jev',
+    jev: WordSearchEvent['jev'],
+    started = this.now(),
+  ): Promise<void> {
+    const report = (found: boolean, source: WordSearchEvent['source'], outcome: WordSearchEvent['outcome']) =>
+      this.events.onWordSearch?.({ trigger, jev, routed: trigger === 'jev', found, source, outcome, ms: this.now() - started });
+    if (!this.deps.online() || !this.deps.findWord) return report(false, 'none', 'offline');
+    try {
+      const lines = struggleContext(this.lines, this.now()).map((l) => ({ role: l.role, text: l.text }));
+      const word = await this.deps.findWord({ trigger: { kind, target }, lines });
+      report(word.found, word.found ? word.source : 'none', 'ok');
+      if (!word.found || !word.hanzi) return;
+      this.popups = addStrugglePopup(this.popups, {
+        hanzi: word.hanzi,
+        sentence,
+        reason: trigger === 'jev' ? 'searching' : 'asked',
+        status: this.deps.facts(word.hanzi).status,
+        role: 'me',
+        heard_at: this.now(),
+        pinyin: word.pinyin,
+        english: word.english,
+      });
+      this.whys.set(word.hanzi, wordFoundWhy(kind, target, word));
+      this.tick();
+    } catch {
+      report(false, 'none', 'failed');
+    }
   }
 
   private async runCheck(fire: StruggleFire, sentence: string): Promise<void> {

@@ -4,6 +4,11 @@
  *   POST   /conversation-help/struggle        { trigger: { kind, target }, lines: [{ role, text }] }
  *                                             → { show, hanzi, pinyin, english, why }   (cost guard `ai`)
  *                                             400 bad request · 503 { retryable } · 502 declined
+ *   POST   /conversation-help/searching      { lines: [{ role, text }] } (≤ 6) → { outcome: yes | partly | no | null,
+ *                                             p_yes, ms, reason? } — ONE Jev question, a router (cost guard `ai`)
+ *   POST   /conversation-help/find-word      { trigger: { kind: how_say | what_means | searching, target }, lines }
+ *                                             → { found, hanzi, pinyin, english, confidence, source: dictionary | model | none }
+ *                                             (the dictionary first, else one small model call; cost guard `ai`)
  *   POST   /conversation-sessions             a whole ConversationSession (shared/conversation/sessions.ts),
  *                                             idempotent by client ids → { session }
  *   GET    /conversation-sessions[?call_id=]  → { sessions: SessionSummary[] }
@@ -37,6 +42,9 @@ import {
   struggleCheck,
 } from '../services/conversation-help';
 import { StructuredCallError } from '../services/structured-call';
+import { findWord, parseFindWordRequest, parseSearchingRequest, searchingCheck } from '../services/conversation-word';
+import { assetsShardLoader } from '../services/char-dict';
+import { jevDeps } from '../services/jev/client';
 import { trackServer } from '../services/analytics/server-events';
 import {
   conversationAudioFor,
@@ -64,6 +72,29 @@ conversationHelp.post('/conversation-help/struggle', async (c) => {
     return c.json(await struggleCheck(req, { apiKey: c.env.ANTHROPIC_API_KEY, fake }));
   } catch (error) {
     console.error('[conversation-help] struggle check failed:', error instanceof Error ? error.message : error);
+    const retryable = !(error instanceof StructuredCallError) || error.retryable;
+    return c.json({ error: 'No answer right now.', retryable }, retryable ? 503 : 502);
+  }
+});
+
+// "Is he searching for a word?" — one Jev question (docs/CONVERSATION_HELPER.md "Finding the word"). Never an error
+// for a Jev failure: { outcome: null, reason } and the device carries on.
+conversationHelp.post('/conversation-help/searching', async (c) => {
+  const req = parseSearchingRequest(await c.req.json().catch(() => null));
+  if (typeof req === 'string') return c.json({ error: req }, 400);
+  return c.json(await searchingCheck(req, { fake: c.env.E2E_TEST_MODE === 'true', jev: jevDeps(c.env) }));
+});
+
+// The word he is looking for: the dictionary first, else one small model call with the transcript.
+conversationHelp.post('/conversation-help/find-word', async (c) => {
+  const req = parseFindWordRequest(await c.req.json().catch(() => null));
+  if (typeof req === 'string') return c.json({ error: req }, 400);
+  const fake = c.env.E2E_TEST_MODE === 'true';
+  try {
+    return c.json(await findWord(req, { fake, apiKey: c.env.ANTHROPIC_API_KEY, loader: assetsShardLoader(c.env.CHAR_DICT) }));
+  } catch (error) {
+    if (error instanceof Error && error.message === 'AI is not configured') return c.json({ error: 'This needs Claude, which isn’t set up on this server.', retryable: false }, 503);
+    console.error('[conversation-help] find-word failed:', error instanceof Error ? error.message : error);
     const retryable = !(error instanceof StructuredCallError) || error.retryable;
     return c.json({ error: 'No answer right now.', retryable }, retryable ? 503 : 502);
   }

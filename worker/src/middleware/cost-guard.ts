@@ -62,6 +62,9 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/phone\/persona-reply$/,
   // 💬 Conversation helper: the struggle check (one small model call, only after he asked twice).
   /^\/api\/conversation-help\/struggle$/,
+  // …"is he searching for a word?" (one Jev request, ~$0.0001) and the word search (dictionary, else one small call).
+  /^\/api\/conversation-help\/searching$/,
+  /^\/api\/conversation-help\/find-word$/,
   // …and "Make flashcards from this conversation" (one structuredCall, like the chat's).
   /^\/api\/conversation-sessions\/flashcards\/propose$/,
   // ＋ Add tab (docs/ADD_TAB.md): photo → Chinese lines (a Gemini vision call). English → words is /api/ai/*.
