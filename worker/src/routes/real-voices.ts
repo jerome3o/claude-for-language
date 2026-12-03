@@ -31,7 +31,9 @@ routes.get('/real-voices', async (c) => {
   // a 💬 conversation the learner's card for this word came from, too.
   const preferGroups = await lessonGroupsForNote(c.env.DB, user.id, c.req.query('note_id'));
   const prefer = await preferredConversationSources(c.env.DB, user.id, q);
-  const result = await searchRealVoices(c.env.DB, user.id, q, { limit, dict: segmentDictionary(), freq: frequencyIndex(), preferGroups, prefer });
+  // ?include_own=1: also his own lines (left out by default — every app surface wants other voices only).
+  const includeOwn = c.req.query('include_own') === '1';
+  const result = await searchRealVoices(c.env.DB, user.id, q, { limit, dict: segmentDictionary(), freq: frequencyIndex(), preferGroups, prefer, includeOwn });
   const available = result.matches.length ? result.sources : await countMySources(c.env.DB, user.id);
   return c.json({ ...result, available_sources: available, enabled: realVoicesEnabled(user), ms: Date.now() - started });
 });

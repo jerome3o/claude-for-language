@@ -14,6 +14,7 @@
  * transcribe — tap to retry"; offline → the recording is kept and the server checks it once the
  * attempt uploads. The check never blocks the buttons. Lab: SpeakingAnswerView (ui/lessons).
  */
+import { SelfAssessButtons } from './SelfAssessButtons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ExerciseAnswer, LessonSentence } from '@shared/lesson';
 import { speakingClock, speakingTakeLine } from '@shared/lesson/speakingTake';
@@ -145,10 +146,17 @@ export function SpeakingAnswer(props: {
       )}
       {example && <SayItAgain hanzi={example.hanzi} exerciseType={exerciseType} kind="example" />}
       {mediaKey && blob && <p className="result-explanation small">Your tutor can listen to this recording.</p>}
-      <TakeLockActions>
-        <button className={`practice-btn${ac.suggested === 'missed_it' ? ' suggested' : ''}`} onClick={() => onNext(false, answer(), blob ?? undefined)} data-testid="lesson-missed-it">✗ Not quite</button>
-        <button className={`practice-btn primary${ac.suggested === 'got_it' ? ' suggested' : ''}`} onClick={() => onNext(true, answer(), blob ?? undefined)} data-testid="lesson-got-it">{props.gotItLabel ?? '✓ I said it well'}</button>
-      </TakeLockActions>
+      <SelfAssessButtons
+          exerciseType={exerciseType}
+          suggested={ac.suggested}
+          verdict={ac.verdict}
+          checking={ac.checking}
+          far={false}
+          missedLabel="✗ Not quite"
+          gotLabel={props.gotItLabel ?? '✓ I said it well'}
+          onMissed={() => onNext(false, answer(), blob ?? undefined)}
+          onGot={() => onNext(true, answer(), blob ?? undefined)}
+        />
       {/* Claude's check LAST, below the buttons: "Claude is checking…" then the verdict, nothing above moves. */}
       {!skipped && text ? ac.view(text, speak, { offered: example?.hanzi ?? null }) : null}
     </>

@@ -55,9 +55,16 @@ interface HitRow {
 export const PER_SOURCE = 6;
 
 /** `groups` > 0: only sources of those groups (bound from ?4 / ?5 on). */
-function hitSql(like: boolean, groups = 0): string {
+function hitSql(like: boolean, groups = 0, includeOwn = false): string {
   const first = like ? 5 : 4;
   const groupClause = groups > 0 ? ` AND s.group_id IN (${Array.from({ length: groups }, (_, k) => `?${first + k}`).join(', ')})` : '';
+  // The learner's OWN voice (his lesson microphone, the "me" of a kept conversation) is left out unless
+  // asked for: he wants to hear his tutor and real speakers, never his own halting lines (Dec 2026).
+  // The recordings themselves are kept (lesson review, the source page).
+  const ownClause = includeOwn
+    ? ''
+    : ` AND NOT (s.kind = 'call' AND EXISTS (SELECT 1 FROM call_recording_pieces op WHERE op.id = s.source_id AND op.user_id = ?2))` +
+      ` AND NOT (s.kind = 'conversation' AND g.speaker = 'me')`;
   return `SELECT h.src, h.idx, h.char_start, h.word, g.start_ms, g.end_ms, g.text, g.pinyin, g.english, g.speaker, g.char_times,
       s.ref, s.kind, s.source_id, s.title, s.label, s.playable, s.media_path, s.group_id, s.segment_count, ${addedAtSql('s', '?2')} AS added_at,
       CASE WHEN s.kind = 'call' THEN EXISTS (SELECT 1 FROM call_recording_pieces op WHERE op.id = s.source_id AND op.user_id = ?2) ELSE 0 END AS own_voice
@@ -68,7 +75,7 @@ function hitSql(like: boolean, groups = 0): string {
     ) h
     JOIN real_audio_sources s ON s.rid = h.src
     JOIN real_audio_segments g ON g.src = h.src AND g.idx = h.idx
-    WHERE h.rn <= ${PER_SOURCE} AND s.status = 'ready' AND ${accessSql('s', '?2')}${groupClause}
+    WHERE h.rn <= ${PER_SOURCE} AND s.status = 'ready' AND ${accessSql('s', '?2')}${groupClause}${ownClause}
     ORDER BY h.src DESC, h.rn LIMIT ?3`;
 }
 
@@ -125,7 +132,7 @@ export async function searchRealVoices(
   db: D1Database,
   userId: string,
   rawQuery: string,
-  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null; preferGroups?: string[]; prefer?: ReadonlySet<string> },
+  opts: { limit?: number; dict: SegmentDictionary; freq: FrequencyIndex | null; preferGroups?: string[]; prefer?: ReadonlySet<string>; includeOwn?: boolean },
 ): Promise<RealVoiceSearchResult> {
   const q = normalizeRealVoiceQuery(rawQuery);
   const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(opts.limit ?? DEFAULT_LIMIT)));
@@ -140,7 +147,7 @@ export async function searchRealVoices(
   // The lesson's own moments first (a common word's newest sources must never crowd them out).
   for (const g of groups.length ? [groups, []] : [[]]) {
     if (isOneWord) {
-      const rows = await db.prepare(hitSql(false, g.length)).bind(q, userId, CANDIDATES, ...g).all<HitRow>();
+      const rows = await db.prepare(hitSql(false, g.length, opts.includeOwn)).bind(q, userId, CANDIDATES, ...g).all<HitRow>();
       for (const r of rows.results ?? []) {
         const key = `${r.src}:${r.idx}:${r.char_start}`;
         if (seen.has(key)) continue;
@@ -148,7 +155,7 @@ export async function searchRealVoices(
         candidates.push(toMatch(r, r.char_start, len, len > 1 || r.word === 1, preferred));
       }
     }
-    if (len > 1) await phraseHits(db, userId, q, len, opts.freq, g, preferred, seen, candidates);
+    if (len > 1) await phraseHits(db, userId, q, len, opts.freq, g, preferred, seen, candidates, opts.includeOwn);
   }
   const ordered = orderRealVoiceMatches(candidates, limit);
   // The hook for sources the learner's own cards came from (💬 a conversation his card was made in): first.
@@ -167,10 +174,11 @@ async function phraseHits(
   preferred: ReadonlySet<string>,
   seen: Set<string>,
   candidates: RealVoiceMatch[],
+  includeOwn = false,
 ): Promise<void> {
   {
     const driver = rarestChar(q, freq);
-    const rows = await db.prepare(hitSql(true, groups.length)).bind(driver, userId, CANDIDATES, likePattern(q), ...groups).all<HitRow>();
+    const rows = await db.prepare(hitSql(true, groups.length, includeOwn)).bind(driver, userId, CANDIDATES, likePattern(q), ...groups).all<HitRow>();
     const doneSeg = new Set<string>();
     for (const r of rows.results ?? []) {
       const segKey = `${r.src}:${r.idx}`;

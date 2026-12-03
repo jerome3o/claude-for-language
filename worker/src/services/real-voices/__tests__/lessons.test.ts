@@ -33,8 +33,8 @@ function memBucket() {
   return { bucket: bucket as unknown as R2Bucket, objects };
 }
 
-const search = (db: D1Database, user: string, q: string, preferGroups?: string[]) =>
-  searchRealVoices(db, user, q, { dict: segmentDictionary(), freq: frequencyIndex(), preferGroups });
+const search = (db: D1Database, user: string, q: string, preferGroups?: string[], includeOwn = true) =>
+  searchRealVoices(db, user, q, { dict: segmentDictionary(), freq: frequencyIndex(), preferGroups, includeOwn });
 
 // 3 Oct 2026, 10:00 UTC
 const LESSON_AT = Date.UTC(2026, 9, 3, 10, 0, 0);
@@ -209,6 +209,15 @@ describe('lesson pieces as Real voices sources', () => {
     // The tutor hearing the same lesson: the student's track is not HER voice.
     const tutor = await search(db, 'minghui', '银行', []);
     expect(tutor.matches.filter((m) => m.own_voice).map((m) => m.src)).not.toContain('call:p-student');
+  });
+
+  it('leaves the learner\'s own voice out by default (the apps never ask for it)', async () => {
+    const mine = [...new Set((await search(db, 'jerome', '银行', [], false)).matches.map((m) => m.src))].sort();
+    expect(mine).toEqual(['call:p-tutor', 'call:p-tutor-old']);
+    // Seen from the tutor's side, HER microphone is the one left out — the student's track stays.
+    const hers = [...new Set((await search(db, 'minghui', '银行', [], false)).matches.map((m) => m.src))].sort();
+    expect(hers).not.toContain('call:p-tutor');
+    expect(hers).toContain('call:p-student');
   });
 
   it("a student's copy of a card keeps the lesson it was made in", async () => {

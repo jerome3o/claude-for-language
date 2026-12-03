@@ -108,6 +108,19 @@ export const ANSWER_CHECK_FIXTURES: Array<{ answer: string; model: string; engli
       }],
     },
   },
+  {
+    // A clearly wrong answer (docs/STUDY_SESSION.md, shared/lesson/selfAssess.ts): English words where the Chinese is
+    // needed — only ✗ Missed it is offered.
+    english: 'In ten years, robots may be able to cook for us.',
+    model: '再过十年，机器人可能就能给我们做饭了。',
+    answer: '再过十年，robots可能就能cook了。',
+    result: {
+      verdict: 'wrong',
+      headline: 'Robots and cooking need their Chinese words: 机器人, 做饭.',
+      corrected: '再过十年，机器人可能就能给我们做饭了。',
+      tips: [{ text: '机器人 (jīqìrén) is "robot"; 做饭 (zuòfàn) is "to cook"; 给我们 = for us.', quote: 'robots' }],
+    },
+  },
 ];
 
 /**
