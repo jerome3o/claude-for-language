@@ -97,6 +97,68 @@ describe('ConversationHelperEngine', () => {
   });
 });
 
+describe('finding the word (an explicit ask at once; Jev as a router)', () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const rocket = { found: true, hanzi: '火箭', pinyin: 'huǒjiàn', english: 'rocket', source: 'dictionary' as const };
+
+  it('Jerome alone: "我不知道怎么说"rocket"。" said once → rocket → 火箭 at once', async () => {
+    const findWord = vi.fn(async () => rocket);
+    const searching = vi.fn(async () => ({ outcome: 'no' as const, p_yes: 0.1 }));
+    const events: unknown[] = [];
+    const { engine, popups, checks, advance } = setup({ findWord, searching });
+    (engine as unknown as { events: { onWordSearch: (r: unknown) => void } }).events.onWordSearch = (r) => events.push(r);
+    engine.setSpeakers({ me: '1' });
+    engine.hear({ speaker: '1', text: '没有别的人。', start_ms: 0, end_ms: 0 });
+    advance(3000);
+    engine.hear({ speaker: '1', text: '现在。', start_ms: 0, end_ms: 0 });
+    advance(3000);
+    engine.hear({ speaker: '1', text: '我不知道怎么说"rocket"。', start_ms: 0, end_ms: 0 });
+    expect(findWord).toHaveBeenCalledTimes(1);
+    expect(findWord.mock.calls[0]).toEqual([{ trigger: { kind: 'how_say', target: 'rocket' }, lines: [
+      { role: 'me', text: '没有别的人。' },
+      { role: 'me', text: '现在。' },
+      { role: 'me', text: '我不知道怎么说"rocket"。' },
+    ] }]);
+    expect(checks).not.toHaveBeenCalled();
+    expect(searching).not.toHaveBeenCalled(); // an explicit ask is answered on its own
+    await flush();
+    expect(popups.map((p) => [p.hanzi, p.reason, p.why, p.pinyin])).toEqual([['火箭', 'asked', 'rocket → 火箭 huǒjiàn', 'huǒjiàn']]);
+    expect(engine.words.map((w) => [w.hanzi, w.reason])).toEqual([['火箭', 'asked']]);
+    expect(events).toEqual([{ trigger: 'ask', jev: 'none', routed: false, found: true, source: 'dictionary', outcome: 'ok', ms: 0 }]);
+  });
+
+  it('Jev at a struggle signal: a strong yes → the word search → a "searching" pop-up', async () => {
+    const findWord = vi.fn(async () => rocket);
+    const searching = vi.fn(async () => ({ outcome: 'yes' as const, p_yes: 0.85 }));
+    const { engine, popups } = setup({ findWord, searching });
+    engine.setSpeakers({ me: '1' });
+    engine.hear({ speaker: '1', text: '我想坐 rocket 去月球。', start_ms: 0, end_ms: 0 });
+    expect(searching).toHaveBeenCalledWith({ lines: [{ role: 'me', text: '我想坐 rocket 去月球。' }] });
+    await flush();
+    expect(findWord).toHaveBeenCalledWith({ trigger: { kind: 'searching', target: 'rocket' }, lines: [{ role: 'me', text: '我想坐 rocket 去月球。' }] });
+    await flush();
+    expect(popups.map((p) => [p.hanzi, p.reason, p.why])).toEqual([['火箭', 'searching', 'rocket → 火箭 huǒjiàn']]);
+  });
+
+  it('partly waits for a second signal; no never routes', async () => {
+    const findWord = vi.fn(async () => rocket);
+    const answers = [{ outcome: 'partly' as const, p_yes: 0.3 }, { outcome: 'partly' as const, p_yes: 0.4 }];
+    const searching = vi.fn(async () => answers.shift() ?? { outcome: 'no' as const, p_yes: 0 });
+    const { engine, advance } = setup({ findWord, searching });
+    engine.setSpeakers({ me: '1' });
+    engine.hear({ speaker: '1', text: '我想，呃，去', start_ms: 0, end_ms: 0 });
+    await flush();
+    expect(findWord).not.toHaveBeenCalled();
+    advance(5000);
+    engine.hear({ speaker: '1', text: '那个地方。', start_ms: 0, end_ms: 0 }); // armed: checked at once
+    await flush();
+    await flush();
+    expect(searching).toHaveBeenCalledTimes(2);
+    expect(findWord).toHaveBeenCalledTimes(1);
+    expect(findWord.mock.calls[0]).toEqual([expect.objectContaining({ trigger: { kind: 'searching', target: null } })]);
+  });
+});
+
 describe('🎙 Keep the audio: lines placed in the recording', () => {
   it('turns wall-clock token times into ms from the recording’s start', async () => {
     const { wallClock } = await import('./liveStream');

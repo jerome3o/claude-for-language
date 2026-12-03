@@ -36,6 +36,8 @@ import dev.jeromeswannack.chineselearning.lab.data.api.NewNoteBody
 import dev.jeromeswannack.chineselearning.lab.data.api.SentenceChunkDto
 import dev.jeromeswannack.chineselearning.lab.data.api.callListenSession
 import dev.jeromeswannack.chineselearning.lab.data.api.checkStruggle
+import dev.jeromeswannack.chineselearning.lab.data.api.checkSearching
+import dev.jeromeswannack.chineselearning.lab.data.api.findConversationWord
 import dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore
 import dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationDing
 import dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationEngine
@@ -144,7 +146,7 @@ fun ConversationWordsRoute(
                 scope.launch {
                     val msg = BumpStore.bumpHanzi(app, listOf(r.word.hanzi), "conversation").message
                     messages = messages + (r.word.id to msg)
-                    app.analytics.track("conversation.word_action", mapOf("action" to "bump", "where" to where))
+                    app.analytics.track("conversation.word_action", mapOf("action" to "bump", "where" to where, "reason" to r.word.reason))
                 }
             },
             onUpNext = { r ->
@@ -153,12 +155,12 @@ fun ConversationWordsRoute(
                     if (ids.isEmpty()) return@launch
                     val msg = UpNextStore.add(app, ids, null, "conversation").message
                     messages = messages + (r.word.id to msg)
-                    app.analytics.track("conversation.word_action", mapOf("action" to "up_next", "where" to where))
+                    app.analytics.track("conversation.word_action", mapOf("action" to "up_next", "where" to where, "reason" to r.word.reason))
                 }
             },
             onRemove = { w ->
                 onRemove(w)
-                app.analytics.track("conversation.word_action", mapOf("action" to "delete", "where" to where))
+                app.analytics.track("conversation.word_action", mapOf("action" to "delete", "where" to where, "reason" to w.reason))
             },
         ),
         onBack = onBack, onHistory = onHistory, onDelete = onDelete,
@@ -254,6 +256,9 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
                 lexicon, viewModelScope,
                 checkStruggle = { app.repo.api.checkStruggle(it) },
                 online = { app.online.value },
+                findWord = { app.repo.api.findConversationWord(it) },
+                searching = { app.repo.api.checkSearching(it) },
+                onWordSearch = { e -> app.analytics.track("conversation.word_search", e.props("table")) },
                 onPopup = { p -> viewModelScope.launch { show(p) } },
                 onPopupUpdate = { p -> _ui.update { u -> if (u.live.popup?.id == p.id) u.copy(live = u.live.copy(popup = p)) else u }; persist(false) },
                 onLine = { role, text, speaker -> _ui.update { it.copy(live = it.live.copy(line = LiveLine(text, role, speaker, false))) } },
@@ -362,7 +367,7 @@ class ConversationViewModel(private val app: LabApp) : ViewModel() {
             val eng = engine
             if (s != null && eng != null) {
                 val words = eng.wordsSnapshot()
-                app.analytics.track("conversation.end", mapOf("where" to "table", "minutes" to s.minutes, "words" to words.size, "asked" to words.count { it.reason != "unknown" }))
+                app.analytics.track("conversation.end", mapOf("where" to "table", "minutes" to s.minutes, "words" to words.size, "asked" to words.count { it.reason != "unknown" }, "searching" to words.count { it.reason == "searching" }))
             }
             _ui.update { it.copy(ended = true, listening = false, live = it.live.copy(popup = null)) }
         }

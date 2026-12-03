@@ -41,13 +41,13 @@ function WordRow({ word, where, onRemove }: { word: ConversationWord; where: Whe
     if (!noteIds?.length) return;
     const out = await bumpNotes(noteIds.slice(0, 1), 'conversation');
     setMsg(out.message);
-    track('conversation.word_action', { action: 'bump', where });
+    track('conversation.word_action', { action: 'bump', where, reason: word.reason });
   };
   const upNext = async () => {
     if (!noteIds?.length) return;
     const out = await addToUpNext(noteIds.slice(0, 1), { source: 'conversation' });
     setMsg(out.message);
-    track('conversation.word_action', { action: 'up_next', where });
+    track('conversation.word_action', { action: 'up_next', where, reason: word.reason });
   };
 
   return (
@@ -88,7 +88,7 @@ function WordRow({ word, where, onRemove }: { word: ConversationWord; where: Whe
           onClose={() => setAdding(false)}
           onAdded={(added) => {
             setNoteIds([added.noteId]);
-            track('conversation.word_action', { action: 'add', where });
+            track('conversation.word_action', { action: 'add', where, reason: word.reason });
           }}
         />
       )}

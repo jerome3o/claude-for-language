@@ -2,17 +2,26 @@ package dev.jeromeswannack.chineselearning.lab.ui.realvoices
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,16 +55,15 @@ import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
 import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealClipPlayer
 import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesOffline
 import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore
-import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
-import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import kotlinx.coroutines.launch
 
 /*
  * 🎧 Real voices (experimental, docs/REAL_VOICES.md; web components/realVoices/RealVoices.tsx):
- * - [RealVoicesSection]: "🎧 Heard in your audio (N)" — each match with ▶ the word alone, ▶ the
- *   sentence, ＋ More context, the source line and Open ›; his own voice last, behind "Your own voice (N)".
+ * - [RealVoicesSection]: "🎧 Heard in your audio (N)" — compact rows like the example sentences: ▶ the sentence,
+ *   the text over one muted line (English · source), "Word" (the word alone) and ⋯ (＋ More context, Open in
+ *   source); his own voice last, behind "Your own voice (N)".
  *   The explorer's Word view, the Add screen and every card's answer side (study + homework pass).
  * - A listening card's question side has its real rows inside "Listen in context" (ui/study/ListenContextUi.kt):
  *   audio only, never the text or the title.
@@ -141,10 +149,9 @@ fun RealVoicesContent(ui: RealVoicesUi, actions: RealVoicesActions, modifier: Mo
             is RealVoicesState.Ready -> if (s.matches.isEmpty()) Muted("Not in your podcasts or videos yet.", Modifier.testTag("real-voices-empty"))
         }
         ui.notice?.let { Muted(it) }
-        for (m in matches) {
-            Spacer(Modifier.padding(top = 8.dp))
-            RealVoiceRow(m, ui.context[m.id], ui.playing, actions)
-        }
+        // Compact rows with a hairline between them (like the example sentences), never a box per match.
+        if (matches.isNotEmpty()) HorizontalDivider(color = Lab.colors.cardBorder, thickness = 0.5.dp)
+        for (m in matches) RealVoiceRow(m, ui.context[m.id], ui.playing, actions)
         if (own.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 44.dp).bouncyClickable(onClick = actions.onToggleOwn).testTag("real-voices-own-toggle"),
@@ -153,9 +160,9 @@ fun RealVoicesContent(ui: RealVoicesUi, actions: RealVoicesActions, modifier: Mo
                 Text("Your own voice (${own.size})", style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(if (ui.ownOpen) "▾" else "▸", color = Lab.colors.muted)
             }
-            if (ui.ownOpen) for (m in own) {
-                Spacer(Modifier.padding(top = 8.dp))
-                RealVoiceRow(m, ui.context[m.id], ui.playing, actions)
+            if (ui.ownOpen) {
+                HorizontalDivider(color = Lab.colors.cardBorder, thickness = 0.5.dp)
+                for (m in own) RealVoiceRow(m, ui.context[m.id], ui.playing, actions)
             }
         }
     }
@@ -166,70 +173,138 @@ private fun Muted(text: String, modifier: Modifier = Modifier) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, modifier = modifier.padding(vertical = 4.dp))
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * One match, compact like the example-sentence rows (web `RealVoiceRow`; Jerome, Dec 2026: "these blocks are huge …
+ * like one line, basically … hide extra stuff in a dot menu"): the round ▶ plays the sentence (with its context once
+ * opened), the text with the word marked (two lines at most) over ONE small muted line — the English, then the source
+ * (core RealVoices.compactSourceLine; "🎓 …" on a moment of the card's own lesson) — a small "Word" chip (the word
+ * alone) and ⋯ (＋ More context, Open in source). A hairline under each row, never a box; context opens inline.
+ */
 @Composable
 private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, actions: RealVoicesActions) {
     val (before, after) = shownContext(m, ctx)
-    val shape = RoundedCornerShape(14.dp)
     val first = before.firstOrNull() ?: m.segment
     val last = after.lastOrNull() ?: m.segment
     val hasContext = before.isNotEmpty() || after.isNotEmpty()
     val badge = RealVoices.lessonBadge(m)
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(if (badge != null) Lab.colors.accentSoft.copy(alpha = 0.35f) else Lab.colors.card)
-            .border(1.dp, if (badge != null) Lab.colors.accent.copy(alpha = 0.55f) else Lab.colors.cardBorder, shape).padding(12.dp).testTag("real-voice-row"),
-    ) {
-        badge?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = Lab.colors.accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 4.dp).testTag("real-voice-lesson-badge")) }
-        for (s in before) Text(s.text, fontSize = 15.sp, color = Lab.colors.muted, modifier = Modifier.padding(vertical = 2.dp).testTag("real-voice-context"))
-        val parts = RealVoices.splitAtMatch(m.segment.text, m.char_start, m.char_end)
-        Text(
-            buildAnnotatedString {
-                append(parts[0])
-                withStyle(SpanStyle(background = Lab.colors.accentSoft, fontWeight = FontWeight.SemiBold)) { append(parts[1]) }
-                append(parts[2])
-            },
-            fontSize = 19.sp, lineHeight = 28.sp, color = Lab.colors.ink,
-        )
-        m.segment.english?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.padding(top = 2.dp)) }
-        for (s in after) Text(s.text, fontSize = 15.sp, color = Lab.colors.muted, modifier = Modifier.padding(vertical = 2.dp).testTag("real-voice-context"))
-        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val wordId = "${m.id}:word"
-            val sentId = "${m.id}:sentence"
-            if (RealVoices.isAudioPlayable(m.playable)) {
-                PrimaryPill(
-                    (if (playing == wordId) "■ " else "▶ ") + parts[1] + if (m.approx) " ≈" else "",
-                    Modifier.testTag("real-voice-play-word"),
-                ) { actions.onPlay(wordId, m, RealVoices.wordWindow(m), "word") }
-                SecondaryPill(
-                    (if (playing == sentId) "■ " else "▶ ") + if (hasContext) "With context" else "Sentence",
-                    Modifier.testTag("real-voice-play-sentence"), horizontalPadding = 14.dp, fontSize = 15.sp,
-                ) { actions.onPlay(sentId, m, RealVoices.sentenceWindow(first, last), if (hasContext) "context" else "sentence") }
+    val wordId = "${m.id}:word"
+    val sentId = "${m.id}:sentence"
+    val audio = RealVoices.isAudioPlayable(m.playable)
+    val canMore = RealVoices.canExpandContext(m.segment.i, ctx?.state ?: RealVoices.NO_CONTEXT, m.segment_count)
+    var menu by remember(m.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("real-voice-row")) {
+        for (s in before) ContextLine(s)
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // ▶: the card's one round play button (a 36dp circle with a hairline in a 44dp target).
+            val sentPlaying = playing == sentId
+            if (audio || m.playable == "youtube") {
+                val label = when {
+                    !audio -> "Watch the line"
+                    sentPlaying -> "Stop"
+                    hasContext -> "Play with context"
+                    else -> "Play the sentence"
+                }
+                Box(
+                    Modifier.size(44.dp).clickable(onClickLabel = label) {
+                        if (audio) actions.onPlay(sentId, m, RealVoices.sentenceWindow(first, last), if (hasContext) "context" else "sentence")
+                        else actions.onOpen(m)
+                    }.testTag(if (audio) "real-voice-play-sentence" else "real-voice-watch"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(36.dp).clip(CircleShape)
+                            .background(if (sentPlaying) Lab.colors.accentSoft else Lab.colors.card)
+                            .border(1.dp, if (sentPlaying) Lab.colors.accent.copy(alpha = 0.45f) else Lab.colors.cardBorder, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (sentPlaying) Text("■", color = Lab.colors.accent, fontSize = 14.sp)
+                        else Icon(Icons.Filled.PlayArrow, label, tint = Lab.colors.ink, modifier = Modifier.size(20.dp))
+                    }
+                }
+            } else Spacer(Modifier.width(44.dp))
+            Column(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp)) {
+                val parts = RealVoices.splitAtMatch(m.segment.text, m.char_start, m.char_end)
+                Text(
+                    buildAnnotatedString {
+                        append(parts[0])
+                        withStyle(SpanStyle(background = Lab.colors.accentSoft, fontWeight = FontWeight.SemiBold)) { append(parts[1]) }
+                        append(parts[2])
+                    },
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal, color = Lab.colors.ink,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                val source = RealVoices.compactSourceLine(m)
+                Text(
+                    buildAnnotatedString {
+                        m.segment.english?.takeIf { it.isNotBlank() }?.let {
+                            withStyle(SpanStyle(color = Lab.colors.ink.copy(alpha = 0.8f))) { append(it) }
+                            append(" · ")
+                        }
+                        if (badge != null) withStyle(SpanStyle(color = Lab.colors.accent, fontWeight = FontWeight.SemiBold)) { append("🎓 $source") }
+                        else append(source)
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp).then(if (badge != null) Modifier.testTag("real-voice-lesson-badge") else Modifier),
+                )
             }
-            if (m.playable == "youtube") {
-                SecondaryPill("▶ Watch the line", Modifier.testTag("real-voice-watch"), horizontalPadding = 14.dp, fontSize = 15.sp) { actions.onOpen(m) }
+            if (audio) {
+                val wordPlaying = playing == wordId
+                Box(
+                    Modifier.heightIn(min = 44.dp).clickable(onClickLabel = "Play the word alone") { actions.onPlay(wordId, m, RealVoices.wordWindow(m), "word") }
+                        .testTag("real-voice-play-word"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        (if (wordPlaying) "■" else "Word") + if (m.approx) " ≈" else "",
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                        color = if (wordPlaying) Lab.colors.accent else Lab.colors.muted,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (wordPlaying) Lab.colors.accentSoft else Lab.colors.card)
+                            .border(1.dp, if (wordPlaying) Lab.colors.accent.copy(alpha = 0.45f) else Lab.colors.cardBorder, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
             }
-            if (RealVoices.canExpandContext(m.segment.i, ctx?.state ?: RealVoices.NO_CONTEXT, m.segment_count)) {
-                SecondaryPill(if (ctx?.busy == true) "…" else "＋ More context", Modifier.testTag("real-voice-more-context"), enabled = ctx?.busy != true, horizontalPadding = 14.dp, fontSize = 15.sp) { actions.onMoreContext(m) }
+            Box {
+                Box(
+                    Modifier.size(width = 36.dp, height = 44.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "More for this line") { menu = true }
+                        .testTag("real-voice-menu"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (ctx?.busy == true) CircularProgressIndicator(Modifier.size(14.dp), color = Lab.colors.accent, strokeWidth = 2.dp)
+                    else Text("⋯", color = Lab.colors.muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Lab.colors.card) {
+                    if (canMore) DropdownMenuItem(
+                        text = { Text("＋ More context") },
+                        enabled = ctx?.busy != true,
+                        onClick = { menu = false; actions.onMoreContext(m) },
+                        modifier = Modifier.testTag("real-voice-more-context"),
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Open in source · ${RealVoices.formatTime(m.segment.start_ms)} ›") },
+                        onClick = { menu = false; actions.onOpen(m) },
+                        modifier = Modifier.testTag("real-voice-open"),
+                    )
+                    HorizontalDivider(color = Lab.colors.cardBorder, thickness = 0.5.dp)
+                    Text(
+                        RealVoices.sourceLine(m) + (m.segment.speaker?.takeIf { m.kind != "call" }?.let { " · speaker $it" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted,
+                        modifier = Modifier.widthIn(max = 260.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
-        ctx?.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                RealVoices.KIND_LABELS[m.kind] ?: m.kind,
-                style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Lab.colors.faint).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                RealVoices.sourceLine(m) + (m.segment.speaker?.takeIf { m.kind != "call" }?.let { " · speaker $it" } ?: ""),
-                style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-            Text(
-                "Open ›", color = Lab.colors.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                modifier = Modifier.heightIn(min = 44.dp).bouncyClickable { actions.onOpen(m) }.padding(start = 8.dp, top = 12.dp).testTag("real-voice-open"),
-            )
-        }
+        for (s in after) ContextLine(s)
+        ctx?.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.padding(start = 48.dp, bottom = 4.dp)) }
+        HorizontalDivider(color = Lab.colors.cardBorder, thickness = 0.5.dp)
     }
+}
+
+/** ＋ More context: a neighbouring line, inline at the text edge. */
+@Composable
+private fun ContextLine(s: RealVoiceSegment) {
+    Text(s.text, fontSize = 15.sp, lineHeight = 21.sp, color = Lab.colors.muted, modifier = Modifier.padding(start = 48.dp, top = 2.dp, bottom = 2.dp).testTag("real-voice-context"))
 }
 
 // ── Hosts ──────────────────────────────────────────────────────────────────

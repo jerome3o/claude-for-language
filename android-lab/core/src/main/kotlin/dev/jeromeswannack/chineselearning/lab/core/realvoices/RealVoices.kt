@@ -220,7 +220,7 @@ object RealVoices {
         return listOf("🎓 ${m.title}", m.label).filter { !it.isNullOrBlank() }.joinToString(" · ")
     }
 
-    // ── The listening card's "Listen in context" (docs/STUDY_SESSION.md "Real voices first") ──
+    // ── The listening card's "Listen in context" (docs/STUDY_SESSION.md "Real voices under the sentences") ──
 
     const val LISTEN_REAL_MAX = 3
     const val LISTEN_REAL_LESSON_MAX = 2
@@ -359,6 +359,12 @@ object RealVoices {
         (listOf(label, title).filter { !it.isNullOrBlank() && JsJson.trim(it) != "" }.map { it!! } + formatTime(startMs)).joinToString(" · ")
 
     fun sourceLine(m: RealVoiceMatch): String = sourceLine(m.label, m.title, m.segment.start_ms)
+
+    /** `compactSourceLine`: the compact row's source — kind · label · the speaker (lesson / conversation) or the title. */
+    fun compactSourceLine(m: RealVoiceMatch): String {
+        val who = if (m.kind == "call" || m.kind == "conversation") m.segment.speaker else m.title
+        return listOf(KIND_LABELS[m.kind] ?: m.kind, m.label, who).filter { !it.isNullOrEmpty() && JsJson.trim(it) != "" }.map { it!! }.joinToString(" · ")
+    }
 
     /** `sourcePath` (the Lab app: podcasts open in its own player). */
     fun sourcePath(kind: String, sourceId: String, atMs: Double, app: String = "lab"): String {

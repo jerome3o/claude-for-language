@@ -290,9 +290,10 @@ fun CardStage(
     val currentView by rememberUpdatedState(view)
     val currentUi by rememberUpdatedState(ui)
     val isCurrent: () -> Boolean = { currentView.presentation == view.presentation }
-    // 🎧 Real voices first (ListenContextUi.kt): the card's real clip player, and its real rows from the phone's copy
-    // of the search — read before the pick, never waiting on the network; a late search leads an untouched,
-    // empty showing only (core RealVoices.listenRealRows; docs/STUDY_SESSION.md "Real voices first").
+    // 🎧 Real voices under the sentences (ListenContextUi.kt): the card's real clip player, and its real rows from the
+    // phone's copy of the search — read before the pick, never waiting on the network; a late search fills an
+    // untouched, empty showing only (core RealVoices.listenRealRows; docs/STUDY_SESSION.md "Real voices under the
+    // sentences").
     val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
     val realPlayer = dev.jeromeswannack.chineselearning.lab.ui.realvoices.rememberClipPlayer()
     SideEffect { listen.realPlayer = realPlayer }
@@ -309,14 +310,12 @@ fun CardStage(
         val kept = runCatching { store.cached(app, note.hanzi, note.id) }.getOrNull()
         if (listen.realRows == null) {
             val r = kept?.let { runCatching { store.listenRealRowsFor(app, it.first.matches, online) }.getOrNull() }
-            listen.realCached = r?.cached.orEmpty()
             listen.realRows = r?.rows.orEmpty()
         }
         if (online && kept?.second != true && app != null) {
             val fresh = runCatching { store.search(app, note.hanzi, noteId = note.id) }.getOrNull() ?: return@LaunchedEffect
             val r = runCatching { store.listenRealRowsFor(app, fresh.matches, online) }.getOrNull() ?: return@LaunchedEffect
             if (r.rows.isNotEmpty() && listen.realRows.isNullOrEmpty() && !listen.touched) {
-                listen.realCached = r.cached
                 listen.realRows = r.rows
             }
         }
@@ -327,13 +326,7 @@ fun CardStage(
             delay(250)
             // The showing's sentences are picked once the heard history is read (below; a moment at most).
             kotlinx.coroutines.withTimeoutOrNull(2_000) { androidx.compose.runtime.snapshotFlow { listen.shownKeys }.first { it != null } }
-            // A real row whose clip is on the phone plays first (core ListenContext.autoplayReal).
-            val real = listen.realRows.orEmpty()
-            val r = ListenContext.autoplayReal(true, listen.realCached)
-            if (r in real.indices) {
-                listenPlayReal(rvApp, listen, real[r], "sentence", this, byTap = false)
-                return@LaunchedEffect
-            }
+            // Never a real row: they sit under the sentences, his to tap.
             val rows = listenShown(currentView, listen)
             val states = listenStates(rows, currentView, currentUi.aiAvailable)
             when (val a = ListenContext.autoplay(true, states)) {
@@ -392,7 +385,7 @@ fun CardStage(
     LaunchedEffect(view.presentation, noteStats != null, listen.realRows != null) {
         val stats = noteStats ?: return@LaunchedEffect
         if (view.card.cardType != CardTypes.AUDIO_TO_HANZI) return@LaunchedEffect
-        // The real rows first (the phone's search, read at once): how many TTS sentences go under them.
+        // The real rows read first (the phone's search, at once), so the showing's event counts them.
         if (listen.realRows == null) return@LaunchedEffect
         // A kept pick none of whose sentences is still there (a regenerated set): pick afresh.
         if (listen.shownKeys != null && listenShown(currentView, listen).isEmpty() && listenRows(currentView).isNotEmpty()) listen.shownKeys = null

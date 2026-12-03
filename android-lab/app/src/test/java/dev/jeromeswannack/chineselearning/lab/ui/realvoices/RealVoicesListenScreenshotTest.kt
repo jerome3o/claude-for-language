@@ -8,6 +8,7 @@ import dev.jeromeswannack.chineselearning.lab.core.CardTypes
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSearchResult
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSegment
+import dev.jeromeswannack.chineselearning.lab.data.SentenceEntity
 import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.ui.homework.PassStudyCardScreenshots
@@ -22,14 +23,15 @@ import dev.jeromeswannack.chineselearning.lab.ui.study.StudyUi
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
- * 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first"): a listening card's "Listen in context" leads
- * with real rows — the card's own lesson first, never his own voice, audio only — and keeps two TTS sentences
- * under them; the answer side opens "Heard in your audio" with those lines first; a reading card's answer side
- * has the section too — in the study session and the homework pass. `real-voices-listen-*.png`.
+ * 🎧 Real voices under the sentences (docs/STUDY_SESSION.md "Real voices under the sentences"): a listening card's
+ * "Listen in context" lists its full four TTS sentences, then real rows under them — the card's own lesson first,
+ * never his own voice, audio only; the answer side opens "Heard in your audio" with those lines first; a reading
+ * card's answer side has the section too — in the study session and the homework pass. `real-voices-listen-*.png`.
  * Made-up lines, names and sources only (the phone's search is a preview here, never the network).
  */
 class RealVoicesListenScreenshotTest : LabScreenshotTest() {
@@ -64,7 +66,22 @@ class RealVoicesListenScreenshotTest : LabScreenshotTest() {
         RealVoicesStore.preview = null
     }
 
-    private fun ui(type: String) = StudyUi(StudyPhase.Showing(PassStudyCardScreenshots.view(type)), PassStudyCardScreenshots.ui().counts, online = true)
+    // The card's sentence + four set sentences: more than the four a showing offers.
+    private val sentences = PassStudyCardScreenshots.sentences + listOf(
+        SentenceEntity("s3", "n1", 2, "服务员，请给我一杯水。", "fúwùyuán, qǐng gěi wǒ yì bēi shuǐ.", "Waiter, a glass of water, please.", null, "core", null),
+        SentenceEntity("s4", "n1", 3, "这家店的服务员都很年轻。", "zhè jiā diàn de fúwùyuán dōu hěn niánqīng.", "The waiters in this shop are all young.", null, "collocation", null),
+    )
+
+    private fun ui(type: String) = StudyUi(StudyPhase.Showing(PassStudyCardScreenshots.view(type).copy(sentences = sentences)), PassStudyCardScreenshots.ui().counts, online = true)
+
+    /** The real rows sit under every TTS sentence row. */
+    private fun assertRealUnderSentences() {
+        val tts = compose.onAllNodesWithTag(LISTEN_ROW_TAG).fetchSemanticsNodes()
+        val real = compose.onAllNodesWithTag(LISTEN_REAL_ROW_TAG).fetchSemanticsNodes()
+        assertEquals(4, tts.size)
+        assertEquals(2, real.size)
+        assertTrue(real.minOf { it.boundsInRoot.top } >= tts.maxOf { it.boundsInRoot.bottom })
+    }
 
     private fun show(type: String, revealed: Boolean, pass: Boolean, name: String) {
         compose.setContent {
@@ -84,9 +101,8 @@ class RealVoicesListenScreenshotTest : LabScreenshotTest() {
 
     @Test fun studyListeningQuestion() {
         show(CardTypes.AUDIO_TO_HANZI, revealed = false, pass = false, name = "real-voices-listen-01-question")
-        // The lesson's line and the podcast's — never his own — over two TTS sentences; no text anywhere.
-        assertEquals(2, compose.onAllNodesWithTag(LISTEN_REAL_ROW_TAG).fetchSemanticsNodes().size)
-        assertEquals(2, compose.onAllNodesWithTag(LISTEN_ROW_TAG).fetchSemanticsNodes().size)
+        // Four TTS sentences, then the lesson's line and the podcast's — never his own; no text anywhere.
+        assertRealUnderSentences()
         compose.onNodeWithText("🎧 Real · lesson · 3 Oct").assertExists()
         compose.onNodeWithText("服务员，我们要点菜。", substring = true).assertDoesNotExist()
     }
@@ -98,7 +114,7 @@ class RealVoicesListenScreenshotTest : LabScreenshotTest() {
 
     @Test fun passListeningQuestion() {
         show(CardTypes.AUDIO_TO_HANZI, revealed = false, pass = true, name = "real-voices-listen-03-pass-question")
-        assertEquals(2, compose.onAllNodesWithTag(LISTEN_REAL_ROW_TAG).fetchSemanticsNodes().size)
+        assertRealUnderSentences()
     }
 
     @Test fun passReadingAnswer() {

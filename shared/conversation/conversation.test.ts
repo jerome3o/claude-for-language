@@ -16,6 +16,19 @@ import {
   nextPopup,
   noteAsk,
   noteThemSpoke,
+  isExplicitAsk,
+  struggleSignals,
+  noteMyLine,
+  routeSearching,
+  searchingBlocked,
+  wordFoundWhy,
+  englishHint,
+  EMPTY_SEARCHING,
+  JEV_INTERVAL_MS,
+  JEV_MIN_GAP_MS,
+  JEV_ROUTED_COOLDOWN_MS,
+  JEV_ROUTED_PER_HOUR,
+  JEV_PARTLY_WINDOW_MS,
   pickConversationSession,
   conversationAudioSegments,
   wordAudioWindow,
@@ -185,6 +198,114 @@ describe('detectAsks', () => {
     expect(detectAsks('OK 好的')).toEqual([]);
     expect(detectAsks('I think so')).toEqual([]);
   });
+
+  it('more ways to ask for a word: 怎么讲, 中文叫什么, "what\'s X in Chinese", Jerome\'s quotes', () => {
+    expect(detectAsks('我不知道怎么说"rocket"。')).toEqual([{ kind: 'how_say', target: 'rocket' }]);
+    expect(detectAsks('rocket 怎么讲？')).toEqual([{ kind: 'how_say', target: 'rocket' }]);
+    expect(detectAsks('rocket 中文叫什么？')).toEqual([{ kind: 'how_say', target: 'rocket' }]);
+    expect(detectAsks('rocket中文是什么')).toEqual([{ kind: 'how_say', target: 'rocket' }]);
+    expect(detectAsks("What's rocket in Chinese?")).toEqual([{ kind: 'how_say', target: 'rocket' }]);
+    expect(detectAsks('what is boarding pass in mandarin')).toEqual([{ kind: 'how_say', target: 'boarding pass' }]);
+    expect(detectAsks("what's up")).toEqual([]);
+  });
+});
+
+describe('isExplicitAsk — a direct question fires at once', () => {
+  const heard = [{ role: 'them' as const, text: '这个可以报销。', at: 10_000 }];
+  it('how_say with English; what_means about a word just heard', () => {
+    expect(isExplicitAsk({ kind: 'how_say', target: 'rocket' }, [], 0)).toBe(true);
+    expect(isExplicitAsk({ kind: 'how_say', target: '护照' }, [], 0)).toBe(false);
+    expect(isExplicitAsk({ kind: 'how_say', target: null }, [], 0)).toBe(false);
+    expect(isExplicitAsk({ kind: 'what_means', target: '报销' }, heard, 20_000)).toBe(true);
+    expect(isExplicitAsk({ kind: 'what_means', target: '报销' }, heard, 60_000)).toBe(false); // heard too long ago
+    expect(isExplicitAsk({ kind: 'what_means', target: '报销' }, [{ ...heard[0], role: 'me' }], 20_000)).toBe(false);
+    expect(isExplicitAsk({ kind: 'english_word', target: 'receipt' }, [], 0)).toBe(false);
+  });
+
+  it("Jerome's test, alone: 没有别的人。 现在。 我不知道怎么说\"rocket\"。 → fires at once", () => {
+    let st = EMPTY_STRUGGLE;
+    const lines: Array<{ role: 'me'; text: string; at: number }> = [];
+    let fire = null;
+    for (const [i, text] of ['没有别的人。', '现在。', '我不知道怎么说"rocket"。'].entries()) {
+      const at = i * 4_000;
+      for (const ask of detectAsks(text)) {
+        const r = noteAsk(st, ask, at, isExplicitAsk(ask, lines, at));
+        st = r.state;
+        fire = r.fire ?? fire;
+      }
+      lines.push({ role: 'me', text, at });
+    }
+    expect(fire).toEqual({ kind: 'how_say', target: 'rocket', asks: 1, explicit: true });
+    // The same word again within REFIRE_MS: not again.
+    expect(noteAsk(st, { kind: 'how_say', target: 'rocket' }, 20_000, true).fire).toBeNull();
+    // Another word right after: no 10 s cooldown for a direct question.
+    expect(noteAsk(st, { kind: 'how_say', target: 'moon' }, 9_000, true).fire).toMatchObject({ target: 'moon', explicit: true });
+  });
+});
+
+describe('searching — when to ask Jev, what its answer does', () => {
+  it('struggle signals', () => {
+    expect(struggleSignals('我想，呃，去那个')).toEqual(['filler', 'unfinished']);
+    expect(struggleSignals('我我我想去公园。')).toEqual(['restart']);
+    expect(struggleSignals('the… the… 那本书。')).toEqual(['restart']);
+    expect(struggleSignals('我想去 the the 商店。')).toEqual(['restart']);
+    expect(struggleSignals('我想坐 rocket 去月球')).toEqual(['english']);
+    expect(struggleSignals('我想要一个')).toEqual(['unfinished']);
+    expect(struggleSignals('我想看看。')).toEqual([]);
+    expect(struggleSignals('谢谢你。')).toEqual([]);
+    expect(struggleSignals('没有别的人。')).toEqual([]);
+  });
+
+  it('every JEV_INTERVAL_MS of new speech, at once after a signal, never closer than the gap', () => {
+    let st = EMPTY_SEARCHING;
+    let r = noteMyLine(st, '我今天去了公园。', 0);
+    expect(r.check).toBeNull();
+    r = noteMyLine(r.state, '天气很好。', 5_000);
+    expect(r.check).toBeNull();
+    r = noteMyLine(r.state, '我们吃了饭。', JEV_INTERVAL_MS);
+    expect(r.check).toBe('interval');
+    st = r.state;
+    expect(st.pending_since).toBeNull();
+    r = noteMyLine(st, '我想，呃，去', JEV_INTERVAL_MS + 2_000);
+    expect(r.check).toBeNull(); // within JEV_MIN_GAP_MS
+    r = noteMyLine(r.state, '我想坐 rocket', JEV_INTERVAL_MS + JEV_MIN_GAP_MS);
+    expect(r.check).toBe('signal');
+    // An explicit ask is answered on its own: no Jev, the pending lines are dropped.
+    r = noteMyLine(r.state, 'how do you say moon', JEV_INTERVAL_MS + 20_000, true);
+    expect(r.check).toBeNull();
+    expect(r.state.pending_lines).toBe(0);
+  });
+
+  it('only a strong yes proceeds; partly waits for a second signal; cooldown and cap', () => {
+    let r = routeSearching(EMPTY_SEARCHING, { choice: 'yes', p_yes: 0.9 }, 1_000);
+    expect(r.proceed).toBe(true);
+    // Cooling down: no Jev check for JEV_ROUTED_COOLDOWN_MS after a routed search.
+    expect(noteMyLine(r.state, '我想坐 rocket', 1_000 + JEV_ROUTED_COOLDOWN_MS - 1).check).toBeNull();
+    expect(noteMyLine(r.state, '我想坐 rocket', 1_000 + JEV_ROUTED_COOLDOWN_MS).check).toBe('signal');
+
+    r = routeSearching(EMPTY_SEARCHING, { choice: 'partly', p_yes: 0.3 }, 0);
+    expect(r.proceed).toBe(false);
+    expect(r.state.partly_at).toBe(0);
+    // Armed: the next line of his is checked without waiting for the interval.
+    expect(noteMyLine(r.state, '我们吃了饭。', JEV_MIN_GAP_MS).check).toBe('armed');
+    expect(routeSearching(r.state, { choice: 'yes', p_yes: 0.5 }, 10_000).proceed).toBe(true);
+    expect(routeSearching(r.state, { choice: 'partly', p_yes: 0.4 }, JEV_PARTLY_WINDOW_MS + 1).proceed).toBe(false);
+    expect(routeSearching(r.state, { choice: 'no', p_yes: 0.1 }, 5_000).state.partly_at).toBeNull();
+    expect(routeSearching(r.state, null, 5_000)).toEqual({ state: r.state, proceed: false });
+
+    let st = EMPTY_SEARCHING;
+    for (let i = 0; i < JEV_ROUTED_PER_HOUR; i++) st = routeSearching(st, { choice: 'yes', p_yes: 1 }, i * 60_000).state;
+    expect(searchingBlocked(st, JEV_ROUTED_PER_HOUR * 60_000)).toBe('cap');
+    expect(searchingBlocked(st, 3_700_000)).toBeNull();
+  });
+
+  it('the pop-up says what it answers', () => {
+    expect(wordFoundWhy('how_say', 'rocket', { hanzi: '火箭', pinyin: 'huǒjiàn', english: 'rocket' })).toBe('rocket → 火箭 huǒjiàn');
+    expect(wordFoundWhy('what_means', '报销', { hanzi: '报销', pinyin: 'bàoxiāo', english: 'to claim expenses' })).toBe('报销 bàoxiāo — to claim expenses');
+    expect(wordFoundWhy('searching', null, { hanzi: '火箭', pinyin: 'huǒjiàn', english: 'rocket' })).toBe('Looking for this word?');
+    expect(englishHint('我想坐 rocket 去')).toBe('rocket');
+    expect(englishHint('OK 好的')).toBeNull();
+  });
 });
 
 describe('noteAsk — let him ask a couple of times', () => {
@@ -193,7 +314,7 @@ describe('noteAsk — let him ask a couple of times', () => {
     let r = noteAsk(st, { kind: 'what_means', target: '报销' }, 0);
     expect(r.fire).toBeNull();
     r = noteAsk(r.state, { kind: 'what_means', target: '报销' }, 20_000);
-    expect(r.fire).toEqual({ kind: 'what_means', target: '报销', asks: 2 });
+    expect(r.fire).toEqual({ kind: 'what_means', target: '报销', asks: 2, explicit: false });
     r = noteAsk(r.state, { kind: 'what_means', target: '报销' }, 40_000);
     expect(r.fire).toBeNull();
     st = r.state;
@@ -206,7 +327,7 @@ describe('noteAsk — let him ask a couple of times', () => {
     expect(r.fire).toBeNull();
     const st = noteThemSpoke(r.state, 5_000);
     r = noteAsk(st, { kind: 'not_understood', target: null }, 9_000);
-    expect(r.fire).toEqual({ kind: 'what_means', target: '发票', asks: 3 });
+    expect(r.fire).toEqual({ kind: 'what_means', target: '发票', asks: 3, explicit: false });
   });
 
   it('an English word twice → fires; asks outside the window don’t count', () => {

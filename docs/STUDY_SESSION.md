@@ -2068,12 +2068,15 @@ answer side's "Example sentences" used to be in the canonical order (the card's 
   `parity/fixtures/answer-order.ts`); web `SentenceSet` `questionOrder`, Lab `SentenceList` / `PassSentences`
   `questionOrder`. The homework pass's calm list shows what the question showed before "+ N more".
 
-### Real voices first
+### Real voices under the sentences
 
 Jerome, Dec 2026 (after hearing his tutor's lesson clip in the explorer): *"put the real audio at the TOP of the list,
-above the TTS sentences … ideally, if there is real audio available, we should use it."* With 🎧 Real voices on
-(docs/REAL_VOICES.md), the question side of a listening card — in the study session and the homework pass alike —
-leads with **real rows**:
+above the TTS sentences"* — and a day later, on the Lab app: *"I actually kind of liked how it was before, where I had
+the four AI sentences and then the real ones if I wanted to play them — purely additive. Keep it however it is now — I
+like that you can click it with one click and it will play. Just put them below the AI ones and keep the full number of
+AI ones."* With 🎧 Real voices on (docs/REAL_VOICES.md), the question side of a listening card — in the study session
+and the homework pass alike — lists the full set of TTS sentences, then **real rows under them** (above "+ More
+sentences" and "▶ The word"):
 
 - **Which** (`listenRealRows`, shared/real-voices; Lab core `RealVoices.listenRealRows`, parity-tested): audio clips
   only (`clip` / `seek` — **videos are skipped on the question side**: YouTube plays only in its own embed, which shows
@@ -2081,24 +2084,26 @@ leads with **real rows**:
   of a conversation), up to **three**: the lesson the card was made in first (it keeps up to two rows), then other
   lessons, conversations, podcasts / his own files (`realSourceTier`); within a tier short segments (≤ 8 s) and
   whole-word matches first; the rest varied — different sources and speakers first.
-- **What ▶ plays** (`questionClipWindow`): a short segment whole; a longer one (a lesson's 6–25 s stretch) the clause
-  around the word — estimated from the word's moment and the segment's speed — 2.5 to 8 s, inside the segment. **Word**
-  on the row plays the word alone (a lesson's ±3 s).
-- **How many TTS sentences** (`listenTtsCount`, shared/study/listenContext.ts): 4 with no real row, 3 under one, 2
-  under two or more — never none while the note has sentences.
+- **What ▶ plays** (`questionClipWindow`) — one tap: a short segment whole; a longer one (a lesson's 6–25 s stretch)
+  the clause around the word — estimated from the word's moment and the segment's speed — 2.5 to 8 s, inside the
+  segment. **Word** on the row plays the word alone (a lesson's ±3 s).
+- **Purely additive**: the TTS sentences are always `pickListenRows`' full count (4) whatever the real rows — they
+  never shrink for them (the Dec 2026 "Real voices first" version cut them to 3 / 2 under real rows; that rule,
+  `listenTtsCount`, is gone).
 - **Hidden until the reveal**: a real row says only where it comes from — "🎧 Real · lesson · 3 Oct",
   "🎧 Real · podcast" — never the text, the English or the title. The answer side's "🎧 Heard in your audio" then
   lists the rows the question played **first, open**, with the text, English and source.
 - **Never waiting on the network**: the rows come from the device's copy of the search (read before the showing's
   pick); the prefetch keeps the coming cards' searches and question clips on the device (docs/REAL_VOICES.md "Kept
-  ahead"). Offline only clips on the device show; the TTS rows fill in as before. A search that arrives late puts its
-  rows on top only while the showing has none and he hasn't tapped anything (auto-play doesn't count) — the TTS rows
-  are never re-picked or reshuffled.
-- **Auto-play** plays the first real row whose clip is on the device (`listenAutoplayReal`), else as before.
-  "Try the sentences first?" counts real rows as sentences; "Play a sentence" plays the first real row.
-- **Not "heard" sentences**: real rows never go into the TTS history (`heard` events) or the top-ups — fewer TTS rows
-  shown just leaves more unheard ones for later. Plays go out as `real_voices.play { where: 'question' }`; the
-  card's numbers as `study.listen_context_shown.real` and `study.listen_context.real_played`.
+  ahead"). Offline only clips on the device show. A search that arrives late adds its rows under the sentences only
+  while the showing has none and he hasn't tapped anything (auto-play doesn't count) — the TTS rows are never
+  re-picked or reshuffled.
+- **Auto-play never plays a real row**: it is the first TTS sentence with a clip, else the word, as before real
+  voices (`listenAutoplay`). "Try the sentences first?" counts real rows as sentences (a real row heard lets the word
+  play); its "Play a sentence" plays the first TTS sentence, a real row only when no sentence can play.
+- **Not "heard" sentences**: real rows never go into the TTS history (`heard` events) or the top-ups. Plays go out
+  as `real_voices.play { where: 'question' }`; the card's numbers as `study.listen_context_shown.real` and
+  `study.listen_context.real_played`.
 
 ### Fresh sentences every showing
 

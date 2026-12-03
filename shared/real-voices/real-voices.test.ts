@@ -18,6 +18,7 @@ import {
   splitOwnVoice,
   sentenceClipWindow,
   sourceLine,
+  compactSourceLine,
   sourcePath,
   splitAtMatch,
   wordClipWindow,
@@ -107,6 +108,10 @@ describe('real voices rules', () => {
     expect(formatClipTime(65_000)).toBe('1:05');
     expect(formatClipTime(3_723_000)).toBe('1:02:03');
     expect(sourceLine({ label: 'Show', title: 'Ep 1', segment: { i: 0, start_ms: 5000, end_ms: 9000, text: '', pinyin: null, english: null, speaker: null } })).toBe('Show · Ep 1 · 0:05');
+    const seg = { i: 0, start_ms: 5000, end_ms: 9000, text: '', pinyin: null, english: null, speaker: '明慧' };
+    expect(compactSourceLine({ kind: 'call', label: '2 Dec', title: '明慧 in your lesson', segment: seg })).toBe('lesson · 2 Dec · 明慧');
+    expect(compactSourceLine({ kind: 'podcast', label: 'Show', title: 'Ep 1', segment: { ...seg, speaker: '1' } })).toBe('podcast · Show · Ep 1');
+    expect(compactSourceLine({ kind: 'upload', label: null, title: ' ', segment: seg })).toBe('my audio');
     expect(sourcePath('podcast', 'pe_1', 1234.4, 'lab')).toBe('/podcasts/episodes/pe_1?at=1234');
     expect(sourcePath('podcast', 'pe_1', 10, 'web')).toBe('/real-voices/source?src=podcast%3Ape_1&at=10');
     expect(sourcePath('video', 'abc', 10, 'web')).toBe('/watch/abc?at=10');

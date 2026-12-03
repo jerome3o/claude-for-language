@@ -1,12 +1,13 @@
 /**
  * 🎧 Real voices (experimental, docs/REAL_VOICES.md): the word / phrase heard in the learner's real
- * audio. `RealVoicesSection` (the explorer's Word view, the Add page, every card's answer side): rows
- * with ▶ the word alone, ▶ the sentence, ＋ More context, the source and Open in source — the
- * learner's own voice last, collapsed behind "Your own voice (N)".
+ * audio. `RealVoicesSection` (the explorer's Word view, the Add page, every card's answer side): compact
+ * rows like the example sentences — ▶ the sentence, the text, "Word" (the word alone), ⋯ (＋ More context,
+ * Open in source) and a small line with the English and the source — the learner's own voice last,
+ * collapsed behind "Your own voice (N)".
  * A listening card's question side has its real rows inside "Listen in context"
  * (components/study/ListenContext.tsx): audio only — no text, no title.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   canExpandContext,
@@ -18,7 +19,8 @@ import {
   answerSectionOpen,
   realSourceTier,
   splitOwnVoice,
-  REAL_VOICE_KIND_LABELS,
+  compactSourceLine,
+  formatClipTime,
   sentenceClipWindow,
   sourceLine,
   sourcePath,
@@ -132,12 +134,36 @@ function SegmentText({ seg, match }: { seg: RealVoiceSegment; match?: RealVoiceM
   );
 }
 
+/**
+ * One match, compact like the example-sentence rows (Jerome, Dec 2026: "these blocks are huge … like one line,
+ * basically … hide extra stuff in a dot menu"): a round ▶ that plays the sentence (with its context once opened), the
+ * text with the word marked, a small "Word" chip that plays the word alone, and ⋯ holding ＋ More context and Open
+ * in source; under the text one small muted line — the English, then where it comes from. Hairlines between rows,
+ * no box. Context opens inline above / below the line.
+ */
 function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: RealVoicesWhere; playing: string | null; play: ReturnType<typeof usePlaying>['play'] }) {
   const navigate = useNavigate();
   const [ctx, setCtx] = useState<ContextState>(NO_CONTEXT);
   const [around, setAround] = useState<Map<number, RealVoiceSegment>>(() => new Map([[m.segment.i, m.segment]]));
   const [ctxBusy, setCtxBusy] = useState(false);
   const [ctxError, setCtxError] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const away = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menuOpen]);
   const range = contextRange(m.segment.i, ctx, m.segment_count);
   const shown: RealVoiceSegment[] = [];
   for (let i = range.from_i; i <= range.to_i; i++) {
@@ -148,8 +174,10 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
   const after = shown.filter((s) => s.i > m.segment.i);
   const hasContext = before.length + after.length > 0;
   const sentenceWindow = sentenceClipWindow(shown[0] ?? m.segment, shown[shown.length - 1] ?? m.segment);
+  const canMore = canExpandContext(m.segment.i, ctx, m.segment_count);
 
   const more = async () => {
+    setMenuOpen(false);
     const next = expandContext(ctx);
     const r = contextRange(m.segment.i, next, m.segment_count);
     setCtxError(null);
@@ -174,6 +202,7 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
   };
 
   const open = () => {
+    setMenuOpen(false);
     track('real_voices.open_source', { kind: m.kind, where });
     navigate(sourcePath(m.kind, m.source_id, m.segment.start_ms, 'web'));
   };
@@ -181,46 +210,88 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
   const wordId = `${m.id}:word`;
   const sentId = `${m.id}:sentence`;
   const badge = lessonBadge(m);
+  const audio = isAudioPlayable(m.playable);
+  const sentPlaying = playing === sentId;
+  const wordPlaying = playing === wordId;
   return (
     <li className={`rv-row${badge ? ' rv-row--lesson' : ''}`} data-testid="real-voice-row" data-kind={m.kind}>
-      {badge && <p className="rv-lesson-badge" data-testid="real-voice-lesson-badge">{badge}</p>}
       {before.map((s) => (
-        <p key={s.i} className="rv-context" data-testid="real-voice-context">{s.text}</p>
+        <p key={s.i} className="rv-context" lang="zh-CN" data-testid="real-voice-context">{s.text}</p>
       ))}
-      <p className="rv-zh" lang="zh-CN"><SegmentText seg={m.segment} match={m} /></p>
-      {m.segment.english && <p className="rv-en">{m.segment.english}</p>}
+      <div className="rv-line">
+        {audio ? (
+          <button
+            type="button"
+            className={`rv-play${sentPlaying ? ' playing' : ''}`}
+            onClick={() => void play(sentId, m, sentenceWindow, hasContext ? 'context' : 'sentence', where)}
+            aria-label={sentPlaying ? 'Stop' : hasContext ? 'Play with context' : 'Play the sentence'}
+            data-testid="real-voice-play-sentence"
+          >
+            <span aria-hidden="true">{sentPlaying ? '■' : '▶'}</span>
+          </button>
+        ) : m.playable === 'youtube' ? (
+          <button type="button" className="rv-play" onClick={open} aria-label="Watch the line" data-testid="real-voice-watch">
+            <span aria-hidden="true">▶</span>
+          </button>
+        ) : (
+          <span className="rv-play rv-play--none" aria-hidden="true" />
+        )}
+        <div className="rv-body">
+          <p className="rv-zh" lang="zh-CN"><SegmentText seg={m.segment} match={m} /></p>
+          <p className="rv-meta">
+            {m.segment.english && <span className="rv-en">{m.segment.english}</span>}
+            {m.segment.english && <span className="rv-dot" aria-hidden="true"> · </span>}
+            {/* 🎓 a moment of the lesson this card was made in: its source line, marked. */}
+            {badge
+              ? <span className="rv-src rv-src--lesson" data-testid="real-voice-lesson-badge" title={badge}>🎓 {compactSourceLine(m)}</span>
+              : <span className="rv-src">{compactSourceLine(m)}</span>}
+          </p>
+        </div>
+        {audio && (
+          <button
+            type="button"
+            className={`rv-word${wordPlaying ? ' playing' : ''}`}
+            onClick={() => void play(wordId, m, wordClipWindow(m), 'word', where)}
+            aria-label={`Play ${Array.from(m.segment.text).slice(m.char_start, m.char_end).join('')} alone${m.approx ? ' (time estimated)' : ''}`}
+            data-testid="real-voice-play-word"
+          >
+            <span className="rv-word-pill">
+              {wordPlaying ? '■' : 'Word'}
+              {m.approx && <span className="rv-approx" title="The word's time is estimated from the sentence">≈</span>}
+            </span>
+          </button>
+        )}
+        <div className="rv-menu-wrap" ref={menuRef}>
+          <button
+            type="button"
+            className={`rv-menu-btn${menuOpen ? ' is-open' : ''}`}
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label="More for this line"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            data-testid="real-voice-menu"
+          >
+            {ctxBusy ? '…' : '⋯'}
+          </button>
+          {menuOpen && (
+            <div className="rv-menu" role="menu" data-testid="real-voice-menu-list">
+              {canMore && (
+                <button type="button" role="menuitem" className="rv-menu-item" onClick={() => void more()} disabled={ctxBusy} data-testid="real-voice-more-context">
+                  ＋ More context
+                </button>
+              )}
+              <button type="button" role="menuitem" className="rv-menu-item" onClick={open} data-testid="real-voice-open">
+                Open in source · {formatClipTime(m.segment.start_ms)} ›
+              </button>
+              <p className="rv-menu-note">{sourceLine(m)}{m.segment.speaker && m.kind !== 'call' ? ` · speaker ${m.segment.speaker}` : ''}</p>
+            </div>
+          )}
+        </div>
+      </div>
       {after.map((s) => (
-        <p key={s.i} className="rv-context" data-testid="real-voice-context">{s.text}</p>
+        <p key={s.i} className="rv-context" lang="zh-CN" data-testid="real-voice-context">{s.text}</p>
       ))}
-      <div className="rv-actions">
-        {isAudioPlayable(m.playable) && (
-          <>
-            <button type="button" className={`rv-btn rv-btn--word${playing === wordId ? ' playing' : ''}`} onClick={() => void play(wordId, m, wordClipWindow(m), 'word', where)} data-testid="real-voice-play-word">
-              <span aria-hidden="true">{playing === wordId ? '■' : '▶'}</span> {Array.from(m.segment.text).slice(m.char_start, m.char_end).join('')}
-              {m.approx && <span className="rv-approx" title="The word's time is estimated from the sentence"> ≈</span>}
-            </button>
-            <button type="button" className={`rv-btn${playing === sentId ? ' playing' : ''}`} onClick={() => void play(sentId, m, sentenceWindow, hasContext ? 'context' : 'sentence', where)} data-testid="real-voice-play-sentence">
-              <span aria-hidden="true">{playing === sentId ? '■' : '▶'}</span> {hasContext ? 'With context' : 'Sentence'}
-            </button>
-          </>
-        )}
-        {m.playable === 'youtube' && (
-          <button type="button" className="rv-btn" onClick={open} data-testid="real-voice-watch">
-            <span aria-hidden="true">▶</span> Watch the line
-          </button>
-        )}
-        {canExpandContext(m.segment.i, ctx, m.segment_count) && (
-          <button type="button" className="rv-btn rv-btn--quiet" onClick={() => void more()} disabled={ctxBusy} data-testid="real-voice-more-context">
-            {ctxBusy ? '…' : '＋ More context'}
-          </button>
-        )}
-      </div>
-      {ctxError && <p className="rv-notice" role="status">{ctxError}</p>}
-      <div className="rv-source">
-        <span className={`rv-kind rv-kind--${m.kind}`}>{REAL_VOICE_KIND_LABELS[m.kind]}</span>
-        <span className="rv-source-line">{sourceLine(m)}{m.segment.speaker && m.kind !== 'call' ? ` · speaker ${m.segment.speaker}` : ''}</span>
-        <button type="button" className="rv-open" onClick={open} data-testid="real-voice-open">Open ›</button>
-      </div>
+      {ctxError && <p className="rv-notice rv-row-notice" role="status">{ctxError}</p>}
     </li>
   );
 }

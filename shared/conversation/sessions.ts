@@ -108,7 +108,7 @@ export function sessionMinutes(startedAt: string, endedAt: string | null): numbe
 }
 
 const ROLES: readonly SpeakerRole[] = ['me', 'them', 'unknown'];
-const REASONS: readonly PopupReason[] = ['unknown', 'asked', 'english_word'];
+const REASONS: readonly PopupReason[] = ['unknown', 'asked', 'english_word', 'searching'];
 const ID = /^[A-Za-z0-9_-]{6,64}$/;
 
 function str(v: unknown, max: number): string {

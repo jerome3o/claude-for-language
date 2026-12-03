@@ -632,7 +632,7 @@ export function StudyCard({
     setListenShown((prev) => (prev && prev.length === keys.length && prev.every((k, i) => k === keys[i]) ? prev : keys));
   }, []);
   // 🎧 The real rows the listening question showed (match ids): a peek back shows the same, and the answer
-  // side's "Heard in your audio" lists them first, open (docs/STUDY_SESSION.md "Real voices first").
+  // side's "Heard in your audio" lists them first, open (docs/STUDY_SESSION.md "Real voices under the sentences").
   const [listenRealShown, setListenRealShown] = useState<string[] | null>(null);
   const onListenRealShown = useCallback((ids: string[]) => {
     setListenRealShown((prev) => (prev && prev.length === ids.length && prev.every((k, i) => k === ids[i]) ? prev : ids));

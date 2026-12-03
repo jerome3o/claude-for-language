@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CALL_POPUPS_KEY, DING_TONES, POPUP_SHOW_MS, sessionMinutes, storedSwitch, type ConversationSession } from '@shared/conversation';
 import { getCallListenSession } from '../api/client';
-import { checkStruggle } from '../api/conversationHelp';
+import { checkSearching, checkStruggle, findConversationWord } from '../api/conversationHelp';
 import { ConversationStream } from '../services/conversation/liveStream';
 import { ConversationHelperEngine, type ShownPopup } from '../services/conversation/helper';
 import { loadConversationLexicon } from '../services/conversation/device';
@@ -80,7 +80,15 @@ export function useCallWordPopups(o: UseCallWordPopupsInput): { popup: ShownPopu
     void loadConversationLexicon().then((lexicon) => {
       if (cancelled) return;
       const engine = new ConversationHelperEngine(
-        { segment: lexicon.segment, facts: lexicon.facts, describe: lexicon.describe, checkStruggle: (b) => checkStruggle(b), online: () => navigator.onLine },
+        {
+          segment: lexicon.segment,
+          facts: lexicon.facts,
+          describe: lexicon.describe,
+          checkStruggle: (b) => checkStruggle(b),
+          findWord: (b) => findConversationWord(b),
+          searching: (b) => checkSearching(b),
+          online: () => navigator.onLine,
+        },
         {
           onPopup: (p) => {
             setPopup(p);
@@ -96,6 +104,7 @@ export function useCallWordPopups(o: UseCallWordPopupsInput): { popup: ShownPopu
             persist(false);
           },
           onStruggleCheck: (r) => track('conversation.struggle_check', { where: 'call', kind: r.kind, show: r.show, outcome: r.outcome, ms: r.ms }),
+          onWordSearch: (r) => track('conversation.word_search', { where: 'call', ...r }),
         },
         { me: 'me' },
       );
@@ -128,7 +137,7 @@ export function useCallWordPopups(o: UseCallWordPopupsInput): { popup: ShownPopu
       const engine = engineRef.current;
       if (engine && sessionRef.current) {
         persist(true);
-        track('conversation.end', { where: 'call', minutes: sessionRef.current.minutes, words: engine.words.length, asked: engine.words.filter((w) => w.reason !== 'unknown').length });
+        track('conversation.end', { where: 'call', minutes: sessionRef.current.minutes, words: engine.words.length, asked: engine.words.filter((w) => w.reason !== 'unknown').length, searching: engine.words.filter((w) => w.reason === 'searching').length });
       }
       engineRef.current = null;
       sessionRef.current = null;

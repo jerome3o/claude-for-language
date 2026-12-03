@@ -63,7 +63,12 @@ export interface WordFacts {
   hsk: number | null;
 }
 
-export type PopupReason = 'unknown' | 'asked' | 'english_word';
+/**
+ * Why a word popped: `unknown` (the other person said it), `asked` (he asked for it: an explicit ask, or the
+ * old two-ask rule), `english_word` (the two-ask rule on an English word inside his Chinese), `searching` (Jev
+ * thought he was searching for a word, and the word search found it — docs/CONVERSATION_HELPER.md).
+ */
+export type PopupReason = 'unknown' | 'asked' | 'english_word' | 'searching';
 
 export interface PopupCandidate {
   hanzi: string;
@@ -311,14 +316,18 @@ export function wordFacts(
 export function popupSummaryLine(words: readonly { reason: PopupReason }[]): string {
   const n = words.length;
   if (n === 0) return 'No new words this time';
-  const asked = words.filter((w) => w.reason !== 'unknown').length;
-  const head = `${n} new word${n === 1 ? '' : 's'}`;
-  return asked > 0 ? `${head} · ${asked} you asked about` : head;
+  const asked = words.filter((w) => w.reason === 'asked' || w.reason === 'english_word').length;
+  const searching = words.filter((w) => w.reason === 'searching').length;
+  let line = `${n} new word${n === 1 ? '' : 's'}`;
+  if (asked > 0) line += ` · ${asked} you asked about`;
+  if (searching > 0) line += ` · ${searching} you were looking for`;
+  return line;
 }
 
 /** The small label above a pop-up. */
 export function popupReasonLabel(reason: PopupReason): string {
   if (reason === 'asked') return 'You asked about this';
   if (reason === 'english_word') return 'In Chinese';
+  if (reason === 'searching') return 'Looking for this?';
   return 'New word';
 }

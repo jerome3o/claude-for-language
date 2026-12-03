@@ -1,6 +1,6 @@
 /** API client for 💬 Conversation helper (worker routes/conversation-help.ts, docs/CONVERSATION_HELPER.md). */
 import { API_BASE, getAuthHeaders, authEvents } from './client';
-import type { AskKind, ConversationSession, ConversationWord } from '@shared/conversation';
+import type { AskKind, ConversationSession, ConversationWord, FindWordKind, JevSearchingChoice } from '@shared/conversation';
 import type { ProposedChatCard } from '../types';
 
 export interface StruggleAnswer {
@@ -42,6 +42,32 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export function checkStruggle(body: { trigger: { kind: AskKind; target: string | null }; lines: Array<{ role: string; text: string }> }, signal?: AbortSignal): Promise<StruggleAnswer> {
   return call('/conversation-help/struggle', { method: 'POST', body: JSON.stringify(body), signal });
+}
+
+export interface SearchingAnswer {
+  outcome: JevSearchingChoice | null;
+  p_yes: number;
+  ms: number;
+  reason?: 'unavailable' | 'failed';
+}
+
+export interface FoundWord {
+  found: boolean;
+  hanzi: string;
+  pinyin: string;
+  english: string;
+  confidence: number;
+  source: 'dictionary' | 'model' | 'none';
+}
+
+/** "Is he searching for a word?" — one Jev question (docs/CONVERSATION_HELPER.md "Finding the word"). */
+export function checkSearching(body: { lines: Array<{ role: string; text: string }> }, signal?: AbortSignal): Promise<SearchingAnswer> {
+  return call('/conversation-help/searching', { method: 'POST', body: JSON.stringify(body), signal });
+}
+
+/** The word he is looking for: the dictionary first, else one small model call. */
+export function findConversationWord(body: { trigger: { kind: FindWordKind; target: string | null }; lines: Array<{ role: string; text: string }> }, signal?: AbortSignal): Promise<FoundWord> {
+  return call('/conversation-help/find-word', { method: 'POST', body: JSON.stringify(body), signal });
 }
 
 export function postConversationSession(session: ConversationSession): Promise<{ session: ConversationSession }> {

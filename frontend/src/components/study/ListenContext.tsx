@@ -24,7 +24,6 @@ import {
   LISTEN_CONTEXT_COPY as COPY,
   isPlayableRow,
   listenAutoplay,
-  listenAutoplayReal,
   listenContextRows,
   listenMoreWant,
   listenNeedsSimple,
@@ -34,7 +33,6 @@ import {
   listenRowState,
   listenShownPropsWithReal,
   listenShownRows,
-  listenTtsCount,
   listenTopUpWant,
   moreSentencesCount,
   listenNaturalCount,
@@ -69,13 +67,13 @@ import { canonicalSentenceKey, isCardSentenceRow, type NoteCardSentenceFields } 
  * Auto-play (the card used to read the word as it showed): the first sentence
  * whose clip is ready, else the word.
  *
- * 🎧 Real voices first (docs/STUDY_SESSION.md "Real voices first"): when the word is said in his real audio
- * (his lessons, conversations, podcasts, his own files — never his own voice), up to three real rows lead the
- * list (`listenRealRows`), audio only ("🎧 Real · lesson · 3 Oct"), and the TTS sentences under them shrink to
- * `listenTtsCount` (3 under one, 2 under two or more). The rows come from the device's copy of the search
- * (read before the pick, never the network); a search that arrives later puts its rows on top only while the
- * showing has none and nothing was played yet. Offline only clips on the device. Real rows are never "heard"
- * sentences: they don't count in the TTS history or the top-ups.
+ * 🎧 Real voices under the sentences (docs/STUDY_SESSION.md "Real voices under the sentences"): when the word
+ * is said in his real audio (his lessons, conversations, podcasts, his own files — never his own voice), up to
+ * three real rows (`listenRealRows`), audio only ("🎧 Real · lesson · 3 Oct"), come UNDER the full set of TTS
+ * sentences — purely additive: they never cut the TTS sentences and never auto-play. The rows come from the
+ * device's copy of the search (read before the pick, never the network); a search that arrives later adds its
+ * rows only while the showing has none and nothing was played yet. Offline only clips on the device. Real rows
+ * are never "heard" sentences: they don't count in the TTS history or the top-ups.
  */
 
 const WORD_KEY = '__word__';
@@ -179,10 +177,10 @@ export function ListenContext({
   const noteRef = useRef(noteId);
   noteRef.current = noteId;
 
-  // 🎧 Real voices first: the showing's real rows (null until the device's search was read), which of them
-  // are on the device (auto-play), the ones played.
+  // 🎧 Real voices under the sentences: the showing's real rows (null until the device's search was read), the
+  // ones played.
   const realOn = useRealVoicesEnabled();
-  const [real, setReal] = useState<{ rows: RealVoiceMatch[]; cached: boolean[] } | null>(null);
+  const [real, setReal] = useState<{ rows: RealVoiceMatch[] } | null>(null);
   const [realPlayed, setRealPlayed] = useState<Set<string>>(new Set());
   const anyPlayedRef = useRef(false);
   const { playing: realPlaying, play: playReal, notice: realNotice } = usePlaying();
@@ -191,32 +189,32 @@ export function ListenContext({
     setReal(null);
     const word0 = (word ?? '').trim();
     if (!realOn || !word0) {
-      setReal({ rows: [], cached: [] });
+      setReal({ rows: [] });
       return;
     }
     void (async () => {
       const kept = await cachedSearch(word0, noteId).catch(() => null);
-      let rows: { rows: RealVoiceMatch[]; cached: boolean[] } = { rows: [], cached: [] };
+      let rows: { rows: RealVoiceMatch[] } = { rows: [] };
       if (kept) {
-        const r = await listenRealRowsFor(kept.result.matches, online).catch(() => rows);
         // The same showing again (a peek back): exactly the rows it showed.
         if (realShownIds && realShownIds.length) {
           const all = new Map(kept.result.matches.map((m) => [m.id, m] as const));
-          const again = realShownIds.map((id) => all.get(id)).filter((m): m is RealVoiceMatch => !!m);
-          const cachedOf = new Map(r.rows.map((m, k) => [m.id, r.cached[k]] as const));
-          rows = { rows: again, cached: again.map((m) => cachedOf.get(m.id) ?? false) };
-        } else rows = r;
+          rows = { rows: realShownIds.map((id) => all.get(id)).filter((m): m is RealVoiceMatch => !!m) };
+        } else {
+          const r = await listenRealRowsFor(kept.result.matches, online).catch(() => rows);
+          rows = { rows: r.rows };
+        }
       }
       if (!live) return;
       setReal(rows);
-      // Refresh in the background (never waited on): a late answer leads only an empty, untouched showing.
+      // Refresh in the background (never waited on): a late answer fills only an empty, untouched showing.
       if (online && !kept?.fresh) {
         try {
           const fresh = await searchRealVoices(word0, 12, noteId);
           if (!live) return;
           const r = await listenRealRowsFor(fresh.matches, online);
           if (!live || !r.rows.length) return;
-          setReal((prev) => (prev && prev.rows.length === 0 && !anyPlayedRef.current ? r : prev));
+          setReal((prev) => (prev && prev.rows.length === 0 && !anyPlayedRef.current ? { rows: r.rows } : prev));
         } catch {
           // offline / failed: the TTS rows are there
         }
@@ -278,8 +276,8 @@ export function ListenContext({
       setPick({ keys: again, fresh: new Set(again.filter((k) => heardBefore(k) === 0)) });
       return;
     }
-    // Under real rows, fewer TTS sentences (never none): listenTtsCount.
-    const p = pickListenRows(allRows, stats, { seed, word, count: listenTtsCount(real.rows.length), previous: lastShownListenKeys(noteId).map((k) => canonicalSentenceKey(k, noteId)) });
+    // Always the full set of TTS sentences: the real rows go under them, never instead of them.
+    const p = pickListenRows(allRows, stats, { seed, word, previous: lastShownListenKeys(noteId).map((k) => canonicalSentenceKey(k, noteId)) });
     const keys = p.rows.map((r) => r.key);
     const heardCount = (key: string) => stats.get(sentenceHistoryKey(key))?.heard?.count ?? 0;
     setPick({ keys, fresh: new Set(keys.filter((k) => heardCount(k) === 0)) });
@@ -291,7 +289,7 @@ export function ListenContext({
     else if (listenNeedsSimple(p)) void topUpListeningSentences([noteId], { want: 'simple' }).catch(() => {});
   }, [pick, settled, stats, allRows, seed, word, noteId, shownKeys, real]);
 
-  // The answer side lists the real rows the question showed first.
+  // The answer side's "🎧 Heard in your audio" lists the real rows the question showed first.
   const realIds = (real?.rows ?? []).map((m) => m.id);
   const realSignature = JSON.stringify(realIds);
   const onRealShownRef = useRef(onRealShown);
@@ -401,30 +399,25 @@ export function ListenContext({
     [audioWait, noteId, playAudio],
   );
 
-  // Auto-play once the rows are known: the first ready sentence, else the word.
+  // Auto-play once the rows are known: the first ready TTS sentence, else the word — never a real row (they are
+  // his to tap, under the sentences).
   const autoplayedRef = useRef(false);
   const cacheKnown = online || rows.every((r) => !r.audioUrl || r.audioUrl in cached);
   useEffect(() => {
-    if (!autoplay || autoplayedRef.current || !loaded || !pick || !cacheKnown || !real) return;
+    if (!autoplay || autoplayedRef.current || !loaded || !pick || !cacheKnown) return;
     autoplayedRef.current = true;
     onAutoplayed?.();
-    // A real row whose clip is on the device plays first (never waiting on the network for one).
-    const r = listenAutoplayReal(true, real.cached);
-    if (r >= 0) {
-      playRealRow(real.rows[r], 'sentence');
-      return;
-    }
     const choice = listenAutoplay(true, states);
     if (choice.kind === 'sentence') {
       playRow(rows[choice.index], states[choice.index]);
-      // Auto-play is not his tap: a real search arriving now may still lead the list.
+      // Auto-play is not his tap: a real search arriving now may still fill in under the sentences.
       anyPlayedRef.current = false;
     } else if (choice.kind === 'word') {
       setPlayingKey(WORD_KEY);
       (onAutoplayWord ?? onPlayWord)();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoplay, loaded, pick, cacheKnown, real]);
+  }, [autoplay, loaded, pick, cacheKnown]);
 
 
   const playWord = () => {
@@ -450,14 +443,12 @@ export function ListenContext({
     playWord();
   };
 
+  // "Play a sentence": the first TTS sentence that can play; a real row only when none can.
   const playFirstSentence = () => {
-    if (realRows.length > 0) {
-      playRealRow(realRows[0], 'sentence');
-      return;
-    }
     const index = states.findIndex(isPlayableRow);
     setPrompt(false);
     if (index >= 0) playRow(rows[index], states[index]);
+    else if (realRows.length > 0) playRealRow(realRows[0], 'sentence');
   };
 
   const toggleEnglish = (row: ListenRow) => {
@@ -511,45 +502,6 @@ export function ListenContext({
   return (
     <section className="listen-context" data-testid="listen-context">
       {(rows.length > 0 || (pick && realRows.length > 0)) && <h3 className="listen-context-head">{COPY.heading}</h3>}
-      {pick && realRows.length > 0 && (
-        <ul className="listen-context-rows listen-real-rows" data-testid="listen-real-rows">
-          {realRows.map((m) => {
-            const sentId = `${m.id}:sentence`;
-            const wordId = `${m.id}:word`;
-            const heard = realPlayed.has(m.id);
-            const sentPlaying = realPlaying === sentId;
-            const wordPlaying = realPlaying === wordId;
-            const label = questionRowLabel(m.kind, m.label);
-            return (
-              <li key={m.id} className={`listen-row listen-row--real${heard ? ' listen-row--played' : ''}`} data-testid="listen-real-row" data-kind={m.kind} data-src={m.src}>
-                <div className="listen-row-line">
-                  <button
-                    type="button"
-                    className={`listen-row-play${sentPlaying ? ' playing' : ''}`}
-                    onClick={() => playRealRow(m, 'sentence')}
-                    aria-label={`${label}${heard ? ', played' : ''}`}
-                    data-testid="listen-real-play"
-                  >
-                    <span className="listen-row-icon" aria-hidden="true">{sentPlaying ? '■' : '▶'}</span>
-                    <span className="listen-real-label">{label}</span>
-                    <span className="listen-row-status">{heard ? <span className="listen-row-check" aria-hidden="true">✓</span> : null}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`listen-row-en listen-real-word${wordPlaying ? ' listen-row-en--on' : ''}`}
-                    onClick={() => playRealRow(m, 'word')}
-                    aria-label="Play the real word"
-                    data-testid="listen-real-word"
-                  >
-                    {wordPlaying ? '■' : 'Word'}
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {realNotice && <p className="rv-notice" role="status">{realNotice}</p>}
       {rows.length > 0 ? (
         <>
           <ol className="listen-context-rows">
@@ -627,6 +579,46 @@ export function ListenContext({
       ) : pick && realRows.length === 0 ? (
         <p className="listen-context-empty">{COPY.noSentences}</p>
       ) : null}
+      {/* 🎧 Real voices under the sentences: one tap plays the clip; "Word" plays the word alone. */}
+      {pick && realRows.length > 0 && (
+        <ul className="listen-context-rows listen-real-rows" data-testid="listen-real-rows">
+          {realRows.map((m) => {
+            const sentId = `${m.id}:sentence`;
+            const wordId = `${m.id}:word`;
+            const heard = realPlayed.has(m.id);
+            const sentPlaying = realPlaying === sentId;
+            const wordPlaying = realPlaying === wordId;
+            const label = questionRowLabel(m.kind, m.label);
+            return (
+              <li key={m.id} className={`listen-row listen-row--real${heard ? ' listen-row--played' : ''}`} data-testid="listen-real-row" data-kind={m.kind} data-src={m.src}>
+                <div className="listen-row-line">
+                  <button
+                    type="button"
+                    className={`listen-row-play${sentPlaying ? ' playing' : ''}`}
+                    onClick={() => playRealRow(m, 'sentence')}
+                    aria-label={`${label}${heard ? ', played' : ''}`}
+                    data-testid="listen-real-play"
+                  >
+                    <span className="listen-row-icon" aria-hidden="true">{sentPlaying ? '■' : '▶'}</span>
+                    <span className="listen-real-label">{label}</span>
+                    <span className="listen-row-status">{heard ? <span className="listen-row-check" aria-hidden="true">✓</span> : null}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`listen-row-en listen-real-word${wordPlaying ? ' listen-row-en--on' : ''}`}
+                    onClick={() => playRealRow(m, 'word')}
+                    aria-label="Play the real word"
+                    data-testid="listen-real-word"
+                  >
+                    {wordPlaying ? '■' : 'Word'}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {realNotice && <p className="rv-notice" role="status">{realNotice}</p>}
 
       {online && loaded && (
         <button

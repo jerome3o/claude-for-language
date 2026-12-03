@@ -181,18 +181,6 @@
   min-width: 0;
 }
 
-/* 🎓 A moment of the lesson this card was made in (docs/REAL_VOICES.md "Lessons"). */
-.rv-row--lesson {
-  border-color: color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
-  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface));
-}
-
-.rv-lesson-badge {
-  margin: 0 0 0.35rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--color-primary);
-}
 
 /* His own lines (his lesson mic, the "me" of a conversation): last, collapsed. */
 .rv-own {
@@ -213,4 +201,230 @@
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+
+/* "🎧 Heard in your audio": compact rows like the example sentences (Jerome, Dec 2026: "these blocks are huge …
+   like one line, basically"). ▶ · the text (two lines at most) over a small muted line (English · source) · Word · ⋯.
+   Hairlines between rows, never a box; ＋ More context opens inline. (My audio / the source page keep .rv-row boxes.) */
+.rv-section .rv-rows {
+  gap: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.rv-section .rv-row {
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+  background: none;
+  padding: 0.25rem 0;
+}
+
+.rv-line {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 44px;
+}
+
+.rv-play {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-size: 0.8rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The card's one round play button: a 36px circle with a hairline in a 44px target. */
+.rv-play::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  transition: background-color 0.2s;
+}
+
+.rv-play > span {
+  position: relative;
+}
+
+.rv-play.playing::before {
+  background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
+}
+
+.rv-play.playing {
+  color: var(--color-primary);
+}
+
+.rv-play--none::before {
+  display: none;
+}
+
+.rv-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.25rem 0;
+}
+
+.rv-section .rv-zh {
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.rv-meta {
+  margin: 0.0625rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--color-text-light);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.rv-section .rv-en {
+  margin: 0;
+  font-size: inherit;
+  color: var(--color-text);
+  opacity: 0.85;
+}
+
+.rv-src--lesson {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* "Word": a small chip (a 44px target), the word alone. */
+.rv-word {
+  position: relative;
+  flex: none;
+  min-height: 44px;
+  padding: 0 0.125rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-text-light);
+}
+
+.rv-word > .rv-word-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+}
+
+.rv-word.playing > .rv-word-pill {
+  color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface));
+}
+
+.rv-section .rv-approx {
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.rv-menu-wrap {
+  position: relative;
+  flex: none;
+}
+
+.rv-menu-btn {
+  width: 36px;
+  min-height: 44px;
+  margin-right: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--color-text-light);
+  font-size: 1.125rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rv-menu-btn.is-open {
+  color: var(--color-text);
+  background: var(--color-background);
+}
+
+.rv-menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 20;
+  min-width: 13rem;
+  max-width: min(18rem, calc(100vw - 2rem));
+  padding: 0.25rem 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+
+.rv-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 0.9375rem;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.rv-menu-item:hover,
+.rv-menu-item:focus-visible {
+  background: var(--color-background);
+}
+
+.rv-menu-item:disabled {
+  opacity: 0.6;
+}
+
+.rv-menu-note {
+  margin: 0.125rem 0 0;
+  padding: 0.375rem 0.875rem 0.375rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--color-text-light);
+}
+
+/* ＋ More context: the neighbouring lines, inline, at the text edge. */
+.rv-section .rv-context {
+  margin: 0.125rem 0 0.125rem 44px;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.rv-row-notice {
+  margin-left: 44px;
 }
