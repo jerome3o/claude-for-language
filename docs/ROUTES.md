@@ -49,6 +49,7 @@ paths (`android-lab/app/…/ui/nav`).
 - `/picture-hunt`, `/picture-hunt/:id` - Picture hunt: list + make / upload, and the game (immersive; More → Practice)
 - `/coach/chat/:id` - "💬 Ask Claude" from the Coach: redirects to the Claude thread view `/chats/claude/:id` (both apps)
 - `/practice/strokes?text=` - Handwriting with stroke-order feedback (preview; More → Practice, and study card ⋯ → Write it). Stroke data = hanzi-writer-data (Arphic PL) copied to `/strokes/<hex>.json` at build by `strokeDataPlugin` (vite.config.ts), cached per character in its own IndexedDB (`services/strokeData.ts`); `components/strokes/WritingExercise.tsx` is the drop-in exercise. See docs/STROKE_ORDER.md
+- `/practice/dates` - 📅 Dates by ear (听日期; More → Practice, tutors More → Tools): a timed listening round — hear a date, tap it into the picker (immersive). See docs/DATES_GAME.md
 - `/materials`, `/materials/:id` - Lesson materials (not in any menu since Oct 2026; the call's Present material sheet uploads too): upload / share / rename / delete, and the page viewer (cache-first, offline)
 - `/calls`, `/calls/:id`, `/calls/:id/review` - Video calls (beta): list + start (More → Video calls, or 📹 on a student / tutor page), the live call (immersive), transcript + lesson report + flashcards
 - `/admin/audio` - Admin: TTS providers (status per provider, enable, max RPM, voices with ▶ samples, stored / live order, upgrade backup clips, backlog + Retry / Run backfill; docs/AUDIO.md "Providers")

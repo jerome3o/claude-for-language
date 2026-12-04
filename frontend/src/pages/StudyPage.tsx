@@ -2090,6 +2090,9 @@ export function StudyCard({
   // read; else the instant read the result below shows (the same request — getInstantFeedback shares one call).
   const productionSaid = productionAttempt && spokenBack ? tidySpokenTranscript(spokenBack.transcript, card.note.hanzi) : '';
   const productionExample = spokenBack?.source === 'spoken' ? chosenExample : null;
+  const spokenAlternatives = useMemo<string[]>(() => {
+    try { return card.note.alternatives ? (JSON.parse(card.note.alternatives) as string[]) : []; } catch { return []; }
+  }, [card.note.alternatives]);
   const productionIsExample = !!productionSaid && !!exampleSentences && matchesExampleSentence(productionSaid, [productionExample?.hanzi, ...exampleSentences]);
   const productionRequest = useMemo<InstantRequest | null>(
     () => (productionSaid && exampleSentences && !productionIsExample
@@ -2299,6 +2302,17 @@ export function StudyCard({
             sentence={productionAttempt}
             sentenceTone={productionTone}
             sentenceExample={productionIsExample}
+            // What he was trying to say (shared/study/productionSentence.ts `spokenTargetResult`): the picked example,
+            // else the card's word — the row's second line, his take diffed against it.
+            target={{
+              cardType: card.card_type,
+              pinyin: card.note.pinyin,
+              alternatives: spokenAlternatives,
+              example: productionExample,
+              onPlayExample: productionExample ? () => playAudio(productionExample.audio_url, productionExample.hanzi, API_BASE) : undefined,
+              source: spokenBack.source,
+              where,
+            }}
           />
           {/* The word used in a sentence: the example he translated (to compare) + the instant read of his sentence. */}
           {productionAttempt && (
@@ -2312,6 +2326,7 @@ export function StudyCard({
               onPlayExample={(e) => playAudio(e.audio_url, e.hanzi, API_BASE)}
               exampleSentences={exampleSentences}
               where={pass ? 'homework' : 'session'}
+              exampleInRow
             />
           )}
           </div>
@@ -3758,9 +3773,6 @@ export function StudyCard({
                     the ratings, which stay put in the footer. The pass keeps
                     its calm version (the Chinese up, the set behind "+ N more"). */}
                 <div className="study-sentences" data-testid="study-sentences">
-                  {/* 🎧 Real voices (experimental, docs/REAL_VOICES.md): the real lines the listening question just
-                      played lead the answer, open, with their text, English and source. */}
-                  {realFirst && <RealVoicesSection query={card.note.hanzi} where="card" collapsed={false} noteId={card.note.id} firstIds={listenRealShown} byTier />}
                   <SentenceSet
                     noteId={card.note.id}
                     note={card.note}
@@ -3772,11 +3784,13 @@ export function StudyCard({
                     onRowCount={setSentenceCount}
                     roundRows={roundMarks}
                     questionOrder={listenShown ?? undefined}
+                    markUnseen={listenRound}
                   />
                   {/* 🎧 Real voices (experimental): the word heard in his lessons / conversations / podcasts / videos,
                       with the text and the source now the answer is out — every card type, the study session and the
-                      homework pass alike; open by itself when the card's own lesson says it (docs/REAL_VOICES.md). */}
-                  {!realFirst && <RealVoicesSection query={card.note.hanzi} where="card" collapsed="auto" noteId={card.note.id} byTier />}
+                      homework pass alike; under the example sentences and collapsed until tapped (Dec 2026), the lines
+                      the listening question just played first inside it (docs/REAL_VOICES.md). */}
+                  <RealVoicesSection query={card.note.hanzi} where="card" collapsed="auto" noteId={card.note.id} firstIds={realFirst ? listenRealShown : undefined} byTier />
                 </div>
               </div>
             </>

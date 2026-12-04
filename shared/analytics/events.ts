@@ -25,6 +25,7 @@ export type AnalyticsArea =
   | 'readers'
   | 'quests'
   | 'picture_hunt'
+  | 'dates'
   | 'idioms'
   | 'meme_review'
   | 'clips'
@@ -96,6 +97,7 @@ export const ANALYTICS_EVENTS = {
   'study.spoken_answer_checked': e('study', 'A spoken answer was checked on a typing card (verdict = exact | punctuation_only | equivalent | alternative | sound — a homophone | contains — said inside a sentence | close — other tones | wrong; retry = the answer of a "🎤 Say it again"; reviewed = submitted from the review step; practice = "🎤 Say it" practice after Show answer — shown as "You said" only, the rating untouched; where = homework on a homework pass word).', ['card_type', 'verdict', 'retry', 'reviewed', 'practice', 'where']),
   'study.you_said_coach': e('study', 'Tapped the round ✎ (Check in Coach) on the orange "You said · Contains the answer" box (✏️ Check until Oct 2026): the sentence said around the answer opens in the Sentence Coach (Check my sentence); source = read (a read card\'s take) | spoken (a typing card answered by speaking) | practice (🎤 Say it after Show answer); where = homework on a homework pass word.', ['card_type', 'source', 'where']),
   'study.you_said_play': e('study', 'Tapped ▶ on a read card\'s "You said" box, or on the compact "You said" row under a spoken answer / 🎤 Say it practice on a typing card: played the take it was transcribed from (where = homework on a homework pass word).', ['card_type', 'where']),
+  'study.you_said_pinyin': e('study', 'Tapped what he said on a typing card\'s compact "You said" row (docs/STUDY_SESSION.md "You said against the target"): action = open (his own pinyin shown under it; the row\'s second line is the target — the answer or the picked example) | close; target = word | example; source = spoken | practice; where = homework on a homework pass word.', ['card_type', 'action', 'target', 'source', 'where']),
   'study.deck_pill': e('study', 'Tapped the study card\'s 📚 deck pill (the deck name cut to one line): action = expand (the popover with the full name) | open_deck ("Open deck →" in it); where = homework (a homework pass word) | tutor_notes (practising tutor notes); unset = the study session.', ['action', 'where']),
   'study.char_sheet_open': e('study', 'Tapped a character on the card back: the character sheet (dictionary + words with it).', ['found', 'words']),
   'study.char_word_tap': e('study', 'Tapped a word in the character sheet\'s "Words with 字" list.', ['status', 'current']),
@@ -136,7 +138,7 @@ export const ANALYTICS_EVENTS = {
   'study.sentence_hidden': e('study', '"Stop showing this sentence" on an example sentence (long-press / ⋯ in the Sentence round or the answer side\'s list): reason = weird | wrong | not_useful | too_rare; where = round | list. "Show again" = unhidden.', ['reason', 'where', 'unhidden']),
   'study.sentence_topup_requested': e('study', 'A word asked for more example sentences: fewer than four left in rotation (why = few) or fewer than six fresh ones — never practised — left (why = fresh), or the English → 汉字 card’s “Or say a sentence” had fewer than four English examples (why = production); count = sentences asked for; queued = asked now (false = waiting for a connection).', ['why', 'count', 'queued']),
   'study.listen_context': e('study', 'A listening card answered: its "Listen in context" question side — sentences played (incl. the auto-played first one), whether "Try the sentences first?" was shown, whether he chose "Play the word anyway"; real_played = 🎧 real rows played on it.', ['sentences_played', 'word_first_prompt_shown', 'played_word_anyway', 'real_played']),
-  'study.listen_context_shown': e('study', 'A listening card\'s "Listen in context" question showed its sentences: how many, how many never heard there before (fresh), how many heard before; real = 🎧 real rows on top of them (docs/STUDY_SESSION.md "Listen in context").', ['shown', 'fresh', 'heard_before', 'real']),
+  'study.listen_context_shown': e('study', 'A listening card\'s "Listen in context" question showed its sentences: how many, how many never heard there before (fresh), how many heard before; real = 🎧 real rows on top of them; flagged = rows with a word he has never had on a card (the "!" badge, shared/study/unseenWords.ts) (docs/STUDY_SESSION.md "Listen in context").', ['shown', 'fresh', 'heard_before', 'real', 'flagged']),
   'study.listen_more_sentences': e('study', '"+ More sentences" on a listening card\'s question side (sentences before / after).', ['before', 'after']),
   'study.tutor_note_practice': e('study', 'Practised cards from a tutor note.', ['count']),
   'study.tutor_model_play': e('study', "Played the tutor's model recording on a tutor note, or their own take beside it.", ['where', 'which']),
@@ -295,6 +297,8 @@ export const ANALYTICS_EVENTS = {
   'quest.complete': e('quests', 'Finished a quest.', ['moves']),
   'picture_hunt.create': e('picture_hunt', 'Made a picture hunt.', ['source']),
   'picture_hunt.play_done': e('picture_hunt', 'Finished a picture hunt round.', ['found', 'total', 'gave_up']),
+  'dates.start': e('dates', 'Started a 📅 Dates by ear round (docs/DATES_GAME.md; level = 1 | 2 | 3; duration = seconds; offline = played from the clips on the device).', ['level', 'duration', 'offline']),
+  'dates.finish': e('dates', 'A 📅 Dates by ear round ran out of time (right / total = dates answered; best = a new best for this level + duration on this device).', ['level', 'duration', 'right', 'total', 'best']),
   'idioms.open': e('idioms', 'Opened a 成语 idiom page (source = list / search / explorer / related; cached = read from the device).', ['source', 'cached']),
   'idioms.generate': e('idioms', 'An idiom entry started generating (status after the request; retry = Retry after a failure).', ['status', 'retry'], { server: true }),
   'idioms.add_card': e('idioms', '"+ Add as card" from an idiom page.', []),

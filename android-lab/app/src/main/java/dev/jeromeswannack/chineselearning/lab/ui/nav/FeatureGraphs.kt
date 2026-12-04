@@ -27,6 +27,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.study.tutorNotesGraph
 import dev.jeromeswannack.chineselearning.lab.ui.teaching.teachingGraph
 import dev.jeromeswannack.chineselearning.lab.ui.teaching.homeworkLibraryGraph
 import dev.jeromeswannack.chineselearning.lab.ui.strokes.strokesGraph
+import dev.jeromeswannack.chineselearning.lab.ui.dates.datesGraph
 import dev.jeromeswannack.chineselearning.lab.ui.quests.questsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.coach.coachGraph
 import dev.jeromeswannack.chineselearning.lab.ui.claude.claudeThreadGraph
@@ -70,6 +71,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     cardsGraph(nav)         // "/cards/:noteId" C (card hub)
     chatGraph(nav)          // "/connections/:relId/chat/:convId" E
     strokesGraph(nav)       // "/practice/strokes" H
+    datesGraph(nav)         // "/practice/dates"  📅 Dates by ear
     lessonsGraph(nav)       // "/lessons", "/lesson-attempts"  B
     lessonReplayGraph(nav)  // "/lessons/:id/play" (▶ Do it again / ▶ Start)
     readersGraph(nav)       // "/readers", "/readers/generate", "/readers/:id"  B

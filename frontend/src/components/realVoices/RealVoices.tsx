@@ -16,7 +16,6 @@ import {
   isAudioPlayable,
   NO_CONTEXT,
   lessonBadge,
-  answerSectionOpen,
   realSourceTier,
   splitOwnVoice,
   compactSourceLine,
@@ -300,8 +299,8 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
  * "🎧 Heard in your audio (N)": every row with its text and source; his own lines last, behind
  * "Your own voice (N)". Renders nothing while the setting is off, and nothing when the audio has no
  * match (`showEmpty` says so instead).
- * - `collapsed: 'auto'` (a card's answer side): open by itself when a line of the lesson the card was
- *   made in is there (`answerSectionOpen`), else collapsed with its count;
+ * - `collapsed: 'auto'` (a card's answer side): always starts collapsed with its count (Dec 2026: Jerome reaches for
+ *   the example sentences first); a tap opens it;
  * - `firstIds`: the rows the card's question side played, first (in that order);
  * - `byTier`: lessons first, then conversations, podcasts / uploads, videos (`realSourceTier`).
  */
@@ -321,7 +320,7 @@ export function RealVoicesSection({ query, where, showEmpty = false, collapsed =
     .map((m, i) => ({ m, i, f: first.indexOf(m.id) }))
     .sort((a, b) => (a.f < 0 ? 1e6 : a.f) - (b.f < 0 ? 1e6 : b.f) || (byTier ? realSourceTier(a.m) - realSourceTier(b.m) : 0) || a.i - b.i)
     .map((x) => x.m);
-  const open = openChoice ?? (first.length > 0 || answerSectionOpen(all));
+  const open = openChoice ?? false;
   return (
     <section className="rv-section" aria-label="Heard in your audio" data-testid="real-voices-section" data-open={open ? 'true' : 'false'}>
       <button type="button" className="rv-head" onClick={() => setOpen(!open)} aria-expanded={open}>

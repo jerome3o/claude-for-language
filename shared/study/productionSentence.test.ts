@@ -3,6 +3,7 @@ import { checkSpokenAnswer } from '../cards/answer';
 import {
   PRODUCTION_EXAMPLES_MAX, PRODUCTION_EXAMPLES_TARGET, isProductionSentenceAttempt, productionTopUpWant, productionExamples, productionSentenceApplies, productionSentenceFixTask,
   productionSentenceOutcome, productionSentenceRequest, productionShownKeys, productionShownExamples, productionPickKey, productionChosenExample, type ProductionSentenceRow,
+  spokenTargetLabel, spokenTargetResult,
 } from './productionSentence';
 
 const ROWS: ProductionSentenceRow[] = [
@@ -200,5 +201,74 @@ describe('the list holds still for a showing (Jerome, Dec 2026: "another one pop
     expect(productionChosenExample([{ key: 'a' }, { key: 'b' }], 'b')).toEqual({ key: 'b' });
     expect(productionChosenExample([{ key: 'a' }], 'z')).toBeNull();
     expect(productionChosenExample([{ key: 'a' }], null)).toBeNull();
+  });
+});
+
+describe('"You said" against what he was trying to say (Jerome, Dec 2026: 困惑)', () => {
+  const card = { cardType: 'meaning_to_hanzi', word: '困惑', wordPinyin: 'kùnhuò' };
+  const said = (transcript: string, example: { key: string; hanzi: string; pinyin?: string | null } | null) =>
+    spokenTargetResult({ ...card, transcript, verdict: checkSpokenAnswer(transcript, card.word, [], card.wordPinyin), example });
+  const ex = { key: 's1', hanzi: '对这件事感到很困惑。', pinyin: 'Duì zhè jiàn shì gǎndào hěn kùnhuò.' };
+  const madeUp = { key: 's2', hanzi: '这道数学题让我很困惑。', pinyin: null };
+
+  it('a picked example is the target: the word missed — "Used 混乱 instead of 困惑", never "Quite different"', () => {
+    const r = said('对这件事感觉很混乱', ex);
+    expect(r.target).toEqual({ kind: 'example', hanzi: '对这件事感到很困惑。', pinyin: 'Duì zhè jiàn shì gǎndào hěn kùnhuò.', wordStart: 7, wordEnd: 9, exampleKey: 's1' });
+    expect(r.use).toBe('replaced');
+    expect(r.instead).toBe('混乱');
+    expect(r.chip).toBe('Used 混乱 instead of 困惑');
+    expect(r.state).toBe('wrong');
+    expect(r.accepted).toBe(false);
+    expect(r.icon).toBe('close');
+    expect(r.showTarget).toBe(true);
+    // Diffed against the sentence; the word's place is marked.
+    expect(r.chars.map((c) => c.char).join('')).toBe('对这件事感觉很混乱。');
+    expect(r.chars.filter((c) => c.mark === 'wrong').map((c) => c.char).join('')).toBe('觉混乱');
+    expect(r.chars.filter((c) => c.word).map((c) => c.char).join('')).toBe('混乱');
+    expect(spokenTargetLabel(r, 'duì zhèjiànshì gǎnjué hěn hùnluàn')).toBe(
+      'You said 对这件事感觉很混乱。 (duì zhèjiànshì gǎnjué hěn hùnluàn). Used 混乱 instead of 困惑. Wrong: 觉混乱. The example: 对这件事感到很困惑。.',
+    );
+    const m = said('这道数学题让我很混乱', madeUp);
+    expect(m.chip).toBe('Used 混乱 instead of 困惑');
+    expect(m.chars.filter((c) => c.mark === 'wrong' || c.mark === 'extra' || c.mark === 'missing')).toHaveLength(2);
+  });
+
+  it('the word left out, tones off at its place', () => {
+    const r = said('这道数学题让我很', madeUp);
+    expect(r.use).toBe('missed');
+    expect(r.chip).toBe('Left out 困惑');
+    expect(r.chars.filter((c) => c.word).map((c) => `${c.char}:${c.mark}`)).toEqual(['困:missing', '惑:missing']);
+    const t = spokenTargetResult({ ...card, transcript: '这道数学题让我很昆火', verdict: 'wrong', example: madeUp });
+    expect(t.use).toBe('tone');
+    expect(t.chip).toBe('Tone off on 困惑');
+  });
+
+  it('the word said in the sentence: matches it, or used in it (the card counts it right)', () => {
+    const r = said('这道数学题让我很困惑', madeUp);
+    expect(r.use).toBe('matches');
+    expect(r.chip).toBe('Matches the example');
+    expect(r.accepted).toBe(true);
+    expect(r.icon).toBe('check');
+    const u = said('这个问题让我很困惑', madeUp);
+    expect(u.use).toBe('used');
+    expect(u.chip).toBe('Used in a sentence');
+    expect(u.chars.filter((c) => c.word).map((c) => c.char).join('')).toBe('困惑');
+  });
+
+  it('no example, or just the word said: the card\'s word is the target, as before', () => {
+    const r = said('对这件事感觉很混乱', null);
+    expect(r.target).toEqual({ kind: 'word', hanzi: '困惑', pinyin: 'kùnhuò', wordStart: 0, wordEnd: 2, exampleKey: null });
+    expect(r.use).toBeNull();
+    expect(r.chip).toBe('Quite different from the answer');
+    expect(r.showTarget).toBe(true);
+    expect(spokenTargetLabel(r)).toContain('Answer: 困惑.');
+    const w = said('困惑', ex);
+    expect(w.target.kind).toBe('word');
+    expect(w.chip).toBe('Match');
+    expect(w.showTarget).toBe(false);
+    // The word in a sentence of his own: no second copy of the answer.
+    expect(said('我很困惑', null).showTarget).toBe(false);
+    // Not a meaning → hanzi card: the word.
+    expect(spokenTargetResult({ ...card, cardType: 'audio_to_hanzi', transcript: '很混乱', verdict: 'wrong', example: ex }).target.kind).toBe('word');
   });
 });

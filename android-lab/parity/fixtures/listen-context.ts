@@ -183,7 +183,7 @@ for (let c = 0; c < 300; c++) {
     levels: result.levels, simpleAvailable: result.simpleAvailable,
     simpleCount: listenSimpleCount(rows, word), moreWant: listenMoreWant(rows, word),
     byLevel: listenRowsByLevel(rows, word).map((x) => x.key),
-    want: listenTopUpWant(result), props: listenShownProps(result), realRows: c % 4, propsReal: listenShownPropsWithReal(result, c % 4),
+    want: listenTopUpWant(result), props: listenShownProps(result), realRows: c % 4, propsReal: listenShownPropsWithReal(result, c % 4), flagged: c % 3 === 0 ? null : c % 5, propsFlagged: listenShownPropsWithReal(result, c % 4, c % 3 === 0 ? null : c % 5),
     added, shown: listenShownRows(rows, [...result.rows.map((x) => x.key)].reverse(), added).map((x) => x.key),
   });
 }

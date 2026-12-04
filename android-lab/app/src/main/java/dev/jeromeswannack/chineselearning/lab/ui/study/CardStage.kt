@@ -393,7 +393,7 @@ fun CardStage(
         val shownStore = dev.jeromeswannack.chineselearning.lab.data.sentences.ListenShownStore
         freezeListenPick(currentView, listen, stats, shownStore.last(labApp, note.id).map { dev.jeromeswannack.chineselearning.lab.core.CardSentence.canonicalKey(it, note.id) }) { pick ->
             if (pick.rows.isNotEmpty()) shownStore.remember(labApp, note.id, pick.rows.map { it.key })
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.listen_context_shown", ListenContext.shownProps(pick, listen.realRows?.size ?: 0))
+            listen.trackShown(pick, listen.realRows?.size ?: 0)
             // Short of fresh ones: the round's top-up (simple ones too when simple ones are short). Short of simple ones
             // only: the once-a-day listening top-up StudyViewModel asks for every listening card (CardTools.topUpListening).
             val want = ListenContext.topUpWant(pick.unheardLeft, pick.simpleAvailable)
@@ -1671,7 +1671,25 @@ private fun CardBack(
                     ) {
                         // No ▶ here (Jerome, Nov 2026: a big ▶ pinned to the side "is weirdly placed"): the take plays from
                         // ⋯ → "Play my recording".
-                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample)
+                        // What he was trying to say (core ProductionSentence.spokenTarget): the picked example, else the
+                        // card's word — the row's second line, his take diffed against it (Jerome, Dec 2026).
+                        val target = remember(view.card.cardType, note.pinyin, view.alternatives, productionPicked, source) {
+                            SpokenTargetArgs(
+                                cardType = view.card.cardType,
+                                pinyin = note.pinyin,
+                                alternatives = view.alternatives,
+                                example = productionPicked?.let { ProductionSentence.TargetExample(it.key, it.hanzi, it.pinyin) },
+                                onPlayExample = productionPicked?.let { ex -> { onPlayExample(ex) } },
+                                onHisPinyin = { open, kind ->
+                                    dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+                                        "study.you_said_pinyin",
+                                        mapOf("card_type" to view.card.cardType, "action" to if (open) "open" else "close", "target" to kind, "source" to source) +
+                                            (if (pass != null) mapOf("where" to "homework") else emptyMap()),
+                                    )
+                                },
+                            )
+                        }
+                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample, target = target)
                     }
                 }
                 // The word used in a sentence: the example he translated (to compare) + the instant read of his sentence.
@@ -1686,6 +1704,7 @@ private fun CardBack(
                             onPlayExample = onPlayExample,
                             preview = productionPreview,
                             exampleMatch = productionIsExample,
+                            exampleInRow = true,
                         )
                     }
                 }
@@ -1784,16 +1803,9 @@ private fun CardBack(
             }
             // 🎧 Real voices (experimental): every card type's answer side, the study session and the homework pass
             // alike — the word said in his lessons / conversations / podcasts / videos, with text + source now the
-            // answer is out; lessons first, his own voice last and collapsed (docs/REAL_VOICES.md). After a listening
-            // question that played real rows: those first, open, above the sentences; else under them, open by itself
-            // only when the card's own lesson says it (core RealVoices.answerSectionOpen).
+            // answer is out; lessons first (docs/REAL_VOICES.md). Under the example sentences and collapsed until tapped
+            // (Dec 2026: he reaches for the sentences first); the lines a listening question just played lead inside it.
             val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
-            if (realFirstIds.isNotEmpty()) {
-                dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
-                    rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
-                    modifier = Modifier.keepTaps().padding(bottom = 8.dp), collapsed = false, noteId = note.id, firstIds = realFirstIds, byTier = true,
-                )
-            }
             if (pass != null) {
                 // The pass keeps its calm rows: the Chinese up, the generated set behind "+ N more".
                 dev.jeromeswannack.chineselearning.lab.ui.homework.PassSentences(
@@ -1804,12 +1816,10 @@ private fun CardBack(
             } else {
                 SentenceList(view, ui, playingKey, actions, modifier = Modifier.keepTaps().sentencesOutline(), practise = practise, history = listHistory, roundMarks = if (pass == null) roundMarks else emptyList(), questionOrder = questionOrder)
             }
-            if (realFirstIds.isEmpty()) {
-                dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
-                    rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
-                    modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = null, noteId = note.id, byTier = true,
-                )
-            }
+            dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
+                rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
+                modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = null, noteId = note.id, firstIds = realFirstIds, byTier = true,
+            )
         }
     }
     if (wide) {

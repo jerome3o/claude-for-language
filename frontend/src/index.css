@@ -1943,6 +1943,21 @@ button.queue-counts:active {
   word-break: break-word;
 }
 
+/* A word he hasn't studied (shared/study/unseenWords.ts — the "!" on the listening question's rows): a subtle
+   dotted underline in the revealed sentence; a tap opens the explorer's Word view. */
+.sentence-set-hanzi .unseen-word {
+  text-decoration: underline dotted color-mix(in srgb, var(--result-close) 80%, var(--color-text-light));
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+
+.sentence-set-hanzi .unseen-word:focus-visible {
+  outline: 2px solid var(--color-primary, #2563eb);
+  outline-offset: 1px;
+}
+
 .sentence-set-pinyin {
   display: block;
   margin-top: 0.125rem;

@@ -44,6 +44,8 @@ import {
 import { sentenceHistoryKey } from '@shared/study/sentenceHistory';
 import { SENTENCE_LEVEL_LABELS } from '@shared/study/sentenceLevel';
 import { canonicalSentenceKey, isCardSentenceRow, type NoteCardSentenceFields } from '@shared/study/cardSentence';
+import { unseenBadge, unseenBadgeLabel, unseenFlaggedRows, unseenWordsInSentence } from '@shared/study/unseenWords';
+import { unseenContext, useUnseenWords } from '../../services/unseenWords';
 
 /**
  * "Listen in context" — the question side of a listening card (audio → hanzi;
@@ -74,6 +76,13 @@ import { canonicalSentenceKey, isCardSentenceRow, type NoteCardSentenceFields } 
  * device's copy of the search (read before the pick, never the network); a search that arrives later adds its
  * rows only while the showing has none and nothing was played yet. Offline only clips on the device. Real rows
  * are never "heard" sentences: they don't count in the TTS history or the top-ups.
+ *
+ * A word you haven't studied (docs/STUDY_SESSION.md; rule in shared/study/unseenWords.ts): a TTS row whose sentence
+ * holds a word made with a character no reviewed note has (and not the card's own, not a name / number / function
+ * word / very common word) carries a tiny amber "!" in its bottom-right corner ("!2" for two) — how many, never
+ * which: the row stays audio-only. Worked out once per row on the device (services/unseenWords.ts), frozen for the
+ * showing. The answer side's list underlines the words themselves (SentenceSet `markUnseen`). Real rows carry none:
+ * their ▶ plays a window of the segment, not always the part with the word.
  */
 
 const WORD_KEY = '__word__';
@@ -180,6 +189,21 @@ export function ListenContext({
   // 🎧 Real voices under the sentences: the showing's real rows (null until the device's search was read), the
   // ones played.
   const realOn = useRealVoicesEnabled();
+  // A word he hasn't studied: the device's kit (undefined while it loads, null when unavailable = no flags).
+  const unseenKit = useUnseenWords();
+  // Worked out once per row for the showing (the seen set grows as he rates; this card's rows stay as they were).
+  const unseenByKey = useRef<Map<string, string[]>>(new Map());
+  const unseenOf = (row: ListenRow): string[] => {
+    if (!unseenKit) return [];
+    const key = `${word ?? ''}|${row.key}|${row.hanzi}`;
+    const hit = unseenByKey.current.get(key);
+    if (hit) return hit;
+    const words = unseenWordsInSentence(row.hanzi, unseenContext(unseenKit, word));
+    unseenByKey.current.set(key, words);
+    return words;
+  };
+  // study.listen_context_shown waits for the flags (counted once the kit has loaded or failed) — never for the pick.
+  const pendingShown = useRef<{ p: Parameters<typeof listenShownPropsWithReal>[0]; real: number } | null>(null);
   const [real, setReal] = useState<{ rows: RealVoiceMatch[] } | null>(null);
   const [realPlayed, setRealPlayed] = useState<Set<string>>(new Set());
   const anyPlayedRef = useRef(false);
@@ -282,12 +306,21 @@ export function ListenContext({
     const heardCount = (key: string) => stats.get(sentenceHistoryKey(key))?.heard?.count ?? 0;
     setPick({ keys, fresh: new Set(keys.filter((k) => heardCount(k) === 0)) });
     if (keys.length > 0) rememberShownListenKeys(noteId, keys);
-    track('study.listen_context_shown', listenShownPropsWithReal(p, real.rows.length));
+    pendingShown.current = { p, real: real.rows.length };
     const want = listenTopUpWant(p);
     if (want) requestMoreSentences(noteId, want);
     // Enough fresh ones but fewer than two simple ones: the once-a-day listening top-up writes simple ones.
     else if (listenNeedsSimple(p)) void topUpListeningSentences([noteId], { want: 'simple' }).catch(() => {});
   }, [pick, settled, stats, allRows, seed, word, noteId, shownKeys, real]);
+
+  useEffect(() => {
+    const pending = pendingShown.current;
+    if (!pending || unseenKit === undefined) return;
+    pendingShown.current = null;
+    const flagged = unseenKit ? unseenFlaggedRows(pending.p.rows.map((r) => unseenOf(r).length)) : null;
+    track('study.listen_context_shown', listenShownPropsWithReal(pending.p, pending.real, flagged));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pick, unseenKit]);
 
   // The answer side's "🎧 Heard in your audio" lists the real rows the question showed first.
   const realIds = (real?.rows ?? []).map((m) => m.id);
@@ -516,6 +549,7 @@ export function ListenContext({
                 ?? (fetched === 'busy' ? '…' : fetched === 'failed' ? COPY.translationOffline : fetched ?? null);
               const isNew = !heard && !!pick?.fresh.has(row.key);
               const level = listenRowLevel(row, word);
+              const unseen = unseenOf(row).length;
               return (
                 <li
                   key={row.key}
@@ -524,6 +558,7 @@ export function ListenContext({
                   data-key={row.key}
                   data-fresh={isNew ? 'true' : undefined}
                   data-level={level}
+                  data-unseen={unseen > 0 ? unseen : undefined}
                 >
                   <div className="listen-row-line">
                     <button
@@ -563,6 +598,17 @@ export function ListenContext({
                       </button>
                     )}
                   </div>
+                  {unseen > 0 && (
+                    <span
+                      className="listen-row-unseen"
+                      role="img"
+                      aria-label={unseenBadgeLabel(unseen)}
+                      title={unseenBadgeLabel(unseen)}
+                      data-testid="listen-row-unseen"
+                    >
+                      {unseenBadge(unseen)}
+                    </span>
+                  )}
                   {showEn && english && (
                     <p
                       className={`listen-row-translation${row.translation || (fetched && fetched !== 'busy' && fetched !== 'failed') ? '' : ' listen-row-translation--muted'}`}
