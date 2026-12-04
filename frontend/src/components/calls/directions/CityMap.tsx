@@ -6,6 +6,7 @@
  * Lazily loaded with the city data. docs/VIDEO_CALLS.md "In-call activities → Directions".
  */
 import { memo, useEffect, useId, useMemo, useState } from 'react';
+import { poseRide } from '@shared/call-activities';
 import { findCity } from '@shared/directions/cities';
 import { CELL, compileCity, nearbyNotes, type CityDef, type CityWorld, type LandmarkIcon } from '@shared/directions/world';
 import type { PoseBus, PoseSample } from './poseBus';
@@ -14,6 +15,9 @@ const ICON: Record<LandmarkIcon, string> = {
   shop: '🏪', bank: '🏦', metro: 'Ⓜ️', park: '🌳', light: '🚦', bridge: '🌉', hospital: '🏥', book: '📚', cafe: '☕', food: '🥟',
   bus: '🚌', temple: '⛩️', tree: '🌳', bike: '🚲', toilet: '🚻', fruit: '🍊', tea: '🍵', school: '🏫', tower: '🗼', tunnel: '🚇',
   stairs: '🪜', cinema: '🎬', hotel: '🏨', post: '📮', fountain: '⛲', gate: '🏮', pharmacy: '💊', market: '🥬', water: '🌊',
+  roundabout: '🔄', wheel: '🎡', pavilion: '⛩️', library: '📖', pier: '⛴️', parking: '🅿️', milktea: '🧋', stall: '🏮', home: '🏢',
+  kindergarten: '🧸', parcel: '📦', basketball: '🏀', noodles: '🍜', hotpot: '🍲', duck: '🦆', bar: '🍺', barber: '💈', repair: '🔧',
+  well: '🪣', lake: '🌊', drum: '🥁', skyscraper: '🏙️', gym: '🏟️',
 };
 
 const FILL: Record<string, string> = {
@@ -155,13 +159,21 @@ function Walker({ poses, start, lost, fs }: { poses: PoseBus; start: { x: number
   const yaw = s ? s.p[3] : start?.yaw ?? 0;
   const under = s ? s.p[1] < -1 : false;
   const up = s ? s.p[1] > 1 : false;
+  const ride = s ? poseRide(s.p) : null;
   if (x === undefined || z === undefined) return null;
   return (
-    <g data-testid="directions-map-walker" data-x={x.toFixed(1)} data-z={z.toFixed(1)} transform={`translate(${x} ${z})`}>
+    <g data-testid="directions-map-walker" data-x={x.toFixed(1)} data-z={z.toFixed(1)} data-ride={ride ?? 'walk'} transform={`translate(${x} ${z})`}>
       {lost > 0 && <circle key={lost} className="dir-lost-ping" r={fs * 2} data-testid="directions-map-lost" />}
       <g transform={`rotate(${(-yaw * 180) / Math.PI})`}>
-        <path className={`dir-walker${under ? ' under' : ''}${up ? ' up' : ''}`} d={`M0 ${-fs * 0.95} L${fs * 0.62} ${fs * 0.6} L0 ${fs * 0.25} L${-fs * 0.62} ${fs * 0.6} Z`} />
+        <path className={`dir-walker${under ? ' under' : ''}${up ? ' up' : ''}${ride ? ' riding' : ''}`} d={`M0 ${-fs * 0.95} L${fs * 0.62} ${fs * 0.6} L0 ${fs * 0.25} L${-fs * 0.62} ${fs * 0.6} Z`} />
       </g>
+      {ride && (
+        <g transform={`translate(${fs * 1.05} ${-fs * 0.9})`} data-testid="directions-map-ride">
+          <circle r={fs * 0.72} className="dir-ride-badge" />
+          <text y={fs * 0.3} fontSize={fs * 0.85} textAnchor="middle">{ride === 'bike' ? '🚲' : '🛵'}</text>
+          <title>{ride === 'bike' ? 'On a bike (骑车)' : 'On an e-scooter (骑电动车)'}</title>
+        </g>
+      )}
       {(under || up) && (
         <text y={-fs * 1.2} fontSize={fs * 0.7} textAnchor="middle" className="dir-map-label small">{under ? '地下' : '天桥上'}</text>
       )}

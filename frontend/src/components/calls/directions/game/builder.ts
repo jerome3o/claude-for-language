@@ -103,9 +103,17 @@ export class GeoBuilder {
     }
   }
 
-  /** A flat rectangle on the ground (y), facing up. */
-  floor(x0: number, z0: number, x1: number, z1: number, y: number, color: RGB): void {
-    this.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], color);
+  /** A flat rectangle on the ground (y), facing up; `uvScale` = metres per texture tile (world-aligned UVs). */
+  floor(x0: number, z0: number, x1: number, z1: number, y: number, color: RGB, uvScale?: number): void {
+    if (uvScale) {
+      const s = uvScale;
+      this.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], color, [[x0 / s, -z1 / s], [x1 / s, -z1 / s], [x1 / s, -z0 / s], [x0 / s, -z0 / s]]);
+    } else this.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], color);
+  }
+
+  /** Number of triangles so far (diagnostics). */
+  get triangles(): number {
+    return this.pos.length / 9;
   }
 
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: RGB, o: BoxOpts = {}): void {

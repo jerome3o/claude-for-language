@@ -1,14 +1,18 @@
 /**
- * The three handmade cities of 🧭 Directions, a ladder of difficulty (docs/VIDEO_CALLS.md
+ * The handmade cities of 🧭 Directions, a ladder of difficulty (docs/VIDEO_CALLS.md
  * "In-call activities → Directions"). Every one has a tall landmark seen from most places
  * (朝着塔走) and is checked by ./cities.test.ts: every target reachable from every start with the
  * real movement rules, no start inside a wall, named buildings rectangular with their door on a
  * street, the landmark visible from most of the city.
  *
  * Grid legend: see `CityDef.grid` (./world.ts). Cell = 4 m. Self-made, no brands: shop signs are
- * plain words (银行, 超市…).
+ * plain words (银行, 超市…). The three bigger, harder cities live in their own files
+ * (./city-riverside.ts, ./city-hutong.ts, ./city-nightmarket.ts).
  */
 import type { CityDef } from './world';
+import { RIVERSIDE } from './city-riverside';
+import { NIGHT_MARKET } from './city-nightmarket';
+import { HUTONG } from './city-hutong';
 
 // ------------------------------------------------------------------ easy: one main street + a cross street
 
@@ -101,6 +105,10 @@ const EASY: CityDef = {
     { target: 'pharmacy', start: 'east-north', zh: '去药店', pinyin: 'qù yàodiàn', en: 'Go to the pharmacy' },
   ],
   beacon: 'tower',
+  rides: [
+    { id: 'bike-west', kind: 'bike', at: [1.3, 9.75], face: 'e', color: '#facc15' },
+    { id: 'bike-plaza', kind: 'bike', at: [8, 2.6], face: 'e', color: '#22c55e' },
+  ],
 };
 
 // ------------------------------------------------------------------ medium: a small grid, an alley, stairs, a footbridge
@@ -211,6 +219,10 @@ const MEDIUM: CityDef = {
     { target: 'supermarket', start: 'east-street', zh: '去超市', pinyin: 'qù chāoshì', en: 'Go to the supermarket' },
   ],
   beacon: 'pagoda',
+  rides: [
+    { id: 'bike-plaza', kind: 'bike', at: [10.5, 7.6], face: 'e', color: '#facc15' },
+    { id: 'scooter-east', kind: 'scooter', at: [20.6, 11.6], face: 'e', color: '#e2e8f0' },
+  ],
 };
 
 // ------------------------------------------------------------------ hard: irregular blocks, a park, an underpass, two look-alike corners
@@ -354,10 +366,14 @@ const HARD: CityDef = {
     { target: 'toilet', start: 'pharmacy-plaza', zh: '找到公共厕所', pinyin: 'zhǎodào gōnggòng cèsuǒ', en: 'Find the public toilet' },
   ],
   beacon: 'tvtower',
+  rides: [
+    { id: 'bike-avenue', kind: 'bike', at: [3, 10.6], face: 'e', color: '#facc15' },
+    { id: 'scooter-river', kind: 'scooter', at: [12.5, 23.6], face: 'e', color: '#0ea5e9' },
+  ],
 };
 
-/** Easy → hard (the picker lists them in this order; easy is the default). */
-export const CITIES: CityDef[] = [EASY, MEDIUM, HARD];
+/** Easy → expert (the picker lists them in this order; easy is the default). */
+export const CITIES: CityDef[] = [EASY, MEDIUM, HARD, RIVERSIDE, HUTONG, NIGHT_MARKET];
 
 export function findCity(id: string): CityDef | null {
   return CITIES.find((c) => c.id === id) ?? null;

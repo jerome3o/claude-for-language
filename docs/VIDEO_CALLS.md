@@ -881,7 +881,7 @@ student by default) walks a 3D Chinese street scene in the browser; the **guide*
 has the **map** with the target and labelled landmarks and **sees what he sees** — asymmetric information, so she
 guides him there in Chinese (往前走、在第二个路口左转、过天桥、从地下通道过去、朝着塔走…).
 
-- **Start**: ⋯ → 🎲 Activities → **🧭 Directions (city walk)**: three cities, easy → hard (the row picks the map;
+- **Start**: ⋯ → 🎲 Activities → **🧭 Directions (city walk)**: six cities, easy → expert (the row picks the map;
   start easy). `activity_start { activity_id: "directions:<city>" }`; the room builds the spec from the city
   (`buildDirectionsSpec`, `shared/directions/spec.ts`) — not in `ACTIVITY_CATALOGUE` (the Lab's parity catalogue).
 - **The cities are data** (`shared/directions/cities.ts`, pure TS, also bundled in the game's lazy chunk): a grid of
@@ -894,14 +894,28 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   | 钟楼街 Clock Tower Street (`clocktower`) | easy | one main street + a cross street, ~10 landmarks, short trips |
   | 塔前街 Pagoda Quarter (`pagoda`) | medium | two streets + an avenue with a 天桥 footbridge, the pagoda up the 台阶 temple steps, an L-shaped 小巷 alley, ~15 landmarks |
   | 电视塔区 TV Tower District (`tvtower`) | hard | irregular blocks, a three-lane avenue with a 地下通道 underpass AND a footbridge, **two look-alike corners** (the same 便利店 on each → 第二个路口), a park with a fountain, a canal with two bridges, ~22 landmarks |
-  Rounds per city ("去银行", "找到红色的自行车", "走到天桥上面", "在超市门口等我", "去第二个路口的便利店"…): the first is a short
-  warm-up, the rest are shuffled per session (`directionsOrder`, seeded: both sides agree).
+  | 滨江新区 Riverside District (`riverside`, `city-riverside.ts`) | hard | 160 × 136 m: a river with only two ways across (the boulevard's 大桥 and a stone 石桥), a three-armed 环岛 roundabout with a statue, a metro under the avenue with **two exits (A口 / B口)**, a park with paths, a pond and a 亭子, a 步行街, a pier, **two 奶茶店 (one on each bank)**, a turning 摩天轮 Ferris wheel; 26 landmarks, 10 rounds |
+  | 鼓楼胡同 Drum Tower Hutongs (`hutong`, `city-hutong.ts`) | expert | a maze of one-storey grey hutong houses and 4 m alleys: **two 死胡同 dead ends**, **two 小卖部 with the same sign**, a square with a 大槐树 and a 古井, a lake with a stone bridge to the bars, the 鼓楼 drum tower — which the walls hide from about half the alleys (`beaconSeen: 0.45`), so every turn has to be said; played at dusk; 22 landmarks, 11 rounds |
+  | 幸福小区·夜市 Compound & Night Market (`nightmarket`, `city-nightmarket.ts`) | expert | **at night**: a walled 小区 with **three gates** (北门 / 东门 / 南门), **six look-alike blocks 1号楼…6号楼**, a 幼儿园, a 快递站, a basketball court; a lantern-lit 夜市 with stalls back to back down the middle and **two 奶茶店 facing each other**; a metro under the south road (A口 / B口); a glass tower 国际大厦 over the rooftops; 37 landmarks, 11 rounds |
+  Rounds per city ("去银行", "找到红色的自行车", "走到天桥上面", "在超市门口等我", "去第二个路口的便利店", "去小区里的幼儿园接孩子",
+  "走到死胡同的尽头"…): the first is a short warm-up, the rest are shuffled per session (`directionsOrder`, seeded: both
+  sides agree). New grid cells for the bigger cities: `n` market / pedestrian street, `y` park path, `q` a 2.6 m compound
+  wall, `u` a one-storey hutong house; a road or pavement with water on both sides is drawn as a bridge.
 - **Movement** (`shared/directions/world.ts`, the SAME code in the game and the tests): the walker is a 0.3 m circle
   that always stands on a surface (flat or a ramp = stairs). A step is taken only if there is a floor under the new
   spot no more than a stair-step up and ≤ 1 m down (so you can't walk off a footbridge or drop into a stairwell from
   the side, and can never fall through the world) and nothing solid is in the way at body height; blocked steps slide
   along walls. ↺ Back to start if stuck. Reaching the target's radius (on its level: a deck / the passage) = `arrive`.
-  **Random cities were not built**: three tested handmade maps were the safer choice for a game played live.
+  **Random cities were not built**: tested handmade maps were the safer choice for a game played live.
+- **Riding** (共享单车 / 电动车 — `CityDef.rides`, every city has some): next to a parked shared bike or e-scooter the HUD
+  offers **E · 骑车** (E or F, or click it); on it he goes ~25 / ~34 km/h (Shift faster), A / D steer, the eye is a
+  little higher and the handlebars are in view; stairs are a wall to a ride (`moveWalker(…, { ride: true })` — "下车才能走楼梯
+  Get off to take the stairs"); E again gets off and the ride stays there until the next round (then every ride goes back
+  where it was parked). The pose carries a 6th number (0 on foot / 1 bike / 2 e-scooter, `poseRide`; older clients' 5
+  numbers = on foot): the guide's map arrow turns orange with a 🚲 / 🛵 badge and her "his view" shows the ride under him.
+- **Asking a passer-by** (`shared/directions/ask.ts`): E next to someone (no ride in reach) → "请问，银行怎么走？" and they
+  answer as the crow flies — 往北走，大概一百二十米，在你的右前方 (compass, metres in characters, where it is from where he
+  faces; pinyin + English with 拼 / EN). A hint, not the route: the guide still guides.
 - **The state machine** (`engine.ts`): `spot` (which place), `lost` (🆘 count), `round_at` / `found_ms` (room time).
   Actions: `arrive` (either player — the walker's game sends it; the guide's **✓ Found it** is the fallback), `lost`
   (the walker's 🆘 I'm lost: the guide's map pings where he is + "Jerome is lost — help!"), Next / Skip (the guide =
@@ -923,13 +937,28 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   (`nearbyNotes`: the nearest landmarks as 北边 / 东南边… + metres).
 - **The walker's screen**: the 3D view with the goal (Chinese; 拼 / EN shows pinyin + English), a compass word
   ("朝东北 facing NE"), the timer, 🆘 I'm lost, ↺ Back to start. **Click to walk**: pointer lock, mouse to look,
-  W A S D / ↑ ↓ to move, ← → (Q / E) to turn, Shift to run, Esc frees the mouse (drag-to-look works without the lock).
+  W A S D / ↑ ↓ to move, ← → to turn, Shift to run, **E** (or F) to get on / off a bike or ask a passer-by the way, Esc
+  frees the mouse (drag-to-look works without the lock).
 - **Practise alone**: in a solo (test) call one screen shows both — the 3D view with the target marked (a red ring and
   beam) next to the map — so it can be tried without a partner.
 - **The 3D view** (`components/calls/directions/game/`, three.js only — the `vendor-three` chunk — in a lazy chunk with
   the city data; the call's bundle gets only the small shell `DirectionsActivity.tsx`): everything of one material
-  merged into one geometry (~8 draw calls for a whole city), Lambert lighting, no shadows, fog, a sky dome, shop signs
-  from ONE canvas atlas (plain words, Noto Sans SC once it's in), a ring of far-off buildings beyond the edges.
+  merged into one geometry (~30 meshes for a whole city however big), Lambert lighting, no shadows, fog, a sky dome, shop
+  signs from ONE canvas atlas (plain words, Noto Sans SC once it's in), a ring of far-off buildings beyond the edges.
+  All procedural (`game/scene.ts`, `props.ts`, `textures.ts` — nothing downloaded, no brands): façade styles per building
+  (`BuildingDef.style`: plain / flats with balconies / office / glass / shops / old grey brick) whose night twin texture
+  lights the windows; shop fronts with awnings and small signs on street-facing ground floors; AC units, roof tanks,
+  parapets; kerbs, edge / stop lines, zebras, manholes; street lamps and trees along the kerbs (visual only — never in the
+  movement rules); railings on every river bank; hutong houses with tiled hip roofs, red gates and lanterns; metro
+  canopies, a pavilion, a 鼓楼, a turning 摩天轮, a glass tower, lantern strings, boats, a well.
+- **Day / dusk / night** (`CityDef.time`; the night market starts at night, the hutongs at dusk): sky colours and stars,
+  lights and fog, lit windows and shop fronts, light pools under the lamps. **☀ Day / 🌙 Night** on the walker's HUD and
+  the guide's bar switches it on that screen only (ambience, not shared).
+- **Ambient life** (`game/life.ts`, each screen its own — the two needn't agree): people walking the pavements, alleys
+  and the market (legs swinging; they stop and step aside for the walker, who walks through them), cars, buses and
+  delivery scooters driving on the right, keeping their distance, stopping at red (one 26 s cycle for the city) and for
+  the walker. Instanced meshes (one draw call per kind), ≤ 56 people / 22 vehicles, updated only by the running loop
+  (paused = nothing moves, nothing costs).
 - **It must not hurt the call** (the rules the code follows):
   - Lazy-loaded inside its own error boundary: a crash in the 3D view or the map (or its chunk failing offline) shows
     **"The game stopped — ↻ Restart / Close the game"** in the tile; the cameras, sound, recording and every other
@@ -951,7 +980,7 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   `ActivityTile` likewise renders an unknown kind as "needs a newer version" instead of crashing.
 - **Analytics**: `call.activity_start` (`activity_kind: directions`), `call.directions_round` (city, outcome
   found / skipped, duration_ms, lost_pings, solo — once per round from the guide's side), `call.directions_unavailable`
-  (reason nowebgl / lost / crash / not_desktop, role).
+  (reason nowebgl / lost / crash / not_desktop, role), `call.directions_ride` (city, ride), `call.directions_ask` (city).
 - **Tests**: `shared/directions/cities.test.ts` (every landmark reachable from every start with the real movement
   rules — a breadth-first walk, `reach.ts`; no start inside a wall; doors on streets; the city one piece; the big
   landmark seen from > 60 % of the walkable city), `world.test.ts` (walls, sliding, the footbridge and its stairs,
@@ -961,7 +990,11 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   flood limited, signalling unaffected); E2E `e2e/tests/video-call-directions.spec.ts` (two people: walk with the
   keyboard → the guide's arrow moves → arriving finishes the round for both → Next → 🆘 → walking keys don't change
   the call layout → close: no engine alive, video tiles still there; a forced crash shows the game's own box and
-  Restart; solo: hidden tab = no frames, 10 start / close cycles leave no engine behind; a phone walker gets the message).
+  Restart; solo: hidden tab = no frames, 10 start / close cycles leave no engine behind; a phone walker gets the message;
+  each new city alone: renders with people, traffic and rides, < 60 meshes, day ↔ night, disposed; riding: E on the bike
+  by Riverside's start → > 18 km/h, the map's 🚲 badge → E off). `cities.test.ts` also checks every ride is parked on flat
+  ground someone can reach, and that the harder cities' trips are long; `world.test.ts` that a ride can't take stairs;
+  `ask.test.ts` the passer-by's Chinese.
 
 ### Prepared activities: pre-cooked from the previous lessons (Oct 2026)
 

@@ -11,6 +11,7 @@
  */
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import {
+  DIRECTIONS_GAMES,
   POSE_IDLE_MS,
   POSE_SEND_MS,
   directionsPlace,
@@ -20,7 +21,10 @@ import {
   type ActivitySession,
   type DirectionsPose,
 } from '@shared/call-activities';
+import type { Phrase } from '@shared/directions/ask';
+import type { TimeOfDay } from '@shared/directions/world';
 import { track } from '../../../services/analytics';
+import type { HudState, Prompt } from './game/engine';
 import { PoseBus } from './poseBus';
 import './directions.css';
 
@@ -91,6 +95,13 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
   const [viewDown, setViewDown] = useState<string | null>(null);
   const [lostCooldown, setLostCooldown] = useState(false);
   const [gameKey, setGameKey] = useState(0);
+  const [useTick, setUseTick] = useState(0);
+  const [hud, setHud] = useState<HudState>({ ride: null, kmh: 0, prompt: null });
+  const [asked, setAsked] = useState<{ q: Phrase; a: Phrase; n: number } | null>(null);
+  // Day / night: ambience on this screen only (the city's own light until switched).
+  const night0 = DIRECTIONS_GAMES.find((g) => g.city === (session.spec.kind === 'directions' ? session.spec.city : ''))?.night ?? false;
+  const [time, setTime] = useState<TimeOfDay | undefined>(undefined);
+  const isNight = time ? time === 'night' : night0;
   // The walker's own pose: drives the compass and, alone, the map (the room never echoes it back).
   const localBus = useMemo(() => new PoseBus(), []);
   const restore = useMemo(() => (walker ? readRestore(session) : null), [roundKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -102,7 +113,26 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
     lastRound.current = roundKey;
     poses.reset();
     localBus.reset();
+    setAsked(null);
   }, [roundKey, poses, localBus]);
+
+  // A passer-by's answer stays up for a while.
+  const onAsk = useCallback((q: Phrase, a: Phrase) => {
+    setAsked((prev) => ({ q, a, n: (prev?.n ?? 0) + 1 }));
+    track('call.directions_ask', { city: spec?.city ?? '' });
+  }, [spec?.city]);
+  useEffect(() => {
+    if (!asked) return;
+    const t = setTimeout(() => setAsked(null), 12000);
+    return () => clearTimeout(t);
+  }, [asked]);
+  // One analytics event per ride taken.
+  const lastRide = useRef<string | null>(null);
+  const onHud = useCallback((h: HudState) => {
+    setHud(h);
+    if (h.ride && h.ride !== lastRide.current) track('call.directions_ride', { city: spec?.city ?? '', ride: h.ride });
+    lastRide.current = h.ride;
+  }, [spec?.city]);
 
   // ---- the walker's pose → the room (throttled, a trailing send, a heartbeat when still)
   const pending = useRef<DirectionsPose | null>(null);
@@ -233,6 +263,10 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
           onPose={mode === 'walk' ? onPose : undefined}
           onArrive={mode === 'walk' ? onArrive : undefined}
           onLock={setEngaged}
+          onHud={mode === 'walk' ? onHud : undefined}
+          onAsk={mode === 'walk' ? onAsk : undefined}
+          useTick={mode === 'walk' ? useTick : undefined}
+          time={time}
           onUnavailable={unavailable}
         />
       </Suspense>
@@ -288,6 +322,12 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
     );
   }
 
+  const timeToggle = (
+    <button type="button" className="dir-btn ghost" onClick={() => setTime(isNight ? 'day' : 'night')} aria-pressed={isNight} data-testid="directions-time" title="Day or night (only on your screen)">
+      {isNight ? '☀ Day' : '🌙 Night'}
+    </button>
+  );
+
   // ---------------------------------------------------------------- the walker's HUD (over the 3D view)
   const walkerHud = (
     <>
@@ -299,8 +339,28 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
       {!engaged && !paused && !viewDown && (
         <div className="dir-hint" aria-hidden="true" data-testid="directions-hint">
           <strong>Click to walk</strong>
-          <span>Mouse to look · W A S D or ↑ ↓ to move · ← → to turn · Shift to run · Esc frees the mouse</span>
+          <span>Mouse to look · W A S D or ↑ ↓ to move · ← → to turn · Shift to run · E to ride a bike or ask the way · Esc frees the mouse</span>
         </div>
+      )}
+      {hud.ride && (
+        <div className="dir-ride" data-testid="directions-ride" data-ride={hud.ride} role="status">
+          <span aria-hidden="true">{hud.ride === 'bike' ? '🚲' : '🛵'}</span> {hud.ride === 'bike' ? '骑车' : '骑电动车'}
+          <b data-testid="directions-speed" data-kmh={hud.kmh}>{hud.kmh} km/h</b>
+        </div>
+      )}
+      {asked && (
+        <div className="dir-ask" data-testid="directions-ask" role="status" key={asked.n}>
+          <button type="button" className="dir-ask-x" onClick={() => setAsked(null)} aria-label="Close">×</button>
+          <p className="dir-ask-q"><span>你</span>{asked.q.zh}</p>
+          {showWords && <p className="dir-ask-sub">{asked.q.pinyin}</p>}
+          <p className="dir-ask-a"><span>路人</span>{asked.a.zh}</p>
+          {showWords && <p className="dir-ask-sub">{asked.a.pinyin}<br />{asked.a.en}</p>}
+        </div>
+      )}
+      {hud.prompt && !paused && (
+        <button type="button" className={`dir-use${hud.prompt.kind === 'stairs' ? ' warn' : ''}`} onClick={() => setUseTick((n) => n + 1)} data-testid="directions-use" data-kind={hud.prompt.kind}>
+          <kbd>E</kbd> {promptLabel(hud.prompt)}
+        </button>
       )}
       <div className="dir-hud-bottom">
         {!solo && (
@@ -312,6 +372,7 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
         <button type="button" className="dir-btn ghost" onClick={() => setShowWords((v) => !v)} aria-pressed={showWords} data-testid="directions-words">
           {showWords ? 'Hide pinyin' : '拼 / EN'}
         </button>
+        {timeToggle}
       </div>
     </>
   );
@@ -379,6 +440,7 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
         {!reveal && canSkip && (
           <button type="button" className="dir-btn" onClick={() => act({ type: 'skip' })} data-testid="directions-skip">{session.round + 1 >= total ? 'Skip & finish ▸' : 'Next place ▸'}</button>
         )}
+        {showView && timeToggle}
       </div>
       {lostNote && <div className="dir-lost-note" role="alert" data-testid="directions-lost-note">🆘 {session.names[session.roles.a] ?? 'The walker'} is lost — help!</div>}
       {!desktop && <p className="act-muted dir-note">His view needs a computer browser — the map works here.</p>}
@@ -394,6 +456,19 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
       {celebration}
     </div>
   );
+}
+
+function promptLabel(p: Prompt): string {
+  switch (p.kind) {
+    case 'ride':
+      return p.ride === 'bike' ? '骑车 · Ride the bike' : '骑电动车 · Ride the e-scooter';
+    case 'off':
+      return '下车 · Get off';
+    case 'ask':
+      return '问路 · Ask the way';
+    case 'stairs':
+      return '下车才能走楼梯 · Get off to take the stairs';
+  }
 }
 
 function formatFound(ms: number | null | undefined): string {

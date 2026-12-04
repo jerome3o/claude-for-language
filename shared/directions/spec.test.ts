@@ -12,6 +12,7 @@ import {
   reduceActivity,
   roleBadge,
   sanitizePose,
+  poseRide,
   startActivity,
   validateActivitySpec,
   POSE_BURST,
@@ -37,6 +38,7 @@ describe('directions: the spec', () => {
       const c = CITIES.find((x) => x.id === g.city)!;
       expect(g.level).toBe(c.level);
       expect(g.title_zh).toBe(c.name_zh);
+      expect(!!g.night, g.city).toBe(c.time === 'night');
       const spec = buildDirectionsSpec(directionsActivityId(g.city))!;
       expect(validateActivitySpec(spec)).toEqual([]);
       expect(spec.places).toHaveLength(c.places.length);
@@ -140,8 +142,15 @@ describe('directions: the pose message', () => {
     expect(sanitizePose([1, 2, 3, 0, 0])).toEqual([1, 2, 3, 0, 0]);
   });
 
+  it('carries the ride (6th number: 1 bike, 2 e-scooter; 0 = on foot, dropped)', () => {
+    expect(sanitizePose([1, 2, 3, 0, 0, 1])).toEqual([1, 2, 3, 0, 0, 1]);
+    expect(poseRide(sanitizePose([1, 2, 3, 0, 0, 2]))).toBe('scooter');
+    expect(sanitizePose([1, 2, 3, 0, 0, 0])).toEqual([1, 2, 3, 0, 0]);
+    expect(poseRide(sanitizePose([1, 2, 3, 0, 0]))).toBeNull();
+  });
+
   it('refuses anything else', () => {
-    for (const bad of [null, {}, 'x', [1, 2, 3, 4], [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, '5'], [NaN, 0, 0, 0, 0], [Infinity, 0, 0, 0, 0], [1e9, 0, 0, 0, 0], [0, 1e5, 0, 0, 0], [0, 0, 0, 1e6, 0]]) {
+    for (const bad of [null, {}, 'x', [1, 2, 3, 4], [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 0.5], [1, 2, 3, 4, 5, 1, 1], [1, 2, 3, 4, '5'], [NaN, 0, 0, 0, 0], [Infinity, 0, 0, 0, 0], [1e9, 0, 0, 0, 0], [0, 1e5, 0, 0, 0], [0, 0, 0, 1e6, 0]]) {
       expect(sanitizePose(bad), JSON.stringify(bad)).toBeNull();
     }
   });
