@@ -54,6 +54,6 @@ fun NavGraphBuilder.moreGraph(nav: LabNav) {
 /** Every path a More row can open (to mark which ones are native). */
 private val MORE_PATHS = listOf(
     Routes.DECKS, Routes.SETTINGS, Routes.profile(), Routes.CONNECTIONS, Routes.LIBRARY, Routes.readers(), Routes.calls(), Routes.coach(), Routes.chatsCompose(), Routes.analyze(),
-    Routes.lessons(), Routes.claudeChats(), Routes.strokes(), Routes.quests(), Routes.pictureHunts(), Routes.audioLessons(), Routes.homework(), Routes.tutorNotes(), Routes.lessonNotes(),
+    Routes.lessons(), Routes.claudeChats(), Routes.strokes(), Routes.quests(), Routes.pictureHunts(), Routes.datesGame(), Routes.audioLessons(), Routes.homework(), Routes.tutorNotes(), Routes.lessonNotes(),
     Routes.catalogue(), Routes.watch(), "/my-audio", Routes.duplicateFinder(), Routes.sentenceCoverage(), Routes.admin(),
 )

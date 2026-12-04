@@ -136,6 +136,8 @@ object Routes {
     fun watchVideo(id: String) = "/watch/${seg(id)}"
     fun watchShare(text: String?) = "/watch/share" + query("text" to text)
     fun strokes(text: String? = null) = "/practice/strokes" + query("text" to text)
+    /** 📅 Dates by ear (docs/DATES_GAME.md): the timed listening round. */
+    fun datesGame() = "/practice/dates"
 
     // ---- calls (package J) ----
     fun calls() = "/calls"

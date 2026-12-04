@@ -50,5 +50,6 @@ export function isStudyLikePath(pathname: string): boolean {
  * it is not shown there — the card's ⋯ menu has "Send feedback" instead.
  */
 export function hidesFeedbackFab(pathname: string): boolean {
-  return pathname === '/study' || pathname === '/tutor-notes/practice';
+  // 📅 Dates by ear: a timed round whose Check / Next fill the bottom edge — a stray tap must not open feedback.
+  return pathname === '/study' || pathname === '/tutor-notes/practice' || /^\/practice\/dates\/?$/.test(pathname);
 }
