@@ -91,7 +91,8 @@ class UnseenWordsUiTest : LabScreenshotTest() {
         compose.mainClock.advanceTimeBy(600)
         // The rows with unseen words are drawn by the dotted text; the others stay plain.
         assertEquals(2, compose.onAllNodesWithTag(SENTENCE_UNSEEN_TAG, useUnmergedTree = true).fetchSemanticsNodes().size)
-        compose.onAllNodesWithText("他们的婚礼非常热闹。", useUnmergedTree = true)[0].performScrollTo()
+        // The end of the list on screen: the last rows (both dotted sentences among them).
+        compose.onNodeWithText("+ 5 more sentences").performScrollTo()
         compose.mainClock.advanceTimeBy(400)
         shot("study-unseen-02-answer")
     }
