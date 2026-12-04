@@ -3758,9 +3758,6 @@ export function StudyCard({
                     the ratings, which stay put in the footer. The pass keeps
                     its calm version (the Chinese up, the set behind "+ N more"). */}
                 <div className="study-sentences" data-testid="study-sentences">
-                  {/* 🎧 Real voices (experimental, docs/REAL_VOICES.md): the real lines the listening question just
-                      played lead the answer, open, with their text, English and source. */}
-                  {realFirst && <RealVoicesSection query={card.note.hanzi} where="card" collapsed={false} noteId={card.note.id} firstIds={listenRealShown} byTier />}
                   <SentenceSet
                     noteId={card.note.id}
                     note={card.note}
@@ -3772,11 +3769,13 @@ export function StudyCard({
                     onRowCount={setSentenceCount}
                     roundRows={roundMarks}
                     questionOrder={listenShown ?? undefined}
+                    markUnseen={listenRound}
                   />
                   {/* 🎧 Real voices (experimental): the word heard in his lessons / conversations / podcasts / videos,
                       with the text and the source now the answer is out — every card type, the study session and the
-                      homework pass alike; open by itself when the card's own lesson says it (docs/REAL_VOICES.md). */}
-                  {!realFirst && <RealVoicesSection query={card.note.hanzi} where="card" collapsed="auto" noteId={card.note.id} byTier />}
+                      homework pass alike; under the example sentences and collapsed until tapped (Dec 2026), the lines
+                      the listening question just played first inside it (docs/REAL_VOICES.md). */}
+                  <RealVoicesSection query={card.note.hanzi} where="card" collapsed="auto" noteId={card.note.id} firstIds={realFirst ? listenRealShown : undefined} byTier />
                 </div>
               </div>
             </>

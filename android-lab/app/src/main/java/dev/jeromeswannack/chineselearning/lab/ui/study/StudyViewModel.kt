@@ -97,8 +97,9 @@ class StudyViewModel(
      * rating adds the card's characters (the next card knows them; the one on screen keeps its shimmer).
      * NULL until the session's queue load has built it: a card shown before then has no new
      * characters (never "nothing seen" — the homework pass used to present its word before this was
-     * loaded, so every character shimmered). Only the flashcard session builds it at all
-     * ([NewCharacters.forCard]: no shimmer on the pass or the tutor-notes practice).
+     * loaded, so every character shimmered). The flashcard session and the homework pass build it (the pass for
+     * "Listen in context"'s "!", core UnseenWords); only the session shimmers ([NewCharacters.forCard]: no shimmer on
+     * the pass or the tutor-notes practice).
      */
     private var seenChars: MutableSet<String>? = null
     private var bumpedBy: Map<String, String> = emptyMap()
@@ -375,6 +376,11 @@ class StudyViewModel(
     // ---- end practice ----
 
     /** The seen characters (core NewCharacters) of the notes with a card past NEW. */
+    /** The word lists "Listen in context"'s "!" reads (core UnseenWords), loaded here off the main thread. */
+    private suspend fun warmUnseenWords() {
+        app.safely("unseen-word lists") { dev.jeromeswannack.chineselearning.lab.core.UnseenWords.shipped }
+    }
+
     private fun seenCharactersOf(cards: List<QueueCard>, noteHanzi: Map<String, String>?): MutableSet<String> =
         NewCharacters.seenCharactersOf(StudyQueue.reviewedNoteIds(cards).mapNotNull { noteHanzi?.get(it) })
 
@@ -386,7 +392,10 @@ class StudyViewModel(
         cutoff = StudyQueue.cutoff(System.currentTimeMillis(), zone, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.rolloverHour)
         withContext(Dispatchers.IO) {
             deckNames = repo.dao.decks().associate { it.id to it.name }
-            // No seen set: the pass doesn't shimmer (flashcard session only).
+            // The seen set for "Listen in context"'s "!" (core UnseenWords) — the pass still never shimmers
+            // (NewCharacters.forCard is off outside the flashcard session).
+            seenChars = seenCharactersOf(repo.dao.cards().map { it.toQueueCard() }, repo.dao.noteHanzi())
+            warmUnseenWords()
         }
         _ui.update { it.copy(showExplainer = false) }
     }
@@ -473,6 +482,7 @@ class StudyViewModel(
             bumpedBy = dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.bumpedBy(repo.dao)
             val noteHanzi = repo.dao.noteHanzi()
             seenChars = seenCharactersOf(cards, noteHanzi)
+            warmUnseenWords()
             StudyQueue.build(
                 decks.map { it.toQueueDeck() }, cards, dev.jeromeswannack.chineselearning.lab.data.TodaysBudget.of(repo.dao, app.prefs, cards, first, now, zone).budget, bonus, introduced, cutoff, deckId, noteHanzi, longTerm = repo.dao.noteLongTerm(),
                 bumps = dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.queueBumps(repo.dao),
@@ -602,6 +612,7 @@ class StudyViewModel(
             bumpedBy = dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.bumpedBy(repo.dao)
             val noteHanzi = repo.dao.noteHanzi()
             seenChars = seenCharactersOf(cards, noteHanzi)
+            warmUnseenWords()
             StudyQueue.build(
                 decks.map { it.toQueueDeck() }, cards, dev.jeromeswannack.chineselearning.lab.data.TodaysBudget.of(repo.dao, app.prefs, cards, first, now, zone).budget, bonus, introduced, cutoff, deckId, noteHanzi, longTerm = repo.dao.noteLongTerm(),
                 bumps = dev.jeromeswannack.chineselearning.lab.data.bumps.BumpStore.queueBumps(repo.dao),
@@ -816,6 +827,9 @@ class StudyViewModel(
                     bumped = card.id in bumpedCardIds,
                     bumpedBy = bumpedBy[card.noteId],
                     newChars = NewCharacters.forCard(it.hanzi, seenChars, inStudySession = pass == null && practice == null),
+                    // A word he hasn't studied (core UnseenWords): this card's own copy of the seen set — a rating adds
+                    // to the session's, the card on screen keeps what it was shown with.
+                    seenChars = if (card.cardType == dev.jeromeswannack.chineselearning.lab.core.CardTypes.AUDIO_TO_HANZI) seenChars?.toHashSet() else null,
                     wordCardTypes = wordTypes,
                     // "Listen in context": offline, only the sentence clips on the device play.
                     cachedClips = if (card.cardType != dev.jeromeswannack.chineselearning.lab.core.CardTypes.AUDIO_TO_HANZI) emptySet() else
