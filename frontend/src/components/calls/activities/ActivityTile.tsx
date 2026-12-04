@@ -13,6 +13,7 @@ import {
   ACTIVITY_KIND_INFO,
   activitySummary,
   arrangeTally,
+  bookingTally,
   reduceActivity,
   roleBadge,
   rolesOf,
@@ -106,6 +107,8 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   const info = ACTIVITY_KIND_INFO[session.spec.kind] ?? { icon: '🎲', name: 'Activity', blurb: '' };
   const total = totalRounds(session.spec);
   const score = scoreOf(session);
+  // Arrange the room / Book by phone score things / details, not rounds.
+  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : null;
   const host = session.host === myUserId;
   const controls: [string, ActivityAction, string][] = [
     ['Skip this round', { type: 'skip' }, 'activity-skip'],
@@ -124,10 +127,10 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
           {session.spec.title_zh && <span className="act-title-zh">{session.spec.title_zh}</span>}
         </span>
         {session.phase !== 'done' && total > 1 && session.spec.kind !== 'review' && <span className="act-progress" data-testid="activity-progress">{session.round + 1} / {total}</span>}
-        {session.spec.kind === 'arrange'
-          ? arrangeTally(session.results).total > 0 && <span className="act-score" data-testid="activity-score">✓ {arrangeTally(session.results).right}/{arrangeTally(session.results).total}</span>
+        {tally
+          ? tally.total > 0 && <span className="act-score" data-testid="activity-score">✓ {tally.right}/{tally.total}</span>
           : score.scored > 0 && <span className="act-score" data-testid="activity-score">✓ {score.correct}/{score.scored}</span>}
-        {solo && session.spec.kind !== 'arrange' ? (
+        {solo && !BOTH_SIDES.has(session.spec.kind) ? (
           <span className="act-viewas" role="radiogroup" aria-label="Viewing as">
             {(['a', 'b'] as ActivityRole[]).map((r) => (
               <button key={r} type="button" role="radio" aria-checked={viewAs === r} className={viewAs === r ? 'on' : ''} onClick={() => setViewAs(r)} data-testid={`activity-viewas-${r}`}>
@@ -158,7 +161,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
         </div>
       ) : (
       <div className="act-scroll">
-        {session.phase !== 'done' && !(solo && session.spec.kind === 'arrange') && (
+        {session.phase !== 'done' && !(solo && BOTH_SIDES.has(session.spec.kind)) && (
           <div className={`act-badge-row${swapNote ? ' swapped' : ''}`}>
             <span className={`act-badge role-${role}`} data-testid="activity-role-badge" data-role={role}>
               <span aria-hidden="true">{BADGE_ICON[session.spec.kind]?.[role] ?? '👤'}</span> {roleBadge(session.spec, role)}
@@ -184,7 +187,11 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   roleplay: { a: '🎭', b: '🎭' },
   directions: { a: '🚶', b: '🗺' },
   arrange: { a: '🧺', b: '🗣' },
+  booking: { a: '📞', b: '🗂' },
 };
+
+/** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
+const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking']);
 
 function ActivityDone({ session, canRestart, act, close }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void }) {
   const sum = activitySummary(session);
@@ -193,6 +200,8 @@ function ActivityDone({ session, canRestart, act, close }: { session: ActivitySe
       <div className="act-done-head">🎉 Finished!</div>
       {sum.arrange ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.arrange.items_right} / {sum.arrange.items_total} things in the right place</div>
+      ) : sum.booking ? (
+        <div className="act-done-score" data-testid="activity-done-score">{sum.booking.fields_right} / {sum.booking.fields_total} details booked right</div>
       ) : sum.scored > 0 ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.correct} / {sum.scored} right</div>
       ) : (

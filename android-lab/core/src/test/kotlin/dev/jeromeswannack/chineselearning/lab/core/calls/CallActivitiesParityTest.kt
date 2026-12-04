@@ -287,6 +287,89 @@ class CallActivitiesParityTest {
         assertEquals("""{"type":"arrange_move","item":"lamp","x":31,"y":11.5}""", ActivityAction.ArrangeMove("lamp", 31.0, 11.5).toJson().toString())
     }
 
+    private fun word(e: JsonElement?): ActivityWord = j.decodeFromJsonElement(ActivityWord.serializer(), e!!)
+
+    @Test fun bookByPhoneMatches() {
+        // The scenarios are exactly the TS data (BookingScenarios.kt is generated) and in the catalogue.
+        assertEquals(2, BookingScenarios.SPECS.size)
+        assertTrue(BookingScenarios.SPECS.all { it in ActivityCatalogue.ALL })
+        val w = root["booking_words"]!!.jsonObject
+        for (o in w["numbers"]!!.jsonArray.map { it.jsonObject }) {
+            val got = BookByPhone.numberWords(o["n"]!!.jsonPrimitive.int)
+            val want = o["out"]!!.jsonObject
+            assertEquals(s(want["hanzi"]) to s(want["pinyin"]), got.hanzi to got.pinyin, "numberWords $o")
+        }
+        for (o in w["counts"]!!.jsonArray.map { it.jsonObject }) assertEquals(word(o["out"]), BookByPhone.countWords(o["n"]!!.jsonPrimitive.int, o["tone"]!!.jsonPrimitive.int), "countWords $o")
+        for (o in w["nights"]!!.jsonArray.map { it.jsonObject }) assertEquals(word(o["out"]), BookByPhone.nightsWords(o["n"]!!.jsonPrimitive.int), "nightsWords $o")
+        for (o in w["times"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(word(o["out"]), BookByPhone.timeWords(s(o["t"])!!, o["period"]!!.jsonPrimitive.content == "true"), "timeWords $o")
+        }
+        for (o in w["phones"]!!.jsonArray.map { it.jsonObject }) assertEquals(word(o["out"]), BookByPhone.phoneWords(s(o["d"])!!), "phoneWords $o")
+        for (o in w["weekdays"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(o["out"]!!.jsonPrimitive.int, BookByPhone.weekdayOf(o["y"]!!.jsonPrimitive.int, o["m"]!!.jsonPrimitive.int, o["d"]!!.jsonPrimitive.int), "weekdayOf $o")
+        }
+        for (o in w["calendars"]!!.jsonArray.map { it.jsonObject }) {
+            val want = j.decodeFromJsonElement(ListSerializer(BookingDay.serializer()), o["out"]!!)
+            assertEquals(want, BookByPhone.calendar(o["m"]!!.jsonPrimitive.int, o["d"]!!.jsonPrimitive.int, o["n"]!!.jsonPrimitive.int), "calendar $o")
+        }
+        for (o in w["surnames"]!!.jsonArray.map { it.jsonObject }) assertEquals(s(o["out"]), BookByPhone.normSurname(s(o["v"])!!), "normSurname $o")
+        for (o in w["phonesNorm"]!!.jsonArray.map { it.jsonObject }) assertEquals(s(o["out"]), BookByPhone.normPhone(s(o["v"])!!), "normPhone $o")
+
+        // Every deal: the card, the console, the scored forms, the value texts.
+        val deals = root["booking_deals"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(deals.size > 100)
+        for (o in deals) {
+            val sp = CallActivities.find(s(o["id"])!!)!!
+            val sid = s(o["sid"])!!
+            val round = o["round"]!!.jsonPrimitive.int
+            val tag = "deal ${sp.id} $sid $round"
+            val want = j.decodeFromJsonElement(BookingDeal.serializer(), o["out"]!!)
+            val got = BookByPhone.deal(sp, sid, round, o["deal"]!!.jsonPrimitive.int)
+            assertEquals(want, got, tag)
+            assertEquals(strs(o["form_fields"]), BookByPhone.formFields(sp, round).map { it.id }, "$tag form fields")
+            assertEquals(strs(o["short"]), got.days.map(BookByPhone::dayShort), "$tag dayShort")
+            assertEquals(o["day_words"]!!.jsonArray.map(::word), got.days.map(BookByPhone::dayWords), "$tag dayWords")
+            for (f in o["forms"]!!.jsonArray.map { it.jsonObject }) {
+                val form = f["form"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+                val checks = j.decodeFromJsonElement(ListSerializer(BookingFieldCheck.serializer()), f["checks"]!!)
+                assertEquals(checks, BookByPhone.checks(sp, got, form), "$tag checks $form")
+                assertEquals(strs(f["detail"]), BookByPhone.detail(sp, checks), "$tag detail")
+                val filled = f["filled"]!!.jsonObject
+                assertEquals(BookByPhone.Filled(filled["filled"]!!.jsonPrimitive.int, filled["total"]!!.jsonPrimitive.int), BookByPhone.filled(sp, round, form), "$tag filled")
+            }
+            for (t in o["texts"]!!.jsonArray.map { it.jsonObject }) {
+                val f = BookByPhone.field(sp, s(t["field"])!!)!!
+                assertEquals(s(t["out"]), BookByPhone.valueText(f, s(t["v"])!!, got.days), "$tag text $t")
+            }
+        }
+        for (o in root["booking_values"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = CallActivities.find(s(o["id"])!!)!!
+            assertEquals(s(o["out"]), BookByPhone.setValue(sp, BookByPhone.field(sp, s(o["field"])!!)!!, s(o["v"])), "setValue $o")
+        }
+        for (o in root["booking_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), CallActivities.validate(sp), "odd ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        val play = root["booking_playable"]!!.jsonObject
+        val playSpec = spec(play["spec"]!!)
+        assertEquals(strs(play["problems"]), CallActivities.validate(playSpec))
+        play["deals"]!!.jsonArray.forEachIndexed { i, d ->
+            assertEquals(j.decodeFromJsonElement(BookingDeal.serializer(), d), BookByPhone.deal(playSpec, "p$i", 0, i), "playable deal $i")
+        }
+        val resto = CallActivities.find("booking-restaurant")!!
+        for (o in root["booking_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            val t = o["tally"]!!.jsonObject
+            assertEquals(BookByPhone.Tally(t["right"]!!.jsonPrimitive.int, t["total"]!!.jsonPrimitive.int), BookByPhone.tally(results))
+            assertEquals(j.decodeFromJsonElement(BookingSummary.serializer(), o["summary"]!!), BookByPhone.summary(resto, results))
+        }
+        for (a in listOf(ActivityAction.BookingSet("day", "3"), ActivityAction.BookingSet("diet", ""), ActivityAction.BookingSet("surname", "王先生"))) {
+            assertEquals(a, ActivityAction.parse(a.toJson()))
+        }
+        assertEquals("""{"type":"booking_set","field":"party","value":"4"}""", ActivityAction.BookingSet("party", "4").toJson().toString())
+    }
+
     @Test fun reviewActionsReadBack() {
         for (a in listOf(ActivityAction.Select(2), ActivityAction.PlayClip("reference"), ActivityAction.MarkReview("needs_work", "shí"), ActivityAction.MarkReview("listened")))
             assertEquals(a, ActivityAction.parse(a.toJson()))

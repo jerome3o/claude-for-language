@@ -489,6 +489,8 @@ export function CallReviewPage() {
                   <span className="cr-activity-score">
                     {a.summary.arrange
                       ? `${a.summary.arrange.items_right}/${a.summary.arrange.items_total} in place`
+                      : a.summary.booking
+                      ? `${a.summary.booking.fields_right}/${a.summary.booking.fields_total} booked right`
                       : a.summary.scored > 0 ? `${a.summary.correct}/${a.summary.scored} right` : `${a.summary.played} of ${a.summary.total_rounds}`}
                     {a.summary.finished ? '' : ' · not finished'}
                   </span>
@@ -496,6 +498,9 @@ export function CallReviewPage() {
                 <p className="cr-muted">{a.summary.roles.map((r) => r.replace(/^[ab]: /, '')).join(' · ')}</p>
                 {a.summary.arrange && a.summary.arrange.words.length > 0 && (
                   <p className="cr-muted" lang="zh">Position words: {a.summary.arrange.words.join(' · ')}</p>
+                )}
+                {a.summary.booking && a.summary.booking.missed.length > 0 && (
+                  <p className="cr-muted" lang="zh">Lost on the phone: {a.summary.booking.missed.join(' · ')}</p>
                 )}
                 <ul className="cr-activity-lines" lang="zh">
                   {a.summary.lines.map((l, i) => <li key={i}>{l}</li>)}

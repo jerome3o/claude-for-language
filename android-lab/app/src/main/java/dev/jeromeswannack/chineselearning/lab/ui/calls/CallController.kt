@@ -1249,7 +1249,8 @@ class CallController(
                 "activity_kind" to (kind ?: dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.kind
                     ?: dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.REVIEW.takeIf { activityId == dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.REVIEW_ACTIVITY_ID }),
                 "role" to activityStarterRole(_state.value, myId()),
-                "scene" to dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.scene,
+                // Arrange the room's scene / Book by phone's venue.
+                "scene" to dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.let { it.scene ?: it.venue },
             ),
         )
         room?.send(CallProtocol.activityStart(activityId))
@@ -1261,6 +1262,15 @@ class CallController(
         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
             "call.activity_check",
             mapOf("activity_kind" to spec.kind, "scene" to spec.scene, "round" to round, "right" to right, "total" to total, "role" to role),
+        )
+    }
+
+    /** Book by phone: my Confirm came back with [right] of [total] details booked right (`call.booking_confirm`). */
+    fun bookingConfirmed(round: Int, right: Int, total: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.booking_confirm",
+            mapOf("venue" to spec.venue, "round" to round, "right" to right, "total" to total, "role" to role),
         )
     }
 

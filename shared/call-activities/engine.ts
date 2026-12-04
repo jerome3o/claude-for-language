@@ -11,6 +11,7 @@
 
 import { isHanziAnswerCorrect } from '../lesson/answer-check';
 import { arrangeSummary, stepArrange } from './arrange';
+import { bookingSummary, stepBooking } from './booking';
 import type {
   ActivityAction,
   ActivityRole,
@@ -83,6 +84,8 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.places.length;
     case 'arrange':
       return spec.rounds.length;
+    case 'booking':
+      return spec.calls.length;
   }
 }
 
@@ -170,7 +173,7 @@ export function builtText(spec: BuildSpec, round: number, placed: readonly numbe
   return placed.map((i) => tiles[i] ?? '').join('');
 }
 
-function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'>, round: number, now = 0): { phase: ActivitySession['phase']; data: ActivityRoundData } {
+function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: ActivityRoundData }, round: number, now = 0): { phase: ActivitySession['phase']; data: ActivityRoundData } {
   const spec = s.spec;
   switch (spec.kind) {
     case 'describe':
@@ -191,6 +194,9 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'>, round: numbe
       return { phase: 'play', data: { spot: directionsOrder(spec, s.session_id)[round] ?? round, lost: 0, round_at: now, found_ms: null } };
     case 'arrange':
       return { phase: 'play', data: { board: {} } };
+    case 'booking':
+      // The deal carries on from round to round (a swap / restart deals fresh details — see step).
+      return { phase: 'play', data: { form: {}, deal: s.data?.deal ?? 0 } };
   }
 }
 
@@ -214,6 +220,7 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'build':
     case 'review':
     case 'arrange':
+    case 'booking':
       return ['a', 'b'];
     case 'directions':
       // The guide moves on to the next place (the walker is busy walking).
@@ -224,7 +231,8 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
 /**
  * THE who-may-act rule (roles only — phase and values are the engine's business): may `actor`
  * send an action of this type at all? The host (the relationship's tutor) alone restarts, resets
- * a round and swaps roles (in Arrange the room and Directions either player may swap); Next / Skip are the host's or whoever's turn it is; each kind's own
+ * a round and swaps roles (in the asymmetric games — Arrange the room, Directions, Book by phone — either
+ * player may swap); Next / Skip are the host's or whoever's turn it is; each kind's own
  * actions belong to one role — only the guesser / answerer picks, only the asker asks, plays,
  * reveals and marks, only the writer types; building and filling an information gap are for both.
  * Either person may end the activity. Someone with no role (and not the host) may do nothing.
@@ -243,9 +251,9 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'reset_round':
       return host;
     case 'swap_roles':
-      // The two asymmetric games (Arrange the room, Directions): either player may swap — "我来说吧"
-      // (Jerome, Dec 2026). Every other kind: the host alone, as before.
-      return host || ((kind === 'arrange' || kind === 'directions') && player);
+      // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap —
+      // "我来说吧" (Jerome, Dec 2026). Every other kind: the host alone.
+      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking') && player);
     case 'next':
     case 'skip':
       return host || turnRoles(s).some((r) => holds(s, actor, r));
@@ -257,6 +265,8 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return (kind === 'quiz' || kind === 'dictation') && a;
     case 'reveal':
       if (kind === 'quiz' || kind === 'dictation') return a;
+      // Book by phone: the staff confirms the booking (or the host).
+      if (kind === 'booking') return b || host;
       return (kind === 'info_gap' || kind === 'build' || kind === 'arrange') && player;
     case 'draft':
     case 'submit':
@@ -282,6 +292,8 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'arrange_move':
     case 'arrange_remove':
       return kind === 'arrange' && a;
+    case 'booking_set':
+      return kind === 'booking' && b;
     case 'line_back': {
       if (kind !== 'roleplay') return false;
       const prev = s.spec.kind === 'roleplay' ? s.spec.lines[s.round - 1] : undefined;
@@ -360,11 +372,16 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
   switch (action.type) {
     case 'finish':
       return s.phase === 'done' ? null : { ...s, phase: 'done', data: {} };
-    case 'restart':
-      return { ...goTo({ ...s, results: [] }, 0, now) };
-    case 'swap_roles':
+    case 'restart': {
+      const r = goTo({ ...s, results: [] }, 0, now);
+      // Book by phone: a fresh deal of details (the version number is as good a seed as any — the room picks it).
+      return spec.kind === 'booking' ? { ...r, data: { ...r.data, deal: s.v } } : r;
+    }
+    case 'swap_roles': {
       if (s.phase === 'done') return null;
-      return { ...s, roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
+      const r = { ...s, roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
+      return spec.kind === 'booking' ? { ...r, data: { ...r.data, deal: s.v } } : r;
+    }
     case 'reset_round':
       if (s.phase === 'done') return null;
       return { ...s, results: s.results.filter((r) => r.round !== s.round), ...roundData(s, s.round, now) };
@@ -385,6 +402,8 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
   switch (spec.kind) {
     case 'arrange':
       return stepArrange(s, spec, action);
+    case 'booking':
+      return stepBooking(s, spec, action);
     case 'describe': {
       if (action.type !== 'pick' || s.phase !== 'play' || typeof action.option !== 'string') return null;
       if (!(d.options ?? []).includes(action.option)) return null;
@@ -667,6 +686,10 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         lines.push(`${roundTitle(spec, r.round)}: ${r.items_right ?? 0}/${r.items_total ?? 0} in the right place`);
         lines.push(...(r.detail ?? []));
         break;
+      case 'booking':
+        lines.push(`${roundTitle(spec, r.round)}: ${r.items_right ?? 0}/${r.items_total ?? 0} booked right`);
+        lines.push(...(r.detail ?? []));
+        break;
     }
   }
   const sc = scoreOf(s);
@@ -682,6 +705,7 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
     roles: (['a', 'b'] as ActivityRole[]).map((r) => `${r}: ${roleLabel(s, r)}`),
     lines,
     ...(spec.kind === 'arrange' ? { arrange: arrangeSummary({ spec, results: s.results }) } : {}),
+    ...(spec.kind === 'booking' ? { booking: bookingSummary({ spec, results: s.results }) } : {}),
   };
 }
 
@@ -706,6 +730,8 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.places[i]?.zh ?? `Place ${i + 1}`;
     case 'arrange':
       return spec.rounds[i]?.title ?? `Round ${i + 1}`;
+    case 'booking':
+      return spec.calls[i] ? `${spec.calls[i].title_zh} ${spec.calls[i].title}` : `Call ${i + 1}`;
   }
 }
 
@@ -731,6 +757,8 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return role === 'a' ? 'You walk' : 'You guide';
     case 'arrange':
       return role === 'a' ? 'You arrange' : 'You guide';
+    case 'booking':
+      return role === 'a' ? 'You call to book' : 'You take the booking';
   }
 }
 

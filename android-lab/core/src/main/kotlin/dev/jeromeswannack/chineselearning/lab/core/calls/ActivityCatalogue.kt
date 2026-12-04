@@ -281,5 +281,6 @@ object ActivityCatalogue {
                 ActivityItem(hanzi = "吃饭", pinyin = "chī fàn", english = "to eat (a meal)"),
             ),
         ),
-    ) + ArrangeScenes.SPECS // Arrange the room: generated from shared/call-activities/arrange-scenes.ts
+    ) + ArrangeScenes.SPECS + // Arrange the room: generated from shared/call-activities/arrange-scenes.ts
+        BookingScenarios.SPECS // Book by phone: generated from shared/call-activities/booking-scenarios.ts
 }

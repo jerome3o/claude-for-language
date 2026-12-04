@@ -245,8 +245,9 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `call.screen_share` | `on` | Started or stopped sharing the screen. |
 | `call.annotate` | `target` | Drew on a shared screen or material. |
 | `call.material_present` | `material_kind`, `pages` | Presented a lesson material. |
-| `call.activity_start` | `activity_kind`, `role`, `scene` | Started an in-call activity (`scene`: Arrange the room's scene). |
+| `call.activity_start` | `activity_kind`, `role`, `scene` | Started an in-call activity (`scene`: Arrange the room's scene / Book by phone's venue). |
 | `call.activity_check` | `activity_kind`, `scene`, `round`, `right`, `total`, `role` | Arrange the room: pressed Check and got the score back (role = arranger / guide / solo). |
+| `call.booking_confirm` | `venue`, `round`, `right`, `total`, `role` | 📞 Book by phone: the staff confirmed a booking (role = staff / solo; right / total = details booked right). |
 | `call.layout` | `preset` | Changed the call layout (▦). |
 | `call.review_open` | — | Opened a call review / lesson report. |
 | `call.homework_from_call` | — | Make homework from this lesson. |

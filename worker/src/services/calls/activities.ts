@@ -77,6 +77,9 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     if (s.arrange) {
       parts.push(`Scene: ${s.arrange.scene}; ${s.arrange.items_right}/${s.arrange.items_total} things put in the right place over ${s.arrange.rounds} round(s); position words used: ${s.arrange.words.join(' ') || '—'}`);
     }
+    if (s.booking) {
+      parts.push(`Booking by phone (${s.booking.venue}): ${s.booking.fields_right}/${s.booking.fields_total} details booked right over ${s.booking.calls} call(s); what got lost on the phone: ${s.booking.missed.join(' ') || '—'}`);
+    }
     for (const l of s.lines) parts.push(`- ${l}`);
   }
   const text = parts.join('\n');
