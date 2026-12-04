@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -154,6 +155,8 @@ class ListenContextParityTest {
             val props = c["props"]!!.jsonObject
             assertEquals(props.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick), what)
             assertEquals(c["propsReal"]!!.jsonObject.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick, c["realRows"]!!.jsonPrimitive.int), what)
+            val flagged = c["flagged"]!!.jsonPrimitive.intOrNull
+            assertEquals(c["propsFlagged"]!!.jsonObject.mapValues { it.value.jsonPrimitive.int }, ListenContext.shownProps(pick, c["realRows"]!!.jsonPrimitive.int, flagged), what)
             if (previous != null && previous.size == pick.rows.size && pick.rows.any { it.key !in previous }) changedByPrevious++
             assertEquals(keys(c["shown"]), ListenContext.shownRows(rows, pick.rows.map { it.key }.reversed(), keys(c["added"])!!).map { it.key }, what)
         }
