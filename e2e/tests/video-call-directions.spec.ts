@@ -73,6 +73,14 @@ async function pair(browser: Browser, request: APIRequestContext, studentOpts: B
   return { tp, sp };
 }
 
+/** The activity tile is (still) on the stage on every page. */
+async function expectActivityOnStage(pages: Page[]) {
+  for (const p of pages) {
+    await expect(p.getByTestId('call-tiles')).toHaveAttribute('data-stage', /activity/);
+    await expect(p.getByTestId('activity-tile')).toBeVisible();
+  }
+}
+
 /** Hold a key on the walker's page (the game must have focus) for `ms`. */
 async function hold(page: Page, key: string, ms: number) {
   await page.keyboard.down(key);
@@ -112,11 +120,17 @@ test('two people: the walker walks with the keyboard, the guide’s map follows,
   await sp.keyboard.up('w');
   await expect(tp.getByTestId('directions-found')).toBeVisible({ timeout: 10000 });
   await expect(tp.getByTestId('directions-found')).toContainText('找到了');
+  // The game pauses on arrival, but his walking keys still never switch the call's stage (A / D / S were
+  // the shortcuts that sent 找到了 off the stage for both): it stays on the Directions tile.
+  for (const k of ['d', 'a', 's']) await hold(sp, k, 250);
+  await expectActivityOnStage([tp, sp]);
+  await expect(sp.getByTestId('directions-found')).toBeVisible();
   // The walker waits for the guide; the guide picks the next place.
   await expect(sp.getByTestId('directions-next')).toHaveCount(0);
   await tp.getByTestId('directions-next').click();
   await expect(sp.getByTestId('directions')).toHaveAttribute('data-round', '1', { timeout: 10000 });
   await expect(sp.getByTestId('directions-found')).toHaveCount(0);
+  await expectActivityOnStage([tp, sp]);
 
   // 🆘: the guide is told and the map pings where he is.
   await sp.getByTestId('directions-lost').click();
@@ -127,11 +141,21 @@ test('two people: the walker walks with the keyboard, the guide’s map follows,
   // Walking keys never reach the call's own shortcuts (D = Draw, A, S, …): the game stays on the stage.
   await sp.getByTestId('directions-walk-view').click();
   for (const k of ['d', 'a', 's', 'ArrowLeft']) await hold(sp, k, 250);
-  for (const p of [tp, sp]) await expect(p.getByTestId('call-tiles')).toHaveAttribute('data-stage', /activity/);
+  await expectActivityOnStage([tp, sp]);
   await expect(sp.getByTestId('directions')).toBeVisible();
 
+  // The guide ends it (⋯ → End the activity): the results stay on the stage for both — his walking keys
+  // included — until someone closes them.
+  await tp.getByTestId('activity-menu').click();
+  await tp.getByTestId('activity-finish').click();
+  for (const p of [tp, sp]) await expect(p.getByTestId('activity-done')).toBeVisible({ timeout: 10000 });
+  for (const k of ['d', 'a', 's']) await hold(sp, k, 250);
+  await tp.waitForTimeout(500);
+  await expectActivityOnStage([tp, sp]);
+  for (const p of [tp, sp]) await expect(p.getByTestId('activity-done')).toBeVisible();
+
   // Close: the tile goes for both, no 3D engine is left alive, the call's video tiles are still there.
-  await tp.getByTestId('activity-close').click();
+  await tp.getByTestId('activity-done-close').click();
   for (const p of [tp, sp]) {
     await expect(p.getByTestId('directions')).toHaveCount(0, { timeout: 10000 });
     await expect.poll(async () => (await stats(p)).live).toBe(0);

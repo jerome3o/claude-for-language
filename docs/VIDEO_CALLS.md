@@ -944,6 +944,10 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
     game has focus or the pointer, never while typing in an input, and a walking key is stopped in the capture phase
     so it never reaches the call's single-key layout shortcuts (D = Draw was the first bug found). `CallPage`'s
     shortcuts and the material tile's arrows also skip an event someone already handled (`defaultPrevented`).
+    The game pauses on 找到了 / the results and stops swallowing keys, so while Directions is on the stage (any phase)
+    `CallPage` also ignores W A S D Q E itself, and a held key's repeats are never a shortcut: a walking key pressed
+    after arriving once sent the stage (shared view → both people) away from the game. The results stay on the stage
+    until someone closes them (`e2e/tests/video-call-directions.spec.ts`, `video-call-arrange.spec.ts`).
   - Mouse movement is ignored until `pointerlockchange` has announced the lock and for 80 ms after: Chrome sends
     one bogus mousemove as the lock takes hold (the cursor's jump to the centre, ~−700 px), which swung the view
     sideways on every click into the city. Walking runs in 50 ms steps with frames of up to 1 s, so a slow

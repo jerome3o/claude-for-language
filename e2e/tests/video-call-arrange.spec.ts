@@ -134,8 +134,18 @@ test('arrange the room: the student drags things in, the tutor sees them live, C
   for (const p of [tp, sp]) await expect(p.getByTestId('arrange-view')).toHaveAttribute('data-round', '1', { timeout: 10000 });
   await expect(sp.getByTestId('arrange-tray-piece')).toHaveCount(6);
 
+  // End it (⋯ → End the activity): the results stay on the stage for both until someone closes them.
+  await tp.getByTestId('activity-menu').click();
+  await tp.getByTestId('activity-finish').click();
+  for (const p of [tp, sp]) await expect(p.getByTestId('activity-done')).toBeVisible({ timeout: 10000 });
+  await tp.waitForTimeout(1000);
+  for (const p of [tp, sp]) {
+    await expect(p.getByTestId('call-tiles')).toHaveAttribute('data-stage', /activity/);
+    await expect(p.getByTestId('activity-done')).toBeVisible();
+  }
+
   // Close: the tile goes for both; the lesson keeps the summary.
-  await tp.getByTestId('activity-close').click();
+  await tp.getByTestId('activity-done-close').click();
   for (const p of [tp, sp]) await expect(p.getByTestId('activity-tile')).toHaveCount(0, { timeout: 10000 });
   const detail = await api<{ activities: { kind: string; summary: { arrange?: { scene: string; items_right: number; items_total: number; words: string[] } } }[] }>(request, `/api/calls/${call.id}`, { token: tutor.token });
   expect(detail.activities).toHaveLength(1);
