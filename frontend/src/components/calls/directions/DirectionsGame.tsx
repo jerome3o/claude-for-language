@@ -7,8 +7,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DirectionsPose } from '@shared/call-activities';
 import { findCity } from '@shared/directions/cities';
-import { DirectionsEngine, type GameMode } from './game/engine';
+import type { Phrase } from '@shared/directions/ask';
+import type { TimeOfDay } from '@shared/directions/world';
+import { DirectionsEngine, type GameMode, type HudState } from './game/engine';
 import type { PoseBus } from './poseBus';
+
+export type { HudState, Prompt } from './game/engine';
 
 export interface DirectionsGameProps {
   cityId: string;
@@ -21,12 +25,18 @@ export interface DirectionsGameProps {
   paused: boolean;
   /** Bumped by "↺ Back to start". */
   resetTick: number;
+  /** Bumped by the HUD's E button (get on / off, ask the way) — the same as pressing E. */
+  useTick?: number;
+  /** Day / dusk / night (ambience; the city's own when not set). */
+  time?: TimeOfDay;
   /** walk: where to put the walker back after a reload (this round only). */
   restore?: DirectionsPose | null;
   poses?: PoseBus;
   onPose?: (p: DirectionsPose) => void;
   onArrive?: () => void;
   onLock?: (locked: boolean) => void;
+  onHud?: (h: HudState) => void;
+  onAsk?: (q: Phrase, a: Phrase) => void;
   /** No WebGL / the context was lost: the shell says so (and keeps the map). */
   onUnavailable?: (why: 'nowebgl' | 'lost') => void;
 }
@@ -55,12 +65,14 @@ export default function DirectionsGame(props: DirectionsGameProps) {
         onPose: (p) => latest.current.onPose?.(p),
         onArrive: () => latest.current.onArrive?.(),
         onLock: (l) => latest.current.onLock?.(l),
+        onHud: (h) => latest.current.onHud?.(h),
+        onAsk: (q, a) => latest.current.onAsk?.(q, a),
         onError: (err) => setCrash(err ?? new Error('The game stopped')),
         onContextLost: () => {
           setState('lost');
           latest.current.onUnavailable?.('lost');
         },
-      });
+      }, latest.current.time);
     } catch (err) {
       console.warn('[directions] no 3D view:', err);
       setState('nowebgl');
@@ -87,6 +99,16 @@ export default function DirectionsGame(props: DirectionsGameProps) {
   useEffect(() => {
     engineRef.current?.setPaused(props.paused);
   }, [props.paused]);
+
+  useEffect(() => {
+    if (props.time) engineRef.current?.setTime(props.time);
+  }, [props.time]);
+
+  const firstUse = useRef(props.useTick);
+  useEffect(() => {
+    if (props.useTick === firstUse.current) return;
+    engineRef.current?.use();
+  }, [props.useTick]);
 
   const firstReset = useRef(props.resetTick);
   useEffect(() => {

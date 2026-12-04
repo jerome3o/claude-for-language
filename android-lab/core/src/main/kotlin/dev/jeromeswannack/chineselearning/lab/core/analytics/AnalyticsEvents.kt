@@ -169,6 +169,8 @@ object AnalyticsEvents {
         ev("call.activity_word_add", "calls", listOf("activity_kind", "word_kind", "where")),
         ev("call.directions_round", "calls", listOf("city", "outcome", "duration_ms", "lost_pings", "solo")),
         ev("call.directions_unavailable", "calls", listOf("reason", "role")),
+        ev("call.directions_ride", "calls", listOf("city", "ride")),
+        ev("call.directions_ask", "calls", listOf("city")),
         ev("call.prepared_activity_start", "calls", listOf("activity_kind", "position")),
         ev("call.layout", "calls", listOf("preset")),
         ev("call.view_mode", "calls", listOf("mode")),

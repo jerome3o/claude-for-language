@@ -5,7 +5,13 @@
  * - **walk** (the walker): click → pointer lock, mouse to look, WASD / arrows to move (Shift runs),
  *   the shared movement rules (shared/directions/world.ts), the pose reported every frame (the
  *   React shell throttles what goes to the room), arrival at the target reported once per round.
- * - **watch** (the guide's "his view"): the same city from the walker's pose, smoothed.
+ *   E (or F) gets on / off a bike or e-scooter next to him (faster; no stairs) or, next to a
+ *   passer-by, asks the way (请问…怎么走？ — a hint as the crow flies, shared/directions/ask.ts).
+ * - **watch** (the guide's "his view"): the same city from the walker's pose, smoothed — with his
+ *   ride under him when the pose says he's on one.
+ *
+ * Around him the city lives (./life.ts: people, cars, buses, scooters — ambience, each screen its
+ * own) under a day / dusk / night sky (`setTime`).
  *
  * Built so it can't hurt the call: capped pixel ratio and frame rate; the loop stops entirely when
  * paused (tile off stage, tab hidden, scrolled away); any error in a frame stops the loop and is
@@ -15,9 +21,29 @@
  * the context. It never touches media, the peer connection or the room socket.
  */
 import { AmbientLight, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, WebGLRenderer, CylinderGeometry, TorusGeometry } from 'three';
-import type { DirectionsPose } from '@shared/call-activities';
-import { WALKER, atLandmark, compileCity, moveWalker, spawnPos, tryStep, type CityDef, type CityWorld, type Landmark, type Spawn, type WalkerPos } from '@shared/directions/world';
+import { poseRide, type DirectionsPose } from '@shared/call-activities';
+import { askAnswer, askQuestion, type Phrase } from '@shared/directions/ask';
+import {
+  RIDE,
+  RIDE_CODE,
+  WALKER,
+  atLandmark,
+  compileCity,
+  moveWalker,
+  onStairs,
+  spawnPos,
+  tryStep,
+  type CityDef,
+  type CityWorld,
+  type Landmark,
+  type RideKind,
+  type Spawn,
+  type TimeOfDay,
+  type WalkerPos,
+} from '@shared/directions/world';
 import { buildCityScene, type CityScene } from './scene';
+import { buildLife, type Life } from './life';
+import { Rides, type Ride } from './rides';
 import type { PoseBus, PoseSample } from '../poseBus';
 
 /** The longest step walk() takes at once (seconds). */
@@ -27,15 +53,36 @@ const LOCK_SETTLE_MS = 80;
 
 export type GameMode = 'walk' | 'watch';
 
+/** What the walker could do with E right now. */
+export type Prompt = { kind: 'ride'; ride: RideKind } | { kind: 'off'; ride: RideKind } | { kind: 'ask' } | { kind: 'stairs'; ride: RideKind };
+
+/** The walker's HUD: riding what, how fast, what E would do. */
+export interface HudState {
+  ride: RideKind | null;
+  kmh: number;
+  prompt: Prompt | null;
+}
+
 export interface EngineHooks {
   onPose?: (p: DirectionsPose) => void;
   onArrive?: () => void;
   onLock?: (locked: boolean) => void;
+  /** walk: the HUD changed (≤ 5 a second). */
+  onHud?: (h: HudState) => void;
+  /** walk: he asked a passer-by the way. */
+  onAsk?: (q: Phrase, a: Phrase) => void;
   onError: (err: unknown) => void;
   onContextLost: () => void;
   /** watch mode: where the walker is. */
   poses?: PoseBus;
 }
+
+/** The light for each time of day: sky / fog colour, hemisphere, ambient, sun. */
+const LIGHT: Record<TimeOfDay, { bg: string; fogNear: number; fogFar: number; hemi: [string, string, number]; amb: number; sun: [string, number] }> = {
+  day: { bg: '#dbe8f5', fogNear: 80, fogFar: 260, hemi: ['#f4f8ff', '#8a7f6e', 1.6], amb: 0.35, sun: ['#fff4e0', 1.5] },
+  dusk: { bg: '#d99a7a', fogNear: 60, fogFar: 230, hemi: ['#f6c9a8', '#4a3f52', 1.05], amb: 0.25, sun: ['#ffb37a', 0.9] },
+  night: { bg: '#141b2e', fogNear: 40, fogFar: 200, hemi: ['#5a6a9a', '#1a1a24', 0.55], amb: 0.18, sun: ['#9fb4ff', 0.18] },
+};
 
 /** Test / diagnostics counters (the E2E checks no engine outlives its tile and no frame runs while paused). */
 interface Stats {
@@ -43,6 +90,8 @@ interface Stats {
   disposed: number;
   live: number;
   frames: number;
+  /** The last city built: what lives in it (people, vehicles, rides), its meshes and triangles. */
+  city?: { id: string; people: number; vehicles: number; rides: number; calls: number; triangles: number };
 }
 function stats(): Stats {
   const w = window as unknown as { __directionsStats?: Stats };
@@ -52,7 +101,7 @@ function stats(): Stats {
 
 const KEYS: Record<string, string> = {
   KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', KeyD: 'right',
-  ArrowLeft: 'turnL', ArrowRight: 'turnR', KeyQ: 'turnL', KeyE: 'turnR', ShiftLeft: 'run', ShiftRight: 'run',
+  ArrowLeft: 'turnL', ArrowRight: 'turnR', ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'use', KeyF: 'use',
 };
 const MAX_DPR = 1.25;
 const SENSITIVITY = 0.0022;
@@ -69,6 +118,22 @@ export class DirectionsEngine {
   private scene = new Scene();
   private camera: PerspectiveCamera;
   private city: CityScene;
+  private life: Life;
+  private rides: Rides;
+  private riding: Ride | null = null;
+  private hemi: HemisphereLight;
+  private amb: AmbientLight;
+  private sun: DirectionalLight;
+  private time: TimeOfDay;
+  private hud: HudState = { ride: null, kmh: 0, prompt: null };
+  private hudAt = 0;
+  private kmh = 0;
+  private blockedByStairs = 0;
+  private askedAt = -10;
+  private bob = 0;
+  private watchRide: RideKind | null = null;
+  /** The handlebars in view while riding (hang from the camera). */
+  private bars: Record<RideKind, Group> | null = null;
   private marker: Group;
   private markerParts: { geo: (CylinderGeometry | TorusGeometry)[]; mat: MeshBasicMaterial[] };
   private raf = 0;
@@ -103,8 +168,10 @@ export class DirectionsEngine {
     city: CityDef,
     private readonly mode: GameMode,
     private readonly hooks: EngineHooks,
+    time?: TimeOfDay,
   ) {
     this.world = compileCity(city);
+    this.time = time ?? city.time ?? 'day';
     const canvas = document.createElement('canvas');
     canvas.className = 'dir-canvas';
     this.canvas = canvas;
@@ -122,13 +189,28 @@ export class DirectionsEngine {
       this.camera.rotation.order = 'YXZ';
       this.scene.background = new Color('#dbe8f5');
       this.scene.fog = new Fog('#dbe8f5', 70, 240);
-      this.scene.add(new HemisphereLight('#f4f8ff', '#8a7f6e', 1.6));
-      this.scene.add(new AmbientLight('#ffffff', 0.35));
-      const sun = new DirectionalLight('#fff4e0', 1.5);
-      sun.position.set(-60, 120, 40);
-      this.scene.add(sun);
-      this.city = buildCityScene(this.world);
+      this.hemi = new HemisphereLight('#f4f8ff', '#8a7f6e', 1.6);
+      this.amb = new AmbientLight('#ffffff', 0.35);
+      this.sun = new DirectionalLight('#fff4e0', 1.5);
+      this.sun.position.set(-60, 120, 40);
+      this.scene.add(this.hemi, this.amb, this.sun);
+      this.city = buildCityScene(this.world, this.time);
       this.scene.add(this.city.root);
+      this.life = buildLife(this.world);
+      this.scene.add(this.life.root);
+      this.rides = new Rides(this.world);
+      this.scene.add(this.rides.root);
+      this.applyTime();
+      let calls = 0;
+      let triangles = 0;
+      this.scene.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh || !m.geometry) return;
+        calls++;
+        const pos = m.geometry.getAttribute('position');
+        triangles += pos ? pos.count / 3 : 0;
+      });
+      stats().city = { id: city.id, ...this.life.counts, rides: this.rides.list.length, calls, triangles: Math.round(triangles) };
       // The practice marker over the target (only shown when the walker may see it).
       const ringGeo = new TorusGeometry(2.2, 0.18, 6, 24);
       const beamGeo = new CylinderGeometry(0.25, 0.25, 30, 8, 1, true);
@@ -144,7 +226,18 @@ export class DirectionsEngine {
       this.marker.add(ring, beam);
       this.marker.visible = false;
       this.scene.add(this.marker);
+      this.bars = this.rides.handlebars();
+      this.camera.add(this.bars.bike, this.bars.scooter);
+      this.scene.add(this.camera);
     } catch (err) {
+      try {
+        const half = this as unknown as { city?: CityScene; life?: Life; rides?: Rides };
+        half.city?.dispose();
+        half.life?.dispose();
+        half.rides?.dispose();
+      } catch {
+        /* half built: free what there is */
+      }
       this.renderer.dispose();
       canvas.remove();
       stats().live--;
@@ -227,9 +320,103 @@ export class DirectionsEngine {
       return;
     }
     if (this.paused || typingInto(e.target) || !this.focused() || e.ctrlKey || e.metaKey || e.altKey) return;
-    this.keys.add(k);
     e.preventDefault();
     e.stopPropagation();
+    if (k === 'use') {
+      if (!e.repeat) this.use();
+      return;
+    }
+    this.keys.add(k);
+  }
+
+  // ------------------------------------------------------------------ E: ride / get off / ask the way
+
+  /** What E does here (also what the HUD offers). */
+  private promptHere(): Prompt | null {
+    if (this.riding) {
+      if (this.blockedByStairs > 0) return { kind: 'stairs', ride: this.riding.def.kind };
+      return { kind: 'off', ride: this.riding.def.kind };
+    }
+    // up on a deck / down in a passage: nothing to ride there, and nobody about
+    if (Math.abs(this.pos.y) > 0.05) return null;
+    const r = this.rides.nearest(this.pos.x, this.pos.z, null);
+    if (r) return { kind: 'ride', ride: r.def.kind };
+    if (this.target && this.life.nearestPerson(this.pos.x, this.pos.z, 2.3)) return { kind: 'ask' };
+    return null;
+  }
+
+  /** E / F, or the HUD's button. */
+  use(): void {
+    if (this.paused || this.disposed || this.mode !== 'walk') return;
+    try {
+      if (this.riding) {
+        // get off: the ride stays here
+        const r = this.riding;
+        this.riding = null;
+        this.blockedByStairs = 0;
+        this.rides.park(r, this.pos.x, this.pos.z, this.yaw, this.pos.y);
+      } else {
+        const r = Math.abs(this.pos.y) < 0.05 ? this.rides.nearest(this.pos.x, this.pos.z, null) : null;
+        if (r) {
+          this.riding = r;
+          // on it: stand where it is (if that spot is fine to stand on), face where it points
+          if (tryStep(this.world, this.pos, r.x, r.z, { ride: true })) this.pos = { x: r.x, y: 0, z: r.z };
+          this.yaw = r.yaw;
+          this.rides.park(r, this.pos.x, this.pos.z, this.yaw, this.pos.y);
+        } else if (this.target) {
+          const now = performance.now() / 1000;
+          const who = this.life.nearestPerson(this.pos.x, this.pos.z, 2.3);
+          if (who && now - this.askedAt > 1.5) {
+            this.askedAt = now;
+            this.life.attend(who, now);
+            this.hooks.onAsk?.(askQuestion(this.target), askAnswer(this.target, this.pos, this.yaw));
+          }
+        }
+      }
+      this.emit(true);
+      this.pushHud(true);
+      this.renderOnce();
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  /** Day / dusk / night (the city's own by default; the HUD's ☀ / 🌙 switch). Ambience only. */
+  setTime(t: TimeOfDay): void {
+    if (this.disposed || t === this.time) return;
+    this.time = t;
+    this.applyTime();
+    this.renderOnce();
+  }
+
+  private applyTime(): void {
+    const L = LIGHT[this.time];
+    (this.scene.background as Color).set(L.bg);
+    const fog = this.scene.fog as Fog;
+    fog.color.set(L.bg);
+    fog.near = L.fogNear;
+    fog.far = L.fogFar;
+    this.hemi.color.set(L.hemi[0]);
+    this.hemi.groundColor.set(L.hemi[1]);
+    this.hemi.intensity = L.hemi[2];
+    this.amb.intensity = L.amb;
+    this.sun.color.set(L.sun[0]);
+    this.sun.intensity = L.sun[1];
+    this.city.setTime(this.time);
+  }
+
+  private pushHud(force = false): void {
+    if (this.mode !== 'walk') return;
+    const now = performance.now();
+    const next: HudState = { ride: this.riding?.def.kind ?? null, kmh: this.riding ? Math.round(this.kmh) : 0, prompt: this.promptHere() };
+    const h = this.hud;
+    const samePrompt = JSON.stringify(h.prompt) === JSON.stringify(next.prompt);
+    if (h.ride === next.ride && h.kmh === next.kmh && samePrompt) return;
+    // the speed alone changes at most 5 times a second
+    if (!force && now - this.hudAt < 200 && h.ride === next.ride && samePrompt) return;
+    this.hud = next;
+    this.hudAt = now;
+    this.hooks.onHud?.(next);
   }
 
   private look(e: MouseEvent): void {
@@ -281,7 +468,12 @@ export class DirectionsEngine {
     this.start = start;
     if (changed) {
       this.arrivedKey = null;
+      // a new round: off the bike, every ride back where it was parked
+      this.riding = null;
+      this.blockedByStairs = 0;
+      this.rides.reset();
       this.teleport(start);
+      this.pushHud(true);
     }
     this.renderOnce();
   }
@@ -313,7 +505,14 @@ export class DirectionsEngine {
   }
 
   get pose(): DirectionsPose {
-    return [this.pos.x, this.pos.y, this.pos.z, this.yaw, this.pitch];
+    const p: DirectionsPose = [this.pos.x, this.pos.y, this.pos.z, this.yaw, this.pitch];
+    if (this.riding) p.push(RIDE_CODE[this.riding.def.kind]);
+    return p;
+  }
+
+  /** Diagnostics for tests: what the city holds. */
+  get counts(): { people: number; vehicles: number; rides: number } {
+    return { ...this.life.counts, rides: this.rides.list.length };
   }
 
   // ------------------------------------------------------------------ loop
@@ -350,7 +549,14 @@ export class DirectionsEngine {
     this.lastT = t;
     this.lastRender = t;
     try {
-      if ((window as unknown as { __DIRECTIONS_TEST_CRASH__?: boolean }).__DIRECTIONS_TEST_CRASH__) throw new Error('Directions test crash');
+      const w = window as unknown as { __DIRECTIONS_TEST_CRASH__?: boolean; __DIRECTIONS_TEST_POSE__?: DirectionsPose };
+      if (w.__DIRECTIONS_TEST_CRASH__) throw new Error('Directions test crash');
+      // Tests / screenshots: put the walker somewhere (only where he could stand).
+      if (w.__DIRECTIONS_TEST_POSE__ && this.mode === 'walk') {
+        const p = w.__DIRECTIONS_TEST_POSE__;
+        delete w.__DIRECTIONS_TEST_POSE__;
+        this.teleport(null, p);
+      }
       this.update(dt);
       this.renderer.render(this.scene, this.camera);
       stats().frames++;
@@ -380,6 +586,8 @@ export class DirectionsEngine {
   private update(dt: number): void {
     if (this.mode === 'walk') this.walk(dt);
     else this.follow(dt);
+    this.city.update(dt);
+    this.life.update(dt, performance.now() / 1000, this.pos);
     this.place();
   }
 
@@ -393,25 +601,45 @@ export class DirectionsEngine {
     }
     this.eyeY += (this.pos.y - this.eyeY) * Math.min(1, dt * 14);
     this.emit(false);
+    this.pushHud();
   }
 
   private walkStep(dt: number): void {
     const k = this.keys;
+    const ride = this.riding;
     const turn = (k.has('turnL') ? 1 : 0) - (k.has('turnR') ? 1 : 0);
-    if (turn) this.yaw += turn * 1.9 * dt;
     const fwd = (k.has('fwd') ? 1 : 0) - (k.has('back') ? 1 : 0);
     const side = (k.has('right') ? 1 : 0) - (k.has('left') ? 1 : 0);
-    if (fwd || side) {
-      const len = Math.hypot(fwd, side);
-      const speed = (k.has('run') ? WALKER.run : WALKER.walk) * dt;
+    // On a ride, A / D steer (no stepping sideways on a bike).
+    const steer = ride ? turn - side : turn;
+    if (steer) this.yaw += steer * (ride ? 1.6 : 1.9) * dt;
+    const step = ride ? 0 : side;
+    let moved = 0;
+    if (fwd || step) {
+      const len = Math.hypot(fwd, step);
+      const v = ride ? (k.has('run') ? RIDE[ride.def.kind].fast : RIDE[ride.def.kind].speed) * (fwd < 0 ? 0.35 : 1) : k.has('run') ? WALKER.run : WALKER.walk;
+      const speed = v * dt;
       const fx = -Math.sin(this.yaw);
       const fz = -Math.cos(this.yaw);
       const rx = Math.cos(this.yaw);
       const rz = -Math.sin(this.yaw);
-      const dx = ((fwd * fx + side * rx) / len) * speed;
-      const dz = ((fwd * fz + side * rz) / len) * speed;
-      this.pos = moveWalker(this.world, this.pos, dx, dz);
+      const dx = ((fwd * fx + step * rx) / len) * speed;
+      const dz = ((fwd * fz + step * rz) / len) * speed;
+      const before = this.pos;
+      this.pos = moveWalker(this.world, this.pos, dx, dz, ride ? { ride: true } : undefined);
+      moved = Math.hypot(this.pos.x - before.x, this.pos.z - before.z);
+      if (ride && speed > 0) {
+        // stopped short by stairs ahead? say so (get off to take them)
+        const lookX = this.pos.x + (dx / speed) * 0.9;
+        const lookZ = this.pos.z + (dz / speed) * 0.9;
+        if (moved < speed * 0.3 && onStairs(this.world, lookX, lookZ)) this.blockedByStairs = 1.5;
+      }
+      this.bob += moved * (ride ? 0 : 2.4);
     }
+    if (this.blockedByStairs > 0) this.blockedByStairs -= dt;
+    const kmh = dt > 0 ? (moved / dt) * 3.6 : 0;
+    this.kmh += (kmh - this.kmh) * Math.min(1, dt * 6);
+    if (ride) this.rides.park(ride, this.pos.x, this.pos.z, this.yaw, this.pos.y);
     const t = this.target;
     if (t && this.arrivedKey !== this.roundKey && atLandmark(t, this.pos)) {
       this.arrivedKey = this.roundKey;
@@ -441,11 +669,20 @@ export class DirectionsEngine {
     this.yaw += dy * (far ? 1 : 1 - Math.exp(-dt * 12));
     this.pitch += (pitch - this.pitch) * (far ? 1 : 1 - Math.exp(-dt * 12));
     this.eyeY = this.pos.y;
+    this.watchRide = poseRide(s.p);
+    this.rides.ghost(this.watchRide, this.pos.x, this.pos.y, this.pos.z, this.yaw);
   }
 
   private place(): void {
-    this.camera.position.set(this.pos.x, this.eyeY + WALKER.eye, this.pos.z);
+    const ride = this.mode === 'walk' ? this.riding?.def.kind ?? null : this.watchRide;
+    const eye = ride ? RIDE[ride].eye : WALKER.eye;
+    const bob = ride ? 0 : Math.sin(this.bob) * 0.035;
+    this.camera.position.set(this.pos.x, this.eyeY + eye + bob, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
+    if (this.bars) {
+      this.bars.bike.visible = ride === 'bike';
+      this.bars.scooter.visible = ride === 'scooter';
+    }
     const sky = this.city.root.getObjectByName('sky');
     if (sky) sky.position.copy(this.camera.position);
   }
@@ -464,6 +701,8 @@ export class DirectionsEngine {
     this.keys.clear();
     try {
       this.city.dispose();
+      this.life.dispose();
+      this.rides.dispose();
       for (const g of this.markerParts.geo) g.dispose();
       for (const m of this.markerParts.mat) m.dispose();
       this.scene.clear();

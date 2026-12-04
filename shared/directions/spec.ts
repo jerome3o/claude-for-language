@@ -6,8 +6,9 @@
 import { DIRECTIONS_GAMES, directionsActivityId, directionsCityId } from '../call-activities/directions';
 import type { ActivityLevel, DirectionsSpec } from '../call-activities/types';
 import { findCity } from './cities';
+import type { CityLevel } from './world';
 
-const LEVEL: Record<'easy' | 'medium' | 'hard', ActivityLevel> = { easy: 'beginner', medium: 'elementary', hard: 'intermediate' };
+const LEVEL: Record<CityLevel, ActivityLevel> = { easy: 'beginner', medium: 'elementary', hard: 'intermediate', expert: 'intermediate' };
 
 export function buildDirectionsSpec(activityId: string): DirectionsSpec | null {
   const cityId = directionsCityId(activityId);

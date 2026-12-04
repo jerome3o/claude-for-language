@@ -132,6 +132,9 @@ describe('CallRoom: 🧭 Directions', () => {
     await say(s, { type: 'pose', session_id: session.session_id, p: [4.123, 0, 38, 0.5, -0.1] });
     expect(t.of('pose').at(-1)).toEqual({ type: 'pose', from: 'cs', session_id: session.session_id, p: [4.12, 0, 38, 0.5, -0.1] });
     expect(s.of('pose')).toHaveLength(0); // not echoed
+    // On a bike: the 6th number (1 = bike) goes through, so the guide's map shows him riding.
+    await say(s, { type: 'pose', session_id: session.session_id, p: [5, 0, 38, 0.5, -0.1, 1] });
+    expect(t.of('pose').at(-1)!.p).toEqual([5, 0, 38, 0.5, -0.1, 1]);
     expect(JSON.stringify([...ctx.store.entries()])).toBe(before); // nothing stored
     await say(s, { type: 'activity_action', session_id: session.session_id, action: { type: 'arrive' } });
     expect(t.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', results: [{ round: 0, correct: true, by: STUDENT }] });

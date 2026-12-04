@@ -247,3 +247,81 @@ test('on a phone the walker is told the game runs on a computer; the guide still
   await tp.context().close();
   await sp.context().close();
 });
+
+interface CityStats extends Stats { city?: { id: string; people: number; vehicles: number; rides: number; calls: number; triangles: number } }
+const cityStats = (p: Page) => p.evaluate(() => (window as unknown as { __directionsStats?: CityStats }).__directionsStats ?? null);
+
+test('the new cities: each starts alone, renders with people, traffic and rides, and is disposed cleanly', async ({ browser, request }) => {
+  test.setTimeout(300_000);
+  const me = await seed(request, 'cities', 'Jerome');
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: me.token, data: {} });
+  const page = await openAs(browser, me.token, { viewport: { width: 1280, height: 800 } });
+  await joinCall(page, call.id);
+  for (const city of ['riverside', 'hutong', 'nightmarket']) {
+    await startDirections(page, city);
+    await expect(page.getByTestId('directions')).toHaveAttribute('data-role', 'solo', { timeout: 15000 });
+    await expect(page.getByTestId('directions-walk-view')).toHaveAttribute('data-state', 'ok', { timeout: 30000 });
+    await expect(page.getByTestId('directions-map')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('directions-map-target')).toBeVisible();
+    await expect.poll(async () => (await cityStats(page))?.city?.id, { timeout: 15000 }).toBe(city);
+    const s = await cityStats(page);
+    expect(s?.city?.people).toBeGreaterThan(5);
+    expect(s?.city?.vehicles).toBeGreaterThan(2);
+    expect(s?.city?.rides).toBeGreaterThanOrEqual(2);
+    // a handful of merged meshes, not thousands of draw calls
+    expect(s?.city?.calls).toBeLessThan(60);
+    const before = (await stats(page)).frames;
+    await expect.poll(async () => (await stats(page)).frames, { timeout: 15000 }).toBeGreaterThan(before + 5);
+    // day ↔ night, on this screen only
+    const t = page.getByTestId('directions-time');
+    const pressed = (await t.getAttribute('aria-pressed')) ?? 'false';
+    await t.click();
+    await expect(t).toHaveAttribute('aria-pressed', pressed === 'true' ? 'false' : 'true');
+    await page.getByTestId('activity-close').click();
+    await expect(page.getByTestId('directions')).toHaveCount(0, { timeout: 10000 });
+    await expect.poll(async () => (await stats(page)).live).toBe(0);
+  }
+  const s = await stats(page);
+  expect(s.created).toBe(s.disposed);
+  await expect(page.getByTestId('call-live')).toBeVisible();
+  await page.context().close();
+});
+
+test('riding: E gets on the shared bike by the start, it goes faster, the map shows a bike; E again gets off', async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  const me = await seed(request, 'ride', 'Jerome');
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: me.token, data: {} });
+  const page = await openAs(browser, me.token, { viewport: { width: 1280, height: 800 } });
+  await joinCall(page, call.id);
+  // Riverside's first round starts by the hospital with a yellow share bike right there.
+  await startDirections(page, 'riverside');
+  const view = page.getByTestId('directions-walk-view');
+  await expect(view).toHaveAttribute('data-state', 'ok', { timeout: 30000 });
+  await view.click({ position: { x: 300, y: 300 } });
+  await expect(page.getByTestId('directions-use')).toHaveAttribute('data-kind', 'ride', { timeout: 10000 });
+  const walker = page.getByTestId('directions-map-walker');
+  await expect(walker).toHaveAttribute('data-ride', 'walk');
+  await page.keyboard.press('e');
+  await expect(page.getByTestId('directions-ride')).toHaveAttribute('data-ride', 'bike', { timeout: 5000 });
+  await expect(page.getByTestId('directions-use')).toHaveAttribute('data-kind', 'off');
+  await expect(walker).toHaveAttribute('data-ride', 'bike', { timeout: 5000 });
+  await expect(page.getByTestId('directions-map-ride')).toBeVisible();
+  // Pedal east: faster than walking (4.2 m/s ≈ 15 km/h).
+  const x0 = Number(await walker.getAttribute('data-x'));
+  await page.keyboard.down('w');
+  await expect.poll(async () => Number(await page.getByTestId('directions-speed').getAttribute('data-kmh')), { timeout: 5000 }).toBeGreaterThan(18);
+  await page.waitForTimeout(500);
+  await page.keyboard.up('w');
+  await expect.poll(async () => Number(await walker.getAttribute('data-x'))).toBeGreaterThan(x0 + 4);
+  // Off again: on foot, the map's arrow too; the bike stays where he left it, so E offers it again.
+  await page.keyboard.press('e');
+  await expect(page.getByTestId('directions-ride')).toHaveCount(0, { timeout: 5000 });
+  await expect(walker).toHaveAttribute('data-ride', 'walk', { timeout: 5000 });
+  await expect(page.getByTestId('directions-use')).toHaveAttribute('data-kind', 'ride');
+  // Esc frees the mouse (pointer lock), then the tile's ✕ can be clicked.
+  await page.evaluate(() => document.exitPointerLock());
+  await page.getByTestId('activity-close').click();
+  await expect.poll(async () => (await stats(page)).live).toBe(0);
+  expect(await page.evaluate(() => document.pointerLockElement === null)).toBe(true);
+  await page.context().close();
+});

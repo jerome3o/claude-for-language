@@ -114,3 +114,36 @@ describe('directions movement rules', () => {
     expect(notes[0].landmark.id).toBe('redbike');
   });
 });
+
+describe('directions riding', () => {
+  it('a bike can not go up or down stairs (get off to take them), but rides everywhere flat', () => {
+    // Medium: the footbridge's north stairs at col 12 rows 6–7; ride south into them from the plaza.
+    const p = moveWalker(medium, at(12.5, 5.2), 0, 12, { ride: true });
+    expect(p.y).toBe(0);
+    expect(p.z).toBeLessThan(6 * CELL);
+    // On foot the same move climbs.
+    expect(moveWalker(medium, at(12.5, 5.2), 0, 12).y).toBeGreaterThan(1);
+    // Along the pavement it rides on as usual.
+    const q = moveWalker(easy, at(1, 9.5), 12, 0, { ride: true });
+    expect(q.x).toBeGreaterThan(at(1, 9.5).x + 11);
+  });
+
+  it('never rides down into the underpass', () => {
+    const p = moveWalker(hard, at(12.5, 7.5), 0, 10, { ride: true });
+    expect(p.y).toBe(0);
+  });
+});
+
+describe('the new cities’ ground', () => {
+  it('a compound wall (q) stops you; a hutong house (u) is a building; market / park paths are ground', () => {
+    const night = compileCity(findCity('nightmarket')!);
+    // The compound's west wall is col 1; walk west from inside (col 2) into it.
+    const p = moveWalker(night, at(2.5, 13.5), -8, 0);
+    expect(p.x).toBeGreaterThan(2 * CELL);
+    expect(groundAt(night, 29 * CELL, 15 * CELL, 0)).toBe(0); // the market street (n)
+    const hut = compileCity(findCity('hutong')!);
+    const q = moveWalker(hut, at(3.5, 12), 4, 0); // out of the col 3 alley sideways into a house
+    expect(q.x).toBeLessThan(4 * CELL);
+    expect(groundAt(hut, 3.5 * CELL, 25.5 * CELL, 0)).toBeNull(); // the lake
+  });
+});

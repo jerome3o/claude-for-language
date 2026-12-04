@@ -26,7 +26,10 @@
 export const CELL = 4;
 
 export type Dir = 'n' | 'e' | 's' | 'w';
-export type CityLevel = 'easy' | 'medium' | 'hard';
+export type CityLevel = 'easy' | 'medium' | 'hard' | 'expert';
+
+/** The light a city is played in by default (the 3D view has a ☀ / 🌙 switch; ambience only). */
+export type TimeOfDay = 'day' | 'dusk' | 'night';
 
 /** A named building: every cell with its letter (one rectangle). */
 export interface BuildingDef {
@@ -35,7 +38,12 @@ export interface BuildingDef {
   /** The shop sign over its door (Chinese, drawn on a canvas — no brands). */
   sign?: { text: string; face: Dir; bg: string; fg: string };
   roof?: string;
+  /** How its walls look in 3D (default `plain`): glass offices, shop fronts, flats with balconies… */
+  style?: FacadeStyle;
 }
+
+/** A building's façade in 3D (ambience only). */
+export type FacadeStyle = 'plain' | 'office' | 'glass' | 'shops' | 'flats' | 'old';
 
 export type FeatureDef =
   /** Stairs: a ramp over `rect` (cells, end exclusive) whose height goes from `from` to `to` in direction `rise`. */
@@ -49,12 +57,27 @@ export type FeatureDef =
 
 export type PropKind =
   | 'tree' | 'bench' | 'lamp' | 'traffic_light' | 'bus_stop' | 'bike' | 'stall' | 'car' | 'bus'
-  | 'kiosk' | 'fountain' | 'statue' | 'mailbox' | 'gate' | 'tower' | 'toilet' | 'umbrella';
+  | 'kiosk' | 'fountain' | 'statue' | 'mailbox' | 'gate' | 'tower' | 'toilet' | 'umbrella'
+  /** A metro entrance canopy over a stairwell (visual: its posts stand in the stairwell's walls), `text` = the exit (A / B…). */
+  | 'metro'
+  /** A park pavilion (亭子): four posts, a curved roof; you can walk in. */
+  | 'pavilion'
+  /** A gatekeeper's booth (门卫) and a car barrier arm (visual). */
+  | 'guard_booth' | 'barrier'
+  | 'bin' | 'planter' | 'well' | 'hoop'
+  /** A string of red lanterns across the street (visual). */
+  | 'lanterns'
+  /** A small boat on the water (visual). */
+  | 'boat'
+  /** A big old tree (大槐树) in a square. */
+  | 'bigtree';
 
-export type TowerStyle = 'clock' | 'pagoda' | 'tv';
+export type TowerStyle = 'clock' | 'pagoda' | 'tv' | 'drum' | 'wheel' | 'glass';
 
 /** How tall each big landmark is drawn (m) — taller than everything else, so it is seen from most places. */
-export const TOWER_HEIGHT: Record<TowerStyle, number> = { clock: 34, pagoda: 38, tv: 78 };
+export const TOWER_HEIGHT: Record<TowerStyle, number> = { clock: 34, pagoda: 38, tv: 78, drum: 32, wheel: 62, glass: 96 };
+/** Half the width of each big landmark's solid footprint (m). */
+export const TOWER_FOOT: Record<TowerStyle, number> = { clock: 4, pagoda: 4, tv: 4, drum: 7, wheel: 4, glass: 8 };
 
 export interface PropDef {
   kind: PropKind;
@@ -67,14 +90,17 @@ export interface PropDef {
   text?: string;
   /** tower: its style. */
   style?: TowerStyle;
-  /** gate: width across the street (cells). */
+  /** gate / lanterns: width across the street (cells). */
   span?: number;
 }
 
 export type LandmarkIcon =
   | 'shop' | 'bank' | 'metro' | 'park' | 'light' | 'bridge' | 'hospital' | 'book' | 'cafe' | 'food' | 'bus'
   | 'temple' | 'tree' | 'bike' | 'toilet' | 'fruit' | 'tea' | 'school' | 'tower' | 'tunnel' | 'stairs'
-  | 'cinema' | 'hotel' | 'post' | 'fountain' | 'gate' | 'pharmacy' | 'market' | 'water';
+  | 'cinema' | 'hotel' | 'post' | 'fountain' | 'gate' | 'pharmacy' | 'market' | 'water'
+  | 'roundabout' | 'wheel' | 'pavilion' | 'library' | 'pier' | 'parking' | 'milktea' | 'stall' | 'home'
+  | 'kindergarten' | 'parcel' | 'basketball' | 'noodles' | 'hotpot' | 'duck' | 'bar' | 'barber' | 'repair'
+  | 'well' | 'lake' | 'drum' | 'skyscraper' | 'gym';
 
 export interface LandmarkDef {
   id: string;
@@ -93,6 +119,28 @@ export interface LandmarkDef {
   /** Shown on the guide's map (default true). */
   label?: boolean;
 }
+
+/** Something the walker can ride (E to get on / off): a shared bike (共享单车) or an e-scooter (电动车). */
+export type RideKind = 'bike' | 'scooter';
+export interface RideDef {
+  id: string;
+  kind: RideKind;
+  /** Cell position (fractions allowed), on flat ground. */
+  at: [number, number];
+  /** Which way it points. */
+  face?: Dir;
+  color?: string;
+}
+
+/** Riding: speeds (m/s; Shift = fast), the eye height, how close you must be to get on. */
+export const RIDE = {
+  bike: { speed: 7, fast: 10, eye: 1.72 },
+  scooter: { speed: 9.5, fast: 13, eye: 1.68 },
+  reach: 2.4,
+} as const;
+
+/** The walker's mode in a pose (its 6th number): 0 walking, 1 on a bike, 2 on an e-scooter. */
+export const RIDE_CODE: Record<'walk' | RideKind, number> = { walk: 0, bike: 1, scooter: 2 };
 
 export interface SpawnDef {
   id: string;
@@ -120,8 +168,10 @@ export interface CityDef {
   /**
    * Rows north → south, one character per cell:
    * `.` pavement · `r` road · `z` zebra crossing · `p` plaza · `a` alley · `g` grass · `t` tree on grass ·
-   * `~` water · `b` bridge over water · `x` low wall · `h` hedge · `_` no ground (a stairwell) ·
-   * `#` a building · `A`–`Z` a named building (see `buildings`).
+   * `n` pedestrian / market street · `y` park path · `~` water · `b` bridge over water (a road or
+   * pavement with water on both sides is a bridge too) · `x` low wall · `h` hedge · `q` compound wall
+   * (2.6 m, can't be seen over) · `_` no ground (a stairwell) · `#` a building · `u` a one-storey
+   * hutong house · `A`–`Z` a named building (see `buildings`).
    */
   grid: string[];
   buildings: Record<string, BuildingDef>;
@@ -132,6 +182,15 @@ export interface CityDef {
   places: PlaceDef[];
   /** The big landmark seen from most places (朝着塔走): a landmark id, also a `tower` prop. */
   beacon: string;
+  /**
+   * The share of the walkable city the big landmark must be seen from (tested; default 0.6). Lower only
+   * where the city's point is that you can't (a hutong's walls).
+   */
+  beaconSeen?: number;
+  /** Bikes / e-scooters to ride. */
+  rides?: RideDef[];
+  /** The default light (day unless said). */
+  time?: TimeOfDay;
 }
 
 // ------------------------------------------------------------------ compiled world
@@ -215,9 +274,13 @@ export function genericHeight(cx: number, cz: number, seed: string): number {
   return 7 + (h % 5) * 2.5; // 7 … 17 m
 }
 
-export const isBuildingChar = (c: string) => c === '#' || (c >= 'A' && c <= 'Z');
+export const isBuildingChar = (c: string) => c === '#' || c === 'u' || (c >= 'A' && c <= 'Z');
 /** Cells you stand on at street level. */
-const GROUND_CHARS = new Set(['.', 'r', 'z', 'p', 'a', 'g', 't', 'b', 'x', 'h']);
+const GROUND_CHARS = new Set(['.', 'r', 'z', 'p', 'a', 'g', 't', 'b', 'x', 'h', 'n', 'y', 'q']);
+/** A hutong house's height (m): one storey + its roof ridge. */
+export const HUTONG_HEIGHT = 4.6;
+/** A compound wall's height (m). */
+export const COMPOUND_WALL = 2.6;
 
 /** Solids of a prop in its own frame (facing south / +z), metres: [x0, y0, z0, x1, y1, z1]. */
 export const PROP_SOLIDS: Record<PropKind, [number, number, number, number, number, number][]> = {
@@ -235,9 +298,20 @@ export const PROP_SOLIDS: Record<PropKind, [number, number, number, number, numb
   statue: [[-0.8, 0, -0.8, 0.8, 3.5, 0.8]],
   mailbox: [[-0.3, 0, -0.25, 0.3, 1.2, 0.25]],
   gate: [], // pillars added per span
-  tower: [[-4, 0, -4, 4, 60, 4]],
+  tower: [[-4, 0, -4, 4, 60, 4]], // per style: TOWER_FOOT
   toilet: [[-2.5, 0, -2, 2.5, 3, 2]],
   umbrella: [[-0.08, 0, -0.08, 0.08, 2.2, 0.08]],
+  metro: [],
+  pavilion: [[-1.95, 0, -1.95, -1.65, 3, -1.65], [1.65, 0, -1.95, 1.95, 3, -1.65], [-1.95, 0, 1.65, -1.65, 3, 1.95], [1.65, 0, 1.65, 1.95, 3, 1.95]],
+  guard_booth: [[-0.9, 0, -0.9, 0.9, 2.6, 0.9]],
+  barrier: [],
+  bin: [[-0.25, 0, -0.25, 0.25, 1, 0.25]],
+  planter: [[-0.6, 0, -0.6, 0.6, 0.6, 0.6]],
+  well: [[-0.7, 0, -0.7, 0.7, 0.8, 0.7]],
+  hoop: [[-0.15, 0, -0.15, 0.15, 3.2, 0.15]],
+  lanterns: [],
+  boat: [],
+  bigtree: [[-0.5, 0, -0.5, 0.5, 4, 0.5]],
 };
 
 /** A prop's solids in world metres. */
@@ -249,7 +323,13 @@ export function propSolids(p: PropDef): Solid[] {
         const half = ((p.span ?? 2) * CELL) / 2;
         return [[-half - 0.35, 0, -0.35, -half + 0.35, 6, 0.35], [half - 0.35, 0, -0.35, half + 0.35, 6, 0.35]] as [number, number, number, number, number, number][];
       })()
-    : PROP_SOLIDS[p.kind];
+    : p.kind === 'tower'
+      ? (() => {
+          const style = p.style ?? 'tv';
+          const f = TOWER_FOOT[style];
+          return [[-f, 0, -f, f, Math.max(60, TOWER_HEIGHT[style]), f]] as [number, number, number, number, number, number][];
+        })()
+      : PROP_SOLIDS[p.kind];
   return local.map(([x0, y0, z0, x1, y1, z1]) => {
     const [ax, az] = rotateLocal(x0, z0, p.face);
     const [bx, bz] = rotateLocal(x1, z1, p.face);
@@ -309,7 +389,8 @@ export function compileCity(def: CityDef): CityWorld {
       const c = row[cx] ?? ' ';
       const x0 = cx * CELL, z0 = cz * CELL, x1 = x0 + CELL, z1 = z0 + CELL;
       if (GROUND_CHARS.has(c)) surfaces.push({ x0, z0, x1, z1, from: 0, to: 0, rise: null, solid: false, base: 0 });
-      if (c === 'x' || c === 'h') solids.push({ x0, y0: 0, z0, x1, y1: c === 'h' ? 1.1 : 1.2, z1 });
+      if (c === 'x' || c === 'h' || c === 'q') solids.push({ x0, y0: 0, z0, x1, y1: c === 'h' ? 1.1 : c === 'q' ? COMPOUND_WALL : 1.2, z1 });
+      if (c === 'u') solids.push({ x0, y0: -6, z0, x1, y1: HUTONG_HEIGHT, z1 });
       if (c === 't') solids.push({ x0: x0 + 1.7, y0: 0, z0: z0 + 1.7, x1: x0 + 2.3, y1: 3, z1: z0 + 2.3 });
       if (c === '#') solids.push({ x0, y0: -6, z0, x1, y1: genericHeight(cx, cz, def.id), z1 });
       if (c >= 'A' && c <= 'Z') (letterCells[c] ??= []).push([cx, cz]);
@@ -432,9 +513,28 @@ export interface WalkerPos {
   z: number;
 }
 
+export interface MoveOpts {
+  /** On a bike / e-scooter: stairs are a wall (get off to take them). */
+  ride?: boolean;
+}
+
+/** Is (x, z) on (or within the walker's radius of) a flight of stairs? */
+export function onStairs(w: CityWorld, x: number, z: number): boolean {
+  const i = cellIndex(w, x, z);
+  if (i < 0) return false;
+  const r = WALKER.radius;
+  for (const si of w.cellSurfaces[i]) {
+    const s = w.surfaces[si];
+    if (!s.rise || s.from === s.to) continue;
+    if (x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r) return true;
+  }
+  return false;
+}
+
 /** One small step to (nx, nz): the new position, or null when it isn't allowed. */
-export function tryStep(w: CityWorld, p: WalkerPos, nx: number, nz: number): WalkerPos | null {
+export function tryStep(w: CityWorld, p: WalkerPos, nx: number, nz: number, opts?: MoveOpts): WalkerPos | null {
   if (!Number.isFinite(nx) || !Number.isFinite(nz)) return null;
+  if (opts?.ride && onStairs(w, nx, nz)) return null;
   const g = groundAt(w, nx, nz, p.y);
   if (g === null || g < p.y - WALKER.maxDrop) return null;
   if (blockedAt(w, nx, nz, g)) return null;
@@ -449,7 +549,7 @@ export function tryStep(w: CityWorld, p: WalkerPos, nx: number, nz: number): Wal
 }
 
 /** Move by (dx, dz) metres: small steps, sliding along walls. Never leaves a surface. */
-export function moveWalker(w: CityWorld, p: WalkerPos, dx: number, dz: number): WalkerPos {
+export function moveWalker(w: CityWorld, p: WalkerPos, dx: number, dz: number, opts?: MoveOpts): WalkerPos {
   const dist = Math.hypot(dx, dz);
   if (!(dist > 0) || !Number.isFinite(dist)) return p;
   const n = Math.min(400, Math.ceil(dist / WALKER.subStep));
@@ -457,7 +557,7 @@ export function moveWalker(w: CityWorld, p: WalkerPos, dx: number, dz: number): 
   const sz = dz / n;
   let cur = p;
   for (let k = 0; k < n; k++) {
-    const next = tryStep(w, cur, cur.x + sx, cur.z + sz) ?? (sx !== 0 ? tryStep(w, cur, cur.x + sx, cur.z) : null) ?? (sz !== 0 ? tryStep(w, cur, cur.x, cur.z + sz) : null);
+    const next = tryStep(w, cur, cur.x + sx, cur.z + sz, opts) ?? (sx !== 0 ? tryStep(w, cur, cur.x + sx, cur.z, opts) : null) ?? (sz !== 0 ? tryStep(w, cur, cur.x, cur.z + sz, opts) : null);
     if (!next) break;
     cur = next;
   }

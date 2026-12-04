@@ -218,6 +218,8 @@ export const ANALYTICS_EVENTS = {
   'call.activity_word_add': e('calls', 'In-call activity "Words you needed": added a word as a card.', ['activity_kind', 'word_kind', 'where']),
   'call.directions_round': e('calls', '🧭 Directions: a round ended (sent once, by the guide / solo player). outcome = found | skipped; city = the map id.', ['city', 'outcome', 'duration_ms', 'lost_pings', 'solo']),
   'call.directions_unavailable': e('calls', '🧭 Directions could not show its 3D view: reason = nowebgl | lost | crash | not_desktop; role = walk | guide | solo.', ['reason', 'role']),
+  'call.directions_ride': e('calls', '🧭 Directions: the walker got on a ride (E). ride = bike | scooter; city = the map id.', ['city', 'ride']),
+  'call.directions_ask': e('calls', '🧭 Directions: the walker asked a passer-by the way (E). city = the map id.', ['city']),
   'call.prepared_activity_start': e('calls', 'The tutor started one of the activities prepared for this student from earlier lessons (⋯ → 🎲 Activities → "For <student> · from last lesson").', ['activity_kind', 'position']),
   'call.layout': e('calls', 'Changed the call layout (▦).', ['preset']),
   'call.view_mode': e('calls', 'Switched between "Same view" and "My own view" in a call.', ['mode']),
