@@ -2105,6 +2105,59 @@ sentences" and "▶ The word"):
   as `real_voices.play { where: 'question' }`; the card's numbers as `study.listen_context_shown.real` and
   `study.listen_context.real_played`.
 
+### A word you haven't studied
+
+Jerome, Dec 2026: *"Could we check whether an example sentence has a word I don't know in it, guaranteed, based on
+what cards I've already been exposed to, and flag it somehow? Maybe a little indicator in the bottom corner with a
+tiny exclamation mark … I spend a lot of time listening and being like: I have no idea, am I supposed to know this?"*
+
+- **The question side**: a TTS row whose sentence holds a word he has never had on a card carries a tiny muted-amber
+  **"!"** in its bottom-right corner — **"!2"**, "!3" … for more. It says **how many, never which**: the row stays
+  audio-only (screen readers: "Has a word you haven't studied" / "Has 2 words you haven't studied"). Decoration
+  only — a tap goes to the row's ▶.
+- **The answer side** (a listening card's "Example sentences", study session and homework pass): in each revealed
+  sentence those words get a **subtle dotted underline**; a tap on one opens the explorer at that word (Word view; a
+  one-character word the Character view). The rest of the line is plain text — its tap still reveals the next line.
+- **The rule** (`shared/study/unseenWords.ts`, deterministic, on the device): the sentence is cut into words by the
+  device segmenter (`shared/chinese/segment.ts`), and a word is flagged when ALL of these hold —
+  1. it is Chinese (all Han characters) and not the card's own word;
+  2. it is not a function word / pronoun / filler / greeting (the conversation helper's `FUNCTION_WORDS`) nor a
+     number (+ one measure word: 三本, 第一, 两次 — `isNumberWord`), the conversation helper's own skip lists;
+  3. **exposure — the strict rule, which is what makes "guaranteed" honest**: it holds a Han character that is in
+     **no reviewed note's hanzi** — the shimmer's / "New characters first"'s seen set (every note with at least one
+     reviewed card, any deck, any card type; "New characters shimmer") — and that is not a character of the card's
+     own word (he is learning that one right now). The looser rule ("the word itself was never a studied note or
+     inside one", the `StudiedIndex` pieces) was rejected: 银行 when he has studied 银 and 行, or 大学生 when he has
+     大学 and 学生, is a word he may well understand, so flagging it would not be a guarantee — and nearly every
+     sentence would carry a "!". A character no card has ever shown him cannot have been taught by his cards;
+  4. not a name, particle, interjection or sound word (the word-tag lexicon's first part of speech: nr · u · e · o),
+     and not a made-up name the segmenter cut into single characters: a one-character common surname
+     (`UNSEEN_SURNAMES`) and the one or two single characters right after it (李华 → 李 | 华) are skipped;
+  5. a real word — in the segmenter's dictionary (a lone unknown character is usually part of a name);
+  6. not very common: never a **top-300** word of the shipped frequency list, never an **HSK 1** word (the list counts
+     written text and undercounts speech: 你好 ranks 2,399).
+  Under-flagging is the safe side: a "!" means *there is certainly a word here no card has taught you*, never
+  "you should know everything else".
+- **Offline, once per card**: the seen set is the session's (web `services/newCharacters.ts`, built with the queue,
+  a rating adds the card's characters; Lab `StudyViewModel.seenChars` → a per-card copy `CardView.seenChars`, built in
+  the homework pass too), the word lists are shipped (segmenter, frequency list, word-tag lexicon — loaded once,
+  web `services/unseenWords.ts`, Lab `UnseenWords.shipped`, warmed off the main thread when the queue loads). Each row
+  is worked out once per showing (~0.05 ms a sentence) and frozen. Not loaded is never "nothing seen": until the kit
+  has loaded nothing is flagged.
+- **Where**: the listening card's TTS rows ("Listen in context") and its answer-side sentence list. **Not** the 🎧 real
+  rows (their ▶ plays a window of a longer segment — `questionClipWindow` — so the flagged word may not be in what
+  he hears; a "!" there would not be honest), and not the Sentence round's listening exercises (a different
+  component with its own reveal; a later step if he wants it there).
+- Analytics: `study.listen_context_shown.flagged` = rows of the showing with a "!" (left out when the lists couldn't
+  load); the event waits for the flags, never the pick.
+- Code: `shared/study/unseenWords.ts` (`unseenWordSkip`, `unseenWordsInSentence`, `nameSegmentMask`, `unseenBadge`,
+  `unseenBadgeLabel`), web `services/unseenWords.ts`, `components/study/ListenContext.tsx` (`.listen-row-unseen`),
+  `components/SentenceSet.tsx` (`markUnseen`, `ExplorableText onlyWords`); Lab core `UnseenWords.kt` (parity-tested by
+  `parity/fixtures/unseen-words.ts` over the shipped lists and the segmenter corpus → `UnseenWordsParityTest`),
+  `ui/study/UnseenWordsUi.kt` (`UnseenBadge`, `UnseenSentenceText`), `ListenContextUi.kt`, `Sentences.kt`; tests
+  `shared/study/unseenWords.test.ts`, `ListenContext.test.tsx`, `SentenceSet.unseen.test.tsx`, Lab `UnseenWordsUiTest`
+  (Roborazzi `study-unseen-*`).
+
 ### Fresh sentences every showing
 
 Jerome, Nov 2026: *"we should shuffle the order of the sentences, each time I see the screen. We should
@@ -2212,7 +2265,7 @@ sentence as a clue to the word … Variety and amount is key."*
   `ListenState`, the auto-play in `CardStage`).
 - **Analytics**: `study.listen_context { sentences_played, word_first_prompt_shown,
   played_word_anyway }` once the card is answered (verbose level), `study.listen_context_shown { shown,
-  fresh, heard_before }` once per showing (verbose level), `study.listen_more_sentences { before, after }`,
+  fresh, heard_before, real, flagged }` once per showing (flagged = rows with a "!", "A word you haven't studied") (verbose level), `study.listen_more_sentences { before, after }`,
   `server.sentence_topup { reason, added, structured }` per top-up job.
 
 ## Card back layout

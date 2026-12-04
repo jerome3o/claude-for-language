@@ -280,6 +280,8 @@ fun SentenceList(view: CardView, ui: StudyUi, playingKey: String?, actions: Stud
         history = history,
         roundMarks = roundMarks,
         questionOrder = questionOrder,
+        // A listening card: the words he hasn't studied are dotted (core UnseenWords; the question's "!").
+        unseen = remember(view.presentation) { unseenContextOf(view) },
     )
 
 /** Practice per sentence on the answer side's list (core SentenceHistory; data/sentences/SentencePracticeStore). */
@@ -329,6 +331,8 @@ fun SentenceList(
      * context"): the list starts with them, then the round's sentences, then the rest (core AnswerOrder).
      */
     questionOrder: List<String> = emptyList(),
+    /** A listening card's answer: the words he hasn't studied get a dotted underline (core UnseenWords); null = none. */
+    unseen: dev.jeromeswannack.chineselearning.lab.core.UnseenWords.Context? = null,
 ) = Column(
     modifier.fillMaxWidth().then(
         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -454,6 +458,7 @@ fun SentenceList(
                 practise = practise,
                 onHideRequest = if (history != null) ({ hiding = row }) else null,
                 roundMark = markOf[row.key],
+                unseen = unseen,
             )
             if (showHidden) for (row in hiddenRows) Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Lab.colors.faint.copy(alpha = 0.5f)).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -558,8 +563,18 @@ fun SentenceRowView(
     onHideRequest: (() -> Unit)? = null,
     /** The row was in this showing's Sentence round: opened, outlined in its result's style, labelled. */
     roundMark: dev.jeromeswannack.chineselearning.lab.core.SentenceRound.RowMark? = null,
+    /** The words he hasn't studied, dotted in the revealed Chinese (core UnseenWords); null = plain. */
+    unseen: dev.jeromeswannack.chineselearning.lab.core.UnseenWords.Context? = null,
 ) {
     val scope = rememberCoroutineScope()
+    // Worked out once per row (segments + the unseen ones among them).
+    val unseenWords = remember(row.hanzi, unseen) {
+        unseen?.let { ctx ->
+            val words = ctx.segment(row.hanzi)
+            val found = dev.jeromeswannack.chineselearning.lab.core.UnseenWords.of(words, ctx.seen, ctx.cardWord, ctx.lexicon)
+            if (found.isEmpty()) null else words to found
+        }
+    }
     LaunchedEffect(row.key) { if (state.explanations[row.key] == null) s.cachedExplanation(row)?.let { state.explanations[row.key] = it } }
     // The card's sentence without an English line: the one cached here, else fetched as it opens.
     LaunchedEffect(row.key) {
@@ -633,7 +648,13 @@ fun SentenceRowView(
             Column(Modifier.weight(1f).padding(start = 4.dp, top = if (collapsed) 0.dp else 10.dp, bottom = if (collapsed) 0.dp else 4.dp)) {
                 if (en) Text(translation!!, style = MaterialTheme.typography.bodyLarge, color = Lab.colors.ink)
                 if (collapsed) Text(SENTENCE_TAP_TO_REVEAL, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted.copy(alpha = 0.7f), maxLines = 1)
-                if (step >= 1) Text(row.hanzi, style = MaterialTheme.typography.titleMedium, color = Lab.colors.ink, fontWeight = FontWeight.Medium)
+                if (step >= 1) {
+                    if (unseenWords != null) UnseenSentenceText(
+                        row.hanzi, unseen = unseenWords.second, words = unseenWords.first, cardHanzi = unseen?.cardWord,
+                        style = MaterialTheme.typography.titleMedium, color = Lab.colors.ink, fontWeight = FontWeight.Medium,
+                    )
+                    else Text(row.hanzi, style = MaterialTheme.typography.titleMedium, color = Lab.colors.ink, fontWeight = FontWeight.Medium)
+                }
                 if (step >= 2 && chain.getOrNull(1) == "pinyin") Text(row.pinyin!!, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.accent)
                 val translationStep = chain.indexOf("translation") + 1
                 if (translationStep > 0 && step >= translationStep) {
