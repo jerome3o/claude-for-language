@@ -29,6 +29,7 @@
  * Pure; the Lab port is core `AnswerDiff.kt`, parity-tested (android-lab/parity/fixtures/answer-diff.ts).
  */
 import { judgeReadAloud, readAloudKeys, type ReadAloudResult } from '../reader/readAloud';
+import { pinyinSyllables } from '../pinyin/toneChange';
 
 export type AnswerDiffKind = 'ok' | 'sound' | 'tone' | 'wrong' | 'extra' | 'missing' | 'plain';
 export const ANSWER_DIFF_KINDS: readonly AnswerDiffKind[] = ['ok', 'sound', 'tone', 'wrong', 'extra', 'missing', 'plain'];
@@ -370,5 +371,50 @@ export function answerDiffPinyinSpaces(d: AnswerDiff, words: readonly string[] |
     out.push(i > 0 && (starts.size === 0 || starts.has(at)));
     at += groups[i];
   }
+  return out;
+}
+
+/** One piece of the pinyin line: a group, or part of one, with a space before it or not. */
+export interface AnswerDiffPinyinPiece {
+  text: string;
+  kind: AnswerDiffKind;
+  space: boolean;
+}
+
+/**
+ * The pinyin line under "You said" as the apps draw it: `answerDiffPinyin`'s groups with `answerDiffPinyinSpaces`' spaces,
+ * and a group that holds several WORDS split where each starts. Jerome (Dec 2026, the Lab): a run of characters he added
+ * is one group, so its syllables came out run together ("duì zhèjiànshìgǎnjuéhěnhùnluàn"); now it reads "duì
+ * zhèjiànshì gǎnjué hěn hùnluàn" (card standard: spaces between words). A group is split only when `words` cover what
+ * he said and its pinyin cuts into exactly one syllable per character (`pinyinSyllables`); otherwise it stays whole.
+ * null = no line (as `answerDiffPinyin`). Lab: `AnswerDiff.pinyinPieces` (parity-tested).
+ */
+export function answerDiffPinyinPieces(d: AnswerDiff, words: readonly string[] | null | undefined): AnswerDiffPinyinPiece[] | null {
+  const groups = answerDiffPinyin(d);
+  if (!groups) return null;
+  const spaces = answerDiffPinyinSpaces(d, words);
+  const parts = pinyinParts(d);
+  const starts = new Set<number>();
+  if (words && words.join('') === answerDiffPinyinText(d)) {
+    let at = 0;
+    for (const w of words) { starts.add(at); at += cps(w).length; }
+  }
+  const out: AnswerDiffPinyinPiece[] = [];
+  let at = 0;
+  groups.forEach((g, i) => {
+    const chars = cps(parts[i].text);
+    const syllables = starts.size > 0 && chars.length > 1 && chars.every((c) => HAN_CHAR.test(c)) ? pinyinSyllables(g.text) : null;
+    if (!syllables || syllables.length !== chars.length || syllables.join('') !== g.text) {
+      out.push({ text: g.text, kind: g.kind, space: spaces[i] });
+    } else {
+      let cur: AnswerDiffPinyinPiece = { text: syllables[0], kind: g.kind, space: spaces[i] };
+      for (let k = 1; k < syllables.length; k++) {
+        if (starts.has(at + k)) { out.push(cur); cur = { text: syllables[k], kind: g.kind, space: true }; }
+        else cur.text += syllables[k];
+      }
+      out.push(cur);
+    }
+    at += chars.length;
+  });
   return out;
 }

@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { parseFrequencyList } from '../../../shared/decks/frequency';
 import { buildSegmentDictionary, parseSegmentWords, segmentChinese } from '../../../shared/chinese/segment';
 import {
-  answerDiff, answerDiffLabel, answerDiffLine, answerDiffPinyin, answerDiffPinyinSpaces, answerDiffPinyinText, answerDiffSummary, answerDiffTone, firstSentence, ANSWER_DIFF_VERDICT,
+  answerDiff, answerDiffLabel, answerDiffLine, answerDiffPinyin, answerDiffPinyinPieces, answerDiffPinyinSpaces, answerDiffPinyinText, answerDiffSummary, answerDiffTone, firstSentence, ANSWER_DIFF_VERDICT,
   ANSWER_DIFF_EMPTY, ANSWER_DIFF_FAR, ANSWER_DIFF_ORDER, ANSWER_DIFF_RIGHT, ANSWER_DIFF_WORDED, ANSWER_DIFF_YOU_SAID, ANSWER_DIFF_YOUR_ANSWER,
   readAloudResultLine,
 } from '../../../shared/cards/answer-diff';
@@ -91,12 +91,17 @@ const dict = buildSegmentDictionary(
   parseFrequencyList(readFileSync(join(root, 'shared/data/frequency/word-freq.txt'), 'utf8')).words,
   parseSegmentWords(readFileSync(join(root, 'shared/data/frequency/segment-words.txt'), 'utf8')),
 );
-const SPACE_PAIRS: [string, string][] = [...PAIRS, ['这个城市很繁华', '这个城市很繁华'], ['这个城市很繁花', '这个城市很繁华'], ['我们去了北京', '我们去北京吗']];
+const SPACE_PAIRS: [string, string][] = [
+  ...PAIRS, ['这个城市很繁华', '这个城市很繁华'], ['这个城市很繁花', '这个城市很繁华'], ['我们去了北京', '我们去北京吗'],
+  // A run he added is split at its words (Jerome, Dec 2026: "duì zhèjiànshìgǎnjuéhěnhùnluàn"), made-up sentences.
+  ['对这件事感觉很混乱', '困惑'], ['这道数学题让我很混乱', '困惑'], ['我昨天和朋友去了公园散步', '散步'], ['我有12个苹果和三个橙子', '苹果'],
+  ['我们一块儿去吧', '一起'], ['今天天气很好我们去公园吧', '公园'],
+];
 const spaces = SPACE_PAIRS.flatMap(([said, expected]) => {
   const d = answerDiff(said, expected);
   const text = answerDiffPinyinText(d);
   const words = segmentChinese(text, dict).map((w) => w.text);
-  return [words, null, ['x']].map((w) => ({ said, expected, text, words: w, spaces: answerDiffPinyinSpaces(d, w) }));
+  return [words, null, ['x']].map((w) => ({ said, expected, text, words: w, spaces: answerDiffPinyinSpaces(d, w), pieces: answerDiffPinyinPieces(d, w) }));
 });
 const sentences = ['', '  Almost.  Then more. ', 'No end mark here', 'Short! And more', '你说得对。但是……', 'x'.repeat(120), `${'y'.repeat(88)}  z`]
   .map((text) => ({ text, first: firstSentence(text), first20: firstSentence(text, 20) }));

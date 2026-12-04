@@ -204,3 +204,66 @@ describe('YouSaidRow', () => {
     expect(q(el, 'spoken-result-label')!.textContent).toBe('You said 猫 (māo). Didn’t match. 猫 instead of 狼. Wrong: 猫.');
   });
 });
+
+/**
+ * The study card's row against what he was trying to say (Jerome, Dec 2026, 困惑: "we could just have the correct answer
+ * there … I want to see it diffed against that"): the second line is the target, never his transcript's pinyin.
+ */
+describe('YouSaidRow target', () => {
+  const marks = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('.spoken-mark')].map((m) => `${m.textContent}:${m.dataset.mark}${m.dataset.word ? ':word' : ''}`);
+  const EXAMPLE = { key: 's1', hanzi: '这道数学题让我很困惑。', pinyin: 'Zhè dào shùxuétí ràng wǒ hěn kùnhuò.' };
+
+  it('a picked example, the word missed: "Used 混乱 instead of 困惑", his take diffed against the sentence, the sentence under it', () => {
+    const play = vi.fn();
+    const el = render(
+      <YouSaidRow
+        transcript="这道数学题让我很混乱"
+        correct="困惑"
+        verdict="wrong"
+        onCoach={() => {}}
+        target={{ cardType: 'meaning_to_hanzi', pinyin: 'kùnhuò', example: EXAMPLE, onPlayExample: play }}
+      />,
+    );
+    expect(q(el, 'spoken-result')!.dataset.state).toBe('wrong');
+    expect(q(el, 'spoken-result-chip')!.textContent).toBe('Used 混乱 instead of 困惑');
+    expect(marks(el).slice(-3)).toEqual(['混:wrong:word', '乱:wrong:word', '。:plain']);
+    expect(q(el, 'spoken-result-target')!.dataset.kind).toBe('example');
+    expect(q(el, 'spoken-result-target-hanzi')!.textContent).toBe('这道数学题让我很困惑。');
+    expect(q(el, 'spoken-result-target-word')!.textContent).toBe('困惑');
+    expect(q(el, 'spoken-result-target-pinyin')!.textContent).toContain('kùnhuò');
+    // Never his transcript's pinyin as the second line: it waits behind a tap on what he said.
+    expect(q(el, 'spoken-result-pinyin')).toBeNull();
+    act(() => q(el, 'spoken-result-hanzi')!.click());
+    expect(q(el, 'spoken-result-pinyin')!.textContent).toMatch(/hùn ?luàn/); // by word once the segmenter is loaded
+    act(() => q(el, 'spoken-result-target-play')!.click());
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(q(el, 'you-said-coach')).not.toBeNull();
+    expect(q(el, 'spoken-result-label')!.textContent).toContain('Used 混乱 instead of 困惑. Wrong: 混乱. The example: 这道数学题让我很困惑。.');
+  });
+
+  it('the word used in the example: the row keeps the sentence tone, the marks say how it differs from the example', () => {
+    const el = render(
+      <YouSaidRow transcript="这个问题让我很困惑" correct="困惑" verdict="contains" sentence sentenceTone="right" target={{ cardType: 'meaning_to_hanzi', pinyin: 'kùnhuò', example: EXAMPLE }} />,
+    );
+    expect(q(el, 'spoken-result')!.dataset.state).toBe('sentence');
+    expect(q(el, 'spoken-result-chip')!.textContent).toBe('Good sentence');
+    expect(marks(el).filter((m) => m.endsWith(':word'))).toEqual(['困:right:word', '惑:right:word']);
+    expect(marks(el).some((m) => m.includes(':wrong') || m.includes(':missing'))).toBe(true);
+    expect(q(el, 'spoken-result-target-hanzi')!.textContent).toBe('这道数学题让我很困惑。');
+  });
+
+  it('no example: the card\'s word is the target — shown when it didn\'t match, its pinyin beside it', () => {
+    const el = render(<YouSaidRow transcript="朗" correct="狼" verdict="close" target={{ cardType: 'meaning_to_hanzi', pinyin: 'láng' }} />);
+    expect(q(el, 'spoken-result-chip')!.textContent).toBe('Tone off on 狼');
+    expect(q(el, 'spoken-result-target')!.dataset.kind).toBe('word');
+    expect(q(el, 'spoken-result-target-hanzi')!.textContent).toBe('狼');
+    expect(q(el, 'spoken-result-target-pinyin')!.textContent).toBe('láng');
+    expect(q(el, 'spoken-result-target-word')).toBeNull();
+    expect(q(el, 'spoken-result-pinyin')).toBeNull();
+    expect(q(el, 'spoken-result-label')!.textContent).toBe('You said 朗 (lǎng). Close. Tone off on 狼. Tone off: 朗. Answer: 狼.');
+    // A match needs no second copy of the answer; his pinyin stays.
+    const match = render(<YouSaidRow transcript="狼" correct="狼" verdict="exact" target={{ cardType: 'meaning_to_hanzi', pinyin: 'láng' }} />);
+    expect(q(match, 'spoken-result-target')).toBeNull();
+    expect(q(match, 'spoken-result-pinyin')!.textContent).toBe('láng');
+  });
+});

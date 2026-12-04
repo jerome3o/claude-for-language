@@ -147,10 +147,18 @@ test('pick an English example, say it in other words: ✓ 银行 + ✓ Good sent
   await expect(said).toHaveAttribute('data-state', 'sentence');
   await expect(said.getByTestId('you-said-coach')).toHaveCount(0);
   await expect(page.getByTestId('spoken-answer')).toHaveAttribute('data-verdict', 'contains');
-  // The example to compare, with ▶ — the characters he didn't say marked — and 🎤 Say it to practise it.
-  await expect(page.getByTestId('production-example-hanzi')).toHaveText(/我去银行取钱/);
-  await expect(page.getByTestId('production-example-hanzi')).toHaveAttribute('data-diff', 'true');
-  await expect(page.getByTestId('production-example-play')).toBeVisible();
+  // The example is the row's target (Jerome, Dec 2026: "I want to see it diffed against that"): his take marked against
+  // the SENTENCE, the sentence under it with its word picked out, its pinyin in words and ▶ — once (no second copy
+  // under the row) — and 🎤 Say it to practise it.
+  const target = said.getByTestId('spoken-result-target');
+  await expect(target).toHaveAttribute('data-kind', 'example');
+  await expect(target.getByTestId('spoken-result-target-hanzi')).toHaveText(EXAMPLE_ZH);
+  await expect(target.getByTestId('spoken-result-target-word')).toHaveText('银行');
+  await expect(target.getByTestId('spoken-result-target-pinyin')).toContainText('yínháng');
+  await expect(target.getByTestId('spoken-result-target-play')).toBeVisible();
+  await expect(said.locator('[data-mark="wrong"], [data-mark="extra"], [data-mark="missing"]').first()).toBeVisible();
+  await expect(said.locator('[data-word="true"]')).toHaveText(['银', '行']);
+  await expect(page.getByTestId('production-example-hanzi')).toHaveCount(0);
   await expect(page.getByTestId('production-example-practise')).toBeVisible();
   // The instant read: the translate surface (the English, the example as the model answer) — ONE request for the
   // row's tone and the line under it.
@@ -240,7 +248,7 @@ test('a sentence of his own, flagged: ≈ Could be more natural, ✨ Say it bett
   await shot(page, 'production-05-say-it-better');
 });
 
-test('a take without the word is judged as before: not right, no instant read', async ({ page, request }) => {
+test('a take without the word is judged as before: not right, no instant read — and says which word took its place', async ({ page, request }) => {
   test.setTimeout(150_000);
   const { mic, instant } = await setUp(page, request, '我去商店买东西。');
   await expect(page.getByTestId('production-sentences')).toBeVisible({ timeout: 15000 });
@@ -249,9 +257,65 @@ test('a take without the word is judged as before: not right, no instant read', 
   const said = page.getByTestId('spoken-result');
   await expect(said).toHaveAttribute('data-state', 'wrong');
   await expect(page.getByTestId('spoken-answer')).toHaveAttribute('data-verdict', 'wrong');
+  // About the word in the sentence he was saying — never "Quite different from the answer".
+  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Used 商店 instead of 银行');
+  await expect(said.getByTestId('spoken-result-target-hanzi')).toHaveText(EXAMPLE_ZH);
   await expect(page.getByTestId('production-result')).toHaveCount(0);
   await expect(page.getByTestId('instant-feedback')).toHaveCount(0);
   expect(instant).toHaveLength(0);
+});
+
+/** Jerome's card (Dec 2026), with a made-up example: 困惑, "This maths problem confuses me." */
+const KUNHUO = {
+  hanzi: '困惑', pinyin: 'kùnhuò', english: 'confused; puzzled',
+  sentence_clue: '这道数学题让我很困惑。', sentence_clue_pinyin: 'Zhè dào shùxuétí ràng wǒ hěn kùnhuò.', sentence_clue_translation: 'This maths problem confuses me.',
+};
+
+test('Jerome\'s 困惑 — the example picked, the word missed: "✗ Used 混乱 instead of 困惑", his take diffed against the sentence', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const { mic } = await setUp(page, request, '这道数学题让我很混乱。', KUNHUO);
+  await expect(page.getByTestId('production-sentences')).toBeVisible({ timeout: 15000 });
+  await page.getByTestId('production-sentence-0').click();
+  await sayIt(page, mic);
+  const said = page.getByTestId('spoken-result');
+  await expect(said).toHaveAttribute('data-state', 'wrong');
+  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Used 混乱 instead of 困惑');
+  await expect(said.getByTestId('spoken-result-chip')).toHaveAttribute('data-icon', 'close');
+  // What he said, marked against the sentence: the word's place picked out.
+  await expect(said.getByTestId('spoken-result-hanzi')).toHaveText('这道数学题让我很混乱。');
+  await expect(said.locator('[data-word="true"]')).toHaveText(['混', '乱']);
+  await expect(said.locator('[data-word="true"][data-mark="wrong"]')).toHaveCount(2);
+  // The second line is the sentence he was saying (hanzi + pinyin in words), never his transcript's pinyin.
+  await expect(said.getByTestId('spoken-result-target')).toHaveAttribute('data-kind', 'example');
+  await expect(said.getByTestId('spoken-result-target-hanzi')).toHaveText('这道数学题让我很困惑。');
+  await expect(said.getByTestId('spoken-result-target-word')).toHaveText('困惑');
+  await expect(said.getByTestId('spoken-result-target-pinyin')).toContainText('kùnhuò');
+  await expect(said.getByTestId('spoken-result-pinyin')).toHaveCount(0);
+  await expect(said.getByTestId('spoken-result-label')).toContainText('Used 混乱 instead of 困惑. Wrong: 混乱. The example: 这道数学题让我很困惑。');
+  // ✎ and 🎤 Say it again stay.
+  await expect(said.getByTestId('you-said-coach')).toBeVisible();
+  await expect(page.getByTestId('spoken-say-again')).toBeVisible();
+  await shot(page, 'production-06-example-missed');
+  // His own pinyin waits behind a tap on what he said — in words, never run together.
+  await said.getByTestId('spoken-result-hanzi').click();
+  await expect(said.getByTestId('spoken-result-pinyin')).toContainText('hùnluàn');
+  await said.getByTestId('spoken-result-hanzi').click();
+  await expect(said.getByTestId('spoken-result-pinyin')).toHaveCount(0);
+});
+
+test('Jerome\'s 困惑 — no example picked, said wrong: the answer is the row\'s second line', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const { mic } = await setUp(page, request, '这道数学题让我很混乱。', KUNHUO);
+  await expect(page.getByTestId('production-sentences')).toBeVisible({ timeout: 15000 });
+  await sayIt(page, mic);
+  const said = page.getByTestId('spoken-result');
+  await expect(said).toHaveAttribute('data-state', 'wrong');
+  await expect(said.getByTestId('spoken-result-target')).toHaveAttribute('data-kind', 'word');
+  await expect(said.getByTestId('spoken-result-target-hanzi')).toHaveText('困惑');
+  await expect(said.getByTestId('spoken-result-target-pinyin')).toHaveText('kùnhuò');
+  await expect(said.getByTestId('spoken-result-target-word')).toHaveCount(0);
+  await expect(said.getByTestId('spoken-result-pinyin')).toHaveCount(0);
+  await shot(page, 'production-07-word-wrong');
 });
 
 test('the picked example said as it is: ✓ Matches the example, no instant read, nothing marked', async ({ page, request }) => {
@@ -264,7 +328,9 @@ test('the picked example said as it is: ✓ Matches the example, no instant read
   await expect(said).toHaveAttribute('data-sentence-tone', 'right', { timeout: 15000 });
   await expect(said.getByTestId('spoken-result-chip')).toHaveText('Matches the example');
   await expect(page.getByTestId('production-result')).toHaveAttribute('data-example-match', 'true');
-  await expect(page.getByTestId('production-example-hanzi')).not.toHaveAttribute('data-diff', 'true');
+  // Nothing marked against the example: every character of his take as the sentence has it.
+  await expect(said.getByTestId('spoken-result-target')).toHaveAttribute('data-kind', 'example');
+  await expect(said.locator('[data-mark="wrong"], [data-mark="extra"], [data-mark="missing"], [data-mark="tone"]')).toHaveCount(0);
   await expect(page.getByTestId('instant-feedback')).toHaveCount(0);
   await page.waitForTimeout(1500);
   expect(instant).toHaveLength(0);

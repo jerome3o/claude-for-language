@@ -33,7 +33,16 @@ class AnswerDiffParityTest {
             assertEquals(c["text"]!!.str, AnswerDiff.pinyinText(d), c.toString())
             val words = c["words"]!!.let { e -> if (e is JsonNull) null else e.jsonArray.map { it.str!! } }
             assertEquals(c["spaces"]!!.jsonArray.map { it.jsonPrimitive.boolean }, AnswerDiff.pinyinSpaces(d, words), c.toString())
+            // A run he added split at its words (`answerDiffPinyinPieces`).
+            val pieces = c["pieces"]!!.let { e ->
+                if (e is JsonNull) null else e.jsonArray.map { p -> p.jsonObject.let { AnswerDiff.Piece(it["text"]!!.str!!, it["kind"]!!.str!!, it["space"]!!.jsonPrimitive.boolean) } }
+            }
+            assertEquals(pieces, AnswerDiff.pinyinPieces(d, words), c.toString())
         }
+        // Jerome's take (Dec 2026): never run together again.
+        val kunhuo = cases.map { it.jsonObject }.first { it["said"]!!.str == "对这件事感觉很混乱" && it["words"] !is JsonNull && it["words"]!!.jsonArray.size > 1 }
+        val line = kunhuo["pieces"]!!.jsonArray.joinToString("") { p -> p.jsonObject.let { (if (it["space"]!!.jsonPrimitive.boolean) " " else "") + it["text"]!!.str } }
+        assertEquals("duì zhèjiàn shì gǎnjué hěn hùnluàn", line)
     }
 
     @Test

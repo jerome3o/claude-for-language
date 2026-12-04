@@ -161,6 +161,44 @@ object AnswerDiff {
         return out
     }
 
+    /** One piece of the pinyin line (`AnswerDiffPinyinPiece`): a group, or part of one, with a space before it or not. */
+    data class Piece(val text: String, val kind: String, val space: Boolean)
+
+    /**
+     * `answerDiffPinyinPieces`: [pinyinLine]'s groups with [pinyinSpaces]' spaces, and a group holding several WORDS split
+     * where each starts (Jerome, Dec 2026: a run he added came out "duì zhèjiànshìgǎnjuéhěnhùnluàn") — only when [words]
+     * cover what he said and the group's pinyin cuts into one syllable per character ([ToneChange.pinyinSyllables]).
+     */
+    fun pinyinPieces(d: Diff, words: List<String>?): List<Piece>? {
+        val groups = pinyinLine(d) ?: return null
+        val spaces = pinyinSpaces(d, words)
+        val parts = pinyinParts(d)
+        val starts = HashSet<Int>()
+        if (words != null && words.joinToString("") == pinyinText(d)) {
+            var at = 0
+            for (w in words) { starts.add(at); at += cpLen(w) }
+        }
+        val out = ArrayList<Piece>()
+        var at = 0
+        for ((i, g) in groups.withIndex()) {
+            val chars = parts[i].text.codePoints().toArray().map { String(Character.toChars(it)) }
+            val syllables = if (starts.isNotEmpty() && chars.size > 1 && chars.all { HAN_CHAR.containsMatchIn(it) }) ToneChange.pinyinSyllables(g.text) else null
+            if (syllables == null || syllables.size != chars.size || syllables.joinToString("") != g.text) {
+                out.add(Piece(g.text, g.kind, spaces[i]))
+            } else {
+                var text = syllables[0]
+                var space = spaces[i]
+                for (k in 1 until syllables.size) {
+                    if ((at + k) in starts) { out.add(Piece(text, g.kind, space)); text = syllables[k]; space = true }
+                    else text += syllables[k]
+                }
+                out.add(Piece(text, g.kind, space))
+            }
+            at += chars.size
+        }
+        return out
+    }
+
     const val RIGHT = "Right"
     const val WORDED = "Right — worded differently"
     const val ORDER = "Right words, different order"

@@ -38,7 +38,13 @@
  *   meaning), the very request the read card makes, so a cached read is shared.
  */
 import { isAcceptedVerdict, type AnswerVerdict } from '../cards/answer';
-import { SENTENCE_ATTEMPT_EXTRA_CHARS, readSentenceTask } from '../instant-feedback/instant';
+import { answerDiff, type AnswerDiffKind, type AnswerDiffPart } from '../cards/answer-diff';
+import {
+  SPOKEN_RESULT_ICON, spokenResult, spokenResultLabel, spokenResultState,
+  type SpokenCharMark, type SpokenResultChar, type SpokenResultIcon, type SpokenResultState,
+} from '../cards/spoken-result';
+import { matchesExampleSentence } from '../instant-feedback/exampleMatch';
+import { INSTANT_USED_IN_SENTENCE, SENTENCE_ATTEMPT_EXTRA_CHARS, SENTENCE_TONE_EXAMPLE_CHIP, readSentenceTask } from '../instant-feedback/instant';
 import type { InstantRequestShape } from '../instant-feedback/pills';
 import { noteKind } from '../progress/known';
 import { isContrivedSentence } from './sentenceFocus';
@@ -269,4 +275,211 @@ export function productionSentenceRequest(args: {
     };
   }
   return { surface: 'read_sentence', answer, input: 'spoken', words: [word], task: readSentenceTask(word, args.english) };
+}
+
+// --- "You said" against what he was trying to say (Dec 2026) ---------------------------------------------------------
+//
+// Jerome (Dec 2026, the Lab, an English → 中文 card for 困惑): he picked one of the English examples, said its Chinese
+// (对这件事感觉很混乱), and the answer side showed his transcript in red, a run-together pinyin line of it and "✗ Quite
+// different from the answer" — diffed against the WORD. "Instead of the weird pinyin in the red box in the middle, we
+// could just have the correct answer there. I clicked on an example sentence on the previous screen and was trying to
+// say that, so I want to see it diffed against that." So the typing cards' "You said" row now shows, under what he said
+// (marked against the target), the TARGET — what he was trying to say — in hanzi with its pinyin; and the target is:
+//
+// - **the picked example** (`example`: "Or say a sentence"'s pick, a meaning → hanzi card of a word) unless the take is
+//   simply the word itself (an accepted verdict other than `contains`: he answered with the word, so the word is the
+//   target). His take is diffed against the SENTENCE, the card's word marked in it, and the verdict is about the word in
+//   that sentence (`SpokenTargetUse`), never "Quite different from the answer":
+//   - the word said (an accepted verdict): `matches` the sentence ("✓ Matches the example") or `used` ("✓ Used in a
+//     sentence") — the row's sentence tone (the instant read) still colours it as before;
+//   - otherwise, from the diff's parts at the word's place in the sentence: only tones off → `tone` ("Tone off on 困惑");
+//     other characters there → `replaced` ("Used 混乱 instead of 困惑"); nothing there → `missed` ("Left out 困惑");
+// - **the card's word** otherwise — as before: the take diffed against it with the spoken row's own chip
+//   (`spokenResult`); the target line shows only when it didn't match (close / didn't match): a match, a homophone and
+//   the word inside a sentence of his own need no second copy of the answer.
+//
+// The card's own verdict (accepted or not, the rating) is never changed here: `accepted` is the spoken check's.
+// Lab port core `ProductionSentence.spokenTarget`, parity-tested (parity/fixtures/spoken-target.ts).
+
+/** What the take did with the card's word in the picked example (null = the word is the target). */
+export type SpokenTargetUse = 'matches' | 'used' | 'tone' | 'replaced' | 'missed';
+
+/** One character of the row: its mark, and whether it stands at the card's word's place in the example. */
+export interface SpokenTargetChar extends SpokenResultChar {
+  word: boolean;
+}
+
+/** What the take is held against: the card's word, or the example he picked. */
+export interface SpokenTarget {
+  kind: 'word' | 'example';
+  /** The target's hanzi (trimmed): shown as the answer, the take diffed against it. */
+  hanzi: string;
+  /** Its own pinyin (trimmed; the card's, or the example row's) — null = none (the apps make it on the device). */
+  pinyin: string | null;
+  /** Where the card's word sits in `hanzi` (code points, [start, end)); -1 / -1 = not found. The whole of it for `word`. */
+  wordStart: number;
+  wordEnd: number;
+  /** The picked example's key (null for `word`). */
+  exampleKey: string | null;
+}
+
+export interface SpokenTargetResult {
+  target: SpokenTarget;
+  state: SpokenResultState;
+  /** The spoken check's verdict counts as right (unchanged). */
+  accepted: boolean;
+  chip: string;
+  icon: SpokenResultIcon;
+  coach: boolean;
+  /** What he said, marked against the target (`missing` = the target's characters he left out, in their place). */
+  chars: SpokenTargetChar[];
+  /** The row shows the target line (hanzi + pinyin). */
+  showTarget: boolean;
+  /** The example case's verdict about the word (null for the word target). */
+  use: SpokenTargetUse | null;
+  /** `replaced`: what he said in the word's place. */
+  instead: string;
+}
+
+export const spokenTargetToneChip = (word: string) => `Tone off on ${word}`;
+export const spokenTargetReplacedChip = (said: string, word: string) => `Used ${said} instead of ${word}`;
+export const spokenTargetMissedChip = (word: string) => `Left out ${word}`;
+/** The target line's small label for the card's word ("The example" for a picked example). */
+export const SPOKEN_TARGET_ANSWER_LABEL = 'Answer';
+
+const SPOKEN_DIFF_MARK: Record<AnswerDiffKind, SpokenCharMark> = {
+  ok: 'right', sound: 'differs', tone: 'tone', wrong: 'wrong', extra: 'extra', missing: 'missing', plain: 'plain',
+};
+
+/** Where the first of `words` sits in `text` (code points, [start, end)), or [-1, -1]. */
+function locateWord(text: string, words: readonly string[]): [number, number] {
+  for (const raw of words) {
+    const w = raw.trim();
+    if (!w) continue;
+    const at = text.indexOf(w);
+    if (at >= 0) {
+      const start = [...text.slice(0, at)].length;
+      return [start, start + [...w].length];
+    }
+  }
+  return [-1, -1];
+}
+
+/** Each diff part's place in the expected text (code points, [start, end)); an extra's is empty, where it sits. */
+function partSpans(parts: readonly AnswerDiffPart[]): [number, number][] {
+  let at = 0;
+  return parts.map((p) => {
+    const len = p.kind === 'extra' ? 0 : [...(p.kind === 'plain' ? p.text : p.expected)].length;
+    const span: [number, number] = [at, at + len];
+    at += len;
+    return span;
+  });
+}
+
+/** Which parts stand at [start, end): the parts that overlap it, and extras between two of them. */
+function wordParts(parts: readonly AnswerDiffPart[], start: number, end: number): boolean[] {
+  const spans = partSpans(parts);
+  const inWord = parts.map((p, i) => p.kind !== 'extra' && spans[i][1] > spans[i][0] && spans[i][0] < end && spans[i][1] > start);
+  const first = inWord.indexOf(true);
+  const last = inWord.lastIndexOf(true);
+  return parts.map((p, i) => inWord[i] || (p.kind === 'extra' && first >= 0 && i > first && i < last));
+}
+
+/** The take held against what he was trying to say (see the comment above). */
+export function spokenTargetResult(args: {
+  cardType: string;
+  /** The card's hanzi (the word). */
+  word: string;
+  /** The card's pinyin. */
+  wordPinyin?: string | null;
+  alternatives?: readonly string[];
+  transcript: string;
+  /** The spoken check's verdict against the card (`checkSpokenAnswer`). */
+  verdict: AnswerVerdict;
+  /** "Or say a sentence"'s pick (null = none). */
+  example?: { key: string; hanzi: string; pinyin?: string | null } | null;
+}): SpokenTargetResult {
+  const word = args.word.trim();
+  const ex = args.example;
+  const exampleHanzi = (ex?.hanzi ?? '').trim();
+  const saidTheWord = isAcceptedVerdict(args.verdict) && args.verdict !== 'contains';
+  if (!ex || !exampleHanzi || saidTheWord || !productionSentenceApplies(args.cardType, word)) {
+    const r = spokenResult(args.transcript, word, args.verdict);
+    const len = [...word].length;
+    return {
+      target: { kind: 'word', hanzi: word, pinyin: (args.wordPinyin ?? '').trim() || null, wordStart: len ? 0 : -1, wordEnd: len ? len : -1, exampleKey: null },
+      state: r.state,
+      accepted: r.accepted,
+      chip: r.chip,
+      icon: r.icon,
+      coach: r.coach,
+      chars: r.chars.map((c) => ({ ...c, word: false })),
+      showTarget: r.state === 'close' || r.state === 'wrong',
+      use: null,
+      instead: '',
+    };
+  }
+  const [wordStart, wordEnd] = locateWord(exampleHanzi, [word, ...(args.alternatives ?? [])]);
+  const diff = answerDiff(args.transcript, exampleHanzi);
+  const at = wordStart >= 0 ? wordParts(diff.parts, wordStart, wordEnd) : diff.parts.map(() => false);
+  const state = spokenResultState(args.verdict);
+  const accepted = isAcceptedVerdict(args.verdict);
+  let use: SpokenTargetUse;
+  let instead = '';
+  if (accepted) {
+    use = matchesExampleSentence(args.transcript, [exampleHanzi]) ? 'matches' : 'used';
+  } else {
+    const here = diff.parts.filter((p, i) => at[i] && p.kind !== 'extra');
+    const kinds = new Set(here.map((p) => p.kind));
+    const extraInside = diff.parts.some((p, i) => at[i] && p.kind === 'extra');
+    if (here.length > 0 && !kinds.has('wrong') && !kinds.has('missing') && !extraInside) {
+      use = kinds.has('tone') ? 'tone' : 'used';
+    } else {
+      instead = diff.parts.filter((p, i) => at[i] && p.kind !== 'missing' && p.kind !== 'plain').map((p) => p.text).join('');
+      if (!instead && here.length > 0) {
+        // Nothing said at the word's place: what he said right next to it, in its stead (很___ → 很混乱).
+        const before = diff.parts[at.indexOf(true) - 1];
+        const after = diff.parts[at.lastIndexOf(true) + 1];
+        instead = (before?.kind === 'extra' ? before.text : '') + (after?.kind === 'extra' ? after.text : '');
+      }
+      use = instead ? 'replaced' : 'missed';
+    }
+  }
+  const chip = use === 'matches' ? SENTENCE_TONE_EXAMPLE_CHIP
+    : use === 'used' ? INSTANT_USED_IN_SENTENCE
+      : use === 'tone' ? spokenTargetToneChip(word)
+        : use === 'replaced' ? spokenTargetReplacedChip(instead, word)
+          : spokenTargetMissedChip(word);
+  const chars: SpokenTargetChar[] = diff.empty ? [] : diff.parts.flatMap((p, i) => [...p.text].map((char) => ({
+    char, mark: SPOKEN_DIFF_MARK[p.kind], word: at[i] && p.kind !== 'plain',
+  })));
+  return {
+    target: { kind: 'example', hanzi: exampleHanzi, pinyin: (ex.pinyin ?? '').trim() || null, wordStart, wordEnd, exampleKey: ex.key },
+    state,
+    accepted,
+    chip,
+    icon: accepted ? 'check' : SPOKEN_RESULT_ICON[state],
+    coach: state !== 'match',
+    chars,
+    showTarget: true,
+    use,
+    instead,
+  };
+}
+
+/**
+ * The whole row as one sentence for a screen reader. The word target: the spoken row's own sentence
+ * (`spokenResultLabel`), then the answer when the row shows it; the example: what he said, the verdict about the word,
+ * the marked characters, then the example.
+ */
+export function spokenTargetLabel(r: SpokenTargetResult, pinyin = ''): string {
+  const answer = r.showTarget ? ` ${r.target.kind === 'example' ? PRODUCTION_EXAMPLE_LABEL : SPOKEN_TARGET_ANSWER_LABEL}: ${r.target.hanzi}.` : '';
+  if (r.target.kind === 'word') return `${spokenResultLabel(r, r.target.hanzi, pinyin)}${answer}`;
+  const said = r.chars.filter((c) => c.mark !== 'missing').map((c) => c.char).join('') || '…';
+  const py = pinyin.trim();
+  const marked = (mark: SpokenCharMark) => r.chars.filter((c) => c.mark === mark).map((c) => c.char).join('');
+  const names: readonly (readonly [SpokenCharMark, string])[] = [['wrong', 'Wrong'], ['tone', 'Tone off'], ['extra', 'Extra'], ['missing', 'Missing']];
+  const named = r.accepted ? '' : names.map(([mark, name]) => [name, marked(mark)] as const).filter(([, chars]) => chars)
+    .map(([name, chars]) => ` ${name}: ${chars}.`).join('');
+  return `You said ${said}${py ? ` (${py})` : ''}. ${r.chip}.${named}${answer}`;
 }

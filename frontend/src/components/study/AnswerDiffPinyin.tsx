@@ -4,11 +4,11 @@
  * never a network call — in the same style and size as the answer's pinyin, so wǔzhù sits under wǔrǔ. The syllables of
  * his wrong / tone-off / extra characters carry the same subtle colour as those characters (`answerDiffPinyin` in
  * shared/cards/answer-diff.ts); what he left out has none. Spaces between WORDS, not syllables (card standard:
- * "zhège chéngshì"), from the device segmenter (`answerDiffPinyinSpaces`). When the parts don't line up, the device's
- * plain line (`spokenPinyinLine`). Lab twin: `DiffPinyinLine` in ui/study/AnswerDiffView.kt.
+ * "zhège chéngshì"), from the device segmenter (`answerDiffPinyinPieces`: a run he added is split at its words too).
+ * When the parts don't line up, the device's plain line (`spokenPinyinLine`). Lab twin: `DiffPinyinLine` in ui/study/AnswerDiffView.kt.
  */
 import { useMemo } from 'react';
-import { answerDiffPinyin, answerDiffPinyinSpaces, answerDiffPinyinText, type AnswerDiff } from '@shared/cards/answer-diff';
+import { answerDiffPinyin, answerDiffPinyinPieces, answerDiffPinyinText, type AnswerDiff } from '@shared/cards/answer-diff';
 import { spokenPinyinLine } from '../../utils/autoPinyin';
 import { useSegmentedWords } from '../../services/chineseSegmenter';
 import './AnswerDiff.css';
@@ -24,9 +24,10 @@ export function AnswerDiffPinyin({ diff, said, className = 'adiff-said-py', test
   /** Right in other words: no marks (as on the characters). */
   accepted?: boolean;
 }) {
-  const syllables = useMemo(() => answerDiffPinyin(diff), [diff]);
-  const words = useSegmentedWords(answerDiffPinyinText(diff), !!syllables);
-  const spaces = useMemo(() => answerDiffPinyinSpaces(diff, words?.map((w) => w.text)), [diff, words]);
+  const lined = useMemo(() => !!answerDiffPinyin(diff), [diff]);
+  const words = useSegmentedWords(answerDiffPinyinText(diff), lined);
+  // The groups with spaces between WORDS — a run he added split at its words too (Jerome, Dec 2026).
+  const syllables = useMemo(() => answerDiffPinyinPieces(diff, words?.map((w) => w.text)), [diff, words]);
   const plain = useMemo(() => (syllables || !HAN.test(said) ? '' : spokenPinyinLine(said).trim()), [syllables, said]);
   if (!syllables && !plain) return null;
   return (
@@ -36,7 +37,7 @@ export function AnswerDiffPinyin({ diff, said, className = 'adiff-said-py', test
           const marked = !accepted && (s.kind === 'wrong' || s.kind === 'tone' || s.kind === 'extra');
           return (
             <span key={i}>
-              {spaces[i] && ' '}
+              {s.space && ' '}
               {marked ? <span className={`adiff adiff--${s.kind}`} data-kind={s.kind}>{s.text}</span> : s.text}
             </span>
           );
