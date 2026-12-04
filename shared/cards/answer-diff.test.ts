@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  answerDiffPinyin, answerDiffPinyinSpaces, answerDiffPinyinText,
+  answerDiffPinyin, answerDiffPinyinPieces, answerDiffPinyinSpaces, answerDiffPinyinText,
   answerDiff, answerDiffLabel, answerDiffLine, answerDiffSummary, firstSentence,
   ANSWER_DIFF_FAR, ANSWER_DIFF_ORDER, ANSWER_DIFF_RIGHT, ANSWER_DIFF_WORDED,
 } from './answer-diff';
@@ -125,5 +125,17 @@ describe('the "You said" pinyin line in words', () => {
     const d = answerDiff('我们去了北京', '我们去北京吗');
     expect(answerDiffPinyinText(d)).toBe('我们去了北京');
     expect(answerDiffPinyinSpaces(d, ['我们', '去', '了', '北京'])).toEqual([false, false, true, true, true, false]);
+  });
+
+  it('a run he added is split at its words, never run together (Jerome, Dec 2026)', () => {
+    const d = answerDiff('对这件事感觉很混乱', '困惑');
+    const line = (words: readonly string[] | null) => answerDiffPinyinPieces(d, words)!.map((p) => `${p.space ? ' ' : ''}${p.text}`).join('');
+    // Before: "duì zhèjiànshìgǎnjuéhěnhùnluàn".
+    expect(line(['对', '这件事', '感觉', '很', '混乱'])).toBe('duì zhèjiànshì gǎnjué hěn hùnluàn');
+    // The pieces of one group keep its mark.
+    expect(answerDiffPinyinPieces(d, ['对', '这件事', '感觉', '很', '混乱'])!.filter((p) => p.kind === 'extra').map((p) => p.text)).toEqual(['jiànshì', 'gǎnjué', 'hěn', 'hùnluàn']);
+    // No words: the groups as before.
+    expect(line(null)).toBe('duì zhè jiànshìgǎnjuéhěnhùnluàn');
+    expect(answerDiffPinyinPieces(answerDiff('', '困惑'), null)).toBeNull();
   });
 });

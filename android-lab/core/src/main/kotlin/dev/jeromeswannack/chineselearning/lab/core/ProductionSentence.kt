@@ -197,4 +197,162 @@ object ProductionSentence {
         }
         return Request(surface = "read_sentence", answer = a, input = "spoken", words = listOf(w), task = InstantFeedback.readSentenceTask(word, english))
     }
+
+    // --- "You said" against what he was trying to say (Dec 2026; `spokenTargetResult`) ----------------------------------
+
+    /** The target line's small label for the card's word (`SPOKEN_TARGET_ANSWER_LABEL`; [EXAMPLE_LABEL] for an example). */
+    const val TARGET_ANSWER_LABEL = "Answer"
+
+    fun targetToneChip(word: String) = "Tone off on $word"
+    fun targetReplacedChip(said: String, word: String) = "Used $said instead of $word"
+    fun targetMissedChip(word: String) = "Left out $word"
+
+    /** What the take is held against (`SpokenTarget`): kind word | example; the word's place in [hanzi] in code points. */
+    data class Target(val kind: String, val hanzi: String, val pinyin: String?, val wordStart: Int, val wordEnd: Int, val exampleKey: String?)
+
+    /** One character of the row (`SpokenTargetChar`): its mark, and whether it stands at the word's place in the example. */
+    data class TargetCell(val char: String, val mark: SpokenAnswerResult.Mark, val word: Boolean)
+
+    /** `SpokenTargetResult`: use = matches | used | tone | replaced | missed, null for the word target. */
+    data class TargetResult(
+        val target: Target,
+        val state: SpokenAnswerResult.State,
+        val accepted: Boolean,
+        val chip: String,
+        val icon: String,
+        val coach: Boolean,
+        val chars: List<TargetCell>,
+        val showTarget: Boolean,
+        val use: String?,
+        val instead: String,
+    ) {
+        /** As the spoken row's own result (for its label and the shared drawing code). */
+        fun asSpoken(): SpokenAnswerResult.Result = SpokenAnswerResult.Result(state, accepted, chip, icon, coach, chars.map { SpokenAnswerResult.Cell(it.char, it.mark) })
+    }
+
+    /** An example as the target reads it (the picked one's key, hanzi and pinyin). */
+    data class TargetExample(val key: String, val hanzi: String, val pinyin: String?)
+
+    private fun cpLen(s: String): Int = s.codePointCount(0, s.length)
+    private fun cps(s: String): List<String> = s.codePoints().toArray().map { String(Character.toChars(it)) }
+
+    private fun locateWord(text: String, words: List<String>): Pair<Int, Int> {
+        for (raw in words) {
+            val w = JsJson.trim(raw)
+            if (w.isEmpty()) continue
+            val at = text.indexOf(w)
+            if (at >= 0) {
+                val start = text.codePointCount(0, at)
+                return start to start + cpLen(w)
+            }
+        }
+        return -1 to -1
+    }
+
+    private fun wordParts(parts: List<AnswerDiff.Part>, start: Int, end: Int): List<Boolean> {
+        var at = 0
+        val spans = parts.map { p ->
+            val len = if (p.kind == "extra") 0 else cpLen(if (p.kind == "plain") p.text else p.expected)
+            val span = at to at + len
+            at += len
+            span
+        }
+        val inWord = parts.mapIndexed { i, p -> p.kind != "extra" && spans[i].second > spans[i].first && spans[i].first < end && spans[i].second > start }
+        val first = inWord.indexOf(true)
+        val last = inWord.lastIndexOf(true)
+        return parts.mapIndexed { i, p -> inWord[i] || (p.kind == "extra" && first >= 0 && i > first && i < last) }
+    }
+
+    private fun diffMark(kind: String): SpokenAnswerResult.Mark = when (kind) {
+        "ok" -> SpokenAnswerResult.Mark.RIGHT
+        "sound" -> SpokenAnswerResult.Mark.DIFFERS
+        "tone" -> SpokenAnswerResult.Mark.TONE
+        "wrong" -> SpokenAnswerResult.Mark.WRONG
+        "extra" -> SpokenAnswerResult.Mark.EXTRA
+        "missing" -> SpokenAnswerResult.Mark.MISSING
+        else -> SpokenAnswerResult.Mark.PLAIN
+    }
+
+    /**
+     * Port of spokenTargetResult(): the take held against what he was trying to say — "Or say a sentence"'s pick
+     * ([example]) unless the take is simply the word, else the card's word. See the TS file comment.
+     */
+    fun spokenTarget(
+        cardType: String,
+        word: String,
+        wordPinyin: String?,
+        alternatives: List<String>,
+        transcript: String,
+        verdict: AnswerKey.Verdict,
+        example: TargetExample?,
+    ): TargetResult {
+        val w = JsJson.trim(word)
+        val exampleHanzi = JsJson.trim(example?.hanzi ?: "")
+        val saidTheWord = AnswerKey.isAccepted(verdict) && verdict != AnswerKey.Verdict.CONTAINS
+        if (example == null || exampleHanzi.isEmpty() || saidTheWord || !applies(cardType, w)) {
+            val r = SpokenAnswerResult.of(transcript, w, verdict)
+            val len = cpLen(w)
+            return TargetResult(
+                Target("word", w, JsJson.trim(wordPinyin ?: "").ifEmpty { null }, if (len > 0) 0 else -1, if (len > 0) len else -1, null),
+                r.state, r.accepted, r.chip, r.icon, r.coach, r.chars.map { TargetCell(it.char, it.mark, false) },
+                showTarget = r.state == SpokenAnswerResult.State.CLOSE || r.state == SpokenAnswerResult.State.WRONG,
+                use = null, instead = "",
+            )
+        }
+        val (wordStart, wordEnd) = locateWord(exampleHanzi, listOf(w) + alternatives)
+        val diff = AnswerDiff.of(transcript, exampleHanzi)
+        val at = if (wordStart >= 0) wordParts(diff.parts, wordStart, wordEnd) else diff.parts.map { false }
+        val state = SpokenAnswerResult.state(verdict)
+        val accepted = AnswerKey.isAccepted(verdict)
+        val use: String
+        var instead = ""
+        if (accepted) {
+            use = if (InstantFeedback.matchesExample(transcript, listOf(exampleHanzi))) "matches" else "used"
+        } else {
+            val here = diff.parts.filterIndexed { i, p -> at[i] && p.kind != "extra" }
+            val kinds = here.map { it.kind }.toSet()
+            val extraInside = diff.parts.withIndex().any { (i, p) -> at[i] && p.kind == "extra" }
+            if (here.isNotEmpty() && "wrong" !in kinds && "missing" !in kinds && !extraInside) {
+                use = if ("tone" in kinds) "tone" else "used"
+            } else {
+                instead = diff.parts.filterIndexed { i, p -> at[i] && p.kind != "missing" && p.kind != "plain" }.joinToString("") { it.text }
+                if (instead.isEmpty() && here.isNotEmpty()) {
+                    // Nothing said at the word's place: what he said right next to it, in its stead.
+                    val before = diff.parts.getOrNull(at.indexOf(true) - 1)
+                    val after = diff.parts.getOrNull(at.lastIndexOf(true) + 1)
+                    instead = (if (before?.kind == "extra") before.text else "") + (if (after?.kind == "extra") after.text else "")
+                }
+                use = if (instead.isNotEmpty()) "replaced" else "missed"
+            }
+        }
+        val chip = when (use) {
+            "matches" -> InstantFeedback.SENTENCE_TONE_EXAMPLE_CHIP
+            "used" -> InstantFeedback.USED_IN_SENTENCE
+            "tone" -> targetToneChip(w)
+            "replaced" -> targetReplacedChip(instead, w)
+            else -> targetMissedChip(w)
+        }
+        val chars = if (diff.empty) emptyList() else diff.parts.flatMapIndexed { i, p ->
+            cps(p.text).map { TargetCell(it, diffMark(p.kind), at[i] && p.kind != "plain") }
+        }
+        return TargetResult(
+            Target("example", exampleHanzi, JsJson.trim(example.pinyin ?: "").ifEmpty { null }, wordStart, wordEnd, example.key),
+            state, accepted, chip, if (accepted) "check" else SpokenAnswerResult.icon(state), state != SpokenAnswerResult.State.MATCH,
+            chars, showTarget = true, use = use, instead = instead,
+        )
+    }
+
+    /** Port of spokenTargetLabel(): the whole row as one sentence for a screen reader. */
+    fun spokenTargetLabel(r: TargetResult, pinyin: String = ""): String {
+        val answer = if (r.showTarget) " ${if (r.target.kind == "example") EXAMPLE_LABEL else TARGET_ANSWER_LABEL}: ${r.target.hanzi}." else ""
+        if (r.target.kind == "word") return SpokenAnswerResult.label(r.asSpoken(), r.target.hanzi, pinyin) + answer
+        val said = r.chars.filter { it.mark != SpokenAnswerResult.Mark.MISSING }.joinToString("") { it.char }.ifEmpty { "…" }
+        val py = JsJson.trim(pinyin)
+        fun marked(m: SpokenAnswerResult.Mark) = r.chars.filter { it.mark == m }.joinToString("") { it.char }
+        val named = if (r.accepted) "" else listOf(
+            SpokenAnswerResult.Mark.WRONG to "Wrong", SpokenAnswerResult.Mark.TONE to "Tone off",
+            SpokenAnswerResult.Mark.EXTRA to "Extra", SpokenAnswerResult.Mark.MISSING to "Missing",
+        ).mapNotNull { (m, name) -> marked(m).takeIf { it.isNotEmpty() }?.let { " $name: $it." } }.joinToString("")
+        return "You said $said${if (py.isNotEmpty()) " ($py)" else ""}. ${r.chip}.$named$answer"
+    }
 }

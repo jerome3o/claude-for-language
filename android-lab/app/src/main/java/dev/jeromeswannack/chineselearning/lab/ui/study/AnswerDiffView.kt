@@ -66,17 +66,17 @@ fun DiffPinyinLine(
     textAlign: androidx.compose.ui.text.style.TextAlign? = null,
 ) {
     val colors = Lab.colors
-    val syllables = remember(diff) { AnswerDiff.pinyinLine(diff) }
-    // Spaces between WORDS of what he said, not syllables (card standard: "zhège chéngshì"; core AnswerDiff.pinyinSpaces).
+    // Spaces between WORDS of what he said, not syllables (card standard: "zhège chéngshì") — a run he added split at its
+    // words too (Jerome, Dec 2026: "duì zhèjiànshìgǎnjuéhěnhùnluàn"; core AnswerDiff.pinyinPieces).
     val words = DeviceWords.of(AnswerDiff.pinyinText(diff))?.map { it.text }
-    val spaces = remember(diff, words) { AnswerDiff.pinyinSpaces(diff, words) }
+    val syllables = remember(diff, words) { AnswerDiff.pinyinPieces(diff, words) }
     val plain = remember(syllables, said) { if (syllables != null || !HAN.containsMatchIn(said)) "" else tidyYouSaidPinyin(spokenPinyinLine(said)) }
     if (syllables == null && plain.isBlank()) return
-    val text = remember(syllables, spaces, plain, accepted, colors) {
+    val text = remember(syllables, plain, accepted, colors) {
         buildAnnotatedString {
             if (syllables == null) { append(plain); return@buildAnnotatedString }
-            syllables.forEachIndexed { i, s ->
-                if (spaces.getOrElse(i) { i > 0 }) append(" ")
+            syllables.forEach { s ->
+                if (s.space) append(" ")
                 val color = if (accepted) null else when (s.kind) {
                     "wrong" -> colors.markWrong
                     "tone" -> colors.markTone
@@ -94,7 +94,12 @@ fun DiffPinyinLine(
  * One marked cell: [kind] = the answer diff's (ok · sound · tone · wrong · extra · missing · plain) or the "You said"
  * row's "differs" (written differently — sounded right) / "muted" (the words around a contained answer).
  */
-data class DiffCell(val text: String, val kind: String)
+data class DiffCell(
+    val text: String,
+    val kind: String,
+    /** Drawn bold (weight only): the card's word's place in a picked example ("You said" against it, core ProductionSentence.spokenTarget). */
+    val bold: Boolean = false,
+)
 
 /** The answer diff's parts as cells. */
 fun AnswerDiff.Diff.cells(): List<DiffCell> = parts.map { DiffCell(it.text, it.kind) }
@@ -158,7 +163,7 @@ fun DiffMarkedText(
                     "muted" -> colors.muted
                     else -> colors.ink
                 }
-                withStyle(SpanStyle(color = color)) { append(c.text) }
+                withStyle(SpanStyle(color = color, fontWeight = if (c.bold) FontWeight.Bold else null)) { append(c.text) }
             }
         }
     }

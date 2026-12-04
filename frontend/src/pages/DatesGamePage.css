@@ -1,0 +1,577 @@
+/* 📅 Dates by ear (pages/DatesGamePage.tsx, components/dates/DatePicker.tsx). Mobile first (Pixel Fold folded,
+   412px); from 640px the page stays a centred column. Result colours are the shared result tokens. */
+
+.dates-page {
+  width: 100%;
+  box-sizing: border-box;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0.75rem 1rem 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.dates-page--center {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.dates-top {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.dates-close {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.dates-title {
+  font-size: 1.35rem;
+  margin: 0;
+}
+
+.dates-title-zh {
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--color-text-light);
+  margin-left: 0.25rem;
+}
+
+.dates-blurb {
+  color: var(--color-text-light);
+  font-size: 1rem;
+  line-height: 1.5;
+  margin: 0 0 1rem;
+}
+
+.dates-h2 {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-light);
+  margin: 0.75rem 0 0.4rem;
+}
+
+.dates-chips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.dates-chip {
+  min-height: 48px;
+  border-radius: 999px;
+  border: 1px solid var(--btn-outline);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dates-chip.is-on,
+.dates-level.is-on {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
+  box-shadow: 0 0 0 1px var(--color-primary) inset;
+}
+
+.dates-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dates-level {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: left;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--btn-outline);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  min-height: 64px;
+}
+
+.dates-level-n {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+}
+
+.dates-level.is-on .dates-level-n {
+  background: var(--color-primary);
+  color: #fff;
+  border-color: var(--color-primary);
+}
+
+.dates-level-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.dates-level-title {
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.dates-level-sample {
+  font-size: 1.05rem;
+}
+
+.dates-level-desc {
+  font-size: 0.85rem;
+  color: var(--color-text-light);
+}
+
+.dates-best {
+  margin: 1rem 0 0;
+  font-size: 0.95rem;
+}
+
+.dates-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.95rem;
+  color: var(--color-text-light);
+}
+
+.dates-note--warn {
+  color: var(--result-wrong-ink);
+}
+
+.dates-page > .page-footer {
+  margin-top: auto;
+}
+
+/* ---- 3-2-1 ---- */
+
+.dates-count {
+  font-size: 7rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--color-primary);
+  animation: dates-pop 0.7s ease-out both;
+}
+
+.dates-loading {
+  font-size: 1.1rem;
+}
+
+@keyframes dates-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  40% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* ---- the round ---- */
+
+.dates-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.dates-bar .btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.dates-clock {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.dates-clock-time {
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.dates-clock-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.dates-clock-fill {
+  display: block;
+  height: 100%;
+  background: var(--result-pending);
+  transition: width 0.2s linear;
+}
+
+.dates-clock.is-low .dates-clock-time {
+  color: var(--result-wrong-ink);
+}
+
+.dates-clock.is-low .dates-clock-fill {
+  background: var(--result-wrong);
+}
+
+.dates-tally {
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--result-right-ink);
+  min-width: 3.5rem;
+  text-align: right;
+}
+
+.dates-tally-total {
+  color: var(--color-text-light);
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+
+.dates-listen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.dates-play {
+  flex: 1;
+  min-height: 52px;
+  border-radius: var(--radius-lg);
+  border: none;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dates-play.is-playing {
+  animation: dates-pulse 1s ease-in-out infinite;
+}
+
+@keyframes dates-pulse {
+  50% { filter: brightness(1.12); }
+}
+
+.dates-slow {
+  min-height: 52px;
+  padding: 0 0.9rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--btn-outline);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dates-today {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--result-pending) 8%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--result-pending) 30%, transparent);
+}
+
+.dates-result {
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 0.6rem;
+}
+
+.dates-result-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--rs-ink);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.dates-result-icon {
+  font-size: 1.2rem;
+}
+
+.dates-result-hanzi {
+  font-size: 1.3rem;
+  margin-top: 0.15rem;
+}
+
+.dates-result-pinyin {
+  color: var(--color-text-light);
+  font-size: 1rem;
+}
+
+.dates-waiting {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  color: var(--color-text-light);
+  text-align: center;
+}
+
+.dates-actions {
+  margin-top: auto;
+}
+
+/* ---- the picker ---- */
+
+.date-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.dp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.dp-label {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-light);
+  display: flex;
+  gap: 0.35rem;
+  align-items: baseline;
+}
+
+.dp-label [lang='zh'] {
+  text-transform: none;
+}
+
+.dp-value {
+  margin-left: auto;
+  color: var(--color-text);
+  font-size: 0.95rem;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.dp-grid {
+  display: grid;
+  gap: 4px;
+}
+
+.dp-grid--months {
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.dp-grid--days,
+.dp-grid--weekdays,
+.dp-grid--decades {
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.dp-grid--digits {
+  grid-template-columns: repeat(10, 1fr);
+}
+
+.dp-cell {
+  min-height: 44px;
+  padding: 0.15rem 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dp-grid--decades .dp-cell {
+  font-size: 0.85rem;
+  letter-spacing: -0.02em;
+}
+
+.dp-cell-sub {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--color-text-light);
+}
+
+.dp-cell:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dp-cell.is-selected {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+
+.dp-cell.is-selected .dp-cell-sub {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.date-picker.is-locked .dp-cell:disabled {
+  opacity: 0.55;
+}
+
+.date-picker.is-locked .dp-cell.is-right {
+  opacity: 1;
+  background: color-mix(in srgb, var(--result-right) 14%, var(--color-surface));
+  border-color: var(--result-right);
+  color: var(--result-right-ink);
+}
+
+.date-picker.is-locked .dp-cell.is-right.is-selected {
+  background: var(--result-right);
+  color: #fff;
+}
+
+.date-picker.is-locked .dp-cell.is-wrong {
+  opacity: 1;
+  background: var(--result-wrong);
+  border-color: var(--result-wrong);
+  color: #fff;
+}
+
+.date-picker.is-locked .dp-cell.is-wrong::after {
+  content: '✗';
+  font-size: 0.7rem;
+}
+
+/* ---- the end ---- */
+
+.dates-end {
+  text-align: center;
+  padding: 1.5rem 0 0.5rem;
+}
+
+.dates-end-kicker {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--color-text-light);
+}
+
+.dates-end-score {
+  margin: 0.25rem 0;
+  font-size: 3rem;
+  line-height: 1.1;
+  color: var(--color-text-light);
+}
+
+.dates-end-score strong {
+  font-size: 4.5rem;
+  color: var(--result-right-ink);
+}
+
+.dates-end-acc {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.dates-end-best {
+  margin: 0.6rem 0 0;
+  font-size: 1rem;
+}
+
+.dates-end-best.is-new {
+  display: inline-block;
+  padding: 0.3rem 0.9rem;
+  border-radius: 999px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--color-secondary) 35%, var(--color-surface));
+  animation: dates-pop 0.8s ease-out both;
+}
+
+.dates-misses {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dates-miss {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.5rem 0.65rem;
+}
+
+.dates-play-sm {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--btn-outline);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.dates-miss-hanzi {
+  font-size: 1.15rem;
+}
+
+.dates-miss-pinyin {
+  font-size: 0.95rem;
+  color: var(--color-text-light);
+}
+
+.dates-miss-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  font-size: 0.9rem;
+  margin-top: 0.15rem;
+}
+
+.dates-miss-right {
+  color: var(--result-right-ink);
+  font-weight: 600;
+}
+
+.dates-miss-you {
+  color: var(--result-wrong-ink);
+}
+
+.dates-end-actions {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dates-count,
+  .dates-end-best.is-new,
+  .dates-play.is-playing {
+    animation: none;
+  }
+}

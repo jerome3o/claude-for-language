@@ -306,8 +306,17 @@ test('Jerome\'s 狼 said 朗 (tones off): the answer once with its pinyin and me
   await expect(said.getByTestId('spoken-result-chip')).toHaveText('Tone off on 狼');
   await expect(said.getByTestId('spoken-result-chip')).toHaveAttribute('data-icon', 'approx');
   await expect(said.locator('[data-mark="tone"]')).toHaveText('朗');
-  await expect(said.getByTestId('spoken-result-label')).toHaveText('You said 朗 (lǎng). Close. Tone off on 狼. Tone off: 朗.');
-  // Said once, the answer once, the card's pinyin straight under the answer: no diff, no ↓, no pill.
+  await expect(said.getByTestId('spoken-result-label')).toHaveText('You said 朗 (lǎng). Close. Tone off on 狼. Tone off: 朗. Answer: 狼.');
+  // The row's second line is the answer he was trying to say (Jerome, Dec 2026: "we could just have the correct answer
+  // there"), never his own pinyin — that waits behind a tap on what he said.
+  await expect(said.getByTestId('spoken-result-target')).toHaveAttribute('data-kind', 'word');
+  await expect(said.getByTestId('spoken-result-target-hanzi')).toHaveText('狼');
+  await expect(said.getByTestId('spoken-result-target-pinyin')).toHaveText('láng');
+  await expect(said.getByTestId('spoken-result-pinyin')).toHaveCount(0);
+  await said.getByTestId('spoken-result-hanzi').click();
+  await expect(said.getByTestId('spoken-result-pinyin')).toHaveText('lǎng');
+  await said.getByTestId('spoken-result-hanzi').click();
+  // Said once, the card's pinyin straight under the answer: no diff, no ↓, no pill.
   await expect(back.locator('.answer-diff, .answer-diff-arrow, .you-said')).toHaveCount(0);
   await expect(back.getByText('朗', { exact: true })).toHaveCount(1);
   const [a, py, meaning, row] = [
@@ -320,7 +329,7 @@ test('Jerome\'s 狼 said 朗 (tones off): the answer once with its pinyin and me
   expect(py!.y - (a!.y + a!.height)).toBeLessThan(16);
   expect(meaning!.y).toBeGreaterThan(py!.y);
   expect(row!.y).toBeGreaterThan(meaning!.y);
-  expect(row!.height).toBeLessThan(80); // one compact row (the old box alone was ≥ 88px)
+  expect(row!.height).toBeLessThan(110); // one compact row + the answer's line (the old box alone was ≥ 88px)
   await expect(said.getByTestId('you-said-play')).toHaveCount(0); // no ▶ on the row: the take is in ⋯
   await expect(said.getByTestId('you-said-coach')).toBeVisible(); // ✎ Open in Coach
 });

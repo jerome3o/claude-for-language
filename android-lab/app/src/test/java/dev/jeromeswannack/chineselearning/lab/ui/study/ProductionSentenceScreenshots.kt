@@ -1,6 +1,10 @@
 package dev.jeromeswannack.chineselearning.lab.ui.study
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
 import dev.jeromeswannack.chineselearning.lab.core.InstantFeedback
@@ -126,8 +130,54 @@ class ProductionSentenceScreenshots : LabScreenshotTest() {
         assertEquals(1, count("$SPOKEN_RESULT_TAG-sentence"))
         assertEquals(1, count("$YOU_SAID_TONE_TAG-close"))
         assertEquals(1, count(YOU_SAID_WORD_TAG))
-        assertEquals(1, count(ProductionSentenceTags.EXAMPLE_DIFF))
+        // The example is the row's target now (his take diffed against it), never a second copy under the row.
+        assertEquals(1, count("$SPOKEN_RESULT_TARGET_TAG-example"))
+        assertEquals(0, count(ProductionSentenceTags.EXAMPLE_DIFF))
         assertEquals(1, count("${InstantFeedbackTags.CHIP}-mostly_clear"))
+    }
+
+    // Jerome's 困惑 (Dec 2026), with a made-up example: "This maths problem confuses me."
+    private val kunhuo = Samples.note.copy(
+        id = "n-kh", hanzi = "困惑", pinyin = "kùnhuò", english = "confused; puzzled",
+        funFacts = "**困** (kùn) trapped + **惑** (huò) doubt — stuck, not understanding.",
+        sentenceClue = "这道数学题让我很困惑。", sentenceCluePinyin = "Zhè dào shùxuétí ràng wǒ hěn kùnhuò.", sentenceClueTranslation = "This maths problem confuses me.",
+    )
+
+    @Test fun exampleWordMissed() = card(
+        "study-production-13-example-missed",
+        ui(kunhuo, emptyList(), CardStartState(exampleKey = "n-kh-card"), said("这道数学题让我很混乱。")),
+    )
+    @Test fun exampleWordMissedDark() = card(
+        "study-production-14-example-missed-dark",
+        ui(kunhuo, emptyList(), CardStartState(exampleKey = "n-kh-card"), said("这道数学题让我很混乱。")),
+        dark = true,
+    )
+    @Test fun wordSaidWrong() = card(
+        "study-production-15-word-wrong",
+        ui(kunhuo, emptyList(), CardStartState(), said("这道数学题让我很混乱。")),
+    )
+
+    @Test fun kunhuoIsDiffedAgainstTheExample() {
+        compose.setContent { LabTheme { StudyScreen(ui(kunhuo, emptyList(), CardStartState(exampleKey = "n-kh-card"), said("这道数学题让我很混乱。")), playingKey = null, actions = actions, autoplay = false) } }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(1, count("$SPOKEN_RESULT_TAG-wrong"))
+        assertEquals(1, count("$SPOKEN_RESULT_TARGET_TAG-example"))
+        assertEquals(1, count(SPOKEN_RESULT_TARGET_PLAY_TAG))
+        compose.onNodeWithText("Used 混乱 instead of 困惑", useUnmergedTree = true).assertExists()
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Quite different from the answer"), useUnmergedTree = true).assertCountEquals(0)
+        // His own pinyin waits behind a tap on what he said.
+        assertEquals(0, count(SPOKEN_RESULT_PINYIN_TAG))
+        compose.onNodeWithTag(SPOKEN_RESULT_HANZI_TAG, useUnmergedTree = true).performClick()
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(1, count(SPOKEN_RESULT_PINYIN_TAG))
+    }
+
+    @Test fun noExampleTheAnswerIsTheTarget() {
+        compose.setContent { LabTheme { StudyScreen(ui(kunhuo, emptyList(), CardStartState(), said("这道数学题让我很混乱。")), playingKey = null, actions = actions, autoplay = false) } }
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(1, count("$SPOKEN_RESULT_TARGET_TAG-word"))
+        assertEquals(0, count(SPOKEN_RESULT_PINYIN_TAG))
+        assertEquals(1, count(SPOKEN_RESULT_TARGET_PINYIN_TAG))
     }
 
     @Test fun sayingTheExampleIsGreenWithNoRead() {
@@ -164,7 +214,9 @@ class ProductionSentenceScreenshots : LabScreenshotTest() {
         compose.mainClock.advanceTimeBy(2_000)
         assertEquals(1, count("$SPOKEN_RESULT_TAG-sentence"))
         assertEquals(1, count("${ProductionSentenceTags.RESULT}-translate"))
-        assertEquals(1, count(ProductionSentenceTags.EXAMPLE))
+        // The example is the row's target (his take diffed against it), not a second copy under the row.
+        assertEquals(1, count("$SPOKEN_RESULT_TARGET_TAG-example"))
+        assertEquals(0, count(ProductionSentenceTags.EXAMPLE))
     }
 
     @Test fun noWordIsJudgedAsBefore() {

@@ -132,18 +132,23 @@ fun ProductionSentenceResult(
     exampleMatch: Boolean = false,
     /** Screenshots: the example's 🎤 row in a fixed state. */
     practisePreview: dev.jeromeswannack.chineselearning.lab.ui.coach.PractiseUi? = null,
+    /**
+     * The "You said" row above already shows the example (its target line, ▶ and his take diffed against it —
+     * SpokenResultRow `target`): only 🎤 Say it stays here, never a second copy of the sentence. The web's `exampleInRow`.
+     */
+    exampleInRow: Boolean = false,
 ) {
     val request = remember(word, english, sentence, example) { ProductionSentence.request(word, english, sentence, example) }
     // His take differs from the picked example: the example's characters he didn't say are marked (core LessonAnswers.diffHanzi).
     val exampleDiff = remember(sentence, example, exampleMatch) {
-        if (example != null && !exampleMatch) dev.jeromeswannack.chineselearning.lab.core.LessonAnswers.diffHanzi(sentence, example.hanzi) else null
+        if (example != null && !exampleMatch && !exampleInRow) dev.jeromeswannack.chineselearning.lab.core.LessonAnswers.diffHanzi(sentence, example.hanzi) else null
     }
     val task = remember(word, english, example) { ProductionSentence.fixTask(word, english, example) }
     Column(
         Modifier.fillMaxWidth().testTag("${ProductionSentenceTags.RESULT}-${request.surface}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        example?.let { ex ->
+        example?.takeIf { !exampleInRow }?.let { ex ->
             Row(
                 Modifier.padding(top = 6.dp).testTag(ProductionSentenceTags.EXAMPLE),
                 verticalAlignment = Alignment.CenterVertically,

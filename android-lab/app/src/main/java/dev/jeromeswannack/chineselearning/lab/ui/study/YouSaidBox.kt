@@ -73,6 +73,9 @@ import dev.jeromeswannack.chineselearning.lab.core.AnswerKey
 import dev.jeromeswannack.chineselearning.lab.core.SpokenAnswerResult
 import dev.jeromeswannack.chineselearning.lab.core.AnswerDiff
 import dev.jeromeswannack.chineselearning.lab.core.AnswerWhy
+import dev.jeromeswannack.chineselearning.lab.core.LessonAnswerCheck
+import dev.jeromeswannack.chineselearning.lab.core.ProductionSentence
+import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 
@@ -545,6 +548,86 @@ internal fun SpokenMarkedCells(chars: List<SpokenAnswerResult.Cell>, fontSize: a
     // The row merges its parts under ONE sentence that names every mark (core SpokenAnswerResult.label).
     DiffMarkedText(chars.map { DiffCell(it.char, spokenCellKind(it.mark)) }, fontSize, tag = tag, label = "")
 
+/** The study card's own facts for the row's target (`SpokenResultRow` `target`; the web's `SpokenTargetProps`). */
+data class SpokenTargetArgs(
+    val cardType: String,
+    /** The card's pinyin (the word target's line). */
+    val pinyin: String?,
+    val alternatives: List<String> = emptyList(),
+    /** "Or say a sentence"'s pick (a spoken answer only; null = none). */
+    val example: ProductionSentence.TargetExample? = null,
+    /** ▶ beside a picked example. */
+    val onPlayExample: (() -> Unit)? = null,
+    /** A tap on what he said showed (true) / hid his own pinyin — analytics `study.you_said_pinyin`; the target's kind. */
+    val onHisPinyin: ((open: Boolean, target: String) -> Unit)? = null,
+)
+
+const val SPOKEN_RESULT_TARGET_TAG = "spoken-result-target"
+const val SPOKEN_RESULT_TARGET_HANZI_TAG = "spoken-result-target-hanzi"
+const val SPOKEN_RESULT_TARGET_PINYIN_TAG = "spoken-result-target-pinyin"
+const val SPOKEN_RESULT_TARGET_PLAY_TAG = "spoken-result-target-play"
+
+/**
+ * The target line of the study card's "You said" row (web `.spoken-result-target`): "Answer 狼 láng" on one line, or
+ * "The example 这道数学题让我很**困惑**。 ▶" with the sentence's pinyin in words under it.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SpokenTargetLine(tr: ProductionSentence.TargetResult, onPlayExample: (() -> Unit)?) {
+    val t = tr.target
+    val example = t.kind == "example"
+    val words = if (example) DeviceWords.of(t.hanzi) else null
+    val pinyin = remember(t, words) {
+        if (!example) t.pinyin ?: devicePinyinLine(t.hanzi)
+        else words?.let { w -> runCatching { LessonAnswerCheck.wordsPinyinLine(w.map { it.text to it.pinyin }) }.getOrDefault("") }.orEmpty()
+            .ifEmpty { t.pinyin ?: devicePinyinLine(t.hanzi) }
+    }
+    val hanzi = remember(t) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            val chars = t.hanzi.codePoints().toArray().map { String(Character.toChars(it)) }
+            chars.forEachIndexed { i, c ->
+                if (example && t.wordStart >= 0 && i >= t.wordStart && i < t.wordEnd) {
+                    withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.ExtraBold)) { append(c) }
+                } else append(c)
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().testTag("$SPOKEN_RESULT_TARGET_TAG-${t.kind}"), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            Text(
+                if (example) ProductionSentence.EXAMPLE_LABEL else ProductionSentence.TARGET_ANSWER_LABEL,
+                fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = Lab.colors.muted,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
+            Text(hanzi, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, modifier = Modifier.align(Alignment.CenterVertically).testTag(SPOKEN_RESULT_TARGET_HANZI_TAG))
+            if (example && onPlayExample != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterVertically)
+                        .size(RESULT_ACTION_TARGET)
+                        .clip(CircleShape)
+                        .clickable(onClickLabel = "Play the example", onClick = onPlayExample)
+                        .testTag(SPOKEN_RESULT_TARGET_PLAY_TAG),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(30.dp).border(1.dp, Lab.colors.muted.copy(alpha = 0.35f), CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Play the example", tint = Lab.colors.ink, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (!example && pinyin.isNotBlank()) {
+                Text(pinyin, fontSize = 14.sp, lineHeight = 18.sp, color = Lab.colors.muted, modifier = Modifier.align(Alignment.CenterVertically).testTag(SPOKEN_RESULT_TARGET_PINYIN_TAG))
+            }
+        }
+        if (example && pinyin.isNotBlank()) {
+            Text(pinyin, fontSize = 14.sp, lineHeight = 18.sp, color = Lab.colors.muted, textAlign = TextAlign.Center, modifier = Modifier.testTag(SPOKEN_RESULT_TARGET_PINYIN_TAG))
+        }
+    }
+}
+
 /** Test tags inside the spoken result row (the row itself is one node for a screen reader). */
 const val SPOKEN_RESULT_HANZI_TAG = "spoken-result-hanzi"
 const val SPOKEN_RESULT_CHIP_TAG = "spoken-result-chip"
@@ -585,24 +668,42 @@ fun SpokenResultRow(
     /** A [sentence]'s own verdict (core InstantFeedback.sentenceTone): the row takes its colour, the word a green pill. */
     sentenceTone: String? = null,
     sentenceExample: Boolean = false,
+    /**
+     * The study card's spoken answer (meaning → 汉字 / audio → 汉字; Jerome, Dec 2026, 困惑: "we could just have the
+     * correct answer there … I want to see it diffed against that"): the row holds the take against what he was trying
+     * to say — the example he picked under "Or say a sentence", else the card's word (core ProductionSentence.spokenTarget,
+     * parity-tested) — and its second line is that TARGET (hanzi + pinyin in words, the word picked out in an example),
+     * never his transcript's pinyin: that waits behind a tap on what he said. The web's `YouSaidRow target`.
+     */
+    target: SpokenTargetArgs? = null,
 ) {
-    val base = SpokenAnswerResult.of(transcript, correct, verdict)
+    val tr = remember(target, transcript, correct, verdict) {
+        target?.let { ProductionSentence.spokenTarget(it.cardType, correct, it.pinyin, it.alternatives, transcript, verdict, it.example) }
+    }
+    val onExample = tr?.target?.kind == "example"
+    var hisPinyin by remember(transcript) { mutableStateOf(false) }
+    val base = tr?.asSpoken() ?: SpokenAnswerResult.of(transcript, correct, verdict)
     val asSentence = sentence && base.state == SpokenAnswerResult.State.CONTAINS
     val toned = if (asSentence) sentenceTone else null
     val r = if (!asSentence) base else base.copy(
-        chip = dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.USED_IN_SENTENCE, icon = "check", coach = false,
-        // The word stands out green (the rest muted) until the sentence itself is ✓.
-        chars = if (toned != null && toned != "right") base.chars
+        chip = if (onExample) base.chip else dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.USED_IN_SENTENCE, icon = "check", coach = false,
+        // The word stands out green (the rest muted) until the sentence itself is ✓; against a picked example the marks
+        // stay (they say how it differs from the example).
+        chars = if (onExample || (toned != null && toned != "right")) base.chars
         else base.chars.map { c -> if (c.mark == SpokenAnswerResult.Mark.PLAIN && c.char.isNotEmpty() && Character.isLetterOrDigit(c.char.codePointAt(0))) c.copy(mark = SpokenAnswerResult.Mark.RIGHT) else c },
     )
     // His words' pinyin joined by word (card standard), the phone's one sentence line (devicePinyinLine).
     val fullPinyin = tidyYouSaidPinyin(spokenPinyinLine(transcript))
     // Close / didn't match: the row is the slim diff — its pinyin marks his wrong syllables like the characters.
-    val diff = remember(r.state, transcript, correct) {
-        if (r.state == SpokenAnswerResult.State.CLOSE || r.state == SpokenAnswerResult.State.WRONG) AnswerDiff.of(transcript, correct).takeIf { !it.empty } else null
+    val diff = remember(tr, r.state, transcript, correct) {
+        if (tr == null && (r.state == SpokenAnswerResult.State.CLOSE || r.state == SpokenAnswerResult.State.WRONG)) AnswerDiff.of(transcript, correct).takeIf { !it.empty } else null
     }
     val showHanzi = compact == null || compact.transcript
-    val pinyin = if (showHanzi && (compact == null || compact.pinyin)) fullPinyin else ""
+    // With a target line, his own pinyin only after a tap on what he said.
+    val pinyin = if (showHanzi && (compact == null || compact.pinyin) && (tr?.showTarget != true || hisPinyin)) fullPinyin else ""
+    val toggleHisPinyin: (() -> Unit)? = if (tr != null && tr.showTarget && fullPinyin.isNotEmpty()) {
+        { target?.onHisPinyin?.invoke(!hisPinyin, tr.target.kind); hisPinyin = !hisPinyin }
+    } else null
     val state = if (asSentence) "sentence" else SpokenAnswerResult.stateName(r.state)
     val tone = if (toned != null) sentenceToneColour(toned) else if (asSentence) YouSaidTone.MATCH else when (r.state) {
         SpokenAnswerResult.State.MATCH, SpokenAnswerResult.State.SOUND -> YouSaidTone.MATCH
@@ -613,7 +714,12 @@ fun SpokenResultRow(
     val coach = onCoach?.takeIf { r.coach }
     val sides = onPlay != null || coach != null
     val chipWords = if (toned != null) "${dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceWordPill(correct)} — ${dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceToneChip(toned, sentenceExample)}" else r.chip
-    val label = if (asSentence) "You said ${transcript.trim()}${if (fullPinyin.isNotEmpty()) " ($fullPinyin)" else ""}. $chipWords." else SpokenAnswerResult.label(r, correct, fullPinyin)
+    val targetLabel = if (tr != null && tr.showTarget) " ${if (onExample) ProductionSentence.EXAMPLE_LABEL else ProductionSentence.TARGET_ANSWER_LABEL}: ${tr.target.hanzi}." else ""
+    val label = when {
+        asSentence -> "You said ${transcript.trim()}${if (fullPinyin.isNotEmpty()) " ($fullPinyin)" else ""}. $chipWords.$targetLabel"
+        tr != null -> ProductionSentence.spokenTargetLabel(tr, fullPinyin)
+        else -> SpokenAnswerResult.label(r, correct, fullPinyin)
+    }
     Row(
         modifier
             .fillMaxWidth()
@@ -639,11 +745,23 @@ fun SpokenResultRow(
         ) {
             // Each part is its own item, so a long sentence wraps instead of squeezing its pinyin.
             Text("You said", fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = Lab.colors.muted, modifier = Modifier.align(Alignment.CenterVertically).padding(start = if (compact != null) 6.dp else 0.dp))
-            if (showHanzi) Box(Modifier.align(Alignment.CenterVertically)) { SpokenMarkedText(r, if (compact != null) 17.sp else 22.sp) }
+            if (showHanzi) Box(
+                Modifier
+                    .align(Alignment.CenterVertically)
+                    .then(if (toggleHisPinyin != null) Modifier.clickable(onClickLabel = if (hisPinyin) "Hide your pinyin" else "Show your pinyin", onClick = toggleHisPinyin) else Modifier),
+            ) {
+                if (tr != null) {
+                    // The card's word's place in a picked example: bold (weight only; the marks stay colour).
+                    val cells = r.chars.mapIndexed { i, c -> DiffCell(c.char, spokenCellKind(c.mark), bold = tr.chars.getOrNull(i)?.word == true) }
+                    DiffMarkedText(cells, if (compact != null) 17.sp else 22.sp, tag = SPOKEN_RESULT_HANZI_TAG, label = "")
+                } else SpokenMarkedText(r, if (compact != null) 17.sp else 22.sp)
+            }
             if (pinyin.isNotBlank()) {
                 if (diff != null) DiffPinyinLine(diff, transcript, Modifier.align(Alignment.CenterVertically), fontSize = if (compact != null) 13.sp else 14.sp, tag = SPOKEN_RESULT_PINYIN_TAG)
                 else Text(pinyin, fontSize = if (compact != null) 13.sp else 14.sp, lineHeight = 18.sp, color = Lab.colors.muted, modifier = Modifier.align(Alignment.CenterVertically).testTag(SPOKEN_RESULT_PINYIN_TAG))
             }
+            // What he was trying to say: the answer, or the example he picked (its word picked out), its pinyin in words.
+            if (tr != null && tr.showTarget) SpokenTargetLine(tr, target?.onPlayExample)
             if (toned != null) {
                 Box(Modifier.align(Alignment.CenterVertically)) { SentenceWordPill(correct) }
                 Box(Modifier.align(Alignment.CenterVertically).testTag(SPOKEN_RESULT_CHIP_TAG)) { SentenceToneChip(toned, sentenceExample) }

@@ -25,6 +25,7 @@ export type AnalyticsArea =
   | 'readers'
   | 'quests'
   | 'picture_hunt'
+  | 'dates'
   | 'idioms'
   | 'meme_review'
   | 'clips'
@@ -96,6 +97,7 @@ export const ANALYTICS_EVENTS = {
   'study.spoken_answer_checked': e('study', 'A spoken answer was checked on a typing card (verdict = exact | punctuation_only | equivalent | alternative | sound — a homophone | contains — said inside a sentence | close — other tones | wrong; retry = the answer of a "🎤 Say it again"; reviewed = submitted from the review step; practice = "🎤 Say it" practice after Show answer — shown as "You said" only, the rating untouched; where = homework on a homework pass word).', ['card_type', 'verdict', 'retry', 'reviewed', 'practice', 'where']),
   'study.you_said_coach': e('study', 'Tapped the round ✎ (Check in Coach) on the orange "You said · Contains the answer" box (✏️ Check until Oct 2026): the sentence said around the answer opens in the Sentence Coach (Check my sentence); source = read (a read card\'s take) | spoken (a typing card answered by speaking) | practice (🎤 Say it after Show answer); where = homework on a homework pass word.', ['card_type', 'source', 'where']),
   'study.you_said_play': e('study', 'Tapped ▶ on a read card\'s "You said" box, or on the compact "You said" row under a spoken answer / 🎤 Say it practice on a typing card: played the take it was transcribed from (where = homework on a homework pass word).', ['card_type', 'where']),
+  'study.you_said_pinyin': e('study', 'Tapped what he said on a typing card\'s compact "You said" row (docs/STUDY_SESSION.md "You said against the target"): action = open (his own pinyin shown under it; the row\'s second line is the target — the answer or the picked example) | close; target = word | example; source = spoken | practice; where = homework on a homework pass word.', ['card_type', 'action', 'target', 'source', 'where']),
   'study.deck_pill': e('study', 'Tapped the study card\'s 📚 deck pill (the deck name cut to one line): action = expand (the popover with the full name) | open_deck ("Open deck →" in it); where = homework (a homework pass word) | tutor_notes (practising tutor notes); unset = the study session.', ['action', 'where']),
   'study.char_sheet_open': e('study', 'Tapped a character on the card back: the character sheet (dictionary + words with it).', ['found', 'words']),
   'study.char_word_tap': e('study', 'Tapped a word in the character sheet\'s "Words with 字" list.', ['status', 'current']),
@@ -294,6 +296,8 @@ export const ANALYTICS_EVENTS = {
   'quest.complete': e('quests', 'Finished a quest.', ['moves']),
   'picture_hunt.create': e('picture_hunt', 'Made a picture hunt.', ['source']),
   'picture_hunt.play_done': e('picture_hunt', 'Finished a picture hunt round.', ['found', 'total', 'gave_up']),
+  'dates.start': e('dates', 'Started a 📅 Dates by ear round (docs/DATES_GAME.md; level = 1 | 2 | 3; duration = seconds; offline = played from the clips on the device).', ['level', 'duration', 'offline']),
+  'dates.finish': e('dates', 'A 📅 Dates by ear round ran out of time (right / total = dates answered; best = a new best for this level + duration on this device).', ['level', 'duration', 'right', 'total', 'best']),
   'idioms.open': e('idioms', 'Opened a 成语 idiom page (source = list / search / explorer / related; cached = read from the device).', ['source', 'cached']),
   'idioms.generate': e('idioms', 'An idiom entry started generating (status after the request; retry = Retry after a failure).', ['status', 'retry'], { server: true }),
   'idioms.add_card': e('idioms', '"+ Add as card" from an idiom page.', []),
