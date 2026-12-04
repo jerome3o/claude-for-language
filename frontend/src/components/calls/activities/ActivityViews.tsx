@@ -27,6 +27,7 @@ import { track } from '../../../services/analytics';
 import { answerDiff } from '@shared/cards/answer-diff';
 import { AnswerDiffChars } from '../../study/AnswerDiff';
 import { ReviewView } from './ReviewView';
+import { ArrangeView } from './ArrangeView';
 
 export interface BodyProps {
   session: ActivitySession;
@@ -66,9 +67,11 @@ export function ActivityBody(p: BodyProps) {
       return <DictationView {...p} spec={p.session.spec} />;
     case 'review':
       return <ReviewView {...p} spec={p.session.spec} />;
+    case 'arrange':
+      return <ArrangeView {...p} spec={p.session.spec} />;
     default:
-      // A kind this build doesn't render here (🧭 Directions has its own view; a newer room's kind).
-      return <p className="act-muted" data-testid="activity-unknown">This activity needs a newer version of the app — reload the page.</p>;
+      // A kind from a newer room: never crash — say so.
+      return <p className="act-muted" data-testid="activity-unknown">This activity needs a newer version of the app — reload to play it.</p>;
   }
 }
 

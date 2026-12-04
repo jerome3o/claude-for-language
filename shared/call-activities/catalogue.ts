@@ -4,9 +4,11 @@
  * appending a spec here (`validateActivitySpec` and the catalogue test check it).
  */
 
+import { validateArrangeSpec } from './arrange';
+import { ARRANGE_SCENES } from './arrange-scenes';
 import type { ActivityKind, ActivitySpec } from './types';
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [
+const HAND_WRITTEN: ActivitySpec[] = [
   {
     id: 'describe-food-1',
     kind: 'describe',
@@ -283,6 +285,8 @@ export const ACTIVITY_CATALOGUE: ActivitySpec[] = [
   },
 ];
 
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES];
+
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
 }
@@ -296,6 +300,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   quiz: { icon: '❓', name: 'Quick quiz', blurb: 'Tutor asks, student answers live' },
   dictation: { icon: '✍️', name: 'Dictation', blurb: 'Tutor says it, student writes it' },
   review: { icon: '🎧', name: 'Review together', blurb: 'Recordings and flagged cards — both hear them' },
+  arrange: { icon: '🛋️', name: 'Arrange the room', blurb: 'Tutor guides in Chinese, student puts things in place' },
   directions: { icon: '🧭', name: 'Directions (city walk)', blurb: 'One walks a 3D city, the other has the map and guides in Chinese' },
 };
 
@@ -343,6 +348,9 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
     case 'directions':
       if (!spec.city) p.push('directions needs a city');
       if (spec.places.length === 0) p.push('directions needs places');
+      break;
+    case 'arrange':
+      p.push(...validateArrangeSpec(spec));
       break;
   }
   return p;

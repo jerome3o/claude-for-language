@@ -246,3 +246,84 @@ describe('CallRoom: prepared activities (docs/VIDEO_CALLS.md "Prepared activitie
     expect(db.rows<{ activity_id: string }>('SELECT activity_id FROM call_activities')).toEqual([{ activity_id: 'prepared:job-1-1' }]);
   });
 });
+
+describe('CallRoom: arrange the room (摆一摆)', () => {
+  it('the student arranges, the tutor guides and sees each move; values are checked, floods dropped; Check scores; closing keeps the summary', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say, room } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'arrange-bedroom-1' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('arrange');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR }); // the tutor guides
+    const act = (ws: FakeWs, action: unknown, session_id = started.session_id) => say(ws, { type: 'activity_action', session_id, action });
+    const v = () => t.of('activity').at(-1)!.session!.v;
+
+    // The student drags the lamp onto the desk: the tutor sees it.
+    await act(s, { type: 'arrange_move', item: 'lamp', x: 31.4, y: 11.2 });
+    expect(t.of('activity').at(-1)!.session!.data.board).toEqual({ lamp: { x: 31, y: 11, r: 0, under: false } });
+    const afterLamp = v();
+
+    // Refused, nothing broadcast to the tutor: the guide moving things, unknown pieces, off the board,
+    // wrong types, under where nothing is, a piece of another round, garbage, a stale session.
+    await act(t, { type: 'arrange_move', item: 'cup', x: 50, y: 12 });
+    expect(t.of('activity').at(-1)!.session!.v).toBe(afterLamp); // only the tutor is told what is true now
+    const sentToTutor = t.sent.length;
+    for (const bad of [
+      { type: 'arrange_move', item: 'sofa', x: 50, y: 12 },
+      { type: 'arrange_move', item: 'cup', x: 150, y: 12 },
+      { type: 'arrange_move', item: 'cup', x: 50, y: -1 },
+      { type: 'arrange_move', item: 'cup', x: '50', y: 12 },
+      { type: 'arrange_move', item: 'cup', x: 50, y: 12, r: 90 },
+      { type: 'arrange_move', item: 'cup', x: 10, y: 60, under: true },
+      { type: 'arrange_move', item: 'chair', x: 40, y: 27 },
+      { type: 'arrange_move', item: { toString: 'cup' }, x: 50, y: 12 },
+      { type: 'arrange_remove', item: 'cup' },
+      { nonsense: true },
+      'arrange_move',
+      null,
+    ]) await act(s, bad);
+    await act(s, { type: 'arrange_move', item: 'cup', x: 50, y: 12 }, 'stale-session');
+    await say(s, { type: 'activity_action', session_id: started.session_id });
+    // Not even JSON: ignored, never thrown.
+    await room.webSocketMessage(s as never, '{"type":"activity_action",');
+    expect(t.sent.length).toBe(sentToTutor);
+    expect(v()).toBe(afterLamp);
+
+    // Every move counts against the budget, refused ones too — by now it is spent.
+    await act(s, { type: 'arrange_move', item: 'cup', x: 50, y: 12 });
+    expect(v()).toBe(afterLamp);
+    // A flood a little later: at most ARRANGE_MOVES_PER_SECOND land.
+    vi.setSystemTime(Date.now() + 1500);
+    for (let i = 0; i < 40; i++) await act(s, { type: 'arrange_move', item: 'cup', x: 40 + (i % 20), y: 60 });
+    const landed = v() - afterLamp;
+    expect(landed).toBeGreaterThan(0);
+    expect(landed).toBeLessThanOrEqual(10);
+    // A second later the budget is back.
+    vi.setSystemTime(Date.now() + 1500);
+    await act(s, { type: 'arrange_move', item: 'cup', x: 50, y: 12 });
+    await act(s, { type: 'arrange_move', item: 'shoes', x: 84, y: 40, under: true });
+    expect(t.of('activity').at(-1)!.session!.data.board).toMatchObject({ cup: { x: 50, y: 12 }, shoes: { under: true } });
+
+    // The tutor presses Check: both see the score and the wrong piece (the book is still in the tray).
+    await act(t, { type: 'reveal' });
+    for (const ws of [t, s]) {
+      expect(ws.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', data: { wrong: ['book'] }, results: [{ round: 0, answer: '3/4', items_right: 3, items_total: 4 }] });
+    }
+    await act(s, { type: 'next' });
+    expect(t.of('activity').at(-1)!.session).toMatchObject({ round: 1, phase: 'play', data: { board: {} } });
+
+    // Close: the summary keeps the scene, rounds, pieces right / total and the words used.
+    await act(t, { type: 'finish' });
+    await say(t, { type: 'activity_close', session_id: started.session_id });
+    for (const ws of [t, s]) expect(ws.of('activity').at(-1)!.session).toBeNull();
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe('arrange');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({
+      finished: true,
+      arrange: { scene: 'bedroom', rounds: 1, items_right: 3, items_total: 4, words: ['把…放在', '上', '下面', '左边', '右边'] },
+    });
+  });
+});

@@ -35,6 +35,8 @@ object ActivityKinds {
     const val DICTATION = "dictation"
     /** Review together: built per call by the room, never in the catalogue (so not in [ALL]). */
     const val REVIEW = "review"
+    /** Arrange the room (摆一摆): the guide says where things go, the arranger drags them there (ArrangeRoom.kt). */
+    const val ARRANGE = "arrange"
     /**
      * 🧭 Directions (city walk): WEB ONLY by design (a 3D city walked with mouse + keyboard). The Lab
      * app shows the tile with "This game runs on a computer browser" — never tries to play it.
@@ -43,7 +45,7 @@ object ActivityKinds {
     /** Kinds this app shows but never plays (they need a computer browser). */
     val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
-    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION)
+    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE)
 }
 
 /** `ActivityPhase`. */
@@ -155,6 +157,17 @@ data class ActivitySpec(
     val distractors: List<ActivityWord>? = null,
     /** describe: reading + meaning of the hint words ("words you needed" → + Add as card). */
     val glossary: List<ActivityWord>? = null,
+    // ---- arrange (`ArrangeSpec`)
+    val scene: String? = null,
+    /** `top` | `front`. */
+    val view: String? = null,
+    val room: ArrangeRoomSize? = null,
+    val tolerance: Int? = null,
+    val fixtures: List<ArrangeFixture>? = null,
+    val pieces: List<ArrangePiece>? = null,
+    val rounds: List<ArrangeRound>? = null,
+    /** "Words for this game". */
+    val words: List<ActivityWord>? = null,
 ) {
     val itemList: List<ActivityItem> get() = items.orEmpty()
     val lineList: List<RoleplayLine> get() = lines.orEmpty()
@@ -172,6 +185,9 @@ data class ActivityRoundResult(
     val skipped: Boolean? = null,
     /** Who gave the answer (user id): the guesser who picked, the writer, the speaker. */
     val by: String? = null,
+    /** arrange: pieces in the right place / pieces in the round. */
+    @SerialName("items_right") val itemsRight: Int? = null,
+    @SerialName("items_total") val itemsTotal: Int? = null,
 )
 
 /** `ActivityRoundData`: the current round's working state (only the fields the kind uses). */
@@ -191,6 +207,10 @@ data class ActivityRoundData(
     val answers: Map<String, String>? = null,
     /** review: which clip the last `play` bump is for (`recording` | `reference`). */
     val clip: String? = null,
+    /** arrange: the arranger's board, piece id → where it is (not in it = still in the tray). */
+    val board: Map<String, ArrangePos>? = null,
+    /** arrange: after Check, the pieces not in the right place. */
+    val wrong: List<String>? = null,
 )
 
 /** `ActivitySession`. */
@@ -223,6 +243,8 @@ data class ActivitySummary(
     val finished: Boolean = false,
     val roles: List<String> = emptyList(),
     val lines: List<String> = emptyList(),
+    /** arrange: the scene, rounds checked, pieces right / total, the position words used. */
+    val arrange: ArrangeSummary? = null,
 )
 
 /** `ActivityAction`: what a client sends in `activity_action`. Serialises to exactly the TS shape. */
@@ -276,6 +298,18 @@ sealed class ActivityAction(val type: String) {
     data class MarkReview(val status: String, val comment: String? = null) : ActivityAction("review_mark") {
         override fun toJson() = buildJsonObject { put("type", type); put("status", status); comment?.let { put("comment", it) } }
     }
+    /** arrange: put [item] at [x] / [y] (board units), facing [r] (null = 0), on / [under] (null = on). */
+    data class ArrangeMove(val item: String, val x: Double, val y: Double, val r: Double? = null, val under: Boolean? = null) : ActivityAction("arrange_move") {
+        override fun toJson() = buildJsonObject {
+            put("type", type); put("item", item); putNumber("x", x); putNumber("y", y)
+            r?.let { putNumber("r", it) }
+            under?.let { put("under", it) }
+        }
+    }
+    /** arrange: back to the tray. */
+    data class ArrangeRemove(val item: String) : ActivityAction("arrange_remove") {
+        override fun toJson() = buildJsonObject { put("type", type); put("item", item) }
+    }
     /** Anything this build can't represent (unknown type, a field of the wrong type): always refused. */
     data class Invalid(val raw: String) : ActivityAction("invalid")
 
@@ -306,6 +340,17 @@ sealed class ActivityAction(val type: String) {
                 "play_clip" -> str("clip")?.let { PlayClip(it) } ?: bad
                 // TS: a non-string comment counts as none.
                 "review_mark" -> str("status")?.let { MarkReview(it, str("comment")) } ?: bad
+                "arrange_move" -> {
+                    // TS: item a string; x / y numbers; r absent or a number; under absent or a boolean.
+                    fun num(k: String): Double? = (o[k] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+                    val item = str("item") ?: return bad
+                    val x = num("x") ?: return bad
+                    val y = num("y") ?: return bad
+                    val r = if ("r" in o) num("r") ?: return bad else null
+                    val under = if ("under" in o) (o["under"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return bad else null
+                    ArrangeMove(item, x, y, r, under)
+                }
+                "arrange_remove" -> str("item")?.let { ArrangeRemove(it) } ?: bad
                 "fill" -> {
                     val cell = str("cell") ?: return bad
                     when (val v = o["value"]) {
@@ -318,6 +363,11 @@ sealed class ActivityAction(val type: String) {
             }
         }
     }
+}
+
+/** A JSON number as JS writes it: whole values without ".0" (the room parses either). */
+internal fun kotlinx.serialization.json.JsonObjectBuilder.putNumber(key: String, v: Double) {
+    if (v == Math.floor(v) && Math.abs(v) < 1e15) put(key, v.toLong()) else put(key, v)
 }
 
 /** How each kind is introduced in the picker (`ACTIVITY_KIND_INFO`). */
@@ -389,6 +439,7 @@ object CallActivities {
         ActivityKinds.INFO_GAP -> 1
         ActivityKinds.ROLEPLAY -> spec.lineList.size
         ActivityKinds.QUIZ -> spec.questionList.size
+        ActivityKinds.ARRANGE -> spec.rounds.orEmpty().size
         else -> 0
     }
 
@@ -469,6 +520,7 @@ object CallActivities {
         ActivityKinds.QUIZ -> ActivityPhases.READY to ActivityRoundData(pick = null, mark = null, play = 0)
         ActivityKinds.DICTATION -> ActivityPhases.READY to ActivityRoundData(draft = "", submitted = false, mark = null, play = 0)
         ActivityKinds.REVIEW -> ActivityPhases.PLAY to ActivityRoundData(play = 0, clip = null)
+        ActivityKinds.ARRANGE -> ActivityPhases.PLAY to ActivityRoundData(board = emptyMap())
         else -> ActivityPhases.PLAY to ActivityRoundData()
     }
 
@@ -486,7 +538,7 @@ object CallActivities {
     fun turnRoles(s: ActivitySession): List<String> = when (s.spec.kind) {
         ActivityKinds.DESCRIBE, ActivityKinds.QUIZ, ActivityKinds.DICTATION -> listOf("a")
         ActivityKinds.ROLEPLAY -> s.spec.lineList.getOrNull(s.round)?.let { listOf(it.speaker) } ?: listOf("a", "b")
-        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW -> listOf("a", "b")
+        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE -> listOf("a", "b")
         // A kind this build doesn't know: nobody's turn (the host still may).
         else -> emptyList()
     }
@@ -513,13 +565,14 @@ object CallActivities {
             "ask", "play_audio", "mark" -> (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) && a
             "reveal" ->
                 if (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) a
-                else (kind == ActivityKinds.INFO_GAP || kind == ActivityKinds.BUILD) && player
+                else (kind == ActivityKinds.INFO_GAP || kind == ActivityKinds.BUILD || kind == ActivityKinds.ARRANGE) && player
             "draft", "submit" -> kind == ActivityKinds.DICTATION && b
             "place", "unplace", "clear_tiles", "said" -> kind == ActivityKinds.BUILD && player
             "fill" -> kind == ActivityKinds.INFO_GAP && player
             "line_done" -> kind == ActivityKinds.ROLEPLAY && (host || myTurn())
             "select", "play_clip" -> kind == ActivityKinds.REVIEW
             "review_mark" -> kind == ActivityKinds.REVIEW && host
+            "arrange_move", "arrange_remove" -> kind == ActivityKinds.ARRANGE && a
             "line_back" -> {
                 if (kind != ActivityKinds.ROLEPLAY) false
                 else {
@@ -608,6 +661,7 @@ object CallActivities {
         if (s.round >= totalRounds(spec)) return null
 
         when (spec.kind) {
+            ActivityKinds.ARRANGE -> return ArrangeRoom.step(s, action)
             ActivityKinds.DESCRIBE -> {
                 if (action !is ActivityAction.Pick || s.phase != ActivityPhases.PLAY) return null
                 if (action.option !in d.options.orEmpty()) return null
@@ -872,6 +926,10 @@ object CallActivities {
                     val note = r.detail?.firstOrNull()?.takeIf { c -> c.isNotEmpty() }?.let { c -> ": $c" } ?: ""
                     lines += "${it.hanzi} (${it.pinyin}, ${it.english})$why — $verdict$note"
                 }
+                ActivityKinds.ARRANGE -> {
+                    lines += "${roundTitle(spec, r.round)}: ${r.itemsRight ?: 0}/${r.itemsTotal ?: 0} in the right place"
+                    lines += r.detail.orEmpty()
+                }
             }
         }
         val sc = scoreOf(s)
@@ -886,6 +944,7 @@ object CallActivities {
             finished = s.phase == ActivityPhases.DONE,
             roles = listOf("a", "b").map { "$it: ${roleLabel(s, it)}" },
             lines = lines,
+            arrange = if (spec.kind == ActivityKinds.ARRANGE) ArrangeRoom.summary(spec, s.results) else null,
         )
     }
 
@@ -898,6 +957,7 @@ object CallActivities {
         ActivityKinds.QUIZ -> spec.questionList.getOrNull(i)?.prompt?.ifEmpty { null } ?: "Question ${i + 1}"
         ActivityKinds.DICTATION -> spec.itemList.getOrNull(i)?.hanzi ?: "Word ${i + 1}"
         ActivityKinds.REVIEW -> spec.itemList.getOrNull(i)?.hanzi ?: "Item ${i + 1}"
+        ActivityKinds.ARRANGE -> spec.rounds?.getOrNull(i)?.title ?: "Round ${i + 1}"
         else -> "Round ${i + 1}"
     }
 
@@ -911,6 +971,7 @@ object CallActivities {
         ActivityKinds.ROLEPLAY -> "You’re the ${spec.speakers?.of(role) ?: "undefined"}"
         ActivityKinds.INFO_GAP, ActivityKinds.BUILD -> "You: ${spec.roleNames.of(role)}"
         ActivityKinds.REVIEW -> if (role == "a") "You mark" else "You listen"
+        ActivityKinds.ARRANGE -> if (role == "a") "You arrange" else "You guide"
         else -> "You: ${spec.roleNames.of(role)}"
     }
 
@@ -965,6 +1026,7 @@ object CallActivities {
         ActivityKinds.QUIZ to ActivityKindInfo("❓", "Quick quiz", "Tutor asks, student answers live"),
         ActivityKinds.DICTATION to ActivityKindInfo("✍️", "Dictation", "Tutor says it, student writes it"),
         ActivityKinds.REVIEW to ActivityKindInfo("🎧", "Review together", "Recordings and flagged cards — both hear them"),
+        ActivityKinds.ARRANGE to ActivityKindInfo("🛋️", "Arrange the room", "Tutor guides in Chinese, student puts things in place"),
         ActivityKinds.DIRECTIONS to ActivityKindInfo("🧭", "Directions (city walk)", "One walks a 3D city, the other has the map and guides in Chinese"),
     )
 
@@ -998,6 +1060,7 @@ object CallActivities {
             }
             ActivityKinds.DICTATION -> if (spec.itemList.isEmpty()) p += "dictation needs words"
             ActivityKinds.REVIEW -> if (spec.itemList.map { it.id }.toSet().size != spec.itemList.size) p += "review items must have different ids"
+            ActivityKinds.ARRANGE -> p += ArrangeRoom.validate(spec)
         }
         return p
     }

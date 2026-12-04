@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ACTIVITY_KIND_INFO,
   activitySummary,
+  arrangeTally,
   reduceActivity,
   roleBadge,
   rolesOf,
@@ -123,8 +124,10 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
           {session.spec.title_zh && <span className="act-title-zh">{session.spec.title_zh}</span>}
         </span>
         {session.phase !== 'done' && total > 1 && session.spec.kind !== 'review' && <span className="act-progress" data-testid="activity-progress">{session.round + 1} / {total}</span>}
-        {score.scored > 0 && <span className="act-score" data-testid="activity-score">✓ {score.correct}/{score.scored}</span>}
-        {solo ? (
+        {session.spec.kind === 'arrange'
+          ? arrangeTally(session.results).total > 0 && <span className="act-score" data-testid="activity-score">✓ {arrangeTally(session.results).right}/{arrangeTally(session.results).total}</span>
+          : score.scored > 0 && <span className="act-score" data-testid="activity-score">✓ {score.correct}/{score.scored}</span>}
+        {solo && session.spec.kind !== 'arrange' ? (
           <span className="act-viewas" role="radiogroup" aria-label="Viewing as">
             {(['a', 'b'] as ActivityRole[]).map((r) => (
               <button key={r} type="button" role="radio" aria-checked={viewAs === r} className={viewAs === r ? 'on' : ''} onClick={() => setViewAs(r)} data-testid={`activity-viewas-${r}`}>
@@ -133,7 +136,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
             ))}
           </span>
         ) : (
-          <span className="act-role" data-testid="activity-role">{session.spec.role_names[role]}</span>
+          <span className="act-role" data-testid="activity-role">{solo ? 'Both sides' : session.spec.role_names[role]}</span>
         )}
         {controls.some(([, a]) => can(a)) && (
           <span className="act-menu-wrap">
@@ -155,7 +158,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
         </div>
       ) : (
       <div className="act-scroll">
-        {session.phase !== 'done' && (
+        {session.phase !== 'done' && !(solo && session.spec.kind === 'arrange') && (
           <div className={`act-badge-row${swapNote ? ' swapped' : ''}`}>
             <span className={`act-badge role-${role}`} data-testid="activity-role-badge" data-role={role}>
               <span aria-hidden="true">{BADGE_ICON[session.spec.kind]?.[role] ?? '👤'}</span> {roleBadge(session.spec, role)}
@@ -180,6 +183,7 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   dictation: { a: '🗣', b: '✍️' },
   roleplay: { a: '🎭', b: '🎭' },
   directions: { a: '🚶', b: '🗺' },
+  arrange: { a: '🧺', b: '🗣' },
 };
 
 function ActivityDone({ session, canRestart, act, close }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void }) {
@@ -187,7 +191,9 @@ function ActivityDone({ session, canRestart, act, close }: { session: ActivitySe
   return (
     <div className="act-done" data-testid="activity-done">
       <div className="act-done-head">🎉 Finished!</div>
-      {sum.scored > 0 ? (
+      {sum.arrange ? (
+        <div className="act-done-score" data-testid="activity-done-score">{sum.arrange.items_right} / {sum.arrange.items_total} things in the right place</div>
+      ) : sum.scored > 0 ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.correct} / {sum.scored} right</div>
       ) : (
         <div className="act-done-score">{sum.played} of {sum.total_rounds} {session.spec.kind === 'roleplay' ? 'lines read' : session.spec.kind === 'review' ? 'reviewed' : 'rounds played'}</div>

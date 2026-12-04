@@ -1038,9 +1038,11 @@ export function CallPage() {
           }
           onPick={(id, prepared) => {
             call.startActivity(id);
+            const picked = ACTIVITY_CATALOGUE.find((a) => a.id === id);
             track('call.activity_start', {
-              activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : ACTIVITY_CATALOGUE.find((a) => a.id === id)?.kind ?? null,
+              activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : picked?.kind ?? null,
               role: !call.remote ? 'solo' : call.tutorId === call.myUserId ? 'tutor' : 'student',
+              ...(picked?.kind === 'arrange' ? { scene: picked.scene } : {}),
             });
             if (prepared) {
               prep.markUsed(prepared.id);

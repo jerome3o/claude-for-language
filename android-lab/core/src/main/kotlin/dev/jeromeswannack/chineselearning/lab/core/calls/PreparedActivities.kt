@@ -138,6 +138,7 @@ object PreparedActivities {
                 out += "$ask → $right"
             }
             ActivityKinds.DICTATION, ActivityKinds.REVIEW -> spec.itemList.forEach { out += word(it.hanzi.orEmpty(), it.pinyin, it.english) }
+            ActivityKinds.ARRANGE -> spec.rounds.orEmpty().forEach { rd -> rd.targets.forEach { t -> out += "${t.say.hanzi} — ${t.say.english}" } }
         }
         if (out.size > max) return out.take(max - 1) + "… and ${out.size - (max - 1)} more"
         return out

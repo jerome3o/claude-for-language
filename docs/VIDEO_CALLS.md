@@ -805,7 +805,7 @@ own side; the tutor runs it; the result is kept with the lesson.
   an **IN-CALL ACTIVITIES** block (`activitiesNotes`, `services/calls/activities.ts`), so homework can follow
   up on what went wrong.
 
-The activities (9 samples in the catalogue):
+The activities (9 hand-written samples + 5 Arrange the room scenes in the catalogue):
 
 | Kind | How it works | Samples |
 |---|---|---|
@@ -816,6 +816,55 @@ The activities (9 samples in the catalogue):
 | ❓ **Quick quiz** (`quiz`) | The asker sees the next question with its answer and pushes it (**Ask ▸**); a listening question plays on both devices with the text hidden; the answerer's pick shows live on the asker's screen; Reveal auto-marks, the asker can override ✓ / ✗. | tones minimal pairs (买/卖, 汤/糖, 有/又…), measure words |
 | 🎧 **Review together** (`review`) | Built per call from the student's "Needs your ear" recordings, flagged cards and the tutor's needs-work marks (docs/RECORDING_REVIEW.md). One shared list + selection (either selects); "play for both" plays the student's take / the reference clip on each device; the tutor marks Listened / Needs work + note (a real mark). | — (per call) |
 | ✍️ **Dictation** (`dictation`) | The reader sees the word, says it (or plays it for both) and starts the round; the writer types it in characters — the reader watches it being typed (throttled `draft` actions); Submit; Reveal checks it (`isHanziAnswerCorrect`, punctuation ignored) and shows a character diff; the reader can override the mark. | everyday words |
+| 🛋️ **Arrange the room** (`arrange`, 摆一摆) | The tutor guides in Chinese from a target layout; the student drags the things from a tray into the empty room; she watches his board live; **Check** scores it (below). | bedroom, my desk (beginner); kitchen, classroom (elementary); fruit stall (intermediate) |
+
+### Arrange the room (摆一摆)
+
+An asymmetric-information game: Jerome has to understand where things go from what his tutor says.
+
+- **Roles** — the **guide** (b, the tutor) sees the TARGET: the room with every thing in its place, labelled in
+  hanzi + pinyin, the sentences she can say for the round (`把杯子放在书桌上的右边。` with pinyin + English and
+  ▶), a live copy of his board, and **Words for this game** (the scene's position words; this round's
+  highlighted). The **arranger** (a, the student) sees the same room EMPTY and the round's things in a tray —
+  pictures only (字 Labels toggles hanzi labels on his device). He drags them in with the mouse / finger, or
+  taps one and then the room; a selected thing has ⟳ Turn (things that face a way, e.g. a chair), ⬇ Under it /
+  ⬆ On top (over a table or bed in a top-down room) and ↩ Tray (dragging it off the room does the same).
+- **Live** — while he drags, the position goes to the room every `ARRANGE_LIVE_MS` (150 ms) plus on the drop,
+  as ordinary `activity_action { arrange_move { item, x, y, r?, under? } }` / `arrange_remove { item }`; the
+  room runs the engine and broadcasts, so her live board moves with his finger.
+- **Check** (`reveal`, either person, e.g. when he says 好了) scores every thing of the round
+  (`arrangeVerdict`, `shared/call-activities/arrange.ts`): still in the tray → *not placed*; centre further than
+  the scene's `tolerance` (9 board units of 100) from its spot → *in the wrong place*; on it where it belongs
+  under it (or the other way) → *on it, not under it*; a thing that turns facing another way → *facing the wrong
+  way*. Both screens ring the wrong things red with a dashed green ghost where they belong, show "3 / 4 in the
+  right place" and the sentence for each miss; **Next room ▸** (either) starts the next round with the tray full.
+  The header score counts things right / checked across rounds.
+- **Content** (`shared/call-activities/arrange-scenes.ts`, DATA): five scenes — bedroom, kitchen, classroom
+  (seen from above: on / under matters) and a desk, a fruit stall (seen from the front: shelves, under the
+  desk). Each has 6–10 movable things, a few fixed landmarks (window, door, bed, 讲台, 秤…), three rounds of
+  4 → 6 → 8 things (上 / 下面 / 左边 / 右边, then 前面 / 后面 / 旁边 / 对着 / 挂, then 中间 / 对面 / 斜对面 /
+  最 / 正中间) and its word list. Everything is drawn from a small self-made shape library (rects, ellipses,
+  lines, polygons in a 100 × 100 box, `ARRANGE_SHAPES` → `arrangeShapeOps`) — no emoji, images or brands. The
+  shared tests check every sentence names its thing, every spot fits the board, no two spots of a round are
+  confusable, and every scene can be solved perfectly.
+- **The room's guard** (`call-room.ts`): every value is checked by the engine (`stepArrange`: the piece must be
+  in this round, x / y finite and on the board, r ∈ 0 / 90 / 180 / 270 and only for things that turn, `under`
+  only over a fixture that allows it, a move to the same spot is refused) and moves are rate-limited per device
+  (`ARRANGE_MOVES_PER_SECOND` = 10 a second, token bucket; a flood is dropped silently, refused ones count).
+- **Never crashes the call**: the web view sits in its own `TileErrorBoundary` (inside the tile's); an unknown
+  kind shows "needs a newer version"; the Lab body only reads bounded lookups; closing cleans up like any
+  activity; the media / recording are untouched.
+- **Kept** — the summary (`activitySummary`) adds `arrange { scene, rounds, items_right, items_total, words }`
+  (words = the position words the checked rounds used) and one line per piece ("鞋 (xié) ✗ on it, not under it —
+  把鞋放在床下面。"); the review page shows "7/10 in place" + the position words; the homework agent's notes get
+  a Scene line.
+- **Solo test call** (More → Video calls → a call on your own): one person holds both roles, so both sides show at
+  once — side by side when the tile is wide, stacked on a phone. Try it alone: start a solo call, ⋯ → 🎲 Activities
+  → Arrange the room.
+- **Analytics**: `call.activity_start` carries `scene`; `call.activity_check` (`scene`, `round`, `right`,
+  `total`, `role` arranger / guide / solo) from the device that pressed Check.
+- **Lab app**: `core/…/calls/ArrangeRoom.kt` (+ `ArrangeScenes.kt`, generated by `android-lab/parity/gen-arrange-scenes.ts`)
+  is parity-tested; `ui/calls/ArrangeTile.kt` draws the boards on a Canvas and drags with `awaitEachGesture`.
 
 **Add an activity**: append a spec to `ACTIVITY_CATALOGUE` (`validateActivitySpec` + the catalogue test check
 it; the Lab parity test checks the Kotlin catalogue matches). A new KIND needs its types, `roundData` + a

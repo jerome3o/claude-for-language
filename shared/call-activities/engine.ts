@@ -10,6 +10,7 @@
  */
 
 import { isHanziAnswerCorrect } from '../lesson/answer-check';
+import { arrangeSummary, stepArrange } from './arrange';
 import type {
   ActivityAction,
   ActivityRole,
@@ -80,6 +81,8 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.items.length;
     case 'directions':
       return spec.places.length;
+    case 'arrange':
+      return spec.rounds.length;
   }
 }
 
@@ -186,6 +189,8 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'>, round: numbe
       return { phase: 'play', data: { play: 0, clip: null } };
     case 'directions':
       return { phase: 'play', data: { spot: directionsOrder(spec, s.session_id)[round] ?? round, lost: 0, round_at: now, found_ms: null } };
+    case 'arrange':
+      return { phase: 'play', data: { board: {} } };
   }
 }
 
@@ -208,6 +213,7 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'info_gap':
     case 'build':
     case 'review':
+    case 'arrange':
       return ['a', 'b'];
     case 'directions':
       // The guide moves on to the next place (the walker is busy walking).
@@ -248,7 +254,7 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return (kind === 'quiz' || kind === 'dictation') && a;
     case 'reveal':
       if (kind === 'quiz' || kind === 'dictation') return a;
-      return (kind === 'info_gap' || kind === 'build') && player;
+      return (kind === 'info_gap' || kind === 'build' || kind === 'arrange') && player;
     case 'draft':
     case 'submit':
       return kind === 'dictation' && b;
@@ -270,6 +276,9 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return kind === 'directions' && player;
     case 'lost':
       return kind === 'directions' && a;
+    case 'arrange_move':
+    case 'arrange_remove':
+      return kind === 'arrange' && a;
     case 'line_back': {
       if (kind !== 'roleplay') return false;
       const prev = s.spec.kind === 'roleplay' ? s.spec.lines[s.round - 1] : undefined;
@@ -371,6 +380,8 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
   if (s.round >= totalRounds(spec)) return null;
 
   switch (spec.kind) {
+    case 'arrange':
+      return stepArrange(s, spec, action);
     case 'describe': {
       if (action.type !== 'pick' || s.phase !== 'play' || typeof action.option !== 'string') return null;
       if (!(d.options ?? []).includes(action.option)) return null;
@@ -649,6 +660,10 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         lines.push(`${it.hanzi} (${it.pinyin}, ${it.english})${why} — ${verdict}${r.detail?.[0] ? `: ${r.detail[0]}` : ''}`);
         break;
       }
+      case 'arrange':
+        lines.push(`${roundTitle(spec, r.round)}: ${r.items_right ?? 0}/${r.items_total ?? 0} in the right place`);
+        lines.push(...(r.detail ?? []));
+        break;
     }
   }
   const sc = scoreOf(s);
@@ -663,6 +678,7 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
     finished: s.phase === 'done',
     roles: (['a', 'b'] as ActivityRole[]).map((r) => `${r}: ${roleLabel(s, r)}`),
     lines,
+    ...(spec.kind === 'arrange' ? { arrange: arrangeSummary({ spec, results: s.results }) } : {}),
   };
 }
 
@@ -685,6 +701,8 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.items[i]?.hanzi ?? `Item ${i + 1}`;
     case 'directions':
       return spec.places[i]?.zh ?? `Place ${i + 1}`;
+    case 'arrange':
+      return spec.rounds[i]?.title ?? `Round ${i + 1}`;
   }
 }
 
@@ -708,6 +726,8 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return role === 'a' ? 'You mark' : 'You listen';
     case 'directions':
       return role === 'a' ? 'You walk' : 'You guide';
+    case 'arrange':
+      return role === 'a' ? 'You arrange' : 'You guide';
   }
 }
 
