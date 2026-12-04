@@ -944,6 +944,10 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
     game has focus or the pointer, never while typing in an input, and a walking key is stopped in the capture phase
     so it never reaches the call's single-key layout shortcuts (D = Draw was the first bug found). `CallPage`'s
     shortcuts and the material tile's arrows also skip an event someone already handled (`defaultPrevented`).
+    The game pauses on 找到了 / the results and stops swallowing keys, so while Directions is on the stage (any phase)
+    `CallPage` also ignores W A S D Q E itself, and a held key's repeats are never a shortcut: a walking key pressed
+    after arriving once sent the stage (shared view → both people) away from the game. The results stay on the stage
+    until someone closes them (`e2e/tests/video-call-directions.spec.ts`, `video-call-arrange.spec.ts`).
   - It never touches the peer connection, media or recording: messages only.
 - **Phones and the Lab app**: a phone's walker sees "This game runs on a computer browser" (no 3D at all); a phone
   guide gets the map. The Lab app shows the tile with the same sentence (`ActivityKinds.WEB_ONLY`), never plays it —
