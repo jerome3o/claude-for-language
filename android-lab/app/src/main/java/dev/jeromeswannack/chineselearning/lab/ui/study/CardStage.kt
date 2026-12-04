@@ -1671,7 +1671,25 @@ private fun CardBack(
                     ) {
                         // No ▶ here (Jerome, Nov 2026: a big ▶ pinned to the side "is weirdly placed"): the take plays from
                         // ⋯ → "Play my recording".
-                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample)
+                        // What he was trying to say (core ProductionSentence.spokenTarget): the picked example, else the
+                        // card's word — the row's second line, his take diffed against it (Jerome, Dec 2026).
+                        val target = remember(view.card.cardType, note.pinyin, view.alternatives, productionPicked, source) {
+                            SpokenTargetArgs(
+                                cardType = view.card.cardType,
+                                pinyin = note.pinyin,
+                                alternatives = view.alternatives,
+                                example = productionPicked?.let { ProductionSentence.TargetExample(it.key, it.hanzi, it.pinyin) },
+                                onPlayExample = productionPicked?.let { ex -> { onPlayExample(ex) } },
+                                onHisPinyin = { open, kind ->
+                                    dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+                                        "study.you_said_pinyin",
+                                        mapOf("card_type" to view.card.cardType, "action" to if (open) "open" else "close", "target" to kind, "source" to source) +
+                                            (if (pass != null) mapOf("where" to "homework") else emptyMap()),
+                                    )
+                                },
+                            )
+                        }
+                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample, target = target)
                     }
                 }
                 // The word used in a sentence: the example he translated (to compare) + the instant read of his sentence.
@@ -1686,6 +1704,7 @@ private fun CardBack(
                             onPlayExample = onPlayExample,
                             preview = productionPreview,
                             exampleMatch = productionIsExample,
+                            exampleInRow = true,
                         )
                     }
                 }

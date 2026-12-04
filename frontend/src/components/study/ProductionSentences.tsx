@@ -141,7 +141,7 @@ export function ProductionSentencePicker({ examples, chosenKey, onPick, where }:
 }
 
 /** The answer side under "You said": the example to compare (when one was picked) + the instant read of his sentence. */
-export function ProductionSentenceResult({ word, english, sentence, example, online, onCoach, onPlayExample, exampleSentences, where }: {
+export function ProductionSentenceResult({ word, english, sentence, example, online, onCoach, onPlayExample, exampleSentences, where, exampleInRow = false }: {
   word: string;
   english: string;
   /** His sentence (the transcript, tidied). */
@@ -157,6 +157,11 @@ export function ProductionSentenceResult({ word, english, sentence, example, onl
    */
   exampleSentences?: readonly string[] | null;
   where?: string;
+  /**
+   * The "You said" row above already shows the example (its target line, ▶ and his take diffed against it — YouSaidRow
+   * `target`): only 🎤 Say it stays here, never a second copy of the sentence.
+   */
+  exampleInRow?: boolean;
 }) {
   const request = useMemo<InstantRequest>(
     () => productionSentenceRequest({ word, english, answer: sentence, example }),
@@ -167,10 +172,24 @@ export function ProductionSentenceResult({ word, english, sentence, example, onl
   const instant = useInstantFeedback(known && !isExample ? request : null, online);
   const task = productionSentenceFixTask(word, english, example);
   // His take differs from the picked example: the example's characters he didn't say are marked (device-side LCS).
-  const exampleDiff = useMemo(() => (example && !isExample ? diffHanzi(sentence, example.hanzi) : null), [example, isExample, sentence]);
+  const exampleDiff = useMemo(() => (example && !isExample && !exampleInRow ? diffHanzi(sentence, example.hanzi) : null), [example, isExample, sentence, exampleInRow]);
   return (
     <div className="production-result" data-testid="production-result" data-surface={request.surface} data-example-match={isExample ? 'true' : 'false'}>
-      {example && (
+      {example && exampleInRow && (
+        <div className="production-example production-example--practise" data-testid="production-example">
+          {/* 🎤 Practise saying the example (the Coach's practise row: practice only — no review event, nothing kept). */}
+          <PractiseSentence
+            hanzi={example.hanzi}
+            testId="production-example-practise"
+            label="Say it"
+            showListen={false}
+            surface="production_example_practise"
+            className="production-example-practise"
+            onOutcome={(o) => track('coach.practise_say', { result: o, other: false, surface: 'production_example', ...(where ? { where } : {}) })}
+          />
+        </div>
+      )}
+      {example && !exampleInRow && (
         <div className="production-example" data-testid="production-example">
           <span className="production-example-label">{PRODUCTION_EXAMPLE_LABEL}:</span>{' '}
           <span className="production-example-hanzi" lang="zh-CN" data-testid="production-example-hanzi" data-diff={exampleDiff ? 'true' : undefined}>

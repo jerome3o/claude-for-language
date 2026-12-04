@@ -21,8 +21,12 @@
  * offline / failed states use the same shell and height, so the result replaces them without a jump.
  */
 import { SIGNED_OUT_TRANSCRIPTION } from '@shared/auth/session';
-import { useMemo, type ReactNode } from 'react';
-import { spokenPinyinLine } from '../../utils/autoPinyin';
+import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { devicePinyinLine, spokenPinyinLine } from '../../utils/autoPinyin';
+import { wordsPinyinLine } from '@shared/lesson/answerCheck';
+import { PRODUCTION_EXAMPLE_LABEL, SPOKEN_TARGET_ANSWER_LABEL, spokenTargetLabel, spokenTargetResult, type SpokenTargetResult } from '@shared/study/productionSentence';
+import { useSegmentedWords } from '../../services/chineseSegmenter';
+import { track } from '../../services/analytics';
 import { restoredHint, type AnswerVerdict, type RestoredSwap } from '@shared/cards/answer';
 import { spokenResult, spokenResultLabel } from '@shared/cards/spoken-result';
 import { READ_TAKE_CHECKING, READ_TAKE_CHIP } from '@shared/study/readTakeCheck';
@@ -357,7 +361,53 @@ export interface YouSaidRowProps {
   /** A `sentence`'s own verdict (`sentenceTone`): the row takes the sentence's colour, the word a green pill. */
   sentenceTone?: SentenceTone | null;
   sentenceExample?: boolean;
+  /**
+   * The study card's spoken answer (meaning → 汉字 / audio → 汉字; Jerome, Dec 2026): the row holds the take against what
+   * he was trying to say — the example he picked under "Or say a sentence", else the card's word
+   * (shared/study/productionSentence.ts `spokenTargetResult`) — and its second line is that TARGET (hanzi + its pinyin
+   * in words, the card's word picked out in an example), never his transcript's pinyin: that waits behind a tap on
+   * what he said. Omitted (Coach, clips, the Sentence round…): the row as before.
+   */
+  target?: SpokenTargetProps;
   testId?: string;
+}
+
+/** The study card's own facts for the row's target (`YouSaidRow` `target`). */
+export interface SpokenTargetProps {
+  cardType: string;
+  /** The card's pinyin (the word target's line). */
+  pinyin?: string | null;
+  alternatives?: readonly string[];
+  /** "Or say a sentence"'s pick (only for a spoken answer; null = none). */
+  example?: { key: string; hanzi: string; pinyin?: string | null } | null;
+  /** ▶ beside a picked example. */
+  onPlayExample?: () => void;
+  /** Analytics: spoken | practice, and homework when on a pass. */
+  source?: 'spoken' | 'practice';
+  where?: string;
+}
+
+/** The target's pinyin line: an example in words, made on the device (`wordsPinyinLine`), else its own; the word's own. */
+function useTargetPinyin(r: SpokenTargetResult | null): string {
+  const example = r?.target.kind === 'example' ? r.target.hanzi : '';
+  const words = useSegmentedWords(example, !!example);
+  if (!r) return '';
+  if (r.target.kind === 'word') return (r.target.pinyin ?? '') || devicePinyinLine(r.target.hanzi);
+  return (words && wordsPinyinLine(words)) || r.target.pinyin || devicePinyinLine(r.target.hanzi);
+}
+
+/** The target's hanzi, the card's word picked out in an example. */
+function TargetHanzi({ r }: { r: SpokenTargetResult }) {
+  const { hanzi, wordStart, wordEnd, kind } = r.target;
+  if (kind !== 'example' || wordStart < 0) return <>{hanzi}</>;
+  const chars = [...hanzi];
+  return (
+    <>
+      {chars.slice(0, wordStart).join('')}
+      <span className="spoken-result-target-word" data-testid="spoken-result-target-word">{chars.slice(wordStart, wordEnd).join('')}</span>
+      {chars.slice(wordEnd).join('')}
+    </>
+  );
 }
 
 /**
@@ -373,24 +423,41 @@ export interface YouSaidRowProps {
  * has its own icon and words; a screen reader hears the whole row as one sentence
  * (`spokenResultLabel`). Lab: `SpokenResultRow` in ui/study/YouSaidBox.kt.
  */
-export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, sentenceTone = null, sentenceExample = false, testId = 'spoken-result' }: YouSaidRowProps) {
-  const base = spokenResult(transcript, correct, verdict);
+export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, sentenceTone = null, sentenceExample = false, target, testId = 'spoken-result' }: YouSaidRowProps) {
+  // The study card: the take against what he was trying to say (the picked example, else the word).
+  const targetKey = target ? `${target.cardType}\n${target.pinyin ?? ''}\n${(target.alternatives ?? []).join('|')}\n${target.example?.key ?? ''}\n${target.example?.hanzi ?? ''}\n${target.example?.pinyin ?? ''}` : '';
+  const tr = useMemo<SpokenTargetResult | null>(
+    () => (target ? spokenTargetResult({ cardType: target.cardType, word: correct, wordPinyin: target.pinyin, alternatives: target.alternatives, transcript, verdict, example: target.example }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `targetKey` is `target`'s content
+    [targetKey, correct, transcript, verdict],
+  );
+  const onExample = tr?.target.kind === 'example';
+  const targetPinyin = useTargetPinyin(tr);
+  const [hisPinyin, setHisPinyin] = useState(false);
+  const base = tr ?? spokenResult(transcript, correct, verdict);
   const asSentence = sentence && base.state === 'contains';
   // The sentence's own verdict: the row is its colour; the word stands out green (the rest in ink) until it's ✓.
   const toned = asSentence && sentenceTone ? sentenceTone : null;
   // A sentence with the word: a match in its own words — every character in ink, no ✎ (the instant line has the Coach).
+  // Against a picked example the marks stay: they say how it differs from the example.
   const r = asSentence
-    ? { ...base, chip: INSTANT_USED_IN_SENTENCE, icon: 'check' as const, coach: false, chars: toned && toned !== 'right' ? base.chars : base.chars.map((c) => (c.mark === 'plain' && /[\p{L}\p{Nd}]/u.test(c.char) ? { ...c, mark: 'right' as const } : c)) }
+    ? { ...base, chip: onExample ? base.chip : INSTANT_USED_IN_SENTENCE, icon: 'check' as const, coach: false, chars: onExample || (toned && toned !== 'right') ? base.chars : base.chars.map((c) => (c.mark === 'plain' && /[\p{L}\p{Nd}]/u.test(c.char) ? { ...c, mark: 'right' as const } : c)) }
     : base;
   const stateClass = r !== base ? 'sentence' : r.state;
   // His words' pinyin, joined by word (card standard), from the device — the same line as everywhere (devicePinyinLine).
   const fullPinyin = tidyPinyin(spokenPinyinLine(transcript));
   // Close / didn't match: the row is the slim diff — its pinyin marks his wrong syllables like the characters.
-  const diff = useMemo(() => (r.state === 'close' || r.state === 'wrong' ? answerDiff(transcript, correct) : null), [r.state, transcript, correct]);
-  const pinyin = compact && !compact.pinyin ? '' : fullPinyin;
+  const diff = useMemo(() => (!tr && (r.state === 'close' || r.state === 'wrong') ? answerDiff(transcript, correct) : null), [tr, r.state, transcript, correct]);
+  // With a target, the second line is the target; his own pinyin only after a tap on what he said.
+  const pinyin = (compact && !compact.pinyin) || (tr?.showTarget && !hisPinyin) ? '' : fullPinyin;
   const showHanzi = !compact || compact.transcript;
   const pinyinShown = showHanzi ? pinyin : '';
   const coach = r.coach ? onCoach : undefined;
+  const toggleHisPinyin = tr?.showTarget && fullPinyin ? (e: MouseEvent) => {
+    e.stopPropagation();
+    track('study.you_said_pinyin', { card_type: target!.cardType, action: hisPinyin ? 'close' : 'open', target: tr.target.kind, source: target!.source ?? 'spoken', ...(target!.where ? { where: target!.where } : {}) });
+    setHisPinyin((v) => !v);
+  } : undefined;
   return (
     <div
       className={`spoken-result spoken-result--${stateClass}${toned ? ` spoken-result--tone-${toned}` : ''}${compact ? ' spoken-result--compact' : ''}`}
@@ -405,13 +472,19 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
         ? <RoundButton icon={ICON.play} label={YOU_SAID_PLAY_LABEL} onClick={onPlay} testId="you-said-play" />
         : coach && <span className="spoken-result-side" aria-hidden="true" />}
       <div className="spoken-result-body">
-        <span className="spoken-result-sr" data-testid="spoken-result-label">{r !== base ? `You said ${transcript.trim()}${fullPinyin ? ` (${fullPinyin})` : ''}. ${toned ? `${sentenceWordPill(correct)} — ${sentenceToneChip(toned, sentenceExample)}` : INSTANT_USED_IN_SENTENCE}.` : spokenResultLabel(r, correct, fullPinyin)}</span>
+        <span className="spoken-result-sr" data-testid="spoken-result-label">{r !== base ? `You said ${transcript.trim()}${fullPinyin ? ` (${fullPinyin})` : ''}. ${toned ? `${sentenceWordPill(correct)} — ${sentenceToneChip(toned, sentenceExample)}` : r.chip}.${tr?.showTarget ? ` ${onExample ? PRODUCTION_EXAMPLE_LABEL : SPOKEN_TARGET_ANSWER_LABEL}: ${tr.target.hanzi}.` : ''}` : tr ? spokenTargetLabel(tr, fullPinyin) : spokenResultLabel(r, correct, fullPinyin)}</span>
         <span className="spoken-result-said" aria-hidden="true">
           <span className="spoken-result-label">You said</span>
           {showHanzi && (
-            <span className="spoken-result-hanzi" lang="zh-CN" data-testid="spoken-result-hanzi">
+            <span
+              className={`spoken-result-hanzi${toggleHisPinyin ? ' spoken-result-hanzi--tap' : ''}`}
+              lang="zh-CN"
+              data-testid="spoken-result-hanzi"
+              onClick={toggleHisPinyin}
+              title={toggleHisPinyin ? (hisPinyin ? 'Hide your pinyin' : 'Show your pinyin') : undefined}
+            >
               {r.chars.length === 0 ? '…' : r.chars.map((c, i) => (
-                <span key={i} className={`spoken-mark spoken-mark--${c.mark}`} data-mark={c.mark}>{c.char}</span>
+                <span key={i} className={`spoken-mark spoken-mark--${c.mark}${'word' in c && c.word ? ' spoken-mark--word' : ''}`} data-mark={c.mark} data-word={'word' in c && c.word ? 'true' : undefined}>{c.char}</span>
               ))}
             </span>
           )}
@@ -421,6 +494,29 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
             </span>
           )}
         </span>
+        {/* What he was trying to say: the answer, or the example he picked (its word picked out), with its pinyin in words. */}
+        {tr?.showTarget && (
+          <span className="spoken-result-target" data-testid="spoken-result-target" data-kind={tr.target.kind}>
+            <span className="spoken-result-target-line">
+              <span className="spoken-result-label" aria-hidden="true">{onExample ? PRODUCTION_EXAMPLE_LABEL : SPOKEN_TARGET_ANSWER_LABEL}</span>
+              <span className="spoken-result-target-hanzi" lang="zh-CN" data-testid="spoken-result-target-hanzi" aria-hidden="true"><TargetHanzi r={tr} /></span>
+              {onExample && target?.onPlayExample && (
+                <button
+                  type="button"
+                  className="spoken-result-target-play"
+                  aria-label="Play the example"
+                  data-testid="spoken-result-target-play"
+                  onClick={(e) => { e.stopPropagation(); target.onPlayExample?.(); }}
+                >
+                  ▶
+                </button>
+              )}
+              {/* The word's pinyin beside it (one short line); a sentence's on its own line under it. */}
+              {!onExample && targetPinyin && <span className="spoken-result-target-pinyin" data-testid="spoken-result-target-pinyin" aria-hidden="true">{targetPinyin}</span>}
+            </span>
+            {onExample && targetPinyin && <span className="spoken-result-target-pinyin" data-testid="spoken-result-target-pinyin" aria-hidden="true">{targetPinyin}</span>}
+          </span>
+        )}
         {toned ? (
           <span className="spoken-result-tone" aria-hidden="true">
             <SentenceWordPill word={correct} />

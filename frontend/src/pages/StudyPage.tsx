@@ -2090,6 +2090,9 @@ export function StudyCard({
   // read; else the instant read the result below shows (the same request — getInstantFeedback shares one call).
   const productionSaid = productionAttempt && spokenBack ? tidySpokenTranscript(spokenBack.transcript, card.note.hanzi) : '';
   const productionExample = spokenBack?.source === 'spoken' ? chosenExample : null;
+  const spokenAlternatives = useMemo<string[]>(() => {
+    try { return card.note.alternatives ? (JSON.parse(card.note.alternatives) as string[]) : []; } catch { return []; }
+  }, [card.note.alternatives]);
   const productionIsExample = !!productionSaid && !!exampleSentences && matchesExampleSentence(productionSaid, [productionExample?.hanzi, ...exampleSentences]);
   const productionRequest = useMemo<InstantRequest | null>(
     () => (productionSaid && exampleSentences && !productionIsExample
@@ -2299,6 +2302,17 @@ export function StudyCard({
             sentence={productionAttempt}
             sentenceTone={productionTone}
             sentenceExample={productionIsExample}
+            // What he was trying to say (shared/study/productionSentence.ts `spokenTargetResult`): the picked example,
+            // else the card's word — the row's second line, his take diffed against it.
+            target={{
+              cardType: card.card_type,
+              pinyin: card.note.pinyin,
+              alternatives: spokenAlternatives,
+              example: productionExample,
+              onPlayExample: productionExample ? () => playAudio(productionExample.audio_url, productionExample.hanzi, API_BASE) : undefined,
+              source: spokenBack.source,
+              where,
+            }}
           />
           {/* The word used in a sentence: the example he translated (to compare) + the instant read of his sentence. */}
           {productionAttempt && (
@@ -2312,6 +2326,7 @@ export function StudyCard({
               onPlayExample={(e) => playAudio(e.audio_url, e.hanzi, API_BASE)}
               exampleSentences={exampleSentences}
               where={pass ? 'homework' : 'session'}
+              exampleInRow
             />
           )}
           </div>

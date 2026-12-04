@@ -316,6 +316,63 @@ button.you-said-round:focus-visible {
 .spoken-mark--tone { color: var(--mark-tone); }
 .spoken-mark--extra { color: var(--mark-extra); }
 .spoken-mark--missing { color: var(--mark-missing); }
+/* The card's word's place in a picked example (shared/study/productionSentence.ts `spokenTargetResult`): weight only. */
+.spoken-mark--word { font-weight: 700; }
+
+/* What he was trying to say (Jerome, Dec 2026: "we could just have the correct answer there"): the row's second line is
+   the TARGET — the card's answer, or the example he picked with its word picked out — and its pinyin in words; his own
+   pinyin waits behind a tap on what he said. */
+.spoken-result-hanzi--tap { cursor: pointer; }
+.spoken-result-target {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+.spoken-result-target-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: 0.375rem;
+  min-width: 0;
+}
+.spoken-result-target-hanzi {
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.spoken-result-target-word {
+  font-weight: 800;
+}
+.spoken-result-target-pinyin {
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: var(--color-text-light);
+  text-align: center;
+}
+/* ▶ the example (the old "The example: … ▶" row's round button). */
+.spoken-result-target-play {
+  position: relative;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--color-text-light) 35%, transparent);
+  background: transparent;
+  color: var(--color-text);
+  font-size: 0.75rem;
+  cursor: pointer;
+  align-self: center;
+}
+.spoken-result-target-play::after {
+  /* A 44px touch target around the small ▶. */
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
 
 /* A word used in a sentence of his own (shared/instant-feedback sentenceTone): the box / row takes the SENTENCE's colour
    (✓ green · ≈ yellow · ✗ red · … blue while the instant read comes · grey when there is none); the word's own ✓ is a

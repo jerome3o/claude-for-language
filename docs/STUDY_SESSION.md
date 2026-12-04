@@ -3908,8 +3908,8 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     `contains` was already an accepted verdict, so Good / Easy, Hard mode and the homework pass's Got it suggestion follow
     unchanged. A take without the word is judged as before (✕ Didn't match / ≈ Close). Jerome's case: "to ask for time
     off", no example tapped, 你需要请假 for 请假 → ✓ Used in a sentence + the read of his own sentence.
-  - **Answer side** under the row: the example he translated, "The example: 我去银行取钱。 ▶" (+ its pinyin; ▶ plays its
-    clip) to compare, then Jev's instant read of his sentence (docs/INSTANT_FEEDBACK.md; `productionSentenceRequest`): a
+  - **Answer side** under the row: the example he translated is the row's own second line since Dec 2026 ("You said"
+    against the target, below; it was "The example: 我去银行取钱。 ▶" under the row), then Jev's instant read of his sentence (docs/INSTANT_FEEDBACK.md; `productionSentenceRequest`): a
     picked example → surface `translate` (its English as `prompt_en`, its Chinese as the model answer, the word + meaning as
     the focus); his own sentence → `read_sentence` (the word + its meaning — the read card's very request, so a cached read
     is shared). Saying one of the note's example sentences (the picked one or any other) = no read at all; nothing wrong
@@ -3922,10 +3922,41 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   - **Word ✓, sentence ✓ / ≈ / ✗** (Nov 2026, Jerome on 方面: picked 他在学习方面很聪明, said 学习方面他很聪明, and the row was
     fully green — "I got the WORD right but didn't really say the sentence right"): the row takes the SENTENCE's colour
     (`sentenceTone`, docs/INSTANT_FEEDBACK.md "Word ✓, sentence ✓ / ≈ / ✗") and the word's ✓ is a small green pill inside
-    it ("✓ 方面"). The example row marks the example's characters he didn't say (`diffHanzi`, underlined + yellow ink),
-    and under it **🎤 Say it** practises the example itself (the Coach's practise row — `practiseSentence`, the compact
+    it ("✓ 方面"). His take is marked against the example in the row itself (below), and under the row **🎤 Say it** practises the example itself (the Coach's practise row — `practiseSentence`, the compact
     "You said" row green / yellow / red, characters marked; practice only, nothing kept, retry at will; analytics
     `coach.practise_say { surface: production_example }`).
+  - **"You said" against the target** (Dec 2026; Jerome, Lab, 困惑 "confused": he picked an English example, said
+    对这件事感觉很混乱, and the answer side showed a red "You said" with a run-together pinyin line of his transcript
+    ("duì zhèjiànshìgǎnjuéhěnhùnluàn") and "✗ Quite different from the answer" — "Instead of the weird pinyin in the red box
+    in the middle, we could just have the correct answer there. I clicked on an example sentence on the previous screen
+    and was trying to say that, so I want to see it diffed against that."). The typing cards' spoken "You said" row (a
+    spoken answer and 🎤 Say it practice on meaning → 汉字 / audio → 汉字; web `YouSaidRow target`, Lab `SpokenResultRow
+    target`) now holds his take against WHAT HE WAS TRYING TO SAY — ONE rule, `spokenTargetResult` /
+    `spokenTargetLabel` in `shared/study/productionSentence.ts` (Lab core `ProductionSentence.spokenTarget` /
+    `spokenTargetLabel`, parity-tested by `parity/fixtures/spoken-target.ts` → `SpokenTargetParityTest`):
+    - **The target** is the picked example (`example_key`) unless the take is simply the word (an accepted verdict other
+      than `contains`); otherwise — no pick, another card type, the word said — the card's word, as before.
+    - **The row**: "You said" + his take marked against the target (the slim diff's colours; in an example the
+      characters at the word's place are **bold**), then the TARGET as the second line — "Answer 困惑 kùnhuò" (the card's
+      pinyin, on one line) or "The example 这道数学题让我很**困惑**。 ▶" with the sentence's pinyin in words under it
+      (`wordsPinyinLine` over the device segmenter, else the row's own) — then the chip. Never his transcript's pinyin as
+      that line: a tap on what he said shows / hides it (`study.you_said_pinyin { card_type, action: open | close, target:
+      word | example, source, where }`). The word target shows only when it didn't match (close / didn't match); a
+      match, a homophone and the word inside a sentence of his own keep the row as before, his pinyin included.
+    - **The verdict about the word in the example** (`use`), from the diff's parts at the word's place: the word said →
+      `matches` "✓ Matches the example" / `used` "✓ Used in a sentence" (the sentence tone / word pill as before);
+      otherwise only tones off there → "≈ Tone off on 困惑"; other characters there → "✗ Used 混乱 instead of 困惑";
+      nothing there → "✗ Left out 困惑". Never "Quite different from the answer" while he was saying a sentence. The
+      card's own verdict (right or not, the rating, Hard mode) is unchanged.
+    - The example is shown once: "The example: … ▶" under the row is gone (its 🎤 Say it practise stays,
+      `ProductionSentenceResult exampleInRow`).
+    - **His pinyin, by word.** The "You said" pinyin line (`answerDiffPinyinPieces`, Lab `AnswerDiff.pinyinPieces`,
+      parity-tested) now also splits a run he ADDED at its words — that run is one diff part, so its syllables came out
+      run together ("duì zhè jiànshìgǎnjuéhěnhùnluàn" → "duì zhèjiàn shì gǎnjué hěn hùnluàn").
+    Tests: `productionSentence.test.ts`, `answer-diff.test.ts`, web `YouSaid.test.tsx`, E2E
+    `production-card-sentence.spec.ts` (Jerome's 困惑 with a made-up example) + `study-speak-answer.spec.ts`, Lab
+    `SpokenTargetParityTest`, `SpokenResultRowTest`, `ProductionSentenceScreenshots` (`study-production-13…15`).
+    Screenshots `docs/pr-screenshots/you-said-answer-diff/`.
   - Analytics `study.production_sentence_pick { action: select | clear, index, source: card | set, offered, where }`,
     `study.production_sentence_said { chosen, result: sentence | word | missed, where }` (+ the instant line's
     `feedback.instant_*` / `feedback.pill_*`).
