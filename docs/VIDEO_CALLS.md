@@ -805,7 +805,7 @@ own side; the tutor runs it; the result is kept with the lesson.
   an **IN-CALL ACTIVITIES** block (`activitiesNotes`, `services/calls/activities.ts`), so homework can follow
   up on what went wrong.
 
-The activities (9 hand-written samples + 5 Arrange the room scenes in the catalogue):
+The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios in the catalogue):
 
 | Kind | How it works | Samples |
 |---|---|---|
@@ -816,7 +816,8 @@ The activities (9 hand-written samples + 5 Arrange the room scenes in the catalo
 | ❓ **Quick quiz** (`quiz`) | The asker sees the next question with its answer and pushes it (**Ask ▸**); a listening question plays on both devices with the text hidden; the answerer's pick shows live on the asker's screen; Reveal auto-marks, the asker can override ✓ / ✗. | tones minimal pairs (买/卖, 汤/糖, 有/又…), measure words |
 | 🎧 **Review together** (`review`) | Built per call from the student's "Needs your ear" recordings, flagged cards and the tutor's needs-work marks (docs/RECORDING_REVIEW.md). One shared list + selection (either selects); "play for both" plays the student's take / the reference clip on each device; the tutor marks Listened / Needs work + note (a real mark). | — (per call) |
 | ✍️ **Dictation** (`dictation`) | The reader sees the word, says it (or plays it for both) and starts the round; the writer types it in characters — the reader watches it being typed (throttled `draft` actions); Submit; Reveal checks it (`isHanziAnswerCorrect`, punctuation ignored) and shows a character diff; the reader can override the mark. | everyday words |
-| 🛋️ **Arrange the room** (`arrange`, 摆一摆) | The tutor guides in Chinese from a target layout; the student drags the things from a tray into the empty room; she watches his board live; **Check** scores it (below). | bedroom, my desk (beginner); kitchen, classroom (elementary); fruit stall (intermediate) |
+| 🛋️ **Arrange the room** (`arrange`, 摆一摆) | The tutor guides in Chinese from a target layout; the student drags the things from a tray into the empty room; she watches his board live; **Check** scores it (below). | bedroom, my desk (beginner); kitchen, classroom, bathroom, living room, set the table, park (elementary); fruit stall, shop shelf, bookcase, street corner (intermediate) |
+| 📞 **Book by phone** (`booking`, 打电话预订) | The student calls with a task card (day, time, how many, his name…); the tutor takes the booking on a console (what is full, seats / rooms, dishes to order ahead, a phrasebook) and fills in the form; **Confirm booking** checks every field on both screens (below). | book a table 打电话订位 (elementary); book a hotel room 打电话订房 (intermediate) |
 
 ### Arrange the room (摆一摆)
 
@@ -827,7 +828,8 @@ An asymmetric-information game: Jerome has to understand where things go from wh
   ▶), a live copy of his board, and **Words for this game** (the scene's position words; this round's
   highlighted). The **arranger** (a, the student) sees the same room EMPTY and the round's things in a tray —
   pictures only (字 Labels toggles hanzi labels on his device). He drags them in with the mouse / finger, or
-  taps one and then the room; a selected thing has ⟳ Turn (things that face a way, e.g. a chair), ⬇ Under it /
+  taps one and then the room; a selected thing has ⟳ Turn (things that face a way, e.g. a chair — 90° a tap; 45° for
+  things that can also stand slanting, 斜着放; chopsticks / a book only go round half a turn), ⬇ Under it /
   ⬆ On top (over a table or bed in a top-down room) and ↩ Tray (dragging it off the room does the same).
 - **Live** — while he drags, the position goes to the room every `ARRANGE_LIVE_MS` (150 ms) plus on the drop,
   as ordinary `activity_action { arrange_move { item, x, y, r?, under? } }` / `arrange_remove { item }`; the
@@ -836,19 +838,36 @@ An asymmetric-information game: Jerome has to understand where things go from wh
   (`arrangeVerdict`, `shared/call-activities/arrange.ts`): still in the tray → *not placed*; centre further than
   the scene's `tolerance` (9 board units of 100) from its spot → *in the wrong place*; on it where it belongs
   under it (or the other way) → *on it, not under it*; a thing that turns facing another way → *facing the wrong
-  way*. Both screens ring the wrong things red with a dashed green ghost where they belong, show "3 / 4 in the
-  right place" and the sentence for each miss; **Next room ▸** (either) starts the next round with the tray full.
-  The header score counts things right / checked across rounds.
-- **Content** (`shared/call-activities/arrange-scenes.ts`, DATA): five scenes — bedroom, kitchen, classroom
-  (seen from above: on / under matters) and a desk, a fruit stall (seen from the front: shelves, under the
-  desk). Each has 6–10 movable things, a few fixed landmarks (window, door, bed, 讲台, 秤…), three rounds of
-  4 → 6 → 8 things (上 / 下面 / 左边 / 右边, then 前面 / 后面 / 旁边 / 对着 / 挂, then 中间 / 对面 / 斜对面 /
-  最 / 正中间) and its word list. Everything is drawn from a small self-made shape library (rects, ellipses,
-  lines, polygons in a 100 × 100 box, `ARRANGE_SHAPES` → `arrangeShapeOps`) — no emoji, images or brands. The
-  shared tests check every sentence names its thing, every spot fits the board, no two spots of a round are
-  confusable, and every scene can be solved perfectly.
+  way* (a `symmetric` thing — chopsticks, a book lying flat — only by half a turn: r mod 180). **Copies**
+  (`same`: 两把椅子, 两辆出租车, 两条毛巾) look alike, so `arrangeVerdicts` scores them as a set: the copies on
+  the board are matched to their spots the way that scores best (most right, then most nearly right; at most
+  `ARRANGE_MAX_COPIES` = 4 a round, every order tried) — swapping two identical chairs is still right, and the
+  ringed one is the copy that is really wrong. Views therefore pair spot i with verdict i, never by piece id; a
+  sentence said for several copies is one row on the guide's list. Both screens ring the wrong things red with a
+  dashed green ghost where they belong, show "3 / 4 in the right place" and the sentence for each miss;
+  **Next room ▸** (either) starts the next round with the tray full. The header score counts things right /
+  checked across rounds.
+- **Content** (`shared/call-activities/arrange-scenes.ts`, DATA): twelve scenes. Seen from above (on / under
+  matters): bedroom, kitchen, classroom, bathroom (slippers pointing at the door, 两条毛巾), living room (the
+  sofa 斜着放 in the corner, 两把椅子面对面), set the table (bowls 各放一个, chopsticks 横着 / 竖着, the fish's
+  head 对着客人 — copies + a symmetric thing), park (a bench 背对着 the flowers, 两只鸭子, a kite stuck in the
+  tree), street corner (停在银行门口, 车头朝左, 斜着停 in the car park, 斜对面 across the crossroads). Seen from the
+  front (shelves): my desk, fruit stall, shop shelf (最上面一层, 从上往下数第二层, 第三层从左边数第二个, 牛奶下面那一层,
+  `tolerance` 5) and bookcase (从左边数第三本, a book 横着放 on top of another, 两个盒子叠起来, `tolerance` 4 — the
+  books stand 5 units apart). Each has 6–12 movable things, a few fixed landmarks, three rounds of 4 → 6 → 8
+  things (上 / 下面 / 左边 / 右边 first, then 前面 / 后面 / 旁边 / 对着 / 挂, then 中间 / 对面 / 斜对面 / 最 /
+  正中间 — and in the newer scenes ordinals, orientation, quantities and relative chains) and its word list. A
+  thing that turns faces the TOP of the board at r 0 (a chair's back is at the bottom of its shape, a car's nose at
+  the top); pieces may `turns`, `tilts` (45° steps, `ARRANGE_TILTS`), be `symmetric` or be copies (`same`).
+  Everything is drawn from a small self-made shape library (rects, ellipses, lines, polygons in a 100 × 100 box,
+  `ARRANGE_SHAPES` → `arrangeShapeOps`) — no emoji, images or brands (a cola can has a wave, a bank has columns).
+  The shared tests (`arrange.test.ts`) check every scene is valid, every sentence names its thing and is a full
+  sentence with tone-mark pinyin, every thing is used, every spot (turned or slanting: `arrangeBounds`) fits the
+  board, fixtures never overlap, no two spots of a round are confusable, two things only overlap when one is put
+  on the other (its sentence names it), copies stay ≤ 4 a round, and every scene can be solved perfectly.
 - **The room's guard** (`call-room.ts`): every value is checked by the engine (`stepArrange`: the piece must be
-  in this round, x / y finite and on the board, r ∈ 0 / 90 / 180 / 270 and only for things that turn, `under`
+  in this round, x / y finite and on the board, r ∈ 0 / 90 / 180 / 270 only for things that turn and 45 / 135 /
+  225 / 315 only for things that tilt (`arrangeRotationOk`), `under`
   only over a fixture that allows it, a move to the same spot is refused) and moves are rate-limited per device
   (`ARRANGE_MOVES_PER_SECOND` = 10 a second, token bucket; a flood is dropped silently, refused ones count).
 - **Never crashes the call**: the web view sits in its own `TileErrorBoundary` (inside the tile's); an unknown
@@ -864,7 +883,74 @@ An asymmetric-information game: Jerome has to understand where things go from wh
 - **Analytics**: `call.activity_start` carries `scene`; `call.activity_check` (`scene`, `round`, `right`,
   `total`, `role` arranger / guide / solo) from the device that pressed Check.
 - **Lab app**: `core/…/calls/ArrangeRoom.kt` (+ `ArrangeScenes.kt`, generated by `android-lab/parity/gen-arrange-scenes.ts`)
-  is parity-tested; `ui/calls/ArrangeTile.kt` draws the boards on a Canvas and drags with `awaitEachGesture`.
+  is parity-tested (verdicts incl. copies swapped / turned / missing, `rotationOk`, `nextTurn`, `bounds`);
+  `ui/calls/ArrangeTile.kt` draws the boards on a Canvas and drags with `awaitEachGesture`.
+- **Add a scene**: a new `ArrangeSpec` in `arrange-scenes.ts` (shapes into `ARRANGE_SHAPES`, words into `WORDS`),
+  add it to `ARRANGE_SCENES` (easiest first) and the scene list in `arrange.test.ts`, then regenerate
+  `ArrangeScenes.kt` (the command is at the top of `gen-arrange-scenes.ts`) and bump the count in
+  `CallActivitiesParityTest`. Check the layout by eye — render it (the target board of each round) before you ship.
+
+### 📞 Book by phone (打电话预订) — Dec 2026
+
+Jerome: "asymmetric information games… scenarios that I'll be in… a call where one person is the restaurant
+person, and I'm calling up to book, and they can see a console where you have to book a table… which day, how
+many people, dietary requirements… the reservation needs to be under someone's name as well."
+
+- **Roles** — the **caller** (`a`, the student by default) has a **task card** in Chinese (拼 / EN toggles per
+  device): "想订星期六（12月6号）的位子 · 晚上七点，七点半也可以 · 一共四个人 · 我姓张，弓长张。 · 我的电话是138 0571 2946。…"
+  plus Useful sentences, and while the call goes on "竹园饭店 is filling in your booking · 3 / 7". The **staff**
+  (`b`, the tutor) has the **console**: the calendar (restaurant: days × times, the full ones 满, tap a free time
+  to book day + time at once; hotel: the room types × 14 days, 满 where taken), the seats / rooms taken that day,
+  **Good to know** (包间 最低消费八百块, 北京烤鸭 要提前一天订, room prices, breakfast ¥58…), a **Phrasebook**
+  (请问几位？您贵姓？是哪个字？七点没有位子了，七点半可以吗？…) and the **form** — only the fields this call asks
+  for: day chips, time chips, a number, the surname and the phone typed (any IME; sent after a 300 ms pause), seat /
+  room / breakfast chips, dietary needs / dishes ordered ahead / special requests as toggles. **Confirm booking**
+  (the staff, or the host). Either player may **swap roles** (⋯) to practise taking bookings — a swap deals fresh details.
+- **The check** (`bookingChecks`, `shared/call-activities/booking.ts`) on both screens, per asked field: **Asked** /
+  **Booked** / ✓ ✗ with the Chinese label (日期 rìqī Date…): empty → *not filled in*; a value the card doesn't accept →
+  *not what they asked for*; an accepted time whose cell is full that day, or a seat / room taken that day (any night
+  of the stay) → *that was already full*. Kind to typing: a surname with 先生 / 女士 / 小姐 or spaces counts, a phone is
+  compared by its digits. The card lines of the check turn green / red; the header counts details right / checked.
+- **Flexible answers and full first choices**: a call can make a field **flexible** (time: the next slot is fine too —
+  "晚上七点，七点半也可以"; a seat / room: a second option — "想要一个包间，没有的话，靠窗也行") and make the caller's
+  **first choice full** on the console, so the staff has to negotiate (七点没有位子了，七点半可以吗？). The alternative
+  is always free; booking the full one scores *that was already full*.
+- **Scenarios = data** (`booking-scenarios.ts`): a fictional place, its form (field types `day` / `checkout` / `time` /
+  `count` / `surname` / `phone` / `choice` / `multi`, card templates with `{x}`, options with their card line and
+  console note) and a ladder of **calls**:
+  | Scenario | Calls (easy → hard) |
+  |---|---|
+  | 竹园饭店 Bamboo Garden Restaurant (`booking-restaurant`, elementary) | 简单订位 day · time · how many · name → 和朋友聚餐 + phone, a spelled surname, seats (flexible), 1–2 dietary needs, the first time full → 生日聚餐 + 包间 or by the window (first choice taken), dishes to order a day ahead (烤鸭 / 叫花鸡 / 佛跳墙), a cake / high chair / parking |
+  | 江边酒店 Riverside Hotel (`booking-hotel`, intermediate) | 订一间房 check-in · nights · room · name → 周末出游 + guests, breakfast, phone, a spelled surname, the first room type sold out → 全家旅行 3–5 nights with the check-out DATE, arrival time, extra bed / airport pick-up / non-smoking / high floor |
+- **Dealt per session** (`bookingDeal(spec, session_id, round, deal)`): a seeded generator (FNV + xorshift, the
+  engine's) picks "today" (a date in 2027, weekdays right), the day, time, party size, surname (common surnames only;
+  look-alikes 张 / 章, 陈 / 程, 王 / 汪 only when the call spells — 弓长张, 立早章, 耳东陈, 禾呈程, 三点水的汪…), an 11-digit
+  phone number (read with 幺), the options, and the console's full cells / taken rooms. Nothing dealt is stored: the
+  room and both apps compute the same card and console from the session; `data.deal` (0, then the version number on
+  a swap / restart) gives fresh details. Numbers / dates / times in words (`numberWords`, `dayWords`, `timeWords`,
+  `phoneWords`, `countWords` — 两, and 一 with its tone change: 一共 yígòng, 一晚 yì wǎn) are shared helpers.
+- **State**: `data.form` (field → value, canonical: a day offset, "HH:MM", a number, an option id, option ids in
+  option order, typed text cut to 20), `data.deal`, after Confirm `data.wrong` (the fields not right) and the result
+  (`items_right` / `items_total`, one detail line per field: "时间 ✗ 19:00 was already full — asked 19:00 / 19:30").
+  Action `booking_set { field, value }` (the staff, while playing; '' clears; a field this call doesn't ask, a value
+  the field can't take or no change → refused). The room's per-device token bucket (`ARRANGE_MOVES_PER_SECOND`) also
+  limits `booking_set`.
+- **Kept** — the summary adds `booking { venue, calls, fields_right, fields_total, missed }` (missed = the fields that
+  went wrong, by their Chinese label) and the per-field lines; the review page shows "11/16 booked right · Lost on the
+  phone: 电话 · 人数"; the homework agent's notes get a "Booking by phone" line.
+- **Never breaks the call**: the web view sits in its own `TileErrorBoundary`; the Lab body reads only bounded lookups;
+  typing never reaches the call's single-key shortcuts; no model, no TTS — deterministic.
+- **Solo test call**: both sides at once (card + console side by side when wide, stacked on a phone).
+- **Analytics**: `call.activity_start` (`activity_kind: booking`, `scene` = the venue); `call.booking_confirm`
+  (`venue`, `round`, `right`, `total`, `role` staff / solo) from the device that confirmed.
+- **Tests**: `shared/call-activities/booking.test.ts` (scenarios valid, words / numbers / dates, the deal deterministic
+  and different per session, every call × 60 seeds: a card line per field, values in range, first choices full only
+  when asked and the alternative free, a right booking scores all right; scoring of missing / wrong / full / kind
+  typing; the state machine, `mayAct`, swap / restart deals, the summary); worker `call-room-activities.test.ts`
+  (the room: roles, refused values, the typing flood, Confirm, a swap by the student, the stored summary); E2E
+  `e2e/tests/video-call-booking.spec.ts` (two people + solo); Lab parity (`bookByPhoneMatches` + the catalogue runs).
+- **Lab app**: `core/…/calls/BookByPhone.kt` (+ `BookingScenarios.kt`, generated by `android-lab/parity/gen-booking-scenarios.ts`)
+  is parity-tested; `ui/calls/BookingTile.kt` draws the card, the console, the form and the check.
 
 **Add an activity**: append a spec to `ACTIVITY_CATALOGUE` (`validateActivitySpec` + the catalogue test check
 it; the Lab parity test checks the Kotlin catalogue matches). A new KIND needs its types, `roundData` + a
@@ -1350,7 +1436,7 @@ summary, corrections, card-standard vocabulary). Processing is readiness-driven
 - **Board tab-complete**: after typing Chinese and a 500 ms pause (no IME composition), a grey ` - pīnyīn - meaning` after the caret; after an English word / short phrase (≥ 2 letters, ≤ 8 words) ` - 中文 - pīnyīn` — Tab (web) / a "⇥ …" chip (touch, Lab) types it in through the CRDT; rules (run detection, `direction`, formats, `glossStoreKey` with `GLOSS_CACHE_VERSION`) in `shared/calls/gloss.ts` (Lab `CallGloss.kt`, parity-tested); `POST /api/calls/:id/gloss { text, direction?: 'zh' | 'en' }` → zh `{ pinyin, english }` / en `{ chinese, pinyin }` (call members; Sonnet via `structuredCall`, thinking off, 6 s, hedged — Haiku too after 2.5 s or a failure, first good answer wins; the pinyin then goes through `services/calls/gloss-pinyin.ts` — every syllable must be a reading its character can have (pinyin-pro + the char dictionary), else that word takes the word dictionary's / pinyin-pro's reading — and `applyYiBuToneChanges`; cached per version + direction + text, one shared call per text finished in `waitUntil`, 60 model calls/min per user (429 + Retry-After); 503 without a key). Reliability (docs/VIDEO_CALLS.md "Tab-complete you can rely on"): a change that leaves the typist's segment as it was never restarts or drops the lookup, the board never aborts a request (it only stops waiting), a failure means seconds of quiet (`glossBackoffMs`), and the device's own gloss (`localGloss`: segmenter pinyin + a dictionary meaning; web `localBoardGloss`, Lab `LocalBoardGloss`) shows while the server's comes; analytics `call.board_gloss_lookup` — see docs/VIDEO_CALLS.md
 - **Lesson materials** (docs/VIDEO_CALLS.md "Lesson materials", `shared/materials`, `routes/materials.ts`, `services/materials/`): `/materials`, `/materials/:id` (no menu entry since Oct 2026 — added / presented from a call's ⋯ → Present material) uploads a PDF (pdf.js), PowerPoint (`frontend/src/services/materials/pptx.ts`: slide XML → text boxes + pictures on a canvas, `PPTX_RENDER_NOTE` = export as PDF for exact slides — no server converter / Container) or picture; the DEVICE draws the pages (1600 px JPEG) and uploads them. In a call ⋯ → 📑 Present material → the `material` tile for both (`material_open` / `material_page` / `material_close`; either turns pages; **☰ Contents** — the PDF outline / slide titles read on the uploader's device, `materials.toc`, else the pages by their first line — jumps both people to a section, `shared/materials/toc.ts`), Pen / Text over the page with annot messages carrying `target: material:<id>:<page>`, kept per page per lesson. Page pictures cached in the Cache API `materials-v1` (offline). The homework agent reads the presented materials (+ `list_materials` / `read_material` tools); MCP `list_materials` / `read_material`. `GET|POST /api/materials`, `PUT /api/materials/:id/original|pages/:n`, `POST …/complete`, `GET /api/materials/:id[/pages/:n/image|/original|/text|/annotations?lesson_id=]`, `PATCH|DELETE /api/materials/:id`, `POST …/share` `{ relationship_id }`, `DELETE …/share/:relId`
 - **Prepared activities** (docs/VIDEO_CALLS.md "Prepared activities", `services/prepared-activities/`, `shared/call-activities/prepared.ts`): after each lesson report (and nightly, and on demand) ONE `structuredCall` writes 5 activities of the existing kinds FOR THIS STUDENT from the last report (new words, corrections, topics), the board, struggles / mix-ups, homework words and the private profile; parsed + validated by the engine's rules, ≤ 2 repair rounds, on `call-processing-queue` (`prepare_activities`). The tutor's call menu lists them first ("For Jerome · from last lesson", `activity_start { activity_id: "prepared:<id>" }` — the CallRoom checks she's the tutor, `takePreparedForCall`), the student page has "🎲 Ready for next lesson" + "What <student> has covered" (`GET /api/relationships/:relId/coverage`). `GET|POST /api/relationships/:relId/prepared-activities`, `POST /api/prepared-activities/:id/dismiss|restore`; MCP `list_prepared_activities` / `prepare_activities`
-- **In-call activities** (docs/VIDEO_CALLS.md "In-call activities", `shared/call-activities`): ⋯ → 🎲 Activities starts a two-person activity from the catalogue for both (`activity` tile; plus **🎧 Review together**, kind `review`, built per call by `services/calls/review-activity.ts` from the student's "Needs your ear" queue + open flags + needs-work marks — clips play on both devices, the tutor's mark is a real mark; docs/RECORDING_REVIEW.md); the CallRoom runs the state machine (`activity_start` / `activity_action` / `activity_close` → `activity { session }`, `welcome.activity`); either person may start / end one, the relationship’s tutor is host (restart / swap — in Arrange the room and Directions either player may swap), who may press what is ONE pure rule `mayAct` (guesser-only picks, Next for whoever’s turn it is, answers attributed `by`), big role badges, describe = 8 choices + "Words you needed" → + Add as card; roles a / b per activity, solo = both roles; results → `call_activities` → `GET /api/calls/:id` `activities` (review page) and the homework agent's notes. Web `components/calls/activities/`; Lab `ui/calls/ActivityTile.kt` + core `CallActivities.kt` (parity-tested)
+- **In-call activities** (docs/VIDEO_CALLS.md "In-call activities", `shared/call-activities`): ⋯ → 🎲 Activities starts a two-person activity from the catalogue for both (`activity` tile; plus **🎧 Review together**, kind `review`, built per call by `services/calls/review-activity.ts` from the student's "Needs your ear" queue + open flags + needs-work marks — clips play on both devices, the tutor's mark is a real mark; docs/RECORDING_REVIEW.md); the CallRoom runs the state machine (`activity_start` / `activity_action` / `activity_close` → `activity { session }`, `welcome.activity`); either person may start / end one, the relationship’s tutor is host (restart / swap — in Arrange the room, Directions and Book by phone either player may swap), who may press what is ONE pure rule `mayAct` (guesser-only picks, Next for whoever’s turn it is, answers attributed `by`), big role badges, describe = 8 choices + "Words you needed" → + Add as card; roles a / b per activity, solo = both roles; results → `call_activities` → `GET /api/calls/:id` `activities` (review page) and the homework agent's notes. Web `components/calls/activities/`; Lab `ui/calls/ActivityTile.kt` + core `CallActivities.kt` (parity-tested)
 - **Timer, call sounds, my share visible** (round 7, docs/VIDEO_CALLS.md "Round 7"): ONE shared timer per call (`shared/calls/timer.ts`, Lab `CallTimer.kt` parity-tested) — countdown (1 / 2 / 3 / 5 / 10 min or typed) or stopwatch, held by the CallRoom in room time (`timer` messages, `welcome.timer`, storage key `timer`), run by the relationship's tutor only (solo: anyone; `canControlTimer`), the ⏱ pill in the top bar for both (web `components/calls/CallTimerPill.tsx`, Lab `ui/calls/CallTimerUi.kt`), a bell + flash + "Time's up" once per run at zero. Join / leave chimes + "Minghui joined / left" toasts from the presence events (`shared/calls/chime.ts`, Lab `CallChime.kt`: no chime for my own join or their reconnect within 8 s), synthesised tones (WebAudio `services/calls/callSounds.ts`, Lab `data/calls/CallChimePlayer.kt`), ⋯ → 🔔 Call sounds per device. The sharer's own share is VISIBLE by default with Draw / Type on it (`myShareTile` with `shown` + `surface`; a whole screen starts as the card — it would mirror itself; Hide my screen; 🪟 Mini window = the Document PiP)
 - **Screen share sound + no mirror** (docs/VIDEO_CALLS.md "Screen share: sound", `shared/calls/share.ts`, Lab `CallShare.kt` parity-tested): `getDisplayMedia(displayCaptureOptions())` asks for the tab's / system's sound (`suppressLocalAudioPlayback: false`, `systemAudio: 'include'`, never the call's own tab); the sound rides a SECOND audio transceiver (4th m-line, added by renegotiation for a 3-m-line peer) — never mixed into the mic or the recording — played by the viewer's own `<audio>` (`CallAudio`), `state.screen_audio`; no sound (window / macOS screen / Safari / Firefox / the Lab app) → the sharer's note "Sound isn't shared — share a Chrome tab and tick 'Also share tab audio'". The SHARER's screen tile is a compact card (`SharingCard`: You're sharing your screen · ⏹ Stop sharing · ✏️ Draw on it · 👁 Show it here, `myShareTile`) instead of a mirror; the viewer's stage is unchanged
 - **Drawing on a shared screen**: both people draw — the viewer over the other person's share, the sharer on their own screen tile (share bar → ✏️ Draw on it); pens default to a colour per role (`defaultAnnotColor`), **Keep** (`annot_mode`, shared) stops fading. The viewer draws / pings over the other person's share (`components/calls/AnnotationLayer.tsx`, `annot*` room messages, never stored); the sharer sees it on their preview and in a Document PiP mini window on Chrome desktop (`services/calls/annotationPip.ts`) — a browser can't draw on the real screen; the Lab app draws over every app (`ScreenAnnotationOverlay.kt`)

@@ -10,7 +10,7 @@ const out: string[] = [];
 out.push(`package dev.jeromeswannack.chineselearning.lab.core.calls
 
 /*
- * GENERATED from shared/call-activities/arrange-scenes.ts — the five scenes of Arrange the room (摆一摆)
+ * GENERATED from shared/call-activities/arrange-scenes.ts — the scenes of Arrange the room (摆一摆)
  * and the drawing library their things are drawn with. Do not edit by hand: change the TypeScript and
  * regenerate (CallActivitiesParityTest checks this file is exactly the TS data).
  */
@@ -51,7 +51,7 @@ for (const s of ARRANGE_SCENES) {
 ${s.fixtures.map((f) => `                ArrangeFixture(${q(f.id)}, ${q(f.hanzi)}, ${q(f.pinyin)}, ${q(f.english)}, ${q(f.shape)}, ${f.x}, ${f.y}, ${f.w}, ${f.h}${f.r !== undefined ? `, r = ${f.r}` : ''}${f.under ? ', under = true' : ''}),`).join('\n')}
             ),
             pieces = listOf(
-${s.pieces.map((p) => `                ArrangePiece(${q(p.id)}, ${q(p.hanzi)}, ${q(p.pinyin)}, ${q(p.english)}, ${q(p.shape)}, ${p.w}, ${p.h}${p.turns ? ', turns = true' : ''}),`).join('\n')}
+${s.pieces.map((p) => `                ArrangePiece(${q(p.id)}, ${q(p.hanzi)}, ${q(p.pinyin)}, ${q(p.english)}, ${q(p.shape)}, ${p.w}, ${p.h}${p.turns ? ', turns = true' : ''}${p.tilts ? ', tilts = true' : ''}${p.symmetric ? ', symmetric = true' : ''}${p.same ? `, same = ${q(p.same)}` : ''}),`).join('\n')}
             ),
             rounds = listOf(
 ${s.rounds.map((r) => `                ArrangeRound(

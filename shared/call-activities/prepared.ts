@@ -151,6 +151,9 @@ export function activityPreview(spec: ActivitySpec, max = 12): string[] {
     case 'arrange':
       for (const rd of spec.rounds) for (const t of rd.targets) out.push(`${t.say.hanzi} — ${t.say.english}`);
       break;
+    case 'booking':
+      for (const c of spec.calls) out.push(`${c.title_zh} — ${c.title}`);
+      break;
   }
   if (out.length > max) return [...out.slice(0, max - 1), `… and ${out.length - (max - 1)} more`];
   return out;
@@ -159,7 +162,7 @@ export function activityPreview(spec: ActivitySpec, max = 12): string[] {
 // ------------------------------------------------------------------ parsing a generated activity
 
 /** The defaults per kind (as the catalogue's samples): role names and the tutor's side. */
-export const KIND_ROLE_DEFAULTS: Record<Exclude<ActivityKind, 'review' | 'arrange' | 'directions'>, { role_names: { a: string; b: string }; tutor_role: ActivityRole }> = {
+export const KIND_ROLE_DEFAULTS: Record<Exclude<ActivityKind, 'review' | 'arrange' | 'directions' | 'booking'>, { role_names: { a: string; b: string }; tutor_role: ActivityRole }> = {
   // The STUDENT describes (they do the talking), the tutor guesses.
   describe: { role_names: { a: 'Describer', b: 'Guesser' }, tutor_role: 'b' },
   info_gap: { role_names: { a: 'Partner A', b: 'Partner B' }, tutor_role: 'a' },
@@ -213,7 +216,7 @@ export function parseGeneratedActivity(raw: unknown, id: string, fallbackLevel: 
   if (!isObj(raw)) return { spec: null, why: '', problems: ['not an object'] };
   const kind = raw.kind as ActivityKind;
   if (!PREPARED_KINDS.includes(kind)) return { spec: null, why: str(raw.why, MAX_WHY_CHARS), problems: [`kind must be one of ${PREPARED_KINDS.join(', ')}`] };
-  const defaults = KIND_ROLE_DEFAULTS[kind as Exclude<ActivityKind, 'review' | 'arrange' | 'directions'>];
+  const defaults = KIND_ROLE_DEFAULTS[kind as Exclude<ActivityKind, 'review' | 'arrange' | 'directions' | 'booking'>];
   const rn = isObj(raw.role_names) ? raw.role_names : {};
   const titleZh = str(raw.title_zh, 40);
   const base = {

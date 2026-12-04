@@ -42,12 +42,38 @@ import {
   ARRANGE_SHAPES,
   ARRANGE_SCENES,
   arrangeShapeOps,
+  arrangeBounds,
+  arrangeNextTurn,
+  arrangeRotationOk,
   arrangeVerdict,
   arrangeVerdicts,
   arrangeTally,
   arrangeWordsUsed,
   arrangeRoundPieces,
   underFixtureAt,
+  BOOKING_SCENARIOS,
+  bookingCalendar,
+  bookingChecks,
+  bookingDeal,
+  bookingDealOf,
+  bookingDetail,
+  bookingFilled,
+  bookingFormFields,
+  bookingSetValue,
+  bookingSummary,
+  bookingTally,
+  bookingValueText,
+  countWords,
+  dayWords,
+  dayShort,
+  nightsWords,
+  normPhone,
+  normSurname,
+  numberWords,
+  phoneWords,
+  timeWords,
+  weekdayOf,
+  type BookingSpec,
   type ArrangeSpec,
   type ActivitySession,
   type ActivitySpec,
@@ -80,7 +106,7 @@ const USERS = [T, S, X];
 const ACTION_TYPES = [
   'next', 'skip', 'reset_round', 'swap_roles', 'restart', 'finish', 'pick', 'ask', 'play_audio', 'reveal', 'mark',
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
-  'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'bogus',
+  'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -153,6 +179,9 @@ const garbage: Raw[] = [
   { type: 'arrange_move', item: 'lamp', x: 3, y: 4, r: null }, { type: 'arrange_move', item: 'lamp', x: 3, y: 4, r: '90' }, { type: 'arrange_move', item: 'lamp', x: 3, y: 4, under: 1 },
   { type: 'arrange_move', item: 'lamp', x: 3, y: 4, under: null }, { type: 'arrange_move', item: 'lamp', x: 1e400, y: 4 }, { type: 'arrange_remove' }, { type: 'arrange_remove', item: 3 },
   { type: 'arrange_move', item: 'lamp', x: -0, y: 0, r: -0 }, { type: 'arrange_move', item: 'chair', x: 40, y: 27, r: 90.5 }, { type: 'arrange_remove', item: 'constructor' },
+  { type: 'booking_set' }, { type: 'booking_set', field: 'day' }, { type: 'booking_set', field: 3, value: '1' }, { type: 'booking_set', field: 'day', value: 3 },
+  { type: 'booking_set', field: 'day', value: null }, { type: 'booking_set', field: 'constructor', value: 'x' }, { type: 'booking_set', field: 'x'.repeat(41), value: '1' },
+  { type: 'booking_set', field: 'party', value: '04' }, { type: 'booking_set', field: 'surname', value: '王'.repeat(30) }, { type: 'booking_set', field: 'diet', value: 'veg,,beef' },
 ];
 
 function actionPool(s: ActivitySession): Raw[] {
@@ -208,6 +237,24 @@ function actionPool(s: ActivitySession): Raw[] {
         else out.push({ type: 'arrange_move', item: pick(spec.pieces).id, x: r() * 100, y: r() * H });
       }
       for (const id of Object.keys(s.data.board ?? {})) out.push({ type: 'arrange_remove', item: id });
+      break;
+    }
+    case 'booking': {
+      const deal = bookingDealOf(s)!;
+      const fields = spec.fields;
+      for (let i = 0; i < 8; i++) {
+        const roll = r();
+        const w = deal.wants.length ? pick(deal.wants) : { field: 'day', want: '1', ok: ['1'] };
+        const f = fields.find((x) => x.id === w.field);
+        if (roll < 0.35) out.push({ type: 'booking_set', field: w.field, value: pick(w.ok) });
+        else if (roll < 0.45) out.push({ type: 'booking_set', field: w.field, value: '' });
+        else if (roll < 0.6 && f?.options?.length) {
+          const ids = f.options.map((o) => o.id);
+          out.push({ type: 'booking_set', field: f.id, value: f.type === 'multi' ? ids.filter(() => r() < 0.5).reverse().join(',') : pick(ids) });
+        } else if (roll < 0.7 && f?.slots) out.push({ type: 'booking_set', field: f.id, value: pick([...f.slots, '03:00', '19:15']) });
+        else if (roll < 0.8) out.push({ type: 'booking_set', field: w.field, value: pick(['0', '3', '6', '07', '13', '99', '-1', ' 2', '王先生', ' 张 ', '138 0000 1111', 'abc']) });
+        else out.push({ type: 'booking_set', field: pick(fields).id, value: pick(['1', '2', '19:00', 'hall', 'veg', '李']) });
+      }
       break;
     }
     case 'dictation': {
@@ -279,6 +326,23 @@ function happy(s: ActivitySession): [string, Raw][] {
       });
       if (spec.rounds[s.round].targets[0]) steps.push([A, { type: 'arrange_remove', item: spec.rounds[s.round].targets[0].piece }]);
       steps.push([pick([A, B]), { type: 'reveal' }], [B, { type: 'arrange_move', item: spec.rounds[s.round].targets[1]?.piece ?? 'x', x: 1, y: 1 }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'booking': {
+      // The staff fills in the form from the card: the first choice (the alternative when it is full), one field
+      // wrong every other call, one typed with a 先生; the caller tries to fill / confirm (refused); Confirm; Next.
+      const deal = bookingDealOf(s)!;
+      const first: Record<string, string> = {};
+      for (const w of deal.wants) first[w.field] = w.ok[0];
+      const full = new Set(bookingChecks(spec, deal, first).filter((c) => c.verdict === 'full').map((c) => c.field));
+      deal.wants.forEach((w, i) => {
+        let v = full.has(w.field) ? w.ok[1] : w.ok[0];
+        if (w.field === 'surname' && i % 2 === 0) v = `${v}先生`;
+        if (i === s.round + 1) v = w.ok[0];
+        steps.push([B, { type: 'booking_set', field: w.field, value: v }]);
+      });
+      steps.push([A, { type: 'booking_set', field: deal.wants[0]?.field ?? 'day', value: '' }], [A, { type: 'reveal' }]);
+      steps.push([B, { type: 'reveal' }], [B, { type: 'booking_set', field: 'day', value: '1' }], [H, { type: 'next' }]);
       break;
     }
     case 'dictation':
@@ -510,7 +574,7 @@ for (const spec of ARRANGE_SCENES) {
   for (const [ri, rd] of spec.rounds.entries()) {
     for (const t of rd.targets) {
       for (let i = 0; i < 6; i++) {
-        const pos = r() < 0.1 ? undefined : { x: t.x + Math.floor((r() - 0.5) * 24), y: t.y + Math.floor((r() - 0.5) * 24), r: pick([0, 90, 180, 270]), under: r() < 0.3 };
+        const pos = r() < 0.1 ? undefined : { x: t.x + Math.floor((r() - 0.5) * 24), y: t.y + Math.floor((r() - 0.5) * 24), r: pick([0, 45, 90, 135, 180, 270, 315, t.r ?? 0, ((t.r ?? 0) + 180) % 360]), under: r() < 0.3 };
         verdicts.push({ round: ri, piece: t.piece, pos: pos ?? null, verdict: arrangeVerdict(spec, t, pos) });
       }
     }
@@ -519,12 +583,38 @@ for (const spec of ARRANGE_SCENES) {
     const board = Object.fromEntries(rd.targets.filter(() => r() < 0.8).map((t) => [t.piece, { x: t.x + Math.floor((r() - 0.5) * 20), y: t.y, r: t.r ?? 0, under: r() < 0.2 }]));
     return { round: ri, board, verdicts: arrangeVerdicts(spec, ri, board), pieces: arrangeRoundPieces(spec, ri).map((p) => p.id) };
   });
+  // Copies (same): every thing near / on a spot, the spots shuffled among the round's things — copies
+  // swap places, some turned the other way, some missing (the matching of copies to spots).
+  for (const [ri, rd] of spec.rounds.entries()) {
+    for (let k = 0; k < 4; k++) {
+      const spots = rd.targets.map((t) => t);
+      for (let i = spots.length - 1; i > 0; i--) {
+        const j = Math.floor(r() * (i + 1));
+        if (r() < 0.6) [spots[i], spots[j]] = [spots[j], spots[i]];
+      }
+      const board = Object.fromEntries(rd.targets.filter(() => r() < 0.9).map((t, i) => {
+        const at = spots[i] ?? t;
+        return [t.piece, { x: at.x + (r() < 0.2 ? 6 : 0), y: at.y, r: r() < 0.25 ? ((at.r ?? 0) + 90) % 360 : at.r ?? 0, under: at.under ?? false }];
+      }));
+      boards.push({ round: ri, board, verdicts: arrangeVerdicts(spec, ri, board), pieces: arrangeRoundPieces(spec, ri).map((p) => p.id) });
+    }
+  }
   arrangeChecks.push({ id: spec.id, unders, verdicts, boards });
 }
 const bed = ARRANGE_SCENES[0];
+// Which ways each piece may face, where ⟳ Turn takes it, and the box it takes up (turning / tilting / symmetric).
+const arrangeTurns = ARRANGE_SCENES.flatMap((spec) => spec.pieces.map((p) => ({
+  id: spec.id,
+  piece: p.id,
+  ok: [-90, 0, 30, 45, 90, 135, 180, 225, 270, 315, 360].map((deg) => ({ r: deg, ok: arrangeRotationOk(p, deg) })),
+  next: [0, 45, 90, 135, 180, 225, 270, 315].map((deg) => arrangeNextTurn(p, deg)),
+  bounds: [0, 45, 90, 135, 180, 270].map((deg) => arrangeBounds(p.w, p.h, deg)),
+})));
 const arrangeOdd: ArrangeSpec[] = [
   { ...bed, id: 'arr-odd-1', room: { h: 0, floor: '' }, tolerance: 0, view: 'side' as never, rounds: [] },
   { ...bed, id: 'arr-odd-2', fixtures: [...bed.fixtures, bed.fixtures[0], { ...bed.fixtures[1], id: 'lamp', under: true }], pieces: [...bed.pieces, bed.pieces[0], { ...bed.pieces[1], id: '' }, { ...bed.pieces[2], id: 'x'.repeat(41) }] },
+  { ...bed, id: 'arr-odd-4', pieces: [...bed.pieces, { ...bed.pieces[0], id: 'tilty', tilts: true }, { ...bed.pieces[0], id: 'flippy', symmetric: true }, ...[1, 2, 3, 4, 5].map((n) => ({ ...bed.pieces[4], id: `c${n}`, same: 'c' })), { ...bed.pieces[4], id: 'c6', same: 'c', shape: 'bed_top' }],
+    rounds: [{ title: 'r', words: [], targets: [1, 2, 3, 4, 5].map((n) => ({ piece: `c${n}`, x: n * 10, y: 30, r: n === 5 ? 45 : n * 90 - 90, say: { hanzi: '椅子', pinyin: 'Yǐzi.', english: 'chairs' } })) }] },
   { ...bed, id: 'arr-odd-3', view: 'front', rounds: [
     { title: 'r', words: ['上', '没有'], targets: [
       { piece: 'nope', x: 1, y: 1, say: { hanzi: '', pinyin: '', english: '' } },
@@ -535,6 +625,90 @@ const arrangeOdd: ArrangeSpec[] = [
     { title: 'empty', words: [], targets: [] },
   ] },
 ];
+// ---- 📞 Book by phone: words, deals, values, checks, odd specs.
+const bookingWords = {
+  numbers: Array.from({ length: 101 }, (_, n) => ({ n, out: numberWords(n) })),
+  counts: [0, 1, 2, 3, 9, 10, 11, 12, 20].flatMap((n) => [4, 3].map((tone) => ({ n, tone, out: countWords(n, tone) }))),
+  nights: [1, 2, 3, 5].map((n) => ({ n, out: nightsWords(n) })),
+  times: ['00:00', '04:30', '07:00', '11:30', '12:00', '12:30', '13:00', '14:00', '17:45', '18:00', '19:30', '22:00', '23:30', '24:00', '7:00', 'x'].flatMap((t) => [true, false].map((period) => ({ t, period, out: timeWords(t, period) }))),
+  phones: ['13805712946', '1', '123', '1234', '12345678', '', '135441134929'].map((d) => ({ d, out: phoneWords(d) })),
+  weekdays: Array.from({ length: 40 }, () => {
+    const y = 2020 + Math.floor(r() * 12);
+    const m = 1 + Math.floor(r() * 12);
+    const d = 1 + Math.floor(r() * 28);
+    return { y, m, d, out: weekdayOf(y, m, d) };
+  }),
+  calendars: [[12, 25, 14], [2, 27, 7], [1, 1, 3], [6, 30, 2]].map(([m, d, n]) => ({ m, d, n, out: bookingCalendar(m, d, n) })),
+  surnames: ['王', ' 王先生 ', '张\u3000女士', '先生', '李小姐', '王 小 姐', '', '\u00a0'].map((v) => ({ v, out: normSurname(v) })),
+  phonesNorm: ['138-0571 2946', '', 'abc', '１２３'].map((v) => ({ v, out: normPhone(v) })),
+};
+const bookingDeals = [];
+for (const spec of BOOKING_SCENARIOS) {
+  for (let i = 0; i < 14; i++) {
+    const sid = `bk-${Math.floor(r() * 1e9).toString(36)}`;
+    for (let round = -1; round <= spec.calls.length; round++) {
+      const deal = i % 3;
+      const d = bookingDeal(spec, sid, round, deal);
+      // Random forms around the wants, scored.
+      const forms = [];
+      for (let k = 0; k < 4; k++) {
+        const form: Record<string, string> = {};
+        for (const w of d.wants) {
+          const roll = r();
+          if (roll < 0.15) continue;
+          form[w.field] = roll < 0.65 ? pick(w.ok) : roll < 0.8 ? `${w.want}先生` : pick(['0', '1', '3', '19:00', 'hall', 'king', 'veg,peanut', '', '13800001111']);
+        }
+        const checks = bookingChecks(spec, d, form);
+        forms.push({ form, checks, detail: bookingDetail(spec, checks), filled: bookingFilled(spec, round, form) });
+      }
+      const texts = spec.fields.flatMap((f) => [...d.wants.filter((w) => w.field === f.id).flatMap((w) => w.ok), '', '0', '5', '99', 'x', 'hall,window'].map((v) => ({ field: f.id, v, out: bookingValueText(f, v, d.days) })));
+      bookingDeals.push({ id: spec.id, sid, round, deal, out: d, forms, form_fields: bookingFormFields(spec, round).map((f) => f.id), texts, short: d.days.map(dayShort), day_words: d.days.map(dayWords) });
+    }
+  }
+}
+const bookingValues = [];
+for (const spec of BOOKING_SCENARIOS) {
+  for (const f of spec.fields) {
+    for (const v of ['', '0', '3', '6', '7', '13', '14', '07', '-1', '1.5', ' 3', '19:00', '19:15', '03:00', '王', '王先生', '长'.repeat(30), 'hall', 'window', 'room', 'nope', 'veg', 'beef,veg,beef', 'veg,', ',veg', 'veg,meat', 'king', 'yes', 'duck,soup', '12', '1']) {
+      bookingValues.push({ id: spec.id, field: f.id, v, out: bookingSetValue(spec, f, v) });
+    }
+  }
+}
+const resto = BOOKING_SCENARIOS[0];
+const bookingOdd: BookingSpec[] = [
+  { ...resto, id: 'bk-odd-1', window: 1, venue: '', business: { hanzi: '', pinyin: '', english: '' }, calls: [], staff_phrases: [] },
+  {
+    ...resto,
+    id: 'bk-odd-2',
+    fields: [
+      ...resto.fields,
+      resto.fields[0],
+      { id: 'x', type: 'choice', label: { hanzi: '', pinyin: '', english: '' }, stock: true, options: [] },
+      { id: 'y', type: 'bogus' as never, label: { hanzi: 'y', pinyin: '', english: '' }, grid: true },
+      { id: 'z', type: 'time', label: { hanzi: 'z', pinyin: '', english: '' }, slots: ['25:00', '25:00'] },
+      { id: 'n', type: 'count', label: { hanzi: 'n', pinyin: '', english: '' }, min: 5, max: 2 },
+      { id: 'm', type: 'multi', label: { hanzi: 'm', pinyin: '', english: '' }, options: [{ id: 'a,b', hanzi: 'a', pinyin: '', english: '', say: { hanzi: '', pinyin: '', english: '' } }, { id: 'a,b', hanzi: 'a', pinyin: '', english: '', say: { hanzi: 'a', pinyin: '', english: '' } }] },
+      { id: 'o', type: 'checkout', label: { hanzi: 'o', pinyin: '', english: '' } },
+    ],
+    calls: [
+      { title: 'c', title_zh: 'c', ask: ['nope', 'time', 'time', 'o', 'seating'], flex: ['party', 'surname', 'seating'], full: ['seating', 'm', 'diet'], days: [0, 9], times: ['25:00'], count: [5, 1] },
+      { title: '', title_zh: '', ask: [] },
+      { title: 'd', title_zh: 'd', ask: ['day', 'o', 'party', 'diet'], nights: [0, 9], count: [3, 99], pick: { diet: ['veg', 'meat'] }, multi: { diet: [0, 9] }, checkout_date: true },
+      { title: 'e', title_zh: 'e', ask: ['day', 'time', 'seating', 'm'], flex: ['time', 'seating'], full: ['time', 'seating'], pick: { seating: ['room'] } },
+    ],
+  },
+];
+// Odd specs that still play (deal + reduce must not crash): a choice whose pick has one option, flexible.
+const bookingPlayable: BookingSpec = {
+  ...resto,
+  id: 'bk-play',
+  calls: [{ title: 'p', title_zh: 'p', ask: ['day', 'seating', 'diet', 'time'], pick: { seating: ['room'], diet: ['veg'] }, flex: ['seating', 'time'], full: ['seating'], days: [6, 6], times: ['20:30'] }],
+};
+const bookingTallies = [
+  [], [{ round: 0, correct: null, skipped: true, detail: ['日期 ✗ x'] }],
+  [{ round: 0, correct: false, items_right: 3, items_total: 4, detail: ['日期 ✓ 周六 1/2', '人数 ✗ booked 3 — asked 4', ' ✗ odd'] }, { round: 1, correct: false, items_right: 1, detail: ['人数 ✗ again', '电话 ✗ not filled in — asked 138'] }, { round: 2, correct: true, items_total: 2 }],
+];
+
 const tallies = [
   [], [{ round: 0, correct: null, skipped: true }], [{ round: 0, correct: true, items_right: 3, items_total: 3 }, { round: 1, correct: false, items_right: 2 }, { round: 2, correct: false, items_total: 5 }],
 ];
@@ -555,6 +729,13 @@ writeFileSync(
     arrange_checks: arrangeChecks,
     arrange_odd: arrangeOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
     arrange_tallies: tallies.map((results) => ({ results, tally: arrangeTally(results as never), words: arrangeWordsUsed(bed, results as never) })),
+    arrange_turns: arrangeTurns,
+    booking_words: bookingWords,
+    booking_deals: bookingDeals,
+    booking_values: bookingValues,
+    booking_odd: bookingOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
+    booking_playable: { spec: bookingPlayable, problems: validateActivitySpec(bookingPlayable), deals: Array.from({ length: 30 }, (_, i) => bookingDeal(bookingPlayable, `p${i}`, 0, i)) },
+    booking_tallies: bookingTallies.map((results) => ({ results, tally: bookingTally(results as never), summary: bookingSummary({ spec: resto, results: results as never }) })),
     problems: ACTIVITY_CATALOGUE.map((s) => ({ id: s.id, problems: validateActivitySpec(s), total: totalRounds(s), blanks_a: s.kind === 'info_gap' ? blanksFor(s, 'a') : null, blanks_b: s.kind === 'info_gap' ? blanksFor(s, 'b') : null })),
     cell_keys: [[0, 0], [3, 1], [12, 7]].map(([a, b]) => ({ row: a, col: b, key: cellKey(a, b) })),
     hashes,

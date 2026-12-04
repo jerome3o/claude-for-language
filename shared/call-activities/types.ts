@@ -19,9 +19,9 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking'];
 
 export type ActivityRole = 'a' | 'b';
 export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate';
@@ -194,13 +194,23 @@ export interface ArrangeFixture extends ActivityWord {
   under?: boolean;
 }
 
-/** A movable thing (starts in the tray). `turns`: which way it faces matters (a chair) — it can be turned and is scored on it. */
+/**
+ * A movable thing (starts in the tray). `turns`: which way it faces matters (a chair) — it can be turned and is
+ * scored on it. `tilts` (with `turns`): it can also stand at 45° (斜着放 — a sofa in a corner, a car parked
+ * slanting); Turn then goes round in 45° steps. `symmetric` (with `turns`): it looks the same turned halfway
+ * round (chopsticks, a book lying down), so it is scored on its direction only (r mod 180). `same`: copies of
+ * one thing (两把椅子) share a `same` key — they look alike, so any copy may stand on any of their spots
+ * (`arrangeVerdicts` matches them up).
+ */
 export interface ArrangePiece extends ActivityWord {
   id: string;
   shape: string;
   w: number;
   h: number;
   turns?: boolean;
+  tilts?: boolean;
+  symmetric?: boolean;
+  same?: string;
 }
 
 /** Where a piece belongs in a round: its centre, which way it faces, on or under (`under`), and a sentence the guide can say. */
@@ -237,7 +247,7 @@ export interface ArrangePos {
  */
 export interface ArrangeSpec extends SpecBase {
   kind: 'arrange';
-  /** bedroom | kitchen | classroom | desk | market (analytics, the summary). */
+  /** bedroom | desk | kitchen | classroom | market | living_room | dinner | bathroom | park | store | bookcase | street (analytics, the summary). */
   scene: string;
   /** `top`: seen from above (on / under a table differ by `under`); `front`: seen from the front (a shelf, a stall). */
   view: 'top' | 'front';
@@ -252,7 +262,100 @@ export interface ArrangeSpec extends SpecBase {
   words: ActivityWord[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec;
+// ------------------------------------------------------------------ book by phone (打电话预订)
+
+/** How a booking form field is filled in (and how the caller's card says it). */
+export type BookingFieldType = 'day' | 'checkout' | 'time' | 'count' | 'surname' | 'phone' | 'choice' | 'multi';
+
+/** One option of a choice / multi field (a seat, a room type, a dish to order ahead, an allergy…). */
+export interface BookingOption extends ActivityWord {
+  id: string;
+  /** How the caller asks for it on the task card ("想要靠窗的位子"). */
+  say: ActivityWord;
+  /** What the staff console says about it ("最低消费八百块", "要提前一天订", "一晚四百二"). */
+  note?: ActivityWord;
+}
+
+/**
+ * A field of the staff's booking form. `say` is the caller's card line for it, `{x}` standing for the
+ * value (in hanzi / pinyin / English each); `flex_say` adds the second acceptable answer ("{x}也可以");
+ * `alt_say` (checkout) says it as a number of nights instead of a date ("住{x}").
+ */
+export interface BookingField {
+  id: string;
+  type: BookingFieldType;
+  label: ActivityWord;
+  say?: ActivityWord;
+  flex_say?: ActivityWord;
+  alt_say?: ActivityWord;
+  /** choice / multi. */
+  options?: BookingOption[];
+  /** time: the slots ("HH:MM", in order). */
+  slots?: string[];
+  /** time: the console shows a days × slots availability grid, some cells full. */
+  grid?: boolean;
+  /** choice: the console tracks which option is taken on which day (seats, rooms). */
+  stock?: boolean;
+  /** count. */
+  min?: number;
+  max?: number;
+}
+
+/**
+ * One phone call (a round): which fields the caller's card asks for and how hard it is. The concrete
+ * details (day, time, name, phone…) are dealt per session and round from a seed (`bookingDeal`), so both
+ * screens agree and every game is different.
+ */
+export interface BookingCall {
+  title: string;
+  title_zh: string;
+  /** The form fields this call fills (field ids, in the order the form and the score show them). */
+  ask: string[];
+  /** The day (check-in) is this many days from "today": [from, to]. */
+  days?: [number, number];
+  /** checkout: how many nights [from, to]. */
+  nights?: [number, number];
+  /** count fields: [from, to]. */
+  count?: [number, number];
+  /** time: the preferred time is one of these (default: every slot). */
+  times?: string[];
+  /** choice / multi: the options the want is dealt from (default: all). */
+  pick?: Record<string, string[]>;
+  /** multi: how many options the caller asks for [from, to]. */
+  multi?: Record<string, [number, number]>;
+  /** Fields with a second acceptable answer (time: the next slot; choice: another option). */
+  flex?: string[];
+  /** Flexible fields whose FIRST choice is full on the console (a time cell, a seat / room that day). */
+  full?: string[];
+  /** The card spells the surname by its parts (弓长张), and the surname may be a look-alike (张 / 章). */
+  spell?: boolean;
+  /** checkout: the card gives the check-out date (else the number of nights). */
+  checkout_date?: boolean;
+}
+
+/**
+ * 📞 Book by phone (打电话预订): the CALLER (a, the student) has a task card — book a table / a room with
+ * these details; the STAFF (b, the tutor) has the booking console (calendar with what is full, seats /
+ * rooms, dishes to order ahead, a phrasebook) and fills in the form from what they hear, then confirms.
+ * The check compares the form with the card, field by field, on both screens. Rules: ./booking.ts.
+ */
+export interface BookingSpec extends SpecBase {
+  kind: 'booking';
+  /** restaurant | hotel (analytics, the summary, the console's look). */
+  venue: string;
+  /** The place being called (fictional). */
+  business: ActivityWord;
+  /** How many days the console's calendar shows, from "today" (offset 0). */
+  window: number;
+  fields: BookingField[];
+  calls: BookingCall[];
+  /** The staff's phrasebook. */
+  staff_phrases: ActivityWord[];
+  /** Useful sentences for the caller. */
+  caller_phrases: ActivityWord[];
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -310,8 +413,12 @@ export interface ActivityRoundData {
   found_ms?: number | null;
   /** arrange: the arranger's board, piece id → where it is (a piece not in it is still in the tray). */
   board?: Record<string, ArrangePos>;
-  /** arrange: after Check, the pieces not in the right place (highlighted on both screens). */
+  /** arrange: after Check, the pieces not in the right place; booking: after Confirm, the fields not right. */
   wrong?: string[];
+  /** booking: the staff's form so far, field id → value (see `bookingSetValue`). */
+  form?: Record<string, string>;
+  /** booking: which deal of details this round plays (a swap / restart deals fresh ones). */
+  deal?: number;
 }
 
 export interface ActivitySession {
@@ -374,7 +481,9 @@ export type ActivityAction =
   | { type: 'arrange_remove'; item: string }
   // directions (arrive: either player — the walker's game sends it, the guide can confirm; lost: the walker)
   | { type: 'arrive' }
-  | { type: 'lost' };
+  | { type: 'lost' }
+  // booking (the staff): fill in one field of the form ('' clears it). Confirm = `reveal`.
+  | { type: 'booking_set'; field: string; value: string };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {
@@ -393,6 +502,8 @@ export interface ActivitySummary {
   lines: string[];
   /** arrange: the scene, rounds checked, pieces right / placed in all of them, the position words those rounds used. */
   arrange?: { scene: string; rounds: number; items_right: number; items_total: number; words: string[] };
+  /** booking: the venue, calls confirmed, fields right / checked in them, the fields that went wrong (hanzi labels). */
+  booking?: { venue: string; calls: number; fields_right: number; fields_total: number; missed: string[] };
 }
 
 /** Limits. */

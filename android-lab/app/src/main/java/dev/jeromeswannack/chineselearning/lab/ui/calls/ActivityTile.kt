@@ -113,7 +113,12 @@ data class ActivityActions(
     val wordAdded: (wordKind: String, where: String) -> Unit = { _, _ -> },
     /** Arrange the room: I pressed Check and the score came back ([role] arranger | guide | solo) — analytics. */
     val arrangeChecked: (round: Int, right: Int, total: Int, role: String) -> Unit = { _, _, _, _ -> },
+    /** Book by phone: my Confirm came back ([right] of [total] details; [role] staff | solo) — analytics. */
+    val bookingConfirmed: (round: Int, right: Int, total: Int, role: String) -> Unit = { _, _, _, _ -> },
 )
+
+/** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
+private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING)
 
 /** The room the activity tile leaves at its top for the faces box in a top corner (render-only, like the web's CallTiles). */
 val LocalActivityInsetTop = compositionLocalOf { 0.dp }
@@ -208,7 +213,7 @@ fun ActivityTile(
     }
 
     Column(modifier.fillMaxSize().background(Lab.colors.background).testTag("activity-tile")) {
-        ActivityHeader(v, solo && s.spec.kind != ActivityKinds.ARRANGE, onViewAs = { viewAs = it; actions.feel(ActivityFeel.TICK) }, endInset = endInset, initialMenu = seed.hostMenu, action = headerAction)
+        ActivityHeader(v, solo && s.spec.kind !in BOTH_SIDES, onViewAs = { viewAs = it; actions.feel(ActivityFeel.TICK) }, endInset = endInset, initialMenu = seed.hostMenu, action = headerAction)
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val wide = maxWidth >= 600.dp
             Column(
@@ -218,7 +223,7 @@ fun ActivityTile(
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     swapNotice?.let { SwapBanner(it) }
                     // What I do, big: the badge for my role (solo: the role I'm viewing as); none for a stranger or at the end.
-                    if ((solo || mine.isNotEmpty()) && s.phase != ActivityPhases.DONE && !(solo && s.spec.kind == ActivityKinds.ARRANGE)) RoleBadge(s.spec, role)
+                    if ((solo || mine.isNotEmpty()) && s.phase != ActivityPhases.DONE && !(solo && s.spec.kind in BOTH_SIDES)) RoleBadge(s.spec, role)
                     AnimatedContent(
                         // Review together: selecting an item is not a new round (the list stays put).
                         targetState = Triple(s.sessionId, if (s.spec.kind == ActivityKinds.REVIEW) 0 else s.round, s.phase == ActivityPhases.DONE),
@@ -236,6 +241,7 @@ fun ActivityTile(
                                 ActivityKinds.DICTATION -> DictationBody(v)
                                 ActivityKinds.REVIEW -> ReviewBody(v, wide)
                                 ActivityKinds.ARRANGE -> ArrangeBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.BOOKING -> BookingBody(v.s, v.me, v.role, v.actions, wide)
                                 in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
@@ -303,10 +309,11 @@ private fun ActivityHeader(v: ActivityView, solo: Boolean, onViewAs: (String) ->
             Text(s.spec.title, color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(progressLabel(s), color = Lab.colors.muted, fontSize = 11.sp, maxLines = 1)
         }
-        if (s.spec.kind == ActivityKinds.ARRANGE) {
-            // Arrange the room scores things, not rounds.
-            val t = dev.jeromeswannack.chineselearning.lab.core.calls.ArrangeRoom.tally(s.results)
-            if (t.total > 0) Pill("✓ ${t.right}/${t.total}", if (t.right > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (t.right > 0) Right else Lab.colors.muted)
+        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING) {
+            // Arrange the room / Book by phone score things / details, not rounds.
+            val t = if (s.spec.kind == ActivityKinds.ARRANGE) dev.jeromeswannack.chineselearning.lab.core.calls.ArrangeRoom.tally(s.results).let { it.right to it.total }
+            else dev.jeromeswannack.chineselearning.lab.core.calls.BookByPhone.tally(s.results).let { it.right to it.total }
+            if (t.second > 0) Pill("✓ ${t.first}/${t.second}", if (t.first > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (t.first > 0) Right else Lab.colors.muted)
         } else if (score.scored > 0) Pill("✓ ${score.correct}/${score.scored}", if (score.correct > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (score.correct > 0) Right else Lab.colors.muted)
         // My role is the big badge in the body; solo keeps the viewing-as switch here.
         if (solo) RoleSwitch(v, onViewAs)
@@ -366,6 +373,7 @@ internal fun roleBadgeIcon(kind: String, role: String): String = when (kind) {
     ActivityKinds.INFO_GAP -> "🧩"
     ActivityKinds.BUILD -> "🧱"
     ActivityKinds.ARRANGE -> if (role == "a") "🧺" else "🗣"
+    ActivityKinds.BOOKING -> if (role == "a") "📞" else "🗂"
     else -> "🎲"
 }
 
@@ -1147,7 +1155,9 @@ private fun DoneBody(v: ActivityView) {
     Text("🎉", fontSize = 56.sp)
     Text("Well done!", color = Lab.colors.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
     val arr = sum.arrange
+    val bk = sum.booking
     if (arr != null) Text("${arr.itemsRight} / ${arr.itemsTotal} things in the right place", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
+    else if (bk != null) Text("${bk.fieldsRight} / ${bk.fieldsTotal} details booked right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (sum.scored > 0) Text("${sum.correct} / ${sum.scored} right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
     Text(
         when (v.spec.kind) {

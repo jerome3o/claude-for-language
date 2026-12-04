@@ -97,7 +97,8 @@ private fun hex(s: String): Color {
     return Color(0xFF000000 or v)
 }
 
-private fun boxOf(p: ArrangePiece, r: Int): Size = if (r == 90 || r == 270) Size(p.h.toFloat(), p.w.toFloat()) else Size(p.w.toFloat(), p.h.toFloat())
+/** `arrangeBounds`: the upright box a thing takes up facing [r] (a slant is (w + h)·√½ square). */
+private fun boxOf(p: ArrangePiece, r: Int): Size = ArrangeRoom.bounds(p.w.toDouble(), p.h.toDouble(), r).let { (w, h) -> Size(w.toFloat(), h.toFloat()) }
 
 /** Draw [shape] (w × h board units) centred at (cx, cy) board units, turned [r]°; [u] = px per unit. */
 private fun DrawScope.thing(shape: String, w: Int, h: Int, cx: Float, cy: Float, r: Int, u: Float, alpha: Float = 1f) {
@@ -173,10 +174,11 @@ private fun ArrangeBoard(spec: ActivitySpec, round: Int, view: BoardView, modifi
             val y = if (fh >= 14) f.y - fh / 2f + 3.4f else f.y + 1f
             label(f.x.toFloat(), y.coerceIn(2.6f, h - 3f), f.hanzi, if (view.pinyin) f.pinyin else null)
         }
-        // Check: a ghost where each wrong thing belongs.
-        view.wrong?.let { wrong ->
-            for (t in targets) {
-                if (t.piece !in wrong) continue
+        // Check: a ghost on every spot whose verdict is wrong (spot i ↔ verdict i — copies can swap spots).
+        view.wrong?.let { _ ->
+            val vs = ArrangeRoom.verdicts(spec, round, view.board)
+            for ((i, t) in targets.withIndex()) {
+                if (vs.getOrNull(i)?.verdict.let { it == null || it == ArrangeRoom.RIGHT }) continue
                 val p = ArrangeRoom.piece(spec, t.piece) ?: continue
                 thing(p.shape, p.w, p.h, t.x.toFloat(), t.y.toFloat(), t.r ?: 0, u, alpha = 0.35f)
                 val b = boxOf(p, t.r ?: 0)
@@ -399,7 +401,7 @@ private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAct
         val selPos = sel?.let { board[it] }
         if (selPiece != null && selPos != null && !reveal && mayMove) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (selPiece.turns == true) SecondaryPill("⟳ Turn", Modifier.testTag("arrange-turn")) { place(selPiece.id, Offset(selPos.x.toFloat(), selPos.y.toFloat()), (selPos.r + 90) % 360, selPos.under) }
+                if (selPiece.turns == true) SecondaryPill("⟳ Turn", Modifier.testTag("arrange-turn")) { place(selPiece.id, Offset(selPos.x.toFloat(), selPos.y.toFloat()), ArrangeRoom.nextTurn(selPiece, selPos.r), selPos.under) }
                 if (ArrangeRoom.underFixtureAt(spec, selPos.x, selPos.y) != null) {
                     SecondaryPill(if (selPos.under) "⬆ On top" else "⬇ Under it", Modifier.testTag("arrange-under")) { place(selPiece.id, Offset(selPos.x.toFloat(), selPos.y.toFloat()), selPos.r, !selPos.under) }
                 }
@@ -472,8 +474,11 @@ private fun GuideSide(s: ActivitySession, actions: ActivityActions, live: Boolea
     val rd = spec.rounds?.getOrNull(s.round)
     val board = s.data.board.orEmpty()
     val reveal = s.phase == ActivityPhases.REVEAL
-    val verdicts = ArrangeRoom.verdicts(spec, s.round, board).associate { it.piece to it.verdict }
+    val verdicts = ArrangeRoom.verdicts(spec, s.round, board)
     val target = rd?.targets.orEmpty().associate { it.piece to ArrangePos(it.x, it.y, it.r ?: 0, it.under == true) }
+    // One row per sentence: copies said together ("把两把椅子…") share a row, scored by all their spots.
+    val rows = LinkedHashMap<String, MutableList<Int>>()
+    rd?.targets.orEmpty().forEachIndexed { i, t -> rows.getOrPut(t.say.hanzi) { ArrayList() } += i }
     val name = s.names[s.roles.a]?.trim()?.substringBefore(' ') ?: "Their"
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("🎯 The room should look like this", color = Lab.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -483,9 +488,12 @@ private fun GuideSide(s: ActivitySession, actions: ActivityActions, live: Boolea
             ArrangeBoard(spec, s.round, BoardView(board = board, wrong = if (reveal) s.data.wrong.orEmpty() else null), Modifier.testTag("arrange-live-board"))
         }
         Text("Say it in Chinese — one thing at a time:", color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        for (t in rd?.targets.orEmpty()) {
-            val v = verdicts[t.piece]
-            val state = if (reveal) (if (v == ArrangeRoom.RIGHT) "right" else "wrong") else if (board.containsKey(t.piece)) "placed" else "tray"
+        val targets = rd?.targets.orEmpty()
+        for (idx in rows.values) {
+            val t = targets[idx.first()]
+            val right = idx.all { verdicts.getOrNull(it)?.verdict == ArrangeRoom.RIGHT }
+            val placed = idx.all { board.containsKey(targets[it].piece) }
+            val state = if (reveal) (if (right) "right" else "wrong") else if (placed) "placed" else "tray"
             val tint = when (state) { "right" -> RIGHT; "wrong" -> WRONG; "placed" -> ACCENT; else -> Lab.colors.muted }
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Lab.colors.card).border(1.dp, if (state == "right" || state == "wrong") tint.copy(alpha = 0.5f) else Lab.colors.cardBorder, RoundedCornerShape(12.dp))
@@ -527,7 +535,10 @@ private fun GuideSide(s: ActivitySession, actions: ActivityActions, live: Boolea
 @Composable
 private fun CheckResult(spec: ActivitySpec, round: Int, board: Map<String, ArrangePos>, right: Int, total: Int) {
     val targets = spec.rounds?.getOrNull(round)?.targets.orEmpty()
-    val missed = ArrangeRoom.verdicts(spec, round, board).mapIndexed { i, v -> Triple(v, targets.getOrNull(i), ArrangeRoom.piece(spec, v.piece)) }.filter { it.first.verdict != ArrangeRoom.RIGHT }
+    // One line per distinct miss (two copies wrong the same way read once).
+    val missed = ArrangeRoom.verdicts(spec, round, board).mapIndexed { i, v -> Triple(v, targets.getOrNull(i), ArrangeRoom.piece(spec, v.piece)) }
+        .filter { it.first.verdict != ArrangeRoom.RIGHT }
+        .distinctBy { Triple(it.first.verdict, it.second?.say?.hanzi, it.third?.hanzi) }
     val all = right == total
     Column(Modifier.fillMaxWidth().testTag("arrange-result"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.clip(RoundedCornerShape(20.dp)).background((if (all) RIGHT else WRONG).copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 6.dp)) {

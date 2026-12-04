@@ -6,6 +6,8 @@
 
 import { validateArrangeSpec } from './arrange';
 import { ARRANGE_SCENES } from './arrange-scenes';
+import { validateBookingSpec } from './booking';
+import { BOOKING_SCENARIOS } from './booking-scenarios';
 import type { ActivityKind, ActivitySpec } from './types';
 
 const HAND_WRITTEN: ActivitySpec[] = [
@@ -285,7 +287,7 @@ const HAND_WRITTEN: ActivitySpec[] = [
   },
 ];
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES];
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS];
 
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
@@ -302,6 +304,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   review: { icon: '🎧', name: 'Review together', blurb: 'Recordings and flagged cards — both hear them' },
   arrange: { icon: '🛋️', name: 'Arrange the room', blurb: 'Tutor guides in Chinese, student puts things in place' },
   directions: { icon: '🧭', name: 'Directions (city walk)', blurb: 'One walks a 3D city, the other has the map and guides in Chinese' },
+  booking: { icon: '📞', name: 'Book by phone', blurb: 'One calls to book, the other takes the booking on the console' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -351,6 +354,9 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'arrange':
       p.push(...validateArrangeSpec(spec));
+      break;
+    case 'booking':
+      p.push(...validateBookingSpec(spec));
       break;
   }
   return p;

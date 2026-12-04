@@ -28,6 +28,7 @@ import { answerDiff } from '@shared/cards/answer-diff';
 import { AnswerDiffChars } from '../../study/AnswerDiff';
 import { ReviewView } from './ReviewView';
 import { ArrangeView } from './ArrangeView';
+import { BookingView } from './BookingView';
 
 export interface BodyProps {
   session: ActivitySession;
@@ -69,6 +70,8 @@ export function ActivityBody(p: BodyProps) {
       return <ReviewView {...p} spec={p.session.spec} />;
     case 'arrange':
       return <ArrangeView {...p} spec={p.session.spec} />;
+    case 'booking':
+      return <BookingView {...p} spec={p.session.spec} />;
     default:
       // A kind from a newer room: never crash — say so.
       return <p className="act-muted" data-testid="activity-unknown">This activity needs a newer version of the app — reload to play it.</p>;

@@ -1102,8 +1102,8 @@ export class CallRoom extends DurableObject<Env> {
         return;
       }
       case 'activity_action': {
-        // A move flood (arrange the room) is dropped before any work.
-        if (msg.action?.type === 'arrange_move' && !this.takeMove(a.clientId)) return;
+        // A move flood (arrange the room) / a typing flood (book by phone's form) is dropped before any work.
+        if ((msg.action?.type === 'arrange_move' || msg.action?.type === 'booking_set') && !this.takeMove(a.clientId)) return;
         const cur = await this.activity();
         // A stale / refused action: tell just the sender what is true now, so their screen catches up.
         if (!cur || cur.session_id !== msg.session_id) {
