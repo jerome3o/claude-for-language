@@ -3,6 +3,8 @@ package dev.jeromeswannack.chineselearning.lab.ui.realvoices
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
@@ -109,6 +111,11 @@ class RealVoicesListenScreenshotTest : LabScreenshotTest() {
 
     @Test fun studyListeningAnswer() {
         show(CardTypes.AUDIO_TO_HANZI, revealed = true, pass = false, name = "real-voices-listen-02-answer")
+        // Collapsed until tapped (Dec 2026: the example sentences come first); a tap opens it.
+        compose.onNodeWithText("Your own voice (1)").assertDoesNotExist()
+        compose.onNodeWithText("Heard in your audio", substring = true).performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
         compose.onNodeWithText("Your own voice (1)").assertExists()
     }
 
