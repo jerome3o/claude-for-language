@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { getCall } from '../api/calls';
 import { track, trackError } from '../services/analytics';
-import { ACTIVITY_CATALOGUE, REVIEW_ACTIVITY_ID } from '@shared/call-activities';
+import { ACTIVITY_CATALOGUE, DIRECTIONS_ACTIVITY_PREFIX, REVIEW_ACTIVITY_ID } from '@shared/call-activities';
 import { useCall, canShareScreen } from '../hooks/useCall';
 import { CallRecorder } from '../services/calls/recorder';
 import { Whiteboard } from '../components/calls/Whiteboard';
@@ -268,7 +268,8 @@ export function CallPage() {
   // Desktop shortcuts: 1–5 presets, B board, D draw, C chat, V video, S screen (not while typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      // defaultPrevented: someone used the key already (🧭 Directions' walking keys).
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
       const action = layoutShortcut(e.key);
       if (action) {
         e.preventDefault();
@@ -818,7 +819,15 @@ export function CallPage() {
     activity: {
       label: call.activity ? `🎲 ${call.activity.spec.title}` : 'Activity',
       content: call.activity ? (
-        <ActivityTile session={call.activity} myUserId={call.myUserId} act={call.actInActivity} close={call.closeActivity} />
+        <ActivityTile
+          session={call.activity}
+          myUserId={call.myUserId}
+          act={call.actInActivity}
+          close={call.closeActivity}
+          poses={call.poseBus}
+          sendPose={call.sendPose}
+          active={stageTiles.includes('activity')}
+        />
       ) : null,
     },
     text: {
@@ -1030,7 +1039,7 @@ export function CallPage() {
           onPick={(id, prepared) => {
             call.startActivity(id);
             track('call.activity_start', {
-              activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : ACTIVITY_CATALOGUE.find((a) => a.id === id)?.kind ?? null,
+              activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : ACTIVITY_CATALOGUE.find((a) => a.id === id)?.kind ?? null,
               role: !call.remote ? 'solo' : call.tutorId === call.myUserId ? 'tutor' : 'student',
             });
             if (prepared) {

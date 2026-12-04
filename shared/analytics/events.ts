@@ -212,6 +212,8 @@ export const ANALYTICS_EVENTS = {
   'material.contents_jump': e('calls', 'Jumped to a section from a lesson material’s Contents.', ['where', 'source']),
   'call.activity_start': e('calls', 'Started an in-call activity (either person may; role = the starter’s side: tutor / student / solo).', ['activity_kind', 'role']),
   'call.activity_word_add': e('calls', 'In-call activity "Words you needed": added a word as a card.', ['activity_kind', 'word_kind', 'where']),
+  'call.directions_round': e('calls', '🧭 Directions: a round ended (sent once, by the guide / solo player). outcome = found | skipped; city = the map id.', ['city', 'outcome', 'duration_ms', 'lost_pings', 'solo']),
+  'call.directions_unavailable': e('calls', '🧭 Directions could not show its 3D view: reason = nowebgl | lost | crash | not_desktop; role = walk | guide | solo.', ['reason', 'role']),
   'call.prepared_activity_start': e('calls', 'The tutor started one of the activities prepared for this student from earlier lessons (⋯ → 🎲 Activities → "For <student> · from last lesson").', ['activity_kind', 'position']),
   'call.layout': e('calls', 'Changed the call layout (▦).', ['preset']),
   'call.view_mode': e('calls', 'Switched between "Same view" and "My own view" in a call.', ['mode']),

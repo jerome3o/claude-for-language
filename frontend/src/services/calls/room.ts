@@ -175,6 +175,16 @@ export class CallRoomSocket {
   }
 
   /**
+   * A message that may be dropped (🧭 Directions poses, ~10 Hz): skipped while the socket still has
+   * unsent data queued, so a slow connection never piles poses up in front of signalling or chat.
+   */
+  sendLight(msg: ClientMessage): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount > 16_000) return false;
+    this.ws.send(JSON.stringify(msg));
+    return true;
+  }
+
+  /**
    * Leave the room: tell it first ("leave" — I stop counting as in the call at
    * once, so the other person's "is calling" banner goes away), then close.
    * `beacon` also sends the leave over sendBeacon, for a page that is being

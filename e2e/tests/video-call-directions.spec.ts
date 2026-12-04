@@ -1,0 +1,225 @@
+import { test, expect, APIRequestContext, Browser, BrowserContextOptions, Page } from '@playwright/test';
+import { pressJoin } from './fixtures/calls';
+
+/**
+ * 🧭 Directions (city walk) — docs/VIDEO_CALLS.md "In-call activities → Directions". Two people in a
+ * call: the student walks a 3D city with the keyboard, the tutor guides from the map (and sees what
+ * he sees). The walker's pose reaches the guide's map; reaching the target finishes the round for
+ * both; closing cleans up (no 3D engine left alive, the call's video tiles still there); a crash in
+ * the game shows its own "The game stopped" box, never a blank call; a phone gets a polite message.
+ */
+
+const API = process.env.E2E_API_URL || 'http://localhost:8787';
+const LAUNCH = process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {};
+
+test.use({
+  // SwiftShader: WebGL in a headless browser without a GPU.
+  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], ...LAUNCH },
+  permissions: ['camera', 'microphone'],
+});
+
+interface Stats { created: number; disposed: number; live: number; frames: number }
+
+async function api<T = unknown>(request: APIRequestContext, path: string, opts: { method?: 'GET' | 'POST'; token?: string; data?: unknown } = {}): Promise<T> {
+  const res = await request.fetch(`${API}${path}`, {
+    method: opts.method ?? 'GET',
+    headers: { 'content-type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+    data: opts.data === undefined ? undefined : JSON.stringify(opts.data),
+  });
+  if (!res.ok()) throw new Error(`${opts.method ?? 'GET'} ${path} → ${res.status()}`);
+  return (await res.json()) as T;
+}
+
+async function openAs(browser: Browser, token: string, opts: BrowserContextOptions = {}): Promise<Page> {
+  const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1366, height: 768 }, ...opts });
+  const page = await ctx.newPage();
+  await page.goto(`/?session_token=${token}`);
+  await page.locator('.header').waitFor({ timeout: 30000 });
+  return page;
+}
+
+async function joinCall(page: Page, callId: string) {
+  await page.goto(`/calls/${callId}`);
+  await expect(page.getByTestId('join-call')).toBeEnabled({ timeout: 20000 });
+  await page.getByTestId('record-toggle').uncheck();
+  await pressJoin(page);
+}
+
+async function startDirections(page: Page, city = 'clocktower') {
+  await page.getByLabel('More').click();
+  await page.getByTestId('menu-activities').click();
+  await expect(page.getByTestId('activity-picker-directions')).toBeVisible();
+  await page.locator(`[data-testid="activity-picker-row"][data-activity="directions:${city}"]`).click();
+}
+
+const stats = (p: Page) => p.evaluate(() => (window as unknown as { __directionsStats?: Stats }).__directionsStats ?? { created: 0, disposed: 0, live: 0, frames: 0 });
+
+async function seed(request: APIRequestContext, tag: string, name: string) {
+  const email = `dir-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const r = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name } });
+  return { email, token: r.session_token };
+}
+
+async function pair(browser: Browser, request: APIRequestContext, studentOpts: BrowserContextOptions = {}) {
+  const tutor = await seed(request, 'tutor', '王老师');
+  const student = await seed(request, 'student', 'Jerome');
+  const rel = await api<{ data: { id: string } }>(request, '/api/relationships', { method: 'POST', token: tutor.token, data: { recipient_email: student.email, role: 'tutor' } });
+  await api(request, `/api/relationships/${rel.data.id}/accept`, { method: 'POST', token: student.token });
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: tutor.token, data: { relationship_id: rel.data.id } });
+  const tp = await openAs(browser, tutor.token);
+  const sp = await openAs(browser, student.token, studentOpts);
+  await joinCall(tp, call.id);
+  await joinCall(sp, call.id);
+  return { tp, sp };
+}
+
+/** Hold a key on the walker's page (the game must have focus) for `ms`. */
+async function hold(page: Page, key: string, ms: number) {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(ms);
+  await page.keyboard.up(key);
+}
+
+test('two people: the walker walks with the keyboard, the guide’s map follows, arriving finishes the round, closing cleans up', async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  const { tp, sp } = await pair(browser, request);
+
+  // The tutor starts it from ⋯ → 🎲 Activities: she guides (and hosts), he walks.
+  await startDirections(tp);
+  await expect(sp.getByTestId('directions')).toHaveAttribute('data-role', 'walk', { timeout: 15000 });
+  await expect(tp.getByTestId('directions')).toHaveAttribute('data-role', 'guide');
+  await expect(sp.getByTestId('directions-goal')).toContainText('在超市门口等我');
+  await expect(tp.getByTestId('directions-goal')).toContainText('Wait for me at the supermarket door');
+  // The walker has no map; the guide has the map with the target and labels, and his view.
+  await expect(sp.getByTestId('directions-map')).toHaveCount(0);
+  await expect(tp.getByTestId('directions-map')).toBeVisible({ timeout: 15000 });
+  await expect(tp.getByTestId('directions-map-target')).toBeVisible();
+  await expect(tp.getByTestId('directions-map-label').filter({ hasText: '银行' })).toBeVisible();
+  await expect(tp.getByTestId('directions-around')).toBeVisible();
+  await expect(sp.getByTestId('directions-walk-view')).toHaveAttribute('data-state', 'ok', { timeout: 20000 });
+  await expect(tp.getByTestId('directions-watch-view')).toHaveAttribute('data-state', 'ok', { timeout: 20000 });
+  await expect(sp.getByTestId('directions-hint')).toBeVisible();
+
+  // He clicks into the city and walks east (W): the guide's map arrow moves east.
+  const arrow = tp.getByTestId('directions-map-walker');
+  const x0 = Number(await arrow.getAttribute('data-x'));
+  await sp.getByTestId('directions-walk-view').click();
+  await expect(sp.getByTestId('directions-hint')).toHaveCount(0);
+  await sp.keyboard.down('w');
+  await expect.poll(async () => Number(await arrow.getAttribute('data-x')), { timeout: 15000 }).toBeGreaterThan(x0 + 3);
+  // …and keeps going until he is at the supermarket door: both see 找到了！
+  await expect(sp.getByTestId('directions-found')).toBeVisible({ timeout: 30000 });
+  await sp.keyboard.up('w');
+  await expect(tp.getByTestId('directions-found')).toBeVisible({ timeout: 10000 });
+  await expect(tp.getByTestId('directions-found')).toContainText('找到了');
+  // The walker waits for the guide; the guide picks the next place.
+  await expect(sp.getByTestId('directions-next')).toHaveCount(0);
+  await tp.getByTestId('directions-next').click();
+  await expect(sp.getByTestId('directions')).toHaveAttribute('data-round', '1', { timeout: 10000 });
+  await expect(sp.getByTestId('directions-found')).toHaveCount(0);
+
+  // 🆘: the guide is told and the map pings where he is.
+  await sp.getByTestId('directions-lost').click();
+  await expect(tp.getByTestId('directions-lost-note')).toBeVisible({ timeout: 10000 });
+  await expect(tp.getByTestId('directions-map-lost')).toBeVisible();
+
+  await sp.getByTestId('directions-reset').click();
+  // Walking keys never reach the call's own shortcuts (D = Draw, A, S, …): the game stays on the stage.
+  await sp.getByTestId('directions-walk-view').click();
+  for (const k of ['d', 'a', 's', 'ArrowLeft']) await hold(sp, k, 250);
+  for (const p of [tp, sp]) await expect(p.getByTestId('call-tiles')).toHaveAttribute('data-stage', /activity/);
+  await expect(sp.getByTestId('directions')).toBeVisible();
+
+  // Close: the tile goes for both, no 3D engine is left alive, the call's video tiles are still there.
+  await tp.getByTestId('activity-close').click();
+  for (const p of [tp, sp]) {
+    await expect(p.getByTestId('directions')).toHaveCount(0, { timeout: 10000 });
+    await expect.poll(async () => (await stats(p)).live).toBe(0);
+    await expect(p.getByTestId('call-live')).toBeVisible();
+    await expect(p.getByTestId('call-tiles')).toBeVisible();
+    await expect(p.locator('video').first()).toBeAttached();
+  }
+  // The pointer is never left locked.
+  expect(await sp.evaluate(() => document.pointerLockElement === null)).toBe(true);
+  await tp.context().close();
+  await sp.context().close();
+});
+
+test('a crash inside the game shows “The game stopped” in the tile — the call carries on — and Restart brings it back', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const { tp, sp } = await pair(browser, request);
+  await startDirections(tp);
+  await expect(sp.getByTestId('directions-walk-view')).toHaveAttribute('data-state', 'ok', { timeout: 20000 });
+  await sp.getByTestId('directions-walk-view').click();
+  await sp.evaluate(() => ((window as unknown as { __DIRECTIONS_TEST_CRASH__?: boolean }).__DIRECTIONS_TEST_CRASH__ = true));
+  await expect(sp.getByTestId('directions-crashed')).toBeVisible({ timeout: 10000 });
+  await expect(sp.getByTestId('call-live')).toBeVisible();
+  await expect(sp.getByTestId('tile-error')).toHaveCount(0); // contained in the game, not the tile
+  await expect(sp.getByTestId('activity-tile')).toBeVisible();
+  expect((await stats(sp)).live).toBe(0);
+  // The guide is unaffected.
+  await expect(tp.getByTestId('directions-map')).toBeVisible();
+  await sp.evaluate(() => ((window as unknown as { __DIRECTIONS_TEST_CRASH__?: boolean }).__DIRECTIONS_TEST_CRASH__ = false));
+  await sp.getByTestId('directions-restart').click();
+  await expect(sp.getByTestId('directions-walk-view')).toHaveAttribute('data-state', 'ok', { timeout: 20000 });
+  await sp.getByTestId('directions-walk-view').click();
+  await hold(sp, 'w', 800);
+  await expect.poll(async () => (await stats(sp)).live).toBe(1);
+  await tp.context().close();
+  await sp.context().close();
+});
+
+test('alone: practise with the target shown; 10 start / close cycles leave nothing behind; nothing renders while the tab is hidden', async ({ browser, request }) => {
+  test.setTimeout(300_000);
+  const me = await seed(request, 'solo', 'Jerome');
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: me.token, data: {} });
+  const page = await openAs(browser, me.token);
+  await joinCall(page, call.id);
+
+  await startDirections(page, 'pagoda');
+  await expect(page.getByTestId('directions')).toHaveAttribute('data-role', 'solo', { timeout: 15000 });
+  await expect(page.getByTestId('directions-map-target')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('directions-walk-view')).toHaveAttribute('data-state', 'ok', { timeout: 20000 });
+
+  // Hidden tab: the loop stops (no frames), and starts again when visible.
+  await page.waitForTimeout(1000);
+  const setHidden = (hidden: boolean) => page.evaluate((h) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await setHidden(true);
+  await page.waitForTimeout(500);
+  const before = (await stats(page)).frames;
+  await page.waitForTimeout(2000);
+  expect((await stats(page)).frames).toBe(before);
+  await setHidden(false);
+  await expect.poll(async () => (await stats(page)).frames, { timeout: 10000 }).toBeGreaterThan(before);
+
+  // Start / close ten times: every engine made is disposed, the call is still live.
+  for (let i = 0; i < 10; i++) {
+    if (i > 0) await startDirections(page, ['clocktower', 'pagoda', 'tvtower'][i % 3]);
+    await expect(page.getByTestId('directions-walk-view')).toHaveAttribute('data-state', 'ok', { timeout: 20000 });
+    await page.getByTestId('activity-close').click();
+    await expect(page.getByTestId('directions')).toHaveCount(0, { timeout: 10000 });
+  }
+  const s = await stats(page);
+  expect(s.live).toBe(0);
+  expect(s.created).toBe(s.disposed);
+  expect(s.created).toBeGreaterThanOrEqual(10);
+  await expect(page.getByTestId('call-live')).toBeVisible();
+  await page.context().close();
+});
+
+test('on a phone the walker is told the game runs on a computer; the guide still has the map', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const { tp, sp } = await pair(browser, request, { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await startDirections(tp, 'tvtower');
+  await expect(sp.getByTestId('directions-mobile')).toBeVisible({ timeout: 15000 });
+  await expect(sp.getByTestId('directions-mobile')).toContainText('This game runs on a computer browser');
+  await expect(sp.getByTestId('directions-goal')).toBeVisible();
+  expect((await stats(sp)).created).toBe(0); // no 3D on the phone at all
+  await expect(tp.getByTestId('directions-map')).toBeVisible({ timeout: 15000 });
+  await expect(sp.getByTestId('call-live')).toBeVisible();
+  await tp.context().close();
+  await sp.context().close();
+});

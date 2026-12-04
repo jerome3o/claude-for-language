@@ -10,6 +10,7 @@ import type { TextDocSnapshot, TextOp, TextSelection } from './textDoc';
 import type { AnnotStroke, AnnotText, KeptAnnotations } from './annotate';
 import type { PresentedMaterial } from '../materials';
 import type { ActivityAction, ActivitySession } from '../call-activities/types';
+import type { DirectionsPose } from '../call-activities/directions';
 import type { CallDiagEvent } from './connection';
 import type { BoardPageMeta } from './pages';
 import type { ShowView, ShownState } from './follow';
@@ -114,6 +115,12 @@ export type ClientMessage =
   | { type: 'activity_start'; activity_id: string }
   | { type: 'activity_action'; session_id: string; action: ActivityAction }
   | { type: 'activity_close'; session_id?: string }
+  /**
+   * 🧭 Directions: the walker's position + view ([x, y, z, yaw, pitch]), ~10 Hz while moving. Relayed
+   * to the other person only, never stored; the room checks it (the walker of the running directions
+   * session, a valid pose, a rate limit) and drops anything else silently.
+   */
+  | { type: 'pose'; session_id: string; p: DirectionsPose }
   /** Keep drawings on the shared screen (true) or let them fade (false) — one setting for both. */
   | { type: 'annot_mode'; persist: boolean }
   | { type: 'chat'; text: string }
@@ -219,6 +226,8 @@ export type ServerMessage =
   | { type: 'annot_mode'; from: string; name: string; persist: boolean }
   /** The in-call activity after a start / action / close (null = closed). `from` = the client whose message caused it. */
   | { type: 'activity'; session: ActivitySession | null; from?: string; name?: string }
+  /** 🧭 Directions: where the walker (`from` = their client) is and looks. */
+  | { type: 'pose'; from: string; session_id: string; p: DirectionsPose }
   | { type: 'chat'; message: CallChatMessage }
   /** What the tutor shows now (after a `show`). */
   | { type: 'shown'; shown: ShownState | null }

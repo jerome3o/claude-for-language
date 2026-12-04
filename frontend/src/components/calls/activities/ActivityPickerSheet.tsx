@@ -11,7 +11,10 @@ import {
   ACTIVITY_CATALOGUE,
   ACTIVITY_KIND_INFO,
   ACTIVITY_KINDS,
+  DIRECTIONS_GAMES,
+  DIRECTIONS_LEVEL_LABEL,
   REVIEW_ACTIVITY_ID,
+  directionsActivityId,
   activityPreview,
   preparedActivityId,
   preparedSectionTitle,
@@ -138,6 +141,19 @@ export function ActivityPickerSheet({
                 <span className="act-sheet-summary">What needs the tutor’s ear — every clip plays on both devices; the tutor marks Listened / Needs work.</span>
               </span>
             </button>
+          </section>
+          <section className="act-sheet-group" data-testid="activity-picker-directions">
+            <h3><span aria-hidden="true">{ACTIVITY_KIND_INFO.directions.icon}</span> {ACTIVITY_KIND_INFO.directions.name} <span className="act-sheet-blurb">{ACTIVITY_KIND_INFO.directions.blurb}</span></h3>
+            <p className="act-sheet-note-small">The walker needs a computer (mouse + keyboard); the map works anywhere. Start easy.</p>
+            {DIRECTIONS_GAMES.map((g) => (
+              <button key={g.city} type="button" className="pm-row act-sheet-row" onClick={() => onPick(directionsActivityId(g.city))} data-testid="activity-picker-row" data-activity={directionsActivityId(g.city)}>
+                <span className="pm-main">
+                  <span className="pm-title">{g.title}<span className="act-sheet-zh"> · {g.title_zh}</span></span>
+                  <span className="pm-meta"><span className={`act-level dir-level-${g.level}`}>{DIRECTIONS_LEVEL_LABEL[g.level]}</span> 3D city walk · web</span>
+                  <span className="act-sheet-summary">{g.summary}</span>
+                </span>
+              </button>
+            ))}
           </section>
           {ACTIVITY_KINDS.map((kind) => {
             const info = ACTIVITY_KIND_INFO[kind];

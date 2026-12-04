@@ -66,6 +66,9 @@ export function ActivityBody(p: BodyProps) {
       return <DictationView {...p} spec={p.session.spec} />;
     case 'review':
       return <ReviewView {...p} spec={p.session.spec} />;
+    default:
+      // A kind this build doesn't render here (🧭 Directions has its own view; a newer room's kind).
+      return <p className="act-muted" data-testid="activity-unknown">This activity needs a newer version of the app — reload the page.</p>;
   }
 }
 

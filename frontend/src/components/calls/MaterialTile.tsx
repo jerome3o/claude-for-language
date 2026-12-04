@@ -82,7 +82,7 @@ export function MaterialTile({ presenting, store, persist, onPersist, myColor, o
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (e.defaultPrevented || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))) return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown') onTurn(Math.min(count - 1, page + 1));
       else if (e.key === 'ArrowLeft' || e.key === 'PageUp') onTurn(Math.max(0, page - 1));
     };

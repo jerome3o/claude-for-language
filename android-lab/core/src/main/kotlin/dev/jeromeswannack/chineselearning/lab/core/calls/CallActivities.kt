@@ -35,6 +35,13 @@ object ActivityKinds {
     const val DICTATION = "dictation"
     /** Review together: built per call by the room, never in the catalogue (so not in [ALL]). */
     const val REVIEW = "review"
+    /**
+     * 🧭 Directions (city walk): WEB ONLY by design (a 3D city walked with mouse + keyboard). The Lab
+     * app shows the tile with "This game runs on a computer browser" — never tries to play it.
+     */
+    const val DIRECTIONS = "directions"
+    /** Kinds this app shows but never plays (they need a computer browser). */
+    val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
     val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION)
 }
@@ -958,6 +965,7 @@ object CallActivities {
         ActivityKinds.QUIZ to ActivityKindInfo("❓", "Quick quiz", "Tutor asks, student answers live"),
         ActivityKinds.DICTATION to ActivityKindInfo("✍️", "Dictation", "Tutor says it, student writes it"),
         ActivityKinds.REVIEW to ActivityKindInfo("🎧", "Review together", "Recordings and flagged cards — both hear them"),
+        ActivityKinds.DIRECTIONS to ActivityKindInfo("🧭", "Directions (city walk)", "One walks a 3D city, the other has the map and guides in Chinese"),
     )
 
     /** `validateActivitySpec`: problems with a spec (empty = fine). */

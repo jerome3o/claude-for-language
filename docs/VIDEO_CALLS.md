@@ -825,6 +825,95 @@ Lab's `ActivityTile`.
 What I'd build next: handwriting in dictation (the stroke pad); a shared drag for sentence tiles; a timer /
 points race; activities as homework afterwards (the same spec played solo).
 
+### 🧭 Directions (city walk) — a live 3D game in the call (Dec 2026, web only)
+
+Jerome: "a live mini game in the video call where I control a 3D character". The **walker** (role `a`, the
+student by default) walks a 3D Chinese street scene in the browser; the **guide** (role `b`, the tutor, the host)
+has the **map** with the target and labelled landmarks and **sees what he sees** — asymmetric information, so she
+guides him there in Chinese (往前走、在第二个路口左转、过天桥、从地下通道过去、朝着塔走…).
+
+- **Start**: ⋯ → 🎲 Activities → **🧭 Directions (city walk)**: three cities, easy → hard (the row picks the map;
+  start easy). `activity_start { activity_id: "directions:<city>" }`; the room builds the spec from the city
+  (`buildDirectionsSpec`, `shared/directions/spec.ts`) — not in `ACTIVITY_CATALOGUE` (the Lab's parity catalogue).
+- **The cities are data** (`shared/directions/cities.ts`, pure TS, also bundled in the game's lazy chunk): a grid of
+  4 m cells (pavement, road, zebra crossings, plaza, alley, grass, water, bridges, walls, hedges, buildings) +
+  features the grid can't say (stairs, a footbridge deck, a raised terrace, an underground passage) + props (traffic
+  lights, bikes, stalls, cars, a bus stop, a fountain, a 牌楼 gate…) + landmarks + start points + rounds. Each has
+  **a big landmark seen from most places** (钟楼 / 塔 / 电视塔, self-made geometry) drawn on the map too.
+  | City | Level | What's in it |
+  |---|---|---|
+  | 钟楼街 Clock Tower Street (`clocktower`) | easy | one main street + a cross street, ~10 landmarks, short trips |
+  | 塔前街 Pagoda Quarter (`pagoda`) | medium | two streets + an avenue with a 天桥 footbridge, the pagoda up the 台阶 temple steps, an L-shaped 小巷 alley, ~15 landmarks |
+  | 电视塔区 TV Tower District (`tvtower`) | hard | irregular blocks, a three-lane avenue with a 地下通道 underpass AND a footbridge, **two look-alike corners** (the same 便利店 on each → 第二个路口), a park with a fountain, a canal with two bridges, ~22 landmarks |
+  Rounds per city ("去银行", "找到红色的自行车", "走到天桥上面", "在超市门口等我", "去第二个路口的便利店"…): the first is a short
+  warm-up, the rest are shuffled per session (`directionsOrder`, seeded: both sides agree).
+- **Movement** (`shared/directions/world.ts`, the SAME code in the game and the tests): the walker is a 0.3 m circle
+  that always stands on a surface (flat or a ramp = stairs). A step is taken only if there is a floor under the new
+  spot no more than a stair-step up and ≤ 1 m down (so you can't walk off a footbridge or drop into a stairwell from
+  the side, and can never fall through the world) and nothing solid is in the way at body height; blocked steps slide
+  along walls. ↺ Back to start if stuck. Reaching the target's radius (on its level: a deck / the passage) = `arrive`.
+  **Random cities were not built**: three tested handmade maps were the safer choice for a game played live.
+- **The state machine** (`engine.ts`): `spot` (which place), `lost` (🆘 count), `round_at` / `found_ms` (room time).
+  Actions: `arrive` (either player — the walker's game sends it; the guide's **✓ Found it** is the fallback), `lost`
+  (the walker's 🆘 I'm lost: the guide's map pings where he is + "Jerome is lost — help!"), Next / Skip (the guide =
+  `turnRoles` b, or the host). A found round = `correct: true`, `answer` = the time, `detail` = 🆘 count; summary line
+  "在超市门口等我 (Wait for me…) — Jerome found it in 1:23 · 🆘 ×1".
+- **Pose sync — not the state machine**: the walker's `[x, y, z, yaw, pitch]` goes to the room as `pose` messages
+  (≤ 10 / s while moving, a trailing send when he stops, 1 / s when still; dropped client-side while the socket has
+  unsent data — `CallRoomSocket.sendLight`). The room relays it to the other person only (never stored, never echoed)
+  after checking: the sender is the walker of the running directions session, the pose is 5 finite numbers in
+  bounds (`sanitizePose`), the raw message ≤ 400 chars, and a token bucket (burst 8, then one per 60 ms,
+  `poseBucket`). Anything else is dropped silently. The guide's client keeps poses outside React
+  (`components/calls/directions/poseBus.ts`): her map's arrow and her **"his view"** read it; the view renders the
+  same city locally from his pose, smoothed (no video stream). A reload mid-round puts the walker back where he was
+  (sessionStorage, that round only).
+- **The guide's screen**: the target (zh + pinyin + English), the round timer, **🗺 Map / 👀 His view / Both**, ✓ Found
+  it, Next place ▸. The map (SVG, `CityMap.tsx`, no three.js — works on a phone and without WebGL): north up, every
+  named building and landmark labelled in Chinese (pinyin + English on hover), the start (起), the pulsing target, his
+  arrow (purple when he's underground, blue on the footbridge), the 🆘 ping, and **What's around the target**
+  (`nearbyNotes`: the nearest landmarks as 北边 / 东南边… + metres).
+- **The walker's screen**: the 3D view with the goal (Chinese; 拼 / EN shows pinyin + English), a compass word
+  ("朝东北 facing NE"), the timer, 🆘 I'm lost, ↺ Back to start. **Click to walk**: pointer lock, mouse to look,
+  W A S D / ↑ ↓ to move, ← → (Q / E) to turn, Shift to run, Esc frees the mouse (drag-to-look works without the lock).
+- **Practise alone**: in a solo (test) call one screen shows both — the 3D view with the target marked (a red ring and
+  beam) next to the map — so it can be tried without a partner.
+- **The 3D view** (`components/calls/directions/game/`, three.js only — the `vendor-three` chunk — in a lazy chunk with
+  the city data; the call's bundle gets only the small shell `DirectionsActivity.tsx`): everything of one material
+  merged into one geometry (~8 draw calls for a whole city), Lambert lighting, no shadows, fog, a sky dome, shop signs
+  from ONE canvas atlas (plain words, Noto Sans SC once it's in), a ring of far-off buildings beyond the edges.
+- **It must not hurt the call** (the rules the code follows):
+  - Lazy-loaded inside its own error boundary: a crash in the 3D view or the map (or its chunk failing offline) shows
+    **"The game stopped — ↻ Restart / Close the game"** in the tile; the cameras, sound, recording and every other
+    tile carry on. A frame that throws stops the loop and is re-thrown into React; event handlers are wrapped too.
+  - No WebGL → "The 3D view can't start on this device" (the guide still has the map); a lost WebGL context →
+    "The 3D view paused … ↻ Restart the view".
+  - Pixel ratio ≤ 1.25, ≤ 60 fps walking / ≤ 30 fps watching; the loop **stops** (no rAF at all) when the activity tile
+    isn't on the stage, the tab is hidden, or the round isn't being played; `dispose()` frees every geometry,
+    material and texture, removes its canvas and gives the WebGL context back (`forceContextLoss`); each engine has
+    its own canvas (StrictMode's double mount re-used a lost context once — found by the first screenshot run).
+  - Pointer lock is released on Esc, pause, crash and close — never a trapped mouse. Keys are read only while the
+    game has focus or the pointer, never while typing in an input, and a walking key is stopped in the capture phase
+    so it never reaches the call's single-key layout shortcuts (D = Draw was the first bug found). `CallPage`'s
+    shortcuts and the material tile's arrows also skip an event someone already handled (`defaultPrevented`).
+  - It never touches the peer connection, media or recording: messages only.
+- **Phones and the Lab app**: a phone's walker sees "This game runs on a computer browser" (no 3D at all); a phone
+  guide gets the map. The Lab app shows the tile with the same sentence (`ActivityKinds.WEB_ONLY`), never plays it —
+  and any unknown kind from a newer room parses harmlessly (`CallActivitiesUnknownKindTest`). The web's
+  `ActivityTile` likewise renders an unknown kind as "needs a newer version" instead of crashing.
+- **Analytics**: `call.activity_start` (`activity_kind: directions`), `call.directions_round` (city, outcome
+  found / skipped, duration_ms, lost_pings, solo — once per round from the guide's side), `call.directions_unavailable`
+  (reason nowebgl / lost / crash / not_desktop, role).
+- **Tests**: `shared/directions/cities.test.ts` (every landmark reachable from every start with the real movement
+  rules — a breadth-first walk, `reach.ts`; no start inside a wall; doors on streets; the city one piece; the big
+  landmark seen from > 60 % of the walkable city), `world.test.ts` (walls, sliding, the footbridge and its stairs,
+  walking under the deck, the underpass only by its stairs, water and bridges, the temple terrace), `spec.test.ts`
+  (the state machine, `mayAct`, the pose check, the rate limit); `worker/src/durable/__tests__/call-room-directions.test.ts`
+  (relay to the other person only, never stored, the guide's / stale / malformed / oversized poses dropped, the
+  flood limited, signalling unaffected); E2E `e2e/tests/video-call-directions.spec.ts` (two people: walk with the
+  keyboard → the guide's arrow moves → arriving finishes the round for both → Next → 🆘 → walking keys don't change
+  the call layout → close: no engine alive, video tiles still there; a forced crash shows the game's own box and
+  Restart; solo: hidden tab = no frames, 10 start / close cycles leave no engine behind; a phone walker gets the message).
+
 ### Prepared activities: pre-cooked from the previous lessons (Oct 2026)
 
 Minghui: "Can the in-app practice activities during class be related to the previous lesson's content? Could

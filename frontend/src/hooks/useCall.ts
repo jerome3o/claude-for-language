@@ -49,7 +49,8 @@ import { sanitizeCallGoals, type CallGoals, type CallGoalsAction } from '@shared
 import { chimeNeedsTick, chimeStep, EMPTY_CHIME_STATE, sanitizeTimer, type CallTimer, type CallTimerAction, type ChimeAlert, type ChimeEvent, type ChimeState } from '@shared/calls';
 import { DEFAULT_ANNOT_PERSIST, announceDevice, deviceOnWhenOpened, CAMERA_ON_AT_START, type AnnotStroke, type AnnotText, type SharedView, type StageView, type ViewMode } from '@shared/calls';
 import { materialTarget, type PresentedMaterial } from '@shared/materials';
-import type { ActivityAction, ActivitySession } from '@shared/call-activities';
+import type { ActivityAction, ActivitySession, DirectionsPose } from '@shared/call-activities';
+import { PoseBus } from '../components/calls/directions/poseBus';
 import {
   acquireMedia,
   loadDevicePrefs,
@@ -205,6 +206,9 @@ export function useCall(callId: string, myUserId: string) {
     activityRef.current = next;
     setActivityState(next);
   };
+  // 🧭 Directions: the walker's pose (~10 Hz), outside React state (components/calls/directions/poseBus.ts).
+  const poseBusRef = useRef<PoseBus | null>(null);
+  if (!poseBusRef.current) poseBusRef.current = new PoseBus();
   // Round 5 (shared/calls/follow.ts): the relationship's tutor and a "she stopped your share" note.
   const [tutorId, setTutorId] = useState<string | null>(null);
   // "Same view" (shared/calls/view.ts): the room's shared view, and each welcome (the page re-syncs on it).
@@ -587,6 +591,9 @@ export function useCall(callId: string, myUserId: string) {
         if (!msg.presenting || !prev || prev.material_id !== msg.presenting.material_id || prev.page !== msg.presenting.page) materialAnnotRef.current?.clear();
         return;
       }
+      case 'pose':
+        if (activityRef.current?.session_id === msg.session_id) poseBusRef.current?.publish(msg.p, msg.session_id);
+        return;
       case 'activity':
         takeActivity(msg.session);
         return;
@@ -911,6 +918,12 @@ export function useCall(callId: string, myUserId: string) {
     if (!cur) return;
     roomRef.current?.send({ type: 'activity_action', session_id: cur.session_id, action });
   }, []);
+  /** 🧭 Directions: my pose as the walker (throttled by the game; the room relays it to the other person). */
+  const sendPose = useCallback((p: DirectionsPose) => {
+    const cur = activityRef.current;
+    if (!cur || cur.spec.kind !== 'directions') return;
+    roomRef.current?.sendLight({ type: 'pose', session_id: cur.session_id, p });
+  }, []);
   const closeActivity = useCallback(() => {
     const cur = activityRef.current;
     if (cur) roomRef.current?.send({ type: 'activity_close', session_id: cur.session_id });
@@ -1072,7 +1085,7 @@ export function useCall(callId: string, myUserId: string) {
     annotations: annotRef.current,
     sendAnnotation, sendPing, clearAnnotations, annotPersist, setAnnotationsKept, sendAnnotText, deleteAnnotText,
     presenting, presentMaterial, turnMaterialPage, stopPresenting, materialAnnotations: materialAnnotRef.current, materialAnnot,
-    activity, startActivity, actInActivity, closeActivity,
+    activity, startActivity, actInActivity, closeActivity, sendPose, poseBus: poseBusRef.current,
     tutorId, sharedView, viewWelcome, sendView, reserveViewCid, lastViewCid, announceViewMode, stopTheirShare, shareStoppedBy, dismissShareStopped,
     screenSurface, timer, timerAction, roomNow, goals, goalsFrom, goalsAction, selfClientId, presenceAlerts, dismissPresenceAlert,
     hasCamera: !!localStream?.getVideoTracks().length,
