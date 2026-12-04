@@ -139,14 +139,17 @@ class CallActivitiesParityTest {
     }
 
     /** Replays [steps] from [first] in Kotlin; every session (or refusal) must equal the TS one. */
-    private fun replay(label: String, first: ActivitySession, steps: JsonArray): Int {
+    private fun replay(label: String, first: ActivitySession, steps: JsonArray, spec: JsonElement? = null): Int {
         var cur = first
         var applied = 0
         for ((k, stepEl) in steps.withIndex()) {
             val st = stepEl.jsonObject
             val actor = s(st["actor"])!!
             val now = st["now"]!!.jsonPrimitive.long
-            val want = st["session"]!!.takeIf { it !is JsonNull }
+            // Catalogue runs leave the (unchanging) spec out of each step: put the run's spec back.
+            val want = st["session"]!!.takeIf { it !is JsonNull }?.let { w ->
+                if (spec != null && w is JsonObject && "spec" !in w) JsonObject(w + ("spec" to spec)) else w
+            }
             val tag = "$label step $k ${st["action"] ?: st["join"]}"
             val got: ActivitySession? = st["join"]?.let { jn ->
                 val o = jn.jsonObject
@@ -187,7 +190,7 @@ class CallActivitiesParityTest {
             val label = "$id (${s(run["label"])})"
             assertEquals(norm(run["first"]!!), enc(first), "$label start")
             checkView("$label start", run["first_view"], first)
-            applied += replay(label, first, run["steps"]!!.jsonArray)
+            applied += replay(label, first, run["steps"]!!.jsonArray, run["first"]!!.jsonObject["spec"])
         }
         assertEquals(ActivityCatalogue.ALL.map { it.id }.toSet(), seen)
         assertTrue(applied > 3000, "applied $applied")
@@ -222,6 +225,55 @@ class CallActivitiesParityTest {
             applied += replay(label, first, run["steps"]!!.jsonArray)
         }
         assertTrue(applied > 250, "applied $applied")
+    }
+
+    @Test fun arrangeTheRoomMatches() {
+        // The drawing library and the scenes are exactly the TS data (ArrangeScenes.kt is generated).
+        val shapes = root["arrange_shapes"]!!.jsonObject.mapValues { (_, v) -> j.decodeFromJsonElement(ListSerializer(ArrangeDraw.serializer()), v) }
+        assertEquals(shapes, ArrangeScenes.SHAPES)
+        assertEquals(shapes.keys.toList(), ArrangeScenes.SHAPES.keys.toList())
+        assertEquals(5, ArrangeScenes.SPECS.size)
+        assertTrue(ArrangeScenes.SPECS.all { it in ActivityCatalogue.ALL })
+        for (o in root["arrange_shape_ops"]!!.jsonArray.map { it.jsonObject }) {
+            val want = j.decodeFromJsonElement(ListSerializer(ArrangeOp.serializer()), o["ops"]!!)
+            assertEquals(want, ArrangeRoom.shapeOps(s(o["shape"])!!, o["w"]!!.jsonPrimitive.content.toDouble(), o["h"]!!.jsonPrimitive.content.toDouble()), "ops $o")
+        }
+        for (c in root["arrange_checks"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = CallActivities.find(s(c["id"])!!)!!
+            for (u in c["unders"]!!.jsonArray.map { it.jsonObject }) {
+                assertEquals(s(u["id"]), ArrangeRoom.underFixtureAt(sp, u["x"]!!.jsonPrimitive.int, u["y"]!!.jsonPrimitive.int)?.id, "under ${sp.id} $u")
+            }
+            for (v in c["verdicts"]!!.jsonArray.map { it.jsonObject }) {
+                val t = sp.rounds!![v["round"]!!.jsonPrimitive.int].targets.first { it.piece == s(v["piece"]) }
+                val pos = v["pos"]?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(ArrangePos.serializer(), it) }
+                assertEquals(s(v["verdict"]), ArrangeRoom.verdict(sp, t, pos), "verdict ${sp.id} $v")
+            }
+            for (b in c["boards"]!!.jsonArray.map { it.jsonObject }) {
+                val round = b["round"]!!.jsonPrimitive.int
+                val board = b["board"]!!.jsonObject.mapValues { j.decodeFromJsonElement(ArrangePos.serializer(), it.value) }
+                val want = b["verdicts"]!!.jsonArray.map { ArrangeVerdictOf(s(it.jsonObject["piece"])!!, s(it.jsonObject["verdict"])!!) }
+                assertEquals(want, ArrangeRoom.verdicts(sp, round, board), "verdicts ${sp.id} $round")
+                assertEquals(strs(b["pieces"]), ArrangeRoom.roundPieces(sp, round).map { it.id })
+            }
+        }
+        for (o in root["arrange_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), CallActivities.validate(sp), "odd ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        val bed = CallActivities.find("arrange-bedroom-1")!!
+        for (o in root["arrange_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            val t = o["tally"]!!.jsonObject
+            assertEquals(ArrangeRoom.Tally(t["right"]!!.jsonPrimitive.int, t["total"]!!.jsonPrimitive.int), ArrangeRoom.tally(results))
+            assertEquals(strs(o["words"]), ArrangeRoom.wordsUsed(bed, results))
+        }
+        for (a in listOf(
+            ActivityAction.ArrangeMove("lamp", 31.0, 11.5), ActivityAction.ArrangeMove("chair", 40.0, 27.0, 270.0, false),
+            ActivityAction.ArrangeMove("shoes", 84.0, 40.0, under = true), ActivityAction.ArrangeRemove("cup"),
+        )) assertEquals(a, ActivityAction.parse(a.toJson()))
+        // Whole numbers go out as JS writes them.
+        assertEquals("""{"type":"arrange_move","item":"lamp","x":31,"y":11.5}""", ActivityAction.ArrangeMove("lamp", 31.0, 11.5).toJson().toString())
     }
 
     @Test fun reviewActionsReadBack() {

@@ -196,4 +196,36 @@ class CallActivityScreenshots : LabScreenshotTest() {
     @Test fun reviewUnfolded() = shot("lab-act-32-review-unfolded-tutor", T, review.by(T, ActivityAction.Select(2)))
 
     @Test fun reviewDone() = shot("lab-act-33-review-done-student", S, review.by(T, ActivityAction.Select(2)).by(T, ActivityAction.MarkReview("listened", "Much better")).by(S, ActivityAction.Finish))
+
+    // ---- arrange the room (摆一摆): the student arranges (A), the tutor guides (B)
+    private val arrange = start("arrange-bedroom-1")
+        .byRole("a", ActivityAction.ArrangeMove("book", 84.0, 30.0))
+        .byRole("a", ActivityAction.ArrangeMove("lamp", 31.0, 11.0))
+        .byRole("a", ActivityAction.ArrangeMove("cup", 22.0, 58.0))
+    private val arrangeChecked = arrange.byRole("b", ActivityAction.Reveal)
+
+    @Test fun arrangeArranger() = shot("lab-act-40-arrange-arranger-student", S, arrange)
+    @Test fun arrangeGuide() = shot("lab-act-41-arrange-guide-tutor", T, arrange)
+
+    @Config(qualifiers = TALL)
+    @Test fun arrangeGuideTall() = shot("lab-act-42-arrange-guide-tutor-whole", T, arrange)
+
+    @Config(qualifiers = TALL)
+    @Test fun arrangeCheckArranger() = shot("lab-act-43-arrange-check-student", S, arrangeChecked)
+
+    @Config(qualifiers = TALL)
+    @Test fun arrangeCheckGuide() = shot("lab-act-44-arrange-check-tutor", T, arrangeChecked)
+
+    /** A solo test call: both sides at once, side by side on the unfolded Fold. */
+    @Config(qualifiers = UNFOLDED)
+    @Test fun arrangeSoloUnfolded() = shot(
+        "lab-act-45-arrange-solo-unfolded", T,
+        start("arrange-market-1", solo = true).by(T, ActivityAction.ArrangeMove("bananas", 50.0, 8.0)).by(T, ActivityAction.ArrangeMove("watermelon", 16.0, 29.0)),
+        solo = true,
+    )
+
+    private companion object {
+        /** A tall phone, to see a whole tile in one picture. */
+        const val TALL = "w412dp-h1900dp-xxhdpi"
+    }
 }

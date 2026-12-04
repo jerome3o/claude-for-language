@@ -1249,9 +1249,19 @@ class CallController(
                 "activity_kind" to (kind ?: dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.kind
                     ?: dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.REVIEW.takeIf { activityId == dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.REVIEW_ACTIVITY_ID }),
                 "role" to activityStarterRole(_state.value, myId()),
+                "scene" to dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.scene,
             ),
         )
         room?.send(CallProtocol.activityStart(activityId))
+    }
+
+    /** Arrange the room: my Check came back with [right] of [total] pieces in place (`call.activity_check`). */
+    fun arrangeChecked(round: Int, right: Int, total: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.activity_check",
+            mapOf("activity_kind" to spec.kind, "scene" to spec.scene, "round" to round, "right" to right, "total" to total, "role" to role),
+        )
     }
 
     /** "Words you needed" → + Add as card added one ([wordKind] target | hint, [where] round | summary). */

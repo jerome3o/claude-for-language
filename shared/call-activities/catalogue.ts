@@ -4,9 +4,11 @@
  * appending a spec here (`validateActivitySpec` and the catalogue test check it).
  */
 
+import { validateArrangeSpec } from './arrange';
+import { ARRANGE_SCENES } from './arrange-scenes';
 import type { ActivityKind, ActivitySpec } from './types';
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [
+const HAND_WRITTEN: ActivitySpec[] = [
   {
     id: 'describe-food-1',
     kind: 'describe',
@@ -283,6 +285,8 @@ export const ACTIVITY_CATALOGUE: ActivitySpec[] = [
   },
 ];
 
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES];
+
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
 }
@@ -296,6 +300,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   quiz: { icon: '❓', name: 'Quick quiz', blurb: 'Tutor asks, student answers live' },
   dictation: { icon: '✍️', name: 'Dictation', blurb: 'Tutor says it, student writes it' },
   review: { icon: '🎧', name: 'Review together', blurb: 'Recordings and flagged cards — both hear them' },
+  arrange: { icon: '🛋️', name: 'Arrange the room', blurb: 'Tutor guides in Chinese, student puts things in place' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -338,6 +343,9 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'review':
       if (new Set(spec.items.map((i) => i.id)).size !== spec.items.length) p.push('review items must have different ids');
+      break;
+    case 'arrange':
+      p.push(...validateArrangeSpec(spec));
       break;
   }
   return p;

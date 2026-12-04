@@ -74,6 +74,9 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     const score = s.scored > 0 ? ` — ${s.correct}/${s.scored} right` : '';
     parts.push(`"${s.title}" (${s.kind}; ${s.played} of ${s.total_rounds} rounds played${score}${s.finished ? '' : ', not finished'})`);
     parts.push(`Roles: ${s.roles.join('; ')}`);
+    if (s.arrange) {
+      parts.push(`Scene: ${s.arrange.scene}; ${s.arrange.items_right}/${s.arrange.items_total} things put in the right place over ${s.arrange.rounds} round(s); position words used: ${s.arrange.words.join(' ') || '—'}`);
+    }
     for (const l of s.lines) parts.push(`- ${l}`);
   }
   const text = parts.join('\n');

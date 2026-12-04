@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   ACTIVITY_CATALOGUE,
+  PREPARED_KINDS,
   activityPreview,
   activitySummary,
   firstName,
@@ -69,7 +70,8 @@ describe('prepared activities: ids and copy', () => {
 
 describe('parseGeneratedActivity', () => {
   it('every catalogue sample, as a model would write it, parses back to a valid spec', () => {
-    for (const spec of ACTIVITY_CATALOGUE) {
+    // (Arrange the room is hand-made scene data — not a kind the generator writes.)
+    for (const spec of ACTIVITY_CATALOGUE.filter((s) => PREPARED_KINDS.includes(s.kind))) {
       const { id: _id, ...raw } = JSON.parse(JSON.stringify(spec));
       const parsed = parseGeneratedActivity({ ...raw, why: 'Last lesson: practise these' }, 'gen-1');
       expect(parsed.problems, spec.id).toEqual([]);
