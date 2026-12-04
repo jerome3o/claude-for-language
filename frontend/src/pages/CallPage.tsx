@@ -265,11 +265,17 @@ export function CallPage() {
       document.body.style.overscrollBehaviorX = '';
     };
   }, []);
+  // 🧭 Directions on the stage (any phase): W A S D Q E are the walker's keys, never shortcuts — the game
+  // pauses on 找到了 / the results and stops swallowing them, so a key still held (or tapped) then sent the
+  // stage away from the game for both of us (A = activity → camera, D = draw, S = screen).
+  const walkingKeysRef = useRef(false);
   // Desktop shortcuts: 1–5 presets, B board, D draw, C chat, V video, S screen (not while typing).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // defaultPrevented: someone used the key already (🧭 Directions' walking keys).
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      // defaultPrevented: someone used the key already (🧭 Directions' walking keys). A held key's repeats
+      // are never a shortcut (holding B would flip between the board and the camera).
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+      if (walkingKeysRef.current && /^Key[WASDQE]$/.test(e.code)) return;
       const action = layoutShortcut(e.key);
       if (action) {
         e.preventDefault();
@@ -331,6 +337,7 @@ export function CallPage() {
     if (activityId) dispatch({ type: 'activityStarted' });
   }, [activityId]);
   const stageTiles = arrangeTiles(layout, available, typeof window !== 'undefined' ? window.innerWidth : 1024).stage;
+  walkingKeysRef.current = call.activity?.spec.kind === 'directions' && stageTiles.includes('activity');
   const chatVisible = stageTiles.includes('chat') || (layout.open.includes('chat') && layout.mode === 'grid');
 
   // ---- "Same view" (shared/calls/view.ts): the stage is shared — either of us changes it, both screens follow.

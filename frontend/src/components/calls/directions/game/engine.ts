@@ -20,6 +20,11 @@ import { WALKER, atLandmark, compileCity, moveWalker, spawnPos, tryStep, type Ci
 import { buildCityScene, type CityScene } from './scene';
 import type { PoseBus, PoseSample } from '../poseBus';
 
+/** The longest step walk() takes at once (seconds). */
+const WALK_STEP_S = 0.05;
+/** After the pointer locks, mouse movement is ignored this long (the browser's own jump to the centre). */
+const LOCK_SETTLE_MS = 80;
+
 export type GameMode = 'walk' | 'watch';
 
 export interface EngineHooks {
@@ -81,6 +86,9 @@ export class DirectionsEngine {
   private arrivedKey: string | null = null;
   private roundKey = '';
   private dragging = false;
+  /** Pointer lock as announced by pointerlockchange, and until when its first movement is ignored. */
+  private lockSeen = false;
+  private lockSettleUntil = 0;
   private resize: ResizeObserver | null = null;
   private watchTarget: PoseSample | null = null;
   private unsubPoses: (() => void) | null = null;
@@ -157,6 +165,11 @@ export class DirectionsEngine {
       this.on(host, 'click', () => this.lock());
       this.on(document, 'pointerlockchange', () => {
         const locked = document.pointerLockElement === this.canvas;
+        // Chrome sends one bogus mousemove as the lock takes hold (the cursor's jump to the centre, e.g.
+        // movementX −683): it used to swing the view sideways on every click into the city. Ignore movement
+        // until the lock has been announced, and for a moment after.
+        this.lockSettleUntil = locked ? performance.now() + LOCK_SETTLE_MS : 0;
+        this.lockSeen = locked;
         this.hooks.onLock?.(locked);
       });
       this.on(document, 'pointerlockerror', () => this.hooks.onLock?.(false));
@@ -223,6 +236,7 @@ export class DirectionsEngine {
     if (this.paused) return;
     const locked = document.pointerLockElement === this.canvas;
     if (!locked && !this.dragging) return;
+    if (locked && (!this.lockSeen || performance.now() < this.lockSettleUntil)) return;
     const dx = Number.isFinite(e.movementX) ? Math.max(-300, Math.min(300, e.movementX)) : 0;
     const dy = Number.isFinite(e.movementY) ? Math.max(-300, Math.min(300, e.movementY)) : 0;
     this.yaw -= dx * SENSITIVITY * (locked ? 1 : 1.6);
@@ -330,7 +344,9 @@ export class DirectionsEngine {
     this.raf = requestAnimationFrame(this.frame);
     const minGap = this.mode === 'walk' ? 1000 / 60 : 1000 / 30;
     if (t - this.lastRender < minGap - 2) return;
-    const dt = Math.min(0.25, Math.max(0, (t - this.lastT) / 1000));
+    // Up to 1 s a frame, walked in small steps (walk()): the walking speed is the same at any frame rate — a
+    // slow laptop / software WebGL used to crawl (each frame was capped at 0.25 s). Hidden tabs pause anyway.
+    const dt = Math.min(1, Math.max(0, (t - this.lastT) / 1000));
     this.lastT = t;
     this.lastRender = t;
     try {
@@ -367,7 +383,19 @@ export class DirectionsEngine {
     this.place();
   }
 
+  /** Walks `dt` in steps of at most WALK_STEP_S, so a long frame never skips through a wall or a target. */
   private walk(dt: number): void {
+    let left = dt;
+    while (left > 1e-6) {
+      const step = Math.min(WALK_STEP_S, left);
+      this.walkStep(step);
+      left -= step;
+    }
+    this.eyeY += (this.pos.y - this.eyeY) * Math.min(1, dt * 14);
+    this.emit(false);
+  }
+
+  private walkStep(dt: number): void {
     const k = this.keys;
     const turn = (k.has('turnL') ? 1 : 0) - (k.has('turnR') ? 1 : 0);
     if (turn) this.yaw += turn * 1.9 * dt;
@@ -384,8 +412,6 @@ export class DirectionsEngine {
       const dz = ((fwd * fz + side * rz) / len) * speed;
       this.pos = moveWalker(this.world, this.pos, dx, dz);
     }
-    this.eyeY += (this.pos.y - this.eyeY) * Math.min(1, dt * 14);
-    this.emit(false);
     const t = this.target;
     if (t && this.arrivedKey !== this.roundKey && atLandmark(t, this.pos)) {
       this.arrivedKey = this.roundKey;
