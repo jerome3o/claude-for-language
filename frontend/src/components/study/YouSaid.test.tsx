@@ -234,7 +234,7 @@ describe('YouSaidRow target', () => {
     // Never his transcript's pinyin as the second line: it waits behind a tap on what he said.
     expect(q(el, 'spoken-result-pinyin')).toBeNull();
     act(() => q(el, 'spoken-result-hanzi')!.click());
-    expect(q(el, 'spoken-result-pinyin')!.textContent).toContain('hùnluàn');
+    expect(q(el, 'spoken-result-pinyin')!.textContent).toMatch(/hùn ?luàn/); // by word once the segmenter is loaded
     act(() => q(el, 'spoken-result-target-play')!.click());
     expect(play).toHaveBeenCalledTimes(1);
     expect(q(el, 'you-said-coach')).not.toBeNull();
