@@ -559,7 +559,9 @@ object CallActivities {
         fun myTurn() = turnRoles(s).any { holds(s, actor, it) }
         return when (type) {
             "finish" -> true
-            "restart", "reset_round", "swap_roles" -> host
+            "restart", "reset_round" -> host
+            // Arrange the room / Directions: either player may swap (TS mayAct).
+            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS) && player)
             "next", "skip" -> host || myTurn()
             "pick" -> (kind == ActivityKinds.DESCRIBE || kind == ActivityKinds.QUIZ) && b
             "ask", "play_audio", "mark" -> (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) && a

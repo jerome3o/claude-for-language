@@ -156,8 +156,11 @@ test('arrange the room alone: a solo test call shows both sides; tap a thing, th
   await expect(page.getByTestId('activity-role')).toHaveText('Both sides');
   // Tap the pot in the tray, then the stove: 把锅放在炉子上。
   await page.locator('[data-testid="arrange-tray-piece"][data-piece="pot"]').click();
-  const b = (await page.getByTestId('arrange-board').boundingBox())!;
-  await page.mouse.click(b.x + 0.4 * b.width, b.y + (8 / 70) * b.height);
+  // Click relative to the board at click time: the tile can still be settling onto the stage, and a
+  // bounding box read a moment earlier then lands the tap on the tile's title bar.
+  const board = page.getByTestId('arrange-board');
+  const b = (await board.boundingBox())!;
+  await board.click({ position: { x: 0.4 * b.width, y: (8 / 70) * b.height } });
   await expect(page.locator('[data-testid="arrange-piece"][data-piece="pot"]')).toHaveCount(1, { timeout: 10000 });
   await page.getByTestId('arrange-check').click();
   await expect(page.getByTestId('arrange-score')).toHaveText('1 / 4 in the right place', { timeout: 10000 });
