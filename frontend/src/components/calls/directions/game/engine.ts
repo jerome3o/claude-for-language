@@ -132,6 +132,8 @@ export class DirectionsEngine {
   private askedAt = -10;
   private bob = 0;
   private watchRide: RideKind | null = null;
+  /** The handlebars in view while riding (hang from the camera). */
+  private bars: Record<RideKind, Group> | null = null;
   private marker: Group;
   private markerParts: { geo: (CylinderGeometry | TorusGeometry)[]; mat: MeshBasicMaterial[] };
   private raf = 0;
@@ -224,6 +226,9 @@ export class DirectionsEngine {
       this.marker.add(ring, beam);
       this.marker.visible = false;
       this.scene.add(this.marker);
+      this.bars = this.rides.handlebars();
+      this.camera.add(this.bars.bike, this.bars.scooter);
+      this.scene.add(this.camera);
     } catch (err) {
       try {
         const half = this as unknown as { city?: CityScene; life?: Life; rides?: Rides };
@@ -544,7 +549,14 @@ export class DirectionsEngine {
     this.lastT = t;
     this.lastRender = t;
     try {
-      if ((window as unknown as { __DIRECTIONS_TEST_CRASH__?: boolean }).__DIRECTIONS_TEST_CRASH__) throw new Error('Directions test crash');
+      const w = window as unknown as { __DIRECTIONS_TEST_CRASH__?: boolean; __DIRECTIONS_TEST_POSE__?: DirectionsPose };
+      if (w.__DIRECTIONS_TEST_CRASH__) throw new Error('Directions test crash');
+      // Tests / screenshots: put the walker somewhere (only where he could stand).
+      if (w.__DIRECTIONS_TEST_POSE__ && this.mode === 'walk') {
+        const p = w.__DIRECTIONS_TEST_POSE__;
+        delete w.__DIRECTIONS_TEST_POSE__;
+        this.teleport(null, p);
+      }
       this.update(dt);
       this.renderer.render(this.scene, this.camera);
       stats().frames++;
@@ -667,6 +679,10 @@ export class DirectionsEngine {
     const bob = ride ? 0 : Math.sin(this.bob) * 0.035;
     this.camera.position.set(this.pos.x, this.eyeY + eye + bob, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
+    if (this.bars) {
+      this.bars.bike.visible = ride === 'bike';
+      this.bars.scooter.visible = ride === 'scooter';
+    }
     const sky = this.city.root.getObjectByName('sky');
     if (sky) sky.position.copy(this.camera.position);
   }

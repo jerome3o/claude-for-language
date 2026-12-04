@@ -539,11 +539,15 @@ export function buildCityScene(w: CityWorld, startTime: TimeOfDay = 'day'): City
   const poolMesh = add(g.pool, materials.pool, 'pool');
   if (poolMesh) poolMesh.renderOrder = 2;
 
-  // The ground beyond the map.
+  // The ground beyond the map: around it, never under it (the river runs below street level).
   {
     const pad = 400;
+    const W = w.width, D = w.depth;
     const ground = new GeoBuilder();
-    ground.floor(-pad, -pad, w.width + pad, w.depth + pad, -0.03, G.far, 4);
+    ground.floor(-pad, -pad, W + pad, 0, -0.03, G.far, 4);
+    ground.floor(-pad, D, W + pad, D + pad, -0.03, G.far, 4);
+    ground.floor(-pad, 0, 0, D, -0.03, G.far, 4);
+    ground.floor(W, 0, W + pad, D, -0.03, G.far, 4);
     add(ground, materials.ground, 'far');
   }
 
@@ -636,7 +640,9 @@ export function buildCityScene(w: CityWorld, startTime: TimeOfDay = 'day'): City
     pm.opacity = t === 'night' ? 0.55 : t === 'dusk' ? 0.32 : 0;
     if (poolMesh) poolMesh.visible = t !== 'day';
     // shop windows: dark glass by day, lit at night (the colour multiplies the vertex colour)
-    (materials.lit as MeshBasicMaterial).color.setRGB(t === 'day' ? 0.75 : t === 'dusk' ? 1.6 : 2.2, t === 'day' ? 0.8 : t === 'dusk' ? 1.45 : 1.95, t === 'day' ? 0.85 : t === 'dusk' ? 1.1 : 1.35);
+    if (t === 'day') (materials.lit as MeshBasicMaterial).color.setRGB(0.5, 0.56, 0.64);
+    else if (t === 'dusk') (materials.lit as MeshBasicMaterial).color.setRGB(1.05, 0.95, 0.75);
+    else (materials.lit as MeshBasicMaterial).color.setRGB(1.4, 1.22, 0.9);
     (materials.water as MeshLambertMaterial).color.set(t === 'night' ? '#1e3a5f' : t === 'dusk' ? '#3d6b94' : '#3b82b6');
   };
   setTime(startTime);
@@ -720,6 +726,14 @@ function shopFront(g: Buckets, d: Dir, rect: [number, number, number, number], k
     g.solid.box(0.15, 0, 0, ff.len - 0.15, 0.45, 0.08, rgb('#6b7280'));
     g.lit.quad([0.4, 0.45, 0.05], [ff.len - 0.4, 0.45, 0.05], [ff.len - 0.4, 2.7, 0.05], [0.4, 2.7, 0.05], rgb(['#8fb3c9', '#9fb6a5', '#c9b38f'][k % 3]));
     g.solid.box(ff.len / 2 - 0.05, 0.45, 0.04, ff.len / 2 + 0.05, 2.7, 0.08, C.metal);
+    // shelves of goods behind the glass
+    for (const sy of [1.0, 1.7]) {
+      g.solid.box(0.5, sy, 0.055, ff.len - 0.5, sy + 0.05, 0.07, rgb('#3f3f46'));
+      for (let i = 0; i < 6; i++) {
+        const gx = 0.7 + i * ((ff.len - 1.4) / 6);
+        if ((k >>> (i + (sy > 1.5 ? 6 : 0))) & 1) g.solid.box(gx, sy + 0.05, 0.056, gx + 0.32, sy + 0.32, 0.068, G.awnings[(k + i) % G.awnings.length]);
+      }
+    }
     g.solid.box(0.1, 2.7, 0, ff.len - 0.1, 3.75, 0.16, rgb('#374151'));
     if (k % 2 === 0) awning(g.solid, ff.len / 2, ff.len / 2 - 0.3, G.awnings[k % G.awnings.length]);
   });

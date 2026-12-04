@@ -98,6 +98,49 @@ export class Rides {
     }
   }
 
+  /**
+   * What the rider sees of his ride (camera space: it hangs from the camera, looking down −z): the
+   * handlebars and the top of the basket / the scooter's dashboard at the bottom of the view.
+   */
+  handlebars(): Record<RideKind, Group> {
+    const make = (kind: RideKind): Group => {
+      const b = new GeoBuilder();
+      const dark = rgb('#1f2937');
+      // y down, −z ahead: the bar sits just above the bottom of the view
+      if (kind === 'bike') {
+        b.box(-0.32, -0.47, -0.8, 0.32, -0.45, -0.78, rgb('#9ca3af'));
+        b.box(-0.36, -0.475, -0.805, -0.25, -0.445, -0.775, dark);
+        b.box(0.25, -0.475, -0.805, 0.36, -0.445, -0.775, dark);
+        b.box(-0.018, -0.7, -0.82, 0.018, -0.46, -0.79, rgb('#facc15'));
+        b.box(-0.2, -0.75, -1.12, 0.2, -0.58, -0.84, rgb('#e5e7eb'));
+        b.box(-0.18, -0.59, -1.1, 0.18, -0.58, -0.86, rgb('#6b7280'));
+        b.ball(0.17, -0.44, -0.79, 0.02, 0.015, 0.02, rgb('#d1d5db'));
+      } else {
+        b.box(-0.38, -0.47, -0.8, 0.38, -0.45, -0.78, rgb('#6b7280'));
+        b.box(-0.42, -0.48, -0.805, -0.3, -0.44, -0.775, dark);
+        b.box(0.3, -0.48, -0.805, 0.42, -0.44, -0.775, dark);
+        b.box(-0.13, -0.56, -0.86, 0.13, -0.45, -0.77, rgb('#e2e8f0'));
+        b.box(-0.07, -0.5, -0.772, 0.07, -0.465, -0.768, rgb('#22d3ee'));
+        for (const x of [-0.32, 0.32]) {
+          b.box(x - 0.006, -0.45, -0.8, x + 0.006, -0.3, -0.79, dark);
+          b.box(x - 0.05, -0.31, -0.805, x + 0.05, -0.26, -0.795, rgb('#94a3b8'));
+        }
+        b.box(-0.26, -0.78, -1.12, 0.26, -0.58, -0.84, rgb('#e2e8f0'));
+      }
+      const geo = b.build();
+      const g = new Group();
+      if (geo) {
+        this.geometries.push(geo);
+        const m = new Mesh(geo, this.material);
+        m.renderOrder = 5;
+        g.add(m);
+      }
+      g.visible = false;
+      return g;
+    };
+    return { bike: make('bike'), scooter: make('scooter') };
+  }
+
   dispose(): void {
     for (const g of this.geometries) g.dispose();
     this.material.dispose();
