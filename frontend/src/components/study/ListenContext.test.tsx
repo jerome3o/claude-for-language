@@ -69,7 +69,15 @@ vi.mock('../../services/realVoices', async () => {
   };
 });
 
+// A word he hasn't studied (services/unseenWords.ts): null = the kit isn't there (nothing flagged, no `flagged` prop).
+const unseen = vi.hoisted(() => ({ kit: null as null | Record<string, unknown> }));
+vi.mock('../../services/unseenWords', () => ({
+  useUnseenWords: () => unseen.kit,
+  unseenContext: (k: Record<string, unknown>, w: string | null | undefined) => ({ ...k, cardWord: w ?? '' }),
+}));
+
 import { ListenContext, type ListenContextStats } from './ListenContext';
+import { buildSegmentDictionary, segmentTexts } from '@shared/chinese/segment';
 import { listenContextRows, pickListenRows } from '@shared/study/listenContext';
 import { withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
 import { questionClipWindow, type RealVoiceMatch } from '@shared/real-voices';
@@ -164,6 +172,7 @@ beforeEach(() => {
   shown.rememberShownListenKeys.mockReset();
   shown.newListenSeed.mockReturnValue('seed-1');
   stats = null;
+  unseen.kit = null;
   rv.enabled = false;
   rv.onDevice = new Set();
   rv.cachedSearch.mockReset().mockResolvedValue(null);
@@ -177,6 +186,25 @@ afterEach(() => {
 });
 
 describe('ListenContext', () => {
+  it('a row with words he has never had on a card carries "!" / "!2" — how many, never which', async () => {
+    // A tiny made-up dictionary; he has reviewed notes with 这 是 在 哪 儿 我 去 (not 取, 钱).
+    const dict = buildSegmentDictionary(new Map(Object.entries({ 银行: 500, 在: 10, 哪儿: 400, 这: 5, 是: 3, 我: 2, 去: 30, 取钱: 9000, 取: 800, 钱: 600 })));
+    unseen.kit = {
+      seen: new Set([...'这是在哪儿我去']),
+      lexicon: { rank: () => null, inDictionary: (w: string) => dict.costs.has(w), pos: () => [], hsk: () => null },
+      segment: (t: string) => segmentTexts(t, dict),
+    };
+    await render();
+    // 我去银行取钱。 → 取钱 (取 and 钱 never studied) → "!"; the others hold only the card's word and studied ones.
+    expect(inRow('s2', 'listen-row-unseen').textContent).toBe('!');
+    expect(inRow('s2', 'listen-row-unseen').getAttribute('aria-label')).toBe("Has a word you haven't studied");
+    expect(inRow('s1', 'listen-row-unseen')).toBeNull();
+    expect(inRow('n1-card', 'listen-row-unseen')).toBeNull();
+    // Never which: no Chinese on the question.
+    expect(container.textContent).not.toContain('取钱');
+    expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 3, fresh: 3, heard_before: 0, real: 0, flagged: 1 });
+  });
+
   it('lists the showing\'s sentences in its shuffled order — audio only, never the Chinese, all new', async () => {
     await render();
     expect(all('listen-row')).toHaveLength(3);
