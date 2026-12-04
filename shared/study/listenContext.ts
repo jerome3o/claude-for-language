@@ -440,8 +440,11 @@ export function listenContextProps(state: {
 export function listenShownPropsWithReal(
   pick: Pick<ListenPick, 'rows' | 'fresh' | 'heardBefore'>,
   realRows: number,
-): { shown: number; fresh: number; heard_before: number; real: number } {
-  return { ...listenShownProps(pick), real: Math.max(0, realRows) };
+  /** Rows with a word he hasn't studied (the "!" badge, unseenWords.ts); null = not worked out (the lists didn't load). */
+  flagged: number | null = null,
+): { shown: number; fresh: number; heard_before: number; real: number; flagged?: number } {
+  const props = { ...listenShownProps(pick), real: Math.max(0, realRows) };
+  return flagged === null ? props : { ...props, flagged: Math.max(0, flagged) };
 }
 
 /** Copy, the same in both apps. */

@@ -31,9 +31,27 @@
 }
 
 .listen-row {
+  position: relative;
   border: 1px solid var(--color-border);
   border-radius: 0.75rem;
   background: var(--color-surface);
+}
+
+/* A word he hasn't studied (shared/study/unseenWords.ts): a tiny muted-amber "!" (or "!2") tucked into the row's
+   bottom-right corner — how many, never which. Decoration only: taps go to the row underneath. */
+.listen-row-unseen {
+  position: absolute;
+  right: 0.3125rem;
+  bottom: 0.125rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--result-close-ink);
+  background: color-mix(in srgb, var(--result-close) 22%, transparent);
+  pointer-events: none;
 }
 
 .listen-row--played {

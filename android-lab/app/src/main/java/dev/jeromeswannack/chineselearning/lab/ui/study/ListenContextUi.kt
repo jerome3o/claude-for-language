@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.ListenContext
+import dev.jeromeswannack.chineselearning.lab.core.UnseenWords
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
 import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealClipPlayer
@@ -81,6 +82,10 @@ import kotlinx.coroutines.launch
  * cut the sentences and never auto-play. The rows come from the phone's copy of the search (CardStage reads it
  * before the pick); a search that arrives later fills only an empty showing nothing was tapped on. Offline only
  * clips on the phone. Never "heard" TTS sentences.
+ *
+ * A word you haven't studied (core UnseenWords, UnseenWordsUi.kt; web the same component): a TTS row whose sentence
+ * holds a word with a character no reviewed note has carries a tiny amber "!" ("!2") in its bottom-right corner —
+ * how many, never which. Real rows carry none (their ▶ plays a window of the segment).
  */
 
 /**
@@ -142,6 +147,29 @@ class ListenState(val seed: String = ListenSeeds.next()) {
     /** The card's real clip player (CardStage owns it). */
     var realPlayer: RealClipPlayer? = null
     var realNotice by mutableStateOf<String?>(null)
+
+    /**
+     * A word he hasn't studied (core UnseenWords; UnseenWordsUi.kt): each row's unseen words, worked out once per
+     * showing on the phone (rows added later join it). null = not worked out yet (no "!" meanwhile).
+     */
+    var unseen by mutableStateOf<Map<String, List<String>>?>(null)
+    /** No seen set / word lists: nothing is flagged and `study.listen_context_shown` goes out without `flagged`. */
+    var unseenUnavailable = false
+    private var pendingShown: Pair<ListenContext.Pick, Int>? = null
+
+    /** `study.listen_context_shown` for this showing's pick — sent once the "!" flags are known ([flushShown]). */
+    fun trackShown(pick: ListenContext.Pick, realRows: Int) {
+        pendingShown = pick to realRows
+        flushShown()
+    }
+
+    fun flushShown() {
+        val p = pendingShown ?: return
+        val flags = unseen ?: return
+        pendingShown = null
+        val flagged = if (unseenUnavailable) null else UnseenWords.flaggedRows(p.first.rows.map { flags[it.key]?.size ?: 0 })
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.listen_context_shown", ListenContext.shownProps(p.first, p.second, flagged))
+    }
 }
 
 const val LISTEN_CONTEXT_TAG = "listen-context"
@@ -269,6 +297,21 @@ fun ListenContextPanel(
     val realRows = listen.realRows.orEmpty()
     val playable = states.count(ListenContext::isPlayable) + realRows.size
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? LabApp
+    // The "!" flags: every row of the note worked out once (on a background thread the first time the word lists
+    // load), then frozen for the showing; `study.listen_context_shown` waits for them.
+    androidx.compose.runtime.LaunchedEffect(view.presentation, all.map { it.key }) {
+        val have = listen.unseen
+        val missing = all.filter { have?.containsKey(it.key) != true }
+        if (have != null && missing.isEmpty()) return@LaunchedEffect
+        val work = {
+            unseenContextOf(view)?.let { ctx -> missing.associate { it.key to UnseenWords.inSentence(it.hanzi, ctx) } }
+        }
+        val found = if (view.seenChars == null || UnseenWords.shippedLoaded) work()
+            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { work() }
+        if (found == null) listen.unseenUnavailable = true
+        listen.unseen = (listen.unseen ?: emptyMap()) + found.orEmpty()
+        listen.flushShown()
+    }
     val realPlaying by (listen.realPlayer?.playing ?: kotlinx.coroutines.flow.MutableStateFlow<String?>(null)).collectAsState()
     Column(
         Modifier.fillMaxWidth().widthIn(max = 520.dp).testTag(LISTEN_CONTEXT_TAG),
@@ -293,6 +336,7 @@ fun ListenContextPanel(
                     heard = listen.played[row.hanzi] == true,
                     isNew = listen.played[row.hanzi] != true && (row.key in listen.freshKeys || row.key in added),
                     level = row.level(view.note.hanzi),
+                    unseen = listen.unseen?.get(row.key)?.size ?: 0,
                     playing = playingKey != null && (playingKey == row.audioUrl || playingKey == "tts:${row.hanzi}"),
                     coming = listen.coming[row.key] == true || listen.asking[row.key] == true,
                     english = listen.english[row.key] == true,
@@ -442,6 +486,8 @@ private fun ListenRowView(
     isNew: Boolean,
     /** Core SentenceLevel ("simple" | "medium" | "complex"): the muted pill — says nothing about the content. */
     level: String,
+    /** Words he hasn't studied in the sentence (core UnseenWords): the "!" / "!2" in the corner. */
+    unseen: Int = 0,
     playing: Boolean,
     coming: Boolean,
     english: Boolean,
@@ -454,7 +500,7 @@ private fun ListenRowView(
     val unavailable = state == ListenContext.RowState.UNAVAILABLE
     val border by animateColorAsState(if (heard) Palette.Good.copy(alpha = 0.55f) else Lab.colors.cardBorder, label = "listen-row-border")
     val shape = RoundedCornerShape(14.dp)
-    Column(
+    Box(
         Modifier
             .fillMaxWidth()
             .clip(shape)
@@ -462,6 +508,7 @@ private fun ListenRowView(
             .border(1.dp, border, shape)
             .testTag(LISTEN_ROW_TAG),
     ) {
+    Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier
@@ -526,6 +573,9 @@ private fun ListenRowView(
                 modifier = Modifier.padding(start = 56.dp, end = 12.dp, bottom = 10.dp),
             )
         }
+    }
+        // A word he hasn't studied: how many, tucked into the corner — never which (the row stays audio-only).
+        UnseenBadge(unseen, Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 3.dp))
     }
 }
 

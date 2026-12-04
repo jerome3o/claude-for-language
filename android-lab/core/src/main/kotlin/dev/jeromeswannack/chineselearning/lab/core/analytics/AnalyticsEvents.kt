@@ -94,7 +94,7 @@ object AnalyticsEvents {
         ev("study.sentence_hidden", "study", listOf("reason", "where", "unhidden")),
         ev("study.sentence_topup_requested", "study", listOf("why", "count", "queued")),
         ev("study.listen_context", "study", listOf("sentences_played", "word_first_prompt_shown", "played_word_anyway", "real_played")),
-        ev("study.listen_context_shown", "study", listOf("shown", "fresh", "heard_before", "real")),
+        ev("study.listen_context_shown", "study", listOf("shown", "fresh", "heard_before", "real", "flagged")),
         ev("study.listen_more_sentences", "study", listOf("before", "after")),
         ev("study.tutor_note_practice", "study", listOf("count")),
         ev("study.tutor_model_play", "study", listOf("where", "which")),

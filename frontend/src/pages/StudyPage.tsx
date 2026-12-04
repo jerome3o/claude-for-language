@@ -3772,6 +3772,7 @@ export function StudyCard({
                     onRowCount={setSentenceCount}
                     roundRows={roundMarks}
                     questionOrder={listenShown ?? undefined}
+                    markUnseen={listenRound}
                   />
                   {/* 🎧 Real voices (experimental): the word heard in his lessons / conversations / podcasts / videos,
                       with the text and the source now the answer is out — every card type, the study session and the
