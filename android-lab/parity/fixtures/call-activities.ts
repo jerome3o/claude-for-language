@@ -42,6 +42,9 @@ import {
   ARRANGE_SHAPES,
   ARRANGE_SCENES,
   arrangeShapeOps,
+  arrangeBounds,
+  arrangeNextTurn,
+  arrangeRotationOk,
   arrangeVerdict,
   arrangeVerdicts,
   arrangeTally,
@@ -571,7 +574,7 @@ for (const spec of ARRANGE_SCENES) {
   for (const [ri, rd] of spec.rounds.entries()) {
     for (const t of rd.targets) {
       for (let i = 0; i < 6; i++) {
-        const pos = r() < 0.1 ? undefined : { x: t.x + Math.floor((r() - 0.5) * 24), y: t.y + Math.floor((r() - 0.5) * 24), r: pick([0, 90, 180, 270]), under: r() < 0.3 };
+        const pos = r() < 0.1 ? undefined : { x: t.x + Math.floor((r() - 0.5) * 24), y: t.y + Math.floor((r() - 0.5) * 24), r: pick([0, 45, 90, 135, 180, 270, 315, t.r ?? 0, ((t.r ?? 0) + 180) % 360]), under: r() < 0.3 };
         verdicts.push({ round: ri, piece: t.piece, pos: pos ?? null, verdict: arrangeVerdict(spec, t, pos) });
       }
     }
@@ -580,12 +583,38 @@ for (const spec of ARRANGE_SCENES) {
     const board = Object.fromEntries(rd.targets.filter(() => r() < 0.8).map((t) => [t.piece, { x: t.x + Math.floor((r() - 0.5) * 20), y: t.y, r: t.r ?? 0, under: r() < 0.2 }]));
     return { round: ri, board, verdicts: arrangeVerdicts(spec, ri, board), pieces: arrangeRoundPieces(spec, ri).map((p) => p.id) };
   });
+  // Copies (same): every thing near / on a spot, the spots shuffled among the round's things — copies
+  // swap places, some turned the other way, some missing (the matching of copies to spots).
+  for (const [ri, rd] of spec.rounds.entries()) {
+    for (let k = 0; k < 4; k++) {
+      const spots = rd.targets.map((t) => t);
+      for (let i = spots.length - 1; i > 0; i--) {
+        const j = Math.floor(r() * (i + 1));
+        if (r() < 0.6) [spots[i], spots[j]] = [spots[j], spots[i]];
+      }
+      const board = Object.fromEntries(rd.targets.filter(() => r() < 0.9).map((t, i) => {
+        const at = spots[i] ?? t;
+        return [t.piece, { x: at.x + (r() < 0.2 ? 6 : 0), y: at.y, r: r() < 0.25 ? ((at.r ?? 0) + 90) % 360 : at.r ?? 0, under: at.under ?? false }];
+      }));
+      boards.push({ round: ri, board, verdicts: arrangeVerdicts(spec, ri, board), pieces: arrangeRoundPieces(spec, ri).map((p) => p.id) });
+    }
+  }
   arrangeChecks.push({ id: spec.id, unders, verdicts, boards });
 }
 const bed = ARRANGE_SCENES[0];
+// Which ways each piece may face, where ⟳ Turn takes it, and the box it takes up (turning / tilting / symmetric).
+const arrangeTurns = ARRANGE_SCENES.flatMap((spec) => spec.pieces.map((p) => ({
+  id: spec.id,
+  piece: p.id,
+  ok: [-90, 0, 30, 45, 90, 135, 180, 225, 270, 315, 360].map((deg) => ({ r: deg, ok: arrangeRotationOk(p, deg) })),
+  next: [0, 45, 90, 135, 180, 225, 270, 315].map((deg) => arrangeNextTurn(p, deg)),
+  bounds: [0, 45, 90, 135, 180, 270].map((deg) => arrangeBounds(p.w, p.h, deg)),
+})));
 const arrangeOdd: ArrangeSpec[] = [
   { ...bed, id: 'arr-odd-1', room: { h: 0, floor: '' }, tolerance: 0, view: 'side' as never, rounds: [] },
   { ...bed, id: 'arr-odd-2', fixtures: [...bed.fixtures, bed.fixtures[0], { ...bed.fixtures[1], id: 'lamp', under: true }], pieces: [...bed.pieces, bed.pieces[0], { ...bed.pieces[1], id: '' }, { ...bed.pieces[2], id: 'x'.repeat(41) }] },
+  { ...bed, id: 'arr-odd-4', pieces: [...bed.pieces, { ...bed.pieces[0], id: 'tilty', tilts: true }, { ...bed.pieces[0], id: 'flippy', symmetric: true }, ...[1, 2, 3, 4, 5].map((n) => ({ ...bed.pieces[4], id: `c${n}`, same: 'c' })), { ...bed.pieces[4], id: 'c6', same: 'c', shape: 'bed_top' }],
+    rounds: [{ title: 'r', words: [], targets: [1, 2, 3, 4, 5].map((n) => ({ piece: `c${n}`, x: n * 10, y: 30, r: n === 5 ? 45 : n * 90 - 90, say: { hanzi: '椅子', pinyin: 'Yǐzi.', english: 'chairs' } })) }] },
   { ...bed, id: 'arr-odd-3', view: 'front', rounds: [
     { title: 'r', words: ['上', '没有'], targets: [
       { piece: 'nope', x: 1, y: 1, say: { hanzi: '', pinyin: '', english: '' } },
@@ -700,6 +729,7 @@ writeFileSync(
     arrange_checks: arrangeChecks,
     arrange_odd: arrangeOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
     arrange_tallies: tallies.map((results) => ({ results, tally: arrangeTally(results as never), words: arrangeWordsUsed(bed, results as never) })),
+    arrange_turns: arrangeTurns,
     booking_words: bookingWords,
     booking_deals: bookingDeals,
     booking_values: bookingValues,

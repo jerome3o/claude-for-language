@@ -194,13 +194,23 @@ export interface ArrangeFixture extends ActivityWord {
   under?: boolean;
 }
 
-/** A movable thing (starts in the tray). `turns`: which way it faces matters (a chair) — it can be turned and is scored on it. */
+/**
+ * A movable thing (starts in the tray). `turns`: which way it faces matters (a chair) — it can be turned and is
+ * scored on it. `tilts` (with `turns`): it can also stand at 45° (斜着放 — a sofa in a corner, a car parked
+ * slanting); Turn then goes round in 45° steps. `symmetric` (with `turns`): it looks the same turned halfway
+ * round (chopsticks, a book lying down), so it is scored on its direction only (r mod 180). `same`: copies of
+ * one thing (两把椅子) share a `same` key — they look alike, so any copy may stand on any of their spots
+ * (`arrangeVerdicts` matches them up).
+ */
 export interface ArrangePiece extends ActivityWord {
   id: string;
   shape: string;
   w: number;
   h: number;
   turns?: boolean;
+  tilts?: boolean;
+  symmetric?: boolean;
+  same?: string;
 }
 
 /** Where a piece belongs in a round: its centre, which way it faces, on or under (`under`), and a sentence the guide can say. */
@@ -237,7 +247,7 @@ export interface ArrangePos {
  */
 export interface ArrangeSpec extends SpecBase {
   kind: 'arrange';
-  /** bedroom | kitchen | classroom | desk | market (analytics, the summary). */
+  /** bedroom | desk | kitchen | classroom | market | living_room | dinner | bathroom | park | store | bookcase | street (analytics, the summary). */
   scene: string;
   /** `top`: seen from above (on / under a table differ by `under`); `front`: seen from the front (a shelf, a stall). */
   view: 'top' | 'front';

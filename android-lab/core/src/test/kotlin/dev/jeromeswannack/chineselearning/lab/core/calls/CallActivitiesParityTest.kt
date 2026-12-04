@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -232,7 +233,7 @@ class CallActivitiesParityTest {
         val shapes = root["arrange_shapes"]!!.jsonObject.mapValues { (_, v) -> j.decodeFromJsonElement(ListSerializer(ArrangeDraw.serializer()), v) }
         assertEquals(shapes, ArrangeScenes.SHAPES)
         assertEquals(shapes.keys.toList(), ArrangeScenes.SHAPES.keys.toList())
-        assertEquals(5, ArrangeScenes.SPECS.size)
+        assertEquals(12, ArrangeScenes.SPECS.size)
         assertTrue(ArrangeScenes.SPECS.all { it in ActivityCatalogue.ALL })
         for (o in root["arrange_shape_ops"]!!.jsonArray.map { it.jsonObject }) {
             val want = j.decodeFromJsonElement(ListSerializer(ArrangeOp.serializer()), o["ops"]!!)
@@ -260,6 +261,16 @@ class CallActivitiesParityTest {
             val sp = spec(o["spec"]!!)
             assertEquals(strs(o["problems"]), CallActivities.validate(sp), "odd ${sp.id}")
             assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        // Turning, tilting (45° steps), symmetric things: which ways they may face, ⟳ Turn, the box they take up.
+        for (o in root["arrange_turns"]!!.jsonArray.map { it.jsonObject }) {
+            val p = ArrangeRoom.piece(CallActivities.find(s(o["id"])!!)!!, s(o["piece"])!!)!!
+            for (k in o["ok"]!!.jsonArray.map { it.jsonObject }) {
+                assertEquals(k["ok"]!!.jsonPrimitive.boolean, ArrangeRoom.rotationOk(p, k["r"]!!.jsonPrimitive.int), "rotationOk ${p.id} $k")
+            }
+            assertEquals(o["next"]!!.jsonArray.map { it.jsonPrimitive.int }, listOf(0, 45, 90, 135, 180, 225, 270, 315).map { ArrangeRoom.nextTurn(p, it) }, "nextTurn ${p.id}")
+            val want = o["bounds"]!!.jsonArray.map { it.jsonObject.let { b -> Pair(b["w"]!!.jsonPrimitive.content.toDouble(), b["h"]!!.jsonPrimitive.content.toDouble()) } }
+            assertEquals(want, listOf(0, 45, 90, 135, 180, 270).map { ArrangeRoom.bounds(p.w.toDouble(), p.h.toDouble(), it) }, "bounds ${p.id}")
         }
         val bed = CallActivities.find("arrange-bedroom-1")!!
         for (o in root["arrange_tallies"]!!.jsonArray.map { it.jsonObject }) {
