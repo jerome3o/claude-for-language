@@ -341,8 +341,10 @@ describe('arrange engine', () => {
     expect(mayAct(s, S, 'reveal')).toBe(true);
     expect(mayAct(s, 'stranger', 'reveal')).toBe(false);
     expect(mayAct(s, S, 'next')).toBe(true);
-    expect(mayAct(s, S, 'swap_roles')).toBe(false);
+    // Either player may swap in the asymmetric games; someone outside the activity may not.
+    expect(mayAct(s, S, 'swap_roles')).toBe(true);
     expect(mayAct(s, T, 'swap_roles')).toBe(true);
+    expect(mayAct(s, 'stranger', 'swap_roles')).toBe(false);
     // Another kind's actions mean nothing here.
     for (const type of ['pick', 'place', 'fill', 'draft', 'select'] as const) expect(mayAct(s, S, type)).toBe(false);
     // …and arrange's mean nothing in another kind.
