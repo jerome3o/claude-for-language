@@ -224,7 +224,7 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
 /**
  * THE who-may-act rule (roles only — phase and values are the engine's business): may `actor`
  * send an action of this type at all? The host (the relationship's tutor) alone restarts, resets
- * a round and swaps roles; Next / Skip are the host's or whoever's turn it is; each kind's own
+ * a round and swaps roles (in Arrange the room and Directions either player may swap); Next / Skip are the host's or whoever's turn it is; each kind's own
  * actions belong to one role — only the guesser / answerer picks, only the asker asks, plays,
  * reveals and marks, only the writer types; building and filling an information gap are for both.
  * Either person may end the activity. Someone with no role (and not the host) may do nothing.
@@ -241,8 +241,11 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return true;
     case 'restart':
     case 'reset_round':
-    case 'swap_roles':
       return host;
+    case 'swap_roles':
+      // The two asymmetric games (Arrange the room, Directions): either player may swap — "我来说吧"
+      // (Jerome, Dec 2026). Every other kind: the host alone, as before.
+      return host || ((kind === 'arrange' || kind === 'directions') && player);
     case 'next':
     case 'skip':
       return host || turnRoles(s).some((r) => holds(s, actor, r));
