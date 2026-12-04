@@ -173,7 +173,8 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
   }, [session.data.lost, roundKey, guide, solo]);
 
   // ---- analytics: one event per finished round, from the guide's side (or the solo player)
-  const tracked = useRef(new Set<number>());
+  // Rounds already finished when this mounted (a reload, a rejoin) were reported before.
+  const tracked = useRef(new Set<number>(session.results.map((r) => r.round)));
   useEffect(() => {
     if (!guide || !spec) return;
     for (const r of session.results) {
