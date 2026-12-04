@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
-import { findActivity, type DescribeSpec } from '@shared/call-activities';
+import { bookingDealOf, findActivity, type DescribeSpec } from '@shared/call-activities';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -325,5 +325,78 @@ describe('CallRoom: arrange the room (摆一摆)', () => {
       finished: true,
       arrange: { scene: 'bedroom', rounds: 1, items_right: 3, items_total: 4, words: ['把…放在', '上', '下面', '左边', '右边'] },
     });
+  });
+});
+
+describe('CallRoom: book by phone (打电话预订)', () => {
+  it('the tutor takes the booking, the student calls; values checked, floods dropped; Confirm scores; swap by the student; close keeps the summary', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'booking-restaurant' });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('booking');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR }); // the student calls, the tutor is the restaurant
+    expect(started.data).toEqual({ form: {}, deal: 0 });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    const deal = bookingDealOf(started)!;
+    const want = (id: string) => deal.wants.find((w) => w.field === id)!.want;
+
+    // The tutor fills in the form: the student sees it (his screen counts the filled fields).
+    await act(t, { type: 'booking_set', field: 'day', value: want('day') });
+    await act(t, { type: 'booking_set', field: 'time', value: want('time') });
+    await act(t, { type: 'booking_set', field: 'surname', value: `${want('surname')}先生` });
+    expect(s.of('activity').at(-1)!.session!.data.form).toEqual({ day: want('day'), time: want('time'), surname: `${want('surname')}先生` });
+    const v = s.of('activity').at(-1)!.session!.v;
+
+    // Refused: a field this call doesn't ask, bad values, garbage, the caller filling the form.
+    const sentToStudent = s.sent.length;
+    for (const bad of [
+      { type: 'booking_set', field: 'phone', value: '13800000000' },
+      { type: 'booking_set', field: 'day', value: '9' },
+      { type: 'booking_set', field: 'time', value: '03:00' },
+      { type: 'booking_set', field: 'party', value: 'many' },
+      { type: 'booking_set', field: { toString: 'day' }, value: '1' },
+      { type: 'booking_set', field: 'day' },
+    ]) await act(t, bad);
+    await act(s, { type: 'booking_set', field: 'party', value: '2' });
+    expect(s.sent.length).toBe(sentToStudent + 1); // only his own refusal answers him (the current session)
+    expect(t.of('activity').at(-1)!.session!.v).toBe(v);
+
+    // A typing flood: at most ARRANGE_MOVES_PER_SECOND land a second.
+    vi.setSystemTime(Date.now() + 1500);
+    for (let i = 0; i < 40; i++) await act(t, { type: 'booking_set', field: 'surname', value: `王${i}` });
+    const landed = t.of('activity').at(-1)!.session!.v - v;
+    expect(landed).toBeGreaterThan(0);
+    expect(landed).toBeLessThanOrEqual(10);
+    vi.setSystemTime(Date.now() + 1500);
+    await act(t, { type: 'booking_set', field: 'surname', value: want('surname') });
+    await act(t, { type: 'booking_set', field: 'party', value: want('party') });
+
+    // The caller can't confirm; the restaurant can: both see the per-field check.
+    await act(s, { type: 'reveal' });
+    expect(t.of('activity').at(-1)!.session!.phase).toBe('play');
+    await act(t, { type: 'reveal' });
+    for (const ws of [t, s]) {
+      expect(ws.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', data: { wrong: [] }, results: [{ round: 0, correct: true, answer: '4/4', items_right: 4, items_total: 4 }] });
+    }
+
+    // The student swaps: he takes the bookings now, with fresh details.
+    await act(s, { type: 'swap_roles' });
+    const swapped = t.of('activity').at(-1)!.session!;
+    expect(swapped.roles).toEqual({ a: TUTOR, b: STUDENT });
+    expect(swapped).toMatchObject({ phase: 'play', data: { form: {} } });
+    expect(swapped.data.deal).toBeGreaterThan(0);
+    await act(s, { type: 'booking_set', field: 'party', value: '3' });
+    expect(t.of('activity').at(-1)!.session!.data.form).toEqual({ party: '3' });
+
+    // Close: the summary keeps the venue and the score.
+    await act(t, { type: 'finish' });
+    await say(t, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe('booking');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, booking: { venue: 'restaurant', calls: 1, fields_right: 4, fields_total: 4, missed: [] } });
   });
 });

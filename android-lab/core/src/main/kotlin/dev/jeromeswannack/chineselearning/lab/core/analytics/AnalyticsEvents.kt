@@ -165,6 +165,7 @@ object AnalyticsEvents {
         ev("material.contents_jump", "calls", listOf("where", "source")),
         ev("call.activity_start", "calls", listOf("activity_kind", "role", "scene")),
         ev("call.activity_check", "calls", listOf("activity_kind", "scene", "round", "right", "total", "role")),
+        ev("call.booking_confirm", "calls", listOf("venue", "round", "right", "total", "role")),
         ev("call.activity_word_add", "calls", listOf("activity_kind", "word_kind", "where")),
         ev("call.directions_round", "calls", listOf("city", "outcome", "duration_ms", "lost_pings", "solo")),
         ev("call.directions_unavailable", "calls", listOf("reason", "role")),
