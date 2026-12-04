@@ -236,6 +236,7 @@ fun ActivityTile(
                                 ActivityKinds.DICTATION -> DictationBody(v)
                                 ActivityKinds.REVIEW -> ReviewBody(v, wide)
                                 ActivityKinds.ARRANGE -> ArrangeBody(v.s, v.me, v.role, v.actions, wide)
+                                in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
                         }
@@ -1169,6 +1170,13 @@ private fun DoneBody(v: ActivityView) {
         if (v.can(ActivityAction.Restart)) SecondaryPill("⟲ Play again") { v.act(ActivityAction.Restart) }
         PrimaryPill("Close", Modifier.height(52.dp)) { v.actions.feel(ActivityFeel.TICK); v.actions.close() }
     }
+}
+
+/** 🧭 Directions and other computer-browser games: say so, never try to play it here. */
+@Composable
+private fun WebOnlyBody(v: ActivityView) {
+    InlineNotice("This game runs on a computer browser — join the call from a laptop to play “${v.spec.title}”. The call itself is fine here.", kind = NoticeKind.Info)
+    PrimaryPill("Close", Modifier.height(52.dp)) { v.actions.close() }
 }
 
 @Composable

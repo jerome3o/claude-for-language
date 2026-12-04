@@ -28,6 +28,9 @@ import { createAudioPlayer } from '../../../utils/audioPlayback';
 import { getAudioUrl } from '../../../api/client';
 import { ActivityBody, NeededWords } from './ActivityViews';
 import { reviewClipKey } from './ReviewView';
+import { DirectionsActivity } from '../directions/DirectionsActivity';
+import type { PoseBus } from '../directions/poseBus';
+import type { DirectionsPose } from '@shared/call-activities';
 import './activities.css';
 
 export interface ActivityTileProps {
@@ -35,6 +38,10 @@ export interface ActivityTileProps {
   myUserId: string;
   act: (action: ActivityAction) => void;
   close: () => void;
+  /** 🧭 Directions: the walker's poses from the room, my pose to the room, whether the tile is on the stage. */
+  poses?: PoseBus;
+  sendPose?: (p: DirectionsPose) => void;
+  active?: boolean;
 }
 
 /** The text the asker's "play" plays for this round (quiz audio / the dictation word). */
@@ -44,7 +51,7 @@ export function audioFor(s: ActivitySession): string | null {
   return null;
 }
 
-export function ActivityTile({ session, myUserId, act, close }: ActivityTileProps) {
+export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true }: ActivityTileProps) {
   const speak = useLessonSpeak();
   const mine = rolesOf(session, myUserId);
   const solo = mine.length === 2;
@@ -95,7 +102,8 @@ export function ActivityTile({ session, myUserId, act, close }: ActivityTileProp
     }
   }, [session, speak]);
 
-  const info = ACTIVITY_KIND_INFO[session.spec.kind];
+  // A kind from a newer room still gets a tile (never a crash): a generic icon and name.
+  const info = ACTIVITY_KIND_INFO[session.spec.kind] ?? { icon: '🎲', name: 'Activity', blurb: '' };
   const total = totalRounds(session.spec);
   const score = scoreOf(session);
   const host = session.host === myUserId;
@@ -144,6 +152,11 @@ export function ActivityTile({ session, myUserId, act, close }: ActivityTileProp
         )}
         <button type="button" className="act-btn act-close" onClick={close} title="Close the activity (for both)" aria-label="Close the activity" data-testid="activity-close">✕</button>
       </div>
+      {session.spec.kind === 'directions' && session.phase !== 'done' && poses && sendPose ? (
+        <div className="act-scroll dir-scroll">
+          <DirectionsActivity session={session} me={myUserId} act={act} can={can} poses={poses} sendPose={sendPose} active={active} close={close} />
+        </div>
+      ) : (
       <div className="act-scroll">
         {session.phase !== 'done' && !(solo && session.spec.kind === 'arrange') && (
           <div className={`act-badge-row${swapNote ? ' swapped' : ''}`}>
@@ -159,6 +172,7 @@ export function ActivityTile({ session, myUserId, act, close }: ActivityTileProp
           <ActivityBody session={session} me={myUserId} role={role} host={host} act={act} can={can} speak={speak} />
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -168,6 +182,7 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   quiz: { a: '🎤', b: '✋' },
   dictation: { a: '🗣', b: '✍️' },
   roleplay: { a: '🎭', b: '🎭' },
+  directions: { a: '🚶', b: '🗺' },
   arrange: { a: '🧺', b: '🗣' },
 };
 

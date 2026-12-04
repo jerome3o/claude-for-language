@@ -19,8 +19,8 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange';
-/** The kinds the catalogue has samples of (`review` is built per call, never in the catalogue). */
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions';
+/** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
 export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange'];
 
 export type ActivityRole = 'a' | 'b';
@@ -151,6 +151,30 @@ export interface ReviewSpec extends SpecBase {
   items: ReviewItem[];
 }
 
+/** One round of 🧭 Directions: get from a start to a target in the city ("去银行"). */
+export interface DirectionsPlace {
+  /** Landmark id in the city (shared/directions/cities.ts). */
+  target: string;
+  /** Spawn id: where the walker starts. */
+  start: string;
+  zh: string;
+  pinyin: string;
+  en: string;
+}
+
+/**
+ * 🧭 Directions (city walk, web only — docs/VIDEO_CALLS.md "In-call activities → Directions"): A walks a
+ * 3D city (pointer lock + WASD) and B, who has the map and sees what A sees, guides them there in
+ * Chinese. Built by the room from a city (`directions:<city id>`), never in the catalogue. The walker's
+ * pose travels as light `pose` messages, never through this state machine.
+ */
+export interface DirectionsSpec extends SpecBase {
+  kind: 'directions';
+  /** City id (shared/directions/cities.ts). */
+  city: string;
+  places: DirectionsPlace[];
+}
+
 // ------------------------------------------------------------------ arrange the room (摆一摆)
 
 /**
@@ -228,7 +252,7 @@ export interface ArrangeSpec extends SpecBase {
   words: ActivityWord[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec;
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -277,6 +301,13 @@ export interface ActivityRoundData {
   answers?: Record<string, string>;
   /** review: which clip the last `play` bump is for. */
   clip?: 'recording' | 'reference' | null;
+  /** directions: which place (index into spec.places) this round is. */
+  spot?: number;
+  /** directions: how many times the walker pressed 🆘 "I'm lost" this round (the guide's map pings on a rise). */
+  lost?: number;
+  /** directions: when the round started / how long it took (room time, ms). */
+  round_at?: number;
+  found_ms?: number | null;
   /** arrange: the arranger's board, piece id → where it is (a piece not in it is still in the tray). */
   board?: Record<string, ArrangePos>;
   /** arrange: after Check, the pieces not in the right place (highlighted on both screens). */
@@ -340,7 +371,10 @@ export type ActivityAction =
   // arrange (the arranger): put a piece at x / y (board units), facing r, on (default) or under what is there; back to the tray.
   // Check = `reveal` (either person).
   | { type: 'arrange_move'; item: string; x: number; y: number; r?: number; under?: boolean }
-  | { type: 'arrange_remove'; item: string };
+  | { type: 'arrange_remove'; item: string }
+  // directions (arrive: either player — the walker's game sends it, the guide can confirm; lost: the walker)
+  | { type: 'arrive' }
+  | { type: 'lost' };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {

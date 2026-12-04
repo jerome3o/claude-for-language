@@ -21,6 +21,7 @@ import type {
   ActivitySummary,
   BuildSpec,
   DescribeSpec,
+  DirectionsSpec,
   InfoGapSpec,
 } from './types';
 import { DESCRIBE_OPTION_COUNT, MAX_DRAFT_CHARS, MAX_REVIEW_COMMENT_CHARS } from './types';
@@ -78,9 +79,27 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.items.length;
     case 'review':
       return spec.items.length;
+    case 'directions':
+      return spec.places.length;
     case 'arrange':
       return spec.rounds.length;
   }
+}
+
+/**
+ * Directions: the order the places are played in — the first stays first (a short warm-up), the
+ * rest are shuffled per session (seeded: both sides and the room agree, a reload keeps it).
+ */
+export function directionsOrder(spec: Pick<DirectionsSpec, 'places'>, sessionId: string): number[] {
+  const n = spec.places.length;
+  if (n === 0) return [];
+  return [0, ...seededShuffle(Array.from({ length: n - 1 }, (_, i) => i + 1), `${sessionId}:directions`)];
+}
+
+/** Directions: which place (index into spec.places) round `round` plays. */
+export function directionsSpotOf(s: Pick<ActivitySession, 'spec' | 'session_id'>, round: number): number {
+  if (s.spec.kind !== 'directions') return round;
+  return directionsOrder(s.spec, s.session_id)[round] ?? round;
 }
 
 export const otherRole = (r: ActivityRole): ActivityRole => (r === 'a' ? 'b' : 'a');
@@ -151,7 +170,7 @@ export function builtText(spec: BuildSpec, round: number, placed: readonly numbe
   return placed.map((i) => tiles[i] ?? '').join('');
 }
 
-function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'>, round: number): { phase: ActivitySession['phase']; data: ActivityRoundData } {
+function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'>, round: number, now = 0): { phase: ActivitySession['phase']; data: ActivityRoundData } {
   const spec = s.spec;
   switch (spec.kind) {
     case 'describe':
@@ -168,6 +187,8 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'>, round: numbe
       return { phase: 'ready', data: { draft: '', submitted: false, mark: null, play: 0 } };
     case 'review':
       return { phase: 'play', data: { play: 0, clip: null } };
+    case 'directions':
+      return { phase: 'play', data: { spot: directionsOrder(spec, s.session_id)[round] ?? round, lost: 0, round_at: now, found_ms: null } };
     case 'arrange':
       return { phase: 'play', data: { board: {} } };
   }
@@ -194,6 +215,9 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'review':
     case 'arrange':
       return ['a', 'b'];
+    case 'directions':
+      // The guide moves on to the next place (the walker is busy walking).
+      return ['b'];
   }
 }
 
@@ -248,6 +272,10 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return kind === 'review';
     case 'review_mark':
       return kind === 'review' && host;
+    case 'arrive':
+      return kind === 'directions' && player;
+    case 'lost':
+      return kind === 'directions' && a;
     case 'arrange_move':
     case 'arrange_remove':
       return kind === 'arrange' && a;
@@ -288,7 +316,7 @@ export function startActivity(spec: ActivitySpec, o: StartOptions): ActivitySess
   const names: Record<string, string> = {};
   for (const p of people) names[p] = o.names[p] ?? 'Someone';
   const base = { session_id: o.sessionId, spec, roles, host: lead, names, round: 0, results: [], started_at: o.now, updated_at: o.now, v: 1 };
-  return { ...base, ...roundData(base, 0) };
+  return { ...base, ...roundData(base, 0, o.now) };
 }
 
 /**
@@ -312,12 +340,12 @@ function withResult(results: readonly ActivityRoundResult[], r: ActivityRoundRes
 }
 
 /** Move to `round` (or `done` past the last). */
-function goTo(s: ActivitySession, round: number): ActivitySession {
+function goTo(s: ActivitySession, round: number, now: number): ActivitySession {
   if (round >= totalRounds(s.spec)) return { ...s, round: Math.max(0, totalRounds(s.spec) - 1), phase: 'done', data: {} };
-  return { ...s, round, ...roundData(s, round) };
+  return { ...s, round, ...roundData(s, round, now) };
 }
 
-function step(s: ActivitySession, action: ActivityAction, actor: string): ActivitySession | null {
+function step(s: ActivitySession, action: ActivityAction, actor: string, now: number): ActivitySession | null {
   const spec = s.spec;
   if (!mayAct(s, actor, action.type)) return null;
   const d = s.data;
@@ -330,20 +358,20 @@ function step(s: ActivitySession, action: ActivityAction, actor: string): Activi
     case 'finish':
       return s.phase === 'done' ? null : { ...s, phase: 'done', data: {} };
     case 'restart':
-      return { ...goTo({ ...s, results: [] }, 0) };
+      return { ...goTo({ ...s, results: [] }, 0, now) };
     case 'swap_roles':
       if (s.phase === 'done') return null;
-      return { ...s, roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round) };
+      return { ...s, roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
     case 'reset_round':
       if (s.phase === 'done') return null;
-      return { ...s, results: s.results.filter((r) => r.round !== s.round), ...roundData(s, s.round) };
+      return { ...s, results: s.results.filter((r) => r.round !== s.round), ...roundData(s, s.round, now) };
     case 'skip':
       if (s.phase === 'done') return null;
-      if (s.phase === 'reveal') return goTo(s, s.round + 1);
-      return goTo({ ...s, results: withResult(s.results, { round: s.round, correct: null, skipped: true }) }, s.round + 1);
+      if (s.phase === 'reveal') return goTo(s, s.round + 1, now);
+      return goTo({ ...s, results: withResult(s.results, { round: s.round, correct: null, skipped: true }) }, s.round + 1, now);
     case 'next':
       if (s.phase !== 'reveal') return null;
-      return goTo(s, s.round + 1);
+      return goTo(s, s.round + 1, now);
     default:
       break;
   }
@@ -387,11 +415,11 @@ function step(s: ActivitySession, action: ActivityAction, actor: string): Activi
       if (s.phase !== 'play') return null;
       if (action.type === 'line_done') {
         const line = spec.lines[s.round];
-        return goTo({ ...s, results: withResult(s.results, { round: s.round, correct: null, answer: line.hanzi, by: actor }) }, s.round + 1);
+        return goTo({ ...s, results: withResult(s.results, { round: s.round, correct: null, answer: line.hanzi, by: actor }) }, s.round + 1, now);
       }
       if (action.type === 'line_back') {
         if (s.round === 0) return null;
-        return { ...s, round: s.round - 1, results: s.results.filter((r) => r.round < s.round - 1), ...roundData(s, s.round - 1) };
+        return { ...s, round: s.round - 1, results: s.results.filter((r) => r.round < s.round - 1), ...roundData(s, s.round - 1, now) };
       }
       return null;
     }
@@ -478,7 +506,36 @@ function step(s: ActivitySession, action: ActivityAction, actor: string): Activi
           return null;
       }
     }
+    case 'directions': {
+      if (s.phase !== 'play') return null;
+      switch (action.type) {
+        case 'arrive': {
+          const ms = Math.max(0, now - (d.round_at ?? now));
+          const lost = d.lost ?? 0;
+          return {
+            ...s,
+            phase: 'reveal',
+            data: { ...d, found_ms: ms },
+            results: withResult(s.results, { round: s.round, correct: true, answer: formatMs(ms), ...(lost > 0 ? { detail: [`🆘 ×${lost}`] } : {}), by: actor }),
+          };
+        }
+        case 'lost':
+          if ((d.lost ?? 0) >= MAX_LOST_PINGS) return null;
+          return { ...s, data: { ...d, lost: (d.lost ?? 0) + 1 } };
+        default:
+          return null;
+      }
+    }
   }
+}
+
+/** Directions: the most 🆘 pings one round counts. */
+export const MAX_LOST_PINGS = 99;
+
+/** "1:23" (a duration in ms). */
+export function formatMs(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 /**
@@ -534,7 +591,7 @@ export function reviewMarkOf(s: Pick<ActivitySession, 'results'>, i: number): { 
 /** Apply one action by `actor` (a user id). Null = refused, nothing changes. */
 export function reduceActivity(s: ActivitySession, action: ActivityAction, actor: string, now: number): ActivitySession | null {
   if (!action || typeof action !== 'object' || typeof action.type !== 'string') return null;
-  const next = step(s, action, actor);
+  const next = step(s, action, actor, now);
   if (!next) return null;
   return { ...next, v: s.v + 1, updated_at: now };
 }
@@ -557,7 +614,8 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
   const lines: string[] = [];
   for (const r of s.results) {
     if (r.skipped) {
-      lines.push(`${roundTitle(spec, r.round)} — skipped`);
+      const title = spec.kind === 'directions' ? (spec.places[directionsSpotOf(s, r.round)]?.zh ?? `Place ${r.round + 1}`) : roundTitle(spec, r.round);
+      lines.push(`${title} — skipped`);
       continue;
     }
     switch (spec.kind) {
@@ -588,6 +646,11 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
       case 'dictation': {
         const it = spec.items[r.round];
         lines.push(`${it.hanzi} (${it.pinyin}, ${it.english}) — wrote ${r.answer || '(nothing)'}${mark(r.correct)}`);
+        break;
+      }
+      case 'directions': {
+        const pl = spec.places[directionsSpotOf(s, r.round)];
+        lines.push(`${pl ? `${pl.zh} (${pl.en})` : `Place ${r.round + 1}`} — ${byName(s, r.by)}found it in ${r.answer ?? '?'}${r.detail?.length ? ` · ${r.detail.join(' ')}` : ''}`);
         break;
       }
       case 'review': {
@@ -636,6 +699,8 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.items[i]?.hanzi ?? `Word ${i + 1}`;
     case 'review':
       return spec.items[i]?.hanzi ?? `Item ${i + 1}`;
+    case 'directions':
+      return spec.places[i]?.zh ?? `Place ${i + 1}`;
     case 'arrange':
       return spec.rounds[i]?.title ?? `Round ${i + 1}`;
   }
@@ -659,6 +724,8 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return `You: ${spec.role_names[role]}`;
     case 'review':
       return role === 'a' ? 'You mark' : 'You listen';
+    case 'directions':
+      return role === 'a' ? 'You walk' : 'You guide';
     case 'arrange':
       return role === 'a' ? 'You arrange' : 'You guide';
   }

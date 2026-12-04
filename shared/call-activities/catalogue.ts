@@ -301,6 +301,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   dictation: { icon: '✍️', name: 'Dictation', blurb: 'Tutor says it, student writes it' },
   review: { icon: '🎧', name: 'Review together', blurb: 'Recordings and flagged cards — both hear them' },
   arrange: { icon: '🛋️', name: 'Arrange the room', blurb: 'Tutor guides in Chinese, student puts things in place' },
+  directions: { icon: '🧭', name: 'Directions (city walk)', blurb: 'One walks a 3D city, the other has the map and guides in Chinese' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -343,6 +344,10 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'review':
       if (new Set(spec.items.map((i) => i.id)).size !== spec.items.length) p.push('review items must have different ids');
+      break;
+    case 'directions':
+      if (!spec.city) p.push('directions needs a city');
+      if (spec.places.length === 0) p.push('directions needs places');
       break;
     case 'arrange':
       p.push(...validateArrangeSpec(spec));

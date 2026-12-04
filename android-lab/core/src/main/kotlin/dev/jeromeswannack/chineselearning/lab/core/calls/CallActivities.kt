@@ -37,6 +37,13 @@ object ActivityKinds {
     const val REVIEW = "review"
     /** Arrange the room (摆一摆): the guide says where things go, the arranger drags them there (ArrangeRoom.kt). */
     const val ARRANGE = "arrange"
+    /**
+     * 🧭 Directions (city walk): WEB ONLY by design (a 3D city walked with mouse + keyboard). The Lab
+     * app shows the tile with "This game runs on a computer browser" — never tries to play it.
+     */
+    const val DIRECTIONS = "directions"
+    /** Kinds this app shows but never plays (they need a computer browser). */
+    val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
     val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE)
 }
@@ -1020,6 +1027,7 @@ object CallActivities {
         ActivityKinds.DICTATION to ActivityKindInfo("✍️", "Dictation", "Tutor says it, student writes it"),
         ActivityKinds.REVIEW to ActivityKindInfo("🎧", "Review together", "Recordings and flagged cards — both hear them"),
         ActivityKinds.ARRANGE to ActivityKindInfo("🛋️", "Arrange the room", "Tutor guides in Chinese, student puts things in place"),
+        ActivityKinds.DIRECTIONS to ActivityKindInfo("🧭", "Directions (city walk)", "One walks a 3D city, the other has the map and guides in Chinese"),
     )
 
     /** `validateActivitySpec`: problems with a spec (empty = fine). */

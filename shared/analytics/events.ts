@@ -215,6 +215,8 @@ export const ANALYTICS_EVENTS = {
   'call.activity_start': e('calls', 'Started an in-call activity (either person may; role = the starter’s side: tutor / student / solo; scene = arrange the room’s scene).', ['activity_kind', 'role', 'scene']),
   'call.activity_check': e('calls', 'Arrange the room: pressed Check and got the score (round = 0-based; right / total = pieces in the right place; role = arranger | guide | solo).', ['activity_kind', 'scene', 'round', 'right', 'total', 'role']),
   'call.activity_word_add': e('calls', 'In-call activity "Words you needed": added a word as a card.', ['activity_kind', 'word_kind', 'where']),
+  'call.directions_round': e('calls', '🧭 Directions: a round ended (sent once, by the guide / solo player). outcome = found | skipped; city = the map id.', ['city', 'outcome', 'duration_ms', 'lost_pings', 'solo']),
+  'call.directions_unavailable': e('calls', '🧭 Directions could not show its 3D view: reason = nowebgl | lost | crash | not_desktop; role = walk | guide | solo.', ['reason', 'role']),
   'call.prepared_activity_start': e('calls', 'The tutor started one of the activities prepared for this student from earlier lessons (⋯ → 🎲 Activities → "For <student> · from last lesson").', ['activity_kind', 'position']),
   'call.layout': e('calls', 'Changed the call layout (▦).', ['preset']),
   'call.view_mode': e('calls', 'Switched between "Same view" and "My own view" in a call.', ['mode']),

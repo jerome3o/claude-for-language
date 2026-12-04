@@ -109,6 +109,8 @@ import { materialTarget, parseMaterialTarget, turnPage, type PresentedMaterial }
 import { advanceCallProcessing } from '../services/calls/processing';
 import { relationshipTutor, saveActivityResult } from '../services/calls/activities';
 import { findActivity, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, ARRANGE_MOVES_PER_SECOND, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
+import { MAX_POSE_MESSAGE_CHARS, poseBucket, sanitizePose } from '@shared/call-activities/directions';
+import { buildDirectionsSpec } from '@shared/directions/spec';
 import { takePreparedForCall } from '../services/prepared-activities/store';
 import { applyReviewMark, buildReviewSpec } from '../services/calls/review-activity';
 import { alertCallMissed } from '../services/calls/alerts';
@@ -379,7 +381,8 @@ export class CallRoom extends DurableObject<Env> {
   }
 
   private async startActivityFor(ws: WebSocket, a: Attachment, activityId: string): Promise<void> {
-    let spec: ActivitySpec | null = findActivity(activityId);
+    // 🧭 Directions: built from a city (shared/directions/), not in the catalogue.
+    let spec: ActivitySpec | null = findActivity(activityId) ?? buildDirectionsSpec(activityId);
     if (activityId === REVIEW_ACTIVITY_ID) {
       // Review together: built now from the student's queue, flags and needs-work marks.
       const m = await this.meta();
@@ -825,9 +828,46 @@ export class CallRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /** 🧭 Directions: each socket's pose rate limit (in memory: losing it on hibernation is harmless). */
+  private poseBuckets = new Map<string, { tokens: number; at: number }>();
+
+  /**
+   * 🧭 Directions: relay the walker's pose to the other person — never stored, never part of the
+   * activity state. Dropped silently unless it is the walker of the running directions session, a
+   * valid pose and within the rate limit. Never touches the media (signalling is a separate message).
+   */
+  private async relayPose(ws: WebSocket, a: Attachment, msg: { session_id?: unknown; p?: unknown }, now: number): Promise<void> {
+    const p = sanitizePose(msg.p);
+    if (!p || typeof msg.session_id !== 'string') return;
+    const { bucket, ok } = poseBucket(this.poseBuckets.get(a.clientId), now);
+    this.poseBuckets.set(a.clientId, bucket);
+    if (this.poseBuckets.size > 16) for (const k of this.poseBuckets.keys()) if (!this.sockets().some(({ a: t }) => t.clientId === k)) this.poseBuckets.delete(k);
+    if (!ok) return;
+    const cur = await this.activity();
+    if (!cur || cur.spec.kind !== 'directions' || cur.session_id !== msg.session_id || cur.roles.a !== a.userId || cur.phase === 'done') return;
+    this.broadcast({ type: 'pose', from: a.clientId, session_id: cur.session_id, p }, ws);
+  }
+
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const a = ws.deserializeAttachment() as Attachment | null;
     if (!a || typeof raw !== 'string' || raw.length > 256_000) return;
+    // 🧭 Directions poses come ~10 times a second: the cheapest path, and a hard size bound before parsing.
+    if (raw.startsWith('{"type":"pose"')) {
+      if (raw.length > MAX_POSE_MESSAGE_CHARS) return;
+      let pm: { session_id?: unknown; p?: unknown };
+      try {
+        pm = JSON.parse(raw) as typeof pm;
+      } catch {
+        return;
+      }
+      const now = Date.now();
+      if (!a.left && now - (a.seen ?? 0) >= PRESENCE_SEEN_WRITE_MS) {
+        a.seen = now;
+        ws.serializeAttachment(a);
+      }
+      await this.relayPose(ws, a, pm, now);
+      return;
+    }
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw) as ClientMessage;
@@ -1153,6 +1193,11 @@ export class CallRoom extends DurableObject<Env> {
         this.broadcast({ type: 'peer_state', client_id: a.clientId, state: a.state }, ws);
         return;
       }
+      case 'pose':
+        // A pose not written as `{"type":"pose"…` (another key order): same checks, the size bound included.
+        if (raw.length > MAX_POSE_MESSAGE_CHARS) return;
+        await this.relayPose(ws, a, msg, now);
+        return;
       case 'ping':
         this.send(ws, { type: 'pong', t: Number(msg.t) || 0, server_time: Date.now() });
         return;
