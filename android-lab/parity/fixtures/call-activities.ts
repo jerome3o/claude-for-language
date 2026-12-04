@@ -39,6 +39,16 @@ import {
   turnRoles,
   validateActivitySpec,
   wordsYouNeeded,
+  ARRANGE_SHAPES,
+  ARRANGE_SCENES,
+  arrangeShapeOps,
+  arrangeVerdict,
+  arrangeVerdicts,
+  arrangeTally,
+  arrangeWordsUsed,
+  arrangeRoundPieces,
+  underFixtureAt,
+  type ArrangeSpec,
   type ActivitySession,
   type ActivitySpec,
   type ReviewItem,
@@ -70,7 +80,7 @@ const USERS = [T, S, X];
 const ACTION_TYPES = [
   'next', 'skip', 'reset_round', 'swap_roles', 'restart', 'finish', 'pick', 'ask', 'play_audio', 'reveal', 'mark',
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
-  'select', 'play_clip', 'review_mark', 'bogus',
+  'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -139,6 +149,10 @@ const garbage: Raw[] = [
   { type: 'fill', cell: '9:9', value: '打篮球' }, { type: 'fill', cell: '0:0:0', value: '打篮球' }, { type: 'fill', cell: ' 0:1', value: '去超市' },
   { type: 'fill', cell: '0:1', value: 7 }, { type: 'fill', cell: '0:1', value: '不是' }, { type: 'mark', correct: 'yes' }, { type: 'mark' },
   { type: 'draft', text: 7 }, { type: 'draft' }, { type: 'pick', option: '1\n' }, { type: 'pick', option: '' }, { type: 'pick', option: '00' },
+  { type: 'arrange_move' }, { type: 'arrange_move', item: 'lamp' }, { type: 'arrange_move', item: 'lamp', x: '3', y: 4 }, { type: 'arrange_move', item: 7, x: 3, y: 4 },
+  { type: 'arrange_move', item: 'lamp', x: 3, y: 4, r: null }, { type: 'arrange_move', item: 'lamp', x: 3, y: 4, r: '90' }, { type: 'arrange_move', item: 'lamp', x: 3, y: 4, under: 1 },
+  { type: 'arrange_move', item: 'lamp', x: 3, y: 4, under: null }, { type: 'arrange_move', item: 'lamp', x: 1e400, y: 4 }, { type: 'arrange_remove' }, { type: 'arrange_remove', item: 3 },
+  { type: 'arrange_move', item: 'lamp', x: -0, y: 0, r: -0 }, { type: 'arrange_move', item: 'chair', x: 40, y: 27, r: 90.5 }, { type: 'arrange_remove', item: 'constructor' },
 ];
 
 function actionPool(s: ActivitySession): Raw[] {
@@ -178,6 +192,22 @@ function actionPool(s: ActivitySession): Raw[] {
       out.push({ type: 'ask' }, { type: 'ask' }, { type: 'play_audio' });
       for (let i = 0; i < (q?.options.length ?? 2) + 1; i++) out.push({ type: 'pick', option: String(i) });
       out.push({ type: 'mark', correct: true }, { type: 'mark', correct: false });
+      break;
+    }
+    case 'arrange': {
+      const targets = spec.rounds[s.round]?.targets ?? [];
+      const H = spec.room.h;
+      for (let i = 0; i < 8; i++) {
+        const t = targets.length ? pick(targets) : { piece: 'lamp', x: 10, y: 10, r: 0, under: false };
+        const roll = r();
+        if (roll < 0.35) out.push({ type: 'arrange_move', item: t.piece, x: t.x + (r() - 0.5) * 6, y: t.y + (r() - 0.5) * 6, r: t.r ?? 0, under: t.under ?? false });
+        else if (roll < 0.55) out.push({ type: 'arrange_move', item: t.piece, x: Math.round(r() * 110 * 4) / 4 - 5, y: Math.round(r() * (H + 10) * 4) / 4 - 5 });
+        else if (roll < 0.65) out.push({ type: 'arrange_move', item: t.piece, x: t.x, y: t.y, r: pick([0, 90, 180, 270, 45, 360, -90]), under: r() < 0.5 });
+        else if (roll < 0.75) out.push({ type: 'arrange_move', item: t.piece, x: t.x, y: t.y, under: !(t.under ?? false) });
+        else if (roll < 0.85) out.push({ type: 'arrange_remove', item: t.piece });
+        else out.push({ type: 'arrange_move', item: pick(spec.pieces).id, x: r() * 100, y: r() * H });
+      }
+      for (const id of Object.keys(s.data.board ?? {})) out.push({ type: 'arrange_remove', item: id });
       break;
     }
     case 'dictation': {
@@ -238,6 +268,19 @@ function happy(s: ActivitySession): [string, Raw][] {
       if (s.round % 3 === 2) steps.push([A, { type: 'mark', correct: true }]);
       steps.push([H, { type: 'next' }]);
       break;
+    case 'arrange': {
+      // Every piece placed — one in three a little off, one under where it belongs on, a turn the wrong way —
+      // a few live moves on the way; then a Check (either) and Next.
+      spec.rounds[s.round].targets.forEach((t, i) => {
+        steps.push([A, { type: 'arrange_move', item: t.piece, x: t.x + 12.4, y: Math.max(0, t.y - 3.6) }]);
+        const off = (i + s.round) % 3 === 1 ? 6.6 : 0;
+        const r0 = t.r ?? 0;
+        steps.push([A, { type: 'arrange_move', item: t.piece, x: Math.min(100, t.x + off), y: t.y, r: (i + s.round) % 4 === 3 ? (r0 + 90) % 360 : r0, under: t.under ?? false }]);
+      });
+      if (spec.rounds[s.round].targets[0]) steps.push([A, { type: 'arrange_remove', item: spec.rounds[s.round].targets[0].piece }]);
+      steps.push([pick([A, B]), { type: 'reveal' }], [B, { type: 'arrange_move', item: spec.rounds[s.round].targets[1]?.piece ?? 'x', x: 1, y: 1 }], [H, { type: 'next' }]);
+      break;
+    }
     case 'dictation':
       steps.push([A, { type: 'ask' }], [A, { type: 'play_audio' }], [B, { type: 'draft', text: spec.items[s.round].hanzi.slice(0, 1) }],
         [B, { type: 'draft', text: s.round % 2 === 0 ? spec.items[s.round].hanzi : '错字' }], [B, { type: 'submit' }], [B, { type: 'draft', text: 'late' }], [A, { type: 'reveal' }]);
@@ -325,7 +368,10 @@ for (const spec of ACTIVITY_CATALOGUE) {
         }
       }
       const first = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: start.now });
-      runs.push({ id: spec.id, label: `${st.label} / ${mode}`, start, first, first_view: snapshot(first), steps });
+      // The spec never changes within a run: steps carry the session without it (the test puts `first.spec` back) —
+      // the scenes of Arrange the room made the file too big for the test JVM otherwise.
+      const slim = steps.map((st) => (st.session ? { ...st, session: { ...st.session, spec: undefined } } : st));
+      runs.push({ id: spec.id, label: `${st.label} / ${mode}`, start, first, first_view: snapshot(first), steps: slim });
     }
   }
 }
@@ -449,6 +495,50 @@ for (const [ki, spec] of reviewSpecs.entries()) {
 }
 const dupReview = { ...reviewSpec, items: [reviewSpec.items[0], reviewSpec.items[0]] };
 
+// ---- Arrange the room: the drawing library, shape ops, scoring and odd specs.
+const shapeOps = Object.keys(ARRANGE_SHAPES).concat(['no-such-shape']).flatMap((shape) =>
+  [[10, 10], [6, 3], [12.5, 7]].map(([w, h]) => ({ shape, w, h, ops: arrangeShapeOps(shape, w, h) })));
+const arrangeChecks = [];
+for (const spec of ARRANGE_SCENES) {
+  const unders = [];
+  for (let i = 0; i < 120; i++) {
+    const x = Math.floor(r() * 101);
+    const y = Math.floor(r() * (spec.room.h + 1));
+    unders.push({ x, y, id: underFixtureAt(spec, x, y)?.id ?? null });
+  }
+  const verdicts = [];
+  for (const [ri, rd] of spec.rounds.entries()) {
+    for (const t of rd.targets) {
+      for (let i = 0; i < 6; i++) {
+        const pos = r() < 0.1 ? undefined : { x: t.x + Math.floor((r() - 0.5) * 24), y: t.y + Math.floor((r() - 0.5) * 24), r: pick([0, 90, 180, 270]), under: r() < 0.3 };
+        verdicts.push({ round: ri, piece: t.piece, pos: pos ?? null, verdict: arrangeVerdict(spec, t, pos) });
+      }
+    }
+  }
+  const boards = spec.rounds.map((rd, ri) => {
+    const board = Object.fromEntries(rd.targets.filter(() => r() < 0.8).map((t) => [t.piece, { x: t.x + Math.floor((r() - 0.5) * 20), y: t.y, r: t.r ?? 0, under: r() < 0.2 }]));
+    return { round: ri, board, verdicts: arrangeVerdicts(spec, ri, board), pieces: arrangeRoundPieces(spec, ri).map((p) => p.id) };
+  });
+  arrangeChecks.push({ id: spec.id, unders, verdicts, boards });
+}
+const bed = ARRANGE_SCENES[0];
+const arrangeOdd: ArrangeSpec[] = [
+  { ...bed, id: 'arr-odd-1', room: { h: 0, floor: '' }, tolerance: 0, view: 'side' as never, rounds: [] },
+  { ...bed, id: 'arr-odd-2', fixtures: [...bed.fixtures, bed.fixtures[0], { ...bed.fixtures[1], id: 'lamp', under: true }], pieces: [...bed.pieces, bed.pieces[0], { ...bed.pieces[1], id: '' }, { ...bed.pieces[2], id: 'x'.repeat(41) }] },
+  { ...bed, id: 'arr-odd-3', view: 'front', rounds: [
+    { title: 'r', words: ['上', '没有'], targets: [
+      { piece: 'nope', x: 1, y: 1, say: { hanzi: '', pinyin: '', english: '' } },
+      { piece: 'lamp', x: 101, y: -1, r: 90, under: true, say: { hanzi: 'x', pinyin: '', english: '' } },
+      { piece: 'lamp', x: 5, y: 71, r: 45, say: { hanzi: 'x', pinyin: '', english: '' } },
+      { piece: 'chair', x: 5, y: 5, r: 180, say: { hanzi: 'x', pinyin: '', english: '' } },
+    ] },
+    { title: 'empty', words: [], targets: [] },
+  ] },
+];
+const tallies = [
+  [], [{ round: 0, correct: null, skipped: true }], [{ round: 0, correct: true, items_right: 3, items_total: 3 }, { round: 1, correct: false, items_right: 2 }, { round: 2, correct: false, items_total: 5 }],
+];
+
 writeFileSync(
   join(OUT, 'call-activities.json'),
   JSON.stringify({
@@ -460,6 +550,11 @@ writeFileSync(
     review_activity_id: REVIEW_ACTIVITY_ID,
     review_runs: reviewRuns,
     review_invalid: { spec: dupReview, problems: validateActivitySpec(dupReview) },
+    arrange_shapes: ARRANGE_SHAPES,
+    arrange_shape_ops: shapeOps,
+    arrange_checks: arrangeChecks,
+    arrange_odd: arrangeOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
+    arrange_tallies: tallies.map((results) => ({ results, tally: arrangeTally(results as never), words: arrangeWordsUsed(bed, results as never) })),
     problems: ACTIVITY_CATALOGUE.map((s) => ({ id: s.id, problems: validateActivitySpec(s), total: totalRounds(s), blanks_a: s.kind === 'info_gap' ? blanksFor(s, 'a') : null, blanks_b: s.kind === 'info_gap' ? blanksFor(s, 'b') : null })),
     cell_keys: [[0, 0], [3, 1], [12, 7]].map(([a, b]) => ({ row: a, col: b, key: cellKey(a, b) })),
     hashes,

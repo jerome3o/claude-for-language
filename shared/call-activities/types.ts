@@ -19,9 +19,9 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange';
 /** The kinds the catalogue has samples of (`review` is built per call, never in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange'];
 
 export type ActivityRole = 'a' | 'b';
 export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate';
@@ -151,7 +151,84 @@ export interface ReviewSpec extends SpecBase {
   items: ReviewItem[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec;
+// ------------------------------------------------------------------ arrange the room (摆一摆)
+
+/**
+ * A fixed thing drawn on both boards (window, door, bed, table…): a landmark the guide's
+ * instructions name. `x` / `y` = its centre in board units; `r` = clockwise degrees (0 / 90 / 180 / 270).
+ * `under`: a piece may be put UNDER it (a table, a bed) — only in a top-down scene.
+ */
+export interface ArrangeFixture extends ActivityWord {
+  id: string;
+  /** Key into ARRANGE_SHAPES (an unknown shape draws as a plain labelled box). */
+  shape: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r?: number;
+  under?: boolean;
+}
+
+/** A movable thing (starts in the tray). `turns`: which way it faces matters (a chair) — it can be turned and is scored on it. */
+export interface ArrangePiece extends ActivityWord {
+  id: string;
+  shape: string;
+  w: number;
+  h: number;
+  turns?: boolean;
+}
+
+/** Where a piece belongs in a round: its centre, which way it faces, on or under (`under`), and a sentence the guide can say. */
+export interface ArrangeTarget {
+  piece: string;
+  x: number;
+  y: number;
+  r?: number;
+  under?: boolean;
+  say: ActivityWord;
+}
+
+export interface ArrangeRound {
+  title: string;
+  targets: ArrangeTarget[];
+  /** The position words this round's sentences use (hanzi, each in the spec's `words`). */
+  words: string[];
+}
+
+/** A placed piece on the arranger's board (board units, whole numbers). */
+export interface ArrangePos {
+  x: number;
+  y: number;
+  r: number;
+  under: boolean;
+}
+
+/**
+ * Arrange the room (摆一摆): the GUIDE (b, the tutor) sees a target layout and says in Chinese where
+ * things go; the ARRANGER (a, the student) sees the same room empty with the things in a tray and
+ * drags them into place. The guide sees his board live; Check scores every piece (near enough to
+ * its spot, on / under, facing the right way). Rounds get harder: more things, harder positions.
+ * Scenes and the drawing library: ./arrange-scenes.ts; the rules: ./arrange.ts.
+ */
+export interface ArrangeSpec extends SpecBase {
+  kind: 'arrange';
+  /** bedroom | kitchen | classroom | desk | market (analytics, the summary). */
+  scene: string;
+  /** `top`: seen from above (on / under a table differ by `under`); `front`: seen from the front (a shelf, a stall). */
+  view: 'top' | 'front';
+  /** The board: ARRANGE_BOARD_W (100) units wide, `h` high; `floor` = background colour. */
+  room: { h: number; floor: string };
+  /** How near (board units, centre to centre) a piece must be to its spot. */
+  tolerance: number;
+  fixtures: ArrangeFixture[];
+  pieces: ArrangePiece[];
+  rounds: ArrangeRound[];
+  /** "Words for this game": the position words (the guide's glance panel). */
+  words: ActivityWord[];
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -170,6 +247,9 @@ export interface ActivityRoundResult {
   skipped?: boolean;
   /** Who gave the answer (user id): the guesser who picked, the writer, the speaker. */
   by?: string;
+  /** arrange: pieces in the right place / pieces in the round. */
+  items_right?: number;
+  items_total?: number;
 }
 
 /** The current round's working state, per kind (only the fields the kind uses). */
@@ -197,6 +277,10 @@ export interface ActivityRoundData {
   answers?: Record<string, string>;
   /** review: which clip the last `play` bump is for. */
   clip?: 'recording' | 'reference' | null;
+  /** arrange: the arranger's board, piece id → where it is (a piece not in it is still in the tray). */
+  board?: Record<string, ArrangePos>;
+  /** arrange: after Check, the pieces not in the right place (highlighted on both screens). */
+  wrong?: string[];
 }
 
 export interface ActivitySession {
@@ -252,7 +336,11 @@ export type ActivityAction =
   // review (select / play: either person; review_mark: the host = the tutor)
   | { type: 'select'; index: number }
   | { type: 'play_clip'; clip: 'recording' | 'reference' }
-  | { type: 'review_mark'; status: 'listened' | 'needs_work'; comment?: string | null };
+  | { type: 'review_mark'; status: 'listened' | 'needs_work'; comment?: string | null }
+  // arrange (the arranger): put a piece at x / y (board units), facing r, on (default) or under what is there; back to the tray.
+  // Check = `reveal` (either person).
+  | { type: 'arrange_move'; item: string; x: number; y: number; r?: number; under?: boolean }
+  | { type: 'arrange_remove'; item: string };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {
@@ -269,6 +357,8 @@ export interface ActivitySummary {
   roles: string[];
   /** One readable line per round, e.g. "苹果 (píngguǒ) — picked 香蕉 ✗". */
   lines: string[];
+  /** arrange: the scene, rounds checked, pieces right / placed in all of them, the position words those rounds used. */
+  arrange?: { scene: string; rounds: number; items_right: number; items_total: number; words: string[] };
 }
 
 /** Limits. */

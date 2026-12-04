@@ -487,11 +487,16 @@ export function CallReviewPage() {
                 <summary>
                   <span className="cr-activity-title">{a.summary.title}</span>
                   <span className="cr-activity-score">
-                    {a.summary.scored > 0 ? `${a.summary.correct}/${a.summary.scored} right` : `${a.summary.played} of ${a.summary.total_rounds}`}
+                    {a.summary.arrange
+                      ? `${a.summary.arrange.items_right}/${a.summary.arrange.items_total} in place`
+                      : a.summary.scored > 0 ? `${a.summary.correct}/${a.summary.scored} right` : `${a.summary.played} of ${a.summary.total_rounds}`}
                     {a.summary.finished ? '' : ' · not finished'}
                   </span>
                 </summary>
                 <p className="cr-muted">{a.summary.roles.map((r) => r.replace(/^[ab]: /, '')).join(' · ')}</p>
+                {a.summary.arrange && a.summary.arrange.words.length > 0 && (
+                  <p className="cr-muted" lang="zh">Position words: {a.summary.arrange.words.join(' · ')}</p>
+                )}
                 <ul className="cr-activity-lines" lang="zh">
                   {a.summary.lines.map((l, i) => <li key={i}>{l}</li>)}
                 </ul>

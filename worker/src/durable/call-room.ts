@@ -108,7 +108,7 @@ import { loadMaterialAnnotations, notePresented, requireMaterial, saveMaterialAn
 import { materialTarget, parseMaterialTarget, turnPage, type PresentedMaterial } from '@shared/materials';
 import { advanceCallProcessing } from '../services/calls/processing';
 import { relationshipTutor, saveActivityResult } from '../services/calls/activities';
-import { findActivity, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
+import { findActivity, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, ARRANGE_MOVES_PER_SECOND, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
 import { takePreparedForCall } from '../services/prepared-activities/store';
 import { applyReviewMark, buildReviewSpec } from '../services/calls/review-activity';
 import { alertCallMissed } from '../services/calls/alerts';
@@ -431,6 +431,24 @@ export class CallRoom extends DurableObject<Env> {
 
   /** Material pages whose kept drawings changed since they were last written to D1 (per lesson). */
   private dirtyTargets = new Set<string>();
+
+  /**
+   * Arrange the room: each device's move budget (a token bucket — ARRANGE_MOVES_PER_SECOND a second,
+   * that many in a burst). An honest drag sends one move per ARRANGE_LIVE_MS plus the drop, well under it;
+   * a flood past it is dropped silently (no broadcast, nothing stored), so it can't swamp the other side.
+   */
+  private moveBudget = new Map<string, { tokens: number; at: number }>();
+
+  private takeMove(clientId: string, now = Date.now()): boolean {
+    const b = this.moveBudget.get(clientId) ?? { tokens: ARRANGE_MOVES_PER_SECOND, at: now };
+    const tokens = Math.min(ARRANGE_MOVES_PER_SECOND, b.tokens + ((now - b.at) / 1000) * ARRANGE_MOVES_PER_SECOND);
+    if (tokens < 1) {
+      this.moveBudget.set(clientId, { tokens, at: now });
+      return false;
+    }
+    this.moveBudget.set(clientId, { tokens: tokens - 1, at: now });
+    return true;
+  }
 
   private async loadKeptFromD1(target: string): Promise<KeptAnnotations | null> {
     const t = parseMaterialTarget(target);
@@ -1044,6 +1062,8 @@ export class CallRoom extends DurableObject<Env> {
         return;
       }
       case 'activity_action': {
+        // A move flood (arrange the room) is dropped before any work.
+        if (msg.action?.type === 'arrange_move' && !this.takeMove(a.clientId)) return;
         const cur = await this.activity();
         // A stale / refused action: tell just the sender what is true now, so their screen catches up.
         if (!cur || cur.session_id !== msg.session_id) {
@@ -1356,6 +1376,12 @@ export class CallRoom extends DurableObject<Env> {
   }
 
   private async afterLeave(leaving: WebSocket): Promise<void> {
+    try {
+      const gone = (leaving.deserializeAttachment() as Attachment | null)?.clientId;
+      if (gone) this.moveBudget.delete(gone);
+    } catch {
+      /* no attachment */
+    }
     // The snapshot is best effort; the presence plan (and with it the end-of-call alarm) must
     // still happen — a failed save used to leave the room without an alarm, the call live.
     try {

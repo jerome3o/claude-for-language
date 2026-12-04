@@ -1,0 +1,165 @@
+import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test';
+import { pressJoin } from './fixtures/calls';
+
+/**
+ * Arrange the room (摆一摆) — docs/VIDEO_CALLS.md "In-call activities → Arrange the room".
+ * Two people in one call: the tutor guides (sees the target), the student drags things from the tray
+ * into the room with the mouse; the tutor sees his board move live; Check scores it on both screens.
+ */
+
+const API = process.env.E2E_API_URL || 'http://localhost:8787';
+const LAUNCH = process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {};
+
+test.use({
+  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], ...LAUNCH },
+  permissions: ['camera', 'microphone'],
+});
+
+async function api<T = unknown>(request: APIRequestContext, path: string, opts: { method?: 'GET' | 'POST'; token?: string; data?: unknown } = {}): Promise<T> {
+  const res = await request.fetch(`${API}${path}`, {
+    method: opts.method ?? 'GET',
+    headers: { 'content-type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+    data: opts.data === undefined ? undefined : JSON.stringify(opts.data),
+  });
+  if (!res.ok()) throw new Error(`${opts.method ?? 'GET'} ${path} → ${res.status()}`);
+  return (await res.json()) as T;
+}
+
+async function openAs(browser: Browser, token: string): Promise<Page> {
+  const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1280, height: 860 } });
+  const page = await ctx.newPage();
+  await page.goto(`/?session_token=${token}`);
+  await page.locator('.header').waitFor({ timeout: 30000 });
+  return page;
+}
+
+async function joinCall(page: Page, callId: string) {
+  await page.goto(`/calls/${callId}`);
+  await expect(page.getByTestId('join-call')).toBeEnabled({ timeout: 20000 });
+  await page.getByTestId('record-toggle').uncheck();
+  await pressJoin(page);
+}
+
+async function startActivity(page: Page, id: string) {
+  await page.getByLabel('More').click();
+  await page.getByTestId('menu-activities').click();
+  await page.locator(`[data-testid="activity-picker-row"][data-activity="${id}"]`).click();
+}
+
+async function seed(request: APIRequestContext, tag: string, name: string) {
+  const email = `arr-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const r = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name } });
+  return { email, token: r.session_token };
+}
+
+/** Drag a thing from the tray to board units (x of 100, y of `h`) with the mouse, in small steps. */
+async function dragToRoom(page: Page, piece: string, x: number, y: number, h = 70) {
+  const from = page.locator(`[data-testid="arrange-tray-piece"][data-piece="${piece}"]`);
+  const board = page.getByTestId('arrange-board');
+  await board.scrollIntoViewIfNeeded();
+  await from.scrollIntoViewIfNeeded();
+  const b = (await board.boundingBox())!;
+  const a2 = (await from.boundingBox())!;
+  await page.mouse.move(a2.x + a2.width / 2, a2.y + a2.height / 2);
+  await page.mouse.down();
+  const tx = b.x + (x / 100) * b.width;
+  const ty = b.y + (y / h) * b.height;
+  await page.mouse.move(tx, ty, { steps: 12 });
+  await page.waitForTimeout(200);
+  await page.mouse.move(tx + 1, ty, { steps: 2 });
+  await page.mouse.up();
+}
+
+test('arrange the room: the student drags things in, the tutor sees them live, Check scores both screens, close keeps the result', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const tutor = await seed(request, 'tutor', '王老师');
+  const student = await seed(request, 'student', 'Jerome');
+  const rel = await api<{ data: { id: string } }>(request, '/api/relationships', { method: 'POST', token: tutor.token, data: { recipient_email: student.email, role: 'tutor' } });
+  await api(request, `/api/relationships/${rel.data.id}/accept`, { method: 'POST', token: student.token });
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: tutor.token, data: { relationship_id: rel.data.id } });
+  const tp = await openAs(browser, tutor.token);
+  const sp = await openAs(browser, student.token);
+  await joinCall(tp, call.id);
+  await joinCall(sp, call.id);
+
+  await startActivity(tp, 'arrange-bedroom-1');
+  for (const p of [tp, sp]) await expect(p.getByTestId('activity-tile')).toHaveAttribute('data-kind', 'arrange', { timeout: 15000 });
+  await expect(tp.getByTestId('arrange-view')).toHaveAttribute('data-view', 'guide');
+  await expect(sp.getByTestId('arrange-view')).toHaveAttribute('data-view', 'arranger');
+  await expect(tp.getByTestId('activity-role-badge')).toContainText('You guide');
+  await expect(sp.getByTestId('activity-role-badge')).toContainText('You arrange');
+  // The guide has the target, the sentences and the words; the arranger has pictures only.
+  await expect(tp.getByTestId('arrange-target-piece')).toHaveCount(4);
+  await expect(tp.getByTestId('arrange-say')).toHaveCount(4);
+  await expect(tp.getByTestId('arrange-say').first()).toContainText('把台灯放在书桌上的左边。');
+  await expect(tp.getByTestId('arrange-words')).toContainText('左边');
+  await expect(sp.getByTestId('arrange-say')).toHaveCount(0);
+  await expect(sp.getByTestId('arrange-tray-piece')).toHaveCount(4);
+  await expect(sp.locator('.arr-tray-label')).toHaveCount(0);
+  await sp.getByTestId('arrange-labels').click();
+  await expect(sp.locator('.arr-tray-label').first()).toHaveText('台灯');
+  // The guide can't drag anything (no tray).
+  await expect(tp.getByTestId('arrange-tray')).toHaveCount(0);
+
+  // 把书放在床上 — the book onto the bed, with the mouse.
+  await dragToRoom(sp, 'book', 84, 30);
+  const book = sp.locator('[data-testid="arrange-piece"][data-piece="book"]');
+  await expect(book).toHaveCount(1, { timeout: 10000 });
+  // The tutor sees it on his board, live.
+  const liveBook = tp.locator('[data-testid="arrange-live-piece"][data-piece="book"]');
+  await expect(liveBook).toHaveCount(1, { timeout: 10000 });
+  expect(Math.abs(Number(await liveBook.getAttribute('data-x')) - 84)).toBeLessThanOrEqual(3);
+  await expect(tp.locator('[data-testid="arrange-say"][data-piece="book"]')).toHaveAttribute('data-state', 'placed');
+  // 台灯 onto the desk, on the left.
+  await dragToRoom(sp, 'lamp', 31, 11);
+  await expect(tp.locator('[data-testid="arrange-live-piece"][data-piece="lamp"]')).toHaveCount(1, { timeout: 10000 });
+  // 杯子 somewhere wrong (on the floor).
+  await dragToRoom(sp, 'cup', 20, 60);
+  await expect(tp.locator('[data-testid="arrange-live-piece"][data-piece="cup"]')).toHaveCount(1, { timeout: 10000 });
+
+  // The tutor presses Check: both see 2 / 4 and the wrong ones ringed.
+  await tp.getByTestId('arrange-check').click();
+  for (const p of [tp, sp]) {
+    await expect(p.getByTestId('arrange-score')).toHaveText('2 / 4 in the right place', { timeout: 10000 });
+    await expect(p.locator('[data-testid="arrange-wrong"] li')).toHaveCount(2);
+  }
+  await expect(sp.locator('[data-testid="arrange-piece"][data-piece="cup"]')).toHaveAttribute('data-wrong', '1');
+  await expect(sp.locator('[data-testid="arrange-piece"][data-piece="book"]')).toHaveAttribute('data-wrong', '0');
+  await expect(sp.locator('[data-testid="arrange-ghost"][data-piece="cup"]')).toHaveCount(1);
+  await expect(sp.getByTestId('arrange-wrong')).toContainText('把鞋放在床下面。');
+  await expect(sp.getByTestId('activity-score')).toHaveText('✓ 2/4');
+
+  // Next room: round 2, six things, the tray full again.
+  await sp.getByTestId('activity-next').click();
+  for (const p of [tp, sp]) await expect(p.getByTestId('arrange-view')).toHaveAttribute('data-round', '1', { timeout: 10000 });
+  await expect(sp.getByTestId('arrange-tray-piece')).toHaveCount(6);
+
+  // Close: the tile goes for both; the lesson keeps the summary.
+  await tp.getByTestId('activity-close').click();
+  for (const p of [tp, sp]) await expect(p.getByTestId('activity-tile')).toHaveCount(0, { timeout: 10000 });
+  const detail = await api<{ activities: { kind: string; summary: { arrange?: { scene: string; items_right: number; items_total: number; words: string[] } } }[] }>(request, `/api/calls/${call.id}`, { token: tutor.token });
+  expect(detail.activities).toHaveLength(1);
+  expect(detail.activities[0].kind).toBe('arrange');
+  expect(detail.activities[0].summary.arrange).toMatchObject({ scene: 'bedroom', items_right: 2, items_total: 4 });
+});
+
+test('arrange the room alone: a solo test call shows both sides; tap a thing, then the room', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const me = await seed(request, 'solo', 'Jerome');
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: me.token, data: {} });
+  const page = await openAs(browser, me.token);
+  await joinCall(page, call.id);
+  await startActivity(page, 'arrange-kitchen-1');
+  await expect(page.getByTestId('arrange-view')).toHaveAttribute('data-view', 'solo', { timeout: 15000 });
+  await expect(page.getByTestId('arrange-target-board')).toBeVisible();
+  await expect(page.getByTestId('arrange-board')).toBeVisible();
+  await expect(page.getByTestId('activity-role')).toHaveText('Both sides');
+  // Tap the pot in the tray, then the stove: 把锅放在炉子上。
+  await page.locator('[data-testid="arrange-tray-piece"][data-piece="pot"]').click();
+  const b = (await page.getByTestId('arrange-board').boundingBox())!;
+  await page.mouse.click(b.x + 0.4 * b.width, b.y + (8 / 70) * b.height);
+  await expect(page.locator('[data-testid="arrange-piece"][data-piece="pot"]')).toHaveCount(1, { timeout: 10000 });
+  await page.getByTestId('arrange-check').click();
+  await expect(page.getByTestId('arrange-score')).toHaveText('1 / 4 in the right place', { timeout: 10000 });
+  await expect(page.locator('[data-testid="arrange-say"][data-piece="pot"]')).toHaveAttribute('data-state', 'right');
+});
