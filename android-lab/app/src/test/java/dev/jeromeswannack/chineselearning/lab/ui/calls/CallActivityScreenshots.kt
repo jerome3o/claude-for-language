@@ -224,6 +224,37 @@ class CallActivityScreenshots : LabScreenshotTest() {
         solo = true,
     )
 
+    // ---- 📞 book by phone (打电话预订): the student calls (A), the tutor takes the booking (B)
+    /** The second call (seven details), the staff's form filled from the card — the first choice, or the alternative when it is full; the phone one digit off. */
+    private fun bookingFilled(base: ActivitySession, wrongPhone: Boolean = true): ActivitySession {
+        val deal = dev.jeromeswannack.chineselearning.lab.core.calls.BookByPhone.dealOf(base)!!
+        val first = deal.wants.associate { it.field to it.ok[0] }
+        val full = dev.jeromeswannack.chineselearning.lab.core.calls.BookByPhone.checks(base.spec, deal, first).filter { it.verdict == "full" }.map { it.field }.toSet()
+        var s = base
+        for (w in deal.wants) {
+            var v = if (w.field in full) w.ok[1] else w.ok[0]
+            if (w.field == "surname") v += "先生"
+            if (w.field == "phone" && wrongPhone) v = v.dropLast(1) + ((v.last() - '0' + 1) % 10)
+            s = s.byRole("b", ActivityAction.BookingSet(w.field, v))
+        }
+        return s
+    }
+    private val booking = start("booking-restaurant").byRole("b", ActivityAction.Skip)
+    private val bookingChecked = bookingFilled(booking).byRole("b", ActivityAction.Reveal)
+
+    @Test fun bookingCaller() = shot("lab-act-50-booking-caller-student", S, booking)
+    @Test fun bookingStaff() = shot("lab-act-51-booking-staff-tutor", T, bookingFilled(booking))
+
+    @Config(qualifiers = TALL)
+    @Test fun bookingStaffTall() = shot("lab-act-52-booking-staff-tutor-whole", T, bookingFilled(booking))
+
+    @Config(qualifiers = TALL)
+    @Test fun bookingCheckCaller() = shot("lab-act-53-booking-check-student", S, bookingChecked)
+
+    /** A solo test call (the hotel): the card and the console side by side on the unfolded Fold. */
+    @Config(qualifiers = UNFOLDED)
+    @Test fun bookingSoloUnfolded() = shot("lab-act-54-booking-solo-unfolded", T, start("booking-hotel", solo = true), solo = true)
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

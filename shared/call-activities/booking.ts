@@ -11,7 +11,7 @@
  * generator: the room and both screens get the same card and the same console, every game differs,
  * and a swap / restart deals fresh ones (`data.deal`). Nothing dealt is stored in the session.
  *
- * Pure and parity-tested: the Lab app's `BookingCall.kt` is a port (android-lab/parity/fixtures/call-activities.ts).
+ * Pure and parity-tested: the Lab app’s `BookByPhone.kt` is a port (android-lab/parity/fixtures/call-activities.ts).
  */
 
 import type {
@@ -538,7 +538,7 @@ export function bookingValueText(f: BookingField, value: string, days: readonly 
   switch (f.type) {
     case 'day':
     case 'checkout': {
-      const d = days[Number(value)];
+      const d = /^[0-9]{1,2}$/.test(value) ? days[Number(value)] : undefined;
       return d ? dayShort(d) : value;
     }
     case 'phone': {
@@ -581,7 +581,8 @@ export function bookingChecks(spec: BookingSpec, deal: BookingDeal, form: Record
   const dayOf = (f: BookingField | null): number => {
     if (!f) return -1;
     const v = get(f.id) || want(f.id)?.want || '';
-    return v === '' ? -1 : Number(v);
+    // Only a day of the calendar counts (a canonical value); anything else is no day.
+    return /^[0-9]{1,2}$/.test(v) && Number(v) < deal.days.length ? Number(v) : -1;
   };
   const from = dayOf(dayF);
   const to = dayOf(outF);

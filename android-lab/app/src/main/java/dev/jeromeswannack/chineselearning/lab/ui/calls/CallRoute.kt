@@ -486,6 +486,7 @@ fun CallRoute(nav: LabNav, id: String) {
                 decksHolding = activityCardTools::decksHolding,
                 wordAdded = vm.controller::activityWordAdded,
                 arrangeChecked = vm.controller::arrangeChecked,
+                bookingConfirmed = vm.controller::bookingConfirmed,
             ),
         ),
         video = { handle, mirror, contain, overlay, onFrameSize, modifier -> RtcVideo(handle as? VideoTrack, eglContext, mirror, contain, overlay, onFrameSize, modifier) },

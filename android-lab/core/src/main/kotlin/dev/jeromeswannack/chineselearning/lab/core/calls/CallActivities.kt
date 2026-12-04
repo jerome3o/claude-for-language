@@ -42,10 +42,12 @@ object ActivityKinds {
      * app shows the tile with "This game runs on a computer browser" — never tries to play it.
      */
     const val DIRECTIONS = "directions"
+    /** 📞 Book by phone (打电话预订): the caller has a task card, the staff the booking console (BookByPhone.kt). */
+    const val BOOKING = "booking"
     /** Kinds this app shows but never plays (they need a computer browser). */
     val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
-    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE)
+    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING)
 }
 
 /** `ActivityPhase`. */
@@ -168,6 +170,17 @@ data class ActivitySpec(
     val rounds: List<ArrangeRound>? = null,
     /** "Words for this game". */
     val words: List<ActivityWord>? = null,
+    // ---- booking (`BookingSpec`)
+    /** restaurant | hotel. */
+    val venue: String? = null,
+    /** The (fictional) place being called. */
+    val business: ActivityWord? = null,
+    /** How many days the console's calendar shows. */
+    val window: Int? = null,
+    val fields: List<BookingField>? = null,
+    val calls: List<BookingCall>? = null,
+    @SerialName("staff_phrases") val staffPhrases: List<ActivityWord>? = null,
+    @SerialName("caller_phrases") val callerPhrases: List<ActivityWord>? = null,
 ) {
     val itemList: List<ActivityItem> get() = items.orEmpty()
     val lineList: List<RoleplayLine> get() = lines.orEmpty()
@@ -209,8 +222,12 @@ data class ActivityRoundData(
     val clip: String? = null,
     /** arrange: the arranger's board, piece id → where it is (not in it = still in the tray). */
     val board: Map<String, ArrangePos>? = null,
-    /** arrange: after Check, the pieces not in the right place. */
+    /** arrange: after Check, the pieces not in the right place; booking: after Confirm, the fields not right. */
     val wrong: List<String>? = null,
+    /** booking: the staff's form so far, field id → value. */
+    val form: Map<String, String>? = null,
+    /** booking: which deal of details this round plays. */
+    val deal: Int? = null,
 )
 
 /** `ActivitySession`. */
@@ -245,6 +262,8 @@ data class ActivitySummary(
     val lines: List<String> = emptyList(),
     /** arrange: the scene, rounds checked, pieces right / total, the position words used. */
     val arrange: ArrangeSummary? = null,
+    /** booking: the venue, calls confirmed, fields right / total, the fields that went wrong. */
+    val booking: BookingSummary? = null,
 )
 
 /** `ActivityAction`: what a client sends in `activity_action`. Serialises to exactly the TS shape. */
@@ -310,6 +329,10 @@ sealed class ActivityAction(val type: String) {
     data class ArrangeRemove(val item: String) : ActivityAction("arrange_remove") {
         override fun toJson() = buildJsonObject { put("type", type); put("item", item) }
     }
+    /** booking (the staff): fill in [field] ("" clears it; null = not a string, always refused). */
+    data class BookingSet(val field: String, val value: String?) : ActivityAction("booking_set") {
+        override fun toJson() = buildJsonObject { put("type", type); put("field", field); value?.let { put("value", it) } }
+    }
     /** Anything this build can't represent (unknown type, a field of the wrong type): always refused. */
     data class Invalid(val raw: String) : ActivityAction("invalid")
 
@@ -351,6 +374,8 @@ sealed class ActivityAction(val type: String) {
                     ArrangeMove(item, x, y, r, under)
                 }
                 "arrange_remove" -> str("item")?.let { ArrangeRemove(it) } ?: bad
+                // TS: field a string; a value that isn't a string is refused by bookingSetValue.
+                "booking_set" -> str("field")?.let { BookingSet(it, str("value")) } ?: bad
                 "fill" -> {
                     val cell = str("cell") ?: return bad
                     when (val v = o["value"]) {
@@ -440,6 +465,7 @@ object CallActivities {
         ActivityKinds.ROLEPLAY -> spec.lineList.size
         ActivityKinds.QUIZ -> spec.questionList.size
         ActivityKinds.ARRANGE -> spec.rounds.orEmpty().size
+        ActivityKinds.BOOKING -> spec.calls.orEmpty().size
         else -> 0
     }
 
@@ -512,7 +538,7 @@ object CallActivities {
         return placed.joinToString("") { tiles.getOrNull(it) ?: "" }
     }
 
-    private fun roundData(spec: ActivitySpec, sessionId: String, round: Int): Pair<String, ActivityRoundData> = when (spec.kind) {
+    private fun roundData(spec: ActivitySpec, sessionId: String, round: Int, deal: Int = 0): Pair<String, ActivityRoundData> = when (spec.kind) {
         ActivityKinds.DESCRIBE -> ActivityPhases.PLAY to ActivityRoundData(options = describeOptions(spec, sessionId, round), pick = null)
         ActivityKinds.INFO_GAP -> ActivityPhases.PLAY to ActivityRoundData(answers = emptyMap())
         ActivityKinds.ROLEPLAY -> ActivityPhases.PLAY to ActivityRoundData()
@@ -521,11 +547,13 @@ object CallActivities {
         ActivityKinds.DICTATION -> ActivityPhases.READY to ActivityRoundData(draft = "", submitted = false, mark = null, play = 0)
         ActivityKinds.REVIEW -> ActivityPhases.PLAY to ActivityRoundData(play = 0, clip = null)
         ActivityKinds.ARRANGE -> ActivityPhases.PLAY to ActivityRoundData(board = emptyMap())
+        // The deal carries on from round to round (a swap / restart deals fresh details — see step).
+        ActivityKinds.BOOKING -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
         else -> ActivityPhases.PLAY to ActivityRoundData()
     }
 
     private fun ActivitySession.atRound(round: Int): ActivitySession {
-        val (phase, data) = roundData(spec, sessionId, round)
+        val (phase, data) = roundData(spec, sessionId, round, this.data.deal ?: 0)
         return copy(round = round, phase = phase, data = data)
     }
 
@@ -538,7 +566,7 @@ object CallActivities {
     fun turnRoles(s: ActivitySession): List<String> = when (s.spec.kind) {
         ActivityKinds.DESCRIBE, ActivityKinds.QUIZ, ActivityKinds.DICTATION -> listOf("a")
         ActivityKinds.ROLEPLAY -> s.spec.lineList.getOrNull(s.round)?.let { listOf(it.speaker) } ?: listOf("a", "b")
-        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE -> listOf("a", "b")
+        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING -> listOf("a", "b")
         // A kind this build doesn't know: nobody's turn (the host still may).
         else -> emptyList()
     }
@@ -560,13 +588,15 @@ object CallActivities {
         return when (type) {
             "finish" -> true
             "restart", "reset_round" -> host
-            // Arrange the room / Directions: either player may swap (TS mayAct).
-            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS) && player)
+            // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap (TS mayAct).
+            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING) && player)
             "next", "skip" -> host || myTurn()
             "pick" -> (kind == ActivityKinds.DESCRIBE || kind == ActivityKinds.QUIZ) && b
             "ask", "play_audio", "mark" -> (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) && a
             "reveal" ->
                 if (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) a
+                // Book by phone: the staff confirms the booking (or the host).
+                else if (kind == ActivityKinds.BOOKING) b || host
                 else (kind == ActivityKinds.INFO_GAP || kind == ActivityKinds.BUILD || kind == ActivityKinds.ARRANGE) && player
             "draft", "submit" -> kind == ActivityKinds.DICTATION && b
             "place", "unplace", "clear_tiles", "said" -> kind == ActivityKinds.BUILD && player
@@ -575,6 +605,7 @@ object CallActivities {
             "select", "play_clip" -> kind == ActivityKinds.REVIEW
             "review_mark" -> kind == ActivityKinds.REVIEW && host
             "arrange_move", "arrange_remove" -> kind == ActivityKinds.ARRANGE && a
+            "booking_set" -> kind == ActivityKinds.BOOKING && b
             "line_back" -> {
                 if (kind != ActivityKinds.ROLEPLAY) false
                 else {
@@ -647,8 +678,16 @@ object CallActivities {
         // ---- controls, any kind
         when (action) {
             ActivityAction.Finish -> return if (done) null else s.copy(phase = ActivityPhases.DONE, data = ActivityRoundData())
-            ActivityAction.Restart -> return goTo(s.copy(results = emptyList()), 0)
-            ActivityAction.SwapRoles -> return if (done) null else s.copy(roles = RolePair(s.roles.b, s.roles.a)).atRound(s.round)
+            ActivityAction.Restart -> {
+                val r = goTo(s.copy(results = emptyList()), 0)
+                // Book by phone: a fresh deal of details (the version is the seed the room picks).
+                return if (spec.kind == ActivityKinds.BOOKING) r.copy(data = r.data.copy(deal = s.v)) else r
+            }
+            ActivityAction.SwapRoles -> {
+                if (done) return null
+                val r = s.copy(roles = RolePair(s.roles.b, s.roles.a)).atRound(s.round)
+                return if (spec.kind == ActivityKinds.BOOKING) r.copy(data = r.data.copy(deal = s.v)) else r
+            }
             ActivityAction.ResetRound -> return if (done) null else s.copy(results = s.results.filter { it.round != s.round }).atRound(s.round)
             ActivityAction.Skip -> {
                 if (done) return null
@@ -664,6 +703,7 @@ object CallActivities {
 
         when (spec.kind) {
             ActivityKinds.ARRANGE -> return ArrangeRoom.step(s, action)
+            ActivityKinds.BOOKING -> return BookByPhone.step(s, action)
             ActivityKinds.DESCRIBE -> {
                 if (action !is ActivityAction.Pick || s.phase != ActivityPhases.PLAY) return null
                 if (action.option !in d.options.orEmpty()) return null
@@ -932,6 +972,10 @@ object CallActivities {
                     lines += "${roundTitle(spec, r.round)}: ${r.itemsRight ?: 0}/${r.itemsTotal ?: 0} in the right place"
                     lines += r.detail.orEmpty()
                 }
+                ActivityKinds.BOOKING -> {
+                    lines += "${roundTitle(spec, r.round)}: ${r.itemsRight ?: 0}/${r.itemsTotal ?: 0} booked right"
+                    lines += r.detail.orEmpty()
+                }
             }
         }
         val sc = scoreOf(s)
@@ -947,6 +991,7 @@ object CallActivities {
             roles = listOf("a", "b").map { "$it: ${roleLabel(s, it)}" },
             lines = lines,
             arrange = if (spec.kind == ActivityKinds.ARRANGE) ArrangeRoom.summary(spec, s.results) else null,
+            booking = if (spec.kind == ActivityKinds.BOOKING) BookByPhone.summary(spec, s.results) else null,
         )
     }
 
@@ -960,6 +1005,7 @@ object CallActivities {
         ActivityKinds.DICTATION -> spec.itemList.getOrNull(i)?.hanzi ?: "Word ${i + 1}"
         ActivityKinds.REVIEW -> spec.itemList.getOrNull(i)?.hanzi ?: "Item ${i + 1}"
         ActivityKinds.ARRANGE -> spec.rounds?.getOrNull(i)?.title ?: "Round ${i + 1}"
+        ActivityKinds.BOOKING -> spec.calls?.getOrNull(i)?.let { "${it.titleZh} ${it.title}" } ?: "Call ${i + 1}"
         else -> "Round ${i + 1}"
     }
 
@@ -974,6 +1020,7 @@ object CallActivities {
         ActivityKinds.INFO_GAP, ActivityKinds.BUILD -> "You: ${spec.roleNames.of(role)}"
         ActivityKinds.REVIEW -> if (role == "a") "You mark" else "You listen"
         ActivityKinds.ARRANGE -> if (role == "a") "You arrange" else "You guide"
+        ActivityKinds.BOOKING -> if (role == "a") "You call to book" else "You take the booking"
         else -> "You: ${spec.roleNames.of(role)}"
     }
 
@@ -1030,6 +1077,7 @@ object CallActivities {
         ActivityKinds.REVIEW to ActivityKindInfo("🎧", "Review together", "Recordings and flagged cards — both hear them"),
         ActivityKinds.ARRANGE to ActivityKindInfo("🛋️", "Arrange the room", "Tutor guides in Chinese, student puts things in place"),
         ActivityKinds.DIRECTIONS to ActivityKindInfo("🧭", "Directions (city walk)", "One walks a 3D city, the other has the map and guides in Chinese"),
+        ActivityKinds.BOOKING to ActivityKindInfo("📞", "Book by phone", "One calls to book, the other takes the booking on the console"),
     )
 
     /** `validateActivitySpec`: problems with a spec (empty = fine). */
@@ -1063,6 +1111,7 @@ object CallActivities {
             ActivityKinds.DICTATION -> if (spec.itemList.isEmpty()) p += "dictation needs words"
             ActivityKinds.REVIEW -> if (spec.itemList.map { it.id }.toSet().size != spec.itemList.size) p += "review items must have different ids"
             ActivityKinds.ARRANGE -> p += ArrangeRoom.validate(spec)
+            ActivityKinds.BOOKING -> p += BookByPhone.validate(spec)
         }
         return p
     }
