@@ -25,6 +25,7 @@ export type AnalyticsArea =
   | 'readers'
   | 'quests'
   | 'picture_hunt'
+  | 'dates'
   | 'idioms'
   | 'meme_review'
   | 'clips'
@@ -294,6 +295,8 @@ export const ANALYTICS_EVENTS = {
   'quest.complete': e('quests', 'Finished a quest.', ['moves']),
   'picture_hunt.create': e('picture_hunt', 'Made a picture hunt.', ['source']),
   'picture_hunt.play_done': e('picture_hunt', 'Finished a picture hunt round.', ['found', 'total', 'gave_up']),
+  'dates.start': e('dates', 'Started a 📅 Dates by ear round (docs/DATES_GAME.md; level = 1 | 2 | 3; duration = seconds; offline = played from the clips on the device).', ['level', 'duration', 'offline']),
+  'dates.finish': e('dates', 'A 📅 Dates by ear round ran out of time (right / total = dates answered; best = a new best for this level + duration on this device).', ['level', 'duration', 'right', 'total', 'best']),
   'idioms.open': e('idioms', 'Opened a 成语 idiom page (source = list / search / explorer / related; cached = read from the device).', ['source', 'cached']),
   'idioms.generate': e('idioms', 'An idiom entry started generating (status after the request; retry = Retry after a failure).', ['status', 'retry'], { server: true }),
   'idioms.add_card': e('idioms', '"+ Add as card" from an idiom page.', []),

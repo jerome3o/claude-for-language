@@ -302,6 +302,13 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `picture_hunt.create` | `source` | Made a picture hunt. |
 | `picture_hunt.play_done` | `found`, `total`, `gave_up` | Finished a picture hunt round. |
 
+### dates
+
+| Event | Props | Meaning |
+|---|---|---|
+| `dates.start` | `level`, `duration`, `offline` | Started a 📅 Dates by ear round (docs/DATES_GAME.md). |
+| `dates.finish` | `level`, `duration`, `right`, `total`, `best` | A Dates by ear round ran out of time (or was ended); `best` = a new best on this device. |
+
 ### lessons
 
 | Event | Props | Meaning |

@@ -142,6 +142,7 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
                         row("✦", "Ask Claude / Coach", "Ask, check or translate — in your Chats", Routes.chatsCompose()),
                         row("🔍", "Sentence Breakdown", "Split any sentence into words", Routes.analyze()),
                         row("📱", "Phone practice", "手机练习 · Real-life tasks on a simulated Chinese phone", Routes.phone()),
+                        row("📅", "Dates by ear (听日期)", "Hear a date, tap it in — how many in a minute?", Routes.datesGame()),
                         row("📜", "成语 Idioms (beta)", "The story behind each idiom, and how to use it", Routes.idioms()),
                         row("🌀", "梗 Meme review · prototype", "What the Chinese internet said this month — with real sources", Routes.memeReview()),
                         row("📺", "Watch", "追剧 · Chinese TV on YouTube with a tappable transcript", Routes.watch()),
@@ -162,6 +163,7 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
                         add(row("✍️", "Write characters (preview)", "Stroke order, checked stroke by stroke", Routes.strokes()))
                         add(row("🎮", "Quests", "Carry out instructions in a tiny world", Routes.quests()))
                         add(row("🔎", "Picture hunt", "看图找词 · Name what you see in a picture", Routes.pictureHunts()))
+                        add(row("📅", "Dates by ear (听日期)", "Hear a date, tap it in — how many in a minute?", Routes.datesGame()))
                         add(row("💬", "Conversation helper (beta)", "Talking with someone? New words pop up as they say them", Routes.conversation()))
                         add(row("📱", "Phone practice", "手机练习 · Book trains, order food, call a car on a Chinese phone", Routes.phone()))
                         add(row("📜", "成语 Idioms (beta)", "The story behind each idiom, and how to use it", Routes.idioms()))

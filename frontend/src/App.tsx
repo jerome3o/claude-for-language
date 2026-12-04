@@ -69,6 +69,7 @@ const MyCardReviewDetailPage = lazy(() => import('./pages/MyCardReviewDetailPage
 const ReadersListPage = lazy(() => import('./pages/ReadersListPage').then(m => ({ default: m.ReadersListPage })));
 const LessonNotesPage = lazy(() => import('./pages/LessonNotesPage').then(m => ({ default: m.LessonNotesPage })));
 const StrokePracticePage = lazy(() => import('./pages/StrokePracticePage').then(m => ({ default: m.StrokePracticePage })));
+const DatesGamePage = lazy(() => import('./pages/DatesGamePage').then(m => ({ default: m.DatesGamePage })));
 const MiniLessonsPage = lazy(() => import('./pages/MiniLessonsPage').then(m => ({ default: m.MiniLessonsPage })));
 const LessonReplayPage = lazy(() => import('./pages/LessonReplayPage').then(m => ({ default: m.LessonReplayPage })));
 const StudentClaudeThreadPage = lazy(() => import('./pages/tutor/StudentClaudeThreadPage').then(m => ({ default: m.StudentClaudeThreadPage })));
@@ -646,6 +647,8 @@ function AppRoutes() {
         }
       />
       <Route path="/practice/strokes" element={<ProtectedRoute><Header /><StrokePracticePage /></ProtectedRoute>} />
+      {/* 📅 Dates by ear (docs/DATES_GAME.md): a timed listening round — immersive, its own chrome. */}
+      <Route path="/practice/dates" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load Dates by ear"><DatesGamePage /></ErrorBoundary></ProtectedRoute>} />
       <Route
         path="/quests"
         element={
