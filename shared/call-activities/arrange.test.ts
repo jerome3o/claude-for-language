@@ -2,6 +2,11 @@ import { describe, it, expect } from 'vitest';
 import {
   ACTIVITY_CATALOGUE,
   ARRANGE_BOARD_W,
+  ARRANGE_MAX_COPIES,
+  arrangeBounds,
+  arrangeNextTurn,
+  arrangeRotationOk,
+  arrangeTurnStep,
   ARRANGE_SCENES,
   ARRANGE_SHAPES,
   activitySummary,
@@ -21,6 +26,7 @@ import {
   validateActivitySpec,
   type ActivityAction,
   type ActivitySession,
+  type ArrangePos,
   type ArrangeSpec,
 } from './index';
 
@@ -46,14 +52,21 @@ const solve = (s: ActivitySession, spec: ArrangeSpec): [string, ActivityAction][
   spec.rounds[s.round].targets.map((t) => [s.roles.a, { type: 'arrange_move', item: t.piece, x: t.x, y: t.y, r: t.r ?? 0, under: t.under ?? false }]);
 
 describe('arrange scenes', () => {
-  it('five scenes in the catalogue, each valid, rounds of 4 → 6 → 8 things', () => {
-    expect(ARRANGE_SCENES.map((s) => s.scene)).toEqual(['bedroom', 'desk', 'kitchen', 'classroom', 'market']);
+  it('twelve scenes in the catalogue, each valid, rounds of 4 → 6 → 8 things', () => {
+    expect(ARRANGE_SCENES.map((s) => s.scene)).toEqual(['bedroom', 'desk', 'kitchen', 'classroom', 'bathroom', 'living_room', 'dinner', 'park', 'market', 'store', 'bookcase', 'street']);
+    expect(new Set(ARRANGE_SCENES.map((s) => s.id)).size).toBe(ARRANGE_SCENES.length);
     for (const spec of ARRANGE_SCENES) {
       expect(ACTIVITY_CATALOGUE).toContain(spec);
       expect(validateActivitySpec(spec), spec.id).toEqual([]);
       expect(spec.rounds.map((r) => r.targets.length)).toEqual([4, 6, 8]);
       expect(spec.pieces.length).toBeGreaterThanOrEqual(6);
-      expect(spec.pieces.length).toBeLessThanOrEqual(10);
+      expect(spec.pieces.length).toBeLessThanOrEqual(12);
+      // Every piece is used, every fixture / piece has a reading in tone marks.
+      for (const pc of spec.pieces) expect(spec.rounds.some((r) => r.targets.some((t) => t.piece === pc.id)), `${spec.id} ${pc.id} unused`).toBe(true);
+      for (const w of [...spec.pieces, ...spec.fixtures, ...spec.words]) {
+        expect(w.pinyin, `${spec.id} ${w.hanzi}`).not.toMatch(/[1-5]/);
+        expect(w.hanzi.length, `${spec.id} ${w.pinyin}`).toBeGreaterThan(0);
+      }
       expect(spec.role_names).toEqual({ a: 'Arranger', b: 'Guide' });
       expect(spec.tutor_role).toBe('b');
     }
@@ -69,9 +82,7 @@ describe('arrange scenes', () => {
           expect(t.say.hanzi, `${spec.id} ${t.piece}`).toContain(p.hanzi);
           expect(t.say.pinyin).toMatch(/^[A-Z]/);
           expect(t.say.pinyin).not.toMatch(/[1-5]/);
-          const sideways = t.r === 90 || t.r === 270;
-          const w = sideways ? p.h : p.w;
-          const h = sideways ? p.w : p.h;
+          const { w, h } = arrangeBounds(p.w, p.h, t.r ?? 0);
           expect(t.x - w / 2, `${spec.id} ${t.piece} left`).toBeGreaterThanOrEqual(0);
           expect(t.x + w / 2, `${spec.id} ${t.piece} right`).toBeLessThanOrEqual(ARRANGE_BOARD_W);
           expect(t.y - h / 2, `${spec.id} ${t.piece} top`).toBeGreaterThanOrEqual(0);
@@ -81,6 +92,76 @@ describe('arrange scenes', () => {
         rd.targets.forEach((a, i) => rd.targets.slice(i + 1).forEach((b) => {
           expect(Math.hypot(a.x - b.x, a.y - b.y), `${spec.id} ${a.piece}/${b.piece}`).toBeGreaterThan(spec.tolerance / 2);
         }));
+      }
+    }
+  });
+
+  it('every round: each sentence is said in full (ends 。, pinyin ends .), copies share the round, and things only overlap when one is put on the other', () => {
+    // Where a thing covers the point (x, y): its rectangle turned by r about its centre.
+    const covers = (t: { x: number; y: number; r?: number }, w: number, h: number, x: number, y: number) => {
+      const a = (-(t.r ?? 0) * Math.PI) / 180;
+      const dx = x - t.x;
+      const dy = y - t.y;
+      const lx = dx * Math.cos(a) - dy * Math.sin(a);
+      const ly = dx * Math.sin(a) + dy * Math.cos(a);
+      return Math.abs(lx) < w / 2 - 1e-9 && Math.abs(ly) < h / 2 - 1e-9;
+    };
+    /** The share of the smaller thing that the other one covers (sampled). */
+    const overlap = (spec: ArrangeSpec, a: { piece: string; x: number; y: number; r?: number }, b: { piece: string; x: number; y: number; r?: number }) => {
+      const pa = spec.pieces.find((p) => p.id === a.piece)!;
+      const pb = spec.pieces.find((p) => p.id === b.piece)!;
+      const [s, o, ps, po] = pa.w * pa.h <= pb.w * pb.h ? [a, b, pa, pb] : [b, a, pb, pa];
+      const rad = ((s.r ?? 0) * Math.PI) / 180;
+      let hit = 0;
+      let n = 0;
+      for (let i = 0; i < 11; i++) {
+        for (let j = 0; j < 11; j++) {
+          const lx = (i / 10 - 0.5) * ps.w * 0.98;
+          const ly = (j / 10 - 0.5) * ps.h * 0.98;
+          const x = s.x + lx * Math.cos(rad) - ly * Math.sin(rad);
+          const y = s.y + lx * Math.sin(rad) + ly * Math.cos(rad);
+          n++;
+          if (covers(o, po.w, po.h, x, y)) hit++;
+        }
+      }
+      return hit / n;
+    };
+    for (const spec of ARRANGE_SCENES) {
+      spec.rounds.forEach((rd, ri) => {
+        const copies = new Map<string, number>();
+        rd.targets.forEach((t, i) => {
+          const p = spec.pieces.find((x) => x.id === t.piece)!;
+          expect(t.say.hanzi, `${spec.id} r${ri + 1} ${t.piece}`).toMatch(/。$/);
+          expect(t.say.pinyin, `${spec.id} r${ri + 1} ${t.piece}`).toMatch(/\.$/);
+          expect(t.say.english.length).toBeGreaterThan(5);
+          if (p.same) copies.set(p.same, (copies.get(p.same) ?? 0) + 1);
+          for (const u of rd.targets.slice(0, i)) {
+            const pu = spec.pieces.find((x) => x.id === u.piece)!;
+            if (overlap(spec, t, u) > 0.2) {
+              // Put ON the other one: its sentence names it (碗 on 盘子, 靠垫 on 沙发) — or copies said together.
+              const said = t.say.hanzi.includes(pu.hanzi) || u.say.hanzi.includes(p.hanzi);
+              expect(said, `${spec.id} r${ri + 1}: ${t.piece} overlaps ${u.piece}`).toBe(true);
+            }
+          }
+        });
+        for (const [key, n] of copies) expect(n, `${spec.id} r${ri + 1} ${key}`).toBeLessThanOrEqual(ARRANGE_MAX_COPIES);
+      });
+    }
+  });
+
+  it('fixtures never overlap one another (touching is fine)', () => {
+    for (const spec of ARRANGE_SCENES) {
+      const boxes = spec.fixtures.map((f) => ({ id: f.id, ...arrangeBounds(f.w, f.h, f.r ?? 0), x: f.x, y: f.y }));
+      boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+        const ox = Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2);
+        const oy = Math.min(a.y + a.h / 2, b.y + b.h / 2) - Math.max(a.y - a.h / 2, b.y - b.h / 2);
+        expect(ox <= 0 || oy <= 0, `${spec.id} ${a.id}/${b.id}`).toBe(true);
+      }));
+      for (const f of boxes) {
+        expect(f.x - f.w / 2, `${spec.id} ${f.id}`).toBeGreaterThanOrEqual(0);
+        expect(f.x + f.w / 2, `${spec.id} ${f.id}`).toBeLessThanOrEqual(ARRANGE_BOARD_W);
+        expect(f.y - f.h / 2, `${spec.id} ${f.id}`).toBeGreaterThanOrEqual(0);
+        expect(f.y + f.h / 2, `${spec.id} ${f.id}`).toBeLessThanOrEqual(spec.room.h);
       }
     }
   });
@@ -133,6 +214,111 @@ describe('arrange scoring', () => {
     expect(arrangeVerdicts(bedroom, 9, {})).toEqual([]);
     // Prototype names are not pieces on the board.
     expect(arrangeVerdicts(bedroom, 0, JSON.parse('{"__proto__": {"x": 31, "y": 11, "r": 0, "under": false}}'))[0].verdict).toBe('missing');
+  });
+});
+
+describe('arrange: turning, slanting, symmetric things and copies', () => {
+  const living = findActivity('arrange-living-room-1') as ArrangeSpec;
+  const dinner = findActivity('arrange-dinner-1') as ArrangeSpec;
+  const sofa = living.pieces.find((p) => p.id === 'sofa')!;
+  const chair = living.pieces.find((p) => p.id === 'chair1')!;
+  const chop = dinner.pieces.find((p) => p.id === 'chopsticks1')!;
+  const lampPiece = bedroom.pieces.find((p) => p.id === 'lamp')!;
+
+  it('which ways a thing may face, and where ⟳ Turn takes it', () => {
+    expect(arrangeRotationOk(lampPiece, 0)).toBe(true);
+    expect(arrangeRotationOk(lampPiece, 90)).toBe(false);
+    expect(arrangeRotationOk(chair, 270)).toBe(true);
+    expect(arrangeRotationOk(chair, 45)).toBe(false);
+    expect(arrangeRotationOk(sofa, 45)).toBe(true);
+    expect(arrangeRotationOk(sofa, 315)).toBe(true);
+    expect(arrangeRotationOk(sofa, 30)).toBe(false);
+    expect(arrangeRotationOk(sofa, 360)).toBe(false);
+    expect(arrangeRotationOk(null, 0)).toBe(true);
+    expect([arrangeTurnStep(chair), arrangeTurnStep(sofa), arrangeTurnStep(chop)]).toEqual([90, 45, 90]);
+    expect(arrangeNextTurn(chair, 270)).toBe(0);
+    expect(arrangeNextTurn(sofa, 315)).toBe(0);
+    expect(arrangeNextTurn(sofa, 45)).toBe(90);
+    expect(arrangeNextTurn(chop, 0)).toBe(90);
+    expect(arrangeNextTurn(chop, 90)).toBe(0);
+    expect(arrangeBounds(10, 4, 0)).toEqual({ w: 10, h: 4 });
+    expect(arrangeBounds(10, 4, 270)).toEqual({ w: 4, h: 10 });
+    expect(arrangeBounds(10, 4, 135).w).toBeCloseTo(14 * Math.SQRT1_2, 9);
+  });
+
+  it('a slanting sofa: moved there and scored; a thing that only turns can not slant', () => {
+    let s = startActivity(living, { sessionId: 's', starter: S, tutor: T, present: [T, S], names: {}, now: 1 });
+    s = run(s, [...solve(s, living), [T, { type: 'reveal' }], [T, { type: 'next' }]]);
+    s = run(s, [...solve(s, living), [T, { type: 'reveal' }], [T, { type: 'next' }]]);
+    expect(s.round).toBe(2);
+    const t = living.rounds[2].targets.find((x) => x.piece === 'sofa')!;
+    expect(t.r).toBe(45);
+    const moved = reduceActivity(s, { type: 'arrange_move', item: 'sofa', x: t.x, y: t.y, r: 45 }, S, 3)!;
+    expect(moved.data.board!.sofa.r).toBe(45);
+    expect(reduceActivity(s, { type: 'arrange_move', item: 'sofa', x: t.x, y: t.y, r: 30 }, S, 3)).toBeNull();
+    expect(reduceActivity(s, { type: 'arrange_move', item: 'chair1', x: 30, y: 30, r: 45 }, S, 3)).toBeNull();
+    expect(arrangeVerdict(living, t, { x: t.x, y: t.y, r: 45, under: false })).toBe('right');
+    expect(arrangeVerdict(living, t, { x: t.x, y: t.y, r: 0, under: false })).toBe('turned');
+    expect(arrangeVerdict(living, t, { x: t.x, y: t.y, r: 225, under: false })).toBe('turned');
+  });
+
+  it('symmetric things (chopsticks, books lying down) are scored up to a half turn', () => {
+    const t = dinner.rounds[2].targets.find((x) => x.piece === 'chopsticks1')!;
+    expect(t.r).toBe(90);
+    expect(arrangeVerdict(dinner, t, { x: t.x, y: t.y, r: 90, under: false })).toBe('right');
+    expect(arrangeVerdict(dinner, t, { x: t.x, y: t.y, r: 270, under: false })).toBe('right');
+    expect(arrangeVerdict(dinner, t, { x: t.x, y: t.y, r: 0, under: false })).toBe('turned');
+    expect(arrangeVerdict(dinner, t, { x: t.x, y: t.y, r: 180, under: false })).toBe('turned');
+    const fish = dinner.rounds[2].targets.find((x) => x.piece === 'fish')!;
+    expect(arrangeVerdict(dinner, fish, { x: fish.x, y: fish.y, r: 90, under: false })).toBe('turned'); // head at the wrong end
+  });
+
+  it('copies (两把椅子) count for either of their spots; the ringed copy is the one that is wrong', () => {
+    const rd = 2;
+    const [c1, c2] = living.rounds[rd].targets.filter((t) => t.piece.startsWith('chair'));
+    const at = (t: typeof c1) => ({ x: t.x, y: t.y, r: t.r ?? 0, under: false });
+    const pick = (board: Record<string, ArrangePos>) => arrangeVerdicts(living, rd, board).filter((v) => v.piece.startsWith('chair'));
+    // Each on its own spot, or swapped: both right.
+    expect(pick({ chair1: at(c1), chair2: at(c2) }).map((v) => v.verdict)).toEqual(['right', 'right']);
+    expect(pick({ chair1: at(c2), chair2: at(c1) })).toEqual([{ piece: 'chair2', verdict: 'right' }, { piece: 'chair1', verdict: 'right' }]);
+    // One on the second spot, the other still in the tray: the missing one is chair2 on the first spot.
+    expect(pick({ chair1: at(c2) })).toEqual([{ piece: 'chair2', verdict: 'missing' }, { piece: 'chair1', verdict: 'right' }]);
+    // On each other's spots but both facing the wrong way: matched as placed, both turned.
+    expect(pick({ chair1: { ...at(c2), r: c1.r! }, chair2: { ...at(c1), r: c2.r! } }).map((v) => v.verdict)).toEqual(['turned', 'turned']);
+    // Check rings the copy that is really wrong.
+    let s = startActivity(living, { sessionId: 'c', starter: S, tutor: T, present: [T, S], names: {}, now: 1 });
+    s = run(s, [...solve(s, living), [T, { type: 'reveal' }], [T, { type: 'next' }]]);
+    s = run(s, [...solve(s, living), [T, { type: 'reveal' }], [T, { type: 'next' }]]);
+    const steps = solve(s, living).map(([who, a]) => {
+      if (a.type !== 'arrange_move') return [who, a] as [string, ActivityAction];
+      if (a.item === 'chair1') return [who, { ...a, x: c2.x, y: c2.y, r: c2.r }] as [string, ActivityAction];
+      if (a.item === 'chair2') return [who, { ...a, x: 50, y: 20, r: 0 }] as [string, ActivityAction];
+      return [who, a] as [string, ActivityAction];
+    });
+    s = run(s, [...steps, [T, { type: 'reveal' }]]);
+    expect(s.data.wrong).toEqual(['chair2']);
+    expect(s.results[2]).toMatchObject({ items_right: 7, items_total: 8 });
+  });
+
+  it('validation: tilting / symmetric need turns, copies must look alike, at most four copies a round', () => {
+    const odd: ArrangeSpec = {
+      ...living,
+      id: 'odd',
+      pieces: [
+        ...living.pieces.filter((p) => p.id !== 'chair2'),
+        { ...chair, id: 'chair2', shape: 'sofa_top' },
+        { ...lampPiece, id: 'tilty', tilts: true },
+        { ...lampPiece, id: 'flippy', symmetric: true },
+        ...[3, 4, 5].map((n) => ({ ...chair, id: `chair${n}` })),
+      ],
+      rounds: [{ title: 'r', words: [], targets: [1, 2, 3, 4, 5].map((n) => ({ piece: `chair${n}`, x: n * 10, y: 30, r: n === 5 ? 45 : 0, say: { hanzi: '椅子', pinyin: 'Yǐzi.', english: 'chairs' } })) }],
+    };
+    const problems = validateActivitySpec(odd);
+    expect(problems).toContain('piece chair2: copies of chair must look alike (hanzi, shape, size, turns, tilts, symmetric)');
+    expect(problems).toContain('piece tilty: only a piece that turns can tilt');
+    expect(problems).toContain('piece flippy: only a piece that turns can be symmetric');
+    expect(problems).toContain('round 1 chair5: only a piece that tilts can stand slanting');
+    expect(problems).toContain('round 1: more than 4 copies of chair');
   });
 });
 

@@ -224,6 +224,33 @@ class CallActivityScreenshots : LabScreenshotTest() {
         solo = true,
     )
 
+    // ---- the newer scenes: a slanting sofa + two identical chairs swapped (still right), cars pointing a way
+    private val living = start("arrange-living-room-1")
+        .byRole("b", ActivityAction.Reveal).byRole("b", ActivityAction.Next)
+        .byRole("b", ActivityAction.Reveal).byRole("b", ActivityAction.Next)
+        .byRole("a", ActivityAction.ArrangeMove("sofa", 17.0, 55.0, 45.0))
+        .byRole("a", ActivityAction.ArrangeMove("chair2", 28.0, 34.0, 90.0))
+        .byRole("a", ActivityAction.ArrangeMove("chair1", 72.0, 34.0, 270.0))
+        .byRole("a", ActivityAction.ArrangeMove("dog", 60.0, 60.0))
+
+    @Config(qualifiers = TALL)
+    @Test fun arrangeLivingRoomChecked() = shot("lab-act-46-arrange-living-room-check-tutor", T, living.byRole("b", ActivityAction.Reveal))
+
+    @Test fun arrangeStreetArranger() = shot(
+        "lab-act-47-arrange-street-arranger-student", S,
+        start("arrange-street-1").byRole("b", ActivityAction.Reveal).byRole("b", ActivityAction.Next)
+            .byRole("a", ActivityAction.ArrangeMove("bus", 54.0, 58.0))
+            .byRole("a", ActivityAction.ArrangeMove("taxi1", 72.0, 34.0, 270.0)),
+    )
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun arrangeBookcaseSoloUnfolded() = shot(
+        "lab-act-48-arrange-bookcase-solo-unfolded", T,
+        start("arrange-bookcase-1", solo = true).by(T, ActivityAction.Reveal).by(T, ActivityAction.Next)
+            .by(T, ActivityAction.ArrangeMove("red_book", 12.0, 39.0)).by(T, ActivityAction.ArrangeMove("yellow_book", 62.0, 44.0, 90.0)),
+        solo = true,
+    )
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

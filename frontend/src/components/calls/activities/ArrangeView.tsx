@@ -5,7 +5,8 @@
  * thing, then the room). While he drags, the position goes to the room every ARRANGE_LIVE_MS, so the
  * GUIDE (b) watches his board move live next to her target layout and the sentences she can say.
  * Check (either) scores it: the wrong things are ringed on both screens with a ghost where they belong.
- * A solo test call shows both sides at once, side by side.
+ * Copies of one thing (两把椅子) are scored as a set, so ghosts and rows pair with `arrangeVerdicts` BY
+ * POSITION (spot i ↔ verdict i), never by piece id. A solo test call shows both sides at once, side by side.
  *
  * Everything drawn comes from shared data (`arrangeShapeOps`), nothing from images. The whole view sits
  * in its own error boundary, so a bad session can only blank this part of the tile, never the call.
@@ -16,6 +17,8 @@ import {
   ARRANGE_BOARD_W,
   ARRANGE_LIVE_MS,
   ARRANGE_REASON,
+  arrangeBounds,
+  arrangeNextTurn,
   arrangePiece,
   arrangeRoundPieces,
   arrangeShapeOps,
@@ -86,7 +89,7 @@ function fixtureLabelY(f: { y: number; h: number; w: number; r?: number }, H: nu
   return Math.max(2.6, Math.min(H - 3, y));
 }
 
-const box = (p: ArrangePiece, r: number) => (r === 90 || r === 270 ? { w: p.h, h: p.w } : { w: p.w, h: p.h });
+const box = (p: ArrangePiece, r: number) => arrangeBounds(p.w, p.h, r);
 
 /** The room: floor + fixtures (labels optional), and whatever is put on it. */
 function Room({ spec, labels, pinyin, children, svgRef, onClick, testId, className = '' }: {
@@ -136,14 +139,16 @@ function Pieces({ spec, round, board, wrong, labels, pinyin, hide, onPiece, sele
   testId: string;
 }) {
   const targets = spec.rounds[round]?.targets ?? [];
+  // After Check: a ghost on every spot whose verdict is wrong (spot i ↔ verdict i — copies can swap spots).
+  const verdicts = wrong ? arrangeVerdicts(spec, round, board) : [];
   return (
     <>
-      {wrong && targets.filter((t) => wrong.includes(t.piece)).map((t) => {
+      {wrong && targets.map((t, i) => ({ t, v: verdicts[i] })).filter(({ v }) => v && v.verdict !== 'right').map(({ t, v }) => {
         const p = arrangePiece(spec, t.piece);
         if (!p) return null;
         const b = box(p, t.r ?? 0);
         return (
-          <g key={`ghost-${t.piece}`} className="arr-ghost" pointerEvents="none" data-testid="arrange-ghost" data-piece={t.piece}>
+          <g key={`ghost-${t.piece}`} className="arr-ghost" pointerEvents="none" data-testid="arrange-ghost" data-piece={v.piece}>
             <Placed shape={p.shape} w={p.w} h={p.h} x={t.x} y={t.y} r={t.r ?? 0} opacity={0.35} />
             <rect x={t.x - b.w / 2 - 0.8} y={t.y - b.h / 2 - 0.8} width={b.w + 1.6} height={b.h + 1.6} rx={1.2} fill="none" stroke="#16a34a" strokeWidth={0.45} strokeDasharray="1.2 0.9" />
           </g>
@@ -444,7 +449,7 @@ function ArrangerSide({ s, spec, act, mayMove }: { s: ActivitySession; spec: Arr
         <div className="arr-selbar" data-testid="arrange-selbar">
           <span className="arr-selname">{labels ? selPiece.hanzi : 'Selected'}</span>
           {selPiece.turns && (
-            <button type="button" className="act-secondary" onClick={() => place(selPiece.id, selPos, (selPos.r + 90) % 360, selPos.under)} data-testid="arrange-turn">⟳ Turn</button>
+            <button type="button" className="act-secondary" onClick={() => place(selPiece.id, selPos, arrangeNextTurn(selPiece, selPos.r), selPos.under)} data-testid="arrange-turn">⟳ Turn</button>
           )}
           {canUnder && (
             <button type="button" className="act-secondary" onClick={() => place(selPiece.id, selPos, selPos.r, !selPos.under)} data-testid="arrange-under">
@@ -493,7 +498,14 @@ function GuideSide({ s, spec, speak, solo, arrangerName }: { s: ActivitySession;
   const board = s.data.board ?? {};
   const reveal = s.phase === 'reveal';
   const wrong = reveal ? (s.data.wrong ?? []) : null;
-  const verdicts = new Map(arrangeVerdicts(spec, s.round, board).map((v) => [v.piece, v.verdict]));
+  const verdicts = arrangeVerdicts(spec, s.round, board);
+  // One row per sentence: copies said together ("把两把椅子…") share a row, scored by all their spots.
+  const rows: { hanzi: string; t: NonNullable<typeof rd>['targets'][number]; idx: number[] }[] = [];
+  (rd?.targets ?? []).forEach((t, i) => {
+    const same = rows.find((r) => r.hanzi === t.say.hanzi);
+    if (same) same.idx.push(i);
+    else rows.push({ hanzi: t.say.hanzi, t, idx: [i] });
+  });
   const targetBoard: Record<string, ArrangePos> = {};
   for (const t of rd?.targets ?? []) targetBoard[t.piece] = { x: t.x, y: t.y, r: t.r ?? 0, under: t.under === true };
   return (
@@ -516,13 +528,13 @@ function GuideSide({ s, spec, speak, solo, arrangerName }: { s: ActivitySession;
       </div>
       <div className="arr-say" data-testid="arrange-say-list">
         <p className="arr-say-head">Say it in Chinese — one thing at a time:</p>
-        {(rd?.targets ?? []).map((t) => {
+        {rows.map(({ t, idx }) => {
           const p = arrangePiece(spec, t.piece);
-          const placed = !!board[t.piece];
-          const v = verdicts.get(t.piece);
-          const state = reveal ? (v === 'right' ? 'right' : 'wrong') : placed ? 'placed' : 'tray';
+          const placed = idx.every((i) => !!board[rd!.targets[i].piece]);
+          const right = idx.every((i) => verdicts[i]?.verdict === 'right');
+          const state = reveal ? (right ? 'right' : 'wrong') : placed ? 'placed' : 'tray';
           return (
-            <div key={t.piece} className={`arr-say-row ${state}`} data-testid="arrange-say" data-piece={t.piece} data-state={state}>
+            <div key={t.piece} className={`arr-say-row ${state}`} data-testid="arrange-say" data-piece={t.piece} data-state={state} data-count={idx.length}>
               <button type="button" className="act-play arr-say-play" onClick={() => speak(t.say.hanzi)} aria-label={`Play: ${t.say.hanzi}`}>▶</button>
               <span className="arr-say-text">
                 <span className="arr-say-hanzi" lang="zh">{t.say.hanzi}</span>
@@ -565,7 +577,8 @@ function WordsPanel({ spec, round }: { spec: ArrangeSpec; round: number }) {
 function CheckResult({ spec, round, board, right, total }: { spec: ArrangeSpec; round: number; board: Record<string, ArrangePos>; right: number; total: number }) {
   const verdicts = arrangeVerdicts(spec, round, board);
   const targets = spec.rounds[round]?.targets ?? [];
-  const missed = verdicts.map((v, i) => ({ ...v, t: targets[i] })).filter((v) => v.verdict !== 'right');
+  const missed = verdicts.map((v, i) => ({ ...v, t: targets[i] })).filter((v, i, all) => v.verdict !== 'right'
+    && all.findIndex((o) => o.verdict === v.verdict && o.t?.say.hanzi === v.t?.say.hanzi && arrangePiece(spec, o.piece)?.hanzi === arrangePiece(spec, v.piece)?.hanzi) === i);
   const all = right === total;
   return (
     <div className={`arr-result ${all ? 'all' : ''}`} data-testid="arrange-result">

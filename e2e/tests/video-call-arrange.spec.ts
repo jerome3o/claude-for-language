@@ -156,10 +156,55 @@ test('arrange the room alone: a solo test call shows both sides; tap a thing, th
   await expect(page.getByTestId('activity-role')).toHaveText('Both sides');
   // Tap the pot in the tray, then the stove: 把锅放在炉子上。
   await page.locator('[data-testid="arrange-tray-piece"][data-piece="pot"]').click();
-  const b = (await page.getByTestId('arrange-board').boundingBox())!;
-  await page.mouse.click(b.x + 0.4 * b.width, b.y + (8 / 70) * b.height);
+  // Click relative to the board: the tile may still be settling onto the stage, so a bounding box read now can be stale.
+  const board = page.getByTestId('arrange-board');
+  const b = (await board.boundingBox())!;
+  await board.click({ position: { x: 0.4 * b.width, y: (8 / 70) * b.height } });
   await expect(page.locator('[data-testid="arrange-piece"][data-piece="pot"]')).toHaveCount(1, { timeout: 10000 });
   await page.getByTestId('arrange-check').click();
   await expect(page.getByTestId('arrange-score')).toHaveText('1 / 4 in the right place', { timeout: 10000 });
   await expect(page.locator('[data-testid="arrange-say"][data-piece="pot"]')).toHaveAttribute('data-state', 'right');
+});
+
+test('arrange a new scene alone: the living room — place the TV, Check; then two identical cushions count for either spot', async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const me = await seed(request, 'living', 'Jerome');
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: me.token, data: {} });
+  const page = await openAs(browser, me.token);
+  await joinCall(page, call.id);
+  await startActivity(page, 'arrange-living-room-1');
+  await expect(page.getByTestId('arrange-view')).toHaveAttribute('data-view', 'solo', { timeout: 15000 });
+  const board = page.getByTestId('arrange-board');
+  await expect(board).toBeVisible();
+  /** Tap a thing in the tray, then its spot in the room (board units; the click is relative to the board). */
+  const put = async (piece: string, x: number, y: number) => {
+    await page.locator(`[data-testid="arrange-tray-piece"][data-piece="${piece}"]`).click();
+    const b = (await board.boundingBox())!;
+    await board.click({ position: { x: (x / 100) * b.width, y: (y / 70) * b.height } });
+    await expect(page.locator(`[data-testid="arrange-piece"][data-piece="${piece}"]`)).toHaveCount(1, { timeout: 10000 });
+  };
+  // Round 1: 把电视放在电视柜上。
+  await expect(page.getByTestId('arrange-say').first()).toContainText('把电视放在电视柜上。');
+  await expect(page.getByTestId('arrange-tray-piece')).toHaveCount(4);
+  await put('tv', 50, 9);
+  await page.getByTestId('arrange-check').click();
+  await expect(page.getByTestId('arrange-score')).toHaveText('1 / 4 in the right place', { timeout: 10000 });
+  await expect(page.locator('[data-testid="arrange-say"][data-piece="tv"]')).toHaveAttribute('data-state', 'right');
+  await expect(page.locator('[data-testid="arrange-ghost"][data-piece="cup"]')).toHaveCount(1);
+
+  // Round 2: six things, but the two cushions are said in one sentence (one row).
+  await page.getByTestId('activity-next').click();
+  await expect(page.getByTestId('arrange-view')).toHaveAttribute('data-round', '1', { timeout: 10000 });
+  await expect(page.getByTestId('arrange-tray-piece')).toHaveCount(6);
+  await expect(page.getByTestId('arrange-say')).toHaveCount(5);
+  const cushions = page.locator('[data-testid="arrange-say"][data-count="2"]');
+  await expect(cushions).toContainText('把两个靠垫放在沙发上，一边一个。');
+  // Each cushion on the OTHER one's spot: still right — they look the same.
+  await put('cushion2', 41, 60);
+  await put('cushion1', 59, 60);
+  await page.getByTestId('arrange-check').click();
+  await expect(page.getByTestId('arrange-score')).toHaveText('2 / 6 in the right place', { timeout: 10000 });
+  await expect(cushions).toHaveAttribute('data-state', 'right');
+  await expect(page.locator('[data-testid="arrange-piece"][data-piece="cushion1"]')).toHaveAttribute('data-wrong', '0');
+  await expect(page.locator('[data-testid="arrange-piece"][data-piece="cushion2"]')).toHaveAttribute('data-wrong', '0');
 });
