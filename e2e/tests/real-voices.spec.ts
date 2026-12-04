@@ -190,7 +190,12 @@ test('a listening card: real rows under the four sentences, audio only', async (
   // The answer: the real lines it played lead, open, with their text and source.
   await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
   const section = page.getByTestId('real-voices-section').first();
-  await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
+  // Collapsed by default on the answer side (the example sentences come first); a tap opens it.
+  await expect(section).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await section.scrollIntoViewIfNeeded();
+  await shot(page, '10-answer-collapsed');
+  await section.locator('.rv-head').click();
+  await expect(section).toHaveAttribute('data-open', 'true');
   await expect(section.getByTestId('real-voice-row').first()).toContainText('银行');
 });
 
@@ -247,7 +252,10 @@ test('a card made in a recorded lesson hears that lesson first; nobody else hear
   // The answer side: open on the lesson's moment, badged, with its English; never his own lines.
   await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
   const section = page.getByTestId('real-voices-section').first();
-  await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
+  // Collapsed by default on the answer side (the example sentences come first); a tap opens it.
+  await expect(section).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await section.locator('.rv-head').click();
+  await expect(section).toHaveAttribute('data-open', 'true');
   await expect(section.getByTestId('real-voice-lesson-badge').first()).toContainText('🎓 lesson · 3 Oct');
   await expect(section.getByTestId('real-voice-row').first().locator('.rv-en')).not.toBeEmpty();
   await expect(section.getByTestId('real-voices-own-toggle')).toHaveCount(0);
@@ -326,7 +334,10 @@ test('the homework pass: a listening card has the lesson under its sentences, a 
       await shot(page, '08-pass-listening-question');
       await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
       const section = page.getByTestId('real-voices-section').first();
-      await expect(section).toHaveAttribute('data-open', 'true', { timeout: 30_000 });
+      // Collapsed by default on the answer side (the example sentences come first); a tap opens it.
+  await expect(section).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await section.locator('.rv-head').click();
+  await expect(section).toHaveAttribute('data-open', 'true');
       await expect(section.getByTestId('real-voice-lesson-badge').first()).toContainText('🎓 lesson');
     } else {
       await expect(page.locator('.hanzi-large')).toHaveText('电影', { timeout: 15_000 });
@@ -343,4 +354,6 @@ test('the homework pass: a listening card has the lesson under its sentences, a 
     }
     await page.getByTestId('hw-gotit').click();
   }
+  // The pass's own requests may still be in flight through the listening-only route when the test ends.
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

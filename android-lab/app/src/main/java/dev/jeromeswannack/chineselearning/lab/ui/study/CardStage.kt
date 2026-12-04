@@ -1784,16 +1784,9 @@ private fun CardBack(
             }
             // 🎧 Real voices (experimental): every card type's answer side, the study session and the homework pass
             // alike — the word said in his lessons / conversations / podcasts / videos, with text + source now the
-            // answer is out; lessons first, his own voice last and collapsed (docs/REAL_VOICES.md). After a listening
-            // question that played real rows: those first, open, above the sentences; else under them, open by itself
-            // only when the card's own lesson says it (core RealVoices.answerSectionOpen).
+            // answer is out; lessons first (docs/REAL_VOICES.md). Under the example sentences and collapsed until tapped
+            // (Dec 2026: he reaches for the sentences first); the lines a listening question just played lead inside it.
             val rvApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
-            if (realFirstIds.isNotEmpty()) {
-                dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
-                    rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
-                    modifier = Modifier.keepTaps().padding(bottom = 8.dp), collapsed = false, noteId = note.id, firstIds = realFirstIds, byTier = true,
-                )
-            }
             if (pass != null) {
                 // The pass keeps its calm rows: the Chinese up, the generated set behind "+ N more".
                 dev.jeromeswannack.chineselearning.lab.ui.homework.PassSentences(
@@ -1804,12 +1797,10 @@ private fun CardBack(
             } else {
                 SentenceList(view, ui, playingKey, actions, modifier = Modifier.keepTaps().sentencesOutline(), practise = practise, history = listHistory, roundMarks = if (pass == null) roundMarks else emptyList(), questionOrder = questionOrder)
             }
-            if (realFirstIds.isEmpty()) {
-                dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
-                    rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
-                    modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = null, noteId = note.id, byTier = true,
-                )
-            }
+            dev.jeromeswannack.chineselearning.lab.ui.realvoices.RealVoicesSection(
+                rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
+                modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = null, noteId = note.id, firstIds = realFirstIds, byTier = true,
+            )
         }
     }
     if (wide) {
