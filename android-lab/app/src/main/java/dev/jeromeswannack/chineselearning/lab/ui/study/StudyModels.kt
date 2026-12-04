@@ -35,6 +35,11 @@ data class CardView(
     val wordCardTypes: List<String> = emptyList(),
     /** Sentence clips (the card sentence + the set) on the device: offline, only these play ("Listen in context"). */
     val cachedClips: Set<String> = emptySet(),
+    /**
+     * The seen set when this card was shown (core NewCharacters: Han characters of every note with a reviewed card):
+     * "Listen in context"'s "!" and the answer's dotted words (core UnseenWords). null = not loaded — nothing flagged.
+     */
+    val seenChars: Set<String>? = null,
 )
 
 /** Today's numbers where the old session recap was: "Today: 23 min · 142 reviews", N% right. */

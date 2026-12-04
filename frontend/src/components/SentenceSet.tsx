@@ -43,6 +43,9 @@ import { SentenceHideSheet } from './study/SentenceHideSheet';
 import { naturalSentencesFirst } from '@shared/study/sentenceFocus';
 import { sentenceLevel, SENTENCE_LEVEL_LABELS } from '@shared/study/sentenceLevel';
 import { canonicalSentenceKey, isCardSentenceRow, withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
+import { unseenWordsInSentence } from '@shared/study/unseenWords';
+import { unseenContext, useUnseenWords } from '../services/unseenWords';
+import { ExplorableText } from './explorer/ExplorableText';
 
 /**
  * A note's sentence set: several example sentences for one word, ordered from
@@ -184,6 +187,11 @@ interface SentenceSetProps {
    * (shared/study/answerOrder.ts — the answer keeps the question's order).
    */
   questionOrder?: readonly string[];
+  /**
+   * A listening card's answer side: the words he hasn't studied (shared/study/unseenWords.ts — the "!" on the
+   * question's rows) get a dotted underline in each revealed sentence; a tap opens the explorer's Word view.
+   */
+  markUnseen?: boolean;
 }
 
 export function SentenceSet({
@@ -200,7 +208,21 @@ export function SentenceSet({
   history,
   roundRows,
   questionOrder,
+  markUnseen = false,
 }: SentenceSetProps) {
+  const unseenKit = useUnseenWords(markUnseen);
+  // Each sentence's unseen words, worked out once (by its text) while this list is up.
+  const unseenCache = useRef<Map<string, ReadonlySet<string>>>(new Map());
+  const unseenIn = (hanzi: string): ReadonlySet<string> | null => {
+    if (!unseenKit) return null;
+    const key = `${word ?? ''}|${hanzi}`;
+    let hit = unseenCache.current.get(key);
+    if (!hit) {
+      hit = new Set(unseenWordsInSentence(hanzi, unseenContext(unseenKit, word)));
+      unseenCache.current.set(key, hit);
+    }
+    return hit.size > 0 ? hit : null;
+  };
   // Keys saved before the card's sentence was a row (a resume point's round / Listen-in-context keys: `clue`,
   // `clue:<note>`) are that row's id now.
   const canonKey = (k: string) => canonicalSentenceKey(k, noteId);
@@ -878,7 +900,23 @@ export function SentenceSet({
                     {isEnglishFirst && row.translation && (
                       <span className="sentence-set-prompt">{row.translation}</span>
                     )}
-                    {shown('hanzi') && <span className="sentence-set-hanzi hanzi">{row.hanzi}</span>}
+                    {shown('hanzi') && (() => {
+                      // The words he hasn't studied: a dotted underline, a tap opens the word (the rest of the line
+                      // still reveals the next step).
+                      const unseen = unseenIn(row.hanzi);
+                      return unseen ? (
+                        <ExplorableText
+                          text={row.hanzi}
+                          source="study"
+                          className="sentence-set-hanzi hanzi"
+                          tapClassName="unseen-word"
+                          onlyWords={unseen}
+                          cardHanzi={word ?? undefined}
+                        />
+                      ) : (
+                        <span className="sentence-set-hanzi hanzi">{row.hanzi}</span>
+                      );
+                    })()}
                     {shown('pinyin') && row.pinyin && (
                       <span className="sentence-set-pinyin">{row.pinyin}</span>
                     )}

@@ -351,8 +351,8 @@ internal fun rememberClipPlayer(): RealClipPlayer {
  * Watch, `RealVoices.sourcePath`).
  */
 /**
- * …[collapsed] null = a card's answer side: open by itself when a line of the card's own lesson is there (core
- * RealVoices.answerSectionOpen), else collapsed with its count; [firstIds] = the rows the card's question played,
+ * …[collapsed] null = a card's answer side: always starts collapsed with its count (Dec 2026: the example sentences
+ * come first for him); a tap opens it; [firstIds] = the rows the card's question played,
  * first; [byTier] = lessons first.
  */
 @Composable
@@ -369,7 +369,7 @@ fun RealVoicesSection(app: LabApp?, query: String, where: String, onOpen: (Strin
     var notice by remember(query) { mutableStateOf<String?>(null) }
     val ready = state as? RealVoicesState.Ready
     if (!showEmpty && (state is RealVoicesState.Offline || state is RealVoicesState.Error || (ready != null && ready.matches.isEmpty()))) return
-    val open = openChoice ?: (firstIds.isNotEmpty() || RealVoices.answerSectionOpen(ready?.matches.orEmpty()))
+    val open = openChoice ?: false
     RealVoicesContent(
         RealVoicesUi(state, context, playing, notice, open, showEmpty, ownOpen, firstIds, byTier),
         RealVoicesActions(
