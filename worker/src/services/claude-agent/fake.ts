@@ -16,6 +16,10 @@
  * A third: in any context offering create_custom_lesson, a question asking for a mini lesson
  * ("mini lesson" / 小练习) makes `FAKE_LESSON`, so a spec can tap "🎓 Mini lesson made · Start ›"
  * into the player and come back (docs/CHAT.md "Tool lines you can tap").
+ *
+ * And a misbehaving one: a question containing "reply as JSON" is answered the way a Coach follow-up once
+ * was (Dec 2026) — a whole check card as raw JSON, streamed in two slow halves, then prose — so a spec can
+ * see the apps draw the card, never the JSON (docs/CHAT.md "Coach follow-ups never show JSON").
  */
 import type Anthropic from '@anthropic-ai/sdk';
 import type { AskLanguage } from '@shared/study/askClaude';
@@ -51,6 +55,36 @@ export const FAKE_LESSON = {
     ],
   }],
 };
+
+/** The check card the "reply as JSON" stand-in writes as text. */
+export const FAKE_JSON_CARD = {
+  kind: 'chinese',
+  coach: {
+    originalInput: '我想另外两个朋友跟我去北京。',
+    inputLanguage: 'chinese',
+    isCorrect: false,
+    grade: 'needs_work',
+    headline: 'Got it — "another two friends" is 另外两个朋友',
+    corrected: { hanzi: '我想再找两个朋友跟我一起去北京。', pinyin: 'Wǒ xiǎng zài zhǎo liǎng gè péngyǒu gēn wǒ yìqǐ qù Běijīng.', english: 'I want to find two more friends to go to Beijing with me.' },
+    critique: 'The sentence needs a verb for the friends: 找 (zhǎo, to find). 再 says "more", and 一起 makes "together" clear.',
+    issues: [{ type: 'grammar', original: '想另外两个朋友', suggestion: '想再找两个朋友', explanation: '想 needs a verb after it here: 找 (to find) two more friends.' }],
+    alternatives: [{ hanzi: '我还想找另外两个朋友一起去北京。', pinyin: 'Wǒ hái xiǎng zhǎo lìngwài liǎng gè péngyǒu yìqǐ qù Běijīng.', english: 'I also want to find another two friends to go to Beijing together.', note: '另外 (lìngwài) = other, another.' }],
+    vocabSuggestions: [],
+  },
+};
+const FAKE_JSON_TEXT = JSON.stringify(FAKE_JSON_CARD);
+export const FAKE_JSON_CHUNKS: readonly string[] = [
+  FAKE_JSON_TEXT.slice(0, 180),
+  FAKE_JSON_TEXT.slice(180),
+  '\n\nAh, that makes sense — thanks for clarifying! **另外** (lìngwài) means "other / another", so 另外两个朋友 is "another two friends".',
+];
+
+/** "reply as JSON" in the learner's last message (see the file comment). */
+function asksForJson(params: Params | undefined): boolean {
+  const messages = params?.messages ?? [];
+  const last = messages[messages.length - 1];
+  return !!last && last.role === 'user' && /reply as json/i.test(textOf(last.content));
+}
 
 type Params = { tools?: Array<{ name?: string }>; messages?: Array<{ role: string; content: unknown }> };
 
@@ -153,8 +187,11 @@ export function fakeStreamingClient(language: AskLanguage = 'zh', delayMs = 250,
   const chunks = variant === 'practice' ? FAKE_PRACTICE_CHUNKS : FAKE_STREAM_CHUNKS[language];
   return {
     messages: {
-      create: async (params: Params) => explanationToolUse(params) ?? cardsToolUse(params) ?? lessonToolUse(params) ?? message(chunks.join(''), 'end_turn'),
-      stream: (params: Params) => new FakeMessageStream(chunks, delayMs, explanationToolUse(params) ?? cardsToolUse(params) ?? lessonToolUse(params)),
+      create: async (params: Params) => explanationToolUse(params) ?? cardsToolUse(params) ?? lessonToolUse(params) ?? message((asksForJson(params) ? FAKE_JSON_CHUNKS : chunks).join(''), 'end_turn'),
+      stream: (params: Params) =>
+        asksForJson(params)
+          ? new FakeMessageStream(FAKE_JSON_CHUNKS, Math.max(delayMs, 1500))
+          : new FakeMessageStream(chunks, delayMs, explanationToolUse(params) ?? cardsToolUse(params) ?? lessonToolUse(params)),
     },
   } as unknown as Pick<Anthropic, 'messages'>;
 }

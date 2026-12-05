@@ -980,6 +980,32 @@ queue"; `shared/coach/mistakeLesson.ts`, `worker/src/services/mistake-lesson.ts`
 - Lab: core `CoachMistakeLesson.kt` (parity-tested in `parity/fixtures/coach.ts`), `ui/coach/CoachMistakeLessonUi.kt`,
   `LessonPlayer(previewSave = …)`.
 
+## Coach follow-ups never show JSON (Dec 2026)
+
+Bug: he told the Coach what he had meant ("another two friends"), and the follow-up reply re-issued the whole check as
+raw `{"kind":"chinese","coach":{…}}` text, then explained in prose — the thread showed the JSON (first streaming in, then
+stored). Not a truncation (`CHAT_TURN_MAX_TOKENS` 12000, thinking off): the model copied its history, where the check
+card was handed to it as the stored JSON in an assistant turn.
+
+- **Cause fixed** (worker): `buildCoachHistory` gives the model the analysis as prose (`coachAnalysisAsText`,
+  `services/coach-history-text.ts`: grade, headline, corrected sentence, critique, issues, alternatives…), and an older
+  reply that carried a card is turned into the same prose (`coachReplyHistoryText`); `COACH_CHAT_SYSTEM_PROMPT` says
+  every reply is plain text, never JSON — a changed correction is given in words.
+- **Never stored cut off**: a coach follow-up that ends inside a card it began (`splitCoachJsonReply` → `partial`) is a
+  retryable error (`assertCoachReplyComplete`, in `runThreadTurn`, `runCoachReply` and the old inline route).
+- **Safety net in every renderer** — `shared/coach/jsonReply.ts` `splitCoachJsonReply(text)` → `none` | `analysis`
+  (the card's JSON, lists filled in, + the prose around it; a ```json fence dropped) | `partial` (an unclosed coach
+  object — or a reply that has only just begun with `{` — + the prose before it). Web `expandEmbeddedAnalyses`
+  (`components/claude/embeddedAnalysis.ts`) turns such a reply into a card message (`<id>#analysis`, drawn by
+  `ClaudeThreadView`'s `renderEmbedded` with the Coach's own card) + the prose under the reply's id: "Updating the
+  correction…" while the JSON streams, the card once it closes, "Part of this reply was cut off…" for a stored cut-off
+  card. Already-stored replies (his thread) are drawn right with no migration. Lab: core `CoachJsonReply.kt`
+  (parity-tested, `parity/fixtures/coach-json-reply.ts`), `ui/claude/EmbeddedAnalysis.kt`, `CoachScreens.kt`
+  `EmbeddedAnalysisItem`. The inbox preview of such a reply is its prose or "✏️ Updated correction" (`store.ts`).
+- Tests: `shared/coach/jsonReply.test.ts`, `embeddedAnalysis.test.ts`, worker `coach-history-text.test.ts`, Lab
+  `CoachJsonReplyParityTest` / `EmbeddedAnalysisTest`; E2E `coach-json-reply.spec.ts` (the stand-in model answers
+  "reply as JSON" with a card in two slow halves + prose, `FAKE_JSON_CHUNKS` in `claude-agent/fake.ts`).
+
 ## Jev in the Coach: instant read on ✏️ Check + ⚡ Quick check (beta)
 
 Jerome (Nov 2026): "In the coach, when I ask it to check one of my answers, we could use Jev there and then give

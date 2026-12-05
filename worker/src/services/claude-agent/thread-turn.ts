@@ -39,7 +39,7 @@ import * as db from '../../db/queries';
 import { cachedConversationTTS } from '../tts-cache';
 import { askSettings, pregenerateAskClip, type AskClipMaker } from '../ask-claude';
 import { coachAskTurns, storedAskAnswer } from '../claude-chat';
-import { buildCoachHistory, deckListFor, defaultApply, isRetryableCoachError, readOnlyResults, type CoachApplyFn } from '../coach-replies';
+import { assertCoachReplyComplete, buildCoachHistory, deckListFor, defaultApply, isRetryableCoachError, readOnlyResults, type CoachApplyFn } from '../coach-replies';
 import { StructuredCallError } from '../structured-call';
 import { applyCardAction, type AppliedToolResult } from './apply';
 import { fakeStreamingClient } from './fake';
@@ -247,6 +247,8 @@ export async function runThreadTurn(env: ThreadTurnEnv, messageId: string, opts:
       rounds = out.rounds;
       const answer = prepared.mode === 'general' || prepared.mode === 'practice' ? storedAskAnswer(out.answer, prepared.language ?? 'zh') : out.answer;
       if (!answer.trim()) throw new StructuredCallError('Claude gave an empty answer', true);
+      // A Coach follow-up that stopped inside a check card it began as JSON: asked again, never stored.
+      if (prepared.mode === 'coach') assertCoachReplyComplete(answer);
       const results: AppliedToolResult[] = readOnlyResults(out.readOnlyToolCalls);
       let actions = out.toolActions;
       if (prepared.mode === 'chat_message') {
