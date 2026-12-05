@@ -24,6 +24,7 @@ import {
 } from '@shared/claude/context';
 import { sqliteToIso } from '@shared/chats/threads';
 import { parseAutoCheck } from '@shared/chats/autoCheck';
+import { COACH_JSON_PREVIEW, coachReplyProse } from '@shared/coach/jsonReply';
 
 /** SQLite's now as ISO with milliseconds ("2026-11-03T10:00:00.123Z"). */
 export const NOW_ISO = `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
@@ -98,6 +99,13 @@ function firstIntentOf(row: Pick<SummaryRow, 'first_intent' | 'action' | 'kind'>
   return row.action && LEGACY_INTENTS.has(row.action) ? (row.action as ClaudeIntent) : null;
 }
 
+/** The stored preview, with a check card a reply carried as JSON (shared/coach/jsonReply.ts) left out. */
+function previewText(preview: string | null | undefined): string | null {
+  if (!preview) return null;
+  const prose = coachReplyProse(preview);
+  return prose === preview ? preview : prose.trim() || COACH_JSON_PREVIEW;
+}
+
 export function toThreadSummary(row: SummaryRow): ClaudeThreadSummary {
   const context = parseStoredContext(row.context_kind, row.context_json);
   const firstIntent = firstIntentOf(row);
@@ -109,7 +117,7 @@ export function toThreadSummary(row: SummaryRow): ClaudeThreadSummary {
     context,
     badge: contextBadge(context, firstIntent),
     first_intent: firstIntent,
-    preview: row.preview ?? null,
+    preview: previewText(row.preview),
     last_message_at: row.last_message_at ?? (row.updated_at ? sqliteToIso(row.updated_at) : null),
     created_at: sqliteToIso(row.created_at),
     unread: Number(row.unread) || 0,

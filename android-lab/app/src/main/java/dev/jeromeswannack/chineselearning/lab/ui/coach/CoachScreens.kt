@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.CoachAction
+import dev.jeromeswannack.chineselearning.lab.core.CoachJsonReply
 import dev.jeromeswannack.chineselearning.lab.core.CoachActions
 import dev.jeromeswannack.chineselearning.lab.core.CoachBreakdownWord
 import dev.jeromeswannack.chineselearning.lab.core.CoachClarify
@@ -218,6 +219,27 @@ internal fun CoachMessageItem(m: CoachMessageDto, ui: CoachChatUi, actions: Coac
         )
     }
 }
+
+/**
+ * A check card a reply carried as JSON (core CoachJsonReply; the web's `renderEmbedded` in ClaudeThreadView):
+ * "Updating the correction…" while its JSON streams in, a note when it was cut off ([json] empty), else the
+ * card. [toolResults]: the reply's tool results when it had no prose to carry them.
+ */
+@Composable
+internal fun EmbeddedAnalysisItem(id: String, json: String, pending: Boolean, online: Boolean, toolResults: String?, onAdd: (Chunk) -> Unit) {
+    when {
+        pending -> ThinkingCard(CoachJsonReply.UPDATING, modifier = Modifier.testTag(EMBEDDED_ANALYSIS_PENDING_TAG))
+        json.isEmpty() -> InlineNotice(CoachJsonReply.CUT_OFF, modifier = Modifier.testTag(EMBEDDED_ANALYSIS_CUT_TAG), kind = NoticeKind.Info)
+        else -> Column(Modifier.testTag(EMBEDDED_ANALYSIS_TAG), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MessageView(CoachMessageDto(id = id, role = "assistant", content_type = "analysis", content = json), online, onAdd = onAdd)
+            CoachAnalysisDto.toolResults(toolResults).forEach { ToolChip(it, "coach") }
+        }
+    }
+}
+
+const val EMBEDDED_ANALYSIS_TAG = "claude-embedded-analysis"
+const val EMBEDDED_ANALYSIS_PENDING_TAG = "claude-embedded-analysis-pending"
+const val EMBEDDED_ANALYSIS_CUT_TAG = "claude-embedded-analysis-cut"
 
 /** Translate's "Which do you mean?" answers (core CoachClarify): the chips show while [open]. */
 internal data class ClarifyChoice(val open: Boolean, val enabled: Boolean = true, val onPick: (String) -> Unit = {})

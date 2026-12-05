@@ -44,6 +44,7 @@ import dev.jeromeswannack.chineselearning.lab.core.AskClaude
 import dev.jeromeswannack.chineselearning.lab.core.CoachAction
 import dev.jeromeswannack.chineselearning.lab.core.CoachActions
 import dev.jeromeswannack.chineselearning.lab.core.CoachAsk
+import dev.jeromeswannack.chineselearning.lab.core.CoachJsonReply
 import dev.jeromeswannack.chineselearning.lab.core.CoachMistakeLesson
 import dev.jeromeswannack.chineselearning.lab.core.NoteSearch
 import dev.jeromeswannack.chineselearning.lab.core.VoiceDictation
@@ -64,6 +65,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.claudechat.ClaudeChatMsg
 import dev.jeromeswannack.chineselearning.lab.ui.claudechat.ClaudeChatThread
 import dev.jeromeswannack.chineselearning.lab.ui.claudechat.ClaudeChatThreadActions
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachChatActions
+import dev.jeromeswannack.chineselearning.lab.ui.coach.EmbeddedAnalysisItem
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachChatUi
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachMessageItem
 import dev.jeromeswannack.chineselearning.lab.ui.coach.CoachToolResults
@@ -314,12 +316,15 @@ fun ClaudeThreadScreen(
     }
     val coachUi = ui.coachView()
     val firstAnalysisId = ui.messages.firstOrNull { it.content_type == "analysis" && it.status == null }?.id
-    val chatMessages = ui.messages.map { m ->
-        ClaudeChatMsg(
-            m.id, m.role, m.content, m.answer_lang, m.status, m.error ?: ui.queueFailed[m.id], m.translation,
-            contentType = m.content_type, streaming = m.streaming, queued = m.queued, queueFailed = m.id in ui.queueFailed, autoCheck = m.auto_check,
-        )
-    }
+    // A reply that carries a check card as JSON: the card, then its prose (EmbeddedAnalysis.kt).
+    val chatMessages = expandEmbeddedAnalyses(
+        ui.messages.map { m ->
+            ClaudeChatMsg(
+                m.id, m.role, m.content, m.answer_lang, m.status, m.error ?: ui.queueFailed[m.id], m.translation,
+                contentType = m.content_type, streaming = m.streaming, queued = m.queued, queueFailed = m.id in ui.queueFailed, autoCheck = m.auto_check,
+            )
+        },
+    )
     val threadActions = ClaudeChatThreadActions(
         onWord = actions.thread.onWord, translate = actions.thread.translate, retry = actions.thread.retry, play = actions.thread.play,
         listen = actions.thread.listen, reveal = actions.thread.reveal, toggleSlow = actions.thread.toggleSlow, audioBusy = actions.thread.audioBusy,
@@ -423,7 +428,14 @@ fun ClaudeThreadScreen(
                         chatMessages, ui.listening, ui.listen, ui.listenNotice, ui.playingText, thinking, ui.known, threadActions,
                         readBackPreview = readBackPreview,
                         special = { m ->
-                            ui.messages.firstOrNull { it.id == m.id }?.let { row ->
+                            val owner = CoachJsonReply.embeddedOwner(m.id)
+                            if (owner != null) {
+                                val proseShown = chatMessages.any { it.id == owner }
+                                EmbeddedAnalysisItem(
+                                    m.id, m.text, pending = m.status == "pending", online = ui.online,
+                                    toolResults = if (proseShown) null else ui.messages.firstOrNull { it.id == owner }?.tool_results,
+                                ) { adding = it }
+                            } else ui.messages.firstOrNull { it.id == m.id }?.let { row ->
                                 CoachMessageItem(row.asCoach(), coachUi, actions.coach, ui.coachAction, isFirstAnalysis = row.id == firstAnalysisId) { adding = it }
                             }
                         },

@@ -58,6 +58,7 @@ import { parseAskLanguage, turnLanguage } from '@shared/study/askClaude';
 import { askSettings } from '../services/ask-claude';
 import { fakeCoachTranslate, proposeCoachAskFlashcards } from '../services/claude-chat';
 import {
+  assertCoachReplyComplete,
   buildCoachHistory,
   chatMessageCheckSeed,
   coachAvailable,
@@ -263,6 +264,7 @@ coach.post('/coach/conversations/:id/messages', async (c) => {
 
     const chat = defaultChat(c.env)!;
     const { answer, toolActions, readOnlyToolCalls } = await chat(history, { db: c.env.DB, userId });
+    assertCoachReplyComplete(answer);
 
     const toolResults = readOnlyResults(readOnlyToolCalls);
     const apply = defaultApply(c.env, bgCtx(c));

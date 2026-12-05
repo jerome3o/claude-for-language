@@ -56,6 +56,8 @@ import { ClaudeChatThread, type ClaudeChatMessage } from '../claudeChat/ClaudeCh
 import { ClaudeChatComposer } from '../claudeChat/ClaudeChatComposer';
 import { MakeFlashcardsSheet } from '../chat/MakeFlashcardsSheet';
 import { CoachMessageView, parseAnalysis, parseToolResults, ToolResultChips, type MistakeLessonChip } from '../coach/CoachResults';
+import { COACH_JSON_CUT_OFF, COACH_JSON_UPDATING, embeddedAnalysisOwner } from '@shared/coach/jsonReply';
+import { expandEmbeddedAnalyses } from './embeddedAnalysis';
 import { useClaudeThread } from '../../hooks/useClaudeThread';
 import { addedCards } from '@shared/claude/cardTools';
 import { useFollowEnd } from '../../hooks/useFollowEnd';
@@ -270,7 +272,8 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
     else track('claude.thread_open', { context_kind: ctx.kind, source, resumed: !isNew });
   }, [threadId, isNew, thread, ctx.kind, source, tutor]);
 
-  const messages = useMemo(() => rows.map(toChatMessage), [rows]);
+  // A reply that carries a check card as JSON: the card, then its prose (embeddedAnalysis.ts).
+  const messages = useMemo(() => expandEmbeddedAnalyses(rows.map(toChatMessage)), [rows]);
   const started = rows.length > 0 || !!sending;
   const replyPending = rows.some((m) => m.role === 'assistant' && m.status === 'pending' && m.content_type !== MISTAKE_LESSON_CONTENT_TYPE);
   const busy = !!sending || replyPending;
@@ -469,6 +472,8 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
   const waitingClarification = openClarification(rows);
   const lastRowId = rows[rows.length - 1]?.id;
   const renderSpecial = (m: ClaudeChatMessage) => {
+    const owner = embeddedAnalysisOwner(m.id);
+    if (owner) return renderEmbedded(m, owner);
     const row = rows.find((r) => r.id === m.id);
     if (!row || !threadId) return null;
     return (
@@ -484,6 +489,46 @@ export function ClaudeThreadView(props: ClaudeThreadViewProps) {
         onRetryLesson={() => void askForLesson()}
         onLessonSaved={() => void state.refresh()}
       />
+    );
+  };
+  // A check card a reply carried as JSON (shared/coach/jsonReply.ts): never shown as JSON.
+  const renderEmbedded = (m: ClaudeChatMessage, ownerId: string) => {
+    if (m.status === 'pending') {
+      return (
+        <div className="card" data-testid="claude-embedded-analysis-pending">
+          <div className="sentence-loading">
+            <div className="sentence-loading-spinner" />
+            <p>{COACH_JSON_UPDATING}</p>
+          </div>
+        </div>
+      );
+    }
+    if (!m.text) {
+      return (
+        <div className="chat-notice" role="status" data-testid="claude-embedded-analysis-cut">
+          {COACH_JSON_CUT_OFF}
+        </div>
+      );
+    }
+    // The reply was only the card: the tool results its prose would carry go under the card.
+    const owner = rows.find((r) => r.id === ownerId);
+    const proseShown = messages.some((x) => x.id === ownerId);
+    const results = !proseShown ? parseToolResults(owner?.tool_results ?? null) : [];
+    return (
+      <div data-testid="claude-embedded-analysis">
+        <CoachMessageView
+          clarify={null}
+          message={{ id: m.id, role: 'assistant', content_type: 'analysis', content: m.text, tool_results: null, status: null, error: null }}
+          action={action}
+          conversationId={threadId ?? ''}
+          mistakeLesson={null}
+          instantText={null}
+          onRetry={() => undefined}
+          retrying={false}
+          onRetryLesson={() => undefined}
+        />
+        {results.length > 0 && <ToolResultChips results={results} />}
+      </div>
     );
   };
   const renderAfter = (m: ClaudeChatMessage) => {

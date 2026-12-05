@@ -51,6 +51,8 @@ import { withToolRecord } from './claude-agent/tool-record';
 import { broadcastToUser } from './chat/hub';
 import type { ClaudeTurnEvent } from '@shared/claude/api';
 import { polishExplanations } from './explanation-rewrite';
+import { coachAnalysisAsText, coachReplyHistoryText } from './coach-history-text';
+import { splitCoachJsonReply } from '@shared/coach/jsonReply';
 
 export interface CoachReplyMessage {
   messageId: string;
@@ -272,12 +274,13 @@ export function buildCoachHistory(stored: CoachMessage[], deckList: string): Coa
         content: [`The user's decks: ${deckList}`, '', `The user submitted this sentence to the Sentence Coach: "${m.content}"`].join('\n'),
       });
     } else if (m.content_type === 'analysis') {
-      history.push({ role: 'assistant', content: `Here is the structured analysis I gave the user (rendered as rich UI):\n${m.content}` });
+      // As prose, never the stored JSON: shown JSON, the model wrote its follow-up as JSON too (coach-history-text.ts).
+      history.push({ role: 'assistant', content: coachAnalysisAsText(m.content) });
     } else {
       // A mistake lesson is a card in the conversation: the model only needs to know it exists.
       // An earlier reply carries the record of what its tools did (tool-record.ts), so a follow-up never denies a card it made.
       const content =
-        m.content_type === MISTAKE_LESSON_CONTENT_TYPE ? mistakeLessonHistoryLine(m.content) : m.role === 'assistant' ? withToolRecord(m.content, m.tool_results) : m.content;
+        m.content_type === MISTAKE_LESSON_CONTENT_TYPE ? mistakeLessonHistoryLine(m.content) : m.role === 'assistant' ? withToolRecord(coachReplyHistoryText(m.content), m.tool_results) : m.content;
       // Two turns of one role in a row (a failed reply in between, a lesson after the analysis) are merged: the API wants alternation.
       const prev = history[history.length - 1];
       if (prev && prev.role === m.role) prev.content = `${prev.content}\n\n${content}`;
@@ -489,6 +492,14 @@ export async function sweepStaleCoachReplies(database: D1Database, userId: strin
 
 export type CoachReplyOutcome = 'done' | 'skipped' | 'retry' | 'failed';
 
+/**
+ * A follow-up reply that ends inside a check card it began as JSON (cut off, shared/coach/jsonReply.ts) is
+ * asked for again rather than stored: the apps could only say part of it is missing.
+ */
+export function assertCoachReplyComplete(answer: string): void {
+  if (splitCoachJsonReply(answer).kind === 'partial') throw new StructuredCallError('Claude’s reply was cut off', true);
+}
+
 /** Busy / dropped / overloaded = worth another delivery; a refusal (4xx) is not. */
 export function isRetryableCoachError(err: unknown): boolean {
   if (err instanceof StructuredCallError) return err.retryable;
@@ -640,6 +651,7 @@ async function writeCoachReply(env: CoachEnv, messageId: string, deps: CoachRepl
       const history = buildCoachHistory(before, await deckListFor(env.DB, userId));
       if (history.length === 0 || history[history.length - 1].role !== 'user') throw new StructuredCallError('Nothing to answer', false);
       const out = await chat(history, { db: env.DB, userId, threadId: row.conversation_id });
+      assertCoachReplyComplete(out.answer);
       cp = { answer: out.answer, actions: out.toolActions, applied: 0, results: readOnlyResults(out.readOnlyToolCalls) };
       await saveCheckpoint(env.DB, messageId, cp);
     }

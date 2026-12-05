@@ -76,6 +76,9 @@ TypeSafe — named on `/privacy`. Full design: [docs/INSTANT_FEEDBACK.md](./INST
   (`{ type: 'disabled' }` is a 400) and counts against `max_tokens`, forced `tool_choice` and `temperature`
   are 400s; wrap the params in `withEffort(params, 'low' | 'medium' | …)` (default effort is medium) and use
   `tool_choice: auto` + an instruction naming the tool.
+- **Never show a chat model JSON you don't want back**: the model copies the shape of its own earlier turns. The Coach's
+  check card reaches a follow-up as prose (`services/coach-history-text.ts`), never its stored JSON — given the JSON it
+  answered a follow-up with a whole new JSON card (docs/CHAT.md "Coach follow-ups never show JSON").
 - **Chat replies** (Ask Claude, Coach follow-ups, the Coach's "💬 Ask Claude" chat `services/claude-chat.ts`,
   Discuss with Claude) go through the Claude agent harness (below); its `model.ts` (was `services/chat-turn.ts`, now a
   re-export) = `MODEL_POLICY.chat`: `SONNET_MODEL` with thinking disabled (`CHAT_TURN_MAX_TOKENS` 12000 is all answer), `cachedTools` /
