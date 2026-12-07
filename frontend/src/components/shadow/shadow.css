@@ -17,8 +17,9 @@
   flex: 0 0 auto;
 }
 
-/* The Watch player is dark: the "You said" row (study tokens) takes the app's dark set here. */
-.watch-player-page .shadow-panel {
+/* The Watch player is dark: the "You said" row (study tokens) takes the app's dark set there. */
+.watch-player-page .shadow-panel .shadow-result,
+.watch-player-page .shadow-panel .you-said-retry {
   --color-text: #f1f5f9;
   --color-text-light: #94a3b8;
   --color-surface: #1c1c20;
@@ -36,6 +37,9 @@
   --mark-tone: #dcc16e;
   --mark-extra: #ac9dea;
   --mark-missing: #9a978f;
+}
+
+.watch-player-page .shadow-panel {
   --sh-panel: var(--w-panel);
   --sh-line: var(--w-line);
   --sh-text: var(--w-text);
