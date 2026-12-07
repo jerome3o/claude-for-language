@@ -1,8 +1,8 @@
 /**
  * `/real-voices/source?src=&at=` — 🎧 Real voices' "Open in source" on the web for audio the web has
- * no player for (podcast episodes; 🎧 My audio uploads): the transcript around that moment, a ▶ per
- * sentence, ▶ Play on (sentence after sentence), and 🗣 Shadow — say each sentence after the real speaker
- * (components/shadow, docs/REAL_VOICES.md "Shadow"). docs/REAL_VOICES.md.
+ * no player for (podcast episodes, 🎧 My audio uploads): the transcript around that moment, a ▶ per
+ * sentence, ▶ Play on (sentence after sentence), ✨ Make flashcards from this recording, and 🗣 Shadow — say each
+ * sentence after the real speaker (components/shadow, docs/REAL_VOICES.md "Shadow"). docs/REAL_VOICES.md.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -14,6 +14,8 @@ import { SHADOW_COPY } from '@shared/shadow';
 import { ShadowPanel } from '../components/shadow/ShadowPanel';
 import { useShadowLoop } from '../components/shadow/useShadowLoop';
 import '../components/realVoices/realVoices.css';
+import { parseRecordingRef } from '@shared/recording-cards';
+import { RecordingCardsButton } from '../components/recordingCards/RecordingCards';
 
 export function RealVoicesSourcePage() {
   const [params] = useSearchParams();
@@ -150,6 +152,12 @@ export function RealVoicesSourcePage() {
           <p className="rv-muted">
             {REAL_VOICE_KIND_LABELS[source.kind]}{source.label ? ` · ${source.label}` : ''} · from {formatClipTime(at)}
           </p>
+        )}
+        {/* ✨ Cards from the whole recording (an upload, a podcast episode — docs/REAL_VOICES.md "Flashcards from a recording"). */}
+        {source && parseRecordingRef(source.src) && (
+          <div style={{ margin: '0.25rem 0 0.75rem' }}>
+            <RecordingCardsButton src={source.src} title={source.title} where="source" onOpen={() => stop()} />
+          </div>
         )}
         {error && <p className="rv-notice" role="alert">{error}</p>}
         {playable && first && !shadow.active && (

@@ -9,8 +9,9 @@
  *   frequency list) with `text LIKE '%query%'` — phrases, and a word inside a longer word (银行 in
  *   银行卡) — after the whole-word matches.
  * Access (my podcast episodes, my Watch videos, my lessons, my own sources) is part of each query.
- * - With a card (`note_id`) made in a lesson (notes.source_call_id): the moments of THAT lesson (every
- *   call of it) are read first, by a query limited to its sources, and marked `preferred`.
+ * - With a card (`note_id`) made in a lesson (notes.source_call_id) or ✨ from a recording (notes.recording_ref):
+ *   the moments of THAT lesson (every call of it) / recording are read first, by a query limited to its
+ *   sources, and marked `preferred`.
  * (No FTS5: the tests' SQLite (sql.js) has no FTS5, and the rarest-character + LIKE path is one
  * indexed query too.)
  */
@@ -57,7 +58,9 @@ export const PER_SOURCE = 6;
 /** `groups` > 0: only sources of those groups (bound from ?4 / ?5 on). */
 function hitSql(like: boolean, groups = 0, includeOwn = false): string {
   const first = like ? 5 : 4;
-  const groupClause = groups > 0 ? ` AND s.group_id IN (${Array.from({ length: groups }, (_, k) => `?${first + k}`).join(', ')})` : '';
+  // A preferred "group" is an event id (a lesson's call) or a whole source ref (✨ the recording a card was made from).
+  const marks = Array.from({ length: groups }, (_, k) => `?${first + k}`).join(', ');
+  const groupClause = groups > 0 ? ` AND (s.group_id IN (${marks}) OR s.ref IN (${marks}))` : '';
   // The learner's OWN voice (his lesson microphone, the "me" of a kept conversation) is left out unless
   // asked for: he wants to hear his tutor and real speakers, never his own halting lines (Dec 2026).
   // The recordings themselves are kept (lesson review, the source page).
@@ -112,7 +115,7 @@ function toMatch(r: HitRow, charStart: number, len: number, exact: boolean, pref
     playable: r.playable,
     media_path: r.media_path,
     group_id: r.group_id,
-    ...(r.group_id && preferred.has(r.group_id) ? { preferred: true } : {}),
+    ...((r.group_id && preferred.has(r.group_id)) || preferred.has(r.ref) ? { preferred: true } : {}),
     // The searcher's own voice (shared/real-voices `isOwnVoice`): his own lesson microphone, or the "me" of
     // his kept conversation — every match, so no app ever plays his halting lines as a model.
     ...(Number(r.own_voice) === 1 || (r.kind === 'conversation' && r.speaker === 'me') ? { own_voice: true } : {}),
@@ -195,22 +198,25 @@ async function phraseHits(
 }
 
 /**
- * The lesson a card was made in, as the call ids of that lesson (calls of the same lesson are one
- * lesson: services/calls/lessons.ts). Empty for a card not made in a lesson or not this user's.
+ * What a card was made from, as the "groups" its search prefers: the call ids of the lesson it was made in
+ * (calls of the same lesson are one lesson: services/calls/lessons.ts), and ✨ the recording it was made
+ * from (`notes.recording_ref`, a source ref — a Watch video, an upload, a podcast episode: docs/REAL_VOICES.md
+ * "Flashcards from a recording"). Empty for a card made from neither, or not this user's.
  */
 export async function lessonGroupsForNote(db: D1Database, userId: string, noteId: string | null | undefined): Promise<string[]> {
   if (!noteId) return [];
   const note = await db
-    .prepare('SELECT n.source_call_id AS call_id FROM notes n JOIN decks d ON d.id = n.deck_id WHERE n.id = ? AND d.user_id = ?')
+    .prepare('SELECT n.source_call_id AS call_id, n.recording_ref FROM notes n JOIN decks d ON d.id = n.deck_id WHERE n.id = ? AND d.user_id = ?')
     .bind(noteId, userId)
-    .first<{ call_id: string | null }>();
-  if (!note?.call_id) return [];
+    .first<{ call_id: string | null; recording_ref: string | null }>();
+  const recording = note?.recording_ref ? [note.recording_ref] : [];
+  if (!note?.call_id) return recording;
   const rows = await db
     .prepare('SELECT id FROM calls WHERE id = ?1 OR (lesson_id IS NOT NULL AND lesson_id = (SELECT lesson_id FROM calls WHERE id = ?1)) LIMIT 20')
     .bind(note.call_id)
     .all<{ id: string }>();
   const ids = (rows.results ?? []).map((r) => r.id);
-  return ids.length ? ids : [note.call_id];
+  return [...(ids.length ? ids : [note.call_id]), ...recording];
 }
 
 /** How many indexed sources this user can hear (the empty state says "nothing indexed yet"). */

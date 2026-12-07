@@ -144,6 +144,14 @@ episodes. An Apple Podcasts link is resolved with Apple's public lookup API; a w
 feed (`<link rel="alternate" type="application/rss+xml">`) is followed once. Parsed feeds are cached
 for everyone in `podcast_feed_cache` for 30 minutes (a failed refetch serves the old copy, `stale`).
 
+### ✨ Flashcards from an episode
+
+The episode player's ⋮ → **✨ Make flashcards from this episode** (Lab; the web's source page
+`/real-voices/source?src=podcast:<id>` has the button too): suggestions from the whole transcript — new words, phrases,
+people and places, each with its line — added to a deck named after the podcast or one of his; the cards remember the
+episode and the line, and Real voices plays that episode's clips first on them (up to two on a listening question).
+docs/REAL_VOICES.md "Flashcards from a recording".
+
 ### Mini lesson from an episode
 
 `POST /api/podcasts/episodes/:id/lesson { from }` (ready episodes) queues

@@ -416,10 +416,11 @@ testAuth.post('/recordings', async (c) => {
 /**
  * 🎧 Real voices (docs/REAL_VOICES.md): a ready podcast episode made of generated silence and the
  * given (made-up) Chinese lines with one token per character, on the user's list, indexed at once —
- * and, with `video: true`, a ready Watch video with the same lines.
+ * and, with `video: true`, a ready Watch video with the same lines; with `upload: true`, a ready 🎧 My audio
+ * file of the user's own (a silent WAV) with them.
  */
 testAuth.post('/real-voices', async (c) => {
-  const b = await c.req.json<{ user_id: string; lines?: string[]; title?: string; podcast?: string; guid?: string; video?: boolean }>();
+  const b = await c.req.json<{ user_id: string; lines?: string[]; title?: string; podcast?: string; guid?: string; video?: boolean; upload?: boolean }>();
   const lines = b.lines?.length ? b.lines : ['我们今天去银行取钱吧。', '你的银行卡在哪里？', '明天下午我们一起去看电影。', '这个问题有点难，我们慢慢说。'];
   const feed = { feed_url: 'https://feeds.example.com/e2e-real-voices.rss', title: b.podcast ?? 'Made-up Mandarin Chat', image_url: null };
   const guid = b.guid ?? `rv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -444,6 +445,22 @@ testAuth.post('/real-voices', async (c) => {
     await watchStore.linkVideoUser(c.env.DB, b.user_id, vid);
     out.video_id = vid;
     out.video = await runRealVoicesIndex(c.env, 'video', vid);
+  }
+  if (b.upload) {
+    // 🎧 A ready "My audio" file of the user's own (a WAV of generated silence — played by seeking), the same lines.
+    const uid = `ua-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const wav = new Uint8Array(44);
+    wav.set(new TextEncoder().encode('RIFF'), 0);
+    wav.set(new TextEncoder().encode('WAVEfmt '), 8);
+    const audioKey = `user-audio/${b.user_id}/${uid}.wav`;
+    await c.env.AUDIO_BUCKET.put(audioKey, wav, { httpMetadata: { contentType: 'audio/wav' } });
+    const segs = lines.map((text, i) => ({ i, start_ms: i * 5000, end_ms: i * 5000 + 4500, text, speaker: '1', lang: 'zh', pinyin: pinyinLine(text), english: null }));
+    await c.env.DB.prepare(
+      `INSERT INTO user_audio (id, user_id, title, label, filename, mime, bytes, audio_key, part_size, status, duration_ms, segments_json, finished_at)
+       VALUES (?, ?, 'Lesson 7: Weekends', 'Made-up Course Book', 'lesson-07.wav', 'audio/wav', 44, ?, 8388608, 'ready', ?, ?, datetime('now'))`,
+    ).bind(uid, b.user_id, audioKey, lines.length * 5000, JSON.stringify(segs)).run();
+    out.upload_id = uid;
+    out.upload = await runRealVoicesIndex(c.env, 'upload', uid);
   }
   return c.json(out);
 });

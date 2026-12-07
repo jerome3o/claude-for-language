@@ -67,6 +67,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/conversation-help\/find-word$/,
   // …and "Make flashcards from this conversation" (one structuredCall, like the chat's).
   /^\/api\/conversation-sessions\/flashcards\/propose$/,
+  // ✨ Cards from a recording: adding the ticked suggestions (notes → TTS, sentence sets, word checks).
+  /^\/api\/recording-cards\/[^/]+\/add$/,
   // ＋ Add tab (docs/ADD_TAB.md): photo → Chinese lines (a Gemini vision call). English → words is /api/ai/*.
   /^\/api\/ocr\/words$/,
   // 🎯 Structures in a video call: is the structure really used in what he said (one small model call)?
@@ -93,6 +95,8 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/my-audio$/,
   /^\/api\/my-audio\/[^/]+\/retry$/,
   /^\/api\/watch\/videos\/[^/]+\/retry$/,
+  // ✨ Make flashcards from a recording (docs/REAL_VOICES.md): one long Claude call on a queue.
+  /^\/api\/recording-cards$/,
   /^\/api\/relationships\/[^/]+\/session-notes$/,
   /^\/api\/relationships\/[^/]+\/session-notes\/[^/]+\/retry$/,
   /^\/api\/calls\/[^/]+\/homework$/,

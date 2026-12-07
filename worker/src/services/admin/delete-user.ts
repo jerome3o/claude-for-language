@@ -205,6 +205,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'conversation_note_links', sql: `DELETE FROM conversation_note_links WHERE user_id = ?1 OR session_id IN (SELECT id FROM conversation_sessions WHERE user_id = ?1)` },
   { label: 'conversation_words', sql: `DELETE FROM conversation_words WHERE user_id = ?1 OR session_id IN (SELECT id FROM conversation_sessions WHERE user_id = ?1)` },
   { label: 'conversation_sessions', sql: `DELETE FROM conversation_sessions WHERE user_id = ?1` },
+  // ✨ Cards from a recording (migration 0168): the suggestions.
+  { label: 'recording_card_jobs', sql: `DELETE FROM recording_card_jobs WHERE user_id = ?1` },
   { label: 'revisit_events', sql: `DELETE FROM revisit_events WHERE user_id = ?1` },
   { label: 'lesson_note_files', sql: `DELETE FROM lesson_note_files WHERE lesson_note_id IN (SELECT id FROM lesson_notes WHERE user_id = ?1)` },
   { label: 'lesson_notes', sql: `DELETE FROM lesson_notes WHERE user_id = ?1` },

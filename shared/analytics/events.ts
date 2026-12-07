@@ -410,6 +410,9 @@ export const ANALYTICS_EVENTS = {
   'my_audio.upload': e('study', '🎧 My audio (docs/REAL_VOICES.md): a file finished uploading and was queued for transcription (mb = size, parts = upload parts).', ['mb', 'parts'], { server: true }),
   'my_audio.open': e('study', '🎧 My audio: opened a file\'s transcript (status).', ['status']),
   'my_audio.delete': e('study', '🎧 My audio: deleted a file.', []),
+  'recording_cards.open': e('study', '✨ Make flashcards from a recording (docs/REAL_VOICES.md): opened the suggestions sheet (kind = video / upload / podcast; where = watch / source / my_audio / podcast; reused = the last suggestions came back at once).', ['kind', 'where', 'reused']),
+  'recording_cards.add': e('study', '✨ Cards from a recording: added the ticked suggestions (cards = added, new_deck = a deck was made for them).', ['kind', 'cards', 'new_deck']),
+  'recording_cards.open_source': e('study', '✨ Cards from a recording: tapped "From <recording> · 12:34 ›" on a card made from one (kind).', ['kind']),
   'real_voices.setting': e('settings', '🎧 Real voices: turned the experimental setting on or off.', ['on']),
 
   // ── lessons ────────────────────────────────────────────────────────────
@@ -581,6 +584,9 @@ export const ANALYTICS_EVENTS = {
   'server.podcast_transcribed': e('server', 'A podcast episode finished transcribing, or failed (docs/PODCASTS.md; stage = where it failed).', ['ok', 'stage', 'minutes', 'segments'], { server: true }),
   'server.podcast_feed_fetched': e('server', "A podcast app fetched a user's private audio-lesson feed.", ['items'], { server: true }),
   'server.user_audio_transcribed': e('server', '🎧 My audio: an uploaded file\'s transcript was finished, or failed (stage = where it failed, minutes, segments).', ['ok', 'stage', 'minutes', 'segments'], { server: true }),
+  'server.recording_cards_started': e('server', '✨ Cards from a recording: a new suggestions job (kind, lines = transcript lines, fresh = asked again).', ['kind', 'lines', 'fresh'], { server: true }),
+  'server.recording_cards_ready': e('server', '✨ Cards from a recording: the suggestions were made, or failed (ok; words / phrases / names suggested; candidates = deterministic new words; ms).', ['kind', 'ok', 'words', 'phrases', 'names', 'candidates', 'ms'], { server: true }),
+  'server.recording_cards_added': e('server', '✨ Cards from a recording: notes made from the ticked suggestions (cards, failed, new_deck).', ['kind', 'cards', 'failed', 'new_deck'], { server: true }),
   'server.real_voices_indexed': e('server', '🎧 Real voices: a source\'s words were indexed (kind = podcast / video / upload / call; segments, terms = index rows; clip = an MP3 frame table was built; ms = time taken).', ['kind', 'segments', 'terms', 'clip', 'ms'], { server: true }),
   'server.watch_transcribed': e('server', '📺 Watch: a video\'s transcript was finished, or failed (docs/WATCH.md; stage = where it failed, chunks = windows read, skipped = windows given up on).', ['ok', 'stage', 'minutes', 'lines', 'chunks', 'skipped'], { server: true }),
   'server.homework_assigned': e('server', 'Homework assignments were written for a student.', ['kind', 'mode', 'count'], { server: true }),

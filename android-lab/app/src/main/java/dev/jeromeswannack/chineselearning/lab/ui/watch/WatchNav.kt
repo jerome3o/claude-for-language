@@ -56,6 +56,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.RecordingCardsSheet
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.rememberRecordingCards
 
 /** `/watch`, `/watch/share?text=` and `/watch/:id` (docs/WATCH.md; the player is immersive). */
 fun NavGraphBuilder.watchGraph(nav: LabNav) {
@@ -110,6 +112,8 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
                 if (vm.controller === controller) vm.controller = null
             }
         }
+        val cards = rememberRecordingCards(app, "video:$id", ui.title, "watch")
+        RecordingCardsSheet(cards) { deckId -> nav.open(Routes.deck(deckId)) }
         WatchPlayerScreen(
             ui,
             WatchPlayerActions(
@@ -139,6 +143,10 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
                 onVideoMode = vm::toggleVideoMode,
                 onShadow = { shadow.start(maxOf(0, ui.active)) },
                 onOpenMyAudio = { nav.open("/my-audio") },
+                onMakeCards = {
+                    if (ui.playing) vm.toggle()
+                    cards.show()
+                },
             ),
             video = { m ->
                 YouTubePlayerView(

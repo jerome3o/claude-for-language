@@ -79,6 +79,7 @@ import { StudyMenuItem } from '../components/study/StudyMoreMenu';
 import { OfflineAudioNote } from '../components/study/OfflineAudioNote';
 import { ListenContext, type ListenContextStats } from '../components/study/ListenContext';
 import { RealVoicesSection } from '../components/realVoices/RealVoices';
+import { RecordingSourceLine } from '../components/recordingCards/RecordingCards';
 import { listenContextProps } from '@shared/study/listenContext';
 import { TutorNoteLine } from '../components/study/TutorNoteLine';
 import { YouSaid, YouSaidFailed, YouSaidOffline, YouSaidPending, YouSaidRow } from '../components/study/YouSaid';
@@ -3791,6 +3792,8 @@ export function StudyCard({
                       homework pass alike; under the example sentences and collapsed until tapped (Dec 2026), the lines
                       the listening question just played first inside it (docs/REAL_VOICES.md). */}
                   <RealVoicesSection query={card.note.hanzi} where="card" collapsed="auto" noteId={card.note.id} firstIds={realFirst ? listenRealShown : undefined} byTier />
+                  {/* ✨ A card made from a recording: where it came from — tap → that moment (docs/REAL_VOICES.md "Flashcards from a recording"). */}
+                  <RecordingSourceLine note={card.note} />
                 </div>
               </div>
             </>

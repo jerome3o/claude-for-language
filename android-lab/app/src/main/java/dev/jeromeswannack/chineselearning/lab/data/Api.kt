@@ -101,6 +101,10 @@ data class NoteDto(
     val image_key: String? = null,
     val image_source: String? = null,
     val image_status: String? = null,
+    /** ✨ The recording the note was made from (server migration 0168; core RecordingCards), or null. */
+    val recording_ref: String? = null,
+    val recording_at_ms: Long? = null,
+    val recording_title: String? = null,
     val cards: List<CardDto> = emptyList(),
 )
 

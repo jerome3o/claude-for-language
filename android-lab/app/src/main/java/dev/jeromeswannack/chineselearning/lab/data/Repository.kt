@@ -229,6 +229,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         sentenceClueTranslation = n.sentence_clue_translation, sentenceClueAudioUrl = n.sentence_clue_audio_url,
         alternatives = n.alternatives, createdAt = n.created_at, longTerm = n.long_term, checkIssues = n.check_issues,
         wordTags = n.word_tags, imageKey = n.image_key, imageSource = n.image_source, imageStatus = n.image_status,
+        recordingRef = n.recording_ref, recordingAtMs = n.recording_at_ms, recordingTitle = n.recording_title,
     )
 
     /** `fullSync`: replace decks + notes wholesale; keep cards we have (their state comes from events). */

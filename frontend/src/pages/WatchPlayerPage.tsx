@@ -57,6 +57,7 @@ import { isAudioCached } from '../services/audioCache';
 import { createAudioPlayer } from '../utils/audioPlayback';
 import '../components/chat/chat-learning.css';
 import './WatchPage.css';
+import { RecordingCardsButton } from '../components/recordingCards/RecordingCards';
 
 const TICK_MS = 100;
 /** After a seek, YouTube may still report the old time for a moment: no pause check meanwhile. */
@@ -766,6 +767,10 @@ export function WatchPlayerPage() {
                   EN
                 </button>
               </>
+            )}
+            {/* ✨ Cards from the whole video (docs/REAL_VOICES.md "Flashcards from a recording"): once its transcript is ready. */}
+            {video?.status === 'ready' && lines.length > 0 && (
+              <RecordingCardsButton src={`video:${id}`} title={title} where="watch" className="watch-chip" label="✨ Make flashcards" onOpen={() => playerRef.current?.pause()} />
             )}
           </div>
 

@@ -41,7 +41,7 @@ export function registerRealVoicesTools(ctx: ToolContext): void {
 
   server.tool(
     'real_voices_search',
-    '🎧 Real voices (experimental): where a Chinese word or phrase is said in the signed-in user\'s OWN real audio — the podcast episodes on their list and the YouTube videos they added to Watch (and later their uploads) — the way the apps\' "🎧 Heard in your audio" section finds it. Returns the matches (varied across sources and speakers) with the source, the time, the sentence with its English, whether the word\'s time is exact (token times) or interpolated, plus `ms` (the server\'s lookup time). Use it to check the index works, or to point the learner at real examples.',
+    '🎧 Real voices (experimental): where a Chinese word or phrase is said in the signed-in user\'s OWN real audio — the podcast episodes on their list, the YouTube videos they added to Watch, their own 🎧 My audio uploads, their recorded lessons and kept conversations — the way the apps\' "🎧 Heard in your audio" section finds it. Returns the matches (varied across sources and speakers) with the source, the time, the sentence with its English, whether the word\'s time is exact (token times) or interpolated, plus `ms` (the server\'s lookup time). Use it to check the index works, or to point the learner at real examples.',
     {
       q: z.string().min(1).max(60).describe('A Chinese word or phrase (银行, 一起去看).'),
       limit: z.number().int().min(1).max(40).optional().describe('How many matches (default 12).'),

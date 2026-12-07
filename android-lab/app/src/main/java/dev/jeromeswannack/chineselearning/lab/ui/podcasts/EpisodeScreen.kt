@@ -91,6 +91,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.ScreenTitle
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.RecordingCardsTags
 
 /*
  * The episode player (docs/PODCASTS.md, Lab app only for now): the transcript as segments of ≈ 3–15 s
@@ -162,6 +163,8 @@ class EpisodeActions(
     val onReload: () -> Unit = {},
     val onMakeLesson: () -> Unit = {},
     val onOpenLessons: () -> Unit = {},
+    /** ✨ Make flashcards from the whole episode (docs/REAL_VOICES.md "Flashcards from a recording"). */
+    val onMakeCards: () -> Unit = {},
 )
 
 object EpisodeTags {
@@ -233,6 +236,7 @@ fun EpisodeScreen(
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
                         if (ep.status == "ready") {
                             val from = ui.segments.getOrNull(Podcasts.lessonFrom(ui.current, ui.segments.size))?.start_ms
+                            DropdownMenuItem(text = { Text("✨ Make flashcards from this episode") }, enabled = ui.online, onClick = { menu = false; actions.onMakeCards() }, modifier = Modifier.testTag(RecordingCardsTags.OPEN))
                             DropdownMenuItem(text = { Text("🎓 Make a mini lesson ${Podcasts.lessonFromLabel(from)}") }, enabled = ui.online && !ui.lessonBusy, onClick = { menu = false; actions.onMakeLesson() })
                         }
                         if (ui.audio is EpisodeAudio.Saved) {
