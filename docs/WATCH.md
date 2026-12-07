@@ -9,6 +9,10 @@ being said as word chips (→ the language explorer: look up, + Add as card, ⚡
 Web: `/watch` (list), `/watch/:id` (player, immersive), More → Practice "📺 Watch" (tutors: More → Tools).
 Lab app: the same paths (`ui/watch/`), with YouTube's player in a WebView.
 
+**🗣 Shadow** (below) turns the player into a line-by-line speaking drill: each line plays, pauses at its end, the
+microphone opens and his take is checked. A video whose owner turned embedding off becomes the **reader** (below):
+the transcript with the app's voice, Shadow on top, and ▶ Watch on YouTube for the video itself.
+
 ## YouTube's rules (read before changing the player)
 
 - **Playback is the official YouTube IFrame Player API, embedded** (`youtube-nocookie.com`). We never
@@ -171,12 +175,69 @@ it may help, **Try again** (a fresh player); the transcript, the card and ⏮ / 
 |---|---|---|
 | no `onReady` within 10 s (`WATCH_PLAYER_READY_TIMEOUT_MS`) | "The video didn't load" | ✓ |
 | the IFrame API script didn't load | "YouTube's player couldn't load" | ✓ |
-| 101 / 150 | "This video's owner doesn't allow it to play inside other apps" | — |
+| 101 / 150 | "This video can't play inside the app" → **the reader** (below) | — |
 | 100 | "This video isn't available" (removed / private) | — |
 | 2 | "YouTube didn't recognise this video" | — |
 | 5 | "The video couldn't play here" | ✓ |
 | 152 / 153 | "YouTube refused the embedded player" | ✓ |
 | anything else | "The video couldn't play" (with the code) | ✓ |
+
+### When the video can't play here — the reader (embedding off, Dec 2026)
+
+Jerome watches a channel of natural, not-too-fast conversations whose owner turned embedding off: the player says
+101 / 150 and never reports the video's length, so before Dec 2026 such a video was never even added. Now
+(`WatchPlayerProblem.reader`, shared/watch/player.ts; Lab `Watch.PlayerProblem.reader`, parity-tested):
+- **Added without its length**: the app POSTs `/api/watch/videos { video_id, embeddable: false }` (no `duration_ms`);
+  the server still asks oEmbed for the title / channel but accepts its 401 / 403 here (embedding off — a private
+  video then fails in the job with Gemini's reason). `watch.add { embeddable: false }`.
+- **The transcript is still made**: Gemini reads the PUBLIC YouTube URL itself (Google fetches it — we never
+  download or proxy it). With no length the job reads the **whole video in one call** (`whole: true`, up to
+  `WATCH_WHOLE_MAX_MS` = 60 min) and the end of its last line sets `duration_ms` (`watchLengthFromLines`).
+  E2E: `fakeWatchTranscriber` gives a 2-minute stand-in for a whole read of unknown length.
+  Whether Gemini reads an embedding-off video can only be seen on the real API; if it can't, the video shows
+  failed with Gemini's own reason.
+- **The reader** in the player's place: the problem box says why ("Its owner doesn't let it play inside other apps…
+  each line is read by the app's voice, not the original speakers"), **▶ Watch on YouTube ↗** (a tap, the usual
+  rule), **🎧 My audio**, and the tip: *download the channel's MP3s and add them to 🎧 My audio — Shadow works there
+  with the original speakers* (`WATCH_READER_REAL_VOICES`). The box shrinks to its message (no 16:9 frame).
+- ⏮ 🔁 ⏭ / a row read the line with the **app voice** — practice TTS (`POST /api/practice/tts` → `callProviderTTS`,
+  cached on the device: web `getTTSWithCache`, Lab `QuestSpeech`); ▶ reads on line after line; the line card is
+  labelled **"🔊 App voice — not the original speaker"** (`WATCH_READER_VOICE`). Speed (web) slows the clip.
+  Word chips, listen first, the transcript and 🗣 Shadow work as with a video.
+- Analytics: `watch.reader_mode { code }`, `watch.reader_play { action, cached }`, Shadow's surface `watch_reader`.
+
+## 🗣 Shadow — say each line after the speaker (Dec 2026)
+
+Jerome: watch a conversation "like it's a graded reader and literally have all the UX to practise saying each line
+after they say it". **🗣 Shadow** (a chip in the toggles) replaces the line card and the bar with the Shadow panel
+(below the video, never over it; the transcript stays):
+
+1. the line plays (YouTube from `lineSeekMs`; the reader: the app voice) and **pauses at its pause point**
+   (`linePauseMs`) — "Pause after each line" stands aside meanwhile;
+2. the **microphone opens by itself** 350 ms later ("🎙 Mic opens by itself", on by default; on iPhone / iPad the
+   web defaults to a tap — `shadowHandsFreeDefault`) or waits for a tap on the big **🎤 Say it**. The player is
+   paused first, so nothing plays into the take; the recorder's `holdMic` / `PlaybackBus` stops every other clip;
+3. the take stops by itself (`shadowShouldStop`: 60 % of the line heard and 1.2 s quiet, any words and 2.5 s quiet,
+   nothing for 7 s, or 2 × the line + 3 s) — or on ⏹;
+4. it is checked by the Coach's "Practise saying it" rule (`practiseSentence`: `checkSpokenAnswer`, homophones by
+   sound) and shown in the compact **"You said" row** with the differing characters marked, plus a **score**
+   (`shadowScore`: the share of the line's characters said right — the row's answer diff; "✓ 100% — well said",
+   "≈ 82% of the line right");
+5. **🔁 Hear it again** (the line again, then the mic) · **🎤 Try again** · **➡ Next line**; "➡ Go on after a good take"
+   (off by default) moves on by itself after an accepted take or ≥ 85 %.
+
+**🎧 Listen first** in the panel covers the Chinese until he has had a go; then a tap opens the pinyin, then the
+English. Speed (1× / 0.75× / 0.5×) is on the panel. Per-line results (latest, best, tries) are kept while the screen
+is open; the running summary reads "3 lines · average 84% · 2 well said" and closes the loop at the last line.
+Nothing is stored. Speaking needs a connection (live Soniox or the upload, `useVoiceDictation` / Lab
+`rememberVoiceDictation`); offline / no microphone / unsupported → the panel says why (`practiseBlockNote`) and
+🔁 / ➡ still work. The same panel runs on 🎧 My audio (docs/REAL_VOICES.md "Shadow").
+
+Rules: `shared/shadow` (Lab `core/shadow/Shadow.kt`, parity-tested, `android-lab/parity/fixtures/shadow.ts`).
+Web: `components/shadow/useShadowLoop.ts` + `ShadowPanel.tsx`; Lab: `ui/shadow/ShadowLoop.kt` + `ShadowPanel.kt`.
+Analytics: `shadow.start { surface, hands_free, listen_first, auto_advance }`, `shadow.take { surface, result, score
+(tens), try, hands_free }`, `shadow.done { surface, tried, average, good, takes, reached_end }`, `shadow.pref`.
+E2E: `e2e/tests/shadow.spec.ts` (the stand-in player, the fake microphone, the take's transcription mocked).
 
 Analytics: `watch.player_error { code, stage: error | ready_timeout | script }` and, when it works,
 `watch.player_ready { ms, frame_w, frame_h }` (+ Lab: `vh` = the page's innerHeight, `lp` = the WebView's
@@ -246,7 +307,8 @@ question). docs/REAL_VOICES.md "Flashcards from a recording".
 ## API (`worker/src/routes/watch.ts`)
 
 - `GET /api/watch` → `{ videos: WatchVideoSummary[], available }` (my videos, most recently opened first)
-- `POST /api/watch/videos` `{ url | video_id, duration_ms, title?, source?: paste | share | show }` → 202
+- `POST /api/watch/videos` `{ url | video_id, duration_ms, title?, source?: paste | share | show, embeddable? }` → 202
+  (`embeddable: false` = the player said 101 / 150: no `duration_ms` needed, oEmbed's 401 accepted)
   `{ video: WatchVideoDetail, existing }` (200 when ready; 400 bad link / no length / too long / not
   embeddable; 503 no Gemini key)
 - `GET /api/watch/videos/:id` → `{ video }` (lines so far, `gaps`; opening a video puts it on my list)
@@ -263,7 +325,7 @@ deletion removes his rows and detaches `requested_by`; transcripts are shared an
 
 ## Analytics
 
-`watch.add` (server), `watch.open`, `watch.line { action: prev | replay | next | tap }`, `watch.speed`,
+`watch.add { …, embeddable }` (server), `watch.reader_mode`, `watch.reader_play`, `shadow.*` (above), `watch.open`, `watch.line { action: prev | replay | next | tap }`, `watch.speed`,
 `watch.pause_mode`, `watch.listen_first`, `watch.reveal { step, where: card | row }`, `watch.scroll { paused,
 listen_first }`, `watch.player_ready`, `watch.player_size` (Lab), `watch.player_error { code, stage }`, `watch.video_mode` (Lab),
 `watch.retry` (server), `server.watch_transcribed`;

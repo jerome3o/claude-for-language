@@ -1,7 +1,8 @@
 /**
  * `/real-voices/source?src=&at=` — 🎧 Real voices' "Open in source" on the web for audio the web has
  * no player for (podcast episodes, 🎧 My audio uploads): the transcript around that moment, a ▶ per
- * sentence, ▶ Play on (sentence after sentence), and ✨ Make flashcards from this recording. docs/REAL_VOICES.md.
+ * sentence, ▶ Play on (sentence after sentence), ✨ Make flashcards from this recording, and 🗣 Shadow — say each
+ * sentence after the real speaker (components/shadow, docs/REAL_VOICES.md "Shadow"). docs/REAL_VOICES.md.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -9,6 +10,9 @@ import { formatClipTime, isAudioPlayable, REAL_VOICE_KIND_LABELS, sentenceClipWi
 import { getSegments, OfflineError, playRealClip, stopRealClip, type SourceInfo } from '../services/realVoices';
 import { onStopAllPlayback, stopAllPlayback } from '../utils/audioPlayback';
 import { track } from '../services/analytics';
+import { SHADOW_COPY } from '@shared/shadow';
+import { ShadowPanel } from '../components/shadow/ShadowPanel';
+import { useShadowLoop } from '../components/shadow/useShadowLoop';
 import '../components/realVoices/realVoices.css';
 import { parseRecordingRef } from '@shared/recording-cards';
 import { RecordingCardsButton } from '../components/recordingCards/RecordingCards';
@@ -81,6 +85,63 @@ export function RealVoicesSourcePage() {
     setPlaying(null);
   };
 
+  // ---- 🗣 Shadow over the sentences on the page (more are fetched as it nears the last one).
+  const loadingMore = useRef(false);
+  const moreDone = useRef(false);
+  const loadMore = useCallback(async () => {
+    const last = segsRef.current[segsRef.current.length - 1];
+    if (!last || loadingMore.current || moreDone.current) return;
+    loadingMore.current = true;
+    try {
+      const r = await getSegments(src, { from_i: last.i + 1, to_i: last.i + 40 });
+      const fresh = r.segments.filter((x) => x.i > last.i);
+      if (!fresh.length) moreDone.current = true;
+      else setSegments((old) => [...old, ...fresh.filter((x) => !old.some((o) => o.i === x.i))]);
+    } catch {
+      // Offline / gone: the loop ends at the last sentence on the page.
+    } finally {
+      loadingMore.current = false;
+    }
+  }, [src]);
+  const shadow = useShadowLoop({
+    surface: 'my_audio',
+    count: segments.length,
+    line: (k) => {
+      const seg = segsRef.current[k];
+      return seg ? { zh: seg.text, durationMs: Math.max(0, seg.end_ms - seg.start_ms) } : null;
+    },
+    playLine: (k, done) => {
+      const seg = segsRef.current[k];
+      if (!seg) return done();
+      playOnRef.current = false;
+      setPlayOn(false);
+      setPlaying(seg.i);
+      playRealClip(src, sentenceClipWindow(seg), {
+        onEnded: () => {
+          setPlaying((p) => (p === seg.i ? null : p));
+          done();
+        },
+      }, source)
+        .then(() => track('real_voices.play', { what: 'sentence', kind: source?.kind ?? 'upload', where: 'source', cached: false }))
+        .catch((err) => {
+          setPlaying(null);
+          setError(err instanceof OfflineError ? 'Playing needs a connection.' : err instanceof Error ? err.message : 'It didn’t play');
+          done();
+        });
+    },
+    stopAudio: () => {
+      stopRealClip();
+      setPlaying(null);
+    },
+    onLineChange: (k) => {
+      if (k >= segsRef.current.length - 3) void loadMore();
+      const seg = segsRef.current[k];
+      if (seg) document.querySelector(`[data-seg="${seg.i}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    },
+  });
+  const shadowSeg = shadow.active ? segments[shadow.index] ?? null : null;
+  const playable = !!source && isAudioPlayable(source.playable);
+
   const first = segments.find((s) => s.i === atIndex);
   return (
     <div className="page">
@@ -99,26 +160,59 @@ export function RealVoicesSourcePage() {
           </div>
         )}
         {error && <p className="rv-notice" role="alert">{error}</p>}
-        {source && isAudioPlayable(source.playable) && first && (
+        {playable && first && !shadow.active && (
           <div className="rv-actions" style={{ marginBottom: '0.5rem' }}>
             {playOn ? (
               <button type="button" className="rv-btn playing" onClick={stop} data-testid="real-voices-source-stop">■ Stop</button>
             ) : (
               <button type="button" className="rv-btn rv-btn--word" onClick={() => void play(first, true)} data-testid="real-voices-source-play-on">▶ Play on from here</button>
             )}
+            <button
+              type="button"
+              className="rv-btn rv-btn--word shadow-start"
+              onClick={() => {
+                stop();
+                shadow.start(Math.max(0, segments.findIndex((x) => x.i === atIndex)));
+              }}
+              title={SHADOW_COPY.hint}
+              data-testid="real-voices-source-shadow"
+            >
+              {SHADOW_COPY.chip}
+            </button>
+          </div>
+        )}
+        {shadow.active && (
+          <div className="rv-shadow-dock">
+            <ShadowPanel
+              loop={shadow}
+              count={segments.length}
+              line={shadowSeg ? { zh: shadowSeg.text, pinyin: shadowSeg.pinyin, english: shadowSeg.english, time: formatClipTime(shadowSeg.start_ms), speaker: shadowSeg.speaker ?? null } : null}
+              testId="rv-shadow"
+            />
           </div>
         )}
         {source?.playable === 'none' && <p className="rv-muted">This file's format can't be played in pieces here yet.</p>}
         <ul className="rv-rows" style={{ gap: 0 }}>
           {segments.map((s) => (
-            <li key={s.i} className={`rv-seg${s.i === atIndex ? ' rv-seg--at' : ''}`} data-at={s.i === atIndex ? 'true' : undefined} data-testid="real-voices-source-seg">
+            <li
+              key={s.i}
+              className={`rv-seg${s.i === atIndex ? ' rv-seg--at' : ''}${shadowSeg?.i === s.i ? ' rv-seg--shadow' : ''}`}
+              data-at={s.i === atIndex ? 'true' : undefined}
+              data-seg={s.i}
+              data-testid="real-voices-source-seg"
+            >
               <span className="rv-seg-time">{formatClipTime(s.start_ms)}</span>
               <div className="rv-seg-text">
                 <p className="rv-zh" lang="zh-CN">{s.text}</p>
                 {s.english && <p className="rv-en">{s.english}</p>}
               </div>
               {source && isAudioPlayable(source.playable) && (
-                <button type="button" className={`rv-btn${playing === s.i ? ' playing' : ''}`} onClick={() => (playing === s.i ? stop() : void play(s, false))} aria-label="Play this sentence">
+                <button
+                  type="button"
+                  className={`rv-btn${playing === s.i ? ' playing' : ''}`}
+                  onClick={() => (shadow.active ? shadow.goTo(segments.findIndex((x) => x.i === s.i)) : playing === s.i ? stop() : void play(s, false))}
+                  aria-label={shadow.active ? 'Shadow this sentence' : 'Play this sentence'}
+                >
                   {playing === s.i ? '■' : '▶'}
                 </button>
               )}

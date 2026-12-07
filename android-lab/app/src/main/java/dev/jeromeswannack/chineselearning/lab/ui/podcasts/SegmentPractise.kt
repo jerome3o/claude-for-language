@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.CoachPractise
-import dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts
+import dev.jeromeswannack.chineselearning.lab.core.shadow.Shadow
 import dev.jeromeswannack.chineselearning.lab.data.api.PodcastSegmentDto
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.kit.rememberVoiceDictation
@@ -199,9 +199,12 @@ fun SegmentPractiseResult(i: Int, hanzi: String, ui: SegmentPractiseUi, onRetryU
         }
         if (r != null && !listening && !finishing) {
             Box(Modifier.testTag(EpisodeTags.practiseResult(i))) { SpokenResultRow(r.said, hanzi, r.verdict) }
-            Podcasts.practiseScore(hanzi, r.said, r.result.accepted)?.let { pct ->
-                Text(Podcasts.practiseScoreLine(pct), color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(EpisodeTags.practiseScore(i)))
-            }
+            // The same score line as 🗣 Shadow (Watch / My audio): every take, "✓ 100% — well said" or "≈ 82% of the line right".
+            Text(
+                Shadow.scoreLine(Shadow.score(hanzi, r.said, r.result.accepted), r.result.accepted),
+                color = if (r.result.accepted) Palette.Good else Lab.colors.muted, fontSize = 14.sp,
+                modifier = Modifier.testTag(EpisodeTags.practiseScore(i)),
+            )
         }
         if (failed && ui.failure != "empty") YouSaidFailed("Or record it again", onRetryUpload)
         if (failed && ui.failure == "empty") Text(CoachPractise.EMPTY, color = Lab.colors.muted, fontSize = 14.sp)

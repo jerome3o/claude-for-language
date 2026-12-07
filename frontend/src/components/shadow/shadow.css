@@ -1,0 +1,276 @@
+/* 🗣 Shadow panel — light app colours by default; the Watch player's dark theme overrides the --sh-* tokens. */
+.shadow-panel {
+  --sh-panel: var(--color-surface, #fff);
+  --sh-line: var(--color-border, #e5e7eb);
+  --sh-text: var(--color-text, #111827);
+  --sh-dim: var(--color-text-light, #6b7280);
+  --sh-accent: var(--color-primary, #dc2626);
+  --sh-good: #16a34a;
+  background: var(--sh-panel);
+  border: 1px solid var(--sh-line);
+  border-radius: var(--radius-lg, 14px);
+  padding: 0.55rem 0.75rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  color: var(--sh-text);
+  flex: 0 0 auto;
+}
+
+/* The Watch player is dark: the "You said" row (study tokens) takes the app's dark set there. */
+.watch-player-page .shadow-panel .shadow-result,
+.watch-player-page .shadow-panel .you-said-retry {
+  --color-text: #f1f5f9;
+  --color-text-light: #94a3b8;
+  --color-surface: #1c1c20;
+  --color-background: #111113;
+  --color-border: #243049;
+  --result-right: #22c55e;
+  --result-right-ink: #4ade80;
+  --result-close: #facc15;
+  --result-close-ink: #fde047;
+  --result-wrong: #ef4444;
+  --result-wrong-ink: #f87171;
+  --result-pending: #60a5fa;
+  --result-pending-ink: #93c5fd;
+  --mark-wrong: #e98594;
+  --mark-tone: #dcc16e;
+  --mark-extra: #ac9dea;
+  --mark-missing: #9a978f;
+}
+
+.watch-player-page .shadow-panel {
+  --sh-panel: var(--w-panel);
+  --sh-line: var(--w-line);
+  --sh-text: var(--w-text);
+  --sh-dim: var(--w-dim);
+  --sh-accent: var(--w-accent);
+  --sh-good: #4ade80;
+}
+
+.shadow-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.shadow-title {
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.shadow-count {
+  color: var(--sh-dim);
+  font-size: 0.85rem;
+  flex: 1;
+}
+
+.shadow-done {
+  min-height: 36px;
+}
+
+.shadow-voice-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--sh-dim);
+}
+
+.shadow-line {
+  border-radius: 10px;
+  padding: 0.35rem 0.1rem;
+  min-height: 3.2rem;
+}
+
+.shadow-line.tappable {
+  cursor: pointer;
+}
+
+.shadow-line.covered {
+  background: color-mix(in srgb, var(--sh-dim) 12%, transparent);
+  padding: 0.6rem;
+}
+
+.shadow-line-meta {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--sh-dim);
+}
+
+.shadow-line-speaker {
+  font-weight: 600;
+}
+
+.shadow-line-zh {
+  font-size: 1.35rem;
+  line-height: 1.5;
+}
+
+.shadow-line-py {
+  font-size: 0.95rem;
+  color: var(--sh-dim);
+}
+
+.shadow-line-en {
+  font-size: 0.95rem;
+}
+
+.shadow-line-tap,
+.shadow-line-listen {
+  font-size: 0.85rem;
+  color: var(--sh-dim);
+}
+
+.shadow-line-listen {
+  font-size: 1rem;
+}
+
+.shadow-mic-row {
+  display: flex;
+  justify-content: center;
+}
+
+.shadow-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 52px;
+  min-width: 11rem;
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  border: 2px solid var(--sh-accent);
+  background: color-mix(in srgb, var(--sh-accent) 14%, transparent);
+  color: var(--sh-text);
+  font-size: 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shadow-mic > span[aria-hidden] {
+  font-size: 1.4rem;
+}
+
+.shadow-mic.is-listening {
+  background: var(--sh-accent);
+  color: #fff;
+  animation: shadow-pulse 1.3s ease-in-out infinite;
+}
+
+.shadow-mic:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@keyframes shadow-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shadow-mic.is-listening { animation: none; }
+}
+
+.shadow-status {
+  min-height: 1.4rem;
+  text-align: center;
+}
+
+.shadow-status.empty {
+  display: none;
+}
+
+.shadow-prompt {
+  color: var(--sh-dim);
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+.shadow-live {
+  font-size: 1.15rem;
+}
+
+.shadow-live-partial {
+  color: var(--sh-dim);
+}
+
+.shadow-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.shadow-score {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--sh-dim);
+}
+
+.shadow-score.good {
+  color: var(--sh-good);
+  font-weight: 600;
+}
+
+.shadow-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.shadow-action {
+  flex: 1;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.shadow-speed {
+  min-height: 44px;
+  min-width: 3.4rem;
+}
+
+.shadow-end {
+  margin: 0;
+  font-weight: 600;
+  color: var(--sh-good);
+}
+
+.shadow-prefs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 0.35rem;
+  scrollbar-width: none;
+}
+
+.shadow-prefs::-webkit-scrollbar {
+  display: none;
+}
+
+.shadow-chip {
+  min-height: 36px;
+  padding: 0 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--sh-line);
+  background: transparent;
+  color: var(--sh-dim);
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.shadow-chip.on {
+  background: color-mix(in srgb, var(--sh-accent) 16%, transparent);
+  border-color: var(--sh-accent);
+  color: var(--sh-text);
+}
+
+.shadow-summary {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--sh-dim);
+}
+
+/* The page's own "🗣 Shadow" start button. */
+.shadow-start {
+  min-height: 44px;
+}

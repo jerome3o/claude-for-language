@@ -38,6 +38,10 @@ import dev.jeromeswannack.chineselearning.lab.ui.explorer.rememberExplorerTap
 import dev.jeromeswannack.chineselearning.lab.ui.homework.openExternal
 import dev.jeromeswannack.chineselearning.lab.ui.nav.LabNav
 import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
+import dev.jeromeswannack.chineselearning.lab.ui.quests.QuestSpeech
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowLine
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowSource
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.rememberShadowLoop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -85,6 +89,18 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
         val explore = rememberExplorerTap("watch")
         val controller = remember { YouTubeController() }
         vm.controller = controller
+        // 🗣 Shadow: play the line (YouTube, or the app voice in the reader) → its end pauses → the microphone.
+        val shadow = rememberShadowLoop(
+            ShadowSource(
+                surface = if (ui.reader) "watch_reader" else "watch",
+                count = ui.lines.size,
+                line = { i -> ui.lines.getOrNull(i)?.let { ShadowLine(it.zh, maxOf(0L, it.end_ms - it.start_ms)) } },
+                playLine = vm::shadowPlay,
+                stopAudio = vm::shadowStop,
+                onLineChange = vm::shadowLine,
+            ),
+        )
+        vm.shadowing = shadow.ui.active
         // Leaving (back, another screen, the app in the background): pause and save the position.
         val owner = LocalLifecycleOwner.current
         DisposableEffect(owner) {
@@ -125,6 +141,8 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
                 onFollow = vm::follow,
                 onRetryPlayer = vm::retryPlayer,
                 onVideoMode = vm::toggleVideoMode,
+                onShadow = { shadow.start(maxOf(0, ui.active)) },
+                onOpenMyAudio = { nav.open("/my-audio") },
                 onMakeCards = {
                     if (ui.playing) vm.toggle()
                     cards.show()
@@ -141,6 +159,8 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
                     videoLayer = ui.videoLayer,
                 )
             },
+            shadow = shadow.ui,
+            shadowActions = shadow.actions,
         )
     }
 }
@@ -296,6 +316,15 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
 
     private enum class AddState { UNKNOWN, NEEDED, ADDING, DONE }
 
+    /** 🗣 Shadow is on (the route sets it): "Pause after each line" stands aside, the loop pauses at each line's end. */
+    @Volatile var shadowing = false
+    /** The line the loop is playing on YouTube: its pause point and what to call there. */
+    private var shadowEnd: Pair<Long, () -> Unit>? = null
+    /** The reader (embedding off): each line read by the app voice (practice TTS, kept on the phone). */
+    private val speech by lazy { QuestSpeech(app) }
+    private var readOnFrom: Int? = null
+    private var speechGen = 0
+
     /** Counts YouTube's player up to onReady: no ready within 10 s → "The video didn't load". */
     private var watchdog: Job? = null
 
@@ -377,13 +406,17 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
     private fun maybeAdd() {
         if (addState != AddState.NEEDED) return
         val u = local.value
-        if (u.durationMs < 1000 || !app.online.value) return
+        // Embedding off: the player never says the length — added without it (the job reads the whole video).
+        val reader = u.reader && u.durationMs < 1000
+        if ((u.durationMs < 1000 && !reader) || !app.online.value) return
         val waitedForTitle = readyAt > 0 && SystemClock.elapsedRealtime() - readyAt > 4000
-        if (u.playerTitle.isBlank() && !waitedForTitle) return
+        if (u.playerTitle.isBlank() && !waitedForTitle && !reader) return
         addState = AddState.ADDING
         viewModelScope.launch {
             try {
-                val res = app.repo.api.addWatchVideo(WatchAddBody(id, u.durationMs, u.playerTitle.ifBlank { null }, source ?: "paste"))
+                val body = if (reader) WatchAddBody(id, null, u.playerTitle.ifBlank { null }, source ?: "paste", embeddable = false)
+                else WatchAddBody(id, u.durationMs, u.playerTitle.ifBlank { null }, source ?: "paste")
+                val res = app.repo.api.addWatchVideo(body)
                 addState = AddState.DONE
                 store.remember(res.video)
                 setVideo(res.video, fromCache = false)
@@ -432,6 +465,10 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         controller?.pause()
         local.update { it.copy(playerProblem = problem, ready = false, playing = false) }
         app.analytics.track("watch.player_error", mapOf("code" to problem.code, "stage" to problem.stage))
+        if (problem.reader) {
+            app.analytics.track("watch.reader_mode", mapOf("code" to problem.code))
+            if (addState == AddState.NEEDED) maybeAdd()
+        }
     }
 
     /** No onReady within Watch.PLAYER_READY_TIMEOUT_MS of the player being on screen (online, start known). */
@@ -487,8 +524,15 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
             val prev = lastTickMs
             // Drop the focus once playback has left it…
             if (focus != null && !Watch.focusStillHolds(spans, now, focus, playing)) focus = null
+            // 🗣 Shadow: the line's pause point → pause → the loop opens the microphone (nothing plays into the take).
+            val end = shadowEnd
+            if (end != null && now >= end.first) {
+                shadowEnd = null
+                controller?.pause()
+                end.second()
+            }
             // …and "Pause after each line": playing through a line's pause point pauses and holds it.
-            if (u.pauseEachLine && playing && prev != null) {
+            if (u.pauseEachLine && !shadowing && playing && prev != null) {
                 val crossed = Watch.lineEndCrossed(spans, prev, now, focus)
                 if (crossed != null) {
                     controller?.pause()
@@ -540,6 +584,15 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
     private fun jump(i: Int, action: String) {
         val u = local.value
         if (i < 0 || i >= u.lines.size) return
+        if (u.reader) {
+            readOnFrom = null
+            // No player clock in the reader: "now" is the line's own start, so the card shows it.
+            local.update { it.copy(focus = i, positionMs = Watch.lineSeekMs(it.spans, i), following = true) }
+            speakLine(i, action) {}
+            app.haptics.tick()
+            app.analytics.track("watch.line", mapOf("action" to action))
+            return
+        }
         val seek = Watch.lineSeekMs(u.spans, i)
         seekTarget = seek
         seekUntil = SystemClock.elapsedRealtime() + 1500
@@ -563,7 +616,78 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
 
     fun tapLine(i: Int) = jump(i, "tap")
 
+    /** The reader: line i read by the app voice; [onEnd] when it finished (or couldn't play). */
+    private fun speakLine(i: Int, action: String?, onEnd: () -> Unit) {
+        val line = local.value.lines.getOrNull(i) ?: return onEnd()
+        val g = ++speechGen
+        local.update { it.copy(readerPlaying = true) }
+        if (action != null) app.analytics.track("watch.reader_play", mapOf("action" to action, "cached" to false))
+        speech.speak(line.zh) {
+            if (g == speechGen) local.update { it.copy(readerPlaying = false) }
+            onEnd()
+        }
+    }
+
+    private fun readOn(i: Int) {
+        val u = local.value
+        if (i !in u.lines.indices || readOnFrom == null) {
+            readOnFrom = null
+            return
+        }
+        local.update { it.copy(focus = i, positionMs = Watch.lineSeekMs(it.spans, i), following = true) }
+        speakLine(i, null) { if (readOnFrom != null) readOn(i + 1) }
+    }
+
+    private fun stopReader() {
+        readOnFrom = null
+        speechGen++
+        speech.stopForBus(dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus.Reason.MOVED_ON)
+        local.update { it.copy(readerPlaying = false) }
+    }
+
+    // ---- 🗣 Shadow (rememberShadowLoop calls these)
+
+    fun shadowPlay(i: Int, done: () -> Unit) {
+        val u = local.value
+        if (i !in u.lines.indices) return done()
+        if (u.reader || !u.ready || !app.online.value) {
+            speakLine(i, null, done)
+            return
+        }
+        val seek = Watch.lineSeekMs(u.spans, i)
+        seekTarget = seek
+        seekUntil = SystemClock.elapsedRealtime() + 1500
+        lastTickMs = seek
+        shadowEnd = Watch.linePauseMs(u.spans, i) to done
+        controller?.seekTo(seek)
+        controller?.play()
+        local.update { it.copy(focus = i, positionMs = seek, following = true) }
+    }
+
+    fun shadowStop() {
+        shadowEnd = null
+        controller?.pause()
+        if (local.value.readerPlaying || readOnFrom != null) stopReader()
+    }
+
+    fun shadowLine(i: Int) = local.update {
+        // The reader / no player: the card follows the loop's line (YouTube's clock moves it otherwise).
+        if (it.reader || !it.ready) it.copy(focus = i, positionMs = Watch.lineSeekMs(it.spans, i), following = true) else it.copy(focus = i, following = true)
+    }
+
     fun toggle() {
+        val u = local.value
+        if (u.reader) {
+            if (u.readerPlaying || readOnFrom != null) stopReader()
+            else {
+                val from = if (u.active >= 0) u.active else 0
+                readOnFrom = from
+                app.analytics.track("watch.reader_play", mapOf("action" to "play_on", "cached" to false))
+                readOn(from)
+            }
+            app.haptics.tick()
+            return
+        }
         if (local.value.playing) controller?.pause()
         else {
             controller?.play()

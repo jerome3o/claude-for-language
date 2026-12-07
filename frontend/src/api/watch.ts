@@ -28,7 +28,8 @@ export function getWatchVideo(id: string): Promise<{ video: WatchVideoDetail }> 
   return json(`/watch/videos/${encodeURIComponent(id)}`);
 }
 
-export function addWatchVideo(body: { video_id: string; duration_ms: number; title?: string; source?: 'paste' | 'share' | 'show' }): Promise<{ video: WatchVideoDetail; existing: boolean }> {
+/** `embeddable: false` (the player said 101 / 150): added without its length — the job reads the whole video. */
+export function addWatchVideo(body: { video_id: string; duration_ms?: number; embeddable?: boolean; title?: string; source?: 'paste' | 'share' | 'show' }): Promise<{ video: WatchVideoDetail; existing: boolean }> {
   return json('/watch/videos', { method: 'POST', body: JSON.stringify(body) });
 }
 

@@ -95,6 +95,12 @@ export function buildLines(chunks: readonly WatchChunkState[], previous: readonl
   });
 }
 
+/** A video added without its length: the end of its last line (+ 1 s), so resume and the list's bar work. */
+export function watchLengthFromLines(lines: readonly WatchLine[]): number | null {
+  const end = lines.reduce((m, l) => Math.max(m, l.end_ms), 0);
+  return end > 0 ? end + 1000 : null;
+}
+
 function untranslated(lines: readonly WatchLine[]): number[] {
   return lines.filter((l) => l.english === null || l.english === undefined).map((l) => l.i);
 }
@@ -128,8 +134,11 @@ export async function runWatchTranscriptJob(env: Env, videoId: string, deps: Wat
     let chunks = parseChunks(row.chunks_json);
     if (!chunks.length) {
       const plan = planWatchChunks(row.duration_ms ?? 0);
-      if (!plan.length) return failVideo('transcribe', "The video's length is unknown — open it again so the player can tell us");
-      chunks = plan.map((c) => ({ ...c, status: 'pending', attempts: 0, error: null, lines: [] }));
+      // No length (a video whose owner turned embedding off never tells the player): read the whole video in one
+      // call; its last line sets the length (docs/WATCH.md "When the video can't play here").
+      chunks = plan.length
+        ? plan.map((c) => ({ ...c, status: 'pending', attempts: 0, error: null, lines: [] }))
+        : [{ i: 0, start_ms: 0, end_ms: WATCH_WHOLE_MAX_MS, status: 'pending', attempts: 0, error: null, lines: [], whole: true }];
     }
     const usage = parseUsage(row.usage_json);
     const save = async (extra: Partial<WatchVideoRow> = {}) => {
@@ -188,6 +197,7 @@ export async function runWatchTranscriptJob(env: Env, videoId: string, deps: Wat
     }
     await updateVideo(env.DB, videoId, {
       status: 'translating',
+      ...(row.duration_ms ? {} : { duration_ms: watchLengthFromLines(lines) }),
       chunks_json: JSON.stringify(chunks),
       lines_json: JSON.stringify(lines),
       chunks_done: chunks.length,

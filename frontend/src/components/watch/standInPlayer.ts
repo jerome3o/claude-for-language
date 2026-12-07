@@ -13,6 +13,7 @@ export function createStandInPlayer(container: HTMLElement, durationMs: number, 
   canvas.style.height = '100%';
   canvas.style.display = 'block';
   canvas.dataset.testid = 'watch-stand-in';
+  canvas.dataset.playing = 'false';
   container.appendChild(canvas);
   const ctx = canvas.getContext('2d');
   let base = Math.min(Math.max(0, startMs), durationMs);
@@ -28,6 +29,7 @@ export function createStandInPlayer(container: HTMLElement, durationMs: number, 
     base = now();
     since = performance.now();
     playing = p;
+    canvas.dataset.playing = String(p);
     events.onPlayingChange(p);
   };
   const clock = (ms: number) => {

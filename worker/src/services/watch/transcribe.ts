@@ -137,10 +137,14 @@ export const FAKE_WATCH_LINES: Array<{ zh: string; speaker: string }> = [
 
 export const FAKE_LINE_EVERY_MS = 4000;
 
+/** The stand-in video's length when the job doesn't know it (an embedding-disabled video read whole). */
+export const FAKE_UNKNOWN_LENGTH_MS = 2 * 60 * 1000;
+
 export function fakeWatchTranscriber(): WatchTranscriber {
   return async (req) => {
     const lines: RawWatchLine[] = [];
-    for (let t = Math.ceil(req.window.start_ms / FAKE_LINE_EVERY_MS) * FAKE_LINE_EVERY_MS + 2000; t + 3000 <= req.window.end_ms; t += FAKE_LINE_EVERY_MS) {
+    const end = req.whole && req.window.end_ms >= WATCH_WHOLE_MAX_MS ? FAKE_UNKNOWN_LENGTH_MS : req.window.end_ms;
+    for (let t = Math.ceil(req.window.start_ms / FAKE_LINE_EVERY_MS) * FAKE_LINE_EVERY_MS + 2000; t + 3000 <= end; t += FAKE_LINE_EVERY_MS) {
       const n = Math.floor((t - 2000) / FAKE_LINE_EVERY_MS);
       const l = FAKE_WATCH_LINES[n % FAKE_WATCH_LINES.length];
       lines.push({ start_ms: t, end_ms: t + 3200, zh: l.zh, speaker: l.speaker });

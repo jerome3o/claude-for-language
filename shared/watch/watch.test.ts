@@ -238,11 +238,15 @@ describe('following the transcript', () => {
 });
 
 describe('player problems', () => {
-  it('embedding off → says so and offers YouTube, no retry', () => {
+  it('embedding off → the reader: says so, offers YouTube, no retry', () => {
     for (const code of [101, 150]) {
       const p = watchPlayerProblem({ kind: 'error', code });
-      expect(p).toMatchObject({ stage: 'error', code, openOnYouTube: true, retry: false });
-      expect(p.headline).toContain("doesn't allow it to play inside other apps");
+      expect(p).toMatchObject({ stage: 'error', code, openOnYouTube: true, retry: false, reader: true });
+      expect(p.headline).toBe("This video can't play inside the app");
+      expect(p.detail).toContain('app’s voice');
+    }
+    for (const failure of [{ kind: 'timeout' as const }, { kind: 'script' as const }, { kind: 'error' as const, code: 100 }, { kind: 'error' as const, code: 153 }]) {
+      expect(watchPlayerProblem(failure).reader).toBe(false);
     }
   });
   it('152 / 153 → YouTube refused the embedded player, with retry', () => {

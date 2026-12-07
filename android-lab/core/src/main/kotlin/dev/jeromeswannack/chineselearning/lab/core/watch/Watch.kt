@@ -221,7 +221,14 @@ object Watch {
         val detail: String,
         val openOnYouTube: Boolean,
         val retry: Boolean,
+        /** Embedding off (101 / 150): the player becomes the reader — the app voice + 🗣 Shadow (docs/WATCH.md). */
+        val reader: Boolean = false,
     )
+
+    /** `WATCH_READER_NOTE` / `WATCH_READER_REAL_VOICES` / `WATCH_READER_VOICE` (shared/watch/player.ts). */
+    const val READER_NOTE = "Its owner doesn’t let it play inside other apps. Read it here line by line instead — each line is read by the app’s voice, not the original speakers — and 🗣 Shadow works on it too."
+    const val READER_REAL_VOICES = "For the real voices: download the channel’s MP3s and add them to 🎧 My audio — Shadow works there with the original speakers."
+    const val READER_VOICE = "🔊 App voice — not the original speaker"
 
     /** Port of watchPlayerProblem(). */
     fun playerProblem(failure: PlayerFailure): PlayerProblem = when (failure) {
@@ -237,9 +244,9 @@ object Watch {
         )
         is PlayerFailure.Error -> when (val code = failure.code) {
             101, 150 -> PlayerProblem(
-                "error", code, "This video's owner doesn't allow it to play inside other apps",
-                "Watch it in YouTube instead — the transcript below still works for following along.",
-                openOnYouTube = true, retry = false,
+                "error", code, "This video can't play inside the app",
+                READER_NOTE,
+                openOnYouTube = true, retry = false, reader = true,
             )
             100 -> PlayerProblem("error", code, "This video isn't available", "It was removed, or it's private.", openOnYouTube = true, retry = false)
             2 -> PlayerProblem(

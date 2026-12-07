@@ -55,7 +55,9 @@ feed", `routes/podcast.ts`), which publishes a learner's own audio lessons as RS
     (`Podcasts.practiseScore`: the "You said" row's answer diff, a character left out counts as missed). 🎤 shows only once the segment's Chinese is
     uncovered, so a take never gives the text away; the result sits inside the card under the
     English. One recorder for the episode (one take at a time); results are kept per segment while
-    the screen is open. Analytics `coach.practise_say { result, surface: podcast_segment }`.
+    the screen is open. Analytics `coach.practise_say { result, surface: podcast_segment }`. Since Dec 2026 every take
+    shows the same score line as 🗣 Shadow on Watch / My audio (`Shadow.scoreLine`: "✓ 100% — well said",
+    "≈ 82% of the line right"), not only long segments.
   - **Removed (Dec 2026)**: "↻ Again" (the same as the corner ▶) and "➕ Words" (the Coach's
     new-words picker — a segment's words are added from the word chips → explorer); the picker's
     Lab UI (`CoachNewWordsSheet`) went with it. `shared/coach/newWords.ts` and its parity-tested

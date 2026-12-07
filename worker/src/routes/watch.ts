@@ -63,19 +63,25 @@ export interface VideoMeta {
   channel: string | null;
 }
 
+/** oEmbed refused the video: `embed` = 401 / 403 (private, or its owner turned embedding off); `missing` = no such video. */
+export interface VideoRefused {
+  refused: string;
+  reason: 'embed' | 'missing';
+}
+
 /**
  * YouTube's public oEmbed: the title and channel, and whether the video can be embedded at all
  * (401 / 403 = private or embedding switched off, 404 = no such video). Null when YouTube didn't
  * answer (the client's title is used then).
  */
-export async function youtubeMeta(videoId: string, fetchImpl: typeof fetch = fetch): Promise<VideoMeta | { refused: string } | null> {
+export async function youtubeMeta(videoId: string, fetchImpl: typeof fetch = fetch): Promise<VideoMeta | VideoRefused | null> {
   try {
     const res = await fetchImpl(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(youtubeWatchUrl(videoId))}`, {
       signal: AbortSignal.timeout(5000),
       headers: { Accept: 'application/json' },
     });
-    if (res.status === 401 || res.status === 403) return { refused: "This video can't be played outside YouTube (it's private, or its owner turned embedding off)" };
-    if (res.status === 404 || res.status === 400) return { refused: "That YouTube video doesn't exist (or isn't public)" };
+    if (res.status === 401 || res.status === 403) return { refused: "This video can't be played outside YouTube (it's private, or its owner turned embedding off)", reason: 'embed' };
+    if (res.status === 404 || res.status === 400) return { refused: "That YouTube video doesn't exist (or isn't public)", reason: 'missing' };
     if (!res.ok) return null;
     const j = (await res.json()) as { title?: unknown; author_name?: unknown };
     return {
@@ -107,6 +113,10 @@ routes.post('/watch/videos', async (c) => {
   const source = body.source === 'share' || body.source === 'show' ? body.source : 'paste';
   const duration = typeof body.duration_ms === 'number' && Number.isFinite(body.duration_ms) ? Math.round(body.duration_ms) : null;
   const clientTitle = typeof body.title === 'string' ? body.title.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+  // The player said its owner doesn't allow embedding (YouTube error 101 / 150): such a video may never report its
+  // length, so it can be added without one — the transcript job reads the whole video and its last line sets the
+  // length; the apps read it with the app voice (docs/WATCH.md "When the video can't play here").
+  const notEmbeddable = body.embeddable === false;
 
   const existing = await getVideo(c.env.DB, id);
   if (existing) {
@@ -124,17 +134,21 @@ routes.post('/watch/videos', async (c) => {
     return c.json({ video: videoDetail(row, await getVideoUser(c.env.DB, uid, id)), existing: true }, row.status === 'ready' ? 200 : 202);
   }
 
-  if (!duration || duration < 1000) return c.json({ error: "The video's length is missing — let the player load it first" }, 400);
-  if (duration > MAX_DURATION_MS) {
-    return c.json({ error: `This video is ${Math.round(duration / 60000)} minutes long — videos up to ${WATCH_MAX_MINUTES} minutes can be transcribed` }, 400);
+  const length = duration && duration >= 1000 ? duration : null;
+  if (!length && !notEmbeddable) return c.json({ error: "The video's length is missing — let the player load it first" }, 400);
+  if (length && length > MAX_DURATION_MS) {
+    return c.json({ error: `This video is ${Math.round(length / 60000)} minutes long — videos up to ${WATCH_MAX_MINUTES} minutes can be transcribed` }, 400);
   }
   if (!watchTranscriptAvailable(c.env)) return c.json({ error: 'Transcripts are not set up on the server yet' }, 503);
   const meta = isWatchFakeMode(c.env) ? null : await youtubeMeta(id);
-  if (meta && 'refused' in meta) return c.json({ error: meta.refused }, 400);
-  await insertVideo(c.env.DB, { id, title: meta?.title || clientTitle || 'YouTube video', channel: meta?.channel ?? null, duration_ms: duration, userId: uid });
+  // Embedding switched off is expected here (oEmbed answers 401 for it): the transcript is still made from the
+  // public video; a private one fails in the job with Gemini's reason.
+  if (meta && 'refused' in meta && !(notEmbeddable && meta.reason === 'embed')) return c.json({ error: meta.refused }, 400);
+  const info = meta && !('refused' in meta) ? meta : null;
+  await insertVideo(c.env.DB, { id, title: info?.title || clientTitle || 'YouTube video', channel: info?.channel ?? null, duration_ms: length, userId: uid });
   await linkVideoUser(c.env.DB, uid, id);
   await startJob(c, id);
-  void trackServer('watch.add', { shared: false, status: 'queued', source }, { env: c.env, userId: uid });
+  void trackServer('watch.add', { shared: false, status: 'queued', source, embeddable: !notEmbeddable }, { env: c.env, userId: uid });
   return c.json({ video: videoDetail((await getVideo(c.env.DB, id))!, await getVideoUser(c.env.DB, uid, id)), existing: false }, 202);
 });
 

@@ -1,5 +1,10 @@
 package dev.jeromeswannack.chineselearning.lab.ui.watch
 
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowActions
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowPanel
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowPanelLine
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowStartChip
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowUi
 import android.graphics.BitmapFactory
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
@@ -140,6 +145,7 @@ class WatchListActions(
 )
 
 object WatchTags {
+    const val READER_VOICE = "watch-reader-voice"
     const val LINK = "watch-link"
     const val OPEN = "watch-open"
     const val TRANSCRIPT = "watch-transcript"
@@ -323,7 +329,11 @@ data class WatchPlayerUi(
     val revealed: Map<Int, Reveal> = emptyMap(),
     val known: Set<String> = emptySet(),
     val retrying: Boolean = false,
+    /** The reader (embedding off): the app voice is reading a line / reading on. */
+    val readerPlaying: Boolean = false,
 ) {
+    /** Embedding off (101 / 150): no video here — the transcript read with the app voice + 🗣 Shadow (docs/WATCH.md). */
+    val reader: Boolean get() = playerProblem?.reader == true
     val lines: List<WatchLineDto> get() = video?.lines.orEmpty()
     val spans: List<Watch.Span> get() = lines.map { Watch.Span(it.start_ms, it.end_ms) }
     val active: Int get() = Watch.activeLineIndex(spans, positionMs, focus, playing)
@@ -362,6 +372,10 @@ class WatchPlayerActions(
     val onRetryPlayer: () -> Unit = {},
     /** ⋮ → "Picture black? Try the other video display". */
     val onVideoMode: () -> Unit = {},
+    /** 🗣 Shadow: start the loop at the line on screen. */
+    val onShadow: () -> Unit = {},
+    /** The reader's "🎧 My audio" (the channel's own MP3s = the real voices). */
+    val onOpenMyAudio: () -> Unit = {},
     /** ✨ Make flashcards from the whole video (its transcript is ready). */
     val onMakeCards: () -> Unit = {},
 )
@@ -375,6 +389,8 @@ fun WatchPlayerScreen(
     ui: WatchPlayerUi,
     actions: WatchPlayerActions,
     listState: LazyListState = rememberLazyListState(),
+    shadow: ShadowUi = ShadowUi(),
+    shadowActions: ShadowActions = ShadowActions(),
     video: @Composable (Modifier) -> Unit = { m -> VideoStandIn(m) },
 ) {
     LabScreenFrame {
@@ -399,7 +415,7 @@ fun WatchPlayerScreen(
                     Row(Modifier.fillMaxSize()) {
                         Column(Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 6.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             VideoArea(ui, actions, video)
-                            Controls(ui, actions)
+                            Controls(ui, actions, shadow, shadowActions)
                         }
                         Column(Modifier.weight(0.42f).fillMaxHeight().padding(start = 6.dp, end = 12.dp)) {
                             TranscriptWithFollow(ui, actions, listState, Modifier.fillMaxSize(), header = false)
@@ -409,7 +425,7 @@ fun WatchPlayerScreen(
                     // Phone: the video, then the line card + controls (always in view), then the transcript scrolls.
                     Column(Modifier.fillMaxSize()) {
                         VideoArea(ui, actions, video)
-                        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) { Controls(ui, actions) }
+                        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) { Controls(ui, actions, shadow, shadowActions) }
                         TranscriptWithFollow(ui, actions, listState, Modifier.weight(1f).fillMaxWidth(), header = true)
                     }
                 }
@@ -464,7 +480,9 @@ private fun TranscriptWithFollow(ui: WatchPlayerUi, actions: WatchPlayerActions,
 @Composable
 private fun VideoArea(ui: WatchPlayerUi, actions: WatchPlayerActions, video: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val box = Modifier.fillMaxWidth().aspectRatio(16f / 9f).heightIn(min = 200.dp).background(Color.Black).testTag(WatchTags.VIDEO)
+        // The reader (embedding off): no player — the box shrinks to its message.
+        val box = if (ui.reader) Modifier.fillMaxWidth().background(Color.Black).testTag(WatchTags.VIDEO)
+        else Modifier.fillMaxWidth().aspectRatio(16f / 9f).heightIn(min = 200.dp).background(Color.Black).testTag(WatchTags.VIDEO)
         when {
             !ui.online -> Box(box, contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
@@ -494,9 +512,11 @@ fun PlayerProblemBox(problem: Watch.PlayerProblem, actions: WatchPlayerActions, 
         ) {
             Text(problem.headline, color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Text(problem.detail, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            if (problem.reader) Text(Watch.READER_REAL_VOICES, color = Color(0xFFFDE68A), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (problem.retry) SecondaryPill("Try again", Modifier.height(44.dp), horizontalPadding = 16.dp, fontSize = 15.sp, onClick = actions.onRetryPlayer)
-                if (problem.openOnYouTube) PrimaryPill("Open on YouTube ↗", Modifier.height(44.dp), onClick = actions.onOpenOnYouTube)
+                if (problem.openOnYouTube) PrimaryPill(if (problem.reader) "▶ Watch on YouTube ↗" else "Open on YouTube ↗", Modifier.height(44.dp), onClick = actions.onOpenOnYouTube)
+                if (problem.reader) SecondaryPill("🎧 My audio", Modifier.height(44.dp), horizontalPadding = 14.dp, fontSize = 15.sp, onClick = actions.onOpenMyAudio)
             }
         }
     }
@@ -514,20 +534,36 @@ fun VideoStandIn(modifier: Modifier, clock: String = "") {
 }
 
 @Composable
-private fun Controls(ui: WatchPlayerUi, actions: WatchPlayerActions) {
+private fun Controls(ui: WatchPlayerUi, actions: WatchPlayerActions, shadow: ShadowUi, shadowActions: ShadowActions) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         StatusNotices(ui, actions)
+        if (shadow.active) {
+            // 🗣 Shadow replaces the line card and the bar (the transcript stays below).
+            val l = ui.lines.getOrNull(shadow.index)
+            ShadowPanel(
+                shadow, shadowActions,
+                l?.let { ShadowPanelLine(it.zh, it.pinyin, it.english, Watch.clock(it.start_ms), it.speaker) },
+                chinese = { _ -> if (l != null) LineChinese(l, false, ui.known, 22, actions.onWord) },
+                voiceNote = if (ui.reader) Watch.READER_VOICE else null,
+                speedLabel = Watch.speedLabel(ui.speed),
+                onSpeed = actions.onSpeed,
+            )
+            return@Column
+        }
         LineCard(ui, actions)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
             val has = ui.lines.isNotEmpty()
             BarButton(Icons.Filled.SkipPrevious, "Previous line", has, actions.onPrev)
             BarButton(Icons.Filled.Replay, "Replay this line", has && ui.active >= 0, actions.onReplay)
+            // The reader: ▶ reads on with the app voice.
+            val canPlay = if (ui.reader) has else ui.ready && ui.online
+            val busy = if (ui.reader) ui.readerPlaying else ui.playing
             Box(
-                Modifier.size(56.dp).clip(CircleShape).background(if (ui.ready && ui.online) Lab.colors.accent else Lab.colors.faint)
-                    .bouncyClickable(enabled = ui.ready && ui.online, pressedScale = 0.9f, onClick = actions.onToggle)
-                    .semantics { contentDescription = if (ui.playing) "Pause" else "Play" },
+                Modifier.size(56.dp).clip(CircleShape).background(if (canPlay) Lab.colors.accent else Lab.colors.faint)
+                    .bouncyClickable(enabled = canPlay, pressedScale = 0.9f, onClick = actions.onToggle)
+                    .semantics { contentDescription = if (busy) "Pause" else if (ui.reader) "Read on with the app voice" else "Play" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(if (ui.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
+            ) { Icon(if (busy) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
             BarButton(Icons.Filled.SkipNext, "Next line", has, actions.onNext)
             Chip(Watch.speedLabel(ui.speed), ui.speed != 1.0, Modifier.width(64.dp), actions.onSpeed)
         }
@@ -539,6 +575,7 @@ private fun Controls(ui: WatchPlayerUi, actions: WatchPlayerActions) {
 @Composable
 private fun Toggles(ui: WatchPlayerUi, actions: WatchPlayerActions) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ShadowStartChip(enabled = ui.lines.isNotEmpty() && (ui.reader || ui.ready || !ui.online), onClick = actions.onShadow)
         Chip("拼", ui.pinyin, Modifier.width(52.dp), actions.onPinyin)
         Chip("EN", ui.english, Modifier.width(52.dp), actions.onEnglish)
         Chip("⏸ Pause after each line", ui.pauseEachLine, Modifier, actions.onPauseMode)
@@ -595,6 +632,7 @@ private fun LineCard(ui: WatchPlayerUi, actions: WatchPlayerActions) {
                 listOfNotNull("Line ${i + 1} of ${ui.lines.size}", Watch.clock(line.start_ms), line.speaker).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted,
             )
+            if (ui.reader) Text(Watch.READER_VOICE, style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted, modifier = Modifier.testTag(WatchTags.READER_VOICE))
             if (reveal == Reveal.LISTEN) {
                 CoveredBars(line.zh.length)
                 Text("👂 Listen — tap to see the Chinese", style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
