@@ -240,9 +240,9 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
           <p className="rv-meta">
             {m.segment.english && <span className="rv-en">{m.segment.english}</span>}
             {m.segment.english && <span className="rv-dot" aria-hidden="true"> · </span>}
-            {/* 🎓 a moment of the lesson this card was made in: its source line, marked. */}
+            {/* 🎓 a moment of the lesson this card was made in (✨ the recording it was made from): its source line, marked. */}
             {badge
-              ? <span className="rv-src rv-src--lesson" data-testid="real-voice-lesson-badge" title={badge}>🎓 {compactSourceLine(m)}</span>
+              ? <span className="rv-src rv-src--lesson" data-testid="real-voice-lesson-badge" title={badge}>{m.kind === 'call' ? '🎓' : '✨'} {compactSourceLine(m)}</span>
               : <span className="rv-src">{compactSourceLine(m)}</span>}
           </p>
         </div>

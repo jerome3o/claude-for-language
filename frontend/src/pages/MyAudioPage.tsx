@@ -10,6 +10,7 @@ import { deleteMyAudio, formatBytes, listMyAudio, retryMyAudio, uploadMyAudio, t
 import { track } from '../services/analytics';
 import { useNetwork } from '../contexts/NetworkContext';
 import '../components/realVoices/realVoices.css';
+import { RecordingCardsButton } from '../components/recordingCards/RecordingCards';
 
 const WORKING = new Set(['uploading', 'queued', 'transcribing', 'translating']);
 
@@ -150,6 +151,9 @@ export function MyAudioPage() {
                   >
                     ▶ Open
                   </button>
+                )}
+                {it.status === 'ready' && (
+                  <RecordingCardsButton src={`upload:${it.id}`} title={it.title} where="my_audio" className="rv-btn" label="✨ Make flashcards" />
                 )}
                 {it.status === 'failed' && (
                   <button type="button" className="rv-btn" onClick={() => void retryMyAudio(it.id).then(load).catch((err) => setError(err.message))}>↻ Try again</button>

@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.RecordingCardsSheet
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.rememberRecordingCards
 
 /** `/podcasts`, `/podcasts/feed?url=` and `/podcasts/episodes/:id` (docs/PODCASTS.md; the player is immersive). */
 fun NavGraphBuilder.podcastsGraph(nav: LabNav) {
@@ -100,6 +102,8 @@ fun NavGraphBuilder.podcastsGraph(nav: LabNav) {
         val explore = rememberExplorerTap("podcast")
         // Stop the audio when the screen goes (back, or another screen on top).
         DisposableEffect(Unit) { onDispose { vm.pause() } }
+        val cards = rememberRecordingCards(app, "podcast:$id", ui.episode?.title.orEmpty(), "podcast")
+        RecordingCardsSheet(cards) { deckId -> nav.open(Routes.deck(deckId)) }
         EpisodeScreen(
             ui,
             EpisodeActions(
@@ -127,6 +131,10 @@ fun NavGraphBuilder.podcastsGraph(nav: LabNav) {
                 onReload = vm::reload,
                 onMakeLesson = vm::makeLesson,
                 onOpenLessons = { nav.open(Routes.lessons()) },
+                onMakeCards = {
+                    vm.pause()
+                    cards.show()
+                },
             ),
         )
     }

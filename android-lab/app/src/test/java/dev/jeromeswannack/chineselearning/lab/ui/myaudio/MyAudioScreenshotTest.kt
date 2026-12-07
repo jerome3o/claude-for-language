@@ -28,7 +28,7 @@ class MyAudioScreenshotTest : LabScreenshotTest() {
         )
         SourceScreen(
             SourceUi(RealVoiceSourceDto("upload:ua_1", "upload", "ua_1", "Lesson 7: Weekends", "Made-up Course Book", "clip", null, 96, 754_000), segs, at = 54_600),
-            playing = "seg:11", onBack = {}, onPlay = {},
+            playing = "seg:11", onBack = {}, onPlay = {}, onMakeCards = {},
         )
     }
 }

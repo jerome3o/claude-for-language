@@ -1,0 +1,287 @@
+/* ✨ Make flashcards from a recording (RecordingFlashcardsSheet, RecordingCardsButton, RecordingSourceLine). */
+
+.rc-overlay {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.rc-sheet {
+  --sheet-pad: 1rem;
+  max-width: 560px;
+  max-height: 92dvh;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  display: block;
+  /* Opened from dark pages too (the Watch player): its own ink. */
+  color: var(--color-text);
+  text-align: left;
+}
+
+@media (min-width: 640px) {
+  .rc-overlay {
+    align-items: center;
+    padding: 1.5rem;
+  }
+  .rc-sheet {
+    --sheet-pad: 1.5rem;
+    border-radius: var(--radius-xl);
+  }
+}
+
+.rc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.rc-title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.rc-sub {
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.rc-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 2rem 0.5rem;
+  text-align: center;
+  font-size: 1rem;
+}
+
+.rc-status small {
+  color: var(--color-text-light);
+  font-size: 0.8125rem;
+}
+
+.rc-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: rc-spin 0.9s linear infinite;
+}
+
+@keyframes rc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rc-error {
+  margin: 0 0 0.5rem;
+  color: var(--result-wrong-ink);
+  font-size: 0.9375rem;
+}
+
+.rc-group {
+  margin-top: 0.75rem;
+}
+
+.rc-group-title {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-light);
+}
+
+.rc-count {
+  font-weight: 500;
+}
+
+.rc-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rc-item {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.rc-item:last-child {
+  border-bottom: none;
+}
+
+.rc-item-label {
+  display: flex;
+  gap: 0.625rem;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 0.5rem 0;
+  cursor: pointer;
+}
+
+.rc-item-label input[type='checkbox'] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0.125rem 0 0;
+  accent-color: var(--color-primary);
+}
+
+.rc-item.off .rc-item-body {
+  opacity: 0.55;
+}
+
+.rc-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.rc-item-line1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.rc-hanzi {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.rc-pinyin {
+  font-size: 0.9375rem;
+  color: var(--color-text-light);
+}
+
+.rc-english {
+  font-size: 1rem;
+}
+
+.rc-from {
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+  overflow-wrap: anywhere;
+}
+
+.rc-have {
+  align-self: flex-start;
+  font-size: 0.75rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.rc-again {
+  display: block;
+  margin: 0.75rem auto 0.25rem;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: none;
+  background: none;
+  color: var(--color-text-light);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.rc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.rc-foot .rc-error {
+  flex-basis: 100%;
+}
+
+.rc-deck {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 100%;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.rc-deck select,
+.rc-deck-name {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.rc-deck-name {
+  flex: 1 1 100%;
+}
+
+.rc-add {
+  flex: 1 1 100%;
+  min-height: 48px;
+  font-size: 1rem;
+}
+
+.rc-done {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 1.5rem 0.25rem;
+  font-size: 1rem;
+}
+
+.rc-done span {
+  color: var(--color-text-light);
+  font-size: 0.9375rem;
+}
+
+.rc-link {
+  align-self: flex-start;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+/* The button that opens the sheet (Watch, the source page). */
+.rc-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 44px;
+  padding: 0 0.875rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* "📺 From 小欢喜 · 12:34 ›" on a card made from a recording. */
+.rc-card-source {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.rc-card-source:hover {
+  color: var(--color-text);
+}

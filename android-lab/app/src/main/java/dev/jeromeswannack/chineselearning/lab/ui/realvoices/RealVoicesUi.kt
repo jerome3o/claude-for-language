@@ -240,7 +240,7 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
                             withStyle(SpanStyle(color = Lab.colors.ink.copy(alpha = 0.8f))) { append(it) }
                             append(" · ")
                         }
-                        if (badge != null) withStyle(SpanStyle(color = Lab.colors.accent, fontWeight = FontWeight.SemiBold)) { append("🎓 $source") }
+                        if (badge != null) withStyle(SpanStyle(color = Lab.colors.accent, fontWeight = FontWeight.SemiBold)) { append("${if (m.kind == "call") "🎓" else "✨"} $source") }
                         else append(source)
                     },
                     style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,

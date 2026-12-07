@@ -412,4 +412,27 @@ class MigrationTest {
         }
         room.close()
     }
+
+    /** v15 adds notes.recordingRef / recordingAtMs / recordingTitle (✨ cards from a recording, server migration 0168). */
+    @Test fun v14ToV15AddsTheRecordingAndKeepsEverything() {
+        createFromExportedSchema(14).use { db ->
+            db.execSQL("INSERT INTO decks (id, name, description, newCardsPerDay, secondaryCardsPerDay, studyPriority, createdAt, folderId, sourceKey) VALUES ('d1', 'HSK 2', NULL, 3, 6, 2, '2026-11-17 10:00:00', NULL, NULL)")
+            db.execSQL("INSERT INTO notes (id, deckId, hanzi, pinyin, english, createdAt) VALUES ('n1', 'd1', '银行', 'yínháng', 'bank', '2026-11-17 10:00:00')")
+            db.execSQL("INSERT INTO cards (id, noteId, deckId, cardType, queue, stability, difficulty, scheduledDays, reps, lapses, easeFactor) VALUES ('c1', 'n1', 'd1', 'hanzi_to_meaning', 2, 5, 5, 5, 2, 0, 1.3)")
+            db.execSQL("INSERT INTO review_events (id, cardId, rating, reviewedAt, timeSpentMs, userAnswer, synced) VALUES ('e1', 'c1', 2, '2026-11-17T08:00:00.000Z', 4200, NULL, 0)")
+        }
+        val room = Room.databaseBuilder(context, LabDatabase::class.java, name)
+            .addMigrations(*LabMigrations.ALL)
+            .allowMainThreadQueries()
+            .build()
+        runBlocking {
+            val dao = room.dao()
+            assertEquals(1, dao.unsyncedCount())
+            val note = dao.note("n1")!!
+            assertEquals(null, note.recordingRef)
+            dao.upsertNotes(listOf(note.copy(recordingRef = "video:abc", recordingAtMs = 754_000, recordingTitle = "小欢喜 第1集")))
+            assertEquals(Triple("video:abc", 754_000L, "小欢喜 第1集"), dao.note("n1")!!.let { Triple(it.recordingRef, it.recordingAtMs, it.recordingTitle) })
+        }
+        room.close()
+    }
 }

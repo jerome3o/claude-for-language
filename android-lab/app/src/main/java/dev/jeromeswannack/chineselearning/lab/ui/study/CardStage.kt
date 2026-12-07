@@ -1820,6 +1820,21 @@ private fun CardBack(
                 rvApp, note.hanzi, "card", onOpen = actions.onOpenPath,
                 modifier = Modifier.keepTaps().padding(top = 8.dp), collapsed = null, noteId = note.id, firstIds = realFirstIds, byTier = true,
             )
+            // ✨ A card made from a recording: where it came from — tap → that moment (core RecordingCards; web
+            // components/recordingCards RecordingSourceLine; docs/REAL_VOICES.md "Flashcards from a recording").
+            dev.jeromeswannack.chineselearning.lab.core.recordingcards.RecordingCards.sourceLine(note.recordingRef, note.recordingTitle, note.recordingAtMs)?.let { line ->
+                val path = dev.jeromeswannack.chineselearning.lab.core.recordingcards.RecordingCards.sourceHref(note.recordingRef, note.recordingAtMs, "lab")
+                val kind = dev.jeromeswannack.chineselearning.lab.core.recordingcards.RecordingCards.parseRef(note.recordingRef)?.kind ?: "video"
+                Text(
+                    "$line ›",
+                    fontSize = 14.sp,
+                    color = Lab.colors.muted,
+                    modifier = Modifier.keepTaps().heightIn(min = 44.dp).bouncyClickable {
+                        rvApp?.analytics?.track("recording_cards.open_source", mapOf("kind" to kind))
+                        path?.let(actions.onOpenPath)
+                    }.padding(vertical = 12.dp).testTag("recording-source-line"),
+                )
+            }
         }
     }
     if (wide) {

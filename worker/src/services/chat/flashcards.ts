@@ -257,9 +257,10 @@ function str(v: unknown): string {
  * Claude's cards → clean proposals (without `already_have`). A card whose
  * hanzi / pinyin break a HARD rule, or that lacks hanzi / pinyin / english, is
  * dropped; a sentence clue that breaks one, or does not contain the word, is
- * dropped from its card. Duplicates (same normalised hanzi) are dropped.
+ * dropped from its card. Duplicates (same normalised hanzi) are dropped. At most `max`
+ * (✨ cards from a recording takes more than a chat's 15).
  */
-export function normalizeProposedCards(raw: unknown, ids: string[]): Array<Omit<ProposedCard, 'already_have'>> {
+export function normalizeProposedCards(raw: unknown, ids: string[], max: number = MAX_PROPOSED_CARDS): Array<Omit<ProposedCard, 'already_have'>> {
   const list = (raw as { cards?: unknown })?.cards;
   if (!Array.isArray(list)) throw new Error('No cards in the reply');
   const out: Array<Omit<ProposedCard, 'already_have'>> = [];
@@ -293,7 +294,7 @@ export function normalizeProposedCards(raw: unknown, ids: string[]): Array<Omit<
     const source = typeof o.source === 'number' ? o.source : typeof o.source === 'string' ? Number(o.source.replace(/^#/, '')) : NaN;
     if (Number.isInteger(source) && source >= 1 && source <= ids.length) card.source_message_id = ids[source - 1];
     out.push(card);
-    if (out.length >= MAX_PROPOSED_CARDS) break;
+    if (out.length >= max) break;
   }
   // Claude proposed cards but every one broke the rules: worth another try.
   if (out.length === 0 && list.length > 0) throw new Error('Every proposed card broke the card standard');

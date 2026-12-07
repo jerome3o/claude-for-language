@@ -21,6 +21,7 @@ import { anthropicSegmentTranslate, fakeSegmentTranslate, TRANSLATE_BATCH, trans
 import { sourceUrl } from '../podcasts/source-url';
 import { packTokenTimes } from '../real-voices/build';
 import { deleteSource, sourceRef } from '../real-voices/store';
+import { clearNotesSourceRecording } from '../content/notes';
 
 export const USER_AUDIO_PREFIX = 'user-audio/';
 export const PART_SIZE = 8 * 1024 * 1024;
@@ -228,6 +229,9 @@ export async function deleteUserAudio(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, row
   if (row.upload_id) await env.AUDIO_BUCKET.resumeMultipartUpload(row.audio_key, row.upload_id).abort().catch(() => {});
   await env.AUDIO_BUCKET.delete(row.audio_key).catch(() => {});
   await deleteSource(env.DB, sourceRef('upload', row.id));
+  // ✨ Its card suggestions go, and cards made from it forget it (its title leaves them too).
+  await env.DB.prepare('DELETE FROM recording_card_jobs WHERE src = ?').bind(sourceRef('upload', row.id)).run();
+  await clearNotesSourceRecording(env.DB, sourceRef('upload', row.id));
   await env.DB.prepare('DELETE FROM user_audio WHERE id = ?').bind(row.id).run();
 }
 
