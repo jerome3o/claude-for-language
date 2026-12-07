@@ -578,7 +578,8 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         if (i < 0 || i >= u.lines.size) return
         if (u.reader) {
             readOnFrom = null
-            local.update { it.copy(focus = i, following = true) }
+            // No player clock in the reader: "now" is the line's own start, so the card shows it.
+            local.update { it.copy(focus = i, positionMs = Watch.lineSeekMs(it.spans, i), following = true) }
             speakLine(i, action) {}
             app.haptics.tick()
             app.analytics.track("watch.line", mapOf("action" to action))
@@ -625,7 +626,7 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
             readOnFrom = null
             return
         }
-        local.update { it.copy(focus = i, following = true) }
+        local.update { it.copy(focus = i, positionMs = Watch.lineSeekMs(it.spans, i), following = true) }
         speakLine(i, null) { if (readOnFrom != null) readOn(i + 1) }
     }
 
@@ -661,7 +662,10 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         if (local.value.readerPlaying || readOnFrom != null) stopReader()
     }
 
-    fun shadowLine(i: Int) = local.update { it.copy(focus = i, following = true) }
+    fun shadowLine(i: Int) = local.update {
+        // The reader / no player: the card follows the loop's line (YouTube's clock moves it otherwise).
+        if (it.reader || !it.ready) it.copy(focus = i, positionMs = Watch.lineSeekMs(it.spans, i), following = true) else it.copy(focus = i, following = true)
+    }
 
     fun toggle() {
         val u = local.value

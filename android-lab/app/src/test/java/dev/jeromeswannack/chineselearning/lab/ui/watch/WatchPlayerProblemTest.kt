@@ -43,7 +43,7 @@ class WatchPlayerProblemTest {
         var toggled = 0
         var shadowed = 0
         var playerDrawn = false
-        val ui = WatchSamples.player(positionMs = 0).copy(ready = false, playing = false, focus = 0, playerProblem = Watch.playerProblem(Watch.PlayerFailure.Error(150)))
+        val ui = WatchSamples.player(positionMs = 2_000).copy(ready = false, playing = false, focus = 0, playerProblem = Watch.playerProblem(Watch.PlayerFailure.Error(150)))
         compose.setContent {
             LabTheme {
                 WatchPlayerScreen(
