@@ -27,3 +27,23 @@ The source page of an upload: "✨ Make flashcards from this recording".
 
 ![A card made from the video](web-08-card-source-line.png)
 On the card's answer: Real voices plays that video first (✨, "Watch the line"), and "📺 From … · 0:00 ›" goes back to the moment.
+
+## Lab app
+
+![Lab: suggestions](lab-recording-cards-01-suggestions.png)
+The same sheet (SheetScaffold, the Add row pinned).
+
+![Lab: loading](lab-recording-cards-02-loading.png)
+While Claude reads an upload.
+
+![Lab: existing deck](lab-recording-cards-03-existing-deck.png)
+Add to one of his decks.
+
+![Lab: added](lab-recording-cards-04-added.png)
+"✓ 5 cards added".
+
+![Lab: My audio row](lab-my-audio-01-list.png)
+"✨ Cards" on a ready file.
+
+![Lab: source page](lab-my-audio-03-transcript.png)
+The upload's transcript page with "✨ Make flashcards from this recording".
