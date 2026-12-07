@@ -2,6 +2,9 @@
   "name": "chinese-learning-app",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "^22.18.0 || >=24.11.0"
+  },
   "workspaces": [
     "shared",
     "worker",
@@ -33,5 +36,12 @@
   },
   "devDependencies": {
     "concurrently": "^8.2.2"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "workerd": true,
+    "sharp": true,
+    "core-js-pure": true,
+    "msw": true
   }
 }
