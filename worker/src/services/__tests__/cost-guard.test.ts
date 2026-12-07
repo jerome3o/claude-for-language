@@ -87,6 +87,10 @@ describe('which requests count', () => {
     expect(costGroupFor('POST', '/api/watch/videos/abcdefghijk/retry')).toBe('jobs');
     expect(costGroupFor('PUT', '/api/watch/videos/abcdefghijk/position')).toBeNull();
     expect(costGroupFor('GET', '/api/watch/videos/abcdefghijk')).toBeNull();
+    // ✨ Cards from a recording: the suggestions job, then adding them (notes → TTS, sentence sets).
+    expect(costGroupFor('POST', '/api/recording-cards')).toBe('jobs');
+    expect(costGroupFor('POST', '/api/recording-cards/abc/add')).toBe('ai');
+    expect(costGroupFor('GET', '/api/recording-cards/abc')).toBeNull();
     expect(costGroupFor('POST', '/api/relationships/r1/session-notes')).toBe('jobs');
     // not costly / not a job
     expect(costGroupFor('GET', '/api/coach/conversations')).toBeNull();

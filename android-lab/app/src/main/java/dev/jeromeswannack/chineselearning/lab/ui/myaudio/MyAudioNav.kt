@@ -61,6 +61,10 @@ import dev.jeromeswannack.chineselearning.lab.ui.realvoices.rememberClipPlayer
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import dev.jeromeswannack.chineselearning.lab.core.recordingcards.RecordingCards
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.RecordingCardsSheet
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.RecordingCardsTags
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.rememberRecordingCards
 
 /*
  * 🎧 My audio (docs/REAL_VOICES.md "My audio"; web pages/MyAudioPage.tsx + RealVoicesSourcePage.tsx):
@@ -105,6 +109,8 @@ class MyAudioActions(
     val onOpen: (MyAudioItemDto) -> Unit = {},
     val onRetry: (MyAudioItemDto) -> Unit = {},
     val onDelete: (MyAudioItemDto) -> Unit = {},
+    /** ✨ Make flashcards from a ready file (docs/REAL_VOICES.md "Flashcards from a recording"). */
+    val onMakeCards: (MyAudioItemDto) -> Unit = {},
 )
 
 private fun megabytes(b: Long) = if (b >= 1_048_576) "%.1f MB".format(b / 1_048_576.0) else "${maxOf(1, b / 1024)} KB"
@@ -155,6 +161,7 @@ fun MyAudioScreen(ui: MyAudioUi, actions: MyAudioActions) {
                     Text(listOfNotNull(it.label, megabytes(it.bytes), it.statusLine()).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (it.status == "ready") PrimaryPill("▶ Open", Modifier.testTag("my-audio-open")) { actions.onOpen(it) }
+                        if (it.status == "ready") SecondaryPill("✨ Cards", Modifier.testTag(RecordingCardsTags.OPEN), horizontalPadding = 14.dp) { actions.onMakeCards(it) }
                         if (it.status == "failed") SecondaryPill("↻ Try again") { actions.onRetry(it) }
                         SecondaryPill("🗑 Delete", danger = true) { actions.onDelete(it) }
                     }
@@ -197,6 +204,14 @@ private fun MyAudioRoute(nav: LabNav) {
         val resume = ui.items.orEmpty().firstOrNull { it.status == "uploading" && it.filename == name && it.bytes == size }
         ui = ui.copy(picked = PickedFile(uri, name, size), title = resume?.title ?: name.substringBeforeLast('.'), label = resume?.label.orEmpty(), error = null)
     }
+    // ✨ Make flashcards from one file: its sheet (a fresh tap re-opens it).
+    var cardsItem by remember { mutableStateOf<MyAudioItemDto?>(null) }
+    var cardsTap by remember { mutableStateOf(0) }
+    cardsItem?.let { item ->
+        val cards = rememberRecordingCards(app, "upload:${item.id}", item.title, "my_audio")
+        LaunchedEffect(item.id, cardsTap) { cards.show() }
+        RecordingCardsSheet(cards) { deckId -> nav.open(Routes.deck(deckId)) }
+    }
     MyAudioScreen(
         ui,
         MyAudioActions(
@@ -223,6 +238,10 @@ private fun MyAudioRoute(nav: LabNav) {
                 nav.open(RealVoices.sourcePath("upload", item.id, 0.0, "lab"))
             },
             onRetry = { item -> scope.launch { runCatching { MyAudioStore.retry(app, item.id) }; reload++ } },
+            onMakeCards = { item ->
+                cardsItem = item
+                cardsTap++
+            },
             onDelete = { item ->
                 scope.launch {
                     runCatching { MyAudioStore.delete(app, item.id) }.onFailure { e -> ui = ui.copy(error = e.userMessage()) }
@@ -239,12 +258,16 @@ private fun MyAudioRoute(nav: LabNav) {
 data class SourceUi(val source: RealVoiceSourceDto? = null, val segments: List<RealVoiceSegment> = emptyList(), val at: Long = 0, val error: String? = null)
 
 @Composable
-fun SourceScreen(ui: SourceUi, playing: String?, onBack: () -> Unit, onPlay: (RealVoiceSegment) -> Unit, notice: String? = null) {
+fun SourceScreen(ui: SourceUi, playing: String?, onBack: () -> Unit, onPlay: (RealVoiceSegment) -> Unit, notice: String? = null, onMakeCards: (() -> Unit)? = null) {
     val src = ui.source
     val atIndex = ui.segments.lastOrNull { it.start_ms <= ui.at }?.i ?: ui.segments.firstOrNull()?.i
     LabScreen(src?.title ?: "🎧 Real voices", onBack = onBack, subtitle = src?.let { s -> listOfNotNull(RealVoices.KIND_LABELS[s.kind], s.label).joinToString(" · ") }, modifier = Modifier.testTag("real-voices-source")) {
         ui.error?.let { e -> item { InlineNotice(e, kind = NoticeKind.Error) } }
         notice?.let { n -> item { InlineNotice(n) } }
+        // ✨ Cards from the whole recording (an upload, a podcast episode — docs/REAL_VOICES.md "Flashcards from a recording").
+        if (src != null && onMakeCards != null && RecordingCards.parseRef(src.src) != null) item {
+            SecondaryPill("✨ Make flashcards from this recording", Modifier.testTag(RecordingCardsTags.OPEN), onClick = onMakeCards)
+        }
         items(ui.segments, key = { it.i }) { s ->
             val at = s.i == atIndex
             Row(
@@ -278,9 +301,11 @@ private fun SourceRoute(nav: LabNav, src: String, at: Long) {
             .onSuccess { r -> ui = ui.copy(source = r.source, segments = r.segments, error = null) }
             .onFailure { e -> ui = ui.copy(error = e.userMessage()) }
     }
+    val cards = rememberRecordingCards(app, src, ui.source?.title.orEmpty(), "source")
+    RecordingCardsSheet(cards) { deckId -> nav.open(Routes.deck(deckId)) }
     SourceScreen(ui, playing, nav::back, { s ->
         val source = ui.source ?: return@SourceScreen
         val m = RealVoiceMatch(id = "seg", src = source.src, kind = source.kind, source_id = source.source_id, playable = source.playable, media_path = source.media_path, segment = s, segment_count = source.segment_count)
         playClip(app, scope, player, "seg:${s.i}", m, RealVoices.sentenceWindow(s), "sentence", "source") { notice = it }
-    }, notice)
+    }, notice, onMakeCards = cards::show)
 }

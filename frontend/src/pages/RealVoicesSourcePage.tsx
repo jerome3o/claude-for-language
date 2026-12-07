@@ -1,7 +1,7 @@
 /**
  * `/real-voices/source?src=&at=` — 🎧 Real voices' "Open in source" on the web for audio the web has
- * no player for (podcast episodes; later uploads): the transcript around that moment, a ▶ per
- * sentence, and ▶ Play on (sentence after sentence). docs/REAL_VOICES.md.
+ * no player for (podcast episodes, 🎧 My audio uploads): the transcript around that moment, a ▶ per
+ * sentence, ▶ Play on (sentence after sentence), and ✨ Make flashcards from this recording. docs/REAL_VOICES.md.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -10,6 +10,8 @@ import { getSegments, OfflineError, playRealClip, stopRealClip, type SourceInfo 
 import { onStopAllPlayback, stopAllPlayback } from '../utils/audioPlayback';
 import { track } from '../services/analytics';
 import '../components/realVoices/realVoices.css';
+import { parseRecordingRef } from '@shared/recording-cards';
+import { RecordingCardsButton } from '../components/recordingCards/RecordingCards';
 
 export function RealVoicesSourcePage() {
   const [params] = useSearchParams();
@@ -89,6 +91,12 @@ export function RealVoicesSourcePage() {
           <p className="rv-muted">
             {REAL_VOICE_KIND_LABELS[source.kind]}{source.label ? ` · ${source.label}` : ''} · from {formatClipTime(at)}
           </p>
+        )}
+        {/* ✨ Cards from the whole recording (an upload, a podcast episode — docs/REAL_VOICES.md "Flashcards from a recording"). */}
+        {source && parseRecordingRef(source.src) && (
+          <div style={{ margin: '0.25rem 0 0.75rem' }}>
+            <RecordingCardsButton src={source.src} title={source.title} where="source" onOpen={() => stop()} />
+          </div>
         )}
         {error && <p className="rv-notice" role="alert">{error}</p>}
         {source && isAudioPlayable(source.playable) && first && (

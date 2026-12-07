@@ -105,6 +105,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.RecordingCardsTags
 
 /*
  * 📺 Watch (追剧, docs/WATCH.md) — the screens, stateless (ViewModels in WatchNav.kt):
@@ -361,6 +362,8 @@ class WatchPlayerActions(
     val onRetryPlayer: () -> Unit = {},
     /** ⋮ → "Picture black? Try the other video display". */
     val onVideoMode: () -> Unit = {},
+    /** ✨ Make flashcards from the whole video (its transcript is ready). */
+    val onMakeCards: () -> Unit = {},
 )
 
 /**
@@ -540,6 +543,8 @@ private fun Toggles(ui: WatchPlayerUi, actions: WatchPlayerActions) {
         Chip("EN", ui.english, Modifier.width(52.dp), actions.onEnglish)
         Chip("⏸ Pause after each line", ui.pauseEachLine, Modifier, actions.onPauseMode)
         Chip("👂 Listen first", ui.listenFirst, Modifier, actions.onListenFirst)
+        // ✨ Cards from the whole video (docs/REAL_VOICES.md "Flashcards from a recording"), once its transcript is ready.
+        if (ui.video?.status == "ready" && ui.lines.isNotEmpty()) Chip("✨ Make flashcards", false, Modifier.testTag(RecordingCardsTags.OPEN), actions.onMakeCards)
     }
 }
 

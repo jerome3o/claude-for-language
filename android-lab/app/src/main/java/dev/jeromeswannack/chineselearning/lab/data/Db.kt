@@ -82,6 +82,13 @@ data class NoteEntity(
     val imageKey: String? = null,
     val imageSource: String? = null,
     val imageStatus: String? = null,
+    /**
+     * ✨ The recording the note was made from (notes.recording_ref / recording_at_ms / recording_title, server
+     * migration 0168; core RecordingCards): "📺 From <title> · 12:34 ›" on the card's answer. v15.
+     */
+    val recordingRef: String? = null,
+    val recordingAtMs: Long? = null,
+    val recordingTitle: String? = null,
 )
 
 @Entity(tableName = "cards", indices = [Index("noteId"), Index("deckId")])
@@ -398,7 +405,7 @@ interface LabDao {
         CardHoldEntity::class,
         CardForgetEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class LabDatabase : RoomDatabase() {

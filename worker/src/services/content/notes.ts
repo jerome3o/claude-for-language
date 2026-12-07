@@ -278,3 +278,37 @@ export async function setNotesSourceCall(db: D1Database, noteIds: string[], call
     await db.prepare(`UPDATE notes SET source_call_id = ? WHERE id IN (${part.map(() => '?').join(', ')})`).bind(callId, ...part).run();
   }
 }
+
+/**
+ * ✨ Which recording these notes were made from (notes.recording_ref = a Real voices source ref,
+ * `recording_at_ms` = the line each came from, `recording_title` = the recording's title then): the card
+ * says "📺 From <title> · 12:34 ›" and 🎧 Real voices plays that recording first on it (docs/REAL_VOICES.md
+ * "Flashcards from a recording"). Written right after the notes are made, so their first sync carries it.
+ * Never copied to anyone else's copy of the note (an upload is its owner's alone).
+ */
+export async function setNotesSourceRecording(
+  db: D1Database,
+  notes: ReadonlyArray<{ id: string; at_ms: number | null }>,
+  ref: string,
+  title: string | null,
+): Promise<void> {
+  if (!notes.length || !ref) return;
+  const stmts = notes.map((n) =>
+    db
+      .prepare('UPDATE notes SET recording_ref = ?, recording_at_ms = ?, recording_title = ? WHERE id = ?')
+      .bind(ref, n.at_ms === null ? null : Math.max(0, Math.round(n.at_ms)), title, n.id),
+  );
+  for (let k = 0; k < stmts.length; k += 50) await db.batch(stmts.slice(k, k + 50));
+}
+
+/**
+ * A recording is gone (an upload deleted): its notes forget it — the title of an owner-only file leaves the
+ * cards too. `updated_at` moves so every device's next sync drops the line.
+ */
+export async function clearNotesSourceRecording(db: D1Database, ref: string): Promise<void> {
+  if (!ref) return;
+  await db
+    .prepare("UPDATE notes SET recording_ref = NULL, recording_at_ms = NULL, recording_title = NULL, updated_at = datetime('now') WHERE recording_ref = ?")
+    .bind(ref)
+    .run();
+}

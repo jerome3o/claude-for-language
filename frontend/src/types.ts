@@ -168,6 +168,13 @@ export interface Note {
   image_key?: string | null;
   image_source?: 'generated' | 'upload' | null;
   image_status?: 'pending' | 'failed' | null;
+  /**
+   * ✨ The recording the note was made from (migration 0168; shared/recording-cards): a Real voices source ref
+   * ('video:<id>' | 'upload:<id>' | 'podcast:<id>'), the moment of its line (ms) and the recording's title.
+   */
+  recording_ref?: string | null;
+  recording_at_ms?: number | null;
+  recording_title?: string | null;
   created_at: string;
   updated_at: string;
 }

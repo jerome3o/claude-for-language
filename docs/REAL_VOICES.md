@@ -250,6 +250,81 @@ translates — every older piece by itself (25 sources a run) without touching p
   matches like every source. On the question side a lesson row says **🎧 Real · lesson · 3 Oct** (the date gives
   nothing away; never the text). The device caches a card's search under `q#noteId`.
 
+## Flashcards from a recording (Dec 2026, migration 0168)
+
+Jerome loves a YouTube channel of natural Mandarin conversations and buys downloadable MP3s: **✨ Make flashcards
+from this recording** turns a WHOLE recording into cards — a 📺 Watch video, a 🎧 My audio file, a 🎙 podcast
+episode (any Real voices source with a transcript he may use: `video:` / `upload:` / `podcast:` refs).
+
+Where the button is:
+
+| | Web | Lab app |
+|---|---|---|
+| 📺 Watch player (`/watch/:id`, once the transcript is ready) | "✨ Make flashcards" chip in the toggles row (pauses the video) — `pages/WatchPlayerPage.tsx` | the same chip — `ui/watch/WatchScreens.kt` `Toggles`, wired in `WatchNav.kt` |
+| 🎧 My audio list (a ready file) | "✨ Make flashcards" on the row — `pages/MyAudioPage.tsx` | "✨ Cards" on the row — `ui/myaudio/MyAudioNav.kt` |
+| The source page (`/real-voices/source?src=upload:<id>` / `podcast:<id>`) | "✨ Make flashcards from this recording" under the title — `pages/RealVoicesSourcePage.tsx` | the same — `SourceScreen` |
+| 🎙 Podcast episode player (Lab only — the web has no podcast screens) | — | ⋮ → "✨ Make flashcards from this episode" — `ui/podcasts/EpisodeScreen.kt` |
+
+**The sheet** (web `components/recordingCards/RecordingFlashcardsSheet.tsx`, Lab `ui/recordingcards/RecordingCardsSheet.kt`):
+the suggestions grouped — **New words**, **Phrases & expressions**, **People & places** — each with hanzi, pinyin,
+English and the line it came from ("“周末我们去公园散步吧。” · 0:02 · said 2×"); ticked unless he already has a note of
+that spelling ("Already in your decks"). The pinned footer: **Add to** — a NEW deck named after the series (the
+channel / course / podcast, else the recording's title: `recordingDeckName`; his own deck of that name when he has
+one, so a channel's videos fill one deck) or any of his decks — and **Add N cards**. "↻ Suggest again" asks afresh.
+Then "✓ N cards added to <deck> · Open the deck ›". New cards go into the deck like any and wait for his daily
+new-card budget (nothing bypasses `allocateNewCards`).
+
+**How the suggestions are made** (`worker/src/services/recording-cards/`, generalising the call review's and the
+conversation helper's "Make flashcards"):
+1. `POST /api/recording-cards { src, fresh? }` → 202 `{ job }` (cost guard `jobs`). The recording must be his (a Watch
+   video / podcast episode on his list, an upload he owns — `loadRecording`; 404 otherwise) and its transcript ready
+   (409). The last suggestions for that recording (≤ 7 days, not failed, not lost > 15 min) come back at once unless
+   `fresh`; otherwise a `recording_card_jobs` row is queued on **audio-lesson-queue** (`{ kind: 'recording_cards',
+   jobId }`) — never `waitUntil`. The apps poll `GET /api/recording-cards/:id` every 2 s (`progress` says where it is).
+2. **The new words, deterministic** (`recordingCandidateWords`, shared/recording-cards): every transcript line through
+   the shared segmenter, each word through the conversation helper's `popupSkipReason` (Chinese, ≤ 6 characters, not
+   a function word / number, a real word, not very common) and — stricter than the helper — no note of that spelling
+   at all; the most said first, at most 60.
+3. **ONE Claude call** (`structuredCall`, the chat writer's model, forced tool `propose_recording_cards`: the shared
+   `FLASHCARD_ITEM_SCHEMA` + `kind` word | phrase | name + `line`), `CARD_STANDARD` in the prompt, with the new words
+   and the numbered transcript (≤ 14,000 characters: a long one keeps the lines the new words are said in + an even
+   sample). Normalised by the chat's `normalizeProposedCards` (at most 40; a card breaking a HARD rule dropped), then
+   `polishExplanations`. **The real line is the sentence clue** whenever it fits (`withRealLineClue`: contains the
+   hanzi, ≤ 40 characters, no forbidden symbols) — with the transcript's own pinyin / English.
+   E2E_TEST_MODE (checked FIRST, run inline): `fakeCards` — a card per new word + the first short line as a phrase.
+   A failed call fails the job with a reason ("Try again" asks afresh).
+4. `POST /api/recording-cards/:id/add { item_ids, deck_id? | deck_name? }` → 201 `{ deck_id, deck_name, created,
+   note_ids, failed }` (cost guard `ai`): the content service makes the notes (3 cards each, TTS, sentence sets, word
+   checks) and `content.setNotesSourceRecording` marks each with **`notes.recording_ref`** (the source ref),
+   **`recording_at_ms`** (its line's start) and **`recording_title`**.
+
+**On the cards** (synced with the note; Lab Room v15):
+- **"📺 From <title> · 12:34 ›"** under the answer (`recordingSourceLine` / `recordingSourceHref`; web
+  `RecordingSourceLine` in StudyPage, Lab `CardStage` `CardBack`) → that moment: the Watch player at the line, the
+  Lab's episode player, or the source page.
+- **That recording plays first.** `lessonGroupsForNote` returns the note's `recording_ref` too, and the search reads a
+  preferred group by `group_id` OR the source `ref`, so its matches carry `preferred`, lead the list and show **✨**
+  (a lesson's stay 🎓). On a listening card's question side an upload / podcast clip of it is tier 0 (up to two rows);
+  a **video is never on a question side** and on the answer side its row is "Watch the line" in YouTube's player
+  (docs/WATCH.md rules — nothing is cut or downloaded).
+- **Privacy**: `recording_ref / title` are never copied to anyone else's copy of the note (`insertNoteCopy` copies
+  `source_call_id` only); deleting an upload deletes its suggestions and clears the fields on its notes
+  (`clearNotesSourceRecording`, `updated_at` moves so devices drop the line); account deletion removes the jobs.
+
+Analytics: `recording_cards.open { kind, where: watch | source | my_audio | podcast, reused }`, `recording_cards.add
+{ kind, cards, new_deck }`, `recording_cards.open_source { kind }`, `server.recording_cards_started { kind, lines,
+fresh }`, `server.recording_cards_ready { kind, ok, words, phrases, names, candidates, ms }`,
+`server.recording_cards_added { kind, cards, failed, new_deck }`.
+
+Cost: one Sonnet call per recording (~10–15k tokens in, ≤ 12k out ≈ $0.05–0.20) + the explanation polish; asked
+again only with "↻ Suggest again".
+
+Tests: worker `services/recording-cards/__tests__/recording-cards.test.ts` (access, the stand-in and a stand-in
+Claude, the real line, adding / deck reuse, the search preferring the recording, a deleted upload),
+`shared/recording-cards/recording-cards.test.ts`, Lab `RecordingCardsParityTest` + `RecordingCardsScreenshotTest` +
+`MigrationTest` v14→15, E2E `e2e/tests/recording-cards.spec.ts` (Watch → a new deck → the card's line; My audio →
+an existing deck; owner only).
+
 ## Adding a source
 
 A source is **segments** (index, start / end ms, text, pinyin, English, speaker) + **who may hear it** + **how
@@ -270,7 +345,8 @@ its audio is played**. Nothing in the search, the apps or the clip route knows t
 5. **Ranked first on cards made from it** (optional): set `group_id` on the source (the event it belongs to — a
    call, a conversation) and record that event on the notes made from it; `lessonGroupsForNote`
    (`services/real-voices/search.ts`) turns a note into the groups to prefer — extend it for another column
-   (e.g. a conversation id) and the search, ordering and "🎓" badge follow. (The 💬 conversation source uses
+   (e.g. a conversation id) and the search, ordering and "🎓" badge follow. A whole source can be preferred by its
+   ref too (`notes.recording_ref`, ✨ cards made from a recording — the section above). (The 💬 conversation source uses
    the search's other hook, `prefer` — a set of source refs, applied after the ordering.)
 6. **A label** in `REAL_VOICE_KIND_LABELS` (`shared/real-voices`; Lab `RealVoices.KIND_LABELS` — parity-tested). An
    unknown kind still works (its label is its name; "Open ›" goes to the generic source page).

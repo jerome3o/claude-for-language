@@ -234,6 +234,15 @@ transcript stays readable.
 swaps the YouTube player for a stand-in with the same interface (`components/watch/standInPlayer.ts`, a
 drawn colour clip with a clock) — no YouTube frame is ever in the repo or the screenshots.
 
+## ✨ Make flashcards from this video
+
+Once a video's transcript is ready, the toggles row has **✨ Make flashcards** (both apps; it pauses the video): a
+sheet of suggestions from the WHOLE video — the new words he has no card for, useful phrases, the people and places it
+names, each with the line it came from — added to a deck named after the channel (made when missing) or one of his. The
+cards remember the video and the line: "📺 From <title> · 12:34 ›" on the answer goes back to that moment, and Real
+voices shows that video's lines first (answer side only, "Watch the line" in YouTube's player — never on a listening
+question). docs/REAL_VOICES.md "Flashcards from a recording".
+
 ## API (`worker/src/routes/watch.ts`)
 
 - `GET /api/watch` → `{ videos: WatchVideoSummary[], available }` (my videos, most recently opened first)

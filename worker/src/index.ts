@@ -192,6 +192,8 @@ import audioBackfillRoutes from './routes/audio-backfill';
 import transcriptTimingRoutes from './routes/transcript-timing';
 import realVoicesRoutes from './routes/real-voices';
 import userAudioRoutes, { userAudioMediaPublic, userAudioSourcePublic } from './routes/user-audio';
+import recordingCardsRoutes from './routes/recording-cards';
+import { isRecordingCardsMessage, runRecordingCardsJob } from './services/recording-cards';
 import { isUserAudioMessage, runUserAudioJob } from './services/user-audio';
 import { isRealVoicesIndexMessage, runRealVoicesIndex, runRealVoicesBackfillCron, REAL_VOICES_BACKFILL_CRON } from './services/real-voices/job';
 import { realVoicesEnabled, realVoicesSetting } from './services/real-voices/setting';
@@ -786,6 +788,7 @@ app.route('/api', upNextRoutes); // "Up next" — GET/POST/DELETE /api/me/up-nex
 app.route('/api', audioBackfillRoutes); // /api/admin/audio/* (docs/AUDIO.md)
 app.route('/api', transcriptTimingRoutes); // /api/admin/transcript-timing*, /api/admin/podcasts/episodes/:id/resegment (docs/PODCASTS.md "Checking the timing")
 app.route('/api', userAudioRoutes); // 🎧 My audio: /api/my-audio* (docs/REAL_VOICES.md "My audio")
+app.route('/api', recordingCardsRoutes); // ✨ Make flashcards from a recording: /api/recording-cards* (docs/REAL_VOICES.md "Flashcards from a recording")
 app.route('/api', realVoicesRoutes); // 🎧 Real voices: /api/real-voices[/clip|/segments], PUT /api/profile/real-voices, /api/admin/real-voices/* (docs/REAL_VOICES.md)
 app.route('/api', audioSettingsRoutes); // /api/admin/audio/settings|sample (docs/AUDIO.md "Providers")
 
@@ -6459,6 +6462,18 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
           } catch (err) {
             console.error('[Queue] my audio crashed:', m.audioId, err);
             message.retry({ delaySeconds: 60 });
+          }
+          continue;
+        }
+        // ✨ Make flashcards from a recording (docs/REAL_VOICES.md): one Claude call; the job row says how it ended.
+        if (isRecordingCardsMessage(message.body)) {
+          const m = message.body;
+          try {
+            console.log('[Queue] recording cards', m.jobId, await runRecordingCardsJob(env, m.jobId));
+            message.ack();
+          } catch (err) {
+            console.error('[Queue] recording cards crashed:', m.jobId, err);
+            message.retry({ delaySeconds: 30 });
           }
           continue;
         }
