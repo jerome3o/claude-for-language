@@ -131,6 +131,10 @@ jobs:
           # v6's default ('enhanced') caching is a proprietary service under its own terms; 'basic' is the
           # open-source (MIT) provider built on actions/cache, keyed on the build files.
           cache-provider: basic
+          # Basic caching keeps ONE entry per build-files hash. This job and the release job check out the
+          # same files, so they share a key and ran side by side racing to save it ("Unable to reserve
+          # cache"): only the release job (the most dependencies) writes it; this one restores it.
+          cache-read-only: true
 
       # Robolectric downloads its android-all-instrumented jars (one per SDK the tests pin) into
       # ~/.m2 at test time; keep them between runs.
