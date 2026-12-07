@@ -78,7 +78,7 @@ export async function getVideo(db: D1Database, id: string): Promise<WatchVideoRo
 /** A new transcript row (queued), or false when one exists already. */
 export async function insertVideo(
   db: D1Database,
-  v: { id: string; title: string; channel: string | null; duration_ms: number; userId: string },
+  v: { id: string; title: string; channel: string | null; duration_ms: number | null; userId: string },
 ): Promise<boolean> {
   const res = await db
     .prepare(

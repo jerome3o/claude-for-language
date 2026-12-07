@@ -151,6 +151,7 @@ class WatchParityTest {
             assertEquals(p["detail"]!!.str, k.detail, "detail $fj")
             assertEquals(p["openOnYouTube"]!!.jsonPrimitive.boolean, k.openOnYouTube, "open $fj")
             assertEquals(p["retry"]!!.jsonPrimitive.boolean, k.retry, "retry $fj")
+            assertEquals(p["reader"]!!.jsonPrimitive.boolean, k.reader, "reader $fj")
         }
         for (c in f["timeouts"]!!.jsonArray.map { it.jsonObject }) {
             assertEquals(

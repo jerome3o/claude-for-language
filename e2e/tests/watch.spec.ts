@@ -159,8 +159,8 @@ test('watch: a player that fails says why in its place — embedding off, or nev
   await page.waitForLoadState('networkidle');
   await page.goto(`/watch/${VIDEO_ID}?source=paste`);
   const problem = page.getByTestId('watch-player-problem');
-  await expect(problem).toContainText("This video's owner doesn't allow it to play inside other apps");
-  await expect(problem.getByRole('link', { name: 'Open on YouTube ↗' })).toHaveAttribute('href', `https://www.youtube.com/watch?v=${VIDEO_ID}`);
+  await expect(problem).toContainText("This video can't play inside the app");
+  await expect(problem.getByRole('link', { name: '▶ Watch on YouTube ↗' })).toHaveAttribute('href', `https://www.youtube.com/watch?v=${VIDEO_ID}`);
   await expect(problem.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   await expect(page.getByTestId('watch-stand-in')).toHaveCount(0);
 

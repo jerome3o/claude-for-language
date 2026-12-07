@@ -428,3 +428,16 @@
 .rv-row-notice {
   margin-left: 44px;
 }
+
+/* 🗣 Shadow on the source page: the panel stays in view at the top while the sentences scroll under it. */
+.rv-source-page .rv-shadow-dock {
+  position: sticky;
+  top: 0.25rem;
+  z-index: 2;
+  margin-bottom: 0.5rem;
+}
+
+.rv-source-page .rv-seg--shadow {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  border-radius: 8px;
+}

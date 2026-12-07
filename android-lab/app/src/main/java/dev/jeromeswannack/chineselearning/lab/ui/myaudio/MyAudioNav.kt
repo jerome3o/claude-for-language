@@ -59,8 +59,18 @@ import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
 import dev.jeromeswannack.chineselearning.lab.ui.realvoices.playClip
 import dev.jeromeswannack.chineselearning.lab.ui.realvoices.rememberClipPlayer
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowActions
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowLine
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowPanel
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowPanelLine
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowSource
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowStartChip
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowUi
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.rememberShadowLoop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * 🎧 My audio (docs/REAL_VOICES.md "My audio"; web pages/MyAudioPage.tsx + RealVoicesSourcePage.tsx):
@@ -239,14 +249,40 @@ private fun MyAudioRoute(nav: LabNav) {
 data class SourceUi(val source: RealVoiceSourceDto? = null, val segments: List<RealVoiceSegment> = emptyList(), val at: Long = 0, val error: String? = null)
 
 @Composable
-fun SourceScreen(ui: SourceUi, playing: String?, onBack: () -> Unit, onPlay: (RealVoiceSegment) -> Unit, notice: String? = null) {
+fun SourceScreen(
+    ui: SourceUi,
+    playing: String?,
+    onBack: () -> Unit,
+    onPlay: (RealVoiceSegment) -> Unit,
+    notice: String? = null,
+    /** 🗣 Shadow: say each sentence after the real speaker (docs/REAL_VOICES.md "Shadow"). */
+    shadow: ShadowUi = ShadowUi(),
+    shadowActions: ShadowActions = ShadowActions(),
+    onShadow: (() -> Unit)? = null,
+) {
     val src = ui.source
     val atIndex = ui.segments.lastOrNull { it.start_ms <= ui.at }?.i ?: ui.segments.firstOrNull()?.i
+    val shadowSeg = if (shadow.active) ui.segments.getOrNull(shadow.index) else null
     LabScreen(src?.title ?: "🎧 Real voices", onBack = onBack, subtitle = src?.let { s -> listOfNotNull(RealVoices.KIND_LABELS[s.kind], s.label).joinToString(" · ") }, modifier = Modifier.testTag("real-voices-source")) {
         ui.error?.let { e -> item { InlineNotice(e, kind = NoticeKind.Error) } }
         notice?.let { n -> item { InlineNotice(n) } }
+        if (shadow.active) {
+            item(key = "shadow") {
+                ShadowPanel(
+                    shadow, shadowActions,
+                    shadowSeg?.let { ShadowPanelLine(it.text, it.pinyin, it.english, RealVoices.formatTime(it.start_ms), it.speaker) },
+                )
+            }
+        } else if (onShadow != null && src != null && RealVoices.isAudioPlayable(src.playable) && ui.segments.isNotEmpty()) {
+            item(key = "shadow-start") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ShadowStartChip(enabled = true, onClick = onShadow)
+                    Text("Say each sentence after the speaker", style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
+                }
+            }
+        }
         items(ui.segments, key = { it.i }) { s ->
-            val at = s.i == atIndex
+            val at = s.i == atIndex || s.i == shadowSeg?.i
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (at) Lab.colors.accentSoft else Lab.colors.card).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -278,9 +314,57 @@ private fun SourceRoute(nav: LabNav, src: String, at: Long) {
             .onSuccess { r -> ui = ui.copy(source = r.source, segments = r.segments, error = null) }
             .onFailure { e -> ui = ui.copy(error = e.userMessage()) }
     }
-    SourceScreen(ui, playing, nav::back, { s ->
-        val source = ui.source ?: return@SourceScreen
+    fun play(s: RealVoiceSegment) {
+        val source = ui.source ?: return
         val m = RealVoiceMatch(id = "seg", src = source.src, kind = source.kind, source_id = source.source_id, playable = source.playable, media_path = source.media_path, segment = s, segment_count = source.segment_count)
         playClip(app, scope, player, "seg:${s.i}", m, RealVoices.sentenceWindow(s), "sentence", "source") { notice = it }
-    }, notice)
+    }
+    var loadingMore by remember { mutableStateOf(false) }
+    // 🗣 Shadow over the sentences on the page (the next 40 are fetched as it nears the last one).
+    val shadow = rememberShadowLoop(
+        ShadowSource(
+            surface = "my_audio",
+            count = ui.segments.size,
+            line = { k -> ui.segments.getOrNull(k)?.let { ShadowLine(it.text, maxOf(0L, it.end_ms - it.start_ms)) } },
+            playLine = { k, done ->
+                val s = ui.segments.getOrNull(k)
+                if (s == null) done()
+                else {
+                    val id = "seg:${s.i}"
+                    if (player.playing.value == id) player.stop()
+                    play(s)
+                    // Its end: the clip playing, then not (or it never started — offline, a failure: 4 s).
+                    scope.launch {
+                        val started = withTimeoutOrNull(4000) { player.playing.first { it == id } } != null
+                        if (started) player.playing.first { it != id }
+                        done()
+                    }
+                }
+            },
+            stopAudio = { player.stop() },
+            onLineChange = { k ->
+                val last = ui.segments.lastOrNull()
+                if (k >= ui.segments.size - 3 && last != null && !loadingMore) {
+                    loadingMore = true
+                    scope.launch {
+                        runCatching { RealVoicesStore.segments(app, src, last.i + 1, last.i + 40) }
+                            .onSuccess { r -> ui = ui.copy(segments = ui.segments + r.segments.filter { n -> n.i > last.i && ui.segments.none { o -> o.i == n.i } }) }
+                        loadingMore = false
+                    }
+                }
+            },
+        ),
+    )
+    SourceScreen(
+        ui, playing, nav::back,
+        { s -> if (shadow.ui.active) shadow.goTo(ui.segments.indexOfFirst { it.i == s.i }) else play(s) },
+        notice,
+        shadow = shadow.ui,
+        shadowActions = shadow.actions,
+        onShadow = {
+            player.stop()
+            val atIndex = ui.segments.lastOrNull { it.start_ms <= ui.at }?.i ?: ui.segments.firstOrNull()?.i
+            shadow.start(maxOf(0, ui.segments.indexOfFirst { it.i == atIndex }))
+        },
+    )
 }

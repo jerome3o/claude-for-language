@@ -25,7 +25,21 @@ export interface WatchPlayerProblem {
   openOnYouTube: boolean;
   /** Offer "Try again" (rebuild the player). */
   retry: boolean;
+  /**
+   * The video can never play inside an app (its owner turned embedding off, 101 / 150): the player becomes the
+   * READER — the transcript line by line, each line read with the app voice, 🗣 Shadow on top (docs/WATCH.md
+   * "When the video can't play here").
+   */
+  reader: boolean;
 }
+
+/** The reader's words in the player's place (embedding off). */
+export const WATCH_READER_NOTE =
+  'Its owner doesn’t let it play inside other apps. Read it here line by line instead — each line is read by the app’s voice, not the original speakers — and 🗣 Shadow works on it too.';
+/** Where the real voices are: the channel's own downloads in 🎧 My audio. */
+export const WATCH_READER_REAL_VOICES = 'For the real voices: download the channel’s MP3s and add them to 🎧 My audio — Shadow works there with the original speakers.';
+/** The line card's label in the reader: honest about whose voice it is. */
+export const WATCH_READER_VOICE = '🔊 App voice — not the original speaker';
 
 /** The words for a failure. */
 export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProblem {
@@ -37,6 +51,7 @@ export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProb
       detail: "YouTube's player didn't start. The connection may be slow — try again, or watch it in YouTube. The transcript below still works.",
       openOnYouTube: true,
       retry: true,
+      reader: false,
     };
   }
   if (failure.kind === 'script') {
@@ -47,6 +62,7 @@ export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProb
       detail: 'Check the connection and try again. The transcript below still works.',
       openOnYouTube: true,
       retry: true,
+      reader: false,
     };
   }
   const code = failure.code;
@@ -56,10 +72,11 @@ export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProb
     case 150:
       return {
         ...base,
-        headline: "This video's owner doesn't allow it to play inside other apps",
-        detail: 'Watch it in YouTube instead — the transcript below still works for following along.',
+        headline: "This video can't play inside the app",
+        detail: WATCH_READER_NOTE,
         openOnYouTube: true,
         retry: false,
+        reader: true,
       };
     case 100:
       return {
@@ -68,6 +85,7 @@ export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProb
         detail: "It was removed, or it's private.",
         openOnYouTube: true,
         retry: false,
+        reader: false,
       };
     case 2:
       return {
@@ -76,6 +94,7 @@ export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProb
         detail: 'The link may be cut short. Open it in YouTube and share it again.',
         openOnYouTube: true,
         retry: false,
+        reader: false,
       };
     case 5:
       return {
@@ -84,6 +103,7 @@ export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProb
         detail: "This device's player couldn't play it (error 5). Try again, or watch it in YouTube.",
         openOnYouTube: true,
         retry: true,
+        reader: false,
       };
     case 152:
     case 153:
@@ -93,6 +113,7 @@ export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProb
         detail: `YouTube didn't accept where the player is running (error ${code}). Try again, or watch it in YouTube.`,
         openOnYouTube: true,
         retry: true,
+        reader: false,
       };
     default:
       return {
@@ -101,6 +122,7 @@ export function watchPlayerProblem(failure: WatchPlayerFailure): WatchPlayerProb
         detail: `YouTube's player stopped with error ${code}. Try again, or watch it in YouTube.`,
         openOnYouTube: true,
         retry: true,
+        reader: false,
       };
   }
 }

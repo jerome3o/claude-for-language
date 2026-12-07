@@ -5,6 +5,7 @@ import {
   activeLineIndex,
   focusStillHolds,
   lineEndCrossed,
+  linePauseMs,
   lineSeekMs,
   nextWatchReveal,
   nextWatchSpeed,
@@ -25,8 +26,11 @@ import {
   watchShowFollowChip,
   watchPlayerProblem,
   WATCH_PLAYER_READY_TIMEOUT_MS,
+  WATCH_READER_REAL_VOICES,
+  WATCH_READER_VOICE,
   type WatchVideoDetail,
 } from '@shared/watch';
+import { SHADOW_COPY } from '@shared/shadow';
 import { useNetwork } from '../contexts/NetworkContext';
 import { addWatchVideo, retryWatchVideo } from '../api/watch';
 import {
@@ -46,6 +50,11 @@ import { createWatchPlayer, type WatchPlayer, type WatchPlayerInfo } from '../co
 import { ChatWordsText, type TappedWord } from '../components/chat/ChatWords';
 import { useKnownHanzi } from '../components/reader/ReaderWords';
 import { useExplorer } from '../components/explorer/ExplorerContext';
+import { ShadowPanel } from '../components/shadow/ShadowPanel';
+import { useShadowLoop } from '../components/shadow/useShadowLoop';
+import { getTTSWithCache, ttsCacheKey } from '../services/ttsCache';
+import { isAudioCached } from '../services/audioCache';
+import { createAudioPlayer } from '../utils/audioPlayback';
 import '../components/chat/chat-learning.css';
 import './WatchPage.css';
 
@@ -109,6 +118,14 @@ export function WatchPlayerPage() {
   const listRef = useRef<HTMLOListElement | null>(null);
   const lastSentRef = useRef(0);
   const lastSavedRef = useRef(0);
+  // 🗣 Shadow on the YouTube player: the line playing for the loop and what to call at its pause point.
+  const shadowEndRef = useRef<{ at: number; done: () => void } | null>(null);
+  const shadowOnRef = useRef(false);
+  // The reader (embedding off): each line read by the app voice (practice TTS, cached on the device).
+  const ttsRef = useRef<ReturnType<typeof createAudioPlayer> | null>(null);
+  if (!ttsRef.current) ttsRef.current = createAudioPlayer();
+  const [readerPlaying, setReaderPlaying] = useState(false);
+  const readerChainRef = useRef(false);
 
   const lines: WatchLine[] = useMemo(() => video?.lines ?? [], [video]);
   const linesRef = useRef(lines);
@@ -143,6 +160,30 @@ export function WatchPlayerPage() {
       alive = false;
     };
   }, [id]);
+
+  // Embedding off (YouTube 101 / 150): no video here — the reader (the app voice + 🗣 Shadow). docs/WATCH.md.
+  const readerMode = !!problem?.reader;
+  const readerReported = useRef(false);
+  const readerModeRef = useRef(false);
+  readerModeRef.current = readerMode;
+  useEffect(() => {
+    if (!readerMode || readerReported.current) return;
+    readerReported.current = true;
+    track('watch.reader_mode', { code: problem?.code ?? 0 });
+  }, [readerMode, problem]);
+
+  // ---- An embedding-off video nobody added yet: add it without its length (the job reads it whole).
+  useEffect(() => {
+    if (!missing || !readerMode || info || addingRef.current || !isOnline) return;
+    addingRef.current = true;
+    addWatchVideo({ video_id: id, embeddable: false, source })
+      .then(({ video: v }) => {
+        setMissing(false);
+        setVideo(v);
+        void storeWatchVideo(v);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Could not add the video'));
+  }, [missing, readerMode, info, id, isOnline, source]);
 
   // ---- First time anyone watches it here: add it once the player knows its length.
   useEffect(() => {
@@ -238,7 +279,16 @@ export function WatchPlayerPage() {
       lastMsRef.current = now;
       const isPlaying = p.isPlaying();
       const ls = linesRef.current;
-      if (isPlaying && prefsRef.current.pause && Date.now() > guardUntilRef.current) {
+      // 🗣 Shadow: the line ends → pause → the loop opens the microphone (nothing plays into the take).
+      const shadowEnd = shadowEndRef.current;
+      if (shadowEnd && Date.now() > guardUntilRef.current && now >= shadowEnd.at) {
+        shadowEndRef.current = null;
+        p.pause();
+        heldRef.current = true;
+        setHeld(true);
+        shadowEnd.done();
+      }
+      if (isPlaying && prefsRef.current.pause && !shadowOnRef.current && Date.now() > guardUntilRef.current) {
         const crossed = lineEndCrossed(ls, prev, now, focusRef.current);
         if (crossed !== null) {
           p.pause();
@@ -322,12 +372,84 @@ export function WatchPlayerPage() {
     setFollowing(true);
   };
 
+  /** The reader: line i read by the app voice; `onEnded` when it finished (or couldn't play — offline, nothing kept). */
+  const speakLine = useCallback((i: number, onEnded?: () => void, action?: string) => {
+    const l = linesRef.current[i];
+    const tts = ttsRef.current;
+    if (!l || !tts) {
+      onEnded?.();
+      return;
+    }
+    const playId = tts.claim();
+    setReaderPlaying(true);
+    void (async () => {
+      const cached = await isAudioCached(ttsCacheKey(l.zh)).catch(() => false);
+      const blob = await getTTSWithCache(l.zh);
+      if (!tts.isCurrent(playId)) return;
+      if (action) track('watch.reader_play', { action, cached });
+      if (!blob) {
+        setReaderPlaying(false);
+        onEnded?.();
+        return;
+      }
+      tts.setRate(readWatchSpeed());
+      tts.play(blob, {
+        label: 'watch-reader',
+        onEnded: () => {
+          setReaderPlaying(false);
+          onEnded?.();
+        },
+        onError: () => {
+          setReaderPlaying(false);
+          onEnded?.();
+        },
+        onInterrupted: () => setReaderPlaying(false),
+      });
+    })();
+  }, []);
+
+  const stopReader = useCallback(() => {
+    readerChainRef.current = false;
+    ttsRef.current?.stop();
+    setReaderPlaying(false);
+  }, []);
+  useEffect(() => () => ttsRef.current?.dispose(), []);
+
+  /** The reader's ▶: line after line from `i` with the app voice, the card following. */
+  const readOn = useCallback((i: number) => {
+    const ls = linesRef.current;
+    if (i < 0 || i >= ls.length) {
+      readerChainRef.current = false;
+      return;
+    }
+    readerChainRef.current = true;
+    focusRef.current = i;
+    setFocus(i);
+    lastMsRef.current = lineSeekMs(ls, i);
+    setMs(lineSeekMs(ls, i));
+    speakLine(i, () => {
+      if (readerChainRef.current) readOn(i + 1);
+    });
+  }, [speakLine]);
+
   const goLine = useCallback(
     (i: number, action: 'prev' | 'replay' | 'next' | 'tap') => {
       const p = playerRef.current;
       const ls = linesRef.current;
       if (i < 0 || i >= ls.length) return;
       track('watch.line', { action });
+      if (readerModeRef.current) {
+        readerChainRef.current = false;
+        followingRef.current = true;
+        setFollowing(true);
+        focusRef.current = i;
+        setFocus(i);
+        // No player clock in the reader: "now" is the line's own start, so the card shows it.
+        lastMsRef.current = lineSeekMs(ls, i);
+        setMs(lineSeekMs(ls, i));
+        speakLine(i, undefined, action);
+        return;
+      }
       followingRef.current = true;
       setFollowing(true);
       focusRef.current = i;
@@ -347,6 +469,14 @@ export function WatchPlayerPage() {
   );
 
   const togglePlay = () => {
+    if (readerMode) {
+      if (readerPlaying) stopReader();
+      else {
+        track('watch.reader_play', { action: 'play_on', cached: false });
+        readOn(active < 0 ? 0 : active);
+      }
+      return;
+    }
     const p = playerRef.current;
     if (!p) return;
     if (p.isPlaying()) p.pause();
@@ -374,6 +504,7 @@ export function WatchPlayerPage() {
     setSpeed(next);
     writeWatchSpeed(next);
     playerRef.current?.setRate(next);
+    ttsRef.current?.setRate(next);
     track('watch.speed', { speed: next });
   };
 
@@ -407,11 +538,60 @@ export function WatchPlayerPage() {
     }
   };
 
+  // ---- 🗣 Shadow: play the line (YouTube, or the app voice in the reader) → its end pauses → the microphone.
+  const shadow = useShadowLoop({
+    surface: readerMode ? 'watch_reader' : 'watch',
+    count: lines.length,
+    line: (i) => {
+      const l = linesRef.current[i];
+      return l ? { zh: l.zh, durationMs: Math.max(0, l.end_ms - l.start_ms) } : null;
+    },
+    playLine: (i, done) => {
+      const p = playerRef.current;
+      const ls = linesRef.current;
+      if (readerModeRef.current || !p) {
+        speakLine(i, done);
+        return;
+      }
+      const at = lineSeekMs(ls, i);
+      guardUntilRef.current = Date.now() + SEEK_GUARD_MS;
+      heldRef.current = false;
+      setHeld(false);
+      lastMsRef.current = at;
+      setMs(at);
+      shadowEndRef.current = { at: linePauseMs(ls, i), done };
+      p.seekTo(at);
+      p.play();
+    },
+    stopAudio: () => {
+      shadowEndRef.current = null;
+      if (playerRef.current?.isPlaying()) playerRef.current.pause();
+      stopReader();
+    },
+    onLineChange: (i) => {
+      focusRef.current = i;
+      setFocus(i);
+      if (readerModeRef.current || !playerRef.current) {
+        lastMsRef.current = lineSeekMs(linesRef.current, i);
+        setMs(lineSeekMs(linesRef.current, i));
+      }
+      followingRef.current = true;
+      setFollowing(true);
+    },
+  });
+  shadowOnRef.current = shadow.active;
+
+  const startShadow = () => {
+    readerChainRef.current = false;
+    shadow.start(active < 0 ? 0 : active);
+  };
+
   const reveal = watchLineReveal(prefs.listen, revealed[active]);
   const covered = prefs.listen && reveal === 'listen';
   const showHanzi = !prefs.listen || reveal !== 'listen';
   const showPinyin = prefs.listen ? reveal === 'pinyin' || reveal === 'english' : prefs.pinyin;
   const showEnglish = prefs.listen ? reveal === 'english' : prefs.english;
+  const shadowLine = shadow.active ? lines[shadow.index] ?? null : null;
   const title = video?.title || info?.title || 'YouTube video';
   const status = video ? watchStatusLine(video) : null;
 
@@ -432,7 +612,7 @@ export function WatchPlayerPage() {
       <div className="watch-layout">
         <div className="watch-video-col">
           {/* YouTube's terms: the player is at least 200 × 200 and nothing is drawn over it. */}
-          <div className="watch-video" ref={boxRef} data-testid="watch-video">
+          <div className={`watch-video${readerMode ? ' watch-video--reader' : ''}`} ref={boxRef} data-testid="watch-video">
             {!isOnline && (
               <div className="watch-video-msg">
                 <span aria-hidden="true">📶</span>
@@ -441,9 +621,10 @@ export function WatchPlayerPage() {
             )}
             {isOnline && problem && (
               // In the player's place — the player is gone, never covered (YouTube's terms).
-              <div className="watch-video-msg watch-video-problem" role="alert" data-testid="watch-player-problem">
+              <div className={`watch-video-msg watch-video-problem${problem.reader ? ' watch-video-reader' : ''}`} role="alert" data-testid="watch-player-problem">
                 <strong>{problem.headline}</strong>
                 <small>{problem.detail}</small>
+                {problem.reader && <small className="watch-reader-real" data-testid="watch-reader-real-voices">{WATCH_READER_REAL_VOICES}</small>}
                 <div className="watch-video-problem-actions">
                   {problem.retry && (
                     <button type="button" className="btn btn-sm btn-secondary" onClick={retryPlayer}>
@@ -452,8 +633,13 @@ export function WatchPlayerPage() {
                   )}
                   {problem.openOnYouTube && (
                     <a className="btn btn-sm btn-primary" href={youtubeWatchUrl(id)} target="_blank" rel="noopener noreferrer">
-                      Open on YouTube ↗
+                      {problem.reader ? '▶ Watch on YouTube ↗' : 'Open on YouTube ↗'}
                     </a>
+                  )}
+                  {problem.reader && (
+                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => navigate('/my-audio')}>
+                      🎧 My audio
+                    </button>
                   )}
                 </div>
               </div>
@@ -474,13 +660,25 @@ export function WatchPlayerPage() {
               )}
             </div>
           )}
-          {missing && !info && isOnline && <div className="watch-banner">Loading the video…</div>}
+          {missing && !info && !readerMode && isOnline && <div className="watch-banner">Loading the video…</div>}
           {error && (
             <p className="watch-problem" role="alert">
               {error}
             </p>
           )}
 
+          {shadow.active ? (
+            <ShadowPanel
+              loop={shadow}
+              count={lines.length}
+              line={shadowLine ? { zh: shadowLine.zh, pinyin: shadowLine.pinyin, english: shadowLine.english, time: watchClock(shadowLine.start_ms), speaker: shadowLine.speaker } : null}
+              renderChinese={(zh) => <ChatWordsText text={zh} words={null} showPinyin={false} known={known} onTapWord={tapWord} />}
+              voiceNote={readerMode ? WATCH_READER_VOICE : undefined}
+              speed={{ label: watchSpeedLabel(speed), onChange: changeSpeed }}
+              testId="watch-shadow"
+            />
+          ) : (
+          <>
           <div
             className={`watch-card${covered ? ' watch-card-covered' : ''}${prefs.listen ? ' watch-card-tappable' : ''}`}
             data-testid="watch-card"
@@ -493,6 +691,7 @@ export function WatchPlayerPage() {
                 <div className="watch-card-meta">
                   <span>{watchClock(line.start_ms)}</span>
                   {line.speaker && <span className="watch-card-speaker">{line.speaker}</span>}
+                  {readerMode && <span className="watch-card-voice" data-testid="watch-reader-voice">{WATCH_READER_VOICE}</span>}
                 </div>
                 {showHanzi ? (
                   <div className="watch-card-zh" lang="zh-CN">
@@ -506,7 +705,7 @@ export function WatchPlayerPage() {
               </>
             ) : (
               <div className="watch-card-empty">
-                {lines.length ? (isOnline && !problem ? 'Press ▶ — the first line is at ' + watchClock(lines[0].start_ms) : 'Tap a line, or ⏭, to read it here.') : working ? 'The first lines are on their way…' : loaded ? 'No transcript yet.' : ''}
+                {lines.length ? (isOnline && (!problem || readerMode) ? (readerMode ? 'Press ▶ — the app voice reads the lines from ' : 'Press ▶ — the first line is at ') + watchClock(lines[0].start_ms) : 'Tap a line, or ⏭, to read it here.') : working ? (readerMode ? 'The transcript is being made from the video on YouTube…' : 'The first lines are on their way…') : loaded ? 'No transcript yet.' : ''}
               </div>
             )}
           </div>
@@ -518,8 +717,15 @@ export function WatchPlayerPage() {
             <button type="button" className="watch-ctl watch-ctl-big" onClick={() => goLine(active < 0 ? 0 : active, 'replay')} disabled={!lines.length} aria-label="Replay this line">
               🔁
             </button>
-            <button type="button" className="watch-ctl" onClick={togglePlay} disabled={!info} aria-label={playing ? 'Pause' : 'Play'} data-testid="watch-play">
-              {playing ? '❚❚' : '▶'}
+            <button
+              type="button"
+              className="watch-ctl"
+              onClick={togglePlay}
+              disabled={readerMode ? !lines.length : !info}
+              aria-label={(readerMode ? readerPlaying : playing) ? 'Pause' : readerMode ? 'Read on with the app voice' : 'Play'}
+              data-testid="watch-play"
+            >
+              {(readerMode ? readerPlaying : playing) ? '❚❚' : '▶'}
             </button>
             <button type="button" className="watch-ctl" onClick={() => goLine(stepLine(lines.length, active, 1), 'next')} disabled={!lines.length} aria-label="Next line">
               ⏭
@@ -529,7 +735,22 @@ export function WatchPlayerPage() {
             </button>
           </div>
 
+          </>
+          )}
+
           <div className="watch-toggles">
+            {!shadow.active && (
+              <button
+                type="button"
+                className="watch-chip watch-chip-shadow"
+                onClick={startShadow}
+                disabled={!lines.length || (!info && !readerMode && isOnline)}
+                title={SHADOW_COPY.hint}
+                data-testid="watch-shadow-start"
+              >
+                {SHADOW_COPY.chip}
+              </button>
+            )}
             <button type="button" className={`watch-chip${prefs.pause ? ' on' : ''}`} aria-pressed={prefs.pause} onClick={() => setPref('pause', !prefs.pause)} data-testid="watch-pause-mode">
               ⏸ Pause after each line
             </button>

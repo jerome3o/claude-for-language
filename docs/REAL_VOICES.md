@@ -194,6 +194,12 @@ m4b / mp4, aac, wav, ogg / opus, webm, flac; ≤ 500 MB), give it a title and an
 - **Open** = the source page (web `/real-voices/source?src=upload:<id>`, Lab the same path — its own screen in
   `ui/myaudio/MyAudioNav.kt`): the transcript, ▶ per sentence, ▶ Play on (web). Rename (`PATCH`), Delete (the file,
   its index and the row).
+- **🗣 Shadow** on the source page (web and Lab, docs/WATCH.md "Shadow"): say each sentence straight after the real
+  speaker — the sentence plays (its clip), the microphone opens by itself (or a tap on 🎤), "You said" + the score,
+  🔁 / 🎤 / ➡; the next 40 sentences are fetched as it nears the last one on the page. A tap on a row's ▶ while
+  shadowing moves the loop there. The best route for a YouTube channel whose videos can't play inside the app
+  (embedding off): download the channel's own MP3s and upload them here — Shadow then uses the original voices.
+  Analytics `shadow.* { surface: my_audio }`; E2E `e2e/tests/shadow.spec.ts`.
 - Data: `user_audio` + `user_audio_parts` (migration 0163). Cost guard `jobs`: `POST /api/my-audio` and `…/retry`.
 - Analytics: `my_audio.upload { mb, parts }` (server), `my_audio.open { status }`, `my_audio.delete`,
   `server.user_audio_transcribed { ok, stage, minutes, segments }`.

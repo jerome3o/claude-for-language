@@ -3,7 +3,7 @@ import { createSqliteD1 } from '../../__tests__/sqlite-d1';
 import type { Env } from '../../../types';
 import { getVideo, insertVideo, linkVideoUser, parseChunks, parseLines, savePosition, getVideoUser, videoDetail } from '../store';
 import { resetFailedVideo, runWatchTranscriptJob, type WatchTranscriptMessage } from '../job';
-import { ClipOffsetsUnsupported, fakeWatchTranscriber, geminiWatchTranscriber, watchPrompt, type WatchTranscriber } from '../transcribe';
+import { ClipOffsetsUnsupported, FAKE_UNKNOWN_LENGTH_MS, fakeWatchTranscriber, geminiWatchTranscriber, watchPrompt, type WatchTranscriber } from '../transcribe';
 import { resetGeminiModelMemory } from '../../gemini';
 import { fakeSegmentTranslate } from '../../podcasts/translate';
 
@@ -98,6 +98,28 @@ describe('runWatchTranscriptJob', () => {
     const outs = await runToEnd(env, { transcriber, translate: null, requeue });
     expect(outs[outs.length - 1]).toBe('failed');
     expect((await getVideo(db, VID))!.error).toMatch(/video unavailable/);
+  });
+
+  it('a video added without its length (embedding off) is read whole and its last line sets the length', async () => {
+    const db = await createSqliteD1();
+    await db.prepare("INSERT INTO users (id, email, name) VALUES ('u1', 'u1@example.com', 'U')").run();
+    await insertVideo(db, { id: VID, title: 'YouTube video', channel: null, duration_ms: null, userId: 'u1' });
+    const env = { DB: db, GEMINI_API_KEY: 'g', ANTHROPIC_API_KEY: 'a' } as unknown as Env;
+    const seen: Array<{ whole?: boolean; end: number }> = [];
+    const fake = fakeWatchTranscriber();
+    const transcriber: WatchTranscriber = async (req) => {
+      seen.push({ whole: req.whole, end: req.window.end_ms });
+      return fake(req);
+    };
+    const outs = await runToEnd(env, { transcriber, translate: fakeSegmentTranslate(), requeue: async () => {} });
+    expect(outs[outs.length - 1]).toBe('done');
+    expect(seen).toEqual([{ whole: true, end: 60 * 60 * 1000 }]);
+    const row = (await getVideo(db, VID))!;
+    expect(row.status).toBe('ready');
+    const lines = parseLines(row.lines_json);
+    expect(lines.length).toBeGreaterThan(20);
+    expect(row.duration_ms).toBe(lines[lines.length - 1].end_ms + 1000);
+    expect(row.duration_ms).toBeLessThanOrEqual(FAKE_UNKNOWN_LENGTH_MS + 1000);
   });
 
   it('reads the whole video when clipping offsets are refused', async () => {

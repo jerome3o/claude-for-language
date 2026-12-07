@@ -723,3 +723,36 @@
     padding-right: 0;
   }
 }
+
+/* The reader (embedding off, docs/WATCH.md): no player — the box shrinks to its message. */
+.watch-video.watch-video--reader {
+  aspect-ratio: auto;
+  min-height: 0;
+  height: auto;
+}
+
+.watch-video--reader .watch-video-msg {
+  position: static;
+  padding: 0.75rem 1rem;
+  gap: 0.3rem;
+}
+
+.watch-video-problem .watch-reader-real {
+  color: #fde68a;
+}
+
+.watch-card-voice {
+  margin-left: auto;
+  color: #fde68a;
+  font-size: 0.75rem;
+}
+
+.watch-chip-shadow {
+  border-color: var(--w-accent);
+  color: var(--w-text);
+  font-weight: 600;
+}
+
+.watch-chip-shadow:disabled {
+  opacity: 0.45;
+}

@@ -53,7 +53,7 @@ data class WatchListDto(val videos: List<WatchVideoDto> = emptyList(), val avail
 data class WatchVideoResponse(val video: WatchVideoDto, val existing: Boolean = false)
 
 @Serializable
-data class WatchAddBody(val video_id: String, val duration_ms: Long, val title: String? = null, val source: String = "paste")
+data class WatchAddBody(val video_id: String, val duration_ms: Long?, val title: String? = null, val source: String = "paste", val embeddable: Boolean? = null)
 
 @Serializable
 data class WatchPositionBody(val position_ms: Long)

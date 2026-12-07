@@ -11,6 +11,8 @@ import dev.jeromeswannack.chineselearning.lab.core.watch.Watch
 import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import org.junit.After
+import dev.jeromeswannack.chineselearning.lab.ui.shadow.ShadowTags
+import androidx.compose.ui.test.onNodeWithContentDescription
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -34,21 +36,37 @@ class WatchPlayerProblemTest {
     @Before fun words() = DeviceWords.setForTests(Segmenter.shipped)
     @After fun reset() = DeviceWords.setForTests(null)
 
-    @Test fun embeddingOffSaysSoInThePlayersPlace() {
+    @Test fun embeddingOffBecomesTheReaderWithTheAppVoice() {
         var opened = 0
         var retried = 0
+        var myAudio = 0
+        var toggled = 0
+        var shadowed = 0
         var playerDrawn = false
-        val ui = WatchSamples.player(positionMs = 0).copy(ready = false, playing = false, playerProblem = Watch.playerProblem(Watch.PlayerFailure.Error(150)))
+        val ui = WatchSamples.player(positionMs = 0).copy(ready = false, playing = false, focus = 0, playerProblem = Watch.playerProblem(Watch.PlayerFailure.Error(150)))
         compose.setContent {
-            LabTheme { WatchPlayerScreen(ui, WatchPlayerActions(onOpenOnYouTube = { opened++ }, onRetryPlayer = { retried++ })) { m -> playerDrawn = true; VideoStandIn(m) } }
+            LabTheme {
+                WatchPlayerScreen(
+                    ui,
+                    WatchPlayerActions(onOpenOnYouTube = { opened++ }, onRetryPlayer = { retried++ }, onOpenMyAudio = { myAudio++ }, onToggle = { toggled++ }, onShadow = { shadowed++ }),
+                ) { m -> playerDrawn = true; VideoStandIn(m) }
+            }
         }
         compose.onNodeWithTag(WatchTags.PROBLEM).assertIsDisplayed()
-        compose.onNodeWithText("This video's owner doesn't allow it to play inside other apps").assertIsDisplayed()
-        compose.onNodeWithText("Open on YouTube ↗").performClick()
+        compose.onNodeWithText("This video can't play inside the app").assertIsDisplayed()
+        compose.onNodeWithText(Watch.READER_REAL_VOICES).assertIsDisplayed()
+        compose.onNodeWithText("▶ Watch on YouTube ↗").performClick()
         assertEquals(1, opened)
+        compose.onNodeWithText("🎧 My audio").performClick()
+        assertEquals(1, myAudio)
         assertEquals(0, compose.onAllNodesWithTextCount("Try again"))
         assertEquals(false, playerDrawn)
-        // The transcript still works.
+        // The line card says whose voice it is; ▶ reads on with the app voice; 🗣 Shadow starts.
+        compose.onNodeWithTag(WatchTags.READER_VOICE, useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Read on with the app voice").performClick()
+        assertEquals(1, toggled)
+        compose.onNodeWithTag(ShadowTags.START).performClick()
+        assertEquals(1, shadowed)
         compose.onNodeWithText("你怎么才回来？饭都凉了。").assertExists()
         assertEquals(0, retried)
     }
