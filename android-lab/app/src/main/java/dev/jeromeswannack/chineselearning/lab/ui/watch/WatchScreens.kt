@@ -386,9 +386,9 @@ fun WatchPlayerScreen(
     ui: WatchPlayerUi,
     actions: WatchPlayerActions,
     listState: LazyListState = rememberLazyListState(),
-    video: @Composable (Modifier) -> Unit = { m -> VideoStandIn(m) },
     shadow: ShadowUi = ShadowUi(),
     shadowActions: ShadowActions = ShadowActions(),
+    video: @Composable (Modifier) -> Unit = { m -> VideoStandIn(m) },
 ) {
     LabScreenFrame {
         BoxWithConstraints(Modifier.fillMaxSize()) {
