@@ -62,27 +62,31 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The parity tests regenerate their golden vectors by running the web app's
       # TypeScript (shared/scheduler, shared/decks, numberHanzi), so they need node_modules.
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
       - name: Setup Java
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # v6's default ('enhanced') caching is a proprietary service under its own terms; 'basic' is the
+          # open-source (MIT) provider built on actions/cache, keyed on the build files.
+          cache-provider: basic
 
       - name: Core unit tests (parity with the TypeScript)
         run: ./gradlew :core:test --no-daemon
@@ -90,7 +94,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lab-core-test-reports
           path: android-lab/core/build/reports/tests
@@ -102,7 +106,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # shared/data = the word-frequency list core ships as a resource ("Most common first",
           # the explorer's ranks and frequency decals); without it WordFrequency.shipped is null.
@@ -111,23 +115,27 @@ jobs:
             shared/data
 
       - name: Setup Java
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # v6's default ('enhanced') caching is a proprietary service under its own terms; 'basic' is the
+          # open-source (MIT) provider built on actions/cache, keyed on the build files.
+          cache-provider: basic
 
       # Robolectric downloads its android-all-instrumented jars (one per SDK the tests pin) into
       # ~/.m2 at test time; keep them between runs.
       - name: Cache Robolectric android-all jars
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-${{ hashFiles('android-lab/gradle/libs.versions.toml') }}
@@ -148,7 +156,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lab-test-reports
           path: android-lab/app/build/reports/tests
@@ -162,7 +170,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # shared/data = the word-frequency list core ships as a resource ("Most common first",
           # the explorer's ranks and frequency decals); without it WordFrequency.shipped is null.
@@ -171,18 +179,22 @@ jobs:
             shared/data
 
       - name: Setup Java
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # v6's default ('enhanced') caching is a proprietary service under its own terms; 'basic' is the
+          # open-source (MIT) provider built on actions/cache, keyed on the build files.
+          cache-provider: basic
 
       - name: Firebase config (google-services.json)
         env:
@@ -198,7 +210,7 @@ jobs:
         working-directory: android-lab
 
       - name: Upload debug APK artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chinese-learning-lab-debug-apk
           path: android-lab/app/build/outputs/apk/debug/app-debug.apk
@@ -214,7 +226,7 @@ jobs:
       is_release: ${{ env.IS_RELEASE }}
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # shared/data = the word-frequency list core ships as a resource ("Most common first",
           # the explorer's ranks and frequency decals); without it WordFrequency.shipped is null.
@@ -223,18 +235,22 @@ jobs:
             shared/data
 
       - name: Setup Java
-        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # v6's default ('enhanced') caching is a proprietary service under its own terms; 'basic' is the
+          # open-source (MIT) provider built on actions/cache, keyed on the build files.
+          cache-provider: basic
 
       # Chat notifications over FCM (android-lab/PUSH.md): the Firebase config, base64 in the
       # GOOGLE_SERVICES_JSON secret. Without it the build has no FCM (BuildConfig.FCM_* empty)
@@ -291,7 +307,7 @@ jobs:
 
       - name: Hand the signed APK and AAB to the publish job
         if: env.IS_RELEASE == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lab-release
           path: lab-release/
@@ -311,13 +327,13 @@ jobs:
       HAS_PLAY_KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
     steps:
       - name: Download the signed APK and AAB
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: lab-release
           path: .
 
       - name: Publish GitHub pre-release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: lab-v${{ env.APP_VERSION_NAME }}
           name: Lab v${{ env.APP_VERSION_NAME }}
@@ -383,7 +399,7 @@ jobs:
           packageName: dev.jeromeswannack.chineselearning.lab
           releaseFiles: chinese-learning-lab-v${{ env.APP_VERSION_NAME }}.aab
           releaseName: Lab v${{ env.APP_VERSION_NAME }}
-          track: internal
+          tracks: internal
           status: completed
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
 
@@ -400,7 +416,7 @@ jobs:
           packageName: dev.jeromeswannack.chineselearning.lab
           releaseFiles: chinese-learning-lab-v${{ env.APP_VERSION_NAME }}.aab
           releaseName: Lab v${{ env.APP_VERSION_NAME }}
-          track: internal
+          tracks: internal
           status: draft
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
 

@@ -4,7 +4,7 @@ This guide covers how to set up the Chinese Learning App for local development a
 
 ## Prerequisites
 
-- Node.js 20+
+- Node.js 24 (`.nvmrc`; CI runs 24, and 22.18+ also works — `engines` in package.json)
 - npm 9+
 - A Cloudflare account (free tier works)
 - Wrangler CLI (installed as dev dependency)
