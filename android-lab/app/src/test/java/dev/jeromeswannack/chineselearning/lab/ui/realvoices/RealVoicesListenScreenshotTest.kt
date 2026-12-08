@@ -15,6 +15,7 @@ import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.ui.homework.PassStudyCardScreenshots
 import dev.jeromeswannack.chineselearning.lab.ui.study.CardStartState
+import dev.jeromeswannack.chineselearning.lab.ui.study.LISTEN_REAL_AROUND_TAG
 import dev.jeromeswannack.chineselearning.lab.ui.study.LISTEN_REAL_ROW_TAG
 import dev.jeromeswannack.chineselearning.lab.ui.study.LISTEN_ROW_TAG
 import dev.jeromeswannack.chineselearning.lab.ui.study.ListenSeeds
@@ -105,7 +106,11 @@ class RealVoicesListenScreenshotTest : LabScreenshotTest() {
         show(CardTypes.AUDIO_TO_HANZI, revealed = false, pass = false, name = "real-voices-listen-01-question")
         // Four TTS sentences, then the lesson's line and the podcast's — never his own; no text anywhere.
         assertRealUnderSentences()
-        compose.onNodeWithText("🎧 Real · lesson · 3 Oct").assertExists()
+        compose.onNodeWithText("🎧 Real · lesson · 3 Oct · Minghui").assertExists()
+        // Which podcast it came from (Dec 2026): the show and the episode — neither says 服务员.
+        compose.onNodeWithText("🎧 Real · Made-up Mandarin Chat · Episode 3: Eating out").assertExists()
+        // ⟲ Around: the line with the one before and after, audio only — on both rows.
+        assertEquals(2, compose.onAllNodesWithTag(LISTEN_REAL_AROUND_TAG).fetchSemanticsNodes().size)
         compose.onNodeWithText("服务员，我们要点菜。", substring = true).assertDoesNotExist()
     }
 
@@ -117,6 +122,9 @@ class RealVoicesListenScreenshotTest : LabScreenshotTest() {
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
         compose.onNodeWithText("Your own voice (1)").assertExists()
+        // Each line's source is a link to it at that moment (the transcript around it).
+        assertTrue(compose.onAllNodesWithTag("real-voice-source-link").fetchSemanticsNodes().isNotEmpty())
+        compose.onRoot().captureRoboImage("screenshots/real-voices-listen-05-answer-open.png")
     }
 
     @Test fun passListeningQuestion() {

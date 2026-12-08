@@ -271,13 +271,127 @@ export function kindLabel(kind: RealVoiceKind): string {
   return REAL_VOICE_KIND_LABELS[kind] ?? kind;
 }
 
+/** The card a question-side row must not give away: its hanzi and its English. */
+export interface CardSpoilerFields {
+  hanzi?: string | null;
+  english?: string | null;
+}
+
+/** English words too common to give a card's meaning away (a title saying "the" tells nothing). */
+const SPOILER_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'you', 'your', 'are', 'was', 'not', 'but', 'this', 'that', 'from', 'one', 'sth',
+  'someone', 'something', 'somebody', 'have', 'has', 'its', 'our', 'can', 'all', 'out', 'who', 'how', 'what',
+  'about', 'into', 'very', 'just', 'get', 'got', 'also', 'etc',
+]);
+
+function hanOnly(s: string): string {
+  return Array.from(s).filter((c) => HAN.test(c)).join('');
+}
+
 /**
- * The label of a card's question-side row: never the title (it may contain the word). A lesson adds
- * its date (the label: "3 Oct"), which gives nothing away.
+ * Would this text (a podcast's / episode's / file's name) give the card away on its question side? It does when
+ * it contains the card's hanzi (Chinese characters only, in order: "去银行" contains 银行), or one of the card's
+ * English words (three letters or more, not a stopword; "Banks" counts for "bank").
  */
-export function questionRowLabel(kind: RealVoiceKind, label?: string | null): string {
-  const base = `🎧 Real · ${kindLabel(kind)}`;
-  return kind === 'call' && label ? `${base} · ${label}` : base;
+export function spoilsCard(text: string | null | undefined, card: CardSpoilerFields | null | undefined): boolean {
+  if (!text || !card) return false;
+  const hz = hanOnly(card.hanzi ?? '');
+  if (hz && hanOnly(text).includes(hz)) return true;
+  const keys = ((card.english ?? '').toLowerCase().match(/[a-z]+/g) ?? []).filter((w) => w.length >= 3 && !SPOILER_STOPWORDS.has(w));
+  if (!keys.length) return false;
+  const words = new Set(text.toLowerCase().match(/[a-z]+/g) ?? []);
+  return keys.some((k) => words.has(k) || words.has(`${k}s`) || words.has(`${k}es`));
+}
+
+/**
+ * The label of a card's question-side row — WHERE it comes from, never what is said (Jerome, Dec 2026: "add which
+ * podcast the audio came from"):
+ * - a podcast / one of his files: its names — "🎧 Real · Made-up Mandarin Chat · Episode 3" (the show / series, then the
+ *   episode / file title);
+ * - a lesson: "🎧 Real · lesson · 3 Oct · Minghui" (the date and who speaks give nothing away);
+ * - anything else (a kept conversation, a video): its kind — "🎧 Real · conversation".
+ * A name that would give the card away (`spoilsCard`: its hanzi or English word) is left out; with no name left
+ * the row says its kind ("🎧 Real · podcast").
+ */
+export function questionRowLabel(
+  m: Pick<RealVoiceMatch, 'kind' | 'label' | 'title'> & { segment?: Pick<RealVoiceSegment, 'speaker'> | null },
+  card?: CardSpoilerFields | null,
+): string {
+  const safe = (p: string | null | undefined): p is string => !!p && p.trim() !== '' && !spoilsCard(p, card);
+  let parts: string[];
+  if (m.kind === 'call') parts = [kindLabel(m.kind), ...[m.label, m.segment?.speaker].filter(safe)];
+  else if (m.kind === 'podcast' || m.kind === 'upload') {
+    const names = [m.label, m.title].filter(safe);
+    parts = names.length ? names : [kindLabel(m.kind)];
+  } else parts = [kindLabel(m.kind)];
+  return ['🎧 Real', ...parts].join(' · ');
+}
+
+// --- "⟲ Hear around it" (a question side: the line with the one before and after, audio only) ---
+
+/** "⟲ Hear around it" plays this many segments on each side of the line. */
+export const HEAR_AROUND_SEGMENTS = 1;
+
+/** Can a row offer "⟲ Hear around it"? An audio source with more than the one segment. */
+export function canHearAround(m: Pick<RealVoiceMatch, 'playable' | 'segment_count'>): boolean {
+  return isAudioPlayable(m.playable) && m.segment_count > 1;
+}
+
+/** The segments "⟲ Hear around it" asks for ([from_i, to_i], clamped to the source). */
+export function hearAroundRange(m: Pick<RealVoiceMatch, 'segment' | 'segment_count'>): { from_i: number; to_i: number } {
+  return contextRange(m.segment.i, { before: HEAR_AROUND_SEGMENTS, after: HEAR_AROUND_SEGMENTS }, m.segment_count);
+}
+
+/**
+ * The run "⟲ Hear around it" plays: the line's own segment and its neighbours in `segments` (from hearAroundRange),
+ * contiguous, in order. On a question side (`question`) a neighbour that would give the card away is left out, and
+ * the run stops there: one with English in it (a tutor saying the meaning — `speaksEnglish`) or the learner's own
+ * voice (a kept conversation's "me").
+ */
+export function hearAroundRun(
+  m: Pick<RealVoiceMatch, 'segment' | 'kind' | 'own_voice'>,
+  segments: readonly RealVoiceSegment[],
+  question: boolean,
+): RealVoiceSegment[] {
+  const byI = new Map(segments.map((s) => [s.i, s] as const));
+  const ok = (s: RealVoiceSegment | undefined): s is RealVoiceSegment =>
+    !!s && (!question || (!speaksEnglish({ segment: s }) && !isOwnVoice({ kind: m.kind, own_voice: m.own_voice, segment: s })));
+  const run: RealVoiceSegment[] = [byI.get(m.segment.i) ?? m.segment];
+  for (let k = 1; k <= HEAR_AROUND_SEGMENTS; k++) {
+    const s = byI.get(m.segment.i - k);
+    if (!ok(s)) break;
+    run.unshift(s);
+  }
+  for (let k = 1; k <= HEAR_AROUND_SEGMENTS; k++) {
+    const s = byI.get(m.segment.i + k);
+    if (!ok(s)) break;
+    run.push(s);
+  }
+  return run;
+}
+
+/** The clip of a run (hearAroundRun): from its first segment to its last, with the sentence lead and tail. */
+export function hearAroundWindow(run: readonly RealVoiceSegment[]): ClipWindow | null {
+  if (!run.length) return null;
+  return sentenceClipWindow(run[0], run[run.length - 1]);
+}
+
+// --- Opening the source ---
+
+/**
+ * The source page / episode player opens AT the line (scrolled to, highlighted); "▶ Play from a little before" starts
+ * this many segments earlier, so the line is heard in its context with one tap.
+ */
+export const SOURCE_LEAD_IN_SEGMENTS = 2;
+
+/** Where "▶ Play from a little before" starts: SOURCE_LEAD_IN_SEGMENTS before the line, never before `firstIndex`. */
+export function leadInIndex(atIndex: number, firstIndex = 0): number {
+  return Math.max(firstIndex, atIndex - SOURCE_LEAD_IN_SEGMENTS);
+}
+
+/** Can a row open its source? Every kind has a page (a podcast, a file, a lesson, a conversation, a video) once it has an id. */
+export function canOpenSource(m: Pick<RealVoiceMatch, 'source_id'>): boolean {
+  return !!m.source_id && m.source_id.trim() !== '';
 }
 
 /** "🎓 Minghui in your lesson · 3 Oct" over a moment of the lesson the card was made in; null otherwise. */
@@ -480,13 +594,21 @@ export function sourceLine(m: Pick<RealVoiceMatch, 'label' | 'title' | 'segment'
 /**
  * The compact row's source line (Jerome, Dec 2026: "these blocks are huge … like one line"): the kind, its label,
  * then who said it (a lesson / conversation: the speaker) or what it is (anything else: the title) —
- * "lesson · 2 Dec · Minghui", "podcast · Slow Chinese · Episode 3". The clip's time is in the row's ⋯ menu.
+ * "lesson · 2 Dec · Minghui", "podcast · Made-up Mandarin Chat · Episode 3". The clip's time is in the row's ⋯ menu.
  */
 export function compactSourceLine(m: Pick<RealVoiceMatch, 'kind' | 'label' | 'title' | 'segment'> & { source_id?: string }): string {
   const who = m.kind === 'call' || m.kind === 'conversation' ? m.segment.speaker : m.title;
   // One of his own video files (📺 Watch, an upload `uv_…`) says so.
   const kind = m.kind === 'upload' && isWatchFileId(m.source_id) ? 'my video' : kindLabel(m.kind);
   return [kind, m.label, who].filter((p): p is string => !!p && p.trim() !== '').join(' · ');
+}
+
+/**
+ * The answer side's source link (the row's source line as a visible tap target): "podcast · Made-up Mandarin Chat · Episode 3 ·
+ * 12:34 ›" — it opens the source at that moment.
+ */
+export function sourceLinkText(m: Pick<RealVoiceMatch, 'kind' | 'label' | 'title' | 'segment'> & { source_id?: string }): string {
+  return `${compactSourceLine(m)} · ${formatClipTime(m.segment.start_ms)} ›`;
 }
 
 /** Where "Open in source" goes, by app (the web has no podcast player: its source page plays the segments). */

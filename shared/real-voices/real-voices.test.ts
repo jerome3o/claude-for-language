@@ -9,6 +9,14 @@ import {
   normalizeRealVoiceQuery,
   orderRealVoiceMatches,
   questionRowLabel,
+  spoilsCard,
+  canHearAround,
+  hearAroundRange,
+  hearAroundRun,
+  hearAroundWindow,
+  leadInIndex,
+  sourceLinkText,
+  canOpenSource,
   answerSectionOpen,
   isOwnVoice,
   listenRealRows,
@@ -90,8 +98,8 @@ describe('real voices rules', () => {
     const ms = [match({ src: 'video:v', i: 1, kind: 'video', playable: 'youtube' }), match({ src: 'podcast:a', i: 2 }), match({ src: 'podcast:a', i: 3 }), match({ src: 'podcast:b', i: 4 })];
     expect(listenRealRows(ms, { max: 2 }).map((m) => m.segment.i)).toEqual([2, 4]);
     expect(listenRealRows(ms).map((m) => m.segment.i)).toEqual([2, 3, 4]);
-    expect(questionRowLabel('podcast')).toBe('🎧 Real · podcast');
-    expect(questionRowLabel('upload')).toBe('🎧 Real · my audio');
+    expect(questionRowLabel({ kind: 'podcast', label: null, title: '' })).toBe('🎧 Real · podcast');
+    expect(questionRowLabel({ kind: 'upload', label: null, title: ' ' })).toBe('🎧 Real · my audio');
   });
 
   it('never puts a line with English on the question side (the tutor saying the meaning gives it away)', () => {
@@ -199,9 +207,69 @@ describe('real voices: lessons', () => {
   });
 
   it('labels a lesson row with its date only, and badges a preferred moment', () => {
-    expect(questionRowLabel('call', '3 Oct')).toBe('🎧 Real · lesson · 3 Oct');
-    expect(questionRowLabel('podcast', 'Show')).toBe('🎧 Real · podcast');
+    expect(questionRowLabel({ kind: 'call', label: '3 Oct', title: 'Minghui in your lesson' })).toBe('🎧 Real · lesson · 3 Oct');
+    expect(questionRowLabel({ kind: 'call', label: '3 Oct', title: 'Minghui in your lesson', segment: { speaker: 'Minghui' } })).toBe('🎧 Real · lesson · 3 Oct · Minghui');
     expect(lessonBadge({ preferred: true, title: 'Minghui in your lesson', label: '3 Oct' })).toBe('🎓 Minghui in your lesson · 3 Oct');
     expect(lessonBadge({ preferred: false, title: 'Minghui in your lesson', label: '3 Oct' })).toBeNull();
+  });
+
+  it('names the podcast / file on a question-side row, never what gives the card away', () => {
+    const card = { hanzi: '银行', english: 'bank' };
+    const pod = { kind: 'podcast', label: 'Made-up Mandarin Chat', title: 'Episode 3: Errands' };
+    expect(questionRowLabel(pod, card)).toBe('🎧 Real · Made-up Mandarin Chat · Episode 3: Errands');
+    // The episode title says the word (in hanzi, or its English): only the show's name is left.
+    expect(questionRowLabel({ ...pod, title: 'Episode 4: 去银 行' }, card)).toBe('🎧 Real · Made-up Mandarin Chat');
+    expect(questionRowLabel({ ...pod, title: 'Episode 4: Banks and money' }, card)).toBe('🎧 Real · Made-up Mandarin Chat');
+    // Every name gives it away: the kind alone.
+    expect(questionRowLabel({ kind: 'podcast', label: '银行 Chinese', title: 'At the bank' }, card)).toBe('🎧 Real · podcast');
+    expect(questionRowLabel({ kind: 'upload', label: null, title: 'Lesson 7: Weekends' }, card)).toBe('🎧 Real · Lesson 7: Weekends');
+    expect(questionRowLabel({ kind: 'upload', label: 'Course', title: 'Lesson 9: 银行' }, card)).toBe('🎧 Real · Course');
+    // A lesson keeps its date and the tutor's name (unless that name has the word).
+    expect(questionRowLabel({ kind: 'call', label: '3 Oct', title: 'x', segment: { speaker: '银行家' } }, card)).toBe('🎧 Real · lesson · 3 Oct');
+    // A conversation / video: the kind (its title carries the date / the drama's name).
+    expect(questionRowLabel({ kind: 'conversation', label: 'Conversation helper', title: '💬 From your conversation · 3 Oct' }, card)).toBe('🎧 Real · conversation');
+    expect(questionRowLabel({ kind: 'video', label: 'Channel', title: 'Drama' }, card)).toBe('🎧 Real · video');
+  });
+
+  it('spoilsCard: the card\'s hanzi in order, or a meaningful English word', () => {
+    expect(spoilsCard('去银行吧', { hanzi: '银行' })).toBe(true);
+    expect(spoilsCard('银的行', { hanzi: '银行' })).toBe(false);
+    expect(spoilsCard('Episode 3: At THE BANK', { english: 'the bank' })).toBe(true);
+    expect(spoilsCard('The show', { english: 'the' })).toBe(false);
+    expect(spoilsCard('Go home', { english: 'to go' })).toBe(false);
+    expect(spoilsCard('Bankruptcy stories', { english: 'bank' })).toBe(false);
+    expect(spoilsCard('Anything', null)).toBe(false);
+    expect(spoilsCard(null, { hanzi: '银行' })).toBe(false);
+  });
+
+  it('⟲ Hear around it: the line with one segment each side, never English or his own voice on a question', () => {
+    const seg = (i: number, text: string, speaker: string | null = '1') => ({ i, start_ms: i * 5000, end_ms: i * 5000 + 4000, text, pinyin: null, english: null, speaker });
+    const m = { ...match({ src: 'podcast:a', i: 3 }), segment_count: 10 };
+    expect(canHearAround(m)).toBe(true);
+    expect(canHearAround({ ...m, segment_count: 1 })).toBe(false);
+    expect(canHearAround({ ...m, playable: 'youtube' })).toBe(false);
+    expect(hearAroundRange(m)).toEqual({ from_i: 2, to_i: 4 });
+    expect(hearAroundRange({ ...m, segment: { ...m.segment, i: 0 } })).toEqual({ from_i: 0, to_i: 1 });
+    const segs = [seg(2, '今天天气很好。'), seg(3, '我们去银行吧。'), seg(4, '好的，走吧。')];
+    const run = hearAroundRun(m, segs, true);
+    expect(run.map((s) => s.i)).toEqual([2, 3, 4]);
+    expect(hearAroundWindow(run)).toEqual({ from: 9900, to: 24_200 });
+    const english = [seg(2, '银行 is bank'), seg(3, '我们去银行吧。'), seg(4, '好的。')];
+    expect(hearAroundRun(m, english, true).map((s) => s.i)).toEqual([3, 4]);
+    expect(hearAroundRun(m, english, false).map((s) => s.i)).toEqual([2, 3, 4]);
+    const conv = { ...m, kind: 'conversation' };
+    expect(hearAroundRun(conv, [seg(2, '你好', 'them'), seg(3, '我们去银行吧。', 'them'), seg(4, '好', 'me')], true).map((s) => s.i)).toEqual([2, 3]);
+    expect(hearAroundRun(m, [], true).map((s) => s.i)).toEqual([3]);
+    expect(hearAroundWindow([])).toBeNull();
+  });
+
+  it('opens the source at the line: lead-in, the link text, which rows can open', () => {
+    expect(leadInIndex(5)).toBe(3);
+    expect(leadInIndex(1)).toBe(0);
+    expect(leadInIndex(12, 11)).toBe(11);
+    const seg = { i: 0, start_ms: 754_000, end_ms: 758_000, text: '', pinyin: null, english: null, speaker: '1' };
+    expect(sourceLinkText({ kind: 'podcast', label: 'Show', title: 'Ep 3', segment: seg })).toBe('podcast · Show · Ep 3 · 12:34 ›');
+    expect(canOpenSource({ source_id: 'pe_1' })).toBe(true);
+    expect(canOpenSource({ source_id: ' ' })).toBe(false);
   });
 });

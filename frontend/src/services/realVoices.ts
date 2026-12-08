@@ -9,6 +9,9 @@ import { API_BASE, getAuthHeaders } from '../api/client';
 import { createAudioPlayer, createMediaTrack, isMicOpen, onStopAllPlayback, type AudioPlayer, type MediaTrack } from '../utils/audioPlayback';
 import { getMediaToken } from '../api/mediaToken';
 import {
+  hearAroundRange,
+  hearAroundRun,
+  hearAroundWindow,
   isAudioPlayable,
   isOwnVoice,
   listenRealRows,
@@ -33,6 +36,8 @@ interface CachedClip {
   at: number;
   blob: Blob;
   from_ms: number;
+  /** "⟲ Hear around it" clips: how many segments the run holds. */
+  segments?: number;
 }
 
 class RealVoicesDB extends Dexie {
@@ -183,6 +188,11 @@ export async function getClip(src: string, w: ClipWindow): Promise<{ blob: Blob;
   const key = clipKey(src, w);
   const hit = await rvdb().clips.get(key).catch(() => undefined);
   if (hit) return { blob: hit.blob, cached: true };
+  return { blob: await fetchClip(src, w, key), cached: false };
+}
+
+/** The server's clip, kept on the device under `key`. */
+async function fetchClip(src: string, w: ClipWindow, key: string, extra: Partial<CachedClip> = {}): Promise<Blob> {
   if (!online()) throw new OfflineError();
   const res = await fetch(`${API_BASE}/api/real-voices/clip?src=${encodeURIComponent(src)}&from=${Math.round(w.from)}&to=${Math.round(w.to)}`, { headers: getAuthHeaders() });
   if (!res.ok) throw new Error(res.status === 404 ? 'This audio is no longer on your list' : `The clip didn't load (${res.status})`);
@@ -190,14 +200,14 @@ export async function getClip(src: string, w: ClipWindow): Promise<{ blob: Blob;
   const fromMs = Number(res.headers.get('X-Clip-From-Ms')) || w.from;
   void (async () => {
     const t = rvdb().clips;
-    await t.put({ key, at: Date.now(), blob, from_ms: fromMs });
+    await t.put({ key, at: Date.now(), blob, from_ms: fromMs, ...extra });
     const n = await t.count();
     if (n > MAX_CLIPS) {
       const old = await t.orderBy('at').limit(n - MAX_CLIPS).primaryKeys();
       await t.bulkDelete(old);
     }
   })().catch(() => undefined);
-  return { blob, cached: false };
+  return blob;
 }
 
 let player: AudioPlayer | null = null;
@@ -232,6 +242,48 @@ export async function playRealClip(
     onError: () => handlers.onError?.("The clip couldn't play"),
   });
   return { cached };
+}
+
+/**
+ * "⟲ Hear around it" (a listening card's question side): the line with the segment before and after as ONE clip,
+ * audio only (`hearAroundRun` — on a question side never a neighbour with English or his own voice). The run's
+ * segments come from the server; the clip is kept on the device under the line, so it plays again offline. A run
+ * never fetched needs a connection (OfflineError); a `seek` source streams (online only).
+ */
+export async function playAroundClip(
+  m: RealVoiceMatch,
+  question: boolean,
+  handlers: { onEnded?: () => void; onError?: (message: string) => void } = {},
+): Promise<{ cached: boolean; segments: number }> {
+  if (isMicOpen()) throw new Error('The microphone is on');
+  const key = `around:${question ? 'q' : 'a'}:${m.src}:${m.segment.i}`;
+  const p = realPlayer();
+  if (m.playable !== 'seek') {
+    const id = p.claim();
+    const hit = await rvdb().clips.get(key).catch(() => undefined);
+    if (hit) {
+      if (p.isCurrent(id)) playBlob(p, hit.blob, handlers);
+      return { cached: true, segments: hit.segments ?? 1 };
+    }
+    const run = hearAroundRun(m, (await getSegments(m.src, hearAroundRange(m))).segments, question);
+    const w = hearAroundWindow(run)!;
+    const blob = await fetchClip(m.src, w, key, { segments: run.length });
+    if (p.isCurrent(id)) playBlob(p, blob, handlers);
+    return { cached: false, segments: run.length };
+  }
+  if (!m.media_path) throw new Error('This audio can’t play here');
+  const run = hearAroundRun(m, (await getSegments(m.src, hearAroundRange(m))).segments, question);
+  playSeek(m.media_path, hearAroundWindow(run)!, handlers);
+  return { cached: false, segments: run.length };
+}
+
+function playBlob(p: AudioPlayer, blob: Blob, handlers: { onEnded?: () => void; onError?: (message: string) => void }): void {
+  p.play(blob, {
+    label: 'real_voices',
+    onEnded: handlers.onEnded,
+    onInterrupted: handlers.onEnded,
+    onError: () => handlers.onError?.("The clip couldn't play"),
+  });
 }
 
 let seekTrack: MediaTrack | null = null;

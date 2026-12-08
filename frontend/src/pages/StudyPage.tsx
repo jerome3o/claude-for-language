@@ -1849,6 +1849,7 @@ export function StudyCard({
               key={card.id}
               noteId={card.note.id}
               word={card.note.hanzi}
+              english={card.note.english}
               note={card.note}
               online={aiAvailable}
               playAudio={(url, text) => playAudio(url, text, API_BASE)}

@@ -1,12 +1,13 @@
 /**
  * `/real-voices/source?src=&at=` — 🎧 Real voices' "Open in source" on the web for audio the web has
- * no player for (podcast episodes, 🎧 My audio uploads): the transcript around that moment, a ▶ per
- * sentence, ▶ Play on (sentence after sentence), ✨ Make flashcards from this recording, and 🗣 Shadow — say each
+ * no player for (podcast episodes, 🎧 My audio uploads, recorded lessons, kept conversations): the transcript
+ * around that moment, opened AT the line (scrolled to, highlighted), a ▶ per sentence, ▶ Play from a little before
+ * (SOURCE_LEAD_IN_SEGMENTS earlier, playing on) and ▶ From here (sentence after sentence), ✨ Make flashcards from this recording, and 🗣 Shadow — say each
  * sentence after the real speaker (components/shadow, docs/REAL_VOICES.md "Shadow"). docs/REAL_VOICES.md.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { formatClipTime, isAudioPlayable, REAL_VOICE_KIND_LABELS, sentenceClipWindow, type RealVoiceSegment } from '@shared/real-voices';
+import { formatClipTime, isAudioPlayable, leadInIndex, REAL_VOICE_KIND_LABELS, sentenceClipWindow, type RealVoiceSegment } from '@shared/real-voices';
 import { getSegments, OfflineError, playRealClip, stopRealClip, type SourceInfo } from '../services/realVoices';
 import { onStopAllPlayback, stopAllPlayback } from '../utils/audioPlayback';
 import { track } from '../services/analytics';
@@ -143,6 +144,12 @@ export function RealVoicesSourcePage() {
   const playable = !!source && isAudioPlayable(source.playable);
 
   const first = segments.find((s) => s.i === atIndex);
+  // "▶ Play from a little before": a couple of sentences earlier, so the line is heard in its context (one tap).
+  const lead = segments.find((s) => s.i === leadInIndex(atIndex, segments[0]?.i ?? 0));
+  const playOnFrom = (seg: RealVoiceSegment, from: 'before' | 'here') => {
+    track('real_voices.play_on', { kind: source?.kind ?? 'podcast', from, where: 'source' });
+    void play(seg, true);
+  };
   return (
     <div className="page">
       <div className="container rv-source-page" data-testid="real-voices-source-page">
@@ -165,7 +172,14 @@ export function RealVoicesSourcePage() {
             {playOn ? (
               <button type="button" className="rv-btn playing" onClick={stop} data-testid="real-voices-source-stop">■ Stop</button>
             ) : (
-              <button type="button" className="rv-btn rv-btn--word" onClick={() => void play(first, true)} data-testid="real-voices-source-play-on">▶ Play on from here</button>
+              <>
+                {lead && lead.i !== first.i && (
+                  <button type="button" className="rv-btn rv-btn--word" onClick={() => playOnFrom(lead, 'before')} data-testid="real-voices-source-lead-in">▶ Play from a little before</button>
+                )}
+                <button type="button" className="rv-btn rv-btn--word" onClick={() => playOnFrom(first, 'here')} data-testid="real-voices-source-play-on">
+                  {lead && lead.i !== first.i ? '▶ From here' : '▶ Play on from here'}
+                </button>
+              </>
             )}
             <button
               type="button"

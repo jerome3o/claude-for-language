@@ -96,6 +96,15 @@ class PodcastsScreenshots : LabScreenshotTest() {
         EpisodeScreen(u.copy(positionMs = dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts.segmentStop(spans, 1)), EpisodeActions(), practise = EpisodePractise.preview(emptyMap()))
     }
 
+    /** 🎧 Opened at a line from Real voices (`?at=`): that segment is current, "▶ Play from a little before" over the bar. */
+    @Test fun openedAtLine() = shoot("real-voices-source-02-episode-at-line") {
+        val u = PodcastSamples.player(current = 4)
+        EpisodeScreen(
+            u.copy(episode = u.episode!!.copy(title = "第3集：周末做什么？", podcast_title = "Made-up Mandarin Chat"), leadIn = 2),
+            EpisodeActions(), practise = EpisodePractise.preview(emptyMap()),
+        )
+    }
+
     @Config(qualifiers = LabScreenshotTest.UNFOLDED)
     @Test fun unfolded() = shoot("podcasts-10-player-unfolded") {
         EpisodeScreen(PodcastSamples.player(current = 2, reveals = mapOf(0 to Reveal.ENGLISH, 1 to Reveal.ENGLISH, 2 to Reveal.PINYIN)), EpisodeActions())

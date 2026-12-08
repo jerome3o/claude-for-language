@@ -31,4 +31,20 @@ class MyAudioScreenshotTest : LabScreenshotTest() {
             playing = "seg:11", onBack = {}, onPlay = {}, onMakeCards = {},
         )
     }
+
+    /** 🎧 Opened at a line (a Real voices row's source link): highlighted, "▶ Play from a little before" one tap away. */
+    @Test fun sourceOpenedAtLine() = shoot("real-voices-source-01-opened-at-line") {
+        val segs = listOf(
+            RealVoiceSegment(8, 41_000, 45_200, "今天我们说说上班的事。", null, "Today let's talk about work.", "1"),
+            RealVoiceSegment(9, 45_600, 49_800, "你每天几点出门？", null, "What time do you leave home every day?", "2"),
+            RealVoiceSegment(10, 50_000, 54_200, "我一般七点半出门，先去银行。", null, "I usually leave at half past seven and go to the bank first.", "1"),
+            RealVoiceSegment(11, 54_600, 59_000, "银行那么早就开门吗？", null, "Does the bank open that early?", "2"),
+            RealVoiceSegment(12, 59_400, 63_000, "对，我们这儿的银行八点开门。", null, "Yes, the banks here open at eight.", "1"),
+            RealVoiceSegment(13, 63_400, 67_000, "那挺方便的。", null, "That's quite convenient.", "2"),
+        )
+        SourceScreen(
+            SourceUi(RealVoiceSourceDto("call:p1", "call", "p1", "Minghui in your lesson", "3 Oct", "clip", null, 40, 300_000), segs, at = 54_600),
+            playing = null, onBack = {}, onPlay = {}, onPlayOn = { _, _ -> },
+        )
+    }
 }

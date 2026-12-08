@@ -37,10 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,7 +109,8 @@ class RealVoicesActions(
     val onToggleOwn: () -> Unit = {},
     val onPlay: (id: String, match: RealVoiceMatch, window: ClipWindow, what: String) -> Unit = { _, _, _, _ -> },
     val onMoreContext: (RealVoiceMatch) -> Unit = {},
-    val onOpen: (RealVoiceMatch) -> Unit = {},
+    /** Open the source at the line; `via` = link (the row's source line) / menu (⋯) / watch (a video row's ▶). */
+    val onOpen: (RealVoiceMatch, String) -> Unit = { _, _ -> },
 )
 
 /** The segments shown around a match (before, after) for its context state. */
@@ -207,7 +212,7 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
                 Box(
                     Modifier.size(44.dp).clickable(onClickLabel = label) {
                         if (audio) actions.onPlay(sentId, m, RealVoices.sentenceWindow(first, last), if (hasContext) "context" else "sentence")
-                        else actions.onOpen(m)
+                        else actions.onOpen(m, "watch")
                     }.testTag(if (audio) "real-voice-play-sentence" else "real-voice-watch"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -233,18 +238,29 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal, color = Lab.colors.ink,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                val source = RealVoices.compactSourceLine(m)
+                // The source line is the link to it, at that moment (web the same): underlined, the row stays compact.
+                val canOpen = RealVoices.canOpenSource(m)
+                val source = if (canOpen) RealVoices.sourceLinkText(m) else RealVoices.compactSourceLine(m)
                 Text(
                     buildAnnotatedString {
                         m.segment.english?.takeIf { it.isNotBlank() }?.let {
                             withStyle(SpanStyle(color = Lab.colors.ink.copy(alpha = 0.8f))) { append(it) }
                             append(" · ")
                         }
-                        if (badge != null) withStyle(SpanStyle(color = Lab.colors.accent, fontWeight = FontWeight.SemiBold)) { append("${if (m.kind == "call") "🎓" else "✨"} $source") }
-                        else append(source)
+                        val text = if (badge != null) "${if (m.kind == "call") "🎓" else "✨"} $source" else source
+                        val style = if (badge != null) SpanStyle(color = Lab.colors.accent, fontWeight = FontWeight.SemiBold) else SpanStyle()
+                        if (canOpen) {
+                            withLink(
+                                LinkAnnotation.Clickable(
+                                    "source",
+                                    TextLinkStyles(style.copy(textDecoration = TextDecoration.Underline)),
+                                ) { actions.onOpen(m, "link") },
+                            ) { append(text) }
+                        } else withStyle(style) { append(text) }
                     },
                     style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 1.dp).then(if (badge != null) Modifier.testTag("real-voice-lesson-badge") else Modifier),
+                    modifier = Modifier.padding(top = 1.dp).then(if (badge != null) Modifier.testTag("real-voice-lesson-badge") else Modifier)
+                        .then(if (canOpen) Modifier.testTag("real-voice-source-link") else Modifier),
                 )
             }
             if (audio) {
@@ -281,9 +297,9 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
                         onClick = { menu = false; actions.onMoreContext(m) },
                         modifier = Modifier.testTag("real-voice-more-context"),
                     )
-                    DropdownMenuItem(
+                    if (RealVoices.canOpenSource(m)) DropdownMenuItem(
                         text = { Text("Open in source · ${RealVoices.formatTime(m.segment.start_ms)} ›") },
-                        onClick = { menu = false; actions.onOpen(m) },
+                        onClick = { menu = false; actions.onOpen(m, "menu") },
                         modifier = Modifier.testTag("real-voice-open"),
                     )
                     HorizontalDivider(color = Lab.colors.cardBorder, thickness = 0.5.dp)
@@ -394,13 +410,47 @@ fun RealVoicesSection(app: LabApp?, query: String, where: String, onOpen: (Strin
                     context = context + (m.id to updated)
                 }
             },
-            onOpen = { m ->
-                Analytics.track("real_voices.open_source", mapOf("kind" to m.kind, "where" to where))
+            onOpen = { m, via ->
+                Analytics.track("real_voices.open_source", mapOf("kind" to m.kind, "where" to where, "via" to via))
                 onOpen(RealVoices.sourcePath(m.kind, m.source_id, m.segment.start_ms.toDouble(), "lab"))
             },
         ),
         modifier,
     )
+}
+
+/**
+ * "⟲ Hear around it" (a listening card's question side, core RealVoices.hearAroundRun): the line with the segment
+ * before and after as ONE clip, audio only — the window worked out from the server's segments and kept on the phone,
+ * the clip kept like any (so it plays again offline); never fetched and offline: "Needs a connection". A `seek` source
+ * streams (online only). On the playback bus; never while the microphone is open.
+ */
+internal fun playAround(app: LabApp, scope: kotlinx.coroutines.CoroutineScope, player: RealClipPlayer, id: String, m: RealVoiceMatch, question: Boolean, where: String, notice: (String?) -> Unit) {
+    notice(null)
+    if (player.playing.value == id) {
+        player.stop()
+        return
+    }
+    PlaybackBus.stopAll()
+    if (!PlaybackBus.mayPlay()) return
+    scope.launch {
+        try {
+            val around = RealVoicesStore.aroundWindow(app, m, question)
+            if (m.playable == "seek" && m.media_path != null) {
+                if (!app.online.value) throw RealVoicesOffline()
+                val url = app.repo.api.baseUrl + m.media_path
+                if (!player.playStream(id, app, url, app.repo.api.mediaHeaders(url), around.from, around.to)) notice("The audio couldn't play")
+                else Analytics.track("real_voices.hear_around", mapOf("kind" to m.kind, "where" to where, "segments" to around.segments, "cached" to false))
+                return@launch
+            }
+            val (file, cached) = RealVoicesStore.clip(app, m.src, around.window)
+            if (!player.play(id, file)) notice("The clip couldn't play")
+            else Analytics.track("real_voices.hear_around", mapOf("kind" to m.kind, "where" to where, "segments" to around.segments, "cached" to cached))
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            notice(if (e is RealVoicesOffline) "Needs a connection — the lines around it aren't on the phone yet." else (e.message ?: "It didn't play"))
+        }
+    }
 }
 
 internal fun playClip(app: LabApp, scope: kotlinx.coroutines.CoroutineScope, player: RealClipPlayer, id: String, m: RealVoiceMatch, w: ClipWindow, what: String, where: String, notice: (String?) -> Unit) {

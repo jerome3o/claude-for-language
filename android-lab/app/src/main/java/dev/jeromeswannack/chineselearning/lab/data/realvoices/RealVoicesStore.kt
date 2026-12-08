@@ -44,6 +44,12 @@ data class RealVoiceSegmentsDto(val source: RealVoiceSourceDto = RealVoiceSource
 @Serializable
 data class CachedRealVoiceSearch(val at: Long, val result: RealVoiceSearchResult)
 
+/** "⟲ Hear around it": the run's window in the source and how many segments it holds (kept on the phone). */
+@Serializable
+data class AroundWindow(val from: Long, val to: Long, val segments: Int) {
+    val window: ClipWindow get() = ClipWindow(from, to)
+}
+
 class RealVoicesOffline : Exception("Needs a connection")
 
 /**
@@ -111,6 +117,22 @@ object RealVoicesStore {
     suspend fun segmentsAt(app: LabApp, src: String, atMs: Long): RealVoiceSegmentsDto {
         if (!app.online.value) throw RealVoicesOffline()
         return app.repo.api.get("/api/real-voices/segments?src=${enc(src)}&at=$atMs")
+    }
+
+    /**
+     * "⟲ Hear around it" (core RealVoices.hearAroundRun): the line with the segment before and after as ONE window.
+     * The window is kept on the phone (JsonCache) once worked out, so the clip (kept like any) plays again offline;
+     * a run never fetched needs a connection ([RealVoicesOffline]).
+     */
+    suspend fun aroundWindow(app: LabApp, m: RealVoiceMatch, question: Boolean): AroundWindow {
+        val key = "realvoices/around/${if (question) "q" else "a"}/${m.src}/${m.segment.i}"
+        runCatching { app.cache.get<AroundWindow>(key) }.getOrNull()?.let { return it }
+        val r = RealVoices.hearAroundRange(m)
+        val run = RealVoices.hearAroundRun(m, segments(app, m.src, r.fromI, r.toI).segments, question)
+        val w = RealVoices.hearAroundWindow(run) ?: RealVoices.sentenceWindow(m.segment)
+        val out = AroundWindow(w.from, w.to, run.size)
+        runCatching { app.cache.put(key, "realvoices", out) }
+        return out
     }
 
     private fun clipDir(app: LabApp) = File(app.filesDir, "real-voices")
@@ -195,6 +217,14 @@ class RealClipPlayer : PlaybackBus.Member {
     private val _playing = MutableStateFlow<String?>(null)
     /** The id of the clip playing (null = quiet). */
     val playing: StateFlow<String?> = _playing
+    /** The id of the last clip that played to its end (not stopped): "▶ Play on" goes on to the next line only then. */
+    @Volatile var lastCompleted: String? = null
+        private set
+
+    private fun complete() {
+        lastCompleted = _playing.value
+        stop()
+    }
 
     init {
         PlaybackBus.register(this)
@@ -208,7 +238,7 @@ class RealClipPlayer : PlaybackBus.Member {
         return runCatching {
             val mp = MediaPlayer()
             mp.setDataSource(file.absolutePath)
-            mp.setOnCompletionListener { if (player === it) stop() }
+            mp.setOnCompletionListener { if (player === it) complete() }
             mp.setOnErrorListener { p, _, _ -> if (player === p) stop(); true }
             mp.prepare()
             player = mp
@@ -235,7 +265,7 @@ class RealClipPlayer : PlaybackBus.Member {
             val mp = MediaPlayer()
             mp.setDataSource(context, android.net.Uri.parse(url), headers)
             mp.setOnErrorListener { p, _, _ -> if (player === p) stop(); true }
-            mp.setOnCompletionListener { if (player === it) stop() }
+            mp.setOnCompletionListener { if (player === it) complete() }
             mp.setOnPreparedListener { p ->
                 if (player !== p) return@setOnPreparedListener
                 if (android.os.Build.VERSION.SDK_INT >= 26) p.seekTo(fromMs, MediaPlayer.SEEK_CLOSEST) else p.seekTo(fromMs.toInt())
@@ -244,7 +274,7 @@ class RealClipPlayer : PlaybackBus.Member {
                     override fun run() {
                         val cur = player ?: return
                         if (cur !== p) return
-                        if (runCatching { p.currentPosition.toLong() }.getOrDefault(toMs) >= toMs) stop() else handler.postDelayed(this, 100)
+                        if (runCatching { p.currentPosition.toLong() }.getOrDefault(toMs) >= toMs) complete() else handler.postDelayed(this, 100)
                     }
                 }
                 stopAt = check

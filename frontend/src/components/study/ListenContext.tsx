@@ -18,7 +18,7 @@ import { recordSentenceHeard, requestMoreSentences, useSentenceStats } from '../
 import { lastShownListenKeys, newListenSeed, rememberShownListenKeys } from '../../services/listenShown';
 import { cachedSearch, listenRealRowsFor, searchRealVoices } from '../../services/realVoices';
 import { usePlaying, useRealVoicesEnabled } from '../realVoices/RealVoices';
-import { questionClipWindow, questionRowLabel, wordClipWindow, type RealVoiceMatch } from '@shared/real-voices';
+import { canHearAround, questionClipWindow, questionRowLabel, wordClipWindow, type RealVoiceMatch } from '@shared/real-voices';
 import './listenContext.css';
 import {
   LISTEN_CONTEXT_COPY as COPY,
@@ -99,6 +99,8 @@ export interface ListenContextProps {
   noteId: string;
   /** The note's hanzi (simple sentences are judged against it). */
   word?: string | null;
+  /** The note's English: a real row's source name that says it (or the hanzi) is left out (`questionRowLabel`). */
+  english?: string | null;
   /**
    * The note (its card sentence fields): its own example sentence row is made from it while this device has
    * none yet (shared/study/cardSentence.ts `withCardSentence`).
@@ -141,6 +143,7 @@ export interface ListenContextProps {
 export function ListenContext({
   noteId,
   word,
+  english,
   note,
   online,
   playAudio,
@@ -207,7 +210,7 @@ export function ListenContext({
   const [real, setReal] = useState<{ rows: RealVoiceMatch[] } | null>(null);
   const [realPlayed, setRealPlayed] = useState<Set<string>>(new Set());
   const anyPlayedRef = useRef(false);
-  const { playing: realPlaying, play: playReal, notice: realNotice } = usePlaying();
+  const { playing: realPlaying, play: playReal, around: playAround, notice: realNotice } = usePlaying();
   useEffect(() => {
     let live = true;
     setReal(null);
@@ -381,6 +384,15 @@ export function ListenContext({
     setRealPlayed((prev) => (prev.has(m.id) ? prev : new Set(prev).add(m.id)));
     setPlayingKey(null);
     void playReal(`${m.id}:${what}`, m, what === 'word' ? wordClipWindow(m) : questionClipWindow(m), what, 'question');
+  };
+  // ⟲ Hear around it: the line with the one before and after — audio only (opening the source would show the text;
+  // the answer side's "Heard in your audio" links to it).
+  const playRealAround = (m: RealVoiceMatch) => {
+    setPrompt(false);
+    anyPlayedRef.current = true;
+    setRealPlayed((prev) => (prev.has(m.id) ? prev : new Set(prev).add(m.id)));
+    setPlayingKey(null);
+    void playAround(`${m.id}:around`, m, 'question', true);
   };
 
   const markPlayed = (row: ListenRow) => {
@@ -634,7 +646,8 @@ export function ListenContext({
             const heard = realPlayed.has(m.id);
             const sentPlaying = realPlaying === sentId;
             const wordPlaying = realPlaying === wordId;
-            const label = questionRowLabel(m.kind, m.label);
+            const aroundPlaying = realPlaying === `${m.id}:around`;
+            const label = questionRowLabel(m, { hanzi: word, english });
             return (
               <li key={m.id} className={`listen-row listen-row--real${heard ? ' listen-row--played' : ''}`} data-testid="listen-real-row" data-kind={m.kind} data-src={m.src}>
                 <div className="listen-row-line">
@@ -649,6 +662,18 @@ export function ListenContext({
                     <span className="listen-real-label">{label}</span>
                     <span className="listen-row-status">{heard ? <span className="listen-row-check" aria-hidden="true">✓</span> : null}</span>
                   </button>
+                  {canHearAround(m) && (
+                    <button
+                      type="button"
+                      className={`listen-row-en listen-real-around${aroundPlaying ? ' listen-row-en--on' : ''}`}
+                      onClick={() => playRealAround(m)}
+                      aria-label={aroundPlaying ? 'Stop' : 'Hear around it'}
+                      title="Hear around it: the line before, this one and the next"
+                      data-testid="listen-real-around"
+                    >
+                      {aroundPlaying ? '■' : '⟲ Around'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`listen-row-en listen-real-word${wordPlaying ? ' listen-row-en--on' : ''}`}
