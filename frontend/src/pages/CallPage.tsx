@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { getCall } from '../api/calls';
 import { track, trackError } from '../services/analytics';
-import { ACTIVITY_CATALOGUE, DIRECTIONS_ACTIVITY_PREFIX, REVIEW_ACTIVITY_ID, findActivity, type PreparedActivity } from '@shared/call-activities';
+import { ACTIVITY_CATALOGUE, DIRECTIONS_ACTIVITY_PREFIX, NUMBERS_DEFAULT_LEVEL, REVIEW_ACTIVITY_ID, findActivity, type PreparedActivity } from '@shared/call-activities';
 import { useCall, canShareScreen } from '../hooks/useCall';
 import { CallRecorder } from '../services/calls/recorder';
 import { Whiteboard } from '../components/calls/Whiteboard';
@@ -447,7 +447,8 @@ export function CallPage() {
     track('call.activity_start', {
       activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : picked?.kind ?? null,
       role: !call.remote ? 'solo' : call.tutorId === call.myUserId ? 'tutor' : 'student',
-      ...(picked?.kind === 'arrange' ? { scene: picked.scene } : picked?.kind === 'booking' ? { scene: picked.venue } : {}),
+      // Numbers: the level the game opens on (the level actually played is in call.numbers_round).
+      ...(picked?.kind === 'arrange' ? { scene: picked.scene } : picked?.kind === 'booking' ? { scene: picked.venue } : picked?.kind === 'numbers' ? { scene: NUMBERS_DEFAULT_LEVEL } : {}),
     });
     if (prepared) {
       prep.markUsed(prepared.id);
@@ -878,6 +879,7 @@ export function CallPage() {
           poses={call.poseBus}
           sendPose={call.sendPose}
           active={stageTiles.includes('activity')}
+          now={call.roomNow}
         />
       ) : null,
     },

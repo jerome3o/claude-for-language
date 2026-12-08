@@ -805,7 +805,7 @@ own side; the tutor runs it; the result is kept with the lesson.
   an **IN-CALL ACTIVITIES** block (`activitiesNotes`, `services/calls/activities.ts`), so homework can follow
   up on what went wrong.
 
-The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios in the catalogue):
+The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers in the catalogue):
 
 | Kind | How it works | Samples |
 |---|---|---|
@@ -817,6 +817,7 @@ The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by 
 | 🎧 **Review together** (`review`) | Built per call from the student's "Needs your ear" recordings, flagged cards and the tutor's needs-work marks (docs/RECORDING_REVIEW.md). One shared list + selection (either selects); "play for both" plays the student's take / the reference clip on each device; the tutor marks Listened / Needs work + note (a real mark). | — (per call) |
 | ✍️ **Dictation** (`dictation`) | The reader sees the word, says it (or plays it for both) and starts the round; the writer types it in characters — the reader watches it being typed (throttled `draft` actions); Submit; Reveal checks it (`isHanziAnswerCorrect`, punctuation ignored) and shows a character diff; the reader can override the mark. | everyday words |
 | 🛋️ **Arrange the room** (`arrange`, 摆一摆) | The tutor guides in Chinese from a target layout; the student drags the things from a tray into the empty room; she watches his board live; **Check** scores it (below). | bedroom, my desk (beginner); kitchen, classroom, bathroom, living room, set the table, park (elementary); fruit stall, shop shelf, bookcase, street corner (intermediate) |
+| 🔢 **Numbers** (`numbers`, 听数字) | The tutor reads numbers out (she sees the digits + how to say them), the student types each one on a number pad against a 2-minute clock; a summary of what he typed and missed (below). | one spec, six levels: 0–99, 100–9,999, 万, prices, phone numbers, years · dates · times |
 | 📞 **Book by phone** (`booking`, 打电话预订) | The student calls with a task card (day, time, how many, his name…); the tutor takes the booking on a console (what is full, seats / rooms, dishes to order ahead, a phrasebook) and fills in the form; **Confirm booking** checks every field on both screens (below). | book a table 打电话订位 (elementary); book a hotel room 打电话订房 (intermediate) |
 
 ### Arrange the room (摆一摆)
@@ -959,6 +960,56 @@ Lab's `ActivityTile`.
 
 What I'd build next: handwriting in dictation (the stroke pad); a shared drag for sentence tiles; a timer /
 points race; activities as homework afterwards (the same spec played solo).
+
+### 🔢 Numbers (听数字) — Dec 2026
+
+Jerome: "I think my numbers are bad… she has to read a number out and I have to type it in… typing is the only
+way… and you have like a 2-minute timer. And we should try and do it each lesson."
+
+- **Roles** — the **reader** (`b`, the tutor) sees the number big in digits with how to say it below (3,580 →
+  三千五百八十 sān qiān wǔ bǎi bāshí; 2,005 → 两千零五 liǎng qiān líng wǔ) and reads it aloud; she sees what he typed
+  ("Jerome typed 3,508 ✗") and may **Skip** (a miss). The **typer** (`a`, the student) sees only one big input
+  (`inputmode="numeric"` — the phone's number pad; Lab `KeyboardType.Number`) and never the number. Either player
+  may swap (⋯); a swap deals fresh numbers.
+- **Start** (`ready`): either player picks the **level** (`numbers_level`) and the timer (1 / 2 / 3 min, default 2)
+  and presses Start (`numbers_go { seconds }` → `data.ends_at` = room time + the round). Levels:
+  0–99 · 100–9,999 (零 in the middle, 两千) · 万 10,000–99,999,999 (the 万 grouping) · prices (¥ with 块 / 毛:
+  38.5 → 三十八块五, 2.5 → 两块五, 0.5 → 五毛) · phone numbers (11 digits read digit by digit, 1 = 幺 yāo) · years /
+  dates / times (2026年 二零二六年, 12月8号 十二月八号, 8:30 八点半, 2:00 两点). Default 100–9,999.
+- **The round**: a countdown on the room's clock (`roomNow()` on the web, `CallController.roomNow` in the Lab), the
+  same on both screens. Right (`numbers_answer`, the typer) → the 🎯 structures ding (`playChime('goal')`; Lab: the
+  CORRECT feel), +1, the next number; wrong → the field shakes, he tries again, she sees what he typed. When the
+  clock runs out either device sends `numbers_end` (the room takes it from 1.5 s before its own end, and every
+  device retries until it does); an answer / skip after the end also ends the round. Time up → the timer bell and
+  a **summary for both**: right / tried, every number with what he typed, the missed ones with their Chinese and
+  pinyin; **Play again** (`next`) deals fresh numbers at the same level (12 rounds at most), **Done** finishes.
+  The generic "Skip this round" is refused (Skip is per number). Finish during a round keeps the round so far.
+- **The check** (`numbersCheck`): digits only — spaces, commas and full-width digits are fine, a leading 0 doesn't
+  matter; a price may carry ¥ / ￥ and up to two decimals (38.50 = 38.5); a date / time may be split by anything
+  (12/8, 12 8, 12月8号, 8:30) or typed run together (128, 1208, 830, 0830).
+- **THE reading helper** (`numberReading` / `priceReading` / `phoneReading` / `yearReading` / `dateReading` /
+  `timeReading`, `shared/call-activities/numbers.ts`, Lab `Numbers.kt`, parity-tested): 两 before 千 / 万 always and
+  before 百 at the start (两百, 一千二百, 一万两千, 两千万); 零 once for any run of zeros, also across the 万 boundary
+  (一万零一, 十万零五百, 一百零一万); 十 at the start, 一十 inside (十一 but 一百一十); 一's tone changes through
+  `applyYiBuToneChanges` (一百 yì bǎi, 一万 yí wàn, 十一 shíyī; after 零 the shared rule keeps yī); a clock hour is never
+  changed (一点 yī diǎn).
+- **Dealt, not stored** (`numbersItem(level, key, index)`, key = session · round · deal): a seeded generator (FNV +
+  xorshift) per index, so the sequence never runs out and the room and both apps agree. Each level leans on the
+  tricky cases: 零 inside numbers, 一十 vs 十, 两 vs 二, 万 boundaries, 两块 / 两毛, many 1s in phone numbers.
+- **State**: `data.level`, `secs`, `ends_at`, `seq` (the number on screen), `nums` (`{ i, typed, ok }` per number
+  done), `attempts` (wrong tries on the one on screen, last 8), `deal`. The result per round: `answer` = the level,
+  `items_right` / `items_total`, one line per number ("2,005 两千零五 — typed 2,500 ✗"). The room's token bucket also
+  limits `numbers_answer`.
+- **Kept** — the summary adds `numbers { level, rounds, tried, right, missed }` (missed = up to 20 lines); the
+  review page shows "7/9 numbers right"; the homework agent's notes get a "Numbers" line with the missed ones.
+- **Start it from elsewhere** by its catalogue id `numbers` (kind `numbers`).
+- **Never breaks the call**: the web view sits in its own `TileErrorBoundary`; typing never reaches the call's
+  single-key shortcuts; no model, no TTS.
+- **Analytics**: `call.activity_start` (`scene` = the level the game opens on); `call.numbers_round` (`level`,
+  `tried`, `right`, `solo`) once per round from the typer's device.
+- **Tests**: `shared/call-activities/numbers.test.ts` (the readings, the check, the deal, the state machine: right /
+  wrong / skip / time up / play again / swap / finish / solo); Lab parity (`numbersMatches` + the catalogue runs);
+  E2E `e2e/tests/video-call-numbers.spec.ts` (two people + solo; the round shortened with `window.__numbersSeconds`).
 
 ### 🧭 Directions (city walk) — a live 3D game in the call (Dec 2026, web only)
 
@@ -1252,9 +1303,9 @@ Jerome: "a little list of things to do each lesson … the number practice, play
   activity tile is never covered. A newly ticked item plays the 🎯 goal's chime (`CHIME_TONES.goal`; call sounds off =
   silent) and flashes the chip on both devices. Wrapped in its own error boundary: a failure hides the checklist, never
   the call.
-- **Numbers before the game exists**: the 🔢 item starts `numbers` only when this app's catalogue has it
-  (`findActivity('numbers')`, Lab `CallActivities.find`); until then the row says "2 minutes · coming soon" and is
-  disabled (a hand tick still works, and the room still auto-ticks it the moment a `numbers` session finishes).
+- **🔢 Numbers**: the item starts the numbers game (`numbers`, a round ends at time up → ticked). An app whose
+  catalogue lacks an item's activity (`findActivity`, Lab `CallActivities.find`) shows that row "· coming soon",
+  disabled — a hand tick still works and the room still auto-ticks it.
 - **Lab app**: the same chip ("📋 1/3") and a bottom sheet (`ui/calls/CallLessonPlanUi.kt`); Directions can't be played on
   the Lab, so its row says "on the web — start it from the tutor's screen" (it still ticks itself when the web plays it).
 - **After the call** — `GET /api/calls/:id` returns the lesson's `lesson_plan` (`lessonPlanOf`: done in any call of the

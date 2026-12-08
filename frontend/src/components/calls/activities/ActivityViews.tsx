@@ -29,6 +29,7 @@ import { AnswerDiffChars } from '../../study/AnswerDiff';
 import { ReviewView } from './ReviewView';
 import { ArrangeView } from './ArrangeView';
 import { BookingView } from './BookingView';
+import { NumbersView } from './NumbersView';
 
 export interface BodyProps {
   session: ActivitySession;
@@ -39,6 +40,8 @@ export interface BodyProps {
   act: (a: ActivityAction) => void;
   can: (a: ActivityAction) => boolean;
   speak: (text: string) => void;
+  /** The room's clock on this device (timed games: 🔢 Numbers). */
+  now?: () => number;
 }
 
 const nameOf = (s: ActivitySession, r: ActivityRole) => s.names[s.roles[r]] ?? 'Your partner';
@@ -72,6 +75,8 @@ export function ActivityBody(p: BodyProps) {
       return <ArrangeView {...p} spec={p.session.spec} />;
     case 'booking':
       return <BookingView {...p} spec={p.session.spec} />;
+    case 'numbers':
+      return <NumbersView {...p} spec={p.session.spec} />;
     default:
       // A kind from a newer room: never crash — say so.
       return <p className="act-muted" data-testid="activity-unknown">This activity needs a newer version of the app — reload to play it.</p>;

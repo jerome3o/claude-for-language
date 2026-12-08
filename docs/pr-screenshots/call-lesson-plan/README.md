@@ -1,5 +1,7 @@
 # 📋 This lesson — screenshots
 
+These were taken before 🔢 Numbers (#879) merged, so the Numbers row says "coming soon". It is now startable.
+
 Web, phone (412×915 @2x), the student's side of a two-person call:
 
 ![Collapsed chip 📋 0/3 next to 🎯](01-phone-chip.png)

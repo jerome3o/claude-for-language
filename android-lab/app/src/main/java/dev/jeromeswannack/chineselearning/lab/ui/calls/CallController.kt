@@ -1257,7 +1257,10 @@ class CallController(
                     ?: dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.REVIEW.takeIf { activityId == dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.REVIEW_ACTIVITY_ID }),
                 "role" to activityStarterRole(_state.value, myId()),
                 // Arrange the room's scene / Book by phone's venue.
-                "scene" to dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.let { it.scene ?: it.venue },
+                // Numbers: the level the game opens on (the level played is in call.numbers_round).
+                "scene" to dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.let {
+                    it.scene ?: it.venue ?: dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.DEFAULT_LEVEL.takeIf { _ -> it.kind == dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.NUMBERS }
+                },
             ),
         )
         room?.send(CallProtocol.activityStart(activityId))
@@ -1278,6 +1281,14 @@ class CallController(
         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
             "call.booking_confirm",
             mapOf("venue" to spec.venue, "round" to round, "right" to right, "total" to total, "role" to role),
+        )
+    }
+
+    /** 🔢 Numbers: a round ended (sent by the typer's device) — `call.numbers_round`, counts only. */
+    fun numbersRound(level: String, tried: Int, right: Int, solo: Boolean) {
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.numbers_round",
+            mapOf("level" to level, "tried" to tried, "right" to right, "solo" to solo),
         )
     }
 

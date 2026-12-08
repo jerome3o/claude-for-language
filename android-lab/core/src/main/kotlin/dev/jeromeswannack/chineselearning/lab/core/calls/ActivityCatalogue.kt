@@ -282,5 +282,22 @@ object ActivityCatalogue {
             ),
         ),
     ) + ArrangeScenes.SPECS + // Arrange the room: generated from shared/call-activities/arrange-scenes.ts
-        BookingScenarios.SPECS // Book by phone: generated from shared/call-activities/booking-scenarios.ts
+        BookingScenarios.SPECS + // Book by phone: generated from shared/call-activities/booking-scenarios.ts
+        listOf(NUMBERS) // 🔢 Numbers: one spec, the level is picked in the game (catalogue.ts NUMBERS_SPEC)
+
+    /** `NUMBERS_SPEC`: other features start the game by its id, "numbers". */
+    val NUMBERS: ActivitySpec
+        get() = ActivitySpec(
+            id = Numbers.ACTIVITY_ID,
+            kind = ActivityKinds.NUMBERS,
+            title = "Numbers",
+            titleZh = "听数字",
+            level = "beginner",
+            topic = "numbers",
+            summary = "She reads numbers out, you type them — a 2-minute race",
+            roleNames = RolePair("Typer", "Reader"),
+            tutorRole = "b",
+            seconds = Numbers.SECONDS,
+            maxRounds = 12,
+        )
 }
