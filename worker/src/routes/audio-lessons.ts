@@ -24,6 +24,7 @@ import { pickAudioLessonInput, pickComposedRequest } from '@shared/audio-lesson/
 import { uniqueSpeech } from '@shared/audio-lesson';
 import { prepareComposedLesson, previewBody } from '../services/audio-lessons/composed';
 import { resolveRecapSource } from '../services/calls/recap';
+import { resolveComposedClips } from '../services/audio-lessons/lesson-clips';
 import { pinyinSources } from '../services/pinyin-check';
 import type { Env } from '../types';
 import { applyStoredFileHeaders } from '../services/stored-file-headers';
@@ -76,7 +77,7 @@ async function composedLesson(c: { env: Env; executionCtx: ExecutionContext; jso
     if (!res.ok) return c.json({ error: res.error, problems: [res.error], ...(dryRun ? { dry_run: true } : {}) }, 400);
     source = res.source;
   }
-  const prepared = await prepareComposedLesson(picked.plan, pinyinSources(c.env));
+  const prepared = await prepareComposedLesson(picked.plan, pinyinSources(c.env), (plan) => resolveComposedClips(c.env.DB, uid, plan, source));
   const preview = previewBody(prepared);
   if (dryRun) return c.json({ dry_run: true, ...preview, ...(source ? { source } : {}) });
   if (preview.problems.length || !prepared.plan || !prepared.preview.script) {

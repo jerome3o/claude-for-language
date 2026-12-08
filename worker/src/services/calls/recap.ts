@@ -34,7 +34,9 @@ export interface RecapPerson {
 export interface RecapTranscriptLine {
   /** Offset from the start of the lesson, "4:05". */
   at: string;
+  /** Start / end, ms from the start of the lesson (what a composed lesson's `clip` block takes). */
   ms: number;
+  end_ms: number;
   speaker: string;
   /** The speaker is the caller. */
   me: boolean;
@@ -82,6 +84,14 @@ export interface LessonRecapMaterial {
   homework: RecapHomework[];
 }
 
+/**
+ * Time 0 of a lesson's transcript offsets ("4:05", `ms`): the lesson's (else the call's) start, else
+ * its first line. ONE rule for the recap and a composed lesson's clip blocks (audio-lessons/lesson-clips.ts).
+ */
+export function lessonTimeBase(startedAt: number | null, merged: ReadonlyArray<{ start_ms: number }>): number {
+  return startedAt ?? (merged.length ? merged[0].start_ms : 0);
+}
+
 function parse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -126,13 +136,14 @@ export async function lessonRecapMaterial(db: D1Database, callId: string, userId
         .all()).results ?? []) as NonNullable<Awaited<ReturnType<typeof lessonMaterial>>>['segments'];
   const merged = mergeTranscript(segments);
   const startedAt = material?.lesson.started_at ?? call.started_at ?? null;
-  const base = startedAt ?? (merged.length ? merged[0].start_ms : 0);
+  const base = lessonTimeBase(startedAt, merged);
   const max = Math.max(1, opts.maxSegments ?? RECAP_MAX_SEGMENTS);
   const transcript: RecapTranscriptLine[] = merged.slice(0, max).map((s) => {
     const ms = Math.max(0, s.start_ms - base);
     return {
       at: formatOffset(ms),
       ms,
+      end_ms: Math.max(ms, s.end_ms - base),
       speaker: nameOf.get(s.user_id) ?? 'Someone',
       me: s.user_id === userId,
       text: s.text,

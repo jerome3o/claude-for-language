@@ -58,7 +58,11 @@ export function lessonForChat(l: AudioLessonDetail, transcript: 'none' | 'chines
             .filter((t) => transcript === 'full' || t.lang === 'zh')
             // A repeated line is said several times; list it once in a row.
             .filter((t, i, all) => i === 0 || all[i - 1].text !== t.text)
-            .map((t) => (t.english ? `${t.text} — ${t.english}` : t.text)),
+            // A lesson clip (real audio from the recorded lesson): "🎙 你在课上说的: …".
+            .map((t) => {
+              const text = t.label ? `🎙 ${t.label}: ${t.text}` : t.text;
+              return t.english ? `${text} — ${t.english}` : text;
+            }),
         }),
     usage: l.usage,
     ...(l.notice ? { notice: l.notice } : {}),

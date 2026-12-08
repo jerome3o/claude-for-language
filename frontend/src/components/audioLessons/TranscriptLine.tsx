@@ -11,7 +11,8 @@ import '../chat/chat-learning.css';
  * chips made on the device (the chat / Ask Claude's ChatWordsText over the deterministic
  * segmenter, docs/LANGUAGE_EXPLORER.md "Word chips without an LLM") — a word opens the language
  * explorer's Word view; a tap anywhere else on the row seeks the audio to it. The row's pinyin and
- * English lines follow the player's 拼 / EN toggles.
+ * English lines follow the player's 拼 / EN toggles. A lesson clip (real audio cut from the recorded
+ * video lesson) carries its label above the text: "🎙 你在课上说的".
  */
 export const TranscriptLine = forwardRef<
   HTMLLIElement,
@@ -35,7 +36,14 @@ export const TranscriptLine = forwardRef<
     if (item) explorer.open(item, { source: 'audio_lesson' });
   };
   return (
-    <li ref={ref} className={`al-line al-line-${row.lang} ${current ? 'current' : ''}`} onClick={() => onSeek(row.start_ms)}>
+    <li ref={ref} className={`al-line al-line-${row.lang} ${row.label ? 'al-line-clip' : ''} ${current ? 'current' : ''}`} onClick={() => onSeek(row.start_ms)}>
+      {/* A lesson clip: real audio from the recorded lesson (docs/AUDIO_LESSONS.md "Lesson clips"). */}
+      {row.label && (
+        <span className="al-line-clip-label" lang="zh-CN">
+          <span aria-hidden="true">🎙 </span>
+          {row.label}
+        </span>
+      )}
       <span className="al-line-text" lang={zh ? 'zh-CN' : 'en'}>
         {looksLikeChinese(row.text) ? (
           <ChatWordsText text={row.text} words={null} showPinyin={false} known={known} onTapWord={tapWord} lang={zh ? 'zh-CN' : 'en'} />

@@ -40,6 +40,9 @@ import { trackServer } from '../analytics/server-events';
 import { anthropicModelCall, AUDIO_LESSON_MODEL, buildBriefing, claudeCostUsd, runAuthor, type AuthorState, type ModelCall } from './agent';
 import { assembleMp3, frameMs, parseMp3Frames, type AssemblyPart } from './mp3';
 import { speakClip, type ClipOutcome, type ClipRequest } from './synth';
+import { cutLessonClip, LessonClipError, type RecordingCache } from './lesson-clips';
+import { RecordingClipError } from './recorded-clip';
+import { formatClock } from '@shared/audio-lesson';
 import { buildVocabIndex } from './vocab';
 import { makeCharLinks, type CharLinksFn } from './char-links';
 import { assetsShardLoader } from '../char-dict';
@@ -58,6 +61,10 @@ export const SOFT_DEADLINE_MS = 4 * 60 * 1000;
 const SLOT_WAIT_MS = 40_000;
 /** A clip that fails (not a rate limit) this many times fails the lesson (Retry starts again). */
 const MAX_CLIP_FAILURES = 3;
+/** Lesson clips (cut from a recording: CPU, not a provider) cut per delivery before it re-enqueues itself. */
+const LESSON_CLIPS_PER_DELIVERY = 15;
+/** customMetadata.provider of a part cut from a lesson recording (never a TTS provider). */
+const RECORDING_PROVIDER = 'lesson-recording';
 
 export type JobOutcome = 'done' | 'continue' | 'waiting' | 'failed' | 'skipped';
 
@@ -259,6 +266,8 @@ export async function runAudioLessonJob(env: Env, lessonId: string, deps: JobDep
     let enProvider: TtsProviderId | null = null;
     const speak = deps.speak ?? ((clip: ClipRequest, pin: TtsProviderId | null) => speakClip(env, config, clip, script.speakers, pin, { priority: 'batch', maxWaitMs: SLOT_WAIT_MS }));
     if (row.status !== 'speaking') await q.patchAudioLesson(env.DB, lessonId, { status: 'speaking' });
+    const pieces: RecordingCache = new Map();
+    let cutHere = 0;
 
     for (let i = 0; i < unique.length; i++) {
       if (existing.has(keys[i])) continue;
@@ -269,6 +278,26 @@ export async function runAudioLessonJob(env: Env, lessonId: string, deps: JobDep
         return 'continue';
       }
       const u = unique[i];
+      // A lesson clip: real audio cut from the recorded lesson (lesson-clips.ts), not TTS.
+      if (u.clip) {
+        if (cutHere >= LESSON_CLIPS_PER_DELIVERY) {
+          await requeue(lessonId, 0);
+          return 'continue';
+        }
+        try {
+          const cut = await cutLessonClip(env, row.user_id, u.clip, pieces);
+          await env.AUDIO_BUCKET.put(keys[i], cut.bytes, { httpMetadata: { contentType: 'audio/mpeg' }, customMetadata: { provider: RECORDING_PROVIDER, voice: 'recording' } });
+        } catch (err) {
+          if (err instanceof LessonClipError || err instanceof RecordingClipError) {
+            return fail(`Couldn't cut the lesson clip "${u.text.slice(0, 30)}" (${formatClock(u.clip.from_ms)} into its recording): ${err.message}`);
+          }
+          throw err;
+        }
+        cutHere += 1;
+        done += 1;
+        await q.patchAudioLesson(env.DB, lessonId, { progress: `Recording ${done} of ${unique.length} clips…`, progress_done: done });
+        continue;
+      }
       let failures = 0;
       for (;;) {
         const res = await speak({ lang: u.lang, voice: u.voice as ClipRequest['voice'], rate: u.rate, text: u.text }, pinned);
@@ -306,6 +335,7 @@ export async function runAudioLessonJob(env: Env, lessonId: string, deps: JobDep
         return 'continue';
       }
       frames.set(unique[i].key, parseMp3Frames(new Uint8Array(await obj.arrayBuffer())).frames);
+      if (unique[i].clip) continue;
       if (unique[i].lang === 'en' && !enProvider) enProvider = (obj.customMetadata?.provider as TtsProviderId | undefined) ?? null;
       if (!pinned && unique[i].lang === 'zh') pinned = (obj.customMetadata?.provider as TtsProviderId | undefined) ?? null;
     }
@@ -335,7 +365,7 @@ export async function runAudioLessonJob(env: Env, lessonId: string, deps: JobDep
     // The clips are in the file now.
     const partKeys = [...(await listKeys(env.AUDIO_BUCKET, q.audioLessonPartsPrefix(row.user_id, lessonId)))];
     for (let i = 0; i < partKeys.length; i += 500) await env.AUDIO_BUCKET.delete(partKeys.slice(i, i + 500));
-    await trackServer('server.audio_lesson_built', { format: row.format, minutes: Math.round(timeline.duration_ms / 60000), clips: unique.length }, { env, userId: row.user_id });
+    await trackServer('server.audio_lesson_built', { format: row.format, minutes: Math.round(timeline.duration_ms / 60000), clips: unique.length, lesson_clips: unique.filter((u) => u.clip).length }, { env, userId: row.user_id });
     return 'done';
   } catch (error) {
     console.error('[audio-lesson] job failed', lessonId, error);

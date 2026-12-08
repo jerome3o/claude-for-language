@@ -10,8 +10,11 @@
  *   pattern such as ["zh","zh","zh","en","zh","zh"]);
  * - HIGH-LEVEL (macros that expand to low-level speech; every default overridable): `drill`,
  *   `word_focus`, `structure`, `exchange`, `retell`, `recall`.
- * `clip` (real audio cut from a lesson recording) is RESERVED: refused with a clear problem until
- * the renderer can take it.
+ * - REAL AUDIO: `clip` — a moment of the recorded video lesson (one person's own microphone), cut,
+ *   decoded and re-encoded into the lesson MP3 by the worker (docs/AUDIO_LESSONS.md "Lesson clips").
+ *   The plan names it by lesson time (`from_ms` / `to_ms`, as get_lesson_for_recap gives them); the
+ *   worker RESOLVES it (`ResolvedComposedClip`: the recording piece, its own window, what was said)
+ *   before compiling, so compiling stays pure.
  *
  * Built for experimenting with formats (Jerome, Nov 2026: a recap of a video lesson before the
  * homework — mostly Chinese, short English anchors, lots of repetition); the block reference is
@@ -23,9 +26,10 @@ import { hasHan, PAUSES, RATES, ScriptBuilder, sleepTranslationText, splitChines
 import { dialogueToneLines } from './dialogue-tones';
 import { buildTimeline, durationLabel, formatClock, repeatLabel, transcriptRows } from './timeline';
 import { estimateScriptMs, speechKey, uniqueSpeech, validateScript } from './validate';
-import type { AudioLessonScript, Gender, LessonWord, ScriptSpeaker, SpeechSegment, VoiceRole } from './types';
+import type { AudioLessonScript, Gender, LessonClipRef, LessonWord, ScriptSpeaker, SpeechSegment, VoiceRole } from './types';
 import {
   COMPOSED_BLOCK_TYPES,
+  COMPOSED_CLIP_SPEAKERS,
   COMPOSED_DEFAULTS,
   COMPOSED_EN_VOICES,
   COMPOSED_LIMITS,
@@ -172,8 +176,35 @@ export interface RecallBlock extends BlockBase {
   voice?: ComposedZhVoice;
   en_voice?: ComposedEnVoice;
 }
-/** RESERVED — real audio from the lesson recording. Refused by validation for now. */
-export interface ClipBlock { type: 'clip'; call_id?: string; start_ms?: number; end_ms?: number }
+/**
+ * Real audio from the recorded video lesson: [from_ms, to_ms) in LESSON time (ms from the start of
+ * the lesson, as get_lesson_for_recap gives each line), cut from `speaker`'s own microphone.
+ */
+export interface ClipBlock extends BlockBase {
+  type: 'clip';
+  from_ms: number;
+  to_ms: number;
+  /** Whose microphone: the lesson owner's ("me", default), or the other person's ("tutor" / "other"). */
+  speaker?: (typeof COMPOSED_CLIP_SPEAKERS)[number];
+  /** A call of another lesson of the user's (default: the plan's source). */
+  call_id?: string;
+  /** Shown above the line in the player (default "你在课上说的" / "老师在课上说的"). */
+  label?: string;
+}
+
+/** What the worker found for a clip block: where to cut it, and what was said there (the transcript). */
+export interface ResolvedComposedClip {
+  ref: LessonClipRef;
+  /** The speaker's transcript lines inside the window, joined ("" when none). */
+  text: string;
+  pinyin?: string;
+  english?: string;
+}
+
+/** The default label of a clip: whose voice it is. */
+export function defaultClipLabel(speaker: LessonClipRef['speaker']): string {
+  return speaker === 'me' ? '你在课上说的' : speaker === 'tutor' ? '老师在课上说的' : '课上的录音';
+}
 
 export type ComposedBlock =
   | ChapterBlock | ZhBlock | EnBlock | PauseBlock | SequenceBlock
@@ -258,7 +289,9 @@ class Composer {
   b = new ScriptBuilder();
   toneSaid = new Set<string>();
   words: LessonWord[] = [];
-  constructor(private plan: ComposedPlan) {}
+  /** The block being compiled (clips are resolved by block index). */
+  index = 0;
+  constructor(private plan: ComposedPlan, private clips: ReadonlyMap<number, ResolvedComposedClip> = new Map()) {}
 
   get enVoice(): ComposedEnVoice {
     return this.plan.english_voice === 'recap' ? 'recap' : 'narrator';
@@ -471,9 +504,26 @@ class Composer {
         this.pause(block.after_ms ?? D.recallAfter);
         return;
       }
-      case 'clip':
-        // Reserved: validation refuses it, so a compiled plan never has one.
+      case 'clip': {
+        // Unresolved (no recording there): the preview reports it; nothing is played.
+        const r = this.clips.get(this.index);
+        if (!r) return;
+        this.ensureChapter();
+        const seg: SpeechSegment = {
+          kind: 'speech',
+          lang: 'zh',
+          voice: 'recording',
+          text: r.text.trim() || '……',
+          rate: 1,
+          chapter: this.b.ch,
+          clip: r.ref,
+        };
+        if (r.pinyin) seg.pinyin = r.pinyin;
+        if (r.english) seg.english = r.english;
+        this.b.segments.push(seg);
+        this.pause(block.after_ms ?? D.clipAfter);
         return;
+      }
     }
   }
 }
@@ -483,10 +533,16 @@ function retellSentences(block: RetellBlock): Array<{ hanzi: string; pinyin: str
   return splitChineseSentences(block.text ?? '').map((s) => lineOf({ hanzi: s }));
 }
 
-/** A validated plan → the script (pure: the same plan always gives the same segments). */
-export function compileComposedLesson(plan: ComposedPlan): AudioLessonScript {
-  const c = new Composer(plan);
-  for (const block of plan.blocks) c.block(block);
+/**
+ * A validated plan → the script (pure: the same plan always gives the same segments). `clips`: the
+ * worker's resolution of each `clip` block, by block index (a block without one is left out).
+ */
+export function compileComposedLesson(plan: ComposedPlan, clips: ReadonlyMap<number, ResolvedComposedClip> = new Map()): AudioLessonScript {
+  const c = new Composer(plan, clips);
+  plan.blocks.forEach((block, i) => {
+    c.index = i;
+    c.block(block);
+  });
   c.ensureChapter();
   c.pause(1000);
   // Drop a chapter nothing was said in (e.g. two chapter blocks in a row): its start would be the next one's.
@@ -632,10 +688,6 @@ class Checker {
     }
     const b = raw as Record<string, unknown>;
     const type = b.type;
-    if (type === 'clip') {
-      this.push(`${where}: "clip" (real audio cut from the lesson recording) is reserved and not supported yet — say the line with a "zh" or "exchange" block instead`);
-      return;
-    }
     if (typeof type !== 'string' || !(COMPOSED_BLOCK_TYPES as readonly string[]).includes(type)) {
       this.push(`${where}: unknown block type ${JSON.stringify(type ?? null)} — one of ${COMPOSED_BLOCK_TYPES.join(', ')}`);
       return;
@@ -741,6 +793,21 @@ class Checker {
         this.ms(`${where}.repeat_gap_ms`, b.repeat_gap_ms);
         return;
       }
+      case 'clip': {
+        const from = b.from_ms;
+        const to = b.to_ms;
+        if (!isInt(from, 0, 24 * 3600_000)) this.push(`${where}.from_ms: whole ms from the start of the lesson (get_lesson_for_recap's line times)`);
+        if (!isInt(to, 1, 24 * 3600_000)) this.push(`${where}.to_ms: whole ms from the start of the lesson`);
+        if (typeof from === 'number' && typeof to === 'number') {
+          if (to <= from) this.push(`${where}: to_ms must be after from_ms`);
+          else if (to - from > COMPOSED_LIMITS.maxClipMs) this.push(`${where}: a clip is at most ${COMPOSED_LIMITS.maxClipMs / 1000} s (this one is ${Math.round((to - from) / 100) / 10} s) — cut it into the sentence you need`);
+          else if (to - from < 300) this.push(`${where}: a clip is at least 0.3 s`);
+        }
+        if (b.speaker !== undefined && !(COMPOSED_CLIP_SPEAKERS as readonly unknown[]).includes(b.speaker)) this.push(`${where}.speaker: one of ${COMPOSED_CLIP_SPEAKERS.join(', ')}`);
+        if (b.call_id !== undefined && !str(b.call_id)) this.push(`${where}.call_id: a call id, or leave it out for the plan's source`);
+        if (b.label !== undefined && (!str(b.label) || b.label.length > COMPOSED_LIMITS.maxClipLabelChars)) this.push(`${where}.label: 1–${COMPOSED_LIMITS.maxClipLabelChars} characters`);
+        return;
+      }
       case 'recall':
         this.english(`${where}.english`, b.english, { required: true, mixed: true });
         this.zhText(`${where}.hanzi`, b.hanzi);
@@ -781,6 +848,10 @@ export function composedPlanShapeProblems(raw: unknown): string[] {
   if (Array.isArray(blocks) && !blocks.some((b) => b && typeof b === 'object' && (b as { type?: unknown }).type !== 'chapter' && (b as { type?: unknown }).type !== 'pause')) {
     c.push('blocks: nothing is said — add a zh / en / drill / … block');
   }
+  if (Array.isArray(blocks)) {
+    const clips = blocks.filter((b) => b && typeof b === 'object' && (b as { type?: unknown }).type === 'clip').length;
+    if (clips > COMPOSED_LIMITS.maxClips) c.push(`blocks: at most ${COMPOSED_LIMITS.maxClips} clip blocks (${clips})`);
+  }
   return c.problems;
 }
 
@@ -793,8 +864,8 @@ export interface ComposedPreview {
   estimate_minutes: number;
   /** Chapters with their estimated start ("4:05"). */
   chapters: Array<{ title: string; at: string; start_ms: number }>;
-  /** The transcript as the player shows it, timed with estimated clip lengths. */
-  transcript: Array<{ at: string; text: string; pinyin?: string; english?: string; repeat?: string }>;
+  /** The transcript as the player shows it, timed with estimated clip lengths (a lesson clip: "🎙 label" + what was said). */
+  transcript: Array<{ at: string; text: string; pinyin?: string; english?: string; repeat?: string; clip?: string }>;
   /** Distinct clips to record (the TTS cost) and script segments. */
   clips: number;
   segments: number;
@@ -804,6 +875,7 @@ export interface ComposedPreview {
 
 /** Estimated length of one clip (the same rule as estimateScriptMs). */
 function estimateSpeechMs(s: SpeechSegment): number {
+  if (s.clip) return s.clip.to_ms - s.clip.from_ms;
   if (s.lang === 'zh') return ([...s.text].filter((c) => hasHan(c)).length * 260) / s.rate + 300;
   return (s.text.split(/\s+/).length * 380) / s.rate + 200;
 }
@@ -812,12 +884,23 @@ function estimateSpeechMs(s: SpeechSegment): number {
  * Everything a dry run says, without TTS: the problems (shape, script limits, the length cap), the
  * estimated length, the chapters with estimated starts and the transcript as the player will show it.
  */
-export function previewComposedLesson(raw: unknown): ComposedPreview {
+export function previewComposedLesson(
+  raw: unknown,
+  /** The worker's resolution of the `clip` blocks (by block index) and what it could not resolve. */
+  clips: { resolved: ReadonlyMap<number, ResolvedComposedClip>; problems: string[] } = { resolved: new Map(), problems: [] },
+): ComposedPreview {
   const empty: ComposedPreview = { problems: [], script: null, estimate_ms: 0, estimate_minutes: 0, chapters: [], transcript: [], clips: 0, segments: 0, tts_chars: { zh: 0, en: 0 } };
   const shape = composedPlanShapeProblems(raw);
   if (shape.length) return { ...empty, problems: shape };
-  const script = compileComposedLesson(raw as ComposedPlan);
-  const problems = validateScript(script).map((p) => `script: ${p}`);
+  const plan = raw as ComposedPlan;
+  const script = compileComposedLesson(plan, clips.resolved);
+  const problems = [...clips.problems];
+  plan.blocks.forEach((b, i) => {
+    if (b.type === 'clip' && !clips.resolved.has(i) && !clips.problems.some((p) => p.startsWith(`blocks[${i}]`))) {
+      problems.push(`blocks[${i}]: this clip could not be found in the lesson recording`);
+    }
+  });
+  problems.push(...validateScript(script).map((p) => `script: ${p}`));
   const estimate = estimateScriptMs(script);
   const minutes = Math.round((estimate / 60000) * 10) / 10;
   if (estimate > COMPOSED_LIMITS.maxMinutes * 60000) problems.push(`too long: about ${durationLabel(estimate)} (at most ${COMPOSED_LIMITS.maxMinutes} min) — fewer blocks, fewer repeats or shorter pauses`);
@@ -835,20 +918,27 @@ export function previewComposedLesson(raw: unknown): ComposedPreview {
     chapters: timeline.chapters.map((c) => ({ title: c.title, at: formatClock(c.start_ms), start_ms: c.start_ms })),
     transcript: rows.map((r) => {
       const label = repeatLabel(r).text;
-      return { at: formatClock(r.start_ms), text: r.text, ...(r.pinyin ? { pinyin: r.pinyin } : {}), ...(r.english ? { english: r.english } : {}), ...(label ? { repeat: label } : {}) };
+      return {
+        at: formatClock(r.start_ms),
+        ...(r.label ? { clip: `🎙 ${r.label}` } : {}),
+        text: r.text,
+        ...(r.pinyin ? { pinyin: r.pinyin } : {}),
+        ...(r.english ? { english: r.english } : {}),
+        ...(label ? { repeat: label } : {}),
+      };
     }),
     clips: unique.length,
     segments: script.segments.length,
     tts_chars: {
-      zh: unique.filter((u) => u.lang === 'zh').reduce((n, u) => n + [...u.text].length, 0),
+      zh: unique.filter((u) => u.lang === 'zh' && !u.clip).reduce((n, u) => n + [...u.text].length, 0),
       en: unique.filter((u) => u.lang === 'en').reduce((n, u) => n + u.text.length, 0),
     },
   };
 }
 
 /** The plan's problems (shape, then script limits and length) — what the API answers 400 with. */
-export function validateComposedPlan(raw: unknown): string[] {
-  return previewComposedLesson(raw).problems;
+export function validateComposedPlan(raw: unknown, clips?: Parameters<typeof previewComposedLesson>[1]): string[] {
+  return previewComposedLesson(raw, clips).problems;
 }
 
 /**

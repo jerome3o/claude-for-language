@@ -536,6 +536,18 @@
   font-size: 1.15rem;
 }
 
+/* A lesson clip (real audio from the recorded lesson): its label above the transcribed text, and a
+   warm edge so his own voice stands apart from the app's voices. */
+.al-line-clip {
+  border-left: 3px solid #fbbf24;
+  padding-left: 0.6rem;
+}
+
+.al-line-clip-label {
+  font-size: 0.8rem;
+  color: #fcd34d;
+}
+
 .al-line-en .al-line-text {
   font-size: 0.9rem;
   color: #cbd5e1;

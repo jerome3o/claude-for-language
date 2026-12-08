@@ -4,7 +4,7 @@
  * compiled → either a dry-run preview (nothing stored) or a lesson row with its script, recorded on
  * audio-lesson-queue like the other formats (no Claude call: the plan IS the lesson).
  */
-import { composedPlanShapeProblems, previewComposedLesson, type ComposedPlan, type ComposedPreview } from '@shared/audio-lesson';
+import { composedPlanShapeProblems, previewComposedLesson, type ComposedPlan, type ComposedPreview, type ResolvedComposedClip } from '@shared/audio-lesson';
 import type { PinyinFix } from '@shared/pinyin/fixes';
 import { fixSpecPinyin, logPinyinFixes, type PinyinReadingSources } from '../pinyin-check';
 
@@ -15,13 +15,24 @@ export interface ComposedPrepared {
   pinyin_fixes: PinyinFix[];
 }
 
-/** Check the shape, correct impossible pinyin (in place), compile + measure. Never throws for a plan problem. */
-export async function prepareComposedLesson(plan: ComposedPlan | null, sources: PinyinReadingSources = {}): Promise<ComposedPrepared> {
+/** The plan's `clip` blocks as the worker found them in the lesson recording (lesson-clips.ts). */
+export type ComposedClips = { resolved: ReadonlyMap<number, ResolvedComposedClip>; problems: string[] };
+
+/**
+ * Check the shape, correct impossible pinyin (in place), compile + measure. Never throws for a plan
+ * problem. `clips`: resolves the plan's clip blocks (called only once the shape is right).
+ */
+export async function prepareComposedLesson(
+  plan: ComposedPlan | null,
+  sources: PinyinReadingSources = {},
+  clips?: (plan: ComposedPlan) => Promise<ComposedClips>,
+): Promise<ComposedPrepared> {
   const shape = composedPlanShapeProblems(plan);
   if (!plan || shape.length) return { plan, preview: previewComposedLesson(plan), pinyin_fixes: [] };
   const fixes = await fixSpecPinyin(plan, sources).catch(() => [] as PinyinFix[]);
   logPinyinFixes('composed audio lesson', fixes);
-  return { plan, preview: previewComposedLesson(plan), pinyin_fixes: fixes };
+  const found = clips && plan.blocks.some((b) => b.type === 'clip') ? await clips(plan) : undefined;
+  return { plan, preview: previewComposedLesson(plan, found), pinyin_fixes: fixes };
 }
 
 /** The dry run's answer (also the body of a 400): nothing about the script itself, it is large. */

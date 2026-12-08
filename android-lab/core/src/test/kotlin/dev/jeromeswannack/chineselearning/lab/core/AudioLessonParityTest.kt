@@ -43,6 +43,7 @@ class AudioLessonParityTest {
             english = x["english"]?.jsonPrimitive?.content,
             repeat = x["repeat"]?.jsonPrimitive?.int,
             again = x["again"]?.jsonPrimitive?.int,
+            label = x["label"]?.jsonPrimitive?.content,
         )
     }
 

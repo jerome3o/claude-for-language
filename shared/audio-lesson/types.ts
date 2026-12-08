@@ -64,7 +64,29 @@ export type VoiceRole =
   /** The one short English recap after each word of a sleep lesson (format B), a calm English voice. */
   | 'recap'
   | 'speaker_a'
-  | 'speaker_b';
+  | 'speaker_b'
+  /**
+   * Not a voice: real audio cut from a recorded video lesson (a composed lesson's `clip` block,
+   * docs/AUDIO_LESSONS.md "Lesson clips"); the segment carries `clip` and is never sent to TTS.
+   */
+  | 'recording';
+
+/**
+ * Where a lesson clip comes from (a composed lesson's `clip` block, resolved by the worker when the
+ * plan is checked): one person's own microphone piece of a recorded call, and the moment in it.
+ */
+export interface LessonClipRef {
+  call_id: string;
+  /** The recording piece (call_recording_pieces.id). */
+  piece_id: string;
+  /** In the piece's own time (0 = its first sample). */
+  from_ms: number;
+  to_ms: number;
+  /** Whose microphone: the lesson owner ("me") or the other person ("tutor" / "other"). */
+  speaker: 'me' | 'tutor' | 'other';
+  /** What the player shows above the line ("你在课上说的"). */
+  label: string;
+}
 
 export type Gender = 'female' | 'male';
 
@@ -85,6 +107,8 @@ export interface SpeechSegment {
    * "导，dǎo，第三声。". Not part of the clip's identity (`speechKey`).
    */
   display?: string;
+  /** voice "recording": the lesson moment this segment plays (`text` is what was said, as transcribed). */
+  clip?: LessonClipRef;
 }
 
 export interface PauseSegment {
@@ -287,6 +311,8 @@ export interface AudioLessonTranscriptLine {
   pinyin?: string;
   english?: string;
   chapter: number;
+  /** A lesson clip (voice "recording"): what the player shows above it, e.g. "你在课上说的". */
+  label?: string;
 }
 
 // ---------- The API's shapes (worker routes/audio-lessons.ts) ----------

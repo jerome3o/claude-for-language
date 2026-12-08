@@ -79,6 +79,8 @@ export function autoLinePinyin(text: string): string {
 }
 
 function speakerName(lesson: TranscriptLesson, line: AudioLessonTranscriptLine | undefined): string | undefined {
+  // A lesson clip (real audio from the recorded lesson): "🎙 你在课上说的: …".
+  if (line?.label) return `🎙 ${line.label}`;
   // A story's lines carry their label in the text already ("明慧：你好"); only a dialogue names them.
   if (!line || lesson.format !== 'dialogue') return undefined;
   if (line.voice !== 'speaker_a' && line.voice !== 'speaker_b') return undefined;
