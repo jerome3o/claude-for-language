@@ -14,6 +14,7 @@ const DETAIL = {
     { start_ms: 1, lang: 'zh', voice: 'sleep', text: '邮局', pinyin: 'yóujú', english: 'post office', chapter: 1 },
     { start_ms: 2, lang: 'zh', voice: 'sleep', text: '邮局', chapter: 1 },
     { start_ms: 3, lang: 'en', voice: 'narrator', text: 'Hello', chapter: 1 },
+    { start_ms: 4, lang: 'zh', voice: 'recording', text: '我昨天去了公园走路。', chapter: 1, label: '你在课上说的' },
   ],
   speakers: [], usage: null, for_relationship_id: null,
 };
@@ -81,7 +82,8 @@ describe('audio lesson tools', () => {
     const out = JSON.parse(text(await tools.get('get_audio_lesson')!({ id: 'a1' })));
     expect(out.lesson.minutes).toBe(10);
     expect(out.lesson.chapters[1]).toEqual({ title: '邮局 yóujú', at: '1:05' });
-    expect(out.lesson.transcript).toEqual(['这是一个新词。', '邮局 — post office']);
+    // A lesson clip (real audio from the recorded lesson) says so.
+    expect(out.lesson.transcript).toEqual(['这是一个新词。', '邮局 — post office', '🎙 你在课上说的: 我昨天去了公园走路。']);
   });
 
   it('get_audio_lesson_feed: the signed-in user’s feed link from the API', async () => {

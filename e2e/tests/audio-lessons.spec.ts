@@ -218,6 +218,54 @@ test('a composed lesson (made through the API like the MCP does): dry run, then 
   await expect(page.getByRole('button', { name: 'Music' })).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('a composed lesson with a clip of his own voice from a recorded lesson: cut in the worker, labelled in the player', async ({ authenticatedPage: page, testUser, request }) => {
+  test.setTimeout(150_000);
+  const API_URL = process.env.E2E_API_URL || 'http://localhost:8787';
+  const headers = { Authorization: `Bearer ${testUser.sessionToken}` };
+  // A recorded lesson: the tutor's and his own microphone pieces (synthetic WebM / Opus — nobody's voice), transcribed.
+  const seeded = await request.post(`${API_URL}/api/test/real-voices-lesson`, {
+    data: { user_id: testUser.id, lines: ['你昨天做什么了？'], student_lines: ['我昨天去了公园走路。'] },
+  });
+  expect(seeded.ok()).toBe(true);
+  const { call_id } = await seeded.json();
+  // His line is 0:01–0:05 of the lesson (the seeder's timing): the clip block names it in lesson time.
+  const plan = {
+    version: 1,
+    title: 'Your mistakes: the weekend',
+    blocks: [
+      { type: 'chapter', title: '散步' },
+      { type: 'zh', hanzi: '我们聊周末的时候，你说了：' },
+      { type: 'clip', from_ms: 800, to_ms: 5200 },
+      { type: 'zh', hanzi: '我昨天去公园散步了。', english: "Yesterday I went for a walk in the park.", repeat: 2 },
+    ],
+  };
+  const dry = await request.post(`${API_URL}/api/audio-lessons/composed/preview`, { headers, data: { plan, source: { call_id } } });
+  expect(dry.ok()).toBe(true);
+  const preview = await dry.json();
+  expect(preview.problems).toEqual([]);
+  expect(preview.transcript_preview).toContainEqual(expect.objectContaining({ clip: '🎙 你在课上说的', text: '我昨天去了公园走路。' }));
+
+  const made = await request.post(`${API_URL}/api/audio-lessons`, { headers, data: { format: 'composed', plan, source: { call_id } } });
+  expect(made.status()).toBe(202);
+  const id = (await made.json()).lesson.id as string;
+  // Recorded in the background: the clip is decoded (libopus in WebAssembly) and re-encoded into the lesson MP3.
+  await expect
+    .poll(async () => (await (await request.get(`${API_URL}/api/audio-lessons/${id}`, { headers })).json()).lesson.status, { timeout: 90_000 })
+    .toBe('ready');
+
+  await page.gotoAuthenticated(`/audio-lessons/${id}`);
+  await expect(page.getByText('✓ Saved on this phone · plays offline')).toBeVisible({ timeout: 30000 });
+  const clipRow = page.locator('.al-line-clip');
+  await expect(clipRow.locator('.al-line-clip-label')).toHaveText('🎙 你在课上说的');
+  await expect(clipRow.locator('.al-line-text')).toHaveText('我昨天去了公园走路。');
+  // The file is one real MP3 the player reads to the end.
+  const duration = await page.getByTestId('lesson-audio').evaluate(async (a: HTMLAudioElement) => {
+    if (a.readyState < 1) await new Promise((r) => a.addEventListener('loadedmetadata', r, { once: true }));
+    return a.duration;
+  });
+  expect(duration).toBeGreaterThan(8);
+});
+
 test('the private podcast feed: copy, fetch like a podcast app, Range, reset', async ({ authenticatedPage: page }) => {
   test.setTimeout(120_000);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);

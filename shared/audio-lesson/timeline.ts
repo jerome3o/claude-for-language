@@ -35,6 +35,7 @@ export function buildTimeline(script: AudioLessonScript, clipFrames: Map<string,
     const line: AudioLessonTranscriptLine = { start_ms: Math.round(frames * frameMs), lang: s.lang, voice: s.voice, text: s.display ?? s.text, chapter: s.chapter };
     if (s.pinyin) line.pinyin = s.pinyin;
     if (s.english) line.english = s.english;
+    if (s.clip?.label) line.label = s.clip.label;
     transcript.push(line);
     frames += n;
   }
@@ -123,6 +124,8 @@ export interface TranscriptRow {
   repeat?: number;
   /** Said again after its English (a dialogue's line by line: "×3 +1"; a story chunk: "×3 +2"); absent = not. */
   again?: number;
+  /** A lesson clip (real audio from the recorded lesson): what the player shows above it ("你在课上说的"). */
+  label?: string;
 }
 
 /**
@@ -210,6 +213,7 @@ export function transcriptRows(lines: AudioLessonTranscriptLine[]): TranscriptRo
     const row: TranscriptRow = { first: i, last: i, start_ms: l.start_ms, lang: l.lang, text: l.text };
     if (l.pinyin) row.pinyin = l.pinyin;
     if (l.english) row.english = l.english;
+    if (l.label) row.label = l.label;
     rows.push(row);
   });
   return rows;

@@ -480,6 +480,9 @@ private fun LazyListScope.transcript(rows: List<AudioLessonTranscriptRow>, curre
     }
 }
 
+/** A lesson clip's label and edge (the web's #fcd34d / #fbbf24). */
+private val ClipAmber = Color(0xFFFCD34D)
+
 /** The transcript's word chips on the dark player (the web's .al-line .chat-word). */
 private val TranscriptChips = WordChipColors(
     tint = AlColors.periwinkle.copy(alpha = 0.10f),
@@ -507,8 +510,12 @@ private fun TranscriptRowView(
     val bg by animateColorAsState(if (current) AlColors.periwinkle.copy(alpha = 0.16f) else Color.Transparent, label = "row")
     val scale by animateFloatAsState(if (current) 1f else 0.985f, spring(dampingRatio = 0.6f), label = "rowScale")
     Row(Modifier.fillMaxWidth().scale(scale).clip(RoundedCornerShape(12.dp)).background(bg).clickable(onClick = onClick).testTag("al-transcript-row")) {
-        Box(Modifier.width(3.dp).heightIn(min = 44.dp).background(if (current) AlColors.periwinkle else Color.Transparent))
+        // A lesson clip (real audio from the recorded lesson) keeps a warm edge (the web's .al-line-clip).
+        val edge = if (current) AlColors.periwinkle else if (row.label != null) ClipAmber else Color.Transparent
+        Box(Modifier.width(3.dp).heightIn(min = 44.dp).background(edge))
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // "🎙 你在课上说的" above what was said (the web's .al-line-clip-label).
+            row.label?.let { Text("🎙 $it", color = ClipAmber, fontSize = 13.sp, modifier = Modifier.testTag("al-clip-label")) }
             val zh = row.lang == "zh"
             val color = if (current) AlColors.bright else if (zh) AlColors.text else AlColors.muted
             val fontSize = if (zh) 19.sp else 15.sp

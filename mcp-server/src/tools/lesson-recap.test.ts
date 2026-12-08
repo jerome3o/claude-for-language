@@ -47,8 +47,8 @@ const RECAP = {
   calls: [],
   processing_status: 'done',
   transcript: [
-    { at: '1:00', ms: 60_000, speaker: 'Laoshi (tutor)', me: false, text: '你周末打算做什么？', pinyin: 'nǐ zhōumò dǎsuàn zuò shénme?', english: 'What are you planning to do at the weekend?' },
-    { at: '1:05', ms: 65_000, speaker: 'Learner (student)', me: true, text: '我打算去爬山。', pinyin: 'wǒ dǎsuàn qù páshān.', english: null },
+    { at: '1:00', ms: 60_000, end_ms: 62_400, speaker: 'Laoshi (tutor)', me: false, text: '你周末打算做什么？', pinyin: 'nǐ zhōumò dǎsuàn zuò shénme?', english: 'What are you planning to do at the weekend?' },
+    { at: '1:05', ms: 65_000, end_ms: 67_000, speaker: 'Learner (student)', me: true, text: '我打算去爬山。', pinyin: 'wǒ dǎsuàn qù páshān.', english: null },
   ],
   transcript_lines_total: 900,
   board_text: '周末',
@@ -136,6 +136,9 @@ describe('video lessons for a recap', () => {
     const out = json(await tools.get('get_lesson_for_recap')!({ call_id: 'c2', max_lines: 50, pinyin: false }));
     expect(calls.map((c) => c.path)).toEqual(['/api/calls/c2/recap?max_segments=50']);
     expect(out.transcript[0]).toBe('1:00 Laoshi (tutor): 你周末打算做什么？ | What are you planning to do at the weekend?');
+    // times: the exact lesson ms of each line — what a clip block takes.
+    const timed = json(await tools.get('get_lesson_for_recap')!({ call_id: 'c2', pinyin: false, times: true }));
+    expect(timed.transcript[1]).toBe('1:05 [65000–67000] Learner (student), me: 我打算去爬山。');
     const missing = json(await tools.get('get_lesson_for_recap')!({ lesson_id: 'nope' }));
     expect(missing.error).toMatch(/No lesson nope/);
   });
@@ -169,9 +172,19 @@ describe('compose_audio_lesson', () => {
     expect(res.content[0].type === 'text' && res.content[0].text).toContain('unknown block type');
   });
 
+  it('a clip block goes to the API as it is (the server resolves it against the lesson recording)', async () => {
+    const { tools, calls } = fakeContext();
+    const withClip = { ...plan, blocks: [...plan.blocks, { type: 'clip', from_ms: 64_800, to_ms: 66_800, speaker: 'me' }] };
+    await tools.get('compose_audio_lesson')!({ plan: withClip, source: { lesson_id: 'L1' } });
+    expect(calls[0]).toEqual({ method: 'POST', path: '/api/audio-lessons/composed/preview', body: { plan: withClip, source: { lesson_id: 'L1' } } });
+  });
+
   it('its description is the block reference', () => {
     const { descriptions } = fakeContext();
     expect(descriptions.get('compose_audio_lesson')).toContain(COMPOSED_SPEC_DOC);
     expect(descriptions.get('compose_audio_lesson')).toMatch(/ALWAYS dry-run first/);
+    expect(descriptions.get('compose_audio_lesson')).toMatch(/clip — \{ "type": "clip", "from_ms", "to_ms"/);
+    expect(descriptions.get('compose_audio_lesson')).not.toMatch(/RESERVED/);
+    expect(descriptions.get('get_lesson_for_recap')).toMatch(/times: true/);
   });
 });

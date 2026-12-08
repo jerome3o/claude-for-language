@@ -23,8 +23,10 @@ export type ComposedRate = ComposedRateName | number;
 export const COMPOSED_ZH_VOICES = ['teacher', 'speaker_a', 'speaker_b', 'sleep'] as const;
 export const COMPOSED_EN_VOICES = ['narrator', 'recap'] as const;
 
-export const COMPOSED_BLOCK_TYPES = ['chapter', 'zh', 'en', 'pause', 'sequence', 'drill', 'word_focus', 'structure', 'exchange', 'retell', 'recall'] as const;
-export const COMPOSED_RESERVED_TYPES = ['clip'] as const;
+export const COMPOSED_BLOCK_TYPES = ['chapter', 'zh', 'en', 'pause', 'sequence', 'drill', 'word_focus', 'structure', 'exchange', 'retell', 'recall', 'clip'] as const;
+
+/** Whose microphone a `clip` block plays: the lesson owner's ("me", default) or the other person's. */
+export const COMPOSED_CLIP_SPEAKERS = ['me', 'tutor', 'other'] as const;
 
 export const COMPOSED_LIMITS = {
   /** Estimated length of the whole lesson. */
@@ -45,6 +47,11 @@ export const COMPOSED_LIMITS = {
   maxExamples: 4,
   maxMeaningSentences: 6,
   maxMeaningChars: 40,
+  /** A `clip` block: real audio from the recorded lesson, at most this long… */
+  maxClipMs: 20_000,
+  /** …and at most this many in a lesson. */
+  maxClips: 60,
+  maxClipLabelChars: 40,
   /** The plan as JSON (the API refuses a bigger body). */
   maxPlanBytes: 200_000,
 } as const;
@@ -70,6 +77,7 @@ export const COMPOSED_DEFAULTS = {
   recallThink: 3000,
   recallRepeats: 2,
   recallAfter: 1500,
+  clipAfter: 1200,
 } as const;
 
 /** The script limits every format shares (validate.ts SCRIPT_LIMITS — the same numbers, tested). */

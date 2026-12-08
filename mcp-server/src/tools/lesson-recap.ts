@@ -76,7 +76,7 @@ interface RecapResponse {
     my_role: string;
     people: Array<{ name: string; role: string; is_me: boolean }>;
     processing_status: string;
-    transcript: Array<{ at: string; speaker: string; me: boolean; text: string; pinyin: string | null; english: string | null }>;
+    transcript: Array<{ at: string; ms?: number; end_ms?: number; speaker: string; me: boolean; text: string; pinyin: string | null; english: string | null }>;
     transcript_lines_total: number;
     board_text: string;
     chat: Array<{ from: string; text: string; at: string | null }>;
@@ -87,7 +87,7 @@ interface RecapResponse {
 }
 
 /** The recap material trimmed for a chat: one line per transcript segment. */
-export function recapForChat(r: RecapResponse['recap'], opts: { pinyin: boolean }) {
+export function recapForChat(r: RecapResponse['recap'], opts: { pinyin: boolean; times?: boolean }) {
   return {
     lesson_id: r.lesson_id,
     call_id: r.call_id,
@@ -99,7 +99,9 @@ export function recapForChat(r: RecapResponse['recap'], opts: { pinyin: boolean 
     ...(r.processing_status !== 'done' ? { processing_status: r.processing_status } : {}),
     transcript: r.transcript.map((t) => {
       const who = t.me ? `${t.speaker}, me` : t.speaker;
-      const parts = [`${t.at} ${who}: ${t.text}`];
+      // times: the line's exact lesson time in ms — what a composed lesson's clip block takes.
+      const at = opts.times && typeof t.ms === 'number' ? `${t.at} [${t.ms}–${t.end_ms ?? t.ms}]` : t.at;
+      const parts = [`${at} ${who}: ${t.text}`];
       if (opts.pinyin && t.pinyin) parts.push(t.pinyin);
       if (t.english) parts.push(t.english);
       return parts.join(' | ');
@@ -131,14 +133,18 @@ export function registerLessonRecapTools(ctx: ToolContext): void {
 
   server.tool(
     'get_lesson_for_recap',
-    "Everything needed to write an audio RECAP of one of the signed-in user's video lessons (default: the most recent one with a transcript): date, people, the merged transcript speaker by speaker with each line's time (hanzi | pinyin | English as transcribed — speech recognition, so expect small mistakes), the board text, the in-call chat, the lesson report (summary, topics, vocabulary, corrections), the tutor's notes for the lesson (as they reached the learner) and the homework sent from / around it with its words. Only lessons the user was in. Then build the recap with compose_audio_lesson.",
+    "Everything needed to write an audio RECAP of one of the signed-in user's video lessons (default: the most recent one with a transcript): date, people, the merged transcript speaker by speaker with each line's time (hanzi | pinyin | English as transcribed — speech recognition, so expect small mistakes), the board text, the in-call chat, the lesson report (summary, topics, vocabulary, corrections), the tutor's notes for the lesson (as they reached the learner) and the homework sent from / around it with its words. Only lessons the user was in. Then build the recap with compose_audio_lesson (times: true gives each line's exact ms, for its clip blocks — real audio from the lesson).",
     {
       lesson_id: z.string().optional().describe('From list_my_lessons.'),
       call_id: z.string().optional().describe('Any call of the lesson.'),
       max_lines: z.number().int().min(20).max(2000).optional().describe('Transcript lines to return (default 400).'),
       pinyin: z.boolean().optional().describe('Include each line\'s pinyin (default true).'),
+      times: z
+        .boolean()
+        .optional()
+        .describe('Each line also gets its exact start–end in ms of lesson time, "4:05 [245120–247900]" — the from_ms / to_ms a compose_audio_lesson clip block takes (default false).'),
     },
-    async ({ lesson_id, call_id, max_lines, pinyin }) =>
+    async ({ lesson_id, call_id, max_lines, pinyin, times }) =>
       guard(async () => {
         let callId = call_id ?? null;
         if (!callId) {
@@ -153,7 +159,7 @@ export function registerLessonRecapTools(ctx: ToolContext): void {
           callId = lesson.call_ids[0];
         }
         const { recap } = await api.get<RecapResponse>(`/api/calls/${encodeURIComponent(callId)}/recap?max_segments=${max_lines ?? 400}`);
-        return jsonResult(recapForChat(recap, { pinyin: pinyin !== false }));
+        return jsonResult(recapForChat(recap, { pinyin: pinyin !== false, times: times === true }));
       }),
   );
 }

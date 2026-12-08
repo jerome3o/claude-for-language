@@ -351,7 +351,8 @@ it has a block engine, and the agent (Claude through the MCP) composes lessons f
   | `exchange` (lines with speaker A / B) | slow ×2 in two voices (A female, B male unless `speakers` says otherwise); the English gist (`gist_en`, else each line's English); natural speed ×1 |
   | `retell` (sentences or text) | the paragraph sentence by sentence, slowly, NO English; the whole of it ×2 |
   | `recall` (english prompt, hanzi) | the prompt → 3 s of silence → the answer ×2 |
-  `clip` is RESERVED (real audio from the lesson recording, below) and refused with a clear problem.
+- **Real audio**: `clip` (from_ms, to_ms in lesson time, speaker me | tutor | other, call_id?, label?) — a moment of the
+  recorded video lesson cut from that person's own microphone into the lesson MP3 (see "Lesson clips" below).
 - **Speeds**: `sleep` 0.5 (each provider's slowest natural rate), `slow` 0.6 (default), `normal` 0.7, `natural` 0.85, or a
   number 0.5–1.2. **Pinyin**: given → checked by the pinyin check (`fixSpecPinyin`, impossible syllables corrected,
   `pinyin_fixes` in the answer); missing → made automatically (`autoLinePinyin`: pinyin-pro + the 一 / 不 rule), shown,
@@ -407,18 +408,60 @@ it has a block engine, and the agent (Claude through the MCP) composes lessons f
   ```
 - **Companion mini lesson**: works for a composed lesson too (the brief lists every Chinese line, `composedPlanLines`; no
   conversation exercise required). Podcast show notes: "Composed lesson — built from blocks …".
-- **Lesson audio clips — not yet** (the reserved `clip` block). Call recordings are each person's own mic in pieces of
-  5 minutes — WebM / Opus from Chrome, `audio/mp4` (AAC) from Safari, Ogg / Opus from the Lab app — in R2 `calls/`, with
-  transcript segments timed on the server's clock. The lesson renderer only joins 24 kHz mono MPEG-2 Layer III frames, so a
-  clip needs demux → decode → resample → MP3 encode. Options: (a) in the Worker with WASM (an EBML / Ogg demuxer, an Opus
-  decoder, lamejs at 24 kHz) on audio-lesson-queue — no new infrastructure, a few hundred ms of CPU per clip, but Safari's AAC
-  pieces need another decoder and the bundle grows; (b) a Cloudflare Container with ffmpeg — handles every container /
-  codec robustly, cents per lesson, but new infrastructure (the app has avoided Containers so far, PPTX included); (c) the
-  players splice the clip in at play time (silence of its length in the MP3, the call audio from a signed link) — no
-  transcoding, but not in the podcast feed and the clips must be cached for offline; (d) Workers AI / Media Transformations
-  don't transcode audio to MP3. Recommended next step: (a) for Opus pieces (most calls), measured first, with clips ≤ 15 s
-  padded ±300 ms around a transcript segment; the block shape is already reserved: `{ "type": "clip", "call_id", "start_ms",
-  "end_ms" }` (offsets as `get_lesson_for_recap` gives them).
+- **Lesson clips — see the next section.**
+
+### Lesson clips (Dec 2026)
+
+Jerome (Dec 2026) wanted an all-Chinese podcast that walks through what he got wrong in a video lesson — "in this part
+you said …", then HIS OWN audio from the call, why it's wrong, the right version. So a composed lesson can PLAY a moment
+of the recorded video lesson: `{ "type": "clip", "from_ms", "to_ms", "speaker"?: "me" | "tutor" |
+"other", "call_id"?, "label"?, "after_ms"? }`.
+
+- **Naming the moment**: `from_ms` / `to_ms` are LESSON time — ms from the start of the lesson, the same clock
+  `get_lesson_for_recap` uses (`lessonTimeBase` in `services/calls/recap.ts`, ONE rule for both; `times: true` prints
+  each line as `4:05 [245120–247900]`, and the recap API's lines carry `ms` + `end_ms`). The lesson is the plan's
+  `source` (or the block's `call_id`). ≤ 20 s a clip, ≥ 0.3 s, ≤ 60 clips (`COMPOSED_LIMITS.maxClipMs` / `maxClips`;
+  the script checks it again, `SCRIPT_LIMITS.maxClipMs`).
+- **Whose voice**: every person records their OWN microphone (docs/VIDEO_CALLS.md), so `speaker: "me"` (default) is cut
+  from the lesson owner's piece and holds only his voice; `"tutor"` is the relationship's tutor, `"other"` the other
+  member. Default labels: 你在课上说的 / 老师在课上说的 / 课上的录音 (`defaultClipLabel`).
+- **Resolving** (`services/audio-lessons/lesson-clips.ts` `resolveComposedClips`, at every dry run and create — the
+  plan is resolved before it is compiled, so `compileComposedLesson(plan, clips)` stays pure): `requireCall` (a lesson
+  the caller was in; anyone else: "call_id is not one of your lessons"), the speaker's recording piece covering
+  `from` (5-minute pieces; a clip crossing a piece's end is refused — end it before or start it after), a WebM / Ogg
+  Opus piece (Safari's mp4 / AAC pieces are refused: no AAC decoder in the Worker yet), and WHAT WAS SAID: that
+  speaker's transcript lines at least half inside the window, joined — the clip's transcript text, pinyin and English.
+  The dry run shows each clip as `{ clip: "🎙 你在课上说的", text, pinyin?, english? }` in `transcript_preview`, so the
+  author checks the window holds the sentence meant (speech recognition times are good to ~0.2 s: pad a little), and
+  lists a clip with no recording there as a problem.
+- **In the script** a clip is a speech segment with `voice: "recording"`, `rate: 1`, `text` = what was said, and
+  `clip: LessonClipRef { call_id, piece_id, from_ms, to_ms (piece time), speaker, label }`; its identity
+  (`speechKey`) is `clip|piece|from|to` — the same moment played twice is cut once. It is never sent to TTS
+  (`speechChars` / `tts_chars` leave it out); `estimateScriptMs` counts its real length; `validateScript` checks the
+  window and skips the Chinese-text checks (he may have said it in English).
+- **Cutting** (job.ts "speaking", `cutLessonClip` → `services/audio-lessons/recorded-clip.ts`, pure): the owner must
+  still be a member of the call (checked again), the piece is read once per delivery (`RecordingCache`), its Opus
+  packets taken out (WebM: `real-voices/webm.ts`'s parser, one SimpleBlock = one packet; Ogg: pages → packets, timed
+  from each packet's TOC sample count minus the pre-skip), decoded from 240 ms BEFORE `from` (thrown away: the decoder
+  settles) straight to **24 kHz mono** by **libopus in WebAssembly** (`opus/decoder.ts` + `opus/opus-decoder.wasm`:
+  the decoder of the npm package `opus-decoder` 0.7.12, MIT / libopus BSD — `opus/LICENSE.md` —, taken out of the
+  package's JavaScript by `scripts/audio/extract-opus-wasm.mjs` and imported PRECOMPILED, because a Worker may not
+  compile WebAssembly from bytes at run time; wrangler's CompiledWasm rule bundles it, `vitest.config.ts` compiles it in
+  tests; ONE instance per isolate — its memory is a fixed 28 MB — with a decoder made and destroyed in it per clip), **levelled** (gain so the RMS of the voiced 20 ms windows — within 30 dB of the loudest — is −19 dBFS, about
+  where the TTS voices sit; ≤ +24 dB so a near-silent clip never turns into hiss; a soft knee above −1 dBFS; 15 ms
+  fades at both cuts) and **encoded** by `@breezystack/lamejs` 1.2.7 (pure JS LAME, LGPL) as MPEG-2 Layer III 24 kHz
+  mono 64 kb/s — `LESSON_MP3`, checked frame by frame (`checkClipFormat`) like a TTS clip, stored as a part
+  (`customMetadata.provider = lesson-recording`) and joined by `assembleMp3` like any clip. So the lesson stays ONE MP3:
+  the web and Lab players and the **podcast feed** play it unchanged. A 20 s clip costs well under a second of CPU
+  (measured: decode ~40 ms, encode ~0.4 s); ≤ 15 clips are cut per delivery before the job re-enqueues itself.
+  A missing recording or an unreadable piece fails the lesson with "Couldn't cut the lesson clip "…" (m:ss into its
+  recording): …" (Retry once fixed).
+- **Shown**: the transcript line carries `label` (`AudioLessonTranscriptLine.label`, kept on the row by
+  `transcriptRows`) → web `TranscriptLine` "🎙 你在课上说的" above the transcribed text, amber edge (`.al-line-clip`);
+  Lab `TranscriptRowView` the same (`al-clip-label`; the row case parity-tested); the podcast transcripts name it as the
+  cue's speaker ("🎙 你在课上说的: …"); MCP `get_audio_lesson` lists it as "🎙 你在课上说的: …".
+- **Not done**: Safari's mp4 / AAC pieces (an AAC decoder in WebAssembly); a clip across two pieces; per-clip gain
+  overrides.
 
 ## Music
 
@@ -707,6 +750,18 @@ with the audio backfill → roughly 5–15 minutes per lesson.
 
 ## Tests
 
+- Lesson clips: `worker/src/services/__tests__/recorded-clip.test.ts` (WebM / Ogg Opus packets and their times, the TOC sample
+  count, the WebAssembly decoder at 24 kHz on a 440 Hz tone, levelling + fades, a lesson-format MP3 out, mp4 / empty / reversed
+  refused — the fixtures `services/__tests__/fixtures/tone-440hz-3s.webm|ogg` are ffmpeg-made tones, nobody's voice);
+  `routes/__tests__/composed-audio-lessons.test.ts` "clip blocks" (the dry run finds his own / the tutor's piece and shows the
+  line said there; no source, no recording, across a piece end, someone else's lesson, Safari mp4 refused; the job cuts the
+  clip once though played twice, TTS never sees it, the MP3 is valid, the transcript + podcast cue carry the label; a
+  recording gone fails with a reason); `shared/audio-lesson/composed.test.ts` "clip" (compile with / without a resolution,
+  preview rows, speechKey, validateScript, no TTS); MCP `lesson-recap.test.ts` (`times`), `audio-lessons.test.ts` (the
+  clip line); web `TranscriptLine.test.tsx`; E2E `audio-lessons.spec.ts` "a composed lesson with a clip of his own voice"
+  (the real worker in workerd: seeded pieces → dry run → made → cut → the player's 🎙 row); Lab `AudioLessonParityTest`
+  (the clip row case).
+
 - `shared/audio-lesson/dialogue-tones.test.ts`: the dialogue tones — joined pinyin split by the characters' readings
   (dǎrǎo), neutral syllables (任务 / 觉得 / 姐姐), sandhi within a stretch (你好, 少放点, a comma), 一 / 不 (written or not,
   看一看), a polyphone (银行, 暖和), tone numbers → pinyin-pro, erhua → none; the spoken vs shown lines, English pieces
@@ -839,6 +894,7 @@ skipped) and the presses (when, at, what, from, the line playing and the one bef
   lesson takes minutes.
 - `analyseText` is a greedy match, not a word segmenter; Claude makes the final call.
 - No URL input yet (paste the text).
+- Lesson clips: only WebM / Ogg Opus recording pieces (not Safari's mp4), and one piece per clip.
 - Story: a lesson is at most ~90 minutes (~1,500 characters); a longer text needs several lessons (the first part is made, the
   notice says so).
 

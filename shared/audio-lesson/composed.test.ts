@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   autoLinePinyin,
+  defaultClipLabel,
+  speechChars,
+  speechKey,
+  uniqueSpeech,
   compileComposedLesson,
   composedPlanLines,
   composedPlanShapeProblems,
@@ -231,9 +235,13 @@ describe('composed lessons — validation', () => {
     expect(p.script && validateScript(p.script)).toEqual([]);
   });
 
-  it('refuses unknown blocks, the reserved clip, and bad fields with helpful messages', () => {
+  it('refuses unknown blocks, bad clips, and bad fields with helpful messages', () => {
     expect(problems([{ type: 'song', hanzi: '好' }])[0]).toMatch(/blocks\[0\]: unknown block type "song" — one of chapter, zh, en/);
-    expect(problems([{ type: 'clip', call_id: 'x' }])[0]).toMatch(/reserved and not supported yet/);
+    expect(problems([{ type: 'clip', call_id: 'x' }])[0]).toMatch(/blocks\[0\]\.from_ms: whole ms from the start of the lesson/);
+    expect(problems([{ type: 'clip', from_ms: 5000, to_ms: 4000 }])).toContain('blocks[0]: to_ms must be after from_ms');
+    expect(problems([{ type: 'clip', from_ms: 0, to_ms: 25_000 }])[0]).toMatch(/at most 20 s \(this one is 25 s\)/);
+    expect(problems([{ type: 'clip', from_ms: 0, to_ms: 2000, speaker: 'mum' }])[0]).toMatch(/speaker: one of me, tutor, other/);
+    expect(problems(Array.from({ length: 61 }, () => ({ type: 'clip', from_ms: 0, to_ms: 1000 }))).some((x) => /at most 60 clip blocks/.test(x))).toBe(true);
     expect(problems([{ type: 'zh', hanzi: '' }])).toContain('blocks[0].hanzi: Chinese characters are required');
     expect(problems([{ type: 'zh', hanzi: 'hello' }])).toContain('blocks[0].hanzi: Chinese characters are required');
     expect(problems([{ type: 'zh', hanzi: '你好/您好' }])[0]).toMatch(/no slashes/);
@@ -297,7 +305,7 @@ describe('composed lessons — helpers', () => {
     expect(COMPOSED_SCRIPT_LIMITS).toEqual({ maxUniqueSpeech: SCRIPT_LIMITS.maxUniqueSpeech, maxSegments: SCRIPT_LIMITS.maxSegments, maxChapters: SCRIPT_LIMITS.maxChapters });
   });
 
-  it('the block doc names every block type and the reserved clip', () => {
+  it('the block doc names every block type, clip included', () => {
     for (const t of ['chapter', 'zh', 'en', 'pause', 'sequence', 'drill', 'word_focus', 'structure', 'exchange', 'retell', 'recall', 'clip']) {
       expect(COMPOSED_SPEC_DOC).toContain(`${t}`);
     }
@@ -309,5 +317,82 @@ describe('composed lessons — helpers', () => {
     const lines = speech(s).map((x, i) => ({ start_ms: i * 1000, lang: x.lang, voice: x.voice, text: x.text, chapter: x.chapter, ...(x.pinyin ? { pinyin: x.pinyin } : {}) }));
     expect(transcriptRows(lines)).toHaveLength(1);
     expect(PAUSES.wordRepeat).toBeGreaterThan(0);
+  });
+});
+
+describe('composed lessons — clip (real audio from the recorded lesson)', () => {
+  const ref = { call_id: 'call-1', piece_id: 'piece-1', from_ms: 1200, to_ms: 3400, speaker: 'me' as const, label: '你在课上说的' };
+  const resolved = new Map([[1, { ref, text: '我昨天去了公园走路。', pinyin: 'wǒ zuótiān qù le gōngyuán zǒulù.', english: 'Yesterday I went to the park to walk.' }]]);
+  const blocks = [
+    { type: 'zh', hanzi: '你说了：' },
+    { type: 'clip', from_ms: 61_000, to_ms: 63_200 },
+    { type: 'zh', hanzi: '我昨天去公园散步了。', repeat: 2 },
+  ];
+
+  it('compiles to a "recording" segment carrying its clip, with the transcript text and a pause after', () => {
+    const s = compileComposedLesson(plan(blocks), resolved);
+    const clip = speech(s).find((x) => x.voice === 'recording')!;
+    expect(clip).toMatchObject({ lang: 'zh', voice: 'recording', text: '我昨天去了公园走路。', rate: 1, clip: ref, pinyin: 'wǒ zuótiān qù le gōngyuán zǒulù.' });
+    const i = s.segments.indexOf(clip);
+    expect(s.segments[i + 1]).toMatchObject({ kind: 'pause', ms: COMPOSED_DEFAULTS.clipAfter });
+    expect(validateScript(s)).toEqual([]);
+  });
+
+  it('an unresolved clip is left out of the script and the preview says why', () => {
+    expect(said(compileComposedLesson(plan(blocks)))).toEqual(['zh:你说了：', 'zh:我昨天去公园散步了。', 'zh:我昨天去公园散步了。']);
+    const p = previewComposedLesson(plan(blocks));
+    expect(p.problems).toContain('blocks[1]: this clip could not be found in the lesson recording');
+    const q = previewComposedLesson(plan(blocks), { resolved: new Map(), problems: ['blocks[1]: no recording of your microphone at 1:01'] });
+    expect(q.problems).toEqual(['blocks[1]: no recording of your microphone at 1:01']);
+  });
+
+  it('the preview shows the clip as "🎙 label" + what was said, timed by its real length; no TTS for it', () => {
+    const p = previewComposedLesson(plan(blocks), { resolved, problems: [] });
+    expect(p.problems).toEqual([]);
+    const row = p.transcript.find((r) => r.clip)!;
+    expect(row).toMatchObject({ clip: '🎙 你在课上说的', text: '我昨天去了公园走路。', english: 'Yesterday I went to the park to walk.' });
+    expect(p.tts_chars.zh).toBe([...'你说了：'].length + [...'我昨天去公园散步了。'].length);
+    expect(p.clips).toBe(3);
+    const withoutClip = previewComposedLesson(plan([blocks[0], blocks[2]]));
+    expect(p.estimate_ms - withoutClip.estimate_ms).toBe(2200 + COMPOSED_DEFAULTS.clipAfter);
+  });
+
+  it('the same moment played twice is one clip; transcript rows keep the label', () => {
+    const twice = compileComposedLesson(plan([...blocks, { type: 'clip', from_ms: 61_000, to_ms: 63_200 }]), new Map([...resolved, [3, resolved.get(1)!]]));
+    const keys = speech(twice).filter((x) => x.clip).map((x) => speechKey(x));
+    expect(new Set(keys).size).toBe(1);
+    expect(keys[0]).toBe('clip|piece-1|1200|3400');
+    const lines = speech(twice).map((x, i) => ({ start_ms: i * 1000, lang: x.lang, voice: x.voice, text: x.text, chapter: x.chapter, ...(x.pinyin ? { pinyin: x.pinyin } : {}), ...(x.clip ? { label: x.clip.label } : {}) }));
+    const rows = transcriptRows(lines);
+    expect(rows.filter((r) => r.label === '你在课上说的')).toHaveLength(2);
+  });
+
+  it('validateScript checks a clip: its recording, its window, at most 20 s, the voice', () => {
+    const s = compileComposedLesson(plan(blocks), resolved);
+    const bad = (patch: Partial<SpeechSegment>) => {
+      const copy = structuredClone(s);
+      const seg = copy.segments.find((x) => x.kind === 'speech' && x.voice === 'recording') as SpeechSegment;
+      Object.assign(seg, patch);
+      return validateScript(copy);
+    };
+    expect(bad({ clip: { ...ref, to_ms: ref.from_ms + 21_000 } })[0]).toMatch(/at most 20 s/);
+    expect(bad({ clip: { ...ref, piece_id: '' } })[0]).toMatch(/without its recording/);
+    expect(bad({ clip: { ...ref, to_ms: 100 } })[0]).toMatch(/from before to/);
+    expect(bad({ clip: undefined })[0]).toMatch(/recording without its clip/);
+    expect(bad({ voice: 'teacher' })[0]).toMatch(/voice "recording"/);
+    // Its text may be English (he said it in English): never spoken by TTS.
+    expect(bad({ text: 'I went to the park' })).toEqual([]);
+  });
+
+  it('a clip is never sent to TTS (speechChars)', () => {
+    const s = compileComposedLesson(plan(blocks), resolved);
+    expect(speechChars(s).clips).toBe(2);
+    expect(uniqueSpeech(s).filter((u) => u.clip)).toHaveLength(1);
+  });
+
+  it('defaultClipLabel names whose voice it is', () => {
+    expect(defaultClipLabel('me')).toBe('你在课上说的');
+    expect(defaultClipLabel('tutor')).toBe('老师在课上说的');
+    expect(defaultClipLabel('other')).toBe('课上的录音');
   });
 });

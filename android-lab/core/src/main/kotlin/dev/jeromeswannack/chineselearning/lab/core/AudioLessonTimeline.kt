@@ -39,6 +39,8 @@ data class AudioLessonTranscriptLine(
     val pinyin: String? = null,
     val english: String? = null,
     val chapter: Int = 0,
+    /** A lesson clip (voice "recording": real audio from the recorded lesson): the label shown above it, "你在课上说的". */
+    val label: String? = null,
 )
 
 /** LessonWord — a word / structure the lesson teaches. */
@@ -58,6 +60,8 @@ data class AudioLessonTranscriptRow(
     val repeat: Int? = null,
     /** Said once more after its English (a dialogue's line by line: "×3 +1"); null = not. */
     val again: Int? = null,
+    /** A lesson clip (real audio from the recorded lesson): what the player shows above it ("你在课上说的"). */
+    val label: String? = null,
 )
 
 object AudioLessonTimeline {
@@ -229,6 +233,7 @@ object AudioLessonTimeline {
                 text = l.text,
                 pinyin = l.pinyin?.takeIf { it.isNotEmpty() },
                 english = l.english?.takeIf { it.isNotEmpty() },
+                label = l.label?.takeIf { it.isNotEmpty() },
             )
         }
         return rows

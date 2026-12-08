@@ -146,6 +146,14 @@ const rowCases = [
   [L(0, 'zh', 'speaker_a', '好。', 0, 'hǎo.', 'OK.'), L(500, 'en', 'recap', 'OK.'), L(900, 'zh', 'speaker_a', '好。')],
   [L(0, 'zh', 'speaker_a', '好。', 0, 'hǎo.', 'OK.'), L(500, 'en', 'narrator', 'OK.'), L(900, 'zh', 'speaker_a', '好。'), L(1300, 'zh', 'speaker_a', '好。'), L(1700, 'en', 'narrator', 'OK.')],
   [L(0, 'zh', 'speaker_a', '好。', 0, 'hǎo.', 'OK.'), L(500, 'en', 'narrator', 'OK.'), L(900, 'zh', 'speaker_a', '好。', 1)],
+  // A lesson clip (real audio from the recorded lesson): its own row with its label; played twice in a row → "×2"; the
+  // teacher saying the same words after it is another row.
+  [
+    { ...L(0, 'zh', 'recording', '我昨天去了公园走路。', 0, 'wǒ zuótiān qù le gōngyuán zǒulù.'), label: '你在课上说的' },
+    { ...L(3000, 'zh', 'recording', '我昨天去了公园走路。', 0, 'wǒ zuótiān qù le gōngyuán zǒulù.'), label: '你在课上说的' },
+    L(6000, 'zh', 'teacher', '我昨天去公园散步了。', 0, 'wǒ zuótiān qù gōngyuán sànbù le.', "Yesterday I went for a walk in the park."),
+    { ...L(9000, 'zh', 'recording', 'I went to the park', 0), label: '你在课上说的' },
+  ],
   [],
 ].map((lines) => ({ lines, rows: transcriptRows(lines as never) }));
 

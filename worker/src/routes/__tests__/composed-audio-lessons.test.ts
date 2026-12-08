@@ -20,6 +20,10 @@ import { runAudioLessonJob } from '../../services/audio-lessons/job';
 import { fakeClip } from '../../services/audio-lessons/fake';
 import { recapSourceLabel } from '../../services/calls/recap';
 import { SAMPLE_COMPOSED_RECAP_PLAN, type AudioLessonScript } from '@shared/audio-lesson';
+import { readFileSync } from 'fs';
+import path from 'path';
+import { checkClipFormat, parseMp3Frames } from '../../services/audio-lessons/mp3';
+import { transcriptCues } from '../../services/podcast-transcript';
 
 const TUTOR = 'tutor-1';
 const STUDENT = 'student-1';
@@ -121,8 +125,8 @@ describe('composed audio lessons — POST /api/audio-lessons', () => {
     // The preview route: the same, even without dry_run, and problems come back in a 200.
     const bad = await call('POST', '/api/audio-lessons/composed/preview', { plan: { title: 'x', blocks: [{ type: 'clip' }, { type: 'zh', hanzi: 'hello' }] } });
     expect(bad.status).toBe(200);
-    expect(bad.body.problems[0]).toMatch(/reserved/);
-    expect(bad.body.problems[1]).toMatch(/Chinese characters are required/);
+    expect(bad.body.problems[0]).toMatch(/blocks\[0\]\.from_ms/);
+    expect(bad.body.problems.some((p: string) => /Chinese characters are required/.test(p))).toBe(true);
     expect(count()).toBe(0);
   });
 
@@ -228,8 +232,8 @@ describe('GET /api/calls/:id/recap', () => {
     const r = res.body.recap;
     expect(r).toMatchObject({ call_id: 'call-1', lesson_id: 'lesson-1', my_role: 'student', duration_minutes: 50, board_text: '周末 zhōumò weekend', transcript_lines_total: 2 });
     expect(r.transcript).toEqual([
-      { at: '1:00', ms: 60_000, speaker: 'Laoshi (tutor)', me: false, text: '你周末打算做什么？', pinyin: 'nǐ zhōumò dǎsuàn zuò shénme?', english: 'What are you planning to do at the weekend?' },
-      { at: '1:05', ms: 65_000, speaker: 'Learner (student)', me: true, text: '我打算去爬山。', pinyin: 'wǒ dǎsuàn qù páshān.', english: "I'm planning to go hiking." },
+      { at: '1:00', ms: 60_000, end_ms: 62_000, speaker: 'Laoshi (tutor)', me: false, text: '你周末打算做什么？', pinyin: 'nǐ zhōumò dǎsuàn zuò shénme?', english: 'What are you planning to do at the weekend?' },
+      { at: '1:05', ms: 65_000, end_ms: 67_000, speaker: 'Learner (student)', me: true, text: '我打算去爬山。', pinyin: 'wǒ dǎsuàn qù páshān.', english: "I'm planning to go hiking." },
     ]);
     expect(r.chat).toEqual([{ from: 'Laoshi', text: '爬山', at: '1:00' }]);
     expect(r.report.summary).toBe('Weekend plans.');
@@ -261,5 +265,112 @@ describe('GET /api/calls/:id/recap', () => {
     expect(res.status).toBe(404);
     expect(JSON.stringify(res.body)).not.toContain('爬山');
     expect((await app(STUDENT)('GET', '/api/calls/nope/recap')).status).toBe(404);
+  });
+});
+
+/**
+ * Lesson clips (docs/AUDIO_LESSONS.md "Lesson clips"): a clip block names a moment of the recorded lesson
+ * (lesson time) and whose microphone; the dry run resolves it to that person's recording piece and shows
+ * what was said; the job cuts it (real Opus decode + MP3 encode) into the lesson. The pieces are
+ * SYNTHETIC tones (services/__tests__/fixtures), nobody's voice.
+ */
+describe('composed audio lessons — clip blocks', () => {
+  const fixture = (name: string) => new Uint8Array(readFileSync(path.join(__dirname, '../../services/__tests__/fixtures', name)));
+  const piece = (id: string, user: string, startedAt: number, mime: string, key: string, duration = 3000) =>
+    exec(
+      "INSERT INTO call_recording_pieces (id, call_id, user_id, piece_index, started_at, duration_ms, mime_type, status, audio_key) VALUES (?, 'call-1', ?, 0, ?, ?, ?, 'done', ?)",
+      id,
+      user,
+      startedAt,
+      duration,
+      mime,
+      key,
+    );
+  beforeEach(() => {
+    // His microphone from 1:04 (his line "我打算去爬山。" is 1:05–1:07), hers (Ogg, like the Lab app) from 0:59.
+    piece('p-s', STUDENT, LESSON_START + 64_000, 'audio/webm;codecs=opus', 'calls/call-1/p-s.webm');
+    piece('p-t', TUTOR, LESSON_START + 59_500, 'audio/ogg', 'calls/call-1/p-t.ogg');
+    bucket.set('calls/call-1/p-s.webm', fixture('tone-440hz-3s.webm'));
+    bucket.set('calls/call-1/p-t.ogg', fixture('tone-440hz-3s.ogg'));
+  });
+  const clipPlan = (blocks: unknown[]) => ({ title: 'Your mistakes', blocks: [{ type: 'zh', hanzi: '你说了：' }, ...blocks, { type: 'zh', hanzi: '我打算去爬山。' }] });
+
+  it('the dry run finds his own microphone and shows the line said there', async () => {
+    const res = await app(STUDENT)('POST', '/api/audio-lessons/composed/preview', {
+      plan: clipPlan([{ type: 'clip', from_ms: 64_800, to_ms: 66_800 }, { type: 'clip', speaker: 'tutor', from_ms: 59_800, to_ms: 62_100, label: '老师说' }]),
+      source: { lesson_id: 'lesson-1' },
+    });
+    expect(res.body.problems).toEqual([]);
+    const clips = res.body.transcript_preview.filter((r: { clip?: string }) => r.clip);
+    expect(clips).toEqual([
+      expect.objectContaining({ clip: '🎙 你在课上说的', text: '我打算去爬山。', english: "I'm planning to go hiking." }),
+      expect.objectContaining({ clip: '🎙 老师说', text: '你周末打算做什么？' }),
+    ]);
+    expect(res.body.tts_chars.zh).toBe([...'你说了：我打算去爬山。'].length);
+  });
+
+  it('refuses a clip with no source, no recording there, across a piece end, or in someone else\'s lesson', async () => {
+    const noSource = await app(STUDENT)('POST', '/api/audio-lessons/composed/preview', { plan: clipPlan([{ type: 'clip', from_ms: 64_800, to_ms: 66_800 }]) });
+    expect(noSource.body.problems[0]).toMatch(/blocks\[1\]: a clip needs the lesson it comes from/);
+    const nothing = await app(STUDENT)('POST', '/api/audio-lessons/composed/preview', { plan: clipPlan([{ type: 'clip', from_ms: 600_000, to_ms: 602_000 }]), source: { lesson_id: 'lesson-1' } });
+    expect(nothing.body.problems[0]).toMatch(/blocks\[1\]: no recording of your microphone at 10:00/);
+    const across = await app(STUDENT)('POST', '/api/audio-lessons/composed/preview', { plan: clipPlan([{ type: 'clip', from_ms: 66_000, to_ms: 69_000 }]), source: { lesson_id: 'lesson-1' } });
+    expect(across.body.problems[0]).toMatch(/crosses the end of a 5-minute recording piece/);
+    const stranger = await app(STRANGER)('POST', '/api/audio-lessons/composed/preview', { plan: clipPlan([{ type: 'clip', call_id: 'call-1', from_ms: 64_800, to_ms: 66_800 }]) });
+    expect(stranger.body.problems[0]).toMatch(/call_id is not one of your lessons/);
+    expect(stranger.body.transcript_preview.some((r: { clip?: string }) => r.clip)).toBe(false);
+    // Safari's pieces (mp4 / AAC) can't be cut yet.
+    exec("UPDATE call_recording_pieces SET mime_type = 'audio/mp4', audio_key = 'calls/call-1/p-s.m4a' WHERE id = 'p-s'");
+    const mp4 = await app(STUDENT)('POST', '/api/audio-lessons/composed/preview', { plan: clipPlan([{ type: 'clip', from_ms: 64_800, to_ms: 66_800 }]), source: { lesson_id: 'lesson-1' } });
+    expect(mp4.body.problems[0]).toMatch(/can't be cut yet/);
+    // A create with a problem is a 400 and stores nothing.
+    const made = await app(STUDENT)('POST', '/api/audio-lessons', { format: 'composed', plan: clipPlan([{ type: 'clip', from_ms: 600_000, to_ms: 602_000 }]), source: { lesson_id: 'lesson-1' } });
+    expect(made.status).toBe(400);
+    expect(count()).toBe(0);
+  });
+
+  it('the job cuts the clip from his recording into the lesson MP3; the transcript carries its label', async () => {
+    const res = await app(STUDENT)('POST', '/api/audio-lessons', {
+      format: 'composed',
+      plan: clipPlan([{ type: 'clip', from_ms: 64_800, to_ms: 66_800 }, { type: 'pause', ms: 500 }, { type: 'clip', from_ms: 64_800, to_ms: 66_800 }]),
+      source: { lesson_id: 'lesson-1' },
+    });
+    expect(res.status).toBe(202);
+    const id = res.body.lesson.id as string;
+    const row = (await q.getAudioLesson(db, id))!;
+    const script = JSON.parse(row.script_json!) as AudioLessonScript;
+    const clipSeg = script.segments.find((s) => s.kind === 'speech' && s.voice === 'recording');
+    expect(clipSeg).toMatchObject({ clip: { call_id: 'call-1', piece_id: 'p-s', from_ms: 800, to_ms: 2800, speaker: 'me', label: '你在课上说的' } });
+    // Two TTS lines + ONE clip (played twice).
+    expect(row.progress_total).toBe(3);
+
+    const spoken: string[] = [];
+    const speak = async (clip: { text: string; rate: number; lang: string }) => {
+      spoken.push(clip.text);
+      return { ok: true as const, bytes: fakeClip(clip.text, clip.rate), provider: 'azure' as const, voice: 'v' };
+    };
+    expect(await runAudioLessonJob(env(), id, { speak: speak as never, requeue: async () => {} })).toBe('done');
+    expect(spoken).toEqual(['你说了：', '我打算去爬山。']);
+    const detail = q.lessonDetail((await q.getAudioLesson(db, id))!);
+    expect(detail.status).toBe('ready');
+    const lines = detail.transcript.filter((l) => l.label);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ voice: 'recording', text: '我打算去爬山。', label: '你在课上说的' });
+    // The file is one valid lesson-format MP3, with ~2 s of his audio in it twice.
+    const file = bucket.get((await q.getAudioLesson(db, id))!.audio_key!)!;
+    expect(checkClipFormat(parseMp3Frames(file))).toBeNull();
+    expect(detail.duration_ms!).toBeGreaterThan(4000 + 500 + 2 * 1200);
+    // The podcast transcript names it.
+    const cues = transcriptCues({ format: 'composed', speakers: [], transcript: detail.transcript } as never);
+    expect(cues.find((c) => c.text === '我打算去爬山。' && c.speaker)?.speaker).toBe('🎙 你在课上说的');
+  });
+
+  it('a recording gone by the time it is made fails the lesson with a reason', async () => {
+    const res = await app(STUDENT)('POST', '/api/audio-lessons', { format: 'composed', plan: clipPlan([{ type: 'clip', from_ms: 64_800, to_ms: 66_800 }]), source: { lesson_id: 'lesson-1' } });
+    const id = res.body.lesson.id as string;
+    bucket.delete('calls/call-1/p-s.webm');
+    const speak = async (clip: { text: string; rate: number }) => ({ ok: true as const, bytes: fakeClip(clip.text, clip.rate), provider: 'azure' as const, voice: 'v' });
+    expect(await runAudioLessonJob(env(), id, { speak: speak as never, requeue: async () => {} })).toBe('failed');
+    expect((await q.getAudioLesson(db, id))!.error).toMatch(/Couldn't cut the lesson clip .*the lesson recording is gone/);
   });
 });

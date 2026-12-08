@@ -10,6 +10,12 @@ export default defineConfig({
       enforce: 'pre',
       load(id) {
         if (id.endsWith('.txt')) return { code: `export default ${JSON.stringify(readFileSync(id, 'utf8'))};`, map: null };
+        // `import mod from '….wasm'` is a compiled WebAssembly.Module, as wrangler's CompiledWasm rule makes it
+        // (services/audio-lessons/opus/decoder.ts).
+        if (id.endsWith('.wasm')) {
+          const b64 = readFileSync(id).toString('base64');
+          return { code: `export default new WebAssembly.Module(Buffer.from(${JSON.stringify(b64)}, 'base64'));`, map: null };
+        }
       },
     },
   ],

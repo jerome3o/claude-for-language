@@ -119,6 +119,18 @@ describe('TranscriptLine — word chips in the audio-lesson transcript', () => {
     expect(onSeek).toHaveBeenCalledWith(500);
   });
 
+  it('a lesson clip (real audio from the lesson) shows its label above what was said', async () => {
+    await render({ first: 7, last: 7, start_ms: 30_000, lang: 'zh', text: '我昨天去了公园走路。', pinyin: 'wǒ zuótiān qù le gōngyuán zǒulù.', label: '你在课上说的' });
+    expect(host.querySelector('.al-line')?.classList.contains('al-line-clip')).toBe(true);
+    expect(host.querySelector('.al-line-clip-label')?.textContent).toBe('🎙 你在课上说的');
+    expect(host.querySelector('[data-testid="chat-words"]')?.textContent).toBe('我昨天去了公园走路。');
+  });
+
+  it('an ordinary row has no clip label', async () => {
+    await render(story);
+    expect(host.querySelector('.al-line-clip-label')).toBeNull();
+  });
+
   it('hides pinyin and English with the toggles off', async () => {
     await render(story, vi.fn(), { pinyin: false, english: false });
     expect(host.querySelector('.al-line-pinyin')).toBeNull();

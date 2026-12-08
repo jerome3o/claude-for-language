@@ -511,7 +511,7 @@ object AnalyticsEvents {
         ev("server.conversation_saved", "server", listOf("kind", "words", "minutes"), server = true),
         ev("server.sentence_topup", "server", listOf("reason", "added", "structured", "want"), server = true),
         ev("server.content_created", "server", listOf("kind", "count", "via"), server = true),
-        ev("server.audio_lesson_built", "server", listOf("format", "minutes", "clips"), server = true),
+        ev("server.audio_lesson_built", "server", listOf("format", "minutes", "clips", "lesson_clips"), server = true),
         ev("server.podcast_transcribed", "server", listOf("ok", "stage", "minutes", "segments"), server = true),
         ev("server.podcast_feed_fetched", "server", listOf("items"), server = true),
         ev("server.user_audio_transcribed", "server", listOf("ok", "stage", "minutes", "segments"), server = true),
