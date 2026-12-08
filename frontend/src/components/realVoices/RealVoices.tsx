@@ -8,7 +8,7 @@
  * (components/study/ListenContext.tsx): audio only — no text, no title.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   canExpandContext,
   canOpenSource,
@@ -265,16 +265,16 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
             {/* 🎓 a moment of the lesson this card was made in (✨ the recording it was made from): its source line, marked. */}
             {/* The source line is the link to it, at that moment (the transcript around it, ▶ Play from a little before). */}
             {canOpenSource(m) ? (
-              <button
-                type="button"
+              <Link
+                to={sourcePath(m.kind, m.source_id, m.segment.start_ms, 'web')}
                 className={`rv-src rv-src-link${badge ? ' rv-src--lesson' : ''}`}
-                onClick={() => open('link')}
+                onClick={() => track('real_voices.open_source', { kind: m.kind, where, via: 'link' })}
                 title={badge ?? undefined}
                 aria-label={`Open in ${kindLabel(m.kind)} at ${formatClipTime(m.segment.start_ms)}: ${compactSourceLine(m)}`}
                 data-testid="real-voice-source-link"
               >
                 {badge ? <span data-testid="real-voice-lesson-badge">{m.kind === 'call' ? '🎓' : '✨'} {sourceLinkText(m)}</span> : sourceLinkText(m)}
-              </button>
+              </Link>
             ) : badge
               ? <span className="rv-src rv-src--lesson" data-testid="real-voice-lesson-badge" title={badge}>{m.kind === 'call' ? '🎓' : '✨'} {compactSourceLine(m)}</span>
               : <span className="rv-src">{compactSourceLine(m)}</span>}
