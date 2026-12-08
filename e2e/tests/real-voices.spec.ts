@@ -179,10 +179,10 @@ test('a listening card: real rows under the four sentences, audio only', async (
   await untilListeningCard(page);
   await expectRealUnderSentences(page);
   const rows = page.getByTestId('listen-real-row');
-  await expect(rows.first()).toContainText('🎧 Real · podcast');
-  // Never the text or the source's title on the question side.
+  // Which podcast it came from (its names say nothing of 银行 / "bank").
+  await expect(rows.first()).toContainText('🎧 Real · Made-up Mandarin Chat · Episode 3: Errands');
+  // Never the text on the question side.
   await expect(page.getByTestId('listen-real-rows')).not.toContainText('银行');
-  await expect(page.getByTestId('listen-real-rows')).not.toContainText('Episode');
   // ▶ plays it (its clip may already be on the device — the prefetch / auto-play — so no request is awaited).
   await rows.first().getByTestId('listen-real-play').click();
   await expect(rows.first()).toHaveClass(/listen-row--played/);
@@ -197,6 +197,72 @@ test('a listening card: real rows under the four sentences, audio only', async (
   await section.locator('.rv-head').click();
   await expect(section).toHaveAttribute('data-open', 'true');
   await expect(section.getByTestId('real-voice-row').first()).toContainText('银行');
+});
+
+test('the source: named on the question, ⟲ Around plays the lines around it, the answer links to it at that moment', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const email = `real-voices-source-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const auth = await api<{ user: { id: string }; session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Jerome' } });
+  const token = auth.session_token;
+  await api(request, '/api/profile/real-voices', { method: 'PUT', token, data: { real_voices: true } });
+  // Made-up lines: 银行 is said in the fourth (0:15), with a conversation before and after it.
+  const lines = ['大家好，欢迎收听。', '今天我们聊聊周末。', '你周末一般做什么？', '我们今天去银行取钱吧。', '然后去超市买东西。', '最后回家做饭。'];
+  const seeded = await api<{ episode_id: string; podcast: { status: string } }>(request, '/api/test/real-voices', {
+    method: 'POST', data: { user_id: auth.user.id, lines },
+  });
+  expect(seeded.podcast.status).toBe('indexed');
+  const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token, data: { name: 'Weekend words' } });
+  const note = await api<{ id: string }>(request, `/api/decks/${deck.id}/notes`, {
+    method: 'POST', token, data: { hanzi: '银行', pinyin: 'yínháng', english: 'bank', sentence_clue: '我去银行取钱。', sentence_clue_translation: 'I am going to the bank to take out money.' },
+  });
+  await stubSentences(page, note.id);
+  await page.goto(`/decks?session_token=${token}`);
+  await expect(page.getByText('Weekend words', { exact: true }).first()).toBeVisible({ timeout: 30000 });
+  await page.goto(`/study?deck=${deck.id}&autostart=true`);
+  await untilListeningCard(page);
+
+  // The question side: the row names the podcast and its episode — never the text.
+  const row = page.getByTestId('listen-real-row').first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row).toContainText('🎧 Real · Made-up Mandarin Chat · Episode 3: Errands');
+  await expect(page.getByTestId('listen-real-rows')).not.toContainText('银行');
+  // Two short lines at most, cut with … when long: the name never widens the card past the phone's width.
+  const rowBox = await row.boundingBox();
+  expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(412);
+  await shot(page, '11-question-source-named');
+  // ⟲ Around: the line before, this one and the next as one clip (segments 2–4), audio only.
+  const segs = page.waitForResponse((r) => r.url().includes('/api/real-voices/segments') && r.url().includes('from_i=2') && r.url().includes('to_i=4') && r.status() === 200);
+  const clip = page.waitForResponse((r) => r.url().includes('/api/real-voices/clip') && r.url().includes('from=9900') && r.status() === 200);
+  await row.getByTestId('listen-real-around').click();
+  await segs;
+  await clip;
+  await expect(row).toHaveClass(/listen-row--played/);
+  await expect(page.getByTestId('listen-context')).not.toContainText('超市');
+  await shot(page, '11b-question-around-playing');
+
+  // The answer side: the line's source is a link to it, at that moment.
+  await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
+  const section = page.getByTestId('real-voices-section').first();
+  await expect(section).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await section.locator('.rv-head').click();
+  const link = section.getByTestId('real-voice-row').first().getByTestId('real-voice-source-link');
+  await expect(link).toContainText('podcast · Made-up Mandarin Chat · Episode 3: Errands · 0:15 ›');
+  await link.scrollIntoViewIfNeeded();
+  await shot(page, '12-answer-source-link');
+  await link.click();
+
+  // The source page opens AT the line (highlighted), with the lines around it; one tap plays on from a little before.
+  await expect(page).toHaveURL(new RegExp(`/real-voices/source\\?src=podcast%3A${seeded.episode_id}&at=15000`));
+  const at = page.locator('[data-testid="real-voices-source-seg"][data-at="true"]');
+  await expect(at).toContainText('我们今天去银行取钱吧。', { timeout: 30_000 });
+  await expect(page.getByTestId('real-voices-source-seg')).toHaveCount(6);
+  await expect(at).toBeInViewport();
+  const leadClip = page.waitForResponse((r) => r.url().includes('/api/real-voices/clip') && r.url().includes('from=4900') && r.status() === 200);
+  await page.getByTestId('real-voices-source-lead-in').click();
+  await leadClip;
+  await expect(page.getByTestId('real-voices-source-stop')).toBeVisible();
+  await page.getByTestId('real-voices-source-stop').click();
+  await shot(page, '13-source-page-at-line');
 });
 
 test('a card made in a recorded lesson hears that lesson first; nobody else hears it', async ({ page, request }) => {

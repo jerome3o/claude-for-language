@@ -209,11 +209,88 @@ object RealVoices {
     /** `isAudioPlayable`. */
     fun isAudioPlayable(p: String): Boolean = p == "clip" || p == "seek"
 
-    /** `questionRowLabel`: never the title. */
-    fun questionRowLabel(kind: String, label: String? = null): String {
-        val base = "🎧 Real · ${KIND_LABELS[kind] ?: kind}"
-        return if (kind == "call" && !label.isNullOrEmpty()) "$base · $label" else base
+    /** `CardSpoilerFields`: the card a question-side row must not give away. */
+    data class CardSpoiler(val hanzi: String? = null, val english: String? = null)
+
+    private val SPOILER_STOPWORDS = setOf(
+        "the", "and", "for", "with", "you", "your", "are", "was", "not", "but", "this", "that", "from", "one", "sth",
+        "someone", "something", "somebody", "have", "has", "its", "our", "can", "all", "out", "who", "how", "what",
+        "about", "into", "very", "just", "get", "got", "also", "etc",
+    )
+    private val ASCII_WORD = Regex("[a-z]+")
+
+    private fun hanOnly(s: String): String = buildString { s.codePoints().forEach { if (isHan(it)) appendCodePoint(it) } }
+
+    /** `spoilsCard`: the text contains the card's hanzi (Han characters, in order) or one of its English words. */
+    fun spoilsCard(text: String?, card: CardSpoiler?): Boolean {
+        if (text.isNullOrEmpty() || card == null) return false
+        val hz = hanOnly(card.hanzi ?: "")
+        if (hz.isNotEmpty() && hanOnly(text).contains(hz)) return true
+        val keys = ASCII_WORD.findAll((card.english ?: "").lowercase()).map { it.value }.filter { it.length >= 3 && it !in SPOILER_STOPWORDS }.toList()
+        if (keys.isEmpty()) return false
+        val words = ASCII_WORD.findAll(text.lowercase()).map { it.value }.toSet()
+        return keys.any { it in words || "${it}s" in words || "${it}es" in words }
     }
+
+    /**
+     * `questionRowLabel`: where the line comes from, never what is said — a podcast / file by its names ("🎧 Real ·
+     * Made-up Mandarin Chat · Episode 3"), a lesson by date and speaker, anything else by its kind; a name that gives the card
+     * away ([spoilsCard]) is left out (none left: the kind).
+     */
+    fun questionRowLabel(m: RealVoiceMatch, card: CardSpoiler? = null): String {
+        fun safe(p: String?): Boolean = !p.isNullOrEmpty() && JsJson.trim(p) != "" && !spoilsCard(p, card)
+        val kind = KIND_LABELS[m.kind] ?: m.kind
+        val parts: List<String> = when (m.kind) {
+            "call" -> listOf(kind) + listOf(m.label, m.segment.speaker).filter(::safe).map { it!! }
+            "podcast", "upload" -> listOf(m.label, m.title).filter(::safe).map { it!! }.ifEmpty { listOf(kind) }
+            else -> listOf(kind)
+        }
+        return (listOf("🎧 Real") + parts).joinToString(" · ")
+    }
+
+    // ── "⟲ Hear around it" ──
+
+    const val HEAR_AROUND_SEGMENTS = 1
+
+    /** `canHearAround`: an audio source with more than one segment. */
+    fun canHearAround(m: RealVoiceMatch): Boolean = isAudioPlayable(m.playable) && m.segment_count > 1
+
+    /** `hearAroundRange`. */
+    fun hearAroundRange(m: RealVoiceMatch): ContextRange =
+        contextRange(m.segment.i, ContextState(HEAR_AROUND_SEGMENTS, HEAR_AROUND_SEGMENTS), m.segment_count)
+
+    /** `hearAroundRun`: the line and its neighbours, contiguous; on a question side never English or his own voice. */
+    fun hearAroundRun(m: RealVoiceMatch, segments: List<RealVoiceSegment>, question: Boolean): List<RealVoiceSegment> {
+        val byI = segments.associateBy { it.i }
+        fun ok(s: RealVoiceSegment?): Boolean =
+            s != null && (!question || (!LATIN_WORD.containsMatchIn(s.text) && !isOwnVoice(m.copy(segment = s))))
+        val run = ArrayDeque<RealVoiceSegment>()
+        run.add(byI[m.segment.i] ?: m.segment)
+        for (k in 1..HEAR_AROUND_SEGMENTS) {
+            val s = byI[m.segment.i - k]
+            if (!ok(s)) break
+            run.addFirst(s!!)
+        }
+        for (k in 1..HEAR_AROUND_SEGMENTS) {
+            val s = byI[m.segment.i + k]
+            if (!ok(s)) break
+            run.addLast(s!!)
+        }
+        return run.toList()
+    }
+
+    /** `hearAroundWindow`. */
+    fun hearAroundWindow(run: List<RealVoiceSegment>): ClipWindow? = if (run.isEmpty()) null else sentenceWindow(run.first(), run.last())
+
+    // ── Opening the source ──
+
+    const val SOURCE_LEAD_IN_SEGMENTS = 2
+
+    /** `leadInIndex`: where "▶ Play from a little before" starts. */
+    fun leadInIndex(atIndex: Int, firstIndex: Int = 0): Int = maxOf(firstIndex, atIndex - SOURCE_LEAD_IN_SEGMENTS)
+
+    /** `canOpenSource`. */
+    fun canOpenSource(m: RealVoiceMatch): Boolean = JsJson.trim(m.source_id) != ""
 
     /** `lessonBadge`: "🎓 Minghui in your lesson · 3 Oct" over a preferred moment; null otherwise. */
     fun lessonBadge(m: RealVoiceMatch): String? {
@@ -368,6 +445,9 @@ object RealVoices {
         val kind = if (m.kind == "upload" && Watch.isFileId(m.source_id)) "my video" else KIND_LABELS[m.kind] ?: m.kind
         return listOf(kind, m.label, who).filter { !it.isNullOrEmpty() && JsJson.trim(it) != "" }.map { it!! }.joinToString(" · ")
     }
+
+    /** `sourceLinkText`: the answer side's source link — "podcast · Show · Episode 3 · 12:34 ›". */
+    fun sourceLinkText(m: RealVoiceMatch): String = "${compactSourceLine(m)} · ${formatTime(m.segment.start_ms)} ›"
 
     /** `sourcePath` (the Lab app: podcasts open in its own player). */
     fun sourcePath(kind: String, sourceId: String, atMs: Double, app: String = "lab"): String {

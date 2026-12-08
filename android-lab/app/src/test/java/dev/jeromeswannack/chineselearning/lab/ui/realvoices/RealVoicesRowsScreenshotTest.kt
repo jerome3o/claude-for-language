@@ -56,7 +56,7 @@ class RealVoicesRowsScreenshotTest : LabScreenshotTest() {
         compose.setContent {
             LabTheme {
                 Box(Modifier.fillMaxSize().background(Lab.colors.card).padding(16.dp)) {
-                    RealVoicesContent(ui, RealVoicesActions(onMoreContext = {}, onOpen = {}))
+                    RealVoicesContent(ui, RealVoicesActions(onMoreContext = {}, onOpen = { _, _ -> }))
                 }
             }
         }

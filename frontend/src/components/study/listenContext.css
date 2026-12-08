@@ -268,6 +268,14 @@
    ("🎧 Real · lesson · 3 Oct"), never the text. */
 .listen-real-rows {
   margin-top: 0.125rem;
+  /* A long source name is cut with …, never widens the card. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.listen-row--real,
+.listen-row--real .listen-row-line {
+  min-width: 0;
 }
 
 .listen-row--real {
@@ -279,8 +287,22 @@
   border-color: color-mix(in srgb, var(--result-right) 45%, var(--color-border));
 }
 
+/* The source's name ("🎧 Real · Made-up Mandarin Chat · Episode 3"): two short lines at most, cut with … when long. */
+.listen-row--real .listen-row-play {
+  min-width: 0;
+}
+
 .listen-real-label {
-  font-size: 0.9375rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  line-height: 1.25;
   font-weight: 600;
   color: var(--color-text);
 }
@@ -288,4 +310,13 @@
 .listen-real-word {
   letter-spacing: 0;
   font-weight: 600;
+}
+
+/* ⟲ Around: the line before, this one and the next — audio only (not the row's last chip: square corners). */
+.listen-real-around {
+  letter-spacing: 0;
+  font-weight: 600;
+  padding: 0 0.5rem;
+  border-radius: 0;
+  white-space: nowrap;
 }

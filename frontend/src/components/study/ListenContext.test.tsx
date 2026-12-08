@@ -50,6 +50,7 @@ const rv = vi.hoisted(() => ({
   cachedSearch: vi.fn(),
   searchRealVoices: vi.fn(),
   playRealClip: vi.fn(),
+  playAroundClip: vi.fn(async () => ({ cached: false, segments: 3 })),
 }));
 vi.mock('../../services/realVoices', async () => {
   const { listenRealRows } = await import('@shared/real-voices');
@@ -62,6 +63,7 @@ vi.mock('../../services/realVoices', async () => {
     cachedSearch: rv.cachedSearch,
     searchRealVoices: rv.searchRealVoices,
     playRealClip: rv.playRealClip,
+    playAroundClip: rv.playAroundClip,
     listenRealRowsFor: async (ms: never[], online: boolean) => {
       const rows = listenRealRows(ms, { available: (m) => online || rv.onDevice.has(m.id) });
       return { rows, cached: rows.map((m) => rv.onDevice.has(m.id)) };
@@ -386,16 +388,17 @@ describe('ListenContext', () => {
       await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
       const real = all('listen-real-row');
       expect(real.map((r) => r.getAttribute('data-src'))).toEqual(['call:p-t', 'podcast:e1']);
-      expect(real[0].textContent).toContain('🎧 Real · lesson · 3 Oct');
-      expect(real[1].textContent).toContain('🎧 Real · podcast');
+      expect(real[0].textContent).toContain('🎧 Real · lesson · 3 Oct · Minghui');
+      // Which podcast it came from: the show and the episode (neither says 银行 or "bank").
+      expect(real[1].textContent).toContain('🎧 Real · Show · Episode 1');
       // Two real rows never cut the TTS sentences: all four, the real rows under them.
       expect(all('listen-row')).toHaveLength(4);
       expect(all('listen-row')[3].compareDocumentPosition(real[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // …and the real rows come before "+ More sentences" and the word.
       expect(real[1].compareDocumentPosition(q('listen-more')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      // Never the text, the English or the title.
+      // Never the text or the English.
       expect(container.textContent).not.toContain('银行');
-      expect(container.textContent).not.toContain('Episode');
+      expect(container.textContent).not.toContain('Let us go');
       expect(analytics.track).toHaveBeenCalledWith('study.listen_context_shown', { shown: 4, fresh: 4, heard_before: 0, real: 2 });
       expect(onRealShown).toHaveBeenLastCalledWith([TUTOR.id, POD.id]);
       // ▶ plays the question clip; it is not a "heard" TTS sentence.
@@ -406,6 +409,27 @@ describe('ListenContext', () => {
       // A real row heard counts for "Try the sentences first?": the word plays at once.
       await click(q('listen-word'));
       expect(onPlayWord).toHaveBeenCalledTimes(1);
+      // ⟲ Around: the line with the one before and after — audio only, as a question.
+      await click(real[1].querySelector('[data-testid="listen-real-around"]'));
+      expect(rv.playAroundClip).toHaveBeenCalledWith(POD, true, expect.anything());
+      expect(analytics.track).toHaveBeenCalledWith('real_voices.hear_around', { kind: 'podcast', where: 'question', segments: 3, cached: false });
+      expect(container.textContent).not.toContain('银行');
+    });
+
+    it('leaves a source name out of a question row when it gives the card away', async () => {
+      rv.enabled = true;
+      const spoiler = realMatch({ src: 'podcast:e2', i: 5, title: 'Episode 9: 去银行', label: 'Show' });
+      const bank = realMatch({ src: 'podcast:e3', i: 6, title: 'At the Bank', label: 'Banks of China' });
+      rv.cachedSearch.mockResolvedValue({ result: result([spoiler, bank]), fresh: true });
+      await act(async () => {
+        root.render(
+          <ListenContext noteId="n1" word="银行" english="bank" note={noteOf(CLUE)} online playAudio={playAudio} isPlaying={false}
+            onPlayWord={onPlayWord} autoplay={false} />,
+        );
+      });
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+      const labels = all('listen-real-row').map((r) => r.querySelector('.listen-real-label')?.textContent);
+      expect(labels).toEqual(['🎧 Real · Show', '🎧 Real · podcast']);
     });
 
     it('offline: only real rows whose clip is on the device; auto-play is still the first TTS sentence, never a real row', async () => {

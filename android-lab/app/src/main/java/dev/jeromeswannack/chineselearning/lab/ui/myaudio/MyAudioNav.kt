@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,8 +83,10 @@ import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.rememberRecordin
  * 🎧 My audio (docs/REAL_VOICES.md "My audio"; web pages/MyAudioPage.tsx + RealVoicesSourcePage.tsx):
  * - `/my-audio`: his own audio files — ＋ Add (the system file picker), title + series, the upload in
  *   8 MiB parts with progress (resumes from the parts the server has), status, Open, Try again, Delete.
- * - `/real-voices/source?src=&at=`: a source's transcript around a moment, ▶ per sentence (a clip, or a
- *   seek into the streamed file) — "Open ›" for an upload in Real voices, and a ready file's Open.
+ * - `/real-voices/source?src=&at=`: a source's transcript around a moment, opened AT the line (scrolled to,
+ *   highlighted), ▶ per sentence (a clip, or a seek into the streamed file), "▶ Play from a little before"
+ *   (core RealVoices.leadInIndex) / "▶ From here" playing on — "Open ›" / the source link of a Real voices row (an
+ *   upload, a lesson, a kept conversation), and a ready file's Open.
  */
 
 fun NavGraphBuilder.myAudioGraph(nav: LabNav) {
@@ -267,6 +272,7 @@ private fun MyAudioRoute(nav: LabNav) {
 
 data class SourceUi(val source: RealVoiceSourceDto? = null, val segments: List<RealVoiceSegment> = emptyList(), val at: Long = 0, val error: String? = null)
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SourceScreen(
     ui: SourceUi,
@@ -279,11 +285,27 @@ fun SourceScreen(
     shadowActions: ShadowActions = ShadowActions(),
     onShadow: (() -> Unit)? = null,
     onMakeCards: (() -> Unit)? = null,
+    /** ▶ Play on from a line (from = before / here); null = no play-on row. */
+    onPlayOn: ((RealVoiceSegment, String) -> Unit)? = null,
+    playingOn: Boolean = false,
+    onStop: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val src = ui.source
     val atIndex = ui.segments.lastOrNull { it.start_ms <= ui.at }?.i ?: ui.segments.firstOrNull()?.i
     val shadowSeg = if (shadow.active) ui.segments.getOrNull(shadow.index) else null
-    LabScreen(src?.title ?: "🎧 Real voices", onBack = onBack, subtitle = src?.let { s -> listOfNotNull(RealVoices.KIND_LABELS[s.kind], s.label).joinToString(" · ") }, modifier = Modifier.testTag("real-voices-source")) {
+    // Opened at the line: scrolled to it once (a third down the screen), highlighted.
+    var scrolled by remember { mutableStateOf(false) }
+    LaunchedEffect(ui.segments.isNotEmpty()) {
+        if (scrolled || ui.segments.isEmpty()) return@LaunchedEffect
+        val total = snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it >= ui.segments.size && it > 0 }
+        val k = ui.segments.indexOfFirst { it.i == atIndex }
+        if (k > 0) runCatching { listState.scrollToItem(total - ui.segments.size + k, -listState.layoutInfo.viewportSize.height / 3) }
+        scrolled = true
+    }
+    val first = ui.segments.firstOrNull { it.i == atIndex }
+    val lead = atIndex?.let { a -> ui.segments.firstOrNull { it.i == RealVoices.leadInIndex(a, ui.segments.first().i) } }
+    LabScreen(src?.title ?: "🎧 Real voices", onBack = onBack, subtitle = src?.let { s -> listOfNotNull(RealVoices.KIND_LABELS[s.kind], s.label, "from ${RealVoices.formatTime(ui.at)}").joinToString(" · ") }, modifier = Modifier.testTag("real-voices-source"), listState = listState) {
         ui.error?.let { e -> item { InlineNotice(e, kind = NoticeKind.Error) } }
         notice?.let { n -> item { InlineNotice(n) } }
         // ✨ Cards from the whole recording (an upload, a podcast episode — docs/REAL_VOICES.md "Flashcards from a recording").
@@ -305,10 +327,23 @@ fun SourceScreen(
                 }
             }
         }
+        // ▶ Play on: from a couple of lines before (the line heard in its context, one tap) or from the line itself.
+        if (onPlayOn != null && !shadow.active && first != null && src != null && RealVoices.isAudioPlayable(src.playable)) {
+            item(key = "play-on") {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (playingOn) SecondaryPill("■ Stop", Modifier.testTag(SourceTags.STOP), onClick = onStop)
+                    else {
+                        if (lead != null && lead.i != first.i) SecondaryPill("▶ Play from a little before", Modifier.testTag(SourceTags.LEAD_IN)) { onPlayOn(lead, "before") }
+                        SecondaryPill(if (lead != null && lead.i != first.i) "▶ From here" else "▶ Play on from here", Modifier.testTag(SourceTags.PLAY_ON)) { onPlayOn(first, "here") }
+                    }
+                }
+            }
+        }
         items(ui.segments, key = { it.i }) { s ->
             val at = s.i == atIndex || s.i == shadowSeg?.i
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (at) Lab.colors.accentSoft else Lab.colors.card).padding(12.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (at) Lab.colors.accentSoft else Lab.colors.card).padding(12.dp)
+                    .testTag(if (s.i == atIndex) SourceTags.AT else SourceTags.SEGMENT),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(RealVoices.formatTime(s.start_ms), style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted, modifier = Modifier.width(52.dp))
@@ -323,6 +358,14 @@ fun SourceScreen(
             }
         }
     }
+}
+
+object SourceTags {
+    const val AT = "real-voices-source-at"
+    const val SEGMENT = "real-voices-source-seg"
+    const val LEAD_IN = "real-voices-source-lead-in"
+    const val PLAY_ON = "real-voices-source-play-on"
+    const val STOP = "real-voices-source-stop"
 }
 
 @Composable
@@ -344,6 +387,32 @@ private fun SourceRoute(nav: LabNav, src: String, at: Long) {
         val source = ui.source ?: return
         val m = RealVoiceMatch(id = "seg", src = source.src, kind = source.kind, source_id = source.source_id, playable = source.playable, media_path = source.media_path, segment = s, segment_count = source.segment_count)
         playClip(app, scope, player, "seg:${s.i}", m, RealVoices.sentenceWindow(s), "sentence", "source") { notice = it }
+    }
+    // ▶ Play on: line after line until the end of the page, a tap on ■ Stop, or something else playing.
+    var playOnJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun stopPlayOn() {
+        playOnJob?.cancel()
+        playOnJob = null
+        player.stop()
+    }
+    fun playOn(start: RealVoiceSegment, from: String) {
+        val source = ui.source ?: return
+        app.analytics.track("real_voices.play_on", mapOf("kind" to source.kind, "from" to from, "where" to "source"))
+        playOnJob?.cancel()
+        playOnJob = scope.launch {
+            var k = ui.segments.indexOfFirst { it.i == start.i }
+            while (k in ui.segments.indices) {
+                val s = ui.segments[k]
+                val id = "seg:${s.i}"
+                if (player.playing.value == id) player.stop()
+                play(s)
+                if (withTimeoutOrNull(8000) { player.playing.first { it == id } } == null) break
+                player.playing.first { it != id }
+                if (player.lastCompleted != id) break
+                k++
+            }
+            playOnJob = null
+        }
     }
     var loadingMore by remember { mutableStateOf(false) }
     // 🗣 Shadow over the sentences on the page (the next 40 are fetched as it nears the last one).
@@ -383,11 +452,22 @@ private fun SourceRoute(nav: LabNav, src: String, at: Long) {
     )
     SourceScreen(
         ui, playing, nav::back,
-        { s -> if (shadow.ui.active) shadow.goTo(ui.segments.indexOfFirst { it.i == s.i }) else play(s) },
+        { s ->
+            if (shadow.ui.active) shadow.goTo(ui.segments.indexOfFirst { it.i == s.i })
+            else {
+                playOnJob?.cancel()
+                playOnJob = null
+                play(s)
+            }
+        },
         notice,
         shadow = shadow.ui,
         shadowActions = shadow.actions,
+        onPlayOn = { s, from -> playOn(s, from) },
+        playingOn = playOnJob != null,
+        onStop = { stopPlayOn() },
         onShadow = {
+            stopPlayOn()
             player.stop()
             val atIndex = ui.segments.lastOrNull { it.start_ms <= ui.at }?.i ?: ui.segments.firstOrNull()?.i
             shadow.start(maxOf(0, ui.segments.indexOfFirst { it.i == atIndex }))

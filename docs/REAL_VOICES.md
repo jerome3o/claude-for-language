@@ -16,7 +16,7 @@ on `/api/auth/me`, cached on the device — web localStorage `realVoices`, Lab `
 |---|---|---|
 | The explorer's Word view: **🎧 Heard in your audio (N)** after "In context" | `components/explorer/WordView.tsx` → `components/realVoices/RealVoices.tsx` `RealVoicesSection` | `ui/explorer/ExplorerViews.kt` (`WordViewActions.realVoices`, `ExplorerEnv.realVoices`) → `ui/realvoices/RealVoicesUi.kt` |
 | The ＋ Add page: Chinese typed / said → the same section under the box ("Not in your podcasts or videos yet" when none) | `pages/AddPage.tsx` | `ui/add/AddScreen.kt` (`AddUi.realQuery`, `AddActions.realVoices`) |
-| A listening card's QUESTION side (audio → 汉字, "Listen in context"), study session AND homework pass: up to three real rows **under** the full set of TTS sentences (purely additive: they never cut the sentences and never auto-play), **🎧 Real · lesson · 3 Oct** / **🎧 Real · podcast** with ▶ (one tap plays the question clip) and Word — audio only, never the text or the title, never his own voice (docs/STUDY_SESSION.md "Real voices under the sentences") | `components/study/ListenContext.tsx` (real rows under the sentence rows) | `ui/study/ListenContextUi.kt` (`RealListenRowView`) + `CardStage.kt` (loads them) |
+| A listening card's QUESTION side (audio → 汉字, "Listen in context"), study session AND homework pass: up to three real rows **under** the full set of TTS sentences (purely additive: they never cut the sentences and never auto-play), named by their source — **🎧 Real · Made-up Mandarin Chat · Episode 3** / **🎧 Real · lesson · 3 Oct · Minghui** (`questionRowLabel`; a name that says the card's hanzi or English is left out, `spoilsCard`) — with ▶ (one tap plays the question clip), **⟲ Around** (the line with the one before and after, audio only) and Word — never the text, never his own voice (docs/STUDY_SESSION.md "Real voices under the sentences") | `components/study/ListenContext.tsx` (real rows under the sentence rows) | `ui/study/ListenContextUi.kt` (`RealListenRowView`) + `CardStage.kt` (loads them) |
 | EVERY card's ANSWER side (reading, meaning, listening; study session and homework pass): the section with the text, English and source now the answer is out — after a listening question that played real rows, those first; **always collapsed with its count until tapped** (Dec 2026 — Jerome reaches for the example sentences first; before, it opened by itself after real rows played or when a line of the card's own lesson was there, `answerSectionOpen`, which no app calls any more). Reading / meaning cards' QUESTION sides never get real rows (the text would spoil, the audio would give the meaning card's answer away) | `pages/StudyPage.tsx` | `ui/study/CardStage.kt` (`CardBack`) |
 | Settings toggle | `components/settings/RealVoicesSetting.tsx` | `ui/realvoices/RealVoicesSettings.kt` |
 
@@ -33,15 +33,25 @@ lines tall; one row component per app (web `RealVoiceRow` in `components/realVoi
 - **▶** (the round play button, left) plays the segment — the default, one tap; once context is open it plays the
   whole run;
 - the segment's Chinese with the match marked (two lines at most), and under it ONE small muted line: its English,
-  then the source (`compactSourceLine`, shared/real-voices, parity-tested: "lesson · 2 Dec · 明慧",
-  "podcast · Slow Chinese · Episode 3"; a moment of the card's own lesson is marked "🎓 lesson · 2 Dec · 明慧");
+  then the source **as a link** (`sourceLinkText`, shared/real-voices, parity-tested: "lesson · 2 Dec · 明慧 · 4:44 ›",
+  "podcast · Made-up Mandarin Chat · Episode 3 · 12:34 ›"; a moment of the card's own lesson is marked "🎓 lesson · 2 Dec ·
+  明慧 …") — underlined, a tap opens the source AT that moment (Jerome, Dec 2026: *"add which podcast the audio came
+  from … allow me to click through to it and hear the surrounding pieces"*). Every kind opens (`canOpenSource`: a
+  row with a source id); `real_voices.open_source { via: link }`;
 - **Word** (a small chip, right) plays the word alone (a tight clip; "≈" when its time is interpolated);
 - **⋯** holds the secondary actions: **＋ More context** (one segment more on each side, up to six a side, shown
-  inline above / below the line), **Open in source · 12:34 ›**, and the full source line ("Show · Episode · 12:34 ·
-  speaker 2"). **Open in source** goes to:
-- a podcast episode → the Lab app's episode player at that segment (`/podcasts/episodes/:id?at=ms`); the web has
-  no podcast player, so its **source page** `/real-voices/source?src=&at=` lists the 40 segments around that
-  moment with ▶ per sentence and ▶ Play on (sentence after sentence);
+  inline above / below the line), **Open in source · 12:34 ›** (the same as the link), and the full source line
+  ("Show · Episode · 12:34 · speaker 2"). The source link / **Open in source** go to:
+- a podcast episode → the Lab app's episode player at that segment (`/podcasts/episodes/:id?at=ms`: it is the
+  current one — highlighted, scrolled to — and **"▶ Play from a little before"** over the bar plays on from
+  `SOURCE_LEAD_IN_SEGMENTS` (2) segments earlier, `leadInIndex`); the web has no podcast player, so its **source
+  page** `/real-voices/source?src=&at=` lists the 40 segments around that moment (10 before), opened AT the line
+  (highlighted, scrolled to the middle) with ▶ per sentence, **▶ Play from a little before** (2 earlier, playing on)
+  and **▶ From here** (sentence after sentence);
+- one of his files (🎧 My audio), a recorded lesson piece (call members only) or a kept conversation (owner only) →
+  the same source page in both apps (the Lab's `SourceScreen` in `ui/myaudio/MyAudioNav.kt`, scrolled to the line,
+  with the same two play-on chips) — a `seek` source (a non-MP3 file, a conversation) streams, online only;
+  `real_voices.play_on { kind, from: before | here, where: source | podcast }`;
 - a Watch video → `/watch/:id?at=ms` (both apps start the player there, 250 ms early). A video row's ▶
   is **Watch the line** (it opens the video there) and it has no Word chip: YouTube media is only ever played in YouTube's own embedded
   player (docs/WATCH.md), so it is never cut, downloaded or played hidden — videos never appear on the question side.
@@ -152,7 +162,9 @@ Account deletion removes sources the user owns with their rows; shared sources s
 where: explorer | add | card | question | source, cached }` (every real clip played on a listening question goes out
 with `where: question`; the card's own `study.listen_context_shown` carries `real` = real rows shown and
 `study.listen_context` `real_played`), `real_voices.context { steps, kind }`,
-`real_voices.open_source { kind, where }`, `real_voices.setting { on }`, `server.real_voices_indexed { kind,
+`real_voices.open_source { kind, where, via: link | menu | watch }`, `real_voices.hear_around { kind, where, segments,
+cached }` (⟲ Around), `real_voices.play_on { kind, from, where }` (the source page / episode player opened at a line),
+`real_voices.setting { on }`, `server.real_voices_indexed { kind,
 segments, terms, clip, ms }`. Ids / enums / counts only.
 
 ## Tests
@@ -161,11 +173,15 @@ segments, terms, clip, ms }`. Ids / enums / counts only.
   packing, per-character times, terms), the index from synthetic podcast + Watch fixtures, word / phrase /
   substring search, access control (another user, a removed episode, owned sources), clips cut at real MP3 frame
   boundaries that decode, context, interpolated times, re-index / delete, speed.
-- `shared/real-voices/real-voices.test.ts`; Lab `RealVoicesParityTest`; Lab screenshots
-  (`RealVoicesScreenshotTest`).
+- `shared/real-voices/real-voices.test.ts` (incl. the question label and `spoilsCard`, ⟲ Around's run, the lead-in,
+  the source link); Lab `RealVoicesParityTest`; Lab screenshots (`RealVoicesScreenshotTest`,
+  `RealVoicesListenScreenshotTest` — the named rows and ⟲ Around, `MyAudioScreenshotTest` /
+  `PodcastsScreenshots` `real-voices-source-0*` — opened at a line).
 - E2E `e2e/tests/real-voices.spec.ts`: `POST /api/test/real-voices` seeds a ready podcast episode made of
   generated silence and made-up lines (one token per character) + a Watch video, indexed inline; the explorer
-  shows the section, ▶ plays a clip, the Add page finds a phrase, a listening card shows the real rows.
+  shows the section, ▶ plays a clip, the Add page finds a phrase, a listening card shows the real rows (named by the
+  podcast), ⟲ Around fetches the lines around it, and the answer side's source link opens the source page at that
+  line with "▶ Play from a little before".
   Synthetic audio only — never real podcast / YouTube audio in the repo.
 
 ## My audio (his own audio files)

@@ -14,6 +14,7 @@ import androidx.navigation.navArgument
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerStack
 import dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
 import dev.jeromeswannack.chineselearning.lab.data.HttpException
 import dev.jeromeswannack.chineselearning.lab.data.api.FeedEpisodeDto
 import dev.jeromeswannack.chineselearning.lab.data.api.PodcastEpisodeDto
@@ -130,6 +131,7 @@ fun NavGraphBuilder.podcastsGraph(nav: LabNav) {
                 onRetry = vm::retry,
                 onReload = vm::reload,
                 onMakeLesson = vm::makeLesson,
+                onLeadIn = vm::playLeadIn,
                 onOpenLessons = { nav.open(Routes.lessons()) },
                 onMakeCards = {
                     vm.pause()
@@ -419,6 +421,13 @@ class EpisodeViewModel(private val app: LabApp, private val id: String, private 
                     .coerceIn(0, maxOf(0, ep.segments.size - 1)),
             )
         }
+        // Opened at a line (🎧 Real voices): "▶ Play from a little before" plays on from a couple of segments earlier.
+        if (atMs != null && !leadInOffered && ep.segments.isNotEmpty()) {
+            leadInOffered = true
+            val at = local.value.current
+            val lead = RealVoices.leadInIndex(at, 0)
+            if (lead < at) local.update { it.copy(leadIn = lead) }
+        }
         if (!opened) {
             opened = true
             app.analytics.track("podcast.open", mapOf("status" to ep.status, "offline" to (fromCache && !app.online.value), "segments" to ep.segments.size))
@@ -500,10 +509,29 @@ class EpisodeViewModel(private val app: LabApp, private val id: String, private 
     }
 
     /** ▶ in a segment's corner: play just that segment (again from its start when tapped again; ⏸ while it plays). */
-    fun playFrom(i: Int) = transport.playSegment(i)
+    fun playFrom(i: Int) {
+        local.update { it.copy(leadIn = null) }
+        transport.playSegment(i)
+    }
+
+    private var leadInOffered = false
+
+    /** "▶ Play from a little before" (opened at a line): play on from a couple of segments before it. */
+    fun playLeadIn() {
+        val u = local.value
+        val lead = u.leadIn ?: return
+        val start = u.segments.getOrNull(lead)?.start_ms ?: return
+        local.update { it.copy(leadIn = null) }
+        app.analytics.track("real_voices.play_on", mapOf("kind" to "podcast", "from" to "before", "where" to "podcast"))
+        transport.moveTo(lead, start)
+        if (!local.value.playing) transport.bar()
+    }
 
     /** The bar's ▶ / ⏸: play on from where it stopped, or from the current segment when it was moved. */
-    fun toggle() = transport.bar()
+    fun toggle() {
+        local.update { it.copy(leadIn = null) }
+        transport.bar()
+    }
 
     fun pause() = transport.pause()
 

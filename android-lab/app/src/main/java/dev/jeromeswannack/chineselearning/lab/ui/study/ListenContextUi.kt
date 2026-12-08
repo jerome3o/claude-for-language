@@ -58,6 +58,7 @@ import dev.jeromeswannack.chineselearning.lab.core.UnseenWords
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
 import dev.jeromeswannack.chineselearning.lab.data.realvoices.RealClipPlayer
+import dev.jeromeswannack.chineselearning.lab.ui.realvoices.playAround
 import dev.jeromeswannack.chineselearning.lab.ui.realvoices.playClip
 import androidx.compose.runtime.collectAsState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
@@ -181,6 +182,7 @@ const val LISTEN_NEW_TAG = "listen-new"
 const val LISTEN_LEVEL_TAG = "listen-level"
 const val LISTEN_REAL_ROW_TAG = "listen-real-row"
 const val LISTEN_REAL_WORD_TAG = "listen-real-word"
+const val LISTEN_REAL_AROUND_TAG = "listen-real-around"
 
 /** All the rows of [view] (the card's own sentence row first, then the set) — the showing offers a few of them. */
 fun listenRows(view: CardView): List<ListenContext.Row> = ListenContext.rows(
@@ -274,6 +276,19 @@ fun listenPlayReal(app: LabApp?, listen: ListenState, m: RealVoiceMatch, what: S
     listen.realPlayed[m.id] = true
     val w = if (what == "word") RealVoices.wordWindow(m) else RealVoices.questionClipWindow(m)
     playClip(app, scope, player, "${m.id}:$what", m, w, what, "question") { listen.realNotice = it }
+}
+
+/**
+ * ⟲ Hear around it: the line with the one before and after, audio only (core RealVoices.hearAroundRun — never a
+ * neighbour with English or his own voice). Opening the source would show the text; the answer side links to it.
+ */
+fun listenPlayAround(app: LabApp?, listen: ListenState, m: RealVoiceMatch, scope: CoroutineScope) {
+    val player = listen.realPlayer ?: return
+    if (app == null) return
+    listen.touched = true
+    listen.prompt = false
+    listen.realPlayed[m.id] = true
+    playAround(app, scope, player, "${m.id}:around", m, question = true, where = "question") { listen.realNotice = it }
 }
 
 @Composable
@@ -370,15 +385,18 @@ fun ListenContextPanel(
         if (listen.shownKeys != null) {
             for (m in realRows) {
                 RealListenRowView(
-                    label = RealVoices.questionRowLabel(m.kind, m.label),
+                    // Which podcast / file / lesson it comes from — a name that says the word is left out.
+                    label = RealVoices.questionRowLabel(m, RealVoices.CardSpoiler(view.note.hanzi, view.note.english)),
                     heard = listen.realPlayed[m.id] == true,
                     playing = realPlaying == "${m.id}:sentence",
                     wordPlaying = realPlaying == "${m.id}:word",
+                    aroundPlaying = realPlaying == "${m.id}:around",
                     onPlay = {
                         actions.onTick()
                         listenPlayReal(app, listen, m, "sentence", scope)
                     },
                     onWord = { listenPlayReal(app, listen, m, "word", scope) },
+                    onAround = if (RealVoices.canHearAround(m)) ({ listenPlayAround(app, listen, m, scope) }) else null,
                 )
             }
             listen.realNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
@@ -579,9 +597,12 @@ private fun ListenRowView(
     }
 }
 
-/** A 🎧 real row (web `.listen-row--real`): ▶ + where it comes from + ✓ once heard, and "Word" (the word alone). */
+/**
+ * A 🎧 real row (web `.listen-row--real`): ▶ + where it comes from (two short lines at most, cut with …) + ✓ once heard, "⟲ Around"
+ * (the line with the one before and after) and "Word" (the word alone).
+ */
 @Composable
-private fun RealListenRowView(label: String, heard: Boolean, playing: Boolean, wordPlaying: Boolean, onPlay: () -> Unit, onWord: () -> Unit) {
+internal fun RealListenRowView(label: String, heard: Boolean, playing: Boolean, wordPlaying: Boolean, onPlay: () -> Unit, onWord: () -> Unit, aroundPlaying: Boolean = false, onAround: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(14.dp)
     val border by animateColorAsState(if (heard) Palette.Good.copy(alpha = 0.55f) else Lab.colors.accent.copy(alpha = 0.45f), label = "real-row-border")
     Row(
@@ -610,8 +631,20 @@ private fun RealListenRowView(label: String, heard: Boolean, playing: Boolean, w
                 Icon(if (playing) Icons.Filled.Stop else Icons.Filled.PlayArrow, null, Modifier.size(18.dp), tint = if (playing) Lab.colors.onAccent else Lab.colors.ink)
             }
             Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, modifier = Modifier.weight(1f))
+            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (heard) Text("✓", color = Palette.Good, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        }
+        if (onAround != null) Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
+                .clickable(onClick = onAround)
+                .testTag(LISTEN_REAL_AROUND_TAG)
+                .semantics { contentDescription = if (aroundPlaying) "Stop" else "Hear around it" }
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(if (aroundPlaying) "■" else "⟲ Around", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = if (aroundPlaying) Lab.colors.accent else Lab.colors.muted, maxLines = 1)
         }
         Box(
             Modifier

@@ -2090,9 +2090,24 @@ sentences" and "▶ The word"):
 - **Purely additive**: the TTS sentences are always `pickListenRows`' full count (4) whatever the real rows — they
   never shrink for them (the Dec 2026 "Real voices first" version cut them to 3 / 2 under real rows; that rule,
   `listenTtsCount`, is gone).
-- **Hidden until the reveal**: a real row says only where it comes from — "🎧 Real · lesson · 3 Oct",
-  "🎧 Real · podcast" — never the text, the English or the title. The answer side's "🎧 Heard in your audio" then
-  lists the rows the question played **first, open**, with the text, English and source.
+- **Hidden until the reveal**: a real row says only where it comes from — never the text or the English. Jerome, Dec
+  2026: *"add which podcast the audio came from … and then maybe allow me to click through to it and hear the
+  surrounding pieces"*: the row names its source (`questionRowLabel`, shared/real-voices, parity-tested) — a podcast
+  "🎧 Real · Made-up Mandarin Chat · Episode 3", one of his files "🎧 Real · Course book · Lesson 7", a lesson "🎧 Real ·
+  lesson · 3 Oct · Minghui", a kept conversation "🎧 Real · conversation" — two short lines at most, cut with … when long. A name
+  that would give the card away (`spoilsCard`: it contains the card's hanzi, or one of its English words of 3+
+  letters — "Episode 4: 去银行", "At the bank") is left out; none left, the kind ("🎧 Real · podcast").
+- **⟲ Around** (Hear around it) on each row: the line with the segment before and after, as ONE clip — audio only
+  (opening the source would show the transcript and spoil the card). The run (`hearAroundRun`) leaves out a
+  neighbour with English in it (a tutor saying the meaning) or his own voice (a conversation's "me"), and stops
+  there. The segments come from `GET /api/real-voices/segments`, the clip from `/api/real-voices/clip`; the clip is
+  kept on the device under the line (web IndexedDB `clips` key `around:q:<src>:<i>`, Lab JsonCache
+  `realvoices/around/q/<src>/<i>` + the clip file), so it plays again offline; never fetched and offline: "Needs a
+  connection — the lines around it aren't on the device yet". On the playback bus, never while the mic is open.
+  `real_voices.hear_around { kind, where: question, segments, cached }`.
+- The answer side's "🎧 Heard in your audio" then lists the rows the question played **first** (collapsed with its
+  count until tapped), with the text, English and **the source as a link** — "podcast · Made-up Mandarin Chat · Episode 3 ·
+  12:34 ›" opens it at that moment (docs/REAL_VOICES.md "Where it shows").
 - **Never waiting on the network**: the rows come from the device's copy of the search (read before the showing's
   pick); the prefetch keeps the coming cards' searches and question clips on the device (docs/REAL_VOICES.md "Kept
   ahead"). Offline only clips on the device show. A search that arrives late adds its rows under the sentences only

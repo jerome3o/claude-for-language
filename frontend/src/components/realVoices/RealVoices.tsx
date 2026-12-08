@@ -8,12 +8,14 @@
  * (components/study/ListenContext.tsx): audio only — no text, no title.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   canExpandContext,
+  canOpenSource,
   contextRange,
   expandContext,
   isAudioPlayable,
+  kindLabel,
   NO_CONTEXT,
   lessonBadge,
   realSourceTier,
@@ -22,6 +24,7 @@ import {
   formatClipTime,
   sentenceClipWindow,
   sourceLine,
+  sourceLinkText,
   sourcePath,
   splitAtMatch,
   wordClipWindow,
@@ -37,6 +40,7 @@ import {
   cachedSearch,
   getSegments,
   OfflineError,
+  playAroundClip,
   playRealClip,
   readRealVoicesEnabled,
   REAL_VOICES_CHANGED,
@@ -118,7 +122,25 @@ export function usePlaying() {
       setNotice(err instanceof OfflineError ? 'Needs a connection — this clip isn’t on the device yet.' : err instanceof Error ? err.message : 'The clip didn’t play');
     }
   }, [playing]);
-  return { playing, play, notice };
+  /** "⟲ Hear around it": the line with the segment before and after, as one clip (audio only on a question side). */
+  const around = useCallback(async (id: string, m: RealVoiceMatch, where: RealVoicesWhere, question: boolean) => {
+    setNotice(null);
+    if (playing === id) {
+      stopRealClip();
+      setPlaying(null);
+      return;
+    }
+    stopAllPlayback('moved_on');
+    setPlaying(id);
+    try {
+      const { cached, segments } = await playAroundClip(m, question, { onEnded: () => setPlaying((p) => (p === id ? null : p)), onError: (msg) => setNotice(msg) });
+      track('real_voices.hear_around', { kind: m.kind, where, segments, cached });
+    } catch (err) {
+      setPlaying(null);
+      setNotice(err instanceof OfflineError ? 'Needs a connection — the lines around it aren’t on the device yet.' : err instanceof Error ? err.message : 'It didn’t play');
+    }
+  }, [playing]);
+  return { playing, play, around, notice };
 }
 
 function SegmentText({ seg, match }: { seg: RealVoiceSegment; match?: RealVoiceMatch }) {
@@ -200,9 +222,9 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
     }
   };
 
-  const open = () => {
+  const open = (via: 'link' | 'menu' | 'watch') => {
     setMenuOpen(false);
-    track('real_voices.open_source', { kind: m.kind, where });
+    track('real_voices.open_source', { kind: m.kind, where, via });
     navigate(sourcePath(m.kind, m.source_id, m.segment.start_ms, 'web'));
   };
 
@@ -229,7 +251,7 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
             <span aria-hidden="true">{sentPlaying ? '■' : '▶'}</span>
           </button>
         ) : m.playable === 'youtube' ? (
-          <button type="button" className="rv-play" onClick={open} aria-label="Watch the line" data-testid="real-voice-watch">
+          <button type="button" className="rv-play" onClick={() => open('watch')} aria-label="Watch the line" data-testid="real-voice-watch">
             <span aria-hidden="true">▶</span>
           </button>
         ) : (
@@ -241,7 +263,19 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
             {m.segment.english && <span className="rv-en">{m.segment.english}</span>}
             {m.segment.english && <span className="rv-dot" aria-hidden="true"> · </span>}
             {/* 🎓 a moment of the lesson this card was made in (✨ the recording it was made from): its source line, marked. */}
-            {badge
+            {/* The source line is the link to it, at that moment (the transcript around it, ▶ Play from a little before). */}
+            {canOpenSource(m) ? (
+              <Link
+                to={sourcePath(m.kind, m.source_id, m.segment.start_ms, 'web')}
+                className={`rv-src rv-src-link${badge ? ' rv-src--lesson' : ''}`}
+                onClick={() => track('real_voices.open_source', { kind: m.kind, where, via: 'link' })}
+                title={badge ?? undefined}
+                aria-label={`Open in ${kindLabel(m.kind)} at ${formatClipTime(m.segment.start_ms)}: ${compactSourceLine(m)}`}
+                data-testid="real-voice-source-link"
+              >
+                {badge ? <span data-testid="real-voice-lesson-badge">{m.kind === 'call' ? '🎓' : '✨'} {sourceLinkText(m)}</span> : sourceLinkText(m)}
+              </Link>
+            ) : badge
               ? <span className="rv-src rv-src--lesson" data-testid="real-voice-lesson-badge" title={badge}>{m.kind === 'call' ? '🎓' : '✨'} {compactSourceLine(m)}</span>
               : <span className="rv-src">{compactSourceLine(m)}</span>}
           </p>
@@ -279,9 +313,11 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
                   ＋ More context
                 </button>
               )}
-              <button type="button" role="menuitem" className="rv-menu-item" onClick={open} data-testid="real-voice-open">
-                Open in source · {formatClipTime(m.segment.start_ms)} ›
-              </button>
+              {canOpenSource(m) && (
+                <button type="button" role="menuitem" className="rv-menu-item" onClick={() => open('menu')} data-testid="real-voice-open">
+                  Open in source · {formatClipTime(m.segment.start_ms)} ›
+                </button>
+              )}
               <p className="rv-menu-note">{sourceLine(m)}{m.segment.speaker && m.kind !== 'call' ? ` · speaker ${m.segment.speaker}` : ''}</p>
             </div>
           )}

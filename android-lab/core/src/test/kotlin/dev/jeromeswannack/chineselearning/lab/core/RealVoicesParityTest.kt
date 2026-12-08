@@ -4,6 +4,7 @@ import dev.jeromeswannack.chineselearning.lab.core.realvoices.ClipWindow
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.ContextRange
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.ContextState
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSegment
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -72,7 +73,34 @@ class RealVoicesParityTest {
             val skip = c["skip"]!!.jsonArray.map { it.str!! }
             assertEquals(c["out"]!!.jsonArray.map { it.str }, RealVoices.prefetchNotes(cards, skip, c["max"]!!.jsonPrimitive.int))
         }
-        for (c in f["labels"]!!.jsonArray.map { it.jsonObject }) assertEquals(c["out"]!!.str, RealVoices.questionRowLabel(c["kind"]!!.str!!, c["label"]!!.str))
+        fun card(e: JsonElement?): RealVoices.CardSpoiler? = (e as? JsonObject)?.let { RealVoices.CardSpoiler(it["hanzi"]?.str, it["english"]?.str) }
+        val labels = f["labels"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(labels.map { it["out"]!!.str }.toSet().size > 20, "labels are varied")
+        for (c in labels) {
+            val m = json.decodeFromJsonElement(RealVoiceMatch.serializer(), c["match"]!!)
+            assertEquals(c["out"]!!.str, RealVoices.questionRowLabel(m, card(c["card"])), "label ${c["match"]} ${c["card"]}")
+        }
+        val spoils = f["spoils"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(spoils.any { it["out"]!!.jsonPrimitive.boolean } && spoils.any { !it["out"]!!.jsonPrimitive.boolean })
+        for (c in spoils) assertEquals(c["out"]!!.jsonPrimitive.boolean, RealVoices.spoilsCard(c["text"]!!.str, card(c["card"])), "spoils ${c["text"]} ${c["card"]}")
+        for (c in f["around"]!!.jsonArray.map { it.jsonObject }) {
+            val m = json.decodeFromJsonElement(RealVoiceMatch.serializer(), c["match"]!!)
+            val segs = c["segments"]!!.jsonArray.map { json.decodeFromJsonElement(RealVoiceSegment.serializer(), it) }
+            assertEquals(c["can"]!!.jsonPrimitive.boolean, RealVoices.canHearAround(m))
+            val r = c["range"]!!.jsonObject
+            assertEquals(ContextRange(r["from_i"]!!.jsonPrimitive.int, r["to_i"]!!.jsonPrimitive.int), RealVoices.hearAroundRange(m))
+            val run = RealVoices.hearAroundRun(m, segs, c["question"]!!.jsonPrimitive.boolean)
+            assertEquals(c["run"]!!.jsonArray.map { it.jsonPrimitive.int }, run.map { it.i }, "run ${c["match"]}")
+            assertEquals(window(c["window"]!!), RealVoices.hearAroundWindow(run))
+        }
+        for (c in f["leadIns"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["out"]!!.jsonPrimitive.int, RealVoices.leadInIndex(c["at"]!!.jsonPrimitive.int, c["first"]!!.jsonPrimitive.int))
+        }
+        for (c in f["links"]!!.jsonArray.map { it.jsonObject }) {
+            val m = json.decodeFromJsonElement(RealVoiceMatch.serializer(), c["match"]!!)
+            assertEquals(c["out"]!!.str, RealVoices.sourceLinkText(m))
+            assertEquals(c["open"]!!.jsonPrimitive.boolean, RealVoices.canOpenSource(m))
+        }
         val badges = f["badges"]!!.jsonArray.map { it.jsonObject }
         assertTrue(badges.any { it["out"]!!.str != null })
         for (c in badges) assertEquals(c["out"]!!.str, RealVoices.lessonBadge(json.decodeFromJsonElement(RealVoiceMatch.serializer(), c["match"]!!)))

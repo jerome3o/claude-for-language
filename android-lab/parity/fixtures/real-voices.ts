@@ -15,6 +15,14 @@ import {
   normalizeRealVoiceQuery,
   orderRealVoiceMatches,
   questionRowLabel,
+  spoilsCard,
+  canHearAround,
+  hearAroundRange,
+  hearAroundRun,
+  hearAroundWindow,
+  leadInIndex,
+  canOpenSource,
+  sourceLinkText,
   answerSectionOpen,
   isOwnVoice,
   listenRealRows,
@@ -135,7 +143,39 @@ for (let c = 0; c < 200; c++) {
 
 const queries = ['', ' 银行。', '“你 好”！', 'hello', '好'.repeat(40), '…去银行，', 'abc银行', '  \t学校\n', '——吃饭——', '(电影)', 'Hello 世界!'].map((q) => ({ q, out: normalizeRealVoiceQuery(q) }));
 const times = [0, 999, 1000, 59_999, 65_000, 600_000, 3_599_999, 3_600_000, 3_723_000, 36_000_000, -5].map((ms) => ({ ms, out: formatClipTime(ms) }));
-const labels = KINDS.flatMap((k) => [null, '3 Oct'].map((label) => ({ kind: k, label, out: questionRowLabel(k, label) })));
+// A question-side row's label: the source's names, never one that gives the card away (its hanzi / English).
+const CARDS = [null, { hanzi: '银行', english: 'bank' }, { hanzi: '电影', english: 'to see a film' }, { hanzi: '我们', english: null }, { hanzi: null, english: 'the' }];
+const NAMES = [null, '', ' ', 'Show', '慢速中文', 'Episode 3: 去银行', 'At the Bank', 'Banks and money', 'Films of 2026', '3 Oct', 'Minghui', '银行家', '我们的电影'];
+const labels = Array.from({ length: 300 }, () => {
+  const m = { ...randomMatch(), title: pick(NAMES) ?? '', label: pick(NAMES) };
+  m.segment = { ...m.segment, speaker: pick([null, 'Minghui', '银行家', 'me']) };
+  const card = pick(CARDS);
+  return { match: m, card, out: questionRowLabel(m, card) };
+});
+const spoils = Array.from({ length: 120 }, () => {
+  const text = pick([null, ...NAMES, 'BANKING news', 'bankes', 'BANKS', 'Going to the cinema', 'films']);
+  const card = pick(CARDS);
+  return { text, card, out: spoilsCard(text, card) };
+});
+// "⟲ Hear around it": the range, the run (question side: no English, not his own voice) and its window.
+const around = Array.from({ length: 200 }, () => {
+  const m = randomMatch();
+  const r0 = hearAroundRange(m);
+  const segs = [] as RealVoiceMatch['segment'][];
+  for (let i = r0.from_i; i <= r0.to_i; i++) {
+    if (i === m.segment.i || r() < 0.85) {
+      segs.push(i === m.segment.i ? m.segment : { i, start_ms: i * 4000, end_ms: i * 4000 + int(500, 3900), text: pick(['你好。', '银行 is bank', '我们走吧', 'OK 好的', '嗯']), pinyin: null, english: null, speaker: pick([null, 'me', 'them', '1']) });
+    }
+  }
+  const question = r() < 0.6;
+  const run = hearAroundRun(m, segs, question);
+  return { match: m, segments: segs, question, can: canHearAround(m), range: r0, run: run.map((s) => s.i), window: hearAroundWindow(run) };
+});
+const leadIns = [[0, 0], [1, 0], [2, 0], [5, 0], [5, 4], [3, 7], [40, 30]].map(([at, first]) => ({ at, first, out: leadInIndex(at, first) }));
+const links = Array.from({ length: 40 }, () => {
+  const m = { ...randomMatch(), source_id: pick(['s1', '', ' ', 'uv_abc']) };
+  return { match: m, out: sourceLinkText(m), open: canOpenSource(m) };
+});
 const badges = Array.from({ length: 40 }, () => {
   const m = randomMatch();
   return { match: m, out: lessonBadge(m) };
@@ -157,4 +197,4 @@ const paths = [] as unknown[];
 for (const k of KINDS) for (const app of ['web', 'lab'] as const) for (const at of [0, 1234.6, -3]) for (const id of ['pe_1', 'a b/c', 'uv_abc']) paths.push({ kind: k, id, at, app, out: sourcePath(k, id, at, app) });
 const splits = [['我们去银行', 3, 5], ['我们去银行', 0, 0], ['我们去银行', 4, 9], ['a𠀀b', 1, 2], ['', 0, 1], ['你好', -1, 1]].map(([t, s, e]) => ({ t, s, e, out: splitAtMatch(t as string, s as number, e as number) }));
 
-writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, prefetch, windows, context, queries, times, labels, badges, lines, compact, paths, splits }));
+writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, prefetch, windows, context, queries, times, labels, spoils, around, leadIns, links, badges, lines, compact, paths, splits }));

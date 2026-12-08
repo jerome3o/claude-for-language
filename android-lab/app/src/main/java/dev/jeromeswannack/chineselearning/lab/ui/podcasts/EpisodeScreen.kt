@@ -88,6 +88,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.LoadingState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ScreenTitle
+import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
@@ -133,6 +134,11 @@ data class EpisodeUi(
     val known: Set<String> = emptySet(),
     val lessonBusy: Boolean = false,
     val notice: String? = null,
+    /**
+     * Opened at a line (🎧 Real voices' source link, `?at=`): the segment "▶ Play from a little before" plays on from
+     * (core RealVoices.leadInIndex, a couple before the line); null once he plays anything, or when not opened at one.
+     */
+    val leadIn: Int? = null,
 ) {
     val segments: List<PodcastSegmentDto> get() = episode?.segments.orEmpty()
     val speakers: Int get() = segments.mapNotNull { it.speaker }.toSet().size
@@ -166,6 +172,8 @@ class EpisodeActions(
     val onOpenLessons: () -> Unit = {},
     /** ✨ Make flashcards from the whole episode (docs/REAL_VOICES.md "Flashcards from a recording"). */
     val onMakeCards: () -> Unit = {},
+    /** "▶ Play from a little before" (opened at a line): play on from [EpisodeUi.leadIn]. */
+    val onLeadIn: () -> Unit = {},
 )
 
 object EpisodeTags {
@@ -176,6 +184,7 @@ object EpisodeTags {
     const val FOLLOW = "podcast-follow"
     const val SKIP_BACK = "podcast-skip-back"
     const val SKIP_FORWARD = "podcast-skip-forward"
+    const val LEAD_IN = "podcast-lead-in"
     fun segment(i: Int) = "podcast-segment-$i"
     fun segmentPlay(i: Int) = "podcast-segment-play-$i"
     fun segmentMic(i: Int) = "podcast-segment-mic-$i"
@@ -256,7 +265,18 @@ fun EpisodeScreen(
                     }
                 }
             }
-            if (ep != null && Podcasts.isListenable(ep.status) && ui.segments.isNotEmpty()) PlayerBar(ui, actions, onPlay = { if (!ui.playing) resumeFollow(); actions.onToggle() })
+            if (ep != null && Podcasts.isListenable(ep.status) && ui.segments.isNotEmpty()) {
+                // Opened at a line (🎧 Real voices): the line is highlighted; one tap plays on from a little before it.
+                if (ui.leadIn != null && !ui.playing && ui.canPlay) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
+                        SecondaryPill("▶ Play from a little before", Modifier.testTag(EpisodeTags.LEAD_IN)) {
+                            resumeFollow()
+                            actions.onLeadIn()
+                        }
+                    }
+                }
+                PlayerBar(ui, actions, onPlay = { if (!ui.playing) resumeFollow(); actions.onToggle() })
+            }
         }
     }
 }
