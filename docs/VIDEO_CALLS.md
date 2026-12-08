@@ -1278,6 +1278,47 @@ off when used naturally." Rules in `shared/calls/goals.ts` (Lab `core/…/calls/
   `window.__callGoalsTest` + `__callGoalsSay(text)`), Lab `CallsGoalsParityTest`, `CallProtocolTest.goalsMessages`,
   `CallControllerTest`, Roborazzi `lab-calls-goals-01…03`.
 
+## 📋 This lesson: a checklist for every lesson (Dec 2026)
+
+Jerome: "a little list of things to do each lesson … the number practice, play one of the direction games, and then
+… the booking a dinner one … a little goal thing that popped up in the lesson and dings when you do it." Rules in
+`shared/calls/lessonPlan.ts` (Lab `core/…/calls/CallLessonPlan.kt`, parity-tested by
+`parity/fixtures/calls-lesson-plan.ts`). The 🎯 structures to use are unchanged; this sits beside them.
+
+- **The list is data** — `LESSON_PLAN_DEFAULT`: 🔢 **Numbers** (2 minutes, activity `numbers`), 🧭 **A directions game**
+  (any `directions:<city>`), 📞 **Book a table by phone** (`booking-restaurant`). Each item names the activity ids that do
+  it (`activity_ids` / `activity_prefix`) and what a tap does (`start`: an activity, or the Directions picker). Change the
+  list there; no tutor editing UI yet.
+- **The room** makes the call's plan on the first join (`initLessonPlan`, `services/calls/lesson-plan.ts`: an earlier call
+  of the same lesson's plan, so a dropped connection keeps its ticks; else the default), keeps it in storage
+  (`lessonPlan`, `welcome.lesson_plan`) and broadcasts `lesson_plan { plan, from }` to both. **Auto-tick**: after every
+  `activity_action`, `lessonPlanAfterActivity` ticks the matching item once the session is FINISHED — a round played to
+  its end (a result that isn't a skip: a booking confirmed, a place found, a numbers round scored); starting it is not
+  enough. **Hand tick**: `lesson_plan { action: tick | untick }` from either person (solo: the one person). On leave / end
+  it goes to `calls.lesson_plan_json` (migration 0170). Never in the way of joining: a failure is no plan.
+- **Where** — the top-bar chip **📋 This lesson 1/3** both people see ("📋 1/3" on a phone), collapsed by default; it opens
+  a small panel over the stage (`components/calls/CallLessonPlan.tsx`: a bottom card on phones, top-left ≥ 640 px — the 🎯
+  panel is top-right) and ⋯ → 📋 This lesson. Each row: a circle to tick / untick by hand, and the row itself starts the
+  activity for both (Directions opens ⋯ → 🎲 Activities scrolled to the 🧭 cities). Starting closes the panel so the
+  activity tile is never covered. A newly ticked item plays the 🎯 goal's chime (`CHIME_TONES.goal`; call sounds off =
+  silent) and flashes the chip on both devices. Wrapped in its own error boundary: a failure hides the checklist, never
+  the call.
+- **🔢 Numbers**: the item starts the numbers game (`numbers`, a round ends at time up → ticked). An app whose
+  catalogue lacks an item's activity (`findActivity`, Lab `CallActivities.find`) shows that row "· coming soon",
+  disabled — a hand tick still works and the room still auto-ticks it.
+- **Lab app**: the same chip ("📋 1/3") and a bottom sheet (`ui/calls/CallLessonPlanUi.kt`); Directions can't be played on
+  the Lab, so its row says "on the web — start it from the tutor's screen" (it still ticks itself when the web plays it).
+- **After the call** — `GET /api/calls/:id` returns the lesson's `lesson_plan` (`lessonPlanOf`: done in any call of the
+  lesson = done) → the review page's **📋 This lesson: 2/3 done**; the notes agent's input gets a "LESSON CHECKLIST (This
+  lesson: 2/3 done)" block (`lessonPlanNotes`, `services/tutor-notes-submit.ts`).
+- **Analytics** — `call.lesson_plan_item { item: numbers | directions | booking, how: auto | manual }` (manual at the tap;
+  auto once, from the device whose action finished the activity).
+- **Tests** — `shared/calls/lessonPlan.test.ts`; `worker/src/durable/__tests__/call-room-goals.test.ts` ("📋 this lesson":
+  welcome, confirm ticks for both, no second tick, hand tick / untick by either, saved, carried to the next call of the
+  lesson, a failing D1); E2E `e2e/tests/call-lesson-plan.spec.ts` (two people: 0/3 → start Book by phone from the list →
+  confirm → 1/3 on both; hand tick / untick; the directions picker; reload keeps it; the review says 2/3); Lab
+  `CallsLessonPlanParityTest`, Roborazzi `lab-calls-lesson-plan-01…03` + `CallLessonPlanScreenshots.sheetActions`.
+
 ## Finding the call (banners, ring, notifications)
 
 The person being called must notice. Every signal comes from ONE list, `GET /api/calls?live=1`,

@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
-import { type CallGoals, type ServerMessage } from '@shared/calls';
+import { lessonPlanHeadline, type CallGoals, type ServerMessage } from '@shared/calls';
+import { lessonPlanOf } from '../../services/calls/lesson-plan';
 import { lessonGoals, usedGoalNames, initCallGoals } from '../../services/calls/goals';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
@@ -200,5 +201,79 @@ describe('CallRoom: 🎯 structures to use', () => {
     expect(await room2.goals()).toBeNull();
     // The real room still welcomes.
     expect((await welcome(STUDENT)).type).toBe('welcome');
+  });
+});
+
+describe('CallRoom: 📋 this lesson', () => {
+  it('welcome carries the checklist; finishing Book by phone ticks it for both; a hand tick by either; saved; the next call of the lesson carries it on', async () => {
+    const { room, join, say, welcome } = await openRoom('c1');
+    const w = await welcome(STUDENT);
+    expect(w.lesson_plan!.items.map((i) => [i.id, i.done])).toEqual([['numbers', null], ['directions', null], ['booking', null]]);
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    // Started (from the checklist or the picker): not done yet.
+    await say(s, { type: 'activity_start', activity_id: 'booking-restaurant' });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(t.of('lesson_plan')).toHaveLength(0);
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(t, { type: 'booking_set', field: 'party', value: '2' });
+    expect(t.of('lesson_plan')).toHaveLength(0);
+    // Confirm booking (a round's end): ticked, on both screens.
+    await act(t, { type: 'reveal' });
+    for (const ws of [t, s]) {
+      const plan = ws.of('lesson_plan').at(-1)!.plan;
+      expect(plan.items.find((i) => i.id === 'booking')!.done).toMatchObject({ how: 'auto', activity_id: 'booking-restaurant', by_name: 'Minghui Li' });
+      expect(plan.items.filter((i) => i.done)).toHaveLength(1);
+    }
+    // Again: no second tick message.
+    const n = t.of('lesson_plan').length;
+    await act(t, { type: 'restart' });
+    await act(t, { type: 'reveal' });
+    expect(t.of('lesson_plan')).toHaveLength(n);
+    // The student ticks Numbers by hand; the tutor unticks; ticks again. Bad actions change nothing.
+    await say(s, { type: 'lesson_plan', action: { kind: 'tick', id: 'numbers' } });
+    expect(t.of('lesson_plan').at(-1)!.plan.items[0].done).toMatchObject({ how: 'manual', by_name: 'Jerome' });
+    await say(t, { type: 'lesson_plan', action: { kind: 'untick', id: 'numbers' } });
+    expect(s.of('lesson_plan').at(-1)!.plan.items[0].done).toBeNull();
+    await say(t, { type: 'lesson_plan', action: { kind: 'tick', id: 'numbers' } });
+    const before = t.of('lesson_plan').length;
+    await say(t, { type: 'lesson_plan', action: { kind: 'zap', id: 'numbers' } });
+    await say(t, { type: 'lesson_plan', action: { kind: 'tick', id: 'nope' } });
+    expect(s.of('lesson_plan').at(-1)!.plan.items.filter((i) => i.done).map((i) => i.id)).toEqual(['numbers', 'booking']);
+    expect(t.of('lesson_plan').length).toBe(before + 1); // the unknown id answers only the sender
+    // Saved on leave / end; the lesson's plan says 2/3.
+    await room.snapshot();
+    expect(lessonPlanHeadline(await lessonPlanOf(db as never, ['c1']))).toBe('This lesson: 2/3 done');
+    // A second call of the same lesson (a dropped connection) starts from it.
+    exec("INSERT INTO calls (id, relationship_id, created_by, status, lesson_id, started_at) VALUES ('c2', 'rel-1', ?, 'live', 'les-1', 5)", TUTOR);
+    const second = await openRoom('c2');
+    const w2 = await second.welcome(TUTOR);
+    expect(w2.lesson_plan!.items.filter((i) => i.done).map((i) => i.id)).toEqual(['numbers', 'booking']);
+  });
+
+  it('🔢 Numbers: started is not done; the round ending at time up ticks it for both', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'numbers' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('numbers');
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(t, { type: 'numbers_go' });
+    expect(s.of('activity').at(-1)!.session!.phase).toBe('play');
+    expect(s.of('lesson_plan')).toHaveLength(0);
+    // Time's up: the round ends → ticked.
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await act(s, { type: 'numbers_end' });
+    expect(t.of('activity').at(-1)!.session!.phase).toBe('reveal');
+    for (const ws of [t, s]) expect(ws.of('lesson_plan').at(-1)!.plan.items.find((i) => i.id === 'numbers')!.done).toMatchObject({ how: 'auto', activity_id: 'numbers' });
+  });
+
+  it('never in the way of joining: a failing D1 → no checklist', async () => {
+    const { ctx } = await openRoom('c1');
+    const broken = { prepare: () => { throw new Error('D1 down'); } };
+    const room2 = new CallRoom(ctx as never, { DB: broken } as never) as unknown as { lessonPlan(): Promise<unknown> };
+    expect(await room2.lessonPlan()).toBeNull();
   });
 });

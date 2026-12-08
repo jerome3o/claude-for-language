@@ -99,8 +99,14 @@ import {
   sanitizeCallGoals,
   sanitizeGoalsAction,
   type CallGoals,
+  lessonPlanAfterActivity,
+  reduceLessonPlan,
+  sanitizeLessonPlan,
+  sanitizeLessonPlanAction,
+  type LessonPlan,
 } from '@shared/calls';
 import { initCallGoals, saveCallGoals } from '../services/calls/goals';
+import { initLessonPlan, saveLessonPlan } from '../services/calls/lesson-plan';
 import { markCallEnded, saveRoomSnapshot } from '../services/calls/store';
 import { markCallMessageEnded } from '../services/chat/system';
 import { broadcastMessageUpdated } from '../services/chat/messages';
@@ -823,6 +829,7 @@ export class CallRoom extends DurableObject<Env> {
       view: (await this.ctx.storage.get<SharedView | null>('view')) ?? null,
       timer: sanitizeTimer(await this.ctx.storage.get<CallTimer | null>('timer')),
       goals: await this.goals(),
+      lesson_plan: await this.lessonPlan(),
     });
     this.broadcast({ type: 'peer_joined', peer: this.peerOf(attachment) }, server);
     return new Response(null, { status: 101, webSocket: client });
@@ -1133,6 +1140,8 @@ export class CallRoom extends DurableObject<Env> {
           if (item && mark) await applyReviewMark(this.env.DB, item, a.userId, mark.status, mark.comment);
         }
         if (next.phase === 'done' && cur.phase !== 'done') await this.keepActivity(next);
+        // 📋 This lesson: the item this activity does ticks itself once a round of it is finished.
+        await this.lessonPlanAfter(next, a);
         return;
       }
       case 'activity_close': {
@@ -1183,6 +1192,10 @@ export class CallRoom extends DurableObject<Env> {
       }
       case 'goals': {
         await this.goalsAction(ws, a, msg.action);
+        return;
+      }
+      case 'lesson_plan': {
+        await this.lessonPlanAction(ws, a, msg.action);
         return;
       }
       case 'state': {
@@ -1350,6 +1363,86 @@ export class CallRoom extends DurableObject<Env> {
     }
   }
 
+  // ---------------------------------------------------------------- 📋 this lesson
+
+  /** Asked once per room instance (a failed first try is tried again on the next join). */
+  private lessonPlanCache: LessonPlan | null | undefined = undefined;
+  private lessonPlanLoading: Promise<LessonPlan | null> | null = null;
+
+  /**
+   * The call's checklist (shared/calls/lessonPlan.ts): made on the first join (an earlier call of the same
+   * lesson's, else `LESSON_PLAN_DEFAULT`) and kept in storage. Never in the way of joining: a failure → null.
+   */
+  private async lessonPlan(): Promise<LessonPlan | null> {
+    if (this.lessonPlanCache !== undefined) return this.lessonPlanCache;
+    if (!this.lessonPlanLoading) this.lessonPlanLoading = this.loadLessonPlan().finally(() => { this.lessonPlanLoading = null; });
+    return this.lessonPlanLoading;
+  }
+
+  private async loadLessonPlan(): Promise<LessonPlan | null> {
+    try {
+      const stored = sanitizeLessonPlan(await this.ctx.storage.get('lessonPlan'));
+      if (stored) {
+        this.lessonPlanCache = stored;
+        return stored;
+      }
+      const m = await this.meta();
+      if (!m) return null;
+      const made = await initLessonPlan(this.env.DB, m);
+      await this.ctx.storage.put('lessonPlan', made);
+      this.lessonPlanCache = made;
+      return made;
+    } catch (err) {
+      console.error('[call-room] lesson plan failed:', err instanceof Error ? err.message : err);
+      return null;
+    }
+  }
+
+  private async putLessonPlan(next: LessonPlan, a: Attachment): Promise<void> {
+    this.lessonPlanCache = next;
+    await this.ctx.storage.put('lessonPlan', next);
+    this.broadcast({ type: 'lesson_plan', plan: next, from: a.clientId, name: a.name });
+  }
+
+  /** Tick / untick by hand — either person in the call. */
+  private async lessonPlanAction(ws: WebSocket, a: Attachment, raw: unknown): Promise<void> {
+    const action = sanitizeLessonPlanAction(raw);
+    if (!action) return;
+    const cur = await this.lessonPlan();
+    if (!cur) return;
+    const next = reduceLessonPlan(cur, action, a.name, Date.now());
+    if (!next) {
+      this.send(ws, { type: 'lesson_plan', plan: cur });
+      return;
+    }
+    await this.putLessonPlan(next, a);
+    const item = next.items.find((i) => i.id === action.id);
+    if (item) await this.logRoom(`${a.name} ${action.kind === 'tick' ? 'ticked' : 'unticked'} “${item.title}”`, a);
+  }
+
+  /** After an activity action: tick the item it does once it is finished. Never throws. */
+  private async lessonPlanAfter(session: ActivitySession, a: Attachment): Promise<void> {
+    try {
+      const cur = await this.lessonPlan();
+      const next = lessonPlanAfterActivity(cur, session, Date.now(), a.name);
+      if (next) await this.putLessonPlan(next, a);
+    } catch (err) {
+      console.error('[call-room] lesson plan tick failed:', err instanceof Error ? err.message : err);
+    }
+  }
+
+  /** The checklist → D1 (calls.lesson_plan_json), on leave / end. Never throws. */
+  private async saveLessonPlanNow(): Promise<void> {
+    try {
+      const plan = sanitizeLessonPlan(await this.ctx.storage.get('lessonPlan'));
+      const m = await this.meta();
+      if (!plan || !m) return;
+      await saveLessonPlan(this.env.DB, m.id, plan);
+    } catch (err) {
+      console.error('[call-room] lesson plan save failed:', err instanceof Error ? err.message : err);
+    }
+  }
+
   /** The tutor stops the other person's screen share: their device stops capturing; everyone hears they no longer share. */
   private async stopTheirShare(ws: WebSocket, a: Attachment): Promise<void> {
     const tutor = await this.tutor();
@@ -1461,6 +1554,7 @@ export class CallRoom extends DurableObject<Env> {
     await this.saveMaterialAnnots();
     await this.keepActivity(await this.activity());
     await this.saveGoals();
+    await this.saveLessonPlanNow();
     const callId = await this.ctx.storage.get<string>('callId');
     if (!callId) return;
     await this.load();

@@ -3,6 +3,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.calls
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallChime
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallTimer
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallGoals
+import dev.jeromeswannack.chineselearning.lab.core.calls.CallLessonPlan
 import dev.jeromeswannack.chineselearning.lab.core.calls.BoardItem
 import dev.jeromeswannack.chineselearning.lab.core.calls.BoardPages
 import dev.jeromeswannack.chineselearning.lab.core.calls.BoardPagesState
@@ -230,6 +231,10 @@ data class CallState(
     val goalsFlash: BoardNotice? = null,
     /** The student's listener: "connecting" | "listening" | "unavailable" | "idle". */
     val goalsListener: String = "idle",
+    /** 📋 This lesson's checklist (core CallLessonPlan; the room's — null = none / an older room). */
+    val lessonPlan: dev.jeromeswannack.chineselearning.lab.core.calls.CallLessonPlan.Plan? = null,
+    /** An item was just ticked: the chip flashes (a transient note; its id makes it flash again). */
+    val lessonPlanFlash: BoardNotice? = null,
 ) {
     /** I am the student whose speech ticks the structures. */
     val goalsMine: Boolean get() = goals?.studentId != null && goals.studentId == myUserId
@@ -883,6 +888,7 @@ class CallController(
                 presence(CallChime.Event.Welcome(msg.peers.map { CallChime.PeerRef(it.clientId, it.userId, it.name) }))
                 timerArrived(msg.timer)
                 goalsArrived(msg.goals, welcome = true)
+                lessonPlanArrived(msg.lessonPlan, null, welcome = true)
                 // "Same view": the room's view goes on my stage; a room without one gets mine.
                 val view = msg.view
                 if (view != null) sharedViewArrived(view)
@@ -970,6 +976,7 @@ class CallController(
             }
             is ServerMessage.Timer -> timerArrived(msg.timer)
             is ServerMessage.Goals -> goalsArrived(msg.goals)
+            is ServerMessage.LessonPlan -> lessonPlanArrived(msg.plan, msg.from)
             is ServerMessage.Ended -> finish(CallPhase.ENDED)
             ServerMessage.Replaced -> finish(CallPhase.ERROR, "You joined this call from another tab or device.")
             else -> Unit
@@ -1577,6 +1584,32 @@ class CallController(
             scope.launch { delay(5_000); dismissTimeUp() }
         }
         timerSawRunning = if (t.running && !CallTimer.timerDone(t, at)) true else if (!t.running) false else timerSawRunning
+    }
+
+    // ------------------------------------------------------------ 📋 this lesson (core CallLessonPlan)
+
+    /** The room's checklist changed: an item just ticked chimes (both phones, the 🎯 goal's ding) and flashes the chip. */
+    private fun lessonPlanArrived(plan: CallLessonPlan.Plan?, from: String?, welcome: Boolean = false) {
+        val before = _state.value.lessonPlan
+        if (plan != null && before != null && !welcome && plan.v < before.v) return
+        _state.update { it.copy(lessonPlan = plan) }
+        if (welcome) return
+        val fresh = CallLessonPlan.freshlyDone(before, plan)
+        if (fresh.isEmpty() || plan == null) return
+        if (_state.value.callSounds) deps.chime(CallChime.Kind.GOAL)
+        val flash = BoardNotice(now(), "📋")
+        _state.update { it.copy(lessonPlanFlash = flash) }
+        scope.launch { delay(3_000); _state.update { if (it.lessonPlanFlash == flash) it.copy(lessonPlanFlash = null) else it } }
+        // Counted once: by the phone whose action finished the activity (a hand tick is counted at the tap).
+        if (from != null && from == selfId) for (id in fresh) {
+            if (plan.items.firstOrNull { it.id == id }?.done?.how == "auto") dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.lesson_plan_item", mapOf("item" to id, "how" to "auto"))
+        }
+    }
+
+    /** Tick / untick by hand (either person); the room answers `lesson_plan` to both. */
+    fun lessonPlanAction(action: CallLessonPlan.Action): Boolean {
+        if (action is CallLessonPlan.Action.Tick) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.lesson_plan_item", mapOf("item" to action.id, "how" to "manual"))
+        return room?.send(CallProtocol.lessonPlan(action)) ?: false
     }
 
     // ------------------------------------------------------------ 🎯 structures to use (core CallGoals)

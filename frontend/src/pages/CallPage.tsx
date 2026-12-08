@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../contexts/AuthContext';
 import { getCall } from '../api/calls';
 import { track, trackError } from '../services/analytics';
-import { ACTIVITY_CATALOGUE, DIRECTIONS_ACTIVITY_PREFIX, NUMBERS_DEFAULT_LEVEL, REVIEW_ACTIVITY_ID } from '@shared/call-activities';
+import { ACTIVITY_CATALOGUE, DIRECTIONS_ACTIVITY_PREFIX, NUMBERS_DEFAULT_LEVEL, REVIEW_ACTIVITY_ID, findActivity, type PreparedActivity } from '@shared/call-activities';
 import { useCall, canShareScreen } from '../hooks/useCall';
 import { CallRecorder } from '../services/calls/recorder';
 import { Whiteboard } from '../components/calls/Whiteboard';
@@ -27,7 +27,8 @@ import { callPopupsLabel } from '@shared/conversation';
 import { CallTimerPill } from '../components/calls/CallTimerPill';
 import { CallGoalsChip, CallGoalsPanel } from '../components/calls/CallGoalsPanel';
 import { useCallGoals } from '../hooks/useCallGoals';
-import { GOALS_MENU_LABEL, mayActOnGoals } from '@shared/calls';
+import { GOALS_MENU_LABEL, LESSON_PLAN_MENU_LABEL, lessonPlanFreshlyDone, mayActOnGoals } from '@shared/calls';
+import { LessonPlanBoundary, LessonPlanChip, LessonPlanPanel } from '../components/calls/CallLessonPlan';
 import {
   arrangeTiles,
   boardButton,
@@ -187,6 +188,8 @@ export function CallPage() {
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [presentOpen, setPresentOpen] = useState(false);
   const [activitiesOpen, setActivitiesOpen] = useState(false);
+  /** The picker opened from 📋 This lesson's directions item: scrolled to the 🧭 cities. */
+  const [pickerFocus, setPickerFocus] = useState<'directions' | null>(null);
   // A device problem in the call is shown until dismissed (a new problem shows again).
   const [dismissedProblem, setDismissedProblem] = useState('');
   const [seenChat, setSeenChat] = useState(0);
@@ -410,6 +413,48 @@ export function CallPage() {
     const t = setTimeout(() => setGoalsFlashAt(0), 3000);
     return () => clearTimeout(t);
   }, [goalsFlashAt]);
+  // ---- 📋 this lesson (shared/calls/lessonPlan.ts): the checklist both see; the room ticks an item when its activity is finished.
+  const [planOpen, setPlanOpen] = useState(false);
+  const [planFlashAt, setPlanFlashAt] = useState(0);
+  const planRef = useRef<typeof call.lessonPlan>(null);
+  useEffect(() => {
+    const plan = call.lessonPlan;
+    const before = planRef.current;
+    planRef.current = plan;
+    const fresh = lessonPlanFreshlyDone(before, plan);
+    if (!fresh.length || !plan) return;
+    // The 🎯 goal's ding and flash, on both devices.
+    if (soundsRef.current) playChime('goal', call.devicePrefs.speakerId ?? null);
+    setPlanFlashAt(Date.now());
+    // Counted once: by the device whose action finished the activity (a hand tick is counted at the tap).
+    if (call.lessonPlanFrom && call.lessonPlanFrom === call.selfClientId()) {
+      for (const id of fresh) {
+        const it = plan.items.find((i) => i.id === id);
+        if (it?.done?.how === 'auto') track('call.lesson_plan_item', { item: id, how: 'auto' });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [call.lessonPlan]);
+  useEffect(() => {
+    if (!planFlashAt) return;
+    const t = setTimeout(() => setPlanFlashAt(0), 3000);
+    return () => clearTimeout(t);
+  }, [planFlashAt]);
+  /** Start an activity for both (the picker, 📋 This lesson). */
+  const startActivityById = (id: string, prepared?: PreparedActivity) => {
+    call.startActivity(id);
+    const picked = ACTIVITY_CATALOGUE.find((a) => a.id === id);
+    track('call.activity_start', {
+      activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : picked?.kind ?? null,
+      role: !call.remote ? 'solo' : call.tutorId === call.myUserId ? 'tutor' : 'student',
+      // Numbers: the level the game opens on (the level actually played is in call.numbers_round).
+      ...(picked?.kind === 'arrange' ? { scene: picked.scene } : picked?.kind === 'booking' ? { scene: picked.venue } : picked?.kind === 'numbers' ? { scene: NUMBERS_DEFAULT_LEVEL } : {}),
+    });
+    if (prepared) {
+      prep.markUsed(prepared.id);
+      track('call.prepared_activity_start', { activity_kind: prepared.spec.kind, position: prep.activities.indexOf(prepared) });
+    }
+  };
   // The board page I'm on (the text board's session changes it).
   const [boardPage, setBoardPage] = useState(call.textBoard.page);
   useEffect(() => call.textBoard.subscribe(() => setBoardPage(call.textBoard.page)), [call.textBoard]);
@@ -888,7 +933,10 @@ export function CallPage() {
           onFinished={onTimerFinished}
           openSignal={timerOpenSignal}
         />
-        <CallGoalsChip goals={call.goals} open={goalsOpen} onToggle={() => toggleGoals('chip')} flash={goalsFlashAt > 0} />
+        <CallGoalsChip goals={call.goals} open={goalsOpen} onToggle={() => { toggleGoals('chip'); setPlanOpen(false); }} flash={goalsFlashAt > 0} />
+        <LessonPlanBoundary>
+          <LessonPlanChip plan={call.lessonPlan} open={planOpen} onToggle={() => { setPlanOpen((o) => !o); setGoalsOpen(false); }} flash={planFlashAt > 0} />
+        </LessonPlanBoundary>
         <div className="call-view-wrap">
           {theyOwnView && <span className="call-view-note" data-testid="they-own-view">{theyLookAroundText(otherName)}</span>}
           <button
@@ -961,6 +1009,29 @@ export function CallPage() {
             }}
             onClose={() => setGoalsOpen(false)}
           />
+        )}
+        {planOpen && call.lessonPlan && (
+          <LessonPlanBoundary>
+            <LessonPlanPanel
+              plan={call.lessonPlan}
+              has={(id) => !!findActivity(id)}
+              runningActivity={call.activity && call.activity.phase !== 'done' ? call.activity.spec.id : null}
+              onStart={(_item, id) => {
+                startActivityById(id);
+                setPlanOpen(false); // the activity comes onto the stage: nothing covers it
+              }}
+              onDirections={() => {
+                setPlanOpen(false);
+                setPickerFocus('directions');
+                setActivitiesOpen(true);
+              }}
+              onAction={(a) => {
+                call.lessonPlanAction(a);
+                if (a.kind === 'tick') track('call.lesson_plan_item', { item: a.id, how: 'manual' });
+              }}
+              onClose={() => setPlanOpen(false)}
+            />
+          </LessonPlanBoundary>
         )}
         <CallTiles
           layout={layout}
@@ -1044,22 +1115,13 @@ export function CallPage() {
                 }
               : null
           }
+          focus={pickerFocus}
           onPick={(id, prepared) => {
-            call.startActivity(id);
-            const picked = ACTIVITY_CATALOGUE.find((a) => a.id === id);
-            track('call.activity_start', {
-              activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : picked?.kind ?? null,
-              role: !call.remote ? 'solo' : call.tutorId === call.myUserId ? 'tutor' : 'student',
-              // Numbers: the level the game opens on (the level actually played is in call.numbers_round).
-              ...(picked?.kind === 'arrange' ? { scene: picked.scene } : picked?.kind === 'booking' ? { scene: picked.venue } : picked?.kind === 'numbers' ? { scene: NUMBERS_DEFAULT_LEVEL } : {}),
-            });
-            if (prepared) {
-              prep.markUsed(prepared.id);
-              track('call.prepared_activity_start', { activity_kind: prepared.spec.kind, position: prep.activities.indexOf(prepared) });
-            }
+            startActivityById(id, prepared);
             setActivitiesOpen(false);
+            setPickerFocus(null);
           }}
-          onClose={() => setActivitiesOpen(false)}
+          onClose={() => { setActivitiesOpen(false); setPickerFocus(null); }}
         />
       )}
       {presentOpen && (
@@ -1140,6 +1202,7 @@ export function CallPage() {
               <button type="button" role="menuitem" onClick={() => setPresentOpen(true)} data-testid="menu-present-material">📑 Present material</button>
               <button type="button" role="menuitem" onClick={() => setActivitiesOpen(true)} data-testid="menu-activities">🎲 Activities</button>
               {call.goals && <button type="button" role="menuitem" onClick={() => { setGoalsOpen(false); toggleGoals('menu'); }} data-testid="menu-goals">{GOALS_MENU_LABEL}</button>}
+              {call.lessonPlan && <button type="button" role="menuitem" onClick={() => { setGoalsOpen(false); setPlanOpen(true); }} data-testid="menu-lesson-plan">{LESSON_PLAN_MENU_LABEL}</button>}
               {canControlTimer(call.myUserId, call.tutorId) && (
                 <button type="button" role="menuitem" onClick={() => setTimerOpenSignal((n) => n + 1)} data-testid="menu-timer">{TIMER_BUTTON_LABEL}</button>
               )}

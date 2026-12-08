@@ -185,6 +185,7 @@ object AnalyticsEvents {
         ev("call.goals_add", "calls", listOf("fixed")),
         ev("call.goals_edit", "calls", listOf("action")),
         ev("call.goals_listen", "calls", listOf("state", "reason")),
+        ev("call.lesson_plan_item", "calls", listOf("item", "how")),
         ev("call.goals_check", "calls", listOf("ok", "cached", "answered", "ms")),
         ev("call.annot_pip", "calls", emptyList()),
         ev("call.review_open", "calls", emptyList()),

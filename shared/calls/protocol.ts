@@ -17,6 +17,7 @@ import type { ShowView, ShownState } from './follow';
 import type { SharedView, StageView, ViewMode } from './view';
 import type { CallTimer, CallTimerAction } from './timer';
 import type { CallGoals, CallGoalsAction } from './goals';
+import type { LessonPlan, LessonPlanAction } from './lessonPlan';
 
 export interface CallPeer {
   client_id: string;
@@ -144,6 +145,8 @@ export type ClientMessage =
    * heard / checked (the student's own device, from his speech). The room answers `goals` to everyone.
    */
   | { type: 'goals'; action: CallGoalsAction }
+  /** 📋 This lesson (./lessonPlan.ts): tick / untick an item by hand (either person). The room answers `lesson_plan` to everyone. */
+  | { type: 'lesson_plan'; action: LessonPlanAction }
   | { type: 'state'; state: PeerMediaState }
   | { type: 'ping'; t: number }
   /** I'm leaving (the call goes on for the other person): I stop counting as present at once. */
@@ -193,6 +196,8 @@ export type ServerMessage =
       timer?: CallTimer | null;
       /** 🎯 Structures to use in this call (./goals.ts; absent from an older room, null = none could be made). */
       goals?: CallGoals | null;
+      /** 📋 This lesson's checklist (./lessonPlan.ts; absent from an older room, null = none). */
+      lesson_plan?: LessonPlan | null;
     }
   | { type: 'peer_joined'; peer: CallPeer }
   | { type: 'peer_left'; client_id: string }
@@ -239,6 +244,8 @@ export type ServerMessage =
   | { type: 'timer'; timer: CallTimer | null; server_time: number }
   /** The structures list after a change. `from` = the client whose message caused it. */
   | { type: 'goals'; goals: CallGoals; from?: string; name?: string }
+  /** 📋 This lesson's checklist after a change (an auto tick from an activity, a hand tick). `from` = the client whose message caused it. */
+  | { type: 'lesson_plan'; plan: LessonPlan; from?: string; name?: string }
   | { type: 'pong'; t: number; server_time: number }
   | { type: 'ended'; by: string }
   | { type: 'replaced' }

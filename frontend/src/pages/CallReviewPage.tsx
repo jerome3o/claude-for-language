@@ -23,7 +23,7 @@ import { BoardSnapshot } from '../components/calls/Whiteboard';
 import { CallHomeworkSection } from '../components/calls/CallHomeworkSection';
 import { getRelationship } from '../api/client';
 import { getMyRoleInRelationship } from '../types';
-import { formatOffset, goalsSummary, groupTurns, type TranscriptSegment } from '@shared/calls';
+import { formatOffset, goalsSummary, groupTurns, lessonPlanHeadline, type TranscriptSegment } from '@shared/calls';
 import type { CallDetail, CallProcessingStatus, CallReportWord } from '../types/calls';
 import { CallPopupWords } from '../components/conversation/CallPopupWords';
 import './CallPage.css';
@@ -358,6 +358,20 @@ export function CallReviewPage() {
               </section>
             )}
           </>
+        )}
+
+        {detail.lesson_plan && detail.lesson_plan.items.length > 0 && (
+          <section className="detail-section cr-section" data-testid="review-lesson-plan">
+            <h2>📋 {lessonPlanHeadline(detail.lesson_plan)}</h2>
+            <ul className="cr-goals">
+              {detail.lesson_plan.items.map((i) => (
+                <li key={i.id} className={i.done ? 'used' : 'untried'}>
+                  <span className="cr-goal-name">{i.done ? '✓' : '○'} {i.emoji} {i.title} <span lang="zh">{i.title_zh}</span></span>
+                  <span className="cr-muted">{i.done ? (i.done.how === 'manual' ? 'Ticked by hand' : 'Done in the call') : 'Not done this time'}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {(detail.goals ?? []).length > 0 && (() => {

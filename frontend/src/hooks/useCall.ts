@@ -45,7 +45,7 @@ import { AnnotationStore } from '../services/calls/annotations';
 import { track as trackUsage } from '../services/analytics';
 import { holdReloads } from '../utils/appUpdates';
 import { displayCaptureOptions, shareAudioOf, shareSurfaceOf, type ShareAudio, type ShareSurface } from '@shared/calls';
-import { sanitizeCallGoals, type CallGoals, type CallGoalsAction } from '@shared/calls';
+import { sanitizeCallGoals, sanitizeLessonPlan, type CallGoals, type CallGoalsAction, type LessonPlan, type LessonPlanAction } from '@shared/calls';
 import { chimeNeedsTick, chimeStep, EMPTY_CHIME_STATE, sanitizeTimer, type CallTimer, type CallTimerAction, type ChimeAlert, type ChimeEvent, type ChimeState } from '@shared/calls';
 import { DEFAULT_ANNOT_PERSIST, announceDevice, deviceOnWhenOpened, CAMERA_ON_AT_START, type AnnotStroke, type AnnotText, type SharedView, type StageView, type ViewMode } from '@shared/calls';
 import { materialTarget, type PresentedMaterial } from '@shared/materials';
@@ -138,6 +138,15 @@ export function useCall(callId: string, myUserId: string) {
     goalsRef.current = next;
     setGoalsState(next);
     if (next) setGoalsFrom({ from, v: next.v });
+  };
+  /** 📋 This lesson (shared/calls/lessonPlan.ts): the room's checklist (null = none / an older room); newest version wins. */
+  const [lessonPlan, setLessonPlanState] = useState<{ plan: LessonPlan; from: string | null } | null>(null);
+  const lessonPlanRef = useRef<LessonPlan | null>(null);
+  const takeLessonPlan = (next: LessonPlan | null, from: string | null = null, rejoin = false) => {
+    const cur = lessonPlanRef.current;
+    if (next && cur && !rejoin && next.v < cur.v) return;
+    lessonPlanRef.current = next;
+    setLessonPlanState(next ? { plan: next, from } : null);
   };
   /** The other person joined / left (shared/calls/chime.ts): toasts + chimes, newest last. */
   const [presenceAlerts, setPresenceAlerts] = useState<Array<ChimeAlert & { id: number }>>([]);
@@ -509,6 +518,7 @@ export function useCall(callId: string, myUserId: string) {
         setTimer(sanitizeTimer(msg.timer ?? null));
         goalsRef.current = null; // the room's word is final after a (re)join
         takeGoals(sanitizeCallGoals(msg.goals ?? null));
+        takeLessonPlan(sanitizeLessonPlan(msg.lesson_plan ?? null), null, true);
         presence({ type: 'welcome', peers: msg.peers });
         setSharedView(msg.view ?? null);
         setViewWelcome((n) => n + 1);
@@ -605,6 +615,9 @@ export function useCall(callId: string, myUserId: string) {
         return;
       case 'goals':
         takeGoals(sanitizeCallGoals(msg.goals), msg.from ?? null);
+        return;
+      case 'lesson_plan':
+        takeLessonPlan(sanitizeLessonPlan(msg.plan), msg.from ?? null);
         return;
       case 'share_stopped':
         // The tutor stopped my screen share: stop capturing, like my own Stop button.
@@ -984,6 +997,8 @@ export function useCall(callId: string, myUserId: string) {
   const timerAction = useCallback((action: CallTimerAction) => roomRef.current?.send({ type: 'timer', action }) ?? false, []);
   // ---- 🎯 structures to use (shared/calls/goals.ts): the room checks who may do what
   const goalsAction = useCallback((action: CallGoalsAction) => roomRef.current?.send({ type: 'goals', action }) ?? false, []);
+  // ---- 📋 this lesson (shared/calls/lessonPlan.ts): either person ticks / unticks
+  const lessonPlanAction = useCallback((action: LessonPlanAction) => roomRef.current?.send({ type: 'lesson_plan', action }) ?? false, []);
   /** This page's client id in the room (my own changes come back with it as `from`). */
   const selfClientId = useCallback(() => selfIdRef.current, []);
   /** The room's clock on this device (the timer is kept in room time). */
@@ -1087,7 +1102,7 @@ export function useCall(callId: string, myUserId: string) {
     presenting, presentMaterial, turnMaterialPage, stopPresenting, materialAnnotations: materialAnnotRef.current, materialAnnot,
     activity, startActivity, actInActivity, closeActivity, sendPose, poseBus: poseBusRef.current,
     tutorId, sharedView, viewWelcome, sendView, reserveViewCid, lastViewCid, announceViewMode, stopTheirShare, shareStoppedBy, dismissShareStopped,
-    screenSurface, timer, timerAction, roomNow, goals, goalsFrom, goalsAction, selfClientId, presenceAlerts, dismissPresenceAlert,
+    screenSurface, timer, timerAction, roomNow, goals, goalsFrom, goalsAction, lessonPlan: lessonPlan?.plan ?? null, lessonPlanFrom: lessonPlan?.from ?? null, lessonPlanAction, selfClientId, presenceAlerts, dismissPresenceAlert,
     hasCamera: !!localStream?.getVideoTracks().length,
     hasMic: !!localStream?.getAudioTracks().length,
     myUserId,

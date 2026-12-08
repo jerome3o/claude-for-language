@@ -44,6 +44,7 @@ import { closePiece, forceClosePieces, listPieces, registerPiece, storeChunk } f
 import { advanceCallProcessing, reprocessCall } from '../services/calls/processing';
 import { listCallActivities } from '../services/calls/activities';
 import { checkStructureUse, lessonGoals } from '../services/calls/goals';
+import { lessonPlanOf } from '../services/calls/lesson-plan';
 import { matchStructure } from '@shared/calls';
 import { lessonRecapMaterial } from '../services/calls/recap';
 import { advanceLessonProcessing, afterCallDeleted, lessonMaterial, lessonProcessingStatus, reportIsCurrent } from '../services/calls/lessons';
@@ -136,7 +137,7 @@ calls.get('/calls/:id', async (c) => {
     // other, shared/calls/lessons.ts): transcript, recordings, board, chat and the one report.
     const material = call.lesson_id ? await lessonMaterial(c.env.DB, call.lesson_id) : null;
     const lessonCallIds = material ? material.calls.map((x) => x.id) : [call.id];
-    const [participants, pieces, segments, activities, goals] = await Promise.all([
+    const [participants, pieces, segments, activities, goals, lessonPlan] = await Promise.all([
       getParticipants(c.env.DB, call),
       listPieces(c.env.DB, ...lessonCallIds),
       material
@@ -147,8 +148,9 @@ calls.get('/calls/:id', async (c) => {
             .all(),
       listCallActivities(c.env.DB, lessonCallIds).catch(() => []),
       lessonGoals(c.env.DB, lessonCallIds).catch(() => []),
+      lessonPlanOf(c.env.DB, lessonCallIds).catch(() => null),
     ]);
-    const { board_json, chat_json, summary_json, board_text, diagnostics_json, ...rest } = call;
+    const { board_json, chat_json, summary_json, board_text, diagnostics_json, lesson_plan_json: _plan, ...rest } = call;
     const lessonReport = material?.lesson.summary_json ?? null;
     let processing = call.processing_status;
     if (material) {
@@ -185,6 +187,8 @@ calls.get('/calls/:id', async (c) => {
       activities,
       /** 🎯 Structures the student aimed to use in the lesson (shared/calls/goals.ts), with what he said. */
       goals,
+      /** 📋 This lesson's checklist (shared/calls/lessonPlan.ts; null = none): done in any call of the lesson = done. */
+      lesson_plan: lessonPlan,
       pieces: await Promise.all(pieces.map(async (p) => ({
         id: p.id,
         call_id: p.call_id,
