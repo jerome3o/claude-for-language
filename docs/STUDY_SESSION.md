@@ -3704,7 +3704,10 @@ the device, "Earlier about 银行"), `shared/study/askClaude.ts` + `askClaudeMen
 ## Character sheet
 
 Tapping a character of the hanzi on the card back (or of the answer diff on a typing card)
-opens the **character sheet**: dictionary data about that character that is the SAME on every
+opens the language explorer (docs/LANGUAGE_EXPLORER.md "The card's own hanzi"): on a ONE-word card
+(极端, 洗手间) the tapped character's **character sheet**, with "Open 极端 — the card's word ›" back to the
+word; on a sentence / multi-word phrase card the word the character sits in. The character sheet is
+dictionary data about that character that is the SAME on every
 card — it never looks at the card on screen and needs no AI call. It replaced the old popup
 that asked Claude to define the character in the context of the current card
 (`WordDefinitionPopup` → `POST /api/vocabulary/define`; the popup and the endpoint were retired in

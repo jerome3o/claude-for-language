@@ -1993,11 +1993,12 @@ export function StudyCard({
     setWritingText(ch);
     setShowWriting(true);
   };
-  // A tap on a character of an answer row opens the WORD it belongs to (the card's own word when the
-  // row is its one-word hanzi; else the device's words over the row) — docs/LANGUAGE_EXPLORER.md.
+  // A tap on a character of an answer row opens the WORD it belongs to (the device's words over the row) —
+  // except on the card's own hanzi when the card is ONE word (极端): then the tapped character, and its
+  // Character view offers "Open 极端" back (`cardHanziItemAt` / `cardWordBack`, docs/LANGUAGE_EXPLORER.md).
   const handleCharacterClick = (text: string, index: number) => {
     const open = () => {
-      const item = tapItemAt(text, index, { cardHanzi: card.note.hanzi, cardPinyin: card.note.pinyin });
+      const item = tapItemAt(text, index, { cardHanzi: card.note.hanzi });
       if (item && (item.kind === 'word' || isLookupChar(item.char))) {
         explorer.open(item, { source: 'study', cardHanzi: card.note.hanzi, onWrite: writeChar });
       }
@@ -2276,7 +2277,6 @@ export function StudyCard({
               source="study"
               tapClassName="hanzi-char-clickable"
               cardHanzi={card.note.hanzi}
-              cardPinyin={card.note.pinyin}
               onWrite={writeChar}
               newChars={newChars}
             />

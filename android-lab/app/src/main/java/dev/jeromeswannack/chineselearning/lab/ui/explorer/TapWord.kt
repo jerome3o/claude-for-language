@@ -15,17 +15,20 @@ typealias CharTap = (text: String, index: Int) -> Unit
 
 /**
  * What such a tap opens (web components/explorer/tapItem.ts; docs/LANGUAGE_EXPLORER.md "Explorable
- * text"): the WORD the character belongs to in the whole row — the card's own word when the row IS
- * the card's one-word hanzi, else the device segmenter's words ([DeviceWords]; by character while its
- * lists load). Core `tapSegments` + `itemAt`, parity-tested.
+ * text"): the WORD the character belongs to in the whole row — the device segmenter's words
+ * ([DeviceWords]; by character while its lists load). The card's own hanzi (the row IS [cardHanzi])
+ * follows core `cardHanziItemAt`: a ONE-word card opens the tapped character (极端: 极), a sentence /
+ * phrase card the word it sits in. Core `tapSegments` + `itemAt`, parity-tested.
  */
 object TapWord {
-    fun itemAt(text: String, index: Int, cardHanzi: String? = null, cardPinyin: String? = null): ExplorerItem? {
-        val words = ExplorableSegments.tapSegments(text, cardHanzi = cardHanzi, cardPinyin = cardPinyin)
-            ?: ExplorableSegments.tapSegments(text, device = DeviceWords.of(text)?.map { WordSegmentInput(it.text, it.pinyin, it.gloss) })
-        return ExplorableSegments.itemAt(text, ExplorableSegments.codePointOffset(text, index), words) { s, e ->
-            if (text.trim() == text.substring(s, e)) "" else text
-        }
+    /** The device segmenter's words of [text] (null while its lists load). */
+    fun deviceWords(text: String): List<WordSegmentInput>? = DeviceWords.of(text)?.map { WordSegmentInput(it.text, it.pinyin, it.gloss) }
+
+    fun itemAt(text: String, index: Int, cardHanzi: String? = null): ExplorerItem? {
+        val sentenceOf: (Int, Int) -> String = { s, e -> if (text.trim() == text.substring(s, e)) "" else text }
+        val device = deviceWords(text)
+        if (!cardHanzi.isNullOrEmpty() && text == cardHanzi) return ExplorableSegments.cardHanziItemAt(text, index, device, sentenceOf)
+        return ExplorableSegments.itemAt(text, ExplorableSegments.codePointOffset(text, index), ExplorableSegments.tapSegments(text, device = device), sentenceOf)
     }
 }
 

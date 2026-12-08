@@ -2,13 +2,14 @@
  * <ExplorableText> (docs/LANGUAGE_EXPLORER.md): which parts of a text are tappable and what
  * each opens. By WORD when the place has word segments that line up with the text (reader
  * words, chat words, a breakdown), by CHARACTER otherwise. A tap on a character opens the WORD
- * that contains it in its context (`tapSegments`: the place's words, the card's own word, else
- * the device segmenter over the WHOLE text); a coloured span of a sentence is cut at the whole
- * sentence's word boundaries (`explorableSlice`). Pure; ported to the Lab app
+ * that contains it in its context (`tapSegments`: the place's words, else the device segmenter
+ * over the WHOLE text — but a ONE-word card's own hanzi goes by character, `cardIsOneWord`); a
+ * coloured span of a sentence is cut at the whole sentence's word boundaries (`explorableSlice`).
+ * Pure; ported to the Lab app
  * (core/…/explorer/ExplorableSegments.kt, parity-tested).
  */
-import { isHanCodePoint, noteKind } from '../progress/known';
-import { itemForText, type ExplorerItem } from './stack';
+import { isHanCodePoint } from '../progress/known';
+import { hanOnly, itemForText, type ExplorerItem } from './stack';
 
 export interface WordSegmentInput {
   text: string;
@@ -153,11 +154,33 @@ export function explorableSlice(
 }
 
 /**
+ * Is the card's hanzi ONE word? (Jerome, Dec 2026: "When a card is just one word and I click on the
+ * characters, I think it should open that character instead of the word. But if it's a sentence and I
+ * click a character, it should open the word containing that character.") One Han character, or the
+ * device segmenter keeps all its Han characters in ONE word (极端, 洗手间, 画蛇添足). false for a
+ * sentence or a multi-word phrase (很好 → 很 | 好), and for text without Han characters. null = can't
+ * tell yet: several characters and the segmenter's lists aren't loaded (`device` doesn't line up).
+ */
+export function cardIsOneWord(hanzi: string, device?: readonly WordSegmentInput[] | null): boolean | null {
+  const n = [...hanOnly(hanzi)].length;
+  if (n === 0) return false;
+  if (n === 1) return true;
+  if (!segmentsMatch(hanzi, device)) return null;
+  return device!.filter((s) => hasHan(s.text)).length === 1;
+}
+
+/** One segment per Han character, the other runs kept whole: a one-word card's hanzi, tapped by character. */
+function charWords(text: string): WordSegmentInput[] {
+  return charSegments(text).map((s) => ({ text: s.text }));
+}
+
+/**
  * Which word segments a tap in `text` goes by (docs/LANGUAGE_EXPLORER.md "Explorable text"):
  *  1. the place's own words (`words`: Claude's reader / chat words, a breakdown) when they line
  *     up with the text exactly;
- *  2. the card's own hanzi when `text` IS it and it is one word (`noteKind` 'word': ≤ 4 Han
- *     characters, no sentence punctuation) — the whole card word, with the card's pinyin;
+ *  2. the card's own hanzi (`text` IS `cardHanzi`): a ONE-word card (`cardIsOneWord`: 极端) goes by
+ *     CHARACTER — a tap opens 极, not the word the card already is; a sentence / multi-word phrase
+ *     goes by the device's words (3.); by character while the lists load;
  *  3. the device segmenter's words over the whole text (`device`, shared/chinese/segment.ts);
  *  4. null — by character (the segmenter's word lists aren't loaded yet).
  */
@@ -166,14 +189,46 @@ export function tapSegments(
   options: {
     words?: readonly WordSegmentInput[] | null;
     cardHanzi?: string | null;
-    cardPinyin?: string | null;
     device?: readonly WordSegmentInput[] | null;
   } = {},
 ): readonly WordSegmentInput[] | null {
   if (segmentsMatch(text, options.words)) return options.words!;
-  if (options.cardHanzi && text === options.cardHanzi && noteKind(text) === 'word') {
-    return [{ text, pinyin: options.cardPinyin || null }];
+  if (options.cardHanzi && text === options.cardHanzi) {
+    const one = cardIsOneWord(text, options.device);
+    if (one === true) return charWords(text);
+    if (one === null) return null;
   }
   if (segmentsMatch(text, options.device)) return options.device!;
   return null;
+}
+
+/**
+ * What a tap on the `index`-th character (code points) of the card's OWN hanzi opens: on a one-word
+ * card that character (极端: 极 → 极); on a sentence / multi-word phrase the word containing it (他的签证快
+ * 到期了。: 签 → 签证), a one-character word that character (的 → 的); punctuation nothing. By character
+ * while the segmenter's lists load (`device` null). Web `tapItemAt`, Lab `TapWord.itemAt`.
+ */
+export function cardHanziItemAt(
+  hanzi: string,
+  index: number,
+  device?: readonly WordSegmentInput[] | null,
+  sentenceOf?: (start: number, end: number) => string,
+): ExplorerItem | null {
+  return itemAt(hanzi, codePointOffset(hanzi, index), tapSegments(hanzi, { cardHanzi: hanzi, device }), sentenceOf);
+}
+
+/**
+ * The word a Character view offers to go back to when it was opened from a one-word card ("Open 极端"):
+ * the card's word when `cardHanzi` is ONE word (`cardIsOneWord`) of two or more characters and holds
+ * `char`; else null (a one-character card, a sentence card, a character from elsewhere, lists loading).
+ */
+export function cardWordBack(cardHanzi: string | null | undefined, char: string, device?: readonly WordSegmentInput[] | null): string | null {
+  if (!cardHanzi || cardIsOneWord(cardHanzi, device) !== true) return null;
+  const word = hanOnly(cardHanzi);
+  return [...word].length > 1 && [...word].includes(char) ? word : null;
+}
+
+/** The Character view's link back to the card's word (`cardWordBack`). */
+export function cardWordLink(word: string): string {
+  return `Open ${word} — the card's word`;
 }
