@@ -73,6 +73,25 @@ import {
   phoneWords,
   timeWords,
   weekdayOf,
+  NUMBERS_LEVELS,
+  NUMBERS_SPEC,
+  dateReading,
+  groupThousands,
+  numberReading,
+  numbersCheck,
+  numbersClock,
+  numbersItem,
+  numbersItemAt,
+  numbersKey,
+  numbersNorm,
+  numbersSecondsLeft,
+  numbersSummary,
+  numbersTally,
+  numbersTrim,
+  phoneReading,
+  priceReading,
+  timeReading,
+  yearReading,
   type BookingSpec,
   type ArrangeSpec,
   type ActivitySession,
@@ -106,7 +125,8 @@ const USERS = [T, S, X];
 const ACTION_TYPES = [
   'next', 'skip', 'reset_round', 'swap_roles', 'restart', 'finish', 'pick', 'ask', 'play_audio', 'reveal', 'mark',
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
-  'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set', 'bogus',
+  'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set',
+  'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -257,6 +277,16 @@ function actionPool(s: ActivitySession): Raw[] {
       }
       break;
     }
+    case 'numbers': {
+      const seq = s.data.seq ?? 0;
+      const it = numbersItemAt(s, seq);
+      out.push({ type: 'numbers_level', level: pick(NUMBERS_LEVELS) }, { type: 'numbers_level', level: 'nope' }, { type: 'numbers_level' });
+      out.push({ type: 'numbers_go' }, { type: 'numbers_go', seconds: pick([60, 2, 5, 600, 601, 7.5]) }, { type: 'numbers_go', seconds: 'x' });
+      out.push({ type: 'numbers_answer', value: it.answer }, { type: 'numbers_answer', value: ` ${it.shown} ` }, { type: 'numbers_answer', value: it.answer });
+      out.push({ type: 'numbers_answer', value: pick(['0', '12', '', '   ', '1'.repeat(25), '１２３', '¥3.5', '12/8', 'abc']) }, { type: 'numbers_answer', value: 5 });
+      out.push({ type: 'numbers_skip' }, { type: 'numbers_end' }, { type: 'numbers_end' });
+      break;
+    }
     case 'dictation': {
       const item = spec.items[s.round];
       out.push({ type: 'ask' }, { type: 'ask' }, { type: 'play_audio' }, { type: 'submit' });
@@ -345,6 +375,26 @@ function happy(s: ActivitySession): [string, Raw][] {
       steps.push([B, { type: 'reveal' }], [B, { type: 'booking_set', field: 'day', value: '1' }], [H, { type: 'next' }]);
       break;
     }
+    case 'numbers': {
+      // Pick a level, start, one right (as shown), one wrong then skipped, the reader tries to type (refused),
+      // one right, one wrong left on screen; time up (the runner moves the clock past the end); Play again.
+      if (s.phase === 'reveal') {
+        steps.push([pick([A, B]), { type: 'next' }]);
+        break;
+      }
+      if (s.phase === 'play') {
+        steps.push([A, { type: 'numbers_answer', value: numbersItemAt(s, s.data.seq ?? 0).answer }], [A, { type: 'numbers_end' }]);
+        break;
+      }
+      const level = NUMBERS_LEVELS[s.round % NUMBERS_LEVELS.length];
+      const key = numbersKey(s);
+      const at = (i: number) => numbersItem(level, key, i);
+      steps.push([B, { type: 'numbers_level', level }], [A, { type: 'numbers_go', seconds: 60 }]);
+      steps.push([A, { type: 'numbers_answer', value: at(0).shown }], [A, { type: 'numbers_answer', value: 'x1' }], [B, { type: 'numbers_skip' }]);
+      steps.push([B, { type: 'numbers_answer', value: at(2).answer }], [A, { type: 'numbers_answer', value: at(2).answer }], [A, { type: 'numbers_answer', value: '0' }]);
+      steps.push([A, { type: 'numbers_end' }], [B, { type: 'numbers_end' }]);
+      break;
+    }
     case 'dictation':
       steps.push([A, { type: 'ask' }], [A, { type: 'play_audio' }], [B, { type: 'draft', text: spec.items[s.round].hanzi.slice(0, 1) }],
         [B, { type: 'draft', text: s.round % 2 === 0 ? spec.items[s.round].hanzi : '错字' }], [B, { type: 'submit' }], [B, { type: 'draft', text: 'late' }], [A, { type: 'reveal' }]);
@@ -379,6 +429,8 @@ function snapshot(s: ActivitySession | null) {
     turn_roles: turnRoles(s),
     words_round: wordsYouNeeded(s, s.round),
     words_all: wordsYouNeeded(s),
+    numbers_item: s.spec.kind === 'numbers' && s.phase !== 'done' ? numbersItemAt(s, s.data.seq ?? 0) : null,
+    numbers_left: s.spec.kind === 'numbers' ? numbersSecondsLeft(s, s.updated_at + 30_000) : null,
   };
 }
 
@@ -398,6 +450,8 @@ for (const spec of ACTIVITY_CATALOGUE) {
       };
       const act = (actor: string, action: Raw) => {
         clock += 700;
+        // Numbers: time runs out — the happy path always, a random walk now and then (else it's refused early).
+        if (spec.kind === 'numbers' && (action as { type?: string }).type === 'numbers_end' && (mode === 'happy' || r() < 0.3)) clock += 61_000;
         const next = reduceActivity(s, action as never, actor, clock);
         steps.push({ actor, action, now: clock, session: next, view: snapshot(next) });
         if (next) s = next;
@@ -709,6 +763,36 @@ const bookingTallies = [
   [{ round: 0, correct: false, items_right: 3, items_total: 4, detail: ['日期 ✓ 周六 1/2', '人数 ✗ booked 3 — asked 4', ' ✗ odd'] }, { round: 1, correct: false, items_right: 1, detail: ['人数 ✗ again', '电话 ✗ not filled in — asked 138'] }, { round: 2, correct: true, items_total: 2 }],
 ];
 
+// ---- 🔢 numbers
+const numbersInts = [0, 1, 2, 3, 9, 10, 11, 12, 15, 19, 20, 21, 22, 30, 99, 100, 101, 102, 105, 110, 111, 115, 119, 120, 200, 202, 210, 220, 222, 250, 300, 999,
+  1000, 1001, 1002, 1010, 1011, 1020, 1100, 1110, 1200, 2000, 2002, 2005, 2020, 2200, 2222, 3580, 3508, 9999, 10000, 10001, 10002, 10010, 10100, 10200,
+  11000, 12000, 20000, 20002, 22000, 22222, 100000, 100001, 100500, 101000, 110000, 120000, 200000, 220000, 1000000, 1010000, 2000000, 2020202,
+  10000000, 12345678, 20000000, 20000002, 99999999, 100000000, -3, 2.5];
+const numbersReadings = {
+  ints: numbersInts.map((n) => ({ n, out: numberReading(n) })),
+  prices: [0, 1, 2, 5, 10, 12, 15, 20, 22, 25, 100, 105, 120, 385, 1000, 1050, 2000, 2205, 9999].map((j) => ({ j, out: priceReading(j) })),
+  phones: ['13805712946', '11111111111', '1', '1234', ''].map((d) => ({ d, out: phoneReading(d) })),
+  years: [1949, 2000, 2010, 2026, 1999].map((y) => ({ y, out: yearReading(y) })),
+  dates: [[1, 1], [2, 2], [10, 10], [11, 11], [12, 8], [12, 31], [6, 21]].map(([m, d]) => ({ m, d, out: dateReading(m, d) })),
+  times: [[1, 0], [2, 0], [2, 30], [9, 5], [10, 10], [11, 45], [12, 1], [12, 59], [7, 15]].map(([h, m]) => ({ h, m, out: timeReading(h, m) })),
+  groups: [0, 5, 999, 1000, 3580, 20000000, 12345678].map((n) => ({ n, out: groupThousands(n) })),
+  clocks: [0, 5, 59, 60, 61, 120, 600, -3].map((v) => ({ v, out: numbersClock(v) })),
+};
+const numbersDeals = NUMBERS_LEVELS.flatMap((level) => ['sess-a:0:0:numbers', 'sess-b:3:17:numbers', 'x'].map((key) => ({ level, key, items: Array.from({ length: 60 }, (_, i) => numbersItem(level, key, i)) })));
+const typedSamples = ['3580', '3,580', ' 3 580 ', '３５８０', '03580', '3，580', '3508', '', ' ', '0', '00', '38.5', '38.50', '¥38.5', '￥38.5', '38.5元', '38．5', '.5', '0.5', '385',
+  '38.05', '38.555', '¥', '105.00', '138 0571 2946', '138-0571-2946', '13805712946', '12/8', '12 8', '12-08', '12月8号', '128', '1208', '1/28', '8:05', '8:5', '805', '0805',
+  '８：０５', '2026年', '2026', '2062', 'abc', '😀1', '\u3000１\u3000', '1\t2'];
+const numbersChecks = [
+  { kind: 'int', answer: '3580' }, { kind: 'int', answer: '0' }, { kind: 'price', answer: '38.5' }, { kind: 'price', answer: '105' }, { kind: 'price', answer: '0.5' },
+  { kind: 'phone', answer: '13805712946' }, { kind: 'date', answer: '12/8' }, { kind: 'date', answer: '1/28' }, { kind: 'time', answer: '8:05' }, { kind: 'year', answer: '2026' },
+].map((item) => ({ item, out: typedSamples.map((t) => numbersCheck(item as never, t)) }));
+const numbersNorms = typedSamples.map((t) => ({ t, norm: numbersNorm(t), trim: numbersTrim(t) }));
+const numbersTallies = [
+  [], [{ round: 0, correct: null, skipped: true, detail: ['x ✗'] }],
+  [{ round: 0, correct: null, answer: 'wan', items_right: 3, items_total: 5, detail: ['1 一 ✓', '2 二 — typed 3 ✗', '3 三 — skipped ✗'] }, { round: 1, correct: null, answer: 'bogus', items_right: 1, detail: ['4 四 ✓'] }, { round: 2, correct: null, answer: 'wan', items_total: 2 }],
+  [{ round: 0, correct: null, answer: 'phone', items_right: 0, items_total: 30, detail: Array.from({ length: 30 }, (_, i) => `${i} — skipped ✗`) }],
+].map((results) => ({ results, tally: numbersTally(results as never), summary: numbersSummary(results as never) }));
+
 const tallies = [
   [], [{ round: 0, correct: null, skipped: true }], [{ round: 0, correct: true, items_right: 3, items_total: 3 }, { round: 1, correct: false, items_right: 2 }, { round: 2, correct: false, items_total: 5 }],
 ];
@@ -735,6 +819,13 @@ writeFileSync(
     booking_values: bookingValues,
     booking_odd: bookingOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
     booking_playable: { spec: bookingPlayable, problems: validateActivitySpec(bookingPlayable), deals: Array.from({ length: 30 }, (_, i) => bookingDeal(bookingPlayable, `p${i}`, 0, i)) },
+    numbers_spec: NUMBERS_SPEC,
+    numbers_readings: numbersReadings,
+    numbers_deals: numbersDeals,
+    numbers_checks: numbersChecks,
+    numbers_typed: typedSamples,
+    numbers_norms: numbersNorms,
+    numbers_tallies: numbersTallies,
     booking_tallies: bookingTallies.map((results) => ({ results, tally: bookingTally(results as never), summary: bookingSummary({ spec: resto, results: results as never }) })),
     problems: ACTIVITY_CATALOGUE.map((s) => ({ id: s.id, problems: validateActivitySpec(s), total: totalRounds(s), blanks_a: s.kind === 'info_gap' ? blanksFor(s, 'a') : null, blanks_b: s.kind === 'info_gap' ? blanksFor(s, 'b') : null })),
     cell_keys: [[0, 0], [3, 1], [12, 7]].map(([a, b]) => ({ row: a, col: b, key: cellKey(a, b) })),

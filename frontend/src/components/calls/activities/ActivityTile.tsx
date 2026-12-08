@@ -14,6 +14,7 @@ import {
   activitySummary,
   arrangeTally,
   bookingTally,
+  numbersTally,
   reduceActivity,
   roleBadge,
   rolesOf,
@@ -43,6 +44,8 @@ export interface ActivityTileProps {
   poses?: PoseBus;
   sendPose?: (p: DirectionsPose) => void;
   active?: boolean;
+  /** The room's clock on this device (timed games: 🔢 Numbers). */
+  now?: () => number;
 }
 
 /** The text the asker's "play" plays for this round (quiz audio / the dictation word). */
@@ -52,7 +55,7 @@ export function audioFor(s: ActivitySession): string | null {
   return null;
 }
 
-export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true }: ActivityTileProps) {
+export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now }: ActivityTileProps) {
   const speak = useLessonSpeak();
   const mine = rolesOf(session, myUserId);
   const solo = mine.length === 2;
@@ -108,7 +111,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   const total = totalRounds(session.spec);
   const score = scoreOf(session);
   // Arrange the room / Book by phone score things / details, not rounds.
-  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : null;
+  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : session.spec.kind === 'numbers' ? numbersTally(session.results) : null;
   const host = session.host === myUserId;
   const controls: [string, ActivityAction, string][] = [
     ['Skip this round', { type: 'skip' }, 'activity-skip'],
@@ -126,7 +129,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
           {session.spec.title}
           {session.spec.title_zh && <span className="act-title-zh">{session.spec.title_zh}</span>}
         </span>
-        {session.phase !== 'done' && total > 1 && session.spec.kind !== 'review' && <span className="act-progress" data-testid="activity-progress">{session.round + 1} / {total}</span>}
+        {session.phase !== 'done' && total > 1 && session.spec.kind !== 'review' && session.spec.kind !== 'numbers' && <span className="act-progress" data-testid="activity-progress">{session.round + 1} / {total}</span>}
         {tally
           ? tally.total > 0 && <span className="act-score" data-testid="activity-score">✓ {tally.right}/{tally.total}</span>
           : score.scored > 0 && <span className="act-score" data-testid="activity-score">✓ {score.correct}/{score.scored}</span>}
@@ -172,7 +175,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
         {session.phase === 'done' ? (
           <ActivityDone session={session} canRestart={can({ type: 'restart' })} act={act} close={close} />
         ) : (
-          <ActivityBody session={session} me={myUserId} role={role} host={host} act={act} can={can} speak={speak} />
+          <ActivityBody session={session} me={myUserId} role={role} host={host} act={act} can={can} speak={speak} now={now} />
         )}
       </div>
       )}
@@ -188,10 +191,11 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   directions: { a: '🚶', b: '🗺' },
   arrange: { a: '🧺', b: '🗣' },
   booking: { a: '📞', b: '🗂' },
+  numbers: { a: '⌨️', b: '🗣' },
 };
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking']);
+const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers']);
 
 function ActivityDone({ session, canRestart, act, close }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void }) {
   const sum = activitySummary(session);
@@ -202,6 +206,8 @@ function ActivityDone({ session, canRestart, act, close }: { session: ActivitySe
         <div className="act-done-score" data-testid="activity-done-score">{sum.arrange.items_right} / {sum.arrange.items_total} things in the right place</div>
       ) : sum.booking ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.booking.fields_right} / {sum.booking.fields_total} details booked right</div>
+      ) : sum.numbers ? (
+        <div className="act-done-score" data-testid="activity-done-score">{sum.numbers.right} / {sum.numbers.tried} numbers right</div>
       ) : sum.scored > 0 ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.correct} / {sum.scored} right</div>
       ) : (
