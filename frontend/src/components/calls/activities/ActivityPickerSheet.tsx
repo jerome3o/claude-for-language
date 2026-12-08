@@ -6,7 +6,7 @@
  * for both people.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ACTIVITY_CATALOGUE,
   ACTIVITY_KIND_INFO,
@@ -87,7 +87,10 @@ export function ActivityPickerSheet({
   onPick,
   onClose,
   prepared,
+  focus = null,
 }: {
+  /** Opened from 📋 This lesson's directions item: scroll to the 🧭 cities. */
+  focus?: 'directions' | null;
   running: string | null;
   onPick: (id: string, prepared?: PreparedActivity) => void;
   onClose: () => void;
@@ -96,6 +99,10 @@ export function ActivityPickerSheet({
   const ready = prepared?.activities.filter((a) => a.status === 'ready') ?? [];
   const used = prepared?.activities.filter((a) => a.status === 'used') ?? [];
   const from = ready[0]?.source_label ?? used[0]?.source_label ?? null;
+  const directionsRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (focus === 'directions') directionsRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [focus]);
   return (
     <div className="call-sheet-backdrop" onClick={onClose}>
       <div className="call-sheet act-sheet" role="dialog" aria-label="Activities" onClick={(e) => e.stopPropagation()} data-testid="activity-picker">
@@ -142,7 +149,7 @@ export function ActivityPickerSheet({
               </span>
             </button>
           </section>
-          <section className="act-sheet-group" data-testid="activity-picker-directions">
+          <section className="act-sheet-group" data-testid="activity-picker-directions" ref={directionsRef}>
             <h3><span aria-hidden="true">{ACTIVITY_KIND_INFO.directions.icon}</span> {ACTIVITY_KIND_INFO.directions.name} <span className="act-sheet-blurb">{ACTIVITY_KIND_INFO.directions.blurb}</span></h3>
             <p className="act-sheet-note-small">The walker needs a computer (mouse + keyboard); the map works anywhere. Start easy.</p>
             {DIRECTIONS_GAMES.map((g) => (

@@ -61,6 +61,8 @@ object CallProtocol {
             timer = CallTimer.parse(o["timer"]),
             // 🎯 Structures to use (core CallGoals; absent / null = none).
             goals = CallGoals.parse(o["goals"]),
+            // 📋 This lesson (core CallLessonPlan; absent / null = none).
+            lessonPlan = CallLessonPlan.parse(o["lesson_plan"]),
         )
         "text" -> o.str("from")?.let { from -> ServerMessage.Text(from, (o["ops"] as? JsonArray)?.mapNotNull { CallTextDoc.sanitizeOp(it) }.orEmpty(), o.str("page")) }
         "text_cursor" -> parseCursor(o)?.let { ServerMessage.TextCursorMsg(it, o.str("page")) }
@@ -111,6 +113,8 @@ object CallProtocol {
         }
         // 🎯 The structures list after a change (core CallGoals); [from] = the client whose message caused it.
         "goals" -> CallGoals.parse(o["goals"])?.let { ServerMessage.Goals(it, o.str("from")) }
+        // 📋 This lesson's checklist after a change (core CallLessonPlan); [from] = the client whose message caused it.
+        "lesson_plan" -> CallLessonPlan.parse(o["plan"])?.let { ServerMessage.LessonPlan(it, o.str("from")) }
         else -> null
     } }
 
@@ -210,6 +214,9 @@ object CallProtocol {
 
     /** 🎯 Structures to use: add / remove / move (anyone), tick / untick (the tutor), heard / checked (the student's own device). */
     fun goals(action: CallGoals.Action): String = CallGoals.actionMessage(action)
+
+    /** 📋 This lesson: tick / untick an item by hand (either person). */
+    fun lessonPlan(action: CallLessonPlan.Action): String = CallLessonPlan.actionMessage(action)
     fun leave(): String = buildJsonObject { put("type", "leave") }.toString()
 
     private fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -274,6 +281,8 @@ sealed interface ServerMessage {
         val timer: CallTimer.Timer? = null,
         /** 🎯 Structures to use in this call (core CallGoals; null = none / an older room). */
         val goals: CallGoals.Goals? = null,
+        /** 📋 This lesson's checklist (core CallLessonPlan; null = none / an older room). */
+        val lessonPlan: CallLessonPlan.Plan? = null,
     ) : ServerMessage
     /** [page] = the board page the ops belong to (null from an older room). */
     data class Text(val from: String, val ops: List<TextOp>, val page: String? = null) : ServerMessage
@@ -322,4 +331,6 @@ sealed interface ServerMessage {
     data class Timer(val timer: CallTimer.Timer?, val serverTime: Long) : ServerMessage
     /** 🎯 The structures list after a change; [from] = the client whose message caused it. */
     data class Goals(val goals: CallGoals.Goals, val from: String? = null) : ServerMessage
+    /** 📋 This lesson's checklist after a change; [from] = the client whose message caused it. */
+    data class LessonPlan(val plan: CallLessonPlan.Plan, val from: String? = null) : ServerMessage
 }

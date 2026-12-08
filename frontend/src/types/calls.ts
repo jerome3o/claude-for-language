@@ -102,6 +102,8 @@ export interface CallDetail {
   activities?: CallActivityResult[];
   /** 🎯 Structures the student aimed to use in the lesson (shared/calls/goals.ts). */
   goals?: import('@shared/calls').CallGoal[];
+  /** 📋 This lesson's checklist (shared/calls/lessonPlan.ts; null = none): done in any call of the lesson = done. */
+  lesson_plan?: import('@shared/calls').LessonPlan | null;
   /** The connection log both sides reported (shared/calls/connection.ts). */
   diagnostics?: CallDiagEntry[];
   chat: CallChatMessage[];

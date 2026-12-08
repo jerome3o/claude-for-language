@@ -1,0 +1,105 @@
+/* 📋 This lesson (CallLessonPlan.tsx): the chip next to 🎯 and its small panel. */
+.call-plan-chip {
+  flex: none;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 0.7rem;
+  border: 1px solid rgba(147, 197, 253, 0.45);
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.16);
+  color: #dbeafe;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.call-plan-chip-words { display: none; }
+@media (min-width: 640px) {
+  .call-plan-chip-words { display: inline; }
+}
+.call-plan-chip.done { background: #15803d; border-color: #86efac; color: #fff; }
+.call-plan-chip.flash { animation: call-goals-flash 0.45s ease-in-out 6 alternate; }
+
+.call-plan-panel {
+  position: absolute;
+  z-index: 40;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  max-height: 55%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.7rem 0.8rem 0.8rem;
+  border-radius: 16px;
+  background: rgba(17, 24, 39, 0.97);
+  color: #f3f4f6;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+@media (min-width: 640px) {
+  .call-plan-panel {
+    right: auto;
+    top: 0.5rem;
+    bottom: auto;
+    left: 0.75rem;
+    width: min(360px, calc(100% - 1.5rem));
+    max-height: calc(100% - 1rem);
+  }
+}
+.call-plan-count { color: #93c5fd; font-variant-numeric: tabular-nums; }
+.call-plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.call-plan-item {
+  display: flex;
+  align-items: stretch;
+  border-radius: 12px;
+  background: #1f2937;
+  border: 1px solid #374151;
+  transition: background 0.3s, border-color 0.3s;
+}
+.call-plan-item.done { background: rgba(22, 101, 52, 0.45); border-color: #22c55e; }
+.call-plan-mark {
+  flex: none;
+  width: 48px;
+  min-height: 48px;
+  border: none;
+  background: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.call-plan-mark-dot {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 2px solid #6b7280;
+  display: grid;
+  place-items: center;
+  color: #052e16;
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+.call-plan-item.done .call-plan-mark-dot { background: #22c55e; border-color: #22c55e; }
+.call-plan-start {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem 0.4rem 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.call-plan-start:disabled { cursor: default; opacity: 0.7; }
+.call-plan-emoji { font-size: 1.3rem; flex: none; }
+.call-plan-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.call-plan-title { font-weight: 600; font-size: 1rem; }
+.call-plan-zh { color: #9ca3af; font-weight: 400; font-size: 0.9rem; }
+.call-plan-caption { color: #9ca3af; font-size: 0.8rem; }
+.call-plan-item.done .call-plan-caption { color: #86efac; }
+.call-plan-go { color: #93c5fd; font-size: 1.1rem; flex: none; }

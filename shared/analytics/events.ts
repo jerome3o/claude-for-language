@@ -233,6 +233,7 @@ export const ANALYTICS_EVENTS = {
   'call.goals_add': e('calls', '🎯 Added a structure to the call list (fixed = how many fixed words).', ['fixed']),
   'call.goals_edit': e('calls', '🎯 Changed the structures list (action = remove | move | untick).', ['action']),
   'call.goals_listen': e('calls', '🎯 The student device listener changed state (state = listening | unavailable; reason = a short enum).', ['state', 'reason']),
+  'call.lesson_plan_item': e('calls', '📋 This lesson: an item was ticked (item = numbers | directions | booking; how = auto when its activity finished | manual).', ['item', 'how']),
   'call.goals_check': e('calls', '🎯 The model check of a heard structure answered (ok; cached; answered = false when no answer and the word match counted; ms).', ['ok', 'cached', 'answered', 'ms']),
   'call.annot_pip': e('calls', 'Opened the mini window of my shared screen with the drawings over my other windows (Chrome desktop).', []),
   'call.review_open': e('calls', 'Opened a call review / lesson report.', []),

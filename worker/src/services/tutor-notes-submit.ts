@@ -16,7 +16,8 @@ import { MAX_NOTES_CHARS } from './tutor-notes-agent';
 import { lessonMaterials } from './materials';
 import { activitiesNotes, listCallActivities } from './calls/activities';
 import { lessonGoals } from './calls/goals';
-import { goalsNotes, goalsSummary } from '@shared/calls';
+import { goalsNotes, goalsSummary, lessonPlanNotes } from '@shared/calls';
+import { lessonPlanOf } from './calls/lesson-plan';
 import type { LessonMaterial } from './calls/lessons';
 import type { CallRow, CallParticipant } from './calls/store';
 import { roleNames, type CallReport } from './calls/report';
@@ -124,6 +125,8 @@ export interface CallNotesInput {
   activities?: string;
   /** 🎯 Structures he aimed to use (shared/calls/goals.ts `goalsNotes`). */
   structures?: string;
+  /** 📋 This lesson's checklist (shared/calls/lessonPlan.ts `lessonPlanNotes`). */
+  checklist?: string;
 }
 
 /** The materials' share of the notes. */
@@ -183,6 +186,10 @@ export function composeCallNotes(input: CallNotesInput): string {
     parts.push('STRUCTURES THE LEARNER AIMED TO USE (from his recent mini lessons, ticked live in the call when he used one — homework can practise the ones he didn’t try)');
     parts.push(input.structures.trim());
   }
+  if (input.checklist?.trim()) {
+    parts.push('');
+    parts.push(input.checklist.trim());
+  }
   if (input.activities?.trim()) {
     parts.push('');
     parts.push('IN-CALL ACTIVITIES (two-person exercises played together in the call — what was practised and how it went; ✓ right, ✗ wrong)');
@@ -216,10 +223,12 @@ export async function lessonNotesFor(env: Env, m: LessonMaterial, participants: 
   const materials = await lessonMaterials(env.DB, m.calls.map((c) => c.id)).catch(() => []);
   const activities = activitiesNotes(await listCallActivities(env.DB, m.calls.map((c) => c.id)).catch(() => []));
   const structures = goalsNotes(goalsSummary(await lessonGoals(env.DB, m.calls.map((c) => c.id)).catch(() => [])));
+  const checklist = lessonPlanNotes(await lessonPlanOf(env.DB, m.calls.map((c) => c.id)).catch(() => null));
   const notes = composeCallNotes({
     materials,
     activities,
     structures,
+    checklist,
     title: m.calls.length > 1 ? `${m.title ?? 'Lesson'} (${m.calls.length} calls in a row, one lesson)` : m.title,
     startedAt: m.startedAt,
     names,
@@ -242,10 +251,12 @@ export async function callNotesFor(env: Env, call: CallRow, participants: CallPa
   const materials = await lessonMaterials(env.DB, [call.id]).catch(() => []);
   const activities = activitiesNotes(await listCallActivities(env.DB, [call.id]).catch(() => []));
   const structures = goalsNotes(goalsSummary(await lessonGoals(env.DB, [call.id]).catch(() => [])));
+  const checklist = lessonPlanNotes(await lessonPlanOf(env.DB, [call.id]).catch(() => null));
   const notes = composeCallNotes({
     materials,
     activities,
     structures,
+    checklist,
     title: call.title,
     startedAt: call.started_at,
     names,

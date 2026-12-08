@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.ui.calls
 
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallGoals
+import dev.jeromeswannack.chineselearning.lab.core.calls.CallLessonPlan
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -226,6 +227,10 @@ data class CallActions(
     val timer: TimerActions = TimerActions(),
     /** 🎯 Structures to use (CallGoalsUi.kt). */
     val goals: GoalActions = GoalActions(),
+    /** 📋 This lesson (CallLessonPlanUi.kt): tick / untick by hand; the screen starts items with [onStartActivity]. */
+    val lessonPlan: LessonPlanActions = LessonPlanActions(),
+    /** ⋯ → 📋 This lesson (the screen opens the sheet). */
+    val onOpenLessonPlan: () -> Unit = {},
 )
 
 /** Screenshots: where the shared-screen drawing tools start (round 4). */
@@ -262,6 +267,8 @@ fun CallScreen(
     initialViewMenu: Boolean = false,
     /** Screenshots: the timer sheet open. */
     initialTimerSheet: Boolean = false,
+    /** Screenshots: 📋 This lesson's sheet open. */
+    initialLessonPlanSheet: Boolean = false,
 ) {
     when {
         info.loading -> Center { Text("Loading the call…", color = OnDark) }
@@ -273,7 +280,7 @@ fun CallScreen(
         s.phase == CallPhase.LEFT -> Left(s, info, actions)
         s.phase == CallPhase.ENDED || s.phase == CallPhase.ERROR -> Ended(s, actions)
         s.phase == CallPhase.PREJOIN || s.phase == CallPhase.JOINING -> PreJoin(s, info, actions, video)
-        else -> Live(s, info, actions, video, nowMs, initialPanel, layout, initialAnnotating, initialEndConfirm, initialSplitMenu, initialAnnot, initialMaterial, initialPresentSheet, initialViewMenu, initialTimerSheet)
+        else -> Live(s, info, actions, video, nowMs, initialPanel, layout, initialAnnotating, initialEndConfirm, initialSplitMenu, initialAnnot, initialMaterial, initialPresentSheet, initialViewMenu, initialTimerSheet, initialLessonPlanSheet)
     }
 }
 
@@ -513,7 +520,7 @@ fun layoutForPanel(panel: CallPanel, wide: Boolean): CallLayout.Layout {
 }
 
 @Composable
-private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video: VideoSlot, nowMs: () -> Long, initialPanel: CallPanel, holder: CallLayoutHolder?, initialAnnotating: Boolean = false, initialEndConfirm: Boolean = false, initialSplitMenu: CallLayout.TileId? = null, initialAnnot: AnnotUiSeed = AnnotUiSeed(), initialMaterial: MaterialUiSeed = MaterialUiSeed(), initialPresentSheet: Boolean = false, initialViewMenu: Boolean = false, initialTimerSheet: Boolean = false) {
+private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video: VideoSlot, nowMs: () -> Long, initialPanel: CallPanel, holder: CallLayoutHolder?, initialAnnotating: Boolean = false, initialEndConfirm: Boolean = false, initialSplitMenu: CallLayout.TileId? = null, initialAnnot: AnnotUiSeed = AnnotUiSeed(), initialMaterial: MaterialUiSeed = MaterialUiSeed(), initialPresentSheet: Boolean = false, initialViewMenu: Boolean = false, initialTimerSheet: Boolean = false, initialLessonPlanSheet: Boolean = false) {
     var seenChat by rememberSaveable { mutableIntStateOf(0) }
     var more by remember { mutableStateOf(false) }
     // "Same view": the top bar chip's menu.
@@ -522,6 +529,8 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
     var presentOpen by remember { mutableStateOf(initialPresentSheet) }
     // The call timer's sheet (the top bar's ⏱ pill, ⋯ → ⏱ Timer).
     var timerSheet by remember { mutableStateOf(initialTimerSheet) }
+    // 📋 This lesson's sheet (the top bar's chip, ⋯ → 📋 This lesson).
+    var planSheet by remember { mutableStateOf(initialLessonPlanSheet) }
     // ⋯ → 🎲 Activities.
     var activitiesOpen by remember { mutableStateOf(info.activitySeed.pickerOpen) }
     var layoutSheet by remember { mutableStateOf(false) }
@@ -761,6 +770,8 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                 CallTimerPill(s.timer, s.runsTimer, flashing = s.timeUp != null, roomNow = actions.timer.roomNow) { timerSheet = true; actions.onTick() }
                 // 🎯 Structures to use (core CallGoals): both see the count; the sheet lists them.
                 CallGoalsChip(s.goals, flashing = s.goalsFlash != null) { actions.goals.onOpen(!s.goalsOpen, "chip"); actions.onTick() }
+                // 📋 This lesson (core CallLessonPlan): both see the count; the sheet is the checklist.
+                LessonPlanChip(s.lessonPlan, flashing = s.lessonPlanFlash != null) { planSheet = !planSheet; actions.onTick() }
                 // "Same view" (core CallView): what both see, and the way out.
                 ViewChip(s.viewMode) { viewMenu = true; actions.onTick() }
             }
@@ -890,6 +901,16 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
         if (s.goalsOpen && s.goals != null) LabBottomSheet(onDismiss = { actions.goals.onOpen(false, "chip") }, title = CallGoals.GOALS_TITLE) {
             CallGoalsSheet(s, actions.goals.copy(onAction = { actions.onTick(); actions.goals.onAction(it) }))
         }
+        if (planSheet && s.lessonPlan != null) LabBottomSheet(onDismiss = { planSheet = false }, title = CallLessonPlan.TITLE) {
+            LessonPlanSheet(
+                s.lessonPlan,
+                running = s.activity?.takeIf { it.phase != "done" }?.spec?.id,
+                actions = actions.lessonPlan.copy(
+                    onAction = { actions.onTick(); actions.lessonPlan.onAction(it) },
+                    onStart = { id -> actions.onTick(); actions.onStartActivity(id); planSheet = false },
+                ),
+            )
+        }
         if (timerSheet) LabBottomSheet(onDismiss = { timerSheet = false }, title = "Timer") {
             CallTimerSheet(s.timer, s.runsTimer, s.myUserId, actions.timer.copy(onAction = { actions.onTick(); actions.timer.onAction(it) }), close = { timerSheet = false })
         }
@@ -898,7 +919,7 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
         }
     }
     if (more) LabBottomSheet(onDismiss = { more = false }, title = "Call") {
-        CallMoreMenu(s, info, actions.copy(onOpenPresent = { presentOpen = true; actions.onOpenPresent() }, onOpenActivities = { activitiesOpen = true }, timer = actions.timer.copy(onOpenTimer = { timerSheet = true })), close = { more = false })
+        CallMoreMenu(s, info, actions.copy(onOpenPresent = { presentOpen = true; actions.onOpenPresent() }, onOpenActivities = { activitiesOpen = true }, timer = actions.timer.copy(onOpenTimer = { timerSheet = true }), onOpenLessonPlan = { planSheet = true }), close = { more = false })
     }
     if (activitiesOpen) LabBottomSheet(onDismiss = { activitiesOpen = false }, title = "Activities") {
         ActivityPickerSheet(
@@ -1076,6 +1097,11 @@ fun CallMoreMenu(s: CallState, info: CallScreenInfo, actions: CallActions, close
     // 🎯 Structures to use (core CallGoals): the student's goals for this call.
     if (s.goals != null) {
         NavRow("🎯", "Structures to use", desc = CallGoals.chipAria(s.goals), onClick = { close(); actions.goals.onOpen(true, "menu") })
+        RowDivider()
+    }
+    // 📋 This lesson (core CallLessonPlan): the lesson's checklist.
+    if (s.lessonPlan != null) {
+        NavRow("📋", "This lesson", desc = CallLessonPlan.chipAria(s.lessonPlan), onClick = { close(); actions.onOpenLessonPlan() })
         RowDivider()
     }
     // The call timer (core CallTimer): the tutor runs it; both see it in the top bar.

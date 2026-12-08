@@ -39,6 +39,8 @@ export interface CallRow {
   summary_json: string | null;
   /** The lesson this call is part of (migration 0089; services/calls/lessons.ts). */
   lesson_id?: string | null;
+  /** 📋 This lesson's checklist as JSON (migration 0170; services/calls/lesson-plan.ts). */
+  lesson_plan_json?: string | null;
   created_at: string;
 }
 

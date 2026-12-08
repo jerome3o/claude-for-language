@@ -441,6 +441,8 @@ fun CallRoute(nav: LabNav, id: String) {
                 onOpen = { open, how -> vm.controller.setGoalsOpen(open, how) },
                 onSpeak = { text -> vm.speaker.speak(text) },
             ),
+            // 📋 This lesson (core CallLessonPlan).
+            lessonPlan = LessonPlanActions(onAction = { vm.controller.lessonPlanAction(it) }),
             // "Same view" (core CallView): the top bar chip's menu and the invitation.
             view = ViewActions(
                 onMode = vm.controller::setViewMode,
