@@ -12,10 +12,12 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp3.Mp3Extractor
+import dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -28,10 +30,14 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Plays a podcast episode straight through (docs/PODCASTS.md "The player"): one [ExoPlayer] over the
- * saved file. [play] seeks and plays on — there is no stop at a segment's end (Jerome, Dec 2026: "the
- * chopping and deciding when to cut the audio isn't quite right"); the screen follows the position
- * ([state] ticks every 40 ms while playing) to highlight the segment playing. Speed with the pitch kept.
+ * Plays a podcast episode (docs/PODCASTS.md "The player"): one [ExoPlayer] over the saved file. [play]
+ * seeks and plays on, or — with a stop — pauses by itself at that position: ▶ on a segment plays just
+ * that segment, ▶ on the bar plays on (Jerome, Dec 2026, reversing the earlier "there is no stop at a
+ * segment's end" — "the chopping and deciding when to cut the audio isn't quite right"). The stop is the player's OWN position reaching the stop, never a
+ * wall-clock timer: a [androidx.media3.exoplayer.PlayerMessage] at that media position (exact at every
+ * speed), with the 40 ms ticker checking [Podcasts.reachedStop] as a safety net; [onSegmentEnd] says it
+ * stopped there. The screen follows the position ([state] ticks every 40 ms while playing) to highlight
+ * the segment playing. Speed with the pitch kept.
  *
  * **Exact seeking** (docs/PODCASTS.md "Checking the timing", Dec 2026 — Jerome: "the actual spoken
  * stuff gets ahead of the segmented stuff"): until Dec 2026 this was a [android.media.MediaPlayer].
@@ -49,14 +55,15 @@ import java.io.File
  * yet). Audio focus is handled (a call pauses it) and unplugging headphones pauses it. Main thread only.
  */
 @OptIn(UnstableApi::class)
-class EpisodePlayer(private val scope: CoroutineScope, private val context: Context) {
-    data class State(val playing: Boolean = false, val positionMs: Long = 0, val durationMs: Long = 0, val loaded: Boolean = false)
-
-    private val _state = MutableStateFlow(State())
-    val state: StateFlow<State> = _state.asStateFlow()
+class EpisodePlayer(private val scope: CoroutineScope, private val context: Context) : PodcastPlayer {
+    private val _state = MutableStateFlow(PodcastPlayer.State())
+    override val state: StateFlow<PodcastPlayer.State> = _state.asStateFlow()
 
     /** Called once when playback reaches the end of the file. */
     var onEnded: (() -> Unit)? = null
+
+    /** Called when a play with a stop ([play] `stopAtMs`) paused itself there. */
+    override var onSegmentEnd: (() -> Unit)? = null
 
     /** Called when the file can't be played (a readable reason). */
     var onError: ((String) -> Unit)? = null
@@ -67,6 +74,12 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
     private var seekedTo: Long? = null
     private var seekedAt = 0L
     private var ticker: Job? = null
+    /** Where the current play pauses by itself (null = it plays on), and the player message that does it. */
+    private var stopAtMs: Long? = null
+    private var stopMessage: PlayerMessage? = null
+
+    /** The stop armed now (tests). */
+    internal val pendingStopMs: Long? get() = stopAtMs
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -76,6 +89,7 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
                 if (d != C.TIME_UNSET && d > 0) _state.update { it.copy(durationMs = d) }
             }
             if (playbackState == Player.STATE_ENDED) {
+                clearStop()
                 stopTicker()
                 _state.update { it.copy(playing = false, positionMs = it.durationMs) }
                 p.playWhenReady = false
@@ -109,26 +123,29 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
         exo.prepare()
         player = exo
         file = f
-        _state.value = State(loaded = true)
+        _state.value = PodcastPlayer.State(loaded = true)
         return true
     }
 
-    /** Seek to [fromMs] and play on at [speed]. */
-    fun play(fromMs: Long, speed: Double) {
+    /** Seek to [fromMs] and play at [speed]: on, or until the position reaches [stopAtMs] (then pause there). */
+    override fun play(fromMs: Long, speed: Double, stopAtMs: Long?) {
         val p = player ?: return
+        clearStop()
         markSeek(fromMs)
         runCatching {
             p.playbackParameters = PlaybackParameters(speed.toFloat(), 1f)
             p.seekTo(fromMs)
             p.playWhenReady = true
         }.onFailure { return }
+        if (stopAtMs != null && stopAtMs > fromMs) armStop(p, stopAtMs)
         _state.update { it.copy(playing = true, positionMs = fromMs) }
         startTicker()
     }
 
-    /** Continue from where it is, at [speed]. */
-    fun resume(speed: Double) {
+    /** Continue from where it is, at [speed], playing on. */
+    override fun resume(speed: Double) {
         val p = player ?: return
+        clearStop()
         runCatching {
             p.playbackParameters = PlaybackParameters(speed.toFloat(), 1f)
             p.playWhenReady = true
@@ -141,22 +158,25 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
         player?.playbackParameters = PlaybackParameters(speed.toFloat(), 1f)
     }
 
-    fun pause() {
+    override fun pause() {
+        clearStop()
         _state.update { it.copy(playing = false) }
         runCatching { player?.playWhenReady = false }
         stopTicker()
         _state.update { it.copy(positionMs = if (seekedTo != null) it.positionMs else position()) }
     }
 
-    /** Move to [ms] without changing whether it plays. */
-    fun seek(ms: Long) {
+    /** Move to [ms] without changing whether it plays (any stop is dropped). */
+    override fun seek(ms: Long) {
         val p = player ?: return
+        clearStop()
         markSeek(ms)
         runCatching { p.seekTo(ms) }
         _state.update { it.copy(positionMs = ms) }
     }
 
     fun release() {
+        clearStop()
         stopTicker()
         player?.let { p ->
             p.removeListener(listener)
@@ -164,7 +184,38 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
         }
         player = null
         file = null
-        _state.value = State()
+        _state.value = PodcastPlayer.State()
+    }
+
+    /**
+     * Pause by itself when the playback position reaches [at]: a message the player delivers at that media position
+     * (the position it is playing — exact whatever the speed), handled on the main thread.
+     */
+    private fun armStop(p: ExoPlayer, at: Long) {
+        stopAtMs = at
+        stopMessage = runCatching {
+            p.createMessage { _, _ -> if (stopAtMs == at) stopHere() }
+                .setLooper(Looper.getMainLooper())
+                .setPosition(at)
+                .setDeleteAfterDelivery(true)
+                .send()
+        }.getOrNull()
+    }
+
+    private fun clearStop() {
+        stopMessage?.let { m -> runCatching { m.cancel() } }
+        stopMessage = null
+        stopAtMs = null
+    }
+
+    /** The position reached the stop: pause there and say so. */
+    private fun stopHere() {
+        if (stopAtMs == null) return
+        clearStop()
+        stopTicker()
+        runCatching { player?.playWhenReady = false }
+        _state.update { it.copy(playing = false, positionMs = position()) }
+        onSegmentEnd?.invoke()
     }
 
     private fun markSeek(ms: Long) {
@@ -183,6 +234,12 @@ class EpisodePlayer(private val scope: CoroutineScope, private val context: Cont
                 val settled = target == null || (pos >= target - 400 && pos < target + 5_000) || System.currentTimeMillis() - seekedAt > 2_000
                 if (settled) seekedTo = null
                 if (settled) _state.update { it.copy(positionMs = pos) }
+                // The safety net behind the stop message: the player's own position has reached the stop.
+                val stop = stopAtMs
+                if (settled && stop != null && Podcasts.reachedStop(pos, stop)) {
+                    stopHere()
+                    break
+                }
                 delay(40)
             }
         }

@@ -319,7 +319,7 @@ object AnalyticsEvents {
         ev("podcast.open", "lessons", listOf("status", "offline", "segments")),
         ev("podcast.download", "lessons", listOf("mb")),
         ev("podcast.segment_play", "lessons", listOf("slow", "replay", "auto"), replacedBy = "podcast.play"),
-        ev("podcast.play", "lessons", listOf("from", "slow")),
+        ev("podcast.play", "lessons", listOf("from", "slow", "mode")),
         ev("podcast.reveal", "lessons", listOf("step")),
         ev("podcast.add_card", "lessons", listOf("count", "existing"), replacedBy = "explorer.add_card"),
         ev("podcast.make_lesson", "lessons", listOf("from")),
