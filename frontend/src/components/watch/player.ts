@@ -4,7 +4,7 @@
  * or — in a dev build when `window.__watchStandIn` is set by an E2E spec / screenshot script — a
  * stand-in that draws its own colour clip with a clock, so no YouTube frame is ever recorded.
  */
-import type { WatchPlayerFailure } from '@shared/watch';
+import { watchFileFailureFromMediaError, type WatchFileFailure, type WatchPlayerFailure } from '@shared/watch';
 import { createStandInPlayer } from './standInPlayer';
 
 export interface WatchPlayerInfo {
@@ -156,6 +156,74 @@ function createYouTubePlayer(container: HTMLElement, videoId: string, startMs: n
         /* already gone */
       }
       host.remove();
+    },
+  };
+}
+
+/**
+ * One of his own video files (docs/WATCH.md "Video files"): a native <video> streaming from the
+ * owner-only media route (HTTP Range → 206, so it starts at once and seeks anywhere). Same interface
+ * as YouTube's; a failure (an unsupported format, a dropped connection) reaches `onFileError`.
+ */
+export function createFilePlayer(
+  container: HTMLElement,
+  url: string,
+  startMs: number,
+  events: Omit<WatchPlayerEvents, 'onError'> & { onFileError: (failure: WatchFileFailure, code: number) => void },
+): WatchPlayer {
+  const v = document.createElement('video');
+  v.className = 'watch-file-video';
+  v.playsInline = true;
+  v.preload = 'auto';
+  v.controls = false;
+  v.setAttribute('data-testid', 'watch-file-video');
+  let playing = false;
+  let readied = false;
+  let destroyed = false;
+  const setPlaying = (now: boolean) => {
+    if (now === playing) return;
+    playing = now;
+    events.onPlayingChange(now);
+  };
+  v.addEventListener('loadedmetadata', () => {
+    if (destroyed || readied) return;
+    readied = true;
+    if (startMs > 0) v.currentTime = startMs / 1000;
+    events.onReady({ durationMs: Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : 0, title: null, frameW: v.clientWidth, frameH: v.clientHeight });
+  });
+  v.addEventListener('playing', () => setPlaying(true));
+  v.addEventListener('pause', () => setPlaying(false));
+  v.addEventListener('ended', () => setPlaying(false));
+  v.addEventListener('error', () => {
+    if (destroyed) return;
+    const code = v.error?.code ?? 0;
+    setPlaying(false);
+    events.onFileError(watchFileFailureFromMediaError(code), code);
+  });
+  // A tap on the picture plays / pauses (no browser controls: the app's own sit below).
+  v.addEventListener('click', () => (v.paused ? void v.play().catch(() => {}) : v.pause()));
+  v.src = url;
+  container.appendChild(v);
+  return {
+    play: () => {
+      void v.play().catch(() => setPlaying(false));
+    },
+    pause: () => v.pause(),
+    seekTo: (ms) => {
+      v.currentTime = Math.max(0, ms) / 1000;
+    },
+    setRate: (rate) => {
+      v.playbackRate = rate;
+    },
+    currentMs: () => Math.round(v.currentTime * 1000),
+    durationMs: () => (Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : 0),
+    isPlaying: () => !v.paused && !v.ended,
+    destroy: () => {
+      destroyed = true;
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+      v.remove();
     },
   };
 }

@@ -148,11 +148,15 @@ export const SOURCE_ADAPTERS: Record<string, RealVoiceSourceAdapter> = {
     pending: pendingSql('watch_videos', 'video'),
   },
   // 🎧 My audio: its owner only; an MP3 is cut into clips, any other format played by seeking the streamed file.
+  // A 📺 video file (docs/WATCH.md "Video files") is heard through its audio track when the device pulled one out
+  // (`/api/user-audio-media` serves the track); its "Open ›" is the Watch player (sourcePath: an id `uv_…`).
   upload: {
     async load(env, id) {
       const ua = await getUserAudio(env.DB, id);
       if (!ua || ua.status !== 'ready') return null;
-      const frames = isMp3(ua.mime, ua.audio_key) ? await frameTable(env, ua.audio_key) : null;
+      const audioKey = ua.track_key ?? ua.audio_key;
+      const audioMime = ua.track_key ? ua.track_mime ?? 'audio/mp4' : ua.mime;
+      const frames = isMp3(audioMime, audioKey) ? await frameTable(env, audioKey) : null;
       return {
         kind: 'upload',
         source_id: id,
@@ -161,8 +165,8 @@ export const SOURCE_ADAPTERS: Record<string, RealVoiceSourceAdapter> = {
         label: ua.label,
         playable: frames ? 'clip' : 'seek',
         media_path: frames ? null : `/api/user-audio-media/${encodeURIComponent(id)}`,
-        audio_key: ua.audio_key,
-        audio_mime: ua.mime,
+        audio_key: audioKey,
+        audio_mime: audioMime,
         duration_ms: ua.duration_ms,
         segments: withCharTimes(parseUserAudioSegments(ua.segments_json), ua.token_times_json),
         frames,

@@ -29,6 +29,10 @@ import {
   WATCH_READER_REAL_VOICES,
   WATCH_READER_VOICE,
   type WatchVideoDetail,
+  isWatchFileId,
+  watchFileExtension,
+  watchFilePlayerProblem,
+  WATCH_FILE_READY_TIMEOUT_MS,
 } from '@shared/watch';
 import { SHADOW_COPY } from '@shared/shadow';
 import { useNetwork } from '../contexts/NetworkContext';
@@ -46,7 +50,8 @@ import {
   type WatchPref,
 } from '../services/watch';
 import { track } from '../services/analytics';
-import { createWatchPlayer, type WatchPlayer, type WatchPlayerInfo } from '../components/watch/player';
+import { createFilePlayer, createWatchPlayer, type WatchPlayer, type WatchPlayerInfo } from '../components/watch/player';
+import { videoFileUrl } from '../services/watchFiles';
 import { ChatWordsText, type TappedWord } from '../components/chat/ChatWords';
 import { useKnownHanzi } from '../components/reader/ReaderWords';
 import { useExplorer } from '../components/explorer/ExplorerContext';
@@ -75,6 +80,8 @@ export function WatchPlayerPage() {
   const atParam = params.get('at');
   const atMs = atParam !== null && atParam !== '' && Number.isFinite(Number(atParam)) ? Math.max(0, Number(atParam) - 250) : null;
   const source = params.get('source') === 'share' ? 'share' : params.get('source') === 'show' ? 'show' : 'paste';
+  // One of his own video files (docs/WATCH.md "Video files"): a <video> streaming from his account, not YouTube.
+  const isFile = isWatchFileId(id);
 
   const [video, setVideo] = useState<WatchVideoDetail | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -175,7 +182,7 @@ export function WatchPlayerPage() {
 
   // ---- An embedding-off video nobody added yet: add it without its length (the job reads it whole).
   useEffect(() => {
-    if (!missing || !readerMode || info || addingRef.current || !isOnline) return;
+    if (isFile || !missing || !readerMode || info || addingRef.current || !isOnline) return;
     addingRef.current = true;
     addWatchVideo({ video_id: id, embeddable: false, source })
       .then(({ video: v }) => {
@@ -188,7 +195,7 @@ export function WatchPlayerPage() {
 
   // ---- First time anyone watches it here: add it once the player knows its length.
   useEffect(() => {
-    if (!missing || !info || addingRef.current || !isOnline) return;
+    if (isFile || !missing || !info || addingRef.current || !isOnline) return;
     addingRef.current = true;
     if (!info.durationMs) {
       setError("YouTube didn't say how long this video is, so no transcript can be made for it");
@@ -223,35 +230,52 @@ export function WatchPlayerPage() {
 
   // ---- The player (only online; YouTube's embed is the only way the video plays). A failure takes the
   // player away and says why in its place; "Try again" makes a new one (docs/WATCH.md).
-  const canPlay = isOnline && startMs !== null && !!id && !problem;
+  // A video file streams from media_path (owner only); until its upload is finished there is nothing to play.
+  const mediaPath = isFile ? video?.media_path ?? null : null;
+  const canPlay = isOnline && startMs !== null && !!id && !problem && (!isFile || !!mediaPath);
   useEffect(() => {
     if (!canPlay || !boxRef.current) return;
     const madeAt = Date.now();
     let ready = false;
-    const fail = (failure: WatchPlayerFailure) => {
-      const p = watchPlayerProblem(failure);
+    const show = (p: WatchPlayerProblem) => {
       track('watch.player_error', { code: p.code, stage: p.stage });
       setPlaying(false);
       setProblem(p);
     };
-    // No onReady within 10 s → "The video didn't load".
-    const watchdog = window.setTimeout(() => {
-      if (!ready) fail({ kind: 'timeout' });
-    }, WATCH_PLAYER_READY_TIMEOUT_MS);
-    const player = createWatchPlayer(boxRef.current, id, startMs ?? 0, {
-      onReady: (i) => {
-        ready = true;
-        window.clearTimeout(watchdog);
-        setInfo(i);
-        player.setRate(readWatchSpeed());
-        track('watch.player_ready', { ms: Date.now() - madeAt, frame_w: i.frameW ?? 0, frame_h: i.frameH ?? 0 });
+    const fail = (failure: WatchPlayerFailure) => show(watchPlayerProblem(failure));
+    const ext = watchFileExtension(video?.filename ?? null, video?.mime ?? null);
+    // No onReady within 10 s (a file: 20 s) → "The video didn't load".
+    const watchdog = window.setTimeout(
+      () => {
+        if (!ready) (isFile ? show(watchFilePlayerProblem('timeout', 0, ext, 'web')) : fail({ kind: 'timeout' }));
       },
-      onPlayingChange: setPlaying,
-      onError: (failure) => {
-        window.clearTimeout(watchdog);
-        fail(failure);
-      },
-    });
+      isFile ? WATCH_FILE_READY_TIMEOUT_MS : WATCH_PLAYER_READY_TIMEOUT_MS,
+    );
+    const onReady = (i: WatchPlayerInfo) => {
+      ready = true;
+      window.clearTimeout(watchdog);
+      setInfo(i);
+      player.setRate(readWatchSpeed());
+      track('watch.player_ready', { ms: Date.now() - madeAt, frame_w: i.frameW ?? 0, frame_h: i.frameH ?? 0 });
+      if (isFile) track('watch.file_source', { source: 'stream' });
+    };
+    const player = isFile && mediaPath
+      ? createFilePlayer(boxRef.current, videoFileUrl(mediaPath), startMs ?? 0, {
+          onReady,
+          onPlayingChange: setPlaying,
+          onFileError: (failure, code) => {
+            window.clearTimeout(watchdog);
+            show(watchFilePlayerProblem(failure, code, ext, 'web'));
+          },
+        })
+      : createWatchPlayer(boxRef.current, id, startMs ?? 0, {
+          onReady,
+          onPlayingChange: setPlaying,
+          onError: (failure) => {
+            window.clearTimeout(watchdog);
+            fail(failure);
+          },
+        });
     playerRef.current = player;
     lastMsRef.current = startMs ?? 0;
     return () => {
@@ -263,7 +287,7 @@ export function WatchPlayerPage() {
     };
     // startMs is read once, when the player is made.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canPlay, id, playerKey]);
+  }, [canPlay, id, playerKey, mediaPath]);
 
   const retryPlayer = () => {
     setProblem(null);
@@ -593,7 +617,7 @@ export function WatchPlayerPage() {
   const showPinyin = prefs.listen ? reveal === 'pinyin' || reveal === 'english' : prefs.pinyin;
   const showEnglish = prefs.listen ? reveal === 'english' : prefs.english;
   const shadowLine = shadow.active ? lines[shadow.index] ?? null : null;
-  const title = video?.title || info?.title || 'YouTube video';
+  const title = video?.title || info?.title || (isFile ? 'My video' : 'YouTube video');
   const status = video ? watchStatusLine(video) : null;
 
   return (
@@ -605,9 +629,15 @@ export function WatchPlayerPage() {
         <span className="watch-bar-title" lang="zh-CN">
           {title}
         </span>
-        <a className="watch-bar-yt" href={youtubeWatchUrl(id)} target="_blank" rel="noopener noreferrer" aria-label="Open on YouTube">
-          ↗
-        </a>
+        {isFile ? (
+          <span className="watch-bar-yt watch-bar-file" aria-label="One of your video files — only you can see it" title="Your video file — only you can see it">
+            📁
+          </span>
+        ) : (
+          <a className="watch-bar-yt" href={youtubeWatchUrl(id)} target="_blank" rel="noopener noreferrer" aria-label="Open on YouTube">
+            ↗
+          </a>
+        )}
       </header>
 
       <div className="watch-layout">
@@ -617,7 +647,19 @@ export function WatchPlayerPage() {
             {!isOnline && (
               <div className="watch-video-msg">
                 <span aria-hidden="true">📶</span>
-                The video needs a connection — the transcript is below.
+                {isFile ? 'Your video streams from your account, so it needs a connection — the transcript is below. (The Lab app can keep it on the phone.)' : 'The video needs a connection — the transcript is below.'}
+              </div>
+            )}
+            {isFile && isOnline && video?.status === 'uploading' && (
+              <div className="watch-video-msg" data-testid="watch-file-unfinished">
+                <span aria-hidden="true">📁</span>
+                The upload isn’t finished — go back to 📺 Watch and pick the same file again: only the missing parts are sent.
+              </div>
+            )}
+            {isFile && missing && (
+              <div className="watch-video-msg" role="alert" data-testid="watch-file-missing">
+                <span aria-hidden="true">📁</span>
+                This video isn’t here — it was deleted, or it belongs to another account.
               </div>
             )}
             {isOnline && problem && (
@@ -661,7 +703,7 @@ export function WatchPlayerPage() {
               )}
             </div>
           )}
-          {missing && !info && !readerMode && isOnline && <div className="watch-banner">Loading the video…</div>}
+          {missing && !info && !readerMode && isOnline && !isFile && <div className="watch-banner">Loading the video…</div>}
           {error && (
             <p className="watch-problem" role="alert">
               {error}
@@ -770,7 +812,7 @@ export function WatchPlayerPage() {
             )}
             {/* ✨ Cards from the whole video (docs/REAL_VOICES.md "Flashcards from a recording"): once its transcript is ready. */}
             {video?.status === 'ready' && lines.length > 0 && (
-              <RecordingCardsButton src={`video:${id}`} title={title} where="watch" className="watch-chip" label="✨ Make flashcards" onOpen={() => playerRef.current?.pause()} />
+              <RecordingCardsButton src={isFile ? `upload:${id}` : `video:${id}`} title={title} where="watch" className="watch-chip" label="✨ Make flashcards" onOpen={() => playerRef.current?.pause()} />
             )}
           </div>
 

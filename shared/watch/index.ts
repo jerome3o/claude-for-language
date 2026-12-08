@@ -6,6 +6,7 @@ export * from './video';
 export * from './lines';
 export * from './transcript';
 export * from './player';
+export * from './files';
 
 import type { WatchLine, WatchStatus } from './lines';
 
@@ -26,6 +27,12 @@ export interface WatchVideoSummary {
   position_ms: number;
   last_opened_at: string | null;
   added_at: string;
+  /** 'file' = one of his own video files (id `uv_…`, docs/WATCH.md "Video files"); absent / 'youtube' = a YouTube video. */
+  kind?: 'youtube' | 'file';
+  /** A file: its size, name and type, and whether the device pulled its audio track out for the transcript. */
+  bytes?: number;
+  filename?: string | null;
+  mime?: string | null;
 }
 
 /** One video with its transcript so far (GET /api/watch/videos/:id). */
@@ -35,4 +42,8 @@ export interface WatchVideoDetail extends WatchVideoSummary {
   /** Windows the transcriber gave up on ("No transcript for 10:00–15:00"). */
   gaps: Array<{ start_ms: number; end_ms: number }>;
   finished_at: string | null;
+  /** A file: where the video streams from (the owner only — the web adds its media token, the Lab its Bearer). */
+  media_path?: string | null;
+  /** A file: the Real voices / ✨ cards ref (`upload:<id>`); a YouTube video's is `video:<id>`. */
+  src?: string;
 }

@@ -20,6 +20,8 @@ interface StoredList {
   id: 'mine';
   videos: WatchVideoSummary[];
   available: boolean;
+  /** Video files can be added (the server has its transcriber — docs/WATCH.md "Video files"). */
+  files_available?: boolean;
 }
 
 interface StoredPosition {
@@ -60,7 +62,7 @@ export async function cachedWatchList(): Promise<StoredList | null> {
 /** My videos from the server (kept on the device), with this device's newer positions folded in. */
 export async function refreshWatchList(): Promise<StoredList> {
   const fresh = await listWatchVideos();
-  const row: StoredList = { id: 'mine', videos: fresh.videos, available: fresh.available };
+  const row: StoredList = { id: 'mine', videos: fresh.videos, available: fresh.available, files_available: fresh.files_available ?? true };
   await getDb()?.lists.put(row).catch(() => undefined);
   return withLocalPositions(row);
 }

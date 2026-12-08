@@ -756,3 +756,113 @@
 .watch-chip-shadow:disabled {
   opacity: 0.45;
 }
+
+/* ---- 📺 his own video files (docs/WATCH.md "Video files") */
+
+.watch-video video.watch-file-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+}
+
+.watch-bar-file {
+  cursor: default;
+}
+
+.watch-file-add {
+  margin-top: 0.875rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.watch-file-add .btn {
+  min-height: 44px;
+}
+
+.watch-file-pick {
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px dashed rgba(255, 255, 255, 0.45);
+  color: #fff;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.watch-file-pick:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.watch-file-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  margin: 0 0 0.5rem;
+}
+
+.watch-file-field {
+  display: block;
+  font-size: 0.875rem;
+  margin-top: 0.5rem;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.watch-file-field .form-input {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  font-size: 1rem;
+  min-height: 44px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+
+.watch-file-progress {
+  margin-top: 0.75rem;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.watch-file-progress > span {
+  display: block;
+  height: 100%;
+  background: #a5b4fc;
+  transition: width 0.3s ease;
+}
+
+.watch-file-step {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.watch-file-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.watch-file-actions .btn {
+  flex: 1;
+}
+
+.watch-thumb-file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.75rem;
+  background: linear-gradient(150deg, #312e81, #0f172a);
+}
+
+.watch-row-badge {
+  font-size: 0.75rem;
+  color: var(--color-text-muted, #6b7280);
+}

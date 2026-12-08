@@ -10,13 +10,20 @@
  *   PUT    /api/watch/videos/:id/position    { position_ms } — where I am (resume)
  *   POST   /api/watch/videos/:id/retry       a failed transcript, from where it stopped → 202
  *   DELETE /api/watch/videos/:id             off my list (the shared transcript is kept)
+ *
+ * His own video files (docs/WATCH.md "Video files"; ids `uv_…`, 🎧 My audio rows with media 'video') are in
+ * the same list and answer the same GET / position / retry routes — owner only (404 for anyone else);
+ * DELETE deletes the file itself. They are uploaded through /api/my-audio { media: 'video' }.
  */
 import { Hono } from 'hono';
 import type { Env } from '../types';
-import { WATCH_MAX_MINUTES, parseYouTubeVideoId, youtubeWatchUrl } from '@shared/watch';
+import { WATCH_MAX_MINUTES, isWatchFileId, parseYouTubeVideoId, youtubeWatchUrl } from '@shared/watch';
 import { trackServer } from '../services/analytics/server-events';
 import { getVideo, getVideoUser, insertVideo, linkVideoUser, myVideos, savePosition, touchVideoUser, unlinkVideoUser, updateVideo, videoDetail, videoSummary, type WatchVideoRow } from '../services/watch/store';
 import { isWatchFakeMode, resetFailedVideo, runWatchTranscriptJob, watchTranscriptAvailable, type WatchTranscriptMessage } from '../services/watch/job';
+import { myVideoFile, myVideoFiles, saveVideoFilePosition, touchVideoFile, watchFileDetail, watchFileSummary } from '../services/watch/files';
+import { deleteUserAudio, getUserAudio, resetFailedUserAudio, runUserAudioJob, type UserAudioMessage } from '../services/user-audio';
+import { isFakeMode, transcriptionAvailable } from '../services/podcasts/job';
 
 const routes = new Hono<{ Bindings: Env }>();
 
@@ -96,11 +103,76 @@ export async function youtubeMeta(videoId: string, fetchImpl: typeof fetch = fet
 routes.get('/watch', async (c) => {
   const uid = userId(c);
   if (!uid) return c.json({ error: 'Unauthorized' }, 401);
-  const rows = await myVideos(c.env.DB, uid);
+  const [rows, files] = await Promise.all([myVideos(c.env.DB, uid), myVideoFiles(c.env.DB, uid)]);
+  // YouTube videos and his own video files in one list, most recently opened / added first.
+  const videos = [
+    ...rows.map((r) => videoSummary(r, { position_ms: r.position_ms, last_opened_at: r.last_opened_at, created_at: r.added_at })),
+    ...files.map(watchFileSummary),
+  ].sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
   return c.json({
-    videos: rows.map((r) => videoSummary(r, { position_ms: r.position_ms, last_opened_at: r.last_opened_at, created_at: r.added_at })),
+    videos,
     available: watchTranscriptAvailable(c.env),
+    // Video files are transcribed by the My audio pipeline (Soniox).
+    files_available: transcriptionAvailable(c.env),
   });
+});
+
+/** ISO-ish time to sort the list by (D1's "YYYY-MM-DD HH:MM:SS" and ISO strings compare alike once the T / space match). */
+function sortKey(v: { last_opened_at: string | null; added_at: string }): string {
+  return (v.last_opened_at ?? v.added_at ?? '').replace('T', ' ');
+}
+
+// ---------------- 📺 his own video files (docs/WATCH.md "Video files"): owner only, 404 for anyone else
+
+async function startFileJob(c: { env: Env; executionCtx: ExecutionContext }, id: string): Promise<void> {
+  if (isFakeMode(c.env)) {
+    c.executionCtx.waitUntil(runUserAudioJob(c.env, id, { requeue: async () => {} }).then(() => undefined));
+    return;
+  }
+  await c.env.AUDIO_LESSON_QUEUE.send({ kind: 'user_audio', audioId: id } satisfies UserAudioMessage as never);
+}
+
+routes.put('/watch/videos/:id/position', async (c, next) => {
+  if (!isWatchFileId(c.req.param('id'))) return next();
+  const uid = userId(c);
+  if (!uid) return c.json({ error: 'Unauthorized' }, 401);
+  const row = await myVideoFile(c.env.DB, uid, c.req.param('id'));
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  const body = await c.req.json<{ position_ms?: unknown }>().catch(() => ({} as { position_ms?: unknown }));
+  const pos = typeof body.position_ms === 'number' && Number.isFinite(body.position_ms) && body.position_ms >= 0 ? body.position_ms : null;
+  if (pos === null) return c.json({ error: 'position_ms must be a number of milliseconds' }, 400);
+  await saveVideoFilePosition(c.env.DB, row.id, pos);
+  return c.json({ saved: true });
+});
+
+routes.post('/watch/videos/:id/retry', async (c, next) => {
+  if (!isWatchFileId(c.req.param('id'))) return next();
+  const uid = userId(c);
+  if (!uid) return c.json({ error: 'Unauthorized' }, 401);
+  const row = await myVideoFile(c.env.DB, uid, c.req.param('id'));
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  if (row.status !== 'failed') return c.json({ video: watchFileDetail(row) }, row.status === 'ready' ? 200 : 202);
+  if (!transcriptionAvailable(c.env)) return c.json({ error: 'Transcription is not set up on the server yet' }, 503);
+  await resetFailedUserAudio(c.env.DB, row);
+  await startFileJob(c, row.id);
+  void trackServer('watch.retry', { file: true }, { env: c.env, userId: uid });
+  return c.json({ video: watchFileDetail((await getUserAudio(c.env.DB, row.id))!) }, 202);
+});
+
+routes.on(['GET', 'DELETE'], '/watch/videos/:id', async (c, next) => {
+  if (!isWatchFileId(c.req.param('id'))) return next();
+  const uid = userId(c);
+  if (!uid) return c.json({ error: 'Unauthorized' }, 401);
+  const row = await myVideoFile(c.env.DB, uid, c.req.param('id'));
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  if (c.req.method === 'DELETE') {
+    // His own file: removing it from Watch deletes it — the video, its audio track, transcript, index and ✨ suggestions.
+    await deleteUserAudio(c.env, row);
+    void trackServer('watch.file_delete', { status: row.status }, { env: c.env, userId: uid });
+    return c.json({ removed: true, deleted: true });
+  }
+  await touchVideoFile(c.env.DB, row.id);
+  return c.json({ video: watchFileDetail(row) });
 });
 
 routes.post('/watch/videos', async (c) => {
@@ -108,6 +180,8 @@ routes.post('/watch/videos', async (c) => {
   if (!uid) return c.json({ error: 'Unauthorized' }, 401);
   const body = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
   const input = typeof body.video_id === 'string' ? body.video_id : typeof body.url === 'string' ? body.url : '';
+  // His own video files are added by uploading them (POST /api/my-audio { media: 'video' }), never here.
+  if (isWatchFileId(input)) return c.json({ error: 'Video files are added by uploading them' }, 400);
   const id = parseYouTubeVideoId(input.slice(0, 2000));
   if (!id) return c.json({ error: 'Paste a YouTube video link (youtube.com/watch?v=… or youtu.be/…)' }, 400);
   const source = body.source === 'share' || body.source === 'show' ? body.source : 'paste';

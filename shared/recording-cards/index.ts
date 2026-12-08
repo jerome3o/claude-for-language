@@ -11,6 +11,7 @@
  */
 import { EMPTY_POPUPS, popupSkipReason, type WordFacts } from '../conversation/popups';
 import { formatClipTime, sourcePath } from '../real-voices';
+import { isWatchFileId } from '../watch/files';
 
 /** The recordings a card can be made from — Real voices source kinds. */
 export type RecordingKind = 'video' | 'upload' | 'podcast';
@@ -166,9 +167,11 @@ export interface RecordingSourceFields {
 export function recordingSourceLine(note: RecordingSourceFields): string | null {
   const ref = parseRecordingRef(note.recording_ref);
   if (!ref) return null;
-  const title = (note.recording_title ?? '').trim() || `a ${RECORDING_KIND_NOUNS[ref.kind]}`;
+  // One of his video files (an upload `uv_…`, played in 📺 Watch) is a video.
+  const video = ref.kind === 'upload' && isWatchFileId(ref.id);
+  const title = (note.recording_title ?? '').trim() || `a ${video ? 'video' : RECORDING_KIND_NOUNS[ref.kind]}`;
   const at = note.recording_at_ms;
-  return `${RECORDING_KIND_ICONS[ref.kind]} From ${title}${typeof at === 'number' && at >= 0 ? ` · ${formatClipTime(at)}` : ''}`;
+  return `${video ? RECORDING_KIND_ICONS.video : RECORDING_KIND_ICONS[ref.kind]} From ${title}${typeof at === 'number' && at >= 0 ? ` · ${formatClipTime(at)}` : ''}`;
 }
 
 /** Where tapping that line goes (the Watch player / the Lab's episode player / the source page), at the line. */

@@ -31,6 +31,7 @@ export function MyAudioPage() {
   const [title, setTitle] = useState('');
   const [label, setLabel] = useState('');
   const [uploading, setUploading] = useState<number | null>(null);
+  const [videoHint, setVideoHint] = useState(false);
   const resumeRef = useRef<MyAudioItem | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -59,6 +60,8 @@ export function MyAudioPage() {
   const pick = (f: File | undefined) => {
     if (!f) return;
     setFile(f);
+    // A video belongs in 📺 Watch (docs/WATCH.md "Video files"): it plays there with its transcript following.
+    setVideoHint(f.type.startsWith('video/') || /\.(mkv|mov|m4v)$/i.test(f.name));
     // The same file again: resume its unfinished upload.
     resumeRef.current = (items ?? []).find((it) => it.status === 'uploading' && it.filename === f.name && it.bytes === f.size) ?? null;
     setTitle(resumeRef.current?.title ?? f.name.replace(/\.[a-z0-9]+$/i, ''));
@@ -95,7 +98,7 @@ export function MyAudioPage() {
         <h1 style={{ fontSize: '1.5rem', margin: '0.5rem 0' }}>🎧 My audio</h1>
         <p className="rv-muted">
           Add audio you have — a course, an audiobook, a recording. It is transcribed sentence by sentence (Chinese, pinyin, English),
-          and its voices then play your words in the explorer and on listening cards. Only you can hear it.
+          and its voices then play your words in the explorer and on listening cards. Only you can hear it. Video files go in 📺 Watch.
         </p>
         {!available && <p className="rv-notice">Transcription isn't set up on the server yet.</p>}
 
@@ -108,6 +111,12 @@ export function MyAudioPage() {
           ) : (
             <>
               <p className="rv-zh" style={{ fontSize: '1rem' }}>{file.name} · {formatBytes(file.size)}{resumeRef.current ? ' · resuming' : ''}</p>
+              {videoHint && (
+                <p className="rv-notice" data-testid="my-audio-video-hint">
+                  This is a video — add it in 📺 Watch instead to watch it with the transcript following (only its sound is used here).{' '}
+                  <button type="button" className="rv-btn" onClick={() => navigate('/watch')}>📺 Go to Watch</button>
+                </p>
+              )}
               <label className="rv-muted" style={{ display: 'block', marginTop: '0.5rem' }}>
                 Title
                 <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: '100%', fontSize: '1rem', minHeight: 44 }} data-testid="my-audio-title" />

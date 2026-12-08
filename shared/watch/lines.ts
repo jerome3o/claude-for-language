@@ -204,7 +204,8 @@ export function watchedFraction(positionMs: number | null | undefined, durationM
   return Math.min(1, Math.max(0, positionMs / durationMs));
 }
 
-export type WatchStatus = 'queued' | 'transcribing' | 'translating' | 'ready' | 'failed';
+/** `uploading` = one of his video files whose upload isn't finished yet (docs/WATCH.md "Video files"). */
+export type WatchStatus = 'uploading' | 'queued' | 'transcribing' | 'translating' | 'ready' | 'failed';
 
 /** The transcript's state, as the list and the player say it. */
 export function watchStatusLine(v: {
@@ -216,6 +217,8 @@ export function watchStatusLine(v: {
   error?: string | null;
 }): string {
   switch (v.status) {
+    case 'uploading':
+      return 'Upload not finished — pick the file again to resume';
     case 'queued':
       return 'Waiting to start the transcript…';
     case 'transcribing': {

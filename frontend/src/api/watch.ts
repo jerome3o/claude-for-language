@@ -20,7 +20,7 @@ async function json<T>(url: string, options?: RequestInit): Promise<T> {
   return response.json();
 }
 
-export function listWatchVideos(): Promise<{ videos: WatchVideoSummary[]; available: boolean }> {
+export function listWatchVideos(): Promise<{ videos: WatchVideoSummary[]; available: boolean; files_available?: boolean }> {
   return json('/watch');
 }
 

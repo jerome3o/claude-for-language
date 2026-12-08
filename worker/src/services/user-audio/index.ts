@@ -12,8 +12,16 @@
  * automatic pinyin, the same translator, checkpointed on the row and resumable on
  * audio-lesson-queue (`{ kind: 'user_audio', audioId }`). Ready → indexed for Real voices
  * (kind 'upload', owner_id = the uploader).
+ *
+ * 📺 Video files (docs/WATCH.md "Video files") are rows of the same table with media 'video' and an id
+ * starting `uv_`: the same upload (up to 4 GB), plus — when the device could pull it out without
+ * re-encoding — the video's AUDIO TRACK as a second multipart upload (`….track.<ext>`, parts in
+ * user_audio_track_parts). Soniox transcribes the track (tens of MB) rather than the video; without
+ * one it gets the video itself (mp4 / webm are formats it reads). Listed and played in Watch, never
+ * in My audio.
  */
 import type { Env } from '../../types';
+import { WATCH_FILE_ID_PREFIX, WATCH_FILE_MAX_BYTES, WATCH_FILE_MAX_MINUTES, WATCH_FILE_TYPES, WATCH_TRACK_MAX_BYTES, formatFileSize, watchFileExtension } from '@shared/watch';
 import { trackServer } from '../analytics/server-events';
 import { fakeTokens, isFakeMode, MAX_ATTEMPTS, SOFT_DEADLINE_MS, sonioxClient, type SttClient } from '../podcasts/job';
 import { tokensToSegments, untranslated, withPinyin, type PodcastSegment } from '../podcasts/segments';
@@ -44,6 +52,19 @@ export const USER_AUDIO_TYPES: Record<string, string> = {
   flac: 'audio/flac',
 };
 
+/** The audio track pulled out of a video (by extension): what Soniox hears and Real voices plays. */
+export const VIDEO_TRACK_TYPES: Record<string, string> = {
+  aac: 'audio/aac',
+  m4a: 'audio/mp4',
+  webm: 'audio/webm',
+  ogg: 'audio/ogg',
+  opus: 'audio/ogg',
+  mp3: 'audio/mpeg',
+};
+
+export type UserAudioMedia = 'audio' | 'video';
+export type UploadPart = 'file' | 'track';
+
 export type UserAudioStatus = 'uploading' | 'queued' | 'transcribing' | 'translating' | 'ready' | 'failed';
 
 export interface UserAudioRow {
@@ -72,6 +93,16 @@ export interface UserAudioRow {
   created_at: string;
   updated_at: string;
   finished_at: string | null;
+  /** 'video' = a 📺 Watch video file (id `uv_…`). */
+  media: UserAudioMedia;
+  /** A video's audio track (what is transcribed), while uploading its own multipart upload. */
+  track_key: string | null;
+  track_mime: string | null;
+  track_bytes: number | null;
+  track_upload_id: string | null;
+  /** Watch's resume point and when it was last opened (video files). */
+  position_ms: number;
+  last_opened_at: string | null;
 }
 
 export interface UserAudioMessage {
@@ -102,7 +133,7 @@ export function partCount(bytes: number, partSize = PART_SIZE): number {
 }
 
 /** What the apps get (no transcript JSON). */
-export function userAudioView(r: UserAudioRow, partsDone: number[] = []) {
+export function userAudioView(r: UserAudioRow, partsDone: number[] = [], trackPartsDone: number[] = []) {
   const segs = r.segments_json ? parseSegments(r.segments_json) : [];
   return {
     id: r.id,
@@ -121,6 +152,14 @@ export function userAudioView(r: UserAudioRow, partsDone: number[] = []) {
     part_size: r.part_size,
     parts_total: partCount(r.bytes, r.part_size),
     parts_done: partsDone,
+    media: r.media ?? 'audio',
+    // A video's audio track (pulled out on the device): its upload, like the file's.
+    has_track: !!r.track_key,
+    track_bytes: r.track_bytes ?? null,
+    track_parts_total: r.track_key && r.track_bytes ? partCount(r.track_bytes, r.part_size) : 0,
+    track_parts_done: trackPartsDone,
+    position_ms: r.position_ms ?? 0,
+    last_opened_at: r.last_opened_at ?? null,
     src: sourceRef('upload', r.id),
     created_at: r.created_at,
     finished_at: r.finished_at,
@@ -140,8 +179,13 @@ export async function getUserAudio(db: D1Database, id: string): Promise<UserAudi
   return db.prepare('SELECT * FROM user_audio WHERE id = ?').bind(id).first<UserAudioRow>();
 }
 
-export async function listUserAudio(db: D1Database, userId: string): Promise<UserAudioRow[]> {
-  const rows = await db.prepare('SELECT * FROM user_audio WHERE user_id = ? ORDER BY created_at DESC LIMIT 200').bind(userId).all<UserAudioRow>();
+/** His files of one kind: audio (🎧 My audio) or video (📺 Watch) — a file shows in one place only. */
+export async function listUserAudio(db: D1Database, userId: string, media: UserAudioMedia = 'audio'): Promise<UserAudioRow[]> {
+  const order = media === 'video' ? 'COALESCE(last_opened_at, created_at)' : 'created_at';
+  const rows = await db
+    .prepare(`SELECT * FROM user_audio WHERE user_id = ? AND COALESCE(media, 'audio') = ? ORDER BY ${order} DESC LIMIT 200`)
+    .bind(userId, media)
+    .all<UserAudioRow>();
   return rows.results ?? [];
 }
 
@@ -154,8 +198,10 @@ export async function updateUserAudio(db: D1Database, id: string, fields: Partia
     .run();
 }
 
-export async function partsDone(db: D1Database, id: string): Promise<Array<{ n: number; etag: string; bytes: number }>> {
-  const rows = await db.prepare('SELECT n, etag, bytes FROM user_audio_parts WHERE audio_id = ? ORDER BY n').bind(id).all<{ n: number; etag: string; bytes: number }>();
+const PARTS_TABLE: Record<UploadPart, string> = { file: 'user_audio_parts', track: 'user_audio_track_parts' };
+
+export async function partsDone(db: D1Database, id: string, which: UploadPart = 'file'): Promise<Array<{ n: number; etag: string; bytes: number }>> {
+  const rows = await db.prepare(`SELECT n, etag, bytes FROM ${PARTS_TABLE[which]} WHERE audio_id = ? ORDER BY n`).bind(id).all<{ n: number; etag: string; bytes: number }>();
   return rows.results ?? [];
 }
 
@@ -165,69 +211,144 @@ export class UserAudioError extends Error {
   }
 }
 
-/** Start an upload: the row + the R2 multipart upload. */
+/**
+ * Start an upload: the row + the R2 multipart upload. `media: 'video'` = a 📺 Watch video file (up to
+ * 4 GB, id `uv_…`), optionally with `track { ext | filename, bytes }` — its audio track, pulled out on
+ * the device, uploaded alongside (a second multipart upload) and transcribed instead of the video.
+ */
 export async function startUpload(
   env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>,
   userId: string,
-  input: { title?: unknown; label?: unknown; filename?: unknown; mime?: unknown; bytes?: unknown },
+  input: { title?: unknown; label?: unknown; filename?: unknown; mime?: unknown; bytes?: unknown; media?: unknown; duration_ms?: unknown; track?: unknown },
 ): Promise<UserAudioRow> {
   const filename = typeof input.filename === 'string' ? input.filename.slice(0, 200) : null;
-  const ext = audioExtension(filename, typeof input.mime === 'string' ? input.mime : null);
-  if (!ext) throw new UserAudioError('That file isn’t an audio type we take (mp3, m4a, aac, wav, ogg / opus, webm, flac)', 415);
+  const video = input.media === 'video';
+  const givenMime = typeof input.mime === 'string' ? input.mime : null;
+  const ext = video ? watchFileExtension(filename, givenMime) : audioExtension(filename, givenMime);
+  if (!ext) {
+    throw new UserAudioError(
+      video ? 'That isn’t a video file we take — mp4, m4v, mov, webm or mkv' : 'That file isn’t an audio type we take (mp3, m4a, aac, wav, ogg / opus, webm, flac)',
+      415,
+    );
+  }
+  const mime = video ? WATCH_FILE_TYPES[ext] : USER_AUDIO_TYPES[ext];
   const bytes = Number(input.bytes);
   if (!Number.isInteger(bytes) || bytes <= 0) throw new UserAudioError('bytes must be the file’s size', 400);
-  if (bytes > MAX_USER_AUDIO_BYTES) throw new UserAudioError('Files up to 500 MB', 413);
-  const title = (typeof input.title === 'string' && input.title.trim() ? input.title.trim() : (filename ?? 'My audio').replace(/\.[a-z0-9]+$/i, '')).slice(0, 200);
+  if (!video && bytes > MAX_USER_AUDIO_BYTES) throw new UserAudioError('Files up to 500 MB', 413);
+  if (video && bytes > WATCH_FILE_MAX_BYTES) throw new UserAudioError(`Video files up to ${formatFileSize(WATCH_FILE_MAX_BYTES)}`, 413);
+  const durationMs = typeof input.duration_ms === 'number' && Number.isFinite(input.duration_ms) && input.duration_ms > 0 ? Math.round(input.duration_ms) : null;
+  if (video && durationMs && durationMs > WATCH_FILE_MAX_MINUTES * 60_000) {
+    throw new UserAudioError(`This video is ${Math.round(durationMs / 60_000)} minutes long — the transcript can be made for videos up to ${WATCH_FILE_MAX_MINUTES} minutes`, 413);
+  }
+  // The audio track the device pulled out of the video (optional).
+  let track: { ext: string; bytes: number } | null = null;
+  if (video && input.track && typeof input.track === 'object') {
+    const t = input.track as { filename?: unknown; ext?: unknown; bytes?: unknown };
+    const named = typeof t.filename === 'string' ? (t.filename.toLowerCase().match(/\.([a-z0-9]{2,5})$/)?.[1] ?? '') : '';
+    const tExt = (typeof t.ext === 'string' ? t.ext : named).toLowerCase();
+    const tBytes = Number(t.bytes);
+    if (!VIDEO_TRACK_TYPES[tExt]) throw new UserAudioError('The audio track must be aac, m4a, webm, ogg / opus or mp3', 415);
+    if (!Number.isInteger(tBytes) || tBytes <= 0) throw new UserAudioError('track.bytes must be the audio track’s size', 400);
+    if (tBytes > WATCH_TRACK_MAX_BYTES) throw new UserAudioError(`Audio tracks up to ${formatFileSize(WATCH_TRACK_MAX_BYTES)}`, 413);
+    track = { ext: tExt, bytes: tBytes };
+  }
+  const fallbackTitle = video ? 'My video' : 'My audio';
+  const title = (typeof input.title === 'string' && input.title.trim() ? input.title.trim() : (filename ?? fallbackTitle).replace(/\.[a-z0-9]+$/i, '')).slice(0, 200);
   const label = typeof input.label === 'string' && input.label.trim() ? input.label.trim().slice(0, 120) : null;
-  const id = `ua_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
-  const mime = USER_AUDIO_TYPES[ext];
+  const id = `${video ? WATCH_FILE_ID_PREFIX : 'ua_'}${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
   const key = `${USER_AUDIO_PREFIX}${userId}/${id}.${ext}`;
   const upload = await env.AUDIO_BUCKET.createMultipartUpload(key, { httpMetadata: { contentType: mime } });
+  let trackKey: string | null = null;
+  let trackUploadId: string | null = null;
+  if (track) {
+    trackKey = `${USER_AUDIO_PREFIX}${userId}/${id}.track.${track.ext}`;
+    trackUploadId = (await env.AUDIO_BUCKET.createMultipartUpload(trackKey, { httpMetadata: { contentType: VIDEO_TRACK_TYPES[track.ext] } })).uploadId;
+  }
   await env.DB
-    .prepare(`INSERT INTO user_audio (id, user_id, title, label, filename, mime, bytes, audio_key, upload_id, part_size, status, progress) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', 'Uploading…')`)
-    .bind(id, userId, title, label, filename, mime, bytes, key, upload.uploadId, PART_SIZE)
+    .prepare(
+      `INSERT INTO user_audio (id, user_id, title, label, filename, mime, bytes, audio_key, upload_id, part_size, status, progress,
+                               media, duration_ms, track_key, track_mime, track_bytes, track_upload_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', 'Uploading…', ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      id, userId, title, label, filename, mime, bytes, key, upload.uploadId, PART_SIZE,
+      video ? 'video' : 'audio', video ? durationMs : null, trackKey, track ? VIDEO_TRACK_TYPES[track.ext] : null, track?.bytes ?? null, trackUploadId,
+    )
     .run();
   return (await getUserAudio(env.DB, id))!;
 }
 
+/** The upload a part goes to: the file itself, or a video's audio track. */
+function uploadTarget(row: UserAudioRow, which: UploadPart): { key: string; uploadId: string; bytes: number } | null {
+  if (which === 'track') return row.track_key && row.track_upload_id && row.track_bytes ? { key: row.track_key, uploadId: row.track_upload_id, bytes: row.track_bytes } : null;
+  return row.upload_id ? { key: row.audio_key, uploadId: row.upload_id, bytes: row.bytes } : null;
+}
+
 /** One part (1-based) of an upload in progress. Idempotent: a part sent again replaces its row. */
-export async function putPart(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, row: UserAudioRow, n: number, body: ArrayBuffer): Promise<{ n: number; bytes: number }> {
-  if (row.status !== 'uploading' || !row.upload_id) throw new UserAudioError('This file is already uploaded', 409);
-  const total = partCount(row.bytes, row.part_size);
+export async function putPart(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, row: UserAudioRow, n: number, body: ArrayBuffer, which: UploadPart = 'file'): Promise<{ n: number; bytes: number }> {
+  if (row.status !== 'uploading') throw new UserAudioError('This file is already uploaded', 409);
+  const target = uploadTarget(row, which);
+  if (!target) throw which === 'track' ? new UserAudioError('This upload has no audio track (or it is already uploaded)', 409) : new UserAudioError('This file is already uploaded', 409);
+  const total = partCount(target.bytes, row.part_size);
   if (!Number.isInteger(n) || n < 1 || n > total) throw new UserAudioError(`Part numbers are 1–${total}`, 400);
-  const want = n < total ? row.part_size : row.bytes - row.part_size * (total - 1);
+  const want = n < total ? row.part_size : target.bytes - row.part_size * (total - 1);
   if (body.byteLength !== want) throw new UserAudioError(`Part ${n} must be ${want} bytes (got ${body.byteLength})`, 400);
-  const upload = env.AUDIO_BUCKET.resumeMultipartUpload(row.audio_key, row.upload_id);
+  const upload = env.AUDIO_BUCKET.resumeMultipartUpload(target.key, target.uploadId);
   const part = await upload.uploadPart(n, body);
   await env.DB
-    .prepare('INSERT INTO user_audio_parts (audio_id, n, etag, bytes) VALUES (?, ?, ?, ?) ON CONFLICT(audio_id, n) DO UPDATE SET etag = excluded.etag, bytes = excluded.bytes')
+    .prepare(`INSERT INTO ${PARTS_TABLE[which]} (audio_id, n, etag, bytes) VALUES (?, ?, ?, ?) ON CONFLICT(audio_id, n) DO UPDATE SET etag = excluded.etag, bytes = excluded.bytes`)
     .bind(row.id, n, part.etag, body.byteLength)
     .run();
-  await updateUserAudio(env.DB, row.id, { progress: `Uploading… ${Math.round((n / total) * 100)}%` });
+  // How far the whole upload is (a video's track and the file), whatever order the parts came in.
+  const all = partCount(row.bytes, row.part_size) + (row.track_key && row.track_bytes ? partCount(row.track_bytes, row.part_size) : 0);
+  const have = await env.DB
+    .prepare('SELECT (SELECT COUNT(*) FROM user_audio_parts WHERE audio_id = ?1) + (SELECT COUNT(*) FROM user_audio_track_parts WHERE audio_id = ?1) AS n')
+    .bind(row.id)
+    .first<{ n: number }>();
+  await updateUserAudio(env.DB, row.id, { progress: `Uploading… ${Math.min(100, Math.round(((have?.n ?? 0) / all) * 100))}%` });
   return { n, bytes: body.byteLength };
 }
 
-/** Every part arrived: complete the upload and queue the transcription. */
+/** Every part arrived (the file's, and a video's audio track's): complete the upload(s) and queue the transcription. */
 export async function completeUpload(env: Pick<Env, 'DB' | 'AUDIO_BUCKET' | 'AUDIO_LESSON_QUEUE'>, row: UserAudioRow): Promise<UserAudioRow> {
-  if (row.status !== 'uploading' || !row.upload_id) return row;
-  const parts = await partsDone(env.DB, row.id);
-  const total = partCount(row.bytes, row.part_size);
-  const missing: number[] = [];
-  for (let n = 1; n <= total; n++) if (!parts.some((p) => p.n === n)) missing.push(n);
-  if (missing.length) throw new UserAudioError(`Parts still missing: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? '…' : ''}`, 409);
-  const upload = env.AUDIO_BUCKET.resumeMultipartUpload(row.audio_key, row.upload_id);
-  await upload.complete(parts.map((p) => ({ partNumber: p.n, etag: p.etag })));
-  await env.DB.prepare('DELETE FROM user_audio_parts WHERE audio_id = ?').bind(row.id).run();
-  await updateUserAudio(env.DB, row.id, { status: 'queued', upload_id: null, progress: 'Waiting to start…', attempts: 0, error: null });
+  if (row.status !== 'uploading') return row;
+  const plan: Array<{ which: UploadPart; target: { key: string; uploadId: string; bytes: number }; parts: Array<{ n: number; etag: string }> }> = [];
+  for (const which of ['track', 'file'] as const) {
+    const target = uploadTarget(row, which);
+    if (!target) continue;
+    const parts = await partsDone(env.DB, row.id, which);
+    const total = partCount(target.bytes, row.part_size);
+    const missing: number[] = [];
+    for (let n = 1; n <= total; n++) if (!parts.some((p) => p.n === n)) missing.push(n);
+    if (missing.length) {
+      throw new UserAudioError(`${which === 'track' ? 'Audio track parts' : 'Parts'} still missing: ${missing.slice(0, 10).join(', ')}${missing.length > 10 ? '…' : ''}`, 409);
+    }
+    plan.push({ which, target, parts });
+  }
+  for (const p of plan) {
+    await env.AUDIO_BUCKET.resumeMultipartUpload(p.target.key, p.target.uploadId).complete(p.parts.map((x) => ({ partNumber: x.n, etag: x.etag })));
+    await env.DB.prepare(`DELETE FROM ${PARTS_TABLE[p.which]} WHERE audio_id = ?`).bind(row.id).run();
+    // Saved as each one finishes: a complete retried after a failure in between doesn't complete it twice.
+    await updateUserAudio(env.DB, row.id, p.which === 'track' ? { track_upload_id: null } : { upload_id: null });
+  }
+  await updateUserAudio(env.DB, row.id, { status: 'queued', upload_id: null, track_upload_id: null, progress: 'Waiting to start…', attempts: 0, error: null });
   await env.AUDIO_LESSON_QUEUE.send({ kind: 'user_audio', audioId: row.id } satisfies UserAudioMessage as never);
-  void trackServer('my_audio.upload', { mb: Math.round(row.bytes / 1048576), parts: total }, { env: env as Env, userId: row.user_id });
+  const total = partCount(row.bytes, row.part_size);
+  if (row.media === 'video') {
+    const ext = row.audio_key.match(/\.([a-z0-9]{2,5})$/)?.[1] ?? 'other';
+    void trackServer('watch.file_upload', { mb: Math.round(row.bytes / 1048576), parts: total, track: !!row.track_key, ext }, { env: env as Env, userId: row.user_id });
+  } else {
+    void trackServer('my_audio.upload', { mb: Math.round(row.bytes / 1048576), parts: total }, { env: env as Env, userId: row.user_id });
+  }
   return (await getUserAudio(env.DB, row.id))!;
 }
 
-/** Remove a file: the R2 object (or the unfinished upload), its index and the row. */
+/** Remove a file: the R2 object(s) (or the unfinished uploads), its index, its suggestions and the row. */
 export async function deleteUserAudio(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, row: UserAudioRow): Promise<void> {
   if (row.upload_id) await env.AUDIO_BUCKET.resumeMultipartUpload(row.audio_key, row.upload_id).abort().catch(() => {});
+  if (row.track_key && row.track_upload_id) await env.AUDIO_BUCKET.resumeMultipartUpload(row.track_key, row.track_upload_id).abort().catch(() => {});
   await env.AUDIO_BUCKET.delete(row.audio_key).catch(() => {});
+  if (row.track_key) await env.AUDIO_BUCKET.delete(row.track_key).catch(() => {});
   await deleteSource(env.DB, sourceRef('upload', row.id));
   // ✨ Its card suggestions go, and cards made from it forget it (its title leaves them too).
   await env.DB.prepare('DELETE FROM recording_card_jobs WHERE src = ?').bind(sourceRef('upload', row.id)).run();
@@ -282,7 +403,7 @@ export async function runUserAudioJob(env: Env, id: string, deps: UserAudioJobDe
     let durationMs = row.duration_ms;
     if (fake) {
       tokens = fakeTokens();
-      durationMs = 30_000;
+      durationMs = row.duration_ms ?? 30_000; // a video file: the length its device read
     } else {
       const stt = deps.stt ?? ((env.SONIOX_API_KEY || '').trim() ? sonioxClient(env.SONIOX_API_KEY!.trim()) : null);
       if (!stt) return fail('transcribe', new Error('Transcription is not configured on the server'), true);
