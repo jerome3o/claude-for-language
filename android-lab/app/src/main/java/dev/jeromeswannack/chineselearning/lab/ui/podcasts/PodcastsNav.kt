@@ -307,6 +307,31 @@ class EpisodeViewModel(private val app: LabApp, private val id: String, private 
     private val speed: Double get() = if (local.value.slow) 0.75 else 1.0
     private val starts: List<Long> get() = local.value.segments.map { it.start_ms }
 
+    /** ▶ on a segment = just that segment, ▶ on the bar = plays on, ⏮ / ⏭ in the mode in use (EpisodeTransport). */
+    private val transport = EpisodeTransport(
+        player,
+        object : EpisodeTransport.Host {
+            override val spans: List<Podcasts.Span> get() = local.value.segments.map { Podcasts.Span(it.start_ms, it.end_ms) }
+            override val current: Int get() = local.value.current
+            override val speed: Double get() = this@EpisodeViewModel.speed
+
+            override fun setCurrent(i: Int, positionMs: Long?) {
+                local.update { it.copy(current = i, positionMs = positionMs ?: it.positionMs) }
+            }
+
+            // Never while a microphone is open (🎤 Say it).
+            override fun mayPlay(): Boolean = PlaybackBus.mayPlay() && ensureLoaded()
+
+            override fun canSeek(): Boolean = player.state.value.loaded || (local.value.canPlay && ensureLoaded())
+
+            override fun played(from: String, mode: Podcasts.PlayMode) {
+                app.haptics.tick()
+                local.update { it.copy(notice = null) }
+                app.analytics.track("podcast.play", mapOf("from" to from, "slow" to local.value.slow, "mode" to mode.analytics))
+            }
+        },
+    )
+
     init {
         player.onEnded = { local.update { it.copy(playing = false) } }
         player.onError = { msg -> local.update { it.copy(playing = false, notice = msg) } }
@@ -334,9 +359,10 @@ class EpisodeViewModel(private val app: LabApp, private val id: String, private 
             player.state.collect { s ->
                 local.update { u ->
                     var next = u.copy(playing = s.playing, positionMs = s.positionMs)
-                    // The transcript follows the audio: the segment playing is the current one.
+                    // The transcript follows the audio: the segment playing is the current one (in a segment-only
+                    // play, the segment being played — its tail never lights up the next one).
                     if (s.playing && u.segments.isNotEmpty()) {
-                        val at = Podcasts.followIndex(u.segments.map { it.start_ms }, s.positionMs)
+                        val at = transport.follow(s.positionMs)
                         if (at >= 0 && at != u.current) next = next.copy(current = at)
                     }
                     next
@@ -461,7 +487,8 @@ class EpisodeViewModel(private val app: LabApp, private val id: String, private 
         }
     }
 
-    // ---- playback: the episode plays straight through; the transcript follows it
+    // ---- playback (EpisodeTransport): ▶ on a segment plays just that segment and pauses at its end; ▶ on the bar
+    // plays on and the transcript follows it (Jerome, Dec 2026 — until then ▶ on a segment played on from there).
 
     private fun ensureLoaded(): Boolean {
         val f = store.savedFile(id)
@@ -472,64 +499,23 @@ class EpisodeViewModel(private val app: LabApp, private val id: String, private 
         return true
     }
 
-    /** Start playing from [fromMs] (on): never while a microphone is open (🎤 Say it). */
-    private fun startAt(fromMs: Long, from: String): Boolean {
-        if (!PlaybackBus.mayPlay()) return false
-        if (!ensureLoaded()) return false
-        app.haptics.tick()
-        local.update { it.copy(notice = null) }
-        player.play(fromMs, speed)
-        app.analytics.track("podcast.play", mapOf("from" to from, "slow" to local.value.slow))
-        return true
-    }
+    /** ▶ in a segment's corner: play just that segment (again from its start when tapped again; ⏸ while it plays). */
+    fun playFrom(i: Int) = transport.playSegment(i)
 
-    /** ▶ in a segment's corner: play the episode FROM there (⏸ when it is the one playing). */
-    fun playFrom(i: Int) {
-        val u = local.value
-        val s = u.segments.getOrNull(i) ?: return
-        if (u.playing && i == u.current) return pause()
-        local.update { it.copy(current = i) }
-        startAt(Podcasts.playFrom(s.start_ms), "segment")
-    }
+    /** The bar's ▶ / ⏸: play on from where it stopped, or from the current segment when it was moved. */
+    fun toggle() = transport.bar()
 
-    /** The bar's ▶ / ⏸: carry on from where it stopped, or from the current segment when it was moved. */
-    fun toggle() {
-        val u = local.value
-        if (u.playing) return pause()
-        val s = u.segments.getOrNull(u.current) ?: return
-        val pos = player.state.value.positionMs
-        val loaded = player.state.value.loaded
-        // Where the player stands is still in the current segment: resume there; else start the segment.
-        if (loaded && pos > 0 && Podcasts.followIndex(starts, pos) == u.current && PlaybackBus.mayPlay()) {
-            app.haptics.tick()
-            player.resume(speed)
-            app.analytics.track("podcast.play", mapOf("from" to "bar", "slow" to u.slow))
-        } else {
-            startAt(Podcasts.playFrom(s.start_ms), "bar")
-        }
-    }
+    fun pause() = transport.pause()
 
-    fun pause() {
-        player.pause()
-    }
-
-    fun next() = step(+1)
-    fun prev() = step(-1)
-
-    /** ⏮ / ⏭: the segment before / after, playing on when it was playing. */
-    private fun step(d: Int) {
-        val u = local.value
-        val i = (u.current + d).coerceIn(0, maxOf(0, u.segments.size - 1))
-        if (i == u.current) return
-        moveTo(i, Podcasts.playFrom(u.segments[i].start_ms))
-    }
+    fun next() = transport.step(+1)
+    fun prev() = transport.step(-1)
 
     /** ⏪ / ⏩ 10 s. */
     fun skip(back: Boolean) {
         val u = local.value
         if (u.segments.isEmpty()) return
         val pos = Podcasts.skip(u.positionMs, if (back) -Podcasts.SKIP_MS else Podcasts.SKIP_MS, u.durationMs)
-        moveTo(Podcasts.followIndex(starts, pos), pos)
+        transport.moveTo(Podcasts.followIndex(starts, pos), pos)
     }
 
     /** The timeline: tap / drag = that moment of the episode. */
@@ -537,14 +523,7 @@ class EpisodeViewModel(private val app: LabApp, private val id: String, private 
         val u = local.value
         if (u.segments.isEmpty()) return
         val ms = (fraction * u.durationMs).toLong()
-        moveTo(Podcasts.followIndex(starts, ms), ms)
-    }
-
-    private fun moveTo(i: Int, ms: Long) {
-        if (i < 0) return
-        local.update { it.copy(current = i, positionMs = ms) }
-        if (local.value.playing) player.play(ms, speed)
-        else if (player.state.value.loaded || (local.value.canPlay && ensureLoaded())) player.seek(ms)
+        transport.moveTo(Podcasts.followIndex(starts, ms), ms)
     }
 
     fun toggleSlow() {

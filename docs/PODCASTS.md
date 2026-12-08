@@ -2,8 +2,8 @@
 
 Listen to real Chinese podcasts a sentence at a time. Subscribe to a podcast by its RSS feed,
 browse its episodes, tap **✨ Transcribe** on one, and the episode comes back cut into
-sentence-sized segments of about 6–25 seconds — each with its Chinese, pinyin and English. The episode plays straight
-through and the transcript follows it like a lyrics view; ▶ on a segment plays from there. Listen
+sentence-sized segments of about 6–25 seconds — each with its Chinese, pinyin and English. ▶ on a segment plays just
+that line (tap again to hear it again); ▶ at the bottom plays on, and the transcript follows it like a lyrics view. Listen
 first, then check yourself: a tap on the segment uncovers the Chinese, then the pinyin, then the
 English, and 🎤 practises saying it. Words go to your decks from the word chips (the language
 explorer), and a stretch of an episode can become a mini lesson.
@@ -23,11 +23,30 @@ feed", `routes/podcast.ts`), which publishes a learner's own audio lessons as RS
 - **/podcasts/feed?url=** — the podcast's cover, Subscribe / ✓ Subscribed, and every episode with
   its date, length and size; **✨ Transcribe** (or 🎧 Listen once it is), a progress bar while it is
   being made. Episodes over 150 minutes can't be transcribed.
-- **/podcasts/episodes/:id** — the player (immersive). **The episode plays straight through**
-  (Jerome, Dec 2026: "I don't like the way that it cuts up and stops playing … the chopping and
-  deciding when to cut the audio isn't quite right"; before, ▶ played one segment and stopped, with
-  "▶▶ Keep playing" as an option):
-  - **Follow along.** The segment playing is the CURRENT one — orange border, "● Now playing" in
+- **/podcasts/episodes/:id** — the player (immersive). **Two ways to play** (`Podcasts.PlayMode`,
+  the buttons in `ui/podcasts/EpisodeTransport.kt`, `EpisodeTransportTest`) — Jerome, Dec 2026: "if I click it on
+  the section start button, it just plays that section. Whereas if I click it at the bottom, it will play
+  continuously until I either pause it or play from a segment again. That way I can repeat one section over and
+  over without it moving on to the next one":
+  - **▶ on a segment plays just that segment**: from 150 ms before its start (`Podcasts.playFrom`) to its end, then
+    it pauses. The stop (`Podcasts.segmentStop`) is the segment's `end_ms` + 120 ms (the last syllable's release),
+    never past the next segment's start (an overlap: its own end) — so the last syllable is never cut and the next
+    segment's first is never heard. It is the player's OWN position reaching that point — an ExoPlayer
+    `PlayerMessage` at that media position, the same at every speed, with the 40 ms ticker checking
+    `Podcasts.reachedStop` as a safety net — never a wall-clock timer. While it plays the button is ⏸ and that
+    segment stays the current one (its tail never lights up the next); afterwards it stays current and its button
+    is ▶ again — a tap replays it from its start, so one line repeats tap after tap.
+  - **▶ on the bar plays on** until he pauses or taps a segment's ▶ (which switches to just that segment). After a
+    segment-only play has stopped, the bar's ▶ plays on from where it stopped into the following segments — no jump
+    back (`Podcasts.barResumes`).
+  - **⏮ / ⏭ keep the mode** (`Podcasts.Playback.step`): in continuous play they move and play on; during or right
+    after a segment-only play they play just the previous / next segment (step line by line); paused (⏸, 🎤, a call)
+    they just move. ⏪ / ⏩ and the timeline while a segment-only play runs play on to that segment's end.
+  - History: at first ▶ played one segment and stopped (with "▶▶ Keep playing"); then, early Dec 2026, the episode
+    always played straight through and ▶ on a segment played on from there (Jerome: "the chopping and deciding when
+    to cut the audio isn't quite right"); a little later he asked for the two modes above. The segment-only stop now
+    uses the player's exact position (ExoPlayer with index seeking, "Checking the timing").
+  - **Follow along** (continuous play). The segment playing is the CURRENT one — orange border, "● Now playing" in
     its header (even while it is still covered) — picked by `Podcasts.followIndex` (core: binary
     search over the start times, 150 ms ahead; in a gap between two segments the previous one stays
     current, where two overlap the later one takes over at its start — only starts decide, so the
@@ -36,9 +55,8 @@ feed", `routes/podcast.ts`), which publishes a learner's own audio lessons as RS
     and so does playing from a segment, pressing play, or playback reaching a segment that is on
     screen again — the usual lyrics-view behaviour.
   - **Each segment card**: number, time, speaker (when the transcript has several), then two round
-    buttons in the top-right corner: **🎤** (once the Chinese shows) and **▶ = play FROM here** —
-    seek to the segment's start minus 150 ms (`Podcasts.playFrom`) and play on; on the segment
-    playing it is ⏸. **The whole card is the reveal target** (Jerome: the hit box was "really
+    buttons in the top-right corner: **🎤** (once the Chinese shows) and **▶ = play just this segment**
+    (above; "Play segment N" to TalkBack); on the segment playing it is ⏸. **The whole card is the reveal target** (Jerome: the hit box was "really
     hard"): the header row, the gaps, the English, the open space at the bottom (cards are ≥ 128 dp
     with 22 dp of open space under the text) — everything except ▶, 🎤 and the word chips, which take
     their own taps first (a tap between chips reveals). Covered → Chinese (word chips from the
@@ -62,8 +80,8 @@ feed", `routes/podcast.ts`), which publishes a learner's own audio lessons as RS
     new-words picker — a segment's words are added from the word chips → explorer); the picker's
     Lab UI (`CoachNewWordsSheet`) went with it. `shared/coach/newWords.ts` and its parity-tested
     Lab port `CoachNewWords` stay (the web's Coach code and the parity fixtures use them).
-  - The bar: a timeline (tap / drag = that moment of the episode), ⏮ ⏪ 10 s ▶/⏸ ⏩ 10 s ⏭ (⏮ ⏭ =
-    the segment before / after), **🐢 0.75×** (pitch kept) and **👁** — what untapped segments show
+  - The bar: a timeline (tap / drag = that moment of the episode), ⏮ ⏪ 10 s ▶/⏸ ⏩ 10 s ⏭ (▶ plays on;
+    ⏮ ⏭ = the segment before / after, in the mode in use), **🐢 0.75×** (pitch kept) and **👁** — what untapped segments show
     (Listen first / Chinese / + pinyin / Everything; still useful with continuous playback: listen
     first, then uncover).
   - ⋯: 🎓 Make a mini lesson from the segment on screen, 🗑 Delete the audio from this phone,
@@ -262,7 +280,7 @@ the asker's link (the first real Transcribe, 13 Oct 2026, failed on that foreign
 ## Analytics
 
 `podcast.subscribe`, `podcast.transcribe`, `podcast.lesson_created`, `server.podcast_transcribed`
-(server); `podcast.open`, `podcast.download`, `podcast.play { from: segment | bar, slow }`, `podcast.reveal`,
+(server); `podcast.open`, `podcast.download`, `podcast.play { from: segment | bar | step, mode: segment | continuous, slow }`, `podcast.reveal`,
 `podcast.make_lesson`, `podcast.unsubscribe`, `coach.practise_say { surface: podcast_segment }` (Lab). Old
 paths (Lab apps before Dec 2026): `podcast.segment_play` → `podcast.play`, `podcast.add_card` →
 `explorer.add_card`. Ids / enums / counts only.
@@ -292,8 +310,9 @@ translates them 40 a call (`translate.ts`, `structuredCall`), checkpointed per b
 'podcast_episode' }`, resumable stages, 3 attempts per stage, stale jobs nudged). ONE transcription per episode for everyone.
 E2E_TEST_MODE: inline fake (silence + canned lines); no `SONIOX_API_KEY` → `transcription_available: false`. "Make a mini lesson"
 reuses the companion-lesson writer on a 60-segment stretch (`lesson.ts`, `{ kind: 'podcast_lesson' }`), created in the learner's
-own account, never sent. Lab: `ui/podcasts/` (list, feed, the player: the episode plays straight through and the transcript follows
-it — `Podcasts.followIndex` / `Follow`, "↓ Back to now" after a hand scroll —, ▶ on a segment = play from there, the whole card taps
+own account, never sent. Lab: `ui/podcasts/` (list, feed, the player: ▶ on a segment plays just that segment and pauses at its end
+— `Podcasts.segmentStop`, a `PlayerMessage` at that position —, ▶ on the bar plays on and the transcript follows it — `Podcasts.followIndex` /
+`Follow`, "↓ Back to now" after a hand scroll —, ⏮ / ⏭ in the mode in use (`EpisodeTransport`, `Podcasts.Playback`), the whole card taps
 to uncover Chinese → pinyin → English, word chips → explorer, 🎤 Say it = the Coach's practise check (`SegmentPractise.kt`), ⏪ / ⏩
 10 s, 0.75×, 👁 reveal mode), `data/podcasts/` (`PodcastStore`, `EpisodePlayer`, `PodcastsSync`), core `podcasts/Podcasts.kt`.
 - `GET /api/podcasts` · `POST /api/podcasts/subscriptions { url }` · `DELETE /api/podcasts/subscriptions/:id` · `GET /api/podcasts/feed?url=&refresh=1`

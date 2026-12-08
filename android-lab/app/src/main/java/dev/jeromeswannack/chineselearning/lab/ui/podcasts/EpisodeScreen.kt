@@ -94,11 +94,12 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.RecordingCardsTags
 
 /*
- * The episode player (docs/PODCASTS.md, Lab app only for now): the transcript as segments of ≈ 3–15 s
- * while the episode plays straight through. The segment playing is the current one (orange, "Now
- * playing") and the list follows it like a lyrics view — scroll by hand and it stops following until
- * "↓ Back to now" (or until playback reaches a segment on screen). ▶ in a segment's corner plays the
- * episode FROM there; 🎤 beside it practises saying the segment. A tap anywhere else on a segment uncovers
+ * The episode player (docs/PODCASTS.md, Lab app only for now): the transcript as segments of ≈ 3–15 s.
+ * ▶ in a segment's corner plays JUST that segment and pauses at its end (tap again to hear it again);
+ * ▶ on the bar plays on (EpisodeTransport; Jerome, Dec 2026). The segment playing is the current one
+ * (orange, "Now playing") and the list follows it like a lyrics view — scroll by hand and it stops
+ * following until "↓ Back to now" (or until playback reaches a segment on screen). 🎤 beside ▶
+ * practises saying the segment. A tap anywhere else on a segment uncovers
  * one more line (the Chinese as word chips → the language explorer with its + Add as card / ⚡ Study it
  * today, then pinyin, then the English) and never changes playback; ⋯ makes a mini lesson from the
  * stretch on screen.
@@ -142,7 +143,7 @@ data class EpisodeUi(
 
 class EpisodeActions(
     val onBack: () -> Unit = {},
-    /** ▶ in segment i's corner: play the episode from there (⏸ when it is the one playing). */
+    /** ▶ in segment i's corner: play just that segment (⏸ when it is the one playing). */
     val onPlay: (Int) -> Unit = {},
     val onToggle: () -> Unit = {},
     val onPrev: () -> Unit = {},
@@ -365,8 +366,8 @@ private fun Header(ui: EpisodeUi, ep: PodcastEpisodeDto, actions: EpisodeActions
 
 /** The line above the segments. */
 internal fun hint(mode: Reveal): String = when (mode) {
-    Reveal.LISTEN -> "Listen first: the episode plays on and the segment playing lights up. ▶ on a segment plays from there. Tap anywhere on a segment to show the Chinese, then pinyin, then English. 🎤 to practise saying it."
-    else -> "▶ on a segment plays from there. Tap a segment to show more (or cover it again); tap a word to look it up or add it as a card. 🎤 to practise saying it."
+    Reveal.LISTEN -> "Listen first: the segment playing lights up. ▶ on a segment plays just that line; ▶ at the bottom plays on. Tap anywhere on a segment to show the Chinese, then pinyin, then English. 🎤 to practise saying it."
+    else -> "▶ on a segment plays just that line; ▶ at the bottom plays on. Tap a segment to show more (or cover it again); tap a word to look it up or add it as a card. 🎤 to practise saying it."
 }
 
 /** What a tap on a segment's card does next (its accessible action). */
@@ -411,7 +412,7 @@ private fun SegmentCard(i: Int, s: PodcastSegmentDto, ui: EpisodeUi, actions: Ep
                     )
                 }
             }
-            // 🎤 then ▶, the same round buttons: practise saying it (once the Chinese shows), play from here.
+            // 🎤 then ▶, the same round buttons: practise saying it (once the Chinese shows), play just this segment.
             if (shown && s.lang != "en") {
                 SegmentMicButton(i, take, onClick = { practise.onMic(i) })
                 Spacer(Modifier.width(8.dp))
@@ -419,7 +420,7 @@ private fun SegmentCard(i: Int, s: PodcastSegmentDto, ui: EpisodeUi, actions: Ep
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(if (playingThis) Lab.colors.accent else Lab.colors.accentSoft)
                     .bouncyClickable(enabled = ui.canPlay, pressedScale = 0.9f) { onPlayFrom(i) }
-                    .semantics { contentDescription = if (playingThis) "Pause" else "Play from segment ${i + 1}" }
+                    .semantics { contentDescription = if (playingThis) "Pause" else "Play segment ${i + 1}" }
                     .testTag(EpisodeTags.segmentPlay(i)),
                 contentAlignment = Alignment.Center,
             ) {

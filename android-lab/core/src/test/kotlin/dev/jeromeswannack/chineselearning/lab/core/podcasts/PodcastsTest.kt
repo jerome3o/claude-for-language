@@ -52,6 +52,98 @@ class PodcastsTest {
         assertEquals(listOf(0, 1, 2, 3), seen.distinct())
     }
 
+    // ---- ▶ on a segment plays just that segment; ▶ on the bar plays on (Dec 2026)
+
+    private val spans = listOf(
+        Podcasts.Span(0, 3800), // a gap of 400 ms before the next
+        Podcasts.Span(4200, 9500), // overlaps the next (9100)
+        Podcasts.Span(9100, 15000), // the next starts right at its end
+        Podcasts.Span(15000, 15050), // its end + tail runs into the next only 30 ms later
+        Podcasts.Span(15080, 20000), // the last
+    )
+
+    @Test
+    fun aSegmentOnlyPlayStopsAtItsEndPlusATailNeverIntoTheNextSegment() {
+        assertEquals(3800 + Podcasts.TAIL_MS, Podcasts.segmentStop(spans, 0)) // the gap leaves room for the tail
+        assertEquals(9500, Podcasts.segmentStop(spans, 1)) // overlap: its own end, never cut short
+        assertEquals(15000, Podcasts.segmentStop(spans, 2)) // the next starts at its end: stop exactly there
+        assertEquals(15080, Podcasts.segmentStop(spans, 3)) // the tail is clamped to the next segment's start
+        assertEquals(20000 + Podcasts.TAIL_MS, Podcasts.segmentStop(spans, 4)) // the last: end + tail (the file's end stops it anyway)
+        for (i in spans.indices) {
+            val stop = Podcasts.segmentStop(spans, i)
+            assertTrue(stop >= spans[i].endMs, "segment $i: the last syllable is never cut")
+            spans.getOrNull(i + 1)?.let { next -> if (next.startMs >= spans[i].endMs) assertTrue(stop <= next.startMs, "segment $i never bleeds into ${i + 1}") }
+        }
+    }
+
+    @Test
+    fun aSegmentWithoutAUsableEndStopsWhereTheNextStarts() {
+        val odd = listOf(Podcasts.Span(1000, 1000), Podcasts.Span(6000, 9000), Podcasts.Span(12000, 0))
+        assertEquals(6000, Podcasts.segmentStop(odd, 0))
+        assertEquals(12000 + Podcasts.FALLBACK_SEGMENT_MS, Podcasts.segmentStop(odd, 2))
+    }
+
+    @Test
+    fun theStopIsThePlayersOwnPositionReachingIt() {
+        val stop = Podcasts.segmentStop(spans, 0)
+        assertFalse(Podcasts.reachedStop(stop - 1, stop))
+        assertTrue(Podcasts.reachedStop(stop, stop))
+        assertTrue(Podcasts.reachedStop(stop + 40, stop))
+    }
+
+    @Test
+    fun theModeDecidesWhetherAPlayStops() {
+        val segment = Podcasts.Playback().segmentPlayed()
+        assertEquals(Podcasts.PlayMode.SEGMENT, segment.mode)
+        assertEquals(Podcasts.segmentStop(spans, 1), segment.stopAt(spans, 1))
+        assertNull(segment.barPlayed().stopAt(spans, 1))
+        assertNull(Podcasts.Playback().stopAt(spans, 1)) // continuous by default
+        assertNull(segment.stopAt(spans, 9))
+        assertEquals("segment", Podcasts.PlayMode.SEGMENT.analytics)
+        assertEquals("continuous", Podcasts.PlayMode.CONTINUOUS.analytics)
+    }
+
+    @Test
+    fun stepKeepsTheModeInUse() {
+        val continuous = Podcasts.Playback().barPlayed()
+        assertEquals(Podcasts.Step.PLAY_ON, continuous.step(playing = true))
+        assertEquals(Podcasts.Step.MOVE, continuous.step(playing = false))
+        val segment = Podcasts.Playback().segmentPlayed()
+        assertEquals(Podcasts.Step.PLAY_SEGMENT, segment.step(playing = true)) // during a segment-only play
+        assertEquals(Podcasts.Step.PLAY_SEGMENT, segment.reachedSegmentEnd().step(playing = false)) // right after it stopped itself
+        assertEquals(Podcasts.Step.MOVE, segment.paused().step(playing = false)) // he paused it: just move
+        assertEquals(Podcasts.Step.MOVE, segment.reachedSegmentEnd().paused().step(playing = false))
+        // Only a segment-only play ends at a segment's end.
+        assertFalse(continuous.reachedSegmentEnd().endedAtSegmentEnd)
+        // A new ▶ starts afresh.
+        assertFalse(segment.reachedSegmentEnd().segmentPlayed().endedAtSegmentEnd)
+        assertEquals(Podcasts.PlayMode.CONTINUOUS, segment.reachedSegmentEnd().barPlayed().mode)
+    }
+
+    @Test
+    fun aSegmentOnlyPlayKeepsItsSegmentHighlightedContinuousFollowsThePosition() {
+        assertEquals(2, Podcasts.Playback().segmentPlayed().follow(current = 2, following = 3))
+        assertEquals(3, Podcasts.Playback().barPlayed().follow(current = 2, following = 3))
+    }
+
+    @Test
+    fun theBarPlaysOnFromASegmentOnlyStopWithNoJumpBack() {
+        // Stopped at segment 2's end — exactly where segment 3 starts, so the position follows into 3 —
+        // with segment 2 still current: the bar's ▶ carries on from there.
+        val stop = Podcasts.segmentStop(spans, 2)
+        assertTrue(Podcasts.followIndex(spans.map { it.startMs }, stop) > 2)
+        assertTrue(Podcasts.barResumes(spans, stop, current = 2))
+        assertTrue(Podcasts.barResumes(spans, stop + 200, current = 2)) // reported a little late
+        // Segment 0's stop is in the gap: still segment 0.
+        assertTrue(Podcasts.barResumes(spans, Podcasts.segmentStop(spans, 0), current = 0))
+        // Paused mid-segment (either mode): carry on.
+        assertTrue(Podcasts.barResumes(spans, 6000, current = 1))
+        // Moved elsewhere (⏮ / ⏭ while paused seek the player too, so this is only a stale position): start the segment.
+        assertFalse(Podcasts.barResumes(spans, 6000, current = 4))
+        assertFalse(Podcasts.barResumes(spans, 0, current = 0)) // nothing played yet
+        assertFalse(Podcasts.barResumes(spans, 6000, current = 9))
+    }
+
     @Test
     fun playFromSeeksJustBeforeTheSegmentAndItIsCurrentAtOnce() {
         assertEquals(0, Podcasts.playFrom(50))

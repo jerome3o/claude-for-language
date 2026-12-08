@@ -89,6 +89,13 @@ class PodcastsScreenshots : LabScreenshotTest() {
         )
     }
 
+    /** ▶ on segment 2 played just that segment and paused at its end: it stays current, its button is ▶ again (tap = again). */
+    @Test fun segmentPlayed() = shoot("podcasts-14-segment-played") {
+        val u = PodcastSamples.player(current = 1, reveals = mapOf(0 to Reveal.ENGLISH, 1 to Reveal.PINYIN))
+        val spans = u.segments.map { dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts.Span(it.start_ms, it.end_ms) }
+        EpisodeScreen(u.copy(positionMs = dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts.segmentStop(spans, 1)), EpisodeActions(), practise = EpisodePractise.preview(emptyMap()))
+    }
+
     @Config(qualifiers = LabScreenshotTest.UNFOLDED)
     @Test fun unfolded() = shoot("podcasts-10-player-unfolded") {
         EpisodeScreen(PodcastSamples.player(current = 2, reveals = mapOf(0 to Reveal.ENGLISH, 1 to Reveal.ENGLISH, 2 to Reveal.PINYIN)), EpisodeActions())
