@@ -137,6 +137,12 @@ class CallActivitiesParityTest {
         assertEquals(strs(v["turn_roles"]), CallActivities.turnRoles(s), "$label turnRoles")
         assertEquals(needed(v["words_round"]), CallActivities.wordsYouNeeded(s, s.round), "$label wordsYouNeeded(round)")
         assertEquals(needed(v["words_all"]), CallActivities.wordsYouNeeded(s), "$label wordsYouNeeded")
+        v["numbers_item"]?.takeIf { it !is JsonNull }?.let {
+            assertEquals(j.decodeFromJsonElement(NumbersItem.serializer(), it), Numbers.itemAt(s, s.data.seq ?: 0), "$label numbersItemAt")
+        }
+        v["numbers_left"]?.takeIf { it !is JsonNull }?.let {
+            assertEquals(it.jsonPrimitive.int, Numbers.secondsLeft(s, s.updatedAt + 30_000), "$label numbersSecondsLeft")
+        }
     }
 
     /** Replays [steps] from [first] in Kotlin; every session (or refusal) must equal the TS one. */
@@ -368,6 +374,53 @@ class CallActivitiesParityTest {
             assertEquals(a, ActivityAction.parse(a.toJson()))
         }
         assertEquals("""{"type":"booking_set","field":"party","value":"4"}""", ActivityAction.BookingSet("party", "4").toJson().toString())
+    }
+
+    @Test fun numbersMatches() {
+        // The spec is in the catalogue under the id other features start it by.
+        assertEquals(spec(root["numbers_spec"]!!), CallActivities.find("numbers"))
+        val rd = root["numbers_readings"]!!.jsonObject
+        fun reading(e: JsonElement?) = e!!.jsonObject.let { Numbers.Reading(s(it["hanzi"])!!, s(it["pinyin"])!!) }
+        for (o in rd["ints"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(reading(o["out"]), Numbers.reading(o["n"]!!.jsonPrimitive.content.toDouble()), "numberReading $o")
+        }
+        for (o in rd["prices"]!!.jsonArray.map { it.jsonObject }) assertEquals(reading(o["out"]), Numbers.priceReading(o["j"]!!.jsonPrimitive.int), "priceReading $o")
+        for (o in rd["phones"]!!.jsonArray.map { it.jsonObject }) assertEquals(reading(o["out"]), Numbers.phoneReading(s(o["d"])!!), "phoneReading $o")
+        for (o in rd["years"]!!.jsonArray.map { it.jsonObject }) assertEquals(reading(o["out"]), Numbers.yearReading(o["y"]!!.jsonPrimitive.int), "yearReading $o")
+        for (o in rd["dates"]!!.jsonArray.map { it.jsonObject }) assertEquals(reading(o["out"]), Numbers.dateReading(o["m"]!!.jsonPrimitive.int, o["d"]!!.jsonPrimitive.int), "dateReading $o")
+        for (o in rd["times"]!!.jsonArray.map { it.jsonObject }) assertEquals(reading(o["out"]), Numbers.timeReading(o["h"]!!.jsonPrimitive.int, o["m"]!!.jsonPrimitive.int), "timeReading $o")
+        for (o in rd["groups"]!!.jsonArray.map { it.jsonObject }) assertEquals(s(o["out"]), Numbers.groupThousands(o["n"]!!.jsonPrimitive.long), "groupThousands $o")
+        for (o in rd["clocks"]!!.jsonArray.map { it.jsonObject }) assertEquals(s(o["out"]), Numbers.clock(o["v"]!!.jsonPrimitive.int), "clock $o")
+
+        val deals = root["numbers_deals"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(Numbers.LEVELS.size * 3, deals.size)
+        for (o in deals) {
+            val want = j.decodeFromJsonElement(ListSerializer(NumbersItem.serializer()), o["items"]!!)
+            val level = s(o["level"])!!
+            val key = s(o["key"])!!
+            assertEquals(want, want.indices.map { Numbers.item(level, key, it) }, "deal $level $key")
+        }
+        val typed = strs(root["numbers_typed"])
+        for (o in root["numbers_checks"]!!.jsonArray.map { it.jsonObject }) {
+            val item = o["item"]!!.jsonObject
+            val want = o["out"]!!.jsonArray.map { it.jsonPrimitive.boolean }
+            assertEquals(want, typed.map { Numbers.check(s(item["kind"])!!, s(item["answer"])!!, it) }, "check $item")
+        }
+        for (o in root["numbers_norms"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(s(o["norm"]), Numbers.norm(s(o["t"])!!), "norm $o")
+            assertEquals(s(o["trim"]), Numbers.trim(s(o["t"])!!), "trim $o")
+        }
+        for (o in root["numbers_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            val t = o["tally"]!!.jsonObject
+            assertEquals(Numbers.Tally(t["right"]!!.jsonPrimitive.int, t["total"]!!.jsonPrimitive.int), Numbers.tally(results))
+            assertEquals(j.decodeFromJsonElement(NumbersSummary.serializer(), o["summary"]!!), Numbers.summary(results))
+        }
+        for (a in listOf(ActivityAction.NumbersLevel("wan"), ActivityAction.NumbersGo(60.0), ActivityAction.NumbersGo(), ActivityAction.NumbersAnswer("3,580"), ActivityAction.NumbersSkip, ActivityAction.NumbersEnd)) {
+            assertEquals(a, ActivityAction.parse(a.toJson()))
+        }
+        assertEquals("""{"type":"numbers_go","seconds":120}""", ActivityAction.NumbersGo(120.0).toJson().toString())
+        assertEquals(ActivityAction.NumbersGo(bad = true), ActivityAction.parse(Json.parseToJsonElement("""{"type":"numbers_go","seconds":"x"}""")))
     }
 
     @Test fun reviewActionsReadBack() {

@@ -248,6 +248,7 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `call.activity_start` | `activity_kind`, `role`, `scene` | Started an in-call activity (`scene`: Arrange the room's scene / Book by phone's venue). |
 | `call.activity_check` | `activity_kind`, `scene`, `round`, `right`, `total`, `role` | Arrange the room: pressed Check and got the score back (role = arranger / guide / solo). |
 | `call.booking_confirm` | `venue`, `round`, `right`, `total`, `role` | 📞 Book by phone: the staff confirmed a booking (role = staff / solo; right / total = details booked right). |
+| `call.numbers_round` | `level`, `tried`, `right`, `solo` | 🔢 Numbers: a timed round ended (sent by the typer's device; level = small / hundreds / wan / price / phone / date). `call.activity_start`'s `scene` is the level the game opens on. |
 | `call.layout` | `preset` | Changed the call layout (▦). |
 | `call.review_open` | — | Opened a call review / lesson report. |
 | `call.homework_from_call` | — | Make homework from this lesson. |

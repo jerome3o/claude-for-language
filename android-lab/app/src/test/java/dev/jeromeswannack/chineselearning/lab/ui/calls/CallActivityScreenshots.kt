@@ -282,6 +282,35 @@ class CallActivityScreenshots : LabScreenshotTest() {
     @Config(qualifiers = UNFOLDED)
     @Test fun bookingSoloUnfolded() = shot("lab-act-54-booking-solo-unfolded", T, start("booking-hotel", solo = true), solo = true)
 
+    // ---- 🔢 numbers (听数字): the tutor reads (B), the student types (A); the clock runs on real time here
+    private val numT = System.currentTimeMillis()
+    private fun ActivitySession.at(role: String, a: ActivityAction, dt: Long = 0) =
+        CallActivities.reduce(this, a, roles.of(role), numT + dt) ?: error("refused $a")
+    private val numbersReady = start("numbers")
+    private val numbersPlay: ActivitySession by lazy {
+        var s = numbersReady.at("a", ActivityAction.NumbersGo(120.0))
+        s = s.at("a", ActivityAction.NumbersAnswer(dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.itemAt(s, 0).shown), 9_000)
+        s = s.at("a", ActivityAction.NumbersAnswer(dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.itemAt(s, 1).answer), 14_000)
+        s.at("a", ActivityAction.NumbersAnswer("3508"), 20_000)
+    }
+    private val numbersSummary: ActivitySession by lazy {
+        numbersPlay.at("b", ActivityAction.NumbersSkip, 30_000)
+            .at("a", ActivityAction.NumbersAnswer(dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.itemAt(numbersPlay, 3).answer), 40_000)
+            .at("a", ActivityAction.NumbersAnswer("12"), 50_000)
+            .at("a", ActivityAction.NumbersEnd, 121_000)
+    }
+
+    @Test fun numbersReadyStudent() = shot("lab-act-60-numbers-ready-student", S, numbersReady)
+    @Test fun numbersReaderTutor() = shot("lab-act-61-numbers-reader-tutor", T, numbersPlay)
+    @Test fun numbersTyperStudent() = shot("lab-act-62-numbers-typer-student", S, numbersPlay)
+
+    @Config(qualifiers = TALL)
+    @Test fun numbersSummaryStudent() = shot("lab-act-63-numbers-summary-student", S, numbersSummary)
+
+    /** A solo test call: the reader and the typer side by side on the unfolded Fold. */
+    @Config(qualifiers = UNFOLDED)
+    @Test fun numbersSoloUnfolded() = shot("lab-act-64-numbers-solo-unfolded", T, start("numbers", solo = true).at("a", ActivityAction.NumbersGo(120.0)), solo = true)
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

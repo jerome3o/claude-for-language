@@ -215,6 +215,7 @@ export const ANALYTICS_EVENTS = {
   'call.activity_start': e('calls', 'Started an in-call activity (either person may; role = the starter’s side: tutor / student / solo; scene = arrange the room’s scene / book by phone’s venue).', ['activity_kind', 'role', 'scene']),
   'call.activity_check': e('calls', 'Arrange the room: pressed Check and got the score (round = 0-based; right / total = pieces in the right place; role = arranger | guide | solo).', ['activity_kind', 'scene', 'round', 'right', 'total', 'role']),
   'call.booking_confirm': e('calls', '📞 Book by phone: the staff confirmed a booking and both saw the check (venue = restaurant | hotel; round = 0-based call; right / total = details booked right; role = staff | solo).', ['venue', 'round', 'right', 'total', 'role']),
+  'call.numbers_round': e('calls', '🔢 Numbers: a timed round ended (sent once, by the typer’s device; level = small | hundreds | wan | price | phone | date; tried / right = numbers; solo = a test call).', ['level', 'tried', 'right', 'solo']),
   'call.activity_word_add': e('calls', 'In-call activity "Words you needed": added a word as a card.', ['activity_kind', 'word_kind', 'where']),
   'call.directions_round': e('calls', '🧭 Directions: a round ended (sent once, by the guide / solo player). outcome = found | skipped; city = the map id.', ['city', 'outcome', 'duration_ms', 'lost_pings', 'solo']),
   'call.directions_unavailable': e('calls', '🧭 Directions could not show its 3D view: reason = nowebgl | lost | crash | not_desktop; role = walk | guide | solo.', ['reason', 'role']),

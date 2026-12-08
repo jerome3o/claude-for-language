@@ -19,9 +19,9 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers'];
 
 export type ActivityRole = 'a' | 'b';
 export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate';
@@ -355,7 +355,28 @@ export interface BookingSpec extends SpecBase {
   caller_phrases: ActivityWord[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec;
+// ------------------------------------------------------------------ numbers (听数字)
+
+/**
+ * 🔢 Numbers (听数字): the READER (b, the tutor) reads numbers aloud, the TYPER (a, the student) types
+ * them; a timed race per round. The numbers are dealt per session / round / level. Rules: ./numbers.ts.
+ */
+export interface NumbersSpec extends SpecBase {
+  kind: 'numbers';
+  /** Default round length (the starter may pick another). */
+  seconds: number;
+  /** How many rounds Play again allows before the activity is done. */
+  max_rounds: number;
+}
+
+/** numbers: one number of the round — its index in the deal, the last thing typed for it, right or not. */
+export interface NumbersDone {
+  i: number;
+  typed: string;
+  ok: boolean;
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -417,8 +438,16 @@ export interface ActivityRoundData {
   wrong?: string[];
   /** booking: the staff's form so far, field id → value (see `bookingSetValue`). */
   form?: Record<string, string>;
-  /** booking: which deal of details this round plays (a swap / restart deals fresh ones). */
+  /** booking / numbers: which deal of details / numbers this round plays (a swap / restart deals fresh ones). */
   deal?: number;
+  /** numbers: the level (`NumbersLevel`), the round length (s), when the round ends (room time, ms). */
+  level?: string;
+  secs?: number;
+  ends_at?: number;
+  /** numbers: the index of the number on screen; the numbers done this round; wrong tries on the one on screen. */
+  seq?: number;
+  nums?: NumbersDone[];
+  attempts?: string[];
 }
 
 export interface ActivitySession {
@@ -483,7 +512,14 @@ export type ActivityAction =
   | { type: 'arrive' }
   | { type: 'lost' }
   // booking (the staff): fill in one field of the form ('' clears it). Confirm = `reveal`.
-  | { type: 'booking_set'; field: string; value: string };
+  | { type: 'booking_set'; field: string; value: string }
+  // numbers: pick the level / start the clock (either player, while ready); the typer answers; the
+  // reader skips; anyone ends the round once the room clock has run out.
+  | { type: 'numbers_level'; level: string }
+  | { type: 'numbers_go'; seconds?: number | null }
+  | { type: 'numbers_answer'; value: string }
+  | { type: 'numbers_skip' }
+  | { type: 'numbers_end' };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {
@@ -504,6 +540,8 @@ export interface ActivitySummary {
   arrange?: { scene: string; rounds: number; items_right: number; items_total: number; words: string[] };
   /** booking: the venue, calls confirmed, fields right / checked in them, the fields that went wrong (hanzi labels). */
   booking?: { venue: string; calls: number; fields_right: number; fields_total: number; missed: string[] };
+  /** numbers: the level(s) played, rounds, numbers right / tried, the missed ones ("2,005 两千零五 — typed 2,500 ✗"). */
+  numbers?: { level: string; rounds: number; tried: number; right: number; missed: string[] };
 }
 
 /** Limits. */

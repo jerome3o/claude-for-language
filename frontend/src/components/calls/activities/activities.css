@@ -480,3 +480,72 @@
   position: sticky; bottom: calc(-0.75rem); z-index: 2; margin-top: 0; padding: 0.5rem 0 0.75rem;
   background: linear-gradient(to bottom, rgba(248, 250, 252, 0), #f8fafc 35%);
 }
+
+/* 🔢 Numbers (听数字) — the reader's big number, the typer's number pad, a shared countdown. */
+.num { width: 100%; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 0.6rem; }
+.num-levels { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; width: 100%; }
+.num-level {
+  min-height: 56px; padding: 0.4rem 0.6rem; border: 2px solid #e5e7eb; border-radius: 14px; background: #fff; color: #111827;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; text-align: left; cursor: pointer;
+}
+.num-level:disabled { cursor: default; }
+.num-level.on { border-color: #4f46e5; background: #eef2ff; }
+.num-level-label { font-weight: 700; font-size: 1rem; }
+.num-level-hint { font-size: 0.8rem; color: #6b7280; }
+.act-chip.num-on { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+.num-start { min-width: 160px; font-size: 1.1rem; }
+.num-clockrow { display: flex; align-items: center; gap: 0.6rem; }
+.num-clock { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; color: #1f2937; }
+.num-clock.low { color: #dc2626; animation: act-breathe 1s ease-in-out infinite; }
+.num-bar { flex: 1; height: 8px; border-radius: 999px; background: #e5e7eb; overflow: hidden; }
+.num-bar span { display: block; height: 100%; background: #6366f1; transition: width 0.25s linear; }
+.num-got { font-size: 1.1rem; font-weight: 700; color: #166534; background: #dcfce7; border-radius: 999px; padding: 0.15rem 0.7rem; font-variant-numeric: tabular-nums; }
+.num-sides { display: flex; flex-direction: column; gap: 0.75rem; }
+.num-reader, .num-typer {
+  display: flex; flex-direction: column; align-items: center; gap: 0.4rem; text-align: center;
+  padding: 0.75rem; background: #fff; border: 1px solid #e5e7eb; border-radius: 16px;
+}
+.num-side-label { align-self: flex-start; font-size: 0.8rem; font-weight: 700; color: #4b5563; }
+.num-big { font-size: 3.2rem; font-weight: 800; letter-spacing: 0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; color: #111827; animation: act-pop 0.3s ease-out; overflow-wrap: anywhere; }
+.num-say { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; }
+.num-hz { font-size: 1.5rem; font-weight: 600; }
+.num-py { font-size: 1rem; color: #4b5563; }
+.num-typed { min-height: 1.6em; margin: 0; font-size: 1.05rem; }
+.num-typed.wrong { color: #991b1b; animation: act-pop 0.25s ease-out; }
+.num-typed.right { color: #166534; }
+.num-typed.missed { color: #6b7280; }
+.num-form { display: flex; gap: 0.5rem; width: 100%; max-width: 420px; }
+.num-form.shake-a { animation: num-shake-a 0.35s; }
+.num-form.shake-b { animation: num-shake-b 0.35s; }
+.num-input {
+  flex: 1; min-width: 0; min-height: 64px; padding: 0 0.8rem; border: 2px solid #c7d2fe; border-radius: 14px; background: #fff; color: #111827;
+  font-size: 2rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
+}
+.num-input:focus { outline: none; border-color: #4f46e5; box-shadow: 0 0 0 3px #e0e7ff; }
+.num-input.wrong { border-color: #dc2626; }
+.num-ok { min-width: 64px; min-height: 64px; font-size: 1.6rem; }
+.num-ok:disabled { opacity: 0.45; cursor: default; }
+.num-feedback { min-height: 1.5em; margin: 0; font-weight: 600; }
+.num-feedback.right { color: #166534; animation: act-pop 0.3s ease-out; }
+.num-feedback.wrong { color: #991b1b; }
+.num-result { font-size: 1.6rem; font-weight: 800; color: #166534; }
+.num-list { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 0.3rem; text-align: left; }
+.num-list li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; }
+.num-list li.missed { border-color: #fecaca; background: #fef2f2; }
+.num-list li.right .num-list-typed { color: #166534; font-weight: 700; }
+.num-list li.missed .num-list-typed { color: #991b1b; font-size: 0.85rem; }
+.num-list-n { font-weight: 700; font-variant-numeric: tabular-nums; }
+.num-list-say { display: flex; flex-direction: column; min-width: 0; }
+.num-list-say .num-hz { font-size: 1.05rem; }
+.num-list-say .num-py { font-size: 0.85rem; }
+@keyframes num-shake-a { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+@keyframes num-shake-b { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+@container (min-width: 640px) {
+  .num-levels { grid-template-columns: repeat(3, 1fr); }
+  .num-sides.solo { flex-direction: row; align-items: stretch; }
+  .num-sides.solo > * { flex: 1; min-width: 0; }
+  .num-big { font-size: 4.2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .num-form.shake-a, .num-form.shake-b, .num-clock.low, .num-big { animation: none; }
+}

@@ -8,6 +8,7 @@ import { validateArrangeSpec } from './arrange';
 import { ARRANGE_SCENES } from './arrange-scenes';
 import { validateBookingSpec } from './booking';
 import { BOOKING_SCENARIOS } from './booking-scenarios';
+import { NUMBERS_ACTIVITY_ID, NUMBERS_SECONDS, validateNumbersSpec } from './numbers';
 import type { ActivityKind, ActivitySpec } from './types';
 
 const HAND_WRITTEN: ActivitySpec[] = [
@@ -287,7 +288,25 @@ const HAND_WRITTEN: ActivitySpec[] = [
   },
 ];
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS];
+/**
+ * 🔢 Numbers (听数字): one spec — the level is picked in the game (./numbers.ts). Other features start it
+ * by this id (`NUMBERS_ACTIVITY_ID`, "numbers").
+ */
+export const NUMBERS_SPEC: ActivitySpec = {
+  id: NUMBERS_ACTIVITY_ID,
+  kind: 'numbers',
+  title: 'Numbers',
+  title_zh: '听数字',
+  level: 'beginner',
+  topic: 'numbers',
+  summary: 'She reads numbers out, you type them — a 2-minute race',
+  role_names: { a: 'Typer', b: 'Reader' },
+  tutor_role: 'b',
+  seconds: NUMBERS_SECONDS,
+  max_rounds: 12,
+};
+
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC];
 
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
@@ -305,6 +324,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   arrange: { icon: '🛋️', name: 'Arrange the room', blurb: 'Tutor guides in Chinese, student puts things in place' },
   directions: { icon: '🧭', name: 'Directions (city walk)', blurb: 'One walks a 3D city, the other has the map and guides in Chinese' },
   booking: { icon: '📞', name: 'Book by phone', blurb: 'One calls to book, the other takes the booking on the console' },
+  numbers: { icon: '🔢', name: 'Numbers', blurb: 'She reads numbers out, you type them — 2 minutes' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -357,6 +377,9 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'booking':
       p.push(...validateBookingSpec(spec));
+      break;
+    case 'numbers':
+      p.push(...validateNumbersSpec(spec));
       break;
   }
   return p;
