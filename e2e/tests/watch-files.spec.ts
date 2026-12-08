@@ -107,4 +107,10 @@ test('a video file: upload from Watch → transcribed → the transcript follows
   await page.locator('[data-testid="watch-row"][data-kind="file"]').getByTestId('watch-row-remove').click();
   await expect(page.locator('[data-testid="watch-row"][data-kind="file"]')).toHaveCount(0);
   expect((await api(request, `/api/watch/videos/${id}`, { token })).status).toBe(404);
+
+  // A video picked in 🎧 My audio points to Watch (a file lives in one place only).
+  await page.goto('/my-audio');
+  await page.getByTestId('my-audio-file').setInputFiles({ name: '家常菜.第二集.webm', mimeType: 'video/webm', buffer: VIDEO });
+  await expect(page.getByTestId('my-audio-video-hint')).toBeVisible();
+  await shot(page, '05-my-audio-video-hint');
 });
