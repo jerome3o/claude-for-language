@@ -13,7 +13,7 @@ import type { ActivityWord, BookingField, BookingSpec } from './types';
 
 const w = (hanzi: string, pinyin: string, english: string): ActivityWord => ({ hanzi, pinyin, english });
 
-const SURNAME: BookingField = { id: 'surname', type: 'surname', label: w('姓', 'xìng', 'Surname'), say: w('我姓{x}。', 'Wǒ xìng {x}.', 'The name is {x}.') };
+const SURNAME: BookingField = { id: 'surname', type: 'surname', label: w('姓', 'xìng', 'Surname'), say: w('我姓{x}。', 'Wǒ xìng {x}.', 'Book it under the name {x}.') };
 const PHONE: BookingField = { id: 'phone', type: 'phone', label: w('电话', 'diànhuà', 'Phone'), say: w('我的电话是{x}。', 'Wǒ de diànhuà shì {x}.', 'My number is {x}.') };
 const IF_NOT = w('没有的话，{x}也行', 'méiyǒu de huà, {x} yě xíng', 'if not, {x} is fine too');
 const AHEAD = w('要提前一天订', 'yào tíqián yì tiān dìng', 'order a day ahead');

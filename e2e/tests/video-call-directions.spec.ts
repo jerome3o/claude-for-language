@@ -125,10 +125,23 @@ test('two people: the walker walks with the keyboard, the guide’s map follows,
   for (const k of ['d', 'a', 's']) await hold(sp, k, 250);
   await expectActivityOnStage([tp, sp]);
   await expect(sp.getByTestId('directions-found')).toBeVisible();
-  // The walker waits for the guide; the guide picks the next place.
+  // The walker waits for the guide (only she picks the next place) …
   await expect(sp.getByTestId('directions-next')).toHaveCount(0);
-  await tp.getByTestId('directions-next').click();
-  await expect(sp.getByTestId('directions')).toHaveAttribute('data-round', '1', { timeout: 10000 });
+  await expect(tp.getByTestId('directions-next')).toBeVisible();
+  // … but either may swap: after the place was found a swap goes on to the NEXT place — the new walker is
+  // never sent to the one just found. The guide's labels name the walker (never "his").
+  await sp.getByTestId('activity-menu').click();
+  await sp.getByTestId('activity-swap').click();
+  await expect(sp.getByTestId('directions')).toHaveAttribute('data-role', 'guide', { timeout: 10000 });
+  await expect(sp.getByTestId('directions')).toHaveAttribute('data-round', '1');
+  await expect(sp.getByTestId('directions-goal')).not.toContainText('在超市门口等我');
+  await expect(sp.getByTestId('directions-layout-view')).toHaveText('👀 王老师’s view');
+  // A swap mid-walk keeps the place: he walks it.
+  await sp.getByTestId('activity-menu').click();
+  await sp.getByTestId('activity-swap').click();
+  await expect(sp.getByTestId('directions')).toHaveAttribute('data-role', 'walk', { timeout: 10000 });
+  await expect(sp.getByTestId('directions')).toHaveAttribute('data-round', '1');
+  await expect(tp.getByTestId('directions-layout-view')).toHaveText('👀 Jerome’s view');
   await expect(sp.getByTestId('directions-found')).toHaveCount(0);
   await expectActivityOnStage([tp, sp]);
 

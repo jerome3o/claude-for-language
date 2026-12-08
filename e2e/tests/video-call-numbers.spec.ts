@@ -121,10 +121,12 @@ test('numbers: the tutor reads, the student types; right advances, wrong shows o
   }
   await expect(sp.getByTestId('activity-score')).toHaveText('✓ 1/2');
 
-  // Play again: back to the start, the level kept.
-  await sp.getByTestId('numbers-again').click();
+  // Play again keeps the level; "Next round at another level" (right on the summary) changes it.
+  await expect(sp.getByTestId('numbers-again')).toBeVisible();
+  await expect(tp.getByTestId('numbers-next-level-small')).toHaveCount(0); // the level they just played
+  await tp.getByTestId('numbers-next-level-hundreds').click();
   for (const p of [tp, sp]) await expect(p.getByTestId('numbers-ready')).toBeVisible({ timeout: 10000 });
-  await expect(tp.getByTestId('numbers-level-small')).toHaveAttribute('aria-checked', 'true');
+  for (const p of [tp, sp]) await expect(p.getByTestId('numbers-level-hundreds')).toHaveAttribute('aria-checked', 'true', { timeout: 10000 });
 
   // Close: the lesson keeps the summary.
   await tp.getByTestId('activity-close').click();

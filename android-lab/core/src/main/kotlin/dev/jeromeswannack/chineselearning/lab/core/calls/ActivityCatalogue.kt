@@ -294,7 +294,7 @@ object ActivityCatalogue {
             titleZh = "听数字",
             level = "beginner",
             topic = "numbers",
-            summary = "She reads numbers out, you type them — a 2-minute race",
+            summary = "One reads numbers out, the other types them — a 2-minute race",
             roleNames = RolePair("Typer", "Reader"),
             tutorRole = "b",
             seconds = Numbers.SECONDS,

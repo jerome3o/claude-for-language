@@ -109,6 +109,13 @@ test('this lesson: 0/3 for both; Book by phone started from it ticks itself when
   await pressJoin(sp);
   await expect(chip(sp)).toContainText('2/3', { timeout: 20000 });
 
+  // ↻ Reload from ⋯ (a stuck screen, an old version): the page reloads and rejoins by itself — no pre-join.
+  await sp.getByRole('button', { name: 'More' }).click();
+  await sp.getByTestId('menu-reload').click();
+  await expect(sp.getByTestId('call-left')).toHaveCount(0, { timeout: 30000 });
+  await expect(chip(sp)).toContainText('2/3', { timeout: 30000 });
+  await expect(sp.getByTestId('join-call')).toHaveCount(0);
+
   // The call ends: the review says so.
   await tp.getByTestId('end-call').click();
   await tp.getByTestId('end-confirm-end').click();

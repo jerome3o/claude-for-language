@@ -1324,14 +1324,14 @@ export class CallRoom extends DurableObject<Env> {
     }
   }
 
-  /** Add / remove / move (anyone), tick / untick (the tutor), heard / checked (the student's own speech). */
+  /** Add / remove / move (anyone), tick (the tutor), untick (the tutor or the student), heard / checked (the student's own speech). */
   private async goalsAction(ws: WebSocket, a: Attachment, raw: unknown): Promise<void> {
     const action = sanitizeGoalsAction(raw);
     if (!action) return;
     const cur = await this.goals();
     if (!cur) return;
     if (!mayActOnGoals(action, a.userId, await this.tutor(), cur.student_id)) {
-      this.send(ws, { type: 'error', message: action.kind === 'tick' || action.kind === 'untick' ? 'Only the tutor can tick structures by hand' : 'Only the student’s own speech ticks a structure' });
+      this.send(ws, { type: 'error', message: action.kind === 'tick' || action.kind === 'untick' ? 'Only the tutor can tick structures by hand (and the student untick his own)' : 'Only the student’s own speech ticks a structure' });
       this.send(ws, { type: 'goals', goals: cur });
       return;
     }

@@ -90,6 +90,10 @@ export function useCallGoals(o: UseCallGoalsInput): { isStudent: boolean; listen
   const checkedRef = useRef(new Set<string>());
   useEffect(() => {
     if (!isStudent || !o.live || !o.goals) return;
+    // Forget the checks of goals no longer being checked: after an untick ("doesn't count") the same
+    // sentence said again is checked again, never left hanging on "checking…".
+    const now = new Set(o.goals.goals.filter((g) => g.status === 'checking' && g.checking).map((g) => `${g.id}\u0000${g.checking!.text}`));
+    for (const k of [...checkedRef.current]) if (!now.has(k)) checkedRef.current.delete(k);
     for (const g of o.goals.goals) {
       if (g.status !== 'checking' || !g.checking) continue;
       const text = g.checking.text;

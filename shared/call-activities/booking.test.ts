@@ -6,6 +6,7 @@ import {
   activitySummary,
   bookingCalendar,
   bookingChecks,
+  bookingValueFull,
   bookingDeal,
   bookingDealOf,
   bookingFilled,
@@ -212,6 +213,34 @@ describe('book by phone: the deal', () => {
     const hf = rightForm(h, hotel);
     const room = h.wants.find((w) => w.field === 'room')!;
     expect(bookingChecks(hotel, h, { ...hf, room: room.ok[0] }).find((c) => c.field === 'room')!.verdict).toBe('full');
+  });
+
+  it('the console warns the staff when the form books something full — from the form alone', () => {
+    const d = bookingDeal(restaurant, 'sess-x', 1, 0);
+    const form = rightForm(d, restaurant);
+    const want = (id: string) => d.wants.find((w) => w.field === id)!;
+    expect(bookingValueFull(restaurant, d, form, 'time')).toBe(false);
+    expect(bookingValueFull(restaurant, d, { ...form, time: want('time').ok[0] }, 'time')).toBe(true);
+    // No day on the form: nothing to warn about (the caller's card is never read).
+    const { day: _d, ...noDay } = form;
+    expect(bookingValueFull(restaurant, d, { ...noDay, time: want('time').ok[0] }, 'time')).toBe(false);
+    expect(bookingValueFull(restaurant, d, form, 'surname')).toBe(false);
+    const h = bookingDeal(hotel, 'sess-h', 2, 0);
+    const hf = rightForm(h, hotel);
+    expect(bookingValueFull(hotel, h, hf, 'room')).toBe(false);
+    expect(bookingValueFull(hotel, h, { ...hf, room: h.wants.find((w) => w.field === 'room')!.ok[0] }, 'room')).toBe(true);
+  });
+
+  it('the caller’s card reads in English, naming the surname’s character', () => {
+    for (const seed of SEEDS.slice(0, 10)) {
+      for (let round = 0; round < restaurant.calls.length; round++) {
+        const d = bookingDeal(restaurant, seed, round, 0);
+        const line = d.card.find((l) => l.field === 'surname')!;
+        expect(line.english).toMatch(/^Book it under the name [A-Z][a-z]+ \(.\)/);
+        expect(line.english).toContain(d.surname);
+        for (const l of d.card) expect(l.english.trim()).not.toBe('');
+      }
+    }
   });
 });
 

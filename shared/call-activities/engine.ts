@@ -398,6 +398,11 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
     }
     case 'swap_roles': {
       if (s.phase === 'done') return null;
+      // Directions: a swap after the place was found walks to the NEXT place — the new walker would
+      // otherwise be sent to the one just found (Dec 2026).
+      if (spec.kind === 'directions' && s.phase === 'reveal' && s.round + 1 < totalRounds(spec)) {
+        return goTo({ ...s, roles: { a: s.roles.b, b: s.roles.a } }, s.round + 1, now);
+      }
       const r = { ...s, roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
       return spec.kind === 'booking' || spec.kind === 'numbers' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }

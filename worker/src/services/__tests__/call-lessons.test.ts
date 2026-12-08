@@ -8,6 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createSqliteD1, applyMigrationsFrom, type SqliteD1 } from './sqlite-d1';
 import { lessonForNewCall, lessonMaterial, advanceLessonProcessing, refreshLessonEnd, reportIsCurrent, getLesson, lessonCalls } from '../calls/lessons';
 import { LESSON_GAP_MS } from '@shared/calls';
+import { advanceCallProcessing, STALE_UPLOADS_AFTER_MS, sweepStaleCallProcessing } from '../calls/processing';
 
 const T = (hhmm: string) => Date.parse(`2026-10-02T${hhmm}:00Z`);
 const sqlTime = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
@@ -97,6 +98,43 @@ describe('call lessons', () => {
     db.raw.exec(`UPDATE calls SET processing_status = 'done' WHERE id = 'c3'`);
     await advanceLessonProcessing(env, lesson);
     expect(sent).toHaveLength(2);
+  });
+
+  it('the hourly sweep: a call still waiting for uploads hours after it ended is closed with what arrived and the lesson report is queued', async () => {
+    const db = await createSqliteD1();
+    seedPeople(db);
+    const end = T('16:28');
+    const lesson = await lessonForNewCall(db, 'rel', 'tutor', T('15:30'));
+    addCall(db, 'c1', 'rel', T('15:30'), end, `lesson_id=${lesson}`);
+    // The tutor's pieces are done; the student's last piece never closed (a tab closed, never came back): 2 of
+    // its chunks arrived. Another piece lost its queue message long ago.
+    db.raw.exec(`INSERT INTO call_recording_pieces (id, call_id, user_id, piece_index, started_at, status) VALUES
+      ('p-done', 'c1', 'tutor', 0, ${T('15:30')}, 'done'),
+      ('p-open', 'c1', 'jerome', 11, ${T('16:25')}, 'recording'),
+      ('p-lost', 'c1', 'jerome', 10, ${T('16:20')}, 'queued')`);
+    db.raw.exec(`UPDATE call_recording_pieces SET updated_at = datetime('now', '-3 hours') WHERE id = 'p-lost'`);
+    db.raw.exec(`INSERT INTO call_recording_chunks (piece_id, idx, r2_key, size_bytes) VALUES ('p-open', 0, 'k0', 10), ('p-open', 1, 'k1', 10)`);
+    db.raw.exec(`UPDATE calls SET processing_status = 'waiting_uploads' WHERE id = 'c1'`);
+    db.raw.exec(`UPDATE call_lessons SET processing_status = 'waiting' WHERE id = '${lesson}'`);
+    const sent: { kind: string; pieceId?: string }[] = [];
+    const env = { DB: db, CALL_QUEUE: { send: vi.fn(async (m: { kind: string }) => void sent.push(m)) } } as never;
+
+    // Too soon: nothing happens (the device may still come back with its chunks).
+    expect(await sweepStaleCallProcessing(env, end + STALE_UPLOADS_AFTER_MS - 60_000)).toMatchObject({ calls: 0 });
+    expect(sent).toEqual([]);
+    // Hours later: the open piece is closed with its 2 chunks and queued; the lost one is queued again.
+    expect(await sweepStaleCallProcessing(env, end + STALE_UPLOADS_AFTER_MS + 60_000)).toEqual({ calls: 1, closed: 1, requeued: 1, failed: 0 });
+    expect(sent.map((m) => m.pieceId).sort()).toEqual(['p-lost', 'p-open']);
+    expect(db.rows<{ chunk_count: number }>(`SELECT chunk_count FROM call_recording_pieces WHERE id = 'p-open'`)[0].chunk_count).toBe(2);
+    expect(db.rows<{ processing_status: string }>(`SELECT processing_status FROM calls WHERE id = 'c1'`)[0].processing_status).toBe('transcribing');
+    // Transcribed: the call is done and the lesson report goes.
+    db.raw.exec(`UPDATE call_recording_pieces SET status = 'done' WHERE call_id = 'c1'`);
+    await advanceCallProcessing(env, 'c1');
+    expect(sent.at(-1)).toEqual({ kind: 'lesson_report', lessonId: lesson });
+    // A long-settled call (weeks old) is never touched.
+    addCall(db, 'old', 'rel', T('09:00'), T('09:30'));
+    db.raw.exec(`UPDATE calls SET processing_status = 'waiting_uploads' WHERE id = 'old'`);
+    expect(await sweepStaleCallProcessing(env, T('09:30') + 30 * 86_400_000)).toMatchObject({ calls: 0 });
   });
 
   it("gathers the lesson's material: every call's transcript and chat; each page once, with its latest text", async () => {

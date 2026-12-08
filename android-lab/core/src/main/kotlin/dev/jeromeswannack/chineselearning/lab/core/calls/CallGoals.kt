@@ -239,7 +239,9 @@ object CallGoals {
 
     /** Port of mayActOnGoals(). */
     fun mayActOnGoals(kind: String, userId: String, tutorId: String?, studentId: String?): Boolean = when (kind) {
-        "tick", "untick" -> tutorId == null || userId == tutorId
+        "tick" -> tutorId == null || userId == tutorId
+        // Untick: the tutor, and the student himself (an auto-tick he doesn't think counts).
+        "untick" -> tutorId == null || userId == tutorId || (studentId != null && userId == studentId)
         "heard", "checked" -> studentId != null && userId == studentId
         else -> true
     }
@@ -484,6 +486,8 @@ object CallGoals {
     const val GOAL_CHECKING_LABEL = "✓ checking…"
     const val GOAL_TICK_LABEL = "✓ Tick"
     const val GOAL_UNTICK_LABEL = "Untick"
+    /** The student's own untick of an auto-tick he doesn't think counts. */
+    const val GOAL_NOT_COUNT_LABEL = "✗ Doesn’t count"
 
     fun usedCount(goals: Goals?): Int = goals?.goals?.count { it.status == Status.USED } ?: 0
 

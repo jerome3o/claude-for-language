@@ -14,6 +14,8 @@ import { track, trackError } from '../services/analytics';
 import { ACTIVITY_CATALOGUE, DIRECTIONS_ACTIVITY_PREFIX, NUMBERS_DEFAULT_LEVEL, REVIEW_ACTIVITY_ID, findActivity, type PreparedActivity } from '@shared/call-activities';
 import { useCall, canShareScreen } from '../hooks/useCall';
 import { CallRecorder } from '../services/calls/recorder';
+import { markRejoin, setCallReloadHandler, takeRejoin } from '../services/calls/callReload';
+import { checkForUpdateNow, isUpdatePending, onUpdatePending } from '../utils/appUpdates';
 import { Whiteboard } from '../components/calls/Whiteboard';
 import { TextBoard } from '../components/calls/TextBoard';
 import { AnnotationLayer, type AnnotTool } from '../components/calls/AnnotationLayer';
@@ -327,6 +329,44 @@ export function CallPage() {
     if (detail?.call.status === 'live') void call.startPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.call.status]);
+
+  // ↻ Reload (services/calls/callReload.ts): leave cleanly, reload (the newest version loads — the automatic
+  // update reload is held back during a call), and come straight back in — no pre-join screen.
+  const rejoinTried = useRef(false);
+  useEffect(() => {
+    if (rejoinTried.current || detail?.call.status !== 'live' || call.phase !== 'prejoin') return;
+    rejoinTried.current = true;
+    const mark = takeRejoin(callId);
+    if (!mark) return;
+    setRecord(mark.record);
+    joinedAtRef.current = Date.now();
+    track('call.join', { role: 'rejoin' });
+    void call.join({ record: mark.record });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail?.call.status, call.phase, callId]);
+  const [updateReady, setUpdateReady] = useState(isUpdatePending);
+  useEffect(() => {
+    const off = onUpdatePending(() => setUpdateReady(true));
+    return off;
+  }, []);
+  // Before joining, a reload costs nothing: look for a new version now, and if one is waiting, load it — so
+  // nobody starts a lesson on an old build that can't show the newer activities (Dec 2026).
+  useEffect(() => {
+    void checkForUpdateNow().catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (updateReady && call.phase === 'prejoin') window.location.reload();
+  }, [updateReady, call.phase]);
+  const reloadRef = useRef<(where: 'menu' | 'activity') => void>(() => {});
+  reloadRef.current = (where) => {
+    track('call.reload', { where, update: isUpdatePending() });
+    markRejoin(callId, call.recording);
+    void call.leave().catch(() => {}).finally(() => window.location.reload());
+  };
+  useEffect(() => {
+    setCallReloadHandler((where) => reloadRef.current(where));
+    return () => setCallReloadHandler(null);
+  }, []);
 
   const available = { screen: remoteSharing || !!call.screenStream, material: !!call.presenting, activity: !!call.activity };
   // A material someone starts presenting comes onto the stage (like a shared screen).
@@ -1001,6 +1041,7 @@ export function CallPage() {
             goals={call.goals}
             isStudent={goalsState.isStudent}
             canTick={mayActOnGoals({ kind: 'tick' }, call.myUserId, call.tutorId, call.goals.student_id)}
+            canUntick={mayActOnGoals({ kind: 'untick' }, call.myUserId, call.tutorId, call.goals.student_id)}
             listenStatus={goalsState.listenStatus}
             startedAt={call.startedAt}
             onAction={(a) => {
@@ -1241,6 +1282,9 @@ export function CallPage() {
                   {call.recording ? '⏹ Stop recording my mic' : '⏺ Record my mic'}
                 </button>
               )}
+              <button type="button" role="menuitem" onClick={() => reloadRef.current('menu')} data-testid="menu-reload">
+                {updateReady ? '↻ Reload — a new version is ready (you rejoin)' : '↻ Reload (you rejoin straight away)'}
+              </button>
               <button type="button" role="menuitem" className="call-menu-leave" onClick={() => { trackLeft('call.leave'); void call.leave(); }} data-testid="menu-leave">🚪 Leave — the call goes on</button>
               {!call.turn && <div className="call-more-note">No TURN relay configured — calls on strict networks may not connect.</div>}
             </div>

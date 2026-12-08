@@ -114,6 +114,15 @@ test('structures to use: picked from his lessons, ticked from his speech, by han
   await expect.poll(() => chimes(tp)).toContain('goal');
   await expect.poll(() => chimes(sp)).toContain('goal');
 
+  // He doesn't think it counts: ✗ Doesn't count on his own tick — open again on both pages; saying it again ticks it.
+  await expect(goalRow(sp, '除了…还…').getByTestId('call-goal-untick-0')).toHaveText('✗ Doesn’t count');
+  await goalRow(sp, '除了…还…').getByTestId('call-goal-untick-0').click();
+  await expect(goalRow(sp, '除了…还…')).toHaveAttribute('data-status', 'open', { timeout: 15_000 });
+  await expect(tp.getByTestId('call-goals-chip')).toHaveText('🎯 0/3', { timeout: 15_000 });
+  await say(sp, '除了中文，我还学日语。');
+  await expect(goalRow(sp, '除了…还…')).toHaveAttribute('data-status', 'used', { timeout: 15_000 });
+  await expect(tp.getByTestId('call-goals-chip')).toHaveText('🎯 1/3', { timeout: 15_000 });
+
   // A sentence with the words that isn't the structure: a near miss, not ticked.
   await say(sp, '本来我就是随便要说说');
   await expect(goalRow(sp, '本来…要…')).toHaveAttribute('data-status', 'near', { timeout: 15_000 });

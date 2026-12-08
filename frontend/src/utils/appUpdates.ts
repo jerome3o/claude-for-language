@@ -58,6 +58,35 @@ export function reloadIsDisruptive(pathname: string = window.location.pathname):
   return UNSAFE_ROUTES.some(r => r.test(pathname)) || isImmersiveRoute(pathname);
 }
 
+/**
+ * A new version took control while a reload would have been disruptive (a call): the reload waits.
+ * Screens that can reload cleanly on their own terms (the call's ↻ Reload, which rejoins) read this
+ * to say "a new version is ready".
+ */
+let updatePending = false;
+const pendingListeners = new Set<() => void>();
+
+export function isUpdatePending(): boolean {
+  return updatePending;
+}
+
+export function onUpdatePending(cb: () => void): () => void {
+  pendingListeners.add(cb);
+  return () => { pendingListeners.delete(cb); };
+}
+
+function markUpdatePending(): void {
+  if (updatePending) return;
+  updatePending = true;
+  for (const cb of pendingListeners) {
+    try {
+      cb();
+    } catch {
+      /* a listener's problem is its own */
+    }
+  }
+}
+
 export function initAutoUpdate(): void {
   if (!('serviceWorker' in navigator)) return;
 
@@ -83,6 +112,7 @@ export function initAutoUpdate(): void {
       reloadNow();
       return;
     }
+    markUpdatePending();
     // Mid-activity: hold the reload and apply it as soon as the user lands
     // on a safe screen. (Router navigations don't fire a global event, so
     // poll the pathname — cheap, and it only runs while an update is

@@ -158,7 +158,7 @@ import chatListeningRoutes from './routes/chat-listening';
 import chatMessagesRoutes from './routes/chat-messages';
 import chatLearningRoutes from './routes/chat-learning';
 import profileRoutes from './routes/profile';
-import { handleCallQueueMessage } from './services/calls/processing';
+import { handleCallQueueMessage, sweepStaleCallProcessing } from './services/calls/processing';
 import type { CallProcessingMessage } from './types';
 import noteSearchRoutes from './routes/note-search';
 import transcriptionRoutes from './routes/transcription';
@@ -5920,6 +5920,14 @@ export default {
         } catch (err) {
           console.error('[cron] real voices backfill failed:', err);
         }
+      }
+      // Video calls (docs/VIDEO_CALLS.md "Processing"): calls whose uploads never finished (a closed tab that
+      // never came back) — after a few hours, close what arrived and write the lesson report anyway.
+      try {
+        const swept = await sweepStaleCallProcessing(env, event.scheduledTime || Date.now());
+        if (swept.calls) console.log(JSON.stringify({ type: 'cron', job: 'call_processing_sweep', ...swept }));
+      } catch (err) {
+        console.error('[cron] call processing sweep failed:', err);
       }
       // Audio backfill (docs/AUDIO.md): nightly at London midnight, kept alive hourly.
       const audio = await runAudioCron(env, event.cron, new Date(event.scheduledTime || Date.now()));

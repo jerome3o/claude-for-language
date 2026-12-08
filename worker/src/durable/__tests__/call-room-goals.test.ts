@@ -150,6 +150,11 @@ describe('CallRoom: 🎯 structures to use', () => {
     expect(s.of('error').at(-1)?.message).toMatch(/Only the tutor/);
     await say(t, { type: 'goals', action: { kind: 'tick', id: onceGoal.id } });
     expect(s.of('goals').at(-1)!.goals.goals.find((g) => g.id === onceGoal.id)).toMatchObject({ status: 'used', used: { by: 'tutor', name: 'Minghui Li' } });
+    // He may untick his own auto-tick ("doesn't count") — open again for both; she ticks it back.
+    await say(s, { type: 'goals', action: { kind: 'untick', id: besidesGoal.id } });
+    expect(t.of('goals').at(-1)!.goals.goals.find((g) => g.id === besidesGoal.id)).toMatchObject({ status: 'open', used: null });
+    await say(t, { type: 'goals', action: { kind: 'tick', id: besidesGoal.id } });
+    expect(s.of('goals').at(-1)!.goals.goals.find((g) => g.id === besidesGoal.id)!.status).toBe('used');
     // Either adds.
     await say(s, { type: 'goals', action: { kind: 'add', text: '本来…要…' } });
     expect(t.of('goals').at(-1)!.goals.goals.map((g) => g.name)).toContain('本来…要…');

@@ -309,6 +309,28 @@ function NumbersSummary({ session: s, act, can, spec, level, nums }: Props & { l
           <button type="button" className="act-primary secondary" onClick={() => act({ type: 'finish' })} data-testid="numbers-finish">Done</button>
         )}
       </div>
+      {!last && can({ type: 'next' }) && (
+        // Another level for the next round, right here on the summary (Dec 2026).
+        <div className="num-next-levels" data-testid="numbers-next-levels">
+          <span className="act-muted">Next round at another level:</span>
+          <div className="act-chips">
+            {NUMBERS_LEVELS.filter((l) => l !== level).map((l) => (
+              <button
+                key={l}
+                type="button"
+                className="act-chip"
+                onClick={() => {
+                  act({ type: 'next' });
+                  act({ type: 'numbers_level', level: l });
+                }}
+                data-testid={`numbers-next-level-${l}`}
+              >
+                {NUMBERS_LEVEL_INFO[l].label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
