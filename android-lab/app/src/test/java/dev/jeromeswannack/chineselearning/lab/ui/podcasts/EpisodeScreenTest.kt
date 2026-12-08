@@ -1,8 +1,13 @@
 package dev.jeromeswannack.chineselearning.lab.ui.podcasts
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -11,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import dev.jeromeswannack.chineselearning.lab.core.chinese.Segmenter
+import dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts
 import dev.jeromeswannack.chineselearning.lab.core.podcasts.Podcasts.Reveal
 import dev.jeromeswannack.chineselearning.lab.data.text.DeviceWords
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
@@ -19,9 +25,10 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The podcast episode's segment cards (docs/PODCASTS.md "The player"): the whole card reveals, ▶ plays from there, 🎤 practises. */
+/** The podcast episode's segment cards (docs/PODCASTS.md "The player"): the whole card reveals, ▶ plays just that segment, 🎤 practises. */
 class EpisodeScreenTest : LabScreenshotTest() {
     @Before fun words() = DeviceWords.setForTests(Segmenter.shipped)
     @After fun reset() = DeviceWords.setForTests(null)
@@ -77,6 +84,72 @@ class EpisodeScreenTest : LabScreenshotTest() {
         compose.onNodeWithTag(EpisodeTags.segmentPlay(1)).performClick()
         assertEquals(listOf(1), played)
         assertTrue(revealed.isEmpty())
+    }
+
+    @Test fun theSegmentButtonSaysPlaySegmentN() {
+        show(PodcastSamples.player(current = 0, playing = true))
+        compose.onNodeWithTag(EpisodeTags.segmentPlay(0)).assertContentDescriptionEquals("Pause")
+        compose.onNodeWithTag(EpisodeTags.segmentPlay(1)).assertContentDescriptionEquals("Play segment 2")
+    }
+
+    /** The screen wired to the transport as the view model wires it, with a fake player (EpisodeTransportTest). */
+    @Test fun aSegmentPlaysJustItselfAgainOnEachTapAndTheBarPlaysOn() {
+        val rig = TransportRig()
+        var ui by mutableStateOf(PodcastSamples.player())
+        fun sync() {
+            ui = ui.copy(current = rig.current, playing = rig.playing, positionMs = rig.position)
+            compose.waitForIdle()
+        }
+        compose.setContent {
+            LabTheme {
+                EpisodeScreen(
+                    ui,
+                    EpisodeActions(
+                        onPlay = { rig.transport.playSegment(it); sync() },
+                        onToggle = { rig.transport.bar(); sync() },
+                        onNext = { rig.transport.step(+1); sync() },
+                    ),
+                    practise = EpisodePractise.preview(emptyMap()),
+                )
+            }
+        }
+        compose.waitForIdle()
+        val play1 = EpisodeTags.segmentPlay(1)
+        compose.onNodeWithTag(play1).performClick()
+        compose.onNodeWithTag(play1).assertContentDescriptionEquals("Pause")
+        compose.onNodeWithTag(EpisodeTags.nowPlaying(1), useUnmergedTree = true).assertIsDisplayed()
+
+        // It stops by itself at the segment's end: still the current segment, ▶ again.
+        rig.advance(30_000)
+        sync()
+        assertEquals(1, ui.current)
+        assertEquals(Podcasts.segmentStop(rig.spans, 1), rig.position)
+        compose.onNodeWithTag(play1).assertContentDescriptionEquals("Play segment 2")
+        assertEquals(0, compose.onAllNodesWithTag(EpisodeTags.nowPlaying(2), useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        // ▶ again: the same segment from its start, and it stops at its end again.
+        compose.onNodeWithTag(play1).performClick()
+        assertEquals(Podcasts.playFrom(rig.spans[1].startMs), rig.player.plays.last().first)
+        rig.advance(30_000)
+        sync()
+        assertEquals(2, rig.player.plays.size)
+        assertEquals(Podcasts.segmentStop(rig.spans, 1), rig.position)
+
+        // ⏭: just the next segment.
+        compose.onNode(hasContentDescription("Next segment")).performClick()
+        assertEquals(2, ui.current)
+        rig.advance(30_000)
+        sync()
+        assertFalse(ui.playing)
+        assertEquals(Podcasts.segmentStop(rig.spans, 2), rig.position)
+
+        // The bar's ▶ plays on from there into the following segments.
+        compose.onNodeWithTag(EpisodeTags.PLAY).performClick()
+        assertEquals(1, rig.player.resumes)
+        rig.advance(12_000)
+        sync()
+        assertTrue(ui.playing)
+        assertTrue(ui.current >= 4, "played on past segment 2's and 3's ends")
     }
 
     @Test fun againAndWordsAreGone() {

@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -136,6 +137,29 @@ class EpisodePlayerSeekTest {
         val real = offsets[(240_000_000L / frameUs).toInt()]
         assertFalse(cbrByte == real)
         assertTrue(real - cbrByte > 1_000_000)
+    }
+
+    /** ▶ on a segment arms a stop at the player's position; anything else that moves or plays on drops it. */
+    @Test fun aSegmentOnlyPlayArmsAStopThatPausingMovingOrPlayingOnDrops() {
+        val (file, _) = synthVbr(frames = 500) // 12 s
+        val player = EpisodePlayer(CoroutineScope(Dispatchers.Unconfined), context)
+        assertTrue(player.load(file))
+        player.play(1_000, 1.0, stopAtMs = 4_120)
+        assertEquals(4_120L, player.pendingStopMs)
+        assertTrue(player.state.value.playing)
+        player.pause()
+        assertNull(player.pendingStopMs)
+        player.play(1_000, 0.75, stopAtMs = 4_120)
+        player.resume(1.0) // the bar's ▶ plays on
+        assertNull(player.pendingStopMs)
+        player.play(1_000, 1.0, stopAtMs = 4_120)
+        player.seek(6_000)
+        assertNull(player.pendingStopMs)
+        player.play(1_000, 1.0) // continuous
+        assertNull(player.pendingStopMs)
+        player.play(5_000, 1.0, stopAtMs = 4_120) // a stop behind it is never armed
+        assertNull(player.pendingStopMs)
+        player.release()
     }
 
     @Test fun loadsAFileWithoutPlaying() {
