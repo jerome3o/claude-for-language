@@ -251,6 +251,25 @@ describe('CallRoom: 📋 this lesson', () => {
     expect(w2.lesson_plan!.items.filter((i) => i.done).map((i) => i.id)).toEqual(['numbers', 'booking']);
   });
 
+  it('🔢 Numbers: started is not done; the round ending at time up ticks it for both', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'numbers' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('numbers');
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(t, { type: 'numbers_go' });
+    expect(s.of('activity').at(-1)!.session!.phase).toBe('play');
+    expect(s.of('lesson_plan')).toHaveLength(0);
+    // Time's up: the round ends → ticked.
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await act(s, { type: 'numbers_end' });
+    expect(t.of('activity').at(-1)!.session!.phase).toBe('reveal');
+    for (const ws of [t, s]) expect(ws.of('lesson_plan').at(-1)!.plan.items.find((i) => i.id === 'numbers')!.done).toMatchObject({ how: 'auto', activity_id: 'numbers' });
+  });
+
   it('never in the way of joining: a failing D1 → no checklist', async () => {
     const { ctx } = await openRoom('c1');
     const broken = { prepare: () => { throw new Error('D1 down'); } };
