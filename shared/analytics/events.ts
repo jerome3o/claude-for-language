@@ -229,6 +229,7 @@ export const ANALYTICS_EVENTS = {
   'call.timer': e('calls', 'Ran the call timer (action = set | start | pause | reset | clear; mode = countdown | stopwatch on set; minutes = the countdown length).', ['action', 'mode', 'minutes']),
   'call.presence_alert': e('calls', 'The other person joined / left the call: the toast showed (sound = the chime played).', ['kind', 'sound']),
   'call.sounds': e('calls', 'Switched call sounds (join / leave chimes, the timer bell) on or off.', ['on']),
+  'call.reload': e('calls', '↻ Reloaded the call page and rejoined (where = menu | activity; update = a new version was waiting). Web only.', ['where', 'update']),
   'call.goals_open': e('calls', '🎯 Opened the structures-to-use panel (how = chip | menu | auto; role = student | tutor; goals = how many on the list).', ['how', 'role', 'goals']),
   'call.goals_tick': e('calls', '🎯 A structure was ticked as used (by = auto | tutor; mine = on the student device; source = learned | added).', ['by', 'mine', 'source']),
   'call.goals_add': e('calls', '🎯 Added a structure to the call list (fixed = how many fixed words).', ['fixed']),

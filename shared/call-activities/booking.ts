@@ -363,9 +363,11 @@ export function bookingDeal(spec: BookingSpec, sessionId: string, round: number,
         const s = pool[int(pool.length)];
         surname = s.hanzi;
         wants.push({ field: id, want: s.hanzi, ok: [s.hanzi] });
+        // The English names the character too (徐, not just "Xu"): a name can't be worked out from English,
+        // and the caller's card is English-first (he says the rest in Chinese himself).
         const x: ActivityWord = call.spell
-          ? { hanzi: `${s.hanzi}，${s.spell.hanzi}`, pinyin: `${s.pinyin}, ${s.spell.pinyin}`, english: `${s.english} — ${s.spell.english}` }
-          : { hanzi: s.hanzi, pinyin: s.pinyin, english: s.english };
+          ? { hanzi: `${s.hanzi}，${s.spell.hanzi}`, pinyin: `${s.pinyin}, ${s.spell.pinyin}`, english: `${s.english} (${s.hanzi}) — ${s.spell.english}` }
+          : { hanzi: s.hanzi, pinyin: s.pinyin, english: `${s.english} (${s.hanzi})` };
         card.push({ field: id, ...fillSay(f.say, x) });
         break;
       }
@@ -609,6 +611,35 @@ export function bookingChecks(spec: BookingSpec, deal: BookingDeal, form: Record
     else verdict = 'right';
     return [{ field: f.id, verdict, asked, booked }];
   });
+}
+
+/**
+ * The console's warning while the staff fills in the form: is the value of `fieldId` already full on the
+ * FORM's day (a time grid cell marked 满, or a seat / room taken on the day / any night of the stay)?
+ * Only the form is read — never the caller's card — so the warning gives nothing away (Dec 2026: a 满 time
+ * was easy to book without noticing; only the check said "that was already full").
+ */
+export function bookingValueFull(spec: BookingSpec, deal: BookingDeal, form: Record<string, string> | undefined, fieldId: string): boolean {
+  const fm = form ?? {};
+  const get = (id: string) => (Object.prototype.hasOwnProperty.call(fm, id) && typeof fm[id] === 'string' ? fm[id] : '');
+  const f = bookingField(spec, fieldId);
+  const value = f ? get(f.id) : '';
+  if (!f || value === '') return false;
+  const dayOf = (d: BookingField | null): number => {
+    const v = d ? get(d.id) : '';
+    return /^[0-9]{1,2}$/.test(v) && Number(v) < deal.days.length ? Number(v) : -1;
+  };
+  const from = dayOf(dayFieldOf(spec));
+  if (from < 0) return false;
+  if (f.type === 'time' && f.grid === true) return deal.full.includes(`${from}@${value}`);
+  if (f.type === 'choice' && f.stock === true) {
+    const to = dayOf(checkoutFieldOf(spec));
+    const stay: number[] = [];
+    if (to > from) for (let n = from; n < to; n++) stay.push(n);
+    else stay.push(from);
+    return stay.some((n) => deal.sold_out.includes(`${f.id}:${value}@${n}`));
+  }
+  return false;
 }
 
 /** One line per field for the result: "日期 ✓ 周六 12/6" / "时间 ✗ 19:00 was already full — asked 19:00 / 19:30". */

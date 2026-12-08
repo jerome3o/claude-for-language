@@ -16,6 +16,7 @@ import {
   BOOKING_REASON,
   BOOKING_SHORT_WEEKDAYS,
   bookingChecks,
+  bookingValueFull,
   bookingDeal,
   bookingFilled,
   bookingFormFields,
@@ -124,19 +125,30 @@ function BookingInner({ session: s, me, role, act, can, spec }: BodyProps & { sp
 
 // ------------------------------------------------------------------ the caller
 
+/**
+ * The caller's card is ENGLISH while the call goes on — he works the Chinese out himself instead of reading it
+ * out (Dec 2026). 💡 中文 peeks at
+ * the Chinese (per device, off by default); after Confirm every line shows its Chinese — the answer key.
+ */
 function CallerSide({ s, spec, deal, checks }: { s: ActivitySession; spec: BookingSpec; deal: BookingDeal; checks: BookingFieldCheck[] | null }) {
-  const g = useGloss();
+  const [hint, setHint] = useState(false);
+  const reveal = s.phase === 'reveal';
+  const zh = hint || reveal;
   const filled = bookingFilled(spec, s.round, s.data.form);
   const verdict = (field: string) => checks?.find((c) => c.field === field)?.verdict;
   return (
     <div className="bk-caller">
-      <div className="bk-card" data-testid="booking-card">
+      <div className="bk-card" data-testid="booking-card" data-lang={zh ? 'zh' : 'en'}>
         <div className="bk-card-head">
           <span className="bk-card-title">
-            Call <span className="bk-hz" lang="zh">{spec.business.hanzi}</span> and book:
-            {(g.py || g.en) && <span className="bk-card-sub">{[g.py ? spec.business.pinyin : '', g.en ? spec.business.english : ''].filter(Boolean).join(' · ')}</span>}
+            Call {spec.business.english} and book — in Chinese:
+            <span className="bk-card-sub" lang="zh">{spec.business.hanzi}{zh ? ` · ${spec.business.pinyin}` : ''}</span>
           </span>
-          {g.toggles}
+          {!reveal && (
+            <button type="button" className={`arr-toggle bk-hint${hint ? ' on' : ''}`} aria-pressed={hint} onClick={() => setHint(!hint)} title="Peek at the Chinese" data-testid="booking-toggle-zh">
+              💡 中文
+            </button>
+          )}
         </div>
         <ul className="bk-card-lines">
           {deal.card.map((l, i) => {
@@ -145,16 +157,21 @@ function CallerSide({ s, spec, deal, checks }: { s: ActivitySession; spec: Booki
               // data-want / data-ok: the caller's own details in the form's encoding (the E2E fills the form from them).
               <li key={i} className={v ? (v === 'right' ? 'right' : 'wrong') : ''} data-testid="booking-card-line" data-field={l.field} data-want={deal.wants.find((w) => w.field === l.field)?.want} data-ok={deal.wants.find((w) => w.field === l.field)?.ok.join('|')}>
                 <span className="bk-card-icon" aria-hidden="true">{iconOf(spec.fields.find((f) => f.id === l.field))}</span>
-                <Words w={l} py={g.py} en={g.en} />
+                <span className="bk-words">
+                  <span className="bk-card-en" data-testid="booking-card-en">{l.english}</span>
+                  {zh && <span className="bk-hz" lang="zh">{l.hanzi}</span>}
+                  {zh && l.pinyin && <span className="bk-py">{l.pinyin}</span>}
+                </span>
               </li>
             );
           })}
         </ul>
+        {!reveal && <p className="bk-card-foot">Anything else they ask — it’s up to you.</p>}
       </div>
       {s.phase === 'play' && (
         <p className="bk-progress" data-testid="booking-progress">
           <span className="act-dots" aria-hidden="true" />
-          <span><span lang="zh">{spec.business.hanzi}</span> is filling in your booking · {filled.filled} / {filled.total}</span>
+          <span><span lang="zh">{spec.business.hanzi}</span> is filling in your booking · {filled.filled} / {filled.total} — they press ✓ Confirm when it’s booked</span>
         </p>
       )}
       <Phrases title="Useful sentences" words={spec.caller_phrases} testId="booking-caller-phrases" />
@@ -388,12 +405,14 @@ function FormRow({ f, spec, deal, value, form, set, mayEdit, py, en, verdict }: 
     }
   }
   const nights = f.type === 'checkout' && value !== '' ? Number(value) - Number(form[spec.fields.find((x) => x.type === 'day')?.id ?? ''] ?? NaN) : NaN;
+  const full = value !== '' && bookingValueFull(spec, deal, form, f.id);
   return (
     <div className={`bk-row${verdict ? ` ${verdict === 'right' ? 'right' : 'wrong'}` : ''}`} data-testid="booking-field" data-field={f.id} data-filled={value !== '' ? '1' : '0'}>
       <div className="bk-row-label">
         <span aria-hidden="true">{iconOf(f)}</span> <Words w={f.label} py={py} en={en} className="inline" />
         {nights > 0 && <span className="bk-nights">· {nights} 晚</span>}
         {value !== '' && f.type !== 'surname' && f.type !== 'phone' && <span className="bk-row-value">{bookingValueText(f, value, deal.days)}</span>}
+        {full && <span className="bk-form-warn" role="status" data-testid="booking-full-warning">⚠ 满 — already full that day</span>}
       </div>
       {body}
     </div>

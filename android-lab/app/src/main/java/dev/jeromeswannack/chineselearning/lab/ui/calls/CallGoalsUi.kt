@@ -194,7 +194,7 @@ private fun GoalCard(g: CallGoals.Goal, i: Int, n: Int, s: CallState, actions: G
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(CallGoals.sourceLine(g.source, g.lastMet), color = Lab.colors.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
             if (s.ticksGoals && !used) Pill(CallGoals.GOAL_TICK_LABEL, Color(0xFF16A34A), "call-goal-tick-$i") { actions.onAction(CallGoals.Action.Tick(g.id)) }
-            if (s.ticksGoals && (used || g.status == CallGoals.Status.CHECKING)) Pill(CallGoals.GOAL_UNTICK_LABEL, Lab.colors.muted, "call-goal-untick-$i") { actions.onAction(CallGoals.Action.Untick(g.id)) }
+            if (s.unticksGoals && (used || g.status == CallGoals.Status.CHECKING)) Pill(if (s.ticksGoals) CallGoals.GOAL_UNTICK_LABEL else CallGoals.GOAL_NOT_COUNT_LABEL, Lab.colors.muted, "call-goal-untick-$i") { actions.onAction(CallGoals.Action.Untick(g.id)) }
         }
     }
 }

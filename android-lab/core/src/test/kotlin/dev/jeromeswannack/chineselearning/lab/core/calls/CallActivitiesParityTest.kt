@@ -340,6 +340,7 @@ class CallActivitiesParityTest {
                 val checks = j.decodeFromJsonElement(ListSerializer(BookingFieldCheck.serializer()), f["checks"]!!)
                 assertEquals(checks, BookByPhone.checks(sp, got, form), "$tag checks $form")
                 assertEquals(strs(f["detail"]), BookByPhone.detail(sp, checks), "$tag detail")
+                assertEquals(strs(f["full_fields"]), sp.fields.orEmpty().filter { BookByPhone.valueFull(sp, got, form, it.id) }.map { it.id }, "$tag valueFull $form")
                 val filled = f["filled"]!!.jsonObject
                 assertEquals(BookByPhone.Filled(filled["filled"]!!.jsonPrimitive.int, filled["total"]!!.jsonPrimitive.int), BookByPhone.filled(sp, round, form), "$tag filled")
             }

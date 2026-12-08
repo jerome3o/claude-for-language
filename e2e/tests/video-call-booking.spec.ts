@@ -96,10 +96,25 @@ test('book by phone: the tutor takes the booking, Confirm scores every field on 
   await expect(tp.getByTestId('booking-calendar')).toBeVisible();
   await expect(tp.getByTestId('booking-staff-phrases')).toContainText('请问几位？');
   await expect(sp.getByTestId('booking-progress')).toContainText('0 / 4');
+  // The caller's card is in English while the call goes on (he says it in Chinese himself); 💡 中文 peeks.
+  await expect(sp.getByTestId('booking-card')).toHaveAttribute('data-lang', 'en');
+  await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(0);
+  await expect(sp.locator('[data-testid="booking-card-line"][data-field="surname"]')).toContainText('Book it under the name');
+  await sp.getByTestId('booking-toggle-zh').click();
+  await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(4);
+  await sp.getByTestId('booking-toggle-zh').click();
+  await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(0);
 
   // The tutor books what she "hears": the day + time from the calendar, the party size, the name — one wrong number.
   const w = await wants(sp);
+  // A full (满) time first: the console warns her.
+  const fullCell = tp.locator('[data-testid="booking-cell"][data-full="1"]').first();
+  if (await fullCell.count()) {
+    await fullCell.click();
+    await expect(tp.getByTestId('booking-full-warning')).toBeVisible({ timeout: 10000 });
+  }
   await tp.locator(`[data-testid="booking-cell"][data-day="${w.day.want}"][data-time="${w.time.want}"]`).click();
+  await expect(tp.getByTestId('booking-full-warning')).toHaveCount(0, { timeout: 10000 });
   await expect(chip(tp, 'day', w.day.want)).toHaveClass(/\bon\b/, { timeout: 10000 });
   await expect(chip(tp, 'time', w.time.want)).toHaveClass(/\bon\b/);
   const wrongParty = String(Number(w.party.want) + 1);
@@ -119,6 +134,9 @@ test('book by phone: the tutor takes the booking, Confirm scores every field on 
     await expect(p.locator('[data-testid="booking-check-row"][data-field="day"]')).toContainText('日期');
   }
   await expect(sp.getByTestId('activity-score')).toHaveText('✓ 3/4');
+  // After Confirm the card shows its Chinese — the answer key.
+  await expect(sp.getByTestId('booking-card')).toHaveAttribute('data-lang', 'zh');
+  await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(4);
 
   // Next call: harder (seven fields), the form empty again.
   await sp.getByTestId('activity-next').click();

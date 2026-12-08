@@ -119,7 +119,7 @@ export default function DirectionsGame(props: DirectionsGameProps) {
   if (crash) throw crash instanceof Error ? crash : new Error(String(crash));
 
   return (
-    <div className="dir-game" ref={hostRef} tabIndex={props.mode === 'walk' ? 0 : -1} data-testid={`directions-${props.mode}-view`} data-state={state} aria-label={props.mode === 'walk' ? 'The city — click to walk' : 'What he sees'}>
+    <div className="dir-game" ref={hostRef} tabIndex={props.mode === 'walk' ? 0 : -1} data-testid={`directions-${props.mode}-view`} data-state={state} aria-label={props.mode === 'walk' ? 'The city — click to walk' : 'What the walker sees'}>
       {state === 'nowebgl' && (
         <div className="dir-fallback" role="status" data-testid="directions-nowebgl">
           <strong>The 3D view can’t start on this device</strong>

@@ -17,7 +17,7 @@
 import type { Env, CallProcessingMessage } from '../../types';
 import { generateId } from '../cards';
 import { getCall, getParticipants } from './store';
-import { assemblePiece, getPiece, listPieces } from './recording';
+import { assemblePiece, forceClosePieces, getPiece, listPieces } from './recording';
 import { transcribeAudio, pickTranscriber } from './transcribe';
 import { writeCallReport, writeReport } from './report';
 import { lessonGoals } from './goals';
@@ -78,6 +78,64 @@ export async function advanceCallProcessing(env: Env, callId: string): Promise<v
   if ((res.meta?.changes ?? 0) > 0) {
     await env.CALL_QUEUE.send({ kind: 'report', callId } satisfies CallProcessingMessage);
   }
+}
+
+/**
+ * How long after a call ended its uploads may still be waited for. A device that recorded uploads its
+ * last chunks "on the next sync" — but a device whose tab was closed may not open the app for days, and
+ * the lesson report (and everything after it) waited all that time (Dec 2026). Past this, the hourly
+ * sweep does what "Process now" does.
+ */
+export const STALE_UPLOADS_AFTER_MS = 4 * 60 * 60 * 1000;
+/** Calls older than this are left alone (long settled; a manual "Process now" still works). */
+export const STALE_UPLOADS_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+/** A piece queued / transcribing for longer than this lost its queue message (or its isolate). */
+export const STUCK_PIECE_MINUTES = 60;
+/** A stuck piece is given this many tries in all; then it is failed, so the call can go on without it. */
+export const STUCK_PIECE_MAX_ATTEMPTS = 3;
+
+/**
+ * Hourly (cron): calls that ended more than STALE_UPLOADS_AFTER_MS ago and are still waiting — their open
+ * pieces are closed with the chunks that arrived (`forceClosePieces`), pieces stuck in the queue are sent
+ * again (or failed after STUCK_PIECE_MAX_ATTEMPTS) — and processing goes on to the lesson report.
+ */
+export async function sweepStaleCallProcessing(env: Env, now: number, limit = 20): Promise<{ calls: number; closed: number; requeued: number; failed: number }> {
+  const rows = await env.DB
+    .prepare(
+      `SELECT id FROM calls
+        WHERE status = 'ended' AND processing_status IN ('waiting_uploads', 'transcribing')
+          AND ended_at IS NOT NULL AND ended_at < ? AND ended_at > ?
+        ORDER BY ended_at LIMIT ?`,
+    )
+    .bind(now - STALE_UPLOADS_AFTER_MS, now - STALE_UPLOADS_MAX_AGE_MS, limit)
+    .all<{ id: string }>();
+  const out = { calls: 0, closed: 0, requeued: 0, failed: 0 };
+  for (const { id } of rows.results ?? []) {
+    try {
+      out.closed += await forceClosePieces(env.DB, id);
+      const failed = await env.DB
+        .prepare(
+          `UPDATE call_recording_pieces SET status = 'failed', error = 'Transcription did not finish', updated_at = datetime('now')
+            WHERE call_id = ? AND status IN ('queued', 'transcribing') AND attempts >= ? AND updated_at < datetime('now', ?)`,
+        )
+        .bind(id, STUCK_PIECE_MAX_ATTEMPTS, `-${STUCK_PIECE_MINUTES} minutes`)
+        .run();
+      out.failed += failed.meta?.changes ?? 0;
+      const requeued = await env.DB
+        .prepare(
+          `UPDATE call_recording_pieces SET status = 'ready', updated_at = datetime('now')
+            WHERE call_id = ? AND status IN ('queued', 'transcribing') AND attempts < ? AND updated_at < datetime('now', ?)`,
+        )
+        .bind(id, STUCK_PIECE_MAX_ATTEMPTS, `-${STUCK_PIECE_MINUTES} minutes`)
+        .run();
+      out.requeued += requeued.meta?.changes ?? 0;
+      await advanceCallProcessing(env, id);
+      out.calls++;
+    } catch (err) {
+      console.error('[calls] stale processing sweep failed for', id, err instanceof Error ? err.message : err);
+    }
+  }
+  return out;
 }
 
 /** Queue job: the lesson report over every ended call of the lesson. */

@@ -176,11 +176,16 @@ private fun Words(w: ActivityWord, py: Boolean, en: Boolean, size: Int = 18, col
 
 // ------------------------------------------------------------------ the caller
 
+/**
+ * The caller's card is ENGLISH while the call goes on (he works the Chinese out himself — web BookingView);
+ * 💡 中文 peeks at the Chinese (per device, off); after Confirm every line shows its Chinese — the answer key.
+ */
 @Composable
 private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<BookingFieldCheck>?) {
     val spec = s.spec
-    var py by remember { mutableStateOf(true) }
-    var en by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf(false) }
+    val reveal = s.phase == ActivityPhases.REVEAL
+    val zh = hint || reveal
     val business = spec.business ?: ActivityWord()
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PAPER).border(1.dp, PAPER_EDGE, RoundedCornerShape(14.dp)).padding(12.dp).testTag("booking-card"),
@@ -188,11 +193,16 @@ private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<Booki
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Call ${business.hanzi} and book:", color = PAPER_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                val sub = listOfNotNull(business.pinyin.takeIf { py }, business.english.takeIf { en }).joinToString(" · ")
-                if (sub.isNotEmpty()) Text(sub, color = PAPER_INK.copy(alpha = 0.8f), fontSize = 12.sp)
+                Text("Call ${business.english} and book — in Chinese:", color = PAPER_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (zh) "${business.hanzi} · ${business.pinyin}" else business.hanzi, color = PAPER_INK.copy(alpha = 0.8f), fontSize = 13.sp)
             }
-            GlossToggles(py, en, { py = !py }, { en = !en })
+            if (!reveal) Box(
+                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+                    .background(if (hint) ACCENT else Color.White)
+                    .border(1.dp, if (hint) ACCENT else Color(0xFFC7D2FE), RoundedCornerShape(22.dp))
+                    .bouncyClickable { hint = !hint }.padding(horizontal = 12.dp).testTag("booking-toggle-zh"),
+                contentAlignment = Alignment.Center,
+            ) { Text("💡 中文", color = if (hint) Color.White else ACCENT, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
         }
         deal.card.forEach { l ->
             val v = checks?.firstOrNull { it.field == l.field }?.verdict
@@ -203,13 +213,18 @@ private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<Booki
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(iconOf(BookByPhone.field(spec, l.field)), fontSize = 18.sp, modifier = Modifier.width(26.dp))
-                Words(ActivityWord(l.hanzi, l.pinyin, l.english), py, en, size = 19, color = Color(0xFF1F2937))
+                Column {
+                    Text(l.english, color = if (zh) Lab.colors.muted else Color(0xFF1F2937), fontSize = if (zh) 13.sp else 17.sp)
+                    if (zh) Text(l.hanzi, color = Color(0xFF1F2937), fontSize = 19.sp)
+                    if (zh && l.pinyin.isNotEmpty()) Text(l.pinyin, color = Lab.colors.muted, fontSize = 13.sp)
+                }
             }
         }
+        if (!reveal) Text("Anything else they ask — it’s up to you.", color = PAPER_INK.copy(alpha = 0.85f), fontSize = 13.sp)
     }
     if (s.phase == ActivityPhases.PLAY) {
         val f = BookByPhone.filled(spec, s.round, s.data.form)
-        Text("${business.hanzi} is filling in your booking · ${f.filled} / ${f.total}", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag("booking-progress"))
+        Text("${business.hanzi} is filling in your booking · ${f.filled} / ${f.total} — they press ✓ Confirm when it’s booked", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag("booking-progress"))
     }
     Phrases("💬 Useful sentences", spec.callerPhrases.orEmpty())
 }
@@ -362,6 +377,10 @@ private fun FormRow(
             if (en) Text(f.label.english, color = Lab.colors.muted, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
             if (value.isNotEmpty() && f.type != "surname" && f.type != "phone") Text(BookByPhone.valueText(f, value, deal.days), color = ACCENT, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        // The console warns while she books something marked 满 that day (from the form alone).
+        if (BookByPhone.valueFull(s.spec, deal, form, f.id)) {
+            Text("⚠ 满 — already full that day", color = WRONG, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("booking-full-warning"))
         }
         when (f.type) {
             "day", "checkout" -> {

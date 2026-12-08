@@ -22,6 +22,7 @@ import {
   GOAL_CHECKING_LABEL,
   GOAL_TICK_LABEL,
   GOAL_UNTICK_LABEL,
+  GOAL_NOT_COUNT_LABEL,
   parseGoalPattern,
   type CallGoal,
   type CallGoals,
@@ -55,6 +56,8 @@ interface PanelProps {
   isStudent: boolean;
   /** I may tick / untick by hand (the tutor; anyone in a solo call). */
   canTick: boolean;
+  /** I may untick (the tutor — and the student, his own ticks: "doesn't count"). */
+  canUntick?: boolean;
   listenStatus: GoalListenStatus;
   /** The call's start in room time (a tick shows "at 12:31" into the call). */
   startedAt: number | null;
@@ -62,7 +65,7 @@ interface PanelProps {
   onClose: () => void;
 }
 
-function GoalRow({ g, i, n, canTick, startedAt, onAction, speak }: { g: CallGoal; i: number; n: number; canTick: boolean; startedAt: number | null; onAction: PanelProps['onAction']; speak: (t: string) => void }) {
+function GoalRow({ g, i, n, canTick, canUntick, startedAt, onAction, speak }: { g: CallGoal; i: number; n: number; canTick: boolean; canUntick: boolean; startedAt: number | null; onAction: PanelProps['onAction']; speak: (t: string) => void }) {
   return (
     <li className={`call-goal ${g.status}`} data-testid={`call-goal-${i}`} data-status={g.status}>
       <div className="call-goal-head">
@@ -104,15 +107,15 @@ function GoalRow({ g, i, n, canTick, startedAt, onAction, speak }: { g: CallGoal
         {canTick && g.status !== 'used' && (
           <button type="button" className="call-goal-tick" onClick={() => onAction({ kind: 'tick', id: g.id })} data-testid={`call-goal-tick-${i}`}>{GOAL_TICK_LABEL}</button>
         )}
-        {canTick && (g.status === 'used' || g.status === 'checking') && (
-          <button type="button" className="call-goal-untick" onClick={() => onAction({ kind: 'untick', id: g.id })} data-testid={`call-goal-untick-${i}`}>{GOAL_UNTICK_LABEL}</button>
+        {canUntick && (g.status === 'used' || g.status === 'checking') && (
+          <button type="button" className="call-goal-untick" onClick={() => onAction({ kind: 'untick', id: g.id })} data-testid={`call-goal-untick-${i}`}>{canTick ? GOAL_UNTICK_LABEL : GOAL_NOT_COUNT_LABEL}</button>
         )}
       </div>
     </li>
   );
 }
 
-export function CallGoalsPanel({ goals, isStudent, canTick, listenStatus, startedAt, onAction, onClose }: PanelProps) {
+export function CallGoalsPanel({ goals, isStudent, canTick, canUntick = canTick, listenStatus, startedAt, onAction, onClose }: PanelProps) {
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const speak = useLessonSpeak();
@@ -144,7 +147,7 @@ export function CallGoalsPanel({ goals, isStudent, canTick, listenStatus, starte
       {goals.goals.length > 0 && (
         <ol className="call-goals-list">
           {goals.goals.map((g, i) => (
-            <GoalRow key={g.id} g={g} i={i} n={goals.goals.length} canTick={canTick} startedAt={startedAt} onAction={onAction} speak={speak} />
+            <GoalRow key={g.id} g={g} i={i} n={goals.goals.length} canTick={canTick} canUntick={canUntick} startedAt={startedAt} onAction={onAction} speak={speak} />
           ))}
         </ol>
       )}

@@ -4,6 +4,7 @@
  * when `can` says the engine would take it from me.
  */
 
+import { requestCallReload } from '../../../services/calls/callReload';
 import { useEffect, useRef, useState } from 'react';
 import {
   blanksFor,
@@ -79,7 +80,13 @@ export function ActivityBody(p: BodyProps) {
       return <NumbersView {...p} spec={p.session.spec} />;
     default:
       // A kind from a newer room: never crash — say so.
-      return <p className="act-muted" data-testid="activity-unknown">This activity needs a newer version of the app — reload to play it.</p>;
+      return (
+        <div className="act-center" data-testid="activity-unknown">
+          <p className="act-muted">This activity needs a newer version of the app.</p>
+          {/* Reload rejoins the call by itself (services/calls/callReload.ts): nothing in the call is lost. */}
+          <button type="button" className="act-primary" onClick={() => requestCallReload('activity')} data-testid="activity-unknown-reload">↻ Reload to play it</button>
+        </div>
+      );
   }
 }
 

@@ -109,6 +109,23 @@ describe('directions: the state machine', () => {
     expect(sum).toMatchObject({ kind: 'directions', played: 1, scored: 1, correct: 1 });
   });
 
+  it('a swap after the place was found goes on to the next place (the new walker never walks to the one just found)', () => {
+    let s = start();
+    s = reduceActivity(s, { type: 'arrive' }, S, 5000)!;
+    expect(s.phase).toBe('reveal');
+    const found = directionsPlace(s)?.target;
+    s = reduceActivity(s, { type: 'swap_roles' }, S, 6000)!;
+    expect(s.roles).toEqual({ a: T, b: S });
+    expect(s.round).toBe(1);
+    expect(s.phase).toBe('play');
+    expect(directionsPlace(s)?.target).not.toBe(found);
+    expect(s.results).toHaveLength(1); // the found place stays found
+    // A swap mid-walk keeps the place (they just change who walks).
+    const mid = reduceActivity(s, { type: 'swap_roles' }, T, 7000)!;
+    expect(mid.round).toBe(1);
+    expect(mid.roles).toEqual({ a: S, b: T });
+  });
+
   it('caps the lost pings', () => {
     let s = start();
     for (let i = 0; i < MAX_LOST_PINGS; i++) s = reduceActivity(s, { type: 'lost' }, S, 2000 + i)!;

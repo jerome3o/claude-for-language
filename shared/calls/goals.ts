@@ -267,12 +267,17 @@ export function goalsHeardIn(sentence: string, goals: readonly CallGoal[]): Call
 
 // ------------------------------------------------------------------ the room's list
 
-/** Who may do what: anyone adds / removes / reorders; the tutor ticks by hand (solo: anyone); only the student's own speech ticks. */
+/**
+ * Who may do what: anyone adds / removes / reorders; the tutor ticks by hand (solo: anyone); only the
+ * student's own speech ticks. Untick: the tutor — and the student himself, so an auto-tick he doesn't
+ * think counts is his to undo (Dec 2026); it only ever lowers his score.
+ */
 export function mayActOnGoals(action: Pick<CallGoalsAction, 'kind'>, userId: string, tutorId: string | null, studentId: string | null): boolean {
   switch (action.kind) {
     case 'tick':
-    case 'untick':
       return tutorId === null || userId === tutorId;
+    case 'untick':
+      return tutorId === null || userId === tutorId || (studentId !== null && userId === studentId);
     case 'heard':
     case 'checked':
       return studentId !== null && userId === studentId;
@@ -511,6 +516,8 @@ export const GOALS_ADD_PLACEHOLDER = 'Add a structure, e.g. 一…就…';
 export const GOAL_CHECKING_LABEL = '✓ checking…';
 export const GOAL_TICK_LABEL = '✓ Tick';
 export const GOAL_UNTICK_LABEL = 'Untick';
+/** The student's own untick of an auto-tick he doesn't think counts. */
+export const GOAL_NOT_COUNT_LABEL = '✗ Doesn’t count';
 
 export function goalsUsedCount(goals: CallGoals | null): number {
   return goals ? goals.goals.filter((g) => g.status === 'used').length : 0;

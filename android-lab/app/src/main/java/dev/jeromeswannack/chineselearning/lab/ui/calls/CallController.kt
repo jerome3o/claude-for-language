@@ -240,6 +240,8 @@ data class CallState(
     val goalsMine: Boolean get() = goals?.studentId != null && goals.studentId == myUserId
     /** I may tick by hand: the tutor; anyone in a solo call. */
     val ticksGoals: Boolean get() = dev.jeromeswannack.chineselearning.lab.core.calls.CallGoals.mayActOnGoals("tick", myUserId, tutorId, goals?.studentId)
+    /** I may untick: the tutor — and the student, his own ticks ("doesn't count"). */
+    val unticksGoals: Boolean get() = dev.jeromeswannack.chineselearning.lab.core.calls.CallGoals.mayActOnGoals("untick", myUserId, tutorId, goals?.studentId)
     /** core CallGoals.goalListenStatus: listening | muted | unavailable | off. */
     val goalsListen: String get() = dev.jeromeswannack.chineselearning.lab.core.calls.CallGoals.goalListenStatus(
         phase == CallPhase.LIVE, goalsMine, goals?.goals?.map { it.status }, micOn, hasMic, goalsListener == "unavailable",

@@ -549,3 +549,12 @@
 @media (prefers-reduced-motion: reduce) {
   .num-form.shake-a, .num-form.shake-b, .num-clock.low, .num-big { animation: none; }
 }
+
+/* 📞 The caller's card is English while the call goes on (💡 中文 peeks; the check shows the Chinese). */
+.bk-card-en { font-size: 1.05rem; color: #111827; line-height: 1.35; }
+.bk-card[data-lang='zh'] .bk-card-en { font-size: 0.85rem; color: #6b7280; }
+.bk-card-foot { margin: 0.45rem 0 0; font-size: 0.85rem; color: #92400e; }
+.bk-hint { min-height: 44px; padding: 0 0.6rem; white-space: nowrap; flex: none; }
+.bk-form-warn { margin-left: 0.4rem; font-size: 0.85rem; font-weight: 600; color: #b91c1c; }
+.num-next-levels { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin-top: 0.75rem; }
+.num-next-levels .act-chip { min-height: 44px; }

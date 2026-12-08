@@ -417,6 +417,8 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
   // ---------------------------------------------------------------- the guide
   const showView = desktop && layout !== 'map';
   const showMap = layout !== 'view' || !desktop;
+  // The walker by name — never "his": either person may walk (a swap).
+  const walkerName = firstName(session.names[session.roles.a]) || 'The walker';
   return (
     <div className="dir" data-testid="directions" data-role="guide" data-round={session.round}>
       <div className="dir-guide-bar">
@@ -429,13 +431,13 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
           <span className="dir-switch" role="radiogroup" aria-label="Show">
             {(['map', 'view', 'both'] as Layout[]).map((l) => (
               <button key={l} type="button" role="radio" aria-checked={layout === l} className={layout === l ? 'on' : ''} onClick={() => setLayout(l)} data-testid={`directions-layout-${l}`}>
-                {l === 'map' ? '🗺 Map' : l === 'view' ? '👀 His view' : 'Both'}
+                {l === 'map' ? '🗺 Map' : l === 'view' ? `👀 ${walkerName}’s view` : 'Both'}
               </button>
             ))}
           </span>
         )}
         {!reveal && can({ type: 'arrive' }) && (
-          <button type="button" className="dir-btn" onClick={() => act({ type: 'arrive' })} title="He’s there — count it as found" data-testid="directions-confirm">✓ Found it</button>
+          <button type="button" className="dir-btn" onClick={() => act({ type: 'arrive' })} title={`${walkerName} is there — count it as found`} data-testid="directions-confirm">✓ Found it</button>
         )}
         {!reveal && canSkip && (
           <button type="button" className="dir-btn" onClick={() => act({ type: 'skip' })} data-testid="directions-skip">{session.round + 1 >= total ? 'Skip & finish ▸' : 'Next place ▸'}</button>
@@ -443,13 +445,13 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
         {showView && timeToggle}
       </div>
       {lostNote && <div className="dir-lost-note" role="alert" data-testid="directions-lost-note">🆘 {session.names[session.roles.a] ?? 'The walker'} is lost — help!</div>}
-      {!desktop && <p className="act-muted dir-note">His view needs a computer browser — the map works here.</p>}
+      {!desktop && <p className="act-muted dir-note">{walkerName}’s view needs a computer browser — the map works here.</p>}
       <div className={`dir-body ${showView && showMap ? 'both' : showView ? 'view' : 'map'}`}>
         {showMap && <div className="dir-pane map">{map(poses)}</div>}
         {showView && (
           <div className="dir-pane view watch">
             {game('watch')}
-            <span className="dir-watch-label">👀 What {session.names[session.roles.a] ?? 'he'} sees</span>
+            <span className="dir-watch-label">👀 What {walkerName} sees</span>
           </div>
         )}
       </div>
@@ -537,4 +539,9 @@ class GameBoundary extends Component<{ children: ReactNode; onCrash: () => void;
       </div>
     );
   }
+}
+
+/** "Minghui" of "Minghui Li" ('' for none). */
+function firstName(name: string | undefined): string {
+  return (name ?? '').trim().split(/\s+/)[0] ?? '';
 }

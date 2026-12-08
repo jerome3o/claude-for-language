@@ -54,6 +54,7 @@ import {
   BOOKING_SCENARIOS,
   bookingCalendar,
   bookingChecks,
+  bookingValueFull,
   bookingDeal,
   bookingDealOf,
   bookingDetail,
@@ -712,8 +713,21 @@ for (const spec of BOOKING_SCENARIOS) {
           if (roll < 0.15) continue;
           form[w.field] = roll < 0.65 ? pick(w.ok) : roll < 0.8 ? `${w.want}先生` : pick(['0', '1', '3', '19:00', 'hall', 'king', 'veg,peanut', '', '13800001111']);
         }
+        // The 4th form books what the console shows as full that day (the staff's ⚠ 满 warning).
+        if (k === 3) {
+          const dayF = spec.fields.find((f) => f.type === 'day');
+          const cell = d.full[Math.floor(r() * d.full.length)];
+          const taken = d.sold_out[Math.floor(r() * d.sold_out.length)];
+          if (dayF && cell) {
+            form[dayF.id] = cell.split('@')[0];
+            const grid = spec.fields.find((f) => f.type === 'time' && f.grid);
+            if (grid) form[grid.id] = cell.split('@')[1];
+          } else if (dayF && taken) form[dayF.id] = taken.split('@')[1];
+          if (taken) form[taken.split(':')[0]] = taken.split(':')[1].split('@')[0];
+        }
         const checks = bookingChecks(spec, d, form);
-        forms.push({ form, checks, detail: bookingDetail(spec, checks), filled: bookingFilled(spec, round, form) });
+        const full_fields = spec.fields.filter((f) => bookingValueFull(spec, d, form, f.id)).map((f) => f.id);
+        forms.push({ form, checks, detail: bookingDetail(spec, checks), filled: bookingFilled(spec, round, form), full_fields });
       }
       const texts = spec.fields.flatMap((f) => [...d.wants.filter((w) => w.field === f.id).flatMap((w) => w.ok), '', '0', '5', '99', 'x', 'hall,window'].map((v) => ({ field: f.id, v, out: bookingValueText(f, v, d.days) })));
       bookingDeals.push({ id: spec.id, sid, round, deal, out: d, forms, form_fields: bookingFormFields(spec, round).map((f) => f.id), texts, short: d.days.map(dayShort), day_words: d.days.map(dayWords) });

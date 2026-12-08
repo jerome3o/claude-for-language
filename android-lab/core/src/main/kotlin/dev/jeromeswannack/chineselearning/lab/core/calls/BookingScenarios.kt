@@ -112,7 +112,7 @@ object BookingScenarios {
     "say": {
      "hanzi": "我姓{x}。",
      "pinyin": "Wǒ xìng {x}.",
-     "english": "The name is {x}."
+     "english": "Book it under the name {x}."
     }
    },
    {
@@ -822,7 +822,7 @@ object BookingScenarios {
     "say": {
      "hanzi": "我姓{x}。",
      "pinyin": "Wǒ xìng {x}.",
-     "english": "The name is {x}."
+     "english": "Book it under the name {x}."
     }
    },
    {

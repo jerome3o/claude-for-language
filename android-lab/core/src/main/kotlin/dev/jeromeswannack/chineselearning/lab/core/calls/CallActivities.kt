@@ -737,6 +737,10 @@ object CallActivities {
             }
             ActivityAction.SwapRoles -> {
                 if (done) return null
+                // Directions: a swap after the place was found walks to the NEXT place (TS step).
+                if (spec.kind == ActivityKinds.DIRECTIONS && s.phase == ActivityPhases.REVEAL && s.round + 1 < totalRounds(spec)) {
+                    return goTo(s.copy(roles = RolePair(s.roles.b, s.roles.a)), s.round + 1)
+                }
                 val r = s.copy(roles = RolePair(s.roles.b, s.roles.a)).atRound(s.round)
                 return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS) r.copy(data = r.data.copy(deal = s.v)) else r
             }
@@ -1139,7 +1143,7 @@ object CallActivities {
         ActivityKinds.ARRANGE to ActivityKindInfo("🛋️", "Arrange the room", "Tutor guides in Chinese, student puts things in place"),
         ActivityKinds.DIRECTIONS to ActivityKindInfo("🧭", "Directions (city walk)", "One walks a 3D city, the other has the map and guides in Chinese"),
         ActivityKinds.BOOKING to ActivityKindInfo("📞", "Book by phone", "One calls to book, the other takes the booking on the console"),
-        ActivityKinds.NUMBERS to ActivityKindInfo("🔢", "Numbers", "She reads numbers out, you type them — 2 minutes"),
+        ActivityKinds.NUMBERS to ActivityKindInfo("🔢", "Numbers", "One reads numbers out, the other types them — 2 minutes"),
     )
 
     /** `validateActivitySpec`: problems with a spec (empty = fine). */

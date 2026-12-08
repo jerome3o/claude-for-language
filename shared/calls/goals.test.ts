@@ -119,6 +119,10 @@ describe('the room list', () => {
     expect(mayActOnGoals({ kind: 'heard' }, 'tut', 'tut', 'stu')).toBe(false);
     expect(mayActOnGoals({ kind: 'heard' }, 'stu', 'tut', 'stu')).toBe(true);
     expect(mayActOnGoals({ kind: 'add' }, 'stu', 'tut', 'stu')).toBe(true);
+    // Untick: the tutor, and the student himself (an auto-tick he doesn't think counts) — nobody else.
+    expect(mayActOnGoals({ kind: 'untick' }, 'tut', 'tut', 'stu')).toBe(true);
+    expect(mayActOnGoals({ kind: 'untick' }, 'stu', 'tut', 'stu')).toBe(true);
+    expect(mayActOnGoals({ kind: 'untick' }, 'x', 'tut', 'stu')).toBe(false);
   });
 
   it('heard → checking → used, or near', () => {

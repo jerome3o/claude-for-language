@@ -386,8 +386,9 @@ object BookByPhone {
                     val s = pool[rnd.int(pool.size)]
                     surname = s.hanzi
                     wants += BookingWant(id, s.hanzi, listOf(s.hanzi))
-                    val x = if (call.spell == true) ActivityWord("${s.hanzi}，${s.spell.hanzi}", "${s.pinyin}, ${s.spell.pinyin}", "${s.english} — ${s.spell.english}")
-                    else ActivityWord(s.hanzi, s.pinyin, s.english)
+                    // The English names the character too (TS: a name can't be worked out from English).
+                    val x = if (call.spell == true) ActivityWord("${s.hanzi}，${s.spell.hanzi}", "${s.pinyin}, ${s.spell.pinyin}", "${s.english} (${s.hanzi}) — ${s.spell.english}")
+                    else ActivityWord(s.hanzi, s.pinyin, "${s.english} (${s.hanzi})")
                     card += line(id, fillSay(f.say, x))
                 }
                 "phone" -> {
@@ -578,6 +579,32 @@ object BookByPhone {
             }
             BookingFieldCheck(f.id, verdict, asked, booked)
         }
+    }
+
+    /**
+     * `bookingValueFull`: the console's warning while the staff fills in the form — is this field's value
+     * already full on the FORM's day (a 满 time cell, a seat / room taken on the day / a night of the stay)?
+     * Reads only the form, never the caller's card.
+     */
+    fun valueFull(spec: ActivitySpec, deal: BookingDeal, form: Map<String, String>?, fieldId: String): Boolean {
+        val fm = form.orEmpty()
+        fun get(id: String) = fm[id] ?: ""
+        val f = field(spec, fieldId) ?: return false
+        val value = get(f.id)
+        if (value == "") return false
+        fun dayOf(d: BookingField?): Int {
+            val v = if (d == null) "" else get(d.id)
+            return if (DIGITS_1_2.matches(v) && v.toInt() < deal.days.size) v.toInt() else -1
+        }
+        val from = dayOf(dayFieldOf(spec))
+        if (from < 0) return false
+        if (f.type == "time" && f.grid == true) return "$from@$value" in deal.full
+        if (f.type == "choice" && f.stock == true) {
+            val to = dayOf(checkoutFieldOf(spec))
+            val stay = if (to > from) (from until to).toList() else listOf(from)
+            return stay.any { "${f.id}:$value@$it" in deal.soldOut }
+        }
+        return false
     }
 
     /** `bookingDetail`: one line per field for the result. */

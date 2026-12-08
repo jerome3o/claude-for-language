@@ -292,6 +292,7 @@ private fun TyperSide(s: ActivitySession, solo: Boolean, can: (ActivityAction) -
 }
 
 /** Time up: right / tried, every number with what he typed, the missed ones with their Chinese. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NumbersSummaryBody(s: ActivitySession, level: String, nums: List<NumbersDone>, can: (ActivityAction) -> Boolean, act: (ActivityAction, ActivityFeel?) -> Unit) {
     val key = Numbers.key(s)
@@ -324,5 +325,20 @@ private fun NumbersSummaryBody(s: ActivitySession, level: String, nums: List<Num
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (can(ActivityAction.Next)) PrimaryPill(if (last) "Finish ▸" else "Play again ▸", Modifier.testTag("numbers-again")) { act(ActivityAction.Next, ActivityFeel.TICK) }
         if (!last && can(ActivityAction.Finish)) PrimaryPill("Done", Modifier.testTag("numbers-finish"), color = Lab.colors.muted) { act(ActivityAction.Finish, ActivityFeel.TICK) }
+    }
+    // Another level for the next round, right here (web NumbersSummary): Next, then the level.
+    if (!last && can(ActivityAction.Next)) {
+        Text("Next round at another level:", color = Lab.colors.muted, fontSize = 13.sp)
+        FlowRow(Modifier.fillMaxWidth().testTag("numbers-next-levels"), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Numbers.LEVELS.filter { it != level }.forEach { l ->
+                Text(
+                    Numbers.LEVEL_INFO.getValue(l).label, color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(Lab.colors.card)
+                        .border(1.dp, Lab.colors.faint, RoundedCornerShape(22.dp))
+                        .bouncyClickable { act(ActivityAction.Next, ActivityFeel.TICK); act(ActivityAction.NumbersLevel(l), null) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp).testTag("numbers-next-level-$l"),
+                )
+            }
+        }
     }
 }

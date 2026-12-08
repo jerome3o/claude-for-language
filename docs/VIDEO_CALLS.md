@@ -208,7 +208,13 @@ Minghui's sentences off), and the touch chip wraps to up to four lines instead o
   work calls `advanceCallProcessing` (`services/calls/processing.ts`): a piece that is closed
   with all chunks uploaded is queued once; when the call has ended and nothing is in flight,
   the report is queued once. Pieces that will never close (crashed tab) are force-closed by
-  **Process now** on the review page.
+  **Process now** on the review page — and, since Dec 2026, by the **hourly sweep**
+  (`sweepStaleCallProcessing`, `services/calls/processing.ts`, every cron run): a call that ended more than
+  4 hours ago (`STALE_UPLOADS_AFTER_MS`, and less than 14 days) and is still `waiting_uploads` / `transcribing`
+  has its open pieces closed with the chunks that arrived, pieces stuck `queued` / `transcribing` for an hour sent
+  again (failed after 3 tries, so the call goes on without them), and processing carries on to the lesson report.
+  (A device whose tab closed before its last chunks went up kept a lesson on "waiting" for as long as the app stayed
+  closed.) Chunks that arrive after the sweep are dropped — the price of not waiting for ever.
 - **Tiles & layout** — the call is six tiles: their camera, my camera, a shared screen, the text
   board, the drawing board and the chat. `shared/calls/layout.ts` (pure, unit-tested; the Lab's
   `CallLayout.kt` is parity-tested) holds the model: `focus` (one tile on the stage, the rest in a
@@ -377,6 +383,23 @@ preview's `getUserMedia` runs on page load, which Chrome allows; so a missing pr
 browser / computer — a site previously blocked, a prompt dismissed a few times (Chrome then stops
 asking), or a work machine's policy. Before this change that left the Join button disabled with no
 way forward.
+
+## ↻ Reload — rejoin straight away (Dec 2026)
+
+A call page can't take the automatic update reload (it would drop you out — `holdReloads` in `utils/appUpdates.ts`),
+so a tab opened before a deploy runs the OLD app for the whole lesson — and can't show an activity added since. Now:
+
+- **⋯ → ↻ Reload (you rejoin straight away)** — "↻ Reload — a new version is ready" when the service worker has a new
+  version waiting (`isUpdatePending` / `onUpdatePending`). It leaves cleanly (the recorder closes its piece, the room hears
+  `leave`), marks the rejoin in sessionStorage (`services/calls/callReload.ts`: this tab, this call, ≤ 60 s, with the
+  recording choice), reloads, and the page **joins by itself** — no pre-join screen. Everything lives in the room
+  (board, activity, 📋 checklist, 🎯 structures), so nothing is lost.
+- An activity tile whose kind this app doesn't know says "This activity needs a newer version of the app" with a
+  **↻ Reload to play it** button (the same reload).
+- **Before joining** a reload costs nothing: the pre-join screen asks the service worker for an update, and if a new
+  version is waiting it reloads at once — nobody starts a lesson on an old build.
+- Analytics: `call.reload { where: menu | activity, update }`. Web only (the Lab app updates as an APK).
+- Tests: `services/calls/callReload.test.ts`; E2E `call-lesson-plan.spec.ts` (⋯ → ↻ Reload → back in, checklist kept).
 
 ## Staying connected
 
@@ -897,15 +920,21 @@ Jerome: "asymmetric information games… scenarios that I'll be in… a call whe
 person, and I'm calling up to book, and they can see a console where you have to book a table… which day, how
 many people, dietary requirements… the reservation needs to be under someone's name as well."
 
-- **Roles** — the **caller** (`a`, the student by default) has a **task card** in Chinese (拼 / EN toggles per
-  device): "想订星期六（12月6号）的位子 · 晚上七点，七点半也可以 · 一共四个人 · 我姓张，弓长张。 · 我的电话是138 0571 2946。…"
-  plus Useful sentences, and while the call goes on "竹园饭店 is filling in your booking · 3 / 7". The **staff**
+- **Roles** — the **caller** (`a`, the student by default) has a **task card in ENGLISH** while the call goes on, so
+  he makes the Chinese himself (Dec 2026; before, he could simply read the Chinese out): "a table for Saturday 6 December · at 7 pm, 7:30 pm is fine too · 4 people · Book
+  it under the name Zhang (张) — Zhang of 弓 + 长 … · My number is 138 0571 2946 …" — a surname names its character (a
+  name can't be worked out from English). **💡 中文** (per device, off) peeks at the Chinese lines
+  ("想订星期六（12月6号）的位子 · 晚上七点，七点半也可以 …"); after **Confirm** every line shows its Chinese + pinyin — the
+  answer key. Under the card: "Anything else they ask — it's up to you."; plus Useful sentences, and while the call
+  goes on "竹园饭店 is filling in your booking · 3 / 7 — they press ✓ Confirm when it's booked". The **staff**
   (`b`, the tutor) has the **console**: the calendar (restaurant: days × times, the full ones 满, tap a free time
   to book day + time at once; hotel: the room types × 14 days, 满 where taken), the seats / rooms taken that day,
   **Good to know** (包间 最低消费八百块, 北京烤鸭 要提前一天订, room prices, breakfast ¥58…), a **Phrasebook**
   (请问几位？您贵姓？是哪个字？七点没有位子了，七点半可以吗？…) and the **form** — only the fields this call asks
   for: day chips, time chips, a number, the surname and the phone typed (any IME; sent after a 300 ms pause), seat /
-  room / breakfast chips, dietary needs / dishes ordered ahead / special requests as toggles. **Confirm booking**
+  room / breakfast chips, dietary needs / dishes ordered ahead / special requests as toggles. A value that is 满 on the
+  FORM's day (a full time cell, a seat / room taken that day / night) shows **⚠ 满 — already full that day** on its row
+  (`bookingValueFull`, Lab `BookByPhone.valueFull`, parity-tested; reads only the form, never the card). **Confirm booking**
   (the staff, or the host). Either player may **swap roles** (⋯) to practise taking bookings — a swap deals fresh details.
 - **The check** (`bookingChecks`, `shared/call-activities/booking.ts`) on both screens, per asked field: **Asked** /
   **Booked** / ✓ ✗ with the Chinese label (日期 rìqī Date…): empty → *not filled in*; a value the card doesn't accept →
@@ -983,7 +1012,9 @@ way… and you have like a 2-minute timer. And we should try and do it each less
   device retries until it does); an answer / skip after the end also ends the round. Time up → the timer bell and
   a **summary for both**: right / tried, every number with what he typed, the missed ones with their Chinese and
   pinyin; **Play again** (`next`) deals fresh numbers at the same level (12 rounds at most), **Done** finishes.
-  The generic "Skip this round" is refused (Skip is per number). Finish during a round keeps the round so far.
+  The summary also offers **Next round at another level:** (the other levels as chips — Next, then `numbers_level`;
+  Dec 2026). The generic "Skip this round" is refused (Skip is per
+  number). Finish during a round keeps the round so far.
 - **The check** (`numbersCheck`): digits only — spaces, commas and full-width digits are fine, a leading 0 doesn't
   matter; a price may carry ¥ / ￥ and up to two decimals (38.50 = 38.5); a date / time may be split by anything
   (12/8, 12 8, 12月8号, 8:30) or typed run together (128, 1208, 830, 0830).
@@ -1049,11 +1080,13 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   little higher and the handlebars are in view; stairs are a wall to a ride (`moveWalker(…, { ride: true })` — "下车才能走楼梯
   Get off to take the stairs"); E again gets off and the ride stays there until the next round (then every ride goes back
   where it was parked). The pose carries a 6th number (0 on foot / 1 bike / 2 e-scooter, `poseRide`; older clients' 5
-  numbers = on foot): the guide's map arrow turns orange with a 🚲 / 🛵 badge and her "his view" shows the ride under him.
+  numbers = on foot): the guide's map arrow turns orange with a 🚲 / 🛵 badge and the walker's view on her side shows the ride under him.
 - **Asking a passer-by** (`shared/directions/ask.ts`): E next to someone (no ride in reach) → "请问，银行怎么走？" and they
   answer as the crow flies — 往北走，大概一百二十米，在你的右前方 (compass, metres in characters, where it is from where he
   faces; pinyin + English with 拼 / EN). A hint, not the route: the guide still guides.
 - **The state machine** (`engine.ts`): `spot` (which place), `lost` (🆘 count), `round_at` / `found_ms` (room time).
+  **Swap** (⋯, either player) after the place was FOUND goes on to the next place with the roles swapped — the new
+  walker is never sent to the place just found (Dec 2026); a swap mid-walk keeps the place.
   Actions: `arrive` (either player — the walker's game sends it; the guide's **✓ Found it** is the fallback), `lost`
   (the walker's 🆘 I'm lost: the guide's map pings where he is + "Jerome is lost — help!"), Next / Skip (the guide =
   `turnRoles` b, or the host). A found round = `correct: true`, `answer` = the time, `detail` = 🆘 count; summary line
@@ -1067,7 +1100,8 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   (`components/calls/directions/poseBus.ts`): her map's arrow and her **"his view"** read it; the view renders the
   same city locally from his pose, smoothed (no video stream). A reload mid-round puts the walker back where he was
   (sessionStorage, that round only).
-- **The guide's screen**: the target (zh + pinyin + English), the round timer, **🗺 Map / 👀 His view / Both**, ✓ Found
+- **The guide's screen**: the target (zh + pinyin + English), the round timer, **🗺 Map / 👀 <walker>'s view / Both** (the
+  walker by first name, never "his" — either person may walk), ✓ Found
   it, Next place ▸. The map (SVG, `CityMap.tsx`, no three.js — works on a phone and without WebGL): north up, every
   named building and landmark labelled in Chinese (pinyin + English on hover), the start (起), the pulsing target, his
   arrow (purple when he's underground, blue on the footbridge), the 🆘 ping, and **What's around the target**
@@ -1225,8 +1259,9 @@ off when used naturally." Rules in `shared/calls/goals.ts` (Lab `core/…/calls/
   words).
 - **The room** makes the list on the first join (never in the way of joining: a failure is no list, tried again on
   the next join), keeps it in storage (`goals`, `welcome.goals`) and runs `reduceGoals` on `goals { action }`
-  messages, broadcasting `goals { goals }` to both: `add` / `remove` / `move` (anyone), `tick` / `untick` (the
-  tutor; solo: anyone), `heard` / `checked` (only the student — the tutor's voice can never tick). On leave / end
+  messages, broadcasting `goals { goals }` to both: `add` / `remove` / `move` (anyone), `tick` (the tutor; solo:
+  anyone), `untick` (the tutor — and the student himself, **✗ Doesn't count** on his own ticked row: an auto-tick he
+  doesn't think counts is his to undo, Dec 2026), `heard` / `checked` (only the student — the tutor's voice can never tick). On leave / end
   the list goes to `call_goals` (migration 0159, one row per structure per call).
 - **Where** — its own **panel**, not a stage tile: on Same view a tile would pull the tutor's stage along every time
   the student looked at his goals. Web: a card over the stage (right side ≥ 640 px, a bottom sheet on phones;
