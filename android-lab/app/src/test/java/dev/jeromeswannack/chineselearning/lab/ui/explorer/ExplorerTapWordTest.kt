@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -55,8 +56,9 @@ import kotlin.test.assertTrue
  * A tap opens the WORD the tapped character belongs to (docs/LANGUAGE_EXPLORER.md "Explorable text"). Jerome
  * (Lab, Dec 2026): tapping 签 in a grammar note's 再过半年，我的签证就到期了。 — and on the study card's answer
  * side — opened 签, not 签证. Words come from the device segmenter over the WHOLE sentence, also where it is
- * drawn as coloured structure parts; the card's own one-word hanzi opens whole; a one-character word still
- * opens the Character view. Screenshots `explorer-tap-01…02` (the real sheet, all windows).
+ * drawn as coloured structure parts; a one-character word still opens the Character view. The card's own
+ * ONE-word hanzi goes by character (Jerome, Dec 2026: 极端 → 极) with "Open 极端" back in the Character view.
+ * Screenshots `explorer-tap-01…03` (the real sheet, all windows).
  */
 class ExplorerTapWordTest : LabScreenshotTest() {
     private val events = ArrayList<Pair<String, Map<String, Any?>>>()
@@ -163,13 +165,26 @@ class ExplorerTapWordTest : LabScreenshotTest() {
         assertEquals("study", events.last().second["source"])
     }
 
-    @Test fun theCardsOwnWordOpensWhole() {
-        studyCard(sentenceNote.copy(hanzi = "签证", pinyin = "qiānzhèng", english = "visa", funFacts = null))
-        backChar("证").performClick()
+    private val bankNote = sentenceNote.copy(id = "n-bank", hanzi = "银行", pinyin = "yínháng", english = "bank", funFacts = null)
+
+    /** Jerome (Dec 2026): on a ONE-word card a tap opens the tapped CHARACTER; its view offers the word back. */
+    @Test fun aOneWordCardOpensTheTappedCharacterWithTheWordOneTapAway() {
+        studyCard(bankNote)
+        backChar("银").performClick()
         compose.mainClock.advanceTimeBy(700)
-        val item = controller.current as ExplorerItem.Word
-        assertEquals("签证", item.hanzi)
-        assertEquals("qiānzhèng", item.pinyin)
+        assertEquals(ExplorerItem.Char("银"), controller.current)
+        assertEquals("explorer.open" to mapOf("source" to "study", "kind" to "char"), events.last())
+        compose.onNode(hasTestTag(EXPLORER_CARD_WORD_TAG)).assertTextContains("Open 银行 — the card's word", substring = true).performClick()
+        compose.mainClock.advanceTimeBy(700)
+        assertEquals(listOf(ExplorerItem.Char("银"), ExplorerItem.Word("银行")), controller.stack)
+    }
+
+    @Test fun aOneCharacterCardHasNoWayBackLink() {
+        studyCard(bankNote.copy(hanzi = "好", pinyin = "hǎo", english = "good"))
+        backChar("好").performClick()
+        compose.mainClock.advanceTimeBy(700)
+        assertEquals(ExplorerItem.Char("好"), controller.current)
+        compose.onNode(hasTestTag(EXPLORER_CARD_WORD_TAG)).assertDoesNotExist()
     }
 
     @Test fun theExplanationGoesByWord() {
@@ -193,6 +208,13 @@ class ExplorerTapWordTest : LabScreenshotTest() {
         val part = "，我的签证就到期了。"
         tapAt(part, part.indexOf('签'))
         shootScreen("explorer-tap-01-lesson-note")
+    }
+
+    /** A one-word card (银行): 银 tapped → 银's Character view with "Open 银行 — the card's word ›". */
+    @Test fun oneWordCardScreenshot() {
+        studyCard(bankNote)
+        backChar("银").performClick()
+        shootScreen("explorer-tap-03-one-word-card")
     }
 
     /** The study card's answer side: 签 in the sentence → 签证's Word view. */

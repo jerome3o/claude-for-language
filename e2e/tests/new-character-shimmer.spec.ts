@@ -62,8 +62,8 @@ test('a never-seen character shimmers on the card; the switch turns it off', asy
   if (await explainer.isVisible().catch(() => false)) await explainer.click();
   await page.getByTestId('skip-recording').click();
   const back = page.getByTestId('study-card-back').locator('.hanzi-large');
-  // One tap target for the card's word (a tap opens 银行), the new character marked inside it.
-  await expect(back.locator('.hanzi-char-clickable')).toHaveText(['银行']);
+  // A one-word card is tapped by character (a tap opens 银 / 行), the new character marked.
+  await expect(back.locator('.hanzi-char-clickable')).toHaveText(['银', '行']);
   await expect(back.locator('.new-char')).toHaveText(['行']);
 
   // Settings → Study → "Shimmer new characters": off.

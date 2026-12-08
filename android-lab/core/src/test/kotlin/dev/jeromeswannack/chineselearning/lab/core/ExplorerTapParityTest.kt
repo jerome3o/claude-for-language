@@ -24,7 +24,9 @@ import kotlin.test.fail
  * A tap opens the WORD it belongs to (parity/fixtures/explorer-tap.ts → explorer-tap.json, from
  * shared/explorer/segments.ts): tapSegments (place words → the card's own word → the device
  * segmenter's words, here from the SHIPPED lists like the app), itemAt at every offset,
- * codePointOffset and explorableSlice over coloured spans — incl. 签 in 我的签证 and words across spans.
+ * codePointOffset and explorableSlice over coloured spans — incl. 签 in 我的签证 and words across spans —
+ * and the card's own hanzi: cardIsOneWord / cardHanziItemAt / cardWordBack (a ONE-word card opens the
+ * tapped character, 极端 → 极; a sentence card the word).
  */
 class ExplorerTapParityTest {
     private val fixture: JsonObject by lazy {
@@ -53,7 +55,8 @@ class ExplorerTapParityTest {
     @Test
     fun tapsMatchTypeScript() {
         val cases = fixture["cases"]!!.jsonArray.map { it.jsonObject }
-        assertEquals(20, cases.size)
+        assertEquals(28, cases.size)
+        assertEquals(fixture["cardWordLink"].str(), ExplorableSegments.cardWordLink("极端"))
         for (c in cases) {
             val text = c["text"].str()!!
             val expectedDevice = segs(c["device"])
@@ -61,7 +64,7 @@ class ExplorerTapParityTest {
             val device = if (expectedDevice == null) null
             else Segmenter.segment(text, dict, Segmenter.autoPinyin).map { WordSegmentInput(it.text, it.pinyin, it.gloss) }
             assertEquals(expectedDevice?.map { it.text to it.pinyin }, device?.map { it.text to it.pinyin }, "device words of $text")
-            val got = ExplorableSegments.tapSegments(text, segs(c["words"]), c["cardHanzi"].str(), c["cardPinyin"].str(), device)
+            val got = ExplorableSegments.tapSegments(text, segs(c["words"]), c["cardHanzi"].str(), device)
             val want = segs(c["segments"])
             assertEquals(want?.map { it.text to it.pinyin?.ifEmpty { null } }, got?.map { it.text to it.pinyin?.ifEmpty { null } }, "tapSegments($text)")
 
@@ -76,6 +79,20 @@ class ExplorerTapParityTest {
                 val end = s["end"]!!.jsonPrimitive.int
                 val sentence = if (k == c["slices"]!!.jsonArray.size - 1) null else sentenceOf
                 assertEquals(pieces(s["pieces"]!!), ExplorableSegments.explorableSlice(text, got, start, end, sentence), "explorableSlice($text, $start, $end)")
+            }
+            // The card's own hanzi: one word or not, what each character opens, the Character view's way back.
+            val card = c["card"]
+            if (card != null && card !is JsonNull) {
+                val o = card.jsonObject
+                val one = o["oneWord"].let { if (it == null || it is JsonNull) null else it.jsonPrimitive.content.toBoolean() }
+                assertEquals(one, ExplorableSegments.cardIsOneWord(text, device), "cardIsOneWord($text)")
+                for ((i, want) in o["taps"]!!.jsonArray.withIndex()) {
+                    assertEquals(itemOrNull(want), ExplorableSegments.cardHanziItemAt(text, i, device, sentenceOf), "cardHanziItemAt($text, $i)")
+                }
+                val chars = text.codePoints().toArray().map { String(Character.toChars(it)) } + "木"
+                for ((i, want) in o["back"]!!.jsonArray.withIndex()) {
+                    assertEquals(want.str(), ExplorableSegments.cardWordBack(c["cardHanzi"].str(), chars[i], device), "cardWordBack($text, ${chars[i]})")
+                }
             }
         }
     }

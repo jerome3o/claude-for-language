@@ -320,6 +320,26 @@
   border-color: #2c4a75;
 }
 
+/* A character opened from a one-word card (极端 → 极): "Open 极端 — the card's word ›" back to the word. */
+.xp-card-word {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  margin: 0.75rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--color-background);
+  color: var(--color-primary);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
 /* The Character view's own-card block under the glyph ("📚 You have 性 as a card in …"). */
 .xp-own {
   margin: 0.75rem 0 0.25rem;

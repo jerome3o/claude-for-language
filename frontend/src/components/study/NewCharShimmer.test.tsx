@@ -94,10 +94,10 @@ describe('new characters shimmer', () => {
     expect(shimmering(front)).toEqual(['行']);
     expect(shimmering(back)).toEqual(['行']);
     expect(front?.textContent).toBe('银行');
-    // One tappable piece for the word (a tap opens 银行, docs/LANGUAGE_EXPLORER.md); the shimmer span sits inside it.
+    // A one-word card is tapped by character (a tap opens 行, docs/LANGUAGE_EXPLORER.md); the shimmer span sits inside its piece.
     const taps = back?.querySelectorAll('.hanzi-char-clickable') ?? [];
-    expect([...taps].map(t => t.textContent)).toEqual(['银行']);
-    expect(taps[0].querySelector('.new-char')?.textContent).toBe('行');
+    expect([...taps].map(t => t.textContent)).toEqual(['银', '行']);
+    expect(taps[1].querySelector('.new-char')?.textContent).toBe('行');
     expect(container.querySelector('.new-char-sr')?.textContent).toBe('New character: 行');
   });
 

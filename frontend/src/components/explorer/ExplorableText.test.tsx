@@ -2,8 +2,8 @@
  * <ExplorableText>: a tap opens the WORD the tapped character belongs to (docs/LANGUAGE_EXPLORER.md
  * "Explorable text"). Jerome, Dec 2026: 签 in a grammar note's 再过半年，我的签证就到期了。 opened 签.
  * The device's words (the real shipped segmenter here) are cut over the WHOLE sentence, also when
- * it is drawn as coloured spans (`fullText` + `fullStart`); the card's own one-word hanzi opens
- * whole; a one-character word opens the Character view.
+ * it is drawn as coloured spans (`fullText` + `fullStart`); the card's own ONE-word hanzi goes by
+ * character (极端 → 极), a phrase card by word; a one-character word opens the Character view.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act } from 'react';
@@ -88,11 +88,20 @@ describe('ExplorableText — a tap opens its word', () => {
     expect(explorer.open).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'word', hanzi: '到期' }), expect.anything());
   });
 
-  it("the card's own one-word hanzi opens that word with the card's pinyin (no sentence)", () => {
-    render(<ExplorableText text="打电话给" source="study" cardHanzi="打电话给" cardPinyin="dǎ diànhuà gěi" />);
-    expect(taps()).toEqual(['打电话给']);
-    tap('打电话给');
-    expect(explorer.open).toHaveBeenLastCalledWith({ kind: 'word', hanzi: '打电话给', pinyin: 'dǎ diànhuà gěi' }, expect.objectContaining({ source: 'study', cardHanzi: '打电话给' }));
+  it("a ONE-word card's own hanzi opens the tapped character (Jerome, Dec 2026: 极端 → 极)", () => {
+    render(<ExplorableText text="极端" source="study" cardHanzi="极端" />);
+    expect(taps()).toEqual(['极', '端']);
+    tap('极');
+    expect(explorer.open).toHaveBeenLastCalledWith({ kind: 'char', char: '极' }, expect.objectContaining({ source: 'study', cardHanzi: '极端' }));
+  });
+
+  it("a phrase / sentence card's own hanzi opens the word the character sits in", () => {
+    render(<ExplorableText text="打电话给" source="study" cardHanzi="打电话给" />);
+    expect(taps()).toEqual(['打电话', '给']);
+    tap('打电话');
+    expect(explorer.open).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'word', hanzi: '打电话' }), expect.objectContaining({ source: 'study', cardHanzi: '打电话给' }));
+    tap('给');
+    expect(explorer.open).toHaveBeenLastCalledWith({ kind: 'char', char: '给' }, expect.anything());
   });
 
   it("the place's own words win when they line up", () => {

@@ -1601,10 +1601,11 @@ private fun CardBack(
     val picturesOn by StudyPrefs.get(androidx.compose.ui.platform.LocalContext.current).picturesOn.collectAsState()
     // The note's example sentences (the card's own + the set): saying one of them needs no instant read.
     val exampleSentences = remember(note, view.sentences) { noteSentenceRows(note, view.sentences).map { it.hanzi } }
-    // A tapped character opens the WORD it belongs to in its row: the card's own word when the row is its one-word
-    // hanzi, else the device's words over the row (ui/explorer/TapWord.kt; docs/LANGUAGE_EXPLORER.md).
+    // A tapped character opens the WORD it belongs to in its row (the device's words over the row) — except on the
+    // card's own hanzi when the card is ONE word (极端): then the tapped character, whose Character view offers
+    // "Open 极端" back (ui/explorer/TapWord.kt; core cardHanziItemAt / cardWordBack; docs/LANGUAGE_EXPLORER.md).
     val onChar: CharTap = { text, i ->
-        TapWord.itemAt(text, i, note.hanzi, note.pinyin)?.let { item ->
+        TapWord.itemAt(text, i, note.hanzi)?.let { item ->
             if (item !is dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerItem.Char || CardExtrasLogic.isLookupCharacter(item.char)) onCharacter(item)
         }
     }

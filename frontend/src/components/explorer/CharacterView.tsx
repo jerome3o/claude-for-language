@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { CHAR_STATUS_LABEL, addOwnCardLabel, charWordsSummary, ownCardLine, type CharRecord, type CharWord, type CharWordRow } from '@shared/chars';
-import { buildDrill, type DrillTarget, type FrequencyDecal } from '@shared/explorer';
+import { buildDrill, cardWordBack, cardWordLink, hanOnly, type DrillTarget, type FrequencyDecal } from '@shared/explorer';
 import { EXPLORER_ADD_WAIT_MS } from '@shared/explorer/addCard';
 import { isHanCodePoint } from '@shared/progress/known';
 import { charWordStatuses, explainChar, lookupChar, ownCardsFor, type CharLookup, type OwnCardInfo } from '../../services/charDict';
 import { track } from '../../services/analytics';
+import { useSegmentedWords } from '../../services/chineseSegmenter';
 import { CardTieIn } from './CardTieIn';
 import { useExplorer } from './ExplorerContext';
 import { FrequencyKey, FrequencyKeyButton, decalClass, decalFor, useDecalIndex } from './FrequencyDecal';
@@ -47,6 +48,9 @@ export function CharacterView({
   const [own, setOwn] = useState<OwnCardInfo | null>(null);
   // The lookup in flight: "+ Add 字 as a card" tapped before it answers waits for it (≤ 8 s).
   const lookupDone = useRef<Promise<CharLookup | null> | null>(null);
+  // Opened from a ONE-word card (极端 → 极): the way back to the card's word (`cardWordBack`).
+  const cardWords = useSegmentedWords(cardHanzi ?? '', !!cardHanzi && [...hanOnly(cardHanzi)].length > 1);
+  const backWord = cardWordBack(cardHanzi, char, cardWords);
 
   useEffect(() => {
     let alive = true;
@@ -130,6 +134,18 @@ export function CharacterView({
           {record?.meaning && <div className="char-sheet-meaning">{record.meaning}</div>}
         </div>
       </div>
+
+      {backWord && (
+        <button
+          type="button"
+          className="xp-card-word"
+          data-testid="explorer-card-word"
+          lang="zh-CN"
+          onClick={() => explorer.push({ kind: 'word', hanzi: backWord })}
+        >
+          {cardWordLink(backWord)} <span className="xp-row-chevron" aria-hidden="true">›</span>
+        </button>
+      )}
 
       {/* Is 字 itself a card of his? Said first, in words (docs/LANGUAGE_EXPLORER.md "Character view"). */}
       {isHan(char) && (
