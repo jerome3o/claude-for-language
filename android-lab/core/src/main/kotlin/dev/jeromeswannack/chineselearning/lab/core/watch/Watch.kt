@@ -344,6 +344,7 @@ object Watch {
         progressTotal: Int? = null,
         error: String? = null,
     ): String = when (status) {
+        "uploading" -> "Upload not finished — pick the file again to resume"
         "queued" -> "Waiting to start the transcript…"
         "transcribing" -> {
             val total = chunksTotal ?: 0
@@ -360,6 +361,106 @@ object Watch {
 
     /** Port of watchIsWorking(): still being made — the screens poll while this is true. */
     fun isWorking(status: String?): Boolean = status == "queued" || status == "transcribing" || status == "translating"
+
+    // ---------------------------------------------------------------- his own video files (shared/watch/files.ts)
+
+    /** `WATCH_FILE_ID_PREFIX`: ids of his video files (`ua_` = an audio file, 11 characters = YouTube). */
+    const val FILE_ID_PREFIX = "uv_"
+
+    /** Port of isWatchFileId(). */
+    fun isFileId(id: String?): Boolean = id != null && id.startsWith(FILE_ID_PREFIX) && id.length > FILE_ID_PREFIX.length
+
+    /** `WATCH_FILE_MAX_BYTES` (4 GiB), `WATCH_FILE_MAX_MINUTES` (Soniox's 300), `WATCH_TRACK_MAX_BYTES` (600 MiB). */
+    const val FILE_MAX_BYTES = 4L * 1024 * 1024 * 1024
+    const val FILE_MAX_MINUTES = 300
+    const val TRACK_MAX_BYTES = 600L * 1024 * 1024
+
+    /** `WATCH_FILE_TYPES`. */
+    val FILE_TYPES: Map<String, String> = linkedMapOf(
+        "mp4" to "video/mp4",
+        "m4v" to "video/mp4",
+        "mov" to "video/quicktime",
+        "webm" to "video/webm",
+        "mkv" to "video/x-matroska",
+    )
+
+    /** `WATCH_FILE_READY_TIMEOUT_MS`: a streamed file gets longer than YouTube's 10 s. */
+    const val FILE_READY_TIMEOUT_MS = 20_000L
+
+    private val EXT = Regex("\\.([a-z0-9]{2,5})$")
+
+    /** Port of watchFileExtension(). */
+    fun fileExtension(filename: String?, mime: String?): String? {
+        val ext = EXT.find((filename ?: "").lowercase())?.groupValues?.get(1)
+        if (ext != null && FILE_TYPES.containsKey(ext)) return ext
+        return when ((mime ?: "").lowercase().split(";")[0].trim()) {
+            "video/mp4" -> "mp4"
+            "video/x-m4v" -> "m4v"
+            "video/quicktime" -> "mov"
+            "video/webm" -> "webm"
+            "video/x-matroska", "video/mkv" -> "mkv"
+            else -> null
+        }
+    }
+
+    /** Port of formatFileSize(): "1.2 GB", "350 MB", "12 KB" (JS toFixed: half-up on the exact binary value). */
+    fun formatFileSize(bytes: Long): String {
+        val gb = 1024.0 * 1024 * 1024
+        val b = bytes.toDouble()
+        fun fixed(v: Double, digits: Int) = java.math.BigDecimal(v).setScale(digits, java.math.RoundingMode.HALF_UP).toPlainString()
+        if (b >= gb) return "${fixed(b / gb, if (b >= 10 * gb) 0 else 1)} GB"
+        if (b >= 1048576) return "${fixed(b / 1048576, if (b >= 104857600) 0 else 1)} MB"
+        return "${maxOf(1L, Js.roundToLong(b / 1024))} KB"
+    }
+
+    /** Port of watchFileProblem(): why this file can't be added (type, size, length), or null. */
+    fun fileProblem(name: String?, mime: String?, bytes: Long, durationMs: Long? = null): String? {
+        if (fileExtension(name, mime) == null) return "That isn’t a video file we take — mp4, m4v, mov, webm or mkv."
+        if (bytes <= 0) return "That file is empty."
+        if (bytes > FILE_MAX_BYTES) {
+            return "This file is ${formatFileSize(bytes)} — video files up to ${formatFileSize(FILE_MAX_BYTES)} can be added. A smaller copy (720p) or one episode at a time works."
+        }
+        if (durationMs != null && durationMs > FILE_MAX_MINUTES * 60_000L) {
+            return "This video is ${Js.roundToLong(durationMs / 60_000.0)} minutes long — the transcript can be made for videos up to $FILE_MAX_MINUTES minutes (5 hours)."
+        }
+        return null
+    }
+
+    /** Port of watchFileTitle(): the file name without its extension, dots / underscores as spaces. */
+    fun fileTitle(filename: String): String {
+        val base = filename.replace(Regex("\\.[a-zA-Z0-9]{2,5}$"), "").replace(Regex("[._]+"), " ").replace(Regex("\\s+"), " ").let { JsTrim.trim(it) }
+        return base.ifEmpty { "My video" }.let { if (it.length > 200) it.substring(0, 200) else it }
+    }
+
+    /** Port of watchFileCantPlay(). */
+    fun fileCantPlay(ext: String?, app: String): Pair<String, String> {
+        val kind = if (!ext.isNullOrEmpty()) ".$ext" else "this"
+        val headline = if (app == "web") "This browser can’t play $kind files" else "The phone can’t play this $kind file"
+        val detail = if (app == "web") "The transcript, 🗣 Shadow and ✨ cards still work. The Lab app plays most files (mkv, mov), or add an .mp4 / .webm copy."
+        else "The transcript, 🗣 Shadow and ✨ cards still work. An .mp4 (H.264 + AAC) copy plays everywhere."
+        return headline to detail
+    }
+
+    /** Port of watchFileFailureFromMediaError() (the web's MediaError codes; kept for parity). */
+    fun fileFailureFromMediaError(code: Int): String = when (code) {
+        3, 4 -> "unsupported"
+        2 -> "network"
+        else -> "other"
+    }
+
+    /** Port of watchFilePlayerProblem(): failure = unsupported | network | missing | timeout | other. */
+    fun filePlayerProblem(failure: String, code: Int, ext: String?, app: String): PlayerProblem = when (failure) {
+        "unsupported" -> fileCantPlay(ext, app).let { (h, d) -> PlayerProblem("file", code, h, d, openOnYouTube = false, retry = false) }
+        "network" -> PlayerProblem("file", code, "The video stopped streaming", "The connection dropped. Try again — the transcript below still works.", openOnYouTube = false, retry = true)
+        "missing" -> PlayerProblem("file", code, "The video file isn’t there", "It may have been deleted. The transcript below still works.", openOnYouTube = false, retry = false)
+        "timeout" -> PlayerProblem("file", code, "The video didn't load", "It didn’t start within 20 seconds — the connection may be slow. Try again; the transcript below still works.", openOnYouTube = false, retry = true)
+        else -> PlayerProblem("file", code, "The video couldn’t play", "Something went wrong playing it (code $code). Try again — the transcript below still works.", openOnYouTube = false, retry = true)
+    }
+}
+
+/** JS `String.prototype.trim` (whitespace incl. U+3000 / NBSP), for fileTitle. */
+private object JsTrim {
+    fun trim(s: String): String = s.trim { it.isWhitespace() || it == '\u00a0' || it == '\ufeff' }
 }
 
 /**

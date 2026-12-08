@@ -107,13 +107,13 @@ internal fun layoutParamsLabel(lp: ViewGroup.LayoutParams?): String = when {
 }
 
 /** Kotlin → the player. Calls before the page is ready are dropped (the screen retries on the next action). */
-class YouTubeController {
+class YouTubeController : WatchVideoController {
     @Volatile internal var web: WebView? = null
 
-    fun play() = js("player&&player.playVideo()")
-    fun pause() = js("player&&player.pauseVideo()")
-    fun seekTo(ms: Long) = js("player&&player.seekTo(${String.format(Locale.US, "%.3f", ms.coerceAtLeast(0) / 1000.0)},true)")
-    fun setRate(rate: Double) = js("player&&player.setPlaybackRate(${String.format(Locale.US, "%.2f", rate)})")
+    override fun play() = js("player&&player.playVideo()")
+    override fun pause() = js("player&&player.pauseVideo()")
+    override fun seekTo(ms: Long) = js("player&&player.seekTo(${String.format(Locale.US, "%.3f", ms.coerceAtLeast(0) / 1000.0)},true)")
+    override fun setRate(rate: Double) = js("player&&player.setPlaybackRate(${String.format(Locale.US, "%.2f", rate)})")
 
     /** The WebView's real size in CSS px (= dp) → the page sizes the player to it (`labSize`). */
     internal fun pushSize(web: WebView) {

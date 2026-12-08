@@ -38,6 +38,16 @@ import {
   watchPlayerTimedOut,
   type WatchPlayerFailure,
   type WatchReveal,
+  isWatchFileId,
+  watchFileExtension,
+  formatFileSize,
+  watchFileProblem,
+  watchFileTitle,
+  watchFileCantPlay,
+  watchFileFailureFromMediaError,
+  watchFilePlayerProblem,
+  WATCH_FILE_MAX_BYTES,
+  type WatchFileFailure,
 } from '../../../shared/watch';
 
 const OUT = process.argv[2];
@@ -122,6 +132,7 @@ const statuses = [
   { status: null }, { status: 'queued' }, { status: 'transcribing' }, { status: 'transcribing', chunks_done: 0, chunks_total: 9 },
   { status: 'transcribing', chunks_done: 9, chunks_total: 9 }, { status: 'translating' }, { status: 'translating', progress_done: 40, progress_total: 812 },
   { status: 'ready' }, { status: 'ready', progress_total: 812 }, { status: 'failed' }, { status: 'failed', error: 'video unavailable' }, { status: 'weird' },
+  { status: 'uploading' },
 ].map((v) => ({ v, line: watchStatusLine(v), working: watchIsWorking(v.status) }));
 
 const bools = [true, false];
@@ -140,4 +151,30 @@ const problems = failures.map((failure) => ({ failure, problem: watchPlayerProbl
 const timeouts = [[0, 0, false], [0, 9_999, false], [0, 10_000, false], [0, 10_000, true], [5_000, 20_000, false], [5_000, 14_999, false], [100, 50, false]]
   .map(([s, n, ready]) => ({ s, n, ready, out: watchPlayerTimedOut(s as number, n as number, ready as boolean) }));
 
-writeFileSync(join(OUT, 'watch.json'), JSON.stringify({ parse, urls, lineCases, reveals, speeds, speedParse, clocks, resumes, statuses, lineReveals, follow, problems, timeouts }));
+// 📺 His own video files (shared/watch/files.ts).
+const GB = 1024 * 1024 * 1024;
+const files = {
+  ids: ['uv_0123456789abcdef01234567', 'ua_0123456789abcdef01234567', ID, 'uv_', '', 'UV_abc', 'uv_x'].map((id) => ({ id, file: isWatchFileId(id) })),
+  exts: [
+    ['第1集.MP4', null], ['ep.m4v', ''], ['ep.mov', 'video/quicktime'], ['ep.mkv', ''], ['ep.webm', null], ['video', 'video/x-matroska'],
+    ['video', 'video/webm; codecs=vp9'], ['video', 'VIDEO/MP4'], ['video', 'video/x-m4v'], ['video', 'video/mkv'], ['ep.avi', 'video/x-msvideo'],
+    ['song.mp3', 'audio/mpeg'], [null, null], ['a.tar.gz', null], ['ep.MKV', 'application/octet-stream'],
+  ].map(([name, mime]) => ({ name, mime, ext: watchFileExtension(name, mime) })),
+  sizes: [0, 1, 1023, 1536, 5 * 1048576, 99.5 * 1048576, 350 * 1048576, 1.25 * GB, 1.05 * GB, 9.96 * GB, 10 * GB, 4 * GB, 1048576]
+    .map((b) => Math.round(b)).map((bytes) => ({ bytes, label: formatFileSize(bytes) })),
+  problems: [
+    ['a.mp4', 'video/mp4', 1_000_000, null], ['a.avi', '', 10, null], ['a.mp4', '', 0, null], ['a.mkv', '', WATCH_FILE_MAX_BYTES, null],
+    ['a.mkv', '', WATCH_FILE_MAX_BYTES + 1, null], ['a.mp4', '', 5, 301 * 60_000], ['a.mp4', '', 5, 300 * 60_000], ['a.webm', null, 5 * GB, 400 * 60_000],
+  ].map(([name, mime, bytes, durationMs]) => ({
+    name, mime, bytes, durationMs,
+    problem: watchFileProblem({ name: name as string, mime: mime as string | null, bytes: bytes as number, durationMs: durationMs as number | null }),
+  })),
+  titles: ['小欢喜.EP01.1080p_x264.mkv', '.mp4', 'episode.mp4', '  spaced   out .webm', 'a_b.c_d', 'no-extension'].map((name) => ({ name, title: watchFileTitle(name) })),
+  cantPlay: (['mkv', 'mov', null, ''] as Array<string | null>).flatMap((ext) => (['web', 'lab'] as const).map((app) => ({ ext, app, out: watchFileCantPlay(ext, app) }))),
+  mediaErrors: [0, 1, 2, 3, 4, 5].map((code) => ({ code, failure: watchFileFailureFromMediaError(code) })),
+  playerProblems: (['unsupported', 'network', 'missing', 'timeout', 'other'] as WatchFileFailure[]).flatMap((failure) =>
+    (['web', 'lab'] as const).map((app) => ({ failure, app, code: 4001, ext: 'mkv', problem: watchFilePlayerProblem(failure, 4001, 'mkv', app) })),
+  ),
+};
+
+writeFileSync(join(OUT, 'watch.json'), JSON.stringify({ parse, urls, lineCases, reveals, speeds, speedParse, clocks, resumes, statuses, lineReveals, follow, problems, timeouts, files }));

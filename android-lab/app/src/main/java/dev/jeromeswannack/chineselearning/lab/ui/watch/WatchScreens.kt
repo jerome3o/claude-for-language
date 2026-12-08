@@ -111,6 +111,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import dev.jeromeswannack.chineselearning.lab.ui.recordingcards.RecordingCardsTags
+import dev.jeromeswannack.chineselearning.lab.data.watch.WatchFileUpload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 
 /*
  * 📺 Watch (追剧, docs/WATCH.md) — the screens, stateless (ViewModels in WatchNav.kt):
@@ -130,10 +133,26 @@ data class WatchListUi(
     val notice: String? = null,
     val online: Boolean = true,
     val busy: Set<String> = emptySet(),
+    /** 📁 A video file he picked (docs/WATCH.md "Video files"), its title and series, and the upload going. */
+    val picked: PickedVideo? = null,
+    val fileTitle: String = "",
+    val fileSeries: String = "",
+    val upload: WatchFileUpload? = null,
+    /** His unfinished uploads this phone can carry on (it still has the picked file). */
+    val resumable: Set<String> = emptySet(),
 )
+
+/** A picked video file: [problem] = why it can't be added; [resumeId] = an unfinished upload of it. */
+data class PickedVideo(val uri: android.net.Uri?, val name: String, val bytes: Long, val mime: String?, val problem: String?, val resumeId: String?)
 
 class WatchListActions(
     val onBack: (() -> Unit)? = null,
+    val onPickFile: () -> Unit = {},
+    val onFileTitle: (String) -> Unit = {},
+    val onFileSeries: (String) -> Unit = {},
+    val onUploadFile: () -> Unit = {},
+    val onCancelFile: () -> Unit = {},
+    val onResumeFile: (String) -> Unit = {},
     val onLink: (String) -> Unit = {},
     val onOpenLink: () -> Unit = {},
     val onOpen: (String) -> Unit = {},
@@ -153,6 +172,10 @@ object WatchTags {
     const val VIDEO = "watch-video"
     const val PROBLEM = "watch-player-problem"
     const val FOLLOW = "watch-follow"
+    const val FILE_PICK = "watch-file-pick"
+    const val FILE_FORM = "watch-file-form"
+    const val FILE_UPLOAD = "watch-file-upload"
+    const val FILE_SOURCE = "watch-file-source"
     fun video(id: String) = "watch-video-$id"
     fun line(i: Int) = "watch-line-$i"
     fun lineTime(i: Int) = "watch-line-time-$i"
@@ -168,11 +191,12 @@ fun WatchListScreen(
     LabScreen(title = "📺 Watch", subtitle = "追剧 · Chinese TV with a transcript you can tap", onBack = actions.onBack) {
         ui.notice?.let { item(key = "notice") { InlineNotice(it, kind = NoticeKind.Warning, actionLabel = "OK", onAction = actions.onDismissNotice) } }
         item(key = "paste") { PasteCard(ui, actions) }
+        item(key = "file") { FileCard(ui, actions) }
         val videos = ui.list.data?.videos.orEmpty()
         item(key = "mine-h") { SectionHeader("My videos") }
         when {
             videos.isNotEmpty() -> items(videos, key = { it.id }) { v ->
-                VideoRow(v, busy = v.id in ui.busy, online = ui.online, actions = actions, preview = thumbnails?.get(v.id), load = thumbnails == null)
+                VideoRow(v, busy = v.id in ui.busy, online = ui.online, actions = actions, preview = thumbnails?.get(v.id), load = thumbnails == null, resumable = v.id in ui.resumable)
             }
             ui.list.loading && !ui.list.hasData -> item(key = "loading") { LoadingState(text = "Loading your videos…") }
             else -> item(key = "empty") {
@@ -217,6 +241,64 @@ private fun PasteCard(ui: WatchListUi, actions: WatchListActions) {
     }
 }
 
+/**
+ * 📁 Add a video file (docs/WATCH.md "Video files"): his own downloaded episodes. Pick → title + series →
+ * Upload (its sound is pulled out first — what the transcript is made from), with progress; the upload
+ * carries on while he looks at other screens.
+ */
+@Composable
+private fun FileCard(ui: WatchListUi, actions: WatchListActions) {
+    val p = ui.picked
+    val up = ui.upload
+    val going = up != null && (up.stage == "preparing" || up.stage == "uploading")
+    LabCard {
+        Column(Modifier.padding(16.dp).testTag(WatchTags.FILE_FORM), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (p == null && !going) {
+                SecondaryPill("📁 Add a video file", Modifier.fillMaxWidth().height(48.dp).testTag(WatchTags.FILE_PICK), enabled = ui.online && ui.list.data?.files_available != false, onClick = actions.onPickFile)
+                Text(
+                    "Your own downloaded episodes — mp4, mov, mkv or webm, up to 4 GB. Only you can see them. A file added from this phone plays from the phone, offline too.",
+                    style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted,
+                )
+                if (up?.stage == "failed") InlineNotice("${up.error ?: "The upload stopped"} — pick the same file again to carry on.", kind = NoticeKind.Error)
+                return@Column
+            }
+            val name = p?.name ?: up?.name ?: ""
+            val bytes = p?.bytes ?: up?.bytes ?: 0L
+            Text("📁 $name · ${Watch.formatFileSize(bytes)}" + (if (p?.resumeId != null) " · carrying on" else ""), style = MaterialTheme.typography.titleSmall, color = Lab.colors.ink)
+            if (p?.problem != null) {
+                InlineNotice(p.problem, kind = NoticeKind.Error)
+            } else {
+                OutlinedTextField(
+                    value = ui.fileTitle, onValueChange = actions.onFileTitle, enabled = !going, singleLine = true,
+                    label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                )
+                OutlinedTextField(
+                    value = ui.fileSeries, onValueChange = actions.onFileSeries, enabled = !going, singleLine = true,
+                    label = { Text("Series (optional)") }, placeholder = { Text("e.g. 小欢喜") }, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                )
+            }
+            if (going) {
+                LinearProgressIndicator(progress = { up!!.fraction }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)), color = Lab.colors.accent, trackColor = Lab.colors.faint)
+                Text(
+                    if (up!!.stage == "preparing") "Getting the sound ready for the transcript… ${(up.fraction * 100).toInt()}%"
+                    else "Uploading… ${(up.fraction * 100).toInt()}% — you can use other screens meanwhile",
+                    style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted,
+                )
+            }
+            if (up?.stage == "failed") InlineNotice("${up.error ?: "The upload stopped"} — tap Upload to carry on from where it stopped.", kind = NoticeKind.Error)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryPill("Cancel", Modifier.weight(1f).height(48.dp), enabled = !going, onClick = actions.onCancelFile)
+                PrimaryPill(
+                    if (going) "Uploading…" else if (p?.resumeId != null || up?.stage == "failed") "Carry on" else "Upload",
+                    Modifier.weight(1f).height(48.dp).testTag(WatchTags.FILE_UPLOAD),
+                    enabled = !going && p != null && p.problem == null && ui.online,
+                    onClick = actions.onUploadFile,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ShowRow(s: Watch.Show, onClick: () -> Unit) {
     LabCard(Modifier.bouncyClickable(pressedScale = 0.98f, onClick = onClick)) {
@@ -231,12 +313,22 @@ private fun ShowRow(s: Watch.Show, onClick: () -> Unit) {
 }
 
 @Composable
-private fun VideoRow(v: WatchVideoDto, busy: Boolean, online: Boolean, actions: WatchListActions, preview: ImageBitmap?, load: Boolean) {
+private fun VideoRow(v: WatchVideoDto, busy: Boolean, online: Boolean, actions: WatchListActions, preview: ImageBitmap?, load: Boolean, resumable: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Delete “${v.title}”?") },
+            text = { Text("The video file, its transcript and its suggestions go — on every device. Cards you made keep their words.") },
+            confirmButton = { TextButton(onClick = { confirm = false; actions.onRemove(v.id) }) { Text("Delete", color = Palette.Again) } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep it") } },
+        )
+    }
     LabCard(Modifier.testTag(WatchTags.video(v.id)).bouncyClickable(pressedScale = 0.98f) { actions.onOpen(v.id) }) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(128.dp)) {
-                Thumbnail(v.id, Modifier.fillMaxWidth(), preview, load)
+                if (v.isFile) FileThumbnail(Modifier.fillMaxWidth()) else Thumbnail(v.id, Modifier.fillMaxWidth(), preview, load)
                 v.duration_ms?.let {
                     Text(
                         Watch.clock(it), color = Color.White, fontSize = 11.sp,
@@ -246,7 +338,8 @@ private fun VideoRow(v: WatchVideoDto, busy: Boolean, online: Boolean, actions: 
             }
             Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(v.title.ifBlank { "YouTube video" }, style = MaterialTheme.typography.titleSmall, color = Lab.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                v.channel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                val sub = listOfNotNull(v.channel, if (v.isFile) "📁 your file" + (v.bytes?.let { " · ${Watch.formatFileSize(it)}" } ?: "") else null).joinToString(" · ")
+                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val frac = Watch.watchedFraction(v.position_ms, v.duration_ms)
                 if (frac > 0) {
                     LinearProgressIndicator(
@@ -262,14 +355,26 @@ private fun VideoRow(v: WatchVideoDto, busy: Boolean, online: Boolean, actions: 
                 if (v.status == "failed") {
                     SecondaryPill(if (busy) "Retrying…" else "↻ Retry", Modifier.height(40.dp), enabled = online && !busy, horizontalPadding = 14.dp, fontSize = 14.sp) { actions.onRetry(v.id) }
                 }
+                if (v.isFile && v.status == "uploading" && resumable) {
+                    SecondaryPill("↻ Carry on uploading", Modifier.height(40.dp), enabled = online, horizontalPadding = 14.dp, fontSize = 14.sp) { actions.onResumeFile(v.id) }
+                }
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(44.dp)) { Icon(Icons.Filled.MoreVert, "More", tint = Lab.colors.muted) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Remove from My videos") }, enabled = online, onClick = { menu = false; actions.onRemove(v.id) })
+                    if (v.isFile) DropdownMenuItem(text = { Text("Delete this video") }, enabled = online, onClick = { menu = false; confirm = true })
+                    else DropdownMenuItem(text = { Text("Remove from My videos") }, enabled = online, onClick = { menu = false; actions.onRemove(v.id) })
                 }
             }
         }
+    }
+}
+
+/** One of his own video files on the list: a 📁 tile (no picture is made of it). */
+@Composable
+fun FileThumbnail(modifier: Modifier = Modifier) {
+    Box(modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF312E81)), contentAlignment = Alignment.Center) {
+        Text("📁", fontSize = 26.sp)
     }
 }
 
@@ -331,7 +436,19 @@ data class WatchPlayerUi(
     val retrying: Boolean = false,
     /** The reader (embedding off): the app voice is reading a line / reading on. */
     val readerPlaying: Boolean = false,
+    /** His own video file: where it plays from (the picked document, the kept copy, or the stream). */
+    val fileSource: FileVideoSource? = null,
+    /** ⬇ Keep on this phone: downloading (fraction), done (kept), and whether the picked file is readable here. */
+    val keepFraction: Float? = null,
+    val kept: Boolean = false,
+    val hasLocal: Boolean = false,
 ) {
+    /** One of his own video files (docs/WATCH.md "Video files"), not YouTube. */
+    val isFile: Boolean get() = Watch.isFileId(id)
+
+    /** The video can play now: YouTube and a streamed file need the connection; a file on the phone doesn't. */
+    val videoCanPlay: Boolean get() = if (isFile) fileSource != null && (online || fileSource.kind != "stream") else online
+
     /** Embedding off (101 / 150): no video here — the transcript read with the app voice + 🗣 Shadow (docs/WATCH.md). */
     val reader: Boolean get() = playerProblem?.reader == true
     val lines: List<WatchLineDto> get() = video?.lines.orEmpty()
@@ -378,6 +495,9 @@ class WatchPlayerActions(
     val onOpenMyAudio: () -> Unit = {},
     /** ✨ Make flashcards from the whole video (its transcript is ready). */
     val onMakeCards: () -> Unit = {},
+    /** His video file: ⬇ Keep on this phone / remove the kept copy. */
+    val onKeep: () -> Unit = {},
+    val onRemoveKept: () -> Unit = {},
 )
 
 /**
@@ -398,10 +518,30 @@ fun WatchPlayerScreen(
             val wide = maxWidth >= 640.dp || maxWidth > maxHeight
             Column(Modifier.fillMaxSize()) {
                 var menu by remember { mutableStateOf(false) }
+                var confirmDelete by remember { mutableStateOf(false) }
+                if (confirmDelete) {
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text("Delete “${ui.title}”?") },
+                        text = { Text("The video file, its transcript and its suggestions go — on every device. Cards you made keep their words.") },
+                        confirmButton = { TextButton(onClick = { confirmDelete = false; actions.onRemove() }) { Text("Delete", color = Palette.Again) } },
+                        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep it") } },
+                    )
+                }
                 ScreenTitle(ui.title, subtitle = ui.video?.channel, onBack = actions.onBack) {
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Lab.colors.ink) }
-                        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                        if (ui.isFile) DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                            // His own file (docs/WATCH.md "Video files"): keep it on the phone for the train, or delete it.
+                            if (ui.hasLocal) DropdownMenuItem(text = { Text("📱 Plays from this phone") }, enabled = false, onClick = {})
+                            else if (ui.kept) DropdownMenuItem(text = { Text("Remove the copy on this phone") }, onClick = { menu = false; actions.onRemoveKept() })
+                            else DropdownMenuItem(
+                                text = { Text("⬇ Keep on this phone" + (ui.video?.bytes?.let { " (${Watch.formatFileSize(it)})" } ?: "")) },
+                                enabled = ui.online && ui.keepFraction == null && ui.video?.media_path != null,
+                                onClick = { menu = false; actions.onKeep() },
+                            )
+                            if (ui.video != null) DropdownMenuItem(text = { Text("Delete this video") }, enabled = ui.online, onClick = { menu = false; confirmDelete = true })
+                        } else DropdownMenu(menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Open on YouTube ↗") }, onClick = { menu = false; actions.onOpenOnYouTube() })
                             DropdownMenuItem(
                                 text = { Text(if (ui.videoLayer) "Picture black? Switch back to the usual display" else "Picture black? Try the other video display") },
@@ -484,7 +624,14 @@ private fun VideoArea(ui: WatchPlayerUi, actions: WatchPlayerActions, video: @Co
         val box = if (ui.reader) Modifier.fillMaxWidth().background(Color.Black).testTag(WatchTags.VIDEO)
         else Modifier.fillMaxWidth().aspectRatio(16f / 9f).heightIn(min = 200.dp).background(Color.Black).testTag(WatchTags.VIDEO)
         when {
-            !ui.online -> Box(box, contentAlignment = Alignment.Center) {
+            ui.isFile && ui.fileSource == null && ui.video?.status == "uploading" -> Box(box, contentAlignment = Alignment.Center) {
+                BoxMessage("📁", "The upload isn’t finished", "Carry on from 📺 Watch (or pick the same file again) — only the missing parts are sent.")
+            }
+            ui.isFile && ui.fileSource == null && ui.error != null -> Box(box, contentAlignment = Alignment.Center) { BoxMessage("📁", "This video isn’t here", ui.error) }
+            ui.isFile && !ui.videoCanPlay && ui.fileSource != null -> Box(box, contentAlignment = Alignment.Center) {
+                BoxMessage("📴", "This video streams from your account", "It needs a connection here. ⬇ Keep on this phone (⋮) to watch it on the train — the transcript below is on this phone.")
+            }
+            !ui.isFile && !ui.online -> Box(box, contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                     Text("📴", fontSize = 32.sp)
                     Text("The video needs a connection", color = Color.White, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
@@ -495,6 +642,39 @@ private fun VideoArea(ui: WatchPlayerUi, actions: WatchPlayerActions, video: @Co
             ui.startMs == null -> Box(box)
             else -> androidx.compose.runtime.key(ui.playerKey) { video(box) }
         }
+        if (ui.isFile) FileSourceLine(ui, actions)
+    }
+}
+
+@Composable
+private fun BoxMessage(icon: String, headline: String, detail: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+        Text(icon, fontSize = 32.sp)
+        Text(headline, color = Color.White, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        Text(detail, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+    }
+}
+
+/** Under one of his video files: where it plays from, and ⬇ Keep on this phone (with its progress). */
+@Composable
+private fun FileSourceLine(ui: WatchPlayerUi, actions: WatchPlayerActions) {
+    val keep = ui.keepFraction
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag(WatchTags.FILE_SOURCE), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                when {
+                    keep != null -> "⬇ Keeping it on this phone… ${(keep * 100).toInt()}%"
+                    ui.fileSource?.kind == "local" -> "📱 Playing from this phone — works offline"
+                    ui.fileSource?.kind == "kept" || ui.kept -> "⬇ Kept on this phone — works offline"
+                    else -> "☁ Streaming from your account"
+                },
+                style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.weight(1f),
+            )
+            if (keep == null && !ui.hasLocal && !ui.kept && ui.video?.media_path != null) {
+                SecondaryPill("⬇ Keep", Modifier.height(40.dp), enabled = ui.online, horizontalPadding = 14.dp, fontSize = 14.sp, onClick = actions.onKeep)
+            }
+        }
+        if (keep != null) LinearProgressIndicator(progress = { keep }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)), color = Lab.colors.accent, trackColor = Lab.colors.faint)
     }
 }
 
@@ -556,7 +736,7 @@ private fun Controls(ui: WatchPlayerUi, actions: WatchPlayerActions, shadow: Sha
             BarButton(Icons.Filled.SkipPrevious, "Previous line", has, actions.onPrev)
             BarButton(Icons.Filled.Replay, "Replay this line", has && ui.active >= 0, actions.onReplay)
             // The reader: ▶ reads on with the app voice.
-            val canPlay = if (ui.reader) has else ui.ready && ui.online
+            val canPlay = if (ui.reader) has else ui.ready && ui.videoCanPlay
             val busy = if (ui.reader) ui.readerPlaying else ui.playing
             Box(
                 Modifier.size(56.dp).clip(CircleShape).background(if (canPlay) Lab.colors.accent else Lab.colors.faint)

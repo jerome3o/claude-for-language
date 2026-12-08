@@ -201,6 +201,10 @@ m4b / mp4, aac, wav, ogg / opus, webm, flac; ≤ 500 MB), give it a title and an
   (embedding off): download the channel's own MP3s and upload them here — Shadow then uses the original voices.
   Analytics `shadow.* { surface: my_audio }`; E2E `e2e/tests/shadow.spec.ts`.
 - Data: `user_audio` + `user_audio_parts` (migration 0163). Cost guard `jobs`: `POST /api/my-audio` and `…/retry`.
+- **📺 Video files are rows of the same table** (migration 0169: `media = 'video'`, ids `uv_…`, the audio track pulled
+  out on the device in `track_key`, `user_audio_track_parts`) — listed and played in 📺 Watch, never here
+  (`GET /api/my-audio` lists audio only). Their Real voices source is an `upload` heard through the track (when
+  there is one) and opened in the Watch player (`sourcePath` for an upload `uv_…`). docs/WATCH.md "Video files".
 - Analytics: `my_audio.upload { mb, parts }` (server), `my_audio.open { status }`, `my_audio.delete`,
   `server.user_audio_transcribed { ok, stage, minutes, segments }`.
 - Tests: worker `services/user-audio/__tests__/user-audio.test.ts` (parts in any order / twice, refused sizes, missing

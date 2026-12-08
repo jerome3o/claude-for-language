@@ -41,13 +41,23 @@ data class WatchVideoDto(
     val lines: List<WatchLineDto> = emptyList(),
     val gaps: List<WatchGapDto> = emptyList(),
     val finished_at: String? = null,
+    /** "file" = one of his own video files (id `uv_…`, docs/WATCH.md "Video files"); null / "youtube" = YouTube. */
+    val kind: String? = null,
+    val bytes: Long? = null,
+    val filename: String? = null,
+    val mime: String? = null,
+    /** A file: where it streams from (owner only — the Bearer goes with it). */
+    val media_path: String? = null,
+    /** The Real voices / ✨ cards ref (`upload:<id>` for a file). */
+    val src: String? = null,
 ) {
     val statusLine: String get() = Watch.statusLine(status, chunks_done, chunks_total, progress_done, progress_total, error)
     val working: Boolean get() = Watch.isWorking(status)
+    val isFile: Boolean get() = kind == "file" || Watch.isFileId(id)
 }
 
 @Serializable
-data class WatchListDto(val videos: List<WatchVideoDto> = emptyList(), val available: Boolean = true)
+data class WatchListDto(val videos: List<WatchVideoDto> = emptyList(), val available: Boolean = true, val files_available: Boolean = true)
 
 @Serializable
 data class WatchVideoResponse(val video: WatchVideoDto, val existing: Boolean = false)
@@ -62,7 +72,7 @@ data class WatchPositionBody(val position_ms: Long)
 data class WatchSavedDto(val saved: Boolean = false)
 
 @Serializable
-data class WatchRemovedDto(val removed: Boolean = false)
+data class WatchRemovedDto(val removed: Boolean = false, val deleted: Boolean = false)
 
 suspend fun Api.watchList(): WatchListDto = get("/api/watch")
 

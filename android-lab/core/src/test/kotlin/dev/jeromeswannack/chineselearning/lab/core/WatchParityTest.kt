@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -159,6 +160,47 @@ class WatchParityTest {
                 Watch.playerTimedOut(c["s"]!!.jsonPrimitive.long, c["n"]!!.jsonPrimitive.long, c["ready"]!!.jsonPrimitive.boolean),
                 "timedOut $c",
             )
+        }
+    }
+
+    @Test
+    fun videoFiles() {
+        val files = f["files"]!!.jsonObject
+        for (c in files["ids"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["file"]!!.jsonPrimitive.boolean, Watch.isFileId(c["id"]!!.str), "isFileId $c")
+        }
+        for (c in files["exts"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["ext"]?.jsonPrimitive?.contentOrNull, Watch.fileExtension(c["name"]?.jsonPrimitive?.contentOrNull, c["mime"]?.jsonPrimitive?.contentOrNull), "ext $c")
+        }
+        for (c in files["sizes"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["label"]!!.str, Watch.formatFileSize(c["bytes"]!!.jsonPrimitive.long), "size $c")
+        }
+        for (c in files["problems"]!!.jsonArray.map { it.jsonObject }) {
+            val got = Watch.fileProblem(c["name"]?.jsonPrimitive?.contentOrNull, c["mime"]?.jsonPrimitive?.contentOrNull, c["bytes"]!!.jsonPrimitive.long, c["durationMs"]?.jsonPrimitive?.longOrNull)
+            assertEquals(c["problem"]?.jsonPrimitive?.contentOrNull, got, "problem $c")
+        }
+        for (c in files["titles"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["title"]!!.str, Watch.fileTitle(c["name"]!!.jsonPrimitive.content), "title $c")
+        }
+        for (c in files["cantPlay"]!!.jsonArray.map { it.jsonObject }) {
+            val (h, d) = Watch.fileCantPlay(c["ext"]?.jsonPrimitive?.contentOrNull, c["app"]!!.jsonPrimitive.content)
+            val out = c["out"]!!.jsonObject
+            assertEquals(out["headline"]!!.str, h, "cantPlay $c")
+            assertEquals(out["detail"]!!.str, d, "cantPlay $c")
+        }
+        for (c in files["mediaErrors"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["failure"]!!.str, Watch.fileFailureFromMediaError(c["code"]!!.jsonPrimitive.int), "mediaError $c")
+        }
+        for (c in files["playerProblems"]!!.jsonArray.map { it.jsonObject }) {
+            val p = c["problem"]!!.jsonObject
+            val k = Watch.filePlayerProblem(c["failure"]!!.jsonPrimitive.content, c["code"]!!.jsonPrimitive.int, c["ext"]!!.jsonPrimitive.content, c["app"]!!.jsonPrimitive.content)
+            assertEquals(p["stage"]!!.str, k.stage, "stage $c")
+            assertEquals(p["code"]!!.jsonPrimitive.int, k.code, "code $c")
+            assertEquals(p["headline"]!!.str, k.headline, "headline $c")
+            assertEquals(p["detail"]!!.str, k.detail, "detail $c")
+            assertEquals(p["openOnYouTube"]!!.jsonPrimitive.boolean, k.openOnYouTube, "open $c")
+            assertEquals(p["retry"]!!.jsonPrimitive.boolean, k.retry, "retry $c")
+            assertEquals(p["reader"]!!.jsonPrimitive.boolean, k.reader, "reader $c")
         }
     }
 
