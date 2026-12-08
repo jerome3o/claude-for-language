@@ -1,17 +1,21 @@
 /**
  * 🎧 Real voices — "My audio" (docs/REAL_VOICES.md "My audio"): a learner's own audio files.
  * Signed in (mounted under /api after auth):
- * - GET    /my-audio                         → { items, transcription_available }
- * - POST   /my-audio { title?, label?, filename, mime?, bytes } → 201 { item } (an R2 multipart upload; cost guard `jobs`)
- * - GET    /my-audio/:id                     → { item } (`parts_done` for resuming)
+ * - GET    /my-audio                         → { items, transcription_available } (audio only — video files are in 📺 Watch)
+ * - POST   /my-audio { title?, label?, filename, mime?, bytes, media?: 'video', duration_ms?, track?: { ext, bytes } }
+ *                                            → 201 { item } (an R2 multipart upload; cost guard `jobs`)
+ * - GET    /my-audio/:id                     → { item } (`parts_done` / `track_parts_done` for resuming)
  * - PUT    /my-audio/:id/parts/:n            raw body = part n (1-based, `part_size` bytes, the last one the rest)
+ * - PUT    /my-audio/:id/track/parts/:n      the same for a video's audio track (docs/WATCH.md "Video files")
  * - POST   /my-audio/:id/complete            → { item } (queued for transcription)
  * - PATCH  /my-audio/:id { title?, label? }  → { item }
  * - POST   /my-audio/:id/retry               → 202 { item } (a failed one, from its stage; cost guard `jobs`)
  * - DELETE /my-audio/:id                     → { deleted }
  * Public (before auth):
- * - GET|HEAD /api/user-audio-source/:id?exp=&sig=  the transcription service's signed link
- * - GET|HEAD /api/user-audio-media/:id?mt=         the file for its owner (media token or Bearer), Range → 206
+ * - GET|HEAD /api/user-audio-source/:id?exp=&sig=  the transcription service's signed link (a video's audio track when it has one)
+ * - GET|HEAD /api/user-audio-media/:id?mt=         the audio for its owner (media token or Bearer), Range → 206
+ *                                                  (a video file: its audio track when it has one, else the video)
+ * - GET|HEAD /api/user-video-media/:id?mt=         a 📺 Watch video file itself, for its owner, Range → 206
  */
 import { Hono } from 'hono';
 import type { Env } from '../types';
@@ -35,6 +39,7 @@ import {
   userAudioView,
   UserAudioError,
   type UserAudioMessage,
+  type UserAudioRow,
 } from '../services/user-audio';
 
 const routes = new Hono<{ Bindings: Env }>();
@@ -69,7 +74,8 @@ routes.get('/my-audio/:id', async (c) => {
   const row = await mine(c, c.req.param('id'));
   if (!row) return c.json({ error: 'Not found' }, 404);
   const parts = row.status === 'uploading' ? (await partsDone(c.env.DB, row.id)).map((p) => p.n) : [];
-  return c.json({ item: userAudioView(row, parts) });
+  const trackParts = row.status === 'uploading' && row.track_key ? (await partsDone(c.env.DB, row.id, 'track')).map((p) => p.n) : [];
+  return c.json({ item: userAudioView(row, parts, trackParts) });
 });
 
 routes.put('/my-audio/:id/parts/:n', async (c) => {
@@ -77,6 +83,17 @@ routes.put('/my-audio/:id/parts/:n', async (c) => {
   if (!row) return c.json({ error: 'Not found' }, 404);
   try {
     return c.json({ part: await putPart(c.env, row, Number(c.req.param('n')), await c.req.arrayBuffer()) });
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+// A 📺 video file's audio track (pulled out on the device): its parts, like the file's.
+routes.put('/my-audio/:id/track/parts/:n', async (c) => {
+  const row = await mine(c, c.req.param('id'));
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  try {
+    return c.json({ part: await putPart(c.env, row, Number(c.req.param('n')), await c.req.arrayBuffer(), 'track') });
   } catch (err) {
     return fail(c, err);
   }
@@ -136,22 +153,47 @@ userAudioSourcePublic.on(['GET', 'HEAD'], '/:id', async (c) => {
   if (!c.env.SESSION_SECRET || !(await verifySource(c.env.SESSION_SECRET, id, c.req.query('exp'), c.req.query('sig')))) return new Response('Not found', { status: 404 });
   const row = await getUserAudio(c.env.DB, id);
   if (!row || row.status === 'uploading') return new Response('Not found', { status: 404 });
-  return serveAudio(c, row.audio_key, row.mime, row.audio_key.split('/').pop() ?? 'audio');
+  return serveAudioOf(c, row);
 });
 
-/**
- * GET|HEAD /api/user-audio-media/:id?mt= — the whole file for its OWNER only, with Range: the web
- * plays a file it can't cut (an .m4a) in an <audio> element by seeking (a media element can't send
- * a Bearer header, so the media token rides in the URL); the Lab app sends its Bearer.
- */
-export const userAudioMediaPublic = new Hono<{ Bindings: Env }>();
-userAudioMediaPublic.on(['GET', 'HEAD'], '/:id', async (c) => {
+/** The audio of a file: a video's audio track when the device pulled one out, else the file itself. */
+function serveAudioOf(c: Parameters<typeof serveAudio>[0], row: UserAudioRow): Promise<Response> {
+  const key = row.track_key ?? row.audio_key;
+  return serveAudio(c, key, row.track_key ? row.track_mime ?? 'audio/mp4' : row.mime, key.split('/').pop() ?? 'audio');
+}
+
+/** The signed-in owner of a file (media token `?mt=` or Bearer), or null — never anyone else's. */
+async function ownedFile(c: { env: Env; req: { query: (k: string) => string | undefined; header: (k: string) => string | undefined; param: (k: 'id') => string } }): Promise<UserAudioRow | null> {
   let userId = await verifyMediaToken(c.env, c.req.query('mt'));
   if (!userId) {
     const bearer = (c.req.header('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
     if (bearer) userId = (await getSessionWithUser(c.env.DB, bearer))?.user.id ?? null;
   }
   const row = userId ? await getUserAudio(c.env.DB, c.req.param('id')) : null;
-  if (!row || row.user_id !== userId || row.status === 'uploading') return new Response('Not found', { status: 404 });
-  return serveAudio(c, row.audio_key, row.mime, row.audio_key.split('/').pop() ?? 'audio');
+  return row && row.user_id === userId && row.status !== 'uploading' ? row : null;
+}
+
+/**
+ * GET|HEAD /api/user-audio-media/:id?mt= — the whole file for its OWNER only, with Range: the web
+ * plays a file it can't cut (an .m4a) in an <audio> element by seeking (a media element can't send
+ * a Bearer header, so the media token rides in the URL); the Lab app sends its Bearer. A video
+ * file's sound is its audio track when it has one (small, and an audio element plays it anywhere).
+ */
+export const userAudioMediaPublic = new Hono<{ Bindings: Env }>();
+userAudioMediaPublic.on(['GET', 'HEAD'], '/:id', async (c) => {
+  const row = await ownedFile(c);
+  if (!row) return new Response('Not found', { status: 404 });
+  return serveAudioOf(c, row);
+});
+
+/**
+ * GET|HEAD /api/user-video-media/:id?mt= — a 📺 Watch video file itself (docs/WATCH.md "Video files"),
+ * for its OWNER only, with Range → 206: the web's <video> element streams it (the media token in the
+ * URL, as above), the Lab's ExoPlayer with its Bearer. 404 for anyone else and for audio files.
+ */
+export const userVideoMediaPublic = new Hono<{ Bindings: Env }>();
+userVideoMediaPublic.on(['GET', 'HEAD'], '/:id', async (c) => {
+  const row = await ownedFile(c);
+  if (!row || row.media !== 'video') return new Response('Not found', { status: 404 });
+  return serveAudio(c, row.audio_key, row.mime, row.audio_key.split('/').pop() ?? 'video');
 });

@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.core.recordingcards
 
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
+import dev.jeromeswannack.chineselearning.lab.core.watch.Watch
 import dev.jeromeswannack.chineselearning.lab.core.spec.JsJson
 
 /**
@@ -41,9 +42,11 @@ object RecordingCards {
     /** `recordingSourceLine`: "📺 From 小欢喜 · 12:34"; null for a card not made from a recording. */
     fun sourceLine(ref: String?, title: String?, atMs: Long?): String? {
         val r = parseRef(ref) ?: return null
-        val t = JsJson.trim(title ?: "").ifEmpty { "a ${KIND_NOUNS[r.kind]}" }
+        // One of his video files (an upload `uv_…`, played in 📺 Watch) is a video.
+        val video = r.kind == "upload" && Watch.isFileId(r.id)
+        val t = JsJson.trim(title ?: "").ifEmpty { "a ${if (video) "video" else KIND_NOUNS[r.kind]}" }
         val at = if (atMs != null && atMs >= 0) " · ${RealVoices.formatTime(atMs)}" else ""
-        return "${KIND_ICONS[r.kind]} From $t$at"
+        return "${if (video) KIND_ICONS["video"] else KIND_ICONS[r.kind]} From $t$at"
     }
 
     /** `recordingSourceHref` (the Lab app: a podcast opens in its own player). */

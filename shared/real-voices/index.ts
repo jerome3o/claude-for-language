@@ -13,6 +13,7 @@
  * recorded lesson, a real-life conversation…) is a string the index and both apps carry as is
  * (docs/REAL_VOICES.md "Adding a source").
  */
+import { isWatchFileId } from '../watch/files';
 export type RealVoiceKind = 'podcast' | 'video' | 'upload' | 'call' | 'conversation' | (string & {});
 
 /**
@@ -481,16 +482,19 @@ export function sourceLine(m: Pick<RealVoiceMatch, 'label' | 'title' | 'segment'
  * then who said it (a lesson / conversation: the speaker) or what it is (anything else: the title) —
  * "lesson · 2 Dec · Minghui", "podcast · Slow Chinese · Episode 3". The clip's time is in the row's ⋯ menu.
  */
-export function compactSourceLine(m: Pick<RealVoiceMatch, 'kind' | 'label' | 'title' | 'segment'>): string {
+export function compactSourceLine(m: Pick<RealVoiceMatch, 'kind' | 'label' | 'title' | 'segment'> & { source_id?: string }): string {
   const who = m.kind === 'call' || m.kind === 'conversation' ? m.segment.speaker : m.title;
-  return [kindLabel(m.kind), m.label, who].filter((p): p is string => !!p && p.trim() !== '').join(' · ');
+  // One of his own video files (📺 Watch, an upload `uv_…`) says so.
+  const kind = m.kind === 'upload' && isWatchFileId(m.source_id) ? 'my video' : kindLabel(m.kind);
+  return [kind, m.label, who].filter((p): p is string => !!p && p.trim() !== '').join(' · ');
 }
 
 /** Where "Open in source" goes, by app (the web has no podcast player: its source page plays the segments). */
 export function sourcePath(kind: RealVoiceKind, sourceId: string, atMs: number, app: 'web' | 'lab'): string {
   const at = Math.max(0, Math.round(atMs));
   const id = encodeURIComponent(sourceId);
-  if (kind === 'video') return `/watch/${id}?at=${at}`;
+  // A Watch video, or one of his own video files (an upload whose id is `uv_…`): the Watch player.
+  if (kind === 'video' || (kind === 'upload' && isWatchFileId(sourceId))) return `/watch/${id}?at=${at}`;
   if (kind === 'podcast' && app === 'lab') return `/podcasts/episodes/${id}?at=${at}`;
   return `/real-voices/source?src=${encodeURIComponent(`${kind}:${sourceId}`)}&at=${at}`;
 }

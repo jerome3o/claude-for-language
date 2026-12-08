@@ -34,6 +34,13 @@ import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import dev.jeromeswannack.chineselearning.lab.data.api.watchList
 import dev.jeromeswannack.chineselearning.lab.data.watch.WatchPrefs
 import dev.jeromeswannack.chineselearning.lab.data.watch.WatchStore
+import dev.jeromeswannack.chineselearning.lab.data.watch.WatchFileKeep
+import dev.jeromeswannack.chineselearning.lab.data.watch.WatchFileUploads
+import dev.jeromeswannack.chineselearning.lab.data.watch.WatchFilesLocal
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import dev.jeromeswannack.chineselearning.lab.ui.explorer.rememberExplorerTap
 import dev.jeromeswannack.chineselearning.lab.ui.homework.openExternal
 import dev.jeromeswannack.chineselearning.lab.ui.nav.LabNav
@@ -88,7 +95,11 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
         val context = LocalContext.current
         val explore = rememberExplorerTap("watch")
         val controller = remember { YouTubeController() }
-        vm.controller = controller
+        // One of his own video files (docs/WATCH.md "Video files"): ExoPlayer instead of YouTube's page.
+        val isFile = Watch.isFileId(id)
+        val fileController = remember { FileVideoController() }
+        val active: WatchVideoController = if (isFile) fileController else controller
+        vm.controller = active
         // 🗣 Shadow: play the line (YouTube, or the app voice in the reader) → its end pauses → the microphone.
         val shadow = rememberShadowLoop(
             ShadowSource(
@@ -109,10 +120,10 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
             onDispose {
                 owner.lifecycle.removeObserver(obs)
                 vm.onHidden()
-                if (vm.controller === controller) vm.controller = null
+                if (vm.controller === active) vm.controller = null
             }
         }
-        val cards = rememberRecordingCards(app, "video:$id", ui.title, "watch")
+        val cards = rememberRecordingCards(app, if (isFile) "upload:$id" else "video:$id", ui.title, "watch")
         RecordingCardsSheet(cards) { deckId -> nav.open(Routes.deck(deckId)) }
         WatchPlayerScreen(
             ui,
@@ -147,17 +158,24 @@ fun NavGraphBuilder.watchGraph(nav: LabNav) {
                     if (ui.playing) vm.toggle()
                     cards.show()
                 },
+                onKeep = vm::keep,
+                onRemoveKept = vm::removeKept,
             ),
             video = { m ->
-                YouTubePlayerView(
-                    videoId = id,
-                    startMs = ui.startMs ?: 0,
-                    rate = ui.speed,
-                    controller = controller,
-                    listener = vm,
-                    modifier = m,
-                    videoLayer = ui.videoLayer,
-                )
+                if (isFile) {
+                    val src = ui.fileSource
+                    if (src != null) FileVideoPlayerView(src, ui.startMs ?: 0, ui.speed, fileController, vm, m) else Box(m)
+                } else {
+                    YouTubePlayerView(
+                        videoId = id,
+                        startMs = ui.startMs ?: 0,
+                        rate = ui.speed,
+                        controller = controller,
+                        listener = vm,
+                        modifier = m,
+                        videoLayer = ui.videoLayer,
+                    )
+                }
             },
             shadow = shadow.ui,
             shadowActions = shadow.actions,
@@ -180,10 +198,31 @@ private fun WatchListRoute(nav: LabNav, sharedText: String?) {
         if (id != null) nav.open(Routes.watchVideo(id) + "?source=share")
         else vm.notice("That wasn't a YouTube video link. Share a video from the YouTube app (Share → Watch (Lab)), or paste its link below.")
     }
+    // 📁 Add a video file (docs/WATCH.md "Video files"): the system picker — a document this app may keep reading.
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        var name = uri.lastPathSegment ?: "video"
+        var size = 0L
+        runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) ?: name }
+                    c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 }?.let { size = c.getLong(it) }
+                }
+            }
+        }
+        vm.filePicked(uri, name, size, context.contentResolver.getType(uri))
+    }
     WatchListScreen(
         ui,
         WatchListActions(
             onBack = nav::back,
+            onPickFile = { picker.launch(arrayOf("video/*")) },
+            onFileTitle = vm::setFileTitle,
+            onFileSeries = vm::setFileSeries,
+            onUploadFile = { vm.uploadFile { id -> nav.open(Routes.watchVideo(id)) } },
+            onCancelFile = vm::cancelFile,
+            onResumeFile = { id -> vm.resumeFile(id) { newId -> nav.open(Routes.watchVideo(newId)) } },
             onLink = vm::setLink,
             onOpenLink = { vm.openLink { id -> nav.open(Routes.watchVideo(id) + "?source=paste") } },
             onOpen = { nav.open(Routes.watchVideo(it)) },
@@ -209,9 +248,60 @@ class WatchListViewModel(private val app: LabApp) : ViewModel() {
     private val store = WatchStore(app.cache, app.repo.api, app.outbox)
     private val list = app.cachedResource<WatchListDto>(viewModelScope, WatchStore.LIST_KEY, WatchStore.KIND) { watchList() }
     private val local = MutableStateFlow(WatchListUi())
+    private val files = WatchFilesLocal(app)
 
-    val ui: StateFlow<WatchListUi> = combine(list.state, local, app.online) { l, u, online -> u.copy(list = l, online = online) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, WatchListUi())
+    val ui: StateFlow<WatchListUi> = combine(list.state, local, app.online, WatchFileUploads.state) { l, u, online, up ->
+        u.copy(list = l, online = online, upload = up, resumable = l.data?.videos.orEmpty().filter { it.isFile && it.status == "uploading" && files.uriFor(it.id) != null }.map { it.id }.toSet())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, WatchListUi())
+
+    // ---- 📁 his own video files (docs/WATCH.md "Video files")
+
+    fun filePicked(uri: android.net.Uri, name: String, bytes: Long, mime: String?) {
+        WatchFileUploads.clear()
+        val problem = Watch.fileProblem(name, mime, bytes)
+        // The same file again (name + size): carry on with its unfinished upload.
+        val again = list.state.value.data?.videos.orEmpty().firstOrNull { it.isFile && it.status == "uploading" && it.filename == name && it.bytes == bytes }?.id
+            ?: files.uploadFor(name, bytes)
+        val resumeRow = list.state.value.data?.videos.orEmpty().firstOrNull { it.id == again }
+        local.update {
+            it.copy(
+                picked = PickedVideo(uri, name, bytes, mime, problem, again),
+                fileTitle = resumeRow?.title ?: Watch.fileTitle(name),
+                fileSeries = resumeRow?.channel.orEmpty(),
+            )
+        }
+        app.haptics.tick()
+    }
+
+    fun setFileTitle(v: String) = local.update { it.copy(fileTitle = v) }
+    fun setFileSeries(v: String) = local.update { it.copy(fileSeries = v) }
+    fun cancelFile() {
+        WatchFileUploads.clear()
+        local.update { it.copy(picked = null) }
+    }
+
+    fun uploadFile(open: (String) -> Unit) {
+        val p = local.value.picked ?: return
+        if (p.problem != null) return
+        val u = local.value
+        WatchFileUploads.start(app, p.uri ?: return, p.name, p.bytes, p.mime, u.fileTitle.trim().ifEmpty { Watch.fileTitle(p.name) }, u.fileSeries.trim().ifEmpty { null }, p.resumeId) { id ->
+            local.update { it.copy(picked = null) }
+            list.refresh()
+            open(id)
+        }
+    }
+
+    /** An unfinished upload started on this phone: carry on from the parts the server has (the file is still readable). */
+    fun resumeFile(id: String, open: (String) -> Unit) {
+        val v = list.state.value.data?.videos?.firstOrNull { it.id == id } ?: return
+        val uri = files.readableUri(id)
+        if (uri == null) {
+            local.update { it.copy(notice = "That file isn’t readable on this phone any more — pick it again with 📁 Add a video file.") }
+            return
+        }
+        local.update { it.copy(picked = PickedVideo(uri, v.filename ?: v.title, v.bytes ?: 0L, v.mime, null, id), fileTitle = v.title, fileSeries = v.channel.orEmpty()) }
+        uploadFile(open)
+    }
 
     init {
         // Transcripts are made in the background: keep the status lines moving while any is.
@@ -264,6 +354,12 @@ class WatchListViewModel(private val app: LabApp) : ViewModel() {
             try {
                 app.repo.api.removeWatchVideo(id)
                 store.forget(id)
+                // His own file: deleted on the server — its permission and any kept copy go from the phone too.
+                if (Watch.isFileId(id)) {
+                    files.forget(id)
+                    app.analytics.track("watch.file_keep", mapOf("action" to "remove", "mb" to 0))
+                    list.refresh()
+                }
                 app.haptics.tick()
             } catch (e: CancellationException) {
                 throw e
@@ -282,7 +378,7 @@ class WatchListViewModel(private val app: LabApp) : ViewModel() {
  * and with "Pause after each line" pause when a line's pause point was played through
  * (lineEndCrossed) and hold that line. ⏮ 🔁 ⏭ / a tap on a row seek to lineSeekMs and focus that line.
  */
-class WatchPlayerViewModel(private val app: LabApp, private val id: String, private val source: String?, private val atMs: Long? = null) : ViewModel(), YouTubeListener {
+class WatchPlayerViewModel(private val app: LabApp, private val id: String, private val source: String?, private val atMs: Long? = null) : ViewModel(), YouTubeListener, FileVideoListener {
     private val store = WatchStore(app.cache, app.repo.api, app.outbox)
     private val prefs = WatchPrefs(app)
     private val local = MutableStateFlow(
@@ -298,7 +394,11 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         ),
     )
 
-    @Volatile var controller: YouTubeController? = null
+    @Volatile var controller: WatchVideoController? = null
+
+    /** One of his own video files (docs/WATCH.md "Video files"): ExoPlayer, from the phone or his account. */
+    private val isFile = Watch.isFileId(id)
+    private val files = WatchFilesLocal(app)
 
     val ui: StateFlow<WatchPlayerUi> = combine(local, app.online) { l, online -> l.copy(online = online) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, local.value)
@@ -329,12 +429,19 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
     private var watchdog: Job? = null
 
     init {
+        if (isFile) {
+            // Never added through /api/watch/videos: it is his upload already.
+            addState = AddState.DONE
+            chooseFileSource()
+            viewModelScope.launch { WatchFileKeep.progress.collect { p -> local.update { it.copy(keepFraction = p[id]) } } }
+        }
         armWatchdog()
         // The player is rebuilt when the connection comes back (the offline box stood in for it).
         viewModelScope.launch {
             var was = app.online.value
             app.online.collect { on ->
-                if (on && !was) {
+                // (A file playing from the phone never needed the connection: its player stays.)
+                if (on && !was && !(isFile && local.value.fileSource?.kind != "stream")) {
                     local.update { it.copy(ready = false, playerProblem = null) }
                     armWatchdog()
                 }
@@ -382,7 +489,9 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         } catch (e: CancellationException) {
             throw e
         } catch (e: HttpException) {
-            if (e.code == 404) {
+            if (e.code == 404 && isFile) {
+                local.update { it.copy(loading = false, error = "This video isn’t here — it was deleted, or it belongs to another account.") }
+            } else if (e.code == 404) {
                 addState = AddState.NEEDED
                 local.update { it.copy(loading = false, error = null) }
                 maybeAdd()
@@ -396,6 +505,7 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
 
     private fun setVideo(v: WatchVideoDto, fromCache: Boolean) {
         local.update { it.copy(video = v, loading = false, error = null) }
+        if (isFile) chooseFileSource()
         if (!opened) {
             opened = true
             app.analytics.track("watch.open", mapOf("status" to v.status, "offline" to (fromCache && !app.online.value), "lines" to v.lines.size))
@@ -458,7 +568,101 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         )
     }
 
+    // ---- his video file (ExoPlayer)
+
+    /**
+     * Where the file plays from: the document picked on this phone (offline, nothing streamed), else the
+     * copy kept with ⬇ Keep on this phone, else the stream from his account (once its upload is finished).
+     */
+    private fun chooseFileSource(dropLocal: Boolean = false) {
+        if (dropLocal) files.forget(id).also { /* the picked document is gone or unreadable */ }
+        val kept = files.keptFile(id)
+        val picked = if (dropLocal) null else files.readableUri(id)
+        val path = local.value.video?.media_path
+        val src = when {
+            picked != null -> FileVideoSource(picked.toString(), "local")
+            kept != null -> FileVideoSource(android.net.Uri.fromFile(kept).toString(), "kept")
+            path != null -> "${app.repo.api.baseUrl}$path".let { url -> FileVideoSource(url, "stream", app.repo.api.mediaHeaders(url)) }
+            else -> null
+        }
+        local.update { u ->
+            // Never swap the source under a player that is going (a stream stays a stream until he opens it again).
+            if (u.fileSource != null && u.ready && !dropLocal) u.copy(kept = kept != null, hasLocal = picked != null)
+            else u.copy(fileSource = src, kept = kept != null, hasLocal = picked != null)
+        }
+    }
+
+    override fun onFileReady(durationMs: Long, width: Int, height: Int) {
+        readyAt = SystemClock.elapsedRealtime()
+        watchdog?.cancel()
+        local.update { it.copy(ready = true, playerProblem = null, durationMs = if (durationMs > 0) durationMs else it.durationMs) }
+        app.analytics.track("watch.player_ready", mapOf("ms" to 0, "frame_w" to width, "frame_h" to height))
+        app.analytics.track("watch.file_source", mapOf("source" to (local.value.fileSource?.kind ?: "stream")))
+    }
+
+    override fun onFileTick(positionMs: Long, durationMs: Long, state: Int) = onTick(positionMs, durationMs, state, "")
+
+    override fun onFileError(failure: String, code: Int) {
+        val src = local.value.fileSource
+        // The picked document went away (moved, deleted, permission gone): stream it instead.
+        if (failure == "missing" && src != null && src.kind != "stream") {
+            if (src.kind == "kept") files.removeKept(id)
+            chooseFileSource(dropLocal = src.kind == "local")
+            local.update { it.copy(playerKey = it.playerKey + 1, ready = false) }
+            return
+        }
+        val ext = Watch.fileExtension(local.value.video?.filename, local.value.video?.mime)
+        showProblem(Watch.filePlayerProblem(failure, code, ext, "lab"))
+    }
+
+    /** ⬇ Keep on this phone: download the video from his account (resumable) — then it plays offline. */
+    fun keep() {
+        val v = local.value.video ?: return
+        val path = v.media_path ?: return
+        if (!app.online.value) return
+        val ext = Watch.fileExtension(v.filename, v.mime) ?: "mp4"
+        app.analytics.track("watch.file_keep", mapOf("action" to "start", "mb" to ((v.bytes ?: 0L) / 1_048_576).toInt()))
+        app.haptics.tick()
+        app.scope.launch {
+            try {
+                WatchFileKeep.download(app, id, path, ext)
+                app.analytics.track("watch.file_keep", mapOf("action" to "done", "mb" to ((v.bytes ?: 0L) / 1_048_576).toInt()))
+                local.update { it.copy(kept = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                app.analytics.track("watch.file_keep", mapOf("action" to "failed", "mb" to ((v.bytes ?: 0L) / 1_048_576).toInt()))
+                local.update { it.copy(error = "The video couldn’t be kept on this phone: ${e.readable()}") }
+            }
+        }
+    }
+
+    /** The kept copy off the phone (the video stays in his account). */
+    fun removeKept() {
+        files.removeKept(id)
+        app.analytics.track("watch.file_keep", mapOf("action" to "remove", "mb" to ((local.value.video?.bytes ?: 0L) / 1_048_576).toInt()))
+        val wasKept = local.value.fileSource?.kind == "kept"
+        local.update { it.copy(kept = false) }
+        if (wasKept) {
+            chooseFileSource(dropLocal = false)
+            local.update { it.copy(playerKey = it.playerKey + 1, ready = false) }
+        }
+    }
+
+    private fun showProblem(problem: Watch.PlayerProblem) {
+        watchdog?.cancel()
+        if (local.value.playerProblem == problem) return
+        controller?.pause()
+        local.update { it.copy(playerProblem = problem, ready = false, playing = false) }
+        app.analytics.track("watch.player_error", mapOf("code" to problem.code, "stage" to problem.stage))
+    }
+
     private fun fail(failure: Watch.PlayerFailure) {
+        if (isFile) {
+            // A file's only "failure" here is the ready timeout; its errors come through onFileError.
+            showProblem(Watch.filePlayerProblem("timeout", 0, Watch.fileExtension(local.value.video?.filename, local.value.video?.mime), "lab"))
+            return
+        }
         watchdog?.cancel()
         val problem = Watch.playerProblem(failure)
         if (local.value.playerProblem == problem) return
@@ -476,14 +680,15 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
         watchdog?.cancel()
         watchdog = viewModelScope.launch {
             while (isActive) {
-                ui.first { it.online && it.startMs != null && it.playerProblem == null }
+                ui.first { it.videoCanPlay && it.startMs != null && it.playerProblem == null }
                 val started = SystemClock.elapsedRealtime()
                 while (isActive) {
                     delay(500)
                     val u = local.value
                     if (u.ready || u.playerProblem != null) return@launch
-                    if (!app.online.value) break // the offline box replaced the player: count again once it's back
-                    if (Watch.playerTimedOut(started, SystemClock.elapsedRealtime(), u.ready)) {
+                    if (!ui.value.videoCanPlay) break // the offline box replaced the player: count again once it's back
+                    val late = if (isFile) SystemClock.elapsedRealtime() - started >= Watch.FILE_READY_TIMEOUT_MS else Watch.playerTimedOut(started, SystemClock.elapsedRealtime(), u.ready)
+                    if (late) {
                         fail(Watch.PlayerFailure.Timeout)
                         return@launch
                     }
@@ -650,7 +855,7 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
     fun shadowPlay(i: Int, done: () -> Unit) {
         val u = local.value
         if (i !in u.lines.indices) return done()
-        if (u.reader || !u.ready || !app.online.value) {
+        if (u.reader || !u.ready || !ui.value.videoCanPlay) {
             speakLine(i, null, done)
             return
         }
@@ -787,6 +992,8 @@ class WatchPlayerViewModel(private val app: LabApp, private val id: String, priv
             try {
                 app.repo.api.removeWatchVideo(id)
                 store.forget(id)
+                // His own file is deleted on the server: its permission and any kept copy go from the phone too.
+                if (isFile) files.forget(id)
                 done()
             } catch (e: CancellationException) {
                 throw e

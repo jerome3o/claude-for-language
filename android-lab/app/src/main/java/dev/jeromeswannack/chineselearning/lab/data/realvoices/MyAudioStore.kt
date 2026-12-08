@@ -29,6 +29,12 @@ data class MyAudioItemDto(
     val part_size: Long = 8L * 1024 * 1024,
     val parts_total: Int = 1,
     val parts_done: List<Int> = emptyList(),
+    /** "video" = a 📺 Watch video file (docs/WATCH.md "Video files"), with its audio track uploaded alongside. */
+    val media: String = "audio",
+    val has_track: Boolean = false,
+    val track_bytes: Long? = null,
+    val track_parts_total: Int = 0,
+    val track_parts_done: List<Int> = emptyList(),
     val src: String = "",
     val created_at: String = "",
 )

@@ -191,7 +191,7 @@ import adminRoutes from './routes/admin';
 import audioBackfillRoutes from './routes/audio-backfill';
 import transcriptTimingRoutes from './routes/transcript-timing';
 import realVoicesRoutes from './routes/real-voices';
-import userAudioRoutes, { userAudioMediaPublic, userAudioSourcePublic } from './routes/user-audio';
+import userAudioRoutes, { userAudioMediaPublic, userAudioSourcePublic, userVideoMediaPublic } from './routes/user-audio';
 import recordingCardsRoutes from './routes/recording-cards';
 import { isRecordingCardsMessage, runRecordingCardsJob } from './services/recording-cards';
 import { isUserAudioMessage, runUserAudioJob } from './services/user-audio';
@@ -668,6 +668,7 @@ app.route('/api/podcast-source', podcastSourcePublic);
 // 🎧 My audio (docs/REAL_VOICES.md): the transcription service's signed link + the owner's file (media token / Bearer).
 app.route('/api/user-audio-source', userAudioSourcePublic);
 app.route('/api/user-audio-media', userAudioMediaPublic);
+app.route('/api/user-video-media', userVideoMediaPublic);
 app.route('/api/conversation-audio', conversationAudioPublic); // 💬 a kept conversation, owner only (docs/CONVERSATION_HELPER.md)
 
 app.use('/api/*', authMiddleware);

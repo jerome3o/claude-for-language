@@ -47,6 +47,90 @@ with its transcript straight away (ONE transcript per video id for everyone).
 The list page also has **Find on YouTube** links for his five shows (`WATCH_SHOWS`; 小欢喜 first — the
 easiest; 繁花 is mostly in Shanghainese, so the link searches for its 普通话版).
 
+## 📁 Video files — his own downloaded episodes (Dec 2026)
+
+Jerome: *"allow the watch functionality to not just have YouTube links, but also allow files … downloaded video
+files that I'd love to be able to play through with the timestamps … all the functionality that will help me
+watch it."* **📁 Add a video file** (beside the YouTube link on `/watch`, both apps) takes his own mp4 / m4v / mov /
+webm / mkv up to **4 GB**; it then plays in the same player with everything a YouTube video has — the transcript
+following line by line, tap a word, ⏮ 🔁 ⏭, speeds, pause after each line, listen first, 🗣 Shadow, ✨ Make
+flashcards, `?at=` (Real voices rows and a card's "📺 From … · 12:34 ›" open the player at that moment) and resume.
+
+**A video file is a 🎧 My audio row, not a Watch row.** `watch_videos` is ONE public transcript per YouTube id,
+shared by everyone and made by Gemini reading YouTube's URL; a video file is private, his alone, and needs a
+private upload + Soniox — exactly what `user_audio` already is (resumable R2 multipart upload in 8 MiB parts,
+Soniox with token times, the podcasts' translator for the English, the Real voices index as an owner-only
+`upload` source, ✨ cards for `upload:` refs, delete that removes the file, index and suggestions, account deletion).
+So a video file is `user_audio` with **`media = 'video'`** and an id starting **`uv_`** (migration 0169; audio files
+keep `ua_`, YouTube ids are 11 characters). The id says what it is everywhere a ref travels without its row:
+`isWatchFileId` (shared/watch/files.ts; Lab `Watch.isFileId`, parity-tested) sends `upload:uv_…` to `/watch/uv_…`
+in `sourcePath` / `recordingSourceHref` ("Open ›", the card's "📺 From …" line) and makes the compact source line
+say "my video". **It shows in one place only**: `GET /api/my-audio` lists audio, Watch lists videos (My audio says
+"Video files go in 📺 Watch" and, picking a video there, points to Watch).
+
+**The audio track, pulled out on the device.** A downloaded 45-minute episode is 0.3–2 GB; its sound is 20–60 MB.
+The device copies the audio track out **without re-encoding** and uploads it alongside (`track: { ext, bytes }` →
+a second multipart upload `user-audio/<user>/uv_….track.<ext>`, parts in `user_audio_track_parts`); the transcriber's
+signed link (`/api/user-audio-source/:id`) then serves the track, never the video:
+- web `services/videoTrack.ts` (no library — byte handling only, unit-tested on ffmpeg-generated 2-second files in
+  `services/__fixtures__/video/`): MP4 / M4V / MOV — the `moov` found box by box (a 2 GB `mdat` is skipped, never
+  read), the audio `trak`'s sample tables give each sample's place, only those bytes are read: AAC → ADTS `.aac`
+  (the `esds` AudioSpecificConfig → a 7-byte header per frame; HE-AAC as its LC core), MP3 → `.mp3`. Matroska /
+  WebM — read once front to back in 4 MiB slices (unknown-size clusters too, all three lacings): AAC → `.aac`,
+  MP3 → `.mp3`, Opus / Vorbis → a WebM of only the audio track (its TrackEntry and blocks copied byte for byte,
+  plus a SeekHead, Duration and Cues so it can be seeked). Verified with ffprobe / ffmpeg: every output decodes
+  cleanly at the right length. Fragmented MP4, AC-3, DTS, FLAC, compressed Matroska headers → no track.
+- Lab `data/watch/WatchFiles.kt` `AudioTrackExtractor`: MediaExtractor → MediaMuxer (AAC → `.m4a`, Opus / Vorbis
+  → `.webm`, MP3 → its frames); any other codec, or a muxer that refuses the stream → no track.
+- **No track → the video itself is transcribed** (Soniox reads mp4 and webm; its docs list no size limit for a URL,
+  only 300 minutes per file). Real voices plays an upload by seeking (`/api/user-audio-media/:id`), which for a
+  video serves its track when it has one.
+
+**Size.** R2 takes 10,000 parts (8 MiB → 80 GB) and the worker streams any size with Range, so the 4 GB cap
+(`WATCH_FILE_MAX_BYTES`) is about phones and mobile data, not the pipeline. The real limit is Soniox's **300
+minutes per file** ("cannot be increased"): the device reads the length first (web: a `<video>`'s metadata, Lab:
+MediaMetadataRetriever) and says so above it; the server refuses it too (`duration_ms`). An audio track is ≤ 600 MB.
+Untested until deployed: Soniox on a real 2 GB video without a track (only the stand-in runs in CI).
+
+**Uploads survive a flaky connection**: each part is retried (web 4×, Lab 5×, with a growing wait and, while the
+device is offline, a wait for the connection), the track goes first (small, and what the transcript needs), the
+progress is by bytes over both. A lost upload resumes: picking the same file (name + size) again sends only the
+missing parts (`parts_done` / `track_parts_done`); the Lab app keeps the picked document's persistable
+permission, so its list row offers **↻ Carry on uploading** without picking it again, and the upload runs on the
+app's scope (it carries on while he uses other screens; process death → carry on from the row). The web's track
+comes out byte for byte the same each time; the Lab keeps its `.m4a` until the upload completes.
+
+**Playback.**
+- Web: a native `<video>` (`createFilePlayer`, components/watch/player.ts — the same `WatchPlayer` interface as
+  YouTube's) streaming from **`/api/user-video-media/:id?mt=`** — owner only (the media token in the URL, as a media
+  element can't send a header; 404 for anyone else), HTTP Range → 206 through `serveAudio` / `applyStoredFileHeaders`
+  (video types are inline-safe). The API origin was already in the CSP's `media-src`. 20 s to get ready
+  (`WATCH_FILE_READY_TIMEOUT_MS`), then "The video didn't load". A browser that can't play the file (an mkv with
+  HEVC, say) says so in the player's place — "This browser can't play .mkv files … the transcript, 🗣 Shadow and ✨
+  cards still work" (`watchFilePlayerProblem`, MediaError 3 / 4); the add form already warns when the metadata
+  couldn't be read. Streaming only on the web — offline, the transcript stays readable (IndexedDB `watch`).
+- Lab: ExoPlayer (Media3, already in the app) on a TextureView (`ui/watch/FileVideoPlayer.kt`, the same 150 ms ticks
+  and `WatchVideoController` as YouTube's page), in this order: **the file picked on this phone** (its persistable
+  `content://` permission — plays offline, nothing streamed), **the copy kept with ⬇ Keep on this phone**
+  (`files/watch-files/<id>.<ext>`, a ranged download that resumes after a drop, progress under the video), else
+  **the stream** from `/api/user-video-media/:id` with his Bearer. A picked file that has gone (moved, deleted) falls
+  back to the stream by itself. ExoPlayer's errors map to the same words (`Watch.filePlayerProblem`).
+
+**Privacy**: owner only everywhere — `myVideoFile` checks `user_id` on every Watch route, `/api/user-video-media`
+and `/api/user-audio-media` check the media token / Bearer, Real voices indexes it with `owner_id`, `user-audio/` is
+person-made (never collected; `STORAGE_PREFIXES` lists `track_key` too) and never served by `/api/audio`. Deleting
+it (✕ on the list / ⋮ in the player, after a confirm) deletes the video, its track, the transcript, its index rows and
+its ✨ suggestions, and clears the "From …" line of cards made from it (`deleteUserAudio`); the Lab forgets the
+permission and any kept copy.
+
+Code: `shared/watch/files.ts`; worker `services/user-audio/index.ts` (media / track), `services/watch/files.ts` (a
+row as a Watch video), `routes/watch.ts` (the `uv_` branches), `routes/user-audio.ts` (`/track/parts/:n`,
+`userVideoMediaPublic`); web `components/watch/WatchFileAdd.tsx`, `services/watchFiles.ts`, `services/videoTrack.ts`;
+Lab `data/watch/WatchFiles.kt`, `ui/watch/FileVideoPlayer.kt`, the file branches of `WatchNav.kt` / `WatchScreens.kt`.
+Tests: worker `services/watch/__tests__/watch-files.test.ts`, `shared/watch/files.test.ts`, web
+`services/videoTrack.test.ts`, Lab `WatchParityTest.videoFiles` + `WatchFilesScreenshotTest`, E2E
+`e2e/tests/watch-files.spec.ts` (a generated 12-second WebM, `fixtures/watch-file.webm`).
+
 ## How the transcript is made (`worker/src/services/watch/`)
 
 On **audio-lesson-queue** (message `{ kind: 'video_transcript', videoId }`), resumable, the row is the
@@ -315,6 +399,11 @@ question). docs/REAL_VOICES.md "Flashcards from a recording".
 - `PUT /api/watch/videos/:id/position` `{ position_ms }` → `{ saved }`
 - `POST /api/watch/videos/:id/retry` → 202 · `DELETE /api/watch/videos/:id` → `{ removed }` (the shared
   transcript stays)
+- His video files (`uv_…`): the same `GET /api/watch` list (`kind: 'file'`, `bytes`, `filename`, `mime`; `files_available`),
+  `GET …/:id` (+ `media_path`, `src`), `PUT …/position`, `POST …/retry` — owner only, 404 otherwise; `DELETE …/:id` →
+  `{ removed, deleted }` deletes the file. Uploaded through `POST /api/my-audio { media: 'video', duration_ms?, track? }`,
+  `PUT /api/my-audio/:id/parts/:n` + `…/track/parts/:n`, `POST …/complete` (cost guard `jobs`, as My audio); streamed
+  from `GET /api/user-video-media/:id` (owner, Range)
 
 ## Data (migration 0158)
 
@@ -325,7 +414,9 @@ deletion removes his rows and detaches `requested_by`; transcripts are shared an
 
 ## Analytics
 
-`watch.add { …, embeddable }` (server), `watch.reader_mode`, `watch.reader_play`, `shadow.*` (above), `watch.open`, `watch.line { action: prev | replay | next | tap }`, `watch.speed`,
+`watch.add { …, embeddable }` (server), `watch.file_add { ext, mb, track, resumed }`, `watch.file_upload { mb, parts,
+track, ext }` (server), `watch.file_delete { status }` (server), `watch.file_source { source: stream | local | kept }`,
+`watch.file_keep { action, mb }` (Lab), `watch.player_error { stage: file }`, `watch.reader_mode`, `watch.reader_play`, `shadow.*` (above), `watch.open`, `watch.line { action: prev | replay | next | tap }`, `watch.speed`,
 `watch.pause_mode`, `watch.listen_first`, `watch.reveal { step, where: card | row }`, `watch.scroll { paused,
 listen_first }`, `watch.player_ready`, `watch.player_size` (Lab), `watch.player_error { code, stage }`, `watch.video_mode` (Lab),
 `watch.retry` (server), `server.watch_transcribed`;

@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.core.realvoices
 
 import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.core.spec.JsJson
+import dev.jeromeswannack.chineselearning.lab.core.watch.Watch
 import kotlinx.serialization.Serializable
 
 /**
@@ -363,14 +364,17 @@ object RealVoices {
     /** `compactSourceLine`: the compact row's source — kind · label · the speaker (lesson / conversation) or the title. */
     fun compactSourceLine(m: RealVoiceMatch): String {
         val who = if (m.kind == "call" || m.kind == "conversation") m.segment.speaker else m.title
-        return listOf(KIND_LABELS[m.kind] ?: m.kind, m.label, who).filter { !it.isNullOrEmpty() && JsJson.trim(it) != "" }.map { it!! }.joinToString(" · ")
+        // One of his own video files (📺 Watch, an upload `uv_…`) says so.
+        val kind = if (m.kind == "upload" && Watch.isFileId(m.source_id)) "my video" else KIND_LABELS[m.kind] ?: m.kind
+        return listOf(kind, m.label, who).filter { !it.isNullOrEmpty() && JsJson.trim(it) != "" }.map { it!! }.joinToString(" · ")
     }
 
     /** `sourcePath` (the Lab app: podcasts open in its own player). */
     fun sourcePath(kind: String, sourceId: String, atMs: Double, app: String = "lab"): String {
         val at = Js.roundToLong(maxOf(0.0, atMs))
         val id = Js.encodeURIComponent(sourceId)
-        if (kind == "video") return "/watch/$id?at=$at"
+        // A Watch video, or one of his own video files (an upload whose id is `uv_…`): the Watch player.
+        if (kind == "video" || (kind == "upload" && Watch.isFileId(sourceId))) return "/watch/$id?at=$at"
         if (kind == "podcast" && app == "lab") return "/podcasts/episodes/$id?at=$at"
         return "/real-voices/source?src=${Js.encodeURIComponent("$kind:$sourceId")}&at=$at"
     }

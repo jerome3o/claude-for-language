@@ -10,20 +10,24 @@ import {
   youtubeSearchUrl,
   youtubeThumbnailUrl,
   type WatchVideoSummary,
+  formatFileSize,
 } from '@shared/watch';
 import { useNetwork } from '../contexts/NetworkContext';
 import { removeWatchVideo, retryWatchVideo } from '../api/watch';
 import { cachedWatchList, flushPositions, forgetWatchVideo, refreshWatchList, withLocalPositions } from '../services/watch';
+import { WatchFileAdd } from '../components/watch/WatchFileAdd';
 import './WatchPage.css';
 
 function VideoRow({ v, onRetry, onRemove }: { v: WatchVideoSummary; onRetry: () => void; onRemove: () => void }) {
   const fraction = watchedFraction(v.position_ms, v.duration_ms);
   const working = watchIsWorking(v.status);
+  // One of his own video files (docs/WATCH.md "Video files"): no YouTube thumbnail; ✕ deletes the file itself.
+  const file = v.kind === 'file';
   return (
-    <li className="watch-row" data-testid="watch-row">
+    <li className="watch-row" data-testid="watch-row" data-kind={file ? 'file' : 'youtube'} data-status={v.status}>
       <Link to={`/watch/${v.id}`} className="watch-row-main" aria-label={`Watch ${v.title}`}>
-        <span className="watch-thumb">
-          <img src={youtubeThumbnailUrl(v.id)} alt="" loading="lazy" referrerPolicy="no-referrer" />
+        <span className={`watch-thumb${file ? ' watch-thumb-file' : ''}`}>
+          {file ? <span aria-hidden="true">📁</span> : <img src={youtubeThumbnailUrl(v.id)} alt="" loading="lazy" referrerPolicy="no-referrer" />}
           {v.duration_ms ? <span className="watch-thumb-len">{watchClock(v.duration_ms)}</span> : null}
           {fraction > 0 && (
             <span className="watch-thumb-bar" aria-hidden="true">
@@ -33,7 +37,9 @@ function VideoRow({ v, onRetry, onRemove }: { v: WatchVideoSummary; onRetry: () 
         </span>
         <span className="watch-row-text">
           <span className="watch-row-title" lang="zh-CN">{v.title}</span>
-          {v.channel && <span className="watch-row-channel">{v.channel}</span>}
+          {(v.channel || file) && (
+            <span className="watch-row-channel">{[v.channel, file ? `📁 your file${v.bytes ? ` · ${formatFileSize(v.bytes)}` : ''}` : null].filter(Boolean).join(' · ')}</span>
+          )}
           <span className={`watch-row-status watch-status-${v.status}`}>
             {working && <span className="watch-spinner" aria-hidden="true" />}
             {watchStatusLine(v)}
@@ -46,7 +52,7 @@ function VideoRow({ v, onRetry, onRemove }: { v: WatchVideoSummary; onRetry: () 
             Retry
           </button>
         )}
-        <button type="button" className="watch-row-remove" aria-label={`Remove ${v.title} from my videos`} onClick={onRemove}>
+        <button type="button" className="watch-row-remove" aria-label={file ? `Delete ${v.title}` : `Remove ${v.title} from my videos`} onClick={onRemove} data-testid="watch-row-remove">
           ✕
         </button>
       </span>
@@ -60,6 +66,7 @@ export function WatchPage() {
   const { isOnline } = useNetwork();
   const [videos, setVideos] = useState<WatchVideoSummary[] | null>(null);
   const [available, setAvailable] = useState(true);
+  const [filesAvailable, setFilesAvailable] = useState(true);
   const [link, setLink] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -72,6 +79,7 @@ export function WatchPage() {
         const withPos = await withLocalPositions(cached);
         setVideos(withPos.videos);
         setAvailable(withPos.available);
+        setFilesAvailable(withPos.files_available ?? true);
       }
       if (!navigator.onLine) {
         if (alive && !cached) setVideos([]);
@@ -83,6 +91,7 @@ export function WatchPage() {
         if (!alive) return;
         setVideos(fresh.videos);
         setAvailable(fresh.available);
+        setFilesAvailable(fresh.files_available ?? true);
       } catch (err) {
         if (!alive) return;
         if (!cached) setVideos([]);
@@ -127,6 +136,24 @@ export function WatchPage() {
   };
 
   const remove = async (id: string) => {
+    const v = (videos ?? []).find((x) => x.id === id);
+    // His own file: ✕ deletes it everywhere (the file, its transcript, its index) — ask first; it needs a connection.
+    if (v?.kind === 'file') {
+      if (!navigator.onLine) {
+        setLoadError('Deleting a video file needs a connection.');
+        return;
+      }
+      if (!window.confirm(`Delete “${v.title}”? The video file, its transcript and its suggestions go too (cards you made keep their words).`)) return;
+      try {
+        await removeWatchVideo(id);
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : 'Could not delete it');
+        return;
+      }
+      setVideos((vs) => (vs ?? []).filter((x) => x.id !== id));
+      await forgetWatchVideo(id);
+      return;
+    }
     setVideos((vs) => (vs ?? []).filter((v) => v.id !== id));
     await forgetWatchVideo(id);
     if (navigator.onLine) await removeWatchVideo(id).catch(() => undefined);
@@ -136,11 +163,12 @@ export function WatchPage() {
     <div className="watch-page">
       <h1 className="watch-title">📺 Watch <span lang="zh-CN">追剧</span></h1>
       <p className="watch-blurb">
-        Chinese TV on YouTube, line by line: replay a line, slow it down, pause after each one, and tap any word to look it up or add it to
+        Chinese TV — on YouTube or your own video files — line by line: replay a line, slow it down, pause after each one, and tap any word to look it up or add it to
         your study.
       </p>
 
-      <form className="watch-add" onSubmit={open}>
+      <div className="watch-add">
+      <form onSubmit={open}>
         <label htmlFor="watch-link" className="watch-add-label">
           Paste a YouTube link
         </label>
@@ -171,6 +199,9 @@ export function WatchPage() {
         {isOnline && !available && <p className="watch-note">Transcripts aren't set up on the server yet — videos play without one.</p>}
         <p className="watch-note">Tip: in the YouTube app, Share → this app adds the video straight away (installed app on Android).</p>
       </form>
+      {/* His own downloaded episodes (docs/WATCH.md "Video files"). */}
+      <WatchFileAdd videos={videos ?? []} available={filesAvailable} online={isOnline} onUploaded={(id) => navigate(`/watch/${id}`)} />
+      </div>
 
       {loadError && <p className="watch-problem">{loadError}</p>}
 

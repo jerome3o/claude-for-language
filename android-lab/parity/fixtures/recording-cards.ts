@@ -19,7 +19,7 @@ import {
 const OUT = process.argv[2];
 mkdirSync(OUT, { recursive: true });
 
-const refs = ['video:abc123', 'upload:ua-1', 'podcast:ep:9', 'call:x', 'video:', ':abc', 'videoabc', '', 'conversation:s1', 'upload:用户'];
+const refs = ['video:abc123', 'upload:ua-1', 'upload:uv_abc', 'podcast:ep:9', 'call:x', 'video:', ':abc', 'videoabc', '', 'conversation:s1', 'upload:用户'];
 const names: Array<[string | null, string | null]> = [
   ['Episode 3', 'Made-up Channel'],
   ['  Episode 3 ', '  '],

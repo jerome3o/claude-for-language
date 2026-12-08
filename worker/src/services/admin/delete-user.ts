@@ -175,6 +175,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'real_audio_sources_owned', sql: `DELETE FROM real_audio_sources WHERE owner_id = ?1` },
   // 🎧 My audio: the uploads (their R2 files are listed below).
   { label: 'user_audio_parts', sql: `DELETE FROM user_audio_parts WHERE audio_id IN (SELECT id FROM user_audio WHERE user_id = ?1)` },
+  { label: 'user_audio_track_parts', sql: `DELETE FROM user_audio_track_parts WHERE audio_id IN (SELECT id FROM user_audio WHERE user_id = ?1)` },
   { label: 'user_audio', sql: `DELETE FROM user_audio WHERE user_id = ?1` },
   { label: 'decks', sql: `DELETE FROM decks WHERE user_id = ?1` },
 
@@ -375,6 +376,7 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT r2_key AS k FROM lesson_note_files WHERE lesson_note_id IN (SELECT id FROM lesson_notes WHERE user_id = ?1)`,
     `SELECT audio_key AS k FROM audio_lessons WHERE user_id = ?1`,
     `SELECT audio_key AS k FROM user_audio WHERE user_id = ?1`,
+    `SELECT track_key AS k FROM user_audio WHERE user_id = ?1 AND track_key IS NOT NULL`,
     `SELECT audio_key AS k FROM conversation_sessions WHERE user_id = ?1`,
     `SELECT image_url AS k FROM roleplay_messages WHERE session_id IN (SELECT id FROM roleplay_sessions WHERE user_id = ?1)`,
     `SELECT audio_url AS k FROM homework_recordings WHERE homework_id IN ${HOMEWORK}`,

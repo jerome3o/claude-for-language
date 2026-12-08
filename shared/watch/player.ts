@@ -15,8 +15,8 @@ export const WATCH_PLAYER_READY_TIMEOUT_MS = 10_000;
 export type WatchPlayerFailure = { kind: 'error'; code: number } | { kind: 'timeout' } | { kind: 'script' };
 
 export interface WatchPlayerProblem {
-  /** Analytics `watch.player_error { code, stage }`: stage = error | ready_timeout | script. */
-  stage: 'error' | 'ready_timeout' | 'script';
+  /** Analytics `watch.player_error { code, stage }`: stage = error | ready_timeout | script | file (one of his video files: code = the player's error code). */
+  stage: 'error' | 'ready_timeout' | 'script' | 'file';
   /** YouTube's code (0 for the timeout / the script). */
   code: number;
   headline: string;

@@ -22,6 +22,14 @@ export interface MyAudioItem {
   part_size: number;
   parts_total: number;
   parts_done: number[];
+  /** 'video' = a 📺 Watch video file (docs/WATCH.md "Video files"). */
+  media?: 'audio' | 'video';
+  /** A video's audio track, pulled out on the device and uploaded alongside (what is transcribed). */
+  has_track?: boolean;
+  track_bytes?: number | null;
+  track_parts_total?: number;
+  track_parts_done?: number[];
+  position_ms?: number;
   src: string;
   created_at: string;
   finished_at: string | null;
@@ -59,26 +67,55 @@ export async function uploadMyAudio(
 ): Promise<MyAudioItem> {
   let item = existing ?? (await call<{ item: MyAudioItem }>('/my-audio', { method: 'POST', body: JSON.stringify({ title: meta.title, label: meta.label, filename: file.name, mime: file.type, bytes: file.size }) })).item;
   if (existing) item = await getMyAudio(existing.id);
-  const have = new Set(item.parts_done);
-  const total = item.parts_total;
-  onProgress(have.size / total);
-  for (let n = 1; n <= total; n++) {
-    if (have.has(n)) continue;
-    const blob = file.slice((n - 1) * item.part_size, n * item.part_size);
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await call(`/my-audio/${encodeURIComponent(item.id)}/parts/${n}`, { method: 'PUT', body: blob, headers: { 'Content-Type': 'application/octet-stream' } });
-        break;
-      } catch (err) {
-        const status = (err as { status?: number }).status;
-        if (attempt >= 4 || (status && status >= 400 && status < 500)) throw err;
-        await sleep(1500 * attempt);
+  await sendParts(item, [{ blob: file, path: 'parts', done: item.parts_done }], onProgress);
+  return completeMyAudio(item.id);
+}
+
+export const completeMyAudio = (id: string) => call<{ item: MyAudioItem }>(`/my-audio/${encodeURIComponent(id)}/complete`, { method: 'POST' }).then((r) => r.item);
+
+/** Start a 📺 video file's upload (with the audio track pulled out on the device, when there is one). */
+export const startVideoUpload = (body: { title: string; label: string | null; filename: string; mime: string; bytes: number; duration_ms: number | null; track: { ext: string; bytes: number } | null }) =>
+  call<{ item: MyAudioItem }>('/my-audio', { method: 'POST', body: JSON.stringify({ ...body, media: 'video' }) }).then((r) => r.item);
+
+/**
+ * Send every part the server hasn't got of each blob (`path` = `parts` for the file, `track/parts` for a
+ * video's audio track), each part retried 4 times with a growing wait; `onProgress(0..1)` by bytes.
+ */
+export async function sendParts(
+  item: Pick<MyAudioItem, 'id' | 'part_size'>,
+  uploads: Array<{ blob: Blob; path: 'parts' | 'track/parts'; done: number[] }>,
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const size = item.part_size;
+  const totalBytes = uploads.reduce((s, u) => s + u.blob.size, 0) || 1;
+  const partBytes = (u: { blob: Blob }, n: number) => Math.max(0, Math.min(size, u.blob.size - (n - 1) * size));
+  let sent = uploads.reduce((s, u) => s + u.done.reduce((t, n) => t + partBytes(u, n), 0), 0);
+  onProgress(sent / totalBytes);
+  for (const u of uploads) {
+    const have = new Set(u.done);
+    const total = Math.max(1, Math.ceil(u.blob.size / size));
+    for (let n = 1; n <= total; n++) {
+      if (have.has(n)) continue;
+      if (signal?.aborted) throw new Error('The upload was stopped');
+      const blob = u.blob.slice((n - 1) * size, n * size);
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await call(`/my-audio/${encodeURIComponent(item.id)}/${u.path}/${n}`, { method: 'PUT', body: blob, headers: { 'Content-Type': 'application/octet-stream' } });
+          break;
+        } catch (err) {
+          const status = (err as { status?: number }).status;
+          if (attempt >= 4 || (status && status >= 400 && status < 500)) throw err;
+          // A flaky connection: wait (longer each time; until it is back online) and send this part again.
+          await sleep(1500 * attempt);
+          for (let w = 0; w < 60 && typeof navigator !== 'undefined' && !navigator.onLine; w++) await sleep(1000);
+        }
       }
+      have.add(n);
+      sent += blob.size;
+      onProgress(sent / totalBytes);
     }
-    have.add(n);
-    onProgress(have.size / total);
   }
-  return (await call<{ item: MyAudioItem }>(`/my-audio/${encodeURIComponent(item.id)}/complete`, { method: 'POST' })).item;
 }
 
 export function formatBytes(n: number): string {
