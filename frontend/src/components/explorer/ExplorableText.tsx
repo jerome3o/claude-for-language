@@ -11,9 +11,10 @@ preloadSegmenter();
 /**
  * Any Chinese text, tappable into the language explorer (docs/LANGUAGE_EXPLORER.md): a tap opens
  * the WORD the tapped character belongs to (`tapSegments`, shared/explorer/segments.ts): the
- * place's `segments` when they line up with the text (reader / chat words, a breakdown), the
- * card's own word (`cardHanzi`, when the text is it and it is one word), else the device
- * segmenter over the whole text; by character only while its word lists load. A coloured span of
+ * place's `segments` when they line up with the text (reader / chat words, a breakdown), else the
+ * device segmenter over the whole text; by character only while its word lists load. The card's
+ * own hanzi (`cardHanzi`, when the text is it) goes by CHARACTER when the card is one word (极端:
+ * 极 opens 极 — `cardIsOneWord`), by word when it is a sentence or a phrase. A coloured span of
  * a longer sentence passes `fullText` + `fullStart`: the words are cut over the whole sentence,
  * so a word that runs across two spans opens whole from either. Inside the explorer a tap pushes
  * a view; anywhere else it opens the explorer at that character / word. Taps never bubble (a
@@ -36,7 +37,6 @@ export function ExplorableText({
   markClassName = 'miss',
   fullText,
   fullStart = 0,
-  cardPinyin,
   onlyWords,
 }: {
   text: string;
@@ -45,8 +45,6 @@ export function ExplorableText({
   /** The whole sentence this text is one span of (`text` = `fullText.slice(fullStart, fullStart + text.length)`). */
   fullText?: string;
   fullStart?: number;
-  /** The card's pinyin, for the card's own word (`cardHanzi`). */
-  cardPinyin?: string | null;
   source: ExplorerSource;
   className?: string;
   /** Class of each tappable piece (the study card keeps its own look). */
@@ -79,10 +77,11 @@ export function ExplorableText({
   const inFull = fullText !== undefined && fullText.slice(fullStart, fullStart + text.length) === text;
   const whole = inFull ? fullText! : text;
   const start = inFull ? fullStart : 0;
-  // The device's words only when the place has none that line up (and there is Chinese to cut).
-  const own = tapSegments(whole, { words: segments, cardHanzi, cardPinyin });
+  // The device's words only when the place has none that line up (and there is Chinese to cut) —
+  // also for the card's own hanzi: whether it is ONE word is the segmenter's call.
+  const own = tapSegments(whole, { words: segments, cardHanzi });
   const device = useSegmentedWords(whole, !own && [...hanOnly(whole)].length > 1);
-  const words = own ?? tapSegments(whole, { device });
+  const words = own ?? tapSegments(whole, { cardHanzi, device });
   // A word's sentence is the one it sits in — none when the word is all there is (the card's own word).
   const sentenceOf = (s: number, e: number) => {
     const sentence = sentenceAround(whole, s, e);

@@ -104,6 +104,53 @@ async function revealFirstCard(page: import('@playwright/test').Page, answer: st
   await page.getByTestId('study-action-row').waitFor({ timeout: 15_000 });
 }
 
+test('a ONE-word card: a tap on 极 opens the character 极, and "Open 极端" goes on to the word', async ({ page, request }) => {
+  // Jerome, Dec 2026: "When a card is just one word and I click on the characters, I think it should open
+  // that character instead of for the word. But if it's a sentence … the word containing that character."
+  test.setTimeout(120_000);
+  const token = await seedUser(request, 'one-word');
+  const headers = { Authorization: `Bearer ${token}` };
+  const deck = (await (await request.post(`${API}/api/decks`, { headers, data: { name: 'HSK 6' } })).json()) as { id: string };
+  const note = await request.post(`${API}/api/decks/${deck.id}/notes`, {
+    headers,
+    data: { hanzi: '极端', pinyin: 'jíduān', english: 'extreme' },
+  });
+  if (!note.ok()) throw new Error(`note ${note.status()} ${(await note.text()).slice(0, 200)}`);
+
+  await page.goto(`/decks?session_token=${token}`);
+  await expect(page.getByText('HSK 6').first()).toBeVisible({ timeout: 30_000 });
+  await page.goto(`/study?deck=${deck.id}&autostart=true`);
+  await revealFirstCard(page, '极端');
+
+  const back = page.getByTestId('study-card-back');
+  if (SHOTS) {
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${SHOTS}/05-one-word-card.png` });
+  }
+  await back.locator('.diff-char-clickable, .hanzi-char-clickable').filter({ hasText: '极' }).first().click();
+  const char = page.getByRole('dialog', { name: 'The character 极' });
+  await expect(char.getByTestId('explorer-char-view')).toBeVisible();
+  const link = char.getByTestId('explorer-card-word');
+  await expect(link).toHaveText(/Open 极端 — the card's word/);
+  if (SHOTS) {
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${SHOTS}/06-one-word-card-char.png` });
+  }
+  await link.click();
+  const word = page.getByRole('dialog', { name: 'The word 极端' });
+  await expect(word.getByTestId('explorer-word-view')).toContainText('jíduān');
+  await expect(page.getByTestId('explorer').locator('.xp-crumb')).toHaveText(['极', '极端']);
+  // ← back to the character.
+  await page.getByTestId('explorer-back').click();
+  await expect(char).toBeVisible();
+  await page.getByTestId('explorer-close').click();
+  await expect(page.getByTestId('explorer')).toHaveCount(0);
+
+  // The other character opens itself too.
+  await back.locator('.diff-char-clickable, .hanzi-char-clickable').filter({ hasText: '端' }).first().click();
+  await expect(page.getByRole('dialog', { name: 'The character 端' })).toBeVisible();
+});
+
 test('the study card answer side: 签 in a sentence card opens 签证; the explanation goes by word', async ({ page, request }) => {
   test.setTimeout(120_000);
   const token = await seedUser(request, 'study');

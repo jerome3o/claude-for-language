@@ -45,6 +45,7 @@ import dev.jeromeswannack.chineselearning.lab.core.CharWordStatus
 import dev.jeromeswannack.chineselearning.lab.core.CharWords
 import dev.jeromeswannack.chineselearning.lab.data.chars.OwnCardInfo
 import dev.jeromeswannack.chineselearning.lab.core.explorer.Crumb
+import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorableSegments
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerItem
 import dev.jeromeswannack.chineselearning.lab.core.explorer.ExplorerStack
 import dev.jeromeswannack.chineselearning.lab.core.explorer.RelatedWords
@@ -291,6 +292,8 @@ private fun CharacterViewHost(
         actions.track("study.char_sheet_open", mapOf("found" to (record != null), "words" to (record?.words?.size ?: 0)))
     }
     val record = (lookup as? CharDict.Lookup.Ok)?.record
+    // Opened from a ONE-word card (极端 → 极): the way back to the card's word (core cardWordBack).
+    val cardWord = controller.context?.let { ExplorableSegments.cardWordBack(it, char, TapWord.deviceWords(it)) }
     LaunchedEffect(record) {
         val words = record?.words ?: return@LaunchedEffect
         rows = runCatching { actions.statuses(words, controller.context) }
@@ -321,6 +324,8 @@ private fun CharacterViewHost(
         onChar = { controller.push(ExplorerItem.Char(it)) },
         onRow = { row -> ExplorerStack.itemForText(row.word.hanzi, row.word.pinyin, row.word.english)?.let(controller::push) },
         onWrite = { onWrite(char) },
+        cardWord = cardWord,
+        onCardWord = { cardWord?.let { controller.push(ExplorerItem.Word(it)) } },
         onDrill = { t, pool -> controller.startDrill(t, pool) },
         ownCard = OwnCardUi(own, bumped, bumping, canOpenCard = env.openCard != null, canBump = env.bump != null, addedTo = addedTo, adding = addingNow),
         ownCardExtras = own?.noteIds?.firstOrNull()?.takeIf { own?.status != CharWordStatus.None }?.let { noteId -> { CardVariantsHost(noteId, char, "char", env, controller) } },
@@ -408,8 +413,12 @@ fun CharacterView(
     onAdd: () -> Unit = {},
     /** A long press on ⚡: "Hold ⚡ to choose the card" (null = not offered: previews). */
     onBumpHold: (() -> Unit)? = null,
+    /** Opened from a ONE-word card holding this character: "Open 极端 — the card's word ›" (null = none). */
+    cardWord: String? = null,
+    onCardWord: () -> Unit = {},
 ) {
     val drill = remember(ui.char, ui.record) { if (onDrill == null) null else charDrill(ui.char, ui.record?.words) }
+    val ownBlock: (@Composable () -> Unit)? = ownCard?.takeIf { CharWords.isSingleHan(ui.char) }?.let { o -> { OwnCardBlock(ui.char, o, onOpenCard, onBump, onAdd, ownCardExtras, onBumpHold) } }
     ExplorerFrame(
         stack, onBack, onCrumb, onClose,
         footer = if (!canWrite) null else {
@@ -418,7 +427,12 @@ fun CharacterView(
     ) {
         CharacterSheetContent(
             ui.copy(canWrite = false), onClose = onClose, onMore = onMore, onRow = onRow, onChar = onChar, showClose = false,
-            afterHead = ownCard?.takeIf { CharWords.isSingleHan(ui.char) }?.let { o -> { OwnCardBlock(ui.char, o, onOpenCard, onBump, onAdd, ownCardExtras, onBumpHold) } },
+            afterHead = if (cardWord == null) ownBlock else {
+                {
+                    CardWordLink(cardWord, onCardWord)
+                    if (ownBlock != null) ownBlock()
+                }
+            },
         )
         if (drill != null && onDrill != null) {
             QuickDrillButton({ onDrill(drill.first, drill.second) }, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 16.dp))

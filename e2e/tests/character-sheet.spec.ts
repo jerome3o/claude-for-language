@@ -74,9 +74,8 @@ test('card back → tap 行 → the sheet shows its words with Known / In your d
   await reveal.click();
   await page.getByTestId('study-action-row').waitFor({ timeout: 15000 });
 
-  // Tap 行 on the back: it opens the card's word 银行 (the word it belongs to); its 行 chip → the character.
+  // Tap 行 on the back of the one-word card 银行: it opens the character itself (Jerome, Dec 2026).
   await page.locator('.diff-char-clickable, .hanzi-char-clickable').filter({ hasText: '行' }).first().click();
-  await page.getByRole('dialog', { name: 'The word 银行' }).getByRole('button', { name: /^The character 行/ }).click();
   const sheet = page.getByRole('dialog', { name: 'The character 行' });
   await expect(sheet).toContainText('xíng');
   await expect(sheet).toContainText('Words with 行');

@@ -26,9 +26,10 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 /**
  * `<ExplorableText>` (docs/LANGUAGE_EXPLORER.md "Explorable text"): Chinese where a tap opens the
  * WORD the tapped character belongs to (core ExplorableSegments.tapSegments, parity-tested): the
- * place's [segments] when they line up with the text, the card's own word ([cardHanzi], when the
- * text is it and it is one word), else the device segmenter ([DeviceWords]) over the whole text —
- * by character only while its lists load. A coloured span of a longer sentence passes [fullText] +
+ * place's [segments] when they line up with the text, else the device segmenter ([DeviceWords]) over
+ * the whole text — by character only while its lists load. The card's own hanzi ([cardHanzi], when
+ * the text is it) goes by CHARACTER when the card is one word (极端: 极 opens 极 — `cardIsOneWord`), by
+ * word when it is a sentence or a phrase. A coloured span of a longer sentence passes [fullText] +
  * [fullStart]: the words are cut over the whole sentence, so a word across two spans opens whole.
  * Inside the explorer a tap pushes another view; elsewhere it opens a fresh stack from [source]
  * (with [context], e.g. the card's hanzi). With no explorer in reach (previews) it is plain text.
@@ -66,9 +67,8 @@ fun ExplorableText(
     /** The whole sentence [text] is one span of (`text == fullText.substring(fullStart, fullStart + text.length)`). */
     fullText: String? = null,
     fullStart: Int = 0,
-    /** The card's own hanzi / pinyin: when the text IS a one-word card hanzi, a tap opens that word. */
+    /** The card's own hanzi: when the text IS it, a one-word card goes by character, a sentence card by word. */
     cardHanzi: String? = null,
-    cardPinyin: String? = null,
 ) {
     val explorerTap = rememberExplorerTap(source, context)
     val tap: ((ExplorerItem) -> Unit)? = remember(explorerTap, onTap) {
@@ -78,14 +78,14 @@ fun ExplorableText(
         fullText.regionMatches(fullStart, text, 0, text.length)
     val whole = if (inFull) fullText!! else text
     val start = if (inFull) fullStart else 0
-    val own = remember(whole, segments, cardHanzi, cardPinyin) {
-        ExplorableSegments.tapSegments(whole, words = segments, cardHanzi = cardHanzi, cardPinyin = cardPinyin)
+    val own = remember(whole, segments, cardHanzi) {
+        ExplorableSegments.tapSegments(whole, words = segments, cardHanzi = cardHanzi)
     }
     // The device's words only when the place has none that line up (read in composition: Compose state, so
     // the text turns into words as soon as the lists have loaded).
     val device = if (own == null && hanCount(whole) > 1) DeviceWords.of(whole) else null
-    val pieces = remember(whole, start, text, own, device) {
-        val words = own ?: ExplorableSegments.tapSegments(whole, device = device?.map { WordSegmentInput(it.text, it.pinyin, it.gloss) })
+    val pieces = remember(whole, start, text, own, device, cardHanzi) {
+        val words = own ?: ExplorableSegments.tapSegments(whole, cardHanzi = cardHanzi, device = device?.map { WordSegmentInput(it.text, it.pinyin, it.gloss) })
         // By default a word's sentence is the whole text — none when the word is all there is (the card's own word).
         val sentence: ((Int, Int) -> String)? =
             if (sentenceOf === WholeTextSentence) { s, e -> if (whole.trim() == whole.substring(s, e)) "" else whole } else sentenceOf

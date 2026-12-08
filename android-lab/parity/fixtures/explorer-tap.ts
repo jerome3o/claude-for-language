@@ -4,7 +4,8 @@
  * card's own word → the device segmenter's words over the WHOLE text), `itemAt` at every offset,
  * `codePointOffset`, and `explorableSlice` over coloured spans of a sentence — incl. Jerome's
  * 签证 (Dec 2026: tapping 签 in a grammar note's 再过半年，我的签证就到期了。 opened 签) and words
- * that run across two spans. The device words come from the SHIPPED lists + the app's auto-pinyin,
+ * that run across two spans — and the card's own hanzi (`cardIsOneWord`, `cardHanziItemAt`,
+ * `cardWordBack`): a ONE-word card opens the tapped character (极端 → 极), a sentence card the word. The device words come from the SHIPPED lists + the app's auto-pinyin,
  * like segment.ts. Writes explorer-tap.json; core ExplorerTapParityTest asserts the Kotlin port
  * (core/…/explorer/ExplorableSegments.kt) matches exactly.
  */
@@ -14,7 +15,7 @@ import { pinyin } from 'pinyin-pro';
 import { applyYiBuToneChanges } from '../../../shared/pinyin/toneChange';
 import { parseFrequencyList } from '../../../shared/decks/frequency';
 import { buildSegmentDictionary, parseSegmentWords, segmentChinese } from '../../../shared/chinese/segment';
-import { codePointOffset, explorableSlice, itemAt, tapSegments, type WordSegmentInput } from '../../../shared/explorer';
+import { cardHanziItemAt, cardIsOneWord, cardWordBack, cardWordLink, codePointOffset, explorableSlice, itemAt, tapSegments, type WordSegmentInput } from '../../../shared/explorer';
 
 const OUT = process.argv[2];
 if (!OUT) throw new Error('usage: explorer-tap <out-dir>');
@@ -36,7 +37,6 @@ interface Case {
   parts?: string[];
   words?: WordSegmentInput[] | null;
   cardHanzi?: string;
-  cardPinyin?: string;
   /** false: the device lists "not loaded" (by character). */
   useDevice?: boolean;
 }
@@ -51,14 +51,23 @@ const CASES: Case[] = [
   { text: '再三天就到了。', parts: ['再', '三天', '就到了。'] },
   { text: '再过三天就到了。', parts: ['再过', '三天', '就到了。'] },
   { text: '我明天去银行办签证。', parts: ['我明天去银', '行办签证。'] },
-  // The card's own hanzi: one word opens whole; a sentence card is segmented.
-  { text: '签证', cardHanzi: '签证', cardPinyin: 'qiānzhèng' },
+  // The card's own hanzi (Jerome, Dec 2026): a ONE-word card goes by character (极端 → 极); a sentence /
+  // multi-word phrase card by the device's words; by character while the lists load.
   { text: '签证', cardHanzi: '签证' },
-  { text: '一会儿', cardHanzi: '一会儿', cardPinyin: 'yíhuìr' },
-  { text: '中华人民共和国', cardHanzi: '中华人民共和国', cardPinyin: 'Zhōnghuá Rénmín Gònghéguó' },
-  { text: '他的签证快到期了。', cardHanzi: '他的签证快到期了。', cardPinyin: 'Tā de qiānzhèng kuài dàoqī le.' },
-  { text: '好', cardHanzi: '好', cardPinyin: 'hǎo' },
-  { text: '签证', cardHanzi: '护照', cardPinyin: 'hùzhào' },
+  { text: '极端', cardHanzi: '极端' },
+  { text: '洗手间', cardHanzi: '洗手间' },
+  { text: '画蛇添足', cardHanzi: '画蛇添足' },
+  { text: '你好！', cardHanzi: '你好！' },
+  { text: '我去洗手间。', cardHanzi: '我去洗手间。' },
+  { text: '打电话给', cardHanzi: '打电话给' },
+  { text: '三本书', cardHanzi: '三本书' },
+  { text: '极端', cardHanzi: '极端', useDevice: false },
+  { text: 'OK!', cardHanzi: 'OK!' },
+  { text: '一会儿', cardHanzi: '一会儿' },
+  { text: '中华人民共和国', cardHanzi: '中华人民共和国' },
+  { text: '他的签证快到期了。', cardHanzi: '他的签证快到期了。' },
+  { text: '好', cardHanzi: '好' },
+  { text: '签证', cardHanzi: '护照' },
   // The place's own words win when they line up; else the device's.
   { text: '我去银行。', words: [{ text: '我', pinyin: 'wǒ', gloss: 'I' }, { text: '去银行', pinyin: 'qù yínháng', gloss: 'go to the bank' }, { text: '。' }] },
   { text: '我去银行。', words: [{ text: '我' }, { text: '去' }], cardHanzi: '我去银行。' },
@@ -71,7 +80,7 @@ const sentenceOf = (s: number, e: number) => `${s}:${e}`;
 
 const out = CASES.map((c) => {
   const dev = c.useDevice === false ? null : device(c.text);
-  const segs = tapSegments(c.text, { words: c.words, cardHanzi: c.cardHanzi, cardPinyin: c.cardPinyin, device: dev });
+  const segs = tapSegments(c.text, { words: c.words, cardHanzi: c.cardHanzi, device: dev });
   const at: unknown[] = [];
   for (let o = -1; o <= c.text.length; o++) at.push(itemAt(c.text, o, segs, sentenceOf));
   const cps = [...c.text].length;
@@ -86,8 +95,16 @@ const out = CASES.map((c) => {
   }
   // An out-of-range slice is clamped.
   slices.push({ start: -3, end: c.text.length + 5, pieces: explorableSlice(c.text, segs, -3, c.text.length + 5) });
-  return { ...c, device: dev, segments: segs, at, offsets, slices };
+  // The card's own hanzi: is it one word, what each character opens, the Character view's way back.
+  const card = c.cardHanzi && c.cardHanzi === c.text
+    ? {
+        oneWord: cardIsOneWord(c.text, dev),
+        taps: [...Array(cps + 1).keys()].map((i) => cardHanziItemAt(c.text, i, dev, sentenceOf)),
+        back: [...c.text, '木'].map((ch) => cardWordBack(c.cardHanzi, ch, dev)),
+      }
+    : null;
+  return { ...c, device: dev, segments: segs, at, offsets, slices, card };
 });
 
-writeFileSync(join(OUT, 'explorer-tap.json'), JSON.stringify({ cases: out }));
+writeFileSync(join(OUT, 'explorer-tap.json'), JSON.stringify({ cases: out, cardWordLink: cardWordLink('极端') }));
 console.log(`explorer-tap: ${out.length} cases`);

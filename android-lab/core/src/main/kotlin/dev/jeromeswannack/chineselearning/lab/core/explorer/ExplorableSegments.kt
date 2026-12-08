@@ -1,7 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.core.explorer
 
 import dev.jeromeswannack.chineselearning.lab.core.Known
-import dev.jeromeswannack.chineselearning.lab.core.NoteKind
 
 /*
  * Port of shared/explorer/segments.ts — which parts of a text are tappable and what each opens:
@@ -140,22 +139,71 @@ object ExplorableSegments {
     }
 
     /**
+     * Port of `cardIsOneWord`: is the card's hanzi ONE word? (Jerome, Dec 2026: a one-word card's
+     * character opens that character; a sentence's opens its word.) One Han character, or the [device]
+     * segmenter keeps all its Han characters in one word (极端, 洗手间, 画蛇添足); false for a sentence, a
+     * multi-word phrase (很好) or text without Han; null = can't tell yet (the lists aren't loaded).
+     */
+    fun cardIsOneWord(hanzi: String, device: List<WordSegmentInput>?): Boolean? {
+        val n = ExplorerStack.hanOnly(hanzi).let { it.codePointCount(0, it.length) }
+        if (n == 0) return false
+        if (n == 1) return true
+        if (!segmentsMatch(hanzi, device)) return null
+        return device!!.count { hasHan(it.text) } == 1
+    }
+
+    /** One segment per Han character, the other runs kept whole: a one-word card's hanzi, tapped by character. */
+    private fun charWords(text: String): List<WordSegmentInput> = charSegments(text).map { WordSegmentInput(it.text) }
+
+    /**
      * Port of `tapSegments` — which word segments a tap in [text] goes by: the place's own [words]
-     * when they line up; the card's own hanzi when [text] IS it and it is one word (`noteKind` Word),
-     * with the card's pinyin; the [device] segmenter's words over the whole text; else null (by character).
+     * when they line up; the card's own hanzi ([text] IS [cardHanzi]) by CHARACTER when the card is
+     * one word ([cardIsOneWord]: 极端 → 极), by the device's words when it is a sentence / phrase, by
+     * character while the lists load; the [device] segmenter's words over the whole text; else null
+     * (by character).
      */
     fun tapSegments(
         text: String,
         words: List<WordSegmentInput>? = null,
         cardHanzi: String? = null,
-        cardPinyin: String? = null,
         device: List<WordSegmentInput>? = null,
     ): List<WordSegmentInput>? {
         if (segmentsMatch(text, words)) return words
-        if (!cardHanzi.isNullOrEmpty() && text == cardHanzi && Known.noteKind(text) == NoteKind.Word) {
-            return listOf(WordSegmentInput(text, cardPinyin?.ifEmpty { null }))
+        if (!cardHanzi.isNullOrEmpty() && text == cardHanzi) {
+            when (cardIsOneWord(text, device)) {
+                true -> return charWords(text)
+                null -> return null
+                false -> Unit
+            }
         }
         if (segmentsMatch(text, device)) return device
         return null
     }
+
+    /**
+     * Port of `cardHanziItemAt`: what a tap on the [index]-th character (code points) of the card's OWN
+     * hanzi opens — on a one-word card that character (极端: 极), on a sentence / phrase card the word it
+     * sits in (签 → 签证; a one-character word → that character), punctuation nothing; by character while
+     * the lists load ([device] null).
+     */
+    fun cardHanziItemAt(
+        hanzi: String,
+        index: Int,
+        device: List<WordSegmentInput>?,
+        sentenceOf: ((start: Int, end: Int) -> String)? = null,
+    ): ExplorerItem? = itemAt(hanzi, codePointOffset(hanzi, index), tapSegments(hanzi, cardHanzi = hanzi, device = device), sentenceOf)
+
+    /**
+     * Port of `cardWordBack`: the word a Character view opened from a one-word card offers to go back to
+     * ("Open 极端"): the card's word when [cardHanzi] is ONE word of two or more characters holding [char].
+     */
+    fun cardWordBack(cardHanzi: String?, char: String, device: List<WordSegmentInput>?): String? {
+        if (cardHanzi.isNullOrEmpty() || cardIsOneWord(cardHanzi, device) != true) return null
+        val word = ExplorerStack.hanOnly(cardHanzi)
+        val chars = word.codePoints().toArray().map { String(Character.toChars(it)) }
+        return if (chars.size > 1 && char in chars) word else null
+    }
+
+    /** Port of `cardWordLink`: the Character view's link back to the card's word. */
+    fun cardWordLink(word: String): String = "Open $word — the card's word"
 }
