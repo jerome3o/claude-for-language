@@ -115,6 +115,7 @@ import dev.jeromeswannack.chineselearning.lab.core.ReadTakeCheck
 import dev.jeromeswannack.chineselearning.lab.core.AnswerDifference
 import dev.jeromeswannack.chineselearning.lab.core.SentenceHistory
 import dev.jeromeswannack.chineselearning.lab.core.ProductionSentence
+import dev.jeromeswannack.chineselearning.lab.core.SaySentence
 import androidx.compose.runtime.SideEffect
 import dev.jeromeswannack.chineselearning.lab.core.ListenContext
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
@@ -1013,7 +1014,7 @@ fun CardStage(
                             onPlayExample = { ex -> actions.onPlay(productionRows.firstOrNull { it.key == ex.key }?.audioUrl, ex.hanzi) },
                             sentenceCheck = sentenceCheck, localVerdict = localVerdict, readChecking = readChecking, readClaude = readClaude,
                             celebrated = questionResult == "right",
-                            canSayPractice = typing && mcSlots == null && answer.isBlank(), practiceSaid = practiceSaid, pass = pass, practise = practise, listHistory = listHistory, roundMarks = roundMarks,
+                            canSayPractice = typing && mcSlots == null && answer.isBlank() && !SaySentence.applies(view.card.cardType, view.note.hanzi), practiceSaid = practiceSaid, pass = pass, practise = practise, listHistory = listHistory, roundMarks = roundMarks,
                             questionOrder = listenOrder,
                             realFirstIds = if (view.card.cardType == CardTypes.AUDIO_TO_HANZI) listen.realRows.orEmpty().map { it.id } else emptyList(),
                             onLeech = {
@@ -1776,6 +1777,15 @@ private fun CardBack(
             if (pass != null) {
                 Spacer(Modifier.height(10.dp))
                 KeepTaps { PassChoices(pass, actions) }
+            }
+            // 🎤 Say it in a sentence (the listening card of a word; core SaySentence): practice only — the card is never
+            // rated, finished or changed by it (docs/STUDY_SESSION.md "Say it in a sentence (the listening card)").
+            if (SaySentence.applies(view.card.cardType, note.hanzi)) {
+                val where = if (pass != null) "homework" else "session"
+                val info = remember(view.card.id, note.hanzi, note.pinyin, note.english, view.alternatives, exampleSentences, where) {
+                    SaySentenceInfo(view.card.id, view.card.cardType, note.hanzi, note.pinyin, note.english, view.alternatives, exampleSentences, where)
+                }
+                KeepTaps { androidx.compose.runtime.key(view.card.id) { SaySentenceBlock(info, onCoach = { text -> actions.onYouSaidCoach(text, "practice") }) } }
             }
             if (voices.isEmpty() && ui.cardAudio.word != ClipState.READY && ui.cardAudio.word != ClipState.COMING && !making) {
                 Spacer(Modifier.height(6.dp))
