@@ -46,15 +46,26 @@ suspend fun Api.esMeWith(token: String): EsMeDto? = withContext(Dispatchers.IO) 
 
 /**
  * POST /api/es/notes — a Spanish note through the server's content service (the Spanish card standard;
- * missing fields may be filled by the server). [es] = the Spanish text, [zh] = the meaning in Chinese.
+ * empty fields are written by Claude). [spanish] = the Spanish text, [meaning] = its meaning in Chinese,
+ * [explanation] in Chinese, [sentence] a short Spanish sentence + [sentence_translation] in Chinese.
+ * No [deck_id] = the account's first deck. Not used by a screen yet (wave 2: 「我没说出口的话」).
  */
 @Serializable
 data class NewEsNote(
-    val deck_id: String? = null,
-    val es: String,
-    val zh: String? = null,
+    val spanish: String,
+    val meaning: String? = null,
     val explanation: String? = null,
     val sentence: String? = null,
+    val sentence_translation: String? = null,
+    val deck_id: String? = null,
 )
 
-suspend fun Api.createEsNote(note: NewEsNote): JsonObject = post("/api/es/notes", note)
+/** 201 `{ note, deck: { id, name }, filled }` — the note in the sync's shape, with its 3 cards. */
+@Serializable
+data class EsNoteCreatedDto(
+    val note: dev.jeromeswannack.chineselearning.lab.data.NoteDto,
+    val deck: JsonObject? = null,
+    val filled: Boolean = false,
+)
+
+suspend fun Api.createEsNote(note: NewEsNote): EsNoteCreatedDto = post("/api/es/notes", note)

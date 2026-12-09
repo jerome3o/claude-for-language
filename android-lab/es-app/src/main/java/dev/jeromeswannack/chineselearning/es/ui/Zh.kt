@@ -26,6 +26,7 @@ object Zh {
         "invalid_code" -> "这个登录链接已经用过了，请重新登录。"
         "network" -> SIGN_IN_CONNECTION
         "invite_only" -> "需要邀请才能使用。请用收到邀请的邮箱登录。"
+        "wrong_app" -> SIGN_IN_NOT_ES
         else -> "登录失败，请重试。"
     }
 

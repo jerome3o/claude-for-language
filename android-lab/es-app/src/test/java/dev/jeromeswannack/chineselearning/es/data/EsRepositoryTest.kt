@@ -182,6 +182,26 @@ class EsRepositoryTest {
         assertFalse(report.toString().contains("cita previa"))
     }
 
+    @Test fun aSpanishNoteIsPostedInTheServersShape() = runBlocking {
+        val notesServer = MockWebServer().apply { start() }
+        try {
+            notesServer.enqueue(
+                MockResponse().setResponseCode(201).setBody(
+                    """{"note":{"id":"n9","deck_id":"d1","hanzi":"el ordenador","pinyin":"","english":"电脑","cards":[{"id":"c9","note_id":"n9","card_type":"hanzi_to_meaning"}]},"deck":{"id":"d1","name":"我的西语卡片"},"filled":true}""",
+                ),
+            )
+            val api = Api(notesServer.url("").toString().trimEnd('/')) { "tok-es" }
+            val created = api.createEsNote(NewEsNote(spanish = "el ordenador"))
+            assertEquals("el ordenador", created.note.hanzi)
+            assertTrue(created.filled)
+            val req = notesServer.takeRequest()
+            assertEquals("/api/es/notes", req.path)
+            assertEquals("""{"spanish":"el ordenador"}""", req.body.readUtf8())
+        } finally {
+            notesServer.shutdown()
+        }
+    }
+
     @Test fun errorsReadAsChineseSentences() {
         assertEquals("没有网络连接，联网后再试。", EsRepository.userMessage(java.net.UnknownHostException("x")))
         assertEquals("登录已过期，请重新登录。", EsRepository.userMessage(dev.jeromeswannack.chineselearning.lab.data.UnauthorizedException()))
