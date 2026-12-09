@@ -26,11 +26,11 @@ export interface Invite {
   welcome_message: string | null;
   /** When the /join link was first opened (before any sign-in). */
   opened_at: string | null;
-  /** Which app's account it admits (migration 0171; docs/SPANISH_APP.md). Old rows / no column = 'zh'. */
+  /** Which app's account it admits (migration 0172; docs/SPANISH_APP.md). Old rows / no column = 'zh'. */
   app?: AppId;
 }
 
-/** The app an invite admits (a row from before migration 0171 is the Chinese app's). */
+/** The app an invite admits (a row from before migration 0172 is the Chinese app's). */
 export function inviteApp(invite: Pick<Invite, 'app'>): AppId {
   return invite.app === 'es' ? 'es' : 'zh';
 }
@@ -57,7 +57,7 @@ export type AccessRequestStatus = 'pending' | 'approved' | 'dismissed';
 export interface AccessRequest {
   id: string;
   email: string;
-  /** Which app the person tried to sign in to (migration 0171). */
+  /** Which app the person tried to sign in to (migration 0172). */
   app?: AppId;
   name: string | null;
   picture_url: string | null;
@@ -303,7 +303,7 @@ async function attachMeta(db: D1Database, rows: InviteRow[]): Promise<InviteWith
   const placeholders = rows.map(() => '?').join(',');
   const redemptions = await db
     .prepare(`
-      SELECT r.invite_id, r.user_id, r.redeemed_at, u.name AS user_name, u.email AS user_email
+      SELECT r.invite_id, r.user_id, r.redeemed_at, u.name AS user_name, COALESCE(u.email, u.app_email) AS user_email
       FROM invite_redemptions r
       LEFT JOIN users u ON u.id = r.user_id
       WHERE r.invite_id IN (${placeholders})

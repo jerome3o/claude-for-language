@@ -450,7 +450,7 @@ app.get('/api/auth/callback', async (c) => {
     });
     if (outcome.kind === 'refused') {
       if (outcome.firstAccessRequest && c.env.NTFY_TOPIC) {
-        c.executionCtx.waitUntil(notifyAccessRequest(c.env.NTFY_TOPIC, { email: googleUser.email, name: googleUser.name }));
+        c.executionCtx.waitUntil(notifyAccessRequest(c.env.NTFY_TOPIC, { email: googleUser.email, name: googleUser.name }, signInApp));
       }
       const headers = new Headers();
       headers.set('Location', redirectTo(outcome.params));

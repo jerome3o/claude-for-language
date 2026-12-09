@@ -110,7 +110,7 @@ export async function getGoogleUserInfo(accessToken: string): Promise<GoogleUser
  * can carry an unverified address it doesn't own, and must never take over the
  * row of the person who does. The google_id match is unchanged.
  * A zh row keeps its address in `users.email`; an es row in `users.app_email` (its `email` is
- * NULL — migration 0171 says why).
+ * NULL — migration 0172 says why).
  */
 export async function findExistingUser(
   db: D1Database,

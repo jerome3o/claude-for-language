@@ -165,5 +165,7 @@ describe('the route allowlist and the cost guard', () => {
   it('a new Spanish note is a costly AI call', () => {
     expect(costGroupFor('POST', '/api/es/notes')).toBe('ai');
     expect(costGroupFor('GET', '/api/es/me')).toBeNull();
+    // The voice samples make TTS the first time: rate-limited like the other TTS route.
+    expect(costGroupFor('GET', '/api/es/voices/samples')).toBe('tts');
   });
 });

@@ -475,3 +475,16 @@
     flex-direction: row;
   }
 }
+
+/* An invite / access request for the separate Spanish app (docs/SPANISH_APP.md). */
+.invite-app-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  vertical-align: middle;
+  background: #fde68a;
+  color: #7c2d12;
+}

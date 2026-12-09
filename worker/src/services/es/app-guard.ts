@@ -11,7 +11,8 @@
  * The other direction: `/api/es/*` refuses a zh session (routes/es/index.ts), except the admin's
  * voice samples (an admin of either app).
  *
- * Pure: tested in services/__tests__/es-app-guard.test.ts.
+ * Pure. Tested in services/__tests__/es-jobs-sqlite.test.ts (the list) and, through the real worker
+ * (worker/src/index.ts, its registration order), in services/__tests__/es-real-router.test.ts.
  */
 import type { AppId } from '@shared/es/app';
 

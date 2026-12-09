@@ -25,6 +25,8 @@ import invitesRoutes from '../../routes/invites';
 import esSamplesRoutes from '../../routes/es/samples';
 import { createInvite } from '../../db/invite-queries';
 import { resolveUserRef } from '../admin/inspect';
+import { deletionBlockers, getAccountSummary } from '../admin/delete-user';
+import { ensureEsDeck } from '../content/es-notes';
 import type { Env } from '../../types';
 
 let db: SqliteD1;
@@ -51,16 +53,16 @@ beforeEach(async () => {
   exec("INSERT INTO users (id, email, google_id, name, role, is_admin) VALUES ('admin', 'admin@example.com', 'g-admin', 'Admin', 'tutor', 1)");
 });
 
-describe('migration 0171', () => {
+describe('migration 0172', () => {
   it('existing rows are the Chinese app\'s; nothing they own is touched', async () => {
-    const fresh = await createSqliteD1({ stopBefore: '0171' });
+    const fresh = await createSqliteD1({ stopBefore: '0172' });
     fresh.raw.run("INSERT INTO users (id, email, google_id, name, role) VALUES ('u1', 'a@example.com', 'g-a', 'A', 'student')");
     fresh.raw.run("INSERT INTO decks (id, user_id, name) VALUES ('d1', 'u1', 'Deck')");
     fresh.raw.run("INSERT INTO notes (id, deck_id, hanzi, pinyin, english) VALUES ('n1', 'd1', '你好', 'nǐ hǎo', 'hello')");
     fresh.raw.run("INSERT INTO access_requests (id, email, name, attempts, status) VALUES ('r1', 'b@example.com', 'B', 3, 'dismissed')");
     fresh.raw.run("INSERT INTO invites (id, created_by, email) VALUES ('inv-1', 'u1', 'c@example.com')");
     fresh.raw.exec('PRAGMA foreign_keys = ON');
-    applyMigrationsFrom(fresh, '0171');
+    applyMigrationsFrom(fresh, '0172');
     expect(fresh.rows("SELECT id, app, app_email FROM users WHERE id = 'u1'")).toEqual([{ id: 'u1', app: 'zh', app_email: null }]);
     expect(fresh.rows("SELECT COUNT(*) AS n FROM users WHERE app != 'zh'")).toEqual([{ n: 0 }]);
     expect(fresh.rows('SELECT COUNT(*) AS n FROM notes')).toEqual([{ n: 1 }]);
@@ -345,7 +347,26 @@ describe('invites for the Spanish app', () => {
   });
 });
 
+describe('the default Spanish deck', () => {
+  it('two first notes at once make ONE deck', async () => {
+    await esAccount();
+    const [a, b, c] = await Promise.all([ensureEsDeck(db, 'es-1'), ensureEsDeck(db, 'es-1'), ensureEsDeck(db, 'es-1')]);
+    expect(new Set([a.id, b.id, c.id]).size).toBe(1);
+    expect(db.rows("SELECT name, source_key FROM decks WHERE user_id = 'es-1'")).toEqual([{ name: '我的西语卡片', source_key: 'es-default' }]);
+  });
+});
+
 describe('admin lookups', () => {
+  it('ADMIN_EMAIL protects the admin\'s zh account only; the same person\'s es account may be deleted', async () => {
+    exec("INSERT INTO users (id, email, app, app_email, google_id, name, role) VALUES ('es-admin', NULL, 'es', 'admin@example.com', 'g-admin', 'Admin', 'student')");
+    const guard = { actorId: 'someone-else', adminEmail: 'admin@example.com' };
+    const zhAdmin = (await getAccountSummary(db, 'admin'))!;
+    expect(deletionBlockers({ ...zhAdmin, is_admin: 0 }, guard).join(' ')).toContain('ADMIN_EMAIL');
+    const esAdmin = (await getAccountSummary(db, 'es-admin'))!;
+    expect(esAdmin.email).toBe('admin@example.com');
+    expect(deletionBlockers(esAdmin, guard)).toEqual([]);
+  });
+
   it('an e-mail is the zh account; es:<email> the Spanish one', async () => {
     await esAccount();
     expect((await resolveUserRef(db, 'Learner@example.com'))?.id).toBe('zh-1');

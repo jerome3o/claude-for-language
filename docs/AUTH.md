@@ -69,7 +69,7 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   exchange plus `client=es&app=es` (state segment `.a.es`, redirect `chineselearning-es://auth`); every lookup
   (`findExistingUser` by google id / e-mail, `resolveSignup`, access requests, the MCP's own sign-in) is scoped
   to the sign-in's app, so a zh sign-in always finds the same zh account and never the es one. An es row keeps
-  `users.email` NULL and its address in `users.app_email` (migration 0171 explains why). An es session may use
+  `users.email` NULL and its address in `users.app_email` (migration 0172 explains why). An es session may use
   only the Spanish app's route allowlist (`services/es/app-guard.ts`, 403 `wrong_app` elsewhere); `/api/es/*`
   refuses a zh session.
 - **Content-Security-Policy** (`frontend/public/_headers`, Pages): ENFORCED (Nov 2026) — the full policy (every

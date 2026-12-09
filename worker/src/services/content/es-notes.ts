@@ -13,7 +13,8 @@
 import type { Env, Deck, NoteWithCards, User } from '../../types';
 import * as db from '../../db/queries';
 import { trackServer } from '../analytics/server-events';
-import { ContentError, createDeck } from './decks';
+import { ContentError } from './decks';
+import { newDeckSettings } from '@shared/decks';
 import { appOf } from '@shared/es/app';
 import { esCardTextProblems } from '@shared/es/standard';
 import { enqueueEsNoteAudio } from '../es/jobs';
@@ -47,14 +48,36 @@ function clean(v: string | null | undefined): string | null {
   return t || null;
 }
 
-/** The account's deck for new Spanish notes: the one it made first, else a new one. */
+/**
+ * The default deck's stable key (decks.source_key, migration 0150): UNIQUE (user_id, source_key)
+ * makes "create it on first use" race-safe — two first notes at once can't make two decks.
+ */
+export const ES_DEFAULT_DECK_KEY = 'es-default';
+
+/** The account's deck for new Spanish notes (made on first use, found by its key — never by name). */
 export async function ensureEsDeck(d1: D1Database, userId: string): Promise<Deck> {
-  const first = await d1
-    .prepare('SELECT * FROM decks WHERE user_id = ? ORDER BY created_at ASC, id ASC LIMIT 1')
-    .bind(userId)
+  const find = () => d1
+    .prepare('SELECT * FROM decks WHERE user_id = ? AND source_key = ?')
+    .bind(userId, ES_DEFAULT_DECK_KEY)
     .first<Deck>();
-  if (first) return first;
-  return createDeck(d1, userId, { name: ES_DEFAULT_DECK_NAME });
+  const found = await find();
+  if (found) return found;
+  try {
+    const range = await db.getDeckPriorityRange(d1, userId);
+    const deck = await db.createDeck(d1, userId, {
+      name: ES_DEFAULT_DECK_NAME,
+      settings: newDeckSettings(),
+      study_priority: range.max + 1,
+      source_key: ES_DEFAULT_DECK_KEY,
+    });
+    void trackServer('server.content_created', { kind: 'deck', count: 1, via: 'es' }, { userId });
+    return deck;
+  } catch (err) {
+    // A racing first note made it a moment ago: use that one.
+    const winner = await find();
+    if (winner) return winner;
+    throw err;
+  }
 }
 
 /** Create one Spanish note (and its three cards) for an es account. */

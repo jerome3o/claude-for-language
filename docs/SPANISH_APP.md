@@ -16,7 +16,7 @@ Dec 2026) or `'es'` (the Spanish app). The same Google account signing in to the
 **separate** `es` row: its own decks, notes, cards, reviews and sessions. Signing in to one app never
 yields the other app's account or session.
 
-### How it is stored (migration 0171) — and why not `UNIQUE (email, app)`
+### How it is stored (migration 0172) — and why not `UNIQUE (email, app)`
 
 `users.email` has a UNIQUE **column constraint** from migration 0001: an automatic index SQLite cannot
 drop without rebuilding the `users` table. Rebuilding `users` on D1 means `DROP TABLE users`, which
@@ -51,7 +51,7 @@ Every lookup by e-mail / Google id was given its app:
 | Tutor connecting by e-mail (`POST /api/relationships`, `getUserByEmail`) | zh only |
 | MCP sign-in (`mcp-server/src/oauth/users.ts`: by google id, by e-mail, its access request) | zh only |
 | Admin user refs (`resolveUserRef`, every `/api/admin/users/:ref/*` + MCP admin tools): a plain e-mail = the zh account; **`es:<email>`** = the es account; an id = either | as named |
-| Account deletion (`delete-user.ts`: confirm e-mail, access requests) | the account's |
+| Account deletion (`delete-user.ts`: confirm e-mail, access requests; the ADMIN_EMAIL guard compares the zh `email` only, so the admin's es account can be deleted) | the account's |
 | E-mails (chat / homework notifications read `users.email` by id) | es rows have none → no e-mail |
 | `/api/test/auth` + `/api/test/auth-code` (E2E) take `app: 'es'` | as given |
 
@@ -115,7 +115,8 @@ Its own `onError`: a failure answers only that request (`500 { error, code: 'es_
   → **201 `{ note, deck: { id, name }, filled }`**. `note` is the stored row with its 3 `cards` (the same
   shape `/api/sync/changes` sends). What she typed is checked first (400 `{ error, problems }`); empty
   fields are written by Claude (`filled: true`; 503 retryable / 502 when Claude fails and no meaning was
-  given). No `deck_id` = her first deck, made on first use ("我的西语卡片"). Then the content service
+  given). No `deck_id` = her default deck, made on first use ("我的西语卡片", found by `decks.source_key = 'es-default'`,
+so two first notes at once still make one deck). Then the content service
   stores it and es-jobs makes its clips (`audio_url` / `sentence_clue_audio_url` arrive on a later sync).
 - **`GET /api/es/voices/samples`** (admin, either app) → `{ text, samples: [{ voice, label, gender, url, error? }] }`
   — the sample line in each voice, public MP3 links (`/api/es-voice-samples/<voice>.mp3`), made
@@ -182,8 +183,8 @@ Spanish; the Mandarin-prompted Gemini fallback is not used for Spanish.
 
 ## Cost guard and analytics
 
-`POST /api/es/notes` is in the **`ai`** cost group (`costGroupFor`). The voice samples are an admin GET
-(admins are exempt from the cap; made once).
+`POST /api/es/notes` is in the **`ai`** cost group and `GET /api/es/voices/samples` (TTS the first time) in
+the **`tts`** group (`costGroupFor`, tested).
 
 Analytics: wave 1 records the existing server event **`server.content_created { kind: 'note', count: 1,
 via: 'es' }`** for every Spanish note. The `es.*` catalogue events (and an `es-android` platform) are
@@ -192,10 +193,16 @@ together with the Android app (add both lines in one PR). Suggested:
 `'es.account_created': ['invited']` (server), `'es.note_created': ['filled']` (server), and the app's
 own client events; area `'es'`; platform `'es-android'`.
 
+## Admin page (web)
+
+The web Admin page lists es invites and es access requests with a **"Spanish app"** badge; an es invite has no
+link (`url: null`), so its row shows no link / QR / Copy — only "signs in from the Spanish app with that Google
+account". The ntfy access-request alert names the app.
+
 ## Code map
 
 - `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints)
-- `worker/src/db/migrations/0171_es_accounts.sql`
+- `worker/src/db/migrations/0172_es_accounts.sql`
 - `worker/src/services/google-sign-in.ts` — the callback's account decision, per app
 - `worker/src/services/es/` — `app-guard.ts` (allowlist), `scope.ts` (zh-only SQL), `tts.ts`, `jobs.ts`, `fill.ts`
 - `worker/src/services/content/es-notes.ts` — `createEsNote`

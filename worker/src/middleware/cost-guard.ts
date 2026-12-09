@@ -116,6 +116,8 @@ const JOB_PATHS: RegExp[] = [
 /** Which costly group a request belongs to (null = not limited). Reads never count. Pure. */
 export function costGroupFor(method: string, path: string): CostGroup | null {
   const m = method.toUpperCase();
+  // The one costly read: the Spanish app's voice samples (admin; TTS the first time; docs/SPANISH_APP.md).
+  if (m === 'GET' && path === '/api/es/voices/samples') return 'tts';
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
   if (path === '/api/practice/tts') return 'tts';
   if (JOB_PATHS.some((re) => re.test(path))) return 'jobs';

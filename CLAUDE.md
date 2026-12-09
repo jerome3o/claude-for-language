@@ -141,7 +141,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Usage analytics, cost guard, AI cost | [docs/ANALYTICS.md](./docs/ANALYTICS.md) | `shared/analytics/`, `worker/src/middleware/cost-guard.ts` |
 | Import / export formats (JSON, Anki .apkg) | [docs/IMPORT_EXPORT_FORMAT.md](./docs/IMPORT_EXPORT_FORMAT.md) | `frontend/src/services/anki/` |
 | Product spec, end-user guide for tutors | [docs/SPEC.md](./docs/SPEC.md), [docs/TUTOR_GUIDE.md](./docs/TUTOR_GUIDE.md) | |
-| 🇪🇸 The Spanish app (separate Android app for Chinese speakers learning Spanish): accounts per (e-mail, app) (`users.app`, migration 0171), the `/api/es/*` API + route allowlist for es sessions, the Spanish card standard, es-ES Azure voices, the `es-jobs` queue, which zh jobs skip it | [docs/SPANISH_APP.md](./docs/SPANISH_APP.md) | `shared/es/`, `worker/src/routes/es/`, `worker/src/services/es/`, `worker/src/services/google-sign-in.ts` |
+| 🇪🇸 The Spanish app (separate Android app for Chinese speakers learning Spanish): accounts per (e-mail, app) (`users.app`, migration 0172), the `/api/es/*` API + route allowlist for es sessions, the Spanish card standard, es-ES Azure voices, the `es-jobs` queue, which zh jobs skip it | [docs/SPANISH_APP.md](./docs/SPANISH_APP.md) | `shared/es/`, `worker/src/routes/es/`, `worker/src/services/es/`, `worker/src/services/google-sign-in.ts` |
 | Lab app: parity checklist, UI kit, Play | [android-lab/PARITY.md](./android-lab/PARITY.md), [android-lab/README.md](./android-lab/README.md), [android-lab/PLAY.md](./android-lab/PLAY.md) | `android-lab/core/` |
 
 ## Native Lab app (android-lab/) — keep it at parity

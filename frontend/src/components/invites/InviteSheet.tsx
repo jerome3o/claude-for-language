@@ -127,7 +127,7 @@ export function InviteSheet({ onClose, onCreated }: InviteSheetProps) {
   const handleCopy = async () => {
     if (!invite) return;
     try {
-      await navigator.clipboard.writeText(invite.url);
+      await navigator.clipboard.writeText(invite.url ?? '');
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -149,7 +149,7 @@ export function InviteSheet({ onClose, onCreated }: InviteSheetProps) {
       await navigator.share({
         title: 'Learn Chinese with me',
         text: 'Here is your invite link to the Chinese learning app:',
-        url: invite.url,
+        url: invite.url ?? '',
       });
     } catch {
       // user cancelled — nothing to do
@@ -343,7 +343,7 @@ export function InviteSheet({ onClose, onCreated }: InviteSheetProps) {
         ) : (
           <div className="invite-sheet-body invite-result">
             <div className="invite-qr-wrap">
-              <QRCode value={invite.url} size={220} className="invite-qr" />
+              <QRCode value={invite.url ?? ''} size={220} className="invite-qr" />
               <p className="invite-muted">Let them scan this, or send the link.</p>
             </div>
 

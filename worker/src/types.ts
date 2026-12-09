@@ -273,7 +273,7 @@ export interface User {
   cached_audio_count?: number | null;
   last_opened_at?: string | null;
   /**
-   * Which app the account belongs to (migration 0171; docs/SPANISH_APP.md "Accounts"): 'zh' = the
+   * Which app the account belongs to (migration 0172; docs/SPANISH_APP.md "Accounts"): 'zh' = the
    * Chinese app (every account before Dec 2026), 'es' = the Spanish app. One Google account has a
    * separate row per app.
    */
