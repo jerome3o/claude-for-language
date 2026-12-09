@@ -44,7 +44,8 @@ asked to wait, else a clip failure (`tts_clip_failures`, reasons joined `base_re
 made before providers stay current; Azure / Google: provider | voice | rate | encode). A clip is
 current when its signature carries an **acceptable** hash (`storedClipPolicy`): the first usable
 provider's always; every provider of the stored order's while the first one is **unavailable**
-(account-paused); and always when `upgrade_backup_clips` is **off**. So with `["minimax", "azure"]`
+(account-paused); and always when `upgrade_backup_clips` is **off** — then a backup's clip is current
+**whatever settings it was made with** ("Backup clips are kept" below). So with `["minimax", "azure"]`
 while MiniMax has no credit, Azure clips are current and the backfill makes missing ones with
 Azure; once MiniMax answers again they become `old_voice` and the pump remakes them with MiniMax
 (upgrade on). Moving another provider FIRST makes the backfill remake every clip with it (upgrade on).
@@ -94,6 +95,31 @@ will hear for months, so the upgrade can be limited to the words **coming up soo
   adds `upgrade_window_preview`, the same numbers for that window whatever the settings are (read-only).
   The admin page's Backlog card shows the window's line.
 - Pacing is unchanged: the pump at **batch** priority through the limiter, no new cost-guard group.
+
+### Backup clips are kept (Dec 2026)
+
+Azure's `speed_factor` went 0.75 → 0.5 → 0.75 while MiniMax was back and `upgrade_backup_clips` was off:
+every Azure clip made under the other speed carried a settings hash that was no longer Azure's current
+one, so it counted as `old_voice` and the pump remade it — **with MiniMax** (~1,900 clips an hour, up to
+~107k sentence-set rows). A backup is a stand-in: its own settings changing must never cost a remake.
+
+- **Kept providers** (`policy.kept` / `keptStored`, `buildStoredClipPolicy`): every backup of the stored
+  order (all but the first) — unless the upgrade is **on with no window** and the first provider is
+  available (then every backup clip is upgraded, as before). So: upgrade off, an upgrade window, or the
+  first provider paused → the backups are kept.
+- A kept provider's clip (its `audio_provider` column — `azure`, `gtts` for Google — and a non-NULL
+  signature) is **current whatever its settings hash**: never `old_voice`, never picked, never replaced by a
+  clip message, `ensure-audio` or a lesson clip lookup (`clipIsCurrent` / `backfillFinds` in
+  `services/tts/clips.ts`; the SQL `notCurrent` in `services/tts/backfill.ts`). Not remade with the backup
+  either. An **edited text** is still remade (the signature's text half must match), and a clip without
+  provenance (NULL signature: a custom voice, before providers) is not kept.
+- The **first provider's** own settings (MiniMax voice / model / speed) are judged exactly as before: a
+  change makes its clips `old_voice`.
+- **With an upgrade window** the `upgrade` tier picks a backup's clips of the window's notes by provider
+  (any settings hash), and `upgradeClipPolicy` drops the backups from `kept` for them, so they are remade
+  with the first provider; the rest are kept.
+- **Counts**: `kinds.*.backup_kept` = the kept backup clips (outside the window when there is one),
+  counted in `current`, not in `backlog`; `stored_clips.kept_backup_providers` names the providers.
 
 **Voices.** Stored clips use each provider's `default` voice. Conversation lines and chat
 read-aloud still pick a MiniMax catalogue voice (`shared/lesson/voices.ts`, `shared/chats/voice.ts`
@@ -384,7 +410,8 @@ Tiers (`selectBackfill`), each word → card sentence → sentence set:
 5. `upgrade` — only with an upgrade window: backup-provider clips of notes coming up within it, soonest
    due first ("Upgrade window" above);
 6. MiniMax clips with other settings (old voice / model / speed, or NULL provenance) — and a backup
-   provider's clips when the upgrade is on with no window.
+   provider's clips when the upgrade is on with no window. A kept backup's clips are never here, whatever
+   their settings ("Backup clips are kept").
 
 The **pump** (`{ kind: 'pump' }` on tts-queue) picks 9, works them 3 at a time at batch
 priority (paced by the limiter), then sends itself again; it stops when nothing is left. One

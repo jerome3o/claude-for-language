@@ -599,10 +599,13 @@ export const ANALYTICS_EVENTS = {
 
   // ── the Spanish app (docs/SPANISH_APP.md; platform es-android) ──────────
   'es.sign_in': e('es', 'The Spanish app\'s sign-in finished: outcome = ok | not_es (the session was not a Spanish account: refused) | other_account (another account\'s ratings on the phone had not uploaded: refused) | invite_only | failed.', ['outcome']),
-  'es.study_start': e('es', 'Opened the Spanish study session: due = cards due today, new_cards = of them new.', ['due', 'new_cards']),
+  'es.study_start': e('es', 'Opened the Spanish study session: due = cards due today, new_cards = of them new, mode = all | speaking (首页 → 口语卡片: the speaking cards only).', ['due', 'new_cards', 'mode']),
   'es.card_rated': e('es', 'Rated a Spanish card: rating 0–3, card_type, queue = its queue before the rating, time_ms = shown → rated.', ['rating', 'card_type', 'queue', 'time_ms']),
-  'es.study_end': e('es', 'Left the Spanish study session: reviews, duration_ms, reason = done (no cards left) | back.', ['reviews', 'duration_ms', 'reason']),
+  'es.study_end': e('es', 'Left the Spanish study session: reviews, duration_ms, reason = done (no cards left) | back, mode = all | speaking.', ['reviews', 'duration_ms', 'reason', 'mode']),
   'es.audio_play': e('es', 'Played a Spanish card\'s clip: card_type, auto = the listening card played it by itself, result = ok | failed (offline and not on the phone, or gone).', ['card_type', 'auto', 'result']),
+  'es.speaking_take': e('es', 'A take on a 口语卡片 (the Chinese → Spanish speaking card): via = live | upload | offline | failed | signed_out | silent (how its words came back; silent = nothing said, never uploaded), verdict = right | accent | close | wrong | empty | none (shared/es/answer.ts; none = no words), duration_ms, live_error = why live gave nothing (EsSoniox.errorKind enum).', ['via', 'verdict', 'duration_ms', 'live_error']),
+  'es.speaking_play': e('es', 'Played a clip on a revealed 口语卡片 to compare: which = model (the card\'s es-ES clip) | mine (her own take).', ['which']),
+  'es.mic_permission': e('es', 'Answered the Spanish app\'s microphone prompt (granted).', ['granted']),
   'es.debug_report': e('es', 'Sent a debug report from the Spanish app\'s Settings (ok = the server took it).', ['ok']),
   'es.sign_out': e('es', 'Signed out of the Spanish app: unsynced = ratings not uploaded yet (they stay on the phone).', ['unsynced']),
   'es.account_created': e('es', 'A Spanish-app account was created at sign-in (invited = an es invite admitted it; false = ADMIN_EMAIL).', ['invited'], { server: true }),

@@ -71,11 +71,40 @@ export interface EnsureClipOptions {
  * NOT find a clip whose text changed under a current hash, a broken R2 key or a forced
  * remake — those must keep their queue message.
  */
-export function backfillFinds(row: Pick<ClipRow, 'url' | 'signature'>, policy: Pick<StoredClipPolicy, 'acceptableHashes'>, force = false): boolean {
+export function backfillFinds(
+  row: Pick<ClipRow, 'url' | 'signature' | 'provider'>,
+  policy: Pick<StoredClipPolicy, 'acceptableHashes' | 'keptStored'>,
+  force = false,
+): boolean {
   if (force) return false;
   if (!row.url) return true;
   if (!row.signature) return true;
+  if (isKeptBackupClip(row, policy)) return false;
   return !policy.acceptableHashes.some((h) => row.signature!.startsWith(`${h}.`));
+}
+
+/**
+ * A kept backup provider's clip (docs/AUDIO.md "Backup clips are kept"): made by a provider in
+ * `policy.keptStored`, with provenance — whatever settings hash it carries.
+ */
+export function isKeptBackupClip(row: Pick<ClipRow, 'signature' | 'provider'>, policy: Pick<StoredClipPolicy, 'keptStored'>): boolean {
+  return !!row.signature && !!row.provider && policy.keptStored.includes(row.provider);
+}
+
+/**
+ * Is this clip of `text` current? Its signature is an acceptable one, or it is a kept backup
+ * clip of this very text (any settings hash; an edited text is still remade).
+ */
+export function clipIsCurrent(
+  policy: Pick<StoredClipPolicy, 'acceptableHashes' | 'keptStored'>,
+  row: Pick<ClipRow, 'signature' | 'provider'>,
+  text: string,
+): boolean {
+  if (!row.signature) return false;
+  if (acceptableSignatures(policy, text).has(row.signature)) return true;
+  if (!isKeptBackupClip(row, policy)) return false;
+  const dot = row.signature.indexOf('.');
+  return dot > 0 && clipSignature({ hash: row.signature.slice(0, dot) }, text) === row.signature;
 }
 
 /** The settings hash a new clip records (null = custom settings, never current). */
@@ -356,7 +385,7 @@ export async function ensureClip(env: Env, target: ClipTarget, opts: EnsureClipO
   if (!row) return { status: 'gone' };
   const text = (row.text ?? '').trim();
   if (!text) return { status: 'none' };
-  const current = acceptableSignatures(policy, text);
+  const current = (r: Pick<ClipRow, 'signature' | 'provider'>) => clipIsCurrent(policy, r, text);
 
   let broken = false;
   if (row.url && opts.brokenKeys?.has(audioKeyOf(row.url))) {
@@ -369,7 +398,7 @@ export async function ensureClip(env: Env, target: ClipTarget, opts: EnsureClipO
   const hasClip = !!row.url && !broken;
   if (hasClip && !opts.force) {
     if (opts.onlyMissing) return { status: 'current' };
-    if (row.signature && current.has(row.signature)) return { status: 'current' };
+    if (current(row)) return { status: 'current' };
   }
 
   // A broken key still has its url in the row: the backfill won't see it, so it isn't findable.
@@ -438,7 +467,7 @@ async function shareFromSource(
   target: ClipTarget,
   row: ClipRow,
   hasClip: boolean,
-  current: Set<string>,
+  current: (r: Pick<ClipRow, 'signature' | 'provider'>) => boolean,
   opts: EnsureClipOptions,
 ): Promise<ClipResult | null> {
   const sourceId = await findSourceNote(env.DB, row);
@@ -454,7 +483,7 @@ async function shareFromSource(
     return { status: ok ? 'copied' : 'current' };
   };
 
-  const sourceCurrent = !!source.url && !!source.signature && current.has(source.signature);
+  const sourceCurrent = !!source.url && current(source);
   if (sourceCurrent && source.url !== row.url && (await r2Has(env, source.url!))) return copy(source);
   if (!hasClip && source.url && (await r2Has(env, source.url))) return copy(source);
   if (opts.onlyMissing && hasClip) return { status: 'current' };
@@ -463,8 +492,8 @@ async function shareFromSource(
   const made = await ensureClip(env, sourceTarget, { ...opts, depth: 1, onlyMissing: false });
   if (made.status === 'rate_limited' || made.status === 'failed') return made;
   const mine = await loadClipRow(env.DB, target);
-  if (mine?.url && mine.signature && current.has(mine.signature)) return { status: 'copied' };
+  if (mine?.url && current(mine)) return { status: 'copied' };
   source = await loadClipRow(env.DB, sourceTarget);
-  if (source?.url && source.signature && acceptableSignatures(opts.policy!, (source.text ?? '').trim()).has(source.signature)) return copy(source);
+  if (source?.url && clipIsCurrent(opts.policy!, source, (source.text ?? '').trim())) return copy(source);
   return null;
 }

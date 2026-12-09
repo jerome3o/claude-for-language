@@ -11,9 +11,11 @@
  *                      that come up within the window, soonest due first
  *                      (docs/AUDIO.md "Upgrade window")
  *   6. old_voice     — clips made with settings that aren't current (NULL = before
- *                      provenance; a backup provider's once the first one is back)
- * "Current" = the signature starts with one of `acceptableHashes`
- * (services/tts/config.ts `storedClipPolicy`).
+ *                      provenance; a backup provider's once the first one is back,
+ *                      upgrade on with no window)
+ * "Current" = the signature starts with one of `acceptableHashes`, or the clip is a
+ * kept backup provider's (`keptStored`, any settings hash; docs/AUDIO.md "Backup clips
+ * are kept") — services/tts/config.ts `storedClipPolicy`.
  * A clip that failed (not a rate limit) waits out its retry time in
  * tts_clip_failures before it is picked again.
  */
@@ -69,17 +71,32 @@ const KIND_SQL: Record<ClipKind, KindSql> = {
   },
 };
 
+/** Which clips are current: the acceptable settings hashes + the kept backup providers. */
+export interface ClipCurrency {
+  settingsHash?: string;
+  acceptableHashes?: string[];
+  /** Kept backup providers as `audio_provider` records them: current whatever their settings hash. */
+  keptStored?: string[];
+}
+
+/** A kept backup clip: made by a kept backup provider, with provenance (any settings hash). */
+function keptCondition(k: KindSql, keptStored: string[] | undefined): { sql: string; params: unknown[] } | null {
+  if (!keptStored?.length) return null;
+  return { sql: `(${k.settings} IS NOT NULL AND COALESCE(${k.provider}, '') IN (${keptStored.map(() => '?').join(', ')}))`, params: [...keptStored] };
+}
+
 /** SQL condition + params for "this clip needs work in this tier". */
 export function tierCondition(
   tier: BackfillTier,
   kind: ClipKind,
-  ctx: { nowIso: string; dueBeforeIso: string; userIds: string[]; settingsHash?: string; acceptableHashes?: string[] },
+  ctx: { nowIso: string; dueBeforeIso: string; userIds: string[] } & ClipCurrency,
 ): { sql: string; params: unknown[] } {
   const k = KIND_SQL[kind];
   const missing = `${k.url} IS NULL`;
   const hashes = hashesOf(ctx);
-  const notCurrent = `(${k.settings} IS NULL OR NOT (${hashes.map(() => `${k.settings} LIKE ?`).join(' OR ')}))`;
-  const hashParams = hashes.map((h) => `${h}.%`);
+  const kept = keptCondition(k, ctx.keptStored);
+  const notCurrent = `(${k.settings} IS NULL OR NOT (${hashes.map(() => `${k.settings} LIKE ?`).join(' OR ')}${kept ? ` OR ${kept.sql}` : ''}))`;
+  const hashParams = [...hashes.map((h) => `${h}.%`), ...(kept?.params ?? [])];
   switch (tier) {
     case 'due_soon':
       return {
@@ -134,8 +151,8 @@ const DAY_MS = 86_400_000;
  */
 export interface UpgradeWindowSpec {
   days: number;
-  /** The backup providers' settings hashes: the clips to remake. */
-  hashes: string[];
+  /** The backup providers as `audio_provider` records them: their clips (any settings) are the ones to remake. */
+  stored: string[];
   nowIso: string;
   /** JSON `[[user_id, cutoff ISO], …]`: each owner's last due instant. */
   cutoffsJson: string;
@@ -154,7 +171,7 @@ export function upgradeWindowCutoffMs(user: { time_zone?: string | null; day_rol
 
 export async function upgradeWindowSpec(
   db: D1Database,
-  opts: { now: number; days: number; hashes: string[]; adminEmail?: string },
+  opts: { now: number; days: number; stored: string[]; adminEmail?: string },
 ): Promise<UpgradeWindowSpec> {
   const since = new Date(opts.now - UPGRADE_WINDOW_ACTIVE_MS).toISOString();
   const rows = await db
@@ -174,7 +191,7 @@ export async function upgradeWindowSpec(
   const maxIso = new Date(max).toISOString();
   return {
     days: opts.days,
-    hashes: opts.hashes,
+    stored: opts.stored,
     nowIso: new Date(opts.now).toISOString(),
     cutoffsJson: JSON.stringify(cutoffs),
     maxCutoffIso: maxIso,
@@ -214,14 +231,11 @@ function windowCte(w: UpgradeWindowSpec): { sql: string; params: unknown[] } {
   };
 }
 
-/** A backup provider's clip (one of the window's hashes). */
+/** A backup provider's clip (one of the window's providers, any settings hash, with provenance). */
 function upgradeClipCondition(kind: ClipKind, w: UpgradeWindowSpec): { sql: string; params: unknown[] } {
   const k = KIND_SQL[kind];
-  const hashes = w.hashes.length ? w.hashes : ['s-none'];
-  return {
-    sql: `${k.url} IS NOT NULL AND (${hashes.map(() => `${k.settings} LIKE ?`).join(' OR ')})`,
-    params: hashes.map((h) => `${h}.%`),
-  };
+  const kept = keptCondition(k, w.stored.length ? w.stored : ['-none-'])!;
+  return { sql: `${k.url} IS NOT NULL AND ${kept.sql}`, params: kept.params };
 }
 
 /** The `upgrade` tier: backup clips of the window's notes, soonest due first. */
@@ -253,7 +267,7 @@ export async function priorityUserIds(db: D1Database, adminEmail: string | undef
 /** The next `limit` clips to make, in priority order, each target once. */
 export async function selectBackfill(
   db: D1Database,
-  opts: { now: number; limit: number; userIds: string[]; settingsHash?: string; acceptableHashes?: string[]; upgradeWindow?: UpgradeWindowSpec | null },
+  opts: { now: number; limit: number; userIds: string[]; upgradeWindow?: UpgradeWindowSpec | null } & ClipCurrency,
 ): Promise<BackfillItem[]> {
   const ctx = {
     nowIso: new Date(opts.now).toISOString(),
@@ -261,6 +275,7 @@ export async function selectBackfill(
     userIds: opts.userIds,
     settingsHash: opts.settingsHash,
     acceptableHashes: opts.acceptableHashes,
+    keptStored: opts.keptStored,
   };
   const out: BackfillItem[] = [];
   const seen = new Set<string>();
@@ -301,7 +316,10 @@ export interface KindCounts {
   old_voice: number;
   /** A backup provider's clips the upgrade window remakes (0 without a window). */
   upgrade: number;
-  /** A backup provider's clips outside the window: kept (counted in `current`). */
+  /**
+   * A kept backup provider's clips (any settings; outside the window when there is one):
+   * kept as they are, counted in `current` (docs/AUDIO.md "Backup clips are kept").
+   */
   backup_kept: number;
   /** Of the above, waiting out a failure's retry time. */
   waiting_retry: number;
@@ -350,11 +368,19 @@ export async function upgradeWindowCounts(db: D1Database, w: UpgradeWindowSpec):
 
 export async function backfillCounts(
   db: D1Database,
-  opts: { now: number; settingsHash: string; acceptableHashes?: string[]; upgradeWindow?: UpgradeWindowSpec | null },
+  opts: { now: number; settingsHash: string; acceptableHashes?: string[]; keptStored?: string[]; upgradeWindow?: UpgradeWindowSpec | null },
 ): Promise<BackfillCounts> {
   const nowIso = new Date(opts.now).toISOString();
-  const ctx = { nowIso, dueBeforeIso: new Date(opts.now + DUE_SOON_MS).toISOString(), userIds: [], settingsHash: opts.settingsHash, acceptableHashes: opts.acceptableHashes };
+  const ctx = {
+    nowIso,
+    dueBeforeIso: new Date(opts.now + DUE_SOON_MS).toISOString(),
+    userIds: [],
+    settingsHash: opts.settingsHash,
+    acceptableHashes: opts.acceptableHashes,
+    keptStored: opts.keptStored,
+  };
   const kinds = {} as Record<ClipKind, KindCounts>;
+  const keptAll = {} as Record<ClipKind, number>;
   const byVoice: BackfillCounts['by_voice'] = [];
   for (const kind of CLIP_KINDS) {
     const k = KIND_SQL[kind];
@@ -365,6 +391,8 @@ export async function backfillCounts(
     const old = tierCondition('old_voice', kind, ctx);
     const due = tierCondition('due_soon', kind, ctx);
     const total = await count('1', []);
+    const kept = keptCondition(k, opts.keptStored);
+    keptAll[kind] = kept ? await count(`${k.url} IS NOT NULL AND ${kept.sql}`, kept.params) : 0;
     const c: KindCounts = {
       total,
       missing: await count(missing.sql, missing.params),
@@ -393,7 +421,8 @@ export async function backfillCounts(
   for (const kind of CLIP_KINDS) {
     const c = kinds[kind];
     c.upgrade = upgrade?.by_kind[kind].clips ?? 0;
-    c.backup_kept = upgrade?.by_kind[kind].kept ?? 0;
+    // Kept backup clips (any settings), less the window's: those are being remade.
+    c.backup_kept = Math.max(upgrade?.by_kind[kind].kept ?? 0, keptAll[kind] - c.upgrade);
     c.current = c.total - c.missing - c.google - c.old_voice - c.upgrade;
   }
   const backlog = CLIP_KINDS.reduce((n, k) => n + kinds[k].missing + kinds[k].google + kinds[k].old_voice + kinds[k].upgrade, 0);
@@ -429,10 +458,10 @@ export function etaMinutes(backlog: number, perMinute: number): number | null {
 /** The window of a stored-clip policy (`policy.upgradeWindow`), ready for the queries; null = none. */
 export async function upgradeWindowFor(
   db: D1Database,
-  window: { days: number; hashes: string[] } | null | undefined,
+  window: { days: number; stored: string[] } | null | undefined,
   now: number,
   adminEmail?: string,
 ): Promise<UpgradeWindowSpec | null> {
   if (!window) return null;
-  return upgradeWindowSpec(db, { now, days: window.days, hashes: window.hashes, adminEmail });
+  return upgradeWindowSpec(db, { now, days: window.days, stored: window.stored, adminEmail });
 }
