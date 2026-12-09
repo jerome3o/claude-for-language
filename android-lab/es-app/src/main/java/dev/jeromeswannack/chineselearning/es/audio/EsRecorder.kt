@@ -104,6 +104,11 @@ class EsRecorder(
     private val api: Api,
     private val scope: CoroutineScope,
     private val online: () -> Boolean = { isOnline(context) },
+    /**
+     * Soniox language hints for this screen's takes, overriding the session's (['es', 'zh'] for an es account).
+     * 情景对话 passes ['es'] only: a 'zh' hint can flip a weak A2 accent into Chinese.
+     */
+    private val languageHints: List<String>? = null,
 ) {
     enum class Phase { IDLE, RECORDING, TRANSCRIBING }
 
@@ -117,6 +122,10 @@ class EsRecorder(
     /** Her words so far (live), "" when live isn't running. */
     private val _partial = MutableStateFlow("")
     val partial: StateFlow<String> = _partial.asStateFlow()
+
+    /** The take's words Soniox was unsure of (low confidence, [EsSoniox.Transcript.unsure]); [] when live isn't running. */
+    private val _unsure = MutableStateFlow<List<String>>(emptyList())
+    val unsure: StateFlow<List<String>> = _unsure.asStateFlow()
 
     /** True while [play] plays a take. */
     private val _playing = MutableStateFlow(false)
@@ -146,6 +155,7 @@ class EsRecorder(
         prune(dir)
         val out = File(dir, "take-${System.currentTimeMillis()}.wav")
         _partial.value = ""
+        _unsure.value = emptyList()
         val stream = openLive()
         live = stream
         val pcm = PcmTake.start(out, EsSoniox.SAMPLE_RATE, onAudio = { buf, n -> stream?.send(buf, n) }, onLevel = { _level.value = it })
@@ -245,11 +255,15 @@ class EsRecorder(
     }
 
     private fun openLive(): EsLiveStream? {
-        val onUpdate: (EsSoniox.Transcript) -> Unit = { _partial.value = it.text }
-        key.usable()?.let { s -> return runCatching { EsSonioxStream(api.http, s, onUpdate) }.getOrNull() }
+        val onUpdate: (EsSoniox.Transcript) -> Unit = {
+            _partial.value = it.text
+            _unsure.value = it.unsure
+        }
+        val hinted: (EsLiveSessionDto) -> EsLiveSessionDto = { s -> languageHints?.let { s.copy(language_hints = it) } ?: s }
+        key.usable()?.let { s -> return runCatching { EsSonioxStream(api.http, hinted(s), onUpdate) }.getOrNull() }
         if (!online()) return null
         // No fresh key yet: fetch one while she speaks (the audio waits for it).
-        return EsDeferredLiveStream(scope.async { key.get() }) { s -> EsSonioxStream(api.http, s, onUpdate) }
+        return EsDeferredLiveStream(scope.async { key.get() }) { s -> EsSonioxStream(api.http, hinted(s), onUpdate) }
     }
 
     private fun prune(dir: File) {

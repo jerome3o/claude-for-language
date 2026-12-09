@@ -179,6 +179,26 @@ export function cleanEsRolePlayText(v: unknown): string {
   return v.replace(/\s+/g, ' ').trim();
 }
 
+/** Spans of her turn the speech recognizer was unsure of, at most this many (each ≤ 40 characters). */
+export const ES_ROLEPLAY_UNSURE_MAX = 10;
+
+/**
+ * The low-confidence spans the phone sent with her turn (Soniox token confidence): trimmed, short, only
+ * ones that are really in her text. The summary treats them as "maybe misheard", never as her mistake.
+ */
+export function cleanEsRolePlayUnsure(v: unknown, text: string): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const x of v) {
+    if (typeof x !== 'string') continue;
+    const t = x.replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 40 || !text.includes(t) || out.includes(t)) continue;
+    out.push(t);
+    if (out.length >= ES_ROLEPLAY_UNSURE_MAX) break;
+  }
+  return out;
+}
+
 /**
  * Claude's line as it is spoken and shown: no stage directions (*sonríe*, [pausa]) and no Markdown —
  * the prompt forbids both; this is the safety net, because TTS would read them. '' = nothing usable.

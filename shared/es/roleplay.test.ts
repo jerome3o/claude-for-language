@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   cleanEsRolePlayReply,
   cleanEsRolePlayText,
+  cleanEsRolePlayUnsure,
   esRolePlayTitle,
   ES_ROLEPLAY_CUSTOM_MAX,
   ES_ROLEPLAY_SCENARIOS,
@@ -47,6 +48,12 @@ describe('情景对话: the lines', () => {
   it('her transcript: one line, trimmed', () => {
     expect(cleanEsRolePlayText('  Hola,\n quiero   una cita ')).toBe('Hola, quiero una cita');
     expect(cleanEsRolePlayText(42)).toBe('');
+  });
+
+  it('the spans the recognizer was unsure of: short, really in her text, no repeats', () => {
+    const text = 'Quiero pedir un cita con el médico';
+    expect(cleanEsRolePlayUnsure([' un  cita ', 'un cita', 'zapato', 42, 'x'.repeat(41)], text)).toEqual(['un cita']);
+    expect(cleanEsRolePlayUnsure('un cita', text)).toEqual([]);
   });
 
   it('Claude’s line: stage directions and Markdown never reach the voice', () => {

@@ -196,8 +196,10 @@ clip at rate 0.85) or B1 (natural everyday Spain speech; rate 1.0).
 
 **One turn** (`POST /api/es/roleplay/:id/turns`, synchronous — the line and its audio in ONE response):
 
-1. The phone records while Soniox transcribes live (the shared `EsRecorder`, es + zh hints — she may drop a
-   Chinese word; the upload path when live gives nothing). Her words are ready when she lets go.
+1. The phone records while Soniox transcribes live (the shared `EsRecorder`, hinted **Spanish only** here — see
+   "Transcription" below; the upload path when live gives nothing). Her words are ready when she lets go and
+   are shown for **1.5 s** ("我们听到你说：…", `RolePlaySession.REVIEW_MS`): **重说** (or holding the button
+   again) re-records the turn, **发送** sends it at once, otherwise it goes by itself.
 2. The worker runs ONE Claude turn through the claude-agent harness — context **`es_roleplay`**
    (`services/claude-agent/contexts/es-roleplay.ts`): `MODEL_POLICY.es_roleplay` (Sonnet, thinking off,
    `max_tokens` 300), **no tools** (one round, in character), the persona `ES_ROLEPLAY_SYSTEM_PROMPT` (static,
@@ -216,8 +218,20 @@ clip at rate 0.85) or B1 (natural everyday Spain speech; rate 1.0).
 
 **Latency** (estimate, good connection in Spain): live transcript ready at release (≤ 0.5 s for Soniox's final
 words) → request + D1 ≈ 0.1–0.2 s → Claude ≈ 1–2 s (≈ 40–60 output tokens, no thinking, one round) → Azure
-≈ 0.3–0.8 s → the voice starts **≈ 2–3.5 s** after she stops talking. `es.roleplay_turn.wait_ms` measures it on
+≈ 0.3–0.8 s → the voice starts **≈ 2–3.5 s** after the turn is sent — after she taps 发送, or 1.5 s later
+when she lets the heard text go by itself (≈ 3.5–5 s from letting go of the button). `es.roleplay_turn.wait_ms` measures it on
 the phone (release → the clip playing); `server.claude_turn { surface: 'es_roleplay' }` the model part.
+
+**Transcription — and its limits.** Speech recognition of an A2 accent is the weak link, so:
+- Soniox is hinted **`['es']` only** in a role-play (`EsRecorder(languageHints = ['es'])`): a `zh` hint can flip a
+  weak accent into Chinese. A Chinese word she drops in comes out Spanish-ish; Claude carries on in role.
+- She sees what was heard before it is sent (above) and under every turn ("你说的"), so she can tell when it
+  misheard. Words Soniox gave a **low confidence** (final tokens < 0.6, `EsSoniox.Transcript.unsure`) are
+  underlined ("划线的词可能没听准") and sent with the turn (`unsure`, stored on her message's `meta`).
+- The summary treats those spans — and anything that could be a recognition error — cautiously: such an item
+  starts "我们听到的是「…」" instead of calling it her mistake, and an item resting only on an unsure word is
+  better left out. It can still be wrong: what was misheard and never re-recorded may be "corrected".
+- The upload fallback (no live key / live failed) gives no confidences, so nothing is underlined then.
 
 **Cost per turn** (estimate): Sonnet ≈ 1.5–3k input + ~50 output tokens ≈ $0.004–0.007 (less once the tail is
 cached), Azure neural ≈ 100 characters ≈ $0.0016 → **≈ $0.006–0.009 a turn**; "结束" ≈ $0.01–0.02.

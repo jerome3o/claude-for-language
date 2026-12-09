@@ -41,7 +41,7 @@ data class RolePlayStartBody(val scenario_id: String, val level: String, val cus
 data class RolePlayStartDto(val conversation: RolePlayConversationDto, val line: RolePlayLineDto, val audio: RolePlayAudioDto? = null, val audio_error: String? = null)
 
 @Serializable
-data class RolePlayTurnBody(val text: String, val client_id: String)
+data class RolePlayTurnBody(val text: String, val client_id: String, val unsure: List<String> = emptyList())
 
 @Serializable
 data class RolePlayTurnDto(val said: RolePlayLineDto, val line: RolePlayLineDto, val audio: RolePlayAudioDto? = null, val audio_error: String? = null)
@@ -60,7 +60,7 @@ data class RolePlayEndDto(val summary: RolePlaySummaryDto)
 data class RolePlayListDto(val conversations: List<RolePlayConversationDto> = emptyList())
 
 @Serializable
-data class RolePlayMessageDto(val id: String, val role: String, val text: String)
+data class RolePlayMessageDto(val id: String, val role: String, val text: String, val unsure: List<String> = emptyList())
 
 @Serializable
 data class RolePlayDetailDto(val conversation: RolePlayConversationDto, val messages: List<RolePlayMessageDto> = emptyList(), val summary: RolePlaySummaryDto? = null)
@@ -70,7 +70,8 @@ interface RolePlayBackend {
     suspend fun list(): List<RolePlayConversationDto>
     suspend fun start(scenarioId: String, level: String, custom: String?, clientId: String): RolePlayStartDto
     suspend fun detail(id: String): RolePlayDetailDto
-    suspend fun turn(id: String, text: String, clientId: String): RolePlayTurnDto
+    /** [unsure] = the spans speech recognition was unsure of (Soniox confidence): the summary won't "correct" them. */
+    suspend fun turn(id: String, text: String, clientId: String, unsure: List<String> = emptyList()): RolePlayTurnDto
     suspend fun end(id: String): RolePlaySummaryDto
     suspend fun delete(id: String)
     /** "＋ 加成口语卡片": POST /api/es/notes (the Spanish card standard; Claude writes the example sentence). */
@@ -82,7 +83,8 @@ class ApiRolePlayBackend(private val api: Api) : RolePlayBackend {
     override suspend fun start(scenarioId: String, level: String, custom: String?, clientId: String): RolePlayStartDto =
         api.post("/api/es/roleplay", RolePlayStartBody(scenarioId, level, custom, clientId))
     override suspend fun detail(id: String): RolePlayDetailDto = api.get("/api/es/roleplay/$id")
-    override suspend fun turn(id: String, text: String, clientId: String): RolePlayTurnDto = api.post("/api/es/roleplay/$id/turns", RolePlayTurnBody(text, clientId))
+    override suspend fun turn(id: String, text: String, clientId: String, unsure: List<String>): RolePlayTurnDto =
+        api.post("/api/es/roleplay/$id/turns", RolePlayTurnBody(text, clientId, unsure))
     override suspend fun end(id: String): RolePlaySummaryDto = api.post<RolePlayEndDto>("/api/es/roleplay/$id/end").summary
     override suspend fun delete(id: String) {
         api.delete<JsonObject>("/api/es/roleplay/$id")

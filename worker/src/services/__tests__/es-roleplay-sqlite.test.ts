@@ -79,7 +79,7 @@ describe('/api/es/roleplay (E2E stand-ins: no model, no voice provider)', () => 
     expect(again.body.conversation.id).toBe(id);
     expect(again.body.line.id).toBe(start.body.line.id);
 
-    const turn = await call(`/api/es/roleplay/${id}/turns`, es, { method: 'POST', body: { text: '  Hola, quiero pedir cita con el médico. ', client_id: 't1' } });
+    const turn = await call(`/api/es/roleplay/${id}/turns`, es, { method: 'POST', body: { text: '  Hola, quiero pedir cita con el médico. ', client_id: 't1', unsure: ['pedir cita', 'nada'] } });
     expect(turn.status).toBe(200);
     expect(turn.body.said.text).toBe('Hola, quiero pedir cita con el médico.');
     expect(turn.body.line.text).toBe(FAKE_ES_ROLEPLAY_LINES[1]);
@@ -93,6 +93,9 @@ describe('/api/es/roleplay (E2E stand-ins: no model, no voice provider)', () => 
       { role: 'assistant', content: FAKE_ES_ROLEPLAY_LINES[1] },
     ]);
     expect(db.rows('SELECT context_kind, source FROM coach_conversations WHERE id = ?', [id])).toEqual([{ context_kind: 'es_roleplay', source: 'es_roleplay' }]);
+    // The recognizer's unsure spans ride on her message (only those really in her text).
+    expect(db.rows("SELECT meta FROM coach_messages WHERE conversation_id = ? AND role = 'user'", [id])).toEqual([{ meta: '{"unsure":["pedir cita"]}' }]);
+    expect((await call(`/api/es/roleplay/${id}`, es)).body.messages[1]).toMatchObject({ role: 'user', unsure: ['pedir cita'] });
 
     const list = await call('/api/es/roleplay', es);
     expect(list.body.conversations).toHaveLength(1);
@@ -220,12 +223,14 @@ describe('the model call (context es_roleplay through the harness)', () => {
     const env = { DB: db, ANTHROPIC_API_KEY: 'k' } as unknown as Env;
     const out = await summarizeEsRolePlay(env, { kind: 'es_roleplay', scenario_id: 'centro_salud', level: 'A2' }, [
       { role: 'assistant', content: 'Buenos días.' },
-      { role: 'user', content: 'Quiero un cita.' },
+      { role: 'user', content: 'Quiero un cita.', unsure: ['un cita'] },
     ], { messages: { create } } as unknown as Pick<Anthropic, 'messages'>);
     expect(out.corrections[0].better).toBe('Quería pedir una cita');
     expect(seen[0].thinking).toEqual({ type: 'disabled' });
     expect(seen[0].tool_choice).toMatchObject({ type: 'tool', name: 'write_roleplay_feedback' });
-    expect(JSON.stringify(seen[0].messages)).toContain('HER: Quiero un cita.');
+    expect(JSON.stringify(seen[0].messages)).toContain('HER: Quiero un cita. [recognizer unsure: \\"un cita\\"]');
+    // Cautious about what may be a recognition error.
+    expect(JSON.stringify(seen[0].system)).toContain('我们听到的是');
     expect(JSON.stringify(seen[1].messages)).toContain('corrections[0].better');
   });
 });

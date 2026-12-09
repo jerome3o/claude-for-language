@@ -20,6 +20,9 @@ The conversation: Claude's lines (spoken in her es-ES voice, ▶ 再听一遍), 
 ![Recording](es-roleplay-06-recording.png)
 Holding the button: her words appear live (Soniox, Spanish); let go to send.
 
+![Heard, before it is sent](es-roleplay-06b-heard-review.png)
+What was heard is shown for a moment before it goes: 重说 / 发送; words recognition was unsure of are underlined (also on her sent turns).
+
 ![Thinking](es-roleplay-07-thinking.png)
 After she lets go: 对方正在回答…
 

@@ -89,9 +89,21 @@ object EsSoniox {
         put("num_channels", 1)
     }.toString()
 
-    data class Transcript(val finalText: String = "", val partialText: String = "", val finished: Boolean = false, val error: String? = null) {
+    data class Transcript(
+        val finalText: String = "",
+        val partialText: String = "",
+        val finished: Boolean = false,
+        val error: String? = null,
+        /** Spans of the final text Soniox was unsure of (consecutive tokens below [UNSURE_CONFIDENCE]). */
+        val unsure: List<String> = emptyList(),
+        /** The last final token was unsure (the next unsure one continues its span). */
+        val lastUnsure: Boolean = false,
+    ) {
         val text: String get() = (finalText + partialText).trim()
     }
+
+    /** A final token below this confidence is "unsure" (a word that may not be what she said). */
+    const val UNSURE_CONFIDENCE = 0.6
 
     private val MARKERS = setOf("<fin>", "<end>")
 
@@ -107,14 +119,26 @@ object EsSoniox {
         }
         var finalText = state.finalText
         val partial = StringBuilder()
+        val unsure = state.unsure.toMutableList()
+        var lastUnsure = state.lastUnsure
         for (t in (msg["tokens"] as? JsonArray).orEmpty()) {
             val o = t as? JsonObject ?: continue
             val text = (o["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
             if (text in MARKERS) continue
-            if ((o["is_final"] as? JsonPrimitive)?.booleanOrNull == true) finalText += text else partial.append(text)
+            if ((o["is_final"] as? JsonPrimitive)?.booleanOrNull == true) {
+                finalText += text
+                val confidence = (o["confidence"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+                val low = confidence != null && confidence < UNSURE_CONFIDENCE && text.any { it.isLetter() }
+                if (low) {
+                    if (lastUnsure && unsure.isNotEmpty()) unsure[unsure.lastIndex] = unsure.last() + text else unsure += text
+                }
+                lastUnsure = low
+            } else {
+                partial.append(text)
+            }
         }
         val finished = state.finished || (msg["finished"] as? JsonPrimitive)?.booleanOrNull == true
-        return Transcript(finalText, partial.toString(), finished, state.error)
+        return Transcript(finalText, partial.toString(), finished, state.error, unsure.map { it.trim() }.filter { it.isNotEmpty() }.distinct(), lastUnsure)
     }
 
     /** Soniox refused the key itself: mint a fresh one next time. */

@@ -1072,13 +1072,17 @@ export async function findEsRolePlayTurn(db: D1Database, threadId: string, clien
 export async function appendEsRolePlayExchange(
   db: D1Database,
   threadId: string,
-  user: { content: string; clientId?: string | null } | null,
+  user: { content: string; clientId?: string | null; unsure?: string[] } | null,
   reply: string,
 ): Promise<{ userId: string | null; replyId: string }> {
   const userId = user ? crypto.randomUUID() : null;
   const replyId = crypto.randomUUID();
   const statements: D1PreparedStatement[] = [];
-  if (user && userId) statements.push(insertMessageStatement(db, { id: userId, threadId, role: 'user', content: user.content, clientId: user.clientId ?? null }));
+  if (user && userId) {
+    statements.push(insertMessageStatement(db, { id: userId, threadId, role: 'user', content: user.content, clientId: user.clientId ?? null }));
+    // The words speech recognition was unsure of (the summary never "corrects" them as her mistakes).
+    if (user.unsure?.length) statements.push(db.prepare('UPDATE coach_messages SET meta = ? WHERE id = ?').bind(JSON.stringify({ unsure: user.unsure }), userId));
+  }
   statements.push(insertMessageStatement(db, { id: replyId, threadId, role: 'assistant', content: reply }));
   statements.push(touchThreadStatement(db, threadId));
   await db.batch(statements);

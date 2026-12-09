@@ -61,6 +61,8 @@ export interface StoredLine {
   content: string;
   content_type?: string;
   status?: string | null;
+  /** Her turn: the spans speech recognition was unsure of. */
+  unsure?: string[];
 }
 
 /**

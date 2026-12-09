@@ -39,6 +39,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -161,6 +164,9 @@ data class RolePlayChatActions(
     /** Finger up ([released] false = the press was cancelled, e.g. dragged away). */
     val onPressEnd: (released: Boolean) -> Unit = {},
     val onShowFeedback: () -> Unit = {},
+    /** REVIEW: 重说 / 发送. */
+    val onRedo: () -> Unit = {},
+    val onSendNow: () -> Unit = {},
 )
 
 @Composable
@@ -229,7 +235,8 @@ private fun Bubble(line: RolePlayLine, playing: Boolean, onReplay: () -> Unit) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             if (line.mine) Text(RolePlayZh.YOU, style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)
-            Text(line.text, fontSize = 18.sp, lineHeight = 26.sp, color = Lab.colors.ink)
+            Text(heardText(line.text, line.unsure), fontSize = 18.sp, lineHeight = 26.sp, color = Lab.colors.ink)
+            if (line.mine && line.unsure.isNotEmpty()) Text(RolePlayZh.UNSURE_NOTE, style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)
             if (!line.mine && line.hasAudio) {
                 Text(
                     if (playing) "🔊" else RolePlayZh.REPLAY,
@@ -237,6 +244,38 @@ private fun Bubble(line: RolePlayLine, playing: Boolean, onReplay: () -> Unit) {
                     modifier = Modifier.padding(top = 4.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onReplay).padding(vertical = 8.dp),
                 )
             }
+        }
+    }
+}
+
+/** [text] with the spans recognition was unsure of underlined (muted): "this may not be what you said". */
+@Composable
+fun heardText(text: String, unsure: List<String>): AnnotatedString {
+    if (unsure.isEmpty()) return AnnotatedString(text)
+    val muted = Lab.colors.muted
+    return buildAnnotatedString {
+        append(text)
+        for (u in unsure) {
+            val at = text.indexOf(u)
+            if (at >= 0) addStyle(SpanStyle(textDecoration = TextDecoration.Underline, color = muted), at, at + u.length)
+        }
+    }
+}
+
+/** What was heard, before it is sent: 重说 / 发送 (it goes by itself in a moment). */
+@Composable
+private fun ReviewCard(p: PendingTurn, actions: RolePlayChatActions) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Lab.colors.accentSoft).border(1.dp, Lab.colors.accentOutline, shape).padding(horizontal = 14.dp, vertical = 10.dp).testTag("roleplay-review"),
+    ) {
+        Text(RolePlayZh.HEARD, style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
+        Text(heardText(p.text, p.unsure), fontSize = 18.sp, lineHeight = 26.sp, color = Lab.colors.ink)
+        if (p.unsure.isNotEmpty()) Text(RolePlayZh.UNSURE_NOTE, style = MaterialTheme.typography.labelSmall, color = Lab.colors.muted)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Text(RolePlayZh.AUTO_SEND, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.weight(1f))
+            TextButton(onClick = actions.onRedo, modifier = Modifier.heightIn(min = 48.dp).testTag("roleplay-redo")) { Text(RolePlayZh.REDO, color = Lab.colors.ink, fontSize = 16.sp) }
+            TextButton(onClick = actions.onSendNow, modifier = Modifier.heightIn(min = 48.dp)) { Text(RolePlayZh.SEND_NOW, color = Lab.colors.accent, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
         }
     }
 }
@@ -252,12 +291,14 @@ private fun TalkPanel(ui: RolePlayChatUi, micLevel: Float, actions: RolePlayChat
         TalkPhase.THINKING -> RolePlayZh.THINKING
         TalkPhase.STARTING -> RolePlayZh.STARTING
         TalkPhase.ENDING -> RolePlayZh.ENDING
+        TalkPhase.REVIEW -> RolePlayZh.HOLD_TO_REDO
         else -> RolePlayZh.HOLD_TO_TALK
     }
     val start = rememberUpdatedState(actions.onPressStart)
     val end = rememberUpdatedState(actions.onPressEnd)
     val canPress = rememberUpdatedState(enabled)
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        ui.review?.let { if (ui.phase == TalkPhase.REVIEW) ReviewCard(it, actions) }
         Text(
             if (recording) ui.partial.ifBlank { "…" } else "",
             fontSize = 17.sp, color = Lab.colors.ink, textAlign = TextAlign.Center, maxLines = 3,

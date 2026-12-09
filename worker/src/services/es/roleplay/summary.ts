@@ -48,6 +48,7 @@ const SUMMARY_TOOL = {
 const SUMMARY_SYSTEM = `You are a kind, precise Spanish teacher (Castilian Spanish, Spain) for a native Chinese speaker who lives in Spain. She has just finished a spoken role-play in the app; her lines came from speech recognition. Give her the feedback she will learn from.
 
 - Pick what matters most for being understood and sounding natural in Spain: wrong words, gender / agreement, ser / estar, verb forms, missing polite formulas, Chinese words she used because she lacked the Spanish (give the Spanish), and phrasing that is correct but not what people in Spain say. Skip punctuation, capital letters and accents that are only transcription artefacts, and small things that don't matter.
+- Her lines come from SPEECH RECOGNITION, which often mishears an A2 accent (a similar-sounding word, a dropped small word, a wrong ending, a word in the wrong language). Words marked [recognizer unsure: …] may not be what she said. Never present a possible recognition error as her mistake: for such an item, or whenever you are not sure she really said it that way, start "why" with 我们听到的是「her words」 and explain gently (e.g. 我们听到的是「un cita」——如果你说的是 una cita 就对了：cita 是阴性。). Prefer leaving out an item that rests only on an unsure word.
 - For each item: her words ("said") as transcribed, the natural Castilian version ("better") — a whole short sentence or phrase she can say next time, fit for a flashcard — its meaning and why, in simplified Chinese.
 - If she did well, keep the list short; you may add one or two useful phrases for this situation she didn't use (said = "").
 - "overall": one or two warm, concrete sentences in simplified Chinese.
@@ -59,7 +60,10 @@ export function esRolePlayTranscript(ctx: EsRolePlayContext, stored: readonly St
   const head = scenario ? `Scene: ${scenario.situation} The other person: ${scenario.ai_role}. Her goal: ${scenario.goal}.` : `Scene (her own words): ${ctx.custom ?? ''}`;
   const lines = stored
     .filter((m) => !m.status && (!m.content_type || m.content_type === 'text') && m.content.trim())
-    .map((m) => `${m.role === 'user' ? 'HER' : 'OTHER'}: ${m.content.trim()}`);
+    .map((m) => {
+      const unsure = m.role === 'user' && m.unsure?.length ? ` [recognizer unsure: ${m.unsure.map((u) => `"${u}"`).join(', ')}]` : '';
+      return `${m.role === 'user' ? 'HER' : 'OTHER'}: ${m.content.trim()}${unsure}`;
+    });
   return `${head}\nHer level: ${ctx.level}\n\nTHE CONVERSATION\n${lines.join('\n')}`;
 }
 

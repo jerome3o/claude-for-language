@@ -3,6 +3,7 @@ package dev.jeromeswannack.chineselearning.es.ui.roleplay
 import dev.jeromeswannack.chineselearning.lab.data.HttpException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -22,6 +23,7 @@ class RolePlaySessionTest {
         var turnError: Throwable = IOException("offline")
         var failEnd = false
         val turnIds = mutableListOf<String>()
+        val unsureSent = mutableListOf<List<String>>()
         val added = mutableListOf<RolePlayCorrectionDto>()
         var audio: RolePlayAudioDto? = RolePlayAudioDto(base64 = Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3)))
 
@@ -33,8 +35,9 @@ class RolePlaySessionTest {
             listOf(RolePlayMessageDto("a1", "assistant", "Hola."), RolePlayMessageDto("u1", "user", "Me duele la garganta.")),
             RolePlaySummaryDto("说得很好！", listOf(RolePlayCorrectionDto("", "¿Me lo puede repetir?", "您能再说一遍吗？", "很有用。"))),
         )
-        override suspend fun turn(id: String, text: String, clientId: String): RolePlayTurnDto {
+        override suspend fun turn(id: String, text: String, clientId: String, unsure: List<String>): RolePlayTurnDto {
             turnIds += clientId
+            unsureSent += unsure
             if (failTurns > 0) {
                 failTurns--
                 throw turnError
@@ -90,12 +93,20 @@ class RolePlaySessionTest {
         s.partial("Hola, quiero")
         assertEquals("Hola, quiero", s.chat.value.partial)
         s.recordingStopped()
-        s.heard(Heard.Text(" Hola, quiero pedir cita. ", "live"), releasedAt = 1_000L)
+        s.heard(Heard.Text(" Hola, quiero pedir cita. ", "live", listOf("pedir cita")), releasedAt = 1_000L)
+        // What was heard shows first (重说 / 发送); 发送 sends at once.
+        assertEquals(TalkPhase.REVIEW, s.chat.value.phase)
+        assertEquals("Hola, quiero pedir cita.", s.chat.value.review?.text)
+        assertTrue(backend.turnIds.isEmpty())
+        s.confirm()
         assertEquals(TalkPhase.THINKING, s.chat.value.phase)
+        assertNull(s.chat.value.review)
+        assertEquals(listOf("pedir cita"), s.chat.value.lines.last().unsure)
         assertEquals("Hola, quiero pedir cita.", s.chat.value.lines.last().text)
         advanceUntilIdle()
         assertEquals(TalkPhase.READY, s.chat.value.phase)
         assertEquals(listOf(false, true, false), s.chat.value.lines.map { it.mine })
+        assertEquals(listOf(listOf("pedir cita")), backend.unsureSent)
         assertEquals(2, player.played.size)
         val turn = events.single { it.first == "es.roleplay_turn" }.second
         assertEquals("ok", turn["result"])
@@ -190,6 +201,33 @@ class RolePlaySessionTest {
         advanceUntilIdle()
         assertEquals(TalkPhase.ENDED, s.chat.value.phase)
         assertEquals(1, s.summary.value!!.items.size)
+    }
+
+    @Test fun whatWasHeardGoesByItselfUnlessSheReRecordsIt() = runTest {
+        val backend = FakeBackend()
+        val s = session(backend, FakePlayer(), mutableListOf())
+        s.start("casero_averia", "A2", null)
+        advanceUntilIdle()
+        // 重说: nothing is sent, she holds the button again.
+        s.heard(Heard.Text("El calendario no funciona.", "live", listOf("calendario")), 0L)
+        s.redo()
+        assertEquals(TalkPhase.READY, s.chat.value.phase)
+        advanceUntilIdle()
+        assertTrue(backend.turnIds.isEmpty())
+        // Holding the button during the review also re-records.
+        s.heard(Heard.Text("El calentador no funciona.", "live"), 0L)
+        s.recordingStarted()
+        assertNull(s.chat.value.review)
+        advanceUntilIdle()
+        assertTrue(backend.turnIds.isEmpty())
+        // Left alone, it goes after REVIEW_MS.
+        s.recordingStopped()
+        s.heard(Heard.Text("El calentador no funciona.", "live"), 0L)
+        advanceTimeBy(RolePlaySession.REVIEW_MS - 100)
+        assertTrue(backend.turnIds.isEmpty())
+        advanceUntilIdle()
+        assertEquals(1, backend.turnIds.size)
+        assertEquals("El calentador no funciona.", s.chat.value.lines[1].text)
     }
 
     @Test fun anEndedPastConversationOpensOnItsFeedback() = runTest {

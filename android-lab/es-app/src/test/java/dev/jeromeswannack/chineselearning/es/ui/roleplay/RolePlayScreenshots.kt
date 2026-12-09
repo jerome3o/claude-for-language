@@ -39,7 +39,7 @@ class RolePlayScreenshots {
 
     private val lines = listOf(
         RolePlayLine("a1", false, "Buenos días. ¿En qué le puedo ayudar?", hasAudio = true),
-        RolePlayLine("u1", true, "Hola, quiero pedir un cita con mi médico, por favor."),
+        RolePlayLine("u1", true, "Hola, quiero pedir un cita con mi médico, por favor.", unsure = listOf("un cita")),
         RolePlayLine("a2", false, "Claro. ¿Me dice su nombre y su fecha de nacimiento?", hasAudio = true),
         RolePlayLine("u2", true, "Me llamo Li Na, nací el doce de marzo de mil novecientos noventa."),
         RolePlayLine("a3", false, "Vale, gracias. ¿Qué le pasa? ¿Desde cuándo se encuentra mal?", hasAudio = true),
@@ -74,6 +74,16 @@ class RolePlayScreenshots {
 
     @Test fun chatRecording() = shoot("es-roleplay-06-recording") {
         RolePlayChatScreen(RolePlayChatUi(title = "在医疗中心预约看病", level = "A2", lines = lines, phase = TalkPhase.RECORDING, partial = "Tengo fiebre y me duele la"), 0.6f, RolePlayChatActions())
+    }
+
+    @Test fun chatReview() = shoot("es-roleplay-06b-heard-review") {
+        RolePlayChatScreen(
+            RolePlayChatUi(
+                title = "在医疗中心预约看病", level = "A2", lines = lines, phase = TalkPhase.REVIEW,
+                review = PendingTurn("Tengo fiebre y me duele la garganta desde hace tres días.", "live", listOf("la garganta"), 0L),
+            ),
+            0f, RolePlayChatActions(),
+        )
     }
 
     @Test fun chatThinking() = shoot("es-roleplay-07-thinking") {

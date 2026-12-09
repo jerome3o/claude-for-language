@@ -4,6 +4,8 @@ import dev.jeromeswannack.chineselearning.lab.data.HttpException
 import dev.jeromeswannack.chineselearning.lab.data.UnauthorizedException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,10 +14,17 @@ import kotlinx.coroutines.launch
 import java.util.Base64
 import java.util.UUID
 
-/** One line on screen: Claude's (with its clip when it came) or hers. */
-data class RolePlayLine(val id: String, val mine: Boolean, val text: String, val hasAudio: Boolean = false)
+/** One line on screen: Claude's (with its clip when it came) or hers ([unsure] = words recognition may have misheard). */
+data class RolePlayLine(val id: String, val mine: Boolean, val text: String, val hasAudio: Boolean = false, val unsure: List<String> = emptyList())
 
-enum class TalkPhase { STARTING, READY, RECORDING, TRANSCRIBING, THINKING, ENDING, ENDED }
+/**
+ * REVIEW = what was heard is shown ("我们听到你说：…") for [RolePlaySession.REVIEW_MS] before it is sent:
+ * 重说 (or holding the button again) re-records it, 发送 sends at once.
+ */
+enum class TalkPhase { STARTING, READY, RECORDING, TRANSCRIBING, REVIEW, THINKING, ENDING, ENDED }
+
+/** Her take, heard, waiting to be sent. */
+data class PendingTurn(val text: String, val via: String?, val unsure: List<String>, val releasedAt: Long)
 
 enum class RolePlayNoticeKind { INFO, WARNING, OFFLINE }
 
@@ -32,8 +41,10 @@ data class RolePlayChatUi(
     val notice: RolePlayNotice? = null,
     /** The line whose clip is playing. */
     val playingId: String? = null,
+    /** REVIEW: what was heard. */
+    val review: PendingTurn? = null,
 ) {
-    val canTalk get() = phase == TalkPhase.READY || phase == TalkPhase.RECORDING
+    val canTalk get() = phase == TalkPhase.READY || phase == TalkPhase.RECORDING || phase == TalkPhase.REVIEW
     val canEnd get() = phase == TalkPhase.READY && lines.isNotEmpty()
 }
 
@@ -51,7 +62,8 @@ data class RolePlaySummaryUi(
 
 /** What her take came to (EsRecorder's EsTranscript, without the file). */
 sealed interface Heard {
-    data class Text(val text: String, val via: String) : Heard
+    /** [unsure] = spans Soniox gave a low confidence (EsRecorder.unsure). */
+    data class Text(val text: String, val via: String, val unsure: List<String> = emptyList()) : Heard
     data object Offline : Heard
     data object Failed : Heard
     data object SignedOut : Heard
@@ -95,6 +107,7 @@ class RolePlaySession(
     private var pending: (() -> Unit)? = null
     private var startedAt = 0L
     private var scenarioId = ""
+    private var reviewJob: Job? = null
 
     /** Opens a new scene: Claude speaks first. */
     fun start(scenarioId: String, level: String, custom: String?) {
@@ -136,7 +149,7 @@ class RolePlaySession(
             scope.launch {
                 try {
                     val d = backend.detail(c.id)
-                    val lines = d.messages.map { RolePlayLine(it.id, mine = it.role == "user", text = it.text) }
+                    val lines = d.messages.map { RolePlayLine(it.id, mine = it.role == "user", text = it.text, unsure = it.unsure) }
                     val ended = d.conversation.ended
                     _chat.update {
                         it.copy(
@@ -163,7 +176,8 @@ class RolePlaySession(
     /** The mic opened: Claude's clip stops, her words appear as she speaks. */
     fun recordingStarted() {
         player.stop()
-        _chat.update { it.copy(phase = TalkPhase.RECORDING, partial = "", notice = null, playingId = null) }
+        reviewJob?.cancel()
+        _chat.update { it.copy(phase = TalkPhase.RECORDING, partial = "", notice = null, playingId = null, review = null) }
     }
 
     fun partial(text: String) {
@@ -188,7 +202,7 @@ class RolePlaySession(
     fun heard(h: Heard, releasedAt: Long) {
         val turnNo = _chat.value.lines.count { it.mine } + 1
         when (h) {
-            is Heard.Text -> if (h.text.isBlank()) notHeard(turnNo) else send(h.text.trim(), h.via, releasedAt)
+            is Heard.Text -> if (h.text.isBlank()) notHeard(turnNo) else review(PendingTurn(h.text.trim(), h.via, h.unsure, releasedAt))
             Heard.Failed -> notHeard(turnNo)
             Heard.Offline -> {
                 track("es.roleplay_turn", mapOf("n" to turnNo, "result" to "offline"))
@@ -203,19 +217,43 @@ class RolePlaySession(
         _chat.update { it.copy(phase = TalkPhase.READY, partial = "", notice = RolePlayNotice(RolePlayZh.NOT_HEARD, RolePlayNoticeKind.INFO)) }
     }
 
+    /** What was heard, shown; sent by itself after [REVIEW_MS] unless she re-records it. */
+    private fun review(p: PendingTurn) {
+        reviewJob?.cancel()
+        _chat.update { it.copy(phase = TalkPhase.REVIEW, partial = "", notice = null, review = p) }
+        reviewJob = scope.launch {
+            delay(REVIEW_MS)
+            if (_chat.value.review === p) confirm()
+        }
+    }
+
+    /** 发送 (or the review's time is up). */
+    fun confirm() {
+        val p = _chat.value.review ?: return
+        reviewJob?.cancel()
+        _chat.update { it.copy(review = null) }
+        send(p.text, p.via, p.releasedAt, p.unsure)
+    }
+
+    /** 重说: the heard text is dropped; she holds the button again. */
+    fun redo() {
+        reviewJob?.cancel()
+        _chat.update { it.copy(phase = TalkPhase.READY, review = null, notice = null) }
+    }
+
     /** Sends her line; Claude answers in role and its clip plays. */
-    fun send(text: String, via: String?, releasedAt: Long?) {
+    fun send(text: String, via: String?, releasedAt: Long?, unsure: List<String> = emptyList()) {
         val id = conversationId ?: return
         val clientId = newId()
         val localId = "me-$clientId"
         val turnNo = _chat.value.lines.count { it.mine } + 1
-        _chat.update { it.copy(lines = it.lines + RolePlayLine(localId, mine = true, text = text), phase = TalkPhase.THINKING, partial = "", notice = null) }
+        _chat.update { it.copy(lines = it.lines + RolePlayLine(localId, mine = true, text = text, unsure = unsure), phase = TalkPhase.THINKING, partial = "", notice = null) }
         lateinit var attempt: () -> Unit
         attempt = {
             _chat.update { it.copy(phase = TalkPhase.THINKING, notice = null) }
             scope.launch {
                 try {
-                    val r = backend.turn(id, text, clientId)
+                    val r = backend.turn(id, text, clientId, unsure)
                     _chat.update { s -> s.copy(lines = s.lines.map { l -> if (l.id == localId && r.said.id != null) l.copy(id = r.said.id) else l }) }
                     claudeSaid(r.line, r.audio, r.audio_error, releasedAt, via, turnNo)
                 } catch (e: CancellationException) {
@@ -344,10 +382,14 @@ class RolePlaySession(
     }
 
     fun release() {
+        reviewJob?.cancel()
         player.stop()
     }
 
     companion object {
+        /** How long what was heard shows before it goes (重说 / 发送 meanwhile). */
+        const val REVIEW_MS = 1_500L
+
         /** The analytics' result enum of a failed call. */
         fun outcome(e: Throwable): String = if (e is java.io.IOException && e !is HttpException && e !is UnauthorizedException) "offline" else "failed"
     }

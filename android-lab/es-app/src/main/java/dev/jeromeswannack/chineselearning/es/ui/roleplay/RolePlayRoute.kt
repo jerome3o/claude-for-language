@@ -38,7 +38,8 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
     val player = remember { MediaLinePlayer(context) }
     val backend = remember { ApiRolePlayBackend(app.repo.api) }
     var session by remember { mutableStateOf<RolePlaySession?>(null) }
-    val recorder = remember { EsRecorder(context, app.repo.api, scope) }
+    // Spanish only: a 'zh' hint can flip a weak A2 accent into Chinese (docs/SPANISH_APP.md "Transcription").
+    val recorder = remember { EsRecorder(context, app.repo.api, scope, languageHints = listOf("es")) }
     var step by remember { mutableStateOf(RolePlayStep.PICK) }
     var pick by remember { mutableStateOf(RolePlayPickUi(offline = !EsRecorder.isOnline(context))) }
     var pressAt by remember { mutableStateOf(0L) }
@@ -124,6 +125,8 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
                     onEnd = { s.end { step = RolePlayStep.SUMMARY } },
                     onReplay = s::replay,
                     onRetry = s::retry,
+                    onRedo = s::redo,
+                    onSendNow = s::confirm,
                     onShowFeedback = { step = RolePlayStep.SUMMARY },
                     onPressStart = {
                         if (!EsRecorder.hasPermission(context)) {
@@ -144,7 +147,7 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
                                 scope.launch {
                                     val take = recorder.stop()
                                     val heard = when (val t = take?.transcript) {
-                                        is EsTranscript.Text -> Heard.Text(t.text, t.via)
+                                        is EsTranscript.Text -> Heard.Text(t.text, t.via, if (t.via == "live") recorder.unsure.value else emptyList())
                                         EsTranscript.Offline -> Heard.Offline
                                         EsTranscript.SignedOut -> Heard.SignedOut
                                         EsTranscript.Failed, null -> Heard.Failed

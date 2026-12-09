@@ -9,8 +9,9 @@
  *                                          → 201 { conversation, line: { id, text }, audio } — Claude opens
  *                                          the scene (idempotent by client_id: a resend gets the same one)
  *   GET    /api/es/roleplay/:id          → { conversation, messages: [{ id, role, text }], summary | null }
- *   POST   /api/es/roleplay/:id/turns    { text, client_id? } → { said: { id, text }, line: { id, text }, audio }
- *                                          — her transcribed line, Claude's answer in role and its clip;
+ *   POST   /api/es/roleplay/:id/turns    { text, client_id?, unsure?: string[] } → { said: { id, text }, line: { id, text }, audio }
+ *                                          — her transcribed line (+ the spans the recognizer was unsure of),
+ *                                          Claude's answer in role and its clip;
  *                                          a resend (same client_id) gets the stored answer again
  *   POST   /api/es/roleplay/:id/end      → { summary: { overall, corrections: [{ said, better, meaning,
  *                                          why }] } } — "结束": the corrections (structuredCall), stored;
@@ -28,6 +29,7 @@ import { Hono, type Context } from 'hono';
 import type { Env, User } from '../../types';
 import {
   cleanEsRolePlayText,
+  cleanEsRolePlayUnsure,
   esRolePlayTitle,
   parseEsRolePlayStart,
   parseStoredEsRolePlay,
@@ -73,9 +75,24 @@ function audioBody(speech: EsRolePlaySpeech) {
   return speech.ok ? { audio: { mime: speech.mime, base64: speech.base64, voice: speech.voice } } : { audio: null, audio_error: speech.reason };
 }
 
+/** The unsure spans stored on her message (meta JSON). */
+function unsureOf(meta: string | null): string[] {
+  try {
+    const v = meta ? (JSON.parse(meta) as { unsure?: unknown }) : null;
+    return Array.isArray(v?.unsure) ? v!.unsure.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Text lines of the thread, in order (what the model and the app see). */
 function linesOf(rows: readonly store.MessageRow[]): StoredLine[] {
-  return rows.filter((m) => !m.status && m.content_type === 'text').map((m) => ({ role: m.role, content: m.content, content_type: m.content_type, status: m.status }));
+  return rows
+    .filter((m) => !m.status && m.content_type === 'text')
+    .map((m) => {
+      const unsure = m.role === 'user' ? unsureOf(m.meta) : [];
+      return { role: m.role, content: m.content, content_type: m.content_type, status: m.status, ...(unsure.length ? { unsure } : {}) };
+    });
 }
 
 /** A model failure as the app reads it: 503 retryable (busy, timeout) or 502 (refused). */
@@ -125,7 +142,12 @@ roleplay.get('/:id', async (c) => {
   const thread = await store.getEsRolePlayThread(c.env.DB, user.id, c.req.param('id'));
   if (!thread) return c.json({ error: 'Not found' }, 404);
   const rows = await store.getThreadMessages(c.env.DB, thread.id);
-  const messages = rows.filter((m) => m.content_type === 'text' && !m.status).map((m) => ({ id: m.id, role: m.role, text: m.content }));
+  const messages = rows
+    .filter((m) => m.content_type === 'text' && !m.status)
+    .map((m) => {
+      const unsure = m.role === 'user' ? unsureOf(m.meta) : [];
+      return { id: m.id, role: m.role, text: m.content, ...(unsure.length ? { unsure } : {}) };
+    });
   const summaryRow = rows.find((m) => m.content_type === store.ES_ROLEPLAY_SUMMARY_TYPE);
   return c.json({
     conversation: conversationOf(thread, messages.filter((m) => m.role === 'user').length),
@@ -167,7 +189,7 @@ roleplay.post('/:id/turns', async (c) => {
   }
   const [speech, ids] = await Promise.all([
     speakEsRolePlayLine(c.env, line, user.es_voice, ctx.level),
-    store.appendEsRolePlayExchange(c.env.DB, thread.id, { content: text, clientId }, line),
+    store.appendEsRolePlayExchange(c.env.DB, thread.id, { content: text, clientId, unsure: cleanEsRolePlayUnsure(body?.unsure, text) }, line),
   ]);
   return c.json({ said: { id: ids.userId, text }, line: { id: ids.replyId, text: line }, ...audioBody(speech) });
 });
