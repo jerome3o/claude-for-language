@@ -3984,11 +3984,11 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     picked example → surface `translate` (its English as `prompt_en`, its Chinese as the model answer, the word + meaning as
     the focus); his own sentence → `read_sentence` (the word + its meaning — the read card's very request, so a cached read
     is shared). Saying one of the note's example sentences (the picked one or any other) = no read at all; nothing wrong
-    → nothing under the row; otherwise the flags / "Mostly clear" + **✨ Say it better** (the sentence-fix path,
-    told "Say “<English>” in Chinese, using 银行." or the read card's task; his sentence minimally rewritten + one line why,
-    ▶ + 🎤 Say it — ONE card with ONE why; the chips are plain labels, the chip's own reason
-    (`POST /api/instant-feedback/explain`) only the fallback why when the rewrite failed; docs/INSTANT_FEEDBACK.md "One Say
-    it better card") + Open in Coach. Practice only: no extra review
+    → nothing under the row; otherwise the small flag / "Mostly clear" pill and **the better version made automatically**
+    (Dec 2026; the sentence-fix path on the small model, told "Say “<English>” in Chinese, using 银行." or the read card's
+    task): a tiny spinner on the pill, then ✨ and the better hanzi as one grey line; a tap expands it (pinyin, English, the
+    one-line why, ▶ + 🎤 Say it, a small "Open in Coach ›" link); nothing to change / failed → the pill alone (a tap opens
+    the chip's own reason). No big buttons (docs/INSTANT_FEEDBACK.md "The better version, automatically"). Practice only: no extra review
     event, the rating is never blocked; offline → just the word match.
   - **Word ✓, sentence ✓ / ≈ / ✗** (Nov 2026, Jerome on 方面: picked 他在学习方面很聪明, said 学习方面他很聪明, and the row was
     fully green — "I got the WORD right but didn't really say the sentence right"): the row takes the SENTENCE's colour
@@ -4050,11 +4050,13 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   better / ✗ Sentence unclear / … while it's read / grey when there is no read; docs/INSTANT_FEEDBACK.md). Under it
   **Jev's instant read** of the sentence (`POST /api/instant-feedback`, surface `read_sentence`, ~0.1 s) — **only when
   there is something to say** ("Quiet when clear"): nothing wrong (clean, or unsure but fully clear) → nothing at all;
-  one of the note's example sentences said → no read at all; flagged → "≈ Could be more natural" / "Hard to follow" /
-  "Something's off" + **✨ Say it better** (the sentence-making fix path, `POST /api/lessons/sentence-fix`, his sentence
-  minimally rewritten + one line why, cached) and **Open in Coach**; unsure with a slip → "Mostly clear" + both buttons.
-  The Coach is always one tap away in ⋯ → Sentence coach. The rewrite gets ▶ +
-  🎤 Say it (PractiseSentence / Lab `PractiseSentenceRow`). Practice only: no new review event, the rating is never
+  one of the note's example sentences said → no read at all; flagged → a small "≈ Could be more natural" / "Hard to
+  follow" / "Something's off" pill (unsure with a slip → "Mostly clear") and **the better version made automatically**
+  (Dec 2026 — no ✨ Say it better / Open in Coach buttons any more; the sentence-making fix path on the small model,
+  `POST /api/lessons/sentence-fix { fast: true }`, his sentence minimally rewritten + one line why, cached for everyone):
+  a tiny spinner on the pill → ✨ + the better hanzi as one muted line → tap to expand (pinyin, English, why, ▶ + 🎤 Say
+  it — PractiseSentence / Lab `PractiseSentenceRow` — and a small "Open in Coach ›" link); docs/INSTANT_FEEDBACK.md
+  "The better version, automatically". The Coach is always one tap away in ⋯ → Sentence coach too. Practice only: no new review event, the rating is never
   blocked; offline / no read → nothing extra. No question-side tip (removed Nov 2026 — "it's going to get old really
   quick"). Web `components/instantFeedback/`, Lab
   `ui/study/InstantFeedbackViews.kt`; E2E `read-card-sentence.spec.ts`.

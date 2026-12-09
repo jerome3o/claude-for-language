@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,8 +25,9 @@ import org.junit.Test
 
 /**
  * A read card's word used in a sentence (docs/INSTANT_FEEDBACK.md): "✓ Used in a sentence" + Jev's instant read —
- * nothing at all when nothing is wrong (the box ✓ green: "Quiet when clear"), ≈ Could be more natural with ✨ Say it better /
- * Open in Coach (the box ≈ yellow), ✗ when it makes no sense, the rewrite with its why and ▶ + 🎤 Say it. The word's ✓ is a
+ * nothing at all when nothing is wrong (the box ✓ green: "Quiet when clear"), the small "Could be more natural" pill (the box
+ * ≈ yellow) whose better version is made automatically — a tiny spinner, then ✨ and the better hanzi as one grey line, a
+ * tap expanding it (why, ▶ + 🎤 Say it, "Open in Coach ›") — ✗ when it makes no sense. No big buttons. The word's ✓ is a
  * green pill inside the box, the box the SENTENCE's colour (core InstantFeedback.sentenceTone). The web's
  * read-card-sentence.spec.ts screenshots.
  */
@@ -51,9 +53,12 @@ class InstantFeedbackScreenshots : LabScreenshotTest() {
 
     @Test fun clean() = shoot("instant-01-sentence-clean") { Box("我今天下午要去银行取钱", InstantLineUi("done", read(cleanSignals))) }
     @Test fun cleanDark() = shoot("instant-02-sentence-clean-dark", dark = true) { Box("我今天下午要去银行取钱", InstantLineUi("done", read(cleanSignals))) }
-    @Test fun flagged() = shoot("instant-03-sentence-flagged") { Box("银行我去了明天", InstantLineUi("done", read(cleanSignals.copy(natural = 2, p_better = 0.85)))) }
-    @Test fun fixed() = shoot("instant-04-say-it-better") { Box("银行我去了明天", InstantLineUi("done", read(cleanSignals.copy(natural = 2, p_better = 0.85)), fixState = "done", fix = fix)) }
-    @Test fun fixedDark() = shoot("instant-05-say-it-better-dark", dark = true) { Box("银行我去了明天", InstantLineUi("done", read(cleanSignals.copy(natural = 2, p_better = 0.85)), fixState = "done", fix = fix)) }
+    private val flaggedRead = read(cleanSignals.copy(natural = 2, p_better = 0.85))
+    @Test fun flagged() = shoot("instant-03-sentence-flagged-making-better") { Box("银行我去了明天", InstantLineUi("done", flaggedRead, fixState = "loading")) }
+    @Test fun betterReady() = shoot("instant-04-better-ready") { Box("银行我去了明天", InstantLineUi("done", flaggedRead, fixState = "ready", fix = fix)) }
+    @Test fun betterExpanded() = shoot("instant-05-better-expanded") { Box("银行我去了明天", InstantLineUi("done", flaggedRead, fixState = "ready", fix = fix, expanded = true)) }
+    @Test fun betterExpandedDark() = shoot("instant-06-better-expanded-dark", dark = true) { Box("银行我去了明天", InstantLineUi("done", flaggedRead, fixState = "ready", fix = fix, expanded = true)) }
+    @Test fun betterSame() = shoot("instant-11-better-nothing-to-change") { Box("银行我去了明天", InstantLineUi("done", flaggedRead, fixState = "same")) }
     @Test fun unclear() = shoot("instant-08-sentence-unclear") { Box("我乱银行去吗吗", InstantLineUi("done", read(cleanSignals.copy(understandable = 1, errors = "serious", natural = 1, p_better = 0.97)))) }
     @Test fun exampleSaid() = shoot("instant-09-sentence-example") { Box("我去银行取钱", InstantLineUi("none"), example = true) }
     @Test fun reading() = shoot("instant-10-sentence-reading") { Box("我今天下午要去银行取钱", InstantLineUi("loading")) }
@@ -78,7 +83,8 @@ class InstantFeedbackScreenshots : LabScreenshotTest() {
         compose.setContent { LabTheme { InstantWhileChecking(body, checking = true, preview = read(cleanSignals.copy(natural = 2, p_better = 0.85))) } }
         compose.mainClock.advanceTimeBy(500)
         assertEquals(1, count("${InstantFeedbackTags.CHIP}-more_natural"))
-        assertEquals(0, count(InstantFeedbackTags.SAY_BETTER))
+        assertEquals(0, count(InstantFeedbackTags.SPINNER))
+        assertEquals(0, count(InstantFeedbackTags.BETTER_LINE))
         assertEquals(0, count(InstantFeedbackTags.COACH))
     }
 
@@ -93,7 +99,7 @@ class InstantFeedbackScreenshots : LabScreenshotTest() {
         assertEquals(1, count("$YOU_SAID_TONE_TAG-right"))
         assertEquals(0, count("${InstantFeedbackTags.CHIP}-natural"))
         assertEquals(0, count("${InstantFeedbackTags.CHIP}-clear"))
-        assertEquals(0, count(InstantFeedbackTags.SAY_BETTER))
+        assertEquals(0, count(InstantFeedbackTags.PILL))
         assertEquals(0, count(InstantFeedbackTags.COACH))
         assertEquals(0, count(YOU_SAID_COACH_TAG))
     }
@@ -102,33 +108,66 @@ class InstantFeedbackScreenshots : LabScreenshotTest() {
         compose.setContent { LabTheme { Box("我明天要去银行办事", InstantLineUi("done", read(cleanSignals.copy(p_better = 0.3)))) } }
         compose.mainClock.advanceTimeBy(500)
         assertEquals(1, count("$YOU_SAID_TONE_TAG-right"))
-        assertEquals(0, count(InstantFeedbackTags.SAY_BETTER))
+        assertEquals(0, count(InstantFeedbackTags.PILL))
         assertEquals(0, count(InstantFeedbackTags.COACH))
     }
 
     @Test fun aSlipIsMostlyClearAndYellow() {
-        compose.setContent { LabTheme { Box("我去了银行取钱", InstantLineUi("done", read(cleanSignals.copy(errors = "minor", p_better = 0.3)))) } }
+        compose.setContent { LabTheme { Box("我去了银行取钱", InstantLineUi("done", read(cleanSignals.copy(errors = "minor", p_better = 0.3)), fixState = "loading")) } }
         compose.mainClock.advanceTimeBy(500)
         assertEquals(1, count("$YOU_SAID_TONE_TAG-close"))
         assertEquals(1, count("${InstantFeedbackTags.CHIP}-mostly_clear"))
-        assertEquals(1, count(InstantFeedbackTags.SAY_BETTER))
-        assertEquals(1, count(InstantFeedbackTags.COACH))
+        assertEquals(1, count(InstantFeedbackTags.SPINNER))
+        assertEquals(0, count(InstantFeedbackTags.COACH))
     }
 
-    @Test fun flaggedOffersSayItBetterAndTheCoach() {
-        compose.setContent { LabTheme { Box("银行我去了明天", InstantLineUi("done", read(cleanSignals.copy(natural = 2, p_better = 0.85)))) } }
+    /** Dec 2026: flagged → spinner on the pill → ✨ + the grey hanzi line → a tap expands it; no big buttons. */
+    @Test fun flaggedMakesTheBetterVersionAutomatically() {
+        compose.setContent { LabTheme { Box("银行我去了明天", InstantLineUi("done", flaggedRead, fixState = "loading")) } }
         compose.mainClock.advanceTimeBy(500)
         assertEquals(1, count("${InstantFeedbackTags.CHIP}-more_natural"))
-        assertEquals(1, count(InstantFeedbackTags.SAY_BETTER))
-        assertEquals(1, count(InstantFeedbackTags.COACH))
+        assertEquals(1, count(InstantFeedbackTags.SPINNER))
+        assertEquals(0, count(InstantFeedbackTags.BETTER_LINE))
+        assertEquals(0, count(InstantFeedbackTags.COACH))
         assertEquals(1, count("$YOU_SAID_TONE_TAG-close"))
+    }
+
+    @Test fun readyShowsTheGreyLineAndExpandsOnTap() {
+        compose.setContent { LabTheme { Box("银行我去了明天", InstantLineUi("done", flaggedRead, fixState = "ready", fix = fix)) } }
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(0, count(InstantFeedbackTags.SPINNER))
+        assertEquals(1, count(InstantFeedbackTags.BETTER_LINE))
+        assertEquals(1, compose.onAllNodes(androidx.compose.ui.test.hasText("✨ ", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, count(InstantFeedbackTags.FIX))
+        assertEquals(0, count(InstantFeedbackTags.COACH))
+        compose.onNode(hasTestTag(InstantFeedbackTags.BETTER_LINE), useUnmergedTree = true).performClick()
+        compose.mainClock.advanceTimeBy(300)
+        assertEquals(1, count(InstantFeedbackTags.FIX))
+        assertEquals(1, count(InstantFeedbackTags.FIX_WHY))
+        assertEquals(0, count(InstantFeedbackTags.BETTER_LINE))
+        assertEquals(1, count(InstantFeedbackTags.COACH))
+        assertEquals(1, compose.onAllNodes(androidx.compose.ui.test.hasText(InstantFeedback.COACH_LABEL), useUnmergedTree = true).fetchSemanticsNodes().size)
+        // The pill collapses it again.
+        compose.onNode(hasTestTag(InstantFeedbackTags.PILL), useUnmergedTree = true).performClick()
+        compose.mainClock.advanceTimeBy(300)
+        assertEquals(0, count(InstantFeedbackTags.FIX))
+        assertEquals(1, count(InstantFeedbackTags.BETTER_LINE))
+    }
+
+    @Test fun nothingToChangeIsThePillAlone() {
+        compose.setContent { LabTheme { Box("银行我去了明天", InstantLineUi("done", flaggedRead, fixState = "same")) } }
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(1, count("${InstantFeedbackTags.CHIP}-more_natural"))
+        assertEquals(0, count(InstantFeedbackTags.SPINNER))
+        assertEquals(0, count(InstantFeedbackTags.BETTER_LINE))
+        assertEquals(0, count(InstantFeedbackTags.FIX))
     }
 
     @Test fun anExampleIsGreenWithNothingUnder() {
         compose.setContent { LabTheme { Box("我去银行取钱", InstantLineUi("none"), example = true) } }
         compose.mainClock.advanceTimeBy(500)
         assertEquals(1, count("$YOU_SAID_TONE_TAG-right"))
-        assertEquals(0, count(InstantFeedbackTags.SAY_BETTER))
+        assertEquals(0, count(InstantFeedbackTags.PILL))
     }
 
     @Test fun whileCheckingAQuietReadShowsNothing() {

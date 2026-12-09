@@ -44,7 +44,8 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
  * a tap picks one (outlined, ✓, "Say this in Chinese:") and the 🎤 records his Chinese for it; a second tap clears it.
  * Answer: a spoken answer holding the word in a sentence is right ("✓ Used in a sentence", SpokenResultRow `sentence`);
  * under it the example he translated ("The example: … ▶") and Jev's instant read of his sentence (InstantSentenceLine:
- * chips that open a reason, ✓ Natural + 💬 Coach, or the flags + ✨ Say it better + Open in Coach).
+ * nothing when it's fine, else a small flag pill with the better version made automatically — the grey hanzi line, tap
+ * to expand).
  */
 
 object ProductionSentenceTags {

@@ -29,7 +29,7 @@ things means that I said the thing well."
   the Coach stays in the card's ⋯ → Sentence coach. While Claude checks the same answer: nothing either (Claude's card is
   the word), and after it no kept pill — Claude is not told about one (`reviewPillIds` → []).
 - **Something small still says so**: unsure with a minor error, understandable 3 or meaning "partly" → **"Mostly clear"**
-  (+ ✨ Say it better / Open in Coach; "Mostly clear · checking…" while Claude checks). Every flag shows as before.
+  (+ the better version, automatic since Dec 2026; "Mostly clear · checking…" while Claude checks). Every flag shows as before.
 - **An example sentence said = no read at all** (`matchedExampleSentence`, `shared/instant-feedback/exampleMatch.ts`, Lab
   `InstantFeedback.matchedExample`, parity-tested): the take is the card's own sentence or a sentence of its set by the
   Coach's practise rule (`practiseSentence`: punctuation / spaces / numbers ignored, homophones by sound — 他 / 她 / 它 —,
@@ -37,19 +37,69 @@ things means that I said the thing well."
   card and the English → 汉字 card (the picked example first) show the green box alone.
 - Analytics: `feedback.instant_shown { …, quiet }` (quiet = nothing was shown).
 
-## One Say it better card (Nov 2026)
+## The better version, automatically (Dec 2026)
 
-Jerome: a chip's reason box ("≈ Could be more natural ▾" → "我整天逛了逛 doesn't quite fit…") and the ✨ Say it better card
-under it "do the same thing". Now ONE affordance on the read card and the English → 汉字 card (web `InstantFeedbackLine`,
-Lab `InstantSentenceLine` / `InstantLineContent`):
+Jerome (a sentence said in the homework pass, "the same principle applies to the other cards where I can record a
+sentence"): "I don't like how big the 'say it more naturally' and the 'open coach' buttons are … From the little Jev 'could
+be more natural' — if that gets flagged, we should automatically spin up Haiku to generate a more natural version of it …
+maybe we just show the better version, just the hanzi, in a grey light thing underneath it. Maybe when I click on it, it
+expands. Something lower profile."
 
-- the chips are **plain labels** (never toggles);
-- **✨ Say it better** opens ONE card: the better version (sentence, pinyin, English, ▶ + 🎤 Say it) and ONE why line — the
-  rewrite's own (`sentence-fix`'s `why`);
-- the chip's own reason (`POST /api/instant-feedback/explain`) is only the fallback why when the rewrite FAILED (the top
-  chip's; "Couldn't rewrite it right now." + that line) — never beside the rewrite's why. The endpoint stays for old
-  apps and the kept pill row after a Claude check (lessons), which still opens a reason per pill;
-- **Open in Coach** stays the one secondary action.
+The line on the read card (session + homework pass) and the English → 汉字 card — web `InstantFeedbackLine`, Lab
+`InstantSentenceLine` / `InstantLineContent`, one component each:
+
+```
+(nothing)                         a quiet read — unchanged ("Quiet when clear")
+[◌ Could be more natural]         flagged / Mostly clear: the better version is being made (a tiny spinner, no tap)
+[✨ Could be more natural]        ready — the first chip's glyph changes
+  我明天去银行。                    the better hanzi alone, one muted grey line (… when long)
+— tap the pill or the line —
+  A better way to say it
+  我明天去银行。 Wǒ míngtiān qù yínháng. I'm going to the bank tomorrow.
+  Time (明天) goes before the verb …   (the rewrite's one-line why)
+  ▶  🎤 Say it                       (PractiseSentence / PractiseSentenceRow, compact)
+  Open in Coach ›                    (a small text link)
+— tap again: collapsed to the grey line —
+[≈ Could be more natural]         nothing to change, or it failed / offline: the pill alone, no spinner left, no error;
+                                  a tap opens the chip's own reason (`/api/instant-feedback/explain`) + "Open in Coach ›"
+```
+
+- **No big buttons**: ✨ Say it better and Open in Coach are gone from the line. The Coach stays reachable as the small
+  "Open in Coach ›" link (and the card's ⋯ → Sentence coach).
+- **When** (shared `instantView(...).better`, Lab `InstantFeedback.view().better`, parity-tested): a flag, or unsure with
+  something small ("Mostly clear") — never on a quiet read, never while Claude checks the same answer
+  (`InstantWhileChecking`: chips only), never offline, and only where the surface gives a fix request (the line under
+  "You said", i.e. after he has said something — never on a question side). The first chip's glyph:
+  `instantChipLead(tone, status, first)` — `spinner` while loading, ✨ when ready, else the tone's ≈ / ✓ / nothing.
+- **The call**: `POST /api/lessons/sentence-fix { …, fast: true }` → `autoFixSentence` (services/sentence-making.ts):
+  the sentence-making fix (`fixMadeSentence`) with `HAIKU_MODEL` only — `structuredCall`, forced tool, thinking off,
+  2 attempts, NO larger fallback, 12 s timeout — told the flags as the problem (`instantFixProblem`). The same validated
+  `SentenceFix` (his sentence minimally rewritten + one line why; same-sound swaps refused). A tap on the lesson's ✨ Show a
+  fixed version keeps the larger model as its last attempt.
+- **"Nothing to change"**: when the model, told twice, still hands his sentence back, the reply is `{ fix: null, same:
+  true }` (cached too, beside the fix's row) and the line shows the pill alone — the flag is Jev's honest read, so it
+  stays; we just have no better version to show. Any other failure (busy, declined, offline) → the pill alone.
+- **Never twice**: the fix's cache in `lesson_answer_checks` (words + task + sentence, shared with the tapped fix) on the
+  server; on the device the app's fix map + a "same" set + the request on its way are shared (web `autoBetterSentence`,
+  Lab `SentenceFixCache.auto`), so a card that re-renders never asks again.
+- **E2E stand-in first**: `sentenceMakingDeps` answers with `fakeSentenceMakingClient` whenever `E2E_TEST_MODE` is
+  `true` (e.g. 银行我去了明天 → 我明天去银行。 + its why). Cost guard group **`ai`** (`/api/lessons/sentence-fix`, tested).
+- **Analytics** (enums / counts only): `feedback.instant_better_auto { surface, outcome (the route), result: ready | same
+  | failed | offline, cached, ms, where }`, `feedback.instant_better_open { surface, outcome, where }` (expanded);
+  `feedback.instant_coach` (the link), `feedback.instant_practise` (🎤 Say it) as before; `feedback.instant_improve` (the
+  old ✨ Say it better tap) is gone. Kotlin mirror `AnalyticsEvents.kt`.
+- Tests: `shared/instant-feedback/instant.test.ts` (+ parity `chipLeads`), `InstantFeedbackLine.test.tsx`, worker
+  `lesson-sentence-check.test.ts` / `sentence-making.test.ts` ("autoFixSentence"), Lab `InstantFeedbackParityTest`,
+  `InstantFeedbackScreenshots` (Roborazzi `instant-03…06`, `11`), `ProductionSentenceScreenshots`; E2E
+  `read-card-sentence.spec.ts`, `production-card-sentence.spec.ts`, `homework-pass-voice.spec.ts` ("the homework pass: a
+  flagged sentence"). Screenshots `docs/pr-screenshots/instant-better-line/`.
+
+### Before: one Say it better card (Nov 2026)
+
+Jerome: a chip's reason box and the ✨ Say it better card under it "do the same thing" — so the chips became plain labels
+and ✨ Say it better opened ONE card (the better version + the rewrite's one why line), the chip's reason only the fallback
+why when the rewrite failed, Open in Coach the one secondary button. Dec 2026 made that card automatic and small (above);
+the chip's reason is still the fallback, now on a tap of the pill.
 
 ## Word ✓, sentence ✓ / ≈ / ✗ (Nov 2026)
 
@@ -62,7 +112,7 @@ parity-tested) gives the "You said" box / row the SENTENCE's colour; the word's 
 | Tone | When | Box |
 |---|---|---|
 | `right` | an example said (`Matches the example`), or a read with nothing wrong (`isQuietInstant`) | ✓ green "Good sentence", nothing under it |
-| `close` | understandable but not good Chinese: a minor error, understandable 3, meaning partly (a paraphrase that drops / changes part of the picked example), Could be more natural, Something's off (errors serious), Check the target word | ≈ yellow "Sentence could be better" + the chips + ✨ Say it better / Open in Coach |
+| `close` | understandable but not good Chinese: a minor error, understandable 3, meaning partly (a paraphrase that drops / changes part of the picked example), Could be more natural, Something's off (errors serious), Check the target word | ≈ yellow "Sentence could be better" + the chips + the better version (automatic, Dec 2026) |
 | `wrong` | it makes no sense: Doesn't quite make sense (meaning no), Hard to follow (understandable ≤ 2), A target word is missing | ✗ red "Sentence unclear" + the chips + buttons |
 | `checking` | the read is on its way | blue dots "Checking the sentence…" — never green first |
 | `unknown` | no read (offline, a failure, no key) | grey "Used in a sentence", the word pill only |
@@ -82,11 +132,11 @@ Web `YouSaid` / `YouSaidRow` (`sentenceTone`), Lab `YouSaidBox` / `SpokenResultR
 |---|---|---|
 | Client | `worker/src/services/jev/client.ts` | `askJev(state, questions, deps)`: ONE batched request to `POST https://api.typesafe.ai/v1/systemone` (model `jev-latest`, bearer `TYPESAFE_AI_KEY`), 1.5 s hard timeout per attempt, one retry on 429 / 5xx / a network error within 2.5 s, **never throws** (null = the surface behaves as before). Nothing is logged but the status. |
 | Rubric | `worker/src/services/jev/rubric.ts` | The experiment's five questions (+ the "transcription slip" question on a spoken answer, "Transcription slips" below) — meaning (choice yes / partly / no), understandable (score 1–4), natural (score 1–4), errors (score serious / minor / none), better way (noul) — with a context per surface. The old yes/no "target words used right" question was dropped (it said yes to nearly everything); for `sentence_making` it is back as ONE question per target word with three options — correct / misused / missing (`targetWordQuestion`, experiment part 3) — read into `signals.target` (the worst word). `readJevSignals`: scores rounded to the nearest level. |
-| Route + view | `shared/instant-feedback/instant.ts` (Lab `core/…/InstantFeedback.kt`, parity-tested by `parity/fixtures/instant-feedback.ts`) | `instantRoute(signals)` → `clean` / `flagged` (+ flags, most important first) / `unsure`; `instantView(result, { claudeChecking, allowFinal })` → chips, whether to offer ✨ Say it better / the Coach, whether the ✓ is final; `instantFixProblem` (what Claude's fix is told); `isSentenceAttempt`, the read card's task line. |
+| Route + view | `shared/instant-feedback/instant.ts` (Lab `core/…/InstantFeedback.kt`, parity-tested by `parity/fixtures/instant-feedback.ts`) | `instantRoute(signals)` → `clean` / `flagged` (+ flags, most important first) / `unsure`; `instantView(result, { claudeChecking, allowFinal })` → chips, whether to make the better version automatically (`better`) / the Coach link, whether the ✓ is final; `instantChipLead` (the first chip's spinner / ✨); `instantFixProblem` (what Claude's fix is told); `isSentenceAttempt`, the read card's task line. |
 | Service | `worker/src/services/instant-feedback.ts` | Validates the request (`pickInstantInput`), builds the STATE (the same user turn Claude's check of that surface sees), caches the signals for everyone in `lesson_answer_checks` (`instant:` + surface + context + answer without punctuation; `exercise_type` `instant:<surface>`, verdict = route; `INSTANT_FEEDBACK_VERSION`). E2E_TEST_MODE → `fakeInstantSignals` FIRST. |
 | Endpoint | `worker/src/routes/instant-feedback.ts` | `POST /api/instant-feedback { surface, answer, input?, words?, task?, prompt_en?, model_answer?, model_pinyin?, exercise_type?, focus?, hints? }` → 200 `{ result: { route, flags, signals } \| null, cached, ms, reason? }` (null: no key = `unavailable`, Jev failed / timed out = `failed`); 400 `problems`. Cost guard group **`ai`**. |
-| Web | `frontend/src/api/instantFeedback.ts`, `components/instantFeedback/InstantFeedbackLine.tsx` | `getInstantFeedback` (never throws, 4 s client timeout, one request per distinct answer a session), `useInstantFeedback(request)`, `InstantFeedbackLine` (chips, ✨ Say it better → `/api/lessons/sentence-fix` → the rewrite + why + ▶ / 🎤 Say it, Open in Coach). |
-| Lab | `data/api/InstantFeedbackApi.kt`, `ui/study/InstantFeedbackViews.kt` | `InstantFeedbackCache.get` (same contract), `InstantSentenceLine`, `InstantLineContent` (stateless, screenshots). |
+| Web | `frontend/src/api/instantFeedback.ts`, `components/instantFeedback/InstantFeedbackLine.tsx`, `api/lessonPractice.ts` | `getInstantFeedback` (never throws, 4 s client timeout, one request per distinct answer a session), `useInstantFeedback(request)`, `InstantFeedbackLine` (the small chips; a flag → the better version made automatically, `autoBetterSentence` → `/api/lessons/sentence-fix { fast: true }`: spinner → ✨ + the grey hanzi line → tap: why, ▶ / 🎤 Say it, "Open in Coach ›"). |
+| Lab | `data/api/InstantFeedbackApi.kt`, `data/api/LessonsApi.kt` (`sentenceAutoFix`), `data/lessons/SentenceFixCache.kt` (`auto`), `ui/study/InstantFeedbackViews.kt` | `InstantFeedbackCache.get` (same contract), `InstantSentenceLine`, `InstantLineContent` (stateless, screenshots). |
 
 Surfaces (the `surface` field): `read_sentence` (a word card's word used in a sentence of his own — the read card, and the
 English → 汉字 card when no example was picked), `sentence_making`, `translate` (also the English → 汉字 card's picked
@@ -163,16 +213,19 @@ is not asked.
   (provider `typesafe`, model `jev-…`) by the app-wide fetch wrapper (`services/analytics/ai-usage.ts`), so it is in the
   AI dashboard (`ai_usage` MCP tool) and the daily AI cost cap like any model call. Plus `server.instant_feedback`
   (surface, outcome, flags, cached, ms, reason).
-- ✨ Say it better is a Claude call (the sentence-making fix: Haiku, Sonnet fallback, ~$0.002) — only on a tap, cached
-  for everyone.
+- The better version is ONE small-model call (Haiku only, ~1.2k input + ~150 output tokens ≈ **$0.002 a new sentence**;
+  a second attempt only when the first was refused) made automatically on a flagged / Mostly clear read — cached for
+  everyone, "nothing to change" too, so a sentence never costs twice. Roughly: a flagged read on maybe 1 in 3–4 of his
+  sentences → well under a cent a session. (Before Dec 2026: the same fix only on a tap, with a larger-model fallback.)
 - A cached read (the same sentence for the same word) costs nothing.
 
 ## Privacy
 
 The learner's sentence (text only, never a recording) is sent to TypeSafe — named on the privacy page (`/privacy`,
 `frontend/src/pages/PrivacyPage.tsx`) with the other processors. Analytics carry ids / enums / counts only:
-`feedback.instant_shown { surface, outcome, flags, cached, ms, where }`, `feedback.instant_improve { surface, outcome,
-result }`, `feedback.instant_coach { surface, outcome, quiet }`, `feedback.instant_practise { surface, result }`.
+`feedback.instant_shown { surface, outcome, flags, cached, ms, where }`, `feedback.instant_better_auto { surface, outcome,
+result, cached, ms }`, `feedback.instant_better_open { surface, outcome }`, `feedback.instant_coach { surface, outcome,
+quiet }`, `feedback.instant_practise { surface, result }`.
 
 ## Where it is used
 
@@ -188,13 +241,15 @@ and get immediate feedback — could I have said it better? is there a more idio
 - **Instant read** of the sentence (target word + its meaning as context, task "Use 银行 (bank) in a sentence of your
   own."), shown under "You said":
   - nothing wrong (clean, or unsure but fully clear) → nothing ("Quiet when clear"; the 💬 Coach pill went with it);
-  - flagged → its chips + **✨ Say it better** + **Open in Coach**;
-  - unsure with a slip → "Mostly clear" + both buttons;
+  - flagged → its small chips, and the better version made automatically (spinner → ✨ + the grey line → tap to expand);
+  - unsure with a slip → "Mostly clear", the same;
   - the box itself takes the sentence's tone ("Word ✓, sentence ✓ / ≈ / ✗").
-- **✨ Say it better** = the sentence-making fix path (`POST /api/lessons/sentence-fix`, words = [the word], told the
-  flags as the problem): his sentence minimally rewritten + one line why (the fix tool's new optional `why`), then ▶ +
-  🎤 Say it to practise it (PractiseSentence / Lab `PractiseSentenceRow`; nothing stored).
-- **Open in Coach** = the card's existing "Check in Coach" path (the sentence checked in a Claude thread, back to the card).
+- **The better version** = the sentence-making fix path on the small model (`POST /api/lessons/sentence-fix { fast: true
+  }`, words = [the word], told the flags as the problem): his sentence minimally rewritten + one line why, then ▶ + 🎤
+  Say it to practise it (PractiseSentence / Lab `PractiseSentenceRow`; nothing stored). "The better version,
+  automatically" above.
+- **Open in Coach ›** (a small link in the expanded version) = the card's existing "Check in Coach" path (the sentence
+  checked in a Claude thread, back to the card).
 - Never blocks rating; practice only (no new review event); offline → nothing extra (the take still matches the word).
 - No tip on the question side: the "Tip: say the word in a sentence for feedback" line of PR #812 was removed in
   Nov 2026 (Jerome: "It's going to get old really quick"); the card's "💡 Use in a sentence" prompt stays.
@@ -262,8 +317,8 @@ docs/STUDY_SESSION.md "Say the answer" → "Or say a sentence" (`shared/study/pr
 - A spoken answer holding the word in a sentence (`contains` + ≥ 2 more characters) is right: "✓ Used in a sentence".
 - The instant read, practice only, with no Claude grade behind it (`allowFinal`): a picked example → `translate` (its
   English, its Chinese as the model answer, the word as the focus) + "The example: … ▶" to compare; his own sentence →
-  `read_sentence` (the read card's request). Nothing when nothing is wrong / the flags + ✨ Say it better + Open in Coach,
-  as on the read card (the chips are plain labels — "One Say it better card" below).
+  `read_sentence` (the read card's request). Nothing when nothing is wrong / the small flag pill + the better version
+  made automatically, as on the read card ("The better version, automatically" above).
 - Web `components/study/ProductionSentences.tsx` (`InstantFeedbackLine reasonRequest`), Lab `ui/study/ProductionSentenceUi.kt`
   (`InstantSentenceLine request`). E2E `production-card-sentence.spec.ts`.
 
@@ -482,10 +537,10 @@ no — asked through `askJev` only (`POST /api/conversation-help/searching`, cos
 | Surface | Web / Lab | How it's graded today | Latency | Jev? |
 |---|---|---|---|---|
 | Read card (中文 → meaning), the 🎤 take — word only | StudyPage `YouSaid` / CardStage `YouSaidBox` | Device: `compareTranscription` (by sound, punctuation ignored, one swallowed 是/的/了 forgiven, tones off = ≈) | instant | No — deterministic and right. |
-| Read card, **the word used in a sentence** | same | Device: contains the word → match (was "≈ Contains the answer") | instant | **Yes (PR 1)**: `read_sentence` instant read, ✓ Natural may stand (practice, a wrong ✓ is cheap), flags → ✨ Say it better / Coach. |
+| Read card, **the word used in a sentence** | same | Device: contains the word → match (was "≈ Contains the answer") | instant | **Yes (PR 1)**: `read_sentence` instant read, ✓ Natural may stand (practice, a wrong ✓ is cheap), flags → the better version made automatically (Dec 2026). |
 | Read card, take the device can't accept (✗) | same | Claude read-aloud check (`/api/lessons/answer-check`, `read_aloud`) | ~1.8 s | No — the question is "did he READ these characters" (a same-meaning word = ≈); the rubric judges a sentence of his own, not a reading. |
 | Typing cards: "Say the answer" (🎤), Say it again, 🎤 Say it practice | `useSpokenAnswer` / StudyViewModel | Device: `checkSpokenAnswer` (homophones by sound, contains, tones off) | instant | No for the word itself — deterministic, exact. |
-| English → 汉字 card, **the word said in a sentence** (an English example picked, or his own) | same | Device: contains the word → right ("✓ Used in a sentence") | instant | **Yes**: `translate` (a picked example) / `read_sentence` (his own) instant read, ✓ Natural may stand, flags → ✨ Say it better (one card: the better version + its why) / Coach. |
+| English → 汉字 card, **the word said in a sentence** (an English example picked, or his own) | same | Device: contains the word → right ("✓ Used in a sentence") | instant | **Yes**: `translate` (a picked example) / `read_sentence` (his own) instant read, ✓ Natural may stand, flags → the better version made automatically (the grey line, tap for its why). |
 | Typing card sentence answer the device doesn't accept (Hard mode's question) | `useSentenceQuestionCheck` / Lab | Claude answer check (translate) | ~1.8 s | Not yet — it would fit (`translate`, chips while checking), but Hard mode's question card is a gate with its own "Checking…" layout; left for a follow-up rather than squeezing chips into it. |
 | Homework pass word | StudyPage `pass` / StudyRoute pass | Same as the study card (device, read-take check) | as above | Inherits the read card's sentence read (PR 1). |
 | Sentence round (between question and answer) | `SentenceRound`, `SentenceListenExercise` / Lab | Device first; translate / listen answers the device doesn't accept → Claude answer check | ~1.8 s | Not yet — the round's exercises have a compact one-line result; candidate for the chips-while-checking line. |
@@ -505,5 +560,6 @@ no — asked through `askJev` only (`POST /api/conversation-help/searching`, cos
 | Picture hunt, phone practice, quests | — | Device matching / engine rules | instant | No. |
 
 **Costs per use**: an instant read ≈ $0.0001 (≈ 2,000–2,600 Jev input tokens), cached for everyone by surface + context +
-answer; it adds nothing to the Claude checks it accompanies (they run as before). ✨ Say it better ≈ $0.002 (Haiku), on a
-tap only.
+answer; it adds nothing to the Claude checks it accompanies (they run as before). The automatic better version ≈ $0.001–0.002 (Haiku,
+≈ 800 tokens in + ≈ 150 out; ≈ $0.0015), only on a flagged / Mostly clear read and cached for everyone — a sentence never costs twice
+("The better version, automatically").

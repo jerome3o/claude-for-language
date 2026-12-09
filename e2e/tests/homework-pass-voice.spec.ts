@@ -1,4 +1,5 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
+import { skipFirstCardExplainer } from './fixtures/explainer';
 
 // These specs walk the plain pass: Hard mode in the pass (default All, docs/HOMEWORK.md §3e) is off here —
 // homework-pass-hard-mode.spec.ts covers it.
@@ -214,4 +215,90 @@ test('the pass is the study card: record → "You said" → Got it suggested; �
   await expect(page.getByTestId('home-bumped')).toHaveText('⚡ 1 bumped for today', { timeout: 30_000 });
   await expect(page.locator('.home-study-subtitle')).toContainText('1 card due');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+/**
+ * The homework pass with a SENTENCE said (docs/INSTANT_FEEDBACK.md "The better version, automatically"; Jerome, Dec 2026:
+ * "I don't like how big the 'say it more naturally' and the 'open coach' buttons are … automatically generate the thing").
+ * The take holds the word in a sentence Jev flags (the worker's stand-in: the word first → Could be more natural): the
+ * small ≈ pill gets a spinner at once (no tap), then ✨ and the better hanzi as one grey line; a tap expands it — why,
+ * ▶ + 🎤 Say it, a small "Open in Coach ›" link — and the two big buttons are gone.
+ */
+test.describe('the homework pass: a flagged sentence', () => {
+  test.use({ viewport: { width: 412, height: 915 }, deviceScaleFactor: process.env.SHOTS_DIR ? 2 : 1 });
+  const SHOTS = process.env.SHOTS_DIR;
+  const shot = async (page: Page, name: string) => {
+    if (!SHOTS) return;
+    await page.waitForTimeout(1800); // past the "right" moment's confetti
+    await page.screenshot({ path: `${SHOTS}/${name}.png` });
+  };
+
+  test('flagged → spinner on the pill → the grey better line → a tap expands it; no big buttons', async ({ page, request }) => {
+    test.setTimeout(150_000);
+    await skipFirstCardExplainer(page.context());
+    const tutor = await seedUser(request, 'tutor', 'Tutor');
+    const student = await seedUser(request, 'student', 'Student');
+    const rel = await api<{ data: { id: string } }>(request, '/api/relationships', {
+      method: 'POST', token: tutor.token, data: { recipient_email: student.email, role: 'tutor' },
+    });
+    await api(request, `/api/relationships/${rel.data.id}/accept`, { method: 'POST', token: student.token });
+    const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token: tutor.token, data: { name: 'Lesson 3 Dec' } });
+    await api(request, `/api/decks/${deck.id}/notes`, { method: 'POST', token: tutor.token, data: { hanzi: '银行', pinyin: 'yínháng', english: 'bank' } });
+    const due = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    await api(request, `/api/relationships/${rel.data.id}/homework`, {
+      method: 'POST', token: tutor.token, data: { items: [{ kind: 'deck', source_id: deck.id, mode: 'one_off', due_date: due }] },
+    });
+    const mine = await api<{ assignments: Array<{ id: string }> }>(request, '/api/me/homework', { token: student.token });
+    await routeUploads(page, '银行我去了明天。');
+    await page.route('**/api/notes/*/ensure-audio', (route) => route.abort());
+    // Hold the automatic rewrite until the spinner has been seen.
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const fixes: Array<Record<string, unknown>> = [];
+    await page.route('**/api/lessons/sentence-fix', async (route) => {
+      fixes.push(route.request().postDataJSON());
+      await held;
+      await route.fallback();
+    });
+
+    await page.goto(`/?session_token=${student.token}`);
+    await expect(page.getByTestId('homework-home-card')).toBeVisible({ timeout: 60_000 });
+    await page.goto(`/homework/${mine.assignments[0].id}`);
+    await expect(page.getByTestId('hw-pass-card')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Record Your Pronunciation' }).click();
+    await page.waitForTimeout(1200);
+    await page.getByRole('button', { name: 'Stop Recording' }).click();
+    await page.getByRole('button', { name: 'Check Answer' }).click();
+    await expect(page.getByTestId('you-said')).toHaveAttribute('data-state', 'sentence', { timeout: 15_000 });
+
+    const line = page.getByTestId('instant-feedback');
+    await expect(line).toHaveAttribute('data-route', 'flagged', { timeout: 15_000 });
+    await expect(page.getByTestId('instant-chip-more_natural')).toContainText('Could be more natural');
+    // No tap: the better version is on its way — a tiny spinner on the pill; the two big buttons are gone.
+    await expect(line).toHaveAttribute('data-better', 'loading');
+    await expect(page.getByTestId('instant-better-spinner')).toBeVisible();
+    await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
+    await expect(page.getByTestId('instant-coach')).toHaveCount(0);
+    expect(fixes[0]).toMatchObject({ fast: true, words: ['银行'], input: 'spoken' });
+    await page.getByTestId('instant-feedback').scrollIntoViewIfNeeded();
+    await shot(page, 'homework-01-flagged-making-better');
+    release();
+    await expect(line).toHaveAttribute('data-better', 'ready', { timeout: 15_000 });
+    await expect(page.getByTestId('instant-better-spinner')).toHaveCount(0);
+    await expect(page.getByTestId('instant-chip-more_natural')).toHaveText('✨Could be more natural');
+    await expect(page.getByTestId('instant-better-line')).toHaveText('我明天去银行。');
+    await shot(page, 'homework-02-better-ready');
+    await page.getByTestId('instant-better-line').click();
+    await expect(page.getByTestId('instant-fix-hanzi')).toHaveText('我明天去银行。');
+    await expect(page.getByTestId('instant-fix-why')).toContainText('Time (明天) goes before the verb');
+    await expect(page.getByTestId('instant-fix-practise')).toBeVisible();
+    await expect(page.getByTestId('instant-coach')).toHaveText('Open in Coach ›');
+    await page.getByTestId('instant-fix').scrollIntoViewIfNeeded();
+    await shot(page, 'homework-03-better-expanded');
+    // Collapse again from the pill; the pass carries on (Not yet / Got it are still there).
+    await page.getByTestId('instant-pill').click();
+    await expect(page.getByTestId('instant-fix')).toHaveCount(0);
+    await expect(page.getByTestId('hw-gotit')).toBeVisible();
+    expect(fixes).toHaveLength(1);
+  });
 });

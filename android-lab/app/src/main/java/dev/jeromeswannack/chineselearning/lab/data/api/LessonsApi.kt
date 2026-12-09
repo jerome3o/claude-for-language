@@ -186,6 +186,21 @@ data class SentenceFixBody(val words: List<String>, val task: String?, val sente
 suspend fun Api.sentenceFix(words: List<String>, task: String?, sentence: String, input: String? = null, problem: String? = null): dev.jeromeswannack.chineselearning.lab.core.SentenceFix =
     post<SentenceFixBody, SentenceFixDto>("/api/lessons/sentence-fix", SentenceFixBody(words, task, sentence, input, problem?.takeIf { it.isNotBlank() })).fix
 
+/** The instant line's automatic better version: the fix request + `fast: true` (the small model only). */
+@Serializable
+data class SentenceAutoFixBody(val words: List<String>, val task: String?, val sentence: String, val input: String? = null, val problem: String? = null, val fast: Boolean)
+
+/** [fix] null + [same] = the model found nothing to change. */
+@Serializable
+data class SentenceAutoFixDto(val fix: dev.jeromeswannack.chineselearning.lab.core.SentenceFix? = null, val same: Boolean = false, val cached: Boolean = false)
+
+/**
+ * The instant line's ✨ better version, made AUTOMATICALLY when Jev flags his sentence (docs/INSTANT_FEEDBACK.md "The
+ * better version, automatically"; the web's `autoBetterSentence`): `POST /api/lessons/sentence-fix { fast: true }`.
+ */
+suspend fun Api.sentenceAutoFix(words: List<String>, task: String?, sentence: String, input: String? = null, problem: String? = null): SentenceAutoFixDto =
+    post<SentenceAutoFixBody, SentenceAutoFixDto>("/api/lessons/sentence-fix", SentenceAutoFixBody(words, task, sentence, input, problem?.takeIf { it.isNotBlank() }, fast = true))
+
 suspend fun Api.practiceTts(text: String, speed: Double?, voiceId: String?): PracticeTtsDto =
     post("/api/practice/tts", PracticeTtsBody(text, speed, voiceId))
 
