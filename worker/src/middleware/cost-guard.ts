@@ -79,6 +79,9 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/ocr\/words$/,
   // 🎯 Structures in a video call: is the structure really used in what he said (one small model call)?
   /^\/api\/calls\/[^/]+\/goals\/check$/,
+  // The Spanish app (docs/SPANISH_APP.md): a new Spanish note — Claude fills its empty fields (one
+  // structured call), then its es-ES clips are made on es-jobs.
+  /^\/api\/es\/notes$/,
 ];
 
 const JOB_PATHS: RegExp[] = [
@@ -119,6 +122,8 @@ const JOB_PATHS: RegExp[] = [
 /** Which costly group a request belongs to (null = not limited). Reads never count. Pure. */
 export function costGroupFor(method: string, path: string): CostGroup | null {
   const m = method.toUpperCase();
+  // The one costly read: the Spanish app's voice samples (admin; TTS the first time; docs/SPANISH_APP.md).
+  if (m === 'GET' && path === '/api/es/voices/samples') return 'tts';
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
   if (path === '/api/practice/tts') return 'tts';
   if (path === '/api/auth/email/start') return 'email';

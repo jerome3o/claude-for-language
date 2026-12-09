@@ -207,6 +207,8 @@ export interface SonioxAsyncOptions {
   /** Wait before each status check: `first` ms for the first 10, then `later` ms. A few-second
    *  pronunciation take is done in about a second, so it polls faster than a 5-minute call piece. */
   pollMs?: { first: number; later: number };
+  /** Soniox language hints (default Mandarin + English; a Spanish-app take: ['es', 'zh']). */
+  languageHints?: readonly string[];
 }
 
 export async function transcribeWithSoniox(apiKey: string, bytes: Uint8Array, mime: string, opts: SonioxAsyncOptions = {}): Promise<RawSegment[]> {
@@ -224,7 +226,7 @@ export async function sonioxAsyncTokens(apiKey: string, bytes: Uint8Array, mime:
     const job = await sonioxFetch<{ id: string }>(apiKey, '/transcriptions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: SONIOX_MODEL, file_id: file.id, language_hints: ['zh', 'en'], enable_language_identification: true }),
+      body: JSON.stringify({ model: SONIOX_MODEL, file_id: file.id, language_hints: [...(opts.languageHints ?? ['zh', 'en'])], enable_language_identification: true }),
     });
     transcriptionId = job.id;
     // A 5-minute piece usually finishes in seconds; give up after ~4 minutes.

@@ -8,6 +8,10 @@
  *
  * Matching by email (an account made before Google sign-in, or by an invite)
  * happens only when Google says the email is verified.
+ *
+ * The MCP server is the CHINESE app's: it only ever finds a `users.app = 'zh'` account. The same
+ * Google account's Spanish-app account (docs/SPANISH_APP.md "Accounts") is a separate row it never
+ * signs in as.
  */
 
 export interface GoogleUserInfo {
@@ -32,14 +36,14 @@ export function normalizeEmail(email: string): string {
 export async function findMcpUser(db: D1Database, google: GoogleUserInfo): Promise<McpUser | null> {
   if (!google.id) return null;
   const byGoogleId = await db
-    .prepare('SELECT id, email, name FROM users WHERE google_id = ?')
+    .prepare("SELECT id, email, name FROM users WHERE google_id = ? AND app = 'zh'")
     .bind(google.id)
     .first<McpUser>();
   if (byGoogleId) return byGoogleId;
 
   if (!google.email || google.verified_email !== true) return null;
   return db
-    .prepare('SELECT id, email, name FROM users WHERE email = ?')
+    .prepare("SELECT id, email, name FROM users WHERE email = ? AND app = 'zh'")
     .bind(google.email)
     .first<McpUser>();
 }
@@ -84,7 +88,7 @@ export async function recordAccessRequest(
 ): Promise<void> {
   const email = normalizeEmail(person.email);
   const existing = await db
-    .prepare('SELECT id, status, name, picture_url FROM access_requests WHERE email = ?')
+    .prepare("SELECT id, status, name, picture_url FROM access_requests WHERE email = ? AND app = 'zh'")
     .bind(email)
     .first<{ id: string; status: string; name: string | null; picture_url: string | null }>();
   if (existing) {

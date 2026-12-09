@@ -27,6 +27,7 @@ import { structuredCall } from './structured-call';
 import { batchPrompt, modelAvailable, type CheckDeps, type CheckUsage } from './card-check';
 import { fakeWordTagsClient } from './card-check-fake';
 import { trackServer } from './analytics/server-events';
+import { zhDeckOwnerSql } from './es/scope';
 import { CHECK_MODEL, type CheckWord } from '@shared/cards/check';
 import {
   AI_CONFIDENCES,
@@ -167,7 +168,7 @@ async function loadUntagged(db: D1Database, userId: string, noteIds: string[]): 
     const res = await db
       .prepare(
         `SELECT n.id, n.hanzi, n.pinyin, n.english FROM notes n JOIN decks d ON d.id = n.deck_id
-          WHERE d.user_id = ? AND ${needsWordTagsSql('n')} AND n.id IN (${ids.map(() => '?').join(',')})`
+          WHERE d.user_id = ? AND ${needsWordTagsSql('n')} AND ${zhDeckOwnerSql('d')} AND n.id IN (${ids.map(() => '?').join(',')})`
       )
       .bind(userId, ...ids)
       .all<UntaggedRow>();
@@ -367,7 +368,7 @@ async function untaggedIds(db: D1Database, userId: string, limit: number): Promi
   const res = await db
     .prepare(
       `SELECT n.id FROM notes n JOIN decks d ON d.id = n.deck_id
-        WHERE d.user_id = ? AND ${needsWordTagsSql('n')}
+        WHERE d.user_id = ? AND ${needsWordTagsSql('n')} AND ${zhDeckOwnerSql('d')}
         ORDER BY (n.word_tags IS NULL) DESC, n.created_at DESC, n.id LIMIT ?`
     )
     .bind(userId, limit)

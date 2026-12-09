@@ -11,3 +11,4 @@ export * from './types';
 export * from './decks';
 export * from './notes';
 export * from './audio';
+export * from './es-notes';

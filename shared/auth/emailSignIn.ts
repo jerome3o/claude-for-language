@@ -28,11 +28,14 @@ export const EMAIL_RESEND_AFTER_MS = 60 * 1000;
 export const EMAIL_START_NEUTRAL_MESSAGE =
   "If this address can sign in, we've sent a code to it. It can take a minute to arrive — check your spam folder too.";
 
-/** Which app's account the address is looked up in. Only 'zh' exists today ('es' is being built). */
+/**
+ * Which app's account the address is looked up in (docs/SPANISH_APP.md "Accounts": one account per
+ * (e-mail, app)). 'zh' = this app (web, Lab); 'es' = the Spanish app for Chinese speakers.
+ */
 export type SignInApp = 'zh' | 'es';
 export const DEFAULT_SIGN_IN_APP: SignInApp = 'zh';
 /** Apps this server signs in with an e-mail code. */
-export const EMAIL_SIGN_IN_APPS: readonly SignInApp[] = ['zh'];
+export const EMAIL_SIGN_IN_APPS: readonly SignInApp[] = ['zh', 'es'];
 
 /** The address as typed, trimmed and lower-cased. The ONLY form the server compares or stores. */
 export function normalizeSignInEmail(raw: unknown): string {

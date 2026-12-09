@@ -28,10 +28,10 @@ describe('e-mail sign-in rules', () => {
     for (const bad of ['12345', '1234567', 'abcdef', '12345a', '', null, 123456]) expect(cleanEmailCode(bad)).toBeNull();
   });
 
-  it('app: absent = zh; only apps this server signs in', () => {
+  it('app: absent = zh; zh and es; nothing else', () => {
     expect(parseSignInApp(undefined)).toBe('zh');
     expect(parseSignInApp('zh')).toBe('zh');
-    expect(parseSignInApp('es')).toBeNull();
+    expect(parseSignInApp('es')).toBe('es');
     expect(parseSignInApp('xx')).toBeNull();
   });
 

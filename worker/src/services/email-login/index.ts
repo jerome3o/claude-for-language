@@ -20,7 +20,8 @@ import {
   EMAIL_CODE_TTL_MS,
   type SignInApp,
 } from '@shared/auth/emailSignIn';
-import { createAuthCode } from '../auth';
+import { createAuthCode, withAccountEmail } from '../auth';
+import { APP_LANGUAGES } from '@shared/es/app';
 import { resolveSignup, redeemInvite, type SignupResolution } from '../signup';
 import { claimInviteUse, isPlausibleInviteToken, markAccessRequestApprovedByEmail, normalizeEmail, recordAccessRequest } from '../../db/invite-queries';
 import { notifyAccessRequest } from '../notifications';
@@ -142,15 +143,19 @@ export async function cleanupEmailLogin(db: D1Database, nowMs: number = Date.now
 // ------------------------------------------------------------------ accounts
 
 /**
- * The account for an address in an app. Today every account is a Chinese-app ('zh') account; the
- * per-app split (users.app, branch claude/es-server-foundation) plugs in here.
- * Matches the stored address case-insensitively (Google keeps the case it was given), preferring an
- * exact match. An e-mail code proves this exact address, so it can only ever reach the row that
- * carries it — never a Google account with a different address.
+ * The account for an address IN ONE APP (docs/SPANISH_APP.md "Accounts": one account per (e-mail, app)).
+ * A zh row keeps its address in `users.email` — matched case-insensitively (Google keeps the case it
+ * was given), an exact match first; an es row keeps it, lower-cased, in `users.app_email` (its `email`
+ * is NULL). An e-mail code proves this exact address, so it can only ever reach the row of this app that
+ * carries it — never another app's account, never a Google account with a different address.
  */
-export async function findUserByEmail(db: D1Database, email: string, _app: SignInApp): Promise<User | null> {
+export async function findUserByEmail(db: D1Database, email: string, app: SignInApp): Promise<User | null> {
+  if (app === 'es') {
+    const es = await db.prepare("SELECT * FROM users WHERE app_email = ? AND app = 'es'").bind(email).first<User>();
+    return es ? withAccountEmail(es) : null;
+  }
   return db
-    .prepare('SELECT * FROM users WHERE lower(email) = ?1 ORDER BY (email = ?1) DESC, created_at ASC LIMIT 1')
+    .prepare("SELECT * FROM users WHERE lower(email) = ?1 AND app = 'zh' ORDER BY (email = ?1) DESC, created_at ASC LIMIT 1")
     .bind(email)
     .first<User>();
 }
@@ -174,7 +179,7 @@ export async function emailAdmission(
   if (existing) return { admitted: true, existing, resolution: null };
   // The mailbox proves the address (only its owner can read the code), so it counts as verified —
   // for THIS address only.
-  const resolution = await resolveSignup(env.DB, { email }, { inviteToken, adminEmail: env.ADMIN_EMAIL, emailVerified: true });
+  const resolution = await resolveSignup(env.DB, { email }, { inviteToken, adminEmail: env.ADMIN_EMAIL, emailVerified: true, app });
   if (resolution.kind === 'denied') return { admitted: false, resolution };
   return { admitted: true, existing: null, resolution };
 }
@@ -246,7 +251,7 @@ async function admitAndSend(env: EmailLoginEnv, input: StartInput, nowMs: number
   try {
     const admission = await emailAdmission(env, input.email, input.app, input.inviteToken);
     if (!admission.admitted) {
-      await noteAccessRequest(env, input.email, nowMs);
+      await noteAccessRequest(env, input.email, input.app, nowMs);
       log('email_code.unknown_email', { pathClass: admission.resolution.kind === 'denied' ? admission.resolution.reason : 'denied', detail: { step: 'start' } });
       return;
     }
@@ -291,12 +296,12 @@ async function admitAndSend(env: EmailLoginEnv, input: StartInput, nowMs: number
  * repeats bump `attempts`). A typed address proves nothing, so NEW rows from here are capped per day
  * and the admin gets at most one ping a day for them — a script can't flood either.
  */
-async function noteAccessRequest(env: EmailLoginEnv, email: string, nowMs: number): Promise<void> {
-  const known = await env.DB.prepare('SELECT id FROM access_requests WHERE email = ?').bind(email).first<{ id: string }>();
+async function noteAccessRequest(env: EmailLoginEnv, email: string, app: SignInApp, nowMs: number): Promise<void> {
+  const known = await env.DB.prepare('SELECT id FROM access_requests WHERE email = ? AND app = ?').bind(email, app).first<{ id: string }>();
   if (!known && !(await hitRateLimit(env.DB, 'email_access:global:day', DAY, EMAIL_LOGIN_LIMITS.accessRequestsGlobalDay, nowMs))) return;
-  const { isFirst } = await recordAccessRequest(env.DB, { email });
+  const { isFirst } = await recordAccessRequest(env.DB, { email }, app);
   if (isFirst && env.NTFY_TOPIC && env.E2E_TEST_MODE !== 'true' && (await hitRateLimit(env.DB, 'email_access_ping:global:day', DAY, 1, nowMs))) {
-    await notifyAccessRequest(env.NTFY_TOPIC, { email }).catch(() => {});
+    await notifyAccessRequest(env.NTFY_TOPIC, { email }, app).catch(() => {});
   }
 }
 
@@ -382,13 +387,14 @@ export async function verifyEmailLogin(
       .prepare(`UPDATE users SET last_login_at = datetime('now'), is_admin = CASE WHEN ? = 1 THEN 1 ELSE is_admin END WHERE id = ?`)
       .bind(isAdmin ? 1 : 0, existing.id)
       .run();
-    user = (await db.prepare('SELECT * FROM users WHERE id = ?').bind(existing.id).first<User>()) ?? existing;
+    const fresh = await db.prepare('SELECT * FROM users WHERE id = ?').bind(existing.id).first<User>();
+    user = fresh ? withAccountEmail(fresh) : existing;
     // Like Google: an existing account is never connected by a /join link alone — it lands back on
-    // the join page, where "Accept as <name>" is an explicit choice.
-    if (inviteToken) path = `/join/${encodeURIComponent(inviteToken)}`;
+    // the join page, where "Accept as <name>" is an explicit choice. (The Spanish app has no /join.)
+    if (inviteToken && input.app === 'zh') path = `/join/${encodeURIComponent(inviteToken)}`;
   } else {
     // Re-decided now: an invite may have been revoked / used up in the last 10 minutes.
-    const resolution = await resolveSignup(db, { email: input.email }, { inviteToken, adminEmail: env.ADMIN_EMAIL, emailVerified: true });
+    const resolution = await resolveSignup(db, { email: input.email }, { inviteToken, adminEmail: env.ADMIN_EMAIL, emailVerified: true, app: input.app });
     if (resolution.kind === 'denied') {
       log('email_code.unknown_email', { pathClass: resolution.reason, status: 403, detail: { step: 'verify' } });
       return { ok: false, reason: 'invite_only', status: 403 };
@@ -397,26 +403,38 @@ export async function verifyEmailLogin(
     if (resolution.kind === 'invite' && !(await claimInviteUse(db, resolution.invite.id))) {
       return { ok: false, reason: 'invite_only', status: 403 };
     }
-    user = await createEmailUser(db, input.email, isAdmin);
+    user = await createEmailUser(db, input.email, isAdmin, input.app);
     isNewUser = true;
     if (resolution.kind === 'invite') {
       await redeemInvite(db, user, resolution.invite, { useClaimed: true }).catch((err) => {
         console.error('[email-login] redeem invite failed:', err instanceof Error ? err.message : err);
       });
     }
-    await markAccessRequestApprovedByEmail(db, input.email).catch(() => {});
+    await markAccessRequestApprovedByEmail(db, input.email, input.app).catch(() => {});
   }
   afterSignIn(user, isNewUser);
   const authCode = await createAuthCode(db, user.id, input.challenge, input.client, nowMs);
   return { ok: true, authCode, user, isNewUser, path };
 }
 
-/** A brand-new account for a proven address (no Google id; Google sign-in later links by the verified address). */
-export async function createEmailUser(db: D1Database, email: string, isAdmin: boolean): Promise<User> {
+/**
+ * A brand-new account for a proven address, in one app (no Google id; a later Google sign-in with the
+ * same verified address links it). A zh row keeps the address in `email`; an es row in `app_email`
+ * with `email` NULL and the Spanish app's languages — exactly like `createUser` (services/auth.ts).
+ */
+export async function createEmailUser(db: D1Database, email: string, isAdmin: boolean, app: SignInApp = 'zh'): Promise<User> {
   const id = crypto.randomUUID();
-  await db
-    .prepare(`INSERT INTO users (id, email, role, is_admin, last_login_at) VALUES (?, ?, 'student', ?, datetime('now'))`)
-    .bind(id, email, isAdmin ? 1 : 0)
-    .run();
-  return (await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<User>())!;
+  if (app === 'es') {
+    await db
+      .prepare(`INSERT INTO users (id, email, app, app_email, study_lang, support_lang, role, is_admin, last_login_at)
+                VALUES (?, NULL, 'es', ?, ?, ?, 'student', ?, datetime('now'))`)
+      .bind(id, email, APP_LANGUAGES.es.study_lang, APP_LANGUAGES.es.support_lang, isAdmin ? 1 : 0)
+      .run();
+  } else {
+    await db
+      .prepare(`INSERT INTO users (id, email, role, is_admin, last_login_at) VALUES (?, ?, 'student', ?, datetime('now'))`)
+      .bind(id, email, isAdmin ? 1 : 0)
+      .run();
+  }
+  return withAccountEmail((await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<User>())!);
 }

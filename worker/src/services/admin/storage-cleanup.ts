@@ -256,6 +256,14 @@ export const STORAGE_PREFIXES: StoragePrefix[] = [
     protectedReason: 'a cache no table refers to — regenerating costs TTS calls',
   },
   {
+    prefix: 'es-voice-samples/',
+    what: 'The Spanish app\'s voice samples: one fixed Spain-life line per es-ES voice (docs/SPANISH_APP.md "Audio")',
+    writtenBy: 'services/es/tts.ts (esVoiceSampleKey)',
+    referencedBy: [],
+    collectable: false,
+    protectedReason: 'a cache no table refers to — regenerating costs TTS calls',
+  },
+  {
     prefix: 'tts-cache/',
     what: 'MiniMax clips for lesson lines and chat read-aloud, one per (text, voice, speed), shared by every account',
     writtenBy: 'services/tts-cache.ts (TTS_CACHE_PREFIX)',

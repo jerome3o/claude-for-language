@@ -37,6 +37,8 @@ export interface AccountSummary {
   name: string | null;
   role: string;
   is_admin: number;
+  /** The Chinese app's address column (NULL on a Spanish-app account, whose `email` shown is app_email). */
+  zh_email?: string | null;
 }
 
 export interface DeletionPreview {
@@ -255,7 +257,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'oauth_tokens', sql: `DELETE FROM oauth_tokens WHERE user_id = ?1` },
   { label: 'auth_sessions', sql: `DELETE FROM auth_sessions WHERE user_id = ?1` },
   { label: 'auth_codes', sql: `DELETE FROM auth_codes WHERE user_id = ?1` },
-  { label: 'access_requests', sql: `DELETE FROM access_requests WHERE email = (SELECT email FROM users WHERE id = ?1)` },
+  { label: 'access_requests', sql: `DELETE FROM access_requests WHERE email = (SELECT COALESCE(email, app_email) FROM users WHERE id = ?1) AND app = (SELECT app FROM users WHERE id = ?1)` },
   { label: 'users', sql: `DELETE FROM users WHERE id = ?1` },
 ];
 
@@ -292,7 +294,7 @@ const KEEP_COUNTS: Array<{ key: string; sql: string }> = [
 
 export async function getAccountSummary(db: D1Database, userId: string): Promise<AccountSummary | null> {
   return db
-    .prepare('SELECT id, email, name, role, is_admin FROM users WHERE id = ?')
+    .prepare('SELECT id, COALESCE(email, app_email) AS email, email AS zh_email, name, role, is_admin FROM users WHERE id = ?')
     .bind(userId)
     .first<AccountSummary>();
 }
@@ -301,7 +303,9 @@ export function deletionBlockers(user: AccountSummary, guard: DeletionGuardInput
   const blockers: string[] = [];
   if (user.id === guard.actorId) blockers.push('You cannot delete your own account.');
   if (user.is_admin) blockers.push('Admin accounts cannot be deleted here — remove admin first.');
-  if (guard.adminEmail && user.email && user.email.toLowerCase() === guard.adminEmail.toLowerCase()) {
+  // ADMIN_EMAIL's Chinese-app account only: the same person's Spanish-app account (docs/SPANISH_APP.md) may go.
+  const zhEmail = user.zh_email === undefined ? user.email : user.zh_email;
+  if (guard.adminEmail && zhEmail && zhEmail.toLowerCase() === guard.adminEmail.toLowerCase()) {
     blockers.push('ADMIN_EMAIL is permanently invited and cannot be deleted.');
   }
   if ((PROTECTED_USER_IDS as readonly string[]).includes(user.id)) blockers.push('Built-in system account.');

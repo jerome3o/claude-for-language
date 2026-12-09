@@ -11,8 +11,10 @@
  */
 import { User } from '../types';
 import type { GoogleUserInfo } from './auth';
+import type { AppId } from '@shared/es/app';
 import {
   Invite,
+  inviteApp,
   getInviteById,
   isInviteValid,
   isPlausibleInviteToken,
@@ -42,6 +44,12 @@ export interface ResolveSignupOptions {
    * Defaults to true for callers that already checked.
    */
   emailVerified?: boolean;
+  /**
+   * Which app's account is being made (docs/SPANISH_APP.md "Accounts"; default the Chinese app).
+   * Only an invite FOR THAT APP admits it; the legacy pending invitations (tutor e-mails) admit
+   * Chinese-app accounts only. ADMIN_EMAIL is admitted to every app.
+   */
+  app?: AppId;
   now?: Date;
 }
 
@@ -59,12 +67,15 @@ export async function resolveSignup(
   opts: ResolveSignupOptions = {}
 ): Promise<SignupResolution> {
   const now = opts.now ?? new Date();
+  const app: AppId = opts.app ?? 'zh';
   const emailVerified = opts.emailVerified !== false;
   const isAdmin = emailVerified && emailsMatch(googleUser.email, opts.adminEmail);
 
   // 1. Token from the /join link
   if (isPlausibleInviteToken(opts.inviteToken)) {
-    const invite = await getInviteById(db, opts.inviteToken);
+    const found = await getInviteById(db, opts.inviteToken);
+    // Another app's invite admits nothing here (a zh /join link never makes an es account, and back).
+    const invite = found && inviteApp(found) === app ? found : null;
     if (isInviteValid(invite, now)) {
       if (!invite.email || (emailVerified && emailsMatch(invite.email, googleUser.email))) {
         return { kind: 'invite', invite, source: 'token' };
@@ -80,11 +91,11 @@ export async function resolveSignup(
   if (!emailVerified) return { kind: 'denied', reason: 'invite_only' };
 
   // 2. Email-bound invite
-  const emailInvite = await findValidInviteForEmail(db, googleUser.email);
+  const emailInvite = await findValidInviteForEmail(db, googleUser.email, app);
   if (emailInvite) return { kind: 'invite', invite: emailInvite, source: 'email' };
 
-  // 3. Legacy pending email invitation from a permitted inviter
-  const pending = await findPermittedPendingInvitation(db, googleUser.email);
+  // 3. Legacy pending email invitation from a permitted inviter (a tutor connecting: Chinese app only)
+  const pending = app === 'zh' ? await findPermittedPendingInvitation(db, googleUser.email) : null;
   if (pending) {
     return { kind: 'pending_invitation', invitationId: pending.id, inviterId: pending.inviter_id };
   }

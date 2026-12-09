@@ -136,7 +136,7 @@ describe('start: the same neutral answer, admitted or not', () => {
   it('refuses malformed input with 400 (no address checks involved) and an app this server does not sign in', async () => {
     expect((await start('not-an-email')).status).toBe(400);
     expect((await post('/api/auth/email/start', { email: 'mei@example.com', challenge: 'short' })).status).toBe(400);
-    expect((await start('mei@example.com', { app: 'es' })).status).toBe(400);
+    expect((await start('mei@example.com', { app: 'xx' })).status).toBe(400);
     expect((await start('mei@example.com', { app: 'zh' })).status).toBe(200);
     expect((await post('/api/auth/email/start', 'nonsense')).status).toBe(400);
   });
@@ -275,6 +275,48 @@ describe('who is admitted: the same gate as Google sign-in', () => {
     expect(res.status).toBe(403);
     expect((await res.json<J>()).reason).toBe('invite_only');
     expect(db.rows("SELECT id FROM users WHERE email = 'late@example.com'")).toEqual([]);
+  });
+});
+
+describe('accounts per app (docs/SPANISH_APP.md "Accounts")', () => {
+  it('a zh account does not admit the same address to the Spanish app: nothing sent, an es access request', async () => {
+    expect((await start('mei@example.com', { app: 'es' })).status).toBe(200);
+    expect(e2eOutboxTake('mei@example.com')).toBeNull();
+    expect(db.rows("SELECT email, app FROM access_requests")).toEqual([{ email: 'mei@example.com', app: 'es' }]);
+  });
+
+  it('an es invite admits an es account: email NULL, the address in app_email, the zh row untouched; only the es client', async () => {
+    exec("INSERT INTO invites (id, created_by, email, max_uses, app) VALUES (?, 'tutor', 'mei@example.com', 1, 'es')", 'E'.repeat(43));
+    await start('mei@example.com', { app: 'es' });
+    const code = sentCode('mei@example.com');
+    // The es account is signed in only by the Spanish app's client, and a zh sign-in never by it.
+    expect((await verify('mei@example.com', code, { app: 'es', client: 'lab' })).status).toBe(400);
+    expect((await verify('mei@example.com', code, { client: 'es' })).status).toBe(400);
+    // A zh verify can't use the es code (one code per (address, app)).
+    expect((await verify('mei@example.com', code)).status).toBe(400);
+    const res = await verify('mei@example.com', code, { app: 'es', client: 'es' });
+    expect(res.status).toBe(200);
+    const { code: one } = await res.json<J>();
+    const ex = await post('/api/auth/exchange', { code: one, verifier: VERIFIER });
+    const { session_token } = await ex.json<J>();
+    const [row] = db.rows<{ id: string; email: string | null; app: string; app_email: string; study_lang: string; google_id: string | null }>(
+      'SELECT u.id, u.email, u.app, u.app_email, u.study_lang, u.google_id FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?', [session_token]);
+    expect(row).toMatchObject({ email: null, app: 'es', app_email: 'mei@example.com', study_lang: 'es', google_id: null });
+    expect(row.id).not.toBe('u-mei');
+    expect(db.rows("SELECT email, app FROM users WHERE id = 'u-mei'")).toEqual([{ email: 'Mei@Example.com', app: 'zh' }]);
+    // Next time the es address finds that es account (and the zh one still signs in as zh).
+    await start('mei@example.com', { app: 'es' });
+    const again = await verify('mei@example.com', sentCode('mei@example.com'), { app: 'es', client: 'es' });
+    const ex2 = await post('/api/auth/exchange', { code: (await again.json<J>()).code, verifier: VERIFIER });
+    const s2 = (await ex2.json<J>()).session_token;
+    expect(db.rows('SELECT user_id FROM auth_sessions WHERE id = ?', [s2])).toEqual([{ user_id: row.id }]);
+  });
+
+  it('a zh /join link never makes an es account', async () => {
+    const token = 'Z'.repeat(43);
+    exec("INSERT INTO invites (id, created_by, max_uses) VALUES (?, 'tutor', 5)", token);
+    await start('nobody@example.com', { app: 'es', invite: token });
+    expect(e2eOutboxTake('nobody@example.com')).toBeNull();
   });
 });
 

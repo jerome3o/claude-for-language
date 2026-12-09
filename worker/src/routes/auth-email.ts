@@ -95,12 +95,16 @@ app.post('/auth/email/verify', async (c) => {
   const challenge = parseAuthChallenge(typeof body?.challenge === 'string' ? body.challenge : null);
   const signInApp = parseSignInApp(body?.app);
   if (!isPlausibleEmail(email) || !code || !challenge || !signInApp) return refuse(c, 400, 'invalid_request');
-  const client = body?.client === 'lab' || body?.client === 'desktop' ? body.client : 'web';
+  const client = body?.client === 'lab' || body?.client === 'desktop' || body?.client === 'es' ? body.client : 'web';
+  // The Spanish app's own client signs in to es accounts only, and nothing else does (authAppFor).
+  if ((client === 'es') !== (signInApp === 'es')) return refuse(c, 400, 'invalid_request');
 
   const background: Promise<unknown>[] = [];
   const afterSignIn = (user: User, isNewUser: boolean) => {
     // What the Google callback runs after a sign-in (index.ts /api/auth/callback).
     if (isNewUser && c.env.NTFY_TOPIC && c.env.E2E_TEST_MODE !== 'true') background.push(notifyNewUser(c.env.NTFY_TOPIC, user).catch(() => {}));
+    // The Chinese app's tutoring (relationships, the Claude tutor) is not part of the Spanish app.
+    if (signInApp !== 'zh') return;
     background.push(processPendingInvitations(c.env.DB, user).catch((err) => console.error('[email-login] pending invitations failed:', err)));
     background.push(ensureClaudeRelationship(c.env.DB, user.id).catch((err) => console.error('[email-login] Claude relationship failed:', err)));
   };
