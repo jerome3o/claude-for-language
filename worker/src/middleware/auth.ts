@@ -1,6 +1,8 @@
 import { Context, Next } from 'hono';
 import { Env, User } from '../types';
 import { getSessionWithUser } from '../services/auth';
+import { appOf } from '@shared/es/app';
+import { appRouteAllowed, WRONG_APP_BODY } from '../services/es/app-guard';
 
 // Extend Hono context to include user
 declare module 'hono' {
@@ -76,6 +78,13 @@ export async function authMiddleware(
 
   if (!result) {
     return c.json({ error: 'Unauthorized' }, 401);
+  }
+
+  // An account of the Spanish app may use only its allowlist (services/es/app-guard.ts,
+  // docs/SPANISH_APP.md): no route of the Chinese app that would mix its data with anyone's.
+  // A Chinese-app account passes as before.
+  if (!appRouteAllowed(appOf(result.user), method, path)) {
+    return c.json(WRONG_APP_BODY, 403);
   }
 
   // Attach user to context

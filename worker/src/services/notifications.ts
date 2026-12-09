@@ -38,15 +38,18 @@ export async function notifyNewUser(topic: string, _user: User): Promise<void> {
   );
 }
 
-/** One line, sent the first time an uninvited Google account tries to sign in. */
+/** One line, sent the first time an uninvited Google account tries to sign in (to which app). */
 export async function notifyAccessRequest(
   topic: string,
-  _person: { email: string; name?: string | null }
+  _person: { email: string; name?: string | null },
+  app: 'zh' | 'es' = 'zh',
 ): Promise<void> {
   await sendNtfy(
     topic,
-    'Access request - Chinese Learning App',
-    'Someone without an invite tried to sign in — see the admin page',
+    app === 'es' ? 'Access request - Spanish app' : 'Access request - Chinese Learning App',
+    app === 'es'
+      ? 'Someone without an invite tried to sign in to the Spanish app — see the admin page'
+      : 'Someone without an invite tried to sign in — see the admin page',
     'raised_hand',
   );
 }

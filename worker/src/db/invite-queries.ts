@@ -5,6 +5,7 @@
  * the public lookup endpoint never returns the bound email.
  */
 import { User, RelationshipRole } from '../types';
+import type { AppId } from '@shared/es/app';
 
 export interface Invite {
   id: string;
@@ -25,6 +26,13 @@ export interface Invite {
   welcome_message: string | null;
   /** When the /join link was first opened (before any sign-in). */
   opened_at: string | null;
+  /** Which app's account it admits (migration 0172; docs/SPANISH_APP.md). Old rows / no column = 'zh'. */
+  app?: AppId;
+}
+
+/** The app an invite admits (a row from before migration 0172 is the Chinese app's). */
+export function inviteApp(invite: Pick<Invite, 'app'>): AppId {
+  return invite.app === 'es' ? 'es' : 'zh';
 }
 
 export interface InviteRedemption {
@@ -49,6 +57,8 @@ export type AccessRequestStatus = 'pending' | 'approved' | 'dismissed';
 export interface AccessRequest {
   id: string;
   email: string;
+  /** Which app the person tried to sign in to (migration 0172). */
+  app?: AppId;
   name: string | null;
   picture_url: string | null;
   first_seen_at: string;
@@ -108,6 +118,8 @@ export interface CreateInviteInput {
   expires_in_days?: number | null;
   note?: string | null;
   welcome_message?: string | null;
+  /** The app whose account it admits (default the Chinese app). */
+  app?: AppId;
 }
 
 export const MAX_WELCOME_MESSAGE_LENGTH = 1000;
@@ -127,13 +139,24 @@ export async function createInvite(db: D1Database, input: CreateInviteInput): Pr
     ? input.welcome_message.trim().slice(0, MAX_WELCOME_MESSAGE_LENGTH)
     : null;
 
-  await db
-    .prepare(`
-      INSERT INTO invites (id, created_by, email, inviter_role, share_deck_ids, max_uses, expires_at, note, welcome_message)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-    .bind(id, input.created_by, email, input.inviter_role ?? null, shareDeckIds, maxUses, expiresAt, input.note ?? null, welcome)
-    .run();
+  if (input.app === 'es') {
+    // An invite to the Spanish app: no relationship, no decks, no welcome chat (es accounts have none).
+    await db
+      .prepare(`
+        INSERT INTO invites (id, created_by, email, inviter_role, share_deck_ids, max_uses, expires_at, note, welcome_message, app)
+        VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, NULL, 'es')
+      `)
+      .bind(id, input.created_by, email, maxUses, expiresAt, input.note ?? null)
+      .run();
+  } else {
+    await db
+      .prepare(`
+        INSERT INTO invites (id, created_by, email, inviter_role, share_deck_ids, max_uses, expires_at, note, welcome_message)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .bind(id, input.created_by, email, input.inviter_role ?? null, shareDeckIds, maxUses, expiresAt, input.note ?? null, welcome)
+      .run();
+  }
 
   const invite = await getInviteById(db, id);
   if (!invite) throw new Error('Failed to create invite');
@@ -148,15 +171,15 @@ export async function getInviteById(db: D1Database, id: string): Promise<Invite 
   return db.prepare('SELECT * FROM invites WHERE id = ?').bind(id).first<Invite>();
 }
 
-/** The newest still-valid invite bound to this email, if any. */
-export async function findValidInviteForEmail(db: D1Database, email: string): Promise<Invite | null> {
+/** The newest still-valid invite bound to this email, for one app's account, if any. */
+export async function findValidInviteForEmail(db: D1Database, email: string, app: AppId = 'zh'): Promise<Invite | null> {
   const rows = await db
     .prepare(`
       SELECT * FROM invites
-      WHERE email = ? AND revoked_at IS NULL
+      WHERE email = ? AND revoked_at IS NULL AND app = ?
       ORDER BY created_at DESC
     `)
-    .bind(normalizeEmail(email))
+    .bind(normalizeEmail(email), app)
     .all<Invite>();
   const now = new Date();
   return rows.results.find(inv => isInviteValid(inv, now)) ?? null;
@@ -280,7 +303,7 @@ async function attachMeta(db: D1Database, rows: InviteRow[]): Promise<InviteWith
   const placeholders = rows.map(() => '?').join(',');
   const redemptions = await db
     .prepare(`
-      SELECT r.invite_id, r.user_id, r.redeemed_at, u.name AS user_name, u.email AS user_email
+      SELECT r.invite_id, r.user_id, r.redeemed_at, u.name AS user_name, COALESCE(u.email, u.app_email) AS user_email
       FROM invite_redemptions r
       LEFT JOIN users u ON u.id = r.user_id
       WHERE r.invite_id IN (${placeholders})
@@ -334,12 +357,14 @@ export async function listAllInvites(db: D1Database): Promise<InviteWithMeta[]> 
  */
 export async function recordAccessRequest(
   db: D1Database,
-  person: { email: string; name?: string | null; picture_url?: string | null }
+  person: { email: string; name?: string | null; picture_url?: string | null },
+  /** The app the person tried to sign in to: one request per (email, app). */
+  app: AppId = 'zh',
 ): Promise<{ request: AccessRequest; isFirst: boolean }> {
   const email = normalizeEmail(person.email);
   const existing = await db
-    .prepare('SELECT * FROM access_requests WHERE email = ?')
-    .bind(email)
+    .prepare('SELECT * FROM access_requests WHERE email = ? AND app = ?')
+    .bind(email, app)
     .first<AccessRequest>();
 
   if (existing) {
@@ -362,10 +387,10 @@ export async function recordAccessRequest(
   const id = crypto.randomUUID();
   await db
     .prepare(`
-      INSERT INTO access_requests (id, email, name, picture_url)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO access_requests (id, email, app, name, picture_url)
+      VALUES (?, ?, ?, ?, ?)
     `)
-    .bind(id, email, person.name ?? null, person.picture_url ?? null)
+    .bind(id, email, app, person.name ?? null, person.picture_url ?? null)
     .run();
   const request = await db
     .prepare('SELECT * FROM access_requests WHERE id = ?')
@@ -373,7 +398,7 @@ export async function recordAccessRequest(
     .first<AccessRequest>();
   return {
     request: request ?? {
-      id, email, name: person.name ?? null, picture_url: person.picture_url ?? null,
+      id, email, app, name: person.name ?? null, picture_url: person.picture_url ?? null,
       first_seen_at: new Date().toISOString(), last_seen_at: new Date().toISOString(),
       attempts: 1, status: 'pending',
     },
@@ -406,11 +431,11 @@ export async function setAccessRequestStatus(
   await db.prepare('UPDATE access_requests SET status = ? WHERE id = ?').bind(status, id).run();
 }
 
-/** Mark the access request for this email approved (used when the person is admitted). */
-export async function markAccessRequestApprovedByEmail(db: D1Database, email: string): Promise<void> {
+/** Mark the access request for this email + app approved (used when the person is admitted). */
+export async function markAccessRequestApprovedByEmail(db: D1Database, email: string, app: AppId = 'zh'): Promise<void> {
   await db
-    .prepare("UPDATE access_requests SET status = 'approved' WHERE email = ? AND status = 'pending'")
-    .bind(normalizeEmail(email))
+    .prepare("UPDATE access_requests SET status = 'approved' WHERE email = ? AND app = ? AND status = 'pending'")
+    .bind(normalizeEmail(email), app)
     .run();
 }
 

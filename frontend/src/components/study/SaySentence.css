@@ -1,0 +1,95 @@
+/* 🎤 Say it in a sentence — the listening card's answer side (components/study/SaySentence.tsx). Low-profile: a small
+   pill and a quiet note, above the example sentences. */
+.say-sentence {
+  margin: 0.25rem 0 0.75rem;
+  text-align: center;
+}
+.say-sentence-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.625rem;
+}
+.say-sentence-btn {
+  font-size: 0.875rem;
+}
+.say-sentence-btn[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+.say-sentence-btn--listening {
+  background: var(--color-error);
+  border-color: var(--color-error);
+  color: white;
+  animation: say-sentence-pulse 1.4s ease-in-out infinite;
+}
+@keyframes say-sentence-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-error) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-error) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .say-sentence-btn--listening { animation: none; }
+}
+.say-sentence-spinner {
+  width: 14px;
+  height: 14px;
+}
+.say-sentence-note {
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+}
+.say-sentence-note:empty {
+  display: none;
+}
+.say-sentence-live {
+  margin: 0.5rem auto 0;
+  max-width: 28rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  background: var(--color-background);
+  font-size: 1.125rem;
+  line-height: 1.4;
+  min-height: 2.75rem;
+  text-align: left;
+}
+.say-sentence-partial {
+  color: var(--color-text-light);
+}
+.say-sentence-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+.say-sentence .spoken-result,
+.say-sentence .you-said {
+  margin-top: 0.5rem;
+}
+/* A take that isn't a sentence with the word: what he said, and one quiet line — never a red verdict (practice). */
+.say-sentence-plain {
+  margin: 0.5rem auto 0;
+  max-width: 28rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  background: var(--color-background);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+}
+.say-sentence-plain-label {
+  font-size: 0.75rem;
+  color: var(--color-text-light);
+}
+.say-sentence-plain-hanzi {
+  font-size: 1.125rem;
+  color: var(--color-text);
+}
+.say-sentence-plain-pinyin {
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+}
+.say-sentence-plain-hint {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}

@@ -39,7 +39,7 @@ describe('admin tools', () => {
     const { ctx, tools } = fakeContext({});
     registerAdminTools(ctx);
     expect([...tools.keys()].sort()).toEqual([
-      'admin_card_state', 'admin_delete_user', 'admin_get_user', 'admin_handle_access_request', 'admin_inspect_user_decks', 'admin_list_access_requests',
+      'admin_card_state', 'admin_create_es_invite', 'admin_delete_user', 'admin_es_voice_samples', 'admin_get_user', 'admin_handle_access_request', 'admin_inspect_user_decks', 'admin_list_access_requests',
       'admin_list_users', 'admin_preview_delete_user', 'admin_set_can_invite', 'admin_set_role', 'admin_set_user_voice_gender',
       'audio_backfill_run', 'audio_backfill_status', 'audio_lessons_rerender', 'audio_retry_failed', 'audio_settings_get', 'audio_settings_update', 'audio_tts_compare',
     ]);

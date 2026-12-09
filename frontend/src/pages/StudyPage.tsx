@@ -176,6 +176,8 @@ import { sentenceGate, sentenceGateLabel, SENTENCE_GATE_CARD_TYPES } from '@shar
 import { listenRoundSentenceCount, roundRowMarks, roundSentenceCount, sentenceRoundOpens, type RoundLogEntry } from '@shared/study/sentenceRound';
 import { SentenceRound, useRoundSentences } from '../components/study/SentenceRound';
 import { ProductionSentencePicker, ProductionSentenceResult, useProductionExamples } from '../components/study/ProductionSentences';
+import { SaySentence } from '../components/study/SaySentence';
+import { saySentenceApplies } from '@shared/study/saySentence';
 import { isProductionSentenceAttempt, productionChosenExample, productionSentenceApplies, productionSentenceOutcome } from '@shared/study/productionSentence';
 import { useSentenceStats } from '../services/sentencePractice';
 import { useFeedback } from '../components/feedback/FeedbackProvider';
@@ -658,7 +660,9 @@ export function StudyCard({
   const { examples: productionExampleList, shown: productionShown } = useProductionExamples(card.note, card.card_type, roundStats, restored.point?.production_shown ?? null);
   // A sentence said on a read / English → 汉字 card that IS one of the note's examples (the card's own or a set row)
   // gets no instant read: the green "You said" box alone (docs/INSTANT_FEEDBACK.md "Quiet when clear").
-  const exampleMatchCard = card.card_type === 'hanzi_to_meaning' || card.card_type === 'meaning_to_hanzi';
+  // 🎤 Say it — the word or a sentence (the listening card's answer side; shared/study/saySentence.ts): practice only.
+  const saySentenceOn = saySentenceApplies(card.card_type, card.note.hanzi);
+  const exampleMatchCard = card.card_type === 'hanzi_to_meaning' || card.card_type === 'meaning_to_hanzi' || saySentenceOn;
   const exampleMatchRowsOwn = useRoundSentences(card.note, exampleMatchCard && !roundCardType);
   const exampleMatchRows = roundCardType ? roundSentenceRowsAll : exampleMatchRowsOwn;
   /** The note's example sentences (null while the set is read from the device). */
@@ -1961,7 +1965,8 @@ export function StudyCard({
 
   // "🎤 Say it" (practice): revealed with nothing typed or said — say it anyway, in situ. The same
   // turn to the question and review as Say it again; the result is only shown (practiceSaid).
-  const canSayPractice = isTypingCard && !userAnswer.trim();
+  // The listening card of a word has 🎤 Say it — the word or a sentence instead (SaySentence, one mic on the card).
+  const canSayPractice = isTypingCard && !userAnswer.trim() && !saySentenceOn;
   const sayPractice = () => {
     stopAudio();
     recordingPlayerRef.current.stop();
@@ -2436,6 +2441,27 @@ export function StudyCard({
         )}
         {(answerWasSpoken || canSayPractice) && recorderError && !spoken.active && (
           <p className="study-spoken-hint" data-testid="say-again-mic-error">{recorderError}</p>
+        )}
+
+        {/* 🎤 Say it — the word or a sentence (the listening card of a word; shared/study/saySentence.ts): the word gets
+            its pronunciation checked, a sentence with it Jev's instant read — as often as he likes, right under Play so
+            it is on screen without scrolling. Practice only: the card is never rated, finished or changed by it
+            (docs/STUDY_SESSION.md "Say it in a sentence (the listening card)"). */}
+        {saySentenceOn && (
+          <SaySentence
+            key={card.id}
+            cardId={card.id}
+            cardType={card.card_type}
+            word={card.note.hanzi}
+            pinyin={card.note.pinyin}
+            english={card.note.english}
+            alternatives={spokenAlternatives}
+            exampleSentences={exampleSentences}
+            online={aiAvailable}
+            where={pass ? 'homework' : 'session'}
+            onStart={() => { stopAudio(); recordingPlayerRef.current.stop(); }}
+            onCoach={(text) => openYouSaidInCoach(text, 'practice')}
+          />
         )}
 
         <OfflineAudioNote audioUrl={card.note.audio_url} effectiveOffline={effectiveOffline} />

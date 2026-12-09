@@ -16,6 +16,9 @@ import type { Env } from '../types';
 import { adminMiddleware } from '../middleware/auth';
 import { LiveTranscriptionError, mintLiveSession, transcriptionCapabilities } from '../services/live-transcription';
 import { cleanClientNote, takeProviders, TakeTranscriptionError, transcribeTake } from '../services/take-transcription';
+import { appOf } from '@shared/es/app';
+import { ES_SONIOX_LANGUAGE_HINTS } from '@shared/es/voices';
+import { SONIOX_LANGUAGE_HINTS } from '@shared/transcription/soniox';
 
 const transcription = new Hono<{ Bindings: Env }>();
 
@@ -44,7 +47,8 @@ transcription.post('/transcribe', async (c) => {
   if (liveError) console.warn(`[transcribe] live stream failed on ${client}: ${liveError}`);
 
   try {
-    const result = await transcribeTake(takeProviders(c.env), bytes, mime);
+    // A Spanish-app account speaks Spanish (docs/SPANISH_APP.md "Speech").
+    const result = await transcribeTake(takeProviders(c.env, appOf(user)), bytes, mime);
     return c.json({ text: result.text, language: result.language, provider: result.provider });
   } catch (err) {
     const failed = err instanceof TakeTranscriptionError ? err.failed : [];
@@ -62,7 +66,9 @@ transcription.post('/transcribe/live', async (c) => {
   try {
     // `{ purpose: 'call' }`: a video call's structure listener (one long session per key).
     const body = await c.req.json<{ purpose?: unknown }>().catch(() => ({} as { purpose?: unknown }));
-    const session = await mintLiveSession(c.env, user.id, fetch, body.purpose === 'call' ? 'call' : 'take');
+    // A Spanish-app account: Soniox hinted Spanish, then Mandarin (she code-switches; docs/SPANISH_APP.md "Speech").
+    const hints = appOf(user) === 'es' ? ES_SONIOX_LANGUAGE_HINTS : SONIOX_LANGUAGE_HINTS;
+    const session = await mintLiveSession(c.env, user.id, fetch, body.purpose === 'call' ? 'call' : 'take', hints);
     c.header('Cache-Control', 'no-store');
     return c.json(session);
   } catch (err) {

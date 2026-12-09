@@ -141,6 +141,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Usage analytics, cost guard, AI cost; the admin-only security log + weekly health & security report (`security_events`, MCP `security_report`) | [docs/ANALYTICS.md](./docs/ANALYTICS.md) | `shared/analytics/`, `worker/src/middleware/cost-guard.ts`, `shared/security/`, `worker/src/services/security/` |
 | Import / export formats (JSON, Anki .apkg) | [docs/IMPORT_EXPORT_FORMAT.md](./docs/IMPORT_EXPORT_FORMAT.md) | `frontend/src/services/anki/` |
 | Product spec, end-user guide for tutors | [docs/SPEC.md](./docs/SPEC.md), [docs/TUTOR_GUIDE.md](./docs/TUTOR_GUIDE.md) | |
+| 🇪🇸 The Spanish app (separate Android app for Chinese speakers learning Spanish): accounts per (e-mail, app) (`users.app`, migration 0172), the `/api/es/*` API + route allowlist for es sessions, the Spanish card standard, es-ES Azure voices, the `es-jobs` queue, which zh jobs skip it | [docs/SPANISH_APP.md](./docs/SPANISH_APP.md) | `shared/es/`, `worker/src/routes/es/`, `worker/src/services/es/`, `worker/src/services/google-sign-in.ts` |
 | Lab app: parity checklist, UI kit, Play | [android-lab/PARITY.md](./android-lab/PARITY.md), [android-lab/README.md](./android-lab/README.md), [android-lab/PLAY.md](./android-lab/PLAY.md) | `android-lab/core/` |
 
 ## Native Lab app (android-lab/) — keep it at parity
@@ -166,6 +167,14 @@ Jerome wants it at **full feature parity with the web app, to the same standard*
   [android-lab/PLAY.md](android-lab/PLAY.md). The privacy policy Play links to is `/privacy`.
 
 ## Architecture rules (do not break these)
+
+### The Spanish app is separate
+
+The Spanish app (an Android app module next to the Lab in `android-lab/`, its API `/api/es/*`; docs/SPANISH_APP.md) is
+separate: the web ↔ Lab parity rule does not apply to it, and **zh behaviour must not change**. An account is
+(e-mail, `users.app`): every lookup of a user by e-mail / Google id names its app (a zh row's address is `users.email`,
+an es row's `users.app_email`); an es session may only use the allowlist in `worker/src/services/es/app-guard.ts`;
+a background job that reads Chinese must skip es accounts' notes (`zhDeckOwnerSql`, `services/es/scope.ts`).
 
 ### Offline-first study
 

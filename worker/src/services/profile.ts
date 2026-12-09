@@ -97,8 +97,29 @@ export function googleProfileRefresh(
   userId: string,
   /** `email: null` keeps the stored address (Google didn't say it is verified). */
   google: { id: string; name: string | null; picture: string | null; email: string | null },
-  isAdmin: number
+  isAdmin: number,
+  /**
+   * The account's app (docs/SPANISH_APP.md "Accounts"): an es account's address is kept in
+   * `app_email` — `users.email` is UNIQUE and the same person's zh account holds it.
+   */
+  app: 'zh' | 'es' = 'zh',
 ): D1PreparedStatement {
+  if (app === 'es') {
+    return db
+      .prepare(`
+        UPDATE users SET
+          google_id = ?,
+          last_login_at = datetime('now'),
+          google_name = ?,
+          google_picture_url = ?,
+          name = CASE WHEN name_custom = 1 THEN name ELSE ? END,
+          picture_url = CASE WHEN picture_source = 'google' THEN ? ELSE picture_url END,
+          app_email = COALESCE(LOWER(TRIM(?)), app_email),
+          is_admin = ?
+        WHERE id = ? AND app = 'es'
+      `)
+      .bind(google.id, google.name, google.picture, google.name, google.picture, google.email, isAdmin, userId);
+  }
   return db
     .prepare(`
       UPDATE users SET

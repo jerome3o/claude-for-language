@@ -133,11 +133,11 @@ long ids / tokens / e-mails in it become `:id` / `:email`), status, user id, e-m
 | `access.forbidden` / `admin.denied` | route | the middleware: a 403; a 401 / 403 on `/api/admin/*` (with the user + e-mail) |
 | `rate.limited` | route | the middleware: any other 429 |
 | `token.invalid` | route | the middleware: 401 / 403 from a signed-link / feed / media route, 404 from a podcast feed token |
-| `invite.invalid` | `invalid` / `unusable` / `email_mismatch` / `used` | the middleware (`/api/invites/:id/public` 404, `/redeem` 404 / 410 / 403) and the Google callback (last use taken) |
+| `invite.invalid` | `invalid` / `unusable` / `email_mismatch` | the middleware (`/api/invites/:id/public` 404, `/redeem` 404 / 410 / 403) |
 | `cost_guard.trip` | `reason:group` | `middleware/cost-guard.ts` (each 429) |
 | `csp.violation` | `directive blocked-origin` | `routes/csp-report.ts` |
-| `signin.success` / `signin.refused` | `google:web` / `google:lab` / `google:desktop`; the resolution reason | the Google callback (`index.ts`) — a refusal is an access request |
-| `oauth.state_mismatch` / `oauth.error` | `mismatch` / `no_cookie`; `oauth_error` / `missing_params` / `auth_failed` | the Google callback |
+| `signin.success` / `signin.refused` | `google:web` / `google:lab` / `google:desktop`; `invite_only` / `email_mismatch` | the Google callback (`index.ts`, around `signInGoogleUser`; `app` = zh / es) — a refusal is an access request (or an invite whose last use was just taken) |
+| `oauth.state_mismatch` / `oauth.error` | `mismatch` / `no_cookie`; `oauth_error` / `missing_params` / `wrong_app` / `auth_failed` | the Google callback |
 | `auth.exchange_refused` | `invalid_request` / `invalid_code` / `expired` / `nonce_mismatch` | `POST /api/auth/exchange` (PKCE) |
 | `mcp_oauth.failed` | `refused` / `state_invalid` / `bad_request` / `google_failed` | the MCP server's OAuth pages (`mcp-server/src/oauth/security.ts`, same table) |
 | `email_code.sent` / `.verify_failed` / `.locked` / `.rate_limited` / `.unknown_email` | free (a reason) | the e-mail-code sign-in (docs/AUTH.md) |
