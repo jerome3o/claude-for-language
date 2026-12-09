@@ -507,6 +507,8 @@ export function CallReviewPage() {
                       ? `${a.summary.booking.fields_right}/${a.summary.booking.fields_total} booked right`
                       : a.summary.numbers
                       ? `${a.summary.numbers.right}/${a.summary.numbers.tried} numbers right`
+                      : a.summary.errand
+                      ? `${a.summary.errand.fields_right}/${a.summary.errand.fields_total} details right`
                       : a.summary.haggle
                       ? `${a.summary.haggle.deals} deal${a.summary.haggle.deals === 1 ? '' : 's'} · ${a.summary.haggle.on_target} on the aim`
                       : a.summary.bill
@@ -521,6 +523,9 @@ export function CallReviewPage() {
                 )}
                 {a.summary.booking && a.summary.booking.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Lost on the phone: {a.summary.booking.missed.join(' · ')}</p>
+                )}
+                {a.summary.errand && a.summary.errand.missed.length > 0 && (
+                  <p className="cr-muted" lang="zh">Got lost: {a.summary.errand.missed.join(' · ')}</p>
                 )}
                 {a.summary.haggle && a.summary.haggle.deals > 0 && (
                   <p className="cr-muted">On average {a.summary.haggle.avg_pct}% of the way down to the vendor’s lowest price</p>

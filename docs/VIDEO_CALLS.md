@@ -397,7 +397,14 @@ so a tab opened before a deploy runs the OLD app for the whole lesson — and ca
 - An activity tile whose kind this app doesn't know says "This activity needs a newer version of the app" with a
   **↻ Reload to play it** button (the same reload).
 - **Before joining** a reload costs nothing: the pre-join screen asks the service worker for an update, and if a new
-  version is waiting it reloads at once — nobody starts a lesson on an old build.
+  version is waiting it reloads at once — nobody starts a lesson on an old build. If the new version is still
+  **downloading**, **Join** waits for it ("Getting the newest version…", at most 15 s — `PREJOIN_UPDATE_WAIT_MS`; it stops
+  waiting as soon as nothing is installing). Why (9 Dec 2026): a browser tab opened at the start of the lesson ran a
+  build from the day before — the download of the new one finished a few seconds after Join, the update reload is held
+  back during a call, so the whole lesson played the old activities (the booking card in Chinese, a surname without its
+  character).
+- **During the call**, once a new version is waiting, the activity tile says so at its top: "A newer version of the app is
+  ready — the games may have changed. **↻ Reload (you rejoin)**" (`activity-update-ready`).
 - Analytics: `call.reload { where: menu | activity, update }`. Web only (the Lab app updates as an APK).
 - Tests: `services/calls/callReload.test.ts`; E2E `call-lesson-plan.spec.ts` (⋯ → ↻ Reload → back in, checklist kept).
 
@@ -828,7 +835,7 @@ own side; the tutor runs it; the result is kept with the lesson.
   an **IN-CALL ACTIVITIES** block (`activitiesNotes`, `services/calls/activities.ts`), so homework can follow
   up on what went wrong.
 
-The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 💰 markets + 🧾 the bill in the catalogue):
+The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 errands + 2 💰 markets + 🧾 the bill in the catalogue):
 
 | Kind | How it works | Samples |
 |---|---|---|
@@ -842,6 +849,7 @@ The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by 
 | 🛋️ **Arrange the room** (`arrange`, 摆一摆) | The tutor guides in Chinese from a target layout; the student drags the things from a tray into the empty room; she watches his board live; **Check** scores it (below). | bedroom, my desk (beginner); kitchen, classroom, bathroom, living room, set the table, park (elementary); fruit stall, shop shelf, bookcase, street corner (intermediate) |
 | 🔢 **Numbers** (`numbers`, 听数字) | The tutor reads numbers out (she sees the digits + how to say them), the student types each one on a number pad against a 2-minute clock; a summary of what he typed and missed (below). | one spec, six levels: 0–99, 100–9,999, 万, prices, phone numbers, years · dates · times |
 | 📞 **Book by phone** (`booking`, 打电话预订) | The student calls with a task card (day, time, how many, his name…); the tutor takes the booking on a console (what is full, seats / rooms, dishes to order ahead, a phrasebook) and fills in the form; **Confirm booking** checks every field on both screens (below). | book a table 打电话订位 (elementary); book a hotel room 打电话订房 (intermediate) |
+| 🚕 **Real-life errands** (`errand`) | Both have a form: the student's task card is English (where he is, his phone's last four digits, what he booked, what he had from the minibar) and he notes what he finds out; the tutor's console is Chinese (the order, the car and a map / the arrivals, the room, the bill) and she fills in what he tells her; **✓ Done** checks both forms on both screens (below). | 打滴滴 call a Didi (elementary, 3 tasks); 酒店入住 / 退房 check in & out of a hotel (intermediate, 5 tasks) |
 | 💰 **Haggling** (`haggle`, 讨价还价) | The student buys with an English card (an aim, a walk-away price, a tactic); the tutor sells from a Chinese console with a secret lowest price; one live price board; a deal or a walk-away, scored by how close to the floor (below). | night market 夜市 (elementary, 5 things); antiques market 古玩市场 (intermediate, 4 things) |
 | 🧾 **Paying the bill** (`bill`, 抢着买单) | The student has 3–4 strategies / gestures in English (💡 peeks at the Chinese); the tutor plays the friend with a stance, ticks what he pulls off in Chinese and says who paid (below). | 6 situations: a colleague, a friend's parents, a first date, an old classmate, a client, a flatmate |
 
@@ -927,7 +935,11 @@ many people, dietary requirements… the reservation needs to be under someone's
   it under the name Zhang (张) — Zhang of 弓 + 长 … · My number is 138 0571 2946 …" — a surname names its character (a
   name can't be worked out from English). **💡 中文** (per device, off) peeks at the Chinese lines
   ("想订星期六（12月6号）的位子 · 晚上七点，七点半也可以 …"); after **Confirm** every line shows its Chinese + pinyin — the
-  answer key. Under the card: "Anything else they ask — it's up to you."; plus Useful sentences, and while the call
+  answer key. The peek belongs to ONE call: the next call, a swap or a restart starts in English again, and the **Useful
+  sentences** are English too (their Chinese only with 💡 / after Confirm) — Dec 2026: "I want it to be in English so that
+  I don't just end up reading the script". (He still saw Chinese on 9 Dec: his browser tab ran the day-before build —
+  see "↻ Reload" for the pre-join wait that fixes that.) The only Chinese on the card while playing: the restaurant's name and
+  the surname's character (names can't be worked out from English). Under the card: "Anything else they ask — it's up to you."; plus Useful sentences, and while the call
   goes on "竹园饭店 is filling in your booking · 3 / 7 — they press ✓ Confirm when it's booked". The **staff**
   (`b`, the tutor) has the **console**: the calendar (restaurant: days × times, the full ones 满, tap a free time
   to book day + time at once; hotel: the room types × 14 days, 满 where taken), the seats / rooms taken that day,
@@ -1043,6 +1055,63 @@ way… and you have like a 2-minute timer. And we should try and do it each less
 - **Tests**: `shared/call-activities/numbers.test.ts` (the readings, the check, the deal, the state machine: right /
   wrong / skip / time up / play again / swap / finish / solo); Lab parity (`numbersMatches` + the catalogue runs);
   E2E `e2e/tests/video-call-numbers.spec.ts` (two people + solo; the round shortened with `window.__numbersSeconds`).
+
+### 🚕 Real-life errands: 打滴滴 · 🏨 酒店入住 / 退房 (Dec 2026)
+
+From a lesson: "other games: calling a Didi, checking into and checking out of hotels…" — and "I want it to be in English
+so that I don't just end up reading the script". Kind `errand` (`shared/call-activities/errand.ts`, data
+`errand-scenarios.ts`; catalogue ids `errand-didi`, `errand-hotel`). Like Book by phone, but BOTH sides have a form: he gives
+his details and finds things out; she has the information and takes his.
+
+- **Roles** — the **student** (`a`: Passenger / Guest) has a **task card in ENGLISH** (each line has its Chinese + pinyin
+  behind **💡 中文**, per device and per task — a new task, a swap or a restart starts in English again; after **✓ Done** every
+  line shows its Chinese: the answer key; lines turn green / red with the check) and **📝 Your notes** — what he finds out,
+  English labels and chips (their Chinese only with 💡), typed digits / a plate. The **tutor** (`b`: Driver / Reception) has
+  the **console in Chinese** (拼 / EN toggles): sections of lines (the order, the car, right now · the arrivals, for this
+  guest · the bill, minibar prices · what you can do), the Didi's **map** (the place from above: its gates, 📍 where the app
+  put the pin, 🚗 the car, 🚫 no stopping, 🅿️ where to meet) or the hotel's **bill** (lines struck through when taken off, the
+  minibar added as she ticks it, the live 一共 total — `errandTotal`), her **form** and the **Phrasebook**. Each sees how far
+  the other's form is ("王老师 has filled in 1 / 2"). His useful sentences are English first.
+- **✓ Done — check it** (`reveal`, either player) scores both forms (`errandChecks`): empty → *not filled in*; not an
+  answer → *not what was said*. Kind to typing: digits ignore spaces; a plate is compared by its letters and digits only
+  (沪A·D7352 = "a d7352" = "D7352"); a surname with 先生 / 女士 counts. The check groups "What the driver got" / "What the
+  passenger found out" (Right / Got / ✓ ✗). **Next task ▸**; either player may swap (⋯) — fresh details.
+- **🚕 打滴滴 (call a Didi)**, three tasks: 司机到了 *the driver is here* (she asks the last four digits 尾号; he asks the plate
+  and the colour) → 找不到人 *the driver can't find you* (the app put the pin at the wrong gate: he says where he is, she says
+  how many minutes) → 这儿不能停车 *no stopping here* (he's at a bus stop / a pedestrian street; she proposes the nearest gate
+  she can stop at, both note it; three of them with suitcases; he changes the destination). Places: 人民公园, 科技馆, 阳光广场,
+  市图书馆 (four gates each, one no-stopping); plates 沪A·D7352 (letters read as letters, digits with 幺); colours, car types.
+- **🏨 酒店入住 / 退房 (the hotel — the Riverside Hotel he books by phone)**, five tasks: 办理入住 *check in* (his surname, room
+  type, nights — she finds him among today's arrivals; he notes the room number, the deposit 押金, when breakfast starts) →
+  入住 · 提要求 *with requests* (a look-alike surname spelled 弓长张 / 立早章 among the arrivals; non-smoking / a higher floor /
+  quiet / an extra bed, and late check-out — the console's policy says 1 pm free / 2 pm +¥100 / 2 pm free / fully booked)
+  → 房间有问题 *a problem with the room* (the air-con, hot water, Wi-Fi, TV, toilet; she sends someone in N minutes or moves
+  him to another room) → 退房 *check out* (what he had from the minibar, an invoice 发票 — none / personal / company; he finds
+  out the total) → 账单不对 *the bill is wrong* (a night too many, a drink he never had or breakfast he didn't eat: he says
+  so, she takes the line off, he notes the right total).
+- **Dealt per session** (`errandDeal(spec, session_id, round, deal)`; FNV + xorshift like Book by phone): the place, the
+  gates, the car, the plate, the phone's last four digits, the minutes; the surname, room, nights, room number, deposit,
+  breakfast, the requests and the policy, the problem and the fix, the minibar, the bill and its error. Nothing dealt is
+  stored. **State**: `data.form` holds BOTH forms (field ids differ), `data.deal`; after Done `data.wrong` and the result
+  (`items_right` / `items_total`, one line per field: "车的颜色 ✗ 黑色 — should be 白色"). Action `errand_set { field, value }`
+  — the field's role must be the sender's (solo: both); the room's token bucket also limits it.
+- **Kept** — the summary adds `errand { venue, tasks, fields_right, fields_total, missed }`; the review page shows "5/7
+  details right · Got lost: 车的颜色"; the homework agent's notes get a "Real-life errand" line.
+- **📋 This lesson** has a 🚕 *A real-life errand* item among the extras (`errand`, optional: either errand ticks it; the row starts the Didi).
+- **Never breaks the call**: the web view sits in its own `TileErrorBoundary`; the Lab body only reads bounded lookups;
+  typing never reaches the call's single-key shortcuts; no model, no TTS — deterministic.
+- **Analytics**: `call.activity_start` (`scene` = the venue); `call.errand_done` (`venue`, `round`, `right`, `total`,
+  `role` a / b / solo) from the device that pressed Done.
+- **Tests**: `shared/call-activities/errand.test.ts` (specs valid; every task × 60 seeds: both forms, answers the fields
+  take, an English card and a Chinese console, a right form scores all right, the bill's total; didi pins / no stopping;
+  kind typing; the state machine, `mayAct`, swap / restart deals, the summary); Lab parity (`errandsMatch` + the
+  catalogue runs); E2E `e2e/tests/video-call-errand.spec.ts` (two people on the Didi; the hotel solo: check in, check out
+  with the live bill).
+- **Lab app**: `core/…/calls/Errands.kt` (+ `ErrandScenarios.kt`, generated by `android-lab/parity/gen-errand-scenarios.ts`)
+  is parity-tested; `ui/calls/ErrandTile.kt` draws the card, the notes, the console, the map, the bill and the check.
+- **Add a task**: a mode in `ERRAND_MODES` and its branch in the venue's deal (TS + Kotlin), a task in the spec; regenerate
+  `ErrandScenarios.kt` when the data changes (the command is at the top of `gen-errand-scenarios.ts`).
+  Roborazzi `lab-act-80…84`.
 
 ### 💰 Haggling at a market (讨价还价) — Dec 2026
 
@@ -1399,7 +1468,8 @@ Jerome: "a little list of things to do each lesson … the number practice, play
 - **The list is data** — `LESSON_PLAN_DEFAULT`: 🔢 **Numbers** (2 minutes, activity `numbers`), 🧭 **A directions game**
   (any `directions:<city>`), 📞 **Book a table by phone** (`booking-restaurant`). Each item names the activity ids that do
   it (`activity_ids` / `activity_prefix`) and what a tap does (`start`: an activity, or the Directions picker). Change the
-  list there; no tutor editing UI yet. **Extras** (`optional: true`, Dec 2026): 💰 **Haggle at a market** (any `haggle-…`) and 🧾
+  list there; no tutor editing UI yet. **Extras** (`optional: true`, Dec 2026): 🚕 **A real-life errand** (`errand-didi` or `errand-hotel`; the row starts
+  the Didi), 💰 **Haggle at a market** (any `haggle-…`) and 🧾
   **Fight to pay the bill** (`bill-dinner`) are listed below the rest under **If there’s time** (`LESSON_PLAN_EXTRAS_LABEL`,
   `lessonPlanSections`); they tick themselves and ding like the others but never count in the 1/3 (`lessonPlanProgress` counts
   the core items only), and the notes agent's block lists an extra only when it was done ("(extra)").
@@ -1425,7 +1495,7 @@ Jerome: "a little list of things to do each lesson … the number practice, play
 - **After the call** — `GET /api/calls/:id` returns the lesson's `lesson_plan` (`lessonPlanOf`: done in any call of the
   lesson = done) → the review page's **📋 This lesson: 2/3 done**; the notes agent's input gets a "LESSON CHECKLIST (This
   lesson: 2/3 done)" block (`lessonPlanNotes`, `services/tutor-notes-submit.ts`).
-- **Analytics** — `call.lesson_plan_item { item: numbers | directions | booking, how: auto | manual }` (manual at the tap;
+- **Analytics** — `call.lesson_plan_item { item: numbers | directions | booking | errand, how: auto | manual }` (manual at the tap;
   auto once, from the device whose action finished the activity).
 - **Tests** — `shared/calls/lessonPlan.test.ts`; `worker/src/durable/__tests__/call-room-goals.test.ts` ("📋 this lesson":
   welcome, confirm ticks for both, no second tick, hand tick / untick by either, saved, carried to the next call of the

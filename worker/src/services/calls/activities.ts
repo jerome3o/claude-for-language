@@ -83,6 +83,9 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     if (s.booking) {
       parts.push(`Booking by phone (${s.booking.venue}): ${s.booking.fields_right}/${s.booking.fields_total} details booked right over ${s.booking.calls} call(s); what got lost on the phone: ${s.booking.missed.join(' ') || '—'}`);
     }
+    if (s.errand) {
+      parts.push(`Real-life errand (${s.errand.venue === 'didi' ? 'calling a Didi' : s.errand.venue === 'hotel' ? 'hotel check-in / check-out' : s.errand.venue}): ${s.errand.fields_right}/${s.errand.fields_total} details right over ${s.errand.tasks} task(s) — the student gave his details and noted what he heard; what got lost: ${s.errand.missed.join(' ') || '—'}`);
+    }
     if (s.haggle) {
       parts.push(`Haggling (${s.haggle.market}): ${s.haggle.deals} deal(s) over ${s.haggle.rounds} thing(s), ${s.haggle.on_target} at or under the aim, ${s.haggle.walked} walk-away(s); on average ${s.haggle.avg_pct}% of the way down to the vendor's lowest price`);
     }

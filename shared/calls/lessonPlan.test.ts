@@ -24,8 +24,8 @@ const session = (id: string, results: { skipped?: boolean }[] = [], phase = 'pla
 
 describe('📋 This lesson', () => {
   it('the default list: numbers, a directions game, the restaurant booking — then the extras', () => {
-    expect(LESSON_PLAN_DEFAULT.map((d) => d.id)).toEqual(['numbers', 'directions', 'booking', 'haggle', 'bill']);
-    expect(LESSON_PLAN_DEFAULT.filter((d) => d.optional).map((d) => d.id)).toEqual(['haggle', 'bill']);
+    expect(LESSON_PLAN_DEFAULT.map((d) => d.id)).toEqual(['numbers', 'directions', 'booking', 'errand', 'haggle', 'bill']);
+    expect(LESSON_PLAN_DEFAULT.filter((d) => d.optional).map((d) => d.id)).toEqual(['errand', 'haggle', 'bill']);
     const plan = makeLessonPlan();
     expect(plan.v).toBe(0);
     expect(plan.items.every((i) => i.done === null)).toBe(true);
@@ -43,6 +43,8 @@ describe('📋 This lesson', () => {
     expect(lessonPlanItemFor(plan, 'directions:hutong')?.id).toBe('directions');
     expect(lessonPlanItemFor(plan, 'booking-restaurant')?.id).toBe('booking');
     expect(lessonPlanItemFor(plan, 'booking-hotel')).toBeNull();
+    expect(lessonPlanItemFor(plan, 'errand-didi')?.id).toBe('errand');
+    expect(lessonPlanItemFor(plan, 'errand-hotel')?.id).toBe('errand');
     expect(lessonPlanItemFor(plan, 'haggle-night-market')?.id).toBe('haggle');
     expect(lessonPlanItemFor(plan, 'haggle-antiques')?.id).toBe('haggle');
     expect(lessonPlanItemFor(plan, 'bill-dinner')?.id).toBe('bill');
@@ -81,11 +83,11 @@ describe('📋 This lesson', () => {
   it('an extra ticks itself and dings, but never counts in done / total', () => {
     const plan = makeLessonPlan();
     expect(lessonPlanSections(plan).core.map((i) => i.id)).toEqual(['numbers', 'directions', 'booking']);
-    expect(lessonPlanSections(plan).extras.map((i) => i.id)).toEqual(['haggle', 'bill']);
+    expect(lessonPlanSections(plan).extras.map((i) => i.id)).toEqual(['errand', 'haggle', 'bill']);
     expect(plan.items[3].optional).toBe(true);
     expect('optional' in plan.items[0]).toBe(false);
     const h = lessonPlanAfterActivity(plan, session('haggle-antiques', [{}]), 10)!;
-    expect(h.items[3].done?.activity_id).toBe('haggle-antiques');
+    expect(h.items[4].done?.activity_id).toBe('haggle-antiques');
     expect(lessonPlanFreshlyDone(plan, h)).toEqual(['haggle']);
     expect(lessonPlanProgress(h)).toEqual({ done: 0, total: 3 });
     expect(lessonPlanChipLabel(h)).toBe('📋 This lesson 0/3');

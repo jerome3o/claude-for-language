@@ -8,6 +8,8 @@ export * from './directions';
 export * from './booking';
 export * from './booking-scenarios';
 export * from './numbers';
+export * from './errand';
+export * from './errand-scenarios';
 export * from './haggle';
 export * from './haggle-markets';
 export * from './bill';

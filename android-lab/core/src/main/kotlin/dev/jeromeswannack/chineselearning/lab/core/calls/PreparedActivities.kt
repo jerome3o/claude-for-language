@@ -141,6 +141,7 @@ object PreparedActivities {
             ActivityKinds.ARRANGE -> spec.rounds.orEmpty().forEach { rd -> rd.targets.forEach { t -> out += "${t.say.hanzi} — ${t.say.english}" } }
             ActivityKinds.BOOKING -> spec.calls.orEmpty().forEach { c -> out += "${c.titleZh} — ${c.title}" }
             ActivityKinds.NUMBERS -> Numbers.LEVELS.forEach { l -> Numbers.LEVEL_INFO.getValue(l).let { out += "${it.zh} — ${it.label}" } }
+            ActivityKinds.ERRAND -> spec.tasks.orEmpty().forEach { t -> out += "${t.titleZh} — ${t.title}" }
             ActivityKinds.HAGGLE -> spec.goods.orEmpty().forEach { g -> out += "${g.emoji} ${g.item.hanzi} — ${g.item.english}" }
             ActivityKinds.BILL -> spec.situations.orEmpty().forEach { sit -> out += "${sit.emoji} ${sit.title.hanzi} — ${sit.title.english}" }
         }

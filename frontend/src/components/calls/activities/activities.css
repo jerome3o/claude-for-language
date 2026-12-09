@@ -559,6 +559,38 @@
 .num-next-levels { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin-top: 0.75rem; }
 .num-next-levels .act-chip { min-height: 44px; }
 
+/* A newer version is waiting (the update reload is held back during a call). */
+.act-update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0 0 0.5rem; padding: 0.4rem 0.6rem; border: 1px solid #c7d2fe; border-radius: 12px; background: #eef2ff; color: #3730a3; font-size: 0.9rem; }
+.act-update .act-primary { min-height: 44px; }
+/* The student's useful sentences: English first, the Chinese only behind 💡. */
+.bk-phrase-en { font-size: 1rem; color: #1f2937; }
+
+/* ------------------------------------------------------------------ 🚕 / 🏨 errands (ErrandView) */
+.er-notes { max-width: 640px; width: 100%; margin: 0 auto; }
+.er-section ul { gap: 0.3rem; }
+.er-line { display: flex; align-items: flex-start; gap: 0.4rem; padding: 0.15rem 0.25rem; border-radius: 8px; }
+.er-line .bk-hz { font-size: 1.05rem; }
+.er-line.right { background: #f0fdf4; }
+.er-line.wrong { background: #fef2f2; }
+.er-map-wrap { max-width: 420px; width: 100%; }
+.er-map { display: block; width: 100%; height: auto; aspect-ratio: 1; font-family: inherit; }
+.er-map-road { fill: #e5e7eb; }
+.er-map-block { fill: #dcfce7; stroke: #86efac; stroke-width: 0.6; }
+.er-map-place { font-size: 6px; font-weight: 700; fill: #166534; }
+.er-map-sub { font-size: 3.6px; fill: #4b5563; }
+.er-map-dot { fill: #4f46e5; stroke: #fff; stroke-width: 0.8; }
+.er-map-dot.nostop { fill: #dc2626; }
+.er-map-label { font-size: 4.2px; font-weight: 600; fill: #111827; paint-order: stroke; stroke: #fff; stroke-width: 1.2px; }
+.er-map-emoji { font-size: 6px; }
+.er-bill { max-width: 460px; width: 100%; }
+.er-bill-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.er-bill-table td, .er-bill-table th { padding: 0.25rem 0.3rem; border-bottom: 1px solid #f1f5f9; text-align: left; vertical-align: top; }
+.er-bill-table tr.off td { text-decoration: line-through; color: #9ca3af; }
+.er-bill-table tr.off .bk-hz { color: #9ca3af; }
+.er-amt { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.er-bill-table tfoot th, .er-bill-table tfoot td { border-top: 2px solid #c7d2fe; border-bottom: 0; font-weight: 700; }
+.er-total { color: #3730a3; font-size: 1.1rem; }
+.er-check-group + .er-check-group { margin-top: 0.5rem; }
 /* ---- 💰 Haggling at a market (讨价还价) ---- */
 .hg, .bl { display: flex; flex-direction: column; gap: 0.6rem; }
 .hg-board { border: 2px solid #f59e0b; border-radius: 16px; background: #fffbeb; padding: 0.55rem; display: flex; flex-direction: column; gap: 0.45rem; max-width: 640px; width: 100%; margin: 0 auto; }

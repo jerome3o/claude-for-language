@@ -18,7 +18,7 @@
 export type LessonPlanStart = { kind: 'activity'; activity_id: string } | { kind: 'directions' };
 
 export interface LessonPlanItemDef {
-  /** Stable id — also the analytics `item` (an enum): numbers | directions | booking | haggle | bill. */
+  /** Stable id — also the analytics `item` (an enum): numbers | directions | booking | errand | haggle | bill. */
   id: string;
   emoji: string;
   title: string;
@@ -88,6 +88,17 @@ export const LESSON_PLAN_DEFAULT: LessonPlanItemDef[] = [
     note: 'the restaurant',
     activity_ids: ['booking-restaurant'],
     start: { kind: 'activity', activity_id: 'booking-restaurant' },
+  },
+  {
+    // Dec 2026: "other games: calling a Didi, checking into and checking out of hotels" — either one does it.
+    id: 'errand',
+    emoji: '🚕',
+    title: 'A real-life errand',
+    title_zh: '打滴滴 · 住酒店',
+    note: 'a Didi or the hotel',
+    activity_ids: ['errand-didi', 'errand-hotel'],
+    start: { kind: 'activity', activity_id: 'errand-didi' },
+    optional: true,
   },
   {
     id: 'haggle',

@@ -100,7 +100,8 @@ function BookingInner({ session: s, me, role, act, can, spec }: BodyProps & { sp
   return (
     <div className="bk" data-testid="booking-view" data-view={solo ? 'solo' : role === 'a' ? 'caller' : 'staff'} data-round={s.round} data-venue={spec.venue}>
       <p className="bk-round">
-        📞 Call {s.round + 1} of {spec.calls.length} · <span lang="zh">{call?.title_zh}</span> {call?.title}
+        {/* The caller sees no Chinese while playing but the names: the call's title in English only. */}
+        📞 Call {s.round + 1} of {spec.calls.length} · {(solo || role === 'b' || reveal) && <span lang="zh">{call?.title_zh} </span>}{call?.title}
       </p>
       {solo ? (
         <div className="bk-solo">
@@ -131,7 +132,12 @@ function BookingInner({ session: s, me, role, act, can, spec }: BodyProps & { sp
  * the Chinese (per device, off by default); after Confirm every line shows its Chinese — the answer key.
  */
 function CallerSide({ s, spec, deal, checks }: { s: ActivitySession; spec: BookingSpec; deal: BookingDeal; checks: BookingFieldCheck[] | null }) {
-  const [hint, setHint] = useState(false);
+  // The peek belongs to ONE call: a new call, a swap or a restart starts in English again (Dec 2026 — a peek
+  // left on carried the Chinese into the next call).
+  const peekKey = `${s.session_id}:${s.round}:${s.data.deal ?? 0}`;
+  const [hintFor, setHintFor] = useState<string | null>(null);
+  const hint = hintFor === peekKey;
+  const setHint = (on: boolean) => setHintFor(on ? peekKey : null);
   const reveal = s.phase === 'reveal';
   const zh = hint || reveal;
   const filled = bookingFilled(spec, s.round, s.data.form);
@@ -174,23 +180,35 @@ function CallerSide({ s, spec, deal, checks }: { s: ActivitySession; spec: Booki
           <span><span lang="zh">{spec.business.hanzi}</span> is filling in your booking · {filled.filled} / {filled.total} — they press ✓ Confirm when it’s booked</span>
         </p>
       )}
-      <Phrases title="Useful sentences" words={spec.caller_phrases} testId="booking-caller-phrases" />
+      {/* The caller's useful sentences are ENGLISH too — their Chinese only with 💡 (or after Confirm). */}
+      <Phrases title="Useful sentences" words={spec.caller_phrases} testId="booking-caller-phrases" englishFirst zh={zh} />
     </div>
   );
 }
 
-function Phrases({ title, words, testId, open = false }: { title: string; words: ActivityWord[]; testId: string; open?: boolean }) {
+/**
+ * A phrase list. `englishFirst` (the caller's / the student's side): each phrase shows its English, and its
+ * Chinese + pinyin only while `zh` (the 💡 peek, or the answer key after the check) — the student makes the
+ * Chinese himself instead of reading a script (Dec 2026).
+ */
+export function Phrases({ title, words, testId, open = false, englishFirst = false, zh = true }: { title: string; words: ActivityWord[]; testId: string; open?: boolean; englishFirst?: boolean; zh?: boolean }) {
   return (
-    <details className="arr-words bk-phrases" open={open} data-testid={testId}>
+    <details className="arr-words bk-phrases" open={open} data-testid={testId} data-lang={englishFirst && !zh ? 'en' : 'zh'}>
       <summary>💬 {title}</summary>
       <ul>
-        {words.map((w, i) => (
+        {words.map((w, i) => (englishFirst ? (
+          <li key={i} className="now">
+            <span className="arr-word-en bk-phrase-en">{w.english}</span>
+            {zh && <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>}
+            {zh && <span className="arr-word-py">{w.pinyin}</span>}
+          </li>
+        ) : (
           <li key={i} className="now">
             <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>
             <span className="arr-word-py">{w.pinyin}</span>
             <span className="arr-word-en">{w.english}</span>
           </li>
-        ))}
+        )))}
       </ul>
     </details>
   );

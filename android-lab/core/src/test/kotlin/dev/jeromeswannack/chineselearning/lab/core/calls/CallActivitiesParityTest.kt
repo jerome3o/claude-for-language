@@ -377,6 +377,66 @@ class CallActivitiesParityTest {
         assertEquals("""{"type":"booking_set","field":"party","value":"4"}""", ActivityAction.BookingSet("party", "4").toJson().toString())
     }
 
+    @Test fun errandsMatch() {
+        // The errands are exactly the TS data (ErrandScenarios.kt is generated) and in the catalogue.
+        assertEquals(listOf("errand-didi", "errand-hotel"), ErrandScenarios.SPECS.map { it.id })
+        assertTrue(ErrandScenarios.SPECS.all { it in ActivityCatalogue.ALL })
+        for (o in root["errand_digits"]!!.jsonArray.map { it.jsonObject }) assertEquals(word(o["out"]), Errands.digitsWords(s(o["d"])!!), "digitsWords $o")
+        val deals = root["errand_deals"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(deals.size > 250)
+        for (o in deals) {
+            val sp = CallActivities.find(s(o["id"])!!)!!
+            val sid = s(o["sid"])!!
+            val round = o["round"]!!.jsonPrimitive.int
+            val tag = "errand ${sp.id} $sid $round"
+            val want = j.decodeFromJsonElement(ErrandDeal.serializer(), o["out"]!!)
+            val got = Errands.deal(sp, sid, round, o["deal"]!!.jsonPrimitive.int)
+            assertEquals(want, got, tag)
+            for (f in o["forms"]!!.jsonArray.map { it.jsonObject }) {
+                val form = f["form"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+                val checks = j.decodeFromJsonElement(ListSerializer(ErrandFieldCheck.serializer()), f["checks"]!!)
+                assertEquals(checks, Errands.checks(got, form), "$tag checks $form")
+                assertEquals(strs(f["detail"]), Errands.detail(got, checks), "$tag detail")
+                assertEquals(f["total"]!!.jsonPrimitive.int, Errands.total(got, form), "$tag total $form")
+                for (side in listOf("a", "b")) {
+                    val fl = f["filled_$side"]!!.jsonObject
+                    assertEquals(Errands.Filled(fl["filled"]!!.jsonPrimitive.int, fl["total"]!!.jsonPrimitive.int), Errands.filled(got, form, side), "$tag filled $side")
+                }
+            }
+            for (t in o["texts"]!!.jsonArray.map { it.jsonObject }) {
+                val f = Errands.field(got, s(t["field"])!!)!!
+                val v = s(t["v"])!!
+                assertEquals(s(t["out"]), Errands.valueText(f, v), "$tag text $t")
+                assertEquals(s(t["norm"]), Errands.norm(f, v), "$tag norm $t")
+                assertEquals(s(t["set"]), Errands.setValue(f, v), "$tag set $t")
+            }
+        }
+        for (o in root["errand_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), CallActivities.validate(sp), "odd ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        for (o in root["errand_playable"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            for (d in o["deals"]!!.jsonArray.map { it.jsonObject }) {
+                val round = d["round"]!!.jsonPrimitive.int
+                val i = d["i"]!!.jsonPrimitive.int
+                assertEquals(j.decodeFromJsonElement(ErrandDeal.serializer(), d["out"]!!), Errands.deal(sp, "p$i", round, i), "playable ${sp.id} $round $i")
+            }
+        }
+        val didi = CallActivities.find("errand-didi")!!
+        for (o in root["errand_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            val t = o["tally"]!!.jsonObject
+            assertEquals(BookByPhone.Tally(t["right"]!!.jsonPrimitive.int, t["total"]!!.jsonPrimitive.int), Errands.tally(results))
+            assertEquals(j.decodeFromJsonElement(ErrandSummary.serializer(), o["summary"]!!), Errands.summary(didi, results))
+        }
+        for (a in listOf(ActivityAction.ErrandSet("last4", "2946"), ActivityAction.ErrandSet("requests", ""), ActivityAction.ErrandSet("plate", "沪A·D7352"))) {
+            assertEquals(a, ActivityAction.parse(a.toJson()))
+        }
+        assertEquals("""{"type":"errand_set","field":"colour","value":"white"}""", ActivityAction.ErrandSet("colour", "white").toJson().toString())
+    }
+
     @Test fun numbersMatches() {
         // The spec is in the catalogue under the id other features start it by.
         assertEquals(spec(root["numbers_spec"]!!), CallActivities.find("numbers"))

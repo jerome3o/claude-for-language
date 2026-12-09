@@ -117,7 +117,8 @@ internal fun BookingBody(s: ActivitySession, me: String, role: String, actions: 
 
     Column(Modifier.fillMaxWidth().testTag("booking-view"), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            "📞 Call ${s.round + 1} of ${calls.size} · ${call?.titleZh.orEmpty()} ${call?.title.orEmpty()}",
+            // The caller sees no Chinese while playing but the names: the call's title in English only.
+            "📞 Call ${s.round + 1} of ${calls.size} · ${if (solo || role == "b" || reveal) "${call?.titleZh.orEmpty()} " else ""}${call?.title.orEmpty()}",
             color = Lab.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         )
         if (solo) {
@@ -183,7 +184,9 @@ private fun Words(w: ActivityWord, py: Boolean, en: Boolean, size: Int = 18, col
 @Composable
 private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<BookingFieldCheck>?) {
     val spec = s.spec
-    var hint by remember { mutableStateOf(false) }
+    // The peek belongs to ONE call: a new call, a swap or a restart starts in English again (Dec 2026 — a peek
+    // left on carried the Chinese into the next call).
+    var hint by remember(s.sessionId, s.round, s.data.deal) { mutableStateOf(false) }
     val reveal = s.phase == ActivityPhases.REVEAL
     val zh = hint || reveal
     val business = spec.business ?: ActivityWord()
@@ -226,11 +229,16 @@ private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<Booki
         val f = BookByPhone.filled(spec, s.round, s.data.form)
         Text("${business.hanzi} is filling in your booking · ${f.filled} / ${f.total} — they press ✓ Confirm when it’s booked", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag("booking-progress"))
     }
-    Phrases("💬 Useful sentences", spec.callerPhrases.orEmpty())
+    // The caller's useful sentences are ENGLISH too — their Chinese only with 💡 (or after Confirm).
+    Phrases("💬 Useful sentences", spec.callerPhrases.orEmpty(), englishFirst = true, zh = zh)
 }
 
+/**
+ * A phrase list. [englishFirst] (the student's side): each phrase shows its English, and its Chinese + pinyin
+ * only while [zh] (the 💡 peek, or the answer key after the check) — he makes the Chinese himself (Dec 2026).
+ */
 @Composable
-private fun Phrases(title: String, words: List<ActivityWord>) {
+internal fun Phrases(title: String, words: List<ActivityWord>, englishFirst: Boolean = false, zh: Boolean = true) {
     var open by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFFBEB)).border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(12.dp)),
@@ -239,7 +247,13 @@ private fun Phrases(title: String, words: List<ActivityWord>) {
             Text("${if (open) "▾" else "▸"} $title", color = PAPER_INK, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            words.forEach { Words(it, py = true, en = true, size = 17, color = PAPER_INK) }
+            words.forEach {
+                if (englishFirst) Column(Modifier.testTag("phrase-en")) {
+                    Text(it.english, color = PAPER_INK, fontSize = 16.sp)
+                    if (zh) Text(it.hanzi, color = PAPER_INK, fontSize = 17.sp)
+                    if (zh && it.pinyin.isNotEmpty()) Text(it.pinyin, color = Lab.colors.muted, fontSize = 13.sp)
+                } else Words(it, py = true, en = true, size = 17, color = PAPER_INK)
+            }
         }
     }
 }

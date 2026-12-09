@@ -66,6 +66,7 @@ object CallLessonPlan {
         Item("numbers", "🔢", "Numbers", "数字", "2 minutes", listOf(NUMBERS_ID), "$NUMBERS_ID:", Start.Activity(NUMBERS_ID)),
         Item("directions", "🧭", "A directions game", "问路", "any city", emptyList(), "directions:", Start.Directions),
         Item("booking", "📞", "Book a table by phone", "打电话订位", "the restaurant", listOf("booking-restaurant"), null, Start.Activity("booking-restaurant")),
+        Item("errand", "🚕", "A real-life errand", "打滴滴 · 住酒店", "a Didi or the hotel", listOf("errand-didi", "errand-hotel"), null, Start.Activity("errand-didi"), optional = true),
         Item("haggle", "💰", "Haggle at a market", "讨价还价", "the night market", emptyList(), "haggle-", Start.Activity("haggle-night-market"), optional = true),
         Item("bill", "🧾", "Fight to pay the bill", "抢着买单", "strategies in English", listOf("bill-dinner"), null, Start.Activity("bill-dinner"), optional = true),
     )

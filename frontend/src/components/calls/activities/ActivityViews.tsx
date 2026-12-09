@@ -31,6 +31,7 @@ import { ReviewView } from './ReviewView';
 import { ArrangeView } from './ArrangeView';
 import { BookingView } from './BookingView';
 import { NumbersView } from './NumbersView';
+import { ErrandView } from './ErrandView';
 import { HaggleView } from './HaggleView';
 import { BillView } from './BillView';
 
@@ -80,6 +81,8 @@ export function ActivityBody(p: BodyProps) {
       return <BookingView {...p} spec={p.session.spec} />;
     case 'numbers':
       return <NumbersView {...p} spec={p.session.spec} />;
+    case 'errand':
+      return <ErrandView {...p} spec={p.session.spec} />;
     case 'haggle':
       return <HaggleView {...p} spec={p.session.spec} />;
     case 'bill':

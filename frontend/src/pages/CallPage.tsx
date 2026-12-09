@@ -150,6 +150,8 @@ function loadViewMode(callId: string): ViewMode {
   }
 }
 
+/** How long Join waits for a new version that is still downloading before it lets you in anyway (ms). */
+const PREJOIN_UPDATE_WAIT_MS = 15000;
 /** Changes of my stage go out at most this often (dragging the split's divider); the last one always goes. */
 const VIEW_SEND_MS = 120;
 
@@ -351,8 +353,35 @@ export function CallPage() {
   }, []);
   // Before joining, a reload costs nothing: look for a new version now, and if one is waiting, load it — so
   // nobody starts a lesson on an old build that can't show the newer activities (Dec 2026).
+  // And if the new version is still DOWNLOADING, Join waits for it (at most PREJOIN_UPDATE_WAIT_MS): a lesson
+  // on 9 Dec 2026 was played on a day-old build because the download finished a few seconds after Join —
+  // the reload is held back during a call, so the whole lesson ran the old activities (the booking card in
+  // Chinese).
+  const [updating, setUpdating] = useState(false);
   useEffect(() => {
-    void checkForUpdateNow().catch(() => {});
+    let stop = false;
+    let poll: ReturnType<typeof setInterval> | null = null;
+    const done = () => {
+      if (poll) clearInterval(poll);
+      poll = null;
+      if (!stop) setUpdating(false);
+    };
+    void checkForUpdateNow().then((r) => {
+      if (stop || r !== 'updating') return;
+      setUpdating(true);
+      // The download can also fail: stop waiting once nothing is installing any more.
+      poll = setInterval(() => {
+        void navigator.serviceWorker?.getRegistration().then((reg) => {
+          if (!reg?.installing && !reg?.waiting) done();
+        }).catch(done);
+      }, 1000);
+    }).catch(() => {});
+    const cap = setTimeout(done, PREJOIN_UPDATE_WAIT_MS);
+    return () => {
+      stop = true;
+      clearTimeout(cap);
+      if (poll) clearInterval(poll);
+    };
   }, []);
   useEffect(() => {
     if (updateReady && call.phase === 'prejoin') window.location.reload();
@@ -729,11 +758,14 @@ export function CallPage() {
               track('call.join', { role: !c?.relationship_id ? 'solo' : c.created_by === user!.id ? 'host' : 'guest' });
               void call.join({ record });
             }}
-            disabled={call.phase === 'joining'}
+            disabled={call.phase === 'joining' || updating}
             data-testid="join-call"
+            data-updating={updating ? '1' : '0'}
           >
             {call.phase === 'joining'
               ? 'Joining…'
+              : updating
+                ? 'Getting the newest version…'
               : call.mediaPending || !call.mediaAsked || (call.hasMic && call.hasCamera)
                 ? 'Join call'
                 : call.hasMic
@@ -920,6 +952,7 @@ export function CallPage() {
           sendPose={call.sendPose}
           active={stageTiles.includes('activity')}
           now={call.roomNow}
+          updateReady={updateReady}
         />
       ) : null,
     },

@@ -1288,6 +1288,15 @@ class CallController(
         )
     }
 
+    /** 🚕 / 🏨 Errands: my Done came back with [right] of [total] details right (`call.errand_done`). */
+    fun errandDone(round: Int, right: Int, total: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.errand_done",
+            mapOf("venue" to spec.venue, "round" to round, "right" to right, "total" to total, "role" to role),
+        )
+    }
+
     /** 💰 Haggling: a round ended on a deal or a walk-away, from the device that ended it (`call.haggle_end`). */
     fun haggleEnded(round: Int, outcome: String, stars: Int, pct: Int, role: String) {
         val spec = _state.value.activity?.spec ?: return

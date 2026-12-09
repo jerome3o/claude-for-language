@@ -311,6 +311,37 @@ class CallActivityScreenshots : LabScreenshotTest() {
     @Config(qualifiers = UNFOLDED)
     @Test fun numbersSoloUnfolded() = shot("lab-act-64-numbers-solo-unfolded", T, start("numbers", solo = true).at("a", ActivityAction.NumbersGo(120.0)), solo = true)
 
+    // ---- 🚕 / 🏨 errands: the student (A) has the English card + his notes, the tutor (B) the console
+    /** Both forms filled from the deal — one of the student's notes wrong (the colour / a digit). */
+    private fun errandFilled(base: ActivitySession, oneWrong: Boolean = true): ActivitySession {
+        val deal = dev.jeromeswannack.chineselearning.lab.core.calls.Errands.dealOf(base)!!
+        var s = base
+        for (f in deal.fields) {
+            var v = f.want
+            if (oneWrong && f.by == "a" && f.type == "choice") v = f.options.firstOrNull { it.id != f.want }?.id ?: v
+            s = s.byRole(f.by, ActivityAction.ErrandSet(f.id, v))
+        }
+        return s
+    }
+    private val didi = start("errand-didi").byRole("b", ActivityAction.Skip)
+    private val didiChecked = errandFilled(didi).byRole("a", ActivityAction.Reveal)
+    private val hotelOut = start("errand-hotel").byRole("b", ActivityAction.Skip).byRole("b", ActivityAction.Skip).byRole("b", ActivityAction.Skip)
+
+    @Test fun errandDidiStudent() = shot("lab-act-80-errand-didi-student", S, didi)
+
+    @Config(qualifiers = TALL)
+    @Test fun errandDidiTutorTall() = shot("lab-act-81-errand-didi-tutor-whole", T, didi)
+
+    @Config(qualifiers = TALL)
+    @Test fun errandDidiCheckStudent() = shot("lab-act-82-errand-didi-check-student", S, didiChecked)
+
+    @Config(qualifiers = TALL)
+    @Test fun errandHotelCheckoutTutor() = shot("lab-act-83-errand-hotel-checkout-tutor", T, errandFilled(hotelOut, oneWrong = false))
+
+    /** A solo test call (the hotel, checking in): the card and the console side by side on the unfolded Fold. */
+    @Config(qualifiers = UNFOLDED)
+    @Test fun errandHotelSoloUnfolded() = shot("lab-act-84-errand-hotel-solo-unfolded", T, start("errand-hotel", solo = true), solo = true)
+
     // ---- 💰 haggling (讨价还价): the student buys (A), the tutor sells (B)
     private val haggle = start("haggle-night-market")
         .byRole("b", ActivityAction.HaggleOfferAct("b", 120.0))
