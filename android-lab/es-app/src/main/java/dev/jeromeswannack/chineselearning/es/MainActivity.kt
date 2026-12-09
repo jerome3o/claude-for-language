@@ -19,13 +19,15 @@ import dev.jeromeswannack.chineselearning.es.ui.SettingsRoute
 import dev.jeromeswannack.chineselearning.es.ui.SignInScreen
 import dev.jeromeswannack.chineselearning.es.ui.StudyRoute
 import dev.jeromeswannack.chineselearning.es.ui.Zh
+import dev.jeromeswannack.chineselearning.es.ui.capture.CaptureInputRoute
+import dev.jeromeswannack.chineselearning.es.ui.capture.CapturesRoute
 import dev.jeromeswannack.chineselearning.lab.core.auth.SessionRules
 import dev.jeromeswannack.chineselearning.lab.data.AuthExchange
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
-enum class EsRoute { HOME, STUDY, SETTINGS }
+enum class EsRoute { HOME, STUDY, SETTINGS, CAPTURE, CAPTURES }
 
 /**
  * The sign-in gate and the three screens. Sign-in is the Lab's PKCE code exchange (AuthExchange,
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private var authError by mutableStateOf<String?>(null)
     private var busy by mutableStateOf(false)
     private var route by mutableStateOf(EsRoute.HOME)
+    private var captureSaved by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -58,7 +61,13 @@ class MainActivity : ComponentActivity() {
                 } else {
                     BackHandler(enabled = route != EsRoute.HOME) { route = EsRoute.HOME }
                     when (route) {
-                        EsRoute.HOME -> HomeRoute(app, onStudy = { route = EsRoute.STUDY }, onSettings = { route = EsRoute.SETTINGS }, onSignIn = ::startSignIn)
+                        EsRoute.HOME -> HomeRoute(
+                            app, onStudy = { route = EsRoute.STUDY }, onSettings = { route = EsRoute.SETTINGS }, onSignIn = ::startSignIn,
+                            onCapture = { route = EsRoute.CAPTURE }, onCaptures = { captureSaved = false; route = EsRoute.CAPTURES },
+                        )
+                        // 「我没说出口的话」: the quick capture, then its list.
+                        EsRoute.CAPTURE -> CaptureInputRoute(app, onBack = { route = EsRoute.HOME }, onSaved = { captureSaved = true; route = EsRoute.CAPTURES })
+                        EsRoute.CAPTURES -> CapturesRoute(app, justSaved = captureSaved, onBack = { route = EsRoute.HOME }, onAdd = { route = EsRoute.CAPTURE })
                         EsRoute.STUDY -> StudyRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.SETTINGS -> SettingsRoute(app, onBack = { route = EsRoute.HOME }, onSignedOut = {
                             signedIn = false

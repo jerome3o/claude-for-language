@@ -132,6 +132,8 @@ function seed(db: SqliteD1) {
   exec(db, "INSERT INTO class_groups (id, tutor_id, name) VALUES ('grp-1', ?, 'Tuesday group')", TUTOR);
   exec(db, "INSERT INTO class_group_members (group_id, student_id, relationship_id) VALUES ('grp-1', ?, 'rel-1')", STUDENT);
   exec(db, "INSERT INTO group_class_sessions (id, group_id, tutor_id, created_at) VALUES ('gs-1', 'grp-1', ?, 1)", TUTOR);
+  // The Spanish app's 「我没说出口的话」(her own words) pointing at her note.
+  exec(db, "INSERT INTO es_captures (id, user_id, text, captured_at, status, note_id) VALUES ('cap-1', ?, '想说我对青霉素过敏', '2026-12-01T10:00:00Z', 'ready', 't-note')", TUTOR);
 
   // Bystander.
   exec(db, "INSERT INTO decks (id, user_id, name) VALUES ('o-deck', ?, 'Other')", OTHER);

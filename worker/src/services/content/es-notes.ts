@@ -17,6 +17,7 @@ import { ContentError } from './decks';
 import { newDeckSettings } from '@shared/decks';
 import { appOf } from '@shared/es/app';
 import { esCardTextProblems } from '@shared/es/standard';
+import { CAPTURE_DECK_KEY, CAPTURE_DECK_NAME } from '@shared/es/captures';
 import { enqueueEsNoteAudio } from '../es/jobs';
 import type { Background } from './types';
 
@@ -54,21 +55,41 @@ function clean(v: string | null | undefined): string | null {
  */
 export const ES_DEFAULT_DECK_KEY = 'es-default';
 
+/**
+ * One of the app's own decks: its stable key, its name, and where a new one goes in her deck queue. The queue runs
+ * from the HIGHEST study_priority down (shared/decks/budget.ts `sortDecksForQueue`; `moveDeck` top = max + 1):
+ * top → max + 1, bottom → min - 1.
+ */
+export interface EsDeckKind {
+  key: string;
+  name: string;
+  position: 'top' | 'bottom';
+}
+
+/** Her first deck goes above anything already there (wave 1's behaviour: max + 1). */
+export const ES_DEFAULT_DECK: EsDeckKind = { key: ES_DEFAULT_DECK_KEY, name: ES_DEFAULT_DECK_NAME, position: 'top' };
+
+/**
+ * 「我没说出口的话」: her captures' notes (services/es/captures). At the TOP of her deck queue — her own
+ * sentences come before a course's next words.
+ */
+export const ES_CAPTURE_DECK: EsDeckKind = { key: CAPTURE_DECK_KEY, name: CAPTURE_DECK_NAME, position: 'top' };
+
 /** The account's deck for new Spanish notes (made on first use, found by its key — never by name). */
-export async function ensureEsDeck(d1: D1Database, userId: string): Promise<Deck> {
+export async function ensureEsDeck(d1: D1Database, userId: string, kind: EsDeckKind = ES_DEFAULT_DECK): Promise<Deck> {
   const find = () => d1
     .prepare('SELECT * FROM decks WHERE user_id = ? AND source_key = ?')
-    .bind(userId, ES_DEFAULT_DECK_KEY)
+    .bind(userId, kind.key)
     .first<Deck>();
   const found = await find();
   if (found) return found;
   try {
     const range = await db.getDeckPriorityRange(d1, userId);
     const deck = await db.createDeck(d1, userId, {
-      name: ES_DEFAULT_DECK_NAME,
+      name: kind.name,
       settings: newDeckSettings(),
-      study_priority: range.max + 1,
-      source_key: ES_DEFAULT_DECK_KEY,
+      study_priority: kind.position === 'top' ? range.max + 1 : range.min - 1,
+      source_key: kind.key,
     });
     void trackServer('server.content_created', { kind: 'deck', count: 1, via: 'es' }, { userId });
     return deck;
@@ -86,12 +107,12 @@ export async function createEsNote(
   user: Pick<User, 'id'> & { app?: string | null },
   deckId: string | null | undefined,
   input: EsNoteInput,
-  opts: { bg?: Background } = {},
+  opts: { bg?: Background; /** No deck id: this app deck (made on first use) instead of the default one. */ deckKind?: EsDeckKind } = {},
 ): Promise<{ note: NoteWithCards; deck: Deck }> {
   if (appOf(user) !== 'es') throw new ContentError('Spanish notes belong to the Spanish app', 403);
   const problem = esNoteInputProblem(input);
   if (problem) throw new ContentError(problem);
-  const deck = deckId ? await db.getDeckById(env.DB, deckId, user.id) : await ensureEsDeck(env.DB, user.id);
+  const deck = deckId ? await db.getDeckById(env.DB, deckId, user.id) : await ensureEsDeck(env.DB, user.id, opts.deckKind);
   if (!deck) throw new ContentError('Deck not found', 404);
 
   const sentence = clean(input.sentence);
