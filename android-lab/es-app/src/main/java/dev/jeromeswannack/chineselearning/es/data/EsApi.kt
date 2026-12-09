@@ -2,7 +2,6 @@ package dev.jeromeswannack.chineselearning.es.data
 
 import dev.jeromeswannack.chineselearning.lab.data.Api
 import dev.jeromeswannack.chineselearning.lab.data.HttpException
-import dev.jeromeswannack.chineselearning.lab.data.api.StudyBumpDto
 import dev.jeromeswannack.chineselearning.lab.data.api.get
 import dev.jeromeswannack.chineselearning.lab.data.api.post
 import kotlinx.coroutines.Dispatchers
@@ -78,9 +77,3 @@ data class EsNoteCreatedDto(
 )
 
 suspend fun Api.createEsNote(note: NewEsNote): EsNoteCreatedDto = post("/api/es/notes", note)
-
-/** GET /api/me/bumps — "⚡ first today": the account's active bumps (her own Claude's es_study_today, docs/SPANISH_APP.md). */
-@Serializable
-data class EsBumpsDto(val bumps: List<StudyBumpDto> = emptyList())
-
-suspend fun Api.esStudyBumps(): List<StudyBumpDto> = get<EsBumpsDto>("/api/me/bumps").bumps

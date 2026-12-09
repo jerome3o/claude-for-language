@@ -79,10 +79,11 @@ describe('the upgrade window policy', () => {
     const p = policyOf();
     expect(p.acceptable).toEqual(['minimax', 'azure']);
     expect(p.acceptableHashes).toEqual([p.hashes.minimax, p.hashes.azure]);
-    expect(p.upgradeWindow).toEqual({ days: 5, providers: ['azure'], hashes: [p.hashes.azure] });
+    expect(p.upgradeWindow).toEqual({ days: 5, providers: ['azure'], hashes: [p.hashes.azure], stored: ['azure'] });
+    expect(p).toMatchObject({ kept: ['azure'], keptStored: ['azure'] });
     // The upgrade tier's clips are made under the strict policy: Azure is not current for them.
     const strict = upgradeClipPolicy(p);
-    expect(strict).toMatchObject({ acceptable: ['minimax'], acceptableHashes: [p.hashes.minimax], upgradeWindow: null });
+    expect(strict).toMatchObject({ acceptable: ['minimax'], acceptableHashes: [p.hashes.minimax], kept: [], keptStored: [], upgradeWindow: null });
   });
 
   it('no window = the old behaviour; upgrade off, a paused first provider or no backup = no window', () => {
@@ -117,7 +118,7 @@ describe('selecting backup clips within the window', () => {
   });
 
   async function window(days = 5) {
-    return upgradeWindowSpec(db, { now: NOW, days, hashes: policy.upgradeWindow!.hashes, adminEmail: 'jerome@example.com' });
+    return upgradeWindowSpec(db, { now: NOW, days, stored: policy.upgradeWindow!.stored, adminEmail: 'jerome@example.com' });
   }
 
   function seedMix() {
@@ -180,7 +181,7 @@ describe('selecting backup clips within the window', () => {
     const wide = (await selectBackfill(db, { now: NOW, limit: 50, userIds: [], acceptableHashes: policy.acceptableHashes, upgradeWindow: await window(14) })).map((i) => i.id);
     expect(wide).toContain('later');
     const later = NOW + 7 * DAY;
-    const spec = await upgradeWindowSpec(db, { now: later, days: 5, hashes: policy.upgradeWindow!.hashes, adminEmail: 'jerome@example.com' });
+    const spec = await upgradeWindowSpec(db, { now: later, days: 5, stored: policy.upgradeWindow!.stored, adminEmail: 'jerome@example.com' });
     const ids = (await selectBackfill(db, { now: later, limit: 50, userIds: [], acceptableHashes: policy.acceptableHashes, upgradeWindow: spec })).map((i) => i.id);
     expect(ids).toContain('later');
   });
@@ -213,7 +214,7 @@ describe('selecting backup clips within the window', () => {
     expect(previewDays('5')).toBe(5);
     for (const bad of [undefined, '', '0', '61', '2.5', 'x']) expect(previewDays(bad)).toBeNull();
     const preview = previewWindow(policyOf(config({ upgrade_backup_clips: false, upgrade_backup_window_days: null })), 5);
-    expect(preview).toEqual({ days: 5, providers: ['azure'], hashes: [policy.hashes.azure] });
+    expect(preview).toEqual({ days: 5, providers: ['azure'], hashes: [policy.hashes.azure], stored: ['azure'] });
     expect(previewWindow(policyOf(config({ stored_order: ['minimax'] })), 5)).toBeNull();
     const counts = await upgradeWindowCounts(db, (await upgradeWindowFor(db, preview, NOW, 'jerome@example.com'))!);
     const view = upgradeWindowView({ ...counts, clips: 3120, kept: 120_000 }, ['azure'], 'minimax', 26, NOW, true);

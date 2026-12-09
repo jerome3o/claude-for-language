@@ -7,9 +7,11 @@
  *   voices);
  * - `storedClipPolicy`: which providers' clips count as CURRENT for stored
  *   clips — the first usable provider's always; the backups' too while it is
- *   unavailable (account paused) or when "upgrade backup clips" is off — and,
- *   with an upgrade window, which backup clips the backfill still remakes
- *   (only those of notes due within the window; docs/AUDIO.md "Upgrade window").
+ *   unavailable (account paused) or when "upgrade backup clips" is off, and then
+ *   whatever settings a backup made them with (`kept`: a backup's voice / speed
+ *   change never remakes its clips) — and, with an upgrade window, which backup
+ *   clips the backfill still remakes (only those of notes due within the window;
+ *   docs/AUDIO.md "Upgrade window", "Backup clips are kept").
  */
 import type { Env } from '../../types';
 import {
@@ -29,7 +31,7 @@ import {
   type TtsVoiceRole,
 } from '@shared/tts';
 import { conversationVoice } from '@shared/lesson/voices';
-import { configuredProviders, AZURE_OUTPUT_FORMAT } from './providers';
+import { configuredProviders, AZURE_OUTPUT_FORMAT, TTS_PROVIDER_IMPLS } from './providers';
 import { houseSpeed, otherProviderHash, settingsHash, TTS_MODEL } from './settings';
 import type { AccountProblem } from './account';
 import { forgetKnownAccountPauses } from './known-pauses';
@@ -179,13 +181,37 @@ export interface StoredClipPolicy {
   /** The hashes of `acceptable` — the backfill's "current" test. */
   acceptableHashes: string[];
   /**
+   * Backup providers whose clips count as current WHATEVER settings hash they carry
+   * (docs/AUDIO.md "Backup clips are kept"): a backup's voice / speed / model change never
+   * remakes its clips — not with the first provider, not with the backup itself. Every backup
+   * of the stored order, unless the upgrade is on with no window and the first provider is
+   * available (then every backup clip is upgraded). A clip without provenance (NULL
+   * signature: before providers, a custom voice) is never kept.
+   */
+  kept: TtsProviderId[];
+  /** `kept` as the `audio_provider` columns record it ('gtts' for Google). */
+  keptStored: string[];
+  /**
    * The upgrade window (docs/AUDIO.md "Upgrade window"): upgrade on, the first provider
    * available and `upgrade_backup_window_days` set. The backups' clips then count as current
    * everywhere (they are in `acceptable`) and the backfill remakes only those of notes that
-   * come up within `days` (its `upgrade` tier) — `hashes` are the backups' settings hashes.
+   * come up within `days` (its `upgrade` tier, whatever settings they were made with) —
+   * `hashes` are the backups' current settings hashes, `stored` their `audio_provider` values.
    * Null = no window (upgrade everything, or nothing).
    */
-  upgradeWindow: { days: number; providers: TtsProviderId[]; hashes: string[] } | null;
+  upgradeWindow: UpgradeWindowPolicy | null;
+}
+
+export interface UpgradeWindowPolicy {
+  days: number;
+  providers: TtsProviderId[];
+  hashes: string[];
+  stored: string[];
+}
+
+/** What the `audio_provider` columns record for these providers. */
+export function storedProviderValues(providers: readonly TtsProviderId[]): string[] {
+  return providers.map((p) => TTS_PROVIDER_IMPLS[p].stored);
 }
 
 /** Pure: which providers' clips are current. */
@@ -216,8 +242,15 @@ export function buildStoredClipPolicy(
   // Nothing usable: judge clips against MiniMax's settings (the counts stay meaningful).
   const acceptableHashes = acceptable.length ? acceptable.map((p) => hashes[p]) : [hashes.minimax];
   const backups = order.slice(1).filter((p) => hashes[p] !== hashes[order[0]]);
-  const upgradeWindow = windowed && backups.length ? { days: days as number, providers: backups, hashes: backups.map((p) => hashes[p]) } : null;
-  return { order, primary, primaryUnavailable, acceptable, hashes, acceptableHashes, upgradeWindow };
+  const upgradeWindow = windowed && backups.length
+    ? { days: days as number, providers: backups, hashes: backups.map((p) => hashes[p]), stored: storedProviderValues(backups) }
+    : null;
+  // Upgrade every backup clip (on, no window, the first provider answering): none kept.
+  // Otherwise a backup's clips are current whatever its settings were (a speed change on the
+  // stand-in never costs a remake).
+  const upgradeAll = config.upgrade_backup_clips && !primaryUnavailable && !windowed;
+  const kept = upgradeAll ? [] : order.slice(1);
+  return { order, primary, primaryUnavailable, acceptable, hashes, acceptableHashes, kept, keptStored: storedProviderValues(kept), upgradeWindow };
 }
 
 /**
@@ -230,7 +263,15 @@ export function upgradeClipPolicy(policy: StoredClipPolicy): StoredClipPolicy {
   if (!w) return policy;
   const acceptable = policy.acceptable.filter((p) => !w.providers.includes(p));
   const acceptableHashes = policy.acceptableHashes.filter((h) => !w.hashes.includes(h));
-  return { ...policy, acceptable, acceptableHashes: acceptableHashes.length ? acceptableHashes : [policy.hashes.minimax], upgradeWindow: null };
+  const kept = policy.kept.filter((p) => !w.providers.includes(p));
+  return {
+    ...policy,
+    acceptable,
+    acceptableHashes: acceptableHashes.length ? acceptableHashes : [policy.hashes.minimax],
+    kept,
+    keptStored: storedProviderValues(kept),
+    upgradeWindow: null,
+  };
 }
 
 export async function storedClipPolicy(env: Env): Promise<StoredClipPolicy> {

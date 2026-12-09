@@ -605,6 +605,11 @@ export const ANALYTICS_EVENTS = {
   'es.cards_added': e('es', 'Her own Claude added Spanish cards in bulk (MCP es_add_cards → POST /api/es/notes/batch): count = notes created, skipped = duplicates left out, failed = refused by the card standard.', ['count', 'skipped', 'failed'], { server: true }),
   'es.deck_created': e('es', 'Her own Claude made a Spanish deck (MCP es_create_deck / es_add_cards deck_name → POST /api/es/decks).', [], { server: true }),
   'es.study_today_set': e('es', 'Her own Claude put Spanish cards first in today\'s study (MCP es_study_today → POST /api/es/study-today; kind = review | speaking, count = notes added, already = already first).', ['kind', 'count', 'already'], { server: true }),
+  'es.capture_saved': e('es', '「我没说出口的话」: noted something she couldn\'t say (source = typed | spoken; offline = kept on the phone to upload later). Never the text.', ['source', 'offline']),
+  'es.capture_used': e('es', '「我没说出口的话」: ✓ 用上了 — she used a captured sentence in real life (days = study days since she noted it).', ['days']),
+  'es.capture_play': e('es', '「我没说出口的话」: ▶ the Spanish version of a capture (result = ok | failed).', ['result']),
+  'es.capture_created': e('es', '「我没说出口的话」: a capture reached the server (POST /api/es/captures; source = typed | spoken).', ['source'], { server: true }),
+  'es.capture_processed': e('es', '「我没说出口的话」: the es-jobs capture job finished (outcome = ready | failed; attempts = job runs).', ['outcome', 'attempts'], { server: true }),
 
   // ── server (written by the worker) ─────────────────────────────────────
   'server.sentence_practice_events': e('server', 'Example-sentence practice events stored (🎤 attempts, hide / show again; docs/STUDY_SESSION.md "Sentence practice history").', ['count'], { server: true }),

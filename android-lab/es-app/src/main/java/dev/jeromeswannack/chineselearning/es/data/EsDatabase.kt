@@ -33,9 +33,6 @@ data class ReplayRow(val id: String, val cardId: String, val rating: Int, val re
 
 data class FirstReviewRow(val cardId: String, val firstAt: String)
 
-/** A card's first and latest rating (the ⚡ pocket: a bumped card is done once rated after the bump). */
-data class ReviewSpanRow(val cardId: String, val firstAt: String, val lastAt: String)
-
 /**
  * A Spanish note's English gloss (server notes.english_gloss, migration 0176), shown small under the
  * Chinese meaning. The Spanish app's own table: the note entity is shared with the Lab app, which has
@@ -81,9 +78,6 @@ interface EsDao {
     @Query("SELECT cardId, MIN(reviewedAt) AS firstAt FROM review_events GROUP BY cardId") suspend fun firstReviews(): List<FirstReviewRow>
     @Query("SELECT COUNT(*) FROM review_events WHERE reviewedAt >= :sinceIso AND synced != -1") suspend fun reviewsSince(sinceIso: String): Int
 
-    @Query("SELECT cardId, MIN(reviewedAt) AS firstAt, MAX(reviewedAt) AS lastAt FROM review_events WHERE cardId IN (:cardIds) AND synced != -1 GROUP BY cardId")
-    suspend fun reviewSpans(cardIds: List<String>): List<ReviewSpanRow>
-    @Query("SELECT id FROM cards WHERE noteId IN (:noteIds)") suspend fun cardIdsOfNotes(noteIds: List<String>): List<String>
 
     @Query("SELECT * FROM es_note_glosses WHERE noteId IN (:noteIds)") suspend fun glosses(noteIds: List<String>): List<EsNoteGlossEntity>
     @Upsert suspend fun upsertGlosses(glosses: List<EsNoteGlossEntity>)

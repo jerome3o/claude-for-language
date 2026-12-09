@@ -14,6 +14,7 @@
  *   GET  /api/es/voices/samples    (admin) → { text, samples: [{ voice, label, gender, url }] }
  *   /api/es/decks, GET /api/es/notes, /api/es/notes/batch, /api/es/study-today
  *                                    her library for her own Claude (routes/es/library.ts)
+ *   /api/es/captures/*             「我没说出口的话」(routes/es/captures.ts)
  *
  * Its own error handler: a failure answers only this request with a JSON error and never reaches
  * the Chinese app's handlers.
@@ -30,6 +31,7 @@ import { WRONG_APP_BODY } from '../../services/es/app-guard';
 import { getStudyBudgetInfo } from '../../db/queries';
 import { getDayRolloverHour } from '../../services/study-day';
 import esLibrary from './library';
+import esCaptures from './captures';
 
 const es = new Hono<{ Bindings: Env }>();
 
@@ -166,6 +168,8 @@ es.post('/notes', async (c) => {
 
 // Her library for her own Claude (MCP `/es/mcp`): decks, notes list / search, cards in bulk, study today.
 es.route('/', esLibrary);
+// 「我没说出口的话」What I couldn't say (routes/es/captures.ts).
+es.route('/captures', esCaptures);
 
 es.get('/voices/samples', async (c) => {
   const origin = new URL(c.req.url).origin;

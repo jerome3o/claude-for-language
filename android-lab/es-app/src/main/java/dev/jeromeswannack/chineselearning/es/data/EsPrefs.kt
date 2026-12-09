@@ -72,14 +72,6 @@ class EsPrefs(context: Context) {
         get() = str("events_cursor") ?: "1970-01-01 00:00:00"
         set(v) = put("events_cursor", v)
 
-    /**
-     * "⚡ first today" (GET /api/me/bumps, replaced on every sync): the active bumps as JSON
-     * (List<StudyBumpDto>) — what her own Claude set with es_study_today. Null = none / never synced.
-     */
-    var bumpsJson: String?
-        get() = str("bumps_json")
-        set(v) = put("bumps_json", v)
-
     var lastSyncAt: Long
         get() = sp.getLong("last_sync_at", 0)
         set(v) = putLong("last_sync_at", v)

@@ -3,6 +3,7 @@ package dev.jeromeswannack.chineselearning.es.data
 import androidx.test.core.app.ApplicationProvider
 import dev.jeromeswannack.chineselearning.lab.core.CardQueue
 import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
+import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.core.Rating
 import dev.jeromeswannack.chineselearning.lab.core.ReviewEventInput
 import dev.jeromeswannack.chineselearning.lab.core.StudyQueue
@@ -43,6 +44,8 @@ class EsRepositoryTest {
     private val uploads = CopyOnWriteArrayList<String>()
     private var orphanIds = "[]"
     private var serverEvents = """[]"""
+    private var newPerDay = 3
+    private var bumpsBody = """{"bumps":[]}"""
 
     private val deck = """{"id":"d1","name":"Vida en España","new_cards_per_day":3,"study_priority":0,"created_at":"2026-12-01T10:00:00Z"}"""
     private val notes = """[
@@ -58,7 +61,8 @@ class EsRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path == "/api/auth/me" -> MockResponse().setBody("""{"id":"u-es","email":"learner@example.com","name":"测试学员","new_cards_per_day":3,"secondary_cards_per_day":6}""")
+                    path == "/api/auth/me" -> MockResponse().setBody("""{"id":"u-es","email":"learner@example.com","name":"测试学员","new_cards_per_day":$newPerDay,"secondary_cards_per_day":0}""")
+                    path == "/api/me/bumps" -> MockResponse().setBody(bumpsBody)
                     path == "/api/es/me" -> MockResponse().setBody("""{"id":"u-es","app":"es","study_lang":"es","support_lang":"zh"}""")
                     path == "/api/decks" -> MockResponse().setBody("[$deck]")
                     path == "/api/decks/d1" -> MockResponse().setBody(deck.dropLast(1) + ""","notes":$notes}""")
@@ -150,6 +154,22 @@ class EsRepositoryTest {
         // Again = learning, due in a minute: it stays in today's sitting.
         assertEquals(queue.dueCards.size, session.remaining)
         assertEquals(1, repo.reviewedToday(now + 1000, ZoneId.of("Europe/Madrid")))
+    }
+
+    @Test fun aBumpedSpeakingCardComesInTodaysQueueOverTheBudget() = runBlocking {
+        // No new cards today (budget 0): nothing to study…
+        newPerDay = 0
+        repo.sync()
+        val zone = ZoneId.of("Europe/Madrid")
+        val now = System.currentTimeMillis()
+        assertTrue(repo.todayQueue(now, zone)!!.dueCards.isEmpty())
+        // …until 「我没说出口的话」bumps a capture's speaking card (a card-level bump: meaning_to_hanzi only).
+        bumpsBody = """{"bumps":[{"id":"b1","note_id":"n2","created_at":"${Js.toIsoString(now - 60_000)}","card_types":["meaning_to_hanzi"]}]}"""
+        repo.sync()
+        assertEquals(listOf("c2b"), repo.todayQueue(now, zone)!!.dueCards.map { it.id })
+        // Rated Easy: it leaves the pocket at once (offline too) and is no longer due today.
+        repo.recordReview("c2b", Rating.EASY, null, now)
+        assertTrue(repo.todayQueue(now + 1_000, zone)!!.dueCards.none { it.id == "c2b" })
     }
 
     @Test fun signOutKeepsUnsentRatingsAndOnlyDropsTheSession() = runBlocking {

@@ -3,10 +3,7 @@ package dev.jeromeswannack.chineselearning.es.data
 import androidx.room.withTransaction
 import dev.jeromeswannack.chineselearning.lab.core.BuiltQueue
 import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
-import dev.jeromeswannack.chineselearning.lab.core.Bumps
 import dev.jeromeswannack.chineselearning.lab.core.Js
-import dev.jeromeswannack.chineselearning.lab.core.QueueBump
-import dev.jeromeswannack.chineselearning.lab.core.QueueBumps
 import dev.jeromeswannack.chineselearning.lab.core.ReviewEventInput
 import dev.jeromeswannack.chineselearning.lab.core.StudyBudget
 import dev.jeromeswannack.chineselearning.lab.core.StudyDay
@@ -24,7 +21,6 @@ import dev.jeromeswannack.chineselearning.lab.data.NoteEntity
 import dev.jeromeswannack.chineselearning.lab.data.ReviewEventEntity
 import dev.jeromeswannack.chineselearning.lab.data.ServerConfig
 import dev.jeromeswannack.chineselearning.lab.data.UnauthorizedException
-import dev.jeromeswannack.chineselearning.lab.data.api.StudyBumpDto
 import dev.jeromeswannack.chineselearning.lab.data.revokeSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -39,8 +35,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.ZoneId
 import java.util.UUID
@@ -63,9 +57,8 @@ data class EsSyncStatus(
  * Deliberately smaller than the Lab's Repository (which also syncs folders, holds, forgets, Up next,
  * sentences and a feature outbox): a Spanish account is small, so every sync downloads its decks whole
  * (`GET /api/decks` + each deck) — deletions are simply what is no longer there — and pages review events
- * from a cursor (`GET /api/reviews`). Wave 2 can move to `/api/sync/changes` when accounts grow.
- * "⚡ First today" (`GET /api/me/bumps`: what her own Claude set with the MCP es_study_today) is read on
- * every sync and fed to the same queue as the Lab's (core Bumps): those cards come first, offline too.
+ * from a cursor (`GET /api/reviews`). Wave 2 can move to `/api/sync/changes` when accounts grow. It also keeps the
+ * server's "⚡" bumps (EsBumps: today's queue puts their cards first) and 「我没说出口的话」(captures/CaptureStore).
  */
 class EsRepository(
     val db: EsDatabase,
@@ -79,6 +72,12 @@ class EsRepository(
     private val eventsMutex = Mutex()
     /** Every read-events → compute → write-card goes through it, so a replay never overwrites a newer rating. */
     private val stateMutex = Mutex()
+
+    /** "⚡" bumps from the server (「我没说出口的话」's speaking cards): today's queue puts them first. */
+    val bumps = EsBumps(filesDir)
+
+    /** 「我没说出口的话」: her captures + their offline outbox (data/captures). */
+    val captures = dev.jeromeswannack.chineselearning.es.data.captures.CaptureStore(filesDir)
 
     private val _status = MutableStateFlow(EsSyncStatus(lastSyncAt = prefs.lastSyncAt))
     val status: StateFlow<EsSyncStatus> = _status.asStateFlow()
@@ -103,9 +102,11 @@ class EsRepository(
                 refreshProfile()
                 val dirty = HashSet<String>()
                 downloadDecks(dirty)
-                syncBumps()
                 syncEvents(dirty)
                 recompute(dirty)
+                bumps.sync(api)
+                // 「我没说出口的话」: what waits goes up, the list comes down (offline / busy: next time).
+                captures.sync(api)
             }
             prefs.lastSyncAt = System.currentTimeMillis()
             _status.update { it.copy(running = false, lastSyncAt = prefs.lastSyncAt, unsynced = dao.unsyncedCount(), signedOut = false) }
@@ -195,39 +196,6 @@ class EsRepository(
         }
     }
 
-    /**
-     * "⚡ First today": the whole active list replaces the stored one. A server without the route, or a
-     * failure, keeps the last list (the sync itself never fails for it); a 401 still ends the session.
-     */
-    private suspend fun syncBumps() {
-        try {
-            prefs.bumpsJson = BUMPS_JSON.encodeToString(BUMP_LIST, api.esStudyBumps())
-        } catch (e: UnauthorizedException) {
-            throw e
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.w("EsSync", "bumps not read", e)
-        }
-    }
-
-    /** The stored "⚡ first today" list (empty when none / unreadable). */
-    fun storedBumps(): List<StudyBumpDto> =
-        prefs.bumpsJson?.let { runCatching { BUMPS_JSON.decodeFromString(BUMP_LIST, it) }.getOrNull() }.orEmpty()
-
-    /** The queue's bumps: the stored list + the first / latest rating of their notes' cards (local events). Null when none. */
-    suspend fun queueBumps(): QueueBumps? = withContext(Dispatchers.IO) {
-        val rows = storedBumps()
-        if (rows.isEmpty()) return@withContext null
-        val cardIds = rows.map { it.note_id }.distinct().chunked(500).flatMap { dao.cardIdsOfNotes(it) }
-        val spans = cardIds.chunked(500).flatMap { dao.reviewSpans(it) }
-        QueueBumps(
-            bumps = rows.mapNotNull { b -> runCatching { QueueBump(b.note_id, Js.parseDate(b.created_at), Bumps.normalizeBumpCardTypes(b.card_types)) }.getOrNull() },
-            lastReviewMs = spans.associate { it.cardId to Js.parseDate(it.lastAt) },
-            firstReviewMs = spans.associate { it.cardId to Js.parseDate(it.firstAt) },
-        )
-    }
-
     private suspend fun uploadPending(): Int {
         var sent = 0
         while (true) {
@@ -303,14 +271,15 @@ class EsRepository(
      * Lab app's Home and session, so the count on Home is exactly what the session drills.
      */
     suspend fun todayQueue(nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): BuiltQueue? = withContext(Dispatchers.IO) {
-        val cards = dao.cards().map { it.toQueueCard() }
+        val entities = dao.cards()
+        val cards = entities.map { it.toQueueCard() }
         if (cards.isEmpty()) return@withContext null
         val first = dao.firstReviews().associate { it.cardId to Js.parseDate(it.firstAt) }
         val introduced = StudyQueue.introducedToday(cards, first, StudyQueue.startOfDay(nowMs, zone, rolloverHour))
         StudyQueue.build(
             dao.decks().map { it.toQueueDeck() }, cards, StudyBudget(prefs.newCardsPerDay, prefs.secondaryCardsPerDay),
             0, introduced, StudyQueue.cutoff(nowMs, zone, rolloverHour), null,
-            bumps = queueBumps(),
+            bumps = bumps.queueBumps(entities) { dao.replayEventsForCards(it) },
         )
     }
 
@@ -353,7 +322,7 @@ class EsRepository(
 
     /** What hasn't reached the server (asked before sign out and before another account replaces this phone's data). */
     suspend fun unsynced(): SessionRules.Unsynced = withContext(Dispatchers.IO) {
-        SessionRules.Unsynced(reviews = runCatching { dao.unsyncedCount() }.getOrDefault(0))
+        SessionRules.Unsynced(reviews = runCatching { dao.unsyncedCount() }.getOrDefault(0), other = captures.notUploaded())
     }
 
     /** Who a fresh sign-in is, against whose data this phone holds (core SessionRules, as the Lab app). */
@@ -381,6 +350,8 @@ class EsRepository(
         } else {
             db.clearAllTables()
             prefs.clearAccount()
+            bumps.clear()
+            captures.clear()
         }
         _status.value = EsSyncStatus(unsynced = runCatching { dao.unsyncedCount() }.getOrDefault(0))
         _dataVersion.update { it + 1 }
@@ -390,6 +361,8 @@ class EsRepository(
     suspend fun clearForNewAccount() = withContext(Dispatchers.IO) {
         db.clearAllTables()
         prefs.clearAccount()
+        bumps.clear()
+        captures.clear()
         audioDir.listFiles()?.forEach { it.delete() }
         _status.value = EsSyncStatus()
         _dataVersion.update { it + 1 }
@@ -405,8 +378,6 @@ class EsRepository(
     )
 
     companion object {
-        private val BUMPS_JSON = Json { ignoreUnknownKeys = true; explicitNulls = false }
-        private val BUMP_LIST = ListSerializer(StudyBumpDto.serializer())
         const val DECK_DOWNLOADS = 4
         const val EVENTS_PAGE = 2000
         const val MAX_EVENT_PAGES = 200

@@ -85,6 +85,11 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/es\/notes$/,
   // …and her Claude's cards in bulk (MCP es_add_cards; ≤ 50 notes a call, each one's es-ES clips on es-jobs).
   /^\/api\/es\/notes\/batch$/,
+  // 「我没说出口的话」: a new capture (es-jobs asks Claude for its Spanish version; a spoken one is transcribed
+  // first), a 重试, and transcribing what she said.
+  /^\/api\/es\/captures$/,
+  /^\/api\/es\/captures\/transcribe$/,
+  /^\/api\/es\/captures\/[^/]+\/retry$/,
 ];
 
 const JOB_PATHS: RegExp[] = [
