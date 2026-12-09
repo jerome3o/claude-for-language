@@ -27,7 +27,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
-enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS, CAPTURE, CAPTURES, ROLEPLAY }
+enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS, CAPTURE, CAPTURES, ROLEPLAY, SHADOW, DRILLS }
 
 /**
  * The sign-in gate and the three screens. Sign-in is the Lab's PKCE code exchange (AuthExchange,
@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
                             onCapture = { route = EsRoute.CAPTURE }, onCaptures = { captureSaved = false; route = EsRoute.CAPTURES },
                             onSpeaking = { route = EsRoute.SPEAKING },
                             onRolePlay = { route = EsRoute.ROLEPLAY },
+                            onShadow = { route = EsRoute.SHADOW }, onDrills = { route = EsRoute.DRILLS },
                         )
                         // 「我没说出口的话」: the quick capture, then its list.
                         EsRoute.CAPTURE -> CaptureInputRoute(app, onBack = { route = EsRoute.HOME }, onSaved = { captureSaved = true; route = EsRoute.CAPTURES })
@@ -73,6 +74,9 @@ class MainActivity : ComponentActivity() {
                         EsRoute.STUDY -> StudyRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.SPEAKING -> StudyRoute(app, onExit = { route = EsRoute.HOME }, speakingOnly = true)
                         EsRoute.ROLEPLAY -> dev.jeromeswannack.chineselearning.es.ui.roleplay.RolePlayRoute(app, onExit = { route = EsRoute.HOME })
+                        // 跟读 and 动词变位 (ui/shadow, ui/drills).
+                        EsRoute.SHADOW -> dev.jeromeswannack.chineselearning.es.ui.shadow.ShadowRoute(app, onExit = { route = EsRoute.HOME })
+                        EsRoute.DRILLS -> dev.jeromeswannack.chineselearning.es.ui.drills.DrillsRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.SETTINGS -> SettingsRoute(app, onBack = { route = EsRoute.HOME }, onSignedOut = {
                             signedIn = false
                             route = EsRoute.HOME
