@@ -147,6 +147,7 @@ jobs:
           npx wrangler queues create meme-review-queue || true
           npx wrangler queues create clip-queue || true
           npx wrangler queues create homework-email-queue || true
+          npx wrangler queues create es-jobs || true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT }}

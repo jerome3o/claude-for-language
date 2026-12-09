@@ -346,6 +346,19 @@ max_batch_size = 1
 max_batch_timeout = 0
 max_retries = 1
 
+# The Spanish app's own queue (services/es/jobs.ts, docs/SPANISH_APP.md "Queue"): a Spanish
+# note's clips in an es-ES voice. Kept apart from the Chinese app's queues on purpose.
+# Create with: `wrangler queues create es-jobs`
+[[queues.producers]]
+queue = "es-jobs"
+binding = "ES_JOBS"
+
+[[queues.consumers]]
+queue = "es-jobs"
+max_batch_size = 5
+max_batch_timeout = 5
+max_retries = 20
+
 # Homework e-mails (services/homework-emails, docs/HOMEWORK.md §12): one message per
 # send, delayed ~2 minutes so a burst of sends becomes ONE "sent you homework" e-mail.
 # The hourly cron (:37) sweeps what a lost message left and sends the reminders.

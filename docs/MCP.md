@@ -57,7 +57,7 @@ The flow is **approval page → Google → existing accounts only**, built on th
 - `POST /authorize`: `approveConsent` (handle bound to the browser by a `__Host-` HttpOnly Secure SameSite=Lax cookie,
   single use, 10 min) → `beginUpstream` (Google `state`, also browser-bound) → Google; Cancel → `denyConsent`.
 - `GET /callback`: `finishUpstream` (refused without the state's cookie), Google code → userinfo, then
-  `findMcpUser` (`oauth/users.ts`): by `google_id`, else by email ONLY when `verified_email`. **Never INSERTs a user**
+  `findMcpUser` (`oauth/users.ts`): by `google_id`, else by email ONLY when `verified_email` — the Chinese app's account only (`users.app = 'zh'`; docs/SPANISH_APP.md). **Never INSERTs a user**
   — sign-up is invite-only in the app; an unknown account gets a 403 "Sign up in the app first" page and an
   `access_requests` row (same rules as the web callback). Google's error bodies are never echoed.
 - `oauth/provider.ts`: resource `<origin>/mcp` (built per origin, cached), S256 PKCE only (the library's 1.2 rule),
@@ -280,7 +280,9 @@ id or an email. Unit-tested in `tools/admin.test.ts`.
 | `admin_set_can_invite` | Allow / stop invite links |
 | `admin_set_user_voice_gender` | `male` / `female` / `other` / null — the voice that account's chat messages are read aloud in (`PUT /api/admin/users/:user/voice-gender`) |
 | `admin_preview_delete_user` / `admin_delete_user` | What an account deletion removes / keeps; delete with `confirm_email` |
-| `admin_list_access_requests` / `admin_handle_access_request` | Uninvited sign-in attempts; approve / dismiss |
+| `admin_list_access_requests` / `admin_handle_access_request` | Uninvited sign-in attempts (each with its `app`); approve / dismiss (an approved es request gets an es invite) |
+| `admin_create_es_invite` | Invite an e-mail to the Spanish app (docs/SPANISH_APP.md "Invites"): an es-only, e-mail-bound invite; nothing is sent |
+| `admin_es_voice_samples` | The Spanish app's es-ES voices reading one sample line — public MP3 links to choose a voice by |
 | `admin_card_state` | Does the server's cached card state equal the replay of the account's review events? `check` (default): dry run — differing rows by transition, how many have no event, samples; `repair`: rewrite the differing rows (cache columns only) |
 
 Audio (same file, docs/AUDIO.md): `audio_settings_get` / `audio_settings_update` (provider order for stored / live, voices, enabled, max RPM, upgrade backup clips, `reset`; `GET|PUT /api/admin/audio/settings`), `audio_backfill_status` (now with `providers` + `stored_clips`) (read-only: backlog by kind × state, clips by provider / model / voice, limiter, measured clips/min, ETA), `audio_backfill_run` (`limit?`: start the pump, queue that many clips now), `audio_retry_failed` (`error_code?`: failed clips due now — account errors by default, one code, or "all" — and probe MiniMax at once), `audio_tts_compare` (old vs current model durations — perceived speed check), `audio_lessons_rerender` (`format` story | sleep | all, `dry_run` default true: ready story / sleep lessons in the old ×3-then-English layout re-rendered in the current one (×3, English, ×2) from their own MP3; `POST /api/admin/audio-lessons/rerender`). API: `GET /api/admin/audio/backfill` (with `account_problem` first), `POST /api/admin/audio/backfill/run`, `POST /api/admin/audio/retry-failed`, `POST /api/admin/audio/compare` (`routes/audio-backfill.ts`).

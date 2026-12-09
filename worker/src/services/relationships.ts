@@ -32,7 +32,8 @@ export async function getUserByEmail(
   email: string
 ): Promise<User | null> {
   return db
-    .prepare('SELECT * FROM users WHERE email = ?')
+    // The Chinese app's account (a tutor connects by e-mail; Spanish-app accounts have none here).
+    .prepare("SELECT * FROM users WHERE email = ? AND app = 'zh'")
     .bind(email)
     .first<User>();
 }

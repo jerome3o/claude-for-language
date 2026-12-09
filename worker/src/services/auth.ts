@@ -1,6 +1,7 @@
 import { Env, User, AuthSession } from '../types';
 import { googleProfileRefresh } from './profile';
 import { trackServer } from './analytics/server-events';
+import { APP_LANGUAGES, appOf, type AppId } from '@shared/es/app';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A sign-in session lives 30 days from its last renewal (sliding: getSessionWithUser renews it). */
@@ -101,27 +102,54 @@ export async function getGoogleUserInfo(accessToken: string): Promise<GoogleUser
 }
 
 /**
- * Find the users row for a Google account: by google_id first, then by email
- * (a user created before Google sign-in, or by an invite / test endpoint).
+ * Find the users row for a Google account IN ONE APP (docs/SPANISH_APP.md "Accounts"): by
+ * google_id first, then by email (a user created before Google sign-in, or by an invite / test
+ * endpoint). The same Google account has a separate row per app: a zh sign-in never finds the
+ * es row and an es sign-in never finds the zh row.
  * The email match needs Google to have VERIFIED the address: a Google account
  * can carry an unverified address it doesn't own, and must never take over the
  * row of the person who does. The google_id match is unchanged.
+ * A zh row keeps its address in `users.email`; an es row in `users.app_email` (its `email` is
+ * NULL — migration 0171 says why).
  */
 export async function findExistingUser(
   db: D1Database,
   googleUser: Pick<GoogleUserInfo, 'id' | 'email' | 'verified_email'>,
+  app: AppId = 'zh',
 ): Promise<User | null> {
   const byGoogleId = await db
-    .prepare('SELECT * FROM users WHERE google_id = ?')
-    .bind(googleUser.id)
+    .prepare('SELECT * FROM users WHERE google_id = ? AND app = ?')
+    .bind(googleUser.id, app)
     .first<User>();
-  if (byGoogleId) return byGoogleId;
+  if (byGoogleId) return withAccountEmail(byGoogleId);
 
   if (!isVerifiedGoogleEmail(googleUser)) return null;
+  if (app === 'es') {
+    const es = await db
+      .prepare("SELECT * FROM users WHERE app_email = ? AND app = 'es'")
+      .bind(normalizeAccountEmail(googleUser.email))
+      .first<User>();
+    return es ? withAccountEmail(es) : null;
+  }
   return db
-    .prepare('SELECT * FROM users WHERE email = ?')
+    .prepare("SELECT * FROM users WHERE email = ? AND app = 'zh'")
     .bind(googleUser.email)
     .first<User>();
+}
+
+/** How an es account's address is stored and matched (lower case, trimmed). */
+export function normalizeAccountEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/**
+ * A users row as the rest of the worker sees it: an es account's address (kept in `app_email`,
+ * its `email` column is NULL) appears as `email`, so /api/auth/me, feedback, analytics and the
+ * admin views show it. A zh row is returned as it is.
+ */
+export function withAccountEmail<T extends { email: string | null; app?: string | null; app_email?: string | null }>(user: T): T {
+  if (user.email || appOf(user) === 'zh' || !user.app_email) return user;
+  return { ...user, email: user.app_email };
 }
 
 /**
@@ -141,45 +169,71 @@ export async function touchExistingUser(
     // The address only when Google says it is verified: an unverified one written here would then
     // match email-bound invites / pending invitations meant for its real owner (security audit, Nov 2026).
     { id: googleUser.id, name: googleUser.name ?? null, picture: googleUser.picture ?? null, email: googleUser.verified_email === true ? googleUser.email : null },
-    isAdminEmail ? 1 : user.is_admin
+    isAdminEmail ? 1 : user.is_admin,
+    // An es row's address goes to app_email, never to users.email (UNIQUE: the zh row has it).
+    appOf(user),
   ).run();
 
   const updated = await db
     .prepare('SELECT * FROM users WHERE id = ?')
     .bind(user.id)
     .first<User>();
-  return updated ?? user;
+  return withAccountEmail(updated ?? user);
 }
 
-/** Insert a brand-new user for a Google account. Callers gate this on an invite. */
+/** Insert a brand-new user for a Google account, in one app. Callers gate this on an invite. */
 export async function createUser(
   db: D1Database,
   googleUser: GoogleUserInfo,
-  isAdminEmail: boolean
+  isAdminEmail: boolean,
+  app: AppId = 'zh',
 ): Promise<User> {
   const id = generateId();
-  await db
-    .prepare(`
-      INSERT INTO users (id, email, google_id, name, picture_url, google_name, google_picture_url, role, is_admin, last_login_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'student', ?, datetime('now'))
-    `)
-    .bind(
-      id,
-      googleUser.email,
-      googleUser.id,
-      googleUser.name,
-      googleUser.picture,
-      googleUser.name ?? null,
-      googleUser.picture ?? null,
-      isAdminEmail ? 1 : 0
-    )
-    .run();
+  if (app === 'es') {
+    // An es account: users.email stays NULL (the zh row of the same person may hold it — UNIQUE),
+    // the address is app_email; what it studies / is explained in (GET /api/es/me).
+    await db
+      .prepare(`
+        INSERT INTO users (id, email, app, app_email, study_lang, support_lang, google_id, name, picture_url, google_name, google_picture_url, role, is_admin, last_login_at)
+        VALUES (?, NULL, 'es', ?, ?, ?, ?, ?, ?, ?, ?, 'student', ?, datetime('now'))
+      `)
+      .bind(
+        id,
+        normalizeAccountEmail(googleUser.email),
+        APP_LANGUAGES.es.study_lang,
+        APP_LANGUAGES.es.support_lang,
+        googleUser.id,
+        googleUser.name,
+        googleUser.picture,
+        googleUser.name ?? null,
+        googleUser.picture ?? null,
+        isAdminEmail ? 1 : 0
+      )
+      .run();
+  } else {
+    await db
+      .prepare(`
+        INSERT INTO users (id, email, google_id, name, picture_url, google_name, google_picture_url, role, is_admin, last_login_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'student', ?, datetime('now'))
+      `)
+      .bind(
+        id,
+        googleUser.email,
+        googleUser.id,
+        googleUser.name,
+        googleUser.picture,
+        googleUser.name ?? null,
+        googleUser.picture ?? null,
+        isAdminEmail ? 1 : 0
+      )
+      .run();
+  }
 
   const user = await db
     .prepare('SELECT * FROM users WHERE id = ?')
     .bind(id)
     .first<User>();
-  return user!;
+  return withAccountEmail(user!);
 }
 
 /**
@@ -234,12 +288,13 @@ export async function getSessionWithUser(
     return null;
   }
 
-  const user = await db
+  const row = await db
     .prepare('SELECT * FROM users WHERE id = ?')
     .bind(session.user_id)
     .first<User>();
 
-  if (!user) return null;
+  if (!row) return null;
+  const user = withAccountEmail(row);
 
   const renewed = await renewSessionIfDue(db, session, nowMs);
   return { session: renewed, user };
@@ -505,6 +560,9 @@ export function generateState(): string {
 export const NATIVE_AUTH_CLIENTS: Record<string, string> = {
   lab: 'chineselearning-lab://auth',
   desktop: 'chineselearning-desktop://auth',
+  // The Spanish app (docs/SPANISH_APP.md): its own scheme; its sign-in is always for the
+  // 'es' account (`authAppFor`).
+  es: 'chineselearning-es://auth',
 };
 
 export interface NativeAuthClient {
@@ -521,6 +579,20 @@ export interface NativeAuthClient {
 
 const APP_NONCE_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
+/**
+ * Which app's account a sign-in is for (docs/SPANISH_APP.md "Accounts"): `?app=es` from the
+ * Spanish app's own client, else the Chinese app. Null = a contradiction (the Spanish app asking
+ * for a zh account, or `app=es` from the web / Lab / desktop, which are Chinese apps) — refused,
+ * so neither app can ever be handed the other app's account.
+ */
+export function authAppFor(appParam: string | null | undefined, native: NativeAuthClient | null): AppId | null {
+  const isEsClient = native?.client === 'es';
+  if (appParam === undefined || appParam === null || appParam === '') return isEsClient ? 'es' : 'zh';
+  if (appParam === 'es') return isEsClient ? 'es' : null;
+  if (appParam === 'zh') return isEsClient ? null : 'zh';
+  return null;
+}
+
 /** Validate `?client=&nonce=` from /api/auth/login; anything unexpected is ignored (web sign-in). */
 export function parseNativeAuthClient(client: string | null | undefined, appNonce: string | null | undefined): NativeAuthClient | null {
   if (!client || !Object.prototype.hasOwnProperty.call(NATIVE_AUTH_CLIENTS, client)) return null;
@@ -532,32 +604,37 @@ export function parseNativeAuthClient(client: string | null | undefined, appNonc
  * The OAuth `state` is a CSRF nonce; when sign-in starts from an invite link it
  * also carries the invite token (`<nonce>.i.<token>`), and when a native app
  * started it, the app (`<nonce>.c.<client>.<appNonce>`). Both can appear:
- * `<nonce>.c.<client>.<appNonce>.i.<token>`. The whole string goes into the
- * HttpOnly state cookie and must match on callback, so nothing can be swapped
- * in transit.
+ * `<nonce>.c.<client>.<appNonce>.i.<token>`. A sign-in for another app's account
+ * than the Chinese app's adds `.a.<app>` (docs/SPANISH_APP.md); no segment = 'zh',
+ * exactly as before. The whole string goes into the HttpOnly state cookie and must
+ * match on callback, so nothing can be swapped in transit.
  */
 export function encodeOAuthState(
   nonce: string,
   inviteToken: string | null | undefined,
   native?: NativeAuthClient | null,
   challenge?: string | null,
+  app: AppId = 'zh',
 ): string {
   let state = nonce;
   if (native) state += `.c.${native.client}.${native.appNonce}`;
+  if (app !== 'zh') state += `.a.${app}`;
   if (challenge) state += `.x.${challenge}`;
   if (inviteToken) state += `.i.${inviteToken}`;
   return state;
 }
 
-/** `<nonce>[.c.<client>.<appNonce>][.x.<challenge>][.i.<invite>]` — none of the parts contain a dot. */
+/** `<nonce>[.c.<client>.<appNonce>][.a.<app>][.x.<challenge>][.i.<invite>]` — none of the parts contain a dot. */
 export function parseOAuthState(state: string | null | undefined): {
   nonce: string;
   inviteToken: string | null;
   native: NativeAuthClient | null;
   /** The app's PKCE challenge: the sign-in ends with a one-time code instead of the session token. */
   challenge: string | null;
+  /** Which app's account the sign-in is for (no `.a.` segment = the Chinese app); null = an unknown app. */
+  app: AppId | null;
 } {
-  if (!state) return { nonce: '', inviteToken: null, native: null, challenge: null };
+  if (!state) return { nonce: '', inviteToken: null, native: null, challenge: null, app: 'zh' };
   const idx = state.indexOf('.i.');
   let head = idx === -1 ? state : state.slice(0, idx);
   const inviteToken = idx === -1 ? null : state.slice(idx + 3) || null;
@@ -567,10 +644,16 @@ export function parseOAuthState(state: string | null | undefined): {
     challenge = parseAuthChallenge(head.slice(x + 3));
     head = head.slice(0, x);
   }
+  let app: AppId | null = 'zh';
+  const a = head.indexOf('.a.');
+  if (a !== -1) {
+    app = head.slice(a + 3) === 'es' ? 'es' : null;
+    head = head.slice(0, a);
+  }
   const c = head.indexOf('.c.');
-  if (c === -1) return { nonce: head, inviteToken, native: null, challenge };
+  if (c === -1) return { nonce: head, inviteToken, native: null, challenge, app };
   const [client, appNonce] = head.slice(c + 3).split('.');
-  return { nonce: head.slice(0, c), inviteToken, native: parseNativeAuthClient(client, appNonce), challenge };
+  return { nonce: head.slice(0, c), inviteToken, native: parseNativeAuthClient(client, appNonce), challenge, app };
 }
 
 /**
@@ -660,7 +743,7 @@ export async function getAllUsers(db: D1Database): Promise<User[]> {
   const result = await db
     .prepare('SELECT * FROM users ORDER BY created_at DESC')
     .all<User>();
-  return result.results;
+  return result.results.map(withAccountEmail);
 }
 
 // Get statistics for a user (for admin page)

@@ -48,6 +48,8 @@ export interface Env {
   CLIP_QUEUE?: Queue<import('./services/clips/job').ClipQueueMessage>;
   /** "<Tutor> sent you homework" e-mails, delayed ~2 min so a burst of sends is one e-mail (services/homework-emails, docs/HOMEWORK.md §12). */
   HOMEWORK_EMAIL_QUEUE?: Queue<import('./services/homework-emails').HomeworkEmailMessage>;
+  /** The Spanish app's own background jobs (docs/SPANISH_APP.md "Queue"): a Spanish note's es-ES clips. Optional so tests run without it. */
+  ES_JOBS?: Queue<import('./services/es/jobs').EsJobMessage>;
   /** Every background TTS clip (docs/AUDIO.md): one clip per message + the backfill pump. */
   TTS_QUEUE: Queue<import('./services/tts/queue').TtsQueueMessage>;
   /** One rate limiter per TTS provider (idFromName = minimax | azure | google; docs/AUDIO.md). Optional so tests run without it. */
@@ -270,6 +272,19 @@ export interface User {
   install_kind?: 'pwa' | 'android' | 'browser' | null;
   cached_audio_count?: number | null;
   last_opened_at?: string | null;
+  /**
+   * Which app the account belongs to (migration 0171; docs/SPANISH_APP.md "Accounts"): 'zh' = the
+   * Chinese app (every account before Dec 2026), 'es' = the Spanish app. One Google account has a
+   * separate row per app.
+   */
+  app?: 'zh' | 'es';
+  /** An es account's sign-in address (its `email` column is NULL; services/auth.ts withAccountEmail shows it as `email`). */
+  app_email?: string | null;
+  /** What the account studies / is explained in: es accounts 'es' / 'zh'; NULL on zh rows. */
+  study_lang?: string | null;
+  support_lang?: string | null;
+  /** The es-ES voice of an es account's clips (shared/es/voices.ts); NULL = the default. */
+  es_voice?: string | null;
   created_at: string;
 }
 

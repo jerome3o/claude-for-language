@@ -14,13 +14,15 @@ import { errorResult, guard, jsonResult } from './context.js';
 const USER = z
   .string()
   .min(1)
-  .describe('The account: a user id or its email address (case-insensitive).');
+  .describe('The account: a user id or its email address (case-insensitive) — the Chinese app\'s account; "es:<email>" = the same person\'s Spanish-app account.');
 
 const u = (ref: string) => `/api/admin/users/${encodeURIComponent(ref.trim())}`;
 
 interface AdminUserRow {
   id: string;
   email: string | null;
+  /** 'zh' = the Chinese app, 'es' = the Spanish app (docs/SPANISH_APP.md). */
+  app?: string;
   name: string | null;
   role: string;
   is_admin: boolean;
@@ -131,6 +133,27 @@ export function registerAdminTools(ctx: ToolContext): void {
     { request_id: z.string().min(1), action: z.enum(['approve', 'dismiss']) },
     async ({ request_id, action }) =>
       guard(async () => jsonResult(await api.post(`/api/admin/access-requests/${encodeURIComponent(request_id)}/${action}`)))
+  );
+
+  // ---------- The Spanish app (docs/SPANISH_APP.md) ----------
+
+  server.tool(
+    'admin_create_es_invite',
+    'ADMIN ONLY. Invite someone to the SPANISH app (the separate Android app for Chinese speakers learning Spanish). Creates an invite bound to `email`: the next time that Google account signs in from the Spanish app, a Spanish-app account is made (separate from any Chinese-app account of the same e-mail). Nothing is sent — tell the person to install the Spanish app and sign in with that Google account. One use; expires in `expires_in_days` (default 30).',
+    {
+      email: z.string().email().describe('The Google account (e-mail) the invite admits.'),
+      expires_in_days: z.number().int().min(1).max(365).optional(),
+      note: z.string().max(200).optional().describe('A private note on the invite (who it is for).'),
+    },
+    async ({ email, expires_in_days, note }) =>
+      guard(async () => jsonResult(await api.post('/api/invites', { email, app: 'es', ...(expires_in_days ? { expires_in_days } : {}), ...(note ? { note } : {}) })))
+  );
+
+  server.tool(
+    'admin_es_voice_samples',
+    'ADMIN ONLY. The Spanish app\'s voices (Castilian Spanish, es-ES): the same Spain-life sentence read by each voice, as public MP3 links to play or pass on so the learner can choose. Made once (Azure) and kept. Returns { text, samples: [{ voice, label, gender, url, error? }] }.',
+    {},
+    async () => guard(async () => jsonResult(await api.get('/api/es/voices/samples')))
   );
 
   // ---------- Audio backfill (docs/AUDIO.md; worker/src/routes/audio-backfill.ts) ----------

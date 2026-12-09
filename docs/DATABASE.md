@@ -5,7 +5,7 @@ Migrations live in `worker/src/db/migrations/` (numbered `NNNN_name.sql`; CI app
 The schema itself is the source of truth — when this list and a migration disagree, the migration wins.
 
 ### Database Tables
-- `users` - User accounts
+- `users` - User accounts. `users.app` (migration 0171; docs/SPANISH_APP.md "Accounts"): 'zh' = the Chinese app (every row before Dec 2026), 'es' = the Spanish app — one account per (e-mail, app); UNIQUE (google_id, app) replaced UNIQUE (google_id). An es row has `email` NULL (the 0001 UNIQUE column constraint can't be dropped without rebuilding users, which would cascade) and its address in `app_email` (UNIQUE per app); `study_lang` / `support_lang` ('es' / 'zh' on es rows), `es_voice` (the es-ES voice of its clips, NULL = Elvira). `invites.app` and `access_requests.app` (the latter rebuilt: UNIQUE (email, app)) — an invite admits an account of its own app only
 - `auth_sessions` - Sign-in sessions (the id is the Bearer token; 30 days, sliding — renewed while in use) · `auth_codes` - one-time sign-in codes (migration 0129; see "Sign-in & sessions")
 - `decks` - Vocabulary decks; `decks.source_key` (migration 0150) = a source deck's stable key (`readers` · `chats` · `sentences` · `claude` · `explorer` · `practice` · `vr`; UNIQUE per user where set; `shared/decks/source-decks.ts`, docs/STUDY_SESSION.md "Source decks") — "+ Add as card" saves into these with no deck picker, found by key never by name
 - `notes` - Vocabulary items (hanzi, pinyin, english, audio_url, fun_facts)

@@ -21,6 +21,9 @@ import { reconcileCardSentencesForUser } from './db/card-sentence';
 import * as content from './services/content';
 import { enqueueSentenceSet, enqueueSentenceTopUp, ensureSentenceClueAudio, enqueueClueAudio, ContentError } from './services/content';
 import { listenTopUpCounts, listenTopUpPlan, needsSentenceTopUp, topUpCount } from '@shared/study/listenContext';
+import { appOf } from '@shared/es/app';
+import { handleEsJobsBatch, type EsJobMessage } from './services/es/jobs';
+import esRoutes from './routes/es';
 import { naturalSentenceCount } from '@shared/study/sentenceFocus';
 import { sentenceLearnerContext } from './services/sentence-learner-context';
 import { SENTENCE_TOPUP_MAX, SENTENCE_TOPUP_MIN, freshTopUpCount } from '@shared/study/sentenceHistory';
@@ -104,10 +107,8 @@ import {
   getGoogleAuthUrl,
   exchangeCodeForTokens,
   getGoogleUserInfo,
-  findExistingUser,
-  touchExistingUser,
-  createUser,
   encodeOAuthState,
+  authAppFor,
   parseOAuthState,
   parseNativeAuthClient,
   authRedirectUrl,
@@ -131,8 +132,8 @@ import { costGuard } from './middleware/cost-guard';
 import testAuth from './routes/test-auth';
 import invitesRoutes from './routes/invites';
 import onboardingRoutes from './routes/onboarding';
-import { resolveSignup, redeemInvite } from './services/signup';
-import { claimInviteUse, isPlausibleInviteToken, recordAccessRequest, markAccessRequestApprovedByEmail, userMayInvite, normalizeEmail } from './db/invite-queries';
+import { signInGoogleUser } from './services/google-sign-in';
+import { isPlausibleInviteToken, userMayInvite, normalizeEmail } from './db/invite-queries';
 import insightsRoutes from './routes/insights';
 import recordingNotesRoutes from './routes/recording-notes';
 import cardFlagsRoutes from './routes/card-flags';
@@ -334,6 +335,14 @@ app.get('/api/auth/login', (c) => {
   // code for /api/auth/exchange, never the session token in a URL (services/auth.ts).
   const challenge = parseAuthChallenge(c.req.query('challenge'));
   const isSecure = c.req.url.startsWith('https');
+  // Which app's account (docs/SPANISH_APP.md "Accounts"): `app=es` from the Spanish app's client;
+  // nothing = the Chinese app, as before. A contradiction is refused before Google is involved.
+  const signInApp = authAppFor(c.req.query('app'), native);
+  if (!signInApp) {
+    const frontendUrl = isSecure ? 'https://chinese-learning-2x9.pages.dev' : 'http://localhost:3000';
+    if (!native) return c.json({ error: 'This sign-in is for another app' }, 400);
+    return Response.redirect(authRedirectUrl(frontendUrl, native, { error: 'wrong_app' }), 302);
+  }
   // Required (Nov 2026): without it the old hand-off put the session token in a URL.
   // An app too old to send one is told to update instead of being signed in.
   if (!challenge) {
@@ -343,7 +352,7 @@ app.get('/api/auth/login', (c) => {
     if (!native) return updateRequiredPage(frontendUrl);
     return Response.redirect(authRedirectUrl(frontendUrl, native, { error: 'update_required' }), 302);
   }
-  const state = encodeOAuthState(generateState(), inviteToken, native, challenge);
+  const state = encodeOAuthState(generateState(), inviteToken, native, challenge, signInApp);
 
   // Determine redirect URI based on environment
   const url = new URL(c.req.url);
@@ -422,73 +431,30 @@ app.get('/api/auth/callback', async (c) => {
       return Response.redirect(redirectTo({ error: 'update_required' }), 302);
     }
 
-    let user: User;
-    let isNewUser = false;
-    let joinPath = '';
-    const existingUser = await findExistingUser(c.env.DB, googleUser);
-
-    if (existingUser) {
-      user = await touchExistingUser(c.env.DB, existingUser, googleUser, isAdminEmail);
-
-      // An existing account that signed in from someone's /join link is NOT connected
-      // here: a link alone must never attach a stranger to an account. The web app
-      // lands back on /join/<token>, where "Accept as <name>" is an explicit choice
-      // (POST /api/invites/:id/redeem).
-      if (inviteToken) joinPath = `/join/${encodeURIComponent(inviteToken)}`;
-    } else {
-      const resolution = await resolveSignup(c.env.DB, googleUser, {
-        inviteToken,
-        adminEmail: c.env.ADMIN_EMAIL,
-        emailVerified,
-      });
-      console.log('[Auth Callback] Sign-up resolution:', resolution.kind);
-
-      // Take the invite's use BEFORE the account exists, atomically: two people racing
-      // for the last use of a link can't both get an account from it.
-      if (resolution.kind === 'invite' && !(await claimInviteUse(c.env.DB, resolution.invite.id))) {
-        const headers = new Headers();
-        headers.set('Location', redirectTo({ signup: 'invite_only' }));
-        headers.append('Set-Cookie', clearStateCookie(isSecure));
-        return new Response(null, { status: 302, headers });
-      }
-
-      if (resolution.kind === 'denied') {
-        // No user is created. Remember the attempt so the admin can approve it.
-        const { isFirst } = await recordAccessRequest(c.env.DB, {
-          email: googleUser.email,
-          name: googleUser.name,
-          picture_url: googleUser.picture,
-        });
-        if (isFirst && c.env.NTFY_TOPIC) {
-          c.executionCtx.waitUntil(notifyAccessRequest(c.env.NTFY_TOPIC, { email: googleUser.email, name: googleUser.name }));
-        }
-
-        const params = new URLSearchParams({ signup: resolution.reason });
-        if (resolution.reason === 'email_mismatch') {
-          const inviter = await c.env.DB
-            .prepare('SELECT name FROM users WHERE id = ?')
-            .bind(resolution.invite.created_by)
-            .first<{ name: string | null }>();
-          if (inviter?.name) params.set('inviter', inviter.name);
-        }
-        const headers = new Headers();
-        headers.set('Location', redirectTo(Object.fromEntries(params)));
-        headers.append('Set-Cookie', clearStateCookie(isSecure));
-        return new Response(null, { status: 302, headers });
-      }
-
-      user = await createUser(c.env.DB, googleUser, isAdminEmail);
-      isNewUser = true;
-
-      // Awaited (not waitUntil) so the very first screen already has the deck.
-      if (resolution.kind === 'invite') {
-        await redeemInvite(c.env.DB, user, resolution.invite, { useClaimed: true }).catch(err => {
-          console.error('[Auth Callback] Failed to redeem invite:', err);
-        });
-      }
-      // pending_invitation: processPendingInvitations below creates the relationship.
-      await markAccessRequestApprovedByEmail(c.env.DB, googleUser.email).catch(() => {});
+    // Which app's account (the state carries it, checked against the cookie above): the same
+    // Google account has one account per app (docs/SPANISH_APP.md "Accounts").
+    const signInApp = parseOAuthState(state).app;
+    if (!signInApp || authAppFor(signInApp, native) !== signInApp) {
+      return Response.redirect(redirectTo({ error: 'wrong_app' }), 302);
     }
+
+    const outcome = await signInGoogleUser(c.env.DB, googleUser, {
+      app: signInApp,
+      inviteToken,
+      adminEmail: c.env.ADMIN_EMAIL,
+      isAdminEmail,
+      emailVerified,
+    });
+    if (outcome.kind === 'refused') {
+      if (outcome.firstAccessRequest && c.env.NTFY_TOPIC) {
+        c.executionCtx.waitUntil(notifyAccessRequest(c.env.NTFY_TOPIC, { email: googleUser.email, name: googleUser.name }));
+      }
+      const headers = new Headers();
+      headers.set('Location', redirectTo(outcome.params));
+      headers.append('Set-Cookie', clearStateCookie(isSecure));
+      return new Response(null, { status: 302, headers });
+    }
+    const { user, isNewUser, joinPath } = outcome;
     console.log('[Auth Callback] User:', { id: user.id, isNewUser });
 
     // Send notification for new users (in background)
@@ -496,30 +462,34 @@ app.get('/api/auth/callback', async (c) => {
       c.executionCtx.waitUntil(notifyNewUser(c.env.NTFY_TOPIC, user));
     }
 
-    // Process pending invitations on every login (auto-connect with inviters)
-    // This handles: new signups, existing users who were invited later,
-    // and re-invites where a new pending_invitation was created after the user already existed.
-    c.executionCtx.waitUntil(
-      processPendingInvitations(c.env.DB, user).then(count => {
-        if (count > 0) {
-          console.log(`[Auth Callback] Created ${count} relationship(s) from pending invitations for user ${user.id}`);
-        }
-      }).catch(err => {
-        console.error('[Auth Callback] Failed to process pending invitations:', err);
-      })
-    );
+    // The Chinese app's tutoring (relationships, the Claude tutor) is not part of the Spanish app.
+    if (signInApp === 'zh') {
+      // Process pending invitations on every login (auto-connect with inviters)
+      // This handles: new signups, existing users who were invited later,
+      // and re-invites where a new pending_invitation was created after the user already existed.
+      c.executionCtx.waitUntil(
+        processPendingInvitations(c.env.DB, user).then(count => {
+          if (count > 0) {
+            console.log(`[Auth Callback] Created ${count} relationship(s) from pending invitations for user ${user.id}`);
+          }
+        }).catch(err => {
+          console.error('[Auth Callback] Failed to process pending invitations:', err);
+        })
+      );
 
-    // Ensure user has a Claude AI tutor relationship (in background)
-    c.executionCtx.waitUntil(
-      ensureClaudeRelationship(c.env.DB, user.id).catch(err => {
-        console.error('[Auth Callback] Failed to create Claude relationship:', err);
-      })
-    );
+      // Ensure user has a Claude AI tutor relationship (in background)
+      c.executionCtx.waitUntil(
+        ensureClaudeRelationship(c.env.DB, user.id).catch(err => {
+          console.error('[Auth Callback] Failed to create Claude relationship:', err);
+        })
+      );
+    }
 
     // The app gets a one-time code bound to its PKCE challenge and trades it for the
     // session at POST /api/auth/exchange (the token itself never travels in a URL).
     const authCode = await createAuthCode(c.env.DB, user.id, challenge, native?.client ?? 'web');
-    const redirectUrl = authRedirectUrl(frontendUrl, native, { code: authCode }, joinPath);
+    // The Spanish app has no /join page: it always lands on its own scheme with the code.
+    const redirectUrl = authRedirectUrl(frontendUrl, native, { code: authCode }, signInApp === 'zh' ? joinPath : '');
     console.log('[Auth Callback] Redirecting with a one-time code');
 
     const headers = new Headers();
@@ -680,6 +650,9 @@ app.use('/api/*', costGuard);
 // One chat per pair: merged-away conversation ids answer as the chat they became,
 // and the conversation get / create / rename routes (routes/one-chat.ts).
 mountMergedConversations(app);
+// The Spanish app (docs/SPANISH_APP.md): its own sub-router and error handler; es accounts only
+// (the auth middleware above already kept them to their allowlist, services/es/app-guard.ts).
+app.route('/api/es', esRoutes);
 app.route('/api', reviewEventRoutes); // review events + the card-state replay (services/card-state.ts)
 app.route('/api', oneChatRoutes);
 app.route('/api', coachRoutes);
@@ -2873,7 +2846,9 @@ app.post('/api/audio/upload', async (c) => {
     .bind(key, targetReviewId, userId)
     .run();
   // The tutor's "Needs your ear" check (transcript + Azure score), in the background.
-  if ((updated.meta?.changes ?? 0) > 0) c.executionCtx.waitUntil(enqueueRecordingCheck(c.env, targetReviewId!, userId));
+  // The tutor's "Needs your ear" check (a Mandarin transcription + score) is the Chinese app's only:
+  // a Spanish-app recording is never checked as Chinese (docs/SPANISH_APP.md "Skipped jobs").
+  if ((updated.meta?.changes ?? 0) > 0 && appOf(user) === 'zh') c.executionCtx.waitUntil(enqueueRecordingCheck(c.env, targetReviewId!, userId));
 
   return c.json({ key, url: await mediaPathFor(c.env, key) }, 201);
 });
@@ -3656,7 +3631,7 @@ app.post('/api/relationships', async (c) => {
   // itself an invite, so only approved inviters may send one. Connecting with
   // an existing user stays open to everyone.
   const recipientExists = await c.env.DB
-    .prepare('SELECT id FROM users WHERE email = ?')
+    .prepare("SELECT id FROM users WHERE email = ? AND app = 'zh'")
     .bind(recipient_email)
     .first<{ id: string }>();
   if (!recipientExists && !userMayInvite(user)) {
@@ -4928,9 +4903,10 @@ app.get('/api/sync/changes', async (c) => {
 
   // AI word tags: the user's untagged notes fill themselves in the background, ≤ 200 an
   // hour (services/word-tags-ai.ts); the tags come down by word_tags_at on a later sync.
+  // Chinese words only: a Spanish-app account's notes are never tagged (docs/SPANISH_APP.md "Skipped jobs").
   try {
     const ctx = c.executionCtx;
-    ctx.waitUntil(maybeBackfillWordTags(c.env, userId, ctx).catch((err) => console.error('[word-tags] backfill failed', err)));
+    if (appOf(c.get('user')) === 'zh') ctx.waitUntil(maybeBackfillWordTags(c.env, userId, ctx).catch((err) => console.error('[word-tags] backfill failed', err)));
   } catch {
     /* no execution context (tests): nothing to do in the background */
   }
@@ -5987,6 +5963,12 @@ export default {
 async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | ImageGenerationMessage | CustomLessonImageMessage | LessonImageMessage | SentenceSetMessage | QuestGenerationMessage | PictureHuntJobMessage | CallProcessingMessage | TutorNotesJobMessage | CardCheckMessage | RecordingCheckMessage | CoachReplyMessage | IdiomQueueMessage | MemeReviewQueueMessage | HomeworkEmailMessage>, env: Env): Promise<void> {
     const queueName = batch.queue;
     console.log('[Queue] Processing batch from queue:', queueName, 'with', batch.messages.length, 'messages');
+
+    // The Spanish app's own queue (services/es/jobs.ts): handled entirely apart from the Chinese app's.
+    if (queueName === 'es-jobs') {
+      await handleEsJobsBatch(batch as unknown as MessageBatch<EsJobMessage>, env);
+      return;
+    }
 
     if (queueName === 'tts-queue') {
       await handleTtsBatch(batch as unknown as MessageBatch<TtsQueueMessage>, env);

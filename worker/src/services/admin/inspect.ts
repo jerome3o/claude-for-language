@@ -16,14 +16,21 @@ export interface AdminUserRef {
   name: string | null;
 }
 
-/** An id, or an email (case-insensitive) — admins and MCP tools think in emails. */
+/**
+ * An id, or an email (case-insensitive) — admins and MCP tools think in emails. A plain email is
+ * the CHINESE app's account (as always); `es:<email>` is the same person's Spanish-app account
+ * (docs/SPANISH_APP.md "Accounts"). An id names either.
+ */
 export async function resolveUserRef(db: D1Database, idOrEmail: string): Promise<AdminUserRef | null> {
   const ref = idOrEmail.trim();
   if (!ref) return null;
-  const byId = await db.prepare('SELECT id, email, name FROM users WHERE id = ?').bind(ref).first<AdminUserRef>();
+  const byId = await db.prepare('SELECT id, COALESCE(email, app_email) AS email, name FROM users WHERE id = ?').bind(ref).first<AdminUserRef>();
   if (byId) return byId;
   if (!ref.includes('@')) return null;
-  return db.prepare('SELECT id, email, name FROM users WHERE lower(email) = lower(?)').bind(ref).first<AdminUserRef>();
+  if (ref.toLowerCase().startsWith('es:')) {
+    return db.prepare("SELECT id, app_email AS email, name FROM users WHERE app = 'es' AND app_email = lower(?)").bind(ref.slice(3).trim()).first<AdminUserRef>();
+  }
+  return db.prepare("SELECT id, email, name FROM users WHERE lower(email) = lower(?) AND app = 'zh'").bind(ref).first<AdminUserRef>();
 }
 
 export async function setUserRole(db: D1Database, userId: string, role: UserRole): Promise<boolean> {

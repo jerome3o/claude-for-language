@@ -255,7 +255,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'oauth_tokens', sql: `DELETE FROM oauth_tokens WHERE user_id = ?1` },
   { label: 'auth_sessions', sql: `DELETE FROM auth_sessions WHERE user_id = ?1` },
   { label: 'auth_codes', sql: `DELETE FROM auth_codes WHERE user_id = ?1` },
-  { label: 'access_requests', sql: `DELETE FROM access_requests WHERE email = (SELECT email FROM users WHERE id = ?1)` },
+  { label: 'access_requests', sql: `DELETE FROM access_requests WHERE email = (SELECT COALESCE(email, app_email) FROM users WHERE id = ?1) AND app = (SELECT app FROM users WHERE id = ?1)` },
   { label: 'users', sql: `DELETE FROM users WHERE id = ?1` },
 ];
 
@@ -292,7 +292,7 @@ const KEEP_COUNTS: Array<{ key: string; sql: string }> = [
 
 export async function getAccountSummary(db: D1Database, userId: string): Promise<AccountSummary | null> {
   return db
-    .prepare('SELECT id, email, name, role, is_admin FROM users WHERE id = ?')
+    .prepare('SELECT id, COALESCE(email, app_email) AS email, name, role, is_admin FROM users WHERE id = ?')
     .bind(userId)
     .first<AccountSummary>();
 }

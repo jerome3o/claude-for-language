@@ -18,8 +18,8 @@
 
 export type MediaAccess = 'public' | 'private' | 'none';
 
-/** Generated content + profile photos: public, cacheable for a year. */
-export const PUBLIC_MEDIA_PREFIXES = ['generated/', 'reader-images/', 'lesson-images/', 'note-images/', 'avatars/', 'meme-review/images/'] as const;
+/** Generated content + profile photos: public, cacheable for a year. (`es-voice-samples/`: the Spanish app's voice samples, one fixed line.) */
+export const PUBLIC_MEDIA_PREFIXES = ['generated/', 'reader-images/', 'lesson-images/', 'note-images/', 'avatars/', 'meme-review/images/', 'es-voice-samples/'] as const;
 
 /** Person-made media served through /api/audio/* with a credential + an authorisation check. */
 export const PRIVATE_MEDIA_PREFIXES = ['recordings/', 'calls/', 'note-uploads/', 'lesson-notes/', 'feedback/'] as const;

@@ -15,6 +15,13 @@
  * tts_clip_failures before it is picked again.
  */
 import type { ClipKind, ClipTarget } from './clips';
+import { zhDeckOwnerSql } from '../es/scope';
+
+/**
+ * Stored clips here are Mandarin (the admin's stored-clip voices): a Spanish-app account's notes
+ * are never picked — their clips are made in es-ES by the es-jobs queue (services/es/jobs.ts).
+ */
+const ZH_ONLY = zhDeckOwnerSql('d');
 
 export type BackfillTier = 'due_soon' | 'active_users' | 'missing' | 'google' | 'old_voice';
 export const BACKFILL_TIERS: BackfillTier[] = ['due_soon', 'active_users', 'missing', 'google', 'old_voice'];
@@ -39,18 +46,18 @@ interface KindSql {
 
 const KIND_SQL: Record<ClipKind, KindSql> = {
   word: {
-    from: "notes n JOIN decks d ON d.id = n.deck_id WHERE TRIM(n.hanzi) != ''",
+    from: `notes n JOIN decks d ON d.id = n.deck_id WHERE TRIM(n.hanzi) != '' AND ${ZH_ONLY}`,
     id: 'n.id', url: 'n.audio_url', provider: 'n.audio_provider', settings: 'n.audio_settings',
     order: 'n.updated_at DESC, n.id', noteId: 'n.id',
   },
   clue: {
-    from: "notes n JOIN decks d ON d.id = n.deck_id WHERE n.sentence_clue IS NOT NULL AND TRIM(n.sentence_clue) != ''",
+    from: `notes n JOIN decks d ON d.id = n.deck_id WHERE n.sentence_clue IS NOT NULL AND TRIM(n.sentence_clue) != '' AND ${ZH_ONLY}`,
     id: 'n.id', url: 'n.sentence_clue_audio_url', provider: 'n.sentence_clue_audio_provider', settings: 'n.sentence_clue_audio_settings',
     order: 'n.updated_at DESC, n.id', noteId: 'n.id',
   },
   sentence: {
     // The card sentence row's clip is the note's ('clue' kind above, db/card-sentence.ts): never counted twice.
-    from: "note_sentences s JOIN notes n ON n.id = s.note_id JOIN decks d ON d.id = n.deck_id WHERE TRIM(s.hanzi) != '' AND s.is_card = 0",
+    from: `note_sentences s JOIN notes n ON n.id = s.note_id JOIN decks d ON d.id = n.deck_id WHERE TRIM(s.hanzi) != '' AND s.is_card = 0 AND ${ZH_ONLY}`,
     id: 's.id', url: 's.audio_url', provider: 's.audio_provider', settings: 's.audio_settings',
     order: 's.note_id, s.position, s.id', noteId: 'n.id',
   },
