@@ -379,11 +379,11 @@ indefinido's él / ellos and the subjuntivo's nosotros / vosotros: durmió, sint
 subjunctive (tengo → tenga), strong preterites (tuve, hice / hizo, dijeron), and the spelling rules that keep the
 sound (busqué, llegué, empecé, cojo, elijo, sigo, conozco, conduzco, construyo, leyó / leíste). A verb outside the table
 is conjugated as regular with those spelling rules; a reflexive verb carries its pronouns ("me levanté"). It also
-names a form: `esIdentifyForm('ir', 'iba')` → imperfecto, yo / él.
+names a form: `esIdentifyForm('ir', 'iba')` → imperfecto, yo / él — every accent counts there ("de" is never dé, "se" never sé).
 
 **The drill sets** (`shared/es/drills.ts`, data): ⚖️ **简单过去时 vs 过去未完成时** (pairs: "ayer fui" / "de pequeña
 iba", "lo supe ayer" / "no lo sabía" — FIRST), 📅 简单过去时, 🕰️ 过去未完成时, 🔁 现在时（不规则）, 🌱 **虚拟式现在时**
-(marked 进阶, last). 14–22 prompts each, every set drills vosotros; Spain usage (the indefinido only with ayer / la
+(marked 进阶, last). The contrast set shows the verb but **not the tense** (`hideTense`: choosing it is the exercise). 14–22 prompts each, every set drills vosotros; Spain usage (the indefinido only with ayer / la
 semana pasada…, never "hoy / esta mañana", where Spain uses the perfecto). Each prompt is a template ("Ayer {v} al
 supermercado.") filled by the engine, so every answer is the engine's form (tests check each answer passes the
 Spanish card standard). The verb table and the sets are **generated** into core `es/EsConjugationData.kt`
@@ -393,9 +393,11 @@ check are ported by hand and parity-tested over every verb × tense and ~1,200 s
 
 **The check** (`checkEsDrill`, Kotlin `EsDrills.check`): the Spanish answer check of her words against the answer,
 **the verb form deciding** — `right` (form + sentence) / `verb_ok` (the form; the rest differs: counts as right) /
-`other_form` (another form of the same verb: "你说的「iba」是 过去未完成时 · 我/他") / `wrong` (the verb isn't there) /
-`empty`. Capitals and punctuation never matter, a stress-neutral accent (se / sé) is fine, a stress-moving one is
-another word (fue ≠ fui).
+`no_pronoun` (a reflexive form without its pronoun — "Ayer levanté…": 差一点：少了「me」, not counted) / `other_form` (another
+form of the same verb, named only on an exact match: "你说的「iba」是 过去未完成时 · 我/他") / `wrong` (the verb isn't there) /
+`empty`. The form counts when one of her words IS it, or when the word lined up in its place differs only by a
+stress-neutral accent (sé heard as "se"); a "se" elsewhere never does. An item may list other right phrasings (`alt`:
+"estaba durmiendo" for "dormía"). Capitals and punctuation never matter; a stress-moving accent is another word (fue ≠ fui).
 
 **A run** (`es-app/…/es/ui/drills/`; `DrillSession` is the pure state machine, unit-tested): the set shuffled; on each
 prompt the microphone opens at once and the timer runs (**6 / 10 / 15 秒 / 不计时**, remembered); ⏹ 说完了 — or the
@@ -403,7 +405,9 @@ time runs out, and what she said so far is checked → a **ding** (right) or **b
 phone (`DrillChime`, AudioTrack, offline) · 🔥 **连对** streak · the answer with its verb form marked, what we heard, the
 form she said · **其实我说对了** when the recogniser got it wrong (it counts as right) · 🎤 再说一次 (practice: the first
 answer is the score) · a whole sentence right moves on by itself after 1.6 s. At the end: the score, the best streak,
-the sentences she missed and **再练错的**. Per set her best streak and last score stay on the phone (`DrillStore`,
+the sentences she missed and **再练错的**. Leaving the app (ON_STOP) throws the take away, and nothing restarts in the
+background: the auto-advance and the next prompt's microphone wait until the app is on screen again (she taps 🎤 开始说);
+跟读 likewise never plays a clip that finished downloading, or opens the microphone after one, while she is away. Per set her best streak and last score stay on the phone (`DrillStore`,
 `filesDir/es-drills.json`, cleared with the account); nothing goes to the server.
 
 **Offline — self-check**: without a connection (at the start, or a take that comes back offline / signed out), and
@@ -418,7 +422,8 @@ cost group and `GET /api/es/voices/samples` (TTS the first time) in the **`tts`*
 跟读 and 动词变位 add no endpoint (transcription is the existing `/api/transcribe*`, in its group). Analytics:
 `es.shadow_start { sentences }`, `es.shadow_take { via, verdict, duration_ms, speed }`, `es.shadow_play { which, speed }`,
 `es.shadow_rated { rating }`, `es.shadow_end { practised, duration_ms }`, `es.drill_start { set, mode, timer }`,
-`es.drill_answer { set, tense, result, ms, mode }`, `es.drill_end { set, answered, right, best_streak, duration_ms, done }`.
+`es.drill_answer { set, tense, result, ms, mode }`, `es.drill_end { set, answered, right, best_streak, duration_ms, done }`,
+`es.drill_overruled { set, tense }` (其实我说对了).
 
 Analytics: wave 1 records the existing server event **`server.content_created { kind: 'note', count: 1,
 via: 'es' }`** for every Spanish note. The `es.*` catalogue events (and an `es-android` platform) are

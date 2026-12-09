@@ -30,6 +30,8 @@ object DrillZh {
     const val RIGHT = "✓ 对了！"
     const val VERB_OK = "✓ 动词说对了"
     const val VERB_OK_NOTE = "句子其他地方和答案不太一样，看看下面。"
+    fun noPronoun(pronoun: String) = "差一点：少了「$pronoun」"
+    const val NO_PRONOUN_NOTE = "这是自反动词，代词不能省。"
     const val OTHER_FORM = "✗ 动词形式不对"
     const val WRONG = "✗ 没听到这个动词"
     const val EMPTY = "没听到你说的话"

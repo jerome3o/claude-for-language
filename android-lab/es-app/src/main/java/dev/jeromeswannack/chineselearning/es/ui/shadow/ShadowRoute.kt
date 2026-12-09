@@ -57,13 +57,16 @@ fun ShadowRoute(app: EsApp, onExit: () -> Unit) {
     val store = app.repo.shadow
     val player = remember { ShadowPlayer() }
     val recorder = remember { EsRecorder(context.applicationContext, app.repo.api, app.scope, languageHints = SPEAKING_HINTS).also { r -> r.beforeMic = { player.stop() } } }
+    // The app is on screen: nothing plays and the microphone never opens while it is in the background.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val foreground = { lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
 
     var round by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf<List<EsShadow.Item>?>(null) }
     var index by remember { mutableIntStateOf(0) }
     var phase by remember { mutableStateOf(ShadowPhase.LOADING) }
-    var speed by remember { mutableStateOf(store.state().speed) }
-    var showText by remember { mutableStateOf(store.state().showText) }
+    var speed by remember { mutableStateOf(1f) }
+    var showText by remember { mutableStateOf(true) }
     var thenRecord by remember { mutableStateOf(false) }
     var take by remember { mutableStateOf<EsTake?>(null) }
     var heard by remember { mutableStateOf<dev.jeromeswannack.chineselearning.es.ui.HeardUi?>(null) }
@@ -101,7 +104,12 @@ fun ShadowRoute(app: EsApp, onExit: () -> Unit) {
         phase = ShadowPhase.LOADING
         val all = app.safely("shadow sentences") { shadowItems(app) } ?: emptyList()
         val today = StudyQueue.startOfDay(System.currentTimeMillis(), ZoneId.systemDefault(), app.repo.rolloverHour)
-        val set = EsShadow.order(all, store.state().records, today)
+        val saved = withContext(Dispatchers.IO) { store.state() }
+        if (round == 0) {
+            speed = saved.speed
+            showText = saved.showText
+        }
+        val set = EsShadow.order(all, saved.records, today)
         items = set
         index = 0
         take = null
@@ -125,6 +133,12 @@ fun ShadowRoute(app: EsApp, onExit: () -> Unit) {
     }
 
     fun startTake() {
+        // In the background (she left while the clip loaded or played): no microphone.
+        if (!foreground()) {
+            if (phase == ShadowPhase.PLAYING) phase = if (take != null) ShadowPhase.COMPARE else ShadowPhase.READY
+            thenRecord = false
+            return
+        }
         val ok = recorder.start()
         if (!ok) {
             notice = Zh.MIC_FAILED
@@ -164,13 +178,15 @@ fun ShadowRoute(app: EsApp, onExit: () -> Unit) {
                 notice = ShadowZh.CLIP_MISSING
                 return@launch
             }
+            // She left while the clip downloaded: it never starts in the background.
+            if (!foreground()) return@launch
             notice = null
             val comparing = phase == ShadowPhase.COMPARE && !record
             if (!comparing) phase = ShadowPhase.PLAYING
             thenRecord = record
             val ok = player.play("model", listOf(f to speed)) {
                 if (current?.key != item.key) return@play
-                if (record && phase == ShadowPhase.PLAYING) {
+                if (record && phase == ShadowPhase.PLAYING && foreground()) {
                     thenRecord = false
                     if (EsRecorder.hasPermission(context)) startTake() else askMic()
                 } else if (phase == ShadowPhase.PLAYING) {
@@ -219,7 +235,7 @@ fun ShadowRoute(app: EsApp, onExit: () -> Unit) {
         val item = current ?: return
         recorder.cancel()
         player.stop()
-        store.rate(item.key, rateAgain)
+        app.scope.launch(Dispatchers.IO) { store.rate(item.key, rateAgain) }
         app.analytics.track("es.shadow_rated", mapOf("rating" to if (rateAgain) "again" else "ok"))
         practised += 1
         if (rateAgain) again += 1
@@ -263,8 +279,8 @@ fun ShadowRoute(app: EsApp, onExit: () -> Unit) {
         ),
         ShadowActions(
             onBack = onExit,
-            onSpeed = { s -> speed = s; store.setSpeed(s) },
-            onToggleText = { showText = !showText; store.setShowText(showText) },
+            onSpeed = { s -> speed = s; app.scope.launch(Dispatchers.IO) { store.setSpeed(s) } },
+            onToggleText = { showText = !showText; val v = showText; app.scope.launch(Dispatchers.IO) { store.setShowText(v) } },
             onListenThenSay = { listen(record = true) },
             onListen = { listen(record = false) },
             onSay = { say() },
@@ -283,7 +299,7 @@ fun ShadowRoute(app: EsApp, onExit: () -> Unit) {
                 val item = current ?: return@ShadowActions
                 scope.launch {
                     val f = modelFile(item)
-                    if (current?.key != item.key) return@launch
+                    if (current?.key != item.key || !foreground()) return@launch
                     // Without the clip on the phone: her take alone (better than nothing), and the notice says why.
                     if (f == null) notice = ShadowZh.CLIP_MISSING
                     val clips = listOfNotNull(f?.let { it to speed }, t.file to 1f)

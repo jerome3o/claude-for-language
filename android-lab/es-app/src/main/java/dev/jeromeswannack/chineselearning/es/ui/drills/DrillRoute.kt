@@ -22,7 +22,9 @@ import dev.jeromeswannack.chineselearning.es.audio.EsTranscript
 import dev.jeromeswannack.chineselearning.es.audio.rememberMicPermission
 import dev.jeromeswannack.chineselearning.es.ui.SPEAKING_HINTS
 import dev.jeromeswannack.chineselearning.lab.core.es.EsDrills
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /** What the result card shows for [item] after [result] (and the check, when her words came back). Pure. */
@@ -32,6 +34,7 @@ fun drillResultUi(item: EsDrills.DrillItem, result: DrillResult, check: EsDrills
     return DrillResultUi(
         result = result, answer = EsDrills.sentence(item), form = form, wanted = DrillZh.wanted(form, item.tenseOf, item.person),
         saidAs = saidAs, check = check, unclear = unclear, timedOut = timedOut,
+        missing = check?.missing?.takeIf { check.verdict == EsDrills.Verdict.NO_PRONOUN },
     )
 }
 
@@ -56,19 +59,24 @@ fun drillOutcome(transcript: EsTranscript, item: EsDrills.DrillItem, timedOut: B
 fun DrillsRoute(app: EsApp, onExit: () -> Unit) {
     val context = LocalContext.current
     val store = app.repo.drills
-    var stats by remember { mutableStateOf(store.state()) }
+    val scope = rememberCoroutineScope()
+    var stats by remember { mutableStateOf(DrillStore.State()) }
     var session by remember { mutableStateOf<DrillSession?>(null) }
-    BackHandler(enabled = session != null) {
-        stats = store.state()
-        session = null
+    // The set list's scores: read (off the main thread) whenever it shows — on open, and back from a run, finished or not.
+    LaunchedEffect(session == null) {
+        if (session == null) stats = withContext(Dispatchers.IO) { store.state() }
     }
+    BackHandler(enabled = session != null) { session = null }
     val running = session
     if (running == null) {
         DrillPickScreen(
             DrillPickUi(drillSetRows(stats.sets), stats.timerSeconds, offline = !EsRecorder.isOnline(context)),
             DrillPickActions(
                 onBack = onExit,
-                onTimer = { s -> store.setTimer(s); stats = store.state() },
+                onTimer = { s ->
+                    stats = stats.copy(timerSeconds = s)
+                    scope.launch(Dispatchers.IO) { store.setTimer(s) }
+                },
                 onSet = { id -> EsDrills.set(id)?.let { session = DrillSession(it) } },
             ),
         )
@@ -76,7 +84,7 @@ fun DrillsRoute(app: EsApp, onExit: () -> Unit) {
         key(running) {
             DrillRun(
                 app, running, stats.timerSeconds,
-                onBack = { stats = store.state(); session = null },
+                onBack = { session = null },
                 onReplace = { session = it },
             )
         }
@@ -89,6 +97,9 @@ private fun DrillRun(app: EsApp, session: DrillSession, timerSeconds: Int, onBac
     val context = LocalContext.current
     val recorder = remember { EsRecorder(context.applicationContext, app.repo.api, app.scope, languageHints = SPEAKING_HINTS, maxTakeMs = 30_000L) }
     val startedAt = remember { System.currentTimeMillis() }
+    // The app is on screen: the microphone never opens and nothing moves on while it is in the background.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val foreground = { lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
 
     var selfMode by remember { mutableStateOf(!EsRecorder.isOnline(context)) }
     val mode = { if (selfMode) "self" else "speech" }
@@ -115,6 +126,7 @@ private fun DrillRun(app: EsApp, session: DrillSession, timerSeconds: Int, onBac
         if (finished) return
         finished = true
         val total = session.answers.size
+        // Written at once (a tiny file, once a run): the set list reads it right after.
         app.repo.drills.finished(session.set.id, session.right, total, session.best)
         app.analytics.track("es.drill_end", mapOf(
             "set" to session.set.id, "answered" to total, "right" to session.right, "best_streak" to session.best,
@@ -155,13 +167,16 @@ private fun DrillRun(app: EsApp, session: DrillSession, timerSeconds: Int, onBac
             val at = attempt
             scope.launch {
                 delay(AUTO_NEXT_MS)
-                if (attempt == at && phase == DrillPhase.RESULT && session.index == index) goNext()
+                // Not while she is away: back in the app, the result waits for 下一个.
+                if (attempt == at && phase == DrillPhase.RESULT && session.index == index && foreground()) goNext()
             }
         }
     }
 
     fun startTake() {
         notice = null
+        // In the background (she left during a delay or a prompt): no microphone; she taps 🎤 开始说 when back.
+        if (!foreground()) return
         if (recorder.start()) {
             timerFrom = System.currentTimeMillis()
         } else {
@@ -275,7 +290,7 @@ private fun DrillRun(app: EsApp, session: DrillSession, timerSeconds: Int, onBac
             index = index.coerceAtMost((session.items.size - 1).coerceAtLeast(0)),
             total = session.items.size,
             streak = session.streak,
-            prompt = item?.let { DrillPromptUi(it.zh, it.verb, it.tenseOf.zh) },
+            prompt = item?.let { DrillPromptUi(it.zh, it.verb, if (session.set.hideTense) null else it.tenseOf.zh) },
             selfMode = selfMode,
             recording = recPhase == EsRecorder.Phase.RECORDING,
             timer = timerSeconds,
@@ -302,7 +317,10 @@ private fun DrillRun(app: EsApp, session: DrillSession, timerSeconds: Int, onBac
                 goNextImpl()
             },
             onOverrule = {
-                session.overrule()?.let { a -> result = result?.copy(result = a.result, saidAs = null) }
+                session.overrule()?.let { a ->
+                    result = result?.copy(result = a.result, saidAs = null, missing = null)
+                    app.analytics.track("es.drill_overruled", mapOf("set" to session.set.id, "tense" to a.item.tense))
+                }
             },
             onAgain = { begin() },
             onNext = { goNextImpl() },

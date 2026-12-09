@@ -95,6 +95,7 @@ class EsConjugationParityTest {
             assertEquals(o["form"]!!.str, got.form, label)
             assertEquals(o["saidWord"]!!.str, got.said, label)
             assertEquals(o["sentenceVerdict"]!!.str, got.sentence.verdict.wire, label)
+            assertEquals(o["missing"]!!.str, got.missing, label)
             val want = (o["saidAs"] as JsonArray).map { m -> m.jsonObject["tense"]!!.str to m.jsonObject["person"]!!.jsonPrimitive.int }
             assertEquals(want, got.saidAs.map { it.tense.wire to it.person }, label)
         }

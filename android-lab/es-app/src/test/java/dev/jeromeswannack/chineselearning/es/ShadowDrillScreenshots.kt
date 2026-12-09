@@ -100,7 +100,7 @@ class ShadowDrillScreenshots {
     )
 
     private fun item(id: String) = EsDrills.SETS.flatMap { it.items }.first { it.id == id }
-    private fun prompt(id: String) = item(id).let { DrillPromptUi(it.zh, it.verb, it.tenseOf.zh) }
+    private fun prompt(id: String) = item(id).let { i -> DrillPromptUi(i.zh, i.verb, if (EsDrills.SETS.first { s -> i in s.items }.hideTense) null else i.tenseOf.zh) }
     private val run = DrillUi(setTitle = "简单过去时 vs 过去未完成时", index = 4, total = 22, streak = 3, prompt = prompt("pasado-2"), timer = 10)
 
     @Test fun drillPick() = shoot("es-drills-01-sets") { DrillPickScreen(DrillPickUi(drillSetRows(stats), 10), DrillPickActions()) }
@@ -138,6 +138,14 @@ class ShadowDrillScreenshots {
     @Test fun drillDone() = shoot("es-drills-08-done") {
         val missed = listOf("pasado-1", "pasado-13", "pasado-20").map { item(it).zh to EsDrills.sentence(item(it)) }
         DrillScreen(DrillUi(setTitle = "简单过去时 vs 过去未完成时", phase = DrillPhase.DONE, done = DrillDoneUi(19, 22, 9, missed)), DrillActions())
+    }
+
+    @Test fun drillNoPronoun() = shoot("es-drills-10-no-pronoun") {
+        val (r, c) = drillOutcome(EsTranscript.Text("lo importante es que divirtáis", "live"), item("subjuntivo-17"), false)!!
+        DrillScreen(
+            DrillUi(setTitle = "虚拟式现在时", phase = DrillPhase.RESULT, index = 6, total = 20, prompt = prompt("subjuntivo-17"), timer = 10, result = drillResultUi(item("subjuntivo-17"), r, c)),
+            DrillActions(),
+        )
     }
 
     @Test fun drillOtherFormDark() = shoot("es-drills-09-other-form-dark", dark = true) {

@@ -43,7 +43,7 @@ The sets (the indefinido / imperfecto contrast first, the subjuntivo marked 进�
 Offline: the drills run as self-check.
 
 ![Prompt](es-drills-03-prompt-recording.png)
-A prompt: Chinese sentence + verb + tense, the timer, her words live, 🔥 streak.
+A prompt in the past-tense contrast set: Chinese sentence + verb only (the tense is hidden — choosing it is the exercise), the timer, her words live, 🔥 streak.
 
 ![Right](es-drills-04-right.png)
 ✓ 对了 (ding), the verb form marked in the answer.
@@ -59,6 +59,9 @@ Self-check (offline / no microphone): 看答案 → 没说对 / 我说对了.
 
 ![Done](es-drills-08-done.png)
 The score, best streak, the missed sentences and 再练错的.
+
+![No pronoun](es-drills-10-no-pronoun.png)
+A reflexive verb said without its pronoun: 差一点：少了「os」 (not counted as right).
 
 ![Other form, dark](es-drills-09-other-form-dark.png)
 Dark theme: a reflexive verb ("me levanto" instead of "me levanté").

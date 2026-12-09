@@ -7,6 +7,8 @@ import kotlin.random.Random
 enum class DrillResult(val wire: String, val ok: Boolean) {
     RIGHT("right", true),
     VERB_OK("verb_ok", true),
+    /** A reflexive verb's form without its pronoun ("levanté" for "me levanté"): not quite. */
+    NO_PRONOUN("no_pronoun", false),
     OTHER_FORM("other_form", false),
     WRONG("wrong", false),
     EMPTY("empty", false),
@@ -20,6 +22,7 @@ enum class DrillResult(val wire: String, val ok: Boolean) {
         fun of(v: EsDrills.Verdict): DrillResult = when (v) {
             EsDrills.Verdict.RIGHT -> RIGHT
             EsDrills.Verdict.VERB_OK -> VERB_OK
+            EsDrills.Verdict.NO_PRONOUN -> NO_PRONOUN
             EsDrills.Verdict.OTHER_FORM -> OTHER_FORM
             EsDrills.Verdict.WRONG -> WRONG
             EsDrills.Verdict.EMPTY -> EMPTY

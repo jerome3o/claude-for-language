@@ -11,7 +11,7 @@
  * Castilian Spanish: vosotros, Spain vocabulary, the indefinido for "ayer / la semana pasada" (never for
  * "hoy / esta mañana", where Spain uses the perfecto).
  */
-import { checkEsAnswer, esWordMatch, esWords, type EsAnswerCheck } from './answer';
+import { checkEsAnswer, esFold, esWordMatch, esWords, type EsAnswerCheck } from './answer';
 import { esConjugateForm, esIdentifyForm, esVerbWord, type EsFormMatch, type EsPerson, type EsTense } from './conjugation';
 
 export interface EsDrillItem {
@@ -24,6 +24,8 @@ export interface EsDrillItem {
   person: EsPerson;
   /** The Spanish sentence with `{v}` where the verb form goes. */
   es: string;
+  /** Other verb phrases that are just as right in `{v}`'s place ("estaba durmiendo" for "dormía"). */
+  alt?: string[];
 }
 
 export interface EsDrillSet {
@@ -33,15 +35,19 @@ export interface EsDrillSet {
   desc: string;
   /** Shown as "进阶" (the subjuntivo, after the past tenses). */
   advanced?: boolean;
+  /** The prompt shows the verb but not the tense: choosing the tense IS the exercise (the past-tense contrast). */
+  hideTense?: boolean;
   items: EsDrillItem[];
 }
 
-type Row = [zh: string, verb: string, tense: EsTense, person: EsPerson, es: string];
+type Row = [zh: string, verb: string, tense: EsTense, person: EsPerson, es: string, alt?: string[]];
 
-function set(id: string, emoji: string, title: string, desc: string, rows: Row[], advanced = false): EsDrillSet {
+function set(id: string, emoji: string, title: string, desc: string, rows: Row[], opts: { advanced?: boolean; hideTense?: boolean } = {}): EsDrillSet {
   return {
-    id, emoji, title, desc, ...(advanced ? { advanced } : {}),
-    items: rows.map(([zh, verb, tense, person, es], i) => ({ id: `${id}-${i + 1}`, zh, verb, tense, person, es })),
+    id, emoji, title, desc,
+    ...(opts.advanced ? { advanced: true } : {}),
+    ...(opts.hideTense ? { hideTense: true } : {}),
+    items: rows.map(([zh, verb, tense, person, es, alt], i) => ({ id: `${id}-${i + 1}`, zh, verb, tense, person, es, ...(alt ? { alt } : {}) })),
   };
 }
 
@@ -71,11 +77,11 @@ export const ES_DRILL_SETS: readonly EsDrillSet[] = [
     ['以前我每天七点起床。', 'levantarse', M, 0, 'Antes {v} a las siete todos los días.'],
     ['你昨天看到我的消息了吗？', 'ver', I, 1, '¿{v} mi mensaje ayer?'],
     ['你以前常看电视吗？', 'ver', M, 1, '¿Antes {v} mucho la tele?'],
-    ['我到的时候，他在睡觉。', 'dormir', M, 2, 'Cuando llegué, él {v}.'],
+    ['我到的时候，他在睡觉。', 'dormir', M, 2, 'Cuando llegué, él {v}.', ['estaba durmiendo']],
     ['因为天气很好，我们去了海滩。', 'hacer', M, 2, 'Como {v} buen tiempo, fuimos a la playa.'],
     ['周六我们去了海滩。', 'ir', I, 3, 'El sábado {v} a la playa.'],
     ['你们昨天做了什么？', 'hacer', I, 4, '¿Qué {v} ayer?'],
-  ]),
+  ], { hideTense: true }),
   set('indefinido', '📅', '简单过去时', '昨天、上周、去年发生的事：常用的不规则变位', [
     ['昨天你们去哪儿了？', 'ir', I, 4, '¿Adónde {v} ayer?'],
     ['昨晚我把钥匙放在桌子上了。', 'poner', I, 0, 'Anoche {v} las llaves en la mesa.'],
@@ -94,7 +100,7 @@ export const ES_DRILL_SETS: readonly EsDrillSet[] = [
     ['你们星期天看那场比赛了吗？', 'ver', I, 4, '¿{v} el partido el domingo?'],
     ['她两天就读完了那本书。', 'leer', I, 2, 'Ella {v} el libro en dos días.'],
     ['昨晚他们玩得很开心。', 'divertirse', I, 5, 'Anoche {v} mucho.'],
-    ['他们给我们带来了一个蛋糕。', 'traer', I, 5, 'El domingo nos {v} una tarta.'],
+    ['星期天他们给我们带来了一个蛋糕。', 'traer', I, 5, 'El domingo nos {v} una tarta.'],
     ['昨天你给她打电话了吗？', 'llamar', I, 1, '¿La {v} ayer?'],
     ['昨天我感觉不太舒服。', 'sentirse', I, 0, 'Ayer {v} un poco mal.'],
   ]),
@@ -111,8 +117,8 @@ export const ES_DRILL_SETS: readonly EsDrillSet[] = [
     ['我在等公交车的时候，开始下雨了。', 'esperar', M, 0, 'Mientras {v} el autobús, empezó a llover.'],
     ['以前你们周末做什么？', 'hacer', M, 4, '¿Qué {v} los fines de semana antes?'],
     ['以前我们常常一起吃饭。', 'comer', M, 3, 'Antes {v} juntos a menudo.'],
-    ['你小时候住在哪儿？', 'vivir', M, 1, '¿Dónde {v} de pequeña?'],
-    ['那家店的老板人很好。', 'ser', M, 2, 'El dueño de la tienda {v} muy simpático.'],
+    ['来西班牙以前，你住在哪儿？', 'vivir', M, 1, '¿Dónde {v} antes de venir a España?'],
+    ['以前那家店的老板人很好。', 'ser', M, 2, 'Antes el dueño de la tienda {v} muy simpático.'],
   ]),
   set('presente', '🔁', '现在时（不规则）', '变词根和第一人称不规则：tengo, puedo, pido, salgo…', [
     ['我明天去马德里。', 'ir', P, 0, 'Mañana {v} a Madrid.'],
@@ -149,7 +155,7 @@ export const ES_DRILL_SETS: readonly EsDrillSet[] = [
     ['我很高兴你在这儿。', 'estar', S, 1, 'Me alegra que {v} aquí.'],
     ['医生要我多休息。', 'descansar', S, 0, 'El médico quiere que {v} más.'],
     ['我想让他们知道。', 'saber', S, 5, 'Quiero que lo {v}.'],
-    ['我们也许明天去。', 'ir', S, 3, 'Quizás {v} mañana.'],
+    ['我希望我们明天去。', 'ir', S, 3, 'Espero que {v} mañana.'],
     ['他们要我早点到。', 'llegar', S, 0, 'Quieren que {v} pronto.'],
     ['希望你睡个好觉。', 'dormir', S, 1, 'Espero que {v} bien.'],
     ['你们最好点海鲜饭。', 'pedir', S, 4, 'Es mejor que {v} la paella.'],
@@ -157,7 +163,7 @@ export const ES_DRILL_SETS: readonly EsDrillSet[] = [
     ['我要你跟我说实话。', 'decir', S, 1, 'Quiero que me {v} la verdad.'],
     ['等我们有时间就去。', 'tener', S, 3, 'Cuando {v} tiempo, vamos.'],
     ['我不想让你们担心。', 'preocuparse', S, 4, 'No quiero que {v}.'],
-  ], true),
+  ], { advanced: true }),
 ];
 
 /** The verb form an item asks for ("fui", "me levanté"); '' when the verb is not one (never, for the sets above). */
@@ -165,21 +171,27 @@ export function esDrillForm(item: EsDrillItem): string {
   return esConjugateForm(item.verb, item.tense, item.person) ?? '';
 }
 
-/** The answer: the template with its form, capitalised when the sentence starts with it ("¿Viste …?"). */
-export function esDrillSentence(item: EsDrillItem): string {
+/** [item]'s template with [formText] in `{v}`'s place, capitalised when the sentence starts with it ("¿Viste …?"). */
+function fill(item: EsDrillItem, formText: string): string {
   const at = item.es.indexOf('{v}');
-  let form = esDrillForm(item);
+  let form = formText;
   const before = item.es.slice(0, at);
   if (at >= 0 && !/\p{L}/u.test(before)) form = form.charAt(0).toUpperCase() + form.slice(1);
   return item.es.replace('{v}', form);
 }
 
+/** The answer: the template with its form. */
+export function esDrillSentence(item: EsDrillItem): string {
+  return fill(item, esDrillForm(item));
+}
+
 /**
  * `right` — the verb form and the sentence; `verb_ok` — the verb form, the rest of the sentence differs;
+ * `no_pronoun` — a reflexive verb's form without its pronoun ("levanté" for "me levanté": not quite);
  * `other_form` — another form of the same verb ([EsDrillCheck.saidAs] names it); `wrong` — the verb isn't there;
  * `empty` — nothing said.
  */
-export type EsDrillVerdict = 'right' | 'verb_ok' | 'other_form' | 'wrong' | 'empty';
+export type EsDrillVerdict = 'right' | 'verb_ok' | 'no_pronoun' | 'other_form' | 'wrong' | 'empty';
 
 export interface EsDrillCheck {
   verdict: EsDrillVerdict;
@@ -191,27 +203,56 @@ export interface EsDrillCheck {
   said: string | null;
   /** What [said] is: its tense(s) / person(s) of the same verb (other_form only). */
   saidAs: EsFormMatch[];
+  /** The reflexive pronoun she left out (no_pronoun only). */
+  missing: string | null;
   /** The whole sentence against hers (shared/es/answer.ts) — for the marked "你说的" line. */
   sentence: EsAnswerCheck;
 }
 
-/** Her words (a transcript) against the item: the verb form decides. Deterministic. */
+/** [run] appears in [words] as consecutive words. */
+function hasRun(words: readonly string[], run: readonly string[]): boolean {
+  if (run.length === 0) return false;
+  for (let i = 0; i + run.length <= words.length; i++) {
+    if (run.every((w, k) => words[i + k] === w)) return true;
+  }
+  return false;
+}
+
+/**
+ * Her words (a transcript) against the item: the verb form decides. The form counts when one of her words IS it
+ * (capitals aside), or when the word lined up in its place differs only by a stress-neutral accent (sé said as
+ * "se"); a reflexive form also needs its pronoun somewhere in her words. An item's `alt` phrases count as the form.
+ * Naming the form she said instead needs an exact match ("de" is never "dé"). Deterministic.
+ */
 export function checkEsDrill(said: string, item: EsDrillItem): EsDrillCheck {
-  const sentence = checkEsAnswer(said, esDrillSentence(item));
-  const form = esVerbWord(esDrillForm(item));
-  const base = { form, sentence };
-  if (sentence.verdict === 'empty') return { ...base, verdict: 'empty', ok: false, said: null, saidAs: [] };
+  const full = esDrillForm(item);
+  const form = esVerbWord(full);
+  let sentence = checkEsAnswer(said, esDrillSentence(item));
+  if (sentence.verdict === 'empty') return { form, sentence, verdict: 'empty', ok: false, said: null, saidAs: [], missing: null };
   const hers = esWords(said);
-  if (hers.some((w) => esWordMatch(w, form) !== null)) {
-    const verdict: EsDrillVerdict = sentence.verdict === 'right' || sentence.verdict === 'accent' ? 'right' : 'verb_ok';
-    return { ...base, verdict, ok: true, said: form, saidAs: [] };
+  const folded = hers.map(esFold);
+  const placed = sentence.words.find((w) => w.expected !== null && w.said !== null && esFold(w.expected) === esFold(form))?.said ?? null;
+  const verbSaid = folded.includes(esFold(form)) || (placed !== null && esWordMatch(placed, form) !== null);
+  const whole = (s: EsAnswerCheck): EsDrillVerdict => (s.verdict === 'right' || s.verdict === 'accent' ? 'right' : 'verb_ok');
+  if (verbSaid) {
+    const formWords = esWords(full);
+    const pronoun = formWords.length > 1 ? formWords[0] : null;
+    if (pronoun !== null && !folded.includes(esFold(pronoun))) {
+      return { form, sentence, verdict: 'no_pronoun', ok: false, said: form, saidAs: [], missing: pronoun };
+    }
+    return { form, sentence, verdict: whole(sentence), ok: true, said: form, saidAs: [], missing: null };
+  }
+  for (const alt of item.alt ?? []) {
+    if (hasRun(folded, esWords(alt).map(esFold))) {
+      sentence = checkEsAnswer(said, fill(item, alt));
+      return { form, sentence, verdict: whole(sentence), ok: true, said: alt, saidAs: [], missing: null };
+    }
   }
   // The word the line-up put in the verb's place, else any of her words that is a form of the same verb.
-  const placed = sentence.words.find((w) => w.expected !== null && w.said !== null && esWordMatch(w.expected, form) !== null)?.said ?? null;
   const candidates = placed !== null ? [placed, ...hers] : hers;
   for (const w of candidates) {
     const as = esIdentifyForm(item.verb, w);
-    if (as.length > 0) return { ...base, verdict: 'other_form', ok: false, said: w, saidAs: as };
+    if (as.length > 0) return { form, sentence, verdict: 'other_form', ok: false, said: w, saidAs: as, missing: null };
   }
-  return { ...base, verdict: 'wrong', ok: false, said: placed, saidAs: [] };
+  return { form, sentence, verdict: 'wrong', ok: false, said: placed, saidAs: [], missing: null };
 }

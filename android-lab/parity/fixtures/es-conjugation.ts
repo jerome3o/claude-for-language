@@ -20,7 +20,7 @@ const IDENT: [string, string][] = [
   ['ir', 'iba'], ['ir', 'fue'], ['ir', 'Fui'], ['ir', 'vaya'], ['ir', 'casa'], ['ir', ''], ['ser', 'fue'], ['ser', 'era'],
   ['hablar', 'hablo'], ['hablar', 'habló'], ['hablar', 'hable'], ['hablar', 'hablé'], ['levantarse', 'levanto'], ['levantarse', 'me'],
   ['saber', 'se'], ['saber', 'sé'], ['dar', 'de'], ['dar', 'dé'], ['tener', 'tuvimos'], ['tener', 'teníamos'], ['dormir', 'durmió'],
-  ['casa', 'casa'], ['estar', 'esta'], ['estar', 'está'], ['estar', 'esté'],
+  ['casa', 'casa'], ['estar', 'esta'], ['estar', 'está'], ['estar', 'esté'], ['dar', 'De'], ['saber', 'Sé'], ['ver', 'vio'],
 ];
 const identify = IDENT.map(([verb, word]) => ({ verb, word, matches: esIdentifyForm(verb, word) }));
 const verbWords = ['me levanté', 'fui', 'os divirtáis', '', '  se   sintió '].map((f) => ({ f, w: esVerbWord(f) }));
@@ -43,12 +43,17 @@ for (const i of items) {
   takes.push({ id: i.id, said: s.replace(form, '').replace(form.charAt(0).toUpperCase() + form.slice(1), '') });
   takes.push({ id: i.id, said: s.replace(form, 'hablé') });
   takes.push({ id: i.id, said: `yo creo que ${s} vale` });
+  // A reflexive form without its pronoun; the item's other right phrasings; a stray "se" / "de".
+  const words = form.split(' ');
+  if (words.length > 1) takes.push({ id: i.id, said: s.replace(form, words[words.length - 1]).replace(form.charAt(0).toUpperCase() + form.slice(1), words[words.length - 1]) });
+  for (const alt of i.alt ?? []) takes.push({ id: i.id, said: s.replace(form, alt) });
+  takes.push({ id: i.id, said: `se lo dije de nuevo ${s.replace(form, '')}` });
 }
 takes.push({ id: items[0].id, said: '' }, { id: items[0].id, said: 'eh mmm' }, { id: items[0].id, said: 'ayer FUI al súper' });
 const byId = new Map(items.map((i) => [i.id, i]));
 const checks = takes.map(({ id, said }) => {
   const c = checkEsDrill(said, byId.get(id)!);
-  return { id, said, verdict: c.verdict, ok: c.ok, form: c.form, saidWord: c.said, saidAs: c.saidAs, sentenceVerdict: c.sentence.verdict };
+  return { id, said, verdict: c.verdict, ok: c.ok, form: c.form, saidWord: c.said, saidAs: c.saidAs, missing: c.missing, sentenceVerdict: c.sentence.verdict };
 });
 
 writeFileSync(join(OUT, 'es-conjugation.json'), JSON.stringify({ data: { verbs: ES_VERBS, sets: ES_DRILL_SETS }, conjugations, identify, verbWords, rendered, checks }, null, 1));

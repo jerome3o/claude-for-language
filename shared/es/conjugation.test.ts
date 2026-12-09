@@ -126,5 +126,9 @@ describe('the Spanish conjugation engine', () => {
     expect(esIdentifyForm('ir', 'casa')).toEqual([]);
     expect(esIdentifyForm('ir', '')).toEqual([]);
     expect(esIdentifyForm('casa', 'casa')).toEqual([]);
+    // Every accent counts when naming a form: "de" is not dé, "se" is not sé.
+    expect(esIdentifyForm('dar', 'de')).toEqual([]);
+    expect(esIdentifyForm('saber', 'se')).toEqual([]);
+    expect(esIdentifyForm('saber', 'Sé')).toEqual([{ tense: 'presente', person: 0 }]);
   });
 });

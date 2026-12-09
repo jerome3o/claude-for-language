@@ -517,6 +517,7 @@ internal object EsConjugationData {
    "emoji": "⚖️",
    "title": "简单过去时 vs 过去未完成时",
    "desc": "一次的事还是以前常常这样？最容易混的两个过去时，成对练",
+   "hideTense": true,
    "items": [
     {
      "id": "pasado-1",
@@ -668,7 +669,10 @@ internal object EsConjugationData {
      "verb": "dormir",
      "tense": "imperfecto",
      "person": 2,
-     "es": "Cuando llegué, él {v}."
+     "es": "Cuando llegué, él {v}.",
+     "alt": [
+      "estaba durmiendo"
+     ]
     },
     {
      "id": "pasado-20",
@@ -840,7 +844,7 @@ internal object EsConjugationData {
     },
     {
      "id": "indefinido-18",
-     "zh": "他们给我们带来了一个蛋糕。",
+     "zh": "星期天他们给我们带来了一个蛋糕。",
      "verb": "traer",
      "tense": "indefinido",
      "person": 5,
@@ -968,19 +972,19 @@ internal object EsConjugationData {
     },
     {
      "id": "imperfecto-13",
-     "zh": "你小时候住在哪儿？",
+     "zh": "来西班牙以前，你住在哪儿？",
      "verb": "vivir",
      "tense": "imperfecto",
      "person": 1,
-     "es": "¿Dónde {v} de pequeña?"
+     "es": "¿Dónde {v} antes de venir a España?"
     },
     {
      "id": "imperfecto-14",
-     "zh": "那家店的老板人很好。",
+     "zh": "以前那家店的老板人很好。",
      "verb": "ser",
      "tense": "imperfecto",
      "person": 2,
-     "es": "El dueño de la tienda {v} muy simpático."
+     "es": "Antes el dueño de la tienda {v} muy simpático."
     }
    ]
   },
@@ -1257,11 +1261,11 @@ internal object EsConjugationData {
     },
     {
      "id": "subjuntivo-13",
-     "zh": "我们也许明天去。",
+     "zh": "我希望我们明天去。",
      "verb": "ir",
      "tense": "subjuntivo",
      "person": 3,
-     "es": "Quizás {v} mañana."
+     "es": "Espero que {v} mañana."
     },
     {
      "id": "subjuntivo-14",

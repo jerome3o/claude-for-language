@@ -620,6 +620,7 @@ export const ANALYTICS_EVENTS = {
   'es.drill_start': e('es', 'Started a 动词变位 drill set: set = its id, mode = speech (transcribed) | self (she says whether she said it right: offline), timer = seconds per prompt (0 = none).', ['set', 'mode', 'timer']),
   'es.drill_answer': e('es', 'Answered a 动词变位 prompt: set, tense, result = right | verb_ok | other_form | wrong | empty (shared/es/drills.ts) | self_right | self_wrong | timeout, ms = prompt shown → answered, mode = speech | self.', ['set', 'tense', 'result', 'ms', 'mode']),
   'es.drill_end': e('es', 'Left a 动词变位 drill set: set, answered, right, best_streak (in a row), duration_ms, done = every prompt answered.', ['set', 'answered', 'right', 'best_streak', 'duration_ms', 'done']),
+  'es.drill_overruled': e('es', 'Tapped 其实我说对了 on a 动词变位 result (the recogniser got it wrong; it counts as right): set, tense.', ['set', 'tense']),
   'es.account_created': e('es', 'A Spanish-app account was created at sign-in (invited = an es invite admitted it; false = ADMIN_EMAIL).', ['invited'], { server: true }),
   'es.note_created': e('es', 'A Spanish note was created through POST /api/es/notes (filled = Claude wrote the empty fields).', ['filled'], { server: true }),
   'es.capture_saved': e('es', '「我没说出口的话」: noted something she couldn\'t say (source = typed | spoken; offline = kept on the phone to upload later). Never the text.', ['source', 'offline']),

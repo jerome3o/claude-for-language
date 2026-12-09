@@ -46,6 +46,9 @@ describe('the conjugation drill sets', () => {
     expect(esDrillSentence(item('presente-7'))).toBe('Me levanto a las siete todos los días.');
     expect(esDrillSentence(item('subjuntivo-1'))).toBe('Espero que tengáis buen viaje.');
     expect(esDrillForm(item('subjuntivo-17'))).toBe('os divirtáis');
+    expect(esDrillSentence(item('subjuntivo-13'))).toBe('Espero que vayamos mañana.');
+    expect(ES_DRILL_SETS[0].hideTense).toBe(true);
+    expect(ES_DRILL_SETS.slice(1).every((s) => !s.hideTense)).toBe(true);
   });
 });
 
@@ -73,6 +76,31 @@ describe('the drill check', () => {
   it('a missing verb is wrong, nothing said is empty', () => {
     expect(checkEsDrill('ayer al supermercado', fui)).toMatchObject({ verdict: 'wrong', ok: false });
     expect(checkEsDrill('ayer caminé al supermercado', fui)).toMatchObject({ verdict: 'wrong', said: 'caminé' });
+  });
+
+  it('never names a word that only looks like a form ("de" is not "dé", "se" is not "sé")', () => {
+    // indefinido-14: "Ayer me dieron un regalo." — "de" must not be named 虚拟式 dé.
+    const r = checkEsDrill('ayer me dan un regalo de mi madre', item('indefinido-14'));
+    expect(r).toMatchObject({ verdict: 'other_form', said: 'dan' });
+    expect(checkEsDrill('ayer me regalo de mi madre', item('indefinido-14'))).toMatchObject({ verdict: 'wrong', saidAs: [] });
+    // pasado-13: "Lo supe ayer." — a reflexive "se" is not sé.
+    expect(checkEsDrill('se lo dijeron ayer', item('pasado-13'))).toMatchObject({ verdict: 'wrong', saidAs: [] });
+    // presente-3: "No lo sé." — a "se" elsewhere is not the verb; in the verb's place it is (a stress-neutral accent).
+    expect(checkEsDrill('no se lo', item('presente-3')).ok).toBe(false);
+    expect(checkEsDrill('no lo se', item('presente-3')).ok).toBe(true);
+  });
+
+  it('a reflexive form needs its pronoun', () => {
+    expect(checkEsDrill('ayer levanté a las siete', item('pasado-15'))).toMatchObject({ verdict: 'no_pronoun', ok: false, missing: 'me' });
+    expect(checkEsDrill('lo importante es que divirtáis', item('subjuntivo-17'))).toMatchObject({ verdict: 'no_pronoun', missing: 'os' });
+    expect(checkEsDrill('lo importante es que os divirtáis', item('subjuntivo-17'))).toMatchObject({ verdict: 'right', ok: true });
+  });
+
+  it('an item\'s other right phrasing counts ("estaba durmiendo" for "dormía")', () => {
+    const r = checkEsDrill('cuando llegué él estaba durmiendo', item('pasado-19'));
+    expect(r).toMatchObject({ verdict: 'right', ok: true, said: 'estaba durmiendo' });
+    expect(checkEsDrill('cuando llegué él dormía', item('pasado-19')).verdict).toBe('right');
+    expect(checkEsDrill('cuando llegué él durmió', item('pasado-19'))).toMatchObject({ verdict: 'other_form', said: 'durmió' });
     expect(checkEsDrill('', fui)).toMatchObject({ verdict: 'empty', ok: false, said: null });
     expect(checkEsDrill('eh mmm', fui).verdict).toBe('empty');
   });

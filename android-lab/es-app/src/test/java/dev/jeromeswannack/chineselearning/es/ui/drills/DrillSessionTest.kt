@@ -76,6 +76,18 @@ class DrillSessionTest {
         assertNull(drillOutcome(EsTranscript.Offline, fui, false))
         assertNull(drillOutcome(EsTranscript.Failed, fui, false))
         assertNull(drillOutcome(EsTranscript.SignedOut, fui, false))
+        // A reflexive verb without its pronoun: not quite, and the card names the pronoun.
+        val noMe = drillOutcome(EsTranscript.Text("ayer levanté a las siete", "live"), item("pasado-15"), false)!!
+        assertEquals(DrillResult.NO_PRONOUN, noMe.first)
+        assertFalse(noMe.first.ok)
+        assertEquals("me", drillResultUi(item("pasado-15"), noMe.first, noMe.second).missing)
+        // "de" is never named a form of dar.
+        val de = drillOutcome(EsTranscript.Text("ayer me regalo de mi madre", "live"), item("indefinido-14"), false)!!
+        assertEquals(DrillResult.WRONG, de.first)
+        assertNull(drillResultUi(item("indefinido-14"), de.first, de.second).saidAs)
+        // The contrast set hides the tense (choosing it is the exercise); the others show it.
+        assertTrue(EsDrills.set("pasado")!!.hideTense)
+        assertTrue(EsDrills.SETS.drop(1).none { it.hideTense })
         val ui = drillResultUi(item("pasado-15"), DrillResult.RIGHT, null)
         assertEquals("Ayer me levanté a las siete.", ui.answer)
         assertEquals("me levanté", ui.form)

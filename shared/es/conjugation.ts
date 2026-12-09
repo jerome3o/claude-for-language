@@ -12,7 +12,7 @@
  * `es/EsConjugationData.kt` by android-lab/parity/gen-es-conjugation.ts), parity-tested
  * (parity/fixtures/es-conjugation.ts): change both together.
  */
-import { esWordMatch, esWords } from './answer';
+import { esFold, esWords } from './answer';
 
 export type EsTense = 'presente' | 'indefinido' | 'imperfecto' | 'subjuntivo';
 export const ES_TENSES: readonly EsTense[] = ['presente', 'indefinido', 'imperfecto', 'subjuntivo'];
@@ -381,9 +381,9 @@ export interface EsFormMatch {
 }
 
 /**
- * Which tense / person of [infinitive] [word] is ("iba" → imperfecto yo and él), compared as the answer check
- * compares words (capitals never matter; only a stress-neutral accent may differ). Every match, in tense then
- * person order; empty when it is no form of the verb.
+ * Which tense / person of [infinitive] [word] is ("iba" → imperfecto yo and él). Capitals never matter, but every
+ * accent does: "de" is not "dé", "se" is not "sé" (a stress-neutral accent may pass the answer check, never a form's
+ * name). Every match, in tense then person order; empty when it is no form of the verb.
  */
 export function esIdentifyForm(infinitive: string, word: string): EsFormMatch[] {
   const out: EsFormMatch[] = [];
@@ -392,7 +392,7 @@ export function esIdentifyForm(infinitive: string, word: string): EsFormMatch[] 
     const all = esConjugate(infinitive, tense);
     if (!all) return out;
     all.forEach((f, i) => {
-      if (esWordMatch(word, esVerbWord(f)) !== null) out.push({ tense, person: i as EsPerson });
+      if (esFold(word) === esFold(esVerbWord(f))) out.push({ tense, person: i as EsPerson });
     });
   }
   return out;

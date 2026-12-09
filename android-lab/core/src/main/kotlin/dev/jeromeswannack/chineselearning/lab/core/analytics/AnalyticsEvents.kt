@@ -541,6 +541,7 @@ object AnalyticsEvents {
         ev("es.drill_start", "es", listOf("set", "mode", "timer")),
         ev("es.drill_answer", "es", listOf("set", "tense", "result", "ms", "mode")),
         ev("es.drill_end", "es", listOf("set", "answered", "right", "best_streak", "duration_ms", "done")),
+        ev("es.drill_overruled", "es", listOf("set", "tense")),
         ev("es.account_created", "es", listOf("invited"), server = true),
         ev("es.note_created", "es", listOf("filled"), server = true),
         ev("es.capture_saved", "es", listOf("source", "offline")),

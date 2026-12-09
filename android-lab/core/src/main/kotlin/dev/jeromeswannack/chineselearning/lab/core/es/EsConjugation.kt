@@ -220,13 +220,13 @@ object EsConjugation {
 
     data class FormMatch(val tense: Tense, val person: Int)
 
-    /** `esIdentifyForm`: which tense / person of [infinitive] [word] is (tense then person order). */
+    /** `esIdentifyForm`: which tense / person of [infinitive] [word] is (tense then person order); every accent counts. */
     fun identify(infinitive: String, word: String): List<FormMatch> {
         val out = ArrayList<FormMatch>()
         if (word.isBlank()) return out
         for (tense in Tense.entries) {
             val all = conjugate(infinitive, tense) ?: return out
-            all.forEachIndexed { i, f -> if (EsAnswer.wordMatch(word, verbWord(f)) != null) out += FormMatch(tense, i) }
+            all.forEachIndexed { i, f -> if (EsAnswer.fold(word) == EsAnswer.fold(verbWord(f))) out += FormMatch(tense, i) }
         }
         return out
     }

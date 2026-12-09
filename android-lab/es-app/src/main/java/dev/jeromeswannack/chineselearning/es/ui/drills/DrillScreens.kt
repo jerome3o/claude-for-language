@@ -130,7 +130,8 @@ private fun Chip(label: String, on: Boolean, modifier: Modifier, onClick: () -> 
 
 enum class DrillPhase { PROMPT, CHECKING, RESULT, SELF_REVEAL, DONE }
 
-data class DrillPromptUi(val zh: String, val verb: String, val tense: String)
+/** [tense] null = not shown (the past-tense contrast: choosing it is the exercise). */
+data class DrillPromptUi(val zh: String, val verb: String, val tense: String?)
 
 data class DrillResultUi(
     val result: DrillResult,
@@ -145,6 +146,8 @@ data class DrillResultUi(
     val unclear: Set<String> = emptySet(),
     /** The timer ran out before ⏹. */
     val timedOut: Boolean = false,
+    /** The reflexive pronoun she left out (NO_PRONOUN). */
+    val missing: String? = null,
 )
 
 data class DrillDoneUi(val right: Int, val total: Int, val best: Int, val missed: List<Pair<String, String>>)
@@ -264,7 +267,7 @@ private fun PromptCard(p: DrillPromptUi) {
             Text(p.zh, fontSize = if (p.zh.length <= 14) 28.sp else 23.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, color = Lab.colors.ink, textAlign = TextAlign.Center)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tag(p.verb, Lab.colors.accent, italic = true)
-                Tag(p.tense, Palette.Secondary)
+                p.tense?.let { Tag(it, Palette.Secondary) }
             }
         }
     }
@@ -315,9 +318,10 @@ private fun AnswerCard(r: DrillResultUi, actions: DrillActions?) {
     LabCard(Modifier.testTag("drill-result")) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (actions != null) {
-                val (title, color) = headline(r.result, r.timedOut)
+                val (title, color) = headline(r.result, r.timedOut, r.missing)
                 Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = color, modifier = Modifier.testTag("drill-verdict"))
                 if (r.result == DrillResult.VERB_OK) Text(DrillZh.VERB_OK_NOTE, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted)
+                if (r.result == DrillResult.NO_PRONOUN) Text(DrillZh.NO_PRONOUN_NOTE, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted)
                 r.saidAs?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Lab.colors.markWrong, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("drill-said-as")) }
             }
             Text(DrillZh.ANSWER, style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted)
@@ -337,9 +341,10 @@ private fun AnswerCard(r: DrillResultUi, actions: DrillActions?) {
 }
 
 @Composable
-private fun headline(r: DrillResult, timedOut: Boolean): Pair<String, Color> = when (r) {
+private fun headline(r: DrillResult, timedOut: Boolean, missing: String?): Pair<String, Color> = when (r) {
     DrillResult.RIGHT -> DrillZh.RIGHT to Palette.Good
     DrillResult.VERB_OK -> DrillZh.VERB_OK to Palette.Good
+    DrillResult.NO_PRONOUN -> DrillZh.noPronoun(missing ?: "") to Lab.colors.markTone
     DrillResult.SELF_RIGHT -> DrillZh.SELF_RIGHT to Palette.Good
     DrillResult.OTHER_FORM -> DrillZh.OTHER_FORM to Lab.colors.markWrong
     DrillResult.WRONG -> DrillZh.WRONG to Lab.colors.markWrong
