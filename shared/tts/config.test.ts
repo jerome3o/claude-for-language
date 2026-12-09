@@ -70,6 +70,22 @@ describe('mergeTtsConfig validation', () => {
   it('not an object', () => {
     expect(mergeTtsConfig(DEFAULT_TTS_CONFIG, null).problems).toEqual(['settings must be an object']);
   });
+
+  it('upgrade_backup_window_days: a whole number of days 1–60, or null for no limit (the default)', () => {
+    expect(DEFAULT_TTS_CONFIG.upgrade_backup_window_days).toBeNull();
+    const five = mergeTtsConfig(DEFAULT_TTS_CONFIG, { upgrade_backup_window_days: 5 });
+    expect(five).toMatchObject({ problems: [], config: { upgrade_backup_window_days: 5 } });
+    expect(mergeTtsConfig(five.config, { upgrade_backup_window_days: null }).config.upgrade_backup_window_days).toBeNull();
+    // Left out = unchanged.
+    expect(mergeTtsConfig(five.config, { upgrade_backup_clips: false }).config.upgrade_backup_window_days).toBe(5);
+    for (const bad of [0, 61, 2.5, '5', true, -1]) {
+      const r = mergeTtsConfig(five.config, { upgrade_backup_window_days: bad });
+      expect(r.problems).toEqual(['upgrade_backup_window_days must be a whole number of days 1–60, or null for no limit']);
+      expect(r.config.upgrade_backup_window_days).toBe(5);
+    }
+    // A stored row from before the setting existed reads as no limit.
+    expect(parseStoredTtsConfig(JSON.stringify({ upgrade_backup_clips: true })).upgrade_backup_window_days).toBeNull();
+  });
 });
 
 describe('speed mapping', () => {

@@ -91,6 +91,21 @@ test.describe('admin: audio providers', () => {
       expect(body.settings.stored_order).toEqual(['azure', 'minimax']);
       expect(body.settings.live_order).toEqual(['minimax', 'google']);
 
+      // The upgrade window (docs/AUDIO.md "Upgrade window"): no limit by default; 5 days is kept.
+      const windowSelect = page.getByTestId('audio-upgrade-window');
+      await expect(windowSelect).toHaveValue('');
+      await expect(windowSelect).toBeEnabled();
+      await windowSelect.selectOption('5');
+      await page.getByTestId('audio-save').click();
+      await expect(page.getByText(/^Saved/)).toBeVisible();
+      await page.reload();
+      await expect(page.getByTestId('audio-upgrade-window')).toHaveValue('5');
+      const after = await request.get(`${API}/api/admin/audio/settings`, { headers: { Authorization: `Bearer ${admin.token}` } });
+      expect(((await after.json()) as { settings: { upgrade_backup_window_days: number | null } }).settings.upgrade_backup_window_days).toBe(5);
+      // Without the upgrade the window does nothing: the picker is off.
+      await page.getByTestId('audio-upgrade-toggle').uncheck();
+      await expect(page.getByTestId('audio-upgrade-window')).toBeDisabled();
+
       // Reset to defaults from the page (two-step confirm).
       await page.getByTestId('audio-reset').click();
       await page.getByTestId('audio-reset-confirm').click();

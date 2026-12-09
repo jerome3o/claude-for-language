@@ -39,6 +39,8 @@ import { moveProvider, orderRows, sameTtsConfig, toggleProvider } from '../utils
 import './AdminAudioPage.css';
 
 const ROLE_LABELS: Record<TtsVoiceRole, string> = { default: 'Default', female: 'Female', male: 'Male' };
+/** The upgrade window's choices (days); a stored value outside the list is shown too. */
+const WINDOW_CHOICES = [1, 2, 3, 5, 7, 10, 14, 21, 30, 60];
 const CARD_SPEED = 0.6;
 
 function formatWhen(iso: string | null | undefined): string {
@@ -252,6 +254,25 @@ export function AdminAudioPage() {
           <span>
             <strong>Upgrade backup clips to the first provider when it's available</strong>
             <span className="audio-muted"> Clips a backup provider made are remade by the backfill once {TTS_PROVIDER_NAMES[draft.stored_order[0]] ?? 'the first provider'} answers again.</span>
+          </span>
+        </label>
+        <label className="audio-field audio-window-field">
+          <span>Only for words coming up within</span>
+          <select
+            value={draft.upgrade_backup_window_days ?? ''}
+            disabled={!draft.upgrade_backup_clips}
+            onChange={(e) => update((c) => { c.upgrade_backup_window_days = e.target.value ? Number(e.target.value) : null; })}
+            data-testid="audio-upgrade-window"
+          >
+            <option value="">No limit — remake every backup clip</option>
+            {draft.upgrade_backup_window_days !== null && !WINDOW_CHOICES.includes(draft.upgrade_backup_window_days) && (
+              <option value={draft.upgrade_backup_window_days}>{draft.upgrade_backup_window_days} days</option>
+            )}
+            {WINDOW_CHOICES.map((d) => <option key={d} value={d}>{d} day{d === 1 ? '' : 's'}</option>)}
+          </select>
+          <span className="audio-muted">
+            Only notes with a card due by the end of the owner's study day plus this many days (and ⚡ bumped, Up next, open homework) are
+            upgraded; every other backup clip is kept. Newly due words join on later passes.
           </span>
         </label>
 
@@ -653,6 +674,17 @@ function BacklogCard() {
                 : 'No rate measured yet — ETA unknown.'}
             {status.clips_waiting_on_account_errors ? ` ${status.clips_waiting_on_account_errors} clips wait on an account error.` : ''}
           </p>
+          {status.upgrade_window && (
+            <p className="audio-window-line" data-testid="audio-upgrade-window-status">
+              <strong>Upgrade window: {status.upgrade_window.days} day{status.upgrade_window.days === 1 ? '' : 's'}</strong>
+              {' → '}{status.upgrade_window.clips.toLocaleString('en-US')} clip{status.upgrade_window.clips === 1 ? '' : 's'} to remake
+              {status.upgrade_window.eta_minutes
+                ? ` (~${status.upgrade_window.eta_minutes < 90 ? `${status.upgrade_window.eta_minutes} min` : `${Math.round(status.upgrade_window.eta_minutes / 6) / 10} h`})`
+                : ''}
+              {' · '}{status.upgrade_window.kept_backup_clips.toLocaleString('en-US')}{' '}
+              {status.upgrade_window.providers.map((p) => TTS_PROVIDER_NAMES[p]).join(' / ')} clips kept.
+            </p>
+          )}
         </>
       )}
       <div className="audio-backlog-actions">
