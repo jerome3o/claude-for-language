@@ -38,6 +38,8 @@ export function compactAssignment(a: HomeworkAssignment, today: string) {
     ...(a.completed_at ? { completed_at: a.completed_at } : {}),
     // The student pressed "Skip this homework" (docs/HOMEWORK.md §3d).
     ...(a.skipped_at && a.status !== 'done' ? { skipped_by_student_at: a.skipped_at } : {}),
+    // The student's note on a done item: a link's note, voice-only homework's "🎧 Said back: 12 / 14 right first time".
+    ...(a.done_note ? { student_note: a.done_note } : {}),
     target_id: a.target_id,
     source_id: a.source_id,
   };
@@ -110,13 +112,13 @@ export function registerHomeworkTools(ctx: ToolContext): void {
 
   server.tool(
     'assign_homework',
-    `${SEND_RULE} Assign decks / word lists, library lessons (any exercise type) and readers to a student, each as one_off (with a due date), fsrs (long-term) or both. A deck is copied to the student leaving out words they already have (skip_known, default true; \`skipped\` lists them), and a one-off deck can be spread over \`split_days\` consecutive days (one assignment per day). A one-off-only deck never enters their daily new-card budget. Returns the assignments created and per-item errors.`,
+    `${SEND_RULE} Assign decks / word lists, library lessons (any exercise type), readers and audio lessons (voice-only homework) to a student, each as one_off (with a due date), fsrs (long-term) or both. A deck is copied to the student leaving out words they already have (skip_known, default true; \`skipped\` lists them), and a one-off deck can be spread over \`split_days\` consecutive days (one assignment per day). A one-off-only deck never enters their daily new-card budget. Returns the assignments created and per-item errors.`,
     {
       relationship_id: RELATIONSHIP_ID,
       items: z
         .array(
           z.object({
-            kind: z.enum(['deck', 'lesson', 'reader']).describe('deck = one of the tutor\'s decks (list_decks); lesson = a lesson LIBRARY item (list_lesson_library); reader = one of the tutor\'s readers (list_readers).'),
+            kind: z.enum(['deck', 'lesson', 'reader', 'audio_lesson']).describe('deck = one of the tutor\'s decks (list_decks); lesson = a lesson LIBRARY item (list_lesson_library); reader = one of the tutor\'s readers (list_readers); audio_lesson = one of the tutor\'s READY audio lessons (list_audio_lessons; e.g. a composed lesson with say turns, made with compose_audio_lesson in the tutor\'s own account first) — VOICE-ONLY homework: the student gets their own copy, listens hands-free and says it back at each turn; always one_off, done at the end, the result comes back as the done note.'),
             source_id: z.string().describe('The tutor\'s deck id / library item id / reader id.'),
             mode: MODE,
             due_date: z.string().optional().describe('YYYY-MM-DD (the first day when split). Default: in two days. Ignored for fsrs.'),

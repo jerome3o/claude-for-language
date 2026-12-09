@@ -117,7 +117,10 @@ homework.get('/relationships/:relId/homework', async (c) => {
     const relId = c.req.param('relId');
     const { studentId } = await requireTutorOf(c.env.DB, relId, c.get('user').id);
     const today = todayParam(c.req.query('today'));
-    const [assignments, load] = await Promise.all([hw.listRelationshipAssignments(c.env.DB, relId), studentLoad(c.env.DB, studentId, today)]);
+    const [rows, load] = await Promise.all([hw.listRelationshipAssignments(c.env.DB, relId), studentLoad(c.env.DB, studentId, today)]);
+    // The student's note on a done item (a link's note, voice-only homework's "🎧 Said back: …", §13).
+    const notes = await hw.listEventNotes(c.env.DB, rows.filter((a) => a.status === 'done').map((a) => a.id));
+    const assignments = rows.map((a) => (notes[a.id] ? { ...a, done_note: notes[a.id] } : a));
     return c.json({ assignments, load, today });
   } catch (error) {
     return homeworkErrorResponse(c, error, 'Failed to load homework');

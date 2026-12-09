@@ -11,6 +11,8 @@ import {
   readSaySaved,
   resetSayProgress,
   sayDots,
+  sayHomeworkDone,
+  sayHomeworkNote,
   sayListenStop,
   sayModeDefault,
   sayPointReached,
@@ -145,7 +147,10 @@ const progressCases: SayPointProgress[][] = [
   [{ right: 1, tries: 1, first: 'right', done: true, outcome: 'passed' }, { right: 0, tries: 2, first: 'silence', done: true, outcome: 'skipped' }],
   [{ right: 0, tries: 6, first: 'wrong', done: true, outcome: 'gave_up' }, { right: 3, tries: 3, first: 'right', done: true, outcome: 'passed' }, { right: 0, tries: 0, first: null, done: false, outcome: null }],
 ];
-const summaries = progressCases.map((p) => ({ progress: p, summary: saySummary(p) }));
+const summaries = progressCases.map((p) => {
+  const summary = saySummary(p);
+  return { progress: p, summary, note: sayHomeworkNote(summary), done: [false, true].map((ended) => sayHomeworkDone(ended, summary)) };
+});
 const dots = [[0, 3], [1, 3], [3, 3], [5, 3], [-1, 2], [2, 1], [0, 0]].map(([a, b]) => ({ right: a, times: b, dots: sayDots(a, b) }));
 
 const savedInputs: unknown[] = [

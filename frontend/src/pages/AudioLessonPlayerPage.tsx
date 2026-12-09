@@ -39,6 +39,8 @@ import { backSection, feedbackMediaHandlers, listFeedbackEvents, tooHard, type F
 import { flaggedRowIndex, rowIndexAt } from '@shared/audio-lesson/feedback';
 import { useHandsFree } from '../hooks/useHandsFree';
 import { SayTurnCard } from '../components/audioLessons/SayTurnCard';
+import { sayHomeworkDone, sayHomeworkNote } from '@shared/audio-lesson/say';
+import { recordTargetDone, syncHomework } from '../services/homework';
 import './AudioLessonsPage.css';
 import '../components/lesson/ReadyToUnlock.css';
 
@@ -423,6 +425,18 @@ export function AudioLessonPlayerPage() {
       if (lock) void lock.release().catch(() => {});
     };
   }, [keepAwake]);
+
+  // Voice-only homework (docs/HOMEWORK.md §13): sent as homework, it is done at the end of the lesson or once
+  // every turn is done — the done event (offline-first) tells the tutor how the turns went.
+  const homeworkDone = useRef(false);
+  const { summary: saySum } = handsFree;
+  useEffect(() => {
+    if (homeworkDone.current || !lesson || lesson.status !== 'ready' || !sayHomeworkDone(ended, saySum)) return;
+    homeworkDone.current = true;
+    void recordTargetDone('audio_lesson', id, sayHomeworkNote(saySum)).then((n) => {
+      if (n > 0 && navigator.onLine) void syncHomework().catch(() => {});
+    });
+  }, [ended, saySum, lesson, id]);
 
   // Each say point's line in the transcript (the model sentence's row): "🎤 ×3", ✓ once done.
   const sayRows = useMemo(() => {

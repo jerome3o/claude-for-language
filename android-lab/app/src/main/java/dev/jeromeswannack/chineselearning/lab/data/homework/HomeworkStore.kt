@@ -145,14 +145,15 @@ object HomeworkStore {
      * one-off assignment on it done. Never throws — study must not fail because of homework
      * bookkeeping. (Port of recordTargetDone; package B's players call this.)
      */
-    suspend fun recordTargetDone(app: LabApp, kind: String, targetId: String) {
+    suspend fun recordTargetDone(app: LabApp, kind: String, targetId: String, note: String? = null) {
         runCatching {
             val list = app.cache.get<List<HomeworkAssignment>>(HomeworkKeys.ASSIGNMENTS).orEmpty()
             val events = app.cache.get<List<HomeworkEvent>>(HomeworkKeys.EVENTS).orEmpty()
             for (a in list) {
                 if (a.target_id != targetId || a.kind != kind || a.status != "active" || a.mode == "fsrs") continue
                 if (Homework.livePassEvents(events.filter { it.assignment_id == a.id }).any { it.result == "done" }) continue
-                recordPassEvent(app, a.id, targetId, "done")
+                // Voice-only homework: the done event carries the say turns' result for the tutor (§13).
+                recordPassEvent(app, a.id, targetId, "done", note = note)
             }
         }
     }
