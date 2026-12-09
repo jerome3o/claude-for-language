@@ -606,6 +606,11 @@ export const ANALYTICS_EVENTS = {
   'es.roleplay_card_added': e('es', 'Tapped "＋ 加成口语卡片" on a role-play correction (ok = the note was made).', ['ok']),
   'es.account_created': e('es', 'A Spanish-app account was created at sign-in (invited = an es invite admitted it; false = ADMIN_EMAIL).', ['invited'], { server: true }),
   'es.note_created': e('es', 'A Spanish note was created through POST /api/es/notes (filled = Claude wrote the empty fields).', ['filled'], { server: true }),
+  'es.capture_saved': e('es', '「我没说出口的话」: noted something she couldn\'t say (source = typed | spoken; offline = kept on the phone to upload later). Never the text.', ['source', 'offline']),
+  'es.capture_used': e('es', '「我没说出口的话」: ✓ 用上了 — she used a captured sentence in real life (days = study days since she noted it).', ['days']),
+  'es.capture_play': e('es', '「我没说出口的话」: ▶ the Spanish version of a capture (result = ok | failed).', ['result']),
+  'es.capture_created': e('es', '「我没说出口的话」: a capture reached the server (POST /api/es/captures; source = typed | spoken).', ['source'], { server: true }),
+  'es.capture_processed': e('es', '「我没说出口的话」: the es-jobs capture job finished (outcome = ready | failed; attempts = job runs).', ['outcome', 'attempts'], { server: true }),
 
   // ── server (written by the worker) ─────────────────────────────────────
   'server.sentence_practice_events': e('server', 'Example-sentence practice events stored (🎤 attempts, hide / show again; docs/STUDY_SESSION.md "Sentence practice history").', ['count'], { server: true }),

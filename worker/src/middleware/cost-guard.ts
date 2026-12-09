@@ -89,6 +89,11 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/es\/roleplay\/[^/]+\/(turns|end)$/,
   // "＋ 加成口语卡片": a correction made into a note (Claude fills its example sentence).
   /^\/api\/es\/roleplay\/[^/]+\/corrections\/\d+\/card$/,
+  // 「我没说出口的话」: a new capture (es-jobs asks Claude for its Spanish version; a spoken one is transcribed
+  // first), a 重试, and transcribing what she said.
+  /^\/api\/es\/captures$/,
+  /^\/api\/es\/captures\/transcribe$/,
+  /^\/api\/es\/captures\/[^/]+\/retry$/,
 ];
 
 const JOB_PATHS: RegExp[] = [

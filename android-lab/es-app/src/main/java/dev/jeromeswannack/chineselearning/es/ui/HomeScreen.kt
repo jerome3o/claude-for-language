@@ -17,6 +17,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidHomeUi
+import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidQuickCapture
+import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidTile
+import dev.jeromeswannack.chineselearning.es.ui.capture.UsedPromptCard
 import dev.jeromeswannack.chineselearning.lab.ui.kit.EmptyState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
@@ -35,6 +39,8 @@ data class HomeUi(
     val reviewedToday: Int = 0,
     val syncLine: String = "",
     val signedOut: Boolean = false,
+    /** 「我没说出口的话」(ui/capture). */
+    val unsaid: UnsaidHomeUi = UnsaidHomeUi(),
 )
 
 /** Today's queue (core StudyQueue.counts): new (blue + purple), learning, review. */
@@ -47,13 +53,17 @@ data class HomeActions(
     val onSettings: () -> Unit = {},
     val onSync: () -> Unit = {},
     val onSignIn: () -> Unit = {},
+    /** 「我没说出口的话」: ✍️ quick capture, the list, and ✓ 用上了 / 还没 on the prompt. */
+    val onCapture: () -> Unit = {},
+    val onCaptures: () -> Unit = {},
+    val onCaptureUsed: (String) -> Unit = {},
+    val onCaptureNotYet: (String) -> Unit = {},
     /** 💬 情景对话 (ui/roleplay/). */
     val onRolePlay: () -> Unit = {},
 )
 
-/** The version-1 features (wave 2) not built yet, shown as "即将推出". */
+/** The version-1 features not built yet (wave 2), shown as "即将推出". */
 val COMING_FEATURES = listOf(
-    Triple("📝", Zh.FEATURE_UNSAID, Zh.FEATURE_UNSAID_DESC),
     Triple("🎙️", Zh.FEATURE_SPEAKING, Zh.FEATURE_SPEAKING_DESC),
 )
 
@@ -67,6 +77,10 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
     ) {
         if (ui.signedOut) item { InlineNotice(Zh.SIGNED_OUT_BANNER, kind = NoticeKind.Warning, actionLabel = Zh.SIGN_IN_AGAIN, onAction = actions.onSignIn) }
         item { TodayCard(ui, actions) }
+        item { UnsaidQuickCapture(actions.onCapture) }
+        if (ui.unsaid.toAsk.isNotEmpty()) item { UsedPromptCard(ui.unsaid.toAsk, actions.onCaptureUsed, actions.onCaptureNotYet) }
+        item { SectionHeader(Zh.HOME_PRACTICE) }
+        item { UnsaidTile(ui.unsaid, actions.onCaptures) }
         item {
             LabCard {
                 NavRow("💬", Zh.FEATURE_ROLEPLAY, desc = Zh.FEATURE_ROLEPLAY_DESC, modifier = Modifier.testTag("home-roleplay"), onClick = actions.onRolePlay)

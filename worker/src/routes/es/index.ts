@@ -13,6 +13,7 @@
  *                                    content service stores it, es-jobs makes its es-ES clips
  *   GET  /api/es/voices/samples    (admin) → { text, samples: [{ voice, label, gender, url }] }
  *   …    /api/es/roleplay/*        情景对话 voice role-play (routes/es/roleplay.ts)
+ *   /api/es/captures/*             「我没说出口的话」(routes/es/captures.ts)
  *
  * Its own error handler: a failure answers only this request with a JSON error and never reaches
  * the Chinese app's handlers.
@@ -29,6 +30,7 @@ import { WRONG_APP_BODY } from '../../services/es/app-guard';
 import { getStudyBudgetInfo } from '../../db/queries';
 import { getDayRolloverHour } from '../../services/study-day';
 import roleplayRoutes from './roleplay';
+import esCaptures from './captures';
 
 const es = new Hono<{ Bindings: Env }>();
 
@@ -158,6 +160,9 @@ es.post('/notes', async (c) => {
     throw err;
   }
 });
+
+// 「我没说出口的话」What I couldn't say (routes/es/captures.ts).
+es.route('/captures', esCaptures);
 
 es.get('/voices/samples', async (c) => {
   const origin = new URL(c.req.url).origin;
