@@ -9,6 +9,7 @@
  *
  *   token = <b64url(userId)>.<b64url(HMAC-SHA256(key, "<purpose>:<userId>"))>
  */
+import { LEGACY_API_ORIGIN } from './hosts';
 
 export type UnsubscribePurpose = 'chat' | 'homework';
 
@@ -22,7 +23,7 @@ type SecretEnv = { SESSION_SECRET?: string; GOOGLE_CLIENT_SECRET?: string; E2E_T
 const DEV_SECRET = 'dev-only-email-unsubscribe-secret';
 
 /** The default public origin of the API worker (the links point at it, not the Pages site). */
-export const DEFAULT_API_ORIGIN = 'https://chinese-learning-api.jeromeswannack.workers.dev';
+export const DEFAULT_API_ORIGIN = LEGACY_API_ORIGIN;
 
 function secretFor(env: SecretEnv): string {
   if (env.SESSION_SECRET) return `email-unsubscribe:${env.SESSION_SECRET}`;

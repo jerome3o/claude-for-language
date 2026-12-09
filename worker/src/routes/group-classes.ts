@@ -157,7 +157,7 @@ groups.post('/group-sessions/:id/notify', async (c) => {
     const { session, group, role } = await requireSessionAccess(c.env.DB, c.req.param('id'), user.id);
     if (role !== 'tutor') throw new GroupError('Only the tutor can send the link', 403);
     if (session.status !== 'live') throw new GroupError('This class has ended', 409);
-    const url = `${resolveFrontendUrl(c.req.raw)}/group-class/${session.id}`;
+    const url = `${resolveFrontendUrl(c.req.raw, c.env)}/group-class/${session.id}`;
     let sent = 0;
     const failed: string[] = [];
     for (const m of group.members) {
