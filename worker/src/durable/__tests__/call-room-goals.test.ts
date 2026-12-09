@@ -213,7 +213,7 @@ describe('CallRoom: 📋 this lesson', () => {
   it('welcome carries the checklist; finishing Book by phone ticks it for both; a hand tick by either; saved; the next call of the lesson carries it on', async () => {
     const { room, join, say, welcome } = await openRoom('c1');
     const w = await welcome(STUDENT);
-    expect(w.lesson_plan!.items.map((i) => [i.id, i.done])).toEqual([['numbers', null], ['directions', null], ['booking', null]]);
+    expect(w.lesson_plan!.items.map((i) => [i.id, i.done])).toEqual([['numbers', null], ['directions', null], ['booking', null], ['errand', null]]);
     const t = join(TUTOR, 'ct');
     const s = join(STUDENT, 'cs');
     // Started (from the checklist or the picker): not done yet.
@@ -246,9 +246,9 @@ describe('CallRoom: 📋 this lesson', () => {
     await say(t, { type: 'lesson_plan', action: { kind: 'tick', id: 'nope' } });
     expect(s.of('lesson_plan').at(-1)!.plan.items.filter((i) => i.done).map((i) => i.id)).toEqual(['numbers', 'booking']);
     expect(t.of('lesson_plan').length).toBe(before + 1); // the unknown id answers only the sender
-    // Saved on leave / end; the lesson's plan says 2/3.
+    // Saved on leave / end; the lesson's plan says 2/4.
     await room.snapshot();
-    expect(lessonPlanHeadline(await lessonPlanOf(db as never, ['c1']))).toBe('This lesson: 2/3 done');
+    expect(lessonPlanHeadline(await lessonPlanOf(db as never, ['c1']))).toBe('This lesson: 2/4 done');
     // A second call of the same lesson (a dropped connection) starts from it.
     exec("INSERT INTO calls (id, relationship_id, created_by, status, lesson_id, started_at) VALUES ('c2', 'rel-1', ?, 'live', 'les-1', 5)", TUTOR);
     const second = await openRoom('c2');

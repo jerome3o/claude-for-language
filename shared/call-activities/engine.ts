@@ -12,6 +12,7 @@
 import { isHanziAnswerCorrect } from '../lesson/answer-check';
 import { arrangeSummary, stepArrange } from './arrange';
 import { bookingSummary, stepBooking } from './booking';
+import { errandSummary, stepErrand } from './errand';
 import { numbersFinish, numbersRoundData, numbersRoundLine, numbersSummary, stepNumbers } from './numbers';
 import type {
   ActivityAction,
@@ -89,6 +90,8 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.calls.length;
     case 'numbers':
       return spec.max_rounds;
+    case 'errand':
+      return spec.tasks.length;
   }
 }
 
@@ -203,6 +206,9 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: Ac
     case 'numbers':
       // The level, the timer and the deal carry on from round to round; the starter presses Start.
       return { phase: 'ready', data: numbersRoundData(spec, s.data) };
+    case 'errand':
+      // Both forms empty; the deal carries on from task to task (a swap / restart deals fresh details).
+      return { phase: 'play', data: { form: {}, deal: s.data?.deal ?? 0 } };
   }
 }
 
@@ -228,6 +234,7 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'arrange':
     case 'booking':
     case 'numbers':
+    case 'errand':
       return ['a', 'b'];
     case 'directions':
       // The guide moves on to the next place (the walker is busy walking).
@@ -260,7 +267,7 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'swap_roles':
       // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap —
       // "我来说吧" (Jerome, Dec 2026). Every other kind: the host alone.
-      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers') && player);
+      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand') && player);
     case 'next':
     case 'skip':
       return host || turnRoles(s).some((r) => holds(s, actor, r));
@@ -274,7 +281,8 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       if (kind === 'quiz' || kind === 'dictation') return a;
       // Book by phone: the staff confirms the booking (or the host).
       if (kind === 'booking') return b || host;
-      return (kind === 'info_gap' || kind === 'build' || kind === 'arrange') && player;
+      // Errands: either player says "done" — both have a form.
+      return (kind === 'info_gap' || kind === 'build' || kind === 'arrange' || kind === 'errand') && player;
     case 'draft':
     case 'submit':
       return kind === 'dictation' && b;
@@ -311,6 +319,9 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return kind === 'numbers' && a;
     case 'numbers_skip':
       return kind === 'numbers' && (b || host);
+    // Errands: either player fills in their OWN form (the field's role is checked by the step).
+    case 'errand_set':
+      return kind === 'errand' && player;
     case 'line_back': {
       if (kind !== 'roleplay') return false;
       const prev = s.spec.kind === 'roleplay' ? s.spec.lines[s.round - 1] : undefined;
@@ -394,7 +405,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
     case 'restart': {
       const r = goTo({ ...s, results: [] }, 0, now);
       // Book by phone / Numbers: a fresh deal (the version number is as good a seed as any — the room picks it).
-      return spec.kind === 'booking' || spec.kind === 'numbers' ? { ...r, data: { ...r.data, deal: s.v } } : r;
+      return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }
     case 'swap_roles': {
       if (s.phase === 'done') return null;
@@ -404,7 +415,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
         return goTo({ ...s, roles: { a: s.roles.b, b: s.roles.a } }, s.round + 1, now);
       }
       const r = { ...s, roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
-      return spec.kind === 'booking' || spec.kind === 'numbers' ? { ...r, data: { ...r.data, deal: s.v } } : r;
+      return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }
     case 'reset_round':
       if (s.phase === 'done') return null;
@@ -431,6 +442,8 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       return stepBooking(s, spec, action);
     case 'numbers':
       return stepNumbers(s, spec, action, now);
+    case 'errand':
+      return stepErrand(s, spec, action, actor);
     case 'describe': {
       if (action.type !== 'pick' || s.phase !== 'play' || typeof action.option !== 'string') return null;
       if (!(d.options ?? []).includes(action.option)) return null;
@@ -721,6 +734,10 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         lines.push(numbersRoundLine(r));
         lines.push(...(r.detail ?? []));
         break;
+      case 'errand':
+        lines.push(`${roundTitle(spec, r.round)}: ${r.items_right ?? 0}/${r.items_total ?? 0} right`);
+        lines.push(...(r.detail ?? []));
+        break;
     }
   }
   const sc = scoreOf(s);
@@ -738,6 +755,7 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
     ...(spec.kind === 'arrange' ? { arrange: arrangeSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'booking' ? { booking: bookingSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'numbers' ? { numbers: numbersSummary(s.results) } : {}),
+    ...(spec.kind === 'errand' ? { errand: errandSummary({ spec, results: s.results }) } : {}),
   };
 }
 
@@ -766,6 +784,8 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.calls[i] ? `${spec.calls[i].title_zh} ${spec.calls[i].title}` : `Call ${i + 1}`;
     case 'numbers':
       return `Round ${i + 1}`;
+    case 'errand':
+      return spec.tasks[i] ? `${spec.tasks[i].title_zh} ${spec.tasks[i].title}` : `Task ${i + 1}`;
   }
 }
 
@@ -795,6 +815,8 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return role === 'a' ? 'You call to book' : 'You take the booking';
     case 'numbers':
       return role === 'a' ? 'You type' : 'You read out';
+    case 'errand':
+      return spec.badges[role];
   }
 }
 

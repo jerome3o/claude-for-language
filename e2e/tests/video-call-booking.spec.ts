@@ -104,6 +104,12 @@ test('book by phone: the tutor takes the booking, Confirm scores every field on 
   await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(4);
   await sp.getByTestId('booking-toggle-zh').click();
   await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(0);
+  // The useful sentences are English too (Dec 2026: "I want it to be in English so I don't just read the script").
+  await expect(sp.getByTestId('booking-caller-phrases')).toHaveAttribute('data-lang', 'en');
+  await expect(sp.locator('[data-testid="booking-caller-phrases"] .arr-word-hanzi')).toHaveCount(0);
+  // Leave the peek ON: the next call must start in English again.
+  await sp.getByTestId('booking-toggle-zh').click();
+  await expect(sp.getByTestId('booking-caller-phrases')).toHaveAttribute('data-lang', 'zh');
 
   // The tutor books what she "hears": the day + time from the calendar, the party size, the name — one wrong number.
   const w = await wants(sp);
@@ -141,6 +147,8 @@ test('book by phone: the tutor takes the booking, Confirm scores every field on 
   // Next call: harder (seven fields), the form empty again.
   await sp.getByTestId('activity-next').click();
   for (const p of [tp, sp]) await expect(p.getByTestId('booking-view')).toHaveAttribute('data-round', '1', { timeout: 10000 });
+  await expect(sp.getByTestId('booking-card')).toHaveAttribute('data-lang', 'en');
+  await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(0);
   await expect(tp.getByTestId('booking-field')).toHaveCount(7);
   await expect(tp.locator('[data-testid="booking-field"][data-filled="1"]')).toHaveCount(0);
 

@@ -83,6 +83,9 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     if (s.booking) {
       parts.push(`Booking by phone (${s.booking.venue}): ${s.booking.fields_right}/${s.booking.fields_total} details booked right over ${s.booking.calls} call(s); what got lost on the phone: ${s.booking.missed.join(' ') || '—'}`);
     }
+    if (s.errand) {
+      parts.push(`Real-life errand (${s.errand.venue === 'didi' ? 'calling a Didi' : s.errand.venue === 'hotel' ? 'hotel check-in / check-out' : s.errand.venue}): ${s.errand.fields_right}/${s.errand.fields_total} details right over ${s.errand.tasks} task(s) — the student gave his details and noted what he heard; what got lost: ${s.errand.missed.join(' ') || '—'}`);
+    }
     for (const l of s.lines) parts.push(`- ${l}`);
   }
   const text = parts.join('\n');

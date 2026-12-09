@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
-import { bookingDealOf, findActivity, type DescribeSpec } from '@shared/call-activities';
+import { bookingDealOf, errandDealOf, findActivity, type DescribeSpec } from '@shared/call-activities';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -398,5 +398,63 @@ describe('CallRoom: book by phone (打电话预订)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].kind).toBe('booking');
     expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, booking: { venue: 'restaurant', calls: 1, fields_right: 4, fields_total: 4, missed: [] } });
+  });
+});
+
+describe('CallRoom: errands (🚕 打滴滴 · 🏨 酒店)', () => {
+  it('each fills only their own form; values checked, floods dropped; Done (either) scores both forms; close keeps the summary', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'errand-didi' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('errand');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR }); // the student is the passenger, the tutor drives
+    expect(started.data).toEqual({ form: {}, deal: 0 });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    const deal = errandDealOf(started)!;
+    const want = (id: string) => deal.fields.find((f) => f.id === id)!.want;
+    expect(deal.fields.map((f) => `${f.by}:${f.id}`)).toEqual(['b:last4', 'a:plate', 'a:colour']);
+
+    await act(t, { type: 'errand_set', field: 'last4', value: want('last4') });
+    await act(s, { type: 'errand_set', field: 'plate', value: want('plate').toLowerCase() });
+    expect(t.of('activity').at(-1)!.session!.data.form).toEqual({ last4: want('last4'), plate: want('plate').toLowerCase() });
+    const v = t.of('activity').at(-1)!.session!.v;
+
+    // Refused: the other side's field, a field this task doesn't have, a value the field can't take, garbage.
+    const bad: [FakeWs, unknown][] = [
+      [s, { type: 'errand_set', field: 'last4', value: '0000' }],
+      [t, { type: 'errand_set', field: 'colour', value: want('colour') }],
+      [t, { type: 'errand_set', field: 'pickup', value: 'north' }],
+      [s, { type: 'errand_set', field: 'colour', value: 'tartan' }],
+      [s, { type: 'errand_set', field: 'colour' }],
+      [s, { type: 'errand_set', field: { toString: 'colour' }, value: 'white' }],
+    ];
+    for (const [ws, action] of bad) await act(ws, action);
+    expect(t.of('activity').at(-1)!.session!.v).toBe(v);
+
+    // A typing flood: at most ARRANGE_MOVES_PER_SECOND land a second.
+    vi.setSystemTime(Date.now() + 1500);
+    for (let i = 0; i < 40; i++) await act(s, { type: 'errand_set', field: 'plate', value: `A${i}` });
+    const landed = t.of('activity').at(-1)!.session!.v - v;
+    expect(landed).toBeGreaterThan(0);
+    expect(landed).toBeLessThanOrEqual(10);
+    vi.setSystemTime(Date.now() + 1500);
+    await act(s, { type: 'errand_set', field: 'plate', value: want('plate') });
+    await act(s, { type: 'errand_set', field: 'colour', value: want('colour') });
+
+    // Done by the passenger: both see both forms checked.
+    await act(s, { type: 'reveal' });
+    for (const ws of [t, s]) {
+      expect(ws.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', data: { wrong: [] }, results: [{ round: 0, correct: true, answer: '3/3', items_right: 3, items_total: 3, by: STUDENT }] });
+    }
+
+    await act(t, { type: 'finish' });
+    await say(t, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe('errand');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, errand: { venue: 'didi', tasks: 1, fields_right: 3, fields_total: 3, missed: [] } });
   });
 });

@@ -1286,6 +1286,15 @@ class CallController(
         )
     }
 
+    /** 🚕 / 🏨 Errands: my Done came back with [right] of [total] details right (`call.errand_done`). */
+    fun errandDone(round: Int, right: Int, total: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.errand_done",
+            mapOf("venue" to spec.venue, "round" to round, "right" to right, "total" to total, "role" to role),
+        )
+    }
+
     /** 🔢 Numbers: a round ended (sent by the typer's device) — `call.numbers_round`, counts only. */
     fun numbersRound(level: String, tried: Int, right: Int, solo: Boolean) {
         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(

@@ -507,6 +507,8 @@ export function CallReviewPage() {
                       ? `${a.summary.booking.fields_right}/${a.summary.booking.fields_total} booked right`
                       : a.summary.numbers
                       ? `${a.summary.numbers.right}/${a.summary.numbers.tried} numbers right`
+                      : a.summary.errand
+                      ? `${a.summary.errand.fields_right}/${a.summary.errand.fields_total} details right`
                       : a.summary.scored > 0 ? `${a.summary.correct}/${a.summary.scored} right` : `${a.summary.played} of ${a.summary.total_rounds}`}
                     {a.summary.finished ? '' : ' · not finished'}
                   </span>
@@ -517,6 +519,9 @@ export function CallReviewPage() {
                 )}
                 {a.summary.booking && a.summary.booking.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Lost on the phone: {a.summary.booking.missed.join(' · ')}</p>
+                )}
+                {a.summary.errand && a.summary.errand.missed.length > 0 && (
+                  <p className="cr-muted" lang="zh">Got lost: {a.summary.errand.missed.join(' · ')}</p>
                 )}
                 {a.summary.numbers && a.summary.numbers.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Numbers missed: {a.summary.numbers.missed.length}</p>

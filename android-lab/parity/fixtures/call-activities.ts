@@ -76,6 +76,20 @@ import {
   weekdayOf,
   NUMBERS_LEVELS,
   NUMBERS_SPEC,
+  ERRAND_SCENARIOS,
+  digitsWords,
+  errandChecks,
+  errandDeal,
+  errandDealOf,
+  errandDetail,
+  errandFilled,
+  errandNorm,
+  errandSetValue,
+  errandSummary,
+  errandTally,
+  errandTotal,
+  errandValueText,
+  type ErrandSpec,
   dateReading,
   groupThousands,
   numberReading,
@@ -127,7 +141,7 @@ const ACTION_TYPES = [
   'next', 'skip', 'reset_round', 'swap_roles', 'restart', 'finish', 'pick', 'ask', 'play_audio', 'reveal', 'mark',
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
   'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set',
-  'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'bogus',
+  'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'errand_set', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -203,6 +217,9 @@ const garbage: Raw[] = [
   { type: 'booking_set' }, { type: 'booking_set', field: 'day' }, { type: 'booking_set', field: 3, value: '1' }, { type: 'booking_set', field: 'day', value: 3 },
   { type: 'booking_set', field: 'day', value: null }, { type: 'booking_set', field: 'constructor', value: 'x' }, { type: 'booking_set', field: 'x'.repeat(41), value: '1' },
   { type: 'booking_set', field: 'party', value: '04' }, { type: 'booking_set', field: 'surname', value: '王'.repeat(30) }, { type: 'booking_set', field: 'diet', value: 'veg,,beef' },
+  { type: 'errand_set' }, { type: 'errand_set', field: 'last4' }, { type: 'errand_set', field: 4, value: '1' }, { type: 'errand_set', field: 'last4', value: 1234 },
+  { type: 'errand_set', field: 'colour', value: null }, { type: 'errand_set', field: 'constructor', value: 'x' }, { type: 'errand_set', field: 'x'.repeat(41), value: '1' },
+  { type: 'errand_set', field: 'plate', value: '沪A·D7352'.repeat(4) }, { type: 'errand_set', field: 'requests', value: 'late,,quiet' }, { type: 'errand_set', field: 'room', value: 'castle' },
 ];
 
 function actionPool(s: ActivitySession): Raw[] {
@@ -275,6 +292,22 @@ function actionPool(s: ActivitySession): Raw[] {
         } else if (roll < 0.7 && f?.slots) out.push({ type: 'booking_set', field: f.id, value: pick([...f.slots, '03:00', '19:15']) });
         else if (roll < 0.8) out.push({ type: 'booking_set', field: w.field, value: pick(['0', '3', '6', '07', '13', '99', '-1', ' 2', '王先生', ' 张 ', '138 0000 1111', 'abc']) });
         else out.push({ type: 'booking_set', field: pick(fields).id, value: pick(['1', '2', '19:00', 'hall', 'veg', '李']) });
+      }
+      break;
+    }
+    case 'errand': {
+      const deal = errandDealOf(s)!;
+      for (let i = 0; i < 8; i++) {
+        const roll = r();
+        const f = deal.fields.length ? pick(deal.fields) : null;
+        if (!f) break;
+        if (roll < 0.4) out.push({ type: 'errand_set', field: f.id, value: pick(f.ok) });
+        else if (roll < 0.5) out.push({ type: 'errand_set', field: f.id, value: '' });
+        else if (roll < 0.65 && f.options.length) {
+          const ids = f.options.map((o) => o.id);
+          out.push({ type: 'errand_set', field: f.id, value: f.type === 'multi' ? ids.filter(() => r() < 0.5).reverse().join(',') : pick(ids) });
+        } else if (roll < 0.85) out.push({ type: 'errand_set', field: f.id, value: pick(['0', '12', ' 1208 ', 'a d7352', '王先生', '沪A·D7352', 'abc', 'late', 'white,red', '１２']) });
+        else out.push({ type: 'errand_set', field: pick(['pickup', 'last4', 'plate', 'colour', 'surname', 'room', 'total', 'remove']), value: pick(['1', 'north', 'white', '李', 'night1']) });
       }
       break;
     }
@@ -374,6 +407,21 @@ function happy(s: ActivitySession): [string, Raw][] {
       });
       steps.push([A, { type: 'booking_set', field: deal.wants[0]?.field ?? 'day', value: '' }], [A, { type: 'reveal' }]);
       steps.push([B, { type: 'reveal' }], [B, { type: 'booking_set', field: 'day', value: '1' }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'errand': {
+      // Both fill in their own form (one field wrong every other task, typed loosely), each tries the other's
+      // form (refused), Done by either, a change after Done (refused), Next.
+      const deal = errandDealOf(s)!;
+      deal.fields.forEach((f, i) => {
+        let v = f.ok[f.ok.length - 1];
+        if (f.type === 'digits' && i % 2 === 0) v = ` ${v.slice(0, 2)} ${v.slice(2)} `;
+        if (f.type === 'surname') v = `${v}先生`;
+        if (i === s.round + 1) v = f.type === 'choice' ? (f.options.find((o) => o.id !== f.want)?.id ?? v) : f.type === 'multi' ? '' : '9';
+        steps.push([f.by === 'a' ? A : B, { type: 'errand_set', field: f.id, value: v }]);
+        steps.push([f.by === 'a' ? B : A, { type: 'errand_set', field: f.id, value: f.want }]);
+      });
+      steps.push([pick([A, B]), { type: 'reveal' }], [A, { type: 'errand_set', field: deal.fields[0]?.id ?? 'x', value: '' }], [H, { type: 'next' }]);
       break;
     }
     case 'numbers': {
@@ -777,6 +825,49 @@ const bookingTallies = [
   [{ round: 0, correct: false, items_right: 3, items_total: 4, detail: ['日期 ✓ 周六 1/2', '人数 ✗ booked 3 — asked 4', ' ✗ odd'] }, { round: 1, correct: false, items_right: 1, detail: ['人数 ✗ again', '电话 ✗ not filled in — asked 138'] }, { round: 2, correct: true, items_total: 2 }],
 ];
 
+// ---- 🚕 / 🏨 errands: deals, forms, values, totals, tallies.
+const errandDeals = [];
+for (const spec of ERRAND_SCENARIOS) {
+  for (let i = 0; i < 24; i++) {
+    const sid = `er-${Math.floor(r() * 1e9).toString(36)}`;
+    for (let round = -1; round <= spec.tasks.length; round++) {
+      const deal = i % 4;
+      const d = errandDeal(spec, sid, round, deal);
+      const forms = [];
+      for (let k = 0; k < 4; k++) {
+        const form: Record<string, string> = {};
+        for (const f of d.fields) {
+          const roll = r();
+          if (roll < 0.15) continue;
+          if (roll < 0.6) form[f.id] = pick(f.ok);
+          else if (roll < 0.75 && f.options.length) form[f.id] = f.type === 'multi' ? f.options.filter(() => r() < 0.4).map((o) => o.id).join(',') : pick(f.options).id;
+          else form[f.id] = pick(['0', '9', ` ${f.want} `, `${f.want}先生`, f.want.toLowerCase(), '', 'abc', '沪A·D7352', '１２']);
+        }
+        const checks = errandChecks(d, form);
+        forms.push({ form, checks, detail: errandDetail(d, checks), total: errandTotal(d, form), filled_a: errandFilled(d, form, 'a'), filled_b: errandFilled(d, form, 'b') });
+      }
+      const texts = d.fields.flatMap((f) => [...f.ok, '', '0', ' 1 2 ', 'a d·7', '王先生', 'white', 'late,quiet', 'x'].map((v) => ({ field: f.id, v, out: errandValueText(f, v), norm: errandNorm(f, v), set: errandSetValue(f, v) })));
+      errandDeals.push({ id: spec.id, sid, round, deal, out: d, forms, texts });
+    }
+  }
+}
+const didiSpec = ERRAND_SCENARIOS[0];
+const errandOdd: ErrandSpec[] = [
+  { ...didiSpec, id: 'er-odd-1', venue: 'boat', business: { hanzi: '', pinyin: '', english: '' }, tasks: [{ title: '', title_zh: '', mode: 'sail' }], caller_phrases: [], badges: { a: '', b: 'x' } },
+  { ...didiSpec, id: 'er-odd-2', pickups: [{ ...didiSpec.pickups![0], spots: didiSpec.pickups![0].spots.map((sp, i) => ({ ...sp, stop: true, id: i === 1 ? 'north' : sp.id, x: i === 2 ? 140 : sp.x })) }], colours: [], cars: [{ id: 'a,b', hanzi: 'x', pinyin: '', english: '' }] },
+  { ...ERRAND_SCENARIOS[1], id: 'er-odd-3', requests: ERRAND_SCENARIOS[1].requests!.filter((x) => x.id !== 'late'), minibar: ERRAND_SCENARIOS[1].minibar!.map((m) => ({ ...m, price: 0 })), room_types: [{ id: 'one', hanzi: '单人房', pinyin: '', english: '' }] },
+];
+// Odd specs that still deal (and must not crash): no data at all, a place with one stop.
+const errandPlayable: ErrandSpec[] = [
+  { ...didiSpec, id: 'er-play-1', pickups: [{ ...didiSpec.pickups![0], spots: didiSpec.pickups![0].spots.map((sp, i) => ({ ...sp, stop: i === 0 })) }] },
+  { ...didiSpec, id: 'er-play-2', destinations: [] },
+  { ...ERRAND_SCENARIOS[1], id: 'er-play-3', minibar: ERRAND_SCENARIOS[1].minibar!.slice(0, 1) },
+];
+const errandTallies = [
+  [], [{ round: 0, correct: null, skipped: true, detail: ['车牌号 ✗ x'] }],
+  [{ round: 0, correct: false, items_right: 3, items_total: 4, detail: ['车牌号 ✓ AD7352', '上车点 ✗ 北门 — should be 东门', ' ✗ odd'] }, { round: 1, correct: false, items_right: 1, detail: ['上车点 ✗ again', '手机尾号 ✗ not filled in — 2946'] }, { round: 2, correct: true, items_total: 2 }],
+];
+
 // ---- 🔢 numbers
 const numbersInts = [0, 1, 2, 3, 9, 10, 11, 12, 15, 19, 20, 21, 22, 30, 99, 100, 101, 102, 105, 110, 111, 115, 119, 120, 200, 202, 210, 220, 222, 250, 300, 999,
   1000, 1001, 1002, 1010, 1011, 1020, 1100, 1110, 1200, 2000, 2002, 2005, 2020, 2200, 2222, 3580, 3508, 9999, 10000, 10001, 10002, 10010, 10100, 10200,
@@ -833,6 +924,11 @@ writeFileSync(
     booking_values: bookingValues,
     booking_odd: bookingOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
     booking_playable: { spec: bookingPlayable, problems: validateActivitySpec(bookingPlayable), deals: Array.from({ length: 30 }, (_, i) => bookingDeal(bookingPlayable, `p${i}`, 0, i)) },
+    errand_deals: errandDeals,
+    errand_odd: errandOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
+    errand_playable: errandPlayable.map((spec) => ({ spec, deals: spec.tasks.flatMap((_, round) => Array.from({ length: 8 }, (__, i) => ({ round, i, out: errandDeal(spec, `p${i}`, round, i) }))) })),
+    errand_tallies: errandTallies.map((results) => ({ results, tally: errandTally(results as never), summary: errandSummary({ spec: didiSpec, results: results as never }) })),
+    errand_digits: ['1208', '0571', '', '1a2'].map((d) => ({ d, out: digitsWords(d) })),
     numbers_spec: NUMBERS_SPEC,
     numbers_readings: numbersReadings,
     numbers_deals: numbersDeals,

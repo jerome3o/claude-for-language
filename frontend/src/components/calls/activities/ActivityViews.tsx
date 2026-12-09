@@ -31,6 +31,7 @@ import { ReviewView } from './ReviewView';
 import { ArrangeView } from './ArrangeView';
 import { BookingView } from './BookingView';
 import { NumbersView } from './NumbersView';
+import { ErrandView } from './ErrandView';
 
 export interface BodyProps {
   session: ActivitySession;
@@ -78,6 +79,8 @@ export function ActivityBody(p: BodyProps) {
       return <BookingView {...p} spec={p.session.spec} />;
     case 'numbers':
       return <NumbersView {...p} spec={p.session.spec} />;
+    case 'errand':
+      return <ErrandView {...p} spec={p.session.spec} />;
     default:
       // A kind from a newer room: never crash — say so.
       return (

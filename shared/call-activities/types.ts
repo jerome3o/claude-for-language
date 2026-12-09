@@ -19,9 +19,9 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand'];
 
 export type ActivityRole = 'a' | 'b';
 export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate';
@@ -376,7 +376,89 @@ export interface NumbersDone {
   ok: boolean;
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec;
+// ------------------------------------------------------------------ errands (🚕 打滴滴 · 🏨 酒店入住 / 退房)
+
+/** How an errand form field is filled in: an option, several options, typed digits / a number plate / a surname. */
+export type ErrandFieldType = 'choice' | 'multi' | 'digits' | 'plate' | 'surname';
+
+/** An option of a choice / multi field, or a thing in the scenario's data (a colour, a room type, a minibar drink…). */
+export interface ErrandOption extends ActivityWord {
+  id: string;
+  /** Hotel: a room's price a night / a minibar item's price (yuan). */
+  price?: number;
+  /** How the card says it when it differs from the label (无烟 → "无烟房", 空调 → "房间的空调坏了"). */
+  say?: ActivityWord;
+}
+
+/** A place a Didi picks you up at (a park, a museum…): its gates / doors on a small map. */
+export interface ErrandSpot {
+  id: string;
+  /** "北门" — the gate / door. */
+  name: ActivityWord;
+  /** "地铁站A口旁边" — what is next to it. */
+  near: ActivityWord;
+  /** On the console's map (0–100 each way; the place is the block in the middle). */
+  x: number;
+  y: number;
+  /** A car may stop here (a bus stop / a no-stopping gate may not). */
+  stop: boolean;
+  /** Why a car can't stop here ("是公交车站"). */
+  why?: ActivityWord;
+}
+
+export interface ErrandPlace {
+  id: string;
+  name: ActivityWord;
+  spots: ErrandSpot[];
+}
+
+/** One task (a round): what kind of call it is — the venue's deal makes the details (`errandDeal`). */
+export interface ErrandTask {
+  title: string;
+  title_zh: string;
+  /** didi: arrived | wrong_pin | no_stop · hotel: checkin | requests | problem | checkout | bill. */
+  mode: string;
+}
+
+/**
+ * 🚕 打滴滴 / 🏨 酒店入住·退房 — a real-life errand on the phone / at the desk: the STUDENT (a) has a task card
+ * in ENGLISH (💡 peeks at the Chinese; the Chinese is the answer key after the check) and notes what he
+ * finds out; the TUTOR (b) has a console in Chinese (the order and the car with a map / the arrivals, the
+ * room and the bill) and fills in what the student tells them. Done → both forms checked on both screens.
+ * Every task is dealt per session (`errandDeal`). Rules: ./errand.ts; data: ./errand-scenarios.ts.
+ */
+export interface ErrandSpec extends SpecBase {
+  kind: 'errand';
+  /** didi | hotel (the deal, analytics, the summary). */
+  venue: string;
+  /** The business (fictional): 滴滴打车 / 江边酒店. */
+  business: ActivityWord;
+  /** The student's card title, ENGLISH first ("Your Didi is here — the driver is calling"). */
+  card_title: ActivityWord;
+  /** The console's title (Chinese first). */
+  console_title: ActivityWord;
+  /** The role badges ("You're the passenger" / "You're the driver"). */
+  badges: { a: string; b: string };
+  tasks: ErrandTask[];
+  /** The tutor's phrasebook (Chinese first). */
+  staff_phrases: ActivityWord[];
+  /** Useful sentences for the student (English first; the Chinese behind 💡). */
+  caller_phrases: ActivityWord[];
+  // ---- didi
+  pickups?: ErrandPlace[];
+  destinations?: ErrandOption[];
+  colours?: ErrandOption[];
+  cars?: ErrandOption[];
+  /** Number-plate provinces (沪 Hù …). */
+  provinces?: ErrandOption[];
+  // ---- hotel
+  room_types?: ErrandOption[];
+  requests?: ErrandOption[];
+  minibar?: ErrandOption[];
+  problems?: ErrandOption[];
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -436,9 +518,9 @@ export interface ActivityRoundData {
   board?: Record<string, ArrangePos>;
   /** arrange: after Check, the pieces not in the right place; booking: after Confirm, the fields not right. */
   wrong?: string[];
-  /** booking: the staff's form so far, field id → value (see `bookingSetValue`). */
+  /** booking: the staff's form so far, field id → value (see `bookingSetValue`); errand: BOTH forms (each field has its role). */
   form?: Record<string, string>;
-  /** booking / numbers: which deal of details / numbers this round plays (a swap / restart deals fresh ones). */
+  /** booking / numbers / errand: which deal of details / numbers this round plays (a swap / restart deals fresh ones). */
   deal?: number;
   /** numbers: the level (`NumbersLevel`), the round length (s), when the round ends (room time, ms). */
   level?: string;
@@ -519,7 +601,9 @@ export type ActivityAction =
   | { type: 'numbers_go'; seconds?: number | null }
   | { type: 'numbers_answer'; value: string }
   | { type: 'numbers_skip' }
-  | { type: 'numbers_end' };
+  | { type: 'numbers_end' }
+  // errand: fill in one field of MY form ('' clears it; the field's role must be mine). Done = `reveal` (either player).
+  | { type: 'errand_set'; field: string; value: string };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {
@@ -542,6 +626,8 @@ export interface ActivitySummary {
   booking?: { venue: string; calls: number; fields_right: number; fields_total: number; missed: string[] };
   /** numbers: the level(s) played, rounds, numbers right / tried, the missed ones ("2,005 两千零五 — typed 2,500 ✗"). */
   numbers?: { level: string; rounds: number; tried: number; right: number; missed: string[] };
+  /** errand: the venue, tasks checked, fields right / checked in them, the fields that went wrong (hanzi labels). */
+  errand?: { venue: string; tasks: number; fields_right: number; fields_total: number; missed: string[] };
 }
 
 /** Limits. */

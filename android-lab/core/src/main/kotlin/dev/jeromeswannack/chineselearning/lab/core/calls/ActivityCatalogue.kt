@@ -283,7 +283,8 @@ object ActivityCatalogue {
         ),
     ) + ArrangeScenes.SPECS + // Arrange the room: generated from shared/call-activities/arrange-scenes.ts
         BookingScenarios.SPECS + // Book by phone: generated from shared/call-activities/booking-scenarios.ts
-        listOf(NUMBERS) // 🔢 Numbers: one spec, the level is picked in the game (catalogue.ts NUMBERS_SPEC)
+        listOf(NUMBERS) + // 🔢 Numbers: one spec, the level is picked in the game (catalogue.ts NUMBERS_SPEC)
+        ErrandScenarios.SPECS // 🚕 / 🏨 Errands: generated from shared/call-activities/errand-scenarios.ts
 
     /** `NUMBERS_SPEC`: other features start the game by its id, "numbers". */
     val NUMBERS: ActivitySpec

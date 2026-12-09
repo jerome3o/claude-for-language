@@ -117,12 +117,14 @@ data class ActivityActions(
     val bookingConfirmed: (round: Int, right: Int, total: Int, role: String) -> Unit = { _, _, _, _ -> },
     /** 🔢 Numbers: a round ended on the typer's device ([tried] / [right] numbers) — analytics. */
     val numbersRound: (level: String, tried: Int, right: Int, solo: Boolean) -> Unit = { _, _, _, _ -> },
+    /** 🚕 / 🏨 Errands: my Done came back ([right] of [total] details; [role] a | b | solo) — analytics. */
+    val errandDone: (round: Int, right: Int, total: Int, role: String) -> Unit = { _, _, _, _ -> },
     /** The room's clock on this device (timed games: 🔢 Numbers). */
     val now: () -> Long = { System.currentTimeMillis() },
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS)
+private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND)
 
 /** The room the activity tile leaves at its top for the faces box in a top corner (render-only, like the web's CallTiles). */
 val LocalActivityInsetTop = compositionLocalOf { 0.dp }
@@ -247,6 +249,7 @@ fun ActivityTile(
                                 ActivityKinds.ARRANGE -> ArrangeBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.BOOKING -> BookingBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.NUMBERS -> NumbersBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.ERRAND -> ErrandBody(v.s, v.me, v.role, v.actions, wide)
                                 in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
@@ -310,15 +313,16 @@ private fun ActivityHeader(v: ActivityView, solo: Boolean, onViewAs: (String) ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(info?.icon ?: "🎲", fontSize = 20.sp)
+        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else info?.icon ?: "🎲", fontSize = 20.sp)
         Column(Modifier.weight(1f)) {
             Text(s.spec.title, color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(progressLabel(s), color = Lab.colors.muted, fontSize = 11.sp, maxLines = 1)
         }
-        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS) {
+        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS || s.spec.kind == ActivityKinds.ERRAND) {
             // Arrange the room / Book by phone / Numbers score things / details / numbers, not rounds.
             val t = if (s.spec.kind == ActivityKinds.ARRANGE) dev.jeromeswannack.chineselearning.lab.core.calls.ArrangeRoom.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.NUMBERS) dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.tally(s.results).let { it.right to it.total }
+            else if (s.spec.kind == ActivityKinds.ERRAND) dev.jeromeswannack.chineselearning.lab.core.calls.Errands.tally(s.results).let { it.right to it.total }
             else dev.jeromeswannack.chineselearning.lab.core.calls.BookByPhone.tally(s.results).let { it.right to it.total }
             if (t.second > 0) Pill("✓ ${t.first}/${t.second}", if (t.first > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (t.first > 0) Right else Lab.colors.muted)
         } else if (score.scored > 0) Pill("✓ ${score.correct}/${score.scored}", if (score.correct > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (score.correct > 0) Right else Lab.colors.muted)
@@ -382,6 +386,7 @@ internal fun roleBadgeIcon(kind: String, role: String): String = when (kind) {
     ActivityKinds.ARRANGE -> if (role == "a") "🧺" else "🗣"
     ActivityKinds.BOOKING -> if (role == "a") "📞" else "🗂"
     ActivityKinds.NUMBERS -> if (role == "a") "⌨️" else "🗣"
+    ActivityKinds.ERRAND -> if (role == "a") "🙋" else "🗂"
     else -> "🎲"
 }
 
@@ -1165,7 +1170,9 @@ private fun DoneBody(v: ActivityView) {
     val arr = sum.arrange
     val bk = sum.booking
     val nm = sum.numbers
-    if (arr != null) Text("${arr.itemsRight} / ${arr.itemsTotal} things in the right place", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
+    val er = sum.errand
+    if (er != null) Text("${er.fieldsRight} / ${er.fieldsTotal} details right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
+    else if (arr != null) Text("${arr.itemsRight} / ${arr.itemsTotal} things in the right place", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (bk != null) Text("${bk.fieldsRight} / ${bk.fieldsTotal} details booked right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (nm != null) Text("${nm.right} / ${nm.tried} numbers right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (sum.scored > 0) Text("${sum.correct} / ${sum.scored} right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
