@@ -9,28 +9,28 @@ describe('OAuth state', () => {
   it('keeps the plain and invite formats unchanged', () => {
     expect(encodeOAuthState(NONCE, null)).toBe(NONCE);
     expect(encodeOAuthState(NONCE, INVITE)).toBe(`${NONCE}.i.${INVITE}`);
-    expect(parseOAuthState(`${NONCE}.i.${INVITE}`)).toEqual({ nonce: NONCE, inviteToken: INVITE, native: null, challenge: null });
-    expect(parseOAuthState(NONCE)).toEqual({ nonce: NONCE, inviteToken: null, native: null, challenge: null });
-    expect(parseOAuthState(undefined)).toEqual({ nonce: '', inviteToken: null, native: null, challenge: null });
+    expect(parseOAuthState(`${NONCE}.i.${INVITE}`)).toEqual({ nonce: NONCE, inviteToken: INVITE, native: null, challenge: null, app: 'zh' });
+    expect(parseOAuthState(NONCE)).toEqual({ nonce: NONCE, inviteToken: null, native: null, challenge: null, app: 'zh' });
+    expect(parseOAuthState(undefined)).toEqual({ nonce: '', inviteToken: null, native: null, challenge: null, app: 'zh' });
   });
 
   it('round-trips a native client, with and without an invite', () => {
     const native = { client: 'lab', appNonce: APP_NONCE };
     const plain = encodeOAuthState(NONCE, null, native);
     expect(plain).toBe(`${NONCE}.c.lab.${APP_NONCE}`);
-    expect(parseOAuthState(plain)).toEqual({ nonce: NONCE, inviteToken: null, native, challenge: null });
+    expect(parseOAuthState(plain)).toEqual({ nonce: NONCE, inviteToken: null, native, challenge: null, app: 'zh' });
     const both = encodeOAuthState(NONCE, INVITE, native);
-    expect(parseOAuthState(both)).toEqual({ nonce: NONCE, inviteToken: INVITE, native, challenge: null });
+    expect(parseOAuthState(both)).toEqual({ nonce: NONCE, inviteToken: INVITE, native, challenge: null, app: 'zh' });
   });
 
   it('carries a PKCE challenge, with or without a native client and invite', () => {
     const challenge = 'C'.repeat(43);
     const native = { client: 'lab', appNonce: APP_NONCE };
     expect(encodeOAuthState(NONCE, null, null, challenge)).toBe(`${NONCE}.x.${challenge}`);
-    expect(parseOAuthState(`${NONCE}.x.${challenge}`)).toEqual({ nonce: NONCE, inviteToken: null, native: null, challenge });
+    expect(parseOAuthState(`${NONCE}.x.${challenge}`)).toEqual({ nonce: NONCE, inviteToken: null, native: null, challenge, app: 'zh' });
     const all = encodeOAuthState(NONCE, INVITE, native, challenge);
     expect(all).toBe(`${NONCE}.c.lab.${APP_NONCE}.x.${challenge}.i.${INVITE}`);
-    expect(parseOAuthState(all)).toEqual({ nonce: NONCE, inviteToken: INVITE, native, challenge });
+    expect(parseOAuthState(all)).toEqual({ nonce: NONCE, inviteToken: INVITE, native, challenge, app: 'zh' });
     // A malformed challenge is dropped (the legacy token flow), never trusted.
     expect(parseOAuthState(`${NONCE}.x.short`).challenge).toBeNull();
     expect(parseOAuthState(NONCE).challenge).toBeNull();
