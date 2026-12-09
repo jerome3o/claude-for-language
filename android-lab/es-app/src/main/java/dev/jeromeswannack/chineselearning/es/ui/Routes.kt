@@ -46,14 +46,15 @@ fun HomeRoute(app: EsApp, onStudy: () -> Unit, onSettings: () -> Unit, onSignIn:
     HomeScreen(ui, HomeActions(onStudy = onStudy, onSettings = onSettings, onSignIn = onSignIn, onSync = { scope.launch { app.safely("sync") { app.repo.sync() } } }))
 }
 
-/** Map a card + its note to what the card shows (the Spanish app's use of the note columns). */
-fun studyCardUi(card: QueueCard, note: NoteEntity?): StudyCardUi = StudyCardUi(
+/** Map a card + its note (+ its English gloss) to what the card shows (the Spanish app's use of the note columns). */
+fun studyCardUi(card: QueueCard, note: NoteEntity?, english: String? = null): StudyCardUi = StudyCardUi(
     cardType = card.cardType,
     spanish = note?.hanzi.orEmpty(),
     meaning = note?.english.orEmpty(),
     explanation = note?.funFacts,
     sentence = note?.sentenceClue,
     hasAudio = !note?.audioUrl.isNullOrBlank(),
+    english = english,
 )
 
 @Composable
@@ -75,6 +76,7 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit) {
 
     var session by remember { mutableStateOf<EsStudySession?>(null) }
     var notes by remember { mutableStateOf<Map<String, NoteEntity>>(emptyMap()) }
+    var glosses by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var current by remember { mutableStateOf<QueueCard?>(null) }
     var ui by remember { mutableStateOf(StudyUi()) }
     var shownAt by remember { mutableStateOf(0L) }
@@ -93,7 +95,7 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit) {
         shownAt = System.currentTimeMillis()
         if (next == null) finished = true
         ui = if (next == null) StudyUi(done = true) else StudyUi(
-            card = studyCardUi(next, notes[next.noteId]),
+            card = studyCardUi(next, notes[next.noteId], glosses[next.noteId]),
             intervals = CardScheduler.intervalPreviews(next.state, shownAt).map { Zh.interval(it.intervalText) },
             remaining = s.remaining,
         )
@@ -112,6 +114,7 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit) {
                 return@safely
             }
             notes = app.repo.notesById(queue.dueCards.map { it.noteId }.toSet())
+            glosses = app.repo.englishGlosses(notes.keys)
             val counts = StudyQueue.counts(queue.dueCards, queue.reviewedNoteIds)
             app.analytics.track("es.study_start", mapOf("due" to counts.total, "new_cards" to counts.new + counts.secondaryNew))
             val s = EsStudySession(queue, StudyQueue.cutoff(now, ZoneId.systemDefault(), app.repo.rolloverHour))

@@ -3,12 +3,16 @@ package dev.jeromeswannack.chineselearning.es.data
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.jeromeswannack.chineselearning.lab.data.CardEntity
 import dev.jeromeswannack.chineselearning.lab.data.DeckEntity
 import dev.jeromeswannack.chineselearning.lab.data.NoteEntity
@@ -28,6 +32,17 @@ data class CardPlacementRow(val id: String, val noteId: String, val deckId: Stri
 data class ReplayRow(val id: String, val cardId: String, val rating: Int, val reviewedAt: String)
 
 data class FirstReviewRow(val cardId: String, val firstAt: String)
+
+/** A card's first and latest rating (the ⚡ pocket: a bumped card is done once rated after the bump). */
+data class ReviewSpanRow(val cardId: String, val firstAt: String, val lastAt: String)
+
+/**
+ * A Spanish note's English gloss (server notes.english_gloss, migration 0176), shown small under the
+ * Chinese meaning. The Spanish app's own table: the note entity is shared with the Lab app, which has
+ * no use for it. Replaced whole with the notes on every sync.
+ */
+@Entity(tableName = "es_note_glosses")
+data class EsNoteGlossEntity(@PrimaryKey val noteId: String, val english: String)
 
 @Dao
 interface EsDao {
@@ -65,11 +80,36 @@ interface EsDao {
     @Query("UPDATE review_events SET synced = -1 WHERE id IN (:ids)") suspend fun markRejected(ids: List<String>)
     @Query("SELECT cardId, MIN(reviewedAt) AS firstAt FROM review_events GROUP BY cardId") suspend fun firstReviews(): List<FirstReviewRow>
     @Query("SELECT COUNT(*) FROM review_events WHERE reviewedAt >= :sinceIso AND synced != -1") suspend fun reviewsSince(sinceIso: String): Int
+
+    @Query("SELECT cardId, MIN(reviewedAt) AS firstAt, MAX(reviewedAt) AS lastAt FROM review_events WHERE cardId IN (:cardIds) AND synced != -1 GROUP BY cardId")
+    suspend fun reviewSpans(cardIds: List<String>): List<ReviewSpanRow>
+    @Query("SELECT id FROM cards WHERE noteId IN (:noteIds)") suspend fun cardIdsOfNotes(noteIds: List<String>): List<String>
+
+    @Query("SELECT * FROM es_note_glosses WHERE noteId IN (:noteIds)") suspend fun glosses(noteIds: List<String>): List<EsNoteGlossEntity>
+    @Upsert suspend fun upsertGlosses(glosses: List<EsNoteGlossEntity>)
+    @Query("DELETE FROM es_note_glosses") suspend fun clearGlosses()
+}
+
+/*
+ * Schema migrations. The database holds UNSYNCED REVIEW EVENTS, so a schema change is always a real
+ * Migration (never destructive): bump `version`, add MIGRATION_N_N+1 here and to ALL, build once so Room
+ * exports schemas/<N+1>.json (commit it), copy its CREATE statements into the migration and extend
+ * EsMigrationTest.
+ */
+object EsMigrations {
+    /** v2: es_note_glosses — the English gloss of a Spanish note (server migration 0176). */
+    val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `es_note_glosses` (`noteId` TEXT NOT NULL, `english` TEXT NOT NULL, PRIMARY KEY(`noteId`))")
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_1_2)
 }
 
 @Database(
-    entities = [DeckEntity::class, NoteEntity::class, CardEntity::class, ReviewEventEntity::class, PendingDeletionEntity::class],
-    version = 1,
+    entities = [DeckEntity::class, NoteEntity::class, CardEntity::class, ReviewEventEntity::class, PendingDeletionEntity::class, EsNoteGlossEntity::class],
+    version = 2,
     exportSchema = true,
 )
 abstract class EsDatabase : RoomDatabase() {
@@ -77,7 +117,7 @@ abstract class EsDatabase : RoomDatabase() {
 
     companion object {
         /** Never destructive: unsynced review events live here. A schema change = a Room migration. */
-        fun open(context: Context): EsDatabase = Room.databaseBuilder(context, EsDatabase::class.java, "es.db").build()
+        fun open(context: Context): EsDatabase = Room.databaseBuilder(context, EsDatabase::class.java, "es.db").addMigrations(*EsMigrations.ALL).build()
 
         fun inMemory(context: Context): EsDatabase = Room.inMemoryDatabaseBuilder(context, EsDatabase::class.java).build()
     }

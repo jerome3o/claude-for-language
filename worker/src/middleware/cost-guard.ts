@@ -83,6 +83,8 @@ const AI_PATHS: RegExp[] = [
   // The Spanish app (docs/SPANISH_APP.md): a new Spanish note — Claude fills its empty fields (one
   // structured call), then its es-ES clips are made on es-jobs.
   /^\/api\/es\/notes$/,
+  // …and her Claude's cards in bulk (MCP es_add_cards; ≤ 50 notes a call, each one's es-ES clips on es-jobs).
+  /^\/api\/es\/notes\/batch$/,
 ];
 
 const JOB_PATHS: RegExp[] = [

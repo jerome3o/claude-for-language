@@ -125,7 +125,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Instant feedback (Jev): the rubric, routes, where it is used, the audit of every graded surface | [docs/INSTANT_FEEDBACK.md](./docs/INSTANT_FEEDBACK.md) | `shared/instant-feedback/`, `worker/src/services/jev/`, `worker/src/services/instant-feedback.ts` |
 | Recording review ("Needs your ear") | [docs/RECORDING_REVIEW.md](./docs/RECORDING_REVIEW.md) | `shared/recordings/` |
 | Sign-in (Google + e-mail code), sessions, invites, access requests, onboarding (full) | [docs/AUTH.md](./docs/AUTH.md) | `worker/src/services/auth.ts`, `worker/src/services/signup.ts`, `worker/src/services/email-login/` |
-| MCP server: architecture, OAuth, every tool, tutor MCP Apps, debugging | [docs/MCP.md](./docs/MCP.md) | `mcp-server/src/` |
+| MCP server: architecture, OAuth, every tool, tutor MCP Apps, debugging; the Spanish app's own connector `/es/mcp` ("Two connectors": per-app OAuth resource, only `es_*` tools) | [docs/MCP.md](./docs/MCP.md) | `mcp-server/src/`, `mcp-server/src/es-server.ts` |
 | Video calls, board, materials, in-call activities, lessons, 🎯 structures to use, 📋 This lesson checklist | [docs/VIDEO_CALLS.md](./docs/VIDEO_CALLS.md) | `worker/src/durable/call-room.ts`, `shared/calls/` |
 | Group classes (experimental) | [docs/GROUP_CLASSES.md](./docs/GROUP_CLASSES.md) | `shared/group/` |
 | Audio lessons (incl. composed lessons / video-lesson recaps from MCP blocks, with real clips of the recorded lesson — libopus WASM + lamejs in the worker) + private podcast feed | [docs/AUDIO_LESSONS.md](./docs/AUDIO_LESSONS.md) | `worker/src/services/audio-lessons/`, `shared/audio-lesson/` |

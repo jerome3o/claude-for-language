@@ -7,6 +7,13 @@
  * attacker-chosen under dynamic client registration: it is always escaped.
  */
 import type { ConsentDescription } from '@cloudflare/workers-oauth-provider';
+import type { McpApp } from '../types.js';
+
+/** The line above every page: which app's account this sign-in is for. */
+const BRANDS: Record<McpApp, string> = {
+  zh: '汉语学习 · Chinese Learning',
+  es: '西语口语 · Spanish app',
+};
 
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"'`]/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -46,9 +53,9 @@ button { flex: 1 1 8rem; min-height: 48px; border-radius: 0.75rem; font: inherit
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 `;
 
-function shell(title: string, body: string): string {
+function shell(title: string, body: string, app: McpApp = 'zh'): string {
   return `<!doctype html>
-<html lang="en">
+<html lang="${app === 'es' ? 'zh' : 'en'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -57,7 +64,7 @@ function shell(title: string, body: string): string {
 <style>${STYLE}</style>
 </head>
 <body><main><div class="card">
-<p class="brand">汉语学习 · Chinese Learning</p>
+<p class="brand">${BRANDS[app]}</p>
 ${body}
 </div></main></body>
 </html>`;
@@ -69,7 +76,8 @@ ${body}
  * by the headers `beginConsent()` returned); the form carries nothing else
  * that is trusted.
  */
-export function renderConsentPage(details: ConsentDescription, handle: string, action = '/authorize'): string {
+export function renderConsentPage(details: ConsentDescription, handle: string, action = '/authorize', app: McpApp = 'zh'): string {
+  if (app === 'es') return renderEsConsentPage(details, handle, action);
   const name = escapeHtml(details.clientName || 'An app');
   const host = escapeHtml(details.redirectHost);
   const origin = details.clientDomain
@@ -94,13 +102,50 @@ ${loopback}
 <p class="muted" style="margin-top:1rem">Next you'll sign in with Google. If you didn't ask to connect anything, press Cancel.</p>`);
 }
 
+/**
+ * The Spanish connector's approval page (`/es/mcp`, docs/MCP.md "Two connectors"): in Chinese, the
+ * learner's language, and it names the account plainly — the Spanish app's, not the Chinese one.
+ */
+function renderEsConsentPage(details: ConsentDescription, handle: string, action: string): string {
+  const name = escapeHtml(details.clientName || '一个应用');
+  const host = escapeHtml(details.redirectHost);
+  const origin = details.clientDomain
+    ? `<p class="muted">发布者：<span class="host">${escapeHtml(details.clientDomain)}</span>。</p>`
+    : `<p class="muted">这个名字是应用自己填的，没有经过验证。请看下面权限会发到哪里。</p>`;
+  const loopback = details.redirectIsLoopback
+    ? `<p class="warn"><strong>权限会发给你自己电脑上的一个应用。</strong>只有当你刚刚从那里发起连接时才继续。</p>`
+    : '';
+  return shell(`允许 ${details.clientName || '这个应用'}？`, `
+<h1>${name} 想连接你的「西语口语」账号</h1>
+${origin}
+<p>权限会发到 <span class="host">${host}</span>。</p>
+${loopback}
+<p class="muted">这是你的<strong>西语</strong>账号（西语口语 App），不是中文学习账号。允许后，它可以代表你：查看和添加西语卡片、建卡组、把卡片排到今天最先复习。</p>
+<form method="post" action="${escapeHtml(action)}">
+<input type="hidden" name="handle" value="${escapeHtml(handle)}">
+<div class="actions">
+<button type="submit" name="decision" value="deny">取消</button>
+<button type="submit" name="decision" value="approve" class="primary">允许</button>
+</div>
+</form>
+<p class="muted" style="margin-top:1rem">接下来用 Google 登录（和西语口语 App 用同一个 Google 账号）。如果你没有要连接任何东西，请按「取消」。</p>`, 'es');
+}
+
 /** A plain page with a heading and a paragraph (both escaped). */
 export function renderMessagePage(title: string, message: string): string {
   return shell(title, `<h1>${escapeHtml(title)}</h1>\n<p>${escapeHtml(message)}</p>`);
 }
 
 /** The Google account has no account in the app: sign-up is invite-only and happens there. */
-export function renderInviteOnlyPage(email: string | null | undefined): string {
+export function renderInviteOnlyPage(email: string | null | undefined, app: McpApp = 'zh'): string {
+  if (app === 'es') {
+    const who = email ? `${email} 还没有「西语口语」账号。` : '这个 Google 账号还没有「西语口语」账号。';
+    return shell('请先在 App 里登录', `
+<h1>请先在 App 里登录</h1>
+<p>${escapeHtml(who)}</p>
+<p>请先用这个 Google 账号登录西语口语 App（需要邀请），账号建好后再从 Claude 连接。</p>
+<p class="muted">Sign up in the app first — we've let the admin know you tried.</p>`, 'es');
+  }
   const who = email ? `${email} doesn't have a Chinese Learning account yet.` : `This Google account doesn't have a Chinese Learning account yet.`;
   return shell('Sign up in the app first', `
 <h1>Sign up in the app first</h1>

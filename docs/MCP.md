@@ -18,6 +18,53 @@ metadata / issuer follow it) and Google is sent `<origin>/callback` (`oauth/hand
 host it was made on: a connector added with one URL keeps using that URL. The tools still call the API on its
 workers.dev host (`apiBaseUrl`, server-to-server).
 
+### Two connectors: the Chinese app (`/mcp`) and the Spanish app (`/es/mcp`)
+
+An account is (e-mail, app) (docs/SPANISH_APP.md "Accounts"), so the same Google e-mail can have a Chinese-app
+account and a Spanish-app (西语口语) account. The worker serves one MCP endpoint per app, on every host:
+
+| Connector URL | Account | Tools |
+|---|---|---|
+| `https://mcp.jeromelanguage.com/mcp`, `https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp` | the **Chinese** app's (`users.app = 'zh'`) — exactly as before | everything below (`ChineseLearningMCPv2`) |
+| `https://mcp.jeromelanguage.com/es/mcp`, `https://chinese-learning-mcp.jeromeswannack.workers.dev/es/mcp` | the **Spanish** app's (`users.app = 'es'`, matched by google id, else by `app_email` when Google verified it) | only the `es_*` tools (`SpanishLearningMCP`, `src/es-server.ts`, `src/tools/es.ts`) |
+
+**How the app is chosen and kept apart** (`src/oauth/provider.ts`): one authorization server per origin (issuer
+`<origin>`; `/authorize`, `/token`, `/register`, `/callback` and both metadata documents unchanged) with TWO
+protected resources, `<origin>/mcp` and `<origin>/es/mcp` (`OAuthAuthorizationServer` + one `OAuthResourceServer`
+each, `@cloudflare/workers-oauth-provider` 1.2). The client names the resource it connects to (RFC 8707; the 401
+from `/es/mcp` points at `/.well-known/oauth-protected-resource/es/mcp`), the sign-in (`oauth/handler.ts`) resolves
+the account of THAT app (`findMcpUser(db, google, app)`), the approval page says which account (the Spanish one in
+Chinese), and every grant and token is bound to that one resource: a Chinese-app token gets 401 at `/es/mcp` and
+a Spanish one at `/mcp`. The grant's props carry `app: 'es'` (absent = zh), and `requireLiveUser` checks it again
+against the endpoint and the D1 row (`grantStatus(…, app)`: a row of the other app = refused, nothing revoked).
+A client that names no resource, and every grant made before the Spanish connector, is the Chinese app's
+(`defaultResource` / `legacyGrantResource` = `<origin>/mcp`) — tested with a token issued by the previous
+single-resource provider (`oauth/__tests__/oauth-flow.test.ts`). Admission is the same: an existing es account
+only (never created here); otherwise an es `access_requests` row and a Chinese "请先在 App 里登录" page.
+"Sign out of all devices" (`POST /api/auth/logout-all`) is per account, so with an es session it disconnects the
+Spanish connector only. Its own Durable Object class `SpanishLearningMCP` (binding `MCP_ES_OBJECT`, migration `v3`,
+SQLite-backed). The tools call the API as the Spanish account, so the API's es gate and route allowlist apply.
+
+**Spanish tools** (every reply starts with `account: "西语账号 · 西语口语 (Spanish-app account) · <email>"`; the server
+`instructions` = the account, the workflow and `ES_CARD_STANDARD` + the English-gloss rule; docs/SPANISH_APP.md "Her Claude"):
+
+| Tool | What it does |
+|---|---|
+| `es_account` | Which account this is (`GET /api/es/me`): e-mail, es-ES voice, daily budget |
+| `es_list_decks` / `es_create_deck` | Her decks with counts and the default 「我的西语卡片」 / a new deck (`GET\|POST /api/es/decks`; a second call with the same name returns it, `created: false`) |
+| `es_search_notes` | Her cards matching `q` on the Spanish, the Chinese meaning and the English gloss — accents and case ignored, exact Spanish first; empty `q` = list (`deck_id`, `limit` ≤ 500, `offset`) (`GET /api/es/notes`) |
+| `es_add_cards` | 1–200 cards `{ spanish, meaning, english?, explanation?, sentence?, sentence_translation? }` → `deck_id` \| `deck_name` (found or made) \| her default deck, sent 50 at a time to `POST /api/es/notes/batch` (no Claude call; duplicates of her cards — accents, case, a leading article ignored — and repeats skipped and named, cards breaking a HARD rule listed in `failed`); es-ES audio in her voice follows on es-jobs |
+| `es_study_today` | "Practise these today": cards she has first in today's study (`POST /api/es/study-today` → ⚡ bumps, source `mcp`): `kind: review` = the whole card (new ones past the budget), `speaking` = only the 中文 → 西语 card; by `note_ids`, `spanish` or `deck_id` (≤ 50) |
+| `es_list_study_today` / `es_remove_from_study_today` | What is first today (`GET /api/me/bumps`) / take some out (`DELETE /api/me/bumps/:noteId`) |
+
+Not on the Spanish connector (yet): homework assignments with due dates, editing / deleting cards, the tutor tools.
+
+**Setup for the learner** (her own claude.ai account): claude.ai → Settings → Connectors → **Add custom connector**
+→ name it e.g. 西语口语, URL **`https://mcp.jeromelanguage.com/es/mcp`** → Add → Connect → Approve on the
+「西语口语」 page → sign in with the SAME Google account as the Spanish app. Then ask Claude e.g. "把 la cita previa
+加到我的西语卡片" or "今天让我练习这些词的口语". Her Chinese connector (if any) stays as it is; Claude sees both and
+each says which account it acts on.
+
 ### Architecture Overview
 
 Tool modules live in `mcp-server/src/tools/` (`students.ts`, `content.ts`, `apps.ts`) and call the main API
@@ -65,10 +112,11 @@ The flow is **approval page → Google → existing accounts only**, built on th
 - `POST /authorize`: `approveConsent` (handle bound to the browser by a `__Host-` HttpOnly Secure SameSite=Lax cookie,
   single use, 10 min) → `beginUpstream` (Google `state`, also browser-bound) → Google; Cancel → `denyConsent`.
 - `GET /callback`: `finishUpstream` (refused without the state's cookie), Google code → userinfo, then
-  `findMcpUser` (`oauth/users.ts`): by `google_id`, else by email ONLY when `verified_email` — the Chinese app's account only (`users.app = 'zh'`; docs/SPANISH_APP.md). **Never INSERTs a user**
+  `findMcpUser` (`oauth/users.ts`): by `google_id`, else by email ONLY when `verified_email` — the account of the app the
+  request's resource names (`/mcp` = `users.app = 'zh'`, `/es/mcp` = `'es'`; "Two connectors" above). **Never INSERTs a user**
   — sign-up is invite-only in the app; an unknown account gets a 403 "Sign up in the app first" page and an
   `access_requests` row (same rules as the web callback). Google's error bodies are never echoed.
-- `oauth/provider.ts`: resource `<origin>/mcp` (built per origin, cached), S256 PKCE only (the library's 1.2 rule),
+- `oauth/provider.ts`: resources `<origin>/mcp` and `<origin>/es/mcp` (built per origin, cached), S256 PKCE only (the library's 1.2 rule),
   `/register` accepts only `https://claude.ai|claude.com` (+ subdomains) and loopback redirect URIs
   (`oauth/redirect-policy.ts`), and `requireLiveUser` refuses (401) + revokes the grants of a user no longer in D1
   (admin account deletion can't reach `OAUTH_KV`); a refresh for one fails `invalid_grant` (`tokenExchangeCallback`).

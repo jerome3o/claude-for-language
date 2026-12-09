@@ -34,6 +34,20 @@ describe('renderConsentPage', () => {
     expect(renderInviteOnlyPage('<b>@x.com')).toContain('&#60;b&#62;@x.com');
     expect(escapeHtml(`&<>"'\``)).toBe('&#38;&#60;&#62;&#34;&#39;&#96;');
   });
+
+  it('the Spanish connector says, in Chinese, that it is the Spanish-app account (and escapes the same way)', () => {
+    const html = renderConsentPage({ ...details, clientName: '<b>Claude</b>' }, 'h', '/authorize', 'es');
+    expect(html).toContain('想连接你的「西语口语」账号');
+    expect(html).toContain('不是中文学习账号');
+    expect(html).toContain('<html lang="zh">');
+    expect(html).toContain('&#60;b&#62;Claude');
+    expect(html).not.toContain('<b>Claude');
+    expect(html).toContain('value="approve"');
+    const invite = renderInviteOnlyPage('<i>@x.com', 'es');
+    expect(invite).toContain('还没有「西语口语」账号');
+    expect(invite).toContain('&#60;i&#62;@x.com');
+    expect(renderConsentPage(details, 'h')).toContain('<html lang="en">');
+  });
 });
 
 describe('redirect policy', () => {

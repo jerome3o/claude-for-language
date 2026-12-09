@@ -25,6 +25,8 @@ pinyin — always empty on a Spanish card.
 
 meaning (stored in the english field) — HARD: in simplified Chinese; one clear meaning, the one this card teaches. Other senses go in the explanation after "另外：".
 
+english (stored in english_gloss; optional) — a short English gloss of the same meaning (flat, to register at the town hall), shown small under the Chinese meaning. HARD: no Chinese characters.
+
 explanation (stored in fun_facts) — in simplified Chinese, plain and factual like a learner's dictionary note, 3–6 short lines, no heading, no jokes:
 - what each part means (gender of the noun, the verb's irregular forms in the present, a reflexive se);
 - how it is used in Spain (register: tú / usted; where she will meet it: el centro de salud, el ayuntamiento, la gestoría, el casero, Mercadona, la farmacia);
@@ -41,10 +43,15 @@ export interface EsCardFields {
   meaning?: string | null;
   sentence_clue?: string | null;
   sentence_clue_translation?: string | null;
+  /** The optional English gloss (the note's `english_gloss` column, migration 0176). */
+  english?: string | null;
 }
 
+/** The longest English gloss kept (a gloss, not an explanation). */
+export const ES_ENGLISH_GLOSS_MAX = 120;
+
 export interface EsCardProblem {
-  field: 'spanish' | 'pinyin' | 'meaning' | 'sentence_clue' | 'sentence_clue_translation';
+  field: 'spanish' | 'pinyin' | 'meaning' | 'sentence_clue' | 'sentence_clue_translation' | 'english';
   message: string;
 }
 
@@ -99,6 +106,13 @@ export function esCardTextProblems(fields: EsCardFields): EsCardProblem[] {
   const translation = fields.sentence_clue_translation ?? undefined;
   if (translation !== undefined && translation !== null && translation.trim() !== '' && !HAN.test(translation)) {
     problems.push({ field: 'sentence_clue_translation', message: 'the example sentence\'s translation must be in Chinese' });
+  }
+  const english = fields.english ?? undefined;
+  if (english !== undefined && english !== null && english.trim() !== '') {
+    const e = english.trim();
+    if (HAN.test(e)) problems.push({ field: 'english', message: `the English gloss "${e}" must not contain Chinese — the Chinese meaning goes in "meaning"` });
+    else if (!/[A-Za-z]/.test(e)) problems.push({ field: 'english', message: `the English gloss "${e}" is not English text` });
+    else if (e.length > ES_ENGLISH_GLOSS_MAX) problems.push({ field: 'english', message: `the English gloss is ${e.length} characters — keep it under ${ES_ENGLISH_GLOSS_MAX} (details go in the explanation)` });
   }
   return problems;
 }

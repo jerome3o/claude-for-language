@@ -7,10 +7,11 @@
  * accounts losing access.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import OAuthProvider from '@cloudflare/workers-oauth-provider';
 import { createOAuthApp } from '../handler.js';
-import { canonicalResource, createOAuthProvider } from '../provider.js';
+import { appForResource, canonicalOrigin, canonicalResource, createOAuthProvider } from '../provider.js';
 import { clearLiveUserCache } from '../users.js';
-import type { Env } from '../../types.js';
+import type { Env, McpApp, Props } from '../../types.js';
 
 // ---------- fakes ----------
 
@@ -36,11 +37,16 @@ class MemoryKV {
   }
 }
 
-interface UserRow { id: string; email: string | null; name: string | null; google_id: string | null; mcp_revoked_at?: number | null }
+interface UserRow { id: string; email: string | null; name: string | null; google_id: string | null; mcp_revoked_at?: number | null; app?: 'zh' | 'es'; app_email?: string | null }
+
+/** The app a query is scoped to (`app = 'es'` / `app = 'zh'` in its SQL), or null = any. */
+function sqlApp(sql: string): 'zh' | 'es' | null {
+  return /app = 'es'/.test(sql) ? 'es' : /app = 'zh'/.test(sql) ? 'zh' : null;
+}
 
 class FakeD1 {
   users: UserRow[] = [];
-  accessRequests: Array<{ id: string; email: string; status: string; attempts: number }> = [];
+  accessRequests: Array<{ id: string; email: string; status: string; attempts: number; app: string }> = [];
   /** The security log's writes (shared/security/log.ts): each statement's bound values. */
   security: unknown[][] = [];
   sql: string[] = [];
@@ -51,16 +57,21 @@ class FakeD1 {
       bind(...a: unknown[]) { args = a; return stmt; },
       async first<T>(): Promise<T | null> {
         db.sql.push(sql);
-        if (/FROM users WHERE google_id = \?/.test(sql)) return (db.users.find((u) => u.google_id === args[0]) as T) ?? null;
-        if (/FROM users WHERE email = \?/.test(sql)) return (db.users.find((u) => u.email === args[0]) as T) ?? null;
+        const app = sqlApp(sql);
+        const inApp = db.users.filter((u) => !app || (u.app ?? 'zh') === app);
+        // The Spanish account's address is app_email (its email column is NULL), reported AS email.
+        const shape = (u: UserRow | undefined) => (u ? (/app_email AS email/.test(sql) ? { id: u.id, email: u.app_email ?? null, name: u.name } : u) as T : null);
+        if (/FROM users WHERE google_id = \?/.test(sql)) return shape(inApp.find((u) => u.google_id === args[0]));
+        if (/FROM users WHERE email = \?/.test(sql)) return shape(inApp.find((u) => u.email === args[0]));
+        if (/FROM users WHERE app_email = \?/.test(sql)) return shape(inApp.find((u) => u.app_email === args[0]));
         if (/FROM users WHERE id = \?/.test(sql)) return (db.users.find((u) => u.id === args[0]) as T) ?? null;
-        if (/FROM access_requests WHERE email = \?/.test(sql)) return (db.accessRequests.find((r) => r.email === args[0]) as T) ?? null;
+        if (/FROM access_requests WHERE email = \?/.test(sql)) return (db.accessRequests.find((r) => r.email === args[0] && (!app || r.app === app)) as T) ?? null;
         throw new Error(`unexpected first(): ${sql}`);
       },
       async run() {
         db.sql.push(sql);
         if (/^\s*INSERT INTO access_requests/.test(sql)) {
-          db.accessRequests.push({ id: String(args[0]), email: String(args[1]), status: 'pending', attempts: 1 });
+          db.accessRequests.push({ id: String(args[0]), email: String(args[1]), status: 'pending', attempts: 1, app: /'es'/.test(sql) ? 'es' : 'zh' });
         } else if (/UPDATE access_requests/.test(sql)) {
           const row = db.accessRequests.find((r) => r.id === args[3]);
           if (row) { row.attempts += 1; row.status = String(args[2]); }
@@ -120,14 +131,24 @@ let kv: MemoryKV;
 let db: FakeD1;
 let env: Env;
 let mcpCalls: number;
+/** Which MCP server answered, with the props it got (the Spanish one is `/es/mcp`). */
+let served: Array<{ app: McpApp; props: Props }>;
 let googleUser: Record<string, unknown>;
 
 const ctx = () => ({ waitUntil: () => {}, passThroughOnException: () => {}, props: undefined }) as unknown as ExecutionContext;
 
+const mcpServer = (app: McpApp) => ({
+  fetch: async (_r: Request, _e: Env, c: ExecutionContext) => {
+    mcpCalls += 1;
+    served.push({ app, props: (c as unknown as { props: Props }).props });
+    return new Response(`${app} mcp ok`);
+  },
+});
+
 function provider() {
   return createOAuthProvider(
-    canonicalResource(`${ORIGIN}/mcp`),
-    { fetch: async () => { mcpCalls += 1; return new Response('mcp ok'); } },
+    canonicalOrigin(ORIGIN),
+    { zh: mcpServer('zh'), es: mcpServer('es') },
     createOAuthApp() as unknown as { fetch: (r: Request, e: Env, c: ExecutionContext) => Promise<Response> },
   );
 }
@@ -148,11 +169,12 @@ async function register(redirectUris: string[], name = 'Claude') {
   });
 }
 
-async function authorizeUrl(clientId: string, verifier: string, method = 'S256', redirectUri = CLAUDE_CALLBACK) {
+async function authorizeUrl(clientId: string, verifier: string, method = 'S256', redirectUri = CLAUDE_CALLBACK, resource: string | null = `${ORIGIN}/mcp`) {
   const challenge = method === 'S256' ? await s256(verifier) : verifier;
   const q = new URLSearchParams({
     response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state: 'client-state-1',
-    code_challenge: challenge, code_challenge_method: method, scope: '', resource: `${ORIGIN}/mcp`,
+    code_challenge: challenge, code_challenge_method: method, scope: '',
+    ...(resource ? { resource } : {}),
   });
   return `/authorize?${q}`;
 }
@@ -168,11 +190,11 @@ function form(fields: Record<string, string>): RequestInit {
 }
 
 /** Register Claude, open /authorize, approve → returns the Google redirect + state. */
-async function approveFlow(jar: Jar) {
+async function approveFlow(jar: Jar, resource: string | null = `${ORIGIN}/mcp`) {
   const reg = await register([CLAUDE_CALLBACK]);
   const client = (await reg.json()) as { client_id: string };
   const verifier = 'v'.repeat(50);
-  const page = await call(await authorizeUrl(client.client_id, verifier), { jar });
+  const page = await call(await authorizeUrl(client.client_id, verifier, 'S256', CLAUDE_CALLBACK, resource), { jar });
   const approve = await call('/authorize', { ...form({ handle: handleFrom(await page.text()), decision: 'approve' }), jar });
   const google = new URL(approve.headers.get('Location')!);
   return { client, verifier, approve, google, state: google.searchParams.get('state')! };
@@ -183,6 +205,7 @@ beforeEach(() => {
   db = new FakeD1();
   db.users.push({ id: 'user-1', email: 'jerome@example.com', name: 'Jerome', google_id: 'g-jerome' });
   mcpCalls = 0;
+  served = [];
   env = {
     DB: db as unknown as D1Database,
     OAUTH_KV: kv as unknown as KVNamespace,
@@ -440,5 +463,192 @@ describe('canonicalResource', () => {
     expect(canonicalResource('https://chinese-learning-mcp.jeromeswannack.workers.dev/authorize?x=1')).toBe('https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp');
     expect(canonicalResource('http://localhost:8788/mcp')).toBe('http://localhost:8788/mcp');
     expect(canonicalResource('http://Example.workers.dev/mcp')).toBe('https://example.workers.dev/mcp');
+  });
+});
+
+// ---------- the Spanish connector (/es/mcp): docs/MCP.md "Two connectors" ----------
+
+const ES_RESOURCE = `${ORIGIN}/es/mcp`;
+const ZH_RESOURCE = `${ORIGIN}/mcp`;
+
+async function tokenFor(jar: Jar, resource: string | null, tokenResource: string | null = resource) {
+  const { state, verifier, client } = await approveFlow(jar, resource);
+  const res = await call(`/callback?state=${encodeURIComponent(state)}&code=google-code`, { jar });
+  if (res.status !== 302) return { status: res.status, html: await res.text() } as const;
+  const code = new URL(res.headers.get('Location')!).searchParams.get('code')!;
+  const token = await call('/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: client.client_id, redirect_uri: CLAUDE_CALLBACK, code_verifier: verifier, ...(tokenResource ? { resource: tokenResource } : {}) }).toString(),
+  });
+  const body = (await token.json()) as { access_token: string; refresh_token: string; resource?: string };
+  return { status: token.status, client, ...body } as const;
+}
+
+const mcp = (path: string, token: string) => call(path, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' });
+
+async function refreshWith(refreshToken: string, clientId: string) {
+  return call('/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId }).toString(),
+  });
+}
+
+describe('the Spanish connector (/es/mcp)', () => {
+  beforeEach(() => {
+    // The same Google account also has a Spanish-app account (users.app = 'es', email NULL, app_email set).
+    db.users.push({ id: 'es-1', email: null, app: 'es', app_email: 'jerome@example.com', name: 'Jerome', google_id: 'g-jerome' });
+  });
+
+  it('publishes its own resource; the authorization server lists both; /mcp metadata is unchanged', async () => {
+    const meta = (await (await call('/.well-known/oauth-authorization-server')).json()) as Record<string, unknown>;
+    expect(meta.issuer).toBe(ORIGIN);
+    expect(meta.token_endpoint).toBe(`${ORIGIN}/token`);
+    expect(meta.authorization_endpoint).toBe(`${ORIGIN}/authorize`);
+    expect(meta.registration_endpoint).toBe(`${ORIGIN}/register`);
+    expect(meta.protected_resources).toEqual([ZH_RESOURCE, ES_RESOURCE]);
+    const es = (await (await call('/.well-known/oauth-protected-resource/es/mcp')).json()) as Record<string, unknown>;
+    expect(es).toMatchObject({ resource: ES_RESOURCE, authorization_servers: [ORIGIN] });
+    const zh = (await (await call('/.well-known/oauth-protected-resource/mcp')).json()) as Record<string, unknown>;
+    expect(zh).toEqual({ resource: ZH_RESOURCE, authorization_servers: [ORIGIN], bearer_methods_supported: ['header'] });
+    // An unauthenticated call is pointed at its own metadata.
+    const challenge = await call('/es/mcp', { method: 'POST', body: '{}' });
+    expect(challenge.status).toBe(401);
+    expect(challenge.headers.get('WWW-Authenticate')).toContain('/.well-known/oauth-protected-resource/es/mcp');
+    expect((await call('/mcp', { method: 'POST', body: '{}' })).headers.get('WWW-Authenticate')).toContain('/.well-known/oauth-protected-resource/mcp"');
+  });
+
+  it('the approval page names the Spanish-app account, in Chinese', async () => {
+    const client = (await (await register([CLAUDE_CALLBACK])).json()) as { client_id: string };
+    const html = await (await call(await authorizeUrl(client.client_id, 'v'.repeat(50), 'S256', CLAUDE_CALLBACK, ES_RESOURCE), { jar: new Jar() })).text();
+    expect(html).toContain('想连接你的「西语口语」账号');
+    expect(html).toContain('西语口语 · Spanish app');
+    expect(html).not.toContain('Chinese Learning account');
+  });
+
+  it('signs in as the SPANISH account of the same Google e-mail; its token works on /es/mcp only', async () => {
+    const t = await tokenFor(new Jar(), ES_RESOURCE);
+    expect(t.status).toBe(200);
+    if (!('access_token' in t)) throw new Error('no token');
+    expect(t.resource).toBe(ES_RESOURCE);
+    expect((await mcp('/es/mcp', t.access_token)).status).toBe(200);
+    expect(served).toEqual([{ app: 'es', props: expect.objectContaining({ userId: 'es-1', userEmail: 'jerome@example.com', app: 'es' }) }]);
+    // …never on the Chinese endpoint.
+    expect((await mcp('/mcp', t.access_token)).status).toBe(401);
+    expect(served).toHaveLength(1);
+    // A refresh stays a Spanish-account token.
+    const refresh = await refreshWith(t.refresh_token, t.client.client_id);
+    expect(refresh.status).toBe(200);
+    const again = (await refresh.json()) as { access_token: string };
+    expect((await mcp('/es/mcp', again.access_token)).status).toBe(200);
+    expect((await mcp('/mcp', again.access_token)).status).toBe(401);
+  });
+
+  it('the Chinese connector still signs in as the Chinese account; its token is refused on /es/mcp', async () => {
+    const t = await tokenFor(new Jar(), ZH_RESOURCE);
+    if (!('access_token' in t)) throw new Error('no token');
+    expect((await mcp('/mcp', t.access_token)).status).toBe(200);
+    expect(served).toEqual([{ app: 'zh', props: expect.objectContaining({ userId: 'user-1' }) }]);
+    expect(served[0].props.app).toBeUndefined();
+    expect((await mcp('/es/mcp', t.access_token)).status).toBe(401);
+    expect(served).toHaveLength(1);
+  });
+
+  it('a client that names no resource gets the Chinese account, as before', async () => {
+    const t = await tokenFor(new Jar(), null);
+    if (!('access_token' in t)) throw new Error('no token');
+    expect(t.resource).toBe(ZH_RESOURCE);
+    expect((await mcp('/mcp', t.access_token)).status).toBe(200);
+    expect(served[0]).toMatchObject({ app: 'zh', props: { userId: 'user-1' } });
+  });
+
+  it('no Spanish account → refused (never created), an es access request; the Chinese account is not a fallback', async () => {
+    db.users = db.users.filter((u) => u.app !== 'es');
+    const t = await tokenFor(new Jar(), ES_RESOURCE);
+    expect(t.status).toBe(403);
+    expect('html' in t && t.html).toContain('还没有「西语口语」账号');
+    expect(db.accessRequests).toEqual([expect.objectContaining({ email: 'jerome@example.com', app: 'es' })]);
+    expect(db.sql.some((s) => /INSERT INTO users/i.test(s))).toBe(false);
+    expect(served).toEqual([]);
+  });
+
+  it('matches the Spanish account by its address only when Google verified it', async () => {
+    googleUser = { id: 'g-other', email: 'Jerome@Example.com', verified_email: false, name: 'Jerome' };
+    expect((await tokenFor(new Jar(), ES_RESOURCE)).status).toBe(403);
+    googleUser = { ...googleUser, verified_email: true };
+    const t = await tokenFor(new Jar(), ES_RESOURCE);
+    if (!('access_token' in t)) throw new Error('no token');
+    expect((await mcp('/es/mcp', t.access_token)).status).toBe(200);
+    expect(served[0].props.userId).toBe('es-1');
+  });
+
+  it('"Sign out of all devices" in the Spanish app disconnects the Spanish connector', async () => {
+    const t = await tokenFor(new Jar(), ES_RESOURCE);
+    if (!('access_token' in t)) throw new Error('no token');
+    expect((await mcp('/es/mcp', t.access_token)).status).toBe(200);
+    db.users.find((u) => u.id === 'es-1')!.mcp_revoked_at = Date.now() + 1;
+    clearLiveUserCache();
+    expect((await mcp('/es/mcp', t.access_token)).status).toBe(401);
+    const refresh = await refreshWith(t.refresh_token, t.client.client_id);
+    expect(((await refresh.json()) as { error: string }).error).toBe('invalid_grant');
+  });
+});
+
+describe('connectors made before the Spanish one keep working', () => {
+  it('a token and refresh token issued by the previous single-resource provider still work on /mcp (and only there)', async () => {
+    // The provider as it was: one resource, the combined OAuthProvider, its default handler completing the sign-in.
+    type Helpers = import('@cloudflare/workers-oauth-provider').OAuthHelpers;
+    const legacy = new OAuthProvider<Env>({
+      apiHandlers: { '/mcp': { fetch: async () => new Response('legacy') } },
+      defaultHandler: {
+        fetch: async (req: Request, e: Env & { OAUTH_PROVIDER?: Helpers }) => {
+          const request = await e.OAUTH_PROVIDER!.parseAuthRequest(req);
+          const { redirectTo } = await e.OAUTH_PROVIDER!.completeAuthorization({
+            request, userId: 'user-1', metadata: {}, scope: request.scope,
+            props: { userId: 'user-1', userEmail: 'jerome@example.com', userName: 'Jerome', grantedAt: Date.now() } satisfies Props,
+          });
+          return new Response(null, { status: 302, headers: { Location: redirectTo } });
+        },
+      } as unknown as { fetch: (r: Request, e: Env) => Promise<Response> },
+      authorizeEndpoint: '/authorize',
+      tokenEndpoint: '/token',
+      clientRegistrationEndpoint: '/register',
+      resourceMetadata: { resource: canonicalResource(ORIGIN) },
+    });
+    const legacyCall = (path: string, init: RequestInit = {}) => legacy.fetch(new Request(new URL(path, ORIGIN), { ...init, redirect: 'manual' }), env, ctx());
+    const client = (await (await legacyCall('/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Claude', redirect_uris: [CLAUDE_CALLBACK], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }),
+    })).json()) as { client_id: string };
+    const verifier = 'l'.repeat(50);
+    const auth = await legacyCall(await authorizeUrl(client.client_id, verifier));
+    const code = new URL(auth.headers.get('Location')!).searchParams.get('code')!;
+    const tokens = (await (await legacyCall('/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: client.client_id, redirect_uri: CLAUDE_CALLBACK, code_verifier: verifier }).toString(),
+    })).json()) as { access_token: string; refresh_token: string };
+    expect(tokens.access_token).toBeTruthy();
+
+    // The new provider, same KV: the old token is the Chinese account's, on /mcp only.
+    expect((await mcp('/mcp', tokens.access_token)).status).toBe(200);
+    expect(served).toEqual([{ app: 'zh', props: expect.objectContaining({ userId: 'user-1' }) }]);
+    expect((await mcp('/es/mcp', tokens.access_token)).status).toBe(401);
+    const refresh = await refreshWith(tokens.refresh_token, client.client_id);
+    expect(refresh.status).toBe(200);
+    const again = (await refresh.json()) as { access_token: string; resource?: string };
+    expect(again.resource).toBe(ZH_RESOURCE);
+    expect((await mcp('/mcp', again.access_token)).status).toBe(200);
+  });
+});
+
+describe('appForResource', () => {
+  it('/es/mcp is the Spanish app; everything else the Chinese app', () => {
+    expect(appForResource(`${ORIGIN}/es/mcp`)).toBe('es');
+    expect(appForResource('https://mcp.jeromelanguage.com/es/mcp')).toBe('es');
+    expect(appForResource(`${ORIGIN}/mcp`)).toBe('zh');
+    expect(appForResource(undefined)).toBe('zh');
+    expect(appForResource('not a url')).toBe('zh');
+    expect(canonicalResource('https://MCP.jeromelanguage.com/x', 'es')).toBe('https://mcp.jeromelanguage.com/es/mcp');
   });
 });
