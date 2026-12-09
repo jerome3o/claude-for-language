@@ -42,12 +42,22 @@ async function type(input: HTMLInputElement, value: string) {
     setter.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  await settle();
 }
 
 async function click(el: Element | null) {
   await act(async () => { (el as HTMLElement).click(); });
-  await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  await settle();
+}
+
+/** Let the async work a tap started (WebCrypto, the stubbed fetch, re-renders) finish, even on a busy machine. */
+async function settle() {
+  for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+}
+
+async function until(check: () => boolean, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 }
 
 type Call = { url: string; body: Record<string, unknown> };
@@ -93,6 +103,7 @@ describe('EmailSignIn', () => {
     const el = await render(<EmailSignIn onFinish={finish} />);
     await type(q<HTMLInputElement>(el, 'email-signin-address')!, '  Mei@Example.COM ');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
 
     expect(calls[0].url).toMatch(/\/api\/auth\/email\/start$/);
     expect(calls[0].body.email).toBe('mei@example.com');
@@ -107,6 +118,8 @@ describe('EmailSignIn', () => {
     expect(q<HTMLButtonElement>(el, 'email-signin-resend')!.disabled).toBe(true);
 
     await type(q<HTMLInputElement>(el, 'email-signin-code')!, '123 456');
+    await until(() => calls.length >= 2);
+    await settle();
     expect(calls[1].url).toMatch(/\/api\/auth\/email\/verify$/);
     expect(calls[1].body).toEqual({ email: 'mei@example.com', code: '123456', challenge, client: 'web' });
     expect(finish).toHaveBeenCalledWith('/?code=one-time-code-123');
@@ -121,8 +134,11 @@ describe('EmailSignIn', () => {
     const el = await render(<EmailSignIn invite={token} onFinish={finish} />);
     await type(q<HTMLInputElement>(el, 'email-signin-address')!, 'mei@example.com');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
     expect(calls[0].body.invite).toBe(token);
     await type(q<HTMLInputElement>(el, 'email-signin-code')!, '654321');
+    await until(() => calls.length >= 2);
+    await settle();
     expect(finish).toHaveBeenCalledWith(`/join/${token}?code=c0de`);
   });
 
@@ -132,7 +148,10 @@ describe('EmailSignIn', () => {
     const el = await render(<EmailSignIn onFinish={finish} />);
     await type(q<HTMLInputElement>(el, 'email-signin-address')!, 'mei@example.com');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
     await type(q<HTMLInputElement>(el, 'email-signin-code')!, '654321');
+    await until(() => calls.length >= 2);
+    await settle();
     expect(finish).toHaveBeenCalledWith('/?code=c0de');
   });
 
@@ -142,7 +161,10 @@ describe('EmailSignIn', () => {
     const el = await render(<EmailSignIn onFinish={finish} />);
     await type(q<HTMLInputElement>(el, 'email-signin-address')!, 'mei@example.com');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
     await type(q<HTMLInputElement>(el, 'email-signin-code')!, '000000');
+    await until(() => calls.length >= 2);
+    await settle();
     expect(q(el, 'email-signin-error')?.textContent).toBe(emailSignInErrorMessage('invalid_code'));
     expect(finish).not.toHaveBeenCalled();
     expect(q(el, 'email-signin-code')).not.toBeNull();
@@ -153,6 +175,7 @@ describe('EmailSignIn', () => {
     const el = await render(<EmailSignIn />);
     await type(q<HTMLInputElement>(el, 'email-signin-address')!, 'mei@example.com');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
     expect(q(el, 'email-signin-error')?.textContent).toBe(emailSignInErrorMessage('rate_limited'));
     expect(q(el, 'email-signin-code')).toBeNull();
   });
@@ -162,6 +185,7 @@ describe('EmailSignIn', () => {
     const el = await render(<EmailSignIn />);
     await type(q<HTMLInputElement>(el, 'email-signin-address')!, 'mei-at-example');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
     expect(calls).toHaveLength(0);
     expect(q(el, 'email-signin-error')?.textContent).toMatch(/whole e-mail address/);
   });
@@ -171,6 +195,7 @@ describe('EmailSignIn', () => {
     const el = await render(<EmailSignIn />);
     await type(q<HTMLInputElement>(el, 'email-signin-address')!, 'mei@example.com');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
     expect(q(el, 'email-signin-error')?.textContent).toBe(emailSignInErrorMessage('network'));
   });
 
@@ -181,6 +206,7 @@ describe('EmailSignIn', () => {
     const el = await render(<EmailSignIn now={() => t} />);
     await type(q<HTMLInputElement>(el, 'email-signin-address')!, 'mei@example.com');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
     expect(q(el, 'email-signin-resend')?.textContent).toBe('Send a new code in 60 s');
     t += 30_000;
     await act(async () => { vi.advanceTimersByTime(1000); });
@@ -202,6 +228,7 @@ describe('EmailSignIn', () => {
     expect(address.autocomplete).toBe('email');
     await type(address, 'mei@example.com');
     await click(q(el, 'email-signin-send'));
+    await until(() => !!q(el, 'email-signin-code') || !!q(el, 'email-signin-error'));
     const code = q<HTMLInputElement>(el, 'email-signin-code')!;
     expect(code.inputMode).toBe('numeric');
     expect(code.autocomplete).toBe('one-time-code');

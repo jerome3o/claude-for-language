@@ -23,6 +23,9 @@ import { costGroupFor, resetCostGuard } from '../../middleware/cost-guard';
 import { EMAIL_START_NEUTRAL_MESSAGE } from '@shared/auth/emailSignIn';
 import type { Env } from '../../types';
 
+/** Every answer these routes give, loosely. */
+type J = { ok?: boolean; message?: string; code: string; path: string; reason: string; error: string; session_token: string };
+
 const VERIFIER = 'v'.repeat(43);
 const OTHER_VERIFIER = 'w'.repeat(43);
 let CHALLENGE = '';
@@ -98,8 +101,8 @@ describe('start: the same neutral answer, admitted or not', () => {
     const unknown = await start('stranger@example.com');
     expect(admitted.status).toBe(200);
     expect(unknown.status).toBe(200);
-    const a = await admitted.json();
-    const u = await unknown.json();
+    const a = await admitted.json<J>();
+    const u = await unknown.json<J>();
     expect(a).toEqual(u);
     expect(a).toEqual({ ok: true, message: EMAIL_START_NEUTRAL_MESSAGE });
     expect(admitted.headers.get('Cache-Control')).toBe('no-store');
@@ -206,7 +209,7 @@ describe('who is admitted: the same gate as Google sign-in', () => {
     await start('newbie@example.com', { invite: token });
     const res = await verify('newbie@example.com', sentCode('newbie@example.com'));
     expect(res.status).toBe(200);
-    expect((await res.json()).path).toBe('');
+    expect((await res.json<J>()).path).toBe('');
     const [user] = db.rows<{ id: string }>("SELECT id FROM users WHERE email = 'newbie@example.com'");
     expect(user).toBeTruthy();
     expect(db.rows('SELECT use_count FROM invites WHERE id = ?', [token])).toEqual([{ use_count: 1 }]);
@@ -225,7 +228,7 @@ describe('who is admitted: the same gate as Google sign-in', () => {
     ]);
     expect([a.status, b.status].sort()).toEqual([200, 403]);
     const refused = a.status === 403 ? a : b;
-    expect((await refused.json()).reason).toBe('invite_only');
+    expect((await refused.json<J>()).reason).toBe('invite_only');
     expect(db.rows("SELECT email FROM users WHERE email IN ('one@example.com', 'two@example.com')")).toHaveLength(1);
     expect(db.rows('SELECT use_count FROM invites WHERE id = ?', [token])).toEqual([{ use_count: 1 }]);
   });
@@ -243,7 +246,7 @@ describe('who is admitted: the same gate as Google sign-in', () => {
     exec("INSERT INTO invites (id, created_by, inviter_role, max_uses) VALUES (?, 'tutor', 'tutor', 1)", token);
     await start('mei@example.com', { invite: token });
     const res = await verify('mei@example.com', sentCode('mei@example.com'));
-    expect((await res.json()).path).toBe(`/join/${token}`);
+    expect((await res.json<J>()).path).toBe(`/join/${token}`);
     expect(db.rows('SELECT use_count FROM invites')).toEqual([{ use_count: 0 }]);
     expect(db.rows('SELECT * FROM invite_redemptions')).toEqual([]);
   });
@@ -251,9 +254,9 @@ describe('who is admitted: the same gate as Google sign-in', () => {
   it('a code proves only its own address: it reaches the row with that address, never another Google account', async () => {
     await start('mei@example.com');
     const res = await verify('mei@example.com', sentCode('mei@example.com'));
-    const { code } = await res.json();
+    const { code } = await res.json<J>();
     const ex = await post('/api/auth/exchange', { code, verifier: VERIFIER });
-    const { session_token } = await ex.json();
+    const { session_token } = await ex.json<J>();
     expect(db.rows('SELECT user_id FROM auth_sessions WHERE id = ?', [session_token])).toEqual([{ user_id: 'u-mei' }]);
     // The Google account keeps its google_id and its stored address untouched.
     expect(db.rows("SELECT email, google_id FROM users WHERE id = 'u-mei'")).toEqual([{ email: 'Mei@Example.com', google_id: 'g-mei' }]);
@@ -266,7 +269,7 @@ describe('who is admitted: the same gate as Google sign-in', () => {
     exec("UPDATE invites SET revoked_at = datetime('now') WHERE id = ?", token);
     const res = await verify('late@example.com', sentCode('late@example.com'));
     expect(res.status).toBe(403);
-    expect((await res.json()).reason).toBe('invite_only');
+    expect((await res.json<J>()).reason).toBe('invite_only');
     expect(db.rows("SELECT id FROM users WHERE email = 'late@example.com'")).toEqual([]);
   });
 });
@@ -278,17 +281,17 @@ describe('verify: the code', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Location')).toBeNull();
     expect(res.headers.get('Cache-Control')).toBe('no-store');
-    const body = await res.json();
+    const body = await res.json<J>();
     expect(Object.keys(body).sort()).toEqual(['code', 'path']);
     expect(body.code).toMatch(/^[A-Za-z0-9_-]{43}$/);
     // The wrong verifier burns it; the right one gets the session.
     const bad = await post('/api/auth/exchange', { code: body.code, verifier: OTHER_VERIFIER });
-    expect((await bad.json()).reason).toBe('nonce_mismatch');
+    expect((await bad.json<J>()).reason).toBe('nonce_mismatch');
     await start('mei@example.com');
-    const body2 = await (await verify('mei@example.com', sentCode('mei@example.com'))).json();
+    const body2 = await (await verify('mei@example.com', sentCode('mei@example.com'))).json<J>();
     const ok = await post('/api/auth/exchange', { code: body2.code, verifier: VERIFIER });
     expect(ok.status).toBe(200);
-    expect((await ok.json()).session_token).toBeTruthy();
+    expect((await ok.json<J>()).session_token).toBeTruthy();
   });
 
   it('accepts the code with spaces, and from any casing of the address', async () => {
@@ -303,7 +306,7 @@ describe('verify: the code', () => {
     expect((await verify('mei@example.com', code)).status).toBe(200);
     const again = await verify('mei@example.com', code);
     expect(again.status).toBe(400);
-    expect((await again.json()).reason).toBe('invalid_code');
+    expect((await again.json<J>()).reason).toBe('invalid_code');
   });
 
   it('two racing correct verifies: one wins', async () => {
@@ -321,7 +324,7 @@ describe('verify: the code', () => {
     vi.setSystemTime(new Date('2026-12-09T10:10:01Z'));
     const res = await verify('mei@example.com', code);
     expect(res.status).toBe(400);
-    expect((await res.json()).reason).toBe('invalid_code');
+    expect((await res.json<J>()).reason).toBe('invalid_code');
   });
 
   it('still works at 9 minutes', async () => {
@@ -363,7 +366,7 @@ describe('verify: the code', () => {
     const unknown = await verify('stranger@example.com', code);
     const bad = await verify('mei@example.com', wrong(code));
     expect(unknown.status).toBe(bad.status);
-    expect(await unknown.json()).toEqual(await bad.json());
+    expect(await unknown.json<J>()).toEqual(await bad.json<J>());
   });
 
   it('refuses a malformed code without spending a try', async () => {
@@ -383,7 +386,7 @@ describe('rate limits (429, calm, counted the same whether or not the address ma
       const res = await start(who);
       expect(res.status).toBe(429);
       expect(res.headers.get('Retry-After')).toBeTruthy();
-      const body = await res.json();
+      const body = await res.json<J>();
       expect(body.reason).toBe('rate_limited');
       expect(body.error).toMatch(/wait/i);
     }
@@ -446,7 +449,7 @@ describe('rate limits (429, calm, counted the same whether or not the address ma
     exec('INSERT INTO auth_rate_limits (key, window_start, count) VALUES (?, ?, ?)', 'email_send:global:day', Math.floor(Date.now() / 86_400_000) * 86_400_000, EMAIL_LOGIN_LIMITS.sendsGlobalDay);
     const res = await start('mei@example.com');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, message: EMAIL_START_NEUTRAL_MESSAGE });
+    expect(await res.json<J>()).toEqual({ ok: true, message: EMAIL_START_NEUTRAL_MESSAGE });
     expect(e2eOutboxTake('mei@example.com')).toBeNull();
   });
 });
