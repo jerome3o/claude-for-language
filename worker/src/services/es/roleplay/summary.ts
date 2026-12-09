@@ -11,6 +11,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { Env } from '../../../types';
 import { structuredCall } from '../../structured-call';
 import { SONNET_MODEL } from '../../models';
+import { ES_ERROR_TAGS, ES_ERROR_TAG_GUIDE } from '@shared/es/errors';
 import { esRolePlayScenario, ES_ROLEPLAY_CUSTOM_ID, ES_ROLEPLAY_MAX_CORRECTIONS, validateEsRolePlaySummary, type EsRolePlayContext, type EsRolePlaySummary } from '@shared/es/roleplay';
 import type { StoredLine } from './turn';
 
@@ -36,8 +37,9 @@ const SUMMARY_TOOL = {
             },
             meaning: { type: 'string', description: 'What `better` means, in simplified Chinese (short).' },
             why: { type: 'string', description: 'Why, in simplified Chinese: one or two short plain lines (the rule, or why it sounds more natural). Spanish words stay in Spanish.' },
+            tag: { type: 'string', enum: [...ES_ERROR_TAGS], description: ES_ERROR_TAG_GUIDE },
           },
-          required: ['said', 'better', 'meaning', 'why'],
+          required: ['said', 'better', 'meaning', 'why', 'tag'],
         },
       },
     },
@@ -51,6 +53,7 @@ const SUMMARY_SYSTEM = `You are a kind, precise Spanish teacher (Castilian Spani
 - Her lines come from SPEECH RECOGNITION, which often mishears an A2 accent (a similar-sounding word, a dropped small word, a wrong ending, a word in the wrong language). Words marked [recognizer unsure: …] may not be what she said. Never present a possible recognition error as her mistake: for such an item, or whenever you are not sure she really said it that way, start "why" with 我们听到的是「her words」 and explain gently (e.g. 我们听到的是「un cita」——如果你说的是 una cita 就对了：cita 是阴性。). Prefer leaving out an item that rests only on an unsure word.
 - For each item: her words ("said") as transcribed, the natural Castilian version ("better") — a whole short sentence or phrase she can say next time, fit for a flashcard — its meaning and why, in simplified Chinese.
 - If she did well, keep the list short; you may add one or two useful phrases for this situation she didn't use (said = "").
+- "tag": the kind of mistake (ser_estar, por_para, articles, gender_agreement, verb_tense, preposition or other) — they are counted for her, so pick the main one honestly.
 - "overall": one or two warm, concrete sentences in simplified Chinese.
 Answer only with the write_roleplay_feedback tool.`;
 
@@ -73,8 +76,8 @@ export function fakeEsRolePlaySummary(stored: readonly StoredLine[]): EsRolePlay
   return {
     overall: '（测试）说得很清楚，继续加油！下次试试更礼貌的说法。',
     corrections: [
-      { said: first, better: 'Quería pedir cita con mi médico de cabecera', meaning: '我想约我的家庭医生', why: '（测试）用 quería 比 quiero 更礼貌。' },
-      { said: '', better: '¿Me lo puede repetir, por favor?', meaning: '您能再说一遍吗？', why: '（测试）没听懂时很有用的一句话。' },
+      { said: first, better: 'Quería pedir cita con mi médico de cabecera', meaning: '我想约我的家庭医生', why: '（测试）用 quería 比 quiero 更礼貌。', tag: 'verb_tense' },
+      { said: '', better: '¿Me lo puede repetir, por favor?', meaning: '您能再说一遍吗？', why: '（测试）没听懂时很有用的一句话。', tag: 'other' },
     ],
   };
 }

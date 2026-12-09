@@ -94,6 +94,13 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/es\/captures$/,
   /^\/api\/es\/captures\/transcribe$/,
   /^\/api\/es\/captures\/[^/]+\/retry$/,
+  // 一分钟独白 (routes/es/monologue.ts): a new recording (transcribed when the phone had no text, then Claude's
+  // feedback), a 重试, and "＋ 加成口语卡片" (Claude fills its example sentence).
+  /^\/api\/es\/monologue$/,
+  /^\/api\/es\/monologue\/[^/]+\/retry$/,
+  /^\/api\/es\/monologue\/[^/]+\/corrections\/\d+\/card$/,
+  // 我的常见错误 → 专项练习: her corrections made into notes (their es-ES clips on es-jobs).
+  /^\/api\/es\/errors\/[^/]+\/review$/,
 ];
 
 const JOB_PATHS: RegExp[] = [

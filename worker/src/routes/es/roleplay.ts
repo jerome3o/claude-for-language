@@ -51,6 +51,7 @@ import { esRolePlayClient, nextEsRolePlayLine, type StoredLine } from '../../ser
 import { speakEsRolePlayLine, type EsRolePlaySpeech } from '../../services/es/roleplay/speech';
 import { summarizeEsRolePlay } from '../../services/es/roleplay/summary';
 import { EsCardError, makeCorrectionCard } from '../../services/es/roleplay/card';
+import { esCorrectionId, recordEsCorrections, setEsCorrectionNote } from '../../services/es/errors/store';
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -244,6 +245,8 @@ roleplay.post('/:id/end', async (c) => {
   await store.saveEsRolePlaySummary(c.env.DB, user.id, thread.id, JSON.stringify(summary));
   // A double tap that raced this one: the first stored summary wins (deterministic id).
   const kept = parseStoredEsRolePlaySummary(await store.getEsRolePlaySummary(c.env.DB, thread.id)) ?? summary;
+  // 我的常见错误: its corrections, with their tags, counted from now (stored once: deterministic ids).
+  await recordEsCorrections(c.env.DB, user.id, 'roleplay', thread.id, kept.corrections);
   return c.json({ summary: kept, added: await addedOf(c.env.DB, thread.id) });
 });
 
@@ -272,6 +275,8 @@ roleplay.post('/:id/corrections/:index/card', async (c) => {
   try {
     const { noteId, deck } = await makeCorrectionCard(c.env, user, correction, background(c));
     await store.setEsRolePlayCardNote(c.env.DB, thread.id, index, noteId);
+    // 我的常见错误 → 专项练习 practises this card (a summary from before error tracking has no row: a no-op).
+    await setEsCorrectionNote(c.env.DB, user.id, esCorrectionId('roleplay', thread.id, index), noteId);
     return c.json({ note_id: noteId, deck }, 201);
   } catch (err) {
     await store.releaseEsRolePlayCard(c.env.DB, thread.id, index);

@@ -202,6 +202,14 @@ export const STORAGE_PREFIXES: StoragePrefix[] = [
     protectedReason: PERSON_MADE + ' (a recorded conversation; the session delete and account deletion remove it)',
   },
   {
+    prefix: 'es-monologue/',
+    what: 'The Spanish app\'s 一分钟独白: a learner\'s one-minute monologue recordings (`es-monologue/<user>/<id>.wav`), kept so she can hear her progress, private to her (docs/SPANISH_APP.md "一分钟独白")',
+    writtenBy: 'routes/es/monologue.ts POST /api/es/monologue (services/es/monologue/store.ts esMonologueKey)',
+    referencedBy: ['es_monologues.audio_key'],
+    collectable: false,
+    protectedReason: PERSON_MADE + ' (her own voice; the monologue delete and account deletion remove it)',
+  },
+  {
     prefix: 'podcast-episodes/',
     what: 'Podcast episodes copied for transcription (`podcast-episodes/<episode>.<ext>`), shared by every account (docs/PODCASTS.md)',
     writtenBy: 'services/podcasts/job.ts copyEnclosureToR2 (PODCAST_AUDIO_PREFIX)',
@@ -320,6 +328,7 @@ export const REFERENCE_SOURCES: ReferenceSource[] = [
   { source: 'user_audio.audio_key', sql: 'SELECT audio_key AS v FROM user_audio WHERE audio_key IS NOT NULL' },
   { source: 'user_audio.track_key', sql: 'SELECT track_key AS v FROM user_audio WHERE track_key IS NOT NULL' },
   { source: 'conversation_sessions.audio_key', sql: 'SELECT audio_key AS v FROM conversation_sessions WHERE audio_key IS NOT NULL' },
+  { source: 'es_monologues.audio_key', sql: 'SELECT audio_key AS v FROM es_monologues WHERE audio_key IS NOT NULL' },
   { source: 'podcast_episodes.audio_key', sql: 'SELECT audio_key AS v FROM podcast_episodes WHERE audio_key IS NOT NULL' },
   { source: 'meme_issues.issue', sql: 'SELECT issue AS v FROM meme_issues WHERE issue IS NOT NULL' },
   { source: 'meme_issues.agent_key', sql: 'SELECT agent_key AS v FROM meme_issues WHERE agent_key IS NOT NULL' },

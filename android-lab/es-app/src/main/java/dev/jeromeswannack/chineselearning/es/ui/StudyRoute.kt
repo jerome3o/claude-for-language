@@ -78,7 +78,13 @@ fun takeVia(transcript: EsTranscript): String = when (transcript) {
  * transcribed when the live stream gave nothing, and is never stored there.
  */
 @Composable
-fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
+fun StudyRoute(
+    app: EsApp,
+    onExit: () -> Unit,
+    speakingOnly: Boolean = false,
+    /** 我的常见错误 → 专项练习: only these notes' cards (with [speakingOnly]: their speaking cards, bumped to today). */
+    onlyNoteIds: Set<String>? = null,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val audio = remember { EsAudio(app.repo) }
@@ -207,7 +213,9 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
                 ui = StudyUi(done = true, speakingOnly = speakingOnly)
                 return@safely
             }
-            val queue = if (speakingOnly) speakingQueue(built) else built
+            val queue = (if (speakingOnly) speakingQueue(built) else built).let { q ->
+                if (onlyNoteIds == null) q else q.copy(dueCards = q.dueCards.filter { it.noteId in onlyNoteIds })
+            }
             notes = app.repo.notesById(queue.dueCards.map { it.noteId }.toSet())
             val counts = StudyQueue.counts(queue.dueCards, queue.reviewedNoteIds)
             app.analytics.track("es.study_start", mapOf("due" to counts.total, "new_cards" to counts.new + counts.secondaryNew, "mode" to mode))
