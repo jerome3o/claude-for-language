@@ -66,6 +66,11 @@ back). Usage is recorded as `server.ai_call` with provider `typesafe` by the fet
 at $0.042 / M input tokens, output free: ~$0.0001 a request). The rubric (`services/jev/rubric.ts`) and the route rules
 (`shared/instant-feedback`) are the experiment's (docs/experiments/JEV.md): a ROUTER, never a grade. Learner text goes to
 TypeSafe — named on `/privacy`. Full design: [docs/INSTANT_FEEDBACK.md](./INSTANT_FEEDBACK.md).
+A flag on the instant line (a read card / English → 汉字 sentence, the homework pass) routes into ONE small-model call made
+without a tap — the better version (`POST /api/lessons/sentence-fix { fast: true }` → `autoFixSentence` in
+`services/sentence-making.ts`: `structuredCall` on `HAIKU_MODEL`, thinking off, 2 attempts, no larger fallback, 12 s;
+cached for everyone with the tapped fix, "nothing to change" cached too; ~$0.002 a new sentence; cost guard `ai`) —
+docs/INSTANT_FEEDBACK.md "The better version, automatically".
 
 ### Calling Claude reliably (read before adding a Claude call)
 - **Sonnet 5 and Opus 5 think by default** when `thinking` is omitted, and thinking tokens count against
