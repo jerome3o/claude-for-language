@@ -1,0 +1,56 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`buildSecurityReport > builds every section from the seeded week (snapshot of the text the admin gets) 1`] = `
+"Health & security report — 2026-11-30 to 2026-12-06 (7 days, UTC; compared with the 7 days before)
+
+## Things to look at
+- [high] victim@example.com: 6 wrong sign-in codes — someone may be guessing codes for this account.
+- [high] 203.0.113.50 (VN, Example Datacenter) signed in or tried to as 4 different accounts — a shared network, or someone trying accounts.
+- [high] 3 request(s) to admin routes by non-admins (student@x.test ×3) — refused, but worth knowing who.
+- [high] 198.51.100.23 tried 12 invite links that don't exist — guessing invite tokens (they are 32 random bytes, so it can't work, but it is someone trying).
+- [medium] 401s (no or bad session) went from 10 to 60 — a signed-out app retrying, or someone trying tokens.
+- [medium] 18 server errors (1.39% of requests), most from POST /api/readers/generate (12) — something is failing for people.
+- [medium] MiniMax is paused (1008: insufficient balance) — new audio waits or falls back to the next provider.
+- [medium] The cost guard refused 4 request(s) (student@x.test per_minute:ai ×4) — heavy use or a runaway client.
+- [medium] student@x.test spent $8.50 of AI on 2026-12-03 (daily cap $10) — close to the limit.
+- [medium] CSP blocked something new: script-src-elem https://evil.example (3×) — an origin missing from frontend/public/_headers, or an injected script / extension.
+- [medium] The security log hit its daily row cap (probe.not_found ×37 not stored individually) — something was flooding.
+- [info] Scanner hits on paths we don't serve went from 0 to 165 (wordpress, dotenv) — background internet noise unless one IP dominates.
+- [info] 1 pending access request(s) (stranger@example.com) — approve or dismiss with admin_list_access_requests.
+- [info] 2 crash / freeze report(s) from the apps — see list_crash_reports / recent_errors.
+- [info] 1 background job(s) failed (audio lessons 1).
+
+## Health
+- Requests: 1298 (↑ from 902) · 4xx 80 · 5xx 18 (1.4%, ↑ from 2)
+- Top erroring routes: POST /api/readers/generate 12 · GET /api/decks/:id 6
+- Failed background jobs: audio lessons 1
+- TTS: MiniMax PAUSED (1008: insufficient balance, until 2026-12-07 08:00 UTC) · Azure Speech ok
+- AI spend: $10.15 over 3 calls (previous $3.00) · top: student@x.test $8.50, admin@x.test $1.25, background jobs $0.40
+- AI cap: $10.00 per person a day · highest day $8.50 (student@x.test, 2026-12-03) · cost-guard refusals 4
+- Crash reports: lab 2 · errors shown to people: 1
+- Security log over its daily cap: probe.not_found 37
+
+## Accounts & access
+- New accounts: student@x.test
+- Sign-ins: google:web 6 (2 people) · google:lab 3 (1 person)
+- Refused sign-ins: invite_only 2 · mcp:refused 1
+- Access requests: stranger@example.com (BR, 2×, pending)
+- Invites: 2 created · 1 used
+- E-mail codes: sent 2 · unknown_email 3 · verify_failed 6
+
+## Probing
+- By kind: probe.not_found 165 (↑ from 0) · auth.invalid_session 60 (↑ from 10) · invite.invalid 12 (↑ from 0) · email_code.verify_failed 6 (↑ from 0) · admin.denied 3 (↑ from 0) · email_code.unknown_email 3 (↑ from 0) · signin.refused 2 (↑ from 0) · mcp_oauth.failed 1 (↑ from 0)
+- Distinct IPs: 5 (↑ from 1)
+- [new] 203.0.113.7 — 165 hits · NL, Example Hosting BV · probe.not_found · /wp-login.php /.env
+- 198.51.100.23 — 72 hits · US, Example Cloud · auth.invalid_session, invite.invalid · /api/sync/changes /api/invites/:id/public
+- [new] 203.0.113.50 — 9 hits · VN, Example Datacenter · email_code.unknown_email, email_code.verify_failed
+- [new] 192.0.2.44 — 3 hits · GB, Example Broadband · admin.denied · /api/admin/users
+- [new] 203.0.113.99 — 3 hits · BR, Example Mobile · mcp_oauth.failed, signin.refused
+- Networks: [new] Example Hosting BV 165 (1 IP) · Example Cloud 72 (1 IP) · [new] Example Datacenter 9 (1 IP) · [new] Example Broadband 3 (1 IP) · [new] Example Mobile 2 (1 IP)
+- Countries: NL 165 · US 72 · VN 9 · BR 3 · GB 3
+- Scanner paths: wordpress 140 (1 IP) · dotenv 25 (1 IP)
+
+## Detail
+- MCP: security_report { days } · security_events { kind, ip, email, days } · admin_list_access_requests · recent_errors · list_crash_reports · ai_usage · audio_backfill_status
+- API: GET /api/admin/security/report?days=7 · GET /api/admin/security/events?ip=…"
+`;

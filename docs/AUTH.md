@@ -73,6 +73,11 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   sql.js, pdf.js materials, progress worker, chat ChatHub socket, call room socket + camera, settings, the feedback
   screenshot via html2canvas).
 
+- **Security log** (docs/ANALYTICS.md "Security log & weekly report"): the callback records `signin.success` /
+  `signin.refused` / `oauth.state_mismatch` / `oauth.error` / `invite.invalid`, the exchange `auth.exchange_refused`,
+  every 401 / 403 / 429 / unknown route is counted by the security middleware, and a weekly report goes to the admin.
+  New sign-in paths (e-mail codes) call `recordSecurityEvent` with the `email_code.*` kinds.
+
 ## Invite-only sign-up
 
 **A Google sign-in for an email with no `users` row creates a user only if an invite admits it.**

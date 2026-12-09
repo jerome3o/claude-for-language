@@ -41,6 +41,8 @@ interface UserRow { id: string; email: string | null; name: string | null; googl
 class FakeD1 {
   users: UserRow[] = [];
   accessRequests: Array<{ id: string; email: string; status: string; attempts: number }> = [];
+  /** The security log's writes (shared/security/log.ts): each statement's bound values. */
+  security: unknown[][] = [];
   sql: string[] = [];
   prepare(sql: string) {
     const db = this;
@@ -62,6 +64,8 @@ class FakeD1 {
         } else if (/UPDATE access_requests/.test(sql)) {
           const row = db.accessRequests.find((r) => r.id === args[3]);
           if (row) { row.attempts += 1; row.status = String(args[2]); }
+        } else if (/security_events/.test(sql)) {
+          db.security.push(args);
         } else if (/UPDATE users SET/.test(sql)) {
           const row = db.users.find((u) => u.id === args[args.length - 1]);
           if (row) row.google_id = String(args[0]);
@@ -392,6 +396,9 @@ describe('callback', () => {
     expect(db.accessRequests).toEqual([expect.objectContaining({ email: 'stranger@example.com', status: 'pending' })]);
     expect(db.sql.some((s) => /INSERT INTO users/i.test(s))).toBe(false);
     expect(db.users).toHaveLength(1);
+    // …and lands in the admin's security log as mcp_oauth.failed / refused with the e-mail.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(db.security.some((a) => a.includes('mcp_oauth.failed') && a.includes('refused') && a.includes('stranger@example.com'))).toBe(true);
   });
 
   it('matches an existing account by email only when Google says the email is verified', async () => {

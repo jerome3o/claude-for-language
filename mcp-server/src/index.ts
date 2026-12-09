@@ -45,6 +45,7 @@ import { registerDebugTools } from './tools/debug.js';
 import { registerTranscriptTimingTools } from './tools/transcript-timing.js';
 import { registerRealVoicesTools } from './tools/real-voices.js';
 import { registerUsageTools } from './tools/usage.js';
+import { registerSecurityTools } from './tools/security.js';
 import { registerPictureHuntTools } from './tools/picture-hunts.js';
 import { registerIdiomTools } from './tools/idioms.js';
 import { registerMemeReviewTools } from './tools/meme-review.js';
@@ -1401,6 +1402,8 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
     registerRealVoicesTools(ctx);
     // Usage analytics: who used which feature, timelines, errors, AI cost (admin only; docs/ANALYTICS.md).
     registerUsageTools(ctx);
+    // The weekly health & security report on demand + the security log's rows (admin only; docs/ANALYTICS.md).
+    registerSecurityTools(ctx);
     registerPictureHuntTools(ctx);
     registerIdiomTools(ctx);
     // 梗 Meme review (prototype): the monthly issue (read) + generate (admin).

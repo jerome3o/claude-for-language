@@ -98,6 +98,84 @@ and try again." / "You've reached today's AI limit ($10 a day). It resets at mid
 and everything else still work."). Every refusal logs `{ type: "cost_guard", reason, group, user_id }`.
 Skipped in `E2E_TEST_MODE`.
 
+## Security log & weekly report
+
+Jerome's ask: "who's trying to probe it, what might be going wrong from a security perspective" — a separate,
+**admin-only** store, NOT the analytics catalogue (which must never carry e-mails or IPs).
+
+**The table** `security_events` (migration 0171; rows, kinds and SQL in `shared/security/log.ts`): one row per
+(UTC day, `kind`, IP, `path_class`, subject = e-mail or user id) with a running `count`, `occurred_at` / `last_at`,
+`country` / `asn` / `as_org` (`request.cf`), the user agent (≤ 160 chars), method, the latest path (no query string;
+long ids / tokens / e-mails in it become `:id` / `:email`), status, user id, e-mail, `app` (`zh`, `es` for `/api/es/*`,
+`mcp`) and a small `detail` JSON (primitives only; keys like `code`, `token`, `verifier`, `session`, `cookie` are dropped).
+**Never** codes, tokens, cookies or request bodies.
+- **Flood-proof**: rows are aggregates (a scanner's 10,000 hits = one row); high-volume kinds (`COALESCED_KINDS`:
+  request counters, 401 / 403 / 404 / 429, CSP, bad tokens) are written at most once per aggregate every 10 s per isolate,
+  the held-back hits riding on the next write (so counts are approximate); a day holds at most 5,000 rows, past that only
+  that day's `log.overflow` row counts (path_class = the kind that overflowed). Writes go to `waitUntil` and never throw.
+- **Retention**: 90 days (`pruneSecurityEvents` in the daily 03:17 cron). IPs and e-mails live only here and only that long.
+
+**Kinds** (`SECURITY_KINDS`) and who writes them:
+
+| Kind | path_class | Written by |
+|---|---|---|
+| `http.request` / `http.5xx` | status class / `METHOD route` | the middleware (`services/security/middleware.ts`, `app.use('*')`), every request — the health counters (ip `''`) |
+| `probe.not_found` | scanner family: `wordpress`, `dotenv`, `vcs`, `cloud_creds`, `phpmyadmin`, `php`, `admin_panel`, `java_actuator`, `cgi`, `backup`, `debug`, `traversal`, `api_unknown`, `other` | the middleware: a route nothing serves (the SPA catch-all counts) — `/`, `/favicon.ico`, `/robots.txt`, `/.well-known/*` are ignored |
+| `auth.no_session` / `auth.invalid_session` | route | the middleware: a 401 without / with a Bearer token (`/api/auth/me` without one is normal and skipped) |
+| `access.forbidden` / `admin.denied` | route | the middleware: a 403; a 401 / 403 on `/api/admin/*` (with the user + e-mail) |
+| `rate.limited` | route | the middleware: any other 429 |
+| `token.invalid` | route | the middleware: 401 / 403 from a signed-link / feed / media route, 404 from a podcast feed token |
+| `invite.invalid` | `invalid` / `unusable` / `email_mismatch` / `used` | the middleware (`/api/invites/:id/public` 404, `/redeem` 404 / 410 / 403) and the Google callback (last use taken) |
+| `cost_guard.trip` | `reason:group` | `middleware/cost-guard.ts` (each 429) |
+| `csp.violation` | `directive blocked-origin` | `routes/csp-report.ts` |
+| `signin.success` / `signin.refused` | `google:web` / `google:lab` / `google:desktop`; the resolution reason | the Google callback (`index.ts`) — a refusal is an access request |
+| `oauth.state_mismatch` / `oauth.error` | `mismatch` / `no_cookie`; `oauth_error` / `missing_params` / `auth_failed` | the Google callback |
+| `auth.exchange_refused` | `invalid_request` / `invalid_code` / `expired` / `nonce_mismatch` | `POST /api/auth/exchange` (PKCE) |
+| `mcp_oauth.failed` | `refused` / `state_invalid` / `bad_request` / `google_failed` | the MCP server's OAuth pages (`mcp-server/src/oauth/security.ts`, same table) |
+| `email_code.sent` / `.verify_failed` / `.locked` / `.rate_limited` / `.unknown_email` | free (a reason) | the e-mail-code sign-in (docs/AUTH.md) |
+| `log.overflow` | the kind that overflowed | the writer |
+
+A handler that records something more specific calls `recordFromContext(c, …)`, which marks the request so the
+middleware adds nothing for its status.
+
+**Recording from new code** — the stable API (`worker/src/services/security/log.ts`):
+```ts
+recordSecurityEvent(env, ctx, { kind: 'email_code.verify_failed', request: c.req.raw, email, pathClass: 'wrong_code', status: 400, detail: { attempts } });
+// in a Hono handler, the same with env / ctx / request / the signed-in user taken from c:
+recordFromContext(c, { kind: 'email_code.locked', email });
+```
+A new kind = one line in `SECURITY_KINDS` (+ `PROBE_KINDS` if it is probing, `COALESCED_KINDS` if it can be
+high-volume) and, if it deserves it, a rule in `computeFlags`.
+
+**The weekly report** (`worker/src/services/security/report.ts`; deterministic, no model): Monday 07:10 UTC
+(`SECURITY_REPORT_CRON` = `10 7 * * 1` in `wrangler.toml` — on that cron `scheduled()` runs ONLY the report, none of
+the hourly / daily jobs) e-mails the 7 full UTC days before to `ADMIN_EMAIL` through SendGrid (`kind: security_report`;
+skipped in `E2E_TEST_MODE` or without `SENDGRID_API_KEY`), text + HTML. Every number is compared with the same window
+before. Sections:
+1. **Things to look at** — `computeFlags`, each with a one-line reason (`FLAG_RULES` thresholds): ≥ 5 wrong e-mail codes
+   for one address; one IP signing in / failing as ≥ 3 accounts; any admin-route attempt by a non-admin; ≥ 10 unknown
+   invite tokens from one IP; 401s ≥ 50 and ≥ 2× the window before; 5xx > 1 % (≥ 200 requests) or ≥ 50; a TTS provider
+   account-paused; cost-guard refusals; a person-day ≥ 80 % of the AI cap; a CSP-blocked origin not seen the window
+   before; ≥ 5 failed MCP sign-ins; scanner hits ≥ 100 and doubled; the log's daily cap reached; pending access requests,
+   crash reports, failed background jobs (info).
+2. **Health** — requests by status class, 5xx rate + the top erroring routes, failed background jobs (audio lessons,
+   readers, picture hunts, quests, session notes, podcasts, Watch, My audio, clips, sentence sets, deck checks,
+   explanation rewrites), TTS providers (`providerStatuses`: paused + until when) + clips waiting to retry, AI spend
+   (`server.ai_call`) vs the window before, top spenders, the highest person-day vs the daily cap, cost-guard refusals,
+   crash reports by client, `error.shown` count, the log's overflow. (Deploy runs are not included.)
+3. **Accounts & access** — new accounts, sign-ins by method (`google:web` …, later `email_code`), refused sign-ins by
+   reason (incl. MCP), access requests (e-mail, country, attempts, status), invites created / used, e-mail-code counts.
+4. **Probing** — totals per kind (vs before), distinct IPs, the top 10 IPs with country, network, kinds and the paths they
+   hit (`[new]` = not seen the window before), top networks / countries, scanner families.
+5. **Detail** — where to look next (MCP tools / admin paths).
+
+**On demand** (admin only, `routes/security.ts`): `GET /api/admin/security/report?days=7&format=json|text|html` (the last
+`days` days, today included), `POST /api/admin/security/report/send?days=7` (e-mail it now),
+`GET /api/admin/security/events?kind=&ip=&email=&days=&limit=` (the raw rows; `kind` may be a prefix like `signin.`).
+MCP: `security_report { days }` (the text) and `security_events { kind, ip, email, days, limit }`
+(`mcp-server/src/tools/security.ts`). Tests: `worker/src/services/security/__tests__/` (helper, caps, retention, every
+instrumented path, admin-only, the report snapshot + rules, the cron), `mcp-server/src/tools/security.test.ts`.
+
 ## How it is sent
 
 - **Web** (`frontend/src/services/analytics.ts`): `track(event, props)` returns at once; events go
