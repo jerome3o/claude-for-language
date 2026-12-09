@@ -40,6 +40,7 @@ describe('情景对话: scenarios and the start request', () => {
     expect(parseStoredEsRolePlay(JSON.stringify(ctx))).toEqual(ctx);
     expect(parseStoredEsRolePlay('{bad')).toEqual({ kind: 'es_roleplay', scenario_id: 'centro_salud', level: 'A2' });
     expect(esRolePlayTitle({ kind: 'es_roleplay', scenario_id: 'farmacia', level: 'A2' })).toBe('在药店买药');
+    expect(esRolePlayTitle({ kind: 'es_roleplay', scenario_id: 'custom', level: 'A2', custom: `${'字'.repeat(28)}😀😀😀` })).toBe(`自定义：${'字'.repeat(28)}😀…`);
     expect(esRolePlayTitle(ctx)).toBe('自定义：跟楼上的邻居说他们晚上太吵了，我每天都睡不着，希望他们十一…');
   });
 });

@@ -13,6 +13,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import dev.jeromeswannack.chineselearning.es.EsApp
 import dev.jeromeswannack.chineselearning.es.audio.EsRecorder
 import dev.jeromeswannack.chineselearning.es.audio.EsTranscript
@@ -22,6 +27,9 @@ import java.io.File
 
 /** A press shorter than this is a tap, not a take: nothing is sent. */
 const val MIN_TAKE_MS = 400L
+
+/** A take longer than this stops by itself (and is transcribed as if she had let go). */
+const val MAX_TAKE_MS = 60_000L
 
 private enum class RolePlayStep { PICK, CHAT, SUMMARY }
 
@@ -54,10 +62,59 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
         }
     }
 
+    var maxTake by remember { mutableStateOf<Job?>(null) }
+
     fun newSession(): RolePlaySession {
         session?.release()
         recorder.cancel()
         return RolePlaySession(backend, player, scope, track).also { session = it }
+    }
+
+    /** Leaving the conversation (back): the take, the review timer, the voice and every call it started stop. */
+    fun leave() {
+        maxTake?.cancel()
+        recorder.cancel()
+        session?.release()
+        step = RolePlayStep.PICK
+    }
+
+    /** She let go (or the take hit [MAX_TAKE_MS]): transcribe, then the session shows what was heard. */
+    fun finishTake(s: RolePlaySession, releasedAt: Long) {
+        maxTake?.cancel()
+        if (!recorder.recording) return
+        s.recordingStopped()
+        scope.launch {
+            val take = recorder.stop()
+            val heard = when (val t = take?.transcript) {
+                is EsTranscript.Text -> Heard.Text(t.text, t.via, if (t.via == "live") recorder.unsure.value else emptyList())
+                EsTranscript.Offline -> Heard.Offline
+                EsTranscript.SignedOut -> Heard.SignedOut
+                EsTranscript.Failed, null -> Heard.Failed
+            }
+            if (!s.released) s.heard(heard, releasedAt)
+        }
+    }
+
+    // The app in the background (screen off, another app): the take is thrown away, the voice stops and nothing
+    // is sent by itself; back in the app the conversation waits where it was.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    maxTake?.cancel()
+                    if (recorder.recording) {
+                        recorder.cancel()
+                        session?.takeCancelled()
+                    }
+                    session?.pause()
+                }
+                Lifecycle.Event.ON_START -> session?.resume()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
     fun loadPast() {
@@ -77,11 +134,7 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
 
     val askMic = rememberMicPermission { granted -> if (!granted) session?.micDenied() }
 
-    BackHandler(enabled = step != RolePlayStep.PICK) {
-        recorder.cancel()
-        session?.stopAudio()
-        step = RolePlayStep.PICK
-    }
+    BackHandler(enabled = step != RolePlayStep.PICK) { leave() }
 
     when (step) {
         RolePlayStep.PICK -> RolePlayPickScreen(
@@ -117,15 +170,12 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
             RolePlayChatScreen(
                 ui, level,
                 RolePlayChatActions(
-                    onBack = {
-                        recorder.cancel()
-                        s.stopAudio()
-                        step = RolePlayStep.PICK
-                    },
+                    onBack = ::leave,
                     onEnd = { s.end { step = RolePlayStep.SUMMARY } },
                     onReplay = s::replay,
                     onRetry = s::retry,
                     onRedo = s::redo,
+                    onDiscardFailed = s::discardFailed,
                     onSendNow = s::confirm,
                     onShowFeedback = { step = RolePlayStep.SUMMARY },
                     onPressStart = {
@@ -133,27 +183,28 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
                             askMic()
                         } else {
                             pressAt = System.currentTimeMillis()
-                            if (recorder.start()) s.recordingStarted() else s.micDenied()
+                            if (recorder.start()) {
+                                s.recordingStarted()
+                                maxTake?.cancel()
+                                maxTake = scope.launch {
+                                    delay(MAX_TAKE_MS)
+                                    maxTake = null
+                                    finishTake(s, System.currentTimeMillis())
+                                }
+                            } else {
+                                s.micDenied()
+                            }
                         }
                     },
                     onPressEnd = { released ->
                         if (recorder.recording) {
                             val releasedAt = System.currentTimeMillis()
                             if (!released || releasedAt - pressAt < MIN_TAKE_MS) {
+                                maxTake?.cancel()
                                 recorder.cancel()
                                 s.tooShort()
                             } else {
-                                s.recordingStopped()
-                                scope.launch {
-                                    val take = recorder.stop()
-                                    val heard = when (val t = take?.transcript) {
-                                        is EsTranscript.Text -> Heard.Text(t.text, t.via, if (t.via == "live") recorder.unsure.value else emptyList())
-                                        EsTranscript.Offline -> Heard.Offline
-                                        EsTranscript.SignedOut -> Heard.SignedOut
-                                        EsTranscript.Failed, null -> Heard.Failed
-                                    }
-                                    s.heard(heard, releasedAt)
-                                }
+                                finishTake(s, releasedAt)
                             }
                         }
                     },
@@ -167,7 +218,7 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
             if (ui == null) {
                 RolePlayLoading()
             } else {
-                RolePlaySummaryScreen(ui, RolePlaySummaryActions(onBack = { step = RolePlayStep.PICK }, onAdd = s::addCard, onToggleLines = s::toggleLines))
+                RolePlaySummaryScreen(ui, RolePlaySummaryActions(onBack = ::leave, onAdd = s::addCard, onToggleLines = s::toggleLines))
             }
         }
     }

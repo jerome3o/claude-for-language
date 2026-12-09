@@ -18,7 +18,8 @@ import { appRouteAllowed } from '../es/app-guard';
 import { FAKE_ES_ROLEPLAY_LINES, nextEsRolePlayLine } from '../es/roleplay/turn';
 import { speakEsRolePlayLine } from '../es/roleplay/speech';
 import { summarizeEsRolePlay } from '../es/roleplay/summary';
-import { threadsNeedingSummary } from '../claude-agent/store';
+import { appendEsRolePlayOpener, appendEsRolePlayTurn, createEsRolePlayThread, threadsNeedingSummary } from '../claude-agent/store';
+import { cardExplanation } from '../es/roleplay/card';
 import { SONNET_MODEL } from '../models';
 import type { Env } from '../../types';
 
@@ -256,6 +257,7 @@ describe('cost guard, allowlist, memory', () => {
     expect(costGroupFor('POST', '/api/es/roleplay')).toBe('ai');
     expect(costGroupFor('POST', '/api/es/roleplay/abc/turns')).toBe('ai');
     expect(costGroupFor('POST', '/api/es/roleplay/abc/end')).toBe('ai');
+    expect(costGroupFor('POST', '/api/es/roleplay/abc/corrections/2/card')).toBe('ai');
     expect(costGroupFor('GET', '/api/es/roleplay')).toBeNull();
     expect(costGroupFor('GET', '/api/es/roleplay/abc')).toBeNull();
     expect(costGroupFor('DELETE', '/api/es/roleplay/abc')).toBeNull();
@@ -265,5 +267,69 @@ describe('cost guard, allowlist, memory', () => {
   it('Claude memory never summarizes a role-play', async () => {
     exec("INSERT INTO coach_conversations (id, user_id, title, context_kind, last_message_at) VALUES ('rp', 'es-1', 'x', 'es_roleplay', '2026-12-01T10:00:00.000Z'), ('gen', 'zh-1', 'y', 'general', '2026-12-01T10:00:00.000Z')");
     expect((await threadsNeedingSummary(db, '2026-11-01T00:00:00.000Z', 10)).map((t) => t.id)).toEqual(['gen']);
+  });
+});
+
+describe('races and caps (store.ts, one batch each)', () => {
+  const ctx = { kind: 'es_roleplay' as const, scenario_id: 'farmacia', level: 'A2' };
+  const rows = (id: string) => db.rows<{ role: string; content: string }>("SELECT role, content FROM coach_messages WHERE conversation_id = ? AND content_type = 'text' ORDER BY created_at, rowid", [id]);
+
+  it('two requests with the same client id store ONE pair; the loser gets the winner’s answer', async () => {
+    const { thread } = await createEsRolePlayThread(db, { userId: 'es-1', context: ctx, title: 't' });
+    const [a, b] = await Promise.all([
+      appendEsRolePlayTurn(db, thread.id, { content: 'Me duele la garganta.', clientId: 'k1' }, 'Vaya. ¿Desde cuándo?'),
+      appendEsRolePlayTurn(db, thread.id, { content: 'Me duele la garganta.', clientId: 'k1' }, 'Vale. ¿Tiene fiebre?'),
+    ]);
+    expect(rows(thread.id)).toHaveLength(2);
+    const winner = a.stored ? a : b;
+    const loser = a.stored ? b : a;
+    expect(winner.stored).toBe(true);
+    expect(loser).toMatchObject({ stored: false, reason: 'duplicate' });
+    if (winner.stored && !loser.stored && loser.reason === 'duplicate') expect(loser.reply?.id).toBe(winner.reply.id);
+  });
+
+  it('two racing starts keep one opener', async () => {
+    const { thread } = await createEsRolePlayThread(db, { userId: 'es-1', context: ctx, title: 't' });
+    const [a, b] = await Promise.all([appendEsRolePlayOpener(db, thread.id, 'Buenos días.'), appendEsRolePlayOpener(db, thread.id, 'Hola, ¿qué tal?')]);
+    expect(a.id).toBe(`${thread.id}:open`);
+    expect(b.content).toBe(a.content);
+    expect(rows(thread.id)).toHaveLength(1);
+  });
+
+  it('the 30-turn cap and an ended thread are enforced in the insert itself', async () => {
+    const { thread } = await createEsRolePlayThread(db, { userId: 'es-1', context: ctx, title: 't' });
+    for (let i = 0; i < 30; i++) exec("INSERT INTO coach_messages (id, conversation_id, role, content) VALUES (?, ?, 'user', 'Hola.')", `u${i}`, thread.id);
+    expect(await appendEsRolePlayTurn(db, thread.id, { content: 'Otra.', clientId: 'k' }, 'Vale.')).toEqual({ stored: false, reason: 'too_long' });
+    const { thread: t2 } = await createEsRolePlayThread(db, { userId: 'es-1', context: ctx, title: 't' });
+    exec('UPDATE coach_conversations SET read_only = 1 WHERE id = ?', t2.id);
+    expect(await appendEsRolePlayTurn(db, t2.id, { content: 'Otra.' }, 'Vale.')).toEqual({ stored: false, reason: 'ended' });
+    expect(rows(t2.id)).toEqual([]);
+  });
+
+  it('＋ 加成口语卡片: one note per correction, however often it is tapped; her list hides a start that never opened', async () => {
+    const es = await session('es-1');
+    const call = appFor();
+    const { body } = await call('/api/es/roleplay', es, { method: 'POST', body: { scenario_id: 'farmacia' } });
+    const id = body.conversation.id as string;
+    await call(`/api/es/roleplay/${id}/turns`, es, { method: 'POST', body: { text: 'Quiero algo para la garganta.' } });
+    await call(`/api/es/roleplay/${id}/end`, es, { method: 'POST' });
+    const notesBefore = db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM notes")[0].n;
+    const [a, b] = await Promise.all([
+      call(`/api/es/roleplay/${id}/corrections/1/card`, es, { method: 'POST' }),
+      call(`/api/es/roleplay/${id}/corrections/1/card`, es, { method: 'POST' }),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    expect(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM notes")[0].n).toBe(notesBefore + 1);
+    expect(db.rows<{ hanzi: string }>("SELECT hanzi FROM notes ORDER BY rowid DESC LIMIT 1")[0].hanzi).toBe('¿Me lo puede repetir, por favor?');
+    expect((await call(`/api/es/roleplay/${id}`, es)).body.added).toEqual([1]);
+    expect((await call(`/api/es/roleplay/${id}/corrections/9/card`, es, { method: 'POST' })).status).toBe(404);
+    // A thread whose start never got its opening line is not in her list.
+    exec("INSERT INTO coach_conversations (id, user_id, title, context_kind) VALUES ('empty', 'es-1', 'x', 'es_roleplay')");
+    expect((await call('/api/es/roleplay', es)).body.conversations.map((c: { id: string }) => c.id)).toEqual([id]);
+  });
+
+  it('the card explanation never carries "我们听到的是「…」"', () => {
+    expect(cardExplanation('我们听到的是「un cita」——cita 是阴性，要用 una。')).toBe('cita 是阴性，要用 una。');
+    expect(cardExplanation('用 quería 更礼貌。')).toBe('用 quería 更礼貌。');
   });
 });

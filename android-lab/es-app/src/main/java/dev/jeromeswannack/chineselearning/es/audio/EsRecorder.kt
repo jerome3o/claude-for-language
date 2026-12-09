@@ -64,7 +64,9 @@ object EsTakeTranscription {
             }
             if (text != null) {
                 if (text.isNotBlank()) return Outcome(EsTranscript.Text(text.trim(), "live"), null)
-                liveError = "live returned no text"
+                // Live worked and heard nothing (silence): that IS the answer — never upload it (Whisper invents
+                // words on silence). An empty Text = "nothing heard".
+                return Outcome(EsTranscript.Text("", "live"), null)
             }
             if (!online()) return Outcome(EsTranscript.Offline, liveError)
         }

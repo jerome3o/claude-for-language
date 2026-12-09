@@ -1,7 +1,5 @@
 package dev.jeromeswannack.chineselearning.es.ui.roleplay
 
-import dev.jeromeswannack.chineselearning.es.data.NewEsNote
-import dev.jeromeswannack.chineselearning.es.data.createEsNote
 import dev.jeromeswannack.chineselearning.lab.data.Api
 import dev.jeromeswannack.chineselearning.lab.data.api.delete
 import dev.jeromeswannack.chineselearning.lab.data.api.get
@@ -54,7 +52,7 @@ data class RolePlayCorrectionDto(val said: String = "", val better: String = "",
 data class RolePlaySummaryDto(val overall: String = "", val corrections: List<RolePlayCorrectionDto> = emptyList())
 
 @Serializable
-data class RolePlayEndDto(val summary: RolePlaySummaryDto)
+data class RolePlayEndDto(val summary: RolePlaySummaryDto, /** Corrections already made into cards. */ val added: List<Int> = emptyList())
 
 @Serializable
 data class RolePlayListDto(val conversations: List<RolePlayConversationDto> = emptyList())
@@ -63,7 +61,12 @@ data class RolePlayListDto(val conversations: List<RolePlayConversationDto> = em
 data class RolePlayMessageDto(val id: String, val role: String, val text: String, val unsure: List<String> = emptyList())
 
 @Serializable
-data class RolePlayDetailDto(val conversation: RolePlayConversationDto, val messages: List<RolePlayMessageDto> = emptyList(), val summary: RolePlaySummaryDto? = null)
+data class RolePlayDetailDto(
+    val conversation: RolePlayConversationDto,
+    val messages: List<RolePlayMessageDto> = emptyList(),
+    val summary: RolePlaySummaryDto? = null,
+    val added: List<Int> = emptyList(),
+)
 
 /** What the role-play screens need from the server (a fake in the tests). */
 interface RolePlayBackend {
@@ -72,10 +75,13 @@ interface RolePlayBackend {
     suspend fun detail(id: String): RolePlayDetailDto
     /** [unsure] = the spans speech recognition was unsure of (Soniox confidence): the summary won't "correct" them. */
     suspend fun turn(id: String, text: String, clientId: String, unsure: List<String> = emptyList()): RolePlayTurnDto
-    suspend fun end(id: String): RolePlaySummaryDto
+    suspend fun end(id: String): RolePlayEndDto
     suspend fun delete(id: String)
-    /** "＋ 加成口语卡片": POST /api/es/notes (the Spanish card standard; Claude writes the example sentence). */
-    suspend fun addCard(c: RolePlayCorrectionDto)
+    /**
+     * "＋ 加成口语卡片": POST /api/es/roleplay/:id/corrections/:i/card — the correction as a Spanish note, made ONCE
+     * by the server however often it is tapped (the Spanish card standard; Claude writes the example sentence).
+     */
+    suspend fun addCard(id: String, index: Int)
 }
 
 class ApiRolePlayBackend(private val api: Api) : RolePlayBackend {
@@ -85,11 +91,11 @@ class ApiRolePlayBackend(private val api: Api) : RolePlayBackend {
     override suspend fun detail(id: String): RolePlayDetailDto = api.get("/api/es/roleplay/$id")
     override suspend fun turn(id: String, text: String, clientId: String, unsure: List<String>): RolePlayTurnDto =
         api.post("/api/es/roleplay/$id/turns", RolePlayTurnBody(text, clientId, unsure))
-    override suspend fun end(id: String): RolePlaySummaryDto = api.post<RolePlayEndDto>("/api/es/roleplay/$id/end").summary
+    override suspend fun end(id: String): RolePlayEndDto = api.post("/api/es/roleplay/$id/end")
     override suspend fun delete(id: String) {
         api.delete<JsonObject>("/api/es/roleplay/$id")
     }
-    override suspend fun addCard(c: RolePlayCorrectionDto) {
-        api.createEsNote(NewEsNote(spanish = c.better, meaning = c.meaning.ifBlank { null }, explanation = c.why.ifBlank { null }))
+    override suspend fun addCard(id: String, index: Int) {
+        api.post<JsonObject>("/api/es/roleplay/$id/corrections/$index/card")
     }
 }

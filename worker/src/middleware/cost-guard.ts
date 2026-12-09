@@ -87,6 +87,8 @@ const AI_PATHS: RegExp[] = [
   // spoken turn (a Claude line + its clip), "结束" (the correction summary).
   /^\/api\/es\/roleplay$/,
   /^\/api\/es\/roleplay\/[^/]+\/(turns|end)$/,
+  // "＋ 加成口语卡片": a correction made into a note (Claude fills its example sentence).
+  /^\/api\/es\/roleplay\/[^/]+\/corrections\/\d+\/card$/,
 ];
 
 const JOB_PATHS: RegExp[] = [

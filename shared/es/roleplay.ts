@@ -167,8 +167,9 @@ export function parseStoredEsRolePlay(json: string | null | undefined): EsRolePl
 /** The title of a conversation in her list (Chinese). */
 export function esRolePlayTitle(ctx: EsRolePlayContext): string {
   if (ctx.scenario_id === ES_ROLEPLAY_CUSTOM_ID) {
-    const c = ctx.custom ?? '';
-    return `自定义：${c.length > 30 ? `${c.slice(0, 29)}…` : c}`;
+    // By code point: an emoji is never cut in half.
+    const c = Array.from(ctx.custom ?? '');
+    return `自定义：${c.length > 30 ? `${c.slice(0, 29).join('')}…` : c.join('')}`;
   }
   return esRolePlayScenario(ctx.scenario_id)?.title_zh ?? '情景对话';
 }

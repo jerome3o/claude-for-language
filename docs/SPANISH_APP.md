@@ -213,8 +213,12 @@ clip at rate 0.85) or B1 (natural everyday Spain speech; rate 1.0).
    stored: the MP3 goes back base64 in the JSON and the phone keeps it for ▶ again. A clip that can't be made
    (busy / not configured) → `audio: null` + `audio_error`; the line still shows ("对方的声音暂时不可用").
 4. Her line + Claude's line are stored in one batch (an ordinary Claude thread: `coach_conversations.context_kind
-   = 'es_roleplay'`, `source = 'es_roleplay'`; all SQL in `claude-agent/store.ts`). A resend with the same
-   `client_id` gets the stored answer — a turn is never stored twice.
+   = 'es_roleplay'`, `source = 'es_roleplay'`; all SQL in `claude-agent/store.ts` `appendEsRolePlayTurn`),
+   race-safe: her row is inserted only while the thread is open and under the 30-turn cap (checked IN the
+   INSERT), OR IGNORE on her `client_id`; Claude's row (id `<her id>:reply`) only when hers was inserted. Two
+   requests with the same `client_id` store ONE pair and both get it back. The opening line has the
+   deterministic id `<thread>:open` (two racing starts keep one). A start whose opening line failed leaves an
+   empty thread that her list hides (a retry with the same `client_id` reuses it).
 
 **Latency** (estimate, good connection in Spain): live transcript ready at release (≤ 0.5 s for Soniox's final
 words) → request + D1 ≈ 0.1–0.2 s → Claude ≈ 1–2 s (≈ 40–60 output tokens, no thinking, one round) → Azure
@@ -241,7 +245,11 @@ cached), Azure neural ≈ 100 characters ≈ $0.0016 → **≈ $0.006–0.009 a 
 transcript → `{ overall, corrections: [{ said, better, meaning, why }] }` — the overall line, meaning and why in
 Chinese; `said` = '' for a useful phrase she didn't use. `validateEsRolePlaySummary` makes every `better` a text
 the Spanish card standard accepts, so **"＋ 加成口语卡片"** (`POST /api/es/notes { spanish: better, meaning,
-explanation: why }` — Claude writes the example sentence) never fails on it. Stored once (a message with
+explanation: why }` — Claude writes the example sentence) never fails on it.
+"＋ 加成口语卡片" is `POST /api/es/roleplay/:id/corrections/:i/card` (`services/es/roleplay/card.ts`, the same steps
+as `POST /api/es/notes`): the correction is CLAIMED first (a marker row `<thread>:card:<i>`, OR IGNORE), so a
+double tap or a retry after a lost answer never makes two notes; a failure releases the claim. `GET …/:id` and
+`…/end` return `added: [i…]`. The card's explanation drops a leading "我们听到的是「…」". Stored once (a message with
 `content_type = 'es_roleplay_summary'`, a deterministic id), the thread then `read_only` (a later turn → 409
 `ended`). She said nothing → a fixed Chinese line, no model call. Claude memory never summarizes these threads
 (`threadsNeedingSummary` skips `es_roleplay`).
@@ -262,6 +270,16 @@ lines), a big **按住说话** button (hold, speak, let go; her words appear whi
 添加失败，再试一次). `RolePlaySession` is the state machine (pure Kotlin, unit-tested): every failure is a calm
 Chinese notice with "再试一次" (the same `client_id`), offline is said plainly ("情景对话需要联网…") and nothing
 crashes. Analytics: `es.roleplay_start` / `_turn` / `_end` / `_card_added`.
+
+**Failures, leaving, the background** (`RolePlaySession.classify`): a connection / busy-server failure → her line
+stays and NOTHING new is recorded until **再试一次** (same `client_id`) or **重说** (the line dropped and, when the
+answer may have been lost, the conversation re-read from `GET …/:id`); a refusal is never retried — 400
+`too_long_text` "这段话太长了，分两次说吧" (and the app never sends more than 600 characters), 409 `ended` / `too_long`,
+503 `retryable: false` "AI 现在用不了", 429 "说得太快了". Each conversation has its own coroutine job: leaving it
+(back) cancels the review timer, any call in flight and the voice — nothing it started sends, plays or lands
+afterwards. The app going to the background (ON_STOP) throws a take away, stops the voice and the review's
+auto-send. A take stops by itself after 60 s. A live transcript that is empty means nothing was heard — it is
+never uploaded (Whisper invents words on silence); an uploaded transcript is never sent by itself (发送).
 
 ## Cost guard and analytics
 

@@ -166,6 +166,8 @@ data class RolePlayChatActions(
     val onShowFeedback: () -> Unit = {},
     /** REVIEW: 重说 / 发送. */
     val onRedo: () -> Unit = {},
+    /** FAILED: 重说 — the failed line is dropped. */
+    val onDiscardFailed: () -> Unit = {},
     val onSendNow: () -> Unit = {},
 )
 
@@ -205,6 +207,8 @@ fun RolePlayChatScreen(ui: RolePlayChatUi, micLevel: Float, actions: RolePlayCha
                     kind = when (n.kind) { RolePlayNoticeKind.INFO -> NoticeKind.Info; RolePlayNoticeKind.OFFLINE -> NoticeKind.Offline; RolePlayNoticeKind.WARNING -> NoticeKind.Warning },
                     actionLabel = if (n.retry) RolePlayZh.RETRY else null,
                     onAction = if (n.retry) actions.onRetry else null,
+                    secondLabel = if (n.discard) RolePlayZh.REDO else null,
+                    onSecond = if (n.discard) actions.onDiscardFailed else null,
                 )
             }
             if (ui.phase == TalkPhase.ENDED) {
@@ -292,6 +296,7 @@ private fun TalkPanel(ui: RolePlayChatUi, micLevel: Float, actions: RolePlayChat
         TalkPhase.STARTING -> RolePlayZh.STARTING
         TalkPhase.ENDING -> RolePlayZh.ENDING
         TalkPhase.REVIEW -> RolePlayZh.HOLD_TO_REDO
+        TalkPhase.FAILED -> RolePlayZh.FAILED_WAIT
         else -> RolePlayZh.HOLD_TO_TALK
     }
     val start = rememberUpdatedState(actions.onPressStart)
@@ -365,7 +370,8 @@ private fun CorrectionCard(item: CorrectionUi, onAdd: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (c.said.isNotBlank()) {
                 Text(RolePlayZh.YOU_SAID, style = MaterialTheme.typography.labelMedium, color = Lab.colors.muted)
-                Text(c.said, fontSize = 16.sp, color = Lab.colors.muted, textDecoration = TextDecoration.LineThrough)
+                // Not struck through: it may be what recognition heard, not what she said.
+                Text(c.said, fontSize = 16.sp, color = Lab.colors.muted)
                 Text(RolePlayZh.BETTER, style = MaterialTheme.typography.labelMedium, color = Palette.Good, modifier = Modifier.padding(top = 4.dp))
             } else {
                 Text(RolePlayZh.USEFUL, style = MaterialTheme.typography.labelMedium, color = Palette.Easy)
