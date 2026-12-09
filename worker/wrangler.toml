@@ -5,13 +5,12 @@ compatibility_date = "2024-05-29"
 compatibility_flags = ["nodejs_als"]
 
 # Addresses (docs/ARCHITECTURE.md "Addresses"): the API answers on BOTH its workers.dev URL
-# (installed apps, existing PWAs, every old link) and the custom domain api.jeromelanguage.com
-# (a Workers Custom Domain: Cloudflare creates its DNS record and certificate on deploy).
+# (installed apps, existing PWAs, every old link) and the custom domain api.jeromelanguage.com,
+# a Workers Custom Domain attached by deploy.yml ("Attach custom domains"), NOT a `routes` entry
+# here: with routes, `wrangler dev` rewrites every local request to that host (test endpoints,
+# sign-in and E2E break). `wrangler deploy` leaves custom domains it isn't given alone.
 # Never turn workers_dev off: the Lab / hybrid / desktop apps call the workers.dev host.
 workers_dev = true
-routes = [
-  { pattern = "api.jeromelanguage.com", custom_domain = true },
-]
 
 # D1 Database
 # After running `wrangler d1 create chinese-learning-db`, replace the database_id below

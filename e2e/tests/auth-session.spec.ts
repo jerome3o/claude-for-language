@@ -94,7 +94,7 @@ test('sign-in returns to the known web app it started from, never an unknown one
     expect(res.status()).toBe(302);
     return res.headers()['location'];
   };
-  expect(await back(await start(web))).toBe(`${web}?error=oauth_error`);
+  expect(await back(await start(web))).toBe(`${web}/?error=oauth_error`);
   // An unknown origin is ignored: the default web app.
-  expect(await back(await start('https://evil.example'))).toBe('http://localhost:3000?error=oauth_error');
+  expect(await back(await start('https://evil.example'))).toBe('http://localhost:3000/?error=oauth_error');
 });

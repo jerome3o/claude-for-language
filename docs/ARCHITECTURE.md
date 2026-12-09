@@ -423,9 +423,13 @@ from the old ones.**
 | What | Original (installed apps, existing PWAs, old links) | Custom domain (new users) |
 |---|---|---|
 | Web app (Pages project `chinese-learning`, one build for both) | `https://chinese-learning-2x9.pages.dev` | `https://zh.jeromelanguage.com` (a Pages custom domain, set in the dashboard) |
-| API worker | `https://chinese-learning-api.jeromeswannack.workers.dev` | `https://api.jeromelanguage.com` (Workers Custom Domain, `worker/wrangler.toml` `routes`) |
-| MCP server | `https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp` | `https://mcp.jeromelanguage.com/mcp` (`mcp-server/wrangler.toml` `routes`) |
+| API worker | `https://chinese-learning-api.jeromeswannack.workers.dev` | `https://api.jeromelanguage.com` (Workers Custom Domain, attached by `deploy.yml` "Attach custom domains") |
+| MCP server | `https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp` | `https://mcp.jeromelanguage.com/mcp` (Workers Custom Domain, same step) |
 
+- **Why not `routes = [{ custom_domain = true }]` in wrangler.toml**: with routes, `wrangler dev` rewrites every
+  local request's URL to the route's host (no port), so test endpoints, sign-in and E2E break. The deploy step
+  calls the Workers Custom Domains API instead (idempotent, non-fatal); `wrangler deploy` never removes a custom
+  domain its config doesn't list.
 - **The web app picks its API by its own host** (`frontend/src/api/apiBase.ts`): a page on
   `zh.jeromelanguage.com` talks to `api.jeromelanguage.com`; every other host (pages.dev, its previews,
   the hybrid / desktop wrappers that load it) keeps the build's `VITE_API_URL` (the workers.dev API), so
