@@ -1185,7 +1185,7 @@ cycle until you get all the questions right first time."
   retire, until a "Bring back") = done forever. Old apps' ratings / revisit events are still accepted
   and stored; a rating no longer decides anything when the run has answers.
 
-**Where**: Home's card lists, after the homework rows, **revisions due** ("🔁 <title> · Revision 1 ·
+**Where** (with "Revision a day" Off — on, the revisions due are ONE "🔁 Today's revision" row, see below): Home's card lists, after the homework rows, **revisions due** ("🔁 <title> · Revision 1 ·
 5 questions · ~4 min · due today" → the revision run) and **new lessons a tutor sent for long-term review**
 ("🎓 … · new · 18 exercises · ~12 min"); locked ones wait; his own / agent-made / companion lessons never
 started and lessons whose assignments were cancelled are NOT on Home — only on the Mini Lessons page
@@ -1198,6 +1198,55 @@ you got". **The tutor** sees "Revision 2 due 29 Oct · 3 to get right" / "all ri
 student's lessons, the library item's assignments and the homework library (`revisionProgressLabel`,
 `shared/homework/library.ts`; Completed = all right first time, a lesson being revised is In progress
 and never Overdue) — computed server-side from the student's runs (`services/lesson-revision.ts`).
+
+### Today's revision (pooled, time-boxed) (`shared/study/revisionPool.ts`; Lab `core/…/RevisionPool.kt`, parity-tested)
+
+Jerome (Dec 2026): *"The revision is getting too much for me … I'm just not really sure if I'm ever going to get
+through all these things. There's just so many different things to revise."* (The card revisions are fine — this is the
+mini lesson revisions.) Measured then: every lesson he finished with a mistake came back weekly as its own
+"🔁 <title> · Revision N" row, ~10 revision runs a week, each 7–14 questions and ~12 minutes, and none of the last ten
+came out clean — so the rows only grew. Now they are **one row a day of about a fixed size**:
+
+- **Home: ONE row** — "🔁 Today's revision · 3 lessons · ~20 min" with a quiet "4 more waiting" (never a total, never
+  red, never "overdue"). It comes after the tutor's due-dated homework rows (assignments keep their own rows and due
+  dates — a lesson with an open assignment is never pooled), before new tutor-sent lessons, and it always stays on the
+  card (past the limit it takes the last place shown). No ⋯ menu. Today's box done and revisions still waiting:
+  "✓ done today · 4 more waiting" → another round. Nothing due: no row. (`revisionPoolRow` /
+  `homeHomework(…, { pool })` in `shared/homework/home.ts`, Lab `HomeHomework.build(pool = …)`, both parity-tested.)
+- **The pool** = every revision due (`isRevisionDue`), any lesson: tutor homework, his own, podcast companions; not
+  locked, not covered by an open assignment.
+- **Today's box** (`todaysRevision`): WHOLE revisions — each still recorded as that lesson's own run, so "done forever /
+  back in a week" is unchanged — oldest due first (ties: FNV-1a of `<study day>|<lesson id>`, so every device fills it
+  the same), first-fit into about **"Revision a day"** minutes (sizes from `EXERCISE_SECONDS`, the context notes
+  included), always at least one even when it alone is bigger. Approximate by design: "about 20 min", never a countdown.
+- **Stable through the day**: the box is picked from each lesson's state at the **start of the study day** (its runs
+  before the rollover, `shared/study/studyDay.ts`) — so finishing one never pulls another in. A box lesson run today is
+  done; the box is done when all are.
+- **One mixed run** (`/revision`, web `pages/RevisionPoolPage.tsx`, Lab `ui/lessons/RevisionPoolScreen.kt`):
+  `buildPoolLesson` interleaves the box's questions round-robin across its lessons (A1 B1 C1 A2 B2 …), each with the
+  note right before it (its context), each section titled "<icon> <lesson title>" — shown over every exercise
+  (`sectionEveryStep`). The ordinary lesson player plays it: the retry round at the end (each lesson's misses, mixed),
+  ↺ Undo, the instant ✓ and its late verdict, 💬 Ask Claude on the exercise's OWN lesson (`claudeTargetOf`), Claude's
+  answer checks with that lesson's title as focus (`focusOf`).
+- **Saved like any run**: after every exercise under `REVISION_POOL_RUN_ID` (`revision-pool`; web IndexedDB
+  `lessonRuns`, Lab `LessonProgressStore`) WITH its plan (`RevisionPoolPlan`: day, round, lessons + revision keys), so
+  ✕ keeps it and ▶ Continue picks the same run up — another day too; Home's row shows its retry bar.
+- **The end**: `splitPoolAttempt` gives every lesson its own attempt rows (its own section / index and recording media
+  keys, `s3e1r1` → `s0e4r1`), score, time (its rows) and outcome; each is recorded through the normal completion path
+  (`completeCustomLesson` / Lab `TodayData.completeLesson`, `source: 'revision_pool'`) — its homework `done`, its
+  revision state, its recordings upload. The finish screen: "Today's revision done 🎉", "1 more waiting — they'll keep.
+  Back tomorrow, or another round now." (or "Nothing else waiting · back tomorrow"), each lesson's line ("All right
+  first time — done for good" / "Back in a week · 2 to get right"), **▶ Another round** while more wait
+  (`nextRevisionRound` → `/revision?round=more`), Done. Opening `/revision` with today's box done plays the next round.
+- **Settings → Study → "Revision a day"**: 10 / **20** / 30 min / Off (`users.revision_box_minutes`, migration 0171,
+  NULL = 20; `PUT /api/profile/revision-box`; on `/api/auth/me` and `/api/sync/changes`; cached on the device — web
+  `services/revisionBox.ts`, Lab `Prefs.revisionBoxMinutes` + `data/lessons/RevisionBox.kt`). **Off** = a row per
+  lesson's revision on Home, as before.
+- **Doing one on purpose**: each lesson's revision is still on the Mini Lessons page (▶ Revision) and in /homework's
+  "Mini lessons" section (a row per revision, unchanged).
+- Offline-first: the pool, the box and the run come from the device; nothing is fetched during the run.
+- Analytics `revision_pool.start { lessons, questions, box_min, round, resumed }`,
+  `revision_pool.finish { lessons, questions, right_first_time, minutes, round }`, `settings.revision_box { minutes }`.
 
 ### Row bars and the row menu (Oct 2026; docs/HOMEWORK.md §3d)
 

@@ -68,6 +68,23 @@ data class HomeHomeworkRow(
 
 data class HomeHomeworkCard(val rows: List<HomeHomeworkRow>, val more: Int, val heading: String)
 
+/** Port of RevisionPoolSummary: Today's revision as ONE row (core RevisionPool); built by the caller. */
+data class RevisionPoolSummary(
+    /** Lessons in today's box still to do (or in the pool run in progress). */
+    val lessons: Int,
+    val seconds: Int,
+    /** Revisions due outside today's box ("4 more waiting"). */
+    val waiting: Int,
+    /** A pool run half-done on this phone. */
+    val inProgress: Boolean,
+    val bar: RetryBar?,
+)
+
+/** "Revision a day" for [HomeHomework.rows]: [on] = pooled (one row, [summary] null = no row today); off = a row per revision. */
+data class PoolOption(val on: Boolean, val summary: RevisionPoolSummary? = null) {
+    companion object { val OFF = PoolOption(false) }
+}
+
 object HomeHomework {
     const val LIMIT = 4
 
@@ -105,6 +122,31 @@ object HomeHomework {
     /** Port of startedBar: a bar only once something was answered. */
     fun startedBar(bar: RetryBar?): RetryBar? = if (bar != null && bar.answered > 0) bar else null
 
+    /** Port of REVISION_POOL_ROW_KEY. */
+    const val POOL_ROW_KEY = "pool:today"
+
+    /** Port of revisionPoolRow: "🔁 Today's revision · 3 lessons · ~20 min · 4 more waiting"; null = no row. */
+    fun poolRow(pool: RevisionPoolSummary?): HomeHomeworkRow? {
+        if (pool == null) return null
+        val waiting = if (pool.waiting > 0) "${pool.waiting} more waiting" else ""
+        if (pool.lessons > 0 || pool.inProgress) {
+            return HomeHomeworkRow(
+                key = POOL_ROW_KEY, kind = "revision_pool", icon = ICON["revision"]!!, title = "Today's revision",
+                progress = if (pool.lessons > 0) "${pool.lessons} ${if (pool.lessons == 1) "lesson" else "lessons"}" else "",
+                size = if (pool.seconds > 0) "~${Math.max(1, Math.floor(pool.seconds / 60.0 + 0.5).toInt())} min" else "",
+                bar = startedBar(pool.bar), assignmentId = null, lessonId = null, due = waiting, tone = "none", route = "/revision", tutorName = null,
+            )
+        }
+        if (pool.waiting > 0) {
+            return HomeHomeworkRow(
+                key = POOL_ROW_KEY, kind = "revision_pool", icon = ICON["revision"]!!, title = "Today's revision",
+                progress = "✓ done today", size = "", bar = null, assignmentId = null, lessonId = null, due = waiting, tone = "none",
+                route = "/revision?round=more", tutorName = null,
+            )
+        }
+        return null
+    }
+
     /** Port of isLessonRow: a revision / new tutor-sent lesson row (/homework's "Mini lessons"), not an assignment. */
     fun isLessonRow(row: HomeHomeworkRow): Boolean = row.key.startsWith("revision:") || row.key.startsWith("lesson:")
 
@@ -115,6 +157,7 @@ object HomeHomework {
         sizes: Map<String, String> = emptyMap(),
         lessons: List<HomeLesson> = emptyList(),
         runBars: Map<String, RetryBar?> = emptyMap(),
+        pool: PoolOption = PoolOption.OFF,
     ): List<HomeHomeworkRow> {
         val rows = ArrayList<HomeHomeworkRow>()
         val covered = HashSet<String>()
@@ -147,7 +190,9 @@ object HomeHomework {
             val c = a.createdAt.compareTo(b.createdAt)
             if (c != 0) c.coerceIn(-1, 1) else a.id.compareTo(b.id).coerceIn(-1, 1)
         }
-        val revisions = open.filter { it.status == "revision" && it.revisionDue }
+        // Today's revision: one row after the tutor's due-dated homework.
+        if (pool.on) poolRow(pool.summary)?.let { rows += it }
+        val revisions = if (pool.on) emptyList() else open.filter { it.status == "revision" && it.revisionDue }
             .sortedWith { a, b -> val d = (a.dueMs ?: 0L).compareTo(b.dueMs ?: 0L); if (d != 0) d else byCreated.compare(a, b) }
         for (l in revisions) {
             covered += l.id
@@ -179,9 +224,13 @@ object HomeHomework {
         sizes: Map<String, String> = emptyMap(),
         lessons: List<HomeLesson> = emptyList(),
         runBars: Map<String, RetryBar?> = emptyMap(),
+        pool: PoolOption = PoolOption.OFF,
     ): HomeHomeworkCard {
-        val rows = rows(todo, longTerm, sizes, lessons, runBars)
-        val shown = rows.take(limit)
+        val rows = rows(todo, longTerm, sizes, lessons, runBars, pool)
+        var shown = rows.take(limit)
+        // Today's revision is always on the card: past the limit, it takes the last place shown.
+        val poolAt = rows.indexOfFirst { it.key == POOL_ROW_KEY }
+        if (poolAt >= limit && limit > 0) shown = rows.take(limit - 1) + rows[poolAt]
         val names = LinkedHashSet<String>()
         var anyOwn = false
         for (r in rows) {

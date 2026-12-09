@@ -55,10 +55,17 @@ class HomeHomeworkParityTest {
             }
             val sizes = o["sizes"]!!.jsonObject.mapValues { it.value.str!! }
             val runBars = (o["runBars"] as? JsonObject).orEmpty().mapValues { (_, v) -> if (v is JsonNull) null else bar(v.jsonObject) }
-            val card = HomeHomework.build(todo, longTerm, o["limit"]!!.jsonPrimitive.int, o["unreadFrom"]!!.str, sizes, lessons, runBars)
+            // "Revision a day" on: Today's revision as one row (core RevisionPool).
+            val pool = if (o["pool_on"]?.jsonPrimitive?.boolean == true) PoolOption(true, (o["pool"] as? JsonObject)?.let { p ->
+                RevisionPoolSummary(
+                    p["lessons"]!!.jsonPrimitive.int, p["seconds"]!!.jsonPrimitive.int, p["waiting"]!!.jsonPrimitive.int,
+                    p["in_progress"]!!.jsonPrimitive.boolean, (p["bar"] as? JsonObject)?.let { bar(it) },
+                )
+            }) else PoolOption.OFF
+            val card = HomeHomework.build(todo, longTerm, o["limit"]!!.jsonPrimitive.int, o["unreadFrom"]!!.str, sizes, lessons, runBars, pool)
             val expected = o["card"]!!.jsonObject
             // Every row before the limit, and the lesson rows /homework lists ("+N more" agrees).
-            val all = HomeHomework.rows(todo, longTerm, sizes, lessons, runBars)
+            val all = HomeHomework.rows(todo, longTerm, sizes, lessons, runBars, pool)
             assertEquals(o["allKeys"]!!.jsonArray.map { it.str }, all.map { it.key }, "case[$i] all rows")
             assertEquals(o["lessonKeys"]!!.jsonArray.map { it.str }, all.filter(HomeHomework::isLessonRow).map { it.key }, "case[$i] lesson rows")
             assertEquals(all.size, card.rows.size + card.more, "case[$i] more = rows past the limit")
@@ -95,7 +102,7 @@ class HomeHomeworkParityTest {
                 assertEquals(eo["self"]!!.jsonPrimitive.boolean, row.self, "$where self")
             }
         }
-        assertTrue(cases.size >= 155)
+        assertTrue(cases.size >= 195)
     }
 
     private fun bar(o: JsonObject) = RetryBars.retryBar(

@@ -206,6 +206,18 @@ fun LessonPlayer(
     skipHandwriting: Boolean = false,
     /** A real run of one of his STORED lessons: 💬 Ask Claude about the exercise on screen (ExerciseClaude.kt). */
     lessonId: String? = null,
+    /** The kicker over the title and the top bar's label (default "MINI LESSON" / "REVISION"; Today's revision: its own). */
+    kicker: String? = null,
+    topLabel: String? = null,
+    /** The end screen's body / actions in place of the lesson's (Today's revision: each lesson's outcome). */
+    doneContent: (@Composable () -> Unit)? = null,
+    doneActions: (@Composable () -> Unit)? = null,
+    /** 💬 Ask Claude about an exercise whose lesson isn't [lessonId] (Today's revision: the exercise's own lesson). */
+    claudeTargetOf: ((String) -> ExerciseClaudeTarget?)? = null,
+    /** The lesson an exercise belongs to, for Claude's answer checks (default: [title]). */
+    focusOf: ((String) -> String)? = null,
+    /** Show the section's title over every exercise, retries too (Today's revision: which lesson it's from). */
+    sectionEveryStep: Boolean = false,
 ) {
     val preview = context is PlayerContext.Preview
     val claudeState = remember { ExerciseClaudeState() }
@@ -257,7 +269,7 @@ fun LessonPlayer(
     val current = LessonRun.current(state, steps)
     val done = current == null
     // 💬 Ask Claude about the exercise on screen: a real run of one of his stored lessons only.
-    val claudeTarget = if (!preview && !done && !lessonId.isNullOrBlank()) current?.step?.let { st -> ExerciseClaudeTarget(lessonId, title, st.key, st.type) } else null
+    val claudeTarget = if (!preview && !done && !lessonId.isNullOrBlank()) current?.step?.let { st -> if (claudeTargetOf != null) claudeTargetOf(st.key) else ExerciseClaudeTarget(lessonId, title, st.key, st.type) } else null
     val bar = LessonRun.retryBar(state, steps)
     androidx.compose.runtime.LaunchedEffect(claudeTarget?.exerciseKey, claudeReturn) {
         val r = claudeReturn ?: return@LaunchedEffect
@@ -513,7 +525,7 @@ fun LessonPlayer(
                 Box(Modifier.weight(1f).padding(start = 12.dp)) {
                     when (context) {
                         PlayerContext.Homework -> Text(if (mode == "revision") "Homework · revision" else "Homework", fontWeight = FontWeight.SemiBold, color = Lab.colors.muted)
-                        is PlayerContext.Lesson -> Text(if (mode == "revision") "Mini lesson · revision" else "Mini lesson", fontWeight = FontWeight.SemiBold, color = Lab.colors.muted)
+                        is PlayerContext.Lesson -> Text(topLabel ?: if (mode == "revision") "Mini lesson · revision" else "Mini lesson", fontWeight = FontWeight.SemiBold, color = Lab.colors.muted)
                         PlayerContext.Preview -> Text(
                             when { previewSave == null -> "Preview · nothing is recorded"; previewSave.saved -> "✓ In your mini lessons"; else -> "Trying it · not saved yet" },
                             color = Violet, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
@@ -540,7 +552,7 @@ fun LessonPlayer(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${icon ?: "🎓"}  ${if (mode == "revision") "REVISION" else "MINI LESSON"}", color = Violet, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 1.sp)
+                        Text("${icon ?: "🎓"}  ${kicker ?: if (mode == "revision") "REVISION" else "MINI LESSON"}", color = Violet, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 1.sp)
                         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = Lab.colors.ink, textAlign = TextAlign.Center)
                     }
                     if (continuing && run == 0 && restored != null && !done) {
@@ -567,19 +579,22 @@ fun LessonPlayer(
                     ) { target ->
                         val key = target.third.first
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (key == null) {
+                            if (key == null && doneContent != null && !awaitingLate && !preview) {
+                                doneContent()
+                            } else if (key == null) {
                                 DoneBody(icon, title, correct, total, preview && previewSave == null, mode == "revision", if (preview || awaitingLate) null else endLine, waiting = awaitingLate)
                             } else {
                                 val (exercise, sectionTitle) = exercises[key] ?: return@Column
                                 val step = steps.first { it.key == key }
-                                val sectionStart = target.second == "main" && step.index == 0 && !sectionTitle.isNullOrBlank()
+                                // Today's revision titles every exercise with its lesson ([sectionEveryStep]); a lesson, each section's first.
+                                val sectionStart = (sectionEveryStep || (target.second == "main" && step.index == 0)) && !sectionTitle.isNullOrBlank()
                                 if (sectionStart) {
                                     Text(sectionTitle.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Lab.colors.ink)
                                 }
                                 val stillHere = { current?.step?.key == key && bar.answered == target.third.second }
                                 val mediaKey = if (preview) null else LessonRun.retryMediaKey(step.section, step.index, if (target.second == "retry") LessonRun.retryNumber(attempts, key) else 0)
                                 if (Lessons.renderable(exercise)) {
-                                    androidx.compose.runtime.CompositionLocalProvider(LocalLessonFocus provides title) {
+                                    androidx.compose.runtime.CompositionLocalProvider(LocalLessonFocus provides (focusOf?.invoke(key) ?: title)) {
                                         ExerciseClaudeHost(claudeTarget, claudeState) {
                                             androidx.compose.runtime.CompositionLocalProvider(LocalLateChecks provides lateChecks) {
                                                 ExerciseView(exercise, env, mediaKey, initial = restoredAnswer?.takeIf { it.first == key }?.second) { c, a, r -> if (stillHere()) advance(c, a, r) else lateChecks.take() }
@@ -600,8 +615,12 @@ fun LessonPlayer(
             }
 
             if (done && !preview) {
-                Row(Modifier.fillMaxWidth().background(Lab.colors.card).padding(16.dp)) {
-                    PrimaryPill("Done", Modifier.fillMaxWidth().height(54.dp).testTag(LESSON_DONE_TAG), onClick = leave)
+                if (doneActions != null && !awaitingLate) {
+                    Column(Modifier.fillMaxWidth().background(Lab.colors.card).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { doneActions() }
+                } else {
+                    Row(Modifier.fillMaxWidth().background(Lab.colors.card).padding(16.dp)) {
+                        PrimaryPill("Done", Modifier.fillMaxWidth().height(54.dp).testTag(LESSON_DONE_TAG), onClick = leave)
+                    }
                 }
             }
             if (done && preview && previewSave != null) {

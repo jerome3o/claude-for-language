@@ -7,6 +7,7 @@ import { syncSentencePractice } from './sentencePractice';
 import type { ApiCardForget } from '../api/cardForgets';
 import { writeBurySiblings } from './burySiblings';
 import { writeSkipHandwriting } from './skipHandwriting';
+import { writeRevisionBoxMinutes } from './revisionBox';
 import type { ApiCardHold } from '../api/cardHolds';
 import { replaceLocalRevisitEvents, uploadRevisitEvents } from './lessonLearn';
 import { uploadLessonDeletes } from './lessonDeletes';
@@ -136,6 +137,8 @@ interface SyncChangesResponse {
   bury_siblings?: boolean | null;
   /** "Skip handwriting exercises" (shared/lesson/handwriting.ts). */
   skip_handwriting?: boolean | null;
+  /** "Revision a day": minutes of Today's revision, 0 = Off (shared/study/revisionPool.ts). */
+  revision_box_minutes?: number | null;
   /** The old "Done for good" / "Bring back" marks on lessons (a retire = done forever, shared/study/lessonRevision.ts). */
   revisit_events?: Array<{ id: string; item_kind: 'lesson' | 'reader'; item_id: string; action: 'retire' | 'restore'; created_at: string }> | null;
 }
@@ -788,6 +791,7 @@ class SyncService {
     if (Array.isArray(changes.card_holds)) await replaceLocalHolds(changes.card_holds).catch(err => console.error('[Sync] Holds failed:', err));
     if (typeof changes.bury_siblings === 'boolean') writeBurySiblings(changes.bury_siblings);
     if (typeof changes.skip_handwriting === 'boolean') writeSkipHandwriting(changes.skip_handwriting);
+    if (typeof changes.revision_box_minutes === 'number') writeRevisionBoxMinutes(changes.revision_box_minutes);
     // "Forget this card": the server's forgets, this device's pending ones on top; changed cards replayed.
     if (Array.isArray(changes.card_forgets)) await replaceLocalForgets(changes.card_forgets).catch(err => console.error('[Sync] Forgets failed:', err));
     // "Up next": the server's list, unless a change made here is still waiting.
