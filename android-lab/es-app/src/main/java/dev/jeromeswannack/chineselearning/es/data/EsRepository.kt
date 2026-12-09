@@ -81,6 +81,9 @@ class EsRepository(
 
     val isSignedIn get() = prefs.sessionToken != null
 
+    /** Runs after every successful sync (EsApp: upload the usage events, prefetch audio). Its failure is ignored. */
+    @Volatile var afterSync: (suspend () -> Unit)? = null
+
     // ---------------- sync ----------------
 
     suspend fun sync() {
@@ -98,13 +101,14 @@ class EsRepository(
             prefs.lastSyncAt = System.currentTimeMillis()
             _status.update { it.copy(running = false, lastSyncAt = prefs.lastSyncAt, unsynced = dao.unsyncedCount(), signedOut = false) }
             _dataVersion.update { it + 1 }
+            afterSync?.let { hook -> runCatching { hook() } }
         } catch (e: UnauthorizedException) {
             _status.update { it.copy(running = false, signedOut = true) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             _status.update { it.copy(running = false) }
             throw e
         } catch (e: Exception) {
-            _status.update { it.copy(running = false, error = e.message ?: e.javaClass.simpleName, unsynced = runCatching { dao.unsyncedCount() }.getOrDefault(it.unsynced)) }
+            _status.update { it.copy(running = false, error = userMessage(e), unsynced = runCatching { dao.unsyncedCount() }.getOrDefault(it.unsynced)) }
             _dataVersion.update { it + 1 }
         } finally {
             syncMutex.unlock()
@@ -149,6 +153,7 @@ class EsRepository(
         prefs.userName = me.name
         prefs.userEmail = me.email
         prefs.dayRolloverHour = me.day_rollover_hour
+        prefs.shareUsage = me.share_usage
         val budget = me.study_budget?.toInfo()
         prefs.newCardsPerDay = budget?.newCardsPerDay ?: me.new_cards_per_day.coerceIn(0, StudyBudget.MAX)
         prefs.secondaryCardsPerDay = budget?.secondaryCardsPerDay ?: me.secondary_cards_per_day.coerceIn(0, StudyBudget.MAX)
@@ -360,7 +365,8 @@ class EsRepository(
         fun userMessage(e: Throwable): String = when (e) {
             is UnauthorizedException -> "登录已过期，请重新登录。"
             is HttpException -> when (e.code) {
-                403 -> "这个账号不能使用西语应用。"
+                // 403 { code: 'wrong_app' }: a route not open to Spanish accounts (or a Chinese account's session).
+                403 -> "这个账号不能使用西语应用的这项功能。"
                 404 -> "找不到了。"
                 in 500..599 -> "服务器出了点问题（${e.code}），请稍后再试。"
                 else -> "服务器拒绝了请求（${e.code}）。"

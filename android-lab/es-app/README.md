@@ -13,7 +13,7 @@ es/
 ├── EsAudio.kt                  ▶ from the offline clip cache
 ├── data/                       EsDatabase (the shared mirror entities), EsRepository (sync, ratings → review
 │                               events, today's queue), EsStudySession (core selectNext), EsApi (/api/es/*),
-│                               EsDebugReport, EsUploadWorker, EsPrefs
+│                               EsDebugReport, EsAnalytics (es.* events, es-android), EsUploadWorker, EsPrefs
 └── ui/                         Zh.kt (every Chinese string), 登录 / 首页 / 学习 / 设置 screens, Routes.kt
 ```
 

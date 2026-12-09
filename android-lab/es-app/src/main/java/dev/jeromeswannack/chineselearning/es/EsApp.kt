@@ -11,6 +11,7 @@ import dev.jeromeswannack.chineselearning.lab.data.CrashLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * The Spanish app's singletons. Crash reporting comes first and is the Lab's own (CrashLog, :app-common) with
@@ -24,6 +25,8 @@ class EsApp : Application(), androidx.work.Configuration.Provider {
     lateinit var prefs: EsPrefs
     lateinit var repo: EsRepository
     lateinit var debugReports: EsDebugReporter
+    /** Usage events (`es.*`, platform es-android): `app.analytics.track("es.card_rated", mapOf(…))`. */
+    lateinit var analytics: dev.jeromeswannack.chineselearning.es.data.EsAnalytics
 
     val version: String by lazy { runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown" }
 
@@ -47,6 +50,12 @@ class EsApp : Application(), androidx.work.Configuration.Provider {
         endpoint.onSwitch = { base -> CrashLog.apiBase = base }
         repo = EsRepository(EsDatabase.open(this), Api(endpoint) { prefs.sessionToken }, prefs, filesDir)
         debugReports = EsDebugReporter(this, repo, version)
+        analytics = dev.jeromeswannack.chineselearning.es.data.EsAnalytics(filesDir, version) { prefs.shareUsage }
+        repo.afterSync = {
+            analytics.flush(repo.api)
+            // Offline-first: every clip the cards use comes down after a sync (in the background).
+            scope.launch { safely("audio prefetch") { repo.prefetchAudio() } }
+        }
     }
 
     /**

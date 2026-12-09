@@ -41,6 +41,7 @@ export type AnalyticsArea =
   | 'notifications'
   | 'errors'
   | 'auth'
+  | 'es'
   | 'server';
 
 export interface AnalyticsEventDef {
@@ -586,6 +587,17 @@ export const ANALYTICS_EVENTS = {
   'auth.session_renewed': e('auth', 'A sign-in session in use was renewed to 30 days from now (sliding sessions; days_left = what it had left).', ['days_left'], { server: true }),
   'auth.unsynced_warning': e('auth', 'Sign-out / a different account signing in found data that hasn\'t uploaded yet and asked first (reason = sign_out | switch_account; choice = sync_first | sign_out_anyway | sign_back_in | discard | cancel).', ['reason', 'choice', 'reviews', 'recordings', 'other']),
 
+  // ── the Spanish app (docs/SPANISH_APP.md; platform es-android) ──────────
+  'es.sign_in': e('es', 'The Spanish app\'s sign-in finished: outcome = ok | not_es (the session was not a Spanish account: refused) | other_account (another account\'s ratings on the phone had not uploaded: refused) | invite_only | failed.', ['outcome']),
+  'es.study_start': e('es', 'Opened the Spanish study session: due = cards due today, new_cards = of them new.', ['due', 'new_cards']),
+  'es.card_rated': e('es', 'Rated a Spanish card: rating 0–3, card_type, queue = its queue before the rating, time_ms = shown → rated.', ['rating', 'card_type', 'queue', 'time_ms']),
+  'es.study_end': e('es', 'Left the Spanish study session: reviews, duration_ms, reason = done (no cards left) | back.', ['reviews', 'duration_ms', 'reason']),
+  'es.audio_play': e('es', 'Played a Spanish card\'s clip: card_type, auto = the listening card played it by itself, result = ok | failed (offline and not on the phone, or gone).', ['card_type', 'auto', 'result']),
+  'es.debug_report': e('es', 'Sent a debug report from the Spanish app\'s Settings (ok = the server took it).', ['ok']),
+  'es.sign_out': e('es', 'Signed out of the Spanish app: unsynced = ratings not uploaded yet (they stay on the phone).', ['unsynced']),
+  'es.account_created': e('es', 'A Spanish-app account was created at sign-in (invited = an es invite admitted it; false = ADMIN_EMAIL).', ['invited'], { server: true }),
+  'es.note_created': e('es', 'A Spanish note was created through POST /api/es/notes (filled = Claude wrote the empty fields).', ['filled'], { server: true }),
+
   // ── server (written by the worker) ─────────────────────────────────────
   'server.sentence_practice_events': e('server', 'Example-sentence practice events stored (🎤 attempts, hide / show again; docs/STUDY_SESSION.md "Sentence practice history").', ['count'], { server: true }),
   'server.audio_lesson_feedback': e('server', 'Audio-lesson feedback events stored ("Too hard", back / next a section; docs/AUDIO_LESSONS.md "Feedback while listening").', ['count'], { server: true }),
@@ -647,8 +659,8 @@ export const SCREEN_REPLACED_BY: Readonly<Record<string, string>> = {
   '/search': '/decks',
 };
 
-/** Where each app runs. `android-hybrid` is the Capacitor shell, `lab` the native app, `desktop` the Electron app (desktop/). */
-export const ANALYTICS_PLATFORMS = ['web', 'pwa', 'android-hybrid', 'lab', 'desktop'] as const;
+/** Where each app runs. `android-hybrid` is the Capacitor shell, `lab` the native app, `desktop` the Electron app (desktop/), `es-android` the Spanish app (android-lab/es-app/). */
+export const ANALYTICS_PLATFORMS = ['web', 'pwa', 'android-hybrid', 'lab', 'desktop', 'es-android'] as const;
 export type AnalyticsPlatform = (typeof ANALYTICS_PLATFORMS)[number];
 
 /** off = nothing recorded; basic = no screen views / no per-card events; verbose = everything. */

@@ -157,6 +157,9 @@ before. The web ↔ Lab parity rule does not apply to it; a Lab change must not 
   the decks whole (small accounts) and pages review events from a cursor; ratings are review events uploaded with
   `POST /api/reviews`. Not moved from the Lab: its `Repository` (interwoven with folders, bumps, holds, forgets,
   Up next, sentences and the feature outbox), `Prefs`, `LabScreen` (its back goes through the Lab's take lock).
+- **Usage analytics**: the `es.*` lines of the shared catalogue (`shared/analytics/events.ts` + core
+  `AnalyticsEvents.kt`, parity-tested), platform `es-android`; `EsAnalytics` queues them in a file (props through core
+  `AnalyticsPrivacy`) and uploads to `POST /api/me/usage-events` after each sync.
 - **Build / release**: `./gradlew :es-app:testDebugUnitTest :es-app:assembleDebug`;
   `:es-app:recordRoborazziDebug` writes `es-app/screenshots/`. CI: `.github/workflows/android-es-build.yml` —
   GitHub pre-releases `Spanish v0.N` (tag `es-v0.N`, asset `spanish-learning.apk`, Obtainium filter `^Spanish`),

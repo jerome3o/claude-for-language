@@ -94,7 +94,9 @@ class MainActivity : ComponentActivity() {
         app.prefs.pendingAuthVerifier = null
         val code = data.getQueryParameter("code")
         if (code.isNullOrBlank()) {
-            authError = Zh.signInFailed(data.getQueryParameter("error") ?: data.getQueryParameter("signup"))
+            val reason = data.getQueryParameter("error") ?: data.getQueryParameter("signup")
+            authError = Zh.signInFailed(reason)
+            app.analytics.track("es.sign_in", mapOf("outcome" to if (reason == "invite_only") "invite_only" else if (reason == "wrong_app") "not_es" else "failed"))
             return
         }
         busy = true
@@ -102,7 +104,10 @@ class MainActivity : ComponentActivity() {
             try {
                 when (val out = AuthExchange.exchange(app.repo.api, code, verifier, Zh::signInFailed)) {
                     is AuthExchange.Outcome.Token -> completeSignIn(out.token)
-                    is AuthExchange.Outcome.Failed -> authError = out.message
+                    is AuthExchange.Outcome.Failed -> {
+                        authError = out.message
+                        app.analytics.track("es.sign_in", mapOf("outcome" to "failed"))
+                    }
                 }
             } finally {
                 busy = false
@@ -117,6 +122,7 @@ class MainActivity : ComponentActivity() {
             if (api.esMeWith(token) == null) {
                 api.revoke(token)
                 authError = Zh.SIGN_IN_NOT_ES
+                app.analytics.track("es.sign_in", mapOf("outcome" to "not_es"))
                 return
             }
             api.me(token)
@@ -124,6 +130,7 @@ class MainActivity : ComponentActivity() {
             throw e
         } catch (e: Exception) {
             authError = Zh.SIGN_IN_CONNECTION
+            app.analytics.track("es.sign_in", mapOf("outcome" to "failed"))
             return
         }
         val (decision, _) = app.repo.accountSwitchFor(me)
@@ -132,17 +139,21 @@ class MainActivity : ComponentActivity() {
                 // Another account's ratings haven't uploaded: never drop them — that account signs in first.
                 api.revoke(token)
                 authError = Zh.SIGN_IN_OTHER_ACCOUNT
+                app.analytics.track("es.sign_in", mapOf("outcome" to "other_account"))
                 return
             }
-            SessionRules.Switch.SWITCH -> app.repo.clearForNewAccount()
+            SessionRules.Switch.SWITCH -> {
+                app.repo.clearForNewAccount()
+                app.analytics.clear() // the previous account's events never go up as this one's
+            }
             SessionRules.Switch.SAME, SessionRules.Switch.FIRST -> Unit
         }
         app.repo.onSignedIn(token, me)
+        app.analytics.track("es.sign_in", mapOf("outcome" to "ok"))
         authError = null
         signedIn = true
         route = EsRoute.HOME
         app.safely("sync after sign-in") { app.repo.sync() }
-        app.scope.launch { app.safely("audio prefetch") { app.repo.prefetchAudio() } }
     }
 
     private fun startSignIn() {

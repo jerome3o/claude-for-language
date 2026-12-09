@@ -55,6 +55,11 @@ class EsPrefs(context: Context) {
         get() = if (sp.contains("day_rollover_hour")) sp.getInt("day_rollover_hour", 4) else null
         set(v) = sp.edit().apply { if (v == null) remove("day_rollover_hour") else putInt("day_rollover_hour", v) }.apply()
 
+    /** Usage analytics on (the account's "Share usage data", MeDto.share_usage; on by default). */
+    var shareUsage: Boolean
+        get() = sp.getBoolean("share_usage", true)
+        set(v) = sp.edit().putBoolean("share_usage", v).apply()
+
     var newCardsPerDay: Int
         get() = sp.getInt("new_cards_per_day", 3)
         set(v) = sp.edit().putInt("new_cards_per_day", v).apply()
