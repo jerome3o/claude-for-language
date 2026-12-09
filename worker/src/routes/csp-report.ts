@@ -10,6 +10,7 @@
  */
 import { Hono } from 'hono';
 import type { Env } from '../types';
+import { recordFromContext } from '../services/security/log';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -61,9 +62,18 @@ app.post('/csp-report', async (c) => {
   } catch {
     return c.body(null, 204);
   }
+  let logged = false;
   for (const report of Array.isArray(parsed) ? parsed.slice(0, 20) : [parsed]) {
     const s = summarizeCspReport(report);
-    if (s) console.log(JSON.stringify({ type: 'csp', ...s }));
+    if (s) {
+      console.log(JSON.stringify({ type: 'csp', ...s }));
+      // The security log (admin weekly report): directive + blocked origin, aggregated per day —
+      // at most ONE row per request (a crafted batch must not fill the day's budget).
+      if (!logged) {
+        logged = true;
+        recordFromContext(c, { kind: 'csp.violation', pathClass: `${s.directive} ${s.blocked || '?'}`.slice(0, 120), path: String(s.page || '') || null, method: null });
+      }
+    }
   }
   return c.body(null, 204);
 });

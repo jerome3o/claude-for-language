@@ -47,6 +47,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'shared/meme-review/rules.ts': [1, 'monthly issue coverage window'],
   'shared/homework/due.ts': [2, 'date-string arithmetic / validation (T12:00Z)'],
   'shared/study/studyDay.ts': [2, 'the rule itself'],
+  'shared/security/log.ts': [1, "the admin security log's UTC day buckets (not study data)"],
   'worker/src/index.ts': [1, 'the backup file name'],
   'worker/src/services/tutor-dashboard.ts': [3, 'dayKey / addDays helpers; summarizeHomework default (callers pass the study day)'],
   'worker/src/services/lesson-revision.ts': [1, 'dayIn fallback (calendar day, no longer used for "today")'],

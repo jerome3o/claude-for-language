@@ -19,6 +19,7 @@ import {
   getSessionWithUser,
   sessionIdFromHeaders,
 } from '../services/auth';
+import { recordFromContext } from '../services/security/log';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -35,6 +36,7 @@ app.post('/auth/exchange', async (c) => {
   if (!result.ok) {
     // Never log the code or the verifier.
     console.warn(JSON.stringify({ type: 'auth', event: 'exchange_refused', reason: result.reason }));
+    recordFromContext(c, { kind: 'auth.exchange_refused', pathClass: result.reason, status: 400 });
     return c.json({ error: EXCHANGE_ERRORS[result.reason], reason: result.reason }, 400);
   }
   return c.json(
