@@ -104,6 +104,8 @@ describe('AuthProvider sign-in', () => {
     expect(target.searchParams.get('invite')).toBe('abc');
     expect(target.searchParams.get('challenge')).toBe(await challengeFor(verifier));
     expect(target.search).not.toContain(verifier);
+    // The web app it started from, so the API sends the browser back to this address.
+    expect(target.searchParams.get('return_to')).toBe(loc.origin);
   });
 
   it('trades ?code= for the session with the kept verifier and cleans the address bar', async () => {
