@@ -238,7 +238,10 @@ class AudioLessonEngine(
         },
     ).also { hf ->
         // Hands-free off / the lesson gone: the microphone service stops (only the player screen starts it).
-        hf.onChanged = { if (!hf.on) HandsFreeService.stop(context) }
+        hf.onChanged = {
+            if (!hf.on) HandsFreeService.stop(context)
+            homeworkDone(ended = false)
+        }
     }
 
     val sessionPlayer = SectionPlayer(exo, onPrevious = { backSection(sessionWhere()) }, onNext = { nextSection(sessionWhere()) }, onUserCommand = { handsFree.interrupt() })
@@ -281,6 +284,7 @@ class AudioLessonEngine(
                     exo.volume = 1f
                     music.update(lessonPlaying = false)
                     HandsFreeService.stop(context)
+                    homeworkDone(ended = true)
                     Analytics.track("audio_lesson.complete", mapOf("format" to l.format, "duration_ms" to durationMs()))
                 }
                 else -> {}
@@ -321,6 +325,7 @@ class AudioLessonEngine(
         chapterShown = -1
         startedTracked = false
         listenedMarked = false
+        homeworkMarked = false
         exo.setMediaItem(mediaItem(l, f, 0))
         exo.prepare()
         val duration = l.duration_ms ?: 0L
@@ -526,6 +531,28 @@ class AudioLessonEngine(
                 _state.update { it.copy(timerMinutes = 0, timerEndsAt = null) }
                 music.update(lessonPlaying = false)
             }
+        }
+    }
+
+    /** Voice-only homework (docs/HOMEWORK.md §13) marked done in this load. */
+    private var homeworkMarked = false
+
+    /**
+     * Sent as homework, the lesson is done at its end or once every say turn is done: the homework's `done` event
+     * (Outbox, offline-first) carries the turns' result for the tutor. Tests replace [onHomeworkDone].
+     */
+    private fun homeworkDone(ended: Boolean) {
+        val l = lesson ?: return
+        if (homeworkMarked) return
+        val summary = handsFree.ui.value.summary
+        if (!dev.jeromeswannack.chineselearning.lab.core.AudioLessonSay.homeworkDone(ended, summary)) return
+        homeworkMarked = true
+        onHomeworkDone(l, dev.jeromeswannack.chineselearning.lab.core.AudioLessonSay.homeworkNote(summary))
+    }
+
+    var onHomeworkDone: (AudioLessonDto, String) -> Unit = { l, note ->
+        (context.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp)?.let { app ->
+            app.scope.launch { app.safely("audio lesson homework") { dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStore.recordTargetDone(app, "audio_lesson", l.id, note) } }
         }
     }
 

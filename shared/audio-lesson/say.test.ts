@@ -14,6 +14,8 @@ import {
   SAY_OVERTIME_MS,
   sayDots,
   sayGapMs,
+  sayHomeworkDone,
+  sayHomeworkNote,
   sayListenStop,
   sayModeDefault,
   sayPointReached,
@@ -277,6 +279,14 @@ describe('the hands-free machine', () => {
     ]);
     expect(saySummary(r.m.progress)).toEqual({ points: 2, done: 2, right_first_time: 1, passed: 2, gave_up: 0, skipped: 0, line: '1 / 2 right first time' });
     expect(sayDots(1, 3)).toBe('●○○');
+    // Voice-only homework: done at the end of the lesson or once every turn is done; the note for the tutor.
+    expect(sayHomeworkNote(saySummary(r.m.progress))).toBe('🎧 Said back: 1 / 2 right first time');
+    expect(sayHomeworkDone(false, saySummary(r.m.progress))).toBe(true);
+    const half = saySummary([r.m.progress[0], { right: 0, tries: 0, first: null, done: false, outcome: null }]);
+    expect(sayHomeworkDone(false, half)).toBe(false);
+    expect(sayHomeworkDone(true, half)).toBe(true);
+    expect(sayHomeworkNote(half)).toBe('🎧 Said back: 1 / 2 right first time · 1 not reached');
+    expect(sayHomeworkNote(saySummary([]))).toBe('🎧 Listened to the end');
     expect(sayDots(5, 3)).toBe('●●●');
   });
 });

@@ -52,6 +52,8 @@ data class HomeworkDetails(
     val url: String? = null,
     val instructions: String? = null,
     val thumbnail_url: String? = null,
+    /** Audio lesson (voice-only homework, docs/HOMEWORK.md §13): how many say turns it has. */
+    val say_points: Int? = null,
 )
 
 @Serializable
@@ -292,7 +294,7 @@ object Homework {
     }
 
     private val KIND_WORD = mapOf("lesson" to "mini lesson", "reader" to "reader", "link" to "link")
-    val KIND_ICON = mapOf("deck" to "📚", "lesson" to "🎓", "reader" to "📖", "link" to "🔗")
+    val KIND_ICON = mapOf("deck" to "📚", "lesson" to "🎓", "reader" to "📖", "link" to "🔗", "audio_lesson" to "🎧")
 
     fun kindIcon(kind: String): String = KIND_ICON[kind] ?: "📝"
 
