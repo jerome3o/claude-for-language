@@ -15,6 +15,14 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   `{ session_token, expires_at }`; the row is DELETEd by the same statement that reads it (single use,
   a wrong verifier burns it; 400 `reason`: invalid_request | invalid_code | expired | nonce_mismatch).
   A link carrying someone else's code is worthless in your browser (login CSRF).
+- **Two hosts** (Dec 2026, docs/ARCHITECTURE.md "Addresses", `worker/src/services/hosts.ts`): sign-in can
+  start on either API host. Google's `redirect_uri` is `<that host>/api/auth/callback` when the host is in
+  `API_ORIGINS` (else the workers.dev one); the authorised redirect URIs in Google Cloud Console are
+  `https://chinese-learning-api.jeromeswannack.workers.dev/api/auth/callback` and
+  `https://api.jeromelanguage.com/api/auth/callback` (plus `http://localhost:8787/api/auth/callback` for dev).
+  The web page sends `return_to=<its origin>`; the callback sends the browser back there only if it is in
+  `WEB_ORIGINS` (a Pages preview, or localhost for a local API), carried in the state as `.w.<base64url>`;
+  otherwise `FRONTEND_URL` (the pages.dev site). Native apps ignore it.
 - **`?session_token=` in the web app's URL is ignored** except on the Vite dev server (E2E /
   screenshots log in with it) and inside a desktop build from before the exchange (its preload lacks
   `signsInWithCode`). The new desktop app exchanges the code itself and writes the session into the

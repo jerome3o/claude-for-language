@@ -604,27 +604,50 @@ export function parseNativeAuthClient(client: string | null | undefined, appNonc
  * The OAuth `state` is a CSRF nonce; when sign-in starts from an invite link it
  * also carries the invite token (`<nonce>.i.<token>`), and when a native app
  * started it, the app (`<nonce>.c.<client>.<appNonce>`). Both can appear:
- * `<nonce>.c.<client>.<appNonce>.i.<token>`. A sign-in for another app's account
- * than the Chinese app's adds `.a.<app>` (docs/SPANISH_APP.md); no segment = 'zh',
- * exactly as before. The whole string goes into the HttpOnly state cookie and must
- * match on callback, so nothing can be swapped in transit.
+ * `<nonce>.c.<client>.<appNonce>.i.<token>`. A web sign-in also carries the web
+ * app's origin it started from (`.w.<base64url origin>`, Dec 2026: the app has two
+ * web addresses, services/hosts.ts) — re-checked against the allowlist on the way
+ * back. A sign-in for another app's account than the Chinese app's adds `.a.<app>`
+ * (docs/SPANISH_APP.md); no segment = 'zh', exactly as before. The whole string goes
+ * into the HttpOnly state cookie and must match on callback, so nothing can be
+ * swapped in transit.
  */
 export function encodeOAuthState(
   nonce: string,
   inviteToken: string | null | undefined,
   native?: NativeAuthClient | null,
   challenge?: string | null,
+  webOrigin?: string | null,
   app: AppId = 'zh',
 ): string {
   let state = nonce;
   if (native) state += `.c.${native.client}.${native.appNonce}`;
   if (app !== 'zh') state += `.a.${app}`;
+  if (webOrigin && !native) state += `.w.${encodeStatePart(webOrigin)}`;
   if (challenge) state += `.x.${challenge}`;
   if (inviteToken) state += `.i.${inviteToken}`;
   return state;
 }
 
-/** `<nonce>[.c.<client>.<appNonce>][.a.<app>][.x.<challenge>][.i.<invite>]` — none of the parts contain a dot. */
+/** base64url (no padding, no dots) — a state part. */
+function encodeStatePart(text: string): string {
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeStatePart(part: string): string | null {
+  if (!/^[A-Za-z0-9_-]{1,400}$/.test(part)) return null;
+  try {
+    return atob(part.replace(/-/g, '+').replace(/_/g, '/'));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `<nonce>[.c.<client>.<appNonce>][.a.<app>][.w.<webOrigin>][.x.<challenge>][.i.<invite>]` — none of the
+ * parts contain a dot. `webOrigin` is there only when the state carries one, and is NOT
+ * validated here: the callback checks it with `knownWebOrigin` (services/hosts.ts).
+ */
 export function parseOAuthState(state: string | null | undefined): {
   nonce: string;
   inviteToken: string | null;
@@ -633,6 +656,8 @@ export function parseOAuthState(state: string | null | undefined): {
   challenge: string | null;
   /** Which app's account the sign-in is for (no `.a.` segment = the Chinese app); null = an unknown app. */
   app: AppId | null;
+  /** The web app's origin the sign-in started from (unvalidated). */
+  webOrigin?: string;
 } {
   if (!state) return { nonce: '', inviteToken: null, native: null, challenge: null, app: 'zh' };
   const idx = state.indexOf('.i.');
@@ -644,6 +669,13 @@ export function parseOAuthState(state: string | null | undefined): {
     challenge = parseAuthChallenge(head.slice(x + 3));
     head = head.slice(0, x);
   }
+  let webOrigin: string | null = null;
+  const w = head.indexOf('.w.');
+  if (w !== -1) {
+    webOrigin = decodeStatePart(head.slice(w + 3));
+    head = head.slice(0, w);
+  }
+  const web = webOrigin ? { webOrigin } : {};
   let app: AppId | null = 'zh';
   const a = head.indexOf('.a.');
   if (a !== -1) {
@@ -651,9 +683,9 @@ export function parseOAuthState(state: string | null | undefined): {
     head = head.slice(0, a);
   }
   const c = head.indexOf('.c.');
-  if (c === -1) return { nonce: head, inviteToken, native: null, challenge, app };
+  if (c === -1) return { nonce: head, inviteToken, native: null, challenge, app, ...web };
   const [client, appNonce] = head.slice(c + 3).split('.');
-  return { nonce: head.slice(0, c), inviteToken, native: parseNativeAuthClient(client, appNonce), challenge, app };
+  return { nonce: head.slice(0, c), inviteToken, native: parseNativeAuthClient(client, appNonce), challenge, app, ...web };
 }
 
 /**
@@ -724,19 +756,10 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * Where the SPA lives, for redirects and invite URLs. The API and the frontend
- * are on different origins in production, so prefer the caller's Origin (or
- * Referer) and fall back to the deployed Pages URL / local dev server.
+ * Where the SPA lives, for redirects and invite URLs: the caller's Origin / Referer when it
+ * is a known web app (the app has two web addresses), else the default. services/hosts.ts.
  */
-export function resolveFrontendUrl(req: Request): string {
-  const origin = req.headers.get('Origin');
-  if (origin && /^https?:\/\//.test(origin)) return origin;
-  const referer = req.headers.get('Referer');
-  if (referer) {
-    try { return new URL(referer).origin; } catch { /* fall through */ }
-  }
-  return req.url.startsWith('https') ? 'https://chinese-learning-2x9.pages.dev' : 'http://localhost:3000';
-}
+export { resolveFrontendUrl } from './hosts';
 
 // Get all users for admin page
 export async function getAllUsers(db: D1Database): Promise<User[]> {

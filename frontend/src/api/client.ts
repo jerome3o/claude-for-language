@@ -60,10 +60,13 @@ import { clearSignedOut, isSignedOut } from '../services/signedOut';
 import { studyToday } from '../services/studyDay';
 import { provesSignedIn } from '@shared/auth/session';
 import { mediaTokenRefreshDue, setMediaToken, withMediaCredential, type StoredMediaToken } from './mediaToken';
+import { apiBaseFor } from './apiBase';
 
-export const API_BASE = import.meta.env.VITE_API_URL
-  ? import.meta.env.VITE_API_URL
-  : '';
+/** The API this page talks to: by its own host (custom domain → api.jeromelanguage.com), else VITE_API_URL. api/apiBase.ts. */
+export const API_BASE = apiBaseFor(
+  (globalThis as { location?: { hostname?: string } }).location?.hostname,
+  import.meta.env.VITE_API_URL,
+);
 
 /**
  * Local dev only: where `wrangler dev` listens, for the WebSockets (call room, chat live) that

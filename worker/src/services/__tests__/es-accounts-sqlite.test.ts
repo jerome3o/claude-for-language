@@ -188,7 +188,7 @@ describe('the OAuth state and the login parameters', () => {
     const zh = encodeOAuthState('nonce', 'i'.repeat(43), lab, challenge);
     expect(zh).toBe(`nonce.c.lab.${'n'.repeat(20)}.x.${challenge}.i.${'i'.repeat(43)}`);
     expect(parseOAuthState(zh)).toMatchObject({ app: 'zh', native: lab, challenge });
-    const es = encodeOAuthState('nonce', null, native, challenge, 'es');
+    const es = encodeOAuthState('nonce', null, native, challenge, null, 'es');
     expect(parseOAuthState(es)).toEqual({ nonce: 'nonce', inviteToken: null, native, challenge, app: 'es' });
     expect(parseOAuthState('nonce.a.fr.x.' + challenge).app).toBeNull();
   });

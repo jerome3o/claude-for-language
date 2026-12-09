@@ -100,6 +100,12 @@ export interface Env {
   NTFY_TOPIC: string;
   /** Public origin of this worker for links in e-mails (default: the workers.dev URL). */
   PUBLIC_API_URL?: string;
+  /** The web app to send a browser to when its own origin isn't known (services/hosts.ts; default the pages.dev site). */
+  FRONTEND_URL?: string;
+  /** Web app origins sign-in may return to and links may use (comma-separated; services/hosts.ts). Also CORS-allowed. */
+  WEB_ORIGINS?: string;
+  /** This API's public origins — each a Google OAuth redirect URI host (comma-separated; services/hosts.ts). */
+  API_ORIGINS?: string;
   // Email
   SENDGRID_API_KEY: string;
   // E2E testing - enables test auth endpoints (NEVER set in production)
