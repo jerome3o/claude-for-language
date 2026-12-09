@@ -188,7 +188,7 @@ export async function runPumpTick(env: Env, msg: Extract<TtsQueueMessage, { kind
   }
   const userIds = await priorityUserIds(env.DB, env.ADMIN_EMAIL, started);
   const upgradeWindow = await upgradeWindowFor(env.DB, policy.upgradeWindow, started, env.ADMIN_EMAIL);
-  const items = await selectBackfill(env.DB, { now: started, limit: PUMP_PICK, userIds, acceptableHashes: policy.acceptableHashes, upgradeWindow });
+  const items = await selectBackfill(env.DB, { now: started, limit: PUMP_PICK, userIds, acceptableHashes: policy.acceptableHashes, keptStored: policy.keptStored, upgradeWindow });
   // The upgrade tier's clips are made under a policy where the backup provider's clip is not current.
   const upgradePolicy = upgradeClipPolicy(policy);
   if (items.length === 0) {
