@@ -17,25 +17,22 @@
  *   detached when there is no ctx); every failure is swallowed (one console.warn).
  * - Never pass codes, tokens, cookies, verifiers or request bodies — the row has no place for
  *   them and `sanitizeDetail` drops such keys anyway.
- * - High-volume kinds (`COALESCED_KINDS`) are written at most once per aggregate every 10 s per
- *   isolate; the hits held back ride on the next write (counts are approximate by design).
+ * - Every kind but `signin.*` / `email_code.*` is coalesced (`SecurityLogWriter`): an aggregate is
+ *   written at most once every 10 s per isolate; the hits held back ride on a later write (the next
+ *   hit, or the sweep on any later call) — counts are approximate by design. An anonymous IP adds
+ *   at most 20 path classes per kind per day per isolate (then `(many)`).
  *
  * In a Hono handler: `recordSecurityEvent(c.env, securityCtx(c), { kind, request: c.req.raw, … })`,
  * or `recordFromContext(c, { kind, … })`.
  */
 import type { Context } from 'hono';
 import {
-  COALESCED_KINDS,
-  SECURITY_COALESCE_MS,
-  SECURITY_MAX_ROWS_PER_DAY,
   SECURITY_RETENTION_DAYS,
+  SecurityLogWriter,
   addDays,
-  aggKeyOf,
   buildSecurityRow,
   utcDay,
-  writeSecurityRow,
   type SecurityKind,
-  type SecurityRow,
 } from '@shared/security/log';
 
 export type { SecurityKind } from '@shared/security/log';
@@ -64,15 +61,14 @@ type LogEnv = { DB?: D1Database } | null | undefined;
 
 interface RecordOptions {
   now?: number;
-  maxRowsPerDay?: number;
 }
 
-/** Per isolate: when each high-volume aggregate was last written + the hits held back since. */
-const held = new Map<string, { lastWriteAt: number; pending: number }>();
+/** Per isolate: the coalescing writer (held-back hits, path-class caps, full days). */
+let writer = new SecurityLogWriter();
 
-/** Tests: forget the held-back counts. */
-export function resetSecurityLog(): void {
-  held.clear();
+/** Tests: forget the held-back counts (and optionally use other limits). */
+export function resetSecurityLog(opts?: ConstructorParameters<typeof SecurityLogWriter>[0]): void {
+  writer = new SecurityLogWriter(opts);
 }
 
 /** The request facts the log keeps (Cloudflare's `cf` object is absent in dev / tests). */
@@ -98,24 +94,6 @@ export function requestFacts(req: Request | null | undefined): {
   };
 }
 
-/**
- * The row to write now with how many hits, or null when this hit is held back (a high-volume
- * aggregate written less than `SECURITY_COALESCE_MS` ago in this isolate).
- */
-function takeHits(row: SecurityRow, now: number): number | null {
-  if (!COALESCED_KINDS.has(row.kind)) return 1;
-  const key = aggKeyOf(row);
-  const h = held.get(key);
-  if (h && now - h.lastWriteAt < SECURITY_COALESCE_MS) {
-    h.pending += 1;
-    return null;
-  }
-  const count = 1 + (h?.pending ?? 0);
-  if (held.size > 2000) held.clear();
-  held.set(key, { lastWriteAt: now, pending: 0 });
-  return count;
-}
-
 export function recordSecurityEvent(env: LogEnv, ctx: WaitUntilCtx | null | undefined, event: SecurityEventInput, opts: RecordOptions = {}): void {
   try {
     const db = env?.DB;
@@ -139,9 +117,9 @@ export function recordSecurityEvent(env: LogEnv, ctx: WaitUntilCtx | null | unde
       app: event.app,
       detail: event.detail,
     });
-    const count = takeHits(row, now);
-    if (count === null) return;
-    const write = writeSecurityRow(db, row, count, opts.maxRowsPerDay ?? SECURITY_MAX_ROWS_PER_DAY).catch((err) => {
+    const writes = writer.take(row, now);
+    if (!writes.length) return;
+    const write = writer.write(db, writes, (err) => {
       console.warn('[security-log] write failed:', err instanceof Error ? err.message : 'unknown');
     });
     if (ctx) {

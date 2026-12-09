@@ -2,6 +2,7 @@
 
 exports[`buildSecurityReport > builds every section from the seeded week (snapshot of the text the admin gets) 1`] = `
 "Health & security report — 2026-11-30 to 2026-12-06 (7 days, UTC; compared with the 7 days before)
+Counts from the security log are approximate (hits are batched per server instance; a few can be lost).
 
 ## Things to look at
 - [high] victim@example.com: 6 wrong sign-in codes — someone may be guessing codes for this account.
@@ -40,14 +41,13 @@ exports[`buildSecurityReport > builds every section from the seeded week (snapsh
 
 ## Probing
 - By kind: probe.not_found 165 (↑ from 0) · auth.invalid_session 60 (↑ from 10) · invite.invalid 12 (↑ from 0) · email_code.verify_failed 6 (↑ from 0) · admin.denied 3 (↑ from 0) · email_code.unknown_email 3 (↑ from 0) · signin.refused 2 (↑ from 0) · mcp_oauth.failed 1 (↑ from 0)
-- Distinct IPs: 5 (↑ from 1)
+- Distinct IPs: 4 (↑ from 1)
 - [new] 203.0.113.7 — 165 hits · NL, Example Hosting BV · probe.not_found · /wp-login.php /.env
 - 198.51.100.23 — 72 hits · US, Example Cloud · auth.invalid_session, invite.invalid · /api/sync/changes /api/invites/:id/public
 - [new] 203.0.113.50 — 9 hits · VN, Example Datacenter · email_code.unknown_email, email_code.verify_failed
-- [new] 192.0.2.44 — 3 hits · GB, Example Broadband · admin.denied · /api/admin/users
 - [new] 203.0.113.99 — 3 hits · BR, Example Mobile · mcp_oauth.failed, signin.refused
-- Networks: [new] Example Hosting BV 165 (1 IP) · Example Cloud 72 (1 IP) · [new] Example Datacenter 9 (1 IP) · [new] Example Broadband 3 (1 IP) · [new] Example Mobile 2 (1 IP)
-- Countries: NL 165 · US 72 · VN 9 · BR 3 · GB 3
+- Networks: [new] Example Hosting BV 165 (1 IP) · Example Cloud 72 (1 IP) · [new] Example Datacenter 9 (1 IP) · [new] Example Mobile 2 (1 IP) · [new] unknown 1 (1 IP)
+- Countries: NL 165 · US 72 · VN 9 · BR 3
 - Scanner paths: wordpress 140 (1 IP) · dotenv 25 (1 IP)
 
 ## Detail

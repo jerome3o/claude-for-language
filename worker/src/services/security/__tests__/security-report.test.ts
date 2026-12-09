@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createSqliteD1, type SqliteD1 } from '../../__tests__/sqlite-d1';
-import { buildSecurityReport, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, SECURITY_REPORT_CRON, type TtsProviderLine } from '../report';
+import { buildSecurityReport, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, type TtsProviderLine } from '../report';
 import { buildSecurityRow, writeSecurityRow, type SecurityKind } from '@shared/security/log';
 import type { Env } from '../../../types';
 
@@ -123,6 +123,26 @@ describe('buildSecurityReport', () => {
     expect(reportSubject(report)).toBe('Health & security: 11 things to look at (30 Nov – 6 Dec)');
   });
 
+  it('less noise: the owner signing in to his test accounts, a few anonymous admin probes and signed-in rows are not alarms', async () => {
+    db = await createSqliteD1();
+    db.raw.run("INSERT INTO users (id, email, name, role, is_admin) VALUES ('admin-1', 'admin@x.test', 'Admin', 'student', 1)");
+    const home = { ip: '192.0.2.10', country: 'GB' };
+    for (const [id, email] of [['admin-1', 'admin@x.test'], ['t1', 'test1@x.test'], ['t2', 'test2@x.test']]) {
+      await ev('signin.success', 2, 1, { ...home, pathClass: 'google:web', userId: id, email });
+    }
+    await ev('admin.denied', 2, 4, { ip: '203.0.113.200', pathClass: '/api/admin/users', path: '/api/admin/users' });
+    await ev('access.forbidden', 2, 30, { ...home, pathClass: '/api/decks/:id', path: '/api/decks/:id', userId: 't1' });
+    const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => [], now: NOW });
+    expect(report.flags.map((f) => [f.rule, f.severity])).toEqual([['admin_attempts', 'info']]);
+    // Signed-in rows stay in the totals but not in the top IPs.
+    expect(report.probing.totals.find((t) => t.kind === 'access.forbidden')?.count).toBe(30);
+    expect(report.probing.top_ips.map((i) => i.ip)).toEqual(['203.0.113.200']);
+    // One failed attempt among the accounts makes it an alarm.
+    await ev('signin.refused', 2, 1, { ...home, pathClass: 'invite_only', email: 'stranger@example.com' });
+    const again = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => [], now: NOW });
+    expect(again.flags.find((f) => f.rule === 'ip_many_accounts')).toMatchObject({ severity: 'high' });
+  });
+
   it('a quiet week says so', async () => {
     const quiet = await createSqliteD1();
     db = quiet;
@@ -143,12 +163,15 @@ describe('buildSecurityReport', () => {
 });
 
 describe('the Monday cron', () => {
-  it('is its own trigger in wrangler.toml, apart from the hourly / daily ones', () => {
+  it('adds no cron trigger: the existing hourly one runs it on Monday in the 07 UTC hour', () => {
     const toml = fs.readFileSync(path.resolve(__dirname, '../../../../wrangler.toml'), 'utf8');
     const crons = JSON.parse(/crons\s*=\s*(\[[^\]]*\])/.exec(toml)![1]) as string[];
+    expect(crons).toEqual(['17 3 * * *', '0 23 * * *', '0 0 * * *', '37 * * * *']);
     expect(crons).toContain(SECURITY_REPORT_CRON);
-    expect(crons.filter((c) => c === SECURITY_REPORT_CRON)).toHaveLength(1);
-    expect(SECURITY_REPORT_CRON).toBe('10 7 * * 1');
+    expect(securityReportDue('37 * * * *', Date.parse('2026-12-07T07:37:00Z'))).toBe(true);
+    expect(securityReportDue('37 * * * *', Date.parse('2026-12-07T08:37:00Z'))).toBe(false);
+    expect(securityReportDue('37 * * * *', Date.parse('2026-12-08T07:37:00Z'))).toBe(false);
+    expect(securityReportDue('17 3 * * *', Date.parse('2026-12-07T07:37:00Z'))).toBe(false);
   });
 
   it('e-mails the last 7 full days to ADMIN_EMAIL, and never in test mode', async () => {
@@ -165,22 +188,37 @@ describe('the Monday cron', () => {
     expect(params).toMatchObject({ to: 'admin@x.test', kind: 'security_report', subject: 'Health & security: 11 things to look at (30 Nov – 6 Dec)' });
     expect(params.textContent).toContain('2026-11-30 to 2026-12-06');
     expect(params.htmlContent).toContain('<h3');
+    // A retried / duplicate run of the same week sends nothing.
+    expect(await runWeeklySecurityReport(env({ ADMIN_EMAIL: 'admin@x.test', SENDGRID_API_KEY: 'k' } as Partial<Env>), NOW + 60_000, { send, tts })).toMatchObject({ sent: false, reason: 'already_sent' });
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('runs ONLY the report on its cron: the hourly / daily jobs (e.g. the prunes) do not run', async () => {
+  it('a failed send gives the week back (a retried hour may try again)', async () => {
+    const tts = async () => PAUSED;
+    const fail = vi.fn(async () => false);
+    expect(await runWeeklySecurityReport(env({ ADMIN_EMAIL: 'admin@x.test', SENDGRID_API_KEY: 'k' } as Partial<Env>), NOW, { send: fail, tts })).toMatchObject({ sent: false, reason: 'send_failed' });
+    const ok = vi.fn(async () => true);
+    expect(await runWeeklySecurityReport(env({ ADMIN_EMAIL: 'admin@x.test', SENDGRID_API_KEY: 'k' } as Partial<Env>), NOW, { send: ok, tts })).toMatchObject({ sent: true });
+  });
+
+  it('scheduled(): the hourly run on Monday 07:37 UTC runs the report; other hours / days do not', async () => {
     const worker = (await import('../../../index')).default;
-    // Rows the daily prunes would delete.
-    await ev('auth.no_session', 120, 1, { ip: 'old' });
-    db.raw.run("INSERT INTO usage_events (id, user_id, ts, received_at, platform, event, props) VALUES ('old1', 'stu-1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'web', 'app.open', '{}')");
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const waits: Promise<unknown>[] = [];
-    const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
-    await worker.scheduled({ cron: SECURITY_REPORT_CRON, scheduledTime: NOW } as ScheduledEvent, env({ E2E_TEST_MODE: 'true' } as Partial<Env>), ctx);
-    await Promise.all(waits);
-    const jobs = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"type":"cron"')).map((l) => JSON.parse(l).job);
-    log.mockRestore();
-    expect(jobs).toEqual(['security_report']);
-    expect(db.rows("SELECT ip FROM security_events WHERE ip = 'old'")).toHaveLength(1);
-    expect(db.rows("SELECT id FROM usage_events WHERE id = 'old1'")).toHaveLength(1);
-  }, 120_000);
+    const run = async (at: number) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const waits: Promise<unknown>[] = [];
+      const ctx = { waitUntil: (p: Promise<unknown>) => void waits.push(p.catch(() => {})), passThroughOnException: () => {} } as unknown as ExecutionContext;
+      await worker.scheduled({ cron: SECURITY_REPORT_CRON, scheduledTime: at } as ScheduledEvent, env({ E2E_TEST_MODE: 'true' } as Partial<Env>), ctx);
+      await Promise.all(waits);
+      const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"job":"security_report"')).map((l) => JSON.parse(l));
+      log.mockRestore();
+      err.mockRestore();
+      warn.mockRestore();
+      return lines;
+    };
+    expect(await run(Date.parse('2026-12-07T07:37:00Z'))).toEqual([expect.objectContaining({ job: 'security_report', sent: false, reason: 'test_mode' })]);
+    expect(await run(Date.parse('2026-12-07T08:37:00Z'))).toEqual([]);
+    expect(await run(Date.parse('2026-12-08T07:37:00Z'))).toEqual([]);
+  }, 180_000);
 });

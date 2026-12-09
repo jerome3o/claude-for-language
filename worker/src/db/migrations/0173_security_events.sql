@@ -4,7 +4,8 @@
 --
 -- Every row is an aggregate: one per (UTC day, kind, ip, path_class, subject = e-mail or user
 -- id), keyed by agg_key, with a running `count` — a scanner's thousands of hits are one row.
--- At most 5,000 rows a day; past that only the day's 'log.overflow' row counts.
+-- At most 5,000 rows a day (counted by the day's 'log.rows' row); past that only the day's
+-- 'log.overflow' row counts.
 CREATE TABLE IF NOT EXISTS security_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   agg_key TEXT NOT NULL UNIQUE,
@@ -30,3 +31,5 @@ CREATE TABLE IF NOT EXISTS security_events (
 
 CREATE INDEX IF NOT EXISTS idx_security_events_day_kind ON security_events(day, kind);
 CREATE INDEX IF NOT EXISTS idx_security_events_ip_day ON security_events(ip, day);
+CREATE INDEX IF NOT EXISTS idx_security_events_user ON security_events(user_id);
+CREATE INDEX IF NOT EXISTS idx_security_events_email ON security_events(email);

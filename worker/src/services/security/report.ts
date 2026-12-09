@@ -7,8 +7,9 @@
  *
  * - `buildSecurityReport(env, { fromDay, toDay })` → the data (the admin route's JSON);
  * - `renderReportText` / `renderReportHtml` → the e-mail bodies (and the MCP tool's text);
- * - `runWeeklySecurityReport(env, now)` → the Monday cron: the 7 full UTC days before today,
- *   e-mailed to ADMIN_EMAIL (skipped in E2E_TEST_MODE / without SendGrid).
+ * - `runWeeklySecurityReport(env, now)` → Monday's 07:37 UTC run of the existing hourly cron
+ *   (`securityReportDue`): the 7 full UTC days before today, e-mailed to ADMIN_EMAIL once a week
+ *   (claimed in app_keys; skipped in E2E_TEST_MODE / without SendGrid).
  */
 import { PROBE_KINDS, addDays, utcDay, type SecurityKind } from '@shared/security/log';
 import type { Env } from '../../types';
@@ -17,8 +18,19 @@ import { sendEmail } from '../email';
 import { loadTtsConfig } from '../tts/config';
 import { providerStatuses } from '../../routes/audio-settings';
 
-/** Monday 07:10 UTC (wrangler.toml [triggers]); `scheduled()` runs ONLY the report on it. */
-export const SECURITY_REPORT_CRON = '10 7 * * 1';
+/**
+ * No cron of its own (the Free plan caps cron triggers per account): the existing hourly cron
+ * (wrangler.toml, :37) sends it on Monday in the 07 UTC hour, alongside its other jobs.
+ */
+export const SECURITY_REPORT_CRON = '37 * * * *';
+export const SECURITY_REPORT_WEEKDAY = 1; // Monday (getUTCDay)
+export const SECURITY_REPORT_HOUR_UTC = 7;
+
+/** Is this cron run the weekly report's? (the hourly cron, Monday, 07 UTC). Pure. */
+export function securityReportDue(cron: string, now: number): boolean {
+  const d = new Date(now);
+  return cron === SECURITY_REPORT_CRON && d.getUTCDay() === SECURITY_REPORT_WEEKDAY && d.getUTCHours() === SECURITY_REPORT_HOUR_UTC;
+}
 
 export interface ReportWindow {
   from_day: string;
@@ -94,6 +106,7 @@ export interface ReportDeps {
 export const FLAG_RULES = {
   emailCodeFailures: 5,
   accountsPerIp: 3,
+  anonymousAdminHits: 20,
   spike401Min: 50,
   spikeFactor: 2,
   inviteGuessesPerIp: 10,
@@ -257,18 +270,18 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   const totals = PROBE_KINDS.map((k) => ({ kind: k, count: num(totalsNow.find((r) => r.kind === k)?.n), prev: prevMap.get(k) ?? 0 }))
     .filter((t) => t.count > 0 || t.prev > 0)
     .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
-  const distinct = async (f: string, t: string) => num((await one<{ n: number }>(db, `SELECT COUNT(DISTINCT ip) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND day BETWEEN ? AND ?`, f, t))?.n);
+  const distinct = async (f: string, t: string) => num((await one<{ n: number }>(db, `SELECT COUNT(DISTINCT ip) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ?`, f, t))?.n);
   const distinctIps = await distinct(from, to);
   const prevDistinctIps = await distinct(pFrom, pTo);
 
   const ipRows = await all<{ ip: string; n: number; country: string | null; as_org: string | null; kinds: string }>(db,
     `SELECT ip, SUM(count) AS n, MAX(country) AS country, MAX(as_org) AS as_org, GROUP_CONCAT(DISTINCT kind) AS kinds
-       FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND day BETWEEN ? AND ?
+       FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ?
       GROUP BY ip ORDER BY n DESC, ip LIMIT 10`, from, to);
   const topIps: SecurityReport['probing']['top_ips'] = [];
   for (const r of ipRows) {
     const paths = await all<{ path: string; n: number }>(db,
-      `SELECT path, SUM(count) AS n FROM security_events WHERE ip = ? AND kind IN (${PROBE_SQL_LIST}) AND path IS NOT NULL AND day BETWEEN ? AND ? GROUP BY path ORDER BY n DESC, path LIMIT 3`, r.ip, from, to);
+      `SELECT path, SUM(count) AS n FROM security_events WHERE ip = ? AND user_id IS NULL AND kind IN (${PROBE_SQL_LIST}) AND path IS NOT NULL AND day BETWEEN ? AND ? GROUP BY path ORDER BY n DESC, path LIMIT 3`, r.ip, from, to);
     const seen = await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM security_events WHERE ip = ? AND day BETWEEN ? AND ?`, r.ip, pFrom, pTo);
     topIps.push({
       ip: r.ip,
@@ -282,12 +295,12 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   }
   const netRows = await all<{ network: string; n: number; ips: number }>(db,
     `SELECT COALESCE(as_org, CASE WHEN asn IS NOT NULL THEN 'AS' || asn END, 'unknown') AS network, SUM(count) AS n, COUNT(DISTINCT ip) AS ips
-       FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND day BETWEEN ? AND ? GROUP BY network ORDER BY n DESC, network LIMIT 5`, from, to);
+       FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? GROUP BY network ORDER BY n DESC, network LIMIT 5`, from, to);
   const prevNets = new Set((await all<{ network: string }>(db,
-    `SELECT DISTINCT COALESCE(as_org, CASE WHEN asn IS NOT NULL THEN 'AS' || asn END, 'unknown') AS network FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND day BETWEEN ? AND ?`, pFrom, pTo)).map((r) => r.network));
+    `SELECT DISTINCT COALESCE(as_org, CASE WHEN asn IS NOT NULL THEN 'AS' || asn END, 'unknown') AS network FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ?`, pFrom, pTo)).map((r) => r.network));
   const topNetworks = netRows.map((r) => ({ network: r.network, count: num(r.n), ips: num(r.ips), is_new: !prevNets.has(r.network) }));
   const topCountries = (await all<{ country: string; n: number }>(db,
-    `SELECT COALESCE(country, '??') AS country, SUM(count) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND day BETWEEN ? AND ? GROUP BY country ORDER BY n DESC, country LIMIT 5`, from, to))
+    `SELECT COALESCE(country, '??') AS country, SUM(count) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? GROUP BY country ORDER BY n DESC, country LIMIT 5`, from, to))
     .map((r) => ({ country: r.country, count: num(r.n) }));
   const scannerHits = (await all<{ family: string; n: number; ips: number }>(db,
     `SELECT path_class AS family, SUM(count) AS n, COUNT(DISTINCT ip) AS ips FROM security_events WHERE kind = 'probe.not_found' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC, family`, from, to))
@@ -357,20 +370,28 @@ async function computeFlags(db: D1Database, r: SecurityReport): Promise<ReportFl
     from, to, FLAG_RULES.emailCodeFailures)) {
     flags.push({ rule: 'email_code_failures', severity: 'high', message: `${row.email}: ${num(row.n)} wrong sign-in codes — someone may be guessing codes for this account.` });
   }
-  // One IP signing in / failing as many different accounts.
+  // One IP signing in / failing as many different accounts — only when some of it FAILED (the
+  // owner signing in to a few test accounts from home is not an attack).
   for (const row of await all<{ ip: string; n: number; country: string | null; as_org: string | null }>(db,
     `SELECT ip, COUNT(DISTINCT COALESCE(email, user_id)) AS n, MAX(country) AS country, MAX(as_org) AS as_org FROM security_events
-      WHERE kind IN ('signin.success', 'signin.refused', 'email_code.verify_failed', 'email_code.unknown_email', 'email_code.sent', 'mcp_oauth.failed')
+      WHERE kind IN ('signin.success', 'signin.refused', 'email_code.verify_failed', 'email_code.unknown_email', 'email_code.locked', 'email_code.sent', 'mcp_oauth.failed')
         AND ip != '' AND COALESCE(email, user_id) IS NOT NULL AND day BETWEEN ? AND ?
-      GROUP BY ip HAVING n >= ? ORDER BY n DESC LIMIT 5`, from, to, FLAG_RULES.accountsPerIp)) {
+      GROUP BY ip
+     HAVING n >= ? AND SUM(CASE WHEN kind IN ('signin.refused', 'email_code.verify_failed', 'email_code.unknown_email', 'email_code.locked', 'mcp_oauth.failed') THEN 1 ELSE 0 END) > 0
+      ORDER BY n DESC LIMIT 5`, from, to, FLAG_RULES.accountsPerIp)) {
     flags.push({ rule: 'ip_many_accounts', severity: 'high', message: `${row.ip} (${[row.country, row.as_org].filter(Boolean).join(', ') || 'unknown network'}) signed in or tried to as ${num(row.n)} different accounts — a shared network, or someone trying accounts.` });
   }
-  // Admin routes by non-admins.
+  // Admin routes by non-admins: high for a signed-in non-admin account, or many anonymous hits.
   const admin = total('admin.denied');
   if (admin.count > 0) {
-    const who = await all<{ who: string; n: number }>(db,
-      `SELECT COALESCE(email, user_id, ip) AS who, SUM(count) AS n FROM security_events WHERE kind = 'admin.denied' AND day BETWEEN ? AND ? GROUP BY who ORDER BY n DESC LIMIT 3`, from, to);
-    flags.push({ rule: 'admin_attempts', severity: 'high', message: `${admin.count} request(s) to admin routes by non-admins (${who.map((w) => `${w.who} ×${num(w.n)}`).join(', ')}) — refused, but worth knowing who.` });
+    const who = await all<{ who: string; n: number; signed_in: number }>(db,
+      `SELECT COALESCE(s.email, s.user_id, s.ip) AS who, SUM(s.count) AS n, MAX(CASE WHEN s.user_id IS NOT NULL AND COALESCE(u.is_admin, 0) = 0 THEN 1 ELSE 0 END) AS signed_in
+         FROM security_events s LEFT JOIN users u ON u.id = s.user_id
+        WHERE s.kind = 'admin.denied' AND s.day BETWEEN ? AND ? GROUP BY who ORDER BY n DESC LIMIT 5`, from, to);
+    const accounts = who.filter((w) => num(w.signed_in) > 0);
+    const anonymous = who.filter((w) => num(w.signed_in) === 0).reduce((n, w) => n + num(w.n), 0);
+    const severity = accounts.length > 0 || anonymous >= FLAG_RULES.anonymousAdminHits ? 'high' : 'info';
+    flags.push({ rule: 'admin_attempts', severity, message: `${admin.count} request(s) to admin routes by non-admins (${who.slice(0, 3).map((w) => `${w.who} ×${num(w.n)}`).join(', ')}) — refused, but worth knowing who.` });
   }
   // Invite tokens guessed.
   for (const row of await all<{ ip: string; n: number }>(db,
@@ -508,7 +529,10 @@ export function reportSubject(r: SecurityReport): string {
 }
 
 export function renderReportText(r: SecurityReport): string {
-  const out = [`Health & security report — ${r.window.from_day} to ${r.window.to_day} (${r.window.days} day${r.window.days === 1 ? '' : 's'}, UTC; compared with the ${r.window.days} days before)`];
+  const out = [
+    `Health & security report — ${r.window.from_day} to ${r.window.to_day} (${r.window.days} day${r.window.days === 1 ? '' : 's'}, UTC; compared with the ${r.window.days} days before)`,
+    'Counts from the security log are approximate (hits are batched per server instance; a few can be lost).',
+  ];
   for (const s of reportSections(r)) {
     out.push('', `## ${s.title}`, ...s.lines.map((l) => `- ${l}`));
   }
@@ -522,7 +546,7 @@ export function renderReportHtml(r: SecurityReport): string {
   const parts: string[] = [
     '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:14px;line-height:1.45;color:#1d2939;max-width:720px">',
     `<h2 style="font-size:18px;margin:0 0 4px">Health &amp; security report</h2>`,
-    `<p style="margin:0 0 12px;color:#475467">${esc(r.window.from_day)} to ${esc(r.window.to_day)} (${r.window.days} days, UTC) · compared with the ${r.window.days} days before</p>`,
+    `<p style="margin:0 0 12px;color:#475467">${esc(r.window.from_day)} to ${esc(r.window.to_day)} (${r.window.days} days, UTC) · compared with the ${r.window.days} days before · counts are approximate</p>`,
   ];
   for (const s of reportSections(r)) {
     parts.push(`<h3 style="font-size:15px;margin:16px 0 6px">${esc(s.title)}</h3><ul style="margin:0;padding-left:18px">`);
@@ -540,7 +564,10 @@ export function renderReportHtml(r: SecurityReport): string {
 
 export type WeeklyReportResult = { sent: boolean; reason?: string; flags: number; subject: string };
 
-/** The Monday cron: the 7 full UTC days before today, e-mailed to ADMIN_EMAIL. */
+/** The app_keys row that says this week's report went out (a retried / duplicate hour never sends twice). */
+export const reportSentKey = (toDay: string) => `security_report_sent:${toDay}`;
+
+/** The Monday run: the 7 full UTC days before today, e-mailed to ADMIN_EMAIL once. */
 export async function runWeeklySecurityReport(env: Env, now: number, deps: ReportDeps & { send?: typeof sendEmail } = {}): Promise<WeeklyReportResult> {
   const toDay = addDays(utcDay(now), -1);
   const report = await buildSecurityReport(env, { toDay, days: 7 }, { ...deps, now });
@@ -549,6 +576,10 @@ export async function runWeeklySecurityReport(env: Env, now: number, deps: Repor
   if (env.E2E_TEST_MODE === 'true') return { ...base, sent: false, reason: 'test_mode' };
   if (!env.ADMIN_EMAIL) return { ...base, sent: false, reason: 'no_admin_email' };
   if (!env.SENDGRID_API_KEY) return { ...base, sent: false, reason: 'no_sendgrid' };
+  // Claimed BEFORE sending: a second run of the same week finds the row and stops.
+  const claimKey = reportSentKey(toDay);
+  const claim = await env.DB.prepare('INSERT OR IGNORE INTO app_keys (name, value) VALUES (?, ?)').bind(claimKey, new Date(now).toISOString()).run();
+  if (!Number(claim.meta?.changes ?? 0)) return { ...base, sent: false, reason: 'already_sent' };
   const send = deps.send ?? sendEmail;
   const ok = await send(env.SENDGRID_API_KEY, {
     to: env.ADMIN_EMAIL,
@@ -557,5 +588,7 @@ export async function runWeeklySecurityReport(env: Env, now: number, deps: Repor
     htmlContent: renderReportHtml(report),
     kind: 'security_report',
   });
+  // A failed send gives the claim back, so a retried run of the same hour may try again.
+  if (!ok) await env.DB.prepare('DELETE FROM app_keys WHERE name = ?').bind(claimKey).run().catch(() => {});
   return { ...base, sent: ok, ...(ok ? {} : { reason: 'send_failed' }) };
 }

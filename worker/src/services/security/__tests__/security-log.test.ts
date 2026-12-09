@@ -13,7 +13,7 @@ import { pruneSecurityEvents, recordFromContext, recordSecurityEvent, resetSecur
 import cspReport from '../../../routes/csp-report';
 import authSession from '../../../routes/auth-session';
 import securityRoutes from '../../../routes/security';
-import { buildSecurityRow, classifyProbePath, redactPath, sanitizeDetail, writeSecurityRow, SECURITY_COALESCE_MS } from '@shared/security/log';
+import { buildSecurityRow, classifyProbePath, redactPath, sanitizeDetail, writeSecurityRow, SECURITY_COALESCE_MS, SecurityLogWriter, type SecurityDb } from '@shared/security/log';
 import type { Env } from '../../../types';
 
 const NOW = Date.parse('2026-12-03T12:00:00Z');
@@ -27,7 +27,14 @@ function ctx() {
   return { promises, waitUntil: (p: Promise<unknown>) => void promises.push(p), passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext & { promises: Promise<unknown>[] };
 }
 
-const rows = (kind?: string) => db.rows<Row>(`SELECT * FROM security_events ${kind ? 'WHERE kind = ?' : ''} ORDER BY id`, kind ? [kind] : []);
+const rows = (kind?: string) => db.rows<Row>(`SELECT * FROM security_events WHERE kind != 'log.rows' ${kind ? 'AND kind = ?' : ''} ORDER BY id`, kind ? [kind] : []);
+
+/** A D1 wrapper that counts statements (how many queries one hit costs). */
+function counting(inner: SqliteD1) {
+  const sql: string[] = [];
+  const wrapped = { prepare: (q: string) => { sql.push(q); return inner.prepare(q); } } as unknown as D1Database & SecurityDb;
+  return { db: wrapped, sql };
+}
 
 function req(path: string, init: RequestInit & { ip?: string; country?: string; asOrg?: string } = {}) {
   const headers = new Headers(init.headers);
@@ -108,6 +115,41 @@ describe('recordSecurityEvent', () => {
     expect(rows('probe.not_found')[0].count).toBe(52);
   });
 
+  it('coalesces EVERY anonymous kind: a loop of admin / invite / OAuth failures is one write per 10 s, not one per request', async () => {
+    const { db: counted, sql } = counting(db);
+    const c = ctx();
+    for (let i = 0; i < 100; i++) {
+      for (const kind of ['admin.denied', 'invite.invalid', 'oauth.error', 'oauth.state_mismatch', 'auth.exchange_refused', 'cost_guard.trip'] as const) {
+        recordSecurityEvent({ DB: counted }, c, { kind, pathClass: 'x', request: req('/api/admin/users') }, { now: NOW + i * 50 });
+      }
+    }
+    await Promise.all(c.promises);
+    expect(c.promises.length).toBe(6); // one write per kind for 600 hits
+    expect(sql.length).toBeLessThanOrEqual(6 * 5); // ≤ 5 statements a new aggregate (parallel first rows of a day re-claim), never 600
+    // sign-ins and e-mail codes stay immediate
+    const before = c.promises.length;
+    for (let i = 0; i < 3; i++) recordSecurityEvent({ DB: counted }, c, { kind: 'email_code.verify_failed', email: 'v@x.test', request: req('/api/auth/email/verify') }, { now: NOW + 6000 + i });
+    expect(c.promises.length - before).toBe(3);
+  });
+
+  it('flushes held-back hits on a later call once their window passed (no hits lost to an idle aggregate)', async () => {
+    const c = ctx();
+    for (let i = 0; i < 5; i++) recordSecurityEvent({ DB: db }, c, { kind: 'auth.no_session', pathClass: '/api/decks', request: req('/api/decks') }, { now: NOW + i });
+    // A different aggregate, 11 s later: the sweep writes the 4 held-back hits too.
+    recordSecurityEvent({ DB: db }, c, { kind: 'probe.not_found', pathClass: 'php', request: req('/x.php') }, { now: NOW + 11_000 });
+    for (const p of c.promises) await p;
+    expect(rows('auth.no_session')[0].count).toBe(5);
+    expect(rows('probe.not_found')[0].count).toBe(1);
+  });
+
+  it('caps the path classes one anonymous IP can invent per kind per day', () => {
+    const w = new SecurityLogWriter({ maxClassesPerIp: 3, windowMs: 0 });
+    const classes = [0, 1, 2, 3, 4].map((i) => w.take(buildSecurityRow({ kind: 'csp.violation', at: NOW, ip: '203.0.113.9', pathClass: `script-src https://o${i}.example` }), NOW)[0].row.path_class);
+    expect(classes.slice(3)).toEqual(['(many)', '(many)']);
+    // A signed-in user's rows are not folded.
+    expect(w.take(buildSecurityRow({ kind: 'csp.violation', at: NOW, ip: '203.0.113.9', userId: 'stu-1', pathClass: 'img-src https://o9.example' }), NOW)[0].row.path_class).toBe('img-src https://o9.example');
+  });
+
   it('caps rows per day: past the cap only the day\'s log.overflow row counts', async () => {
     const day = '2026-12-03';
     for (let i = 0; i < 4; i++) {
@@ -120,14 +162,26 @@ describe('recordSecurityEvent', () => {
     expect(r.filter((x) => x.kind === 'probe.not_found').length).toBe(3);
     expect(r.find((x) => x.kind === 'log.overflow')).toEqual({ kind: 'log.overflow', ip: '', path_class: 'probe.not_found', count: 6 });
     expect(r.find((x) => x.ip === '198.51.100.0')!.count).toBe(2);
+    expect(r.find((x) => x.kind === 'log.rows')!.count).toBe(3); // the day's budget counter, no COUNT(*)
+  });
+
+  it('a day found full is remembered: a new key past the cap costs 2 statements (update miss + overflow)', async () => {
+    const full = new Set<string>();
+    for (let i = 0; i < 2; i++) await writeSecurityRow(db, buildSecurityRow({ kind: 'probe.not_found', at: NOW, ip: `198.51.100.${i}` }), 1, 2, full);
+    expect(await writeSecurityRow(db, buildSecurityRow({ kind: 'probe.not_found', at: NOW, ip: '198.51.100.7' }), 1, 2, full)).toBe('overflow');
+    expect(full.has('2026-12-03')).toBe(true);
+    const { db: counted, sql } = counting(db);
+    expect(await writeSecurityRow(counted, buildSecurityRow({ kind: 'probe.not_found', at: NOW, ip: '198.51.100.8' }), 1, 2, full)).toBe('overflow');
+    expect(sql.length).toBe(2);
+    expect(sql.join(' ')).not.toMatch(/COUNT\(\*\)/);
   });
 
   it('retention: the daily prune deletes days older than 90', async () => {
     for (const daysAgo of [0, 89, 90, 91, 200]) {
       await writeSecurityRow(db, buildSecurityRow({ kind: 'auth.no_session', at: NOW - daysAgo * 86_400_000, ip: `ip-${daysAgo}` }));
     }
-    expect(await pruneSecurityEvents(db, NOW)).toBe(2);
-    expect(db.rows<{ ip: string }>('SELECT ip FROM security_events ORDER BY ip').map((r) => r.ip)).toEqual(['ip-0', 'ip-89', 'ip-90']);
+    expect(await pruneSecurityEvents(db, NOW)).toBe(4); // 2 rows + their days' budget counters
+    expect(db.rows<{ ip: string }>("SELECT ip FROM security_events WHERE kind != 'log.rows' ORDER BY ip").map((r) => r.ip)).toEqual(['ip-0', 'ip-89', 'ip-90']);
   });
 
   it('redacts ids / tokens / e-mails in paths and classifies scanner paths', () => {
@@ -195,7 +249,7 @@ describe('the status-based middleware', () => {
     await call('/favicon.ico');
 
     const got = db.rows<{ kind: string; path_class: string; count: number; user_id: string | null; email: string | null; path: string | null }>(
-      "SELECT kind, path_class, count, user_id, email, path FROM security_events WHERE kind NOT LIKE 'http.%' ORDER BY kind, path_class");
+      "SELECT kind, path_class, count, user_id, email, path FROM security_events WHERE kind NOT LIKE 'http.%' AND kind != 'log.rows' ORDER BY kind, path_class");
     expect(got.map((r) => [r.kind, r.path_class, r.count])).toEqual([
       ['access.forbidden', '/api/decks/:id', 1],
       ['admin.denied', '/api/admin/thing', 1],
@@ -229,7 +283,7 @@ describe('the status-based middleware', () => {
 });
 
 describe('instrumented handlers', () => {
-  it('the cost guard records each refusal as cost_guard.trip (and no second rate.limited)', async () => {
+  it('the cost guard records its refusals as cost_guard.trip (and no second rate.limited)', async () => {
     const app = new Hono<{ Bindings: Env }>();
     app.use('*', securityLog);
     app.use('/api/*', async (c, next) => {
@@ -246,8 +300,9 @@ describe('instrumented handlers', () => {
       for (const p of c.promises) await p;
     }
     expect(last).toBe(429);
-    const r = db.rows<{ kind: string; path_class: string; count: number; email: string }>("SELECT kind, path_class, count, email FROM security_events WHERE kind NOT LIKE 'http.%'");
-    expect(r).toEqual([{ kind: 'cost_guard.trip', path_class: 'per_minute:jobs', count: 2, email: 'student@x.test' }]);
+    const r = db.rows<{ kind: string; path_class: string; count: number; email: string }>("SELECT kind, path_class, count, email FROM security_events WHERE kind NOT LIKE 'http.%' AND kind != 'log.rows'");
+    // Two refusals within 10 s: the first is written, the second held for the aggregate's next write.
+    expect(r).toEqual([{ kind: 'cost_guard.trip', path_class: 'per_minute:jobs', count: 1, email: 'student@x.test' }]);
   });
 
   it('CSP reports become csp.violation aggregates (directive + blocked origin)', async () => {
@@ -256,6 +311,14 @@ describe('instrumented handlers', () => {
     expect((await cspReport.fetch(req('/csp-report', { method: 'POST', body }), { DB: db } as unknown as Env, c)).status).toBe(204);
     await Promise.all(c.promises);
     expect(rows('csp.violation').map((r) => [r.path_class, r.path, r.count])).toEqual([['script-src-elem https://evil.example', '/study', 1]]);
+  });
+
+  it('a crafted batch of 20 CSP reports records ONE row', async () => {
+    const c = ctx();
+    const batch = Array.from({ length: 20 }, (_, i) => ({ 'csp-report': { 'effective-directive': 'img-src', 'blocked-uri': `https://o${i}.example/x.png`, 'document-uri': 'https://app.example/' } }));
+    expect((await cspReport.fetch(req('/csp-report', { method: 'POST', body: JSON.stringify(batch), ip: '203.0.113.66' }), { DB: db } as unknown as Env, c)).status).toBe(204);
+    await Promise.all(c.promises);
+    expect(rows('csp.violation').filter((r) => r.ip === '203.0.113.66').map((r) => r.path_class)).toEqual(['img-src https://o0.example']);
   });
 
   it('a refused code exchange is auth.exchange_refused with the reason', async () => {

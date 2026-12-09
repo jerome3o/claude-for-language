@@ -273,10 +273,10 @@ invocation_logs = false
 # 23:00 + 00:00 UTC: the nightly audio backfill, acting only at London midnight
 # (so DST is handled); :37 hourly keeps the daytime drain going (docs/AUDIO.md) and
 # sends the homework e-mails: the evening-before reminders + the assigned-e-mail sweep (docs/HOMEWORK.md §12).
-# Monday 07:10 UTC: ONLY the weekly health & security report, e-mailed to ADMIN_EMAIL
-# (SECURITY_REPORT_CRON, docs/ANALYTICS.md "Security log & weekly report").
+# The hourly run on Monday at 07:37 UTC also e-mails the weekly health & security report
+# (no trigger of its own — the Free plan caps cron triggers; docs/ANALYTICS.md "Security log & weekly report").
 [triggers]
-crons = ["17 3 * * *", "0 23 * * *", "0 0 * * *", "37 * * * *", "10 7 * * 1"]
+crons = ["17 3 * * *", "0 23 * * *", "0 0 * * *", "37 * * * *"]
 
 # Frontend is deployed separately to Cloudflare Pages
 # See .github/workflows/deploy.yml

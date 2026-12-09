@@ -66,6 +66,8 @@ class FakeD1 {
           if (row) { row.attempts += 1; row.status = String(args[2]); }
         } else if (/security_events/.test(sql)) {
           db.security.push(args);
+          // D1 reports changes: an UPDATE of a missing aggregate changes nothing; the inserts land.
+          return { success: true, meta: { changes: /^\s*UPDATE/.test(sql) ? 0 : 1 } };
         } else if (/UPDATE users SET/.test(sql)) {
           const row = db.users.find((u) => u.id === args[args.length - 1]);
           if (row) row.google_id = String(args[0]);

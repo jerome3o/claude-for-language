@@ -14,8 +14,8 @@
  *
  * Every row is an AGGREGATE: one row per (UTC day, kind, ip, path class, subject) with a
  * `count`, so a scanner's 10,000 hits are one row, not 10,000. A day holds at most
- * `SECURITY_MAX_ROWS_PER_DAY` rows; past that, hits only bump that day's `log.overflow` row
- * (path_class = the kind that overflowed).
+ * `SECURITY_MAX_ROWS_PER_DAY` rows (a `log.rows` counter row per day); past that, hits only bump
+ * that day's `log.overflow` row (path_class = the kind that overflowed).
  */
 
 export const SECURITY_KINDS = [
@@ -81,26 +81,21 @@ export const PROBE_KINDS: readonly SecurityKind[] = [
 ];
 
 /**
- * High-volume kinds: an isolate writes one of these at most once per key every
- * `SECURITY_COALESCE_MS` and adds the hits it held back to the next write. Every other kind
- * (sign-ins, admin attempts, invite / OAuth failures, cost-guard trips, e-mail codes) is
- * written at once.
+ * Kinds written at once on every hit (sign-ins and e-mail codes: few, and limited by their own
+ * rate limits). EVERY other kind — signed in or not — is coalesced: an isolate writes one
+ * aggregate at most once every `SECURITY_COALESCE_MS` and adds the hits it held back to a later
+ * write (the next hit, or the sweep on any later call), so a request loop is never one D1 write
+ * per request on the database study shares.
  */
-export const COALESCED_KINDS: ReadonlySet<SecurityKind> = new Set<SecurityKind>([
-  'http.request',
-  'http.5xx',
-  'auth.no_session',
-  'auth.invalid_session',
-  'access.forbidden',
-  'probe.not_found',
-  'rate.limited',
-  'csp.violation',
-  'token.invalid',
-]);
+export function isImmediateKind(kind: string): boolean {
+  return kind.startsWith('signin.') || kind.startsWith('email_code.');
+}
 
 export const SECURITY_MAX_ROWS_PER_DAY = 5000;
 export const SECURITY_RETENTION_DAYS = 90;
 export const SECURITY_COALESCE_MS = 10_000;
+/** Distinct path classes one anonymous IP may add per kind per day in an isolate; past that: `(many)`. */
+export const SECURITY_MAX_CLASSES_PER_IP = 20;
 export const SECURITY_UA_MAX = 160;
 const PATH_MAX = 120;
 const DETAIL_MAX = 500;
@@ -295,16 +290,21 @@ export interface SecurityDb {
 
 const changesOf = (r: unknown): number => Number((r as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0);
 
+/** The day's row budget: a counter row (kind `log.rows`) instead of a COUNT(*) per insert. */
+const rowsKeyOf = (day: string): string => `${day}|log.rows|||`;
+
 /**
- * Add `count` hits of `row` to its aggregate: bump the existing row, else insert one if the
- * day is under its cap, else bump the day's `log.overflow` row. Throws on a D1 error (the
- * callers swallow it).
+ * Add `count` hits of `row` to its aggregate: bump the existing row; else, if the day's budget
+ * (the `log.rows` counter row, ≤ `maxRowsPerDay`) has room, insert it; else bump the day's
+ * `log.overflow` row. `fullDays` (optional, per isolate) remembers days found full, so a new key
+ * past the cap goes straight to overflow. Throws on a D1 error (the callers swallow it).
  */
 export async function writeSecurityRow(
   db: SecurityDb,
   row: SecurityRow,
   count = 1,
   maxRowsPerDay = SECURITY_MAX_ROWS_PER_DAY,
+  fullDays?: Set<string>,
 ): Promise<'updated' | 'inserted' | 'overflow'> {
   const key = aggKeyOf(row);
   const updated = await db
@@ -317,22 +317,43 @@ export async function writeSecurityRow(
     .bind(count, row.at, row.path, row.status, row.user_agent, row.detail, row.country, row.as_org, row.asn, key)
     .run();
   if (changesOf(updated) > 0) return 'updated';
-  const inserted = await db
-    .prepare(
-      `INSERT INTO security_events
-         (agg_key, day, kind, ip, path_class, count, occurred_at, last_at, country, asn, as_org, user_agent,
-          method, path, status, user_id, email, app, detail)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-       WHERE (SELECT COUNT(*) FROM security_events WHERE day = ?) < ?
-       ON CONFLICT(agg_key) DO UPDATE SET count = security_events.count + excluded.count, last_at = excluded.last_at`,
-    )
-    .bind(
-      key, row.day, row.kind, row.ip, row.path_class, count, row.at, row.at, row.country, row.asn, row.as_org,
-      row.user_agent, row.method, row.path, row.status, row.user_id, row.email, row.app, row.detail,
-      row.day, maxRowsPerDay,
-    )
-    .run();
-  if (changesOf(inserted) > 0) return 'inserted';
+  if (!fullDays?.has(row.day)) {
+    const rowsKey = rowsKeyOf(row.day);
+    const claimRow = async () =>
+      changesOf(
+        await db.prepare('UPDATE security_events SET count = count + 1, last_at = ? WHERE agg_key = ? AND count < ?').bind(row.at, rowsKey, maxRowsPerDay).run(),
+      ) > 0;
+    let claimed = await claimRow();
+    if (!claimed) {
+      // The day's first row: create its counter — or, when a parallel write just did, claim again.
+      claimed = changesOf(
+        await db
+          .prepare(`INSERT OR IGNORE INTO security_events (agg_key, day, kind, ip, path_class, count, occurred_at, last_at) VALUES (?, ?, 'log.rows', '', '', 1, ?, ?)`)
+          .bind(rowsKey, row.day, row.at, row.at)
+          .run(),
+      ) > 0 || (await claimRow());
+    }
+    if (claimed) {
+      await db
+        .prepare(
+          `INSERT INTO security_events
+             (agg_key, day, kind, ip, path_class, count, occurred_at, last_at, country, asn, as_org, user_agent,
+              method, path, status, user_id, email, app, detail)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(agg_key) DO UPDATE SET count = security_events.count + excluded.count, last_at = excluded.last_at`,
+        )
+        .bind(
+          key, row.day, row.kind, row.ip, row.path_class, count, row.at, row.at, row.country, row.asn, row.as_org,
+          row.user_agent, row.method, row.path, row.status, row.user_id, row.email, row.app, row.detail,
+        )
+        .run();
+      return 'inserted';
+    }
+    if (fullDays) {
+      if (fullDays.size > 8) fullDays.clear();
+      fullDays.add(row.day);
+    }
+  }
   const overflowKey = aggKeyOf({ day: row.day, kind: 'log.overflow', ip: '', path_class: row.kind, subject: '' });
   await db
     .prepare(
@@ -343,4 +364,98 @@ export async function writeSecurityRow(
     .bind(overflowKey, row.day, row.kind, count, row.at, row.at)
     .run();
   return 'overflow';
+}
+
+export interface SecurityWriterOptions {
+  windowMs?: number;
+  maxRowsPerDay?: number;
+  maxClassesPerIp?: number;
+}
+
+/**
+ * One per isolate (worker: services/security/log.ts; MCP server: oauth/security.ts): coalesces
+ * hits, flushes what it held back, caps the path classes an anonymous IP can invent, and
+ * remembers full days. `take` is synchronous; `write` does the D1 work.
+ */
+export class SecurityLogWriter {
+  private held = new Map<string, { row: SecurityRow; pending: number; lastWriteAt: number }>();
+  private classes = new Map<string, Set<string>>();
+  private fullDays = new Set<string>();
+  private lastSweepAt = 0;
+  readonly windowMs: number;
+  readonly maxRowsPerDay: number;
+  readonly maxClassesPerIp: number;
+
+  constructor(opts: SecurityWriterOptions = {}) {
+    this.windowMs = opts.windowMs ?? SECURITY_COALESCE_MS;
+    this.maxRowsPerDay = opts.maxRowsPerDay ?? SECURITY_MAX_ROWS_PER_DAY;
+    this.maxClassesPerIp = opts.maxClassesPerIp ?? SECURITY_MAX_CLASSES_PER_IP;
+  }
+
+  reset(): void {
+    this.held.clear();
+    this.classes.clear();
+    this.fullDays.clear();
+    this.lastSweepAt = 0;
+  }
+
+  /** The writes due now for this hit (often none): this hit's aggregate and any held-back ones whose window passed. */
+  take(input: SecurityRow, now: number): { row: SecurityRow; count: number }[] {
+    let row = input;
+    // An anonymous IP can't invent unlimited path classes (CSP origins, reasons…): past the cap they fold into one.
+    if (!row.user_id && row.ip) {
+      const ck = `${row.day}|${row.ip}|${row.kind}`;
+      let set = this.classes.get(ck);
+      if (!set) {
+        if (this.classes.size > 5000) this.classes.clear();
+        set = new Set();
+        this.classes.set(ck, set);
+      }
+      if (!set.has(row.path_class)) {
+        if (set.size >= this.maxClassesPerIp) row = { ...row, path_class: '(many)' };
+        else set.add(row.path_class);
+      }
+    }
+    const out: { row: SecurityRow; count: number }[] = [];
+    if (isImmediateKind(row.kind) || this.windowMs <= 0) {
+      out.push({ row, count: 1 });
+    } else {
+      const key = aggKeyOf(row);
+      const h = this.held.get(key);
+      if (h && now - h.lastWriteAt < this.windowMs) {
+        h.pending += 1;
+        h.row = row;
+      } else {
+        out.push({ row, count: 1 + (h?.pending ?? 0) });
+        if (!h && this.held.size > 5000) this.held.clear();
+        this.held.set(key, { row, pending: 0, lastWriteAt: now });
+      }
+    }
+    // Sweep (at most once a second): flush held-back hits whose window passed; forget idle keys.
+    if (now - this.lastSweepAt >= 1000) {
+      this.lastSweepAt = now;
+      for (const [key, h] of this.held) {
+        if (now - h.lastWriteAt < this.windowMs) continue;
+        if (h.pending > 0) {
+          out.push({ row: h.row, count: h.pending });
+          h.pending = 0;
+          h.lastWriteAt = now;
+        } else if (now - h.lastWriteAt >= this.windowMs * 6) {
+          this.held.delete(key);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Write `take`'s result. Never rejects (a failure is passed to `onError`). */
+  async write(db: SecurityDb, writes: { row: SecurityRow; count: number }[], onError: (err: unknown) => void): Promise<void> {
+    for (const w of writes) {
+      try {
+        await writeSecurityRow(db, w.row, w.count, this.maxRowsPerDay, this.fullDays);
+      } catch (err) {
+        onError(err);
+      }
+    }
+  }
 }

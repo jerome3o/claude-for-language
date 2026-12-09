@@ -126,6 +126,8 @@ function seed(db: SqliteD1) {
   exec(db, "INSERT INTO lesson_notes (id, user_id, raw_text) VALUES ('ln-1', ?, 'notes')", TUTOR);
   // The security log (migration 0173): a refused request of hers.
   exec(db, "INSERT INTO security_events (agg_key, day, kind, ip, count, occurred_at, last_at, user_id) VALUES ('k1', '2026-11-01', 'access.forbidden', '192.0.2.1', 1, 'a', 'a', ?)", TUTOR);
+  // …and a row that only carries her e-mail (an e-mail-code attempt before she signed in).
+  exec(db, "INSERT INTO security_events (agg_key, day, kind, ip, count, occurred_at, last_at, email) SELECT 'k2', '2026-11-01', 'email_code.sent', '192.0.2.1', 1, 'a', 'a', lower(email) FROM users WHERE id = ?", TUTOR);
   // Group classes (prototype): a group she teaches, its member and a session.
   exec(db, "INSERT INTO class_groups (id, tutor_id, name) VALUES ('grp-1', ?, 'Tuesday group')", TUTOR);
   exec(db, "INSERT INTO class_group_members (group_id, student_id, relationship_id) VALUES ('grp-1', ?, 'rel-1')", STUDENT);
@@ -170,6 +172,7 @@ describe('deleteUserAccount', () => {
 
     expect(result.deleted.users).toBe(1);
     expect(cellsEqualTo(db, TUTOR)).toEqual([]);
+    expect(db.rows("SELECT agg_key FROM security_events WHERE agg_key IN ('k1', 'k2')")).toEqual([]);
     expect(db.rows('PRAGMA foreign_key_check')).toEqual([]);
 
     // The student's copies and history are theirs.

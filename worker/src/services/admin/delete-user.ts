@@ -141,7 +141,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'rate_limit_counters', sql: `DELETE FROM rate_limit_counters WHERE key = 'jobs:' || ?1` },
   { label: 'usage_events', sql: `DELETE FROM usage_events WHERE user_id = ?1` },
   // The security log's rows about the account (docs/ANALYTICS.md "Security log & weekly report").
-  { label: 'security_events', sql: `DELETE FROM security_events WHERE user_id = ?1` },
+  { label: 'security_events', sql: `DELETE FROM security_events WHERE user_id = ?1 OR email IN (SELECT lower(email) FROM users WHERE id = ?1 AND email IS NOT NULL)` },
   { label: 'daily_readers', sql: `DELETE FROM daily_readers WHERE user_id = ?1 OR reader_id IN ${READERS}` },
   { label: 'sync_metadata', sql: `DELETE FROM sync_metadata WHERE user_id = ?1` },
   { label: 'deleted_items', sql: `DELETE FROM deleted_items WHERE user_id = ?1` },

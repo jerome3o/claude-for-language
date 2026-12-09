@@ -291,7 +291,7 @@ import feedbackRoutes from './routes/feedback';
 import securityRoutes from './routes/security';
 import { securityLog } from './services/security/middleware';
 import { pruneSecurityEvents, recordFromContext } from './services/security/log';
-import { SECURITY_REPORT_CRON, runWeeklySecurityReport } from './services/security/report';
+import { runWeeklySecurityReport, securityReportDue } from './services/security/report';
 import { shapeFeatureRequest } from './services/feedback';
 import { CreateRelationshipRequest, ShareDeckRequest, StudentShareDeckRequest, GenerateFlashcardRequest, LandingPage, LANDING_PAGES } from './types';
 
@@ -5898,16 +5898,15 @@ export default {
   // Daily cron (wrangler.toml [triggers]): prune usage events past retention.
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     await runInScope({ env, userId: null, route: 'cron', waitUntil: (p) => ctx.waitUntil(p) }, async () => {
-      // The weekly health & security report (Monday 07:10 UTC): ONLY the report runs on this cron —
-      // none of the hourly / daily jobs below (docs/ANALYTICS.md "Security log & weekly report").
-      if (event.cron === SECURITY_REPORT_CRON) {
+      // The weekly health & security report (docs/ANALYTICS.md "Security log & weekly report"): the
+      // hourly run on Monday at 07:37 UTC — no cron of its own; sent once a week (app_keys claim).
+      if (securityReportDue(event.cron, event.scheduledTime || Date.now())) {
         try {
           const report = await runWeeklySecurityReport(env, event.scheduledTime || Date.now());
           console.log(JSON.stringify({ type: 'cron', job: 'security_report', sent: report.sent, reason: report.reason ?? null, flags: report.flags }));
         } catch (err) {
           console.error('[cron] security report failed:', err);
         }
-        return;
       }
       // Homework e-mails (docs/HOMEWORK.md §12): the evening-before reminders in each
       // student's time zone + any "sent you homework" e-mail a queue message missed.
@@ -5976,6 +5975,7 @@ export default {
         console.error('[cron] prune usage events failed:', err);
       }
       // The security log keeps 90 days (IPs and e-mails; docs/ANALYTICS.md "Security log & weekly report").
+      // This part runs once a day: on the 03:17 UTC cron (the hourly and the 23:00 / 00:00 audio crons returned above).
       try {
         const deleted = await pruneSecurityEvents(env.DB, event.scheduledTime || Date.now());
         if (deleted) console.log(JSON.stringify({ type: 'cron', job: 'prune_security_events', deleted }));

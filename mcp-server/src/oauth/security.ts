@@ -6,9 +6,10 @@
  *   state_invalid — the Google callback without this browser's binding cookie / an expired step
  *   bad_request   — an /authorize request the provider refused
  *   google_failed — Google's token exchange / userinfo failed
- * Never throws, never blocks the page: the write goes to waitUntil.
+ * Never throws, never blocks the page: the write goes to waitUntil. Coalesced like the worker's
+ * (`SecurityLogWriter`): a loop of failed attempts is at most one write per aggregate every 10 s.
  */
-import { buildSecurityRow, writeSecurityRow } from '../../../shared/security/log';
+import { SecurityLogWriter, buildSecurityRow } from '../../../shared/security/log';
 import type { Env } from '../types.js';
 
 export type McpOAuthFailure = 'refused' | 'state_invalid' | 'bad_request' | 'google_failed';
@@ -19,13 +20,21 @@ interface HonoLike {
   executionCtx?: { waitUntil(p: Promise<unknown>): void };
 }
 
-export function recordMcpOAuthFailure(c: HonoLike, reason: McpOAuthFailure, email?: string | null): void {
+/** Per isolate. */
+let writer = new SecurityLogWriter();
+
+/** Tests. */
+export function resetMcpSecurityLog(): void {
+  writer = new SecurityLogWriter();
+}
+
+export function recordMcpOAuthFailure(c: HonoLike, reason: McpOAuthFailure, email?: string | null, now = Date.now()): void {
   try {
     const req = c.req.raw;
     const cf = ((req as unknown as { cf?: Record<string, unknown> }).cf ?? {}) as Record<string, unknown>;
     const row = buildSecurityRow({
       kind: 'mcp_oauth.failed',
-      at: Date.now(),
+      at: now,
       ip: req.headers.get('CF-Connecting-IP'),
       country: typeof cf.country === 'string' ? cf.country : null,
       asn: typeof cf.asn === 'number' ? cf.asn : null,
@@ -37,7 +46,9 @@ export function recordMcpOAuthFailure(c: HonoLike, reason: McpOAuthFailure, emai
       email: email ?? null,
       app: 'mcp',
     });
-    const write = writeSecurityRow(c.env.DB, row).catch((err) => {
+    const writes = writer.take(row, now);
+    if (!writes.length) return;
+    const write = writer.write(c.env.DB, writes, (err) => {
       console.warn('[mcp security-log] write failed:', err instanceof Error ? err.message : 'unknown');
     });
     let ctx: HonoLike['executionCtx'];

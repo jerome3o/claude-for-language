@@ -109,11 +109,19 @@ Jerome's ask: "who's trying to probe it, what might be going wrong from a securi
 long ids / tokens / e-mails in it become `:id` / `:email`), status, user id, e-mail, `app` (`zh`, `es` for `/api/es/*`,
 `mcp`) and a small `detail` JSON (primitives only; keys like `code`, `token`, `verifier`, `session`, `cookie` are dropped).
 **Never** codes, tokens, cookies or request bodies.
-- **Flood-proof**: rows are aggregates (a scanner's 10,000 hits = one row); high-volume kinds (`COALESCED_KINDS`:
-  request counters, 401 / 403 / 404 / 429, CSP, bad tokens) are written at most once per aggregate every 10 s per isolate,
-  the held-back hits riding on the next write (so counts are approximate); a day holds at most 5,000 rows, past that only
-  that day's `log.overflow` row counts (path_class = the kind that overflowed). Writes go to `waitUntil` and never throw.
-- **Retention**: 90 days (`pruneSecurityEvents` in the daily 03:17 cron). IPs and e-mails live only here and only that long.
+- **Flood-proof** (`SecurityLogWriter`, one per isolate in the worker and in the MCP server): rows are aggregates (a
+  scanner's 10,000 hits = one row). Every kind except `signin.*` / `email_code.*` (immediate) is coalesced, signed in or
+  not: an aggregate is written at most once every 10 s per isolate, the held-back hits riding on a later write — the next
+  hit of that aggregate, or the sweep (≤ once a second, on any call) that flushes every aggregate whose window passed — so
+  an anonymous request loop is never one D1 write per request, and counts are **approximate** (hits held in an isolate that
+  dies are lost; the report says so). An anonymous IP adds at most 20 path classes per kind per day per isolate (then
+  `(many)`), and a CSP report POST records at most one row, so crafted values can't flood the table. A day holds at most
+  5,000 rows, counted by the day's `log.rows` counter row (no `COUNT(*)` per insert); an isolate remembers a full day, and
+  past the cap hits only bump that day's `log.overflow` row (path_class = the kind that overflowed). Writes go to
+  `waitUntil` and never throw.
+- **Retention**: 90 days — `pruneSecurityEvents` runs once a day, on the 03:17 UTC cron (the part of `scheduled()` the
+  hourly and the 23:00 / 00:00 audio crons return before). IPs and e-mails live only here and only that long. Deleting an
+  account deletes its rows (by user id and by its e-mail).
 
 **Kinds** (`SECURITY_KINDS`) and who writes them:
 
@@ -144,16 +152,19 @@ recordSecurityEvent(env, ctx, { kind: 'email_code.verify_failed', request: c.req
 // in a Hono handler, the same with env / ctx / request / the signed-in user taken from c:
 recordFromContext(c, { kind: 'email_code.locked', email });
 ```
-A new kind = one line in `SECURITY_KINDS` (+ `PROBE_KINDS` if it is probing, `COALESCED_KINDS` if it can be
-high-volume) and, if it deserves it, a rule in `computeFlags`.
+A new kind = one line in `SECURITY_KINDS` (+ `PROBE_KINDS` if it is probing) and, if it deserves it, a rule in
+`computeFlags`. It is coalesced unless it starts with `signin.` / `email_code.` (`isImmediateKind`).
 
-**The weekly report** (`worker/src/services/security/report.ts`; deterministic, no model): Monday 07:10 UTC
-(`SECURITY_REPORT_CRON` = `10 7 * * 1` in `wrangler.toml` — on that cron `scheduled()` runs ONLY the report, none of
-the hourly / daily jobs) e-mails the 7 full UTC days before to `ADMIN_EMAIL` through SendGrid (`kind: security_report`;
-skipped in `E2E_TEST_MODE` or without `SENDGRID_API_KEY`), text + HTML. Every number is compared with the same window
-before. Sections:
+**The weekly report** (`worker/src/services/security/report.ts`; deterministic, no model): no cron trigger of its own
+(the Free plan caps cron triggers per account) — the existing hourly cron's run on Monday at 07:37 UTC
+(`securityReportDue`) e-mails the 7 full UTC days before to `ADMIN_EMAIL` through SendGrid (`kind: security_report`;
+skipped in `E2E_TEST_MODE` or without `SENDGRID_API_KEY`), text + HTML, then the hourly jobs carry on. Once a week:
+the app_keys row `security_report_sent:<last day>` is claimed before sending (a failed send gives it back), so a retried
+or duplicate hour never sends twice. Every number is compared with the same window before; the header says the counts
+are approximate. Sections:
 1. **Things to look at** — `computeFlags`, each with a one-line reason (`FLAG_RULES` thresholds): ≥ 5 wrong e-mail codes
-   for one address; one IP signing in / failing as ≥ 3 accounts; any admin-route attempt by a non-admin; ≥ 10 unknown
+   for one address; one IP used with ≥ 3 accounts when at least one attempt FAILED (the owner's test accounts alone are
+   not an alarm); admin-route attempts (high for a signed-in non-admin account or ≥ 20 anonymous hits, else info); ≥ 10 unknown
    invite tokens from one IP; 401s ≥ 50 and ≥ 2× the window before; 5xx > 1 % (≥ 200 requests) or ≥ 50; a TTS provider
    account-paused; cost-guard refusals; a person-day ≥ 80 % of the AI cap; a CSP-blocked origin not seen the window
    before; ≥ 5 failed MCP sign-ins; scanner hits ≥ 100 and doubled; the log's daily cap reached; pending access requests,
@@ -165,8 +176,9 @@ before. Sections:
    crash reports by client, `error.shown` count, the log's overflow. (Deploy runs are not included.)
 3. **Accounts & access** — new accounts, sign-ins by method (`google:web` …, later `email_code`), refused sign-ins by
    reason (incl. MCP), access requests (e-mail, country, attempts, status), invites created / used, e-mail-code counts.
-4. **Probing** — totals per kind (vs before), distinct IPs, the top 10 IPs with country, network, kinds and the paths they
-   hit (`[new]` = not seen the window before), top networks / countries, scanner families.
+4. **Probing** — totals per kind (vs before, everyone), then — anonymous rows only (no user id, so the people using the
+   app don't crowd it) — distinct IPs, the top 10 IPs with country, network, kinds and the paths they hit (`[new]` = not
+   seen the window before), top networks / countries; scanner families.
 5. **Detail** — where to look next (MCP tools / admin paths).
 
 **On demand** (admin only, `routes/security.ts`): `GET /api/admin/security/report?days=7&format=json|text|html` (the last
