@@ -10,10 +10,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.jeromeswannack.chineselearning.es.EsApp
 import dev.jeromeswannack.chineselearning.es.data.EsRepository
+import dev.jeromeswannack.chineselearning.es.ui.capture.markCaptureUsed
+import dev.jeromeswannack.chineselearning.es.ui.capture.putOffCapture
+import dev.jeromeswannack.chineselearning.es.ui.capture.unsaidHomeUi
 import dev.jeromeswannack.chineselearning.lab.core.QueueCard
 import dev.jeromeswannack.chineselearning.lab.core.StudyQueue
 import dev.jeromeswannack.chineselearning.lab.data.NoteEntity
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 
 /*
  * The screens wired to the app: each route reads Room through EsRepository (offline-first) and hands a
@@ -21,9 +25,22 @@ import kotlinx.coroutines.launch
  */
 
 @Composable
-fun HomeRoute(app: EsApp, onStudy: () -> Unit, onSettings: () -> Unit, onSignIn: () -> Unit, onSpeaking: () -> Unit = {}) {
+fun HomeRoute(
+    app: EsApp,
+    onStudy: () -> Unit,
+    onSettings: () -> Unit,
+    onSignIn: () -> Unit,
+    onCapture: () -> Unit = {},
+    onCaptures: () -> Unit = {},
+    onSpeaking: () -> Unit = {},
+) {
     val status by app.repo.status.collectAsState()
     val version by app.repo.dataVersion.collectAsState()
+    // 「我没说出口的话」: counts + 今天用上了吗？ straight from the phone's capture store.
+    val captureState by app.repo.captures.state.collectAsState()
+    val unsaid = remember(captureState, version) {
+        unsaidHomeUi(app.repo.captures.all(captureState), app.repo.captures.usedTimes(captureState), captureState.putOff, System.currentTimeMillis(), app.repo.rolloverHour, ZoneId.systemDefault())
+    }
     var ui by remember { mutableStateOf(HomeUi()) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(version, status.running) {
@@ -39,7 +56,15 @@ fun HomeRoute(app: EsApp, onStudy: () -> Unit, onSettings: () -> Unit, onSignIn:
             )
         }
     }
-    HomeScreen(ui, HomeActions(onStudy = onStudy, onSettings = onSettings, onSignIn = onSignIn, onSpeaking = onSpeaking, onSync = { scope.launch { app.safely("sync") { app.repo.sync() } } }))
+    HomeScreen(
+        ui.copy(unsaid = unsaid),
+        HomeActions(
+            onStudy = onStudy, onSettings = onSettings, onSignIn = onSignIn, onSync = { scope.launch { app.safely("sync") { app.repo.sync() } } },
+            onCapture = onCapture, onCaptures = onCaptures,
+            onCaptureUsed = { markCaptureUsed(app, it, true) }, onCaptureNotYet = { putOffCapture(app, it) },
+            onSpeaking = onSpeaking,
+        ),
+    )
 }
 
 /** Map a card + its note to what the card shows (the Spanish app's use of the note columns). */

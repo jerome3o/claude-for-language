@@ -16,6 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidHomeUi
+import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidQuickCapture
+import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidTile
+import dev.jeromeswannack.chineselearning.es.ui.capture.UsedPromptCard
 import dev.jeromeswannack.chineselearning.lab.ui.kit.EmptyState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
@@ -36,6 +40,8 @@ data class HomeUi(
     val signedOut: Boolean = false,
     /** 口语卡片: today's speaking cards (Chinese → Spanish) still to say; null = no cards yet. */
     val speakingDue: Int? = null,
+    /** 「我没说出口的话」(ui/capture). */
+    val unsaid: UnsaidHomeUi = UnsaidHomeUi(),
 )
 
 /** Today's queue (core StudyQueue.counts): new (blue + purple), learning, review. */
@@ -50,11 +56,15 @@ data class HomeActions(
     val onSignIn: () -> Unit = {},
     /** 口语卡片: a sitting of today's speaking cards only. */
     val onSpeaking: () -> Unit = {},
+    /** 「我没说出口的话」: ✍️ quick capture, the list, and ✓ 用上了 / 还没 on the prompt. */
+    val onCapture: () -> Unit = {},
+    val onCaptures: () -> Unit = {},
+    val onCaptureUsed: (String) -> Unit = {},
+    val onCaptureNotYet: (String) -> Unit = {},
 )
 
-/** The three version-1 features (wave 2), shown as "即将推出". */
+/** The version-1 features not built yet (wave 2), shown as "即将推出". */
 val COMING_FEATURES = listOf(
-    Triple("📝", Zh.FEATURE_UNSAID, Zh.FEATURE_UNSAID_DESC),
     Triple("💬", Zh.FEATURE_ROLEPLAY, Zh.FEATURE_ROLEPLAY_DESC),
 )
 
@@ -68,7 +78,11 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
     ) {
         if (ui.signedOut) item { InlineNotice(Zh.SIGNED_OUT_BANNER, kind = NoticeKind.Warning, actionLabel = Zh.SIGN_IN_AGAIN, onAction = actions.onSignIn) }
         item { TodayCard(ui, actions) }
+        item { UnsaidQuickCapture(actions.onCapture) }
+        if (ui.unsaid.toAsk.isNotEmpty()) item { UsedPromptCard(ui.unsaid.toAsk, actions.onCaptureUsed, actions.onCaptureNotYet) }
+        item { SectionHeader(Zh.HOME_PRACTICE) }
         ui.speakingDue?.let { n -> item { SpeakingEntry(n, actions.onSpeaking) } }
+        item { UnsaidTile(ui.unsaid, actions.onCaptures) }
         if (COMING_FEATURES.isNotEmpty()) item { SectionHeader(Zh.HOME_COMING) }
         if (COMING_FEATURES.isNotEmpty()) item {
             LabCard {

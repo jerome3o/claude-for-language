@@ -172,7 +172,7 @@ mounted before the auth middleware; only the three voice ids, `applyStoredFileHe
 
 **`es-jobs`** (binding `ES_JOBS`; `wrangler.toml` + deploy.yml "Ensure Queues Exist"):
 `{ kind: 'note_audio', note_id, force? }` → the word clip, then the sentence clip, in the account's
-voice (`services/es/jobs.ts`). Rate-limited → retried after the limiter's wait (≤ 20 attempts); a
+voice (`services/es/jobs.ts`); `{ kind: 'capture', capture_id }` → 「我没说出口的话」(below). Rate-limited → retried after the limiter's wait (≤ 20 attempts); a
 gone / zh note is dropped. Handled first in `handleQueueBatch`, apart from every zh queue.
 
 ## Speech
@@ -257,6 +257,64 @@ The web Admin page lists es invites and es access requests with a **"Spanish app
 link (`url: null`), so its row shows no link / QR / Copy — only "signs in from the Spanish app with that Google
 account". The ntfy access-request alert names the app.
 
+## 「我没说出口的话」What I couldn't say (wave 2)
+
+Her loop: she gets stuck in real life → notes it in her own words (Chinese) → it becomes a natural Castilian
+Spanish sentence + a speaking card that comes first in her next session → next day the app asks whether she
+used it. **A capture is her own words: only her account's `/api/es/captures` routes read or write it** (no
+tutor view, no analytics text; deleted with the account by `delete-user.ts`).
+
+**On the phone** (`android-lab/es-app`, `data/captures/`, `ui/capture/`):
+- Home: **✍️ 记下没说出口的话** (one tap) → type in Chinese, or **🎤 用中文说** (MediaRecorder AAC 16 kHz mono →
+  `POST /api/es/captures/transcribe`, Mandarin, the text lands in the field to edit). Offline, the recording is
+  kept and goes up with the capture (the server transcribes it). `CaptureRecorder` is a minimal local recorder;
+  it can move to the shared `EsRecorder` (live Soniox) once that lands.
+- **保存** writes `CaptureStore` (a JSON file, atomic) at once — the offline outbox — then uploads in the background;
+  `EsRepository.sync()` and `EsUploadWorker` upload what waits (new captures, ✓ marks, deletions) and refresh the
+  list. 4xx = refused (kept with its reason until she deletes it); offline / 5xx / 429 = tried again later.
+- The list **「我没说出口的话」**: ✓ count + 🔥 streak, **今天的新句子** (today's study day: the Spanish version with
+  ▶ — the note's es-ES clip — and the Chinese explanation; "正在变成西语…" while es-jobs works, "等联网后上传"
+  offline, "没成功 · 重试"), then earlier ones. While something is pending it refreshes every 5 s; a capture turning
+  ready runs a sync (its note and bump come down).
+- **今天用上了吗？** (Home + list): ready captures from the last 3 study days before today, not ticked — **✓ 用上了**
+  (`PUT …/used`, stored) or **还没** (asked again the next study day; on the phone only). Count = every ✓; streak = study
+  days in a row with a ✓, ending today (or yesterday until today has one). Rules: `CaptureRules.kt` (study day =
+  core `StudyDay`, rollover hour).
+
+**On the server** (migration **0175** `es_captures`; `routes/es/captures.ts`, `services/es/captures/`, `shared/es/captures.ts`):
+
+| Route | |
+|---|---|
+| `GET /api/es/captures` | `{ captures: [{ id, text, source, captured_at, status, spanish, meaning, explanation, note_id, audio_url, used_at, error, updated_at }] newest first (≤ 300), used: [{ id, used_at }] }` — every ✓, uncapped (the count and the streak) |
+| `POST /api/es/captures` | `{ id, text, source?, captured_at? }` JSON, or multipart with `audio` (no text: transcribed here, Mandarin) → 201 `{ capture }` (200 for an id already uploaded — a stuck one, pending > 10 min, is queued again; 409 for another account's id). Content-Length checked before reading; audio types allowlisted (415). Queues es-jobs `{ kind: 'capture', capture_id }` |
+| `POST /api/es/captures/transcribe` | multipart `audio` → `{ text }` (the audio is never stored) |
+| `PUT /api/es/captures/:id/used` | `{ used, used_at? }` → `{ capture }` |
+| `POST /api/es/captures/:id/retry` | a failed or stuck (pending > 10 min) one → pending, queued again; Claude's answer is dropped when no note was made from it, so Claude is asked again |
+| `DELETE /api/es/captures/:id` | her words go; the card made from them stays |
+
+The **es-jobs `capture` job** (`captures/job.ts`): Claude (`structuredCall`, forced tool, thinking off, `SONNET_MODEL`,
+validated against the Spanish card standard's HARD rules + ≤ 160 characters + a Chinese explanation; **E2E stand-in
+checked first**) writes `spanish` (what a person in Spain would naturally say, A2–B1, tú / usted as the situation needs),
+`meaning` (the speaking card's Chinese prompt) and `explanation` → `createEsNote` (the content service) in the deck
+**"我没说出口的话"** (`decks.source_key = 'es-unsaid'`, made on first use at the TOP of her deck queue — study_priority max + 1; the queue runs from the highest down) → the note's
+**`meaning_to_hanzi` card is bumped** (`addBumps`, card-level, `planned: true`, source `other`) → `ready`. Idempotent: a run
+CLAIMS the row (`claimed_at`; a duplicate message finds it taken; released when the run ends, expires after 10 min),
+the answer is saved before the note, the note id right after, and a re-run reuses a note already made from the same
+answer in her captures deck. A retryable model failure comes back (30 s, 60 s), the 3rd run marks it `failed`
+("没能生成西语说法，请点「重试」。"); a declined one fails at once; a crash outside the model call is released and re-run,
+the 3rd one marks it failed — a capture never stays pending for good (and a stuck one, pending > 10 min, is offered
+重试 in the app and re-queued by a re-upload). Logs carry fixed reason codes, never her words.
+
+**The bump on the phone**: the es app now keeps the server's active bumps (`GET /api/me/bumps`, already on the es
+allowlist; `data/EsBumps.kt`) and passes them to core `StudyQueue.build` — the bumped speaking card is in today's
+queue over the daily budget and mixed early (the "⚡ Study it today" rule, shared/decks/bumps.ts), and leaves the
+pocket as soon as it is rated (offline too).
+
+Cost guard (`ai`): `POST /api/es/captures`, `/transcribe`, `/:id/retry`. Analytics: `es.capture_saved { source, offline }`,
+`es.capture_used { days }`, `es.capture_play { result }`, server `es.capture_created { source }`,
+`es.capture_processed { outcome, attempts }`. Tests: `services/__tests__/es-captures-sqlite.test.ts`, es-app
+`CaptureRulesTest`, `CaptureStoreTest`, `EsRepositoryTest` (bump), `CaptureScreenshots`.
+
 ## Code map
 
 - `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints), `answer.ts` (the speaking card's answer check, ported to core `es/EsAnswer.kt`)
@@ -264,11 +322,13 @@ account". The ntfy access-request alert names the app.
 - `worker/src/services/google-sign-in.ts` — the callback's account decision, per app
 - `worker/src/services/es/` — `app-guard.ts` (allowlist), `scope.ts` (zh-only SQL), `tts.ts`, `jobs.ts`, `fill.ts`
 - `worker/src/services/content/es-notes.ts` — `createEsNote`
-- `worker/src/routes/es/index.ts` — `/api/es/*`
+- `worker/src/routes/es/index.ts` — `/api/es/*`; `routes/es/captures.ts` — 「我没说出口的话」
+- `worker/src/services/es/captures/` — `store.ts` (all `es_captures` SQL), `write.ts` (Claude), `job.ts`, `transcribe.ts`
+- `worker/src/db/migrations/0175_es_captures.sql`, `shared/es/captures.ts`
+- App: `android-lab/es-app/…/es/audio/` (EsRecorder), `ui/SpeakingCard.kt` + `ui/StudyRoute.kt` (口语卡片)
 - Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `shared/es/standard.test.ts`, `shared/es/answer.test.ts`
 
 ## Not in wave 1
 
 Editing / deleting Spanish notes from the app (zh note routes are not on the allowlist; add es
-versions), the `es.*` analytics events, a web version, the v1 features ("What I couldn't say", reverse
-speaking cards — now landed, see "口语卡片" —, AI voice role-play).
+versions), a web version. ("What I couldn't say" and 口语卡片 landed in wave 2, above.)

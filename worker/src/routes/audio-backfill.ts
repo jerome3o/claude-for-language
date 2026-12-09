@@ -19,7 +19,7 @@ import {
 import { LIMITER_NAME } from '../services/tts/limiter';
 import { enqueueClip, startPump } from '../services/tts/queue';
 import { TTS_MODEL, ttsSettings } from '../services/tts/settings';
-import { loadTtsConfig, storedClipPolicy, type StoredClipPolicy } from '../services/tts/config';
+import { loadTtsConfig, storedClipPolicy, storedProviderValues, type StoredClipPolicy, type UpgradeWindowPolicy } from '../services/tts/config';
 import { TTS_PROVIDER_NAMES, UPGRADE_WINDOW_MAX_DAYS, UPGRADE_WINDOW_MIN_DAYS, type TtsProviderId } from '@shared/tts';
 import { providerStatuses } from './audio-settings';
 import { limiterConfig } from '../services/tts/bucket';
@@ -71,10 +71,10 @@ async function snapshot(env: Env): Promise<LimiterSnapshot | null> {
  * The backup clips a window of `days` would remake — the backups of the stored order (as
  * `buildStoredClipPolicy` would make them with upgrade on and that window). Null = no backup.
  */
-export function previewWindow(policy: Pick<StoredClipPolicy, 'order' | 'hashes'>, days: number): { days: number; providers: TtsProviderId[]; hashes: string[] } | null {
+export function previewWindow(policy: Pick<StoredClipPolicy, 'order' | 'hashes'>, days: number): UpgradeWindowPolicy | null {
   const first = policy.order[0];
   const backups = policy.order.slice(1).filter((p) => policy.hashes[p] !== policy.hashes[first]);
-  return backups.length ? { days, providers: backups, hashes: backups.map((p) => policy.hashes[p]) } : null;
+  return backups.length ? { days, providers: backups, hashes: backups.map((p) => policy.hashes[p]), stored: storedProviderValues(backups) } : null;
 }
 
 /** `?upgrade_window_preview_days=` → 1–60, else null. */
@@ -121,7 +121,7 @@ routes.get('/admin/audio/backfill', async (c) => {
   const previewN = previewDays(c.req.query('upgrade_window_preview_days'));
   const preview = previewN ? previewWindow(policy, previewN) : null;
   const [counts, limiter, accountWaiting, providers, previewCounts] = await Promise.all([
-    backfillCounts(c.env.DB, { now, settingsHash: settings.hash, acceptableHashes: policy.acceptableHashes, upgradeWindow }),
+    backfillCounts(c.env.DB, { now, settingsHash: settings.hash, acceptableHashes: policy.acceptableHashes, keptStored: policy.keptStored, upgradeWindow }),
     snapshot(c.env),
     accountFailureCount(c.env.DB, now).catch(() => null),
     providerStatuses(c.env, config, now),
@@ -150,6 +150,8 @@ routes.get('/admin/audio/backfill', async (c) => {
       primary: policy.primary,
       primary_unavailable: policy.primaryUnavailable,
       current_providers: policy.acceptable,
+      // docs/AUDIO.md "Backup clips are kept": these providers' clips are current whatever settings made them.
+      kept_backup_providers: policy.kept,
       upgrade_backup_clips: config.upgrade_backup_clips,
       upgrade_backup_window_days: config.upgrade_backup_window_days,
       live_order: config.live_order,
@@ -227,6 +229,7 @@ routes.post('/admin/audio/backfill/run', async (c) => {
       limit,
       userIds: await priorityUserIds(c.env.DB, c.env.ADMIN_EMAIL, now),
       acceptableHashes: policy.acceptableHashes,
+      keptStored: policy.keptStored,
       upgradeWindow: await upgradeWindowFor(c.env.DB, policy.upgradeWindow, now, c.env.ADMIN_EMAIL),
     });
     for (const item of items) {

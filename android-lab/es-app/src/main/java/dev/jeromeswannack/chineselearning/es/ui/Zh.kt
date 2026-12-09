@@ -45,6 +45,7 @@ object Zh {
     const val HOME_LEARNING = "学习中"
     const val HOME_REVIEW = "复习"
     fun homeReviewedToday(n: Int) = "今天已复习 $n 张"
+    const val HOME_PRACTICE = "练习"
     const val HOME_COMING = "即将推出"
     const val HOME_COMING_PILL = "即将推出"
     const val FEATURE_UNSAID = "「我没说出口的话」"

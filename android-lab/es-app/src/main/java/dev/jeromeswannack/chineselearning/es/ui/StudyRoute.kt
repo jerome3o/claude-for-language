@@ -32,13 +32,17 @@ import java.time.ZoneId
 /**
  * 首页 → 口语卡片: today's queue (the same `StudyQueue.build`) with only its Chinese → Spanish cards — but never a
  * brand-new word's: a NEW speaking card of a note she has never seen comes only when it is that note's lead card
- * (the note has no other card in today's queue); otherwise the word is introduced first in the normal session.
+ * (`BuiltQueue.leadCards`, or the note has no other card in today's queue) or it was bumped ⚡ (「我没说出口的话」
+ * puts a capture's speaking card first); otherwise the word is introduced first in the normal session.
  */
 fun speakingQueue(queue: BuiltQueue): BuiltQueue {
     val cardsOfNote = queue.dueCards.groupingBy { it.noteId }.eachCount()
+    val bumped = queue.bumped.mapTo(HashSet()) { it.id }
     return queue.copy(dueCards = queue.dueCards.filter { c ->
-        c.cardType == CardTypes.MEANING_TO_HANZI &&
-            (c.queue != dev.jeromeswannack.chineselearning.lab.core.CardQueue.NEW || c.noteId in queue.reviewedNoteIds || cardsOfNote[c.noteId] == 1)
+        c.cardType == CardTypes.MEANING_TO_HANZI && (
+            c.queue != dev.jeromeswannack.chineselearning.lab.core.CardQueue.NEW || c.noteId in queue.reviewedNoteIds || c.id in bumped ||
+                queue.leadCards[c.noteId] == CardTypes.MEANING_TO_HANZI || cardsOfNote[c.noteId] == 1
+            )
     })
 }
 
