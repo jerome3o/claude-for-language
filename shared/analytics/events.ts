@@ -600,6 +600,10 @@ export const ANALYTICS_EVENTS = {
   'es.audio_play': e('es', 'Played a Spanish card\'s clip: card_type, auto = the listening card played it by itself, result = ok | failed (offline and not on the phone, or gone).', ['card_type', 'auto', 'result']),
   'es.debug_report': e('es', 'Sent a debug report from the Spanish app\'s Settings (ok = the server took it).', ['ok']),
   'es.sign_out': e('es', 'Signed out of the Spanish app: unsynced = ratings not uploaded yet (they stay on the phone).', ['unsynced']),
+  'es.roleplay_start': e('es', 'Started a 情景对话 voice role-play: scenario = its id (custom = 自定义), level = A2 | B1, result = ok | offline | failed.', ['scenario', 'level', 'result']),
+  'es.roleplay_turn': e('es', 'Said one line in a 情景对话 role-play: n = her turn number, result = ok | empty (nothing heard) | offline | failed, wait_ms = she let go of the mic → Claude\'s line playing (or shown), audio = the line came with its voice, via = live | upload (how her speech was transcribed).', ['n', 'result', 'wait_ms', 'audio', 'via']),
+  'es.roleplay_end': e('es', 'Ended a 情景对话 role-play with 结束: turns = her lines, corrections = items in the summary, duration_ms, result = ok | offline | failed.', ['turns', 'corrections', 'duration_ms', 'result']),
+  'es.roleplay_card_added': e('es', 'Tapped "＋ 加成口语卡片" on a role-play correction (ok = the note was made).', ['ok']),
   'es.account_created': e('es', 'A Spanish-app account was created at sign-in (invited = an es invite admitted it; false = ADMIN_EMAIL).', ['invited'], { server: true }),
   'es.note_created': e('es', 'A Spanish note was created through POST /api/es/notes (filled = Claude wrote the empty fields).', ['filled'], { server: true }),
 

@@ -12,6 +12,7 @@
  *                                    Claude fills the empty fields (Spanish card standard), the
  *                                    content service stores it, es-jobs makes its es-ES clips
  *   GET  /api/es/voices/samples    (admin) → { text, samples: [{ voice, label, gender, url }] }
+ *   …    /api/es/roleplay/*        情景对话 voice role-play (routes/es/roleplay.ts)
  *
  * Its own error handler: a failure answers only this request with a JSON error and never reaches
  * the Chinese app's handlers.
@@ -27,6 +28,7 @@ import { esVoiceSamples } from '../../services/es/tts';
 import { WRONG_APP_BODY } from '../../services/es/app-guard';
 import { getStudyBudgetInfo } from '../../db/queries';
 import { getDayRolloverHour } from '../../services/study-day';
+import roleplayRoutes from './roleplay';
 
 const es = new Hono<{ Bindings: Env }>();
 
@@ -162,5 +164,8 @@ es.get('/voices/samples', async (c) => {
   const result = await esVoiceSamples(c.env, origin);
   return c.json(result);
 });
+
+// 情景对话 — voice role-play (routes/es/roleplay.ts).
+es.route('/roleplay', roleplayRoutes);
 
 export default es;

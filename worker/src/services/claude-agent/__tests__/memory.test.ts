@@ -225,6 +225,7 @@ describe('Claude memory', () => {
       reader: { ctx: { kind: 'reader', reader_id: 'rd1', page_id: 'pg1' }, input: { userId: U, language: 'zh', turns: [{ role: 'user', content: '这页讲什么？' }] } },
       exercise: { ctx: { kind: 'exercise', lesson_id: 'ls1', exercise_key: 's0e1' }, input: { userId: U, turns: [{ role: 'user', content: 'Explain it' }] } },
       practice: { ctx: { kind: 'practice', scenario: '在饭店点菜', ai_role: '服务员' }, input: { userId: U, language: 'zh', turns: [{ role: 'user', content: '你好' }] } },
+      es_roleplay: { ctx: { kind: 'es_roleplay', scenario_id: 'farmacia', level: 'A2' }, input: { userId: U, turns: [{ role: 'user', content: 'Hola, me duele la garganta.' }] } },
     };
 
     function bigMemory() {
@@ -248,14 +249,14 @@ describe('Claude memory', () => {
         const p = seen[0];
         const system = p.system as Anthropic.TextBlockParam[];
         // reader / exercise / a role-play: + their context block after the two cached ones.
-        expect(system.length, kind).toBe(kind === 'practice' || kind === 'reader' || kind === 'exercise' ? 3 : 2);
+        expect(system.length, kind).toBe(kind === 'practice' || kind === 'es_roleplay' || kind === 'reader' || kind === 'exercise' ? 3 : 2);
         expect(system[1].text, kind).toContain(block);
         expect(system[1].cache_control, kind).toEqual({ type: 'ephemeral' });
         let n = 0;
         JSON.stringify(p, (k, v) => (k === 'cache_control' && v ? (n++, v) : v));
         expect(n, kind).toBeLessThanOrEqual(4);
         // A role-play has no tools (one round, in character); the memory still rides in its learner block.
-        if (kind !== 'practice') expect((p.tools ?? []).map((t) => (t as { name: string }).name), kind).toEqual(expect.arrayContaining(['search_my_chats', 'read_chat']));
+        if (kind !== 'practice' && kind !== 'es_roleplay') expect((p.tools ?? []).map((t) => (t as { name: string }).name), kind).toEqual(expect.arrayContaining(['search_my_chats', 'read_chat']));
         // Stable: the same block on the next ask.
         const again = await prepareClaudeTurn(envOf(db), CONTEXTS[kind].ctx, CONTEXTS[kind].input, { client });
         expect(again.system[1].text).toBe(system[1].text);

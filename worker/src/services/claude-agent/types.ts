@@ -71,12 +71,18 @@ export type ClaudeContext =
       exercise_key: string;
       /** His answer on this showing + Claude's answer check of it, when he asks after answering. */
       answer?: { text: string; verdict?: string; headline?: string; corrected?: string; tips?: string[] };
-    };
+    }
+  /**
+   * 情景对话 — the Spanish app's voice role-play (an es account only; docs/SPANISH_APP.md): Claude plays
+   * someone in a scene of life in Spain and answers in Castilian Spanish, never correcting. The
+   * descriptor as stored on the thread (shared/es/roleplay.ts `EsRolePlayContext`).
+   */
+  | { kind: 'es_roleplay'; scenario_id: string; level: 'A2' | 'B1'; custom?: string };
 
 export type ContextKind = ClaudeContext['kind'];
 export type ContextOf<K extends ContextKind> = Extract<ClaudeContext, { kind: K }>;
 
-export const CONTEXT_KINDS: readonly ContextKind[] = ['general', 'card', 'coach', 'practice', 'chat_message', 'reader', 'exercise'];
+export const CONTEXT_KINDS: readonly ContextKind[] = ['general', 'card', 'coach', 'practice', 'chat_message', 'reader', 'exercise', 'es_roleplay'];
 
 // ---------- A turn ----------
 

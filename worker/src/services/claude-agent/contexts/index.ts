@@ -10,6 +10,7 @@ import { exerciseContext } from './exercise';
 import { generalContext } from './general';
 import { readerContext } from './reader';
 import { practiceContextProvider } from './practice';
+import { esRolePlayContext } from './es-roleplay';
 
 export const CONTEXT_PROVIDERS: { [K in ContextKind]: ContextProvider<K, any> } = {
   general: generalContext,
@@ -19,6 +20,7 @@ export const CONTEXT_PROVIDERS: { [K in ContextKind]: ContextProvider<K, any> } 
   chat_message: chatMessageContext,
   reader: readerContext,
   exercise: exerciseContext,
+  es_roleplay: esRolePlayContext,
 };
 
 export function providerFor<K extends ContextKind>(kind: K): ContextProvider<K, any> {
