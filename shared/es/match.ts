@@ -10,7 +10,7 @@
  */
 
 /** Lower case, accents stripped (ñ stays a different letter), punctuation and extra spaces gone. */
-export function esFold(text: string | null | undefined): string {
+export function esSearchFold(text: string | null | undefined): string {
   return (text ?? '')
     .toLowerCase()
     .replace(/ñ/g, '\u0001') // keep ñ ≠ n: año is not ano
@@ -28,7 +28,7 @@ const LEADING_ARTICLE = /^(el|la|los|las|un|una|unos|unas) (?=\S)/;
 
 /** The folded text split into its leading article's gender / number (null = none) and the rest. */
 export function esArticleSplit(spanish: string | null | undefined): { article: string | null; stem: string } {
-  const folded = esFold(spanish);
+  const folded = esSearchFold(spanish);
   const m = folded.match(LEADING_ARTICLE);
   return m ? { article: ARTICLE_CLASS[m[1]], stem: folded.slice(m[0].length) } : { article: null, stem: folded };
 }
@@ -84,17 +84,17 @@ export interface EsSearchable {
  * meaning or the English gloss (accent- and case-insensitive). An empty query matches everything.
  */
 export function esNoteMatches(note: EsSearchable, query: string | null | undefined): boolean {
-  const q = esFold(query);
+  const q = esSearchFold(query);
   if (!q) return true;
-  const haystack = [esFold(note.hanzi), esFold(note.english), esFold(note.english_gloss)].join(' | ');
+  const haystack = [esSearchFold(note.hanzi), esSearchFold(note.english), esSearchFold(note.english_gloss)].join(' | ');
   return q.split(' ').every((word) => haystack.includes(word));
 }
 
 /** How well a matching note fits: an exact Spanish match first, then a Spanish prefix, then the rest. */
 export function esMatchRank(note: EsSearchable, query: string | null | undefined): number {
-  const q = esFold(query);
+  const q = esSearchFold(query);
   if (!q) return 2;
-  const s = esFold(note.hanzi);
+  const s = esSearchFold(note.hanzi);
   const stem = esArticleSplit(note.hanzi).stem;
   if (s === q || stem === esArticleSplit(query).stem) return 0;
   if (s.startsWith(q) || stem.startsWith(q)) return 1;

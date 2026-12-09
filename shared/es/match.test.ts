@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { EsDuplicateIndex, esDuplicateKey, esFold, esMatchRank, esNoteMatches } from './match';
+import { EsDuplicateIndex, esDuplicateKey, esSearchFold, esMatchRank, esNoteMatches } from './match';
 
 describe('Spanish search and duplicates', () => {
   it('folds accents, case, ¿¡ and spaces; ñ stays ñ', () => {
-    expect(esFold('  ¿Me puede AYUDAR?  ')).toBe('me puede ayudar');
-    expect(esFold('la cita PREVIA')).toBe(esFold('la cíta previa'));
-    expect(esFold('el año')).toBe('el año');
-    expect(esFold('el Año')).toBe('el año');
-    expect(esFold('el año')).not.toBe(esFold('el ano'));
+    expect(esSearchFold('  ¿Me puede AYUDAR?  ')).toBe('me puede ayudar');
+    expect(esSearchFold('la cita PREVIA')).toBe(esSearchFold('la cíta previa'));
+    expect(esSearchFold('el año')).toBe('el año');
+    expect(esSearchFold('el Año')).toBe('el año');
+    expect(esSearchFold('el año')).not.toBe(esSearchFold('el ano'));
   });
 
   it('a duplicate folds el = un, la = una, los = unos, las = unas — never el = la', () => {
