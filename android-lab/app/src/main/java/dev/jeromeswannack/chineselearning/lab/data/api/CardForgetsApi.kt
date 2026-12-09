@@ -6,9 +6,7 @@ import kotlinx.serialization.Serializable
 // "Forget this card" (worker/src/routes/card-forgets.ts, shared/scheduler forget events;
 // data/forgets/ForgetStore.kt). `/api/sync/changes` carries the same live list as `card_forgets`.
 
-/** A live forget: the card is NEW again from [forgotten_at]. */
-@Serializable
-data class CardForgetDto(val id: String, val card_id: String, val forgotten_at: String, val source: String? = null)
+// CardForgetDto moved to :app-common (data/api/SyncDtos.kt): /api/auth/me and /api/sync/changes carry it.
 
 @Serializable data class CardForgetsDto(val forgets: List<CardForgetDto> = emptyList())
 

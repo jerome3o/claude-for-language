@@ -514,6 +514,15 @@ object AnalyticsEvents {
         ev("auth.email_code", "auth", listOf("step", "outcome")),
         ev("auth.unsynced_warning", "auth", listOf("reason", "choice", "reviews", "recordings", "other")),
         ev("app.moved_banner", "app", listOf("action", "synced")),
+        ev("es.sign_in", "es", listOf("outcome")),
+        ev("es.study_start", "es", listOf("due", "new_cards")),
+        ev("es.card_rated", "es", listOf("rating", "card_type", "queue", "time_ms")),
+        ev("es.study_end", "es", listOf("reviews", "duration_ms", "reason")),
+        ev("es.audio_play", "es", listOf("card_type", "auto", "result")),
+        ev("es.debug_report", "es", listOf("ok")),
+        ev("es.sign_out", "es", listOf("unsynced")),
+        ev("es.account_created", "es", listOf("invited"), server = true),
+        ev("es.note_created", "es", listOf("filled"), server = true),
         ev("server.sentence_practice_events", "server", listOf("count"), server = true),
         ev("server.audio_lesson_feedback", "server", listOf("count"), server = true),
         ev("server.conversation_audio_kept", "server", listOf("bytes"), server = true),
@@ -564,8 +573,8 @@ object AnalyticsEvents {
     /** Port of SCREEN_REPLACED_BY (route patterns, screenName()). */
     val SCREEN_REPLACED_BY: Map<String, String> = mapOf("/search" to "/decks")
 
-    /** Port of ANALYTICS_PLATFORMS; the Lab app is "lab". */
-    val PLATFORMS: List<String> = listOf("web", "pwa", "android-hybrid", "lab", "desktop")
+    /** Port of ANALYTICS_PLATFORMS; the Lab app is "lab", the Spanish app "es-android". */
+    val PLATFORMS: List<String> = listOf("web", "pwa", "android-hybrid", "lab", "desktop", "es-android")
 
     /** Port of ANALYTICS_LEVELS: off = nothing; basic = no screen views / per-card events; verbose = everything. */
     val LEVELS: List<String> = listOf("off", "basic", "verbose")

@@ -448,11 +448,15 @@ from the old ones.**
 - **Links that stay on the original hosts** (conservative, their recipients are existing users):
   e-mails (`APP_BASE_URL` in `services/email.ts`, unsubscribe links), podcast feed pages, the update-required
   page's default.
-- **The Lab app** (`android-lab`, `Config.kt`) talks to `api.jeromelanguage.com` first, with the workers.dev
-  host as its fallback (`data/ApiHosts.kt`, an OkHttp interceptor on `Api`'s client): a request that fails at the
-  NETWORK level (DNS, connect, TLS — never an HTTP 4xx / 5xx) and then reaches the fallback moves the rest of
-  that app run to the fallback (sticky; `Api.baseUrl` follows; crash uploads and chat avatars read
-  `ApiHosts.app`). If both fail (no connection) nothing changes. The session is the same on both hosts — no
+- **The Lab app and the Spanish app** (`android-lab`, `Config.kt` / `EsConfig.kt`) talk to `api.jeromelanguage.com`
+  first, with the workers.dev host as their fallback (`android-lab/app-common/…/data/ApiHosts.kt`, an OkHttp
+  interceptor on `Api`'s client, shared by both apps): a request that fails at the NETWORK level (DNS, connect,
+  TLS handshake — never an HTTP 4xx / 5xx, and never a plain `SSLException`, which Android also raises for a
+  reset mid-answer) and then reaches the fallback moves the rest of that app run to the fallback (sticky;
+  `Api.baseUrl` follows; crash uploads and chat avatars read `ApiHosts.app`). Only a request safe to send twice
+  is re-sent there — GET / HEAD, or one tagged `ApiHosts.Idempotent` (the review upload); a POST such as the
+  sign-in code exchange surfaces its error and the next GET moves the run. The session token goes only to the
+  two hosts (whole-host match). If both fail (no connection) nothing changes. The session is the same on both hosts — no
   re-login. The debug report carries `api_host` { base, primary, fallback_active, fallback_reason }. Links the
   Lab opens in a browser use `WEB_URL` = zh.jeromelanguage.com; stroke files and the Watch player's page origin
   stay on `LEGACY_WEB_URL` (pages.dev).

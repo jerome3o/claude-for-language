@@ -37,7 +37,7 @@ Screens are recorded as route patterns: `screenName('/connections/3f1c…/chat/9
 
 Every event carries: `id` (client-made, the dedupe key), `ts`, `event`, `screen` (the route
 pattern it happened on), `props`, `session_id` (a new session after 30 min away — `app.open`),
-`platform` (`web` | `pwa` | `android-hybrid` | `lab` | `server`) and `app_version` (web: build
+`platform` (`web` | `pwa` | `android-hybrid` | `lab` | `es-android` (the Spanish app) | `server`) and `app_version` (web: build
 time; Lab: `0.N (versionCode)`).
 
 - **Screen views** — `app.screen_view` for the screen being LEFT with `duration_ms` (time on it),

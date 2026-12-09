@@ -54,9 +54,12 @@ object AuthExchange {
     @Serializable
     private data class ExchangeBody(val code: String, val verifier: String)
 
-    /** POST /api/auth/exchange `{ code, verifier }` → the session token (no session needed). */
-    suspend fun exchange(api: Api, code: String, verifier: String?): Outcome {
-        if (verifier.isNullOrBlank()) return Outcome.Failed(errorMessage("no_verifier"))
+    /**
+     * POST /api/auth/exchange `{ code, verifier }` → the session token (no session needed). [messages] turns a
+     * refusal's `reason` into the sentence shown ([errorMessage] = the Lab's English; the Spanish app's are Chinese).
+     */
+    suspend fun exchange(api: Api, code: String, verifier: String?, messages: (String?) -> String = ::errorMessage): Outcome {
+        if (verifier.isNullOrBlank()) return Outcome.Failed(messages("no_verifier"))
         return withContext(Dispatchers.IO) {
             try {
                 val body = json.encodeToString(ExchangeBody.serializer(), ExchangeBody(code, verifier))
@@ -67,10 +70,10 @@ object AuthExchange {
                     val obj = runCatching { json.parseToJsonElement(res.body?.string().orEmpty()) as? JsonObject }.getOrNull()
                     val token = (obj?.get("session_token") as? JsonPrimitive)?.contentOrNull
                     if (res.isSuccessful && !token.isNullOrBlank()) Outcome.Token(token)
-                    else Outcome.Failed(errorMessage((obj?.get("reason") as? JsonPrimitive)?.contentOrNull))
+                    else Outcome.Failed(messages((obj?.get("reason") as? JsonPrimitive)?.contentOrNull))
                 }
             } catch (e: java.io.IOException) {
-                Outcome.Failed(errorMessage("network"))
+                Outcome.Failed(messages("network"))
             }
         }
     }

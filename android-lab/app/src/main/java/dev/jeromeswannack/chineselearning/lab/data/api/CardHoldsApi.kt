@@ -6,19 +6,7 @@ import kotlinx.serialization.Serializable
 // Suspend & snooze (worker/src/routes/card-holds.ts, shared/decks/holds.ts; data/holds/HoldStore.kt).
 // `/api/sync/changes` carries the same active list as `card_holds`.
 
-/** An active hold (not cleared). `until` = the local date a snooze ends ("YYYY-MM-DD"). */
-@Serializable
-data class CardHoldDto(
-    val id: String,
-    val card_id: String,
-    val kind: String,
-    val until: String? = null,
-    val created_at: String,
-    val note_id: String? = null,
-    val card_type: String? = null,
-    val hanzi: String? = null,
-    val deck_name: String? = null,
-)
+// CardHoldDto moved to :app-common (data/api/SyncDtos.kt): /api/auth/me and /api/sync/changes carry it.
 
 @Serializable data class CardHoldsDto(val holds: List<CardHoldDto> = emptyList())
 

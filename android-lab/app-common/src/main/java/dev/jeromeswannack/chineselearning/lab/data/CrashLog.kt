@@ -31,18 +31,30 @@ object CrashLog {
     private const val PREFS = "lab_crash"
     private const val EXIT_SEEN = "exit_seen_ms"
 
+    /**
+     * Which app this process is — the `client` of every crash upload. "lab" for the Lab app (the default, so
+     * it never has to say); the Spanish app sets "es" before [install]. Each app has its own files dir, so the
+     * files below never mix.
+     */
+    @Volatile
+    var client: String = "lab"
+
+    /** The SharedPreferences file holding the session token ("session_token"): the Lab's Prefs is "lab". */
+    @Volatile
+    var sessionPrefsName: String = "lab"
+
     @Volatile private var apiBaseOverride: String? = null
 
     /**
      * Where crashes are sent (POST /api/debug/crash): the API host this run uses (data/ApiHosts.kt).
      * Tests point it at a MockWebServer.
      */
-    internal var apiBase: String
-        get() = apiBaseOverride ?: ApiHosts.app?.current ?: dev.jeromeswannack.chineselearning.lab.Config.API_BASE
+    var apiBase: String
+        get() = apiBaseOverride ?: ApiHosts.app?.current ?: ServerConfig.API_BASE
         set(value) { apiBaseOverride = value }
 
     /** How long the dying process waits for the crash upload before it hands on to the platform. */
-    internal const val UPLOAD_WAIT_MS = 3_000L
+    const val UPLOAD_WAIT_MS = 3_000L
 
     /** Installs the handler (once per process) in front of the platform's. */
     fun install(context: Context, appVersion: String) {
@@ -78,14 +90,14 @@ object CrashLog {
         }
     }
 
-    internal fun write(dir: File, version: String, thread: String, e: Throwable): String? {
+    fun write(dir: File, version: String, thread: String, e: Throwable): String? {
         val sw = StringWriter()
         e.printStackTrace(PrintWriter(sw))
         return writeText(dir, "uncaught", version, thread, sw.toString())
     }
 
     /** One file per crash / freeze (a crash loop keeps the first few, not just the last). Returns the text written. */
-    internal fun writeText(dir: File, prefix: String, version: String, thread: String, trace: String): String? {
+    fun writeText(dir: File, prefix: String, version: String, thread: String, trace: String): String? {
         dir.mkdirs()
         val text = buildString {
             append(System.currentTimeMillis()).append('\n')
@@ -202,17 +214,17 @@ object CrashLog {
     private val uploadLock = Any()
 
     /** Connect / read timeout of a crash POST: a fresh process on a slow network needs time for a 60 KB+ body. */
-    internal const val UPLOAD_TIMEOUT_MS = 15_000
+    const val UPLOAD_TIMEOUT_MS = 15_000
 
     /** Retries after a failed start-up upload (so 1 + 3 attempts), with [backoffMs] between them. */
-    internal const val UPLOAD_RETRIES = 3
+    const val UPLOAD_RETRIES = 3
 
     /** Wait before retry n (0-based): 2 s, 4 s, 8 s. */
-    internal fun backoffMs(retry: Int): Long = 2_000L shl retry
+    fun backoffMs(retry: Int): Long = 2_000L shl retry
 
     /** How the retry loop waits. Tests swap it to record the waits instead of sleeping. */
     @Volatile
-    internal var sleeper: (Long) -> Unit = { Thread.sleep(it) }
+    var sleeper: (Long) -> Unit = { Thread.sleep(it) }
 
     /** What one upload attempt came to. */
     enum class Upload { SENT, NOTHING, NO_TOKEN, FAILED }
@@ -226,7 +238,7 @@ object CrashLog {
         uploadOnce(context, appVersion).let { it == Upload.SENT || it == Upload.NOTHING }
 
     /** One attempt. Local files are deleted only after a 2xx (the server ignores an id it already has). */
-    internal fun uploadOnce(context: Context, appVersion: String): Upload = try {
+    fun uploadOnce(context: Context, appVersion: String): Upload = try {
         synchronized(uploadLock) {
             val items = unsent(context)
             if (items.isEmpty()) {
@@ -249,7 +261,7 @@ object CrashLog {
     }
 
     /** [uploadOnce], retried up to [retries] times with [backoffMs] between attempts (a background thread / worker). */
-    internal fun uploadWithRetries(context: Context, appVersion: String, retries: Int = UPLOAD_RETRIES): Upload {
+    fun uploadWithRetries(context: Context, appVersion: String, retries: Int = UPLOAD_RETRIES): Upload {
         var result = uploadOnce(context, appVersion)
         var retry = 0
         while (result == Upload.FAILED && retry < retries) {
@@ -306,7 +318,7 @@ object CrashLog {
     }
 
     /** [pending], one entry per id, minus ids already accepted by the server (their leftover files are removed). */
-    internal fun unsent(context: Context): JsonArray {
+    fun unsent(context: Context): JsonArray {
         val sent = sentIds(context)
         val seen = HashSet<String>()
         val keep = ArrayList<kotlinx.serialization.json.JsonElement>()
@@ -329,9 +341,9 @@ object CrashLog {
 
     /** POST {client, app_version, device, crashes} with the stored session token: the HTTP status, or null without a token. */
     private fun post(context: Context, appVersion: String, items: JsonArray): Int? {
-        val token = context.getSharedPreferences("lab", Context.MODE_PRIVATE).getString("session_token", null) ?: return null
+        val token = context.getSharedPreferences(sessionPrefsName, Context.MODE_PRIVATE).getString("session_token", null) ?: return null
         val body = buildJsonObject {
-            put("client", "lab")
+            put("client", client)
             put("app_version", appVersion)
             put("device", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
             put("crashes", items)
@@ -375,7 +387,7 @@ object CrashLog {
     private val FATAL_EXITS = setOf(ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE)
 
     /** Keeps the newest fatal trace (crash / freeze / ANR) outside the upload queue, for the screen. */
-    internal fun writeLast(context: Context, text: String) {
+    fun writeLast(context: Context, text: String) {
         try {
             File(context.filesDir, LAST_FILE).writeText(text)
         } catch (_: Throwable) {
@@ -383,7 +395,7 @@ object CrashLog {
     }
 
     /** A Java crash's record from the system comes this long after the handler wrote the stack, at most. */
-    internal const val STACK_COVERS_EXIT_MS = 60_000L
+    const val STACK_COVERS_EXIT_MS = 60_000L
 
     /**
      * The system's record of an ANR / crash in the last run (it has the ANR's thread dump) → the
@@ -412,7 +424,7 @@ object CrashLog {
     }
 
     /** True when one of [stackTimes] lies within [STACK_COVERS_EXIT_MS] before (or at) [exitAt]. */
-    internal fun coveredByStack(exitAt: Long, stackTimes: List<Long>): Boolean =
+    fun coveredByStack(exitAt: Long, stackTimes: List<Long>): Boolean =
         stackTimes.any { it <= exitAt && exitAt - it <= STACK_COVERS_EXIT_MS }
 
     /** When the stack traces we hold (the screen file, pending crash files) were written. */
@@ -423,7 +435,7 @@ object CrashLog {
     }
 
     /** Whether a saved entry (time / version / thread / body) carries a real stack or thread dump. */
-    internal fun hasStack(text: String): Boolean {
+    fun hasStack(text: String): Boolean {
         val body = text.split('\n', limit = 4).getOrNull(3) ?: return false
         return body.lineSequence().any { line ->
             val t = line.trimStart()
@@ -536,7 +548,7 @@ object CrashLog {
     // written and POSTed from the watchdog thread, which isn't blocked.
     // ---------------------------------------------------------------------------------------
 
-    internal const val FREEZE_MS = 2_000L
+    const val FREEZE_MS = 2_000L
 
     @Volatile
     private var watchdog: Thread? = null
@@ -576,7 +588,7 @@ object CrashLog {
     }
 
     /** The main thread's stack first, then every other live thread's. */
-    internal fun freezeDump(): String = buildString {
+    fun freezeDump(): String = buildString {
         val mainThread = android.os.Looper.getMainLooper().thread
         append("FROZEN main thread (state ").append(mainThread.state).append("):\n")
         mainThread.stackTrace.forEach { append("    at ").append(it).append('\n') }
