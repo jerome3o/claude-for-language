@@ -95,7 +95,7 @@ class RolePlayScreenshots {
 
     @Test fun chatFailed() = shoot("es-roleplay-08-failed-retry") {
         RolePlayChatScreen(
-            RolePlayChatUi(title = "在药店买药", level = "B1", lines = lines.take(2), phase = TalkPhase.READY, notice = RolePlayNotice(RolePlayZh.NO_NETWORK, RolePlayNoticeKind.OFFLINE, retry = true)),
+            RolePlayChatUi(title = "在药店买药", level = "B1", lines = lines.take(2), phase = TalkPhase.FAILED, notice = RolePlayNotice(RolePlayZh.NO_NETWORK, RolePlayNoticeKind.OFFLINE, retry = true, discard = true)),
             0f, RolePlayChatActions(),
         )
     }

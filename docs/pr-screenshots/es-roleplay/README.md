@@ -27,7 +27,7 @@ What was heard is shown for a moment before it goes: 重说 / 发送; words reco
 After she lets go: 对方正在回答…
 
 ![Failed, retry](es-roleplay-08-failed-retry.png)
-No network mid-conversation: her line stays, 再试一次 re-sends the same turn.
+No network mid-conversation: her line stays and nothing new is recorded until 再试一次 (the same turn again) or 重说 (drop it).
 
 ![Summary](es-roleplay-09-summary.png)
 结束 → 对话反馈: what she said, the natural Castilian version, its meaning and why in Chinese, ＋ 加成口语卡片 (✓ added / failed states).
