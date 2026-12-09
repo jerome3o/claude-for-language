@@ -21,6 +21,7 @@ import {
   type LongTermHomework,
   type HomeLesson,
   type RetryBar,
+  type RevisionPoolSummary,
   retryBar,
 } from '../../../shared/homework';
 
@@ -147,13 +148,17 @@ function caseOf(
   lessons: HomeLesson[],
   sizes: Record<string, string>,
   runBars: Record<string, RetryBar | null> = {},
+  // "Revision a day" on: Today's revision as one row (undefined = Off, a row per revision).
+  pool?: RevisionPoolSummary | null,
 ) {
   const todo = sortHomeworkItems(toHomeworkItems(assignments, events, TODAY)).todo;
-  const card = homeHomework(todo, longTerm, { limit, unreadFrom, lessons, sizes, runBars });
+  const poolOpt = pool === undefined ? {} : { pool };
+  const card = homeHomework(todo, longTerm, { limit, unreadFrom, lessons, sizes, runBars, ...poolOpt });
   // Every row before the limit + which are lesson rows (/homework's "Mini lessons", what "+N more" counts).
-  const all = homeHomeworkRows(todo, longTerm, { lessons, sizes, runBars });
+  const all = homeHomeworkRows(todo, longTerm, { lessons, sizes, runBars, ...poolOpt });
   return {
     assignments, events, longTerm, limit, unreadFrom, lessons, sizes, runBars, card,
+    pool_on: pool !== undefined, pool: pool ?? null,
     allKeys: all.map((x) => x.key),
     lessonKeys: all.filter(isLessonRow).map((x) => x.key),
     active: longTerm.map(longTermActive),
@@ -206,6 +211,18 @@ function caseOf(
   cases.push(caseOf([selfHw], [], [], 4, null, lessons.filter((x) => x.id.startsWith('china')), {}));
   // Removed again (a skip): gone.
   cases.push(caseOf([selfHw], [{ id: 'sk', assignment_id: 'hw-self', item_id: 'china-5', result: 'skip', created_at: '2026-09-28T20:00:00.000Z' }], [], 4, null, [], {}));
+}
+
+// Today's revision (shared/study/revisionPool.ts): with "Revision a day" on, the revisions due are ONE row after
+// the tutor's homework — kept on the card past the limit; a run in progress, today's box done, nothing at all.
+for (let i = 0; i < 40; i++) {
+  const base = cases[i];
+  const inProgress = r() < 0.25;
+  const pool: RevisionPoolSummary | null = r() < 0.15 ? null : {
+    lessons: int(0, 4), seconds: int(0, 1500), waiting: int(0, 5), in_progress: inProgress,
+    bar: inProgress && r() < 0.7 ? retryBar({ answered: int(0, 6), fresh: int(0, 8), retries: int(0, 2), itemsDone: int(0, 4), items: int(4, 12) }) : null,
+  };
+  cases.push(caseOf(base.assignments, base.events, base.longTerm, base.limit, base.unreadFrom, base.lessons, base.sizes, base.runBars, pool));
 }
 
 const due = Array.from({ length: 30 }, () => {

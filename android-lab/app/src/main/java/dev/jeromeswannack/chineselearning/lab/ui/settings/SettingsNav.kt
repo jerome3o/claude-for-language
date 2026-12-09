@@ -55,6 +55,8 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                     dev.jeromeswannack.chineselearning.lab.ui.study.SpokenAnswerSettings(app)
                     // Suspend & snooze: sibling burying + the held cards list (core CardHolds).
                     dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.CardControlsSettingsCard(app) { nav.open(it) }
+                    // "Revision a day" (core RevisionPool, about 20 minutes by default).
+                    RevisionBoxSettingsCard(app)
                     // "Skip handwriting exercises" (core Handwriting).
                     dev.jeromeswannack.chineselearning.lab.ui.lessons.SkipHandwritingSettingsCard(app)
                     // "🎧 Real voices (experimental)" (docs/REAL_VOICES.md).
