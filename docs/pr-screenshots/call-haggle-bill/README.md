@@ -35,4 +35,31 @@ The summary: every situation, and the Chinese of every strategy in the game.
 ![Guest on a phone](11-bill-guest-phone.png)
 The guest on a phone: one strategy landed, one peeked.
 
-Lab app (Roborazzi): `android-lab/app/screenshots/lab-act-70…77` (haggle buyer / vendor / deal / solo unfolded; bill guest / friend / result / done) — the PNGs are attached by the Android Lab Build run.
+## Lab app (Roborazzi)
+
+![Lab buyer](lab-act-70-haggle-buyer-student.png)
+Haggling, the buyer on the Lab app: the board, the offer row, the English card.
+
+![Lab vendor](lab-act-71-haggle-vendor-tutor-whole.png)
+The vendor's console (whole tile).
+
+![Lab deal](lab-act-72-haggle-deal-student.png)
+A deal with the stars, the meter and the answer key.
+
+![Lab solo](lab-act-73-haggle-solo-unfolded.png)
+A solo test call on the unfolded Fold: buyer and vendor side by side.
+
+![Lab guest](lab-act-74-bill-guest-student.png)
+Paying the bill, the guest: strategies in English, one landed.
+
+![Lab friend](lab-act-75-bill-friend-tutor.png)
+The friend's console: stance, tick list, who paid.
+
+![Lab result](lab-act-76-bill-result-student.png)
+The round's result and answer key.
+
+![Lab done](lab-act-77-bill-done-student.png)
+The summary with every strategy in Chinese.
+
+![Lab lesson plan](lab-calls-lesson-plan-02-sheet.png)
+📋 This lesson on the Lab app: the extras under "If there's time".
