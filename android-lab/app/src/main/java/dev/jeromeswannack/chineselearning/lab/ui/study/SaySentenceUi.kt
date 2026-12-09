@@ -202,9 +202,10 @@ fun SaySentenceContent(
     val failed = ui.phase == "failed"
     val offline = ui.blocked == "offline"
     val enabled = CoachPractise.micEnabled(ui.blocked)
+    // The settled take's outcome is a tag of its own (a node carries one test tag): tests read it without the block's.
+    Box(if (outcome != null) Modifier.fillMaxWidth().testTag("${SaySentenceTags.OUTCOME}-$outcome") else Modifier.fillMaxWidth()) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp).testTag(SaySentenceTags.BLOCK)
-            .then(if (outcome != null) Modifier.testTag("${SaySentenceTags.OUTCOME}-$outcome") else Modifier),
+        Modifier.fillMaxWidth().padding(top = 8.dp).testTag(SaySentenceTags.BLOCK),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -290,6 +291,7 @@ fun SaySentenceContent(
         if (ui.blocked != null && !offline && !listening) CoachPractise.blockNote(ui.blocked)?.let {
             Text(it, Modifier.testTag(SaySentenceTags.BLOCKED), color = Lab.colors.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
         }
+    }
     }
 }
 

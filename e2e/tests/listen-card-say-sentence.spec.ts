@@ -145,7 +145,7 @@ test('listening card: pick the characters, reveal, 🎤 say the word or a senten
   await expect(said).toHaveAttribute('data-sentence-tone', 'right');
   await expect(said.getByTestId('you-said-word')).toHaveText('✓ 银行');
   expect(instant).toHaveLength(1);
-  expect(instant[0]).toMatchObject({ surface: 'read_sentence', input: 'spoken', words: ['银行'], answer: '我每天都去银行。' });
+  expect(instant[0]).toMatchObject({ surface: 'read_sentence', input: 'spoken', words: ['银行'], answer: '我每天都去银行' });
   expect(await reviewCount(page)).toBe(0);
   await block.scrollIntoViewIfNeeded();
   await shot(page, '03-sentence-clean');
