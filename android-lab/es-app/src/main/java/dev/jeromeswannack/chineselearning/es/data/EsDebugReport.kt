@@ -42,6 +42,7 @@ class EsDebugReporter(context: Context, private val repo: EsRepository, private 
             put("app", EsConfig.APP)
             put("app_version", appVersion)
             put("generated_at", Js.toIsoString(nowMs))
+            put("api_host", dev.jeromeswannack.chineselearning.lab.data.apiHostJson(repo.api.hosts))
             putJsonArray("decks") {
                 for (d in decks) addJsonObject { put("id", d.id); put("cards", cards.count { it.deckId == d.id }) }
             }

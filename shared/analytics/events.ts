@@ -419,6 +419,7 @@ export const ANALYTICS_EVENTS = {
   'real_voices.context': e('study', '🎧 Real voices: "＋ More context" (steps = segments now on each side).', ['steps', 'kind']),
   'real_voices.open_source': e('study', '🎧 Real voices: opened a match in its podcast / video / file at that moment (kind; where = explorer / add / card; via = link — the row\'s source line / menu — the ⋯ menu / watch — a video row\'s ▶).', ['kind', 'where', 'via']),
   'real_voices.hear_around': e('study', '🎧 Real voices: "⟲ Hear around it" — the line with the one before and after, audio only (kind; where = question; segments = how many played, 1–3; cached = from the device).', ['kind', 'where', 'segments', 'cached']),
+  'real_voices.row_expand': e('study', '🎧 Real voices: tapped a row\'s text to read it in full — the whole segment and its English (where = explorer / add / card).', ['where']),
   'real_voices.play_on': e('study', '🎧 Real voices: played on from the line opened in its source (kind; from = before — "▶ Play from a little before" — / here; where = source — the source page — / podcast — the Lab episode player).', ['kind', 'from', 'where']),
   'my_audio.upload': e('study', '🎧 My audio (docs/REAL_VOICES.md): a file finished uploading and was queued for transcription (mb = size, parts = upload parts).', ['mb', 'parts'], { server: true }),
   'my_audio.open': e('study', '🎧 My audio: opened a file\'s transcript (status).', ['status']),
@@ -588,6 +589,7 @@ export const ANALYTICS_EVENTS = {
   'auth.signed_out_detected': e('auth', 'A request to our API answered 401 while this device thought it was signed in: the app now shows the "You\'re signed out" banner (platform = web | lab; where = which kind of request found it: sync | transcribe | ai | analytics | feedback | chat | media | profile | other). Once per signed-out spell.', ['platform', 'where']),
   'auth.session_renewed': e('auth', 'A sign-in session in use was renewed to 30 days from now (sliding sessions; days_left = what it had left).', ['days_left'], { server: true }),
   'auth.unsynced_warning': e('auth', 'Sign-out / a different account signing in found data that hasn\'t uploaded yet and asked first (reason = sign_out | switch_account; choice = sync_first | sign_out_anyway | sign_back_in | discard | cancel).', ['reason', 'choice', 'reviews', 'recordings', 'other']),
+  'app.moved_banner': e('app', 'The old web address\'s "The app has moved to zh.jeromelanguage.com" banner (docs/ARCHITECTURE.md "Addresses"): action = shown | open | dismiss; synced = nothing was waiting to upload.', ['action', 'synced']),
 
   // ── the Spanish app (docs/SPANISH_APP.md; platform es-android) ──────────
   'es.sign_in': e('es', 'The Spanish app\'s sign-in finished: outcome = ok | not_es (the session was not a Spanish account: refused) | other_account (another account\'s ratings on the phone had not uploaded: refused) | invite_only | failed.', ['outcome']),

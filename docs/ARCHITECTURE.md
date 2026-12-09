@@ -447,12 +447,35 @@ from the old ones.**
   a PWA on pages.dev and one on zh.jeromelanguage.com are two separate installs.
 - **Links that stay on the original hosts** (conservative, their recipients are existing users):
   e-mails (`APP_BASE_URL` in `services/email.ts`, unsubscribe links), podcast feed pages, the update-required
-  page's default. The Lab app (`Config.kt`), the hybrid app (`native/`) and the desktop app (`desktop/src/config.ts`)
-  still use the original hosts.
-- **Switching an existing device to the new address safely**: on the OLD site, let everything sync (the
-  sync indicator shows nothing pending — reviews, recordings, homework), then open `https://zh.jeromelanguage.com`,
-  sign in (the same Google account; the same account's data downloads), and install it as the PWA. Only then
-  uninstall the old one. Never clear the old site's data while anything is unsynced.
+  page's default.
+- **The Lab app and the Spanish app** (`android-lab`, `Config.kt` / `EsConfig.kt`) talk to `api.jeromelanguage.com`
+  first, with the workers.dev host as their fallback (`android-lab/app-common/…/data/ApiHosts.kt`, an OkHttp
+  interceptor on `Api`'s client, shared by both apps): a request that fails at the NETWORK level (DNS, connect,
+  TLS handshake — never an HTTP 4xx / 5xx, and never a plain `SSLException`, which Android also raises for a
+  reset mid-answer) and then reaches the fallback moves the rest of that app run to the fallback (sticky;
+  `Api.baseUrl` follows; crash uploads and chat avatars read `ApiHosts.app`). Only a request safe to send twice
+  is re-sent there — GET / HEAD, or one tagged `ApiHosts.Idempotent` (the review upload); a POST such as the
+  sign-in code exchange surfaces its error and the next GET moves the run. The session token goes only to the
+  two hosts (whole-host match). If both fail (no connection) nothing changes. The session is the same on both hosts — no
+  re-login. The debug report carries `api_host` { base, primary, fallback_active, fallback_reason }. Links the
+  Lab opens in a browser use `WEB_URL` = zh.jeromelanguage.com; stroke files and the Watch player's page origin
+  stay on `LEGACY_WEB_URL` (pages.dev).
+- **The hybrid app (`native/`) and the desktop app (`desktop/`) stay on the old hosts**: both load the web app
+  from `https://chinese-learning-2x9.pages.dev` as a remote URL, and their WebView storage (IndexedDB, outboxes,
+  session) belongs to that origin — switching them would strand unsynced work exactly like moving a PWA.
+- **"The app has moved" banner** (`frontend/src/components/MovedBanner.tsx`, `services/movedSite.ts`): only on
+  `chinese-learning-2x9.pages.dev` in a browser / installed PWA (never on the new domain, never inside the hybrid
+  or desktop app, never on a full-screen study page). Its **Open zh.jeromelanguage.com** button is enabled only
+  when `countUnsynced()` (`services/unsyncedData.ts`: reviews, reader / lesson events, recordings, call uploads,
+  card flags, homework events, deletions, Up next changes, chat outbox, feedback) is all zero and the device is
+  online; it recounts every 4 s and once more at the tap, then opens the new address in a NEW tab. Never
+  redirects. Dismissible (`moved_banner_dismissed` in localStorage). Event `app.moved_banner`. E2E:
+  `e2e/tests/moved-banner.spec.ts` (the dev server stands in for the old host via `moved_banner_test_host`,
+  honoured only in dev builds).
+- **Switching an existing device to the new address safely**: on the OLD site, wait for the banner's button to
+  come alive (everything has uploaded — reviews, recordings, homework), tap it, sign in on
+  `https://zh.jeromelanguage.com` (the same Google account; the same account's data downloads) and install it as
+  the PWA. Only then uninstall the old one. Never clear the old site's data while anything is unsynced.
 - **A new language subdomain** (e.g. `es.jeromelanguage.com`): a Pages custom domain, a line in
   `API_BASE_BY_HOST` (`frontend/src/api/apiBase.ts`), its origin in `WEB_ORIGINS` (and CORS if a different
   API serves it).

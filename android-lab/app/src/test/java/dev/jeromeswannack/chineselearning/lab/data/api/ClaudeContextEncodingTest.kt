@@ -8,7 +8,7 @@ import org.junit.Test
 
 /** A new Chats-tab chat once sent `context: {}` (the API's Json drops defaults) and the server refused it. */
 class ClaudeContextEncodingTest {
-    private val json = Api(baseUrl = "http://test") { null }.json
+    private val json = Api(primaryBase = "http://test") { null }.json
 
     @Test
     fun generalContextKeepsItsKind() {

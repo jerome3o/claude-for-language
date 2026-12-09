@@ -9,7 +9,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
  *   data/CrashLog.kt, data/CrashUploadWorker.kt             crash / ANR / freeze reporting
  *   data/MirrorEntities.kt                                  Room entities of the core mirror (decks, notes, cards, review events)
  *   data/ServerConfig.kt                                    the API's base URL, clip URLs
- *   data/ApiEndpoint.kt                                     primary + fallback base URL (DNS / connect / TLS failure → fallback, sticky per run)
+ *   data/ApiHosts.kt                                        custom domain + workers.dev fallback (DNS / connect / TLS handshake → fallback, sticky per run)
  *   ui/theme/Theme.kt, ui/kit/{Buttons,Rows,States,StudyCard,KitHooks}.kt   theme tokens + UI kit pieces
  *     (Scaffold.kt / LabScreen stays in :app: its ← back goes through the Lab-only take lock)
  * What each app has of its own (Room database + DAO, repository, prefs, screens) stays in that app.

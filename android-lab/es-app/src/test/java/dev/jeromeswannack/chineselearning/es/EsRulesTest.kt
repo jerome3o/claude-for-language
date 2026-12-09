@@ -28,9 +28,10 @@ class EsRulesTest {
 
     @Test fun itsOwnSchemeAndTheCustomDomainWithTheWorkersFallback() {
         assertNotEquals("chineselearning-lab", EsConfig.AUTH_REDIRECT_SCHEME)
-        val endpoint = EsConfig.endpoint()
-        assertEquals("https://api.jeromelanguage.com", endpoint.current)
-        assertEquals(ServerConfig.API_BASE, endpoint.fallback)
+        val api = dev.jeromeswannack.chineselearning.lab.data.Api(EsConfig.API_BASE, EsConfig.API_FALLBACK) { null }
+        assertEquals("https://api.jeromelanguage.com", api.baseUrl)
+        assertEquals("https://chinese-learning-api.jeromeswannack.workers.dev", api.hosts.fallback)
+        assertEquals(ServerConfig.API_BASE_FALLBACK, EsConfig.API_FALLBACK)
     }
 
     @Test fun intervalsReadInChinese() {

@@ -277,6 +277,64 @@
   padding: 0.25rem 0;
 }
 
+/* Tap the text to read it all (docs/REAL_VOICES.md): the whole text block is the hit box (≥ 44px with the row). */
+.rv-body.can-expand {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.rv-zh-line {
+  margin: 0;
+}
+
+.rv-text-btn {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.25rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.rv-text-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.rv-text-btn > .rv-zh {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The "more" chevron: small and muted, at the end of the Chinese lines. */
+.rv-more {
+  flex: none;
+  width: 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--color-text-light);
+  text-align: center;
+}
+
+.rv-section .rv-body.is-expanded .rv-zh,
+.rv-body.is-expanded .rv-meta {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+  overflow: visible;
+}
+
 .rv-section .rv-zh {
   font-size: 1.0625rem;
   line-height: 1.45;

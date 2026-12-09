@@ -43,12 +43,15 @@ object CrashLog {
     @Volatile
     var sessionPrefsName: String = "lab"
 
+    @Volatile private var apiBaseOverride: String? = null
+
     /**
-     * Where crashes are sent (POST /api/debug/crash). Tests point it at a MockWebServer. The members below
-     * that tests reach are public since this file moved to :app-common (the Lab's tests are another module).
+     * Where crashes are sent (POST /api/debug/crash): the API host this run uses (data/ApiHosts.kt).
+     * Tests point it at a MockWebServer.
      */
-    @Volatile
-    var apiBase: String = ServerConfig.API_BASE
+    var apiBase: String
+        get() = apiBaseOverride ?: ApiHosts.app?.current ?: ServerConfig.API_BASE
+        set(value) { apiBaseOverride = value }
 
     /** How long the dying process waits for the crash upload before it hands on to the platform. */
     const val UPLOAD_WAIT_MS = 3_000L

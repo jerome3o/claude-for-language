@@ -9,15 +9,13 @@ import dev.jeromeswannack.chineselearning.lab.data.ServerConfig
  */
 object EsConfig {
     /** The API's custom domain. */
-    const val API_BASE = "https://api.jeromelanguage.com"
+    const val API_BASE = ServerConfig.API_BASE
 
     /**
-     * Used for the rest of the app run once [API_BASE] fails at the network level (DNS / connect / TLS — never
-     * an HTTP error): the workers.dev URL of the same worker (ApiEndpoint, :app-common).
+     * Used for the rest of the app run once [API_BASE] can't be reached (DNS / connect / TLS handshake — never an
+     * HTTP error): the workers.dev host of the same worker (ApiHosts, :app-common — the Lab app's mechanism).
      */
-    const val API_FALLBACK = ServerConfig.API_BASE
-
-    fun endpoint() = dev.jeromeswannack.chineselearning.lab.data.ApiEndpoint(API_BASE, API_FALLBACK)
+    const val API_FALLBACK = ServerConfig.API_BASE_FALLBACK
 
     /** `app=es` on /api/auth/login: the server signs in (or, with an 'es' invite, creates) the e-mail's Spanish account. */
     const val APP = "es"

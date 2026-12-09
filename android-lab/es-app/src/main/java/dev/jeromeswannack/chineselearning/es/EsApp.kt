@@ -44,11 +44,9 @@ class EsApp : Application(), androidx.work.Configuration.Provider {
         runCatching { CrashLog.uploadInBackground(this, version) }
         runCatching { CrashLog.startFreezeWatchdog(this, version) }
         prefs = EsPrefs(this)
-        val endpoint = EsConfig.endpoint()
-        CrashLog.apiBase = endpoint.current
-        // The custom domain unreachable (DNS / connect / TLS): crash uploads follow the API to the fallback.
-        endpoint.onSwitch = { base -> CrashLog.apiBase = base }
-        repo = EsRepository(EsDatabase.open(this), Api(endpoint) { prefs.sessionToken }, prefs, filesDir)
+        repo = EsRepository(EsDatabase.open(this), Api(EsConfig.API_BASE, EsConfig.API_FALLBACK) { prefs.sessionToken }, prefs, filesDir)
+        // The run's API host for code without the repository (crash uploads follow it to the fallback).
+        dev.jeromeswannack.chineselearning.lab.data.ApiHosts.app = repo.api.hosts
         debugReports = EsDebugReporter(this, repo, version)
         analytics = dev.jeromeswannack.chineselearning.es.data.EsAnalytics(filesDir, version) { prefs.shareUsage }
         repo.afterSync = {

@@ -217,13 +217,17 @@ class HttpException(val code: Int, message: String, val body: String? = null) : 
  * functions in data/api/<Feature>Api.kt on top of the generic helpers in
  * data/api/Http.kt (`get` / `post` / `put` / `patch` / `delete` / `send` / `upload`).
  */
-class Api(val endpoint: ApiEndpoint, private val tokenProvider: () -> String?) {
-    /** One fixed base URL, no fallback (the Lab app; tests pointing at a MockWebServer). */
-    constructor(baseUrl: String = ServerConfig.API_BASE, tokenProvider: () -> String?) : this(ApiEndpoint(baseUrl), tokenProvider)
+class Api(
+    primaryBase: String = ServerConfig.API_BASE,
+    /** The original workers.dev host, used for the rest of the run if [primaryBase] can't be reached (data/ApiHosts.kt). */
+    fallbackBase: String? = if (primaryBase == ServerConfig.API_BASE) ServerConfig.API_BASE_FALLBACK else null,
+    private val tokenProvider: () -> String?,
+) {
+    /** Which of the API's two hosts this run uses (data/ApiHosts.kt). */
+    val hosts = ApiHosts(primaryBase, fallbackBase)
 
-    /** The base URL requests go to now ([ApiEndpoint.current]: the fallback for good once the primary failed to connect). */
-    val baseUrl: String get() = endpoint.current
-
+    /** The API's base URL NOW: the primary host, or the fallback once this run moved to it. */
+    val baseUrl: String get() = hosts.current
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
     /**
@@ -242,24 +246,17 @@ class Api(val endpoint: ApiEndpoint, private val tokenProvider: () -> String?) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { chain ->
-            val first = chain.request()
-            var req = first
-            val res = try {
-                chain.proceed(first)
-            } catch (e: IOException) {
-                // DNS / connect / TLS-handshake failure on the primary with a fallback configured: later requests go
-                // to the fallback; this one is retried there only when it is safe to repeat (ApiEndpoint).
-                val idempotent = first.tag(ApiEndpoint.Idempotent::class.java) != null
-                val retry = endpoint.retryUrlFor(first.url.toString(), e, first.method, idempotent) ?: throw e
-                req = first.newBuilder().url(retry).build()
-                chain.proceed(req)
-            }
+            val req = chain.request()
+            val res = chain.proceed(req)
             val listener = authListener
-            if (listener != null && req.header("Authorization") != null && endpoint.owns(req.url.toString())) {
+            if (listener != null && req.header("Authorization") != null && hosts.isOurs(req.url.toString())) {
                 runCatching { if (res.code == 401) listener.unauthorized(req.url.encodedPath) else if (res.isSuccessful) listener.authorized(req.url.encodedPath) }
             }
             res
         }
+        // After the auth listener: it sees the request as built (primary host) and the answer from
+        // whichever host gave it.
+        .addInterceptor(hosts.interceptor)
         .build()
 
     fun request(path: String): Request.Builder {
@@ -315,8 +312,8 @@ class Api(val endpoint: ApiEndpoint, private val tokenProvider: () -> String?) {
     /** Uploads a batch; returns the ids the server refused (their card is not in the account). */
     suspend fun uploadEvents(events: List<EventDto>): List<String> {
         val body = json.encodeToString(UploadDto.serializer(), UploadDto(events)).toRequestBody(JSON)
-        // Idempotent: events are deduplicated by id, so a fallback retry can never store one twice (ApiEndpoint).
-        return call(request("/api/reviews").post(body).tag(ApiEndpoint.Idempotent::class.java, ApiEndpoint.Idempotent).build(), UploadResultDto.serializer()).orphan_event_ids
+        // Idempotent: events are deduplicated by id, so the host fallback may send it again (ApiHosts).
+        return call(request("/api/reviews").post(body).tag(ApiHosts.Idempotent::class.java, ApiHosts.Idempotent).build(), UploadResultDto.serializer()).orphan_event_ids
     }
 
     suspend fun events(since: String, afterId: String?, limit: Int = 1000): EventsPageDto {
@@ -341,7 +338,7 @@ class Api(val endpoint: ApiEndpoint, private val tokenProvider: () -> String?) {
      * "Private media"), nothing for any other host.
      */
     fun mediaHeaders(url: String): Map<String, String> {
-        if (!endpoint.owns(url)) return emptyMap()
+        if (!hosts.isOurs(url)) return emptyMap()
         val token = tokenProvider() ?: return emptyMap()
         return mapOf("Authorization" to "Bearer $token")
     }

@@ -34,6 +34,8 @@ import {
   compactSourceLine,
   sourcePath,
   splitAtMatch,
+  realVoiceSnippet,
+  realVoiceSnippetChars,
   wordClipWindow,
   type RealVoiceKind,
   type RealVoiceMatch,
@@ -197,4 +199,27 @@ const paths = [] as unknown[];
 for (const k of KINDS) for (const app of ['web', 'lab'] as const) for (const at of [0, 1234.6, -3]) for (const id of ['pe_1', 'a b/c', 'uv_abc']) paths.push({ kind: k, id, at, app, out: sourcePath(k, id, at, app) });
 const splits = [['我们去银行', 3, 5], ['我们去银行', 0, 0], ['我们去银行', 4, 9], ['a𠀀b', 1, 2], ['', 0, 1], ['你好', -1, 1]].map(([t, s, e]) => ({ t, s, e, out: splitAtMatch(t as string, s as number, e as number) }));
 
-writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, prefetch, windows, context, queries, times, labels, spoils, around, leadIns, links, badges, lines, compact, paths, splits }));
+// The collapsed row's window around the match (match at start / middle / end, short text, punctuation, surrogate pairs).
+const SNIP_TEXTS = [
+  '他大学毕业以后去一家医院上班，他的工作态度一直很好，同事们都很喜欢他。',
+  '大家好欢迎收听今天的节目我们今天要聊一聊工作态度这个话题我们还会说一说怎么样才能把工作做好',
+  '态度很重要，因为我们每天都要和很多人打交道，所以你要好好想一想。',
+  '𠀀𠀁𠀂𠀃𠀄𠀅𠀆𠀇𠀈𠀉𠀊𠀋𠀌𠀍𠀎𠀏𠀐𠀑𠀒𠀓态度𠀔𠀕',
+  'so I said that his 态度 was really not very good at all, to be honest.',
+  '你好',
+  '',
+  '我觉得，嗯，　他的态度　其实还可以吧！你说呢？我也不知道。',
+];
+const snippets = [] as unknown[];
+for (const t of SNIP_TEXTS) {
+  const n = Array.from(t).length;
+  for (let k = 0; k < 14; k++) {
+    const s = k === 0 ? 0 : k === 1 ? Math.max(0, n - 2) : int(-2, n + 1);
+    const e = s + (k === 2 ? int(n - s, n + 3) : int(-1, 6));
+    const max = pick([0, 8, 10, 12, 16, 20, 24, 26, 40]);
+    snippets.push({ t, s, e, max, out: realVoiceSnippet(t, s, e, max) });
+  }
+}
+const snippetChars = [[230, 17], [600, 17], [80, 17], [0, 17], [230, 0], [331.5, 16.5], [-5, 3]].map(([w, f]) => ({ w, f, out: realVoiceSnippetChars(w, f) }));
+
+writeFileSync(join(OUT, 'real-voices.json'), JSON.stringify({ order, question, prefetch, windows, context, queries, times, labels, spoils, around, leadIns, links, badges, lines, compact, paths, splits, snippets, snippetChars }));

@@ -322,7 +322,7 @@ class DebugReporter(
             put("max_heap_mb", rt.maxMemory() / 1_048_576)
             put("used_heap_mb", (rt.totalMemory() - rt.freeMemory()) / 1_048_576)
         }
-        val report = JsonObject(built + ("runtime" to runtime) + (if (crashes.isEmpty()) emptyMap() else mapOf("crashes" to crashes)))
+        val report = JsonObject(built + ("runtime" to runtime) + ("api_host" to apiHostJson(repo.api.hosts)) + (if (crashes.isEmpty()) emptyMap() else mapOf("crashes" to crashes)))
         val body = buildJsonObject {
             put("client", "lab")
             put("app_version", appVersion)
