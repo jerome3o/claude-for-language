@@ -5,6 +5,7 @@ import { getPublicInvite, getInviteLoginUrl, redeemInvite } from '../../api/invi
 import { signInClick } from '../../services/signIn';
 import type { PublicInvite } from '../../types/invites';
 import { detectInAppBrowser, suggestedBrowser } from '../../utils/inAppBrowser';
+import { EmailSignIn } from '../../components/auth/EmailSignIn';
 import './JoinPage.css';
 
 /**
@@ -64,6 +65,8 @@ export function JoinPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
+  // Google is blocked in mainland China: the same link also signs in with an e-mail code.
+  const [showEmail, setShowEmail] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -182,6 +185,17 @@ export function JoinPage() {
             <p className="join-footnote">
               That's the only step — no password, no form.
             </p>
+            <div className="join-email">
+              <div className="signin-or" aria-hidden="true">or</div>
+              {showEmail ? (
+                <EmailSignIn invite={token} tone="dark" autoFocus />
+              ) : (
+                <button type="button" className="signin-email-toggle join-email-toggle" onClick={() => setShowEmail(true)} data-testid="join-email-toggle">
+                  <span aria-hidden="true">✉️</span> Continue with e-mail
+                </button>
+              )}
+              <p className="join-footnote">No Google (in mainland China, say)? We e-mail you a code.</p>
+            </div>
           </>
         )}
       </>

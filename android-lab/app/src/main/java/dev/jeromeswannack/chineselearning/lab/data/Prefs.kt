@@ -23,6 +23,19 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("pending_auth_verifier", v).apply()
 
     /**
+     * How this phone last signed in: "google" | "email" (ui/home/EmailSignInPanel.kt). The signed-out
+     * banner's Sign in offers the same way — an e-mail user may be where Google is blocked. Kept by
+     * [clearAccount] with [lastSignInEmail] (prefills the address).
+     */
+    var lastSignInMethod: String?
+        get() = sp.getString(LAST_METHOD, null)
+        set(v) = sp.edit().putString(LAST_METHOD, v).apply()
+
+    var lastSignInEmail: String?
+        get() = sp.getString(LAST_EMAIL, null)
+        set(v) = sp.edit().putString(LAST_EMAIL, v).apply()
+
+    /**
      * Whose data this phone's database / audio / Outbox hold (users.id + e-mail of the last account
      * signed in). Kept by [clearAccount]: a sign-in compares against it (core auth/SessionRules
      * accountSwitch) — the same account resumes with everything kept, a different one clears first.
@@ -332,7 +345,10 @@ class Prefs(context: Context) {
     fun clearAccount() {
         val ownerId = accountOwnerId
         val ownerEmail = accountOwnerEmail ?: userEmail
-        sp.edit().clear().putString(OWNER_ID, ownerId).putString(OWNER_EMAIL, ownerEmail).apply()
+        val method = lastSignInMethod
+        val email = lastSignInEmail
+        sp.edit().clear().putString(OWNER_ID, ownerId).putString(OWNER_EMAIL, ownerEmail)
+            .putString(LAST_METHOD, method).putString(LAST_EMAIL, email).apply()
     }
 
     /** A different account signs in: nothing of the previous one is kept. */
@@ -343,5 +359,7 @@ class Prefs(context: Context) {
     private companion object {
         const val OWNER_ID = "account_owner_id"
         const val OWNER_EMAIL = "account_owner_email"
+        const val LAST_METHOD = "last_sign_in_method"
+        const val LAST_EMAIL = "last_sign_in_email"
     }
 }

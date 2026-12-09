@@ -10,7 +10,9 @@
  *    - `jobs` — POSTs that start background generation (audio lessons, readers, picture
  *               hunts, quests, podcast episodes, 📺 Watch transcripts, session notes / homework drafts, meme-review
  *               lessons, clips: generate / retry / learn-more): 10 a
- *               minute and 30 an hour (the hour in D1: the bindings only count 10 s / 60 s).
+ *               minute and 30 an hour (the hour in D1: the bindings only count 10 s / 60 s);
+ *    - `email` — POST /api/auth/email/start (sends a sign-in code e-mail): public, so keyed by IP,
+ *               5 a minute (`emailCostGuard`, called by the route; D1 limits in services/email-login).
  * 2. A DAILY AI COST CAP per user (`AI_DAILY_COST_CAP_USD`, default $10; "0" / "off" turns
  *    it off) from the `server.ai_call` accounting in usage_events (services/analytics/
  *    ai-usage.ts), on the `ai` and `jobs` groups. Admins are exempt. Calls of users who
@@ -24,12 +26,16 @@ import type { Env } from '../types';
 import type { RateLimiterBinding } from '../services/podcast-feed';
 import { recordFromContext } from '../services/security/log';
 
-export type CostGroup = 'ai' | 'tts' | 'jobs';
+export type CostGroup = 'ai' | 'tts' | 'jobs' | 'email';
 
 export const COST_LIMITS: Record<CostGroup, { perMinute: number; perHour?: number }> = {
   ai: { perMinute: 60 },
   tts: { perMinute: 600 },
   jobs: { perMinute: 10, perHour: 30 },
+  // E-mail sign-in codes (POST /api/auth/email/start, public — before sign-in, so keyed by IP; the
+  // route calls `emailCostGuard`). Each start may send an e-mail. The real limits (per address, per
+  // IP an hour, global a day) are in D1: services/email-login EMAIL_LOGIN_LIMITS.
+  email: { perMinute: 5 },
 };
 
 export const DEFAULT_DAILY_AI_COST_CAP_USD = 10;
@@ -121,6 +127,7 @@ export function costGroupFor(method: string, path: string): CostGroup | null {
   if (m === 'GET' && path === '/api/es/voices/samples') return 'tts';
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
   if (path === '/api/practice/tts') return 'tts';
+  if (path === '/api/auth/email/start') return 'email';
   if (JOB_PATHS.some((re) => re.test(path))) return 'jobs';
   if (AI_PATHS.some((re) => re.test(path))) return 'ai';
   return null;
@@ -147,6 +154,7 @@ export function rateLimitMessage(group: CostGroup, window: 'minute' | 'hour'): s
     return `You've started ${COST_LIMITS.jobs.perHour} generations in the last hour — please wait a little before starting another.`;
   }
   if (group === 'tts') return 'Too many audio requests in a minute — wait a moment and try again.';
+  if (group === 'email') return 'Too many sign-in codes asked for at once — please wait a minute and try again.';
   if (group === 'jobs') return "You're starting a lot of things at once — please wait a minute and try again.";
   return "You're asking Claude very quickly — please wait a minute and try again.";
 }
@@ -180,6 +188,7 @@ function memoryAllow(key: string, limit: number, periodMs: number, now: number):
 }
 
 function bindingFor(env: GuardEnv, group: CostGroup): RateLimiterBinding | undefined {
+  if (group === 'email') return undefined; // per-isolate window; D1 holds the real e-mail limits
   return group === 'ai' ? env.AI_RATE_LIMITER : group === 'tts' ? env.TTS_RATE_LIMITER : env.JOB_RATE_LIMITER;
 }
 
@@ -243,17 +252,31 @@ export async function aiSpendToday(db: D1Database, userId: string, now = Date.no
   return usd;
 }
 
-function tooMany(c: Context, body: { error: string; code: string; retry_after: number }, trip: { reason: string; group: CostGroup; userId: string; email?: string | null }) {
+function tooMany(c: Context, body: { error: string; code: string; retry_after: number }, trip: { reason: string; group: CostGroup; userId: string | null; email?: string | null }) {
   // The security log (docs/ANALYTICS.md "Security log & weekly report"): one `cost_guard.trip` per refusal.
   recordFromContext(c, { kind: 'cost_guard.trip', pathClass: `${trip.reason}:${trip.group}`, status: 429, userId: trip.userId, email: trip.email ?? null });
   c.header('Retry-After', String(body.retry_after));
   return c.json(body, 429);
 }
 
+/**
+ * The `email` group, for the public sign-in route (no user yet: keyed by the caller's IP — the caller
+ * passes `ipRateKey(ip)`, i.e. an IPv6 address by its /64).
+ * null = go on; else the 429 to answer. E2E_TEST_MODE and a request without an IP (local) pass.
+ */
+export async function emailCostGuard(c: Context<{ Bindings: Env }>, ip: string | null, now = Date.now()): Promise<Response | null> {
+  if (costGroupFor(c.req.method, c.req.path) !== 'email') return null;
+  if ((c.env as GuardEnv).E2E_TEST_MODE === 'true' || !ip) return null;
+  if (await allowPerMinute(c.env as GuardEnv, 'email', `ip:${ip}`, now)) return null;
+  console.warn(JSON.stringify({ type: 'cost_guard', reason: 'per_minute', group: 'email' }));
+  return tooMany(c, { error: rateLimitMessage('email', 'minute'), code: 'rate_limited', retry_after: 60 }, { reason: 'per_minute', group: 'email', userId: null });
+}
+
 /** The middleware (mounted after authMiddleware on /api/*). */
 export async function costGuard(c: Context<{ Bindings: Env }>, next: Next): Promise<Response | void> {
   const group = costGroupFor(c.req.method, c.req.path);
-  if (!group) return next();
+  // `email` is the public sign-in route, guarded by itself before sign-in (emailCostGuard).
+  if (!group || group === 'email') return next();
   const env = c.env as GuardEnv;
   if (env.E2E_TEST_MODE === 'true') return next();
   const user = c.get('user') as { id?: string; email?: string | null; is_admin?: number | boolean } | undefined;

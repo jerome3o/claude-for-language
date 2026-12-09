@@ -189,6 +189,11 @@ export async function createUser(
   app: AppId = 'zh',
 ): Promise<User> {
   const id = generateId();
+  // Only an address Google VERIFIED is stored (Dec 2026, security review of e-mail-code sign-in): an
+  // unverified one in users.email / app_email would let the address's real owner sign in to this
+  // account with an e-mail code (pre-hijack). A later sign-in stores it once Google verifies it
+  // (googleProfileRefresh writes only verified addresses).
+  const storedEmail = isVerifiedGoogleEmail(googleUser) ? googleUser.email : null;
   if (app === 'es') {
     // An es account: users.email stays NULL (the zh row of the same person may hold it — UNIQUE),
     // the address is app_email; what it studies / is explained in (GET /api/es/me).
@@ -199,7 +204,7 @@ export async function createUser(
       `)
       .bind(
         id,
-        normalizeAccountEmail(googleUser.email),
+        storedEmail ? normalizeAccountEmail(storedEmail) : null,
         APP_LANGUAGES.es.study_lang,
         APP_LANGUAGES.es.support_lang,
         googleUser.id,
@@ -218,7 +223,7 @@ export async function createUser(
       `)
       .bind(
         id,
-        googleUser.email,
+        storedEmail,
         googleUser.id,
         googleUser.name,
         googleUser.picture,

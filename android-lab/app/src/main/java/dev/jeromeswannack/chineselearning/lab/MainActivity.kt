@@ -19,6 +19,9 @@ import dev.jeromeswannack.chineselearning.lab.data.feedback.ShakeWatcher
 import dev.jeromeswannack.chineselearning.lab.ui.feedback.FeedbackHost
 import dev.jeromeswannack.chineselearning.lab.shell.ShellLinks
 import dev.jeromeswannack.chineselearning.lab.shell.ShellPermission
+import dev.jeromeswannack.chineselearning.lab.ui.home.EmailSignInController
+import dev.jeromeswannack.chineselearning.lab.ui.home.EmailSignInDialog
+import dev.jeromeswannack.chineselearning.lab.ui.home.EmailSignInReady
 import dev.jeromeswannack.chineselearning.lab.ui.home.SignInScreen
 import dev.jeromeswannack.chineselearning.lab.ui.nav.LabNav
 import dev.jeromeswannack.chineselearning.lab.ui.nav.LabShell
@@ -52,6 +55,17 @@ class MainActivity : ComponentActivity() {
     internal var nav: LabNav? = null
         private set
     private lateinit var notificationPermission: ShellPermission
+    /**
+     * Sign in with an e-mail code (Google is blocked in mainland China; ui/home/EmailSignInPanel.kt).
+     * One flow per activity: the verifier lives in it until the code is traded.
+     */
+    private val emailSignIn by lazy {
+        EmailSignInController(app.repo.api, app.prefs.lastSignInEmail ?: app.prefs.userEmail ?: "") { step, outcome ->
+            app.analytics.track("auth.email_code", mapOf("step" to step, "outcome" to outcome))
+        }
+    }
+    /** The e-mail sign-in sheet over the app ("Sign in" on the signed-out banner after an e-mail sign-in). */
+    private var emailDialog by mutableStateOf(false)
     /** Shake to send feedback (docs/FEEDBACK.md): listening only while this activity is in front. */
     private var shakeWatcher: ShakeWatcher? = null
 
@@ -80,13 +94,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             LabTheme {
                 if (!signedIn) {
-                    SignInScreen(authError, ::startSignIn)
+                    SignInScreen(authError, ::startSignIn, emailSignIn, ::onEmailReady, startWithEmail = app.prefs.lastSignInMethod == "email")
                 } else {
                     LabShell(
                         app = app,
                         handoff = { openInMainApp(it) },
                         onSignedOut = { signedIn = false; LastRouteStore(this@MainActivity).clear() },
-                        onSignIn = ::startSignIn,
+                        onSignIn = ::signInAgain,
                         pending = pending,
                         onPendingConsumed = { pending = null },
                         restoreFrom = restoreFrom,
@@ -95,6 +109,15 @@ class MainActivity : ComponentActivity() {
                     )
                     // The Send feedback sheet, over whatever is on screen (shake, More, Settings).
                     FeedbackHost(app)
+                }
+                if (emailDialog) {
+                    EmailSignInDialog(
+                        controller = emailSignIn,
+                        error = authError,
+                        onReady = ::onEmailReady,
+                        onGoogle = { emailDialog = false; startSignIn() },
+                        onDismiss = { emailDialog = false },
+                    )
                 }
                 accountSwitch?.let { pending ->
                     dev.jeromeswannack.chineselearning.lab.ui.kit.AccountSwitchDialog(
@@ -228,7 +251,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 // Give the new session back; the previous account signs in to upload its work first.
                 app.repo.api.revoke(pending.token)
-                startSignIn()
+                signInAgain()
             }
         }
     }
@@ -244,7 +267,37 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { app.safely("sync after sign-in") { app.repo.sync() } }
     }
 
+    /** "Sign in" again (the signed-out banner, "Sign back in"): the way this phone last signed in. */
+    private fun signInAgain() {
+        if (app.prefs.lastSignInMethod == "email") {
+            authError = null
+            emailDialog = true
+        } else {
+            startSignIn()
+        }
+    }
+
+    /**
+     * The e-mail code was right: trade the one-time code with the verifier at the SAME
+     * /api/auth/exchange as Google sign-in, then the same account checks ([completeSignIn]).
+     */
+    private fun onEmailReady(ready: EmailSignInReady) {
+        lifecycleScope.launch {
+            when (val out = AuthExchange.exchange(app.repo.api, ready.code, ready.verifier)) {
+                is AuthExchange.Outcome.Token -> {
+                    app.prefs.lastSignInMethod = "email"
+                    app.prefs.lastSignInEmail = ready.email
+                    emailDialog = false
+                    emailSignIn.changeEmail() // back to the address step for any later sign-in
+                    completeSignIn(out.token)
+                }
+                is AuthExchange.Outcome.Failed -> authError = out.message
+            }
+        }
+    }
+
     private fun startSignIn() {
+        app.prefs.lastSignInMethod = "google"
         val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
         val nonce = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         val verifier = AuthExchange.makeVerifier()

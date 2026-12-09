@@ -79,6 +79,8 @@ export interface AccessRequest {
   last_seen_at: string;
   attempts: number;
   status: AccessRequestStatus;
+  /** 1 = the address was only TYPED into the e-mail-code form (never proven by Google or a code). */
+  email_unverified?: number;
 }
 
 export interface RedeemResult {

@@ -588,6 +588,7 @@ export const ANALYTICS_EVENTS = {
   // ── sign-in ────────────────────────────────────────────────────────────
   'auth.signed_out_detected': e('auth', 'A request to our API answered 401 while this device thought it was signed in: the app now shows the "You\'re signed out" banner (platform = web | lab; where = which kind of request found it: sync | transcribe | ai | analytics | feedback | chat | media | profile | other). Once per signed-out spell.', ['platform', 'where']),
   'auth.session_renewed': e('auth', 'A sign-in session in use was renewed to 30 days from now (sliding sessions; days_left = what it had left).', ['days_left'], { server: true }),
+  'auth.email_code': e('auth', 'Sign in with an e-mail code (Google is blocked in mainland China): step = start | verify; outcome = sent | ok | invalid_request | invalid_code | invite_only | rate_limited | network | unavailable. Never the address or the code.', ['step', 'outcome']),
   'auth.unsynced_warning': e('auth', 'Sign-out / a different account signing in found data that hasn\'t uploaded yet and asked first (reason = sign_out | switch_account; choice = sync_first | sign_out_anyway | sign_back_in | discard | cancel).', ['reason', 'choice', 'reviews', 'recordings', 'other']),
   'app.moved_banner': e('app', 'The old web address\'s "The app has moved to zh.jeromelanguage.com" banner (docs/ARCHITECTURE.md "Addresses"): action = shown | open | dismiss; synced = nothing was waiting to upload.', ['action', 'synced']),
 

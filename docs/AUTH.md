@@ -80,6 +80,7 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   `users.email` NULL and its address in `users.app_email` (migration 0172 explains why). An es session may use
   only the Spanish app's route allowlist (`services/es/app-guard.ts`, 403 `wrong_app` elsewhere); `/api/es/*`
   refuses a zh session.
+- **Sign in with an e-mail code** — the other way in (Google is blocked in mainland China); below.
 - **Content-Security-Policy** (`frontend/public/_headers`, Pages): ENFORCED (Nov 2026) — the full policy (every
   origin the app uses is listed there) + `frame-ancestors 'none'`, `X-Frame-Options: DENY`, nosniff, Referrer-Policy,
   Permissions-Policy (camera / mic / display-capture for the app only). Violations are still reported to
@@ -93,6 +94,133 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   `signin.refused` / `oauth.state_mismatch` / `oauth.error`, the exchange `auth.exchange_refused`,
   every 401 / 403 / 429 / unknown route is counted by the security middleware, and a weekly report goes to the admin.
   New sign-in paths (e-mail codes) call `recordSecurityEvent` with the `email_code.*` kinds.
+
+## Sign in with an e-mail code (`services/email-login/`, `routes/auth-email.ts`, `shared/auth/emailSignIn.ts`)
+
+Google sign-in is blocked in mainland China, so an account can also sign in with a 6-digit code e-mailed to its
+address. It is behind exactly the same invite-only gate and ends in exactly the same one-time code + PKCE exchange,
+so sessions, sliding renewal, the signed-out state and "signing in again never wipes data / a different account
+clears" behave as they do for Google.
+
+**Flow.** The app makes a `verifier` (kept: web `sessionStorage` + the 15-min `localStorage` copy, as for Google;
+Lab: in memory for the flow) and sends only its `challenge`:
+1. `POST /api/auth/email/start { email, challenge, invite?, app? }` → **always** `200 { ok: true, message }` with the
+   same sentence ("If this address can sign in, we've sent a code…"), or `429` when a limit is hit, or `400
+   invalid_request` for a malformed address / challenge / an `app` other than zh / es. The response is sent BEFORE admission is
+   decided: the decision and the e-mail run in `waitUntil` (awaited only under `E2E_TEST_MODE`), so neither the body,
+   the status nor the timing says whether the address has an account.
+2. Admission (`emailAdmission`): an existing account with that address (`findUserByEmail`, case-insensitive, exact
+   case preferred) — else `resolveSignup` exactly as for Google: the `/join` invite TOKEN carried as `invite`, an
+   e-mail-bound invite, a permitted pending invitation, `ADMIN_EMAIL`. The address counts as verified *for itself
+   only*: whoever completes the flow reads that mailbox. **Never admitted**: the built-in system accounts
+   (`PROTECTED_USER_IDS`: the Claude tutor `claude-ai` — `claude@system.local`, a mailbox nobody reads — and
+   `default`), refused at start AND verify (`mayUseEmailCode`), and any address on a reserved TLD (`.local .test
+   .invalid .example .localhost`, refused as input). Not admitted → nothing is sent; an `access_requests` row is
+   noted (one per (address, app); a NEW row is tagged `email_unverified = 1` — typed, never proven; new rows capped at
+   50 a day, the admin's ntfy ping at most once a day for them; a repeat only bumps `attempts` and never turns an
+   approved request back to pending).
+3. Admitted → a code from the CSPRNG (`crypto.getRandomValues`, rejection-sampled: no modulo bias), stored ONLY as
+   `HMAC-SHA256(key derived from SESSION_SECRET, salt ‖ address ‖ app ‖ challenge ‖ code)` with a random salt, in
+   `email_login_codes` — ONE row per (address, app): a new start replaces it, so the previous code dies. Expires in
+   10 minutes. The e-mail (`services/email-login/mail.ts`, SendGrid sender as the other e-mails, `kind:
+   'login_code'`): English + Chinese, the code big, "expires in 10 minutes", "didn't ask? ignore it", "we will never
+   ask you for this code", **no links**.
+4. `POST /api/auth/email/verify { email, code, challenge, app?, client? }`: one try is taken atomically (`UPDATE …
+   SET attempts = attempts + 1 WHERE attempts < 5 AND not expired RETURNING`) BEFORE the constant-time compare; the
+   5th wrong try deletes the code; a right one is claimed by the `DELETE … RETURNING` that removes it (single use —
+   of two racing correct verifies one wins). A different challenge is a wrong try (the code works only in the app
+   that asked for it). Then the account: an existing one is stamped (`last_login_at`; `is_admin` for ADMIN_EMAIL)
+   and — from a `/join` link — sent back to `/join/<token>` (`path`), never connected by the link alone; a new one is
+   re-decided by `resolveSignup` (an invite revoked meanwhile → `403 invite_only`), its invite use taken by
+   `claimInviteUse` BEFORE `createEmailUser` (no `google_id`), redeemed, the access request marked approved. The same
+   follow-ups as the Google callback run (pending invitations, the Claude relationship, ntfy for a new user).
+   → `200 { code, path }`: a one-time code (`createAuthCode`, 60 s) bound to the challenge. 400 `invalid_code` is the
+   same answer for a wrong code, an expired / used / dead code and an address that never got one.
+5. The web lands on `path?code=` (only `/join/…` or `/`), exactly where Google's redirect lands, so the same
+   `completeSignInFromUrl` trades it at `POST /api/auth/exchange { code, verifier }`; the Lab app calls
+   `AuthExchange.exchange` itself. **The session token never travels in a URL.**
+
+A later Google sign-in with the same, Google-verified address links that account (`findExistingUser` matches the
+verified e-mail, as for any account made before Google sign-in). A code proves only its own address, so it can only
+reach the row that carries that address — never a Google account with a different one.
+
+**Limits** (`EMAIL_LOGIN_LIMITS`, D1 `auth_rate_limits`, fixed windows; all fail closed → 503):
+
+| What | Limit | Counted |
+|---|---|---|
+| Starts per address | 3 / 15 min, 10 / day | every start, admitted or not (a 429 says nothing about the address) |
+| Starts per IP (`CF-Connecting-IP`; IPv6 by its /64) | 10 / hour (+ the cost guard's `email` group: 5 / minute, same key) | every start |
+| Verifies per IP (IPv6 by its /64) | 30 / hour | every verify |
+| Verifies per address | 10 / day, then 429 until the next UTC day | every verify — right, wrong or no code alike — reserved by one atomic counter BEFORE the code is read, so parallel guesses can't race past it |
+| Codes e-mailed to existing accounts (+ ADMIN_EMAIL) | 1000 / day | their own bucket: sign-ups can't use it up |
+| Codes e-mailed for NEW accounts (invite link / e-mail-bound invite / pending invitation) | 100 / day | sends only; over it nothing is sent, the answer is unchanged |
+| Codes e-mailed through one `/join` link | 20 / day per link | an unbound link admits ANY address, so a forwarded link is capped on its own |
+| New access requests from typed addresses | 50 / day; admin ping 1 / day | — |
+
+Per-IP keys are `ipRateKey` (`services/email-login/ip.ts`): IPv4 as is, IPv6 by its /64 (a host usually has a whole
+/64 to rotate through). Locally (wrangler dev, E2E) there is no `CF-Connecting-IP`: the per-IP limits don't apply
+there; Cloudflare always sets the header in production and overwrites a client's. An optional outer layer: a
+Cloudflare WAF rate-limiting rule on `POST /api/auth/email/*` (e.g. 20 requests / minute per IP) stops floods
+before they reach the worker; the worker's limits do not depend on it. 429s carry `Retry-After` and the calm "Too many tries for
+now. Please wait a few minutes and try again."
+
+**Threat model.**
+- *Account enumeration*: the start answer (body, status, `Cache-Control`, timing) is identical for every address;
+  per-address limits count every start; verify answers `invalid_code` alike whether or not a code exists, and the
+  per-address failure cap counts both. Only someone who reads the mailbox learns that it can sign in.
+- *Brute force*: 10⁶ codes, 5 tries each, ≤ 10 verifies per address a day — reserved atomically before the code is
+  read, so parallel requests can't exceed it (+ 30 verifies per IP /64 an hour) → at most ~1 in 100,000 a day, while
+  the owner receives every code an attacker asks for. System accounts (no person reads their mailbox) never get a
+  code. Codes are HMACed with a
+  server secret and a salt: a leaked table alone can't be reversed offline.
+- *E-mail bombing / cost*: 3 per 15 minutes and 10 a day per address, 10 starts an hour per IP, 5 a minute per IP
+  (cost guard). Nothing is sent to an address no invite admits — but an UNBOUND `/join` link admits any address,
+  so a forwarded link could mail strangers: each link is capped at 20 codes a day, all new-account codes at 100 a
+  day, and existing accounts have their own 1000-a-day bucket, so neither can block the mainland-China users who
+  have no Google to fall back on.
+- *Pre-hijack*: a Google sign-in stores only an address Google VERIFIED (`createUser`, Dec 2026); before, an
+  unverified Google address admitted by an unbound link landed in `users.email`, and its real owner signing in with a
+  code would have reached that account. Rows created before cannot be told apart from stored columns (an unverified
+  address could only be stored through an unbound invite link with a Google account whose address Google had not
+  verified); a SELECT-only audit is in the PR.
+- *Code reuse / replay*: single use (deleted by the claiming statement), 10-minute expiry, a new start kills the
+  old code, bound to the app's challenge; the one-time exchange code needs the verifier too (login CSRF stays
+  impossible, as for Google).
+- *Phishing* ("tell me the code you just got"): the e-mail says we never ask for it and carries no links; the code
+  only works with the challenge of the app that asked, but a person who reads a code aloud to an attacker who
+  started the sign-in still lets them in — the same limit every e-mail-code sign-in has.
+- *Denial of service against one person*: anyone can use up an address's starts (3 / 15 min) or its 10 failed tries
+  a day, or replace its live code by starting again. Accepted: it locks e-mail sign-in for that address for at most a
+  day, never the account, its sessions or Google sign-in — and it is the price of not revealing which addresses exist.
+- *Logging*: never the address, the code, the challenge or the invite token (security events carry enums only).
+
+**Security events** (docs/ANALYTICS.md "Security log & weekly report"): `email_code.sent`, `.verify_failed`
+(`pathClass` = wrong_code | no_live_code | raced | system_account), `.locked`, `.rate_limited` (`pathClass` = which
+limit / bucket), `.unknown_email` (`pathClass` = invite_only | email_mismatch | system_account) — each through
+`recordSecurityEvent(env, ctx, { kind, request, email, app, pathClass, status, detail })` (`services/security/log.ts`)
+with the request (IP / country / user agent) and the address as the subject, so "wrong codes for one e-mail" and
+"one IP, many accounts" work.
+
+**Accounts per app** (docs/SPANISH_APP.md "Accounts"): both endpoints take `app` (`'zh'` default | `'es'`); it is part of
+the code's key and HMAC, and every lookup is scoped to it — `findUserByEmail` (zh: `users.email`, case-insensitive;
+es: `users.app_email`), `resolveSignup(…, { app })` (an es account is admitted only by an es invite or ADMIN_EMAIL; a
+zh /join link never makes an es account), `recordAccessRequest` / `markAccessRequestApprovedByEmail`, and
+`createEmailUser` (an es row: `email` NULL, the address in `app_email`, the Spanish app's languages). An es verify must
+come from the Spanish app's client (`client: 'es'`) and only it may ask for an es account. The Chinese app's
+follow-ups (pending invitations, the Claude tutor, `/join` landing) run for zh accounts only.
+
+**Apps.** Web: `components/auth/EmailSignIn.tsx` on the sign-in page ("Sign in with e-mail", open by default when
+this browser last signed in that way — `signin-method-v1`), on `/join/<token>` ("Continue with e-mail", with the
+invite) and in `EmailSignInSheet` — the signed-out banner's Sign in and "Sign back in" open it instead of Google
+for someone who last signed in with a code. Six digits submit by themselves; "Send a new code" after 60 s (same
+challenge); "Use a different e-mail". Lab: `ui/home/EmailSignInPanel.kt` (`EmailSignInController`) on the sign-in
+screen and `EmailSignInDialog` from the banner (`Prefs.lastSignInMethod`), `data/EmailSignIn.kt` for the calls,
+`MainActivity.onEmailReady` → `AuthExchange.exchange` → `completeSignIn`. Analytics `auth.email_code { step:
+start | verify, outcome }`.
+
+**E2E**: `E2E_TEST_MODE` is checked first — nothing is e-mailed; the code is kept in the isolate
+(`services/email-login/outbox.ts`) and `POST /api/test/email-code { email }` → `{ code }` hands it to a spec
+(`e2e/tests/email-sign-in.spec.ts`). Worker tests: `routes/__tests__/auth-email.test.ts`.
 
 ## Invite-only sign-up
 

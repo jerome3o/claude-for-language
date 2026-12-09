@@ -15,6 +15,8 @@ import { runRealVoicesIndex } from '../services/real-voices/job';
 import { syntheticWebm } from '../services/real-voices/webm-fixture';
 import { setNotesSourceCall } from '../services/content/notes';
 import type { HuntObject } from '@shared/picture-hunt';
+import { e2eOutboxTake } from '../services/email-login/outbox';
+import { normalizeSignInEmail } from '@shared/auth/emailSignIn';
 
 /**
  * Test authentication routes - ONLY enabled when E2E_TEST_MODE=true.
@@ -176,6 +178,20 @@ testAuth.post('/auth-code', async (c) => {
   const client = body.client === 'lab' || body.client === 'desktop' || body.client === 'es' ? body.client : 'web';
   const code = await createAuthCode(c.env.DB, user.id, challenge, client);
   return c.json({ code });
+});
+
+/**
+ * POST /api/test/email-code `{ email }` → `{ code }` (404 = nothing "sent")
+ *
+ * The e-mail sign-in code that WOULD have been e-mailed (E2E_TEST_MODE never sends; services/email-login
+ * keeps the last one per address in this isolate's memory). Lets a spec sign in with an e-mail code end
+ * to end through the real /api/auth/email/verify + /api/auth/exchange.
+ */
+testAuth.post('/email-code', async (c) => {
+  const body = await c.req.json<{ email?: string }>().catch(() => ({} as { email?: string }));
+  const sent = e2eOutboxTake(normalizeSignInEmail(body.email));
+  if (!sent) return c.json({ error: 'No code was sent to this address' }, 404);
+  return c.json({ code: sent.code, sent_at: sent.at });
 });
 
 /**

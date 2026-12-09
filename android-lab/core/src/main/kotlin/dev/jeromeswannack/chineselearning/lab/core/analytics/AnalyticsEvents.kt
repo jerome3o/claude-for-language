@@ -511,6 +511,7 @@ object AnalyticsEvents {
         ev("error.shown", "errors", listOf("code", "where", "status")),
         ev("auth.signed_out_detected", "auth", listOf("platform", "where")),
         ev("auth.session_renewed", "auth", listOf("days_left"), server = true),
+        ev("auth.email_code", "auth", listOf("step", "outcome")),
         ev("auth.unsynced_warning", "auth", listOf("reason", "choice", "reviews", "recordings", "other")),
         ev("app.moved_banner", "app", listOf("action", "synced")),
         ev("es.sign_in", "es", listOf("outcome")),

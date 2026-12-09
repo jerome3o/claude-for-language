@@ -1,0 +1,169 @@
+/* Sign in with e-mail (components/auth/EmailSignIn.tsx). Mobile first: 16px inputs (no iOS zoom),
+   44px targets, full-width buttons. Two tones: dark (the sign-in page) and light (cards, sheets). */
+.email-signin {
+  --es-text: var(--color-text, #1f2937);
+  --es-muted: var(--color-text-light, #6b7280);
+  --es-input-bg: var(--color-surface, #fff);
+  --es-border: var(--color-border, #d1d5db);
+  --es-primary-bg: var(--color-primary, #2563eb);
+  --es-primary-text: #fff;
+  --es-link: var(--color-primary, #2563eb);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+}
+
+.email-signin--dark {
+  --es-text: #f3f4f6;
+  --es-muted: #b7c4de;
+  --es-input-bg: rgba(255, 255, 255, 0.08);
+  --es-border: rgba(255, 255, 255, 0.28);
+  --es-primary-bg: #fff;
+  --es-primary-text: #1f2937;
+  --es-link: #bfdbfe;
+}
+
+.email-signin-label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--es-text);
+}
+
+.email-signin-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.625rem 0.875rem;
+  font-size: 1rem; /* 16px: no zoom on focus */
+  color: var(--es-text);
+  background: var(--es-input-bg);
+  border: 1px solid var(--es-border);
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+
+.email-signin-input:focus {
+  outline: 2px solid var(--es-link);
+  outline-offset: 1px;
+}
+
+.email-signin-code {
+  font-size: 1.5rem;
+  letter-spacing: 0.4em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.email-signin-hint,
+.email-signin-sent {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--es-muted);
+}
+
+.email-signin-sent strong {
+  color: var(--es-text);
+  word-break: break-all;
+}
+
+.email-signin-error {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.9375rem;
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.email-signin--dark .email-signin-error {
+  color: #fecaca;
+}
+
+.email-signin-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+.email-signin-primary {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.75rem 1rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--es-primary-text);
+  background: var(--es-primary-bg);
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.email-signin-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.email-signin-secondary-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.email-signin-link {
+  min-height: 44px;
+  padding: 0.5rem 0.25rem;
+  font-size: 0.9375rem;
+  color: var(--es-link);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.email-signin-link:disabled {
+  color: var(--es-muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* "or" between Google and e-mail */
+.signin-or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  font-size: 0.875rem;
+  color: var(--es-or, #888);
+}
+
+.signin-or::before,
+.signin-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+.signin-email-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.75rem 1.25rem;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  border-radius: 8px;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+}
