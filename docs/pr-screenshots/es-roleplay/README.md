@@ -3,7 +3,7 @@
 Roborazzi shots (`RolePlayScreenshots`, es-app) at the Pixel Fold's folded size (412 × 915 dp).
 
 ![Home tile](es-roleplay-01-home-tile.png)
-Home: the 💬 情景对话 tile is live (the other two v1 features stay "即将推出").
+Home: the 💬 情景对话 tile under 练习, next to 「我没说出口的话」 and 口语卡片 (nothing is "即将推出" any more).
 
 ![Scenarios](es-roleplay-02-scenarios.png)
 The scenario list: level A2 / B1, seven scenes of life in Spain, 自定义, then her past conversations.

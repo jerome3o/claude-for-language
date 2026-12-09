@@ -301,7 +301,7 @@ class RolePlaySessionTest {
     }
 
     @Test fun theRecordersUnclearWordsComeBackInHerSpelling() {
-        assertEquals(listOf("Médico", "cita"), unsureWords("Quiero un cita con el Médico, cita.", listOf("médico", "cita")))
+        assertEquals(listOf("cita", "Médico"), unsureWords("Quiero un cita con el Médico, cita.", listOf("médico", "cita")))
         assertEquals(emptyList<String>(), unsureWords("Hola.", emptyList()))
     }
 
