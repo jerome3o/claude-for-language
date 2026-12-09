@@ -155,6 +155,9 @@ test('listening card: pick the characters, reveal, 🎤 say the word or a senten
   await expect(block).toHaveAttribute('data-outcome', 'flagged', { timeout: 20000 });
   await expect(page.getByTestId('instant-feedback')).toHaveAttribute('data-route', 'flagged');
   await expect(page.getByTestId('say-sentence-result')).toHaveAttribute('data-sentence-tone', 'close');
+  // The better version, made automatically: one grey line (the sentence-fix stand-in), no big buttons.
+  await expect(page.getByTestId('instant-better-line')).toHaveText('我明天去银行。', { timeout: 20000 });
+  await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
   expect(await reviewCount(page)).toBe(0);
   await block.scrollIntoViewIfNeeded();
   await shot(page, '04-sentence-flagged');
