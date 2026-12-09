@@ -237,11 +237,14 @@ class EsRepository(
 
     // ---------------- study ----------------
 
-    /** Record a rating: append the event, recompute the card from ALL its events. Works offline. */
-    suspend fun recordReview(cardId: String, rating: Int, timeSpentMs: Long?, nowMs: Long = System.currentTimeMillis()): CardEntity? =
+    /**
+     * Record a rating: append the event, recompute the card from ALL its events. Works offline. [userAnswer] = what
+     * she said on a speaking card (its transcript; the event's `user_answer`), null otherwise.
+     */
+    suspend fun recordReview(cardId: String, rating: Int, timeSpentMs: Long?, nowMs: Long = System.currentTimeMillis(), userAnswer: String? = null): CardEntity? =
         withContext(Dispatchers.IO) {
             val card = stateMutex.withLock {
-                dao.insertEvents(listOf(ReviewEventEntity(UUID.randomUUID().toString(), cardId, rating, Js.toIsoString(nowMs), timeSpentMs, null, synced = false)))
+                dao.insertEvents(listOf(ReviewEventEntity(UUID.randomUUID().toString(), cardId, rating, Js.toIsoString(nowMs), timeSpentMs, userAnswer?.trim()?.take(USER_ANSWER_MAX)?.ifBlank { null }, synced = false)))
                 val card = dao.card(cardId) ?: return@withLock null
                 val events = dao.eventsForCard(cardId).map { ReviewEventInput(it.id, it.cardId, it.rating, it.reviewedAt) }
                 card.withState(CardScheduler.computeCardState(events)).also { dao.upsertCards(listOf(it)) }
@@ -357,6 +360,8 @@ class EsRepository(
         const val DECK_DOWNLOADS = 4
         const val EVENTS_PAGE = 2000
         const val MAX_EVENT_PAGES = 200
+        /** A speaking card's transcript kept on its review event (a sentence or two). */
+        const val USER_ANSWER_MAX = 500
 
         /** The server compares `created_at` (SQL format); normalise an ISO cursor like the web and the Lab do. */
         fun sqlTimestamp(s: String): String = s.replace('T', ' ').substringBefore('.').removeSuffix("Z")

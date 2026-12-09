@@ -181,6 +181,37 @@ gone / zh note is dropped. Handled first in `handleQueueBatch`, apart from every
 (she code-switches); `POST /api/transcribe` (upload) uses Whisper told Spanish, then Soniox hinted
 Spanish; the Mandarin-prompted Gemini fallback is not used for Spanish.
 
+## 口语卡片 — speaking cards (wave 2)
+
+The Chinese → Spanish card (`meaning_to_hanzi` on an es note: front = the Chinese meaning / situation, e.g.
+「告诉医生你喉咙痛了三天」) is a **speaking card** in the app — in the normal session, and in its own sitting from
+首页 → 口语卡片 (today's queue — the same `StudyQueue.build` — with only these cards; `speakingQueue` in
+`es/ui/StudyRoute.kt`). Full sentences and chunks (¿Me podría decir…?, Es que…) are ordinary notes.
+
+1. **🎤 开始说** → she says it in Spanish; her words appear as she speaks (Soniox live, `POST /api/transcribe/live`,
+   hinted `['es', 'zh']`). **⏹ 说完了** → the take's words: the live text, else the take uploaded to
+   `POST /api/transcribe` (Whisper told Spanish, then Soniox). No new server route; both are on the es allowlist and
+   in their existing cost-guard group.
+2. The card turns: **你说的** lined up word by word with the model answer — `shared/es/answer.ts`
+   (`checkEsAnswer`; Kotlin port `android-lab/core/…/core/es/EsAnswer.kt`, parity-tested by
+   `parity/fixtures/es-answer.ts` → `EsAnswerParityTest`). Deterministic: capitals, punctuation, ¿ ¡ « », filler
+   sounds (eh, mmm) never matter, digits match their number word ("3 días" = "tres días"); an accent / ñ that differs
+   is status `accent` and a separate "注意重音：días（不是 dias）" note, never an error (the recogniser writes the
+   accents). Words are aligned by an edit distance (a slip like duele / duelen lines up; else missing + extra).
+   Verdict: right / accent / close (≤ a quarter of the words off and at least half right) / wrong / empty.
+3. **▶ 标准发音** (the card's es-ES clip, offline cache) and **▶ 我的录音** (her take) to compare; **🎤 再说一次**.
+4. She rates herself: two big buttons **卡住了** (Again) / **会了** (Good), **更多** → 困难 / 简单 — ordinary review
+   events (FSRS replay, `:core`). Her transcript rides on the event's `user_answer` (≤ 500 chars). The take itself
+   stays on the phone (the recorder's cache, newest 10), never uploaded.
+
+Offline: the take is recorded and kept; the card says it can't transcribe now and offers ▶ 我的录音 to compare by
+ear, and 重试 once online. No microphone permission / it can't open: a message, and 不录音，直接看答案 still turns
+the card. **`es/audio/EsRecorder.kt`** (record 16 kHz PCM → WAV + Soniox live + the upload fallback + playback;
+`rememberMicPermission`) is the app's one microphone helper, shared with 「我没说出口的话」 and 情景对话.
+
+Analytics: `es.speaking_take { via, verdict, duration_ms, live_error }`, `es.speaking_play { which }`,
+`es.mic_permission { granted }` (+ the existing `es.card_rated`).
+
 ## Cost guard and analytics
 
 `POST /api/es/notes` is in the **`ai`** cost group and `GET /api/es/voices/samples` (TTS the first time) in
@@ -201,16 +232,16 @@ account". The ntfy access-request alert names the app.
 
 ## Code map
 
-- `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints)
+- `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints), `answer.ts` (the speaking card's answer check, ported to core `es/EsAnswer.kt`)
 - `worker/src/db/migrations/0172_es_accounts.sql`
 - `worker/src/services/google-sign-in.ts` — the callback's account decision, per app
 - `worker/src/services/es/` — `app-guard.ts` (allowlist), `scope.ts` (zh-only SQL), `tts.ts`, `jobs.ts`, `fill.ts`
 - `worker/src/services/content/es-notes.ts` — `createEsNote`
 - `worker/src/routes/es/index.ts` — `/api/es/*`
-- Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `shared/es/standard.test.ts`
+- Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `shared/es/standard.test.ts`, `shared/es/answer.test.ts`
 
 ## Not in wave 1
 
 Editing / deleting Spanish notes from the app (zh note routes are not on the allowlist; add es
 versions), the `es.*` analytics events, a web version, the v1 features ("What I couldn't say", reverse
-speaking cards, AI voice role-play).
+speaking cards — now landed, see "口语卡片" —, AI voice role-play).

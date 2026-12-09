@@ -61,6 +61,10 @@ data class StudyUi(
     val audioError: String? = null,
     /** The rating couldn't be saved (保存失败，请重试): the card stays to be rated again. */
     val error: String? = null,
+    /** 口语卡片: the Chinese → Spanish card's take and what it said (SpeakingCard.kt). */
+    val speak: SpeakUi = SpeakUi(),
+    /** A sitting of the speaking cards only (首页 → 口语卡片): its own title. */
+    val speakingOnly: Boolean = false,
 )
 
 data class StudyActions(
@@ -68,7 +72,16 @@ data class StudyActions(
     val onRate: (Int) -> Unit = {},
     val onPlay: () -> Unit = {},
     val onBack: () -> Unit = {},
+    /** 口语卡片: 🎤 (start a take), ⏹ 说完了, ▶ 我的录音, 重试 (transcribe the kept take), 更多. */
+    val onMic: () -> Unit = {},
+    val onStopSpeaking: () -> Unit = {},
+    val onPlayMine: () -> Unit = {},
+    val onRetryTranscribe: () -> Unit = {},
+    val onMore: () -> Unit = {},
 )
+
+/** The Chinese → Spanish card is the speaking card. */
+val StudyCardUi.isSpeaking: Boolean get() = cardType == CardTypes.MEANING_TO_HANZI
 
 private val RATINGS = listOf(Zh.STUDY_AGAIN to Palette.Again, Zh.STUDY_HARD to Palette.Hard, Zh.STUDY_GOOD to Palette.Good, Zh.STUDY_EASY to Palette.Easy)
 
@@ -76,11 +89,12 @@ private val RATINGS = listOf(Zh.STUDY_AGAIN to Palette.Again, Zh.STUDY_HARD to P
 fun StudyScreen(ui: StudyUi, actions: StudyActions) {
     Box(Modifier.fillMaxSize().background(Lab.colors.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-            EsTitle(if (ui.done) Zh.STUDY_TITLE else Zh.studyRemaining(ui.remaining), onBack = actions.onBack)
+            val title = if (ui.speakingOnly) Zh.SPEAKING_TITLE else Zh.STUDY_TITLE
+            EsTitle(if (ui.done) title else (if (ui.speakingOnly) "$title · " else "") + Zh.studyRemaining(ui.remaining), onBack = actions.onBack)
             val card = ui.card
             if (ui.done || card == null) {
                 Column(Modifier.fillMaxWidth().weight(1f).padding(16.dp), verticalArrangement = Arrangement.Center) {
-                    EmptyState("🎉", Zh.STUDY_DONE_TITLE, body = Zh.STUDY_DONE_BODY, actionLabel = Zh.STUDY_BACK_HOME, onAction = actions.onBack)
+                    EmptyState("🎉", if (ui.speakingOnly) Zh.SPEAKING_DONE else Zh.STUDY_DONE_TITLE, body = Zh.STUDY_DONE_BODY, actionLabel = Zh.STUDY_BACK_HOME, onAction = actions.onBack)
                 }
                 return@Column
             }
@@ -91,10 +105,14 @@ fun StudyScreen(ui: StudyUi, actions: StudyActions) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                CardFront(card, actions)
-                if (ui.revealed) {
-                    HorizontalDivider(color = Lab.colors.faint)
-                    CardBack(card, actions)
+                if (card.isSpeaking) {
+                    if (!ui.revealed) SpeakingFront(card, ui.speak) else SpeakingBack(card, ui.speak, actions)
+                } else {
+                    CardFront(card, actions)
+                    if (ui.revealed) {
+                        HorizontalDivider(color = Lab.colors.faint)
+                        CardBack(card, actions)
+                    }
                 }
                 ui.audioError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
             }
@@ -103,7 +121,9 @@ fun StudyScreen(ui: StudyUi, actions: StudyActions) {
                 InlineNotice(it, Modifier.padding(horizontal = 8.dp), kind = NoticeKind.Error)
                 Spacer(Modifier.height(8.dp))
             }
-            if (!ui.revealed) {
+            if (card.isSpeaking) {
+                if (!ui.revealed) SpeakingStartBar(ui.speak, actions) else SpeakingRateBar(ui, actions)
+            } else if (!ui.revealed) {
                 PrimaryPill(Zh.STUDY_SHOW_ANSWER, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp).testTag("reveal"), onClick = actions.onReveal)
             } else {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -170,7 +190,7 @@ private fun PlayButton(card: StudyCardUi, actions: StudyActions, big: Boolean = 
 }
 
 @Composable
-private fun Labelled(label: String, text: String) {
+internal fun Labelled(label: String, text: String) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted)
         Text(text, style = MaterialTheme.typography.bodyLarge, color = Lab.colors.ink)

@@ -25,7 +25,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
-enum class EsRoute { HOME, STUDY, SETTINGS }
+enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS }
 
 /**
  * The sign-in gate and the three screens. Sign-in is the Lab's PKCE code exchange (AuthExchange,
@@ -58,8 +58,9 @@ class MainActivity : ComponentActivity() {
                 } else {
                     BackHandler(enabled = route != EsRoute.HOME) { route = EsRoute.HOME }
                     when (route) {
-                        EsRoute.HOME -> HomeRoute(app, onStudy = { route = EsRoute.STUDY }, onSettings = { route = EsRoute.SETTINGS }, onSignIn = ::startSignIn)
+                        EsRoute.HOME -> HomeRoute(app, onStudy = { route = EsRoute.STUDY }, onSettings = { route = EsRoute.SETTINGS }, onSignIn = ::startSignIn, onSpeaking = { route = EsRoute.SPEAKING })
                         EsRoute.STUDY -> StudyRoute(app, onExit = { route = EsRoute.HOME })
+                        EsRoute.SPEAKING -> StudyRoute(app, onExit = { route = EsRoute.HOME }, speakingOnly = true)
                         EsRoute.SETTINGS -> SettingsRoute(app, onBack = { route = EsRoute.HOME }, onSignedOut = {
                             signedIn = false
                             route = EsRoute.HOME

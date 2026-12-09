@@ -1,5 +1,7 @@
 package dev.jeromeswannack.chineselearning.es.ui
 
+import dev.jeromeswannack.chineselearning.lab.core.es.EsAnswer
+
 /**
  * Every sentence the Spanish app shows, in Chinese (the learner's language; the app teaches Castilian Spanish).
  * One place, so wording stays consistent and a later translation has one file to go through.
@@ -49,6 +51,10 @@ object Zh {
     const val FEATURE_UNSAID_DESC = "随手记下今天想说却没说出口的话，晚上变成西语说法和口语卡片"
     const val FEATURE_SPEAKING = "口语卡片"
     const val FEATURE_SPEAKING_DESC = "看中文或情景，用西语说出来，录音后对照标准答案"
+    fun speakingDue(n: Int) = "今天还有 $n 张要说出口：看中文，用西语说出来"
+    const val SPEAKING_DONE = "今天的口语卡片都说完了"
+    const val SPEAKING_GO = "去说"
+    const val SPEAKING_TITLE = "口语卡片"
     const val FEATURE_ROLEPLAY = "情景对话"
     const val FEATURE_ROLEPLAY_DESC = "和 AI 练习在西班牙生活的场景：看病预约、居住登记、找房东修东西……"
     const val SIGNED_OUT_BANNER = "登录已过期，请重新登录。本机上的数据都还在。"
@@ -105,6 +111,60 @@ object Zh {
             else -> "年"
         }
         return (if (lt.isNotEmpty()) "<" else "") + "$n $zh"
+    }
+
+    // 口语卡片 (the Chinese → Spanish card is a speaking card)
+    const val SPEAK_PROMPT = "用西语说出来"
+    const val SPEAK_HINT = "先自己说，再对照标准答案"
+    const val SPEAK_START = "🎤 开始说"
+    const val SPEAK_STOP = "⏹ 说完了"
+    const val SPEAK_AGAIN = "🎤 再说一次"
+    const val SPEAK_LISTENING = "正在听…"
+    const val SPEAK_TRANSCRIBING = "正在识别…"
+    const val SPEAK_SKIP = "不录音，直接看答案"
+    const val SPEAK_YOU_SAID = "你说的"
+    const val SPEAK_MODEL = "标准答案"
+    const val SPEAK_PLAY_MODEL = "▶ 标准发音"
+    const val SPEAK_PLAY_MINE = "▶ 我的录音"
+    const val SPEAK_STOP_MINE = "■ 停止播放"
+    const val SPEAK_GOT_IT = "会了"
+    const val SPEAK_STUCK = "卡住了"
+    const val SPEAK_MORE = "更多 ▾"
+    const val SPEAK_LESS = "收起 ▴"
+    const val SPEAK_RETRY = "重试"
+    const val MIC_DENIED = "需要麦克风权限才能录音。也可以直接看答案。"
+    const val MIC_FAILED = "麦克风打不开，请稍后再试。"
+    const val MIC_NOTHING = "没有录到声音，再试一次？"
+
+    fun speakVerdict(v: EsAnswer.Verdict): String = when (v) {
+        EsAnswer.Verdict.RIGHT -> "✓ 说对了！"
+        EsAnswer.Verdict.ACCENT -> "✓ 说对了（注意重音）"
+        EsAnswer.Verdict.CLOSE -> "差一点"
+        EsAnswer.Verdict.WRONG -> "和标准答案不太一样"
+        EsAnswer.Verdict.EMPTY -> "没听到你说的话"
+    }
+
+    /** "漏了 1 个词 · 1 个词不一样 · 多了 1 个词"; null when nothing is off. */
+    fun speakSummary(check: EsAnswer.Check): String? {
+        val missing = check.words.count { it.status == EsAnswer.Status.MISSING }
+        val wrong = check.words.count { it.status == EsAnswer.Status.WRONG }
+        val extra = check.words.count { it.status == EsAnswer.Status.EXTRA }
+        val parts = listOfNotNull(
+            if (missing > 0) "漏了 $missing 个词" else null,
+            if (wrong > 0) "$wrong 个词不一样" else null,
+            if (extra > 0) "多了 $extra 个词" else null,
+        )
+        return parts.takeIf { it.isNotEmpty() && check.verdict != EsAnswer.Verdict.EMPTY }?.joinToString(" · ")
+    }
+
+    /** "注意重音：días（不是 dias）". The recogniser writes the accents — this is about the written form. */
+    fun accentNote(accents: List<EsAnswer.Accent>): String =
+        "注意重音：" + accents.joinToString("、") { "${it.expected}（不是 ${it.said}）" }
+
+    fun speakProblem(p: HeardProblem): String = when (p) {
+        HeardProblem.OFFLINE -> "没有网络，暂时无法识别。先听听自己的录音，和标准发音比一比。"
+        HeardProblem.FAILED -> "没能识别这段录音。"
+        HeardProblem.SIGNED_OUT -> "登录已过期，无法识别。请回首页重新登录。"
     }
 
     // 设置

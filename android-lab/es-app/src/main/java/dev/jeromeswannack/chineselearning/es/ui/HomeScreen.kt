@@ -34,6 +34,8 @@ data class HomeUi(
     val reviewedToday: Int = 0,
     val syncLine: String = "",
     val signedOut: Boolean = false,
+    /** 口语卡片: today's speaking cards (Chinese → Spanish) still to say; null = no cards yet. */
+    val speakingDue: Int? = null,
 )
 
 /** Today's queue (core StudyQueue.counts): new (blue + purple), learning, review. */
@@ -46,12 +48,13 @@ data class HomeActions(
     val onSettings: () -> Unit = {},
     val onSync: () -> Unit = {},
     val onSignIn: () -> Unit = {},
+    /** 口语卡片: a sitting of today's speaking cards only. */
+    val onSpeaking: () -> Unit = {},
 )
 
 /** The three version-1 features (wave 2), shown as "即将推出". */
 val COMING_FEATURES = listOf(
     Triple("📝", Zh.FEATURE_UNSAID, Zh.FEATURE_UNSAID_DESC),
-    Triple("🎙️", Zh.FEATURE_SPEAKING, Zh.FEATURE_SPEAKING_DESC),
     Triple("💬", Zh.FEATURE_ROLEPLAY, Zh.FEATURE_ROLEPLAY_DESC),
 )
 
@@ -65,8 +68,9 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
     ) {
         if (ui.signedOut) item { InlineNotice(Zh.SIGNED_OUT_BANNER, kind = NoticeKind.Warning, actionLabel = Zh.SIGN_IN_AGAIN, onAction = actions.onSignIn) }
         item { TodayCard(ui, actions) }
-        item { SectionHeader(Zh.HOME_COMING) }
-        item {
+        ui.speakingDue?.let { n -> item { SpeakingEntry(n, actions.onSpeaking) } }
+        if (COMING_FEATURES.isNotEmpty()) item { SectionHeader(Zh.HOME_COMING) }
+        if (COMING_FEATURES.isNotEmpty()) item {
             LabCard {
                 COMING_FEATURES.forEachIndexed { i, (icon, label, desc) ->
                     if (i > 0) RowDivider()
