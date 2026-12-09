@@ -85,7 +85,7 @@ class ScreenshotTest {
     private fun study(v: CardView, start: CardStartState = CardStartState(), ui: StudyUi = StudyUi(StudyPhase.Showing(v), counts, stats, canUndo = true)) =
         StudyScreen(ui, playingKey = null, actions = StudyActions(), cardStart = start, autoplay = false)
 
-    @Test fun signIn() = shoot("01-sign-in") { SignInScreen(null) {} }
+    @Test fun signIn() = shoot("01-sign-in") { SignInScreen(null, onSignIn = {}) }
 
     @Test fun home() = shoot("02-home") {
         HomeScreen(
