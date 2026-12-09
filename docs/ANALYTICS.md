@@ -168,7 +168,7 @@ are approximate. Sections:
    not an alarm); admin-route attempts (high for a signed-in non-admin account or ≥ 20 anonymous hits, else info); ≥ 10 unknown
    invite tokens from one IP; 401s ≥ 50 and ≥ 2× the window before; 5xx > 1 % (≥ 200 requests) or ≥ 50; a TTS provider
    account-paused; cost-guard refusals; a person-day ≥ 80 % of the AI cap; a CSP-blocked origin not seen the window
-   before; ≥ 5 failed MCP sign-ins; scanner hits ≥ 100 and doubled; the log's daily cap reached; pending access requests,
+   before (except the known, harmless ones in `KNOWN_BENIGN_CSP_HOSTS` — see "Known CSP blocks" below); ≥ 5 failed MCP sign-ins; scanner hits ≥ 100 and doubled; the log's daily cap reached; pending access requests,
    crash reports, failed background jobs (info).
 2. **Health** — requests by status class, 5xx rate + the top erroring routes, failed background jobs (audio lessons,
    readers, picture hunts, quests, session notes, podcasts, Watch, My audio, clips, sentence sets, deck checks,
@@ -181,6 +181,17 @@ are approximate. Sections:
    app don't crowd it) — distinct IPs, the top 10 IPs with country, network, kinds and the paths they hit (`[new]` = not
    seen the window before), top networks / countries; scanner families.
 5. **Detail** — where to look next (MCP tools / admin paths).
+
+**Known CSP blocks** (`KNOWN_BENIGN_CSP_HOSTS` in `worker/src/services/security/report.ts`; still logged and counted,
+never flagged as new):
+- `https://static.cloudflareinsights.com` — **Cloudflare Web Analytics' beacon**. Cloudflare Pages injects its
+  `beacon.min.js` into the pages by itself when Web Analytics is enabled for the Pages project; it is not ours. The
+  app has its own privacy-safe analytics (this document), so the CSP keeps blocking it on purpose — do not add it to
+  `frontend/public/_headers`. To stop the injection (and the reports), switch it off in the Cloudflare dashboard:
+  Workers & Pages → the Pages project → Metrics → Web Analytics → disable (or Analytics & Logs → Web Analytics →
+  the site → Manage → disable automatic setup).
+
+A new harmless origin goes in that list with a line here saying what it is and why it stays blocked.
 
 **On demand** (admin only, `routes/security.ts`): `GET /api/admin/security/report?days=7&format=json|text|html` (the last
 `days` days, today included), `POST /api/admin/security/report/send?days=7` (e-mail it now),

@@ -703,13 +703,17 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
       async ({ deck_id, notes: given, update_student_copies }) => guard(async () => {
         const notes = given.map(withExplanationAlias);
         // Read-only pre-check: which hanzi already exist across all the user's decks.
-        const incomingHanzi = notes.map(n => n.hanzi);
-        const placeholders = incomingHanzi.map(() => '?').join(', ');
-        const existingRows = await this.env.DB
-          .prepare(`SELECT n.hanzi FROM notes n JOIN decks d ON n.deck_id = d.id WHERE d.user_id = ? AND n.hanzi IN (${placeholders})`)
-          .bind(userId, ...incomingHanzi)
-          .all<{ hanzi: string }>();
-        const duplicateHanziSet = new Set((existingRows.results || []).map(r => r.hanzi));
+        // 90 at a time: D1 allows at most 100 bound parameters a statement (a call may carry 500 notes).
+        const incomingHanzi = [...new Set(notes.map(n => n.hanzi))];
+        const duplicateHanziSet = new Set<string>();
+        for (let i = 0; i < incomingHanzi.length; i += 90) {
+          const chunk = incomingHanzi.slice(i, i + 90);
+          const existingRows = await this.env.DB
+            .prepare(`SELECT n.hanzi FROM notes n JOIN decks d ON n.deck_id = d.id WHERE d.user_id = ? AND n.hanzi IN (${chunk.map(() => '?').join(', ')})`)
+            .bind(userId, ...chunk)
+            .all<{ hanzi: string }>();
+          for (const r of existingRows.results || []) duplicateHanziSet.add(r.hanzi);
+        }
 
         // Repeated hanzi within THIS call are also skipped (the pre-check only
         // sees what was in the DB before the call).
@@ -1067,19 +1071,24 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
       async ({ deck_id, limit = 20 }) => guard(async () => {
         const queue = await api.get<ApiStudyQueue>('/api/me/study-queue', { deck_id, limit: Math.max(1, Math.min(200, limit)) });
         const ids = (queue.cards ?? []).map((c) => c.id);
-        const rows = ids.length
-          ? (await this.env.DB
+        // D1 allows at most 100 bound parameters a statement: look the cards up 90 at a time
+        // (a limit of 200 used to answer "too many SQL variables").
+        const rows: Array<Record<string, unknown> & { id: string }> = [];
+        for (let i = 0; i < ids.length; i += 90) {
+          const chunk = ids.slice(i, i + 90);
+          const res = await this.env.DB
             .prepare(`
               SELECT c.id, c.card_type, c.queue, c.stability, c.interval, c.repetitions, c.next_review_at,
                      n.hanzi, n.pinyin, n.english, n.fun_facts, n.deck_id
               FROM cards c
               JOIN notes n ON c.note_id = n.id
               JOIN decks d ON n.deck_id = d.id
-              WHERE d.user_id = ? AND c.id IN (${ids.map(() => '?').join(',')})
+              WHERE d.user_id = ? AND c.id IN (${chunk.map(() => '?').join(',')})
             `)
-            .bind(userId, ...ids)
-            .all<Record<string, unknown> & { id: string }>()).results
-          : [];
+            .bind(userId, ...chunk)
+            .all<Record<string, unknown> & { id: string }>();
+          rows.push(...(res.results ?? []));
+        }
         const at = new Map(ids.map((id, i) => [id, i]));
         const queueNames = ['new', 'learning', 'review', 'relearning'];
         const cards = [...rows]

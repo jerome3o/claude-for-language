@@ -531,6 +531,20 @@
   color: var(--color-success);
 }
 
+/* Likely bot sign-ups: listed apart, folded away (shared/security/accessRequestSpam.ts). */
+.likely-bot-requests {
+  margin-top: 0.75rem;
+}
+
+.likely-bot-requests > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 1rem;
+  color: var(--color-text-light);
+}
+
 .can-invite-toggle {
   display: inline-flex;
   align-items: center;

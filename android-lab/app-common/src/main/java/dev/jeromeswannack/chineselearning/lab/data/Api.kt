@@ -223,6 +223,9 @@ class Api(
     fallbackBase: String? = if (primaryBase == ServerConfig.API_BASE) ServerConfig.API_BASE_FALLBACK else null,
     private val tokenProvider: () -> String?,
 ) {
+    // Unit tests: production is out of reach before the client below is built (data/ProductionApiGuard.kt).
+    init { ProductionApiGuard.installIfTesting() }
+
     /** Which of the API's two hosts this run uses (data/ApiHosts.kt). */
     val hosts = ApiHosts(primaryBase, fallbackBase)
 

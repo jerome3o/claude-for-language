@@ -14,5 +14,8 @@ plugins {
 subprojects {
     tasks.withType<Test>().configureEach {
         outputs.doNotCacheIf("tests always run") { true }
+        // Unit tests never reach the production API: requests to our hosts fail as offline
+        // (app-common data/ProductionApiGuard.kt). Robolectric starts the real app, whose API is production.
+        systemProperty("lab.test.blockProductionApi", "true")
     }
 }

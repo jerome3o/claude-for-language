@@ -12,6 +12,7 @@
  *   (claimed in app_keys; skipped in E2E_TEST_MODE / without SendGrid).
  */
 import { PROBE_KINDS, addDays, utcDay, type SecurityKind } from '@shared/security/log';
+import { accessRequestSpamReason } from '@shared/security/accessRequestSpam';
 import type { Env } from '../../types';
 import { dailyCostCap } from '../../middleware/cost-guard';
 import { sendEmail } from '../email';
@@ -78,7 +79,10 @@ export interface SecurityReport {
   accounts: {
     new_accounts: { email: string | null; name: string | null; created_at: string }[];
     sign_ins: { method: string; count: number; users: number }[];
+    /** Requests seen in the window, likely bots aside (at most 20). */
     access_requests: { email: string; attempts: number; status: string; country: string | null; last_seen_at: string }[];
+    /** Requests of the generated bot shape seen in the window (shared/security/accessRequestSpam.ts): counted, not listed. */
+    access_requests_likely_bots: number;
     refused_sign_ins: { reason: string; count: number }[];
     invites_created: number;
     invites_used: number;
@@ -118,6 +122,27 @@ export const FLAG_RULES = {
 };
 
 const PROBE_SQL_LIST = PROBE_KINDS.map((k) => `'${k}'`).join(', ');
+
+/**
+ * Hosts whose CSP blocks are known and harmless, so `csp_new_origin` never flags them (they still count in the
+ * log). Each with why it is blocked on purpose — docs/ANALYTICS.md "Security log & weekly report".
+ * - static.cloudflareinsights.com: Cloudflare Web Analytics' beacon, which Cloudflare Pages injects into the
+ *   pages by itself when Web Analytics is on for the project. The app has its own privacy-safe analytics, so
+ *   the CSP keeps blocking it; switch it off in the Cloudflare dashboard (Pages project → Metrics → Web Analytics).
+ */
+export const KNOWN_BENIGN_CSP_HOSTS = ['static.cloudflareinsights.com'] as const;
+
+/** Is this CSP log row's `path_class` ("<directive> <blocked origin>") a known, harmless block? Pure. */
+export function isKnownBenignCsp(pathClass: string): boolean {
+  const blocked = pathClass.trim().split(/\s+/)[1] ?? '';
+  let host = blocked.toLowerCase();
+  try {
+    host = new URL(blocked).hostname.toLowerCase();
+  } catch {
+    /* not a URL ('inline', 'data', 'eval'…): never a known host */
+  }
+  return (KNOWN_BENIGN_CSP_HOSTS as readonly string[]).includes(host);
+}
 
 /** The window ending on `toDay` (inclusive) and the same length before it. */
 export function reportWindow(toDay: string, days: number): ReportWindow {
@@ -249,10 +274,15 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   const signIns = (await all<{ method: string; n: number; users: number }>(db,
     `SELECT path_class AS method, SUM(count) AS n, COUNT(DISTINCT COALESCE(user_id, email)) AS users FROM security_events WHERE kind = 'signin.success' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC`, from, to))
     .map((r) => ({ method: r.method || 'unknown', count: num(r.n), users: num(r.users) }));
-  const accessRequests = (await all<{ email: string; attempts: number; status: string; last_seen_at: string; country: string | null }>(db,
+  const seenRequests = await all<{ email: string; attempts: number; status: string; last_seen_at: string; country: string | null }>(db,
     `SELECT a.email, a.attempts, a.status, a.last_seen_at,
             (SELECT s.country FROM security_events s WHERE s.email = a.email AND s.kind IN ('signin.refused', 'mcp_oauth.failed') AND s.country IS NOT NULL ORDER BY s.last_at DESC LIMIT 1) AS country
-       FROM access_requests a WHERE datetime(a.last_seen_at) >= ? AND datetime(a.last_seen_at) < ? ORDER BY a.last_seen_at DESC LIMIT 20`, sFrom, sTo))
+       FROM access_requests a WHERE datetime(a.last_seen_at) >= ? AND datetime(a.last_seen_at) < ? ORDER BY a.last_seen_at DESC LIMIT 500`, sFrom, sTo);
+  // Likely bots (the generated address shape) are counted apart so they never crowd out a real person.
+  const likelyBots = seenRequests.filter((r) => accessRequestSpamReason(r) !== null).length;
+  const accessRequests = seenRequests
+    .filter((r) => accessRequestSpamReason(r) === null)
+    .slice(0, 20)
     .map((r) => ({ email: r.email, attempts: num(r.attempts), status: r.status, country: r.country ?? null, last_seen_at: r.last_seen_at }));
   const refused = (await all<{ reason: string; n: number }>(db,
     `SELECT CASE WHEN kind = 'mcp_oauth.failed' THEN 'mcp:' || path_class ELSE path_class END AS reason, SUM(count) AS n FROM security_events
@@ -338,6 +368,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       new_accounts: newAccounts,
       sign_ins: signIns,
       access_requests: accessRequests,
+      access_requests_likely_bots: likelyBots,
       refused_sign_ins: refused,
       invites_created: invitesCreated,
       invites_used: invitesUsed,
@@ -430,10 +461,10 @@ async function computeFlags(db: D1Database, r: SecurityReport): Promise<ReportFl
   if (mcp.count >= FLAG_RULES.mcpOauthFailures) {
     flags.push({ rule: 'mcp_oauth_failures', severity: 'medium', message: `${mcp.count} failed MCP (Claude connector) sign-ins — expired links, or someone without an account trying to connect.` });
   }
-  // CSP: an origin blocked this week that wasn't last week.
+  // CSP: an origin blocked this week that wasn't last week (known, harmless blocks aside: KNOWN_BENIGN_CSP_HOSTS).
   const cspNow = await all<{ blocked: string; n: number }>(db, `SELECT path_class AS blocked, SUM(count) AS n FROM security_events WHERE kind = 'csp.violation' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC`, from, to);
   const cspPrev = new Set((await all<{ blocked: string }>(db, `SELECT DISTINCT path_class AS blocked FROM security_events WHERE kind = 'csp.violation' AND day BETWEEN ? AND ?`, pFrom, pTo)).map((x) => x.blocked));
-  for (const c of cspNow.filter((x) => !cspPrev.has(x.blocked)).slice(0, 3)) {
+  for (const c of cspNow.filter((x) => !cspPrev.has(x.blocked) && !isKnownBenignCsp(x.blocked)).slice(0, 3)) {
     flags.push({ rule: 'csp_new_origin', severity: 'medium', message: `CSP blocked something new: ${c.blocked} (${num(c.n)}×) — an origin missing from frontend/public/_headers, or an injected script / extension.` });
   }
   // Scanner spike.
@@ -493,6 +524,9 @@ export function reportSections(r: SecurityReport): { title: string; lines: strin
   if (a.access_requests.length) {
     accounts.push(`Access requests: ${a.access_requests.map((x) => `${x.email} (${x.country ?? '??'}, ${x.attempts}×, ${x.status})`).join(' · ')}`);
   } else accounts.push('Access requests: none');
+  if (a.access_requests_likely_bots) {
+    accounts.push(`Likely bot sign-ups (generated name.12345@gmail.com addresses, not pinged, listed apart on the admin page): ${a.access_requests_likely_bots}`);
+  }
   accounts.push(`Invites: ${a.invites_created} created · ${a.invites_used} used`);
   if (a.email_code.length) accounts.push(`E-mail codes: ${a.email_code.map((e) => `${e.kind} ${e.count}`).join(' · ')}`);
 
