@@ -300,6 +300,11 @@ class RolePlaySessionTest {
         assertEquals(listOf(AddState.IDLE, AddState.ADDED), s.summary.value!!.items.map { it.add })
     }
 
+    @Test fun theRecordersUnclearWordsComeBackInHerSpelling() {
+        assertEquals(listOf("Médico", "cita"), unsureWords("Quiero un cita con el Médico, cita.", listOf("médico", "cita")))
+        assertEquals(emptyList<String>(), unsureWords("Hola.", emptyList()))
+    }
+
     @Test fun theScenarioIdsAreTheServers() {
         // shared/es/roleplay.ts is the server's list; this app's copy shows offline and must match it.
         val ts = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "shared/es/roleplay.ts") }.firstOrNull { it.exists() } ?: return

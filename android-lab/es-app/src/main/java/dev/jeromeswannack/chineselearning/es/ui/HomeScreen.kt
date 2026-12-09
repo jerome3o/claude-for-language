@@ -39,6 +39,8 @@ data class HomeUi(
     val reviewedToday: Int = 0,
     val syncLine: String = "",
     val signedOut: Boolean = false,
+    /** 口语卡片: today's speaking cards (Chinese → Spanish) still to say; null = no cards yet. */
+    val speakingDue: Int? = null,
     /** 「我没说出口的话」(ui/capture). */
     val unsaid: UnsaidHomeUi = UnsaidHomeUi(),
 )
@@ -53,6 +55,8 @@ data class HomeActions(
     val onSettings: () -> Unit = {},
     val onSync: () -> Unit = {},
     val onSignIn: () -> Unit = {},
+    /** 口语卡片: a sitting of today's speaking cards only. */
+    val onSpeaking: () -> Unit = {},
     /** 「我没说出口的话」: ✍️ quick capture, the list, and ✓ 用上了 / 还没 on the prompt. */
     val onCapture: () -> Unit = {},
     val onCaptures: () -> Unit = {},
@@ -63,9 +67,7 @@ data class HomeActions(
 )
 
 /** The version-1 features not built yet (wave 2), shown as "即将推出". */
-val COMING_FEATURES = listOf(
-    Triple("🎙️", Zh.FEATURE_SPEAKING, Zh.FEATURE_SPEAKING_DESC),
-)
+val COMING_FEATURES: List<Triple<String, String, String>> = emptyList()
 
 @Composable
 fun HomeScreen(ui: HomeUi, actions: HomeActions) {
@@ -80,14 +82,15 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
         item { UnsaidQuickCapture(actions.onCapture) }
         if (ui.unsaid.toAsk.isNotEmpty()) item { UsedPromptCard(ui.unsaid.toAsk, actions.onCaptureUsed, actions.onCaptureNotYet) }
         item { SectionHeader(Zh.HOME_PRACTICE) }
+        ui.speakingDue?.let { n -> item { SpeakingEntry(n, actions.onSpeaking) } }
         item { UnsaidTile(ui.unsaid, actions.onCaptures) }
         item {
             LabCard {
                 NavRow("💬", Zh.FEATURE_ROLEPLAY, desc = Zh.FEATURE_ROLEPLAY_DESC, modifier = Modifier.testTag("home-roleplay"), onClick = actions.onRolePlay)
             }
         }
-        item { SectionHeader(Zh.HOME_COMING) }
-        item {
+        if (COMING_FEATURES.isNotEmpty()) item { SectionHeader(Zh.HOME_COMING) }
+        if (COMING_FEATURES.isNotEmpty()) item {
             LabCard {
                 COMING_FEATURES.forEachIndexed { i, (icon, label, desc) ->
                     if (i > 0) RowDivider()

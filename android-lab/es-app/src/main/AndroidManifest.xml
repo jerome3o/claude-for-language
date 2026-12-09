@@ -4,7 +4,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- 🎤 Speaking (口语卡片, 情景对话, 「我没说出口的话」): asked the first time she taps 🎤 (es/audio/). -->
+    <!-- 🎤 Speaking (口语卡片, 情景对话, 「我没说出口的话」 said in Chinese): asked the first time she taps 🎤. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <queries>

@@ -20,19 +20,28 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /** What a take's words came to. */
 sealed interface EsTranscript {
-    /** [via] = "live" (Soniox while she spoke) or "upload" (POST /api/transcribe after Stop). */
-    data class Text(val text: String, val via: String) : EsTranscript
+    /**
+     * [via] = "live" (Soniox while she spoke) or "upload" (POST /api/transcribe after Stop). [unclear] = the words
+     * (lower case) Soniox wasn't sure of — live only; show them as "听得不太清楚", never as right or wrong.
+     */
+    data class Text(val text: String, val via: String, val unclear: List<String> = emptyList()) : EsTranscript
     /** No connection: the take is kept, transcribe it later ([EsRecorder.transcribe]). */
     data object Offline : EsTranscript
     /** Live and upload both failed (the take is kept: offer a retry). */
     data object Failed : EsTranscript
     /** The upload got 401: the session ended (the app shows its signed-out banner). */
     data object SignedOut : EsTranscript
+    /**
+     * Nothing was said: the take stayed quiet ([EsRecorder.SILENCE_PEAK]) or live heard no words. Never uploaded —
+     * the upload's Whisper invents text on silence ("Gracias por ver el vídeo").
+     */
+    data object Silent : EsTranscript
 }
 
 /**
@@ -46,12 +55,18 @@ data class EsTake(val file: File, val mime: String, val durationMs: Long, val tr
 
 /**
  * The live text when the stream gave one, else the take uploaded (told why live gave nothing); both failing is
- * [EsTranscript.Failed], never nothing. Offline with no live text → [EsTranscript.Offline] at once. Pure.
+ * [EsTranscript.Failed], never nothing. Offline with no live text → [EsTranscript.Offline] at once. Live that
+ * worked but heard no words is [EsTranscript.Silent] — not uploaded. Pure.
  */
 object EsTakeTranscription {
     data class Outcome(val transcript: EsTranscript, val liveError: String?)
 
-    suspend fun outcome(live: Deferred<String>?, online: () -> Boolean, upload: suspend (liveError: String?) -> String): Outcome {
+    suspend fun outcome(
+        live: Deferred<String>?,
+        online: () -> Boolean,
+        liveUnclear: () -> List<String> = { emptyList() },
+        upload: suspend (liveError: String?) -> String,
+    ): Outcome {
         if (live == null && !online()) return Outcome(EsTranscript.Offline, null)
         var liveError: String? = null
         if (live != null) {
@@ -63,10 +78,8 @@ object EsTakeTranscription {
                 null
             }
             if (text != null) {
-                if (text.isNotBlank()) return Outcome(EsTranscript.Text(text.trim(), "live"), null)
-                // Live worked and heard nothing (silence): that IS the answer — never upload it (Whisper invents
-                // words on silence). An empty Text = "nothing heard".
-                return Outcome(EsTranscript.Text("", "live"), null)
+                if (text.isNotBlank()) return Outcome(EsTranscript.Text(text.trim(), "live", runCatching(liveUnclear).getOrDefault(emptyList())), null)
+                return Outcome(EsTranscript.Silent, null)
             }
             if (!online()) return Outcome(EsTranscript.Offline, liveError)
         }
@@ -89,7 +102,7 @@ object EsTakeTranscription {
  * take ("▶ 我的录音"). Shared by 口语卡片, 「我没说出口的话」 and 情景对话.
  *
  * ```
- * val rec = remember { EsRecorder(context, app.repo.api, scope) }
+ * val rec = remember { EsRecorder(context, app.repo.api, app.scope, languageHints = listOf("es")) } // null = server's ['es','zh']
  * DisposableEffect(Unit) { onDispose { rec.release() } }
  * LaunchedEffect(card) { rec.prefetch() }                 // mint the live key ahead (needs the network once)
  * val ask = rememberMicPermission { granted -> if (granted) rec.start() }
@@ -100,6 +113,10 @@ object EsTakeTranscription {
  * The caller asks for RECORD_AUDIO first ([hasPermission] / `rememberMicPermission`); [start] is false when the
  * microphone can't open. Works offline: the take is kept and its transcript is [EsTranscript.Offline] — call
  * [transcribe] later. Nothing here throws to the UI.
+ *
+ * The caller MUST [cancel] when its screen stops (`LifecycleEventEffect(ON_STOP)`): a take left running keeps the
+ * microphone and the paid live stream open. A take ends by itself after [maxTakeMs] — the microphone closes and
+ * [onLimit] is called (off the main thread): call [stop] then.
  */
 class EsRecorder(
     private val context: Context,
@@ -107,10 +124,13 @@ class EsRecorder(
     private val scope: CoroutineScope,
     private val online: () -> Boolean = { isOnline(context) },
     /**
-     * Soniox language hints for this screen's takes, overriding the session's (['es', 'zh'] for an es account).
-     * 情景对话 passes ['es'] only: a 'zh' hint can flip a weak A2 accent into Chinese.
+     * Soniox hints for this screen's takes; null = the server's (['es', 'zh'] for an es account: she may switch to
+     * Mandarin). Spanish-only answers (the speaking card) pass ['es']: a 'zh' hint can turn a weak accent's
+     * Spanish words into Chinese.
      */
     private val languageHints: List<String>? = null,
+    /** The longest take: the microphone closes after it and [onLimit] is called. */
+    private val maxTakeMs: Long = MAX_TAKE_MS,
 ) {
     enum class Phase { IDLE, RECORDING, TRANSCRIBING }
 
@@ -125,16 +145,15 @@ class EsRecorder(
     private val _partial = MutableStateFlow("")
     val partial: StateFlow<String> = _partial.asStateFlow()
 
-    /** The take's words Soniox was unsure of (low confidence, [EsSoniox.Transcript.unsure]); [] when live isn't running. */
-    private val _unsure = MutableStateFlow<List<String>>(emptyList())
-    val unsure: StateFlow<List<String>> = _unsure.asStateFlow()
-
     /** True while [play] plays a take. */
     private val _playing = MutableStateFlow(false)
     val playing: StateFlow<Boolean> = _playing.asStateFlow()
 
     /** Called just before the microphone opens: stop every clip the screen plays (nothing plays into the take). */
     var beforeMic: () -> Unit = {}
+
+    /** The take reached [maxTakeMs] and the microphone closed (called on the recording thread): call [stop]. */
+    var onLimit: () -> Unit = {}
 
     private val key = EsLiveKey { api.esLiveSession() }
     private var take: PcmTake? = null
@@ -157,10 +176,13 @@ class EsRecorder(
         prune(dir)
         val out = File(dir, "take-${System.currentTimeMillis()}.wav")
         _partial.value = ""
-        _unsure.value = emptyList()
         val stream = openLive()
         live = stream
-        val pcm = PcmTake.start(out, EsSoniox.SAMPLE_RATE, onAudio = { buf, n -> stream?.send(buf, n) }, onLevel = { _level.value = it })
+        val maxBytes = maxTakeMs * EsSoniox.SAMPLE_RATE * 2 / 1000
+        val pcm = PcmTake.start(
+            out, EsSoniox.SAMPLE_RATE, onAudio = { buf, n -> stream?.send(buf, n) }, onLevel = { _level.value = it },
+            maxBytes = maxBytes, onLimit = { _level.value = 0f; runCatching { onLimit() } },
+        )
         if (pcm == null) {
             stream?.abort()
             live = null
@@ -182,20 +204,25 @@ class EsRecorder(
         file = null
         live = null
         _level.value = 0f
+        _phase.value = Phase.TRANSCRIBING
         val bytes = withContext(Dispatchers.IO) { pcm.stop() }
         if (out == null || bytes <= 0) {
             stream?.abort()
             out?.delete()
             _phase.value = Phase.IDLE
+            _partial.value = ""
             return null
         }
-        _phase.value = Phase.TRANSCRIBING
         try {
+            // A quiet take is never sent anywhere (the upload's Whisper invents text on silence).
+            if (pcm.peak < SILENCE_PEAK) return EsTake(out, MIME, durationMs(bytes), EsTranscript.Silent, null)
             val liveText = stream?.let { s -> scope.async { s.finish(LIVE_FINISH_MS) } }
-            val outcome = EsTakeTranscription.outcome(liveText, online) { why -> api.esTranscribe(out, MIME, why) }
+            val outcome = EsTakeTranscription.outcome(liveText, online, { stream?.unclearWords().orEmpty() }) { why -> api.esTranscribe(out, MIME, why) }
             outcome.liveError?.let { if (EsSoniox.invalidatesKey(it)) key.invalidate() }
             return EsTake(out, MIME, durationMs(bytes), outcome.transcript, outcome.liveError)
         } finally {
+            // Whatever happened, the socket goes (a late key must not open one: EsDeferredLiveStream.abort).
+            stream?.abort()
             _phase.value = Phase.IDLE
             _partial.value = ""
         }
@@ -203,19 +230,23 @@ class EsRecorder(
 
     /** A kept take transcribed now (the upload path): after [EsTranscript.Offline] / [EsTranscript.Failed]. */
     suspend fun transcribe(take: EsTake): EsTake {
+        if (take.transcript == EsTranscript.Silent) return take
         val outcome = EsTakeTranscription.outcome(null, online) { why -> api.esTranscribe(take.file, take.mime, why) }
         return take.copy(transcript = outcome.transcript)
     }
 
-    /** Throws the take away (leaving the screen mid-take). */
+    /** Throws the take away (leaving the screen mid-take: call it on ON_STOP). The microphone closes off the main thread. */
     fun cancel() {
         val pcm = take ?: return
         take = null
         live?.abort()
         live = null
-        runCatching { pcm.stop() }
-        file?.delete()
+        val f = file
         file = null
+        scope.launch(Dispatchers.IO) {
+            runCatching { pcm.stop() }
+            f?.delete()
+        }
         _level.value = 0f
         _partial.value = ""
         _phase.value = Phase.IDLE
@@ -257,15 +288,11 @@ class EsRecorder(
     }
 
     private fun openLive(): EsLiveStream? {
-        val onUpdate: (EsSoniox.Transcript) -> Unit = {
-            _partial.value = it.text
-            _unsure.value = it.unsure
-        }
-        val hinted: (EsLiveSessionDto) -> EsLiveSessionDto = { s -> languageHints?.let { s.copy(language_hints = it) } ?: s }
-        key.usable()?.let { s -> return runCatching { EsSonioxStream(api.http, hinted(s), onUpdate) }.getOrNull() }
+        val onUpdate: (EsSoniox.Transcript) -> Unit = { _partial.value = it.text }
+        key.usable()?.let { s -> return runCatching { EsSonioxStream(api.http, s, onUpdate, languageHints) }.getOrNull() }
         if (!online()) return null
         // No fresh key yet: fetch one while she speaks (the audio waits for it).
-        return EsDeferredLiveStream(scope.async { key.get() }) { s -> EsSonioxStream(api.http, hinted(s), onUpdate) }
+        return EsDeferredLiveStream(scope.async { key.get() }) { s -> EsSonioxStream(api.http, s, onUpdate, languageHints) }
     }
 
     private fun prune(dir: File) {
@@ -281,6 +308,10 @@ class EsRecorder(
         const val KEEP_TAKES = 10
         /** How long Stop waits for Soniox's final words before uploading the take instead. */
         const val LIVE_FINISH_MS = 4_000L
+        /** A take ends by itself after a minute (a speaking card's answer is a sentence or two). */
+        const val MAX_TAKE_MS = 60_000L
+        /** Below this loudest sample (≈ −34 dBFS) the take is silence: [EsTranscript.Silent], nothing uploaded. */
+        const val SILENCE_PEAK = 0.02f
 
         fun hasPermission(context: Context): Boolean =
             context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -295,50 +326,84 @@ class EsRecorder(
     }
 }
 
-/** AudioRecord on its own thread: 100 ms buffers to [onAudio] (the live stream) and into a WAV file. */
+/**
+ * AudioRecord on its own thread: 100 ms buffers to [onAudio] (the live stream) and into a WAV file, at most
+ * [maxBytes] (then the microphone closes and [onLimit] is called). The thread releases the microphone; the WAV
+ * header is written once, by the thread at its end or by [stop] if the thread doesn't finish in time.
+ */
 internal class PcmTake private constructor(
     private val record: AudioRecord,
     private val out: File,
     private val sampleRate: Int,
     private val onAudio: (ByteArray, Int) -> Unit,
     private val onLevel: (Float) -> Unit,
+    private val maxBytes: Long,
+    private val onLimit: () -> Unit,
 ) {
     @Volatile private var running = true
     @Volatile private var bytes = 0L
+    /** The loudest sample of the whole take, 0..1. */
+    @Volatile var peak = 0f
+        private set
+    private val headerLock = Any()
+    private var headerWritten = false
     private val thread = Thread({ loop() }, "es-take")
 
     private fun loop() {
         val buf = ByteArray(sampleRate / 10 * 2)
-        runCatching {
+        var limited = false
+        try {
             java.io.RandomAccessFile(out, "rw").use { raf ->
                 raf.setLength(0)
                 raf.write(EsWav.header(sampleRate, 0))
                 while (running) {
                     val n = record.read(buf, 0, buf.size)
                     if (n <= 0) { if (n < 0) break else continue }
-                    raf.write(buf, 0, n)
-                    bytes += n
-                    onLevel(EsWav.peak(buf, n))
-                    runCatching { onAudio(buf, n) }
+                    val k = minOf(n.toLong(), maxBytes - bytes).toInt()
+                    if (k <= 0) break
+                    raf.write(buf, 0, k)
+                    bytes += k
+                    val p = EsWav.peak(buf, k)
+                    if (p > peak) peak = p
+                    onLevel(p)
+                    runCatching { onAudio(buf, k) }
+                    if (bytes >= maxBytes) {
+                        limited = true
+                        break
+                    }
                 }
-                raf.seek(0)
-                raf.write(EsWav.header(sampleRate, bytes))
             }
+        } catch (_: Exception) {
+            // The file couldn't be written: the take is whatever made it in.
+        } finally {
+            runCatching { record.stop() }
+            runCatching { record.release() }
+            writeHeader()
         }
+        if (limited) onLimit()
     }
 
-    /** Stops the microphone; the take's PCM byte count (0 = nothing). */
+    private fun writeHeader() = synchronized(headerLock) {
+        if (headerWritten) return@synchronized
+        headerWritten = true
+        runCatching { java.io.RandomAccessFile(out, "rw").use { it.seek(0); it.write(EsWav.header(sampleRate, bytes)) } }
+    }
+
+    /** Stops the microphone (blocks up to 2 s: call it off the main thread); the take's PCM byte count (0 = nothing). */
     fun stop(): Long {
         running = false
         runCatching { record.stop() }
-        runCatching { thread.join(1_000) }
-        runCatching { record.release() }
+        runCatching { thread.join(2_000) }
+        writeHeader()
         return bytes
     }
 
     companion object {
         @android.annotation.SuppressLint("MissingPermission") // EsRecorder.start checks RECORD_AUDIO first
-        fun start(out: File, sampleRate: Int, onAudio: (ByteArray, Int) -> Unit, onLevel: (Float) -> Unit): PcmTake? {
+        fun start(
+            out: File, sampleRate: Int, onAudio: (ByteArray, Int) -> Unit, onLevel: (Float) -> Unit,
+            maxBytes: Long = Long.MAX_VALUE, onLimit: () -> Unit = {},
+        ): PcmTake? {
             val min = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) return null
             val record = runCatching {
@@ -348,7 +413,7 @@ internal class PcmTake private constructor(
                 runCatching { record.release() }
                 return null
             }
-            return PcmTake(record, out, sampleRate, onAudio, onLevel).also { it.thread.start() }
+            return PcmTake(record, out, sampleRate, onAudio, onLevel, maxBytes, onLimit).also { it.thread.start() }
         }
     }
 }

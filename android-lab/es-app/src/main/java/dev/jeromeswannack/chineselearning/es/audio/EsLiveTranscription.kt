@@ -89,21 +89,51 @@ object EsSoniox {
         put("num_channels", 1)
     }.toString()
 
+    /** One confirmed piece of text (often part of a word: "gar", "gan", "ta") and Soniox's confidence in it (0..1). */
+    data class Token(val text: String, val confidence: Double?)
+
     data class Transcript(
         val finalText: String = "",
         val partialText: String = "",
         val finished: Boolean = false,
         val error: String? = null,
-        /** Spans of the final text Soniox was unsure of (consecutive tokens below [UNSURE_CONFIDENCE]). */
-        val unsure: List<String> = emptyList(),
-        /** The last final token was unsure (the next unsure one continues its span). */
-        val lastUnsure: Boolean = false,
+        /** The confirmed tokens with their confidence ([unclearWords]). */
+        val finalTokens: List<Token> = emptyList(),
     ) {
         val text: String get() = (finalText + partialText).trim()
     }
 
-    /** A final token below this confidence is "unsure" (a word that may not be what she said). */
-    const val UNSURE_CONFIDENCE = 0.6
+    /** Below this a word is "听得不太清楚": shown as unclear, never called right or wrong. */
+    const val UNCLEAR_BELOW = 0.6
+
+    /**
+     * The words Soniox wasn't sure of (lower case, punctuation off): a word's confidence is its least sure token.
+     * Recognisers "fix" a learner's sentence into the likely one, so an unsure word is the place it may have.
+     */
+    fun unclearWords(tokens: List<Token>, below: Double = UNCLEAR_BELOW): List<String> {
+        val out = ArrayList<String>()
+        val word = StringBuilder()
+        var least: Double? = null
+        fun flush() {
+            if (word.isNotEmpty() && least != null && least!! < below) {
+                dev.jeromeswannack.chineselearning.lab.core.es.EsAnswer.words(word.toString()).forEach { out += dev.jeromeswannack.chineselearning.lab.core.es.EsAnswer.fold(it) }
+            }
+            word.clear()
+            least = null
+        }
+        for (t in tokens) {
+            for (ch in t.text) {
+                if (ch.isWhitespace()) {
+                    flush()
+                } else {
+                    word.append(ch)
+                    t.confidence?.let { c -> least = minOf(least ?: c, c) }
+                }
+            }
+        }
+        flush()
+        return out.distinct()
+    }
 
     private val MARKERS = setOf("<fin>", "<end>")
 
@@ -118,27 +148,21 @@ object EsSoniox {
             return state.copy(error = "Soniox $code: $message".trim())
         }
         var finalText = state.finalText
+        val finalTokens = state.finalTokens.toMutableList()
         val partial = StringBuilder()
-        val unsure = state.unsure.toMutableList()
-        var lastUnsure = state.lastUnsure
         for (t in (msg["tokens"] as? JsonArray).orEmpty()) {
             val o = t as? JsonObject ?: continue
             val text = (o["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
             if (text in MARKERS) continue
             if ((o["is_final"] as? JsonPrimitive)?.booleanOrNull == true) {
                 finalText += text
-                val confidence = (o["confidence"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
-                val low = confidence != null && confidence < UNSURE_CONFIDENCE && text.any { it.isLetter() }
-                if (low) {
-                    if (lastUnsure && unsure.isNotEmpty()) unsure[unsure.lastIndex] = unsure.last() + text else unsure += text
-                }
-                lastUnsure = low
+                finalTokens += Token(text, (o["confidence"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull())
             } else {
                 partial.append(text)
             }
         }
         val finished = state.finished || (msg["finished"] as? JsonPrimitive)?.booleanOrNull == true
-        return Transcript(finalText, partial.toString(), finished, state.error, unsure.map { it.trim() }.filter { it.isNotEmpty() }.distinct(), lastUnsure)
+        return Transcript(finalText, partial.toString(), finished, state.error, finalTokens)
     }
 
     /** Soniox refused the key itself: mint a fresh one next time. */
@@ -214,6 +238,8 @@ interface EsLiveStream {
     /** End of audio: the final text, or throws (→ the upload). */
     suspend fun finish(timeoutMs: Long = 4_000): String
     fun abort()
+    /** After [finish]: the words Soniox wasn't sure of ([EsSoniox.unclearWords]). */
+    fun unclearWords(): List<String> = emptyList()
 }
 
 /**
@@ -260,10 +286,18 @@ class EsDeferredLiveStream(
 
     override suspend fun finish(timeoutMs: Long): String {
         val start = System.currentTimeMillis()
-        withTimeout(timeoutMs) { key.join() }
-        val stream = synchronized(lock) { inner } ?: throw IllegalStateException(synchronized(lock) { failed } ?: "no_session")
-        return stream.finish((timeoutMs - (System.currentTimeMillis() - start)).coerceAtLeast(1_000))
+        try {
+            withTimeout(timeoutMs) { key.join() }
+            val stream = synchronized(lock) { inner } ?: throw IllegalStateException(synchronized(lock) { failed } ?: "no_session")
+            return stream.finish((timeoutMs - (System.currentTimeMillis() - start)).coerceAtLeast(1_000))
+        } catch (e: Throwable) {
+            // The key came too late (or never): a key arriving now must not open a socket nobody closes.
+            abort()
+            throw e
+        }
     }
+
+    override fun unclearWords(): List<String> = synchronized(lock) { inner }?.unclearWords().orEmpty()
 
     override fun abort() {
         val stream = synchronized(lock) {
@@ -289,6 +323,8 @@ class EsSonioxStream(
     http: OkHttpClient,
     private val session: EsLiveSessionDto,
     private val onUpdate: ((EsSoniox.Transcript) -> Unit)? = null,
+    /** Overrides the session's hints: the speaking card sends ['es'] only (a 'zh' hint can turn an A2 accent's words into Chinese). */
+    private val languageHints: List<String>? = null,
 ) : EsLiveStream {
     private val lock = Any()
     private var open = false
@@ -306,7 +342,7 @@ class EsSonioxStream(
         socket = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 synchronized(lock) {
-                    webSocket.send(EsSoniox.config(session.model ?: "stt-rt-v5", session.language_hints.ifEmpty { EsSoniox.DEFAULT_HINTS }))
+                    webSocket.send(EsSoniox.config(session.model ?: "stt-rt-v5", languageHints ?: session.language_hints.ifEmpty { EsSoniox.DEFAULT_HINTS }))
                     queue.forEach { webSocket.send(it) }
                     queue.clear()
                     open = true
@@ -363,6 +399,8 @@ class EsSonioxStream(
         fail("aborted")
         socket.cancel()
     }
+
+    override fun unclearWords(): List<String> = EsSoniox.unclearWords(synchronized(lock) { transcript.finalTokens })
 
     private fun succeed() {
         result.complete(synchronized(lock) { transcript.text })

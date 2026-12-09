@@ -181,6 +181,64 @@ gone / zh note is dropped. Handled first in `handleQueueBatch`, apart from every
 (she code-switches); `POST /api/transcribe` (upload) uses Whisper told Spanish, then Soniox hinted
 Spanish; the Mandarin-prompted Gemini fallback is not used for Spanish.
 
+## 口语卡片 — speaking cards (wave 2)
+
+The Chinese → Spanish card (`meaning_to_hanzi` on an es note: front = the Chinese meaning / situation, e.g.
+「告诉医生你喉咙痛了三天」) is a **speaking card** in the app — in the normal session, and in its own sitting from
+首页 → 口语卡片 (today's queue — the same `StudyQueue.build` — with only these cards; `speakingQueue` in
+`es/ui/StudyRoute.kt`; a brand-new word's speaking card comes there only when it is that note's lead card — the
+word is introduced in the normal session first; Home's count is the same filter). Full sentences and chunks
+(¿Me podría decir…?, Es que…) are ordinary notes.
+
+1. **🎤 开始说** → she says it in Spanish; her words appear as she speaks (Soniox live, `POST /api/transcribe/live`;
+   the speaking card sends the hints **`['es']` only** in its config frame — with an A2 accent a `zh` hint can turn
+   Spanish words into Chinese; other screens keep the server's `['es', 'zh']`). **⏹ 说完了** → the take's words: the live text, else the take uploaded to
+   `POST /api/transcribe` (Whisper told Spanish, then Soniox). No new server route; both are on the es allowlist and
+   in their existing cost-guard group.
+2. The card turns: **听到你说的** (what we heard — never presented as the verdict) lined up word by word with the model answer — `shared/es/answer.ts`
+   (`checkEsAnswer`; Kotlin port `android-lab/core/…/core/es/EsAnswer.kt`, parity-tested by
+   `parity/fixtures/es-answer.ts` → `EsAnswerParityTest`). Deterministic: capitals, punctuation, ¿ ¡ « », filler
+   sounds (eh, mmm) never matter; numbers and times written as digits are read as words (`esExpandNumbers`: "tengo
+   32 años" = "treinta y dos", 250 = doscientos cincuenta / doscientas, 2026 = dos mil veintiséis, "10:30" = diez y
+   media / diez treinta, "2:45" = tres menos cuarto — of the readings, the one that fits the other side). Only a
+   written accent that doesn't change the sound (que / qué, tu / tú, el / él, si / sí, donde / dónde …,
+   `ES_STRESS_NEUTRAL`) is status `accent`, with a separate "注意重音符号：dónde（不是 donde）" note; **ñ is its own
+   letter** (año ≠ ano) and an accent that moves the stress (llegue / llegué, papa / papá, esta / está, dias / días)
+   is another word. Words are aligned by an edit distance (a slip like duele / duelen lines up; else missing +
+   extra); at most 200 words a side. Verdict: right / accent / close (≤ a quarter of the words off and at least half
+   right) / wrong / empty.
+3. **▶ 标准发音** (the card's es-ES clip, offline cache) and **▶ 我的录音** (her take) to compare; **🎤 再说一次**.
+4. She rates herself: two big buttons **卡住了** (Again) / **会了** (Good), **更多** → 困难 / 简单 — ordinary review
+   events (FSRS replay, `:core`). The rating buttons wait while a take records or is transcribed. Her transcript
+   rides on the event's `user_answer` (≤ 500 chars, never cutting an emoji). The take itself stays on the phone
+   (the recorder's cache, newest 10); it reaches the server only when the live stream gave nothing, to be
+   transcribed by `POST /api/transcribe`, and is never stored on the server.
+
+**Takes never run away.** Leaving the app mid-take (Home, a call, another app: `LifecycleEventEffect(ON_STOP)`)
+throws the take away — microphone closed, live socket closed. A take ends by itself after a minute
+(`EsRecorder.MAX_TAKE_MS`: the microphone closes, `onLimit` → the card turns as if she tapped 说完了). A quiet take
+(loudest sample < `SILENCE_PEAK`, ≈ −34 dBFS) or a live stream that heard no words is `EsTranscript.Silent` —
+"没听到你说的话", **never uploaded** (Whisper invents text on silence: "Gracias por ver el vídeo"). A live key that
+arrives after Stop gave up never opens a socket (`EsDeferredLiveStream.finish` aborts).
+
+**Transcription is a hint, not a grade.** A speech recogniser tends to "fix" a learner's mistakes into the likely
+sentence (a wrong ending heard as the right one), and the accents it writes are its own. So the card (a) labels the
+line 听到你说的 and always shows a caveat ("语音识别有时会把口音“纠正”成标准说法，结果仅供参考"); (b) keeps ▶ 我的录音
+beside ▶ 标准发音 so she judges by ear; (c) marks every word Soniox was unsure of (per-token `confidence` < 0.6, a word =
+its least sure token; `EsSoniox.unclearWords`) as **听得不太清楚** — muted italic on a tint, neither right nor wrong — and
+when every difference is such a word the headline is "有的词没听清楚" instead of a verdict (`offOnlyWhereUnclear`). The
+upload path (Whisper) has no confidence, so nothing is marked there. Her self-rating (会了 / 卡住了) is the decision;
+the check never rates for her.
+
+Offline: the take is recorded and kept; the card says it can't transcribe now and offers ▶ 我的录音 to compare by
+ear, and 重试 once online. No microphone permission / it can't open: a message (refused for good: 去设置 opens the app's
+system settings), and 不录音，直接看答案 still turns the card. **`es/audio/EsRecorder.kt`** (record 16 kHz PCM → WAV + Soniox live + the upload fallback + playback;
+`rememberMicPermission`) is the app's one microphone helper, shared with 「我没说出口的话」 and 情景对话.
+
+Analytics: `es.speaking_take { via (live | upload | offline | failed | signed_out | silent), verdict, duration_ms,
+live_error }`, `es.speaking_play { which }`, `es.mic_permission { granted }`, and `mode` (all | speaking) on
+`es.study_start` / `es.study_end` (+ the existing `es.card_rated`).
+
 ## 情景对话 voice role-play (wave 2)
 
 She practises **speaking** in scenes of her life in Spain: Claude plays the other person, in Castilian Spanish,
@@ -230,8 +288,8 @@ the phone (release → the clip playing); `server.claude_turn { surface: 'es_rol
 - Soniox is hinted **`['es']` only** in a role-play (`EsRecorder(languageHints = ['es'])`): a `zh` hint can flip a
   weak accent into Chinese. A Chinese word she drops in comes out Spanish-ish; Claude carries on in role.
 - She sees what was heard before it is sent (above) and under every turn ("你说的"), so she can tell when it
-  misheard. Words Soniox gave a **low confidence** (final tokens < 0.6, `EsSoniox.Transcript.unsure`) are
-  underlined ("划线的词可能没听准") and sent with the turn (`unsure`, stored on her message's `meta`).
+  misheard. Words Soniox gave a **low confidence** (< 0.6 — the recorder's `EsTranscript.Text.unclear`, mapped back to
+  her words) are underlined ("划线的词可能没听准") and sent with the turn (`unsure`, stored on her message's `meta`).
 - The summary treats those spans — and anything that could be a recognition error — cautiously: such an item
   starts "我们听到的是「…」" instead of calling it her mistake, and an item resting only on an unsure word is
   better left out. It can still be wrong: what was misheard and never re-recorded may be "corrected".
@@ -278,8 +336,9 @@ answer may have been lost, the conversation re-read from `GET …/:id`); a refus
 503 `retryable: false` "AI 现在用不了", 429 "说得太快了". Each conversation has its own coroutine job: leaving it
 (back) cancels the review timer, any call in flight and the voice — nothing it started sends, plays or lands
 afterwards. The app going to the background (ON_STOP) throws a take away, stops the voice and the review's
-auto-send. A take stops by itself after 60 s. A live transcript that is empty means nothing was heard — it is
-never uploaded (Whisper invents words on silence); an uploaded transcript is never sent by itself (发送).
+auto-send. A take stops by itself after 60 s (`EsRecorder.onLimit`). A silent take (`EsTranscript.Silent`) means
+nothing was heard — it is never uploaded (Whisper invents words on silence); an uploaded transcript is never sent
+by itself (发送).
 
 ## Cost guard and analytics
 
@@ -359,7 +418,7 @@ Cost guard (`ai`): `POST /api/es/captures`, `/transcribe`, `/:id/retry`. Analyti
 
 ## Code map
 
-- `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints),
+- `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints), `answer.ts` (the speaking card's answer check, ported to core `es/EsAnswer.kt`),
   `roleplay.ts` (情景对话: scenarios, levels, request / summary checks)
 - `worker/src/db/migrations/0172_es_accounts.sql`
 - `worker/src/services/google-sign-in.ts` — the callback's account decision, per app
@@ -370,10 +429,11 @@ Cost guard (`ai`): `POST /api/es/captures`, `/transcribe`, `/:id/retry`. Analyti
   `card.ts` (＋ 加成口语卡片); `worker/src/services/claude-agent/contexts/es-roleplay.ts` — the `es_roleplay` context
 - `worker/src/services/es/captures/` — `store.ts` (all `es_captures` SQL), `write.ts` (Claude), `job.ts`, `transcribe.ts`
 - `worker/src/db/migrations/0175_es_captures.sql`, `shared/es/captures.ts`
+- App: `android-lab/es-app/…/es/audio/` (EsRecorder), `ui/SpeakingCard.kt` + `ui/StudyRoute.kt` (口语卡片), `ui/roleplay/` (情景对话)
 - Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `es-roleplay-sqlite.test.ts`,
-  `shared/es/standard.test.ts`, `shared/es/roleplay.test.ts`; the harness's `__tests__/harness|memory|privacy.test.ts` cover `es_roleplay`
+  `shared/es/standard.test.ts`, `shared/es/answer.test.ts`, `shared/es/roleplay.test.ts`; the harness's `__tests__/harness|memory|privacy.test.ts` cover `es_roleplay`
 
 ## Not in wave 1
 
 Editing / deleting Spanish notes from the app (zh note routes are not on the allowlist; add es
-versions), a web version. ("What I couldn't say" landed in wave 2, above.)
+versions), a web version. ("What I couldn't say" and 口语卡片 landed in wave 2, above.)

@@ -16,8 +16,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import dev.jeromeswannack.chineselearning.es.EsApp
 import dev.jeromeswannack.chineselearning.es.audio.EsRecorder
 import dev.jeromeswannack.chineselearning.es.audio.EsTranscript
@@ -28,8 +26,15 @@ import java.io.File
 /** A press shorter than this is a tap, not a take: nothing is sent. */
 const val MIN_TAKE_MS = 400L
 
-/** A take longer than this stops by itself (and is transcribed as if she had let go). */
-const val MAX_TAKE_MS = 60_000L
+/**
+ * The words of [text] the recognizer was unsure of: the recorder gives them folded (lower case, core EsAnswer.fold);
+ * her own spelling comes back from the text, so the app can underline them and the server finds them in her line.
+ */
+fun unsureWords(text: String, unclear: List<String>): List<String> {
+    if (unclear.isEmpty()) return emptyList()
+    val folded = unclear.toSet()
+    return dev.jeromeswannack.chineselearning.lab.core.es.EsAnswer.words(text).filter { dev.jeromeswannack.chineselearning.lab.core.es.EsAnswer.fold(it) in folded }.distinct()
+}
 
 private enum class RolePlayStep { PICK, CHAT, SUMMARY }
 
@@ -62,8 +67,6 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
         }
     }
 
-    var maxTake by remember { mutableStateOf<Job?>(null) }
-
     fun newSession(): RolePlaySession {
         session?.release()
         recorder.cancel()
@@ -72,28 +75,30 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
 
     /** Leaving the conversation (back): the take, the review timer, the voice and every call it started stop. */
     fun leave() {
-        maxTake?.cancel()
         recorder.cancel()
         session?.release()
         step = RolePlayStep.PICK
     }
 
-    /** She let go (or the take hit [MAX_TAKE_MS]): transcribe, then the session shows what was heard. */
+    /** She let go (or the take hit the recorder's 60 s limit): transcribe, then the session shows what was heard. */
     fun finishTake(s: RolePlaySession, releasedAt: Long) {
-        maxTake?.cancel()
         if (!recorder.recording) return
         s.recordingStopped()
         scope.launch {
             val take = recorder.stop()
             val heard = when (val t = take?.transcript) {
-                is EsTranscript.Text -> Heard.Text(t.text, t.via, if (t.via == "live") recorder.unsure.value else emptyList())
+                is EsTranscript.Text -> Heard.Text(t.text, t.via, unsureWords(t.text, t.unclear))
                 EsTranscript.Offline -> Heard.Offline
                 EsTranscript.SignedOut -> Heard.SignedOut
-                EsTranscript.Failed, null -> Heard.Failed
+                // Silent = nothing was said (never uploaded): "没听清，再说一遍吧".
+                EsTranscript.Silent, EsTranscript.Failed, null -> Heard.Failed
             }
             if (!s.released) s.heard(heard, releasedAt)
         }
     }
+
+    // 60 s: the recorder closed the mic by itself (its thread) — finish the take as if she had let go.
+    recorder.onLimit = { scope.launch { session?.let { finishTake(it, System.currentTimeMillis()) } } }
 
     // The app in the background (screen off, another app): the take is thrown away, the voice stops and nothing
     // is sent by itself; back in the app the conversation waits where it was.
@@ -102,7 +107,6 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
-                    maxTake?.cancel()
                     if (recorder.recording) {
                         recorder.cancel()
                         session?.takeCancelled()
@@ -185,12 +189,6 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
                             pressAt = System.currentTimeMillis()
                             if (recorder.start()) {
                                 s.recordingStarted()
-                                maxTake?.cancel()
-                                maxTake = scope.launch {
-                                    delay(MAX_TAKE_MS)
-                                    maxTake = null
-                                    finishTake(s, System.currentTimeMillis())
-                                }
                             } else {
                                 s.micDenied()
                             }
@@ -200,7 +198,6 @@ fun RolePlayRoute(app: EsApp, onExit: () -> Unit) {
                         if (recorder.recording) {
                             val releasedAt = System.currentTimeMillis()
                             if (!released || releasedAt - pressAt < MIN_TAKE_MS) {
-                                maxTake?.cancel()
                                 recorder.cancel()
                                 s.tooShort()
                             } else {
