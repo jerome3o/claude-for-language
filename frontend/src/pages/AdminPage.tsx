@@ -141,7 +141,9 @@ export function AdminPage() {
     try {
       if (action === 'approve') {
         await approveAccessRequest(req.id);
-        setAccessMessage(`${req.name || req.email} can now sign in with ${req.email} — tell them to try again.`);
+        setAccessMessage(req.app === 'es'
+          ? `${req.name || req.email} can now sign in to the Spanish app with ${req.email} — tell them to try again.`
+          : `${req.name || req.email} can now sign in with ${req.email} — tell them to try again.`);
         loadAllInvites();
       } else {
         await dismissAccessRequest(req.id);
@@ -388,7 +390,10 @@ export function AdminPage() {
                   <div className="pending-request-content access-request-content">
                     {req.picture_url && <img src={req.picture_url} alt="" className="user-avatar" />}
                     <div>
-                      <p className="pending-request-text">{req.name || 'No name'}</p>
+                      <p className="pending-request-text">
+                        {req.name || 'No name'}
+                        {req.app === 'es' && <span className="invite-app-badge">Spanish app</span>}
+                      </p>
                       <div className="pending-request-meta">
                         <span>{req.email}</span>
                         <span>{req.attempts} attempt{req.attempts === 1 ? '' : 's'}</span>

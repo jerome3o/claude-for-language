@@ -62,6 +62,7 @@ export function InviteList({ invites, onRevoke, showCreator = false, emptyText =
   }
 
   const copy = async (invite: Invite) => {
+    if (!invite.url) return;
     try {
       await navigator.clipboard.writeText(invite.url);
       setCopiedId(invite.id);
@@ -94,7 +95,10 @@ export function InviteList({ invites, onRevoke, showCreator = false, emptyText =
             >
               <span className={`invite-status-dot ${status.className}`} aria-hidden="true" />
               <span className="invite-row-text">
-                <span className="invite-row-status">{status.label}</span>
+                <span className="invite-row-status">
+                  {status.label}
+                  {invite.app === 'es' && <span className="invite-app-badge">Spanish app</span>}
+                </span>
                 <span className="invite-row-meta">
                   {showCreator && <>{invite.creator_name || invite.creator_email || 'Unknown'} · </>}
                   {describeTarget(invite)}
@@ -107,19 +111,27 @@ export function InviteList({ invites, onRevoke, showCreator = false, emptyText =
             </button>
             {isOpen && (
               <div className="invite-row-details">
-                {invite.status === 'active' && (
-                  <div className="invite-qr-wrap invite-qr-small">
-                    <QRCode value={invite.url} size={160} className="invite-qr" />
-                  </div>
+                {invite.url ? (
+                  <>
+                    {invite.status === 'active' && (
+                      <div className="invite-qr-wrap invite-qr-small">
+                        <QRCode value={invite.url} size={160} className="invite-qr" />
+                      </div>
+                    )}
+                    <div className="invite-link-box">
+                      <span className="invite-link-text">{invite.url}</span>
+                      {invite.status === 'active' && (
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy(invite)}>
+                          {copiedId === invite.id ? 'Copied ✓' : 'Copy'}
+                        </button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <p className="invite-muted">
+                    No link to share: {invite.email || 'the invited person'} signs in from the Spanish app with that Google account.
+                  </p>
                 )}
-                <div className="invite-link-box">
-                  <span className="invite-link-text">{invite.url}</span>
-                  {invite.status === 'active' && (
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => copy(invite)}>
-                      {copiedId === invite.id ? 'Copied ✓' : 'Copy'}
-                    </button>
-                  )}
-                </div>
                 {invite.opened_at && invite.use_count === 0 && (
                   <p className="invite-muted">
                     Opened {new Date(`${invite.opened_at.replace(' ', 'T')}${/Z$|[+-]\d\d:\d\d$/.test(invite.opened_at) ? '' : 'Z'}`).toLocaleString()} but nobody has signed in.

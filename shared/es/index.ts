@@ -1,0 +1,4 @@
+/** The Spanish app's shared rules (docs/SPANISH_APP.md). */
+export * from './app';
+export * from './standard';
+export * from './voices';

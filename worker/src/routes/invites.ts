@@ -23,7 +23,9 @@ import {
   setAccessRequestStatus,
   setUserCanInvite,
   normalizeEmail,
+  inviteApp,
 } from '../db/invite-queries';
+import { appOf } from '@shared/es/app';
 
 /**
  * Invite-only sign-up routes. Mounted at /api after the auth middleware;
@@ -33,6 +35,9 @@ import {
 const invites = new Hono<{ Bindings: Env }>();
 
 function withUrl(invite: InviteWithMeta, frontendUrl: string) {
+  // A Spanish-app invite has no /join page (the web is the Chinese app): it admits the e-mail it is
+  // bound to when that person signs in from the Spanish app (docs/SPANISH_APP.md "Invites").
+  if (inviteApp(invite) === 'es') return { ...invite, app: 'es' as const, url: null };
   return { ...invite, url: `${frontendUrl}/join/${invite.id}` };
 }
 
@@ -90,6 +95,8 @@ interface CreateInviteBody {
   expires_in_days?: number | null;
   note?: string | null;
   welcome_message?: string | null;
+  /** 'es' = an invite to the Spanish app (admin only; e-mail bound; no relationship, decks or welcome). */
+  app?: string | null;
 }
 
 invites.post('/invites', async (c) => {
@@ -103,6 +110,32 @@ invites.post('/invites', async (c) => {
     body = await c.req.json<CreateInviteBody>();
   } catch {
     body = {};
+  }
+
+  // An invite to the Spanish app (docs/SPANISH_APP.md "Invites"): only the admin makes them, for one
+  // e-mail address, with nothing attached (es accounts have no tutors, decks to copy or chats).
+  if (body.app !== undefined && body.app !== null && body.app !== 'zh') {
+    if (body.app !== 'es') return c.json({ error: 'app must be "zh" or "es"' }, 400);
+    if (!user.is_admin) return c.json({ error: 'Only the admin can invite people to the Spanish app' }, 403);
+    const esEmail = body.email ? normalizeEmail(String(body.email)) : null;
+    if (!esEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(esEmail)) {
+      return c.json({ error: 'A Spanish-app invite needs the e-mail address of the person it admits' }, 400);
+    }
+    if (body.inviter_role || (Array.isArray(body.share_deck_ids) && body.share_deck_ids.length) || body.welcome_message) {
+      return c.json({ error: 'A Spanish-app invite has no relationship, decks or welcome message' }, 400);
+    }
+    if (body.expires_in_days != null && (!Number.isFinite(body.expires_in_days) || body.expires_in_days < 1 || body.expires_in_days > MAX_INVITE_EXPIRY_DAYS)) {
+      return c.json({ error: `expires_in_days must be between 1 and ${MAX_INVITE_EXPIRY_DAYS}` }, 400);
+    }
+    const esInvite = await createInvite(c.env.DB, {
+      created_by: user.id,
+      email: esEmail,
+      app: 'es',
+      max_uses: 1,
+      expires_in_days: body.expires_in_days ?? 30,
+      note: body.note ? String(body.note).slice(0, 200) : null,
+    });
+    return c.json(withUrl({ ...esInvite, status: inviteStatus(esInvite), creator_name: user.name, creator_email: user.email, redemptions: [] }, ''), 201);
   }
 
   const email = body.email ? normalizeEmail(String(body.email)) : null;
@@ -192,6 +225,10 @@ invites.post('/invites/:id/redeem', async (c) => {
   if (!isInviteValid(invite)) {
     return c.json({ error: `This invite is ${inviteStatus(invite)}`, status: inviteStatus(invite) }, 410);
   }
+  // An invite admits an account of its own app only (docs/SPANISH_APP.md "Invites").
+  if (inviteApp(invite) !== appOf(user)) {
+    return c.json({ error: 'This invite is for another app', code: 'wrong_app' }, 403);
+  }
   if (invite.email && (!user.email || normalizeEmail(user.email) !== invite.email)) {
     return c.json({ error: 'This invite was sent to a different email address' }, 403);
   }
@@ -230,6 +267,8 @@ invites.post('/admin/access-requests/:id/approve', adminMiddleware, async (c) =>
     max_uses: 1,
     expires_in_days: 30,
     note: `Approved access request${request.name ? ` from ${request.name}` : ''}`,
+    // The request's app: approving a Spanish-app sign-in admits a Spanish-app account.
+    app: request.app === 'es' ? 'es' : 'zh',
   });
   await setAccessRequestStatus(c.env.DB, request.id, 'approved');
 

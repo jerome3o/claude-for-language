@@ -117,14 +117,14 @@ describe('OAuth state carries the web origin', () => {
     const state = encodeOAuthState(NONCE, INVITE, null, CHALLENGE, CUSTOM_WEB_ORIGIN);
     expect(state).not.toContain('jeromelanguage.com');
     expect(state.split('.w.')[1].split('.x.')[0]).toMatch(/^[A-Za-z0-9_-]+$/);
-    expect(parseOAuthState(state)).toEqual({ nonce: NONCE, inviteToken: INVITE, native: null, challenge: CHALLENGE, webOrigin: CUSTOM_WEB_ORIGIN });
+    expect(parseOAuthState(state)).toEqual({ nonce: NONCE, inviteToken: INVITE, native: null, challenge: CHALLENGE, webOrigin: CUSTOM_WEB_ORIGIN, app: 'zh' });
     expect(parseOAuthState(encodeOAuthState(NONCE, null, null, CHALLENGE, 'http://localhost:3040')).webOrigin).toBe('http://localhost:3040');
   });
 
   it('a native sign-in carries none; an old state parses as before', () => {
     const native = { client: 'lab', appNonce: 'AbCdEfGhIjKlMnOp_-12' };
     expect(encodeOAuthState(NONCE, null, native, CHALLENGE, CUSTOM_WEB_ORIGIN)).toBe(`${NONCE}.c.lab.${native.appNonce}.x.${CHALLENGE}`);
-    expect(parseOAuthState(`${NONCE}.x.${CHALLENGE}`)).toEqual({ nonce: NONCE, inviteToken: null, native: null, challenge: CHALLENGE });
+    expect(parseOAuthState(`${NONCE}.x.${CHALLENGE}`)).toEqual({ nonce: NONCE, inviteToken: null, native: null, challenge: CHALLENGE, app: 'zh' });
     expect(parseOAuthState(`${NONCE}.w.!!!.x.${CHALLENGE}`).webOrigin).toBeUndefined();
   });
 

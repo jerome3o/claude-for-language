@@ -46,6 +46,8 @@ export async function mintLiveSession(
   userId: string,
   fetchImpl: typeof fetch = fetch,
   purpose: 'take' | 'call' = 'take',
+  /** The session's Soniox hints (default Mandarin + English; a Spanish-app account: shared/es/voices.ts). */
+  languageHints: readonly string[] = SONIOX_LANGUAGE_HINTS,
 ): Promise<LiveTranscriptionSession> {
   const key = (env.SONIOX_API_KEY || '').trim();
   if (!key) return { provider: 'upload' };
@@ -79,7 +81,7 @@ export async function mintLiveSession(
     expires_at: expiresAt,
     websocket_url: SONIOX_WS_URL,
     model: SONIOX_RT_MODEL,
-    language_hints: [...SONIOX_LANGUAGE_HINTS],
+    language_hints: [...languageHints],
   };
 }
 
