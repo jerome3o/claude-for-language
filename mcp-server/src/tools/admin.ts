@@ -160,9 +160,25 @@ export function registerAdminTools(ctx: ToolContext): void {
 
   server.tool(
     'audio_backfill_status',
-    'ADMIN ONLY. Read-only state of the TTS audio pipeline. `providers`: per TTS provider (minimax, azure, google) whether it is configured (missing secret names), enabled, available, its account problem, learned RPM / cap, last success, last error and last-hour counts; `stored_clips`: the effective stored-clip order, the first provider, whether it is unavailable, which providers\' clips count as current (audio_settings_get / audio_settings_update change these). `account_problem`: null when MiniMax answers normally, else { code (e.g. 2053 insufficient credit, 1004 / 2049 bad key), message, since, paused_until, errors_in_a_row, probing } — every MiniMax call is paused (5 → 60 min, a probe call after each pause) and no clip loses attempts; `clips_waiting_on_account_errors`; `account` (MiniMax has no balance API for pay-as-you-go keys, so balance is null). Then: current settings (MiniMax model, voice, speed), the backlog of stored clips by kind (word / card sentence / sentence set) and state (current, missing, Google-made, old voice/model, waiting to retry), clips by provider / model / voice, recent failures, the MiniMax rate limiter (the LEARNED RPM — adaptive, starts at 8/min, ×1.25 (≥ +2) per clean busy minute, halves on a 1002 — with its cap, last_rate_limited_at and recent changes; night mode, tokens, last-hour calls by priority, rate-limited count, whether the backfill pump is running), measured throughput (clips/min), an ETA for the whole backlog, and eta_at_learned_rpm (the ETA at the batch share of the learned rate).',
-    {},
-    async () => guard(async () => jsonResult(await api.get('/api/admin/audio/backfill')))
+    'ADMIN ONLY. Read-only state of the TTS audio pipeline. `providers`: per TTS provider (minimax, azure, google) whether it is configured (missing secret names), enabled, available, its account problem, learned RPM / cap, last success, last error and last-hour counts; `stored_clips`: the effective stored-clip order, the first provider, whether it is unavailable, which providers\' clips count as current (audio_settings_get / audio_settings_update change these). `account_problem`: null when MiniMax answers normally, else { code (e.g. 2053 insufficient credit, 1004 / 2049 bad key), message, since, paused_until, errors_in_a_row, probing } — every MiniMax call is paused (5 → 60 min, a probe call after each pause) and no clip loses attempts; `clips_waiting_on_account_errors`; `account` (MiniMax has no balance API for pay-as-you-go keys, so balance is null). Then: current settings (MiniMax model, voice, speed), the backlog of stored clips by kind (word / card sentence / sentence set) and state (current, missing, Google-made, old voice/model, waiting to retry), clips by provider / model / voice, recent failures, the MiniMax rate limiter (the LEARNED RPM — adaptive, starts at 8/min, ×1.25 (≥ +2) per clean busy minute, halves on a 1002 — with its cap, last_rate_limited_at and recent changes; night mode, tokens, last-hour calls by priority, rate-limited count, whether the backfill pump is running), measured throughput (clips/min), an ETA for the whole backlog, and eta_at_learned_rpm (the ETA at the batch share of the learned rate). `upgrade_window` (null unless upgrade_backup_clips is on with upgrade_backup_window_days set): { days, providers (the backups), clips (backup clips of notes due within the window — what the backfill remakes with the first provider), kept_backup_clips (the rest, kept), by_kind, eta_minutes, summary e.g. "upgrade window: 5 days → 3,120 clips to remake with MiniMax…" }. `upgrade_window_preview_days: N` adds `upgrade_window_preview`: the same numbers for a window of N days whatever the settings are now (read-only: nothing changes).',
+    {
+      upgrade_window_preview_days: z
+        .number()
+        .int()
+        .min(1)
+        .max(60)
+        .optional()
+        .describe('Also count what an upgrade window of this many days would remake (cost scope before turning it on). Read-only.'),
+    },
+    async ({ upgrade_window_preview_days }) =>
+      guard(async () =>
+        jsonResult(
+          await api.get(
+            '/api/admin/audio/backfill',
+            upgrade_window_preview_days ? { upgrade_window_preview_days: String(upgrade_window_preview_days) } : undefined,
+          ),
+        ),
+      )
   );
 
   server.tool(
@@ -196,18 +212,26 @@ export function registerAdminTools(ctx: ToolContext): void {
 
   server.tool(
     'audio_settings_get',
-    'ADMIN ONLY. Read-only. Which TTS provider speaks and in what order: `settings` = { stored_order (providers tried for clips that are KEPT: word / card sentence / sentence-set clips, lesson + chat clips cached on devices), live_order (played once: chat Read-aloud fallback, role-play replies), upgrade_backup_clips (remake a backup provider\'s clips with the first provider once it is available again), providers: { minimax | azure | google: { enabled, max_rpm, voices: { default, female, male }, speed_factor (card clips: rate = 1 + (app speed − 1) × factor), conversation_rate (the provider\'s own rate for conversation exercises, default until a learner picks one) } } }; `defaults` (MiniMax only for stored, Google live fallback); `catalogue` (curated voices per provider); `providers` (configured? missing secrets, account problem, learned RPM, last success / error); `effective` (the orders minus disabled / unconfigured providers, which providers\' clips are current, the rates cards (0.6) and conversations are spoken at). `azure_voices: true` also lists the zh-CN voices Azure offers in its region (proves the key works).',
+    'ADMIN ONLY. Read-only. Which TTS provider speaks and in what order: `settings` = { stored_order (providers tried for clips that are KEPT: word / card sentence / sentence-set clips, lesson + chat clips cached on devices), live_order (played once: chat Read-aloud fallback, role-play replies), upgrade_backup_clips (remake a backup provider\'s clips with the first provider once it is available again), upgrade_backup_window_days (1–60 or null: with upgrade on, only the backup clips of notes that come up within N days are remade — cards due by the end of the owner\'s study day + N days, ⚡ bumped, Up next, open one-off homework; null = every backup clip), providers: { minimax | azure | google: { enabled, max_rpm, voices: { default, female, male }, speed_factor (card clips: rate = 1 + (app speed − 1) × factor), conversation_rate (the provider\'s own rate for conversation exercises, default until a learner picks one) } } }; `defaults` (MiniMax only for stored, Google live fallback); `catalogue` (curated voices per provider); `providers` (configured? missing secrets, account problem, learned RPM, last success / error); `effective` (the orders minus disabled / unconfigured providers, which providers\' clips are current, the rates cards (0.6) and conversations are spoken at). `azure_voices: true` also lists the zh-CN voices Azure offers in its region (proves the key works).',
     { azure_voices: z.boolean().optional().describe('Also list the zh-CN voices of the configured Azure region (one read-only Azure call).') },
     async ({ azure_voices }) => guard(async () => jsonResult(await api.get('/api/admin/audio/settings', azure_voices ? { azure_voices: '1' } : undefined)))
   );
 
   server.tool(
     'audio_settings_update',
-    'ADMIN ONLY. Change the TTS provider settings (only the fields given; validated — a 400 lists every problem). Typical: MiniMax out of credit → stored_order ["minimax", "azure"] (Azure makes clips while MiniMax is paused; with upgrade_backup_clips the backfill remakes them with MiniMax later). Reordering so another provider is first makes the backfill remake every clip with it (unless upgrade_backup_clips is false). `reset: true` = back to the defaults. Takes effect within ~30 s. Returns the same view as audio_settings_get.',
+    'ADMIN ONLY. Change the TTS provider settings (only the fields given; validated — a 400 lists every problem). Typical: MiniMax out of credit → stored_order ["minimax", "azure"] (Azure makes clips while MiniMax is paused; with upgrade_backup_clips the backfill remakes them with MiniMax later). Reordering so another provider is first makes the backfill remake every clip with it (unless upgrade_backup_clips is false). upgrade_backup_window_days limits the upgrade to notes that come up within N days (null = no limit); audio_backfill_status `upgrade_window_preview_days` shows what a window would cost first. `reset: true` = back to the defaults. Takes effect within ~30 s. Returns the same view as audio_settings_get.',
     {
       stored_order: ORDER.optional().describe('Providers for clips that are kept, first = preferred. Disabled / unconfigured ones are skipped at run time.'),
       live_order: ORDER.optional().describe('Providers for live playback nobody keeps.'),
       upgrade_backup_clips: z.boolean().optional(),
+      upgrade_backup_window_days: z
+        .number()
+        .int()
+        .min(1)
+        .max(60)
+        .nullable()
+        .optional()
+        .describe('With upgrade_backup_clips: remake only the backup clips of notes due within this many days (1–60); null = no limit.'),
       // partialRecord: zod 4's record over an enum requires every key.
       providers: z
         .partialRecord(
@@ -227,7 +251,7 @@ export function registerAdminTools(ctx: ToolContext): void {
       guard(async () => {
         if (reset) return jsonResult(await api.put('/api/admin/audio/settings', { reset: true }));
         const body = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
-        if (Object.keys(body).length === 0) return errorResult('Nothing to change: pass stored_order, live_order, upgrade_backup_clips, providers or reset.');
+        if (Object.keys(body).length === 0) return errorResult('Nothing to change: pass stored_order, live_order, upgrade_backup_clips, upgrade_backup_window_days, providers or reset.');
         return jsonResult(await api.put('/api/admin/audio/settings', body));
       })
   );

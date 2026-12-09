@@ -41,6 +41,7 @@ function normalise(c: TtsConfig) {
     stored_order: c.stored_order,
     live_order: c.live_order,
     upgrade_backup_clips: c.upgrade_backup_clips,
+    upgrade_backup_window_days: c.upgrade_backup_window_days ?? null,
     providers: Object.fromEntries(
       TTS_PROVIDERS.map((id) => {
         const p = c.providers[id];
