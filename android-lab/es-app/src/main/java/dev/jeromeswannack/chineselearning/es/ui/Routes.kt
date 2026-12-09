@@ -36,6 +36,8 @@ fun HomeRoute(
     onRolePlay: () -> Unit = {},
     onShadow: () -> Unit = {},
     onDrills: () -> Unit = {},
+    onMonologue: () -> Unit = {},
+    onErrors: () -> Unit = {},
 ) {
     val status by app.repo.status.collectAsState()
     val version by app.repo.dataVersion.collectAsState()
@@ -60,14 +62,22 @@ fun HomeRoute(
             )
         }
     }
+    // 一分钟独白: today's topic (the same rotation as the server; the study day turns at her rollover hour).
+    val topic = remember(version) {
+        val t = dev.jeromeswannack.chineselearning.es.ui.monologue.MonologueZh.topicFor(
+            dev.jeromeswannack.chineselearning.lab.core.StudyDay.key(System.currentTimeMillis(), app.repo.rolloverHour, ZoneId.systemDefault()),
+        )
+        "今天：${t.zh}"
+    }
     HomeScreen(
-        ui.copy(unsaid = unsaid),
+        ui.copy(unsaid = unsaid, monologueTopic = topic),
         HomeActions(
             onStudy = onStudy, onSettings = onSettings, onSignIn = onSignIn, onSync = { scope.launch { app.safely("sync") { app.repo.sync() } } },
             onCapture = onCapture, onCaptures = onCaptures, onRolePlay = onRolePlay,
             onCaptureUsed = { markCaptureUsed(app, it, true) }, onCaptureNotYet = { putOffCapture(app, it) },
             onSpeaking = onSpeaking,
             onShadow = onShadow, onDrills = onDrills,
+            onMonologue = onMonologue, onErrors = onErrors,
         ),
     )
 }

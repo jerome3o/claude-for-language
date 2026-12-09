@@ -23,6 +23,8 @@ import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidTile
 import dev.jeromeswannack.chineselearning.es.ui.capture.UsedPromptCard
 import dev.jeromeswannack.chineselearning.es.ui.drills.DrillHomeRow
 import dev.jeromeswannack.chineselearning.es.ui.shadow.ShadowHomeRow
+import dev.jeromeswannack.chineselearning.es.ui.errors.ErrorsZh
+import dev.jeromeswannack.chineselearning.es.ui.monologue.MonologueZh
 import dev.jeromeswannack.chineselearning.lab.ui.kit.EmptyState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
@@ -47,6 +49,8 @@ data class HomeUi(
     val unsaid: UnsaidHomeUi = UnsaidHomeUi(),
     /** 跟读: sentences of her cards with a clip (ui/shadow); null = not counted yet. */
     val shadowSentences: Int? = null,
+    /** 一分钟独白: today's topic ("今天：说说你上个周末做了什么"); null = the feature's line. */
+    val monologueTopic: String? = null,
 )
 
 /** Today's queue (core StudyQueue.counts): new (blue + purple), learning, review. */
@@ -71,6 +75,9 @@ data class HomeActions(
     /** 🎧 跟读 (ui/shadow/) and 🔤 动词变位 (ui/drills/). */
     val onShadow: () -> Unit = {},
     val onDrills: () -> Unit = {},
+    /** 🎙️ 一分钟独白 (ui/monologue/) and 🧩 我的常见错误 (ui/errors/). */
+    val onMonologue: () -> Unit = {},
+    val onErrors: () -> Unit = {},
 )
 
 /** The version-1 features not built yet (wave 2), shown as "即将推出". */
@@ -98,6 +105,13 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
         }
         item { ShadowHomeRow(ui.shadowSentences, actions.onShadow) }
         item { DrillHomeRow(actions.onDrills) }
+        item {
+            LabCard {
+                NavRow("🎙️", MonologueZh.TITLE, desc = ui.monologueTopic ?: MonologueZh.HOME_DESC, modifier = Modifier.testTag("home-monologue"), onClick = actions.onMonologue)
+                RowDivider()
+                NavRow("🧩", ErrorsZh.TITLE, desc = ErrorsZh.HOME_DESC, modifier = Modifier.testTag("home-errors"), onClick = actions.onErrors)
+            }
+        }
         if (COMING_FEATURES.isNotEmpty()) item { SectionHeader(Zh.HOME_COMING) }
         if (COMING_FEATURES.isNotEmpty()) item {
             LabCard {

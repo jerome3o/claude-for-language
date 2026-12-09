@@ -10,6 +10,7 @@
  * speaking card (POST /api/es/notes).
  */
 import { esCardTextProblems } from './standard';
+import { parseEsErrorTag, type EsErrorTag } from './errors';
 
 export type EsRolePlayLevel = 'A2' | 'B1';
 export const ES_ROLEPLAY_LEVELS: readonly EsRolePlayLevel[] = ['A2', 'B1'];
@@ -226,6 +227,8 @@ export interface EsRolePlayCorrection {
   meaning: string;
   /** Why, in Chinese: 1–2 short lines. */
   why: string;
+  /** The kind of mistake (shared/es/errors.ts; 'other' when the model gave none — summaries made before tags). */
+  tag: EsErrorTag;
 }
 
 export interface EsRolePlaySummary {
@@ -251,7 +254,7 @@ export function validateEsRolePlaySummary(raw: unknown): EsRolePlaySummary {
   const corrections: EsRolePlayCorrection[] = [];
   items.slice(0, ES_ROLEPLAY_MAX_CORRECTIONS).forEach((it, i) => {
     const r = (it && typeof it === 'object' ? it : {}) as Record<string, unknown>;
-    const c: EsRolePlayCorrection = { said: str(r.said), better: str(r.better).replace(/\s+/g, ' '), meaning: str(r.meaning), why: str(r.why) };
+    const c: EsRolePlayCorrection = { said: str(r.said), better: str(r.better).replace(/\s+/g, ' '), meaning: str(r.meaning), why: str(r.why), tag: parseEsErrorTag(r.tag) };
     const card = esCardTextProblems({ spanish: c.better, meaning: c.meaning });
     for (const p of card) problems.push(`corrections[${i}].${p.field === 'spanish' ? 'better' : 'meaning'}: ${p.message}`);
     if (!c.why || !HAN.test(c.why)) problems.push(`corrections[${i}].why must be in simplified Chinese`);

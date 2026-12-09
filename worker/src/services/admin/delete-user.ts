@@ -150,6 +150,9 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
 
   // The Spanish app's 「我没说出口的话」: her own words (they point at her notes, so before them).
   { label: 'es_captures', sql: `DELETE FROM es_captures WHERE user_id = ?1 OR note_id IN ${NOTES}` },
+  // 一分钟独白 (her recordings: their R2 files are listed below) and 我的常见错误.
+  { label: 'es_monologues', sql: `DELETE FROM es_monologues WHERE user_id = ?1` },
+  { label: 'es_corrections', sql: `DELETE FROM es_corrections WHERE user_id = ?1` },
   // Decks → notes → cards and everything hanging off them.
   { label: 'card_checkpoints', sql: `DELETE FROM card_checkpoints WHERE card_id IN ${CARDS}` },
   { label: 'note_sentences', sql: `DELETE FROM note_sentences WHERE note_id IN ${NOTES}` },
@@ -386,6 +389,8 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT audio_key AS k FROM user_audio WHERE user_id = ?1`,
     `SELECT track_key AS k FROM user_audio WHERE user_id = ?1 AND track_key IS NOT NULL`,
     `SELECT audio_key AS k FROM conversation_sessions WHERE user_id = ?1`,
+    // The Spanish app's 一分钟独白 recordings (es-monologue/<user>/<id>.wav).
+    `SELECT audio_key AS k FROM es_monologues WHERE user_id = ?1`,
     `SELECT image_url AS k FROM roleplay_messages WHERE session_id IN (SELECT id FROM roleplay_sessions WHERE user_id = ?1)`,
     `SELECT audio_url AS k FROM homework_recordings WHERE homework_id IN ${HOMEWORK}`,
     `SELECT audio_feedback_url AS k FROM homework_feedback WHERE tutor_id = ?1 OR homework_id IN ${HOMEWORK}`,

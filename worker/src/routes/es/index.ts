@@ -14,6 +14,8 @@
  *   GET  /api/es/voices/samples    (admin) → { text, samples: [{ voice, label, gender, url }] }
  *   …    /api/es/roleplay/*        情景对话 voice role-play (routes/es/roleplay.ts)
  *   /api/es/captures/*             「我没说出口的话」(routes/es/captures.ts)
+ *   /api/es/monologue/*            一分钟独白 the one-minute monologue (routes/es/monologue.ts)
+ *   /api/es/errors/*               我的常见错误 error tracking (routes/es/errors.ts)
  *
  * Its own error handler: a failure answers only this request with a JSON error and never reaches
  * the Chinese app's handlers.
@@ -31,6 +33,8 @@ import { getStudyBudgetInfo } from '../../db/queries';
 import { getDayRolloverHour } from '../../services/study-day';
 import roleplayRoutes from './roleplay';
 import esCaptures from './captures';
+import esMonologue from './monologue';
+import esErrors from './errors';
 
 const es = new Hono<{ Bindings: Env }>();
 
@@ -172,5 +176,9 @@ es.get('/voices/samples', async (c) => {
 
 // 情景对话 — voice role-play (routes/es/roleplay.ts).
 es.route('/roleplay', roleplayRoutes);
+
+// 一分钟独白 (routes/es/monologue.ts) and 我的常见错误 (routes/es/errors.ts).
+es.route('/monologue', esMonologue);
+es.route('/errors', esErrors);
 
 export default es;

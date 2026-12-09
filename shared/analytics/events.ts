@@ -630,6 +630,13 @@ export const ANALYTICS_EVENTS = {
   'es.capture_play': e('es', '「我没说出口的话」: ▶ the Spanish version of a capture (result = ok | failed).', ['result']),
   'es.capture_created': e('es', '「我没说出口的话」: a capture reached the server (POST /api/es/captures; source = typed | spoken).', ['source'], { server: true }),
   'es.capture_processed': e('es', '「我没说出口的话」: the es-jobs capture job finished (outcome = ready | failed; attempts = job runs).', ['outcome', 'attempts'], { server: true }),
+  'es.monologue_take': e('es', '一分钟独白: a monologue take ended (duration_ms; via = live | upload | offline | none — how its words came; result = sent | queued (offline: kept on the phone to send later) | too_short | silent | failed).', ['duration_ms', 'via', 'result']),
+  'es.monologue_feedback': e('es', '一分钟独白: the feedback came back (result = ok | failed | offline; corrections = items; wpm = words per minute, pauses = pauses ≥ 0.7 s — the computed fluency, -1 when unknown).', ['result', 'corrections', 'wpm', 'pauses']),
+  'es.monologue_play': e('es', '一分钟独白: ▶ one of her own recordings (which = latest | past; result = ok | failed).', ['which', 'result']),
+  'es.monologue_card_added': e('es', '一分钟独白: tapped "＋ 加成口语卡片" on a correction (ok = the note was made).', ['ok']),
+  'es.errors_view': e('es', '我的常见错误: opened the screen (total = her counted mistakes; types = kinds with at least one).', ['total', 'types']),
+  'es.errors_review': e('es', '我的常见错误: "专项练习" for one kind (tag = shared/es/errors.ts tag; cards = speaking cards in the practice; result = ok | empty | offline | failed).', ['tag', 'cards', 'result']),
+  'es.monologue_analyzed': e('es', '一分钟独白: a monologue was analysed on the server (outcome = ready | failed; corrections; transcribed = the server transcribed the recording because the phone had no text).', ['outcome', 'corrections', 'transcribed'], { server: true }),
 
   // ── server (written by the worker) ─────────────────────────────────────
   'server.sentence_practice_events': e('server', 'Example-sentence practice events stored (🎤 attempts, hide / show again; docs/STUDY_SESSION.md "Sentence practice history").', ['count'], { server: true }),
