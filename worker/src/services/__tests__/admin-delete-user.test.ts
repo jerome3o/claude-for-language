@@ -124,7 +124,7 @@ function seed(db: SqliteD1) {
   exec(db, "INSERT INTO study_sessions (id, user_id, deck_id) VALUES ('ss-study', ?, 't-deck')", TUTOR);
   exec(db, "INSERT INTO sync_metadata (user_id, last_event_at, last_sync_at) VALUES (?, 'a', 'b')", TUTOR);
   exec(db, "INSERT INTO lesson_notes (id, user_id, raw_text) VALUES ('ln-1', ?, 'notes')", TUTOR);
-  // The security log (migration 0171): a refused request of hers.
+  // The security log (migration 0173): a refused request of hers.
   exec(db, "INSERT INTO security_events (agg_key, day, kind, ip, count, occurred_at, last_at, user_id) VALUES ('k1', '2026-11-01', 'access.forbidden', '192.0.2.1', 1, 'a', 'a', ?)", TUTOR);
   // Group classes (prototype): a group she teaches, its member and a session.
   exec(db, "INSERT INTO class_groups (id, tutor_id, name) VALUES ('grp-1', ?, 'Tuesday group')", TUTOR);

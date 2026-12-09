@@ -103,7 +103,7 @@ Skipped in `E2E_TEST_MODE`.
 Jerome's ask: "who's trying to probe it, what might be going wrong from a security perspective" — a separate,
 **admin-only** store, NOT the analytics catalogue (which must never carry e-mails or IPs).
 
-**The table** `security_events` (migration 0171; rows, kinds and SQL in `shared/security/log.ts`): one row per
+**The table** `security_events` (migration 0173; rows, kinds and SQL in `shared/security/log.ts`): one row per
 (UTC day, `kind`, IP, `path_class`, subject = e-mail or user id) with a running `count`, `occurred_at` / `last_at`,
 `country` / `asn` / `as_org` (`request.cf`), the user agent (≤ 160 chars), method, the latest path (no query string;
 long ids / tokens / e-mails in it become `:id` / `:email`), status, user id, e-mail, `app` (`zh`, `es` for `/api/es/*`,

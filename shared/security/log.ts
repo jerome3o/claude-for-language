@@ -1,6 +1,6 @@
 /**
  * The security log (docs/ANALYTICS.md "Security log & weekly report"): what the worker and the
- * MCP server write to the admin-only D1 table `security_events` (migration 0171) — refused
+ * MCP server write to the admin-only D1 table `security_events` (migration 0173) — refused
  * sign-ins, bad session tokens, 401 / 403 / 404 probes, rate limits, cost-guard trips, CSP
  * violations, invite and OAuth failures — and the per-day request / 5xx counters the weekly
  * health report reads.
