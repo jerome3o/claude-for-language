@@ -322,6 +322,17 @@ docs/STUDY_SESSION.md "Say the answer" → "Or say a sentence" (`shared/study/pr
 - Web `components/study/ProductionSentences.tsx` (`InstantFeedbackLine reasonRequest`), Lab `ui/study/ProductionSentenceUi.kt`
   (`InstantSentenceLine request`). E2E `production-card-sentence.spec.ts`.
 
+### Listening cards: 🎤 Say it — the word or a sentence (`read_sentence`, Dec 2026)
+
+Jerome: "a button that allows me to record a sentence and then gives me like a natural-or-not, Jev-style rating without
+actually finishing the card". On the listening card's ANSWER side (audio → 汉字, a word), before rating: a take holding
+the word in a sentence gets "Or say a sentence"'s request with no example (`read_sentence`, the read card's request) and
+the same instant line; the word said on its own gets the device's spoken check ("You said" + the pronunciation diff — no
+Jev); a longer take without the word gets a quiet "Doesn't use 银行 yet", no read. Practice only — no review
+event, no rating, re-record at will. The read is a ROUTER (clean / flagged / unsure → `study.sentence_practice.outcome`),
+never a grade. Rules `shared/study/saySentence.ts` (Lab core `SaySentence.kt`); full description docs/STUDY_SESSION.md
+"Say it in a sentence (the listening card)".
+
 ### Rollout: instant read while Claude checks (`translate`, `oral`, `sentence_making`)
 
 Where Claude's check is the grade of record (it is scored: the lesson's right-first-time, the retry round, the
@@ -541,6 +552,7 @@ no — asked through `askJev` only (`POST /api/conversation-help/searching`, cos
 | Read card, take the device can't accept (✗) | same | Claude read-aloud check (`/api/lessons/answer-check`, `read_aloud`) | ~1.8 s | No — the question is "did he READ these characters" (a same-meaning word = ≈); the rubric judges a sentence of his own, not a reading. |
 | Typing cards: "Say the answer" (🎤), Say it again, 🎤 Say it practice | `useSpokenAnswer` / StudyViewModel | Device: `checkSpokenAnswer` (homophones by sound, contains, tones off) | instant | No for the word itself — deterministic, exact. |
 | English → 汉字 card, **the word said in a sentence** (an English example picked, or his own) | same | Device: contains the word → right ("✓ Used in a sentence") | instant | **Yes**: `translate` (a picked example) / `read_sentence` (his own) instant read, ✓ Natural may stand, flags → the better version made automatically (the grey line, tap for its why). |
+| Listening card (audio → 汉字) answer side, **🎤 Say it — the word or a sentence** (practice, Dec 2026) | `SaySentence` / `SaySentenceUi` | Device: `saySentenceTake` (word / sentence / no word, by hanzi or sound; the word alone → `checkSpokenAnswer`'s verdict + diff) — never a rating | instant | **Yes, for a sentence**: `read_sentence` instant read as a router (clean / flagged / unsure); flags → the better version made automatically (the grey line, tap for its why), as on the read card; an example said = clean, no read. No for the word alone (deterministic). |
 | Typing card sentence answer the device doesn't accept (Hard mode's question) | `useSentenceQuestionCheck` / Lab | Claude answer check (translate) | ~1.8 s | Not yet — it would fit (`translate`, chips while checking), but Hard mode's question card is a gate with its own "Checking…" layout; left for a follow-up rather than squeezing chips into it. |
 | Homework pass word | StudyPage `pass` / StudyRoute pass | Same as the study card (device, read-take check) | as above | Inherits the read card's sentence read (PR 1). |
 | Sentence round (between question and answer) | `SentenceRound`, `SentenceListenExercise` / Lab | Device first; translate / listen answers the device doesn't accept → Claude answer check | ~1.8 s | Not yet — the round's exercises have a compact one-line result; candidate for the chips-while-checking line. |

@@ -51,6 +51,7 @@ object AnalyticsEvents {
         ev("study.answer_spoken", "study", listOf("card_type", "result", "via", "live_error", "speech_ms", "ms", "auto_submit", "retry", "reviewed", "edited", "practice", "where")),
         ev("study.production_sentence_pick", "study", listOf("action", "index", "source", "offered", "where")),
         ev("study.production_sentence_said", "study", listOf("chosen", "result", "where")),
+        ev("study.sentence_practice", "study", listOf("card_type", "outcome", "attempt_n", "where")),
         ev("study.answer_why_more", "study", listOf("surface", "action")),
         ev("study.spoken_answer_checked", "study", listOf("card_type", "verdict", "retry", "reviewed", "practice", "where")),
         ev("study.you_said_coach", "study", listOf("card_type", "source", "where")),

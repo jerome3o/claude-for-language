@@ -172,18 +172,19 @@ async function nextTypingCard(page: Page) {
  * inside a sentence stays "≈ Contains the answer" (on meaning → hanzi it is "✓ Used in a sentence", covered by
  * production-card-sentence.spec.ts).
  */
-async function seed(page: Page, request: APIRequestContext, note = { hanzi: '由', pinyin: 'yóu', english: 'from; by' }, opts: { listenOnly?: boolean } = {}) {
+async function seed(page: Page, request: APIRequestContext, note = { hanzi: '由', pinyin: 'yóu', english: 'from; by' }, opts: { listenOnly?: boolean; meaningOnly?: boolean } = {}) {
   const email = `speak-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
   const auth = await api<{ session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Speaker' } });
   const token = auth.session_token;
   const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token, data: { name: '说出答案' } });
   const created = await api<{ id: string }>(request, `/api/decks/${deck.id}/notes`, { method: 'POST', token, data: note });
-  if (opts.listenOnly) {
-    await api(request, '/api/me/card-holds', { method: 'POST', token, data: { note_ids: [created.id], card_types: ['meaning_to_hanzi'], kind: 'suspend' } });
+  if (opts.listenOnly || opts.meaningOnly) {
+    const held = opts.listenOnly ? 'meaning_to_hanzi' : 'audio_to_hanzi';
+    await api(request, '/api/me/card-holds', { method: 'POST', token, data: { note_ids: [created.id], card_types: [held], kind: 'suspend' } });
   }
   await page.goto(`/decks?session_token=${token}`);
   await expect(page.getByText('说出答案').first()).toBeVisible({ timeout: 30000 });
-  if (opts.listenOnly) {
+  if (opts.listenOnly || opts.meaningOnly) {
     // The hold has to be on the device before the session is built.
     await expect.poll(() => page.evaluate(() => new Promise<number>((resolve) => {
       const open = indexedDB.open('ChineseLearningDB');
@@ -566,11 +567,12 @@ test('say it again: the question while the new take is said, its review there, t
   expect(typed.recording).toBe(true);
 });
 
-test('"🎤 Say it" practice after Show answer: the say-again flow, shown as "You said" only (yellow in a sentence), the clip once, Retry any number of times; the answer stays empty and the take goes up', async ({ page, request }) => {
-  // First practice take: the answer inside a sentence; the next one: a wrong word.
+test('"🎤 Say it" practice after Show answer: the say-again flow, shown as "You said" only (a sentence with the word), the clip once, Retry any number of times; the answer stays empty and the take goes up', async ({ page, request }) => {
+  // First practice take: the answer inside a sentence; the next one: a wrong word. On the English → 汉字 card: the
+  // listening card of a word has 🎤 Say it — the word or a sentence instead (listen-card-say-sentence.spec.ts).
   await fakeSoniox(page, 'ok', ['这件事由我负责。', '有']);
   await countCardPlays(page);
-  await seed(page, request, undefined, { listenOnly: true });
+  await seed(page, request, undefined, { meaningOnly: true });
 
   await nextTypingCard(page);
   await page.getByRole('button', { name: 'Show answer', exact: true }).click();
@@ -594,11 +596,11 @@ test('"🎤 Say it" practice after Show answer: the say-again flow, shown as "Yo
   await expect(page.getByTestId('spoken-review-edit')).toHaveCount(0);
   await page.getByTestId('spoken-review-submit').click();
 
-  // Back on the answer: "You said" with the yellow decal; no answer diff, the card's clip once.
+  // Back on the answer: "You said" — the word used in a sentence (✓ 由); no answer diff, the card's clip once.
   await expect(page.getByTestId('study-card-back')).toBeVisible({ timeout: 8000 });
   const said = page.getByTestId('practice-you-said');
-  await expect(said).toHaveAttribute('data-state', 'contains');
-  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Contains the answer');
+  await expect(said).toHaveAttribute('data-state', 'sentence');
+  await expect(said.getByTestId('you-said-word')).toHaveText('✓ 由');
   await expect(page.locator('.answer-diff')).toHaveCount(0);
   await expect.poll(() => cardPlays(page)).toBe(afterReveal + 1);
   await expect(practice).toHaveText(/Say it again$/);
