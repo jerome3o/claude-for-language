@@ -218,7 +218,17 @@ class HttpException(val code: Int, message: String, val body: String? = null) : 
  * functions in data/api/<Feature>Api.kt on top of the generic helpers in
  * data/api/Http.kt (`get` / `post` / `put` / `patch` / `delete` / `send` / `upload`).
  */
-class Api(val baseUrl: String = Config.API_BASE, private val tokenProvider: () -> String?) {
+class Api(
+    primaryBase: String = Config.API_BASE,
+    /** The original workers.dev host, used for the rest of the run if [primaryBase] can't be reached (data/ApiHosts.kt). */
+    fallbackBase: String? = if (primaryBase == Config.API_BASE) Config.API_BASE_FALLBACK else null,
+    private val tokenProvider: () -> String?,
+) {
+    /** Which of the API's two hosts this run uses (data/ApiHosts.kt). */
+    val hosts = ApiHosts(primaryBase, fallbackBase)
+
+    /** The API's base URL NOW: the primary host, or the fallback once this run moved to it. */
+    val baseUrl: String get() = hosts.current
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
     /**
@@ -240,11 +250,14 @@ class Api(val baseUrl: String = Config.API_BASE, private val tokenProvider: () -
             val req = chain.request()
             val res = chain.proceed(req)
             val listener = authListener
-            if (listener != null && req.header("Authorization") != null && req.url.toString().startsWith(baseUrl)) {
+            if (listener != null && req.header("Authorization") != null && hosts.isOurs(req.url.toString())) {
                 runCatching { if (res.code == 401) listener.unauthorized(req.url.encodedPath) else if (res.isSuccessful) listener.authorized(req.url.encodedPath) }
             }
             res
         }
+        // After the auth listener: it sees the request as built (primary host) and the answer from
+        // whichever host gave it.
+        .addInterceptor(hosts.interceptor)
         .build()
 
     internal fun request(path: String): Request.Builder {
@@ -325,7 +338,7 @@ class Api(val baseUrl: String = Config.API_BASE, private val tokenProvider: () -
      * "Private media"), nothing for any other host.
      */
     fun mediaHeaders(url: String): Map<String, String> {
-        if (!url.startsWith(baseUrl)) return emptyMap()
+        if (!hosts.isOurs(url)) return emptyMap()
         val token = tokenProvider() ?: return emptyMap()
         return mapOf("Authorization" to "Bearer $token")
     }

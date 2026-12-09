@@ -86,6 +86,8 @@ class LabApp : Application(), androidx.work.Configuration.Provider {
         runCatching { dev.jeromeswannack.chineselearning.lab.data.CrashLog.startFreezeWatchdog(this, version) }
         prefs = Prefs(this)
         repo = Repository(this, LabDatabase.open(this), Api(tokenProvider = { prefs.sessionToken }), prefs)
+        // The run's API host (data/ApiHosts.kt) for code without the repository: crash uploads, chat avatars.
+        dev.jeromeswannack.chineselearning.lab.data.ApiHosts.app = repo.api.hosts
         sounds = Sounds(this) { prefs.soundOn }
         haptics = Haptics(this) { prefs.hapticsOn }
         audio = WordAudio(this, repo)
