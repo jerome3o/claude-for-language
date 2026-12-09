@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  instantFixProblem, instantRoute, instantView, isQuietInstant, sentenceTone, sentenceToneChip, sentenceWordPill, isSentenceAttempt, parseInstantResult, readSentenceTask,
+  instantChipLead, instantFixProblem, instantRoute, instantView, isQuietInstant, sentenceTone, sentenceToneChip, sentenceWordPill, isSentenceAttempt, parseInstantResult, readSentenceTask,
   type InstantSignals,
 } from './instant';
 
@@ -28,21 +28,21 @@ describe('instantRoute', () => {
 describe('instantView', () => {
   it('clean: quiet — no chip, no buttons, no Coach; final only where allowed', () => {
     const v = instantView(instantRoute(clean))!;
-    expect(v).toMatchObject({ quiet: true, chips: [], improve: false, coach: null, final: false, label: '' });
+    expect(v).toMatchObject({ quiet: true, chips: [], better: false, coach: null, final: false, label: '' });
     expect(instantView(instantRoute(clean), { allowFinal: true })!.final).toBe(true);
   });
   it('unsure but fully clear (meaning yes, understandable 4, no error): quiet too', () => {
     const r = instantRoute({ ...clean, p_better: 0.3 });
     expect(r.route).toBe('unsure');
     expect(isQuietInstant(r)).toBe(true);
-    expect(instantView(r)).toMatchObject({ quiet: true, chips: [], improve: false, coach: null, final: false });
+    expect(instantView(r)).toMatchObject({ quiet: true, chips: [], better: false, coach: null, final: false });
   });
-  it('unsure with something small: Mostly clear + both buttons', () => {
+  it('unsure with something small: Mostly clear + the automatic better version + the Coach link', () => {
     for (const s of [{ ...clean, p_better: 0.3, errors: 'minor' as const }, { ...clean, p_better: 0.3, understandable: 3 as const }, { ...clean, meaning: 'partly' as const }]) {
       const v = instantView(instantRoute(s))!;
       expect(v.quiet).toBe(false);
       expect(v.chips).toEqual([{ id: 'mostly_clear', label: 'Mostly clear', tone: 'neutral' }]);
-      expect(v).toMatchObject({ improve: true, coach: 'button' });
+      expect(v).toMatchObject({ better: true, coach: 'link' });
     }
   });
   it('while Claude checks: a quiet read shows nothing; "Mostly clear · checking…" otherwise, never final', () => {
@@ -50,13 +50,23 @@ describe('instantView', () => {
     expect(v).toMatchObject({ quiet: true, chips: [], final: false });
     const u = instantView(instantRoute({ ...clean, p_better: 0.3, understandable: 3 }), { claudeChecking: true })!;
     expect(u.chips[0].label).toBe('Mostly clear · checking…');
-    expect(u).toMatchObject({ improve: false, coach: null, quiet: false });
+    expect(u).toMatchObject({ better: false, coach: null, quiet: false });
   });
-  it('flagged: at most two flag chips, Say it better + Coach', () => {
+  it('flagged: at most two flag chips, the automatic better version + the Coach link', () => {
     const v = instantView(instantRoute({ ...clean, meaning: 'no', understandable: 1, errors: 'serious', natural: 1 }))!;
     expect(v.chips.map((c) => c.id)).toEqual(['meaning_off', 'hard_to_follow']);
-    expect(v).toMatchObject({ quiet: false, improve: true, coach: 'button', final: false });
+    expect(v).toMatchObject({ quiet: false, better: true, coach: 'link', final: false });
     expect(v.label).toBe('Doesn’t quite make sense, Hard to follow');
+  });
+  it('the first chip carries the better version: spinner while it is made, ✨ when ready; ≈ / ✓ / nothing otherwise', () => {
+    expect(instantChipLead('flag', 'loading', true)).toBe('spinner');
+    expect(instantChipLead('flag', 'ready', true)).toBe('✨');
+    expect(instantChipLead('neutral', 'ready', true)).toBe('✨');
+    expect(instantChipLead('flag', 'ready', false)).toBe('≈');
+    expect(instantChipLead('flag', 'same', true)).toBe('≈');
+    expect(instantChipLead('flag', 'failed', true)).toBe('≈');
+    expect(instantChipLead('neutral', 'none', true)).toBe('');
+    expect(instantChipLead('good', 'none', true)).toBe('✓');
   });
   it('null in, null out', () => {
     expect(instantView(null)).toBeNull();

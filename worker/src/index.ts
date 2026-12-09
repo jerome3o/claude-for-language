@@ -283,7 +283,8 @@ import { getSharedDeckProgress, getStudentSharedDeckProgress, getOwnDeckProgress
 import { fireFeatureRequestRoutine, ownScreenshotUrl, screenshotImageType, serveScreenshot } from './services/feature-requests';
 import { lessonNoteFileType, LESSON_NOTE_FILE_TYPES } from './services/lesson-note-files';
 import { applyStoredFileHeaders } from './services/stored-file-headers';
-import { allowedCorsOrigin } from './services/cors-origins';
+import { allowedCorsOrigin, corsExtraOrigins } from './services/cors-origins';
+import { defaultFrontendUrl, googleRedirectUri, knownWebOrigin } from './services/hosts';
 import { cleanupExpiredSessions, cleanupExpiredAuthCodes } from './services/auth';
 import { cleanupEmailLogin } from './services/email-login';
 import authSessionRoutes from './routes/auth-session';
@@ -318,7 +319,7 @@ function contentErrorResponse(c: { json: (body: unknown, status: number) => Resp
 // CORS middleware - credentials for cookie-based auth, only for the apps' own origins
 // (services/cors-origins.ts); any other origin gets no Access-Control-Allow-Origin.
 app.use('/api/*', cors({
-  origin: (origin, c) => allowedCorsOrigin(origin, (c.env as Env).CORS_EXTRA_ORIGINS),
+  origin: (origin, c) => allowedCorsOrigin(origin, corsExtraOrigins(c.env as Env)),
   credentials: true,
 }));
 
@@ -338,20 +339,23 @@ app.get('/api/auth/login', (c) => {
   // code for /api/auth/exchange, never the session token in a URL (services/auth.ts).
   const challenge = parseAuthChallenge(c.req.query('challenge'));
   const isSecure = c.req.url.startsWith('https');
+  // The web app this sign-in started from (it has two addresses, services/hosts.ts): its
+  // `return_to`, else the Referer's origin — only a known one; never an open redirect.
+  const webOrigin = native ? null
+    : knownWebOrigin(c.req.query('return_to'), c.env, c.req.url) ?? knownWebOrigin(c.req.header('Referer'), c.env, c.req.url);
   // Required (Nov 2026): without it the old hand-off put the session token in a URL.
   // An app too old to send one is told to update instead of being signed in.
   if (!challenge) {
-    const frontendUrl = isSecure ? 'https://chinese-learning-2x9.pages.dev' : 'http://localhost:3000';
+    const frontendUrl = webOrigin ?? defaultFrontendUrl(c.env, c.req.url);
     // A web page from before the code exchange can't show `error=update_required` (an empty red
     // box and a sign-in that loops): it gets a page of its own on this origin instead.
     if (!native) return updateRequiredPage(frontendUrl);
     return Response.redirect(authRedirectUrl(frontendUrl, native, { error: 'update_required' }), 302);
   }
-  const state = encodeOAuthState(generateState(), inviteToken, native, challenge);
+  const state = encodeOAuthState(generateState(), inviteToken, native, challenge, webOrigin);
 
-  // Determine redirect URI based on environment
-  const url = new URL(c.req.url);
-  const redirectUri = `${url.protocol}//${url.host}/api/auth/callback`;
+  // Google comes back to the API host this sign-in started on, if it is a known one.
+  const redirectUri = googleRedirectUri(c.req.url, c.env);
 
   const authUrl = getGoogleAuthUrl(c.env, state, redirectUri);
 
@@ -370,10 +374,11 @@ app.get('/api/auth/callback', async (c) => {
   const error = c.req.query('error');
 
   const isSecure = c.req.url.startsWith('https');
-  const frontendUrl = isSecure ? 'https://chinese-learning-2x9.pages.dev' : 'http://localhost:3000';
   // Only decides WHERE the result goes (web app or native app scheme); the state
-  // itself is verified against the cookie below before anything is trusted.
-  const { native } = parseOAuthState(state);
+  // itself is verified against the cookie below before anything is trusted, and the
+  // web origin it carries is re-checked against the allowlist (services/hosts.ts).
+  const { native, webOrigin } = parseOAuthState(state);
+  const frontendUrl = knownWebOrigin(webOrigin, c.env, c.req.url) ?? defaultFrontendUrl(c.env, c.req.url);
   const redirectTo = (params: Record<string, string>) => authRedirectUrl(frontendUrl, native, params);
 
   console.log('[Auth Callback] Starting callback handler', { isSecure, frontendUrl, native: native?.client ?? null });
@@ -399,9 +404,8 @@ app.get('/api/auth/callback', async (c) => {
   }
 
   try {
-    // Determine redirect URI (must match what was used in login)
-    const url = new URL(c.req.url);
-    const redirectUri = `${url.protocol}//${url.host}/api/auth/callback`;
+    // Determine redirect URI (must match what was used in login: the same function)
+    const redirectUri = googleRedirectUri(c.req.url, c.env);
     console.log('[Auth Callback] Redirect URI:', redirectUri);
 
     // Exchange code for tokens

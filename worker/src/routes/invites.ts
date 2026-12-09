@@ -76,7 +76,7 @@ invites.get('/invites/:id/public', async (c) => {
 
 invites.get('/invites', async (c) => {
   const user = c.get('user');
-  const frontendUrl = resolveFrontendUrl(c.req.raw);
+  const frontendUrl = resolveFrontendUrl(c.req.raw, c.env);
   const all = c.req.query('all') === '1' && !!user.is_admin;
   const rows = all ? await listAllInvites(c.env.DB) : await listInvitesByUser(c.env.DB, user.id);
   return c.json(rows.map(r => withUrl(r, frontendUrl)));
@@ -158,7 +158,7 @@ invites.post('/invites', async (c) => {
     welcome_message: welcomeMessage || null,
   });
 
-  const frontendUrl = resolveFrontendUrl(c.req.raw);
+  const frontendUrl = resolveFrontendUrl(c.req.raw, c.env);
   return c.json(withUrl({
     ...invite,
     status: inviteStatus(invite),
@@ -241,7 +241,7 @@ invites.post('/admin/access-requests/:id/approve', adminMiddleware, async (c) =>
       creator_name: admin.name,
       creator_email: admin.email,
       redemptions: [],
-    }, resolveFrontendUrl(c.req.raw)),
+    }, resolveFrontendUrl(c.req.raw, c.env)),
   });
 });
 
