@@ -505,6 +505,7 @@ object AnalyticsEvents {
         ev("error.shown", "errors", listOf("code", "where", "status")),
         ev("auth.signed_out_detected", "auth", listOf("platform", "where")),
         ev("auth.session_renewed", "auth", listOf("days_left"), server = true),
+        ev("auth.email_code", "auth", listOf("step", "outcome")),
         ev("auth.unsynced_warning", "auth", listOf("reason", "choice", "reviews", "recordings", "other")),
         ev("server.sentence_practice_events", "server", listOf("count"), server = true),
         ev("server.audio_lesson_feedback", "server", listOf("count"), server = true),

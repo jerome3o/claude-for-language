@@ -124,7 +124,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Tutor dashboard, student page, insights, card flags & card hub, student profile, session-notes agent, tutor accounts | [docs/TUTORING.md](./docs/TUTORING.md) | `worker/src/routes/tutor-dashboard.ts`, `worker/src/services/tutor-notes-agent.ts` |
 | Instant feedback (Jev): the rubric, routes, where it is used, the audit of every graded surface | [docs/INSTANT_FEEDBACK.md](./docs/INSTANT_FEEDBACK.md) | `shared/instant-feedback/`, `worker/src/services/jev/`, `worker/src/services/instant-feedback.ts` |
 | Recording review ("Needs your ear") | [docs/RECORDING_REVIEW.md](./docs/RECORDING_REVIEW.md) | `shared/recordings/` |
-| Sign-in, sessions, invites, access requests, onboarding (full) | [docs/AUTH.md](./docs/AUTH.md) | `worker/src/services/auth.ts`, `worker/src/services/signup.ts` |
+| Sign-in (Google + e-mail code), sessions, invites, access requests, onboarding (full) | [docs/AUTH.md](./docs/AUTH.md) | `worker/src/services/auth.ts`, `worker/src/services/signup.ts`, `worker/src/services/email-login/` |
 | MCP server: architecture, OAuth, every tool, tutor MCP Apps, debugging | [docs/MCP.md](./docs/MCP.md) | `mcp-server/src/` |
 | Video calls, board, materials, in-call activities, lessons, 🎯 structures to use, 📋 This lesson checklist | [docs/VIDEO_CALLS.md](./docs/VIDEO_CALLS.md) | `worker/src/durable/call-room.ts`, `shared/calls/` |
 | Group classes (experimental) | [docs/GROUP_CLASSES.md](./docs/GROUP_CLASSES.md) | `shared/group/` |
@@ -344,6 +344,10 @@ Full reference: docs/AUTH.md. The rules:
   `/api/auth/login?challenge=` → one-time `?code=` → `POST /api/auth/exchange { code, verifier }`
   (`worker/src/services/auth.ts`, `worker/src/routes/auth-session.ts`). Only the Vite dev server still
   reads `?session_token=` (E2E / screenshots).
+- **Sign in with an e-mail code** (Google is blocked in mainland China): `POST /api/auth/email/start` (always the same
+  neutral answer; a 6-digit code e-mailed only to an address the invite-only gate admits) → `/api/auth/email/verify` →
+  a one-time code for the SAME `/api/auth/exchange` (`worker/src/services/email-login/`, limits + threat model in
+  docs/AUTH.md). Never log the address, the code or the challenge.
 - **Sliding 30-day sessions** (`renewSessionIfDue`). A 401 from our API sets a persistent **signed-out state**
   with a banner on every screen (`shared/auth/session.ts`, Lab `SessionRules.kt`, parity-tested) — local
   data and outboxes are kept.

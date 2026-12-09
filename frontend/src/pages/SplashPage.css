@@ -108,7 +108,8 @@
   justify-content: center;
   gap: 0.5rem;
   width: 100%;
-  max-width: 260px;
+  max-width: 320px;
+  min-height: 48px;
   padding: 0.75rem 1.25rem;
   background: #fff;
   color: #333;
@@ -194,4 +195,20 @@
   margin: 0.875rem 0 0;
   font-size: 0.9375rem;
   color: #dbe4f5;
+}
+
+/* Sign in with e-mail (components/auth/EmailSignIn.tsx) under the Google button. */
+.splash-email {
+  width: 100%;
+  max-width: 320px;
+  margin: 0 auto;
+  color: #dbe4f5;
+  --es-or: #8a96ad;
+}
+
+.splash-email-note {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: #8a96ad;
 }

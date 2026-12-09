@@ -1,10 +1,15 @@
+import { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useSearchParams } from 'react-router-dom';
+import { EmailSignIn } from '../components/auth/EmailSignIn';
+import { lastSignInMethod } from '../services/signIn';
 import './SplashPage.css';
 
 export function SplashPage() {
   const { login, authError } = useAuth();
   const [searchParams] = useSearchParams();
+  // Google is blocked in mainland China: an e-mail code is the other way in (docs/AUTH.md).
+  const [showEmail, setShowEmail] = useState(() => lastSignInMethod() === 'email' || searchParams.get('signin') === 'email');
   const error = searchParams.get('error');
   const signup = searchParams.get('signup');
   const inviter = searchParams.get('inviter');
@@ -81,6 +86,18 @@ export function SplashPage() {
           </svg>
           Sign in with Google
         </button>
+
+        <div className="splash-email">
+          <div className="signin-or" aria-hidden="true">or</div>
+          {showEmail ? (
+            <EmailSignIn tone="dark" autoFocus={lastSignInMethod() !== 'email'} />
+          ) : (
+            <button type="button" className="signin-email-toggle" onClick={() => setShowEmail(true)} data-testid="splash-email-toggle">
+              <span aria-hidden="true">✉️</span> Sign in with e-mail
+            </button>
+          )}
+          <p className="splash-email-note">Can’t reach Google (in mainland China, say)? Use your e-mail — we send a code.</p>
+        </div>
 
         <p className="splash-hint">
           Got a link from your tutor? Just tap it.

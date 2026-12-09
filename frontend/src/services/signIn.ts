@@ -76,8 +76,60 @@ export async function startSignIn(loginUrl: string): Promise<void> {
   }
   const verifier = makeVerifier();
   saveVerifier(verifier);
+  rememberMethod('google');
   const challenge = await challengeFor(verifier);
   window.location.href = loginUrlWithChallenge(loginUrl, challenge, window.location.origin);
+}
+
+const METHOD_KEY = 'signin-method-v1';
+const EMAIL_KEY = 'signin-email-v1';
+
+export type SignInMethod = 'google' | 'email';
+
+/** How this browser last signed in (a "Sign in" from the signed-out banner offers the same way). */
+export function lastSignInMethod(): SignInMethod | null {
+  try {
+    const v = localStorage.getItem(METHOD_KEY);
+    return v === 'google' || v === 'email' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The address last used for an e-mail code on this browser (prefills the field), or ''. */
+export function lastSignInEmail(): string {
+  try { return localStorage.getItem(EMAIL_KEY) ?? ''; } catch { return ''; }
+}
+
+function rememberMethod(method: SignInMethod, email?: string) {
+  try {
+    localStorage.setItem(METHOD_KEY, method);
+    if (email) localStorage.setItem(EMAIL_KEY, email);
+  } catch { /* storage unavailable */ }
+}
+
+/**
+ * Sign in with an e-mail code (components/auth/EmailSignIn.tsx; shared/auth/emailSignIn.ts): keep a
+ * fresh verifier exactly like Google sign-in and return its challenge for /api/auth/email/start + verify.
+ * null = this browser can't (no WebCrypto outside a secure context).
+ */
+export async function prepareCodeSignIn(): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null;
+  const verifier = makeVerifier();
+  saveVerifier(verifier);
+  return challengeFor(verifier);
+}
+
+/**
+ * The e-mail code was right: the worker gave a one-time code bound to our challenge. Land on
+ * `path?code=` — exactly where Google's redirect lands — so the SAME completeSignInFromUrl trades it
+ * (with the verifier) for the session and runs the same account checks. The code is useless without
+ * the verifier and is wiped from the address bar at once; the session token never travels in a URL.
+ */
+export function finishCodeSignIn(code: string, path: string, email: string, go: (url: string) => void = (url) => window.location.replace(url)) {
+  rememberMethod('email', email);
+  const safePath = path.startsWith('/join/') ? path : '/';
+  go(`${safePath}?code=${encodeURIComponent(code)}`);
 }
 
 /** For `<a href>` sign-in links: start the hand-off instead of following the plain link. */

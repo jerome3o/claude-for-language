@@ -97,6 +97,7 @@ the `error` is shown as is by both apps ("You're asking Claude very quickly — 
 and try again." / "You've reached today's AI limit ($10 a day). It resets at midnight UTC — studying
 and everything else still work."). Every refusal logs `{ type: "cost_guard", reason, group, user_id }`.
 Skipped in `E2E_TEST_MODE`.
+- **`email`** — `POST /api/auth/email/start` (each start may send a sign-in code e-mail). Public (before sign-in), so it is keyed by the caller's IP, 5 a minute, enforced by the route itself (`emailCostGuard`); the real limits — per address, per IP an hour, a global daily cap on e-mails sent — live in D1 (`EMAIL_LOGIN_LIMITS`, docs/AUTH.md "Sign in with an e-mail code").
 
 ## How it is sent
 

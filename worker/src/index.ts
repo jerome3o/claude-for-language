@@ -283,7 +283,9 @@ import { lessonNoteFileType, LESSON_NOTE_FILE_TYPES } from './services/lesson-no
 import { applyStoredFileHeaders } from './services/stored-file-headers';
 import { allowedCorsOrigin } from './services/cors-origins';
 import { cleanupExpiredSessions, cleanupExpiredAuthCodes } from './services/auth';
+import { cleanupEmailLogin } from './services/email-login';
 import authSessionRoutes from './routes/auth-session';
+import authEmailRoutes from './routes/auth-email';
 import cspReportRoutes from './routes/csp-report';
 import feedbackRoutes from './routes/feedback';
 import { shapeFeatureRequest } from './services/feedback';
@@ -538,6 +540,9 @@ app.get('/api/auth/callback', async (c) => {
 
 // POST /api/auth/exchange, /api/auth/logout (revokes the Bearer session), /api/auth/logout-all.
 app.route('/api', authSessionRoutes);
+// POST /api/auth/email/start, /api/auth/email/verify: sign in with an e-mail code (Google is blocked in
+// mainland China) — the same invite-only gate, ending in the same /api/auth/exchange (docs/AUTH.md).
+app.route('/api', authEmailRoutes);
 // POST /api/csp-report: the web app's CSP violation reports (frontend/public/_headers), public.
 app.route('/api', cspReportRoutes);
 
@@ -5945,7 +5950,8 @@ export default {
       try {
         const sessions = await cleanupExpiredSessions(env.DB, event.scheduledTime || Date.now());
         const codes = await cleanupExpiredAuthCodes(env.DB, event.scheduledTime || Date.now());
-        console.log(JSON.stringify({ type: 'cron', job: 'prune_auth_sessions', deleted: sessions, codes }));
+        const emailLogin = await cleanupEmailLogin(env.DB, event.scheduledTime || Date.now());
+        console.log(JSON.stringify({ type: 'cron', job: 'prune_auth_sessions', deleted: sessions, codes, email_codes: emailLogin.codes, rate_limits: emailLogin.limits }));
       } catch (err) {
         console.error('[cron] prune auth sessions failed:', err);
       }

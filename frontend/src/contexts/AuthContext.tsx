@@ -12,7 +12,8 @@ import { writeConversationAudio } from '../services/conversationAudio';
 import { AuthUser } from '../types';
 import { setSharingUsage } from '../services/analytics';
 import { API_PATH, getCurrentUser, logout as apiLogout, logoutAllDevices as apiLogoutAllDevices, getLoginUrl, authEvents, setSessionToken, clearSessionToken, refreshMediaTokenIfDue } from '../api/client';
-import { completeSignInFromUrl, startSignIn } from '../services/signIn';
+import { completeSignInFromUrl, lastSignInEmail, lastSignInMethod, startSignIn } from '../services/signIn';
+import { EmailSignInSheet } from '../components/auth/EmailSignInSheet';
 import { clearSignedOut, markSignedOut } from '../services/signedOut';
 import { countUnsynced } from '../services/unsyncedData';
 import { clearAccountData } from '../db/database';
@@ -75,6 +76,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [signOutPrompt, setSignOutPrompt] = useState<UnsyncedCounts | null>(null);
   const [accountSwitch, setAccountSwitch] = useState<AccountSwitchPrompt | null>(null);
+  /** "Sign in" for someone who last signed in with an e-mail code: the code sheet, not Google (blocked in China). */
+  const [emailSheet, setEmailSheet] = useState(false);
   const pendingSwitchUser = useRef<AuthUser | null>(null);
   /** The new account's session while the question is open: NOT in use, so nothing of the previous account uploads into it. */
   const pendingSwitchToken = useRef<string | null>(null);
@@ -237,6 +240,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(() => {
+    if (lastSignInMethod() === 'email') {
+      setEmailSheet(true);
+      return;
+    }
     void startSignIn(getLoginUrl());
   }, []);
 
@@ -283,7 +290,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pendingSwitchUser.current = null;
       try { sessionStorage.removeItem(SWITCH_PENDING_KEY); } catch { /* storage unavailable */ }
       setAccountSwitch(null);
-      void startSignIn(getLoginUrl());
+      login();
       return;
     }
     if (!next) return;
@@ -298,7 +305,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     pendingSwitchUser.current = null;
     setAccountSwitch(null);
     setUser(next);
-  }, []);
+  }, [login]);
 
   const logoutAllDevices = useCallback(async () => {
     // Throws when the server didn't do it (offline): the caller shows why, nothing is cleared.
@@ -325,6 +332,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+      {emailSheet && (
+        <EmailSignInSheet
+          email={user?.email ?? (lastSignInEmail() || null)}
+          onClose={() => setEmailSheet(false)}
+          onGoogle={() => { setEmailSheet(false); void startSignIn(getLoginUrl()); }}
+        />
+      )}
     </AuthContext.Provider>
   );
 }
