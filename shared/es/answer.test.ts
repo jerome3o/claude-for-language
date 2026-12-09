@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { checkEsAnswer, esAnswerMatches, esAlign, esBase, esNumberValue, esSimilar, esWordMatch, esWords } from './answer';
+import {
+  checkEsAnswer, esAnswerMatches, esAlign, esBase, esExpandNumbers, esNumberValue, esNumberWords, esSimilar, esTimeReadings, esWordMatch, esWords,
+  ES_MAX_WORDS,
+} from './answer';
 
 const statuses = (said: string, expected: string) => checkEsAnswer(said, expected).words.map((w) => `${w.status}:${w.said ?? ''}>${w.expected ?? ''}`);
 
@@ -13,21 +16,45 @@ describe('the Spanish answer check', () => {
     expect(esWords('«Hola», ¿qué tal?…¡Vale!')).toEqual(['Hola', 'qué', 'tal', 'Vale']);
   });
 
-  it('reports a missing accent or ñ on its own, not as an error', () => {
-    const r = checkEsAnswer('Me duele la garganta desde hace tres dias', 'Me duele la garganta desde hace tres días.');
+  it('a stress-neutral accent is reported on its own, not as an error', () => {
+    const r = checkEsAnswer('me podría decir donde está la farmacia', '¿Me podría decir dónde está la farmacia?');
     expect(r.verdict).toBe('accent');
     expect(r.errors).toBe(0);
-    expect(r.accents).toEqual([{ said: 'dias', expected: 'días' }]);
-    expect(checkEsAnswer('tengo veinte anos', 'Tengo veinte años').accents).toEqual([{ said: 'anos', expected: 'años' }]);
-    expect(esBase('pingüino')).toBe('pinguino');
-    expect(esWordMatch('esta', 'está')).toBe('accent');
+    expect(r.accents).toEqual([{ said: 'donde', expected: 'dónde' }]);
+    for (const [a, b] of [['que', 'qué'], ['tu', 'tú'], ['el', 'él'], ['si', 'sí'], ['Cuando', 'cuándo']]) expect(esWordMatch(a, b)).toBe('accent');
     expect(esWordMatch('Está', 'está')).toBe('ok');
     // Decomposed input (e + combining acute) is the same word.
     expect(esWordMatch('esté', 'esté')).toBe('ok');
   });
 
-  it('a number written as digits is its word', () => {
+  it('an accent that moves the stress, and ñ, make another word', () => {
+    for (const [a, b] of [['llegue', 'llegué'], ['papa', 'papá'], ['esta', 'está'], ['dias', 'días'], ['ano', 'año'], ['pinguino', 'pingüino']]) {
+      expect(esWordMatch(a, b)).toBeNull();
+    }
+    expect(esBase('pingüino')).toBe('pinguino');
+    expect(esBase('AÑO')).toBe('año');
+    expect(statuses('tengo veinte anos', 'Tengo veinte años')).toEqual(['ok:tengo>Tengo', 'ok:veinte>veinte', 'wrong:anos>años']);
+    expect(checkEsAnswer('tengo veinte anos', 'Tengo veinte años').accents).toEqual([]);
+  });
+
+  it('numbers and times written as digits are their words', () => {
     expect(checkEsAnswer('Me duele desde hace 3 días', 'Me duele desde hace tres días').verdict).toBe('right');
+    expect(checkEsAnswer('tengo 32 años', 'Tengo treinta y dos años.').verdict).toBe('right');
+    expect(checkEsAnswer('quedamos a las 10:30', 'Quedamos a las diez y media.').verdict).toBe('right');
+    expect(checkEsAnswer('quedamos a las 10:30', 'Quedamos a las diez treinta.').verdict).toBe('right');
+    expect(checkEsAnswer('a la 1:15', 'A la una y cuarto.').verdict).toBe('right');
+    expect(checkEsAnswer('son 250 euros', 'Son doscientos cincuenta euros.').verdict).toBe('right');
+    expect(checkEsAnswer('vinieron 200 personas', 'Vinieron doscientas personas.').verdict).toBe('right');
+    expect(checkEsAnswer('tengo 1 hermana', 'Tengo una hermana.').verdict).toBe('right');
+    expect(checkEsAnswer('tengo 21 años', 'Tengo veintiún años.').verdict).toBe('right');
+    expect(checkEsAnswer('tengo 33 años', 'Tengo treinta y dos años.').verdict).toBe('close');
+    expect(esNumberWords(2026)).toEqual(['dos', 'mil', 'veintiséis']);
+    expect(esNumberWords(1999)).toEqual(['mil', 'novecientos', 'noventa', 'y', 'nueve']);
+    expect(esNumberWords(100)).toEqual(['cien']);
+    expect(esNumberWords(101)).toEqual(['ciento', 'uno']);
+    expect(esTimeReadings(2, 45)[0]).toEqual(['tres', 'menos', 'cuarto']);
+    expect(esTimeReadings(25, 0)).toEqual([]);
+    expect(esExpandNumbers(['99T99'], new Set())).toEqual(['noventa', 'y', 'nueve', 'noventa', 'y', 'nueve']);
     expect(esNumberValue('21')).toBe(21);
     expect(esNumberValue('veintiún')).toBe(21);
     expect(esWordMatch('1', 'una')).toBe('ok');
@@ -66,8 +93,15 @@ describe('the Spanish answer check', () => {
     expect(r.verdict).toBe('close');
   });
 
-  it('esAnswerMatches = every word, accents aside', () => {
-    expect(esAnswerMatches('esta bien', 'Está bien.')).toBe(true);
-    expect(esAnswerMatches('esta mal', 'Está bien.')).toBe(false);
+  it('a very long take is capped before it is lined up', () => {
+    const long = Array.from({ length: 1000 }, () => 'hola').join(' ');
+    const r = checkEsAnswer(long, 'hola');
+    expect(r.words.length).toBe(ES_MAX_WORDS);
+    expect(r.verdict).toBe('wrong');
+  });
+
+  it('esAnswerMatches = every word, stress-neutral accents aside', () => {
+    expect(esAnswerMatches('que hora es', '¿Qué hora es?')).toBe(true);
+    expect(esAnswerMatches('esta bien', 'Está bien.')).toBe(false);
   });
 });

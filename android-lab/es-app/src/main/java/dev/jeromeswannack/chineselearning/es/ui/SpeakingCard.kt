@@ -75,12 +75,20 @@ data class SpeakUi(
     val level: Float = 0f,
     /** Her words so far (live). */
     val live: String = "",
+    /**
+     * The live meter / words as providers (the route's recorder state): read only inside the small composables
+     * that show them, so the card doesn't recompose 10 times a second. Null = [level] / [live].
+     */
+    val levelOf: (() -> Float)? = null,
+    val liveOf: (() -> String)? = null,
     /** Null until a take was transcribed (or skipped: the card was turned without speaking). */
     val heard: HeardUi? = null,
     val hasTake: Boolean = false,
     val playingMine: Boolean = false,
     /** A microphone message (no permission, couldn't open, nothing recorded). */
     val notice: String? = null,
+    /** The microphone was refused for good: the notice offers the app's settings. */
+    val noticeSettings: Boolean = false,
     /** 更多: 困难 / 简单 shown. */
     val more: Boolean = false,
 )
@@ -99,12 +107,8 @@ internal fun SpeakingFront(card: StudyCardUi, speak: SpeakUi) {
     )
     when (speak.phase) {
         SpeakPhase.RECORDING -> {
-            LevelMeter(speak.level)
-            Text(
-                speak.live.ifBlank { Zh.SPEAK_LISTENING }, fontSize = 20.sp, fontStyle = FontStyle.Italic,
-                color = if (speak.live.isBlank()) Lab.colors.muted else Lab.colors.ink, textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("speak-live"),
-            )
+            LevelMeter(speak.levelOf ?: { speak.level })
+            LiveWords(speak.liveOf ?: { speak.live }, 20.sp)
         }
         SpeakPhase.TRANSCRIBING -> Text(Zh.SPEAK_TRANSCRIBING, style = MaterialTheme.typography.bodyLarge, color = Lab.colors.muted)
         SpeakPhase.IDLE -> Text(Zh.SPEAK_HINT, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, textAlign = TextAlign.Center)
@@ -116,7 +120,7 @@ internal fun SpeakingFront(card: StudyCardUi, speak: SpeakUi) {
 internal fun SpeakingStartBar(speak: SpeakUi, actions: StudyActions) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         speak.notice?.let {
-            InlineNotice(it, kind = NoticeKind.Warning)
+            MicNotice(it, speak.noticeSettings, actions)
             Spacer8()
         }
         MicButton(speak.phase, Modifier.fillMaxWidth().height(66.dp), actions)
@@ -138,8 +142,24 @@ private fun MicButton(phase: SpeakPhase, modifier: Modifier, actions: StudyActio
 }
 
 @Composable
-private fun LevelMeter(level: Float) {
-    val shown by animateFloatAsState(level.coerceIn(0f, 1f), label = "level")
+private fun MicNotice(text: String, settings: Boolean, actions: StudyActions) {
+    InlineNotice(text, kind = NoticeKind.Warning, actionLabel = if (settings) Zh.MIC_SETTINGS else null, onAction = if (settings) actions.onOpenSettings else null)
+}
+
+/** Her words as she speaks (read here only: [live] changes often). */
+@Composable
+private fun LiveWords(live: () -> String, size: androidx.compose.ui.unit.TextUnit) {
+    val words = live()
+    Text(
+        words.ifBlank { Zh.SPEAK_LISTENING }, fontSize = size, fontStyle = FontStyle.Italic,
+        color = if (words.isBlank()) Lab.colors.muted else Lab.colors.ink, textAlign = TextAlign.Center,
+        modifier = Modifier.testTag("speak-live"),
+    )
+}
+
+@Composable
+private fun LevelMeter(level: () -> Float) {
+    val shown by animateFloatAsState(level().coerceIn(0f, 1f), label = "level")
     Box(Modifier.fillMaxWidth(0.6f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Lab.colors.faint)) {
         Box(Modifier.fillMaxWidth((0.06f + shown * 0.94f).coerceAtMost(1f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Again))
     }
@@ -167,10 +187,10 @@ internal fun SpeakingBack(card: StudyCardUi, speak: SpeakUi, actions: StudyActio
             SecondaryPill(if (speak.playingMine) Zh.SPEAK_STOP_MINE else Zh.SPEAK_PLAY_MINE, Modifier.weight(1f).testTag("play-mine"), horizontalPadding = 8.dp, onClick = actions.onPlayMine)
         }
     }
-    speak.notice?.let { InlineNotice(it, kind = NoticeKind.Warning) }
+    speak.notice?.let { MicNotice(it, speak.noticeSettings, actions) }
     if (speak.phase == SpeakPhase.RECORDING) {
-        LevelMeter(speak.level)
-        Text(speak.live.ifBlank { Zh.SPEAK_LISTENING }, fontSize = 18.sp, fontStyle = FontStyle.Italic, color = Lab.colors.muted, textAlign = TextAlign.Center)
+        LevelMeter(speak.levelOf ?: { speak.level })
+        LiveWords(speak.liveOf ?: { speak.live }, 18.sp)
     }
     MicButton(speak.phase, Modifier.fillMaxWidth(), actions, again = true)
     card.sentence?.takeIf { it.isNotBlank() }?.let { Labelled(Zh.STUDY_EXAMPLE, it) }
@@ -299,17 +319,19 @@ internal fun modelLine(spanish: String, check: EsAnswer.Check?, c: LabColors): A
 /** 卡住了 / 会了 (big), and 更多 → 困难 / 简单; each with its next interval. */
 @Composable
 internal fun SpeakingRateBar(ui: StudyUi, actions: StudyActions) {
+    // Not while a take records or is being transcribed (its words would be lost with the card).
+    val idle = ui.speak.phase == SpeakPhase.IDLE
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SPEAK_MAIN.forEach { (rating, label, color) ->
-                AnswerTile(label, color, Modifier.weight(1f).testTag("rate-$rating"), sub = ui.intervals.getOrNull(rating)) { actions.onRate(rating) }
+                AnswerTile(label, color, Modifier.weight(1f).testTag("rate-$rating"), sub = ui.intervals.getOrNull(rating), enabled = idle) { actions.onRate(rating) }
             }
         }
         if (ui.speak.more) {
             Spacer8()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SPEAK_MORE.forEach { (rating, label, color) ->
-                    AnswerTile(label, color, Modifier.weight(1f).testTag("rate-$rating"), sub = ui.intervals.getOrNull(rating)) { actions.onRate(rating) }
+                    AnswerTile(label, color, Modifier.weight(1f).testTag("rate-$rating"), sub = ui.intervals.getOrNull(rating), enabled = idle) { actions.onRate(rating) }
                 }
             }
         }

@@ -186,7 +186,9 @@ Spanish; the Mandarin-prompted Gemini fallback is not used for Spanish.
 The Chinese → Spanish card (`meaning_to_hanzi` on an es note: front = the Chinese meaning / situation, e.g.
 「告诉医生你喉咙痛了三天」) is a **speaking card** in the app — in the normal session, and in its own sitting from
 首页 → 口语卡片 (today's queue — the same `StudyQueue.build` — with only these cards; `speakingQueue` in
-`es/ui/StudyRoute.kt`). Full sentences and chunks (¿Me podría decir…?, Es que…) are ordinary notes.
+`es/ui/StudyRoute.kt`; a brand-new word's speaking card comes there only when it is that note's lead card — the
+word is introduced in the normal session first; Home's count is the same filter). Full sentences and chunks
+(¿Me podría decir…?, Es que…) are ordinary notes.
 
 1. **🎤 开始说** → she says it in Spanish; her words appear as she speaks (Soniox live, `POST /api/transcribe/live`;
    the speaking card sends the hints **`['es']` only** in its config frame — with an A2 accent a `zh` hint can turn
@@ -196,14 +198,28 @@ The Chinese → Spanish card (`meaning_to_hanzi` on an es note: front = the Chin
 2. The card turns: **听到你说的** (what we heard — never presented as the verdict) lined up word by word with the model answer — `shared/es/answer.ts`
    (`checkEsAnswer`; Kotlin port `android-lab/core/…/core/es/EsAnswer.kt`, parity-tested by
    `parity/fixtures/es-answer.ts` → `EsAnswerParityTest`). Deterministic: capitals, punctuation, ¿ ¡ « », filler
-   sounds (eh, mmm) never matter, digits match their number word ("3 días" = "tres días"); an accent / ñ that differs
-   is status `accent` and a separate "注意重音：días（不是 dias）" note, never an error (the recogniser writes the
-   accents). Words are aligned by an edit distance (a slip like duele / duelen lines up; else missing + extra).
-   Verdict: right / accent / close (≤ a quarter of the words off and at least half right) / wrong / empty.
+   sounds (eh, mmm) never matter; numbers and times written as digits are read as words (`esExpandNumbers`: "tengo
+   32 años" = "treinta y dos", 250 = doscientos cincuenta / doscientas, 2026 = dos mil veintiséis, "10:30" = diez y
+   media / diez treinta, "2:45" = tres menos cuarto — of the readings, the one that fits the other side). Only a
+   written accent that doesn't change the sound (que / qué, tu / tú, el / él, si / sí, donde / dónde …,
+   `ES_STRESS_NEUTRAL`) is status `accent`, with a separate "注意重音符号：dónde（不是 donde）" note; **ñ is its own
+   letter** (año ≠ ano) and an accent that moves the stress (llegue / llegué, papa / papá, esta / está, dias / días)
+   is another word. Words are aligned by an edit distance (a slip like duele / duelen lines up; else missing +
+   extra); at most 200 words a side. Verdict: right / accent / close (≤ a quarter of the words off and at least half
+   right) / wrong / empty.
 3. **▶ 标准发音** (the card's es-ES clip, offline cache) and **▶ 我的录音** (her take) to compare; **🎤 再说一次**.
 4. She rates herself: two big buttons **卡住了** (Again) / **会了** (Good), **更多** → 困难 / 简单 — ordinary review
-   events (FSRS replay, `:core`). Her transcript rides on the event's `user_answer` (≤ 500 chars). The take itself
-   stays on the phone (the recorder's cache, newest 10), never uploaded.
+   events (FSRS replay, `:core`). The rating buttons wait while a take records or is transcribed. Her transcript
+   rides on the event's `user_answer` (≤ 500 chars, never cutting an emoji). The take itself stays on the phone
+   (the recorder's cache, newest 10); it reaches the server only when the live stream gave nothing, to be
+   transcribed by `POST /api/transcribe`, and is never stored on the server.
+
+**Takes never run away.** Leaving the app mid-take (Home, a call, another app: `LifecycleEventEffect(ON_STOP)`)
+throws the take away — microphone closed, live socket closed. A take ends by itself after a minute
+(`EsRecorder.MAX_TAKE_MS`: the microphone closes, `onLimit` → the card turns as if she tapped 说完了). A quiet take
+(loudest sample < `SILENCE_PEAK`, ≈ −34 dBFS) or a live stream that heard no words is `EsTranscript.Silent` —
+"没听到你说的话", **never uploaded** (Whisper invents text on silence: "Gracias por ver el vídeo"). A live key that
+arrives after Stop gave up never opens a socket (`EsDeferredLiveStream.finish` aborts).
 
 **Transcription is a hint, not a grade.** A speech recogniser tends to "fix" a learner's mistakes into the likely
 sentence (a wrong ending heard as the right one), and the accents it writes are its own. So the card (a) labels the
@@ -215,12 +231,13 @@ upload path (Whisper) has no confidence, so nothing is marked there. Her self-ra
 the check never rates for her.
 
 Offline: the take is recorded and kept; the card says it can't transcribe now and offers ▶ 我的录音 to compare by
-ear, and 重试 once online. No microphone permission / it can't open: a message, and 不录音，直接看答案 still turns
-the card. **`es/audio/EsRecorder.kt`** (record 16 kHz PCM → WAV + Soniox live + the upload fallback + playback;
+ear, and 重试 once online. No microphone permission / it can't open: a message (refused for good: 去设置 opens the app's
+system settings), and 不录音，直接看答案 still turns the card. **`es/audio/EsRecorder.kt`** (record 16 kHz PCM → WAV + Soniox live + the upload fallback + playback;
 `rememberMicPermission`) is the app's one microphone helper, shared with 「我没说出口的话」 and 情景对话.
 
-Analytics: `es.speaking_take { via, verdict, duration_ms, live_error }`, `es.speaking_play { which }`,
-`es.mic_permission { granted }` (+ the existing `es.card_rated`).
+Analytics: `es.speaking_take { via (live | upload | offline | failed | signed_out | silent), verdict, duration_ms,
+live_error }`, `es.speaking_play { which }`, `es.mic_permission { granted }`, and `mode` (all | speaking) on
+`es.study_start` / `es.study_end` (+ the existing `es.card_rated`).
 
 ## Cost guard and analytics
 

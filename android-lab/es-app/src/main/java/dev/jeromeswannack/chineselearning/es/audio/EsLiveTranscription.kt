@@ -286,9 +286,15 @@ class EsDeferredLiveStream(
 
     override suspend fun finish(timeoutMs: Long): String {
         val start = System.currentTimeMillis()
-        withTimeout(timeoutMs) { key.join() }
-        val stream = synchronized(lock) { inner } ?: throw IllegalStateException(synchronized(lock) { failed } ?: "no_session")
-        return stream.finish((timeoutMs - (System.currentTimeMillis() - start)).coerceAtLeast(1_000))
+        try {
+            withTimeout(timeoutMs) { key.join() }
+            val stream = synchronized(lock) { inner } ?: throw IllegalStateException(synchronized(lock) { failed } ?: "no_session")
+            return stream.finish((timeoutMs - (System.currentTimeMillis() - start)).coerceAtLeast(1_000))
+        } catch (e: Throwable) {
+            // The key came too late (or never): a key arriving now must not open a socket nobody closes.
+            abort()
+            throw e
+        }
     }
 
     override fun unclearWords(): List<String> = synchronized(lock) { inner }?.unclearWords().orEmpty()

@@ -110,10 +110,13 @@ class EsSpeakingTest {
         assertEquals("Soniox 401: bad key", told)
         assertEquals("soniox_401", EsSoniox.errorKind(out.liveError))
         assertTrue(EsSoniox.invalidatesKey(out.liveError!!))
-        // Live gave nothing at all: uploaded too.
-        val empty = EsTakeTranscription.outcome(done("  "), { true }) { "hola" }
-        assertEquals(EsTranscript.Text("hola", "upload"), empty.transcript)
-        assertEquals("empty", EsSoniox.errorKind(empty.liveError))
+        // Live worked and heard no words: nothing said — never uploaded (Whisper invents text on silence).
+        var sent = false
+        val empty = EsTakeTranscription.outcome(done("  "), { true }) { sent = true; "Gracias por ver el vídeo" }
+        assertEquals(EsTranscript.Silent, empty.transcript)
+        assertFalse(sent)
+        assertEquals(EsAnswer.Verdict.EMPTY, heardUi(EsTranscript.Silent, "Hola.").check!!.verdict)
+        assertEquals("silent", takeVia(EsTranscript.Silent))
     }
 
     @Test fun offlineKeepsTheTakeFailuresAreNeverSilent() = runBlocking {
@@ -166,9 +169,12 @@ class EsSpeakingTest {
     // ---- what the card shows ----
 
     @Test fun herWordsAreCheckedAgainstTheCardsSpanish() {
-        val right = heardUi(EsTranscript.Text("me duele la garganta desde hace 3 dias", "live"), "Me duele la garganta desde hace tres días.")
+        val right = heardUi(EsTranscript.Text("me podría decir donde está la farmacia", "live"), "¿Me podría decir dónde está la farmacia?")
         assertEquals(EsAnswer.Verdict.ACCENT, right.check!!.verdict)
-        assertEquals("注意重音：días（不是 dias）", Zh.accentNote(right.check!!.accents))
+        assertEquals("注意重音符号：dónde（不是 donde）", Zh.accentNote(right.check!!.accents))
+        // ñ and a stress-moving accent are other words, never "accent".
+        assertEquals(EsAnswer.Verdict.CLOSE, heardUi(EsTranscript.Text("tengo veinte anos", "live"), "Tengo veinte años.").check!!.verdict)
+        assertEquals(EsAnswer.Verdict.RIGHT, heardUi(EsTranscript.Text("tengo 32 años", "live"), "Tengo treinta y dos años.").check!!.verdict)
         assertNull(Zh.speakSummary(right.check!!))
         assertEquals("✓ 听起来说对了（注意重音）", Zh.speakVerdict(right.check!!.verdict))
 
@@ -200,6 +206,27 @@ class EsSpeakingTest {
         val queue = BuiltQueue(listOf(card("1", CardTypes.HANZI_TO_MEANING), card("2", CardTypes.MEANING_TO_HANZI), card("3", CardTypes.AUDIO_TO_HANZI)), setOf("n1"), false)
         assertEquals(listOf("2"), speakingQueue(queue).dueCards.map { it.id })
         assertEquals(setOf("n1"), speakingQueue(queue).reviewedNoteIds)
+        // A word never seen, whose other cards are in today's queue: its speaking card waits for it to be introduced.
+        fun noteCard(id: String, note: String, type: String) = QueueCard(id = id, noteId = note, deckId = "d1", cardType = type, state = CardScheduler.computeCardState(emptyList()))
+        val fresh = BuiltQueue(listOf(noteCard("a", "new", CardTypes.HANZI_TO_MEANING), noteCard("b", "new", CardTypes.MEANING_TO_HANZI), noteCard("c", "seen", CardTypes.MEANING_TO_HANZI), noteCard("d", "seen", CardTypes.HANZI_TO_MEANING)), setOf("seen"), false)
+        assertEquals(listOf("c"), speakingQueue(fresh).dueCards.map { it.id })
+    }
+
+    @Test fun aLateKeyNeverOpensASocket() = runBlocking {
+        val key = CompletableDeferred<EsLiveSessionDto?>()
+        var opened = 0
+        val stream = dev.jeromeswannack.chineselearning.es.audio.EsDeferredLiveStream(key) { opened++; error("must not open") }
+        stream.send(ByteArray(10), 10)
+        val failed = runCatching { stream.finish(50) }
+        assertTrue(failed.isFailure)
+        key.complete(EsLiveSessionDto("soniox", "k", "2099-01-01T00:00:00Z", "wss://x", "m"))
+        assertEquals(0, opened)
+    }
+
+    @Test fun aTranscriptIsClippedWithoutSplittingAnEmoji() {
+        assertEquals("ab", EsRepository.clip("ab", 5))
+        assertEquals("abc", EsRepository.clip("abc😀", 4))
+        assertEquals("abc😀", EsRepository.clip("abc😀x", 5))
     }
 
     @Test fun aSpeakingRatingKeepsWhatSheSaidOnItsReviewEvent() = runBlocking {

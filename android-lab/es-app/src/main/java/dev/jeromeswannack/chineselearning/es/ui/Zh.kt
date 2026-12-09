@@ -52,7 +52,7 @@ object Zh {
     const val FEATURE_SPEAKING = "口语卡片"
     const val FEATURE_SPEAKING_DESC = "看中文或情景，用西语说出来，录音后对照标准答案"
     fun speakingDue(n: Int) = "今天还有 $n 张要说出口：看中文，用西语说出来"
-    const val SPEAKING_DONE = "今天的口语卡片都说完了"
+    const val SPEAKING_DONE = "今天没有要说的卡片了"
     const val SPEAKING_GO = "去说"
     const val SPEAKING_TITLE = "口语卡片"
     const val FEATURE_ROLEPLAY = "情景对话"
@@ -138,6 +138,7 @@ object Zh {
     const val MIC_DENIED = "需要麦克风权限才能录音。也可以直接看答案。"
     const val MIC_FAILED = "麦克风打不开，请稍后再试。"
     const val MIC_NOTHING = "没有录到声音，再试一次？"
+    const val MIC_SETTINGS = "去设置"
 
     fun speakVerdict(v: EsAnswer.Verdict): String = when (v) {
         EsAnswer.Verdict.RIGHT -> "✓ 听起来说对了"
@@ -160,9 +161,9 @@ object Zh {
         return parts.takeIf { it.isNotEmpty() && check.verdict != EsAnswer.Verdict.EMPTY }?.joinToString(" · ")
     }
 
-    /** "注意重音：días（不是 dias）". The recogniser writes the accents — this is about the written form. */
+    /** "注意重音符号：qué（不是 que）" — only accents that don't change the sound (EsAnswer.STRESS_NEUTRAL). */
     fun accentNote(accents: List<EsAnswer.Accent>): String =
-        "注意重音：" + accents.joinToString("、") { "${it.expected}（不是 ${it.said}）" }
+        "注意重音符号：" + accents.joinToString("、") { "${it.expected}（不是 ${it.said}）" }
 
     fun speakProblem(p: HeardProblem): String = when (p) {
         HeardProblem.OFFLINE -> "没有网络，暂时无法识别。先听听自己的录音，和标准发音比一比。"

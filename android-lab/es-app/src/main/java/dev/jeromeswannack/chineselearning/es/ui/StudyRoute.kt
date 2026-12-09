@@ -29,8 +29,18 @@ import dev.jeromeswannack.chineselearning.lab.data.NoteEntity
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 
-/** 首页 → 口语卡片: today's queue (the same `StudyQueue.build`) with only its Chinese → Spanish cards. */
-fun speakingQueue(queue: BuiltQueue): BuiltQueue = queue.copy(dueCards = queue.dueCards.filter { it.cardType == CardTypes.MEANING_TO_HANZI })
+/**
+ * 首页 → 口语卡片: today's queue (the same `StudyQueue.build`) with only its Chinese → Spanish cards — but never a
+ * brand-new word's: a NEW speaking card of a note she has never seen comes only when it is that note's lead card
+ * (the note has no other card in today's queue); otherwise the word is introduced first in the normal session.
+ */
+fun speakingQueue(queue: BuiltQueue): BuiltQueue {
+    val cardsOfNote = queue.dueCards.groupingBy { it.noteId }.eachCount()
+    return queue.copy(dueCards = queue.dueCards.filter { c ->
+        c.cardType == CardTypes.MEANING_TO_HANZI &&
+            (c.queue != dev.jeromeswannack.chineselearning.lab.core.CardQueue.NEW || c.noteId in queue.reviewedNoteIds || cardsOfNote[c.noteId] == 1)
+    })
+}
 
 /**
  * The speaking card's Soniox hints: Spanish ONLY. The answer is a Spanish sentence, and with an A2 accent a 'zh'
@@ -44,6 +54,8 @@ fun heardUi(transcript: EsTranscript, expected: String): HeardUi = when (transcr
     EsTranscript.Offline -> HeardUi(problem = HeardProblem.OFFLINE)
     EsTranscript.Failed -> HeardUi(problem = HeardProblem.FAILED)
     EsTranscript.SignedOut -> HeardUi(problem = HeardProblem.SIGNED_OUT)
+    // Nothing said: "没听到你说的话" (the check of nothing), never sent to be transcribed.
+    EsTranscript.Silent -> HeardUi(check = EsAnswer.check("", expected))
 }
 
 /** The analytics' `via` of a take. */
@@ -52,12 +64,14 @@ fun takeVia(transcript: EsTranscript): String = when (transcript) {
     EsTranscript.Offline -> "offline"
     EsTranscript.Failed -> "failed"
     EsTranscript.SignedOut -> "signed_out"
+    EsTranscript.Silent -> "silent"
 }
 
 /**
  * The study session (all of today's cards, or — [speakingOnly] — only the speaking cards). Ratings are review
  * events (FSRS replay, :core) exactly as before; a speaking card's rating carries her transcribed words as the
- * event's `user_answer`. The take stays on the phone (the recorder's cache), never uploaded.
+ * event's `user_answer`. The take stays on the phone (the recorder's cache); it goes to the server only to be
+ * transcribed when the live stream gave nothing, and is never stored there.
  */
 @Composable
 fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
@@ -65,6 +79,7 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
     val context = LocalContext.current
     val audio = remember { EsAudio(app.repo) }
     val recorder = remember { EsRecorder(context.applicationContext, app.repo.api, app.scope, languageHints = SPEAKING_HINTS).also { r -> r.beforeMic = { audio.stop() } } }
+    val mode = if (speakingOnly) "speaking" else "all"
     val startedAt = remember { System.currentTimeMillis() }
     var reviews by remember { mutableStateOf(0) }
     var finished by remember { mutableStateOf(false) }
@@ -75,7 +90,7 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
             audio.stop()
             recorder.release()
             val (n, done, t0) = endState.value
-            app.analytics.track("es.study_end", mapOf("reviews" to n, "duration_ms" to System.currentTimeMillis() - t0, "reason" to if (done) "done" else "back"))
+            app.analytics.track("es.study_end", mapOf("reviews" to n, "duration_ms" to System.currentTimeMillis() - t0, "reason" to if (done) "done" else "back", "mode" to mode))
         }
     }
 
@@ -87,9 +102,20 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
     var take by remember { mutableStateOf<EsTake?>(null) }
 
     val phase by recorder.phase.collectAsState()
-    val level by recorder.level.collectAsState()
-    val live by recorder.partial.collectAsState()
+    // The meter and her live words change ~10 times a second: read only inside the small composables that show them.
+    val levelState = recorder.level.collectAsState()
+    val liveState = recorder.partial.collectAsState()
+    val levelOf = remember { { levelState.value } }
+    val liveOf = remember { { liveState.value } }
     val playingMine by recorder.playing.collectAsState()
+    var stopping by remember { mutableStateOf(false) }
+
+    // Leaving the app (Home, a call, another app) throws the take away: nothing records or streams in the background.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        recorder.cancel()
+        recorder.stopPlayback()
+        audio.stop()
+    }
 
     suspend fun play(card: QueueCard, key: String, auto: Boolean): Boolean {
         recorder.stopPlayback()
@@ -129,8 +155,45 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
 
     val askMic = rememberMicPermission { granted ->
         app.analytics.track("es.mic_permission", mapOf("granted" to granted))
-        if (granted) startTake() else ui = ui.copy(speak = ui.speak.copy(notice = Zh.MIC_DENIED))
+        if (granted) {
+            startTake()
+        } else {
+            // Refused for good ("don't ask again"): the system shows no prompt any more — offer the app's settings.
+            val forGood = (context as? android.app.Activity)?.shouldShowRequestPermissionRationale(EsRecorder.PERMISSION) == false
+            ui = ui.copy(speak = ui.speak.copy(notice = Zh.MIC_DENIED, noticeSettings = forGood))
+        }
     }
+
+    /** ⏹ 说完了 (or the take reached its minute): stop, transcribe, turn the card. Once per take. */
+    fun stopTake() {
+        if (stopping || !recorder.recording) return
+        val card = current ?: return
+        val expected = notes[card.noteId]?.hanzi.orEmpty()
+        stopping = true
+        scope.launch {
+            val t = try {
+                app.safely("speaking take") { recorder.stop() }
+            } finally {
+                stopping = false
+            }
+            if (current?.id != card.id) return@launch
+            if (t == null) {
+                ui = ui.copy(speak = ui.speak.copy(notice = Zh.MIC_NOTHING))
+                return@launch
+            }
+            take = t
+            val heard = heardUi(t.transcript, expected)
+            app.analytics.track("es.speaking_take", mapOf(
+                "via" to takeVia(t.transcript),
+                "verdict" to (heard.check?.verdict?.wire ?: "none"),
+                "duration_ms" to t.durationMs,
+                "live_error" to EsSoniox.errorKind(t.liveError),
+            ))
+            ui = ui.copy(revealed = true, speak = ui.speak.copy(heard = heard, notice = null, noticeSettings = false))
+        }
+    }
+    // A take ends by itself after a minute (EsRecorder.MAX_TAKE_MS): the card turns as if she tapped 说完了.
+    androidx.compose.runtime.SideEffect { recorder.onLimit = { scope.launch { stopTake() } } }
 
     LaunchedEffect(Unit) {
         app.safely("study queue") {
@@ -143,7 +206,7 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
             val queue = if (speakingOnly) speakingQueue(built) else built
             notes = app.repo.notesById(queue.dueCards.map { it.noteId }.toSet())
             val counts = StudyQueue.counts(queue.dueCards, queue.reviewedNoteIds)
-            app.analytics.track("es.study_start", mapOf("due" to counts.total, "new_cards" to counts.new + counts.secondaryNew))
+            app.analytics.track("es.study_start", mapOf("due" to counts.total, "new_cards" to counts.new + counts.secondaryNew, "mode" to mode))
             val s = EsStudySession(queue, StudyQueue.cutoff(now, ZoneId.systemDefault(), app.repo.rolloverHour))
             session = s
             show(s.next(now), s)
@@ -154,7 +217,7 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
         EsRecorder.Phase.IDLE -> SpeakPhase.IDLE
         EsRecorder.Phase.RECORDING -> SpeakPhase.RECORDING
         EsRecorder.Phase.TRANSCRIBING -> SpeakPhase.TRANSCRIBING
-    }, level = level, live = live, hasTake = take != null, playingMine = playingMine))
+    }, levelOf = levelOf, liveOf = liveOf, hasTake = take != null, playingMine = playingMine))
 
     StudyScreen(
         shown,
@@ -173,25 +236,13 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
             onMic = {
                 if (EsRecorder.hasPermission(context)) startTake() else askMic()
             },
-            onStopSpeaking = {
-                val card = current ?: return@StudyActions
-                val expected = notes[card.noteId]?.hanzi.orEmpty()
-                scope.launch {
-                    val t = app.safely("speaking take") { recorder.stop() }
-                    if (current?.id != card.id) return@launch
-                    if (t == null) {
-                        ui = ui.copy(speak = ui.speak.copy(notice = Zh.MIC_NOTHING))
-                        return@launch
-                    }
-                    take = t
-                    val heard = heardUi(t.transcript, expected)
-                    app.analytics.track("es.speaking_take", mapOf(
-                        "via" to takeVia(t.transcript),
-                        "verdict" to (heard.check?.verdict?.wire ?: "none"),
-                        "duration_ms" to t.durationMs,
-                        "live_error" to EsSoniox.errorKind(t.liveError),
-                    ))
-                    ui = ui.copy(revealed = true, speak = ui.speak.copy(heard = heard, notice = null))
+            onStopSpeaking = { stopTake() },
+            onOpenSettings = {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
                 }
             },
             onPlayMine = {

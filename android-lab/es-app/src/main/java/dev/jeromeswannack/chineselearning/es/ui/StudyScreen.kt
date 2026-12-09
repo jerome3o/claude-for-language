@@ -78,6 +78,8 @@ data class StudyActions(
     val onPlayMine: () -> Unit = {},
     val onRetryTranscribe: () -> Unit = {},
     val onMore: () -> Unit = {},
+    /** The microphone was refused for good: open the app's system settings. */
+    val onOpenSettings: () -> Unit = {},
 )
 
 /** The Chinese → Spanish card is the speaking card. */

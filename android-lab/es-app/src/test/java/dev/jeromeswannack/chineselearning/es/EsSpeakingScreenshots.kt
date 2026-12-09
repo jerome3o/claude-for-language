@@ -68,11 +68,27 @@ class EsSpeakingScreenshots {
         StudyScreen(StudyUi(card = throat, intervals = intervals, remaining = 8, speak = SpeakUi(phase = SpeakPhase.RECORDING, level = 0.55f, live = "Me duele la garganta desde")), StudyActions())
     }
 
+    private val pharmacy = StudyCardUi(
+        cardType = CardTypes.MEANING_TO_HANZI, spanish = "¿Me podría decir dónde está la farmacia?", meaning = "礼貌地问路人：药店在哪儿？",
+        explanation = "¿Me podría decir…? = 您能告诉我……吗？比 ¿Dónde está…? 更礼貌，问陌生人时用。", hasAudio = true,
+    )
+
     @Test fun rightWithAccent() = shoot("es-speak-03-right-accent") {
         StudyScreen(
-            StudyUi(card = throat, revealed = true, intervals = intervals, remaining = 8, speak = SpeakUi(heard = heard("me duele la garganta desde hace 3 dias"), hasTake = true)),
+            StudyUi(card = pharmacy, revealed = true, intervals = intervals, remaining = 8, speak = SpeakUi(heard = heard("me podría decir donde está la farmacia", pharmacy), hasTake = true)),
             StudyActions(),
         )
+    }
+
+    @Test fun numbersAsDigits() = shoot("es-speak-12-digits-are-words") {
+        StudyScreen(
+            StudyUi(card = throat, revealed = true, intervals = intervals, remaining = 8, speak = SpeakUi(heard = heard("me duele la garganta desde hace 3 días"), hasTake = true)),
+            StudyActions(),
+        )
+    }
+
+    @Test fun micRefusedForGood() = shoot("es-speak-13-mic-refused-settings") {
+        StudyScreen(StudyUi(card = throat, intervals = intervals, remaining = 8, speak = SpeakUi(notice = Zh.MIC_DENIED, noticeSettings = true)), StudyActions())
     }
 
     @Test fun close() = shoot("es-speak-04-close-diff") {
@@ -83,10 +99,7 @@ class EsSpeakingScreenshots {
     }
 
     @Test fun chunkMore() = shoot("es-speak-05-chunk-more-ratings") {
-        val card = StudyCardUi(
-            cardType = CardTypes.MEANING_TO_HANZI, spanish = "¿Me podría decir dónde está la farmacia?", meaning = "礼貌地问路人：药店在哪儿？",
-            explanation = "¿Me podría decir…? = 您能告诉我……吗？比 ¿Dónde está…? 更礼貌，问陌生人时用。", hasAudio = true,
-        )
+        val card = pharmacy
         StudyScreen(
             StudyUi(card = card, revealed = true, intervals = intervals, remaining = 3, speakingOnly = true, speak = SpeakUi(heard = heard("me puede decir dónde está farmacia", card), hasTake = true, more = true)),
             StudyActions(),
@@ -110,7 +123,7 @@ class EsSpeakingScreenshots {
 
     @Test fun darkRevealed() = shoot("es-speak-09-dark", dark = true) {
         StudyScreen(
-            StudyUi(card = throat, revealed = true, intervals = intervals, remaining = 8, speak = SpeakUi(heard = heard("me duelen la garganta desde hace tres dias"), hasTake = true)),
+            StudyUi(card = throat, revealed = true, intervals = intervals, remaining = 8, speak = SpeakUi(heard = heard("me duelen la garganta desde hace tres días"), hasTake = true)),
             StudyActions(),
         )
     }

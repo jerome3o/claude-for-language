@@ -67,6 +67,25 @@ class EsAnswerParityTest {
             assertEquals(o["base"]!!.str, EsAnswer.base(w), w)
             assertEquals(o["number"]!!.str?.toInt(), EsAnswer.numberValue(w), w)
         }
+        fun lists(e: JsonElement) = e.jsonArray.map { l -> l.jsonArray.map { it.str!! } }
+        for (x in f["numbers"]!!.jsonArray) {
+            val o = x.jsonObject
+            val n = o["n"]!!.jsonPrimitive.int
+            assertEquals(lists(o["readings"]!!), EsAnswer.numberReadings(n), "$n")
+            assertEquals(o["apoc"]!!.jsonArray.map { it.str }, EsAnswer.numberWords(n, EsAnswer.NumberForm.APOC), "$n")
+            assertEquals(o["masc"]!!.jsonArray.map { it.str }, EsAnswer.numberWords(n, EsAnswer.NumberForm.MASC), "$n")
+            assertEquals(o["fem"]!!.jsonArray.map { it.str }, EsAnswer.numberWords(n, EsAnswer.NumberForm.FEM), "$n")
+        }
+        for (x in f["times"]!!.jsonArray) {
+            val o = x.jsonObject
+            assertEquals(lists(o["readings"]!!), EsAnswer.timeReadings(o["h"]!!.jsonPrimitive.int, o["m"]!!.jsonPrimitive.int), o.toString())
+        }
+        for (x in f["expands"]!!.jsonArray) {
+            val o = x.jsonObject
+            val words = o["words"]!!.jsonArray.map { it.str!! }
+            val other = o["other"]!!.jsonArray.mapTo(HashSet()) { it.str!! }
+            assertEquals(o["out"]!!.jsonArray.map { it.str }, EsAnswer.expandNumbers(words, other), o.toString())
+        }
         for (x in f["split"]!!.jsonArray) {
             val o = x.jsonObject
             assertEquals(o["words"]!!.jsonArray.map { it.str }, EsAnswer.words(o["text"]!!.str!!), o["text"]!!.str)
