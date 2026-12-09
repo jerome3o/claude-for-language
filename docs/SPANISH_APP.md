@@ -227,21 +227,25 @@ tutor view, no analytics text; deleted with the account by `delete-user.ts`).
 
 | Route | |
 |---|---|
-| `GET /api/es/captures` | `{ captures: [{ id, text, source, captured_at, status, spanish, meaning, explanation, note_id, audio_url, used_at, error }] }` newest first (≤ 300) |
-| `POST /api/es/captures` | `{ id, text, source?, captured_at? }` JSON, or multipart with `audio` (no text: transcribed here, Mandarin) → 201 `{ capture }` (200 for an id already uploaded; 409 for another account's id). Queues es-jobs `{ kind: 'capture', capture_id }` |
+| `GET /api/es/captures` | `{ captures: [{ id, text, source, captured_at, status, spanish, meaning, explanation, note_id, audio_url, used_at, error, updated_at }] newest first (≤ 300), used: [{ id, used_at }] }` — every ✓, uncapped (the count and the streak) |
+| `POST /api/es/captures` | `{ id, text, source?, captured_at? }` JSON, or multipart with `audio` (no text: transcribed here, Mandarin) → 201 `{ capture }` (200 for an id already uploaded — a stuck one, pending > 10 min, is queued again; 409 for another account's id). Content-Length checked before reading; audio types allowlisted (415). Queues es-jobs `{ kind: 'capture', capture_id }` |
 | `POST /api/es/captures/transcribe` | multipart `audio` → `{ text }` (the audio is never stored) |
 | `PUT /api/es/captures/:id/used` | `{ used, used_at? }` → `{ capture }` |
-| `POST /api/es/captures/:id/retry` | a failed one → pending, queued again |
+| `POST /api/es/captures/:id/retry` | a failed or stuck (pending > 10 min) one → pending, queued again; Claude's answer is dropped when no note was made from it, so Claude is asked again |
 | `DELETE /api/es/captures/:id` | her words go; the card made from them stays |
 
 The **es-jobs `capture` job** (`captures/job.ts`): Claude (`structuredCall`, forced tool, thinking off, `SONNET_MODEL`,
 validated against the Spanish card standard's HARD rules + ≤ 160 characters + a Chinese explanation; **E2E stand-in
 checked first**) writes `spanish` (what a person in Spain would naturally say, A2–B1, tú / usted as the situation needs),
 `meaning` (the speaking card's Chinese prompt) and `explanation` → `createEsNote` (the content service) in the deck
-**"我没说出口的话"** (`decks.source_key = 'es-unsaid'`, made on first use at the TOP of her deck queue) → the note's
-**`meaning_to_hanzi` card is bumped** (`addBumps`, card-level, `planned: true`, source `other`) → `ready`. Idempotent
-(the answer is saved before the note, the note id right after; a done capture is dropped). A retryable failure
-comes back (30 s, 60 s), the 3rd run marks it `failed` ("没能生成西语说法，请点「重试」。"); a declined one fails at once.
+**"我没说出口的话"** (`decks.source_key = 'es-unsaid'`, made on first use at the TOP of her deck queue — study_priority max + 1; the queue runs from the highest down) → the note's
+**`meaning_to_hanzi` card is bumped** (`addBumps`, card-level, `planned: true`, source `other`) → `ready`. Idempotent: a run
+CLAIMS the row (`claimed_at`; a duplicate message finds it taken; released when the run ends, expires after 10 min),
+the answer is saved before the note, the note id right after, and a re-run reuses a note already made from the same
+answer in her captures deck. A retryable model failure comes back (30 s, 60 s), the 3rd run marks it `failed`
+("没能生成西语说法，请点「重试」。"); a declined one fails at once; a crash outside the model call is released and re-run,
+the 3rd one marks it failed — a capture never stays pending for good (and a stuck one, pending > 10 min, is offered
+重试 in the app and re-queued by a re-upload). Logs carry fixed reason codes, never her words.
 
 **The bump on the phone**: the es app now keeps the server's active bumps (`GET /api/me/bumps`, already on the es
 allowlist; `data/EsBumps.kt`) and passes them to core `StudyQueue.build` — the bumped speaking card is in today's

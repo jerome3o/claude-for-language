@@ -27,6 +27,19 @@ export const CAPTURE_BUMP_CARD_TYPES = ['meaning_to_hanzi'] as const;
 /** Job runs (each with structuredCall's own retries) before a capture is marked failed. */
 export const CAPTURE_MAX_ATTEMPTS = 3;
 
+/**
+ * A capture still `pending` this long after its last change is stuck (its job was lost: the enqueue failed, or the
+ * queue gave up on a crashing run): a re-upload re-queues it, /retry accepts it, and the app offers 重试.
+ */
+export const CAPTURE_STALE_MINUTES = 10;
+
+/** The audio types a spoken capture may be (what phones record); anything else is refused. */
+export const CAPTURE_AUDIO_TYPES = ['audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/aac', 'audio/mpeg', 'audio/webm', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/wave'] as const;
+
+export function isCaptureAudioType(mime: string): boolean {
+  return (CAPTURE_AUDIO_TYPES as readonly string[]).includes(mime.toLowerCase());
+}
+
 export function parseCaptureSource(v: unknown): CaptureSource {
   return v === 'spoken' ? 'spoken' : 'typed';
 }

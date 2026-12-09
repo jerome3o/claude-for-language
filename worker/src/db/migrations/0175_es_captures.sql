@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS es_captures (
   -- The Spanish note made from it (NULL until ready, or when she deleted the card).
   note_id TEXT REFERENCES notes(id) ON DELETE SET NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
+  -- A job run holds the row while it works (a duplicate message never makes a second note); released when the run
+  -- ends, expires after 10 minutes (a run whose isolate died).
+  claimed_at TEXT,
   error TEXT,
   -- ✓ 用上了: when she said she used it in a real conversation (ISO; NULL = not yet).
   used_at TEXT,
@@ -30,3 +33,5 @@ CREATE TABLE IF NOT EXISTS es_captures (
 );
 
 CREATE INDEX IF NOT EXISTS idx_es_captures_user ON es_captures(user_id, captured_at);
+-- Deleting a note (ON DELETE SET NULL) and account deletion look captures up by note.
+CREATE INDEX IF NOT EXISTS idx_es_captures_note ON es_captures(note_id);

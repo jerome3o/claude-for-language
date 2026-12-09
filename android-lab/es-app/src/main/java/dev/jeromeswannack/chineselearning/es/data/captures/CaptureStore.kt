@@ -36,6 +36,8 @@ data class PendingUsed(val id: String, val used: Boolean, val used_at: String? =
 data class CaptureState(
     /** The server's list (newest first), as of the last refresh. */
     val captures: List<CaptureDto> = emptyList(),
+    /** Every ✓ on the server (uncapped), as of the last refresh. */
+    val used: List<UsedDto> = emptyList(),
     val outbox: List<PendingCapture> = emptyList(),
     val usedOutbox: List<PendingUsed> = emptyList(),
     /** "还没" on the prompt: capture id → the study day she put it off (asked again the next day). */
@@ -119,7 +121,14 @@ class CaptureStore(private val dir: File) {
         audio?.let { File(it).delete() }
     }
 
+    /** What the background upload still has to send (a refused capture waits for her, not for the network). */
     fun waitingUploads(s: CaptureState = _state.value): Int = s.outbox.count { it.problem == null } + s.usedOutbox.size + s.deleteOutbox.size
+
+    /** Everything not on the server — refused captures included (the sign-out warning). */
+    fun notUploaded(s: CaptureState = _state.value): Int = s.outbox.size + s.usedOutbox.size + s.deleteOutbox.size
+
+    /** Every ✓ (epoch ms): the server's, with the marks not uploaded yet applied (count + streak). */
+    fun usedTimes(s: CaptureState = _state.value): List<Long> = usedTimesOf(s)
 
     // ---------------- sync ----------------
 
@@ -131,7 +140,12 @@ class CaptureStore(private val dir: File) {
         var uploaded = 0
         try {
             for (p in _state.value.outbox.filter { it.problem == null }) {
-                val res = if (p.text.isBlank() && p.audio != null) api.uploadSpokenCapture(p.id, p.captured_at, File(p.audio))
+                if (p.text.isBlank() && (p.audio == null || !File(p.audio).exists())) {
+                    // The recording is gone (storage cleared): it can never go up — say so, never block the rest.
+                    edit { s -> s.copy(outbox = s.outbox.map { if (it.id == p.id) it.copy(problem = AUDIO_GONE) else it }) }
+                    continue
+                }
+                val res = if (p.text.isBlank()) api.uploadSpokenCapture(p.id, p.captured_at, File(p.audio!!))
                 else api.uploadCapture(p.id, p.text, p.source, p.captured_at)
                 when (outcome(res)) {
                     Outcome.OK -> {
@@ -158,11 +172,11 @@ class CaptureStore(private val dir: File) {
             }
             val list = api.captureList()
             if (!list.ok) return CaptureSyncResult(uploaded, false, ServerBusy(list.code))
-            val captures = captureJson.decodeFromString(CaptureListDto.serializer(), list.body).captures
+            val listed = captureJson.decodeFromString(CaptureListDto.serializer(), list.body)
             edit { s ->
                 // A row deleted on the phone meanwhile stays gone; put-offs of rows that no longer exist are dropped.
-                val kept = captures.filter { c -> c.id !in s.deleteOutbox }
-                s.copy(captures = kept, putOff = s.putOff.filterKeys { k -> kept.any { it.id == k } })
+                val kept = listed.captures.filter { c -> c.id !in s.deleteOutbox }
+                s.copy(captures = kept, used = listed.used, putOff = s.putOff.filterKeys { k -> kept.any { it.id == k } })
             }
             CaptureSyncResult(uploaded, true)
         } catch (e: UnauthorizedException) {
@@ -201,12 +215,25 @@ class CaptureStore(private val dir: File) {
     }
 
     companion object {
-        const val REFUSED = "服务器没有接受这句话，请改一改或删除。"
+        const val REFUSED = "服务器没有接受这句话，请删除后重新记下。"
+        const val AUDIO_GONE = "录音找不到了，请删除后重新记下。"
+        const val STUCK = "好像卡住了，请点「重试」。"
+
+        fun usedTimesOf(s: CaptureState): List<Long> {
+            val times = HashMap<String, Long>()
+            for (u in s.used) ms(u.used_at)?.let { times[u.id] = it }
+            for (m in s.usedOutbox) {
+                val t = m.used_at?.let(::ms)
+                if (m.used && t != null) times[m.id] = t else times.remove(m.id)
+            }
+            for (id in s.deleteOutbox) times.remove(id)
+            return times.values.toList()
+        }
 
         private fun ms(iso: String): Long? = runCatching { Js.parseDate(iso) }.getOrNull()
 
         /** The merge [all] shows (pure: tested). */
-        fun mergedCaptures(s: CaptureState): List<Capture> {
+        fun mergedCaptures(s: CaptureState, nowMs: Long = System.currentTimeMillis()): List<Capture> {
             val used = s.usedOutbox.associateBy { it.id }
             val server = s.captures.filter { it.id !in s.deleteOutbox }.map { d ->
                 val mark = used[d.id]
@@ -215,6 +242,7 @@ class CaptureStore(private val dir: File) {
                     id = d.id, text = d.text, source = d.source, capturedAtMs = ms(d.captured_at) ?: 0L, status = d.status,
                     spanish = d.spanish, meaning = d.meaning, explanation = d.explanation, noteId = d.note_id, audioUrl = d.audio_url,
                     usedAtMs = usedAt?.let(::ms), error = d.error,
+                    stuck = CaptureRules.isStuck(d.status, d.updated_at?.let(::ms), nowMs),
                 )
             }
             val serverIds = server.mapTo(HashSet()) { it.id }

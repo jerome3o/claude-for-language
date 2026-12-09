@@ -39,6 +39,7 @@ class CaptureStoreTest {
     /** What the server holds (its list answer). */
     private val serverRows = linkedMapOf<String, String>()
     private var postStatus = 201
+    private var usedBody = ""
 
     private fun row(id: String, text: String, status: String = "pending", spanish: String? = null, usedAt: String? = null) =
         """{"id":"$id","text":"$text","source":"typed","captured_at":"2026-12-09T10:00:00.000Z","status":"$status","spanish":${spanish?.let { "\"$it\"" } ?: "null"},"audio_url":null,"used_at":${usedAt?.let { "\"$it\"" } ?: "null"}}"""
@@ -51,7 +52,7 @@ class CaptureStoreTest {
                 val body = request.body.readUtf8()
                 requests += "${request.method} $path" to body
                 return when {
-                    path == "/api/es/captures" && request.method == "GET" -> MockResponse().setBody("""{"captures":[${serverRows.values.joinToString(",")}]}""")
+                    path == "/api/es/captures" && request.method == "GET" -> MockResponse().setBody("""{"captures":[${serverRows.values.joinToString(",")}],"used":[$usedBody]}""")
                     path == "/api/es/captures" && request.method == "POST" -> {
                         if (postStatus !in 200..299) return MockResponse().setResponseCode(postStatus).setBody("""{"error":"太长了：最多 300 个字。"}""")
                         val spoken = request.getHeader("Content-Type").orEmpty().startsWith("multipart/")
@@ -171,6 +172,36 @@ class CaptureStoreTest {
         } finally {
             again.shutdown()
         }
+    }
+
+    @Test fun aLostRecordingIsRefusedAndNeverBlocksTheRest() = runBlocking {
+        val store = CaptureStore(dir)
+        val gone = File(store.audioDir, "gone.m4a")
+        store.add("", "spoken", audio = gone, nowMs = 1_765_300_000_000)
+        store.add("我想说我在排队", "typed", nowMs = 1_765_300_100_000)
+        val r = store.sync(api)
+        assertEquals(1, r.uploaded)
+        val lost = store.all().single { it.local }
+        assertEquals(CaptureStore.AUDIO_GONE, lost.problem)
+        // Refused ones wait for her: not counted as waiting, not uploaded in the background, but in the sign-out warning.
+        assertEquals(0, CaptureRules.waiting(store.all().filter { it.local }))
+        assertEquals(0, store.waitingUploads())
+        assertEquals(1, store.notUploaded())
+    }
+
+    @Test fun aStuckPendingOneIsMarkedAndEveryTickCountsUncapped() = runBlocking {
+        serverRows["s1"] = row("s1", "我想说门坏了").replace("\"used_at\":null", "\"used_at\":null,\"updated_at\":\"2026-12-09 09:00:00\"")
+        usedBody = (1..305).joinToString(",") { "{\"id\":\"u$it\",\"used_at\":\"2026-11-01T10:00:00.000Z\"}" }
+        val store = CaptureStore(dir)
+        store.sync(api)
+        val s1 = CaptureStore.mergedCaptures(store.state.value, nowMs = java.time.Instant.parse("2026-12-09T09:11:00Z").toEpochMilli()).single()
+        assertTrue(s1.stuck)
+        assertEquals(0, CaptureRules.waiting(listOf(s1)))
+        assertEquals(305, CaptureRules.usedCount(store.usedTimes()))
+        // A tick not uploaded yet counts at once; taking one back removes it.
+        store.markUsed("s1", true)
+        store.markUsed("u1", false)
+        assertEquals(305, CaptureRules.usedCount(store.usedTimes()))
     }
 
     @Test fun clearForgetsEverything() = runBlocking {

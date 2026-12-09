@@ -17,6 +17,8 @@ import { FAKE_CAPTURE_TRANSCRIPT } from '../es/captures/transcribe';
 import { appRouteAllowed } from '../es/app-guard';
 import { costGroupFor } from '../../middleware/cost-guard';
 import { captureTextProblem, captureTime, CAPTURE_DECK_KEY, CAPTURE_DECK_NAME, CAPTURE_MAX_CHARS, isCaptureId } from '@shared/es/captures';
+import { sortDecksForQueue } from '@shared/decks';
+import { ensureEsDeck, ES_DEFAULT_DECK_KEY } from '../content/es-notes';
 import type { Env } from '../../types';
 
 let db: SqliteD1;
@@ -94,9 +96,13 @@ describe('POST /api/es/captures → es-jobs → a speaking card first in her nex
     const stand = fakeCaptureAnswer('想跟药剂师说 我对青霉素过敏');
     expect(row).toMatchObject({ status: 'ready', spanish: stand.spanish, meaning: stand.meaning, attempts: 1, error: null });
 
-    // The note: the content service's Spanish note (3 cards, no pinyin) in her captures deck, at the TOP of her queue.
-    const note = db.rows<Record<string, string>>('SELECT n.*, d.name AS deck_name, d.source_key, d.study_priority FROM notes n JOIN decks d ON d.id = n.deck_id WHERE n.id = ?', [row.note_id as string])[0];
-    expect(note).toMatchObject({ hanzi: stand.spanish, pinyin: '', english: stand.meaning, fun_facts: stand.explanation, deck_name: CAPTURE_DECK_NAME, source_key: CAPTURE_DECK_KEY, study_priority: -1 });
+    // The note: the content service's Spanish note (3 cards, no pinyin) in her captures deck…
+    const note = db.rows<Record<string, string>>('SELECT n.*, d.name AS deck_name, d.source_key FROM notes n JOIN decks d ON d.id = n.deck_id WHERE n.id = ?', [row.note_id as string])[0];
+    expect(note).toMatchObject({ hanzi: stand.spanish, pinyin: '', english: stand.meaning, fun_facts: stand.explanation, deck_name: CAPTURE_DECK_NAME, source_key: CAPTURE_DECK_KEY });
+    // …FIRST in her deck queue (the queue's own order: shared/decks sortDecksForQueue), above her course.
+    const decks = db.rows<{ id: string; source_key: string; study_priority: number; created_at: string }>("SELECT id, source_key, study_priority, created_at FROM decks WHERE user_id = 'es-1'");
+    const order = sortDecksForQueue(decks.map((d) => ({ key: d.source_key, priority: d.study_priority, createdAt: d.created_at }))).map((d) => d.key);
+    expect(order).toEqual([CAPTURE_DECK_KEY, 'es-default']);
     expect(db.rows('SELECT card_type FROM cards WHERE note_id = ? ORDER BY card_type', [row.note_id])).toHaveLength(3);
     // Its es-ES clips are queued like any Spanish note's.
     expect(sent).toContainEqual({ kind: 'note_audio', note_id: row.note_id });
@@ -292,5 +298,110 @@ describe('shared rules, cost guard, allowlist', () => {
     for (const [m, p] of [['GET', '/api/es/captures'], ['POST', '/api/es/captures'], ['PUT', `/api/es/captures/${ID}/used`], ['GET', '/api/me/bumps']] as const) {
       expect(appRouteAllowed('es', m, p)).toBe(true);
     }
+  });
+});
+
+describe('her first deck keeps wave 1\'s place; the captures deck goes first', () => {
+  it('a new default deck goes above what is there (unchanged), the captures deck above that', async () => {
+    exec("DELETE FROM decks WHERE user_id = 'es-1'");
+    exec("INSERT INTO decks (id, user_id, name, study_priority) VALUES ('d-tutor', 'es-1', 'Clase', 5)");
+    const first = await ensureEsDeck(db, 'es-1');
+    expect(first.study_priority).toBe(6);
+    const token = await session();
+    await captureNow(token, { id: ID, text: '我想说谢谢' });
+    await runEsJob(envFor(), sent[0]);
+    const decks = db.rows<{ source_key: string | null; study_priority: number; created_at: string }>("SELECT source_key, study_priority, created_at FROM decks WHERE user_id = 'es-1'");
+    const order = sortDecksForQueue(decks.map((d) => ({ key: d.source_key ?? 'tutor', priority: d.study_priority, createdAt: d.created_at }))).map((d) => d.key);
+    expect(order).toEqual([CAPTURE_DECK_KEY, ES_DEFAULT_DECK_KEY, 'tutor']);
+  });
+});
+
+describe('a capture never stays pending for good', () => {
+  const age = (id: string) => exec("UPDATE es_captures SET updated_at = datetime('now', '-11 minutes') WHERE id = ?", id);
+
+  it('the enqueue failed after the insert: the phone\'s re-upload of a stuck pending one queues it again (a fresh one is left alone)', async () => {
+    const token = await session();
+    const failing = appFor({ ES_JOBS: { send: async () => { throw new Error('queue down'); } } as unknown as Queue });
+    expect((await failing('/api/es/captures', token, { method: 'POST', body: JSON.stringify({ id: ID, text: '我想说我丢了钥匙' }) })).status).toBe(500);
+    expect(db.rows('SELECT status FROM es_captures')).toEqual([{ status: 'pending' }]);
+    // Re-sent at once: still fresh — nothing queued twice.
+    expect((await captureNow(token, { id: ID, text: '我想说我丢了钥匙' })).status).toBe(200);
+    expect(sent).toEqual([]);
+    age(ID);
+    expect((await captureNow(token, { id: ID, text: '我想说我丢了钥匙' })).status).toBe(200);
+    expect(sent).toEqual([{ kind: 'capture', capture_id: ID }]);
+    expect(await runEsJob(envFor(), sent[0])).toEqual({ status: 'done' });
+  });
+
+  it('重试 takes a stuck pending one (not a moving one) and shows its age', async () => {
+    const token = await session();
+    await captureNow(token, { id: ID, text: '我想说我丢了钥匙' });
+    sent = [];
+    const fresh = await appFor()(`/api/es/captures/${ID}/retry`, token, { method: 'POST' });
+    expect(fresh.status).toBe(200);
+    expect(sent).toEqual([]);
+    age(ID);
+    const list = (await (await appFor()('/api/es/captures', token)).json()) as { captures: Array<{ updated_at: string }> };
+    expect(Date.parse(list.captures[0].updated_at.replace(' ', 'T') + 'Z')).toBeLessThan(Date.now() - 10 * 60_000);
+    await appFor()(`/api/es/captures/${ID}/retry`, token, { method: 'POST' });
+    expect(sent).toEqual([{ kind: 'capture', capture_id: ID }]);
+  });
+
+  it('a run that crashes after the model call is released and re-run (one note); the last crash marks it failed', async () => {
+    await captureNow(await session(), { id: ID, text: '我想说我丢了钥匙' });
+    const boom = async () => { throw new Error('D1 hiccup'); };
+    await expect(runCaptureJob(envFor(), ID, { afterNote: boom })).rejects.toThrow('D1 hiccup');
+    expect(db.rows('SELECT status, claimed_at, attempts FROM es_captures')).toEqual([{ status: 'pending', claimed_at: null, attempts: 1 }]);
+    // The run died between making the note and linking it: the re-run finds that note, never a second one.
+    exec('UPDATE es_captures SET note_id = NULL');
+    expect(await runCaptureJob(envFor(), ID)).toEqual({ status: 'done' });
+    expect(db.rows(`SELECT COUNT(*) AS n FROM notes n JOIN decks d ON d.id = n.deck_id WHERE d.source_key = '${CAPTURE_DECK_KEY}'`)).toEqual([{ n: 1 }]);
+    expect(db.rows('SELECT status FROM es_captures')).toEqual([{ status: 'ready' }]);
+    expect(db.rows('SELECT COUNT(*) AS n FROM study_bumps')).toEqual([{ n: 1 }]);
+
+    await captureNow(await session(), { id: ID2, text: '我想说门坏了' });
+    await expect(runCaptureJob(envFor(), ID2, { afterNote: boom })).rejects.toThrow();
+    await expect(runCaptureJob(envFor(), ID2, { afterNote: boom })).rejects.toThrow();
+    expect(await runCaptureJob(envFor(), ID2, { afterNote: boom })).toEqual({ status: 'failed', reason: 'crashed' });
+    expect(db.rows('SELECT status, error FROM es_captures WHERE id = ?', [ID2])).toEqual([{ status: 'failed', error: CAPTURE_FAILED_MESSAGE }]);
+  });
+
+  it('a duplicate message while a run holds the row is dropped', async () => {
+    await captureNow(await session(), { id: ID, text: '我想说我丢了钥匙' });
+    exec("UPDATE es_captures SET claimed_at = datetime('now')");
+    expect(await runCaptureJob(envFor(), ID)).toEqual({ status: 'dropped' });
+    expect(db.rows('SELECT COUNT(*) AS n FROM notes')).toEqual([{ n: 0 }]);
+    // A holder that died long ago no longer blocks it.
+    exec("UPDATE es_captures SET claimed_at = datetime('now', '-11 minutes')");
+    expect(await runCaptureJob(envFor(), ID)).toEqual({ status: 'done' });
+  });
+
+  it('重试 of a failed one with a refused answer asks Claude again (the answer is dropped when no note was made)', async () => {
+    const token = await session();
+    await captureNow(token, { id: ID, text: '我想说我丢了钥匙' });
+    exec("UPDATE es_captures SET status = 'failed', spanish = 'Mal / malo', meaning = '坏', explanation = '解释'");
+    await appFor()(`/api/es/captures/${ID}/retry`, token, { method: 'POST' });
+    expect(db.rows('SELECT status, spanish, meaning, explanation FROM es_captures')).toEqual([{ status: 'pending', spanish: null, meaning: null, explanation: null }]);
+  });
+});
+
+describe('uploads and totals', () => {
+  it('refuses a non-audio file and an announced oversized body before reading it', async () => {
+    const token = await session();
+    const form = new FormData();
+    form.set('audio', new Blob([new Uint8Array([1, 2])], { type: 'text/html' }), 'x.html');
+    expect((await appFor()('/api/es/captures/transcribe', token, { method: 'POST', body: form })).status).toBe(415);
+    const big = await appFor()('/api/es/captures/transcribe', token, { method: 'POST', body: new FormData(), headers: { 'Content-Length': String(50 * 1024 * 1024) } });
+    expect(big.status).toBe(413);
+  });
+
+  it('every ✓ comes with the list, uncapped (the count and the streak never stop at the list\'s 300)', async () => {
+    const token = await session();
+    for (let i = 0; i < 305; i++) {
+      exec("INSERT INTO es_captures (id, user_id, text, captured_at, status, used_at) VALUES (?, 'es-1', '我想说', ?, 'ready', ?)", `cap-${String(i).padStart(4, '0')}`, `2026-0${1 + (i % 9)}-01T10:00:00.000Z`, '2026-11-01T10:00:00.000Z');
+    }
+    const body = (await (await appFor()('/api/es/captures', token)).json()) as { captures: unknown[]; used: unknown[] };
+    expect(body.captures).toHaveLength(300);
+    expect(body.used).toHaveLength(305);
   });
 });

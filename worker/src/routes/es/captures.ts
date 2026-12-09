@@ -4,25 +4,28 @@
  * her own words and is never shown to anyone else.
  *
  *   GET    /api/es/captures                → { captures: [{ id, text, source, captured_at, status, spanish,
- *                                              meaning, explanation, note_id, audio_url, used_at, error }] }
- *                                              newest first (at most 300)
+ *                                              meaning, explanation, note_id, audio_url, used_at, error,
+ *                                              updated_at }] newest first (at most 300), used: [{ id, used_at }]
+ *                                              (every ✓, uncapped: the count and the streak) }
  *   POST   /api/es/captures                { id, text, source?, captured_at? } (JSON), or multipart with
  *                                              `audio` (said in Chinese, no text yet: transcribed here) →
- *                                              201 { capture } (200 when this id was uploaded already).
+ *                                              201 { capture } (200 when this id was uploaded already — a
+ *                                              stuck pending one is queued again).
  *                                              Queues the es-jobs `capture` job: Claude's Spanish version →
  *                                              a note in "我没说出口的话" → its speaking card bumped
  *   POST   /api/es/captures/transcribe      multipart `audio` → { text } (Mandarin; the audio is not kept)
  *   PUT    /api/es/captures/:id/used        { used: boolean, used_at? } → { capture } (✓ 用上了)
- *   POST   /api/es/captures/:id/retry       a failed one → pending again, queued → { capture }
+ *   POST   /api/es/captures/:id/retry       a failed or stuck (pending > 10 min) one → pending again,
+ *                                              queued → { capture }
  *   DELETE /api/es/captures/:id             → { deleted: true } (the card made from it stays)
  *
  * Cost guard: POST /, /transcribe and /:id/retry are in the `ai` group (costGroupFor).
  */
 import { Hono } from 'hono';
 import type { Env } from '../../types';
-import { captureTextProblem, captureTime, cleanCaptureText, isCaptureId, parseCaptureSource } from '@shared/es/captures';
+import { captureTextProblem, captureTime, cleanCaptureText, isCaptureAudioType, isCaptureId, parseCaptureSource } from '@shared/es/captures';
 import { enqueueEsCapture } from '../../services/es/jobs';
-import { deleteCapture, getCaptureOut, getCaptureRow, insertCapture, listCaptures, resetFailedCapture, setCaptureUsed } from '../../services/es/captures/store';
+import { deleteCapture, getCaptureOut, getCaptureRow, insertCapture, listCaptures, listUsed, requeueCapture, setCaptureUsed, touchStaleCapture } from '../../services/es/captures/store';
 import { audioFrom, MAX_CAPTURE_AUDIO_BYTES, transcribeCaptureAudio } from '../../services/es/captures/transcribe';
 import { trackServer } from '../../services/analytics/server-events';
 
@@ -38,18 +41,37 @@ function background(c: { executionCtx: ExecutionContext }): ExecutionContext | u
 }
 
 const TRANSCRIBE_FAILED = '没听清，请再说一遍或直接打字。';
+const TOO_LONG = '录音太长了。';
+
+/** A body announced bigger than an upload may be is refused before it is read. */
+function tooBig(c: { req: { header(name: string): string | undefined } }): boolean {
+  const n = Number(c.req.header('Content-Length') ?? '');
+  // The audio limit plus room for the form's other fields and boundaries.
+  return Number.isFinite(n) && n > MAX_CAPTURE_AUDIO_BYTES + 64 * 1024;
+}
+
+/** Why this recording can't be used (null = fine). */
+function audioProblem(audio: { bytes: Uint8Array; mime: string }): { error: string; status: 400 | 413 | 415 } | null {
+  if (audio.bytes.byteLength === 0) return { error: 'audio is required', status: 400 };
+  if (audio.bytes.byteLength > MAX_CAPTURE_AUDIO_BYTES) return { error: TOO_LONG, status: 413 };
+  if (!isCaptureAudioType(audio.mime)) return { error: 'Unsupported audio type', status: 415 };
+  return null;
+}
 
 captures.get('/', async (c) => {
   const user = c.get('user');
   c.header('Cache-Control', 'no-store');
-  return c.json({ captures: await listCaptures(c.env.DB, user.id) });
+  const [list, used] = await Promise.all([listCaptures(c.env.DB, user.id), listUsed(c.env.DB, user.id)]);
+  return c.json({ captures: list, used });
 });
 
 captures.post('/transcribe', async (c) => {
+  if (tooBig(c)) return c.json({ error: TOO_LONG }, 413);
   const form = await c.req.formData().catch(() => null);
   const audio = form ? await audioFrom(form) : null;
-  if (!audio || audio.bytes.byteLength === 0) return c.json({ error: 'audio is required' }, 400);
-  if (audio.bytes.byteLength > MAX_CAPTURE_AUDIO_BYTES) return c.json({ error: '录音太长了。' }, 413);
+  if (!audio) return c.json({ error: 'audio is required' }, 400);
+  const bad = audioProblem(audio);
+  if (bad) return c.json({ error: bad.error }, bad.status);
   try {
     const text = await transcribeCaptureAudio(c.env, audio.bytes, audio.mime);
     if (!text) return c.json({ error: TRANSCRIBE_FAILED, retryable: true }, 422);
@@ -69,6 +91,7 @@ captures.post('/', async (c) => {
   let capturedAt: unknown;
   let audio: { bytes: Uint8Array; mime: string } | null = null;
   if (isForm) {
+    if (tooBig(c)) return c.json({ error: TOO_LONG }, 413);
     const form = await c.req.formData().catch(() => null);
     if (!form) return c.json({ error: 'A form body is required' }, 400);
     id = form.get('id');
@@ -87,12 +110,15 @@ captures.post('/', async (c) => {
   const existing = await getCaptureRow(c.env.DB, id);
   if (existing) {
     if (existing.user_id !== user.id) return c.json({ error: 'This id is taken' }, 409);
+    // Stored but stuck (its job was lost — e.g. the enqueue failed after the insert): queue it again.
+    if (await touchStaleCapture(c.env.DB, user.id, id)) await enqueueEsCapture(c.env, id, background(c));
     return c.json({ capture: await getCaptureOut(c.env.DB, user.id, id) }, 200);
   }
 
   let words = cleanCaptureText(text);
   if (!words && audio) {
-    if (audio.bytes.byteLength > MAX_CAPTURE_AUDIO_BYTES) return c.json({ error: '录音太长了。' }, 413);
+    const bad = audioProblem(audio);
+    if (bad) return c.json({ error: bad.error }, bad.status);
     try {
       words = await transcribeCaptureAudio(c.env, audio.bytes, audio.mime);
     } catch (err) {
@@ -135,10 +161,10 @@ captures.put('/:id/used', async (c) => {
 captures.post('/:id/retry', async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
-  if (!(await resetFailedCapture(c.env.DB, user.id, id))) {
+  if (!(await requeueCapture(c.env.DB, user.id, id))) {
     const current = await getCaptureOut(c.env.DB, user.id, id);
     if (!current) return c.json({ error: 'Not found' }, 404);
-    // Not failed (pending or ready already): nothing to do.
+    // Ready, or pending and still moving: nothing to do.
     return c.json({ capture: current });
   }
   await enqueueEsCapture(c.env, id, background(c));

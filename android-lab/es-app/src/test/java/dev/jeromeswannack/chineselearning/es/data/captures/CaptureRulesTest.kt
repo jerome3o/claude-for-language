@@ -1,6 +1,8 @@
 package dev.jeromeswannack.chineselearning.es.data.captures
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -64,14 +66,15 @@ class CaptureRulesTest {
             c("d", at(7, 11), used = at(8, 12)),
             c("e", at(8, 10)),
         )
-        assertEquals(4, CaptureRules.usedCount(all))
+        val times = all.mapNotNull { it.usedAtMs }
+        assertEquals(4, CaptureRules.usedCount(times))
         // ✓ on the 6th, 7th, 8th; today (the 9th) none yet: the streak still counts up to yesterday.
-        assertEquals(3, CaptureRules.streak(all, at(9, 9), rollover, zone))
+        assertEquals(3, CaptureRules.streak(times, at(9, 9), rollover, zone))
         // A day without one breaks it.
-        assertEquals(0, CaptureRules.streak(all, at(10, 9), rollover, zone))
+        assertEquals(0, CaptureRules.streak(times, at(10, 9), rollover, zone))
         assertEquals(0, CaptureRules.streak(emptyList(), at(9, 9), rollover, zone))
         // A ✓ today continues it.
-        assertEquals(4, CaptureRules.streak(all + c("f", at(8, 11), used = at(9, 8)), at(9, 9), rollover, zone))
+        assertEquals(4, CaptureRules.streak(times + at(9, 8), at(9, 9), rollover, zone))
     }
 
     @Test fun waitingCountsThePhoneAndTheServer() {
@@ -80,7 +83,14 @@ class CaptureRulesTest {
             c("b", at(9, 8), status = Capture.STATUS_PENDING, spanish = null),
             c("c", at(9, 8)),
             c("d", at(9, 8), status = Capture.STATUS_FAILED, spanish = null),
+            // Refused on the phone, or stuck on the server: waiting for HER (delete / 重试), not polled for.
+            c("e", at(9, 8), status = Capture.STATUS_LOCAL, spanish = null, local = true).copy(problem = "太长了"),
+            c("f", at(9, 8), status = Capture.STATUS_PENDING, spanish = null).copy(stuck = true),
         )
         assertEquals(2, CaptureRules.waiting(all))
+        val now = at(9, 9)
+        assertTrue(CaptureRules.isStuck(Capture.STATUS_PENDING, now - 11 * 60_000L, now))
+        assertFalse(CaptureRules.isStuck(Capture.STATUS_PENDING, now - 9 * 60_000L, now))
+        assertFalse(CaptureRules.isStuck(Capture.STATUS_READY, now - 60 * 60_000L, now))
     }
 }

@@ -26,8 +26,10 @@ data class Capture(
     val local: Boolean = false,
     /** Said aloud offline: the recording waits to be transcribed by the server (no text yet). */
     val awaitingTranscript: Boolean = false,
-    /** The server refused it (it stays here until she edits or deletes it): why, in Chinese. */
+    /** The server refused it (it stays here until she deletes it): why, in Chinese. */
     val problem: String? = null,
+    /** Pending on the server and not moved for STALE_MINUTES: its job was lost — the app offers 重试. */
+    val stuck: Boolean = false,
 ) {
     val ready get() = status == STATUS_READY && !spanish.isNullOrBlank()
     val used get() = usedAtMs != null
@@ -50,6 +52,9 @@ data class Capture(
  * Pure (no Android): unit-tested.
  */
 object CaptureRules {
+    /** A server-pending capture not moved for this long is stuck (shared/es/captures.ts CAPTURE_STALE_MINUTES). */
+    const val STALE_MINUTES = 10
+
     /** How many earlier study days the "今天用上了吗？" prompt looks back. */
     const val ASK_DAYS = 3
 
@@ -90,11 +95,12 @@ object CaptureRules {
             .toList()
     }
 
-    fun usedCount(all: List<Capture>): Int = all.count { it.used }
+    /** Every ✓ ([usedTimes]: one time per ticked capture, all of them — CaptureStore.usedTimes). */
+    fun usedCount(usedTimes: List<Long>): Int = usedTimes.size
 
     /** Study days in a row with a ✓, ending today — or yesterday while today has none yet. */
-    fun streak(all: List<Capture>, nowMs: Long, rollover: Int, zone: ZoneId): Int {
-        val days = all.mapNotNull { it.usedAtMs }.map { day(it, rollover, zone) }.toHashSet()
+    fun streak(usedTimes: List<Long>, nowMs: Long, rollover: Int, zone: ZoneId): Int {
+        val days = usedTimes.map { day(it, rollover, zone) }.toHashSet()
         if (days.isEmpty()) return 0
         var d = day(nowMs, rollover, zone)
         if (d !in days) d = d.minusDays(1)
@@ -106,6 +112,13 @@ object CaptureRules {
         return n
     }
 
-    /** Still being turned into Spanish (on the phone or on the server). */
-    fun waiting(all: List<Capture>): Int = all.count { it.local || it.status == Capture.STATUS_PENDING }
+    /**
+     * Still on its way to Spanish (waiting on the phone, or being written on the server). A refused or stuck one is
+     * not: it waits for her (delete / 重试), so nothing polls for it.
+     */
+    fun waiting(all: List<Capture>): Int = all.count { it.problem == null && !it.stuck && (it.local || it.status == Capture.STATUS_PENDING) }
+
+    /** Pending on the server and not moved for [STALE_MINUTES]. */
+    fun isStuck(status: String, updatedAtMs: Long?, nowMs: Long): Boolean =
+        status == Capture.STATUS_PENDING && updatedAtMs != null && nowMs - updatedAtMs > STALE_MINUTES * 60_000L
 }

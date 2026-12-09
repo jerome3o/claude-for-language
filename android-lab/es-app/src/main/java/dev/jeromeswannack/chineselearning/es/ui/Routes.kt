@@ -42,7 +42,7 @@ fun HomeRoute(
     // 「我没说出口的话」: counts + 今天用上了吗？ straight from the phone's capture store.
     val captureState by app.repo.captures.state.collectAsState()
     val unsaid = remember(captureState, version) {
-        unsaidHomeUi(app.repo.captures.all(captureState), captureState.putOff, System.currentTimeMillis(), app.repo.rolloverHour, ZoneId.systemDefault())
+        unsaidHomeUi(app.repo.captures.all(captureState), app.repo.captures.usedTimes(captureState), captureState.putOff, System.currentTimeMillis(), app.repo.rolloverHour, ZoneId.systemDefault())
     }
     var ui by remember { mutableStateOf(HomeUi()) }
     val scope = rememberCoroutineScope()

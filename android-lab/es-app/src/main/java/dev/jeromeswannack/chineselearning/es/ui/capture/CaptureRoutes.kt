@@ -22,6 +22,7 @@ import dev.jeromeswannack.chineselearning.es.data.captures.Capture
 import dev.jeromeswannack.chineselearning.es.data.captures.CaptureRecorder
 import dev.jeromeswannack.chineselearning.es.data.captures.CaptureRules
 import dev.jeromeswannack.chineselearning.es.data.captures.CaptureState
+import dev.jeromeswannack.chineselearning.es.data.captures.CaptureStore
 import dev.jeromeswannack.chineselearning.es.data.captures.CaptureTextDto
 import dev.jeromeswannack.chineselearning.es.data.captures.captureJson
 import dev.jeromeswannack.chineselearning.es.data.captures.errorOf
@@ -48,7 +49,8 @@ fun captureRowUi(c: Capture, nowMs: Long, rollover: Int, zone: ZoneId, expanded:
         c.awaitingTranscript -> CaptureRowState.AWAITING_TRANSCRIPT
         c.local -> CaptureRowState.LOCAL
         c.ready -> CaptureRowState.READY
-        c.status == Capture.STATUS_FAILED -> CaptureRowState.FAILED
+        // Failed, or stuck pending (its job was lost): both offer 重试.
+        c.status == Capture.STATUS_FAILED || c.stuck -> CaptureRowState.FAILED
         else -> CaptureRowState.PENDING
     },
     spanish = c.spanish,
@@ -56,16 +58,16 @@ fun captureRowUi(c: Capture, nowMs: Long, rollover: Int, zone: ZoneId, expanded:
     hasAudio = !c.audioUrl.isNullOrBlank(),
     used = c.used,
     whenLabel = CaptureZh.daysAgo(CaptureRules.daysSince(c, nowMs, rollover, zone)),
-    problem = c.problem ?: c.error.takeIf { c.status == Capture.STATUS_FAILED },
+    problem = c.problem ?: if (c.stuck) CaptureStore.STUCK else c.error.takeIf { c.status == Capture.STATUS_FAILED },
     expanded = expanded,
 )
 
-/** Home's part (counts + the prompt), from the store's state. */
-fun unsaidHomeUi(all: List<Capture>, putOff: Map<String, String>, nowMs: Long, rollover: Int, zone: ZoneId): UnsaidHomeUi = UnsaidHomeUi(
+/** Home's part (counts + the prompt), from the store's state ([usedTimes]: every ✓, CaptureStore.usedTimes). */
+fun unsaidHomeUi(all: List<Capture>, usedTimes: List<Long>, putOff: Map<String, String>, nowMs: Long, rollover: Int, zone: ZoneId): UnsaidHomeUi = UnsaidHomeUi(
     today = CaptureRules.today(all, nowMs, rollover, zone).size,
     waiting = CaptureRules.waiting(all),
-    used = CaptureRules.usedCount(all),
-    streak = CaptureRules.streak(all, nowMs, rollover, zone),
+    used = CaptureRules.usedCount(usedTimes),
+    streak = CaptureRules.streak(usedTimes, nowMs, rollover, zone),
     toAsk = CaptureRules.toAsk(all, nowMs, rollover, zone, putOff).map { captureRowUi(it, nowMs, rollover, zone) },
 )
 
@@ -272,8 +274,8 @@ fun CapturesRoute(app: EsApp, justSaved: Boolean, onBack: () -> Unit, onAdd: () 
         today = today.map { captureRowUi(it, nowMs, rollover, zone, expanded = toggled[it.id] ?: true) },
         earlier = CaptureRules.earlier(all, nowMs, rollover, zone).take(MAX_EARLIER).map { captureRowUi(it, nowMs, rollover, zone, expanded = toggled[it.id] ?: false) },
         toAsk = CaptureRules.toAsk(all, nowMs, rollover, zone, state.putOff).map { captureRowUi(it, nowMs, rollover, zone) },
-        usedCount = CaptureRules.usedCount(all),
-        streak = CaptureRules.streak(all, nowMs, rollover, zone),
+        usedCount = CaptureRules.usedCount(store.usedTimes(state)),
+        streak = CaptureRules.streak(store.usedTimes(state), nowMs, rollover, zone),
         notice = notice,
         confirmDelete = confirm,
     )

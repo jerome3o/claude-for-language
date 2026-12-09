@@ -314,7 +314,7 @@ class EsRepository(
 
     /** What hasn't reached the server (asked before sign out and before another account replaces this phone's data). */
     suspend fun unsynced(): SessionRules.Unsynced = withContext(Dispatchers.IO) {
-        SessionRules.Unsynced(reviews = runCatching { dao.unsyncedCount() }.getOrDefault(0), other = captures.waitingUploads())
+        SessionRules.Unsynced(reviews = runCatching { dao.unsyncedCount() }.getOrDefault(0), other = captures.notUploaded())
     }
 
     /** Who a fresh sign-in is, against whose data this phone holds (core SessionRules, as the Lab app). */

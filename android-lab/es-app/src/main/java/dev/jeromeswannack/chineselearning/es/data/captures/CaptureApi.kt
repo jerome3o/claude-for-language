@@ -31,10 +31,16 @@ data class CaptureDto(
     val audio_url: String? = null,
     val used_at: String? = null,
     val error: String? = null,
+    /** Its last change (SQLite UTC): pending and older than STALE_MINUTES = stuck (重试). */
+    val updated_at: String? = null,
 )
 
+/** One ✓ 用上了 (every one the account has, uncapped: the count and the streak). */
 @Serializable
-data class CaptureListDto(val captures: List<CaptureDto> = emptyList())
+data class UsedDto(val id: String, val used_at: String)
+
+@Serializable
+data class CaptureListDto(val captures: List<CaptureDto> = emptyList(), val used: List<UsedDto> = emptyList())
 
 @Serializable
 data class CaptureOneDto(val capture: CaptureDto? = null)

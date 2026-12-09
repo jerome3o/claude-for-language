@@ -55,14 +55,19 @@ function clean(v: string | null | undefined): string | null {
  */
 export const ES_DEFAULT_DECK_KEY = 'es-default';
 
-/** One of the app's own decks: its stable key, its name, and where a new one goes in her deck queue. */
+/**
+ * One of the app's own decks: its stable key, its name, and where a new one goes in her deck queue. The queue runs
+ * from the HIGHEST study_priority down (shared/decks/budget.ts `sortDecksForQueue`; `moveDeck` top = max + 1):
+ * top → max + 1, bottom → min - 1.
+ */
 export interface EsDeckKind {
   key: string;
   name: string;
   position: 'top' | 'bottom';
 }
 
-export const ES_DEFAULT_DECK: EsDeckKind = { key: ES_DEFAULT_DECK_KEY, name: ES_DEFAULT_DECK_NAME, position: 'bottom' };
+/** Her first deck goes above anything already there (wave 1's behaviour: max + 1). */
+export const ES_DEFAULT_DECK: EsDeckKind = { key: ES_DEFAULT_DECK_KEY, name: ES_DEFAULT_DECK_NAME, position: 'top' };
 
 /**
  * 「我没说出口的话」: her captures' notes (services/es/captures). At the TOP of her deck queue — her own
@@ -83,7 +88,7 @@ export async function ensureEsDeck(d1: D1Database, userId: string, kind: EsDeckK
     const deck = await db.createDeck(d1, userId, {
       name: kind.name,
       settings: newDeckSettings(),
-      study_priority: kind.position === 'top' ? range.min - 1 : range.max + 1,
+      study_priority: kind.position === 'top' ? range.max + 1 : range.min - 1,
       source_key: kind.key,
     });
     void trackServer('server.content_created', { kind: 'deck', count: 1, via: 'es' }, { userId });
