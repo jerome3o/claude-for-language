@@ -77,7 +77,7 @@ async function composedLesson(c: { env: Env; executionCtx: ExecutionContext; jso
     if (!res.ok) return c.json({ error: res.error, problems: [res.error], ...(dryRun ? { dry_run: true } : {}) }, 400);
     source = res.source;
   }
-  const prepared = await prepareComposedLesson(picked.plan, pinyinSources(c.env), (plan) => resolveComposedClips(c.env.DB, uid, plan, source));
+  const prepared = await prepareComposedLesson(picked.plan, pinyinSources(c.env), (plan) => resolveComposedClips(c.env.DB, uid, plan, source, c.env.AUDIO_BUCKET));
   const preview = previewBody(prepared);
   if (dryRun) return c.json({ dry_run: true, ...preview, ...(source ? { source } : {}) });
   if (preview.problems.length || !prepared.plan || !prepared.preview.script) {

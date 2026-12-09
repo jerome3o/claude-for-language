@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.audiolessons
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -131,8 +132,39 @@ fun NavGraphBuilder.audioLessonsGraph(nav: LabNav) {
                 // Feedback while listening: the engine gives the haptic (as it does for the lock screen).
                 onBackSection = vm::backSection,
                 onTooHard = vm::tooHard,
+                onHandsFree = { on -> app.haptics.tick(); vm.setHandsFree(on) },
+                onSaySkip = { app.haptics.tick(); vm.saySkip() },
+                onSayAgain = { app.haptics.tick(); vm.sayAgain() },
             ),
         )
+        HandsFreeMicService(id, ui)
+    }
+}
+
+/**
+ * Say it back: while hands-free is on for a lesson with turns, the microphone foreground service runs beside the
+ * media one, so the turns hear him with the screen off (Android only lets a microphone service start while the
+ * app is on screen — hence here). The microphone permission is asked once, the first time it is needed.
+ */
+@Composable
+private fun HandsFreeMicService(id: String, ui: AudioLessonPlayerUi) {
+    val context = LocalContext.current
+    val want = ui.canPlay && ui.handsFree.available && ui.handsFree.on
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            dev.jeromeswannack.chineselearning.lab.data.audiolessons.HandsFreeService.start(context, id)
+            AudioLessonPlayback.engine.value?.handsFree?.available()
+        }
+    }
+    LaunchedEffect(want, ui.playing) {
+        if (!want) return@LaunchedEffect
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) dev.jeromeswannack.chineselearning.lab.data.audiolessons.HandsFreeService.start(context, id)
+        else if (ui.playing && !asked) {
+            asked = true
+            runCatching { ask.launch(android.Manifest.permission.RECORD_AUDIO) }
+        }
     }
 }
 
@@ -268,7 +300,10 @@ class AudioLessonPlayerViewModel(private val app: LabApp, private val id: String
         }
     }
 
-    val ui: StateFlow<AudioLessonPlayerUi> = combine(screen, playback, AudioLessonPlayback.engine, clock, file) { s, p, engine, now, f ->
+    /** The engine's hands-free turns (for this lesson once it is loaded). */
+    private val handsFreeUi = AudioLessonPlayback.engine.flatMapLatest { e -> e?.handsFree?.ui ?: flowOf(dev.jeromeswannack.chineselearning.lab.data.audiolessons.HandsFreeUi()) }
+
+    private val base: kotlinx.coroutines.flow.Flow<AudioLessonPlayerUi> = combine(screen, playback, AudioLessonPlayback.engine, clock, file) { s, p, engine, now, f ->
         if (p.lessonId != id || engine == null || f == null) {
             // Not in the player yet: the music as it will start (the remembered choice for this format).
             s.copy(canPlay = false, playing = false, speed = p.speed, musicOn = prefs.musicOn(s.lesson?.format), musicVolume = prefs.musicVolume, online = app.online.value)
@@ -284,8 +319,16 @@ class AudioLessonPlayerViewModel(private val app: LabApp, private val id: String
                 timerLeftMs = p.timerLeftMs(now),
                 musicOn = p.musicOn,
                 musicVolume = p.musicVolume,
+                ended = p.ended,
             )
         }
+    }
+
+    val ui: StateFlow<AudioLessonPlayerUi> = combine(base, handsFreeUi, playback) { u, hf, p ->
+        val points = u.lesson?.say_points.orEmpty()
+        val mine = p.lessonId == id && hf.points.isNotEmpty()
+        // Before the engine has this lesson: the chip as it will start (on, unless turned off on this phone).
+        u.copy(handsFree = if (mine) hf else dev.jeromeswannack.chineselearning.lab.data.audiolessons.HandsFreeUi(available = points.isNotEmpty(), on = points.isNotEmpty() && !prefs.handsFreeOff, points = points, done = points.map { false }))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AudioLessonPlayerUi())
 
     // ---- Feedback while listening (docs/AUDIO_LESSONS.md): the same as the lock screen's ⏮ and flag. ----
@@ -424,6 +467,18 @@ class AudioLessonPlayerViewModel(private val app: LabApp, private val id: String
     }
 
     fun toggle() { engine()?.toggle() }
+
+    /** 🎧 Hands-free: before the lesson is in the player the choice is only remembered (the engine reads it on load). */
+    fun setHandsFree(on: Boolean) {
+        val e = engine()
+        if (e != null) e.handsFree.setOn(on) else {
+            prefs.handsFreeOff = !on
+            screen.update { it.copy() }
+        }
+    }
+
+    fun saySkip() { engine()?.handsFree?.skip() }
+    fun sayAgain() { engine()?.handsFree?.practiseAgain() }
     fun seekTo(ms: Long) { engine()?.seekTo(ms) }
     fun skip(delta: Long) { engine()?.skip(delta) }
     fun previousChapter() { engine()?.previousChapter() }

@@ -176,6 +176,36 @@ export function decodeWindow(stream: OpusStream, fromMs: number, toMs: number, r
   return out.subarray(0, Math.min(written, Math.round((toMs - fromMs) * perMs)));
 }
 
+/** Less audio than this in the window: "no audio at that moment" (the dry run and the render — one rule). */
+export const CLIP_MIN_AUDIO_MS = 100;
+export const NO_AUDIO_MESSAGE = 'The recording has no audio at that moment';
+
+/**
+ * How many ms of [fromMs, toMs) the stream's packets cover, WITHOUT decoding: exactly the length
+ * `decodeWindow` returns (each packet decodes to its TOC's sample count at the lesson rate), so the dry run
+ * can refuse a clip the render would ("The recording has no audio at that moment") cheaply.
+ */
+export function windowAudioMs(stream: OpusStream, fromMs: number, toMs: number, rate: 24000 = 24000): number {
+  const picked = stream.packets.filter((p) => p.ms >= fromMs - CLIP_WARMUP_MS && p.ms < toMs);
+  if (!picked.some((p) => p.ms >= fromMs - 20)) return 0;
+  const perMs = rate / 1000;
+  const cap = Math.ceil((toMs - fromMs) * perMs) + rate;
+  let written = 0;
+  for (const p of picked) {
+    const n = Math.round((opusPacketSamples(p.data) * rate) / 48000);
+    const start = Math.round((p.ms - fromMs) * perMs);
+    const end = Math.min(start + n, cap);
+    if (end > 0 && end > written) written = end;
+  }
+  return Math.min(written, Math.round((toMs - fromMs) * perMs)) / perMs;
+}
+
+/** The packets of a piece (no decoding), or a RecordingClipError when it can't be read. */
+export function recordingPackets(bytes: Uint8Array, format: RecordingFormat): OpusStream {
+  if (format === 'unsupported') throw new RecordingClipError("This recording's format can't be cut (only WebM / Ogg Opus)");
+  return format === 'webm' ? webmOpusPackets(bytes) : oggOpusPackets(bytes);
+}
+
 const dbToGain = (db: number) => Math.pow(10, db / 20);
 
 /** The gain that brings the clip's speech to CLIP_TARGET_DBFS (voiced 20 ms windows only), capped. */
@@ -250,9 +280,9 @@ export interface CutClip {
 export function cutRecordingToMp3(bytes: Uint8Array, format: RecordingFormat, fromMs: number, toMs: number): CutClip {
   if (format === 'unsupported') throw new RecordingClipError("This recording's format can't be cut (only WebM / Ogg Opus)");
   if (!(toMs > fromMs)) throw new RecordingClipError('The clip ends before it starts');
-  const stream = format === 'webm' ? webmOpusPackets(bytes) : oggOpusPackets(bytes);
+  const stream = recordingPackets(bytes, format);
   const pcm = decodeWindow(stream, Math.max(0, fromMs), toMs);
-  if (pcm.length < 24000 * 0.1) throw new RecordingClipError('The recording has no audio at that moment');
+  if (pcm.length < 24 * CLIP_MIN_AUDIO_MS) throw new RecordingClipError(NO_AUDIO_MESSAGE);
   levelClip(pcm);
   const mp3 = encodeLessonMp3(pcm);
   const problem = checkClipFormat(parseMp3Frames(mp3));

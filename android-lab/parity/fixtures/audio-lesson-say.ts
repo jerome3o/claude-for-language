@@ -1,0 +1,177 @@
+/**
+ * Say it back (shared/audio-lesson/say.ts): the hands-free machine over seeded event sequences — every
+ * step list, take, finished point and machine after each event — plus when playback reaches a point, when
+ * a take ends, the summary / dots and reading saved progress. Writes audio-lesson-say.json; core
+ * AudioLessonSayParityTest asserts AudioLessonSay.kt matches exactly.
+ */
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  newSayMachine,
+  readSaySaved,
+  resetSayProgress,
+  sayDots,
+  sayListenStop,
+  sayModeDefault,
+  sayPointReached,
+  sayReduce,
+  saySummary,
+  setSayMode,
+  SAY_MAX_SILENCES,
+  SAY_OVERTIME_MS,
+  SAY_QUIET_MS,
+  type SayEvent,
+  type SayMachine,
+  type SayMode,
+  type SayPointProgress,
+} from '../../../shared/audio-lesson/say';
+import type { AudioLessonSayPoint } from '../../../shared/audio-lesson/types';
+
+const OUT = process.argv[2];
+if (!OUT) throw new Error('usage: audio-lesson-say <out-dir>');
+mkdirSync(OUT, { recursive: true });
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const r = rng(4242);
+const int = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
+const pick = <T,>(xs: readonly T[]): T => xs[int(0, xs.length - 1)];
+
+const SENTENCES = [
+  { hanzi: '我打算去爬山。', takes: ['我打算去爬山', '我打算去爬山。', '我打蒜去爬山', '我打算，去爬山。', '我打算去吃饭', '我大三去爬山', 'I plan to hike', '我打算去爬'] },
+  { hanzi: '我昨天去公园散步了。', takes: ['我昨天去公园散步了', '我昨天去公园散步', '我昨天去了公园走路', '我明天去公园散步了', '我昨天去公园散布了'] },
+  { hanzi: '有点儿贵。', takes: ['有点贵', '有点儿贵', '有点贵了吗', '有一点贵'] },
+  { hanzi: '你周末打算做什么？', takes: ['你周末打算做什么', '你周末打算做什么呢', '你周末打算干什么', '周末做什么'] },
+];
+
+function points(n: number): AudioLessonSayPoint[] {
+  return Array.from({ length: n }, (_, i) => {
+    const s = SENTENCES[i % SENTENCES.length];
+    const times = int(1, 3);
+    const at = 10_000 + i * 20_000 + int(0, 500) * 24;
+    const before = r() < 0.7;
+    return {
+      index: i,
+      at_ms: at,
+      resume_ms: at + int(125, 400) * 24,
+      model_start_ms: before ? at - 2400 : at + 6000,
+      model_end_ms: before ? at : at + 8400,
+      check: 'repeat',
+      hanzi: s.hanzi,
+      times,
+      max_tries: int(times, times + 3),
+      listen_ms: pick([2000, 6000, 8000]),
+      chapter: i,
+    };
+  });
+}
+
+function takesFor(p: AudioLessonSayPoint): string[] {
+  return SENTENCES.find((s) => s.hanzi === p.hanzi)!.takes;
+}
+
+const scenarios = Array.from({ length: 40 }, (_, k) => {
+  const pts = points(int(1, 4));
+  const mode: SayMode = k % 9 === 8 ? 'passive' : 'handsfree';
+  const initial: SayPointProgress[] | null = k % 7 === 3 ? [{ right: 2, tries: 3, first: 'wrong', done: true, outcome: 'passed' }] : null;
+  let m: SayMachine = newSayMachine(pts.length, mode, initial);
+  const events: SayEvent[] = [];
+  const results: unknown[] = [];
+  for (let n = 0; n < 30; n++) {
+    let e: SayEvent;
+    if (!m.turn) {
+      const roll = r();
+      e = roll < 0.75 ? { type: 'reach', point: int(0, pts.length) } : roll < 0.85 ? { type: 'unavailable' } : roll < 0.95 ? { type: 'available' } : { type: 'stop' };
+    } else {
+      const p = pts[m.turn.point];
+      const roll = r();
+      e = roll < 0.7 ? { type: 'heard', text: pick(takesFor(p)) } : roll < 0.85 ? { type: 'silence' } : roll < 0.9 ? { type: 'heard', text: pick(['', '  ', '嗯']) } : roll < 0.95 ? { type: 'unavailable' } : { type: 'stop' };
+    }
+    const out = sayReduce(m, pts, e);
+    m = out.machine;
+    events.push(e);
+    results.push({ steps: out.steps, take: out.take ?? null, done: out.done ?? null, machine: m });
+    if (n === 20 && k % 5 === 0) {
+      m = setSayMode(m, m.mode === 'handsfree' ? 'passive' : 'handsfree');
+      results.push({ setMode: m.mode, machine: m });
+    }
+    if (n === 25 && k % 4 === 0) {
+      m = resetSayProgress(m);
+      results.push({ reset: true, machine: m });
+    }
+  }
+  return { points: pts, mode, initial, events, results, summary: saySummary(m.progress) };
+});
+
+const reachPts = points(4);
+const reached: unknown[] = [];
+for (let i = 0; i < 200; i++) {
+  const prev = int(0, 90_000);
+  const now = prev + pick([-500, 0, 50, 100, 250, 1000, 1499, 1500, 1501, 3000, int(-200, 2000)]);
+  reached.push({ prev, now, max: i % 3 === 0 ? 2500 : 1500, i: sayPointReached(reachPts, prev, now, i % 3 === 0 ? 2500 : 1500) });
+}
+for (const p of reachPts) for (const d of [-1, 0, 1]) {
+  reached.push({ prev: p.at_ms - 100 + d, now: p.at_ms + d, max: 1500, i: sayPointReached(reachPts, p.at_ms - 100 + d, p.at_ms + d) });
+}
+
+const stops: unknown[] = [];
+for (let i = 0; i < 160; i++) {
+  const s = pick(SENTENCES);
+  const text = r() < 0.3 ? pick(['', ' ']) : pick(s.takes);
+  const listenMs = pick([2000, 6000]);
+  const o = {
+    elapsedMs: int(0, 14_000),
+    sinceChangeMs: int(0, 3000),
+    text,
+    listenMs,
+    hanzi: s.hanzi,
+    sinceVoiceMs: r() < 0.4 ? null : int(0, 3000),
+  };
+  stops.push({ ...o, stop: sayListenStop(o) });
+}
+// Without a voice meter at all (undefined).
+stops.push({ elapsedMs: 6000, sinceChangeMs: 0, text: '', listenMs: 6000, hanzi: '我打算去爬山。', stop: sayListenStop({ elapsedMs: 6000, sinceChangeMs: 0, text: '', listenMs: 6000, hanzi: '我打算去爬山。' }) });
+
+const progressCases: SayPointProgress[][] = [
+  [],
+  [{ right: 1, tries: 1, first: 'right', done: true, outcome: 'passed' }, { right: 0, tries: 2, first: 'silence', done: true, outcome: 'skipped' }],
+  [{ right: 0, tries: 6, first: 'wrong', done: true, outcome: 'gave_up' }, { right: 3, tries: 3, first: 'right', done: true, outcome: 'passed' }, { right: 0, tries: 0, first: null, done: false, outcome: null }],
+];
+const summaries = progressCases.map((p) => ({ progress: p, summary: saySummary(p) }));
+const dots = [[0, 3], [1, 3], [3, 3], [5, 3], [-1, 2], [2, 1], [0, 0]].map(([a, b]) => ({ right: a, times: b, dots: sayDots(a, b) }));
+
+const savedInputs: unknown[] = [
+  null,
+  'x',
+  { v: 2, audio_version: 'v1', progress: [] },
+  { v: 1, audio_version: 'v2', progress: [] },
+  { v: 1, audio_version: 'v1', progress: 'nope' },
+  { v: 1, audio_version: 'v1', progress: [{ right: 2.7, tries: -1, first: 'maybe', done: true, outcome: 'passed' }, null, { done: false, outcome: 'passed', first: 'silence' }, 7] },
+  { v: 1, audio_version: null, progress: [{ right: 1, tries: 1, first: 'right', done: true, outcome: 'nope' }] },
+];
+const saved = savedInputs.flatMap((raw) => ['v1', null].map((version) => ({ raw, version, points: 3, out: readSaySaved(raw, version, 3) })));
+
+const defaults = [[0, false], [2, false], [2, true]].map(([n, off]) => ({ points: n, off, mode: sayModeDefault(n as number, off as boolean) }));
+
+writeFileSync(
+  join(OUT, 'audio-lesson-say.json'),
+  JSON.stringify({
+    constants: { maxSilences: SAY_MAX_SILENCES, quietMs: SAY_QUIET_MS, overtimeMs: SAY_OVERTIME_MS },
+    scenarios,
+    reachPoints: reachPts,
+    reached,
+    stops,
+    summaries,
+    dots,
+    saved,
+    defaults,
+  }),
+);

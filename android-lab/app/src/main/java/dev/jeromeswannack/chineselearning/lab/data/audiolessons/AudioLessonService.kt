@@ -111,7 +111,13 @@ object AudioLessonPlayback {
  * start, or the one before within 2 s of a new line) and next section, each recorded as feedback.
  */
 @OptIn(UnstableApi::class)
-class SectionPlayer(private val exo: Player, private val onPrevious: () -> Unit, private val onNext: () -> Unit) : ForwardingSimpleBasePlayer(exo) {
+class SectionPlayer(
+    private val exo: Player,
+    private val onPrevious: () -> Unit,
+    private val onNext: () -> Unit,
+    /** Play / pause / seek from outside the app (lock screen, notification, headset): a hands-free turn ends first. */
+    private val onUserCommand: () -> Unit = {},
+) : ForwardingSimpleBasePlayer(exo) {
     override fun getState(): State {
         val state = super.getState()
         if (state.playlist.isEmpty()) return state
@@ -121,7 +127,13 @@ class SectionPlayer(private val exo: Player, private val onPrevious: () -> Unit,
         return state.buildUpon().setAvailableCommands(commands).build()
     }
 
+    override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+        onUserCommand()
+        return super.handleSetPlayWhenReady(playWhenReady)
+    }
+
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+        onUserCommand()
         when (seekCommand) {
             Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> onNext()
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> onPrevious()
@@ -133,7 +145,12 @@ class SectionPlayer(private val exo: Player, private val onPrevious: () -> Unit,
 
 /** The lesson player: ExoPlayer + the music bed + the sleep timer + the remembered position + analytics. Main thread only. */
 @OptIn(UnstableApi::class)
-class AudioLessonEngine(private val context: Context, musicTrack: MusicTrack = ExoMusicTrack(context)) {
+class AudioLessonEngine(
+    private val context: Context,
+    musicTrack: MusicTrack = ExoMusicTrack(context),
+    handsFreeSounds: HandsFreeSounds? = null,
+    handsFreeMic: HandsFreeMic? = null,
+) {
     private val prefs = AudioLessonPrefs(context)
     private val handler = Handler(Looper.getMainLooper())
 
@@ -188,7 +205,43 @@ class AudioLessonEngine(private val context: Context, musicTrack: MusicTrack = E
     /** Set by the service: "Too hard" was noted (the lock-screen button shows it for a moment). */
     var onTooHardNoted: () -> Unit = {}
 
-    val sessionPlayer = SectionPlayer(exo, onPrevious = { backSection(sessionWhere()) }, onNext = { nextSection(sessionWhere()) })
+    private val mainScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+
+    /**
+     * Say it back (docs/AUDIO_LESSONS.md): hands-free turns in a composed lesson — the lesson stops at a turn,
+     * listens, checks, dings and carries on, here in the service so it works with the screen off.
+     */
+    val handsFree: HandsFree = HandsFree(
+        scope = mainScope,
+        audio = object : HandsFreeAudio {
+            override val positionMs: Long get() = exo.currentPosition
+            override val isPlaying: Boolean get() = exo.isPlaying
+            override val speed: Double get() = _state.value.speed
+            override fun pause() = exo.pause()
+            override fun play() {
+                if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
+                exo.play()
+            }
+            override fun seekTo(ms: Long) {
+                exo.seekTo(ms)
+                _state.update { it.copy(positionMs = ms, ended = false) }
+            }
+        },
+        sounds = handsFreeSounds ?: AppHandsFreeSounds(context),
+        mic = handsFreeMic ?: ((context.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp)?.let { AppHandsFreeMic(it, mainScope) } ?: NoHandsFreeMic),
+        store = object : HandsFree.Store {
+            override var off: Boolean
+                get() = prefs.handsFreeOff
+                set(v) { prefs.handsFreeOff = v }
+            override fun progress(id: String, version: String?, points: Int) = prefs.sayProgress(id, version, points)
+            override fun save(id: String, version: String?, progress: List<dev.jeromeswannack.chineselearning.lab.core.SayPointProgress>) = prefs.saveSayProgress(id, version, progress)
+        },
+    ).also { hf ->
+        // Hands-free off / the lesson gone: the microphone service stops (only the player screen starts it).
+        hf.onChanged = { if (!hf.on) HandsFreeService.stop(context) }
+    }
+
+    val sessionPlayer = SectionPlayer(exo, onPrevious = { backSection(sessionWhere()) }, onNext = { nextSection(sessionWhere()) }, onUserCommand = { handsFree.interrupt() })
 
     /** The soft music under the lesson: plays while the lesson plays, fades with the sleep timer. */
     val music = LessonMusic(musicTrack).also { it.setVolume(prefs.musicVolume) }
@@ -227,6 +280,7 @@ class AudioLessonEngine(private val context: Context, musicTrack: MusicTrack = E
                     _state.update { it.copy(playing = false, ended = true, timerMinutes = 0, timerEndsAt = null, positionMs = durationMs()) }
                     exo.volume = 1f
                     music.update(lessonPlaying = false)
+                    HandsFreeService.stop(context)
                     Analytics.track("audio_lesson.complete", mapOf("format" to l.format, "duration_ms" to durationMs()))
                 }
                 else -> {}
@@ -256,11 +310,13 @@ class AudioLessonEngine(private val context: Context, musicTrack: MusicTrack = E
         if (lesson?.id == l.id && file == f) {
             lesson = l
             rows = AudioLessonTimeline.transcriptRows(l.transcript)
+            handsFree.load(l.id, l.audio_version, l.say_points, l.format)
             return
         }
         if (lesson != null) savePosition()
         lesson = l
         rows = AudioLessonTimeline.transcriptRows(l.transcript)
+        handsFree.load(l.id, l.audio_version, l.say_points, l.format)
         file = f
         chapterShown = -1
         startedTracked = false
@@ -300,6 +356,7 @@ class AudioLessonEngine(private val context: Context, musicTrack: MusicTrack = E
 
     fun play() {
         if (lesson == null) return
+        handsFree.interrupt()
         if (exo.playbackState == Player.STATE_ENDED) exo.seekTo(0)
         if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
         _state.update { it.copy(ended = false) }
@@ -307,11 +364,13 @@ class AudioLessonEngine(private val context: Context, musicTrack: MusicTrack = E
     }
 
     fun pause() {
+        handsFree.interrupt()
         exo.pause()
         savePosition()
     }
 
     fun seekTo(ms: Long) {
+        handsFree.interrupt()
         val d = durationMs()
         val to = if (d > 0) ms.coerceIn(0, d) else ms.coerceAtLeast(0)
         exo.seekTo(to)
@@ -428,6 +487,7 @@ class AudioLessonEngine(private val context: Context, musicTrack: MusicTrack = E
     private fun onTick() {
         val l = lesson ?: return
         val ms = exo.currentPosition
+        handsFree.onPosition(ms, exo.isPlaying)
         val s = _state.value
         if (s.positionMs != ms || (s.durationMs == 0L && durationMs() > 0)) _state.update { it.copy(positionMs = ms, durationMs = durationMs()) }
         if (exo.isPlaying && !listenedMarked && LessonUnlocks.listened(ms.toDouble(), durationMs().toDouble(), l.chapters.map { it.startMs.toDouble() })) markListened(l)
@@ -487,6 +547,9 @@ class AudioLessonEngine(private val context: Context, musicTrack: MusicTrack = E
 
     fun release() {
         savePosition()
+        handsFree.release()
+        mainScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        HandsFreeService.stop(context)
         handler.removeCallbacks(tick)
         exo.removeListener(listener)
         exo.release()

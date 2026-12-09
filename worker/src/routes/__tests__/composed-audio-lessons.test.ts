@@ -329,6 +329,29 @@ describe('composed audio lessons — clip blocks', () => {
     expect(count()).toBe(0);
   });
 
+  it('the dry run refuses every clip whose window has no audio (as the render would), in one answer', async () => {
+    // His piece says it runs 5 minutes, but it only holds 3 s of audio (the microphone went silent / stopped).
+    exec("UPDATE call_recording_pieces SET duration_ms = 300000 WHERE id = 'p-s'");
+    const res = await app(STUDENT)('POST', '/api/audio-lessons/composed/preview', {
+      plan: clipPlan([
+        { type: 'clip', from_ms: 64_800, to_ms: 66_800 },
+        { type: 'clip', from_ms: 80_000, to_ms: 82_000 },
+        { type: 'clip', from_ms: 120_000, to_ms: 125_000 },
+      ]),
+      source: { lesson_id: 'lesson-1' },
+    });
+    expect(res.body.problems).toEqual([
+      expect.stringMatching(/^blocks\[2\]: the recording has no audio at 1:20–1:22/),
+      expect.stringMatching(/^blocks\[3\]: the recording has no audio at 2:00–2:05/),
+    ]);
+    // The good one still shows.
+    expect(res.body.transcript_preview.filter((r: { clip?: string }) => r.clip)).toHaveLength(1);
+    // A recording gone from storage is refused at the dry run too.
+    bucket.delete('calls/call-1/p-s.webm');
+    const gone = await app(STUDENT)('POST', '/api/audio-lessons/composed/preview', { plan: clipPlan([{ type: 'clip', from_ms: 64_800, to_ms: 66_800 }]), source: { lesson_id: 'lesson-1' } });
+    expect(gone.body.problems).toEqual([expect.stringMatching(/^blocks\[1\]: the recording at 1:04 can't be read \(the recording is gone\)/)]);
+  });
+
   it('the job cuts the clip from his recording into the lesson MP3; the transcript carries its label', async () => {
     const res = await app(STUDENT)('POST', '/api/audio-lessons', {
       format: 'composed',

@@ -4,6 +4,7 @@
  * heard), ● ○ for the right takes, what he said ("你说的 …" ✓ / ✕) and Skip. After the last turn: the
  * summary ("12 / 14 right first time") and ↺ Practise again.
  */
+import { useEffect, useRef } from 'react';
 import { sayDots, type SayMachine, type SayTake, type SaySummary } from '@shared/audio-lesson/say';
 import type { AudioLessonSayPoint } from '@shared/audio-lesson';
 import type { HandsFreePhase } from '../../hooks/useHandsFree';
@@ -34,12 +35,18 @@ export interface SayTurnCardProps {
 }
 
 export function SayTurnCard({ point, turn, phase, take, live, summary, notice, onSkip, onPractiseAgain, ended }: SayTurnCardProps) {
+  // A turn starts: the card comes into view (the transcript may have scrolled the page down).
+  const ref = useRef<HTMLElement>(null);
+  const shownPoint = point && turn ? point.index : -1;
+  useEffect(() => {
+    if (shownPoint >= 0) ref.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [shownPoint]);
   if (point && turn) {
     const modelHeard = point.model_start_ms < point.at_ms || turn.tries > 0;
     const takeHere = take && take.point === point.index ? take : null;
     const words = phase === 'feedback' && takeHere ? (takeHere.ok ? '✓ Right' : takeHere.state === 'silence' ? 'Didn’t hear anything' : '✕ Not quite') : PHASE_WORDS[phase];
     return (
-      <section className={`say-card say-phase-${phase}`} data-testid="say-turn" data-phase={phase} aria-live="polite" aria-label="Your turn">
+      <section ref={ref} className={`say-card say-phase-${phase}`} data-testid="say-turn" data-phase={phase} aria-live="polite" aria-label="Your turn">
         <div className="say-card-head">
           <span className="say-card-mic" aria-hidden>🎤</span>
           <span className="say-card-title">Your turn</span>

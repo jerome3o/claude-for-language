@@ -408,7 +408,7 @@ it has a block engine, and the agent (Claude through the MCP) composes lessons f
   ```
 - **Companion mini lesson**: works for a composed lesson too (the brief lists every Chinese line, `composedPlanLines`; no
   conversation exercise required). Podcast show notes: "Composed lesson — built from blocks …".
-- **Lesson clips — see the next section.**
+- **Lesson clips — see the next section.** **The learner's turns (`say`) — "Say it back" below.**
 
 ### Lesson clips (Dec 2026)
 
@@ -433,7 +433,10 @@ of the recorded video lesson: `{ "type": "clip", "from_ms", "to_ms", "speaker"?:
   speaker's transcript lines at least half inside the window, joined — the clip's transcript text, pinyin and English.
   The dry run shows each clip as `{ clip: "🎙 你在课上说的", text, pinyin?, english? }` in `transcript_preview`, so the
   author checks the window holds the sentence meant (speech recognition times are good to ~0.2 s: pad a little), and
-  lists a clip with no recording there as a problem.
+  lists a clip with no recording there as a problem. It also reads each piece's Opus packets (no decoding —
+  `windowAudioMs`, exactly the length the render's `decodeWindow` gives) and refuses EVERY clip whose window holds under
+  0.1 s of audio ("the recording has no audio at 1:20–1:22": a silent / stopped microphone), all in ONE dry-run answer —
+  before Dec 2026 such a clip passed the dry run and failed the render with "The recording has no audio at that moment".
 - **In the script** a clip is a speech segment with `voice: "recording"`, `rate: 1`, `text` = what was said, and
   `clip: LessonClipRef { call_id, piece_id, from_ms, to_ms (piece time), speaker, label }`; its identity
   (`speechKey`) is `clip|piece|from|to` — the same moment played twice is cut once. It is never sent to TTS
@@ -462,6 +465,101 @@ of the recorded video lesson: `{ "type": "clip", "from_ms", "to_ms", "speaker"?:
   cue's speaker ("🎙 你在课上说的: …"); MCP `get_audio_lesson` lists it as "🎙 你在课上说的: …".
 - **Not done**: Safari's mp4 / AAC pieces (an AAC decoder in WebAssembly); a clip across two pieces; per-clip gain
   overrides.
+
+### Say it back — hands-free turns (Dec 2026)
+
+Jerome (Dec 2026), about the "my mistakes in this lesson" composed lessons: "kind of like a phone call: I listen to
+the explanations, and then I have to say the thing they said, like 3 times correctly. So I can lie there listening,
+and when it's my turn, maybe there's a noise … At that moment it listens to me, does the transcription, and gives a
+little ding — correct or incorrect — … so I can do this revision without holding my phone and looking at it." So a
+composed plan can hand him the microphone: a **`say` block**, and the players' **🎧 Hands-free** mode.
+
+- **The block** (`shared/audio-lesson/composed.ts`, numbers `COMPOSED_SAY` in `composed-limits.ts`, reference in
+  `COMPOSED_SPEC_DOC`): `{ "type": "say", "hanzi", "pinyin"?, "english"?, "prompt"? ("你来说：" — e.g. "你应该说："),
+  "times"? (right takes needed, 1–5, default 3), "max_tries"? (times–10, default 6), "listen_ms"? (how long the
+  microphone waits for him to START, 2000–20000, default 6000), "model_before"? (true: the model sentence before his
+  turn — he repeats it; false: after it — he recalls it first), "check"? ("repeat"), "rate"?, "voice"?, "after_ms"? }`,
+  ≤ 60 say blocks. **`check`** names how a take is judged: only `"repeat"` (say this exact sentence) exists; a stored
+  plan without it is "repeat", and a new kind is a new case in `judgeTake` (say.ts) — the machine doesn't change.
+- **In the file** a say block compiles to: a **chime** (`SpeechSegment` `voice: "cue"`, `cue: "say"` — two soft
+  rising bell notes, ~0.65 s, synthesised by the worker, `services/audio-lessons/cue.ts`, encoded like a lesson clip:
+  never TTS, never in the transcript, one part however many turns), 250 ms, the **prompt** (teacher voice, normal
+  speed), 400 ms, the **model sentence** (model_before), then the turn's **own pause** — a `PauseSegment` carrying
+  `say: SayMarker` (check, hanzi, pinyin, english, times, max_tries, listen_ms, `model_segment`) that is never merged
+  with the pause after it — `sayGapMs`: about the sentence once and a bit + 1.8 s, 3–12 s (a passive listener's time to
+  say it) — then the model (when model_before is false) and `after_ms`. In a podcast app it is just that: chime,
+  prompt, model, pause.
+- **Timed**: `buildTimeline` lists each marker as an `AudioLessonSayPoint { index, at_ms (the pause's start: where
+  hands-free stops), resume_ms (its end: where it carries on), model_start_ms / model_end_ms (the model in the file,
+  played again from there), check, hanzi, pinyin?, english?, times, max_tries, listen_ms, chapter }`, stored in
+  `timeline_json.say_points` and served on the lesson's detail (`say_points`; absent when none). The dry run answers
+  `say_points: [{ at, hanzi, pinyin?, english?, check, times, max_tries, listen_ms, model: before | after }]`; MCP
+  `get_audio_lesson` lists them too.
+- **The turn — ONE pure machine** (`shared/audio-lesson/say.ts`; Lab `core/…/AudioLessonSay.kt`, parity-tested by
+  `parity/fixtures/audio-lesson-say.ts`): the players feed it events (`reach` — the audio PLAYED into `at_ms`, never a
+  seek: `sayPointReached`, a step > 1.5 s is a seek —, `heard`, `silence`, `unavailable`, `available`, `stop`) and run
+  the steps it returns in order: `pause · cue · listen` at a turn; right → `ding · listen`, the last right one →
+  `ding · praise (很好) · resume`; wrong → `buzz · model · listen`, the last try → `buzz · model · resume` (no shame,
+  on); silence (nothing in listen_ms) → `cue · listen` once, a second silence in a row → `model · resume`; offline /
+  no microphone / both transcription paths failing → ONE `notice` ("Listening isn't available right now — the lesson
+  will just pause at your turns", spoken by the device's English voice and shown) and `resume`, later turns are plain
+  pauses until it works again; anything he does himself (play, pause, a seek, a chapter, Skip, hands-free off, the
+  lock screen / headset buttons) → `stop`: the turn ends unfinished, the microphone closes.
+- **The check** is the spoken-answer rule, `practiseSentence` (shared/coach/practise.ts; Lab `CoachPractise.practise`)
+  — the Coach's "Practise saying it": tidied, punctuation ignored, homophones by sound (`checkSpokenAnswer`), the
+  erhua 儿 optional, one swallowed 是 / 的 / 了 forgiven (`droppedFunctionChar`), a take containing the sentence
+  counts; accepted = `spokenResult(…).accepted`. **When a take ends** (`sayListenStop`): what he said so far is
+  already right (`match`), he spoke and then nothing new for 1.3 s (`quiet`; with no live words — an upload take — the
+  apps' voice meter stands in), nothing at all in listen_ms, or still going 5 s after it (`timeout`).
+- **Progress** per lesson and file version on the device (web localStorage `audio-lesson-say-v1:<id>`, Lab
+  `AudioLessonPrefs` `say:<id>` — `saySaved` / `readSaySaved`): per point the last turn's right / tries, its very
+  first take ever (right / wrong / silence), done and the outcome (passed / gave_up / skipped). A done point is passed
+  through (resume mid-lesson); a rebuilt lesson starts afresh. **The summary** after the last turn (or at the end
+  with some not reached): "12 / 14 right first time · 12 said right · 2 to practise more", ↺ Practise again (every
+  point open again, the first takes kept). The transcript marks each turn's line "🎤 ×3", "🎤 ✓" once done.
+- **Hands-free** starts ON for a lesson with turns until turned off on the device (web `audio-lesson-handsfree-off-v1`,
+  Lab `handsfree-off`; `sayModeDefault`); the 🎧 Hands-free chip turns it off (the turns are then the file's pauses).
+- **Web** (`hooks/useHandsFree.ts`, `components/audioLessons/SayTurnCard.tsx`, `services/sayTurns.ts`): watches the
+  audio every 100 ms; the microphone is the voice boxes' pipeline (`useVoiceDictation`: live Soniox words, the upload
+  fallback, the playback bus's mic hold — the lesson audio is paused first); the sounds are Web Audio (a blip before
+  the microphone opens, a ding, a soft low buzz, 很好 by the device's Chinese voice or a bright arpeggio); the model is
+  the file's own clip, played from `model_start_ms` to `model_end_ms`. **The screen must stay on** — a browser can't
+  listen with it off — so the page holds a Wake Lock while hands-free is on and the lesson plays or a turn is on, and
+  says so under the controls. The turn card (for whoever looks): what to say (the English; the Chinese once the model
+  was heard), ●●○, "你说的 …" ✓ / ✕, "Take 2 of up to 6", Skip ⏭.
+- **Lab app — the main use: lying down, phone locked.** The turns run in the background service's engine
+  (`data/audiolessons/HandsFree.kt` in `AudioLessonEngine`), not the screen: the tick (250 ms) watches for a turn,
+  ExoPlayer is paused / seeked directly, the microphone is the study cards' recorder (`VoiceRecorder.startLive`, 16 kHz
+  PCM) streaming to Soniox (the upload when live gives nothing), a connected **Bluetooth headset's microphone** is used
+  for the take (Android 12+: `setCommunicationDevice` while it listens, cleared right after so the lesson plays in full
+  quality — `HeadsetMic`), sounds through an `AudioTrack` as media, 很好 by `DeviceChineseVoice`. Android lets an app use
+  the microphone in the background only while a **microphone foreground service** holds it, started while the app is on
+  screen; Media3 promotes the media service as mediaPlayback only, so **`HandsFreeService`** (type `microphone`, a quiet
+  "🎧 Hands-free — listening at your turns" notification that opens the lesson) runs beside it: the player screen
+  starts it when the lesson has turns, hands-free is on and the microphone is allowed (asked once, on the first play),
+  and it stops when hands-free goes off, the lesson ends or the player is released. The lock screen's play / pause /
+  previous / next end a turn first (`SectionPlayer.onUserCommand`). A microphone that hears only silence in the
+  background (no permission / service) → two silences → on; never stuck.
+- **Analytics** (TS + Kotlin): `audio_lesson.handsfree { on, format }`, `audio_lesson.say_attempt { ok, attempt, mode
+  (the check kind), state }`, `audio_lesson.say_point_done { right_first_time, tries, outcome }`,
+  `audio_lesson.say_unavailable { reason: offline | mic | transcription }`, `audio_lesson.say_summary { points,
+  right_first_time, passed }`; `server.audio_lesson_built` carries `say_points`. **Cost guard**: a turn costs only the
+  transcription — the live key (`POST /api/transcribe/live`) and the upload (`POST /api/transcribe`) are already in
+  their group (`costGroupFor`); making the lesson is the composed create (job group) as before, the chime is free.
+- **Tests**: `shared/audio-lesson/say.test.ts` (compile order + the marker, timeline offsets in whole frames,
+  model before / after, the chime not in the transcript and not TTS, validation messages, ≤ 60, the preview, the
+  machine: right / wrong / homophone / max tries / silence / offline / stop / resume / practise again / summary, when
+  playback reaches a point, when a take ends); worker `composed-audio-lessons.test.ts` "say blocks" (dry run, the job
+  makes the chime itself, the detail's points on the file, a valid MP3); MCP `audio-lessons.test.ts`; Lab
+  `AudioLessonSayParityTest`, `HandsFreeTest` (the runner with a fake player / sounds / microphone), Roborazzi
+  `say-01…05`; E2E `audio-lesson-say.spec.ts` (a lesson with two turns made through the API, hands-free on, Chromium's
+  fake microphone, the upload stand-in answering a right then a wrong take → ✓ badge, ✕ take, the summary
+  "1 / 2 right first time", kept after a reload, ↺ Practise again, hands-free off).
+- **Ideas for later (Jerome floated them; NOT built)**: several accepted answers per point (`answers: [...]`, any one
+  counts); open prompts ("describe the situation", "tell me about your weekend") judged by MEANING — Jev as a router
+  only (docs/INSTANT_FEEDBACK.md: clean → ✓ at once, flagged / unsure → Claude), never as a grade — a new `check` kind;
+  conditional branches (got it badly wrong → play an extra explanation clip before the retry). Voice-only homework
+  (an audio lesson as a homework kind, the tutor seeing the turn results) is the next PR.
 
 ## Music
 
@@ -935,7 +1033,7 @@ header in the Worker. Queue `audio-lesson-queue` (re-enqueues on rate limits / a
 sleep timer, Media Session. MCP `create_audio_lesson` / `get_audio_lesson` / `list_audio_lessons` / `get_audio_lesson_feed`.
 **composed** (Nov 2026, "Composed lessons" above) = a plan of BLOCKS an agent writes through the MCP (`compose_audio_lesson`,
 dry run first; `shared/audio-lesson/composed.ts` — chapter / zh / en / pause / sequence + the macros drill / word_focus /
-structure / exchange / retell / recall, `clip` reserved), compiled deterministically into the same script — no Claude call on
+structure / exchange / retell / recall, `clip` (real audio from the recorded lesson) and `say` (the learner's turn — hands-free "Say it back": the player stops, listens, checks, dings)), compiled deterministically into the same script — no Claude call on
 the server; `source: { lesson_id }` labels it "Recap of the 21 Nov lesson"; the material comes from `GET /api/calls/:id/recap`
 (MCP `list_my_lessons` / `get_lesson_for_recap`).
 - `GET|POST /api/audio-lessons` (POST `{ format: dialogue|sleep|story, … }` → 202 `{ lesson, notice?, chunks? }`), `GET|DELETE /api/audio-lessons/:id` (a story's detail carries `notice`), `GET /api/audio-lessons/:id/audio`, `POST /api/audio-lessons/:id/retry`

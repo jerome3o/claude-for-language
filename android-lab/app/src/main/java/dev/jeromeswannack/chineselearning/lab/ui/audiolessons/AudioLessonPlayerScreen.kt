@@ -106,6 +106,10 @@ data class AudioLessonPlayerUi(
     /** Changes on every in-app "Too hard" tap (elapsedRealtime), so "Noted" shows again; 0 = none yet. */
     val notedAt: Long = 0,
     val notedText: String = "",
+    /** Say it back (docs/AUDIO_LESSONS.md): the lesson's hands-free turns, as the engine runs them. */
+    val handsFree: dev.jeromeswannack.chineselearning.lab.data.audiolessons.HandsFreeUi = dev.jeromeswannack.chineselearning.lab.data.audiolessons.HandsFreeUi(),
+    /** The lesson reached its end in this load (the turns' summary shows even with some not reached). */
+    val ended: Boolean = false,
 ) {
     val transcriptOn: Boolean get() = showTranscript ?: (lesson?.format != "sleep")
 }
@@ -137,6 +141,10 @@ data class AudioLessonPlayerActions(
     /** Feedback while listening (docs/AUDIO_LESSONS.md): back a section / "Too hard" — the lock screen has the same. */
     val onBackSection: () -> Unit = {},
     val onTooHard: () -> Unit = {},
+    /** Say it back: hands-free on / off, skip this turn, practise every turn again. */
+    val onHandsFree: (Boolean) -> Unit = {},
+    val onSaySkip: () -> Unit = {},
+    val onSayAgain: () -> Unit = {},
 )
 
 /**
@@ -277,11 +285,18 @@ private fun PlayerTop(ui: AudioLessonPlayerUi, actions: AudioLessonPlayerActions
             lesson.notice?.let { Text(it, color = AlColors.muted, fontSize = 13.sp) }
         }
     }
+    if (ui.handsFree.available) SayTurnCard(ui.handsFree, ui.ended, actions.onSaySkip, actions.onSayAgain)
     Scrubber(ui.positionMs, duration, ui.canPlay, actions.onSeek)
     Controls(ui, actions)
     FeedbackRow(ui, actions)
+    if (ui.handsFree.available && ui.handsFree.on) HandsFreeNote()
     run {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (ui.handsFree.available) {
+                Box(Modifier.semantics { contentDescription = if (ui.handsFree.on) "Hands-free on: stop and listen at each turn" else "Hands-free off" }.testTag("al-handsfree")) {
+                    NightChip(if (ui.handsFree.on) "🎧 Hands-free" else "🎧 Hands-free off", selected = ui.handsFree.on, compact = true) { actions.onHandsFree(!ui.handsFree.on) }
+                }
+            }
             NightChip(AudioLessonTimeline.speedLabel(ui.speed), compact = true, onClick = actions.onSpeed)
             NightChip(
                 "🌙 " + when (ui.timerMinutes) {
@@ -475,8 +490,14 @@ private fun LazyListScope.playerPanels(ui: AudioLessonPlayerUi, actions: AudioLe
 }
 
 private fun LazyListScope.transcript(rows: List<AudioLessonTranscriptRow>, current: Int, actions: AudioLessonPlayerActions, ui: AudioLessonPlayerUi) {
+    // Each say turn's line (the model sentence's row): "🎤 ×3", ✓ once done (the web's .al-say-badge).
+    val says = HashMap<Int, Pair<Int, Boolean>>()
+    for (p in ui.handsFree.points) {
+        val i = dev.jeromeswannack.chineselearning.lab.core.AudioLessonFeedback.rowIndexAt(rows, (p.modelStartMs + 1).toDouble())
+        if (i >= 0) says[i] = p.times to (ui.handsFree.done.getOrNull(p.index) == true)
+    }
     rows.forEachIndexed { i, row ->
-        item(key = "t${row.first}") { TranscriptRowView(row, i == current, ui.showPinyin, ui.showEnglish, ui.known, actions.onWord, flagged = i in ui.flaggedRows) { actions.onSeek(row.startMs) } }
+        item(key = "t${row.first}") { TranscriptRowView(row, i == current, ui.showPinyin, ui.showEnglish, ui.known, actions.onWord, flagged = i in ui.flaggedRows, say = says[i]) { actions.onSeek(row.startMs) } }
     }
 }
 
@@ -505,6 +526,8 @@ private fun TranscriptRowView(
     known: Set<String>,
     onWord: (ReaderWordDto, String) -> Unit,
     flagged: Boolean = false,
+    /** A say turn follows this line: (times, done). */
+    say: Pair<Int, Boolean>? = null,
     onClick: () -> Unit,
 ) {
     val bg by animateColorAsState(if (current) AlColors.periwinkle.copy(alpha = 0.16f) else Color.Transparent, label = "row")
@@ -543,6 +566,16 @@ private fun TranscriptRowView(
                 val (repeatText, repeatAria) = AudioLessonTimeline.repeatLabel(row.repeat, row.again)
                 if (repeatText.isNotEmpty()) {
                     Text(repeatText, color = AlColors.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = repeatAria })
+                }
+                say?.let { (times, done) ->
+                    Text(
+                        if (done) "🎤 ✓" else "🎤 ×$times",
+                        color = if (done) Color(0xFFBBF7D0) else Color(0xFFC7D2FE),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(10.dp))
+                            .background((if (done) Color(0xFF86EFAC) else AlColors.periwinkle).copy(alpha = 0.18f)).padding(horizontal = 6.dp, vertical = 1.dp)
+                            .semantics { contentDescription = if (done) "Your turn — done" else "Your turn — say it $times times" }.testTag("al-say-badge"),
+                    )
                 }
                 // Marked "Too hard" on this phone (the web's .al-line-flag).
                 if (flagged) {
