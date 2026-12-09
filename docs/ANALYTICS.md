@@ -350,6 +350,8 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `call.activity_start` | `activity_kind`, `role`, `scene` | Started an in-call activity (`scene`: Arrange the room's scene / Book by phone's venue). |
 | `call.activity_check` | `activity_kind`, `scene`, `round`, `right`, `total`, `role` | Arrange the room: pressed Check and got the score back (role = arranger / guide / solo). |
 | `call.booking_confirm` | `venue`, `round`, `right`, `total`, `role` | 📞 Book by phone: the staff confirmed a booking (role = staff / solo; right / total = details booked right). |
+| `call.haggle_end` | `market`, `round`, `outcome`, `stars`, `pct`, `role` | 💰 Haggling: a round ended (outcome = deal / walk; stars 0–3, 3 = at or under the aim; pct = how close to the vendor's floor; role = buyer / vendor / solo), from the device whose action ended it. `call.activity_start`'s `scene` is the market (night_market / antiques). |
+| `call.bill_end` | `round`, `payer`, `goal_met`, `used`, `total`, `role` | 🧾 Paying the bill: the friend ended a situation (payer = a the guest / b the friend / aa; goal_met = as the guest's card wanted; used / total = strategies pulled off in Chinese; role = friend / solo). |
 | `call.numbers_round` | `level`, `tried`, `right`, `solo` | 🔢 Numbers: a timed round ended (sent by the typer's device; level = small / hundreds / wan / price / phone / date). `call.activity_start`'s `scene` is the level the game opens on. |
 | `call.layout` | `preset` | Changed the call layout (▦). |
 | `call.review_open` | — | Opened a call review / lesson report. |

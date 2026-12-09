@@ -83,6 +83,12 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     if (s.booking) {
       parts.push(`Booking by phone (${s.booking.venue}): ${s.booking.fields_right}/${s.booking.fields_total} details booked right over ${s.booking.calls} call(s); what got lost on the phone: ${s.booking.missed.join(' ') || '—'}`);
     }
+    if (s.haggle) {
+      parts.push(`Haggling (${s.haggle.market}): ${s.haggle.deals} deal(s) over ${s.haggle.rounds} thing(s), ${s.haggle.on_target} at or under the aim, ${s.haggle.walked} walk-away(s); on average ${s.haggle.avg_pct}% of the way down to the vendor's lowest price`);
+    }
+    if (s.bill) {
+      parts.push(`Fighting to pay the bill: ${s.bill.won}/${s.bill.rounds} situation(s) ended the way the student wanted; ${s.bill.used}/${s.bill.total} strategies pulled off in Chinese: ${s.bill.phrases.join(' ') || '—'}`);
+    }
     for (const l of s.lines) parts.push(`- ${l}`);
   }
   const text = parts.join('\n');

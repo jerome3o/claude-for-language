@@ -400,3 +400,80 @@ describe('CallRoom: book by phone (打电话预订)', () => {
     expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, booking: { venue: 'restaurant', calls: 1, fields_right: 4, fields_total: 4, missed: [] } });
   });
 });
+
+describe('CallRoom: haggling at a market (讨价还价)', () => {
+  it('the student buys, the tutor sells; offers on one board for both, bad ones refused, a flood dropped; a deal is scored and kept', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'haggle-night-market' });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('haggle');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR });
+    expect(started.data).toEqual({ offers: [] });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+
+    await act(t, { type: 'haggle_offer', side: 'b', price: 120 });
+    await act(s, { type: 'haggle_offer', side: 'a', price: 40 });
+    expect(s.of('activity').at(-1)!.session!.data.offers).toEqual([{ by: 'b', price: 120 }, { by: 'a', price: 40 }]);
+    const v = t.of('activity').at(-1)!.session!.v;
+    // Refused: an offer as the other side, bad prices, accepting your own offer.
+    for (const bad of [
+      { type: 'haggle_offer', side: 'b', price: 30 },
+      { type: 'haggle_offer', side: 'a', price: 0 },
+      { type: 'haggle_offer', side: 'a', price: 12.5 },
+      { type: 'haggle_offer', side: 'a', price: '50' },
+      { type: 'haggle_deal' },
+    ]) await act(s, bad);
+    expect(t.of('activity').at(-1)!.session!.v).toBe(v);
+
+    // An offer flood: at most ARRANGE_MOVES_PER_SECOND land a second.
+    vi.setSystemTime(Date.now() + 1500);
+    for (let i = 0; i < 40; i++) await act(t, { type: 'haggle_offer', side: 'b', price: 100 - i });
+    const landed = t.of('activity').at(-1)!.session!.v - v;
+    expect(landed).toBeGreaterThan(0);
+    expect(landed).toBeLessThanOrEqual(10);
+    vi.setSystemTime(Date.now() + 1500);
+    await act(t, { type: 'haggle_offer', side: 'b', price: 60 });
+    await act(s, { type: 'haggle_deal' });
+    for (const ws of [t, s]) expect(ws.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', results: [{ round: 0, correct: true, answer: '60', by: STUDENT }] });
+
+    await act(t, { type: 'finish' });
+    await say(t, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe('haggle');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, haggle: { market: '夜市', rounds: 1, deals: 1, on_target: 1, walked: 0 } });
+  });
+});
+
+describe('CallRoom: fighting to pay the bill (抢着买单)', () => {
+  it('the tutor plays the friend: ticks and ends; the student cannot; the summary keeps the Chinese pulled off', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'bill-dinner' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('bill');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+
+    await act(s, { type: 'bill_tick', strategy: 'insist', on: true });
+    await act(s, { type: 'bill_end', payer: 'a' });
+    expect(t.of('activity').at(-1)!.session!.data.used).toEqual([]);
+    await act(t, { type: 'bill_tick', strategy: 'insist', on: true });
+    await act(t, { type: 'bill_tick', strategy: 'aa', on: true }); // not on this card
+    await act(t, { type: 'bill_tick', strategy: 'thanks', on: true });
+    expect(s.of('activity').at(-1)!.session!.data.used).toEqual(['thanks', 'insist']);
+    await act(t, { type: 'bill_end', payer: 'a' });
+    expect(s.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', results: [{ round: 0, correct: true, answer: 'a', items_right: 2, items_total: 4 }] });
+
+    await act(s, { type: 'finish' });
+    await say(s, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, bill: { rounds: 1, won: 1, used: 2, total: 4, phrases: ['你帮了我那么多忙，这顿我请。', '这次我请！'] } });
+  });
+});

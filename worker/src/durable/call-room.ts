@@ -162,6 +162,8 @@ const DEFAULT_STATE: PeerMediaState = { mic: true, cam: true, screen: false, rec
  * clients replay the edits the room hasn't confirmed on every rejoin.
  */
 const PERSIST_EVERY_MS = 400;
+/** Activity actions a device may send in a stream (drags, typing, offers, ticks): each takes a token from its move budget. */
+const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick']);
 
 export class CallRoom extends DurableObject<Env> {
   private board: BoardItem[] | null = null;
@@ -1109,8 +1111,9 @@ export class CallRoom extends DurableObject<Env> {
         return;
       }
       case 'activity_action': {
-        // A move flood (arrange the room) / a typing flood (book by phone's form, numbers' answers) is dropped before any work.
-        if ((msg.action?.type === 'arrange_move' || msg.action?.type === 'booking_set' || msg.action?.type === 'numbers_answer') && !this.takeMove(a.clientId)) return;
+        // A move flood (arrange the room) / a typing flood (book by phone's form, numbers' answers, haggling offers,
+        // the bill's ticks) is dropped before any work.
+        if (THROTTLED_ACTIONS.has(msg.action?.type) && !this.takeMove(a.clientId)) return;
         const cur = await this.activity();
         // A stale / refused action: tell just the sender what is true now, so their screen catches up.
         if (!cur || cur.session_id !== msg.session_id) {

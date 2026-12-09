@@ -490,6 +490,8 @@ fun CallRoute(nav: LabNav, id: String) {
                 arrangeChecked = vm.controller::arrangeChecked,
                 bookingConfirmed = vm.controller::bookingConfirmed,
                 numbersRound = vm.controller::numbersRound,
+                haggleEnded = vm.controller::haggleEnded,
+                billEnded = vm.controller::billEnded,
                 now = vm.controller::roomNow,
             ),
         ),

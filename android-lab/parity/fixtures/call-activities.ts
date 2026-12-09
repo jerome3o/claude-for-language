@@ -41,6 +41,19 @@ import {
   wordsYouNeeded,
   ARRANGE_SHAPES,
   ARRANGE_SCENES,
+  HAGGLE_MARKETS,
+  BILL_SPEC,
+  billKey,
+  billPayerOf,
+  billStrategies,
+  billSummary,
+  haggleDealPrice,
+  haggleKey,
+  haggleLastBy,
+  haggleLatest,
+  hagglePct,
+  haggleStars,
+  haggleSummary,
   arrangeShapeOps,
   arrangeBounds,
   arrangeNextTurn,
@@ -127,7 +140,8 @@ const ACTION_TYPES = [
   'next', 'skip', 'reset_round', 'swap_roles', 'restart', 'finish', 'pick', 'ask', 'play_audio', 'reveal', 'mark',
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
   'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set',
-  'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'bogus',
+  'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end',
+  'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -203,6 +217,12 @@ const garbage: Raw[] = [
   { type: 'booking_set' }, { type: 'booking_set', field: 'day' }, { type: 'booking_set', field: 3, value: '1' }, { type: 'booking_set', field: 'day', value: 3 },
   { type: 'booking_set', field: 'day', value: null }, { type: 'booking_set', field: 'constructor', value: 'x' }, { type: 'booking_set', field: 'x'.repeat(41), value: '1' },
   { type: 'booking_set', field: 'party', value: '04' }, { type: 'booking_set', field: 'surname', value: '王'.repeat(30) }, { type: 'booking_set', field: 'diet', value: 'veg,,beef' },
+  { type: 'haggle_offer' }, { type: 'haggle_offer', side: 'a' }, { type: 'haggle_offer', side: 'a', price: '50' }, { type: 'haggle_offer', side: 'c', price: 50 },
+  { type: 'haggle_offer', side: 'a', price: 0 }, { type: 'haggle_offer', side: 'b', price: 12.5 }, { type: 'haggle_offer', side: 'a', price: 100000 }, { type: 'haggle_offer', side: 'a', price: true },
+  { type: 'haggle_offer', side: null, price: 30 }, { type: 'haggle_offer', side: 'b', price: -0 }, { type: 'haggle_offer', side: 'a', price: 99999 }, { type: 'haggle_deal', price: 3 },
+  { type: 'bill_tick' }, { type: 'bill_tick', strategy: 'insist' }, { type: 'bill_tick', strategy: 'insist', on: 'yes' }, { type: 'bill_tick', strategy: 5, on: true },
+  { type: 'bill_tick', strategy: 'x'.repeat(41), on: true }, { type: 'bill_tick', strategy: 'constructor', on: true }, { type: 'bill_end' }, { type: 'bill_end', payer: 'c' },
+  { type: 'bill_end', payer: 1 }, { type: 'bill_end', payer: 'AA' },
 ];
 
 function actionPool(s: ActivitySession): Raw[] {
@@ -212,6 +232,23 @@ function actionPool(s: ActivitySession): Raw[] {
   ];
   if (r() < 0.15) out.push({ type: 'restart' });
   switch (spec.kind) {
+    case 'haggle': {
+      const g = spec.goods[s.round];
+      const last = haggleLatest(s.data.offers);
+      for (let i = 0; i < 5; i++) {
+        const side = pick(['a', 'b'] as const);
+        const price = r() < 0.2 && last ? last.price : g ? Math.max(1, Math.round(g.floor * 0.6 + r() * (g.list - g.floor * 0.6))) : 50;
+        out.push({ type: 'haggle_offer', side, price });
+      }
+      out.push({ type: 'haggle_deal' }, { type: 'haggle_deal' }, { type: 'haggle_walk' });
+      break;
+    }
+    case 'bill': {
+      const ids = [...(spec.situations[s.round]?.strategies ?? []), pick(spec.strategies).id, 'nope'];
+      for (let i = 0; i < 4; i++) out.push({ type: 'bill_tick', strategy: pick(ids), on: r() < 0.7 });
+      out.push({ type: 'bill_end', payer: pick(['a', 'b', 'aa'] as const) });
+      break;
+    }
     case 'describe':
       for (const o of s.data.options ?? []) out.push({ type: 'pick', option: o });
       out.push({ type: 'pick', option: spec.items[s.round]?.hanzi ?? '苹果' }, { type: 'pick', option: '不在' });
@@ -316,6 +353,26 @@ function happy(s: ActivitySession): [string, Raw][] {
   const spec = s.spec;
   const steps: [string, Raw][] = [];
   switch (spec.kind) {
+    case 'haggle': {
+      const g = spec.goods[s.round];
+      if (!g) break;
+      // The vendor opens, the buyer goes low, they meet; odd rounds the buyer walks away, every third the vendor accepts.
+      steps.push([A, { type: 'haggle_deal' }], [B, { type: 'haggle_offer', side: 'b', price: g.list }], [B, { type: 'haggle_offer', side: 'b', price: g.list }]);
+      steps.push([A, { type: 'haggle_offer', side: 'a', price: Math.max(1, g.floor - 10) }], [A, { type: 'haggle_offer', side: 'b', price: 5 }], [B, { type: 'haggle_offer', side: 'b', price: g.limit }]);
+      if (s.round % 2 === 1) steps.push([B, { type: 'haggle_walk' }], [A, { type: 'haggle_walk' }]);
+      else if (s.round % 3 === 0) steps.push([A, { type: 'haggle_offer', side: 'a', price: g.target }], [A, { type: 'haggle_deal' }], [B, { type: 'haggle_deal' }]);
+      else steps.push([B, { type: 'haggle_offer', side: 'b', price: g.target + 1 }], [A, { type: 'haggle_deal' }]);
+      steps.push([A, { type: 'haggle_offer', side: 'a', price: 3 }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'bill': {
+      const sit = spec.situations[s.round];
+      if (!sit) break;
+      steps.push([A, { type: 'bill_tick', strategy: sit.strategies[0], on: true }], [B, { type: 'bill_tick', strategy: sit.strategies[sit.strategies.length - 1], on: true }]);
+      steps.push([B, { type: 'bill_tick', strategy: sit.strategies[0], on: true }], [B, { type: 'bill_tick', strategy: sit.strategies[0], on: true }], [B, { type: 'bill_tick', strategy: sit.strategies[1], on: s.round % 2 === 0 }]);
+      steps.push([A, { type: 'bill_end', payer: 'a' }], [B, { type: 'bill_end', payer: (['a', 'b', 'aa'] as const)[s.round % 3] }], [B, { type: 'bill_tick', strategy: sit.strategies[1], on: true }], [H, { type: 'next' }]);
+      break;
+    }
     case 'describe': {
       const opts = s.data.options ?? [];
       steps.push([B, { type: 'pick', option: s.round % 2 === 0 ? spec.items[s.round].hanzi : opts.find((o) => o !== spec.items[s.round].hanzi) ?? opts[0] }]);
@@ -807,6 +864,75 @@ const numbersTallies = [
   [{ round: 0, correct: null, answer: 'phone', items_right: 0, items_total: 30, detail: Array.from({ length: 30 }, (_, i) => `${i} — skipped ✗`) }],
 ].map((results) => ({ results, tally: numbersTally(results as never), summary: numbersSummary(results as never) }));
 
+// ---- 💰 haggle / 🧾 bill: the score helpers, the answer keys, the summaries, odd specs.
+const night = HAGGLE_MARKETS[0];
+const haggleVectors = HAGGLE_MARKETS.flatMap((spec) => spec.goods.map((g, round) => ({
+  id: spec.id,
+  round,
+  pct: [0, 1, g.floor - 1, g.floor, g.target, g.target + 1, g.limit, Math.round((g.list + g.floor) / 2), g.list - 1, g.list, g.list + 50].map((p) => ({ p, pct: hagglePct(g, p), stars: haggleStars(g, p) })),
+  key: haggleKey(spec, round),
+})));
+const haggleOddGoods = [{ ...night.goods[0], list: 50, floor: 50 }, { ...night.goods[0], list: 40, floor: 60 }, { ...night.goods[0], list: 7, floor: 2 }];
+const haggleOddPct = haggleOddGoods.flatMap((g) => [1, 2, 3, 4, 5, 6, 7, 49, 50, 51, 60, 61].map((p) => ({ g, p, pct: hagglePct(g, p) })));
+const haggleResults = [
+  [], [{ round: 0, correct: null, skipped: true, answer: '60' }],
+  [{ round: 0, correct: true, answer: '60' }, { round: 1, correct: false, answer: 'walk' }, { round: 2, correct: false, answer: '299' }, { round: 3, correct: false, answer: '007' }, { round: 9, correct: true, answer: '1' }, { round: 4, correct: false, answer: '123456' }, { round: 4, correct: false, answer: '' }],
+];
+const haggleTallies = haggleResults.map((results) => ({
+  results,
+  summary: haggleSummary({ spec: night, results: results as never }),
+  prices: results.map((x) => haggleDealPrice(x as never)),
+}));
+const boards = [[], [{ by: 'a', price: 3 }], [{ by: 'b', price: 120 }, { by: 'a', price: 40 }, { by: 'b', price: 90 }]] as const;
+const haggleBoards = boards.map((offers) => ({ offers, latest: haggleLatest(offers as never), a: haggleLastBy(offers as never, 'a'), b: haggleLastBy(offers as never, 'b') }));
+const haggleOdd = [
+  { ...night, id: 'hg-odd-1', market: { hanzi: '', pinyin: '', english: '' }, goods: [], buyer_phrases: [] },
+  {
+    ...night,
+    id: 'hg-odd-2',
+    tactics: [...night.tactics, night.tactics[0], { id: 'x', emoji: '', english: '', hint: '', say: [] }, { id: '', emoji: '', english: 'e', hint: '', say: [{ hanzi: '好', pinyin: '', english: 'ok' }] }],
+    goods: [{ ...night.goods[0], list: 10, floor: 20, tactic: 'nope' }, { ...night.goods[1], list: 0 }, { ...night.goods[2], drops: [], item: { hanzi: '', pinyin: '', english: '' } }, { ...night.goods[3], target: 300, limit: 300 }],
+    vendor_phrases: [],
+  },
+];
+const billResults = [
+  [], [{ round: 0, correct: true, skipped: true, answer: 'a' }],
+  [{ round: 0, correct: true, answer: 'a', items_right: 2, items_total: 4, detail: ['x', '✓ a', '· b', '✓ c', '✓ d', '✓ e'] }, { round: 1, correct: false, answer: 'aa', items_right: 1, detail: ['x', '✓ a'] }, { round: 2, correct: false, answer: 'zz' }, { round: 7, correct: true, answer: 'b', items_total: 3, detail: ['✓ a', '✓ b'] }, { round: 3, correct: true, answer: 'b', detail: ['y', '✓ a', '✓ b', '✓ c'] }],
+];
+const billTallies = billResults.map((results) => ({
+  results,
+  summary: billSummary({ spec: BILL_SPEC, results: results as never }),
+  payers: results.map((x) => billPayerOf(x as never)),
+}));
+const billKeys = { all: billKey(BILL_SPEC, null).map((t) => t.id), rounds: [-1, 0, 1, 2, 3, 4, 5, 6, 99].map((round) => ({ round, key: billKey(BILL_SPEC, round).map((t) => t.id), strategies: billStrategies(BILL_SPEC, round).map((t) => t.id) })) };
+const billOdd = [
+  { ...BILL_SPEC, id: 'bl-odd-1', situations: [], guest_phrases: [] },
+  {
+    ...BILL_SPEC,
+    id: 'bl-odd-2',
+    strategies: [...BILL_SPEC.strategies, BILL_SPEC.strategies[0], { id: 'x', emoji: '', english: '', gesture: '', say: [{ hanzi: '好', pinyin: '', english: '' }] }, { id: 'y'.repeat(41), emoji: '', english: 'e', gesture: '', say: [] }],
+    situations: [
+      { ...BILL_SPEC.situations[0], strategies: ['insist', 'insist', 'nope'], goal: 'c' as never, amount: 0 },
+      { ...BILL_SPEC.situations[1], strategies: ['insist', 'grab'], lines: [], title: { hanzi: '', pinyin: '', english: '' } },
+      { ...BILL_SPEC.situations[2], strategies: ['insist', 'grab', 'aa', 'scan', 'turn'] },
+    ],
+    host_phrases: [],
+  },
+  // Plays: a situation whose card names an unknown strategy (left out of the card and the ticks).
+  { ...BILL_SPEC, id: 'bl-odd-3', situations: [{ ...BILL_SPEC.situations[0], strategies: ['insist', 'nope', 'grab', 'insist'] }] },
+];
+const billOddRuns = billOdd.slice(2).map((spec) => {
+  let s = startActivity(spec, { sessionId: `odd-${spec.id}`, starter: T, tutor: T, present: [T, S], names: NAMES, now: 5 });
+  const first = s;
+  const steps = [];
+  for (const [actor, action] of [[T, { type: 'bill_tick', strategy: 'nope', on: true }], [T, { type: 'bill_tick', strategy: 'grab', on: true }], [T, { type: 'bill_tick', strategy: 'insist', on: true }], [T, { type: 'bill_end', payer: 'aa' }]] as [string, Raw][]) {
+    const next = reduceActivity(s, action as never, actor, 10 + steps.length);
+    steps.push({ actor, action, now: 10 + steps.length, session: next, view: snapshot(next) });
+    if (next) s = next;
+  }
+  return { spec, first, steps };
+});
+
 const tallies = [
   [], [{ round: 0, correct: null, skipped: true }], [{ round: 0, correct: true, items_right: 3, items_total: 3 }, { round: 1, correct: false, items_right: 2 }, { round: 2, correct: false, items_total: 5 }],
 ];
@@ -833,6 +959,15 @@ writeFileSync(
     booking_values: bookingValues,
     booking_odd: bookingOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
     booking_playable: { spec: bookingPlayable, problems: validateActivitySpec(bookingPlayable), deals: Array.from({ length: 30 }, (_, i) => bookingDeal(bookingPlayable, `p${i}`, 0, i)) },
+    haggle_vectors: haggleVectors,
+    haggle_odd_pct: haggleOddPct,
+    haggle_tallies: haggleTallies,
+    haggle_boards: haggleBoards,
+    haggle_odd: haggleOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec as never), total: totalRounds(spec as never) })),
+    bill_tallies: billTallies,
+    bill_keys: billKeys,
+    bill_odd: billOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec as never), total: totalRounds(spec as never) })),
+    bill_odd_runs: billOddRuns,
     numbers_spec: NUMBERS_SPEC,
     numbers_readings: numbersReadings,
     numbers_deals: numbersDeals,
