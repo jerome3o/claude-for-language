@@ -240,6 +240,33 @@ jobs:
           workingDirectory: mcp-server
           command: deploy
 
+      # The custom domains (docs/ARCHITECTURE.md "Addresses"): api.jeromelanguage.com -> the API worker,
+      # mcp.jeromelanguage.com -> the MCP server, beside their workers.dev URLs. Attached here through the
+      # Workers Custom Domains API (what `routes = [{ custom_domain = true }]` would do; that breaks local
+      # `wrangler dev`). Idempotent; never takes a hostname from another worker or overwrites a DNS record.
+      # Non-fatal: if the token can't (it needs Workers Routes + DNS edit on the zone), the deploy stays
+      # green and the step shows the API's error; the workers.dev URLs work either way.
+      - name: Attach custom domains
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT }}
+        run: |
+          failed=0
+          for pair in "chinese-learning-api api.jeromelanguage.com" "chinese-learning-mcp mcp.jeromelanguage.com"; do
+            set -- $pair
+            body="{\"override_scope\":true,\"override_existing_origin\":false,\"override_existing_dns_record\":false,\"origins\":[{\"hostname\":\"$2\"}]}"
+            res=$(curl -sS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$1/domains/records" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" --data "$body" || true)
+            if echo "$res" | grep -q '"success":[[:space:]]*true'; then
+              echo "attached $2 -> $1"
+            else
+              echo "::warning::Could not attach $2 to $1: $(echo "$res" | head -c 600)"
+              failed=1
+            fi
+          done
+          exit $failed
+
       - name: Set MCP Server Secrets
         working-directory: mcp-server
         run: |
