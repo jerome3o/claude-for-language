@@ -3,7 +3,7 @@
  * `compose_audio_lesson` tool's description carries and docs/AUDIO_LESSONS.md "Composed lessons"
  * repeats. Keep it in step with the validator.
  */
-import { COMPOSED_DEFAULTS as D, COMPOSED_LIMITS as L, COMPOSED_RATES as R, COMPOSED_SCRIPT_LIMITS as SCRIPT_LIMITS } from './composed-limits';
+import { COMPOSED_DEFAULTS as D, COMPOSED_LIMITS as L, COMPOSED_RATES as R, COMPOSED_SAY as S, COMPOSED_SCRIPT_LIMITS as SCRIPT_LIMITS } from './composed-limits';
 
 export const COMPOSED_SPEC_DOC = `A COMPOSED audio lesson is a JSON plan of BLOCKS that compiles, deterministically, into one MP3 with chapters and a transcript (hanzi + pinyin + English per line). No model rewrites it: what you write is what is said.
 
@@ -31,6 +31,9 @@ HIGH-LEVEL (expand to the blocks above; every default can be overridden)
 
 REAL AUDIO FROM THE LESSON
 - clip — { "type": "clip", "from_ms", "to_ms", "speaker"?: "me" (default: the learner's own microphone) | "tutor" | "other", "call_id"? (default: the plan's source lesson), "label"? (shown above it, default "你在课上说的" / "老师在课上说的"), "after_ms"? (${D.clipAfter}) } → plays that moment of the recorded video lesson, cut from that person's own microphone (no one else's voice in it), levelled to the voices' loudness. from_ms / to_ms are LESSON time — ms from the start of the lesson, as get_lesson_for_recap gives each line with times: "ms" (pad ~200 ms either side). ≤ ${L.maxClipMs / 1000} s each, ≤ ${L.maxClips} clips. Needs "source" (or call_id) — only a lesson you were in. The dry run shows each clip as "🎙 label" + the transcript line(s) inside the window (check it is the sentence you want) and refuses a clip with no recording there. The transcript shows the transcribed text; not spoken by TTS.
+
+THE LEARNER'S TURN (hands-free "say it back")
+- say — { "type": "say", "hanzi", "pinyin"?, "english"? (shown, not spoken), "prompt"? (a short Chinese line said before, default "${S.defaultPrompt}"; e.g. "你应该说："), "times"? (right takes needed, 1–${S.maxTimes}, default ${S.times}), "max_tries"? (times–${S.maxTriesLimit}, default ${S.maxTries}), "listen_ms"? (how long the microphone waits for him to start, ${S.minListenMs}–${S.maxListenMs}, default ${S.listenMs}), "model_before"? (true: the model sentence before his turn — he repeats it; false: after it — he recalls it first, e.g. after an "en" prompt), "check"? ("repeat" — the only kind so far: say this exact sentence), "rate"? ("slow"), "voice"?, "after_ms"? (${S.after}) } → a chime, the prompt, the model sentence, then a pause. In the app's hands-free mode the player STOPS there, listens, checks what he says with the spoken-answer rules (tones / homophones / a swallowed 了 tolerated) and dings (right) or buzzes (wrong, then the model again) until he has said it right "times" times or used max_tries (then the model once more and on); 很好 at the end. Listening passively (or in a podcast app) it is just the chime, the prompt, the model and a pause to say it in. ≤ ${S.maxBlocks} say blocks. Use them after a sentence has been taught (drill / word_focus / structure), one sentence each — the sentence he should be able to say. The dry run lists them ("say_points").
 
 Limits: ≤ ${L.maxBlocks} blocks, about ${L.maxMinutes} minutes (estimated), ≤ ${SCRIPT_LIMITS.maxUniqueSpeech} DIFFERENT clips (a line said again reuses its clip — repetition is free, new lines are not), ≤ ${SCRIPT_LIMITS.maxSegments} segments, ≤ ${SCRIPT_LIMITS.maxChapters} chapters.
 

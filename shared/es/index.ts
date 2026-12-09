@@ -3,3 +3,4 @@ export * from './app';
 export * from './standard';
 export * from './voices';
 export * from './match';
+export * from './answer';

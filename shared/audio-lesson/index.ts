@@ -14,3 +14,4 @@ export * from './chapter-pinyin';
 export * from './composed';
 export * from './composed-doc';
 export * from './composed-sample';
+export * from './say';

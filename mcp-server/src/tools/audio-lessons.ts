@@ -64,6 +64,19 @@ export function lessonForChat(l: AudioLessonDetail, transcript: 'none' | 'chines
               return t.english ? `${text} — ${t.english}` : text;
             }),
         }),
+    // A composed lesson's say turns (the app's hands-free mode stops, listens and checks there).
+    ...(l.say_points?.length
+      ? {
+          say_points: l.say_points.map((p) => ({
+            at: `${Math.floor(p.at_ms / 60000)}:${String(Math.floor((p.at_ms % 60000) / 1000)).padStart(2, '0')}`,
+            hanzi: p.hanzi,
+            ...(p.english ? { english: p.english } : {}),
+            check: p.check,
+            times: p.times,
+            max_tries: p.max_tries,
+          })),
+        }
+      : {}),
     usage: l.usage,
     ...(l.notice ? { notice: l.notice } : {}),
     ...(l.for_relationship_id ? { for_relationship_id: l.for_relationship_id } : {}),

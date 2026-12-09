@@ -1,0 +1,150 @@
+/* Say it back (SayTurnCard.tsx): the hands-free turn in the (always dark) audio-lesson player. */
+.say-card {
+  margin: 0 0 0.9rem;
+  padding: 0.9rem 1rem;
+  border-radius: 16px;
+  border: 1px solid rgba(165, 180, 252, 0.45);
+  background: rgba(99, 102, 241, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.say-card.say-phase-listening {
+  border-color: rgba(252, 165, 165, 0.8);
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.say-card.say-phase-praise {
+  border-color: rgba(134, 239, 172, 0.8);
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.say-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.say-card-mic {
+  font-size: 1.15rem;
+}
+
+.say-phase-listening .say-card-mic {
+  animation: say-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes say-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.2); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .say-phase-listening .say-card-mic { animation: none; }
+}
+
+.say-card-title {
+  flex: 1;
+}
+
+.say-card-dots {
+  letter-spacing: 0.2em;
+  color: #86efac;
+  font-size: 1.05rem;
+}
+
+.say-card-english {
+  color: #cbd5e1;
+  font-size: 1rem;
+}
+
+.say-card-hanzi {
+  font-size: 1.6rem;
+  line-height: 1.3;
+  color: #f8fafc;
+}
+
+.say-card-pinyin {
+  color: #a5b4fc;
+  font-size: 1rem;
+}
+
+.say-card-hidden {
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.say-card-status {
+  min-height: 1.4rem;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.say-card-said {
+  font-size: 1.1rem;
+  color: #e2e8f0;
+}
+
+.say-card-said.is-right { color: #86efac; }
+.say-card-said.is-wrong { color: #fca5a5; }
+
+.say-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+
+.say-card-tries {
+  color: #94a3b8;
+  font-size: 0.85rem;
+}
+
+.say-card .btn.btn-secondary {
+  min-height: 44px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: inherit;
+  padding: 0 1rem;
+}
+
+.say-card-fine,
+.say-card-notice,
+.al-handsfree-note {
+  color: #94a3b8;
+  font-size: 0.85rem;
+}
+
+.say-card-notice {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(251, 191, 36, 0.12);
+  color: #fde68a;
+}
+
+.al-handsfree-note {
+  margin: -0.25rem 0 0.75rem;
+}
+
+/* A transcript row with a turn after it. */
+.al-say-badge {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  background: rgba(165, 180, 252, 0.18);
+  color: #c7d2fe;
+  white-space: nowrap;
+}
+
+.al-say-badge.is-done {
+  background: rgba(134, 239, 172, 0.18);
+  color: #bbf7d0;
+}

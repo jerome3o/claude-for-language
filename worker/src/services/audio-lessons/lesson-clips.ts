@@ -17,7 +17,7 @@ import { lessonTimeBase } from '../calls/recap';
 import { lessonMaterial } from '../calls/lessons';
 import { listPieces, getPiece, type PieceRow } from '../calls/recording';
 import { callMemberIds, getCall, requireCall, type CallRow } from '../calls/store';
-import { cutRecordingToMp3, recordingFormat, type CutClip, type RecordingFormat } from './recorded-clip';
+import { CLIP_MIN_AUDIO_MS, cutRecordingToMp3, recordingFormat, recordingPackets, RecordingClipError, windowAudioMs, type CutClip, type OpusStream, type RecordingFormat } from './recorded-clip';
 
 /** A piece of unknown length is taken to last this long (pieces are cut every 5 minutes). */
 const PIECE_FALLBACK_MS = 5 * 60_000 + 30_000;
@@ -81,11 +81,17 @@ export async function resolveComposedClips(
   userId: string,
   plan: ComposedPlan | null,
   source: { call_id?: string } | null,
+  /**
+   * The recordings' bucket: each clip's window is checked for audio the way the render does (packets read,
+   * nothing decoded — `windowAudioMs`), so a silent moment is refused at the dry run, every one in one answer.
+   */
+  bucket?: R2Bucket,
 ): Promise<{ resolved: Map<number, ResolvedComposedClip>; problems: string[] }> {
   const resolved = new Map<number, ResolvedComposedClip>();
   const problems: string[] = [];
   if (!plan || !Array.isArray(plan.blocks)) return { resolved, problems };
   const lessons = new Map<string, LessonContext | null>();
+  const streams = new Map<string, OpusStream | string>();
   for (let i = 0; i < plan.blocks.length; i++) {
     const b = plan.blocks[i];
     if (!b || b.type !== 'clip') continue;
@@ -125,6 +131,18 @@ export async function resolveComposedClips(
       problems.push(`${where}: that part was recorded as ${piece.mime_type} (Safari), which can't be cut yet — only WebM / Ogg Opus pieces (Chrome, the Android apps)`);
       continue;
     }
+    if (bucket) {
+      if (!streams.has(piece.id)) streams.set(piece.id, await readPacketsOrReason(bucket, piece));
+      const stream = streams.get(piece.id)!;
+      if (typeof stream === 'string') {
+        problems.push(`${where}: the recording at ${at} can't be read (${stream})`);
+        continue;
+      }
+      if (windowAudioMs(stream, Math.max(0, from - piece.started_at), to - piece.started_at) < CLIP_MIN_AUDIO_MS) {
+        problems.push(`${where}: the recording has no audio at ${at}–${formatClock(b.to_ms)} (the microphone was silent or not recording then) — pick another moment from get_lesson_for_recap`);
+        continue;
+      }
+    }
     // What was said: that speaker's lines mostly inside the window.
     const lines = ctx.segments.filter((s) => {
       if (s.user_id !== who) return false;
@@ -143,6 +161,18 @@ export async function resolveComposedClips(
     });
   }
   return { resolved, problems };
+}
+
+/** A piece's Opus packets (no decoding), or why it can't be read. */
+async function readPacketsOrReason(bucket: R2Bucket, piece: PieceRow): Promise<OpusStream | string> {
+  const obj = piece.audio_key ? await bucket.get(piece.audio_key) : null;
+  if (!obj) return 'the recording is gone';
+  try {
+    return recordingPackets(new Uint8Array(await obj.arrayBuffer()), recordingFormat(piece.mime_type, piece.audio_key));
+  } catch (err) {
+    if (err instanceof RecordingClipError) return err.message;
+    throw err;
+  }
 }
 
 export class LessonClipError extends Error {}

@@ -6,7 +6,10 @@
 import { hasHan } from './compile';
 import { charToneProblems } from './tones';
 import { charNoteProblems, type CharLink } from './characters';
-import type { AudioLessonScript, DialoguePlan, LessonClipRef, SleepPlan } from './types';
+import type { AudioLessonScript, DialoguePlan, LessonClipRef, LessonCue, SleepPlan } from './types';
+
+/** The length of a chime as the estimates count it (worker cue.ts makes it ~0.65 s). */
+export const CUE_ESTIMATE_MS = 650;
 
 export const SCRIPT_LIMITS = {
   /** Characters in one speech segment (one TTS call). */
@@ -244,6 +247,11 @@ export function validateScript(script: AudioLessonScript): string[] {
       if (!(s.ms >= 0 && s.ms <= SCRIPT_LIMITS.maxPauseMs)) problems.push(`segments[${i}]: pause must be 0–${SCRIPT_LIMITS.maxPauseMs} ms`);
       return;
     }
+    // A chime (a say block's "your turn"): made by the worker, never spoken.
+    if (s.voice === 'cue' || s.cue) {
+      if (s.voice !== 'cue' || s.cue !== 'say') problems.push(`segments[${i}]: a cue needs the voice "cue" and a known chime`);
+      return;
+    }
     // A lesson clip: real audio, its text is only what was said (any language, never spoken by TTS).
     if (s.voice === 'recording' || s.clip) {
       const problem = s.voice === 'recording' ? clipRefProblems(s.clip) : 'a clip must have the voice "recording"';
@@ -268,8 +276,9 @@ export function validateScript(script: AudioLessonScript): string[] {
  * The identity of a clip: the same text, voice, language and rate is made once. A lesson clip is
  * its recording and window (the same moment played twice is cut once).
  */
-export function speechKey(s: { lang: string; voice: string; rate: number; text: string; clip?: LessonClipRef }): string {
+export function speechKey(s: { lang: string; voice: string; rate: number; text: string; clip?: LessonClipRef; cue?: LessonCue }): string {
   if (s.clip) return `clip|${s.clip.piece_id}|${s.clip.from_ms}|${s.clip.to_ms}`;
+  if (s.cue) return `cue|${s.cue}`;
   return `${s.lang}|${s.voice}|${s.rate.toFixed(2)}|${s.text}`;
 }
 
@@ -281,6 +290,8 @@ export interface UniqueSpeech {
   rate: number;
   text: string;
   clip?: LessonClipRef;
+  /** A chime the worker synthesises (never TTS). */
+  cue?: LessonCue;
 }
 
 /** The distinct clips a script needs, in first-use order. */
@@ -289,7 +300,7 @@ export function uniqueSpeech(script: AudioLessonScript): UniqueSpeech[] {
   for (const s of script.segments) {
     if (s.kind !== 'speech') continue;
     const key = speechKey(s);
-    if (!seen.has(key)) seen.set(key, { key, lang: s.lang, voice: s.voice, rate: s.rate, text: s.text, ...(s.clip ? { clip: s.clip } : {}) });
+    if (!seen.has(key)) seen.set(key, { key, lang: s.lang, voice: s.voice, rate: s.rate, text: s.text, ...(s.clip ? { clip: s.clip } : {}), ...(s.cue ? { cue: s.cue } : {}) });
   }
   return [...seen.values()];
 }
@@ -300,6 +311,7 @@ export function estimateScriptMs(script: AudioLessonScript): number {
   for (const s of script.segments) {
     if (s.kind === 'pause') ms += s.ms;
     else if (s.clip) ms += s.clip.to_ms - s.clip.from_ms;
+    else if (s.cue) ms += CUE_ESTIMATE_MS;
     else if (s.lang === 'zh') ms += ([...s.text].filter((c) => hasHan(c)).length * 260) / s.rate + 300;
     else ms += (s.text.split(/\s+/).length * 380) / s.rate + 200;
   }
@@ -311,7 +323,7 @@ export function speechChars(script: AudioLessonScript): { zh: number; en: number
   let zh = 0;
   let en = 0;
   // Lesson clips are cut from a recording: no TTS.
-  const unique = uniqueSpeech(script).filter((u) => !u.clip);
+  const unique = uniqueSpeech(script).filter((u) => !u.clip && !u.cue);
   for (const u of unique) {
     if (u.lang === 'zh') zh += [...u.text].length;
     else en += u.text.length;

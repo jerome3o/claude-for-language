@@ -5,6 +5,7 @@
  */
 import type {
   AudioLessonChapter,
+  AudioLessonSayPoint,
   AudioLessonDetail,
   AudioLessonFormat,
   AudioLessonInput,
@@ -109,7 +110,7 @@ function storyNotice(planJson: string | null): string | null {
 }
 
 export function lessonDetail(row: AudioLessonRow): AudioLessonDetail {
-  const timeline = parse<{ chapters: AudioLessonChapter[]; transcript: AudioLessonTranscriptLine[] }>(row.timeline_json, { chapters: [], transcript: [] });
+  const timeline = parse<{ chapters: AudioLessonChapter[]; transcript: AudioLessonTranscriptLine[]; say_points?: AudioLessonSayPoint[] }>(row.timeline_json, { chapters: [], transcript: [] });
   const script = parse<AudioLessonScript | null>(row.script_json, null);
   const words = parse<LessonWord[]>(row.words_json, []);
   return {
@@ -123,6 +124,8 @@ export function lessonDetail(row: AudioLessonRow): AudioLessonDetail {
     usage: parse<AudioLessonUsage | null>(row.usage_json, null),
     for_relationship_id: row.for_relationship_id,
     ...(row.format === 'story' ? { notice: storyNotice(row.plan_json) } : {}),
+    // A composed lesson's say turns (hands-free mode in the players).
+    ...(timeline.say_points?.length ? { say_points: timeline.say_points } : {}),
   };
 }
 
