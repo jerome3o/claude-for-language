@@ -164,8 +164,15 @@ export const INSTANT_CHIP_LABEL: Record<InstantChip['id'], string> = {
 
 /** While Claude's own check of the same answer runs (a surface with a Claude grade): "Clear · checking…". */
 export const INSTANT_CHECKING_SUFFIX = ' · checking…';
-export const INSTANT_SAY_BETTER_LABEL = '✨ Say it better';
-export const INSTANT_COACH_LABEL = 'Open in Coach';
+/**
+ * The instant line's coach link (Dec 2026: a small text link inside the expanded better version — never a big button;
+ * Jerome: "I don't like how big the 'say it more naturally' and the 'open coach' buttons are").
+ */
+export const INSTANT_COACH_LABEL = 'Open in Coach ›';
+/** The expanded better version's label. */
+export const INSTANT_BETTER_LABEL = 'A better way to say it';
+/** The first chip's glyph once the better version is ready (it was ≈ / nothing, then a tiny spinner while it was made). */
+export const INSTANT_BETTER_READY_GLYPH = '✨';
 /** The read card's "You said" chip when the word was used in a sentence. */
 export const INSTANT_USED_IN_SENTENCE = 'Used in a sentence';
 
@@ -181,13 +188,17 @@ export interface InstantView {
    */
   quiet: boolean;
   chips: InstantChip[];
-  /** Offer ✨ Say it better (Claude rewrites his sentence minimally): a flag, or unsure. */
-  improve: boolean;
   /**
-   * Open in Coach beside Say it better (`button`), or none (null). The clean read's small "💬 Coach" pill went in Nov
-   * 2026 with the quiet read: the card's ⋯ → Sentence coach still opens it.
+   * Make the better version AUTOMATICALLY (the small model rewrites his sentence minimally, no tap — Dec 2026, Jerome:
+   * "if that gets flagged, we should automatically spin up Haiku to generate a more natural version"): a flag, or unsure
+   * with something small — never while Claude checks the same answer.
    */
-  coach: 'button' | null;
+  better: boolean;
+  /**
+   * The small "Open in Coach ›" text link inside the expanded better version (`link`), or none (null). Never a big
+   * button (Dec 2026). The card's ⋯ → Sentence coach still opens it on a quiet read.
+   */
+  coach: 'link' | null;
   /** The instant ✓ counts as the final word (only `clean`, only on a surface that allows it). */
   final: boolean;
   /** What a screen reader says for the line. */
@@ -220,25 +231,43 @@ export function instantView(result: InstantResult | null, opts: { claudeChecking
   });
   const quiet = isQuietInstant(result);
   let chips: InstantChip[];
-  let improve: boolean;
+  let better: boolean;
   let coach: InstantView['coach'];
   if (result.route === 'flagged') {
     chips = result.flags.slice(0, INSTANT_MAX_CHIPS).map((f) => chip(f, 'flag'));
-    improve = true;
-    coach = 'button';
+    better = !checking;
+    coach = checking ? null : 'link';
   } else if (quiet) {
     // Silence means it's fine: the green "You said" box alone (the card's ⋯ → Sentence coach is still there).
     chips = [];
-    improve = false;
+    better = false;
     coach = null;
   } else {
     // Unsure with something small (a minor error, understandable 3, meaning "partly").
     chips = [chip('mostly_clear', 'neutral', checking)];
-    improve = !checking;
-    coach = checking ? null : 'button';
+    better = !checking;
+    coach = checking ? null : 'link';
   }
   const final = result.route === 'clean' && !checking && !!opts.allowFinal;
-  return { quiet, chips, improve, coach, final, label: chips.map((c) => c.label).join(', ') };
+  return { quiet, chips, better, coach, final, label: chips.map((c) => c.label).join(', ') };
+}
+
+/**
+ * Where the automatic better version is (docs/INSTANT_FEEDBACK.md "The better version, automatically"): `none` = not
+ * asked (offline, no fix request, a quiet read), `loading` = the small model is rewriting it, `ready` = there is one,
+ * `same` = it found nothing to change, `failed` = it couldn't (busy, declined, offline on the way).
+ */
+export type InstantBetterStatus = 'none' | 'loading' | 'ready' | 'same' | 'failed';
+
+/**
+ * The glyph in front of a chip. Only the FIRST chip carries the better version's state: a tiny spinner while it is
+ * made (`spinner`), ✨ once it is ready (tap the pill / the grey line to expand it); otherwise — and on every other
+ * chip, and when it found nothing or failed — the tone's own glyph: ≈ a flag, ✓ good, nothing for a neutral chip.
+ */
+export function instantChipLead(tone: InstantChipTone, better: InstantBetterStatus, first: boolean): 'spinner' | '✨' | '≈' | '✓' | '' {
+  if (first && better === 'loading') return 'spinner';
+  if (first && better === 'ready') return INSTANT_BETTER_READY_GLYPH;
+  return tone === 'good' ? '✓' : tone === 'flag' ? '≈' : '';
 }
 
 // ============ The sentence's tone (word ✓, sentence ✓ / ≈ / ✗) ============

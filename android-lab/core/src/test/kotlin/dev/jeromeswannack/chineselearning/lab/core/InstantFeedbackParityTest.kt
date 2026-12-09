@@ -69,7 +69,7 @@ class InstantFeedbackParityTest {
                 val chips = ev["chips"]!!.jsonArray.map { c -> c.jsonObject.let { InstantFeedback.Chip(it["id"]!!.str!!, it["label"]!!.str!!, it["tone"]!!.str!!) } }
                 assertEquals(chips, view.chips, vo.toString())
                 assertEquals(ev["quiet"]!!.jsonPrimitive.boolean, view.quiet, vo.toString())
-                assertEquals(ev["improve"]!!.jsonPrimitive.boolean, view.improve, vo.toString())
+                assertEquals(ev["better"]!!.jsonPrimitive.boolean, view.better, vo.toString())
                 assertEquals(ev["coach"]!!.str, view.coach, vo.toString())
                 assertEquals(ev["final"]!!.jsonPrimitive.boolean, view.final, vo.toString())
                 assertEquals(ev["label"]!!.str, view.label, vo.toString())
@@ -191,7 +191,13 @@ class InstantFeedbackParityTest {
         val labels = f["labels"]!!.jsonObject
         assertEquals(labels["chips"]!!.jsonObject.mapValues { it.value.str }, InstantFeedback.CHIP_LABEL)
         assertEquals(labels["coach"]!!.str, InstantFeedback.COACH_LABEL)
-        assertEquals(labels["sayBetter"]!!.str, InstantFeedback.SAY_BETTER_LABEL)
+        assertEquals(labels["better"]!!.str, InstantFeedback.BETTER_LABEL)
+        assertEquals(labels["betterReady"]!!.str, InstantFeedback.BETTER_READY_GLYPH)
+        // Dec 2026: the first chip carries the automatic better version (spinner → ✨); ≈ / ✓ / nothing otherwise.
+        for (c in f["chipLeads"]!!.jsonArray) {
+            val o = c.jsonObject
+            assertEquals(o["lead"]!!.str, InstantFeedback.chipLead(o["tone"]!!.str!!, o["better"]!!.str!!, o["first"]!!.jsonPrimitive.boolean), o.toString())
+        }
         assertEquals(labels["usedInSentence"]!!.str, InstantFeedback.USED_IN_SENTENCE)
     }
 

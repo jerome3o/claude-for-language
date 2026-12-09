@@ -6,8 +6,9 @@ import { skipFirstCardExplainer } from './fixtures/explainer';
  * sentence"). Jerome, Nov 2026: "when I see a Chinese word I want to be able to use it in a SENTENCE instead of just
  * saying the word, and get immediate feedback". The take that contains the word plus ≥ 2 more characters is a sentence
  * attempt: "✓ Used in a sentence" (the reading counts), then Jev's instant read — the worker's E2E stand-in
- * (services/instant-feedback.ts `fakeInstantSignals`, hermetic) — and, when flagged, ✨ Say it better (the sentence-making
- * fix path's stand-in) with ▶ + 🎤 Say it, and Open in Coach.
+ * (services/instant-feedback.ts `fakeInstantSignals`, hermetic) — and, when flagged, the better version made
+ * automatically (the sentence-making fix path's stand-in, `fast: true`): a spinner on the small pill, then ✨ and the
+ * grey line; a tap expands it (▶ + 🎤 Say it, "Open in Coach ›"). No big buttons (Dec 2026).
  */
 test.use({
   viewport: { width: 412, height: 915 },
@@ -115,26 +116,56 @@ test('a natural sentence: the green box alone — ✓ 银行 + ✓ Good sentence
   await shot(page, 'read-sentence-03-clean');
 });
 
-test('a flagged sentence: ≈ Could be more natural, ✨ Say it better → the rewrite with why, ▶ + 🎤 Say it, Open in Coach', async ({ page, request }) => {
+test('a flagged sentence: the small ≈ pill, the better version made automatically (spinner → ✨ + the grey line), a tap expands it — no big buttons', async ({ page, request }) => {
   test.setTimeout(120_000);
   const { record } = await setUp(page, request, '银行我去了明天。');
+  // Hold the automatic rewrite until the spinner has been seen.
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const fixes: Array<Record<string, unknown>> = [];
+  await page.route('**/api/lessons/sentence-fix', async (route) => {
+    fixes.push(route.request().postDataJSON());
+    await held;
+    await route.fallback();
+  });
   await sayIt(page, record);
   await expect(page.getByTestId('you-said')).toHaveAttribute('data-state', 'sentence', { timeout: 15000 });
   const line = page.getByTestId('instant-feedback');
   await expect(line).toHaveAttribute('data-route', 'flagged', { timeout: 15000 });
-  await expect(page.getByTestId('instant-chip-more_natural')).toHaveText('≈Could be more natural');
-  await expect(page.getByTestId('instant-coach')).toBeVisible();
+  await expect(page.getByTestId('instant-chip-more_natural')).toContainText('Could be more natural');
   // The word ✓, the sentence ≈: the box takes the sentence's colour.
   await expect(page.getByTestId('you-said')).toHaveAttribute('data-sentence-tone', 'close');
   await expect(page.getByTestId('you-said-word')).toHaveText('✓ 银行');
   await expect(page.getByTestId('you-said-verdict')).toHaveText('Sentence could be better');
+  // No tap: the small model is already rewriting it — a tiny spinner on the pill. The two big buttons are gone.
+  await expect(line).toHaveAttribute('data-better', 'loading');
+  await expect(page.getByTestId('instant-better-spinner')).toBeVisible();
+  await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
+  await expect(page.getByTestId('instant-coach')).toHaveCount(0);
+  expect(fixes[0]).toMatchObject({ fast: true, words: ['银行'], input: 'spoken', task: 'Use 银行 (bank) in a sentence of your own.' });
   await shot(page, 'read-sentence-04-flagged');
-  await page.getByTestId('instant-say-better').click();
-  await expect(page.getByTestId('instant-fix-hanzi')).toHaveText('我明天去银行。', { timeout: 15000 });
+  release();
+  // Ready: ✨ on the pill, the better hanzi alone as one grey line.
+  await expect(line).toHaveAttribute('data-better', 'ready', { timeout: 15000 });
+  await expect(page.getByTestId('instant-better-spinner')).toHaveCount(0);
+  await expect(page.getByTestId('instant-chip-more_natural')).toHaveText('✨Could be more natural');
+  await expect(page.getByTestId('instant-better-line')).toHaveText('我明天去银行。');
+  await expect(page.getByTestId('instant-fix')).toHaveCount(0);
+  await shot(page, 'read-sentence-04b-better-ready');
+  // Tap → the compact detail: why, ▶ + 🎤 Say it, a small "Open in Coach ›" link.
+  await page.getByTestId('instant-better-line').click();
+  await expect(line).toHaveAttribute('data-open', 'true');
+  await expect(page.getByTestId('instant-fix-hanzi')).toHaveText('我明天去银行。');
   await expect(page.getByTestId('instant-fix-why')).toContainText('Time (明天) goes before the verb');
   await expect(page.getByTestId('instant-fix-practise')).toBeVisible();
+  await expect(page.getByTestId('instant-coach')).toHaveText('Open in Coach ›');
   await page.getByTestId('instant-fix').scrollIntoViewIfNeeded();
   await shot(page, 'read-sentence-05-say-it-better');
+  // Tap the pill again: collapsed to the grey line.
+  await page.getByTestId('instant-pill').click();
+  await expect(page.getByTestId('instant-fix')).toHaveCount(0);
+  await expect(page.getByTestId('instant-better-line')).toBeVisible();
+  expect(fixes).toHaveLength(1);
 });
 
 test('the card\'s own sentence said: green, "Matches the example", no instant read at all', async ({ page, request }) => {
@@ -152,7 +183,7 @@ test('the card\'s own sentence said: green, "Matches the example", no instant re
   await shot(page, 'read-sentence-06-example');
 });
 
-test('a sentence that makes no sense: ✓ 银行 but the box ✗ red, "Sentence unclear", with the flags and Say it better', async ({ page, request }) => {
+test('a sentence that makes no sense: ✓ 银行 but the box ✗ red, "Sentence unclear", with the flags and the better version', async ({ page, request }) => {
   test.setTimeout(120_000);
   // 乱 → the stand-in's "Hard to follow" + "Something's off".
   const { record } = await setUp(page, request, '我乱去银行了。');
@@ -163,7 +194,8 @@ test('a sentence that makes no sense: ✓ 银行 but the box ✗ red, "Sentence 
   await expect(page.getByTestId('you-said-word')).toHaveText('✓ 银行');
   await expect(page.getByTestId('you-said-verdict')).toHaveText('Sentence unclear');
   await expect(page.getByTestId('instant-chip-hard_to_follow')).toBeVisible();
-  await expect(page.getByTestId('instant-say-better')).toBeVisible();
+  await expect(page.getByTestId('instant-better-line')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
   await shot(page, 'read-sentence-07-unclear');
 });
 

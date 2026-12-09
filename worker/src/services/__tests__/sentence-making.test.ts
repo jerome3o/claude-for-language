@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
-import { checkMadeSentence, fixMadeSentence, sentenceFixRepairNote, SENTENCE_CHECK_SYSTEM, SENTENCE_FIX_SYSTEM } from '../sentence-making';
+import { autoFixSentence, checkMadeSentence, fixMadeSentence, sentenceFixRepairNote, SENTENCE_CHECK_SYSTEM, SENTENCE_FIX_SYSTEM } from '../sentence-making';
+import { HAIKU_MODEL } from '../models';
 import { SENTENCE_JUDGE_CORE } from '../sentence-judge';
 import { SENTENCE_COACH_SYSTEM_PROMPT } from '../sentence-coach';
 import { StructuredCallError } from '../structured-call';
@@ -190,6 +191,44 @@ describe('sentence making fix', () => {
     const { fix } = await fixMadeSentence(null, { words: ['本来', '要'], sentence: '我本来要去健身馆，但是我学中文。' }, { apiKey: 'k', client });
     expect(fix.hanzi).toBe('我本来要去健身房，可是后来去学中文了。');
     expect(calls).toHaveLength(2);
+  });
+});
+
+// The instant line's automatic better version (docs/INSTANT_FEEDBACK.md "The better version, automatically").
+describe('autoFixSentence (fast: the small model only)', () => {
+  const FLAGGED = { words: ['银行'], task: 'Use 银行 (bank) in a sentence of your own.', sentence: '银行我去了明天', input: 'spoken' as const };
+  const BETTER = { hanzi: '我明天去银行。', english: 'I’m going to the bank tomorrow.', why: 'Time goes before the verb.' };
+
+  it('a rewrite on the small model, cached (a second ask makes no call)', async () => {
+    const { db } = fakeDb();
+    const { client, calls } = fakeClient([BETTER], 'fix_sentence');
+    const r = await autoFixSentence(db, FLAGGED, { apiKey: 'k', client }, 'a native speaker would say it more naturally');
+    expect(r).toMatchObject({ same: false, cached: false, fix: { hanzi: '我明天去银行。', why: 'Time goes before the verb.' } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].model).toBe(HAIKU_MODEL);
+    expect(calls[0].thinking).toEqual({ type: 'disabled' });
+    expect(calls[0].messages[0].content).toContain('a native speaker would say it more naturally');
+    expect((await autoFixSentence(db, FLAGGED, { apiKey: 'k', client }, 'x')).cached).toBe(true);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('two attempts at most, both on the small model (no larger fallback); "nothing to change" is an answer, remembered', async () => {
+    const { db } = fakeDb();
+    const { client, calls } = fakeClient([{ hanzi: '银行我去了明天。' }, { hanzi: '银行我去了明天' }], 'fix_sentence');
+    const r = await autoFixSentence(db, FLAGGED, { apiKey: 'k', client }, 'x');
+    expect(r).toEqual({ fix: null, same: true, cached: false });
+    expect(calls).toHaveLength(2);
+    expect(calls.map((c) => c.model)).toEqual([HAIKU_MODEL, HAIKU_MODEL]);
+    const again = await autoFixSentence(db, FLAGGED, { apiKey: 'k', client }, 'x');
+    expect(again).toEqual({ fix: null, same: true, cached: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a failure that isn\'t "same" throws (the app shows the pill alone)', async () => {
+    const { client } = fakeClient([{ hanzi: 'no chinese' }, { hanzi: 'still none' }], 'fix_sentence');
+    const err = await autoFixSentence(null, FLAGGED, { apiKey: 'k', client }, 'x').catch((e) => e);
+    expect(err).toBeInstanceOf(StructuredCallError);
+    expect(err.retryable).toBe(false);
   });
 });
 
