@@ -7,7 +7,7 @@
  * A listening card's question side has its real rows inside "Listen in context"
  * (components/study/ListenContext.tsx): audio only — no text, no title.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   canExpandContext,
@@ -27,6 +27,9 @@ import {
   sourceLinkText,
   sourcePath,
   splitAtMatch,
+  realVoiceSnippet,
+  realVoiceSnippetChars,
+  SNIPPET_DEFAULT_CHARS,
   wordClipWindow,
   type ClipWindow,
   type ContextState,
@@ -145,7 +148,11 @@ export function usePlaying() {
 
 function SegmentText({ seg, match }: { seg: RealVoiceSegment; match?: RealVoiceMatch }) {
   if (!match) return <span>{seg.text}</span>;
-  const [a, b, c] = splitAtMatch(seg.text, match.char_start, match.char_end);
+  return <MarkedText text={seg.text} start={match.char_start} end={match.char_end} />;
+}
+
+function MarkedText({ text, start, end }: { text: string; start: number; end: number }) {
+  const [a, b, c] = splitAtMatch(text, start, end);
   return (
     <span>
       {a}
@@ -153,6 +160,43 @@ function SegmentText({ seg, match }: { seg: RealVoiceSegment; match?: RealVoiceM
       {c}
     </span>
   );
+}
+
+/**
+ * Tap the text to read it all (Jerome, Dec 2026: "often it's hidden at the end of a sentence somewhere … if I clicked
+ * on it … it would expand out so I could read the full thing"). Collapsed, the Chinese is two lines — a window around
+ * the match when the match lies past them (`realVoiceSnippet`, its budget from the line's width) — and the English line
+ * is two lines; open, both are whole. Per row, never kept.
+ */
+function useRowText(m: RealVoiceMatch, where: RealVoicesWhere) {
+  const [expanded, setExpanded] = useState(false);
+  const [budget, setBudget] = useState(SNIPPET_DEFAULT_CHARS);
+  const [overflow, setOverflow] = useState(false);
+  const zhRef = useRef<HTMLSpanElement>(null);
+  const metaRef = useRef<HTMLParagraphElement>(null);
+  const snip = realVoiceSnippet(m.segment.text, m.char_start, m.char_end, budget);
+  const canExpand = expanded || overflow || snip.cutStart || snip.cutEnd;
+  useLayoutEffect(() => {
+    const zh = zhRef.current;
+    if (!zh) return;
+    const measure = () => {
+      const font = parseFloat(getComputedStyle(zh).fontSize) || 17;
+      setBudget(realVoiceSnippetChars(zh.clientWidth, font));
+      const over = (el: HTMLElement | null) => !!el && el.scrollHeight > el.clientHeight + 1;
+      setOverflow(!expanded && (over(zh) || over(metaRef.current)));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(zh);
+    return () => ro.disconnect();
+  }, [expanded, canExpand, m.segment.text, m.segment.english]);
+  const toggle = () => {
+    if (!canExpand) return;
+    if (!expanded) track('real_voices.row_expand', { where });
+    setExpanded(!expanded);
+  };
+  return { expanded, snip, canExpand, toggle, zhRef, metaRef };
 }
 
 /**
@@ -170,6 +214,7 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
   const [ctxError, setCtxError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { expanded, snip, canExpand, toggle, zhRef, metaRef } = useRowText(m, where);
   useEffect(() => {
     if (!menuOpen) return;
     const away = (e: PointerEvent) => {
@@ -257,9 +302,36 @@ function RealVoiceRow({ m, where, playing, play }: { m: RealVoiceMatch; where: R
         ) : (
           <span className="rv-play rv-play--none" aria-hidden="true" />
         )}
-        <div className="rv-body">
-          <p className="rv-zh" lang="zh-CN"><SegmentText seg={m.segment} match={m} /></p>
-          <p className="rv-meta">
+        {/* The text is the hit box: a tap anywhere on it (not the source link) opens / closes the row. */}
+        <div
+          className={`rv-body${expanded ? ' is-expanded' : ''}${canExpand ? ' can-expand' : ''}`}
+          onClick={(e: MouseEvent<HTMLDivElement>) => {
+            if ((e.target as HTMLElement).closest('a, button')) return;
+            toggle();
+          }}
+          data-testid="real-voice-text"
+          data-expanded={expanded ? 'true' : 'false'}
+        >
+          {canExpand ? (
+            <button
+              type="button"
+              className="rv-text-btn"
+              onClick={toggle}
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Show less' : 'Show the whole line'}: ${m.segment.text}`}
+              data-testid="real-voice-expand"
+            >
+              <span ref={zhRef} className="rv-zh" lang="zh-CN">
+                {expanded ? <SegmentText seg={m.segment} match={m} /> : <MarkedText text={snip.text} start={snip.markStart} end={snip.markEnd} />}
+              </span>
+              <span className="rv-more" aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+            </button>
+          ) : (
+            <p className="rv-zh-line">
+              <span ref={zhRef} className="rv-zh" lang="zh-CN"><SegmentText seg={m.segment} match={m} /></span>
+            </p>
+          )}
+          <p ref={metaRef} className="rv-meta">
             {m.segment.english && <span className="rv-en">{m.segment.english}</span>}
             {m.segment.english && <span className="rv-dot" aria-hidden="true"> · </span>}
             {/* 🎓 a moment of the lesson this card was made in (✨ the recording it was made from): its source line, marked. */}

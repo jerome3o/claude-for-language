@@ -418,6 +418,7 @@ export const ANALYTICS_EVENTS = {
   'real_voices.context': e('study', '🎧 Real voices: "＋ More context" (steps = segments now on each side).', ['steps', 'kind']),
   'real_voices.open_source': e('study', '🎧 Real voices: opened a match in its podcast / video / file at that moment (kind; where = explorer / add / card; via = link — the row\'s source line / menu — the ⋯ menu / watch — a video row\'s ▶).', ['kind', 'where', 'via']),
   'real_voices.hear_around': e('study', '🎧 Real voices: "⟲ Hear around it" — the line with the one before and after, audio only (kind; where = question; segments = how many played, 1–3; cached = from the device).', ['kind', 'where', 'segments', 'cached']),
+  'real_voices.row_expand': e('study', '🎧 Real voices: tapped a row\'s text to read it in full — the whole segment and its English (where = explorer / add / card).', ['where']),
   'real_voices.play_on': e('study', '🎧 Real voices: played on from the line opened in its source (kind; from = before — "▶ Play from a little before" — / here; where = source — the source page — / podcast — the Lab episode player).', ['kind', 'from', 'where']),
   'my_audio.upload': e('study', '🎧 My audio (docs/REAL_VOICES.md): a file finished uploading and was queued for transcription (mb = size, parts = upload parts).', ['mb', 'parts'], { server: true }),
   'my_audio.open': e('study', '🎧 My audio: opened a file\'s transcript (status).', ['status']),
