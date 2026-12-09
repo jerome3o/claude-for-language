@@ -5,6 +5,7 @@ import { writeDayRolloverHour } from '../services/studyDay';
 import { writeSentenceStyle } from '../services/sentenceStyle';
 import { writeBurySiblings } from '../services/burySiblings';
 import { writeSkipHandwriting } from '../services/skipHandwriting';
+import { writeRevisionBoxMinutes } from '../services/revisionBox';
 import { writeRealVoicesEnabled } from '../services/realVoices';
 import type { StudyBudgetInfo } from '@shared/decks';
 import { writeConversationVoices } from '../services/conversationVoices';
@@ -89,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       writeSentenceStyle(userData);
       writeBurySiblings(userData as { bury_siblings?: unknown });
       writeSkipHandwriting(userData as { skip_handwriting?: unknown });
+      writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
       writeRealVoicesEnabled(userData as { real_voices?: unknown });
       writeConversationVoices(userData.conversation_voices);
       writeConversationAudio(userData.conversation_audio);
@@ -177,6 +179,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeNewCardOrder(userData as { new_card_order?: unknown });
         writeDayRolloverHour(userData);
         writeSentenceStyle(userData);
+        writeBurySiblings(userData as { bury_siblings?: unknown });
+        writeSkipHandwriting(userData as { skip_handwriting?: unknown });
+        writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
         writeRealVoicesEnabled(userData as { real_voices?: unknown });
         writeConversationVoices(userData.conversation_voices);
         writeConversationAudio(userData.conversation_audio);

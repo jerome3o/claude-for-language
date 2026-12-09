@@ -22,6 +22,7 @@ paths (`android-lab/app/…/ui/nav`).
 - `/library`, `/library/:id`, `/library/:id/edit`, `/library/:id/print` - Tutor lesson library, item (assignments + push update), editor, print view
 - `/lessons/:id/edit`, `/lessons/:id/print` - Lesson editor / print view for a student's own lesson or one the tutor assigned
 - `/lessons/:id/play?from=lessons_page|homework|today` - ▶ Start / ▶ Do it again outside the session (immersive; Practice only when not due)
+- `/revision` (`?round=more` = another round) - 🔁 Today's revision: the mini lesson revisions due, pooled into one mixed, time-boxed run (immersive; docs/STUDY_SESSION.md "Today's revision")
 - `/library/catalogue`, `/library/catalogue/:sampleId` - Exercise catalogue / a sample lesson as a trial (immersive, nothing recorded)
 - `/connections/:relId/lesson-attempts[/:attemptId]`, `/lesson-attempts[/:attemptId]` - Lesson attempt review (tutor / learner)
 - `/readers/:id/edit`, `/readers/:id/print` - Reader editor (form + preview + Claude co-editor + exports) / print view

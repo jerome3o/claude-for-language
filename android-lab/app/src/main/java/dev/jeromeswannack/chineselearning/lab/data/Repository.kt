@@ -214,6 +214,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         me.new_card_order?.let { prefs.newCardOrder = dev.jeromeswannack.chineselearning.lab.core.NewCardOrder.parse(it.toString()) }
         me.bury_siblings?.let { prefs.burySiblings = it }
         me.skip_handwriting?.let { prefs.skipHandwriting = it }
+        me.revision_box_minutes?.let { prefs.revisionBoxMinutes = it }
         me.real_voices?.let { prefs.realVoices = it }
         me.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         me.sentence_style?.let { prefs.sentenceStyle = it }
@@ -355,6 +356,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         changes.card_forgets?.let { dirty.ids.addAll(dev.jeromeswannack.chineselearning.lab.data.forgets.ForgetStore.replaceFromServer(db, db.platform(), it)) }
         changes.bury_siblings?.let { prefs.burySiblings = it }
         changes.skip_handwriting?.let { prefs.skipHandwriting = it }
+        changes.revision_box_minutes?.let { prefs.revisionBoxMinutes = it }
         changes.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         changes.sentence_style?.let { prefs.sentenceStyle = it }
         prefs.changesCursor = Js.parseDate(changes.server_time)
