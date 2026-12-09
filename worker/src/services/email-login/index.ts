@@ -27,7 +27,8 @@ import { notifyAccessRequest } from '../notifications';
 import { sendEmail } from '../email';
 import { loginCodeEmail } from './mail';
 import { e2eOutboxPut } from './outbox';
-import { recordSecurityEvent } from './security-log';
+// TODO(security-log): `from '../security/log'` once PR #890 is on main (same signature).
+import { recordSecurityEvent, type WaitUntilCtx } from './security-log';
 
 export type EmailLoginEnv = Pick<Env, 'DB' | 'SESSION_SECRET' | 'GOOGLE_CLIENT_SECRET' | 'E2E_TEST_MODE' | 'SENDGRID_API_KEY' | 'ADMIN_EMAIL' | 'NTFY_TOPIC'>;
 
@@ -178,7 +179,23 @@ export async function emailAdmission(
   return { admitted: true, existing: null, resolution };
 }
 
+// ------------------------------------------------------------------ security log
+
+type SecurityEvent = Parameters<typeof recordSecurityEvent>[2];
+
+/** One call per event: the address is the aggregate's subject, the request gives IP / country / UA. */
+function securityLogger(env: EmailLoginEnv, input: { email: string; app: SignInApp; security?: SecurityContext }) {
+  return (kind: SecurityEvent['kind'], extra: Omit<SecurityEvent, 'kind'> = {}) =>
+    recordSecurityEvent(env, input.security?.ctx, { kind, request: input.security?.request ?? null, email: input.email, app: input.app, ...extra });
+}
+
 // ------------------------------------------------------------------ start
+
+/** What the security log needs from the request (services/security/log.ts reads ip / country / UA from it). */
+export interface SecurityContext {
+  request?: Request | null;
+  ctx?: WaitUntilCtx | null;
+}
 
 export interface StartInput {
   email: string;
@@ -186,6 +203,7 @@ export interface StartInput {
   app: SignInApp;
   inviteToken: string | null;
   ip: string | null;
+  security?: SecurityContext;
 }
 
 export type StartOutcome =
@@ -201,17 +219,18 @@ export async function startEmailLogin(env: EmailLoginEnv, input: StartInput, now
   const db = env.DB;
   // Locally (wrangler dev / E2E) there is no CF-Connecting-IP: no per-IP limit there. Cloudflare
   // always sets it in production and overwrites anything a client sends.
+  const log = securityLogger(env, input);
   if (input.ip && !(await hitRateLimit(db, `email_start:ip:${input.ip}`, HOUR, EMAIL_LOGIN_LIMITS.startsPerIpHour, nowMs))) {
-    recordSecurityEvent(env, 'email_code.rate_limited', { scope: 'ip', step: 'start' });
+    log('email_code.rate_limited', { pathClass: 'ip_hour', status: 429, detail: { step: 'start' } });
     return { ok: false, reason: 'rate_limited', retryAfterSec: retryAfter(HOUR, nowMs) };
   }
   const who = await addressKey(input.email);
   if (!(await hitRateLimit(db, `email_start:15m:${who}`, 15 * MINUTE, EMAIL_LOGIN_LIMITS.startsPerEmail15m, nowMs))) {
-    recordSecurityEvent(env, 'email_code.rate_limited', { scope: 'email_15m', step: 'start' });
+    log('email_code.rate_limited', { pathClass: 'email_15m', status: 429, detail: { step: 'start' } });
     return { ok: false, reason: 'rate_limited', retryAfterSec: retryAfter(15 * MINUTE, nowMs) };
   }
   if (!(await hitRateLimit(db, `email_start:day:${who}`, DAY, EMAIL_LOGIN_LIMITS.startsPerEmailDay, nowMs))) {
-    recordSecurityEvent(env, 'email_code.rate_limited', { scope: 'email_day', step: 'start' });
+    log('email_code.rate_limited', { pathClass: 'email_day', status: 429, detail: { step: 'start' } });
     return { ok: false, reason: 'rate_limited', retryAfterSec: retryAfter(DAY, nowMs) };
   }
   return { ok: true, work: admitAndSend(env, input, nowMs) };
@@ -223,15 +242,16 @@ function retryAfter(windowMs: number, nowMs: number): number {
 
 /** Decide admission; record an access request, or store a fresh code and e-mail it. Never throws. */
 async function admitAndSend(env: EmailLoginEnv, input: StartInput, nowMs: number): Promise<void> {
+  const log = securityLogger(env, input);
   try {
     const admission = await emailAdmission(env, input.email, input.app, input.inviteToken);
     if (!admission.admitted) {
       await noteAccessRequest(env, input.email, nowMs);
-      recordSecurityEvent(env, 'email_code.unknown_email', { reason: admission.resolution.kind === 'denied' ? admission.resolution.reason : 'denied' });
+      log('email_code.unknown_email', { pathClass: admission.resolution.kind === 'denied' ? admission.resolution.reason : 'denied', detail: { step: 'start' } });
       return;
     }
     if (!(await hitRateLimit(env.DB, 'email_send:global:day', DAY, EMAIL_LOGIN_LIMITS.sendsGlobalDay, nowMs))) {
-      recordSecurityEvent(env, 'email_code.rate_limited', { scope: 'global_day', step: 'send' });
+      log('email_code.rate_limited', { pathClass: 'global_day', detail: { step: 'send' } });
       console.warn(JSON.stringify({ type: 'auth', event: 'email_code_global_cap' }));
       return;
     }
@@ -260,7 +280,7 @@ async function admitAndSend(env: EmailLoginEnv, input: StartInput, nowMs: number
     } else {
       console.warn(JSON.stringify({ type: 'auth', event: 'email_code_no_sendgrid' }));
     }
-    recordSecurityEvent(env, 'email_code.sent', { existing: !!admission.existing });
+    log('email_code.sent', { userId: admission.existing?.id ?? null, detail: { existing: !!admission.existing } });
   } catch (err) {
     console.error('[email-login] start failed:', err instanceof Error ? err.message : err);
   }
@@ -289,6 +309,7 @@ export interface VerifyInput {
   app: SignInApp;
   client: string;
   ip: string | null;
+  security?: SecurityContext;
 }
 
 export type VerifyOutcome =
@@ -306,19 +327,20 @@ export async function verifyEmailLogin(
   nowMs: number = Date.now(),
 ): Promise<VerifyOutcome> {
   const db = env.DB;
+  const log = securityLogger(env, input);
   if (input.ip && !(await hitRateLimit(db, `email_verify:ip:${input.ip}`, HOUR, EMAIL_LOGIN_LIMITS.verifiesPerIpHour, nowMs))) {
-    recordSecurityEvent(env, 'email_code.rate_limited', { scope: 'ip', step: 'verify' });
+    log('email_code.rate_limited', { pathClass: 'ip_hour', status: 429, detail: { step: 'verify' } });
     return { ok: false, reason: 'rate_limited', status: 429, retryAfterSec: retryAfter(HOUR, nowMs) };
   }
   const who = await addressKey(input.email);
   const failKey = `email_verify_fail:day:${who}`;
   if ((await rateLimitCount(db, failKey, DAY, nowMs)) >= EMAIL_LOGIN_LIMITS.failuresPerEmailDay) {
-    recordSecurityEvent(env, 'email_code.rate_limited', { scope: 'email_failures_day', step: 'verify' });
+    log('email_code.rate_limited', { pathClass: 'email_failures_day', status: 429, detail: { step: 'verify' } });
     return { ok: false, reason: 'rate_limited', status: 429, retryAfterSec: retryAfter(DAY, nowMs) };
   }
   const fail = async (why: string): Promise<VerifyOutcome> => {
     await hitRateLimit(db, failKey, DAY, Number.MAX_SAFE_INTEGER, nowMs);
-    recordSecurityEvent(env, 'email_code.verify_failed', { reason: why });
+    log('email_code.verify_failed', { pathClass: why, status: 400 });
     return { ok: false, reason: 'invalid_code', status: 400 };
   };
 
@@ -338,7 +360,7 @@ export async function verifyEmailLogin(
     if (row.attempts >= EMAIL_CODE_MAX_ATTEMPTS) {
       // Dead: the 5th wrong try deletes the code (only THIS code — a newer one may already exist).
       await db.prepare('DELETE FROM email_login_codes WHERE email = ? AND app = ? AND code_hash = ?').bind(input.email, input.app, row.code_hash).run();
-      recordSecurityEvent(env, 'email_code.locked', {});
+      log('email_code.locked', { status: 400 });
     }
     return fail('wrong_code');
   }
@@ -368,7 +390,7 @@ export async function verifyEmailLogin(
     // Re-decided now: an invite may have been revoked / used up in the last 10 minutes.
     const resolution = await resolveSignup(db, { email: input.email }, { inviteToken, adminEmail: env.ADMIN_EMAIL, emailVerified: true });
     if (resolution.kind === 'denied') {
-      recordSecurityEvent(env, 'email_code.unknown_email', { reason: resolution.reason, step: 'verify' });
+      log('email_code.unknown_email', { pathClass: resolution.reason, status: 403, detail: { step: 'verify' } });
       return { ok: false, reason: 'invite_only', status: 403 };
     }
     // The invite's use is taken BEFORE the account exists, atomically (two people, one last use).

@@ -43,6 +43,15 @@ function refuse(c: Context<{ Bindings: Env }>, status: 400 | 403 | 429 | 503, re
   return c.json({ error: emailSignInErrorMessage(reason), reason }, status, headers);
 }
 
+/** Hono's executionCtx throws without one (unit tests): null then. */
+function executionCtxOf(c: Context<{ Bindings: Env }>): { waitUntil(p: Promise<unknown>): void } | null {
+  try {
+    return c.executionCtx;
+  } catch {
+    return null;
+  }
+}
+
 /** Run background work: awaited in E2E (a spec reads the code right after), else after the response. */
 function runAfter(c: Context<{ Bindings: Env }>, work: Promise<unknown>): Promise<unknown> | null {
   if (c.env.E2E_TEST_MODE === 'true') return work;
@@ -68,7 +77,7 @@ app.post('/auth/email/start', async (c) => {
 
   let outcome;
   try {
-    outcome = await startEmailLogin(c.env, { email, challenge, app: signInApp, inviteToken: invite, ip });
+    outcome = await startEmailLogin(c.env, { email, challenge, app: signInApp, inviteToken: invite, ip, security: { request: c.req.raw, ctx: executionCtxOf(c) } });
   } catch (err) {
     console.error('[email-login] start refused:', err instanceof Error ? err.message : err);
     return refuse(c, 503, 'unavailable');
@@ -98,7 +107,7 @@ app.post('/auth/email/verify', async (c) => {
 
   let outcome;
   try {
-    outcome = await verifyEmailLogin(c.env, { email, code, challenge, app: signInApp, client, ip: clientIp(c) }, afterSignIn);
+    outcome = await verifyEmailLogin(c.env, { email, code, challenge, app: signInApp, client, ip: clientIp(c), security: { request: c.req.raw, ctx: executionCtxOf(c) } }, afterSignIn);
   } catch (err) {
     console.error('[email-login] verify failed:', err instanceof Error ? err.message : err);
     return refuse(c, 503, 'unavailable');

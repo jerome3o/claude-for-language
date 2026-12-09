@@ -112,7 +112,11 @@ describe('start: the same neutral answer, admitted or not', () => {
     expect(codeRows().map((r) => r.email)).toEqual(['mei@example.com']);
     // The unknown address is noted for the admin like an uninvited Google sign-in.
     expect(db.rows('SELECT email, attempts, status FROM access_requests')).toEqual([{ email: 'stranger@example.com', attempts: 1, status: 'pending' }]);
-    expect(recordedSecurityEvents.map((e) => e.event)).toEqual(['email_code.sent', 'email_code.unknown_email']);
+    expect(recordedSecurityEvents.map((e) => e.kind)).toEqual(['email_code.sent', 'email_code.unknown_email']);
+    // The security log's subject is the address (its rules: wrong codes for one e-mail, one IP many accounts),
+    // and the request rides along for the IP / country.
+    expect(recordedSecurityEvents.map((e) => e.email)).toEqual(['mei@example.com', 'stranger@example.com']);
+    expect(recordedSecurityEvents.every((e) => e.request instanceof Request)).toBe(true);
   });
 
   it('only the hash is stored: HMAC with the secret, a salt, the address, the app and the challenge', async () => {
@@ -342,7 +346,8 @@ describe('verify: the code', () => {
     for (let i = 0; i < 5; i++) expect((await verify('mei@example.com', wrong(code))).status).toBe(400);
     expect(codeRows()).toEqual([]);
     expect((await verify('mei@example.com', code)).status).toBe(400);
-    expect(recordedSecurityEvents.filter((e) => e.event === 'email_code.locked')).toHaveLength(1);
+    expect(recordedSecurityEvents.filter((e) => e.kind === 'email_code.locked')).toHaveLength(1);
+    expect(recordedSecurityEvents.filter((e) => e.kind === 'email_code.verify_failed' && e.email === 'mei@example.com')).toHaveLength(6);
   });
 
   it('4 wrong tries, then the right one: in', async () => {
@@ -412,7 +417,7 @@ describe('rate limits (429, calm, counted the same whether or not the address ma
     for (let i = 0; i < EMAIL_LOGIN_LIMITS.startsPerIpHour; i++) expect((await start(`p${i}@example.com`, {}, '203.0.113.9')).status).toBe(200);
     expect((await start('p99@example.com', {}, '203.0.113.9')).status).toBe(429);
     expect((await start('p99@example.com', {}, '203.0.113.10')).status).toBe(200);
-    expect(recordedSecurityEvents.some((e) => e.event === 'email_code.rate_limited' && e.props.scope === 'ip')).toBe(true);
+    expect(recordedSecurityEvents.some((e) => e.kind === 'email_code.rate_limited' && e.pathClass === 'ip_hour' && e.status === 429)).toBe(true);
   });
 
   it(`per IP: ${EMAIL_LOGIN_LIMITS.verifiesPerIpHour} verifies an hour`, async () => {

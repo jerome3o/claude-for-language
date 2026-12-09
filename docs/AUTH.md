@@ -162,9 +162,11 @@ now. Please wait a few minutes and try again."
   day, never the account, its sessions or Google sign-in — and it is the price of not revealing which addresses exist.
 - *Logging*: never the address, the code, the challenge or the invite token (security events carry enums only).
 
-**Security events** (`services/email-login/security-log.ts`): `email_code.sent`, `.verify_failed`, `.locked`,
-`.rate_limited`, `.unknown_email` — today one structured log line each; the security-event log + weekly report
-(branch `claude/security-weekly-report`) wires its `recordSecurityEvent` in there (TODO marked).
+**Security events**: `email_code.sent`, `.verify_failed`, `.locked`, `.rate_limited` (`pathClass` = which limit),
+`.unknown_email` — each with the request (IP / country / user agent) and the address as the subject, through
+`recordSecurityEvent(env, ctx, { kind, request, email, pathClass, status, detail })`. Until the security log
+(PR #890, `services/security/log.ts`) is on main, `services/email-login/security-log.ts` is a stand-in with exactly
+that signature (one log line: kind + pathClass + status); switching is a one-line import change (TODO marked).
 
 **Accounts per app**: both endpoints take an optional `app` (default `'zh'`; anything else is `400` today). It is
 part of the code's key and HMAC and is passed to `findUserByEmail`, where the per-app account split (`users.app`,
