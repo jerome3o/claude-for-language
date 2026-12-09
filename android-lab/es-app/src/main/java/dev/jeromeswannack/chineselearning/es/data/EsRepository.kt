@@ -79,6 +79,10 @@ class EsRepository(
     /** 「我没说出口的话」: her captures + their offline outbox (data/captures). */
     val captures = dev.jeromeswannack.chineselearning.es.data.captures.CaptureStore(filesDir)
 
+    /** 跟读's ratings / speed and 动词变位's scores / timer (practice only, on the phone; cleared with the account). */
+    val shadow = dev.jeromeswannack.chineselearning.es.ui.shadow.ShadowStore(filesDir)
+    val drills = dev.jeromeswannack.chineselearning.es.ui.drills.DrillStore(filesDir)
+
     private val _status = MutableStateFlow(EsSyncStatus(lastSyncAt = prefs.lastSyncAt))
     val status: StateFlow<EsSyncStatus> = _status.asStateFlow()
 
@@ -347,6 +351,7 @@ class EsRepository(
             prefs.clearAccount()
             bumps.clear()
             captures.clear()
+            shadow.clear(); drills.clear()
         }
         _status.value = EsSyncStatus(unsynced = runCatching { dao.unsyncedCount() }.getOrDefault(0))
         _dataVersion.update { it + 1 }
@@ -358,6 +363,7 @@ class EsRepository(
         prefs.clearAccount()
         bumps.clear()
         captures.clear()
+        shadow.clear(); drills.clear()
         audioDir.listFiles()?.forEach { it.delete() }
         _status.value = EsSyncStatus()
         _dataVersion.update { it + 1 }

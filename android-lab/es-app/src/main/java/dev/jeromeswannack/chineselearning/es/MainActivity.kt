@@ -27,7 +27,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
-enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS, CAPTURE, CAPTURES, ROLEPLAY, MONOLOGUE, ERRORS, FOCUS }
+enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS, CAPTURE, CAPTURES, ROLEPLAY, SHADOW, DRILLS, MONOLOGUE, ERRORS, FOCUS }
 
 /**
  * The sign-in gate and the three screens. Sign-in is the Lab's PKCE code exchange (AuthExchange,
@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
                             onCapture = { route = EsRoute.CAPTURE }, onCaptures = { captureSaved = false; route = EsRoute.CAPTURES },
                             onSpeaking = { route = EsRoute.SPEAKING },
                             onRolePlay = { route = EsRoute.ROLEPLAY },
+                            onShadow = { route = EsRoute.SHADOW }, onDrills = { route = EsRoute.DRILLS },
                             onMonologue = { route = EsRoute.MONOLOGUE },
                             onErrors = { route = EsRoute.ERRORS },
                         )
@@ -77,6 +78,9 @@ class MainActivity : ComponentActivity() {
                         EsRoute.STUDY -> StudyRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.SPEAKING -> StudyRoute(app, onExit = { route = EsRoute.HOME }, speakingOnly = true)
                         EsRoute.ROLEPLAY -> dev.jeromeswannack.chineselearning.es.ui.roleplay.RolePlayRoute(app, onExit = { route = EsRoute.HOME })
+                        // 跟读 and 动词变位 (ui/shadow, ui/drills).
+                        EsRoute.SHADOW -> dev.jeromeswannack.chineselearning.es.ui.shadow.ShadowRoute(app, onExit = { route = EsRoute.HOME })
+                        EsRoute.DRILLS -> dev.jeromeswannack.chineselearning.es.ui.drills.DrillsRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.MONOLOGUE -> dev.jeromeswannack.chineselearning.es.ui.monologue.MonologueRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.ERRORS -> dev.jeromeswannack.chineselearning.es.ui.errors.ErrorsRoute(
                             app, onExit = { route = EsRoute.HOME },

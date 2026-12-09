@@ -4,3 +4,6 @@ export * from './standard';
 export * from './voices';
 export * from './answer';
 export * from './roleplay';
+export * from './shadow';
+export * from './conjugation';
+export * from './drills';
