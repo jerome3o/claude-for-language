@@ -83,6 +83,12 @@ const AI_PATHS: RegExp[] = [
   // The Spanish app (docs/SPANISH_APP.md): a new Spanish note — Claude fills its empty fields (one
   // structured call), then its es-ES clips are made on es-jobs.
   /^\/api\/es\/notes$/,
+  // 情景对话 (routes/es/roleplay.ts): a new role-play (Claude's opening line + its es-ES clip), each
+  // spoken turn (a Claude line + its clip), "结束" (the correction summary).
+  /^\/api\/es\/roleplay$/,
+  /^\/api\/es\/roleplay\/[^/]+\/(turns|end)$/,
+  // "＋ 加成口语卡片": a correction made into a note (Claude fills its example sentence).
+  /^\/api\/es\/roleplay\/[^/]+\/corrections\/\d+\/card$/,
   // 「我没说出口的话」: a new capture (es-jobs asks Claude for its Spanish version; a spoken one is transcribed
   // first), a 重试, and transcribing what she said.
   /^\/api\/es\/captures$/,

@@ -55,6 +55,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'worker/src/services/meme-review/job.ts': [1, 'monthly issue'],
   'worker/src/services/homework-emails/index.ts': [1, 'a window wide enough for every zone'],
   'worker/src/services/claude-agent/learner.ts': [1, 'prompt-cache key for the known-words sample'],
+  'worker/src/services/claude-agent/contexts/es-roleplay.ts': [1, 'prompt-cache key for the Spanish phrases sample (as learner.ts)'],
   'worker/src/db/queries.ts': [6, 'the legacy grammar-practice "daily status" (no current client); fallbacks when the client sends no local_date (both apps send their study-day key)'],
   'worker/src/routes/calls.ts': [1, 'a call title date'],
   'worker/src/routes/study-time.ts': [1, 'default range start (rows are keyed by the device\'s study day)'],

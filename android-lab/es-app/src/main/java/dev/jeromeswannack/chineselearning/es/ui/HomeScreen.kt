@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,12 +62,12 @@ data class HomeActions(
     val onCaptures: () -> Unit = {},
     val onCaptureUsed: (String) -> Unit = {},
     val onCaptureNotYet: (String) -> Unit = {},
+    /** 💬 情景对话 (ui/roleplay/). */
+    val onRolePlay: () -> Unit = {},
 )
 
 /** The version-1 features not built yet (wave 2), shown as "即将推出". */
-val COMING_FEATURES = listOf(
-    Triple("💬", Zh.FEATURE_ROLEPLAY, Zh.FEATURE_ROLEPLAY_DESC),
-)
+val COMING_FEATURES: List<Triple<String, String, String>> = emptyList()
 
 @Composable
 fun HomeScreen(ui: HomeUi, actions: HomeActions) {
@@ -83,6 +84,11 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
         item { SectionHeader(Zh.HOME_PRACTICE) }
         ui.speakingDue?.let { n -> item { SpeakingEntry(n, actions.onSpeaking) } }
         item { UnsaidTile(ui.unsaid, actions.onCaptures) }
+        item {
+            LabCard {
+                NavRow("💬", Zh.FEATURE_ROLEPLAY, desc = Zh.FEATURE_ROLEPLAY_DESC, modifier = Modifier.testTag("home-roleplay"), onClick = actions.onRolePlay)
+            }
+        }
         if (COMING_FEATURES.isNotEmpty()) item { SectionHeader(Zh.HOME_COMING) }
         if (COMING_FEATURES.isNotEmpty()) item {
             LabCard {

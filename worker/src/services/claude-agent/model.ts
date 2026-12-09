@@ -31,6 +31,12 @@ export const MODEL_POLICY = {
    * person talking, not an essay); a short budget — a line or two, or a short bit of help.
    */
   practice: { model: SONNET_MODEL, thinking: { type: 'disabled' as const }, maxTokens: 1500 },
+  /**
+   * 情景对话, the Spanish app's voice role-play (context `es_roleplay`): `SONNET_MODEL` (natural
+   * Castilian Spanish matters), thinking OFF and a SHORT budget — the line is spoken aloud as soon as it
+   * is written, so every token is latency; one to three sentences fit easily.
+   */
+  es_roleplay: { model: SONNET_MODEL, thinking: { type: 'disabled' as const }, maxTokens: 300 },
   /** Claude memory (memory.ts): a thread's rolling summary — background, `structuredCall`. */
   summary: { model: HAIKU_MODEL, thinking: { type: 'disabled' as const }, maxTokens: 400 },
   /** Claude memory: the learner digest — background (daily cron / after 5 new summaries), `structuredCall`. */
@@ -49,7 +55,7 @@ export function createAnthropicClient(apiKey: string): Pick<Anthropic, 'messages
 
 const EPHEMERAL = { type: 'ephemeral' } as const;
 
-export type ChatTurnSurface = 'ask' | 'coach' | 'coach_ask' | 'discuss' | 'practice' | 'reader' | 'exercise';
+export type ChatTurnSurface = 'ask' | 'coach' | 'coach_ask' | 'discuss' | 'practice' | 'reader' | 'exercise' | 'es_roleplay';
 
 /** The tool list with a cache breakpoint on its last tool (caches every definition). */
 export function cachedTools(tools: Anthropic.Tool[]): Anthropic.Tool[] {

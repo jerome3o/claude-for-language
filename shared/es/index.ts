@@ -3,3 +3,4 @@ export * from './app';
 export * from './standard';
 export * from './voices';
 export * from './answer';
+export * from './roleplay';
