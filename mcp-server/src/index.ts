@@ -146,6 +146,9 @@ export class ChineseLearningMCPv2 extends McpAgent<Env, Record<string, never>, P
   );
 
   async init() {
+    // The OAuth layer already refuses a Spanish-app grant here (token audience + requireLiveUser);
+    // never register a tool for one that slipped through (the mirror of SpanishLearningMCP.init).
+    if (this.props?.app === 'es') return;
     const userId = this.props!.userId;
     // Every write to decks / notes / cards goes through the main API as this
     // user (the worker's content service owns card generation, tombstones,

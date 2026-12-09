@@ -161,7 +161,7 @@ export function registerEsTools(ctx: ToolContext): void {
 
   server.tool(
     'es_add_cards',
-    'Add Spanish flashcards to HER Spanish-app account (西语口语), in bulk (1–200). Write every field yourself following the Spanish card standard in the server instructions: spanish (Spain usage), meaning (Chinese, required), english (short gloss), explanation (Chinese), sentence + sentence_translation (Chinese). Each card becomes 3 study cards (西语 → 中文, 中文 → 西语 = speaking, listening) and gets Castilian (es-ES) audio in her chosen voice automatically a few seconds later. Cards she already has (any deck; accents, case and a leading article ignored) are skipped and named in `skipped` — to study one of those today use es_study_today instead. A card that breaks a hard rule is listed in `failed` with the reason; the rest are added. Goes to deck_id, or deck_name (found or created), else her default deck 「我的西语卡片」.',
+    'Add Spanish flashcards to HER Spanish-app account (西语口语), in bulk (1–200). Write every field yourself following the Spanish card standard in the server instructions: spanish (Spain usage), meaning (Chinese, required), english (short gloss), explanation (Chinese), sentence + sentence_translation (Chinese). Each card becomes 3 study cards (西语 → 中文, 中文 → 西语 = speaking, listening) and gets Castilian (es-ES) audio in her chosen voice automatically a few seconds later. Cards she already has (any deck; accents and case ignored; el = un, la = una — but el capital ≠ la capital) are skipped and named in `skipped` — to study one of those today use es_study_today instead. A card that breaks a hard rule is listed in `failed` with the reason; the rest are added. Goes to deck_id, or deck_name (found or created), else her default deck 「我的西语卡片」.',
     {
       cards: z.array(CARD).min(1).max(ES_ADD_MAX),
       deck_id: z.string().optional().describe('Her deck to add to (from es_list_decks / es_create_deck).'),
@@ -202,7 +202,7 @@ export function registerEsTools(ctx: ToolContext): void {
     'Set her Spanish practice for today: put cards she ALREADY HAS first in today\'s study session in the 西语口语 app (they show on her daily study, before everything else; new cards even past her daily limit; unfinished ones carry over to tomorrow). kind "review" = the whole card (all its study directions); kind "speaking" = only the 中文 → 西语 card, where she says the Spanish aloud. Name the cards by note_ids (from es_search_notes / es_add_cards), by their Spanish text, or a whole deck_id; at most 50 a day. This is the homework / daily-task tool of this connector — there are no assignments with due dates yet.',
     {
       note_ids: z.array(z.string()).max(50).optional(),
-      spanish: z.array(z.string()).max(50).optional().describe('Or the Spanish of cards she has (accents, case and a leading article ignored).'),
+      spanish: z.array(z.string()).max(50).optional().describe('Or the Spanish of cards she has (accents and case ignored; el = un, la = una).'),
       deck_id: z.string().optional().describe('Or every card of one deck (≤ 50).'),
       kind: z.enum(['review', 'speaking']).optional().describe('review (default) or speaking.'),
     },

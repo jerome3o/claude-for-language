@@ -130,6 +130,24 @@ describe('POST /api/es/notes/batch', () => {
     expect(dup.created).toHaveLength(1);
   });
 
+  it('el = un but never el = la: "la capital" is a new card next to "el capital"; over-long fields are refused', async () => {
+    const call = appFor();
+    exec("INSERT INTO notes (id, deck_id, hanzi, pinyin, english) VALUES ('n-cap', 'd-mine', 'el capital', '', '资本')");
+    const body = await (await call('/api/es/notes/batch', es, post({ cards: [
+      { spanish: 'la capital', meaning: '首都' },
+      { spanish: 'un capital', meaning: '资本' },
+      { spanish: 'el tren', meaning: '火车', sentence: `${'Muy largo '.repeat(31)}.` },
+      { spanish: 'el billete', meaning: '车票', explanation: '票'.repeat(2001) },
+    ] }))).json() as { created: Array<{ spanish: string }>; skipped: Array<{ index: number; existing?: { note_id: string } }>; failed: Array<{ index: number; error: string }> };
+    expect(body.created.map((c) => c.spanish)).toEqual(['la capital']);
+    expect(body.skipped).toEqual([expect.objectContaining({ index: 1, existing: expect.objectContaining({ note_id: 'n-cap' }) })]);
+    expect(body.failed.map((f) => f.index)).toEqual([2, 3]);
+    expect(body.failed[0].error).toMatch(/example sentence is \d+ characters — at most 300/);
+    expect(body.failed[1].error).toMatch(/explanation is 2001 characters — at most 2000/);
+    // The single-note route has the same caps.
+    expect((await call('/api/es/notes', es, post({ spanish: 'el billete', meaning: '车票', explanation: '票'.repeat(2001) }))).status).toBe(400);
+  });
+
   it('refuses an empty or too big batch, and a Chinese-app session', async () => {
     const call = appFor();
     expect((await call('/api/es/notes/batch', es, post({ cards: [] }))).status).toBe(400);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { esDuplicateKey, esFold, esMatchRank, esNoteMatches } from './match';
+import { EsDuplicateIndex, esDuplicateKey, esFold, esMatchRank, esNoteMatches } from './match';
 
 describe('Spanish search and duplicates', () => {
   it('folds accents, case, ¿¡ and spaces; ñ stays ñ', () => {
@@ -10,13 +10,30 @@ describe('Spanish search and duplicates', () => {
     expect(esFold('el año')).not.toBe(esFold('el ano'));
   });
 
-  it('a duplicate ignores a leading article, nothing else', () => {
-    expect(esDuplicateKey('el piso')).toBe(esDuplicateKey('Piso'));
-    expect(esDuplicateKey('un piso')).toBe(esDuplicateKey('el piso'));
-    expect(esDuplicateKey('la cita previa')).toBe(esDuplicateKey('cita previa'));
-    expect(esDuplicateKey('el piso compartido')).not.toBe(esDuplicateKey('el piso'));
+  it('a duplicate folds el = un, la = una, los = unos, las = unas — never el = la', () => {
+    expect(esDuplicateKey('el piso')).toBe(esDuplicateKey('Un Piso'));
+    expect(esDuplicateKey('la cita previa')).toBe(esDuplicateKey('una cíta previa'));
+    expect(esDuplicateKey('los papeles')).toBe(esDuplicateKey('unos papeles'));
+    expect(esDuplicateKey('el capital')).not.toBe(esDuplicateKey('la capital'));
+    expect(esDuplicateKey('el cometa')).not.toBe(esDuplicateKey('la cometa'));
+    expect(esDuplicateKey('el piso')).not.toBe(esDuplicateKey('los pisos'));
     expect(esDuplicateKey('lo siento')).toBe('lo siento');
     expect(esDuplicateKey('la')).toBe('la');
+  });
+
+  it('the index: same article class or no article on either side is the same card', () => {
+    const idx = new EsDuplicateIndex<string>();
+    idx.add('el capital', 'n-capital-m');
+    idx.add('piso', 'n-piso-bare');
+    idx.add('la cita previa', 'n-cita');
+    expect(idx.find('un capital')).toBe('n-capital-m');
+    expect(idx.find('la capital')).toBeUndefined();
+    expect(idx.find('capital')).toBe('n-capital-m');
+    expect(idx.find('el piso')).toBe('n-piso-bare');
+    expect(idx.find('Piso')).toBe('n-piso-bare');
+    expect(idx.find('cita previa')).toBe('n-cita');
+    expect(idx.find('el piso compartido')).toBeUndefined();
+    expect(idx.find('')).toBeUndefined();
   });
 
   it('a query matches the Spanish, the Chinese meaning or the English gloss, every word', () => {

@@ -104,11 +104,14 @@ export async function touchMcpUser(db: D1Database, user: McpUser, google: Google
  */
 export async function recordAccessRequest(
   db: D1Database,
-  person: { email: string; name?: string | null; picture_url?: string | null },
+  person: { email: string; name?: string | null; picture_url?: string | null; verified?: boolean },
   /** The app the person tried to connect to: one request per (email, app). */
   app: McpApp = 'zh',
 ): Promise<void> {
   const email = normalizeEmail(person.email);
+  // Google did not vouch for the address: tagged `email_unverified` (as an e-mail-code attempt) and never
+  // allowed to rename or re-open a row — it is only counted.
+  const verified = person.verified !== false;
   const existing = await db
     .prepare(app === 'es'
       ? "SELECT id, status, name, picture_url FROM access_requests WHERE email = ? AND app = 'es'"
@@ -116,6 +119,13 @@ export async function recordAccessRequest(
     .bind(email)
     .first<{ id: string; status: string; name: string | null; picture_url: string | null }>();
   if (existing) {
+    if (!verified) {
+      await db
+        .prepare("UPDATE access_requests SET attempts = attempts + 1, last_seen_at = datetime('now') WHERE id = ?")
+        .bind(existing.id)
+        .run();
+      return;
+    }
     const nextStatus = existing.status === 'approved' ? 'pending' : existing.status;
     await db
       .prepare(`
@@ -127,16 +137,9 @@ export async function recordAccessRequest(
       .run();
     return;
   }
-  if (app === 'es') {
-    await db
-      .prepare("INSERT INTO access_requests (id, email, app, name, picture_url) VALUES (?, ?, 'es', ?, ?)")
-      .bind(crypto.randomUUID(), email, person.name ?? null, person.picture_url ?? null)
-      .run();
-    return;
-  }
   await db
-    .prepare('INSERT INTO access_requests (id, email, name, picture_url) VALUES (?, ?, ?, ?)')
-    .bind(crypto.randomUUID(), email, person.name ?? null, person.picture_url ?? null)
+    .prepare('INSERT INTO access_requests (id, email, app, name, picture_url, email_unverified) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(crypto.randomUUID(), email, app, person.name ?? null, person.picture_url ?? null, verified ? 0 : 1)
     .run();
 }
 

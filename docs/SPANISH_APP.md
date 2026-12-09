@@ -163,10 +163,14 @@ the `es_*` tools and says in every reply which account it acts on ("西语账号
   Claude call on the server — her Claude wrote every field; each card is checked against the Spanish card standard
   (`esNoteInputProblem`, incl. the English gloss) and stored by `createEsNote` (the content service: 3 cards, es-ES
   clips on es-jobs in HER voice). Refused cards are listed with the reason; the rest are added.
-- **Duplicates**: `shared/es/match.ts` — `esDuplicateKey` (case and accents ignored, ñ kept, ¿¡ and end punctuation
-  ignored, a leading el/la/los/las/un/una/unos/unas ignored: "piso" = "el piso" = "Piso") over ALL her notes; a
-  duplicate or a repeat within the batch is skipped and named with the note she has (`skip_duplicates: false` adds it
-  anyway). **Search**: `esNoteMatches` / `esMatchRank` — every query word in the Spanish, the Chinese meaning or the
+- **Duplicates**: `shared/es/match.ts` — `EsDuplicateIndex` over ALL her notes: case and accents ignored, ñ kept,
+  ¿¡ and end punctuation ignored; a leading article counts by gender and number only (el = un, la = una, los = unos,
+  las = unas; "el piso" = "Un piso"), never el = la ("el capital" ≠ "la capital", "el cometa" ≠ "la cometa"); a note
+  without an article matches either ("piso" = "el piso"). A duplicate or a repeat within the batch is skipped and
+  named with the note she has (`skip_duplicates: false` adds it anyway).
+- **Length caps** (HARD, `ES_FIELD_MAX` in `shared/es/standard.ts`, every write path): spanish ≤ 300, meaning ≤ 300
+  (a capture's note carries her whole sentence, `CAPTURE_MAX_CHARS`), english ≤ 120, explanation ≤ 2000, sentence ≤ 300,
+  its translation ≤ 300 characters. **Search**: `esNoteMatches` / `esMatchRank` — every query word in the Spanish, the Chinese meaning or the
   English gloss; exact Spanish first.
 - **Practice for today** (the simplest thing that shows in her daily study now): `es_study_today` →
   `POST /api/es/study-today` → ⚡ bumps (`services/study-bumps.ts`, source `mcp`): `review` = a whole-note bump

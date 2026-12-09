@@ -130,6 +130,7 @@ es.post('/notes', async (c) => {
     ...(draft.sentence ? { sentence_clue: draft.sentence } : {}),
     ...(draft.sentence_translation ? { sentence_clue_translation: draft.sentence_translation } : {}),
     ...(str(body.english) ? { english: str(body.english) } : {}),
+    ...(draft.explanation ? { explanation: draft.explanation } : {}),
   });
   if (given.length) return c.json({ error: given.map((p) => p.message).join('; '), problems: given }, 400);
 

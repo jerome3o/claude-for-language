@@ -45,13 +45,31 @@ export interface EsCardFields {
   sentence_clue_translation?: string | null;
   /** The optional English gloss (the note's `english_gloss` column, migration 0176). */
   english?: string | null;
+  /** The explanation in Chinese (the note's `fun_facts`); only its length is a HARD rule. */
+  explanation?: string | null;
 }
 
+/**
+ * HARD length caps (characters = code points), so no write path — the app, a capture, her Claude's bulk
+ * add — can store a huge field. The Spanish and the meaning allow a whole captured sentence
+ * (CAPTURE_MAX_CHARS = 300, shared/es/captures.ts: a capture's note carries her own sentence).
+ */
+export const ES_FIELD_MAX = {
+  spanish: 300,
+  meaning: 300,
+  english: 120,
+  explanation: 2000,
+  sentence_clue: 300,
+  sentence_clue_translation: 300,
+} as const;
+
 /** The longest English gloss kept (a gloss, not an explanation). */
-export const ES_ENGLISH_GLOSS_MAX = 120;
+export const ES_ENGLISH_GLOSS_MAX = ES_FIELD_MAX.english;
+
+const charCount = (s: string) => [...s].length;
 
 export interface EsCardProblem {
-  field: 'spanish' | 'pinyin' | 'meaning' | 'sentence_clue' | 'sentence_clue_translation' | 'english';
+  field: 'spanish' | 'pinyin' | 'meaning' | 'sentence_clue' | 'sentence_clue_translation' | 'english' | 'explanation';
   message: string;
 }
 
@@ -112,7 +130,18 @@ export function esCardTextProblems(fields: EsCardFields): EsCardProblem[] {
     const e = english.trim();
     if (HAN.test(e)) problems.push({ field: 'english', message: `the English gloss "${e}" must not contain Chinese — the Chinese meaning goes in "meaning"` });
     else if (!/[A-Za-z]/.test(e)) problems.push({ field: 'english', message: `the English gloss "${e}" is not English text` });
-    else if (e.length > ES_ENGLISH_GLOSS_MAX) problems.push({ field: 'english', message: `the English gloss is ${e.length} characters — keep it under ${ES_ENGLISH_GLOSS_MAX} (details go in the explanation)` });
+    else if (charCount(e) > ES_ENGLISH_GLOSS_MAX) problems.push({ field: 'english', message: `the English gloss is ${charCount(e)} characters — keep it under ${ES_ENGLISH_GLOSS_MAX} (details go in the explanation)` });
+  }
+  const tooLong: Array<[keyof typeof ES_FIELD_MAX & EsCardProblem['field'], string | null | undefined, string]> = [
+    ['spanish', fields.spanish, 'the Spanish'],
+    ['meaning', fields.meaning, 'the meaning'],
+    ['explanation', fields.explanation, 'the explanation'],
+    ['sentence_clue', fields.sentence_clue, 'the example sentence'],
+    ['sentence_clue_translation', fields.sentence_clue_translation, "the example sentence's translation"],
+  ];
+  for (const [field, value, label] of tooLong) {
+    const n = value ? charCount(value.trim()) : 0;
+    if (n > ES_FIELD_MAX[field]) problems.push({ field, message: `${label} is ${n} characters — at most ${ES_FIELD_MAX[field]}` });
   }
   return problems;
 }

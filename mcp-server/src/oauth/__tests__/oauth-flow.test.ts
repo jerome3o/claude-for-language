@@ -46,7 +46,7 @@ function sqlApp(sql: string): 'zh' | 'es' | null {
 
 class FakeD1 {
   users: UserRow[] = [];
-  accessRequests: Array<{ id: string; email: string; status: string; attempts: number; app: string }> = [];
+  accessRequests: Array<{ id: string; email: string; status: string; attempts: number; app: string; email_unverified?: number }> = [];
   /** The security log's writes (shared/security/log.ts): each statement's bound values. */
   security: unknown[][] = [];
   sql: string[] = [];
@@ -71,10 +71,11 @@ class FakeD1 {
       async run() {
         db.sql.push(sql);
         if (/^\s*INSERT INTO access_requests/.test(sql)) {
-          db.accessRequests.push({ id: String(args[0]), email: String(args[1]), status: 'pending', attempts: 1, app: /'es'/.test(sql) ? 'es' : 'zh' });
+          db.accessRequests.push({ id: String(args[0]), email: String(args[1]), app: String(args[2]), status: 'pending', attempts: 1, email_unverified: Number(args[5]) });
         } else if (/UPDATE access_requests/.test(sql)) {
-          const row = db.accessRequests.find((r) => r.id === args[3]);
-          if (row) { row.attempts += 1; row.status = String(args[2]); }
+          // The verified update sets name, picture, status (id last); the unverified one only counts (id only).
+          const row = db.accessRequests.find((r) => r.id === args[args.length - 1]);
+          if (row) { row.attempts += 1; if (args.length === 4) row.status = String(args[2]); }
         } else if (/security_events/.test(sql)) {
           db.security.push(args);
           // D1 reports changes: an UPDATE of a missing aggregate changes nothing; the inserts land.
@@ -639,6 +640,172 @@ describe('connectors made before the Spanish one keep working', () => {
     const again = (await refresh.json()) as { access_token: string; resource?: string };
     expect(again.resource).toBe(ZH_RESOURCE);
     expect((await mcp('/mcp', again.access_token)).status).toBe(200);
+  });
+});
+
+// ---------- tokens minted directly (no Google): any origin, any props ----------
+
+type Helpers = import('@cloudflare/workers-oauth-provider').OAuthHelpers;
+
+/**
+ * The real provider for `origin`, whose sign-in page completes at once with `props` (the test's
+ * stand-in for Google + findMcpUser), so a test can mint a token for any host, resource and props.
+ */
+function mintingProvider(origin: string, props: Partial<Props> & { userId: string }) {
+  return createOAuthProvider(origin, { zh: mcpServer('zh'), es: mcpServer('es') }, {
+    fetch: async (req: Request, e: Env) => {
+      const helpers = (e as Env & { OAUTH_PROVIDER: Helpers }).OAUTH_PROVIDER;
+      const request = await helpers.parseAuthRequest(req);
+      const { redirectTo } = await helpers.completeAuthorization({ request, userId: props.userId, metadata: {}, scope: request.scope, props });
+      return new Response(null, { status: 302, headers: { Location: redirectTo } });
+    },
+  });
+}
+
+async function mint(origin: string, resourcePath: '/mcp' | '/es/mcp', props: Partial<Props> & { userId: string }) {
+  const p = mintingProvider(origin, props);
+  const at = (path: string, init: RequestInit = {}) => p.fetch(new Request(new URL(path, origin), { ...init, redirect: 'manual' }), env, ctx());
+  const client = (await (await at('/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Claude', redirect_uris: [CLAUDE_CALLBACK], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }),
+  })).json()) as { client_id: string };
+  const verifier = 'm'.repeat(50);
+  const q = new URLSearchParams({
+    response_type: 'code', client_id: client.client_id, redirect_uri: CLAUDE_CALLBACK, state: 's',
+    code_challenge: await s256(verifier), code_challenge_method: 'S256', scope: '', resource: `${origin}${resourcePath}`,
+  });
+  const code = new URL((await at(`/authorize?${q}`)).headers.get('Location')!).searchParams.get('code')!;
+  const tokens = (await (await at('/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: client.client_id, redirect_uri: CLAUDE_CALLBACK, code_verifier: verifier }).toString(),
+  })).json()) as { access_token: string; refresh_token: string; resource?: string; error?: string; error_description?: string };
+  return { ...tokens, clientId: client.client_id, at };
+}
+
+/** Call an MCP endpoint on `origin` through the real (Google) provider. */
+async function mcpAt(origin: string, path: string, token: string) {
+  const p = createOAuthProvider(canonicalOrigin(origin), { zh: mcpServer('zh'), es: mcpServer('es') }, createOAuthApp() as unknown as { fetch: (r: Request, e: Env, c: ExecutionContext) => Promise<Response> });
+  return p.fetch(new Request(new URL(path, origin), { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{}' }), env, ctx());
+}
+
+describe('belt and braces: the grant\'s app, the endpoint and the account row must agree', () => {
+  beforeEach(() => {
+    db.users.push({ id: 'es-1', email: null, app: 'es', app_email: 'jerome@example.com', name: 'Jerome', google_id: 'g-jerome' });
+  });
+  const grantKeys = () => [...kv.store.keys()].filter((k) => k.startsWith('grant:'));
+
+  it('an /es/mcp grant whose props lack the app: refused at the code exchange (Spanish row) or at the endpoint (Chinese row)', async () => {
+    // The Spanish account with no app in the grant: the token exchange already refuses it.
+    const refused = await mint(ORIGIN, '/es/mcp', { userId: 'es-1', userEmail: 'jerome@example.com', userName: 'Jerome' });
+    expect(refused.access_token).toBeUndefined();
+    expect(refused).toMatchObject({ error: 'invalid_grant', error_description: expect.stringContaining('other app') });
+    // A Chinese account's grant (no app) bound to /es/mcp: the endpoint refuses it (props.app must be 'es').
+    const t = await mint(ORIGIN, '/es/mcp', { userId: 'user-1', userEmail: 'jerome@example.com', userName: 'Jerome' });
+    expect(t.access_token).toBeTruthy();
+    const res = await mcp('/es/mcp', t.access_token);
+    expect(res.status).toBe(401);
+    expect(await res.text()).toContain('other app');
+    expect((await mcp('/mcp', t.access_token)).status).toBe(401); // and its audience keeps it off /mcp
+    expect(served).toEqual([]);
+  });
+
+  it('a Spanish grant on a row that is (now) a Chinese account → wrong_app: 401, the grants are NOT revoked; refresh refused', async () => {
+    const t = await mint(ORIGIN, '/es/mcp', { userId: 'es-1', app: 'es', userEmail: 'jerome@example.com', userName: 'Jerome' });
+    expect((await mcp('/es/mcp', t.access_token)).status).toBe(200);
+    const before = grantKeys();
+    db.users.find((u) => u.id === 'es-1')!.app = 'zh';
+    clearLiveUserCache();
+    const res = await mcp('/es/mcp', t.access_token);
+    expect(res.status).toBe(401);
+    expect(await res.text()).toContain('other app');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(grantKeys()).toEqual(before);
+    const refresh = await refreshWith(t.refresh_token, t.clientId);
+    expect(((await refresh.json()) as { error: string }).error).toBe('invalid_grant');
+    expect(served).toHaveLength(1);
+  });
+
+  it('a Chinese grant on a row that is a Spanish account is refused the same way', async () => {
+    const t = await mint(ORIGIN, '/mcp', { userId: 'es-1', userEmail: 'jerome@example.com', userName: 'Jerome' });
+    const res = await mcp('/mcp', t.access_token);
+    expect(res.status).toBe(401);
+    expect(served).toEqual([]);
+  });
+
+  it('a Chinese-endpoint token claiming app es is refused', async () => {
+    const t = await mint(ORIGIN, '/mcp', { userId: 'user-1', app: 'es', userEmail: 'jerome@example.com', userName: 'Jerome' });
+    expect((await mcp('/mcp', t.access_token)).status).toBe(401);
+    expect(served).toEqual([]);
+  });
+});
+
+describe('a token is good on the host it was made on only', () => {
+  const WORKERS_DEV = 'https://chinese-learning-mcp.jeromeswannack.workers.dev';
+  const CUSTOM = 'https://mcp.jeromelanguage.com';
+
+  it('workers.dev tokens are refused on mcp.jeromelanguage.com and vice versa, for both connectors', async () => {
+    db.users.push({ id: 'es-1', email: null, app: 'es', app_email: 'jerome@example.com', name: 'Jerome', google_id: 'g-jerome' });
+    const zhDev = await mint(WORKERS_DEV, '/mcp', { userId: 'user-1', userEmail: 'jerome@example.com', userName: 'Jerome' });
+    const esCustom = await mint(CUSTOM, '/es/mcp', { userId: 'es-1', app: 'es', userEmail: 'jerome@example.com', userName: 'Jerome' });
+    expect((await mcpAt(WORKERS_DEV, '/mcp', zhDev.access_token)).status).toBe(200);
+    expect((await mcpAt(CUSTOM, '/mcp', zhDev.access_token)).status).toBe(401);
+    expect((await mcpAt(CUSTOM, '/es/mcp', esCustom.access_token)).status).toBe(200);
+    expect((await mcpAt(WORKERS_DEV, '/es/mcp', esCustom.access_token)).status).toBe(401);
+    expect(served.map((s) => s.app)).toEqual(['zh', 'es']);
+    // A refresh on the other host is refused too (its issuer never issued that grant's audience).
+    const crossRefresh = await mintingProvider(CUSTOM, { userId: 'user-1' }).fetch(new Request(`${CUSTOM}/token`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: zhDev.refresh_token, client_id: zhDev.clientId }).toString(),
+    }), env, ctx());
+    expect(crossRefresh.status).toBe(400);
+  });
+});
+
+describe('grants from before resource binding (pre-1.x: no stored resource / audience)', () => {
+  it('stay the Chinese account\'s on /mcp; refused on /es/mcp; a refresh binds them to /mcp', async () => {
+    const t = await mint(ORIGIN, '/mcp', { userId: 'user-1', userEmail: 'jerome@example.com', userName: 'Jerome' });
+    // Make the stored grant and token look like a pre-1.x one: no resource, no audience.
+    let stripped = 0;
+    for (const [key, entry] of kv.store) {
+      if (!key.startsWith('grant:') && !key.startsWith('token:')) continue;
+      const value = JSON.parse(entry.value) as Record<string, unknown>;
+      if ('resource' in value) { delete value.resource; stripped += 1; }
+      if ('audience' in value) { delete value.audience; stripped += 1; }
+      kv.store.set(key, { ...entry, value: JSON.stringify(value) });
+    }
+    expect(stripped).toBeGreaterThanOrEqual(2);
+    expect((await mcp('/mcp', t.access_token)).status).toBe(200);
+    expect((await mcp('/es/mcp', t.access_token)).status).toBe(401);
+    // Asking to move it to the Spanish resource is refused; a plain refresh binds it to /mcp.
+    const retarget = await call('/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: t.refresh_token, client_id: t.clientId, resource: ES_RESOURCE }).toString(),
+    });
+    expect(retarget.status).toBe(400);
+    const refresh = await refreshWith(t.refresh_token, t.clientId);
+    expect(refresh.status).toBe(200);
+    const again = (await refresh.json()) as { access_token: string; resource?: string };
+    expect(again.resource).toBe(ZH_RESOURCE);
+    expect((await mcp('/mcp', again.access_token)).status).toBe(200);
+    expect((await mcp('/es/mcp', again.access_token)).status).toBe(401);
+    expect(served.map((s) => s.app)).toEqual(['zh', 'zh']);
+  });
+});
+
+describe('access requests from the MCP sign-in', () => {
+  it('an address Google did not verify is tagged email_unverified and never renames or re-opens a row', async () => {
+    googleUser = { id: 'g-new', email: 'Someone@Example.com', verified_email: false, name: 'Someone' };
+    await tokenFor(new Jar(), ES_RESOURCE);
+    expect(db.accessRequests).toEqual([expect.objectContaining({ email: 'someone@example.com', app: 'es', email_unverified: 1 })]);
+    db.accessRequests[0].status = 'approved';
+    await tokenFor(new Jar(), ES_RESOURCE);
+    expect(db.accessRequests[0]).toMatchObject({ status: 'approved', attempts: 2 });
+    // A verified one is not tagged, and in the security log it is the Spanish connector's.
+    googleUser = { id: 'g-v', email: 'verified@example.com', verified_email: true, name: 'V' };
+    await tokenFor(new Jar(), ZH_RESOURCE);
+    expect(db.accessRequests[1]).toMatchObject({ email: 'verified@example.com', app: 'zh', email_unverified: 0 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(db.security.some((a) => a.includes('mcp_oauth.failed') && a.includes('mcp-es'))).toBe(true);
   });
 });
 

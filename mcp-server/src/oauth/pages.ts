@@ -131,9 +131,9 @@ ${loopback}
 <p class="muted" style="margin-top:1rem">接下来用 Google 登录（和西语口语 App 用同一个 Google 账号）。如果你没有要连接任何东西，请按「取消」。</p>`, 'es');
 }
 
-/** A plain page with a heading and a paragraph (both escaped). */
-export function renderMessagePage(title: string, message: string): string {
-  return shell(title, `<h1>${escapeHtml(title)}</h1>\n<p>${escapeHtml(message)}</p>`);
+/** A plain page with a heading and a paragraph (both escaped); `app` = which connector's look ('es' = 西语口语). */
+export function renderMessagePage(title: string, message: string, app: McpApp = 'zh'): string {
+  return shell(title, `<h1>${escapeHtml(title)}</h1>\n<p>${escapeHtml(message)}</p>`, app);
 }
 
 /** The Google account has no account in the app: sign-up is invite-only and happens there. */

@@ -9,7 +9,7 @@
 import type { Env, Deck, User } from '../../types';
 import * as db from '../../db/queries';
 import { appOf } from '@shared/es/app';
-import { esDuplicateKey, esMatchRank, esNoteMatches } from '@shared/es/match';
+import { EsDuplicateIndex, esMatchRank, esNoteMatches } from '@shared/es/match';
 import { trackServer } from '../analytics/server-events';
 import { addBumps, type BumpInputItem, type BumpResult } from '../study-bumps';
 import { ContentError, createDeck } from './decks';
@@ -185,7 +185,7 @@ export interface EsBatchInput {
   /** A deck of hers by name — made when she has none with that name. */
   deck_name?: unknown;
   cards?: unknown;
-  /** Default true: a card whose Spanish she already has (any deck; accents, case and a leading article ignored) is left out. */
+  /** Default true: a card whose Spanish she already has (any deck; accents and case ignored, el = un, la = una…) is left out. */
   skip_duplicates?: unknown;
 }
 
@@ -235,14 +235,12 @@ export async function addEsNotesBatch(env: Env, user: EsUser, input: EsBatchInpu
     deck = await ensureEsDeck(env.DB, user.id);
   }
 
-  const existing = new Map<string, RawEsNote>();
-  for (const n of await allEsNotes(env.DB, user.id)) {
-    const key = esDuplicateKey(n.hanzi);
-    if (key && !existing.has(key)) existing.set(key, n);
-  }
+  // Same card = same words and article gender / number, or no article on either side (shared/es/match.ts).
+  const existing = new EsDuplicateIndex<RawEsNote>();
+  for (const n of await allEsNotes(env.DB, user.id)) existing.add(n.hanzi, n);
 
   const result: EsBatchResult = { deck: { id: deck.id, name: deck.name, created: deckCreated }, created: [], skipped: [], failed: [] };
-  const seen = new Set<string>();
+  const seen = new EsDuplicateIndex<true>();
   for (const [index, raw] of input.cards.entries()) {
     const card = cardInput(raw);
     const problem = esNoteInputProblem(card);
@@ -250,19 +248,18 @@ export async function addEsNotesBatch(env: Env, user: EsUser, input: EsBatchInpu
       result.failed.push({ index, spanish: card.spanish, error: problem });
       continue;
     }
-    const key = esDuplicateKey(card.spanish);
     if (skipDuplicates) {
-      const have = existing.get(key);
+      const have = existing.find(card.spanish);
       if (have) {
         result.skipped.push({ index, spanish: card.spanish, reason: 'already_have', existing: { note_id: have.id, spanish: have.hanzi, meaning: have.english, deck_name: have.deck_name } });
         continue;
       }
-      if (seen.has(key)) {
+      if (seen.find(card.spanish)) {
         result.skipped.push({ index, spanish: card.spanish, reason: 'repeated_in_batch' });
         continue;
       }
     }
-    seen.add(key);
+    seen.add(card.spanish, true);
     try {
       const { note } = await createEsNote(env, user, deck.id, card, { bg: opts.bg });
       result.created.push({ index, note_id: note.id, spanish: note.hanzi });
@@ -289,7 +286,7 @@ export const ES_STUDY_TODAY_MAX = 50;
 export interface EsStudyTodayInput {
   note_ids?: unknown;
   deck_id?: unknown;
-  /** Spanish texts of notes she has (accents, case and a leading article ignored). */
+  /** Spanish texts of notes she has (accents and case ignored; el = un, la = una). */
   spanish?: unknown;
   kind?: unknown;
 }
@@ -308,10 +305,10 @@ export async function esStudyToday(d1: D1Database, user: EsUser, input: EsStudyT
     if (deckId && !(await db.getDeckById(d1, deckId, user.id))) throw new ContentError('Deck not found', 404);
     if (deckId) for (const n of (await allEsNotes(d1, user.id, deckId)).reverse()) add(n.id); // oldest first
     if (spanish.length) {
-      const byKey = new Map<string, string>();
-      for (const n of await allEsNotes(d1, user.id)) if (!byKey.has(esDuplicateKey(n.hanzi))) byKey.set(esDuplicateKey(n.hanzi), n.id);
+      const byKey = new EsDuplicateIndex<string>();
+      for (const n of await allEsNotes(d1, user.id)) byKey.add(n.hanzi, n.id);
       for (const s of spanish) {
-        const id = byKey.get(esDuplicateKey(s));
+        const id = byKey.find(s);
         if (id) add(id);
         else notFoundSpanish.push(s.trim());
       }

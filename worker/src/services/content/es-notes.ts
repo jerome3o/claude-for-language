@@ -43,6 +43,7 @@ export function esNoteInputProblem(input: Partial<EsNoteInput>): string | null {
     sentence_clue: input.sentence ?? null,
     sentence_clue_translation: input.sentence_translation ?? null,
     english: input.english ?? null,
+    explanation: input.explanation ?? null,
   });
   return problems.length ? problems.map((p) => p.message).join('; ') : null;
 }

@@ -39,8 +39,13 @@ a Spanish one at `/mcp`. The grant's props carry `app: 'es'` (absent = zh), and 
 against the endpoint and the D1 row (`grantStatus(…, app)`: a row of the other app = refused, nothing revoked).
 A client that names no resource, and every grant made before the Spanish connector, is the Chinese app's
 (`defaultResource` / `legacyGrantResource` = `<origin>/mcp`) — tested with a token issued by the previous
-single-resource provider (`oauth/__tests__/oauth-flow.test.ts`). Admission is the same: an existing es account
-only (never created here); otherwise an es `access_requests` row and a Chinese "请先在 App 里登录" page.
+single-resource provider and with a pre-1.x grant that has no stored resource / audience
+(`oauth/__tests__/oauth-flow.test.ts`, which also covers a token used on the other host — workers.dev vs
+mcp.jeromelanguage.com — and the `wrong_app` paths). An es grant with no `app` in its props is refused at the token
+exchange; each agent's `init` registers no tool for the other app's props. Admission is the same: an existing es
+account only (never created here); otherwise an es `access_requests` row (`email_unverified = 1` when Google did not
+verify the address — such a row is only counted, never renamed or re-opened) and a Chinese "请先在 App 里登录" page;
+the es flow's error pages are in Chinese too. Security log rows say `app: 'mcp-es'` for the Spanish connector.
 "Sign out of all devices" (`POST /api/auth/logout-all`) is per account, so with an es session it disconnects the
 Spanish connector only. Its own Durable Object class `SpanishLearningMCP` (binding `MCP_ES_OBJECT`, migration `v3`,
 SQLite-backed). The tools call the API as the Spanish account, so the API's es gate and route allowlist apply.
@@ -53,7 +58,7 @@ SQLite-backed). The tools call the API as the Spanish account, so the API's es g
 | `es_account` | Which account this is (`GET /api/es/me`): e-mail, es-ES voice, daily budget |
 | `es_list_decks` / `es_create_deck` | Her decks with counts and the default 「我的西语卡片」 / a new deck (`GET\|POST /api/es/decks`; a second call with the same name returns it, `created: false`) |
 | `es_search_notes` | Her cards matching `q` on the Spanish, the Chinese meaning and the English gloss — accents and case ignored, exact Spanish first; empty `q` = list (`deck_id`, `limit` ≤ 500, `offset`) (`GET /api/es/notes`) |
-| `es_add_cards` | 1–200 cards `{ spanish, meaning, english?, explanation?, sentence?, sentence_translation? }` → `deck_id` \| `deck_name` (found or made) \| her default deck, sent 50 at a time to `POST /api/es/notes/batch` (no Claude call; duplicates of her cards — accents, case, a leading article ignored — and repeats skipped and named, cards breaking a HARD rule listed in `failed`); es-ES audio in her voice follows on es-jobs |
+| `es_add_cards` | 1–200 cards `{ spanish, meaning, english?, explanation?, sentence?, sentence_translation? }` → `deck_id` \| `deck_name` (found or made) \| her default deck, sent 50 at a time to `POST /api/es/notes/batch` (no Claude call; duplicates of her cards — accents and case ignored, el = un / la = una but never el = la — and repeats skipped and named, cards breaking a HARD rule listed in `failed`); es-ES audio in her voice follows on es-jobs |
 | `es_study_today` | "Practise these today": cards she has first in today's study (`POST /api/es/study-today` → ⚡ bumps, source `mcp`): `kind: review` = the whole card (new ones past the budget), `speaking` = only the 中文 → 西语 card; by `note_ids`, `spanish` or `deck_id` (≤ 50) |
 | `es_list_study_today` / `es_remove_from_study_today` | What is first today (`GET /api/me/bumps`) / take some out (`DELETE /api/me/bumps/:noteId`) |
 
