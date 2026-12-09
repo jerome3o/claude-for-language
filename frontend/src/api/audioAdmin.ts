@@ -83,6 +83,8 @@ export interface AudioSettingsView {
     stored_primary: TtsProviderId | null;
     primary_unavailable: boolean;
     current_providers: TtsProviderId[];
+    /** docs/AUDIO.md "Upgrade window": null = no window in effect. */
+    upgrade_window?: { days: number; providers: TtsProviderId[] } | null;
     rates: Record<TtsProviderId, { cards: number; conversations: number }>;
   };
   updated_at: string | null;
@@ -121,8 +123,21 @@ export interface ClipKindCounts {
   missing: number;
   google: number;
   old_voice: number;
+  /** Backup clips the upgrade window remakes. */
+  upgrade?: number;
   waiting_retry: number;
   due_soon_missing: number;
+}
+
+/** docs/AUDIO.md "Upgrade window": the backup clips it remakes and the ones it keeps. */
+export interface UpgradeWindowStatus {
+  days: number;
+  providers: TtsProviderId[];
+  clips: number;
+  kept_backup_clips: number;
+  eta_minutes: number | null;
+  eta_at: string | null;
+  summary: string;
 }
 
 export interface AudioBackfillStatus {
@@ -133,6 +148,7 @@ export interface AudioBackfillStatus {
   eta_at: string | null;
   clips_waiting_on_account_errors: number | null;
   throughput?: { per_minute: number } | null;
+  upgrade_window?: UpgradeWindowStatus | null;
 }
 
 export function getAudioBackfill(): Promise<AudioBackfillStatus> {

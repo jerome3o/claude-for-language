@@ -7,7 +7,10 @@
  *   2. active_users  — missing clips in Jerome's / recently active accounts
  *   3. missing       — every other missing clip
  *   4. google        — clips the Google fallback made (unless Google's are current)
- *   5. old_voice     — clips made with settings that aren't current (NULL = before
+ *   5. upgrade       — with an upgrade window only: a backup provider's clips of notes
+ *                      that come up within the window, soonest due first
+ *                      (docs/AUDIO.md "Upgrade window")
+ *   6. old_voice     — clips made with settings that aren't current (NULL = before
  *                      provenance; a backup provider's once the first one is back)
  * "Current" = the signature starts with one of `acceptableHashes`
  * (services/tts/config.ts `storedClipPolicy`).
@@ -16,6 +19,9 @@
  */
 import type { ClipKind, ClipTarget } from './clips';
 import { zhDeckOwnerSql } from '../es/scope';
+import { DEFAULT_STUDY_BUDGET } from '@shared/decks/budget';
+import { studyCutoffMs } from '@shared/study/studyDay';
+import { userStudyDay } from '../study-day';
 
 /**
  * Stored clips here are Mandarin (the admin's stored-clip voices): a Spanish-app account's notes
@@ -23,8 +29,8 @@ import { zhDeckOwnerSql } from '../es/scope';
  */
 const ZH_ONLY = zhDeckOwnerSql('d');
 
-export type BackfillTier = 'due_soon' | 'active_users' | 'missing' | 'google' | 'old_voice';
-export const BACKFILL_TIERS: BackfillTier[] = ['due_soon', 'active_users', 'missing', 'google', 'old_voice'];
+export type BackfillTier = 'due_soon' | 'active_users' | 'missing' | 'google' | 'upgrade' | 'old_voice';
+export const BACKFILL_TIERS: BackfillTier[] = ['due_soon', 'active_users', 'missing', 'google', 'upgrade', 'old_voice'];
 export const CLIP_KINDS: ClipKind[] = ['word', 'clue', 'sentence'];
 
 export interface BackfillItem extends ClipTarget {
@@ -87,6 +93,9 @@ export function tierCondition(
       return { sql: missing, params: [] };
     case 'google':
       return { sql: `${k.url} IS NOT NULL AND ${k.provider} = 'gtts' AND ${notCurrent}`, params: hashParams };
+    case 'upgrade':
+      // Needs the window's notes (upgradeRows): never selected by a plain condition.
+      return { sql: '0', params: [] };
     case 'old_voice':
       return {
         sql: `${k.url} IS NOT NULL AND COALESCE(${k.provider}, '') != 'gtts' AND ${notCurrent}`,
@@ -105,6 +114,132 @@ function notWaiting(kind: ClipKind): string {
   return `NOT EXISTS (SELECT 1 FROM tts_clip_failures f WHERE f.kind = '${kind}' AND f.target_id = ${KIND_SQL[kind].id} AND f.next_attempt_at > ?)`;
 }
 
+// ---------------------------------------------------------------- the upgrade window
+
+/** An account counts for the upgrade window when it opened the app this recently (or is the admin). */
+export const UPGRADE_WINDOW_ACTIVE_MS = 30 * 24 * 3600_000;
+const DAY_MS = 86_400_000;
+
+/**
+ * Which notes "come up within N days" (docs/AUDIO.md "Upgrade window"), per owner:
+ * - a card (learning, relearning or review; not suspended) due by the end of the owner's
+ *   study day (shared/study/studyDay.ts: their time zone + "New day starts at") + N days —
+ *   overdue cards included;
+ * - a note ⚡ bumped to today (study_bumps, still open);
+ * - the first (N + 1) × the default daily new-card budget notes of the owner's Up next list;
+ * - a note of an open one-off homework deck (assignments mode one_off / both, due by then or undated).
+ * Owners = accounts that opened the app in the last 30 days, plus the admin. New cards the
+ * deck queue will introduce are NOT included (the budget allocator needs the whole queue):
+ * once introduced they are learning cards due within minutes, so the next pass finds them.
+ */
+export interface UpgradeWindowSpec {
+  days: number;
+  /** The backup providers' settings hashes: the clips to remake. */
+  hashes: string[];
+  nowIso: string;
+  /** JSON `[[user_id, cutoff ISO], …]`: each owner's last due instant. */
+  cutoffsJson: string;
+  /** The latest cutoff (an index-friendly prefilter on cards.next_review_at). */
+  maxCutoffIso: string;
+  /** Homework due by this date (YYYY-MM-DD) is in. */
+  lastDayKey: string;
+  /** Up next notes per owner that the budget introduces within the window. */
+  upNextPerUser: number;
+}
+
+/** The owner's cutoff: the end of today's study day + N days (never earlier than an hour from now). */
+export function upgradeWindowCutoffMs(user: { time_zone?: string | null; day_rollover_hour?: number | null }, now: number, days: number): number {
+  return studyCutoffMs(now, userStudyDay(user, now)) + days * DAY_MS;
+}
+
+export async function upgradeWindowSpec(
+  db: D1Database,
+  opts: { now: number; days: number; hashes: string[]; adminEmail?: string },
+): Promise<UpgradeWindowSpec> {
+  const since = new Date(opts.now - UPGRADE_WINDOW_ACTIVE_MS).toISOString();
+  const rows = await db
+    .prepare(
+      `SELECT id, time_zone, day_rollover_hour FROM users
+        WHERE (email = ? AND email IS NOT NULL) OR (last_opened_at IS NOT NULL AND last_opened_at >= ?)`,
+    )
+    .bind(opts.adminEmail ?? '', since)
+    .all<{ id: string; time_zone: string | null; day_rollover_hour: number | null }>();
+  let max = opts.now;
+  const cutoffs: Array<[string, string]> = [];
+  for (const u of rows.results || []) {
+    const cutoff = upgradeWindowCutoffMs(u, opts.now, opts.days);
+    max = Math.max(max, cutoff);
+    cutoffs.push([u.id, new Date(cutoff).toISOString()]);
+  }
+  const maxIso = new Date(max).toISOString();
+  return {
+    days: opts.days,
+    hashes: opts.hashes,
+    nowIso: new Date(opts.now).toISOString(),
+    cutoffsJson: JSON.stringify(cutoffs),
+    maxCutoffIso: maxIso,
+    lastDayKey: maxIso.slice(0, 10),
+    upNextPerUser: DEFAULT_STUDY_BUDGET.new_cards_per_day * (opts.days + 1),
+  };
+}
+
+/** `WITH win, due_src, due_notes(note_id, due_at)`: the window's notes, each with its soonest due instant. */
+function windowCte(w: UpgradeWindowSpec): { sql: string; params: unknown[] } {
+  return {
+    sql: `WITH win AS (
+        SELECT json_extract(value, '$[0]') AS user_id, json_extract(value, '$[1]') AS cutoff FROM json_each(?)
+      ),
+      due_src AS (
+        SELECT c.note_id AS note_id, c.next_review_at AS due_at
+          FROM cards c JOIN notes cn ON cn.id = c.note_id JOIN decks cd ON cd.id = cn.deck_id JOIN win w ON w.user_id = cd.user_id
+         WHERE c.queue != 0 AND c.next_review_at IS NOT NULL AND c.next_review_at <= ? AND c.next_review_at <= w.cutoff
+           AND NOT EXISTS (SELECT 1 FROM card_holds h WHERE h.card_id = c.id AND h.kind = 'suspend' AND h.cleared_at IS NULL)
+        UNION ALL
+        SELECT b.note_id, ? FROM study_bumps b JOIN win w ON w.user_id = b.user_id
+         WHERE b.done_at IS NULL AND b.cleared_at IS NULL
+        UNION ALL
+        SELECT u.note_id, ? FROM (
+          SELECT note_id, user_id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY position, created_at) AS rk
+            FROM up_next WHERE done_at IS NULL AND removed_at IS NULL
+        ) u JOIN win w ON w.user_id = u.user_id WHERE u.rk <= ?
+        UNION ALL
+        SELECT hn.id, COALESCE(a.due_date || 'T00:00:00.000Z', ?)
+          FROM assignments a JOIN win w ON w.user_id = a.student_id JOIN notes hn ON hn.deck_id = a.target_id
+         WHERE a.kind = 'deck' AND a.status = 'active' AND a.mode IN ('one_off', 'both')
+           AND (a.due_date IS NULL OR a.due_date <= ?)
+           AND (a.item_ids IS NULL OR hn.id IN (SELECT value FROM json_each(a.item_ids)))
+      ),
+      due_notes AS (SELECT note_id, MIN(due_at) AS due_at FROM due_src GROUP BY note_id)`,
+    params: [w.cutoffsJson, w.maxCutoffIso, w.nowIso, w.nowIso, w.upNextPerUser, w.nowIso, w.lastDayKey],
+  };
+}
+
+/** A backup provider's clip (one of the window's hashes). */
+function upgradeClipCondition(kind: ClipKind, w: UpgradeWindowSpec): { sql: string; params: unknown[] } {
+  const k = KIND_SQL[kind];
+  const hashes = w.hashes.length ? w.hashes : ['s-none'];
+  return {
+    sql: `${k.url} IS NOT NULL AND (${hashes.map(() => `${k.settings} LIKE ?`).join(' OR ')})`,
+    params: hashes.map((h) => `${h}.%`),
+  };
+}
+
+/** The `upgrade` tier: backup clips of the window's notes, soonest due first. */
+async function upgradeRows(db: D1Database, kind: ClipKind, w: UpgradeWindowSpec, nowIso: string, limit: number): Promise<string[]> {
+  const k = KIND_SQL[kind];
+  const cte = windowCte(w);
+  const cond = upgradeClipCondition(kind, w);
+  const rows = await db
+    .prepare(
+      `${cte.sql}
+       SELECT ${k.id} AS id FROM due_notes dn JOIN ${k.from} AND n.id = dn.note_id AND ${cond.sql} AND ${notWaiting(kind)}
+        ORDER BY dn.due_at, ${k.order} LIMIT ?`,
+    )
+    .bind(...cte.params, ...cond.params, nowIso, limit)
+    .all<{ id: string }>();
+  return (rows.results || []).map((r) => r.id);
+}
+
 /** Jerome (ADMIN_EMAIL) + anyone who opened the app in the last week. */
 export async function priorityUserIds(db: D1Database, adminEmail: string | undefined, now: number): Promise<string[]> {
   const since = new Date(now - ACTIVE_USER_MS).toISOString();
@@ -118,7 +253,7 @@ export async function priorityUserIds(db: D1Database, adminEmail: string | undef
 /** The next `limit` clips to make, in priority order, each target once. */
 export async function selectBackfill(
   db: D1Database,
-  opts: { now: number; limit: number; userIds: string[]; settingsHash?: string; acceptableHashes?: string[] },
+  opts: { now: number; limit: number; userIds: string[]; settingsHash?: string; acceptableHashes?: string[]; upgradeWindow?: UpgradeWindowSpec | null },
 ): Promise<BackfillItem[]> {
   const ctx = {
     nowIso: new Date(opts.now).toISOString(),
@@ -132,18 +267,25 @@ export async function selectBackfill(
   for (const tier of BACKFILL_TIERS) {
     for (const kind of CLIP_KINDS) {
       if (out.length >= opts.limit) return out;
-      const cond = tierCondition(tier, kind, ctx);
-      if (cond.sql === '0') continue;
-      const k = KIND_SQL[kind];
-      const rows = await db
-        .prepare(`SELECT ${k.id} AS id FROM ${k.from} AND ${cond.sql} AND ${notWaiting(kind)} ORDER BY ${k.order} LIMIT ?`)
-        .bind(...cond.params, ctx.nowIso, opts.limit)
-        .all<{ id: string }>();
-      for (const r of rows.results || []) {
-        const key = `${kind}:${r.id}`;
+      let ids: string[];
+      if (tier === 'upgrade') {
+        if (!opts.upgradeWindow) continue;
+        ids = await upgradeRows(db, kind, opts.upgradeWindow, ctx.nowIso, opts.limit);
+      } else {
+        const cond = tierCondition(tier, kind, ctx);
+        if (cond.sql === '0') continue;
+        const k = KIND_SQL[kind];
+        const rows = await db
+          .prepare(`SELECT ${k.id} AS id FROM ${k.from} AND ${cond.sql} AND ${notWaiting(kind)} ORDER BY ${k.order} LIMIT ?`)
+          .bind(...cond.params, ctx.nowIso, opts.limit)
+          .all<{ id: string }>();
+        ids = (rows.results || []).map((r) => r.id);
+      }
+      for (const id of ids) {
+        const key = `${kind}:${id}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ kind, id: r.id, tier });
+        out.push({ kind, id, tier });
         if (out.length >= opts.limit) return out;
       }
     }
@@ -157,6 +299,10 @@ export interface KindCounts {
   missing: number;
   google: number;
   old_voice: number;
+  /** A backup provider's clips the upgrade window remakes (0 without a window). */
+  upgrade: number;
+  /** A backup provider's clips outside the window: kept (counted in `current`). */
+  backup_kept: number;
   /** Of the above, waiting out a failure's retry time. */
   waiting_retry: number;
   due_soon_missing: number;
@@ -169,9 +315,43 @@ export interface BackfillCounts {
   /** Stored clips by provider / model / voice (NULL model or voice = made before provenance). */
   by_voice: Array<{ kind: ClipKind; provider: string | null; model: string | null; voice: string | null; count: number }>;
   failures: Array<{ kind: ClipKind; target_id: string; attempts: number; last_error: string | null; next_attempt_at: string }>;
+  /** With an upgrade window: the clips it remakes and the backup clips it keeps. */
+  upgrade_window: UpgradeWindowCounts | null;
 }
 
-export async function backfillCounts(db: D1Database, opts: { now: number; settingsHash: string; acceptableHashes?: string[] }): Promise<BackfillCounts> {
+export interface UpgradeWindowCounts {
+  days: number;
+  /** Backup clips of notes due within the window: what the backfill remakes. */
+  clips: number;
+  /** Backup clips outside it: kept as they are. */
+  kept: number;
+  by_kind: Record<ClipKind, { clips: number; kept: number }>;
+}
+
+/** The window's numbers: backup clips in it (to remake) and outside it (kept). */
+export async function upgradeWindowCounts(db: D1Database, w: UpgradeWindowSpec): Promise<UpgradeWindowCounts> {
+  const byKind = {} as UpgradeWindowCounts['by_kind'];
+  for (const kind of CLIP_KINDS) {
+    const k = KIND_SQL[kind];
+    const cond = upgradeClipCondition(kind, w);
+    const cte = windowCte(w);
+    const inWindow =
+      (await db
+        .prepare(`${cte.sql} SELECT COUNT(*) AS n FROM due_notes dn JOIN ${k.from} AND n.id = dn.note_id AND ${cond.sql}`)
+        .bind(...cte.params, ...cond.params)
+        .first<{ n: number }>())?.n ?? 0;
+    const all = (await db.prepare(`SELECT COUNT(*) AS n FROM ${k.from} AND ${cond.sql}`).bind(...cond.params).first<{ n: number }>())?.n ?? 0;
+    byKind[kind] = { clips: inWindow, kept: Math.max(0, all - inWindow) };
+  }
+  const clips = CLIP_KINDS.reduce((n, k) => n + byKind[k].clips, 0);
+  const kept = CLIP_KINDS.reduce((n, k) => n + byKind[k].kept, 0);
+  return { days: w.days, clips, kept, by_kind: byKind };
+}
+
+export async function backfillCounts(
+  db: D1Database,
+  opts: { now: number; settingsHash: string; acceptableHashes?: string[]; upgradeWindow?: UpgradeWindowSpec | null },
+): Promise<BackfillCounts> {
   const nowIso = new Date(opts.now).toISOString();
   const ctx = { nowIso, dueBeforeIso: new Date(opts.now + DUE_SOON_MS).toISOString(), userIds: [], settingsHash: opts.settingsHash, acceptableHashes: opts.acceptableHashes };
   const kinds = {} as Record<ClipKind, KindCounts>;
@@ -191,10 +371,11 @@ export async function backfillCounts(db: D1Database, opts: { now: number; settin
       google: await count(google.sql, google.params),
       old_voice: await count(old.sql, old.params),
       current: 0,
+      upgrade: 0,
+      backup_kept: 0,
       waiting_retry: await count(`NOT (${notWaiting(kind)})`, [nowIso]),
       due_soon_missing: await count(due.sql, due.params),
     };
-    c.current = total - c.missing - c.google - c.old_voice;
     kinds[kind] = c;
     const voiceCol = kind === 'clue' ? 'n.sentence_clue_audio_' : kind === 'word' ? 'n.audio_' : 's.audio_';
     const rows = await db
@@ -208,8 +389,15 @@ export async function backfillCounts(db: D1Database, opts: { now: number; settin
   const failures = await db
     .prepare('SELECT kind, target_id, attempts, last_error, next_attempt_at FROM tts_clip_failures ORDER BY updated_at DESC LIMIT 20')
     .all<BackfillCounts['failures'][number]>();
-  const backlog = CLIP_KINDS.reduce((n, k) => n + kinds[k].missing + kinds[k].google + kinds[k].old_voice, 0);
-  return { settings_hash: opts.settingsHash, kinds, backlog, by_voice: byVoice, failures: failures.results || [] };
+  const upgrade = opts.upgradeWindow ? await upgradeWindowCounts(db, opts.upgradeWindow) : null;
+  for (const kind of CLIP_KINDS) {
+    const c = kinds[kind];
+    c.upgrade = upgrade?.by_kind[kind].clips ?? 0;
+    c.backup_kept = upgrade?.by_kind[kind].kept ?? 0;
+    c.current = c.total - c.missing - c.google - c.old_voice - c.upgrade;
+  }
+  const backlog = CLIP_KINDS.reduce((n, k) => n + kinds[k].missing + kinds[k].google + kinds[k].old_voice + kinds[k].upgrade, 0);
+  return { settings_hash: opts.settingsHash, kinds, backlog, by_voice: byVoice, failures: failures.results || [], upgrade_window: upgrade };
 }
 
 /**
@@ -236,4 +424,15 @@ export function etaMinutes(backlog: number, perMinute: number): number | null {
   if (backlog <= 0) return 0;
   if (perMinute <= 0) return null;
   return Math.ceil(backlog / perMinute);
+}
+
+/** The window of a stored-clip policy (`policy.upgradeWindow`), ready for the queries; null = none. */
+export async function upgradeWindowFor(
+  db: D1Database,
+  window: { days: number; hashes: string[] } | null | undefined,
+  now: number,
+  adminEmail?: string,
+): Promise<UpgradeWindowSpec | null> {
+  if (!window) return null;
+  return upgradeWindowSpec(db, { now, days: window.days, hashes: window.hashes, adminEmail });
 }

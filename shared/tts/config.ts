@@ -46,6 +46,13 @@ export interface TtsConfig {
   live_order: TtsProviderId[];
   /** When the first stored provider is available again, the backfill remakes clips a backup provider made. */
   upgrade_backup_clips: boolean;
+  /**
+   * With `upgrade_backup_clips`: only remake the backup clips of notes that come up
+   * within this many days (a card due by the end of the owner's study day + N days,
+   * ⚡ bumped, Up next, open homework) — the rest keep their backup clip (still current).
+   * 1–60; null = no limit (every backup clip is remade). docs/AUDIO.md "Upgrade window".
+   */
+  upgrade_backup_window_days: number | null;
   providers: Record<TtsProviderId, TtsProviderConfig>;
 }
 
@@ -142,11 +149,15 @@ export const DEVICE_SPEECH_RATE = 0.7;
 /** Azure F0 (free) allows 20 requests / 60 s: start well below it. */
 export const AZURE_DEFAULT_MAX_RPM = 15;
 export const RPM_LIMIT = 600;
+/** `upgrade_backup_window_days`: 1–60 days (null = no limit). */
+export const UPGRADE_WINDOW_MIN_DAYS = 1;
+export const UPGRADE_WINDOW_MAX_DAYS = 60;
 
 export const DEFAULT_TTS_CONFIG: TtsConfig = {
   stored_order: ['minimax'],
   live_order: ['minimax', 'google'],
   upgrade_backup_clips: true,
+  upgrade_backup_window_days: null,
   providers: {
     minimax: {
       enabled: true,
@@ -231,6 +242,13 @@ export function mergeTtsConfig(base: TtsConfig, input: unknown): { config: TtsCo
   if (o.upgrade_backup_clips !== undefined) {
     if (typeof o.upgrade_backup_clips !== 'boolean') problems.push('upgrade_backup_clips must be true or false');
     else config.upgrade_backup_clips = o.upgrade_backup_clips;
+  }
+  if (o.upgrade_backup_window_days !== undefined) {
+    const n = o.upgrade_backup_window_days;
+    if (n === null) config.upgrade_backup_window_days = null;
+    else if (typeof n !== 'number' || !Number.isInteger(n) || n < UPGRADE_WINDOW_MIN_DAYS || n > UPGRADE_WINDOW_MAX_DAYS) {
+      problems.push(`upgrade_backup_window_days must be a whole number of days ${UPGRADE_WINDOW_MIN_DAYS}–${UPGRADE_WINDOW_MAX_DAYS}, or null for no limit`);
+    } else config.upgrade_backup_window_days = n;
   }
   if (o.providers !== undefined) {
     if (o.providers === null || typeof o.providers !== 'object') problems.push('providers must be an object');
