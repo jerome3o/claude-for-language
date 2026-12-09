@@ -38,6 +38,21 @@ lines tall; one row component per app (web `RealVoiceRow` in `components/realVoi
   明慧 …") — underlined, a tap opens the source AT that moment (Jerome, Dec 2026: *"add which podcast the audio came
   from … allow me to click through to it and hear the surrounding pieces"*). Every kind opens (`canOpenSource`: a
   row with a source id); `real_voices.open_source { via: link }`;
+- **tap the text to read it all** (Jerome, Dec 2026: *"often it's hidden at the end of a sentence somewhere and I
+  can't view it from this screen … if I clicked on it … it would expand out so I could read the full thing"*):
+  collapsed, when the match lies past what two lines hold the Chinese is a **window around the match**
+  ("…上班，到现在已经五年了，他的工作**态度**一直很好…") instead of the start of the segment —
+  `realVoiceSnippet(text, matchStart, matchEnd, maxChars)` (shared/real-voices, Lab `RealVoices.snippet`,
+  parity-tested): the text as it is when it fits or the match shows in the first `maxChars - 1` characters; else the
+  match's clause (between the punctuation around it) grown by what leads into it, then what follows; a clause too long
+  for that: a window from a little before the match; "…" at each cut, code points throughout. Its budget is two lines
+  of the row at its width (`realVoiceSnippetChars(widthPx, fontPx)`, CJK ≈ 1 em, 24 when unknown). A tap anywhere on
+  the text block — the Chinese or the English line, never ▶, Word, ⋯ or the source link — opens the row: the whole
+  segment (match still marked) and its whole English, no clamp; a second tap closes it. A small ▾ / ▴ at the end of
+  the Chinese lines shows there is more (only when something is cut). Web: the Chinese is a `<button aria-expanded>`
+  (`real-voice-expand`), the text block `real-voice-text` (`data-expanded`); Lab: a button with expand / collapse
+  semantics, the text block's tap. Per row, never kept; `real_voices.row_expand { where }`. The question side shows
+  no text, so it has none;
 - **Word** (a small chip, right) plays the word alone (a tight clip; "≈" when its time is interpolated);
 - **⋯** holds the secondary actions: **＋ More context** (one segment more on each side, up to six a side, shown
   inline above / below the line), **Open in source · 12:34 ›** (the same as the link), and the full source line

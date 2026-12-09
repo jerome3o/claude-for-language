@@ -65,6 +65,9 @@ data class ContextState(val before: Int = 0, val after: Int = 0)
 
 data class ContextRange(val fromI: Int, val toI: Int)
 
+/** `RealVoiceSnippet`: the collapsed row's Chinese — [text] with the match at [markStart, markEnd) (code points). */
+data class RealVoiceSnippet(val text: String, val markStart: Int, val markEnd: Int, val cutStart: Boolean, val cutEnd: Boolean)
+
 object RealVoices {
     const val WORD_CLIP_MIN_MS = 700L
     const val WORD_CLIP_LEAD_MS = 120L
@@ -466,5 +469,66 @@ object RealVoices {
         val e = maxOf(s, minOf(cps.size, charEnd))
         fun join(a: Int, b: Int) = buildString { for (k in a until b) appendCodePoint(cps[k]) }
         return listOf(join(0, s), join(s, e), join(e, cps.size))
+    }
+
+    const val SNIPPET_ELLIPSIS = "…"
+    const val SNIPPET_MIN_CHARS = 8
+    const val SNIPPET_DEFAULT_CHARS = 24
+    private val SNIPPET_BREAKS = "，。！？；：、,.!?;:…".codePoints().toArray().toSet()
+    private val SNIPPET_SPACES = setOf(' '.code, '\t'.code, '\n'.code, '\r'.code, 0x00a0, 0x3000)
+
+    /** `realVoiceSnippetChars`: how many characters two lines of the row's text hold (CJK ≈ 1 em; two spare). */
+    fun snippetChars(widthPx: Double, fontPx: Double, lines: Int = 2): Int {
+        if (!(widthPx > 0) || !(fontPx > 0)) return SNIPPET_DEFAULT_CHARS
+        return maxOf(SNIPPET_MIN_CHARS, kotlin.math.floor(widthPx / fontPx).toInt() * lines - 2)
+    }
+
+    /**
+     * `realVoiceSnippet`: the collapsed row's Chinese — the text as it is when the match shows in the first two lines,
+     * else a window around the match (its clause where it fits, cut at punctuation, "…" at each cut).
+     */
+    fun snippet(text: String, matchStart: Int, matchEnd: Int, maxChars: Int): RealVoiceSnippet {
+        val cps = text.codePoints().toArray()
+        val n = cps.size
+        val max = maxOf(SNIPPET_MIN_CHARS, maxChars)
+        val s = maxOf(0, minOf(n, matchStart))
+        val e = maxOf(s, minOf(n, matchEnd))
+        if (n <= max || e <= max - 1) return RealVoiceSnippet(text, s, e, cutStart = false, cutEnd = false)
+        fun isBreak(i: Int) = cps[i] in SNIPPET_BREAKS
+        fun isSpace(i: Int) = cps[i] in SNIPPET_SPACES
+        fun cost(f: Int, t: Int) = t - f + (if (f > 0) 1 else 0) + (if (t < n) 1 else 0)
+        var cs = 0
+        for (i in s - 1 downTo 0) if (isBreak(i)) { cs = i + 1; break }
+        var ce = n
+        for (i in e until n) if (isBreak(i)) { ce = i; break }
+        var f: Int
+        var t: Int
+        if (cost(cs, ce) <= max) {
+            f = cs
+            t = ce
+            while (f > 0 && cost(f - 1, t) <= max) f--
+            while (t < n && cost(f, t + 1) <= max) t++
+        } else if (cost(s, e) > max) {
+            f = s
+            t = s + max - (if (s > 0) 1 else 0) - 1
+        } else {
+            f = maxOf(cs, s - maxOf(0, max - 2 - (e - s)) / 2)
+            t = e
+            while (t < ce && cost(f, t + 1) <= max) t++
+            while (f > cs && cost(f - 1, t) <= max) f--
+        }
+        while (f < s && isSpace(f)) f++
+        while (t > e && isSpace(t - 1)) t--
+        val cutStart = f > 0
+        val cutEnd = t < n
+        val lead = if (cutStart) 1 else 0
+        val len = t - f
+        val markStart = lead + maxOf(0, minOf(len, s - f))
+        val markEnd = lead + maxOf(markStart - lead, minOf(len, e - f))
+        val body = buildString { for (k in f until t) appendCodePoint(cps[k]) }
+        return RealVoiceSnippet(
+            (if (cutStart) SNIPPET_ELLIPSIS else "") + body + (if (cutEnd) SNIPPET_ELLIPSIS else ""),
+            markStart, markEnd, cutStart, cutEnd,
+        )
     }
 }

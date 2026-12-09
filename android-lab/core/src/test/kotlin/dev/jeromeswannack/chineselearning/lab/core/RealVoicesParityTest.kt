@@ -5,6 +5,7 @@ import dev.jeromeswannack.chineselearning.lab.core.realvoices.ContextRange
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.ContextState
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceMatch
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSegment
+import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoiceSnippet
 import dev.jeromeswannack.chineselearning.lab.core.realvoices.RealVoices
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -147,6 +148,15 @@ class RealVoicesParityTest {
         }
         for (c in f["splits"]!!.jsonArray.map { it.jsonObject }) {
             assertEquals(c["out"]!!.jsonArray.map { it.str }, RealVoices.splitAtMatch(c["t"]!!.str!!, c["s"]!!.jsonPrimitive.int, c["e"]!!.jsonPrimitive.int))
+        }
+        for (c in f["snippets"]!!.jsonArray.map { it.jsonObject }) {
+            val o = c["out"]!!.jsonObject
+            val got = RealVoices.snippet(c["t"]!!.str!!, c["s"]!!.jsonPrimitive.int, c["e"]!!.jsonPrimitive.int, c["max"]!!.jsonPrimitive.int)
+            val want = RealVoiceSnippet(o["text"]!!.str!!, o["markStart"]!!.jsonPrimitive.int, o["markEnd"]!!.jsonPrimitive.int, o["cutStart"]!!.jsonPrimitive.boolean, o["cutEnd"]!!.jsonPrimitive.boolean)
+            assertEquals(want, got, "snippet $c")
+        }
+        for (c in f["snippetChars"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["out"]!!.jsonPrimitive.int, RealVoices.snippetChars(c["w"]!!.jsonPrimitive.double, c["f"]!!.jsonPrimitive.double))
         }
     }
 }

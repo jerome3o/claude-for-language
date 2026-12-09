@@ -356,6 +356,7 @@ object AnalyticsEvents {
         ev("real_voices.context", "study", listOf("steps", "kind")),
         ev("real_voices.open_source", "study", listOf("kind", "where", "via")),
         ev("real_voices.hear_around", "study", listOf("kind", "where", "segments", "cached")),
+        ev("real_voices.row_expand", "study", listOf("where")),
         ev("real_voices.play_on", "study", listOf("kind", "from", "where")),
         ev("my_audio.upload", "study", listOf("mb", "parts"), server = true),
         ev("my_audio.open", "study", listOf("status")),

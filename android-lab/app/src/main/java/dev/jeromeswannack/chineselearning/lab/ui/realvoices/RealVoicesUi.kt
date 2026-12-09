@@ -3,6 +3,8 @@ package dev.jeromeswannack.chineselearning.lab.ui.realvoices
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,14 +31,26 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -102,6 +116,8 @@ data class RealVoicesUi(
     val firstIds: List<String> = emptyList(),
     /** Lessons first, then conversations, podcasts / uploads, videos (core RealVoices.sourceTier). */
     val byTier: Boolean = false,
+    /** Rows (match ids) whose text is open in full — a tap on the text (never kept). */
+    val expanded: Set<String> = emptySet(),
 )
 
 class RealVoicesActions(
@@ -111,6 +127,8 @@ class RealVoicesActions(
     val onMoreContext: (RealVoiceMatch) -> Unit = {},
     /** Open the source at the line; `via` = link (the row's source line) / menu (⋯) / watch (a video row's ▶). */
     val onOpen: (RealVoiceMatch, String) -> Unit = { _, _ -> },
+    /** A tap on the row's text: open it in full / close it again. */
+    val onToggleText: (RealVoiceMatch) -> Unit = {},
 )
 
 /** The segments shown around a match (before, after) for its context state. */
@@ -156,7 +174,7 @@ fun RealVoicesContent(ui: RealVoicesUi, actions: RealVoicesActions, modifier: Mo
         ui.notice?.let { Muted(it) }
         // Compact rows with a hairline between them (like the example sentences), never a box per match.
         if (matches.isNotEmpty()) HorizontalDivider(color = Lab.colors.cardBorder, thickness = 0.5.dp)
-        for (m in matches) RealVoiceRow(m, ui.context[m.id], ui.playing, actions)
+        for (m in matches) RealVoiceRow(m, ui.context[m.id], ui.playing, actions, m.id in ui.expanded)
         if (own.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 44.dp).bouncyClickable(onClick = actions.onToggleOwn).testTag("real-voices-own-toggle"),
@@ -167,7 +185,7 @@ fun RealVoicesContent(ui: RealVoicesUi, actions: RealVoicesActions, modifier: Mo
             }
             if (ui.ownOpen) {
                 HorizontalDivider(color = Lab.colors.cardBorder, thickness = 0.5.dp)
-                for (m in own) RealVoiceRow(m, ui.context[m.id], ui.playing, actions)
+                for (m in own) RealVoiceRow(m, ui.context[m.id], ui.playing, actions, m.id in ui.expanded)
             }
         }
     }
@@ -186,7 +204,7 @@ private fun Muted(text: String, modifier: Modifier = Modifier) {
  * alone) and ⋯ (＋ More context, Open in source). A hairline under each row, never a box; context opens inline.
  */
 @Composable
-private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, actions: RealVoicesActions) {
+private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, actions: RealVoicesActions, expanded: Boolean = false) {
     val (before, after) = shownContext(m, ctx)
     val first = before.firstOrNull() ?: m.segment
     val last = after.lastOrNull() ?: m.segment
@@ -227,17 +245,47 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
                     }
                 }
             } else Spacer(Modifier.width(44.dp))
-            Column(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp)) {
-                val parts = RealVoices.splitAtMatch(m.segment.text, m.char_start, m.char_end)
-                Text(
-                    buildAnnotatedString {
-                        append(parts[0])
-                        withStyle(SpanStyle(background = Lab.colors.accentSoft, fontWeight = FontWeight.SemiBold)) { append(parts[1]) }
-                        append(parts[2])
-                    },
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal, color = Lab.colors.ink,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+            // Tap the text to read it all (web the same; Jerome, Dec 2026: "often it's hidden at the end of a sentence …
+            // if I clicked on it … it would expand out"): collapsed, the Chinese is two lines — a window around the match
+            // when it lies past them (core RealVoices.snippet, its budget from the line's width) — and the English line
+            // two; open, both whole. The whole text block is the hit box (not the source link).
+            val zhStyle = MaterialTheme.typography.titleMedium
+            val fontPx = with(LocalDensity.current) { zhStyle.fontSize.toPx() }
+            var zhWidth by remember(m.id) { mutableIntStateOf(0) }
+            var zhOver by remember(m.id) { mutableStateOf(false) }
+            var metaOver by remember(m.id) { mutableStateOf(false) }
+            val snip = RealVoices.snippet(m.segment.text, m.char_start, m.char_end, RealVoices.snippetChars(zhWidth.toDouble(), fontPx.toDouble()))
+            val canExpand = expanded || zhOver || metaOver || snip.cutStart || snip.cutEnd
+            // A tap anywhere on the text block (the source link takes its own taps first); TalkBack: a button on the
+            // Chinese line, with expand / collapse.
+            val onToggleText = rememberUpdatedState(actions.onToggleText)
+            val tapMod = if (!canExpand) Modifier else Modifier.pointerInput(m.id) { detectTapGestures(onTap = { onToggleText.value(m) }) }
+            val zhSemantics = if (!canExpand) Modifier else Modifier
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick(label = if (expanded) "Show less" else "Show the whole line") { actions.onToggleText(m); true }
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    if (expanded) collapse { actions.onToggleText(m); true } else expand { actions.onToggleText(m); true }
+                }
+                .testTag("real-voice-expand")
+            Column(Modifier.weight(1f).heightIn(min = 44.dp).then(tapMod).padding(start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.Center) {
+                val parts = if (expanded) RealVoices.splitAtMatch(m.segment.text, m.char_start, m.char_end)
+                else RealVoices.splitAtMatch(snip.text, snip.markStart, snip.markEnd)
+                Row(zhSemantics, verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        buildAnnotatedString {
+                            append(parts[0])
+                            withStyle(SpanStyle(background = Lab.colors.accentSoft, fontWeight = FontWeight.SemiBold)) { append(parts[1]) }
+                            append(parts[2])
+                        },
+                        style = zhStyle, fontWeight = FontWeight.Normal, color = Lab.colors.ink,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { if (!expanded) zhOver = it.hasVisualOverflow },
+                        modifier = Modifier.weight(1f).onSizeChanged { zhWidth = it.width }.testTag("real-voice-zh"),
+                    )
+                    // The "more" chevron, small and muted, at the end of the Chinese lines.
+                    if (canExpand) Text(if (expanded) "▴" else "▾", fontSize = 13.sp, color = Lab.colors.muted, modifier = Modifier.padding(start = 2.dp, bottom = 3.dp))
+                }
                 // The source line is the link to it, at that moment (web the same): underlined, the row stays compact.
                 val canOpen = RealVoices.canOpenSource(m)
                 val source = if (canOpen) RealVoices.sourceLinkText(m) else RealVoices.compactSourceLine(m)
@@ -258,7 +306,9 @@ private fun RealVoiceRow(m: RealVoiceMatch, ctx: RowContext?, playing: String?, 
                             ) { append(text) }
                         } else withStyle(style) { append(text) }
                     },
-                    style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) metaOver = it.hasVisualOverflow },
                     modifier = Modifier.padding(top = 1.dp).then(if (badge != null) Modifier.testTag("real-voice-lesson-badge") else Modifier)
                         .then(if (canOpen) Modifier.testTag("real-voice-source-link") else Modifier),
                 )
@@ -383,11 +433,12 @@ fun RealVoicesSection(app: LabApp?, query: String, where: String, onOpen: (Strin
     var ownOpen by remember(query) { mutableStateOf(false) }
     var context by remember(query) { mutableStateOf(mapOf<String, RowContext>()) }
     var notice by remember(query) { mutableStateOf<String?>(null) }
+    var expanded by remember(query) { mutableStateOf(setOf<String>()) }
     val ready = state as? RealVoicesState.Ready
     if (!showEmpty && (state is RealVoicesState.Offline || state is RealVoicesState.Error || (ready != null && ready.matches.isEmpty()))) return
     val open = openChoice ?: false
     RealVoicesContent(
-        RealVoicesUi(state, context, playing, notice, open, showEmpty, ownOpen, firstIds, byTier),
+        RealVoicesUi(state, context, playing, notice, open, showEmpty, ownOpen, firstIds, byTier, expanded),
         RealVoicesActions(
             onToggle = { openChoice = !open },
             onToggleOwn = { ownOpen = !ownOpen },
@@ -413,6 +464,13 @@ fun RealVoicesSection(app: LabApp?, query: String, where: String, onOpen: (Strin
             onOpen = { m, via ->
                 Analytics.track("real_voices.open_source", mapOf("kind" to m.kind, "where" to where, "via" to via))
                 onOpen(RealVoices.sourcePath(m.kind, m.source_id, m.segment.start_ms.toDouble(), "lab"))
+            },
+            onToggleText = { m ->
+                if (m.id in expanded) expanded = expanded - m.id
+                else {
+                    expanded = expanded + m.id
+                    Analytics.track("real_voices.row_expand", mapOf("where" to where))
+                }
             },
         ),
         modifier,
