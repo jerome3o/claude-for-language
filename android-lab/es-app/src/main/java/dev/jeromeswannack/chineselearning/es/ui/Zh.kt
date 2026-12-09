@@ -74,6 +74,7 @@ object Zh {
     // 学习
     const val STUDY_TITLE = "学习"
     const val STUDY_SHOW_ANSWER = "显示答案"
+    const val STUDY_SAVE_FAILED = "保存失败，请重试。"
     const val STUDY_PROMPT_READ = "这个西语词是什么意思？"
     const val STUDY_PROMPT_SAY = "用西语怎么说？"
     const val STUDY_PROMPT_LISTEN = "听一听，是哪个词？"

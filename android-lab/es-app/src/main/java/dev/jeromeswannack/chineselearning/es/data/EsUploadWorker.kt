@@ -16,11 +16,22 @@ import java.util.concurrent.TimeUnit
 class EsUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as? EsApp ?: return Result.success()
+        // Signed out (ratings kept for the same account's next sign-in) or the session ended (401): nothing
+        // can go up now — stop, the next sign-in's sync uploads them. Never retry forever.
+        if (!app.repo.isSignedIn) return Result.success()
         app.repo.pushEvents()
-        return if (app.repo.dao.unsyncedCount() == 0) Result.success() else Result.retry()
+        if (app.repo.status.value.signedOut) return Result.success()
+        return when {
+            app.repo.dao.unsyncedCount() == 0 -> Result.success()
+            runAttemptCount + 1 < MAX_RUNS -> Result.retry()
+            else -> Result.failure()
+        }
     }
 
     companion object {
+        /** Then the next app start / sync uploads them. */
+        const val MAX_RUNS = 10
+
         fun enqueue(context: Context) {
             val request = OneTimeWorkRequestBuilder<EsUploadWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

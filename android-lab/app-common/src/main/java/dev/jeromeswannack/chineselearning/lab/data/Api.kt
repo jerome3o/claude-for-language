@@ -247,8 +247,10 @@ class Api(val endpoint: ApiEndpoint, private val tokenProvider: () -> String?) {
             val res = try {
                 chain.proceed(first)
             } catch (e: IOException) {
-                // DNS / connect / TLS failure on the primary with a fallback configured: retry there (ApiEndpoint).
-                val retry = endpoint.retryUrlFor(first.url.toString(), e) ?: throw e
+                // DNS / connect / TLS-handshake failure on the primary with a fallback configured: later requests go
+                // to the fallback; this one is retried there only when it is safe to repeat (ApiEndpoint).
+                val idempotent = first.tag(ApiEndpoint.Idempotent::class.java) != null
+                val retry = endpoint.retryUrlFor(first.url.toString(), e, first.method, idempotent) ?: throw e
                 req = first.newBuilder().url(retry).build()
                 chain.proceed(req)
             }
@@ -313,7 +315,8 @@ class Api(val endpoint: ApiEndpoint, private val tokenProvider: () -> String?) {
     /** Uploads a batch; returns the ids the server refused (their card is not in the account). */
     suspend fun uploadEvents(events: List<EventDto>): List<String> {
         val body = json.encodeToString(UploadDto.serializer(), UploadDto(events)).toRequestBody(JSON)
-        return call(request("/api/reviews").post(body).build(), UploadResultDto.serializer()).orphan_event_ids
+        // Idempotent: events are deduplicated by id, so a fallback retry can never store one twice (ApiEndpoint).
+        return call(request("/api/reviews").post(body).tag(ApiEndpoint.Idempotent::class.java, ApiEndpoint.Idempotent).build(), UploadResultDto.serializer()).orphan_event_ids
     }
 
     suspend fun events(since: String, afterId: String?, limit: Int = 1000): EventsPageDto {

@@ -46,7 +46,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         signedIn = app.prefs.sessionToken != null
-        handleIntent(intent)
+        // Recreated (rotation, fold, process restored) or opened from Recents: the launch intent comes again —
+        // its sign-in link was already handled (and its nonce used), so it must not be handled twice.
+        val redelivered = savedInstanceState?.getBoolean(KEY_INTENT_HANDLED) == true ||
+            (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!redelivered) handleIntent(intent)
         setContent {
             LabTheme {
                 if (!signedIn) {
@@ -66,8 +70,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_INTENT_HANDLED, true)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
     }
 
@@ -79,7 +89,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == EsConfig.AUTH_REDIRECT_SCHEME && data.host == "auth") handleAuth(data)
+        if (data.scheme == EsConfig.AUTH_REDIRECT_SCHEME && data.host == "auth") {
+            // Consumed: the activity's own intent no longer carries the link (a later recreation sees none).
+            if (intent === this.intent) setIntent(Intent(intent).setData(null))
+            handleAuth(data)
+        }
     }
 
     private fun handleAuth(data: Uri) {
@@ -169,6 +183,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val KEY_INTENT_HANDLED = "es_intent_handled"
+
         /** /api/auth/login for this app: the native client (redirect scheme), the echo nonce, the PKCE challenge, app=es. */
         fun signInUrl(base: String, nonce: String, challenge: String): String =
             Uri.parse("$base/api/auth/login").buildUpon()

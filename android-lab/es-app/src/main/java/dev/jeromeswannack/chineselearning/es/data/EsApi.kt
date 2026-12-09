@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.es.data
 
 import dev.jeromeswannack.chineselearning.lab.data.Api
+import dev.jeromeswannack.chineselearning.lab.data.HttpException
 import dev.jeromeswannack.chineselearning.lab.data.api.get
 import dev.jeromeswannack.chineselearning.lab.data.api.post
 import kotlinx.coroutines.Dispatchers
@@ -32,15 +33,20 @@ suspend fun Api.esMe(): EsMeDto = get("/api/es/me")
 
 /**
  * GET /api/es/me with a session that isn't stored yet (a sign-in checking it got the SPANISH account):
- * the account, or null when the server refuses it for the Spanish app (a 403 for a Chinese account's
- * session; 404 from a server without the Spanish routes). Throws on no connection.
+ * the account, or null when the server says it is NOT one — 403 (`wrong_app`: a Chinese account's session),
+ * 404 (a server without the Spanish routes) or an account of another app. Anything else (5xx, 429, 408…)
+ * throws [HttpException], and no connection an IOException: the sign-in then says "check your connection"
+ * and never revokes a good session.
  */
 suspend fun Api.esMeWith(token: String): EsMeDto? = withContext(Dispatchers.IO) {
     val req = Request.Builder().url("$baseUrl/api/es/me").header("Authorization", "Bearer $token").build()
     http.newCall(req).execute().use { res ->
-        if (!res.isSuccessful) return@use null
-        val me = json.decodeFromString(EsMeDto.serializer(), res.body?.string().orEmpty().ifBlank { "{}" })
-        me.takeIf { it.app == null || it.app == "es" }
+        val body = res.body?.string().orEmpty()
+        when {
+            res.code == 403 || res.code == 404 -> null
+            !res.isSuccessful -> throw HttpException(res.code, body.take(200), body)
+            else -> json.decodeFromString(EsMeDto.serializer(), body.ifBlank { "{}" }).takeIf { it.app == null || it.app == "es" }
+        }
     }
 }
 

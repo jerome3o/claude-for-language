@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
 import dev.jeromeswannack.chineselearning.lab.ui.kit.AnswerTile
 import dev.jeromeswannack.chineselearning.lab.ui.kit.EmptyState
+import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
+import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.studyCardSurface
@@ -57,6 +59,8 @@ data class StudyUi(
     val remaining: Int = 0,
     val done: Boolean = false,
     val audioError: String? = null,
+    /** The rating couldn't be saved (保存失败，请重试): the card stays to be rated again. */
+    val error: String? = null,
 )
 
 data class StudyActions(
@@ -95,6 +99,10 @@ fun StudyScreen(ui: StudyUi, actions: StudyActions) {
                 ui.audioError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted) }
             }
             Spacer(Modifier.height(8.dp))
+            ui.error?.let {
+                InlineNotice(it, Modifier.padding(horizontal = 8.dp), kind = NoticeKind.Error)
+                Spacer(Modifier.height(8.dp))
+            }
             if (!ui.revealed) {
                 PrimaryPill(Zh.STUDY_SHOW_ANSWER, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(66.dp).testTag("reveal"), onClick = actions.onReveal)
             } else {

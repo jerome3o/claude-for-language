@@ -80,7 +80,8 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit) {
     var shownAt by remember { mutableStateOf(0L) }
 
     suspend fun play(card: QueueCard, key: String, auto: Boolean): Boolean {
-        val ok = runCatching { audio.play(key) }
+        // A clip still downloading when the card changed is never started (stillWanted).
+        val ok = runCatching { audio.play(key) { current?.id == card.id } }
         app.analytics.track("es.audio_play", mapOf("card_type" to card.cardType, "auto" to auto, "result" to if (ok.isSuccess) "ok" else "failed"))
         ok.exceptionOrNull()?.let { if (!auto) ui = ui.copy(audioError = EsRepository.userMessage(it)) }
         if (ok.isSuccess && !auto) ui = ui.copy(audioError = null)
@@ -134,11 +135,21 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit) {
                 val s = session
                 if (card != null && s != null) {
                     current = null
-                    reviews += 1
-                    app.analytics.track("es.card_rated", mapOf("rating" to rating, "card_type" to card.cardType, "queue" to card.queue, "time_ms" to System.currentTimeMillis() - shownAt))
                     scope.launch {
-                        val updated = app.safely("record rating") { app.repo.recordReview(card.id, rating, System.currentTimeMillis() - shownAt) }
-                        s.rated(card, updated?.state())
+                        val timeMs = System.currentTimeMillis() - shownAt
+                        val saved = runCatching { app.repo.recordReview(card.id, rating, timeMs) }
+                        val failure = saved.exceptionOrNull()
+                        if (failure != null) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            // Not saved: the card stays, the learner rates it again (reported, never a crash).
+                            dev.jeromeswannack.chineselearning.lab.data.CrashLog.recordNonFatal(app, app.version, failure)
+                            current = card
+                            ui = ui.copy(error = Zh.STUDY_SAVE_FAILED)
+                            return@launch
+                        }
+                        reviews += 1
+                        app.analytics.track("es.card_rated", mapOf("rating" to rating, "card_type" to card.cardType, "queue" to card.queue, "time_ms" to timeMs))
+                        s.rated(card, saved.getOrNull()?.state())
                         show(s.next(System.currentTimeMillis()), s)
                         // Upload in the background; offline it waits (and goes with the worker once online).
                         app.scope.launch { app.repo.pushEvents() }

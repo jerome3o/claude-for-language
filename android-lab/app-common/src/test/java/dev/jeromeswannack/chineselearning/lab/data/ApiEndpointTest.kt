@@ -15,7 +15,10 @@ import java.net.ConnectException
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
+import dev.jeromeswannack.chineselearning.lab.data.api.send
 
 /** The API's fallback base URL (ApiEndpoint): network-level failures only, sticky for the run. */
 class ApiEndpointTest {
@@ -81,13 +84,55 @@ class ApiEndpointTest {
         assertTrue(ApiEndpoint.isNetworkLevel(UnknownHostException("api.example")))
         assertTrue(ApiEndpoint.isNetworkLevel(ConnectException("refused")))
         assertTrue(ApiEndpoint.isNetworkLevel(SSLHandshakeException("bad cert")))
+        assertTrue(ApiEndpoint.isNetworkLevel(SSLPeerUnverifiedException("no peer certificate")))
+        // Conscrypt's mid-answer reset: the server may have acted — never a fallback retry.
+        assertFalse(ApiEndpoint.isNetworkLevel(SSLException("Read error: ssl=0x7b: I/O error during system call, Connection reset by peer")))
         assertTrue(ApiEndpoint.isNetworkLevel(SocketTimeoutException("connect timed out")))
         assertFalse(ApiEndpoint.isNetworkLevel(SocketTimeoutException("timeout"))) // a read timeout: the server may have acted
         assertFalse(ApiEndpoint.isNetworkLevel(IOException("unexpected end of stream")))
         val e = ApiEndpoint("https://a.example", "https://b.example")
         assertNull(e.retryUrlFor("https://elsewhere.example/x", ConnectException()))
         assertNull(e.retryUrlFor("https://a.example/api/decks", IOException("reset")))
-        assertEquals("https://b.example/api/decks?x=1", e.retryUrlFor("https://a.example/api/decks?x=1", ConnectException()))
+        // A POST is not repeated (the error surfaces) — but the endpoint has switched for the next request.
+        assertNull(e.retryUrlFor("https://a.example/api/es/notes", ConnectException(), "POST"))
         assertEquals("https://b.example", e.current)
+        assertEquals("https://b.example/api/decks?x=1", e.retryUrlFor("https://a.example/api/decks?x=1", ConnectException(), "GET"))
+        assertEquals("https://b.example/api/reviews", e.retryUrlFor("https://a.example/api/reviews", ConnectException(), "POST", idempotent = true))
+    }
+
+    @Test fun aPostIsNotResentButTheNextRequestUsesTheFallback() = runBlocking {
+        val endpoint = ApiEndpoint(dead, base(fallback))
+        val api = Api(endpoint) { "tok" }
+        // e.g. POST /api/auth/exchange or /api/es/notes: never sent twice.
+        assertTrue(runCatching { api.send("POST", "/api/es/notes", "{}") }.exceptionOrNull() is IOException)
+        assertEquals(0, fallback.requestCount)
+        assertTrue(endpoint.usingFallback)
+        fallback.enqueue(MockResponse().setBody("{}"))
+        assertEquals(200, api.send("POST", "/api/es/notes", "{}").code)
+        assertEquals("/api/es/notes", fallback.takeRequest().path)
+    }
+
+    @Test fun reviewUploadsAreIdempotentSoTheyAreRetriedOnTheFallback() = runBlocking {
+        val api = Api(ApiEndpoint(dead, base(fallback))) { "tok" }
+        fallback.enqueue(MockResponse().setBody("""{"orphan_event_ids":[]}"""))
+        assertEquals(emptyList<String>(), api.uploadEvents(listOf(EventDto("e1", "c1", 2, "2026-12-09T10:00:00.000Z"))))
+        val req = fallback.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/reviews", req.path)
+    }
+
+    @Test fun theTokenOnlyGoesToTheApisOwnHosts() {
+        val e = ApiEndpoint("https://api.jeromelanguage.com", "https://x.workers.dev")
+        assertTrue(e.owns("https://api.jeromelanguage.com/api/audio/a.mp3"))
+        assertTrue(e.owns("https://api.jeromelanguage.com"))
+        assertTrue(e.owns("https://x.workers.dev/api/decks"))
+        assertFalse(e.owns("https://api.jeromelanguage.com.evil.tld/api/audio/a.mp3"))
+        assertFalse(e.owns("https://x.workers.dev.evil.tld/x"))
+        assertNull(e.retryUrlFor("https://api.jeromelanguage.com.evil.tld/x", ConnectException()))
+        // The Lab's single base: its own URLs as before, nothing else.
+        val lab = Api("https://chinese-learning-api.jeromeswannack.workers.dev") { "tok" }
+        assertEquals(mapOf("Authorization" to "Bearer tok"), lab.mediaHeaders("https://chinese-learning-api.jeromeswannack.workers.dev/api/audio/generated/n1.mp3"))
+        assertTrue(lab.mediaHeaders("https://chinese-learning-api.jeromeswannack.workers.dev.evil.tld/api/audio/x").isEmpty())
+        assertTrue(lab.mediaHeaders("https://example.com/api/audio/x").isEmpty())
     }
 }
