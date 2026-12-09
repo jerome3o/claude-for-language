@@ -1,6 +1,5 @@
 package dev.jeromeswannack.chineselearning.lab.data
 
-import dev.jeromeswannack.chineselearning.lab.Config
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -214,7 +213,13 @@ class HttpException(val code: Int, message: String, val body: String? = null) : 
  * functions in data/api/<Feature>Api.kt on top of the generic helpers in
  * data/api/Http.kt (`get` / `post` / `put` / `patch` / `delete` / `send` / `upload`).
  */
-class Api(val baseUrl: String = Config.API_BASE, private val tokenProvider: () -> String?) {
+class Api(val endpoint: ApiEndpoint, private val tokenProvider: () -> String?) {
+    /** One fixed base URL, no fallback (the Lab app; tests pointing at a MockWebServer). */
+    constructor(baseUrl: String = ServerConfig.API_BASE, tokenProvider: () -> String?) : this(ApiEndpoint(baseUrl), tokenProvider)
+
+    /** The base URL requests go to now ([ApiEndpoint.current]: the fallback for good once the primary failed to connect). */
+    val baseUrl: String get() = endpoint.current
+
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
 
     /**
@@ -229,21 +234,29 @@ class Api(val baseUrl: String = Config.API_BASE, private val tokenProvider: () -
 
     @Volatile var authListener: AuthListener? = null
 
-    internal val http = OkHttpClient.Builder()
+    val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { chain ->
-            val req = chain.request()
-            val res = chain.proceed(req)
+            val first = chain.request()
+            var req = first
+            val res = try {
+                chain.proceed(first)
+            } catch (e: IOException) {
+                // DNS / connect / TLS failure on the primary with a fallback configured: retry there (ApiEndpoint).
+                val retry = endpoint.retryUrlFor(first.url.toString(), e) ?: throw e
+                req = first.newBuilder().url(retry).build()
+                chain.proceed(req)
+            }
             val listener = authListener
-            if (listener != null && req.header("Authorization") != null && req.url.toString().startsWith(baseUrl)) {
+            if (listener != null && req.header("Authorization") != null && endpoint.owns(req.url.toString())) {
                 runCatching { if (res.code == 401) listener.unauthorized(req.url.encodedPath) else if (res.isSuccessful) listener.authorized(req.url.encodedPath) }
             }
             res
         }
         .build()
 
-    internal fun request(path: String): Request.Builder {
+    fun request(path: String): Request.Builder {
         val b = Request.Builder().url("$baseUrl$path")
         tokenProvider()?.let { b.header("Authorization", "Bearer $it") }
         return b
@@ -321,7 +334,7 @@ class Api(val baseUrl: String = Config.API_BASE, private val tokenProvider: () -
      * "Private media"), nothing for any other host.
      */
     fun mediaHeaders(url: String): Map<String, String> {
-        if (!url.startsWith(baseUrl)) return emptyMap()
+        if (!endpoint.owns(url)) return emptyMap()
         val token = tokenProvider() ?: return emptyMap()
         return mapOf("Authorization" to "Bearer $token")
     }

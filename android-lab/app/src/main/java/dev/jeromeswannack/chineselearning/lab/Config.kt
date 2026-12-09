@@ -2,7 +2,7 @@ package dev.jeromeswannack.chineselearning.lab
 
 object Config {
     /** Same production API the web app and the hybrid Android app use. */
-    const val API_BASE = "https://chinese-learning-api.jeromeswannack.workers.dev"
+    const val API_BASE = dev.jeromeswannack.chineselearning.lab.data.ServerConfig.API_BASE
     const val WEB_URL = "https://chinese-learning-2x9.pages.dev"
 
     /** The solid hybrid (Capacitor) app — everything the Lab app doesn't do yet opens there. */
@@ -14,5 +14,5 @@ object Config {
     const val AUTH_CLIENT = "lab"
 
     fun audioUrl(key: String, base: String = API_BASE): String =
-        if (key.startsWith("http")) key else "$base/api/audio/${key.removePrefix("/api/audio/").removePrefix("/")}"
+        dev.jeromeswannack.chineselearning.lab.data.ServerConfig.audioUrl(key, base)
 }

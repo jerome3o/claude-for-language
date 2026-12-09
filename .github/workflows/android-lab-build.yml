@@ -15,6 +15,8 @@ on:
       - main
     paths:
       - 'android-lab/**'
+      # The Spanish app's own code (android-es-build.yml) can't change the Lab build; its Gradle file can.
+      - '!android-lab/es-app/src/**'
       - 'shared/scheduler/**'
       - 'shared/decks/**'
       - 'shared/calls/**'
@@ -24,6 +26,8 @@ on:
   pull_request:
     paths:
       - 'android-lab/**'
+      # The Spanish app's own code (android-es-build.yml) can't change the Lab build; its Gradle file can.
+      - '!android-lab/es-app/src/**'
       - 'shared/scheduler/**'
       - 'shared/decks/**'
       - 'shared/calls/**'
@@ -155,7 +159,8 @@ jobs:
           fi
 
       - name: App unit tests (queue engine, UI render)
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        # :app-common = the library the Lab app shares with the Spanish app (API client, CrashLog, kit…).
+        run: ./gradlew :app:testDebugUnitTest :app-common:testDebugUnitTest --no-daemon
         working-directory: android-lab
 
       - name: Upload test reports

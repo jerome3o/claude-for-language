@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.jeromeswannack.chineselearning.lab.data.platform.Loadable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 
@@ -58,13 +57,9 @@ fun InlineNotice(
         NoticeKind.Error -> "⚠️" to Palette.Again
         NoticeKind.Offline -> "📴" to Lab.colors.muted
     }
-    // Usage analytics: an error shown to the user (a code + status, never the sentence).
+    // Usage analytics: an error shown to the user (the app's hook: a code + status, never the sentence).
     if (kind == NoticeKind.Error) {
-        androidx.compose.runtime.LaunchedEffect(text) {
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
-                "error.shown", dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.errorProps(text, "inline_notice"),
-            )
-        }
+        androidx.compose.runtime.LaunchedEffect(text) { KitHooks.errorShown?.invoke(text, "inline_notice") }
     }
     val second = secondLabel != null && onSecond != null
     Row(
@@ -148,34 +143,7 @@ fun ErrorState(message: String, modifier: Modifier = Modifier, onRetry: (() -> U
     EmptyState("😕", "Couldn't load this", modifier, body = message, actionLabel = if (onRetry != null) "Try again" else null, onAction = onRetry)
 }
 
-/**
- * Renders a [Loadable] (from CachedResource) the Lab way: cached data at once with a notice
- * above it when the refresh failed or the phone is offline; a spinner only when there is no
- * data yet; [ErrorState] when nothing could be loaded. [isEmpty] decides when [empty] shows.
- */
-@Composable
-fun <T> LoadableContent(
-    state: Loadable<T>,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-    isEmpty: (T) -> Boolean = { false },
-    empty: @Composable () -> Unit = {},
-    content: @Composable (T) -> Unit,
-) {
-    val data = state.data
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        when {
-            data != null -> {
-                if (state.offline) OfflineNotice(updatedAt = state.updatedAt)
-                else if (state.error != null) InlineNotice(state.error, kind = NoticeKind.Error, actionLabel = "Retry", onAction = onRetry)
-                if (isEmpty(data)) empty() else content(data)
-            }
-            state.loading -> LoadingState()
-            state.offline -> EmptyState("📴", "You're offline", body = "This hasn't been downloaded to this phone yet.", actionLabel = "Try again", onAction = onRetry)
-            else -> ErrorState(state.error ?: "Something went wrong.", onRetry = onRetry)
-        }
-    }
-}
+// LoadableContent (a Loadable from CachedResource) stays in the Lab app: ui/kit/LoadableContent.kt.
 
 internal fun ago(ms: Long): String = when {
     ms < 60_000 -> "just now"

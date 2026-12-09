@@ -76,6 +76,11 @@ android-lab/
 │   └── JsCompat.kt     JS number/date semantics (toFixed, Math.round, Number→String)
 ├── parity/   generate-fixtures.ts + fixtures/<feature>.ts: run the web's TypeScript for golden vectors
 ├── docs/     UI_KIT.md — the shared Compose pieces and how to screenshot them
+├── app-common/  Android library shared with the Spanish app (same packages as before, moved from app/):
+│                data/Api.kt + api/Http.kt + api/SyncDtos.kt (API client), ApiEndpoint.kt (base URL + fallback),
+│                AuthExchange.kt, CrashLog.kt + CrashUploadWorker.kt, MirrorEntities.kt (decks / notes / cards /
+│                review events), ServerConfig.kt; ui/theme/Theme.kt, ui/kit/{Buttons,Rows,States,StudyCard,KitHooks}.kt
+├── es-app/   the Spanish app — a separate app, see "The Spanish app" below
 └── app/src/main/java/…/lab/
     ├── LabApp.kt, MainActivity.kt   singletons (repo, cache, outbox, fx) · sign-in gate + deep links
     ├── data/
@@ -129,6 +134,33 @@ outside the sync lock, so the review upload after each rating never waits for th
 sync records per-step timings (`SyncStatus.lastRun`: Lab settings → Last sync, and the debug
 report's `sync.last_run`); `SyncBenchmarkTest` (opt-in, against a seeded local worker) and
 `core/…/ReplayBenchmarkTest` measure it.
+
+## The Spanish app (`es-app/`, `app-common/`)
+
+A **separate** native app for Chinese speakers learning Castilian Spanish, Chinese interface (server side and
+accounts: docs/SPANISH_APP.md). It lives in this Gradle project only to share code: `:core` (FSRS, the study
+queue, session rules) and `:app-common` — the Lab's API client, sign-in exchange, crash reporting, core mirror
+entities, theme and kit pieces, MOVED there with their packages unchanged so the Lab compiles and tests exactly as
+before. The web ↔ Lab parity rule does not apply to it; a Lab change must not change it and vice versa.
+
+- **Id / name**: `dev.jeromeswannack.chineselearning.es`, "西语口语" (working name), its own icon and Room file
+  (`es.db`), sign-in scheme `chineselearning-es://auth` (`client=es&app=es` on `/api/auth/login`: the e-mail's
+  'es' account; the session is checked at `GET /api/es/me` before it is kept).
+- **API**: `https://api.jeromelanguage.com`, falling back for the rest of the run to the workers.dev URL when the
+  domain fails at the network level — DNS / connect / TLS, never an HTTP error (`ApiEndpoint`, in `:app-common`
+  so the Lab can use the same mechanism).
+- **Wave 1 screens** (`es-app/…/es/ui/`, strings in `Zh.kt`): 登录, 首页 (today's cards — the same
+  `StudyQueue.build` as the Lab — and the three v1 features as "即将推出"), the study card (Spanish ↔ Chinese
+  meaning, ▶ audio, 重来 / 困难 / 良好 / 简单 → review events, FSRS replay), 设置 (sync, debug report, version,
+  sign out).
+- **Data** (`es-app/…/es/data/EsRepository.kt`): the mirror entities in its own database; every sync downloads
+  the decks whole (small accounts) and pages review events from a cursor; ratings are review events uploaded with
+  `POST /api/reviews`. Not moved from the Lab: its `Repository` (interwoven with folders, bumps, holds, forgets,
+  Up next, sentences and the feature outbox), `Prefs`, `LabScreen` (its back goes through the Lab's take lock).
+- **Build / release**: `./gradlew :es-app:testDebugUnitTest :es-app:assembleDebug`;
+  `:es-app:recordRoborazziDebug` writes `es-app/screenshots/`. CI: `.github/workflows/android-es-build.yml` —
+  GitHub pre-releases `Spanish v0.N` (tag `es-v0.N`, asset `spanish-learning.apk`, Obtainium filter `^Spanish`),
+  signed with the same key as the Lab app. No Google Play upload yet.
 
 ## Outside the app: widget, shortcuts, notifications (`app/…/shell/`)
 

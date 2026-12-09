@@ -42,6 +42,9 @@ object AnalyticsSetup {
     /** Session start, foreground / background from the activities, sign-out, the sync step. */
     fun install(app: LabApp, analytics: Analytics) {
         Analytics.current = analytics
+        // The shared InlineNotice (:app-common ui/kit/States.kt) reports error sentences through this hook —
+        // from now on, exactly when Analytics.track stops being a no-op.
+        dev.jeromeswannack.chineselearning.lab.ui.kit.KitHooks.errorShown = { text, where -> Analytics.track("error.shown", Analytics.errorProps(text, where)) }
         app.repo.beforeSignOut += { analytics.beforeSignOut() }
         analytics.start()
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {

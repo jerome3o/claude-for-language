@@ -1,6 +1,8 @@
 # Lab UI kit
 
-Shared Compose pieces in `app/src/main/java/…/lab/ui/kit/`. Use them so every screen
+Shared Compose pieces in `app/src/main/java/…/lab/ui/kit/` — and, since the Spanish app shares them, the theme
+(`ui/theme/Theme.kt`) and `Buttons.kt`, `Rows.kt`, `States.kt`, `StudyCard.kt` in `app-common/src/main/java/…/lab/`
+(same package; the shared `InlineNotice` reports errors through `KitHooks`). Use them so every screen
 feels like the study screen Jerome likes ("so fast and slick"): warm paper background,
 rounded cards, springy presses, inline notices instead of alerts. Colours come from
 `Lab.colors` (theme tokens, light + dark) and `Palette` (the web's rating / queue colours).

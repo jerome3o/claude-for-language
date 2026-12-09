@@ -15,29 +15,7 @@ import kotlinx.serialization.json.buildJsonObject
  * PUT /api/profile/study-budget, and the tutor's GET|PUT …/student-study-budget.
  */
 
-@Serializable
-data class StudyBudgetInfoDto(
-    val new_cards_per_day: Int = StudyBudget.DEFAULT.newCardsPerDay,
-    val secondary_cards_per_day: Int = StudyBudget.DEFAULT.secondaryCardsPerDay,
-    val is_default: Boolean = false,
-    val set_by_id: String? = null,
-    val set_by_name: String? = null,
-    val set_by_tutor: Boolean = false,
-    val set_at: String? = null,
-    /** "Pause new cards on heavy days" (core ReviewLoad): null = off. */
-    val pause_new_when_reviews_over: Int? = null,
-) {
-    fun toInfo() = StudyBudgetInfo(
-        newCardsPerDay = new_cards_per_day.coerceIn(0, StudyBudget.MAX),
-        secondaryCardsPerDay = secondary_cards_per_day.coerceIn(0, StudyBudget.MAX),
-        isDefault = is_default,
-        setById = set_by_id,
-        setByName = set_by_name,
-        setByTutor = set_by_tutor,
-        setAt = set_at,
-        pauseNewWhenReviewsOver = pause_new_when_reviews_over?.takeIf { it >= 0 },
-    )
-}
+// StudyBudgetInfoDto moved to :app-common (data/api/SyncDtos.kt): /api/auth/me and /api/sync/changes carry it.
 
 @Serializable
 data class BudgetDefaultDto(

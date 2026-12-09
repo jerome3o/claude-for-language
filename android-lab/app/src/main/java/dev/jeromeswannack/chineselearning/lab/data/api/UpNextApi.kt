@@ -8,27 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 // "Up next" — the account's ordered list of chosen notes (worker/src/routes/up-next.ts,
 // shared/decks/up-next.ts; data/upnext/UpNextStore.kt). `/api/sync/changes` carries it as `up_next`.
 
-/** One entry of the list (active: not removed, not done), with the note's text and card state. */
-@Serializable
-data class UpNextDto(
-    val id: String,
-    val note_id: String,
-    val position: Int = 0,
-    val created_at: String,
-    val source: String? = null,
-    val added_by: String? = null,
-    /** Set only when someone other than the learner (their tutor) added it. */
-    val added_by_name: String? = null,
-    val hanzi: String = "",
-    val pinyin: String = "",
-    val english: String = "",
-    val deck_id: String? = null,
-    val deck_name: String? = null,
-    /** "new" | "started". */
-    val status: String = "new",
-    val new_cards: Int = 0,
-    val total_cards: Int = 0,
-)
+// UpNextDto moved to :app-common (data/api/SyncDtos.kt): /api/auth/me and /api/sync/changes carry it.
 
 @Serializable data class UpNextListDto(val up_next: List<UpNextDto> = emptyList())
 
