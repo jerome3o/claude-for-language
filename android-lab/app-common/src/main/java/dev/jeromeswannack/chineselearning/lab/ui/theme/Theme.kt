@@ -115,8 +115,8 @@ private val Dark = LabColors(
 )
 
 /** The two token sets, for the contrast test (`ThemeContrastTest`). */
-internal val LabLightColors: LabColors get() = Light
-internal val LabDarkColors: LabColors get() = Dark
+val LabLightColors: LabColors get() = Light
+val LabDarkColors: LabColors get() = Dark
 
 val LocalLabColors = staticCompositionLocalOf { Light }
 

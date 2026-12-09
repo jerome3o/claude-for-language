@@ -100,8 +100,8 @@ fun StudentCardHubScreen(ui: StudentHubUi, actions: StudentHubActions, now: Inst
                             }
                         }
                         n.fun_facts?.let { MarkdownText(it, style = MaterialTheme.typography.bodyMedium) }
-                        if (n.audio_url != null) {
-                            SecondaryPill(if (ui.playingKey == n.audio_url) "⏹ Stop" else "▶ Play", Modifier.fillMaxWidth()) { actions.play(n.audio_url, n.hanzi) }
+                        n.audio_url?.let { audioUrl -> // NoteDto is in :app-common: no smart cast across modules
+                            SecondaryPill(if (ui.playingKey == audioUrl) "⏹ Stop" else "▶ Play", Modifier.fillMaxWidth()) { actions.play(audioUrl, n.hanzi) }
                         }
                         MutedLine("Deck: ${hub.deck.name}${hub.owner.name?.let { " · $it's copy" } ?: ""}")
                     }

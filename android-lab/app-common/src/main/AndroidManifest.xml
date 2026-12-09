@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- :app-common needs no permissions of its own: each app declares INTERNET etc. -->
+<manifest />

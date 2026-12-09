@@ -13,23 +13,32 @@ import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /**
- * Which API host this run talks to (docs/ARCHITECTURE.md "Addresses").
+ * Which API host this run talks to (docs/ARCHITECTURE.md "Addresses"). In :app-common: the Lab app and the
+ * Spanish app share it (one mechanism, one set of rules).
  *
  * The API answers on [primary] (`api.jeromelanguage.com`, since Dec 2026) and on the original
  * workers.dev host ([fallback]) — the same worker and database, so the same session works on both
  * and nobody signs in again. The app starts on the primary; when a request to it fails at the
- * NETWORK level (DNS, connect, TLS — [isNetworkLevel]; an HTTP 4xx / 5xx is an answer, never a reason)
- * and the same request then reaches the fallback, the rest of this app run uses the fallback
+ * NETWORK level (DNS, connect, TLS handshake — [isNetworkLevel]; an HTTP 4xx / 5xx is an answer, never a
+ * reason) and the same request then reaches the fallback, the rest of this app run uses the fallback
  * (sticky; a new process tries the primary again). A failure the fallback shares (no connection at
  * all, the train) changes nothing. The choice is in the debug report (`api_host`).
+ *
+ * Only a request that is safe to send twice is re-sent to the fallback ([retrySafe]: GET / HEAD, or one
+ * tagged [Idempotent] — the review-event upload, deduplicated by id). Any other (the sign-in code exchange,
+ * a debug report, a new note) surfaces the error; the next GET moves the run.
  *
  * Every request through [Api]'s client passes [interceptor]; URLs built outside it read
  * [current] (`Api.baseUrl`) when they are made.
  */
 class ApiHosts(val primary: String, val fallback: String?) {
+    /** OkHttp request tag: this POST / PUT may be sent twice (e.g. POST /api/reviews, deduplicated by event id). */
+    object Idempotent
+
     @Volatile private var reason: String? = null
 
     /** The base URL to use now. */
@@ -40,8 +49,11 @@ class ApiHosts(val primary: String, val fallback: String?) {
     /** Why this run moved to the fallback (an exception class + message), or null. */
     val fallbackReason: String? get() = reason
 
-    /** A URL on either of our hosts (the auth listener only listens to our API). */
-    fun isOurs(url: String): Boolean = url.startsWith(primary) || (fallback != null && url.startsWith(fallback))
+    /**
+     * A URL on either of our hosts (the auth listener only listens to our API; media requests carry the
+     * session only there). The whole host: `https://api.example.com.evil.tld/…` is not `https://api.example.com`.
+     */
+    fun isOurs(url: String): Boolean = under(url, primary) || (fallback != null && under(url, fallback))
 
     /** Tests and "Reset": back to the primary. */
     fun reset() {
@@ -68,6 +80,8 @@ class ApiHosts(val primary: String, val fallback: String?) {
             chain.proceed(req)
         } catch (e: IOException) {
             if (!isNetworkLevel(e)) throw e
+            // Never send a non-idempotent request twice: it surfaces, and the next GET moves the run.
+            if (!retrySafe(req.method, req.tag(Idempotent::class.java) != null)) throw e
             val res: Response = try {
                 chain.proceed(toFallback(req))
             } catch (second: IOException) {
@@ -81,21 +95,32 @@ class ApiHosts(val primary: String, val fallback: String?) {
     }
 
     companion object {
-        /** The app's hosts (LabApp sets it), for code that has no [Api]: crash uploads, chat avatars. */
+        /** The app's hosts (LabApp / EsApp set it), for code that has no [Api]: crash uploads, chat avatars. */
         @Volatile var app: ApiHosts? = null
 
-        /** DNS / connect / TLS — the host can't be reached from here. Not a timeout mid-response, not a cancel. */
+        /** GET / HEAD, or a request tagged [Idempotent]: safe to send again on the fallback. */
+        fun retrySafe(method: String, idempotent: Boolean): Boolean =
+            idempotent || method.equals("GET", ignoreCase = true) || method.equals("HEAD", ignoreCase = true)
+
+        /**
+         * DNS / connect / TLS handshake — the host can't be reached from here. Not a timeout mid-response, not a
+         * cancel, and not a plain SSLException: Android (Conscrypt) reports a reset mid-answer as
+         * "SSLException: Read error … Connection reset" — the server may have acted on the request.
+         */
         fun isNetworkLevel(e: IOException): Boolean = when (e) {
-            is UnknownHostException, is ConnectException, is NoRouteToHostException, is SSLException -> true
+            is UnknownHostException, is ConnectException, is NoRouteToHostException -> true
+            is SSLHandshakeException, is SSLPeerUnverifiedException -> true
             is SocketTimeoutException -> e.message.orEmpty().contains("connect", ignoreCase = true)
             is InterruptedIOException -> false
             else -> false
         }
+
+        private fun under(url: String, base: String): Boolean = url == base || url.startsWith("$base/")
     }
 }
 
 /** The debug report's `api_host`: which host this run uses and why (DebugReporter). */
-internal fun apiHostJson(hosts: ApiHosts): JsonObject = buildJsonObject {
+fun apiHostJson(hosts: ApiHosts): JsonObject = buildJsonObject {
     put("base", hosts.current)
     put("primary", hosts.primary)
     put("fallback_active", hosts.usingFallback)

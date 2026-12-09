@@ -7,3 +7,4 @@ local.properties
 # Roborazzi output (copy what a PR needs into docs/pr-screenshots/)
 app/screenshots/
 app/google-services.json
+es-app/screenshots/

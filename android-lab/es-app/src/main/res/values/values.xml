@@ -1,0 +1,10 @@
+<resources>
+    <!-- Working name (to be confirmed). The UI strings are in ui/Zh.kt. -->
+    <string name="app_name">西语口语</string>
+    <color name="splash">#F4F1EA</color>
+    <style name="Theme.Es" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

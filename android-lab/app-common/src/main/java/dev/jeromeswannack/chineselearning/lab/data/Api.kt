@@ -1,6 +1,5 @@
 package dev.jeromeswannack.chineselearning.lab.data
 
-import dev.jeromeswannack.chineselearning.lab.Config
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -219,9 +218,9 @@ class HttpException(val code: Int, message: String, val body: String? = null) : 
  * data/api/Http.kt (`get` / `post` / `put` / `patch` / `delete` / `send` / `upload`).
  */
 class Api(
-    primaryBase: String = Config.API_BASE,
+    primaryBase: String = ServerConfig.API_BASE,
     /** The original workers.dev host, used for the rest of the run if [primaryBase] can't be reached (data/ApiHosts.kt). */
-    fallbackBase: String? = if (primaryBase == Config.API_BASE) Config.API_BASE_FALLBACK else null,
+    fallbackBase: String? = if (primaryBase == ServerConfig.API_BASE) ServerConfig.API_BASE_FALLBACK else null,
     private val tokenProvider: () -> String?,
 ) {
     /** Which of the API's two hosts this run uses (data/ApiHosts.kt). */
@@ -243,7 +242,7 @@ class Api(
 
     @Volatile var authListener: AuthListener? = null
 
-    internal val http = OkHttpClient.Builder()
+    val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { chain ->
@@ -260,7 +259,7 @@ class Api(
         .addInterceptor(hosts.interceptor)
         .build()
 
-    internal fun request(path: String): Request.Builder {
+    fun request(path: String): Request.Builder {
         val b = Request.Builder().url("$baseUrl$path")
         tokenProvider()?.let { b.header("Authorization", "Bearer $it") }
         return b
@@ -313,7 +312,8 @@ class Api(
     /** Uploads a batch; returns the ids the server refused (their card is not in the account). */
     suspend fun uploadEvents(events: List<EventDto>): List<String> {
         val body = json.encodeToString(UploadDto.serializer(), UploadDto(events)).toRequestBody(JSON)
-        return call(request("/api/reviews").post(body).build(), UploadResultDto.serializer()).orphan_event_ids
+        // Idempotent: events are deduplicated by id, so the host fallback may send it again (ApiHosts).
+        return call(request("/api/reviews").post(body).tag(ApiHosts.Idempotent::class.java, ApiHosts.Idempotent).build(), UploadResultDto.serializer()).orphan_event_ids
     }
 
     suspend fun events(since: String, afterId: String?, limit: Int = 1000): EventsPageDto {

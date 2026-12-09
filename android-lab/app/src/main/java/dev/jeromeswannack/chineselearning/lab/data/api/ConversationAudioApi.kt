@@ -12,15 +12,7 @@ import kotlinx.serialization.json.JsonObject
  * "Conversation audio"). The pure rules are core ConversationAudio / TtsConversation.
  */
 
-/** `/api/auth/me` → `conversation_audio`: the account's preferences + where clips come from now. */
-@Serializable
-data class ConversationAudioStateDto(
-    /** ConversationAudioPrefs JSON (core ConversationAudio.fromJson). */
-    val prefs: JsonElement? = null,
-    val provider: String = "minimax",
-    val provider_name: String? = null,
-    val default_speed: Double? = null,
-)
+// ConversationAudioStateDto moved to :app-common (data/api/SyncDtos.kt): /api/auth/me and /api/sync/changes carry it.
 
 @Serializable
 data class ConversationAudioVoiceDto(

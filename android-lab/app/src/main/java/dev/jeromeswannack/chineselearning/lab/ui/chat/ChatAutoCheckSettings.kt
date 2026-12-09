@@ -57,7 +57,8 @@ fun ChatAutoCheckSettings(app: LabApp) {
     LaunchedEffect(Unit) {
         runCatching { app.repo.api.me() }.getOrNull()?.let { me ->
             sp.edit().apply {
-                if (me.chat_auto_check == null) remove(KEY_ON) else putBoolean(KEY_ON, me.chat_auto_check)
+                val autoCheck = me.chat_auto_check // MeDto is in :app-common: no smart cast across modules
+                if (autoCheck == null) remove(KEY_ON) else putBoolean(KEY_ON, autoCheck)
                 putString(KEY_ROLE, me.role)
             }.apply()
             on = SayBetter.settingShown(me.chat_auto_check, me.role)

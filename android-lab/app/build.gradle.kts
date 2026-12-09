@@ -113,6 +113,7 @@ roborazzi {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":app-common")) // API client, sign-in exchange, CrashLog, mirror entities, theme + kit (shared with :es-app)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     // ShellPermission uses registerForActivityResult; Firebase would otherwise resolve fragment 1.1.0,

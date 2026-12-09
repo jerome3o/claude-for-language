@@ -7,8 +7,8 @@ object Config {
      * and the hybrid app use); a run that can't reach this one moves there (data/ApiHosts.kt). One session
      * works on both.
      */
-    const val API_BASE = "https://api.jeromelanguage.com"
-    const val API_BASE_FALLBACK = "https://chinese-learning-api.jeromeswannack.workers.dev"
+    const val API_BASE = dev.jeromeswannack.chineselearning.lab.data.ServerConfig.API_BASE
+    const val API_BASE_FALLBACK = dev.jeromeswannack.chineselearning.lab.data.ServerConfig.API_BASE_FALLBACK
 
     /** The web app for links the Lab app opens in a browser (the custom domain). */
     const val WEB_URL = "https://zh.jeromelanguage.com"
@@ -28,5 +28,5 @@ object Config {
     const val AUTH_CLIENT = "lab"
 
     fun audioUrl(key: String, base: String = API_BASE): String =
-        if (key.startsWith("http")) key else "$base/api/audio/${key.removePrefix("/api/audio/").removePrefix("/")}"
+        dev.jeromeswannack.chineselearning.lab.data.ServerConfig.audioUrl(key, base)
 }
