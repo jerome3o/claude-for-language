@@ -57,7 +57,56 @@
 .instant-line[hidden] {
   display: none !important;
 }
-.instant-more {
+/* The pill row as a button (a ready better version to expand, or the chip's reason as the fallback): the chips keep
+   their look; the row's padding box gives the 44px tap height without making the pills any bigger. */
+.instant-chips--tap {
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  padding: 0.5rem 0.25rem;
+  margin: -0.5rem -0.25rem;
+  min-height: 44px;
+  align-items: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.instant-chips--tap:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: 999px; }
+/* The tiny spinner on the first chip while the better version is made. */
+.instant-spin {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  opacity: 0.75;
+  animation: instant-spin 0.8s linear infinite;
+}
+@keyframes instant-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .instant-spin { animation: none; border-right-color: currentColor; opacity: 0.4; }
+}
+/* The better version, collapsed: the hanzi alone, one muted grey line under the pill (cut with … when long). */
+.instant-better-peek {
+  display: block;
+  max-width: 100%;
+  margin: -0.375rem 0 0;
+  padding: 0.25rem 0.5rem;
+  min-height: 2.25rem;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--color-text-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.instant-link {
   border: none;
   background: none;
   padding: 0.5rem 0.25rem;
@@ -69,51 +118,29 @@
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.instant-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.5rem;
-  width: 100%;
-}
-.instant-action {
-  min-height: 44px;
-  padding: 0.5rem 0.9rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--color-text-light) 40%, transparent);
-  background: var(--color-surface, #fff);
-  color: var(--color-text);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.instant-action--primary {
-  border-color: transparent;
-  background: var(--color-primary);
-  color: #fff;
-}
+/* The better version, expanded (tap the pill / the line again to collapse): compact, no big buttons. */
 .instant-fix {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.125rem;
   width: 100%;
-  padding: 0.625rem 0.5rem;
+  padding: 0.375rem 0.5rem 0.125rem;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--result-right) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--result-right) 30%, transparent);
+  background: color-mix(in srgb, var(--color-text-light) 6%, transparent);
 }
-.instant-fix--loading,
-.instant-fix--failed {
-  flex-direction: row;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-  font-size: 0.875rem;
-  color: var(--color-text-light);
+.instant-fix-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.0625rem;
+  width: 100%;
+  border: none;
   background: none;
-  border-color: color-mix(in srgb, var(--color-text-light) 25%, transparent);
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 .instant-fix-label {
   font-size: 0.75rem;
@@ -121,24 +148,32 @@
   color: var(--color-text-light);
 }
 .instant-fix-hanzi {
-  font-size: 1.375rem;
+  font-size: 1.125rem;
   font-weight: 500;
   line-height: 1.35;
 }
 .instant-fix-pinyin {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   color: var(--color-text-light);
 }
 .instant-fix-english {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 .instant-fix-why {
-  margin-top: 0.25rem;
+  margin-top: 0.125rem;
   font-size: 0.8125rem;
-  color: var(--color-text);
+  color: var(--color-text-light);
   font-style: italic;
+  text-align: center;
 }
-.instant-fix .coach-practise { margin-top: 0.375rem; }
+.instant-fix .coach-practise { margin-top: 0.25rem; }
+.instant-reason {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+.instant-reason .instant-pill-reason { width: 100%; }
 .instant-dots {
   display: inline-flex;
   gap: 3px;

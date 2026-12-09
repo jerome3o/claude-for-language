@@ -2,6 +2,7 @@
  * Email service using SendGrid
  */
 import { trackServer } from './analytics/server-events';
+import { LEGACY_WEB_ORIGIN } from './hosts';
 
 const SENDGRID_API_URL = 'https://api.sendgrid.com/v3/mail/send';
 
@@ -9,8 +10,10 @@ const SENDGRID_API_URL = 'https://api.sendgrid.com/v3/mail/send';
 const FROM_EMAIL = 'claude@claude.towerhouse.london';
 const FROM_NAME = 'Chinese Learning App';
 
-// Base URL for the app
-export const APP_BASE_URL = 'https://chinese-learning-2x9.pages.dev';
+// Base URL for the app in e-mails, podcast feeds and the unsubscribe page. Deliberately the
+// ORIGINAL web address (services/hosts.ts): recipients are existing users whose installed PWA and
+// offline data live on that origin. Moving these links is a later, separate step.
+export const APP_BASE_URL = LEGACY_WEB_ORIGIN;
 
 interface SendEmailParams {
   to: string;

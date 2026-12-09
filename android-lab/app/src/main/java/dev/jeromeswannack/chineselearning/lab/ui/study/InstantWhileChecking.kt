@@ -95,7 +95,7 @@ fun InstantWhileChecking(
     if (preview != null) {
         if (checking) {
             if (!InstantFeedback.isQuiet(preview.result)) Box(Modifier.testTag("instant-while-checking")) {
-                InstantLineContent(InstantLineUi("done", preview), body.answer, onSayBetter = {}, onCoach = null, claudeChecking = true, canImprove = false)
+                InstantLineContent(InstantLineUi("done", preview), body.answer, onPillTap = {}, onCoach = null, claudeChecking = true, canImprove = false)
             } else softLineOf(body, preview.result)?.let { SoftLine(it) }
         } else {
             InstantPillRow(body, claude?.instant ?: preview.result, claude, where, previewReason)
@@ -135,7 +135,7 @@ fun InstantWhileChecking(
             return
         }
         Box(Modifier.testTag("instant-while-checking")) {
-            InstantLineContent(InstantLineUi("done", r), body.answer, onSayBetter = {}, onCoach = null, claudeChecking = true, canImprove = false)
+            InstantLineContent(InstantLineUi("done", r), body.answer, onPillTap = {}, onCoach = null, claudeChecking = true, canImprove = false)
         }
         return
     }

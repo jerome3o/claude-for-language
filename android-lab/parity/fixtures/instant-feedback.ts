@@ -1,13 +1,14 @@
 /**
  * Instant feedback (shared/instant-feedback, docs/INSTANT_FEEDBACK.md): the flags and route a set of signals raises,
- * the line a surface shows (chips, Say it better, the Coach, final), the fix's problem line, a stored result read
+ * the line a surface shows (chips, the automatic better version, the Coach link, final, the first chip's glyph), the fix's problem line, a stored result read
  * back, the read card's "used it in a sentence" rule and the task line. Writes instant-feedback.json;
  * core InstantFeedbackParityTest asserts InstantFeedback.kt matches exactly.
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  INSTANT_CHIP_LABEL, INSTANT_COACH_LABEL, INSTANT_SAY_BETTER_LABEL, INSTANT_USED_IN_SENTENCE,
+  INSTANT_CHIP_LABEL, INSTANT_COACH_LABEL, INSTANT_BETTER_LABEL, INSTANT_BETTER_READY_GLYPH, INSTANT_USED_IN_SENTENCE,
+  instantChipLead, type InstantBetterStatus, type InstantChipTone,
   instantFixProblem, instantRoute, instantView, isQuietInstant, isSentenceAttempt, parseInstantResult, readSentenceTask,
   sentenceTone, sentenceToneChip, sentenceWordPill, SENTENCE_TONE_ICON,
   type InstantSignals,
@@ -122,7 +123,10 @@ const exampleMatches = EXAMPLE_SETS.flatMap((examples) => EXAMPLE_TAKES.map((tak
 writeFileSync(join(OUT, 'instant-feedback.json'), JSON.stringify({
   targetRoutes, pills, reviews, surfaces,
   pillCopy: { cleared: PILL_CLEARED_NOTE, checkedAgain: PILL_CHECKED_AGAIN_NOTE, flagged: PILL_FLAGGED_NOTE, loading: PILL_REASON_LOADING, offline: PILL_REASON_OFFLINE, failed: PILL_REASON_FAILED, secondLook: PILL_SECOND_LOOK },
-  labels: { chips: INSTANT_CHIP_LABEL, coach: INSTANT_COACH_LABEL, sayBetter: INSTANT_SAY_BETTER_LABEL, usedInSentence: INSTANT_USED_IN_SENTENCE },
+  labels: { chips: INSTANT_CHIP_LABEL, coach: INSTANT_COACH_LABEL, better: INSTANT_BETTER_LABEL, betterReady: INSTANT_BETTER_READY_GLYPH, usedInSentence: INSTANT_USED_IN_SENTENCE },
+  chipLeads: (['good', 'flag', 'neutral'] as InstantChipTone[]).flatMap((tone) => (['none', 'loading', 'ready', 'same', 'failed'] as InstantBetterStatus[]).flatMap((better) => [false, true].map((first) => ({
+    tone, better, first, lead: instantChipLead(tone, better, first),
+  })))),
   sentenceTones: (['right', 'close', 'wrong', 'checking', 'unknown'] as const).flatMap((tone) => [false, true].map((example) => ({
     tone, example, chip: sentenceToneChip(tone, example), icon: SENTENCE_TONE_ICON[tone],
   }))),

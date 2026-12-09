@@ -109,7 +109,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Topic | Doc | Key code |
 |---|---|---|
 | Study session: queue, budget, card priority, 🔁 Today's revision (mini lesson revisions pooled into one time-boxed run a day, `shared/study/revisionPool.ts`), "Order new cards by", lead cards, ⚡ Study it today, Up next, suspend & snooze, leeches / Forget, sentence sets & the Sentence round, Hard mode, pronunciation transcription & "Say the answer" (+ "Or say a sentence" on the English → 汉字 card, `shared/study/productionSentence.ts`), Ask Claude sheet, tutor notes | [docs/STUDY_SESSION.md](./docs/STUDY_SESSION.md) | `shared/decks/`, `shared/study/`, `frontend/src/pages/StudyPage.tsx`, `frontend/src/hooks/useStudySession.ts` |
-| Offline-first, sync, event sourcing (full), content service, data model, FSRS, code map | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | `frontend/src/services/sync.ts`, `shared/scheduler/` |
+| Offline-first, sync, event sourcing (full), content service, data model, FSRS, code map; **Addresses** (original *.workers.dev / *.pages.dev hosts + jeromelanguage.com — never hard-code a host) | [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | `frontend/src/services/sync.ts`, `shared/scheduler/`, `worker/src/services/hosts.ts`, `frontend/src/api/apiBase.ts` |
 | Database tables & columns (by migration) | [docs/DATABASE.md](./docs/DATABASE.md) | `worker/src/db/migrations/` |
 | Endpoints for decks, folders, notes, cards, stats, AI deck tools, quests, picture hunt, debug reports, admin | [docs/API.md](./docs/API.md) | `worker/src/index.ts`, `worker/src/routes/` |
 | Frontend routes, tab bar, navigation | [docs/ROUTES.md](./docs/ROUTES.md) | `frontend/src/App.tsx`, `frontend/src/components/nav/` |
@@ -445,7 +445,7 @@ bindings are in `wrangler.toml`.
 
 ## MCP Server
 
-`mcp-server/` is a separate Worker (same D1) at `https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp`
+`mcp-server/` is a separate Worker (same D1) at `https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp` (also `https://mcp.jeromelanguage.com/mcp`)
 (Streamable HTTP, OAuth via Google, existing accounts only). Tools call the main API as the signed-in user
 (`mcp-server/src/api.ts`), so access checks stay in the API. Its Durable Object must be SQLite-backed
 (`new_sqlite_classes`). Tool catalogue, OAuth, MCP Apps, debugging: **docs/MCP.md**. After touching an MCP App

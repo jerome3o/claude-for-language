@@ -145,7 +145,7 @@ tutorDashboard.get('/tutor/dashboard', async (c) => {
   try {
     const user = c.get('user');
     const tzOffset = parseTzOffset(c.req.query('tz_offset'));
-    const frontendUrl = resolveFrontendUrl(c.req.raw);
+    const frontendUrl = resolveFrontendUrl(c.req.raw, c.env);
     const mine = await getMyRelationships(c.env.DB, user.id);
 
     const students = (
@@ -207,7 +207,7 @@ tutorDashboard.get('/relationships/:relId/overview', async (c) => {
       rel,
       user.id,
       studentId,
-      resolveFrontendUrl(c.req.raw),
+      resolveFrontendUrl(c.req.raw, c.env),
       parseTzOffset(c.req.query('tz_offset'))
     );
     if (!overview) throw new HttpError(404, 'Student not found');
@@ -247,7 +247,7 @@ tutorDashboard.post('/relationships/:relId/send-howto', async (c) => {
     const conversationId = (await openRelationshipConversation(c.env.DB, relId, user.id)).conversation.id;
     // A system message on the tutor's behalf: "Minghui sent you how to install the app" + the steps
     // (shared/chats/system.ts installHowToSteps; docs/CHAT.md "System messages").
-    const message = await postSystemMessage(c.env.DB, conversationId, user.id, 'install_howto', { app_url: resolveFrontendUrl(c.req.raw) }, { senderName: user.name ?? null });
+    const message = await postSystemMessage(c.env.DB, conversationId, user.id, 'install_howto', { app_url: resolveFrontendUrl(c.req.raw, c.env) }, { senderName: user.name ?? null });
     return c.json({ conversation_id: conversationId, message }, 201);
   } catch (error) {
     return errorResponse(c, error, 'Failed to send the how-to');

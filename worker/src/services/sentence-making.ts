@@ -279,11 +279,20 @@ export async function sentenceProblemFor(db: D1Database | null | undefined, inpu
   return cleanSentenceFixProblem(clientProblem);
 }
 
+/**
+ * How a fix is asked. `fast` = the instant line's automatic rewrite (docs/INSTANT_FEEDBACK.md "The better version,
+ * automatically"): the small model only (`HAIKU_MODEL`, two attempts, no larger fallback) and a shorter timeout — it runs
+ * on every flagged read without a tap, so it must stay cheap and never wait long. A tap (the lesson's ✨ Show a fixed
+ * version) keeps the larger model as its last attempt.
+ */
+export interface SentenceFixOptions { fast?: boolean }
+
 export async function fixMadeSentence(
   db: D1Database | null | undefined,
   raw: SentenceMakingInput,
   deps: SentenceMakingDeps,
   clientProblem?: unknown,
+  opts: SentenceFixOptions = {},
 ): Promise<{ fix: SentenceFix; cached: boolean; problem: string }> {
   const input = checkedSentenceInput(raw);
   const check = await latestSentenceCheck(db, input);
@@ -307,13 +316,13 @@ export async function fixMadeSentence(
     fix = await structuredCall({
       apiKey: deps.apiKey,
       model: HAIKU_MODEL,
-      fallbackModel: SONNET_MODEL,
+      fallbackModel: opts.fast ? null : SONNET_MODEL,
       system: SENTENCE_FIX_SYSTEM,
       user: fixUserTurn(input, problem, check?.instant ?? null),
       tool: FIX_TOOL,
       maxTokens: 400,
-      attempts: 3,
-      timeoutMs: 20_000,
+      attempts: opts.fast ? 2 : 3,
+      timeoutMs: opts.fast ? 12_000 : 20_000,
       validate: (out) => {
         const fix = normalizeSentenceFix(out, input.sentence);
         // A spoken sentence: swapping same-sounding characters only "fixes" the speech recogniser.
@@ -341,4 +350,36 @@ export async function fixMadeSentence(
   }
   await writeRow(db, fixKey, SENTENCE_FIX_VERSION, SENTENCE_FIX_CACHE_TYPE, 'fix', fix);
   return { fix, cached: false, problem };
+}
+
+/** Where an automatic rewrite that found nothing to change is remembered (beside the fix's own row). */
+function sameKey(input: SentenceMakingInput): string {
+  return `${sentenceCheckCacheText(input, 'fix')}\nsame`;
+}
+
+/**
+ * The instant line's automatic better version (docs/INSTANT_FEEDBACK.md "The better version, automatically"): the fix
+ * on the small model (`fast`), sharing the fix's cache — so a sentence never costs twice, whoever asked first. When the
+ * model, told twice, still hands HIS sentence back (it found nothing to change), that is an answer, not a failure:
+ * `{ fix: null, same: true }`, remembered too. Anything else that fails throws as `fixMadeSentence` does.
+ */
+export async function autoFixSentence(
+  db: D1Database | null | undefined,
+  raw: SentenceMakingInput,
+  deps: SentenceMakingDeps,
+  clientProblem?: unknown,
+): Promise<{ fix: SentenceFix | null; same: boolean; cached: boolean }> {
+  const input = checkedSentenceInput(raw);
+  if (await readRow<{ same: true }>(db, sameKey(input), SENTENCE_FIX_VERSION)) return { fix: null, same: true, cached: true };
+  try {
+    const { fix, cached } = await fixMadeSentence(db, raw, deps, clientProblem, { fast: true });
+    return { fix, same: false, cached };
+  } catch (error) {
+    const last = error instanceof StructuredCallError ? error.last : null;
+    if (last instanceof SentenceFixRejected && last.kind === 'same') {
+      await writeRow(db, sameKey(input), SENTENCE_FIX_VERSION, SENTENCE_FIX_CACHE_TYPE, 'same', { same: true });
+      return { fix: null, same: true, cached: false };
+    }
+    throw error;
+  }
 }
