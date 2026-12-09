@@ -7,7 +7,9 @@
  *   voices);
  * - `storedClipPolicy`: which providers' clips count as CURRENT for stored
  *   clips — the first usable provider's always; the backups' too while it is
- *   unavailable (account paused) or when "upgrade backup clips" is off.
+ *   unavailable (account paused) or when "upgrade backup clips" is off — and,
+ *   with an upgrade window, which backup clips the backfill still remakes
+ *   (only those of notes due within the window; docs/AUDIO.md "Upgrade window").
  */
 import type { Env } from '../../types';
 import {
@@ -176,6 +178,14 @@ export interface StoredClipPolicy {
   hashes: Record<TtsProviderId, string>;
   /** The hashes of `acceptable` — the backfill's "current" test. */
   acceptableHashes: string[];
+  /**
+   * The upgrade window (docs/AUDIO.md "Upgrade window"): upgrade on, the first provider
+   * available and `upgrade_backup_window_days` set. The backups' clips then count as current
+   * everywhere (they are in `acceptable`) and the backfill remakes only those of notes that
+   * come up within `days` (its `upgrade` tier) — `hashes` are the backups' settings hashes.
+   * Null = no window (upgrade everything, or nothing).
+   */
+  upgradeWindow: { days: number; providers: TtsProviderId[]; hashes: string[] } | null;
 }
 
 /** Pure: which providers' clips are current. */
@@ -199,10 +209,28 @@ export function buildStoredClipPolicy(
     azure: storedClipHash('azure', config, env),
     google: storedClipHash('google', config, env),
   };
-  const acceptable = acceptableProviders(order, config.upgrade_backup_clips, primaryUnavailable);
+  const days = config.upgrade_backup_window_days;
+  const windowed = config.upgrade_backup_clips && !primaryUnavailable && order.length > 1 && typeof days === 'number' && days > 0;
+  // A window: backup clips stay current (as with upgrade off); the backfill upgrades only those due soon.
+  const acceptable = windowed ? [...order] : acceptableProviders(order, config.upgrade_backup_clips, primaryUnavailable);
   // Nothing usable: judge clips against MiniMax's settings (the counts stay meaningful).
   const acceptableHashes = acceptable.length ? acceptable.map((p) => hashes[p]) : [hashes.minimax];
-  return { order, primary, primaryUnavailable, acceptable, hashes, acceptableHashes };
+  const backups = order.slice(1).filter((p) => hashes[p] !== hashes[order[0]]);
+  const upgradeWindow = windowed && backups.length ? { days: days as number, providers: backups, hashes: backups.map((p) => hashes[p]) } : null;
+  return { order, primary, primaryUnavailable, acceptable, hashes, acceptableHashes, upgradeWindow };
+}
+
+/**
+ * The policy a clip picked by the backfill's `upgrade` tier is made under: the backups' clips
+ * are NOT current for it (so `ensureClip` remakes it with the first provider, and a student's
+ * copy makes its tutor's clip once and shares it). Without a window: the policy itself.
+ */
+export function upgradeClipPolicy(policy: StoredClipPolicy): StoredClipPolicy {
+  const w = policy.upgradeWindow;
+  if (!w) return policy;
+  const acceptable = policy.acceptable.filter((p) => !w.providers.includes(p));
+  const acceptableHashes = policy.acceptableHashes.filter((h) => !w.hashes.includes(h));
+  return { ...policy, acceptable, acceptableHashes: acceptableHashes.length ? acceptableHashes : [policy.hashes.minimax], upgradeWindow: null };
 }
 
 export async function storedClipPolicy(env: Env): Promise<StoredClipPolicy> {

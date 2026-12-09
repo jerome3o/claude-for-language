@@ -27,6 +27,8 @@ so the pipeline got a provider layer and an admin page.
 - `live_order` — for live playback nobody keeps (`/api/conversations/:id/tts`, role-play replies).
   Default **`["minimax", "google"]`**.
 - `upgrade_backup_clips` (default **on**) — see "Current" below.
+- `upgrade_backup_window_days` (1–60, default **null** = no limit) — with the upgrade on, remake only the
+  backup clips of notes that come up within N days; see "Upgrade window" below.
 - per provider: `enabled`, `max_rpm` (hard cap; the limiter learns below it), `voices` for the roles
   `default` / `female` / `male`, `speed_factor`.
 A provider that is disabled or has no secrets is skipped at run time (still listed in the order).
@@ -48,6 +50,50 @@ Azure; once MiniMax answers again they become `old_voice` and the pump remakes t
 (upgrade on). Moving another provider FIRST makes the backfill remake every clip with it (upgrade on).
 The R2 `tts-cache/` key is per provider + voice + rate (MiniMax's key unchanged); only clips of a
 provider in the stored order are kept there.
+
+### Upgrade window (Dec 2026)
+
+While MiniMax was out of credit Azure made ~124k clips (110k sentence-set rows, 8.5k words, 5k card
+sentences). Remaking every one with MiniMax once it was back would cost a lot of credit for clips nobody
+will hear for months, so the upgrade can be limited to the words **coming up soon**:
+`upgrade_backup_window_days` = N (admin `/admin/audio` → "Only for words coming up within", MCP
+`audio_settings_update`). With `upgrade_backup_clips` on, the first provider available and a window set
+(`buildStoredClipPolicy` → `policy.upgradeWindow`):
+
+- **Every backup clip stays current** (`acceptable` = the whole stored order, as with the upgrade off): it
+  is played, synced and never replaced by an ordinary clip message, `ensure-audio` or a lesson clip lookup.
+- The backfill's **`upgrade` tier** (after `google`, before `old_voice`) picks the backup clips — word,
+  card sentence (clue) and sentence-set rows — of the notes in the window, **soonest due first**, and makes
+  them under `upgradeClipPolicy(policy)` (the backups' hashes not current), so `ensureClip` remakes them
+  with the first provider. Queued copies carry `upgrade: true` (`audio_backfill_run { limit }`).
+- **The window** (`services/tts/backfill.ts` `upgradeWindowSpec` / `windowCte`, one SQL CTE; the owners'
+  cutoffs go in as one JSON parameter):
+  - a card in learning / relearning / review (queue ≠ 0), not suspended (`card_holds`), with
+    `next_review_at` ≤ the end of the owner's study day + N days (`studyCutoffMs(userStudyDay(…))` + N × 24 h:
+    their time zone and "New day starts at", shared/study/studyDay.ts) — overdue cards included;
+  - a note ⚡ bumped to today (`study_bumps` open) and the first (N + 1) × 3 (the default daily new-card
+    budget) notes of the owner's **Up next** list — counted as due now;
+  - the notes of an open one-off homework deck (`assignments` kind deck, mode one_off / both, active, due
+    by then or undated; `item_ids` when the part names them) — due on its due date;
+  - owners = accounts that opened the app in the last 30 days (`UPGRADE_WINDOW_ACTIVE_MS`) and the admin:
+    an abandoned account's overdue pile is not "coming up".
+  - **Not included**: new cards the deck queue will introduce (the budget allocator needs the whole
+    queue). Once introduced they are learning cards due within minutes, so the next pass (≤ an hour, the
+    hourly cron) picks them up; until then the Azure clip plays.
+  - Days passing need nothing: each pass computes the window from now, so newly due notes join it.
+- **Shared notes**: a student's copy in the window makes its tutor's clip once and shares it (the usual
+  `shareFromSource`), even when the tutor's own note is not due; every row sharing the old key moves too.
+- **The Azure clip is replaced only once the new clip exists** (`ensureClip`'s swap: fresh key, swap while
+  the row still points at the old key, old object deleted only when unreferenced). A failed / refused
+  MiniMax call leaves the Azure clip as it is.
+- **Cost scope**: `audio_backfill_status.upgrade_window` = `{ days, providers, clips (to remake),
+  kept_backup_clips, by_kind, eta_minutes, eta_at, summary }` ("upgrade window: 5 days → 3,120 clips to
+  remake with MiniMax (~2 h at the current rate); 120,000 Azure Speech clips kept"); `kinds.*.upgrade` /
+  `backup_kept`; the window's clips are in `backlog`. **Before turning it on**:
+  `audio_backfill_status({ upgrade_window_preview_days: 5 })` (`GET /api/admin/audio/backfill?upgrade_window_preview_days=5`)
+  adds `upgrade_window_preview`, the same numbers for that window whatever the settings are (read-only).
+  The admin page's Backlog card shows the window's line.
+- Pacing is unchanged: the pump at **batch** priority through the limiter, no new cost-guard group.
 
 **Voices.** Stored clips use each provider's `default` voice. Conversation lines and chat
 read-aloud still pick a MiniMax catalogue voice (`shared/lesson/voices.ts`, `shared/chats/voice.ts`
@@ -335,7 +381,10 @@ Tiers (`selectBackfill`), each word → card sentence → sentence set:
 2. missing clips in Jerome's (`ADMIN_EMAIL`) and recently active (opened ≤ 7 days) accounts;
 3. other missing clips;
 4. Google-made clips;
-5. MiniMax clips with other settings (old voice / model / speed, or NULL provenance).
+5. `upgrade` — only with an upgrade window: backup-provider clips of notes coming up within it, soonest
+   due first ("Upgrade window" above);
+6. MiniMax clips with other settings (old voice / model / speed, or NULL provenance) — and a backup
+   provider's clips when the upgrade is on with no window.
 
 The **pump** (`{ kind: 'pump' }` on tts-queue) picks 9, works them 3 at a time at batch
 priority (paced by the limiter), then sends itself again; it stops when nothing is left. One
@@ -511,6 +560,8 @@ study needs offline — are unchanged for every version.
   `last_rate_limited_at`, `rpm_history`, night, last hour), measured clips/min, the ETA and
   `eta_at_learned_rpm` (backlog ÷ the batch share of the learned rate).
 - Kick: `audio_backfill_run` (`limit` also queues that many clips at once).
+- Upgrade cost scope: `audio_backfill_status({ upgrade_window_preview_days: N })` → `upgrade_window_preview.summary`;
+  then `audio_settings_update({ upgrade_backup_clips: true, upgrade_backup_window_days: N })`.
 - After fixing the account: `audio_retry_failed` (failed clips due now + probe at once).
 - Plan RPM: `MINIMAX_RPM` in `worker/wrangler.toml` `[vars]` is a hard cap a little under the
   plan's limit (55 for pay-as-you-go's 60/min).

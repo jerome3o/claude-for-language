@@ -19,13 +19,17 @@ import type { Env } from '../../types';
 import type { TtsPriority } from './bucket';
 import type { TtsTicket } from '../audio';
 import { ensureClip, type ClipResult, type ClipTarget, type TtsFn } from './clips';
-import { priorityUserIds, selectBackfill } from './backfill';
+import { priorityUserIds, selectBackfill, upgradeWindowFor } from './backfill';
 import { LIMITER_NAME } from './limiter';
-import { storedClipPolicy } from './config';
+import { storedClipPolicy, upgradeClipPolicy } from './config';
 import { runLessonAudioJob, type LessonAudioMessage } from '../lesson-audio';
 
 export type TtsQueueMessage =
-  | { kind: 'clip'; target: ClipTarget; priority: TtsPriority; force?: boolean; attempt?: number; ticket?: TtsTicket }
+  | {
+      kind: 'clip'; target: ClipTarget; priority: TtsPriority; force?: boolean; attempt?: number; ticket?: TtsTicket;
+      /** Picked by the backfill's `upgrade` tier: a backup provider's clip is not current for it (docs/AUDIO.md "Upgrade window"). */
+      upgrade?: boolean;
+    }
   | { kind: 'pump'; token: string; night?: boolean }
   /** A mini lesson's practice clips into R2 tts-cache/ (services/lesson-audio.ts). */
   | LessonAudioMessage;
@@ -65,12 +69,13 @@ export function requeueDelaySeconds(retryAfterMs: number, minimax: boolean, prio
 export async function enqueueClip(
   env: Pick<Env, 'TTS_QUEUE'>,
   target: ClipTarget,
-  opts: { priority?: TtsPriority; force?: boolean; delaySeconds?: number; attempt?: number; ticket?: TtsTicket } = {},
+  opts: { priority?: TtsPriority; force?: boolean; delaySeconds?: number; attempt?: number; ticket?: TtsTicket; upgrade?: boolean } = {},
 ): Promise<boolean> {
   try {
     const body: TtsQueueMessage = {
       kind: 'clip', target, priority: opts.priority ?? 'batch', force: opts.force, attempt: opts.attempt,
       ...(opts.ticket ? { ticket: opts.ticket } : {}),
+      ...(opts.upgrade ? { upgrade: true } : {}),
     };
     await env.TTS_QUEUE.send(body, opts.delaySeconds ? { delaySeconds: opts.delaySeconds } : undefined);
     return true;
@@ -124,6 +129,8 @@ export async function handleClipMessage(env: Env, msg: Extract<TtsQueueMessage, 
   const priority: TtsPriority = msg.priority === 'interactive' && attempt <= INTERACTIVE_REQUEUES ? 'interactive' : 'batch';
   const result = await ensureClip(env, msg.target, {
     priority,
+    // An upgrade-window clip: the backup provider's clip it has is not current for it.
+    ...(msg.upgrade ? { policy: upgradeClipPolicy(await storedClipPolicy(env)) } : {}),
     // Someone tapped / made it: wait a little for a slot. Batch: never (it books instead).
     maxWaitMs: priority === 'interactive' ? 3_000 : 0,
     force: msg.force,
@@ -150,6 +157,7 @@ export async function handleClipMessage(env: Env, msg: Extract<TtsQueueMessage, 
     force: msg.force,
     attempt,
     delaySeconds,
+    upgrade: msg.upgrade,
     ...(result.ticket ? { ticket: result.ticket } : {}),
   });
   return { ...result, queued: 'requeued' };
@@ -179,7 +187,10 @@ export async function runPumpTick(env: Env, msg: Extract<TtsQueueMessage, { kind
     return { picked: 0, made: 0, failed: 0, rateLimited: false, next: 'done', delaySeconds: 0 };
   }
   const userIds = await priorityUserIds(env.DB, env.ADMIN_EMAIL, started);
-  const items = await selectBackfill(env.DB, { now: started, limit: PUMP_PICK, userIds, acceptableHashes: policy.acceptableHashes });
+  const upgradeWindow = await upgradeWindowFor(env.DB, policy.upgradeWindow, started, env.ADMIN_EMAIL);
+  const items = await selectBackfill(env.DB, { now: started, limit: PUMP_PICK, userIds, acceptableHashes: policy.acceptableHashes, upgradeWindow });
+  // The upgrade tier's clips are made under a policy where the backup provider's clip is not current.
+  const upgradePolicy = upgradeClipPolicy(policy);
   if (items.length === 0) {
     if (lim) await lim.releasePump(msg.token);
     console.log(JSON.stringify({ type: 'tts_backfill', event: 'done' }));
@@ -194,7 +205,9 @@ export async function runPumpTick(env: Env, msg: Extract<TtsQueueMessage, { kind
     while (!stop && next < items.length && now() - started < PUMP_TICK_MS) {
       const item = items[next++];
       // A worker that waits books its slot in the limiter's line and sleeps until it.
-      const result = await ensureClip(env, item, { priority: 'batch', maxWaitMs: PUMP_SLOT_WAIT_MS, tts, policy });
+      const result = await ensureClip(env, item, {
+        priority: 'batch', maxWaitMs: PUMP_SLOT_WAIT_MS, tts, policy: item.tier === 'upgrade' ? upgradePolicy : policy,
+      });
       if (result.status === 'rate_limited') {
         stop = { delaySeconds: requeueDelaySeconds(result.retryAfterMs, result.minimax) };
       } else if (result.status === 'failed') failed++;
