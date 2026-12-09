@@ -7,8 +7,9 @@ import { skipFirstCardExplainer } from './fixtures/explainer';
  * record THAT instead … if it includes the word, it's okay. If it's unnatural, give me a pointer to why / what's
  * better." The question lists the note's examples in English only; a picked one is what the 🎤 records; a spoken answer
  * holding the word in a sentence is right ("✓ Used in a sentence"), with the example to compare and Jev's instant read
- * — the worker's hermetic stand-in (services/instant-feedback.ts `fakeInstantSignals`) — whose chips open a reason, and
- * when flagged ✨ Say it better (the sentence-fix stand-in). A take without the word is judged as before.
+ * — the worker's hermetic stand-in (services/instant-feedback.ts `fakeInstantSignals`) — and, when flagged, the better
+ * version made automatically (the sentence-fix stand-in): the grey line under the pill, tap to expand. A take without
+ * the word is judged as before.
  */
 test.use({
   viewport: { width: 412, height: 915 },
@@ -218,9 +219,11 @@ test('Jerome\'s case — "to ask for time off", no example tapped, he says 你�
   await shot(page, 'production-03b-free-sentence');
 });
 
-test('a sentence of his own, flagged: ≈ Could be more natural, ✨ Say it better → the rewrite with why, ▶ + 🎤 Say it', async ({ page, request }) => {
+test('a sentence of his own, flagged: the small ≈ pill, the better version made automatically (the grey line), a tap expands it — no big buttons', async ({ page, request }) => {
   test.setTimeout(150_000);
   const { mic, instant } = await setUp(page, request, '银行我去了明天。');
+  const fixes: Array<Record<string, unknown>> = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/lessons/sentence-fix') && r.method() === 'POST') fixes.push(r.postDataJSON()); });
   await expect(page.getByTestId('production-sentences')).toBeVisible({ timeout: 15000 });
   await sayIt(page, mic);
   await expect(page.getByTestId('spoken-result')).toHaveAttribute('data-state', 'sentence');
@@ -231,21 +234,27 @@ test('a sentence of his own, flagged: ≈ Could be more natural, ✨ Say it bett
   await expect(line).toHaveAttribute('data-route', 'flagged', { timeout: 15000 });
   expect(instant[0]).toMatchObject({ surface: 'read_sentence', words: ['银行'], task: 'Use 银行 (bank) in a sentence of your own.' });
   await expect(page.getByTestId('instant-chip-more_natural')).toContainText('Could be more natural');
-  await expect(page.getByTestId('instant-coach')).toBeVisible();
   // The word ✓, the sentence ≈.
   await expect(page.getByTestId('spoken-result')).toHaveAttribute('data-sentence-tone', 'close');
   await expect(page.getByTestId('spoken-result').getByTestId('spoken-result-chip')).toHaveText('Sentence could be better');
-  // The chips are plain labels (ONE ✨ Say it better card carries the better version + its why).
-  await expect(page.getByTestId('instant-chip-more_natural')).toHaveJSProperty('tagName', 'SPAN');
+  // No tap: the better version arrives by itself — ✨ on the pill, its hanzi as one grey line. No big buttons.
+  await expect(line).toHaveAttribute('data-better', 'ready', { timeout: 15000 });
+  await expect(page.getByTestId('instant-better-line')).toHaveText('我明天去银行。');
+  await expect(page.getByTestId('instant-chip-more_natural')).toHaveText('✨Could be more natural');
+  await expect(page.getByTestId('instant-say-better')).toHaveCount(0);
+  await expect(page.getByTestId('instant-coach')).toHaveCount(0);
+  expect(fixes[0]).toMatchObject({ fast: true, words: ['银行'], input: 'spoken' });
   await shot(page, 'production-04-answer-flagged');
-  await page.getByTestId('instant-say-better').click();
-  await expect(page.getByTestId('instant-fix-hanzi')).toHaveText('我明天去银行。', { timeout: 15000 });
+  await page.getByTestId('instant-better-line').click();
+  await expect(page.getByTestId('instant-fix-hanzi')).toHaveText('我明天去银行。');
   await expect(page.getByTestId('instant-fix-why')).toBeVisible();
   await expect(page.getByTestId('instant-fix-practise')).toBeVisible();
+  await expect(page.getByTestId('instant-coach')).toHaveText('Open in Coach ›');
   // One why only: the rewrite's — no chip reason box beside it.
   await expect(page.getByTestId('instant-pill-reason')).toHaveCount(0);
   await page.getByTestId('instant-fix').scrollIntoViewIfNeeded();
   await shot(page, 'production-05-say-it-better');
+  expect(fixes).toHaveLength(1);
 });
 
 test('a take without the word is judged as before: not right, no instant read — and says which word took its place', async ({ page, request }) => {

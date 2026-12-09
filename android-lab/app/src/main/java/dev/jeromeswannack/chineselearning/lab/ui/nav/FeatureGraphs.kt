@@ -16,6 +16,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.home.homeGraph
 import dev.jeromeswannack.chineselearning.lab.ui.homework.homeworkGraph
 import dev.jeromeswannack.chineselearning.lab.ui.lessons.lessonsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.lessons.lessonReplayGraph
+import dev.jeromeswannack.chineselearning.lab.ui.lessons.revisionPoolGraph
 import dev.jeromeswannack.chineselearning.lab.ui.library.libraryGraph
 import dev.jeromeswannack.chineselearning.lab.ui.more.moreGraph
 import dev.jeromeswannack.chineselearning.lab.ui.placeholder.placeholderGraph
@@ -74,6 +75,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     datesGraph(nav)         // "/practice/dates"  📅 Dates by ear
     lessonsGraph(nav)       // "/lessons", "/lesson-attempts"  B
     lessonReplayGraph(nav)  // "/lessons/:id/play" (▶ Do it again / ▶ Start)
+    revisionPoolGraph(nav)  // "/revision" (🔁 Today's revision)
     readersGraph(nav)       // "/readers", "/readers/generate", "/readers/:id"  B
     questsGraph(nav)        // "/quests"     H
     coachGraph(nav)         // "/coach"      H

@@ -11,6 +11,8 @@
  *     lesson / reader: the regular player inside the pass, which records the `done` event).
  *  2. mini lesson REVISIONS due today (shared/study/lessonRevision.ts — any lesson: the tutor's,
  *     his own, a podcast companion) → the revision run `/lessons/:id/play?from=home&mode=revision`.
+ *     With "Revision a day" on (`pool`, the default since Dec 2026) they are ONE "🔁 Today's revision" row
+ *     instead — the pooled, time-boxed run `/revision` (shared/study/revisionPool.ts) — kept on the card.
  *  3. NEW mini lessons a TUTOR sent for long-term review with no open assignment row — the
  *     lesson entries of `longTerm` (an active fsrs-mode assignment, or the legacy "From <tutor>"
  *     pick of a lesson sent before assignments existed) → `/lessons/:id/play?from=home`. Oldest
@@ -39,6 +41,59 @@ import type { HomeworkItemView } from './items';
 import { isSelfAssignment, type HomeworkAssignment } from './types';
 import type { RetryBar } from './retry-bar';
 import { deckSizeLabel } from './size';
+
+/**
+ * Today's revision (shared/study/revisionPool.ts): when "Revision a day" is on, the revisions due are
+ * ONE row — "🔁 Today's revision · 3 lessons · ~20 min · 4 more waiting" — instead of a row each. Built
+ * by the caller from `todaysRevision`; null = nothing to show.
+ */
+export interface RevisionPoolSummary {
+  /** Lessons in today's box still to do (or in the pool run in progress). */
+  lessons: number;
+  /** Their estimated seconds. */
+  seconds: number;
+  /** Revisions due outside today's box ("4 more waiting"). */
+  waiting: number;
+  /** A pool run half-done on this device: continue it. */
+  in_progress: boolean;
+  /** That run's retry bar (null = not started). */
+  bar: RetryBar | null;
+}
+
+/** The pool row's key (never a lesson row, never a menu). */
+export const REVISION_POOL_ROW_KEY = 'pool:today';
+
+/** "~20 min" (the same rounding as shared/study/revisionPool.ts poolMinutesLabel). */
+function poolMinutes(seconds: number): string {
+  return `~${Math.max(1, Math.floor(seconds / 60 + 0.5))} min`;
+}
+
+/**
+ * The "🔁 Today's revision" row: the box still to do (or a pool run in progress) → the run; the box done
+ * with revisions waiting → "✓ done today · 4 more waiting" → another round; nothing at all → null.
+ */
+export function revisionPoolRow(pool: RevisionPoolSummary | null | undefined): HomeHomeworkRow | null {
+  if (!pool) return null;
+  const waiting = pool.waiting > 0 ? `${pool.waiting} more waiting` : '';
+  const base = {
+    key: REVISION_POOL_ROW_KEY, kind: 'revision_pool', icon: ICON.revision, title: "Today's revision",
+    assignment_id: null, lesson_id: null, tone: 'none' as DueTone, tutor_name: null, self: false,
+  };
+  if (pool.lessons > 0 || pool.in_progress) {
+    return {
+      ...base,
+      progress: pool.lessons > 0 ? `${pool.lessons} ${pool.lessons === 1 ? 'lesson' : 'lessons'}` : '',
+      size: pool.seconds > 0 ? poolMinutes(pool.seconds) : '',
+      bar: startedBar(pool.bar),
+      due: waiting,
+      route: '/revision',
+    };
+  }
+  if (pool.waiting > 0) {
+    return { ...base, progress: '✓ done today', size: '', bar: null, due: waiting, route: '/revision?round=more' };
+  }
+  return null;
+}
 
 /** Long-term homework: an fsrs-mode assignment, or a deck / lesson a tutor sent before assignments existed. */
 export interface LongTermHomework {
@@ -186,9 +241,15 @@ export function homeHomeworkRows(
     lessons?: readonly HomeLesson[];
     /** The retry bar of each lesson with a run in progress on this device, by lesson id (`savedRunBar`). */
     runBars?: Readonly<Record<string, RetryBar | null>>;
+    /**
+     * "Revision a day" on: the revisions due are ONE "Today's revision" row after the assignment rows
+     * (null = no row today) instead of a row each. Absent = a row per revision (Off; /homework's list).
+     */
+    pool?: RevisionPoolSummary | null;
   } = {}
 ): HomeHomeworkRow[] {
   const sizes = opts.sizes ?? {};
+  const pooled = opts.pool !== undefined;
   const runBars = opts.runBars ?? {};
   const rows: HomeHomeworkRow[] = [];
   const covered = new Set<string>();
@@ -228,7 +289,10 @@ export function homeHomeworkRows(
   const lessons = (opts.lessons ?? []).filter((l) => !l.locked && !covered.has(l.id));
   const byCreated = (a: HomeLesson, b: HomeLesson) =>
     a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  const revisions = lessons
+  // Today's revision: one row after the tutor's due-dated homework.
+  const poolRow = pooled ? revisionPoolRow(opts.pool) : null;
+  if (poolRow) rows.push(poolRow);
+  const revisions = pooled ? [] : lessons
     .filter((l) => l.status === 'revision' && l.revision_due)
     .sort((a, b) => (a.due_ms ?? 0) - (b.due_ms ?? 0) || byCreated(a, b));
   for (const l of revisions) {
@@ -285,11 +349,16 @@ export function homeHomework(
     lessons?: readonly HomeLesson[];
     /** The retry bar of each lesson with a run in progress on this device, by lesson id. */
     runBars?: Readonly<Record<string, RetryBar | null>>;
+    /** "Revision a day" on: one "Today's revision" row (see homeHomeworkRows). */
+    pool?: RevisionPoolSummary | null;
   } = {}
 ): HomeHomework {
   const limit = opts.limit ?? HOME_HOMEWORK_LIMIT;
   const rows = homeHomeworkRows(todo, longTerm, opts);
-  const shown = rows.slice(0, limit);
+  let shown = rows.slice(0, limit);
+  // Today's revision is always on the card: past the limit, it takes the last place shown.
+  const poolAt = rows.findIndex((r) => r.key === REVISION_POOL_ROW_KEY);
+  if (poolAt >= limit && limit > 0) shown = [...rows.slice(0, limit - 1), rows[poolAt]];
   const names = new Set<string>();
   let anyOwn = false;
   for (const r of rows) {
