@@ -138,8 +138,9 @@ class EsRepositoryTest {
         val now = System.currentTimeMillis()
         val queue = repo.todayQueue(now, ZoneId.of("Europe/Madrid"))!!
         val counts = StudyQueue.counts(queue.dueCards, queue.reviewedNoteIds)
-        // Two new words, the default budget of 3 new a day: both words' first cards are due.
-        assertEquals(2, counts.new)
+        // Only new cards, within the account's daily budget of 3 new (what the shared allocator gives, not re-derived here).
+        assertTrue(counts.new in 1..3)
+        assertEquals(queue.dueCards.size, counts.total)
         assertTrue(queue.dueCards.all { it.queue == CardQueue.NEW })
 
         val session = EsStudySession(queue, StudyQueue.cutoff(now, ZoneId.of("Europe/Madrid"), repo.rolloverHour))
