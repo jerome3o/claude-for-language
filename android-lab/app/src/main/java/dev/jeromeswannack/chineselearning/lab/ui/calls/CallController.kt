@@ -1262,6 +1262,8 @@ class CallController(
                 // Numbers: the level the game opens on (the level played is in call.numbers_round).
                 "scene" to dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.let {
                     it.scene ?: it.venue ?: dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.DEFAULT_LEVEL.takeIf { _ -> it.kind == dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.NUMBERS }
+                        // 💰 / 🧾: the market / the set, from the id (night_market, antiques, dinner) — as the web.
+                        ?: it.id.replace(Regex("^(haggle|bill)-"), "").replace('-', '_').takeIf { _ -> it.kind == dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.HAGGLE || it.kind == dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.BILL }
                 },
             ),
         )
@@ -1283,6 +1285,23 @@ class CallController(
         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
             "call.booking_confirm",
             mapOf("venue" to spec.venue, "round" to round, "right" to right, "total" to total, "role" to role),
+        )
+    }
+
+    /** 💰 Haggling: a round ended on a deal or a walk-away, from the device that ended it (`call.haggle_end`). */
+    fun haggleEnded(round: Int, outcome: String, stars: Int, pct: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.haggle_end",
+            mapOf("market" to spec.id.removePrefix("haggle-").replace('-', '_'), "round" to round, "outcome" to outcome, "stars" to stars, "pct" to pct, "role" to role),
+        )
+    }
+
+    /** 🧾 Paying the bill: the friend ended a round (`call.bill_end`; payer a | b | aa). */
+    fun billEnded(round: Int, payer: String, goalMet: Boolean, used: Int, total: Int, role: String) {
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.bill_end",
+            mapOf("round" to round, "payer" to payer, "goal_met" to goalMet, "used" to used, "total" to total, "role" to role),
         )
     }
 

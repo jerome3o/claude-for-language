@@ -42,6 +42,7 @@ class CallsLessonPlanParityTest {
                 put("note", i.note)
                 put("activity_ids", buildJsonArray { i.activityIds.forEach { add(JsonPrimitive(it)) } })
                 i.activityPrefix?.let { put("activity_prefix", it) }
+                if (i.optional) put("optional", true)
                 put("start", when (val s = i.start) {
                     is CallLessonPlan.Start.Directions -> buildJsonObject { put("kind", "directions") }
                     is CallLessonPlan.Start.Activity -> buildJsonObject { put("kind", "activity"); put("activity_id", s.activityId) }
@@ -76,6 +77,10 @@ class CallsLessonPlanParityTest {
         assertEquals(str(c["LESSON_PLAN_TICK_LABEL"]), CallLessonPlan.TICK_LABEL)
         assertEquals(str(c["LESSON_PLAN_UNTICK_LABEL"]), CallLessonPlan.UNTICK_LABEL)
         assertEquals(c["LESSON_PLAN_MAX"]!!.jsonPrimitive.int, CallLessonPlan.MAX)
+        assertEquals(str(c["LESSON_PLAN_EXTRAS_LABEL"]), CallLessonPlan.EXTRAS_LABEL)
+        val sec = root["sections"]!!.jsonObject
+        assertEquals(sec["core"]!!.jsonArray.map { it.jsonPrimitive.content }, CallLessonPlan.sections(CallLessonPlan.make()).core.map { it.id })
+        assertEquals(sec["extras"]!!.jsonArray.map { it.jsonPrimitive.content }, CallLessonPlan.sections(CallLessonPlan.make()).extras.map { it.id })
         assertEquals(root["default"], json(CallLessonPlan.make()))
         assertEquals(root["default_ids"]!!.jsonArray.map { it.jsonPrimitive.content }, CallLessonPlan.DEFAULT.map { it.id })
         val plain = CallLessonPlan.make()

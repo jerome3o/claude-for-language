@@ -30,6 +30,7 @@ import { createAudioPlayer } from '../../../utils/audioPlayback';
 import { getAudioUrl } from '../../../api/client';
 import { ActivityBody, NeededWords } from './ActivityViews';
 import { reviewClipKey } from './ReviewView';
+import { BillAnswerKey } from './BillView';
 import { DirectionsActivity } from '../directions/DirectionsActivity';
 import type { PoseBus } from '../directions/poseBus';
 import type { DirectionsPose } from '@shared/call-activities';
@@ -192,10 +193,12 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   arrange: { a: '🧺', b: '🗣' },
   booking: { a: '📞', b: '🗂' },
   numbers: { a: '⌨️', b: '🗣' },
+  haggle: { a: '🛍', b: '🏪' },
+  bill: { a: '🧾', b: '🍽' },
 };
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers']);
+const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'haggle', 'bill']);
 
 function ActivityDone({ session, canRestart, act, close }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void }) {
   const sum = activitySummary(session);
@@ -208,6 +211,14 @@ function ActivityDone({ session, canRestart, act, close }: { session: ActivitySe
         <div className="act-done-score" data-testid="activity-done-score">{sum.booking.fields_right} / {sum.booking.fields_total} details booked right</div>
       ) : sum.numbers ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.numbers.right} / {sum.numbers.tried} numbers right</div>
+      ) : sum.haggle ? (
+        <div className="act-done-score" data-testid="activity-done-score">
+          {sum.haggle.deals} deal{sum.haggle.deals === 1 ? '' : 's'} · {sum.haggle.on_target} on the aim{sum.haggle.deals > 0 ? ` · ${sum.haggle.avg_pct}% of the way to the lowest price` : ''}
+        </div>
+      ) : sum.bill ? (
+        <div className="act-done-score" data-testid="activity-done-score">
+          {sum.bill.won} / {sum.bill.rounds} ended your way · {sum.bill.used} / {sum.bill.total} strategies in Chinese
+        </div>
       ) : sum.scored > 0 ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.correct} / {sum.scored} right</div>
       ) : (
@@ -217,6 +228,7 @@ function ActivityDone({ session, canRestart, act, close }: { session: ActivitySe
         {sum.lines.map((l, i) => <li key={i}>{l}</li>)}
       </ul>
       <NeededWords session={session} where="summary" />
+      {session.spec.kind === 'bill' && <BillAnswerKey spec={session.spec} round={null} />}
       <p className="act-muted">Kept with this lesson — it shows on the review page and the homework assistant reads it.</p>
       <div className="act-actions">
         {canRestart && <button type="button" className="act-primary secondary" onClick={() => act({ type: 'restart' })} data-testid="activity-again">↻ Play again</button>}

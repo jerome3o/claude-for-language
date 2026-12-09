@@ -311,6 +311,35 @@ class CallActivityScreenshots : LabScreenshotTest() {
     @Config(qualifiers = UNFOLDED)
     @Test fun numbersSoloUnfolded() = shot("lab-act-64-numbers-solo-unfolded", T, start("numbers", solo = true).at("a", ActivityAction.NumbersGo(120.0)), solo = true)
 
+    // ---- 💰 haggling (讨价还价): the student buys (A), the tutor sells (B)
+    private val haggle = start("haggle-night-market")
+        .byRole("b", ActivityAction.HaggleOfferAct("b", 120.0))
+        .byRole("a", ActivityAction.HaggleOfferAct("a", 40.0))
+        .byRole("b", ActivityAction.HaggleOfferAct("b", 90.0))
+    private val haggleDeal = haggle.byRole("a", ActivityAction.HaggleOfferAct("a", 55.0)).byRole("b", ActivityAction.HaggleOfferAct("b", 60.0)).byRole("a", ActivityAction.HaggleDeal)
+
+    @Test fun haggleBuyer() = shot("lab-act-70-haggle-buyer-student", S, haggle)
+    @Config(qualifiers = TALL)
+    @Test fun haggleVendor() = shot("lab-act-71-haggle-vendor-tutor-whole", T, haggle)
+    @Config(qualifiers = TALL)
+    @Test fun haggleDealBuyer() = shot("lab-act-72-haggle-deal-student", S, haggleDeal)
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun haggleSoloUnfolded() = shot("lab-act-73-haggle-solo-unfolded", T, start("haggle-antiques", solo = true).byRole("b", ActivityAction.HaggleOfferAct("b", 260.0)), solo = true)
+
+    // ---- 🧾 paying the bill (抢着买单): the student tries to pay (A), the tutor plays the friend (B)
+    private val bill = start("bill-dinner").byRole("b", ActivityAction.BillTick("thanks", true))
+    private val billEnded = bill.byRole("b", ActivityAction.BillTick("insist", true)).byRole("b", ActivityAction.BillEnd("a"))
+
+    @Config(qualifiers = TALL)
+    @Test fun billGuest() = shot("lab-act-74-bill-guest-student", S, bill)
+    @Config(qualifiers = TALL)
+    @Test fun billFriend() = shot("lab-act-75-bill-friend-tutor", T, bill)
+    @Config(qualifiers = TALL)
+    @Test fun billResult() = shot("lab-act-76-bill-result-student", S, billEnded)
+    @Config(qualifiers = TALL)
+    @Test fun billDone() = shot("lab-act-77-bill-done-student", S, billEnded.byRole("a", ActivityAction.Finish))
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

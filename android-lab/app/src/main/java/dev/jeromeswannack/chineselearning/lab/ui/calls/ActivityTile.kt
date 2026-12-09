@@ -117,12 +117,16 @@ data class ActivityActions(
     val bookingConfirmed: (round: Int, right: Int, total: Int, role: String) -> Unit = { _, _, _, _ -> },
     /** 🔢 Numbers: a round ended on the typer's device ([tried] / [right] numbers) — analytics. */
     val numbersRound: (level: String, tried: Int, right: Int, solo: Boolean) -> Unit = { _, _, _, _ -> },
+    /** 💰 Haggling: a round I ended came back ([outcome] deal | walk; [role] buyer | vendor | solo) — analytics. */
+    val haggleEnded: (round: Int, outcome: String, stars: Int, pct: Int, role: String) -> Unit = { _, _, _, _, _ -> },
+    /** 🧾 Paying the bill: a round I ended came back ([payer] a | b | aa; [role] friend | solo) — analytics. */
+    val billEnded: (round: Int, payer: String, goalMet: Boolean, used: Int, total: Int, role: String) -> Unit = { _, _, _, _, _, _ -> },
     /** The room's clock on this device (timed games: 🔢 Numbers). */
     val now: () -> Long = { System.currentTimeMillis() },
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS)
+private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.HAGGLE, ActivityKinds.BILL)
 
 /** The room the activity tile leaves at its top for the faces box in a top corner (render-only, like the web's CallTiles). */
 val LocalActivityInsetTop = compositionLocalOf { 0.dp }
@@ -247,6 +251,8 @@ fun ActivityTile(
                                 ActivityKinds.ARRANGE -> ArrangeBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.BOOKING -> BookingBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.NUMBERS -> NumbersBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.HAGGLE -> HaggleBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.BILL -> BillBody(v.s, v.me, v.role, v.actions, wide)
                                 in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
@@ -382,6 +388,8 @@ internal fun roleBadgeIcon(kind: String, role: String): String = when (kind) {
     ActivityKinds.ARRANGE -> if (role == "a") "🧺" else "🗣"
     ActivityKinds.BOOKING -> if (role == "a") "📞" else "🗂"
     ActivityKinds.NUMBERS -> if (role == "a") "⌨️" else "🗣"
+    ActivityKinds.HAGGLE -> if (role == "a") "🛍" else "🏪"
+    ActivityKinds.BILL -> if (role == "a") "🧾" else "🍽"
     else -> "🎲"
 }
 
@@ -1168,6 +1176,12 @@ private fun DoneBody(v: ActivityView) {
     if (arr != null) Text("${arr.itemsRight} / ${arr.itemsTotal} things in the right place", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (bk != null) Text("${bk.fieldsRight} / ${bk.fieldsTotal} details booked right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (nm != null) Text("${nm.right} / ${nm.tried} numbers right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
+    else if (sum.haggle != null) sum.haggle?.let { hg ->
+        Text("${hg.deals} deal${if (hg.deals == 1) "" else "s"} · ${hg.onTarget} on the aim${if (hg.deals > 0) " · ${hg.avgPct}% of the way to the lowest price" else ""}", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
+    }
+    else if (sum.bill != null) sum.bill?.let { bl ->
+        Text("${bl.won} / ${bl.rounds} ended your way · ${bl.used} / ${bl.total} strategies in Chinese", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
+    }
     else if (sum.scored > 0) Text("${sum.correct} / ${sum.scored} right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
     Text(
         when (v.spec.kind) {
@@ -1178,6 +1192,8 @@ private fun DoneBody(v: ActivityView) {
         color = Lab.colors.muted, fontSize = 14.sp,
     )
     WordsNeeded(v, CallActivities.wordsYouNeeded(v.s), where = "summary")
+    // 🧾 The answer key for the whole game: every strategy with its Chinese.
+    if (v.spec.kind == ActivityKinds.BILL) BillAnswerKey(v.spec, null, emptyList())
     if (sum.lines.isNotEmpty()) Card {
         sum.lines.take(24).forEach { l ->
             Text(
