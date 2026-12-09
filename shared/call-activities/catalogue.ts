@@ -11,6 +11,10 @@ import { BOOKING_SCENARIOS } from './booking-scenarios';
 import { validateErrandSpec } from './errand';
 import { ERRAND_SCENARIOS } from './errand-scenarios';
 import { NUMBERS_ACTIVITY_ID, NUMBERS_SECONDS, validateNumbersSpec } from './numbers';
+import { validateHaggleSpec } from './haggle';
+import { HAGGLE_MARKETS } from './haggle-markets';
+import { validateBillSpec } from './bill';
+import { BILL_SPEC } from './bill-situations';
 import type { ActivityKind, ActivitySpec } from './types';
 
 const HAND_WRITTEN: ActivitySpec[] = [
@@ -308,7 +312,7 @@ export const NUMBERS_SPEC: ActivitySpec = {
   max_rounds: 12,
 };
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS];
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC];
 
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
@@ -328,6 +332,8 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   booking: { icon: '📞', name: 'Book by phone', blurb: 'One calls to book, the other takes the booking on the console' },
   numbers: { icon: '🔢', name: 'Numbers', blurb: 'One reads numbers out, the other types them — 2 minutes' },
   errand: { icon: '🚕', name: 'Real-life errands', blurb: 'Call a Didi, check into a hotel — a task card in English, a console in Chinese' },
+  haggle: { icon: '💰', name: 'Haggling', blurb: 'One buys with an aim and a tactic, the other sells with a secret lowest price' },
+  bill: { icon: '🧾', name: 'Fight to pay the bill', blurb: 'Strategies in English, say them in Chinese — the friend has a stance' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -386,6 +392,12 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'errand':
       p.push(...validateErrandSpec(spec));
+      break;
+    case 'haggle':
+      p.push(...validateHaggleSpec(spec));
+      break;
+    case 'bill':
+      p.push(...validateBillSpec(spec));
       break;
   }
   return p;

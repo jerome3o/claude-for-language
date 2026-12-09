@@ -35,22 +35,19 @@ The wrong bill: the line the guest disputes is taken off and the total follows.
 ![Book by phone — the caller's card and useful sentences in English](11-booking-caller-english-phone.png)
 The booking bug: the caller's useful sentences are English now (Chinese only behind 💡), the call title too.
 
-![📋 This lesson with the new item](12-lesson-plan-desktop.png)
-📋 This lesson: 🚕 A real-life errand (either errand ticks it).
-
 ## Lab app (Roborazzi)
 
-![Lab — Didi passenger](lab-act-70-errand-didi-student.png)
+![Lab — Didi passenger](lab-act-80-errand-didi-student.png)
 The passenger's card and notes on the Lab app.
 
-![Lab — Didi driver](lab-act-71-errand-didi-tutor-whole.png)
+![Lab — Didi driver](lab-act-81-errand-didi-tutor-whole.png)
 The driver's console with the map.
 
-![Lab — Didi check](lab-act-72-errand-didi-check-student.png)
+![Lab — Didi check](lab-act-82-errand-didi-check-student.png)
 The check after ✓ Done (one note wrong).
 
-![Lab — hotel check-out](lab-act-73-errand-hotel-checkout-tutor.png)
+![Lab — hotel check-out](lab-act-83-errand-hotel-checkout-tutor.png)
 Reception at check-out: the bill with the minibar ticked, the total.
 
-![Lab — hotel solo, unfolded](lab-act-74-errand-hotel-solo-unfolded.png)
+![Lab — hotel solo, unfolded](lab-act-84-errand-hotel-solo-unfolded.png)
 A solo test call on the unfolded Fold: the card and the console side by side.

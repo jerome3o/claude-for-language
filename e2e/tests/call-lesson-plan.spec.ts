@@ -2,10 +2,10 @@ import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test
 import { pressJoin } from './fixtures/calls';
 
 /**
- * 📋 This lesson — docs/VIDEO_CALLS.md "📋 This lesson". Two people in one call: the checklist shows 0/4
+ * 📋 This lesson — docs/VIDEO_CALLS.md "📋 This lesson". Two people in one call: the checklist shows 0/3
  * on both sides; the student starts 📞 Book a table by phone from it; the tutor confirms the booking →
- * the item ticks itself with 1/4 on both sides; a hand tick (and untick) by either person works; the
- * directions item opens the picker at the 🧭 cities; the review page says "This lesson: 2/4 done".
+ * the item ticks itself with 1/3 on both sides; a hand tick (and untick) by either person works; the
+ * directions item opens the picker at the 🧭 cities; the review page says "This lesson: 2/3 done".
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -49,7 +49,7 @@ async function seed(request: APIRequestContext, tag: string, name: string) {
 
 const chip = (p: Page) => p.getByTestId('lesson-plan-chip');
 
-test('this lesson: 0/4 for both; Book by phone started from it ticks itself when confirmed; a hand tick by either', async ({ browser, request }) => {
+test('this lesson: 0/3 for both; Book by phone started from it ticks itself when confirmed; a hand tick by either', async ({ browser, request }) => {
   test.setTimeout(180_000);
   const tutor = await seed(request, 'tutor', '王老师');
   const student = await seed(request, 'student', 'Jerome');
@@ -61,10 +61,10 @@ test('this lesson: 0/4 for both; Book by phone started from it ticks itself when
   await joinCall(tp, call.id);
   await joinCall(sp, call.id);
 
-  // Both see the collapsed chip: 0/4 (a phone shows just "📋 0/4").
-  await expect(chip(tp)).toContainText('This lesson 0/4', { timeout: 20000 });
-  await expect(chip(sp)).toContainText('0/4');
-  await expect(chip(sp)).toHaveAttribute('aria-label', 'This lesson: 0 of 4 done');
+  // Both see the collapsed chip: 0/3 (a phone shows just "📋 0/3").
+  await expect(chip(tp)).toContainText('This lesson 0/3', { timeout: 20000 });
+  await expect(chip(sp)).toContainText('0/3');
+  await expect(chip(sp)).toHaveAttribute('aria-label', 'This lesson: 0 of 3 done');
   await expect(sp.getByTestId('lesson-plan-panel')).toHaveCount(0);
 
   // The student opens it and starts Book a table by phone: it starts for both, the panel closes.
@@ -74,30 +74,29 @@ test('this lesson: 0/4 for both; Book by phone started from it ticks itself when
   await expect(panel.getByTestId('lesson-plan-item-numbers')).toContainText('Numbers');
   await expect(panel.getByTestId('lesson-plan-item-directions')).toContainText('A directions game');
   await expect(panel.getByTestId('lesson-plan-item-booking')).toContainText('Book a table by phone');
-  await expect(panel.getByTestId('lesson-plan-item-errand')).toContainText('A real-life errand');
   await sp.getByTestId('lesson-plan-start-booking').click();
   await expect(panel).toHaveCount(0);
   for (const p of [tp, sp]) await expect(p.getByTestId('activity-tile')).toHaveAttribute('data-kind', 'booking', { timeout: 15000 });
   // Started is not done.
-  await expect(chip(tp)).toContainText('0/4');
+  await expect(chip(tp)).toContainText('0/3');
 
-  // The restaurant (the tutor) confirms the booking: the round ends → ticked for both, 1/4.
+  // The restaurant (the tutor) confirms the booking: the round ends → ticked for both, 1/3.
   await tp.getByTestId('booking-confirm').click();
   await expect(tp.getByTestId('booking-score')).toBeVisible({ timeout: 10000 });
-  for (const p of [tp, sp]) await expect(chip(p)).toContainText('1/4', { timeout: 10000 });
+  for (const p of [tp, sp]) await expect(chip(p)).toContainText('1/3', { timeout: 10000 });
   await chip(tp).click();
   await expect(tp.getByTestId('lesson-plan-item-booking')).toHaveAttribute('data-done', '1');
   await expect(tp.getByTestId('lesson-plan-item-booking')).toContainText('Done in the call');
 
-  // A hand tick by the tutor → 2/4 on his phone too; he unticks it → 1/4; ticks again.
+  // A hand tick by the tutor → 2/3 on his phone too; he unticks it → 1/3; ticks again.
   await tp.getByTestId('lesson-plan-tick-numbers').click();
-  await expect(chip(sp)).toContainText('2/4', { timeout: 10000 });
+  await expect(chip(sp)).toContainText('2/3', { timeout: 10000 });
   await chip(sp).click();
   await expect(sp.getByTestId('lesson-plan-item-numbers')).toContainText('Ticked by 王老师');
   await sp.getByTestId('lesson-plan-tick-numbers').click();
-  for (const p of [tp, sp]) await expect(chip(p)).toContainText('1/4', { timeout: 10000 });
+  for (const p of [tp, sp]) await expect(chip(p)).toContainText('1/3', { timeout: 10000 });
   await sp.getByTestId('lesson-plan-tick-numbers').click();
-  for (const p of [tp, sp]) await expect(chip(p)).toContainText('2/4', { timeout: 10000 });
+  for (const p of [tp, sp]) await expect(chip(p)).toContainText('2/3', { timeout: 10000 });
 
   // The directions item opens the picker at the 🧭 cities.
   await tp.getByTestId('lesson-plan-start-directions').click();
@@ -108,13 +107,13 @@ test('this lesson: 0/4 for both; Book by phone started from it ticks itself when
   await sp.reload();
   await expect(sp.getByTestId('join-call')).toBeEnabled({ timeout: 20000 });
   await pressJoin(sp);
-  await expect(chip(sp)).toContainText('2/4', { timeout: 20000 });
+  await expect(chip(sp)).toContainText('2/3', { timeout: 20000 });
 
   // ↻ Reload from ⋯ (a stuck screen, an old version): the page reloads and rejoins by itself — no pre-join.
   await sp.getByRole('button', { name: 'More' }).click();
   await sp.getByTestId('menu-reload').click();
   await expect(sp.getByTestId('call-left')).toHaveCount(0, { timeout: 30000 });
-  await expect(chip(sp)).toContainText('2/4', { timeout: 30000 });
+  await expect(chip(sp)).toContainText('2/3', { timeout: 30000 });
   await expect(sp.getByTestId('join-call')).toHaveCount(0);
 
   // The call ends: the review says so.
@@ -125,5 +124,5 @@ test('this lesson: 0/4 for both; Book by phone started from it ticks itself when
     return d.lesson_plan?.items.filter((i) => i.done).map((i) => i.id) ?? null;
   }, { timeout: 30000 }).toEqual(['numbers', 'booking']);
   await sp.goto(`/calls/${call.id}/review`);
-  await expect(sp.getByTestId('review-lesson-plan')).toContainText('This lesson: 2/4 done', { timeout: 30000 });
+  await expect(sp.getByTestId('review-lesson-plan')).toContainText('This lesson: 2/3 done', { timeout: 30000 });
 });

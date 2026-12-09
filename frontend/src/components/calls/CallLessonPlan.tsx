@@ -10,6 +10,7 @@
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import {
+  LESSON_PLAN_EXTRAS_LABEL,
   LESSON_PLAN_INTRO,
   LESSON_PLAN_SOON_LABEL,
   LESSON_PLAN_TICK_LABEL,
@@ -18,6 +19,7 @@ import {
   lessonPlanChipAria,
   lessonPlanItemCaption,
   lessonPlanProgress,
+  lessonPlanSections,
   lessonPlanTap,
   type LessonPlan,
   type LessonPlanAction,
@@ -111,6 +113,7 @@ function PlanRow({ item, i, props }: { item: LessonPlanItem; i: number; props: P
 
 export function LessonPlanPanel(props: PanelProps) {
   const p = lessonPlanProgress(props.plan);
+  const sections = lessonPlanSections(props.plan);
   return (
     <section className="call-plan-panel" aria-label="This lesson" data-testid="lesson-plan-panel">
       <header className="call-goals-header">
@@ -121,10 +124,20 @@ export function LessonPlanPanel(props: PanelProps) {
       </header>
       <p className="call-goals-intro">{LESSON_PLAN_INTRO}</p>
       <ol className="call-plan-list">
-        {props.plan.items.map((item, i) => (
+        {sections.core.map((item, i) => (
           <PlanRow key={item.id} item={item} i={i} props={props} />
         ))}
       </ol>
+      {sections.extras.length > 0 && (
+        <>
+          <h3 className="call-plan-extras">{LESSON_PLAN_EXTRAS_LABEL}</h3>
+          <ul className="call-plan-list" data-testid="lesson-plan-extras">
+            {sections.extras.map((item, i) => (
+              <PlanRow key={item.id} item={item} i={sections.core.length + i} props={props} />
+            ))}
+          </ul>
+        </>
+      )}
     </section>
   );
 }

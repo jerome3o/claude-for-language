@@ -517,7 +517,7 @@ export function CallPage() {
       activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : picked?.kind ?? null,
       role: !call.remote ? 'solo' : call.tutorId === call.myUserId ? 'tutor' : 'student',
       // Numbers: the level the game opens on (the level actually played is in call.numbers_round).
-      ...(picked?.kind === 'arrange' ? { scene: picked.scene } : picked?.kind === 'booking' ? { scene: picked.venue } : picked?.kind === 'numbers' ? { scene: NUMBERS_DEFAULT_LEVEL } : {}),
+      ...(picked?.kind === 'arrange' ? { scene: picked.scene } : picked?.kind === 'booking' ? { scene: picked.venue } : picked?.kind === 'numbers' ? { scene: NUMBERS_DEFAULT_LEVEL } : picked?.kind === 'haggle' || picked?.kind === 'bill' ? { scene: picked.id.replace(/^(haggle|bill)-/, '').replace(/-/g, '_') } : {}),
     });
     if (prepared) {
       prep.markUsed(prepared.id);

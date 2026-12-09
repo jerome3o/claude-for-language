@@ -86,7 +86,13 @@ fun LessonPlanChip(plan: CallLessonPlan.Plan?, flashing: Boolean, modifier: Modi
 fun ColumnScope.LessonPlanSheet(plan: CallLessonPlan.Plan, running: String?, actions: LessonPlanActions) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp).testTag("lesson-plan-sheet"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(CallLessonPlan.INTRO, color = Lab.colors.muted, fontSize = 14.sp)
-        for (item in plan.items) PlanRow(item, running, actions)
+        val sections = CallLessonPlan.sections(plan)
+        for (item in sections.core) PlanRow(item, running, actions)
+        // The extras (💰 haggling, 🧾 the bill): tick themselves the same, never counted in the 1/3.
+        if (sections.extras.isNotEmpty()) {
+            Text(CallLessonPlan.EXTRAS_LABEL.uppercase(), color = Lab.colors.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp).testTag("lesson-plan-extras"))
+            for (item in sections.extras) PlanRow(item, running, actions)
+        }
     }
 }
 

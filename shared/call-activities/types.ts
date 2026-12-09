@@ -19,9 +19,9 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill'];
 
 export type ActivityRole = 'a' | 'b';
 export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate';
@@ -458,7 +458,123 @@ export interface ErrandSpec extends SpecBase {
   problems?: ErrandOption[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec;
+// ------------------------------------------------------------------ haggling at a market (讨价还价)
+
+/** 💰 haggle: a way to get the price down — the buyer's card says it in English, the Chinese is the answer key. */
+export interface HaggleTactic {
+  id: string;
+  emoji: string;
+  /** What to do, in English ("Say it's too expensive and ask for it cheaper"). */
+  english: string;
+  /** A little more on how (English). */
+  hint: string;
+  /** How to say it (the 💡 peek and the answer key). */
+  say: ActivityWord[];
+}
+
+/** 💰 haggle: one thing to buy (a round). Prices are whole yuan; the price on the board is the TOTAL for `item`. */
+export interface HaggleGood {
+  emoji: string;
+  /** What is bought, with its measure word / how many (一件T恤, 两把扇子). */
+  item: ActivityWord;
+  /** The buyer's card: what they want (English; the Chinese is the 💡 peek). */
+  want: ActivityWord;
+  /** The vendor's opening price. */
+  list: number;
+  /** The vendor's secret lowest price ("不能再低了"). */
+  floor: number;
+  /** The buyer's aim: this or less is a good deal. */
+  target: number;
+  /** The buyer's walk-away price: never pay more. */
+  limit: number;
+  /** The tactic the buyer's card asks for this round (a `HaggleTactic` id). */
+  tactic: string;
+  /** Vendor console: what makes you drop and how far (Chinese, English gloss). */
+  drops: ActivityWord[];
+  /** Vendor console: things to say back for this thing (Chinese). */
+  lines: ActivityWord[];
+}
+
+/**
+ * 💰 Haggling at a market (讨价还价, also 讲价): the BUYER (a, the student) has an English card — the thing,
+ * an aim and a walk-away price, a tactic to use; the VENDOR (b, the tutor) has a Chinese console — the opening
+ * price, the secret lowest price, what makes them drop, counter-offer lines. Both see one live price board
+ * (offers typed as numbers). A round ends on a deal (either accepts the other's last offer) or the buyer
+ * walking away; the score is how close the deal came to the vendor's floor. Rules: ./haggle.ts.
+ */
+export interface HaggleSpec extends SpecBase {
+  kind: 'haggle';
+  /** The market (夜市 night market…). */
+  market: ActivityWord;
+  goods: HaggleGood[];
+  tactics: HaggleTactic[];
+  /** Useful sentences for the buyer (the answer key's common part). */
+  buyer_phrases: ActivityWord[];
+  /** The vendor's phrasebook. */
+  vendor_phrases: ActivityWord[];
+}
+
+/** haggle: one offer on the price board — who (role) and how much (whole yuan). */
+export interface HaggleOffer {
+  by: ActivityRole;
+  price: number;
+}
+
+// ------------------------------------------------------------------ fighting to pay the bill (抢着买单)
+
+/** Who paid in the end: the guest (a, the student), the friend (b, the tutor), or split (AA). */
+export type BillPayer = 'a' | 'b' | 'aa';
+
+/** 🧾 bill: a strategy or gesture to win (or lose gracefully) the fight for the bill. */
+export interface BillStrategy {
+  id: string;
+  emoji: string;
+  /** What to do, in English ("Insist firmly that it's your treat"). */
+  english: string;
+  /** A gesture to go with it (English); '' = none. */
+  gesture: string;
+  /** How to say it in Chinese (the 💡 peek, the friend's tick list, the answer key) — the first is the main line. */
+  say: ActivityWord[];
+}
+
+/** 🧾 bill: one social situation (a round). */
+export interface BillSituation {
+  emoji: string;
+  /** 和同事吃饭 / Dinner with a colleague. */
+  title: ActivityWord;
+  /** The guest's card: where you are, who with (English; the Chinese is the peek). */
+  scene: ActivityWord;
+  /** How it should end (the guest's goal). */
+  goal: BillPayer;
+  /** The goal as the guest's card says it ("Make sure YOU pay — it's your treat"). */
+  goal_say: ActivityWord;
+  /** The strategies on the guest's card (3–4 ids of the spec's `strategies`). */
+  strategies: string[];
+  /** The friend's console: who they are and their stance (Chinese, English gloss). */
+  stance: ActivityWord;
+  /** The friend's console: what they can say (Chinese). */
+  lines: ActivityWord[];
+  /** The bill (¥), for the story. */
+  amount: number;
+}
+
+/**
+ * 🧾 Fighting to pay the bill (抢着买单): the GUEST (a, the student) has 3–4 strategies / gestures in English, each
+ * with a 💡 Chinese peek; the FRIEND (b, the tutor) plays the other diner with a stance in Chinese, ticks every
+ * strategy the guest pulled off in Chinese, and ends the round with who paid. Rounds are situations (a colleague,
+ * a friend's parents, a date…). Every round's end and the summary show the Chinese of each strategy. Rules: ./bill.ts.
+ */
+export interface BillSpec extends SpecBase {
+  kind: 'bill';
+  strategies: BillStrategy[];
+  situations: BillSituation[];
+  /** Useful sentences for the guest. */
+  guest_phrases: ActivityWord[];
+  /** The friend's phrasebook. */
+  host_phrases: ActivityWord[];
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -530,6 +646,10 @@ export interface ActivityRoundData {
   seq?: number;
   nums?: NumbersDone[];
   attempts?: string[];
+  /** haggle: the price board — every offer so far, oldest first (the last of each side is its live one). */
+  offers?: HaggleOffer[];
+  /** bill: the strategies the friend ticked as pulled off in Chinese (ids, in the situation's order). */
+  used?: string[];
 }
 
 export interface ActivitySession {
@@ -603,7 +723,15 @@ export type ActivityAction =
   | { type: 'numbers_skip' }
   | { type: 'numbers_end' }
   // errand: fill in one field of MY form ('' clears it; the field's role must be mine). Done = `reveal` (either player).
-  | { type: 'errand_set'; field: string; value: string };
+  | { type: 'errand_set'; field: string; value: string }
+  // haggle: an offer on the board made as `side` (the role it is made as — a solo call holds both); accept the
+  // other side's last offer (a deal, either player); walk away (the buyer, or the host — no deal).
+  | { type: 'haggle_offer'; side: ActivityRole; price: number }
+  | { type: 'haggle_deal' }
+  | { type: 'haggle_walk' }
+  // bill (the friend, or the host): tick / untick a strategy the guest pulled off in Chinese; end the round with who paid.
+  | { type: 'bill_tick'; strategy: string; on: boolean }
+  | { type: 'bill_end'; payer: BillPayer };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {
@@ -628,6 +756,10 @@ export interface ActivitySummary {
   numbers?: { level: string; rounds: number; tried: number; right: number; missed: string[] };
   /** errand: the venue, tasks checked, fields right / checked in them, the fields that went wrong (hanzi labels). */
   errand?: { venue: string; tasks: number; fields_right: number; fields_total: number; missed: string[] };
+  /** haggle: the market, things haggled for, deals made, deals at or under the aim, walk-aways, the average % of the way to the vendor's floor over the deals. */
+  haggle?: { market: string; rounds: number; deals: number; on_target: number; walked: number; avg_pct: number };
+  /** bill: situations played, how many ended the way the guest wanted, strategies pulled off / offered, the Chinese of the ones pulled off. */
+  bill?: { rounds: number; won: number; used: number; total: number; phrases: string[] };
 }
 
 /** Limits. */

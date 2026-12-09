@@ -509,6 +509,10 @@ export function CallReviewPage() {
                       ? `${a.summary.numbers.right}/${a.summary.numbers.tried} numbers right`
                       : a.summary.errand
                       ? `${a.summary.errand.fields_right}/${a.summary.errand.fields_total} details right`
+                      : a.summary.haggle
+                      ? `${a.summary.haggle.deals} deal${a.summary.haggle.deals === 1 ? '' : 's'} · ${a.summary.haggle.on_target} on the aim`
+                      : a.summary.bill
+                      ? `${a.summary.bill.won}/${a.summary.bill.rounds} won · ${a.summary.bill.used}/${a.summary.bill.total} strategies in Chinese`
                       : a.summary.scored > 0 ? `${a.summary.correct}/${a.summary.scored} right` : `${a.summary.played} of ${a.summary.total_rounds}`}
                     {a.summary.finished ? '' : ' · not finished'}
                   </span>
@@ -522,6 +526,12 @@ export function CallReviewPage() {
                 )}
                 {a.summary.errand && a.summary.errand.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Got lost: {a.summary.errand.missed.join(' · ')}</p>
+                )}
+                {a.summary.haggle && a.summary.haggle.deals > 0 && (
+                  <p className="cr-muted">On average {a.summary.haggle.avg_pct}% of the way down to the vendor’s lowest price</p>
+                )}
+                {a.summary.bill && a.summary.bill.phrases.length > 0 && (
+                  <p className="cr-muted" lang="zh">Said in Chinese: {a.summary.bill.phrases.join(' · ')}</p>
                 )}
                 {a.summary.numbers && a.summary.numbers.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Numbers missed: {a.summary.numbers.missed.length}</p>

@@ -10,6 +10,7 @@ import {
   lessonPlanItemFor,
   lessonPlanNotes,
   lessonPlanProgress,
+  lessonPlanSections,
   lessonPlanTap,
   makeLessonPlan,
   mergeLessonPlans,
@@ -22,12 +23,13 @@ import {
 const session = (id: string, results: { skipped?: boolean }[] = [], phase = 'play'): LessonPlanSession => ({ spec: { id }, phase, results });
 
 describe('📋 This lesson', () => {
-  it('the default list: numbers, a directions game, the restaurant booking, a real-life errand', () => {
-    expect(LESSON_PLAN_DEFAULT.map((d) => d.id)).toEqual(['numbers', 'directions', 'booking', 'errand']);
+  it('the default list: numbers, a directions game, the restaurant booking — then the extras', () => {
+    expect(LESSON_PLAN_DEFAULT.map((d) => d.id)).toEqual(['numbers', 'directions', 'booking', 'errand', 'haggle', 'bill']);
+    expect(LESSON_PLAN_DEFAULT.filter((d) => d.optional).map((d) => d.id)).toEqual(['errand', 'haggle', 'bill']);
     const plan = makeLessonPlan();
     expect(plan.v).toBe(0);
     expect(plan.items.every((i) => i.done === null)).toBe(true);
-    expect(lessonPlanChipLabel(plan)).toBe('📋 This lesson 0/4');
+    expect(lessonPlanChipLabel(plan)).toBe('📋 This lesson 0/3');
     // A fresh plan never shares arrays with the constant.
     plan.items[0].activity_ids.push('x');
     expect(LESSON_PLAN_DEFAULT[0].activity_ids).toEqual(['numbers']);
@@ -43,6 +45,9 @@ describe('📋 This lesson', () => {
     expect(lessonPlanItemFor(plan, 'booking-hotel')).toBeNull();
     expect(lessonPlanItemFor(plan, 'errand-didi')?.id).toBe('errand');
     expect(lessonPlanItemFor(plan, 'errand-hotel')?.id).toBe('errand');
+    expect(lessonPlanItemFor(plan, 'haggle-night-market')?.id).toBe('haggle');
+    expect(lessonPlanItemFor(plan, 'haggle-antiques')?.id).toBe('haggle');
+    expect(lessonPlanItemFor(plan, 'bill-dinner')?.id).toBe('bill');
     expect(lessonPlanItemFor(plan, 'describe-food-1')).toBeNull();
     expect(lessonPlanItemFor(plan, '')).toBeNull();
     expect(lessonPlanItemFor(null, 'numbers')).toBeNull();
@@ -63,8 +68,8 @@ describe('📋 This lesson', () => {
     const next = lessonPlanAfterActivity(plan, session('booking-restaurant', [{}]), 1000, 'Jerome Smith')!;
     expect(next.v).toBe(1);
     expect(next.items[2].done).toEqual({ at: 1000, how: 'auto', activity_id: 'booking-restaurant', by_name: 'Jerome Smith' });
-    expect(lessonPlanProgress(next)).toEqual({ done: 1, total: 4 });
-    expect(lessonPlanChipLabel(next)).toBe('📋 This lesson 1/4');
+    expect(lessonPlanProgress(next)).toEqual({ done: 1, total: 3 });
+    expect(lessonPlanChipLabel(next)).toBe('📋 This lesson 1/3');
     // Already done: no change.
     expect(lessonPlanAfterActivity(next, session('booking-restaurant', [{}, {}]), 2000)).toBeNull();
     // The plan it came from is untouched.
@@ -73,6 +78,28 @@ describe('📋 This lesson', () => {
     expect(dir.items[1].done?.activity_id).toBe('directions:pagoda');
     expect(lessonPlanFreshlyDone(next, dir)).toEqual(['directions']);
     expect(lessonPlanFreshlyDone(null, dir)).toEqual([]);
+  });
+
+  it('an extra ticks itself and dings, but never counts in done / total', () => {
+    const plan = makeLessonPlan();
+    expect(lessonPlanSections(plan).core.map((i) => i.id)).toEqual(['numbers', 'directions', 'booking']);
+    expect(lessonPlanSections(plan).extras.map((i) => i.id)).toEqual(['errand', 'haggle', 'bill']);
+    expect(plan.items[3].optional).toBe(true);
+    expect('optional' in plan.items[0]).toBe(false);
+    const h = lessonPlanAfterActivity(plan, session('haggle-antiques', [{}]), 10)!;
+    expect(h.items[4].done?.activity_id).toBe('haggle-antiques');
+    expect(lessonPlanFreshlyDone(plan, h)).toEqual(['haggle']);
+    expect(lessonPlanProgress(h)).toEqual({ done: 0, total: 3 });
+    expect(lessonPlanChipLabel(h)).toBe('📋 This lesson 0/3');
+    const b = reduceLessonPlan(h, { kind: 'tick', id: 'bill' }, 'Jerome', 20)!;
+    expect(lessonPlanHeadline(b)).toBe('This lesson: 0/3 done');
+    // Kept through a store / reload; the notes list an extra only when it was done.
+    expect(sanitizeLessonPlan(JSON.parse(JSON.stringify(b)))).toEqual(b);
+    expect(sanitizeLessonPlan({ items: [{ id: 'x', title: 'X', start: { kind: 'directions' }, optional: 'yes' }] })!.items[0].optional).toBeUndefined();
+    const notes = lessonPlanNotes(h);
+    expect(notes).toContain('✓ Haggle at a market (讨价还价) — done in the call (extra)');
+    expect(notes).not.toContain('Fight to pay the bill');
+    expect(lessonPlanSections(null)).toEqual({ core: [], extras: [] });
   });
 
   it('either person ticks / unticks by hand', () => {
@@ -133,10 +160,10 @@ describe('📋 This lesson', () => {
     const b = lessonPlanAfterActivity(makeLessonPlan(), session('booking-restaurant', [{}]), 2)!;
     const m = mergeLessonPlans([a, null, b])!;
     expect(m.items.filter((i) => i.done).map((i) => i.id)).toEqual(['numbers', 'booking']);
-    expect(lessonPlanHeadline(m)).toBe('This lesson: 2/4 done');
+    expect(lessonPlanHeadline(m)).toBe('This lesson: 2/3 done');
     expect(mergeLessonPlans([null])).toBeNull();
     const notes = lessonPlanNotes(m);
-    expect(notes).toContain('LESSON CHECKLIST (This lesson: 2/4 done)');
+    expect(notes).toContain('LESSON CHECKLIST (This lesson: 2/3 done)');
     expect(notes).toContain('✓ Numbers (数字) — ticked by hand');
     expect(notes).toContain('✗ A directions game (问路) — not done');
     expect(notes).toContain('✓ Book a table by phone (打电话订位) — done in the call');

@@ -835,7 +835,7 @@ own side; the tutor runs it; the result is kept with the lesson.
   an **IN-CALL ACTIVITIES** block (`activitiesNotes`, `services/calls/activities.ts`), so homework can follow
   up on what went wrong.
 
-The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 errands in the catalogue):
+The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 errands + 2 💰 markets + 🧾 the bill in the catalogue):
 
 | Kind | How it works | Samples |
 |---|---|---|
@@ -850,6 +850,8 @@ The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by 
 | 🔢 **Numbers** (`numbers`, 听数字) | The tutor reads numbers out (she sees the digits + how to say them), the student types each one on a number pad against a 2-minute clock; a summary of what he typed and missed (below). | one spec, six levels: 0–99, 100–9,999, 万, prices, phone numbers, years · dates · times |
 | 📞 **Book by phone** (`booking`, 打电话预订) | The student calls with a task card (day, time, how many, his name…); the tutor takes the booking on a console (what is full, seats / rooms, dishes to order ahead, a phrasebook) and fills in the form; **Confirm booking** checks every field on both screens (below). | book a table 打电话订位 (elementary); book a hotel room 打电话订房 (intermediate) |
 | 🚕 **Real-life errands** (`errand`) | Both have a form: the student's task card is English (where he is, his phone's last four digits, what he booked, what he had from the minibar) and he notes what he finds out; the tutor's console is Chinese (the order, the car and a map / the arrivals, the room, the bill) and she fills in what he tells her; **✓ Done** checks both forms on both screens (below). | 打滴滴 call a Didi (elementary, 3 tasks); 酒店入住 / 退房 check in & out of a hotel (intermediate, 5 tasks) |
+| 💰 **Haggling** (`haggle`, 讨价还价) | The student buys with an English card (an aim, a walk-away price, a tactic); the tutor sells from a Chinese console with a secret lowest price; one live price board; a deal or a walk-away, scored by how close to the floor (below). | night market 夜市 (elementary, 5 things); antiques market 古玩市场 (intermediate, 4 things) |
+| 🧾 **Paying the bill** (`bill`, 抢着买单) | The student has 3–4 strategies / gestures in English (💡 peeks at the Chinese); the tutor plays the friend with a stance, ticks what he pulls off in Chinese and says who paid (below). | 6 situations: a colleague, a friend's parents, a first date, an old classmate, a client, a flatmate |
 
 ### Arrange the room (摆一摆)
 
@@ -1095,7 +1097,7 @@ his details and finds things out; she has the information and takes his.
   — the field's role must be the sender's (solo: both); the room's token bucket also limits it.
 - **Kept** — the summary adds `errand { venue, tasks, fields_right, fields_total, missed }`; the review page shows "5/7
   details right · Got lost: 车的颜色"; the homework agent's notes get a "Real-life errand" line.
-- **📋 This lesson** has a 🚕 *A real-life errand* item (`errand`: either errand ticks it; the row starts the Didi).
+- **📋 This lesson** has a 🚕 *A real-life errand* item among the extras (`errand`, optional: either errand ticks it; the row starts the Didi).
 - **Never breaks the call**: the web view sits in its own `TileErrorBoundary`; the Lab body only reads bounded lookups;
   typing never reaches the call's single-key shortcuts; no model, no TTS — deterministic.
 - **Analytics**: `call.activity_start` (`scene` = the venue); `call.errand_done` (`venue`, `round`, `right`, `total`,
@@ -1109,6 +1111,81 @@ his details and finds things out; she has the information and takes his.
   is parity-tested; `ui/calls/ErrandTile.kt` draws the card, the notes, the console, the map, the bill and the check.
 - **Add a task**: a mode in `ERRAND_MODES` and its branch in the venue's deal (TS + Kotlin), a task in the spec; regenerate
   `ErrandScenarios.kt` when the data changes (the command is at the top of `gen-errand-scenarios.ts`).
+  Roborazzi `lab-act-80…84`.
+
+### 💰 Haggling at a market (讨价还价) — Dec 2026
+
+Bargaining (讲价) the way it goes at a Chinese market — for a trip to China. Kind `haggle`, catalogue
+ids `haggle-night-market` (夜市: a T-shirt, two lanterns, half a kilo of tea, a bag, a toy panda) and `haggle-antiques` (古玩市场: a bead
+bracelet, a vase, a calligraphy scroll, a tea set — bigger numbers). Rules in `shared/call-activities/haggle.ts`, content in
+`haggle-markets.ts` (DATA).
+
+- **Roles** — the **buyer** (`a`, the student) has an **English card**: the thing ("A white T-shirt, size L"), **Aim: ¥60 or
+  less**, **Never pay more than ¥80 — walk away instead**, and a **tactic** with a hint (😱 act shocked at the price, ✌️ buy two
+  for a discount, 🚶 pretend to walk away, 🔍 point out a flaw, 💵 say you only have so much cash, 🎯 ask for the lowest price
+  straight out, 👀 say the stall down the street is cheaper, 🎒 play the poor student, 🤝 promise to come back with friends).
+  **💡 中文** (per device) peeks at the Chinese of the thing and the tactic; after the round the card shows it anyway. The
+  **vendor** (`b`, the tutor) has a **Chinese console** (拼 / EN toggles): the thing, **开价** (the opening price + how it is
+  said), **最低价** (the secret lowest price, "不能再低了"), **他做什么，你就降价** (what makes her drop and how far — "他说太贵了 →
+  可以降到一百", "他要走 → 马上叫他回来"), **你可以说** (lines to say back: 这是纯棉的, 回来回来！好商量, 现金还是微信？) and a
+  phrasebook. Either player may swap (⋯).
+- **The price board** (both): the vendor's live price and the buyer's live offer side by side, big, with how each is said
+  (一百二十块, `priceReading`), the last one ringed, and the trail of every offer (🏪 120 → 🛍 40 → 🏪 90…). Each side types its
+  offer (whole yuan, number pad) — `haggle_offer { side, price }`; the vendor also has **开价 Open at ¥120**. **🤝 成交 Deal
+  at ¥X** accepts the OTHER side's last offer (`haggle_deal`, either player); **🚶 Walk away** (`haggle_walk`, the buyer or the
+  host) ends it with no deal. Pretending to walk away is said in the call ("算了，我再看看") — the console tells her to call him back.
+- **The score** (`hagglePct`): 100% at the vendor's floor or under, 0% at the opening price or over, linear between; ★★★ at or
+  under the aim (the round's ✓), ★★ up to the walk-away price, ★ any deal. Both see "🤝 Deal at ¥60 ★★★ · 86% of the way down
+  from ¥120 to the vendor's lowest, ¥50 · Aim ¥60 · limit ¥80 — on the aim ✓" (a walk-away shows the floor too) and the
+  **answer key** (`haggleKey`: what you want, the tactic's Chinese, the useful sentences — 这个多少钱？太贵了！便宜点儿吧。最低多少钱？
+  算了，我再看看。可以用微信吗？…). Next thing ▸ / Finish ▸.
+- **The guard** (`stepHaggle` + the room): an offer must be made as a side the actor holds, a whole number 1–99,999, not the
+  same as the last offer when that was the same side's; at most `HAGGLE_MAX_OFFERS` (40) a round; you can't accept your own offer.
+  The room's per-device token bucket also limits `haggle_offer`.
+- **State**: `data.offers` (`{ by, price }`, oldest first); the result: `answer` = the price or `walk`, `correct` = on the aim,
+  `detail` = the deal line + the trail. **Kept** — the summary adds `haggle { market, rounds, deals, on_target, walked, avg_pct }`;
+  the review page shows "2 deals · 1 on the aim" + the average; the homework agent's notes get a "Haggling" line.
+- **Never breaks the call**: its own `TileErrorBoundary`; typing never reaches the call's single-key shortcuts; no model, no TTS.
+- **Analytics**: `call.activity_start` (`scene` = night_market / antiques); `call.haggle_end` (`market`, `round`, `outcome`
+  deal / walk, `stars`, `pct`, `role` buyer / vendor / solo) from the device whose action ended the round.
+- **Tests**: `shared/call-activities/haggle.test.ts` (markets valid, tone-mark pinyin, prices leave room, the score, the key,
+  the state machine: offers, deals, walk-aways, the cap, solo, swap, summary, garbage); worker `call-room-activities.test.ts`
+  (roles, refused offers, the flood, the stored summary); E2E `e2e/tests/video-call-haggle.spec.ts` (two people + solo); Lab
+  parity (`haggleMatches` + the catalogue runs).
+- **Lab app**: `core/…/calls/Haggle.kt` (+ `MarketGames.kt`, generated by `android-lab/parity/gen-market-games.ts`) is
+  parity-tested; `ui/calls/HaggleTile.kt` draws the board, the card and the console; Roborazzi `lab-act-70…73`.
+
+### 🧾 Fighting to pay the bill (抢着买单) — Dec 2026
+
+Jerome: "for the offering to pay the bill, you could have 3 or 4 things in English that you could say, or kind of strategies or
+gestures in English, but I don't know the Chinese words for them." Kind `bill`, catalogue id `bill-dinner`; rules in `shared/call-activities/bill.ts`, content in `bill-situations.ts` (DATA).
+
+- **Rounds = situations**, each with a goal for the guest: 🍜 dinner with a colleague who helped you (you pay), 👵 dinner with a
+  friend's parents (try, then **accept graciously** and promise to treat them next time — the elders pay), 💕 a first date (you'd
+  like to pay), 🎓 an old classmate who paid last time (your turn), 💼 hosting a client (you're the host — you must pay), 🍢
+  barbecue with a flatmate who's short of money (split it, AA).
+- **The guest** (`a`, the student) sees the situation, the goal and **3–4 strategies / gestures in ENGLISH**, each with its own
+  **💡** to peek at the Chinese: 🙋 insist firmly it's your treat (这次我请！我来我来！你别跟我抢！), 🔄 they paid last time so it's your
+  turn (上次是你请的，这次该我了), 🏃 sneak off and pay at the counter before the bill comes (我去一下洗手间。…… 服务员，买单！), ✋ grab
+  the bill (给我给我！), 📱 scan the QR code first (我扫过了！), ➗ suggest AA (我们AA吧。一人一半吧), 🙏 it's to thank them for their help,
+  🏠 they're the guest (你是客人，怎么能让你付钱呢？), 🙇 accept graciously and promise next time (那就不好意思了，谢谢！下次一定我请). A
+  strategy the friend ticks lights up **✓ landed** on his card at once.
+- **The friend** (`b`, the tutor) has a **Chinese console**: 你的角色 (who they are and their stance — "你是小李……他抢了两三次以后，你
+  才让他付"; "你是长辈，一定是你付钱……"), the tick list (each strategy's main Chinese line + the others, "✓ 他说了" = `bill_tick {
+  strategy, on }`), 你可以说 (lines), a phrasebook, and **最后谁买单？** — 他买单了 / 我买单了 / AA制 (`bill_end { payer: a | b | aa }`,
+  the friend or the host).
+- **The end of a round** (both): who paid and whether that's what the card wanted (the round's ✓), "2 / 4 strategies pulled off
+  in Chinese", and the **answer key** — every strategy of the situation with all its Chinese (✓ on the ones he pulled off). The
+  **summary** shows "2 / 2 ended your way · 3 / 8 strategies in Chinese" and the answer key for every strategy of the game.
+- **State**: `data.used` (strategy ids, in the card's order); the result: `answer` = the payer, `items_right` / `items_total` =
+  strategies, `detail` = who paid + one ✓ / · line per strategy. **Kept** — `bill { rounds, won, used, total, phrases }`
+  (phrases = the Chinese of what he pulled off); the review page shows "Said in Chinese: 这次我请！· …"; the homework agent's
+  notes get a line. The room's token bucket also limits `bill_tick`.
+- **Never breaks the call**: its own `TileErrorBoundary`; no model, no TTS.
+- **Analytics**: `call.bill_end` (`round`, `payer`, `goal_met`, `used`, `total`, `role` friend / solo).
+- **Tests**: `shared/call-activities/bill.test.ts`; worker `call-room-activities.test.ts`; E2E `e2e/tests/video-call-bill.spec.ts`
+  (started from 📋 This lesson's extras, ticks live on his card, the key, the summary); Lab parity (`payBillMatches` + the
+  catalogue runs), `ui/calls/BillTile.kt`, Roborazzi `lab-act-74…77`.
 
 ### 🧭 Directions (city walk) — a live 3D game in the call (Dec 2026, web only)
 
@@ -1389,10 +1466,13 @@ Jerome: "a little list of things to do each lesson … the number practice, play
 `parity/fixtures/calls-lesson-plan.ts`). The 🎯 structures to use are unchanged; this sits beside them.
 
 - **The list is data** — `LESSON_PLAN_DEFAULT`: 🔢 **Numbers** (2 minutes, activity `numbers`), 🧭 **A directions game**
-  (any `directions:<city>`), 📞 **Book a table by phone** (`booking-restaurant`), 🚕 **A real-life errand** (`errand-didi` or
-  `errand-hotel`; the row starts the Didi). Each item names the activity ids that do
+  (any `directions:<city>`), 📞 **Book a table by phone** (`booking-restaurant`). Each item names the activity ids that do
   it (`activity_ids` / `activity_prefix`) and what a tap does (`start`: an activity, or the Directions picker). Change the
-  list there; no tutor editing UI yet.
+  list there; no tutor editing UI yet. **Extras** (`optional: true`, Dec 2026): 🚕 **A real-life errand** (`errand-didi` or `errand-hotel`; the row starts
+  the Didi), 💰 **Haggle at a market** (any `haggle-…`) and 🧾
+  **Fight to pay the bill** (`bill-dinner`) are listed below the rest under **If there’s time** (`LESSON_PLAN_EXTRAS_LABEL`,
+  `lessonPlanSections`); they tick themselves and ding like the others but never count in the 1/3 (`lessonPlanProgress` counts
+  the core items only), and the notes agent's block lists an extra only when it was done ("(extra)").
 - **The room** makes the call's plan on the first join (`initLessonPlan`, `services/calls/lesson-plan.ts`: an earlier call
   of the same lesson's plan, so a dropped connection keeps its ticks; else the default), keeps it in storage
   (`lessonPlan`, `welcome.lesson_plan`) and broadcasts `lesson_plan { plan, from }` to both. **Auto-tick**: after every
@@ -1400,7 +1480,7 @@ Jerome: "a little list of things to do each lesson … the number practice, play
   its end (a result that isn't a skip: a booking confirmed, a place found, a numbers round scored); starting it is not
   enough. **Hand tick**: `lesson_plan { action: tick | untick }` from either person (solo: the one person). On leave / end
   it goes to `calls.lesson_plan_json` (migration 0170). Never in the way of joining: a failure is no plan.
-- **Where** — the top-bar chip **📋 This lesson 1/4** both people see ("📋 1/4" on a phone), collapsed by default; it opens
+- **Where** — the top-bar chip **📋 This lesson 1/3** both people see ("📋 1/3" on a phone), collapsed by default; it opens
   a small panel over the stage (`components/calls/CallLessonPlan.tsx`: a bottom card on phones, top-left ≥ 640 px — the 🎯
   panel is top-right) and ⋯ → 📋 This lesson. Each row: a circle to tick / untick by hand, and the row itself starts the
   activity for both (Directions opens ⋯ → 🎲 Activities scrolled to the 🧭 cities). Starting closes the panel so the
@@ -1410,17 +1490,17 @@ Jerome: "a little list of things to do each lesson … the number practice, play
 - **🔢 Numbers**: the item starts the numbers game (`numbers`, a round ends at time up → ticked). An app whose
   catalogue lacks an item's activity (`findActivity`, Lab `CallActivities.find`) shows that row "· coming soon",
   disabled — a hand tick still works and the room still auto-ticks it.
-- **Lab app**: the same chip ("📋 1/4") and a bottom sheet (`ui/calls/CallLessonPlanUi.kt`); Directions can't be played on
+- **Lab app**: the same chip ("📋 1/3") and a bottom sheet (`ui/calls/CallLessonPlanUi.kt`); Directions can't be played on
   the Lab, so its row says "on the web — start it from the tutor's screen" (it still ticks itself when the web plays it).
 - **After the call** — `GET /api/calls/:id` returns the lesson's `lesson_plan` (`lessonPlanOf`: done in any call of the
-  lesson = done) → the review page's **📋 This lesson: 2/4 done**; the notes agent's input gets a "LESSON CHECKLIST (This
-  lesson: 2/4 done)" block (`lessonPlanNotes`, `services/tutor-notes-submit.ts`).
+  lesson = done) → the review page's **📋 This lesson: 2/3 done**; the notes agent's input gets a "LESSON CHECKLIST (This
+  lesson: 2/3 done)" block (`lessonPlanNotes`, `services/tutor-notes-submit.ts`).
 - **Analytics** — `call.lesson_plan_item { item: numbers | directions | booking | errand, how: auto | manual }` (manual at the tap;
   auto once, from the device whose action finished the activity).
 - **Tests** — `shared/calls/lessonPlan.test.ts`; `worker/src/durable/__tests__/call-room-goals.test.ts` ("📋 this lesson":
   welcome, confirm ticks for both, no second tick, hand tick / untick by either, saved, carried to the next call of the
-  lesson, a failing D1); E2E `e2e/tests/call-lesson-plan.spec.ts` (two people: 0/4 → start Book by phone from the list →
-  confirm → 1/4 on both; hand tick / untick; the directions picker; reload keeps it; the review says 2/4); Lab
+  lesson, a failing D1); E2E `e2e/tests/call-lesson-plan.spec.ts` (two people: 0/3 → start Book by phone from the list →
+  confirm → 1/3 on both; hand tick / untick; the directions picker; reload keeps it; the review says 2/3); Lab
   `CallsLessonPlanParityTest`, Roborazzi `lab-calls-lesson-plan-01…03` + `CallLessonPlanScreenshots.sheetActions`.
 
 ## Finding the call (banners, ring, notifications)

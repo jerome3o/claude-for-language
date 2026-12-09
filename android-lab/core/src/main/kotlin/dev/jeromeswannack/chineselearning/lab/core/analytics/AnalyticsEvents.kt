@@ -170,6 +170,8 @@ object AnalyticsEvents {
         ev("call.booking_confirm", "calls", listOf("venue", "round", "right", "total", "role")),
         ev("call.errand_done", "calls", listOf("venue", "round", "right", "total", "role")),
         ev("call.numbers_round", "calls", listOf("level", "tried", "right", "solo")),
+        ev("call.haggle_end", "calls", listOf("market", "round", "outcome", "stars", "pct", "role")),
+        ev("call.bill_end", "calls", listOf("round", "payer", "goal_met", "used", "total", "role")),
         ev("call.activity_word_add", "calls", listOf("activity_kind", "word_kind", "where")),
         ev("call.directions_round", "calls", listOf("city", "outcome", "duration_ms", "lost_pings", "solo")),
         ev("call.directions_unavailable", "calls", listOf("reason", "role")),

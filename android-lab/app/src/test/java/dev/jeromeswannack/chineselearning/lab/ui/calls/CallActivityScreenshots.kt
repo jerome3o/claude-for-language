@@ -327,20 +327,49 @@ class CallActivityScreenshots : LabScreenshotTest() {
     private val didiChecked = errandFilled(didi).byRole("a", ActivityAction.Reveal)
     private val hotelOut = start("errand-hotel").byRole("b", ActivityAction.Skip).byRole("b", ActivityAction.Skip).byRole("b", ActivityAction.Skip)
 
-    @Test fun errandDidiStudent() = shot("lab-act-70-errand-didi-student", S, didi)
+    @Test fun errandDidiStudent() = shot("lab-act-80-errand-didi-student", S, didi)
 
     @Config(qualifiers = TALL)
-    @Test fun errandDidiTutorTall() = shot("lab-act-71-errand-didi-tutor-whole", T, didi)
+    @Test fun errandDidiTutorTall() = shot("lab-act-81-errand-didi-tutor-whole", T, didi)
 
     @Config(qualifiers = TALL)
-    @Test fun errandDidiCheckStudent() = shot("lab-act-72-errand-didi-check-student", S, didiChecked)
+    @Test fun errandDidiCheckStudent() = shot("lab-act-82-errand-didi-check-student", S, didiChecked)
 
     @Config(qualifiers = TALL)
-    @Test fun errandHotelCheckoutTutor() = shot("lab-act-73-errand-hotel-checkout-tutor", T, errandFilled(hotelOut, oneWrong = false))
+    @Test fun errandHotelCheckoutTutor() = shot("lab-act-83-errand-hotel-checkout-tutor", T, errandFilled(hotelOut, oneWrong = false))
 
     /** A solo test call (the hotel, checking in): the card and the console side by side on the unfolded Fold. */
     @Config(qualifiers = UNFOLDED)
-    @Test fun errandHotelSoloUnfolded() = shot("lab-act-74-errand-hotel-solo-unfolded", T, start("errand-hotel", solo = true), solo = true)
+    @Test fun errandHotelSoloUnfolded() = shot("lab-act-84-errand-hotel-solo-unfolded", T, start("errand-hotel", solo = true), solo = true)
+
+    // ---- 💰 haggling (讨价还价): the student buys (A), the tutor sells (B)
+    private val haggle = start("haggle-night-market")
+        .byRole("b", ActivityAction.HaggleOfferAct("b", 120.0))
+        .byRole("a", ActivityAction.HaggleOfferAct("a", 40.0))
+        .byRole("b", ActivityAction.HaggleOfferAct("b", 90.0))
+    private val haggleDeal = haggle.byRole("a", ActivityAction.HaggleOfferAct("a", 55.0)).byRole("b", ActivityAction.HaggleOfferAct("b", 60.0)).byRole("a", ActivityAction.HaggleDeal)
+
+    @Test fun haggleBuyer() = shot("lab-act-70-haggle-buyer-student", S, haggle)
+    @Config(qualifiers = TALL)
+    @Test fun haggleVendor() = shot("lab-act-71-haggle-vendor-tutor-whole", T, haggle)
+    @Config(qualifiers = TALL)
+    @Test fun haggleDealBuyer() = shot("lab-act-72-haggle-deal-student", S, haggleDeal)
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun haggleSoloUnfolded() = shot("lab-act-73-haggle-solo-unfolded", T, start("haggle-antiques", solo = true).byRole("b", ActivityAction.HaggleOfferAct("b", 260.0)), solo = true)
+
+    // ---- 🧾 paying the bill (抢着买单): the student tries to pay (A), the tutor plays the friend (B)
+    private val bill = start("bill-dinner").byRole("b", ActivityAction.BillTick("thanks", true))
+    private val billEnded = bill.byRole("b", ActivityAction.BillTick("insist", true)).byRole("b", ActivityAction.BillEnd("a"))
+
+    @Config(qualifiers = TALL)
+    @Test fun billGuest() = shot("lab-act-74-bill-guest-student", S, bill)
+    @Config(qualifiers = TALL)
+    @Test fun billFriend() = shot("lab-act-75-bill-friend-tutor", T, bill)
+    @Config(qualifiers = TALL)
+    @Test fun billResult() = shot("lab-act-76-bill-result-student", S, billEnded)
+    @Config(qualifiers = TALL)
+    @Test fun billDone() = shot("lab-act-77-bill-done-student", S, billEnded.byRole("a", ActivityAction.Finish))
 
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */

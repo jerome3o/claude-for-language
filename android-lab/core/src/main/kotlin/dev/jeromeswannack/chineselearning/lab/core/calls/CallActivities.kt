@@ -48,10 +48,14 @@ object ActivityKinds {
     const val NUMBERS = "numbers"
     /** 🚕 / 🏨 Errands (打滴滴 · 酒店): the student's task card in English, the tutor's console in Chinese (Errands.kt). */
     const val ERRAND = "errand"
+    /** 💰 Haggling at a market (讨价还价): an English card vs a Chinese console, one live price board (Haggle.kt). */
+    const val HAGGLE = "haggle"
+    /** 🧾 Fighting to pay the bill (抢着买单): strategies in English, the friend ticks what was said in Chinese (PayBill.kt). */
+    const val BILL = "bill"
     /** Kinds this app shows but never plays (they need a computer browser). */
     val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
-    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS, ERRAND)
+    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS, ERRAND, HAGGLE, BILL)
 }
 
 /** `ActivityPhase`. */
@@ -207,6 +211,17 @@ data class ActivitySpec(
     val requests: List<ErrandOption>? = null,
     val minibar: List<ErrandOption>? = null,
     val problems: List<ErrandOption>? = null,
+    // ---- haggle (`HaggleSpec`)
+    val market: ActivityWord? = null,
+    val goods: List<HaggleGood>? = null,
+    val tactics: List<HaggleTactic>? = null,
+    @SerialName("buyer_phrases") val buyerPhrases: List<ActivityWord>? = null,
+    @SerialName("vendor_phrases") val vendorPhrases: List<ActivityWord>? = null,
+    // ---- bill (`BillSpec`)
+    val strategies: List<BillStrategy>? = null,
+    val situations: List<BillSituation>? = null,
+    @SerialName("guest_phrases") val guestPhrases: List<ActivityWord>? = null,
+    @SerialName("host_phrases") val hostPhrases: List<ActivityWord>? = null,
 ) {
     val itemList: List<ActivityItem> get() = items.orEmpty()
     val lineList: List<RoleplayLine> get() = lines.orEmpty()
@@ -262,6 +277,10 @@ data class ActivityRoundData(
     val seq: Int? = null,
     val nums: List<NumbersDone>? = null,
     val attempts: List<String>? = null,
+    /** haggle: the price board — every offer so far, oldest first. */
+    val offers: List<HaggleOffer>? = null,
+    /** bill: the strategies the friend ticked as pulled off in Chinese (in the situation's order). */
+    val used: List<String>? = null,
 )
 
 /** `ActivitySession`. */
@@ -302,6 +321,10 @@ data class ActivitySummary(
     val numbers: NumbersSummary? = null,
     /** errand: the venue, tasks checked, fields right / total, the fields that went wrong. */
     val errand: ErrandSummary? = null,
+    /** haggle: the market, things haggled for, deals, on the aim, walk-aways, the average % to the floor. */
+    val haggle: HaggleSummary? = null,
+    /** bill: situations, won, strategies pulled off / offered, their Chinese. */
+    val bill: BillSummary? = null,
 )
 
 /** `ActivityAction`: what a client sends in `activity_action`. Serialises to exactly the TS shape. */
@@ -391,12 +414,28 @@ sealed class ActivityAction(val type: String) {
     data object NumbersSkip : ActivityAction("numbers_skip")
     /** numbers: time is up on this device's room clock. */
     data object NumbersEnd : ActivityAction("numbers_end")
+    /** haggle: an offer made as [side] (null = not a string); [price] null = not a number (both refused). */
+    data class HaggleOfferAct(val side: String?, val price: Double?) : ActivityAction("haggle_offer") {
+        override fun toJson() = buildJsonObject { put("type", type); side?.let { put("side", it) }; price?.let { putNumber("price", it) } }
+    }
+    /** haggle: accept the other side's last offer. */
+    data object HaggleDeal : ActivityAction("haggle_deal")
+    /** haggle: the buyer walks away (no deal). */
+    data object HaggleWalk : ActivityAction("haggle_walk")
+    /** bill (the friend): tick / untick [strategy] (null = not a string); [on] is TS `on === true`. */
+    data class BillTick(val strategy: String?, val on: Boolean) : ActivityAction("bill_tick") {
+        override fun toJson() = buildJsonObject { put("type", type); strategy?.let { put("strategy", it) }; put("on", on) }
+    }
+    /** bill (the friend): the round ends — [payer] a | b | aa (null = not a string, refused). */
+    data class BillEnd(val payer: String?) : ActivityAction("bill_end") {
+        override fun toJson() = buildJsonObject { put("type", type); payer?.let { put("payer", it) } }
+    }
     /** Anything this build can't represent (unknown type, a field of the wrong type): always refused. */
     data class Invalid(val raw: String) : ActivityAction("invalid")
 
     companion object {
         // Lazy: the subclasses' objects need the sealed class initialised first.
-        private val SIMPLE by lazy { listOf(Next, Skip, ResetRound, SwapRoles, Restart, Finish, Ask, PlayAudio, Reveal, Submit, ClearTiles, Said, LineDone, LineBack, NumbersSkip, NumbersEnd).associateBy { it.type } }
+        private val SIMPLE by lazy { listOf(Next, Skip, ResetRound, SwapRoles, Restart, Finish, Ask, PlayAudio, Reveal, Submit, ClearTiles, Said, LineDone, LineBack, NumbersSkip, NumbersEnd, HaggleDeal, HaggleWalk).associateBy { it.type } }
 
         /** The action in [el], or null when it isn't an object with a string `type` (the engine refuses both). */
         fun parse(el: JsonElement?): ActivityAction? {
@@ -436,6 +475,10 @@ sealed class ActivityAction(val type: String) {
                 "booking_set" -> str("field")?.let { BookingSet(it, str("value")) } ?: bad
                 "errand_set" -> str("field")?.let { ErrandSet(it, str("value")) } ?: bad
                 // TS: a level / value that isn't a string is refused by the engine (after its phase checks).
+                // TS: side / price / strategy / payer of the wrong type are refused by the engine.
+                "haggle_offer" -> HaggleOfferAct(str("side"), (o["price"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull)
+                "bill_tick" -> BillTick(str("strategy"), (o["on"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true)
+                "bill_end" -> BillEnd(str("payer"))
                 "numbers_level" -> NumbersLevel(str("level"))
                 "numbers_answer" -> NumbersAnswer(str("value"))
                 "numbers_go" -> when (val v = o["seconds"]) {
@@ -535,6 +578,8 @@ object CallActivities {
         ActivityKinds.BOOKING -> spec.calls.orEmpty().size
         ActivityKinds.NUMBERS -> spec.maxRounds ?: 0
         ActivityKinds.ERRAND -> spec.tasks.orEmpty().size
+        ActivityKinds.HAGGLE -> spec.goods.orEmpty().size
+        ActivityKinds.BILL -> spec.situations.orEmpty().size
         else -> 0
     }
 
@@ -620,6 +665,8 @@ object CallActivities {
         ActivityKinds.BOOKING -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
         // Errands: both forms empty; the deal carries on from task to task.
         ActivityKinds.ERRAND -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
+        ActivityKinds.HAGGLE -> ActivityPhases.PLAY to ActivityRoundData(offers = emptyList())
+        ActivityKinds.BILL -> ActivityPhases.PLAY to ActivityRoundData(used = emptyList())
         else -> ActivityPhases.PLAY to ActivityRoundData()
     }
 
@@ -639,7 +686,7 @@ object CallActivities {
     fun turnRoles(s: ActivitySession): List<String> = when (s.spec.kind) {
         ActivityKinds.DESCRIBE, ActivityKinds.QUIZ, ActivityKinds.DICTATION -> listOf("a")
         ActivityKinds.ROLEPLAY -> s.spec.lineList.getOrNull(s.round)?.let { listOf(it.speaker) } ?: listOf("a", "b")
-        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND -> listOf("a", "b")
+        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL -> listOf("a", "b")
         // A kind this build doesn't know: nobody's turn (the host still may).
         else -> emptyList()
     }
@@ -662,7 +709,7 @@ object CallActivities {
             "finish" -> true
             "restart", "reset_round" -> host
             // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap (TS mayAct).
-            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS || kind == ActivityKinds.ERRAND) && player)
+            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS || kind == ActivityKinds.ERRAND || kind == ActivityKinds.HAGGLE || kind == ActivityKinds.BILL) && player)
             "next", "skip" -> host || myTurn()
             "pick" -> (kind == ActivityKinds.DESCRIBE || kind == ActivityKinds.QUIZ) && b
             "ask", "play_audio", "mark" -> (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) && a
@@ -686,6 +733,11 @@ object CallActivities {
             "numbers_skip" -> kind == ActivityKinds.NUMBERS && (b || host)
             // Errands: either player fills in their OWN form (the field's role is checked by the step).
             "errand_set" -> kind == ActivityKinds.ERRAND && player
+            // Haggling: either player offers (as their side) and accepts the other side's; the buyer (or host) walks away.
+            "haggle_offer", "haggle_deal" -> kind == ActivityKinds.HAGGLE && player
+            "haggle_walk" -> kind == ActivityKinds.HAGGLE && (a || host)
+            // Paying the bill: the friend (or the host) ticks and ends.
+            "bill_tick", "bill_end" -> kind == ActivityKinds.BILL && (b || host)
             "line_back" -> {
                 if (kind != ActivityKinds.ROLEPLAY) false
                 else {
@@ -795,6 +847,8 @@ object CallActivities {
             ActivityKinds.BOOKING -> return BookByPhone.step(s, action)
             ActivityKinds.NUMBERS -> return Numbers.step(s, action, now)
             ActivityKinds.ERRAND -> return Errands.step(s, action, actor)
+            ActivityKinds.HAGGLE -> return Haggle.step(s, action, actor)
+            ActivityKinds.BILL -> return PayBill.step(s, action)
             ActivityKinds.DESCRIBE -> {
                 if (action !is ActivityAction.Pick || s.phase != ActivityPhases.PLAY) return null
                 if (action.option !in d.options.orEmpty()) return null
@@ -1075,6 +1129,14 @@ object CallActivities {
                     lines += "${roundTitle(spec, r.round)}: ${r.itemsRight ?: 0}/${r.itemsTotal ?: 0} right"
                     lines += r.detail.orEmpty()
                 }
+                ActivityKinds.HAGGLE -> {
+                    lines += Haggle.roundLine(spec, r)
+                    lines += r.detail.orEmpty()
+                }
+                ActivityKinds.BILL -> {
+                    lines += PayBill.roundLine(spec, r)
+                    lines += r.detail.orEmpty()
+                }
             }
         }
         val sc = scoreOf(s)
@@ -1093,6 +1155,8 @@ object CallActivities {
             booking = if (spec.kind == ActivityKinds.BOOKING) BookByPhone.summary(spec, s.results) else null,
             numbers = if (spec.kind == ActivityKinds.NUMBERS) Numbers.summary(s.results) else null,
             errand = if (spec.kind == ActivityKinds.ERRAND) Errands.summary(spec, s.results) else null,
+            haggle = if (spec.kind == ActivityKinds.HAGGLE) Haggle.summary(spec, s.results) else null,
+            bill = if (spec.kind == ActivityKinds.BILL) PayBill.summary(spec, s.results) else null,
         )
     }
 
@@ -1109,6 +1173,8 @@ object CallActivities {
         ActivityKinds.BOOKING -> spec.calls?.getOrNull(i)?.let { "${it.titleZh} ${it.title}" } ?: "Call ${i + 1}"
         ActivityKinds.NUMBERS -> "Round ${i + 1}"
         ActivityKinds.ERRAND -> spec.tasks?.getOrNull(i)?.let { "${it.titleZh} ${it.title}" } ?: "Task ${i + 1}"
+        ActivityKinds.HAGGLE -> spec.goods.orEmpty().getOrNull(i)?.let { "${it.emoji} ${it.item.hanzi}" } ?: "Round ${i + 1}"
+        ActivityKinds.BILL -> spec.situations.orEmpty().getOrNull(i)?.let { "${it.emoji} ${it.title.hanzi}" } ?: "Round ${i + 1}"
         else -> "Round ${i + 1}"
     }
 
@@ -1126,6 +1192,8 @@ object CallActivities {
         ActivityKinds.BOOKING -> if (role == "a") "You call to book" else "You take the booking"
         ActivityKinds.NUMBERS -> if (role == "a") "You type" else "You read out"
         ActivityKinds.ERRAND -> spec.badges?.of(role) ?: "undefined"
+        ActivityKinds.HAGGLE -> if (role == "a") "You’re buying" else "You’re selling"
+        ActivityKinds.BILL -> if (role == "a") "You try to pay" else "You’re the friend"
         else -> "You: ${spec.roleNames.of(role)}"
     }
 
@@ -1185,6 +1253,8 @@ object CallActivities {
         ActivityKinds.BOOKING to ActivityKindInfo("📞", "Book by phone", "One calls to book, the other takes the booking on the console"),
         ActivityKinds.NUMBERS to ActivityKindInfo("🔢", "Numbers", "One reads numbers out, the other types them — 2 minutes"),
         ActivityKinds.ERRAND to ActivityKindInfo("🚕", "Real-life errands", "Call a Didi, check into a hotel — a task card in English, a console in Chinese"),
+        ActivityKinds.HAGGLE to ActivityKindInfo("💰", "Haggling", "One buys with an aim and a tactic, the other sells with a secret lowest price"),
+        ActivityKinds.BILL to ActivityKindInfo("🧾", "Fight to pay the bill", "Strategies in English, say them in Chinese — the friend has a stance"),
     )
 
     /** `validateActivitySpec`: problems with a spec (empty = fine). */
@@ -1221,6 +1291,8 @@ object CallActivities {
             ActivityKinds.BOOKING -> p += BookByPhone.validate(spec)
             ActivityKinds.NUMBERS -> p += Numbers.validate(spec)
             ActivityKinds.ERRAND -> p += Errands.validate(spec)
+            ActivityKinds.HAGGLE -> p += Haggle.validate(spec)
+            ActivityKinds.BILL -> p += PayBill.validate(spec)
         }
         return p
     }

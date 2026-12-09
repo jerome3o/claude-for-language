@@ -86,6 +86,12 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     if (s.errand) {
       parts.push(`Real-life errand (${s.errand.venue === 'didi' ? 'calling a Didi' : s.errand.venue === 'hotel' ? 'hotel check-in / check-out' : s.errand.venue}): ${s.errand.fields_right}/${s.errand.fields_total} details right over ${s.errand.tasks} task(s) — the student gave his details and noted what he heard; what got lost: ${s.errand.missed.join(' ') || '—'}`);
     }
+    if (s.haggle) {
+      parts.push(`Haggling (${s.haggle.market}): ${s.haggle.deals} deal(s) over ${s.haggle.rounds} thing(s), ${s.haggle.on_target} at or under the aim, ${s.haggle.walked} walk-away(s); on average ${s.haggle.avg_pct}% of the way down to the vendor's lowest price`);
+    }
+    if (s.bill) {
+      parts.push(`Fighting to pay the bill: ${s.bill.won}/${s.bill.rounds} situation(s) ended the way the student wanted; ${s.bill.used}/${s.bill.total} strategies pulled off in Chinese: ${s.bill.phrases.join(' ') || '—'}`);
+    }
     for (const l of s.lines) parts.push(`- ${l}`);
   }
   const text = parts.join('\n');

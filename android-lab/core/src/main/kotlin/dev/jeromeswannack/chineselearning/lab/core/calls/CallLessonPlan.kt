@@ -38,6 +38,8 @@ object CallLessonPlan {
         val activityPrefix: String?,
         val start: Start,
         val done: Done? = null,
+        /** An extra ("If there’s time"): listed below the rest, ticks itself the same, never counted in done / total. */
+        val optional: Boolean = false,
     )
 
     data class Plan(val items: List<Item>, val v: Long)
@@ -64,7 +66,9 @@ object CallLessonPlan {
         Item("numbers", "🔢", "Numbers", "数字", "2 minutes", listOf(NUMBERS_ID), "$NUMBERS_ID:", Start.Activity(NUMBERS_ID)),
         Item("directions", "🧭", "A directions game", "问路", "any city", emptyList(), "directions:", Start.Directions),
         Item("booking", "📞", "Book a table by phone", "打电话订位", "the restaurant", listOf("booking-restaurant"), null, Start.Activity("booking-restaurant")),
-        Item("errand", "🚕", "A real-life errand", "打滴滴 · 住酒店", "a Didi or the hotel", listOf("errand-didi", "errand-hotel"), null, Start.Activity("errand-didi")),
+        Item("errand", "🚕", "A real-life errand", "打滴滴 · 住酒店", "a Didi or the hotel", listOf("errand-didi", "errand-hotel"), null, Start.Activity("errand-didi"), optional = true),
+        Item("haggle", "💰", "Haggle at a market", "讨价还价", "the night market", emptyList(), "haggle-", Start.Activity("haggle-night-market"), optional = true),
+        Item("bill", "🧾", "Fight to pay the bill", "抢着买单", "strategies in English", listOf("bill-dinner"), null, Start.Activity("bill-dinner"), optional = true),
     )
 
     const val TITLE = "📋 This lesson"
@@ -74,6 +78,8 @@ object CallLessonPlan {
     const val WEB_ONLY_LABEL = "on the web — start it from the tutor’s screen"
     const val TICK_LABEL = "✓ Tick"
     const val UNTICK_LABEL = "Untick"
+    /** `LESSON_PLAN_EXTRAS_LABEL`: the heading over the optional items. */
+    const val EXTRAS_LABEL = "If there’s time"
     const val MAX = 8
 
     fun make(defs: List<Item> = DEFAULT): Plan = Plan(defs.take(MAX).map { it.copy(done = null) }, 0)
@@ -156,7 +162,8 @@ object CallLessonPlan {
                 val how = if ((d["how"] as? JsonPrimitive)?.takeIf { it.isString }?.content == "manual") "manual" else "auto"
                 Done(at.toLong(), how, d.s("by_name", 80).takeIf { it.isNotEmpty() }, d.s("activity_id", 64).takeIf { it.isNotEmpty() })
             } else null
-            items += Item(id, o.s("emoji", 8), title, o.s("title_zh", 40), o.s("note", 60), ids, prefix.takeIf { it.isNotEmpty() }, start, done)
+            val optional = (o["optional"] as? JsonPrimitive)?.takeIf { !it.isString }?.content == "true"
+            items += Item(id, o.s("emoji", 8), title, o.s("title_zh", 40), o.s("note", 60), ids, prefix.takeIf { it.isNotEmpty() }, start, done, optional)
         }
         val vRaw = (r["v"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
         val v = if (vRaw != null && vRaw.isFinite() && vRaw >= 0) Math.floor(vRaw).toLong() else 0L
@@ -165,7 +172,20 @@ object CallLessonPlan {
 
     data class Progress(val done: Int, val total: Int)
 
-    fun progress(plan: Plan?): Progress = if (plan == null) Progress(0, 0) else Progress(plan.items.count { it.done != null }, plan.items.size)
+    /** `lessonPlanProgress`: the items that aren't optional (an extra never makes a lesson look unfinished). */
+    fun progress(plan: Plan?): Progress {
+        if (plan == null) return Progress(0, 0)
+        val core = plan.items.filter { !it.optional }
+        return Progress(core.count { it.done != null }, core.size)
+    }
+
+    /** `lessonPlanSections`: the core items, then the extras ("If there’s time"). */
+    data class Sections(val core: List<Item>, val extras: List<Item>)
+
+    fun sections(plan: Plan?): Sections {
+        val items = plan?.items.orEmpty()
+        return Sections(items.filter { !it.optional }, items.filter { it.optional })
+    }
 
     fun chipLabel(plan: Plan?): String? {
         val p = progress(plan)
