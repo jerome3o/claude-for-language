@@ -77,7 +77,18 @@ export async function startSignIn(loginUrl: string): Promise<void> {
   const verifier = makeVerifier();
   saveVerifier(verifier);
   const challenge = await challengeFor(verifier);
-  window.location.href = loginUrlWithChallenge(loginUrl, challenge, window.location.origin);
+  window.location.href = withReturnTo(loginUrlWithChallenge(loginUrl, challenge, window.location.origin), window.location.origin);
+}
+
+/**
+ * Tell the API which web app to come back to: the app has two addresses (pages.dev and
+ * zh.jeromelanguage.com) and the verifier lives on THIS origin. The worker accepts only a
+ * known origin (worker services/hosts.ts) and otherwise uses its default.
+ */
+export function withReturnTo(url: string, origin: string): string {
+  const u = new URL(url);
+  u.searchParams.set('return_to', origin);
+  return u.toString();
 }
 
 /** For `<a href>` sign-in links: start the hand-off instead of following the plain link. */

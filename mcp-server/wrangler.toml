@@ -3,6 +3,15 @@ main = "src/index.ts"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Addresses (docs/MCP.md "Addresses"): BOTH the workers.dev URL (every existing Claude connector
+# points at it) and the custom domain mcp.jeromelanguage.com. OAuth is per origin
+# (src/oauth/provider.ts, handler.ts): each host is its own issuer / resource `<origin>/mcp` and
+# sends Google its own `<origin>/callback`, which must be an authorised redirect URI.
+workers_dev = true
+routes = [
+  { pattern = "mcp.jeromelanguage.com", custom_domain = true },
+]
+
 # D1 Database (same as main API)
 [[d1_databases]]
 binding = "DB"

@@ -35,6 +35,8 @@ test('signs in with a one-time code, and sign-out revokes the session', async ({
   await page.route('**/api/auth/login**', async (route) => {
     challenge = new URL(route.request().url()).searchParams.get('challenge');
     expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // The page names the web app to come back to (it has two addresses, worker services/hosts.ts).
+    expect(new URL(route.request().url()).searchParams.get('return_to')).toBe(new URL(baseURL!).origin);
     const minted = await api<{ code: string }>(request, '/api/test/auth-code', { method: 'POST', data: { email: user.email, challenge } });
     await route.fulfill({ status: 302, headers: { Location: `${baseURL}/?code=${minted.body.code}` } });
   });
@@ -74,4 +76,25 @@ test('sign out of all devices revokes every session of the account', async ({ pa
   await expect(page.getByRole('button', { name: /Sign in with Google/ })).toBeVisible({ timeout: 20000 });
   expect((await api(request, '/api/auth/me', { token: user.token })).status).toBe(401);
   expect((await api(request, '/api/auth/me', { token: other })).status).toBe(401);
+});
+
+test('sign-in returns to the known web app it started from, never an unknown one', async ({ request, baseURL }) => {
+  const web = new URL(baseURL!).origin;
+  const challenge = 'C'.repeat(43);
+  const start = async (returnTo: string) => {
+    const res = await request.get(`${API}/api/auth/login?challenge=${challenge}&return_to=${encodeURIComponent(returnTo)}`, { maxRedirects: 0 });
+    expect(res.status()).toBe(302);
+    const google = new URL(res.headers()['location']);
+    // Google comes back to the API host the sign-in started on.
+    expect(google.searchParams.get('redirect_uri')).toBe(`${new URL(API).origin}/api/auth/callback`);
+    return google.searchParams.get('state')!;
+  };
+  const back = async (state: string) => {
+    const res = await request.get(`${API}/api/auth/callback?error=access_denied&state=${encodeURIComponent(state)}`, { maxRedirects: 0 });
+    expect(res.status()).toBe(302);
+    return res.headers()['location'];
+  };
+  expect(await back(await start(web))).toBe(`${web}?error=oauth_error`);
+  // An unknown origin is ignored: the default web app.
+  expect(await back(await start('https://evil.example'))).toBe('http://localhost:3000?error=oauth_error');
 });

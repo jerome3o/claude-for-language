@@ -8,7 +8,15 @@ data. This is the full reference: architecture, OAuth, the tool catalogue, the t
 The app includes an MCP (Model Context Protocol) server that allows AI assistants like Claude to interact with your vocabulary data.
 
 ### MCP Server URL (Streamable HTTP)
-`https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp`
+`https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp` — every existing connector points here; it keeps working.
+
+### Addresses
+Since Dec 2026 the same worker also answers on `https://mcp.jeromelanguage.com/mcp` (a Workers Custom Domain,
+`mcp-server/wrangler.toml` `routes`; docs/ARCHITECTURE.md "Addresses"). OAuth is per origin, so nothing in the
+code names a host: the provider is built per request origin (`oauth/provider.ts`, resource `<origin>/mcp`, and the
+metadata / issuer follow it) and Google is sent `<origin>/callback` (`oauth/handler.ts`). A grant is bound to the
+host it was made on: a connector added with one URL keeps using that URL. The tools still call the API on its
+workers.dev host (`apiBaseUrl`, server-to-server).
 
 ### Architecture Overview
 
@@ -76,9 +84,10 @@ Set these via `wrangler secret put`:
 
 #### 4. Google OAuth Setup
 
-In Google Cloud Console, add this callback URL:
+In Google Cloud Console, add these callback URLs (one per host):
 ```
 https://chinese-learning-mcp.jeromeswannack.workers.dev/callback
+https://mcp.jeromelanguage.com/callback
 ```
 
 ### Available Tools

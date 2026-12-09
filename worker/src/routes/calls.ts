@@ -26,6 +26,7 @@
 
 import { forwardableHeaders } from '../services/http/trusted-headers';
 import { mediaPathFor } from './media';
+import { resolveFrontendUrl } from '../services/hosts';
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import * as content from '../services/content';
@@ -77,11 +78,6 @@ function errorResponse(c: { json: (body: unknown, status?: number) => Response }
   return c.json({ error: fallback }, 500);
 }
 
-function frontendOrigin(req: Request): string {
-  const origin = req.headers.get('Origin');
-  if (origin && /^https?:\/\//.test(origin)) return origin;
-  return req.url.startsWith('https') ? 'https://chinese-learning-2x9.pages.dev' : 'http://localhost:3000';
-}
 
 calls.get('/calls/ice-servers', async (c) => c.json(await getIceServers(c.env)));
 
@@ -105,7 +101,8 @@ calls.post('/calls', async (c) => {
   try {
     if (!c.env.CALL_ROOM) throw new CallError(503, 'Video calls are not set up on this server');
     const body: { relationship_id?: string | null; title?: string | null } = await c.req.json<{ relationship_id?: string | null; title?: string | null }>().catch(() => ({}));
-    const origin = frontendOrigin(c.req.raw);
+    // The caller's web app (either address, services/hosts.ts), never an unknown Origin.
+    const origin = resolveFrontendUrl(c.req.raw, c.env);
     const userId = c.get('user').id;
     // Someone is already in a call of this relationship (the other person called first, or it's
     // still going): join that one instead of starting a second, empty call.

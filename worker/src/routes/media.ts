@@ -23,7 +23,7 @@ import { getAudio, parseByteRange, resolveServedRange } from '../services/audio'
 import { getSessionWithUser } from '../services/auth';
 import { canAccessMedia } from '../services/media-access';
 import { applyStoredFileHeaders } from '../services/stored-file-headers';
-import { allowedCorsOrigin } from '../services/cors-origins';
+import { allowedCorsOrigin, corsExtraOrigins } from '../services/cors-origins';
 import { createMediaToken, mediaPath, signMediaPath, verifyMediaSignature, verifyMediaToken, MEDIA_LINK_MAX_TTL_S, MEDIA_LINK_TTL_S } from '../services/media-signing';
 
 const notFound = (c: Context) => c.json({ error: 'Audio not found' }, 404);
@@ -67,7 +67,7 @@ export async function serveAudio(c: Context<{ Bindings: Env }>): Promise<Respons
   if (!object) return notFound(c);
 
   // CORS: the apps' origins with credentials; anyone else may only read a public clip.
-  const origin = allowedCorsOrigin(c.req.header('Origin'), c.env.CORS_EXTRA_ORIGINS);
+  const origin = allowedCorsOrigin(c.req.header('Origin'), corsExtraOrigins(c.env));
   const headers = new Headers();
   // nosniff + sandbox; anything not audio / video / a raster picture downloads (services/stored-file-headers.ts).
   applyStoredFileHeaders(headers, { contentType: object.httpMetadata?.contentType, fallbackType: 'audio/mpeg' });

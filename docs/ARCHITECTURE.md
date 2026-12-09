@@ -415,6 +415,44 @@ const useAudioPlayer = (url: string) => {
 };
 ```
 
+## Addresses
+
+Since Dec 2026 the app answers on two sets of hosts. **Both keep working; nothing redirects
+from the old ones.**
+
+| What | Original (installed apps, existing PWAs, old links) | Custom domain (new users) |
+|---|---|---|
+| Web app (Pages project `chinese-learning`, one build for both) | `https://chinese-learning-2x9.pages.dev` | `https://zh.jeromelanguage.com` (a Pages custom domain, set in the dashboard) |
+| API worker | `https://chinese-learning-api.jeromeswannack.workers.dev` | `https://api.jeromelanguage.com` (Workers Custom Domain, `worker/wrangler.toml` `routes`) |
+| MCP server | `https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp` | `https://mcp.jeromelanguage.com/mcp` (`mcp-server/wrangler.toml` `routes`) |
+
+- **The web app picks its API by its own host** (`frontend/src/api/apiBase.ts`): a page on
+  `zh.jeromelanguage.com` talks to `api.jeromelanguage.com`; every other host (pages.dev, its previews,
+  the hybrid / desktop wrappers that load it) keeps the build's `VITE_API_URL` (the workers.dev API), so
+  an existing install behaves exactly as before. Chosen over switching `VITE_API_URL`: the old origin's
+  behaviour can't change by accident, and only the new site depends on the new API host.
+- **The worker's hosts are config** (`worker/src/services/hosts.ts` + `[vars]` in `worker/wrangler.toml`):
+  `FRONTEND_URL` (the default web app), `WEB_ORIGINS` (web apps sign-in may return to and links may use —
+  also CORS-allowed), `API_ORIGINS` (this worker's own hosts — each `…/api/auth/callback` must be a Google
+  redirect URI). Sign-in returns to the web app it started from (the page sends `return_to`, carried in the
+  OAuth state as `.w.<base64url>`, re-checked against `WEB_ORIGINS` — never an open redirect); invite /
+  call / install links follow the caller's known Origin, else `FRONTEND_URL`. CORS (`services/cors-origins.ts`)
+  and the CSP (`frontend/public/_headers`) list both API hosts (https + wss).
+- **Sessions work on both API hosts** (same worker, same D1): a Bearer token from one is valid on the other.
+  The web app's offline data (IndexedDB, outboxes, the session in `localStorage`) is **per origin**, so
+  a PWA on pages.dev and one on zh.jeromelanguage.com are two separate installs.
+- **Links that stay on the original hosts** (conservative, their recipients are existing users):
+  e-mails (`APP_BASE_URL` in `services/email.ts`, unsubscribe links), podcast feed pages, the update-required
+  page's default. The Lab app (`Config.kt`), the hybrid app (`native/`) and the desktop app (`desktop/src/config.ts`)
+  still use the original hosts.
+- **Switching an existing device to the new address safely**: on the OLD site, let everything sync (the
+  sync indicator shows nothing pending — reviews, recordings, homework), then open `https://zh.jeromelanguage.com`,
+  sign in (the same Google account; the same account's data downloads), and install it as the PWA. Only then
+  uninstall the old one. Never clear the old site's data while anything is unsynced.
+- **A new language subdomain** (e.g. `es.jeromelanguage.com`): a Pages custom domain, a line in
+  `API_BASE_BY_HOST` (`frontend/src/api/apiBase.ts`), its origin in `WEB_ORIGINS` (and CORS if a different
+  API serves it).
+
 ## Deployment
 
 ### GitHub Actions Workflow

@@ -102,6 +102,17 @@ npm run deploy
 
 Or push to the `main` branch to trigger the GitHub Actions workflow.
 
+### Addresses / custom domain
+
+Production answers on the original `*.workers.dev` / `*.pages.dev` hosts AND on `jeromelanguage.com`
+(`zh.` web, `api.` API, `mcp.` MCP server) — see docs/ARCHITECTURE.md "Addresses". The API and MCP
+custom domains are declared in their `wrangler.toml` (`routes = [{ pattern = …, custom_domain = true }]`,
+`workers_dev = true` keeps the old URL) and created by `wrangler deploy`; the CI token needs
+Workers Routes / DNS edit on the `jeromelanguage.com` zone for that. The web custom domain is added in
+the Pages dashboard (Workers & Pages → chinese-learning → Custom domains). Each API host's
+`/api/auth/callback` (and the MCP host's `/callback`) must be an authorised redirect URI of the
+Google OAuth client.
+
 ## GitHub Actions Setup
 
 The repository is configured to automatically deploy on pushes to `main`. You need to set up these secrets in your GitHub repository:
