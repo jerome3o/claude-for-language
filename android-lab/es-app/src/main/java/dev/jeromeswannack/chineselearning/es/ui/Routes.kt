@@ -33,6 +33,7 @@ fun HomeRoute(
     onCapture: () -> Unit = {},
     onCaptures: () -> Unit = {},
     onSpeaking: () -> Unit = {},
+    onRolePlay: () -> Unit = {},
 ) {
     val status by app.repo.status.collectAsState()
     val version by app.repo.dataVersion.collectAsState()
@@ -60,7 +61,7 @@ fun HomeRoute(
         ui.copy(unsaid = unsaid),
         HomeActions(
             onStudy = onStudy, onSettings = onSettings, onSignIn = onSignIn, onSync = { scope.launch { app.safely("sync") { app.repo.sync() } } },
-            onCapture = onCapture, onCaptures = onCaptures,
+            onCapture = onCapture, onCaptures = onCaptures, onRolePlay = onRolePlay,
             onCaptureUsed = { markCaptureUsed(app, it, true) }, onCaptureNotYet = { putOffCapture(app, it) },
             onSpeaking = onSpeaking,
         ),

@@ -42,7 +42,7 @@ export function getRelationshipHomework(relId: string): Promise<RelationshipHome
 }
 
 export interface AssignItem {
-  kind: 'deck' | 'lesson' | 'reader' | 'link';
+  kind: 'deck' | 'lesson' | 'reader' | 'link' | 'audio_lesson';
   source_id: string;
   mode: HomeworkMode;
   due_date?: string | null;

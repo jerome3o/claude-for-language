@@ -4,3 +4,4 @@ export * from './standard';
 export * from './voices';
 export * from './match';
 export * from './answer';
+export * from './roleplay';

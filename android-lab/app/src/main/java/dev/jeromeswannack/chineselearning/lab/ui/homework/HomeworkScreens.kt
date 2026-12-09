@@ -206,6 +206,16 @@ enum class AddState { Idle, Busy, Done, Error }
 
 sealed interface PassUi {
     data object Loading : PassUi
+    /** Voice-only homework (docs/HOMEWORK.md §13): the student's copy of the tutor's audio lesson. */
+    data class AudioLesson(
+        val title: String,
+        val targetId: String,
+        val sayPoints: Int,
+        val due: DueLabel,
+        val tutorName: String?,
+        val done: Boolean,
+        val note: String?,
+    ) : PassUi
     /** The assignment isn't on this phone. */
     data object Missing : PassUi
 
@@ -285,6 +295,8 @@ class PassActions(
     val onLessonAgain: (lessonId: String) -> Unit = {},
     /** A word list: ↺ takes back the last Got it / Not yet (docs/HOMEWORK.md §3b). */
     val onUndo: () -> Unit = {},
+    /** Voice-only homework: open the audio lesson in its player (`/audio-lessons/:id`). */
+    val onOpenAudioLesson: (String) -> Unit = {},
 )
 
 /** The lesson a pass plays (the web's `db.customLessons.get(target_id)`). */
@@ -307,6 +319,10 @@ fun HomeworkPassScreen(
             }
             is PassUi.Deck -> DeckPass(ui, actions)
             is PassUi.Player -> PlayerPass(ui, actions, lessonEnv, readerEnv)
+            is PassUi.AudioLesson -> {
+                PassTopBar("Homework", onClose = actions.onClose)
+                AudioLessonPassContent(ui, actions.onOpenAudioLesson)
+            }
             is PassUi.Link -> {
                 PassTopBar("Homework", onClose = actions.onClose)
                 Box(Modifier.fillMaxSize()) {

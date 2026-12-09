@@ -558,8 +558,10 @@ composed plan can hand him the microphone: a **`say` block**, and the players' *
 - **Ideas for later (Jerome floated them; NOT built)**: several accepted answers per point (`answers: [...]`, any one
   counts); open prompts ("describe the situation", "tell me about your weekend") judged by MEANING — Jev as a router
   only (docs/INSTANT_FEEDBACK.md: clean → ✓ at once, flagged / unsure → Claude), never as a grade — a new `check` kind;
-  conditional branches (got it badly wrong → play an extra explanation clip before the retry). Voice-only homework
-  (an audio lesson as a homework kind, the tutor seeing the turn results) is the next PR.
+  conditional branches (got it badly wrong → play an extra explanation clip before the retry).
+- **Voice-only homework**: a tutor sends a ready audio lesson as homework (kind `audio_lesson`, docs/HOMEWORK.md §13): the
+  student gets their own copy; it is done at the end of the lesson or once every turn is done, and the done note tells
+  the tutor how the turns went ("🎧 Said back: 12 / 14 right first time").
 
 ## Music
 

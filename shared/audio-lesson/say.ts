@@ -317,6 +317,24 @@ export function readSaySaved(raw: unknown, audioVersion: string | null, points: 
   return Array.from({ length: Math.max(0, points) }, (_, i) => normalizeProgress((r.progress as unknown[])[i]));
 }
 
+/**
+ * Voice-only homework (docs/HOMEWORK.md §13): an audio lesson sent as homework is done when it was listened to
+ * the end, or when every turn is done.
+ */
+export function sayHomeworkDone(ended: boolean, summary: Pick<SaySummary, 'points' | 'done'>): boolean {
+  return ended || (summary.points > 0 && summary.done === summary.points);
+}
+
+/** The note the done event carries to the tutor: "🎧 Said back: 12 / 14 right first time · 2 to practise more". */
+export function sayHomeworkNote(summary: SaySummary): string {
+  if (summary.points === 0) return '🎧 Listened to the end';
+  const bits = [`🎧 Said back: ${summary.line}`];
+  if (summary.gave_up) bits.push(`${summary.gave_up} to practise more`);
+  if (summary.skipped) bits.push(`${summary.skipped} skipped`);
+  if (summary.done < summary.points) bits.push(`${summary.points - summary.done} not reached`);
+  return bits.join(' · ');
+}
+
 /** Hands-free starts ON for a lesson with turns (until he turns it off on this device). */
 export function sayModeDefault(points: number, storedOff: boolean): SayMode {
   return points > 0 && !storedOff ? 'handsfree' : 'passive';

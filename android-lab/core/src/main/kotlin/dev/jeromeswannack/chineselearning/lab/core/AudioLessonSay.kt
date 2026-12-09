@@ -300,6 +300,19 @@ object AudioLessonSay {
         return List(max(0, points)) { i -> normalizeJson(list.getOrNull(i)) }
     }
 
+    /** `sayHomeworkDone` (voice-only homework, docs/HOMEWORK.md §13): listened to the end, or every turn done. */
+    fun homeworkDone(ended: Boolean, summary: SaySummary): Boolean = ended || (summary.points > 0 && summary.done == summary.points)
+
+    /** `sayHomeworkNote`: what the done event tells the tutor. */
+    fun homeworkNote(summary: SaySummary): String {
+        if (summary.points == 0) return "🎧 Listened to the end"
+        val bits = mutableListOf("🎧 Said back: ${summary.line}")
+        if (summary.gaveUp > 0) bits += "${summary.gaveUp} to practise more"
+        if (summary.skipped > 0) bits += "${summary.skipped} skipped"
+        if (summary.done < summary.points) bits += "${summary.points - summary.done} not reached"
+        return bits.joinToString(" · ")
+    }
+
     /** `sayModeDefault`: on for a lesson with turns until turned off on this device. */
     fun modeDefault(points: Int, storedOff: Boolean): String = if (points > 0 && !storedOff) HANDSFREE else PASSIVE
 }

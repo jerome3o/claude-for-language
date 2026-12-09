@@ -17,6 +17,7 @@ assignments                        assignment_events (append-only, idempotent by
   relationship_id, tutor_id, student_id       assignment_id
   batch_id     items assigned together        student_id
   kind         'deck' | 'lesson' | 'reader'   item_id       note id (deck) / target_id (lesson, reader)
+               | 'link' | 'audio_lesson' (§8, §13)
                (free text: future kinds)      result        'right' | 'wrong' | 'done'
   target_id    the STUDENT's copy             created_at    when it happened on the device
   source_id    the tutor's master
@@ -629,6 +630,38 @@ part: time zones, which rows, lines, the templates; `index.ts` = D1 + sending), 
 - **Never**: the tutor herself, no address, test accounts (`@test.e2e`, `google_id` `test-…`, `E2E_TEST_MODE`), no
   `SENDGRID_API_KEY` (then nothing is claimed). Logs carry ids and outcome counts only — no addresses, no titles.
   Analytics: `server.email_sent { kind: homework_assigned | homework_reminder, ok }`.
+
+## 13. Voice-only homework — an audio lesson (Dec 2026)
+
+Jerome: "we can start having voice-only homework, where I'm just listening and then I say stuff occasionally." A
+tutor sends one of her READY audio lessons — usually a composed lesson with `say` turns (docs/AUDIO_LESSONS.md "Say
+it back") — as homework. Built on the §2 contract, no second queue:
+
+- **Kind `audio_lesson`**, always `one_off` (whatever mode is asked; due date optional, like a link), `item_count` 1,
+  `details.say_points` = how many turns it has. `POST /api/relationships/:relId/homework` `{ items: [{ kind:
+  'audio_lesson', source_id: <the tutor's audio lesson id>, due_date? }] }`. Refused (per item): not hers ("Audio lesson
+  not found in your account"), not ready yet.
+- **The copy** (`copyAudioLessonForStudent`, `worker/src/services/audio-lessons/copy.ts`): the student gets their OWN
+  audio lesson — the row (plan, script, chapters, transcript, say points, words, usage) and the MP3 copied into their R2
+  prefix (`audio-lessons/<student>/…`, same file version); nothing re-recorded. `input_json.copied_from` / `assigned_by`
+  mark it (no migration); its source label reads "Homework from Minghui" in their list and player. Sending the same
+  lesson again reuses the copy (a new assignment). It plays in their player (offline, hands-free, the Lab app with the
+  phone locked) and their podcast feed like any of their lessons.
+- **The pass** (`/homework/:id`): web `components/homework/AudioLessonPass.tsx`, Lab `ui/homework/AudioLessonHomework.kt`
+  (`PassUi.AudioLesson`) — what to do ("At each 🎤 turn the lesson stops: say the sentence…"), ▶ Open the lesson →
+  `/audio-lessons/<copy>`; once done, "✅ Done — Minghui sees: …".
+- **Done** when the lesson is listened to the end OR every say turn is done (`sayHomeworkDone`, shared/audio-lesson/say.ts;
+  Lab `AudioLessonSay.homeworkDone`, parity-tested): the player records the `done` event (`recordTargetDone('audio_lesson',
+  id, note)` — web player page, Lab `AudioLessonEngine.homeworkDone` in the background service), offline-first like every
+  pass event. Its **note** is the result for the tutor (`sayHomeworkNote`): "🎧 Said back: 12 / 14 right first time · 2 to
+  practise more" (or "🎧 Listened to the end" for a lesson without turns).
+- **Tutor**: web "Send homework" → **🎧 Audio** tab (her ready audio lessons; due date toggle); the student page's homework
+  list shows the done note (`GET /api/relationships/:relId/homework` now carries `done_note` on done rows). MCP
+  `assign_homework` takes `kind: 'audio_lesson'` (a SEND tool: relationship_id + confirm; create the lesson in the tutor's
+  own account first with `compose_audio_lesson`); `get_student_homework` shows `student_note`. Analytics:
+  `tutor.send_homework { kind: 'audio_lesson' }`, `server.homework_assigned { kind: 'audio_lesson' }`.
+- **Not done**: "taking it back" (§5 removal) for an audio lesson — cancel the assignment instead; the homework library
+  (§9) doesn't list audio lessons yet; the Lab app's tutor screens can't send one yet (web + MCP).
 
 ## Code map & API (moved from CLAUDE.md, Nov 2026)
 

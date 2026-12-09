@@ -41,6 +41,7 @@ import { getLink } from '../db/homework-links-queries';
 import { cleanLinkNote } from '@shared/homework';
 import { scheduleAssignedEmail } from './homework-emails';
 import { studyDayIn } from './homework-emails/copy';
+import { AudioLessonCopyError, copyAudioLessonForStudent } from './audio-lessons/copy';
 
 export class HomeworkError extends Error {
   constructor(public status: 400 | 403 | 404 | 409, message: string) {
@@ -94,10 +95,11 @@ export function parseAssignItems(raw: unknown): AssignRequestItem[] {
   return raw.map((r, i) => {
     const it = (r ?? {}) as Record<string, unknown>;
     const kind = typeof it.kind === 'string' ? it.kind : '';
-    if (!['deck', 'lesson', 'reader', 'link'].includes(kind)) throw new HomeworkError(400, `items[${i}].kind must be deck, lesson, reader or link`);
+    if (!['deck', 'lesson', 'reader', 'link', 'audio_lesson'].includes(kind)) throw new HomeworkError(400, `items[${i}].kind must be deck, lesson, reader, link or audio_lesson`);
     if (typeof it.source_id !== 'string' || !it.source_id) throw new HomeworkError(400, `items[${i}].source_id is required`);
     // A link is a single one-off item; its due date is optional (null = none).
-    const mode = kind === 'link' ? 'one_off' : isHomeworkMode(it.mode) ? it.mode : null;
+    // An audio lesson (voice-only homework, §13) is listened to once, too.
+    const mode = kind === 'link' || kind === 'audio_lesson' ? 'one_off' : isHomeworkMode(it.mode) ? it.mode : null;
     if (!mode) throw new HomeworkError(400, `items[${i}].mode must be one_off, fsrs or both`);
     if (it.due_date != null && !isDateString(it.due_date)) throw new HomeworkError(400, `items[${i}].due_date must be YYYY-MM-DD`);
     return {
@@ -199,6 +201,29 @@ export async function assignHomework(env: Env, input: AssignInput): Promise<Assi
           details: { url: link.url, instructions: link.instructions, thumbnail_url: link.thumbnail_url },
         });
         copies.push({ kind: 'link', source_id: link.id, target_id: link.id, target_name: link.title, share_id: null });
+      } else if (item.kind === 'audio_lesson') {
+        // Voice-only homework (docs/HOMEWORK.md §13): the student's own copy of the tutor's ready audio lesson.
+        const tutorName = (await db.prepare('SELECT name FROM users WHERE id = ?').bind(input.tutorId).first<{ name: string | null }>())?.name ?? null;
+        let copy;
+        try {
+          copy = await copyAudioLessonForStudent(env, { tutorId: input.tutorId, studentId: input.studentId, sourceId: item.source_id, tutorName });
+        } catch (err) {
+          if (err instanceof AudioLessonCopyError) throw new HomeworkError(err.status, err.message);
+          throw err;
+        }
+        rows.push({
+          ...base,
+          mode: 'one_off',
+          target_id: copy.id,
+          title: item.title ?? copy.title,
+          due_date: item.due_date ?? null,
+          item_ids: null,
+          item_count: 1,
+          part_index: 0,
+          part_count: 1,
+          details: { say_points: copy.say_points },
+        });
+        copies.push({ kind: 'audio_lesson', source_id: item.source_id, target_id: copy.id, target_name: copy.title, share_id: null });
       } else if (item.kind === 'reader') {
         const { share, reader } = await shareReader(db, input.relationshipId, input.tutorId, item.source_id);
         const title = item.title ?? reader.title_english ?? reader.title_chinese ?? 'Reader';
@@ -213,7 +238,7 @@ export async function assignHomework(env: Env, input: AssignInput): Promise<Assi
   }
 
   const assignments = await hw.insertAssignments(db, rows);
-  for (const kind of ['deck', 'lesson', 'reader'] as const) {
+  for (const kind of ['deck', 'lesson', 'reader', 'audio_lesson'] as const) {
     const mine = assignments.filter((a) => a.kind === kind);
     if (mine.length) void trackServer('server.homework_assigned', { kind, mode: mine[0].mode, count: mine.length }, { env, userId: input.tutorId });
   }

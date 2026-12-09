@@ -12,6 +12,7 @@ import { DEFAULT_DECK_SETTINGS, deckInDailyReview, isLongTerm, longTermSummary, 
 import { CardQueue, type CardWithNote, type IntervalPreview, type QueueCounts, type Rating } from '../types';
 import { setNoteLongTerm } from '../services/longTerm';
 import { LongTermSwitch, longTermLine } from '../components/homework/LongTermSwitch';
+import { AudioLessonPass } from '../components/homework/AudioLessonPass';
 import { db, type LocalCard, type LocalHomeworkEvent, type LocalNote } from '../db/database';
 import { recordPassEvent, recordPassUndo, syncHomework, titleParts } from '../services/homework';
 import { track } from '../services/analytics';
@@ -101,6 +102,21 @@ function HomeworkPass() {
     return (
       <LinkPass
         assignmentId={a.id}
+        targetId={a.target_id}
+        title={a.title}
+        details={a.details}
+        dueDate={a.due_date}
+        tutorName={a.tutor_name}
+        complete={progress.complete || a.status === 'done'}
+        note={doneNote}
+        topbar={<PassTopbar title="Homework" onClose={exit} />}
+      />
+    );
+  }
+  if (a.kind === 'audio_lesson') {
+    const doneNote = [...data.events].reverse().find((e) => e.result === 'done')?.note ?? null;
+    return (
+      <AudioLessonPass
         targetId={a.target_id}
         title={a.title}
         details={a.details}

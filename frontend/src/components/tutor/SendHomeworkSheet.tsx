@@ -13,6 +13,8 @@ import { updateSharedDeckCopy } from '../../api/tutorDashboard';
 import { track, trackError } from '../../services/analytics';
 import type { Deck } from '../../types';
 import { listHomeworkLinks, type HomeworkLink } from '../../api/homeworkLibrary';
+import { listAudioLessons } from '../../api/audioLessons';
+import { audioLessonFormatInfo, formatClock, type AudioLessonSummary } from '@shared/audio-lesson';
 import { LinkCard, LinkHomeworkForm } from './library/LinkHomeworkForm';
 import type { HomeworkDeck, HomeworkLesson } from '../../types/tutorDashboard';
 import type { LibraryItemSummary } from '../../types/lessonEditor';
@@ -23,7 +25,7 @@ import './tutor-dashboard.css';
 import './session-notes.css';
 import './library/homework-library.css';
 
-type Tab = 'decks' | 'lessons' | 'links';
+type Tab = 'decks' | 'lessons' | 'links' | 'audio';
 
 interface Props {
   relId: string;
@@ -53,6 +55,8 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
   // Link homework (docs/HOMEWORK.md §8): pick a saved link or make one — saved in MY account, then sent.
   const [pendingLink, setPendingLink] = useState<HomeworkLink | 'new' | null>(null);
   const [linkDue, setLinkDue] = useState(true);
+  // Voice-only homework (docs/HOMEWORK.md §13): one of MY ready audio lessons — the student gets their own copy.
+  const [pendingAudio, setPendingAudio] = useState<AudioLessonSummary | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // How they do it (docs/HOMEWORK.md "Defaults"): Both — a one-off pass by a date, then long-term review —
@@ -81,6 +85,7 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
   const decksQuery = useQuery({ queryKey: ['decks'], queryFn: getDecks, enabled: tab === 'decks' });
   const libraryQuery = useQuery({ queryKey: ['lesson-library'], queryFn: listLibrary, enabled: tab === 'lessons', retry: 1 });
   const linksQuery = useQuery({ queryKey: ['homework-links'], queryFn: listHomeworkLinks, enabled: tab === 'links', retry: 1 });
+  const audioQuery = useQuery({ queryKey: ['audio-lessons'], queryFn: listAudioLessons, enabled: tab === 'audio', retry: 1 });
   const pendingDeckQuery = useQuery({ queryKey: ['deck', pendingDeck?.id], queryFn: () => getDeck(pendingDeck!.id), enabled: !!pendingDeck });
   const wordCount = pendingDeckQuery.data?.notes.length ?? 0;
 
@@ -163,10 +168,26 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
     onError: (err: Error) => setError(err.message),
   });
 
+  const audioMutation = useMutation({
+    mutationFn: async (lesson: AudioLessonSummary) => {
+      const res = await assignHomework(relId, [{ kind: 'audio_lesson', source_id: lesson.id, mode: 'one_off', due_date: linkDue ? dueDate : null }]);
+      if (res.assignments.length === 0) throw new Error(res.errors[0]?.error ?? 'Could not send the audio lesson');
+      return res;
+    },
+    onSuccess: (_res, lesson) => {
+      track('tutor.send_homework', { items: 1, mode: 'one_off', kind: 'audio_lesson' });
+      setResult(`Sent “${lesson.title}” to ${studentName}${linkDue ? `, due ${shortDate(dueDate)}` : ''}. They listen in their audio lessons and say it back at each 🎤 turn; it's done at the end, and you'll see how the turns went.`);
+      setPendingAudio(null);
+      setError(null);
+      invalidate();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
   const ownDecks = (decksQuery.data ?? []).filter((d) => d.user_id !== null);
   const existingShare = (deck: Deck) => sharedDecks.find((sd) => sd.source_deck_id === deck.id) ?? null;
   const alreadyAssigned = (item: LibraryItemSummary) => assignedLessons.some((l) => l.title === item.title);
-  const busy = shareMutation.isPending || updateMutation.isPending || assignMutation.isPending || linkMutation.isPending;
+  const busy = shareMutation.isPending || updateMutation.isPending || assignMutation.isPending || linkMutation.isPending || audioMutation.isPending;
 
   return (
     <div className="td-sheet-backdrop" onClick={onClose} role="presentation">
@@ -176,7 +197,7 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
           <button type="button" className="td-sheet-close" onClick={onClose} aria-label="Close">×</button>
         </div>
 
-        {!pendingDeck && !pendingLesson && !pendingLink && (
+        {!pendingDeck && !pendingLesson && !pendingLink && !pendingAudio && (
           <div className="td-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'decks'} className={`td-tab ${tab === 'decks' ? 'active' : ''}`} onClick={() => setTab('decks')}>
               📚 A deck
@@ -186,6 +207,9 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
             </button>
             <button type="button" role="tab" aria-selected={tab === 'links'} className={`td-tab ${tab === 'links' ? 'active' : ''}`} onClick={() => setTab('links')} data-testid="send-link-tab">
               🔗 A link
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'audio'} className={`td-tab ${tab === 'audio' ? 'active' : ''}`} onClick={() => setTab('audio')} data-testid="send-audio-tab">
+              🎧 Audio
             </button>
           </div>
         )}
@@ -313,7 +337,7 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
             );
           })()}
 
-          {!pendingDeck && !pendingLesson && !pendingLink && tab === 'links' && (
+          {!pendingDeck && !pendingLesson && !pendingLink && !pendingAudio && tab === 'links' && (
             <>
               <button type="button" className="td-option" onClick={() => { setResult(null); setError(null); setPendingLink('new'); }} data-testid="new-link">
                 <span className="td-option-main">
@@ -336,8 +360,53 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
             </>
           )}
 
+          {/* ---- Audio lesson: voice-only homework (§13) ---- */}
+          {pendingAudio && (
+            <div className="td-confirm" data-testid="send-audio-confirm">
+              <h3>Send “{pendingAudio.title}” to {studentName}?</h3>
+              <p>
+                They get their own copy in their audio lessons ({pendingAudio.duration_ms ? formatClock(pendingAudio.duration_ms) : 'audio'}). They listen
+                hands-free and say it back at each 🎤 turn; it&apos;s done when they reach the end, and you see how the turns went.
+              </p>
+              <div className="hl-due-toggle">
+                <label className="sn-check">
+                  <input type="checkbox" checked={linkDue} onChange={(e) => setLinkDue(e.target.checked)} />
+                  <span>Due date</span>
+                </label>
+                {linkDue && <input type="date" value={dueDate} min={studyToday()} onChange={(e) => e.target.value && setDueDate(e.target.value)} aria-label="Due date" />}
+              </div>
+              <div className="td-confirm-actions sheet-footer">
+                <button type="button" className="btn btn-primary" disabled={busy || !isOnline} onClick={() => audioMutation.mutate(pendingAudio)} data-testid="send-audio-send">
+                  {audioMutation.isPending ? 'Sending…' : 'Send audio lesson'}
+                </button>
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setPendingAudio(null)}>Back</button>
+              </div>
+            </div>
+          )}
+
+          {!pendingDeck && !pendingLesson && !pendingLink && !pendingAudio && tab === 'audio' && (
+            <>
+              {audioQuery.isLoading && <Loading message="Loading your audio lessons…" />}
+              {audioQuery.isError && <div className="td-error">Couldn&apos;t load your audio lessons.</div>}
+              {audioQuery.data && audioQuery.data.lessons.filter((l) => l.status === 'ready').length === 0 && (
+                <p className="td-muted">
+                  No ready audio lessons yet. <Link to="/audio-lessons">Make one</Link> (or compose one with Claude through the MCP — with 🎤 say turns for voice-only homework).
+                </p>
+              )}
+              {(audioQuery.data?.lessons ?? []).filter((l) => l.status === 'ready').map((l) => (
+                <button key={l.id} type="button" className="td-option" disabled={busy} onClick={() => { setResult(null); setError(null); setPendingAudio(l); }} data-testid="send-audio-option">
+                  <span className="td-option-main">
+                    <div className="td-option-title">{audioLessonFormatInfo(l.format).icon} {l.title}</div>
+                    <div className="td-option-meta">{audioLessonFormatInfo(l.format).kind}{l.duration_ms ? ` · ${formatClock(l.duration_ms)}` : ''}</div>
+                  </span>
+                  <span className="td-chevron">›</span>
+                </button>
+              ))}
+            </>
+          )}
+
           {/* ---- Deck list ---- */}
-          {!pendingDeck && !pendingLesson && !pendingLink && tab === 'decks' && (
+          {!pendingDeck && !pendingLesson && !pendingLink && !pendingAudio && tab === 'decks' && (
             <>
               {decksQuery.isLoading && <Loading message="Loading your decks…" />}
               {decksQuery.isError && <div className="td-error">Couldn't load your decks.</div>}
@@ -366,7 +435,7 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
           )}
 
           {/* ---- Lesson list ---- */}
-          {!pendingDeck && !pendingLesson && !pendingLink && tab === 'lessons' && (
+          {!pendingDeck && !pendingLesson && !pendingLink && !pendingAudio && tab === 'lessons' && (
             <>
               {libraryQuery.isLoading && <Loading message="Loading your library…" />}
               {libraryQuery.isError && <div className="td-error">Couldn't load your lesson library.</div>}

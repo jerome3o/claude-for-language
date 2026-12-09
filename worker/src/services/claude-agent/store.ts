@@ -24,6 +24,7 @@ import {
 } from '@shared/claude/context';
 import { sqliteToIso } from '@shared/chats/threads';
 import { parseAutoCheck } from '@shared/chats/autoCheck';
+import { ES_ROLEPLAY_MAX_TURNS } from '@shared/es/roleplay';
 import { COACH_JSON_PREVIEW, coachReplyProse } from '@shared/coach/jsonReply';
 
 /** SQLite's now as ISO with milliseconds ("2026-11-03T10:00:00.123Z"). */
@@ -412,7 +413,7 @@ export interface NewMessage {
   threadId: string;
   clientId?: string | null;
   role: 'user' | 'assistant';
-  contentType?: 'text' | 'analysis' | 'mistake_lesson';
+  contentType?: 'text' | 'analysis' | 'mistake_lesson' | 'es_roleplay_summary' | 'es_roleplay_card';
   content: string;
   intent?: ClaudeIntent | null;
   status?: 'pending' | null;
@@ -862,6 +863,7 @@ export async function threadsNeedingSummary(db: D1Database, sinceIso: string, li
       `SELECT id, user_id FROM coach_conversations
         WHERE deleted_at IS NULL AND last_message_at >= ?
           AND (summary_at IS NULL OR last_message_at > summary_at)
+          AND (context_kind IS NULL OR context_kind != 'es_roleplay')
         ORDER BY last_message_at DESC LIMIT ?`,
     )
     .bind(sinceIso, Math.max(1, Math.floor(limit)))
@@ -975,4 +977,225 @@ export async function messagesForMemory(db: D1Database, threadId: string): Promi
     .bind(threadId)
     .all<Pick<MessageRow, 'id' | 'role' | 'content_type' | 'content' | 'tool_results' | 'created_at'>>();
   return r.results ?? [];
+}
+
+// ---------- 情景对话: the Spanish app's role-play threads (routes/es/roleplay.ts) ----------
+//
+// Ordinary threads (context_kind 'es_roleplay', source 'es_roleplay') of an es account: her spoken turns
+// (user, text), Claude's lines (assistant, text) and, after "结束", the correction summary (assistant,
+// content_type 'es_roleplay_summary', JSON; the thread then becomes read_only). Claude memory leaves them
+// out (`threadsNeedingSummary`): a role-play is practice, not something to remember about her.
+
+export const ES_ROLEPLAY_KIND = 'es_roleplay';
+export const ES_ROLEPLAY_SUMMARY_TYPE = 'es_roleplay_summary';
+
+export interface NewEsRolePlayThread {
+  userId: string;
+  clientId?: string | null;
+  /** The stored descriptor (shared/es/roleplay.ts `EsRolePlayContext`). */
+  context: { kind: 'es_roleplay'; scenario_id: string; level: string; custom?: string };
+  title: string;
+}
+
+/** Creates a role-play thread (idempotent by client id: the existing one comes back, `created: false`). */
+export async function createEsRolePlayThread(db: D1Database, t: NewEsRolePlayThread): Promise<{ thread: ThreadRow; created: boolean }> {
+  if (t.clientId) {
+    const existing = await getThreadByClientId(db, t.userId, t.clientId);
+    if (existing) return { thread: existing, created: false };
+  }
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO coach_conversations
+         (id, user_id, title, input_language, context_kind, context_ref, context_json, client_id, source,
+          created_at, updated_at, last_message_at, changed_at)
+       VALUES (?, ?, ?, 'es', '${ES_ROLEPLAY_KIND}', ?, ?, ?, '${ES_ROLEPLAY_KIND}', datetime('now'), datetime('now'), ${NOW_ISO}, ${NOW_ISO})`,
+    )
+    .bind(id, t.userId, t.title, t.context.scenario_id, JSON.stringify(t.context), t.clientId ?? null)
+    .run();
+  const thread = (await getThreadRow(db, t.userId, id)) ?? (t.clientId ? await getThreadByClientId(db, t.userId, t.clientId) : null);
+  if (!thread) throw new Error('Thread could not be created');
+  return { thread, created: thread.id === id };
+}
+
+/** Her role-play thread (null: not hers, not a role-play, or deleted). */
+export async function getEsRolePlayThread(db: D1Database, userId: string, id: string): Promise<ThreadRow | null> {
+  const row = await getThreadRow(db, userId, id);
+  return row && row.context_kind === ES_ROLEPLAY_KIND ? row : null;
+}
+
+export interface EsRolePlayListRow {
+  id: string;
+  title: string;
+  context_json: string | null;
+  created_at: string;
+  last_message_at: string | null;
+  turns: number;
+  ended: number;
+}
+
+/** Her role-plays, newest first. */
+export async function listEsRolePlayThreads(db: D1Database, userId: string, limit = 50): Promise<EsRolePlayListRow[]> {
+  const r = await db
+    .prepare(
+      `SELECT c.id, c.title, c.context_json, c.created_at, c.last_message_at,
+              (SELECT COUNT(*) FROM coach_messages m WHERE m.conversation_id = c.id AND m.role = 'user') AS turns,
+              c.read_only AS ended
+         FROM coach_conversations c
+        WHERE c.user_id = ? AND c.context_kind = '${ES_ROLEPLAY_KIND}' AND c.deleted_at IS NULL
+          AND EXISTS (SELECT 1 FROM coach_messages m WHERE m.conversation_id = c.id AND m.content_type = 'text')
+        ORDER BY COALESCE(c.last_message_at, c.created_at) DESC LIMIT ?`,
+    )
+    .bind(userId, Math.max(1, Math.min(200, Math.floor(limit))))
+    .all<EsRolePlayListRow>();
+  return r.results ?? [];
+}
+
+/** Her turns a role-play takes at most (shared/es/roleplay.ts ES_ROLEPLAY_MAX_TURNS; enforced in the INSERT). */
+export const ES_ROLEPLAY_TURNS_MAX = ES_ROLEPLAY_MAX_TURNS;
+
+/** Claude's line after her message `id` (deterministic: the reply can't be stored twice or without her line). */
+export const esRolePlayReplyId = (userMessageId: string) => `${userMessageId}:reply`;
+/** Claude's opening line of a thread (deterministic: two racing starts store one opener). */
+export const esRolePlayOpenerId = (threadId: string) => `${threadId}:open`;
+
+/** A turn already stored under her message's client id (a resend): her message and Claude's line after it. */
+export async function findEsRolePlayTurn(db: D1Database, threadId: string, clientId: string): Promise<{ user: MessageRow; reply: MessageRow | null } | null> {
+  const user = await db.prepare(`SELECT * FROM coach_messages WHERE conversation_id = ? AND client_id = ? AND role = 'user'`).bind(threadId, clientId).first<MessageRow>();
+  if (!user) return null;
+  const reply = await db.prepare('SELECT * FROM coach_messages WHERE id = ?').bind(esRolePlayReplyId(user.id)).first<MessageRow>();
+  return { user, reply: reply ?? null };
+}
+
+export type EsRolePlayAppend =
+  | { stored: true; user: MessageRow; reply: MessageRow }
+  /** Her line was not stored: `duplicate` = another request stored this client id first (its pair comes back). */
+  | { stored: false; reason: 'ended' | 'too_long' | 'gone' }
+  | { stored: false; reason: 'duplicate'; user: MessageRow; reply: MessageRow | null };
+
+/**
+ * One exchange stored AFTER the line was written (a role-play turn is synchronous — nothing pending), in ONE
+ * batch, race-safe:
+ * - her line is inserted only while the thread is open (not read_only) and under the turn cap — checked in the
+ *   INSERT itself, so two racing turns can't pass the cap;
+ * - OR IGNORE on her client id: a resend that raced the first is not stored;
+ * - Claude's line (id `<her id>:reply`) is inserted only when HER row was (INSERT … SELECT … WHERE EXISTS), so a
+ *   losing race never adds a second answer; the winner's pair is read back and returned instead.
+ */
+export async function appendEsRolePlayTurn(
+  db: D1Database,
+  threadId: string,
+  user: { content: string; clientId?: string | null; unsure?: string[] },
+  reply: string,
+): Promise<EsRolePlayAppend> {
+  const userId = crypto.randomUUID();
+  const replyId = esRolePlayReplyId(userId);
+  const meta = user.unsure?.length ? JSON.stringify({ unsure: user.unsure }) : null;
+  await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO coach_messages (id, conversation_id, role, content_type, content, client_id, meta, created_at, updated_at)
+         SELECT ?1, ?2, 'user', 'text', ?3, ?4, ?5, datetime('now'), ${NOW_ISO}
+          WHERE EXISTS (SELECT 1 FROM coach_conversations WHERE id = ?2 AND read_only = 0 AND deleted_at IS NULL)
+            AND (SELECT COUNT(*) FROM coach_messages WHERE conversation_id = ?2 AND role = 'user') < ?6`,
+      )
+      .bind(userId, threadId, user.content, user.clientId ?? null, meta, ES_ROLEPLAY_TURNS_MAX),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO coach_messages (id, conversation_id, role, content_type, content, created_at, updated_at)
+         SELECT ?1, ?2, 'assistant', 'text', ?3, datetime('now'), ${NOW_ISO}
+          WHERE EXISTS (SELECT 1 FROM coach_messages WHERE id = ?4)`,
+      )
+      .bind(replyId, threadId, reply, userId),
+    touchThreadStatement(db, threadId),
+  ]);
+  const rows = await getMessagesByIds(db, [userId, replyId]);
+  const u = rows.find((r) => r.id === userId);
+  const r = rows.find((x) => x.id === replyId);
+  if (u && r) return { stored: true, user: u, reply: r };
+  if (user.clientId) {
+    const first = await findEsRolePlayTurn(db, threadId, user.clientId);
+    if (first) return { stored: false, reason: 'duplicate', user: first.user, reply: first.reply };
+  }
+  const thread = await db
+    .prepare(`SELECT read_only, deleted_at, (SELECT COUNT(*) FROM coach_messages WHERE conversation_id = ?1 AND role = 'user') AS turns FROM coach_conversations WHERE id = ?1`)
+    .bind(threadId)
+    .first<{ read_only: number; deleted_at: string | null; turns: number }>();
+  if (!thread || thread.deleted_at) return { stored: false, reason: 'gone' };
+  if (thread.read_only) return { stored: false, reason: 'ended' };
+  return { stored: false, reason: 'too_long' };
+}
+
+/**
+ * Claude's opening line, stored once per thread (id `<thread>:open`, OR IGNORE): two racing starts keep the
+ * first; the stored one comes back.
+ */
+export async function appendEsRolePlayOpener(db: D1Database, threadId: string, line: string): Promise<MessageRow> {
+  const id = esRolePlayOpenerId(threadId);
+  await db.batch([insertMessageStatement(db, { id, threadId, role: 'assistant', content: line }), touchThreadStatement(db, threadId)]);
+  const [row] = await getMessagesByIds(db, [id]);
+  if (!row) throw new Error('Opening line could not be stored');
+  return row;
+}
+
+/** Her turns in a thread so far. */
+export async function esRolePlayTurnCount(db: D1Database, threadId: string): Promise<number> {
+  const r = await db.prepare(`SELECT COUNT(*) AS n FROM coach_messages WHERE conversation_id = ? AND role = 'user'`).bind(threadId).first<{ n: number }>();
+  return Number(r?.n) || 0;
+}
+
+// ---------- "＋ 加成口语卡片": one card per correction, claimed once ----------
+
+export const ES_ROLEPLAY_CARD_TYPE = 'es_roleplay_card';
+export const esRolePlayCardId = (threadId: string, index: number) => `${threadId}:card:${index}`;
+
+/**
+ * Claims correction `index` for a card (a marker row, id `<thread>:card:<i>`, OR IGNORE): true = this request
+ * makes the card; false = it was claimed before (made, or being made) — see `esRolePlayCards`.
+ */
+export async function claimEsRolePlayCard(db: D1Database, threadId: string, index: number): Promise<boolean> {
+  const res = await insertMessageStatement(db, { id: esRolePlayCardId(threadId, index), threadId, role: 'assistant', contentType: ES_ROLEPLAY_CARD_TYPE, content: '' }).run();
+  return (res.meta?.changes ?? 0) > 0;
+}
+
+/** The card was made: its note id on the marker. */
+export async function setEsRolePlayCardNote(db: D1Database, threadId: string, index: number, noteId: string): Promise<void> {
+  await db.prepare('UPDATE coach_messages SET content = ? WHERE id = ?').bind(noteId, esRolePlayCardId(threadId, index)).run();
+}
+
+/** Making the card failed: the claim goes, so a retry can make it. */
+export async function releaseEsRolePlayCard(db: D1Database, threadId: string, index: number): Promise<void> {
+  await db.prepare('DELETE FROM coach_messages WHERE id = ?').bind(esRolePlayCardId(threadId, index)).run();
+}
+
+/** Corrections already made into cards: index → note id ('' = being made). */
+export async function esRolePlayCards(db: D1Database, threadId: string): Promise<Map<number, string>> {
+  const r = await db.prepare(`SELECT id, content FROM coach_messages WHERE conversation_id = ? AND content_type = '${ES_ROLEPLAY_CARD_TYPE}'`).bind(threadId).all<{ id: string; content: string }>();
+  const out = new Map<number, string>();
+  for (const row of r.results ?? []) {
+    const i = Number(row.id.slice(row.id.lastIndexOf(':') + 1));
+    if (Number.isInteger(i)) out.set(i, row.content ?? '');
+  }
+  return out;
+}
+
+/** The stored summary of a role-play (its JSON), when it has ended. */
+export async function getEsRolePlaySummary(db: D1Database, threadId: string): Promise<string | null> {
+  const row = await db
+    .prepare(`SELECT content FROM coach_messages WHERE conversation_id = ? AND content_type = '${ES_ROLEPLAY_SUMMARY_TYPE}' ORDER BY created_at DESC, rowid DESC LIMIT 1`)
+    .bind(threadId)
+    .first<{ content: string }>();
+  return row?.content ?? null;
+}
+
+/**
+ * "结束": the summary stored (one per thread — a deterministic id, so a double tap keeps the first) and
+ * the thread closed (read_only: no more turns).
+ */
+export async function saveEsRolePlaySummary(db: D1Database, userId: string, threadId: string, json: string): Promise<void> {
+  await db.batch([
+    insertMessageStatement(db, { id: `${threadId}:summary`, threadId, role: 'assistant', contentType: ES_ROLEPLAY_SUMMARY_TYPE, content: json }),
+    db.prepare(`UPDATE coach_conversations SET read_only = 1, changed_at = ${NOW_ISO} WHERE id = ? AND user_id = ?`).bind(threadId, userId),
+    touchThreadStatement(db, threadId),
+  ]);
 }

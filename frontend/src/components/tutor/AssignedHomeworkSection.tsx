@@ -94,6 +94,7 @@ export function AssignedHomeworkSection({ relId, studentName }: { relId: string;
                 {KIND_ICON[a.kind] ?? '📝'} <span lang="zh">{a.title}</span> · {progressText(a)}
                 {a.completed_at ? ` · ${shortDay(a.completed_at.slice(0, 10))}` : ''}
                 {a.due_date && a.completed_at && a.completed_at.slice(0, 10) > a.due_date ? ' · late' : ''}
+                {a.done_note ? <span className="hwt-done-note" data-testid="tutor-hw-note"> · “{a.done_note}”</span> : null}
               </li>
             ))}
           </ul>

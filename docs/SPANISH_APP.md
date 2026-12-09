@@ -283,10 +283,111 @@ Analytics: `es.speaking_take { via (live | upload | offline | failed | signed_ou
 live_error }`, `es.speaking_play { which }`, `es.mic_permission { granted }`, and `mode` (all | speaking) on
 `es.study_start` / `es.study_end` (+ the existing `es.card_rated`).
 
+## 情景对话 voice role-play (wave 2)
+
+She practises **speaking** in scenes of her life in Spain: Claude plays the other person, in Castilian Spanish,
+and its line is **spoken** in her es-ES voice. Push-to-talk; nothing interrupts or corrects her during the
+conversation; "结束" gives her the corrections, each one a tap away from becoming a speaking card.
+
+**Scenarios** (`shared/es/roleplay.ts` `ES_ROLEPLAY_SCENARIOS`; the app's copy in `RolePlayStrings.kt`, checked
+against it by `RolePlaySessionTest`): centro de salud (appointment with her médico de cabecera) · cita previa by
+phone (TIE) · empadronamiento at the ayuntamiento · gestoría (la renta) · the landlord (a broken water heater) ·
+the supermarket deli counter · the pharmacy · **自定义** (her own situation in ≤ 200 characters, Chinese is fine).
+Each has the scene, who Claude plays, who she plays and her goal. **Level** A2 (short, simple sentences; its
+clip at rate 0.85) or B1 (natural everyday Spain speech; rate 1.0).
+
+**One turn** (`POST /api/es/roleplay/:id/turns`, synchronous — the line and its audio in ONE response):
+
+1. The phone records while Soniox transcribes live (the shared `EsRecorder`, hinted **Spanish only** here — see
+   "Transcription" below; the upload path when live gives nothing). Her words are ready when she lets go and
+   are shown for **1.5 s** ("我们听到你说：…", `RolePlaySession.REVIEW_MS`): **重说** (or holding the button
+   again) re-records the turn, **发送** sends it at once, otherwise it goes by itself.
+2. The worker runs ONE Claude turn through the claude-agent harness — context **`es_roleplay`**
+   (`services/claude-agent/contexts/es-roleplay.ts`): `MODEL_POLICY.es_roleplay` (Sonnet, thinking off,
+   `max_tokens` 300), **no tools** (one round, in character), the persona `ES_ROLEPLAY_SYSTEM_PROMPT` (static,
+   cached: Spanish only, Spain vocabulary, 1–3 short sentences, **never correct her**, understand ASR slips and
+   Chinese words and carry on), the learner block = a daily sample of the Spanish words / phrases she studies
+   (cached), the scene + level in the context block (per thread). ≤ 4 cache breakpoints (tested). A spoken
+   line must come fast: its own Anthropic client (20 s timeout, one SDK retry). `cleanEsRolePlayReply` strips
+   stage directions / Markdown before the voice reads it.
+3. Her es-ES voice (`users.es_voice`, as in `GET /api/es/me`) speaks it: `callProviderTTS` (Azure, the
+   TtsLimiter slot at **interactive** priority, ≤ 6 s wait) — `services/es/roleplay/speech.ts`. Nothing is
+   stored: the MP3 goes back base64 in the JSON and the phone keeps it for ▶ again. A clip that can't be made
+   (busy / not configured) → `audio: null` + `audio_error`; the line still shows ("对方的声音暂时不可用").
+4. Her line + Claude's line are stored in one batch (an ordinary Claude thread: `coach_conversations.context_kind
+   = 'es_roleplay'`, `source = 'es_roleplay'`; all SQL in `claude-agent/store.ts` `appendEsRolePlayTurn`),
+   race-safe: her row is inserted only while the thread is open and under the 30-turn cap (checked IN the
+   INSERT), OR IGNORE on her `client_id`; Claude's row (id `<her id>:reply`) only when hers was inserted. Two
+   requests with the same `client_id` store ONE pair and both get it back. The opening line has the
+   deterministic id `<thread>:open` (two racing starts keep one). A start whose opening line failed leaves an
+   empty thread that her list hides (a retry with the same `client_id` reuses it).
+
+**Latency** (estimate, good connection in Spain): live transcript ready at release (≤ 0.5 s for Soniox's final
+words) → request + D1 ≈ 0.1–0.2 s → Claude ≈ 1–2 s (≈ 40–60 output tokens, no thinking, one round) → Azure
+≈ 0.3–0.8 s → the voice starts **≈ 2–3.5 s** after the turn is sent — after she taps 发送, or 1.5 s later
+when she lets the heard text go by itself (≈ 3.5–5 s from letting go of the button). `es.roleplay_turn.wait_ms` measures it on
+the phone (release → the clip playing); `server.claude_turn { surface: 'es_roleplay' }` the model part.
+
+**Transcription — and its limits.** Speech recognition of an A2 accent is the weak link, so:
+- Soniox is hinted **`['es']` only** in a role-play (`EsRecorder(languageHints = ['es'])`): a `zh` hint can flip a
+  weak accent into Chinese. A Chinese word she drops in comes out Spanish-ish; Claude carries on in role.
+- She sees what was heard before it is sent (above) and under every turn ("你说的"), so she can tell when it
+  misheard. Words Soniox gave a **low confidence** (< 0.6 — the recorder's `EsTranscript.Text.unclear`, mapped back to
+  her words) are underlined ("划线的词可能没听准") and sent with the turn (`unsure`, stored on her message's `meta`).
+- The summary treats those spans — and anything that could be a recognition error — cautiously: such an item
+  starts "我们听到的是「…」" instead of calling it her mistake, and an item resting only on an unsure word is
+  better left out. It can still be wrong: what was misheard and never re-recorded may be "corrected".
+- The upload fallback (no live key / live failed) gives no confidences, so nothing is underlined then.
+
+**Cost per turn** (estimate): Sonnet ≈ 1.5–3k input + ~50 output tokens ≈ $0.004–0.007 (less once the tail is
+cached), Azure neural ≈ 100 characters ≈ $0.0016 → **≈ $0.006–0.009 a turn**; "结束" ≈ $0.01–0.02.
+
+**结束** (`POST /api/es/roleplay/:id/end`, `services/es/roleplay/summary.ts`): one `structuredCall` (forced tool
+`write_roleplay_feedback`, thinking off, validated, retried with the reason, the last attempt on Haiku) over the
+transcript → `{ overall, corrections: [{ said, better, meaning, why }] }` — the overall line, meaning and why in
+Chinese; `said` = '' for a useful phrase she didn't use. `validateEsRolePlaySummary` makes every `better` a text
+the Spanish card standard accepts, so **"＋ 加成口语卡片"** (`POST /api/es/notes { spanish: better, meaning,
+explanation: why }` — Claude writes the example sentence) never fails on it.
+"＋ 加成口语卡片" is `POST /api/es/roleplay/:id/corrections/:i/card` (`services/es/roleplay/card.ts`, the same steps
+as `POST /api/es/notes`): the correction is CLAIMED first (a marker row `<thread>:card:<i>`, OR IGNORE), so a
+double tap or a retry after a lost answer never makes two notes; a failure releases the claim. `GET …/:id` and
+`…/end` return `added: [i…]`. The card's explanation drops a leading "我们听到的是「…」". Stored once (a message with
+`content_type = 'es_roleplay_summary'`, a deterministic id), the thread then `read_only` (a later turn → 409
+`ended`). She said nothing → a fixed Chinese line, no model call. Claude memory never summarizes these threads
+(`threadsNeedingSummary` skips `es_roleplay`).
+
+**Endpoints** (`routes/es/roleplay.ts`, under the es-only `/api/es` gate; every thread scoped to its owner):
+`GET /api/es/roleplay` (her conversations) · `POST /api/es/roleplay { scenario_id, level?, custom?, client_id? }`
+→ 201 + Claude's opening line + audio · `GET /api/es/roleplay/:id` (lines + summary) · `POST …/:id/turns
+{ text, client_id? }` · `POST …/:id/end` · `DELETE …/:id`. Errors: 400 `{ code }`, 404, 409 `ended` / `too_long`
+(30 turns), 503 `{ retryable }` / 502. Cost guard: the three POSTs are in the **`ai`** group.
+
+**E2E stand-ins** (checked first under `E2E_TEST_MODE`): the model (`fakeEsRolePlayClient`, scripted lines), the
+voice (a silent MP3), the summary (`fakeEsRolePlaySummary`).
+
+**The app** (`es-app/…/es/ui/roleplay/`): Home's 💬 情景对话 tile → the scenario list (level A2 / B1, 自定义,
+以前的对话 — a conversation left half-way can be continued) → the conversation: bubbles (▶ 再听一遍 on Claude's
+lines), a big **按住说话** button (hold, speak, let go; her words appear while she speaks; a tap shorter than
+0.4 s sends nothing and says how), "结束" → 对话反馈 with "＋ 加成口语卡片" on each item (✓ 已加成卡片 /
+添加失败，再试一次). `RolePlaySession` is the state machine (pure Kotlin, unit-tested): every failure is a calm
+Chinese notice with "再试一次" (the same `client_id`), offline is said plainly ("情景对话需要联网…") and nothing
+crashes. Analytics: `es.roleplay_start` / `_turn` / `_end` / `_card_added`.
+
+**Failures, leaving, the background** (`RolePlaySession.classify`): a connection / busy-server failure → her line
+stays and NOTHING new is recorded until **再试一次** (same `client_id`) or **重说** (the line dropped and, when the
+answer may have been lost, the conversation re-read from `GET …/:id`); a refusal is never retried — 400
+`too_long_text` "这段话太长了，分两次说吧" (and the app never sends more than 600 characters), 409 `ended` / `too_long`,
+503 `retryable: false` "AI 现在用不了", 429 "说得太快了". Each conversation has its own coroutine job: leaving it
+(back) cancels the review timer, any call in flight and the voice — nothing it started sends, plays or lands
+afterwards. The app going to the background (ON_STOP) throws a take away, stops the voice and the review's
+auto-send. A take stops by itself after 60 s (`EsRecorder.onLimit`). A silent take (`EsTranscript.Silent`) means
+nothing was heard — it is never uploaded (Whisper invents words on silence); an uploaded transcript is never sent
+by itself (发送).
+
 ## Cost guard and analytics
 
-`POST /api/es/notes` is in the **`ai`** cost group and `GET /api/es/voices/samples` (TTS the first time) in
-the **`tts`** group (`costGroupFor`, tested).
+`POST /api/es/notes` and the role-play's `POST /api/es/roleplay`, `…/:id/turns`, `…/:id/end` are in the **`ai`**
+cost group and `GET /api/es/voices/samples` (TTS the first time) in the **`tts`** group (`costGroupFor`, tested).
 
 Analytics: wave 1 records the existing server event **`server.content_created { kind: 'note', count: 1,
 via: 'es' }`** for every Spanish note. The `es.*` catalogue events (and an `es-android` platform) are
@@ -361,20 +462,24 @@ Cost guard (`ai`): `POST /api/es/captures`, `/transcribe`, `/:id/retry`. Analyti
 
 ## Code map
 
-- `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints), `answer.ts` (the speaking card's answer check, ported to core `es/EsAnswer.kt`)
+- `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints), `answer.ts` (the speaking card's answer check, ported to core `es/EsAnswer.kt`),
+  `roleplay.ts` (情景对话: scenarios, levels, request / summary checks)
 - `worker/src/db/migrations/0172_es_accounts.sql`
 - `worker/src/services/google-sign-in.ts` — the callback's account decision, per app
 - `worker/src/services/es/` — `app-guard.ts` (allowlist), `scope.ts` (zh-only SQL), `tts.ts`, `jobs.ts`, `fill.ts`
 - `worker/src/services/content/es-notes.ts` — `createEsNote`
+- `worker/src/routes/es/index.ts` — `/api/es/*`; `routes/es/roleplay.ts` — 情景对话; `routes/es/captures.ts` — 「我没说出口的话」
+- `worker/src/services/es/roleplay/` — `turn.ts` (the harness turn + E2E model), `speech.ts` (her voice), `summary.ts` (结束),
+  `card.ts` (＋ 加成口语卡片); `worker/src/services/claude-agent/contexts/es-roleplay.ts` — the `es_roleplay` context
 - `worker/src/routes/es/library.ts` — her library (decks, notes, batch, study today)
 - `worker/src/services/content/es-library.ts` — decks / list / batch add / study today; `shared/es/match.ts` — search + duplicates
 - `worker/src/db/migrations/0176_es_note_english.sql` — `notes.english_gloss`
 - `mcp-server/src/es-server.ts`, `mcp-server/src/tools/es.ts` — the Spanish connector (`/es/mcp`)
-- `worker/src/routes/es/index.ts` — `/api/es/*`; `routes/es/captures.ts` — 「我没说出口的话」
 - `worker/src/services/es/captures/` — `store.ts` (all `es_captures` SQL), `write.ts` (Claude), `job.ts`, `transcribe.ts`
 - `worker/src/db/migrations/0175_es_captures.sql`, `shared/es/captures.ts`
-- App: `android-lab/es-app/…/es/audio/` (EsRecorder), `ui/SpeakingCard.kt` + `ui/StudyRoute.kt` (口语卡片)
-- Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `shared/es/standard.test.ts`, `shared/es/answer.test.ts`
+- App: `android-lab/es-app/…/es/audio/` (EsRecorder), `ui/SpeakingCard.kt` + `ui/StudyRoute.kt` (口语卡片), `ui/roleplay/` (情景对话)
+- Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `es-roleplay-sqlite.test.ts`,
+  `shared/es/standard.test.ts`, `shared/es/answer.test.ts`, `shared/es/roleplay.test.ts`; the harness's `__tests__/harness|memory|privacy.test.ts` cover `es_roleplay`
 
 ## Not in wave 1
 

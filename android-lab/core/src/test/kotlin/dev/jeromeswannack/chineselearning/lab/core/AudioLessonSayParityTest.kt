@@ -144,6 +144,9 @@ class AudioLessonSayParityTest {
             val s = AudioLessonSay.summary(progressList(c["progress"])!!)
             val e = c["summary"]!!.jsonObject
             assertEquals(SaySummary(e["points"]!!.jsonPrimitive.int, e["done"]!!.jsonPrimitive.int, e["right_first_time"]!!.jsonPrimitive.int, e["passed"]!!.jsonPrimitive.int, e["gave_up"]!!.jsonPrimitive.int, e["skipped"]!!.jsonPrimitive.int, e["line"]!!.jsonPrimitive.content), s)
+            // Voice-only homework: the done rule and the note to the tutor.
+            assertEquals(c["note"]!!.jsonPrimitive.content, AudioLessonSay.homeworkNote(s))
+            assertEquals(c["done"]!!.jsonArray.map { it.jsonPrimitive.boolean }, listOf(false, true).map { AudioLessonSay.homeworkDone(it, s) })
         }
         for (c in fixture["dots"]!!.jsonArray.map { it.jsonObject }) {
             assertEquals(c["dots"]!!.jsonPrimitive.content, AudioLessonSay.dots(c["right"]!!.jsonPrimitive.int, c["times"]!!.jsonPrimitive.int))

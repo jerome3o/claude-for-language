@@ -111,7 +111,7 @@ export function homeworkRowDetail(item: HomeworkItemView, showTutor: boolean): s
   return detail + (a.mode === 'both' && !item.done && !item.skipped ? ' · then long-term review' : '') + (showTutor && a.tutor_name ? ` · from ${a.tutor_name}` : '') + (showTutor && isSelfAssignment(a) ? ' · set by you' : '');
 }
 
-export const KIND_ICON: Record<string, string> = { deck: '📚', lesson: '🎓', reader: '📖', link: '🔗' };
+export const KIND_ICON: Record<string, string> = { deck: '📚', lesson: '🎓', reader: '📖', link: '🔗', audio_lesson: '🎧' };
 
 /**
  * The student's own status for an item — the same four as the tutor's library

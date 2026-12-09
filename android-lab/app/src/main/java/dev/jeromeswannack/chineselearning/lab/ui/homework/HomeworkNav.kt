@@ -71,6 +71,7 @@ fun NavGraphBuilder.homeworkGraph(nav: LabNav) {
                 onLinkDone = vm::markLinkDone,
                 onLessonAgain = { nav.open(Routes.lessonPlay(it, "homework")) },
                 onUndo = vm::undo,
+                onOpenAudioLesson = { id -> nav.open("/audio-lessons/${android.net.Uri.encode(id)}") },
             ),
             onOpen = { path -> nav.open(path) },
             lessonEnv = lessonEnv,

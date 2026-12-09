@@ -3,8 +3,12 @@
  * See docs/HOMEWORK.md for the model.
  */
 
-/** What is assigned. Free text so a future kind needs no migration; these four exist today. */
-export type HomeworkKind = 'deck' | 'lesson' | 'reader' | 'link' | (string & {});
+/**
+ * What is assigned. Free text so a future kind needs no migration; these five exist today. `audio_lesson` =
+ * voice-only homework (docs/HOMEWORK.md §13): the student's copy of the tutor's audio lesson, done when
+ * listened to the end (the note carries the say turns' result).
+ */
+export type HomeworkKind = 'deck' | 'lesson' | 'reader' | 'link' | 'audio_lesson' | (string & {});
 
 /**
  * Extra fields an assignment carries (assignments.details, JSON). A link
@@ -15,6 +19,8 @@ export interface HomeworkDetails {
   url?: string | null;
   instructions?: string | null;
   thumbnail_url?: string | null;
+  /** Audio lesson: how many say turns it has (0 = just listening). */
+  say_points?: number | null;
 }
 
 /**
@@ -69,6 +75,8 @@ export interface HomeworkAssignment {
   tutor_name?: string | null;
   /** Link homework: the link, instructions and thumbnail (null for other kinds). */
   details?: HomeworkDetails | null;
+  /** Tutor's list only: the student's note on a done item (a link's note; voice-only homework's result). */
+  done_note?: string | null;
 }
 
 export interface HomeworkEvent {

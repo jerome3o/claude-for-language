@@ -198,18 +198,22 @@ export async function undoSkip(assignmentId: string): Promise<boolean> {
  * every open one-off assignment on it done. Never throws — study must not fail
  * because of homework bookkeeping.
  */
-export async function recordTargetDone(kind: 'lesson' | 'reader', targetId: string): Promise<void> {
+export async function recordTargetDone(kind: 'lesson' | 'reader' | 'audio_lesson', targetId: string, note?: string | null): Promise<number> {
+  let recorded = 0;
   try {
     const list = await db.homeworkAssignments.where('target_id').equals(targetId).toArray();
     for (const a of list) {
       if (a.kind !== kind || a.status !== 'active' || a.mode === 'fsrs') continue;
       const events = await db.homeworkEvents.where('assignment_id').equals(a.id).toArray();
       if (livePassEvents(events).some((e) => e.result === 'done')) continue;
-      await recordPassEvent(a.id, targetId, 'done');
+      // Voice-only homework: the done event carries the say turns' result for the tutor (docs/HOMEWORK.md §13).
+      await recordPassEvent(a.id, targetId, 'done', note ?? null);
+      recorded++;
     }
   } catch (err) {
     console.warn('[homework] could not record completion', err);
   }
+  return recorded;
 }
 
 /**

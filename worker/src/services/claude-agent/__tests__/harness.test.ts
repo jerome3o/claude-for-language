@@ -104,6 +104,10 @@ const CONTEXTS: Record<ContextKind, { ctx: ClaudeContext; input: TurnInput }> = 
     ctx: { kind: 'practice', scenario: '在饭店点菜', ai_role: '服务员', user_role: '客人', level: 'beginner' },
     input: { userId: USER, language: 'zh', turns: [{ role: 'user', content: '你好，我想点菜。' }] },
   },
+  es_roleplay: {
+    ctx: { kind: 'es_roleplay', scenario_id: 'centro_salud', level: 'A2' },
+    input: { userId: USER, turns: [{ role: 'user', content: 'Hola, quiero pedir cita con el médico.' }] },
+  },
 };
 
 describe('Claude agent harness', () => {
@@ -304,6 +308,12 @@ describe('Claude agent harness', () => {
       expect(prompts.exercise.system).toContain("The app's check of it: almost");
       expect(prompts.exercise.system).toContain('- Tip: Use 把 to move the object before the verb');
       expect(prompts.exercise.system).toContain('Answer in clear, friendly English');
+      // es_roleplay: the Spanish persona (never correcting), the scene and the level in the context block.
+      expect(prompts.es_roleplay.system).toContain('Castilian Spanish');
+      expect(prompts.es_roleplay.system).toContain('NEVER correct her');
+      expect(prompts.es_roleplay.system).toContain('the receptionist at the front desk of the centro de salud');
+      expect(prompts.es_roleplay.system).toContain('Her level: A2');
+      expect(prompts.es_roleplay.first).toBe('Hola, quiero pedir cita con el médico.');
     });
 
     it('reader / exercise: the context block comes after the two cached blocks, uncached; the static block is the same for every page / exercise', async () => {
@@ -350,7 +360,7 @@ describe('Claude agent harness', () => {
 
   describe('the tool registry', () => {
     it('every context lists only tools the registry allows it, in a stable order', () => {
-      const lists: Record<ContextKind, readonly string[]> = { card: CARD_TOOLS, coach: COACH_TOOLS, chat_message: CHAT_MESSAGE_TOOLS, general: GENERAL_TOOLS, practice: [], reader: READER_TOOLS, exercise: EXERCISE_TOOLS };
+      const lists: Record<ContextKind, readonly string[]> = { card: CARD_TOOLS, coach: COACH_TOOLS, chat_message: CHAT_MESSAGE_TOOLS, general: GENERAL_TOOLS, practice: [], reader: READER_TOOLS, exercise: EXERCISE_TOOLS, es_roleplay: [] };
       for (const kind of CONTEXT_KINDS) {
         expect(CONTEXT_PROVIDERS[kind].tools({} as never)).toEqual(lists[kind]);
         for (const name of lists[kind]) expect(toolAllowed(kind, name)).toBe(true);
@@ -364,8 +374,10 @@ describe('Claude agent harness', () => {
         for (const name of ['edit_current_card', 'delete_current_card', 'create_custom_lesson', 'get_overall_stats', 'list_student_decks']) expect(toolAllowed(kind, name)).toBe(false);
       }
       // Claude memory's look-ups: every context with tools (a role-play has none — one round, in character).
-      for (const kind of CONTEXT_KINDS.filter((k) => k !== 'practice')) for (const name of ['search_my_chats', 'read_chat']) expect(toolAllowed(kind, name)).toBe(true);
+      for (const kind of CONTEXT_KINDS.filter((k) => k !== 'practice' && k !== 'es_roleplay')) for (const name of ['search_my_chats', 'read_chat']) expect(toolAllowed(kind, name)).toBe(true);
       expect(toolAllowed('practice', 'search_cards')).toBe(false);
+      // 情景对话: no tool at all (one round, in character).
+      for (const name of Object.keys(TOOL_REGISTRY)) expect(toolAllowed('es_roleplay', name)).toBe(false);
       expect(() => bindTools('coach', ['edit_current_card'], { db, userId: USER, deckId: '', bumpSource: 'x', context: 'coach' })).toThrow(/not allowed/);
     });
 

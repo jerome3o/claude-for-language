@@ -27,7 +27,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
-enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS, CAPTURE, CAPTURES }
+enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS, CAPTURE, CAPTURES, ROLEPLAY }
 
 /**
  * The sign-in gate and the three screens. Sign-in is the Lab's PKCE code exchange (AuthExchange,
@@ -65,12 +65,14 @@ class MainActivity : ComponentActivity() {
                             app, onStudy = { route = EsRoute.STUDY }, onSettings = { route = EsRoute.SETTINGS }, onSignIn = ::startSignIn,
                             onCapture = { route = EsRoute.CAPTURE }, onCaptures = { captureSaved = false; route = EsRoute.CAPTURES },
                             onSpeaking = { route = EsRoute.SPEAKING },
+                            onRolePlay = { route = EsRoute.ROLEPLAY },
                         )
                         // 「我没说出口的话」: the quick capture, then its list.
                         EsRoute.CAPTURE -> CaptureInputRoute(app, onBack = { route = EsRoute.HOME }, onSaved = { captureSaved = true; route = EsRoute.CAPTURES })
                         EsRoute.CAPTURES -> CapturesRoute(app, justSaved = captureSaved, onBack = { route = EsRoute.HOME }, onAdd = { route = EsRoute.CAPTURE })
                         EsRoute.STUDY -> StudyRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.SPEAKING -> StudyRoute(app, onExit = { route = EsRoute.HOME }, speakingOnly = true)
+                        EsRoute.ROLEPLAY -> dev.jeromeswannack.chineselearning.es.ui.roleplay.RolePlayRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.SETTINGS -> SettingsRoute(app, onBack = { route = EsRoute.HOME }, onSignedOut = {
                             signedIn = false
                             route = EsRoute.HOME

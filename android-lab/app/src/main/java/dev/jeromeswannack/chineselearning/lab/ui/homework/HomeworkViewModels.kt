@@ -111,6 +111,18 @@ class HomeworkPassViewModel(private val app: LabApp, private val id: String) : V
         }
         noteComplete(progress.complete, a.kind, items)
         if (a.kind == "link") return@combine linkUi(a, progress.complete, data.second, l)
+        if (a.kind == "audio_lesson") {
+            val note = data.second.filter { it.assignment_id == a.id && it.result == "done" && !it.note.isNullOrBlank() }.maxByOrNull { it.created_at }?.note
+            return@combine PassUi.AudioLesson(
+                title = a.title.ifEmpty { "Audio lesson" },
+                targetId = a.target_id,
+                sayPoints = a.details?.say_points ?: 0,
+                due = Homework.dueLabel(a.due_date, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey()),
+                tutorName = a.tutor_name,
+                done = a.status == "done" || progress.complete,
+                note = note,
+            )
+        }
         if (a.kind != "deck") return@combine playerUi(a, progress.complete, targets, l.finished)
         val parts = Homework.titleParts(a)
         // The walk with Hard mode's second angles (core PassAngles): which word, on which card, which angle.
