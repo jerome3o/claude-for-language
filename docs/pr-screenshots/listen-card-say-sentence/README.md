@@ -12,7 +12,7 @@ Said the word on its own (音航 for 银行): "You said" with the pronunciation 
 A sentence with the word (我每天都去银行。): ✓ 银行 + ✓ Good sentence, quiet when clear.
 
 ![A flagged sentence](04-sentence-flagged.png)
-A sentence that could be more natural (银行我去了明天。): the instant line says what's off (a router, never a grade).
+A sentence that could be more natural (银行我去了明天。): the ✨ pill and the better version made automatically as one grey line (a router, never a grade).
 
 ![No word](05-no-word.png)
 A longer take without the word: a quiet "Doesn't use 银行 yet", no read.
@@ -29,7 +29,7 @@ The word said with tones off.
 A clean sentence.
 
 ![Lab flagged](lab-04-sentence-flagged.png)
-A flagged sentence with the instant line.
+A flagged sentence: the instant pill (the better line follows when the rewrite lands).
 
 ![Lab no word](lab-05-no-word.png)
 A take without the word.
