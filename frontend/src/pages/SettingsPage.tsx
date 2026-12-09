@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { CardControlsSettings } from '../components/cardControls/CardControlsSettings';
 import { SkipHandwritingSetting } from '../components/settings/SkipHandwritingSetting';
+import { RevisionBoxSetting } from '../components/settings/RevisionBoxSetting';
 import { RealVoicesSetting } from '../components/settings/RealVoicesSetting';
 import { setCardPicturesEnabled, useCardPicturesEnabled } from '../services/noteImages';
 import { NotificationsSection } from '../components/NotificationsSection';
@@ -855,6 +856,7 @@ function SpokenAnswerSection() {
       <CardPicturesSetting />
       <NewCharShimmerSetting />
       <CardControlsSettings />
+      <RevisionBoxSetting />
       <SkipHandwritingSetting />
       <RealVoicesSetting />
     </div>

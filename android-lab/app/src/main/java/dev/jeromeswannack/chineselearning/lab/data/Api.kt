@@ -57,6 +57,8 @@ data class MeDto(
     val bury_siblings: Boolean? = null,
     /** "Skip handwriting exercises" (core Handwriting); null from an older server. */
     val skip_handwriting: Boolean? = null,
+    /** "Revision a day": minutes of Today's revision, 0 = Off (core RevisionPool); null from an older server. */
+    val revision_box_minutes: Int? = null,
     /** "🎧 Real voices (experimental)": what applies (docs/REAL_VOICES.md); null from an older server. */
     val real_voices: Boolean? = null,
     /** "New day starts at" (0–6; core StudyDay); null from an older server. */
@@ -156,6 +158,8 @@ data class ChangesDto(
     val bury_siblings: Boolean? = null,
     /** "Skip handwriting exercises" (core Handwriting); null from an older server. */
     val skip_handwriting: Boolean? = null,
+    /** "Revision a day": minutes of Today's revision, 0 = Off (core RevisionPool); null from an older server. */
+    val revision_box_minutes: Int? = null,
     /** "New day starts at" (0–6; core StudyDay); null from an older server. */
     val day_rollover_hour: Int? = null,
     /** "Example sentence style" (standard | everyday | casual; core SentenceStyle); null from an older server. */
