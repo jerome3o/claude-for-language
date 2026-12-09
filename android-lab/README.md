@@ -154,6 +154,9 @@ before. The web ↔ Lab parity rule does not apply to it; a Lab change must not 
   `StudyQueue.build` as the Lab — and the three v1 features as "即将推出"), the study card (Spanish ↔ Chinese
   meaning, ▶ audio, 重来 / 困难 / 良好 / 简单 → review events, FSRS replay), 设置 (sync, debug report, version,
   sign out).
+- **情景对话 voice role-play** (`es-app/…/es/ui/roleplay/`, docs/SPANISH_APP.md): scenario list → push-to-talk
+  conversation (the shared `es/audio/EsRecorder`) → 结束 feedback with "＋ 加成口语卡片". `RolePlaySession` is its
+  state machine (unit-tested with fakes); needs the network (says so calmly when offline).
 - **Data** (`es-app/…/es/data/EsRepository.kt`): the mirror entities in its own database; every sync downloads
   the decks whole (small accounts) and pages review events from a cursor; ratings are review events uploaded with
   `POST /api/reviews`. Not moved from the Lab: its `Repository` (interwoven with folders, bumps, holds, forgets,

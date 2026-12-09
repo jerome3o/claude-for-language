@@ -522,7 +522,7 @@ object AnalyticsEvents {
         ev("es.debug_report", "es", listOf("ok")),
         ev("es.sign_out", "es", listOf("unsynced")),
         ev("es.roleplay_start", "es", listOf("scenario", "level", "result")),
-        ev("es.roleplay_turn", "es", listOf("n", "result", "wait_ms", "audio", "via")),
+        ev("es.roleplay_turn", "es", listOf("n", "result", "wait_ms", "voiced", "via")),
         ev("es.roleplay_end", "es", listOf("turns", "corrections", "duration_ms", "result")),
         ev("es.roleplay_card_added", "es", listOf("ok")),
         ev("es.account_created", "es", listOf("invited"), server = true),

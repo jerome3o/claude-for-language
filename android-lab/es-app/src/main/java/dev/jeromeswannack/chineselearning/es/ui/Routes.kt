@@ -26,7 +26,7 @@ import java.time.ZoneId
  */
 
 @Composable
-fun HomeRoute(app: EsApp, onStudy: () -> Unit, onSettings: () -> Unit, onSignIn: () -> Unit) {
+fun HomeRoute(app: EsApp, onStudy: () -> Unit, onSettings: () -> Unit, onSignIn: () -> Unit, onRolePlay: () -> Unit = {}) {
     val status by app.repo.status.collectAsState()
     val version by app.repo.dataVersion.collectAsState()
     var ui by remember { mutableStateOf(HomeUi()) }
@@ -43,7 +43,7 @@ fun HomeRoute(app: EsApp, onStudy: () -> Unit, onSettings: () -> Unit, onSignIn:
             )
         }
     }
-    HomeScreen(ui, HomeActions(onStudy = onStudy, onSettings = onSettings, onSignIn = onSignIn, onSync = { scope.launch { app.safely("sync") { app.repo.sync() } } }))
+    HomeScreen(ui, HomeActions(onStudy = onStudy, onSettings = onSettings, onSignIn = onSignIn, onSync = { scope.launch { app.safely("sync") { app.repo.sync() } } }, onRolePlay = onRolePlay))
 }
 
 /** Map a card + its note to what the card shows (the Spanish app's use of the note columns). */

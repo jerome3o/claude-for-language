@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,13 +47,14 @@ data class HomeActions(
     val onSettings: () -> Unit = {},
     val onSync: () -> Unit = {},
     val onSignIn: () -> Unit = {},
+    /** 💬 情景对话 (ui/roleplay/). */
+    val onRolePlay: () -> Unit = {},
 )
 
-/** The three version-1 features (wave 2), shown as "即将推出". */
+/** The version-1 features (wave 2) not built yet, shown as "即将推出". */
 val COMING_FEATURES = listOf(
     Triple("📝", Zh.FEATURE_UNSAID, Zh.FEATURE_UNSAID_DESC),
     Triple("🎙️", Zh.FEATURE_SPEAKING, Zh.FEATURE_SPEAKING_DESC),
-    Triple("💬", Zh.FEATURE_ROLEPLAY, Zh.FEATURE_ROLEPLAY_DESC),
 )
 
 @Composable
@@ -65,6 +67,11 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
     ) {
         if (ui.signedOut) item { InlineNotice(Zh.SIGNED_OUT_BANNER, kind = NoticeKind.Warning, actionLabel = Zh.SIGN_IN_AGAIN, onAction = actions.onSignIn) }
         item { TodayCard(ui, actions) }
+        item {
+            LabCard {
+                NavRow("💬", Zh.FEATURE_ROLEPLAY, desc = Zh.FEATURE_ROLEPLAY_DESC, modifier = Modifier.testTag("home-roleplay"), onClick = actions.onRolePlay)
+            }
+        }
         item { SectionHeader(Zh.HOME_COMING) }
         item {
             LabCard {

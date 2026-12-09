@@ -157,6 +157,12 @@ the unified-Claude-chats plan (thread store, streaming, memory) builds on this.
   thread starts with no message (`store.appendOpener`, `PRACTICE_OPENER`), help chips 💡 / 🆘 / ✏️ answered as a tutor then back
   in character, the persona voice (`practiceVoiceFor`, kept on the thread) and its clip made after the reply (waitUntil). Tests:
   `__tests__/practice.test.ts`.
+- **情景对话 — the Spanish app's voice role-play** (`contexts/es-roleplay.ts`, docs/SPANISH_APP.md "情景对话 voice
+  role-play"): an es account talks Spanish (push-to-talk) with someone in a scene of life in Spain;
+  `MODEL_POLICY.es_roleplay` (Sonnet, thinking off, 300), NO tools, Spanish only, NEVER corrects (the corrections come
+  at 结束 from a `structuredCall`); the learner block = a daily sample of her Spanish phrases. Called synchronously by
+  `routes/es/roleplay.ts` (the line + its es-ES clip in one response), not through thread-turn. No memory tools; memory
+  never summarizes these threads.
 - **Privacy (tested, `__tests__/privacy.test.ts`)**: no context or tool reads `student_profiles` (the tutor's private
   note) — the learner's agent sees the learner's own rows only (Claude memory included: summaries, digest, look-ups). Tests: `__tests__/harness.test.ts` (fake model: tool loop,
   round cap, cache breakpoints per context, allow-lists, access checks).

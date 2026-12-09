@@ -181,10 +181,78 @@ gone / zh note is dropped. Handled first in `handleQueueBatch`, apart from every
 (she code-switches); `POST /api/transcribe` (upload) uses Whisper told Spanish, then Soniox hinted
 Spanish; the Mandarin-prompted Gemini fallback is not used for Spanish.
 
+## 情景对话 voice role-play (wave 2)
+
+She practises **speaking** in scenes of her life in Spain: Claude plays the other person, in Castilian Spanish,
+and its line is **spoken** in her es-ES voice. Push-to-talk; nothing interrupts or corrects her during the
+conversation; "结束" gives her the corrections, each one a tap away from becoming a speaking card.
+
+**Scenarios** (`shared/es/roleplay.ts` `ES_ROLEPLAY_SCENARIOS`; the app's copy in `RolePlayStrings.kt`, checked
+against it by `RolePlaySessionTest`): centro de salud (appointment with her médico de cabecera) · cita previa by
+phone (TIE) · empadronamiento at the ayuntamiento · gestoría (la renta) · the landlord (a broken water heater) ·
+the supermarket deli counter · the pharmacy · **自定义** (her own situation in ≤ 200 characters, Chinese is fine).
+Each has the scene, who Claude plays, who she plays and her goal. **Level** A2 (short, simple sentences; its
+clip at rate 0.85) or B1 (natural everyday Spain speech; rate 1.0).
+
+**One turn** (`POST /api/es/roleplay/:id/turns`, synchronous — the line and its audio in ONE response):
+
+1. The phone records while Soniox transcribes live (the shared `EsRecorder`, es + zh hints — she may drop a
+   Chinese word; the upload path when live gives nothing). Her words are ready when she lets go.
+2. The worker runs ONE Claude turn through the claude-agent harness — context **`es_roleplay`**
+   (`services/claude-agent/contexts/es-roleplay.ts`): `MODEL_POLICY.es_roleplay` (Sonnet, thinking off,
+   `max_tokens` 300), **no tools** (one round, in character), the persona `ES_ROLEPLAY_SYSTEM_PROMPT` (static,
+   cached: Spanish only, Spain vocabulary, 1–3 short sentences, **never correct her**, understand ASR slips and
+   Chinese words and carry on), the learner block = a daily sample of the Spanish words / phrases she studies
+   (cached), the scene + level in the context block (per thread). ≤ 4 cache breakpoints (tested). A spoken
+   line must come fast: its own Anthropic client (20 s timeout, one SDK retry). `cleanEsRolePlayReply` strips
+   stage directions / Markdown before the voice reads it.
+3. Her es-ES voice (`users.es_voice`, as in `GET /api/es/me`) speaks it: `callProviderTTS` (Azure, the
+   TtsLimiter slot at **interactive** priority, ≤ 6 s wait) — `services/es/roleplay/speech.ts`. Nothing is
+   stored: the MP3 goes back base64 in the JSON and the phone keeps it for ▶ again. A clip that can't be made
+   (busy / not configured) → `audio: null` + `audio_error`; the line still shows ("对方的声音暂时不可用").
+4. Her line + Claude's line are stored in one batch (an ordinary Claude thread: `coach_conversations.context_kind
+   = 'es_roleplay'`, `source = 'es_roleplay'`; all SQL in `claude-agent/store.ts`). A resend with the same
+   `client_id` gets the stored answer — a turn is never stored twice.
+
+**Latency** (estimate, good connection in Spain): live transcript ready at release (≤ 0.5 s for Soniox's final
+words) → request + D1 ≈ 0.1–0.2 s → Claude ≈ 1–2 s (≈ 40–60 output tokens, no thinking, one round) → Azure
+≈ 0.3–0.8 s → the voice starts **≈ 2–3.5 s** after she stops talking. `es.roleplay_turn.wait_ms` measures it on
+the phone (release → the clip playing); `server.claude_turn { surface: 'es_roleplay' }` the model part.
+
+**Cost per turn** (estimate): Sonnet ≈ 1.5–3k input + ~50 output tokens ≈ $0.004–0.007 (less once the tail is
+cached), Azure neural ≈ 100 characters ≈ $0.0016 → **≈ $0.006–0.009 a turn**; "结束" ≈ $0.01–0.02.
+
+**结束** (`POST /api/es/roleplay/:id/end`, `services/es/roleplay/summary.ts`): one `structuredCall` (forced tool
+`write_roleplay_feedback`, thinking off, validated, retried with the reason, the last attempt on Haiku) over the
+transcript → `{ overall, corrections: [{ said, better, meaning, why }] }` — the overall line, meaning and why in
+Chinese; `said` = '' for a useful phrase she didn't use. `validateEsRolePlaySummary` makes every `better` a text
+the Spanish card standard accepts, so **"＋ 加成口语卡片"** (`POST /api/es/notes { spanish: better, meaning,
+explanation: why }` — Claude writes the example sentence) never fails on it. Stored once (a message with
+`content_type = 'es_roleplay_summary'`, a deterministic id), the thread then `read_only` (a later turn → 409
+`ended`). She said nothing → a fixed Chinese line, no model call. Claude memory never summarizes these threads
+(`threadsNeedingSummary` skips `es_roleplay`).
+
+**Endpoints** (`routes/es/roleplay.ts`, under the es-only `/api/es` gate; every thread scoped to its owner):
+`GET /api/es/roleplay` (her conversations) · `POST /api/es/roleplay { scenario_id, level?, custom?, client_id? }`
+→ 201 + Claude's opening line + audio · `GET /api/es/roleplay/:id` (lines + summary) · `POST …/:id/turns
+{ text, client_id? }` · `POST …/:id/end` · `DELETE …/:id`. Errors: 400 `{ code }`, 404, 409 `ended` / `too_long`
+(30 turns), 503 `{ retryable }` / 502. Cost guard: the three POSTs are in the **`ai`** group.
+
+**E2E stand-ins** (checked first under `E2E_TEST_MODE`): the model (`fakeEsRolePlayClient`, scripted lines), the
+voice (a silent MP3), the summary (`fakeEsRolePlaySummary`).
+
+**The app** (`es-app/…/es/ui/roleplay/`): Home's 💬 情景对话 tile → the scenario list (level A2 / B1, 自定义,
+以前的对话 — a conversation left half-way can be continued) → the conversation: bubbles (▶ 再听一遍 on Claude's
+lines), a big **按住说话** button (hold, speak, let go; her words appear while she speaks; a tap shorter than
+0.4 s sends nothing and says how), "结束" → 对话反馈 with "＋ 加成口语卡片" on each item (✓ 已加成卡片 /
+添加失败，再试一次). `RolePlaySession` is the state machine (pure Kotlin, unit-tested): every failure is a calm
+Chinese notice with "再试一次" (the same `client_id`), offline is said plainly ("情景对话需要联网…") and nothing
+crashes. Analytics: `es.roleplay_start` / `_turn` / `_end` / `_card_added`.
+
 ## Cost guard and analytics
 
-`POST /api/es/notes` is in the **`ai`** cost group and `GET /api/es/voices/samples` (TTS the first time) in
-the **`tts`** group (`costGroupFor`, tested).
+`POST /api/es/notes` and the role-play's `POST /api/es/roleplay`, `…/:id/turns`, `…/:id/end` are in the **`ai`**
+cost group and `GET /api/es/voices/samples` (TTS the first time) in the **`tts`** group (`costGroupFor`, tested).
 
 Analytics: wave 1 records the existing server event **`server.content_created { kind: 'note', count: 1,
 via: 'es' }`** for every Spanish note. The `es.*` catalogue events (and an `es-android` platform) are
@@ -201,13 +269,17 @@ account". The ntfy access-request alert names the app.
 
 ## Code map
 
-- `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints)
+- `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints),
+  `roleplay.ts` (情景对话: scenarios, levels, request / summary checks)
 - `worker/src/db/migrations/0172_es_accounts.sql`
 - `worker/src/services/google-sign-in.ts` — the callback's account decision, per app
 - `worker/src/services/es/` — `app-guard.ts` (allowlist), `scope.ts` (zh-only SQL), `tts.ts`, `jobs.ts`, `fill.ts`
 - `worker/src/services/content/es-notes.ts` — `createEsNote`
-- `worker/src/routes/es/index.ts` — `/api/es/*`
-- Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `shared/es/standard.test.ts`
+- `worker/src/routes/es/index.ts` — `/api/es/*`; `routes/es/roleplay.ts` — 情景对话
+- `worker/src/services/es/roleplay/` — `turn.ts` (the harness turn + E2E model), `speech.ts` (her voice), `summary.ts` (结束);
+  `worker/src/services/claude-agent/contexts/es-roleplay.ts` — the `es_roleplay` context
+- Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `es-roleplay-sqlite.test.ts`,
+  `shared/es/standard.test.ts`, `shared/es/roleplay.test.ts`; the harness's `__tests__/harness|memory|privacy.test.ts` cover `es_roleplay`
 
 ## Not in wave 1
 
