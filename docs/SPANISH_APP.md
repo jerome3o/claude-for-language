@@ -340,10 +340,85 @@ auto-send. A take stops by itself after 60 s (`EsRecorder.onLimit`). A silent ta
 nothing was heard — it is never uploaded (Whisper invents words on silence); an uploaded transcript is never sent
 by itself (发送).
 
+## 跟读 shadowing (wave 3)
+
+She hears a sentence of **her own cards**, says it right after the voice, then compares her take with the original.
+For a learner whose listening is good this is the fastest way to get the words out. Home → 练习 → **🎧 跟读** (with
+the number of sentences she has).
+
+**Which sentences** (`shared/es/shadow.ts`, Kotlin port core `es/EsShadow.kt`, parity-tested by
+`parity/fixtures/es-shadow.ts` → `EsShadowParityTest`): a note's example sentence (`sentence_clue` with its clip) or a
+note that is itself a sentence / longer phrase (3–30 words, with its clip); the same text twice is kept once. A
+sitting has 8 (`ES_SHADOW_SET_SIZE`), in this order: what she marked **还要练** (longest ago first) → sentences of words
+she has already studied (a card past new) that she hasn't shadowed → shadowed before today (oldest first) → words she
+hasn't met yet → what she already did today. Notes newest first, so what she is learning now comes early.
+
+**One sentence** (`es-app/…/es/ui/shadow/`): the Spanish (and its Chinese; **隐藏文字** hides the text until she has
+said it) · **0.75× / 1×** (MediaPlayer `PlaybackParams`: slower, same pitch) · **▶ 听一遍再跟读** plays the clip and
+then opens the microphone by itself (▶ 只听 / 🎤 直接跟读 too) · ⏹ 说完了 → **对比一下**: what we heard lined up with the
+sentence (the speaking card's Spanish answer check `checkEsAnswer` and its marks, with the same "仅供参考" caveat and
+unsure words) · **▶ 原声**, **▶ 我的**, **▶ 连着听** (the original at her speed, a short pause, then her take) ·
+🎤 再跟读一次 · her own rating **还要练 / 跟上了** → the next one; at the end "再来一组".
+
+Recording is the shared `EsRecorder` (Soniox live, Spanish-only hints, the upload fallback, silence never uploaded,
+thrown away on ON_STOP). **Offline**: the clips are on the phone (every sync downloads `sentence_clue_audio_url` too),
+the take is recorded, and the card says it can't hear the words now — compare by ear (重试 transcribes later).
+Ratings, the speed and the text toggle stay **on the phone** (`ShadowStore`, `filesDir/es-shadow.json`, cleared with
+the account): practice, not review events — nothing is uploaded and FSRS never sees it. No server route.
+
+## 动词变位 spoken conjugation drills (wave 3)
+
+Given a Chinese sentence + the verb + the tense — 「昨天我去了超市」· *ir* · 简单过去时 — she **says the Spanish
+sentence** ("Ayer fui al supermercado.") against a timer. Short sentences, not isolated forms. Home → 练习 → **🔤 动词变位**.
+
+**The engine** (`shared/es/conjugation.ts`, Kotlin port core `es/EsConjugation.kt`): deterministic, the six persons
+(**vosotros included** — Castilian) of the **presente, pretérito indefinido, pretérito imperfecto, presente de
+subjuntivo**. Regular -ar / -er / -ir + the irregularities of `ES_VERBS` (~95 common verbs): whole tenses (ser, ir,
+estar, dar, ver, saber, haber, oír), stem changes (e→ie, o→ue, u→ue jugar, e→i; -ir verbs' small change in the
+indefinido's él / ellos and the subjuntivo's nosotros / vosotros: durmió, sintamos), irregular yo forms that carry the
+subjunctive (tengo → tenga), strong preterites (tuve, hice / hizo, dijeron), and the spelling rules that keep the
+sound (busqué, llegué, empecé, cojo, elijo, sigo, conozco, conduzco, construyo, leyó / leíste). A verb outside the table
+is conjugated as regular with those spelling rules; a reflexive verb carries its pronouns ("me levanté"). It also
+names a form: `esIdentifyForm('ir', 'iba')` → imperfecto, yo / él.
+
+**The drill sets** (`shared/es/drills.ts`, data): ⚖️ **简单过去时 vs 过去未完成时** (pairs: "ayer fui" / "de pequeña
+iba", "lo supe ayer" / "no lo sabía" — FIRST), 📅 简单过去时, 🕰️ 过去未完成时, 🔁 现在时（不规则）, 🌱 **虚拟式现在时**
+(marked 进阶, last). 14–22 prompts each, every set drills vosotros; Spain usage (the indefinido only with ayer / la
+semana pasada…, never "hoy / esta mañana", where Spain uses the perfecto). Each prompt is a template ("Ayer {v} al
+supermercado.") filled by the engine, so every answer is the engine's form (tests check each answer passes the
+Spanish card standard). The verb table and the sets are **generated** into core `es/EsConjugationData.kt`
+(`android-lab/parity/gen-es-conjugation.ts`; `EsConjugationParityTest` fails when it is stale); the engine and the
+check are ported by hand and parity-tested over every verb × tense and ~1,200 seeded takes
+(`parity/fixtures/es-conjugation.ts`).
+
+**The check** (`checkEsDrill`, Kotlin `EsDrills.check`): the Spanish answer check of her words against the answer,
+**the verb form deciding** — `right` (form + sentence) / `verb_ok` (the form; the rest differs: counts as right) /
+`other_form` (another form of the same verb: "你说的「iba」是 过去未完成时 · 我/他") / `wrong` (the verb isn't there) /
+`empty`. Capitals and punctuation never matter, a stress-neutral accent (se / sé) is fine, a stress-moving one is
+another word (fue ≠ fui).
+
+**A run** (`es-app/…/es/ui/drills/`; `DrillSession` is the pure state machine, unit-tested): the set shuffled; on each
+prompt the microphone opens at once and the timer runs (**6 / 10 / 15 秒 / 不计时**, remembered); ⏹ 说完了 — or the
+time runs out, and what she said so far is checked → a **ding** (right) or **buzz** (wrong), short tones made on the
+phone (`DrillChime`, AudioTrack, offline) · 🔥 **连对** streak · the answer with its verb form marked, what we heard, the
+form she said · **其实我说对了** when the recogniser got it wrong (it counts as right) · 🎤 再说一次 (practice: the first
+answer is the score) · a whole sentence right moves on by itself after 1.6 s. At the end: the score, the best streak,
+the sentences she missed and **再练错的**. Per set her best streak and last score stay on the phone (`DrillStore`,
+`filesDir/es-drills.json`, cleared with the account); nothing goes to the server.
+
+**Offline — self-check**: without a connection (at the start, or a take that comes back offline / signed out), and
+without microphone permission, she says it aloud, taps **看答案** (or the time runs out) and decides: **我说对了 / 没说对**.
+A take that can't be transcribed once (failed) is self-checked for that prompt only.
+
 ## Cost guard and analytics
 
 `POST /api/es/notes` and the role-play's `POST /api/es/roleplay`, `…/:id/turns`, `…/:id/end` are in the **`ai`**
 cost group and `GET /api/es/voices/samples` (TTS the first time) in the **`tts`** group (`costGroupFor`, tested).
+
+跟读 and 动词变位 add no endpoint (transcription is the existing `/api/transcribe*`, in its group). Analytics:
+`es.shadow_start { sentences }`, `es.shadow_take { via, verdict, duration_ms, speed }`, `es.shadow_play { which, speed }`,
+`es.shadow_rated { rating }`, `es.shadow_end { practised, duration_ms }`, `es.drill_start { set, mode, timer }`,
+`es.drill_answer { set, tense, result, ms, mode }`, `es.drill_end { set, answered, right, best_streak, duration_ms, done }`.
 
 Analytics: wave 1 records the existing server event **`server.content_created { kind: 'note', count: 1,
 via: 'es' }`** for every Spanish note. The `es.*` catalogue events (and an `es-android` platform) are
@@ -419,7 +494,9 @@ Cost guard (`ai`): `POST /api/es/captures`, `/transcribe`, `/:id/retry`. Analyti
 ## Code map
 
 - `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints), `answer.ts` (the speaking card's answer check, ported to core `es/EsAnswer.kt`),
-  `roleplay.ts` (情景对话: scenarios, levels, request / summary checks)
+  `roleplay.ts` (情景对话: scenarios, levels, request / summary checks), `shadow.ts` (跟读: which sentences, the order),
+  `conjugation.ts` (动词变位's engine), `drills.ts` (the drill sets + the verb-focused check) — ported to core `es/EsShadow.kt`,
+  `EsConjugation.kt`, `EsDrills.kt` (+ generated `EsConjugationData.kt`)
 - `worker/src/db/migrations/0172_es_accounts.sql`
 - `worker/src/services/google-sign-in.ts` — the callback's account decision, per app
 - `worker/src/services/es/` — `app-guard.ts` (allowlist), `scope.ts` (zh-only SQL), `tts.ts`, `jobs.ts`, `fill.ts`
@@ -429,9 +506,9 @@ Cost guard (`ai`): `POST /api/es/captures`, `/transcribe`, `/:id/retry`. Analyti
   `card.ts` (＋ 加成口语卡片); `worker/src/services/claude-agent/contexts/es-roleplay.ts` — the `es_roleplay` context
 - `worker/src/services/es/captures/` — `store.ts` (all `es_captures` SQL), `write.ts` (Claude), `job.ts`, `transcribe.ts`
 - `worker/src/db/migrations/0175_es_captures.sql`, `shared/es/captures.ts`
-- App: `android-lab/es-app/…/es/audio/` (EsRecorder), `ui/SpeakingCard.kt` + `ui/StudyRoute.kt` (口语卡片), `ui/roleplay/` (情景对话)
+- App: `android-lab/es-app/…/es/audio/` (EsRecorder), `ui/SpeakingCard.kt` + `ui/StudyRoute.kt` (口语卡片), `ui/roleplay/` (情景对话), `ui/shadow/` (跟读), `ui/drills/` (动词变位)
 - Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `es-roleplay-sqlite.test.ts`,
-  `shared/es/standard.test.ts`, `shared/es/answer.test.ts`, `shared/es/roleplay.test.ts`; the harness's `__tests__/harness|memory|privacy.test.ts` cover `es_roleplay`
+  `shared/es/standard.test.ts`, `shared/es/answer.test.ts`, `shared/es/roleplay.test.ts`, `shared/es/shadow|conjugation|drills.test.ts`, core `EsShadowParityTest` / `EsConjugationParityTest`, es-app `ShadowTest`, `DrillSessionTest`, `ShadowDrillScreenshots`; the harness's `__tests__/harness|memory|privacy.test.ts` cover `es_roleplay`
 
 ## Not in wave 1
 

@@ -34,6 +34,8 @@ fun HomeRoute(
     onCaptures: () -> Unit = {},
     onSpeaking: () -> Unit = {},
     onRolePlay: () -> Unit = {},
+    onShadow: () -> Unit = {},
+    onDrills: () -> Unit = {},
 ) {
     val status by app.repo.status.collectAsState()
     val version by app.repo.dataVersion.collectAsState()
@@ -54,6 +56,7 @@ fun HomeRoute(
                 syncLine = Zh.syncLine(status.running, status.lastSyncAt, status.unsynced, status.error, System.currentTimeMillis()),
                 signedOut = status.signedOut,
                 speakingDue = queue?.let { q -> speakingQueue(q).let { StudyQueue.counts(it.dueCards, it.reviewedNoteIds).total } },
+                shadowSentences = app.safely("shadow count") { dev.jeromeswannack.chineselearning.es.ui.shadow.shadowItems(app).size },
             )
         }
     }
@@ -64,6 +67,7 @@ fun HomeRoute(
             onCapture = onCapture, onCaptures = onCaptures, onRolePlay = onRolePlay,
             onCaptureUsed = { markCaptureUsed(app, it, true) }, onCaptureNotYet = { putOffCapture(app, it) },
             onSpeaking = onSpeaking,
+            onShadow = onShadow, onDrills = onDrills,
         ),
     )
 }
