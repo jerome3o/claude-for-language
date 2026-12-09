@@ -390,6 +390,23 @@
   min-height: 44px;
 }
 
+.audio-window-field {
+  margin: 0 0 0.75rem 2rem;
+  max-width: 28rem;
+}
+
+.audio-window-field .audio-muted {
+  margin: 0;
+}
+
+.audio-window-line {
+  font-size: 0.875rem;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: var(--radius-md);
+  background: var(--color-background);
+}
+
 .audio-backlog-result {
   font-size: 0.875rem;
   margin: 0.5rem 0 0;

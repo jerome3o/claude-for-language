@@ -138,6 +138,8 @@ async function settingsView(env: Env) {
       stored_primary: policy.primary,
       primary_unavailable: policy.primaryUnavailable,
       current_providers: policy.acceptable,
+      // docs/AUDIO.md "Upgrade window": null = no window (every backup clip is remade, or none).
+      upgrade_window: policy.upgradeWindow ? { days: policy.upgradeWindow.days, providers: policy.upgradeWindow.providers } : null,
       // The rate each provider speaks the card speed (0.6) and conversations (its own conversation_rate) at.
       rates: Object.fromEntries(
         TTS_PROVIDERS.map((id) => [id, { cards: id === 'minimax' ? speed : providerRate(config.providers[id], speed), conversations: config.providers[id].conversation_rate }]),
@@ -178,7 +180,7 @@ routes.put('/admin/audio/settings', async (c) => {
   await Promise.all(
     TTS_PROVIDERS.map((id) => limiterStub(c.env, id)?.snapshot({ provider: id, maxRpm: config.providers[id].max_rpm }).catch(() => null)),
   );
-  console.log(JSON.stringify({ type: 'tts_settings', event: 'updated', stored_order: config.stored_order, live_order: config.live_order, upgrade: config.upgrade_backup_clips }));
+  console.log(JSON.stringify({ type: 'tts_settings', event: 'updated', stored_order: config.stored_order, live_order: config.live_order, upgrade: config.upgrade_backup_clips, upgrade_window_days: config.upgrade_backup_window_days }));
   return c.json(await settingsView(c.env));
 });
 

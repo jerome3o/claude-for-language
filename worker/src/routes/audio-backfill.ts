@@ -6,11 +6,21 @@
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import { adminMiddleware } from '../middleware/auth';
-import { backfillCounts, etaMinutes, priorityUserIds, selectBackfill, throughputPerMinute } from '../services/tts/backfill';
+import {
+  backfillCounts,
+  etaMinutes,
+  priorityUserIds,
+  selectBackfill,
+  throughputPerMinute,
+  upgradeWindowCounts,
+  upgradeWindowFor,
+  type UpgradeWindowCounts,
+} from '../services/tts/backfill';
 import { LIMITER_NAME } from '../services/tts/limiter';
 import { enqueueClip, startPump } from '../services/tts/queue';
 import { TTS_MODEL, ttsSettings } from '../services/tts/settings';
-import { loadTtsConfig, storedClipPolicy } from '../services/tts/config';
+import { loadTtsConfig, storedClipPolicy, type StoredClipPolicy } from '../services/tts/config';
+import { TTS_PROVIDER_NAMES, UPGRADE_WINDOW_MAX_DAYS, UPGRADE_WINDOW_MIN_DAYS, type TtsProviderId } from '@shared/tts';
 import { providerStatuses } from './audio-settings';
 import { limiterConfig } from '../services/tts/bucket';
 import { callMiniMaxTTS, forgetKnownAccountPauses } from '../services/audio';
@@ -57,16 +67,65 @@ async function snapshot(env: Env): Promise<LimiterSnapshot | null> {
   }
 }
 
+/**
+ * The backup clips a window of `days` would remake — the backups of the stored order (as
+ * `buildStoredClipPolicy` would make them with upgrade on and that window). Null = no backup.
+ */
+export function previewWindow(policy: Pick<StoredClipPolicy, 'order' | 'hashes'>, days: number): { days: number; providers: TtsProviderId[]; hashes: string[] } | null {
+  const first = policy.order[0];
+  const backups = policy.order.slice(1).filter((p) => policy.hashes[p] !== policy.hashes[first]);
+  return backups.length ? { days, providers: backups, hashes: backups.map((p) => policy.hashes[p]) } : null;
+}
+
+/** `?upgrade_window_preview_days=` → 1–60, else null. */
+export function previewDays(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= UPGRADE_WINDOW_MIN_DAYS && n <= UPGRADE_WINDOW_MAX_DAYS ? n : null;
+}
+
+/** The window's cost scope, as `audio_backfill_status` shows it. */
+export function upgradeWindowView(
+  counts: UpgradeWindowCounts,
+  providers: TtsProviderId[],
+  primary: TtsProviderId | null,
+  perMinute: number,
+  now: number,
+  preview: boolean,
+) {
+  const eta = etaMinutes(counts.clips, perMinute);
+  const n = (x: number) => x.toLocaleString('en-US');
+  const etaText = eta === null ? '' : eta === 0 ? '' : ` (~${eta < 90 ? `${eta} min` : `${Math.round(eta / 6) / 10} h`} at the current rate)`;
+  return {
+    days: counts.days,
+    providers,
+    clips: counts.clips,
+    kept_backup_clips: counts.kept,
+    by_kind: counts.by_kind,
+    eta_minutes: eta,
+    eta_at: eta === null ? null : new Date(now + eta * 60_000).toISOString(),
+    preview,
+    summary:
+      `${preview ? 'preview — ' : ''}upgrade window: ${counts.days} day${counts.days === 1 ? '' : 's'} → ${n(counts.clips)} clip${counts.clips === 1 ? '' : 's'} ` +
+      `to remake with ${primary ? TTS_PROVIDER_NAMES[primary] : 'the first provider'}${etaText}; ${n(counts.kept)} ${providers.map((p) => TTS_PROVIDER_NAMES[p]).join(' / ')} clips kept`,
+  };
+}
+
 routes.get('/admin/audio/backfill', async (c) => {
   const now = Date.now();
   const config = await loadTtsConfig(c.env);
   const settings = ttsSettings(c.env, config.providers.minimax.voices.default);
   const policy = await storedClipPolicy(c.env);
-  const [counts, limiter, accountWaiting, providers] = await Promise.all([
-    backfillCounts(c.env.DB, { now, settingsHash: settings.hash, acceptableHashes: policy.acceptableHashes }),
+  const upgradeWindow = await upgradeWindowFor(c.env.DB, policy.upgradeWindow, now, c.env.ADMIN_EMAIL);
+  // Read-only "what would a window of N days cost?" (whatever the settings are now).
+  const previewN = previewDays(c.req.query('upgrade_window_preview_days'));
+  const preview = previewN ? previewWindow(policy, previewN) : null;
+  const [counts, limiter, accountWaiting, providers, previewCounts] = await Promise.all([
+    backfillCounts(c.env.DB, { now, settingsHash: settings.hash, acceptableHashes: policy.acceptableHashes, upgradeWindow }),
     snapshot(c.env),
     accountFailureCount(c.env.DB, now).catch(() => null),
     providerStatuses(c.env, config, now),
+    preview ? upgradeWindowFor(c.env.DB, preview, now, c.env.ADMIN_EMAIL).then((w) => (w ? upgradeWindowCounts(c.env.DB, w) : null)) : Promise.resolve(null),
   ]);
   // The learned (AIMD) rate, not the env cap: that is what the backlog drains at.
   const cfg = limiterConfig(limiter?.learned_rpm ?? 8, !!limiter?.night_until);
@@ -92,8 +151,22 @@ routes.get('/admin/audio/backfill', async (c) => {
       primary_unavailable: policy.primaryUnavailable,
       current_providers: policy.acceptable,
       upgrade_backup_clips: config.upgrade_backup_clips,
+      upgrade_backup_window_days: config.upgrade_backup_window_days,
       live_order: config.live_order,
     },
+    // docs/AUDIO.md "Upgrade window": the backup clips the backfill remakes (notes due within N days) and the ones it keeps.
+    upgrade_window:
+      counts.upgrade_window && policy.upgradeWindow
+        ? upgradeWindowView(counts.upgrade_window, policy.upgradeWindow.providers, policy.primary, throughput.per_minute, now, false)
+        : null,
+    ...(previewN
+      ? {
+          upgrade_window_preview:
+            previewCounts && preview
+              ? upgradeWindowView(previewCounts, preview.providers, policy.primary, throughput.per_minute, now, true)
+              : { days: previewN, clips: 0, summary: 'No backup provider in the stored order: nothing to upgrade.' },
+        }
+      : {}),
     settings: { model: settings.model, voice: settings.voice, speed: settings.speed, hash: settings.hash },
     backlog: counts.backlog,
     kinds: counts.kinds,
@@ -154,8 +227,11 @@ routes.post('/admin/audio/backfill/run', async (c) => {
       limit,
       userIds: await priorityUserIds(c.env.DB, c.env.ADMIN_EMAIL, now),
       acceptableHashes: policy.acceptableHashes,
+      upgradeWindow: await upgradeWindowFor(c.env.DB, policy.upgradeWindow, now, c.env.ADMIN_EMAIL),
     });
-    for (const item of items) if (await enqueueClip(c.env, { kind: item.kind, id: item.id }, { priority: 'batch' })) queued++;
+    for (const item of items) {
+      if (await enqueueClip(c.env, { kind: item.kind, id: item.id }, { priority: 'batch', upgrade: item.tier === 'upgrade' })) queued++;
+    }
   }
   await startPump(c.env);
   return c.json({ pump_started: true, queued });
