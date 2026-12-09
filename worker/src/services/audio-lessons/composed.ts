@@ -43,6 +43,7 @@ export function previewBody(p: ComposedPrepared) {
     estimate_minutes: preview.estimate_minutes,
     chapters: preview.chapters.map((c) => ({ title: c.title, at: c.at })),
     transcript_preview: preview.transcript,
+    ...(preview.say_points.length ? { say_points: preview.say_points } : {}),
     clips: preview.clips,
     segments: preview.segments,
     tts_chars: preview.tts_chars,

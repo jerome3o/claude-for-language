@@ -374,3 +374,55 @@ describe('composed audio lessons — clip blocks', () => {
     expect((await q.getAudioLesson(db, id))!.error).toMatch(/Couldn't cut the lesson clip .*the lesson recording is gone/);
   });
 });
+
+describe('composed audio lessons — say blocks (docs/AUDIO_LESSONS.md "Say it back")', () => {
+  const SAY_PLAN = {
+    version: 1,
+    title: '跟我说',
+    blocks: [
+      { type: 'drill', hanzi: '我打算去爬山。', english: "I'm planning to go hiking." },
+      { type: 'say', hanzi: '我打算去爬山。', english: "I'm planning to go hiking.", times: 3 },
+      { type: 'en', text: 'How would you say: what are you doing at the weekend?' },
+      { type: 'say', hanzi: '你周末做什么？', english: 'What are you doing at the weekend?', model_before: false, prompt: '你应该说：' },
+    ],
+  };
+
+  it('the dry run lists the turns with their times', async () => {
+    const res = await app(STUDENT)('POST', '/api/audio-lessons/composed/preview', { plan: SAY_PLAN });
+    expect(res.body.problems).toEqual([]);
+    expect(res.body.say_points).toHaveLength(2);
+    expect(res.body.say_points[0]).toMatchObject({ hanzi: '我打算去爬山。', times: 3, max_tries: 6, listen_ms: 6000, check: 'repeat', model: 'before' });
+    expect(res.body.say_points[1]).toMatchObject({ model: 'after' });
+    // The chime is not TTS and not in the transcript.
+    expect(res.body.transcript_preview.map((r: { text: string }) => r.text)).not.toContain('🔔');
+  });
+
+  it('the job makes the chime itself (never TTS) and the detail carries the turns, timed on the file', async () => {
+    const res = await app(STUDENT)('POST', '/api/audio-lessons', { format: 'composed', plan: SAY_PLAN });
+    expect(res.status).toBe(202);
+    const id = res.body.lesson.id as string;
+    const spoken: string[] = [];
+    const speak = async (clip: { text: string; rate: number; lang: string }) => {
+      spoken.push(clip.text);
+      return { ok: true as const, bytes: fakeClip(clip.text, clip.rate), provider: 'azure' as const, voice: 'v' };
+    };
+    expect(await runAudioLessonJob(env(), id, { speak: speak as never, requeue: async () => {} })).toBe('done');
+    expect(spoken).not.toContain('🔔');
+    expect(spoken.filter((t) => t === '你来说：')).toHaveLength(1);
+    const row = (await q.getAudioLesson(db, id))!;
+    const detail = q.lessonDetail(row);
+    expect(detail.status).toBe('ready');
+    const pts = detail.say_points!;
+    expect(pts).toHaveLength(2);
+    expect(pts[0]).toMatchObject({ index: 0, hanzi: '我打算去爬山。', times: 3, check: 'repeat' });
+    expect(pts[0].model_end_ms).toBe(pts[0].at_ms);
+    expect(pts[1].model_start_ms).toBe(pts[1].resume_ms);
+    for (const p of pts) expect(p.resume_ms).toBeGreaterThan(p.at_ms);
+    expect(pts[1].at_ms).toBeLessThan(detail.duration_ms!);
+    // The file is valid lesson MP3 throughout (the chime encoded like a lesson clip).
+    const file = bucket.get(row.audio_key!)!;
+    const frames = parseMp3Frames(file).frames;
+    expect(frames.length).toBeGreaterThan(10);
+    expect(Math.abs(frames.length * 24 - detail.duration_ms!)).toBeLessThanOrEqual(48);
+  });
+});

@@ -25,8 +25,10 @@ export const TranscriptLine = forwardRef<
     onSeek: (ms: number) => void;
     /** Flagged "Too hard" on this device (docs/AUDIO_LESSONS.md "Feedback while listening"). */
     flagged?: boolean;
+    /** A say turn follows this line (docs/AUDIO_LESSONS.md "Say it back"): "🎤 ×3", ✓ once done. */
+    say?: { times: number; done: boolean };
   }
->(function TranscriptLine({ row, current, showPinyin, showEnglish, known, onSeek, flagged }, ref) {
+>(function TranscriptLine({ row, current, showPinyin, showEnglish, known, onSeek, flagged, say }, ref) {
   const explorer = useExplorer();
   const zh = row.lang === 'zh';
   // "×3", or line by line's "×3 +1" (three times, the English, once more).
@@ -53,6 +55,11 @@ export const TranscriptLine = forwardRef<
         {repeat.text && (
           <span className="al-line-repeat" aria-label={repeat.aria} title={repeat.aria}>
             {repeat.text}
+          </span>
+        )}
+        {say && (
+          <span className={`al-say-badge ${say.done ? 'is-done' : ''}`} aria-label={say.done ? 'Your turn — done' : `Your turn — say it ${say.times} times`} data-testid="al-say-badge">
+            {say.done ? '🎤 ✓' : `🎤 ×${say.times}`}
           </span>
         )}
         {flagged && (

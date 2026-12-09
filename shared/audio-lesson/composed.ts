@@ -25,8 +25,8 @@ import { applyYiBuToneChanges } from '../pinyin/toneChange';
 import { hasHan, PAUSES, RATES, ScriptBuilder, sleepTranslationText, splitChineseSentences } from './compile';
 import { dialogueToneLines } from './dialogue-tones';
 import { buildTimeline, durationLabel, formatClock, repeatLabel, transcriptRows } from './timeline';
-import { estimateScriptMs, speechKey, uniqueSpeech, validateScript } from './validate';
-import type { AudioLessonScript, Gender, LessonClipRef, LessonWord, ScriptSpeaker, SpeechSegment, VoiceRole } from './types';
+import { CUE_ESTIMATE_MS, estimateScriptMs, speechKey, uniqueSpeech, validateScript } from './validate';
+import type { AudioLessonScript, Gender, LessonClipRef, LessonWord, PauseSegment, SayMarker, ScriptSpeaker, SpeechSegment, VoiceRole } from './types';
 import {
   COMPOSED_BLOCK_TYPES,
   COMPOSED_CLIP_SPEAKERS,
@@ -34,10 +34,13 @@ import {
   COMPOSED_EN_VOICES,
   COMPOSED_LIMITS,
   COMPOSED_RATES,
+  COMPOSED_SAY,
+  COMPOSED_SAY_CHECKS,
   COMPOSED_SPEC_VERSION,
   COMPOSED_ZH_VOICES,
   type ComposedRate,
   type ComposedRateName,
+  type ComposedSayCheck,
 } from './composed-limits';
 
 export * from './composed-limits';
@@ -192,6 +195,29 @@ export interface ClipBlock extends BlockBase {
   label?: string;
 }
 
+/**
+ * The learner's turn (docs/AUDIO_LESSONS.md "Say it back"): a chime, the prompt ("你来说："), the model
+ * sentence, then a pause. Hands-free, the player stops there, listens, checks the take (the spoken-answer
+ * rule) and dings, until `times` right takes or `max_tries`; listening passively it is just the pause.
+ */
+export interface SayBlock extends BlockBase, ComposedLine {
+  type: 'say';
+  /** How a take is judged; only "repeat" (this exact sentence) so far — the default. */
+  check?: ComposedSayCheck;
+  /** Said (teacher voice) before the turn; default "你来说：". */
+  prompt?: string;
+  /** Right takes needed (1–5, default 3). */
+  times?: number;
+  /** Takes before moving on (times–10, default 6). */
+  max_tries?: number;
+  /** How long the microphone waits for him to start (2000–20000, default 6000). */
+  listen_ms?: number;
+  /** The model sentence before the turn (default true); false = after it (he recalls it first). */
+  model_before?: boolean;
+  rate?: ComposedRate;
+  voice?: ComposedZhVoice;
+}
+
 /** What the worker found for a clip block: where to cut it, and what was said there (the transcript). */
 export interface ResolvedComposedClip {
   ref: LessonClipRef;
@@ -208,7 +234,7 @@ export function defaultClipLabel(speaker: LessonClipRef['speaker']): string {
 
 export type ComposedBlock =
   | ChapterBlock | ZhBlock | EnBlock | PauseBlock | SequenceBlock
-  | DrillBlock | WordFocusBlock | StructureBlock | ExchangeBlock | RetellBlock | RecallBlock | ClipBlock;
+  | DrillBlock | WordFocusBlock | StructureBlock | ExchangeBlock | RetellBlock | RecallBlock | ClipBlock | SayBlock;
 
 
 export interface ComposedSpeaker { name?: string; gender?: Gender }
@@ -254,6 +280,17 @@ export function composedRate(rate: ComposedRate | undefined, fallback: ComposedR
   if (typeof rate === 'number' && Number.isFinite(rate)) return Math.round(rate * 100) / 100;
   if (typeof rate === 'string' && Object.prototype.hasOwnProperty.call(COMPOSED_RATES, rate)) return COMPOSED_RATES[rate as ComposedRateName];
   return COMPOSED_RATES[fallback];
+}
+
+/**
+ * The pause a say turn leaves in the file (what a passive listener gets to say it in): about the sentence's
+ * length once and a bit, plus 1.8 s, within 3–12 s, in whole 100 ms.
+ */
+export function sayGapMs(hanzi: string, rate: number): number {
+  const han = [...hanzi].filter((c) => hasHan(c)).length;
+  const said = (han * 260) / (rate > 0 ? rate : 0.6) + 300;
+  const ms = Math.round((said * 1.2 + 1800) / 100) * 100;
+  return Math.min(COMPOSED_SAY.maxGapMs, Math.max(COMPOSED_SAY.minGapMs, ms));
 }
 
 function lineOf(l: ComposedLine): { hanzi: string; pinyin: string; english: string } {
@@ -522,6 +559,45 @@ class Composer {
         if (r.english) seg.english = r.english;
         this.b.segments.push(seg);
         this.pause(block.after_ms ?? D.clipAfter);
+        return;
+      }
+      case 'say': {
+        // The chime ("your turn"), the prompt, the model sentence, then the turn's own pause — the
+        // player stops at its start (hands-free) or plays through it (passive). model_before false:
+        // the model comes after the pause, as the answer.
+        const l = lineOf(block);
+        const rate = composedRate(block.rate, 'slow');
+        const voice = block.voice ?? 'teacher';
+        this.ensureChapter();
+        const cue: SpeechSegment = { kind: 'speech', lang: 'zh', voice: 'cue', text: '🔔', rate: 1, chapter: this.b.ch, cue: 'say' };
+        this.b.segments.push(cue);
+        this.pause(250);
+        const prompt = (block.prompt ?? '').trim() || COMPOSED_SAY.defaultPrompt;
+        this.zh('teacher', { hanzi: prompt, pinyin: autoLinePinyin(prompt) }, composedRate(undefined, 'normal'));
+        this.pause(400);
+        const modelBefore = block.model_before !== false;
+        let modelSegment = -1;
+        if (modelBefore) {
+          modelSegment = this.b.segments.length;
+          this.zh(voice, l, rate);
+        }
+        const marker: SayMarker = {
+          check: block.check ?? 'repeat',
+          hanzi: l.hanzi,
+          times: block.times ?? COMPOSED_SAY.times,
+          max_tries: block.max_tries ?? Math.max(COMPOSED_SAY.maxTries, block.times ?? COMPOSED_SAY.times),
+          listen_ms: block.listen_ms ?? COMPOSED_SAY.listenMs,
+          model_segment: modelSegment,
+        };
+        if (l.pinyin) marker.pinyin = l.pinyin;
+        if (l.english) marker.english = l.english;
+        const turn: PauseSegment = { kind: 'pause', ms: sayGapMs(l.hanzi, rate), chapter: this.b.ch, say: marker };
+        this.b.segments.push(turn);
+        if (!modelBefore) {
+          marker.model_segment = this.b.segments.length;
+          this.zh(voice, l, rate);
+        }
+        this.pause(block.after_ms ?? COMPOSED_SAY.after);
         return;
       }
     }
@@ -808,6 +884,26 @@ class Checker {
         if (b.label !== undefined && (!str(b.label) || b.label.length > COMPOSED_LIMITS.maxClipLabelChars)) this.push(`${where}.label: 1–${COMPOSED_LIMITS.maxClipLabelChars} characters`);
         return;
       }
+      case 'say': {
+        this.line(where, b);
+        if (b.check !== undefined && !(COMPOSED_SAY_CHECKS as readonly unknown[]).includes(b.check)) {
+          this.push(`${where}.check: one of ${COMPOSED_SAY_CHECKS.join(', ')} (say this exact sentence) — leave it out for "repeat"`);
+        }
+        if (b.prompt !== undefined) {
+          this.zhText(`${where}.prompt`, b.prompt);
+          if (str(b.prompt) && [...b.prompt].length > COMPOSED_SAY.maxPromptChars) this.push(`${where}.prompt: a short line (at most ${COMPOSED_SAY.maxPromptChars} characters), e.g. "你来说：" or "你应该说："`);
+        }
+        this.count(`${where}.times`, b.times, 1, COMPOSED_SAY.maxTimes);
+        const times = isInt(b.times, 1, COMPOSED_SAY.maxTimes) ? (b.times as number) : COMPOSED_SAY.times;
+        this.count(`${where}.max_tries`, b.max_tries, times, COMPOSED_SAY.maxTriesLimit);
+        if (b.listen_ms !== undefined && !isInt(b.listen_ms, COMPOSED_SAY.minListenMs, COMPOSED_SAY.maxListenMs)) {
+          this.push(`${where}.listen_ms: whole milliseconds ${COMPOSED_SAY.minListenMs}–${COMPOSED_SAY.maxListenMs}`);
+        }
+        if (b.model_before !== undefined && typeof b.model_before !== 'boolean') this.push(`${where}.model_before: true or false`);
+        this.rate(`${where}.rate`, b.rate);
+        this.zhVoice(`${where}.voice`, b.voice);
+        return;
+      }
       case 'recall':
         this.english(`${where}.english`, b.english, { required: true, mixed: true });
         this.zhText(`${where}.hanzi`, b.hanzi);
@@ -851,6 +947,8 @@ export function composedPlanShapeProblems(raw: unknown): string[] {
   if (Array.isArray(blocks)) {
     const clips = blocks.filter((b) => b && typeof b === 'object' && (b as { type?: unknown }).type === 'clip').length;
     if (clips > COMPOSED_LIMITS.maxClips) c.push(`blocks: at most ${COMPOSED_LIMITS.maxClips} clip blocks (${clips})`);
+    const says = blocks.filter((b) => b && typeof b === 'object' && (b as { type?: unknown }).type === 'say').length;
+    if (says > COMPOSED_SAY.maxBlocks) c.push(`blocks: at most ${COMPOSED_SAY.maxBlocks} say blocks (${says})`);
   }
   return c.problems;
 }
@@ -866,6 +964,8 @@ export interface ComposedPreview {
   chapters: Array<{ title: string; at: string; start_ms: number }>;
   /** The transcript as the player shows it, timed with estimated clip lengths (a lesson clip: "🎙 label" + what was said). */
   transcript: Array<{ at: string; text: string; pinyin?: string; english?: string; repeat?: string; clip?: string }>;
+  /** The learner's turns (say blocks), timed with the estimate. */
+  say_points: Array<{ at: string; hanzi: string; pinyin?: string; english?: string; check: string; times: number; max_tries: number; listen_ms: number; model: 'before' | 'after' }>;
   /** Distinct clips to record (the TTS cost) and script segments. */
   clips: number;
   segments: number;
@@ -876,6 +976,7 @@ export interface ComposedPreview {
 /** Estimated length of one clip (the same rule as estimateScriptMs). */
 function estimateSpeechMs(s: SpeechSegment): number {
   if (s.clip) return s.clip.to_ms - s.clip.from_ms;
+  if (s.cue) return CUE_ESTIMATE_MS;
   if (s.lang === 'zh') return ([...s.text].filter((c) => hasHan(c)).length * 260) / s.rate + 300;
   return (s.text.split(/\s+/).length * 380) / s.rate + 200;
 }
@@ -889,7 +990,7 @@ export function previewComposedLesson(
   /** The worker's resolution of the `clip` blocks (by block index) and what it could not resolve. */
   clips: { resolved: ReadonlyMap<number, ResolvedComposedClip>; problems: string[] } = { resolved: new Map(), problems: [] },
 ): ComposedPreview {
-  const empty: ComposedPreview = { problems: [], script: null, estimate_ms: 0, estimate_minutes: 0, chapters: [], transcript: [], clips: 0, segments: 0, tts_chars: { zh: 0, en: 0 } };
+  const empty: ComposedPreview = { problems: [], script: null, estimate_ms: 0, estimate_minutes: 0, chapters: [], transcript: [], say_points: [], clips: 0, segments: 0, tts_chars: { zh: 0, en: 0 } };
   const shape = composedPlanShapeProblems(raw);
   if (shape.length) return { ...empty, problems: shape };
   const plan = raw as ComposedPlan;
@@ -927,10 +1028,21 @@ export function previewComposedLesson(
         ...(label ? { repeat: label } : {}),
       };
     }),
+    say_points: (timeline.say_points ?? []).map((p) => ({
+      at: formatClock(p.at_ms),
+      hanzi: p.hanzi,
+      ...(p.pinyin ? { pinyin: p.pinyin } : {}),
+      ...(p.english ? { english: p.english } : {}),
+      check: p.check,
+      times: p.times,
+      max_tries: p.max_tries,
+      listen_ms: p.listen_ms,
+      model: p.model_start_ms < p.at_ms ? ('before' as const) : ('after' as const),
+    })),
     clips: unique.length,
     segments: script.segments.length,
     tts_chars: {
-      zh: unique.filter((u) => u.lang === 'zh' && !u.clip).reduce((n, u) => n + [...u.text].length, 0),
+      zh: unique.filter((u) => u.lang === 'zh' && !u.clip && !u.cue).reduce((n, u) => n + [...u.text].length, 0),
       en: unique.filter((u) => u.lang === 'en').reduce((n, u) => n + u.text.length, 0),
     },
   };
@@ -961,6 +1073,7 @@ export function composedPlanLines(plan: ComposedPlan): Array<{ hanzi: string; pi
       case 'exchange': b.lines.forEach(add); break;
       case 'retell': retellSentences(b).forEach(add); break;
       case 'recall': add({ hanzi: b.hanzi, pinyin: b.pinyin, english: b.english }); break;
+      case 'say': add(b); break;
       default: break;
     }
   }

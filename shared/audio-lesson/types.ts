@@ -69,7 +69,12 @@ export type VoiceRole =
    * Not a voice: real audio cut from a recorded video lesson (a composed lesson's `clip` block,
    * docs/AUDIO_LESSONS.md "Lesson clips"); the segment carries `clip` and is never sent to TTS.
    */
-  | 'recording';
+  | 'recording'
+  /**
+   * Not a voice: a short synthesised chime made by the worker (a composed lesson's `say` block: "your
+   * turn"); the segment carries `cue` and is never sent to TTS nor shown in the transcript.
+   */
+  | 'cue';
 
 /**
  * Where a lesson clip comes from (a composed lesson's `clip` block, resolved by the worker when the
@@ -109,12 +114,40 @@ export interface SpeechSegment {
   display?: string;
   /** voice "recording": the lesson moment this segment plays (`text` is what was said, as transcribed). */
   clip?: LessonClipRef;
+  /** voice "cue": which chime (the worker synthesises it; `text` is only a label). */
+  cue?: LessonCue;
+}
+
+/** The chimes a lesson file can hold (worker services/audio-lessons/cue.ts). */
+export type LessonCue = 'say';
+
+/**
+ * A `say` block's turn (docs/AUDIO_LESSONS.md "Say it back"), carried by the pause the file leaves for it:
+ * in hands-free mode the player stops at the START of this pause, listens and checks; passively it is
+ * just the pause.
+ */
+export interface SayMarker {
+  /** How a take is judged: "repeat" = say this sentence (the spoken-answer rule). Future kinds are added here. */
+  check: 'repeat';
+  hanzi: string;
+  pinyin?: string;
+  english?: string;
+  /** Correct takes needed. */
+  times: number;
+  /** Takes before the player plays the model once more and moves on. */
+  max_tries: number;
+  /** How long the microphone waits for the learner to start. */
+  listen_ms: number;
+  /** Index in `segments` of the model sentence (the player plays it again from the file). */
+  model_segment: number;
 }
 
 export interface PauseSegment {
   kind: 'pause';
   ms: number;
   chapter: number;
+  /** A say block's turn: the player stops here (docs/AUDIO_LESSONS.md "Say it back"). */
+  say?: SayMarker;
 }
 
 export type ScriptSegment = SpeechSegment | PauseSegment;
@@ -315,6 +348,30 @@ export interface AudioLessonTranscriptLine {
   label?: string;
 }
 
+/**
+ * A say point as the players see it (timed by `buildTimeline`, stored with the chapters and transcript):
+ * where to stop and listen, where to carry on, where the model sentence is in the file, what to check.
+ */
+export interface AudioLessonSayPoint {
+  /** 0, 1, 2 … in the order they come. */
+  index: number;
+  /** The start of the turn's pause: hands-free stops the audio here. */
+  at_ms: number;
+  /** The end of that pause: where the lesson carries on. */
+  resume_ms: number;
+  /** The model sentence in the file (said before the pause, or after it with model_before false). */
+  model_start_ms: number;
+  model_end_ms: number;
+  check: 'repeat';
+  hanzi: string;
+  pinyin?: string;
+  english?: string;
+  times: number;
+  max_tries: number;
+  listen_ms: number;
+  chapter: number;
+}
+
 // ---------- The API's shapes (worker routes/audio-lessons.ts) ----------
 
 export type AudioLessonStatus = 'queued' | 'writing' | 'speaking' | 'rendering' | 'ready' | 'failed';
@@ -415,6 +472,8 @@ export interface AudioLessonDetail extends AudioLessonSummary {
   for_relationship_id: string | null;
   /** Story: "The text is long: this lesson covers the first …" when part of the text was left out. */
   notice?: string | null;
+  /** Composed lessons with `say` blocks: the learner's turns (hands-free mode; docs/AUDIO_LESSONS.md "Say it back"). */
+  say_points?: AudioLessonSayPoint[];
 }
 
 /**
