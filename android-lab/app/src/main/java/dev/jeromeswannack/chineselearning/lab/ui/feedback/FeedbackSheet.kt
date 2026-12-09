@@ -211,7 +211,7 @@ fun FeedbackScreenshot(app: LabApp, url: String) {
             runCatching {
                 val dir = java.io.File(app.cacheDir, "feedback-shots").apply { mkdirs() }
                 val file = java.io.File(dir, url.hashCode().toUInt().toString(16) + ".img")
-                if (!file.exists() || file.length() == 0L) app.repo.api.download(dev.jeromeswannack.chineselearning.lab.Config.audioUrl(url), file)
+                if (!file.exists() || file.length() == 0L) app.repo.api.download(dev.jeromeswannack.chineselearning.lab.Config.audioUrl(url, app.repo.api.baseUrl), file)
                 BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() ?: error("not a picture")
             }
         }

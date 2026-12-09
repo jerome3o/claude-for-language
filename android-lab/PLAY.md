@@ -79,7 +79,7 @@ The API cannot create the very first release of a new app, so upload one bundle 
    (or "Start rollout to Internal testing").
 4. If the console asks for app content first (privacy policy, app access, ads, content rating,
    target audience, data safety, **foreground service permissions**), fill those in — the privacy
-   policy URL is <https://chinese-learning-2x9.pages.dev/privacy>. The foreground-service
+   policy URL is <https://zh.jeromelanguage.com/privacy> (the same page is also at <https://chinese-learning-2x9.pages.dev/privacy>). The foreground-service
    declaration is for video calls (microphone, camera, screen share while the screen is off).
 
 ### 6. The opt-in link

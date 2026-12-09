@@ -62,7 +62,7 @@ class StudyDayStoreTest {
         try {
             store.interact(t)
             store.pause(t + 60_000)
-            val api = Api(tokenProvider = { "tok" }, baseUrl = server.url("/").toString().trimEnd('/'))
+            val api = Api(tokenProvider = { "tok" }, primaryBase = server.url("/").toString().trimEnd('/'))
             store.report(api, force = true, now = t + 60_000)
             val req = server.takeRequest()
             assertEquals("PUT", req.method)

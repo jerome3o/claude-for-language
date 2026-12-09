@@ -132,7 +132,7 @@ class YouTubeController : WatchVideoController {
 
 object YouTubePage {
     /** The page's origin (YouTube checks it; must be https). */
-    val BASE_URL: String = Config.WEB_URL.trimEnd('/') + "/"
+    val BASE_URL: String = Config.LEGACY_WEB_URL.trimEnd('/') + "/"
 
     private val ID = Regex("^[A-Za-z0-9_-]{11}$")
 
@@ -148,7 +148,7 @@ object YouTubePage {
     fun html(videoId: String, startMs: Long, rate: Double): String {
         require(ID.matches(videoId)) { "not a video id" }
         val start = (startMs.coerceAtLeast(0) / 1000)
-        val origin = Config.WEB_URL.trimEnd('/')
+        val origin = Config.LEGACY_WEB_URL.trimEnd('/')
         val r = String.format(Locale.US, "%.2f", rate)
         return """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">

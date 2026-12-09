@@ -512,6 +512,7 @@ object AnalyticsEvents {
         ev("auth.signed_out_detected", "auth", listOf("platform", "where")),
         ev("auth.session_renewed", "auth", listOf("days_left"), server = true),
         ev("auth.unsynced_warning", "auth", listOf("reason", "choice", "reviews", "recordings", "other")),
+        ev("app.moved_banner", "app", listOf("action", "synced")),
         ev("server.sentence_practice_events", "server", listOf("count"), server = true),
         ev("server.audio_lesson_feedback", "server", listOf("count"), server = true),
         ev("server.conversation_audio_kept", "server", listOf("bytes"), server = true),
