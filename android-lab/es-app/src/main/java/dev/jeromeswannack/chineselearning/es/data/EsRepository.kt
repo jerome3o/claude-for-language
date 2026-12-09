@@ -54,10 +54,11 @@ data class EsSyncStatus(
  * card's scheduling columns are `CardScheduler.computeCardState(its events)` (:core, parity-tested FSRS),
  * events are appended and deduplicated by id, refused ones are marked rejected, never "synced".
  *
- * Deliberately smaller than the Lab's Repository (which also syncs folders, bumps, holds, forgets, Up next,
+ * Deliberately smaller than the Lab's Repository (which also syncs folders, holds, forgets, Up next,
  * sentences and a feature outbox): a Spanish account is small, so every sync downloads its decks whole
  * (`GET /api/decks` + each deck) — deletions are simply what is no longer there — and pages review events
- * from a cursor (`GET /api/reviews`). Wave 2 can move to `/api/sync/changes` when accounts grow.
+ * from a cursor (`GET /api/reviews`). Wave 2 can move to `/api/sync/changes` when accounts grow. It also keeps the
+ * server's "⚡" bumps (EsBumps: today's queue puts their cards first) and 「我没说出口的话」(captures/CaptureStore).
  */
 class EsRepository(
     val db: EsDatabase,
@@ -71,6 +72,12 @@ class EsRepository(
     private val eventsMutex = Mutex()
     /** Every read-events → compute → write-card goes through it, so a replay never overwrites a newer rating. */
     private val stateMutex = Mutex()
+
+    /** "⚡" bumps from the server (「我没说出口的话」's speaking cards): today's queue puts them first. */
+    val bumps = EsBumps(filesDir)
+
+    /** 「我没说出口的话」: her captures + their offline outbox (data/captures). */
+    val captures = dev.jeromeswannack.chineselearning.es.data.captures.CaptureStore(filesDir)
 
     private val _status = MutableStateFlow(EsSyncStatus(lastSyncAt = prefs.lastSyncAt))
     val status: StateFlow<EsSyncStatus> = _status.asStateFlow()
@@ -97,6 +104,9 @@ class EsRepository(
                 downloadDecks(dirty)
                 syncEvents(dirty)
                 recompute(dirty)
+                bumps.sync(api)
+                // 「我没说出口的话」: what waits goes up, the list comes down (offline / busy: next time).
+                captures.sync(api)
             }
             prefs.lastSyncAt = System.currentTimeMillis()
             _status.update { it.copy(running = false, lastSyncAt = prefs.lastSyncAt, unsynced = dao.unsyncedCount(), signedOut = false) }
@@ -258,13 +268,15 @@ class EsRepository(
      * Lab app's Home and session, so the count on Home is exactly what the session drills.
      */
     suspend fun todayQueue(nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): BuiltQueue? = withContext(Dispatchers.IO) {
-        val cards = dao.cards().map { it.toQueueCard() }
+        val entities = dao.cards()
+        val cards = entities.map { it.toQueueCard() }
         if (cards.isEmpty()) return@withContext null
         val first = dao.firstReviews().associate { it.cardId to Js.parseDate(it.firstAt) }
         val introduced = StudyQueue.introducedToday(cards, first, StudyQueue.startOfDay(nowMs, zone, rolloverHour))
         StudyQueue.build(
             dao.decks().map { it.toQueueDeck() }, cards, StudyBudget(prefs.newCardsPerDay, prefs.secondaryCardsPerDay),
             0, introduced, StudyQueue.cutoff(nowMs, zone, rolloverHour), null,
+            bumps = bumps.queueBumps(entities) { dao.replayEventsForCards(it) },
         )
     }
 
@@ -302,7 +314,7 @@ class EsRepository(
 
     /** What hasn't reached the server (asked before sign out and before another account replaces this phone's data). */
     suspend fun unsynced(): SessionRules.Unsynced = withContext(Dispatchers.IO) {
-        SessionRules.Unsynced(reviews = runCatching { dao.unsyncedCount() }.getOrDefault(0))
+        SessionRules.Unsynced(reviews = runCatching { dao.unsyncedCount() }.getOrDefault(0), other = captures.waitingUploads())
     }
 
     /** Who a fresh sign-in is, against whose data this phone holds (core SessionRules, as the Lab app). */
@@ -330,6 +342,8 @@ class EsRepository(
         } else {
             db.clearAllTables()
             prefs.clearAccount()
+            bumps.clear()
+            captures.clear()
         }
         _status.value = EsSyncStatus(unsynced = runCatching { dao.unsyncedCount() }.getOrDefault(0))
         _dataVersion.update { it + 1 }
@@ -339,6 +353,8 @@ class EsRepository(
     suspend fun clearForNewAccount() = withContext(Dispatchers.IO) {
         db.clearAllTables()
         prefs.clearAccount()
+        bumps.clear()
+        captures.clear()
         audioDir.listFiles()?.forEach { it.delete() }
         _status.value = EsSyncStatus()
         _dataVersion.update { it + 1 }

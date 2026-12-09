@@ -12,7 +12,10 @@ import androidx.work.WorkerParameters
 import dev.jeromeswannack.chineselearning.es.EsApp
 import java.util.concurrent.TimeUnit
 
-/** Uploads ratings made offline once there is a network, even after the app was closed (the Lab's SyncWorker). */
+/**
+ * Uploads ratings made offline once there is a network, even after the app was closed (the Lab's SyncWorker) —
+ * and 「我没说出口的话」's outbox (new captures, ✓ 用上了, deletions).
+ */
 class EsUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as? EsApp ?: return Result.success()
@@ -21,8 +24,16 @@ class EsUploadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         if (!app.repo.isSignedIn) return Result.success()
         app.repo.pushEvents()
         if (app.repo.status.value.signedOut) return Result.success()
+        val captures = app.repo.captures
+        if (captures.waitingUploads() > 0) {
+            try {
+                captures.sync(app.repo.api)
+            } catch (_: dev.jeromeswannack.chineselearning.lab.data.UnauthorizedException) {
+                return Result.success()
+            }
+        }
         return when {
-            app.repo.dao.unsyncedCount() == 0 -> Result.success()
+            app.repo.dao.unsyncedCount() == 0 && captures.waitingUploads() == 0 -> Result.success()
             runAttemptCount + 1 < MAX_RUNS -> Result.retry()
             else -> Result.failure()
         }

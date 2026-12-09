@@ -148,6 +148,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'sync_metadata', sql: `DELETE FROM sync_metadata WHERE user_id = ?1` },
   { label: 'deleted_items', sql: `DELETE FROM deleted_items WHERE user_id = ?1` },
 
+  // The Spanish app's 「我没说出口的话」: her own words (they point at her notes, so before them).
+  { label: 'es_captures', sql: `DELETE FROM es_captures WHERE user_id = ?1 OR note_id IN ${NOTES}` },
   // Decks → notes → cards and everything hanging off them.
   { label: 'card_checkpoints', sql: `DELETE FROM card_checkpoints WHERE card_id IN ${CARDS}` },
   { label: 'note_sentences', sql: `DELETE FROM note_sentences WHERE note_id IN ${NOTES}` },
