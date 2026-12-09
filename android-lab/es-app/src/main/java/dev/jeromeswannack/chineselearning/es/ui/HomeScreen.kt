@@ -21,6 +21,8 @@ import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidHomeUi
 import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidQuickCapture
 import dev.jeromeswannack.chineselearning.es.ui.capture.UnsaidTile
 import dev.jeromeswannack.chineselearning.es.ui.capture.UsedPromptCard
+import dev.jeromeswannack.chineselearning.es.ui.drills.DrillHomeRow
+import dev.jeromeswannack.chineselearning.es.ui.shadow.ShadowHomeRow
 import dev.jeromeswannack.chineselearning.lab.ui.kit.EmptyState
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.kit.LabCard
@@ -43,6 +45,8 @@ data class HomeUi(
     val speakingDue: Int? = null,
     /** 「我没说出口的话」(ui/capture). */
     val unsaid: UnsaidHomeUi = UnsaidHomeUi(),
+    /** 跟读: sentences of her cards with a clip (ui/shadow); null = not counted yet. */
+    val shadowSentences: Int? = null,
 )
 
 /** Today's queue (core StudyQueue.counts): new (blue + purple), learning, review. */
@@ -64,6 +68,9 @@ data class HomeActions(
     val onCaptureNotYet: (String) -> Unit = {},
     /** 💬 情景对话 (ui/roleplay/). */
     val onRolePlay: () -> Unit = {},
+    /** 🎧 跟读 (ui/shadow/) and 🔤 动词变位 (ui/drills/). */
+    val onShadow: () -> Unit = {},
+    val onDrills: () -> Unit = {},
 )
 
 /** The version-1 features not built yet (wave 2), shown as "即将推出". */
@@ -89,6 +96,8 @@ fun HomeScreen(ui: HomeUi, actions: HomeActions) {
                 NavRow("💬", Zh.FEATURE_ROLEPLAY, desc = Zh.FEATURE_ROLEPLAY_DESC, modifier = Modifier.testTag("home-roleplay"), onClick = actions.onRolePlay)
             }
         }
+        item { ShadowHomeRow(ui.shadowSentences, actions.onShadow) }
+        item { DrillHomeRow(actions.onDrills) }
         if (COMING_FEATURES.isNotEmpty()) item { SectionHeader(Zh.HOME_COMING) }
         if (COMING_FEATURES.isNotEmpty()) item {
             LabCard {
