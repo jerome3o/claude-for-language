@@ -34,6 +34,9 @@ class EsDebugReporter(context: Context, private val repo: EsRepository, private 
         val queue = repo.todayQueue(nowMs)
         val counts = queue?.let { StudyQueue.counts(it.dueCards, it.reviewedNoteIds) }
         val crashes = CrashLog.pending(appContext)
+        val notes = dao.noteCount()
+        val events = dao.eventCount()
+        val unsynced = dao.unsyncedCount()
         buildJsonObject {
             put("client", client)
             put("app", EsConfig.APP)
@@ -59,10 +62,10 @@ class EsDebugReporter(context: Context, private val repo: EsRepository, private 
             }
             putJsonObject("totals") {
                 put("decks", decks.size)
-                put("notes", dao.noteCount())
+                put("notes", notes)
                 put("cards", cards.size)
-                put("events", dao.eventCount())
-                put("unsynced", dao.unsyncedCount())
+                put("events", events)
+                put("unsynced", unsynced)
             }
             if (crashes.isNotEmpty()) put("crashes", crashes)
         }
