@@ -85,8 +85,11 @@ Pure logic lives in `shared/homework/` (unit-tested): `due.ts` (dates, labels), 
   rows from the shared `homeHomework`, `shared/homework/home.ts`, parity-tested) headed "From <tutor>" — one slim
   row per active item: title, "5 / 12" words (thin bar), **its size** ("18 exercises · ~12 min", "12 words",
   "6 pages"; `shared/homework/size.ts`) and a due label (overdue · due today · **due tomorrow** · due in N days).
-  One-off / both items come first, overdue first; then mini lesson **revisions due** ("🔁 <title> · Revision 1 ·
-  5 questions · ~4 min · due today" → `/lessons/:id/play?mode=revision`; any lesson, whoever made it), then
+  One-off / both items come first, overdue first; then mini lesson revisions due as **ONE "🔁 Today's revision" row**
+  ("3 lessons · ~20 min · 4 more waiting" → `/revision`, the pooled, time-boxed run; "✓ done today · 4 more
+  waiting" → another round; always kept on the card — docs/STUDY_SESSION.md "Today's revision"; with Settings →
+  "Revision a day" Off: a row per revision, "🔁 <title> · Revision 1 · 5 questions · ~4 min · due today" →
+  `/lessons/:id/play?mode=revision`; any lesson, whoever made it), then
   **new mini lessons a tutor sent for long-term review** with no open assignment row (an active fsrs-mode
   assignment, or the legacy pick of a lesson sent before assignments; "🎓 … new" → `/lessons/:id/play`).
   **Not rows** (Jerome, Oct 2026 — "+23 more" counted things that weren't to-do): a lesson whose assignments the
@@ -95,7 +98,8 @@ Pure logic lives in `shared/homework/` (unit-tested): `due.ts` (dates, labels), 
   "Homework". A long-term (fsrs-only) deck is NOT a row — it is a deck in the queue (Home's "Next up", the Decks
   tab; §11). A tap opens the pass `/homework/:id` for one-off / both items (for a lesson / reader that IS its
   player). At most 4 rows ("+N more ›" → `/homework`, which lists the same extra rows: its To do section, then
-  a **Mini lessons** section with the lesson rows — `homeHomeworkRows(…).filter(isLessonRow)`); an unread tutor message is one small line. Nothing active
+  a **Mini lessons** section with the lesson rows — `homeHomeworkRows(…).filter(isLessonRow)`, a row per revision due
+  whatever the setting, so one can be done on purpose); an unread tutor message is one small line. Nothing active
   → the card is not shown.
 - **`/homework`**: all items (to do / done), **`/homework/:id`**: the pass. Deck: each word is the **study card**
   (web `StudyCard` with its `pass` prop in `pages/StudyPage.tsx`, Lab `StudyRoute(pass = PassCardUi)` →

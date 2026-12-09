@@ -34,7 +34,7 @@
  *   asks again (the check is cached) when it continues.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   exercisePoints,
   partPoints,
@@ -168,6 +168,13 @@ function StudyCustomLessonPlayer({
   onEnd,
   preview = false,
   previewSave,
+  runExtra,
+  header,
+  doneView,
+  doneActions,
+  claudeTargetOf,
+  focusOf,
+  sectionEveryStep = false,
 }: {
   lesson: PlayableLesson;
   /** A real run of this lesson: saved after every exercise, completed at the end. */
@@ -185,6 +192,19 @@ function StudyCustomLessonPlayer({
   preview?: boolean;
   /** With `preview`: offer to keep the lesson (PreviewSave). */
   previewSave?: PreviewSave;
+  /** Saved with the run (Today's revision keeps its plan here — services/revisionPool.ts). */
+  runExtra?: Record<string, unknown>;
+  /** The kicker over the title and the top bar's label (default: "Mini Lesson" / "Revision", `label`). */
+  header?: { kicker: string; topLabel: string };
+  /** The end screen's body and actions in place of the lesson's (Today's revision: every lesson's outcome). */
+  doneView?: ReactNode;
+  doneActions?: ReactNode;
+  /** 💬 Ask Claude about an exercise whose lesson isn't `lessonId` (Today's revision: the exercise's own lesson). */
+  claudeTargetOf?: (key: string) => ExerciseClaudeTarget | null;
+  /** The lesson an exercise belongs to, for Claude's answer checks (default: this lesson's title). */
+  focusOf?: (key: string) => string;
+  /** Show the section's title over every exercise, retries too (Today's revision: which lesson it's from). */
+  sectionEveryStep?: boolean;
 }) {
   const real = !preview && !!lessonId;
   const takeLock = useTakeLock();
@@ -297,6 +317,7 @@ function StudyCustomLessonPlayer({
   function persist(next: LessonRunState, nextScore: { correct: number; total: number }, undo: LessonRunUndoFrame[]) {
     if (!real || !lessonId) return;
     void saveLessonRun({
+      ...(runExtra ?? {}),
       undo,
       lesson_id: lessonId,
       shape,
@@ -529,10 +550,15 @@ function StudyCustomLessonPlayer({
 
   const pct = score.total > 0 ? Math.round((score.correct / score.total) * 100) : 100;
   const item = current ? exercises.get(current.step.key) : null;
-  const sectionStart = current?.phase === 'main' && item?.sectionTitle && (flatIndex === 0 || steps[flatIndex - 1]?.section !== current.step.section);
+  // Today's revision titles every exercise with its lesson (`sectionEveryStep`); a lesson, each section's first.
+  const sectionStart = item?.sectionTitle && (sectionEveryStep ? !!current : current?.phase === 'main' && (flatIndex === 0 || steps[flatIndex - 1]?.section !== current.step.section));
   // 💬 Ask Claude about the exercise on screen (ExerciseClaude.tsx): a real run of one of his stored lessons only.
   const claudeTarget: ExerciseClaudeTarget | null =
-    real && lessonId && current && item ? { lessonId, lessonTitle: lesson.title, exerciseKey: current.step.key, exerciseType: item.exercise.type } : null;
+    real && lessonId && current && item
+      ? claudeTargetOf
+        ? claudeTargetOf(current.step.key)
+        : { lessonId, lessonTitle: lesson.title, exerciseKey: current.step.key, exerciseType: item.exercise.type }
+      : null;
   const mediaKey = current && !preview ? retryMediaKey(current.step.section, current.step.index, current.phase === 'retry' ? retryNumber(attempts.current, current.step.key) : 0) : undefined;
 
   return (
@@ -542,7 +568,7 @@ function StudyCustomLessonPlayer({
       <div className="study-topbar">
         {preview && previewSave ? (
           <span className="lesson-preview-badge">{previewSave.saved ? '✓ In your mini lessons' : 'Trying it · not saved yet'}</span>
-        ) : preview ? <span className="lesson-preview-badge">Preview · nothing is recorded</span> : <span className="study-topbar-label">{mode === 'revision' ? `${label} · revision` : label}</span>}
+        ) : preview ? <span className="lesson-preview-badge">Preview · nothing is recorded</span> : <span className="study-topbar-label">{header ? header.topLabel : mode === 'revision' ? `${label} · revision` : label}</span>}
         <div className="study-topbar-controls">
           {preview && previewSave && !previewSave.saved && !done && (
             <button type="button" className="lesson-preview-save" onClick={previewSave.onSaveNow} disabled={previewSave.busy} data-testid="lesson-preview-save-now">
@@ -571,7 +597,7 @@ function StudyCustomLessonPlayer({
       <div className="study-card-content study-reader-content">
         <div style={{ textAlign: 'center', marginBottom: '0.5rem' }}>
           <div style={{ fontSize: '0.75rem', color: '#8b5cf6', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-            {lesson.icon || '🎓'} {mode === 'revision' ? 'Revision' : 'Mini Lesson'}
+            {lesson.icon || '🎓'} {header ? header.kicker : mode === 'revision' ? 'Revision' : 'Mini Lesson'}
           </div>
           <div style={{ fontSize: '1.05rem', fontWeight: 600 }}>{lesson.title}</div>
         </div>
@@ -591,7 +617,12 @@ function StudyCustomLessonPlayer({
         {sectionStart && <div className="lesson-section-title">{item?.sectionTitle}</div>}
 
         <div className="practice-page" style={{ padding: 0, minHeight: 'auto' }}>
-          {done ? (
+          {done && doneView && !awaitingLate ? (
+            <div className="practice-page center" style={{ minHeight: 'auto' }} data-testid="lesson-complete">
+              <Confetti />
+              {doneView}
+            </div>
+          ) : done ? (
             <div className="practice-page center" style={{ minHeight: 'auto' }} data-testid="lesson-complete">
               {!preview && <Confetti />}
               <div className="done-emoji">{lesson.icon || '🎓'}</div>
@@ -618,7 +649,7 @@ function StudyCustomLessonPlayer({
               initial={undone.key === current.step.key ? undone.answer : undefined}
               speak={speak}
               mediaKey={mediaKey}
-              focus={lesson.title}
+              focus={focusOf ? focusOf(current.step.key) : lesson.title}
               onDone={advance}
             />
           ) : null}
@@ -628,7 +659,7 @@ function StudyCustomLessonPlayer({
       {done && !preview && (
         <div className="study-rating-sticky">
           <div className="exercise-actions" style={{ padding: '0 1rem 1rem' }}>
-            <button className="practice-btn primary" onClick={leave} data-testid="lesson-done">Done</button>
+            {doneActions && !awaitingLate ? doneActions : <button className="practice-btn primary" onClick={leave} data-testid="lesson-done">Done</button>}
           </div>
         </div>
       )}
