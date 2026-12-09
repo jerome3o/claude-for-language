@@ -227,6 +227,18 @@ class Prefs(context: Context) {
         }
 
     /**
+     * "Revision a day" (core RevisionPool; Settings → Study, about 20 minutes by default, 0 = Off). From
+     * /api/auth/me, /api/sync/changes or a save; Home's Today's revision reads it (data/lessons/RevisionBox.kt).
+     */
+    var revisionBoxMinutes: Int
+        get() = dev.jeromeswannack.chineselearning.lab.core.RevisionPool.minutes(if (sp.contains("revision_box_minutes")) sp.getInt("revision_box_minutes", 20) else null)
+        set(v) {
+            if (!dev.jeromeswannack.chineselearning.lab.core.RevisionPool.isChoice(v)) return
+            sp.edit().putInt("revision_box_minutes", v).apply()
+            dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionBox.state.value = v
+        }
+
+    /**
      * "New day starts at" (core StudyDay; Settings → Study, 4 am by default). From /api/auth/me,
      * /api/sync/changes or a save; StudyDayClock follows it (every "today" of study reads that).
      */
@@ -262,6 +274,7 @@ class Prefs(context: Context) {
     init {
         dev.jeromeswannack.chineselearning.lab.data.realvoices.RealVoicesStore.enabled.value = sp.getBoolean("real_voices", false)
         dev.jeromeswannack.chineselearning.lab.data.lessons.SkipHandwriting.state.value = sp.getBoolean("skip_handwriting", false)
+        dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionBox.state.value = revisionBoxMinutes
         StudyDayClock.hour.value = dayRolloverHour
         SentenceStyleStore.style.value = sentenceStyle
     }
