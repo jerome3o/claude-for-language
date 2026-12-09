@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createSqliteD1, type SqliteD1 } from '../../__tests__/sqlite-d1';
-import { buildSecurityReport, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, type TtsProviderLine } from '../report';
+import { buildSecurityReport, isKnownBenignCsp, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, type TtsProviderLine } from '../report';
 import { buildSecurityRow, writeSecurityRow, type SecurityKind } from '@shared/security/log';
 import type { Env } from '../../../types';
 
@@ -32,6 +32,9 @@ async function seed() {
   run("INSERT INTO users (id, email, name, role, is_admin, created_at) VALUES ('admin-1', 'admin@x.test', 'Admin', 'student', 1, '2026-01-01 00:00:00')");
   run("INSERT INTO users (id, email, name, role, created_at) VALUES ('stu-1', 'student@x.test', 'Student', 'student', '2026-12-02 10:00:00')");
   run("INSERT INTO access_requests (id, email, name, first_seen_at, last_seen_at, attempts, status) VALUES ('ar1', 'stranger@example.com', 'Stranger', '2026-12-03 09:00:00', '2026-12-04 09:00:00', 2, 'pending')");
+  // Two likely bots (the generated address shape): counted apart, never listed or flagged.
+  run("INSERT INTO access_requests (id, email, name, first_seen_at, last_seen_at, attempts, status) VALUES ('ar2', 'alexmorgan.12345@gmail.com', 'Alex Morgan', '2026-12-05 03:00:00', '2026-12-05 03:00:00', 1, 'pending')");
+  run("INSERT INTO access_requests (id, email, name, first_seen_at, last_seen_at, attempts, status) VALUES ('ar3', 'samlee.54321@gmail.com', 'Sam Lee', '2026-12-05 03:05:00', '2026-12-05 03:05:00', 1, 'pending')");
   run("INSERT INTO invites (id, created_by, max_uses, use_count, created_at) VALUES ('inv-a', 'admin-1', 1, 1, '2026-12-01 08:00:00'), ('inv-b', 'admin-1', 5, 0, '2026-12-05 08:00:00'), ('inv-old', 'admin-1', 1, 0, '2026-11-10 08:00:00')");
   run("INSERT INTO invite_redemptions (invite_id, user_id, redeemed_at) VALUES ('inv-a', 'stu-1', '2026-12-02 10:00:00')");
   run("INSERT INTO crash_reports (id, user_id, client, source, created_at) VALUES ('c1', 'stu-1', 'lab', 'crash', '2026-12-03 20:00:00'), ('c2', 'stu-1', 'lab', 'anr', '2026-12-04 20:00:00')");
@@ -78,6 +81,8 @@ async function seed() {
   await ev('csp.violation', 2, 3, { ip: '192.0.2.10', pathClass: 'script-src-elem https://evil.example', path: '/study' });
   await ev('csp.violation', 2, 1, { ip: '192.0.2.10', pathClass: 'img-src data', path: '/study' });
   await ev('csp.violation', 9, 1, { ip: '192.0.2.10', pathClass: 'img-src data', path: '/study' });
+  // Cloudflare Web Analytics' beacon, injected by Pages: known and harmless, never "new" (KNOWN_BENIGN_CSP_HOSTS).
+  await ev('csp.violation', 2, 4, { ip: '192.0.2.10', pathClass: 'script-src-elem https://static.cloudflareinsights.com', path: '/' });
   await ev('log.overflow', 2, 37, { pathClass: 'probe.not_found' });
 }
 
@@ -86,6 +91,17 @@ const env = (extra: Partial<Env> = {}) => ({ DB: db, AI_DAILY_COST_CAP_USD: '10'
 beforeEach(async () => {
   db = await createSqliteD1();
   await seed();
+});
+
+describe('isKnownBenignCsp', () => {
+  it('only the listed hosts, by exact host', () => {
+    expect(isKnownBenignCsp('script-src-elem https://static.cloudflareinsights.com')).toBe(true);
+    expect(isKnownBenignCsp('script-src https://static.cloudflareinsights.com/beacon.min.js')).toBe(true);
+    expect(isKnownBenignCsp('script-src-elem https://static.cloudflareinsights.com.evil.example')).toBe(false);
+    expect(isKnownBenignCsp('script-src-elem https://evil.example')).toBe(false);
+    expect(isKnownBenignCsp('script-src-elem inline')).toBe(false);
+    expect(isKnownBenignCsp('img-src')).toBe(false);
+  });
 });
 
 describe('buildSecurityReport', () => {
@@ -99,6 +115,7 @@ describe('buildSecurityReport', () => {
     expect(report.accounts.new_accounts.map((u) => u.email)).toEqual(['student@x.test']);
     expect(report.accounts.sign_ins).toEqual([{ method: 'google:web', count: 6, users: 2 }, { method: 'google:lab', count: 3, users: 1 }]);
     expect(report.accounts.access_requests).toEqual([{ email: 'stranger@example.com', attempts: 2, status: 'pending', country: 'BR', last_seen_at: '2026-12-04 09:00:00' }]);
+    expect(report.accounts.access_requests_likely_bots).toBe(2);
     expect(report.accounts).toMatchObject({ invites_created: 2, invites_used: 1 });
     expect(report.probing.top_ips[0]).toMatchObject({ ip: '203.0.113.7', count: 165, country: 'NL', is_new: true, paths: ['/wp-login.php', '/.env'] });
     expect(report.probing.top_ips.find((i) => i.ip === '198.51.100.23')).toMatchObject({ count: 72, is_new: false, kinds: ['auth.invalid_session', 'invite.invalid'] });
@@ -119,7 +136,9 @@ describe('buildSecurityReport', () => {
     expect(msg('admin_attempts')).toContain('student@x.test ×3');
     expect(msg('csp_new_origin')).toContain('https://evil.example');
     expect(msg('csp_new_origin')).not.toContain('img-src data');
+    expect(report.flags.filter((f) => f.rule === 'csp_new_origin').map((f) => f.message).join(' ')).not.toContain('cloudflareinsights');
     expect(msg('auth_401_spike')).toContain('went from 10 to 60');
+    expect(msg('access_requests')).toBe('1 pending access request(s) (stranger@example.com) — approve or dismiss with admin_list_access_requests.');
     expect(reportSubject(report)).toBe('Health & security: 11 things to look at (30 Nov – 6 Dec)');
   });
 

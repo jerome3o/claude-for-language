@@ -26,6 +26,7 @@ import {
   inviteApp,
 } from '../db/invite-queries';
 import { appOf } from '@shared/es/app';
+import { accessRequestSpamReason } from '@shared/security/accessRequestSpam';
 
 /**
  * Invite-only sign-up routes. Mounted at /api after the auth middleware;
@@ -248,7 +249,8 @@ invites.get('/admin/access-requests', adminMiddleware, async (c) => {
     c.env.DB,
     status === 'all' || status === 'approved' || status === 'dismissed' ? status : 'pending'
   );
-  return c.json(rows);
+  // Likely bots stay listed, marked (the admin page shows them apart): shared/security/accessRequestSpam.ts.
+  return c.json(rows.map((r) => ({ ...r, suspected_spam: accessRequestSpamReason(r) })));
 });
 
 /**

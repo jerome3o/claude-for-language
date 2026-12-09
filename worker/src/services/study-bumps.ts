@@ -41,6 +41,35 @@ import { MASTERED_CARD_SQL } from '@shared/progress/cardSql';
 
 export const MAX_BUMPS_PER_REQUEST = 50;
 
+/**
+ * D1 refuses a statement with more than 100 bound parameters ("too many SQL variables"). Every `IN (…)`
+ * list here goes through this in chunks: an account with ~33+ active bumps has 100+ cards, and Dec 2026's
+ * first security report found every POST /api/me/bumps of such an account answering 500 (the reply's
+ * listActiveBumps read the review spans of all the pocket's cards in one statement).
+ */
+const IN_CHUNK = 90;
+function chunks<T>(xs: T[], n = IN_CHUNK): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
+}
+const placeholders = (xs: unknown[]) => xs.map(() => '?').join(',');
+
+/** Every row of `sql` (with `__IN__` standing for the chunk's placeholders) over `ids` in D1-sized chunks. */
+async function allInChunks<T>(db: D1Database, sql: string, ids: string[], before: unknown[] = []): Promise<T[]> {
+  const out: T[] = [];
+  for (const chunk of chunks([...new Set(ids)])) {
+    const res = await db.prepare(sql.replace('__IN__', placeholders(chunk))).bind(...before, ...chunk).all<T>();
+    out.push(...(res.results ?? []));
+  }
+  return out;
+}
+
+const CARDS_OF_NOTES_SQL =
+  'SELECT c.id, c.note_id, n.deck_id, c.card_type, c.queue, c.due_timestamp, c.next_review_at FROM cards c JOIN notes n ON n.id = c.note_id WHERE c.note_id IN (__IN__)';
+const REVIEW_SPANS_SQL =
+  'SELECT card_id, MIN(reviewed_at) AS first_at, MAX(reviewed_at) AS last_at FROM review_events WHERE user_id = ? AND card_id IN (__IN__) GROUP BY card_id';
+
 export interface StudyBump {
   id: string;
   note_id: string;
@@ -122,13 +151,12 @@ function validIso(s: unknown): string | null {
 
 /** The user's notes with these exact ids. */
 async function ownedNotes(db: D1Database, userId: string, noteIds: string[]): Promise<Array<{ id: string; hanzi: string }>> {
-  if (noteIds.length === 0) return [];
-  const ph = noteIds.map(() => '?').join(',');
-  const res = await db
-    .prepare(`SELECT n.id, n.hanzi FROM notes n JOIN decks d ON d.id = n.deck_id WHERE d.user_id = ? AND n.id IN (${ph})`)
-    .bind(userId, ...noteIds)
-    .all<{ id: string; hanzi: string }>();
-  return res.results ?? [];
+  return allInChunks<{ id: string; hanzi: string }>(
+    db,
+    'SELECT n.id, n.hanzi FROM notes n JOIN decks d ON d.id = n.deck_id WHERE d.user_id = ? AND n.id IN (__IN__)',
+    noteIds,
+    [userId]
+  );
 }
 
 /**
@@ -165,22 +193,14 @@ interface ServerPlan {
 async function planServerBumps(db: D1Database, userId: string, noteIds: string[]): Promise<Map<string, ServerPlan>> {
   const out = new Map<string, ServerPlan>();
   if (noteIds.length === 0) return out;
-  const ph = noteIds.map(() => '?').join(',');
-  const notes = (
-    await db
-      .prepare(
-        `SELECT n.id, n.hanzi, n.audio_url, n.long_term, d.new_cards_per_day, d.secondary_cards_per_day
-         FROM notes n JOIN decks d ON d.id = n.deck_id WHERE d.user_id = ? AND n.id IN (${ph})`
-      )
-      .bind(userId, ...noteIds)
-      .all<{ id: string; hanzi: string; audio_url: string | null; long_term: number | null; new_cards_per_day: number | null; secondary_cards_per_day: number | null }>()
-  ).results ?? [];
-  const cards = (
-    await db
-      .prepare(`SELECT c.id, c.note_id, n.deck_id, c.card_type, c.queue, c.due_timestamp, c.next_review_at FROM cards c JOIN notes n ON n.id = c.note_id WHERE c.note_id IN (${ph})`)
-      .bind(...noteIds)
-      .all<CardRow>()
-  ).results ?? [];
+  const notes = await allInChunks<{ id: string; hanzi: string; audio_url: string | null; long_term: number | null; new_cards_per_day: number | null; secondary_cards_per_day: number | null }>(
+    db,
+    `SELECT n.id, n.hanzi, n.audio_url, n.long_term, d.new_cards_per_day, d.secondary_cards_per_day
+     FROM notes n JOIN decks d ON d.id = n.deck_id WHERE d.user_id = ? AND n.id IN (__IN__)`,
+    noteIds,
+    [userId]
+  );
+  const cards = await allInChunks<CardRow>(db, CARDS_OF_NOTES_SQL, noteIds);
   const byNote = new Map<string, QueueCardInput[]>();
   for (const c of cards) {
     const list = byNote.get(c.note_id) ?? [];
@@ -237,16 +257,7 @@ async function planServerBumps(db: D1Database, userId: string, noteIds: string[]
 async function reviewSpans(db: D1Database, userId: string, cardIds: string[]): Promise<{ first: Map<string, number>; last: Map<string, number> }> {
   const first = new Map<string, number>();
   const last = new Map<string, number>();
-  if (cardIds.length === 0) return { first, last };
-  const rows = (
-    await db
-      .prepare(
-        `SELECT card_id, MIN(reviewed_at) AS first_at, MAX(reviewed_at) AS last_at FROM review_events
-         WHERE user_id = ? AND card_id IN (${cardIds.map(() => '?').join(',')}) GROUP BY card_id`
-      )
-      .bind(userId, ...cardIds)
-      .all<{ card_id: string; first_at: string; last_at: string }>()
-  ).results ?? [];
+  const rows = await allInChunks<{ card_id: string; first_at: string; last_at: string }>(db, REVIEW_SPANS_SQL, cardIds, [userId]);
   for (const r of rows) {
     first.set(r.card_id, sqlMs(r.first_at));
     last.set(r.card_id, sqlMs(r.last_at));
@@ -299,12 +310,8 @@ export async function addBumps(
 
   const existing = new Map<string, BumpRow>();
   const ids = [...wanted.keys()];
-  if (ids.length) {
-    const res = await db
-      .prepare(`SELECT * FROM study_bumps WHERE user_id = ? AND note_id IN (${ids.map(() => '?').join(',')})`)
-      .bind(userId, ...ids)
-      .all<BumpRow>();
-    for (const r of res.results ?? []) existing.set(r.note_id, r);
+  for (const r of await allInChunks<BumpRow>(db, 'SELECT * FROM study_bumps WHERE user_id = ? AND note_id IN (__IN__)', ids, [userId])) {
+    existing.set(r.note_id, r);
   }
 
   // "⚡ Study it today": a bump without a plan follows the one rule (shared/decks/study-today.ts).
@@ -394,15 +401,18 @@ export async function addBumps(
 
 /** Take notes out of the pocket by hand (idempotent). Returns how many were active. */
 export async function clearBumps(db: D1Database, userId: string, noteIds: string[]): Promise<number> {
-  if (noteIds.length === 0) return 0;
-  const res = await db
-    .prepare(
-      `UPDATE study_bumps SET cleared_at = datetime('now'), updated_at = datetime('now')
-       WHERE user_id = ? AND note_id IN (${noteIds.map(() => '?').join(',')}) AND cleared_at IS NULL AND done_at IS NULL`
-    )
-    .bind(userId, ...noteIds)
-    .run();
-  return Number(res.meta?.changes ?? 0);
+  let cleared = 0;
+  for (const chunk of chunks([...new Set(noteIds)])) {
+    const res = await db
+      .prepare(
+        `UPDATE study_bumps SET cleared_at = datetime('now'), updated_at = datetime('now')
+         WHERE user_id = ? AND note_id IN (${placeholders(chunk)}) AND cleared_at IS NULL AND done_at IS NULL`
+      )
+      .bind(userId, ...chunk)
+      .run();
+    cleared += Number(res.meta?.changes ?? 0);
+  }
+  return cleared;
 }
 
 interface CardRow {
@@ -450,31 +460,8 @@ export async function listActiveBumps(db: D1Database, userId: string, nowMs = Da
   const rows = res.results ?? [];
   if (rows.length === 0) return [];
 
-  const noteIds = rows.map((r) => r.note_id);
-  const ph = noteIds.map(() => '?').join(',');
-  const cards = (
-    await db
-      .prepare(`SELECT c.id, c.note_id, n.deck_id, c.card_type, c.queue, c.due_timestamp, c.next_review_at FROM cards c JOIN notes n ON n.id = c.note_id WHERE c.note_id IN (${ph})`)
-      .bind(...noteIds)
-      .all<CardRow>()
-  ).results ?? [];
-  const reviews = cards.length
-    ? (
-        await db
-          .prepare(
-            `SELECT card_id, MIN(reviewed_at) AS first_at, MAX(reviewed_at) AS last_at FROM review_events
-             WHERE user_id = ? AND card_id IN (${cards.map(() => '?').join(',')}) GROUP BY card_id`
-          )
-          .bind(userId, ...cards.map((c) => c.id))
-          .all<{ card_id: string; first_at: string; last_at: string }>()
-      ).results ?? []
-    : [];
-  const first = new Map<string, number>();
-  const last = new Map<string, number>();
-  for (const r of reviews) {
-    first.set(r.card_id, sqlMs(r.first_at));
-    last.set(r.card_id, sqlMs(r.last_at));
-  }
+  const cards = await allInChunks<CardRow>(db, CARDS_OF_NOTES_SQL, rows.map((r) => r.note_id));
+  const { first, last } = await reviewSpans(db, userId, cards.map((c) => c.id));
   const byNote = new Map<string, QueueCardInput[]>();
   for (const c of cards) {
     const list = byNote.get(c.note_id) ?? [];
@@ -508,11 +495,9 @@ export async function listActiveBumps(db: D1Database, userId: string, nowMs = Da
       deck_name: r.deck_name,
     });
   }
-  if (done.length) {
-    await db
-      .prepare(`UPDATE study_bumps SET done_at = datetime('now'), updated_at = datetime('now') WHERE id IN (${done.map(() => '?').join(',')})`)
-      .bind(...done)
-      .run();
-  }
+  const finish = chunks(done).map((chunk) =>
+    db.prepare(`UPDATE study_bumps SET done_at = datetime('now'), updated_at = datetime('now') WHERE id IN (${placeholders(chunk)})`).bind(...chunk)
+  );
+  if (finish.length) await db.batch(finish);
   return out;
 }

@@ -249,6 +249,15 @@ The gate lives in the `/api/auth/callback` handler (`worker/src/index.ts`) and
    callback: they land on `/join/<token>` and press "Accept as <name>" (a tutor connects current
    students the same way, with that one tap).
 
+**Likely bots** (Dec 2026, `shared/security/accessRequestSpam.ts`): since late Nov 2026 uninvited Google sign-ins arrive
+from freshly made accounts of one generated shape — `<first name><last name>.<5 digits>@gmail.com`, a plausible full
+name, one attempt each (Google verifies these addresses, so "unverified" is not the tell). `accessRequestSpamReason`
+marks that shape `generated_address`. Such a request is still stored and listed — never deleted, approved or dismissed
+automatically — but: no ntfy ping (the callback skips it), `GET /api/admin/access-requests` returns it with
+`suspected_spam`, the admin page lists it apart under a folded "🤖 Likely bots (N)", and the weekly report counts it
+on its own line (`access_requests_likely_bots`) instead of listing or flagging it. The rule is deliberately narrow; a
+real person caught by it is one tap away from "Approve" like anyone else.
+
 **Who may invite** is `users.can_invite` (admin page toggle; admins always may). It gates
 `POST /api/invites` and the email path of `POST /api/relationships` when the target has no
 account; connecting with an existing user stays open to everyone. Invite tokens are 32 random
@@ -265,7 +274,7 @@ explicit `POST /api/invites/:id/redeem`. `E2E_TEST_MODE`'s
 - `POST /api/invites` - Create one (needs `can_invite` or admin): `{ email?, inviter_role?: 'tutor'|'student'|null, share_deck_ids?, max_uses?, expires_in_days?, note? }` → invite with `url`
 - `DELETE /api/invites/:id` - Revoke (owner or admin)
 - `POST /api/invites/:id/redeem` - A signed-in user accepting someone's link (relationship + decks, no new account)
-- `GET /api/admin/access-requests` - Pending uninvited sign-in attempts (`?status=all|approved|dismissed`)
+- `GET /api/admin/access-requests` - Pending uninvited sign-in attempts (`?status=all|approved|dismissed`); each row has `suspected_spam` (`generated_address` | null, "Likely bots" above)
 - `POST /api/admin/access-requests/:id/approve` - Creates an email-bound invite from the admin; the person just signs in again
 - `POST /api/admin/access-requests/:id/dismiss`
 - `PUT /api/admin/users/:id/can-invite` - `{ can_invite: boolean }`

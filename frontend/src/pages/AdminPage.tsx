@@ -156,6 +156,45 @@ export function AdminPage() {
     }
   }, [loadAllInvites]);
 
+  // Likely bots (shared/security/accessRequestSpam.ts, marked by the API) are listed apart, folded away.
+  const realAccessRequests = accessRequests.filter(r => !r.suspected_spam);
+  const likelyBotRequests = accessRequests.filter(r => !!r.suspected_spam);
+  const renderAccessRequest = (req: AccessRequest) => (
+    <div key={req.id} className="pending-request-card">
+      <div className="pending-request-content access-request-content">
+        {req.picture_url && <img src={req.picture_url} alt="" className="user-avatar" />}
+        <div>
+          <p className="pending-request-text">
+            {req.name || 'No name'}
+            {req.app === 'es' && <span className="invite-app-badge">Spanish app</span>}
+            {req.email_unverified === 1 && <span className="invite-app-badge" title="Typed into the e-mail-code form; nobody has proven they own this address">Typed e-mail · unverified</span>}
+          </p>
+          <div className="pending-request-meta">
+            <span>{req.email}</span>
+            <span>{req.attempts} attempt{req.attempts === 1 ? '' : 's'}</span>
+            <span>last {formatDate(req.last_seen_at)}</span>
+          </div>
+        </div>
+      </div>
+      <div className="pending-request-actions">
+        <button
+          className="btn btn-approve btn-sm"
+          onClick={() => handleAccessRequest(req, 'approve')}
+          disabled={accessBusyId === req.id}
+        >
+          Approve
+        </button>
+        <button
+          className="btn btn-decline btn-sm"
+          onClick={() => handleAccessRequest(req, 'dismiss')}
+          disabled={accessBusyId === req.id}
+        >
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
+
   const handleToggleCanInvite = useCallback(async (user: AdminUser) => {
     const next = !user.can_invite;
     setCanInviteBusyId(user.id);
@@ -373,11 +412,11 @@ export function AdminPage() {
         </div>
 
         {(accessRequests.length > 0 || accessMessage) && (
-          <div className={`pending-requests-wrapper${accessRequests.length > 0 ? ' has-pending' : ''}`}>
+          <div className={`pending-requests-wrapper${realAccessRequests.length > 0 ? ' has-pending' : ''}`}>
             <h2 className="pending-requests-heading">
               🔑 Access requests
-              {accessRequests.length > 0 && (
-                <span className="pending-count-badge">{accessRequests.length}</span>
+              {realAccessRequests.length > 0 && (
+                <span className="pending-count-badge">{realAccessRequests.length}</span>
               )}
             </h2>
             <p className="pending-empty">
@@ -385,42 +424,19 @@ export function AdminPage() {
             </p>
             {accessMessage && <p className="access-request-message">{accessMessage}</p>}
             <div className="pending-requests-section">
-              {accessRequests.map(req => (
-                <div key={req.id} className="pending-request-card">
-                  <div className="pending-request-content access-request-content">
-                    {req.picture_url && <img src={req.picture_url} alt="" className="user-avatar" />}
-                    <div>
-                      <p className="pending-request-text">
-                        {req.name || 'No name'}
-                        {req.app === 'es' && <span className="invite-app-badge">Spanish app</span>}
-                        {req.email_unverified === 1 && <span className="invite-app-badge" title="Typed into the e-mail-code form; nobody has proven they own this address">Typed e-mail · unverified</span>}
-                      </p>
-                      <div className="pending-request-meta">
-                        <span>{req.email}</span>
-                        <span>{req.attempts} attempt{req.attempts === 1 ? '' : 's'}</span>
-                        <span>last {formatDate(req.last_seen_at)}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="pending-request-actions">
-                    <button
-                      className="btn btn-approve btn-sm"
-                      onClick={() => handleAccessRequest(req, 'approve')}
-                      disabled={accessBusyId === req.id}
-                    >
-                      Approve
-                    </button>
-                    <button
-                      className="btn btn-decline btn-sm"
-                      onClick={() => handleAccessRequest(req, 'dismiss')}
-                      disabled={accessBusyId === req.id}
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                </div>
-              ))}
+              {realAccessRequests.map(renderAccessRequest)}
             </div>
+            {likelyBotRequests.length > 0 && (
+              <details className="likely-bot-requests">
+                <summary>🤖 Likely bots ({likelyBotRequests.length})</summary>
+                <p className="pending-empty">
+                  Generated-looking Google addresses (name.12345@gmail.com). You aren&apos;t pinged for these; they stay here until you approve or dismiss them.
+                </p>
+                <div className="pending-requests-section">
+                  {likelyBotRequests.map(renderAccessRequest)}
+                </div>
+              </details>
+            )}
           </div>
         )}
 

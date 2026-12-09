@@ -121,7 +121,7 @@ export function registerAdminTools(ctx: ToolContext): void {
 
   server.tool(
     'admin_list_access_requests',
-    'ADMIN ONLY. People who tried to sign in without an invite (email, name, attempts, first / last seen, status). Default pending.',
+    'ADMIN ONLY. People who tried to sign in without an invite (email, name, attempts, first / last seen, status). Default pending. `suspected_spam` (e.g. "generated_address") marks a likely bot sign-up: listed, never pinged — never approve or dismiss one unless the admin asks.',
     { status: z.enum(['pending', 'approved', 'dismissed', 'all']).optional() },
     async ({ status }) =>
       guard(async () => jsonResult(await api.get('/api/admin/access-requests', { status: status ?? 'pending' })))

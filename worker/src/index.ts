@@ -223,6 +223,7 @@ import { backfillCompletionOutcomes, outcomeForUpload, setCompletionOutcome } fr
 import { parseRunOutcome } from '@shared/study/lessonRevision';
 import { getNewCardOrderInfo, setNewCardOrder } from './services/new-card-order';
 import { listActiveBumps } from './services/study-bumps';
+import { accessRequestSpamReason } from '@shared/security/accessRequestSpam';
 import { getBurySiblings, listActiveHolds } from './services/card-holds';
 import { getSkipHandwriting } from './services/skip-handwriting';
 import { getDayRolloverHour, getStudyDayUser, userProgressShiftMinutes } from './services/study-day';
@@ -467,7 +468,8 @@ app.get('/api/auth/callback', async (c) => {
     if (outcome.kind === 'refused') {
       // The security log: a refused sign-in (= an access request, or an invite whose last use was taken).
       recordFromContext(c, { kind: 'signin.refused', pathClass: outcome.params.signup ?? 'refused', email: googleUser.email, app: signInApp, detail: { email_verified: emailVerified, first_request: outcome.firstAccessRequest } });
-      if (outcome.firstAccessRequest && c.env.NTFY_TOPIC) {
+      // No ping for a request of the generated bot shape (shared/security/accessRequestSpam.ts): it is still listed, under "Likely bots".
+      if (outcome.firstAccessRequest && c.env.NTFY_TOPIC && !accessRequestSpamReason({ email: googleUser.email })) {
         c.executionCtx.waitUntil(notifyAccessRequest(c.env.NTFY_TOPIC, { email: googleUser.email, name: googleUser.name }, signInApp));
       }
       const headers = new Headers();

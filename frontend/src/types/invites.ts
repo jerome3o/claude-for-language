@@ -81,6 +81,8 @@ export interface AccessRequest {
   status: AccessRequestStatus;
   /** 1 = the address was only TYPED into the e-mail-code form (never proven by Google or a code). */
   email_unverified?: number;
+  /** Why it looks like an automated sign-up (shared/security/accessRequestSpam.ts), or null. Shown apart, never pinged. */
+  suspected_spam?: string | null;
 }
 
 export interface RedeemResult {

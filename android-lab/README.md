@@ -259,3 +259,11 @@ cd android-lab
 # Sync contract against a real local worker (E2E_TEST_MODE=true in worker/.dev.vars):
 LAB_E2E_API=http://localhost:8787 ./gradlew :app:testDebugUnitTest --tests '*SyncContractTest*'
 ```
+
+**Unit tests never reach production.** Robolectric starts the real app, whose API is production, so every
+Test task runs with `-Dlab.test.blockProductionApi=true` (`build.gradle.kts`) and
+`ProductionApiGuard` (app-common `data/`) routes any request to our production hosts (`*.jeromelanguage.com`,
+`*.workers.dev`, `*.pages.dev`) to a dead proxy: it fails at once, as offline. Use a `MockWebServer` (or a
+local worker, as above) for anything a test must answer. Before Dec 2026 a CI run sent ~200 placeholder
+requests (`/api/notes/n1/…`, `/api/relationships/rel1/…`) to production — the weekly security report's
+"401s from cloud IPs".

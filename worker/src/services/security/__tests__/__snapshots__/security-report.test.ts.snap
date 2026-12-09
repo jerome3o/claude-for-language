@@ -36,6 +36,7 @@ Counts from the security log are approximate (hits are batched per server instan
 - Sign-ins: google:web 6 (2 people) · google:lab 3 (1 person)
 - Refused sign-ins: invite_only 2 · mcp:refused 1
 - Access requests: stranger@example.com (BR, 2×, pending)
+- Likely bot sign-ups (generated name.12345@gmail.com addresses, not pinged, listed apart on the admin page): 2
 - Invites: 2 created · 1 used
 - E-mail codes: sent 2 · unknown_email 3 · verify_failed 6
 

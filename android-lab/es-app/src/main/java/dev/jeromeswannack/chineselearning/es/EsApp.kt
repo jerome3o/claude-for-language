@@ -38,6 +38,8 @@ class EsApp : Application(), androidx.work.Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Unit tests (Robolectric starts this app): never reach the production API (ProductionApiGuard).
+        dev.jeromeswannack.chineselearning.lab.data.ProductionApiGuard.installIfTesting()
         CrashLog.client = EsConfig.REPORT_CLIENT
         CrashLog.sessionPrefsName = EsConfig.PREFS
         runCatching { CrashLog.install(this, version) }

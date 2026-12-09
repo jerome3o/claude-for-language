@@ -75,6 +75,8 @@ class LabApp : Application(), androidx.work.Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Unit tests (Robolectric starts this app): never reach the production API (data/ProductionApiGuard.kt).
+        dev.jeromeswannack.chineselearning.lab.data.ProductionApiGuard.installIfTesting()
         // First: a crash anywhere after this line is written down and reported (data/CrashLog.kt).
         // The handler POSTs the trace before the process dies; the last run's crash files and the
         // system's exit records (ANR thread dumps included) go up through a WorkManager job
