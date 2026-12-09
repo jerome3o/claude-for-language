@@ -118,7 +118,7 @@ Its own `onError`: a failure answers only that request (`500 { error, code: 'es_
   given). No `deck_id` = her first deck, made on first use ("我的西语卡片"). Then the content service
   stores it and es-jobs makes its clips (`audio_url` / `sentence_clue_audio_url` arrive on a later sync).
 - **`GET /api/es/voices/samples`** (admin, either app) → `{ text, samples: [{ voice, label, gender, url, error? }] }`
-  — the sample line in each voice, public MP3 links (`/api/audio/es-voice-samples/v1/<voice>.mp3`), made
+  — the sample line in each voice, public MP3 links (`/api/es-voice-samples/<voice>.mp3`), made
   once with Azure and kept. MCP: **`admin_es_voice_samples`**.
 
 The sync and review-event endpoints are used **unchanged** (`/api/sync/changes`, `/api/reviews`,
@@ -163,8 +163,9 @@ note clip (`generated/<noteId>_x.mp3`) by `ensureClip` with a Spanish `TtsFn` (`
 Needs `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION` (already optional worker secrets); without them the
 clip fails and the note keeps working without audio.
 
-Voice samples: R2 `es-voice-samples/v1/<voice>.mp3` (registered public in `shared/media/access.ts` and,
-not collectable, in `STORAGE_PREFIXES`).
+Voice samples: R2 `es-voice-samples/v1/<voice>.mp3` (in `STORAGE_PREFIXES`, protected; NOT served by `/api/audio/*`),
+served — public, one fixed line, nobody's data — by **`GET /api/es-voice-samples/<voice>.mp3`** (`routes/es/samples.ts`,
+mounted before the auth middleware; only the three voice ids, `applyStoredFileHeaders`).
 
 ## Queue
 

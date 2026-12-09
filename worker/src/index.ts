@@ -24,6 +24,7 @@ import { listenTopUpCounts, listenTopUpPlan, needsSentenceTopUp, topUpCount } fr
 import { appOf } from '@shared/es/app';
 import { handleEsJobsBatch, type EsJobMessage } from './services/es/jobs';
 import esRoutes from './routes/es';
+import esVoiceSamplesPublic from './routes/es/samples';
 import { naturalSentenceCount } from '@shared/study/sentenceFocus';
 import { sentenceLearnerContext } from './services/sentence-learner-context';
 import { SENTENCE_TOPUP_MAX, SENTENCE_TOPUP_MIN, freshTopUpCount } from '@shared/study/sentenceHistory';
@@ -640,6 +641,8 @@ app.route('/api/user-audio-source', userAudioSourcePublic);
 app.route('/api/user-audio-media', userAudioMediaPublic);
 app.route('/api/user-video-media', userVideoMediaPublic);
 app.route('/api/conversation-audio', conversationAudioPublic); // 💬 a kept conversation, owner only (docs/CONVERSATION_HELPER.md)
+// The Spanish app's voice samples: one fixed public line per es-ES voice (routes/es/samples.ts, docs/SPANISH_APP.md "Audio").
+app.route('/api/es-voice-samples', esVoiceSamplesPublic);
 
 app.use('/api/*', authMiddleware);
 // Hand the signed-in user + route pattern to analytics (server events, AI calls).

@@ -70,7 +70,7 @@ export function spanishTtsFn(voice: string): TtsFn {
 
 // ---------------------------------------------------------------- voice samples (admin)
 
-/** R2 prefix of the admin's voice samples (public: one Spain-life line, nobody's data). */
+/** R2 prefix of the voice samples (one Spain-life line, nobody's data; served by routes/es/samples.ts). */
 export const ES_VOICE_SAMPLE_PREFIX = 'es-voice-samples/';
 /** Bump when the sample line changes, so the samples are made again. */
 export const ES_VOICE_SAMPLE_VERSION = 1;
@@ -79,11 +79,16 @@ export function esVoiceSampleKey(voice: string): string {
   return `${ES_VOICE_SAMPLE_PREFIX}v${ES_VOICE_SAMPLE_VERSION}/${voice}.mp3`;
 }
 
+/** Where a sample is served (public; routes/es/samples.ts). */
+export function esVoiceSamplePath(voice: string): string {
+  return `/api/es-voice-samples/${voice}.mp3`;
+}
+
 export interface EsVoiceSample {
   voice: string;
   label: string;
   gender: 'female' | 'male';
-  /** Absolute URL of the MP3 (GET /api/audio/<key>, public) — null when it could not be made. */
+  /** Absolute URL of the MP3 (GET /api/es-voice-samples/<voice>.mp3, public) — null when it could not be made. */
   url: string | null;
   /** Why it could not be made (provider not configured, rate limited, …). */
   error?: string;
@@ -97,7 +102,7 @@ export async function esVoiceSamples(env: Env, apiOrigin: string): Promise<{ tex
   const samples: EsVoiceSample[] = [];
   for (const v of ES_VOICES) {
     const key = esVoiceSampleKey(v.id);
-    const url = `${apiOrigin}/api/audio/${key}`;
+    const url = `${apiOrigin}${esVoiceSamplePath(v.id)}`;
     try {
       if (await env.AUDIO_BUCKET.head(key)) {
         samples.push({ voice: v.id, label: v.label, gender: v.gender, url });

@@ -22,6 +22,7 @@ import {
 import { authMiddleware } from '../../middleware/auth';
 import esRoutes from '../../routes/es';
 import invitesRoutes from '../../routes/invites';
+import esSamplesRoutes from '../../routes/es/samples';
 import { createInvite } from '../../db/invite-queries';
 import { resolveUserRef } from '../admin/inspect';
 import type { Env } from '../../types';
@@ -199,13 +200,14 @@ const bucket = () => {
     objects,
     head: async (k: string) => (objects.has(k) ? { key: k } : null),
     put: async (k: string, v: ArrayBuffer) => { objects.set(k, new Uint8Array(v)); return { key: k }; },
-    get: async () => null,
+    get: async (k: string) => (objects.has(k) ? { body: objects.get(k) } : null),
     delete: async (k: string) => { objects.delete(k); },
   };
 };
 
 function appFor(env: Partial<Env>) {
   const app = new Hono<{ Bindings: Env }>();
+  app.route('/api/es-voice-samples', esSamplesRoutes);
   app.use('/api/*', authMiddleware);
   app.route('/api/es', esRoutes);
   app.route('/api', invitesRoutes);
@@ -273,10 +275,16 @@ describe('a session works only in its own app', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { text: string; samples: Array<{ voice: string; url: string | null }> };
     expect(body.samples.map((s) => s.voice)).toEqual(['es-ES-ElviraNeural', 'es-ES-AlvaroNeural', 'es-ES-XimenaNeural']);
-    expect(body.samples.every((s) => s.url?.startsWith('http://localhost/api/audio/es-voice-samples/v1/'))).toBe(true);
+    expect(body.samples.map((s) => s.url)).toEqual(['Elvira', 'Alvaro', 'Ximena'].map((v) => `http://localhost/api/es-voice-samples/es-ES-${v}Neural.mp3`));
     expect([...b.objects.keys()].sort()).toEqual([
       'es-voice-samples/v1/es-ES-AlvaroNeural.mp3', 'es-voice-samples/v1/es-ES-ElviraNeural.mp3', 'es-voice-samples/v1/es-ES-XimenaNeural.mp3',
     ]);
+    // The links play without a session; only the three voices are served.
+    const mp3 = await call('/api/es-voice-samples/es-ES-ElviraNeural.mp3', null);
+    expect(mp3.status).toBe(200);
+    expect(mp3.headers.get('Content-Type')).toBe('audio/mpeg');
+    expect((await call('/api/es-voice-samples/..%2Fgenerated%2Fx.mp3', null)).status).toBe(404);
+    expect((await call('/api/es-voice-samples/zh-CN-XiaoxiaoNeural.mp3', null)).status).toBe(404);
   });
 });
 
