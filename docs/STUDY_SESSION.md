@@ -4040,6 +4040,51 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
     top-up), Lab `ProductionSentenceParityTest`, `SentenceTopUpsTest`,
     `ProductionSentenceScreenshots` (Roborazzi `study-production-01…08` + tag assertions). Screenshots
     `docs/pr-screenshots/production-card-sentences/`.
+- **Say it in a sentence (the listening card)** — 🎤 **Say it — the word or a sentence** (Dec 2026; Jerome: "On the
+  audio cards … I want to balance listening with speaking a little bit. Can you add to the card a button that allows me
+  to record a sentence and then gives me like a natural-or-not, Jev-style rating without actually finishing the card, so
+  that I'm able to practise saying it before submitting? … I still want to have to click on the characters." Then, on
+  the answer side: "I'd like to be able to say a sentence on this page, or record the word and get feedback if I said it
+  correctly and if it's natural, similar to how I have on other pages."). Rules: `shared/study/saySentence.ts` (Lab core
+  `SaySentence.kt`, parity-tested by `parity/fixtures/say-sentence.ts` → `SaySentenceParityTest`).
+  - **Where**: the ANSWER side of the listening card (audio → 汉字) of a WORD (`saySentenceApplies`: `noteKind` word),
+    before rating — study session and homework pass alike (`where = homework`). Never on the question: a live transcript
+    there would spell out the characters he is meant to pick, which stays exactly as it was. A small, low-profile pill
+    right under Play (on screen without scrolling on a folded phone) with a quiet "Practice — the card isn't rated."
+    beside it. It replaces the plain "🎤 Say it" practice pill on this card (one microphone on the card); "🎤 Say it
+    again" after a spoken answer stays.
+  - **A take**: the voice boxes' recorder (web `useVoiceDictation`, surface `listen_sentence`; Lab `rememberVoiceDictation`)
+    — the live Soniox stream with the upload fallback, "Couldn't transcribe — tap to retry", the one playback bus (the
+    card's clip stops when the mic opens). Enter / a tap elsewhere stops it (web). `saySentenceTake` judges it with the
+    spoken check (`checkSpokenAnswer`, by hanzi or by sound, homophones, erhua), the same detection as "Or say a
+    sentence":
+    - **sentence** = the word inside (`contains`) + ≥ 2 more Chinese characters → the sentence path below;
+    - **word** = the word itself or barely more, said right or not → the "You said" row against the card's word with its
+      pronunciation diff (`YouSaidRow` / `SpokenResultRow`, the same row "🎤 Say it" practice shows: ✓ Match, ≈ tones
+      off, ✕ marked characters, word-spaced pinyin) — no instant read;
+    - **no_word** = a longer take without the word → a quiet "Doesn't use 银行 yet". Never a red verdict for that.
+  - **A sentence**: the compact "You said" row (`YouSaidRow sentence` / `SpokenResultRow sentence`) in the SENTENCE's
+    colour (`sentenceTone`: the word's green pill + ✓ Good sentence / ≈ Sentence could be better / …), then Jev's instant
+    read — "Or say a sentence"'s own request with no example (`productionSentenceRequest` → surface `read_sentence`, the
+    read card's very request, so a cached read is shared), shown by the same instant line (`ProductionSentenceResult` /
+    `InstantSentenceLine`). Jev is a ROUTER, never a grade: clean / flagged / unsure, and one of the note's example
+    sentences said = clean with no read. 🎤 **Say it again** re-records any number of times.
+  - **Practice only**: no review event, no FSRS effect, no suggested or automatic rating, no study-time change, nothing
+    uploaded but the transcription itself, nothing kept in the resume point. The rating buttons stay as they are.
+  - **Offline**: the pill stays, dimmed, with "Needs a connection" (transcription and the read need the internet); the
+    card is never blocked. E2E: the transcription is mocked by the spec; the instant read takes the worker's stand-in
+    (`fakeInstantSignals`, checked first under `E2E_TEST_MODE`).
+  - **Analytics** `study.sentence_practice { card_type, outcome: clean | flagged | unsure | word_right | word_close |
+    word_wrong | no_word | failed, attempt_n, where }` — once per settled take (`saySentenceOutcome`; failed = nothing
+    transcribed or no read to be had).
+  - **Later: lock Easy** (not built). The session's takes are kept in memory (web `services/saySentenceLog.ts`, Lab
+    `SaySentenceLog`); `practisedNaturally(cardId)` says whether this card got a clean sentence this session — the one
+    question a "lock Easy until you said it naturally" setting would ask.
+  - Web `components/study/SaySentence.tsx` (+ `.css`), `pages/StudyPage.tsx` (`renderBackMain`, under the Play row); Lab
+    `ui/study/SaySentenceUi.kt` (`SaySentenceBlock` / `SaySentenceContent`), `CardStage.kt` (`CardBack`, under Play).
+    Tests: unit `shared/study/saySentence.test.ts`, web `SaySentence.test.tsx`, E2E `listen-card-say-sentence.spec.ts`,
+    Lab `SaySentenceParityTest`, `SaySentenceScreenshots` (Roborazzi `study-say-sentence-*`). Screenshots
+    `docs/pr-screenshots/listen-card-say-sentence/`.
 - **Use the word in a sentence** (Nov 2026; Jerome: "when I see a Chinese word I want to be able to use it in a
   SENTENCE instead of just saying the word, and get immediate feedback"; docs/INSTANT_FEEDBACK.md). On a read card of a
   WORD (`noteKind` word: 1–4 characters, no sentence punctuation), a take that contains the word (by hanzi or sound —
