@@ -31,9 +31,15 @@ object CrashLog {
     private const val PREFS = "lab_crash"
     private const val EXIT_SEEN = "exit_seen_ms"
 
-    /** Where crashes are sent (POST /api/debug/crash). Tests point it at a MockWebServer. */
-    @Volatile
-    internal var apiBase: String = dev.jeromeswannack.chineselearning.lab.Config.API_BASE
+    @Volatile private var apiBaseOverride: String? = null
+
+    /**
+     * Where crashes are sent (POST /api/debug/crash): the API host this run uses (data/ApiHosts.kt).
+     * Tests point it at a MockWebServer.
+     */
+    internal var apiBase: String
+        get() = apiBaseOverride ?: ApiHosts.app?.current ?: dev.jeromeswannack.chineselearning.lab.Config.API_BASE
+        set(value) { apiBaseOverride = value }
 
     /** How long the dying process waits for the crash upload before it hands on to the platform. */
     internal const val UPLOAD_WAIT_MS = 3_000L

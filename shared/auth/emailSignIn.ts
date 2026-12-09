@@ -42,6 +42,9 @@ export function normalizeSignInEmail(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
 }
 
+/** Special-use / reserved top-level domains (RFC 2606, RFC 6761, RFC 6762): no real mailbox lives there. */
+export const RESERVED_EMAIL_TLDS: readonly string[] = ['local', 'test', 'invalid', 'example', 'localhost'];
+
 /**
  * A plausible address after normalising: one `@`, something on both sides, a dot in the domain,
  * no spaces / control characters / quotes / angle brackets, ≤ 254 characters.
@@ -57,6 +60,8 @@ export function isPlausibleEmail(email: string): boolean {
   const domain = email.slice(at + 1);
   if (local.length > 64 || domain.length < 3) return false;
   if (!domain.includes('.') || domain.startsWith('.') || domain.endsWith('.') || domain.includes('..')) return false;
+  // A reserved TLD (claude@system.local is the built-in Claude account): nobody reads that mailbox.
+  if (RESERVED_EMAIL_TLDS.includes(domain.slice(domain.lastIndexOf('.') + 1))) return false;
   return true;
 }
 

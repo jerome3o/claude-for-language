@@ -29,6 +29,10 @@ import {
   compactSourceLine,
   sourcePath,
   splitAtMatch,
+  realVoiceSnippet,
+  realVoiceSnippetChars,
+  SNIPPET_DEFAULT_CHARS,
+  SNIPPET_MIN_CHARS,
   wordClipWindow,
   type RealVoiceMatch,
 } from './index';
@@ -271,5 +275,61 @@ describe('real voices: lessons', () => {
     expect(sourceLinkText({ kind: 'podcast', label: 'Show', title: 'Ep 3', segment: seg })).toBe('podcast · Show · Ep 3 · 12:34 ›');
     expect(canOpenSource({ source_id: 'pe_1' })).toBe(true);
     expect(canOpenSource({ source_id: ' ' })).toBe(false);
+  });
+});
+
+describe('realVoiceSnippet (the collapsed row shows the match)', () => {
+  /** The snippet for `word` in `text`, the match in [brackets]; it never exceeds the budget. */
+  const show = (text: string, word: string, max: number) => {
+    const start = Array.from(text.slice(0, text.indexOf(word))).length;
+    const r = realVoiceSnippet(text, start, start + Array.from(word).length, max);
+    const [a, b, c] = splitAtMatch(r.text, r.markStart, r.markEnd);
+    expect(b).toBe(word);
+    if (r.cutStart || r.cutEnd) expect(Array.from(r.text).length).toBeLessThanOrEqual(max);
+    return `${a}[${b}]${c}`;
+  };
+  const LONG = '他大学毕业以后去一家医院上班，他的工作态度一直很好，同事们都很喜欢他。';
+
+  it('keeps the text as it is when it fits or the match is in the first two lines', () => {
+    expect(show('我们去银行吧', '银行', 24)).toBe('我们去[银行]吧');
+    expect(show('态度很重要，因为我们每天都要和很多人打交道，所以你要好好想一想。', '态度', 16)).toBe('[态度]很重要，因为我们每天都要和很多人打交道，所以你要好好想一想。');
+    expect(show(LONG, '态度', 24)).toBe('他大学毕业以后去一家医院上班，他的工作[态度]一直很好，同事们都很喜欢他。');
+    expect(realVoiceSnippet(LONG, 19, 21, 24)).toMatchObject({ cutStart: false, cutEnd: false });
+  });
+
+  it('a match past the lines: its clause, what leads into it, cut at punctuation, "…" at each cut', () => {
+    expect(show(LONG, '态度', 20)).toBe('…去一家医院上班，他的工作[态度]一直很好…');
+    expect(show(LONG, '态度', 16)).toBe('…院上班，他的工作[态度]一直很好…');
+    expect(show(LONG, '态度', 10)).toBe('…的工作[态度]一直很…');
+    expect(realVoiceSnippet(LONG, 19, 21, 20)).toMatchObject({ cutStart: true, cutEnd: true, markStart: 13, markEnd: 15 });
+  });
+
+  it('a match at the end reaches back; one in the middle of a long clause sits a little in', () => {
+    const t = '大家好欢迎收听今天的节目我们今天要聊一聊工作态度这个话题';
+    expect(show(t, '态度', 12)).toBe('…聊一聊工作[态度]这个话题');
+    expect(show(`${t}我们还会说一说怎么样才能把工作做好`, '态度', 16)).toBe('…要聊一聊工作[态度]这个话题我们…');
+  });
+
+  it('counts a surrogate pair as one character; never starts or ends on a space', () => {
+    const t = '𠀀𠀁𠀂𠀃𠀄𠀅𠀆𠀇𠀈𠀉𠀊𠀋𠀌𠀍𠀎𠀏𠀐𠀑𠀒𠀓态度𠀔𠀕';
+    const r = realVoiceSnippet(t, 20, 22, 12);
+    expect(Array.from(r.text)).toHaveLength(12);
+    expect(splitAtMatch(r.text, r.markStart, r.markEnd)[1]).toBe('态度');
+    const sp = realVoiceSnippet('我觉得我们今天应该一起去看看那个新的展览馆　他的态度　其实还可以吧', 24, 26, 10);
+    expect(splitAtMatch(sp.text, sp.markStart, sp.markEnd)[1]).toBe('态度');
+    expect(sp.text.startsWith('…　')).toBe(false);
+    expect(sp.text.endsWith('　…')).toBe(false);
+  });
+
+  it('a match longer than the budget shows its start; odd ranges are clamped', () => {
+    expect(realVoiceSnippet('一二三四五六七八九十一二三四五六七八九十工作态度的问题', 10, 22, 8).text).toBe('…一二三四五六…');
+    expect(realVoiceSnippet('你好', -3, 9, 8)).toEqual({ text: '你好', markStart: 0, markEnd: 2, cutStart: false, cutEnd: false });
+    expect(realVoiceSnippet('', 0, 1, 0).text).toBe('');
+  });
+
+  it('the budget: two lines of the row at its font size', () => {
+    expect(realVoiceSnippetChars(230, 17)).toBe(24);
+    expect(realVoiceSnippetChars(80, 17)).toBe(SNIPPET_MIN_CHARS);
+    expect(realVoiceSnippetChars(0, 17)).toBe(SNIPPET_DEFAULT_CHARS);
   });
 });

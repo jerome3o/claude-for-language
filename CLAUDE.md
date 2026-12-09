@@ -138,7 +138,7 @@ Read the doc before changing a feature; it has the code map, the endpoints and t
 | Handwriting / stroke order | [docs/STROKE_ORDER.md](./docs/STROKE_ORDER.md) | `shared/strokes/` |
 | 📅 Dates by ear (听日期): a timed listening game — hear a date (bare / with year + weekday / in a sentence with 明天 · 后天 · 下个星期X), tap it into a picker; generator deterministic per seed (Lab port parity-tested), practice-TTS clips prefetched + an offline pool | [docs/DATES_GAME.md](./docs/DATES_GAME.md) | `shared/dates/`, `frontend/src/pages/DatesGamePage.tsx`, `frontend/src/services/datesGame.ts` |
 | In-app feedback | [docs/FEEDBACK.md](./docs/FEEDBACK.md) | `worker/src/routes/feedback.ts`, `shared/feedback/` |
-| Usage analytics, cost guard, AI cost | [docs/ANALYTICS.md](./docs/ANALYTICS.md) | `shared/analytics/`, `worker/src/middleware/cost-guard.ts` |
+| Usage analytics, cost guard, AI cost; the admin-only security log + weekly health & security report (`security_events`, MCP `security_report`) | [docs/ANALYTICS.md](./docs/ANALYTICS.md) | `shared/analytics/`, `worker/src/middleware/cost-guard.ts`, `shared/security/`, `worker/src/services/security/` |
 | Import / export formats (JSON, Anki .apkg) | [docs/IMPORT_EXPORT_FORMAT.md](./docs/IMPORT_EXPORT_FORMAT.md) | `frontend/src/services/anki/` |
 | Product spec, end-user guide for tutors | [docs/SPEC.md](./docs/SPEC.md), [docs/TUTOR_GUIDE.md](./docs/TUTOR_GUIDE.md) | |
 | 🇪🇸 The Spanish app (separate Android app for Chinese speakers learning Spanish): accounts per (e-mail, app) (`users.app`, migration 0172), the `/api/es/*` API + route allowlist for es sessions, the Spanish card standard, es-ES Azure voices, the `es-jobs` queue, which zh jobs skip it | [docs/SPANISH_APP.md](./docs/SPANISH_APP.md) | `shared/es/`, `worker/src/routes/es/`, `worker/src/services/es/`, `worker/src/services/google-sign-in.ts` |
@@ -337,6 +337,9 @@ Read docs/AUDIO.md before touching TTS.
   `app.analytics.track(…)`, worker `trackServer(…)`.
 - **Privacy rule: ids, enums, counts, durations, booleans only** — never message text, card content, answers,
   recordings, tokens, URLs or e-mails (`sanitizeProps` in `shared/analytics/privacy.ts` enforces it).
+- **Security-relevant refusals** (sign-in / code / token / OAuth failures) call `recordSecurityEvent`
+  (`worker/src/services/security/log.ts`) — the admin-only security log (IPs + e-mails, 90 days, never codes / tokens /
+  bodies) behind the weekly report; 401 / 403 / 404-probe / 429 are logged by its middleware. docs/ANALYTICS.md.
 
 ### Create, then send (tutor content)
 

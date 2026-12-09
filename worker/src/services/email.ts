@@ -75,8 +75,9 @@ export async function sendEmail(
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error('SendGrid error:', response.status, errorText);
+      const errorText = await response.text().catch(() => '');
+      // Never verbatim: SendGrid's message can echo the recipient's address.
+      console.error('SendGrid error:', response.status, errorText.replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '<address>').slice(0, 300));
       void trackServer('server.email_sent', { kind: params.kind ?? 'other', ok: false });
       return false;
     }

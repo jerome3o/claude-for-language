@@ -393,6 +393,7 @@ export function AdminPage() {
                       <p className="pending-request-text">
                         {req.name || 'No name'}
                         {req.app === 'es' && <span className="invite-app-badge">Spanish app</span>}
+                        {req.email_unverified === 1 && <span className="invite-app-badge" title="Typed into the e-mail-code form; nobody has proven they own this address">Typed e-mail · unverified</span>}
                       </p>
                       <div className="pending-request-meta">
                         <span>{req.email}</span>

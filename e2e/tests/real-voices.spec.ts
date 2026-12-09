@@ -265,6 +265,56 @@ test('the source: named on the question, ⟲ Around plays the lines around it, t
   await shot(page, '13-source-page-at-line');
 });
 
+test('the answer side: a match past the first lines shows a window around it; a tap on the text opens the whole line', async ({ page, request }) => {
+  test.setTimeout(150_000);
+  const email = `real-voices-expand-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const auth = await api<{ user: { id: string }; session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name: 'Jerome' } });
+  const token = auth.session_token;
+  await api(request, '/api/profile/real-voices', { method: 'PUT', token, data: { real_voices: true } });
+  // Made-up lines: 态度 near the end of a long one (Jerome: "often it's hidden at the end of a sentence somewhere").
+  const long = '他大学毕业以后去北京的一家大医院上班，到现在已经五年了，他的工作态度一直很好，同事们都很喜欢他。';
+  const seeded = await api<{ podcast: { status: string } }>(request, '/api/test/real-voices', {
+    method: 'POST', data: { user_id: auth.user.id, lines: ['大家好，欢迎收听。', long, '最后回家做饭。'], title: 'Episode 7: Work and life' },
+  });
+  expect(seeded.podcast.status).toBe('indexed');
+  const deck = await api<{ id: string }>(request, '/api/decks', { method: 'POST', token, data: { name: 'Work words' } });
+  await api(request, `/api/decks/${deck.id}/notes`, {
+    method: 'POST', token, data: { hanzi: '态度', pinyin: 'tàidu', english: 'attitude', sentence_clue: '他的态度很好。', sentence_clue_translation: 'His attitude is good.' },
+  });
+  await page.goto(`/decks?session_token=${token}`);
+  await expect(page.getByText('Work words', { exact: true }).first()).toBeVisible({ timeout: 30000 });
+  await page.goto(`/study?deck=${deck.id}&autostart=true`);
+  await page.getByRole('button', { name: /Skip recording|Show answer|Check Answer/i }).first().click();
+  const section = page.getByTestId('real-voices-section').first();
+  await expect(section).toHaveAttribute('data-open', 'false', { timeout: 30_000 });
+  await section.locator('.rv-head').click();
+  const row = section.getByTestId('real-voice-row').first();
+  const text = row.getByTestId('real-voice-text');
+  await expect(text).toContainText('态度', { timeout: 30_000 });
+  await row.scrollIntoViewIfNeeded();
+  await shot(page, '14-answer-row-collapsed');
+  // Collapsed: a window around the match, the word marked and on screen (not cut off at the end of the second line).
+  await expect(text).toHaveAttribute('data-expanded', 'false');
+  await expect(row.locator('.rv-zh')).toHaveText(/^….*工作态度/);
+  const mark = row.locator('mark');
+  const [markBox, zhBox] = [await mark.boundingBox(), await row.locator('.rv-zh').boundingBox()];
+  expect(markBox!.y + markBox!.height).toBeLessThanOrEqual(zhBox!.y + zhBox!.height + 1);
+  // A tap on the text opens the whole line (still marked); ▶ / Word / ⋯ stay as they were.
+  const expand = row.getByTestId('real-voice-expand');
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expand.click();
+  await expect(text).toHaveAttribute('data-expanded', 'true');
+  await expect(expand).toHaveAttribute('aria-expanded', 'true');
+  await expect(row.locator('.rv-zh')).toHaveText(long);
+  await expect(mark).toHaveText('态度');
+  await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await shot(page, '15-answer-row-expanded');
+  // A second tap closes it.
+  await row.locator('.rv-zh').click();
+  await expect(text).toHaveAttribute('data-expanded', 'false');
+  await expect(row.locator('.rv-zh')).toHaveText(/^…/);
+});
+
 test('a card made in a recorded lesson hears that lesson first; nobody else hears it', async ({ page, request }) => {
   test.setTimeout(150_000);
   const a = await seed(request, 'lesson');

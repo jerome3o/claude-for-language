@@ -28,7 +28,8 @@ object ChatAvatars {
     const val SIZE = 192
     private val client by lazy { OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build() }
 
-    fun absoluteUrl(url: String): String = if (url.startsWith("/")) Config.API_BASE + url else url
+    fun absoluteUrl(url: String): String =
+        if (url.startsWith("/")) (dev.jeromeswannack.chineselearning.lab.data.ApiHosts.app?.current ?: Config.API_BASE) + url else url
 
     suspend fun load(context: Context, url: String?, name: String): Bitmap = withContext(Dispatchers.IO) {
         val cached = url?.takeIf { it.isNotBlank() }?.let { u ->

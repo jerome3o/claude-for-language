@@ -38,7 +38,7 @@ sealed interface StrokeLoad {
  */
 class StrokeStore(
     private val dir: File,
-    private val baseUrl: String = Config.WEB_URL,
+    private val baseUrl: String = Config.LEGACY_WEB_URL,
     private val http: OkHttpClient = defaultClient,
     private val now: () -> Long = System::currentTimeMillis,
 ) {

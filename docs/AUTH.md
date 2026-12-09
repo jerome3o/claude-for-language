@@ -90,6 +90,11 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   sql.js, pdf.js materials, progress worker, chat ChatHub socket, call room socket + camera, settings, the feedback
   screenshot via html2canvas).
 
+- **Security log** (docs/ANALYTICS.md "Security log & weekly report"): the callback records `signin.success` /
+  `signin.refused` / `oauth.state_mismatch` / `oauth.error`, the exchange `auth.exchange_refused`,
+  every 401 / 403 / 429 / unknown route is counted by the security middleware, and a weekly report goes to the admin.
+  New sign-in paths (e-mail codes) call `recordSecurityEvent` with the `email_code.*` kinds.
+
 ## Sign in with an e-mail code (`services/email-login/`, `routes/auth-email.ts`, `shared/auth/emailSignIn.ts`)
 
 Google sign-in is blocked in mainland China, so an account can also sign in with a 6-digit code e-mailed to its
@@ -107,9 +112,13 @@ Lab: in memory for the flow) and sends only its `challenge`:
 2. Admission (`emailAdmission`): an existing account with that address (`findUserByEmail`, case-insensitive, exact
    case preferred) — else `resolveSignup` exactly as for Google: the `/join` invite TOKEN carried as `invite`, an
    e-mail-bound invite, a permitted pending invitation, `ADMIN_EMAIL`. The address counts as verified *for itself
-   only*: whoever completes the flow reads that mailbox. Not admitted → nothing is sent; an `access_requests` row is
-   upserted like an uninvited Google sign-in (deduped per address; new rows from typed addresses capped at 50 a day;
-   the admin's ntfy ping at most once a day for these).
+   only*: whoever completes the flow reads that mailbox. **Never admitted**: the built-in system accounts
+   (`PROTECTED_USER_IDS`: the Claude tutor `claude-ai` — `claude@system.local`, a mailbox nobody reads — and
+   `default`), refused at start AND verify (`mayUseEmailCode`), and any address on a reserved TLD (`.local .test
+   .invalid .example .localhost`, refused as input). Not admitted → nothing is sent; an `access_requests` row is
+   noted (one per (address, app); a NEW row is tagged `email_unverified = 1` — typed, never proven; new rows capped at
+   50 a day, the admin's ntfy ping at most once a day for them; a repeat only bumps `attempts` and never turns an
+   approved request back to pending).
 3. Admitted → a code from the CSPRNG (`crypto.getRandomValues`, rejection-sampled: no modulo bias), stored ONLY as
    `HMAC-SHA256(key derived from SESSION_SECRET, salt ‖ address ‖ app ‖ challenge ‖ code)` with a random salt, in
    `email_login_codes` — ONE row per (address, app): a new start replaces it, so the previous code dies. Expires in
@@ -140,25 +149,40 @@ reach the row that carries that address — never a Google account with a differ
 | What | Limit | Counted |
 |---|---|---|
 | Starts per address | 3 / 15 min, 10 / day | every start, admitted or not (a 429 says nothing about the address) |
-| Starts per IP (`CF-Connecting-IP`) | 10 / hour (+ the cost guard's `email` group: 5 / minute) | every start |
-| Verifies per IP | 30 / hour | every verify |
-| Failed verifies per address | 10 / day, then 429 until the next UTC day | wrong, expired or no code alike |
-| Codes e-mailed in total | 500 / day | sends only; over it nothing is sent, the answer is unchanged |
+| Starts per IP (`CF-Connecting-IP`; IPv6 by its /64) | 10 / hour (+ the cost guard's `email` group: 5 / minute, same key) | every start |
+| Verifies per IP (IPv6 by its /64) | 30 / hour | every verify |
+| Verifies per address | 10 / day, then 429 until the next UTC day | every verify — right, wrong or no code alike — reserved by one atomic counter BEFORE the code is read, so parallel guesses can't race past it |
+| Codes e-mailed to existing accounts (+ ADMIN_EMAIL) | 1000 / day | their own bucket: sign-ups can't use it up |
+| Codes e-mailed for NEW accounts (invite link / e-mail-bound invite / pending invitation) | 100 / day | sends only; over it nothing is sent, the answer is unchanged |
+| Codes e-mailed through one `/join` link | 20 / day per link | an unbound link admits ANY address, so a forwarded link is capped on its own |
 | New access requests from typed addresses | 50 / day; admin ping 1 / day | — |
 
-Locally (wrangler dev, E2E) there is no `CF-Connecting-IP`: the per-IP limits don't apply there; Cloudflare always
-sets the header in production and overwrites a client's. 429s carry `Retry-After` and the calm "Too many tries for
+Per-IP keys are `ipRateKey` (`services/email-login/ip.ts`): IPv4 as is, IPv6 by its /64 (a host usually has a whole
+/64 to rotate through). Locally (wrangler dev, E2E) there is no `CF-Connecting-IP`: the per-IP limits don't apply
+there; Cloudflare always sets the header in production and overwrites a client's. An optional outer layer: a
+Cloudflare WAF rate-limiting rule on `POST /api/auth/email/*` (e.g. 20 requests / minute per IP) stops floods
+before they reach the worker; the worker's limits do not depend on it. 429s carry `Retry-After` and the calm "Too many tries for
 now. Please wait a few minutes and try again."
 
 **Threat model.**
 - *Account enumeration*: the start answer (body, status, `Cache-Control`, timing) is identical for every address;
   per-address limits count every start; verify answers `invalid_code` alike whether or not a code exists, and the
   per-address failure cap counts both. Only someone who reads the mailbox learns that it can sign in.
-- *Brute force*: 10⁶ codes, 5 tries each, ≤ 10 failed tries per address a day (+ 30 verifies per IP an hour) → at
-  most ~1 in 100,000 a day, while the owner receives every code an attacker asks for. Codes are HMACed with a
+- *Brute force*: 10⁶ codes, 5 tries each, ≤ 10 verifies per address a day — reserved atomically before the code is
+  read, so parallel requests can't exceed it (+ 30 verifies per IP /64 an hour) → at most ~1 in 100,000 a day, while
+  the owner receives every code an attacker asks for. System accounts (no person reads their mailbox) never get a
+  code. Codes are HMACed with a
   server secret and a salt: a leaked table alone can't be reversed offline.
 - *E-mail bombing / cost*: 3 per 15 minutes and 10 a day per address, 10 starts an hour per IP, 5 a minute per IP
-  (cost guard), 500 e-mails a day in total; nothing is sent to an address nobody invited.
+  (cost guard). Nothing is sent to an address no invite admits — but an UNBOUND `/join` link admits any address,
+  so a forwarded link could mail strangers: each link is capped at 20 codes a day, all new-account codes at 100 a
+  day, and existing accounts have their own 1000-a-day bucket, so neither can block the mainland-China users who
+  have no Google to fall back on.
+- *Pre-hijack*: a Google sign-in stores only an address Google VERIFIED (`createUser`, Dec 2026); before, an
+  unverified Google address admitted by an unbound link landed in `users.email`, and its real owner signing in with a
+  code would have reached that account. Rows created before cannot be told apart from stored columns (an unverified
+  address could only be stored through an unbound invite link with a Google account whose address Google had not
+  verified); a SELECT-only audit is in the PR.
 - *Code reuse / replay*: single use (deleted by the claiming statement), 10-minute expiry, a new start kills the
   old code, bound to the app's challenge; the one-time exchange code needs the verifier too (login CSRF stays
   impossible, as for Google).
@@ -170,11 +194,12 @@ now. Please wait a few minutes and try again."
   day, never the account, its sessions or Google sign-in — and it is the price of not revealing which addresses exist.
 - *Logging*: never the address, the code, the challenge or the invite token (security events carry enums only).
 
-**Security events**: `email_code.sent`, `.verify_failed`, `.locked`, `.rate_limited` (`pathClass` = which limit),
-`.unknown_email` — each with the request (IP / country / user agent) and the address as the subject, through
-`recordSecurityEvent(env, ctx, { kind, request, email, pathClass, status, detail })`. Until the security log
-(PR #890, `services/security/log.ts`) is on main, `services/email-login/security-log.ts` is a stand-in with exactly
-that signature (one log line: kind + pathClass + status); switching is a one-line import change (TODO marked).
+**Security events** (docs/ANALYTICS.md "Security log & weekly report"): `email_code.sent`, `.verify_failed`
+(`pathClass` = wrong_code | no_live_code | raced | system_account), `.locked`, `.rate_limited` (`pathClass` = which
+limit / bucket), `.unknown_email` (`pathClass` = invite_only | email_mismatch | system_account) — each through
+`recordSecurityEvent(env, ctx, { kind, request, email, app, pathClass, status, detail })` (`services/security/log.ts`)
+with the request (IP / country / user agent) and the address as the subject, so "wrong codes for one e-mail" and
+"one IP, many accounts" work.
 
 **Accounts per app** (docs/SPANISH_APP.md "Accounts"): both endpoints take `app` (`'zh'` default | `'es'`); it is part of
 the code's key and HMAC, and every lookup is scoped to it — `findUserByEmail` (zh: `users.email`, case-insensitive;

@@ -44,8 +44,13 @@ object EmailSignIn {
         val domain = email.substring(at + 1)
         if (local.length > 64 || domain.length < 3) return false
         if (!domain.contains('.') || domain.startsWith('.') || domain.endsWith('.') || domain.contains("..")) return false
+        // Reserved TLDs (RESERVED_EMAIL_TLDS): no real mailbox lives there.
+        if (domain.substringAfterLast('.') in RESERVED_TLDS) return false
         return true
     }
+
+    /** Port of RESERVED_EMAIL_TLDS (shared/auth/emailSignIn.ts). */
+    val RESERVED_TLDS = setOf("local", "test", "invalid", "example", "localhost")
 
     /** Port of cleanEmailCode(): the 6 digits (spaces / dashes dropped), or null. */
     fun cleanCode(raw: String): String? {

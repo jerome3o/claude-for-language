@@ -323,6 +323,17 @@ Admin only (the API answers 403 otherwise); `user` = id or e-mail; docs/ANALYTIC
 | `recent_errors` | Errors shown to users + Lab crash reports |
 | `ai_usage` | Model calls, tokens, estimated cost by model / day / user / route / provider |
 
+#### Security tools (`mcp-server/src/tools/security.ts`)
+
+Admin only; docs/ANALYTICS.md "Security log & weekly report".
+
+| Tool | What it does |
+|------|--------------|
+| `security_report` | The weekly health & security report on demand (`days`, default 7, today included): things to look at, health, accounts & access, probing — plain text |
+| `security_events` | The security log's raw aggregate rows (`kind` or prefix, `ip`, `email`, `days`, `limit`) |
+
+The MCP server's own OAuth pages write `mcp_oauth.failed` rows to the same log (`src/oauth/security.ts`).
+
 ### Study Tool (MCP App)
 
 The `study` tool is special - it renders an interactive flashcard UI directly in Claude.ai or other MCP hosts that support MCP Apps. Usage:

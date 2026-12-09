@@ -23,13 +23,14 @@ import {
 import { createAuthCode, withAccountEmail } from '../auth';
 import { APP_LANGUAGES } from '@shared/es/app';
 import { resolveSignup, redeemInvite, type SignupResolution } from '../signup';
-import { claimInviteUse, isPlausibleInviteToken, markAccessRequestApprovedByEmail, normalizeEmail, recordAccessRequest } from '../../db/invite-queries';
+import { claimInviteUse, isPlausibleInviteToken, markAccessRequestApprovedByEmail, normalizeEmail } from '../../db/invite-queries';
 import { notifyAccessRequest } from '../notifications';
 import { sendEmail } from '../email';
 import { loginCodeEmail } from './mail';
 import { e2eOutboxPut } from './outbox';
-// TODO(security-log): `from '../security/log'` once PR #890 is on main (same signature).
-import { recordSecurityEvent, type WaitUntilCtx } from './security-log';
+import { recordSecurityEvent, type WaitUntilCtx } from '../security/log';
+import { PROTECTED_USER_IDS } from '../admin/delete-user';
+import { ipRateKey } from './ip';
 
 export type EmailLoginEnv = Pick<Env, 'DB' | 'SESSION_SECRET' | 'GOOGLE_CLIENT_SECRET' | 'E2E_TEST_MODE' | 'SENDGRID_API_KEY' | 'ADMIN_EMAIL' | 'NTFY_TOPIC'>;
 
@@ -46,10 +47,17 @@ export const EMAIL_LOGIN_LIMITS = {
   startsPerIpHour: 10,
   /** Verify calls from one IP: 30 an hour. */
   verifiesPerIpHour: 30,
-  /** Wrong / unknown codes for one address: 10 a day, then that address can't verify until tomorrow. */
-  failuresPerEmailDay: 10,
-  /** Codes e-mailed in total: 500 a day (a distributed e-mail-bombing / SendGrid-bill backstop). */
-  sendsGlobalDay: 500,
+  /**
+   * Verify calls for one address: 10 a day, reserved BEFORE the code is looked at (so parallel guesses
+   * can't race past it), then that address can't verify until tomorrow.
+   */
+  verifiesPerEmailDay: 10,
+  /** Codes e-mailed to EXISTING accounts (and ADMIN_EMAIL) in total: 1000 a day — their own bucket, so new sign-ups can't use it up. */
+  sendsExistingDay: 1000,
+  /** Codes e-mailed for NEW accounts (an invite link / e-mail-bound invite / pending invitation): 100 a day in total. */
+  sendsNewDay: 100,
+  /** Codes e-mailed through one /join invite link: 20 a day (a forwarded link can't mail strangers at scale). */
+  sendsPerInviteDay: 20,
   /** New access requests made from e-mail starts (typed, unproven addresses): 50 a day. */
   accessRequestsGlobalDay: 50,
 } as const;
@@ -126,13 +134,6 @@ export async function hitRateLimit(db: D1Database, key: string, windowMs: number
   return (row?.count ?? 1) <= limit;
 }
 
-/** Hits so far in the current window (no hit is counted). */
-async function rateLimitCount(db: D1Database, key: string, windowMs: number, nowMs: number): Promise<number> {
-  const windowStart = Math.floor(nowMs / windowMs) * windowMs;
-  const row = await db.prepare('SELECT count FROM auth_rate_limits WHERE key = ? AND window_start = ?').bind(key, windowStart).first<{ count: number }>();
-  return row?.count ?? 0;
-}
-
 /** The daily cron: windows long gone, and codes past their expiry. */
 export async function cleanupEmailLogin(db: D1Database, nowMs: number = Date.now()): Promise<{ codes: number; limits: number }> {
   const codes = await db.prepare('DELETE FROM email_login_codes WHERE expires_at <= ?').bind(nowMs).run();
@@ -160,6 +161,15 @@ export async function findUserByEmail(db: D1Database, email: string, app: SignIn
     .first<User>();
 }
 
+/**
+ * Accounts that are never signed in to with an e-mail code: the built-in system accounts (the Claude
+ * tutor `claude-ai` — `claude@system.local`, a mailbox nobody reads — and `default`). A code to them
+ * would be guessable in silence. Refused at start (nothing sent) AND at verify.
+ */
+export function mayUseEmailCode(user: Pick<User, 'id'>): boolean {
+  return !(PROTECTED_USER_IDS as readonly string[]).includes(user.id);
+}
+
 function isAdminAddress(env: Pick<Env, 'ADMIN_EMAIL'>, email: string): boolean {
   return !!env.ADMIN_EMAIL && normalizeEmail(env.ADMIN_EMAIL) === email;
 }
@@ -167,7 +177,7 @@ function isAdminAddress(env: Pick<Env, 'ADMIN_EMAIL'>, email: string): boolean {
 /** Who may get a code: an existing account, else exactly the Google sign-up gate (services/signup.ts). */
 export type EmailAdmission =
   | { admitted: true; existing: User | null; resolution: SignupResolution | null }
-  | { admitted: false; resolution: SignupResolution };
+  | { admitted: false; resolution: SignupResolution; system?: boolean };
 
 export async function emailAdmission(
   env: Pick<EmailLoginEnv, 'DB' | 'ADMIN_EMAIL'>,
@@ -176,6 +186,7 @@ export async function emailAdmission(
   inviteToken: string | null,
 ): Promise<EmailAdmission> {
   const existing = await findUserByEmail(env.DB, email, app);
+  if (existing && !mayUseEmailCode(existing)) return { admitted: false, resolution: { kind: 'denied', reason: 'invite_only' }, system: true };
   if (existing) return { admitted: true, existing, resolution: null };
   // The mailbox proves the address (only its owner can read the code), so it counts as verified —
   // for THIS address only.
@@ -225,7 +236,7 @@ export async function startEmailLogin(env: EmailLoginEnv, input: StartInput, now
   // Locally (wrangler dev / E2E) there is no CF-Connecting-IP: no per-IP limit there. Cloudflare
   // always sets it in production and overwrites anything a client sends.
   const log = securityLogger(env, input);
-  if (input.ip && !(await hitRateLimit(db, `email_start:ip:${input.ip}`, HOUR, EMAIL_LOGIN_LIMITS.startsPerIpHour, nowMs))) {
+  if (input.ip && !(await hitRateLimit(db, `email_start:ip:${ipRateKey(input.ip)}`, HOUR, EMAIL_LOGIN_LIMITS.startsPerIpHour, nowMs))) {
     log('email_code.rate_limited', { pathClass: 'ip_hour', status: 429, detail: { step: 'start' } });
     return { ok: false, reason: 'rate_limited', retryAfterSec: retryAfter(HOUR, nowMs) };
   }
@@ -241,6 +252,24 @@ export async function startEmailLogin(env: EmailLoginEnv, input: StartInput, now
   return { ok: true, work: admitAndSend(env, input, nowMs) };
 }
 
+/**
+ * The daily send budgets, so no one kind of admission can starve another: existing accounts (and the
+ * admin) have their own big bucket — they are bounded per address anyway; NEW accounts share a small
+ * one; and a /join link (which admits ANY address) gets its own cap per link on top. Returns the bucket
+ * that is full (nothing is sent), or null.
+ */
+async function takeSendBucket(db: D1Database, admission: Extract<EmailAdmission, { admitted: true }>, inviteToken: string | null, nowMs: number): Promise<string | null> {
+  const resolution = admission.resolution;
+  if (admission.existing || resolution?.kind === 'admin') {
+    return (await hitRateLimit(db, 'email_send:existing:day', DAY, EMAIL_LOGIN_LIMITS.sendsExistingDay, nowMs)) ? null : 'existing_day';
+  }
+  if (resolution?.kind === 'invite' && resolution.source === 'token' && inviteToken) {
+    const link = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`email-login-invite:${inviteToken}`))).slice(0, 32);
+    if (!(await hitRateLimit(db, `email_send:invite:${link}:day`, DAY, EMAIL_LOGIN_LIMITS.sendsPerInviteDay, nowMs))) return 'invite_day';
+  }
+  return (await hitRateLimit(db, 'email_send:new:day', DAY, EMAIL_LOGIN_LIMITS.sendsNewDay, nowMs)) ? null : 'new_day';
+}
+
 function retryAfter(windowMs: number, nowMs: number): number {
   return Math.max(1, Math.ceil((windowMs - (nowMs % windowMs)) / 1000));
 }
@@ -251,13 +280,15 @@ async function admitAndSend(env: EmailLoginEnv, input: StartInput, nowMs: number
   try {
     const admission = await emailAdmission(env, input.email, input.app, input.inviteToken);
     if (!admission.admitted) {
-      await noteAccessRequest(env, input.email, input.app, nowMs);
-      log('email_code.unknown_email', { pathClass: admission.resolution.kind === 'denied' ? admission.resolution.reason : 'denied', detail: { step: 'start' } });
+      // A system account is no person: no access request either.
+      if (!admission.system) await noteAccessRequest(env, input.email, input.app, nowMs);
+      log('email_code.unknown_email', { pathClass: admission.system ? 'system_account' : admission.resolution.kind === 'denied' ? admission.resolution.reason : 'denied', detail: { step: 'start' } });
       return;
     }
-    if (!(await hitRateLimit(env.DB, 'email_send:global:day', DAY, EMAIL_LOGIN_LIMITS.sendsGlobalDay, nowMs))) {
-      log('email_code.rate_limited', { pathClass: 'global_day', detail: { step: 'send' } });
-      console.warn(JSON.stringify({ type: 'auth', event: 'email_code_global_cap' }));
+    const bucket = await takeSendBucket(env.DB, admission, input.inviteToken, nowMs);
+    if (bucket) {
+      log('email_code.rate_limited', { pathClass: bucket, detail: { step: 'send' } });
+      console.warn(JSON.stringify({ type: 'auth', event: 'email_code_send_cap', bucket }));
       return;
     }
     const code = generateLoginCode();
@@ -292,14 +323,25 @@ async function admitAndSend(env: EmailLoginEnv, input: StartInput, nowMs: number
 }
 
 /**
- * The address isn't admitted: remember it like an uninvited Google sign-in (one row per address,
- * repeats bump `attempts`). A typed address proves nothing, so NEW rows from here are capped per day
- * and the admin gets at most one ping a day for them — a script can't flood either.
+ * The address isn't admitted: remember it for the admin (one row per (address, app); repeats bump
+ * `attempts`). A typed address proves nothing, so:
+ * - a NEW row is tagged `email_unverified = 1` (the admin page shows it was only typed) and new rows from
+ *   here are capped per day, with at most one admin ping a day;
+ * - an existing row is only counted — never flipped from approved back to pending, never renamed
+ *   (that is what an uninvited GOOGLE sign-in, whose address Google vouches for, may do).
  */
 async function noteAccessRequest(env: EmailLoginEnv, email: string, app: SignInApp, nowMs: number): Promise<void> {
   const known = await env.DB.prepare('SELECT id FROM access_requests WHERE email = ? AND app = ?').bind(email, app).first<{ id: string }>();
-  if (!known && !(await hitRateLimit(env.DB, 'email_access:global:day', DAY, EMAIL_LOGIN_LIMITS.accessRequestsGlobalDay, nowMs))) return;
-  const { isFirst } = await recordAccessRequest(env.DB, { email }, app);
+  if (known) {
+    await env.DB.prepare("UPDATE access_requests SET attempts = attempts + 1, last_seen_at = datetime('now') WHERE id = ?").bind(known.id).run();
+    return;
+  }
+  if (!(await hitRateLimit(env.DB, 'email_access:global:day', DAY, EMAIL_LOGIN_LIMITS.accessRequestsGlobalDay, nowMs))) return;
+  const inserted = await env.DB
+    .prepare('INSERT OR IGNORE INTO access_requests (id, email, app, email_unverified) VALUES (?, ?, ?, 1)')
+    .bind(crypto.randomUUID(), email, app)
+    .run();
+  const isFirst = (inserted.meta?.changes ?? 0) > 0;
   if (isFirst && env.NTFY_TOPIC && env.E2E_TEST_MODE !== 'true' && (await hitRateLimit(env.DB, 'email_access_ping:global:day', DAY, 1, nowMs))) {
     await notifyAccessRequest(env.NTFY_TOPIC, { email }, app).catch(() => {});
   }
@@ -333,18 +375,18 @@ export async function verifyEmailLogin(
 ): Promise<VerifyOutcome> {
   const db = env.DB;
   const log = securityLogger(env, input);
-  if (input.ip && !(await hitRateLimit(db, `email_verify:ip:${input.ip}`, HOUR, EMAIL_LOGIN_LIMITS.verifiesPerIpHour, nowMs))) {
+  if (input.ip && !(await hitRateLimit(db, `email_verify:ip:${ipRateKey(input.ip)}`, HOUR, EMAIL_LOGIN_LIMITS.verifiesPerIpHour, nowMs))) {
     log('email_code.rate_limited', { pathClass: 'ip_hour', status: 429, detail: { step: 'verify' } });
     return { ok: false, reason: 'rate_limited', status: 429, retryAfterSec: retryAfter(HOUR, nowMs) };
   }
+  // Reserve this try for the address FIRST, in one atomic statement: every verify counts (right, wrong,
+  // no code), so parallel guesses can't race past the daily cap — and an unknown address counts alike.
   const who = await addressKey(input.email);
-  const failKey = `email_verify_fail:day:${who}`;
-  if ((await rateLimitCount(db, failKey, DAY, nowMs)) >= EMAIL_LOGIN_LIMITS.failuresPerEmailDay) {
-    log('email_code.rate_limited', { pathClass: 'email_failures_day', status: 429, detail: { step: 'verify' } });
+  if (!(await hitRateLimit(db, `email_verify:day:${who}`, DAY, EMAIL_LOGIN_LIMITS.verifiesPerEmailDay, nowMs))) {
+    log('email_code.rate_limited', { pathClass: 'email_day', status: 429, detail: { step: 'verify' } });
     return { ok: false, reason: 'rate_limited', status: 429, retryAfterSec: retryAfter(DAY, nowMs) };
   }
-  const fail = async (why: string): Promise<VerifyOutcome> => {
-    await hitRateLimit(db, failKey, DAY, Number.MAX_SAFE_INTEGER, nowMs);
+  const fail = (why: string): VerifyOutcome => {
     log('email_code.verify_failed', { pathClass: why, status: 400 });
     return { ok: false, reason: 'invalid_code', status: 400 };
   };
@@ -362,11 +404,13 @@ export async function verifyEmailLogin(
 
   const tried = await hashLoginCode(env, { salt: row.salt, email: input.email, app: input.app, challenge: input.challenge, code: input.code });
   if (!safeEqualHex(tried, row.code_hash)) {
-    if (row.attempts >= EMAIL_CODE_MAX_ATTEMPTS) {
-      // Dead: the 5th wrong try deletes the code (only THIS code — a newer one may already exist).
-      await db.prepare('DELETE FROM email_login_codes WHERE email = ? AND app = ? AND code_hash = ?').bind(input.email, input.app, row.code_hash).run();
-      log('email_code.locked', { status: 400 });
-    }
+    // Every wrong try runs the same statement (no timing difference): it deletes THIS code only once
+    // its tries are used up — the 5th wrong one kills it (a newer code may already exist).
+    const dead = await db
+      .prepare('DELETE FROM email_login_codes WHERE email = ? AND app = ? AND code_hash = ? AND attempts >= ?')
+      .bind(input.email, input.app, row.code_hash, EMAIL_CODE_MAX_ATTEMPTS)
+      .run();
+    if ((dead.meta?.changes ?? 0) > 0) log('email_code.locked', { status: 400 });
     return fail('wrong_code');
   }
   // Single use: the DELETE that reads it is the claim — of two racing correct verifies, one wins.
@@ -382,6 +426,7 @@ export async function verifyEmailLogin(
   let isNewUser = false;
   let path = '';
   const existing = await findUserByEmail(db, input.email, input.app);
+  if (existing && !mayUseEmailCode(existing)) return fail('system_account'); // never e-mailed a code; defence in depth
   if (existing) {
     await db
       .prepare(`UPDATE users SET last_login_at = datetime('now'), is_admin = CASE WHEN ? = 1 THEN 1 ELSE is_admin END WHERE id = ?`)

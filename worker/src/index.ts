@@ -293,6 +293,10 @@ import authSessionRoutes from './routes/auth-session';
 import authEmailRoutes from './routes/auth-email';
 import cspReportRoutes from './routes/csp-report';
 import feedbackRoutes from './routes/feedback';
+import securityRoutes from './routes/security';
+import { securityLog } from './services/security/middleware';
+import { pruneSecurityEvents, recordFromContext } from './services/security/log';
+import { runWeeklySecurityReport, securityReportDue } from './services/security/report';
 import { shapeFeatureRequest } from './services/feedback';
 import { CreateRelationshipRequest, ShareDeckRequest, StudentShareDeckRequest, GenerateFlashcardRequest, LandingPage, LANDING_PAGES } from './types';
 
@@ -309,6 +313,9 @@ const app = new Hono<{ Bindings: Env }>();
 // and one structured log line per request for Workers Observability.
 installAiUsageCapture();
 app.use('*', requestLog);
+// The security log's status-based half (docs/ANALYTICS.md "Security log & weekly report"): request /
+// 5xx counters + 401 / 403 / 404-probe / 429 events, written in waitUntil after the response.
+app.use('*', securityLog);
 
 /** A content-service refusal (bad input, not yours, not found) as an HTTP response. */
 function contentErrorResponse(c: { json: (body: unknown, status: number) => Response }, err: unknown): Response | null {
@@ -395,11 +402,13 @@ app.get('/api/auth/callback', async (c) => {
   // Handle OAuth errors
   if (error) {
     console.error('[Auth Callback] OAuth error:', error);
+    recordFromContext(c, { kind: 'oauth.error', pathClass: 'oauth_error' });
     return Response.redirect(redirectTo({ error: 'oauth_error' }), 302);
   }
 
   if (!code || !state) {
     console.error('[Auth Callback] Missing code or state');
+    recordFromContext(c, { kind: 'oauth.error', pathClass: 'missing_params' });
     return Response.redirect(redirectTo({ error: 'missing_params' }), 302);
   }
 
@@ -409,6 +418,7 @@ app.get('/api/auth/callback', async (c) => {
   const cookieState = parseStateCookie(cookieHeader);
   if (state !== cookieState) {
     console.error('[Auth Callback] State mismatch');
+    recordFromContext(c, { kind: 'oauth.state_mismatch', pathClass: cookieState ? 'mismatch' : 'no_cookie' });
     return Response.redirect(redirectTo({ error: 'invalid_state' }), 302);
   }
 
@@ -443,6 +453,7 @@ app.get('/api/auth/callback', async (c) => {
     // Google account has one account per app (docs/SPANISH_APP.md "Accounts").
     const signInApp = parseOAuthState(state).app;
     if (!signInApp || authAppFor(signInApp, native) !== signInApp) {
+      recordFromContext(c, { kind: 'oauth.error', pathClass: 'wrong_app' });
       return Response.redirect(redirectTo({ error: 'wrong_app' }), 302);
     }
 
@@ -454,6 +465,8 @@ app.get('/api/auth/callback', async (c) => {
       emailVerified,
     });
     if (outcome.kind === 'refused') {
+      // The security log: a refused sign-in (= an access request, or an invite whose last use was taken).
+      recordFromContext(c, { kind: 'signin.refused', pathClass: outcome.params.signup ?? 'refused', email: googleUser.email, app: signInApp, detail: { email_verified: emailVerified, first_request: outcome.firstAccessRequest } });
       if (outcome.firstAccessRequest && c.env.NTFY_TOPIC) {
         c.executionCtx.waitUntil(notifyAccessRequest(c.env.NTFY_TOPIC, { email: googleUser.email, name: googleUser.name }, signInApp));
       }
@@ -464,6 +477,7 @@ app.get('/api/auth/callback', async (c) => {
     }
     const { user, isNewUser, joinPath } = outcome;
     console.log('[Auth Callback] User:', { id: user.id, isNewUser });
+    recordFromContext(c, { kind: 'signin.success', pathClass: `google:${native?.client ?? 'web'}`, userId: user.id, email: user.email, app: signInApp, detail: { new_user: isNewUser } });
 
     // Send notification for new users (in background)
     if (isNewUser && c.env.NTFY_TOPIC) {
@@ -510,6 +524,7 @@ app.get('/api/auth/callback', async (c) => {
     });
   } catch (error) {
     console.error('[Auth Callback] Error:', error);
+    recordFromContext(c, { kind: 'oauth.error', pathClass: 'auth_failed' });
     return Response.redirect(redirectTo({ error: 'auth_failed' }), 302);
   }
 });
@@ -815,6 +830,8 @@ app.route('/api', watchRoutes);
 app.route('/api', studyTimeRoutes);
 // Usage analytics: event upload, the opt-out, admin usage questions (routes/analytics.ts)
 app.route('/api', analyticsRoutes);
+// The security log & weekly health report, admin only: /api/admin/security/* (docs/ANALYTICS.md "Security log & weekly report").
+app.route('/api', securityRoutes);
 // Reader word chips: POST /api/reader-words/backfill, /explain (routes/reader-words.ts)
 app.route('/api', readerWordsRoutes);
 // The character dictionary: GET /api/chars/:char, GET /api/chars?c=, POST /api/chars/:char/explain (routes/chars.ts)
@@ -5869,6 +5886,16 @@ export default {
   // Daily cron (wrangler.toml [triggers]): prune usage events past retention.
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     await runInScope({ env, userId: null, route: 'cron', waitUntil: (p) => ctx.waitUntil(p) }, async () => {
+      // The weekly health & security report (docs/ANALYTICS.md "Security log & weekly report"): the
+      // hourly run on Monday at 07:37 UTC — no cron of its own; sent once a week (app_keys claim).
+      if (securityReportDue(event.cron, event.scheduledTime || Date.now())) {
+        try {
+          const report = await runWeeklySecurityReport(env, event.scheduledTime || Date.now());
+          console.log(JSON.stringify({ type: 'cron', job: 'security_report', sent: report.sent, reason: report.reason ?? null, flags: report.flags }));
+        } catch (err) {
+          console.error('[cron] security report failed:', err);
+        }
+      }
       // Homework e-mails (docs/HOMEWORK.md §12): the evening-before reminders in each
       // student's time zone + any "sent you homework" e-mail a queue message missed.
       if (event.cron === HOMEWORK_EMAIL_CRON) {
@@ -5934,6 +5961,14 @@ export default {
         console.log(JSON.stringify({ type: 'cron', job: 'prune_usage_events', deleted }));
       } catch (err) {
         console.error('[cron] prune usage events failed:', err);
+      }
+      // The security log keeps 90 days (IPs and e-mails; docs/ANALYTICS.md "Security log & weekly report").
+      // This part runs once a day: on the 03:17 UTC cron (the hourly and the 23:00 / 00:00 audio crons returned above).
+      try {
+        const deleted = await pruneSecurityEvents(env.DB, event.scheduledTime || Date.now());
+        if (deleted) console.log(JSON.stringify({ type: 'cron', job: 'prune_security_events', deleted }));
+      } catch (err) {
+        console.error('[cron] prune security events failed:', err);
       }
       // Expired sign-in sessions (bearer tokens) are deleted, not just ignored.
       try {

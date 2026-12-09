@@ -13,6 +13,7 @@ import { FeedbackProvider } from './components/feedback/FeedbackProvider';
 import { CallAlerts } from './components/calls/CallAlerts';
 import { ReaderRecapOffer } from './components/readerRecap/ReaderRecapOffer';
 import { SignedOutBanner } from './components/auth/SignedOutBanner';
+import { MovedBanner } from './components/MovedBanner';
 import { TakeBackGuard } from './components/voice/TakeStop';
 import { AccountGuards } from './components/auth/AccountGuards';
 import { ExplorerProvider } from './components/explorer/ExplorerContext';
@@ -808,6 +809,8 @@ function App() {
                 <TakeBackGuard />
                 {/* In the page flow above everything (normal pages); a fixed pill on full-screen ones. */}
                 <SignedOutBanner />
+                {/* Old web address only: "The app has moved", its button live once everything has uploaded. */}
+                <MovedBanner />
                 <AppRoutes />
                 <OfflineBanner />
                 <FeedbackFAB />

@@ -30,3 +30,10 @@ CREATE TABLE IF NOT EXISTS auth_rate_limits (
   count INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_auth_rate_limits_window ON auth_rate_limits(window_start);
+
+-- An access request made by TYPING an address into the e-mail-code form (never proven): the admin page
+-- says so. Such a request only bumps `attempts`; it never turns an approved request back to pending.
+ALTER TABLE access_requests ADD COLUMN email_unverified INTEGER NOT NULL DEFAULT 0;
+
+-- findUserByEmail (zh): `lower(email) = ? AND app = 'zh'` — an index on exactly that expression.
+CREATE INDEX IF NOT EXISTS idx_users_lower_email_zh ON users(lower(email)) WHERE app = 'zh';

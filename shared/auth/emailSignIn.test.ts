@@ -16,7 +16,7 @@ describe('e-mail sign-in rules', () => {
 
   it('accepts plausible addresses only', () => {
     for (const ok of ['a@b.co', 'mei.lin+zh@example.com', 'x@mail.qq.com', 'ming@163.com']) expect(isPlausibleEmail(ok), ok).toBe(true);
-    for (const bad of ['', 'nobody', '@example.com', 'a@', 'a@b', 'a@@b.com', 'a b@example.com', 'a@example..com', 'a@.example.com', '"a"@example.com', 'a@example.com\r\nBcc: x@y.z', `${'a'.repeat(65)}@example.com`, `a@${'b'.repeat(250)}.com`]) {
+    for (const bad of ['', 'nobody', '@example.com', 'a@', 'a@b', 'a@@b.com', 'a b@example.com', 'a@example..com', 'claude@system.local', 'x@host.test', 'x@a.invalid', 'x@b.example', 'x@c.localhost', 'a@.example.com', '"a"@example.com', 'a@example.com\r\nBcc: x@y.z', `${'a'.repeat(65)}@example.com`, `a@${'b'.repeat(250)}.com`]) {
       expect(isPlausibleEmail(bad), JSON.stringify(bad)).toBe(false);
     }
   });

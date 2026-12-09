@@ -24,6 +24,7 @@
 import type { Context, Next } from 'hono';
 import type { Env } from '../types';
 import type { RateLimiterBinding } from '../services/podcast-feed';
+import { recordFromContext } from '../services/security/log';
 
 export type CostGroup = 'ai' | 'tts' | 'jobs' | 'email';
 
@@ -251,13 +252,16 @@ export async function aiSpendToday(db: D1Database, userId: string, now = Date.no
   return usd;
 }
 
-function tooMany(c: Context, body: { error: string; code: string; retry_after: number }) {
+function tooMany(c: Context, body: { error: string; code: string; retry_after: number }, trip: { reason: string; group: CostGroup; userId: string | null; email?: string | null }) {
+  // The security log (docs/ANALYTICS.md "Security log & weekly report"): one `cost_guard.trip` per refusal.
+  recordFromContext(c, { kind: 'cost_guard.trip', pathClass: `${trip.reason}:${trip.group}`, status: 429, userId: trip.userId, email: trip.email ?? null });
   c.header('Retry-After', String(body.retry_after));
   return c.json(body, 429);
 }
 
 /**
- * The `email` group, for the public sign-in route (no user yet: keyed by the caller's IP).
+ * The `email` group, for the public sign-in route (no user yet: keyed by the caller's IP — the caller
+ * passes `ipRateKey(ip)`, i.e. an IPv6 address by its /64).
  * null = go on; else the 429 to answer. E2E_TEST_MODE and a request without an IP (local) pass.
  */
 export async function emailCostGuard(c: Context<{ Bindings: Env }>, ip: string | null, now = Date.now()): Promise<Response | null> {
@@ -265,7 +269,7 @@ export async function emailCostGuard(c: Context<{ Bindings: Env }>, ip: string |
   if ((c.env as GuardEnv).E2E_TEST_MODE === 'true' || !ip) return null;
   if (await allowPerMinute(c.env as GuardEnv, 'email', `ip:${ip}`, now)) return null;
   console.warn(JSON.stringify({ type: 'cost_guard', reason: 'per_minute', group: 'email' }));
-  return tooMany(c, { error: rateLimitMessage('email', 'minute'), code: 'rate_limited', retry_after: 60 });
+  return tooMany(c, { error: rateLimitMessage('email', 'minute'), code: 'rate_limited', retry_after: 60 }, { reason: 'per_minute', group: 'email', userId: null });
 }
 
 /** The middleware (mounted after authMiddleware on /api/*). */
@@ -281,11 +285,11 @@ export async function costGuard(c: Context<{ Bindings: Env }>, next: Next): Prom
 
   if (!(await allowPerMinute(env, group, user.id, now))) {
     console.warn(JSON.stringify({ type: 'cost_guard', reason: 'per_minute', group, user_id: user.id }));
-    return tooMany(c, { error: rateLimitMessage(group, 'minute'), code: 'rate_limited', retry_after: 60 });
+    return tooMany(c, { error: rateLimitMessage(group, 'minute'), code: 'rate_limited', retry_after: 60 }, { reason: 'per_minute', group, userId: user.id, email: user.email });
   }
   if (group === 'jobs' && !(await allowPerHour(env, user.id, now))) {
     console.warn(JSON.stringify({ type: 'cost_guard', reason: 'per_hour', group, user_id: user.id }));
-    return tooMany(c, { error: rateLimitMessage(group, 'hour'), code: 'rate_limited', retry_after: 3600 - Math.floor((now % 3_600_000) / 1000) });
+    return tooMany(c, { error: rateLimitMessage(group, 'hour'), code: 'rate_limited', retry_after: 3600 - Math.floor((now % 3_600_000) / 1000) }, { reason: 'per_hour', group, userId: user.id, email: user.email });
   }
 
   const isAdmin = !!user.is_admin || (!!env.ADMIN_EMAIL && !!user.email && user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase());
@@ -294,7 +298,7 @@ export async function costGuard(c: Context<{ Bindings: Env }>, next: Next): Prom
     const usd = await aiSpendToday(env.DB, user.id, now);
     if (usd >= cap) {
       console.warn(JSON.stringify({ type: 'cost_guard', reason: 'daily_ai_cap', group, user_id: user.id, cost_usd: Math.round(usd * 100) / 100, cap_usd: cap }));
-      return tooMany(c, { error: dailyCapMessage(cap), code: 'daily_ai_limit', retry_after: secondsUntilUtcMidnight(now) });
+      return tooMany(c, { error: dailyCapMessage(cap), code: 'daily_ai_limit', retry_after: secondsUntilUtcMidnight(now) }, { reason: 'daily_ai_cap', group, userId: user.id, email: user.email });
     }
   }
   return next();

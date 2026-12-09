@@ -6,13 +6,21 @@
  * (per address, per IP, failures, global), the cost guard, and the hand-off to the SAME /api/auth/exchange.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The security log (services/security/log.ts): what this feature records, captured.
+const recordedSecurityEvents = vi.hoisted(() => [] as SecurityEventInput[]);
+vi.mock('../../services/security/log', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/security/log')>();
+  return { ...actual, recordSecurityEvent: (_env: unknown, _ctx: unknown, event: SecurityEventInput) => { recordedSecurityEvents.push(event); } };
+});
 import { Hono } from 'hono';
 import authEmail from '../auth-email';
 import authSession from '../auth-session';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { authChallengeFor } from '../../services/auth';
 import { e2eOutboxClear, e2eOutboxTake } from '../../services/email-login/outbox';
-import { recordedSecurityEvents } from '../../services/email-login/security-log';
+import type { SecurityEventInput } from '../../services/security/log';
+import { ipRateKey } from '../../services/email-login/ip';
 import {
   EMAIL_LOGIN_LIMITS,
   generateLoginCode,
@@ -184,6 +192,16 @@ describe('start: the same neutral answer, admitted or not', () => {
     ]);
     expect(fetchCalls.filter((c) => c.url.includes('ntfy'))).toHaveLength(1);
     expect(fetchCalls.filter((c) => c.url.includes('sendgrid'))).toHaveLength(0);
+    // Typed, never proven: tagged so the admin page can say so.
+    expect(db.rows('SELECT DISTINCT email_unverified FROM access_requests')).toEqual([{ email_unverified: 1 }]);
+  });
+
+  it('a typed address never turns an approved access request back to pending (nor renames it)', async () => {
+    exec("INSERT INTO access_requests (id, email, app, name, status) VALUES ('r1', 'approved@example.com', 'zh', 'Wang Fang', 'approved')");
+    await start('approved@example.com');
+    expect(db.rows("SELECT status, name, attempts, email_unverified FROM access_requests WHERE id = 'r1'")).toEqual([
+      { status: 'approved', name: 'Wang Fang', attempts: 2, email_unverified: 0 },
+    ]);
   });
 
   it('new access requests from typed addresses are capped per day', async () => {
@@ -195,6 +213,42 @@ describe('start: the same neutral answer, admitted or not', () => {
 });
 
 describe('who is admitted: the same gate as Google sign-in', () => {
+  it('never a system account: the built-in Claude tutor (claude@system.local) and any reserved TLD', async () => {
+    // claude-ai is seeded by migration 0011 with claude@system.local — a mailbox nobody reads.
+    expect(db.rows("SELECT email FROM users WHERE id = 'claude-ai'")).toEqual([{ email: 'claude@system.local' }]);
+    for (const who of ['claude@system.local', 'someone@host.test', 'x@a.invalid', 'x@b.example', 'x@c.localhost']) {
+      expect((await start(who)).status, who).toBe(400);
+    }
+    // Even under another, non-reserved address, a protected account is refused — at start and at verify.
+    exec("UPDATE users SET email = 'claude@claude-tutor.com' WHERE id = 'claude-ai'");
+    expect((await start('claude@claude-tutor.com')).status).toBe(200);
+    expect(e2eOutboxTake('claude@claude-tutor.com')).toBeNull();
+    expect(codeRows()).toEqual([]);
+    expect(db.rows("SELECT * FROM access_requests WHERE email = 'claude@claude-tutor.com'")).toEqual([]);
+    expect(recordedSecurityEvents.at(-1)).toMatchObject({ kind: 'email_code.unknown_email', pathClass: 'system_account' });
+    // A code planted for it (it can't be got by e-mail) still signs nobody in.
+    const salt = 'ab'.repeat(16);
+    const hash = await hashLoginCode(env, { salt, email: 'claude@claude-tutor.com', app: 'zh', challenge: CHALLENGE, code: '135790' });
+    exec('INSERT INTO email_login_codes (email, app, code_hash, salt, challenge, attempts, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)',
+      'claude@claude-tutor.com', 'zh', hash, salt, CHALLENGE, Date.now(), Date.now() + 600_000);
+    const res = await verify('claude@claude-tutor.com', '135790');
+    expect(res.status).toBe(400);
+    expect(db.rows("SELECT COUNT(*) AS n FROM auth_codes")).toEqual([{ n: 0 }]);
+  });
+
+  it('an account Google never verified the address of is not reachable by an e-mail code (no pre-hijack)', async () => {
+    // A Google sign-in with an UNVERIFIED address no longer stores it (services/auth.ts createUser) …
+    const { createUser } = await import('../../services/auth');
+    const made = await createUser(db, { id: 'g-attacker', email: 'victim@example.com', verified_email: false, name: 'X', picture: '' }, false);
+    expect(made.email).toBeNull();
+    // … so the address's real owner, signing in with a code, never lands in that account.
+    await start('victim@example.com');
+    expect(e2eOutboxTake('victim@example.com')).toBeNull();
+    // A verified one is stored as before.
+    const ok = await createUser(db, { id: 'g-ok', email: 'real@example.com', verified_email: true, name: 'Y', picture: '' }, false);
+    expect(ok.email).toBe('real@example.com');
+  });
+
   it('ADMIN_EMAIL, an e-mail-bound invite and a pending invitation get a code; the admin account is made an admin', async () => {
     exec("INSERT INTO invites (id, created_by, email, max_uses) VALUES (?, 'tutor', 'bound@example.com', 1)", 'b'.repeat(43));
     exec("INSERT INTO pending_invitations (id, inviter_id, recipient_email, inviter_role, status, expires_at) VALUES ('p1', 'tutor', 'pending@example.com', 'tutor', 'pending', datetime('now', '+7 days'))");
@@ -462,6 +516,21 @@ describe('rate limits (429, calm, counted the same whether or not the address ma
     expect(recordedSecurityEvents.some((e) => e.kind === 'email_code.rate_limited' && e.pathClass === 'ip_hour' && e.status === 429)).toBe(true);
   });
 
+  it('IPv6 is limited by its /64 (rotating the last 64 bits does not help); IPv4 by the address', async () => {
+    expect(ipRateKey('203.0.113.9')).toBe('203.0.113.9');
+    expect(ipRateKey('2001:db8:85a3:12::1')).toBe('2001:db8:85a3:12::/64');
+    expect(ipRateKey('2001:0db8:85a3:0012:ffff:aaaa:bbbb:cccc')).toBe('2001:db8:85a3:12::/64');
+    expect(ipRateKey('2001:db8::')).toBe('2001:db8:0:0::/64');
+    expect(ipRateKey('::ffff:192.0.2.1')).toBe('0:0:0:0::/64');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-09T10:00:00Z'));
+    for (let i = 0; i < EMAIL_LOGIN_LIMITS.startsPerIpHour; i++) {
+      expect((await start(`six${i}@example.com`, {}, `2001:db8:85a3:12:${(i + 1).toString(16)}::1`)).status).toBe(200);
+    }
+    expect((await start('six99@example.com', {}, '2001:db8:85a3:12:dead:beef:1:2')).status).toBe(429);
+    expect((await start('six99@example.com', {}, '2001:db8:85a3:13::1')).status).toBe(200);
+  });
+
   it(`per IP: ${EMAIL_LOGIN_LIMITS.verifiesPerIpHour} verifies an hour`, async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-09T10:00:00Z'));
@@ -471,11 +540,11 @@ describe('rate limits (429, calm, counted the same whether or not the address ma
     expect((await verify('v99@example.com', '123456', {}, '198.51.100.7')).status).toBe(429);
   });
 
-  it(`per address: ${EMAIL_LOGIN_LIMITS.failuresPerEmailDay} failed verifies a day, then no more tries until tomorrow`, async () => {
+  it(`per address: ${EMAIL_LOGIN_LIMITS.verifiesPerEmailDay} verifies a day (right, wrong or no code alike), then none until tomorrow`, async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     let t = Date.parse('2026-12-09T00:00:00Z');
     let code = '';
-    for (let i = 0; i < EMAIL_LOGIN_LIMITS.failuresPerEmailDay; i++) {
+    for (let i = 0; i < EMAIL_LOGIN_LIMITS.verifiesPerEmailDay; i++) {
       if (i % 4 === 0) {
         vi.setSystemTime(new Date((t += 16 * 60_000)));
         await start('mei@example.com');
@@ -487,17 +556,60 @@ describe('rate limits (429, calm, counted the same whether or not the address ma
     await start('mei@example.com');
     const res = await verify('mei@example.com', sentCode('mei@example.com'));
     expect(res.status).toBe(429);
+    // An address that never had a code is counted the same (no enumeration through the cap).
+    for (let i = 0; i < EMAIL_LOGIN_LIMITS.verifiesPerEmailDay; i++) await verify('ghost@example.com', '123456');
+    expect((await verify('ghost@example.com', '123456')).status).toBe(429);
     vi.setSystemTime(new Date('2026-12-10T01:00:00Z'));
     await start('mei@example.com');
     expect((await verify('mei@example.com', sentCode('mei@example.com'))).status).toBe(200);
   });
 
-  it('a global cap on codes e-mailed a day: over it, nothing is sent — the answer is unchanged', async () => {
-    exec('INSERT INTO auth_rate_limits (key, window_start, count) VALUES (?, ?, ?)', 'email_send:global:day', Math.floor(Date.now() / 86_400_000) * 86_400_000, EMAIL_LOGIN_LIMITS.sendsGlobalDay);
-    const res = await start('mei@example.com');
-    expect(res.status).toBe(200);
+  it('parallel guesses can not race past the per-address cap (the try is reserved before the code is read)', async () => {
+    const guesses = 40;
+    const results = await Promise.all(Array.from({ length: guesses }, (_, i) => verify('mei@example.com', String(100000 + i))));
+    const counted = results.filter((r) => r.status !== 429).length;
+    expect(counted).toBe(EMAIL_LOGIN_LIMITS.verifiesPerEmailDay);
+    expect(db.rows("SELECT count FROM auth_rate_limits WHERE key LIKE 'email_verify:day:%'")).toEqual([{ count: guesses }]);
+  });
+
+  const today = () => Math.floor(Date.now() / 86_400_000) * 86_400_000;
+
+  it('separate send buckets: new sign-ups filling theirs never stop codes to existing accounts — the answer is unchanged', async () => {
+    const token = 'N'.repeat(43);
+    exec("INSERT INTO invites (id, created_by, max_uses) VALUES (?, 'tutor', 1000)", token);
+    exec('INSERT INTO auth_rate_limits (key, window_start, count) VALUES (?, ?, ?)', 'email_send:new:day', today(), EMAIL_LOGIN_LIMITS.sendsNewDay);
+    const res = await start('newcomer@example.com', { invite: token });
     expect(await res.json<J>()).toEqual({ ok: true, message: EMAIL_START_NEUTRAL_MESSAGE });
+    expect(e2eOutboxTake('newcomer@example.com')).toBeNull();
+    expect(recordedSecurityEvents.at(-1)).toMatchObject({ kind: 'email_code.rate_limited', pathClass: 'new_day' });
+    // An existing account still gets its code.
+    await start('mei@example.com');
+    expect(e2eOutboxTake('mei@example.com')).not.toBeNull();
+    // Its own bucket full: nothing sent, same answer.
+    exec('INSERT OR REPLACE INTO auth_rate_limits (key, window_start, count) VALUES (?, ?, ?)', 'email_send:existing:day', today(), EMAIL_LOGIN_LIMITS.sendsExistingDay);
+    e2eOutboxClear();
+    const again = await start('mei@example.com');
+    expect(await again.json<J>()).toEqual({ ok: true, message: EMAIL_START_NEUTRAL_MESSAGE });
     expect(e2eOutboxTake('mei@example.com')).toBeNull();
+  });
+
+  it(`one /join link mails at most ${EMAIL_LOGIN_LIMITS.sendsPerInviteDay} codes a day (a forwarded link can't mail strangers at scale)`, async () => {
+    const token = 'F'.repeat(43);
+    exec("INSERT INTO invites (id, created_by, max_uses) VALUES (?, 'tutor', 1000)", token);
+    let sent = 0;
+    for (let i = 0; i < EMAIL_LOGIN_LIMITS.sendsPerInviteDay + 5; i++) {
+      const who = `stranger${i}@example.com`;
+      expect((await start(who, { invite: token })).status).toBe(200);
+      if (e2eOutboxTake(who)) sent++;
+    }
+    expect(sent).toBe(EMAIL_LOGIN_LIMITS.sendsPerInviteDay);
+    // Another link and existing accounts are unaffected.
+    const other = 'G'.repeat(43);
+    exec("INSERT INTO invites (id, created_by, max_uses) VALUES (?, 'tutor', 10)", other);
+    await start('friend@example.com', { invite: other });
+    expect(e2eOutboxTake('friend@example.com')).not.toBeNull();
+    await start('mei@example.com', { invite: token });
+    expect(e2eOutboxTake('mei@example.com')).not.toBeNull();
   });
 });
 
@@ -515,6 +627,13 @@ describe('cost guard', () => {
       statuses.push((await post('/api/auth/email/start', { email: `c${i}@example.com`, challenge: CHALLENGE }, { ip: '192.0.2.1', e: env })).status);
     }
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    // IPv6: one /64 is one caller.
+    resetCostGuard();
+    const v6: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      v6.push((await post('/api/auth/email/start', { email: `d${i}@example.com`, challenge: CHALLENGE }, { ip: `2001:db8:1:2::${i + 1}`, e: env })).status);
+    }
+    expect(v6).toEqual([200, 200, 200, 200, 200, 429]);
   });
 });
 

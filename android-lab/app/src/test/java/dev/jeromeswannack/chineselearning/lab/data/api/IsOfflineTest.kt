@@ -36,7 +36,7 @@ class IsOfflineTest {
 
     @Test
     fun theFixRequestCarriesTheProblem() {
-        val json = Api(baseUrl = "http://test") { null }.json
+        val json = Api(primaryBase = "http://test") { null }.json
         val body = SentenceFixBody(listOf("角度"), null, "从我妈妈的角度来看我和我妹妹住在很远的地方", "spoken", "从…的角度 used right — unclear what the angle reveals")
         val o = json.encodeToJsonElement(SentenceFixBody.serializer(), body).jsonObject
         assertEquals("从…的角度 used right — unclear what the angle reveals", o["problem"]!!.jsonPrimitive.content)

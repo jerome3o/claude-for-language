@@ -16,6 +16,7 @@ import { parseAuthChallenge } from '../services/auth';
 import { isPlausibleInviteToken } from '../db/invite-queries';
 import { startEmailLogin, verifyEmailLogin } from '../services/email-login';
 import { emailCostGuard } from '../middleware/cost-guard';
+import { ipRateKey } from '../services/email-login/ip';
 import { notifyNewUser } from '../services/notifications';
 import { ensureClaudeRelationship, processPendingInvitations } from '../services/relationships';
 import {
@@ -72,7 +73,7 @@ app.post('/auth/email/start', async (c) => {
   const invite = isPlausibleInviteToken(body?.invite) ? body.invite : null;
   const ip = clientIp(c);
 
-  const guarded = await emailCostGuard(c, ip);
+  const guarded = await emailCostGuard(c, ip ? ipRateKey(ip) : null);
   if (guarded) return guarded;
 
   let outcome;

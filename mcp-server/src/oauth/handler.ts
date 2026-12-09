@@ -34,6 +34,7 @@ import {
   renderMessagePage,
 } from './pages.js';
 import { findMcpUser, recordAccessRequest, touchMcpUser, type GoogleUserInfo } from './users.js';
+import { recordMcpOAuthFailure } from './security.js';
 
 type Bindings = Env & { OAUTH_PROVIDER: OAuthHelpers };
 
@@ -142,6 +143,7 @@ export function createOAuthApp() {
     try {
       authRequest = await oauth.parseAuthRequest(c.req.raw);
     } catch (error) {
+      recordMcpOAuthFailure(c, 'bad_request');
       return authorizationFailure(error);
     }
     const secret = await consentSecret(c.env);
@@ -178,6 +180,7 @@ export function createOAuthApp() {
       // Refused unless this browser holds the state's binding cookie (set at Approve).
       resumed = await oauth.finishUpstream(c.req.raw);
     } catch (error) {
+      if (error instanceof AuthorizationError) recordMcpOAuthFailure(c, 'state_invalid');
       if (error instanceof AuthorizationError) return page(renderMessagePage("Can't connect", START_AGAIN), 400);
       throw error;
     }
@@ -190,12 +193,14 @@ export function createOAuthApp() {
 
     const google = await fetchGoogleUser(c.env, code, c.req.url);
     if (!google) {
+      recordMcpOAuthFailure(c, 'google_failed');
       return page(renderMessagePage('Google sign-in failed', 'Something went wrong signing in with Google. Go back to Claude and try connecting again.'), 502, headers);
     }
 
     const user = await findMcpUser(c.env.DB, google);
     if (!user) {
       // Never create an account here: sign-up is invite-only, in the app.
+      recordMcpOAuthFailure(c, 'refused', google.email);
       if (google.email) {
         await recordAccessRequest(c.env.DB, { email: google.email, name: google.name, picture_url: google.picture })
           .catch((err) => console.error('[mcp oauth] Failed to record access request:', err instanceof Error ? err.message : 'unknown'));

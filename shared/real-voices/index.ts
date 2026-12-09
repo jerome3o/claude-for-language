@@ -628,3 +628,107 @@ export function splitAtMatch(text: string, charStart: number, charEnd: number): 
   const e = Math.max(s, Math.min(cps.length, charEnd));
   return [cps.slice(0, s).join(''), cps.slice(s, e).join(''), cps.slice(e).join('')];
 }
+
+/**
+ * The collapsed row's Chinese (Jerome, Dec 2026: "often it's hidden at the end of a sentence somewhere and I can't
+ * view it from this screen"): a row shows two lines, so when the match lies past what fits, the row shows a WINDOW
+ * around it ("…去一家医院上班，他的工作态度…") instead of the start of the segment. A tap on the text shows it all.
+ * - the text fits (≤ `maxChars`), or the match ends inside the first `maxChars - 1` characters: the text as it is
+ *   (the clamp's own ellipsis ends it);
+ * - otherwise the match's clause (between the punctuation marks around it) when it fits, grown by what leads into
+ *   it, then by what follows; a clause too long for that: a window from a little before the match, grown after it,
+ *   then before it; a match longer than the budget: its start;
+ * - "…" marks each cut; the budget (`maxChars`) counts them. Code points throughout (a surrogate pair is one
+ *   character). `markStart` / `markEnd` are the match in the returned text (code points), for `splitAtMatch`.
+ */
+export interface RealVoiceSnippet {
+  text: string;
+  markStart: number;
+  markEnd: number;
+  cutStart: boolean;
+  cutEnd: boolean;
+}
+
+export const SNIPPET_ELLIPSIS = '…';
+/** Where a window prefers to cut: after a clause-ending mark (CJK or Latin). */
+const SNIPPET_BREAKS = new Set(Array.from('，。！？；：、,.!?;:…'));
+/** Spaces a window never starts or ends on. */
+const SNIPPET_SPACES = new Set([' ', '\t', '\n', '\r', '\u00a0', '\u3000']);
+/** The smallest budget (narrower than this and the row would show only the match). */
+export const SNIPPET_MIN_CHARS = 8;
+/** The budget when the row's width is unknown (a 412 dp phone, the answer side). */
+export const SNIPPET_DEFAULT_CHARS = 24;
+
+/** How many characters two lines of the row's text hold: CJK characters are about 1 em wide; two spare for safety. */
+export function realVoiceSnippetChars(widthPx: number, fontPx: number, lines = 2): number {
+  if (!(widthPx > 0) || !(fontPx > 0)) return SNIPPET_DEFAULT_CHARS;
+  return Math.max(SNIPPET_MIN_CHARS, Math.floor(widthPx / fontPx) * lines - 2);
+}
+
+export function realVoiceSnippet(text: string, matchStart: number, matchEnd: number, maxChars: number): RealVoiceSnippet {
+  const cps = Array.from(text);
+  const n = cps.length;
+  const max = Math.max(SNIPPET_MIN_CHARS, Math.floor(maxChars));
+  const s = Math.max(0, Math.min(n, matchStart));
+  const e = Math.max(s, Math.min(n, matchEnd));
+  if (n <= max || e <= max - 1) return { text, markStart: s, markEnd: e, cutStart: false, cutEnd: false };
+  const isBreak = (i: number) => SNIPPET_BREAKS.has(cps[i]);
+  const isSpace = (i: number) => SNIPPET_SPACES.has(cps[i]);
+  /** Characters a window [f, t) takes, its "…" included. */
+  const cost = (f: number, t: number) => t - f + (f > 0 ? 1 : 0) + (t < n ? 1 : 0);
+  // The match's clause: from just after the last mark before it to just before the first mark after it.
+  let cs = 0;
+  for (let i = s - 1; i >= 0; i--) {
+    if (isBreak(i)) {
+      cs = i + 1;
+      break;
+    }
+  }
+  let ce = n;
+  for (let i = e; i < n; i++) {
+    if (isBreak(i)) {
+      ce = i;
+      break;
+    }
+  }
+  let f: number;
+  let t: number;
+  const growLeft = (limit: number) => {
+    while (f > limit && cost(f - 1, t) <= max) f--;
+  };
+  const growRight = (limit: number) => {
+    while (t < limit && cost(f, t + 1) <= max) t++;
+  };
+  if (cost(cs, ce) <= max) {
+    // The whole clause fits: then what leads into it, then what follows.
+    f = cs;
+    t = ce;
+    growLeft(0);
+    growRight(n);
+  } else if (cost(s, e) > max) {
+    // The match alone is longer than the budget: its start.
+    f = s;
+    t = s + max - (s > 0 ? 1 : 0) - 1;
+  } else {
+    // Inside a long clause: a little before the match, then after it, then any room left before it.
+    f = Math.max(cs, s - Math.floor(Math.max(0, max - 2 - (e - s)) / 2));
+    t = e;
+    growRight(ce);
+    growLeft(cs);
+  }
+  while (f < s && isSpace(f)) f++;
+  while (t > e && isSpace(t - 1)) t--;
+  const cutStart = f > 0;
+  const cutEnd = t < n;
+  const lead = cutStart ? 1 : 0;
+  const body = cps.slice(f, t);
+  const markStart = lead + Math.max(0, Math.min(body.length, s - f));
+  const markEnd = lead + Math.max(markStart - lead, Math.min(body.length, e - f));
+  return {
+    text: (cutStart ? SNIPPET_ELLIPSIS : '') + body.join('') + (cutEnd ? SNIPPET_ELLIPSIS : ''),
+    markStart,
+    markEnd,
+    cutStart,
+    cutEnd,
+  };
+}

@@ -42,7 +42,7 @@ class EmailSignInTest {
     @Test fun rulesMatchTheWeb() {
         assertEquals("mei.lin+zh@example.com", EmailSignIn.normalize("  Mei.Lin+zh@Example.COM \n"))
         for (ok in listOf("a@b.co", "x@mail.qq.com", "ming@163.com")) assertTrue(ok, EmailSignIn.isPlausible(ok))
-        for (bad in listOf("", "nobody", "@example.com", "a@", "a@b", "a@@b.com", "a b@example.com", "a@example..com", "\"a\"@example.com")) {
+        for (bad in listOf("", "nobody", "@example.com", "a@", "a@b", "a@@b.com", "a b@example.com", "a@example..com", "\"a\"@example.com", "claude@system.local", "x@host.test", "x@a.invalid", "x@b.example", "x@c.localhost")) {
             assertFalse(bad, EmailSignIn.isPlausible(bad))
         }
         assertEquals("123456", EmailSignIn.cleanCode(" 123 456 "))

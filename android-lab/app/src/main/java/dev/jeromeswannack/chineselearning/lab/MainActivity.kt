@@ -303,7 +303,8 @@ class MainActivity : ComponentActivity() {
         val verifier = AuthExchange.makeVerifier()
         app.prefs.pendingAuthNonce = nonce
         app.prefs.pendingAuthVerifier = verifier
-        val url = Uri.parse("${Config.API_BASE}/api/auth/login").buildUpon()
+        // The API host this run uses (data/ApiHosts.kt): Google comes back to it, and the code is traded there.
+        val url = Uri.parse("${app.repo.api.baseUrl}/api/auth/login").buildUpon()
             .appendQueryParameter("client", Config.AUTH_CLIENT)
             .appendQueryParameter("nonce", nonce)
             // PKCE: the redirect then carries a one-time code, never the session token.
