@@ -27,7 +27,7 @@ import org.junit.Test
  * "Or say a sentence" on the English → 汉字 card (docs/STUDY_SESSION.md "Say the answer"; core ProductionSentence; the
  * web's production-card-sentence.spec.ts screenshots): the question with the five English examples, one picked, and the
  * answer side of a spoken sentence with the word — ✓ Used in a sentence, the example to compare, ✓ Natural (a reason
- * open), Jerome's own 你需要请假 for 请假, a flagged sentence with ✨ Say it better's rewrite. `study-production-NN-*`.
+ * open), Jerome's own 你需要请假 for 请假, a flagged sentence with its automatic better version. `study-production-NN-*`.
  */
 class ProductionSentenceScreenshots : LabScreenshotTest() {
     private val now = Js.parseDate("2026-11-29T09:30:00.000Z")
@@ -76,16 +76,16 @@ class ProductionSentenceScreenshots : LabScreenshotTest() {
         ui(leave, emptyList(), CardStartState(), said("你需要请假。"), InstantLineUi("done", read(clean))),
     )
     @Test fun flagged() = card(
-        "study-production-06-flagged",
-        ui(bank, bankSet, CardStartState(), said("银行我去了明天。"), InstantLineUi("done", read(clean.copy(natural = 2, p_better = 0.85)))),
+        "study-production-06-flagged-better-ready",
+        ui(bank, bankSet, CardStartState(), said("银行我去了明天。"), InstantLineUi("done", read(clean.copy(natural = 2, p_better = 0.85)), fixState = "ready", fix = fix)),
     )
     @Test fun sayItBetter() = card(
-        "study-production-07-say-it-better",
-        ui(bank, bankSet, CardStartState(), said("银行我去了明天。"), InstantLineUi("done", read(clean.copy(natural = 2, p_better = 0.85)), fixState = "done", fix = fix)),
+        "study-production-07-better-expanded",
+        ui(bank, bankSet, CardStartState(), said("银行我去了明天。"), InstantLineUi("done", read(clean.copy(natural = 2, p_better = 0.85)), fixState = "ready", fix = fix, expanded = true)),
     )
     @Test fun sayItBetterDark() = card(
-        "study-production-08-say-it-better-dark",
-        ui(bank, bankSet, CardStartState(), said("银行我去了明天。"), InstantLineUi("done", read(clean.copy(natural = 2, p_better = 0.85)), fixState = "done", fix = fix)),
+        "study-production-08-better-expanded-dark",
+        ui(bank, bankSet, CardStartState(), said("银行我去了明天。"), InstantLineUi("done", read(clean.copy(natural = 2, p_better = 0.85)), fixState = "ready", fix = fix, expanded = true)),
         dark = true,
     )
 
@@ -185,7 +185,7 @@ class ProductionSentenceScreenshots : LabScreenshotTest() {
         compose.mainClock.advanceTimeBy(2_000)
         assertEquals(1, count("$YOU_SAID_TONE_TAG-right"))
         assertEquals(0, count(ProductionSentenceTags.EXAMPLE_DIFF))
-        assertEquals(0, count(InstantFeedbackTags.SAY_BETTER))
+        assertEquals(0, count(InstantFeedbackTags.PILL))
     }
 
     @Test fun questionOffersTheEnglishOnly() {

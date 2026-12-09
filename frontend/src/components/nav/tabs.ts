@@ -89,6 +89,8 @@ const IMMERSIVE = [
   /^\/library\/catalogue\/[^/]+\/?$/,
   /^\/decks\/[^/]+\/try\/?$/,
   /^\/lessons\/[^/]+\/(edit|print|play)\/?$/,
+  // 🔁 Today's revision (docs/STUDY_SESSION.md "Today's revision"): the lesson player.
+  /^\/revision\/?$/,
   /^\/coach\/[^/]+\/lesson\/[^/]+\/?$/,
   /^\/coach\/quick\/?$/,
   /^\/connections\/[^/]+\/chat(\/|$)/,

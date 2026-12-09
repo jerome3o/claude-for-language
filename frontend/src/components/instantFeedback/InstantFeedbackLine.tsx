@@ -1,27 +1,30 @@
 /**
- * The instant-feedback line (docs/INSTANT_FEEDBACK.md): Jev's ~0.1 s read of what he said, as chips + the next step —
- * never a verdict. The rules (route → chips, when to offer ✨ Say it better / the Coach, "Clear · checking…") are the
- * shared `instantView` (shared/instant-feedback); Lab `InstantFeedbackLine` in ui/study/InstantFeedbackViews.kt.
+ * The instant-feedback line (docs/INSTANT_FEEDBACK.md): Jev's ~0.1 s read of what he said, as small chips — never a
+ * verdict. The rules (route → chips, when to make the better version, the Coach link) are the shared `instantView` /
+ * `instantChipLead` (shared/instant-feedback); Lab `InstantSentenceLine` / `InstantLineContent` in
+ * ui/study/InstantFeedbackViews.kt.
  *
- *   (nothing)                                                   (quiet: clean, or unsure but fully clear — silence means it's fine)
- *   ≈ Could be more natural   [✨ Say it better] [Open in Coach]  (flagged)
- *   Mostly clear              [✨ Say it better] [Open in Coach]  (unsure with something small)
+ *   (nothing)                                  (quiet: clean, or unsure but fully clear — silence means it's fine)
+ *   [◌ Could be more natural]                  (flagged: the better version is being made — a tiny spinner)
+ *   [✨ Could be more natural]                 (ready: tap the pill or the grey line to expand)
+ *    我明天去银行。                               ← the better hanzi alone, one muted line
+ *   [≈ Could be more natural]                  (it found nothing to change, or failed / offline: the pill alone —
+ *                                                a tap opens the chip's own reason + "Open in Coach ›")
  *
- * ✨ Say it better = Claude's minimal rewrite of HIS sentence + one line why (the sentence-making fix path,
- * `POST /api/lessons/sentence-fix`, cached), then ▶ + 🎤 Say it to practise it (PractiseSentence) — ONE card (Nov 2026,
- * Jerome: the chip's reason box and the better version "do the same thing"). The chips are plain labels; the chip's own
- * reason (`POST /api/instant-feedback/explain`) is only the card's why when the rewrite failed — never beside the
- * rewrite's why. Offline / no key / a failure → the line is simply not shown.
+ * The better version is made AUTOMATICALLY (Dec 2026, Jerome: "if that gets flagged, we should automatically spin up
+ * Haiku … get rid of those two big buttons"): `POST /api/lessons/sentence-fix { fast: true }` (the small model only,
+ * cached for everyone) — his sentence minimally rewritten + one line why. Expanded: the hanzi, pinyin, English, the why,
+ * ▶ + 🎤 Say it (PractiseSentence, compact) and a small "Open in Coach ›" link. No big buttons.
  */
 import { useEffect, useRef, useState } from 'react';
 import {
-  INSTANT_COACH_LABEL, INSTANT_SAY_BETTER_LABEL, PILL_REASON_FAILED, PILL_REASON_LOADING, PILL_REASON_OFFLINE,
-  instantBetterBand, instantFixProblem, instantView, isQuietInstant,
-  type InstantResult, type InstantSurface, type PillId, type PillReview,
+  INSTANT_BETTER_LABEL, INSTANT_COACH_LABEL, PILL_REASON_FAILED, PILL_REASON_LOADING, PILL_REASON_OFFLINE,
+  instantBetterBand, instantChipLead, instantFixProblem, instantView, isQuietInstant,
+  type InstantBetterStatus, type InstantResult, type InstantSurface, type PillId, type PillReview,
 } from '@shared/instant-feedback';
 import type { SentenceFix } from '@shared/lesson/sentenceCheck';
 import { explainPill, getInstantFeedback, instantKey, PillReasonUnavailable, type InstantRequest, type InstantResponse } from '../../api/instantFeedback';
-import { fixMadeSentence } from '../../api/lessonPractice';
+import { autoBetterSentence } from '../../api/lessonPractice';
 import { PractiseSentence } from '../coach/PractiseSentence';
 import { track } from '../../services/analytics';
 import './InstantFeedbackLine.css';
@@ -97,38 +100,45 @@ export function PillReasonLine({ reason }: { reason: PillReasonState | null }) {
 export interface InstantFeedbackLineProps {
   surface: InstantSurface;
   state: InstantState;
-  /** The sentence he said / wrote (what Say it better rewrites, what the Coach opens). */
+  /** The sentence he said / wrote (what the better version rewrites, what the Coach opens). */
   sentence: string;
-  /** Say it better's request: the target words + task (sentence-fix). Omitted = no Say it better. */
+  /** The better version's request: the target words + task (sentence-fix). Omitted = no better version. */
   fix?: { words: string[]; task?: string; input?: 'spoken' | 'edited' | 'typed' };
-  /** Open the sentence in the Coach (omitted = no Coach button). */
+  /** Open the sentence in the Coach (omitted = no Coach link). */
   onCoach?: (sentence: string) => void;
-  /** Claude's own check of the same answer is running ("Clear · checking…", no buttons). */
+  /** Claude's own check of the same answer is running (chips only: no better version, no Coach). */
   claudeChecking?: boolean;
   /** A wrong ✓ is cheap here: a clean read may be the final word. */
   allowFinal?: boolean;
   where?: string;
   online?: boolean;
   /**
-   * The request the read was made for: when ✨ Say it better's rewrite fails, the top chip's 1–2 line reason
-   * (`POST /api/instant-feedback/explain`) is the card's why. Omitted = no fallback. The chips are always plain labels.
+   * The request the read was made for: when there is no better version (it found nothing to change, or failed), a tap
+   * on the pill opens the top chip's 1–2 line reason (`POST /api/instant-feedback/explain`). Omitted = no fallback.
    */
   reasonRequest?: InstantRequest | null;
 }
 
-function chipGlyph(tone: 'good' | 'flag' | 'neutral'): string {
-  return tone === 'good' ? '✓' : tone === 'flag' ? '≈' : '';
+type Better = { for: string; status: Exclude<InstantBetterStatus, 'none'>; fix?: SentenceFix };
+
+function ChipLead({ lead }: { lead: ReturnType<typeof instantChipLead> }) {
+  if (!lead) return null;
+  if (lead === 'spinner') {
+    return <span className="instant-chip-icon instant-spin" data-testid="instant-better-spinner" role="img" aria-label="Finding a better way to say it" />;
+  }
+  return <span className="instant-chip-icon" aria-hidden="true">{lead}</span>;
 }
 
 export function InstantFeedbackLine({
   surface, state, sentence, fix, onCoach, claudeChecking = false, allowFinal = false, where, online = true, reasonRequest = null,
 }: InstantFeedbackLineProps) {
-  // The failed rewrite's fallback why: the top chip's own reason (the only call to explain from this line).
-  const [fallback, setFallback] = useState<{ for: string; reason: PillReasonState } | null>(null);
   const result: InstantResult | null = state.status === 'done' ? state.response.result : null;
   const view = instantView(result, { claudeChecking, allowFinal });
-  const [fixState, setFixState] = useState<{ for: string; status: 'loading' | 'done' | 'failed'; fix?: SentenceFix } | null>(null);
+  const [better, setBetter] = useState<Better | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const { reason, tap: tapReason } = usePillReason(reasonRequest, where);
   const shownFor = useRef<string | null>(null);
+  const whereProp = where ? { where } : {};
 
   // One instant_shown per answer.
   useEffect(() => {
@@ -142,6 +152,32 @@ export function InstantFeedbackLine({
       ...(state.response.result.signals.target ? { target: state.response.result.signals.target } : {}),
     });
   }, [state, sentence, surface, where]);
+
+  // The better version, AUTOMATICALLY: a flag (or "Mostly clear") on a surface that can rewrite → the small model, once
+  // per sentence (the client shares a request on its way and remembers the answer; the server caches it for everyone).
+  const wants = !!view?.better && !!fix && online && !!result;
+  const fixWords = fix?.words.join('、') ?? '';
+  useEffect(() => {
+    if (!wants || !fix || !result) return;
+    let live = true;
+    setBetter({ for: sentence, status: 'loading' });
+    const began = Date.now();
+    autoBetterSentence(fix.words, fix.task, sentence, fix.input ?? 'spoken', instantFixProblem(result)).then(
+      (r) => {
+        if (!live) return;
+        setBetter(r.status === 'ready' ? { for: sentence, status: 'ready', fix: r.fix } : { for: sentence, status: 'same' });
+        track('feedback.instant_better_auto', { surface, outcome: result.route, result: r.status, cached: r.cached, ms: Date.now() - began, ...whereProp });
+      },
+      (error) => {
+        if (!live) return;
+        setBetter({ for: sentence, status: 'failed' });
+        const offline = (error as { offline?: boolean })?.offline;
+        track('feedback.instant_better_auto', { surface, outcome: result.route, result: offline ? 'offline' : 'failed', cached: false, ms: Date.now() - began, ...whereProp });
+      },
+    );
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wants, sentence, fixWords, fix?.task, fix?.input, result?.route, result?.flags.join(',')]);
 
   if (state.status === 'idle' || state.status === 'none') return null;
   if (state.status === 'loading') {
@@ -157,97 +193,92 @@ export function InstantFeedbackLine({
   if (view.quiet) {
     return <div className="instant-line instant-line--quiet" data-testid="instant-feedback" data-route={outcome} data-quiet="true" data-final={view.final ? 'true' : 'false'} hidden />;
   }
-  const currentFix = fixState?.for === sentence ? fixState : null;
+  const current = better?.for === sentence && wants ? better : null;
+  const status: InstantBetterStatus = current?.status ?? 'none';
+  const ready = status === 'ready' && !!current?.fix;
+  const expanded = ready && open === sentence;
+  // No better version to show (nothing to change / failed): a tap on the pill opens the top chip's own reason.
+  const reasonPill = !ready && status !== 'loading' && !claudeChecking && online && !!reasonRequest ? view.chips[0]?.id ?? null : null;
+  const reasonOpen = !!reasonPill && reason?.pill === reasonPill;
 
-  const sayBetter = async () => {
-    if (!fix || currentFix?.status === 'loading') return;
-    setFixState({ for: sentence, status: 'loading' });
-    try {
-      const r = await fixMadeSentence(fix.words, fix.task, sentence, fix.input ?? 'spoken', instantFixProblem(result));
-      setFixState({ for: sentence, status: 'done', fix: r.fix });
-      track('feedback.instant_improve', { surface, outcome, result: 'ok', ...(where ? { where } : {}) });
-    } catch (error) {
-      setFixState({ for: sentence, status: 'failed' });
-      const offline = (error as { offline?: boolean })?.offline;
-      track('feedback.instant_improve', { surface, outcome, result: offline ? 'offline' : 'failed', ...(where ? { where } : {}) });
-      const pill = view.chips[0]?.id;
-      if (!offline && pill && reasonRequest) {
-        setFallback({ for: sentence, reason: { pill, status: 'loading' } });
-        const began = Date.now();
-        explainPill(reasonRequest, pill, null).then(
-          (r) => {
-            setFallback((cur) => (cur?.for === sentence ? { for: sentence, reason: { pill, status: 'done', text: r.reason } } : cur));
-            track('feedback.pill_reason', { surface, pill, result: 'shown', cached: r.cached, ms: Date.now() - began, ...(where ? { where } : {}) });
-          },
-          () => {
-            setFallback((cur) => (cur?.for === sentence ? null : cur));
-            track('feedback.pill_reason', { surface, pill, result: 'failed', cached: false, ms: Date.now() - began, ...(where ? { where } : {}) });
-          },
-        );
-      }
-    }
-  };
   const coach = () => {
     if (!onCoach) return;
-    track('feedback.instant_coach', { surface, outcome, quiet: false, ...(where ? { where } : {}) });
+    track('feedback.instant_coach', { surface, outcome, quiet: false, ...whereProp });
     onCoach(sentence);
   };
-  const showImprove = view.improve && !!fix && online && !currentFix;
-  const showCoach = view.coach === 'button' && !!onCoach;
+  const toggle = () => {
+    if (ready) {
+      const next = expanded ? null : sentence;
+      setOpen(next);
+      if (next) track('feedback.instant_better_open', { surface, outcome, ...whereProp });
+      return;
+    }
+    if (reasonPill) tapReason(reasonPill, 'flagged');
+  };
+  const tappable = ready || !!reasonPill;
+  const chips = view.chips.map((c, i) => (
+    <span key={c.id} className={`instant-chip instant-chip--${c.tone}`} data-testid={`instant-chip-${c.id}`}>
+      <ChipLead lead={instantChipLead(c.tone, status, i === 0)} />
+      {c.label}
+    </span>
+  ));
+  const coachLink = view.coach === 'link' && onCoach
+    ? <button type="button" className="instant-link" data-testid="instant-coach" onClick={(e) => { e.stopPropagation(); coach(); }}>{INSTANT_COACH_LABEL}</button>
+    : null;
 
   return (
-    <div className="instant-line" data-testid="instant-feedback" data-route={outcome} data-final={view.final ? 'true' : 'false'}>
-      <div className="instant-row">
-        {/* Plain labels: the ONE ✨ Say it better card is where the better version and its why live. */}
-        <span className="instant-chips" aria-label={view.label}>
-          {view.chips.map((c) => (
-            <span key={c.id} className={`instant-chip instant-chip--${c.tone}`} data-testid={`instant-chip-${c.id}`}>
-              {chipGlyph(c.tone) && <span className="instant-chip-icon" aria-hidden="true">{chipGlyph(c.tone)}</span>}
-              {c.label}
-            </span>
-          ))}
-        </span>
-      </div>
-      {(showImprove || showCoach) && (
-        <div className="instant-actions">
-          {showImprove && (
-            <button type="button" className="instant-action instant-action--primary" data-testid="instant-say-better" onClick={(e) => { e.stopPropagation(); void sayBetter(); }}>
-              {INSTANT_SAY_BETTER_LABEL}
-            </button>
-          )}
-          {showCoach && (
-            <button type="button" className="instant-action" data-testid="instant-coach" onClick={(e) => { e.stopPropagation(); coach(); }}>
-              {INSTANT_COACH_LABEL}
-            </button>
-          )}
-        </div>
+    <div className="instant-line" data-testid="instant-feedback" data-route={outcome} data-final={view.final ? 'true' : 'false'} data-better={status} data-open={expanded ? 'true' : 'false'}>
+      {tappable ? (
+        <button
+          type="button"
+          className="instant-chips instant-chips--tap"
+          data-testid="instant-pill"
+          aria-label={ready ? `${view.label} — ${expanded ? 'hide' : 'show'} a better way to say it` : view.label}
+          aria-expanded={ready ? expanded : reasonOpen}
+          onClick={(e) => { e.stopPropagation(); toggle(); }}
+        >
+          {chips}
+        </button>
+      ) : (
+        <span className="instant-chips" data-testid="instant-pill" aria-label={view.label}>{chips}</span>
       )}
-      {currentFix?.status === 'loading' && (
-        <div className="instant-fix instant-fix--loading" role="status" data-testid="instant-fix-loading">
-          <span className="instant-dots" aria-hidden="true"><span /><span /><span /></span> Claude is rewriting it…
-        </div>
+      {ready && !expanded && (
+        <button
+          type="button"
+          className="instant-better-peek"
+          data-testid="instant-better-line"
+          lang="zh-CN"
+          aria-label={`A better way to say it: ${current!.fix!.hanzi}`}
+          aria-expanded={false}
+          onClick={(e) => { e.stopPropagation(); toggle(); }}
+        >
+          {current!.fix!.hanzi}
+        </button>
       )}
-      {currentFix?.status === 'failed' && (
-        <div className="instant-fix instant-fix--failed" data-testid="instant-fix-failed">
-          Couldn’t rewrite it right now.{' '}
-          {onCoach && <button type="button" className="instant-more" onClick={(e) => { e.stopPropagation(); coach(); }}>{INSTANT_COACH_LABEL}</button>}
-          {fallback?.for === sentence && <PillReasonLine reason={fallback.reason} />}
-        </div>
-      )}
-      {currentFix?.status === 'done' && currentFix.fix && (
+      {expanded && current?.fix && (
         <div className="instant-fix" data-testid="instant-fix">
-          <div className="instant-fix-label">A better way to say it</div>
-          <div className="instant-fix-hanzi" lang="zh-CN" data-testid="instant-fix-hanzi">{currentFix.fix.hanzi}</div>
-          {currentFix.fix.pinyin && <div className="instant-fix-pinyin">{currentFix.fix.pinyin}</div>}
-          {currentFix.fix.english && <div className="instant-fix-english">{currentFix.fix.english}</div>}
-          {currentFix.fix.why && <div className="instant-fix-why" data-testid="instant-fix-why">{currentFix.fix.why}</div>}
+          <button type="button" className="instant-fix-head" aria-expanded onClick={(e) => { e.stopPropagation(); toggle(); }}>
+            <span className="instant-fix-label">{INSTANT_BETTER_LABEL}</span>
+            <span className="instant-fix-hanzi" lang="zh-CN" data-testid="instant-fix-hanzi">{current.fix.hanzi}</span>
+            {current.fix.pinyin && <span className="instant-fix-pinyin">{current.fix.pinyin}</span>}
+            {current.fix.english && <span className="instant-fix-english">{current.fix.english}</span>}
+          </button>
+          {current.fix.why && <div className="instant-fix-why" data-testid="instant-fix-why">{current.fix.why}</div>}
           <PractiseSentence
-            hanzi={currentFix.fix.hanzi}
+            hanzi={current.fix.hanzi}
             testId="instant-fix-practise"
             label="Say it"
             surface="instant_fix_practise"
-            onOutcome={(o) => track('feedback.instant_practise', { surface, result: o === 'match' || o === 'sound' ? 'right' : o === 'contains' || o === 'close' ? 'close' : 'wrong', ...(where ? { where } : {}) })}
+            className="instant-fix-practise"
+            onOutcome={(o) => track('feedback.instant_practise', { surface, result: o === 'match' || o === 'sound' ? 'right' : o === 'contains' || o === 'close' ? 'close' : 'wrong', ...whereProp })}
           />
+          {coachLink}
+        </div>
+      )}
+      {reasonOpen && (
+        <div className="instant-reason">
+          <PillReasonLine reason={reason} />
+          {coachLink}
         </div>
       )}
     </div>

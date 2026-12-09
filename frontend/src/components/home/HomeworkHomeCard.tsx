@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -14,7 +14,9 @@ import {
   type HomeLesson,
   type LongTermHomework,
   type RetryBar,
+  type RevisionPoolSummary,
 } from '@shared/homework';
+import { REVISION_BOX_OFF } from '@shared/study/revisionPool';
 import { EXERCISE_UNIT, savedRunBar } from '@shared/study/lessonRun';
 import { tutorNotesHomeLine } from '@shared/tutor-notes';
 import { useHomeworkItems } from '../homework/useHomeworkItems';
@@ -24,6 +26,8 @@ import { db, getStudyCutoff } from '../../db/database';
 import { RetryProgressBar } from '../homework/RetryProgressBar';
 import { RowMenuButton, useRowActions, useRowPress, type RowActionsFrom, type RowActionTarget } from '../homework/RowActions';
 import { useSkipHandwriting } from '../settings/SkipHandwritingSetting';
+import { readRevisionBoxMinutes, REVISION_BOX_CHANGED } from '../../services/revisionBox';
+import { coveredLessons, loadPoolState, poolSummary } from '../../services/revisionPool';
 import '../homework/homework.css';
 
 function truncate(text: string, max: number): string {
@@ -88,6 +92,32 @@ function useHomeLessons(): { lessons: HomeLesson[]; sizes: Record<string, string
     for (const r of readers) sizes[r.id] = readerSizeLabel(r.pages?.length ?? 0);
     return { lessons, sizes, runBars };
   }, [skipHandwriting]);
+}
+
+/** Re-reads "Revision a day" (minutes, 0 = Off) whenever it changes (Settings, a sync). */
+export function useRevisionBoxMinutes(): number {
+  const [m, setM] = useState(readRevisionBoxMinutes);
+  useEffect(() => {
+    const sync = () => setM(readRevisionBoxMinutes());
+    window.addEventListener(REVISION_BOX_CHANGED, sync);
+    return () => window.removeEventListener(REVISION_BOX_CHANGED, sync);
+  }, []);
+  return m;
+}
+
+/**
+ * 🔁 Today's revision (shared/study/revisionPool.ts): the revisions due as ONE row, live from IndexedDB.
+ * `undefined` while loading or with "Revision a day" Off (a row per revision, as before); null = no row today.
+ */
+function useRevisionPool(todo: Parameters<typeof coveredLessons>[0] | undefined): RevisionPoolSummary | null | undefined {
+  const skipHandwriting = useSkipHandwriting();
+  const minutes = useRevisionBoxMinutes();
+  const coveredKey = todo ? [...coveredLessons(todo)].sort().join(',') : null;
+  return useLiveQuery(async () => {
+    if (minutes === REVISION_BOX_OFF || coveredKey === null) return undefined;
+    const state = await loadPoolState(new Set(coveredKey ? coveredKey.split(',') : []), skipHandwriting);
+    return poolSummary(state, minutes, skipHandwriting);
+  }, [minutes, skipHandwriting, coveredKey]);
 }
 
 /**
@@ -176,6 +206,8 @@ export function HomeworkHomeCard({ view }: { view: HomeworkView }) {
   const items = useHomeworkItems();
   const longTerm = useLongTerm(view);
   const homeLessons = useHomeLessons();
+  const pool = useRevisionPool(items?.todo);
+  const poolOn = useRevisionBoxMinutes() !== REVISION_BOX_OFF;
   const unread = view.pick?.unreadMessage ?? null;
   const menu = useSlimRowMenu('home');
   const model = useMemo(
@@ -185,8 +217,10 @@ export function HomeworkHomeCard({ view }: { view: HomeworkView }) {
         lessons: homeLessons?.lessons ?? [],
         sizes: homeLessons?.sizes ?? {},
         runBars: homeLessons?.runBars ?? {},
+        // "Revision a day" on: ONE "Today's revision" row (null while it loads: no flash of a row per revision).
+        ...(poolOn ? { pool: pool ?? null } : {}),
       }),
-    [items, longTerm, unread, view.pick?.tutorName, homeLessons]
+    [items, longTerm, unread, view.pick?.tutorName, homeLessons, pool, poolOn]
   );
   if (!items || (model.rows.length === 0 && !unread)) return <>{menu.element}</>;
 
@@ -200,7 +234,7 @@ export function HomeworkHomeCard({ view }: { view: HomeworkView }) {
       </div>
       {model.rows.length > 0 && (
         <div className="hw-slim-list">
-          {model.rows.map((row) => <HomeworkRowSlim key={row.key} row={row} onMenu={menu.onMenu} />)}
+          {model.rows.map((row) => <HomeworkRowSlim key={row.key} row={row} onMenu={row.kind === 'revision_pool' ? undefined : menu.onMenu} />)}
         </div>
       )}
       {menu.element}

@@ -150,7 +150,7 @@ fun CompactHomeworkCard(ui: HomeHomeworkUi, actions: HomeHomeworkActions) {
         }
         ui.card.rows.forEachIndexed { i, row ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 46.dp, end = 16.dp), color = Lab.colors.faint)
-            SlimRow(row, onMenu = actions.onMenu?.let { m -> { m(row) } }) { actions.onOpen(row.route) }
+            SlimRow(row, onMenu = actions.onMenu?.takeIf { row.kind != "revision_pool" }?.let { m -> { m(row) } }) { actions.onOpen(row.route) }
         }
         ui.unread?.let { msg ->
             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Lab.colors.faint)
@@ -274,6 +274,8 @@ class HomeHomeworkSource(private val app: LabApp) {
         .combine(dev.jeromeswannack.chineselearning.lab.data.lessons.LessonRuntime.of(app).store.observe()) { inputs, lessons -> inputs.copy(lessons = lessons) }
         // Runs saved / cleared on this phone: the rows' retry bars follow.
         .combine(dev.jeromeswannack.chineselearning.lab.data.lessons.LessonProgressStore.changes) { inputs, _ -> inputs }
+        // "Revision a day": Today's revision follows the setting.
+        .combine(dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionBox.state) { inputs, _ -> inputs }
         .mapLatest { withContext(Dispatchers.IO) { build(it) } }
 
     private data class Inputs(
@@ -330,15 +332,26 @@ class HomeHomeworkSource(private val app: LabApp) {
         runCatching { dev.jeromeswannack.chineselearning.lab.data.lessons.LessonRuntime.of(app).readers.entries() }.getOrDefault(emptyList())
             .forEach { r -> sizes[r.id] = dev.jeromeswannack.chineselearning.lab.core.HomeworkSize.readerSizeLabel(r.reader.pages.size) }
         // A lesson started on this phone: its run's retry bar (blue answered · orange owed); none = no bar.
+        val inProgress = runCatching { dev.jeromeswannack.chineselearning.lab.data.lessons.LessonProgressStore.get(app).inProgress() }.getOrDefault(emptyMap())
         val runBars = runCatching {
             dev.jeromeswannack.chineselearning.lab.data.lessons.LessonProgressStore.runBars(
-                dev.jeromeswannack.chineselearning.lab.data.lessons.LessonProgressStore.get(app).inProgress(),
+                inProgress,
                 input.lessons.associate { it.id to it.lesson.spec },
                 app.prefs.skipHandwriting,
             )
         }.getOrDefault(emptyMap())
+        // 🔁 Today's revision (core RevisionPool): with "Revision a day" on, the revisions due are ONE row.
+        val minutes = app.prefs.revisionBoxMinutes
+        val pool = if (minutes == dev.jeromeswannack.chineselearning.lab.core.RevisionPool.OFF) dev.jeromeswannack.chineselearning.lab.core.PoolOption.OFF else runCatching {
+            val clock = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock
+            val state = dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionPoolData.load(
+                input.lessons, coveredLessons(todo), inProgress[dev.jeromeswannack.chineselearning.lab.core.RevisionPool.RUN_ID],
+                clock.dayStart(), cutoff, clock.todayKey(), app.prefs.skipHandwriting,
+            )
+            dev.jeromeswannack.chineselearning.lab.core.PoolOption(true, dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionPoolData.summary(state, minutes, app.prefs.skipHandwriting))
+        }.getOrDefault(dev.jeromeswannack.chineselearning.lab.core.PoolOption(true, null))
         return HomeHomeworkUi(
-            card = HomeHomework.build(todo, longTerm, unreadFrom = if (unread != null) p.tutorName else null, sizes = sizes, lessons = lessons, runBars = runBars),
+            card = HomeHomework.build(todo, longTerm, unreadFrom = if (unread != null) p.tutorName else null, sizes = sizes, lessons = lessons, runBars = runBars, pool = pool),
             unread = unread,
             unreadRelId = p?.relationshipId,
             unreadFrom = p?.tutorName,
@@ -347,6 +360,10 @@ class HomeHomeworkSource(private val app: LabApp) {
         )
     }
 }
+
+/** Lesson ids with an open homework row of their own (they keep their row and due date; never pooled). */
+fun coveredLessons(todo: List<dev.jeromeswannack.chineselearning.lab.core.HomeworkItemView>): Set<String> =
+    todo.filter { !it.done && !it.skipped && it.assignment.kind == "lesson" }.map { it.assignment.target_id }.toSet()
 
 /** The Home slot (HomeNav passes it to HomeScreen): wires the section to its ViewModel and the nav. */
 @Composable

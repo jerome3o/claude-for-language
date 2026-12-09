@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 
 interface SeededUser { id: string; token: string }
 
-async function api<T = unknown>(request: APIRequestContext, path: string, opts: { method?: 'GET' | 'POST'; token?: string; data?: unknown } = {}): Promise<T> {
+async function api<T = unknown>(request: APIRequestContext, path: string, opts: { method?: 'GET' | 'POST' | 'PUT'; token?: string; data?: unknown } = {}): Promise<T> {
   const res = await request.fetch(`${API}${path}`, {
     method: opts.method ?? 'GET',
     headers: { 'content-type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
@@ -116,6 +116,9 @@ test('a run survives the next day, the miss comes back in the retry round, and t
 test('a revision due is on Home, plays what was missed, and all right first time is done for good', async ({ page, request }) => {
   test.setTimeout(150_000);
   const user = await seedUser(request, 'due');
+  // "Revision a day" Off: each lesson's revision is its own row (with it on, they are one "Today's
+  // revision" row — e2e/tests/revision-pool.spec.ts).
+  await api(request, '/api/profile/revision-box', { method: 'PUT', token: user.token, data: { revision_box_minutes: 0 } });
   const id = await createLesson(request, user);
   // A run eight days ago that missed the first question.
   await api(request, '/api/custom-lessons/offline-complete', {

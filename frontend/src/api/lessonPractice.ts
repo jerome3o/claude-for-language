@@ -81,6 +81,46 @@ export async function fixMadeSentence(
   return { fix: r.fix, cached: !!r.cached };
 }
 
+/** The instant line's automatic better version: the rewrite, or `same` (nothing to change). */
+export type AutoBetter = { status: 'ready'; fix: SentenceFix; cached: boolean } | { status: 'same'; cached: boolean };
+
+const sameCache = new Set<string>();
+const autoInFlight = new Map<string, Promise<AutoBetter>>();
+
+/**
+ * The instant line's ✨ better version, asked AUTOMATICALLY when Jev flags his sentence (docs/INSTANT_FEEDBACK.md
+ * "The better version, automatically"): `POST /api/lessons/sentence-fix` with `fast: true` (the small model only;
+ * cached for everyone on the server). The same sentence is asked once per session on the device — a rewrite shares
+ * `fixMadeSentence`'s cache, a "nothing to change" is remembered, and a request already on its way is shared (the line
+ * may remount when the card re-renders). Throws FeedbackUnavailable (offline, busy, declined) — the line then shows its
+ * pill alone.
+ */
+export function autoBetterSentence(
+  words: string[], task: string | undefined, sentence: string, input?: SentenceInputMode | null, problem?: string,
+): Promise<AutoBetter> {
+  const key = sentenceCheckCacheText({ words, task, sentence: spokenCheckAnswer(sentence, input) }, 'fix');
+  const hit = fixCache.get(key);
+  if (hit) return Promise.resolve({ status: 'ready', fix: hit, cached: true });
+  if (sameCache.has(key)) return Promise.resolve({ status: 'same', cached: true });
+  const pending = autoInFlight.get(key);
+  if (pending) return pending;
+  const p = postSentence<{ fix: SentenceFix | null; same?: boolean; cached?: boolean }>('/lessons/sentence-fix', {
+    words, task, sentence, input: input ?? undefined, problem: problem || undefined, fast: true,
+  }).then((r): AutoBetter => {
+    if (r.fix?.hanzi) {
+      fixCache.set(key, r.fix);
+      return { status: 'ready', fix: r.fix, cached: !!r.cached };
+    }
+    if (r.same) {
+      sameCache.add(key);
+      return { status: 'same', cached: !!r.cached };
+    }
+    throw new FeedbackUnavailable('no fix');
+  }).finally(() => { autoInFlight.delete(key); });
+  autoInFlight.set(key, p);
+  return p;
+}
+
 export interface AttemptSummary {
   id: string;
   lesson_id: string;

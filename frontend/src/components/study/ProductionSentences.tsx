@@ -19,8 +19,8 @@
  *
  * Answer side — a spoken answer that used the word in a sentence (`isProductionSentenceAttempt`) counts as right
  * ("✓ Used in a sentence" on the You said row, YouSaidRow `sentence`), and under it: the example he translated
- * ("The example: … ▶", to compare) and Jev's instant read of his sentence (InstantFeedbackLine — chips that open a
- * reason on tap, ✓ Natural + 💬 Coach, or the flags + ✨ Say it better + Open in Coach). Practice only: no review
+ * ("The example: … ▶", to compare) and Jev's instant read of his sentence (InstantFeedbackLine — nothing when it's
+ * fine, else a small flag pill with the better version made automatically: the grey hanzi line, tap to expand). Practice only: no review
  * event, the rating is never blocked; offline → the word match only.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';

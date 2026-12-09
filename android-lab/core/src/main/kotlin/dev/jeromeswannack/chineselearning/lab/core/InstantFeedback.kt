@@ -30,11 +30,11 @@ object InstantFeedback {
     data class Chip(val id: String, val label: String, val tone: String)
 
     /**
-     * Port of InstantView. coach = "button" | null. [quiet] = nothing to say (a clean read, or an unsure one that is fully
-     * clear with no error): the surface shows nothing — no chip, no ✨ Say it better, no Coach (docs/INSTANT_FEEDBACK.md
-     * "Quiet when clear").
+     * Port of InstantView. coach = "link" | null (the small "Open in Coach ›" link inside the expanded better version).
+     * [better] = make the better version AUTOMATICALLY (no tap; Dec 2026). [quiet] = nothing to say (a clean read, or an
+     * unsure one that is fully clear with no error): the surface shows nothing (docs/INSTANT_FEEDBACK.md "Quiet when clear").
      */
-    data class View(val quiet: Boolean, val chips: List<Chip>, val improve: Boolean, val coach: String?, val final: Boolean, val label: String)
+    data class View(val quiet: Boolean, val chips: List<Chip>, val better: Boolean, val coach: String?, val final: Boolean, val label: String)
 
     const val CLEAN_MAX_P_BETTER = 0.2
     const val BETTER_FLAG_P = 0.5
@@ -53,8 +53,12 @@ object InstantFeedback {
         "more_natural" to "Could be more natural",
     )
     const val CHECKING_SUFFIX = " · checking…"
-    const val SAY_BETTER_LABEL = "✨ Say it better"
-    const val COACH_LABEL = "Open in Coach"
+    /** Port of INSTANT_COACH_LABEL: a small text link, never a big button (Dec 2026). */
+    const val COACH_LABEL = "Open in Coach ›"
+    /** Port of INSTANT_BETTER_LABEL: the expanded better version's label. */
+    const val BETTER_LABEL = "A better way to say it"
+    /** Port of INSTANT_BETTER_READY_GLYPH: the first chip's glyph once the better version is ready. */
+    const val BETTER_READY_GLYPH = "✨"
     const val USED_IN_SENTENCE = "Used in a sentence"
 
     /** Port of instantFlags(): most important first. */
@@ -104,30 +108,43 @@ object InstantFeedback {
         val suffix = if (claudeChecking) CHECKING_SUFFIX else ""
         fun chip(id: String, tone: String, withSuffix: Boolean = false) = Chip(id, CHIP_LABEL.getValue(id) + if (withSuffix) suffix else "", tone)
         val chips: List<Chip>
-        val improve: Boolean
+        val better: Boolean
         val coach: String?
         val quiet = isQuiet(result)
         when {
             result.route == "flagged" -> {
                 chips = result.flags.take(MAX_CHIPS).map { chip(it, "flag") }
-                improve = true
-                coach = "button"
+                better = !claudeChecking
+                coach = if (claudeChecking) null else "link"
             }
             quiet -> {
                 // Silence means it's fine: the green "You said" box alone (the card's ⋯ → Sentence coach is still there).
                 chips = emptyList()
-                improve = false
+                better = false
                 coach = null
             }
             else -> {
                 // Unsure with something small (a minor error, understandable 3, meaning "partly").
                 chips = listOf(chip("mostly_clear", "neutral", claudeChecking))
-                improve = !claudeChecking
-                coach = if (claudeChecking) null else "button"
+                better = !claudeChecking
+                coach = if (claudeChecking) null else "link"
             }
         }
         val final = result.route == "clean" && !claudeChecking && allowFinal
-        return View(quiet, chips, improve, coach, final, chips.joinToString(", ") { it.label })
+        return View(quiet, chips, better, coach, final, chips.joinToString(", ") { it.label })
+    }
+
+    /**
+     * Port of instantChipLead(): the glyph in front of a chip. Only the FIRST chip carries the automatic better version
+     * ([better] = none | loading | ready | same | failed): "spinner" while it is made, ✨ once ready; otherwise the tone's
+     * own glyph — ≈ a flag, ✓ good, "" a neutral chip.
+     */
+    fun chipLead(tone: String, better: String, first: Boolean): String = when {
+        first && better == "loading" -> "spinner"
+        first && better == "ready" -> BETTER_READY_GLYPH
+        tone == "good" -> "✓"
+        tone == "flag" -> "≈"
+        else -> ""
     }
 
     // ---- The sentence's tone (port of sentenceTone & co.): the word ✓, the sentence ✓ / ≈ / ✗ ----
