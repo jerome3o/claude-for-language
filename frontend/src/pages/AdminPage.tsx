@@ -381,7 +381,7 @@ export function AdminPage() {
               )}
             </h2>
             <p className="pending-empty">
-              People who tried to sign in without an invite. Approve lets that Google email in the next time they sign in.
+              People who tried to sign in without an invite. Approve lets that address in the next time they sign in (with Google or an e-mail code).
             </p>
             {accessMessage && <p className="access-request-message">{accessMessage}</p>}
             <div className="pending-requests-section">

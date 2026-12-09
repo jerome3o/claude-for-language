@@ -31,6 +31,9 @@ The same flow on the join page, carrying the invite.
 ![Signed-out sheet](08-signed-out-sheet.png)
 Signed out after an e-mail sign-in: the banner's Sign in opens the code sheet (prefilled), Google one tap away.
 
+![Admin: typed, unverified access request](09-admin-typed-unverified.png)
+Admin → Access requests: a request made by typing an address into the e-mail-code form is tagged "Typed e-mail · unverified".
+
 ## Lab app
 
 ![Lab sign-in](lab-email-signin-01-choice.png)
