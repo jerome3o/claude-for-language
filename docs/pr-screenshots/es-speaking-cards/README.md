@@ -29,5 +29,8 @@ The microphone permission was refused: a plain message, the answer is still one 
 ![Dark](es-speak-09-dark.png)
 Dark mode.
 
+![Unclear words](es-speak-11-unclear-words.png)
+A word Soniox was unsure of is 听得不太清楚 (muted, neither right nor wrong); the headline says 有的词没听清楚, and the caveat reminds her the recogniser may "correct" an accent.
+
 ![Home](es-speak-10-home-entry.png)
 首页: the 口语卡片 row (today's speaking cards still to say) replaces its "即将推出" tile.

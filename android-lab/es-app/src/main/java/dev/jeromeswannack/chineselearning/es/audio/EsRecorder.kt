@@ -25,8 +25,11 @@ import java.io.File
 
 /** What a take's words came to. */
 sealed interface EsTranscript {
-    /** [via] = "live" (Soniox while she spoke) or "upload" (POST /api/transcribe after Stop). */
-    data class Text(val text: String, val via: String) : EsTranscript
+    /**
+     * [via] = "live" (Soniox while she spoke) or "upload" (POST /api/transcribe after Stop). [unclear] = the words
+     * (lower case) Soniox wasn't sure of — live only; show them as "听得不太清楚", never as right or wrong.
+     */
+    data class Text(val text: String, val via: String, val unclear: List<String> = emptyList()) : EsTranscript
     /** No connection: the take is kept, transcribe it later ([EsRecorder.transcribe]). */
     data object Offline : EsTranscript
     /** Live and upload both failed (the take is kept: offer a retry). */
@@ -51,7 +54,12 @@ data class EsTake(val file: File, val mime: String, val durationMs: Long, val tr
 object EsTakeTranscription {
     data class Outcome(val transcript: EsTranscript, val liveError: String?)
 
-    suspend fun outcome(live: Deferred<String>?, online: () -> Boolean, upload: suspend (liveError: String?) -> String): Outcome {
+    suspend fun outcome(
+        live: Deferred<String>?,
+        online: () -> Boolean,
+        liveUnclear: () -> List<String> = { emptyList() },
+        upload: suspend (liveError: String?) -> String,
+    ): Outcome {
         if (live == null && !online()) return Outcome(EsTranscript.Offline, null)
         var liveError: String? = null
         if (live != null) {
@@ -63,7 +71,7 @@ object EsTakeTranscription {
                 null
             }
             if (text != null) {
-                if (text.isNotBlank()) return Outcome(EsTranscript.Text(text.trim(), "live"), null)
+                if (text.isNotBlank()) return Outcome(EsTranscript.Text(text.trim(), "live", runCatching(liveUnclear).getOrDefault(emptyList())), null)
                 liveError = "live returned no text"
             }
             if (!online()) return Outcome(EsTranscript.Offline, liveError)
@@ -87,7 +95,7 @@ object EsTakeTranscription {
  * take ("▶ 我的录音"). Shared by 口语卡片, 「我没说出口的话」 and 情景对话.
  *
  * ```
- * val rec = remember { EsRecorder(context, app.repo.api, scope) }
+ * val rec = remember { EsRecorder(context, app.repo.api, app.scope, languageHints = listOf("es")) } // null = server's ['es','zh']
  * DisposableEffect(Unit) { onDispose { rec.release() } }
  * LaunchedEffect(card) { rec.prefetch() }                 // mint the live key ahead (needs the network once)
  * val ask = rememberMicPermission { granted -> if (granted) rec.start() }
@@ -104,6 +112,12 @@ class EsRecorder(
     private val api: Api,
     private val scope: CoroutineScope,
     private val online: () -> Boolean = { isOnline(context) },
+    /**
+     * Soniox hints for this screen's takes; null = the server's (['es', 'zh'] for an es account: she may switch to
+     * Mandarin). Spanish-only answers (the speaking card) pass ['es']: a 'zh' hint can turn a weak accent's
+     * Spanish words into Chinese.
+     */
+    private val languageHints: List<String>? = null,
 ) {
     enum class Phase { IDLE, RECORDING, TRANSCRIBING }
 
@@ -180,7 +194,7 @@ class EsRecorder(
         _phase.value = Phase.TRANSCRIBING
         try {
             val liveText = stream?.let { s -> scope.async { s.finish(LIVE_FINISH_MS) } }
-            val outcome = EsTakeTranscription.outcome(liveText, online) { why -> api.esTranscribe(out, MIME, why) }
+            val outcome = EsTakeTranscription.outcome(liveText, online, { stream?.unclearWords().orEmpty() }) { why -> api.esTranscribe(out, MIME, why) }
             outcome.liveError?.let { if (EsSoniox.invalidatesKey(it)) key.invalidate() }
             return EsTake(out, MIME, durationMs(bytes), outcome.transcript, outcome.liveError)
         } finally {
@@ -246,10 +260,10 @@ class EsRecorder(
 
     private fun openLive(): EsLiveStream? {
         val onUpdate: (EsSoniox.Transcript) -> Unit = { _partial.value = it.text }
-        key.usable()?.let { s -> return runCatching { EsSonioxStream(api.http, s, onUpdate) }.getOrNull() }
+        key.usable()?.let { s -> return runCatching { EsSonioxStream(api.http, s, onUpdate, languageHints) }.getOrNull() }
         if (!online()) return null
         // No fresh key yet: fetch one while she speaks (the audio waits for it).
-        return EsDeferredLiveStream(scope.async { key.get() }) { s -> EsSonioxStream(api.http, s, onUpdate) }
+        return EsDeferredLiveStream(scope.async { key.get() }) { s -> EsSonioxStream(api.http, s, onUpdate, languageHints) }
     }
 
     private fun prune(dir: File) {

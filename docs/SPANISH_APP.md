@@ -188,11 +188,12 @@ The Chinese → Spanish card (`meaning_to_hanzi` on an es note: front = the Chin
 首页 → 口语卡片 (today's queue — the same `StudyQueue.build` — with only these cards; `speakingQueue` in
 `es/ui/StudyRoute.kt`). Full sentences and chunks (¿Me podría decir…?, Es que…) are ordinary notes.
 
-1. **🎤 开始说** → she says it in Spanish; her words appear as she speaks (Soniox live, `POST /api/transcribe/live`,
-   hinted `['es', 'zh']`). **⏹ 说完了** → the take's words: the live text, else the take uploaded to
+1. **🎤 开始说** → she says it in Spanish; her words appear as she speaks (Soniox live, `POST /api/transcribe/live`;
+   the speaking card sends the hints **`['es']` only** in its config frame — with an A2 accent a `zh` hint can turn
+   Spanish words into Chinese; other screens keep the server's `['es', 'zh']`). **⏹ 说完了** → the take's words: the live text, else the take uploaded to
    `POST /api/transcribe` (Whisper told Spanish, then Soniox). No new server route; both are on the es allowlist and
    in their existing cost-guard group.
-2. The card turns: **你说的** lined up word by word with the model answer — `shared/es/answer.ts`
+2. The card turns: **听到你说的** (what we heard — never presented as the verdict) lined up word by word with the model answer — `shared/es/answer.ts`
    (`checkEsAnswer`; Kotlin port `android-lab/core/…/core/es/EsAnswer.kt`, parity-tested by
    `parity/fixtures/es-answer.ts` → `EsAnswerParityTest`). Deterministic: capitals, punctuation, ¿ ¡ « », filler
    sounds (eh, mmm) never matter, digits match their number word ("3 días" = "tres días"); an accent / ñ that differs
@@ -203,6 +204,15 @@ The Chinese → Spanish card (`meaning_to_hanzi` on an es note: front = the Chin
 4. She rates herself: two big buttons **卡住了** (Again) / **会了** (Good), **更多** → 困难 / 简单 — ordinary review
    events (FSRS replay, `:core`). Her transcript rides on the event's `user_answer` (≤ 500 chars). The take itself
    stays on the phone (the recorder's cache, newest 10), never uploaded.
+
+**Transcription is a hint, not a grade.** A speech recogniser tends to "fix" a learner's mistakes into the likely
+sentence (a wrong ending heard as the right one), and the accents it writes are its own. So the card (a) labels the
+line 听到你说的 and always shows a caveat ("语音识别有时会把口音“纠正”成标准说法，结果仅供参考"); (b) keeps ▶ 我的录音
+beside ▶ 标准发音 so she judges by ear; (c) marks every word Soniox was unsure of (per-token `confidence` < 0.6, a word =
+its least sure token; `EsSoniox.unclearWords`) as **听得不太清楚** — muted italic on a tint, neither right nor wrong — and
+when every difference is such a word the headline is "有的词没听清楚" instead of a verdict (`offOnlyWhereUnclear`). The
+upload path (Whisper) has no confidence, so nothing is marked there. Her self-rating (会了 / 卡住了) is the decision;
+the check never rates for her.
 
 Offline: the take is recorded and kept; the card says it can't transcribe now and offers ▶ 我的录音 to compare by
 ear, and 重试 once online. No microphone permission / it can't open: a message, and 不录音，直接看答案 still turns

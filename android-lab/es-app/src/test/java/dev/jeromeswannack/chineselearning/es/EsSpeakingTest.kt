@@ -16,6 +16,8 @@ import dev.jeromeswannack.chineselearning.es.ui.HeardProblem
 import dev.jeromeswannack.chineselearning.es.ui.Zh
 import dev.jeromeswannack.chineselearning.es.ui.heardUi
 import dev.jeromeswannack.chineselearning.es.ui.modelLine
+import dev.jeromeswannack.chineselearning.es.ui.offOnlyWhereUnclear
+import dev.jeromeswannack.chineselearning.es.ui.SPEAKING_HINTS
 import dev.jeromeswannack.chineselearning.es.ui.saidLine
 import dev.jeromeswannack.chineselearning.es.ui.speakingQueue
 import dev.jeromeswannack.chineselearning.es.ui.takeVia
@@ -168,7 +170,7 @@ class EsSpeakingTest {
         assertEquals(EsAnswer.Verdict.ACCENT, right.check!!.verdict)
         assertEquals("注意重音：días（不是 dias）", Zh.accentNote(right.check!!.accents))
         assertNull(Zh.speakSummary(right.check!!))
-        assertEquals("✓ 说对了（注意重音）", Zh.speakVerdict(right.check!!.verdict))
+        assertEquals("✓ 听起来说对了（注意重音）", Zh.speakVerdict(right.check!!.verdict))
 
         val close = heardUi(EsTranscript.Text("me duele garganta", "upload"), "Me duele la garganta.")
         assertEquals(EsAnswer.Verdict.CLOSE, close.check!!.verdict)
@@ -212,6 +214,37 @@ class EsSpeakingTest {
         val byCard = sent.associateBy { it.jsonObject["card_id"]!!.jsonPrimitive.content }
         assertEquals("me duele la garganta", byCard["c1b"]!!.jsonObject["user_answer"]!!.jsonPrimitive.content)
         assertTrue(byCard["c1a"]!!.jsonObject["user_answer"].let { it == null || it is kotlinx.serialization.json.JsonNull })
+    }
+
+    @Test fun theSpeakingCardHintsSpanishOnly() {
+        assertEquals(listOf("es"), SPEAKING_HINTS)
+        assertTrue(EsSoniox.config("stt-rt-v5", SPEAKING_HINTS).contains("\"language_hints\":[\"es\"]"))
+    }
+
+    @Test fun wordsSonioxWasNotSureOfAreUnclear() {
+        var t = EsSoniox.Transcript()
+        t = EsSoniox.apply(t, """{"tokens":[{"text":"Me","is_final":true,"confidence":0.97},{"text":" due","is_final":true,"confidence":0.91},{"text":"le","is_final":true,"confidence":0.42},{"text":" la","is_final":true,"confidence":0.95},{"text":" gar","is_final":true,"confidence":0.88},{"text":"gan","is_final":true,"confidence":0.9},{"text":"ta.","is_final":true,"confidence":0.93},{"text":"x","is_final":false,"confidence":0.1}]}""")
+        assertEquals(7, t.finalTokens.size)
+        assertEquals(listOf("duele"), EsSoniox.unclearWords(t.finalTokens))
+        // No confidence (another provider): nothing is unclear.
+        assertEquals(emptyList<String>(), EsSoniox.unclearWords(listOf(EsSoniox.Token("hola", null))))
+        assertEquals(listOf("qué"), EsSoniox.unclearWords(listOf(EsSoniox.Token("¿Qué", 0.3), EsSoniox.Token(" tal?", 0.99))))
+    }
+
+    @Test fun anUnclearWordIsNeitherRightNorWrong() = runBlocking {
+        val out = EsTakeTranscription.outcome(done("me duelen la garganta"), { true }, { listOf("duelen") }) { error("not called") }
+        val text = out.transcript as EsTranscript.Text
+        assertEquals(listOf("duelen"), text.unclear)
+        val heard = heardUi(text, "Me duele la garganta.")
+        assertEquals(setOf("duelen"), heard.unclear)
+        // The only difference is the unclear word: the line says it wasn't heard clearly instead of judging.
+        assertTrue(offOnlyWhereUnclear(heard.check!!, heard.unclear))
+        assertFalse(offOnlyWhereUnclear(heard.check!!, emptySet()))
+        assertFalse(offOnlyWhereUnclear(EsAnswer.check("me duele garganta", "Me duele la garganta."), setOf("me")))
+        val line = saidLine(heard.check!!, LabLightColors, heard.unclear)
+        assertEquals("me duelen la garganta", line.text)
+        assertEquals(LabLightColors.muted, line.spanStyles.single().item.color)
+        assertEquals("听得不太清楚：duelen（听听自己的录音）", Zh.unclearNote(listOf("duelen")))
     }
 
     @Test fun aTakeIsAWav() {

@@ -60,7 +60,14 @@ enum class SpeakPhase { IDLE, RECORDING, TRANSCRIBING }
 enum class HeardProblem { OFFLINE, FAILED, SIGNED_OUT }
 
 /** What the take came to: her words + the check, or why there are none. */
-data class HeardUi(val text: String? = null, val check: EsAnswer.Check? = null, val problem: HeardProblem? = null, val retrying: Boolean = false)
+data class HeardUi(
+    val text: String? = null,
+    val check: EsAnswer.Check? = null,
+    val problem: HeardProblem? = null,
+    val retrying: Boolean = false,
+    /** Words (lower case) the recogniser wasn't sure of: shown as "听得不太清楚", never as right or wrong. */
+    val unclear: Set<String> = emptySet(),
+)
 
 data class SpeakUi(
     val phase: SpeakPhase = SpeakPhase.IDLE,
@@ -175,8 +182,12 @@ private fun HeardBlock(heard: HeardUi, actions: StudyActions) {
     val check = heard.check
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (check != null) {
-            Text(Zh.speakVerdict(check.verdict), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = verdictColor(check.verdict), modifier = Modifier.testTag("speak-verdict"))
-            Zh.speakSummary(check)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted) }
+            val onlyUnclear = offOnlyWhereUnclear(check, heard.unclear)
+            Text(
+                if (onlyUnclear) Zh.SPEAK_UNCLEAR_VERDICT else Zh.speakVerdict(check.verdict), fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                color = if (onlyUnclear) Lab.colors.muted else verdictColor(check.verdict), modifier = Modifier.testTag("speak-verdict"),
+            )
+            if (!onlyUnclear) Zh.speakSummary(check)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted) }
         }
         when {
             heard.problem != null -> InlineNotice(
@@ -187,7 +198,7 @@ private fun HeardBlock(heard: HeardUi, actions: StudyActions) {
             )
             check != null && check.verdict != EsAnswer.Verdict.EMPTY -> {
                 Text(Zh.SPEAK_YOU_SAID, style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted)
-                val line = saidLine(check, Lab.colors)
+                val line = saidLine(check, Lab.colors, heard.unclear)
                 Text(
                     line, fontSize = 22.sp, lineHeight = 30.sp, color = Lab.colors.ink,
                     modifier = Modifier.fillMaxWidth().testTag("speak-said").semantics { contentDescription = Zh.SPEAK_YOU_SAID + "：" + (heard.text ?: "") },
@@ -195,6 +206,12 @@ private fun HeardBlock(heard: HeardUi, actions: StudyActions) {
                 if (check.accents.isNotEmpty()) {
                     Text(Zh.accentNote(check.accents), style = MaterialTheme.typography.bodyMedium, color = Lab.colors.markTone, modifier = Modifier.testTag("speak-accents"))
                 }
+                val unclearSaid = check.words.mapNotNull { w -> w.said?.takeIf { EsAnswer.fold(it) in heard.unclear } }.distinct()
+                if (unclearSaid.isNotEmpty()) {
+                    Text(Zh.unclearNote(unclearSaid), style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, modifier = Modifier.testTag("speak-unclear"))
+                }
+                // A recogniser "fixes" a learner's sentence into the likely one: what we heard is a hint, she decides.
+                Text(Zh.SPEAK_HEARD_CAVEAT, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted)
             }
         }
     }
@@ -209,12 +226,33 @@ private fun verdictColor(v: EsAnswer.Verdict): Color = when (v) {
 }
 
 /**
- * "你说的": her words, each in its mark's colour — another word rose, accents amber (underlined), an extra word
- * violet struck through, a word she left out as a grey "＋word" where it belongs.
+ * Every difference is in a word the recogniser wasn't sure of (and none is left out): the line says "有的词没听清"
+ * instead of judging.
  */
-internal fun saidLine(check: EsAnswer.Check, c: LabColors): AnnotatedString = buildAnnotatedString {
+internal fun offOnlyWhereUnclear(check: EsAnswer.Check, unclear: Set<String>): Boolean {
+    if (unclear.isEmpty() || check.errors == 0) return false
+    return check.words.all { w ->
+        when (w.status) {
+            EsAnswer.Status.OK, EsAnswer.Status.ACCENT -> true
+            EsAnswer.Status.MISSING -> false
+            else -> EsAnswer.fold(w.said.orEmpty()) in unclear
+        }
+    }
+}
+
+/**
+ * "听到你说的": her words, each in its mark's colour — another word rose, accents amber (underlined), an extra word
+ * violet struck through, a word she left out as a grey "＋word" where it belongs. A word the recogniser wasn't sure
+ * of ([unclear]) is neither right nor wrong: muted italic on a light tint, whatever the check said.
+ */
+internal fun saidLine(check: EsAnswer.Check, c: LabColors, unclear: Set<String> = emptySet()): AnnotatedString = buildAnnotatedString {
     check.words.forEachIndexed { i, w ->
         if (i > 0) append(' ')
+        val said = w.said
+        if (said != null && EsAnswer.fold(said) in unclear) {
+            withStyle(SpanStyle(color = c.muted, fontStyle = FontStyle.Italic, background = c.faint)) { append(said) }
+            return@forEachIndexed
+        }
         when (w.status) {
             EsAnswer.Status.OK -> append(w.said.orEmpty())
             EsAnswer.Status.ACCENT -> withStyle(SpanStyle(color = c.markTone, textDecoration = TextDecoration.Underline)) { append(w.said.orEmpty()) }

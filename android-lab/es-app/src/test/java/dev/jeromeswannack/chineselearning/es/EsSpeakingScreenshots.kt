@@ -115,6 +115,16 @@ class EsSpeakingScreenshots {
         )
     }
 
+    @Test fun unclear() = shoot("es-speak-11-unclear-words") {
+        StudyScreen(
+            StudyUi(
+                card = throat, revealed = true, intervals = intervals, remaining = 8,
+                speak = SpeakUi(heard = heard("me duelen la garganta desde hace tres días").copy(unclear = setOf("duelen")), hasTake = true),
+            ),
+            StudyActions(),
+        )
+    }
+
     @Test fun home() = shoot("es-speak-10-home-entry") {
         HomeScreen(HomeUi(due = DueCounts(new = 3, learning = 2, review = 9), reviewedToday = 6, syncLine = "已同步 · 2 分钟前", speakingDue = 5), HomeActions())
     }

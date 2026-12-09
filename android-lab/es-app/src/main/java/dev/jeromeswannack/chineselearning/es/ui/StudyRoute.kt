@@ -32,9 +32,15 @@ import java.time.ZoneId
 /** 首页 → 口语卡片: today's queue (the same `StudyQueue.build`) with only its Chinese → Spanish cards. */
 fun speakingQueue(queue: BuiltQueue): BuiltQueue = queue.copy(dueCards = queue.dueCards.filter { it.cardType == CardTypes.MEANING_TO_HANZI })
 
+/**
+ * The speaking card's Soniox hints: Spanish ONLY. The answer is a Spanish sentence, and with an A2 accent a 'zh'
+ * hint can turn her Spanish words into Chinese.
+ */
+val SPEAKING_HINTS = listOf("es")
+
 /** What a take came to, as the card shows it: her words checked against the card's Spanish, or why there are none. */
 fun heardUi(transcript: EsTranscript, expected: String): HeardUi = when (transcript) {
-    is EsTranscript.Text -> HeardUi(text = transcript.text, check = EsAnswer.check(transcript.text, expected))
+    is EsTranscript.Text -> HeardUi(text = transcript.text, check = EsAnswer.check(transcript.text, expected), unclear = transcript.unclear.toSet())
     EsTranscript.Offline -> HeardUi(problem = HeardProblem.OFFLINE)
     EsTranscript.Failed -> HeardUi(problem = HeardProblem.FAILED)
     EsTranscript.SignedOut -> HeardUi(problem = HeardProblem.SIGNED_OUT)
@@ -58,7 +64,7 @@ fun StudyRoute(app: EsApp, onExit: () -> Unit, speakingOnly: Boolean = false) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val audio = remember { EsAudio(app.repo) }
-    val recorder = remember { EsRecorder(context.applicationContext, app.repo.api, app.scope).also { r -> r.beforeMic = { audio.stop() } } }
+    val recorder = remember { EsRecorder(context.applicationContext, app.repo.api, app.scope, languageHints = SPEAKING_HINTS).also { r -> r.beforeMic = { audio.stop() } } }
     val startedAt = remember { System.currentTimeMillis() }
     var reviews by remember { mutableStateOf(0) }
     var finished by remember { mutableStateOf(false) }

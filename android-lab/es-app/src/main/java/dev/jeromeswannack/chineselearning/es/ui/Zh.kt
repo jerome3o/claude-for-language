@@ -122,7 +122,10 @@ object Zh {
     const val SPEAK_LISTENING = "正在听…"
     const val SPEAK_TRANSCRIBING = "正在识别…"
     const val SPEAK_SKIP = "不录音，直接看答案"
-    const val SPEAK_YOU_SAID = "你说的"
+    const val SPEAK_YOU_SAID = "听到你说的"
+    const val SPEAK_HEARD_CAVEAT = "语音识别有时会把口音“纠正”成标准说法，结果仅供参考：听听自己的录音，再自己打分。"
+    const val SPEAK_UNCLEAR_VERDICT = "有的词没听清楚"
+    fun unclearNote(words: List<String>) = "听得不太清楚：" + words.joinToString("、") + "（听听自己的录音）"
     const val SPEAK_MODEL = "标准答案"
     const val SPEAK_PLAY_MODEL = "▶ 标准发音"
     const val SPEAK_PLAY_MINE = "▶ 我的录音"
@@ -137,10 +140,10 @@ object Zh {
     const val MIC_NOTHING = "没有录到声音，再试一次？"
 
     fun speakVerdict(v: EsAnswer.Verdict): String = when (v) {
-        EsAnswer.Verdict.RIGHT -> "✓ 说对了！"
-        EsAnswer.Verdict.ACCENT -> "✓ 说对了（注意重音）"
+        EsAnswer.Verdict.RIGHT -> "✓ 听起来说对了"
+        EsAnswer.Verdict.ACCENT -> "✓ 听起来说对了（注意重音）"
         EsAnswer.Verdict.CLOSE -> "差一点"
-        EsAnswer.Verdict.WRONG -> "和标准答案不太一样"
+        EsAnswer.Verdict.WRONG -> "听到的和标准答案不太一样"
         EsAnswer.Verdict.EMPTY -> "没听到你说的话"
     }
 
