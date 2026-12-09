@@ -30,8 +30,10 @@ export interface Invite {
   creator_name: string | null;
   creator_email: string | null;
   redemptions: InviteRedemption[];
-  /** Full /join link on the frontend origin. */
-  url: string;
+  /** Full /join link on the frontend origin; null for a Spanish-app invite (it has no link — docs/SPANISH_APP.md). */
+  url: string | null;
+  /** Which app's account it admits: 'es' = the separate Spanish app; absent / 'zh' = this app. */
+  app?: 'zh' | 'es';
 }
 
 export interface CreateInviteInput {
@@ -69,6 +71,8 @@ export type AccessRequestStatus = 'pending' | 'approved' | 'dismissed';
 export interface AccessRequest {
   id: string;
   email: string;
+  /** Which app the person tried to sign in to ('es' = the separate Spanish app). */
+  app?: 'zh' | 'es';
   name: string | null;
   picture_url: string | null;
   first_seen_at: string;

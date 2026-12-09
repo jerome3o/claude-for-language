@@ -62,13 +62,15 @@ export function isLocalRequest(url: string): boolean {
  * - is_admin: boolean (optional) - make the user an admin
  * - new_words_by_ear: boolean (optional) - keep "Start new words by ear" on (its real default) for a NEW
  *   user; otherwise a new test user gets it off so a new word starts with its reading card
+ * - app: 'zh' | 'es' (optional, default 'zh') - which app's account (docs/SPANISH_APP.md): an 'es'
+ *   test account is a separate row from the zh one with the same e-mail
  *
  * Response:
  * - session_token: string - Session token to use for authenticated requests
  * - user: User - The created/existing user object
  */
 testAuth.post('/auth', async (c) => {
-  const body = await c.req.json<{ email: string; name?: string; role?: 'student' | 'tutor'; is_admin?: boolean; new_words_by_ear?: boolean }>();
+  const body = await c.req.json<{ email: string; name?: string; role?: 'student' | 'tutor'; is_admin?: boolean; new_words_by_ear?: boolean; app?: string }>();
 
   if (!body.email) {
     return c.json({ error: 'Email is required' }, 400);
@@ -76,9 +78,31 @@ testAuth.post('/auth', async (c) => {
 
   const db = c.env.DB;
 
+  // A Spanish-app test account (docs/SPANISH_APP.md "Accounts"): its own row, e-mail in app_email.
+  if (body.app === 'es') {
+    const email = body.email.trim().toLowerCase();
+    let esUser = await db.prepare("SELECT * FROM users WHERE app = 'es' AND app_email = ?").bind(email).first<User>();
+    if (!esUser) {
+      const id = crypto.randomUUID();
+      await db
+        .prepare(`
+          INSERT INTO users (id, email, app, app_email, study_lang, support_lang, google_id, name, role, is_admin, last_login_at)
+          VALUES (?, NULL, 'es', ?, 'es', 'zh', ?, ?, 'student', ?, datetime('now'))
+        `)
+        .bind(id, email, `test-${id}`, body.name || 'Test User', body.is_admin ? 1 : 0)
+        .run();
+      esUser = await db.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<User>();
+    } else if (typeof body.is_admin === 'boolean') {
+      await db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').bind(body.is_admin ? 1 : 0, esUser.id).run();
+      esUser = await db.prepare('SELECT * FROM users WHERE id = ?').bind(esUser.id).first<User>();
+    }
+    const esSession = await createSession(db, esUser!.id);
+    return c.json({ session_token: esSession.id, user: { ...esUser, email } });
+  }
+
   // Check if test user already exists
   let user = await db
-    .prepare('SELECT * FROM users WHERE email = ?')
+    .prepare("SELECT * FROM users WHERE email = ? AND app = 'zh'")
     .bind(body.email)
     .first<User>();
 
@@ -140,12 +164,16 @@ testAuth.post('/auth', async (c) => {
  * the Lab contract test and a hand-run check drive the real /api/auth/exchange.
  */
 testAuth.post('/auth-code', async (c) => {
-  const body = await c.req.json<{ email?: string; challenge?: string; client?: string }>().catch(() => ({} as { email?: string; challenge?: string; client?: string }));
+  const body = await c.req.json<{ email?: string; challenge?: string; client?: string; app?: string }>().catch(() => ({} as { email?: string; challenge?: string; client?: string; app?: string }));
   const challenge = parseAuthChallenge(body.challenge);
   if (!body.email || !challenge) return c.json({ error: 'email and a 43-character challenge are required' }, 400);
-  const user = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(body.email).first<{ id: string }>();
+  // `app: 'es'` (or the Spanish app's client): the Spanish-app account of that e-mail.
+  const es = body.app === 'es' || body.client === 'es';
+  const user = es
+    ? await c.env.DB.prepare("SELECT id FROM users WHERE app = 'es' AND app_email = ?").bind(body.email.trim().toLowerCase()).first<{ id: string }>()
+    : await c.env.DB.prepare("SELECT id FROM users WHERE email = ? AND app = 'zh'").bind(body.email).first<{ id: string }>();
   if (!user) return c.json({ error: 'Unknown test user (POST /api/test/auth first)' }, 404);
-  const client = body.client === 'lab' || body.client === 'desktop' ? body.client : 'web';
+  const client = body.client === 'lab' || body.client === 'desktop' || body.client === 'es' ? body.client : 'web';
   const code = await createAuthCode(c.env.DB, user.id, challenge, client);
   return c.json({ code });
 });
@@ -517,7 +545,7 @@ testAuth.post('/cleanup', async (c) => {
   const testUsers = await db
     .prepare(`
       SELECT id FROM users
-      WHERE email LIKE '%@test.e2e' OR google_id LIKE 'test-%'
+      WHERE email LIKE '%@test.e2e' OR app_email LIKE '%@test.e2e' OR google_id LIKE 'test-%'
     `)
     .all<{ id: string }>();
 

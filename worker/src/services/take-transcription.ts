@@ -13,6 +13,8 @@
 import { bytesToBase64 } from './audio';
 import { transcribeWithGemini, transcribeWithSoniox, type RawSegment } from './calls/transcribe';
 import type { Env } from '../types';
+import type { AppId } from '@shared/es/app';
+import { ES_SONIOX_LANGUAGE_HINTS } from '@shared/es/voices';
 
 export type TakeProvider = 'whisper' | 'soniox' | 'gemini';
 
@@ -50,8 +52,13 @@ function joinSegments(segments: RawSegment[]): string {
   return segments.map((s) => s.text.trim()).filter(Boolean).join(' ');
 }
 
-/** The real providers for this deployment (only the configured ones). */
-export function takeProviders(env: Pick<Env, 'AI' | 'SONIOX_API_KEY' | 'GEMINI_API_KEY' | 'CALL_GEMINI_MODEL'>): TakeProviders {
+/**
+ * The real providers for this deployment (only the configured ones). A Spanish-app account's take
+ * (`app` 'es'; docs/SPANISH_APP.md) is Spanish: Whisper told it is Spanish, Soniox hinted Spanish
+ * then Mandarin; the Gemini fallback (a Mandarin prompt) is not used for it.
+ */
+export function takeProviders(env: Pick<Env, 'AI' | 'SONIOX_API_KEY' | 'GEMINI_API_KEY' | 'CALL_GEMINI_MODEL'>, app: AppId = 'zh'): TakeProviders {
+  if (app === 'es') return spanishTakeProviders(env);
   const providers: TakeProviders = {};
   if (env.AI) {
     providers.whisper = async (bytes) => {
@@ -76,6 +83,31 @@ export function takeProviders(env: Pick<Env, 'AI' | 'SONIOX_API_KEY' | 'GEMINI_A
   const gemini = (env.GEMINI_API_KEY || '').trim();
   if (gemini) {
     providers.gemini = async (bytes, mime) => ({ text: joinSegments(await transcribeWithGemini(gemini, bytes, mime, env.CALL_GEMINI_MODEL)), language: 'zh' });
+  }
+  return providers;
+}
+
+function spanishTakeProviders(env: Pick<Env, 'AI' | 'SONIOX_API_KEY'>): TakeProviders {
+  const providers: TakeProviders = {};
+  if (env.AI) {
+    providers.whisper = async (bytes) => {
+      const res = (await env.AI.run('@cf/openai/whisper-large-v3-turbo' as never, {
+        audio: bytesToBase64(bytes),
+        language: 'es',
+      } as never)) as { text?: string; transcription_info?: { language?: string }; detected_language?: string };
+      return { text: res.text || '', language: res.transcription_info?.language || res.detected_language || 'es' };
+    };
+  }
+  const soniox = (env.SONIOX_API_KEY || '').trim();
+  if (soniox) {
+    providers.soniox = async (bytes, mime) => {
+      const segments = await transcribeWithSoniox(soniox, bytes, mime, {
+        filename: mime.includes('wav') ? 'take.wav' : mime.includes('mp4') ? 'take.m4a' : 'take.webm',
+        pollMs: { first: 350, later: 1000 },
+        languageHints: ES_SONIOX_LANGUAGE_HINTS,
+      });
+      return { text: joinSegments(segments), language: 'es' };
+    };
   }
   return providers;
 }

@@ -70,8 +70,16 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   confirm): `POST /api/auth/logout-all` → `{ signed_out }`, every `auth_sessions` row of the account — and Claude's MCP
   connection: it writes `users.mcp_revoked_at` (migration 0147), and the MCP worker refuses + revokes every OAuth
   grant made before it (`grantStatus` in `mcp-server/src/oauth/users.ts`; grants carry `props.grantedAt`).
-- E2E: `POST /api/test/auth-code { email, challenge, client? }` mints a code without Google (Lab
+- E2E: `POST /api/test/auth-code { email, challenge, client?, app? }` mints a code without Google (Lab
   `AuthContractTest`, hand-run checks).
+- **One account per (e-mail, app)** (Dec 2026, docs/SPANISH_APP.md "Accounts"): `users.app` 'zh' (this app:
+  web, Lab, MCP — every older row) | 'es' (the Spanish app). The Spanish app signs in with the same code
+  exchange plus `client=es&app=es` (state segment `.a.es`, redirect `chineselearning-es://auth`); every lookup
+  (`findExistingUser` by google id / e-mail, `resolveSignup`, access requests, the MCP's own sign-in) is scoped
+  to the sign-in's app, so a zh sign-in always finds the same zh account and never the es one. An es row keeps
+  `users.email` NULL and its address in `users.app_email` (migration 0172 explains why). An es session may use
+  only the Spanish app's route allowlist (`services/es/app-guard.ts`, 403 `wrong_app` elsewhere); `/api/es/*`
+  refuses a zh session.
 - **Content-Security-Policy** (`frontend/public/_headers`, Pages): ENFORCED (Nov 2026) — the full policy (every
   origin the app uses is listed there) + `frame-ancestors 'none'`, `X-Frame-Options: DENY`, nosniff, Referrer-Policy,
   Permissions-Policy (camera / mic / display-capture for the app only). Violations are still reported to
@@ -87,8 +95,9 @@ CLAUDE.md keeps the rules in short; this is the full reference.
 The gate lives in the `/api/auth/callback` handler (`worker/src/index.ts`) and
 `worker/src/services/signup.ts`:
 
-1. `findExistingUser` — existing users (by google_id, then email — the email match only when Google says
-   `verified_email`) always get in; nothing changes for them. An unverified address never matches an
+1. `findExistingUser` — existing users OF THE SIGN-IN'S APP (by google_id, then email — the email match only
+   when Google says `verified_email`) always get in; nothing changes for them. (The callback's decision is
+   `signInGoogleUser`, `services/google-sign-in.ts`.) An unverified address never matches an
    email-bound invite, a pending invitation or `ADMIN_EMAIL` either (`resolveSignup`'s `emailVerified`).
 2. Otherwise `resolveSignup(db, googleUser, { inviteToken, adminEmail })` tries, in order:
    the invite token carried in the OAuth `state` (from `/join/<token>` → `/api/auth/login?invite=`),
@@ -98,6 +107,8 @@ The gate lives in the `/api/auth/callback` handler (`worker/src/index.ts`) and
 3. No match → **no user is created**; the attempt is upserted into `access_requests` (one ntfy
    ping via `NTFY_TOPIC` the first time) and the browser lands on `/?signup=invite_only`.
    A valid link whose invite is bound to a *different* email → `/?signup=email_mismatch&inviter=…`.
+   For the Spanish app (`app = 'es'`) only an `invites` row with `app = 'es'` (token or e-mail bound) or
+   ADMIN_EMAIL admits; pending invitations are the Chinese app's only (docs/SPANISH_APP.md "Invites").
 4. A match → `createUser`, then `redeemInvite` (idempotent, awaited before the redirect so the
    first screen already has the deck): records the redemption, creates the relationship in
    `active` status with the inviter in `inviter_role`, and copies `share_deck_ids` via the
