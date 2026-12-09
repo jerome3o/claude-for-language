@@ -64,7 +64,7 @@ test('this lesson: 0/4 for both; Book by phone started from it ticks itself when
   // Both see the collapsed chip: 0/4 (a phone shows just "📋 0/4").
   await expect(chip(tp)).toContainText('This lesson 0/4', { timeout: 20000 });
   await expect(chip(sp)).toContainText('0/4');
-  await expect(chip(sp)).toHaveAttribute('aria-label', 'This lesson: 0 of 3 done');
+  await expect(chip(sp)).toHaveAttribute('aria-label', 'This lesson: 0 of 4 done');
   await expect(sp.getByTestId('lesson-plan-panel')).toHaveCount(0);
 
   // The student opens it and starts Book a table by phone: it starts for both, the panel closes.
