@@ -7,6 +7,7 @@ import { Hono } from 'hono';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import lessonAttempts from '../lesson-attempts';
 import type { Env } from '../../types';
+import { costGroupFor } from '../../middleware/cost-guard';
 
 function client(env: Env) {
   const app = new Hono<{ Bindings: Env }>();
@@ -116,5 +117,36 @@ describe('POST /api/lessons/sentence-fix', () => {
     const r = await post('/lessons/sentence-fix', ANGLE);
     expect(r.status).toBe(502);
     expect(r.json).toEqual({ error: 'Claude couldn’t fix this one — try saying it another way.', retryable: false });
+  });
+});
+
+// The instant line's automatic better version (docs/INSTANT_FEEDBACK.md "The better version, automatically"): Jev
+// flags his sentence → the app asks the fix with `fast: true`, no tap (the small model only).
+describe('POST /api/lessons/sentence-fix { fast: true }', () => {
+  const FLAGGED = { words: ['银行'], task: 'Use 银行 (bank) in a sentence of your own.', sentence: '银行我去了明天', input: 'spoken', problem: 'a native speaker would say it more naturally', fast: true };
+
+  it('his sentence minimally rewritten + why (the E2E stand-in first); the same cache as a tap — never costs twice', async () => {
+    const db = await createSqliteD1();
+    const post = client({ DB: db, E2E_TEST_MODE: 'true', ANTHROPIC_API_KEY: 'a-real-looking-key' } as unknown as Env);
+    const r = await post('/lessons/sentence-fix', FLAGGED);
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ same: false, cached: false });
+    expect(r.json.fix).toMatchObject({ hanzi: '我明天去银行。', why: 'Time (明天) goes before the verb, and 了 isn’t used for the future.' });
+    expect(r.json.fix.pinyin).toMatch(/míngtiān/);
+    expect((await post('/lessons/sentence-fix', FLAGGED)).json.cached).toBe(true);
+    // A tap on the same sentence (the lesson's ✨ Show a fixed version) reads the same row.
+    const { fast: _fast, ...tap } = FLAGGED;
+    expect((await post('/lessons/sentence-fix', tap)).json).toMatchObject({ cached: true, fix: { hanzi: '我明天去银行。' } });
+  });
+
+  it('503 without a model; 400 without a sentence', async () => {
+    const none = client({ DB: await createSqliteD1() } as unknown as Env);
+    expect((await none('/lessons/sentence-fix', FLAGGED)).status).toBe(503);
+    const post = client({ DB: await createSqliteD1(), E2E_TEST_MODE: 'true' } as unknown as Env);
+    expect((await post('/lessons/sentence-fix', { ...FLAGGED, sentence: '' })).status).toBe(400);
+  });
+
+  it('stays in the cost guard\'s ai group', () => {
+    expect(costGroupFor('POST', '/api/lessons/sentence-fix')).toBe('ai');
   });
 });

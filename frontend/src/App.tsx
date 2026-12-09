@@ -71,6 +71,7 @@ const LessonNotesPage = lazy(() => import('./pages/LessonNotesPage').then(m => (
 const StrokePracticePage = lazy(() => import('./pages/StrokePracticePage').then(m => ({ default: m.StrokePracticePage })));
 const DatesGamePage = lazy(() => import('./pages/DatesGamePage').then(m => ({ default: m.DatesGamePage })));
 const MiniLessonsPage = lazy(() => import('./pages/MiniLessonsPage').then(m => ({ default: m.MiniLessonsPage })));
+const RevisionPoolPage = lazy(() => import('./pages/RevisionPoolPage').then(m => ({ default: m.RevisionPoolPage })));
 const LessonReplayPage = lazy(() => import('./pages/LessonReplayPage').then(m => ({ default: m.LessonReplayPage })));
 const StudentClaudeThreadPage = lazy(() => import('./pages/tutor/StudentClaudeThreadPage').then(m => ({ default: m.StudentClaudeThreadPage })));
 const ClaudeThreadPage = lazy(() => import('./pages/ClaudeThreadPage').then(m => ({ default: m.ClaudeThreadPage })));
@@ -766,6 +767,7 @@ function AppRoutes() {
       <Route path="/lessons/:id/edit" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load the editor"><LessonEditorPage target="lesson" /></ErrorBoundary></ProtectedRoute>} />
       <Route path="/lessons/:id/print" element={<ProtectedRoute><LessonPrintPage target="lesson" /></ProtectedRoute>} />
       <Route path="/lessons/:id/play" element={<ProtectedRoute><LessonReplayPage /></ProtectedRoute>} />
+      <Route path="/revision" element={<ProtectedRoute><RevisionPoolPage /></ProtectedRoute>} />
       {/* ⚡ Quick check (beta, docs/CHAT.md): the Coach's Jev-only mode. */}
       <Route path="/coach/quick" element={<ProtectedRoute><CoachQuickPage /></ProtectedRoute>} />
       <Route path="/coach/:conversationId/lesson/:messageId" element={<ProtectedRoute><CoachLessonPage /></ProtectedRoute>} />

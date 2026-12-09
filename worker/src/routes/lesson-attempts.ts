@@ -4,7 +4,9 @@
  *
  *   POST /lessons/sentence-feedback                      Claude grades a sentence_making answer: right / needs_work / wrong — the Coach's own check +
  *                                                        the exercise, told the instant pills he sees (+ `instant`, `pills` in the reply; cached; 503 / 502)
- *   POST /lessons/sentence-fix                           ✨ Show a fixed version: his sentence fixed for what the check found (`problem`; cached; on tap only; 502 when no fix)
+ *   POST /lessons/sentence-fix                           ✨ Show a fixed version: his sentence fixed for what the check found (`problem`; cached; 502 when no fix);
+ *                                                        `fast: true` = the instant line's automatic better version (small model only;
+ *                                                        `{ fix: null, same: true }` when there is nothing to change — cached too)
  *   POST /lessons/answer-check                           Claude checks a self-assessed answer (translate / listen_translate; cached; the model answer itself → no call)
  *                                                        and a free-speaking transcript (oral_expression / speak; never short-circuited)
  *   POST /lessons/answer-check/ask                       💬 Ask about this: a short follow-up about that answer
@@ -30,7 +32,7 @@ import type { LessonAttemptData, CustomLessonSpec } from '@shared/lesson';
 import type { Env } from '../types';
 import * as q from '../db/lesson-attempt-queries';
 import { storeAudio } from '../services/audio';
-import { checkMadeSentence, fixMadeSentence, type SentenceMakingInput } from '../services/sentence-making';
+import { autoFixSentence, checkMadeSentence, fixMadeSentence, type SentenceMakingInput } from '../services/sentence-making';
 import { fakeSentenceMakingClient } from '../services/sentence-making-fake';
 import { pickSentenceCheckInput, SENTENCE_FIX_FAILED } from '@shared/lesson/sentenceCheck';
 import { spokenCheckAnswer } from '@shared/cards/answer';
@@ -144,6 +146,11 @@ lessonAttempts.post('/lessons/sentence-fix', async (c) => {
   if ('problems' in picked) return c.json({ error: picked.problems.join('; '), problems: picked.problems }, 400);
   const started = Date.now();
   try {
+    // `fast: true` = the instant line's automatic better version (small model only; "nothing to change" is an answer).
+    if (picked.body.fast === true) {
+      const out = await autoFixSentence(c.env.DB, picked.input, { ...deps, pinyin: pinyinSources(c.env) }, picked.body.problem);
+      return c.json({ fix: out.fix, same: out.same, cached: out.cached, ms: Date.now() - started });
+    }
     const { fix, cached } = await fixMadeSentence(c.env.DB, picked.input, { ...deps, pinyin: pinyinSources(c.env) }, picked.body.problem);
     return c.json({ fix, cached, ms: Date.now() - started });
   } catch (error) {
