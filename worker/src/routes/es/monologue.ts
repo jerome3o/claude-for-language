@@ -25,6 +25,7 @@ import { Hono, type Context } from 'hono';
 import type { Env, User } from '../../types';
 import {
   esMonologueTopic,
+  esPcmFromWav,
   esStudyDayOrNull,
   isEsMonologueId,
   parseStoredEsFluency,
@@ -108,13 +109,14 @@ const TOO_LONG = '录音太长了。';
 
 /** Runs the analysis when this request may (claimed), and answers with the row as it then is. */
 async function analyseAndAnswer(c: Ctx, user: User, row: EsMonologueRow, audio: Uint8Array | null, created: boolean) {
-  if (!(await claimEsMonologue(c.env.DB, user.id, row.id))) {
+  const token = await claimEsMonologue(c.env.DB, user.id, row.id);
+  if (!token) {
     // Another request is analysing it (a double upload): the app reads it again in a moment.
     const now = (await getEsMonologue(c.env.DB, user.id, row.id)) ?? row;
     if (now.status === 'ready') return c.json({ monologue: await detailOf(c.env.DB, now) }, 200);
     return c.json({ monologue: await detailOf(c.env.DB, now) }, 202);
   }
-  const result = await analyzeEsMonologue(c.env, row, { audio });
+  const result = await analyzeEsMonologue(c.env, row, token, { audio });
   const now = (await getEsMonologue(c.env.DB, user.id, row.id)) ?? row;
   const body = await detailOf(c.env.DB, now);
   void trackServer('es.monologue_analyzed', { outcome: result.ok ? 'ready' : 'failed', corrections: body.corrections, transcribed: !row.transcript }, { env: c.env, userId: user.id });
@@ -155,9 +157,14 @@ monologue.post('/', async (c) => {
   const bytes = new Uint8Array(await (file as Blob).arrayBuffer());
   if (bytes.byteLength === 0) return c.json({ error: 'audio is required' }, 400);
   if (bytes.byteLength > ES_MONOLOGUE_MAX_BYTES) return c.json({ error: TOO_LONG }, 413);
-  // The type stored is the one the bytes show, never the one the form claims.
-  const mime = sniffAudio(bytes);
-  if (!mime) return c.json({ error: 'Unsupported audio type' }, 415);
+  // The type stored is the one the bytes show, never the one the form claims: only the recorder's WAV (16-bit PCM),
+  // and only as long as a monologue can be — and about as long as the phone says.
+  const pcm = sniffAudio(bytes) === 'audio/wav' ? esPcmFromWav(bytes) : null;
+  if (!pcm) return c.json({ error: 'Unsupported audio type (a 16-bit PCM WAV is expected)' }, 415);
+  const audioMs = Math.round((pcm.samples.length * 1000) / pcm.sampleRate);
+  if (audioMs > ES_MONOLOGUE_MAX_MS + 5_000) return c.json({ error: TOO_LONG }, 413);
+  if (Math.abs(audioMs - durationMs) > Math.max(2_000, durationMs * 0.1)) return c.json({ error: 'duration_ms does not match the recording', code: 'bad_duration' }, 400);
+  const mime = 'audio/wav';
 
   const rawText = form.get('transcript');
   const transcript = typeof rawText === 'string' ? rawText.replace(/\s+/g, ' ').trim().slice(0, ES_MONOLOGUE_TEXT_MAX) : '';
@@ -170,10 +177,11 @@ monologue.post('/', async (c) => {
   }
   const unsure = transcript ? cleanEsRolePlayUnsure(unsureRaw, transcript) : [];
 
-  const ext = mime === 'audio/wav' ? 'wav' : mime === 'audio/mp4' ? 'm4a' : mime.split('/')[1];
-  const key = esMonologueKey(user.id, id, ext);
+  const key = esMonologueKey(user.id, id, 'wav');
   await c.env.AUDIO_BUCKET.put(key, bytes, { httpMetadata: { contentType: mime } });
-  await insertEsMonologue(c.env.DB, {
+  const dropAudio = () => c.env.AUDIO_BUCKET.delete(key).catch(() => undefined);
+  try {
+    await insertEsMonologue(c.env.DB, {
     id,
     user_id: user.id,
     topic_id: topic.id,
@@ -184,9 +192,18 @@ monologue.post('/', async (c) => {
     audio_mime: mime,
     transcript: transcript || null,
     unsure_json: unsure.length ? JSON.stringify(unsure) : null,
-  });
+    });
+  } catch (err) {
+    // Nothing points at the recording: it goes (never an orphan in R2).
+    await dropAudio();
+    throw err;
+  }
   const row = await getEsMonologue(c.env.DB, user.id, id);
-  if (!row) return c.json({ error: 'This id is taken' }, 409);
+  // Not inserted (another account took the id meanwhile — its key is under ITS user, never this one): the recording goes.
+  if (!row) {
+    await dropAudio();
+    return c.json({ error: 'This id is taken' }, 409);
+  }
   return analyseAndAnswer(c, user, row, bytes, true);
 });
 

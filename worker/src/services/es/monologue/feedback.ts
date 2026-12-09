@@ -92,7 +92,11 @@ export async function esMonologueFeedback(
     maxTokens: 2500,
     validate: validateEsMonologueFeedback,
     repair: (err) => (err instanceof Error ? `That feedback can't be used as it is: ${err.message}. Write it again.` : null),
-    timeoutMs: 40_000,
+    // Bounded: two attempts of ≤ 45 s, no SDK retry — the phone waits for this answer (its read timeout is 180 s) and
+    // the row's claim (5 min) outlives it.
+    attempts: 2,
+    maxRetries: 0,
+    timeoutMs: 45_000,
     ...(client ? { client } : {}),
   });
 }

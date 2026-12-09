@@ -100,9 +100,20 @@ export function isHeardCaveat(why: string): boolean {
   return /^\s*我们听到的是/u.test(why);
 }
 
-/** Does this correction count as one of HER mistakes? Her words were there, and it is not a maybe-misheard item. */
-export function countsAsEsMistake(c: { said: string; why: string }): boolean {
-  return !!c.said.trim() && !isHeardCaveat(c.why);
+/** Lower case, punctuation (¿ ¡ . , …) out, one space between words — to find her words in what was heard. */
+export function foldEsHeard(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\s'’]+/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Does this correction count as one of HER mistakes? Her words were there, it is not a maybe-misheard item, and —
+ * when [heard] (what she said, as transcribed) is given — `said` really is in it (never a model's paraphrase).
+ */
+export function countsAsEsMistake(c: { said: string; why: string }, heard?: string): boolean {
+  if (!c.said.trim() || isHeardCaveat(c.why)) return false;
+  if (heard === undefined) return true;
+  const said = foldEsHeard(c.said);
+  return !!said && ` ${foldEsHeard(heard)} `.includes(` ${said} `);
 }
 
 /** Weeks in the trend (7-day windows ending now, oldest first). */

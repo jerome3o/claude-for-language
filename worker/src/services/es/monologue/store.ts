@@ -28,6 +28,7 @@ export interface EsMonologueRow {
   status: EsMonologueStatus;
   error: string | null;
   claimed_at: string | null;
+  claim_token: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -63,36 +64,54 @@ export async function insertEsMonologue(
     .run();
 }
 
-/** A claim older than this is an analysis whose request died: it may be taken again. */
-const CLAIM_SECONDS = 120;
+/**
+ * A claim older than this is an analysis whose request died: it may be taken again. Longer than the worst analysis
+ * (a transcription + the feedback's two attempts of ≤ 45 s each), so a live run is never taken over.
+ */
+export const ES_MONOLOGUE_CLAIM_SECONDS = 300;
 
-/** Claims the row for one analysis: true = this request runs it (nobody else is, and it isn't ready). */
-export async function claimEsMonologue(db: D1Database, userId: string, id: string): Promise<boolean> {
+/**
+ * Claims the row for one analysis: its claim token (this request runs it — nobody else is, and it isn't ready), or
+ * null. The row shows `pending` again (a re-analysis never shows the old failure).
+ */
+export async function claimEsMonologue(db: D1Database, userId: string, id: string): Promise<string | null> {
+  const token = crypto.randomUUID();
   const res = await db
     .prepare(
-      `UPDATE es_monologues SET claimed_at = datetime('now'), updated_at = datetime('now')
+      `UPDATE es_monologues SET claimed_at = datetime('now'), claim_token = ?, status = 'pending', error = NULL, updated_at = datetime('now')
        WHERE id = ? AND user_id = ? AND status != 'ready'
-         AND (claimed_at IS NULL OR claimed_at < datetime('now', '-${CLAIM_SECONDS} seconds'))`,
+         AND (claimed_at IS NULL OR claimed_at < datetime('now', '-${ES_MONOLOGUE_CLAIM_SECONDS} seconds'))`,
     )
-    .bind(id, userId)
+    .bind(token, id, userId)
     .run();
-  return (res.meta?.changes ?? 0) > 0;
+  return (res.meta?.changes ?? 0) > 0 ? token : null;
 }
 
-/** What was heard (a transcription made here) and its fluency, kept even when the feedback fails (重试 reuses them). */
-export async function saveEsMonologueHeard(db: D1Database, id: string, transcript: string, fluencyJson: string): Promise<void> {
-  await db.prepare("UPDATE es_monologues SET transcript = ?, fluency_json = ?, updated_at = datetime('now') WHERE id = ?").bind(transcript, fluencyJson, id).run();
-}
-
-export async function markEsMonologueReady(db: D1Database, id: string, feedbackJson: string): Promise<void> {
+/**
+ * What was heard (a transcription made here) and its fluency, kept even when the feedback fails (重试 reuses them) —
+ * only while this run holds the claim.
+ */
+export async function saveEsMonologueHeard(db: D1Database, id: string, token: string, transcript: string, fluencyJson: string): Promise<void> {
   await db
-    .prepare("UPDATE es_monologues SET feedback_json = ?, status = 'ready', error = NULL, claimed_at = NULL, updated_at = datetime('now') WHERE id = ?")
-    .bind(feedbackJson, id)
+    .prepare("UPDATE es_monologues SET transcript = ?, fluency_json = ?, updated_at = datetime('now') WHERE id = ? AND claim_token = ?")
+    .bind(transcript, fluencyJson, id, token)
     .run();
 }
 
-export async function markEsMonologueFailed(db: D1Database, id: string, error: string): Promise<void> {
-  await db.prepare("UPDATE es_monologues SET status = 'failed', error = ?, claimed_at = NULL, updated_at = datetime('now') WHERE id = ?").bind(error, id).run();
+/** The statement that marks the row ready — only while this run holds the claim (batched with its corrections). */
+export function markEsMonologueReadyStmt(db: D1Database, id: string, token: string, feedbackJson: string): D1PreparedStatement {
+  return db
+    .prepare(
+      "UPDATE es_monologues SET feedback_json = ?, status = 'ready', error = NULL, claimed_at = NULL, claim_token = NULL, updated_at = datetime('now') WHERE id = ? AND claim_token = ?",
+    )
+    .bind(feedbackJson, id, token);
+}
+
+export async function markEsMonologueFailed(db: D1Database, id: string, token: string, error: string): Promise<void> {
+  await db
+    .prepare("UPDATE es_monologues SET status = 'failed', error = ?, claimed_at = NULL, claim_token = NULL, updated_at = datetime('now') WHERE id = ? AND claim_token = ?")
+    .bind(error, id, token)
+    .run();
 }
 
 export async function deleteEsMonologueRow(db: D1Database, userId: string, id: string): Promise<void> {

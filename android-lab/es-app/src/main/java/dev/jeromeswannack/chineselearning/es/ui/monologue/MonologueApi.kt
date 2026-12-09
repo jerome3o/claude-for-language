@@ -4,7 +4,9 @@ import dev.jeromeswannack.chineselearning.lab.data.Api
 import dev.jeromeswannack.chineselearning.lab.data.api.ApiResponse
 import dev.jeromeswannack.chineselearning.lab.data.api.enc
 import dev.jeromeswannack.chineselearning.lab.data.api.send
-import dev.jeromeswannack.chineselearning.lab.data.api.upload
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -74,8 +76,11 @@ sealed interface MonologueOutcome {
     data class Ready(val monologue: MonologueDto) : MonologueOutcome
     /** Another request is analysing it (a double upload): read it again in a moment. */
     data class Busy(val monologue: MonologueDto?) : MonologueOutcome
-    /** Kept, but the analysis failed (the recording is on the server: 重试 later). */
-    data class Failed(val message: String?, val retryable: Boolean) : MonologueOutcome
+    /**
+     * Not analysed. [stored] = the server kept the recording (its answer carries the monologue: 重试 later); false =
+     * it stored nothing (429 from the cost guard, a bodiless 5xx): the take stays in the phone's outbox.
+     */
+    data class Failed(val message: String?, val retryable: Boolean, val stored: Boolean = false) : MonologueOutcome
     /** The server will never take this (4xx): the phone keeps it with the reason. */
     data class Refused(val message: String?) : MonologueOutcome
 }
@@ -88,9 +93,16 @@ object MonologueWire {
             res.code == 202 -> MonologueOutcome.Busy(body?.monologue)
             res.ok && body?.monologue != null && body.monologue.status == "ready" -> MonologueOutcome.Ready(body.monologue)
             res.ok -> MonologueOutcome.Busy(body?.monologue)
-            res.code == 429 || res.code >= 500 -> MonologueOutcome.Failed(body?.error, body?.retryable ?: (res.code != 502))
+            res.code == 429 || res.code >= 500 -> MonologueOutcome.Failed(body?.error, body?.retryable ?: (res.code != 502), stored = body?.monologue != null)
             else -> MonologueOutcome.Refused(body?.error ?: errorOf(res))
         }
+    }
+
+    /** Does the server have this recording now? Only an answer that carries the monologue says so. */
+    fun storedOnServer(outcome: MonologueOutcome): Boolean = when (outcome) {
+        is MonologueOutcome.Ready, is MonologueOutcome.Busy -> true
+        is MonologueOutcome.Failed -> outcome.stored
+        is MonologueOutcome.Refused -> false
     }
 
     fun errorOf(res: ApiResponse): String? = runCatching {
@@ -112,6 +124,19 @@ interface MonologueBackend {
 }
 
 class ApiMonologueBackend(private val api: Api) : MonologueBackend {
+    /**
+     * The upload and 重试 wait for the analysis (≈ 10–30 s, at worst ≈ 100 s): a longer read timeout than the app's
+     * 60 s, so the phone does not give up and send it again while the server is still on it.
+     */
+    private val slow by lazy { api.http.newBuilder().readTimeout(SLOW_READ_SECONDS, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    private suspend fun slowCall(req: okhttp3.Request): ApiResponse = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        slow.newCall(req).execute().use { res ->
+            if (res.code == 401) throw dev.jeromeswannack.chineselearning.lab.data.UnauthorizedException()
+            ApiResponse(res.code, res.body?.string().orEmpty())
+        }
+    }
+
     override suspend fun list(): List<MonologueDto> {
         val res = api.send("GET", "/api/es/monologue")
         if (!res.ok) throw java.io.IOException("list ${res.code}")
@@ -128,7 +153,11 @@ class ApiMonologueBackend(private val api: Api) : MonologueBackend {
             local.transcript?.let { put("transcript", it) }
             if (local.unsure.isNotEmpty()) put("unsure", kotlinx.serialization.json.JsonArray(local.unsure.map { JsonPrimitive(it) }).toString())
         }
-        return MonologueWire.outcome(api.upload("/api/es/monologue", audio, fileField = "audio", fileName = "monologue.wav", mime = "audio/wav", fields = fields))
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM).apply {
+            addFormDataPart("audio", "monologue.wav", audio.asRequestBody("audio/wav".toMediaTypeOrNull()))
+            fields.forEach { (k, v) -> addFormDataPart(k, v) }
+        }.build()
+        return MonologueWire.outcome(slowCall(api.request("/api/es/monologue").post(body).build()))
     }
 
     override suspend fun detail(id: String): MonologueDto? {
@@ -138,11 +167,16 @@ class ApiMonologueBackend(private val api: Api) : MonologueBackend {
         return monologueJson.decodeFromString(MonologueOneDto.serializer(), res.body).monologue
     }
 
-    override suspend fun retry(id: String): MonologueOutcome = MonologueWire.outcome(api.send("POST", "/api/es/monologue/${enc(id)}/retry"))
+    override suspend fun retry(id: String): MonologueOutcome =
+        MonologueWire.outcome(slowCall(api.request("/api/es/monologue/${enc(id)}/retry").post(ByteArray(0).toRequestBody(null)).build()))
 
     override suspend fun addCard(id: String, index: Int): Boolean = api.send("POST", "/api/es/monologue/${enc(id)}/corrections/$index/card").ok
 
     override suspend fun delete(id: String): Boolean = api.send("DELETE", "/api/es/monologue/${enc(id)}").let { it.ok || it.code == 404 }
 
     override suspend fun download(id: String, dest: File) = api.download("${api.baseUrl}/api/es/monologue/${enc(id)}/audio", dest)
+
+    companion object {
+        const val SLOW_READ_SECONDS = 180L
+    }
 }

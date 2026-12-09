@@ -451,7 +451,8 @@ Leaving the app mid-take throws the take away (ON_STOP).
 - **pauses** from the recording's loudness: 50 ms frames, a frame is silent under max(≈ −34 dBFS, 12 % of her speaking level
   = the 90th percentile of the frames' peaks); from her first loud frame to her last (`speech_ms`), every silent run
   ≥ **0.7 s** is a pause (count, longest, share of the time);
-- **wpm** = words ÷ `speech_ms` (pauses included: speech rate), null under 3 s.
+- **wpm** = words ÷ `speech_ms` (pauses included: speech rate), null under 3 s; when the loud part is under 40 % of the take
+  (a quiet microphone) the take's length is used instead, never a wild number.
 The model never sees or writes these numbers (its prompt says the app measures fluency itself).
 
 **On the server** (migration **0177** `es_monologues`; `routes/es/monologue.ts`, `services/es/monologue/`):
@@ -459,7 +460,7 @@ The model never sees or writes these numbers (its prompt says the app measures f
 | Route | |
 |---|---|
 | `GET /api/es/monologue` | her monologues newest first (≤ 200): `{ id, topic_id, study_day, recorded_at, duration_ms, status, error, fluency, corrections, has_audio }` |
-| `POST /api/es/monologue` | multipart `id, topic_id, study_day, recorded_at, duration_ms, transcript?, unsure?` (JSON array) + `audio` → **201 `{ monologue }`** analysed (200 for an id already analysed; 202 while another request analyses it; 503 / 502 `{ error, retryable, monologue }` — the recording is kept, 重试). Content-Length checked first (≤ 4 MB); the stored type is **sniffed from the bytes** (415 otherwise); 409 for another account's id |
+| `POST /api/es/monologue` | multipart `id, topic_id, study_day, recorded_at, duration_ms, transcript?, unsure?` (JSON array) + `audio` → **201 `{ monologue }`** analysed (200 for an id already analysed; 202 while another request analyses it; 503 / 502 `{ error, retryable, monologue }` — the recording is kept, 重试). Content-Length checked first (≤ 4 MB); only the recorder's **16-bit PCM WAV** (sniffed from the bytes, sample rate 8–48 kHz; 415 otherwise), its length read from the WAV: ≤ 80 s (413) and within max(2 s, 10 %) of `duration_ms` (400 `bad_duration`); 409 for another account's id (the recording just stored is removed again, as when the insert fails) |
 | `GET /api/es/monologue/:id` | the detail: + `transcript`, `unsure`, `feedback`, `added` (corrections made into cards) |
 | `GET /api/es/monologue/:id/audio` | her recording (`applyStoredFileHeaders`), **owner only** (another account gets 404) |
 | `POST /api/es/monologue/:id/retry` | a failed (or stuck) one analysed again (what was heard and the fluency are kept: only Claude is asked again) |
@@ -467,14 +468,20 @@ The model never sees or writes these numbers (its prompt says the app measures f
 | `DELETE /api/es/monologue/:id` | the recording (R2) and its corrections go; cards made from it stay |
 
 **One analysis** (`analyze.ts`, in the upload request — one model call of ≈ 10–30 s, like the role-play's 结束): the row is
-CLAIMED first (`claimed_at`, 2 min), so a double upload never asks Claude twice → (1) the transcript: the phone's live text,
+CLAIMED first (`claimed_at` + a `claim_token`, 5 min — longer than the worst run; the row shows `pending` again), so a double
+upload never asks Claude twice, and every write of the run (what was heard, failed, and — in ONE `db.batch` — its corrections
++ ready) applies only while it still holds the claim: a run whose claim was taken over, or whose monologue was deleted
+meanwhile, writes nothing → (1) the transcript: the phone's live text,
 else the stored recording transcribed here (`takeProviders(env, 'es')`: Whisper told Spanish, then Soniox) → (2) the fluency
 → both saved before the model call → (3) Claude's feedback (`feedback.ts`: `structuredCall`, forced tool
-`write_monologue_feedback`, thinking off, `SONNET_MODEL`, validated — every `better` a Spanish card text, a Chinese `why`,
+`write_monologue_feedback`, thinking off, `SONNET_MODEL`, two attempts of ≤ 45 s and no SDK retry, validated — every `better` a Spanish card text, a Chinese `why`,
 each item **tagged** — retried with the reason, the last attempt on Haiku; the same "我们听到的是「…」" caution for unsure or
 maybe-misheard spans as the role-play) → its corrections recorded in `es_corrections` (dated when she spoke) → ready. Nothing
 heard → a fixed Chinese line, no model call. Failures: 503 retryable / 502 declined, the row `failed` with a Chinese `error`.
-A phone whose answer was lost (a 60 s read timeout) simply uploads the same id again: it gets the stored result (or 202).
+The phone waits up to 180 s for this answer (its upload / 重试 use a longer read timeout than the app's 60 s); a phone whose
+answer was lost simply uploads the same id again and gets the stored result (or 202). The outbox lets a take go only when the
+answer carries the monologue (2xx, or the route's own 502 / 503 with its body): a 429 from the cost guard or a bodiless 5xx
+means nothing was stored, so the take stays on the phone and goes up again.
 
 **R2**: `es-monologue/<user>/<id>.wav` — person-made, never collected, in **both registries**: `STORAGE_PREFIXES`
 (`referencedBy: es_monologues.audio_key`) and `shared/media/access.ts` `OWN_ROUTE_MEDIA_PREFIXES` (`GET /api/audio/*` never
@@ -502,8 +509,9 @@ and a one-line "why it is hard" for her.
 **Tagging**: the role-play's 结束 summary and the monologue's feedback ask Claude for a `tag` on every correction (an enum in
 the tool schema, `ES_ERROR_TAG_GUIDE`); `validateEsRolePlaySummary` keeps it (unknown or missing → `other`, so summaries made
 before tags still read). After 结束 / an analysis, the corrections are stored once in **`es_corrections`** (migration 0177;
-deterministic ids). A correction **counts** as her mistake only when her words were there and it is not a maybe-misheard
-"我们听到的是…" item (`countsAsEsMistake`) — a recognition error is never counted against her. Not tagged: 「我没说出口的话」
+deterministic ids). A correction **counts** as her mistake only when her words were there, it is not a maybe-misheard
+"我们听到的是…" item, and its `said` is really in what she said (her transcript / her role-play lines, compared without case or
+punctuation: never a model's paraphrase) — `countsAsEsMistake`; a recognition error is never counted against her. Not tagged: 「我没说出口的话」
 captures (what she could not say is not a mistake) and speaking-card takes (no model call there).
 
 **Counts over time**: `GET /api/es/errors` → `{ types: [{ tag, total, recent, weekly: [8 numbers, oldest first],
@@ -514,9 +522,10 @@ that kind, newest first (≤ 50; 404 for a tag that isn't ours).
 counted mistakes of that kind (≤ `ES_FOCUS_REVIEW_MAX` = 8, one per distinct `better`) as speaking cards — a card already
 made (role-play or monologue "＋ 加成口语卡片", an earlier practice) is reused, the others are made now (claimed one by one;
 `makeCorrectionCard` with `fill: false`: no model call — the speaking card needs only the Spanish, its meaning and the why);
-a card she deleted is never made again — and their **speaking cards are bumped to today with the existing bumps**
+a card she deleted is never made again; a role-play correction is also claimed in the role-play's own store, so its
+"＋ 加成口语卡片" never makes a second card — and their **speaking cards are bumped to today with the existing bumps**
 (`addBumps`, card-level `meaning_to_hanzi`, `planned`, source `other`: the same "⚡ Study it today" pocket 「我没说出口的话」
-uses). **No new scheduler**: the phone syncs (the notes and bumps come down) and opens a speaking-only sitting of just those
+uses; a new bump id per practice, so practising the same kind again re-opens a bump she already finished). **No new scheduler**: the phone syncs (the notes and bumps come down) and opens a speaking-only sitting of just those
 notes (`StudyRoute(speakingOnly = true, onlyNoteIds = …)`); ratings are ordinary review events and FSRS takes it from there.
 Cost guard (`ai`): `POST /api/es/errors/:tag/review`.
 

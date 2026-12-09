@@ -246,7 +246,7 @@ roleplay.post('/:id/end', async (c) => {
   // A double tap that raced this one: the first stored summary wins (deterministic id).
   const kept = parseStoredEsRolePlaySummary(await store.getEsRolePlaySummary(c.env.DB, thread.id)) ?? summary;
   // 我的常见错误: its corrections, with their tags, counted from now (stored once: deterministic ids).
-  await recordEsCorrections(c.env.DB, user.id, 'roleplay', thread.id, kept.corrections);
+  await recordEsCorrections(c.env.DB, user.id, 'roleplay', thread.id, kept.corrections, { heard: stored.filter((m) => m.role === 'user').map((m) => m.content).join('\n') });
   return c.json({ summary: kept, added: await addedOf(c.env.DB, thread.id) });
 });
 

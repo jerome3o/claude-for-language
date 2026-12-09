@@ -82,6 +82,19 @@ class MonologueRulesTest {
         assertFalse(MonologueRules.tooShort(5_000))
     }
 
+    @Test fun onlyAnAnswerCarryingTheMonologueTakesATakeOutOfTheOutbox() {
+        fun stored(code: Int, body: String) = MonologueWire.storedOnServer(MonologueWire.outcome(ApiResponse(code, body)))
+        // The cost guard's 429, the es router's bodiless 500, a 502 without a body: the server kept nothing.
+        assertFalse(stored(429, """{"error":"Daily AI budget reached"}"""))
+        assertFalse(stored(500, """{"error":"Something went wrong — please try again.","code":"es_error"}"""))
+        assertFalse(stored(502, ""))
+        assertFalse(stored(415, """{"error":"Unsupported audio type"}"""))
+        // The route's own failure carries the monologue: kept on the server, 重试 there.
+        assertTrue(stored(503, """{"error":"没能生成反馈，请点「重试」。","retryable":true,"monologue":{"id":"x","status":"failed"}}"""))
+        assertTrue(stored(202, """{"monologue":{"id":"x","status":"pending"}}"""))
+        assertTrue(stored(201, """{"monologue":{"id":"x","status":"ready"}}"""))
+    }
+
     @Test fun theOutboxKeepsATakeUntilTheServerHasIt() {
         val dir = Files.createTempDirectory("mono").toFile()
         val store = MonologueStore(dir)

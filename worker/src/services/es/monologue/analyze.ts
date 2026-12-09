@@ -15,9 +15,9 @@ import type { Env } from '../../../types';
 import { esFluency, esMonologueTopic, esPausesFromPcm, esPcmFromWav, ES_MONOLOGUE_TEXT_MAX, ES_MONOLOGUE_TOPICS, type EsMonologueFeedback } from '@shared/es/monologue';
 import { StructuredCallError } from '../../structured-call';
 import { takeProviders, transcribeTake } from '../../take-transcription';
-import { recordEsCorrections } from '../errors/store';
+import { esCorrectionStmts } from '../errors/store';
 import { esMonologueFeedback } from './feedback';
-import { markEsMonologueFailed, markEsMonologueReady, saveEsMonologueHeard, type EsMonologueRow } from './store';
+import { markEsMonologueFailed, markEsMonologueReadyStmt, saveEsMonologueHeard, type EsMonologueRow } from './store';
 
 /** The E2E stand-in's transcript (a recording uploaded without one). */
 export const FAKE_MONOLOGUE_TRANSCRIPT = 'El fin de semana fui a la playa con mi amigas. Eh, comimos paella y estuve muy bien el sábado.';
@@ -63,7 +63,8 @@ async function transcribeHere(env: Env, bytes: Uint8Array, mime: string): Promis
   return result.text.replace(/\s+/g, ' ').trim();
 }
 
-export async function analyzeEsMonologue(env: Env, row: EsMonologueRow, deps: AnalyzeDeps = {}): Promise<AnalyzeResult> {
+/** [token] = the claim this run holds (store.ts `claimEsMonologue`): every write applies only while it holds it. */
+export async function analyzeEsMonologue(env: Env, row: EsMonologueRow, token: string, deps: AnalyzeDeps = {}): Promise<AnalyzeResult> {
   const topic = esMonologueTopic(row.topic_id) ?? ES_MONOLOGUE_TOPICS[0];
   let audio: Uint8Array | null = null;
   const bytes = async () => (audio ??= await audioOf(env, row, deps.audio));
@@ -77,7 +78,7 @@ export async function analyzeEsMonologue(env: Env, row: EsMonologueRow, deps: An
         transcript = (await (deps.transcribe ?? ((x, m) => transcribeHere(env, x, m)))(b, row.audio_mime || 'audio/wav')).slice(0, ES_MONOLOGUE_TEXT_MAX);
       } catch (err) {
         console.error('[es-monologue] transcription failed', err instanceof Error ? err.name : 'error');
-        await markEsMonologueFailed(env.DB, row.id, MONOLOGUE_FAILED_TRANSCRIBE);
+        await markEsMonologueFailed(env.DB, row.id, token, MONOLOGUE_FAILED_TRANSCRIBE);
         return { ok: false, status: 503, retryable: true, error: MONOLOGUE_FAILED_TRANSCRIBE };
       }
     }
@@ -91,7 +92,7 @@ export async function analyzeEsMonologue(env: Env, row: EsMonologueRow, deps: An
     pauses = pcm ? esPausesFromPcm(pcm.samples, pcm.sampleRate) : null;
   }
   const fluencyJson = row.fluency_json && row.transcript ? row.fluency_json : JSON.stringify(esFluency(transcript, row.duration_ms, pauses));
-  await saveEsMonologueHeard(env.DB, row.id, transcript, fluencyJson);
+  await saveEsMonologueHeard(env.DB, row.id, token, transcript, fluencyJson);
 
   // 3. The feedback (nothing heard → a fixed line, no model call).
   let feedback: EsMonologueFeedback;
@@ -99,7 +100,7 @@ export async function analyzeEsMonologue(env: Env, row: EsMonologueRow, deps: An
     feedback = ES_MONOLOGUE_SILENT_FEEDBACK;
   } else {
     if (!deps.feedback && env.E2E_TEST_MODE !== 'true' && !env.ANTHROPIC_API_KEY) {
-      await markEsMonologueFailed(env.DB, row.id, MONOLOGUE_NO_AI);
+      await markEsMonologueFailed(env.DB, row.id, token, MONOLOGUE_NO_AI);
       return { ok: false, status: 503, retryable: false, error: MONOLOGUE_NO_AI };
     }
     try {
@@ -107,13 +108,17 @@ export async function analyzeEsMonologue(env: Env, row: EsMonologueRow, deps: An
     } catch (err) {
       const retryable = !(err instanceof StructuredCallError) || err.retryable;
       console.error('[es-monologue] feedback failed', err instanceof Error ? err.name : 'error', retryable ? 'retryable' : 'declined');
-      await markEsMonologueFailed(env.DB, row.id, MONOLOGUE_FAILED_FEEDBACK);
+      await markEsMonologueFailed(env.DB, row.id, token, MONOLOGUE_FAILED_FEEDBACK);
       return { ok: false, status: retryable ? 503 : 502, retryable, error: MONOLOGUE_FAILED_FEEDBACK };
     }
   }
-  // The corrections are counted from when she spoke, then the row is ready.
-  await recordEsCorrections(env.DB, row.user_id, 'monologue', row.id, feedback.corrections, sqliteTime(row.recorded_at));
-  await markEsMonologueReady(env.DB, row.id, JSON.stringify(feedback));
+  // The corrections (counted from when she spoke, only her own words) and the row ready, in ONE batch that applies
+  // only while this run still holds the claim: a run that lost it (or a monologue deleted meanwhile) writes nothing.
+  const guard = { sql: 'EXISTS (SELECT 1 FROM es_monologues WHERE id = ? AND claim_token = ?)', binds: [row.id, token] };
+  await env.DB.batch([
+    ...esCorrectionStmts(env.DB, row.user_id, 'monologue', row.id, feedback.corrections, { createdAt: sqliteTime(row.recorded_at), heard: transcript, guard }),
+    markEsMonologueReadyStmt(env.DB, row.id, token, JSON.stringify(feedback)),
+  ]);
   return { ok: true };
 }
 

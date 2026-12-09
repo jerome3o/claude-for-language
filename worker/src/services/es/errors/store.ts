@@ -30,30 +30,59 @@ export function esCorrectionId(source: EsCorrectionSource, sourceId: string, ind
   return `${source}:${sourceId}:${index}`;
 }
 
+export interface EsCorrectionOptions {
+  /** When she spoke (SQLite UTC or ISO); default now. */
+  createdAt?: string;
+  /** What she said, as transcribed: a correction counts only when its `said` is in it. */
+  heard?: string;
+  /**
+   * A condition the writes need (SQL + its values, e.g. "this run still holds the monologue's claim"): every
+   * statement applies only while it holds, so a run that lost its claim writes nothing.
+   */
+  guard?: { sql: string; binds: unknown[] };
+}
+
 /**
- * The corrections of one summary / feedback, stored once (OR IGNORE by their deterministic ids).
- * [createdAt] = when she spoke (SQLite UTC or ISO); default now.
+ * The statements that store the corrections of one summary / feedback (OR IGNORE by their deterministic ids; with a
+ * guard, earlier rows of this source are replaced). For a `db.batch` with the source's own write.
  */
+export function esCorrectionStmts(
+  db: D1Database,
+  userId: string,
+  source: EsCorrectionSource,
+  sourceId: string,
+  corrections: readonly EsRolePlayCorrection[],
+  opts: EsCorrectionOptions = {},
+): D1PreparedStatement[] {
+  const at = opts.createdAt ?? null;
+  const guard = opts.guard ? `WHERE ${opts.guard.sql}` : '';
+  const gb = opts.guard?.binds ?? [];
+  const stmts: D1PreparedStatement[] = [];
+  if (opts.guard) stmts.push(db.prepare(`DELETE FROM es_corrections WHERE user_id = ? AND source_id = ? AND ${opts.guard.sql}`).bind(userId, sourceId, ...gb));
+  corrections.forEach((c, i) =>
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO es_corrections (id, user_id, source, source_id, item_index, tag, counted, said, better, meaning, why, created_at)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')) ${guard}`,
+        )
+        .bind(esCorrectionId(source, sourceId, i), userId, source, sourceId, i, parseEsErrorTag(c.tag), countsAsEsMistake(c, opts.heard) ? 1 : 0, c.said, c.better, c.meaning, c.why, at, ...gb),
+    ),
+  );
+  return stmts;
+}
+
+/** The corrections of one summary / feedback, stored once. */
 export async function recordEsCorrections(
   db: D1Database,
   userId: string,
   source: EsCorrectionSource,
   sourceId: string,
   corrections: readonly EsRolePlayCorrection[],
-  createdAt?: string,
+  opts: EsCorrectionOptions = {},
 ): Promise<void> {
   if (!corrections.length) return;
-  const at = createdAt ?? null;
-  await db.batch(
-    corrections.map((c, i) =>
-      db
-        .prepare(
-          `INSERT OR IGNORE INTO es_corrections (id, user_id, source, source_id, item_index, tag, counted, said, better, meaning, why, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
-        )
-        .bind(esCorrectionId(source, sourceId, i), userId, source, sourceId, i, parseEsErrorTag(c.tag), countsAsEsMistake(c) ? 1 : 0, c.said, c.better, c.meaning, c.why, at),
-    ),
-  );
+  await db.batch(esCorrectionStmts(db, userId, source, sourceId, corrections, opts));
 }
 
 export async function getEsCorrection(db: D1Database, userId: string, id: string): Promise<EsCorrectionRow | null> {

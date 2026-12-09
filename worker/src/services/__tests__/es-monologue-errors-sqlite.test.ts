@@ -16,7 +16,7 @@ import { appRouteAllowed } from '../es/app-guard';
 import { costGroupFor } from '../../middleware/cost-guard';
 import { analyzeEsMonologue, FAKE_MONOLOGUE_TRANSCRIPT, MONOLOGUE_FAILED_FEEDBACK } from '../es/monologue/analyze';
 import { fakeEsMonologueFeedback } from '../es/monologue/feedback';
-import { getEsMonologue } from '../es/monologue/store';
+import { claimEsMonologue, getEsMonologue } from '../es/monologue/store';
 import { StructuredCallError } from '../structured-call';
 import { mediaAccessOf } from '@shared/media/access';
 import { prefixFor } from '../admin/storage-cleanup';
@@ -182,7 +182,10 @@ describe('一分钟独白 /api/es/monologue', () => {
     exec("INSERT INTO es_monologues (id, user_id, topic_id, study_day, recorded_at, duration_ms, audio_key, audio_mime, transcript) VALUES (?, 'es-1', 'plato', '2026-12-08', '2026-12-08T20:00:00Z', 31000, ?, 'audio/wav', ?)", ID, `es-monologue/es-1/${ID}.wav`, SAID);
     objects.set(`es-monologue/es-1/${ID}.wav`, { bytes: TAKE, type: 'audio/wav' });
     const row = (await getEsMonologue(db, 'es-1', ID))!;
-    const failed = await analyzeEsMonologue(envFor(), row, { feedback: async () => { throw new StructuredCallError('busy', true); } });
+    const token = (await claimEsMonologue(db, 'es-1', ID))!;
+    // Claimed: a second claim (a resend while this runs) gets nothing.
+    expect(await claimEsMonologue(db, 'es-1', ID)).toBeNull();
+    const failed = await analyzeEsMonologue(envFor(), row, token, { feedback: async () => { throw new StructuredCallError('busy', true); } });
     expect(failed).toEqual({ ok: false, status: 503, retryable: true, error: MONOLOGUE_FAILED_FEEDBACK });
     const stored = (await getEsMonologue(db, 'es-1', ID))!;
     expect(stored).toMatchObject({ status: 'failed', error: MONOLOGUE_FAILED_FEEDBACK, transcript: SAID });
@@ -300,5 +303,87 @@ describe('cost guard and the es allowlist', () => {
     expect(costGroupFor('GET', '/api/es/errors')).toBeNull();
     expect(appRouteAllowed('es', 'POST', '/api/es/monologue')).toBe(true);
     expect(appRouteAllowed('es', 'GET', '/api/es/errors/articles')).toBe(true);
+  });
+});
+
+describe('review fixes', () => {
+  it('a run that lost its claim writes nothing (no corrections, not ready); a re-claim shows pending again', async () => {
+    const es = await session();
+    exec("INSERT INTO es_monologues (id, user_id, topic_id, study_day, recorded_at, duration_ms, audio_key, audio_mime, transcript, status, error) VALUES (?, 'es-1', 'plato', '2026-12-08', '2026-12-08T20:00:00Z', 31000, ?, 'audio/wav', ?, 'failed', 'old')", ID, `es-monologue/es-1/${ID}.wav`, SAID);
+    objects.set(`es-monologue/es-1/${ID}.wav`, { bytes: TAKE, type: 'audio/wav' });
+    const row = (await getEsMonologue(db, 'es-1', ID))!;
+    const stale = (await claimEsMonologue(db, 'es-1', ID))!;
+    expect(await getEsMonologue(db, 'es-1', ID)).toMatchObject({ status: 'pending', error: null });
+    // The claim expired and another run took it.
+    exec("UPDATE es_monologues SET claimed_at = datetime('now', '-301 seconds') WHERE id = ?", ID);
+    const fresh = (await claimEsMonologue(db, 'es-1', ID))!;
+    expect(fresh).not.toBe(stale);
+    expect(await analyzeEsMonologue(envFor(), row, stale)).toEqual({ ok: true });
+    expect(db.rows('SELECT COUNT(*) AS n FROM es_corrections')).toEqual([{ n: 0 }]);
+    expect((await getEsMonologue(db, 'es-1', ID))!.status).toBe('pending');
+    // The live run writes its result.
+    expect(await analyzeEsMonologue(envFor(), row, fresh)).toEqual({ ok: true });
+    expect((await getEsMonologue(db, 'es-1', ID))!.status).toBe('ready');
+    expect(db.rows('SELECT COUNT(*) AS n FROM es_corrections')).toEqual([{ n: 3 }]);
+    // Deleted mid-analysis: a late run leaves no orphan corrections.
+    const call = appFor();
+    exec("UPDATE es_monologues SET status = 'failed' WHERE id = ?", ID);
+    const late = (await claimEsMonologue(db, 'es-1', ID))!;
+    await call(`/api/es/monologue/${ID}`, es, { method: 'DELETE' });
+    expect(await analyzeEsMonologue(envFor(), row, late)).toEqual({ ok: true });
+    expect(db.rows('SELECT COUNT(*) AS n FROM es_corrections')).toEqual([{ n: 0 }]);
+  });
+
+  it('only a WAV as long as she says (≤ 80 s) is taken; a refused insert leaves no recording behind', async () => {
+    const es = await session();
+    const call = appFor();
+    expect((await call('/api/es/monologue', es, { form: upload(ID, { duration_ms: '60000' }) })).status).toBe(400);
+    expect((await call('/api/es/monologue', es, { form: upload(ID, { duration_ms: '75000' }, wavOf([[90_000, 0.3]])) })).status).toBe(413);
+    // An ID3 / MP3 is refused (only the recorder's WAV).
+    const mp3 = new Uint8Array(64);
+    mp3.set([0x49, 0x44, 0x33]);
+    expect((await call('/api/es/monologue', es, { form: upload(ID, {}, mp3) })).status).toBe(415);
+    expect(objects.size).toBe(0);
+    // Another account's id: 409, and nothing left in R2 for this one.
+    exec("INSERT INTO es_monologues (id, user_id, topic_id, study_day, recorded_at, duration_ms) VALUES (?, 'es-2', 'plato', '2026-12-08', '2026-12-08T20:00:00Z', 31000)", ID2);
+    expect((await call('/api/es/monologue', es, { form: upload(ID2, { transcript: SAID }) })).status).toBe(409);
+    expect(objects.size).toBe(0);
+  });
+
+  it('a correction counts only when its words are in what she said', async () => {
+    const es = await session();
+    const call = appFor();
+    // The stand-in's second item ("estuve muy bien el sábado") is not in this transcript.
+    await call('/api/es/monologue', es, { form: upload(ID, { transcript: 'El fin de semana fui a la playa con mi amigas.' }) });
+    expect(db.rows('SELECT item_index, counted FROM es_corrections ORDER BY item_index')).toEqual([
+      { item_index: 0, counted: 1 },
+      { item_index: 1, counted: 0 },
+      { item_index: 2, counted: 0 },
+    ]);
+  });
+
+  it('专项练习 again after the cards were practised bumps them again; a role-play card is never made twice', async () => {
+    const es = await session();
+    const call = appFor();
+    await call('/api/es/monologue', es, { form: upload(ID, { transcript: SAID }) });
+    const first = await call('/api/es/errors/gender_agreement/review', es, { method: 'POST' });
+    const [noteId] = first.body.note_ids as string[];
+    // She practised it: the bump is done.
+    exec("UPDATE study_bumps SET done_at = datetime('now') WHERE note_id = ?", noteId);
+    expect(db.rows('SELECT COUNT(*) AS n FROM study_bumps WHERE note_id = ? AND done_at IS NULL', [noteId])).toEqual([{ n: 0 }]);
+    const second = await call('/api/es/errors/gender_agreement/review', es, { method: 'POST' });
+    expect(second.body.note_ids).toEqual([noteId]);
+    expect(db.rows('SELECT COUNT(*) AS n FROM study_bumps WHERE note_id = ? AND done_at IS NULL AND cleared_at IS NULL', [noteId])).toEqual([{ n: 1 }]);
+
+    // A role-play correction practised first: its "＋ 加成口语卡片" then finds the same card.
+    const start = await call('/api/es/roleplay', es, { method: 'POST', body: { scenario_id: 'farmacia' } });
+    const rp = start.body.conversation.id as string;
+    await call(`/api/es/roleplay/${rp}/turns`, es, { method: 'POST', body: { text: 'Quiero pedir cita con mi médico.' } });
+    await call(`/api/es/roleplay/${rp}/end`, es, { method: 'POST' });
+    const practice = await call('/api/es/errors/verb_tense/review', es, { method: 'POST' });
+    expect(practice.body.made).toBe(1);
+    const card = await call(`/api/es/roleplay/${rp}/corrections/0/card`, es, { method: 'POST' });
+    expect(card.body).toEqual({ note_id: practice.body.note_ids[0], already: true });
+    expect(db.rows("SELECT COUNT(*) AS n FROM notes WHERE hanzi = 'Quería pedir cita con mi médico de cabecera'")).toEqual([{ n: 1 }]);
   });
 });

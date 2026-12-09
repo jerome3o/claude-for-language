@@ -28,8 +28,10 @@ CREATE TABLE IF NOT EXISTS es_monologues (
   -- pending (being analysed) | ready | failed (the app offers 重试)
   status TEXT NOT NULL DEFAULT 'pending',
   error TEXT,
-  -- An analysis holds the row while it runs (a double upload never asks Claude twice); expires after 2 minutes.
+  -- An analysis holds the row while it runs (a double upload never asks Claude twice); expires after 5 minutes
+  -- (longer than the worst model call). Its results are written only while it still holds the claim (claim_token).
   claimed_at TEXT,
+  claim_token TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

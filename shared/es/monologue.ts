@@ -197,7 +197,7 @@ export function esPcmFromWav(bytes: Uint8Array): { samples: Int16Array; sampleRa
       sampleRate = view.getUint32(body + 4, true);
       bits = view.getUint16(body + 14, true);
     } else if (id === 'data') {
-      if (format !== 1 || bits !== 16 || !sampleRate) return null;
+      if (format !== 1 || bits !== 16 || sampleRate < 8_000 || sampleRate > 48_000) return null;
       const end = size > 0 && body + size <= bytes.length ? body + size : bytes.length;
       const n = Math.floor((end - body) / (2 * channels));
       const samples = new Int16Array(n);
@@ -228,7 +228,9 @@ export interface EsFluency {
 
 export function esFluency(text: string, durationMs: number, pauses: EsPauses | null): EsFluency {
   const words = esSpokenWordCount(text);
-  const speech = pauses ? pauses.speech_ms : Math.max(0, durationMs);
+  // A quiet microphone can make most of her speech look silent (a tiny speech_ms, a wild wpm): when the loud part is
+  // under 40 % of the take, the take's length is the honest measure.
+  const speech = pauses && pauses.speech_ms >= durationMs * 0.4 ? pauses.speech_ms : Math.max(0, durationMs);
   return {
     words,
     wpm: speech >= 3_000 && words > 0 ? Math.round((words * 60_000) / speech) : null,

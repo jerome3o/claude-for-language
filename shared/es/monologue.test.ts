@@ -101,6 +101,9 @@ describe('fluency (deterministic)', () => {
     new DataView(cut.buffer).setUint32(40, 0, true);
     expect(esPcmFromWav(cut)!.samples.length).toBe(s.length);
     expect(esPcmFromWav(new TextEncoder().encode('ID3 not a wav file at all, sorry, no, never'))).toBeNull();
+    // A sample rate no recorder makes (it would stretch the take's length): refused.
+    expect(esPcmFromWav(wav(s, 1))).toBeNull();
+    expect(esPcmFromWav(wav(s, 96_000))).toBeNull();
   });
 
   it('words per minute over her talking time; too short to say → null', () => {
@@ -109,6 +112,8 @@ describe('fluency (deterministic)', () => {
     const f = esFluency(`eh ${words}`, 65_000, pauses);
     expect(f).toEqual({ words: 90, wpm: 90, fillers: 1, pauses: 3, longest_pause_ms: 1800, pause_share: 0.07, duration_ms: 65_000, speech_ms: 60_000 });
     expect(esFluency('hola', 2_000, null).wpm).toBeNull();
+    // A quiet microphone: the loud part is a sliver of the take — the take's length is used, never ~3000 wpm.
+    expect(esFluency(words, 60_000, { speech_ms: 1_800, count: 0, longest_ms: 0, total_ms: 0 })).toMatchObject({ wpm: 90, speech_ms: 60_000 });
     expect(esFluency('una dos tres', 30_000, null)).toMatchObject({ wpm: 6, pauses: null, speech_ms: 30_000 });
     expect(parseStoredEsFluency(JSON.stringify(f))).toEqual(f);
     expect(parseStoredEsFluency('nope')).toBeNull();

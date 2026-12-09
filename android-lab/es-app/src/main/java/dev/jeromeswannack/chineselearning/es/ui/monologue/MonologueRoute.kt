@@ -145,7 +145,9 @@ fun MonologueRoute(app: EsApp, onExit: () -> Unit) {
                 null
             }
         }
-        if (outcome !is MonologueOutcome.Refused) store.update(entry.id) { it.copy(uploaded = true) }
+        // Only an answer that carries the monologue means the server has the recording (a 429 / bodiless 5xx: it stays
+        // in the outbox and goes up again later).
+        if (MonologueWire.storedOnServer(outcome)) store.update(entry.id) { it.copy(uploaded = true) }
         app.analytics.track("es.monologue_feedback", mapOf(
             "result" to if (dto?.status == "ready") "ok" else "failed",
             "corrections" to (dto?.feedback?.corrections?.size ?: 0),

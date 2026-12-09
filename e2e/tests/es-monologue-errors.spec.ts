@@ -48,7 +48,7 @@ test('一分钟独白 → feedback with tags → a card → 我的常见错误 �
     token: es,
     multipart: {
       id, topic_id: 'weekend', study_day: '2026-12-09', recorded_at: new Date().toISOString(), duration_ms: '18500',
-      transcript: 'El fin de semana fui a la playa con mi amigas. Eh, comimos paella.',
+      transcript: 'El fin de semana fui a la playa con mi amigas. Eh, comimos paella y estuve muy bien el sábado.',
       audio: { name: 'monologue.wav', mimeType: 'audio/wav', buffer: take },
     },
   });
