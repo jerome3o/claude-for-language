@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.data.api
 
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonChapter
+import dev.jeromeswannack.chineselearning.lab.core.AudioLessonSayPoint
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonTimeline
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonTranscriptLine
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonWord
@@ -49,6 +50,8 @@ data class AudioLessonDto(
     val companion: AudioLessonCompanionDto? = null,
     /** A composed lesson's source, shown under the title: "Recap of the 21 Nov lesson". */
     val source_label: String? = null,
+    /** A composed lesson's say turns (hands-free mode; docs/AUDIO_LESSONS.md "Say it back"). */
+    val say_points: List<AudioLessonSayPoint> = emptyList(),
 ) {
     val ready: Boolean get() = status == "ready"
     val building: Boolean get() = AudioLessonTimeline.isBuilding(status)

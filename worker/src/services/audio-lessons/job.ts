@@ -42,6 +42,7 @@ import { assembleMp3, frameMs, parseMp3Frames, type AssemblyPart } from './mp3';
 import { speakClip, type ClipOutcome, type ClipRequest } from './synth';
 import { cutLessonClip, LessonClipError, type RecordingCache } from './lesson-clips';
 import { RecordingClipError } from './recorded-clip';
+import { cueMp3 } from './cue';
 import { formatClock } from '@shared/audio-lesson';
 import { buildVocabIndex } from './vocab';
 import { makeCharLinks, type CharLinksFn } from './char-links';
@@ -65,6 +66,8 @@ const MAX_CLIP_FAILURES = 3;
 const LESSON_CLIPS_PER_DELIVERY = 15;
 /** customMetadata.provider of a part cut from a lesson recording (never a TTS provider). */
 const RECORDING_PROVIDER = 'lesson-recording';
+/** customMetadata.provider of a synthesised chime (cue.ts). */
+const CUE_PROVIDER = 'lesson-cue';
 
 export type JobOutcome = 'done' | 'continue' | 'waiting' | 'failed' | 'skipped';
 
@@ -278,6 +281,12 @@ export async function runAudioLessonJob(env: Env, lessonId: string, deps: JobDep
         return 'continue';
       }
       const u = unique[i];
+      // A chime (a say block's "your turn", cue.ts): synthesised here, not TTS.
+      if (u.cue) {
+        await env.AUDIO_BUCKET.put(keys[i], cueMp3(u.cue), { httpMetadata: { contentType: 'audio/mpeg' }, customMetadata: { provider: CUE_PROVIDER, voice: 'cue' } });
+        done += 1;
+        continue;
+      }
       // A lesson clip: real audio cut from the recorded lesson (lesson-clips.ts), not TTS.
       if (u.clip) {
         if (cutHere >= LESSON_CLIPS_PER_DELIVERY) {
@@ -335,7 +344,7 @@ export async function runAudioLessonJob(env: Env, lessonId: string, deps: JobDep
         return 'continue';
       }
       frames.set(unique[i].key, parseMp3Frames(new Uint8Array(await obj.arrayBuffer())).frames);
-      if (unique[i].clip) continue;
+      if (unique[i].clip || unique[i].cue) continue;
       if (unique[i].lang === 'en' && !enProvider) enProvider = (obj.customMetadata?.provider as TtsProviderId | undefined) ?? null;
       if (!pinned && unique[i].lang === 'zh') pinned = (obj.customMetadata?.provider as TtsProviderId | undefined) ?? null;
     }
@@ -358,14 +367,14 @@ export async function runAudioLessonJob(env: Env, lessonId: string, deps: JobDep
       audio_key: fileKey,
       duration_ms: timeline.duration_ms,
       size_bytes: assembled.bytes.length,
-      timeline_json: { chapters: timeline.chapters, transcript: timeline.transcript },
+      timeline_json: { chapters: timeline.chapters, transcript: timeline.transcript, ...(timeline.say_points ? { say_points: timeline.say_points } : {}) },
       usage_json: usage,
       finished_at: new Date(now()).toISOString(),
     });
     // The clips are in the file now.
     const partKeys = [...(await listKeys(env.AUDIO_BUCKET, q.audioLessonPartsPrefix(row.user_id, lessonId)))];
     for (let i = 0; i < partKeys.length; i += 500) await env.AUDIO_BUCKET.delete(partKeys.slice(i, i + 500));
-    await trackServer('server.audio_lesson_built', { format: row.format, minutes: Math.round(timeline.duration_ms / 60000), clips: unique.length, lesson_clips: unique.filter((u) => u.clip).length }, { env, userId: row.user_id });
+    await trackServer('server.audio_lesson_built', { format: row.format, minutes: Math.round(timeline.duration_ms / 60000), clips: unique.length, lesson_clips: unique.filter((u) => u.clip).length, say_points: timeline.say_points?.length ?? 0 }, { env, userId: row.user_id });
     return 'done';
   } catch (error) {
     console.error('[audio-lesson] job failed', lessonId, error);

@@ -205,7 +205,8 @@ export class ScriptBuilder {
   pause(ms: number): void {
     if (ms <= 0) return;
     const prev = this.segments[this.segments.length - 1];
-    if (prev && prev.kind === 'pause' && prev.chapter === this.ch) prev.ms += ms;
+    // A say turn's pause stays its own segment (the player resumes at its end).
+    if (prev && prev.kind === 'pause' && !prev.say && prev.chapter === this.ch) prev.ms += ms;
     else this.segments.push({ kind: 'pause', ms, chapter: this.ch });
   }
 }

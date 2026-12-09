@@ -201,4 +201,20 @@ class AudioLessonPrefs(context: Context) {
     var musicVolume: Double
         get() = AudioLessonMusic.parseVolume(if (sp.contains("music-volume")) sp.getFloat("music-volume", 0f).toDouble() else null)
         set(v) { sp.edit().putFloat("music-volume", AudioLessonMusic.parseVolume(v).toFloat()).apply() }
+
+    /** Hands-free (say it back) turned off on this phone — it starts on (the web's audio-lesson-handsfree-off-v1). */
+    var handsFreeOff: Boolean
+        get() = sp.getBoolean("handsfree-off", false)
+        set(v) { sp.edit().putBoolean("handsfree-off", v).apply() }
+
+    /** A lesson's say-turn progress for this file version (the web's audio-lesson-say-v1:<id>); null = none / another version. */
+    fun sayProgress(id: String, audioVersion: String?, points: Int): List<dev.jeromeswannack.chineselearning.lab.core.SayPointProgress>? {
+        val raw = sp.getString("say:$id", null) ?: return null
+        val json = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(raw) }.getOrNull() ?: return null
+        return dev.jeromeswannack.chineselearning.lab.core.AudioLessonSay.readSaved(json, audioVersion, points)
+    }
+
+    fun saveSayProgress(id: String, audioVersion: String?, progress: List<dev.jeromeswannack.chineselearning.lab.core.SayPointProgress>) {
+        sp.edit().putString("say:$id", dev.jeromeswannack.chineselearning.lab.core.AudioLessonSay.saved(audioVersion, progress).toString()).apply()
+    }
 }

@@ -19,6 +19,7 @@ import {
   RecordingClipError,
   speechGain,
   webmOpusPackets,
+  windowAudioMs,
 } from '../audio-lessons/recorded-clip';
 import { createOpusDecoder } from '../audio-lessons/opus/decoder';
 import { syntheticWebm } from '../real-voices/webm-fixture';
@@ -112,6 +113,14 @@ describe('the Opus decoder (WebAssembly)', () => {
 
   it('a window with no audio is empty', () => {
     expect(decodeWindow(webmOpusPackets(WEBM), 10_000, 12_000).length).toBe(0);
+  });
+
+  it('windowAudioMs (the dry run, no decoding) is exactly the length decodeWindow gives (the render)', () => {
+    for (const s of [webmOpusPackets(WEBM), oggOpusPackets(OGG)]) {
+      for (const [from, to] of [[0, 1000], [500, 2500], [2800, 4000], [2990, 3500], [10_000, 12_000], [0, 3000]]) {
+        expect(windowAudioMs(s, from, to)).toBeCloseTo(decodeWindow(s, from, to).length / 24, 6);
+      }
+    }
   });
 });
 

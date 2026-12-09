@@ -170,6 +170,12 @@
             android:name=".data.calls.CallService"
             android:exported="false"
             android:foregroundServiceType="microphone|camera|mediaProjection" />
+        <!-- ui/audiolessons: hands-free turns (say it back) hear him with the screen off — a microphone foreground
+             service beside the media one, started from the player screen (data/audiolessons/HandsFreeService.kt). -->
+        <service
+            android:name=".data.audiolessons.HandsFreeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <!-- ui/audiolessons: plays an audio lesson in the background (lock screen, headphones, sleep timer). -->
         <service
             android:name=".data.audiolessons.AudioLessonService"

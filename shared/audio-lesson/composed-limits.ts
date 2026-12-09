@@ -23,7 +23,7 @@ export type ComposedRate = ComposedRateName | number;
 export const COMPOSED_ZH_VOICES = ['teacher', 'speaker_a', 'speaker_b', 'sleep'] as const;
 export const COMPOSED_EN_VOICES = ['narrator', 'recap'] as const;
 
-export const COMPOSED_BLOCK_TYPES = ['chapter', 'zh', 'en', 'pause', 'sequence', 'drill', 'word_focus', 'structure', 'exchange', 'retell', 'recall', 'clip'] as const;
+export const COMPOSED_BLOCK_TYPES = ['chapter', 'zh', 'en', 'pause', 'sequence', 'drill', 'word_focus', 'structure', 'exchange', 'retell', 'recall', 'clip', 'say'] as const;
 
 /** Whose microphone a `clip` block plays: the lesson owner's ("me", default) or the other person's. */
 export const COMPOSED_CLIP_SPEAKERS = ['me', 'tutor', 'other'] as const;
@@ -54,6 +54,36 @@ export const COMPOSED_LIMITS = {
   maxClipLabelChars: 40,
   /** The plan as JSON (the API refuses a bigger body). */
   maxPlanBytes: 200_000,
+} as const;
+
+/**
+ * A `say` block (docs/AUDIO_LESSONS.md "Say it back"): the lesson stops, the learner SAYS the line and
+ * the player checks it. `check` names how a take is judged — only "repeat" (say this exact sentence,
+ * judged like a spoken answer) so far; stored plans keep working when more kinds are added.
+ */
+export const COMPOSED_SAY_CHECKS = ['repeat'] as const;
+export type ComposedSayCheck = (typeof COMPOSED_SAY_CHECKS)[number];
+
+export const COMPOSED_SAY = {
+  /** Spoken before the turn (the teacher voice) unless the block says otherwise. */
+  defaultPrompt: '你来说：',
+  maxPromptChars: 30,
+  /** Correct takes needed. */
+  times: 3,
+  maxTimes: 5,
+  /** Takes before the player plays the model once more and moves on. */
+  maxTries: 6,
+  maxTriesLimit: 10,
+  /** How long the microphone waits for the learner to start. */
+  listenMs: 6000,
+  minListenMs: 2000,
+  maxListenMs: 20_000,
+  /** At most this many say blocks in a lesson. */
+  maxBlocks: 60,
+  /** The pause the file leaves after the turn's cue (passive listening: time to say it once or twice). */
+  minGapMs: 3000,
+  maxGapMs: 12_000,
+  after: 1200,
 } as const;
 
 /** Defaults: the pause after each kind of block, and the macros' timing. */

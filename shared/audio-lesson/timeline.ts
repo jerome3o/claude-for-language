@@ -7,12 +7,14 @@
  * sleep-timer choices).
  */
 import { speechKey } from './validate';
-import type { AudioLessonChapter, AudioLessonScript, AudioLessonTranscriptLine } from './types';
+import type { AudioLessonChapter, AudioLessonSayPoint, AudioLessonScript, AudioLessonTranscriptLine, SayMarker } from './types';
 
 export interface LessonTimeline {
   chapters: AudioLessonChapter[];
   transcript: AudioLessonTranscriptLine[];
   duration_ms: number;
+  /** A composed lesson's `say` turns (absent when it has none). */
+  say_points?: AudioLessonSayPoint[];
 }
 
 /**
@@ -24,23 +26,57 @@ export function buildTimeline(script: AudioLessonScript, clipFrames: Map<string,
   let frames = leadFrames;
   const chapterStart = new Map<number, number>();
   const transcript: AudioLessonTranscriptLine[] = [];
-  for (const s of script.segments) {
+  // Every segment's [start, end) in frames: a say point finds its model sentence by segment index.
+  const spans: Array<[number, number]> = [];
+  const says: Array<{ segment: number; marker: SayMarker; chapter: number }> = [];
+  script.segments.forEach((s, index) => {
     if (!chapterStart.has(s.chapter)) chapterStart.set(s.chapter, frames);
+    const start = frames;
     if (s.kind === 'pause') {
+      if (s.say) says.push({ segment: index, marker: s.say, chapter: s.chapter });
       frames += Math.max(0, Math.round(s.ms / frameMs));
-      continue;
+      spans.push([start, frames]);
+      return;
     }
     const n = clipFrames.get(speechKey(s));
     if (n === undefined) throw new Error(`no clip for "${s.text.slice(0, 30)}"`);
-    const line: AudioLessonTranscriptLine = { start_ms: Math.round(frames * frameMs), lang: s.lang, voice: s.voice, text: s.display ?? s.text, chapter: s.chapter };
-    if (s.pinyin) line.pinyin = s.pinyin;
-    if (s.english) line.english = s.english;
-    if (s.clip?.label) line.label = s.clip.label;
-    transcript.push(line);
+    // A chime is heard, never shown.
+    if (!s.cue) {
+      const line: AudioLessonTranscriptLine = { start_ms: Math.round(frames * frameMs), lang: s.lang, voice: s.voice, text: s.display ?? s.text, chapter: s.chapter };
+      if (s.pinyin) line.pinyin = s.pinyin;
+      if (s.english) line.english = s.english;
+      if (s.clip?.label) line.label = s.clip.label;
+      transcript.push(line);
+    }
     frames += n;
-  }
+    spans.push([start, frames]);
+  });
   const chapters = script.chapters.map((c, i) => ({ title: c.title, start_ms: Math.round((chapterStart.get(i) ?? frames) * frameMs) }));
-  return { chapters, transcript, duration_ms: Math.round(frames * frameMs) };
+  const ms = (f: number) => Math.round(f * frameMs);
+  const timeline: LessonTimeline = { chapters, transcript, duration_ms: ms(frames) };
+  if (says.length) {
+    timeline.say_points = says.map(({ segment, marker, chapter }, index) => {
+      const [at, resume] = spans[segment];
+      const model = spans[marker.model_segment] ?? [at, at];
+      const point: AudioLessonSayPoint = {
+        index,
+        at_ms: ms(at),
+        resume_ms: ms(resume),
+        model_start_ms: ms(model[0]),
+        model_end_ms: ms(model[1]),
+        check: marker.check,
+        hanzi: marker.hanzi,
+        times: marker.times,
+        max_tries: marker.max_tries,
+        listen_ms: marker.listen_ms,
+        chapter,
+      };
+      if (marker.pinyin) point.pinyin = marker.pinyin;
+      if (marker.english) point.english = marker.english;
+      return point;
+    });
+  }
+  return timeline;
 }
 
 /** Index of the chapter playing at `ms` (the last one that started). */

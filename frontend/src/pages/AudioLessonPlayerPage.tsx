@@ -36,7 +36,9 @@ import { listenedHere, markAudioLessonListened, unlockLesson } from '../services
 import { syncCustomLessons } from '../services/custom-lesson-study';
 import { FeedbackBar } from '../components/audioLessons/FeedbackBar';
 import { backSection, feedbackMediaHandlers, listFeedbackEvents, tooHard, type FeedbackPlayer } from '../services/audioLessonFeedback';
-import { flaggedRowIndex } from '@shared/audio-lesson/feedback';
+import { flaggedRowIndex, rowIndexAt } from '@shared/audio-lesson/feedback';
+import { useHandsFree } from '../hooks/useHandsFree';
+import { SayTurnCard } from '../components/audioLessons/SayTurnCard';
 import './AudioLessonsPage.css';
 import '../components/lesson/ReadyToUnlock.css';
 
@@ -63,6 +65,7 @@ export function AudioLessonPlayerPage() {
   const [download, setDownload] = useState<{ fraction: number; bytes: number } | null>(null);
   const [fromDevice, setFromDevice] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [ended, setEnded] = useState(false);
   const [now, setNow] = useState(0);
   const [speed, setSpeed] = useState(readSpeed);
   const [timer, setTimer] = useState<Timer>({ minutes: 0, endsAt: null });
@@ -218,6 +221,32 @@ export function AudioLessonPlayerPage() {
   const prevChapter = useCallback(() => seekTo(previousChapterTarget(chapters, (audioRef.current?.currentTime ?? 0) * 1000)), [chapters, seekTo]);
   const skip = useCallback((deltaMs: number) => seekTo((audioRef.current?.currentTime ?? 0) * 1000 + deltaMs), [seekTo]);
 
+  // Say it back (docs/AUDIO_LESSONS.md): hands-free turns stop the lesson, listen and check. Anything he
+  // does himself (play / pause / seek) ends a turn first.
+  const getAudio = useCallback(() => audioRef.current, []);
+  const handsFree = useHandsFree({ lesson, audio: getAudio, ready: !!src, online: isOnline });
+  const { interrupt } = handsFree;
+  const userToggle = useCallback(() => {
+    interrupt();
+    toggle();
+  }, [interrupt, toggle]);
+  const userSeek = useCallback((ms: number) => {
+    interrupt();
+    seekTo(ms);
+  }, [interrupt, seekTo]);
+  const userSkip = useCallback((deltaMs: number) => {
+    interrupt();
+    skip(deltaMs);
+  }, [interrupt, skip]);
+  const userNextChapter = useCallback(() => {
+    interrupt();
+    nextChapter();
+  }, [interrupt, nextChapter]);
+  const userPrevChapter = useCallback(() => {
+    interrupt();
+    prevChapter();
+  }, [interrupt, prevChapter]);
+
   // Feedback while listening (docs/AUDIO_LESSONS.md): back / next a section, "Too hard" — each one an event for Claude.
   const feedbackPlayer = useCallback((): FeedbackPlayer | null => (lesson && src ? {
     lessonId: id,
@@ -227,8 +256,8 @@ export function AudioLessonPlayerPage() {
     chapters,
     position: () => (audioRef.current?.currentTime ?? 0) * 1000,
     speed: () => audioRef.current?.playbackRate || speed,
-    seekTo,
-  } : null), [lesson, src, id, rows, chapters, speed, seekTo]);
+    seekTo: userSeek,
+  } : null), [lesson, src, id, rows, chapters, speed, userSeek]);
   const feedbackLive = useLiveQuery(() => listFeedbackEvents(id), [id]);
   const flaggedRows = useMemo(() => {
     const set = new Set<number>();
@@ -275,6 +304,7 @@ export function AudioLessonPlayerPage() {
 
   const onPlay = () => {
     setPlaying(true);
+    setEnded(false);
     if (!startedRef.current) {
       startedRef.current = true;
       track('audio_lesson.play', { format: lesson?.format, offline: !navigator.onLine, resumed: (audioRef.current?.currentTime ?? 0) > 1 });
@@ -295,6 +325,7 @@ export function AudioLessonPlayerPage() {
 
   const onEnded = () => {
     setPlaying(false);
+    setEnded(true);
     markListened();
     savePosition(id, 0);
     track('audio_lesson.complete', { format: lesson?.format, duration_ms: durationMs });
@@ -347,19 +378,61 @@ export function AudioLessonPlayerPage() {
     try {
       ms.metadata = new MediaMetadata({ title: lesson.title, artist: lesson.format === 'dialogue' ? 'Audio lesson' : audioLessonFormatInfo(lesson.format).kind, album: chapters[chapterIdx]?.title ?? '' });
       const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
-        ['play', () => void audioRef.current?.play()],
-        ['pause', () => audioRef.current?.pause()],
-        ['seekbackward', () => skip(-10_000)],
-        ['seekforward', () => skip(10_000)],
+        ['play', () => {
+          interrupt();
+          void audioRef.current?.play();
+        }],
+        ['pause', () => {
+          interrupt();
+          audioRef.current?.pause();
+        }],
+        ['seekbackward', () => userSkip(-10_000)],
+        ['seekforward', () => userSkip(10_000)],
         // ⏮ / ⏭ on the lock screen and headphones step a SECTION (a line with its repeats); the page keeps chapter buttons.
         ...feedbackMediaHandlers(feedbackPlayer),
-        ['seekto', (d) => d.seekTime != null && seekTo(d.seekTime * 1000)],
+        ['seekto', (d) => d.seekTime != null && userSeek(d.seekTime * 1000)],
       ];
       for (const [action, h] of handlers) ms.setActionHandler(action, h);
     } catch {
       /* an action this browser doesn't know */
     }
-  }, [lesson, src, chapters, chapterIdx, skip, feedbackPlayer, seekTo]);
+  }, [lesson, src, chapters, chapterIdx, userSkip, feedbackPlayer, userSeek, interrupt]);
+
+  // Hands-free needs the screen on in a browser (it can't listen with the screen off): keep it awake
+  // while the lesson plays or a turn is on.
+  const keepAwake = handsFree.on && handsFree.points.length > 0 && (playing || !!handsFree.turn);
+  useEffect(() => {
+    if (!keepAwake) return;
+    type WakeLockLike = { release: () => Promise<void> };
+    const nav = navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<WakeLockLike> } };
+    if (!nav.wakeLock) return;
+    let lock: WakeLockLike | null = null;
+    let cancelled = false;
+    const acquire = () => {
+      if (document.visibilityState !== 'visible') return;
+      void nav.wakeLock!.request('screen').then((l) => {
+        if (cancelled) void l.release().catch(() => {});
+        else lock = l;
+      }).catch(() => {});
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', acquire);
+      if (lock) void lock.release().catch(() => {});
+    };
+  }, [keepAwake]);
+
+  // Each say point's line in the transcript (the model sentence's row): "🎤 ×3", ✓ once done.
+  const sayRows = useMemo(() => {
+    const map = new Map<number, { times: number; done: boolean }>();
+    for (const p of handsFree.points) {
+      const i = rowIndexAt(rows, p.model_start_ms + 1);
+      if (i >= 0) map.set(i, { times: p.times, done: !!handsFree.machine.progress[p.index]?.done });
+    }
+    return map;
+  }, [handsFree.points, handsFree.machine.progress, rows]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !durationMs) return;
@@ -517,6 +590,21 @@ export function AudioLessonPlayerPage() {
             {lesson.notice && <div className="al-fine" data-testid="al-player-notice">{lesson.notice}</div>}
           </div>
 
+          {handsFree.points.length > 0 && (
+            <SayTurnCard
+              point={handsFree.turnPoint}
+              turn={handsFree.turn}
+              phase={handsFree.phase}
+              take={handsFree.lastTake}
+              live={handsFree.live}
+              summary={handsFree.summary}
+              notice={handsFree.notice}
+              onSkip={handsFree.skip}
+              onPractiseAgain={handsFree.practiseAgain}
+              ended={ended}
+            />
+          )}
+
           <CompanionCard
             view={companion}
             listened={listened}
@@ -533,7 +621,7 @@ export function AudioLessonPlayerPage() {
               max={durationMs}
               step={1000}
               value={Math.min(now, durationMs)}
-              onChange={(e) => seekTo(Number(e.target.value))}
+              onChange={(e) => userSeek(Number(e.target.value))}
               aria-label="Position"
               disabled={!src}
             />
@@ -544,16 +632,34 @@ export function AudioLessonPlayerPage() {
           </div>
 
           <div className="al-controls">
-            <button className="al-ctl" onClick={prevChapter} disabled={!src} aria-label="Previous chapter">⏮</button>
-            <button className="al-ctl" onClick={() => skip(-10_000)} disabled={!src} aria-label="Back 10 seconds">↺ 10</button>
-            <button className="al-ctl al-play" onClick={toggle} disabled={!src} aria-label={playing ? 'Pause' : 'Play'}>{playing ? '❚❚' : '▶'}</button>
-            <button className="al-ctl" onClick={() => skip(10_000)} disabled={!src} aria-label="Forward 10 seconds">10 ↻</button>
-            <button className="al-ctl" onClick={nextChapter} disabled={!src} aria-label="Next chapter">⏭</button>
+            <button className="al-ctl" onClick={userPrevChapter} disabled={!src} aria-label="Previous chapter">⏮</button>
+            <button className="al-ctl" onClick={() => userSkip(-10_000)} disabled={!src} aria-label="Back 10 seconds">↺ 10</button>
+            <button className="al-ctl al-play" onClick={userToggle} disabled={!src} aria-label={playing ? 'Pause' : 'Play'}>{playing ? '❚❚' : '▶'}</button>
+            <button className="al-ctl" onClick={() => userSkip(10_000)} disabled={!src} aria-label="Forward 10 seconds">10 ↻</button>
+            <button className="al-ctl" onClick={userNextChapter} disabled={!src} aria-label="Next chapter">⏭</button>
           </div>
 
           <FeedbackBar disabled={!src} notedAt={noted.at} notedText={noted.text} onBack={pressBackSection} onTooHard={pressTooHard} />
 
+          {handsFree.points.length > 0 && handsFree.on && (
+            <p className="al-handsfree-note" data-testid="al-handsfree-note">
+              🎧 Hands-free: at each 🎤 turn the lesson stops and listens — say it, then it carries on. Keep this screen on (a
+              browser can&apos;t listen with the screen off; the Lab app can).
+            </p>
+          )}
+
           <div className="al-chips al-tools">
+            {handsFree.points.length > 0 && (
+              <button
+                className={`al-chip ${handsFree.on ? 'on' : ''}`}
+                onClick={() => handsFree.setHandsFree(!handsFree.on)}
+                aria-pressed={handsFree.on}
+                aria-label="Hands-free: stop and listen at each turn"
+                data-testid="al-handsfree"
+              >
+                🎧 Hands-free{handsFree.on ? '' : ' off'}
+              </button>
+            )}
             <button className="al-chip" onClick={changeSpeed} aria-label="Playback speed">{speed}×</button>
             <button className={`al-chip ${timer.minutes ? 'on' : ''}`} onClick={() => setShowTimer((v) => !v)} aria-label="Sleep timer">
               🌙 {timer.minutes === 0 ? 'Sleep timer' : timer.minutes === -1 ? 'End of chapter' : formatClock(timerLeft)}
@@ -625,7 +731,7 @@ export function AudioLessonPlayerPage() {
             <ol className="al-chapters">
               {chapters.map((c, i) => (
                 <li key={i}>
-                  <button className={i === chapterIdx ? 'current' : ''} onClick={() => seekTo(c.start_ms)}>
+                  <button className={i === chapterIdx ? 'current' : ''} onClick={() => userSeek(c.start_ms)}>
                     <ChapterTitle chapter={c} words={words} showPinyin={showPinyin} />
                     <span className="al-chapter-time">{formatClock(c.start_ms)}</span>
                   </button>
@@ -647,8 +753,9 @@ export function AudioLessonPlayerPage() {
                     showPinyin={showPinyin}
                     showEnglish={showEnglish}
                     known={known}
-                    onSeek={seekTo}
+                    onSeek={userSeek}
                     flagged={flaggedRows.has(rowIndex)}
+                    say={sayRows.get(rowIndex)}
                   />
                 );
               })}
