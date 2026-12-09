@@ -36,6 +36,8 @@ data class SavedLessonRun(
     val recordings: List<SavedRecording> = emptyList(),
     /** ↺ Undo's frames (core LessonRun.UndoFrame), so a continued run can still step back. */
     val undo: List<LessonRun.UndoFrame> = emptyList(),
+    /** Today's revision (core RevisionPool, saved as [RevisionPool.RUN_ID]): what the pool run plays. */
+    val pool: dev.jeromeswannack.chineselearning.lab.core.RevisionPool.Plan? = null,
 )
 
 /**

@@ -132,6 +132,8 @@ object NavRules {
         Regex("^/library/catalogue/[^/]+/?$"),
         Regex("^/decks/[^/]+/try/?$"),
         Regex("^/lessons/[^/]+/(edit|print|play)/?$"),
+        // 🔁 Today's revision: the lesson player.
+        Regex("^/revision/?$"),
         Regex("^/coach/[^/]+/lesson/[^/]+/?$"),
         Regex("^/connections/[^/]+/chat(/|$)"),
         Regex("^/join/"),
