@@ -930,6 +930,8 @@ fun CardStage(
                         onSpeak = { text -> actions.onPlay(null, text) },
                         cachedTranslation = actions.sentences.cachedTranslation,
                         translate = actions.sentences.translate,
+                        newAudio = actions.sentences.newAudio,
+                        newAudioLabel = actions.sentences.newAudioLabel,
                         online = ui.aiAvailable,
                         // Hard mode's "Sentences by ear" (Settings → Study, on by default): listen exercises in the read slots.
                         byEar = sentencesByEar,

@@ -18,6 +18,7 @@ import {
   awaitSentenceAudio,
   SENTENCE_AUDIO_POLLS,
   topUpProductionSentences,
+  remakeSentenceAudio,
 } from './sentence-sets';
 import { db, LocalNote, LocalCard } from '../db/database';
 import { NoteSentence } from '../types';
@@ -716,6 +717,50 @@ describe('topUpProductionSentences ("Or say a sentence" ahead of time)', () => {
     expect(posts).toEqual([{ note_ids: ['pn-few'], reason: 'production', counts: { 'pn-few': 5 } }]);
     // Asked a moment ago: not again.
     expect(await topUpProductionSentences(['pn-few'])).toBe(0);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('remakeSentenceAudio (🔁 New audio)', () => {
+  it('ready: the new key goes on the device row (and the card sentence\'s note), is cached, and the old cached copy is dropped', async () => {
+    const audio = new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' });
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      asked.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.includes('/api/sentences/note-9-card/regenerate-audio')) {
+        return new Response(JSON.stringify({ status: 'ready', audio_url: 'generated/note-9-sentence_new.mp3' }), { status: 200 });
+      }
+      if (url.includes('generated/note-9-sentence_new.mp3')) return new Response(audio, { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    await db.notes.put({ ...makeNote('note-9'), sentence_clue: '没有咖啡了，他只好喝茶。', sentence_clue_audio_url: 'generated/note-9-sentence_old.mp3' });
+    await putLocalNoteSentences('note-9', [makeSentence({ id: 'note-9-card', note_id: 'note-9', hanzi: '没有咖啡了，他只好喝茶。', audio_url: 'generated/note-9-sentence_old.mp3' })]);
+    await db.cachedAudio.put({ key: 'generated/note-9-sentence_old.mp3', blob: audio, cached_at: 1 });
+    const out = await remakeSentenceAudio({ id: 'note-9-card', audio_url: 'generated/note-9-sentence_old.mp3' });
+    expect(out).toEqual({ kind: 'ready', url: 'generated/note-9-sentence_new.mp3' });
+    expect((await db.noteSentences.get('note-9-card'))?.audio_url).toBe('generated/note-9-sentence_new.mp3');
+    expect((await db.notes.get('note-9'))?.sentence_clue_audio_url).toBe('generated/note-9-sentence_new.mp3');
+    expect(await db.cachedAudio.get('generated/note-9-sentence_new.mp3')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await db.cachedAudio.get('generated/note-9-sentence_old.mp3')).toBeUndefined();
+    expect(asked[0]).toMatch(/^POST .*\/api\/sentences\/note-9-card\/regenerate-audio$/);
+    vi.unstubAllGlobals();
+  });
+
+  it('busy (503), the hourly cap (429) and a failure (502) leave the row alone; offline asks nothing', async () => {
+    await putLocalNoteSentences('note-8', [makeSentence({ id: 's8', note_id: 'note-8', audio_url: 'generated/s8.mp3' })]);
+    for (const [status, kind] of [[503, 'busy'], [429, 'limited'], [502, 'failed']] as const) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'nope' }), { status })));
+      expect((await remakeSentenceAudio({ id: 's8', audio_url: 'generated/s8.mp3' })).kind).toBe(kind);
+      expect((await db.noteSentences.get('s8'))?.audio_url).toBe('generated/s8.mp3');
+    }
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    expect(await remakeSentenceAudio({ id: 's8', audio_url: 'generated/s8.mp3' })).toEqual({ kind: 'offline' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    online.mockRestore();
     vi.unstubAllGlobals();
   });
 });

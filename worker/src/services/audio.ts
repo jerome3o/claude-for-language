@@ -44,6 +44,12 @@ export interface TTSOptions {
   book?: boolean;
   ticket?: TtsTicket | null;
   /**
+   * A remake someone asked for (🔁 New audio, docs/AUDIO.md "New audio on one sentence"): a BUSY first
+   * provider (rate limit / our limiter's wait) is waited for, never swapped for a backup's voice; an
+   * account pause or a failure still moves on to the next provider, as always.
+   */
+  stayOnBusy?: boolean;
+  /**
    * A stored SENTENCE clip's pool voice (docs/AUDIO.md "Voice pool"): MiniMax speaks it in this
    * voice at this speed and the clip records `hash` (current like the house voice's). Another
    * provider (a backup) ignores it and speaks its own default voice, as for any stored clip.
@@ -312,6 +318,8 @@ export async function synthesizeOrdered(
     /** Batch caller that requeues itself: book its place in line / the place it booked (docs/AUDIO.md "Bookings"). */
     book?: boolean;
     ticket?: TtsTicket | null;
+    /** TTSOptions.stayOnBusy: a rate limit never falls through to the next provider. */
+    stayOnBusy?: boolean;
     /** MiniMax only: speak this voice at this speed (a stored sentence clip's pool voice). Other providers ignore it. */
     minimaxVoice?: { voice: string; speed: number };
   },
@@ -337,7 +345,7 @@ export async function synthesizeOrdered(
       return { ok: true, bytes: out.bytes, mime: out.mime, provider: providerId, voice, rate, model: TTS_PROVIDER_IMPLS[providerId].model(voice) };
     }
     attempts.push({ provider: providerId, outcome: out });
-    if (!shouldTryNextProvider(out, req.priority)) break;
+    if (!shouldTryNextProvider(out, req.stayOnBusy ? 'batch' : req.priority)) break;
   }
   return combineProviderFailures(attempts);
 }
@@ -369,6 +377,7 @@ export async function generateTTSDetailed(
     maxWaitMs: options.maxWaitMs,
     book: options.book,
     ticket: options.ticket,
+    stayOnBusy: options.stayOnBusy,
     ...(options.poolVoice ? { minimaxVoice: { voice: options.poolVoice.voice, speed: options.poolVoice.speed } } : {}),
   }, config);
   if (!out.ok) {
