@@ -10,7 +10,8 @@ export interface Env {
   AI: Ai;
   IMAGE_QUEUE: Queue<ImageGenerationMessage | CustomLessonImageMessage | import('./services/lesson-images').LessonImageMessage | import('./services/note-images').NoteImageMessage>;
   STORY_QUEUE: Queue<StoryGenerationMessage>;
-  SENTENCE_SET_QUEUE: Queue<SentenceSetMessage>;
+  /** Sentence sets, and 🎧 Tone ear's sentence frames (`{ kind: 'tone_ear' }`, services/tone-ear.ts). */
+  SENTENCE_SET_QUEUE: Queue<SentenceSetMessage | import('./services/tone-ear').ToneEarJobMessage>;
   QUEST_QUEUE: Queue<QuestGenerationMessage>;
   /** Picture hunts: picture → objects found → named (services/picture-hunt.ts). */
   PICTURE_HUNT_QUEUE: Queue<PictureHuntJobMessage>;
@@ -161,7 +162,9 @@ export type CallProcessingMessage =
   // The lesson report over all the lesson's calls (services/calls/lessons.ts).
   | { kind: 'lesson_report'; lessonId: string }
   // Prepared in-call activities for the next lesson (services/prepared-activities/run.ts).
-  | { kind: 'prepare_activities'; jobId: string };
+  | { kind: 'prepare_activities'; jobId: string }
+  // 🎲 Game feedback: every waiting item of the call in one model call (services/calls/game-feedback.ts).
+  | { kind: 'game_feedback'; callId: string };
 
 /** Background generation of a quest world (one Claude call + repair rounds). */
 export interface PictureHuntJobMessage {

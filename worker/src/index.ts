@@ -3,6 +3,8 @@ import oneChatRoutes, { mountMergedConversations } from './routes/one-chat';
 import coachRoutes from './routes/coach';
 import idiomsRoutes from './routes/idioms';
 import phoneRoutes from './routes/phone';
+import toneEarRoutes from './routes/tone-ear';
+import { runToneSentenceJob, type ToneEarJobMessage } from './services/tone-ear';
 import conversationHelpRoutes, { conversationAudioPublic } from './routes/conversation-help';
 import addWordsRoutes from './routes/add-words';
 import { runLessonRequest, type LessonRequestQueueMessage } from './services/lesson-requests';
@@ -710,6 +712,7 @@ app.route('/api', idiomsRoutes); // 成语 Idioms (beta): GET|POST /api/idioms, 
 app.route('/api', clipsRoutes); // 🎬 Clips (experimental): GET|POST /api/clips, /generate, /events, /:id/learn-more
 app.route('/api', addWordsRoutes); // ＋ Add tab (docs/ADD_TAB.md): POST /api/ocr/words (photo → Chinese lines), POST /api/ai/english-words
 app.route('/api', phoneRoutes); // 📱 Phone practice (docs/PHONE_PRACTICE.md): POST /api/phone/persona-reply
+app.route('/api', toneEarRoutes); // 🎧 Tone ear (docs/TONES.md): GET|POST /api/tone-ear/sentences — In a sentence frames for his tone mates
 app.route('/api', conversationHelpRoutes); // 💬 Conversation helper (docs/CONVERSATION_HELPER.md): POST /api/conversation-help/struggle, /api/conversation-sessions
 app.route('/api', memeReviewRoutes); // 梗 Meme review (prototype): GET /api/meme-review[/:month], POST …/generate (admin), …/:month/lesson
 app.route('/api', messageTranslateRoutes);
@@ -6647,6 +6650,16 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
     } else if (queueName === 'sentence-set-queue') {
       // Pre-generate a note's sentence set so study never waits on the AI
       for (const message of batch.messages) {
+        // 🎧 Tone ear: one tone-mate group's sentence frames (services/tone-ear.ts, docs/TONES.md).
+        if ((message.body as { kind?: string }).kind === 'tone_ear') {
+          try {
+            console.log('[Queue] tone ear', await runToneSentenceJob(env, message.body as unknown as ToneEarJobMessage));
+          } catch (err) {
+            console.error('[Queue] tone ear crashed', err);
+          }
+          message.ack();
+          continue;
+        }
         const { noteId, count, kind, sentenceId, force, round, reason, want, attempt: priorAttempt } = message.body as SentenceSetMessage;
 
         // Clip-only messages from before tts-queue existed: hand them over (docs/AUDIO.md).

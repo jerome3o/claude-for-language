@@ -70,6 +70,9 @@ const AI_PATHS: RegExp[] = [
   // calls must never use up the 30-an-hour job budget of audio lessons / readers.
   /^\/api\/notes\/[^/]+\/generate-multiple-choice$/,
   /^\/api\/notes\/multiple-choice\/prefetch$/,
+  // 🎧 Tone ear (docs/TONES.md): opening it queues a few groups' sentence frames (one small call each, capped per day).
+  // `ai`, not `jobs`, for the same reason: opening a practice page must not use up the job budget.
+  /^\/api\/tone-ear\/sentences$/,
   /^\/api\/lessons\/answer-check(\/|$)/,
   /^\/api\/lessons\/choice-correction$/,
   /^\/api\/lessons\/sentence-feedback$/,
@@ -93,6 +96,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/ocr\/words$/,
   // 🎯 Structures in a video call: is the structure really used in what he said (one small model call)?
   /^\/api\/calls\/[^/]+\/goals\/check$/,
+  // 🎲 Game feedback: a round's instant read (one Jev request, ~$0.0001) and the later batched model call it queues.
+  /^\/api\/calls\/[^/]+\/game-feedback$/,
   // The Spanish app (docs/SPANISH_APP.md): a new Spanish note — Claude fills its empty fields (one
   // structured call), then its es-ES clips are made on es-jobs.
   /^\/api\/es\/notes$/,

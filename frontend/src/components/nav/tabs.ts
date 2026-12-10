@@ -108,6 +108,8 @@ const IMMERSIVE = [
   /^\/practice\/dates\/?$/,
   // 🤝 Games in person (docs/IN_PERSON_GAMES.md): one game.
   /^\/in-person\/[^/]+\/?$/,
+  // 🎧 Tone ear (docs/TONES.md): quick-fire listening — its own chrome.
+  /^\/practice\/tones\/?$/,
   // 💬 Conversation helper: the live screen (dark, phone on the table).
   /^\/conversation\/?$/,
   // 📺 Watch (docs/WATCH.md): the player.

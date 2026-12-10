@@ -51,6 +51,9 @@ private fun CallReviewRoute(nav: LabNav, id: String) {
     val toast by vm.removal.toast.collectAsStateWithLifecycle()
     val sentToast by vm.sender.toast.collectAsStateWithLifecycle()
     var popupWords by androidx.compose.runtime.remember(id) { androidx.compose.runtime.mutableStateOf(0) }
+    // 🎲 Game feedback's ▶ (the device voice, cache-first TTS).
+    val speakScope = androidx.compose.runtime.rememberCoroutineScope()
+    val reviewSpeaker = androidx.compose.runtime.remember(id) { dev.jeromeswannack.chineselearning.lab.ui.editor.LessonSpeaker(nav.app, speakScope) }
     androidx.compose.runtime.LaunchedEffect(id) {
         popupWords = nav.app.safely("call popup words") { dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationStore.callWords(nav.app, id).size } ?: 0
     }
@@ -63,6 +66,7 @@ private fun CallReviewRoute(nav: LabNav, id: String) {
             onOpenCall = { other -> nav.open(Routes.call(other)) },
             onRefresh = vm::refresh,
             onPlay = vm::play,
+            onSpeak = { text -> reviewSpeaker.speak(text) },
             onMakeCards = vm::makeCards,
             moveCards = dev.jeromeswannack.chineselearning.lab.ui.kit.SourceDeckActions.from(nav.app, "call_flashcards"),
             onOpenDeck = { nav.open(Routes.deck(it)) },

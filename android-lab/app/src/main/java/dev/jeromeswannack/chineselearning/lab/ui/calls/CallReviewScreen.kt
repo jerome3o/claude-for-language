@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -160,6 +161,8 @@ data class CallReviewActions(
     val onOpenCall: (String) -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onPlay: (TranscriptSegmentDto) -> Unit = {},
+    /** 🎲 Game feedback: ▶ a better way to say it (the device voice). */
+    val onSpeak: (String) -> Unit = {},
     val onMakeCards: (words: List<CallReportWordDto>, deckId: String?, deckName: String) -> Unit = { _, _, _ -> },
     /** "Change" after the words went into "From lessons & practice" (null = none: previews). */
     val moveCards: dev.jeromeswannack.chineselearning.lab.ui.kit.SourceDeckActions? = null,
@@ -171,6 +174,48 @@ data class CallReviewActions(
     val onAllSessionNotes: (String) -> Unit = {},
     val removalSheet: dev.jeromeswannack.chineselearning.lab.ui.teaching.RemovalSheetActions = dev.jeromeswannack.chineselearning.lab.ui.teaching.RemovalSheetActions(),
 )
+
+/** 🎲 The lesson's game feedback (web components/calls/GameFeedbackSection.tsx). */
+@Composable
+private fun GameFeedbackCard(items: List<dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback.Item>, headline: String, actions: CallReviewActions) {
+    val look = dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback.toLookAt(items)
+    val fine = items.filter { it !in look }
+    val waiting = dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback.summary(items).waiting > 0
+    LabCard(Modifier.testTag("review-game-feedback")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(headline, color = if (waiting) Color(0xFF9A3412) else Color(0xFF166534), fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).testTag("game-feedback-headline"))
+                if (waiting) Text("↻", color = Lab.colors.accent, fontSize = 20.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).bouncyClickable { actions.onRefresh() }.padding(10.dp))
+            }
+            Text("What you said in the games, as the microphone heard it — a slip may be the transcription, not you.", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
+            look.forEach { it ->
+                val english = it.kind == "english"
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (english) Color(0xFFEFF6FF) else Color(0xFFFFF7ED)).padding(12.dp).testTag("game-feedback-item"),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("${it.activityTitle} · round ${it.round + 1}${if (english) " · 🇬🇧 English" else ""}", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
+                    Text("${if (english) "You said" else "Heard as"}: “${it.heard}”", color = Lab.colors.ink, style = MaterialTheme.typography.bodyMedium)
+                    when {
+                        it.status == "done" && !it.betterHanzi.isNullOrEmpty() -> {
+                            Text(if (english) "IN CHINESE" else "MORE NATURAL", color = Color(0xFF166534), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(it.betterHanzi!!, color = Lab.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                                Text("▶", color = Lab.colors.accent, fontSize = 16.sp, modifier = Modifier.clip(RoundedCornerShape(999.dp)).bouncyClickable { actions.onSpeak(it.betterHanzi!!) }.padding(horizontal = 12.dp, vertical = 8.dp))
+                            }
+                            it.betterPinyin?.let { p -> Text(p, color = Lab.colors.muted, style = MaterialTheme.typography.bodyMedium) }
+                            it.betterEnglish?.let { e -> Text(e, color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall) }
+                        }
+                        it.status == "pending" || it.status == "working" -> Text("Feedback is being written…", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
+                        it.status == "failed" -> Text("Couldn’t write feedback for this one.", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (it.status == "done" && !it.hint.isNullOrEmpty()) Text("💡 ${it.hint}", color = Lab.colors.ink, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (fine.isNotEmpty()) Text("✓ ${fine.size} said naturally", color = Color(0xFF166534), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
 
 /** One activity of the lesson on the review page (web CallReviewPage's "In-call activities"). */
 @Composable
@@ -334,6 +379,12 @@ private fun CallReviewContent(ui: CallReviewUi, actions: CallReviewActions) {
                     }
                 }
             }
+        }
+
+        // 🎲 Game feedback (web GameFeedbackSection): what he said in the games, a more natural way, English → Chinese.
+        dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback.headline(d.game_feedback)?.let { headline ->
+            item { SectionHeader("🎲 Game feedback") }
+            item(key = "game-feedback") { GameFeedbackCard(d.game_feedback, headline, actions) }
         }
 
         // In-call activities played in the lesson: title, score, one line per round.

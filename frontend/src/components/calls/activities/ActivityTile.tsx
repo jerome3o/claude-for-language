@@ -47,6 +47,7 @@ import type { DirectionsPose } from '@shared/call-activities';
 import { ConfettiBurst } from '../../ConfettiBurst';
 import { track } from '../../../services/analytics';
 import type { EnglishCheckState } from '../../../hooks/useGameEnglishCheck';
+import { GAME_VERDICT_LABEL, type GameRoundVerdict } from '@shared/call-activities';
 import './activities.css';
 
 export interface ActivityTileProps {
@@ -75,6 +76,8 @@ export interface ActivityTileProps {
   guest?: boolean;
   /** 🇬🇧 My mic's English check (Chinese only): 'unavailable' shows a quiet note; the game is never blocked. */
   englishCheck?: EnglishCheckState;
+  /** 🎲 Game feedback: this round's ✓ "Good — move on" / ● "Feedback after the call" (the student's device; null = none). */
+  roundVerdict?: GameRoundVerdict | 'checking' | null;
 }
 
 /** The text the asker's "play" plays for this round (quiz audio / the dictation word). */
@@ -84,7 +87,7 @@ export function audioFor(s: ActivitySession): string | null {
   return null;
 }
 
-export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests, englishCheck = 'off', speak: speakOverride, canClose = true, doneNote, guest = false }: ActivityTileProps) {
+export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests, englishCheck = 'off', roundVerdict = null, speak: speakOverride, canClose = true, doneNote, guest = false }: ActivityTileProps) {
   const lessonSpeak = useLessonSpeak();
   const speak = speakOverride ?? lessonSpeak;
   const mine = rolesOf(session, myUserId);
@@ -235,6 +238,12 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
         )}
         {session.phase === 'reveal' && !playIsSession(session.spec.kind) && (
           <PlayStars session={session} round={session.round} bestBefore={bestBefore} side={sideOf} />
+        )}
+        {session.phase === 'reveal' && (roundVerdict === 'good' || roundVerdict === 'later') && (
+          <div className={`gm-verdict ${roundVerdict}`} role="status" data-testid="game-round-verdict" data-verdict={roundVerdict}>
+            {GAME_VERDICT_LABEL[roundVerdict]}
+            {roundVerdict === 'later' && <span className="gm-verdict-sub">tips on what you said, on the lesson page</span>}
+          </div>
         )}
         {session.chinese_only && session.phase !== 'done' && (
           <EnglishFlags session={session} me={myUserId} act={act} round={playIsSession(session.spec.kind) ? null : session.round} />

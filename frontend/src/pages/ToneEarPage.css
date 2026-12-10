@@ -1,0 +1,618 @@
+/* 🎧 Tone ear (pages/ToneEarPage.tsx, docs/TONES.md). Mobile first (Pixel Fold folded, 412px); from 640px the page
+   stays a centred column. Result colours are the shared result tokens; big tap targets for quick-fire answers. */
+
+.te-page {
+  width: 100%;
+  box-sizing: border-box;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0.75rem 1rem 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.te-top {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.te-close {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.te-title {
+  font-size: 1.35rem;
+  margin: 0;
+}
+
+.te-title-zh {
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--color-text-light);
+  margin-left: 0.25rem;
+}
+
+.te-blurb {
+  color: var(--color-text-light);
+  font-size: 1rem;
+  line-height: 1.5;
+  margin: 0 0 0.75rem;
+}
+
+.te-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  font-size: 0.95rem;
+  color: var(--color-text-light);
+}
+
+.te-stats strong {
+  color: var(--color-text);
+  font-size: 1.1rem;
+}
+
+.te-mates {
+  margin: 0.4rem 0 0;
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+
+.te-note {
+  margin: 0.6rem 0 0;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-md);
+  font-size: 0.95rem;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--result-pending) 8%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--result-pending) 30%, transparent);
+}
+
+.te-note--warn {
+  color: var(--result-wrong-ink);
+  background: color-mix(in srgb, var(--result-wrong) 8%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--result-wrong) 30%, transparent);
+}
+
+.te-h2 {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-light);
+  margin: 1rem 0 0.4rem;
+}
+
+.te-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.te-mode {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: left;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--btn-outline);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  min-height: 60px;
+}
+
+.te-mode:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.te-mode.is-on {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface));
+  box-shadow: 0 0 0 1px var(--color-primary) inset;
+}
+
+.te-mode-icon {
+  font-size: 1.4rem;
+  width: 2rem;
+  text-align: center;
+  flex: none;
+}
+
+.te-mode-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.te-mode-title {
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.te-mode-desc {
+  font-size: 0.85rem;
+  color: var(--color-text-light);
+}
+
+.te-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  margin-top: 0.6rem;
+  font-size: 1rem;
+}
+
+.te-toggle input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.te-ear {
+  margin-top: 0.25rem;
+}
+
+.te-ear-line {
+  margin: 0.25rem 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.te-ear-line--ok {
+  font-weight: 500;
+  color: var(--color-text-light);
+}
+
+.te-ear-foot {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--color-text-light);
+}
+
+.te-acc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
+}
+
+.te-acc-chip {
+  font-size: 0.85rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.te-page > .page-footer {
+  margin-top: auto;
+}
+
+/* ---- the round ---- */
+
+.te-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.te-bar .btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.te-progress {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.te-progress-n {
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.te-progress-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.te-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+  transition: width 0.25s ease-out;
+}
+
+.te-tally {
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--result-right-ink);
+  min-width: 3.5rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.te-streak {
+  color: var(--color-text);
+}
+
+.te-prompt {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.te-again {
+  color: var(--result-wrong-ink);
+  font-weight: 600;
+}
+
+.te-listen {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.te-play {
+  flex: 1;
+  min-height: 64px;
+  border-radius: var(--radius-lg);
+  border: none;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.te-play.is-playing {
+  animation: te-pulse 1s ease-in-out infinite;
+}
+
+@keyframes te-pulse {
+  50% { filter: brightness(1.15); }
+}
+
+.te-slow {
+  min-height: 64px;
+  padding: 0 0.9rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--btn-outline);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.te-hint {
+  margin: -0.25rem 0 0.6rem;
+  font-size: 0.85rem;
+  color: var(--color-text-light);
+  text-align: center;
+}
+
+.te-choices {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+}
+
+.te-choices--tones {
+  grid-template-columns: 1fr 1fr;
+}
+
+.te-choice {
+  position: relative;
+  min-height: 92px;
+  padding: 0.6rem 0.5rem;
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.08s ease-out, border-color 0.15s, background 0.15s;
+}
+
+.te-choice:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.te-choice:disabled {
+  cursor: default;
+}
+
+.te-choice-hanzi {
+  font-size: 2rem;
+  line-height: 1.15;
+}
+
+.te-choice-pinyin {
+  font-size: 1.45rem;
+  font-weight: 600;
+}
+
+.te-choice-sub {
+  font-size: 1rem;
+  color: var(--color-text-light);
+}
+
+.te-choice-en {
+  font-size: 0.85rem;
+  color: var(--color-text-light);
+  text-align: center;
+  line-height: 1.25;
+}
+
+.te-choice.is-right {
+  border-color: var(--result-right);
+  background: color-mix(in srgb, var(--result-right) 14%, var(--color-surface));
+}
+
+.te-choice.is-wrong {
+  border-color: var(--result-wrong);
+  background: color-mix(in srgb, var(--result-wrong) 12%, var(--color-surface));
+}
+
+.te-choice.is-dim {
+  opacity: 0.55;
+}
+
+.te-choice-mark {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.5rem;
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+
+.te-choice.is-right .te-choice-mark {
+  color: var(--result-right-ink);
+}
+
+.te-choice.is-wrong .te-choice-mark {
+  color: var(--result-wrong-ink);
+}
+
+.te-result {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.te-result-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  color: var(--rs-ink);
+  font-weight: 700;
+}
+
+.te-result-icon {
+  font-size: 1.2rem;
+}
+
+.te-result-hanzi {
+  font-size: 1.35rem;
+}
+
+.te-result-pinyin {
+  font-size: 1.05rem;
+}
+
+.te-result-en {
+  color: var(--color-text-light);
+  font-size: 0.95rem;
+}
+
+.te-result-sentence {
+  margin-top: 0.4rem;
+  font-size: 1.1rem;
+}
+
+.te-result-sub {
+  font-size: 0.9rem;
+  color: var(--color-text-light);
+}
+
+.te-side {
+  margin-top: 0.6rem;
+}
+
+.te-side-label {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-light);
+}
+
+.te-side-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.5rem;
+}
+
+.te-side-btn {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--btn-outline);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.te-side-btn.is-answer {
+  border-color: var(--result-right);
+}
+
+.te-side-btn.is-playing {
+  box-shadow: 0 0 0 2px var(--color-primary) inset;
+}
+
+.te-side-play {
+  color: var(--color-primary);
+  font-size: 1rem;
+}
+
+.te-side-hanzi {
+  font-size: 1.25rem;
+}
+
+.te-side-py {
+  font-size: 0.95rem;
+  color: var(--color-text-light);
+}
+
+.te-side-sentence {
+  margin-top: 0.5rem;
+  min-height: 44px;
+  width: 100%;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--btn-outline);
+  background: transparent;
+  color: var(--color-text);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.te-actions {
+  margin-top: auto;
+}
+
+.te-foot-hint {
+  margin: 0;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-light);
+}
+
+/* ---- the end ---- */
+
+.te-end {
+  text-align: center;
+  padding: 1.5rem 0 0.5rem;
+}
+
+.te-end-kicker {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.te-end-score {
+  margin: 0.25rem 0;
+  font-size: 3rem;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+
+.te-end-acc {
+  margin: 0;
+  color: var(--color-text-light);
+}
+
+.te-end-best {
+  margin: 0.5rem 0 0;
+  font-weight: 600;
+}
+
+.te-end-best.is-new {
+  color: var(--result-right-ink);
+  font-size: 1.15rem;
+  animation: te-pop 0.6s ease-out both;
+}
+
+@keyframes te-pop {
+  0% { transform: scale(0.5); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+.te-misses {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.te-miss {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem;
+}
+
+.te-miss-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.te-miss-right {
+  font-size: 1.1rem;
+}
+
+.te-miss-py,
+.te-miss-en {
+  font-size: 0.9rem;
+  color: var(--color-text-light);
+}
+
+.te-miss-you {
+  font-size: 0.9rem;
+  color: var(--result-wrong-ink);
+}
+
+.te-play-sm {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--btn-outline);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.te-end-actions {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.te-end-actions .btn {
+  flex: 1;
+  min-height: 48px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .te-play.is-playing,
+  .te-end-best.is-new {
+    animation: none;
+  }
+}

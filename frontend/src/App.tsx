@@ -72,6 +72,7 @@ const ReadersListPage = lazy(() => import('./pages/ReadersListPage').then(m => (
 const LessonNotesPage = lazy(() => import('./pages/LessonNotesPage').then(m => ({ default: m.LessonNotesPage })));
 const StrokePracticePage = lazy(() => import('./pages/StrokePracticePage').then(m => ({ default: m.StrokePracticePage })));
 const DatesGamePage = lazy(() => import('./pages/DatesGamePage').then(m => ({ default: m.DatesGamePage })));
+const ToneEarPage = lazy(() => import('./pages/ToneEarPage').then(m => ({ default: m.ToneEarPage })));
 const MiniLessonsPage = lazy(() => import('./pages/MiniLessonsPage').then(m => ({ default: m.MiniLessonsPage })));
 const RevisionPoolPage = lazy(() => import('./pages/RevisionPoolPage').then(m => ({ default: m.RevisionPoolPage })));
 const LessonReplayPage = lazy(() => import('./pages/LessonReplayPage').then(m => ({ default: m.LessonReplayPage })));
@@ -654,6 +655,8 @@ function AppRoutes() {
       <Route path="/practice/strokes" element={<ProtectedRoute><Header /><StrokePracticePage /></ProtectedRoute>} />
       {/* 📅 Dates by ear (docs/DATES_GAME.md): a timed listening round — immersive, its own chrome. */}
       <Route path="/practice/dates" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load Dates by ear"><DatesGamePage /></ErrorBoundary></ProtectedRoute>} />
+      {/* 🎧 Tone ear (docs/TONES.md): quick-fire tone listening from his own words — immersive, its own chrome. */}
+      <Route path="/practice/tones" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load Tone ear"><ToneEarPage /></ErrorBoundary></ProtectedRoute>} />
       <Route
         path="/quests"
         element={

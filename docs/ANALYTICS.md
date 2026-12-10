@@ -417,6 +417,9 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 |---|---|---|
 | `dates.start` | `level`, `duration`, `offline` | Started a 📅 Dates by ear round (docs/DATES_GAME.md). |
 | `dates.finish` | `level`, `duration`, `right`, `total`, `best` | A Dates by ear round ran out of time (or was ended); `best` = a new best on this device. |
+| `tone_ear.start` | `mode`, `groups`, `questions`, `offline` | Started a 🎧 Tone ear round (docs/TONES.md; `mode` = the mode played, `groups` = his exact tone-mate groups). |
+| `tone_ear.finish` | `mode`, `right`, `total`, `streak`, `best`, `ended_early` | A Tone ear round ended (`best` = a new best for the mode on this device; `ended_early` = ✕). |
+| `tone_ear.sentences_queued` | `count` | Server: opening Tone ear queued In a sentence frames for `count` tone-mate groups (capped per day). |
 
 ### lessons
 

@@ -26,6 +26,7 @@ export type AnalyticsArea =
   | 'quests'
   | 'picture_hunt'
   | 'dates'
+  | 'tone_ear'
   | 'idioms'
   | 'meme_review'
   | 'clips'
@@ -232,6 +233,8 @@ export const ANALYTICS_EVENTS = {
   'in_person.audio_play': e('calls', '🤝 In-person games: played back a game’s recording (where = result | history).', ['where']),
   'call.game_english': e('calls', '🇬🇧 Chinese only: English counted during an in-call game round (sent by the speaker’s device when its own mic heard it; activity_kind; words = counted English words; role = a | b | solo). Never the words themselves.', ['activity_kind', 'words', 'role']),
   'call.game_english_dismiss': e('calls', '🇬🇧 Chinese only: “That wasn’t English” on a flag (activity_kind; mine = the flag was my own; phase = play | reveal | done).', ['activity_kind', 'mine', 'phase']),
+  'call.game_round_check': e('calls', '🎲 Game feedback: a round’s instant read came back on the student’s device (verdict = good | later | none; activity_kind; english_count = English stretches sent; ms = round trip). Never the words.', ['verdict', 'activity_kind', 'english_count', 'ms']),
+  'call.game_feedback_view': e('calls', '🎲 Game feedback: the call review page showed the game feedback (items, ready, waiting; role = student | tutor).', ['items', 'ready', 'waiting', 'role']),
   'call.game_english_listen': e('calls', '🇬🇧 Chinese only: the game English check’s mic stream changed state (state = connecting | listening | unavailable | paused | idle; reason = no_key | no_provider | socket | closed | recorder | soniox_<code> | none).', ['state', 'reason']),
   'call.activity_word_add': e('calls', 'In-call activity "Words you needed": added a word as a card.', ['activity_kind', 'word_kind', 'where']),
   'call.directions_round': e('calls', '🧭 Directions: a round ended (sent once, by the guide / solo player). outcome = found | skipped; city = the map id.', ['city', 'outcome', 'duration_ms', 'lost_pings', 'solo']),
@@ -325,6 +328,9 @@ export const ANALYTICS_EVENTS = {
   'picture_hunt.play_done': e('picture_hunt', 'Finished a picture hunt round.', ['found', 'total', 'gave_up']),
   'dates.start': e('dates', 'Started a 📅 Dates by ear round (docs/DATES_GAME.md; level = 1 | 2 | 3; duration = seconds; offline = played from the clips on the device).', ['level', 'duration', 'offline']),
   'dates.finish': e('dates', 'A 📅 Dates by ear round ran out of time (right / total = dates answered; best = a new best for this level + duration on this device).', ['level', 'duration', 'right', 'total', 'best']),
+  'tone_ear.start': e('tone_ear', 'Started a 🎧 Tone ear round (docs/TONES.md; mode = mix | word | tones | sentence — the mode played; groups = his exact tone-mate groups; questions = the round size; offline = no connection).', ['mode', 'groups', 'questions', 'offline']),
+  'tone_ear.finish': e('tone_ear', 'Finished a 🎧 Tone ear round (right / total = answers incl. the misses asked again; streak = longest run right; best = a new best for this mode on this device; ended_early = ✕ before the last question).', ['mode', 'right', 'total', 'streak', 'best', 'ended_early']),
+  'tone_ear.sentences_queued': e('tone_ear', 'Opening 🎧 Tone ear queued In a sentence frames for his tone-mate groups (count = groups queued, capped per day).', ['count'], { server: true }),
   'idioms.open': e('idioms', 'Opened a 成语 idiom page (source = list / search / explorer / related; cached = read from the device).', ['source', 'cached']),
   'idioms.generate': e('idioms', 'An idiom entry started generating (status after the request; retry = Retry after a failure).', ['status', 'retry'], { server: true }),
   'idioms.add_card': e('idioms', '"+ Add as card" from an idiom page.', []),
@@ -689,6 +695,7 @@ export const ANALYTICS_EVENTS = {
   'server.word_tags_backfill': e('server', "Untagged (or outdated-version) notes were queued for the AI word tags (via = sync — the hourly background fill — or api — POST /api/notes/word-tags/backfill / MCP).", ['queued', 'via'], { server: true }),
   'server.explanations_rewritten': e('server', 'Card explanations (fun_facts) were rewritten in plain reference style: count = notes changed, skipped = notes left as they were (the rewrite still read as a performance, or the call failed); via = job (POST /api/me/notes/rewrite-explanations) | polish (one repair round on an AI-written card).', ['count', 'skipped', 'via'], { server: true }),
   'server.prepared_activities': e('server', 'In-call activities were prepared for a student\'s next lesson (trigger = lesson | nightly | manual; count written, refused after repair, model rounds, tokens, ms).', ['trigger', 'count', 'refused', 'rounds', 'input_tokens', 'output_tokens', 'ms'], { server: true }),
+  'server.game_feedback': e('server', '🎲 Game feedback: the after-the-call job wrote a call’s feedback (items = how many; ok = the model answered; ms). Never the words.', ['items', 'ok', 'ms'], { server: true }),
   'server.recording_check': e('server', 'A pronunciation recording was checked (transcript + Azure score).', ['scored', 'match', 'note', 'audio_ms'], { server: true }),
   'server.coach_auto_detect': e('server', 'A coach conversation started WITHOUT an action (old clients).', [], { server: true, replacedBy: 'coach.start' }),
   'server.study_session_api': e('server', 'POST /api/study/sessions — kept only for old clients.', [], { server: true, replacedBy: 'study.session_start' }),
