@@ -57,6 +57,9 @@ const AI_PATHS: RegExp[] = [
   // calls must never use up the 30-an-hour job budget of audio lessons / readers.
   /^\/api\/notes\/[^/]+\/generate-multiple-choice$/,
   /^\/api\/notes\/multiple-choice\/prefetch$/,
+  // 🎧 Tone ear (docs/TONES.md): opening it queues a few groups' sentence frames (one small call each, capped per day).
+  // `ai`, not `jobs`, for the same reason: opening a practice page must not use up the job budget.
+  /^\/api\/tone-ear\/sentences$/,
   /^\/api\/lessons\/answer-check(\/|$)/,
   /^\/api\/lessons\/choice-correction$/,
   /^\/api\/lessons\/sentence-feedback$/,
