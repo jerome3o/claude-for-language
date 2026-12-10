@@ -105,6 +105,8 @@ const RealVoicesSourcePage = lazy(() => import('./pages/RealVoicesSourcePage').t
 const WatchSharePage = lazy(() => import('./pages/WatchSharePage').then(m => ({ default: m.WatchSharePage })));
 // 📱 Phone practice (docs/PHONE_PRACTICE.md): the simulated apps live only in these chunks.
 const ConversationPage = lazy(() => import('./pages/ConversationPage').then(m => ({ default: m.ConversationPage })));
+const InPersonPage = lazy(() => import('./pages/InPersonPage').then(m => ({ default: m.InPersonPage })));
+const InPersonGamePage = lazy(() => import('./pages/InPersonGamePage').then(m => ({ default: m.InPersonGamePage })));
 const ConversationHistoryPage = lazy(() => import('./pages/ConversationHistoryPage').then(m => ({ default: m.ConversationHistoryPage })));
 const ConversationSessionPage = lazy(() => import('./pages/ConversationHistoryPage').then(m => ({ default: m.ConversationSessionPage })));
 const PhonePracticePage = lazy(() => import('./pages/PhonePracticePage').then(m => ({ default: m.PhonePracticePage })));
@@ -690,6 +692,9 @@ function AppRoutes() {
       <Route path="/conversation" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't start the conversation helper"><ConversationPage /></ErrorBoundary></ProtectedRoute>} />
       <Route path="/conversation/history" element={<ProtectedRoute><Header /><ConversationHistoryPage /></ProtectedRoute>} />
       <Route path="/conversation/history/:id" element={<ProtectedRoute><Header /><ConversationSessionPage /></ProtectedRoute>} />
+      {/* 🤝 Games in person (docs/IN_PERSON_GAMES.md): pick a game + past games; one game (immersive). The guest's page is play.html (/play). */}
+      <Route path="/in-person" element={<ProtectedRoute><Header /><InPersonPage /></ProtectedRoute>} />
+      <Route path="/in-person/:id" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't open the game"><InPersonGamePage /></ErrorBoundary></ProtectedRoute>} />
       <Route path="/phone" element={<ProtectedRoute><Header /><PhonePracticePage /></ProtectedRoute>} />
       <Route path="/phone/:id" element={<ProtectedRoute><ErrorBoundary fallbackTitle="Couldn't load this task"><PhoneScenarioPage /></ErrorBoundary></ProtectedRoute>} />
       {/* 梗 Meme review (prototype, docs/MEME_REVIEW.md): one issue a month. */}

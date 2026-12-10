@@ -1,7 +1,9 @@
 /**
  * PlayRoom — one Durable Object per 🤝 in-person game (idFromName(gameId); docs/IN_PERSON_GAMES.md).
  *
- * Two phones side by side play a game of the in-call games menu without a call: the learner's (the
+ * Two phones side by side play a game of the in-call games menu without a call (the turn-based ones,
+ * the live 🛋️ Arrange the room — its moves are actions like any other — and the 🧭 3D city walk, whose
+ * walker's pose is relayed between the phones exactly as the CallRoom does): the learner's (the
  * HOST, signed in) and the other person's (the GUEST, a public web page opened from the link). The room
  * owns the game exactly like the CallRoom owns an in-call activity — the same `ActivitySession` and the
  * same reducer (`reduceActivity`, shared/call-activities/engine.ts), so every game works unchanged —
@@ -29,6 +31,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from '../types';
 import { reduceActivity, ARRANGE_MOVES_PER_SECOND, type ActivitySession } from '@shared/call-activities';
+import { MAX_POSE_MESSAGE_CHARS, poseBucket, sanitizePose } from '@shared/call-activities/directions';
 import {
   IN_PERSON_GUEST,
   IN_PERSON_HOST,
@@ -84,6 +87,8 @@ const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numb
 export class PlayRoom extends DurableObject<Env> {
   private metaCache: Meta | null = null;
   private budgets = new Map<string, { tokens: number; at: number }>();
+  /** 🧭 Directions: each socket's pose rate limit (the call's `poseBucket`). */
+  private poseBuckets = new Map<string, { tokens: number; at: number }>();
   private moves = new Map<string, { tokens: number; at: number }>();
 
   // ---------------------------------------------------------------- state
@@ -215,6 +220,11 @@ export class PlayRoom extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const a = ws.deserializeAttachment() as Attachment | null;
     if (!a || a.left || typeof raw !== 'string' || raw.length > MAX_PLAY_MESSAGE_CHARS) return;
+    // 🧭 Directions poses come ~10 times a second: their own small bound and rate limit, before anything else.
+    if (raw.startsWith('{"type":"pose"')) {
+      if (raw.length <= MAX_POSE_MESSAGE_CHARS && a.claimed) await this.relayPose(ws, a, raw);
+      return;
+    }
     if (!this.takeToken(this.budgets, a.clientId, MESSAGES_PER_SECOND, MESSAGES_PER_SECOND * 2)) return;
     let msg: PlayClientMessage;
     try {
@@ -281,6 +291,28 @@ export class PlayRoom extends DurableObject<Env> {
       default:
         return;
     }
+  }
+
+  /**
+   * 🧭 Directions: relay the walker's pose to the other phone — never stored, never part of the session.
+   * Dropped unless it is the walker (role a) of the running directions session, a valid pose, within the rate.
+   */
+  private async relayPose(ws: WebSocket, a: Attachment, raw: string): Promise<void> {
+    let msg: { session_id?: unknown; p?: unknown };
+    try {
+      msg = JSON.parse(raw) as typeof msg;
+    } catch {
+      return;
+    }
+    const p = sanitizePose(msg.p);
+    if (!p || typeof msg.session_id !== 'string') return;
+    const { bucket, ok } = poseBucket(this.poseBuckets.get(a.clientId), Date.now());
+    this.poseBuckets.set(a.clientId, bucket);
+    if (!ok) return;
+    const cur = await this.session();
+    const me = a.side === 'host' ? IN_PERSON_HOST : IN_PERSON_GUEST;
+    if (!cur || cur.spec.kind !== 'directions' || cur.session_id !== msg.session_id || cur.roles.a !== me || cur.phase === 'done') return;
+    for (const { ws: w, a: t } of this.live()) if (w !== ws && t.claimed) this.send(w, { type: 'pose', session_id: cur.session_id, p });
   }
 
   /** A guest page's first frame: take the free seat, come back to it with the key, or be refused. */
@@ -437,6 +469,7 @@ export class PlayRoom extends DurableObject<Env> {
       }
     }
     this.budgets.delete(a?.clientId ?? '');
+    this.poseBuckets.delete(a?.clientId ?? '');
     this.moves.delete(a?.clientId ?? '');
     await this.broadcastState();
   }

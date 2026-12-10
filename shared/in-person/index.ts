@@ -21,8 +21,10 @@ import {
   type ActivityAction,
   type ActivitySession,
   type ActivitySpec,
+  type DirectionsPose,
   type MenuGame,
 } from '../call-activities';
+import { buildDirectionsSpec } from '../directions/spec';
 
 /** The pseudo user ids in an in-person session (never a real user id). */
 export const IN_PERSON_HOST = 'host';
@@ -79,9 +81,13 @@ export function sanitizeGuestName(raw: unknown): string {
     .trim();
 }
 
-/** The games that can be played in person: every menu game but the 🧭 3D city walks (they need a computer). */
+/**
+ * The games that can be played in person: every game of the menu — the turn-based ones, the live 🛋️ Arrange
+ * the room, and the 🧭 3D city walks (web only: the walker's pose is relayed like in a call). Not Review
+ * together (it needs a tutor and a student) and not a tutor's prepared one-off.
+ */
 export function inPersonGames(): MenuGame[] {
-  return menuGames().filter((g) => !g.web_only && g.kind !== 'directions');
+  return menuGames();
 }
 
 let ids: Set<string> | null = null;
@@ -93,7 +99,7 @@ export function isInPersonGame(activityId: unknown): activityId is string {
 
 /** The spec of an in-person game (null = not one). */
 export function inPersonSpec(activityId: unknown): ActivitySpec | null {
-  return isInPersonGame(activityId) ? findActivity(activityId) : null;
+  return isInPersonGame(activityId) ? (findActivity(activityId) ?? buildDirectionsSpec(activityId)) : null;
 }
 
 /**
@@ -256,7 +262,9 @@ export type PlayClientMessage =
   | { type: 'action'; session_id: string; action: unknown }
   | { type: 'release_guest' }
   | { type: 'end' }
-  | { type: 'ping'; t?: number };
+  | { type: 'ping'; t?: number }
+  // 🧭 Directions: the walker's pose (~10 Hz), relayed to the other phone, never stored.
+  | { type: 'pose'; session_id: string; p: DirectionsPose };
 
 /** Messages the room sends. */
 export type PlayServerMessage =
@@ -264,6 +272,7 @@ export type PlayServerMessage =
   | { type: 'state'; server_time: number; lobby: PlayLobby; session: ActivitySession | null }
   | { type: 'refused'; reason: 'taken' | 'ended' | 'released' }
   | { type: 'pong'; t: number }
+  | { type: 'pose'; session_id: string; p: DirectionsPose }
   | { type: 'error'; message: string };
 
 /** One line for the host's lobby. */

@@ -37,7 +37,7 @@ import {
 import { useLessonSpeak } from '../../editor/useLessonSpeak';
 import { createAudioPlayer } from '../../../utils/audioPlayback';
 import { getAudioUrl } from '../../../api/client';
-import { ActivityBody, NeededWords } from './ActivityViews';
+import { ActivityBody, ActivityGuestContext, NeededWords } from './ActivityViews';
 import { reviewClipKey } from './ReviewView';
 import { BillAnswerKey } from './BillView';
 import { Stars } from './ScenarioView';
@@ -63,6 +63,15 @@ export interface ActivityTileProps {
   updateReady?: boolean;
   /** 🎲 The student's best per game (the ★ before this session decides "New best!"). */
   bests?: Readonly<Record<string, GameBest>>;
+  /**
+   * 🤝 In person (docs/IN_PERSON_GAMES.md): how this device plays a round's audio (the guest page: its own
+   * speech, no account); whether the ✕ shows (the guest can't close the game); the results' last line;
+   * `guest` hides "+ Add as card" (no account to add to).
+   */
+  speak?: (text: string) => void;
+  canClose?: boolean;
+  doneNote?: string;
+  guest?: boolean;
 }
 
 /** The text the asker's "play" plays for this round (quiz audio / the dictation word). */
@@ -72,8 +81,9 @@ export function audioFor(s: ActivitySession): string | null {
   return null;
 }
 
-export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests }: ActivityTileProps) {
-  const speak = useLessonSpeak();
+export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests, speak: speakOverride, canClose = true, doneNote, guest = false }: ActivityTileProps) {
+  const lessonSpeak = useLessonSpeak();
+  const speak = speakOverride ?? lessonSpeak;
   const mine = rolesOf(session, myUserId);
   const solo = mine.length === 2;
   const [viewAs, setViewAs] = useState<ActivityRole>('a');
@@ -158,6 +168,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   ];
 
   return (
+    <ActivityGuestContext.Provider value={guest}>
     <div className="call-tile-body act" data-testid="activity-tile" data-kind={session.spec.kind} data-phase={session.phase} data-round={session.round}>
       <div className="act-bar">
         <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : session.spec.kind === 'scenario' ? session.spec.emoji : info.icon}</span>
@@ -192,7 +203,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
             )}
           </span>
         )}
-        <button type="button" className="act-btn act-close" onClick={close} title="Close the activity (for both)" aria-label="Close the activity" data-testid="activity-close">✕</button>
+        {canClose && <button type="button" className="act-btn act-close" onClick={close} title="Close the activity (for both)" aria-label="Close the activity" data-testid="activity-close">✕</button>}
       </div>
       {session.spec.kind === 'directions' && session.phase !== 'done' && poses && sendPose ? (
         <div className="act-scroll dir-scroll">
@@ -220,13 +231,14 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
           <PlayStars session={session} round={session.round} bestBefore={bestBefore} side={sideOf} />
         )}
         {session.phase === 'done' ? (
-          <ActivityDone session={session} canRestart={can({ type: 'restart' })} act={act} close={close} bestBefore={bestBefore} side={sideOf} />
+          <ActivityDone session={session} canRestart={can({ type: 'restart' })} act={act} close={close} bestBefore={bestBefore} side={sideOf} note={doneNote} canClose={canClose} />
         ) : (
           <ActivityBody session={session} me={myUserId} role={role} host={host} act={act} can={can} speak={speak} now={now} />
         )}
       </div>
       )}
     </div>
+    </ActivityGuestContext.Provider>
   );
 }
 
@@ -278,7 +290,7 @@ function PlayStars({ session, round, bestBefore, side, whole = false }: { sessio
   );
 }
 
-function ActivityDone({ session, canRestart, act, close, bestBefore, side }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void; bestBefore: number | null; side: string }) {
+function ActivityDone({ session, canRestart, act, close, bestBefore, side, note, canClose = true }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void; bestBefore: number | null; side: string; note?: string; canClose?: boolean }) {
   const sum = activitySummary(session);
   return (
     <div className="act-done" data-testid="activity-done">
@@ -314,10 +326,10 @@ function ActivityDone({ session, canRestart, act, close, bestBefore, side }: { s
       </ul>
       <NeededWords session={session} where="summary" />
       {session.spec.kind === 'bill' && <BillAnswerKey spec={session.spec} round={null} />}
-      <p className="act-muted">Kept with this lesson — it shows on the review page and the homework assistant reads it.</p>
+      <p className="act-muted">{note ?? 'Kept with this lesson — it shows on the review page and the homework assistant reads it.'}</p>
       <div className="act-actions">
         {canRestart && <button type="button" className="act-primary secondary" onClick={() => act({ type: 'restart' })} data-testid="activity-again">↻ Play again</button>}
-        <button type="button" className="act-primary" onClick={close} data-testid="activity-done-close">Close</button>
+        {canClose && <button type="button" className="act-primary" onClick={close} data-testid="activity-done-close">Close</button>}
       </div>
     </div>
   );

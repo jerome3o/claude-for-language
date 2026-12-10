@@ -138,8 +138,8 @@ describe('in-person games: the link', () => {
     await expect(rotateToken(db, 'someone-else', row.id)).rejects.toBeInstanceOf(InPersonError);
   });
 
-  it('refuses a game that can’t be played in person (a 3D city walk, Review together, unknown)', async () => {
-    for (const id of ['directions:shanghai', 'review-together', 'nope', 42]) {
+  it('refuses a game that can’t be played in person (Review together, a prepared one-off, unknown)', async () => {
+    for (const id of ['directions:atlantis', 'review-together', 'prepared:abc', 'nope', 42]) {
       await expect(createInPersonGame(db, HOST, id, true)).rejects.toMatchObject({ status: 400 });
     }
   });
@@ -266,6 +266,30 @@ describe('PlayRoom', () => {
     await say(again, { type: 'hello' });
     expect(again.of('refused')[0].reason).toBe('ended');
     expect((await listInPersonGames(db, HOST))[0]).toMatchObject({ id: row.id, status: 'ended', title: expect.any(String) });
+  });
+});
+
+describe('PlayRoom: 🧭 the city walk', () => {
+  it('relays the walker’s pose to the other phone only — not the guide’s, not a stale session, not stored', async () => {
+    const { ctx, join, say } = await openGame('directions:clocktower');
+    const host = join('host');
+    const guest = join('guest');
+    await say(guest, { type: 'hello' });
+    await say(guest, { type: 'ready' });
+    const s = host.last().session!;
+    expect(s.spec.kind).toBe('directions');
+    const walker = s.roles.a === 'host' ? host : guest;
+    const guide = walker === host ? guest : host;
+    await say(walker, { type: 'pose', session_id: s.session_id, p: [1, 1.6, 2, 0.5, 0] });
+    expect(guide.of('pose')).toEqual([{ type: 'pose', session_id: s.session_id, p: [1, 1.6, 2, 0.5, 0] }]);
+    expect(walker.of('pose')).toEqual([]);
+    // The guide can't send one; a bad pose / an old session is dropped.
+    await say(guide, { type: 'pose', session_id: s.session_id, p: [1, 1, 1, 0, 0] });
+    await say(walker, { type: 'pose', session_id: 'old', p: [1, 1, 1, 0, 0] });
+    await say(walker, { type: 'pose', session_id: s.session_id, p: [1, 'x', 1, 0, 0] });
+    expect(guide.of('pose')).toHaveLength(1);
+    expect(walker.of('pose')).toHaveLength(0);
+    expect([...ctx.store.keys()].some((k) => k.includes('pose'))).toBe(false);
   });
 });
 

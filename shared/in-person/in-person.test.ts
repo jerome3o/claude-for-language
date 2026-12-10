@@ -6,6 +6,7 @@ import {
   firstName,
   guestLink,
   inPersonGames,
+  inPersonSpec,
   isInPersonGame,
   lobbyLine,
   sanitizeGuestName,
@@ -18,12 +19,15 @@ import {
 const TOKEN = 'A'.repeat(20) + '-_' + 'b'.repeat(21);
 
 describe('in-person games', () => {
-  it('lists every menu game but the 3D city walks', () => {
+  it('lists every menu game — the live ones (arrange, the 3D city walks) too — but not Review together', () => {
     const games = inPersonGames();
     expect(games.length).toBeGreaterThan(40);
-    expect(games.some((g) => g.kind === 'directions' || g.web_only)).toBe(false);
+    expect(games.some((g) => g.kind === 'directions')).toBe(true);
+    expect(games.some((g) => g.kind === 'arrange')).toBe(true);
     expect(isInPersonGame('describe-food-1')).toBe(true);
-    expect(isInPersonGame('directions:shanghai')).toBe(false);
+    const walk = games.find((g) => g.kind === 'directions')!;
+    expect(isInPersonGame(walk.id)).toBe(true);
+    expect(inPersonSpec(walk.id)?.kind).toBe('directions');
     expect(isInPersonGame('review-together')).toBe(false);
     expect(isInPersonGame(undefined)).toBe(false);
   });

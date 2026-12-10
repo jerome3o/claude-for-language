@@ -106,6 +106,8 @@ const IMMERSIVE = [
   /^\/phone\/[^/]+\/?$/,
   // 📅 Dates by ear (docs/DATES_GAME.md): a timed round — its own chrome.
   /^\/practice\/dates\/?$/,
+  // 🤝 Games in person (docs/IN_PERSON_GAMES.md): one game.
+  /^\/in-person\/[^/]+\/?$/,
   // 💬 Conversation helper: the live screen (dark, phone on the table).
   /^\/conversation\/?$/,
   // 📺 Watch (docs/WATCH.md): the player.

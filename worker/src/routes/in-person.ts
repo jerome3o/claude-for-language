@@ -4,10 +4,10 @@
  * The host (signed in, auth middleware):
  *   GET    /in-person                     → { games: InPersonGameView[] } (his last 30, newest first)
  *   GET    /in-person/bests               → { bests: GameBest[] } (his best per game — the picker's ★)
- *   POST   /in-person { activity_id, record } → { game, token } — the guest link is `<app>/play#<token>`
+ *   POST   /in-person { activity_id, record } → { game, token, app_url } — the guest link is `<app_url>/play#<token>`
  *                                             (the token is shown once; only its hash is stored)
  *   GET    /in-person/:id                 → { game }
- *   POST   /in-person/:id/link            → { token } — a new link (the old one stops working)
+ *   POST   /in-person/:id/link            → { token, app_url } — a new link (the old one stops working)
  *   POST   /in-person/:id/join            → { ticket, ws_path } — a one-minute ticket for the PlayRoom socket
  *   POST   /in-person/:id/end             → { game } — ends it (the guest page is told and closed)
  *   PUT    /in-person/:id/audio?ms=       raw webm / ogg / m4a / wav (≤ 60 MB) → { game } — the host's recording
@@ -44,6 +44,7 @@ import { verifyMediaToken } from '../services/media-signing';
 import { getSessionWithUser } from '../services/auth';
 import { serveAudio } from './podcasts';
 import { trackServer } from '../services/analytics/server-events';
+import { resolveFrontendUrl } from '../services/hosts';
 
 const inPerson = new Hono<{ Bindings: Env }>();
 
@@ -70,7 +71,7 @@ inPerson.post('/in-person', async (c) => {
     const user = c.get('user');
     const { row, token } = await createInPersonGame(c.env.DB, user.id, body?.activity_id, body?.record !== false);
     void trackServer('server.in_person_created', { activity_kind: row.kind, record: row.record === 1 }, { env: c.env, userId: user.id });
-    return c.json({ game: viewOf(row), token });
+    return c.json({ game: viewOf(row), token, app_url: resolveFrontendUrl(c.req.raw, c.env) });
   } catch (error) {
     return fail(c, error);
   }
@@ -86,7 +87,7 @@ inPerson.get('/in-person/:id', async (c) => {
 
 inPerson.post('/in-person/:id/link', async (c) => {
   try {
-    return c.json({ token: await rotateToken(c.env.DB, c.get('user').id, c.req.param('id')) });
+    return c.json({ token: await rotateToken(c.env.DB, c.get('user').id, c.req.param('id')), app_url: resolveFrontendUrl(c.req.raw, c.env) });
   } catch (error) {
     return fail(c, error);
   }
