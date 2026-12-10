@@ -26,6 +26,7 @@ import { getMyRoleInRelationship } from '../types';
 import { formatOffset, groupTurns, lessonPlanHeadline, type TranscriptSegment } from '@shared/calls';
 import type { CallDetail, CallProcessingStatus, CallReportWord } from '../types/calls';
 import { CallPopupWords } from '../components/conversation/CallPopupWords';
+import { GameFeedbackSection } from '../components/calls/GameFeedbackSection';
 import './CallPage.css';
 import './CallReviewPage.css';
 
@@ -46,7 +47,9 @@ function isBusy(detail: CallDetail | undefined): boolean {
   if (!detail) return false;
   const s = detail.call.processing_status;
   return detail.call.status === 'live' || s === 'waiting_uploads' || s === 'transcribing' || s === 'summarizing'
-    || (detail.call.status === 'ended' && s === 'none' && detail.pieces.some((p) => p.status !== 'done' && p.status !== 'failed'));
+    || (detail.call.status === 'ended' && s === 'none' && detail.pieces.some((p) => p.status !== 'done' && p.status !== 'failed'))
+    // 🎲 Game feedback still being written (the page shows it when it lands).
+    || (detail.game_feedback ?? []).some((g) => g.status === 'pending' || g.status === 'working');
 }
 
 function durationText(detail: CallDetail): string {
@@ -462,6 +465,8 @@ export function CallReviewPage() {
             </section>
           )
         )}
+
+        {(detail.game_feedback ?? []).length > 0 && <GameFeedbackSection items={detail.game_feedback ?? []} role={iAmTutor ? 'tutor' : 'student'} />}
 
         {(detail.activities ?? []).length > 0 && (
           <section className="detail-section cr-section" data-testid="review-activities">

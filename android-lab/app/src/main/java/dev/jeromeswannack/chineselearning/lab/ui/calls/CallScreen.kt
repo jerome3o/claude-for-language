@@ -151,6 +151,8 @@ data class CallScreenInfo(
     /** 🇨🇳 Chinese only: the games menu's switch (per phone) and my mic's English check state (off | listening | unavailable …). */
     val chineseOnly: Boolean = true,
     val englishCheck: String = "off",
+    /** 🎲 Game feedback: each finished round's chip ("<session>:<round>" → good | later | none | checking; the student's phone). */
+    val roundVerdicts: Map<String, String> = emptyMap(),
 )
 
 data class CallActions(
@@ -727,6 +729,7 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                         seed = info.activitySeed,
                         bests = info.gameBests,
                         englishCheck = info.englishCheck,
+                        roundVerdict = info.roundVerdicts["${activity.sessionId}:${activity.round}"],
                     )
                 }
             })

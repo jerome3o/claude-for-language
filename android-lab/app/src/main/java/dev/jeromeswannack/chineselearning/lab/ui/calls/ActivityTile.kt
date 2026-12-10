@@ -182,6 +182,8 @@ fun ActivityTile(
     bests: Map<String, CallGames.GameBest> = emptyMap(),
     /** 🇬🇧 My mic's English check (Chinese only): "unavailable" shows a quiet note; the game is never blocked. */
     englishCheck: String = "off",
+    /** 🎲 Game feedback: this round's chip (good | later | checking | none; null = none) — the student's phone. */
+    roundVerdict: String? = null,
 ) {
     val mine = CallActivities.rolesOf(s, me)
     val solo = mine.size == 2
@@ -262,6 +264,7 @@ fun ActivityTile(
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             val side = if (solo) "solo" else role
                             if (s.phase == ActivityPhases.REVEAL && !CallGames.playIsSession(s.spec.kind)) PlayStars(s, startBest, side, whole = false, actions)
+                            if (s.phase == ActivityPhases.REVEAL && (roundVerdict == "good" || roundVerdict == "later")) RoundVerdict(roundVerdict)
                             if (s.chineseOnly == true && s.phase != ActivityPhases.DONE) {
                                 EnglishFlags(v, if (CallGames.playIsSession(s.spec.kind)) null else s.round)
                                 if (englishCheck == "unavailable") Hint("🇬🇧 English check unavailable right now — the game plays on as normal.", Modifier.testTag("game-english-unavailable"))
@@ -1329,7 +1332,22 @@ private fun EnglishFlags(v: ActivityView, round: Int?) {
     }
 }
 
-/** 🧭 Directions and other web-only games: say so, never try to play it here. */
+/** 🎲 The round's quick ✓ "Good — move on" / ● "Feedback after the call" (web `gm-verdict`). */
+@Composable
+private fun RoundVerdict(verdict: String) {
+    val good = verdict == "good"
+    Column(
+        Modifier.clip(RoundedCornerShape(999.dp)).background(if (good) Color(0xFFF0FDF4) else Color(0xFFFFF7ED))
+            .border(1.dp, if (good) Color(0xFF86EFAC) else Color(0xFFFDBA74), RoundedCornerShape(999.dp))
+            .padding(horizontal = 16.dp, vertical = 6.dp).testTag("game-round-verdict"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback.VERDICT_LABEL[verdict] ?: "", color = if (good) Color(0xFF166534) else Color(0xFF9A3412), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        if (!good) Text("tips on what you said, on the lesson page", color = Color(0xFF9A3412), fontSize = 12.sp)
+    }
+}
+
+/** 🧭 Directions and other computer-browser games: say so, never try to play it here. */
 @Composable
 private fun WebOnlyBody(v: ActivityView) {
     InlineNotice("This game runs in a web browser — join the call from the web app (on this phone or a computer) to play “${v.spec.title}”. The call itself is fine here.", kind = NoticeKind.Info)

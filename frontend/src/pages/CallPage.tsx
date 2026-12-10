@@ -24,7 +24,7 @@ import { useDesktopOverlay } from '../services/calls/desktopOverlay';
 import { ANNOT_COLORS, defaultAnnotColor, myShareTile, myShareHint, shareAudioNote, theirShareSoundLabel, HIDE_MY_SHARE_LABEL, ANNOT_PIP_LABEL, ANNOT_PIP_HINT, DRAW_ON_MY_SHARE_LABEL, canControlTimer, callSoundsLabel, TIMER_UP_LABEL, TIMER_BUTTON_LABEL } from '@shared/calls';
 import { loadCallSounds, playChime, saveCallSounds } from '../services/calls/callSounds';
 import { loadCallPopups, saveCallPopups, useCallWordPopups } from '../hooks/useCallWordPopups';
-import { loadChineseOnly, saveChineseOnly, useGameEnglishCheck } from '../hooks/useGameEnglishCheck';
+import { loadChineseOnly, roundKey, saveChineseOnly, useGameEnglishCheck } from '../hooks/useGameEnglishCheck';
 import { CallWordPopup } from '../components/calls/CallWordPopup';
 import { callPopupsLabel } from '@shared/conversation';
 import { CallTimerPill } from '../components/calls/CallTimerPill';
@@ -436,13 +436,16 @@ export function CallPage() {
   });
   // ---- 🇨🇳 Chinese only (docs/VIDEO_CALLS.md "the English check"): the games menu's switch; my mic → English flags.
   const [chineseOnly, setChineseOnly] = useState(loadChineseOnly);
-  const englishCheck = useGameEnglishCheck({
+  // 🎲 Game feedback: on the student's device the same stream sends each finished round → its ✓ / ●.
+  const gameCheck = useGameEnglishCheck({
     session: call.activity,
     me: call.myUserId,
     live: call.phase === 'live',
     micTrack: call.localStream?.getAudioTracks()[0] ?? null,
     micOn: call.micOn,
     act: call.actInActivity,
+    callId,
+    isStudent: !call.tutorId || call.tutorId !== call.myUserId,
   });
   // ---- 📋 this lesson (shared/calls/lessonPlan.ts): the checklist both see; the room ticks an item when its activity is finished.
   const [planOpen, setPlanOpen] = useState(false);
@@ -916,7 +919,8 @@ export function CallPage() {
           now={call.roomNow}
           updateReady={updateReady}
           bests={gameBests.bests}
-          englishCheck={englishCheck}
+          englishCheck={gameCheck.state}
+          roundVerdict={gameCheck.verdicts[roundKey(call.activity.session_id, call.activity.round)] ?? null}
         />
       ) : null,
     },

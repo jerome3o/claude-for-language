@@ -759,3 +759,10 @@
 .gm-english-dismiss { margin-left: auto; min-height: 36px; padding: 0.25rem 0.7rem; border: 1px solid #93c5fd; border-radius: 999px; background: #fff; color: #1d4ed8; font-size: 0.85rem; cursor: pointer; }
 .gm-english-penalty { font-size: 0.85rem; font-weight: 700; color: #b91c1c; }
 .gm-english-off { margin: 0.2rem 0 0.4rem; font-size: 0.85rem; color: #6b7280; }
+
+/* 🎲 Game feedback: the round's quick ✓ / ● (useGameEnglishCheck verdicts). */
+.gm-verdict { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0.2rem 0.6rem; margin: 0 0 0.4rem; padding: 0.35rem 0.8rem; border-radius: 999px; font-weight: 700; font-size: 0.95rem; animation: gm-pop 0.4s ease-out; }
+.gm-verdict.good { background: #f0fdf4; border: 1px solid #86efac; color: #166534; }
+.gm-verdict.later { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; }
+.gm-verdict-sub { font-weight: 400; font-size: 0.8rem; color: #9a3412; }
+@media (prefers-reduced-motion: reduce) { .gm-verdict { animation: none; } }

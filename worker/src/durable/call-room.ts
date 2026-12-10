@@ -384,6 +384,11 @@ export class CallRoom extends DurableObject<Env> {
       const m = await this.meta();
       if (!m) return;
       await saveActivityResult(this.env.DB, session, { callId: m.id, lessonId: m.lesson_id, relationshipId: m.relationship_id, startedBy: session.host });
+      // 🎲 Game feedback: a game that was played ends (finished, closed, replaced, the call ends) → write the feedback for
+      // its waiting rounds in one go, a minute later (the last round's read from the student's device may still be on its way).
+      if (session.results.length > 0 && session.spec.kind !== 'review' && session.spec.kind !== 'roleplay') {
+        await this.env.CALL_QUEUE?.send({ kind: 'game_feedback', callId: m.id }, { delaySeconds: this.env.E2E_TEST_MODE === 'true' ? 0 : 60 });
+      }
     } catch (err) {
       console.error('[call-room] activity result save failed:', err);
     }
