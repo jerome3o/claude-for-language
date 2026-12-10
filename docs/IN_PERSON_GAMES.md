@@ -157,6 +157,7 @@ route without a host socket, a deleted game writes no best and purges, a new lin
 open-games cap, account deletion purges the rooms, the pose relay, the recording's store / owner-only read / delete);
 `security-log.test.ts` (`/api/play/join` 404 → `token.invalid`); `e2e/tests/in-person-games.spec.ts` (host + guest in
 two browsers: QR / link, the recording notice, a refused second phone, Ready, a round of Describe & guess, the 🎙 bar,
-End, the result with the recording and its upload, the dead link; "Remove guest · new link" mid-game; the guest page
+End, the result with the recording and its upload, the dead link; "Remove guest · new link" mid-game; the 🧭 city walk
+on two touch phones (the walker's joystick); the guest page
 only calls `/api/play/*`); Lab `InPersonParityTest`, Roborazzi
 `lab-in-person-01…05`.
