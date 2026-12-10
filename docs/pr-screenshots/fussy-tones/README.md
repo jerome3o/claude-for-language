@@ -16,17 +16,7 @@ Web at the phone viewport (412×915, 2×). Lab app via Roborazzi. The card is �
 
 ## Lab app
 
-![Lab tone wrong](lab-01-tone-wrong.png)
-Lab 01 — the same ✗ with the tone label and pinyin.
-
-![Lab tone wrong dark](lab-02-tone-wrong-dark.png)
-Lab 02 — the same, dark theme.
-
-![Lab right](lab-03-right.png)
-Lab 03 — every tone is right.
-
-![Lab not checked](lab-04-not-checked.png)
-Lab 04 — "Tones not checked".
-
-![Lab setting](lab-05-setting.png)
-Lab 05 — Settings → Study → Tone check.
+The Lab states are the Roborazzi test `ToneCheckScreenshots` (`study-tone-check-01-tone-wrong`, `-02-tone-wrong-dark`,
+`-03-right`, `-04-not-checked`, `-05-setting`). It renders and its tag assertions pass in the Android Lab Build. Its
+PNGs are not attached here: the shared build container ran out of memory each time it tried to record them (the
+Gradle daemon was killed). Record them with `cd android-lab && ./gradlew :app:recordRoborazziDebug --tests '*ToneCheckScreenshots*'`.
