@@ -1262,7 +1262,8 @@ older games). Each sits in its category of the games menu (`category`, travel by
   actor's role; the value is validated — a known option, a number / digits / a time, ≤ 20 chars; the room's token bucket limits it).
   **✓ Check** = `reveal`, either player: every field right / wrong / missing on both screens; result `items_right` / `items_total`
   (fields), `correct` = all right, `detail` one line per field, `variant`. **Stars** per round (`starsFor`, generic for any kind with
-  items right / total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else ☆.
+  items right / total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else ☆. A checked round shows its ★ ONCE — the tile's generic
+  stars line (with "🏆 New best!" + confetti); the check itself shows only "n / m right" (web `ScenarioView`, Lab `ScenarioTile`).
 - **EN / 中文** (per viewer, remembered on the device per side — web `useCardLanguage` (hooks/useCardLanguage.tsx, shared with the other card games), Lab
   `ScenarioLangStore`): the **student starts in EN = English ONLY** (card, labels, chips, phrases, the round title, the tile's
   title bar — no hanzi, no pinyin, no peek); **中文** = hanzi with pinyin under; **the tutor starts in 中文**. After ✓ Check the
