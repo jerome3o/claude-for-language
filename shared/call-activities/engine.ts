@@ -30,7 +30,9 @@ import type {
   DirectionsSpec,
   InfoGapSpec,
 } from './types';
-import { DESCRIBE_OPTION_COUNT, MAX_DRAFT_CHARS, MAX_REVIEW_COMMENT_CHARS } from './types';
+import { DESCRIBE_OPTION_COUNT, MAX_DRAFT_CHARS, MAX_ENGLISH_FLAGS, MAX_REVIEW_COMMENT_CHARS } from './types';
+import { MAX_ENGLISH_TEXT } from './englishCheck';
+import { englishStarsLost } from './games';
 
 // ------------------------------------------------------------------ seeded shuffle
 
@@ -354,6 +356,10 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'bill_tick':
     case 'bill_end':
       return kind === 'bill' && (b || host);
+    // 🇬🇧 The English check: each player's own device reports what their mic heard; either player dismisses a flag.
+    case 'english':
+    case 'english_dismiss':
+      return player && kind !== 'roleplay' && kind !== 'review';
     case 'line_back': {
       if (kind !== 'roleplay') return false;
       const prev = s.spec.kind === 'roleplay' ? s.spec.lines[s.round - 1] : undefined;
@@ -376,6 +382,8 @@ export interface StartOptions {
   present: string[];
   names: Record<string, string>;
   now: number;
+  /** 🇨🇳 Chinese only: English heard during a round costs it a star (the starter's games-menu switch). */
+  chineseOnly?: boolean;
 }
 
 /**
@@ -391,7 +399,8 @@ export function startActivity(spec: ActivitySpec, o: StartOptions): ActivitySess
   const names: Record<string, string> = {};
   for (const p of people) names[p] = o.names[p] ?? 'Someone';
   const base = { session_id: o.sessionId, spec, roles, host: lead, names, round: 0, results: [], started_at: o.now, updated_at: o.now, v: 1 };
-  return { ...base, ...roundData(base, 0, o.now) };
+  const english = o.chineseOnly === true && spec.kind !== 'roleplay' && spec.kind !== 'review' ? { chinese_only: true, english: [] } : {};
+  return { ...base, ...roundData(base, 0, o.now), ...english };
 }
 
 /**
@@ -420,6 +429,12 @@ function goTo(s: ActivitySession, round: number, now: number): ActivitySession {
   return { ...s, round, ...roundData(s, round, now) };
 }
 
+/** 🇬🇧 A round played again (reset, swap) or the whole game (restart): its English flags go with it. */
+function dropEnglish(s: ActivitySession, round: number | null): ActivitySession {
+  if (s.english === undefined) return s;
+  return { ...s, english: round === null ? [] : s.english.filter((f) => f.round !== round) };
+}
+
 function step(s: ActivitySession, action: ActivityAction, actor: string, now: number): ActivitySession | null {
   const spec = s.spec;
   if (!mayAct(s, actor, action.type)) return null;
@@ -435,7 +450,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       // Numbers: a round being played is kept.
       return { ...(spec.kind === 'numbers' ? numbersFinish(s) : s), phase: 'done', data: {} };
     case 'restart': {
-      const r = goTo({ ...s, results: [] }, 0, now);
+      const r = goTo(dropEnglish({ ...s, results: [] }, null), 0, now);
       // Book by phone / Numbers: a fresh deal (the version number is as good a seed as any — the room picks it).
       return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' || spec.kind === 'scenario' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }
@@ -446,12 +461,12 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       if (spec.kind === 'directions' && s.phase === 'reveal' && s.round + 1 < totalRounds(spec)) {
         return goTo({ ...s, roles: { a: s.roles.b, b: s.roles.a } }, s.round + 1, now);
       }
-      const r = { ...s, roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
+      const r = { ...dropEnglish(s, s.round), roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
       return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' || spec.kind === 'scenario' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }
     case 'reset_round':
       if (s.phase === 'done') return null;
-      return { ...s, results: s.results.filter((r) => r.round !== s.round), ...roundData(s, s.round, now) };
+      return { ...dropEnglish(s, s.round), results: s.results.filter((r) => r.round !== s.round), ...roundData(s, s.round, now) };
     case 'skip':
       // Numbers: Skip is per number (`numbers_skip`), never the whole timed round.
       if (s.phase === 'done' || spec.kind === 'numbers') return null;
@@ -464,6 +479,23 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
     case 'next':
       if (s.phase !== 'reveal') return null;
       return goTo(s, s.round + 1, now);
+    case 'english': {
+      // Only while a round is being played, Chinese only on; the text is what the speaker's own mic heard.
+      if (s.chinese_only !== true || s.phase !== 'play') return null;
+      const text = typeof action.text === 'string' ? Array.from(action.text.trim()).slice(0, MAX_ENGLISH_TEXT).join('') : '';
+      const words = action.words;
+      if (!text || typeof words !== 'number' || !Number.isInteger(words) || words < 1 || words > 60) return null;
+      const list = s.english ?? [];
+      if (list.length >= MAX_ENGLISH_FLAGS) return null;
+      return { ...s, english: [...list, { id: `en${s.v}`, round: s.round, by: actor, text, words, at: now }] };
+    }
+    case 'english_dismiss': {
+      // "That wasn't English" — either player, any phase (also on the results): the star comes back.
+      const list = s.english ?? [];
+      const i = typeof action.id === 'string' ? list.findIndex((f) => f.id === action.id) : -1;
+      if (i < 0 || list[i].dismissed_by) return null;
+      return { ...s, english: list.map((f, k) => (k === i ? { ...f, dismissed_by: actor } : f)) };
+    }
     default:
       break;
   }
@@ -812,8 +844,27 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
     ...(spec.kind === 'errand' ? { errand: errandSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'haggle' ? { haggle: haggleSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'bill' ? { bill: billSummary({ spec, results: s.results }) } : {}),
-    ...(spec.kind === 'scenario' ? { scenario: scenarioSummary({ spec, results: s.results }) } : {}),
+    ...(spec.kind === 'scenario' ? { scenario: scenarioWithEnglish(scenarioSummary({ spec, results: s.results }), s) } : {}),
+    ...(s.chinese_only === true ? { english: englishSummary(s) } : {}),
   };
+}
+
+/** 🇬🇧 The summary's English block: flags kept / dismissed, the stars they cost, a line per kept flag. */
+function englishSummary(s: ActivitySession): NonNullable<ActivitySummary['english']> {
+  const all = s.english ?? [];
+  const kept = all.filter((f) => !f.dismissed_by);
+  return {
+    flags: kept.length,
+    dismissed: all.length - kept.length,
+    stars_lost: englishStarsLost(s),
+    lines: kept.map((f) => `Round ${f.round + 1} · ${s.names[f.by] ?? 'Someone'}: “${f.text}”`),
+  };
+}
+
+/** A scenario summary's stars after the English penalty. */
+function scenarioWithEnglish(sum: NonNullable<ActivitySummary['scenario']>, s: ActivitySession): NonNullable<ActivitySummary['scenario']> {
+  const lost = s.chinese_only === true ? englishStarsLost(s) : 0;
+  return lost > 0 ? { ...sum, stars: Math.max(0, sum.stars - lost) } : sum;
 }
 
 /** A short name for round `i` (for "skipped" lines and progress). */

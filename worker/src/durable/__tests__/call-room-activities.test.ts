@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
-import { bookingDealOf, errandDealOf, findActivity, type DescribeSpec } from '@shared/call-activities';
+import { bookingDealOf, errandDealOf, findActivity, type BillSpec, type DescribeSpec } from '@shared/call-activities';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -485,6 +485,40 @@ describe('CallRoom: 🎲 game bests', () => {
     const spec = findActivity('describe-food-1') as DescribeSpec;
     await say(me, { type: 'activity_action', session_id: started.session_id, action: { type: 'pick', option: spec.items[0].hanzi } });
     expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: TUTOR, best_stars: 3 }]);
+  });
+
+  it('🇬🇧 Chinese only: English in the round costs the best a star; “That wasn’t English” gives it back', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'bill-dinner', chinese_only: true });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.chinese_only).toBe(true);
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(s, { type: 'english', text: 'how do you say that', words: 4 });
+    expect(t.of('activity').at(-1)!.session!.english).toMatchObject([{ round: 0, by: STUDENT, text: 'how do you say that', words: 4 }]);
+    const spec = findActivity('bill-dinner') as BillSpec;
+    for (const id of spec.situations[0].strategies) await act(t, { type: 'bill_tick', strategy: id, on: true });
+    await act(t, { type: 'bill_end', payer: 'a' });
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 2 }]);
+    // After the check: English is no longer counted (the round is over).
+    await act(t, { type: 'english', text: 'well played', words: 2 });
+    expect(t.of('activity').at(-1)!.session!.english).toHaveLength(1);
+    const id = t.of('activity').at(-1)!.session!.english![0].id;
+    await act(t, { type: 'english_dismiss', id });
+    expect(s.of('activity').at(-1)!.session!.english![0].dismissed_by).toBe(TUTOR);
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3 }]);
+  });
+
+  it('a game started without Chinese only refuses English', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'bill-dinner' });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.chinese_only).toBeUndefined();
+    await say(t, { type: 'activity_action', session_id: started.session_id, action: { type: 'english', text: 'how much', words: 2 } });
+    expect(t.of('activity').at(-1)!.session!.english).toBeUndefined();
   });
 });
 

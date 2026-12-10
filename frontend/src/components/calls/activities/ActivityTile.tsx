@@ -46,6 +46,7 @@ import type { PoseBus } from '../directions/poseBus';
 import type { DirectionsPose } from '@shared/call-activities';
 import { ConfettiBurst } from '../../ConfettiBurst';
 import { track } from '../../../services/analytics';
+import type { EnglishCheckState } from '../../../hooks/useGameEnglishCheck';
 import './activities.css';
 
 export interface ActivityTileProps {
@@ -63,6 +64,8 @@ export interface ActivityTileProps {
   updateReady?: boolean;
   /** 🎲 The student's best per game (the ★ before this session decides "New best!"). */
   bests?: Readonly<Record<string, GameBest>>;
+  /** 🇬🇧 My mic's English check (Chinese only): 'unavailable' shows a quiet note; the game is never blocked. */
+  englishCheck?: EnglishCheckState;
 }
 
 /** The text the asker's "play" plays for this round (quiz audio / the dictation word). */
@@ -72,7 +75,7 @@ export function audioFor(s: ActivitySession): string | null {
   return null;
 }
 
-export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests }: ActivityTileProps) {
+export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests, englishCheck = 'off' }: ActivityTileProps) {
   const speak = useLessonSpeak();
   const mine = rolesOf(session, myUserId);
   const solo = mine.length === 2;
@@ -165,6 +168,9 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
           {session.spec.title}
           {session.spec.title_zh && !hideZh && <span className="act-title-zh">{session.spec.title_zh}</span>}
         </span>
+        {session.chinese_only && (
+          <span className="gm-cn-only" title="Chinese only — English costs a round a star" data-testid="activity-chinese-only" data-check={englishCheck}>🇨🇳</span>
+        )}
         {session.phase !== 'done' && total > 1 && session.spec.kind !== 'review' && session.spec.kind !== 'numbers' && <span className="act-progress" data-testid="activity-progress">{session.round + 1} / {total}</span>}
         {tally
           ? tally.total > 0 && <span className="act-score" data-testid="activity-score">✓ {tally.right}/{tally.total}</span>
@@ -219,8 +225,14 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
         {session.phase === 'reveal' && !playIsSession(session.spec.kind) && (
           <PlayStars session={session} round={session.round} bestBefore={bestBefore} side={sideOf} />
         )}
+        {session.chinese_only && session.phase !== 'done' && (
+          <EnglishFlags session={session} me={myUserId} act={act} round={playIsSession(session.spec.kind) ? null : session.round} />
+        )}
+        {session.chinese_only && session.phase !== 'done' && englishCheck === 'unavailable' && (
+          <p className="gm-english-off" role="status" data-testid="game-english-unavailable">🇬🇧 English check unavailable right now — the game plays on as normal.</p>
+        )}
         {session.phase === 'done' ? (
-          <ActivityDone session={session} canRestart={can({ type: 'restart' })} act={act} close={close} bestBefore={bestBefore} side={sideOf} />
+          <ActivityDone session={session} me={myUserId} canRestart={can({ type: 'restart' })} act={act} close={close} bestBefore={bestBefore} side={sideOf} />
         ) : (
           <ActivityBody session={session} me={myUserId} role={role} host={host} act={act} can={can} speak={speak} now={now} />
         )}
@@ -268,6 +280,7 @@ function PlayStars({ session, round, bestBefore, side, whole = false }: { sessio
     <div className="gm-round-stars" data-testid="activity-stars" data-stars={score.stars} data-new-best={fresh ? '1' : '0'}>
       <span className="gm-stars" aria-label={`${score.stars} of 3 stars`}>{starText(score.stars)}</span>
       {session.spec.kind !== 'haggle' && <span className="gm-round-stars-pct">{score.right} / {score.total} right</span>}
+      {score.penalty > 0 && <span className="gm-english-penalty" data-testid="activity-english-penalty">−1 ⭐ for English</span>}
       {fresh && (
         <span className="gm-new-best" role="status" data-testid="activity-new-best">
           🏆 New best!
@@ -278,12 +291,64 @@ function PlayStars({ session, round, bestBefore, side, whole = false }: { sessio
   );
 }
 
-function ActivityDone({ session, canRestart, act, close, bestBefore, side }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void; bestBefore: number | null; side: string }) {
+/**
+ * 🇬🇧 Chinese only: the English heard — of this round (round games), of the whole game (one-question kinds and the
+ * results). "🇬🇧 English used ×N", each stretch with who said it, and "That wasn't English" (either player) to
+ * dismiss a false positive (the star comes back).
+ */
+function EnglishFlags({ session, me, act, round }: { session: ActivitySession; me: string; act: (a: ActivityAction) => void; round: number | null }) {
+  const flags = (session.english ?? []).filter((f) => round === null || f.round === round);
+  if (flags.length === 0) return null;
+  const kept = flags.filter((f) => !f.dismissed_by);
+  const roundGame = !playIsSession(session.spec.kind);
+  const costs = session.phase === 'done' ? null : kept.length === 0 ? null : roundGame ? 'This round loses a ⭐' : 'The game loses a ⭐';
+  return (
+    <div className={`gm-english${kept.length === 0 ? ' cleared' : ''}`} data-testid="game-english" data-count={kept.length}>
+      <div className="gm-english-head">
+        {kept.length > 0 ? (
+          <span className="gm-english-flag" data-testid="game-english-flag">🇬🇧 English used ×{kept.length}</span>
+        ) : (
+          <span className="gm-english-flag ok">🇬🇧 No English counted</span>
+        )}
+        {costs && <span className="gm-english-cost">{costs}</span>}
+      </div>
+      <ul className="gm-english-lines">
+        {flags.map((f) => {
+          const canDismiss = !f.dismissed_by && reduceActivity(session, { type: 'english_dismiss', id: f.id }, me, 0) !== null;
+          return (
+            <li key={f.id} className={f.dismissed_by ? 'dismissed' : ''} data-testid="game-english-line" data-dismissed={f.dismissed_by ? '1' : '0'}>
+              <span className="gm-english-text" lang="en">“{f.text}”</span>
+              <span className="gm-english-who">{f.by === me ? 'you' : session.names[f.by] ?? 'them'}{round === null && roundGame ? ` · round ${f.round + 1}` : ''}</span>
+              {f.dismissed_by ? (
+                <span className="gm-english-dismissed">✓ not counted</span>
+              ) : canDismiss ? (
+                <button
+                  type="button"
+                  className="gm-english-dismiss"
+                  onClick={() => {
+                    act({ type: 'english_dismiss', id: f.id });
+                    track('call.game_english_dismiss', { activity_kind: session.spec.kind, mine: f.by === me, phase: session.phase });
+                  }}
+                  data-testid="game-english-dismiss"
+                >
+                  That wasn’t English
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function ActivityDone({ session, me, canRestart, act, close, bestBefore, side }: { session: ActivitySession; me: string; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void; bestBefore: number | null; side: string }) {
   const sum = activitySummary(session);
   return (
     <div className="act-done" data-testid="activity-done">
       <div className="act-done-head">🎉 Finished!</div>
       <PlayStars session={session} round={session.round} bestBefore={bestBefore} side={side} whole />
+      {session.chinese_only && <EnglishFlags session={session} me={me} act={act} round={null} />}
       {sum.arrange ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.arrange.items_right} / {sum.arrange.items_total} things in the right place</div>
       ) : sum.booking ? (

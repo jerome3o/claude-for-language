@@ -903,6 +903,69 @@ by `android-lab/parity/fixtures/call-games.ts`).
   specs; `e2e/tests/fixtures/games-menu.ts` starts a game through the menu's search); Lab `CallGamesParityTest`, Roborazzi
   `lab-act-26b…26d`.
 
+### 🇨🇳 Chinese only: the English check (Dec 2026)
+
+Jerome: "When playing a game on a video call, we should check whether any English was used to negotiate or ask what
+words mean, and flag that in the results / score — lose a star, or a little flag that says it doesn't really count
+because you used English — so it forces you to just use Chinese."
+
+- **The switch** — the games menu (web `ActivityPickerSheet`, Lab `ActivityPickerSheet`) has **🇨🇳 Chinese only (English
+  costs a star)**, per device (`call-games-chinese-only`, web localStorage / Lab `ConversationStore` switch), **ON by
+  default**. It is sent with the start: `activity_start { activity_id, chinese_only: true }` → the session carries
+  `chinese_only: true` and `english: []` (`startActivity`'s `chineseOnly`; never on a role-play or Review together, which
+  have no score). One switch for every game (not one per game): the starter's switch decides for the game started.
+- **Listening** — while a game with `chinese_only` runs (not `done`), the call is live, I hold a role and my mic is on,
+  MY OWN mic streams to **Soniox real-time with language identification** — the conversation helper's stream (web
+  `ConversationStream` + `hooks/useGameEnglishCheck.ts`, its own MediaRecorder; Lab `data/calls/GameEnglishCheck.kt` + a
+  fourth `MicTap` consumer feeding a `ConversationListener`), a temporary `{ purpose: 'call' }` key per segment. Each
+  person's device only reports their own mic, so there is no diarization and both people are checked (the tutor's web
+  client streams too; so does the Lab). Muted = nothing streamed. No key, no live provider, Soniox down → the tile says
+  "🇬🇧 English check unavailable right now — the game plays on as normal" and nothing else changes; the game is never
+  blocked. Cost: ≈ $0.12 an hour of game per unmuted mic (when 🔔 Word pop-ups are on too, the mic is streamed twice —
+  a follow-up could share one stream).
+- **The one rule** — `shared/call-activities/englishCheck.ts` (Lab `core/…/calls/GameEnglish.kt`, parity-tested by
+  `parity/fixtures/game-english.ts` → `GameEnglishParityTest`). Final tokens are folded into English RUNS (tokens labelled
+  `en`, or Latin text with no label; Han text or another label ends a run; spaces / punctuation / digits only split words;
+  `<end>` ends it); a run is a **stretch that counts** when it has `minWords` counted words — not fillers / loanwords
+  (`ENGLISH_IGNORE_WORDS`: OK, yeah, bye, sorry, WeChat, app, KTV…), not single letters, not ALL-CAPS acronyms, not a
+  Capitalised word inside the stretch (a name) — its words have Soniox confidence ≥ `minConfidence` (low-confidence
+  words are dropped as noise) and the counted words have ≥ `minLetters` letters. `ENGLISH_RULE_CALL` = 2 words, 0.5, 5
+  letters. "我想 order 一杯咖啡" and "OK 好的" don't count; "这个 how do you say 杯子" does.
+- **The room** — the device sends `activity_action { type: 'english', text, words }` (throttled like the form games).
+  The engine (`reduceActivity`, `mayAct`: either player, not role-plays / review) keeps it only while a round is being
+  PLAYED (`phase === 'play'`, `chinese_only`), at most `MAX_ENGLISH_FLAGS` (30): `english[] { id: en<v>, round, by,
+  text (≤ 120), words, at }`. English after ✓ Check / at the results costs nothing. `english_dismiss { id }` — **"That
+  wasn't English"**, either player, any phase (also on the results) — sets `dismissed_by`. Reset round / swap roles drop
+  that round's flags; Play again drops them all.
+- **Stars** (`shared/call-activities/stars.ts` + `games.ts`, Lab `CallGames.kt`, parity-tested): a play with counted
+  (not dismissed) English loses **one star** (never below 0) — the round's for round games, the session's for the
+  one-question kinds (describe, quiz, dictation, build, directions). `GameScore` carries `english` (flags in the play) and
+  `penalty` (stars lost, 0 / 1); `sessionBest`, `playScore`, `isNewBest` and `englishStarsLost` all apply it, so the
+  CallRoom's `call_game_bests` keeps the reduced stars (`recordGameBest` re-runs when the flags change, and the MAX
+  takes the star back after a dismiss). The summary gets `english { flags, dismissed, stars_lost, lines }` ("Round 2 ·
+  Jerome: “how do you say”") and a scenario summary's stars are reduced too. Known limit (pre-existing, not new): for the
+  one-question kinds the best is written as rounds come in and keeps its MAX, so English in a later round of an already
+  recorded ★★★ session does not lower the stored best.
+- **On screen** (web `ActivityTile` `EnglishFlags`, Lab `EnglishFlags`): a 🇨🇳 in the tile's title bar; during the round
+  a small blue card **🇬🇧 English used ×N** — "This round loses a ⭐" (the game, for one-question kinds) — with each
+  stretch, who said it ("you" / the name) and **That wasn't English**; at the round's end the stars line says **−1 ⭐ for
+  English**; on the results every flag of the game (with its round). A dismissed line is struck through "✓ not counted".
+  The English text is shown only to the two people in the call and kept with the lesson (the summary); it never goes to
+  analytics.
+- **Analytics** — `call.game_english { activity_kind, words, role }`, `call.game_english_dismiss { activity_kind, mine,
+  phase }`, `call.game_english_listen { state, reason }` — never the words.
+- **Tests** — `shared/call-activities/englishCheck.test.ts`, `games.test.ts` ("Chinese only"),
+  `worker/src/durable/__tests__/call-room-activities.test.ts` (best 2★ with English, 3★ after the dismiss; refused
+  without the switch), `e2e/tests/video-call-game-english.spec.ts` (two browsers; seam `window.__gameEnglishTest = true`
+  → no stream, `window.__gameEnglishSay(text)` feeds a sentence as Soniox tokens through the shared rule), Lab
+  `GameEnglishParityTest`, `CallGamesParityTest`, `CallActivitiesParityTest` (English actions in the catalogue runs),
+  Roborazzi `lab-act-95…96`.
+- **Follow-ups** — (1) **"Say it in Chinese"** and natural-Chinese hints come with the after-the-call game feedback
+  (each English stretch → how to say it in Chinese), not in the instant result. (2) **In person** (`claude/in-person-games`,
+  one host phone hearing both people and the room): reuse `foldEnglishMessage` with `ENGLISH_RULE_IN_PERSON` (3 words,
+  confidence 0.7, 9 letters) on the host's single stream, attribute flags to the round only (no speaker), and keep the
+  same result UI and dismiss — background noise is the reason for the stricter rule.
+
 ### Arrange the room (摆一摆)
 
 An asymmetric-information game: Jerome has to understand where things go from what his tutor says.

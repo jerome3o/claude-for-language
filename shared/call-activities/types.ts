@@ -764,6 +764,27 @@ export interface ActivitySession {
   updated_at: number;
   /** Bumped on every applied action — a client ignores a session older than the one it has. */
   v: number;
+  /** 🇨🇳 Chinese only (the starter's games-menu switch): English heard during a round costs that round a star. */
+  chinese_only?: boolean;
+  /** 🇬🇧 English heard during the game (englishCheck.ts), oldest first. Only while `chinese_only`. */
+  english?: GameEnglishFlag[];
+}
+
+/** One English stretch someone said during a round (their own device heard it on their own mic). */
+export interface GameEnglishFlag {
+  /** `en<v>` — unique in the session. */
+  id: string;
+  /** The round being played when it was heard. */
+  round: number;
+  /** Who said it (user id). */
+  by: string;
+  /** What was heard (≤ MAX_ENGLISH_TEXT characters) — shown to the two people in the call, kept with the lesson. */
+  text: string;
+  /** Counted words. */
+  words: number;
+  at: number;
+  /** "That wasn't English": who dismissed it (the star comes back). */
+  dismissed_by?: string | null;
 }
 
 /** Actions a client sends (`activity_action`). Which role may send which is checked by the engine. */
@@ -826,7 +847,11 @@ export type ActivityAction =
   | { type: 'bill_tick'; strategy: string; on: boolean }
   | { type: 'bill_end'; payer: BillPayer }
   // scenario: set one field of MY form ('' clears it; the field's `by` must be my role). Check = `reveal` (either player).
-  | { type: 'scenario_set'; field: string; value: string };
+  | { type: 'scenario_set'; field: string; value: string }
+  // 🇬🇧 the English check (either player, while a round is played, Chinese only on): English my mic heard; and
+  // "That wasn't English" (either player, any time) on a flag.
+  | { type: 'english'; text: string; words: number }
+  | { type: 'english_dismiss'; id: string };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {
@@ -857,10 +882,14 @@ export interface ActivitySummary {
   bill?: { rounds: number; won: number; used: number; total: number; phrases: string[] };
   /** scenario: the game's category, rounds checked, fields right / checked, stars over them (0–3 per round), the fields that went wrong (hanzi labels). */
   scenario?: { category: string; rounds: number; fields_right: number; fields_total: number; stars: number; missed: string[] };
+  /** 🇬🇧 Chinese only: English flags kept / dismissed, the stars they cost, one line per kept flag ("Round 2 · Jerome: “what does that mean”"). */
+  english?: { flags: number; dismissed: number; stars_lost: number; lines: string[] };
 }
 
 /** Limits. */
 export const MAX_DRAFT_CHARS = 120;
 export const MAX_REVIEW_COMMENT_CHARS = 2000;
+/** 🇬🇧 At most this many English flags a session (more are refused — the round has lost its star anyway). */
+export const MAX_ENGLISH_FLAGS = 30;
 /** The id the clients start the Review activity with (`activity_start { activity_id: REVIEW_ACTIVITY_ID }`). */
 export const REVIEW_ACTIVITY_ID = 'review-together';
