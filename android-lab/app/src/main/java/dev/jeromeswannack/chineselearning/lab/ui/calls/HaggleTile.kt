@@ -247,8 +247,11 @@ private fun OfferRow(s: ActivitySession, good: HaggleGood, side: String, solo: B
 
 @Composable
 private fun BuyerCard(s: ActivitySession, good: HaggleGood, reveal: Boolean) {
-    var hint by remember(s.sessionId, s.round) { mutableStateOf(false) }
-    val zh = hint || reveal
+    // EN (default) = English ONLY; 中文 = the Chinese (hanzi + pinyin); both after the deal (CardLanguage).
+    var lang by rememberCardLanguage("a")
+    val shown = cardShow(lang, reveal)
+    val zh = shown != CardLanguage.EN
+    val enOn = shown != CardLanguage.ZH
     val tactic = Haggle.tactic(s.spec, good.tactic)
     val market = s.spec.market ?: ActivityWord()
     Column(
@@ -260,13 +263,13 @@ private fun BuyerCard(s: ActivitySession, good: HaggleGood, reveal: Boolean) {
                 Text("Buy it at ${market.english} — haggle in Chinese:", color = MK_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text("First ask how much it is.", color = MK_INK.copy(alpha = 0.8f), fontSize = 13.sp)
             }
-            if (!reveal) PeekButton(hint, "haggle-toggle-zh") { hint = !hint }
+            if (!reveal) CardLangToggle(lang, "haggle-lang") { lang = it }
         }
-        CardLine(good.emoji, good.want.english) { if (zh) ZhLine(good.want) }
+        CardLine(good.emoji, if (enOn) good.want.english else "") { if (zh) ZhLine(good.want) }
         CardLine("🎯", "Aim: ${Haggle.yuan(good.target)} or less", tag = "haggle-card-aim")
         CardLine("✋", "Never pay more than ${Haggle.yuan(good.limit)} — walk away instead", tag = "haggle-card-limit")
         if (tactic != null) CardLine(tactic.emoji, "Tactic: ${tactic.english}", tag = "haggle-card-tactic", bg = Color(0xFFFFF7ED)) {
-            Text(tactic.hint, color = Lab.colors.muted, fontSize = 13.sp)
+            if (enOn) Text(tactic.hint, color = Lab.colors.muted, fontSize = 13.sp)
             if (zh) tactic.say.forEach { ZhLine(it) }
         }
         if (!reveal) Text("Then pay — cash or by phone, it’s up to you.", color = MK_INK.copy(alpha = 0.85f), fontSize = 13.sp)
@@ -281,7 +284,7 @@ internal fun CardLine(icon: String, english: String, tag: String? = null, bg: Co
     ) {
         Text(icon, fontSize = 18.sp, modifier = Modifier.width(26.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(english, color = Color(0xFF1F2937), fontSize = 17.sp)
+            if (english.isNotEmpty()) Text(english, color = Color(0xFF1F2937), fontSize = 17.sp)
             extra()
         }
     }
@@ -291,11 +294,14 @@ internal fun CardLine(icon: String, english: String, tag: String? = null, bg: Co
 
 @Composable
 private fun VendorConsole(s: ActivitySession, good: HaggleGood) {
-    var py by remember { mutableStateOf(true) }
-    var en by remember { mutableStateOf(false) }
+    // EN / 中文 (CardLanguage, the tutor's side): 中文 = hanzi + pinyin, EN adds the English; both after the check.
+    var lang by rememberCardLanguage("b")
+    val shown = cardShow(lang, s.phase == ActivityPhases.REVEAL)
+    val py = shown != CardLanguage.EN
+    val en = shown != CardLanguage.ZH
     val market = s.spec.market ?: ActivityWord()
     Column(Modifier.fillMaxWidth().testTag("haggle-console"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ConsoleHead("🏪", market.hanzi, "你是老板 · you’re the vendor", py, en, { py = !py }, { en = !en })
+        ConsoleHead("🏪", market.hanzi, "你是老板 · you’re the vendor", lang.takeIf { s.phase != ActivityPhases.REVEAL }, "haggle-console-lang") { lang = it }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PriceBox("商品", good.emoji, good.item.hanzi, Modifier.weight(1f))
             PriceBox("开价 · open at", Haggle.yuan(good.list), said(good.list), Modifier.weight(1f))
@@ -322,7 +328,7 @@ private fun PriceBox(label: String, big: String, sub: String, modifier: Modifier
 
 /** The dark console header with 拼 / EN. */
 @Composable
-internal fun ConsoleHead(icon: String, title: String, sub: String, py: Boolean, en: Boolean, onPy: () -> Unit, onEn: () -> Unit) {
+internal fun ConsoleHead(icon: String, title: String, sub: String, lang: String?, tag: String, onLang: (String) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MK_CONSOLE).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -332,13 +338,8 @@ internal fun ConsoleHead(icon: String, title: String, sub: String, py: Boolean, 
             Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(sub, color = Color(0xFF86EFAC), fontSize = 12.sp)
         }
-        listOf(Triple("拼", py, onPy), Triple("EN", en, onEn)).forEach { (label, on, click) ->
-            Box(
-                Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
-                    .background(if (on) MK_ACCENT else Color(0xFF334155)).bouncyClickable(onClick = click),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) Color.White else Color(0xFFE2E8F0), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-        }
+        // EN / 中文 (CardLanguage); none after the check (the answer key shows both).
+        if (lang != null) CardLangToggle(lang, tag, onLang)
     }
 }
 
