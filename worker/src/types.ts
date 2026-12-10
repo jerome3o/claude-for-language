@@ -270,7 +270,7 @@ export interface User {
   day_rollover_hour?: number | null;
   /** "Example sentence style" (migration 0155): standard | everyday | casual; NULL = everyday (shared/study/sentenceStyle.ts). */
   sentence_style?: string | null;
-  /** "Tone check" (migration 0182): fussy | normal | off; NULL = fussy (shared/pronunciation/toneCheck.ts). */
+  /** "Tone check" (migration 0184): fussy | normal | off; NULL = fussy (shared/pronunciation/toneCheck.ts). */
   tone_check?: string | null;
   /** JSON array of the conversation voices this account plays (migration 0078);
    * NULL = the admin's selection, else the shipped defaults (shared/lesson/voices.ts). */

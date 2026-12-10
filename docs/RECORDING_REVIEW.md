@@ -69,7 +69,7 @@ makes the answer ✗ (docs/STUDY_SESSION.md "Tone check"; the verdict rule is `s
   (`pronunciation/azure.ts`) and `toAzureAudio` (`audio-convert.ts`) exactly as the queue does — not a fork. The
   E2E stand-in (`fakeLiveAssessment`: every character 96) is checked FIRST under `E2E_TEST_MODE`.
 - **One budget**: `services/pronunciation/budget.ts` (`azureUsage`, `azureBudgetBlock`) sums `recording_checks` AND
-  `pronunciation_assessments` (migration 0182) for both guards — 18 requests a minute (`AZURE_REQUESTS_PER_MINUTE`),
+  `pronunciation_assessments` (migration 0184) for both guards — 18 requests a minute (`AZURE_REQUESTS_PER_MINUTE`),
   4.5 audio hours a UTC month (`AZURE_MONTHLY_BUDGET_MS`). The live row is stamped `scored_at` + `audio_ms` BEFORE the
   call, so a parallel queue delivery sees it. Over the month → `{ checked: false, reason: 'over_budget' }`; the minute
   full or an Azure 429 → `busy` (the slot freed; a live check is never queued — a late answer is no use mid-study);

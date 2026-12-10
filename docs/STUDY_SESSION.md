@@ -4312,7 +4312,7 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
   own (no known text: skipped) — `toneCheckFits`. Inserted extras (words around the word) are never held against him.
 - **The rule** — ONE pure function, `shared/pronunciation/toneCheck.ts` (`judgeToneCheck` / `toneCheckCharIssue`;
   Lab core `ToneCheck.kt`, parity-tested by `parity/fixtures/tone-check.ts` → `ToneCheckParityTest`). Settings →
-  Study → **"Tone check"** (per account, `users.tone_check`, migration 0182, NULL = Fussy; `PUT
+  Study → **"Tone check"** (per account, `users.tone_check`, migration 0184, NULL = Fussy; `PUT
   /api/profile/tone-check`; `/api/auth/me` + `/api/sync/changes` carry it, cached on the device so it works offline):
   - **Fussy (default)** — a character Azure marks **tone** (the weakest phoneme of its syllable is the toned final,
     `tone_suspect`) scoring **under 90** fails, and so does anything under the Normal rule. Why 90: native speakers
