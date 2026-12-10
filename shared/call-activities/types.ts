@@ -26,6 +26,20 @@ export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay
 export type ActivityRole = 'a' | 'b';
 export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate';
 
+/** Picker sub-menu a game sits in. Life (生活) categories, travel (旅游), and drills (练习: numbers, quizzes…). */
+export type GameCategory =
+  | 'social' // 基本交际 Meeting people
+  | 'food' // 吃饭 Eating & drinking
+  | 'shopping' // 购物 Shopping & paying
+  | 'transport' // 交通 Getting around
+  | 'home' // 住 Home & housing
+  | 'health' // 健康 Health
+  | 'services' // 办事 Errands & services (bank, SIM, post, haircut, gym)
+  | 'school_work' // 学校和工作 School & work
+  | 'seasons' // 天气和节日 Weather & festivals
+  | 'travel' // 旅游 A trip to China (ordered by travel_step 1–14)
+  | 'drills'; // 练习 Word & number games (the older non-scenario kinds)
+
 /** A word / phrase with its reading and meaning. */
 export interface ActivityWord {
   hanzi: string;
@@ -47,6 +61,10 @@ interface SpecBase {
   role_names: { a: string; b: string };
   /** The role the tutor takes when the session starts (the student gets the other). */
   tutor_role: ActivityRole;
+  /** The picker sub-menu (./menu.ts `gameCategoryOf`; the older specs get theirs from `GAME_CATEGORY_BY_ID`). */
+  category?: GameCategory;
+  /** 1–14: where on the trip a `travel` game sits (the travel menu is ordered by it). */
+  travel_step?: number;
 }
 
 /** A describes the thing in Chinese (without saying it); B picks it from up to `DESCRIBE_OPTION_COUNT`. */

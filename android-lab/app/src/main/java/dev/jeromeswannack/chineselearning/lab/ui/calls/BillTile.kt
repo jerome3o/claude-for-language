@@ -108,8 +108,11 @@ internal fun BillBody(s: ActivitySession, me: String, role: String, actions: Act
 @Composable
 private fun GuestCard(s: ActivitySession, sit: BillSituation) {
     val reveal = s.phase == ActivityPhases.REVEAL
-    var scenePeek by remember(s.sessionId, s.round) { mutableStateOf(false) }
-    var peek by remember(s.sessionId, s.round) { mutableStateOf(setOf<String>()) }
+    // EN (default) = English ONLY; 中文 = the Chinese (hanzi + pinyin); both after the round (CardLanguage).
+    var lang by rememberCardLanguage("a")
+    val shown = cardShow(lang, reveal)
+    val zh = shown != CardLanguage.EN
+    val enOn = shown != CardLanguage.ZH
     val used = s.data.used.orEmpty()
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MK_PAPER).border(1.dp, MK_EDGE, RoundedCornerShape(14.dp)).padding(12.dp).testTag("bill-card"),
@@ -117,20 +120,19 @@ private fun GuestCard(s: ActivitySession, sit: BillSituation) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${sit.emoji} ${sit.title.english}", color = MK_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(sit.scene.english, color = MK_INK, fontSize = 15.sp)
+                Text("${sit.emoji} ${if (enOn) sit.title.english else sit.title.hanzi}", color = MK_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                if (enOn) Text(sit.scene.english, color = MK_INK, fontSize = 15.sp)
             }
-            if (!reveal) PeekButton(scenePeek, "bill-toggle-scene") { scenePeek = !scenePeek }
+            if (!reveal) CardLangToggle(lang, "bill-lang") { lang = it }
         }
-        if (scenePeek || reveal) ZhLine(sit.scene)
+        if (zh) ZhLine(sit.scene)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White).padding(8.dp).testTag("bill-goal")) {
-            Text("🎯 ${sit.goalSay.english}", color = MK_INK, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            if (scenePeek || reveal) ZhLine(sit.goalSay)
+            if (enOn) Text("🎯 ${sit.goalSay.english}", color = MK_INK, fontSize = 16.sp, fontWeight = FontWeight.Bold) else Text("🎯", fontSize = 16.sp)
+            if (zh) ZhLine(sit.goalSay)
         }
         Text("Fight for the bill in Chinese — try these (and act them out):", color = Color(0xFF92400E), fontSize = 14.sp)
         PayBill.strategies(s.spec, s.round).forEach { t ->
             val on = t.id in used
-            val open = t.id in peek || reveal
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) Color(0xFFF0FDF4) else Color.White)
                     .border(1.dp, if (on) Color(0xFF22C55E) else Color(0xFFFDE68A), RoundedCornerShape(12.dp)).padding(8.dp).testTag("bill-strategy-${t.id}"),
@@ -138,13 +140,12 @@ private fun GuestCard(s: ActivitySession, sit: BillSituation) {
             ) {
                 Text(t.emoji, fontSize = 22.sp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(t.english, color = Color(0xFF1F2937), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    if (enOn) Text(t.english, color = Color(0xFF1F2937), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     if (t.gesture.isNotEmpty()) Text("👐 ${t.gesture}", color = Lab.colors.muted, fontSize = 13.sp, fontStyle = FontStyle.Italic)
-                    if (open) t.say.forEach { ZhLine(it, en = reveal, size = 17) }
+                    if (zh) t.say.forEach { ZhLine(it, en = reveal, size = 17) }
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (on) Text("✓ landed", color = Color(0xFF15803D), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    if (!reveal) PeekButton(t.id in peek, "bill-peek-${t.id}", label = "💡") { peek = if (t.id in peek) peek - t.id else peek + t.id }
                 }
             }
         }
@@ -157,11 +158,14 @@ private fun GuestCard(s: ActivitySession, sit: BillSituation) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FriendConsole(s: ActivitySession, sit: BillSituation, can: (ActivityAction) -> Boolean, act: (ActivityAction, ActivityFeel?) -> Unit, end: (String) -> Unit) {
-    var py by remember { mutableStateOf(true) }
-    var en by remember { mutableStateOf(false) }
+    // EN / 中文 (CardLanguage, the tutor's side): 中文 = hanzi + pinyin, EN adds the English; both after the check.
+    var lang by rememberCardLanguage("b")
+    val shown = cardShow(lang, s.phase == ActivityPhases.REVEAL)
+    val py = shown != CardLanguage.EN
+    val en = shown != CardLanguage.ZH
     val used = s.data.used.orEmpty()
     Column(Modifier.fillMaxWidth().testTag("bill-console"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ConsoleHead("🍽", sit.title.hanzi, "账单 ¥${sit.amount}", py, en, { py = !py }, { en = !en })
+        ConsoleHead("🍽", sit.title.hanzi, "账单 ¥${sit.amount}", lang.takeIf { s.phase != ActivityPhases.REVEAL }, "bill-console-lang") { lang = it }
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Lab.colors.card).border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(12.dp)).padding(10.dp).testTag("bill-stance"),
             verticalArrangement = Arrangement.spacedBy(3.dp),

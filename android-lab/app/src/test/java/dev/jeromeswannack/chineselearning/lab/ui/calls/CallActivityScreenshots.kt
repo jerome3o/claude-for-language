@@ -162,6 +162,25 @@ class CallActivityScreenshots : LabScreenshotTest() {
         LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(roleplay) {} } }
     }
 
+    /** 🎲 The games menu with his bests: recently played, the categories' ★; then 吃饭 opened; then a search. */
+    private val bests = listOf(
+        dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest("booking-restaurant", 2, 75, 3, 300),
+        dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest("bill-dinner", 3, 100, 1, 200),
+        dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest("errand-didi", 1, 50, 2, 100),
+    ).associateBy { it.activityId }
+
+    @Test fun gamesMenu() = shoot("lab-act-26b-games-menu") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests) {} } }
+    }
+
+    @Test fun gamesMenuCategory() = shoot("lab-act-26c-games-category") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, initialCategory = "food") {} } }
+    }
+
+    @Test fun gamesMenuSearch() = shoot("lab-act-26d-games-search") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, initialQuery = "滴滴") {} } }
+    }
+
     @Test fun moreMenu() = shoot("lab-act-27-more-menu") {
         LabCard { Column { CallMoreMenu(state(S, describe), info(S), CallActions(), close = {}) } }
     }

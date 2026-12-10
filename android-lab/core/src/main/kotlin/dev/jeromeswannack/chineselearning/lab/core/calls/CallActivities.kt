@@ -222,6 +222,10 @@ data class ActivitySpec(
     val situations: List<BillSituation>? = null,
     @SerialName("guest_phrases") val guestPhrases: List<ActivityWord>? = null,
     @SerialName("host_phrases") val hostPhrases: List<ActivityWord>? = null,
+    // ---- the games menu (`SpecBase.category` / `travel_step`; CallGames.categoryOf; a scenario's own `emoji`)
+    val emoji: String? = null,
+    val category: String? = null,
+    @SerialName("travel_step") val travelStep: Int? = null,
 ) {
     val itemList: List<ActivityItem> get() = items.orEmpty()
     val lineList: List<RoleplayLine> get() = lines.orEmpty()
@@ -884,7 +888,7 @@ object CallActivities {
                     }
                     return s.copy(
                         phase = ActivityPhases.REVEAL,
-                        results = withResult(s.results, ActivityRoundResult(round = 0, correct = right == blanks.size, answer = "$right/${blanks.size}", detail = detail)),
+                        results = withResult(s.results, ActivityRoundResult(round = 0, correct = right == blanks.size, answer = "$right/${blanks.size}", detail = detail, itemsRight = right, itemsTotal = blanks.size)),
                     )
                 }
                 return null

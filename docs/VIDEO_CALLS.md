@@ -851,7 +851,57 @@ The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by 
 | 📞 **Book by phone** (`booking`, 打电话预订) | The student calls with a task card (day, time, how many, his name…); the tutor takes the booking on a console (what is full, seats / rooms, dishes to order ahead, a phrasebook) and fills in the form; **Confirm booking** checks every field on both screens (below). | book a table 打电话订位 (elementary); book a hotel room 打电话订房 (intermediate) |
 | 🚕 **Real-life errands** (`errand`) | Both have a form: the student's task card is English (where he is, his phone's last four digits, what he booked, what he had from the minibar) and he notes what he finds out; the tutor's console is Chinese (the order, the car and a map / the arrivals, the room, the bill) and she fills in what he tells her; **✓ Done** checks both forms on both screens (below). | 打滴滴 call a Didi (elementary, 3 tasks); 酒店入住 / 退房 check in & out of a hotel (intermediate, 5 tasks) |
 | 💰 **Haggling** (`haggle`, 讨价还价) | The student buys with an English card (an aim, a walk-away price, a tactic); the tutor sells from a Chinese console with a secret lowest price; one live price board; a deal or a walk-away, scored by how close to the floor (below). | night market 夜市 (elementary, 5 things); antiques market 古玩市场 (intermediate, 4 things) |
-| 🧾 **Paying the bill** (`bill`, 抢着买单) | The student has 3–4 strategies / gestures in English (💡 peeks at the Chinese); the tutor plays the friend with a stance, ticks what he pulls off in Chinese and says who paid (below). | 6 situations: a colleague, a friend's parents, a first date, an old classmate, a client, a flatmate |
+| 🧾 **Paying the bill** (`bill`, 抢着买单) | The student has 3–4 strategies / gestures in English (EN / 中文 switch); the tutor plays the friend with a stance, ticks what he pulls off in Chinese and says who paid (below). | 6 situations: a colleague, a friend's parents, a first date, an old classmate, a client, a flatmate |
+
+### 🎲 The games menu, stars & EN / 中文 (Dec 2026)
+
+Jerome: "there will be a lot of games, so fold them into sub-menus … every game should have a high score / stars / some
+reward, so I can see where I'm at with each one … on the asymmetric cards the English button should show ONLY English, so
+I have to translate it myself." Rules in `shared/call-activities/games.ts` (Lab `core/…/calls/CallGames.kt`, parity-tested
+by `android-lab/parity/fixtures/call-games.ts`).
+
+- **The menu** (⋯ → 🎲 Activities; web `ActivityPickerSheet.tsx`, Lab `ActivityPickerSheet` in `ui/calls/ActivityTile.kt`):
+  the tutor's ⭐ prepared section first (unchanged), **Recently played** (his last 6 games, newest first, with their ★),
+  then a **grid of categories** in three groups — **生活** (👋 基本交际 Meeting people, 🍜 吃饭, 🛍️ 购物, 🚇 交通, 🏠 住, 🩺 健康,
+  🏦 办事, 🎓 学校和工作, 🏮 天气和节日), **旅游** (✈️ a trip to China, ordered by `travel_step` 1–14) and **练习** (🔤 word & number
+  drills). Each tile: emoji, Chinese + English name, game count, **★ earned / possible** (his best per game, 3 each).
+  Tapping one lists its games: emoji, titles, level (+ "Step N" for travel), summary, his **best ★** and **played ×N**
+  ("new" if never). **Search** (English or Chinese title, or the id) works from anywhere; **‹ All games** goes back.
+  Categories with no games are hidden; 2 columns on a phone, 3 from 640 px. Review together stays at the end of the top
+  level; the 🧭 city walks sit in 交通 under their own heading (web only — the Lab menu doesn't list them), and 📋 This
+  lesson's Directions row opens 交通 there.
+- **Where a game sits** — `gameCategoryOf(spec)`: the spec's own `category` / `travel_step` (`SpecBase`, the new scenario
+  games carry them), else `GAME_CATEGORY_BY_ID` for the older specs (errand-didi → 交通, errand-hotel and booking-hotel →
+  旅游 step 6, haggle-night-market → 购物, haggle-antiques → 旅游 step 11, bill-dinner / booking-restaurant /
+  roleplay-restaurant → 吃饭, roleplay-directions → 交通, info-gap-weekend → 基本交际), else by kind (arrange → 住, directions →
+  交通, describe / quiz / dictation / build / numbers → 练习).
+- **Stars** — one generic rule, `starsFor(right, total)`: ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else none, over a round's
+  `items_right` / `items_total` (`roundScore`; a round without them counts ✓ as 1/1, ✗ as 0/1; skipped = not scored).
+  Fields right / fields (booking, errand, scenario), pieces in place (arrange), numbers right (numbers), blanks right (info
+  gap), strategies pulled off (bill); **haggling's own ★ score is its stars** (`items_right` = `haggleStars`, of 3). Where a
+  round is a single question (describe, quiz, dictation, build, directions — `SESSION_SCORED_KINDS`) the PLAY is the whole
+  session; everywhere else a round is a play. Role-plays and Review together have no score.
+- **At the end of a play** the tile shows its ★ and "n / m right" (`PlayStars`): at each round's reveal for the round games,
+  on the results for all (the session's best play). When it beats his best before this session (`isNewBest`: the stored best
+  when the session started, and any earlier round of this session) — **🏆 New best!** with a small confetti burst, on both
+  screens.
+- **Kept server-side for the STUDENT** — `call_game_bests` (migration 0178: user, game, best ★, best %, plays, last played).
+  The CallRoom updates it whenever a session's results change (`recordGameBest`, `services/calls/game-bests.ts`: the best
+  play of the session; a session counts once in `plays`; only menu games — not a prepared one-off, not Review together), for
+  every role holder who isn't the relationship's tutor (a solo call: the caller). **`GET /api/calls/:id/game-bests`** →
+  `{ student_id, bests }` for the call's student — to him, and to his tutor (a member of the call; the relationship names the
+  student). The menu fetches it each time it opens; offline it is empty (no ★, nothing breaks).
+- **EN / 中文** on the asymmetric cards (errand, booking, haggle, bill — and the scenario games): one switch per viewer,
+  remembered per device and per side (web `hooks/useCardLanguage.tsx`, Lab `ui/calls/CardLanguage.kt`). The **student's
+  card defaults to EN = English ONLY** — card lines, field labels, chips, phrases and the title: no hanzi, no pinyin, and the
+  old 💡 peeks are gone; **中文** shows hanzi with pinyin instead. The **tutor's console defaults to 中文** (hanzi + pinyin);
+  EN shows its English. **After the check the answer key shows both**, whatever the switch says.
+- **Analytics** — `call.games_menu_open { category, count }` (a category or a search), `call.game_best { activity_kind,
+  stars, role }`.
+- **Tests** — `shared/call-activities/games.test.ts`; `worker/src/durable/__tests__/call-room-activities.test.ts` ("🎲 game
+  bests"); `e2e/tests/video-call-games-menu.spec.ts` (+ the stars / EN-only checks in the errand, booking, haggle and bill
+  specs; `e2e/tests/fixtures/games-menu.ts` starts a game through the menu's search); Lab `CallGamesParityTest`, Roborazzi
+  `lab-act-26b…26d`.
 
 ### Arrange the room (摆一摆)
 
@@ -933,10 +983,10 @@ many people, dietary requirements… the reservation needs to be under someone's
 - **Roles** — the **caller** (`a`, the student by default) has a **task card in ENGLISH** while the call goes on, so
   he makes the Chinese himself (Dec 2026; before, he could simply read the Chinese out): "a table for Saturday 6 December · at 7 pm, 7:30 pm is fine too · 4 people · Book
   it under the name Zhang (张) — Zhang of 弓 + 长 … · My number is 138 0571 2946 …" — a surname names its character (a
-  name can't be worked out from English). **💡 中文** (per device, off) peeks at the Chinese lines
+  name can't be worked out from English). The **EN / 中文** switch (see "The games menu, stars & EN / 中文") shows the Chinese lines instead
   ("想订星期六（12月6号）的位子 · 晚上七点，七点半也可以 …"); after **Confirm** every line shows its Chinese + pinyin — the
-  answer key. The peek belongs to ONE call: the next call, a swap or a restart starts in English again, and the **Useful
-  sentences** are English too (their Chinese only with 💡 / after Confirm) — Dec 2026: "I want it to be in English so that
+  answer key. The switch is remembered on the device, and the **Useful
+  sentences** follow it (English only in EN) — Dec 2026: "I want it to be in English so that
   I don't just end up reading the script". (He still saw Chinese on 9 Dec: his browser tab ran the day-before build —
   see "↻ Reload" for the pre-join wait that fixes that.) The only Chinese on the card while playing: the restaurant's name and
   the surname's character (names can't be worked out from English). Under the card: "Anything else they ask — it's up to you."; plus Useful sentences, and while the call
@@ -1064,10 +1114,10 @@ so that I don't just end up reading the script". Kind `errand` (`shared/call-act
 his details and finds things out; she has the information and takes his.
 
 - **Roles** — the **student** (`a`: Passenger / Guest) has a **task card in ENGLISH** (each line has its Chinese + pinyin
-  behind **💡 中文**, per device and per task — a new task, a swap or a restart starts in English again; after **✓ Done** every
+  behind the **EN / 中文** switch (remembered per device; EN = English only); after **✓ Done** every
   line shows its Chinese: the answer key; lines turn green / red with the check) and **📝 Your notes** — what he finds out,
-  English labels and chips (their Chinese only with 💡), typed digits / a plate. The **tutor** (`b`: Driver / Reception) has
-  the **console in Chinese** (拼 / EN toggles): sections of lines (the order, the car, right now · the arrivals, for this
+  English labels and chips (their Chinese only in 中文), typed digits / a plate. The **tutor** (`b`: Driver / Reception) has
+  the **console in Chinese** (EN / 中文 switch): sections of lines (the order, the car, right now · the arrivals, for this
   guest · the bill, minibar prices · what you can do), the Didi's **map** (the place from above: its gates, 📍 where the app
   put the pin, 🚗 the car, 🚫 no stopping, 🅿️ where to meet) or the hotel's **bill** (lines struck through when taken off, the
   minibar added as she ticks it, the live 一共 total — `errandTotal`), her **form** and the **Phrasebook**. Each sees how far
@@ -1124,8 +1174,8 @@ bracelet, a vase, a calligraphy scroll, a tea set — bigger numbers). Rules in 
   less**, **Never pay more than ¥80 — walk away instead**, and a **tactic** with a hint (😱 act shocked at the price, ✌️ buy two
   for a discount, 🚶 pretend to walk away, 🔍 point out a flaw, 💵 say you only have so much cash, 🎯 ask for the lowest price
   straight out, 👀 say the stall down the street is cheaper, 🎒 play the poor student, 🤝 promise to come back with friends).
-  **💡 中文** (per device) peeks at the Chinese of the thing and the tactic; after the round the card shows it anyway. The
-  **vendor** (`b`, the tutor) has a **Chinese console** (拼 / EN toggles): the thing, **开价** (the opening price + how it is
+  The **EN / 中文** switch shows the Chinese of the thing and the tactic instead; after the round the card shows both. The
+  **vendor** (`b`, the tutor) has a **Chinese console** (EN / 中文 switch): the thing, **开价** (the opening price + how it is
   said), **最低价** (the secret lowest price, "不能再低了"), **他做什么，你就降价** (what makes her drop and how far — "他说太贵了 →
   可以降到一百", "他要走 → 马上叫他回来"), **你可以说** (lines to say back: 这是纯棉的, 回来回来！好商量, 现金还是微信？) and a
   phrasebook. Either player may swap (⋯).
@@ -1164,8 +1214,8 @@ gestures in English, but I don't know the Chinese words for them." Kind `bill`, 
   friend's parents (try, then **accept graciously** and promise to treat them next time — the elders pay), 💕 a first date (you'd
   like to pay), 🎓 an old classmate who paid last time (your turn), 💼 hosting a client (you're the host — you must pay), 🍢
   barbecue with a flatmate who's short of money (split it, AA).
-- **The guest** (`a`, the student) sees the situation, the goal and **3–4 strategies / gestures in ENGLISH**, each with its own
-  **💡** to peek at the Chinese: 🙋 insist firmly it's your treat (这次我请！我来我来！你别跟我抢！), 🔄 they paid last time so it's your
+- **The guest** (`a`, the student) sees the situation, the goal and **3–4 strategies / gestures in ENGLISH** (the **EN / 中文**
+  switch shows their Chinese instead; no per-line 💡 any more): 🙋 insist firmly it's your treat (这次我请！我来我来！你别跟我抢！), 🔄 they paid last time so it's your
   turn (上次是你请的，这次该我了), 🏃 sneak off and pay at the counter before the bill comes (我去一下洗手间。…… 服务员，买单！), ✋ grab
   the bill (给我给我！), 📱 scan the QR code first (我扫过了！), ➗ suggest AA (我们AA吧。一人一半吧), 🙏 it's to thank them for their help,
   🏠 they're the guest (你是客人，怎么能让你付钱呢？), 🙇 accept graciously and promise next time (那就不好意思了，谢谢！下次一定我请). A
@@ -1387,7 +1437,14 @@ track and my own mic stream to Soniox separately, and a word they say that I don
 over the stage with a soft ding; the review page lists the call's words ("🔔 Words that popped up"). Details:
 docs/CONVERSATION_HELPER.md "In a video call".
 
-## Structures to use: goals for the conversation (Nov 2026)
+## Structures to use: goals for the conversation (Nov 2026) — REMOVED from calls (Dec 2026)
+
+> **Removed from the call screens (Dec 2026).** Jerome didn't use it and found it confusing, so the 🎯 top-bar chip, the
+> ⋯ menu item, the auto-open, the panel, the goal ding, the student-phone listener and the review page's "🎯 Structures
+> you used" are gone (web and Lab). The server side is left in place so nothing breaks — the room still keeps a `goals`
+> list (`initCallGoals`, `goals` messages), `POST /api/calls/:id/goals/check` and `call_goals` still exist, and the shared
+> rules (`shared/calls/goals.ts`, Lab `CallGoals.kt`) stay parity-tested — but no client shows or acts on them. The text
+> below describes the feature as it was.
 
 Jerome: "a few sentence structures I should be trying to use, that I've had homework for or studied in the last
 couple of weeks, as reminders … over the lesson I should have a goal to use them … it'd be cool if they got ticked
@@ -1463,7 +1520,7 @@ off when used naturally." Rules in `shared/calls/goals.ts` (Lab `core/…/calls/
 Jerome: "a little list of things to do each lesson … the number practice, play one of the direction games, and then
 … the booking a dinner one … a little goal thing that popped up in the lesson and dings when you do it." Rules in
 `shared/calls/lessonPlan.ts` (Lab `core/…/calls/CallLessonPlan.kt`, parity-tested by
-`parity/fixtures/calls-lesson-plan.ts`). The 🎯 structures to use are unchanged; this sits beside them.
+`parity/fixtures/calls-lesson-plan.ts`). (The 🎯 structures to use that sat beside it were removed in Dec 2026.)
 
 - **The list is data** — `LESSON_PLAN_DEFAULT`: 🔢 **Numbers** (2 minutes, activity `numbers`), 🧭 **A directions game**
   (any `directions:<city>`), 📞 **Book a table by phone** (`booking-restaurant`). Each item names the activity ids that do
@@ -1483,7 +1540,7 @@ Jerome: "a little list of things to do each lesson … the number practice, play
 - **Where** — the top-bar chip **📋 This lesson 1/3** both people see ("📋 1/3" on a phone), collapsed by default; it opens
   a small panel over the stage (`components/calls/CallLessonPlan.tsx`: a bottom card on phones, top-left ≥ 640 px — the 🎯
   panel is top-right) and ⋯ → 📋 This lesson. Each row: a circle to tick / untick by hand, and the row itself starts the
-  activity for both (Directions opens ⋯ → 🎲 Activities scrolled to the 🧭 cities). Starting closes the panel so the
+  activity for both (Directions opens ⋯ → 🎲 Activities at 交通, scrolled to the 🧭 cities). Starting closes the panel so the
   activity tile is never covered. A newly ticked item plays the 🎯 goal's chime (`CHIME_TONES.goal`; call sounds off =
   silent) and flashes the chip on both devices. Wrapped in its own error boundary: a failure hides the checklist, never
   the call.

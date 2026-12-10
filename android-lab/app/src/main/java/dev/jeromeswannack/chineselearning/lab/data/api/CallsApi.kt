@@ -258,6 +258,12 @@ data class GoalCheckDto(val ok: Boolean = true, val reason: String = "", val cac
 /** 🎯 Is the structure really used in what he said (one small model check; 503 = no answer → count the words' match)? */
 suspend fun Api.checkCallGoal(id: String, body: GoalCheckBody): GoalCheckDto = post("${callPath(id)}/goals/check", body)
 
+/** 🎲 The call's student's best per in-call game (the games menu's ★) — to him, or to his tutor. */
+@Serializable
+data class GameBestsDto(val student_id: String = "", val bests: List<dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest> = emptyList())
+
+suspend fun Api.gameBests(id: String): GameBestsDto = get("${callPath(id)}/game-bests")
+
 /** Homework is made once per LESSON: an existing (not failed / cancelled) job for any of its calls comes back with `existing`. */
 suspend fun Api.makeCallHomework(id: String): CallHomeworkResultDto = post("${callPath(id)}/homework", CallHomeworkRequest())
 

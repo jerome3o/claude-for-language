@@ -1,9 +1,9 @@
 /**
  * 🚕 打滴滴 · 🏨 酒店入住 / 退房 — docs/VIDEO_CALLS.md "In-call activities → Errands".
  *
- * The STUDENT (a) sees a task card in ENGLISH — he makes the Chinese himself; 💡 中文 peeks (per device, per
- * task: a new task starts in English again) — and his notes (what he finds out: the plate, the room number,
- * the total). The TUTOR (b) sees the console in Chinese: the order, the car and a small map / the arrivals,
+ * The STUDENT (a) sees a task card — EN by default: English ONLY, he makes the Chinese himself; the EN / 中文
+ * switch (useCardLanguage, per device) shows hanzi with pinyin instead — and his notes (what he finds out: the
+ * plate, the room number, the total). The TUTOR (b) sees the console in Chinese: the order, the car and a small map / the arrivals,
  * the room, the bill with its live total, what to say, and her form. ✓ Done (either) checks BOTH forms on
  * both screens; then every card line shows its Chinese — the answer key. A solo test call shows both sides.
  *
@@ -31,6 +31,7 @@ import {
 import { track } from '../../../services/analytics';
 import { TileErrorBoundary } from '../TileErrorBoundary';
 import { Phrases } from './BookingView';
+import { CardLangToggle, Say, useCardLanguage, type CardShow } from '../../../hooks/useCardLanguage';
 import type { BodyProps } from './ActivityViews';
 
 /** How long typing waits before it goes to the room (one action per pause, not per key). */
@@ -102,37 +103,28 @@ const lineClass = (v: string | undefined) => (v ? (v === 'right' ? 'right' : 'wr
 // ------------------------------------------------------------------ the student (English)
 
 function StudentSide({ s, spec, deal, checks, act, mayEdit }: { s: ActivitySession; spec: ErrandSpec; deal: ErrandDeal; checks: ErrandFieldCheck[] | null; act: BodyProps['act']; mayEdit: boolean }) {
-  // The peek belongs to ONE task: a new task, a swap or a restart starts in English again.
-  const peekKey = `${s.session_id}:${s.round}:${s.data.deal ?? 0}`;
-  const [hintFor, setHintFor] = useState<string | null>(null);
+  const [lang, setLang] = useCardLanguage('a');
   const reveal = s.phase === 'reveal';
-  const zh = hintFor === peekKey || reveal;
+  // After the check the card is the answer key: both languages.
+  const show: CardShow = reveal ? 'both' : lang;
   const form = s.data.form ?? {};
   const mine = deal.fields.filter((f) => f.by === 'a');
   const theirs = errandFilled(deal, form, 'b');
   return (
     <div className="bk-caller">
-      <div className="bk-card" data-testid="errand-card" data-lang={zh ? 'zh' : 'en'}>
+      <div className="bk-card" data-testid="errand-card" data-lang={show}>
         <div className="bk-card-head">
           <span className="bk-card-title">
-            {spec.card_title.english}
-            {zh && <span className="bk-card-sub" lang="zh">{spec.card_title.hanzi}</span>}
+            {show !== 'zh' && spec.card_title.english}
+            {show !== 'en' && <span className="bk-card-sub" lang="zh">{spec.card_title.hanzi}</span>}
           </span>
-          {!reveal && (
-            <button type="button" className={`arr-toggle bk-hint${zh ? ' on' : ''}`} aria-pressed={zh} onClick={() => setHintFor(zh ? null : peekKey)} title="Peek at the Chinese" data-testid="errand-toggle-zh">
-              💡 中文
-            </button>
-          )}
+          {!reveal && <CardLangToggle lang={lang} set={setLang} testId="errand-lang" />}
         </div>
         <ul className="bk-card-lines">
           {deal.card.map((l, i) => (
             <li key={i} className={lineClass(verdictOf(checks, l.field))} data-testid="errand-card-line" data-field={l.field}>
               <span className="bk-card-icon" aria-hidden="true">{l.icon}</span>
-              <span className="bk-words">
-                <span className="bk-card-en" data-testid="errand-card-en">{l.english}</span>
-                {zh && <span className="bk-hz" lang="zh">{l.hanzi}</span>}
-                {zh && l.pinyin && <span className="bk-py">{l.pinyin}</span>}
-              </span>
+              <Say w={l} show={show} />
             </li>
           ))}
         </ul>
@@ -141,7 +133,7 @@ function StudentSide({ s, spec, deal, checks, act, mayEdit }: { s: ActivitySessi
       <form className="bk-form er-notes" data-testid="errand-notes" onSubmit={(e) => e.preventDefault()}>
         <h4 className="bk-h4">📝 Your notes — what you found out</h4>
         {mine.map((f) => (
-          <FieldRow key={f.id} f={f} value={form[f.id] ?? ''} set={(v) => act({ type: 'errand_set', field: f.id, value: v })} mayEdit={mayEdit} side="a" zh={zh} py={zh} en verdict={verdictOf(checks, f.id)} />
+          <FieldRow key={f.id} f={f} value={form[f.id] ?? ''} set={(v) => act({ type: 'errand_set', field: f.id, value: v })} mayEdit={mayEdit} show={show} verdict={verdictOf(checks, f.id)} />
         ))}
       </form>
       {s.phase === 'play' && (
@@ -150,7 +142,7 @@ function StudentSide({ s, spec, deal, checks, act, mayEdit }: { s: ActivitySessi
           <span>{s.names[s.roles.b] ?? spec.role_names.b} has filled in {theirs.filled} / {theirs.total} · press ✓ Done when you’ve both finished</span>
         </p>
       )}
-      <Phrases title="Useful sentences" words={spec.caller_phrases} testId="errand-caller-phrases" englishFirst zh={zh} />
+      <Phrases title="Useful sentences" words={spec.caller_phrases} testId="errand-caller-phrases" show={show} />
     </div>
   );
 }
@@ -158,8 +150,10 @@ function StudentSide({ s, spec, deal, checks, act, mayEdit }: { s: ActivitySessi
 // ------------------------------------------------------------------ the tutor (Chinese console)
 
 function TutorSide({ s, spec, deal, checks, act, mayEdit }: { s: ActivitySession; spec: ErrandSpec; deal: ErrandDeal; checks: ErrandFieldCheck[] | null; act: BodyProps['act']; mayEdit: boolean }) {
-  const [py, setPy] = useState(true);
-  const [en, setEn] = useState(false);
+  const [lang, setLang] = useCardLanguage('b');
+  const show: CardShow = s.phase === 'reveal' ? 'both' : lang;
+  const py = show !== 'en';
+  const en = show !== 'zh';
   const form = s.data.form ?? {};
   const mine = deal.fields.filter((f) => f.by === 'b');
   const theirs = errandFilled(deal, form, 'a');
@@ -170,12 +164,9 @@ function TutorSide({ s, spec, deal, checks, act, mayEdit }: { s: ActivitySession
         <span className="bk-console-title">
           <Words w={spec.console_title} py={py} en={en} inline />
         </span>
-        <span className="bk-toggles">
-          <button type="button" className={`arr-toggle${py ? ' on' : ''}`} aria-pressed={py} onClick={() => setPy(!py)} data-testid="errand-toggle-py">拼</button>
-          <button type="button" className={`arr-toggle${en ? ' on' : ''}`} aria-pressed={en} onClick={() => setEn(!en)} data-testid="errand-toggle-en">EN</button>
-        </span>
+        {s.phase !== 'reveal' && <CardLangToggle lang={lang} set={setLang} testId="errand-console-lang" />}
       </div>
-      <div className="bk-console">
+      <div className="bk-console" data-lang={show}>
         <div className="bk-console-info">
           {deal.map && <ErrandMapView spec={spec} deal={deal} py={py} en={en} />}
           {deal.bill && <BillView deal={deal} form={form} py={py} en={en} />}
@@ -187,12 +178,12 @@ function TutorSide({ s, spec, deal, checks, act, mayEdit }: { s: ActivitySession
               </ul>
             </div>
           ))}
-          <Phrases title="Phrasebook" words={spec.staff_phrases} testId="errand-staff-phrases" />
+          <Phrases title="Phrasebook" words={spec.staff_phrases} testId="errand-staff-phrases" show={show} />
         </div>
         <form className="bk-form" data-testid="errand-form" onSubmit={(e) => e.preventDefault()}>
           <h4 className="bk-h4">填写 · what they tell you</h4>
           {mine.map((f) => (
-            <FieldRow key={f.id} f={f} value={form[f.id] ?? ''} set={(v) => act({ type: 'errand_set', field: f.id, value: v })} mayEdit={mayEdit} side="b" zh py={py} en={en} verdict={verdictOf(checks, f.id)} />
+            <FieldRow key={f.id} f={f} value={form[f.id] ?? ''} set={(v) => act({ type: 'errand_set', field: f.id, value: v })} mayEdit={mayEdit} show={show} verdict={verdictOf(checks, f.id)} />
           ))}
           {s.phase === 'play' && theirs.total > 0 && (
             <p className="bk-legend" data-testid="errand-their-progress">{s.names[s.roles.a] ?? spec.role_names.a}’s notes: {theirs.filled} / {theirs.total}</p>
@@ -203,10 +194,11 @@ function TutorSide({ s, spec, deal, checks, act, mayEdit }: { s: ActivitySession
   );
 }
 
+/** A console word: hanzi (+ pinyin when `py`) and the English when `en`; English only = EN (`en` without `py`). */
 function Words({ w, py, en, inline = false }: { w: ActivityWord; py: boolean; en: boolean; inline?: boolean }) {
   return (
     <span className={`bk-words${inline ? ' inline' : ''}`}>
-      <span className="bk-hz" lang="zh">{w.hanzi}</span>
+      {(py || !en) && <span className="bk-hz" lang="zh">{w.hanzi}</span>}
       {py && w.pinyin && <span className="bk-py">{w.pinyin}</span>}
       {en && w.english && <span className="bk-en">{w.english}</span>}
     </span>
@@ -218,7 +210,7 @@ function ConsoleLine({ l, py, en, v }: { l: ErrandLine; py: boolean; en: boolean
     <li className={`er-line ${lineClass(v)}`} data-testid="errand-console-line" data-field={l.field}>
       <span className="bk-card-icon" aria-hidden="true">{l.icon}</span>
       <span className="bk-words">
-        <span className="bk-hz" lang="zh">{l.hanzi}</span>
+        {(py || !en) && <span className="bk-hz" lang="zh">{l.hanzi}</span>}
         {py && l.pinyin && <span className="bk-py">{l.pinyin}</span>}
         {en && l.english && <span className="bk-en">{l.english}</span>}
       </span>
@@ -303,24 +295,19 @@ function BillView({ deal, form, py, en }: { deal: ErrandDeal; form: Record<strin
 
 // ------------------------------------------------------------------ a form field (either side)
 
-function FieldRow({ f, value, set, mayEdit, side, zh, py, en, verdict }: {
+function FieldRow({ f, value, set, mayEdit, show, verdict }: {
   f: ErrandField;
   value: string;
   set: (v: string) => void;
   mayEdit: boolean;
-  /** a = the student's notes (English first), b = the console's form (Chinese first). */
-  side: ActivityRole;
-  zh: boolean;
-  py: boolean;
-  en: boolean;
+  /** The card's language: EN = English only, 中文 = hanzi + pinyin, both = the answer key. */
+  show: CardShow;
   verdict?: string;
 }) {
-  const label = side === 'a'
-    ? <span className="bk-words inline"><span>{f.label.english}</span>{zh && <span className="bk-py" lang="zh"> {f.label.hanzi}</span>}</span>
-    : <Words w={f.label} py={py} en={en} inline />;
-  const optionLabel = (o: ActivityWord) => (side === 'a'
-    ? <>{o.english}{zh && <span className="bk-chip-sub" lang="zh">{o.hanzi}</span>}</>
-    : <><span lang="zh">{o.hanzi}</span>{py && o.pinyin && <span className="bk-chip-sub">{o.pinyin}</span>}{en && o.english && <span className="bk-chip-sub">{o.english}</span>}</>);
+  const label = <Say w={f.label} show={show} inline />;
+  const optionLabel = (o: ActivityWord) => (show === 'en'
+    ? <>{o.english}</>
+    : <><span lang="zh">{o.hanzi}</span>{o.pinyin && <span className="bk-chip-sub">{o.pinyin}</span>}{show === 'both' && o.english && <span className="bk-chip-sub">{o.english}</span>}</>);
   let body: React.ReactNode;
   if (f.type === 'choice') {
     body = (

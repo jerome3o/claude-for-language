@@ -1,4 +1,5 @@
 import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test';
+import { pickGame } from './fixtures/games-menu';
 import { pressJoin } from './fixtures/calls';
 
 /**
@@ -45,7 +46,7 @@ async function joinCall(page: Page, callId: string) {
 async function startActivity(page: Page, id: string) {
   await page.getByLabel('More').click();
   await page.getByTestId('menu-activities').click();
-  await page.locator(`[data-testid="activity-picker-row"][data-activity="${id}"]`).click();
+  await pickGame(page, id);
 }
 
 async function seed(request: APIRequestContext, tag: string, name: string) {
@@ -102,15 +103,21 @@ test('didi: the student calls with an English card, the driver has the console; 
   await expect(tp.locator('[data-testid="errand-map-spot"][data-car="1"]')).toHaveCount(1);
   await expect(tp.getByTestId('errand-console-section').first()).toContainText('订单');
   await expect(tp.getByTestId('errand-staff-phrases')).toContainText('您手机尾号是多少？');
-  // The card is ENGLISH — no Chinese until 💡; the useful sentences too.
+  // EN (the student's default): English ONLY — no hanzi, no pinyin on the card, his notes or the useful sentences.
   await expect(sp.getByTestId('errand-card')).toHaveAttribute('data-lang', 'en');
-  await expect(sp.locator('[data-testid="errand-card-line"] .bk-hz')).toHaveCount(0);
+  await expect(sp.getByTestId('errand-lang')).toHaveAttribute('data-lang', 'en');
+  await expect(sp.locator('[data-testid="errand-card"] [lang="zh"], [data-testid="errand-card"] .bk-py')).toHaveCount(0);
+  await expect(sp.locator('[data-testid="errand-notes"] [lang="zh"], [data-testid="errand-notes"] .bk-py')).toHaveCount(0);
   await expect(sp.getByTestId('errand-card')).toContainText('Your phone number ends in');
   await expect(sp.getByTestId('errand-caller-phrases')).toHaveAttribute('data-lang', 'en');
-  await sp.getByTestId('errand-toggle-zh').click();
+  // The tutor's console defaults to 中文.
+  await expect(tp.getByTestId('errand-console-lang')).toHaveAttribute('data-lang', 'zh');
+  // 中文: hanzi with pinyin, no English.
+  await sp.getByTestId('errand-lang-zh').click();
   await expect(sp.locator('[data-testid="errand-card-line"] .bk-hz').first()).toContainText('我');
+  await expect(sp.locator('[data-testid="errand-card-line"] .bk-card-en')).toHaveCount(0);
   await expect(sp.getByTestId('errand-caller-phrases')).toHaveAttribute('data-lang', 'zh');
-  await sp.getByTestId('errand-toggle-zh').click();
+  await sp.getByTestId('errand-lang-en').click();
   await expect(sp.locator('[data-testid="errand-card-line"] .bk-hz')).toHaveCount(0);
   // Each fills only their own form.
   await expect(sp.locator('[data-testid="errand-field"][data-by="b"]')).toHaveCount(0);
@@ -135,8 +142,13 @@ test('didi: the student calls with an English card, the driver has the console; 
     await expect(p.locator('[data-testid="errand-check-row"][data-field="last4"]')).toHaveAttribute('data-verdict', 'right');
   }
   await expect(sp.getByTestId('activity-score')).toHaveText('✓ 2/3');
-  // After Done the card shows its Chinese — the answer key.
-  await expect(sp.getByTestId('errand-card')).toHaveAttribute('data-lang', 'zh');
+  // 🎲 The round's stars (2/3 = ★) — his first play of it: a new best, on both screens.
+  for (const p of [tp, sp]) {
+    await expect(p.getByTestId('activity-stars')).toHaveAttribute('data-stars', '1');
+    await expect(p.getByTestId('activity-new-best')).toBeVisible();
+  }
+  // After Done the card shows both languages — the answer key.
+  await expect(sp.getByTestId('errand-card')).toHaveAttribute('data-lang', 'both');
 
   // Next: the driver can't find him (the pin is at the wrong gate) — the forms are empty, the card English again.
   await tp.getByTestId('activity-next').click();

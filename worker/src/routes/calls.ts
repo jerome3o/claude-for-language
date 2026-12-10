@@ -44,6 +44,7 @@ import {
 import { closePiece, forceClosePieces, listPieces, registerPiece, storeChunk } from '../services/calls/recording';
 import { advanceCallProcessing, reprocessCall } from '../services/calls/processing';
 import { listCallActivities } from '../services/calls/activities';
+import { callStudentId, listGameBests } from '../services/calls/game-bests';
 import { checkStructureUse, lessonGoals } from '../services/calls/goals';
 import { lessonPlanOf } from '../services/calls/lesson-plan';
 import { matchStructure } from '@shared/calls';
@@ -208,6 +209,18 @@ calls.get('/calls/:id', async (c) => {
 });
 
 // A recap of the lesson (the MCP get_lesson_for_recap → a composed audio lesson): call members only (404).
+/** 🎲 The call's student's best per game (the games menu's ★): to him, or to his tutor. */
+calls.get('/calls/:id/game-bests', async (c) => {
+  try {
+    const me = c.get('user').id;
+    const call = await requireCall(c.env.DB, c.req.param('id'), me);
+    const studentId = await callStudentId(c.env.DB, call, me);
+    return c.json({ student_id: studentId, bests: await listGameBests(c.env.DB, studentId) });
+  } catch (error) {
+    return errorResponse(c, error, 'Failed to load game scores');
+  }
+});
+
 calls.get('/calls/:id/recap', async (c) => {
   try {
     const max = Number(c.req.query('max_segments'));

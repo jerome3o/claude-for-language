@@ -662,3 +662,43 @@
 .bl-end-btns { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .bl-end-btns .act-primary { min-height: 44px; }
 .bl-key-en { display: block; font-weight: 600; font-size: 0.9rem; color: #374151; }
+
+/* 🎲 The games menu (ActivityPickerSheet): categories → games, ★ bests, recent, search. */
+.gm-search { width: 100%; box-sizing: border-box; font-size: 1rem; padding: 0.55rem 0.75rem; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; color: #111827; min-height: 44px; }
+.gm-back { border: none; background: none; color: #2563eb; font-size: 1rem; font-weight: 600; padding: 0.4rem 0.2rem; min-height: 44px; cursor: pointer; }
+.gm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+@media (min-width: 640px) { .gm-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.gm-cat { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; text-align: left; padding: 0.6rem 0.7rem; min-height: 88px; border: 1px solid #e5e7eb; border-radius: 14px; background: #f9fafb; color: #111827; cursor: pointer; }
+.gm-cat:hover, .gm-cat:focus-visible { border-color: #2563eb; background: #eff6ff; }
+.gm-cat-emoji { font-size: 1.5rem; line-height: 1.2; }
+.gm-cat-zh { font-weight: 700; font-size: 1.05rem; }
+.gm-cat-name { font-size: 0.8rem; color: #4b5563; }
+.gm-cat-meta { font-size: 0.75rem; color: #6b7280; margin-top: auto; }
+.gm-cat-stars { color: #b45309; font-weight: 600; white-space: nowrap; }
+.gm-cat-stars.head { margin-left: auto; font-size: 0.85rem; }
+.gm-cat-head { display: flex; align-items: baseline; gap: 0.35rem; flex-wrap: wrap; }
+.gm-sub { margin: 0.5rem 0 0; font-size: 0.9rem; }
+.gm-row { gap: 0.55rem; }
+.gm-row-emoji { font-size: 1.35rem; line-height: 1.3; flex: none; }
+.gm-row .pm-main { flex: 1; min-width: 0; }
+.gm-best { display: flex; flex-direction: column; align-items: flex-end; flex: none; gap: 0.1rem; }
+.gm-stars { color: #f59e0b; font-size: 1rem; letter-spacing: 0.05em; white-space: nowrap; }
+.gm-stars.none { color: #d1d5db; }
+.gm-plays { font-size: 0.72rem; color: #6b7280; white-space: nowrap; }
+.gm-step { display: inline-block; padding: 0 0.4rem; margin-right: 0.3rem; border-radius: 999px; background: #f3f4f6; color: #374151; font-size: 0.72rem; }
+.gm-recent { display: flex; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.2rem; }
+.gm-recent-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; flex: none; max-width: 150px; min-height: 44px; padding: 0.4rem 0.6rem; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; color: #111827; text-align: left; cursor: pointer; }
+.gm-recent-title { font-size: 0.8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+/* ★ at a round's end / on the results: the play's stars, "New best!" with a small burst. */
+.gm-round-stars { position: sticky; top: 0; z-index: 3; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); display: flex; align-items: center; justify-content: center; gap: 0.6rem; flex-wrap: wrap; margin: 0.2rem 0 0.4rem; padding: 0.45rem 0.7rem; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a; }
+.gm-round-stars .gm-stars { font-size: 1.6rem; }
+.gm-round-stars-pct { font-size: 0.85rem; color: #92400e; }
+.gm-new-best { font-weight: 800; color: #b45309; animation: gm-pop 0.6s ease-out; }
+@keyframes gm-pop { 0% { transform: scale(0.4); opacity: 0; } 60% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .gm-new-best { animation: none; } }
+
+/* EN | 中文 on an asymmetric card (useCardLanguage). */
+.card-lang { display: inline-flex; border: 1px solid #d1d5db; border-radius: 999px; overflow: hidden; flex: none; }
+.card-lang button { border: none; background: #fff; color: #374151; font-size: 0.8rem; font-weight: 600; padding: 0.3rem 0.65rem; min-height: 36px; min-width: 44px; cursor: pointer; }
+.card-lang button.on { background: #2563eb; color: #fff; }

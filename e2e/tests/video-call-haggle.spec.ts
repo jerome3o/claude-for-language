@@ -1,9 +1,10 @@
 import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test';
+import { pickGame } from './fixtures/games-menu';
 import { pressJoin } from './fixtures/calls';
 
 /**
  * 💰 Haggling at a market (讨价还价) — docs/VIDEO_CALLS.md "In-call activities → Haggling".
- * Two people in one call: the student buys with an English card (aim, walk-away price, tactic; 💡 peeks at the
+ * Two people in one call: the student buys with an English card (aim, walk-away price, tactic; EN / 中文 switch for the
  * Chinese), the tutor sells from a Chinese console (opening price, secret lowest price). Both see one live price
  * board; a deal ends the round with a score and the answer key on both screens; a walk-away ends the next; the
  * lesson keeps the summary. A solo test call shows both sides.
@@ -45,7 +46,7 @@ async function joinCall(page: Page, callId: string) {
 async function startActivity(page: Page, id: string) {
   await page.getByLabel('More').click();
   await page.getByTestId('menu-activities').click();
-  await page.locator(`[data-testid="activity-picker-row"][data-activity="${id}"]`).click();
+  await pickGame(page, id);
 }
 
 async function seed(request: APIRequestContext, tag: string, name: string) {
@@ -82,10 +83,11 @@ test('haggling: a live price board for both, a deal scored with the answer key, 
   await expect(sp.getByTestId('haggle-card-aim')).toContainText('¥60');
   await expect(sp.getByTestId('haggle-card-tactic')).toContainText('Act shocked at the price');
   await expect(sp.getByTestId('haggle-console')).toHaveCount(0);
-  await expect(sp.getByTestId('haggle-card').locator('.bk-hz')).toHaveCount(0);
-  await sp.getByTestId('haggle-toggle-zh').click();
+  await expect(sp.getByTestId('haggle-card').locator('[lang="zh"], .bk-py')).toHaveCount(0);
+  await sp.getByTestId('haggle-lang-zh').click();
   await expect(sp.getByTestId('haggle-card')).toContainText('太贵了！');
-  await sp.getByTestId('haggle-toggle-zh').click();
+  await sp.getByTestId('haggle-lang-en').click();
+  await expect(sp.getByTestId('haggle-card').locator('[lang="zh"]')).toHaveCount(0);
   await expect(tp.getByTestId('haggle-card')).toHaveCount(0);
   await expect(tp.getByTestId('haggle-floor')).toContainText('¥50');
 
@@ -110,8 +112,11 @@ test('haggling: a live price board for both, a deal scored with the answer key, 
     await expect(p.getByTestId('haggle-key')).toContainText('便宜点儿吧。');
   }
   await expect(sp.getByTestId('activity-score')).toHaveText('✓ 1/1');
-  // After the deal the buyer's card shows its Chinese too.
-  await expect(sp.getByTestId('haggle-card')).toHaveAttribute('data-lang', 'zh');
+  // 🎲 Haggling's ★★★ are the round's stars.
+  await expect(sp.getByTestId('activity-stars')).toHaveAttribute('data-stars', '3');
+  await expect(sp.getByTestId('activity-new-best')).toBeVisible();
+  // After the deal the buyer's card shows both languages — the answer key.
+  await expect(sp.getByTestId('haggle-card')).toHaveAttribute('data-lang', 'both');
 
   // Next thing: the fans. The buyer walks away.
   await tp.getByTestId('activity-next').click();

@@ -145,10 +145,12 @@ private fun tintOf(v: String?) = when (v) { null -> Color.Transparent; Errands.R
 @Composable
 private fun StudentSide(s: ActivitySession, deal: ErrandDeal, checks: List<ErrandFieldCheck>?, mayEdit: Boolean, act: (ActivityAction) -> Unit) {
     val spec = s.spec
-    // The peek belongs to ONE task: a new task, a swap or a restart starts in English again.
-    var hint by remember(s.sessionId, s.round, s.data.deal) { mutableStateOf(false) }
+    // EN (default) = English ONLY; 中文 = hanzi + pinyin; both after Done (CardLanguage, remembered on this phone).
+    var lang by rememberCardLanguage("a")
     val reveal = s.phase == ActivityPhases.REVEAL
-    val zh = hint || reveal
+    val shown = cardShow(lang, reveal)
+    val zh = shown != CardLanguage.EN
+    val enOn = shown != CardLanguage.ZH
     val title = spec.cardTitle ?: ActivityWord()
     val form = s.data.form.orEmpty()
     Column(
@@ -157,16 +159,10 @@ private fun StudentSide(s: ActivitySession, deal: ErrandDeal, checks: List<Erran
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title.english, color = E_PAPER_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                if (zh) Text(title.hanzi, color = E_PAPER_INK.copy(alpha = 0.8f), fontSize = 13.sp)
+                if (enOn) Text(title.english, color = E_PAPER_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                if (zh) Text(title.hanzi, color = E_PAPER_INK.copy(alpha = 0.8f), fontSize = if (enOn) 13.sp else 17.sp)
             }
-            if (!reveal) Box(
-                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
-                    .background(if (hint) E_ACCENT else Color.White)
-                    .border(1.dp, if (hint) E_ACCENT else Color(0xFFC7D2FE), RoundedCornerShape(22.dp))
-                    .bouncyClickable { hint = !hint }.padding(horizontal = 12.dp).testTag("errand-toggle-zh"),
-                contentAlignment = Alignment.Center,
-            ) { Text("💡 中文", color = if (hint) Color.White else E_ACCENT, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            if (!reveal) CardLangToggle(lang, "errand-lang") { lang = it }
         }
         deal.card.forEach { l ->
             Row(
@@ -175,7 +171,7 @@ private fun StudentSide(s: ActivitySession, deal: ErrandDeal, checks: List<Erran
             ) {
                 Text(l.icon, fontSize = 18.sp, modifier = Modifier.width(26.dp))
                 Column {
-                    Text(l.english, color = if (zh) Lab.colors.muted else Color(0xFF1F2937), fontSize = if (zh) 13.sp else 17.sp)
+                    if (enOn) Text(l.english, color = if (zh) Lab.colors.muted else Color(0xFF1F2937), fontSize = if (zh) 13.sp else 17.sp)
                     if (zh) Text(l.hanzi, color = Color(0xFF1F2937), fontSize = 19.sp)
                     if (zh && l.pinyin.isNotEmpty()) Text(l.pinyin, color = Lab.colors.muted, fontSize = 13.sp)
                 }
@@ -189,14 +185,14 @@ private fun StudentSide(s: ActivitySession, deal: ErrandDeal, checks: List<Erran
     ) {
         Text("📝 Your notes — what you found out", color = Lab.colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         deal.fields.filter { it.by == "a" }.forEach { f ->
-            FieldRow(s, f, form[f.id].orEmpty(), mayEdit, side = "a", zh = zh, py = zh, en = true, verdict = verdictOf(checks, f.id)) { v -> act(ActivityAction.ErrandSet(f.id, v)) }
+            FieldRow(s, f, form[f.id].orEmpty(), mayEdit, side = "a", zh = zh, py = zh, en = enOn, verdict = verdictOf(checks, f.id)) { v -> act(ActivityAction.ErrandSet(f.id, v)) }
         }
     }
     if (s.phase == ActivityPhases.PLAY) {
         val t = Errands.filled(deal, form, "b")
         Text("${firstName(s.names[s.roles.b] ?: spec.roleNames.b)} has filled in ${t.filled} / ${t.total} · press ✓ Done when you’ve both finished", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag("errand-progress"))
     }
-    Phrases("💬 Useful sentences", spec.callerPhrases.orEmpty(), englishFirst = true, zh = zh)
+    Phrases("💬 Useful sentences", spec.callerPhrases.orEmpty(), englishFirst = true, zh = zh, en = enOn)
 }
 
 // ------------------------------------------------------------------ the tutor (Chinese console)
@@ -204,8 +200,11 @@ private fun StudentSide(s: ActivitySession, deal: ErrandDeal, checks: List<Erran
 @Composable
 private fun TutorSide(s: ActivitySession, deal: ErrandDeal, checks: List<ErrandFieldCheck>?, mayEdit: Boolean, act: (ActivityAction) -> Unit) {
     val spec = s.spec
-    var py by remember { mutableStateOf(true) }
-    var en by remember { mutableStateOf(false) }
+    // EN / 中文 (CardLanguage, the tutor's side): 中文 = hanzi + pinyin, EN adds the English; both after the check.
+    var lang by rememberCardLanguage("b")
+    val shown = cardShow(lang, s.phase == ActivityPhases.REVEAL)
+    val py = shown != CardLanguage.EN
+    val en = shown != CardLanguage.ZH
     val form = s.data.form.orEmpty()
     val title = spec.consoleTitle ?: ActivityWord()
     Row(
@@ -218,12 +217,7 @@ private fun TutorSide(s: ActivitySession, deal: ErrandDeal, checks: List<ErrandF
             val sub = listOfNotNull(title.pinyin.takeIf { py }, title.english.takeIf { en }).joinToString(" · ")
             if (sub.isNotEmpty()) Text(sub, color = Color(0xFFCBD5E1), fontSize = 12.sp)
         }
-        listOf(Triple("拼", py) { py = !py }, Triple("EN", en) { en = !en }).forEach { (label, on, click) ->
-            Box(
-                Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) E_ACCENT else Color(0xFF334155)).bouncyClickable(onClick = click),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) Color.White else Color(0xFFE2E8F0), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-        }
+        if (s.phase != ActivityPhases.REVEAL) CardLangToggle(lang, "errand-console-lang") { lang = it }
     }
     if (deal.map != null) MapView(s, deal, py)
     if (deal.bill != null) BillView(deal, form, py, en)
@@ -343,15 +337,16 @@ private fun FieldRow(s: ActivitySession, f: ErrandField, value: String, mayEdit:
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(bg).padding(6.dp).testTag("errand-field-${f.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (side == "a") {
-                Text(f.label.english, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                if (zh) Text(f.label.hanzi, color = Lab.colors.muted, fontSize = 13.sp)
+                if (en) Text(f.label.english, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                if (zh) Text(f.label.hanzi, color = if (en) Lab.colors.muted else Lab.colors.ink, fontSize = if (en) 13.sp else 16.sp, fontWeight = if (en) null else FontWeight.Bold)
+                if (zh && !en && f.label.pinyin.isNotEmpty()) Text(f.label.pinyin, color = Lab.colors.muted, fontSize = 12.sp)
             } else {
                 Text(f.label.hanzi, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 if (py) Text(f.label.pinyin, color = Lab.colors.muted, fontSize = 12.sp)
                 if (en) Text(f.label.english, color = Lab.colors.muted, fontSize = 12.sp)
             }
         }
-        fun label(o: ActivityWord): Pair<String, String?> = if (side == "a") o.english to (if (zh) o.hanzi else null)
+        fun label(o: ActivityWord): Pair<String, String?> = if (side == "a") (if (en) o.english to (if (zh) o.hanzi else null) else o.hanzi to o.pinyin.ifEmpty { null })
         else o.hanzi to listOfNotNull(o.pinyin.takeIf { py && it.isNotEmpty() }, o.english.takeIf { en && it.isNotEmpty() }).joinToString(" · ").ifEmpty { null }
         when (f.type) {
             "choice" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

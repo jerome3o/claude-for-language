@@ -48,6 +48,8 @@ async function joinCall(page: Page, callId: string) {
 async function startDirections(page: Page, city = 'clocktower') {
   await page.getByLabel('More').click();
   await page.getByTestId('menu-activities').click();
+  // The 🧭 city walks sit in 交通 (Getting around).
+  await page.locator('[data-testid="games-cat"][data-category="transport"]').click();
   await expect(page.getByTestId('activity-picker-directions')).toBeVisible();
   await page.locator(`[data-testid="activity-picker-row"][data-activity="directions:${city}"]`).click();
 }
