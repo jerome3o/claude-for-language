@@ -185,6 +185,8 @@ test('In a sentence (frames written on opening, clips fetched) and Which tones?'
   await shot(page, '04-sentence');
   await page.getByTestId(`tone-ear-choice-${s.correct}`).click();
   await expect(page.getByTestId('tone-ear-right')).toContainText(`我说的是${s.answer}。`);
+  // At once: a right answer moves on by itself after a second.
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/04b-sentence-answered.png` });
   await page.getByRole('button', { name: 'End the round' }).click();
   await expect(page.getByTestId('tone-ear-done')).toBeVisible();
 
