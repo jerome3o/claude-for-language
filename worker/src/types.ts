@@ -10,7 +10,8 @@ export interface Env {
   AI: Ai;
   IMAGE_QUEUE: Queue<ImageGenerationMessage | CustomLessonImageMessage | import('./services/lesson-images').LessonImageMessage | import('./services/note-images').NoteImageMessage>;
   STORY_QUEUE: Queue<StoryGenerationMessage>;
-  SENTENCE_SET_QUEUE: Queue<SentenceSetMessage>;
+  /** Sentence sets, and 🎧 Tone ear's sentence frames (`{ kind: 'tone_ear' }`, services/tone-ear.ts). */
+  SENTENCE_SET_QUEUE: Queue<SentenceSetMessage | import('./services/tone-ear').ToneEarJobMessage>;
   QUEST_QUEUE: Queue<QuestGenerationMessage>;
   /** Picture hunts: picture → objects found → named (services/picture-hunt.ts). */
   PICTURE_HUNT_QUEUE: Queue<PictureHuntJobMessage>;

@@ -138,6 +138,8 @@ object Routes {
     fun strokes(text: String? = null) = "/practice/strokes" + query("text" to text)
     /** 📅 Dates by ear (docs/DATES_GAME.md): the timed listening round. */
     fun datesGame() = "/practice/dates"
+    /** 🎧 Tone ear (docs/TONES.md): quick-fire tone listening from his own words. */
+    fun toneEar() = "/practice/tones"
 
     // ---- calls (package J) ----
     fun calls() = "/calls"
