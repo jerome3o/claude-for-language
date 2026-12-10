@@ -34,6 +34,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.revokeInvite
 import dev.jeromeswannack.chineselearning.lab.data.api.sendInstallHowTo
 import dev.jeromeswannack.chineselearning.lab.data.api.sharedReaders
 import dev.jeromeswannack.chineselearning.lab.data.api.startCall
+import dev.jeromeswannack.chineselearning.lab.data.api.relationshipScheduledLessons
 import dev.jeromeswannack.chineselearning.lab.data.api.studentClaudeThreads
 import dev.jeromeswannack.chineselearning.lab.data.api.studentLessons
 import dev.jeromeswannack.chineselearning.lab.data.api.createHomeworkLink
@@ -179,7 +180,9 @@ class SendHomeworkController(private val app: LabApp, private val scope: Corouti
     fun loadLessonLog(relId: String) = scope.launch {
         _lessonDays.value = emptyList()
         val days = withContext(Dispatchers.IO) { attempt { app.repo.api.lessonLog(relId) } }.getOrNull()?.map { HomeworkPlan.lessonDay(it.lesson_at) }
-        if (days != null) _lessonDays.value = days
+        // Scheduled lessons count as "the next lesson" too (docs/VIDEO_CALLS.md "Scheduled lessons").
+        val planned = withContext(Dispatchers.IO) { attempt { app.repo.api.relationshipScheduledLessons(relId) } }.getOrNull()?.map { HomeworkPlan.lessonDay(it.starts_at) }
+        if (days != null || planned != null) _lessonDays.value = days.orEmpty() + planned.orEmpty()
     }
 
     fun loadDecks() = scope.launch {
