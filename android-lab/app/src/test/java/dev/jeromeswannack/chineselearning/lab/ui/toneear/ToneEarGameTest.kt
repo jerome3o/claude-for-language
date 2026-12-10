@@ -105,7 +105,7 @@ class ToneEarGameTest : LabScreenshotTest() {
         state.start()
         assertTrue(state.questions.isNotEmpty())
         assertTrue(state.questions.all { it.kind == "tones" })
-        assertEquals("tones", state.roundMode)
+        assertEquals("mix", state.roundMode) // the Mix, drawing only Which tones? (nothing else to ask)
     }
 
     @Test

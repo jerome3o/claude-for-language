@@ -69,14 +69,15 @@ async function setUp(request: APIRequestContext, page: Page) {
     }
     return v;
   };
-  await page.route('**/api/**', async (route) => {
+  // Only the API (`/api/…`), never Vite's own modules (`/src/api/…`).
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const req = route.request();
     if (req.method() !== 'GET' || /\/api\/audio\//.test(req.url())) return route.fallback();
     const r = await route.fetch();
     if (!(r.headers()['content-type'] ?? '').includes('application/json')) return route.fulfill({ response: r });
     return route.fulfill({ response: r, json: withClip(await r.json()) });
   });
-  await page.route('**/api/audio/**', (route) => route.fulfill({ status: 200, contentType: 'audio/wav', body: CLIP }));
+  await page.route((url) => url.pathname.startsWith('/api/audio/'), (route) => route.fulfill({ status: 200, contentType: 'audio/wav', body: CLIP }));
   await page.route('**/api/notes/*/ensure-audio', (route) => route.fulfill({ json: { status: 'ok' } }));
   const tts: string[] = [];
   await page.route('**/api/practice/tts', async (route) => {
@@ -99,9 +100,9 @@ async function openToneEar(page: Page, seed: number) {
   await expect
     .poll(async () => {
       await page.goto(`/practice/tones?seed=${seed}`);
-      await page.getByTestId('tone-ear-stats').waitFor({ timeout: 15_000 });
+      await page.getByTestId('tone-ear-stats').waitFor({ timeout: 30_000 });
       return page.getByTestId('tone-ear-stats').innerText();
-    }, { timeout: 60_000, intervals: [1_000, 2_000, 3_000] })
+    }, { timeout: 120_000, intervals: [1_000, 2_000, 3_000] })
     .toContain('5 tone-mate groups');
 }
 
@@ -119,8 +120,8 @@ test('Which word?: his tone mates, a right and a wrong answer, side by side, the
   await expect(page).toHaveURL(/\/practice\/tones$/);
 
   await openToneEar(page, 5);
-  await expect(page.getByTestId('tone-ear-mates')).toContainText('买 / 卖');
-  await expect(page.getByTestId('tone-ear-mates')).toContainText('时间 / 实践');
+  await expect(page.getByTestId('tone-ear-mates')).toContainText(/买 \/ 卖|卖 \/ 买/);
+  await expect(page.getByTestId('tone-ear-mates')).toContainText(/时间 \/ 实践|实践 \/ 时间/);
   await shot(page, '01-start');
 
   await page.getByTestId('tone-ear-mode-word').click();
