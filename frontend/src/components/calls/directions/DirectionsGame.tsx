@@ -11,6 +11,7 @@ import type { Phrase } from '@shared/directions/ask';
 import type { TimeOfDay } from '@shared/directions/world';
 import { DirectionsEngine, type GameMode, type HudState } from './game/engine';
 import type { PoseBus } from './poseBus';
+import type { TouchInput } from './touchInput';
 
 export type { HudState, Prompt } from './game/engine';
 
@@ -32,6 +33,8 @@ export interface DirectionsGameProps {
   /** walk: where to put the walker back after a reload (this round only). */
   restore?: DirectionsPose | null;
   poses?: PoseBus;
+  /** walk on a touch screen: the on-screen joystick / look / faster button. */
+  input?: TouchInput;
   onPose?: (p: DirectionsPose) => void;
   onArrive?: () => void;
   onLock?: (locked: boolean) => void;
@@ -62,6 +65,7 @@ export default function DirectionsGame(props: DirectionsGameProps) {
     try {
       engine = new DirectionsEngine(host, city, props.mode, {
         poses: props.poses,
+        input: props.input,
         onPose: (p) => latest.current.onPose?.(p),
         onArrive: () => latest.current.onArrive?.(),
         onLock: (l) => latest.current.onLock?.(l),

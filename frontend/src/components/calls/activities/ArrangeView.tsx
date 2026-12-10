@@ -1,8 +1,10 @@
 /**
  * Arrange the room (摆一摆) — docs/VIDEO_CALLS.md "In-call activities → Arrange the room".
  *
- * The ARRANGER (a) sees the room empty and the round's things in a tray; he drags them in (or taps a
- * thing, then the room). While he drags, the position goes to the room every ARRANGE_LIVE_MS, so the
+ * The ARRANGER (a) sees the room empty and the round's things in a tray; he taps a thing (it lifts),
+ * then taps the spot in the room — the phone's main way — or drags it in. A finger drags the thing a
+ * little ABOVE the fingertip (LIFT_PX) so it isn't hidden under the thumb; on a phone the tray scrolls
+ * sideways (a sideways swipe scrolls it, an upward drag lifts the thing out). While he drags, the position goes to the room every ARRANGE_LIVE_MS, so the
  * GUIDE (b) watches his board move live next to her target layout and the sentences she can say.
  * Check (either) scores it: the wrong things are ringed on both screens with a ghost where they belong.
  * Copies of one thing (两把椅子) are scored as a set, so ghosts and rows pair with `arrangeVerdicts` BY
@@ -172,6 +174,8 @@ function Pieces({ spec, round, board, wrong, labels, pinyin, hide, onPiece, sele
             data-wrong={wrong ? (bad ? '1' : '0') : undefined}
             onPointerDown={onPiece ? (e) => onPiece(t.piece, e) : undefined}
           >
+            {/* A movable thing is easy to hit with a finger: a clear margin round it (a pair of shoes has a gap). */}
+            {onPiece && <rect x={pos.x - b.w / 2 - 2.5} y={pos.y - b.h / 2 - 2.5} width={b.w + 5} height={b.h + 5} fill="transparent" className="arr-hit" />}
             <Placed shape={p.shape} w={p.w} h={p.h} x={pos.x} y={pos.y} r={pos.r} opacity={pos.under ? 0.55 : 1} />
             {pos.under && <rect x={pos.x - b.w / 2 - 0.5} y={pos.y - b.h / 2 - 0.5} width={b.w + 1} height={b.h + 1} rx={1} fill="none" stroke="#475569" strokeWidth={0.3} strokeDasharray="0.8 0.6" />}
             {selected === t.piece && <rect x={pos.x - b.w / 2 - 1} y={pos.y - b.h / 2 - 1} width={b.w + 2} height={b.h + 2} rx={1.4} fill="none" stroke="#4f46e5" strokeWidth={0.5} />}
@@ -200,9 +204,19 @@ function Thumb({ piece, size = 44 }: { piece: ArrangePiece; size?: number }) {
 
 // ------------------------------------------------------------------ the view
 
+/** A finger (or pen) carries the thing this far above the fingertip (CSS px), so it stays in sight. */
+const LIFT_PX = 56;
+
 interface Drag {
   id: string;
   from: 'tray' | 'board';
+  /** CSS px above the pointer the thing is held (LIFT_PX for a finger, 0 for a mouse). */
+  lift: number;
+  touch: boolean;
+  /** The finger / mouse doing it (a second finger is ignored). */
+  pointerId: number;
+  /** From a tray that scrolls sideways under a finger: a sideways swipe is a scroll, not a drag. */
+  swipeX: boolean;
   sx: number;
   sy: number;
   cx: number;
@@ -210,6 +224,18 @@ interface Drag {
   moved: boolean;
   r: number;
   under: boolean;
+}
+
+/** The tray `el` sits in is one sideways-scrolling row (a phone), not a column / wrapped block. */
+function trayScrollsSideways(el: Element): boolean {
+  try {
+    const tray = el.closest('.arr-tray');
+    if (!tray) return false;
+    const cs = getComputedStyle(tray);
+    return cs.flexDirection === 'row' && cs.flexWrap === 'nowrap' && (cs.overflowX === 'auto' || cs.overflowX === 'scroll');
+  } catch {
+    return false;
+  }
 }
 
 const sameSpot = (a: ArrangePos | undefined, b: ArrangePos) => !!a && a.x === b.x && a.y === b.y && a.r === b.r && a.under === b.under;
@@ -327,13 +353,18 @@ function ArrangerSide({ s, spec, act, mayMove }: { s: ActivitySession; spec: Arr
     return b;
   }, [roomBoard, pending]);
 
-  const toBoard = useCallback((cx: number, cy: number) => {
+  /**
+   * The board spot under the pointer (null when the pointer is off the room). With a `lift` the thing is
+   * held that far above the finger — kept on the board while the finger is on it, so lifting never
+   * drops a thing off the top edge by accident.
+   */
+  const toBoard = useCallback((cx: number, cy: number, lift = 0) => {
     const el = svgRef.current;
     if (!el) return null;
     const r = el.getBoundingClientRect();
     if (r.width === 0 || cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
     const x = ((cx - r.left) / r.width) * ARRANGE_BOARD_W;
-    const y = ((cy - r.top) / r.height) * spec.room.h;
+    const y = ((Math.max(r.top, cy - lift) - r.top) / r.height) * spec.room.h;
     return { x: Math.min(ARRANGE_BOARD_W, Math.max(0, x)), y: Math.min(spec.room.h, Math.max(0, y)) };
   }, [spec.room.h]);
 
@@ -356,7 +387,9 @@ function ArrangerSide({ s, spec, act, mayMove }: { s: ActivitySession; spec: Arr
     e.preventDefault();
     e.stopPropagation();
     const pos = board[id];
-    setDrag({ id, from, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, moved: false, r: pos?.r ?? 0, under: pos?.under ?? false });
+    const touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    const swipeX = touch && from === 'tray' && trayScrollsSideways(e.currentTarget);
+    setDrag({ id, from, lift: touch ? LIFT_PX : 0, touch, swipeX, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, moved: false, r: pos?.r ?? 0, under: pos?.under ?? false });
   };
 
   // While dragging: follow the pointer anywhere on the page; send the spot live (throttled); drop on up.
@@ -364,11 +397,16 @@ function ArrangerSide({ s, spec, act, mayMove }: { s: ActivitySession; spec: Arr
     if (!drag) return;
     const move = (e: PointerEvent) => {
       const d = dragRef.current;
-      if (!d) return;
-      const moved = d.moved || Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 5;
+      if (!d || e.pointerId !== d.pointerId) return;
+      const ddx = e.clientX - d.sx;
+      const ddy = e.clientY - d.sy;
+      // A finger in the tray: a sideways swipe scrolls the tray (the browser takes it: pointercancel); only
+      // a drag that goes mostly up / down lifts the thing out.
+      const sideways = d.swipeX && Math.abs(ddx) > Math.abs(ddy);
+      const moved = d.moved || (!sideways && Math.hypot(ddx, ddy) > (d.touch ? 8 : 5));
       setDrag({ ...d, cx: e.clientX, cy: e.clientY, moved });
       if (!moved) return;
-      const at = toBoard(e.clientX, e.clientY);
+      const at = toBoard(e.clientX, e.clientY, d.lift);
       const now = Date.now();
       if (at && now - lastLive.current >= ARRANGE_LIVE_MS) {
         lastLive.current = now;
@@ -379,18 +417,22 @@ function ArrangerSide({ s, spec, act, mayMove }: { s: ActivitySession; spec: Arr
     };
     const up = (e: PointerEvent) => {
       const d = dragRef.current;
+      if (d && e.pointerId !== d.pointerId) return;
       setDrag(null);
       if (!d) return;
       if (!d.moved) {
         setSel((cur) => (cur === d.id ? null : d.id));
         return;
       }
-      const at = toBoard(e.clientX, e.clientY);
+      const at = toBoard(e.clientX, e.clientY, d.lift);
       if (at) place(d.id, at, d.r, d.under);
       else if (d.from === 'board') remove(d.id);
       setSel(null);
     };
-    const cancel = () => setDrag(null);
+    const cancel = (e: PointerEvent) => {
+      if (dragRef.current && e.pointerId !== dragRef.current.pointerId) return;
+      setDrag(null);
+    };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
@@ -415,7 +457,7 @@ function ArrangerSide({ s, spec, act, mayMove }: { s: ActivitySession; spec: Arr
   };
 
   const dragging = drag?.moved ? drag : null;
-  const dragAt = dragging ? toBoard(dragging.cx, dragging.cy) : null;
+  const dragAt = dragging ? toBoard(dragging.cx, dragging.cy, dragging.lift) : null;
   const dragPiece = dragging ? arrangePiece(spec, dragging.id) : null;
   const tray = pieces.filter((p) => !board[p.id] || dragging?.id === p.id && dragging.from === 'tray');
   const selPiece = sel ? arrangePiece(spec, sel) : null;
@@ -425,18 +467,24 @@ function ArrangerSide({ s, spec, act, mayMove }: { s: ActivitySession; spec: Arr
   return (
     <div className="arr-arranger" data-testid="arrange-arranger">
       <div className="arr-tools">
-        <span className="act-muted">{reveal ? 'Checked — see what moved.' : mayMove ? 'Drag things into the room (or tap one, then tap the room).' : 'Their room, live.'}</span>
+        <span className="act-muted" data-testid="arrange-hint">
+          {reveal ? 'Checked — see what moved.'
+            : !mayMove ? 'Their room, live.'
+            : sel && !board[sel] ? 'Now tap the room where it goes.'
+            : sel ? 'Tap the room to move it there — or turn it, or send it back.'
+            : 'Tap a thing, then tap the room — or drag it in.'}
+        </span>
         <button type="button" className={`arr-toggle${labels ? ' on' : ''}`} aria-pressed={labels} onClick={() => setLabels((v) => !v)} data-testid="arrange-labels">字 Labels</button>
       </div>
       <div className="arr-board-wrap">
-        <Room spec={spec} labels={labels} svgRef={svgRef} onClick={onRoomClick} testId="arrange-board" className={sel && !board[sel] ? 'placing' : ''}>
+        <Room spec={spec} labels={labels} svgRef={svgRef} onClick={onRoomClick} testId="arrange-board" className={sel && !reveal && mayMove ? 'placing' : ''}>
           <Pieces
             spec={spec}
             round={s.round}
             board={board}
             wrong={wrong}
             labels={labels}
-            hide={dragging?.from === 'board' ? dragging.id : null}
+            hide={dragging ? dragging.id : null /* its live copy on the room would double the ghost */}
             onPiece={mayMove && !reveal ? (id, e) => begin(id, 'board', e) : undefined}
             selected={sel}
             testId="arrange-piece"
@@ -483,7 +531,7 @@ function ArrangerSide({ s, spec, act, mayMove }: { s: ActivitySession; spec: Arr
         </div>
       )}
       {dragging && !dragAt && dragPiece && (
-        <div className="arr-float" style={{ left: dragging.cx, top: dragging.cy }} aria-hidden="true">
+        <div className="arr-float" style={{ left: dragging.cx, top: dragging.cy - dragging.lift }} aria-hidden="true">
           <Thumb piece={dragPiece} size={56} />
         </div>
       )}

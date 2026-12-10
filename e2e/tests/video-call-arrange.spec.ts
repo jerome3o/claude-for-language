@@ -1,4 +1,4 @@
-import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test';
+import { test, expect, APIRequestContext, Browser, BrowserContextOptions, Page } from '@playwright/test';
 import { pickGame } from './fixtures/games-menu';
 import { pressJoin } from './fixtures/calls';
 
@@ -26,8 +26,8 @@ async function api<T = unknown>(request: APIRequestContext, path: string, opts: 
   return (await res.json()) as T;
 }
 
-async function openAs(browser: Browser, token: string): Promise<Page> {
-  const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1280, height: 860 } });
+async function openAs(browser: Browser, token: string, opts: BrowserContextOptions = {}): Promise<Page> {
+  const ctx = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1280, height: 860 }, ...opts });
   const page = await ctx.newPage();
   await page.goto(`/?session_token=${token}`);
   await page.locator('.header').waitFor({ timeout: 30000 });
@@ -219,4 +219,82 @@ test('arrange a new scene alone: the living room — place the TV, Check; then t
   await expect(cushions).toHaveAttribute('data-state', 'right');
   await expect(page.locator('[data-testid="arrange-piece"][data-piece="cushion1"]')).toHaveAttribute('data-wrong', '0');
   await expect(page.locator('[data-testid="arrange-piece"][data-piece="cushion2"]')).toHaveAttribute('data-wrong', '0');
+});
+
+test('arrange on a phone: tap a thing, tap the room; drag with a finger (held above the thumb); tap a placed thing to move it; Check', async ({ browser, request }) => {
+  test.setTimeout(150_000);
+  const me = await seed(request, 'phone', 'Jerome');
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: me.token, data: {} });
+  const page = await openAs(browser, me.token, { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await joinCall(page, call.id);
+  await startActivity(page, 'arrange-bedroom-1');
+  await expect(page.getByTestId('arrange-view')).toHaveAttribute('data-view', 'solo', { timeout: 15000 });
+  const board = page.getByTestId('arrange-board');
+  const tray = page.getByTestId('arrange-tray');
+  const piece = (id: string) => page.locator(`[data-testid="arrange-piece"][data-piece="${id}"]`);
+  const trayPiece = (id: string) => page.locator(`[data-testid="arrange-tray-piece"][data-piece="${id}"]`);
+  await expect(board).toBeVisible();
+  // The room uses the whole width; the tray is one row (it scrolls sideways when it's full).
+  const bb = (await board.boundingBox())!;
+  expect(bb.width).toBeGreaterThan(330);
+  await expect(tray).toHaveCSS('flex-wrap', 'nowrap');
+  await expect(tray).toHaveCSS('overflow-x', 'auto');
+  const tops = await page.getByTestId('arrange-tray-piece').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  /** Tap a spot of the room (board units), relative to the board at tap time (it can still be settling). */
+  const tapRoom = async (x: number, y: number) => {
+    const b = (await board.boundingBox())!;
+    await board.tap({ position: { x: (x / 100) * b.width, y: (y / 70) * b.height } });
+  };
+  await expect(page.getByTestId('arrange-hint')).toContainText('Tap a thing');
+
+  // Tap the lamp: it lifts; tap its spot: 把台灯放在书桌上的左边。
+  await trayPiece('lamp').tap();
+  await expect(trayPiece('lamp')).toHaveClass(/\bon\b/);
+  await expect(page.getByTestId('arrange-hint')).toContainText('Now tap the room');
+  await tapRoom(31, 11);
+  await expect(piece('lamp')).toHaveCount(1, { timeout: 10000 });
+  expect(Math.abs(Number(await piece('lamp').getAttribute('data-x')) - 31)).toBeLessThanOrEqual(2);
+
+  // Drag the cup with a finger: it rides ABOVE the fingertip, so the finger lets go under the spot.
+  await trayPiece('cup').scrollIntoViewIfNeeded();
+  const from = (await trayPiece('cup').boundingBox())!;
+  const b = (await board.boundingBox())!;
+  const tx = b.x + (50 / 100) * b.width;
+  const ty = b.y + (12 / 70) * b.height + 56; // LIFT_PX below the spot
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number, y?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y: y!, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+  const sx = from.x + from.width / 2;
+  const sy = from.y + from.height / 2;
+  await touch('touchStart', sx, sy);
+  for (let i = 1; i <= 12; i++) await touch('touchMove', sx + ((tx - sx) * i) / 12, sy + ((ty - sy) * i) / 12);
+  await expect(page.getByTestId('arrange-dragging')).toBeVisible();
+  await touch('touchEnd');
+  await expect(piece('cup')).toHaveCount(1, { timeout: 10000 });
+  expect(Math.abs(Number(await piece('cup').getAttribute('data-x')) - 50)).toBeLessThanOrEqual(3);
+  expect(Math.abs(Number(await piece('cup').getAttribute('data-y')) - 12)).toBeLessThanOrEqual(3);
+  await cdp.detach();
+
+  // The book onto the floor, then tap it (picked up) and tap the bed: it moves there.
+  await trayPiece('book').tap();
+  await tapRoom(20, 60);
+  await expect(piece('book')).toHaveCount(1, { timeout: 10000 });
+  await piece('book').tap();
+  await expect(page.getByTestId('arrange-hint')).toContainText('Tap the room to move it');
+  await tapRoom(84, 30);
+  await expect.poll(async () => Number(await piece('book').getAttribute('data-x')), { timeout: 10000 }).toBeGreaterThan(80);
+
+  // The shoes: on the bed, then ⬇ Under it.
+  await trayPiece('shoes').tap();
+  await tapRoom(84, 40);
+  await expect(piece('shoes')).toHaveCount(1, { timeout: 10000 });
+  await piece('shoes').tap();
+  await page.getByTestId('arrange-under').tap();
+  await expect(piece('shoes')).toHaveAttribute('data-under', '1', { timeout: 10000 });
+  await expect(page.getByTestId('arrange-tray')).toContainText('Everything is in the room');
+
+  await page.getByTestId('arrange-check').tap();
+  await expect(page.getByTestId('arrange-score')).toHaveText('🎉 4 / 4 — all in the right place!', { timeout: 10000 });
+  await page.context().close();
 });

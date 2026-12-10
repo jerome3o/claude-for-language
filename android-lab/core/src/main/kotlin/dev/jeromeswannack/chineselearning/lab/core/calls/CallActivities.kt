@@ -41,8 +41,9 @@ object ActivityKinds {
     /** Arrange the room (摆一摆): the guide says where things go, the arranger drags them there (ArrangeRoom.kt). */
     const val ARRANGE = "arrange"
     /**
-     * 🧭 Directions (city walk): WEB ONLY by design (a 3D city walked with mouse + keyboard). The Lab
-     * app shows the tile with "This game runs on a computer browser" — never tries to play it.
+     * 🧭 Directions (city walk): WEB ONLY by design (a three.js 3D city — mouse + keyboard on a computer,
+     * on-screen joystick on a phone's browser). The Lab app shows the tile with "This game runs in a web
+     * browser" — never tries to play it.
      */
     const val DIRECTIONS = "directions"
     /** 📞 Book by phone (打电话预订): the caller has a task card, the staff the booking console (BookByPhone.kt). */
@@ -57,7 +58,7 @@ object ActivityKinds {
     const val BILL = "bill"
     /** 🎬 Scenario games (生活场景 · 旅游场景): a secret card each, both forms checked — every round is data (Scenarios.kt). */
     const val SCENARIO = "scenario"
-    /** Kinds this app shows but never plays (they need a computer browser). */
+    /** Kinds this app shows but never plays (they need the web app). */
     val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
     val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS, ERRAND, HAGGLE, BILL, SCENARIO)

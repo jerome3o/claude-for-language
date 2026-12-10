@@ -8,6 +8,10 @@
  * Restart / Close — whatever happens in the game, the call (video, sound, recording) carries on.
  * The walker's pose goes to the room as light `pose` messages (≤ 10 a second, 1 a second when
  * still); the state machine only hears arrive / lost / next.
+ *
+ * On a phone (a coarse pointer) the walker gets on-screen controls (TouchControls: a joystick for
+ * the left thumb, drag to look, hold ⏩ to go faster, big buttons) and the view fills the tile; the
+ * guide gets the map (pinch / drag) and, if she likes, the walker's view. The keyboard keeps working.
  */
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
 import {
@@ -26,6 +30,8 @@ import type { TimeOfDay } from '@shared/directions/world';
 import { track } from '../../../services/analytics';
 import type { HudState, Prompt } from './game/engine';
 import { PoseBus } from './poseBus';
+import { TouchControls } from './TouchControls';
+import { TouchInput, isTouchDevice } from './touchInput';
 import './directions.css';
 
 const DirectionsGame = lazy(() => import('./DirectionsGame'));
@@ -46,13 +52,17 @@ export interface DirectionsActivityProps {
 
 type Layout = 'both' | 'map' | 'view';
 
-/** A computer with a mouse and room for a 3D view. */
-export function isDesktopBrowser(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+/**
+ * How this device walks the city: 'touch' (a phone / tablet: on-screen controls), 'mouse' (a computer:
+ * mouse + keyboard) or null (neither — e.g. a TV browser: the walker is told, the guide has the map).
+ */
+export function walkInput(): 'touch' | 'mouse' | null {
+  if (isTouchDevice()) return 'touch';
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
   try {
-    return window.matchMedia('(pointer: fine)').matches && window.innerWidth >= 760;
+    return window.matchMedia('(pointer: fine)').matches ? 'mouse' : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -85,7 +95,12 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
   const role = solo ? 'solo' : walker ? 'walk' : 'guide';
   const place = directionsPlace(session);
   const roundKey = `${session.session_id}:${session.round}`;
-  const desktop = useMemo(isDesktopBrowser, []);
+  const inputKind = useMemo(walkInput, []);
+  /** This device can show the 3D view (and walk it). */
+  const can3D = inputKind !== null;
+  const touch = inputKind === 'touch';
+  // The on-screen controls → the engine (outside React, read every walking step).
+  const touchInput = useMemo(() => new TouchInput(), []);
   const visible = usePageVisible();
   const paused = !active || !visible || session.phase !== 'play';
   const [layout, setLayout] = useState<Layout>(() => (typeof window !== 'undefined' && window.innerWidth >= 1100 ? 'both' : 'map'));
@@ -113,8 +128,19 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
     lastRound.current = roundKey;
     poses.reset();
     localBus.reset();
+    touchInput.reset();
     setAsked(null);
-  }, [roundKey, poses, localBus]);
+  }, [roundKey, poses, localBus, touchInput]);
+
+  // The touch controls' first use this game: the hint goes, and it is counted once.
+  const touchReported = useRef(false);
+  const [touched, setTouched] = useState(false);
+  const onFirstTouch = useCallback(() => {
+    setTouched(true);
+    if (touchReported.current) return;
+    touchReported.current = true;
+    track('call.directions_touch', { city: spec?.city ?? '' });
+  }, [spec?.city]);
 
   // A passer-by's answer stays up for a while.
   const onAsk = useCallback((q: Phrase, a: Phrase) => {
@@ -228,8 +254,8 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
     track('call.directions_unavailable', { reason: why, role });
   }, [role]);
   useEffect(() => {
-    if (!desktop && (walker || layout !== 'map')) unavailable('not_desktop');
-  }, [desktop]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!can3D && (walker || layout !== 'map')) unavailable('not_desktop');
+  }, [can3D]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!spec || !place) return <p className="act-muted">This round isn’t available.</p>;
 
@@ -266,6 +292,7 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
           onHud={mode === 'walk' ? onHud : undefined}
           onAsk={mode === 'walk' ? onAsk : undefined}
           useTick={mode === 'walk' ? useTick : undefined}
+          input={mode === 'walk' && touch ? touchInput : undefined}
           time={time}
           onUnavailable={unavailable}
         />
@@ -308,14 +335,14 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
     </div>
   );
 
-  // ---------------------------------------------------------------- not on a computer
-  if (!desktop && walker && !guide) {
+  // ---------------------------------------------------------------- no mouse and no touch screen
+  if (!can3D && walker && !guide) {
     return (
       <div className="dir dir-mobile" data-testid="directions-mobile">
         {goal}
         <div className="dir-fallback">
-          <strong>This game runs on a computer browser</strong>
-          <span>Join the call from a laptop or desktop to walk the city (mouse + keyboard). The call itself is fine here.</span>
+          <strong>This game needs a touch screen or a mouse</strong>
+          <span>Join the call from a phone, a tablet or a computer to walk the city. The call itself is fine here.</span>
         </div>
         {celebration}
       </div>
@@ -324,7 +351,7 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
 
   const timeToggle = (
     <button type="button" className="dir-btn ghost" onClick={() => setTime(isNight ? 'day' : 'night')} aria-pressed={isNight} data-testid="directions-time" title="Day or night (only on your screen)">
-      {isNight ? '☀ Day' : '🌙 Night'}
+      <span className="dir-btn-short">{isNight ? '☀' : '🌙'}</span><span className="dir-btn-long">{isNight ? '☀ Day' : '🌙 Night'}</span>
     </button>
   );
 
@@ -336,11 +363,21 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
         <Compass bus={localBus} />
         <RoundTimer since={session.data.round_at ?? session.started_at} running={session.phase === 'play'} />
       </div>
-      {!engaged && !paused && !viewDown && (
-        <div className="dir-hint" aria-hidden="true" data-testid="directions-hint">
-          <strong>Click to walk</strong>
-          <span>Mouse to look · W A S D or ↑ ↓ to move · ← → to turn · Shift to run · E to ride a bike or ask the way · Esc frees the mouse</span>
-        </div>
+      {touch && !viewDown && (
+        <TouchControls input={touchInput} active={!paused} riding={hud.ride !== null} onFirstTouch={onFirstTouch} />
+      )}
+      {!(touch ? touched : engaged) && !paused && !viewDown && (
+        touch ? (
+          <div className="dir-hint touch" aria-hidden="true" data-testid="directions-hint">
+            <strong>Left thumb: walk · Drag: look</strong>
+            <span>Push up to walk, left / right to turn · drag elsewhere to look · hold ⏩ to go faster</span>
+          </div>
+        ) : (
+          <div className="dir-hint" aria-hidden="true" data-testid="directions-hint">
+            <strong>Click to walk</strong>
+            <span>Mouse to look · W A S D or ↑ ↓ to move · ← → to turn · Shift to run · E to ride a bike or ask the way · Esc frees the mouse</span>
+          </div>
+        )
       )}
       {hud.ride && (
         <div className="dir-ride" data-testid="directions-ride" data-ride={hud.ride} role="status">
@@ -359,18 +396,18 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
       )}
       {hud.prompt && !paused && (
         <button type="button" className={`dir-use${hud.prompt.kind === 'stairs' ? ' warn' : ''}`} onClick={() => setUseTick((n) => n + 1)} data-testid="directions-use" data-kind={hud.prompt.kind}>
-          <kbd>E</kbd> {promptLabel(hud.prompt)}
+          {touch ? <TouchPromptLabel p={hud.prompt} /> : <><kbd>E</kbd> {promptLabel(hud.prompt)}</>}
         </button>
       )}
       <div className="dir-hud-bottom">
         {!solo && (
           <button type="button" className="dir-btn sos" onClick={ping} disabled={lostCooldown || !can({ type: 'lost' })} data-testid="directions-lost">
-            🆘 I’m lost
+            🆘<span className="dir-btn-long"> I’m lost</span>
           </button>
         )}
-        <button type="button" className="dir-btn" onClick={() => setResetTick((n) => n + 1)} data-testid="directions-reset">↺ Back to start</button>
+        <button type="button" className="dir-btn" onClick={() => setResetTick((n) => n + 1)} data-testid="directions-reset" aria-label="Back to start">↺<span className="dir-btn-long"> Back to start</span></button>
         <button type="button" className="dir-btn ghost" onClick={() => setShowWords((v) => !v)} aria-pressed={showWords} data-testid="directions-words">
-          {showWords ? 'Hide pinyin' : '拼 / EN'}
+          <span className="dir-btn-short">拼</span><span className="dir-btn-long">{showWords ? 'Hide pinyin' : '拼 / EN'}</span>
         </button>
         {timeToggle}
       </div>
@@ -380,11 +417,11 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
   // ---------------------------------------------------------------- solo: practise alone (both at once)
   if (solo) {
     return (
-      <div className="dir dir-solo" data-testid="directions" data-role="solo" data-round={session.round}>
+      <div className={`dir dir-solo${touch ? ' touch' : ''}`} data-testid="directions" data-role="solo" data-round={session.round} data-input={inputKind ?? 'none'}>
         <div className="dir-body both">
           <div className="dir-pane view" onFocus={() => setEngaged(true)} onBlur={() => setEngaged(false)}>
-            {desktop ? game('walk') : <div className="dir-fallback"><strong>This game runs on a computer browser</strong><span>The map works here.</span></div>}
-            {desktop && walkerHud}
+            {can3D ? game('walk') : <div className="dir-fallback"><strong>This game needs a touch screen or a mouse</strong><span>The map works here.</span></div>}
+            {can3D && walkerHud}
             {celebration}
           </div>
           <div className="dir-pane map">
@@ -402,7 +439,7 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
   // ---------------------------------------------------------------- the walker
   if (walker) {
     return (
-      <div className="dir" data-testid="directions" data-role="walk" data-round={session.round}>
+      <div className={`dir${touch ? ' touch' : ''}`} data-testid="directions" data-role="walk" data-round={session.round} data-input={inputKind ?? 'none'}>
         <div className="dir-body view">
           <div className="dir-pane view" onFocus={() => setEngaged(true)} onBlur={() => setEngaged(false)}>
             {game('walk')}
@@ -415,23 +452,23 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
   }
 
   // ---------------------------------------------------------------- the guide
-  const showView = desktop && layout !== 'map';
-  const showMap = layout !== 'view' || !desktop;
+  const showView = can3D && layout !== 'map';
+  const showMap = layout !== 'view' || !can3D;
   // The walker by name — never "his": either person may walk (a swap).
   const walkerName = firstName(session.names[session.roles.a]) || 'The walker';
   return (
-    <div className="dir" data-testid="directions" data-role="guide" data-round={session.round}>
+    <div className={`dir${touch ? ' touch' : ''}`} data-testid="directions" data-role="guide" data-round={session.round} data-input={inputKind ?? 'none'}>
       <div className="dir-guide-bar">
         <div className="dir-goal" data-testid="directions-goal">
           <span className="dir-goal-zh">{place.zh}</span>
           <span className="dir-goal-sub">{place.pinyin} · {place.en}</span>
         </div>
         <RoundTimer since={session.data.round_at ?? session.started_at} running={session.phase === 'play'} />
-        {desktop && (
+        {can3D && (
           <span className="dir-switch" role="radiogroup" aria-label="Show">
             {(['map', 'view', 'both'] as Layout[]).map((l) => (
               <button key={l} type="button" role="radio" aria-checked={layout === l} className={layout === l ? 'on' : ''} onClick={() => setLayout(l)} data-testid={`directions-layout-${l}`}>
-                {l === 'map' ? '🗺 Map' : l === 'view' ? `👀 ${walkerName}’s view` : 'Both'}
+                {l === 'map' ? '🗺 Map' : l === 'view' ? <>👀 {walkerName}<span className="dir-btn-long">’s view</span></> : 'Both'}
               </button>
             ))}
           </span>
@@ -445,7 +482,7 @@ export function DirectionsActivity({ session, me, act, can, poses, sendPose, act
         {showView && timeToggle}
       </div>
       {lostNote && <div className="dir-lost-note" role="alert" data-testid="directions-lost-note">🆘 {session.names[session.roles.a] ?? 'The walker'} is lost — help!</div>}
-      {!desktop && <p className="act-muted dir-note">{walkerName}’s view needs a computer browser — the map works here.</p>}
+      {!can3D && <p className="act-muted dir-note">{walkerName}’s view needs a touch screen or a mouse — the map works here.</p>}
       <div className={`dir-body ${showView && showMap ? 'both' : showView ? 'view' : 'map'}`}>
         {showMap && <div className="dir-pane map">{map(poses)}</div>}
         {showView && (
@@ -471,6 +508,17 @@ function promptLabel(p: Prompt): string {
     case 'stairs':
       return '下车才能走楼梯 · Get off to take the stairs';
   }
+}
+
+/** The context action on a touch screen: the Chinese big, the English small under it (a compact button). */
+function TouchPromptLabel({ p }: { p: Prompt }) {
+  const [zh, en] = promptLabel(p).split(' · ');
+  return (
+    <span className="dir-use-label">
+      <b lang="zh">{zh}</b>
+      {en && <small>{en}</small>}
+    </span>
+  );
 }
 
 function formatFound(ms: number | null | undefined): string {

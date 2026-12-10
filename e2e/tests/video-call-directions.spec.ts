@@ -6,7 +6,8 @@ import { pressJoin } from './fixtures/calls';
  * call: the student walks a 3D city with the keyboard, the tutor guides from the map (and sees what
  * he sees). The walker's pose reaches the guide's map; reaching the target finishes the round for
  * both; closing cleans up (no 3D engine left alive, the call's video tiles still there); a crash in
- * the game shows its own "The game stopped" box, never a blank call; a phone gets a polite message.
+ * the game shows its own "The game stopped" box, never a blank call; on a phone the walker walks with the
+ * on-screen joystick (touch events) and the guide's map zooms.
  */
 
 const API = process.env.E2E_API_URL || 'http://localhost:8787';
@@ -62,13 +63,13 @@ async function seed(request: APIRequestContext, tag: string, name: string) {
   return { email, token: r.session_token };
 }
 
-async function pair(browser: Browser, request: APIRequestContext, studentOpts: BrowserContextOptions = {}) {
+async function pair(browser: Browser, request: APIRequestContext, studentOpts: BrowserContextOptions = {}, tutorOpts: BrowserContextOptions = {}) {
   const tutor = await seed(request, 'tutor', '王老师');
   const student = await seed(request, 'student', 'Jerome');
   const rel = await api<{ data: { id: string } }>(request, '/api/relationships', { method: 'POST', token: tutor.token, data: { recipient_email: student.email, role: 'tutor' } });
   await api(request, `/api/relationships/${rel.data.id}/accept`, { method: 'POST', token: student.token });
   const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: tutor.token, data: { relationship_id: rel.data.id } });
-  const tp = await openAs(browser, tutor.token);
+  const tp = await openAs(browser, tutor.token, tutorOpts);
   const sp = await openAs(browser, student.token, studentOpts);
   await joinCall(tp, call.id);
   await joinCall(sp, call.id);
@@ -249,18 +250,150 @@ test('alone: practise with the target shown; 10 start / close cycles leave nothi
   await page.context().close();
 });
 
-test('on a phone the walker is told the game runs on a computer; the guide still has the map', async ({ browser, request }) => {
-  test.setTimeout(180_000);
-  const { tp, sp } = await pair(browser, request, { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  await startDirections(tp, 'tvtower');
-  await expect(sp.getByTestId('directions-mobile')).toBeVisible({ timeout: 15000 });
-  await expect(sp.getByTestId('directions-mobile')).toContainText('This game runs on a computer browser');
-  await expect(sp.getByTestId('directions-goal')).toBeVisible();
-  expect((await stats(sp)).created).toBe(0); // no 3D on the phone at all
-  await expect(tp.getByTestId('directions-map')).toBeVisible({ timeout: 15000 });
+/** Touch points (CSS px) through the DevTools protocol: real touches, so Chrome makes the pointer events. */
+type Pt = { x: number; y: number; id: number };
+async function touch(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', touchPoints: Pt[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: touchPoints.map((p) => ({ x: p.x, y: p.y, id: p.id, radiusX: 4, radiusY: 4, force: 1 })) });
+  return { send, detach: () => cdp.detach() };
+}
+
+const PHONE: BrowserContextOptions = { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+
+/** Where the guide's map puts the walker (world metres). */
+const mapPos = (p: Page) => p.getByTestId('directions-map-walker').evaluate((el) => [Number(el.getAttribute('data-x')), Number(el.getAttribute('data-z'))]);
+
+test('on a phone: the walker walks with the on-screen joystick (and looks with the other thumb at the same time) and arrives; the guide’s map zooms', async ({ browser, request }) => {
+  test.setTimeout(240_000);
+  const { tp, sp } = await pair(browser, request, PHONE, PHONE);
+  await startDirections(tp, 'clocktower');
+  // The phone walks: the 3D view with the touch controls (no "use a computer" message any more).
+  await expect(sp.getByTestId('directions')).toHaveAttribute('data-role', 'walk', { timeout: 15000 });
+  await expect(sp.getByTestId('directions')).toHaveAttribute('data-input', 'touch');
+  await expect(sp.getByTestId('directions-mobile')).toHaveCount(0);
+  await expect(sp.getByTestId('directions-walk-view')).toHaveAttribute('data-state', 'ok', { timeout: 60000 });
+  const zone = sp.getByTestId('directions-touch');
+  await expect(zone).toBeVisible();
+  await expect(sp.getByTestId('directions-hint')).toContainText('Left thumb');
+  // Big enough for a thumb.
+  const boostBox = (await sp.getByTestId('directions-boost').boundingBox())!;
+  expect(Math.min(boostBox.width, boostBox.height)).toBeGreaterThanOrEqual(56);
+
+  // The guide (also on a phone) has the map; his arrow is at the start.
+  const arrow = tp.getByTestId('directions-map-walker');
+  await expect(arrow).toBeVisible({ timeout: 15000 });
+  const x0 = Number(await arrow.getAttribute('data-x'));
+  const compass = sp.getByTestId('directions-compass');
+  await expect(compass).toContainText('朝东');
+
+  // Two thumbs at once: the right one drags left = look left (north of east, the compass says so); then the
+  // left one lands in the lower left and pushes up = walk — while the right is still down (multitouch).
+  const z = (await zone.boundingBox())!;
+  const stick = { x: z.x + z.width * 0.25, y: z.y + z.height * 0.8, id: 1 };
+  const pushed = { ...stick, y: stick.y - 80 };
+  const look = { x: z.x + z.width * 0.7, y: z.y + z.height * 0.55, id: 2 };
+  const looked = { ...look, x: look.x - 96 };
+  const t = await touch(sp);
+  await t.send('touchStart', [look]);
+  await expect(sp.getByTestId('directions-hint')).toHaveCount(0);
+  for (let i = 1; i <= 8; i++) await t.send('touchMove', [{ ...look, x: look.x - i * 12 }]);
+  await expect(compass).toContainText('朝东北', { timeout: 5000 });
+  await t.send('touchStart', [looked, stick]);
+  await expect(sp.getByTestId('directions-stick')).toBeVisible();
+  await t.send('touchMove', [looked, { ...stick, y: stick.y - 30 }]);
+  await t.send('touchMove', [looked, pushed]);
+  // The guide's map follows him.
+  await expect.poll(async () => Number(await arrow.getAttribute('data-x')), { timeout: 15000 }).toBeGreaterThan(x0 + 1);
+  await expect(compass).toContainText('朝东北');
+  await t.send('touchEnd', []);
+  await expect(sp.getByTestId('directions-stick')).toBeHidden();
+  // ↺ Back to start (facing east again), then the left thumb alone walks him there.
+  await sp.getByTestId('directions-reset').click();
+  await expect(compass).not.toContainText('朝东北', { timeout: 5000 });
+  await expect.poll(async () => Number(await arrow.getAttribute('data-x')), { timeout: 15000 }).toBeLessThan(x0 + 0.5);
+  await t.send('touchStart', [stick]);
+  await t.send('touchMove', [{ ...stick, y: stick.y - 30 }]);
+  await t.send('touchMove', [pushed]);
+  await expect.poll(async () => Number(await arrow.getAttribute('data-x')), { timeout: 15000 }).toBeGreaterThan(x0 + 3);
+  // …and holding on walks him to the supermarket door: 找到了 on both phones.
+  await expect(sp.getByTestId('directions-found')).toBeVisible({ timeout: 40000 });
+  await t.send('touchEnd', []);
+  await expect(tp.getByTestId('directions-found')).toBeVisible({ timeout: 10000 });
+  await expect(sp.getByTestId('directions-stick')).toBeHidden();
+  // How it runs here (software WebGL — a phone's GPU is far faster): logged, not asserted.
+  const perf = await sp.evaluate(() => (window as unknown as { __directionsStats?: { frameMs?: number; dpr?: number } }).__directionsStats);
+  console.log(`[directions] phone walker: ~${perf?.frameMs} ms a frame, pixel ratio ${perf?.dpr}`);
+
+  // The guide's map on her phone: ＋ zooms in (labels bigger), ⤢ shows the whole city again.
+  const svg = tp.getByTestId('directions-map-svg');
+  await expect(svg).toHaveAttribute('data-zoom', '1.00');
+  await tp.getByTestId('directions-map-zoom-in').click();
+  await expect.poll(async () => Number(await svg.getAttribute('data-zoom'))).toBeGreaterThan(1.5);
+  await tp.getByTestId('directions-map-fit').click();
+  await expect(svg).toHaveAttribute('data-zoom', '1.00');
+  // …and she can switch to his view on the phone too.
+  await expect(tp.getByTestId('directions-layout-view')).toBeVisible();
   await expect(sp.getByTestId('call-live')).toBeVisible();
+  await t.detach();
   await tp.context().close();
   await sp.context().close();
+});
+
+test('on a phone: holding ⏩ runs, ↺ goes back to the start, a pinch never zooms the page', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const me = await seed(request, 'touch-solo', 'Jerome');
+  const { call } = await api<{ call: { id: string } }>(request, '/api/calls', { method: 'POST', token: me.token, data: {} });
+  const page = await openAs(browser, me.token, PHONE);
+  await joinCall(page, call.id);
+  await startDirections(page, 'pagoda');
+  await expect(page.getByTestId('directions')).toHaveAttribute('data-role', 'solo', { timeout: 15000 });
+  await expect(page.getByTestId('directions-walk-view')).toHaveAttribute('data-state', 'ok', { timeout: 60000 });
+  await expect(page.getByTestId('directions-map-walker')).toBeVisible({ timeout: 15000 });
+  const z = (await page.getByTestId('directions-touch').boundingBox())!;
+  const page0 = await page.evaluate(() => [window.scrollX, window.scrollY, window.visualViewport?.scale ?? 1]);
+  const t = await touch(page);
+  // A two-finger pinch on the view must not zoom (or scroll) the page.
+  await t.send('touchStart', [{ x: z.x + z.width * 0.6, y: z.y + 60, id: 1 }, { x: z.x + z.width * 0.8, y: z.y + 120, id: 2 }]);
+  await t.send('touchMove', [{ x: z.x + z.width * 0.5, y: z.y + 30, id: 1 }, { x: z.x + z.width * 0.9, y: z.y + 160, id: 2 }]);
+  await t.send('touchEnd', []);
+  // The stick pushed all the way walks (4.2 m/s ≈ 15 km/h), part-way is slower, and holding ⏩ runs (7.5 m/s).
+  const kmh = () => page.evaluate(() => (window as unknown as { __directionsStats?: { kmh?: number } }).__directionsStats?.kmh ?? 0);
+  const s = { x: z.x + z.width * 0.25, y: z.y + z.height * 0.85, id: 3 };
+  const b = (await page.getByTestId('directions-boost').boundingBox())!;
+  const boost = { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 4 };
+  await t.send('touchStart', [s]);
+  await t.send('touchMove', [{ ...s, y: s.y - 30 }]);
+  await expect.poll(kmh, { timeout: 5000, intervals: [100] }).toBeGreaterThan(2);
+  expect(await kmh()).toBeLessThan(12);
+  await t.send('touchEnd', []);
+  await page.getByTestId('directions-reset').click();
+  await t.send('touchStart', [s]);
+  await t.send('touchMove', [{ ...s, y: s.y - 70 }]);
+  await expect.poll(kmh, { timeout: 5000, intervals: [100] }).toBeGreaterThan(12);
+  expect(await kmh()).toBeLessThan(18);
+  await t.send('touchEnd', []);
+  await page.getByTestId('directions-reset').click();
+  await t.send('touchStart', [s]);
+  await t.send('touchMove', [{ ...s, y: s.y - 70 }]);
+  await t.send('touchStart', [{ ...s, y: s.y - 70 }, boost]);
+  await expect(page.getByTestId('directions-boost')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(kmh, { timeout: 5000, intervals: [100] }).toBeGreaterThan(22);
+  await t.send('touchEnd', []);
+  await expect(page.getByTestId('directions-boost')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(kmh, { timeout: 5000 }).toBeLessThan(2);
+  // ↺ Back to start: the map's arrow is on 起 again.
+  const start = ((await page.getByTestId('directions-map-start').getAttribute('transform')) ?? '').match(/-?[\d.]+/g)!.map(Number);
+  await page.getByTestId('directions-reset').click();
+  await expect.poll(async () => {
+    const p = await mapPos(page);
+    return Math.hypot(p[0] - start[0], p[1] - start[1]);
+  }).toBeLessThan(1);
+  expect(await page.evaluate(() => [window.scrollX, window.scrollY, window.visualViewport?.scale ?? 1])).toEqual(page0);
+  await t.detach();
+  await page.getByTestId('activity-close').click();
+  await expect.poll(async () => (await stats(page)).live).toBe(0);
+  await page.context().close();
 });
 
 interface CityStats extends Stats { city?: { id: string; people: number; vehicles: number; rides: number; calls: number; triangles: number } }

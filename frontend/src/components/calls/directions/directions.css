@@ -152,3 +152,81 @@
 }
 .dir-walker.riding { fill: #f59e0b; }
 .dir-ride-badge { fill: #fff; stroke: #f59e0b; stroke-width: 0.4; }
+
+/* ---------------------------------------------------------------------------------------------
+   🧭 On a phone / tablet (a coarse pointer): the walker's on-screen controls (TouchControls.tsx).
+   The view fills the tile; the overlay takes every touch (no scrolling, pinch-zoom or long-press
+   menu); the HUD's small buttons sit in a column on the right, the joystick lives bottom-left and
+   the big buttons (the context action, hold ⏩ to go faster) bottom-right, under the thumbs.
+   --------------------------------------------------------------------------------------------- */
+.dir.touch .dir-pane.view {
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: contain;
+}
+.dir.touch[data-role="walk"] .dir-body { padding: 0; }
+.dir.touch[data-role="walk"] .dir-pane.view { border-radius: 0; }
+.dir.touch .dir-game { cursor: default; }
+.dir.touch .dir-hud-top, .dir.touch .dir-hud-bottom, .dir.touch .dir-use, .dir.touch .dir-ride, .dir.touch .dir-ask, .dir.touch .dir-hint { z-index: 2; }
+.dir-btn-short { display: none; }
+.dir.touch .dir-btn-long { display: none; }
+.dir.touch .dir-btn-short { display: inline; }
+.dir.touch .dir-hud-bottom {
+  left: auto; right: 8px; bottom: auto; top: calc(66px + var(--tile-inset-top, 0px)); flex-direction: row; flex-wrap: nowrap; gap: 6px;
+  pointer-events: none;
+}
+.dir.touch .dir-hud-bottom > * { pointer-events: auto; min-width: 48px; min-height: 48px; padding: 0 0.7rem; font-size: 1rem; }
+.dir.touch .dir-ride { right: auto; left: 8px; bottom: auto; top: calc(124px + var(--tile-inset-top, 0px)); }
+.dir.touch .dir-use {
+  left: auto; right: 14px; transform: none; bottom: calc(112px + env(safe-area-inset-bottom, 0px)); min-height: 56px; min-width: 56px;
+  padding: 0.3rem 1rem; max-width: 11rem; white-space: normal; text-align: center; line-height: 1.15; border-radius: 18px;
+}
+.dir-use-label { display: flex; flex-direction: column; align-items: center; }
+.dir-use-label b { font-size: 1.15rem; }
+.dir-use-label small { font-size: 0.75rem; opacity: 0.9; }
+.dir.touch .dir-ask { right: auto; left: 8px; width: calc(100% - 16px); top: calc(124px + var(--tile-inset-top, 0px)); }
+.dir-hint.touch { top: 42%; }
+.dir-hint.touch strong { font-size: 1.1rem; }
+
+.dir-touch { position: absolute; inset: 0; z-index: 1; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.dir-stick-rest {
+  position: absolute; left: 24px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); width: 112px; height: 112px; border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.7); background: rgba(17, 24, 39, 0.18); display: flex; align-items: center; justify-content: center;
+  pointer-events: none; transition: opacity 0.15s;
+}
+.dir-stick-rest span { color: rgba(255, 255, 255, 0.92); font-size: 1.3rem; font-weight: 700; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+.dir-touch.sticking .dir-stick-rest { opacity: 0; }
+.dir-stick, .dir-stick-knob { position: absolute; left: 0; top: 0; border-radius: 50%; pointer-events: none; will-change: transform; }
+.dir-stick { width: 112px; height: 112px; margin: -56px 0 0 -56px; border: 2px solid rgba(255, 255, 255, 0.85); background: rgba(17, 24, 39, 0.28); }
+.dir-stick-knob { width: 56px; height: 56px; margin: -28px 0 0 -28px; background: rgba(255, 255, 255, 0.92); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); }
+.dir-stick[hidden], .dir-stick-knob[hidden] { display: none; }
+.dir-boost {
+  position: absolute; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); width: 76px; height: 76px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.75); background: rgba(17, 24, 39, 0.55); color: #fff; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0; font-size: 1.5rem; line-height: 1; touch-action: none; cursor: pointer;
+  user-select: none; -webkit-user-select: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.dir-boost small { font-size: 0.9rem; font-weight: 700; margin-top: 2px; }
+.dir-boost.on { background: #f59e0b; border-color: #fff; transform: scale(0.94); }
+
+/* The guide on a phone: map, the walker's view, or both stacked */
+@media (max-width: 760px) {
+  .dir-body.both { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .dir-guide-bar { gap: 6px; padding: 6px; }
+  .dir-guide-bar .dir-goal { min-width: 100%; }
+  .dir-guide-bar .dir-goal-zh { font-size: 1.2rem; }
+  .dir.touch .dir-guide-bar .dir-btn { min-height: 44px; }
+  .dir.touch .dir-switch button { min-height: 44px; }
+  .dir-solo .dir-body.both { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  /* map + view stacked: the notes under the map scroll, the map keeps its room */
+  .dir-body.both .dir-around { max-height: 4.6rem; overflow-y: auto; }
+}
+
+/* The map: pinch / drag / ＋ − ⤢ (CityMap.tsx) */
+.dir-mapbox { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.dir-map { touch-action: none; cursor: grab; }
+.dir-map:active { cursor: grabbing; }
+.dir-zoom { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: row; gap: 6px; z-index: 1; }
+.dir-zoom button {
+  width: 44px; height: 44px; border-radius: 12px; border: 1px solid #cbd5e1; background: rgba(255, 255, 255, 0.95); color: #111827;
+  font-size: 1.25rem; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+.dir-zoom button:disabled { opacity: 0.45; cursor: default; }
