@@ -423,6 +423,22 @@ class CallActivityScreenshots : LabScreenshotTest() {
     @Config(qualifiers = TALL)
     @Test fun billDone() = shot("lab-act-77-bill-done-student", S, billEnded.byRole("a", ActivityAction.Finish))
 
+    // ---- 🇨🇳 Chinese only: English heard during the bill round (the student asked in English), the −1 ⭐, the menu switch
+    private val billCn = CallActivities.start(CallActivities.find("bill-dinner")!!, CallActivities.StartOptions("sess-bill-cn", S, T, listOf(T, S), names, t0, chineseOnly = true))
+        .byRole("a", ActivityAction.English("how do you say it's my treat", 6.0))
+        .byRole("b", ActivityAction.BillTick("thanks", true))
+    private val billCnEnded = billCn.byRole("b", ActivityAction.BillTick("insist", true)).byRole("b", ActivityAction.BillTick("grab", true))
+        .byRole("b", ActivityAction.BillTick(CallActivities.find("bill-dinner")!!.situations!![0].strategies.first { it !in setOf("thanks", "insist", "grab") }, true))
+        .byRole("b", ActivityAction.BillEnd("a"))
+
+    @Config(qualifiers = TALL)
+    @Test fun englishFlagPlaying() = shot("lab-act-95-english-flag-student", S, billCn)
+    @Config(qualifiers = TALL)
+    @Test fun englishFlagResult() = shot("lab-act-96-english-result-tutor", T, billCnEnded)
+    @Test fun englishMenuSwitch() = shoot("lab-act-97-games-chinese-only") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, chineseOnly = true, onChineseOnly = {}) {} } }
+    }
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

@@ -925,7 +925,10 @@ export function useCall(callId: string, myUserId: string) {
   }), []);
 
   // ---- in-call activities: start one from the catalogue, act in it, close it
-  const startActivity = useCallback((activityId: string) => roomRef.current?.send({ type: 'activity_start', activity_id: activityId }) ?? false, []);
+  const startActivity = useCallback(
+    (activityId: string, chineseOnly = false) => roomRef.current?.send({ type: 'activity_start', activity_id: activityId, ...(chineseOnly ? { chinese_only: true } : {}) }) ?? false,
+    [],
+  );
   const actInActivity = useCallback((action: ActivityAction) => {
     const cur = activityRef.current;
     if (!cur) return;

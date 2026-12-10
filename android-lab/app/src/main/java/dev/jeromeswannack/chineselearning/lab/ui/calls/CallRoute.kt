@@ -186,7 +186,21 @@ class CallViewModel(private val app: LabApp, val callId: String) : ViewModel() {
         }
     }
 
+    /** 🇬🇧 Chinese only (docs/VIDEO_CALLS.md "the English check"): my mic → English flags while a game runs. */
+    val englishCheck = dev.jeromeswannack.chineselearning.lab.data.calls.GameEnglishCheck(app, media.mic, viewModelScope, send = { a -> controller.act(a) })
+
+    init {
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(controller.state, myId) { s, id -> listOf(s.activity, s.phase == CallPhase.LIVE, s.micOn && s.hasMic, id.ifEmpty { s.myUserId }) }
+                .distinctUntilChanged()
+                .collect { (a, live, mic, id) ->
+                    app.safely("english check") { englishCheck.update(a as dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession?, live as Boolean, mic as Boolean, id as String) }
+                }
+        }
+    }
+
     override fun onCleared() {
+        englishCheck.release()
         wordPopups.release()
         overlay.hide()
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
@@ -294,6 +308,8 @@ fun CallRoute(nav: LabNav, id: String) {
     val presentSheet by vm.materials.sheet.collectAsStateWithLifecycle()
     val wordPopupsOn by vm.wordPopups.on.collectAsStateWithLifecycle()
     val wordPopup by vm.wordPopups.popup.collectAsStateWithLifecycle()
+    val chineseOnly by vm.englishCheck.chineseOnly.collectAsStateWithLifecycle()
+    val englishState by vm.englishCheck.state.collectAsStateWithLifecycle()
     val askScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK && r.data != null) vm.controller.startScreenShare(r.data!!)
     }
@@ -359,6 +375,8 @@ fun CallRoute(nav: LabNav, id: String) {
             gameBests = gameBests,
             wordPopupsOn = wordPopupsOn,
             wordPopup = wordPopup,
+            chineseOnly = chineseOnly,
+            englishCheck = englishState,
         ),
         CallActions(
             onBack = nav::back,
@@ -462,12 +480,13 @@ fun CallRoute(nav: LabNav, id: String) {
             onOpenPresent = { vm.materials.openSheet() },
             onPresent = { mid -> vm.controller.presentMaterial(mid) },
             onAddMaterial = { runCatching { pickMaterial.launch(dev.jeromeswannack.chineselearning.lab.data.materials.MaterialUploader.ACCEPT) } },
-            onStartActivity = { id -> vm.controller.startActivity(id) },
+            onStartActivity = { id -> vm.controller.startActivity(id, chineseOnly = vm.englishCheck.chineseOnly.value) },
+            onChineseOnly = vm.englishCheck::setChineseOnly,
             onOpenGames = vm::refreshBests,
             onGamesCategory = vm.controller::gamesMenuOpened,
             prepared = PickerPreparedActions(
                 start = { a ->
-                    vm.controller.startActivity(dev.jeromeswannack.chineselearning.lab.core.calls.PreparedActivities.activityId(a.id), a.spec.kind)
+                    vm.controller.startActivity(dev.jeromeswannack.chineselearning.lab.core.calls.PreparedActivities.activityId(a.id), a.spec.kind, chineseOnly = vm.englishCheck.chineseOnly.value)
                     preparedCtl?.markUsed(a)
                 },
                 makeMore = { preparedCtl?.prepare() },
@@ -497,6 +516,7 @@ fun CallRoute(nav: LabNav, id: String) {
                 scenarioEnded = vm.controller::scenarioEnded,
                 now = vm.controller::roomNow,
                 gameBest = vm.controller::gameBest,
+                englishDismissed = { kind, mine, phase -> nav.app.analytics.track("call.game_english_dismiss", mapOf("activity_kind" to kind, "mine" to mine, "phase" to phase)) },
             ),
         ),
         video = { handle, mirror, contain, overlay, onFrameSize, modifier -> RtcVideo(handle as? VideoTrack, eglContext, mirror, contain, overlay, onFrameSize, modifier) },

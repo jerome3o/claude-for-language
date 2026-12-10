@@ -16,7 +16,8 @@
 
 import { ACTIVITY_CATALOGUE, ACTIVITY_KIND_INFO } from './catalogue';
 import { DIRECTIONS_GAMES, DIRECTIONS_LEVEL_LABEL, directionsActivityId } from './directions';
-import type { ActivityKind, ActivityRoundResult, ActivitySession, ActivitySpec, GameCategory } from './types';
+import type { ActivityKind, ActivitySession, ActivitySpec, GameCategory } from './types';
+import { englishFlags, playIsSession, roundScore, roundStars, starsAfterEnglish, starsFor, UNSCORED_KINDS } from './stars';
 
 /** The three top-level groups of the menu. */
 export type GameGroup = 'life' | 'travel' | 'drills';
@@ -166,59 +167,35 @@ export function searchGames(games: readonly MenuGame[], query: string): MenuGame
 
 // ------------------------------------------------------------------ stars
 
-/** Stars for a score: ★★★ all right, ★★ ≥ 70%, ★ ≥ 40%, else none. */
-export function starsFor(right: number, total: number): number {
-  if (!(total > 0)) return 0;
-  if (right >= total) return 3;
-  const share = right / total;
-  if (share >= 0.7) return 2;
-  if (share >= 0.4) return 1;
-  return 0;
-}
-
-/** Kinds where a round is one question, so a PLAY (and its stars) is the whole session. */
-export const SESSION_SCORED_KINDS: readonly string[] = ['describe', 'quiz', 'dictation', 'build', 'directions'];
-/** Kinds with no score (a dialogue read together, the tutor's review). */
-const UNSCORED_KINDS: readonly string[] = ['roleplay', 'review'];
-
-/** A round's right / total (null = not scored: skipped, a dialogue line). */
-export function roundScore(r: Pick<ActivityRoundResult, 'correct' | 'skipped' | 'items_right' | 'items_total'>): { right: number; total: number } | null {
-  if (r.skipped) return null;
-  if (typeof r.items_total === 'number' && r.items_total > 0) return { right: Math.max(0, Math.min(r.items_total, r.items_right ?? 0)), total: r.items_total };
-  if (r.correct === true) return { right: 1, total: 1 };
-  if (r.correct === false) return { right: 0, total: 1 };
-  return null;
-}
-
-/** A round's stars (null = not scored). Haggling's round score is its own ★ count. */
-export function roundStars(kind: string, r: Pick<ActivityRoundResult, 'correct' | 'skipped' | 'items_right' | 'items_total'>): number | null {
-  const sc = roundScore(r);
-  if (!sc) return null;
-  if (kind === 'haggle') return Math.max(0, Math.min(3, sc.right));
-  return starsFor(sc.right, sc.total);
-}
+export { starsFor, SESSION_SCORED_KINDS, roundScore, roundStars, playIsSession, englishFlags, starsAfterEnglish } from './stars';
 
 export interface GameScore {
+  /** After the English penalty. */
   stars: number;
   /** 0–100. */
   pct: number;
   right: number;
   total: number;
+  /** 🇬🇧 Counted English flags in this play (Chinese only). */
+  english: number;
+  /** Stars the English cost (0 or 1). */
+  penalty: number;
 }
 
-function scoreOfRight(kind: string, right: number, total: number): GameScore {
-  const stars = kind === 'haggle' ? Math.max(0, Math.min(3, right)) : starsFor(right, total);
-  return { stars, pct: total > 0 ? Math.round((100 * right) / total) : 0, right, total };
+function scoreOfRight(kind: string, right: number, total: number, english = 0): GameScore {
+  const base = kind === 'haggle' ? Math.max(0, Math.min(3, right)) : starsFor(right, total);
+  const stars = starsAfterEnglish(base, english);
+  return { stars, pct: total > 0 ? Math.round((100 * right) / total) : 0, right, total, english, penalty: base - stars };
 }
 
-/** Does a play of this kind span the whole session (a round is one question)? */
-export const playIsSession = (kind: string) => SESSION_SCORED_KINDS.includes(kind);
+type Scored = Pick<ActivitySession, 'spec' | 'results'> & { english?: ActivitySession['english'] };
 
 /**
  * The best play of a session: the whole session for the one-question kinds, else its best round
  * (most stars, then the highest share). Null = nothing scored yet (or a kind without a score).
+ * 🇬🇧 English (Chinese only) costs the play a star: the session's for the one-question kinds, the round's else.
  */
-export function sessionBest(s: Pick<ActivitySession, 'spec' | 'results'>): GameScore | null {
+export function sessionBest(s: Scored): GameScore | null {
   const kind = s.spec.kind;
   if (UNSCORED_KINDS.includes(kind)) return null;
   if (playIsSession(kind)) {
@@ -230,26 +207,39 @@ export function sessionBest(s: Pick<ActivitySession, 'spec' | 'results'>): GameS
       right += sc.right;
       total += sc.total;
     }
-    return total > 0 ? scoreOfRight(kind, right, total) : null;
+    return total > 0 ? scoreOfRight(kind, right, total, englishFlags(s).length) : null;
   }
   let best: GameScore | null = null;
   for (const r of s.results) {
     const sc = roundScore(r);
     if (!sc) continue;
-    const g = scoreOfRight(kind, sc.right, sc.total);
+    const g = scoreOfRight(kind, sc.right, sc.total, englishFlags(s, r.round).length);
     if (!best || g.stars > best.stars || (g.stars === best.stars && g.pct > best.pct)) best = g;
   }
   return best;
 }
 
 /** The score of the play that just ended: round `round` (a round game) or the whole session (a one-question kind). */
-export function playScore(s: Pick<ActivitySession, 'spec' | 'results'>, round: number): GameScore | null {
+export function playScore(s: Scored, round: number): GameScore | null {
   const kind = s.spec.kind;
   if (UNSCORED_KINDS.includes(kind)) return null;
   if (playIsSession(kind)) return sessionBest(s);
   const r = s.results.find((x) => x.round === round);
   const sc = r ? roundScore(r) : null;
-  return sc ? scoreOfRight(kind, sc.right, sc.total) : null;
+  return sc ? scoreOfRight(kind, sc.right, sc.total, englishFlags(s, round).length) : null;
+}
+
+/** 🇬🇧 Stars the English cost over a session (the summary's "−n ⭐"): one per penalised play. */
+export function englishStarsLost(s: Scored): number {
+  const kind = s.spec.kind;
+  if (UNSCORED_KINDS.includes(kind)) return 0;
+  if (playIsSession(kind)) return sessionBest(s)?.penalty ?? 0;
+  let lost = 0;
+  for (const r of s.results) {
+    const sc = roundScore(r);
+    if (sc) lost += scoreOfRight(kind, sc.right, sc.total, englishFlags(s, r.round).length).penalty;
+  }
+  return lost;
 }
 
 /** The student's best at one game (the picker's ★ and "played ×N"). */
@@ -265,7 +255,7 @@ export interface GameBest {
  * Is the play that just ended a new best? `before` = the stars he had at this game before this session
  * (null = never played). A round game also beats the earlier rounds of this session.
  */
-export function isNewBest(before: number | null, s: Pick<ActivitySession, 'spec' | 'results'>, round: number): boolean {
+export function isNewBest(before: number | null, s: Scored, round: number): boolean {
   const now = playScore(s, round);
   if (!now || now.stars === 0) return false;
   let prev = before ?? 0;
@@ -273,7 +263,7 @@ export function isNewBest(before: number | null, s: Pick<ActivitySession, 'spec'
     for (const r of s.results) {
       if (r.round === round) continue;
       const st = roundStars(s.spec.kind, r);
-      if (st !== null && r.round < round) prev = Math.max(prev, st);
+      if (st !== null && r.round < round) prev = Math.max(prev, starsAfterEnglish(st, englishFlags(s, r.round).length));
     }
   }
   return now.stars > prev;

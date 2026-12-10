@@ -197,6 +197,7 @@ class CallActivitiesParityTest {
                 CallActivities.StartOptions(
                     sessionId = s(st["session_id"])!!, starter = s(st["starter"])!!, tutor = s(st["tutor"]),
                     present = strs(st["present"]), names = st["names"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }, now = st["now"]!!.jsonPrimitive.long,
+                    chineseOnly = st["chinese_only"]?.jsonPrimitive?.content == "true",
                 ),
             )
             val label = "$id (${s(run["label"])})"

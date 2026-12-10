@@ -177,7 +177,11 @@ object CallProtocol {
     fun materialPage(page: Int): String = buildJsonObject { put("type", "material_page"); put("page", page) }.toString()
     fun materialClose(): String = buildJsonObject { put("type", "material_close") }.toString()
     /** In-call activities: start one from the catalogue (replaces any running one). */
-    fun activityStart(activityId: String): String = buildJsonObject { put("type", "activity_start"); put("activity_id", activityId) }.toString()
+    fun activityStart(activityId: String, chineseOnly: Boolean = false): String = buildJsonObject {
+        put("type", "activity_start"); put("activity_id", activityId)
+        // 🇨🇳 Chinese only: English costs a round a star (the games-menu switch).
+        if (chineseOnly) put("chinese_only", true)
+    }.toString()
     /** Act in the running activity ([sessionId] must match the room's, else the room resyncs me). */
     fun activityAction(sessionId: String, action: ActivityAction): String = buildJsonObject { put("type", "activity_action"); put("session_id", sessionId); put("action", action.toJson()) }.toString()
     /** Close the activity (its result is kept with the lesson). */
