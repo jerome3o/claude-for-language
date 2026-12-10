@@ -287,26 +287,34 @@ test('on a phone: the walker walks with the on-screen joystick (and looks with t
   const compass = sp.getByTestId('directions-compass');
   await expect(compass).toContainText('朝东');
 
-  // Left thumb down in the lower left and pushed up = walk forward (east, at the start); the right
-  // thumb drags at the same time = look (multitouch) — then lets go, still walking.
+  // Two thumbs at once: the right one drags left = look left (north of east, the compass says so); then the
+  // left one lands in the lower left and pushes up = walk — while the right is still down (multitouch).
   const z = (await zone.boundingBox())!;
   const stick = { x: z.x + z.width * 0.25, y: z.y + z.height * 0.8, id: 1 };
   const pushed = { ...stick, y: stick.y - 80 };
   const look = { x: z.x + z.width * 0.7, y: z.y + z.height * 0.55, id: 2 };
+  const looked = { ...look, x: look.x - 96 };
   const t = await touch(sp);
-  await t.send('touchStart', [stick]);
-  await expect(sp.getByTestId('directions-stick')).toBeVisible();
+  await t.send('touchStart', [look]);
   await expect(sp.getByTestId('directions-hint')).toHaveCount(0);
+  for (let i = 1; i <= 8; i++) await t.send('touchMove', [{ ...look, x: look.x - i * 12 }]);
+  await expect(compass).toContainText('朝东北', { timeout: 5000 });
+  await t.send('touchStart', [looked, stick]);
+  await expect(sp.getByTestId('directions-stick')).toBeVisible();
+  await t.send('touchMove', [looked, { ...stick, y: stick.y - 30 }]);
+  await t.send('touchMove', [looked, pushed]);
+  // The guide's map follows him.
+  await expect.poll(async () => Number(await arrow.getAttribute('data-x')), { timeout: 15000 }).toBeGreaterThan(x0 + 1);
+  await expect(compass).toContainText('朝东北');
+  await t.send('touchEnd', []);
+  await expect(sp.getByTestId('directions-stick')).toBeHidden();
+  // ↺ Back to start (facing east again), then the left thumb alone walks him there.
+  await sp.getByTestId('directions-reset').click();
+  await expect(compass).not.toContainText('朝东北', { timeout: 5000 });
+  await expect.poll(async () => Number(await arrow.getAttribute('data-x')), { timeout: 15000 }).toBeLessThan(x0 + 0.5);
+  await t.send('touchStart', [stick]);
   await t.send('touchMove', [{ ...stick, y: stick.y - 30 }]);
   await t.send('touchMove', [pushed]);
-  await t.send('touchStart', [pushed, look]);
-  for (let i = 1; i <= 8; i++) await t.send('touchMove', [pushed, { ...look, x: look.x - i * 12 }]);
-  // Dragging left turns the view left (north of east): the compass says so.
-  await expect(compass).toContainText('朝东北', { timeout: 5000 });
-  for (let i = 7; i >= 0; i--) await t.send('touchMove', [pushed, { ...look, x: look.x - i * 12 }]);
-  await t.send('touchEnd', [pushed]);
-  await expect(compass).not.toContainText('朝东北', { timeout: 5000 });
-  // The guide's map follows him…
   await expect.poll(async () => Number(await arrow.getAttribute('data-x')), { timeout: 15000 }).toBeGreaterThan(x0 + 3);
   // …and holding on walks him to the supermarket door: 找到了 on both phones.
   await expect(sp.getByTestId('directions-found')).toBeVisible({ timeout: 40000 });
