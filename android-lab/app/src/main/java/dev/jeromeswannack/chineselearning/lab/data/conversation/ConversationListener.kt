@@ -55,6 +55,8 @@ class ConversationListener(
     private val onPartial: (String, String?) -> Unit = { _, _ -> },
     private val onState: (String, String?) -> Unit = { _, _ -> },
     private val now: () -> Long = System::currentTimeMillis,
+    /** Every Soniox message as it arrives (raw JSON) — the game English check reads the tokens' `language`. */
+    private val onMessage: (String) -> Unit = {},
 ) {
     private inner class Segment {
         var socket: WebSocket? = null
@@ -188,6 +190,7 @@ class ConversationListener(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                runCatching { onMessage(text) }
                 val (utterances, partial) = synchronized(lock) {
                     val (s, u) = ConversationSpeech.fold(seg.speech, text, fixedSpeaker)
                     seg.speech = s

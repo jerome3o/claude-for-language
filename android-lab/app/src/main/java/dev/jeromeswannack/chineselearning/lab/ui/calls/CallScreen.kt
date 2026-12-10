@@ -148,6 +148,9 @@ data class CallScreenInfo(
     /** 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): on for this phone, and the word on screen. */
     val wordPopupsOn: Boolean = false,
     val wordPopup: dev.jeromeswannack.chineselearning.lab.data.conversation.ShownPopup? = null,
+    /** 🇨🇳 Chinese only: the games menu's switch (per phone) and my mic's English check state (off | listening | unavailable …). */
+    val chineseOnly: Boolean = true,
+    val englishCheck: String = "off",
 )
 
 data class CallActions(
@@ -213,6 +216,8 @@ data class CallActions(
     val onAddMaterial: () -> Unit = {},
     /** In-call activities: ⋯ → 🎲 Activities → start one; the tile's actions. */
     val onStartActivity: (String) -> Unit = {},
+    /** 🇨🇳 The games menu's "Chinese only" switch. */
+    val onChineseOnly: (Boolean) -> Unit = {},
     /** The prepared section: start one (as `prepared:<id>`), ↻ Make more, 👁 previewed. */
     val prepared: PickerPreparedActions = PickerPreparedActions(),
     /** 🎲 The games menu opened (fetch the bests afresh) / a category in it opened (analytics). */
@@ -721,6 +726,7 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                         compact = role != CallLayout.Role.STAGE,
                         seed = info.activitySeed,
                         bests = info.gameBests,
+                        englishCheck = info.englishCheck,
                     )
                 }
             })
@@ -926,6 +932,8 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
             s.activity,
             bests = info.gameBests,
             onCategory = actions.onGamesCategory,
+            chineseOnly = info.chineseOnly,
+            onChineseOnly = actions.onChineseOnly,
             onPick = { id -> actions.onStartActivity(id); actions.onTick(); activitiesOpen = false },
             prepared = info.prepared,
             preparedActions = actions.prepared.copy(start = { a -> actions.prepared.start(a); actions.onTick(); activitiesOpen = false }),

@@ -46,6 +46,12 @@ export async function getCachedAudio(audioUrl: string): Promise<Blob | null> {
   return cached.blob;
 }
 
+/** Drop one clip from the cache (a clip replaced by 🔁 New audio: its old key is gone on the server too). */
+export async function forgetCachedAudio(audioUrl: string): Promise<void> {
+  await db.cachedAudio.delete(audioUrl).catch(() => {});
+  await db.cachedAudioMeta.delete(audioUrl).catch(() => {});
+}
+
 /**
  * Check if audio is cached (metadata only — never loads the blob)
  */

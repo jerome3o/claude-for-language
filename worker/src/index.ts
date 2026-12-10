@@ -3,6 +3,8 @@ import oneChatRoutes, { mountMergedConversations } from './routes/one-chat';
 import coachRoutes from './routes/coach';
 import idiomsRoutes from './routes/idioms';
 import phoneRoutes from './routes/phone';
+import toneEarRoutes from './routes/tone-ear';
+import { runToneSentenceJob, type ToneEarJobMessage } from './services/tone-ear';
 import conversationHelpRoutes, { conversationAudioPublic } from './routes/conversation-help';
 import addWordsRoutes from './routes/add-words';
 import { runLessonRequest, type LessonRequestQueueMessage } from './services/lesson-requests';
@@ -41,6 +43,8 @@ import { parseVoiceGender, chatReadAloudVoice, chatReadAloudSpeed } from '@share
 import { cachedConversationTTS } from './services/tts-cache';
 import { enqueueClip, enqueueNoteClips, handleTtsBatch, type TtsQueueMessage } from './services/tts/queue';
 import { ensureClip } from './services/tts/clips';
+import { remakeSentenceClip } from './services/tts/remake';
+import { storedClipPolicy } from './services/tts/config';
 import { runAudioCron } from './services/tts/cron';
 import { calculateSM2 } from './services/sm2';
 import {
@@ -637,6 +641,9 @@ app.get('/api/auth/me', async (c) => {
     // The voices this account's conversation exercises use (its own selection,
     // else the admin's, else the shipped defaults) — cached on the device.
     conversation_voices: (await getConversationVoiceSettings(c.env.DB, user.id).catch(() => null))?.enabled ?? null,
+    // How many voices new sentence clips are spread over (docs/AUDIO.md "Voice pool"; 1 = the house voice only):
+    // 🔁 New audio says "· another voice" with 2+ (it then picks another pool voice) — cached on the device.
+    sentence_voice_pool: await storedClipPolicy(c.env).then((p) => Math.max(1, p.pool?.length ?? 1)).catch(() => 1),
     // Speed / delivery / voices of conversation exercises + where clips come from now
     // (docs/AUDIO.md "Conversation audio") — cached on the device for offline playback.
     conversation_audio: await (async () => {
@@ -701,6 +708,7 @@ app.route('/api', idiomsRoutes); // 成语 Idioms (beta): GET|POST /api/idioms, 
 app.route('/api', clipsRoutes); // 🎬 Clips (experimental): GET|POST /api/clips, /generate, /events, /:id/learn-more
 app.route('/api', addWordsRoutes); // ＋ Add tab (docs/ADD_TAB.md): POST /api/ocr/words (photo → Chinese lines), POST /api/ai/english-words
 app.route('/api', phoneRoutes); // 📱 Phone practice (docs/PHONE_PRACTICE.md): POST /api/phone/persona-reply
+app.route('/api', toneEarRoutes); // 🎧 Tone ear (docs/TONES.md): GET|POST /api/tone-ear/sentences — In a sentence frames for his tone mates
 app.route('/api', conversationHelpRoutes); // 💬 Conversation helper (docs/CONVERSATION_HELPER.md): POST /api/conversation-help/struggle, /api/conversation-sessions
 app.route('/api', memeReviewRoutes); // 梗 Meme review (prototype): GET /api/meme-review[/:month], POST …/generate (admin), …/:month/lesson
 app.route('/api', messageTranslateRoutes);
@@ -1610,7 +1618,7 @@ app.post('/api/notes/:id/generate-sentence-clue', async (c) => {
       // No body or invalid JSON — that's fine, use default
     }
 
-    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. IMPORTANT: Do NOT use commas or semicolons in the sentence — write a single clause with no internal punctuation breaks (only a final period/question mark is OK). This is critical because the text-to-speech system may cut off at commas. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
+    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. Prefer a single clause. If the sentence has two clauses, write the Chinese comma (，) between them — never run two clauses together without it: the audio is read from this text and pauses where the punctuation is. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
 
     const response = await client.messages.create({
       model: SONNET_MODEL, thinking: { type: 'disabled' },
@@ -1740,6 +1748,31 @@ app.post('/api/sentences/:id/ensure-audio', async (c) => {
   } catch (error) {
     console.error('[sentence-audio] ensure failed for', id, error);
     return c.json({ status: 'failed', audio_url: null });
+  }
+});
+
+/**
+ * 🔁 New audio (docs/AUDIO.md "New audio on one sentence"): remake one sentence row's clip now with the
+ * first stored-clip provider (services/tts/remake.ts) — the long-press menu on an example sentence, both apps.
+ * Owner only (404 otherwise). Cost guard: `tts` group + CLIP_REMAKE_PER_HOUR (middleware/cost-guard.ts).
+ * → 200 { status: 'ready', audio_url } · 503 { status: 'busy', retry_after_ms, error } · 502 { status: 'failed', error }
+ */
+app.post('/api/sentences/:id/regenerate-audio', async (c) => {
+  const userId = c.get('user').id;
+  const id = c.req.param('id');
+  const sentence = await db.getNoteSentenceById(c.env.DB, id, userId);
+  if (!sentence) return c.json({ error: 'Sentence not found' }, 404);
+  try {
+    const result = await remakeSentenceClip(c.env, id);
+    if (result.status === 'ready') return c.json({ status: 'ready', audio_url: result.audio_url });
+    if (result.status === 'busy') {
+      c.header('Retry-After', String(Math.ceil(result.retry_after_ms / 1000)));
+      return c.json({ status: 'busy', retry_after_ms: result.retry_after_ms, error: 'The voice is busy — try again in a minute.' }, 503);
+    }
+    return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
+  } catch (error) {
+    console.error('[sentence-audio] remake failed for', id, error);
+    return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
   }
 });
 
@@ -6611,6 +6644,16 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
     } else if (queueName === 'sentence-set-queue') {
       // Pre-generate a note's sentence set so study never waits on the AI
       for (const message of batch.messages) {
+        // 🎧 Tone ear: one tone-mate group's sentence frames (services/tone-ear.ts, docs/TONES.md).
+        if ((message.body as { kind?: string }).kind === 'tone_ear') {
+          try {
+            console.log('[Queue] tone ear', await runToneSentenceJob(env, message.body as unknown as ToneEarJobMessage));
+          } catch (err) {
+            console.error('[Queue] tone ear crashed', err);
+          }
+          message.ack();
+          continue;
+        }
         const { noteId, count, kind, sentenceId, force, round, reason, want, attempt: priorAttempt } = message.body as SentenceSetMessage;
 
         // Clip-only messages from before tts-queue existed: hand them over (docs/AUDIO.md).

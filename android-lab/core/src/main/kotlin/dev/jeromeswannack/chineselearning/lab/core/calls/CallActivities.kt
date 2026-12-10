@@ -348,6 +348,32 @@ data class ActivitySession(
     @SerialName("started_at") val startedAt: Long = 0,
     @SerialName("updated_at") val updatedAt: Long = 0,
     val v: Int = 0,
+    /** 🇨🇳 Chinese only: English heard during a round costs it a star (the starter's games-menu switch). */
+    @SerialName("chinese_only") val chineseOnly: Boolean? = null,
+    /** 🇬🇧 English heard during the game (`GameEnglish`), oldest first. Only while [chineseOnly]. */
+    val english: List<GameEnglishFlag>? = null,
+)
+
+/** `GameEnglishFlag`: one English stretch someone's own mic heard during a round. */
+@Serializable
+data class GameEnglishFlag(
+    val id: String = "",
+    val round: Int = 0,
+    val by: String = "",
+    val text: String = "",
+    val words: Int = 0,
+    val at: Long = 0,
+    /** "That wasn't English": who dismissed it. */
+    @SerialName("dismissed_by") val dismissedBy: String? = null,
+)
+
+/** `ActivitySummary.english`. */
+@Serializable
+data class EnglishSummary(
+    val flags: Int = 0,
+    val dismissed: Int = 0,
+    @SerialName("stars_lost") val starsLost: Int = 0,
+    val lines: List<String> = emptyList(),
 )
 
 /** `ActivitySummary`. */
@@ -377,6 +403,8 @@ data class ActivitySummary(
     val bill: BillSummary? = null,
     /** scenario: the category, rounds checked, fields right / total, stars, the fields that went wrong. */
     val scenario: ScenarioSummary? = null,
+    /** 🇬🇧 Chinese only: flags kept / dismissed, stars lost, one line per kept flag. */
+    val english: EnglishSummary? = null,
 )
 
 /** `ActivityAction`: what a client sends in `activity_action`. Serialises to exactly the TS shape. */
@@ -486,6 +514,14 @@ sealed class ActivityAction(val type: String) {
     data class BillEnd(val payer: String?) : ActivityAction("bill_end") {
         override fun toJson() = buildJsonObject { put("type", type); payer?.let { put("payer", it) } }
     }
+    /** 🇬🇧 English my own mic heard ([text] null = not a string; [words] null = not a number — both refused). */
+    data class English(val text: String?, val words: Double?) : ActivityAction("english") {
+        override fun toJson() = buildJsonObject { put("type", type); text?.let { put("text", it) }; words?.let { putNumber("words", it) } }
+    }
+    /** 🇬🇧 "That wasn't English" on flag [id] (null = not a string, refused). */
+    data class EnglishDismiss(val id: String?) : ActivityAction("english_dismiss") {
+        override fun toJson() = buildJsonObject { put("type", type); id?.let { put("id", it) } }
+    }
     /** Anything this build can't represent (unknown type, a field of the wrong type): always refused. */
     data class Invalid(val raw: String) : ActivityAction("invalid")
 
@@ -536,6 +572,8 @@ sealed class ActivityAction(val type: String) {
                 "haggle_offer" -> HaggleOfferAct(str("side"), (o["price"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull)
                 "bill_tick" -> BillTick(str("strategy"), (o["on"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true)
                 "bill_end" -> BillEnd(str("payer"))
+                "english" -> English(str("text"), (o["words"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull)
+                "english_dismiss" -> EnglishDismiss(str("id"))
                 "numbers_level" -> NumbersLevel(str("level"))
                 "numbers_answer" -> NumbersAnswer(str("value"))
                 "numbers_go" -> when (val v = o["seconds"]) {
@@ -571,6 +609,8 @@ object CallActivities {
     const val MAX_DRAFT_CHARS = 120
     /** `MAX_REVIEW_COMMENT_CHARS`. */
     const val MAX_REVIEW_COMMENT_CHARS = 2000
+    /** `MAX_ENGLISH_FLAGS`. */
+    const val MAX_ENGLISH_FLAGS = 30
     /** `REVIEW_ACTIVITY_ID`: what the clients start Review together with (`activity_start`). */
     const val REVIEW_ACTIVITY_ID = "review-together"
 
@@ -768,6 +808,8 @@ object CallActivities {
         return when (type) {
             "finish" -> true
             "restart", "reset_round" -> host
+            // 🇬🇧 The English check: each player's own device reports; either player dismisses a flag.
+            "english", "english_dismiss" -> player && kind != ActivityKinds.ROLEPLAY && kind != ActivityKinds.REVIEW
             // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap (TS mayAct).
             "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS || kind == ActivityKinds.ERRAND || kind == ActivityKinds.HAGGLE || kind == ActivityKinds.BILL || kind == ActivityKinds.SCENARIO) && player)
             "next", "skip" -> host || myTurn()
@@ -821,6 +863,8 @@ object CallActivities {
         val present: List<String>,
         val names: Map<String, String>,
         val now: Long,
+        /** 🇨🇳 Chinese only (the games-menu switch). */
+        val chineseOnly: Boolean = false,
     )
 
     /** `startActivity`: a new session at round 0 (the tutor takes `tutor_role`; alone, one person holds both). */
@@ -835,7 +879,8 @@ object CallActivities {
             sessionId = o.sessionId, spec = spec, roles = roles, host = lead, names = names, round = 0,
             results = emptyList(), startedAt = o.now, updatedAt = o.now, v = 1,
         )
-        return base.atRound(0)
+        val started = base.atRound(0)
+        return if (o.chineseOnly && spec.kind != ActivityKinds.ROLEPLAY && spec.kind != ActivityKinds.REVIEW) started.copy(chineseOnly = true, english = emptyList()) else started
     }
 
     /** `joinActivity`: someone joins a solo-started activity and takes a role. Null = nothing changes. */
@@ -860,6 +905,25 @@ object CallActivities {
         return s.atRound(round)
     }
 
+    /** `dropEnglish`: a round played again (reset, swap) or the whole game (restart) loses its English flags. */
+    private fun dropEnglish(s: ActivitySession, round: Int?): ActivitySession {
+        val e = s.english ?: return s
+        return s.copy(english = if (round == null) emptyList() else e.filter { it.round != round })
+    }
+
+    private fun codePointsTake(s: String, n: Int): String {
+        val sb = StringBuilder()
+        var i = 0
+        var k = 0
+        while (i < s.length && k < n) {
+            val c = Character.charCount(s.codePointAt(i))
+            sb.append(s, i, i + c)
+            i += c
+            k++
+        }
+        return sb.toString()
+    }
+
     private fun step(s: ActivitySession, action: ActivityAction, actor: String, now: Long): ActivitySession? {
         val spec = s.spec
         if (!mayAct(s, actor, action.type)) return null
@@ -877,7 +941,7 @@ object CallActivities {
                 return (if (spec.kind == ActivityKinds.NUMBERS) Numbers.finish(s) else s).copy(phase = ActivityPhases.DONE, data = ActivityRoundData())
             }
             ActivityAction.Restart -> {
-                val r = goTo(s.copy(results = emptyList()), 0)
+                val r = goTo(dropEnglish(s.copy(results = emptyList()), null), 0)
                 // Book by phone / Numbers: a fresh deal (the version is the seed the room picks).
                 return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS || spec.kind == ActivityKinds.ERRAND || spec.kind == ActivityKinds.SCENARIO) r.copy(data = r.data.copy(deal = s.v)) else r
             }
@@ -887,10 +951,10 @@ object CallActivities {
                 if (spec.kind == ActivityKinds.DIRECTIONS && s.phase == ActivityPhases.REVEAL && s.round + 1 < totalRounds(spec)) {
                     return goTo(s.copy(roles = RolePair(s.roles.b, s.roles.a)), s.round + 1)
                 }
-                val r = s.copy(roles = RolePair(s.roles.b, s.roles.a)).atRound(s.round)
+                val r = dropEnglish(s, s.round).copy(roles = RolePair(s.roles.b, s.roles.a)).atRound(s.round)
                 return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS || spec.kind == ActivityKinds.ERRAND || spec.kind == ActivityKinds.SCENARIO) r.copy(data = r.data.copy(deal = s.v)) else r
             }
-            ActivityAction.ResetRound -> return if (done) null else s.copy(results = s.results.filter { it.round != s.round }).atRound(s.round)
+            ActivityAction.ResetRound -> return if (done) null else dropEnglish(s, s.round).copy(results = s.results.filter { it.round != s.round }).atRound(s.round)
             ActivityAction.Skip -> {
                 // Numbers: Skip is per number (`numbers_skip`), never the whole timed round.
                 if (done || spec.kind == ActivityKinds.NUMBERS) return null
@@ -900,6 +964,22 @@ object CallActivities {
                 return goTo(s.copy(results = withResult(s.results, ActivityRoundResult(round = s.round, correct = null, skipped = true, variant = variant?.ifEmpty { null }))), s.round + 1)
             }
             ActivityAction.Next -> return if (s.phase != ActivityPhases.REVEAL) null else goTo(s, s.round + 1)
+            is ActivityAction.English -> {
+                // Only while a round is being played, Chinese only on (TS step).
+                if (s.chineseOnly != true || s.phase != ActivityPhases.PLAY) return null
+                val text = action.text?.let { codePointsTake(it.trim(), GameEnglish.MAX_TEXT) } ?: ""
+                val w = action.words
+                if (text.isEmpty() || w == null || w != Math.floor(w) || w < 1 || w > 60) return null
+                val list = s.english ?: emptyList()
+                if (list.size >= MAX_ENGLISH_FLAGS) return null
+                return s.copy(english = list + GameEnglishFlag("en${s.v}", s.round, actor, text, w.toInt(), now))
+            }
+            is ActivityAction.EnglishDismiss -> {
+                val list = s.english ?: emptyList()
+                val i = if (action.id != null) list.indexOfFirst { it.id == action.id } else -1
+                if (i < 0 || !list[i].dismissedBy.isNullOrEmpty()) return null
+                return s.copy(english = list.mapIndexed { k, f -> if (k == i) f.copy(dismissedBy = actor) else f })
+            }
             else -> Unit
         }
         if (done) return null
@@ -1226,7 +1306,23 @@ object CallActivities {
             errand = if (spec.kind == ActivityKinds.ERRAND) Errands.summary(spec, s.results) else null,
             haggle = if (spec.kind == ActivityKinds.HAGGLE) Haggle.summary(spec, s.results) else null,
             bill = if (spec.kind == ActivityKinds.BILL) PayBill.summary(spec, s.results) else null,
-            scenario = if (spec.kind == ActivityKinds.SCENARIO) Scenarios.summary(spec, s.results) else null,
+            scenario = if (spec.kind == ActivityKinds.SCENARIO) Scenarios.summary(spec, s.results).let { sum ->
+                val lost = if (s.chineseOnly == true) CallGames.englishStarsLost(spec.kind, s.results, s.english.orEmpty()) else 0
+                if (lost > 0) sum.copy(stars = Math.max(0, sum.stars - lost)) else sum
+            } else null,
+            english = if (s.chineseOnly == true) englishSummary(s) else null,
+        )
+    }
+
+    /** `englishSummary`. */
+    private fun englishSummary(s: ActivitySession): EnglishSummary {
+        val all = s.english.orEmpty()
+        val kept = all.filter { it.dismissedBy.isNullOrEmpty() }
+        return EnglishSummary(
+            flags = kept.size,
+            dismissed = all.size - kept.size,
+            starsLost = CallGames.englishStarsLost(s.spec.kind, s.results, all),
+            lines = kept.map { "Round ${it.round + 1} · ${s.names[it.by] ?: "Someone"}: “${it.text}”" },
         )
     }
 

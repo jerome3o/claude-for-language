@@ -6,8 +6,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import {
+  CLIP_REMAKE_PER_HOUR,
   COST_LIMITS,
   costGroupFor,
+  isClipRemake,
   costGuard,
   dailyCapMessage,
   dailyCostCap,
@@ -26,6 +28,7 @@ function app(user: { id: string; email?: string; is_admin?: number }) {
   a.use('/api/*', costGuard);
   a.post('/api/notes/:id/ask', (c) => c.json({ ok: true }));
   a.post('/api/practice/tts', (c) => c.json({ ok: true }));
+  a.post('/api/sentences/:id/regenerate-audio', (c) => c.json({ ok: true }));
   a.post('/api/quests', (c) => c.json({ ok: true }));
   a.get('/api/coach/conversations', (c) => c.json({ ok: true }));
   a.post('/api/decks', (c) => c.json({ ok: true }));
@@ -149,6 +152,26 @@ describe('rate limits', () => {
     expect(n - 1).toBe(COST_LIMITS.jobs.perHour! - COST_LIMITS.jobs.perMinute); // the 10 above already counted this hour (the refused 11th did not)
     const body = (await (await post(a, '/api/quests', e)).json()) as { error: string };
     expect(body.error).toMatch(/30 generations in the last hour/);
+  });
+
+  it('🔁 New audio: the tts group, and at most CLIP_REMAKE_PER_HOUR remakes an hour per user (D1), then a readable 429', async () => {
+    expect(costGroupFor('POST', '/api/sentences/s1/regenerate-audio')).toBe('tts');
+    expect(costGroupFor('GET', '/api/sentences/s1/regenerate-audio')).toBeNull();
+    expect(isClipRemake('POST', '/api/sentences/s1-card/regenerate-audio')).toBe(true);
+    expect(isClipRemake('POST', '/api/sentences/s1/ensure-audio')).toBe(false);
+    expect(isClipRemake('POST', '/api/practice/tts')).toBe(false);
+    const a = app({ id: 'u1' });
+    for (let i = 0; i < CLIP_REMAKE_PER_HOUR; i++) expect((await post(a, '/api/sentences/s1/regenerate-audio')).status).toBe(200);
+    const res = await post(a, '/api/sentences/s2/regenerate-audio');
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
+    expect(((await res.json()) as { error: string }).error).toMatch(new RegExp(`new audio ${CLIP_REMAKE_PER_HOUR} times in the last hour`));
+    // Another user is unaffected; the rest of the tts group (practice clips) is not capped by it.
+    expect((await post(app({ id: 'u2' }), '/api/sentences/s1/regenerate-audio')).status).toBe(200);
+    expect((await post(a, '/api/practice/tts')).status).toBe(200);
+    // Counted in D1 (one row per user), so every isolate sees the same hour.
+    resetCostGuard();
+    expect((await post(a, '/api/sentences/s3/regenerate-audio')).status).toBe(429);
   });
 
   it('practice TTS has its own, larger bucket (600 a minute)', async () => {

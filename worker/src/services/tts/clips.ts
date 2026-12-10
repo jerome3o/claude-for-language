@@ -51,6 +51,8 @@ export interface EnsureClipOptions {
   brokenKeys?: Set<string>;
   /** Regenerate even when the signature matches. */
   force?: boolean;
+  /** TTSOptions.stayOnBusy: a busy first provider is waited for, never swapped for a backup (🔁 New audio). */
+  stayOnBusy?: boolean;
   tts?: TtsFn;
   /** Internal: a copy's source is ensured at most one level deep. */
   depth?: number;
@@ -448,6 +450,7 @@ export async function ensureClip(env: Env, target: ClipTarget, opts: EnsureClipO
     ...(poolVoice ? { poolVoice } : {}),
     ...(book ? { book: true } : {}),
     ...(opts.ticket ? { ticket: opts.ticket } : {}),
+    ...(opts.stayOnBusy ? { stayOnBusy: true } : {}),
   });
   if (!made.ok) {
     if (made.rateLimited) {

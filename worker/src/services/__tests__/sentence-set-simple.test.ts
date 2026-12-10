@@ -30,6 +30,9 @@ describe('simple sentences, known words and the learner\'s structures', () => {
   it('the prompt asks for short one-clause sentences from known words, using his structures where natural', async () => {
     expect(SENTENCE_SET_SYSTEM_PROMPT).toMatch(/6-14 Chinese characters/);
     expect(SENTENCE_SET_SYSTEM_PROMPT).toMatch(/One clause/);
+    // Clause punctuation is kept: the clip pauses where the comma is.
+    expect(SENTENCE_SET_SYSTEM_PROMPT).toMatch(/two clauses ALWAYS have that comma between them/);
+    expect(SENTENCE_SET_SYSTEM_PROMPT).toMatch(/drop the second clause, never the comma/);
     expect(SENTENCE_SET_SYSTEM_PROMPT).toMatch(/Never force a structure/);
     expect(SENTENCE_SET_SYSTEM_PROMPT).not.toMatch(/12-25 characters/);
     const { client, calls } = fake([reply({ sentences: [{ hanzi: '我去银行。', pinyin: 'Wǒ qù yínháng.', translation: 'I go to the bank.', focus: 'core' }] })]);
@@ -84,7 +87,9 @@ describe('want: simple — "Listen in context" short of simple sentences', () =>
   it('the user message asks for easy, one-clause sentences within the Simple level only when asked', () => {
     const asked = buildUserPrompt({ ...input, want: 'simple' }, 3);
     expect(asked).toContain(simpleSentencePrompt('银行'));
-    expect(simpleSentencePrompt('银行')).toMatch(/one clause, no comma, about 5–10 Chinese characters — never more than 10/);
+    expect(simpleSentencePrompt('银行')).toMatch(/one clause, so it needs no comma, about 5–10 Chinese characters — never more than 10/);
+    // Never two clauses run together with the comma left out (Dec 2026: 没有咖啡了他只好喝茶 paused after 他).
+    expect(simpleSentencePrompt('银行')).toMatch(/never two clauses run together/);
     expect(simpleSentencePrompt('银行')).toMatch(/HSK 1–2/);
     expect(simpleSentencePrompt('银行')).toMatch(/English translation/);
     // A long word (a sentence card) gets its room, like the level itself.

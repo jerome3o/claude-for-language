@@ -56,6 +56,8 @@ export interface ConversationStreamOptions {
   /** The provisional tail (faint live line). */
   onPartial?: (text: string, speaker: string | null) => void;
   onState?: (state: StreamState, reason?: string) => void;
+  /** Every Soniox message as it arrives (raw JSON) — the game English check reads the tokens' `language`. */
+  onMessage?: (raw: string) => void;
   createSocket?: (url: string, protocols?: string[]) => SocketLike;
   createRecorder?: (track: MediaStreamTrack) => RecorderLike;
   now?: () => number;
@@ -200,6 +202,11 @@ export class ConversationStream {
     };
     socket.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
+      try {
+        this.opts.onMessage?.(ev.data);
+      } catch (err) {
+        console.error('[conversation] message handler failed:', err);
+      }
       const r = foldConversationSpeech(seg.speech, ev.data, this.opts.fixedSpeaker ?? null);
       seg.speech = r.state;
       this.emit(r.utterances.map((u) => wallClock(u, seg.startedAt)));
