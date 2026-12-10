@@ -236,6 +236,16 @@ class_name = "GroupRoom"
 tag = "v4-group-room"
 new_sqlite_classes = ["GroupRoom"]
 
+# 🤝 In-person games (docs/IN_PERSON_GAMES.md): one PlayRoom per game — the host's phone and the
+# guest's public page play an in-call game side by side (no media). Separate from CallRoom.
+[[durable_objects.bindings]]
+name = "PLAY_ROOM"
+class_name = "PlayRoom"
+
+[[migrations]]
+tag = "v5-play-room"
+new_sqlite_classes = ["PlayRoom"]
+
 # The private podcast feed of audio lessons (routes/podcast.ts): 120 requests a minute per
 # feed token (and per IP for unknown tokens). namespace_id is unique within the account.
 # (The unsafe.bindings form: this repo's Wrangler 4.64 does not know the newer top-level [[ratelimits]].)
@@ -264,6 +274,13 @@ name = "JOB_RATE_LIMITER"
 type = "ratelimit"
 namespace_id = "5413"
 simple = { limit = 10, period = 60 }
+
+# 🤝 In-person games: the public guest page's POST /api/play/join, per IP (routes/in-person.ts).
+[[unsafe.bindings]]
+name = "PLAY_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "5414"
+simple = { limit = 30, period = 60 }
 
 # Workers AI (for speech-to-text transcription)
 [ai]

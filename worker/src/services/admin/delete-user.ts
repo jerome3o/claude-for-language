@@ -105,6 +105,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'call_goals', sql: `DELETE FROM call_goals WHERE call_id IN ${CALLS} OR student_id = ?1` },
   // 🎲 The student's best per in-call game (migration 0178).
   { label: 'call_game_bests', sql: `DELETE FROM call_game_bests WHERE user_id = ?1` },
+  // 🤝 In-person games the user hosted (migration 0184; their recordings are collected below).
+  { label: 'in_person_games', sql: `DELETE FROM in_person_games WHERE host_id = ?1` },
 
   // Video calls (no foreign keys): segments → chunks → pieces → calls.
   // 🎧 Real voices lesson sources of those pieces (ref 'call:<piece id>').
@@ -391,6 +393,8 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT audio_key AS k FROM user_audio WHERE user_id = ?1`,
     `SELECT track_key AS k FROM user_audio WHERE user_id = ?1 AND track_key IS NOT NULL`,
     `SELECT audio_key AS k FROM conversation_sessions WHERE user_id = ?1`,
+    // 🤝 In-person games' recordings (in-person-audio/<user>/<game>.<ext>).
+    `SELECT audio_key AS k FROM in_person_games WHERE host_id = ?1`,
     // The Spanish app's 一分钟独白 recordings (es-monologue/<user>/<id>.wav).
     `SELECT audio_key AS k FROM es_monologues WHERE user_id = ?1`,
     `SELECT image_url AS k FROM roleplay_messages WHERE session_id IN (SELECT id FROM roleplay_sessions WHERE user_id = ?1)`,

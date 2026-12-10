@@ -15,7 +15,7 @@ import { routePattern } from '../analytics/request-log';
 import { recordSecurityEvent, securityCtx } from './log';
 
 /** Public routes whose credential is a token / signature in the URL (signed media, feeds, unsubscribe). */
-const TOKEN_ROUTE = /^\/api\/(audio|podcast|podcast-source|user-audio-source|user-audio-media|user-video-media|conversation-audio|email)\//;
+const TOKEN_ROUTE = /^\/api\/(audio|podcast|podcast-source|user-audio-source|user-audio-media|user-video-media|conversation-audio|in-person-audio|email)\//;
 /** The podcast feed answers 404 to a wrong token (it never says whether a feed exists). */
 const FEED_ROUTE = /^\/api\/podcast\/:token\//;
 

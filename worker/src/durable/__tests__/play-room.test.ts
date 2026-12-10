@@ -1,0 +1,297 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { PlayRoom } from '../play-room';
+import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
+import { findActivity, type DescribeSpec } from '@shared/call-activities';
+import type { PlayServerMessage } from '@shared/in-person';
+import {
+  createInPersonGame,
+  gameForToken,
+  inPersonAudioFor,
+  InPersonError,
+  rotateToken,
+  storeInPersonAudio,
+  deleteInPersonGame,
+  listInPersonGames,
+} from '../../services/in-person';
+
+if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
+  (globalThis as { WebSocket?: unknown }).WebSocket = { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 };
+}
+
+const HOST = 'user-host-1';
+const HOST_EMAIL = 'learner@example.com';
+const clone = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
+class FakeWs {
+  readyState = 1;
+  raw: string[] = [];
+  closed: number | null = null;
+  private att: unknown;
+  constructor(att: unknown) {
+    this.att = clone(att);
+  }
+  serializeAttachment(a: unknown) {
+    this.att = clone(a);
+  }
+  deserializeAttachment() {
+    return clone(this.att);
+  }
+  send(s: string) {
+    this.raw.push(s);
+  }
+  close(code?: number) {
+    this.readyState = 3;
+    this.closed = code ?? 1000;
+  }
+  get sent(): PlayServerMessage[] {
+    return this.raw.map((s) => JSON.parse(s));
+  }
+  of<T extends PlayServerMessage['type']>(type: T): Extract<PlayServerMessage, { type: T }>[] {
+    return this.sent.filter((m) => m.type === type) as Extract<PlayServerMessage, { type: T }>[];
+  }
+  last() {
+    const states = this.sent.filter((m) => m.type === 'state' || m.type === 'welcome') as Extract<PlayServerMessage, { type: 'state' | 'welcome' }>[];
+    return states.at(-1)!;
+  }
+}
+
+function fakeCtx() {
+  const store = new Map<string, unknown>();
+  const sockets: FakeWs[] = [];
+  return {
+    store,
+    sockets,
+    getWebSockets: () => sockets,
+    acceptWebSocket: () => {},
+    storage: {
+      get: async (k: string) => clone(store.get(k)),
+      put: async (k: string | Record<string, unknown>, v?: unknown) => {
+        if (typeof k === 'string') store.set(k, clone(v));
+        else for (const [kk, vv] of Object.entries(k)) store.set(kk, clone(vv));
+      },
+      delete: async (k: string) => store.delete(k),
+      setAlarm: async () => {},
+      deleteAlarm: async () => {},
+    },
+  };
+}
+
+function fakeBucket() {
+  const objects = new Map<string, Uint8Array>();
+  return {
+    objects,
+    put: async (k: string, v: Uint8Array) => {
+      objects.set(k, v);
+    },
+    delete: async (k: string) => {
+      objects.delete(k);
+    },
+  };
+}
+
+interface Room {
+  meta(gameId?: string): Promise<unknown>;
+  webSocketMessage(ws: unknown, raw: string): Promise<void>;
+  webSocketClose(ws: unknown): Promise<void>;
+  end(): Promise<void>;
+}
+
+let db: SqliteD1;
+
+beforeEach(async () => {
+  db = await createSqliteD1();
+  db.raw.run("INSERT INTO users (id, email, name) VALUES (?, ?, 'Jerome Example')", [HOST, HOST_EMAIL]);
+});
+
+async function openGame(activityId = 'describe-food-1') {
+  const { row, token } = await createInPersonGame(db, HOST, activityId, true);
+  const ctx = fakeCtx();
+  const room = new PlayRoom(ctx as never, { DB: db } as never) as unknown as Room;
+  await room.meta(row.id);
+  let n = 0;
+  const join = (side: 'host' | 'guest') => {
+    const ws = new FakeWs({ clientId: `c${++n}`, side, claimed: side === 'host' });
+    ctx.sockets.push(ws);
+    return ws;
+  };
+  const say = (ws: FakeWs, msg: unknown) => room.webSocketMessage(ws as never, typeof msg === 'string' ? msg : JSON.stringify(msg));
+  return { row, token, room, ctx, join, say };
+}
+
+describe('in-person games: the link', () => {
+  it('stores only the token hash, finds the game by the token, refuses others; a new link replaces the old', async () => {
+    const { row, token } = await createInPersonGame(db, HOST, 'describe-food-1', true);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const stored = db.rows<{ token_hash: string }>('SELECT token_hash FROM in_person_games');
+    expect(stored[0].token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(stored)).not.toContain(token);
+    expect((await gameForToken(db, token))?.id).toBe(row.id);
+    expect(await gameForToken(db, token.slice(0, 42) + (token.endsWith('A') ? 'B' : 'A'))).toBeNull();
+    expect(await gameForToken(db, 'short')).toBeNull();
+    expect(await gameForToken(db, { token } as unknown)).toBeNull();
+    // Expired: refused.
+    expect(await gameForToken(db, token, row.expires_at + 1)).toBeNull();
+    const fresh = await rotateToken(db, HOST, row.id);
+    expect(await gameForToken(db, token)).toBeNull();
+    expect((await gameForToken(db, fresh))?.id).toBe(row.id);
+    // Someone else's game: 404.
+    await expect(rotateToken(db, 'someone-else', row.id)).rejects.toBeInstanceOf(InPersonError);
+  });
+
+  it('refuses a game that can’t be played in person (a 3D city walk, Review together, unknown)', async () => {
+    for (const id of ['directions:shanghai', 'review-together', 'nope', 42]) {
+      await expect(createInPersonGame(db, HOST, id, true)).rejects.toMatchObject({ status: 400 });
+    }
+  });
+});
+
+describe('PlayRoom', () => {
+  it('one guest claims the seat; a second device is refused and knocks; the host can let it in', async () => {
+    const { join, say } = await openGame();
+    const host = join('host');
+    const g1 = join('guest');
+    // Nothing before hello.
+    await say(g1, { type: 'ready' });
+    expect(g1.sent).toEqual([]);
+    await say(g1, { type: 'hello', name: 'Li' });
+    const w = g1.of('welcome')[0];
+    expect(w.side).toBe('guest');
+    expect(w.guest_key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(w.game).toMatchObject({ activity_id: 'describe-food-1', host_name: 'Jerome', record: true });
+    expect(host.last().lobby).toMatchObject({ guest_here: true, guest_name: 'Li', guest_ready: false });
+
+    // A second device with the link but no key: refused, the host sees a knock.
+    const g2 = join('guest');
+    await say(g2, { type: 'hello' });
+    expect(g2.of('refused')[0].reason).toBe('taken');
+    expect(g2.closed).toBe(4003);
+    expect(host.last().lobby.knocks).toBe(1);
+    // A wrong key: also refused.
+    const g3 = join('guest');
+    await say(g3, { type: 'hello', guest_key: 'x'.repeat(43) });
+    expect(g3.of('refused')[0].reason).toBe('taken');
+
+    // The first page reloads with its key: it gets the seat back (the old socket goes).
+    const g1b = join('guest');
+    await say(g1b, { type: 'hello', guest_key: w.guest_key });
+    expect(g1b.of('welcome')).toHaveLength(1);
+    expect(g1.closed).toBe(4000);
+
+    // The guest can't release the seat or end the game.
+    await say(g1b, { type: 'release_guest' });
+    await say(g1b, { type: 'end' });
+    expect(host.last().lobby.status).toBe('waiting');
+    // The host lets someone else in: the seat is free, the old page is told.
+    await say(host, { type: 'release_guest' });
+    expect(g1b.of('refused').at(-1)?.reason).toBe('released');
+    const g4 = join('guest');
+    await say(g4, { type: 'hello' });
+    expect(g4.of('welcome')[0].guest_key).toBeTruthy();
+    expect(g4.of('welcome')[0].guest_key).not.toBe(w.guest_key);
+  });
+
+  it('Ready starts the game: the guest takes the tutor’s side, the learner hosts; no real user id or e-mail reaches the guest', async () => {
+    const { row, join, say } = await openGame();
+    const host = join('host');
+    const guest = join('guest');
+    await say(guest, { type: 'hello' });
+    await say(guest, { type: 'ready', name: '  <b>Li\u0000 Na</b>  ' });
+    const s = guest.last().session!;
+    expect(s).toBeTruthy();
+    // describe: tutor_role = b (the guesser) → the guest guesses, the learner describes.
+    expect(s.roles).toEqual({ a: 'host', b: 'guest' });
+    expect(s.host).toBe('host');
+    expect(s.names).toEqual({ host: 'Jerome', guest: 'b Li Na /b' });
+    expect(host.last().lobby).toMatchObject({ status: 'playing', guest_ready: true });
+    const db1 = db.rows<{ status: string; guest_name: string; session_id: string }>('SELECT status, guest_name, session_id FROM in_person_games')[0];
+    expect(db1).toMatchObject({ status: 'playing', guest_name: 'b Li Na /b', session_id: s.session_id });
+    for (const raw of guest.raw) {
+      expect(raw).not.toContain(HOST);
+      expect(raw).not.toContain(HOST_EMAIL);
+      expect(raw).not.toContain('Example');
+      expect(raw).not.toContain(row.token_hash);
+    }
+
+    // Shape checks before the engine: wrong types, unknown types, huge strings, huge frames.
+    const v = s.v;
+    for (const action of [{ type: 'pick', option: 7 }, { type: 'pick' }, { type: 'nuke' }, { type: 'pick', option: 'x'.repeat(500) }, null, 'pick']) {
+      await say(guest, { type: 'action', session_id: s.session_id, action });
+    }
+    await say(guest, 'x'.repeat(10_000));
+    expect(host.last().session!.v).toBe(v);
+    // The guest may not use the host's controls.
+    await say(guest, { type: 'action', session_id: s.session_id, action: { type: 'swap_roles' } });
+    expect(host.last().session!.v).toBe(v);
+
+    // The guest guesses right: both see it; the result + the LEARNER's best are kept.
+    const spec = findActivity('describe-food-1') as DescribeSpec;
+    await say(guest, { type: 'action', session_id: s.session_id, action: { type: 'pick', option: spec.items[0].hanzi } });
+    expect(host.last().session).toMatchObject({ phase: 'reveal', results: [{ round: 0, correct: true, by: 'guest' }] });
+    const saved = db.rows<{ summary_json: string; best_stars: number }>('SELECT summary_json, best_stars FROM in_person_games')[0];
+    expect(JSON.parse(saved.summary_json)).toMatchObject({ played: 1, correct: 1 });
+    const bests = db.rows<{ user_id: string; activity_id: string }>('SELECT user_id, activity_id FROM call_game_bests');
+    expect(bests).toEqual([{ user_id: HOST, activity_id: 'describe-food-1' }]);
+
+    // The host swaps roles (his control).
+    await say(host, { type: 'action', session_id: s.session_id, action: { type: 'swap_roles' } });
+    expect(guest.last().session!.roles).toEqual({ a: 'guest', b: 'host' });
+
+    // A stale session id: just the sender is told what is true.
+    const before = guest.raw.length;
+    await say(host, { type: 'action', session_id: 'old', action: { type: 'next' } });
+    expect(guest.raw.length).toBe(before);
+
+    // Ready again / renaming after the start does nothing.
+    await say(guest, { type: 'ready', name: 'Someone' });
+    expect(host.last().session!.names.guest).toBe('b Li Na /b');
+  });
+
+  it('the host ends it: the guest page is told and closed, the link stops working, nothing more is played', async () => {
+    const { row, token, join, say } = await openGame('quiz-tones-1');
+    const host = join('host');
+    const guest = join('guest');
+    await say(guest, { type: 'hello' });
+    await say(guest, { type: 'ready' });
+    const s = host.last().session!;
+    await say(host, { type: 'end' });
+    expect(guest.last().lobby.status).toBe('ended');
+    expect(guest.closed).toBe(4100);
+    expect(db.rows<{ status: string; ended_at: number }>('SELECT status, ended_at FROM in_person_games')[0]).toMatchObject({ status: 'ended' });
+    expect(await gameForToken(db, token)).toBeNull();
+    const v = host.last().session!.v;
+    await say(host, { type: 'action', session_id: s.session_id, action: { type: 'ask' } });
+    expect(host.last().session!.v).toBe(v);
+    // A guest page that comes back is refused.
+    const again = join('guest');
+    await say(again, { type: 'hello' });
+    expect(again.of('refused')[0].reason).toBe('ended');
+    expect((await listInPersonGames(db, HOST))[0]).toMatchObject({ id: row.id, status: 'ended', title: expect.any(String) });
+  });
+});
+
+describe('in-person games: the recording', () => {
+  const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4]);
+
+  it('keeps the host’s recording privately; only he gets it; deleting the game removes it', async () => {
+    const bucket = fakeBucket();
+    const env = { DB: db, AUDIO_BUCKET: bucket } as never;
+    const { row } = await createInPersonGame(db, HOST, 'describe-food-1', true);
+    await expect(storeInPersonAudio(env, HOST, row.id, new Uint8Array([1, 2, 3, 4, 5]), null)).rejects.toMatchObject({ status: 415 });
+    await expect(storeInPersonAudio(env, 'someone-else', row.id, webm, null)).rejects.toMatchObject({ status: 404 });
+    const stored = await storeInPersonAudio(env, HOST, row.id, webm, 61_000);
+    expect(stored.key).toBe(`in-person-audio/${HOST}/${row.id}.webm`);
+    expect(bucket.objects.has(stored.key)).toBe(true);
+    expect(await inPersonAudioFor(db, HOST, row.id)).toEqual({ key: stored.key, mime: 'audio/webm' });
+    expect(await inPersonAudioFor(db, 'someone-else', row.id)).toBeNull();
+    expect((await listInPersonGames(db, HOST))[0]).toMatchObject({ has_audio: true, audio_ms: 61_000 });
+    await deleteInPersonGame(env, HOST, row.id);
+    expect(bucket.objects.size).toBe(0);
+    expect(db.rows('SELECT id FROM in_person_games')).toEqual([]);
+  });
+
+  it('refuses a recording for a game made without recording', async () => {
+    const env = { DB: db, AUDIO_BUCKET: fakeBucket() } as never;
+    const { row } = await createInPersonGame(db, HOST, 'describe-food-1', false);
+    await expect(storeInPersonAudio(env, HOST, row.id, webm, null)).rejects.toMatchObject({ status: 409 });
+  });
+});

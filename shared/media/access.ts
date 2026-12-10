@@ -30,9 +30,10 @@ export const PRIVATE_MEDIA_PREFIXES = ['recordings/', 'calls/', 'note-uploads/',
  * docs/REAL_VOICES.md "My audio"), 📺 Watch video files (the same `user-audio/` prefix; the video from
  * `/api/user-video-media/:id`, docs/WATCH.md "Video files") and 💬 conversations kept with "🎙 Keep the audio"
  * (`/api/conversation-audio/:id`; docs/CONVERSATION_HELPER.md) and the Spanish app's 一分钟独白 recordings
- * (`GET /api/es/monologue/:id/audio`, her session; docs/SPANISH_APP.md). Listed so the classification is on purpose.
+ * (`GET /api/es/monologue/:id/audio`, her session; docs/SPANISH_APP.md) and 🤝 in-person games' recordings
+ * (`/api/in-person-audio/:id`, the host only; docs/IN_PERSON_GAMES.md). Listed so the classification is on purpose.
  */
-export const OWN_ROUTE_MEDIA_PREFIXES = ['user-audio/', 'conversation-audio/', 'es-monologue/'] as const;
+export const OWN_ROUTE_MEDIA_PREFIXES = ['user-audio/', 'conversation-audio/', 'es-monologue/', 'in-person-audio/'] as const;
 
 /** Query parameter of the user's media token (`?mt=`). */
 export const MEDIA_TOKEN_PARAM = 'mt';

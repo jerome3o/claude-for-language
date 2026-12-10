@@ -202,6 +202,14 @@ export const STORAGE_PREFIXES: StoragePrefix[] = [
     protectedReason: PERSON_MADE + ' (a recorded conversation; the session delete and account deletion remove it)',
   },
   {
+    prefix: 'in-person-audio/',
+    what: '🤝 In-person games: the host\'s recording of a game played on two phones (`in-person-audio/<user>/<game>.<ext>`), private to him (docs/IN_PERSON_GAMES.md)',
+    writtenBy: 'services/in-person storeInPersonAudio (PUT /api/in-person/:id/audio, IN_PERSON_AUDIO_PREFIX)',
+    referencedBy: ['in_person_games.audio_key'],
+    collectable: false,
+    protectedReason: PERSON_MADE + ' (a recorded game; deleting the game and account deletion remove it)',
+  },
+  {
     prefix: 'es-monologue/',
     what: 'The Spanish app\'s 一分钟独白: a learner\'s one-minute monologue recordings (`es-monologue/<user>/<id>.wav`), kept so she can hear her progress, private to her (docs/SPANISH_APP.md "一分钟独白")',
     writtenBy: 'routes/es/monologue.ts POST /api/es/monologue (services/es/monologue/store.ts esMonologueKey)',
