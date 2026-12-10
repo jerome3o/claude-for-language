@@ -79,6 +79,8 @@ export interface AuthUser {
   day_rollover_hour?: number | null;
   /** "Example sentence style" (standard | everyday | casual; shared/study/sentenceStyle.ts). */
   sentence_style?: string | null;
+  /** "Tone check": fussy | normal | off (NULL = fussy; shared/pronunciation/toneCheck.ts). */
+  tone_check?: string | null;
   /** Voices this account's conversation exercises use (shared/lesson/voices.ts). */
   conversation_voices?: string[] | null;
   /** Speed / delivery / voices of conversation exercises + where clips come from now (docs/AUDIO.md "Conversation audio"). */

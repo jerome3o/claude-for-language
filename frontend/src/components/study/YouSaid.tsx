@@ -37,6 +37,8 @@ import { AnswerDiffPinyin } from './AnswerDiffPinyin';
 import { AnswerWhy } from './AnswerWhy';
 import { answerMore, answerWhy } from '@shared/cards/answer-why';
 import './YouSaid.css';
+import { ToneCheckStrip, type ToneCheckStripProps } from './ToneCheck';
+import { toneCheckLabel } from '@shared/pronunciation/toneCheck';
 import { RightMoment } from './RightMoment';
 import './AnswerDiff.css';
 
@@ -369,6 +371,11 @@ export interface YouSaidRowProps {
    * what he said. Omitted (Coach, clips, the Sentence round…): the row as before.
    */
   target?: SpokenTargetProps;
+  /**
+   * The tone check of this take (docs/STUDY_SESSION.md "Tone check"): the expected characters coloured ✓ / tone ✗ /
+   * sound ✗ under the row; a failed check makes the row's verdict the why ("Tones: 只 should be zhǐ (3rd)").
+   */
+  toneCheck?: ToneCheckStripProps | null;
   testId?: string;
 }
 
@@ -423,7 +430,7 @@ function TargetHanzi({ r }: { r: SpokenTargetResult }) {
  * has its own icon and words; a screen reader hears the whole row as one sentence
  * (`spokenResultLabel`). Lab: `SpokenResultRow` in ui/study/YouSaidBox.kt.
  */
-export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, sentenceTone = null, sentenceExample = false, target, testId = 'spoken-result' }: YouSaidRowProps) {
+export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, sentenceTone = null, sentenceExample = false, target, toneCheck = null, testId = 'spoken-result' }: YouSaidRowProps) {
   // The study card: the take against what he was trying to say (the picked example, else the word).
   const targetKey = target ? `${target.cardType}\n${target.pinyin ?? ''}\n${(target.alternatives ?? []).join('|')}\n${target.example?.key ?? ''}\n${target.example?.hanzi ?? ''}\n${target.example?.pinyin ?? ''}` : '';
   const tr = useMemo<SpokenTargetResult | null>(
@@ -443,7 +450,11 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
   const r = asSentence
     ? { ...base, chip: onExample ? base.chip : INSTANT_USED_IN_SENTENCE, icon: 'check' as const, coach: false, chars: onExample || (toned && toned !== 'right') ? base.chars : base.chars.map((c) => (c.mark === 'plain' && /[\p{L}\p{Nd}]/u.test(c.char) ? { ...c, mark: 'right' as const } : c)) }
     : base;
-  const stateClass = r !== base ? 'sentence' : r.state;
+  // A failed tone check: the row is ✗ / ≈ whatever the transcript said, and its chip says why.
+  const toneResult = toneCheck?.state.status === 'done' && !toneCheck.state.result.pass ? toneCheck.state.result : null;
+  const toneLine = toneResult ? toneCheckLabel(toneResult, toneCheck!.syllables) : '';
+  const toneOnly = !!toneResult && toneResult.chars.every((c) => c.issue === null || c.issue === 'tone');
+  const stateClass = toneResult ? (toneOnly ? 'close' : 'wrong') : r !== base ? 'sentence' : r.state;
   // His words' pinyin, joined by word (card standard), from the device — the same line as everywhere (devicePinyinLine).
   const fullPinyin = tidyPinyin(spokenPinyinLine(transcript));
   // Close / didn't match: the row is the slim diff — its pinyin marks his wrong syllables like the characters.
@@ -465,6 +476,7 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
       data-state={stateClass}
       data-sentence-tone={toned ?? undefined}
       data-verdict={verdict}
+      data-tone-check={toneCheck ? (toneCheck.state.status === 'done' ? (toneCheck.state.result.pass ? 'pass' : 'fail') : toneCheck.state.status) : undefined}
       data-compact={compact ? (showHanzi ? 'transcript' : 'chip') : undefined}
     >
       {/* ▶ / ✎ in equal side columns (an empty one balances a lone button) so the text stays centred. */}
@@ -472,7 +484,7 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
         ? <RoundButton icon={ICON.play} label={YOU_SAID_PLAY_LABEL} onClick={onPlay} testId="you-said-play" />
         : coach && <span className="spoken-result-side" aria-hidden="true" />}
       <div className="spoken-result-body">
-        <span className="spoken-result-sr" data-testid="spoken-result-label">{r !== base ? `You said ${transcript.trim()}${fullPinyin ? ` (${fullPinyin})` : ''}. ${toned ? `${sentenceWordPill(correct)} — ${sentenceToneChip(toned, sentenceExample)}` : r.chip}.${tr?.showTarget ? ` ${onExample ? PRODUCTION_EXAMPLE_LABEL : SPOKEN_TARGET_ANSWER_LABEL}: ${tr.target.hanzi}.` : ''}` : tr ? spokenTargetLabel(tr, fullPinyin) : spokenResultLabel(r, correct, fullPinyin)}</span>
+        <span className="spoken-result-sr" data-testid="spoken-result-label">{toneLine ? `You said ${transcript.trim()}. ${toneLine}.` : r !== base ? `You said ${transcript.trim()}${fullPinyin ? ` (${fullPinyin})` : ''}. ${toned ? `${sentenceWordPill(correct)} — ${sentenceToneChip(toned, sentenceExample)}` : r.chip}.${tr?.showTarget ? ` ${onExample ? PRODUCTION_EXAMPLE_LABEL : SPOKEN_TARGET_ANSWER_LABEL}: ${tr.target.hanzi}.` : ''}` : tr ? spokenTargetLabel(tr, fullPinyin) : spokenResultLabel(r, correct, fullPinyin)}</span>
         <span className="spoken-result-said" aria-hidden="true">
           <span className="spoken-result-label">You said</span>
           {showHanzi && (
@@ -517,7 +529,12 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
             {onExample && targetPinyin && <span className="spoken-result-target-pinyin" data-testid="spoken-result-target-pinyin" aria-hidden="true">{targetPinyin}</span>}
           </span>
         )}
-        {toned ? (
+        {toneResult ? (
+          <span className="spoken-result-chip" aria-hidden="true" data-testid="spoken-result-chip" data-icon={toneOnly ? 'approx' : 'close'}>
+            <Icon d={toneOnly ? ICON.approx : ICON.close} />
+            {toneLine}
+          </span>
+        ) : toned ? (
           <span className="spoken-result-tone" aria-hidden="true">
             <SentenceWordPill word={correct} />
             <SentenceToneChip tone={toned} example={sentenceExample} testId="spoken-result-chip" />
@@ -528,6 +545,7 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
             {r.chip}
           </span>
         )}
+        {toneCheck && <ToneCheckStrip {...toneCheck} />}
       </div>
       {coach
         ? <RoundButton icon={ICON.edit} label={YOU_SAID_COACH_LABEL} onClick={coach} testId="you-said-coach" />
