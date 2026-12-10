@@ -85,6 +85,8 @@ export interface AuthUser {
   conversation_voices?: string[] | null;
   /** Speed / delivery / voices of conversation exercises + where clips come from now (docs/AUDIO.md "Conversation audio"). */
   conversation_audio?: ConversationAudioState | null;
+  /** How many voices new sentence clips are spread over (docs/AUDIO.md "Voice pool"; 1 = the house voice only). */
+  sentence_voice_pool?: number;
   /** Profile screen (/profile): public About me, time zone, where the picture comes from. */
   about?: string | null;
   time_zone?: string | null;

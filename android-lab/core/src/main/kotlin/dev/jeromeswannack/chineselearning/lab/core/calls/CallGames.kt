@@ -145,15 +145,24 @@ object CallGames {
     }
 
     /** `GameScore`. */
-    data class Score(val stars: Int, val pct: Int, val right: Int, val total: Int)
+    /** `GameScore`: [stars] after the English penalty; [english] counted flags in the play; [penalty] stars it cost (0 / 1). */
+    data class Score(val stars: Int, val pct: Int, val right: Int, val total: Int, val english: Int = 0, val penalty: Int = 0)
 
-    private fun scoreOf(kind: String, right: Int, total: Int): Score {
-        val stars = if (kind == "haggle") right.coerceIn(0, 3) else starsFor(right, total)
-        return Score(stars, if (total > 0) Js.round(100.0 * right / total).toInt() else 0, right, total)
+    /** `englishFlags`: the flags still counted (not dismissed) — of one round, or of the whole session ([round] null). */
+    fun englishFlags(english: List<GameEnglishFlag>, round: Int? = null): List<GameEnglishFlag> =
+        english.filter { it.dismissedBy.isNullOrEmpty() && (round == null || it.round == round) }
+
+    /** `starsAfterEnglish`. */
+    fun starsAfterEnglish(stars: Int, english: Int): Int = if (english > 0) Math.max(0, stars - 1) else stars
+
+    private fun scoreOf(kind: String, right: Int, total: Int, english: Int = 0): Score {
+        val base = if (kind == "haggle") right.coerceIn(0, 3) else starsFor(right, total)
+        val stars = starsAfterEnglish(base, english)
+        return Score(stars, if (total > 0) Js.round(100.0 * right / total).toInt() else 0, right, total, english, base - stars)
     }
 
-    /** `sessionBest`. */
-    fun sessionBest(kind: String, results: List<ActivityRoundResult>): Score? {
+    /** `sessionBest` (with the session's English flags). */
+    fun sessionBest(kind: String, results: List<ActivityRoundResult>, english: List<GameEnglishFlag> = emptyList()): Score? {
         if (kind in UNSCORED_KINDS) return null
         if (playIsSession(kind)) {
             var right = 0
@@ -163,36 +172,48 @@ object CallGames {
                 right += a
                 total += b
             }
-            return if (total > 0) scoreOf(kind, right, total) else null
+            return if (total > 0) scoreOf(kind, right, total, englishFlags(english).size) else null
         }
         var best: Score? = null
         for (r in results) {
             val (a, b) = roundScore(r) ?: continue
-            val g = scoreOf(kind, a, b)
+            val g = scoreOf(kind, a, b, englishFlags(english, r.round).size)
             if (best == null || g.stars > best.stars || (g.stars == best.stars && g.pct > best.pct)) best = g
         }
         return best
     }
 
     /** `playScore`. */
-    fun playScore(kind: String, results: List<ActivityRoundResult>, round: Int): Score? {
+    fun playScore(kind: String, results: List<ActivityRoundResult>, round: Int, english: List<GameEnglishFlag> = emptyList()): Score? {
         if (kind in UNSCORED_KINDS) return null
-        if (playIsSession(kind)) return sessionBest(kind, results)
+        if (playIsSession(kind)) return sessionBest(kind, results, english)
         val r = results.firstOrNull { it.round == round } ?: return null
         val (a, b) = roundScore(r) ?: return null
-        return scoreOf(kind, a, b)
+        return scoreOf(kind, a, b, englishFlags(english, round).size)
+    }
+
+    /** `englishStarsLost`: stars the English cost over a session. */
+    fun englishStarsLost(kind: String, results: List<ActivityRoundResult>, english: List<GameEnglishFlag>): Int {
+        if (kind in UNSCORED_KINDS) return 0
+        if (playIsSession(kind)) return sessionBest(kind, results, english)?.penalty ?: 0
+        var lost = 0
+        for (r in results) {
+            val (a, b) = roundScore(r) ?: continue
+            lost += scoreOf(kind, a, b, englishFlags(english, r.round).size).penalty
+        }
+        return lost
     }
 
     /** `isNewBest`. */
-    fun isNewBest(before: Int?, kind: String, results: List<ActivityRoundResult>, round: Int): Boolean {
-        val now = playScore(kind, results, round) ?: return false
+    fun isNewBest(before: Int?, kind: String, results: List<ActivityRoundResult>, round: Int, english: List<GameEnglishFlag> = emptyList()): Boolean {
+        val now = playScore(kind, results, round, english) ?: return false
         if (now.stars == 0) return false
         var prev = before ?: 0
         if (!playIsSession(kind)) {
             for (r in results) {
                 if (r.round == round) continue
                 val st = roundStars(kind, r)
-                if (st != null && r.round < round) prev = maxOf(prev, st)
+                if (st != null && r.round < round) prev = maxOf(prev, starsAfterEnglish(st, englishFlags(english, r.round).size))
             }
         }
         return now.stars > prev

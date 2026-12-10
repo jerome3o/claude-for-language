@@ -11,6 +11,7 @@ import { writeRealVoicesEnabled } from '../services/realVoices';
 import type { StudyBudgetInfo } from '@shared/decks';
 import { writeConversationVoices } from '../services/conversationVoices';
 import { writeConversationAudio } from '../services/conversationAudio';
+import { writeSentenceVoicePool } from '../services/sentenceVoicePool';
 import { AuthUser } from '../types';
 import { setSharingUsage } from '../services/analytics';
 import { API_PATH, getCurrentUser, logout as apiLogout, logoutAllDevices as apiLogoutAllDevices, getLoginUrl, authEvents, setSessionToken, clearSessionToken, refreshMediaTokenIfDue } from '../api/client';
@@ -99,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       writeRealVoicesEnabled(userData as { real_voices?: unknown });
       writeConversationVoices(userData.conversation_voices);
       writeConversationAudio(userData.conversation_audio);
+      writeSentenceVoicePool(userData as { sentence_voice_pool?: unknown });
       if (typeof userData.share_usage === 'boolean') setSharingUsage(userData.share_usage);
       localStorage.setItem(CACHED_USER_KEY, JSON.stringify(userData));
       writeOwner(userData);
@@ -191,6 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeRealVoicesEnabled(userData as { real_voices?: unknown });
         writeConversationVoices(userData.conversation_voices);
         writeConversationAudio(userData.conversation_audio);
+      writeSentenceVoicePool(userData as { sentence_voice_pool?: unknown });
         if (typeof userData.share_usage === 'boolean') setSharingUsage(userData.share_usage);
         localStorage.setItem(CACHED_USER_KEY, JSON.stringify(userData));
       } catch (err) {

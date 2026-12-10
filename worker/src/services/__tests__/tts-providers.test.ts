@@ -271,6 +271,18 @@ describe('the fallback order end to end (mocked fetch, settings in D1)', () => {
     expect(calls).toEqual(['minimax', 'azure']);
   });
 
+  it('🔁 New audio (stayOnBusy): a busy MiniMax is waited for, never swapped for Azure; a paused one still falls through', async () => {
+    const e = await env({ stored_order: ['minimax', 'azure'] });
+    minimaxQ.push(minimaxCode(1002));
+    expect(await run(generateTTSDetailed(e, '你好', 'n1', { priority: 'interactive', stayOnBusy: true }))).toMatchObject({ ok: false, rateLimited: true, account: undefined });
+    expect(calls).toEqual(['minimax']);
+    calls = [];
+    minimaxQ.push(minimaxCode(2053));
+    azureQ.push(azureOk);
+    expect(await run(generateTTSDetailed(e, '你好', 'n1', { priority: 'interactive', stayOnBusy: true }))).toMatchObject({ ok: true, result: { provider: 'azure' } });
+    expect(calls).toEqual(['minimax', 'azure']);
+  });
+
   it('a disabled or unconfigured provider is skipped', async () => {
     const e = await env({ stored_order: ['azure', 'minimax'] }, { AZURE_SPEECH_KEY: undefined });
     minimaxQ.push(minimaxOk);

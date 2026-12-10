@@ -2,6 +2,7 @@ package dev.jeromeswannack.chineselearning.lab.ui.study
 
 import androidx.room.withTransaction
 import dev.jeromeswannack.chineselearning.lab.LabApp
+import dev.jeromeswannack.chineselearning.lab.core.CardSentence
 import dev.jeromeswannack.chineselearning.lab.core.Js
 import dev.jeromeswannack.chineselearning.lab.core.PickerDecks
 import dev.jeromeswannack.chineselearning.lab.core.SourceDecks
@@ -14,6 +15,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.CARD_FLAGS_PATH
 import dev.jeromeswannack.chineselearning.lab.data.api.CardFlagBody
 import dev.jeromeswannack.chineselearning.lab.data.api.ExplainTextBody
 import dev.jeromeswannack.chineselearning.lab.data.api.ensureSentenceAudio
+import dev.jeromeswannack.chineselearning.lab.data.api.regenerateSentenceAudio
 import dev.jeromeswannack.chineselearning.lab.data.api.topUpSentences
 import dev.jeromeswannack.chineselearning.lab.data.api.FlashcardDraft
 import dev.jeromeswannack.chineselearning.lab.data.api.GenerateAudioOptions
@@ -150,6 +152,30 @@ class CardTools(private val app: LabApp) {
             if (row != null && row.audioUrl != url) repo.dao.upsertSentences(listOf(row.copy(audioUrl = url)))
         }
         return answer
+    }
+
+    /**
+     * 🔁 New audio (docs/AUDIO.md "New audio on one sentence"; the web's `remakeSentenceAudio`): the server remakes
+     * the row's clip now; the new key goes on the device's row (the card's own sentence: its note's clue clip too)
+     * and is downloaded before it plays, and the old key's file is dropped. Throws what the API throws.
+     */
+    suspend fun remakeSentenceAudio(noteId: String, sentenceId: String): String? {
+        val url = api.regenerateSentenceAudio(sentenceId).audio_url?.takeIf { it.isNotBlank() } ?: return null
+        withContext(Dispatchers.IO) {
+            val row = repo.dao.sentencesFor(noteId).firstOrNull { it.id == sentenceId }
+            if (row != null && row.audioUrl != url) {
+                repo.dao.upsertSentences(listOf(row.copy(audioUrl = url)))
+                repo.forgetClip(row.audioUrl)
+            }
+            if (sentenceId == CardSentence.id(noteId)) repo.dao.note(noteId)?.let { n ->
+                if (n.sentenceClueAudioUrl != url) {
+                    repo.dao.upsertNotes(listOf(n.copy(sentenceClueAudioUrl = url)))
+                    repo.forgetClip(n.sentenceClueAudioUrl)
+                }
+            }
+            runCatching { repo.cacheClip(url) }
+        }
+        return url
     }
 
     suspend fun clearSet(noteId: String) {

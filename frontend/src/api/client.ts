@@ -552,6 +552,15 @@ export async function ensureSentenceAudio(sentenceId: string): Promise<SentenceA
   return fetchJSON<SentenceAudioAnswer>(`/sentences/${sentenceId}/ensure-audio`, { method: 'POST' });
 }
 
+/**
+ * 🔁 New audio (docs/AUDIO.md "New audio on one sentence"): `POST /api/sentences/:id/regenerate-audio` remakes
+ * the row's clip now → { status: 'ready', audio_url }. A busy voice (503), a failure (502) or the hourly cap
+ * (429) throws like any fetchJSON error (`apiErrorStatus`).
+ */
+export async function regenerateSentenceAudio(sentenceId: string, signal?: AbortSignal): Promise<{ status: 'ready'; audio_url: string }> {
+  return fetchJSON<{ status: 'ready'; audio_url: string }>(`/sentences/${encodeURIComponent(sentenceId)}/regenerate-audio`, { method: 'POST', signal });
+}
+
 export async function generateNoteSentenceSet(
   noteId: string,
   options?: GenerateSentenceSetOptions

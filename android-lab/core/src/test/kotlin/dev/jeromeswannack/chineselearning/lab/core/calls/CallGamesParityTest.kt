@@ -28,7 +28,7 @@ class CallGamesParityTest {
     private fun ids(e: JsonElement?) = e!!.jsonArray.map { it.jsonPrimitive.content }
     private fun result(o: JsonObject) = j.decodeFromJsonElement(ActivityRoundResult.serializer(), o)
     private fun score(e: JsonElement?): CallGames.Score? = if (e == null || e is JsonNull) null else e.jsonObject.let {
-        CallGames.Score(int(it["stars"])!!, int(it["pct"])!!, int(it["right"])!!, int(it["total"])!!)
+        CallGames.Score(int(it["stars"])!!, int(it["pct"])!!, int(it["right"])!!, int(it["total"])!!, int(it["english"])!!, int(it["penalty"])!!)
     }
 
     @Test fun categoriesAndMenu() {
@@ -73,10 +73,12 @@ class CallGamesParityTest {
             val kind = str(o["kind"])!!
             val results = o["results"]!!.jsonArray.map { result(it.jsonObject) }
             val round = int(o["round"])!!
+            val english = o["english"]!!.jsonArray.map { j.decodeFromJsonElement(GameEnglishFlag.serializer(), it) }
             assertEquals(o["round_stars"]!!.jsonArray.map { int(it) }, results.map { CallGames.roundStars(kind, it) }, "roundStars $o")
-            assertEquals(score(o["best"]), CallGames.sessionBest(kind, results), "sessionBest $o")
-            assertEquals(score(o["play"]), CallGames.playScore(kind, results, round), "playScore $o")
-            assertEquals(o["new_best"]!!.jsonPrimitive.boolean, CallGames.isNewBest(int(o["before"]), kind, results, round), "isNewBest $o")
+            assertEquals(score(o["best"]), CallGames.sessionBest(kind, results, english), "sessionBest $o")
+            assertEquals(score(o["play"]), CallGames.playScore(kind, results, round, english), "playScore $o")
+            assertEquals(o["new_best"]!!.jsonPrimitive.boolean, CallGames.isNewBest(int(o["before"]), kind, results, round, english), "isNewBest $o")
+            assertEquals(int(o["lost"]), CallGames.englishStarsLost(kind, results, english), "englishStarsLost $o")
         }
     }
 

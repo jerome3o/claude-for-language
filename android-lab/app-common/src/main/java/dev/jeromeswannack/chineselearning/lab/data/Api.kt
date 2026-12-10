@@ -72,6 +72,8 @@ data class MeDto(
     val card_check: Boolean? = null,
     /** The account's own choice (null = the default). */
     val card_check_setting: Boolean? = null,
+    /** How many voices new sentence clips are spread over (docs/AUDIO.md "Voice pool"); null from an older server. */
+    val sentence_voice_pool: Int? = null,
 )
 
 @Serializable
