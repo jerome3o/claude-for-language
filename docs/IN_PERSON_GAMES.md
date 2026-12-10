@@ -108,7 +108,9 @@ His best at each game is kept exactly as in a call (`call_game_bests`, `recordGa
   host: `GET|HEAD /api/in-person-audio/:id` with his media token or session (`shared/media/access.ts`
   `OWN_ROUTE_MEDIA_PREFIXES`, `STORAGE_PREFIXES`, never collected; removed by Delete and by account deletion). The
   service worker never caches it.
-- **Follow-ups (not in this version)**: transcription, Real voices indexing, the live word helper during the game.
+- **Follow-ups (not in this version)**: transcription, Real voices indexing, the live word helper during the game, and
+  the 🇨🇳 Chinese-only English check of the call games (an in-person session never has `chinese_only` on, and the guest's
+  `english_*` actions are not in the allowed shapes).
 
 ## API
 

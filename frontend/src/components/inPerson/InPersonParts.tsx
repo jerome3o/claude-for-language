@@ -151,7 +151,9 @@ export function RecordingPlayer({ gameId, hasServerAudio, where }: { gameId: str
       </div>
     );
   }
-  if (!hasServerAudio) return null;
+  if (!hasServerAudio) {
+    return <p className="ip-muted" data-testid="in-person-rec-note">The recording stays on the phone that made it until it uploads (in the background, when it’s online).</p>;
+  }
   return (
     <div className="ip-player">
       <button type="button" className="ip-secondary" onClick={() => void loadServer()} disabled={state === 'loading'} data-testid="in-person-load-audio">

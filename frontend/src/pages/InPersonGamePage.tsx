@@ -149,7 +149,6 @@ export function InPersonGamePage() {
           <section className="ip-section">
             <h2>🎙 The recording</h2>
             <RecordingPlayer gameId={game.id} hasServerAudio={game.has_audio} where="result" />
-            {!game.has_audio && <p className="ip-muted" data-testid="in-person-rec-note">Kept on this phone until it uploads (in the background, when you’re online).</p>}
           </section>
         )}
         <div className="ip-actions">

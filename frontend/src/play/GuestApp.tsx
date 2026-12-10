@@ -140,6 +140,16 @@ export function GuestApp() {
     },
   });
 
+  // The name as they type it (settled), so the host's lobby says who opened the link.
+  const sendRef = useRef(room.send);
+  sendRef.current = room.send;
+  const canName = room.status === 'open' && room.lobby?.status === 'waiting' && !room.lobby?.guest_ready;
+  useEffect(() => {
+    if (!canName) return;
+    const t = setTimeout(() => sendRef.current({ type: 'name', name }), 600);
+    return () => clearTimeout(t);
+  }, [name, canName]);
+
   const game = room.game ?? first?.game ?? null;
   const lobby = room.lobby;
   const session = room.session;
