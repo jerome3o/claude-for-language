@@ -23,6 +23,10 @@ import type { Env } from '../types';
 import { sniffAudio } from './pronunciation/audio-convert';
 
 export const IN_PERSON_AUDIO_PREFIX = 'in-person-audio/';
+/** At most this many games open (not ended, not expired) per host at once… */
+export const MAX_OPEN_GAMES = 10;
+/** …and this many kept in all (each may hold a recording of up to MAX_IN_PERSON_AUDIO_BYTES). */
+export const MAX_KEPT_GAMES = 500;
 
 export class InPersonError extends Error {
   constructor(
@@ -169,6 +173,12 @@ export async function requireOwnGame(db: D1Database, hostId: string, id: string)
 export async function createInPersonGame(db: D1Database, hostId: string, activityId: unknown, record: boolean, now = Date.now()): Promise<{ row: InPersonRow; token: string }> {
   const spec = inPersonSpec(activityId);
   if (!spec) throw new InPersonError('That game can’t be played in person', 400);
+  const counts = await db
+    .prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status != 'ended' AND expires_at > ? THEN 1 ELSE 0 END) AS open FROM in_person_games WHERE host_id = ?")
+    .bind(now, hostId)
+    .first<{ total: number; open: number | null }>();
+  if ((counts?.open ?? 0) >= MAX_OPEN_GAMES) throw new InPersonError(`You have ${MAX_OPEN_GAMES} games waiting — end one first`, 409);
+  if ((counts?.total ?? 0) >= MAX_KEPT_GAMES) throw new InPersonError(`You have ${MAX_KEPT_GAMES} games kept — delete some old ones first`, 409);
   const token = newSecret();
   const row: InPersonRow = {
     id: crypto.randomUUID(),

@@ -117,6 +117,5 @@ object InPerson {
         buildJsonObject { put("type", "action"); put("session_id", sessionId); put("action", action.toJson()) }.toString()
 
     fun end(): String = buildJsonObject { put("type", "end") }.toString()
-    fun releaseGuest(): String = buildJsonObject { put("type", "release_guest") }.toString()
     fun ping(t: Long): String = buildJsonObject { put("type", "ping"); put("t", t) }.toString()
 }

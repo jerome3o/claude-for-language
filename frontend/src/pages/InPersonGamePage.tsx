@@ -63,10 +63,14 @@ export function InPersonGamePage() {
   const session = room.session;
   const playing = lobby?.status === 'playing' && !!session;
 
-  // The room says it has ended (the expiry, or another tab): show the result.
+  // The room says it has ended (the expiry, or another tab) or closed the page for good (4100): show the result.
   useEffect(() => {
-    if (lobby?.status === 'ended' && !ended) setEnded(true);
-  }, [lobby?.status, ended]);
+    if ((lobby?.status === 'ended' || room.closeCode === 4100) && !ended) {
+      setEnded(true);
+      void stopRecording();
+      getInPersonGame(id).then(setGame, () => undefined);
+    }
+  }, [lobby?.status, room.closeCode, ended, id]);
 
   // 🎙 Record from the moment the game starts (the guest was told before Ready).
   useEffect(() => {
@@ -108,6 +112,8 @@ export function InPersonGamePage() {
     setEnding(false);
   };
 
+  /** A new link: the old one stops working AND whoever holds the seat is removed (the route frees it). */
+  const [inviteOpen, setInviteOpen] = useState(false);
   const newLink = async () => {
     try {
       const r = await newInPersonLink(id);
@@ -119,9 +125,16 @@ export function InPersonGamePage() {
         /* private mode */
       }
       track('in_person.share', { method: 'new_link' });
+      return true;
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Couldn’t make a new link');
+      return false;
     }
+  };
+  const replaceGuest = async () => {
+    const who = lobby?.guest_name || 'your partner';
+    if (!window.confirm(`Remove ${who} and make a new link? Their page is closed and the old link stops working — show the new QR code to the right phone.`)) return;
+    if (await newLink()) setInviteOpen(true);
   };
 
   if (loadError && !game) {
@@ -187,8 +200,8 @@ export function InPersonGamePage() {
           </p>
           {!!lobby?.knocks && lobby.knocks > 0 && (
             <div className="ip-knock" role="alert" data-testid="in-person-knock">
-              <span>Someone else opened the link while {otherName} has the seat.</span>
-              <button type="button" className="ip-secondary" onClick={() => room.send({ type: 'release_guest' })} data-testid="in-person-release">Let the new phone join instead</button>
+              <span>Someone else opened the link while {otherName} has the seat. Not the right phone? Make a new link: {otherName}’s page is closed, the old link stops working, and only the phone that scans the new QR code can join.</span>
+              <button type="button" className="ip-secondary" onClick={() => void replaceGuest()} data-testid="in-person-release">🔗 Remove them · new link</button>
             </div>
           )}
           <InviteCard link={link} guestRole={room.game?.guest_role ?? 'the other side'} onNewLink={() => void newLink()} />
@@ -212,6 +225,23 @@ export function InPersonGamePage() {
             />
           )}
           {!lobby?.guest_here && <p className="ip-status warn" role="status">{lobbyLine(lobby!, { record: game.record })}</p>}
+          <div className="ip-guest-row">
+            <span className="ip-muted">Playing with {lobby?.guest_name || 'your partner'}</span>
+            <button type="button" className="ip-link-btn" onClick={() => void replaceGuest()} data-testid="in-person-replace-guest">🔗 Remove guest · new link</button>
+          </div>
+          {inviteOpen && (
+            <div className="call-sheet-backdrop" onClick={() => setInviteOpen(false)}>
+              <div className="call-sheet ip-setup" role="dialog" aria-label="New link" onClick={(e) => e.stopPropagation()} data-testid="in-person-new-invite">
+                <div className="ip-setup-body">
+                  <p className="ip-status" role="status">{lobby?.guest_here ? 'They’re back in the game.' : 'The game carries on — the phone that opens this new link takes the seat.'}</p>
+                  <InviteCard link={link} guestRole={room.game?.guest_role ?? 'the other side'} onNewLink={() => void newLink()} />
+                  <div className="sheet-footer ip-setup-footer">
+                    <button type="button" className="ip-primary" onClick={() => setInviteOpen(false)}>Done</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           <div className="ip-tile">
             <TileErrorBoundary name="Game">
               <ActivityTile

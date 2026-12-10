@@ -35,6 +35,12 @@ Phone viewport (412×915 @2x). Host = the learner (signed in); guest = a second 
 ![History](11-history.png)
 11 — /in-person: past games with the guest's name, ★ and 🎙.
 
+![New link mid-game](15-host-new-link-mid-game.png)
+15 — During the game, "🔗 Remove guest · new link": the guest holding the seat is removed (their page closed), the old link stops working, and the new QR opens in a sheet; the game carries on for whoever scans it.
+
+![Guest removed](16-guest-removed.png)
+16 — The removed guest's page: "Jerome made a new link — this phone is no longer in the game".
+
 ![Lab invite](12-lab-invite-qr.png)
 12 — Lab app (host): the invite with the QR code, Copy link, Share.
 

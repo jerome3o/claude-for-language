@@ -131,6 +131,41 @@ test('in person: QR / link → guest opens it, sees the recording notice, Ready 
   await expect(host.getByTestId('in-person-history-row').first()).toContainText('with Li');
 });
 
+test('in person: "Remove guest · new link" during the game puts the wrong phone out and lets the right one in', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const host = await openHost(browser, await seedHost(request));
+  await host.goto('/in-person');
+  await host.getByTestId('in-person-pick').click();
+  await host.getByTestId('games-search').fill('describe-food-1');
+  await host.locator('[data-testid="activity-picker-row"][data-activity="describe-food-1"]').click();
+  await host.getByTestId('in-person-record').uncheck();
+  await host.getByTestId('in-person-start').click();
+  await expect(host.getByTestId('in-person-lobby')).toContainText('Waiting', { timeout: 20000 });
+  const oldLink = (await host.getByTestId('in-person-link').getAttribute('data-link'))!;
+
+  // A bystander who photographed the QR joins first and presses Ready.
+  const { page: wrong } = await openGuest(browser, oldLink);
+  await expect(wrong.getByTestId('play-intro')).toBeVisible({ timeout: 60000 });
+  await expect(wrong.getByTestId('play-recording-notice')).toHaveCount(0); // not recording: no notice
+  await expect(wrong.getByTestId('play-ready')).toBeEnabled({ timeout: 10000 });
+  await wrong.getByTestId('play-ready').click();
+  await expect(host.getByTestId('in-person-game')).toHaveAttribute('data-state', 'playing', { timeout: 15000 });
+
+  // The host removes them: their page is closed, the old link is dead, a new QR is shown.
+  host.once('dialog', (d) => void d.accept());
+  await host.getByTestId('in-person-replace-guest').click();
+  await expect(wrong.getByTestId('play-taken')).toHaveAttribute('data-reason', 'released', { timeout: 15000 });
+  await expect(host.getByTestId('in-person-new-invite')).toBeVisible();
+  const newLink = (await host.getByTestId('in-person-new-invite').getByTestId('in-person-link').getAttribute('data-link'))!;
+  expect(newLink).not.toBe(oldLink);
+  expect((await request.post(`${API}/api/play/join`, { data: { token: oldLink.split('#')[1] } })).status()).toBe(404);
+
+  // The right phone opens the new link and is straight in the running game.
+  const { page: right } = await openGuest(browser, newLink);
+  await expect(right.getByTestId('play-game')).toBeVisible({ timeout: 60000 });
+  await expect(right.getByTestId('describe-option')).toHaveCount(8);
+});
+
 test('in person: a wrong or old link shows "This game is over"; the guest API refuses a bad token', async ({ browser, request }) => {
   const { page } = await openGuest(browser, `http://localhost/play#${'x'.repeat(43)}`);
   await expect(page.getByTestId('play-error')).toHaveText('This game is over', { timeout: 20000 });

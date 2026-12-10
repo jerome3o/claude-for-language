@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * 🤝 The host's socket into an in-person game's PlayRoom (web: services/inPerson/playSocket.ts;
  * docs/IN_PERSON_GAMES.md). Each connect asks for a fresh one-minute ticket ([join] =
  * `POST /api/in-person/:id/join`); a dropped socket reconnects with back-off until [close] or a final
- * close code (4000 opened on another device). Pings every 15 s. Messages from a replaced socket are
+ * close code (4000 opened on another device, 4100 the game ended). Pings every 15 s. Messages from a replaced socket are
  * ignored (by generation, like CallRoomSocket).
  */
 class PlayRoomSocket(
@@ -31,6 +31,7 @@ class PlayRoomSocket(
     private val scope: CoroutineScope,
     private val onMessage: (InPerson.ServerMessage) -> Unit,
     private val onStatus: (open: Boolean, fatal: String?) -> Unit,
+    private val onEnded: () -> Unit = {},
 ) {
     @Volatile private var ws: WebSocket? = null
     @Volatile private var closed = false
@@ -115,6 +116,12 @@ class PlayRoomSocket(
         if (code == 4000) {
             closed = true
             onStatus(false, "This game is open on another device.")
+            return
+        }
+        if (code == 4100) {
+            // The game ended (here, on another device, or it expired): the room was emptied — no reconnect.
+            closed = true
+            onEnded()
             return
         }
         onStatus(false, null)

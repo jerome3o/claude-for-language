@@ -28,6 +28,8 @@ import { listGameBests } from '../services/calls/game-bests';
 import {
   InPersonError,
   createInPersonGame,
+  isExpired,
+  markEnded,
   deleteInPersonGame,
   gameForToken,
   gameInfoOf,
@@ -46,11 +48,17 @@ import { getSessionWithUser } from '../services/auth';
 import { serveAudio } from './podcasts';
 import { trackServer } from '../services/analytics/server-events';
 import { resolveFrontendUrl } from '../services/hosts';
+import { MAX_IN_PERSON_AUDIO_BYTES } from '@shared/in-person';
 
 const inPerson = new Hono<{ Bindings: Env }>();
 
 /** The ticket's "call" id: a play ticket can never open a call room (call ids are plain uuids) or another game. */
 const ticketScope = (gameId: string) => `play:${gameId}`;
+/** A declared body larger than [max] (checked before anything is read). */
+const tooBig = (contentLength: string | undefined, max: number) => {
+  const n = Number(contentLength);
+  return Number.isFinite(n) && n > max;
+};
 const wsPath = (gameId: string) => `/api/play/${gameId}/ws`;
 
 function fail(c: { json: (b: unknown, s: number) => Response }, error: unknown): Response {
@@ -86,9 +94,13 @@ inPerson.get('/in-person/:id', async (c) => {
   }
 });
 
+// A new link also frees the seat: whoever holds it (joined with the old link) is out at once.
 inPerson.post('/in-person/:id/link', async (c) => {
   try {
-    return c.json({ token: await rotateToken(c.env.DB, c.get('user').id, c.req.param('id')), app_url: resolveFrontendUrl(c.req.raw, c.env) });
+    const id = c.req.param('id');
+    const token = await rotateToken(c.env.DB, c.get('user').id, id);
+    if (c.env.PLAY_ROOM) await c.env.PLAY_ROOM.get(c.env.PLAY_ROOM.idFromName(id)).release();
+    return c.json({ token, app_url: resolveFrontendUrl(c.req.raw, c.env) });
   } catch (error) {
     return fail(c, error);
   }
@@ -98,6 +110,7 @@ inPerson.post('/in-person/:id/join', async (c) => {
   try {
     const user = c.get('user');
     const row = await requireOwnGame(c.env.DB, user.id, c.req.param('id'));
+    if (isExpired(row)) return c.json({ error: 'This game has ended' }, 410);
     if (!c.env.PLAY_ROOM) return c.json({ error: 'In-person games are not set up on this server' }, 503);
     return c.json({ ticket: await createJoinTicket(c.env, ticketScope(row.id), `host:${user.id}`), ws_path: wsPath(row.id) });
   } catch (error) {
@@ -109,7 +122,12 @@ inPerson.post('/in-person/:id/end', async (c) => {
   try {
     const user = c.get('user');
     const row = await requireOwnGame(c.env.DB, user.id, c.req.param('id'));
-    if (c.env.PLAY_ROOM) await c.env.PLAY_ROOM.get(c.env.PLAY_ROOM.idFromName(row.id)).end();
+    // The room ends it (result, best, purge) — given the id, even if the host's socket never opened it; the row is
+    // marked here too, so the link is dead whatever happened in the room.
+    if (c.env.PLAY_ROOM) {
+      await c.env.PLAY_ROOM.get(c.env.PLAY_ROOM.idFromName(row.id)).end(row.id).catch((err) => console.error('[in-person] room end failed:', err));
+    }
+    await markEnded(c.env.DB, row.id);
     return c.json({ game: viewOf((await getRow(c.env.DB, row.id)) ?? row) });
   } catch (error) {
     return fail(c, error);
@@ -121,6 +139,7 @@ inPerson.put('/in-person/:id/audio', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
     const ms = Number(c.req.query('ms'));
+    if (tooBig(c.req.header('Content-Length'), MAX_IN_PERSON_AUDIO_BYTES)) return c.json({ error: 'The recording is too long to keep' }, 413);
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     const stored = await storeInPersonAudio(c.env, user.id, id, bytes, Number.isFinite(ms) ? ms : null);
     void trackServer('server.in_person_audio_kept', { bytes: stored.bytes }, { env: c.env, userId: user.id });
@@ -135,6 +154,8 @@ inPerson.post('/in-person/:id/audio', async (c) => {
   try {
     const user = c.get('user');
     const id = c.req.param('id');
+    // The multipart envelope around the file is small; anything much over the cap is refused unread.
+    if (tooBig(c.req.header('Content-Length'), MAX_IN_PERSON_AUDIO_BYTES + 64 * 1024)) return c.json({ error: 'The recording is too long to keep' }, 413);
     const form = await c.req.formData().catch(() => null);
     const file = form?.get('file');
     if (!file || typeof file === 'string') return c.json({ error: 'No audio' }, 400);
@@ -151,8 +172,9 @@ inPerson.delete('/in-person/:id', async (c) => {
   try {
     const user = c.get('user');
     const row = await requireOwnGame(c.env.DB, user.id, c.req.param('id'));
-    if (c.env.PLAY_ROOM) await c.env.PLAY_ROOM.get(c.env.PLAY_ROOM.idFromName(row.id)).end().catch(() => undefined);
+    // The row goes first, so nothing in the room can write a result / best for it again; then the room forgets it.
     await deleteInPersonGame(c.env, user.id, row.id);
+    if (c.env.PLAY_ROOM) await c.env.PLAY_ROOM.get(c.env.PLAY_ROOM.idFromName(row.id)).purge().catch((err) => console.error('[in-person] room purge failed:', err));
     return c.json({ deleted: true });
   } catch (error) {
     return fail(c, error);
@@ -167,6 +189,7 @@ export function mountPlayPublic(app: Hono<{ Bindings: Env }>): void {
     // Per IP: a guess at a 256-bit token is hopeless anyway; this keeps a flood off D1.
     const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
     if (!(await allowRequest({ PODCAST_RATE_LIMITER: c.env.PLAY_RATE_LIMITER }, `play:${ip}`))) return c.json({ error: 'Too many tries — wait a minute' }, 429);
+    if (tooBig(c.req.header('Content-Length'), 1000)) return c.json({ error: 'Bad request' }, 413);
     const raw = await c.req.text().catch(() => '');
     if (raw.length > 1000) return c.json({ error: 'Bad request' }, 400);
     let token: unknown = null;
@@ -177,6 +200,7 @@ export function mountPlayPublic(app: Hono<{ Bindings: Env }>): void {
     }
     const row = await gameForToken(c.env.DB, token);
     // One answer for "no such link" and "it has ended": the page says the game is over / the link is old.
+    // (The security log counts it as token.invalid — services/security/middleware.ts.)
     if (!row) return c.json({ error: 'This game has ended or the link is old — ask for a new one.' }, 404);
     if (!c.env.PLAY_ROOM) return c.json({ error: 'In-person games are not set up on this server' }, 503);
     const game = gameInfoOf(row, await hostFirstName(c.env.DB, row.host_id));

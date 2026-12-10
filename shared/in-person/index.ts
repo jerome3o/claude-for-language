@@ -260,7 +260,6 @@ export type PlayClientMessage =
   | { type: 'name'; name: string }
   | { type: 'ready'; name?: string }
   | { type: 'action'; session_id: string; action: unknown }
-  | { type: 'release_guest' }
   | { type: 'end' }
   | { type: 'ping'; t?: number }
   // 🧭 Directions: the walker's pose (~10 Hz), relayed to the other phone, never stored.

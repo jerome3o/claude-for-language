@@ -176,6 +176,23 @@ export async function pendingUploads(): Promise<string[]> {
   return idb().uploads.toCollection().primaryKeys().catch(() => [] as string[]);
 }
 
+/** Recordings not uploaded yet (finished ones + ones cut off mid-game) — "Sign out with unsent work asks first". */
+export async function pendingInPersonCount(): Promise<number> {
+  const d = idb();
+  const [uploads, chunks] = await Promise.all([d.uploads.count(), d.chunks.toArray()]);
+  return uploads + new Set(chunks.map((c) => c.game_id).filter((id) => id !== active?.gameId)).size;
+}
+
+/** A different account takes this device over: drop the previous one's recordings (after it was asked). */
+export async function clearInPersonData(): Promise<void> {
+  if (active) await stopRecording().catch(() => undefined);
+  const d = idb();
+  await d.transaction('rw', d.chunks, d.uploads, async () => {
+    await d.chunks.clear();
+    await d.uploads.clear();
+  });
+}
+
 let flushing: Promise<{ sent: number }> | null = null;
 
 /**

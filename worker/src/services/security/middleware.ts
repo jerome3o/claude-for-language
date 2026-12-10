@@ -15,7 +15,7 @@ import { routePattern } from '../analytics/request-log';
 import { recordSecurityEvent, securityCtx } from './log';
 
 /** Public routes whose credential is a token / signature in the URL (signed media, feeds, unsubscribe). */
-const TOKEN_ROUTE = /^\/api\/(audio|podcast|podcast-source|user-audio-source|user-audio-media|user-video-media|conversation-audio|in-person-audio|email)\//;
+const TOKEN_ROUTE = /^\/api\/(audio|podcast|podcast-source|user-audio-source|user-audio-media|user-video-media|conversation-audio|email)\//;
 /** The podcast feed answers 404 to a wrong token (it never says whether a feed exists). */
 const FEED_ROUTE = /^\/api\/podcast\/:token\//;
 
@@ -41,6 +41,8 @@ export function classifyResponse(input: { method: string; path: string; route: s
   if (TOKEN_ROUTE.test(route) && (status === 401 || status === 403 || (status === 404 && FEED_ROUTE.test(route)))) {
     return { kind: 'token.invalid', pathClass: route };
   }
+  // 🤝 The in-person guest link: a wrong / old / ended token (docs/IN_PERSON_GAMES.md).
+  if (route === '/api/play/join' && status === 404) return { kind: 'token.invalid', pathClass: route };
   if (route === '/api/invites/:id/public' && status === 404) return { kind: 'invite.invalid', pathClass: 'invalid' };
   if (route === '/api/invites/:id/redeem' && (status === 404 || status === 410 || status === 403)) {
     return { kind: 'invite.invalid', pathClass: status === 404 ? 'invalid' : status === 410 ? 'unusable' : 'email_mismatch' };

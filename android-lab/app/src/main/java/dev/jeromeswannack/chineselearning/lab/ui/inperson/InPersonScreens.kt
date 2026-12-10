@@ -175,12 +175,16 @@ data class InPersonGameUi(
     val canPlay: Boolean = false,
     val playing: Boolean = false,
     val bests: Map<String, CallGames.GameBest> = emptyMap(),
+    /** The new link's QR during the game (after "Remove guest · new link"). */
+    val inviteOpen: Boolean = false,
 )
 
 data class InPersonGameActions(
     val onBack: () -> Unit = {},
     val onEnd: () -> Unit = {},
+    /** Remove the guest holding the seat AND make a new link (the old one stops working). */
     val onRelease: () -> Unit = {},
+    val onCloseInvite: () -> Unit = {},
     val onNewLink: () -> Unit = {},
     val onCopy: (String) -> Unit = {},
     val onShare: (String) -> Unit = {},
@@ -195,6 +199,7 @@ data class InPersonGameActions(
 @Composable
 fun InPersonGameScreen(ui: InPersonGameUi, actions: InPersonGameActions, now: () -> Long = System::currentTimeMillis) {
     var confirmEnd by remember { mutableStateOf(false) }
+    var confirmRelease by remember { mutableStateOf(false) }
     val game = ui.game
     val playing = ui.lobby?.status == "playing" && ui.session != null && !ui.ended
     Column(Modifier.fillMaxSize().background(Lab.colors.background).windowInsetsPadding(WindowInsets.safeDrawing).testTag("in-person-game")) {
@@ -214,11 +219,38 @@ fun InPersonGameScreen(ui: InPersonGameUi, actions: InPersonGameActions, now: ()
             playing -> {
                 if (game.record) RecordingBar(ui, actions, now)
                 if (ui.lobby?.guestHere == false) Text(InPerson.lobbyLine(ui.lobby!!, game.record), color = Color(0xFF78350F), fontSize = 15.sp, modifier = Modifier.fillMaxWidth().background(Color(0xFFFEF3C7)).padding(horizontal = 16.dp, vertical = 8.dp))
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Playing with ${ui.lobby?.guestName?.ifEmpty { null } ?: "your partner"}", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        "🔗 Remove guest · new link", color = Lab.colors.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).bouncyClickable { confirmRelease = true }.padding(horizontal = 8.dp, vertical = 12.dp).testTag("in-person-replace-guest"),
+                    )
+                }
                 ActivityTile(ui.session!!, InPerson.HOST, actions.activity.copy(close = { confirmEnd = true }), Modifier.weight(1f), bests = ui.bests)
             }
             else -> Lobby(ui, actions)
         }
         ui.fatal?.let { InlineNotice(it, Modifier.padding(16.dp), kind = NoticeKind.Warning) }
+    }
+    if (confirmRelease) ConfirmDialog(
+        "Remove ${ui.lobby?.guestName?.ifEmpty { null } ?: "your partner"}?",
+        "Their page is closed and the old link stops working. Show the new QR code to the right phone — the game carries on.",
+        "Remove · new link",
+        onConfirm = { confirmRelease = false; actions.onRelease() },
+        onDismiss = { confirmRelease = false },
+    )
+    if (ui.inviteOpen && ui.link != null) {
+        LabBottomSheet(onDismiss = actions.onCloseInvite, title = "The new link") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("The game carries on — the phone that opens this link takes the seat.", color = Lab.colors.ink, textAlign = TextAlign.Center)
+                QrCode(ui.link, sizeDp = 240.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryPill("📋 Copy link") { actions.onCopy(ui.link) }
+                    SecondaryPill("📤 Share") { actions.onShare(ui.link) }
+                }
+                PrimaryPill("Done", Modifier.fillMaxWidth()) { actions.onCloseInvite() }
+            }
+        }
     }
     if (confirmEnd) ConfirmDialog("End the game?", "It ends for both of you; the result and the recording are kept.", "End", onConfirm = { confirmEnd = false; actions.onEnd() }, onDismiss = { confirmEnd = false }, danger = true)
 }
@@ -234,8 +266,8 @@ private fun Lobby(ui: InPersonGameUi, actions: InPersonGameActions) {
         )
         if ((ui.lobby?.knocks ?: 0) > 0) {
             InlineNotice(
-                "Someone else opened the link while ${ui.lobby?.guestName?.ifEmpty { null } ?: "your partner"} has the seat.",
-                kind = NoticeKind.Warning, actionLabel = "Let them in", onAction = actions.onRelease,
+                "Someone else opened the link while ${ui.lobby?.guestName?.ifEmpty { null } ?: "your partner"} has the seat. Not the right phone? A new link closes their page and the old link stops working.",
+                kind = NoticeKind.Warning, actionLabel = "Remove · new link", onAction = actions.onRelease,
             )
         }
         LabCard(Modifier.fillMaxWidth()) {

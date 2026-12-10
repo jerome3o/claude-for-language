@@ -49,7 +49,7 @@ import {
   type PlayLobby,
   type PlayServerMessage,
 } from '@shared/in-person';
-import { gameInfoOf, getRow, hashSecret, hostFirstName, markEnded, markPlaying, newSecret, saveResult } from '../services/in-person';
+import { gameInfoOf, getRow, hashSecret, hostFirstName, isExpired, markEnded, markPlaying, newSecret, saveResult } from '../services/in-person';
 import { recordGameBest } from '../services/calls/game-bests';
 
 interface Attachment {
@@ -99,13 +99,13 @@ export class PlayRoom extends DurableObject<Env> {
     if (stored) return (this.metaCache = stored);
     if (!gameId) return null;
     const row = await getRow(this.env.DB, gameId);
-    if (!row) return null;
+    // An ended / expired / deleted game gets no room again (its storage was purged when it ended).
+    if (!row || isExpired(row)) return null;
     const game = gameInfoOf(row, await hostFirstName(this.env.DB, row.host_id));
     if (!game) return null;
     const meta: Meta = { gameId: row.id, hostId: row.host_id, game, expiresAt: row.expires_at };
     await this.ctx.storage.put('meta', meta);
     await this.ctx.storage.setAlarm(row.expires_at);
-    if (row.status === 'ended') await this.ctx.storage.put('lobby', { ...EMPTY_LOBBY, status: 'ended' });
     return (this.metaCache = meta);
   }
 
@@ -275,28 +275,6 @@ export class PlayRoom extends DurableObject<Env> {
         await this.act(ws, a, meta, msg);
         return;
       }
-      case 'release_guest': {
-        if (a.side !== 'host') return;
-        const l = await this.lobbyState();
-        await this.ctx.storage.put('lobby', { ...l, guestKeyHash: null, knocks: 0 });
-        for (const { ws: w, a: g } of this.sockets()) {
-          if (g.side !== 'guest' || g.left) continue;
-          g.left = true;
-          try {
-            w.serializeAttachment(g);
-          } catch {
-            /* closed */
-          }
-          if (g.claimed) this.send(w, { type: 'refused', reason: 'released' });
-          try {
-            w.close(4002, 'Released');
-          } catch {
-            /* closed */
-          }
-        }
-        await this.broadcastState();
-        return;
-      }
       case 'end': {
         if (a.side !== 'host') return;
         await this.end();
@@ -376,6 +354,7 @@ export class PlayRoom extends DurableObject<Env> {
   /** The guest pressed Ready: start the session (once). */
   private async start(meta: Meta, l: LobbyState): Promise<void> {
     if (await this.session()) return this.broadcastState();
+    if (!(await this.rowStillThere(meta))) return;
     const spec = inPersonSpec(meta.game.activity_id);
     if (!spec) return;
     const now = Date.now();
@@ -418,6 +397,8 @@ export class PlayRoom extends DurableObject<Env> {
 
   /** The result in D1 and the learner's best at the game (call_game_bests). Never throws. */
   private async keepResult(meta: Meta, session: ActivitySession): Promise<void> {
+    // The game (or the account) was deleted: write nothing — a best must never come back for a deleted user.
+    if (!(await this.rowStillThere(meta))) return;
     try {
       await saveResult(this.env.DB, meta.gameId, session);
     } catch (err) {
@@ -433,25 +414,54 @@ export class PlayRoom extends DurableObject<Env> {
 
   // ---------------------------------------------------------------- end
 
-  /** End the game: nothing more can be played; the guest page is told and closed. Idempotent. */
-  async end(): Promise<void> {
-    const meta = await this.meta();
+  /** Is the game's D1 row still there (not deleted with the game or the account)? A failed read counts as there. */
+  private async rowStillThere(meta: Meta): Promise<boolean> {
+    try {
+      const row = await getRow(this.env.DB, meta.gameId);
+      if (row && row.host_id === meta.hostId) return true;
+    } catch (err) {
+      console.error('[play-room] row check failed:', err);
+      return true;
+    }
+    await this.purge();
+    return false;
+  }
+
+  /**
+   * End the game: its result and the learner's best are saved, the D1 row is marked ended, both pages are told
+   * (the last state) and closed, and the room's storage is purged — names, the seat key and every answer go.
+   * [gameId] lets the route end a game whose room was never opened (the host never connected). Idempotent.
+   */
+  async end(gameId?: string): Promise<void> {
+    const meta = await this.meta(gameId);
     const l = await this.lobbyState();
-    if (l.status !== 'ended') {
-      await this.ctx.storage.put('lobby', { ...l, status: 'ended' } satisfies LobbyState);
+    if (meta && l.status !== 'ended') {
       const session = await this.session();
-      if (meta) {
-        if (session) await this.keepResult(meta, session);
-        try {
-          await markEnded(this.env.DB, meta.gameId);
-        } catch (err) {
-          console.error('[play-room] end save failed:', err);
-        }
+      if (session) await this.keepResult(meta, session);
+      try {
+        await markEnded(this.env.DB, meta.gameId);
+      } catch (err) {
+        console.error('[play-room] end save failed:', err);
+      }
+      await this.ctx.storage.put('lobby', { ...l, status: 'ended' } satisfies LobbyState);
+      await this.broadcastState();
+    } else if (gameId) {
+      try {
+        await markEnded(this.env.DB, gameId);
+      } catch (err) {
+        console.error('[play-room] end save failed:', err);
       }
     }
-    await this.broadcastState();
+    await this.purge();
+  }
+
+  /**
+   * Forget everything: close every socket (4100 — the pages stop reconnecting) and delete the room's storage and
+   * alarm. Called when the game ends, when it is deleted and when its host's account is deleted. Idempotent.
+   */
+  async purge(): Promise<void> {
     for (const { ws, a } of this.sockets()) {
-      if (a.side !== 'guest' || a.left) continue;
+      if (a.left) continue;
       a.left = true;
       try {
         ws.serializeAttachment(a);
@@ -460,7 +470,44 @@ export class PlayRoom extends DurableObject<Env> {
         /* closed */
       }
     }
-    await this.ctx.storage.deleteAlarm();
+    this.metaCache = null;
+    this.budgets.clear();
+    this.moves.clear();
+    this.poseBuckets.clear();
+    try {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+    } catch (err) {
+      console.error('[play-room] purge failed:', err);
+    }
+  }
+
+  /**
+   * The host made a new link (POST /in-person/:id/link): the seat is freed and the guest page holding it is told and
+   * closed, so whoever joined with the old link is out; the next page to open the NEW link takes the seat. The game
+   * carries on (a new guest joins the running session).
+   */
+  async release(): Promise<void> {
+    const meta = await this.meta();
+    if (!meta) return;
+    const l = await this.lobbyState();
+    await this.ctx.storage.put('lobby', { ...l, guestKeyHash: null, guestName: '', guestReady: l.status === 'waiting' ? false : l.guestReady, knocks: 0 } satisfies LobbyState);
+    for (const { ws, a } of this.sockets()) {
+      if (a.side !== 'guest' || a.left) continue;
+      a.left = true;
+      try {
+        ws.serializeAttachment(a);
+      } catch {
+        /* closed */
+      }
+      if (a.claimed) this.send(ws, { type: 'refused', reason: 'released' });
+      try {
+        ws.close(4002, 'Released');
+      } catch {
+        /* closed */
+      }
+    }
+    await this.broadcastState();
   }
 
   async alarm(): Promise<void> {

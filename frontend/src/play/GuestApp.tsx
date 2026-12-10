@@ -182,13 +182,18 @@ export function GuestApp() {
   if (room.refused === 'taken' || room.refused === 'released' || room.closeCode === 4003 || room.closeCode === 4002) {
     return (
       <GuestShell>
-        <h1 className="pl-h1" data-testid="play-taken">{room.refused === 'released' || room.closeCode === 4002 ? `${game.host_name} let another phone join` : 'Someone has already joined'}</h1>
-        <p className="pl-lead">
-          {room.refused === 'released' || room.closeCode === 4002
-            ? 'This phone is no longer in the game.'
-            : `Another phone opened this link first. Ask ${game.host_name} to tap “Let the new phone join instead”, then try again.`}
-        </p>
-        <button type="button" className="ip-primary" onClick={() => window.location.reload()} data-testid="play-retry">Try again</button>
+        {room.refused === 'released' || room.closeCode === 4002 ? (
+          <>
+            <h1 className="pl-h1" data-testid="play-taken" data-reason="released">{game.host_name} made a new link</h1>
+            <p className="pl-lead">This phone is no longer in the game, and this link no longer works. If you should be playing, ask {game.host_name} to show you the new QR code.</p>
+          </>
+        ) : (
+          <>
+            <h1 className="pl-h1" data-testid="play-taken" data-reason="taken">Someone has already joined</h1>
+            <p className="pl-lead">Another phone opened this link first. If that wasn’t you, ask {game.host_name} to make a new link (“Remove them · new link”) and scan the new QR code.</p>
+            <button type="button" className="ip-primary" onClick={() => window.location.reload()} data-testid="play-retry">Try again</button>
+          </>
+        )}
       </GuestShell>
     );
   }
@@ -249,7 +254,9 @@ export function GuestApp() {
               🎙 <strong>{game.host_name}’s phone is recording the audio of this game</strong> — so they can listen back to how they did. Only they can play it.
             </p>
           )}
-          <p className="ip-muted">Nothing is installed and you don’t need an account. Nothing about you is kept but the name above.</p>
+          <p className="ip-muted" data-testid="play-kept-notice">
+            Nothing is installed and you don’t need an account. Your name, your answers in this game{game.record ? ' and the audio recording' : ''} are kept in {game.host_name}’s account. Nothing else.
+          </p>
           <div className="pl-footer">
             <button
               type="button"

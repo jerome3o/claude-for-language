@@ -12,7 +12,9 @@ import {
   storeInPersonAudio,
   deleteInPersonGame,
   listInPersonGames,
+  MAX_OPEN_GAMES,
 } from '../../services/in-person';
+import { deleteUserAccount } from '../../services/admin/delete-user';
 
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
   (globalThis as { WebSocket?: unknown }).WebSocket = { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 };
@@ -70,6 +72,7 @@ function fakeCtx() {
         else for (const [kk, vv] of Object.entries(k)) store.set(kk, clone(vv));
       },
       delete: async (k: string) => store.delete(k),
+      deleteAll: async () => store.clear(),
       setAlarm: async () => {},
       deleteAlarm: async () => {},
     },
@@ -93,7 +96,10 @@ interface Room {
   meta(gameId?: string): Promise<unknown>;
   webSocketMessage(ws: unknown, raw: string): Promise<void>;
   webSocketClose(ws: unknown): Promise<void>;
-  end(): Promise<void>;
+  end(gameId?: string): Promise<void>;
+  release(): Promise<void>;
+  purge(): Promise<void>;
+  alarm(): Promise<void>;
 }
 
 let db: SqliteD1;
@@ -147,7 +153,7 @@ describe('in-person games: the link', () => {
 
 describe('PlayRoom', () => {
   it('one guest claims the seat; a second device is refused and knocks; the host can let it in', async () => {
-    const { join, say } = await openGame();
+    const { room, join, say } = await openGame();
     const host = join('host');
     const g1 = join('guest');
     // Nothing before hello.
@@ -177,13 +183,15 @@ describe('PlayRoom', () => {
     expect(g1b.of('welcome')).toHaveLength(1);
     expect(g1.closed).toBe(4000);
 
-    // The guest can't release the seat or end the game.
+    // The guest can't end the game (a release is the host's new-link route only, never a socket message).
     await say(g1b, { type: 'release_guest' });
     await say(g1b, { type: 'end' });
     expect(host.last().lobby.status).toBe('waiting');
-    // The host lets someone else in: the seat is free, the old page is told.
-    await say(host, { type: 'release_guest' });
+    // The host makes a new link (the route calls release()): the seat is free, the old page is told and closed.
+    await room.release();
     expect(g1b.of('refused').at(-1)?.reason).toBe('released');
+    expect(g1b.closed).toBe(4002);
+    expect(host.last().lobby).toMatchObject({ guest_here: false, knocks: 0, guest_name: '' });
     const g4 = join('guest');
     await say(g4, { type: 'hello' });
     expect(g4.of('welcome')[0].guest_key).toBeTruthy();
@@ -261,11 +269,124 @@ describe('PlayRoom', () => {
     const v = host.last().session!.v;
     await say(host, { type: 'action', session_id: s.session_id, action: { type: 'ask' } });
     expect(host.last().session!.v).toBe(v);
-    // A guest page that comes back is refused.
+    // A guest page that comes back gets nothing (the room was purged; /api/play/join refuses the dead link first).
     const again = join('guest');
     await say(again, { type: 'hello' });
-    expect(again.of('refused')[0].reason).toBe('ended');
+    expect(again.sent).toEqual([]);
     expect((await listInPersonGames(db, HOST))[0]).toMatchObject({ id: row.id, status: 'ended', title: expect.any(String) });
+  });
+});
+
+describe('PlayRoom: ending, purging, deleting', () => {
+  it('ending purges the room: storage and alarm gone, every page closed, the result and best kept in D1', async () => {
+    const { ctx, join, say } = await openGame();
+    const host = join('host');
+    const guest = join('guest');
+    await say(guest, { type: 'hello', name: 'Li' });
+    await say(guest, { type: 'ready' });
+    const s = host.last().session!;
+    const spec = findActivity('describe-food-1') as DescribeSpec;
+    await say(guest, { type: 'action', session_id: s.session_id, action: { type: 'pick', option: spec.items[0].hanzi } });
+    await say(host, { type: 'end' });
+    expect(ctx.store.size).toBe(0);
+    expect(host.closed).toBe(4100);
+    expect(guest.closed).toBe(4100);
+    expect(host.last().lobby.status).toBe('ended'); // the last state reached both pages first
+    const row = db.rows<{ status: string; summary_json: string | null; guest_name: string }>('SELECT status, summary_json, guest_name FROM in_person_games')[0];
+    expect(row.status).toBe('ended');
+    expect(JSON.parse(row.summary_json!)).toMatchObject({ correct: 1 });
+    expect(db.rows('SELECT user_id FROM call_game_bests')).toEqual([{ user_id: HOST }]);
+    // A page coming back gets nothing: the room doesn't come back for an ended game.
+    const again = join('guest');
+    await say(again, { type: 'hello' });
+    expect(again.sent).toEqual([]);
+    expect(ctx.store.size).toBe(0);
+  });
+
+  it('the end route works when the host never connected: the row is ended, the link is dead', async () => {
+    const { row, token } = await createInPersonGame(db, HOST, 'describe-food-1', true);
+    const ctx = fakeCtx();
+    const room = new PlayRoom(ctx as never, { DB: db } as never) as unknown as Room;
+    await room.end(row.id);
+    expect(db.rows<{ status: string }>('SELECT status FROM in_person_games')[0].status).toBe('ended');
+    expect(await gameForToken(db, token)).toBeNull();
+    expect(ctx.store.size).toBe(0);
+  });
+
+  it('a deleted game writes nothing again (no best for a deleted user): the next action / the alarm purges the room', async () => {
+    const { row, ctx, join, say, room } = await openGame();
+    const host = join('host');
+    const guest = join('guest');
+    await say(guest, { type: 'hello' });
+    await say(guest, { type: 'ready' });
+    const s = host.last().session!;
+    // The account / the game is deleted (its rows go) while the room still runs.
+    db.raw.run('DELETE FROM in_person_games WHERE id = ?', [row.id]);
+    const spec = findActivity('describe-food-1') as DescribeSpec;
+    await say(guest, { type: 'action', session_id: s.session_id, action: { type: 'pick', option: spec.items[0].hanzi } });
+    expect(db.rows('SELECT user_id FROM call_game_bests')).toEqual([]);
+    expect(ctx.store.size).toBe(0);
+    expect(guest.closed).toBe(4100);
+    await room.alarm();
+    expect(db.rows('SELECT user_id FROM call_game_bests')).toEqual([]);
+    expect(db.rows('SELECT id FROM in_person_games')).toEqual([]);
+  });
+
+  it('a new link during play frees the seat: the intruder is out, a new phone joins the running game', async () => {
+    const { token, room, join, say, row } = await openGame();
+    const host = join('host');
+    const intruder = join('guest');
+    await say(intruder, { type: 'hello', name: 'X' });
+    await say(intruder, { type: 'ready' });
+    const s = host.last().session!;
+    const fresh = await rotateToken(db, HOST, row.id);
+    await room.release();
+    expect(intruder.of('refused').at(-1)?.reason).toBe('released');
+    expect(intruder.closed).toBe(4002);
+    expect(await gameForToken(db, token)).toBeNull();
+    expect((await gameForToken(db, fresh))?.id).toBe(row.id);
+    const real = join('guest');
+    await say(real, { type: 'hello' });
+    const w = real.of('welcome')[0];
+    expect(w.session?.session_id).toBe(s.session_id);
+    expect(w.lobby).toMatchObject({ status: 'playing', guest_here: true });
+  });
+
+  it('purge (game deleted / account deleted) closes every page and empties the room', async () => {
+    const { room, ctx, join, say } = await openGame();
+    const host = join('host');
+    const guest = join('guest');
+    await say(guest, { type: 'hello' });
+    await room.purge();
+    expect(ctx.store.size).toBe(0);
+    expect([host.closed, guest.closed]).toEqual([4100, 4100]);
+  });
+});
+
+describe('in-person games: limits and account deletion', () => {
+  it('caps the open games per host', async () => {
+    for (let i = 0; i < MAX_OPEN_GAMES; i++) await createInPersonGame(db, HOST, 'describe-food-1', true);
+    await expect(createInPersonGame(db, HOST, 'describe-food-1', true)).rejects.toMatchObject({ status: 409 });
+    db.raw.run("UPDATE in_person_games SET status = 'ended'");
+    await expect(createInPersonGame(db, HOST, 'describe-food-1', true)).resolves.toBeTruthy();
+  });
+
+  it('account deletion removes the games and purges their rooms (open ones and recently ended)', async () => {
+    const open = await createInPersonGame(db, HOST, 'describe-food-1', true);
+    const ended = await createInPersonGame(db, HOST, 'quiz-tones-1', true);
+    db.raw.run("UPDATE in_person_games SET status = 'ended', ended_at = ? WHERE id = ?", [Date.now(), ended.row.id]);
+    const old = await createInPersonGame(db, HOST, 'quiz-tones-1', true);
+    db.raw.run("UPDATE in_person_games SET status = 'ended', ended_at = 1, expires_at = 2 WHERE id = ?", [old.row.id]);
+    const purged: string[] = [];
+    const ns = {
+      idFromName: (name: string) => name,
+      get: (id: string) => ({ purge: async () => void purged.push(id) }),
+    };
+    const bucket = { list: async () => ({ objects: [], truncated: false }), delete: async () => undefined };
+    db.raw.run("INSERT INTO users (id, email, name) VALUES ('admin-1', 'admin@example.com', 'Admin')");
+    await deleteUserAccount({ DB: db, AUDIO_BUCKET: bucket, PLAY_ROOM: ns } as never, HOST, { actorId: 'admin-1', confirmEmail: HOST_EMAIL });
+    expect(db.rows('SELECT id FROM in_person_games')).toEqual([]);
+    expect(purged.sort()).toEqual([open.row.id, ended.row.id].sort());
   });
 });
 

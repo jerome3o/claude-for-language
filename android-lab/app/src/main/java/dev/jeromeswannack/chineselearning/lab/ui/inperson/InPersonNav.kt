@@ -188,6 +188,15 @@ class InPersonGameViewModel(private val app: LabApp, private val id: String) : V
                 }
             },
             onStatus = { open, fatal -> _ui.update { it.copy(connected = open, fatal = fatal ?: it.fatal) } },
+            onEnded = {
+                viewModelScope.launch {
+                    recStopped = true
+                    recorder.stop()
+                    app.scheduleBackgroundUpload()
+                    val g = runCatching { app.repo.api.inPersonGame(id) }.getOrNull()
+                    _ui.update { it.copy(ended = true, game = g ?: it.game, canPlay = it.canPlay || recorder.localFile(id).exists()) }
+                }
+            },
         )
         socket = s
         s.connect()
@@ -200,22 +209,24 @@ class InPersonGameViewModel(private val app: LabApp, private val id: String) : V
         socket?.send(InPerson.action(s.sessionId, a))
     }
 
-    fun release() {
-        socket?.send(InPerson.releaseGuest())
-    }
-
-    fun newLink() {
+    /**
+     * A new link (POST /in-person/:id/link): the old link stops working AND whoever holds the seat is removed — the
+     * room frees it. During the game the new QR opens in a sheet ([showInvite]).
+     */
+    fun newLink(showInvite: Boolean = false) {
         viewModelScope.launch {
             runCatching { app.repo.api.newInPersonLink(id) }
                 .onSuccess { r ->
                     val link = InPerson.guestLink(r.app_url ?: InPersonListViewModel.DEFAULT_APP_URL, r.token)
                     InPersonLinks.put(id, link)
-                    _ui.update { it.copy(link = link) }
+                    _ui.update { it.copy(link = link, inviteOpen = showInvite || it.inviteOpen) }
                     app.analytics.track("in_person.share", mapOf("method" to "new_link"))
                 }
                 .onFailure { e -> _ui.update { it.copy(fatal = e.userMessage()) } }
         }
     }
+
+    fun closeInvite() = _ui.update { it.copy(inviteOpen = false) }
 
     fun startRecording(): Boolean {
         recStopped = false
@@ -335,7 +346,8 @@ private fun InPersonGameRoute(nav: LabNav, id: String) {
         InPersonGameActions(
             onBack = nav::back,
             onEnd = vm::end,
-            onRelease = vm::release,
+            onRelease = { vm.newLink(showInvite = vm.ui.value.session != null) },
+            onCloseInvite = vm::closeInvite,
             onNewLink = vm::newLink,
             onCopy = { link ->
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Game link", link))

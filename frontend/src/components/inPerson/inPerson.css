@@ -105,6 +105,9 @@
   .ip-tile { height: calc(100dvh - 170px); }
 }
 
+.ip-guest-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ip-link-btn { min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: #1d4ed8; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+
 /* The picker and the setup sheet open over the tab bar (z-index 400) on /in-person. */
 .ip-page .call-sheet-backdrop { z-index: 500; }
 .ip-setup { --sheet-pad: 1rem; --sheet-pad-bottom: calc(1rem + env(safe-area-inset-bottom)); }

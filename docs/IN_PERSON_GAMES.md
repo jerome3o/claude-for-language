@@ -20,9 +20,11 @@ no account, no app, nothing installed.
 2. **Invite** (`/in-person/:id`, immersive) — a QR code drawn on the device (`qrcode` on the web, ZXing in the Lab — no
    QR service), **📋 Copy link** and **📤 Share** (the system share sheet). The status line says where they are:
    "Waiting for them to open the link…" → "Li opened the link — waiting for them to press Ready (they've been told you
-   record)". A second phone with the same link is refused; the host sees "Someone else opened the link" with **Let the
-   new phone join instead**. No link on this device (it was made elsewhere / the tab was closed): **🔗 New link** (the
-   old one stops working).
+   record)". A second phone with the same link is refused; the host sees "Someone else opened the link" with **🔗 Remove
+   them · new link**. A new link always does both: the old link stops working AND whoever holds the seat is removed (their
+   page is closed) — so a bystander who photographed the QR can't come back. It's offered **during the game too**
+   ("Playing with Li · 🔗 Remove guest · new link"): the new QR opens in a sheet and the phone that opens it joins the
+   running game. No link on this device (it was made elsewhere / the tab was closed): **🔗 New link**.
 3. **The guest page** (`/play#<token>`, `frontend/play.html` → `src/play/GuestApp.tsx`): who invited them (the host's
    FIRST name only), the game and the role they play, an optional first name, and — when the host records — a red
    notice **"🎙 Jerome's phone is recording the audio of this game"** before **Ready**. Ready **starts the game at
@@ -56,10 +58,11 @@ His best at each game is kept exactly as in a call (`call_game_bests`, `recordGa
   played). Touch controls for phones are being built separately (`claude/phone-game-controls`); until they land the
   walker needs a computer, as in a call.
 - **Protocol** (`shared/in-person/index.ts`): client → room `hello { guest_key?, name? }` (guest, first frame), `name`,
-  `ready { name? }`, `action { session_id, action }`, `pose`, `release_guest` / `end` (host only), `ping`; room → client
+  `ready { name? }`, `action { session_id, action }`, `pose`, `end` (host only), `ping`; room → client
   `welcome { side, server_time, game, lobby, session, guest_key? }`, `state { server_time, lobby, session }`, `pose`,
   `refused { reason: taken | ended | released }`, `pong`. A stale action gets the current state back (sender only).
   Close codes: 4000 opened elsewhere, 4002 released, 4003 seat taken, 4100 ended (the page stops reconnecting).
+  Room RPCs (worker only): `end(gameId?)`, `release()` (from `POST /in-person/:id/link`), `purge()`.
 - **Clients**: web `hooks/usePlayRoom.ts` + `services/inPerson/playSocket.ts` (both sides), host pages
   `pages/InPersonPage.tsx` / `InPersonGamePage.tsx`, parts in `components/inPerson/`; Lab `ui/inperson/` (host only),
   `data/inperson/PlayRoomSocket.kt`, `core/…/calls/InPerson.kt` (parity-tested: `guestLink`, `lobbyLine`).
@@ -72,23 +75,36 @@ His best at each game is kept exactly as in a call (`call_game_bests`, `recordGa
   wiped from the address bar, and reaches the API only in a POST body (`POST /api/play/join`). It never appears in a
   URL the worker sees and is never logged. A **New link** replaces it.
 - **Expiry**: a link works until the host ends the game, or 4 h after it was made (`IN_PERSON_TTL_MS`; the room's alarm
-  ends it then). An ended / unknown / expired token gets one answer: 404 "This game has ended or the link is old".
+  ends it then). `POST /in-person/:id/end` marks the row ended itself, so a game whose host never connected ends too. An
+  ended / unknown / expired token gets one answer: 404 "This game has ended or the link is old" (counted in the security
+  log as `token.invalid`).
+- **Nothing stays in the room**: when a game ends (End, the end route, the expiry alarm) the room saves the result and the
+  learner's best to D1, tells both pages, closes them (4100) and **purges its storage** (`deleteAll` + the alarm): names, the
+  seat key, every answer. An ended / expired / deleted game never gets a room again. Deleting the game and deleting the
+  account purge the room too (`purge()`; account deletion purges the user's open and recently ended games,
+  `purgeInPersonRooms`), and the room checks the game's row before every D1 write — once the game or the account is gone
+  it writes nothing (no result, no best) and purges itself.
 - **One guest**: the first guest page to say `hello` takes the seat and gets a `guest_key` (256 bits, stored hashed in
   the room) that lets that page — and only it — come back after a reload. Another device is refused (`taken`, the host
-  sees a knock) until the host chooses **Let the new phone join instead** (`release_guest`).
+  sees a knock). The host's only way to change who sits there is **a new link** (`POST /in-person/:id/link`): it rotates
+  the token AND calls the room's `release()`, which drops the seat and closes its page (4002) — before or during the
+  game. There is no socket message that frees the seat.
 - **What the guest gets**: a one-minute socket ticket (`play:<game id>` scope — it can't open a call room or another
   game) and, over the socket, only this game: its info (title, summary, the role they play, the host's first name,
   whether he records) and its session (both roles' cards — the game's content, no user data; real user ids never enter
   it). Never the host's session, cards, decks, chats, e-mail or full name. The guest page sends no cookies or session
   (`credentials: 'omit'`), runs no sync / offline stores / service worker / analytics (`play.html` is its own entry; the
   PWA's register script is stripped from it; the service worker never answers `/play`).
+- **What is kept about the guest**: the name they typed, their answers in this game (the result, in the host's account)
+  and, when the host records, their voice in his recording. The guest page says exactly that before Ready.
 - **What the guest can do**: only actions the engine allows their role (`mayAct`) — the host's controls, ending,
   releasing the seat and picking another game are refused. Every frame ≤ `MAX_PLAY_MESSAGE_CHARS` (4,000); every action
   is shape-checked first (`sanitizePlayAction`: a known type, exactly its fields, typed, strings ≤ 200, finite numbers);
   20 frames / s per socket (burst 40), streamed actions also take from the move budget, poses their own bucket; at most 8
   sockets per room, and guest sockets that never said `hello` (beyond the newest two) are dropped so silent pages can't
   lock the real guest out; the name is cleaned (`sanitizeGuestName`, ≤ 30). `POST /api/play/join` is rate-limited per IP
-  (`PLAY_RATE_LIMITER`, 30 / min).
+  (`PLAY_RATE_LIMITER`, 30 / min). Bodies are size-checked from `Content-Length` before they are read (join ≤ 1 KB, recordings ≤ 60 MB).
+  A host may have at most 10 open games at once and 500 kept (`MAX_OPEN_GAMES`, `MAX_KEPT_GAMES`).
 - **Cost**: no route here calls a model or TTS. The only paid thing a guest can trigger is a quiz / dictation "▶ Play for
   both": the HOST's phone then plays that round's fixed text through the existing cache-first `/api/practice/tts` (its
   own cost guard) — the same as in a call.
@@ -108,6 +124,9 @@ His best at each game is kept exactly as in a call (`call_game_bests`, `recordGa
   host: `GET|HEAD /api/in-person-audio/:id` with his media token or session (`shared/media/access.ts`
   `OWN_ROUTE_MEDIA_PREFIXES`, `STORAGE_PREFIXES`, never collected; removed by Delete and by account deletion). The
   service worker never caches it.
+- **Another account on the same browser**: unsent recordings count in "Sign out / switch account with unsent work asks
+  first" (`pendingInPersonCount`), and switching to a different account clears this device's `in-person-games` store
+  (`clearInPersonData`) with the rest of the previous account's data.
 - **Follow-ups (not in this version)**: transcription, Real voices indexing, the live word helper during the game, and
   the 🇨🇳 Chinese-only English check of the call games (an in-person session never has `chinese_only` on, and the guest's
   `english_*` actions are not in the allowed shapes).
@@ -132,8 +151,11 @@ device as in a call. The guest page records nothing.
 
 `shared/in-person/in-person.test.ts`; `worker/src/durable/__tests__/play-room.test.ts` (token hashing / expiry / rotation,
 one seat + knocks + release, Ready starts it, no user id or e-mail reaches the guest, action shape checks, the host's
-controls, the result + the learner's best, end closes the guest and kills the link, the pose relay, the recording's
-store / owner-only read / delete); `e2e/tests/in-person-games.spec.ts` (host + guest in two browsers: QR / link, the
-recording notice, a refused second phone, Ready, a round of Describe & guess, the 🎙 bar, End, the result with the
-recording and its upload, the dead link; the guest page only calls `/api/play/*`); Lab `InPersonParityTest`, Roborazzi
+controls, the result + the learner's best, end closes the guest and kills the link, ending purges the room, the end
+route without a host socket, a deleted game writes no best and purges, a new link mid-game swaps the guest, purge, the
+open-games cap, account deletion purges the rooms, the pose relay, the recording's store / owner-only read / delete);
+`security-log.test.ts` (`/api/play/join` 404 → `token.invalid`); `e2e/tests/in-person-games.spec.ts` (host + guest in
+two browsers: QR / link, the recording notice, a refused second phone, Ready, a round of Describe & guess, the 🎙 bar,
+End, the result with the recording and its upload, the dead link; "Remove guest · new link" mid-game; the guest page
+only calls `/api/play/*`); Lab `InPersonParityTest`, Roborazzi
 `lab-in-person-01…05`.

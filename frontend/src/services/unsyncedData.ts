@@ -8,6 +8,7 @@ import type { UnsyncedCounts } from '@shared/auth/session';
 import { db } from '../db/database';
 import { pendingOutboxCount } from './chatOutbox';
 import { pendingFeedbackCount } from './feedback';
+import { pendingInPersonCount } from './inPerson/recording';
 
 async function safe(n: () => Promise<number>): Promise<number> {
   try {
@@ -18,7 +19,7 @@ async function safe(n: () => Promise<number>): Promise<number> {
 }
 
 export async function countUnsynced(): Promise<UnsyncedCounts> {
-  const [events, readerEvents, lessonEvents, recordings, lessonMedia, callUploads, flags, homework, deletions, upNextOps, chat, feedback] = await Promise.all([
+  const [events, readerEvents, lessonEvents, recordings, lessonMedia, callUploads, flags, homework, deletions, upNextOps, chat, feedback, inPerson] = await Promise.all([
     safe(() => db.reviewEvents.where('_synced').equals(0).count()),
     safe(() => db.readerReviewEvents.filter((e) => e._synced === 0).count()),
     safe(() => db.customLessonCompletionEvents.filter((e) => e._synced === 0).count()),
@@ -31,10 +32,12 @@ export async function countUnsynced(): Promise<UnsyncedCounts> {
     safe(() => db.upNextOps.count()),
     safe(() => pendingOutboxCount()),
     safe(() => pendingFeedbackCount()),
+    // 🤝 In-person games' recordings (docs/IN_PERSON_GAMES.md).
+    safe(() => pendingInPersonCount()),
   ]);
   return {
     reviews: events + readerEvents + lessonEvents,
-    recordings: recordings + lessonMedia + (callUploads > 0 ? 1 : 0),
+    recordings: recordings + lessonMedia + (callUploads > 0 ? 1 : 0) + inPerson,
     other: flags + homework + deletions + upNextOps + chat + feedback,
   };
 }
