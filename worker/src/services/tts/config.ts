@@ -31,6 +31,7 @@ import {
   type TtsVoiceRole,
 } from '@shared/tts';
 import { conversationVoice } from '@shared/lesson/voices';
+import { effectiveVoicePool, poolVoiceSpeed } from '@shared/tts/voicePool';
 import { configuredProviders, AZURE_OUTPUT_FORMAT, TTS_PROVIDER_IMPLS } from './providers';
 import { houseSpeed, otherProviderHash, settingsHash, TTS_MODEL } from './settings';
 import type { AccountProblem } from './account';
@@ -146,6 +147,29 @@ export function storedClipHash(provider: TtsProviderId, config: TtsConfig, env: 
   return otherProviderHash(provider, voice, fixed ? 'own' : rate, provider === 'azure' ? AZURE_OUTPUT_FORMAT : 'mp3-24k');
 }
 
+// ---------- The voice pool (docs/AUDIO.md "Voice pool") ----------
+
+/** A pool voice as stored clips use it: its MiniMax speed at the house speed, and its settings hash. */
+export interface PoolVoiceSpec {
+  id: string;
+  speed_factor: number;
+  speed: number;
+  hash: string;
+}
+
+/**
+ * The effective pool (house voice first, always in) with each voice's speed and stored-clip
+ * settings hash — `settingsHash(model, voice, speed)`, the house voice's own formula, so the house
+ * voice's hash is exactly `storedClipHash('minimax')` and no existing clip changes.
+ */
+export function voicePoolSpecs(config: TtsConfig, env: { TTS_SPEED_OVERRIDE?: string } = {}): PoolVoiceSpec[] {
+  const speed = houseSpeed(env);
+  return effectiveVoicePool(config).map((v) => {
+    const s = poolVoiceSpeed(speed, v);
+    return { id: v.id, speed_factor: v.speed_factor, speed: s, hash: settingsHash(TTS_MODEL, v.id, s) };
+  });
+}
+
 // ---------- Which providers are available ----------
 
 let cachedAccounts: { at: number; problems: Partial<Record<TtsProviderId, AccountProblem | null>> } | null = null;
@@ -200,6 +224,12 @@ export interface StoredClipPolicy {
    * Null = no window (upgrade everything, or nothing).
    */
   upgradeWindow: UpgradeWindowPolicy | null;
+  /**
+   * The voice pool (docs/AUDIO.md "Voice pool"): new sentence clips pick one of these MiniMax
+   * voices. A MiniMax clip in ANY pool voice counts as current (its hash is in
+   * `acceptableHashes` with the house voice's) — so adding a voice never makes a clip stale.
+   */
+  pool: PoolVoiceSpec[];
 }
 
 export interface UpgradeWindowPolicy {
@@ -239,8 +269,13 @@ export function buildStoredClipPolicy(
   const windowed = config.upgrade_backup_clips && !primaryUnavailable && order.length > 1 && typeof days === 'number' && days > 0;
   // A window: backup clips stay current (as with upgrade off); the backfill upgrades only those due soon.
   const acceptable = windowed ? [...order] : acceptableProviders(order, config.upgrade_backup_clips, primaryUnavailable);
+  // MiniMax's clips are current in the house voice AND in every other pool voice (adding a voice
+  // to the pool never makes a clip stale; docs/AUDIO.md "Voice pool").
+  const pool = voicePoolSpecs(config, env);
+  const minimaxHashes = [hashes.minimax, ...pool.map((v) => v.hash).filter((h) => h !== hashes.minimax)];
+  const hashesFor = (p: TtsProviderId) => (p === 'minimax' ? minimaxHashes : [hashes[p]]);
   // Nothing usable: judge clips against MiniMax's settings (the counts stay meaningful).
-  const acceptableHashes = acceptable.length ? acceptable.map((p) => hashes[p]) : [hashes.minimax];
+  const acceptableHashes = acceptable.length ? acceptable.flatMap(hashesFor) : minimaxHashes;
   const backups = order.slice(1).filter((p) => hashes[p] !== hashes[order[0]]);
   const upgradeWindow = windowed && backups.length
     ? { days: days as number, providers: backups, hashes: backups.map((p) => hashes[p]), stored: storedProviderValues(backups) }
@@ -250,7 +285,7 @@ export function buildStoredClipPolicy(
   // stand-in never costs a remake).
   const upgradeAll = config.upgrade_backup_clips && !primaryUnavailable && !windowed;
   const kept = upgradeAll ? [] : order.slice(1);
-  return { order, primary, primaryUnavailable, acceptable, hashes, acceptableHashes, kept, keptStored: storedProviderValues(kept), upgradeWindow };
+  return { order, primary, primaryUnavailable, acceptable, hashes, acceptableHashes, kept, keptStored: storedProviderValues(kept), upgradeWindow, pool };
 }
 
 /**
@@ -267,7 +302,7 @@ export function upgradeClipPolicy(policy: StoredClipPolicy): StoredClipPolicy {
   return {
     ...policy,
     acceptable,
-    acceptableHashes: acceptableHashes.length ? acceptableHashes : [policy.hashes.minimax],
+    acceptableHashes: acceptableHashes.length ? acceptableHashes : [policy.hashes.minimax, ...policy.pool.map((v) => v.hash).filter((h) => h !== policy.hashes.minimax)],
     kept,
     keptStored: storedProviderValues(kept),
     upgradeWindow: null,

@@ -4,7 +4,8 @@
  * again. The remake is an ordinary stored clip — `ensureClip` with `force`, at INTERACTIVE priority through
  * the provider's limiter (`callProviderTTS`), the key swap and the old-clip delete included — made by the
  * first stored-clip provider: a busy first provider is waited for (≤ 8 s), never swapped for a backup's
- * voice (`stayOnBusy`); an account-paused one falls through to the next, as everywhere.
+ * voice (`stayOnBusy`); an account-paused one falls through to the next, as everywhere. With a voice pool of
+ * more than one voice the remake picks ANOTHER pool voice than the clip had (`avoidVoice`).
  *
  * Who may ask: the owner of the sentence's note (`db.getNoteSentenceById`, the route). Cost: the `tts`
  * cost-guard group + CLIP_REMAKE_PER_HOUR per user (middleware/cost-guard.ts).
@@ -30,11 +31,13 @@ export type ClipRemakeResult =
 
 /** The E2E stand-in maker: a silent clip, stored like a real one, provider `minimax`, current for the policy. */
 export function e2eRemakeTts(hash: string | null): TtsFn {
-  return async (env, text, keyId) => {
+  return async (env, text, keyId, options) => {
     const bytes = fakeClip(text, 1);
     const key = getUniqueAudioKey(keyId);
     await storeAudio(env.AUDIO_BUCKET, key, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, 'audio/mpeg');
-    return { ok: true, result: { audioKey: key, provider: 'minimax', model: 'e2e-fake', voice: 'e2e-fake', speed: 1, settingsHash: hash } };
+    // A pool voice (docs/AUDIO.md "Voice pool") is recorded as the real maker would.
+    const pool = options.poolVoice;
+    return { ok: true, result: { audioKey: key, provider: 'minimax', model: 'e2e-fake', voice: pool?.voice ?? 'e2e-fake', speed: pool?.speed ?? 1, settingsHash: pool?.hash ?? hash } };
   };
 }
 
@@ -44,12 +47,19 @@ export function e2eRemakeTts(hash: string | null): TtsFn {
  */
 export async function remakeSentenceClip(env: Env, sentenceId: string, opts: { tts?: TtsFn } = {}): Promise<ClipRemakeResult> {
   const policy = await storedClipPolicy(env);
+  // A pool of voices (docs/AUDIO.md "Voice pool"): the new clip is spoken by ANOTHER pool voice than the one he
+  // heard, so a voice that reads this sentence badly is not simply asked again.
+  const before = await env.DB.prepare('SELECT audio_voice FROM note_sentences WHERE id = ?')
+    .bind(sentenceId)
+    .first<{ audio_voice: string | null }>()
+    .catch(() => null);
   const tts = opts.tts ?? (env.E2E_TEST_MODE === 'true' ? e2eRemakeTts(policy.primary ? policy.hashes[policy.primary] : null) : undefined);
   const result = await ensureClip(env, { kind: 'sentence', id: sentenceId }, {
     priority: 'interactive',
     maxWaitMs: CLIP_REMAKE_MAX_WAIT_MS,
     force: true,
     stayOnBusy: true,
+    avoidVoice: before?.audio_voice ?? null,
     policy,
     ...(tts ? { tts } : {}),
   });

@@ -218,6 +218,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         me.real_voices?.let { prefs.realVoices = it }
         me.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         me.sentence_style?.let { prefs.sentenceStyle = it }
+        me.sentence_voice_pool?.let { prefs.sentenceVoicePool = it }
         me.conversation_voices?.let { dev.jeromeswannack.chineselearning.lab.data.lessons.ConversationVoiceCache.put(platform.cache, it) }
         me.conversation_audio?.let { dev.jeromeswannack.chineselearning.lab.data.lessons.ConversationAudioCache.put(platform.cache, it) }
     }

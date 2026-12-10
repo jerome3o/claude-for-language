@@ -111,7 +111,7 @@ private fun NewAudioRow(c: NewAudioControl) {
             Spacer(Modifier.width(8.dp))
         }
         Text(
-            if (c.making) SentenceHistory.NEW_AUDIO_MAKING else SentenceHistory.NEW_AUDIO,
+            if (c.making) SentenceHistory.NEW_AUDIO_MAKING else c.label,
             color = if (c.offline) Lab.colors.muted else Lab.colors.ink,
             fontWeight = FontWeight.SemiBold,
             fontSize = 16.sp,

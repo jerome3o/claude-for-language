@@ -43,13 +43,13 @@ class SentenceNewAudioTest : LabScreenshotTest() {
     private val played = mutableListOf<Pair<String?, String>>()
     private val asked = mutableListOf<Pair<String, String>>()
 
-    private fun list(online: Boolean = true, newAudio: suspend (String, String) -> NewAudioResult) {
+    private fun list(online: Boolean = true, label: String = SentenceHistory.NEW_AUDIO, newAudio: suspend (String, String) -> NewAudioResult) {
         compose.setContent {
             LabTheme {
                 Column(Modifier.padding(16.dp)) {
                     SentenceList(
                         note, set, 1, online, null,
-                        SentenceActions(newAudio = { id, where -> asked += id to where; newAudio(id, where) }),
+                        SentenceActions(newAudio = { id, where -> asked += id to where; newAudio(id, where) }, newAudioLabel = label),
                         { key, text -> played += key to text },
                         startShowAll = true,
                         history = SentenceListHistory(emptyMap(), { _, _ -> }, {}),
@@ -99,6 +99,14 @@ class SentenceNewAudioTest : LabScreenshotTest() {
         note().assertTextEquals("You've made new audio 30 times in the last hour — please wait a little before making more.")
         assertEquals(emptyList(), played)
         compose.onNodeWithTag(SentenceHideTags.SHEET, useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun aVoicePoolSaysAnotherVoice() {
+        assertEquals(SentenceHistory.NEW_AUDIO, SentenceHistory.newAudioLabel(1))
+        assertEquals(SentenceHistory.NEW_AUDIO, SentenceHistory.newAudioLabel(null))
+        list(label = SentenceHistory.newAudioLabel(3)) { _, _ -> NewAudioResult.Busy }
+        openSheet()
+        compose.onNodeWithText(SentenceHistory.NEW_AUDIO_OTHER_VOICE, useUnmergedTree = true).assertExists()
     }
 
     @Test fun offlineTheButtonIsOff() {

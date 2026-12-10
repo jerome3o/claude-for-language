@@ -8,6 +8,12 @@ import { createAudioPlayer, type AudioPlayer } from '../utils/audioPlayback';
 import { Link } from 'react-router-dom';
 import {
   DEFAULT_TTS_CONFIG,
+  MINIMAX_POOL_VOICES,
+  POOL_SPEED_FACTOR_MAX,
+  POOL_SPEED_FACTOR_MIN,
+  effectiveVoicePool,
+  poolVoiceGender,
+  poolVoiceName,
   TTS_PROVIDER_NAMES,
   TTS_VOICE_CATALOGUE,
   TTS_VOICE_ROLES,
@@ -24,6 +30,8 @@ import {
   AudioAdminError,
   getAudioBackfill,
   getAudioSample,
+  getMiniMaxVoices,
+  getPoolSample,
   getAudioSettings,
   resetAudioSettings,
   retryFailedAudio,
@@ -32,10 +40,11 @@ import {
   type AudioBackfillStatus,
   type AudioSettingsView,
   type AzureRegionVoices,
+  type MiniMaxVoiceList,
   type TtsProviderStatus,
 } from '../api/audioAdmin';
 import { InlineNotice, type Notice } from '../components/chat/InlineNotice';
-import { moveProvider, orderRows, sameTtsConfig, toggleProvider } from '../utils/ttsOrder';
+import { moveProvider, orderRows, sameTtsConfig, setPoolSpeed, toggleProvider, togglePoolVoice } from '../utils/ttsOrder';
 import './AdminAudioPage.css';
 
 const ROLE_LABELS: Record<TtsVoiceRole, string> = { default: 'Default', female: 'Female', male: 'Male' };
@@ -216,6 +225,14 @@ export function AdminAudioPage() {
             />
           ))}
         </div>
+
+        <VoicePoolSection
+          config={draft}
+          catalogue={view.voice_pool?.catalogue ?? MINIMAX_POOL_VOICES}
+          sampleText={view.voice_pool?.sample_text ?? null}
+          canSample={!!statusOf('minimax')?.configured}
+          update={update}
+        />
 
         <h2>Order</h2>
         <p className="audio-muted">
@@ -516,6 +533,190 @@ function ProviderCard({
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- voice pool
+
+/** Speed factors offered per pool voice (1 = the card speed). */
+const POOL_FACTORS = [0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2].filter((f) => f >= POOL_SPEED_FACTOR_MIN && f <= POOL_SPEED_FACTOR_MAX);
+
+/**
+ * "Voice pool" (docs/AUDIO.md): the curated plain-Mandarin MiniMax voices, each with a ▶ sample
+ * (one everyday sentence, made once on the server and kept) and a checkbox. New example-sentence
+ * clips are spread over the ticked voices; word clips stay in the house voice.
+ */
+function VoicePoolSection({
+  config,
+  catalogue,
+  sampleText,
+  canSample,
+  update,
+}: {
+  config: TtsConfig;
+  catalogue: readonly TtsVoiceOption[];
+  sampleText: string | null;
+  canSample: boolean;
+  update: (fn: (c: TtsConfig) => void) => void;
+}) {
+  const house = config.providers.minimax.voices.default;
+  const pool = effectiveVoicePool(config);
+  const inPool = new Map(pool.map((v) => [v.id, v]));
+  const order = catalogue.map((v) => v.id);
+  const houseRow: TtsVoiceOption = catalogue.find((v) => v.id === house) ?? { id: house, name: poolVoiceName(house), gender: poolVoiceGender(house), note: 'The house voice' };
+  const rows: TtsVoiceOption[] = [houseRow, ...catalogue.filter((v) => v.id !== house)];
+  const female = pool.filter((v) => poolVoiceGender(v.id) === 'female').length;
+  const male = pool.length - female;
+
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [list, setList] = useState<MiniMaxVoiceList | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [listing, setListing] = useState(false);
+  // Samples already fetched this visit (voice + factor → data URL): replaying costs nothing.
+  const cache = useRef(new Map<string, string>());
+  const audioRef = useRef<AudioPlayer | null>(null);
+  useEffect(() => () => { audioRef.current?.dispose(); audioRef.current = null; }, []);
+
+  const play = async (id: string) => {
+    const factor = inPool.get(id)?.speed_factor ?? 1;
+    const key = `${id}|${factor}`;
+    setNotice(null);
+    let url = cache.current.get(key);
+    if (!url) {
+      setBusy(id);
+      try {
+        const s = await getPoolSample({ voice: id, speed_factor: factor });
+        url = `data:${s.content_type};base64,${s.audio_base64}`;
+        cache.current.set(key, url);
+      } catch (err) {
+        const rateLimited = err instanceof AudioAdminError && err.rateLimited;
+        setNotice({ kind: 'error', text: rateLimited ? 'MiniMax is busy — try again in a minute.' : `Couldn't make the sample: ${errorText(err)}` });
+        return;
+      } finally {
+        setBusy(null);
+      }
+    }
+    const player = audioRef.current ?? (audioRef.current = createAudioPlayer());
+    player.play(url, { label: 'admin_pool_sample', onError: () => setNotice({ kind: 'error', text: "Couldn't play the sample." }) });
+  };
+
+  const checkMiniMax = async () => {
+    setListing(true);
+    setListError(null);
+    try {
+      setList(await getMiniMaxVoices());
+    } catch (err) {
+      setListError(errorText(err));
+    } finally {
+      setListing(false);
+    }
+  };
+
+  return (
+    <section className="audio-card audio-pool" data-testid="voice-pool">
+      <div className="audio-card-head">
+        <h2>Voice pool</h2>
+        <span className="audio-pill audio-pill-ok" data-testid="voice-pool-count">
+          {pool.length} voice{pool.length === 1 ? '' : 's'}
+        </span>
+      </div>
+      <p className="audio-muted">
+        New example-sentence clips are spread over the ticked MiniMax voices: one voice per sentence, about half female and
+        half male. Word clips stay in the house voice. Adding a voice never remakes an existing clip.
+      </p>
+      {sampleText && (
+        <p className="audio-pool-sample-text">
+          ▶ plays <span lang="zh-CN">{sampleText}</span> at the card speed.
+        </p>
+      )}
+      <ul className="audio-pool-list">
+        {rows.map((v) => {
+          const entry = inPool.get(v.id);
+          const isHouse = v.id === house;
+          return (
+            <li key={v.id} className={`audio-pool-row${entry ? ' on' : ''}`} data-testid={`pool-voice-${v.id}`}>
+              <label className="audio-pool-check">
+                <input
+                  type="checkbox"
+                  checked={!!entry}
+                  disabled={isHouse}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    update((c) => { c.voice_pool = togglePoolVoice(effectiveVoicePool(c), v.id, on, house, order); });
+                  }}
+                  aria-label={`${v.name} in the voice pool`}
+                />
+                <span className="audio-pool-name">
+                  <strong>{v.name}</strong>
+                  <span className={`audio-pool-gender ${v.gender}`}>{v.gender === 'female' ? 'Female' : 'Male'}</span>
+                  {isHouse && <span className="audio-pool-house">House voice · always in</span>}
+                  {v.note && <span className="audio-pool-note">{v.note}</span>}
+                </span>
+              </label>
+              <div className="audio-pool-actions">
+                {entry && (
+                  <select
+                    className="audio-pool-speed"
+                    value={entry.speed_factor}
+                    onChange={(e) => {
+                      const f = Number(e.target.value);
+                      update((c) => { c.voice_pool = setPoolSpeed(effectiveVoicePool(c), v.id, f); });
+                    }}
+                    aria-label={`${v.name} speed`}
+                    data-testid={`pool-speed-${v.id}`}
+                  >
+                    {!POOL_FACTORS.includes(entry.speed_factor) && <option value={entry.speed_factor}>×{entry.speed_factor}</option>}
+                    {POOL_FACTORS.map((f) => <option key={f} value={f}>{f === 1 ? 'Speed ×1' : `×${f}`}</option>)}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  className="audio-play"
+                  onClick={() => void play(v.id)}
+                  disabled={!canSample || busy !== null}
+                  aria-label={`Play ${v.name}`}
+                  title={canSample ? 'Play a sample' : 'MiniMax is not configured'}
+                  data-testid={`pool-play-${v.id}`}
+                >
+                  {busy === v.id ? '…' : '▶'}
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="audio-muted" data-testid="voice-pool-balance">
+        In the pool: {female} female · {male} male{female === 0 || male === 0 ? ' (tick both to balance the sentences)' : ''}.
+      </p>
+      <InlineNotice notice={notice} onDismiss={() => setNotice(null)} />
+      <div className="audio-azure">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void checkMiniMax()} disabled={listing} data-testid="voice-pool-check">
+          {listing ? 'Checking…' : 'Check MiniMax’s voice list'}
+        </button>
+        {listError && <p className="audio-card-error">Couldn't list voices: {listError}</p>}
+        {list && (
+          <details open>
+            <summary>
+              {list.voices.length} Mandarin voices at MiniMax · {list.voices.filter((v) => !v.excluded).length} allowed
+            </summary>
+            <ul className="audio-azure-list audio-pool-minimax" data-testid="voice-pool-minimax">
+              {list.voices.map((v) => (
+                <li key={v.voice_id}>
+                  <strong>{v.voice_name || v.voice_id}</strong>
+                  {v.curated ? ' · curated' : ''}
+                  {v.excluded && <span className="audio-pool-excluded"> · left out: {v.excluded}</span>}
+                  {v.description.length > 0 && <span className="audio-pool-note"> — {v.description.join(' ')}</span>}
+                </li>
+              ))}
+            </ul>
+            {list.missing_from_minimax.length > 0 && (
+              <p className="audio-card-error">No longer listed by MiniMax: {list.missing_from_minimax.join(', ')}</p>
+            )}
+          </details>
+        )}
+      </div>
     </section>
   );
 }

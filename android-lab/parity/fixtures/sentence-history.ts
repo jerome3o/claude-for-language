@@ -14,7 +14,7 @@ import {
   SENTENCE_KNOWN_RIGHTS, SENTENCE_HIDE_REASONS, SENTENCE_HIDE_REASON_LABEL, SENTENCES_COMING_NOTE, SENTENCE_HIDE_TITLE,
   SENTENCE_HIDE_HINT, SENTENCE_HIDDEN_TOAST, SENTENCE_SHOW_AGAIN, SENTENCE_ROUND_MIN_VISIBLE,
   SENTENCE_NEW_AUDIO, SENTENCE_NEW_AUDIO_HINT, SENTENCE_NEW_AUDIO_MAKING, SENTENCE_NEW_AUDIO_OFFLINE,
-  SENTENCE_NEW_AUDIO_BUSY, SENTENCE_NEW_AUDIO_FAILED,
+  SENTENCE_NEW_AUDIO_BUSY, SENTENCE_NEW_AUDIO_FAILED, sentenceNewAudioLabel,
   type SentencePracticeEvent, type SentenceStats,
 } from '../../../shared/study/sentenceHistory';
 import { pickRoundExercises, pickListenRoundExercises, listenRoundSentenceCount, sentenceRoundProgress, spreadOrder, type RoundSentence } from '../../../shared/study/sentenceRound';
@@ -114,6 +114,7 @@ writeFileSync(join(OUT, 'sentence-history.json'), JSON.stringify({
     hideTitle: SENTENCE_HIDE_TITLE, hideHint: SENTENCE_HIDE_HINT, hiddenToast: SENTENCE_HIDDEN_TOAST, showAgain: SENTENCE_SHOW_AGAIN,
     newAudio: SENTENCE_NEW_AUDIO, newAudioHint: SENTENCE_NEW_AUDIO_HINT, newAudioMaking: SENTENCE_NEW_AUDIO_MAKING,
     newAudioOffline: SENTENCE_NEW_AUDIO_OFFLINE, newAudioBusy: SENTENCE_NEW_AUDIO_BUSY, newAudioFailed: SENTENCE_NEW_AUDIO_FAILED,
+    newAudioLabels: [null, 0, 1, 2, 10].map((n) => ({ n, label: sentenceNewAudioLabel(n) })),
     showHidden: [0, 1, 7].map(showHiddenLabel),
     freshBuffer: SENTENCE_FRESH_BUFFER, freshLow: SENTENCE_FRESH_LOW, topUpMin: SENTENCE_TOPUP_MIN, topUpMax: SENTENCE_TOPUP_MAX,
     topUpRetryMs: SENTENCE_TOPUP_RETRY_MS,

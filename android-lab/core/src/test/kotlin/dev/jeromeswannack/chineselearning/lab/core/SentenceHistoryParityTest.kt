@@ -177,6 +177,11 @@ class SentenceHistoryParityTest {
         assertEquals(c.s("newAudioOffline"), SentenceHistory.NEW_AUDIO_OFFLINE)
         assertEquals(c.s("newAudioBusy"), SentenceHistory.NEW_AUDIO_BUSY)
         assertEquals(c.s("newAudioFailed"), SentenceHistory.NEW_AUDIO_FAILED)
+        for (l in c["newAudioLabels"]!!.jsonArray) {
+            val o = l.jsonObject
+            val n = o["n"]?.let { if (it is kotlinx.serialization.json.JsonNull) null else it.jsonPrimitive.int }
+            assertEquals(o.s("label"), SentenceHistory.newAudioLabel(n))
+        }
         assertEquals(c["showHidden"]!!.jsonArray.map { it.str }, listOf(0, 1, 7).map(SentenceHistory::showHiddenLabel))
     }
 }

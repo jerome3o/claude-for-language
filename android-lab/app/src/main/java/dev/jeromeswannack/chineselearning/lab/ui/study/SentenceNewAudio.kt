@@ -52,7 +52,14 @@ sealed interface NewAudioResult {
 }
 
 /** The sheet's 🔁 New audio row for one sentence. */
-data class NewAudioControl(val making: Boolean, val offline: Boolean, val error: String?, val onNewAudio: () -> Unit)
+data class NewAudioControl(
+    val making: Boolean,
+    val offline: Boolean,
+    val error: String?,
+    val onNewAudio: () -> Unit,
+    /** "🔁 New audio", or "· another voice" with a voice pool of 2+ (core SentenceHistory.newAudioLabel). */
+    val label: String = SentenceHistory.NEW_AUDIO,
+)
 
 /** One remake at a time for a list / the round; [remake] null = no server side here (no action shown). */
 class SentenceNewAudioState internal constructor(
@@ -68,6 +75,8 @@ fun rememberSentenceNewAudio(
     remake: (suspend (sentenceId: String, where: String) -> NewAudioResult)?,
     online: Boolean,
     where: String,
+    /** The action's label (core SentenceHistory.newAudioLabel of the account's voice pool). */
+    label: String = SentenceHistory.NEW_AUDIO,
     onReady: (sentenceId: String, key: String) -> Unit,
 ): SentenceNewAudioState {
     val scope = rememberCoroutineScope()
@@ -83,6 +92,7 @@ fun rememberSentenceNewAudio(
                 making = making == id,
                 offline = !isOnline,
                 error = error?.takeIf { it.first == id }?.second,
+                label = label,
                 onNewAudio = start@{
                     if (making != null || !isOnline) return@start
                     making = id

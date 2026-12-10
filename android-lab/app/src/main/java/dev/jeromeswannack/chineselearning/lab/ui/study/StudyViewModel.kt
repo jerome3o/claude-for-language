@@ -1928,6 +1928,9 @@ class StudyViewModel(
      * now ([CardTools.remakeSentenceAudio]: on the device before it plays); the card shows it. Offline → nothing
      * asked. `study.sentence_new_audio` with the outcome, where and the wait.
      */
+    /** The action's label: "· another voice" with a voice pool of 2+ (the account's, cached from /api/auth/me). */
+    fun newAudioLabel(): String = dev.jeromeswannack.chineselearning.lab.core.SentenceHistory.newAudioLabel(app.prefs.sentenceVoicePool.takeIf { it > 0 })
+
     suspend fun remakeSentenceAudio(sentenceId: String, where: String): NewAudioResult {
         val v = currentView() ?: return NewAudioResult.Failed
         val started = System.currentTimeMillis()

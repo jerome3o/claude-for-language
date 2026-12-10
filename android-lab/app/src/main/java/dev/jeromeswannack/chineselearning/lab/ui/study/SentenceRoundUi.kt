@@ -249,6 +249,7 @@ fun SentenceRoundPage(
     initialListenTakes: Map<String, ListenTake> = emptyMap(),
     /** 🔁 New audio in the long-press / ⋯ menu ([SentenceActions.newAudio]); null = no action. */
     newAudio: (suspend (sentenceId: String, where: String) -> NewAudioResult)? = null,
+    newAudioLabel: String = SentenceHistory.NEW_AUDIO,
 ) {
     // The listening round asks for English sentences: the card's own one, with no English on the note, is looked
     // up by the card while the question is up ([rememberRoundClueEnglish]) — never here: the round used to wait for
@@ -667,7 +668,7 @@ fun SentenceRoundPage(
         )
     }
     // 🔁 New audio: made, the sheet closes and the new clip plays (the rows follow the card's sentences).
-    val remake = rememberSentenceNewAudio(newAudio, online, "round") { _, key ->
+    val remake = rememberSentenceNewAudio(newAudio, online, "round", newAudioLabel) { _, key ->
         val row = hiding?.let { byKey[it.key] }
         hiding = null
         onPlay(key, row?.hanzi.orEmpty())

@@ -4,7 +4,7 @@
  * The STUDENT (a) sees his secret card and his form (what he finds out); the TUTOR (b) her secret console and
  * her form (what he tells her). Each side has an EN / 中文 switch (useCardLanguage): the student starts in EN —
  * English ONLY, no hanzi, no pinyin, no peek — the tutor in 中文. ✓ Check (either) marks every field on both
- * screens with stars; then both sides' lines and every field show in Chinese + pinyin + English: the answer key.
+ * screens and counts them (the round's ★ are the tile's one stars line, with "New best!"); then both sides' lines and every field show in Chinese + pinyin + English: the answer key.
  * A solo test call shows both sides.
  *
  * Everything is dealt from the session (`scenarioDealOf`) — nothing secret travels. The view sits in its own
@@ -19,7 +19,6 @@ import {
   scenarioChecks,
   scenarioDealOf,
   scenarioFilled,
-  starsFor,
   type ActivityRole,
   type ActivitySession,
   type ActivityWord,
@@ -340,11 +339,10 @@ function ScenarioCheck({ s, spec, round, checks }: { s: ActivitySession; spec: S
     }
   }, []);
   const groups: [ActivityRole, string][] = [['a', `What the ${spec.role_names.a.toLowerCase()} found out`], ['b', `What the ${spec.role_names.b.toLowerCase()} noted`]];
-  const stars = starsFor(right, checks.length);
   return (
     <div className="bk-check sc-check" ref={ref} data-testid="scenario-check">
       <p className={`act-verdict ${right === checks.length ? 'right' : 'wrong'}`} data-testid="scenario-score">
-        <Stars n={stars} big /> <span>{right === checks.length ? '🎉 ' : ''}{right} / {checks.length} right</span>
+        <span>{right === checks.length ? '🎉 ' : ''}{right} / {checks.length} right</span>
       </p>
       {groups.map(([by, title]) => {
         const rows = checks.filter((c) => c.by === by);

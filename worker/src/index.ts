@@ -42,6 +42,7 @@ import { cachedConversationTTS } from './services/tts-cache';
 import { enqueueClip, enqueueNoteClips, handleTtsBatch, type TtsQueueMessage } from './services/tts/queue';
 import { ensureClip } from './services/tts/clips';
 import { remakeSentenceClip } from './services/tts/remake';
+import { storedClipPolicy } from './services/tts/config';
 import { runAudioCron } from './services/tts/cron';
 import { calculateSM2 } from './services/sm2';
 import {
@@ -637,6 +638,9 @@ app.get('/api/auth/me', async (c) => {
     // The voices this account's conversation exercises use (its own selection,
     // else the admin's, else the shipped defaults) — cached on the device.
     conversation_voices: (await getConversationVoiceSettings(c.env.DB, user.id).catch(() => null))?.enabled ?? null,
+    // How many voices new sentence clips are spread over (docs/AUDIO.md "Voice pool"; 1 = the house voice only):
+    // 🔁 New audio says "· another voice" with 2+ (it then picks another pool voice) — cached on the device.
+    sentence_voice_pool: await storedClipPolicy(c.env).then((p) => Math.max(1, p.pool?.length ?? 1)).catch(() => 1),
     // Speed / delivery / voices of conversation exercises + where clips come from now
     // (docs/AUDIO.md "Conversation audio") — cached on the device for offline playback.
     conversation_audio: await (async () => {

@@ -84,6 +84,7 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => {
+  try { localStorage.removeItem('sentence-voice-pool-v1'); } catch { /* none */ }
   h.online = true;
   h.play.mockReset();
   h.track.mockReset();
@@ -144,6 +145,18 @@ describe('🔁 New audio in the sentence long-press menu', () => {
     expect(byId('sentence-new-audio-note')!.textContent).toMatch(/30 times in the last hour/);
     expect(h.play).not.toHaveBeenCalled();
     expect(h.track).toHaveBeenCalledWith('study.sentence_new_audio', expect.objectContaining({ outcome: 'busy' }));
+  });
+
+  it('a voice pool of 2+ (cached from /api/auth/me): "🔁 New audio · another voice"; one voice: plain', async () => {
+    const { writeSentenceVoicePool } = await import('../services/sentenceVoicePool');
+    writeSentenceVoicePool({ sentence_voice_pool: 3 });
+    await render();
+    await longPress(rows()[0]);
+    expect(byId('sentence-new-audio')!.textContent).toBe('🔁 New audio · another voice');
+    act(() => (host.ownerDocument.querySelector('.sheet-footer button') as HTMLElement).click());
+    writeSentenceVoicePool({ sentence_voice_pool: 1 });
+    await longPress(rows()[0]);
+    expect(byId('sentence-new-audio')!.textContent).toBe('🔁 New audio');
   });
 
   it('offline: the button is off with "Needs a connection" and nothing is asked', async () => {

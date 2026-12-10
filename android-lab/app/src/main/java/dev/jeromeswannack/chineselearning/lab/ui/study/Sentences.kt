@@ -252,6 +252,8 @@ class SentenceActions(
      * (analytics). Null = no server side here (no action in the menu).
      */
     val newAudio: (suspend (sentenceId: String, where: String) -> NewAudioResult)? = null,
+    /** Its label: "🔁 New audio", or "· another voice" with a voice pool of 2+ (core SentenceHistory.newAudioLabel). */
+    val newAudioLabel: String = SentenceHistory.NEW_AUDIO,
     val cachedExplanation: suspend (SentenceRow) -> SentenceExplanation? = { null },
     val explain: suspend (SentenceRow) -> SentenceExplanation = { error("offline") },
     /** The English this device holds for a row without one (offline), or null. */
@@ -396,7 +398,7 @@ fun SentenceList(
     }
 
     // 🔁 New audio (the long-press menu): made, the sheet closes and the new clip plays.
-    val newAudio = rememberSentenceNewAudio(s.newAudio, online, "list") { _, key ->
+    val newAudio = rememberSentenceNewAudio(s.newAudio, online, "list", s.newAudioLabel) { _, key ->
         val row = hiding
         hiding = null
         onPlay(key, row?.hanzi.orEmpty())

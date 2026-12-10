@@ -18,6 +18,10 @@ object SentenceHistory {
     const val SHOW_AGAIN = "Show again"
     /** 🔁 New audio in the same long-press menu (docs/AUDIO.md "New audio on one sentence"). */
     const val NEW_AUDIO = "🔁 New audio"
+    /** With a voice pool of 2+ voices the remake is spoken by ANOTHER voice — and says so. */
+    const val NEW_AUDIO_OTHER_VOICE = "🔁 New audio · another voice"
+    /** `sentenceNewAudioLabel`: the action's label for a voice pool of [poolSize] voices (null = unknown). */
+    fun newAudioLabel(poolSize: Int?): String = if (poolSize != null && poolSize >= 2) NEW_AUDIO_OTHER_VOICE else NEW_AUDIO
     const val NEW_AUDIO_HINT = "Sounds wrong? Make this sentence’s audio again."
     const val NEW_AUDIO_MAKING = "Making new audio…"
     const val NEW_AUDIO_OFFLINE = "Needs a connection"

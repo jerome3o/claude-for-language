@@ -1,6 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TTS_CONFIG, cloneTtsConfig } from '@shared/tts';
-import { moveProvider, orderRows, sameTtsConfig, toggleProvider } from './ttsOrder';
+import { moveProvider, orderRows, sameTtsConfig, setPoolSpeed, toggleProvider, togglePoolVoice } from './ttsOrder';
+
+describe('the voice pool on /admin/audio', () => {
+  const H = 'Chinese (Mandarin)_Radio_Host';
+  const A = 'Chinese (Mandarin)_News_Anchor';
+  const G = 'Chinese (Mandarin)_Gentleman';
+  const order = [H, A, G];
+  it('adds in catalogue order, removes, and never drops the house voice', () => {
+    let pool = togglePoolVoice([{ id: H, speed_factor: 1 }], G, true, H, order);
+    pool = togglePoolVoice(pool, A, true, H, order);
+    expect(pool.map((v) => v.id)).toEqual([H, A, G]);
+    expect(togglePoolVoice(pool, A, false, H, order).map((v) => v.id)).toEqual([H, G]);
+    expect(togglePoolVoice(pool, H, false, H, order).map((v) => v.id)).toEqual([H, A, G]);
+    expect(togglePoolVoice([], A, true, H, order).map((v) => v.id)).toEqual([H, A]);
+  });
+  it('a speed factor is kept per voice and counts as a change', () => {
+    const pool = setPoolSpeed([{ id: H, speed_factor: 1 }, { id: A, speed_factor: 1 }], A, 0.9);
+    expect(pool).toEqual([{ id: H, speed_factor: 1 }, { id: A, speed_factor: 0.9 }]);
+    const a = cloneTtsConfig(DEFAULT_TTS_CONFIG);
+    const b = cloneTtsConfig(DEFAULT_TTS_CONFIG);
+    b.voice_pool = pool;
+    expect(sameTtsConfig(a, b)).toBe(false);
+  });
+});
 
 describe('moveProvider', () => {
   it('swaps with the neighbour', () => {

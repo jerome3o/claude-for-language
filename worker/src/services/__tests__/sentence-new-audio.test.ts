@@ -11,7 +11,9 @@ import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
 import { createSession } from '../auth';
 import worker from '../../index';
 import { remakeSentenceClip } from '../tts/remake';
-import { clearTtsConfigCache } from '../tts/config';
+import { clearTtsConfigCache, saveTtsConfig } from '../tts/config';
+import { cloneTtsConfig, HOUSE_MINIMAX_VOICE, type TtsConfig } from '@shared/tts';
+import { pickPoolVoice } from '@shared/tts/voicePool';
 import type { TtsFn } from '../tts/clips';
 import type { Env } from '../../types';
 
@@ -131,5 +133,44 @@ describe('remakeSentenceClip', () => {
     const out = await remakeSentenceClip(env({ E2E_TEST_MODE: undefined }), 's1', { tts: maker });
     expect(out).toMatchObject({ status: 'ready', audio_url: 'generated/s1-sentence_new.mp3' });
     expect(seen).toEqual([expect.objectContaining({ priority: 'interactive', maxWaitMs: 8_000, stayOnBusy: true })]);
+  });
+});
+
+describe('with a voice pool (docs/AUDIO.md "Voice pool")', () => {
+  const M = 'Chinese (Mandarin)_';
+  const POOL = [HOUSE_MINIMAX_VOICE, `${M}News_Anchor`, `${M}Gentleman`];
+  const usePool = async () => {
+    await saveTtsConfig(db as unknown as D1Database, { ...cloneTtsConfig(), voice_pool: POOL.map((id) => ({ id, speed_factor: 1 })) } as TtsConfig, null);
+    clearTtsConfigCache();
+  };
+  const voiceOf = (id: string) => {
+    const stmt = db.raw.prepare('SELECT audio_voice FROM note_sentences WHERE id = ?');
+    stmt.bind([id]);
+    stmt.step();
+    const v = stmt.getAsObject().audio_voice as string | null;
+    stmt.free();
+    return v;
+  };
+  const me = async (token: string) =>
+    (await (await worker.fetch(new Request('http://localhost/api/auth/me', { headers: { Authorization: `Bearer ${token}` } }), env(), ctx)).json()) as { sentence_voice_pool?: number };
+
+  it('/api/auth/me says how many voices (1 = the house voice only): the menu then says "· another voice"', async () => {
+    expect((await me(owner)).sentence_voice_pool).toBe(1);
+    await usePool();
+    expect((await me(owner)).sentence_voice_pool).toBe(3);
+  });
+
+  it('the route remakes the clip in ANOTHER pool voice than the one he heard (avoidVoice), every time', async () => {
+    await usePool();
+    // The voice the sentence was spoken in: the pool's own pick for this text.
+    const heard = pickPoolVoice(POOL.map((id) => ({ id })), '没有咖啡了，他只好喝茶。')!.id;
+    db.raw.run(`UPDATE note_sentences SET audio_voice = '${heard}' WHERE id = 's1'`);
+    expect((await call('/api/sentences/s1/regenerate-audio', owner)).status).toBe(200);
+    const first = voiceOf('s1');
+    expect(POOL).toContain(first);
+    expect(first).not.toBe(heard);
+    // Asked again: away from the voice it has now.
+    expect((await call('/api/sentences/s1/regenerate-audio', owner)).status).toBe(200);
+    expect(voiceOf('s1')).not.toBe(first);
   });
 });

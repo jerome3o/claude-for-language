@@ -49,6 +49,12 @@ export interface TTSOptions {
    * account pause or a failure still moves on to the next provider, as always.
    */
   stayOnBusy?: boolean;
+  /**
+   * A stored SENTENCE clip's pool voice (docs/AUDIO.md "Voice pool"): MiniMax speaks it in this
+   * voice at this speed and the clip records `hash` (current like the house voice's). Another
+   * provider (a backup) ignores it and speaks its own default voice, as for any stored clip.
+   */
+  poolVoice?: { voice: string; speed: number; hash: string };
 }
 
 // ---------- R2 storage ----------
@@ -314,6 +320,8 @@ export async function synthesizeOrdered(
     ticket?: TtsTicket | null;
     /** TTSOptions.stayOnBusy: a rate limit never falls through to the next provider. */
     stayOnBusy?: boolean;
+    /** MiniMax only: speak this voice at this speed (a stored sentence clip's pool voice). Other providers ignore it. */
+    minimaxVoice?: { voice: string; speed: number };
   },
   config?: TtsConfig,
 ): Promise<OrderedOutcome> {
@@ -323,7 +331,9 @@ export async function synthesizeOrdered(
   for (const providerId of usable) {
     const { voice, rate, style, emotion } = req.conversation
       ? conversationProviderVoice(providerId, cfg, { voiceId: req.voiceId, speed: req.conversation.speed, delivery: req.conversation.delivery })
-      : { ...providerVoice(providerId, cfg, { voiceId: req.voiceId, speed: req.speed }), style: undefined, emotion: undefined };
+      : providerId === 'minimax' && req.minimaxVoice
+        ? { voice: req.minimaxVoice.voice, rate: req.minimaxVoice.speed, style: undefined, emotion: undefined }
+        : { ...providerVoice(providerId, cfg, { voiceId: req.voiceId, speed: req.speed }), style: undefined, emotion: undefined };
     const out = await callProviderTTS(env, providerId, { text, voice, rate, style, emotion }, {
       priority: req.priority,
       maxWaitMs: req.maxWaitMs,
@@ -368,6 +378,7 @@ export async function generateTTSDetailed(
     book: options.book,
     ticket: options.ticket,
     stayOnBusy: options.stayOnBusy,
+    ...(options.poolVoice ? { minimaxVoice: { voice: options.poolVoice.voice, speed: options.poolVoice.speed } } : {}),
   }, config);
   if (!out.ok) {
     if (!out.rateLimited) console.warn('[TTS] no provider could make the clip:', out.reason);
@@ -383,7 +394,10 @@ export async function generateTTSDetailed(
       model: out.model,
       voice: out.voice,
       speed: out.rate,
-      settingsHash: houseDefaults ? storedClipHash(out.provider, config, env) : null,
+      settingsHash:
+        out.provider === 'minimax' && options.poolVoice
+          ? options.poolVoice.hash
+          : houseDefaults ? storedClipHash(out.provider, config, env) : null,
     },
   };
 }

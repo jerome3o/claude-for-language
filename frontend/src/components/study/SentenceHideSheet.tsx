@@ -32,6 +32,8 @@ export interface SentenceNewAudioControl {
   offline: boolean;
   /** The last try's problem, in words (busy / failed / the hourly cap). */
   error?: string | null;
+  /** "🔁 New audio", or "🔁 New audio · another voice" with a voice pool of 2+ (`sentenceNewAudioLabel`). */
+  label?: string;
   onNewAudio: () => void;
 }
 
@@ -76,7 +78,7 @@ export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudi
                   <>
                     <span className="sentence-new-audio-spinner" aria-hidden="true" /> {SENTENCE_NEW_AUDIO_MAKING}
                   </>
-                ) : SENTENCE_NEW_AUDIO}
+                ) : newAudio.label ?? SENTENCE_NEW_AUDIO}
               </button>
               <p
                 className={`sentence-new-audio-note${newAudio.error && !newAudio.offline ? ' is-error' : ''}`}

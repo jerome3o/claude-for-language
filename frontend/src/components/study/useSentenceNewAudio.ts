@@ -8,7 +8,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   SENTENCE_NEW_AUDIO_BUSY,
   SENTENCE_NEW_AUDIO_FAILED,
+  sentenceNewAudioLabel,
 } from '@shared/study/sentenceHistory';
+import { readSentenceVoicePool } from '../../services/sentenceVoicePool';
 import { remakeSentenceAudio } from '../../services/sentence-sets';
 import { isEffectivelyOffline } from '../../services/offlineMode';
 import { useNetwork } from '../../contexts/NetworkContext';
@@ -71,6 +73,8 @@ export function useSentenceNewAudio(where: 'list' | 'round', onReady: (row: NewA
       making: !!mine?.making,
       offline: !isOnline || isEffectivelyOffline(),
       error: mine?.error ?? null,
+      // A voice pool of 2+: the remake is spoken by another voice (docs/AUDIO.md "Voice pool").
+      label: sentenceNewAudioLabel(readSentenceVoicePool()),
       onNewAudio: () => void run(row),
     };
   };
