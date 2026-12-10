@@ -9,17 +9,19 @@ import {
   explainSentenceText,
   translateNoteSentence,
   ensureSentenceAudio as ensureSentenceAudioApi,
+  regenerateSentenceAudio,
+  apiErrorStatus,
   topUpSentenceSetsApi,
   GenerateSentenceSetOptions,
 } from '../api/client';
 import { SentenceBriefExplanation } from '../types';
-import { preCacheAudio } from './audioCache';
+import { forgetCachedAudio, getAudioWithCache, preCacheAudio } from './audioCache';
 import { isEffectivelyOffline } from './offlineMode';
 import { listenContextRows, listenNaturalCount, listenSimpleCount, listenTopUpPlan } from '@shared/study/listenContext';
 import { withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
 import { isContrivedSentence } from '@shared/study/sentenceFocus';
 import { productionSentenceApplies, productionTopUpWant } from '@shared/study/productionSentence';
-import { isCardSentenceKey } from '@shared/study/cardSentence';
+import { CARD_SENTENCE_SUFFIX, isCardSentenceKey } from '@shared/study/cardSentence';
 import { sentenceHistoryKey } from '@shared/study/sentenceHistory';
 import { getSentenceStats, requestMoreSentencesBatch } from './sentencePractice';
 
@@ -186,6 +188,55 @@ export async function ensureSentenceAudio(sentenceId: string): Promise<string | 
     return url;
   }
   return answer.status === 'queued' ? 'coming' : null;
+}
+
+/**
+ * 🔁 New audio on one sentence (docs/AUDIO.md "New audio on one sentence"): the server remakes the row's clip
+ * now (first stored-clip provider, interactive). The new key goes onto the device's row (the card's own
+ * sentence: its note's clue clip too) and is downloaded into the audio cache, so the next play and offline
+ * use get it; the old key's cached copy is dropped. Offline → nothing asked. Never hangs (a 30 s timeout).
+ */
+export type SentenceNewAudioResult =
+  | { kind: 'ready'; url: string }
+  | { kind: 'offline' }
+  | { kind: 'busy' }
+  /** The hourly cap: `message` is the server's words. */
+  | { kind: 'limited'; message: string }
+  | { kind: 'failed' };
+
+export const SENTENCE_NEW_AUDIO_TIMEOUT_MS = 30_000;
+
+const deviceOnline = (): boolean => navigator.onLine !== false;
+
+export async function remakeSentenceAudio(
+  row: { id: string; note_id?: string | null; audio_url?: string | null },
+  opts: { timeoutMs?: number } = {},
+): Promise<SentenceNewAudioResult> {
+  if (!deviceOnline() || isEffectivelyOffline()) return { kind: 'offline' };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? SENTENCE_NEW_AUDIO_TIMEOUT_MS);
+  let url: string;
+  try {
+    const answer = await regenerateSentenceAudio(row.id, ctrl.signal);
+    if (answer?.status !== 'ready' || !answer.audio_url) return { kind: 'failed' };
+    url = answer.audio_url;
+  } catch (err) {
+    const status = apiErrorStatus(err);
+    if (status === 503) return { kind: 'busy' };
+    if (status === 429) return { kind: 'limited', message: err instanceof Error ? err.message : '' };
+    // No status: the network dropped (or the timeout) — treat as no connection.
+    if (status === undefined && (ctrl.signal.aborted || !deviceOnline())) return { kind: 'offline' };
+    return { kind: 'failed' };
+  } finally {
+    clearTimeout(timer);
+  }
+  await db.noteSentences.update(row.id, { audio_url: url }).catch(() => 0);
+  const cardNote = row.id.endsWith(CARD_SENTENCE_SUFFIX) ? row.id.slice(0, -CARD_SENTENCE_SUFFIX.length) : null;
+  if (cardNote) await db.notes.update(cardNote, { sentence_clue_audio_url: url }).catch(() => 0);
+  if (row.audio_url && row.audio_url !== url) void forgetCachedAudio(row.audio_url);
+  // On the device before it plays (the caller plays it from the cache).
+  await getAudioWithCache(url).catch(() => null);
+  return { kind: 'ready', url };
 }
 
 /**

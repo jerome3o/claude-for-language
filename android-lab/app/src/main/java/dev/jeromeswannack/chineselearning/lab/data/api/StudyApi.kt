@@ -272,6 +272,13 @@ data class SentenceAudioAnswer(val status: String = "failed", val audio_url: Str
 suspend fun Api.ensureSentenceAudio(sentenceId: String): SentenceAudioAnswer =
     post<SentenceAudioAnswer>("/api/sentences/${enc(sentenceId)}/ensure-audio")
 
+/**
+ * 🔁 New audio (docs/AUDIO.md "New audio on one sentence"): the row's clip remade now → status "ready" + audio_url.
+ * A busy voice (503), a failure (502) or the hourly cap (429) throws [dev.jeromeswannack.chineselearning.lab.data.HttpException].
+ */
+suspend fun Api.regenerateSentenceAudio(sentenceId: String): SentenceAudioAnswer =
+    post<SentenceAudioAnswer>("/api/sentences/${enc(sentenceId)}/regenerate-audio")
+
 suspend fun Api.explainSentence(sentenceId: String): SentenceExplanation =
     post<ExplanationAnswer>("/api/sentences/${enc(sentenceId)}/explain").explanation
 

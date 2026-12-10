@@ -266,6 +266,23 @@ export const SENTENCE_HIDE_HINT = 'It won’t come up in the Sentence round or t
 export const SENTENCE_HIDDEN_TOAST = 'Sentence hidden';
 export const SENTENCE_SHOW_AGAIN = 'Show again';
 
+/**
+ * 🔁 New audio, in the same long-press menu (docs/AUDIO.md "New audio on one sentence"; Lab: core
+ * SentenceHistory.NEW_AUDIO…): the sentence's clip made again now by the first stored-clip provider, then played.
+ */
+export const SENTENCE_NEW_AUDIO = '🔁 New audio';
+/** With a voice pool of 2+ voices (docs/AUDIO.md "Voice pool") the remake is spoken by ANOTHER voice — and says so. */
+export const SENTENCE_NEW_AUDIO_OTHER_VOICE = '🔁 New audio · another voice';
+/** The action's label for a voice pool of `poolSize` voices (`/api/auth/me` `sentence_voice_pool`; null = unknown). */
+export function sentenceNewAudioLabel(poolSize: number | null | undefined): string {
+  return typeof poolSize === 'number' && poolSize >= 2 ? SENTENCE_NEW_AUDIO_OTHER_VOICE : SENTENCE_NEW_AUDIO;
+}
+export const SENTENCE_NEW_AUDIO_HINT = 'Sounds wrong? Make this sentence’s audio again.';
+export const SENTENCE_NEW_AUDIO_MAKING = 'Making new audio…';
+export const SENTENCE_NEW_AUDIO_OFFLINE = 'Needs a connection';
+export const SENTENCE_NEW_AUDIO_BUSY = 'The voice is busy — try again in a minute.';
+export const SENTENCE_NEW_AUDIO_FAILED = 'Couldn’t make new audio — try again later.';
+
 /** The list's ⋯: "Show hidden (2)". */
 export function showHiddenLabel(count: number): string {
   return `Show hidden (${count})`;

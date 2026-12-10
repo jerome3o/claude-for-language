@@ -16,6 +16,17 @@ object SentenceHistory {
     const val HIDE_HINT = "It won’t come up in the Sentence round or the list again. Why?"
     const val HIDDEN_TOAST = "Sentence hidden"
     const val SHOW_AGAIN = "Show again"
+    /** 🔁 New audio in the same long-press menu (docs/AUDIO.md "New audio on one sentence"). */
+    const val NEW_AUDIO = "🔁 New audio"
+    /** With a voice pool of 2+ voices the remake is spoken by ANOTHER voice — and says so. */
+    const val NEW_AUDIO_OTHER_VOICE = "🔁 New audio · another voice"
+    /** `sentenceNewAudioLabel`: the action's label for a voice pool of [poolSize] voices (null = unknown). */
+    fun newAudioLabel(poolSize: Int?): String = if (poolSize != null && poolSize >= 2) NEW_AUDIO_OTHER_VOICE else NEW_AUDIO
+    const val NEW_AUDIO_HINT = "Sounds wrong? Make this sentence’s audio again."
+    const val NEW_AUDIO_MAKING = "Making new audio…"
+    const val NEW_AUDIO_OFFLINE = "Needs a connection"
+    const val NEW_AUDIO_BUSY = "The voice is busy — try again in a minute."
+    const val NEW_AUDIO_FAILED = "Couldn’t make new audio — try again later."
 
     /** `LISTEN_CONTEXT_MODE`: the mode of a `heard` event (played on a listening card's "Listen in context" question). */
     const val LISTEN_CONTEXT_MODE = "listen_context"

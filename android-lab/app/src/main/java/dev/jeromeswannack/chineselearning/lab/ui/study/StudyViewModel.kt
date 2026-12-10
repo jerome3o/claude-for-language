@@ -21,6 +21,7 @@ import dev.jeromeswannack.chineselearning.lab.data.api.studyNote
 import dev.jeromeswannack.chineselearning.lab.data.api.transcribe
 import dev.jeromeswannack.chineselearning.lab.data.api.liveTranscriptionSession
 import dev.jeromeswannack.chineselearning.lab.fx.Sounds
+import dev.jeromeswannack.chineselearning.lab.core.CardSentence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1920,6 +1921,33 @@ class StudyViewModel(
             answer.status == "queued" -> SentenceAudioWait.COMING
             else -> null
         }
+    }
+
+    /**
+     * 🔁 New audio in a sentence's long-press menu (docs/AUDIO.md "New audio on one sentence"): the row's clip remade
+     * now ([CardTools.remakeSentenceAudio]: on the device before it plays); the card shows it. Offline → nothing
+     * asked. `study.sentence_new_audio` with the outcome, where and the wait.
+     */
+    /** The action's label: "· another voice" with a voice pool of 2+ (the account's, cached from /api/auth/me). */
+    fun newAudioLabel(): String = dev.jeromeswannack.chineselearning.lab.core.SentenceHistory.newAudioLabel(app.prefs.sentenceVoicePool.takeIf { it > 0 })
+
+    suspend fun remakeSentenceAudio(sentenceId: String, where: String): NewAudioResult {
+        val v = currentView() ?: return NewAudioResult.Failed
+        val started = System.currentTimeMillis()
+        val result = if (!app.online.value || studyPrefs.forcedOffline.value) NewAudioResult.Offline
+        else try {
+            tools.remakeSentenceAudio(v.note.id, sentenceId)?.let { NewAudioResult.Ready(it) } ?: NewAudioResult.Failed
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NewAudioResult.of(e)
+        }
+        app.analytics.track("study.sentence_new_audio", mapOf("outcome" to result.outcome, "where" to where, "ms" to System.currentTimeMillis() - started))
+        if (result is NewAudioResult.Ready) {
+            showSentences(v.note.id, withContext(Dispatchers.IO) { repo.dao.sentencesFor(v.note.id) })
+            if (sentenceId == CardSentence.id(v.note.id)) withContext(Dispatchers.IO) { repo.dao.note(v.note.id) }?.let(::showNote)
+        }
+        return result
     }
 
     /** "Listen in context": the listening card's question-side numbers, once answered. */

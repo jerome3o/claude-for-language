@@ -4,7 +4,7 @@
  * ▶ only once answered — any two right finish it (the answer opens), a miss offers Try again, Skip
  * always goes to the answer and says the gate still applies there.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { passRoundDoneCheer } from '@shared/homework/pass-angles';
@@ -159,6 +159,12 @@ async function render(opts: { note?: typeof NOTE; onDone?: () => void; onSkip?: 
   await act(async () => root.render(<Harness />));
   await flush();
 }
+
+// The first import of the round (and everything it pulls in) is slow on a cold, busy machine: once, up front,
+// so it never eats into the first test's 5 s.
+beforeAll(async () => {
+  await import('./SentenceRound');
+}, 60_000);
 
 beforeEach(() => {
   host = document.createElement('div');

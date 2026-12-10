@@ -268,6 +268,14 @@ class Prefs(context: Context) {
      * /api/sync/changes or a save; [SentenceStyleStore.style] follows it. Only Settings reads it — the server
      * writes the sentences.
      */
+    /**
+     * `/api/auth/me` `sentence_voice_pool` (docs/AUDIO.md "Voice pool"; 0 = unknown): with 2+ the sentence long-press
+     * menu says "🔁 New audio · another voice" (core SentenceHistory.newAudioLabel).
+     */
+    var sentenceVoicePool: Int
+        get() = sp.getInt("sentence_voice_pool", 0)
+        set(v) = sp.edit().putInt("sentence_voice_pool", v).apply()
+
     var sentenceStyle: String
         get() = dev.jeromeswannack.chineselearning.lab.core.SentenceStyle.of(sp.getString("sentence_style", null))
         set(v) {

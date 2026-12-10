@@ -94,6 +94,7 @@ object AnalyticsEvents {
         ev("study.sentence_answer_check", "study", listOf("verdict", "retry", "input", "cached", "ms", "card_type", "where")),
         ev("study.read_take_check", "study", listOf("verdict", "retry", "input", "cached", "ms", "card_type", "where")),
         ev("study.sentence_hidden", "study", listOf("reason", "where", "unhidden")),
+        ev("study.sentence_new_audio", "study", listOf("outcome", "where", "ms")),
         ev("study.sentence_topup_requested", "study", listOf("why", "count", "queued")),
         ev("study.listen_context", "study", listOf("sentences_played", "word_first_prompt_shown", "played_word_anyway", "real_played")),
         ev("study.listen_context_shown", "study", listOf("shown", "fresh", "heard_before", "real", "flagged")),
