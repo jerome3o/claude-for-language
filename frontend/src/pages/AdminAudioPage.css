@@ -485,3 +485,123 @@
   font-size: 1.25rem;
   cursor: pointer;
 }
+
+/* ---- voice pool (docs/AUDIO.md "Voice pool") ---- */
+.audio-pool {
+  margin-top: 0.75rem;
+}
+
+.audio-pool-sample-text {
+  font-size: 0.875rem;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.audio-pool-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+}
+
+@media (min-width: 1024px) {
+  .audio-pool-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.audio-pool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 0.5rem 0.625rem;
+  min-width: 0;
+}
+
+.audio-pool-row.on {
+  border-color: var(--color-primary);
+}
+
+.audio-pool-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.audio-pool-check input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+  accent-color: var(--color-primary);
+}
+
+.audio-pool-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  min-width: 0;
+  font-size: 0.9375rem;
+}
+
+.audio-pool-gender {
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.audio-pool-gender.female {
+  background: #fce7f3;
+  color: #9d174d;
+}
+
+.audio-pool-house {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.audio-pool-note {
+  flex-basis: 100%;
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+  overflow-wrap: anywhere;
+}
+
+.audio-pool-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-shrink: 0;
+}
+
+.audio-pool-speed {
+  min-height: 44px;
+  font-size: 1rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  max-width: 6.5rem;
+}
+
+.audio-pool-excluded {
+  color: #92400e;
+}
+
+.audio-pool-minimax {
+  max-height: 320px;
+}

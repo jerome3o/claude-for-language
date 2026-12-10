@@ -20,6 +20,7 @@ import type { TtsPriority } from './bucket';
 import { clipSignature, settingsHash, TTS_MODEL } from './settings';
 import { storedClipPolicy, type StoredClipPolicy } from './config';
 import { noteIdOfCardSentence, syncCardSentences } from '../../db/card-sentence';
+import { pickPoolVoice } from '@shared/tts/voicePool';
 
 export type ClipKind = 'word' | 'clue' | 'sentence';
 export interface ClipTarget {
@@ -63,6 +64,30 @@ export interface EnsureClipOptions {
   requeue?: boolean;
   /** The slot booked on an earlier delivery. */
   ticket?: TtsTicket | null;
+  /**
+   * A sentence clip remade on purpose (🔁 New audio · another voice): pick a pool voice other
+   * than this one when the pool has more than one (docs/AUDIO.md "Voice pool").
+   */
+  avoidVoice?: string | null;
+}
+
+/**
+ * The pool voice a SENTENCE clip (card sentence clue, sentence-set row) of `text` is made in
+ * (docs/AUDIO.md "Voice pool"): deterministic per sentence text, so a sentence keeps its voice
+ * across copies and remakes. Null = speak the house voice as before — a word clip, or a pool of
+ * one voice.
+ */
+export function poolVoiceFor(
+  kind: ClipKind,
+  text: string,
+  policy: Pick<StoredClipPolicy, 'pool'>,
+  avoid?: string | null,
+): { voice: string; speed: number; hash: string } | null {
+  if (kind === 'word') return null;
+  const pool = policy.pool ?? [];
+  if (pool.length < 2) return null;
+  const v = pickPoolVoice(pool, text, { avoid });
+  return v ? { voice: v.id, speed: v.speed, hash: v.hash } : null;
 }
 
 /**
@@ -110,8 +135,11 @@ export function clipIsCurrent(
 /** The settings hash a new clip records (null = custom settings, never current). */
 function signatureHashOf(r: { provider: string; voice: string; speed: number; settingsHash?: string | null }, policy: StoredClipPolicy): string | null {
   if (r.settingsHash !== undefined) return r.settingsHash;
-  // A maker that doesn't say (tests, old callers): a MiniMax clip in the house voice + speed.
-  if (r.provider === 'minimax' && settingsHash(TTS_MODEL, r.voice, r.speed) === policy.hashes.minimax) return policy.hashes.minimax;
+  // A maker that doesn't say (tests, old callers): a MiniMax clip in the house voice + speed, or a pool voice at its speed.
+  if (r.provider === 'minimax') {
+    const h = settingsHash(TTS_MODEL, r.voice, r.speed);
+    if (h === policy.hashes.minimax || (policy.pool ?? []).some((v) => v.hash === h)) return h;
+  }
   return null;
 }
 
@@ -413,9 +441,11 @@ export async function ensureClip(env: Env, target: ClipTarget, opts: EnsureClipO
   const tts = opts.tts ?? generateTTSDetailed;
   // Book a slot only for a message that must come back (the backfill won't find its clip).
   const book = !!opts.requeue && !findable;
+  const poolVoice = poolVoiceFor(target.kind, text, policy, opts.avoidVoice);
   const made = await tts(env, text, keyIdFor(target, row), {
     priority: opts.priority,
     maxWaitMs: opts.maxWaitMs,
+    ...(poolVoice ? { poolVoice } : {}),
     ...(book ? { book: true } : {}),
     ...(opts.ticket ? { ticket: opts.ticket } : {}),
   });

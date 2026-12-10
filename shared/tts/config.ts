@@ -53,7 +53,22 @@ export interface TtsConfig {
    * 1–60; null = no limit (every backup clip is remade). docs/AUDIO.md "Upgrade window".
    */
   upgrade_backup_window_days: number | null;
+  /**
+   * The MiniMax voices new stored SENTENCE clips (sentence sets, card sentence clues) are spread
+   * over, picked by ear on /admin/audio (docs/AUDIO.md "Voice pool"). The house voice
+   * (`providers.minimax.voices.default`) is always in it (`effectiveVoicePool`); a clip made in any
+   * pool voice on the current model counts as current, so adding a voice never remakes a clip.
+   * Default: just the house voice (= one voice, as before).
+   */
+  voice_pool: TtsPoolVoice[];
   providers: Record<TtsProviderId, TtsProviderConfig>;
+}
+
+/** One voice of the pool: a MiniMax voice id and how its pace compares with the card speed. */
+export interface TtsPoolVoice {
+  id: string;
+  /** Card speed × this (0.8–1.2; 1 = the card speed): evens out a voice that speaks noticeably faster or slower. */
+  speed_factor: number;
 }
 
 export interface TtsVoiceOption {
@@ -75,6 +90,39 @@ export const MINIMAX_VOICES: readonly TtsVoiceOption[] = [
   { id: 'presenter_male', name: 'Presenter (male)', gender: 'male' },
   { id: 'audiobook_male_1', name: 'Audiobook narrator (male)', gender: 'male' },
 ];
+
+/** The house voice every word clip is spoken in (and the pool's first voice). */
+export const HOUSE_MINIMAX_VOICE = 'Chinese (Mandarin)_Radio_Host';
+
+/**
+ * The MiniMax voices that may go in the voice pool (docs/AUDIO.md "Voice pool"): MiniMax's own
+ * "Chinese (Mandarin)_" system voices (platform.minimax.io → System voice IDs; the admin's
+ * `GET /api/admin/audio/minimax-voices` lists them live), kept to adult, neutral, clear standard
+ * Mandarin speakers. Left out (Dec 2026): Cantonese and every regional / accented voice
+ * (HK Flight Attendant, Southern Young Man), children and teens (every "Boy" / "Girl" voice,
+ * Cute Spirit), elderly caricatures (Humorous Elder, Kind-hearted Elder, Gentle Senior),
+ * sweet / soft / breathy female voices (Sweet Lady, Soft Girl, Warm Bestie, Wise Women) and
+ * character / performance voices (Lyrical Voice, Stubborn Friend, Unrestrained Young Man, Arrogant
+ * Miss). `voicePoolExclusion` (shared/tts/voicePool.ts) is the rule; a test keeps this list clean.
+ */
+export const MINIMAX_POOL_VOICES: readonly TtsVoiceOption[] = [
+  { id: HOUSE_MINIMAX_VOICE, name: 'Radio Host', gender: 'male', note: 'The house voice: every clip until now' },
+  { id: 'Chinese (Mandarin)_News_Anchor', name: 'News Anchor', gender: 'female', note: 'Newsreader, crisp and neutral' },
+  { id: 'Chinese (Mandarin)_Male_Announcer', name: 'Male Announcer', gender: 'male', note: 'Announcer, crisp and neutral' },
+  { id: 'Chinese (Mandarin)_Gentleman', name: 'Gentleman', gender: 'male', note: 'Formal, clear adult man' },
+  { id: 'Chinese (Mandarin)_Sincere_Adult', name: 'Sincere Adult', gender: 'male', note: 'Plain, friendly adult man' },
+  { id: 'Chinese (Mandarin)_Reliable_Executive', name: 'Reliable Executive', gender: 'male', note: 'Steady, businesslike man' },
+  { id: 'Chinese (Mandarin)_Gentle_Youth', name: 'Gentle Youth', gender: 'male', note: 'Calm young adult man' },
+  { id: 'Chinese (Mandarin)_Mature_Woman', name: 'Mature Woman', gender: 'female', note: 'Adult woman, low register: listen first' },
+  { id: 'Chinese (Mandarin)_Kind-hearted_Antie', name: 'Kind-hearted Auntie', gender: 'female', note: 'Friendly middle-aged woman' },
+  { id: 'Chinese (Mandarin)_Warm-HeartedAunt', name: 'Warm-hearted Aunt', gender: 'female', note: 'Friendly middle-aged woman' },
+];
+
+/** At most this many voices in the pool (each adds a settings hash to the "current" test). */
+export const VOICE_POOL_MAX = 12;
+/** A pool voice's speed factor: 0.8–1.2 (1 = the card speed). */
+export const POOL_SPEED_FACTOR_MIN = 0.8;
+export const POOL_SPEED_FACTOR_MAX = 1.2;
 
 /**
  * Azure zh-CN voices (learn.microsoft.com language-support + high-definition-voices,
@@ -158,11 +206,12 @@ export const DEFAULT_TTS_CONFIG: TtsConfig = {
   live_order: ['minimax', 'google'],
   upgrade_backup_clips: true,
   upgrade_backup_window_days: null,
+  voice_pool: [{ id: HOUSE_MINIMAX_VOICE, speed_factor: 1 }],
   providers: {
     minimax: {
       enabled: true,
       max_rpm: 55,
-      voices: { default: 'Chinese (Mandarin)_Radio_Host', female: 'Chinese (Mandarin)_News_Anchor', male: 'Chinese (Mandarin)_Male_Announcer' },
+      voices: { default: HOUSE_MINIMAX_VOICE, female: 'Chinese (Mandarin)_News_Anchor', male: 'Chinese (Mandarin)_Male_Announcer' },
       speed_factor: 1,
       conversation_rate: 0.85,
     },
@@ -303,7 +352,52 @@ export function mergeTtsConfig(base: TtsConfig, input: unknown): { config: TtsCo
       }
     }
   }
+  if (o.voice_pool !== undefined) {
+    const pool = pickVoicePool(o.voice_pool, config.providers.minimax.voices.default, problems);
+    if (pool) config.voice_pool = pool;
+  }
   return { config, problems };
+}
+
+/**
+ * Validate a voice pool: a list of `{ id, speed_factor? }` (or bare ids), each a curated pool voice
+ * (`MINIMAX_POOL_VOICES`) or the house voice, at most `VOICE_POOL_MAX`, no repeats.
+ */
+function pickVoicePool(v: unknown, house: string, problems: string[]): TtsPoolVoice[] | undefined {
+  if (!Array.isArray(v)) {
+    problems.push('voice_pool must be a list of voices');
+    return undefined;
+  }
+  const before = problems.length;
+  const out: TtsPoolVoice[] = [];
+  for (const raw of v) {
+    const entry = typeof raw === 'string' ? { id: raw } : raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const id = entry && typeof entry.id === 'string' ? entry.id.trim() : '';
+    if (!id) {
+      problems.push('voice_pool: every entry needs a voice id');
+      continue;
+    }
+    if (id !== house && !MINIMAX_POOL_VOICES.some((x) => x.id === id)) {
+      problems.push(`voice_pool: "${id}" is not one of the curated Mandarin voices`);
+      continue;
+    }
+    if (out.some((x) => x.id === id)) {
+      problems.push(`voice_pool: "${id}" is listed twice`);
+      continue;
+    }
+    let factor = 1;
+    if (entry!.speed_factor !== undefined) {
+      const n = entry!.speed_factor;
+      if (typeof n !== 'number' || !Number.isFinite(n) || n < POOL_SPEED_FACTOR_MIN || n > POOL_SPEED_FACTOR_MAX) {
+        problems.push(`voice_pool: "${id}" speed_factor must be between ${POOL_SPEED_FACTOR_MIN} and ${POOL_SPEED_FACTOR_MAX}`);
+        continue;
+      }
+      factor = Math.round(n * 100) / 100;
+    }
+    out.push({ id, speed_factor: factor });
+  }
+  if (out.length > VOICE_POOL_MAX) problems.push(`voice_pool: at most ${VOICE_POOL_MAX} voices`);
+  return problems.length === before ? out : undefined;
 }
 
 /** A stored row → a usable config (bad or missing parts fall back to the defaults, never throw). */

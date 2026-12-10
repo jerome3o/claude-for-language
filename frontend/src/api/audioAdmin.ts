@@ -87,9 +87,51 @@ export interface AudioSettingsView {
     upgrade_window?: { days: number; providers: TtsProviderId[] } | null;
     rates: Record<TtsProviderId, { cards: number; conversations: number }>;
   };
+  /** docs/AUDIO.md "Voice pool" (absent from an older worker). */
+  voice_pool?: {
+    catalogue: TtsVoiceOption[];
+    effective: Array<{ id: string; speed_factor: number; speed: number; hash: string }>;
+    sample_text: string;
+  };
   updated_at: string | null;
   updated_by: string | null;
   azure_region_voices?: AzureRegionVoices;
+}
+
+export interface PoolSample {
+  audio_base64: string;
+  content_type: string;
+  voice: string;
+  speed: number;
+  text: string;
+  cached: boolean;
+}
+
+/** ▶ on a pool voice: the pool sample sentence at the card speed × factor (made once on the server, then kept). */
+export function getPoolSample(input: { voice: string; speed_factor: number }): Promise<PoolSample> {
+  return apiFetch<PoolSample>('/admin/audio/pool-sample', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export interface MiniMaxVoiceRow {
+  voice_id: string;
+  voice_name: string;
+  description: string[];
+  curated: boolean;
+  in_pool: boolean;
+  /** Why the curation rule keeps it out of the pool (null = allowed). */
+  excluded: string | null;
+}
+
+export interface MiniMaxVoiceList {
+  voices: MiniMaxVoiceRow[];
+  total_system_voices: number;
+  other_languages: number;
+  missing_from_minimax: string[];
+}
+
+/** MiniMax's own Mandarin system voices, live (Get Voice API; read-only). */
+export function getMiniMaxVoices(): Promise<MiniMaxVoiceList> {
+  return apiFetch<MiniMaxVoiceList>('/admin/audio/minimax-voices');
 }
 
 export function getAudioSettings(opts: { azureVoices?: boolean } = {}): Promise<AudioSettingsView> {
