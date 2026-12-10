@@ -212,7 +212,7 @@ export function registerAdminTools(ctx: ToolContext): void {
 
   server.tool(
     'audio_settings_get',
-    'ADMIN ONLY. Read-only. Which TTS provider speaks and in what order: `settings` = { stored_order (providers tried for clips that are KEPT: word / card sentence / sentence-set clips, lesson + chat clips cached on devices), live_order (played once: chat Read-aloud fallback, role-play replies), upgrade_backup_clips (remake a backup provider\'s clips with the first provider once it is available again), upgrade_backup_window_days (1–60 or null: with upgrade on, only the backup clips of notes that come up within N days are remade — cards due by the end of the owner\'s study day + N days, ⚡ bumped, Up next, open one-off homework; null = every backup clip), providers: { minimax | azure | google: { enabled, max_rpm, voices: { default, female, male }, speed_factor (card clips: rate = 1 + (app speed − 1) × factor), conversation_rate (the provider\'s own rate for conversation exercises, default until a learner picks one) } } }; `defaults` (MiniMax only for stored, Google live fallback); `catalogue` (curated voices per provider); `providers` (configured? missing secrets, account problem, learned RPM, last success / error); `effective` (the orders minus disabled / unconfigured providers, which providers\' clips are current, the rates cards (0.6) and conversations are spoken at). `azure_voices: true` also lists the zh-CN voices Azure offers in its region (proves the key works).',
+    'ADMIN ONLY. Read-only. Which TTS provider speaks and in what order: `settings` = { stored_order (providers tried for clips that are KEPT: word / card sentence / sentence-set clips, lesson + chat clips cached on devices), live_order (played once: chat Read-aloud fallback, role-play replies), upgrade_backup_clips (remake a backup provider\'s clips with the first provider once it is available again), upgrade_backup_window_days (1–60 or null: with upgrade on, only the backup clips of notes that come up within N days are remade — cards due by the end of the owner\'s study day + N days, ⚡ bumped, Up next, open one-off homework; null = every backup clip), providers: { minimax | azure | google: { enabled, max_rpm, voices: { default, female, male }, speed_factor (card clips: rate = 1 + (app speed − 1) × factor), conversation_rate (the provider\'s own rate for conversation exercises, default until a learner picks one) } }, voice_pool: [{ id, speed_factor }] (the MiniMax voices new sentence clips are spread over; the house voice always in) }; `voice_pool` = { catalogue (the curated Mandarin voices), effective (the pool as it runs: house voice first, each voice\'s speed + settings hash), sample_text }; `defaults` (MiniMax only for stored, Google live fallback); `catalogue` (curated voices per provider); `providers` (configured? missing secrets, account problem, learned RPM, last success / error); `effective` (the orders minus disabled / unconfigured providers, which providers\' clips are current, the rates cards (0.6) and conversations are spoken at). `azure_voices: true` also lists the zh-CN voices Azure offers in its region (proves the key works).',
     { azure_voices: z.boolean().optional().describe('Also list the zh-CN voices of the configured Azure region (one read-only Azure call).') },
     async ({ azure_voices }) => guard(async () => jsonResult(await api.get('/api/admin/audio/settings', azure_voices ? { azure_voices: '1' } : undefined)))
   );
@@ -245,15 +245,37 @@ export function registerAdminTools(ctx: ToolContext): void {
           }),
         )
         .optional(),
+      voice_pool: z
+        .array(
+          z.union([
+            z.string(),
+            z.object({
+              id: z.string(),
+              speed_factor: z.number().min(0.8).max(1.2).optional().describe('Card speed × this for this voice (1 = the card speed; evens out a voice that speaks noticeably faster or slower).'),
+            }),
+          ]),
+        )
+        .max(12)
+        .optional()
+        .describe(
+          'The voice pool: MiniMax voices new stored SENTENCE clips (sentence sets, card sentence clues) are spread over, one per sentence (deterministic, male / female balanced); word clips keep the house voice. Only the curated Mandarin voices (`voice_pool.catalogue` in audio_settings_get; audio_minimax_voices lists MiniMax\'s own) are accepted; the house voice (providers.minimax.voices.default) is always in. Replaces the whole list. Adding a voice never remakes an existing clip; removing one makes its clips old voice (remade by the backfill). Jerome picks these by ear on /admin/audio — do not change it unless he asks.',
+        ),
       reset: z.boolean().optional().describe('true = every setting back to the defaults (the other fields are ignored).'),
     },
     async ({ reset, ...rest }) =>
       guard(async () => {
         if (reset) return jsonResult(await api.put('/api/admin/audio/settings', { reset: true }));
         const body = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
-        if (Object.keys(body).length === 0) return errorResult('Nothing to change: pass stored_order, live_order, upgrade_backup_clips, upgrade_backup_window_days, providers or reset.');
+        if (Object.keys(body).length === 0) return errorResult('Nothing to change: pass stored_order, live_order, upgrade_backup_clips, upgrade_backup_window_days, providers, voice_pool or reset.');
         return jsonResult(await api.put('/api/admin/audio/settings', body));
       })
+  );
+
+  server.tool(
+    'audio_minimax_voices',
+    'ADMIN ONLY. Read-only, no TTS cost: MiniMax\'s own "Chinese (Mandarin)_" system voices, live from its Get Voice API, each with MiniMax\'s description and `curated` (offered for the voice pool), `in_pool`, `excluded` (why the curation rule keeps it out: Cantonese, a dialect / regional accent, a child / teen / "girl", elderly, cute / sweet / soft / whispering, or a character voice; null = allowed). `missing_from_minimax` = curated ids MiniMax no longer lists. docs/AUDIO.md "Voice pool".',
+    {},
+    async () => guard(async () => jsonResult(await api.get('/api/admin/audio/minimax-voices')))
   );
 
   server.tool(

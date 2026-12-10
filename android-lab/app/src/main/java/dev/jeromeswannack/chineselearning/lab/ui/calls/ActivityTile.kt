@@ -40,6 +40,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -131,6 +133,8 @@ data class ActivityActions(
     val now: () -> Long = { System.currentTimeMillis() },
     /** 🎲 A new best was shown ([stars] 1–3; [role] a | b | solo) — analytics. */
     val gameBest: (kind: String, stars: Int, role: String) -> Unit = { _, _, _ -> },
+    /** 🇬🇧 "That wasn't English" tapped ([mine] = my own flag; [phase] play | reveal | done) — analytics. */
+    val englishDismissed: (kind: String, mine: Boolean, phase: String) -> Unit = { _, _, _ -> },
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
@@ -174,6 +178,8 @@ fun ActivityTile(
     headerAction: (@Composable () -> Unit)? = null,
     /** 🎲 The student's best per game (GET /api/calls/:id/game-bests): the ★ before this session decides "New best!". */
     bests: Map<String, CallGames.GameBest> = emptyMap(),
+    /** 🇬🇧 My mic's English check (Chinese only): "unavailable" shows a quiet note; the game is never blocked. */
+    englishCheck: String = "off",
 ) {
     val mine = CallActivities.rolesOf(s, me)
     val solo = mine.size == 2
@@ -254,8 +260,13 @@ fun ActivityTile(
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             val side = if (solo) "solo" else role
                             if (s.phase == ActivityPhases.REVEAL && !CallGames.playIsSession(s.spec.kind)) PlayStars(s, startBest, side, whole = false, actions)
+                            if (s.chineseOnly == true && s.phase != ActivityPhases.DONE) {
+                                EnglishFlags(v, if (CallGames.playIsSession(s.spec.kind)) null else s.round)
+                                if (englishCheck == "unavailable") Hint("🇬🇧 English check unavailable right now — the game plays on as normal.", Modifier.testTag("game-english-unavailable"))
+                            }
                             if (s.phase == ActivityPhases.DONE) {
                                 PlayStars(s, startBest, side, whole = true, actions)
+                                if (s.chineseOnly == true) EnglishFlags(v, null)
                                 DoneBody(v)
                             }
                             else when (s.spec.kind) {
@@ -1249,8 +1260,9 @@ private fun DoneBody(v: ActivityView) {
  */
 @Composable
 private fun PlayStars(s: ActivitySession, bestBefore: Int?, side: String, whole: Boolean, actions: ActivityActions) {
-    val score = (if (whole) CallGames.sessionBest(s.spec.kind, s.results) else CallGames.playScore(s.spec.kind, s.results, s.round)) ?: return
-    val fresh = score.stars > 0 && (if (whole) score.stars > (bestBefore ?: 0) else CallGames.isNewBest(bestBefore, s.spec.kind, s.results, s.round))
+    val english = s.english.orEmpty()
+    val score = (if (whole) CallGames.sessionBest(s.spec.kind, s.results, english) else CallGames.playScore(s.spec.kind, s.results, s.round, english)) ?: return
+    val fresh = score.stars > 0 && (if (whole) score.stars > (bestBefore ?: 0) else CallGames.isNewBest(bestBefore, s.spec.kind, s.results, s.round, english))
     val key = "${s.sessionId}:${if (whole) "all" else s.round}"
     LaunchedEffect(key, fresh) { if (fresh) actions.gameBest(s.spec.kind, score.stars, side) }
     Box(contentAlignment = Alignment.Center) {
@@ -1261,9 +1273,57 @@ private fun PlayStars(s: ActivitySession, bestBefore: Int?, side: String, whole:
         ) {
             Text(CallGames.starText(score.stars), color = Color(0xFFF59E0B), fontSize = 26.sp, modifier = Modifier.semantics { contentDescription = "${score.stars} of 3 stars" })
             if (s.spec.kind != ActivityKinds.HAGGLE) Text("${score.right} / ${score.total} right", color = Color(0xFF92400E), fontSize = 14.sp)
+            if (score.penalty > 0) Text("−1 ⭐ for English", color = Color(0xFFB91C1C), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("activity-english-penalty"))
             if (fresh) Text("🏆 New best!", color = Color(0xFFB45309), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("activity-new-best"))
         }
         if (fresh) dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst(key = key, colors = Palette.Confetti, modifier = Modifier.matchParentSize())
+    }
+}
+
+/**
+ * 🇬🇧 Chinese only (web ActivityTile `EnglishFlags`): the English heard — of this round (round games), of the whole
+ * game (one-question kinds, the results) — "🇬🇧 English used ×N", each stretch with who said it, and "That wasn't
+ * English" (either player) to dismiss a false positive (the star comes back).
+ */
+@Composable
+private fun EnglishFlags(v: ActivityView, round: Int?) {
+    val s = v.s
+    val flags = s.english.orEmpty().filter { round == null || it.round == round }
+    if (flags.isEmpty()) return
+    val kept = flags.filter { it.dismissedBy.isNullOrEmpty() }
+    val roundGame = !CallGames.playIsSession(s.spec.kind)
+    val cleared = kept.isEmpty()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (cleared) Color(0xFFF0FDF4) else Color(0xFFEFF6FF))
+            .border(1.dp, if (cleared) Color(0xFFBBF7D0) else Color(0xFFBFDBFE), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp).testTag("game-english"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (cleared) "🇬🇧 No English counted" else "🇬🇧 English used ×${kept.size}",
+                color = if (cleared) Color(0xFF166534) else Color(0xFF1E3A8A), fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("game-english-flag"),
+            )
+            if (!cleared && s.phase == ActivityPhases.PLAY) Text(if (roundGame) "This round loses a ⭐" else "The game loses a ⭐", color = Color(0xFF92400E), fontSize = 13.sp)
+        }
+        flags.forEach { f ->
+            val gone = !f.dismissedBy.isNullOrEmpty()
+            Row(Modifier.fillMaxWidth().testTag("game-english-line"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "“${f.text}”", fontSize = 15.sp, color = if (gone) Lab.colors.muted else Lab.colors.ink,
+                        textDecoration = if (gone) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                    )
+                    val who = if (f.by == v.me) "you" else firstName(s.names[f.by] ?: "them")
+                    Text(if (round == null && roundGame) "$who · round ${f.round + 1}" else who, fontSize = 12.sp, color = Lab.colors.muted)
+                }
+                val dismiss = ActivityAction.EnglishDismiss(f.id)
+                if (gone) Text("✓ not counted", fontSize = 12.sp, color = Color(0xFF166534))
+                else if (v.can(dismiss)) SecondaryPill("That wasn’t English", Modifier.testTag("game-english-dismiss")) {
+                    v.act(dismiss)
+                    v.actions.englishDismissed(s.spec.kind, f.by == v.me, s.phase)
+                }
+            }
+        }
     }
 }
 
@@ -1303,6 +1363,9 @@ fun ActivityPickerSheet(
     /** Screenshots: open on a category / with a search typed. */
     initialCategory: String? = null,
     initialQuery: String = "",
+    /** 🇨🇳 Chinese only: the next game started costs a round a star for English (this phone's switch); null hides it. */
+    chineseOnly: Boolean = true,
+    onChineseOnly: ((Boolean) -> Unit)? = null,
     onPick: (String) -> Unit,
 ) {
     val games = remember { CallGames.menuGames() }
@@ -1331,6 +1394,21 @@ fun ActivityPickerSheet(
             placeholder = { Text("Search games — English or 中文", fontSize = 16.sp) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("games-search"),
         )
+        if (onChineseOnly != null) Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF5F5))
+                .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(12.dp)).bouncyClickable(pressedScale = 0.99f) { onChineseOnly(!chineseOnly) }
+                .padding(horizontal = 12.dp, vertical = 8.dp).testTag("games-chinese-only"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("🇨🇳 Chinese only (English costs a star)", color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (chineseOnly) "Your mic listens for English while you play — two or more English words in a round cost it one ⭐." else "Off — English is not checked in the next game.",
+                    color = Lab.colors.muted, fontSize = 13.sp,
+                )
+            }
+            Switch(checked = chineseOnly, onCheckedChange = { onChineseOnly(it) }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFFDC2626)))
+        }
         when {
             searching -> {
                 val found = CallGames.search(games, query)

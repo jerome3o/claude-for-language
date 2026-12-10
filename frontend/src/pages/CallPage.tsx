@@ -24,6 +24,7 @@ import { useDesktopOverlay } from '../services/calls/desktopOverlay';
 import { ANNOT_COLORS, defaultAnnotColor, myShareTile, myShareHint, shareAudioNote, theirShareSoundLabel, HIDE_MY_SHARE_LABEL, ANNOT_PIP_LABEL, ANNOT_PIP_HINT, DRAW_ON_MY_SHARE_LABEL, canControlTimer, callSoundsLabel, TIMER_UP_LABEL, TIMER_BUTTON_LABEL } from '@shared/calls';
 import { loadCallSounds, playChime, saveCallSounds } from '../services/calls/callSounds';
 import { loadCallPopups, saveCallPopups, useCallWordPopups } from '../hooks/useCallWordPopups';
+import { loadChineseOnly, saveChineseOnly, useGameEnglishCheck } from '../hooks/useGameEnglishCheck';
 import { CallWordPopup } from '../components/calls/CallWordPopup';
 import { callPopupsLabel } from '@shared/conversation';
 import { CallTimerPill } from '../components/calls/CallTimerPill';
@@ -433,6 +434,16 @@ export function CallPage() {
     micOn: call.micOn,
     soundsOn,
   });
+  // ---- 🇨🇳 Chinese only (docs/VIDEO_CALLS.md "the English check"): the games menu's switch; my mic → English flags.
+  const [chineseOnly, setChineseOnly] = useState(loadChineseOnly);
+  const englishCheck = useGameEnglishCheck({
+    session: call.activity,
+    me: call.myUserId,
+    live: call.phase === 'live',
+    micTrack: call.localStream?.getAudioTracks()[0] ?? null,
+    micOn: call.micOn,
+    act: call.actInActivity,
+  });
   // ---- 📋 this lesson (shared/calls/lessonPlan.ts): the checklist both see; the room ticks an item when its activity is finished.
   const [planOpen, setPlanOpen] = useState(false);
   const [planFlashAt, setPlanFlashAt] = useState(0);
@@ -462,7 +473,7 @@ export function CallPage() {
   }, [planFlashAt]);
   /** Start an activity for both (the picker, 📋 This lesson). */
   const startActivityById = (id: string, prepared?: PreparedActivity) => {
-    call.startActivity(id);
+    call.startActivity(id, chineseOnly);
     const picked = ACTIVITY_CATALOGUE.find((a) => a.id === id);
     track('call.activity_start', {
       activity_kind: prepared ? prepared.spec.kind : id === REVIEW_ACTIVITY_ID ? 'review' : id.startsWith(DIRECTIONS_ACTIVITY_PREFIX) ? 'directions' : picked?.kind ?? null,
@@ -905,6 +916,7 @@ export function CallPage() {
           now={call.roomNow}
           updateReady={updateReady}
           bests={gameBests.bests}
+          englishCheck={englishCheck}
         />
       ) : null,
     },
@@ -1127,6 +1139,11 @@ export function CallPage() {
           }
           focus={pickerFocus}
           bests={gameBests.bests}
+          chineseOnly={chineseOnly}
+          onChineseOnly={(on) => {
+            setChineseOnly(on);
+            saveChineseOnly(on);
+          }}
           onPick={(id, prepared) => {
             startActivityById(id, prepared);
             setActivitiesOpen(false);

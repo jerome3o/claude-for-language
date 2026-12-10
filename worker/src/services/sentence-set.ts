@@ -103,7 +103,8 @@ export interface SentenceSetInput {
 }
 
 /**
- * The extra instructions of a `want: 'simple'` ask: one clause, no comma, about 5–10 Chinese characters (never more
+ * The extra instructions of a `want: 'simple'` ask: one clause (so no comma — never two clauses run together without
+ * theirs: Jerome's 没有咖啡了他只好喝茶 paused after 他, Dec 2026), about 5–10 Chinese characters (never more
  * than the Simple level's limit, shared/study/sentenceLevel.ts), only the most frequent everyday words besides the
  * target, a natural English translation, tagged "core" — Jerome, Nov 2026: "always have one or two simple
  * sentences to listen to … sometimes it's too hard." Exported for tests.
@@ -111,7 +112,7 @@ export interface SentenceSetInput {
 export function simpleSentencePrompt(word: string): string {
   return [
     'EASY SENTENCES WANTED: the learner listens to these sentences without seeing them and finds the ones they have too hard to follow by ear. Every sentence in this batch must be EASY:',
-    `- one clause, no comma, about 5–10 Chinese characters — never more than ${simpleLevelMaxHan(word)};`,
+    `- one clause, so it needs no comma, about 5–10 Chinese characters — never more than ${simpleLevelMaxHan(word)}. A sentence that would need a comma (two clauses) is not easy: write ONE clause instead (他只好喝茶。), never two clauses run together with the comma left out (没有咖啡了他只好喝茶 ✗);`,
     '- besides the target word, only the most frequent everyday words (HSK 1–2 level: 我, 你, 去, 有, 很, 今天 …) — no idioms, no formal or written words;',
     '- a plain, concrete everyday situation (subject + verb + object is perfect), and the target word exactly as written;',
     '- a natural English translation;',
@@ -126,14 +127,14 @@ The learner wants to see the word used several different ways in one sitting, in
 HARD REQUIREMENTS
 1. Every sentence must contain the target word exactly as written, unchanged.
 2. Order the sentences by increasing difficulty. Sentence 1 is the easiest; the last sentence is the hardest.
-3. Each entry is ONE short sentence. At most one internal Chinese comma (，); never use line breaks, never return two sentences in one entry, and never use English punctuation in the Chinese.
+3. Each entry is ONE short sentence, punctuated as it is written: at most one internal Chinese comma (，), and two clauses ALWAYS have that comma between them (没有咖啡了，他只好喝茶。, never 没有咖啡了他只好喝茶). The audio is read from this text and pauses where the punctuation is, so a missing comma puts the pause in the wrong place. Never use line breaks, never return two sentences in one entry, and never use English punctuation in the Chinese.
 4. Pinyin uses tone marks (nǐ hǎo), never tone numbers. Multi-syllable words stay together (zhège, not zhè ge).
 5. The English translation is natural English, not a gloss.
 6. Every sentence is something a native speaker would naturally say or write in real life. Use the word in its most common meaning(s) and its usual collocations. Never build a sentence to show off another word: no sentence exists to squeeze in a look-alike, a homophone, a similar-sounding word, a near-synonym or another word sharing a character with the target. If a sentence sounds like a textbook exercise rather than something people say, replace it.
 
 KEEP THEM SIMPLE
 - Every sentence is short and easy to follow by ear: about 6-14 Chinese characters, never more than ${SIMPLE_SENTENCE_MAX_HAN} (a long target word may add its own length).
-- One clause. At most one comma, only for two short halves of one familiar pattern (因为…所以…, 如果…就…). No relative clauses stacked on relative clauses, no lists, no sentences inside sentences.
+- One clause. At most one comma, only for two short halves (因为…，所以…; 如果…，就…; 没有咖啡了，他只好喝茶) — and then the comma is always written: to keep a sentence simple, drop the second clause, never the comma. No relative clauses stacked on relative clauses, no lists, no sentences inside sentences.
 - Everyday vocabulary only. Prefer words the learner already knows (listed below when known); any other word should be very common.
 - Order them from easiest to slightly less easy, but even the last one stays short and simple.
 

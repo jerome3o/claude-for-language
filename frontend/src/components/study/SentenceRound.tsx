@@ -79,6 +79,7 @@ import { hideSentence, recordSentenceAttempt, requestMoreSentences, unhideSenten
 import { useLongPress } from '../chat/useLongPress';
 import { UndoToast } from '../upNext/UpNextBoard';
 import { SentenceHideSheet } from './SentenceHideSheet';
+import { useSentenceNewAudio } from './useSentenceNewAudio';
 import { practiseBlockNote, practiseMicEnabled } from '@shared/coach';
 import type { Note } from '../../types';
 import { fetchNoteSentences, API_BASE } from '../../api/client';
@@ -295,7 +296,12 @@ export function SentenceRound({ showingKey, noteId, question, questionIsChinese,
   const isHidden = (key: string) => !!stats?.get(sentenceHistoryKey(key))?.hidden;
   const exercises = useMemo(() => (picked ?? []).filter((e) => !isHidden(e.key)), [picked, stats]); // eslint-disable-line react-hooks/exhaustive-deps
   const visibleKeys = useMemo(() => (sentences ?? []).filter((s) => !isHidden(s.key)).map((s) => s.key), [sentences, stats]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rows = useMemo(() => new Map((sentences ?? []).map((s) => [s.key, s])), [sentences]);
+  // 🔁 New audio (the long-press menu): a row's new clip, used for the rest of this showing.
+  const [newClip, setNewClip] = useState<Record<string, string>>({});
+  const rows = useMemo(
+    () => new Map((sentences ?? []).map((s) => [s.key, newClip[s.key] ? { ...s, audio_url: newClip[s.key] } : s])),
+    [sentences, newClip],
+  );
   const progress = sentenceRoundProgress(exercises, right, visibleKeys);
   // More sentences for this word, made in the background before the fresh ones run out (a buffer of
   // sentences he has never practised; `moreSentencesWanted`). The note shows only when this round is short.
@@ -323,6 +329,12 @@ export function SentenceRound({ showingKey, noteId, question, questionIsChinese,
   };
   const { isPlaying, play } = useNoteAudio('sentence-round');
   const [playing, setPlaying] = useState<string | null>(null);
+  const newAudio = useSentenceNewAudio('round', (row, url) => {
+    setHiding(null);
+    setNewClip((prev) => ({ ...prev, [row.id]: url }));
+    setPlaying(row.id);
+    play(url, rows.get(row.id)?.hanzi ?? '', API_BASE);
+  });
   const [english, setEnglish] = useState<Record<string, boolean>>({});
   // A row with no English (a card sentence from MCP / an older note): fetched once it is shown, through
   // its breakdown (`getSentenceTranslation`, cached on the row — offline once fetched).
@@ -825,7 +837,8 @@ export function SentenceRound({ showingKey, noteId, question, questionIsChinese,
           hanzi={rows.get(hiding.key)!.hanzi}
           translation={rows.get(hiding.key)!.translation}
           onHide={(reason) => hide(hiding, reason)}
-          onClose={() => setHiding(null)}
+          onClose={() => { setHiding(null); newAudio.reset(); }}
+          newAudio={newAudio.control({ id: hiding.key, audio_url: rows.get(hiding.key)!.audio_url })}
         />
       )}
       {undo && (

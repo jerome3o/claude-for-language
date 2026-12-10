@@ -179,6 +179,11 @@ class LabApp : Application(), androidx.work.Configuration.Provider {
     /** Incoming video calls: the banner's live list, the ring, background checks (data/calls/CallAlertsWatcher.kt). */
     val callAlerts by lazy { dev.jeromeswannack.chineselearning.lab.data.calls.CallAlertsWatcher(this) }
 
+    /** Scheduled lessons: the "📞 Lesson with <name> now · Join" banner and "Next lesson" (data/calls/ScheduledLessonsStore.kt). */
+    val scheduledLessons by lazy {
+        dev.jeromeswannack.chineselearning.lab.data.calls.ScheduledLessonsStore(this).also { store -> repo.beforeSignOut += { store.clear() } }
+    }
+
     /** The foreground ChatHub socket (data/chat/ChatLive.kt): instant chat updates + notifications. */
     val chatLive by lazy { dev.jeromeswannack.chineselearning.lab.data.chat.ChatLive(this) }
 

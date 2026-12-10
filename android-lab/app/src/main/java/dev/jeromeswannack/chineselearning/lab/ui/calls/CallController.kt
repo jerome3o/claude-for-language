@@ -1248,7 +1248,7 @@ class CallController(
     }
 
     /** ⋯ → 🎲 Activities: start one (replaces a running one); the room answers with `activity` to both. */
-    fun startActivity(activityId: String, kind: String? = null) {
+    fun startActivity(activityId: String, kind: String? = null, chineseOnly: Boolean = false) {
         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
             "call.activity_start",
             mapOf(
@@ -1264,7 +1264,7 @@ class CallController(
                 },
             ),
         )
-        room?.send(CallProtocol.activityStart(activityId))
+        room?.send(CallProtocol.activityStart(activityId, chineseOnly))
     }
 
     /** Arrange the room: my Check came back with [right] of [total] pieces in place (`call.activity_check`). */

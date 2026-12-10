@@ -173,7 +173,7 @@ const ACTION_TYPES = [
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
   'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set',
   'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'errand_set',
-  'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'scenario_set', 'bogus',
+  'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'scenario_set', 'english', 'english_dismiss', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -258,6 +258,9 @@ const garbage: Raw[] = [
   { type: 'bill_tick' }, { type: 'bill_tick', strategy: 'insist' }, { type: 'bill_tick', strategy: 'insist', on: 'yes' }, { type: 'bill_tick', strategy: 5, on: true },
   { type: 'bill_tick', strategy: 'x'.repeat(41), on: true }, { type: 'bill_tick', strategy: 'constructor', on: true }, { type: 'bill_end' }, { type: 'bill_end', payer: 'c' },
   { type: 'bill_end', payer: 1 }, { type: 'bill_end', payer: 'AA' },
+  { type: 'english' }, { type: 'english', text: 5, words: 2 }, { type: 'english', text: 'how much', words: '2' }, { type: 'english', text: 'how much', words: 2.5 },
+  { type: 'english', text: 'how much', words: 61 }, { type: 'english', text: '  ', words: 2 }, { type: 'english', text: 'x'.repeat(119) + '😀' + 'yz', words: 3 },
+  { type: 'english_dismiss' }, { type: 'english_dismiss', id: 3 }, { type: 'english_dismiss', id: 'nope' },
   { type: 'scenario_set' }, { type: 'scenario_set', field: 'cups' }, { type: 'scenario_set', field: 3, value: 'c2' }, { type: 'scenario_set', field: 'cups', value: 2 },
   { type: 'scenario_set', field: 'total', value: null }, { type: 'scenario_set', field: 'constructor', value: 'x' }, { type: 'scenario_set', field: 'x'.repeat(41), value: '1' },
   { type: 'scenario_set', field: 'total', value: '1'.repeat(21) }, { type: 'scenario_set', field: 'pickup', value: '25:00' }, { type: 'scenario_set', field: 'number', value: '04.25' },
@@ -269,6 +272,12 @@ function actionPool(s: ActivitySession): Raw[] {
     { type: 'next' }, { type: 'skip' }, { type: 'reset_round' }, { type: 'swap_roles' }, { type: 'finish' }, { type: 'reveal' },
   ];
   if (r() < 0.15) out.push({ type: 'restart' });
+  // 🇬🇧 Chinese only: English heard, a flag dismissed.
+  if (s.chinese_only) {
+    out.push({ type: 'english', text: pick([' how do you say ', 'too expensive', 'what does that mean']), words: pick([2, 3, 4, 0]) });
+    const ids = (s.english ?? []).map((f) => f.id);
+    out.push({ type: 'english_dismiss', id: ids.length ? pick(ids) : 'en1' });
+  }
   switch (spec.kind) {
     case 'haggle': {
       const g = spec.goods[s.round];
@@ -564,14 +573,14 @@ function happy(s: ActivitySession): [string, Raw][] {
   return steps;
 }
 
-interface StartCase { label: string; starter: string; tutor: string | null; present: string[]; join?: { user: string; tutor: string | null } }
+interface StartCase { label: string; starter: string; tutor: string | null; present: string[]; join?: { user: string; tutor: string | null }; chinese_only?: boolean }
 const starts: StartCase[] = [
-  { label: 'tutor starts', starter: T, tutor: T, present: [T, S] },
+  { label: 'tutor starts', starter: T, tutor: T, present: [T, S], chinese_only: true },
   { label: 'student starts', starter: S, tutor: T, present: [S, T] },
   { label: 'no tutor', starter: S, tutor: null, present: [T, S] },
   { label: 'solo then student joins', starter: T, tutor: T, present: [T], join: { user: S, tutor: T } },
   { label: 'solo student then tutor joins', starter: S, tutor: T, present: [S], join: { user: T, tutor: T } },
-  { label: 'solo, nobody joins', starter: T, tutor: null, present: [] },
+  { label: 'solo, nobody joins', starter: T, tutor: null, present: [], chinese_only: true },
 ];
 
 let clock = 1_760_000_000_000;
@@ -606,8 +615,8 @@ for (const spec of ACTIVITY_CATALOGUE) {
     for (const mode of ['happy', 'random'] as const) {
       if (light && mode === 'random') continue;
       const sessionId = `${spec.id}-${si}-${mode}`;
-      let s = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock });
-      const start = { session_id: sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock };
+      let s = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock, chineseOnly: st.chinese_only });
+      const start = { session_id: sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock, chinese_only: st.chinese_only === true };
       const steps: { actor: string; action?: Raw; join?: { user: string; name: string; tutor: string | null }; now: number; session: ActivitySession | null; view: unknown }[] = [];
       const doJoin = (user: string, tutor: string | null) => {
         clock += 1000;
@@ -625,6 +634,10 @@ for (const spec of ACTIVITY_CATALOGUE) {
       };
       if (st.join && mode === 'happy') doJoin(st.join.user, st.join.tutor);
       if (mode === 'happy') {
+        // 🇬🇧 English in the first round (Chinese only: a flag; else refused), and one dismissed.
+        act(s.roles.a, { type: 'english', text: 'how do you say', words: 4 });
+        act(s.roles.b, { type: 'english', text: 'what does that mean', words: 4 });
+        if (s.english?.length) act(s.host, { type: 'english_dismiss', id: s.english[s.english.length - 1].id });
         let guard = 0;
         while (s.phase !== 'done' && guard++ < 40) {
           const before = s.v;
@@ -652,7 +665,7 @@ for (const spec of ACTIVITY_CATALOGUE) {
           if (s.phase === 'done' && r() < 0.5) act(s.host, { type: 'restart' });
         }
       }
-      const first = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: start.now });
+      const first = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: start.now, chineseOnly: st.chinese_only });
       // The spec never changes within a run: steps carry the session without it (the test puts `first.spec` back) —
       // the scenes of Arrange the room made the file too big for the test JVM otherwise.
       const slim = steps.map((st) => (st.session ? { ...st, session: { ...st.session, spec: undefined } } : st));

@@ -403,6 +403,8 @@ fun StudyRoute(
                 generate = vm::generateSentences,
                 clear = vm::clearSentences,
                 ensureAudio = vm::ensureSentenceAudio,
+                newAudio = vm::remakeSentenceAudio,
+                newAudioLabel = vm.newAudioLabel(),
                 cachedExplanation = { r -> tools.cachedExplanation(r.sentenceId, r.hanzi) },
                 explain = { r -> tools.explain(r.sentenceId, r.hanzi, r.pinyin, r.translation) },
                 cachedTranslation = { r -> r.translation ?: tools.cachedRowTranslation(r.sentenceId) },
