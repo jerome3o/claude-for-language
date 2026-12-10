@@ -15,5 +15,6 @@ Made: the sheet closes and the new clip plays (the server's row points at a fres
 ![Offline](04-offline.png)
 Offline: the button is off and says "Needs a connection"; nothing is asked.
 
-The Lab app's sheet (Roborazzi, `SentenceNewAudioTest`): `android-lab/app/screenshots/sentence-new-audio-01-sheet.png`
-and `sentence-new-audio-02-making.png`, recorded by the Android Lab Build.
+The Lab app's sheet is drawn by Roborazzi in `SentenceNewAudioTest` (`sentence-new-audio-01-sheet`,
+`sentence-new-audio-02-making`; run by the Android Lab Build's app tests). They are not committed here: this container
+could not run Gradle to record them (the build daemon was killed for lack of memory each time).
