@@ -388,6 +388,8 @@ private fun StudentPageRoute(nav: LabNav, relId: String, rel: RelationshipDto, s
                     StudentProfileActions(edit = { profileEditor = it }, retry = { vm.profile.resource.refresh() }),
                 )
             },
+            nextLesson = { dev.jeromeswannack.chineselearning.lab.ui.calls.NextLessonFromStore(nav, relationshipId = relId, role = "tutor") },
+            scheduledLessons = { dev.jeromeswannack.chineselearning.lab.ui.calls.TutorLessonsSection(nav, relId, name) },
             preparedActivities = {
                 PreparedActivitiesSection(
                     name,

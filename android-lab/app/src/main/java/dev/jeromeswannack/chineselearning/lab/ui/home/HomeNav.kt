@@ -55,6 +55,8 @@ fun NavGraphBuilder.homeGraph(nav: LabNav) {
                 homework = {
                     // Connection requests used to wait on the Tutor tab (gone, Nov 2026).
                     androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                        // 📅 Next lesson with my tutor (docs/VIDEO_CALLS.md "Scheduled lessons").
+                        dev.jeromeswannack.chineselearning.lab.ui.calls.NextLessonFromStore(nav, role = "student", showName = true, card = true)
                         dev.jeromeswannack.chineselearning.lab.ui.connections.ConnectionRequestsHomeRow(nav)
                         HomeHomeworkSlot(nav)
                     }

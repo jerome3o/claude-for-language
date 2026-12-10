@@ -87,6 +87,8 @@ fun LabShell(
         onStopOrDispose { app.callAlerts.setForeground(false) }
     }
     LaunchedEffect(path) { app.callAlerts.path = path }
+    // 📞 "Lesson with <name> now · Join" above every normal screen around a scheduled lesson (ui/calls/LessonBanner.kt).
+    val lessonBanner = dev.jeromeswannack.chineselearning.lab.ui.calls.rememberLessonBanner(nav, path)
     // Usage analytics: each route change records app.screen_view for the screen left (data/analytics/).
     LaunchedEffect(entry) { entry?.let { e -> app.analytics.screen(dev.jeromeswannack.chineselearning.lab.data.analytics.AnalyticsScreens.routeOf(e), LabNav.pathOf(e)) } }
 
@@ -138,7 +140,7 @@ fun LabShell(
         badges = badges,
         topBanner = if (signedOut) {
             { dev.jeromeswannack.chineselearning.lab.ui.kit.SignedOutBanner(onSignIn, compact = NavRules.isImmersiveRoute(path)) }
-        } else null,
+        } else lessonBanner?.let { b -> { dev.jeromeswannack.chineselearning.lab.ui.calls.LessonTopBar(nav, b) } },
     ) {
         NavHost(
             navController = controller,

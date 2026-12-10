@@ -1141,8 +1141,8 @@ describe('card flags & Ask-Claude history tools', () => {
       'POST /api/relationships/rel-1/homework': homework,
     });
     const out = parse(await tools.get('share_deck_with_student')!.handler({ relationship_id: 'rel-1', deck_id: 'deck-1', priority: 'non_urgent', today: '2026-09-28', student_name: 'Jerome', confirm: true }));
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/relationships', 'GET /api/relationships/rel-1/lesson-log', 'POST /api/relationships/rel-1/homework']);
-    expect(calls[2].body).toEqual({ items: [{ kind: 'deck', source_id: 'deck-1', mode: 'both', due_date: '2026-10-02', priority: 'non_urgent' }], today: '2026-09-28' });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /api/relationships', 'GET /api/relationships/rel-1/lesson-log', 'GET /api/relationships/rel-1/scheduled-lessons', 'POST /api/relationships/rel-1/homework']);
+    expect(calls[3].body).toEqual({ items: [{ kind: 'deck', source_id: 'deck-1', mode: 'both', due_date: '2026-10-02', priority: 'non_urgent' }], today: '2026-09-28' });
     expect(out).toMatchObject({ shared_deck_id: 'sd-9', student_deck_id: 'copy-1', student_deck_name: 'Food (from tutor)', mode: 'both', due_date: '2026-10-02', skipped_known: ['米饭'] });
     expect(out).toMatchObject({ sent: true, sent_to: { relationship_id: 'rel-1', name: 'Jerome Swannack' } });
     expect(out.message).toBe('SENT to Jerome Swannack: "Food (from tutor)" as one-off homework due Fri 2 Oct, then in long-term review.');
@@ -1163,7 +1163,7 @@ describe('card flags & Ask-Claude history tools', () => {
       'POST /api/relationships/rel-1/homework': () => ({ assignments: [{ id: 'a1', target_id: 'c', title: 'Food', mode: 'both', due_date: '2026-09-30', created_at: 't' }], skipped: [], errors: [] }),
     });
     const out = parse(await tools.get('share_deck_with_student')!.handler({ relationship_id: 'rel-1', deck_id: 'deck-1', today: '2026-09-28', confirm: true }));
-    expect((calls[2].body as { items: Array<{ due_date: string }> }).items[0].due_date).toBe('2026-09-30');
+    expect((calls[3].body as { items: Array<{ due_date: string }> }).items[0].due_date).toBe('2026-09-30');
     expect(out.due_date).toBe('2026-09-30');
   });
 

@@ -161,14 +161,23 @@ export async function resolveStudent(api: ApiClient, userId: string, relationshi
   return { relationship_id: relationshipId, name };
 }
 
-/** The due date a send defaults to: the student's next logged lesson, else in two days. Never throws. */
+/**
+ * The due date a send defaults to: the student's next lesson — logged, or scheduled
+ * (docs/VIDEO_CALLS.md "Scheduled lessons") — else in two days. Never throws.
+ */
 export async function defaultDueFor(api: ApiClient, relationshipId: string, today: string): Promise<string> {
-  try {
-    const log = await api.get<{ entries?: Array<{ lesson_at: string }> }>(`${rel(relationshipId)}/lesson-log`);
-    return defaultHomeworkDueDate(today, (log.entries ?? []).map((e) => lessonDay(e.lesson_at)));
-  } catch {
-    return defaultHomeworkDueDate(today);
-  }
+  const safe = async <T>(read: () => Promise<T[] | undefined>): Promise<T[]> => {
+    try {
+      return (await read()) ?? [];
+    } catch {
+      return [];
+    }
+  };
+  const [log, scheduled] = await Promise.all([
+    safe(async () => (await api.get<{ entries?: Array<{ lesson_at: string }> }>(`${rel(relationshipId)}/lesson-log`)).entries),
+    safe(async () => (await api.get<{ lessons?: Array<{ starts_at: string }> }>(`${rel(relationshipId)}/scheduled-lessons`)).lessons),
+  ]);
+  return defaultHomeworkDueDate(today, [...log.map((e) => lessonDay(e.lesson_at)), ...scheduled.map((l) => lessonDay(l.starts_at))]);
 }
 
 /**

@@ -138,6 +138,7 @@ import onboardingRoutes from './routes/onboarding';
 import { signInGoogleUser } from './services/google-sign-in';
 import { isPlausibleInviteToken, userMayInvite, normalizeEmail } from './db/invite-queries';
 import insightsRoutes from './routes/insights';
+import scheduledLessonsRoutes from './routes/scheduled-lessons';
 import recordingNotesRoutes from './routes/recording-notes';
 import cardFlagsRoutes from './routes/card-flags';
 import claudeChatsRoutes from './routes/claude-chats';
@@ -730,6 +731,8 @@ app.route('/api', onboardingRoutes); // GET /api/me/onboarding, POST /api/decks/
 
 // Tutor "Student Insights" (lesson log, insights, summaries, recording marks, history)
 app.route('/api', insightsRoutes);
+// Scheduled lessons: the "📞 Lesson with <name> now · Join" banner (routes/scheduled-lessons.ts, docs/VIDEO_CALLS.md)
+app.route('/api', scheduledLessonsRoutes);
 
 // Student side of recording marks: unseen tutor notes on my recordings (routes/recording-notes.ts)
 app.route('/api', recordingNotesRoutes);
