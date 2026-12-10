@@ -121,6 +121,7 @@ object NavRules {
         Regex("^/phone/[^/]+/?$"),
         Regex("^/practice/dates/?$"), // 📅 Dates by ear: a timed round, its own chrome
         Regex("^/conversation/?$"), // 💬 Conversation helper: the dark live screen
+        Regex("^/in-person/[^/]+/?$"), // 🤝 Games in person: one game
         Regex("^/coach/chat/[^/]+(/recap)?/?$"),
         Regex("^/chats/claude/[^/]+(/recap)?/?$"),
         Regex("^/connections/[^/]+/claude/[^/]+/?$"),

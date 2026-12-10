@@ -11,6 +11,7 @@
  *   POST   /in-person/:id/join            → { ticket, ws_path } — a one-minute ticket for the PlayRoom socket
  *   POST   /in-person/:id/end             → { game } — ends it (the guest page is told and closed)
  *   PUT    /in-person/:id/audio?ms=       raw webm / ogg / m4a / wav (≤ 60 MB) → { game } — the host's recording
+ *   POST   /in-person/:id/audio           the same as multipart (`file`, `ms`) — the Lab app's upload queue
  *   DELETE /in-person/:id                 → { deleted } — the game and its recording
  *
  * Public (before the auth middleware — `mountPlayPublic`):
@@ -122,6 +123,23 @@ inPerson.put('/in-person/:id/audio', async (c) => {
     const ms = Number(c.req.query('ms'));
     const bytes = new Uint8Array(await c.req.arrayBuffer());
     const stored = await storeInPersonAudio(c.env, user.id, id, bytes, Number.isFinite(ms) ? ms : null);
+    void trackServer('server.in_person_audio_kept', { bytes: stored.bytes }, { env: c.env, userId: user.id });
+    return c.json({ game: viewOf((await getRow(c.env.DB, id))!) });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+// The Lab app's upload queue sends files as multipart POSTs (`file` + `ms`): the same store.
+inPerson.post('/in-person/:id/audio', async (c) => {
+  try {
+    const user = c.get('user');
+    const id = c.req.param('id');
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get('file');
+    if (!file || typeof file === 'string') return c.json({ error: 'No audio' }, 400);
+    const ms = Number(form?.get('ms'));
+    const stored = await storeInPersonAudio(c.env, user.id, id, new Uint8Array(await (file as Blob).arrayBuffer()), Number.isFinite(ms) ? ms : null);
     void trackServer('server.in_person_audio_kept', { bytes: stored.bytes }, { env: c.env, userId: user.id });
     return c.json({ game: viewOf((await getRow(c.env.DB, id))!) });
   } catch (error) {

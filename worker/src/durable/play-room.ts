@@ -185,6 +185,20 @@ export class PlayRoom extends DurableObject<Env> {
     if (!meta || meta.gameId !== gameId) return new Response('Not found', { status: 404 });
     const l = await this.lobbyState();
     if (side === 'guest' && (l.status === 'ended' || meta.expiresAt <= Date.now())) return new Response('The game has ended', { status: 410 });
+    if (side === 'guest') {
+      // A guest page says `hello` as soon as it opens: sockets that never did (beyond the newest two) are dropped,
+      // so pages that sit silent can't fill the room and lock the real guest out.
+      const silent = this.live().filter(({ a }) => a.side === 'guest' && !a.claimed);
+      for (const { ws, a } of silent.slice(0, Math.max(0, silent.length - 2))) {
+        a.left = true;
+        try {
+          ws.serializeAttachment(a);
+          ws.close(4003, 'Superseded');
+        } catch {
+          /* closed */
+        }
+      }
+    }
     if (this.live().length >= MAX_SOCKETS) {
       // Free room for the host: a host joining closes the older host sockets first (below); guests wait.
       if (side === 'guest') return new Response('Too many connections', { status: 429 });
