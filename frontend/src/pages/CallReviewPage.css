@@ -192,3 +192,23 @@
 .cr-goal-name { font-size: 1.15rem; font-weight: 700; }
 .cr-goal-said { font-size: 1rem; }
 @media (prefers-color-scheme: dark) { .cr-goals li.used { background: rgba(22, 101, 52, 0.35); color: #dcfce7; } }
+
+/* 🎲 Game feedback (GameFeedbackSection). */
+.cr-gf-headline { margin: 0 0 0.3rem; font-weight: 700; color: #9a3412; }
+.cr-gf-headline[data-waiting='0'] { color: #166534; }
+.cr-gf-list { list-style: none; margin: 0.6rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+.cr-gf-item { padding: 0.65rem 0.8rem; border-radius: 12px; border: 1px solid #fed7aa; background: #fff7ed; }
+.cr-gf-item.english { border-color: #bfdbfe; background: #eff6ff; }
+.cr-gf-where { font-size: 0.8rem; color: #6b7280; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.cr-gf-tag { font-size: 0.75rem; color: #1e3a8a; background: #dbeafe; border-radius: 999px; padding: 0 0.45rem; }
+.cr-gf-heard { margin: 0.2rem 0; font-size: 1rem; color: #374151; overflow-wrap: anywhere; }
+.cr-gf-better { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; margin-top: 0.25rem; }
+.cr-gf-label { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #166534; width: 100%; }
+.cr-gf-hanzi { font-size: 1.25rem; font-weight: 600; color: #111827; }
+.cr-gf-play { border: 1px solid #d1d5db; background: #fff; border-radius: 999px; min-width: 44px; min-height: 36px; cursor: pointer; font-size: 0.85rem; }
+.cr-gf-pinyin { width: 100%; color: #4b5563; font-size: 0.95rem; }
+.cr-gf-english { width: 100%; color: #6b7280; font-size: 0.9rem; }
+.cr-gf-hint { margin-top: 0.3rem; font-size: 0.9rem; color: #374151; }
+.cr-gf-fine { margin-top: 0.6rem; font-size: 0.9rem; color: #166534; }
+.cr-gf-fine summary { cursor: pointer; min-height: 32px; }
+.cr-gf-fine ul { margin: 0.3rem 0 0; padding-left: 1.1rem; color: #374151; }

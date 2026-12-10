@@ -104,6 +104,8 @@ export interface CallDetail {
   goals?: import('@shared/calls').CallGoal[];
   /** 📋 This lesson's checklist (shared/calls/lessonPlan.ts; null = none): done in any call of the lesson = done. */
   lesson_plan?: import('@shared/calls').LessonPlan | null;
+  /** 🎲 Game feedback for the lesson's in-call games (shared/call-activities/gameFeedback.ts), oldest first. */
+  game_feedback?: import('@shared/call-activities').GameFeedbackItem[];
   /** The connection log both sides reported (shared/calls/connection.ts). */
   diagnostics?: CallDiagEntry[];
   chat: CallChatMessage[];
