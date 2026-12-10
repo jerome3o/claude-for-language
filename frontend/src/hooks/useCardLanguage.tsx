@@ -48,7 +48,7 @@ export function CardLangToggle({ lang, set, testId }: { lang: CardLanguage; set:
   return (
     <span className="card-lang" role="radiogroup" aria-label="Card language" data-testid={testId} data-lang={lang}>
       <button type="button" role="radio" aria-checked={lang === 'en'} className={lang === 'en' ? 'on' : ''} onClick={() => set('en')} data-testid={`${testId}-en`}>EN</button>
-      <button type="button" role="radio" aria-checked={lang === 'zh'} className={lang === 'zh' ? 'on' : ''} onClick={() => set('zh')} data-testid={`${testId}-zh`} lang="zh">中文</button>
+      <button type="button" role="radio" aria-checked={lang === 'zh'} className={lang === 'zh' ? 'on' : ''} onClick={() => set('zh')} data-testid={`${testId}-zh`}>中文</button>
     </span>
   );
 }

@@ -1,4 +1,5 @@
 import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test';
+import { pickGame } from './fixtures/games-menu';
 import { pressJoin } from './fixtures/calls';
 
 /**
@@ -45,7 +46,7 @@ async function joinCall(page: Page, callId: string) {
 async function startActivity(page: Page, id: string) {
   await page.getByLabel('More').click();
   await page.getByTestId('menu-activities').click();
-  await page.locator(`[data-testid="activity-picker-row"][data-activity="${id}"]`).click();
+  await pickGame(page, id);
 }
 
 async function seed(request: APIRequestContext, tag: string, name: string) {
