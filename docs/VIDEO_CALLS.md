@@ -961,10 +961,64 @@ because you used English — so it forces you to just use Chinese."
   `GameEnglishParityTest`, `CallGamesParityTest`, `CallActivitiesParityTest` (English actions in the catalogue runs),
   Roborazzi `lab-act-95…96`.
 - **Follow-ups** — (1) **"Say it in Chinese"** and natural-Chinese hints come with the after-the-call game feedback
-  (each English stretch → how to say it in Chinese), not in the instant result. (2) **In person** (`claude/in-person-games`,
+  (each English stretch → how to say it in Chinese — "🎲 Game feedback" below), not in the instant result. (2) **In person** (`claude/in-person-games`,
   one host phone hearing both people and the room): reuse `foldEnglishMessage` with `ENGLISH_RULE_IN_PERSON` (3 words,
   confidence 0.7, 9 letters) on the host's single stream, attribute flags to the round only (no speaker), and keep the
   same result UI and dismiss — background noise is the reason for the stricter rule.
+
+### 🎲 Game feedback: a quick ✓ now, the details after the call (Dec 2026)
+
+Jerome: "Were the Chinese things you said natural? Give some hints. Speed matters: I need to know quickly whether I can
+move on — a little green tick that says 'that was good, move on', or a little orange one that says feedback is being
+generated. It must NOT make you wait in the call or the game. The feedback should come back later, tied to the lesson,
+not as homework, so we can review the mistakes." Rules in `shared/call-activities/gameFeedback.ts` (Lab
+`core/…/calls/GameFeedback.kt`, parity-tested by `parity/fixtures/game-feedback.ts`).
+
+- **Listening** — on the STUDENT's device (no tutor in the call, or I'm not the relationship's tutor) the English check's
+  stream (above) also runs in games WITHOUT Chinese only (any scored game I play in; never role-plays / Review together),
+  and every finished utterance said while a round is being played is kept for that round (web `useGameEnglishCheck`,
+  Lab `GameEnglishCheck`). The tutor's speech is never checked.
+- **At each round's end** (played → revealed / skipped past / finished; `gameRoundToSend`): what his mic heard during the
+  round, + his typed answer in dictation, + his kept English stretches of the round go to **`POST /api/calls/:id/game-
+  feedback`** (the call's student only; cost guard `ai`) — fire and forget, nothing waits on it. The worker reads the
+  Chinese with ONE Jev request (`instantFeedback`, surface `coach_check`, spoken — a ROUTER, never a grade, per
+  docs/INSTANT_FEEDBACK.md; cached; E2E stand-in first) and answers the round's chip (`gameRoundVerdict`):
+  **✓ Good — move on** (route `clean`, no English — a wrong ✓ is cheap in a practice game) or **● Feedback after the call**
+  ("tips on what you said, on the lesson page": flagged, unsure, Jev unavailable / timed out, or any English). Shown on
+  his screen at the round's reveal (web `gm-verdict`, Lab `RoundVerdict`), never on the tutor's; never removes a star.
+  A failed request shows no chip.
+- **Kept** — `call_game_feedback` (migration 0186): one row per item (`item_key` = `<session>:<round>:speech` /
+  `:en:<n>`, re-sent = replaced), with the call, the lesson, the game, the round, `heard`, Jev's `route` and a `status`:
+  `clean` (fine as said — never sent to Claude), `pending` → `working` → `done` / `failed`.
+- **The details, later** — the call queue's **`game_feedback`** job (`services/calls/game-feedback.ts` `runGameFeedback`;
+  the existing `call-processing-queue`, a new message kind — no new queue), queued by the CallRoom when a game that was
+  played ends (finished, closed, replaced, someone leaves, the call ends; 60 s later so the last round's request is in)
+  and, as a safety net, 10 minutes after any round that left an item waiting. It claims every waiting item of the call
+  (≤ 30) and makes ONE `structuredCall` (Sonnet, forced `give_feedback` tool, thinking off, validated, retried; E2E
+  stand-in `fakeGameFeedback` FIRST): per item, natural or not, a more natural way to say it (hanzi; pinyin by the app's
+  word-joined helper with 一 / 不 changes, `appPinyin`), a short English gloss, one short hint — and for English, how to say
+  it in Chinese. The prompt says the text is a live transcript with possible background noise: judge what he most likely
+  said, "heard as …", never nitpick what may be a mishearing. A failed call marks the items `failed` (said on the page);
+  items a dead run left `working` are picked up again after 15 minutes. Cost: one call per lesson's games, ≈ 1–2k tokens in
+  / ≈ 0.2k out per item batch (≈ $0.01–0.02); each round's read ≈ $0.0001.
+- **On the lesson** — `GET /api/calls/:id` → `game_feedback` (the lesson's calls, the student and his tutor —
+  `requireCall`). The call review page's **🎲 Game feedback** (web `components/calls/GameFeedbackSection.tsx`, Lab
+  `GameFeedbackCard` in `CallReviewScreen.kt`): a quiet headline — "Game feedback is being written…" (the web page polls
+  while it is) / "Game feedback ready · N to look at" / "… · all good" (`gameFeedbackHeadline`); each item to look at —
+  the game · round, "Heard as: “…”" (or 🇬🇧 "You said: “…”"), **More natural** / **In Chinese** hanzi + ▶ (the device voice)
+  + pinyin + English, 💡 the hint; the rounds said naturally fold into "✓ N said naturally". No push, no homework.
+- **Not done (follow-ups)** — ▶ his own take: the game's audio isn't recorded per round (the call recording's pieces
+  could be cut by time later); the next call's **Review together** list doesn't include unresolved game feedback yet (its
+  items are card-based — note, recording, reference clip, a real mark — so game items need their own source and mark;
+  a modest but separate change); "Game feedback ready" on the calls list.
+- **Privacy** — no `student_profiles`; the text goes to TypeSafe (Jev, a named processor) and Anthropic, stays in D1 for
+  the two people of the call; analytics `call.game_round_check { verdict, activity_kind, english, ms }`,
+  `call.game_feedback_ready { items, ok, ms }` (server), `call.game_feedback_view { items, ready, waiting, role }` — never
+  the words.
+- **Tests** — `shared/call-activities/gameFeedback.test.ts`, `worker/src/services/__tests__/game-feedback.test.ts` (the
+  round → verdict / rows / safety-net job, the job: one batch, pinyin, clean untouched, failure, validation),
+  `e2e/tests/video-call-game-feedback.spec.ts` (● then ✓ on his screen only; the job via `POST /api/test/game-feedback`;
+  the page for both), Lab `GameFeedbackParityTest`.
 
 ### Arrange the room (摆一摆)
 

@@ -569,6 +569,7 @@ no — asked through `askJev` only (`POST /api/conversation-help/searching`, cos
 | Ask Claude: the question's auto-check | `ask-claude.ts` | Claude, in the background | async | No — nobody waits. |
 | Reader 🎤 Read it aloud | `ReadAloud` / `ReadAloudViews` | Device per sentence | instant | No — a reading, deterministic. |
 | Video call 🎯 structures to use | `/api/calls/:id/goals/check` | Claude (`STRUCTURE_CHECK_MODEL`): is the STRUCTURE really used | ~1–2 s | Not now — the rubric answers "natural / errors / better", not "is 把 used as a 把-sentence"; a structure question for Jev would need its own experiment against the stored checks. |
+| Video call **in-call games: what the student said in a round** (Dec 2026) | `useGameEnglishCheck` + `ActivityTile` `gm-verdict` / `GameEnglishCheck` + `RoundVerdict` | Nothing at the time; Claude after the call (`game_feedback` job: natural? a more natural way, a hint; English → Chinese) on the lesson page | ~0.1–0.5 s (the chip) / minutes (the details) | **Yes — router only**: `coach_check` read of his live-transcript speech at each round's end; `clean` (and no English) → ✓ "Good — move on" (a wrong ✓ is cheap in a game); flagged / unsure / no read → ● "Feedback after the call" and the round goes to Claude. Never a grade, never a star (docs/VIDEO_CALLS.md "Game feedback"). |
 | Picture hunt, phone practice, quests | — | Device matching / engine rules | instant | No. |
 
 **Costs per use**: an instant read ≈ $0.0001 (≈ 2,000–2,600 Jev input tokens), cached for everyone by surface + context +
