@@ -19,12 +19,27 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario'];
 
 export type ActivityRole = 'a' | 'b';
-export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate';
+/** 'advanced' (高, HSK5+) came with the scenario games (Dec 2026). */
+export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate' | 'advanced';
+
+/** Picker sub-menu a game sits in. Life (生活) categories, travel (旅游), and drills (练习: numbers, quizzes…). */
+export type GameCategory =
+  | 'social' // 基本交际 Meeting people
+  | 'food' // 吃饭 Eating & drinking
+  | 'shopping' // 购物 Shopping & paying
+  | 'transport' // 交通 Getting around
+  | 'home' // 住 Home & housing
+  | 'health' // 健康 Health
+  | 'services' // 办事 Errands & services (bank, SIM, post, haircut, gym)
+  | 'school_work' // 学校和工作 School & work
+  | 'seasons' // 天气和节日 Weather & festivals
+  | 'travel' // 旅游 A trip to China (ordered by travel_step 1–14)
+  | 'drills'; // 练习 Word & number games (the older non-scenario kinds)
 
 /** A word / phrase with its reading and meaning. */
 export interface ActivityWord {
@@ -47,6 +62,8 @@ interface SpecBase {
   role_names: { a: string; b: string };
   /** The role the tutor takes when the session starts (the student gets the other). */
   tutor_role: ActivityRole;
+  /** The picker's sub-menu (scenario games always carry one; other kinds may). */
+  category?: GameCategory;
 }
 
 /** A describes the thing in Chinese (without saying it); B picks it from up to `DESCRIBE_OPTION_COUNT`. */
@@ -574,7 +591,79 @@ export interface BillSpec extends SpecBase {
   host_phrases: ActivityWord[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec;
+// ------------------------------------------------------------------ scenario games (生活场景 · 旅游场景)
+
+export interface ScenarioOption extends ActivityWord {
+  /** [a-z0-9_]{1,30} */
+  id: string;
+}
+
+export interface ScenarioLine extends ActivityWord {
+  /** One emoji, optional. */
+  icon?: string;
+}
+
+export type ScenarioFieldType = 'choice' | 'multi' | 'number' | 'time';
+
+export interface ScenarioField {
+  /** [a-z0-9_]{1,30}, unique within the round. */
+  id: string;
+  /** Whose form: 'a' = the STUDENT writes down what the tutor told him; 'b' = the TUTOR notes what the student told her. */
+  by: 'a' | 'b';
+  /** The question, e.g. {hanzi:'一共多少钱？', pinyin:'Yígòng duōshao qián?', english:'How much altogether?'} */
+  label: ActivityWord;
+  type: ScenarioFieldType;
+  /** choice / multi: 3–6 options INCLUDING plausible distractors (every answer id must be here). */
+  options?: ScenarioOption[];
+  /**
+   * choice: one option id. multi: option ids, order-free, ALL must be picked and nothing else.
+   * number: a decimal string ('38', '12.5', '2946'), compared numerically (use `digits` for a phone tail).
+   * time: 'HH:MM' 24h ('15:30').
+   */
+  answer: string | string[];
+  /** number: the unit, shown beside the input, e.g. {hanzi:'元', pinyin:'yuán', english:'yuan'}. */
+  unit?: ActivityWord;
+  /** number: true = compare as a digit STRING (phone tails, room numbers with a leading 0, ticket codes). */
+  digits?: boolean;
+}
+
+export interface ScenarioRound {
+  /** 'r1', 'r2', … unique within the spec. */
+  id: string;
+  /** Short name of this variant, e.g. {hanzi:'两杯奶茶', pinyin:'liǎng bēi nǎichá', english:'Two milk teas'} */
+  title: ActivityWord;
+  /** The STUDENT's secret card: what he knows / wants. 2–6 lines. */
+  card: ScenarioLine[];
+  /** The TUTOR's secret console: what she knows. 2–8 lines. */
+  console: ScenarioLine[];
+  /** 2–6 fields in total; at least one by 'a' AND at least one by 'b'. */
+  fields: ScenarioField[];
+}
+
+/**
+ * 🎬 A scenario game (docs/VIDEO_CALLS.md "In-call activities → Scenario games"): one everyday-life or travel
+ * situation as an information gap. The STUDENT (a) has a secret card (a task, in English by default) and notes
+ * what the tutor tells him; the TUTOR (b) has a secret console (Chinese) and notes what the student tells her.
+ * ✓ Check marks every field on both screens. Every round is DATA; ./scenario.ts deals and scores it.
+ */
+export interface ScenarioSpec extends SpecBase {
+  kind: 'scenario';
+  /** One emoji for the picker. */
+  emoji: string;
+  category: GameCategory;
+  /** 1–14, only for category 'travel'. */
+  travel_step?: number;
+  /** a = the student, b = the tutor (tutor_role is always 'b'). Shown as badges. */
+  roles: { a: ActivityWord; b: ActivityWord };
+  /** One line each: the situation as that side sees it. */
+  setup: { a: ActivityWord; b: ActivityWord };
+  /** 4–8 useful sentences per side (a = what the student might say, b = what the tutor might say). */
+  phrases: { a: ActivityWord[]; b: ActivityWord[] };
+  /** 4–6 variants; each round of play deals one (seeded), never repeating within a session until all are used. */
+  rounds: ScenarioRound[];
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -596,6 +685,8 @@ export interface ActivityRoundResult {
   /** arrange: pieces in the right place / pieces in the round. */
   items_right?: number;
   items_total?: number;
+  /** scenario: the id of the `ScenarioRound` this round dealt (the deal never repeats one until all are used). */
+  variant?: string;
 }
 
 /** The current round's working state, per kind (only the fields the kind uses). */
@@ -731,7 +822,9 @@ export type ActivityAction =
   | { type: 'haggle_walk' }
   // bill (the friend, or the host): tick / untick a strategy the guest pulled off in Chinese; end the round with who paid.
   | { type: 'bill_tick'; strategy: string; on: boolean }
-  | { type: 'bill_end'; payer: BillPayer };
+  | { type: 'bill_end'; payer: BillPayer }
+  // scenario: set one field of MY form ('' clears it; the field's `by` must be my role). Check = `reveal` (either player).
+  | { type: 'scenario_set'; field: string; value: string };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {
@@ -760,6 +853,8 @@ export interface ActivitySummary {
   haggle?: { market: string; rounds: number; deals: number; on_target: number; walked: number; avg_pct: number };
   /** bill: situations played, how many ended the way the guest wanted, strategies pulled off / offered, the Chinese of the ones pulled off. */
   bill?: { rounds: number; won: number; used: number; total: number; phrases: string[] };
+  /** scenario: the game's category, rounds checked, fields right / checked, stars over them (0–3 per round), the fields that went wrong (hanzi labels). */
+  scenario?: { category: string; rounds: number; fields_right: number; fields_total: number; stars: number; missed: string[] };
 }
 
 /** Limits. */

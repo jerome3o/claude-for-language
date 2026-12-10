@@ -12,6 +12,9 @@ import {
   ACTIVITY_KIND_INFO,
   ACTIVITY_KINDS,
   DIRECTIONS_GAMES,
+  GAME_CATEGORIES,
+  GAME_CATEGORY_INFO,
+  type ActivitySpec,
   DIRECTIONS_LEVEL_LABEL,
   REVIEW_ACTIVITY_ID,
   directionsActivityId,
@@ -23,7 +26,7 @@ import {
 import { track } from '../../../services/analytics';
 import './activities.css';
 
-const LEVEL: Record<string, string> = { beginner: 'Beginner', elementary: 'Elementary', intermediate: 'Intermediate' };
+const LEVEL: Record<string, string> = { beginner: 'Beginner', elementary: 'Elementary', intermediate: 'Intermediate', advanced: 'Advanced' };
 
 /** The tutor's prepared activities for this call's student (absent for the student / a solo call). */
 export interface PickerPrepared {
@@ -166,13 +169,14 @@ export function ActivityPickerSheet({
             const info = ACTIVITY_KIND_INFO[kind];
             const items = ACTIVITY_CATALOGUE.filter((a) => a.kind === kind);
             if (items.length === 0) return null;
+            if (kind === 'scenario') return <ScenarioGroups key={kind} items={items} onPick={onPick} />;
             return (
               <section key={kind} className="act-sheet-group">
                 <h3><span aria-hidden="true">{info.icon}</span> {info.name} <span className="act-sheet-blurb">{info.blurb}</span></h3>
                 {items.map((a) => (
                   <button key={a.id} type="button" className="pm-row act-sheet-row" onClick={() => onPick(a.id)} data-testid="activity-picker-row" data-activity={a.id}>
                     <span className="pm-main">
-                      <span className="pm-title">{a.title}{a.title_zh ? <span className="act-sheet-zh"> · {a.title_zh}</span> : null}</span>
+                      <span className="pm-title">{a.kind === 'scenario' ? `${a.emoji} ` : ''}{a.title}{a.title_zh ? <span className="act-sheet-zh"> · {a.title_zh}</span> : null}</span>
                       <span className="pm-meta"><span className="act-level">{LEVEL[a.level] ?? a.level}</span> {a.topic}</span>
                       <span className="act-sheet-summary">{a.summary}</span>
                     </span>
@@ -184,5 +188,38 @@ export function ActivityPickerSheet({
         </div>
       </div>
     </div>
+  );
+}
+
+function PickRow({ a, onPick }: { a: ActivitySpec; onPick: (id: string) => void }) {
+  return (
+    <button type="button" className="pm-row act-sheet-row" onClick={() => onPick(a.id)} data-testid="activity-picker-row" data-activity={a.id}>
+      <span className="pm-main">
+        <span className="pm-title">{a.kind === 'scenario' ? `${a.emoji} ` : ''}{a.title}{a.title_zh ? <span className="act-sheet-zh"> · {a.title_zh}</span> : null}</span>
+        <span className="pm-meta"><span className="act-level">{LEVEL[a.level] ?? a.level}</span> {a.topic}</span>
+        <span className="act-sheet-summary">{a.summary}</span>
+      </span>
+    </button>
+  );
+}
+
+/** 🎬 Scenario games: one collapsed sub-list per category (life, travel in step order), so ~45 games stay browsable. */
+function ScenarioGroups({ items, onPick }: { items: ActivitySpec[]; onPick: (id: string) => void }) {
+  const info = ACTIVITY_KIND_INFO.scenario;
+  return (
+    <section className="act-sheet-group" data-testid="activity-picker-scenarios">
+      <h3><span aria-hidden="true">{info.icon}</span> {info.name} <span className="act-sheet-blurb">{info.blurb}</span></h3>
+      {GAME_CATEGORIES.map((c) => {
+        const games = items.filter((a) => a.category === c);
+        if (games.length === 0) return null;
+        const ci = GAME_CATEGORY_INFO[c];
+        return (
+          <details key={c} className="act-sheet-cat" data-testid="activity-picker-category" data-category={c}>
+            <summary><span aria-hidden="true">{ci.icon}</span> {ci.name} <span className="act-sheet-zh">· {ci.zh}</span> <span className="act-sheet-blurb">{games.length}</span></summary>
+            {games.map((a) => <PickRow key={a.id} a={a} onPick={onPick} />)}
+          </details>
+        );
+      })}
+    </section>
   );
 }

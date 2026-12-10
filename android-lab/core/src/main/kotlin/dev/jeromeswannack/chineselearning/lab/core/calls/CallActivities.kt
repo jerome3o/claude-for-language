@@ -1,8 +1,11 @@
 package dev.jeromeswannack.chineselearning.lab.core.calls
 
 import dev.jeromeswannack.chineselearning.lab.core.LessonAnswers
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -52,10 +55,12 @@ object ActivityKinds {
     const val HAGGLE = "haggle"
     /** 🧾 Fighting to pay the bill (抢着买单): strategies in English, the friend ticks what was said in Chinese (PayBill.kt). */
     const val BILL = "bill"
+    /** 🎬 Scenario games (生活场景 · 旅游场景): a secret card each, both forms checked — every round is data (Scenarios.kt). */
+    const val SCENARIO = "scenario"
     /** Kinds this app shows but never plays (they need a computer browser). */
     val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
-    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS, ERRAND, HAGGLE, BILL)
+    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS, ERRAND, HAGGLE, BILL, SCENARIO)
 }
 
 /** `ActivityPhase`. */
@@ -137,8 +142,14 @@ data class QuizQuestion(
     val explanation: String? = null,
 )
 
-/** `ActivitySpec` (all six kinds in one class; [kind] says which fields are used). */
-@Serializable
+/**
+ * `ActivitySpec` (every kind in one class; [kind] says which fields are used). A scenario's `rounds` and `phrases`
+ * have other shapes than arrange's / info_gap's: [ActivitySpecSerializer] reads and writes them as
+ * [scenarioRounds] / [scenarioPhrases] (the JSON keeps the TS names).
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = ActivitySpecSerializer::class)
 data class ActivitySpec(
     val id: String = "",
     val kind: String = "",
@@ -222,11 +233,47 @@ data class ActivitySpec(
     val situations: List<BillSituation>? = null,
     @SerialName("guest_phrases") val guestPhrases: List<ActivityWord>? = null,
     @SerialName("host_phrases") val hostPhrases: List<ActivityWord>? = null,
+    // ---- every kind (optional): the picker's sub-menu (`GameCategory`)
+    val category: String? = null,
+    // ---- scenario (`ScenarioSpec`; category above)
+    /** One emoji for the picker. */
+    val emoji: String? = null,
+    /** 1–14, only for category travel. */
+    @SerialName("travel_step") val travelStep: Int? = null,
+    /** The roles as words (a = the student, b = the tutor). */
+    val roles: ScenarioPair? = null,
+    /** The situation as each side sees it. */
+    val setup: ScenarioPair? = null,
+    /** JSON `phrases` of a scenario (see [ActivitySpecSerializer]). */
+    @SerialName("scenario_phrases") val scenarioPhrases: ScenarioPhrases? = null,
+    /** JSON `rounds` of a scenario (see [ActivitySpecSerializer]). */
+    @SerialName("scenario_rounds") val scenarioRounds: List<ScenarioRound>? = null,
 ) {
     val itemList: List<ActivityItem> get() = items.orEmpty()
     val lineList: List<RoleplayLine> get() = lines.orEmpty()
     val questionList: List<QuizQuestion> get() = questions.orEmpty()
     val rowList: List<InfoGapRow> get() = rows.orEmpty()
+}
+
+/** A scenario's `rounds` / `phrases` ↔ [ActivitySpec.scenarioRounds] / [ActivitySpec.scenarioPhrases] (other kinds untouched). */
+@OptIn(ExperimentalSerializationApi::class)
+object ActivitySpecSerializer : JsonTransformingSerializer<ActivitySpec>(ActivitySpec.generatedSerializer()) {
+    private fun isScenario(o: JsonObject) = (o["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content == ActivityKinds.SCENARIO
+
+    private fun rename(o: JsonObject, from: Map<String, String>): JsonObject = JsonObject(o.entries.associate { (k, v) -> (from[k] ?: k) to v })
+
+    override fun transformDeserialize(element: JsonElement): JsonElement {
+        val o = element as? JsonObject ?: return element
+        if (!isScenario(o)) return element
+        // Never let a scenario's rounds / phrases reach the arrange / info_gap fields (other shapes).
+        return rename(o, mapOf("rounds" to "scenario_rounds", "phrases" to "scenario_phrases", "scenario_rounds" to "x_scenario_rounds", "scenario_phrases" to "x_scenario_phrases"))
+    }
+
+    override fun transformSerialize(element: JsonElement): JsonElement {
+        val o = element as? JsonObject ?: return element
+        if (!isScenario(o)) return element
+        return rename(o, mapOf("scenario_rounds" to "rounds", "scenario_phrases" to "phrases"))
+    }
 }
 
 /** `ActivityRoundResult`. [correct] null = not scored. */
@@ -242,6 +289,8 @@ data class ActivityRoundResult(
     /** arrange: pieces in the right place / pieces in the round. */
     @SerialName("items_right") val itemsRight: Int? = null,
     @SerialName("items_total") val itemsTotal: Int? = null,
+    /** scenario: the id of the round this round dealt. */
+    val variant: String? = null,
 )
 
 /** `ActivityRoundData`: the current round's working state (only the fields the kind uses). */
@@ -325,6 +374,8 @@ data class ActivitySummary(
     val haggle: HaggleSummary? = null,
     /** bill: situations, won, strategies pulled off / offered, their Chinese. */
     val bill: BillSummary? = null,
+    /** scenario: the category, rounds checked, fields right / total, stars, the fields that went wrong. */
+    val scenario: ScenarioSummary? = null,
 )
 
 /** `ActivityAction`: what a client sends in `activity_action`. Serialises to exactly the TS shape. */
@@ -410,6 +461,10 @@ sealed class ActivityAction(val type: String) {
     data class ErrandSet(val field: String, val value: String?) : ActivityAction("errand_set") {
         override fun toJson() = buildJsonObject { put("type", type); put("field", field); value?.let { put("value", it) } }
     }
+    /** scenario: set a field of MY form ("" clears it; null = not a string, always refused). */
+    data class ScenarioSet(val field: String, val value: String?) : ActivityAction("scenario_set") {
+        override fun toJson() = buildJsonObject { put("type", type); put("field", field); value?.let { put("value", it) } }
+    }
     /** numbers (the reader): skip the number on screen. */
     data object NumbersSkip : ActivityAction("numbers_skip")
     /** numbers: time is up on this device's room clock. */
@@ -474,6 +529,7 @@ sealed class ActivityAction(val type: String) {
                 // TS: field a string; a value that isn't a string is refused by bookingSetValue.
                 "booking_set" -> str("field")?.let { BookingSet(it, str("value")) } ?: bad
                 "errand_set" -> str("field")?.let { ErrandSet(it, str("value")) } ?: bad
+                "scenario_set" -> str("field")?.let { ScenarioSet(it, str("value")) } ?: bad
                 // TS: a level / value that isn't a string is refused by the engine (after its phase checks).
                 // TS: side / price / strategy / payer of the wrong type are refused by the engine.
                 "haggle_offer" -> HaggleOfferAct(str("side"), (o["price"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull)
@@ -580,6 +636,7 @@ object CallActivities {
         ActivityKinds.ERRAND -> spec.tasks.orEmpty().size
         ActivityKinds.HAGGLE -> spec.goods.orEmpty().size
         ActivityKinds.BILL -> spec.situations.orEmpty().size
+        ActivityKinds.SCENARIO -> spec.scenarioRounds.orEmpty().size
         else -> 0
     }
 
@@ -667,6 +724,8 @@ object CallActivities {
         ActivityKinds.ERRAND -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
         ActivityKinds.HAGGLE -> ActivityPhases.PLAY to ActivityRoundData(offers = emptyList())
         ActivityKinds.BILL -> ActivityPhases.PLAY to ActivityRoundData(used = emptyList())
+        // Scenario games: both forms empty; the deal carries on from round to round.
+        ActivityKinds.SCENARIO -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
         else -> ActivityPhases.PLAY to ActivityRoundData()
     }
 
@@ -686,7 +745,7 @@ object CallActivities {
     fun turnRoles(s: ActivitySession): List<String> = when (s.spec.kind) {
         ActivityKinds.DESCRIBE, ActivityKinds.QUIZ, ActivityKinds.DICTATION -> listOf("a")
         ActivityKinds.ROLEPLAY -> s.spec.lineList.getOrNull(s.round)?.let { listOf(it.speaker) } ?: listOf("a", "b")
-        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL -> listOf("a", "b")
+        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO -> listOf("a", "b")
         // A kind this build doesn't know: nobody's turn (the host still may).
         else -> emptyList()
     }
@@ -709,7 +768,7 @@ object CallActivities {
             "finish" -> true
             "restart", "reset_round" -> host
             // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap (TS mayAct).
-            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS || kind == ActivityKinds.ERRAND || kind == ActivityKinds.HAGGLE || kind == ActivityKinds.BILL) && player)
+            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS || kind == ActivityKinds.ERRAND || kind == ActivityKinds.HAGGLE || kind == ActivityKinds.BILL || kind == ActivityKinds.SCENARIO) && player)
             "next", "skip" -> host || myTurn()
             "pick" -> (kind == ActivityKinds.DESCRIBE || kind == ActivityKinds.QUIZ) && b
             "ask", "play_audio", "mark" -> (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) && a
@@ -718,7 +777,7 @@ object CallActivities {
                 // Book by phone: the staff confirms the booking (or the host).
                 else if (kind == ActivityKinds.BOOKING) b || host
                 // Errands: either player says "done" — both have a form.
-                else (kind == ActivityKinds.INFO_GAP || kind == ActivityKinds.BUILD || kind == ActivityKinds.ARRANGE || kind == ActivityKinds.ERRAND) && player
+                else (kind == ActivityKinds.INFO_GAP || kind == ActivityKinds.BUILD || kind == ActivityKinds.ARRANGE || kind == ActivityKinds.ERRAND || kind == ActivityKinds.SCENARIO) && player
             "draft", "submit" -> kind == ActivityKinds.DICTATION && b
             "place", "unplace", "clear_tiles", "said" -> kind == ActivityKinds.BUILD && player
             "fill" -> kind == ActivityKinds.INFO_GAP && player
@@ -733,6 +792,8 @@ object CallActivities {
             "numbers_skip" -> kind == ActivityKinds.NUMBERS && (b || host)
             // Errands: either player fills in their OWN form (the field's role is checked by the step).
             "errand_set" -> kind == ActivityKinds.ERRAND && player
+            // Scenario games: either player fills in their OWN form (the field's `by` is checked by the step).
+            "scenario_set" -> kind == ActivityKinds.SCENARIO && player
             // Haggling: either player offers (as their side) and accepts the other side's; the buyer (or host) walks away.
             "haggle_offer", "haggle_deal" -> kind == ActivityKinds.HAGGLE && player
             "haggle_walk" -> kind == ActivityKinds.HAGGLE && (a || host)
@@ -817,7 +878,7 @@ object CallActivities {
             ActivityAction.Restart -> {
                 val r = goTo(s.copy(results = emptyList()), 0)
                 // Book by phone / Numbers: a fresh deal (the version is the seed the room picks).
-                return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS || spec.kind == ActivityKinds.ERRAND) r.copy(data = r.data.copy(deal = s.v)) else r
+                return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS || spec.kind == ActivityKinds.ERRAND || spec.kind == ActivityKinds.SCENARIO) r.copy(data = r.data.copy(deal = s.v)) else r
             }
             ActivityAction.SwapRoles -> {
                 if (done) return null
@@ -826,14 +887,16 @@ object CallActivities {
                     return goTo(s.copy(roles = RolePair(s.roles.b, s.roles.a)), s.round + 1)
                 }
                 val r = s.copy(roles = RolePair(s.roles.b, s.roles.a)).atRound(s.round)
-                return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS || spec.kind == ActivityKinds.ERRAND) r.copy(data = r.data.copy(deal = s.v)) else r
+                return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS || spec.kind == ActivityKinds.ERRAND || spec.kind == ActivityKinds.SCENARIO) r.copy(data = r.data.copy(deal = s.v)) else r
             }
             ActivityAction.ResetRound -> return if (done) null else s.copy(results = s.results.filter { it.round != s.round }).atRound(s.round)
             ActivityAction.Skip -> {
                 // Numbers: Skip is per number (`numbers_skip`), never the whole timed round.
                 if (done || spec.kind == ActivityKinds.NUMBERS) return null
                 if (s.phase == ActivityPhases.REVEAL) return goTo(s, s.round + 1)
-                return goTo(s.copy(results = withResult(s.results, ActivityRoundResult(round = s.round, correct = null, skipped = true))), s.round + 1)
+                // Scenario games: a skipped round is "used" too (the deal never brings it back before the others).
+                val variant = if (spec.kind == ActivityKinds.SCENARIO) Scenarios.dealOf(s)?.round?.id else null
+                return goTo(s.copy(results = withResult(s.results, ActivityRoundResult(round = s.round, correct = null, skipped = true, variant = variant?.ifEmpty { null }))), s.round + 1)
             }
             ActivityAction.Next -> return if (s.phase != ActivityPhases.REVEAL) null else goTo(s, s.round + 1)
             else -> Unit
@@ -849,6 +912,7 @@ object CallActivities {
             ActivityKinds.ERRAND -> return Errands.step(s, action, actor)
             ActivityKinds.HAGGLE -> return Haggle.step(s, action, actor)
             ActivityKinds.BILL -> return PayBill.step(s, action)
+            ActivityKinds.SCENARIO -> return Scenarios.step(s, action, actor)
             ActivityKinds.DESCRIBE -> {
                 if (action !is ActivityAction.Pick || s.phase != ActivityPhases.PLAY) return null
                 if (action.option !in d.options.orEmpty()) return null
@@ -1137,6 +1201,10 @@ object CallActivities {
                     lines += PayBill.roundLine(spec, r)
                     lines += r.detail.orEmpty()
                 }
+                ActivityKinds.SCENARIO -> {
+                    lines += Scenarios.roundLine(spec, r)
+                    lines += r.detail.orEmpty()
+                }
             }
         }
         val sc = scoreOf(s)
@@ -1157,6 +1225,7 @@ object CallActivities {
             errand = if (spec.kind == ActivityKinds.ERRAND) Errands.summary(spec, s.results) else null,
             haggle = if (spec.kind == ActivityKinds.HAGGLE) Haggle.summary(spec, s.results) else null,
             bill = if (spec.kind == ActivityKinds.BILL) PayBill.summary(spec, s.results) else null,
+            scenario = if (spec.kind == ActivityKinds.SCENARIO) Scenarios.summary(spec, s.results) else null,
         )
     }
 
@@ -1175,6 +1244,7 @@ object CallActivities {
         ActivityKinds.ERRAND -> spec.tasks?.getOrNull(i)?.let { "${it.titleZh} ${it.title}" } ?: "Task ${i + 1}"
         ActivityKinds.HAGGLE -> spec.goods.orEmpty().getOrNull(i)?.let { "${it.emoji} ${it.item.hanzi}" } ?: "Round ${i + 1}"
         ActivityKinds.BILL -> spec.situations.orEmpty().getOrNull(i)?.let { "${it.emoji} ${it.title.hanzi}" } ?: "Round ${i + 1}"
+        ActivityKinds.SCENARIO -> "${spec.emoji ?: "undefined"} Round ${i + 1}"
         else -> "Round ${i + 1}"
     }
 
@@ -1194,6 +1264,7 @@ object CallActivities {
         ActivityKinds.ERRAND -> spec.badges?.of(role) ?: "undefined"
         ActivityKinds.HAGGLE -> if (role == "a") "You’re buying" else "You’re selling"
         ActivityKinds.BILL -> if (role == "a") "You try to pay" else "You’re the friend"
+        ActivityKinds.SCENARIO -> "You’re the ${spec.roles?.of(role)?.english?.lowercase() ?: "undefined"}"
         else -> "You: ${spec.roleNames.of(role)}"
     }
 
@@ -1255,6 +1326,7 @@ object CallActivities {
         ActivityKinds.ERRAND to ActivityKindInfo("🚕", "Real-life errands", "Call a Didi, check into a hotel — a task card in English, a console in Chinese"),
         ActivityKinds.HAGGLE to ActivityKindInfo("💰", "Haggling", "One buys with an aim and a tactic, the other sells with a secret lowest price"),
         ActivityKinds.BILL to ActivityKindInfo("🧾", "Fight to pay the bill", "Strategies in English, say them in Chinese — the friend has a stance"),
+        ActivityKinds.SCENARIO to ActivityKindInfo("🎬", "Everyday situations", "A secret card each — ask for what you need, note it down, ✓ Check"),
     )
 
     /** `validateActivitySpec`: problems with a spec (empty = fine). */
@@ -1293,6 +1365,7 @@ object CallActivities {
             ActivityKinds.ERRAND -> p += Errands.validate(spec)
             ActivityKinds.HAGGLE -> p += Haggle.validate(spec)
             ActivityKinds.BILL -> p += PayBill.validate(spec)
+            ActivityKinds.SCENARIO -> p += Scenarios.validate(spec)
         }
         return p
     }

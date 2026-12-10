@@ -123,12 +123,14 @@ data class ActivityActions(
     val haggleEnded: (round: Int, outcome: String, stars: Int, pct: Int, role: String) -> Unit = { _, _, _, _, _ -> },
     /** 🧾 Paying the bill: a round I ended came back ([payer] a | b | aa; [role] friend | solo) — analytics. */
     val billEnded: (round: Int, payer: String, goalMet: Boolean, used: Int, total: Int, role: String) -> Unit = { _, _, _, _, _, _ -> },
+    /** 🎬 Scenario games: the summary was reached on the host's device ([stars] over [rounds]; [role] a | b | solo) — analytics. */
+    val scenarioEnded: (rounds: Int, right: Int, total: Int, stars: Int, role: String) -> Unit = { _, _, _, _, _ -> },
     /** The room's clock on this device (timed games: 🔢 Numbers). */
     val now: () -> Long = { System.currentTimeMillis() },
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL)
+private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO)
 
 /** The room the activity tile leaves at its top for the faces box in a top corner (render-only, like the web's CallTiles). */
 val LocalActivityInsetTop = compositionLocalOf { 0.dp }
@@ -256,6 +258,7 @@ fun ActivityTile(
                                 ActivityKinds.ERRAND -> ErrandBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.HAGGLE -> HaggleBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.BILL -> BillBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.SCENARIO -> ScenarioBody(v.s, v.me, v.role, v.actions, wide)
                                 in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
@@ -319,16 +322,17 @@ private fun ActivityHeader(v: ActivityView, solo: Boolean, onViewAs: (String) ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else info?.icon ?: "🎲", fontSize = 20.sp)
+        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else if (s.spec.kind == ActivityKinds.SCENARIO) s.spec.emoji ?: "🎬" else info?.icon ?: "🎲", fontSize = 20.sp)
         Column(Modifier.weight(1f)) {
             Text(s.spec.title, color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(progressLabel(s), color = Lab.colors.muted, fontSize = 11.sp, maxLines = 1)
         }
-        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS || s.spec.kind == ActivityKinds.ERRAND) {
+        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS || s.spec.kind == ActivityKinds.ERRAND || s.spec.kind == ActivityKinds.SCENARIO) {
             // Arrange the room / Book by phone / Numbers score things / details / numbers, not rounds.
             val t = if (s.spec.kind == ActivityKinds.ARRANGE) dev.jeromeswannack.chineselearning.lab.core.calls.ArrangeRoom.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.NUMBERS) dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.ERRAND) dev.jeromeswannack.chineselearning.lab.core.calls.Errands.tally(s.results).let { it.right to it.total }
+            else if (s.spec.kind == ActivityKinds.SCENARIO) dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.tally(s.results).let { it.right to it.total }
             else dev.jeromeswannack.chineselearning.lab.core.calls.BookByPhone.tally(s.results).let { it.right to it.total }
             if (t.second > 0) Pill("✓ ${t.first}/${t.second}", if (t.first > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (t.first > 0) Right else Lab.colors.muted)
         } else if (score.scored > 0) Pill("✓ ${score.correct}/${score.scored}", if (score.correct > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (score.correct > 0) Right else Lab.colors.muted)
@@ -395,6 +399,7 @@ internal fun roleBadgeIcon(kind: String, role: String): String = when (kind) {
     ActivityKinds.ERRAND -> if (role == "a") "🙋" else "🗂"
     ActivityKinds.HAGGLE -> if (role == "a") "🛍" else "🏪"
     ActivityKinds.BILL -> if (role == "a") "🧾" else "🍽"
+    ActivityKinds.SCENARIO -> if (role == "a") "🙋" else "🗂"
     else -> "🎲"
 }
 
@@ -1179,7 +1184,16 @@ private fun DoneBody(v: ActivityView) {
     val bk = sum.booking
     val nm = sum.numbers
     val er = sum.errand
-    if (er != null) Text("${er.fieldsRight} / ${er.fieldsTotal} details right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
+    val sc = sum.scenario
+    // 🎬 One `call.scenario_end` from the host's device (or the solo player) when the summary is reached.
+    if (sc != null) LaunchedEffect(v.s.sessionId) {
+        if (v.s.host == v.me) v.actions.scenarioEnded(sc.rounds, sc.fieldsRight, sc.fieldsTotal, sc.stars, if (v.s.roles.a == v.s.roles.b) "solo" else v.role)
+    }
+    if (sc != null) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.testTag("activity-done-score")) {
+        StarsText(if (sc.rounds > 0) Math.round(sc.stars.toDouble() / sc.rounds).toInt() else 0, size = 32)
+        Text("${sc.fieldsRight} / ${sc.fieldsTotal} details right · ${sc.stars} ★ over ${sc.rounds} round${if (sc.rounds == 1) "" else "s"}", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    }
+    else if (er != null) Text("${er.fieldsRight} / ${er.fieldsTotal} details right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (arr != null) Text("${arr.itemsRight} / ${arr.itemsTotal} things in the right place", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (bk != null) Text("${bk.fieldsRight} / ${bk.fieldsTotal} details booked right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (nm != null) Text("${nm.right} / ${nm.tried} numbers right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
@@ -1267,7 +1281,24 @@ fun ActivityPickerSheet(
             if (specs.isEmpty()) continue
             val info = CallActivities.KIND_INFO[kind]
             PickerKindHeader(info?.icon ?: "🎲", info?.name ?: kind, info?.blurb.orEmpty())
-            specs.forEach { sp ->
+            // 🎬 Scenario games: one collapsed sub-list per category (~45 games stay browsable).
+            val groups: List<Pair<String?, List<ActivitySpec>>> = if (kind == ActivityKinds.SCENARIO) {
+                dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.CATEGORIES.map { c -> c to specs.filter { it.category == c } }.filter { it.second.isNotEmpty() }
+            } else listOf(null to specs)
+            for ((cat, list) in groups) {
+            var open by remember(cat) { mutableStateOf(cat == null) }
+            if (cat != null) {
+                val ci = dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.CATEGORY_INFO[cat]
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).bouncyClickable { open = !open }.padding(horizontal = 18.dp).testTag("pick-category-$cat"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(if (open) "▾" else "▸", color = Lab.colors.muted, fontSize = 14.sp)
+                    Text("${ci?.icon.orEmpty()} ${ci?.name ?: cat} · ${ci?.zh.orEmpty()}", color = Lab.colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("${list.size}", color = Lab.colors.muted, fontSize = 13.sp)
+                }
+            }
+            if (open) list.forEach { sp ->
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
                         .border(1.dp, if (running?.spec?.id == sp.id) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
@@ -1275,13 +1306,14 @@ fun ActivityPickerSheet(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(sp.title, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text((if (sp.kind == ActivityKinds.SCENARIO) "${sp.emoji.orEmpty()} " else "") + sp.title, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Pill(sp.level.replaceFirstChar { it.uppercase() }, Lab.colors.faint, Lab.colors.muted)
                     }
                     sp.titleZh?.let { Text(it, color = Lab.colors.ink, fontSize = 15.sp) }
                     Text(sp.topic, color = Lab.colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text(sp.summary, color = Lab.colors.muted, fontSize = 13.sp)
                 }
+            }
             }
         }
     }

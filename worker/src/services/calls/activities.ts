@@ -92,6 +92,9 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     if (s.bill) {
       parts.push(`Fighting to pay the bill: ${s.bill.won}/${s.bill.rounds} situation(s) ended the way the student wanted; ${s.bill.used}/${s.bill.total} strategies pulled off in Chinese: ${s.bill.phrases.join(' ') || '—'}`);
     }
+    if (s.scenario) {
+      parts.push(`Scenario game (${s.scenario.category}): ${s.scenario.fields_right}/${s.scenario.fields_total} details right over ${s.scenario.rounds} round(s), ${s.scenario.stars} star(s) — each side asked for what was on the other's secret card and noted it down; what got lost: ${s.scenario.missed.join(' ') || '—'}`);
+    }
     for (const l of s.lines) parts.push(`- ${l}`);
   }
   const text = parts.join('\n');

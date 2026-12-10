@@ -52,5 +52,7 @@ tasks.test {
     dependsOn(generateParityFixtures)
     inputs.dir(parityDir) // the golden vectors ARE the test input: new vectors = rerun
     systemProperty("parity.dir", parityDir.get().asFile.absolutePath)
+    // The call-activities vectors (~50 MB of JSON, parsed per test) outgrew the default 512 MB test heap (Dec 2026).
+    maxHeapSize = "2g"
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

@@ -34,6 +34,7 @@ import { NumbersView } from './NumbersView';
 import { ErrandView } from './ErrandView';
 import { HaggleView } from './HaggleView';
 import { BillView } from './BillView';
+import { ScenarioView } from './ScenarioView';
 
 export interface BodyProps {
   session: ActivitySession;
@@ -87,6 +88,8 @@ export function ActivityBody(p: BodyProps) {
       return <HaggleView {...p} spec={p.session.spec} />;
     case 'bill':
       return <BillView {...p} spec={p.session.spec} />;
+    case 'scenario':
+      return <ScenarioView {...p} spec={p.session.spec} />;
     default:
       // A kind from a newer room: never crash — say so.
       return (
