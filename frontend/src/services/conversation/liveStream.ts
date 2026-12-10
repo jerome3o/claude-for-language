@@ -2,7 +2,7 @@
  * 💬 Conversation helper — one live transcription stream (docs/CONVERSATION_HELPER.md): a microphone
  * (or, in a video call, the other person's audio track) streamed to Soniox real-time, folded into
  * finished utterances with their speaker (shared/conversation/speech.ts). Same path as a study take and
- * the call's structure listener (services/calls/goalListener.ts): a temporary key from
+ * the call’s structure listener (removed Dec 2026): a temporary key from
  * POST /api/transcribe/live { purpose: 'call' } (a 30-minute session), the key on the connection,
  * webm/Opus chunks from a MediaRecorder of the track. Only text comes back; no audio is kept.
  *

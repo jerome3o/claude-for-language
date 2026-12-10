@@ -82,21 +82,18 @@ private const val S_TYPE_DEBOUNCE_MS = 300L
 /** EN | 中文 | both (the answer key after the check). */
 internal enum class GameLang { EN, ZH, BOTH }
 
-/** The EN / 中文 switch per side, remembered on this device (web useScenarioLang: student EN, tutor 中文 by default). */
+/** The EN / 中文 switch per side, remembered on this device — the same setting as the other card games ([CardLanguage]). */
 internal object ScenarioLangStore {
-    private const val PREFS = "call_games"
     private val mem = mutableStateMapOf<String, GameLang>()
 
-    fun default(role: String) = if (role == "a") GameLang.EN else GameLang.ZH
-
     fun get(ctx: Context?, role: String): GameLang = mem[role] ?: run {
-        val saved = runCatching { ctx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.getString("lang_$role", null) }.getOrNull()
-        when (saved) { "en" -> GameLang.EN; "zh" -> GameLang.ZH; else -> default(role) }
+        val saved = ctx?.let { CardLanguage.read(it, role) } ?: CardLanguage.default(role)
+        if (saved == CardLanguage.EN) GameLang.EN else GameLang.ZH
     }
 
     fun set(ctx: Context?, role: String, l: GameLang) {
         mem[role] = l
-        runCatching { ctx?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString("lang_$role", if (l == GameLang.EN) "en" else "zh")?.apply() }
+        ctx?.let { CardLanguage.write(it, role, if (l == GameLang.EN) CardLanguage.EN else CardLanguage.ZH) }
     }
 }
 
@@ -176,22 +173,6 @@ private fun WordText(w: ActivityWord, lang: GameLang, size: Int = 17, color: Col
     }
 }
 
-@Composable
-private fun LangSwitch(lang: GameLang, dark: Boolean, set: (GameLang) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(GameLang.EN to "EN", GameLang.ZH to "中文").forEach { (l, label) ->
-            val on = lang == l
-            Box(
-                Modifier.heightIn(min = 44.dp).widthIn(min = 52.dp).clip(RoundedCornerShape(22.dp))
-                    .background(if (on) S_ACCENT else if (dark) Color(0xFF334155) else Color.White)
-                    .border(1.dp, if (on) S_ACCENT else if (dark) Color(0xFF475569) else Color(0xFFC7D2FE), RoundedCornerShape(22.dp))
-                    .bouncyClickable { set(l) }.padding(horizontal = 10.dp).testTag("scenario-lang-${if (l == GameLang.EN) "en" else "zh"}"),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) Color.White else if (dark) Color(0xFFE2E8F0) else S_ACCENT, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-        }
-    }
-}
-
 // ------------------------------------------------------------------ one side (card or console + form)
 
 @Composable
@@ -221,7 +202,9 @@ private fun Side(s: ActivitySession, round: ScenarioRound, side: String, checks:
                 Text("${if (student) "🙋" else "🗂"} ${line(roleWord, lang)}", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(line(setup, lang), color = ink.copy(alpha = 0.85f), fontSize = 13.sp)
             }
-            if (!reveal) LangSwitch(chosen, dark = !student) { ScenarioLangStore.set(ctx, side, it) }
+            if (!reveal) CardLangToggle(if (chosen == GameLang.EN) CardLanguage.EN else CardLanguage.ZH, "scenario-lang") {
+                ScenarioLangStore.set(ctx, side, if (it == CardLanguage.EN) GameLang.EN else GameLang.ZH)
+            }
         }
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             lines.forEach { LineRow(it, lang) }

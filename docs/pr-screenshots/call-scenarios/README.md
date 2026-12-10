@@ -2,9 +2,6 @@
 
 Web (phone 412×915 @2x for the student, desktop 1280 for the tutor), the 🌦 Weather and what to wear game.
 
-![Picker](01-picker-phone.png)
-The picker: "🎬 Everyday situations" — the 45 games in one collapsed sub-list per category (A trip to China open, in travel-step order).
-
 ![Student, EN](02-student-en-phone.png)
 The student's card in EN (his default): English only — card, labels, chips, the round title — and the ± / °C number input.
 

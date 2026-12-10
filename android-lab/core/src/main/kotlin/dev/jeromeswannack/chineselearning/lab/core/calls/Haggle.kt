@@ -166,6 +166,8 @@ object Haggle {
                 answer = price?.toString() ?: WALKED,
                 detail = detail(good, offers, price),
                 by = by,
+                itemsRight = stars(good, price),
+                itemsTotal = 3,
             )
             return s.copy(phase = ActivityPhases.REVEAL, results = (s.results.filter { it.round != s.round } + result).sortedBy { it.round })
         }

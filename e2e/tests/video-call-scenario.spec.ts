@@ -1,5 +1,6 @@
 import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test';
 import { pressJoin } from './fixtures/calls';
+import { pickGame } from './fixtures/games-menu';
 
 /**
  * 🎬 Scenario games — docs/VIDEO_CALLS.md "In-call activities → Scenario games".
@@ -89,9 +90,19 @@ test('milk tea: an English card vs a Chinese console; ✓ Check marks both forms
 
   await sp.getByLabel('More').click();
   await sp.getByTestId('menu-activities').click();
-  // The scenario games sit in one collapsed sub-list per category.
-  await sp.locator('[data-testid="activity-picker-category"][data-category="food"] > summary').click();
-  await sp.locator('[data-testid="activity-picker-row"][data-activity="sc-milk-tea"]').click();
+  // The games menu: the scenario games sit in their categories — 旅游 ordered by step, 🧋 under 吃饭.
+  const catBtn = (id: string) => sp.locator(`[data-testid="games-cat"][data-category="${id}"]`);
+  await catBtn('travel').click();
+  const travel = sp.locator('[data-testid="games-category"][data-category="travel"]');
+  await expect(travel.locator('[data-testid="activity-picker-row"][data-activity^="sc-"]').first()).toBeVisible();
+  const steps = (await travel.locator('.gm-step').allInnerTexts()).map((t) => Number(t.replace(/\D/g, '')));
+  expect(steps.length).toBeGreaterThanOrEqual(12);
+  expect(steps).toEqual([...steps].sort((x, y) => x - y));
+  await sp.getByTestId('games-back').click();
+  await catBtn('food').click();
+  await expect(sp.locator('[data-testid="games-category"][data-category="food"] [data-testid="activity-picker-row"][data-activity="sc-milk-tea"]')).toBeVisible();
+  await sp.getByTestId('games-back').click();
+  await pickGame(sp, 'sc-milk-tea');
   for (const p of [tp, sp]) await expect(p.getByTestId('activity-tile')).toHaveAttribute('data-kind', 'scenario', { timeout: 15000 });
   await expect(tp.getByTestId('scenario-view')).toHaveAttribute('data-view', 'tutor');
   await expect(sp.getByTestId('scenario-view')).toHaveAttribute('data-view', 'student');

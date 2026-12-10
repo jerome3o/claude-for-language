@@ -30,6 +30,7 @@ import {
   type HaggleSpec,
 } from '@shared/call-activities';
 import { track } from '../../../services/analytics';
+import { CardLangToggle, useCardLanguage, type CardShow } from '../../../hooks/useCardLanguage';
 import { TileErrorBoundary } from '../TileErrorBoundary';
 import type { BodyProps } from './ActivityViews';
 
@@ -78,7 +79,7 @@ function HaggleInner(p: Props) {
   if (!good) return <p className="act-muted">Nothing to haggle for here.</p>;
   const last = s.round + 1 >= spec.goods.length;
   const buyer = <BuyerCard spec={spec} good={good} reveal={reveal} />;
-  const vendor = <VendorConsole spec={spec} good={good} />;
+  const vendor = <VendorConsole spec={spec} good={good} reveal={reveal} />;
   return (
     <div className="hg" data-testid="haggle-view" data-view={solo ? 'solo' : role === 'a' ? 'buyer' : 'vendor'} data-round={s.round}>
       <p className="bk-round">
@@ -237,28 +238,26 @@ function OfferRow({ s, good, side, solo, can, act, ending }: {
 // ------------------------------------------------------------------ the buyer's card (English)
 
 function BuyerCard({ spec, good, reveal }: { spec: HaggleSpec; good: HaggleGood; reveal: boolean }) {
-  const [hint, setHint] = useState(false);
-  const zh = hint || reveal;
+  const [lang, setLang] = useCardLanguage('a');
+  const show: CardShow = reveal ? 'both' : lang;
+  const zh = show !== 'en';
+  const en = show !== 'zh';
   const tactic = haggleTactic(spec, good.tactic);
   return (
     <div className="bk-caller">
-      <div className="bk-card hg-card" data-testid="haggle-card" data-lang={zh ? 'zh' : 'en'}>
+      <div className="bk-card hg-card" data-testid="haggle-card" data-lang={show}>
         <div className="bk-card-head">
           <span className="bk-card-title">
             Buy it at {spec.market.english} — haggle in Chinese:
             <span className="bk-card-sub">First ask how much it is.</span>
           </span>
-          {!reveal && (
-            <button type="button" className={`arr-toggle bk-hint${hint ? ' on' : ''}`} aria-pressed={hint} onClick={() => setHint(!hint)} title="Peek at the Chinese" data-testid="haggle-toggle-zh">
-              💡 中文
-            </button>
-          )}
+          {!reveal && <CardLangToggle lang={lang} set={setLang} testId="haggle-lang" />}
         </div>
         <ul className="bk-card-lines">
           <li>
             <span className="bk-card-icon" aria-hidden="true">{good.emoji}</span>
             <span className="bk-words">
-              <span className="bk-card-en">{good.want.english}</span>
+              {en && <span className="bk-card-en">{good.want.english}</span>}
               {zh && <ZhLine w={good.want} />}
             </span>
           </li>
@@ -275,7 +274,7 @@ function BuyerCard({ spec, good, reveal }: { spec: HaggleSpec; good: HaggleGood;
               <span className="bk-card-icon" aria-hidden="true">{tactic.emoji}</span>
               <span className="bk-words">
                 <span className="bk-card-en"><b>Tactic:</b> {tactic.english}</span>
-                <span className="bk-en">{tactic.hint}</span>
+                {en && <span className="bk-en">{tactic.hint}</span>}
                 {zh && tactic.say.map((w, i) => <ZhLine key={i} w={w} />)}
               </span>
             </li>
@@ -298,27 +297,26 @@ function ZhLine({ w, en = false }: { w: ActivityWord; en?: boolean }) {
 
 // ------------------------------------------------------------------ the vendor's console (Chinese)
 
-function VendorConsole({ spec, good }: { spec: HaggleSpec; good: HaggleGood }) {
-  const [py, setPy] = useState(true);
-  const [en, setEn] = useState(false);
+function VendorConsole({ spec, good, reveal }: { spec: HaggleSpec; good: HaggleGood; reveal: boolean }) {
+  const [lang, setLang] = useCardLanguage('b');
+  const show: CardShow = reveal ? 'both' : lang;
+  const py = show !== 'en';
+  const en = show !== 'zh';
   const Gloss = ({ w }: { w: ActivityWord }) => (
     <span className="bk-words">
-      <span className="bk-hz" lang="zh">{w.hanzi}</span>
+      {py && <span className="bk-hz" lang="zh">{w.hanzi}</span>}
       {py && <span className="bk-py">{w.pinyin}</span>}
       {en && <span className="bk-en">{w.english}</span>}
     </span>
   );
   return (
-    <div className="bk-staff" data-testid="haggle-console">
+    <div className="bk-staff" data-testid="haggle-console" data-lang={show}>
       <div className="bk-console-head">
         <span className="bk-ring" aria-hidden="true">🏪</span>
         <span className="bk-console-title">
           <span className="bk-hz" lang="zh">{spec.market.hanzi}</span> <span className="bk-incoming">· 你是老板 you’re the vendor</span>
         </span>
-        <span className="bk-toggles">
-          <button type="button" className={`arr-toggle${py ? ' on' : ''}`} aria-pressed={py} onClick={() => setPy(!py)} data-testid="haggle-toggle-py">拼</button>
-          <button type="button" className={`arr-toggle${en ? ' on' : ''}`} aria-pressed={en} onClick={() => setEn(!en)} data-testid="haggle-toggle-en">EN</button>
-        </span>
+        {!reveal && <CardLangToggle lang={lang} set={setLang} testId="haggle-console-lang" />}
       </div>
       <div className="hg-prices">
         <div className="hg-price-box">
@@ -350,9 +348,9 @@ function VendorConsole({ spec, good }: { spec: HaggleSpec; good: HaggleGood }) {
         <ul>
           {spec.vendor_phrases.map((w, i) => (
             <li key={i} className="now">
-              <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>
-              <span className="arr-word-py">{w.pinyin}</span>
-              <span className="arr-word-en">{w.english}</span>
+              {py && <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>}
+              {py && <span className="arr-word-py">{w.pinyin}</span>}
+              {en && <span className="arr-word-en">{w.english}</span>}
             </li>
           ))}
         </ul>

@@ -511,7 +511,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
           const got = d.answers?.[cellKey(ri, ci)];
           return `${row.label} · ${spec.columns[ci] ?? ''}: ${got ? `wrote ${got}${got === c.value ? ' ✓' : ` ✗ (right: ${c.value})`}` : `left blank (right: ${c.value})`}`;
         }));
-        return { ...s, phase: 'reveal', results: withResult(s.results, { round: 0, correct: right === blanks.length, answer: `${right}/${blanks.length}`, detail }) };
+        return { ...s, phase: 'reveal', results: withResult(s.results, { round: 0, correct: right === blanks.length, answer: `${right}/${blanks.length}`, detail, items_right: right, items_total: blanks.length }) };
       }
       return null;
     }

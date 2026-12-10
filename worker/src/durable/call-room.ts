@@ -114,6 +114,7 @@ import { loadMaterialAnnotations, notePresented, requireMaterial, saveMaterialAn
 import { materialTarget, parseMaterialTarget, turnPage, type PresentedMaterial } from '@shared/materials';
 import { advanceCallProcessing } from '../services/calls/processing';
 import { relationshipTutor, saveActivityResult } from '../services/calls/activities';
+import { recordGameBest } from '../services/calls/game-bests';
 import { findActivity, joinActivity, preparedRowId, reduceActivity, reviewMarkOf, rolesOf, startActivity, ARRANGE_MOVES_PER_SECOND, REVIEW_ACTIVITY_ID, type ActivitySession, type ActivitySpec } from '@shared/call-activities';
 import { MAX_POSE_MESSAGE_CHARS, poseBucket, sanitizePose } from '@shared/call-activities/directions';
 import { buildDirectionsSpec } from '@shared/directions/spec';
@@ -385,6 +386,15 @@ export class CallRoom extends DurableObject<Env> {
       await saveActivityResult(this.env.DB, session, { callId: m.id, lessonId: m.lesson_id, relationshipId: m.relationship_id, startedBy: session.host });
     } catch (err) {
       console.error('[call-room] activity result save failed:', err);
+    }
+  }
+
+  /** Update the student's best at this game (call_game_bests). Never throws. */
+  private async keepGameBest(session: ActivitySession): Promise<void> {
+    try {
+      await recordGameBest(this.env.DB, session, await this.tutor());
+    } catch (err) {
+      console.error('[call-room] game best save failed:', err);
     }
   }
 
@@ -1143,6 +1153,8 @@ export class CallRoom extends DurableObject<Env> {
           if (item && mark) await applyReviewMark(this.env.DB, item, a.userId, mark.status, mark.comment);
         }
         if (next.phase === 'done' && cur.phase !== 'done') await this.keepActivity(next);
+        // 🎲 A round just scored: keep the student's best at this game (the picker's ★).
+        if (next.results !== base.results) await this.keepGameBest(next);
         // 📋 This lesson: the item this activity does ticks itself once a round of it is finished.
         await this.lessonPlanAfter(next, a);
         return;

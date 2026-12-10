@@ -948,7 +948,7 @@ object CallActivities {
                     }
                     return s.copy(
                         phase = ActivityPhases.REVEAL,
-                        results = withResult(s.results, ActivityRoundResult(round = 0, correct = right == blanks.size, answer = "$right/${blanks.size}", detail = detail)),
+                        results = withResult(s.results, ActivityRoundResult(round = 0, correct = right == blanks.size, answer = "$right/${blanks.size}", detail = detail, itemsRight = right, itemsTotal = blanks.size)),
                     )
                 }
                 return null

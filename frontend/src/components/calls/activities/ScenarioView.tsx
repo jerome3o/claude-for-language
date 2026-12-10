@@ -2,7 +2,7 @@
  * 🎬 Scenario games — docs/VIDEO_CALLS.md "In-call activities → Scenario games".
  *
  * The STUDENT (a) sees his secret card and his form (what he finds out); the TUTOR (b) her secret console and
- * her form (what he tells her). Each side has an EN / 中文 switch (useScenarioLang): the student starts in EN —
+ * her form (what he tells her). Each side has an EN / 中文 switch (useCardLanguage): the student starts in EN —
  * English ONLY, no hanzi, no pinyin, no peek — the tutor in 中文. ✓ Check (either) marks every field on both
  * screens with stars; then both sides' lines and every field show in Chinese + pinyin + English: the answer key.
  * A solo test call shows both sides.
@@ -31,7 +31,9 @@ import {
 } from '@shared/call-activities';
 import { TileErrorBoundary } from '../TileErrorBoundary';
 import type { BodyProps } from './ActivityViews';
-import { useScenarioLang, type GameLang } from './useScenarioLang';
+import { CardLangToggle, useCardLanguage, type CardLanguage } from '../../../hooks/useCardLanguage';
+
+type GameLang = CardLanguage;
 
 /** How long typing waits before it goes to the room (one action per pause, not per key). */
 const TYPE_DEBOUNCE_MS = 300;
@@ -59,7 +61,7 @@ function ScenarioInner({ session: s, me, role, act, can, spec }: BodyProps & { s
   const reveal = s.phase === 'reveal';
   const deal = useMemo(() => scenarioDealOf(s), [s]);
   const checks = useMemo(() => (reveal && deal ? scenarioChecks(deal.round, s.data.form) : null), [reveal, deal, s.data.form]);
-  const [myLang] = useScenarioLang(role);
+  const [myLang] = useCardLanguage(role);
   if (!deal) return <p className="act-muted">This game has no rounds.</p>;
   const round = deal.round;
   const mayEdit = (by: ActivityRole) => s.phase === 'play' && mayAct(s, me, 'scenario_set') && s.roles[by] === me;
@@ -104,18 +106,6 @@ function W({ w, lang, inline = false }: { w: ActivityWord; lang: GameLang | 'bot
   );
 }
 
-function LangSwitch({ lang, set, dark = false }: { lang: GameLang; set: (l: GameLang) => void; dark?: boolean }) {
-  return (
-    <span className={`sc-lang${dark ? ' dark' : ''}`} role="radiogroup" aria-label="Card language">
-      {(['en', 'zh'] as GameLang[]).map((l) => (
-        <button key={l} type="button" role="radio" aria-checked={lang === l} className={`arr-toggle${lang === l ? ' on' : ''}`} onClick={() => set(l)} data-testid={`scenario-lang-${l}`}>
-          {l === 'en' ? 'EN' : '中文'}
-        </button>
-      ))}
-    </span>
-  );
-}
-
 // ------------------------------------------------------------------ one side (card or console + form)
 
 function Side({ s, spec, round, side, checks, act, mayEdit }: {
@@ -127,7 +117,7 @@ function Side({ s, spec, round, side, checks, act, mayEdit }: {
   act: BodyProps['act'];
   mayEdit: boolean;
 }) {
-  const [lang, setLang] = useScenarioLang(side);
+  const [lang, setLang] = useCardLanguage(side);
   const reveal = s.phase === 'reveal';
   const shown: GameLang | 'both' = reveal ? 'both' : lang;
   const form = s.data.form ?? {};
@@ -144,7 +134,7 @@ function Side({ s, spec, round, side, checks, act, mayEdit }: {
             <span className="sc-role">{student ? '🙋' : '🗂'} <W w={spec.roles[side]} lang={shown} inline /></span>
             <span className="sc-setup"><W w={spec.setup[side]} lang={shown} /></span>
           </span>
-          {!reveal && <LangSwitch lang={lang} set={setLang} dark={!student} />}
+          {!reveal && <CardLangToggle lang={lang} set={setLang} testId="scenario-lang" />}
         </div>
         <ul className="bk-card-lines sc-lines">
           {lines.map((l, i) => <Line key={i} l={l} lang={shown} />)}

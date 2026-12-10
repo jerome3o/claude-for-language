@@ -1,32 +1,36 @@
 /**
- * "Activities" in a call: first the ones prepared for this student from their
- * previous lessons (the tutor only — docs/VIDEO_CALLS.md "Prepared
- * activities"), then the bundled two-person activities
- * (shared/call-activities/catalogue.ts) grouped by kind. Picking one starts it
+ * "Games" in a call (docs/VIDEO_CALLS.md "In-call activities → The games menu & stars"): first the ones
+ * prepared for this student from their previous lessons (the tutor only — "Prepared activities"); then the
+ * games as SUB-MENUS — a grid of categories (生活: nine everyday-life ones, 旅游 travel, 练习 drills;
+ * shared/call-activities/games.ts), each with its game count and the stars he has earned out of those
+ * possible. Tapping one lists its games with his best ★ and how often he played each. "Recently played"
+ * and a search (English or Chinese title) sit on top; Review together at the end. Picking one starts it
  * for both people.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ACTIVITY_CATALOGUE,
   ACTIVITY_KIND_INFO,
-  ACTIVITY_KINDS,
-  DIRECTIONS_GAMES,
   GAME_CATEGORIES,
-  GAME_CATEGORY_INFO,
-  type ActivitySpec,
-  DIRECTIONS_LEVEL_LABEL,
+  GAME_GROUPS,
   REVIEW_ACTIVITY_ID,
-  directionsActivityId,
   activityPreview,
+  categoryStars,
+  gameCategoryInfo,
+  gamesIn,
+  menuGames,
   preparedActivityId,
   preparedSectionTitle,
+  recentGames,
+  searchGames,
+  starText,
+  type GameBest,
+  type GameCategory,
+  type MenuGame,
   type PreparedActivity,
 } from '@shared/call-activities';
 import { track } from '../../../services/analytics';
 import './activities.css';
-
-const LEVEL: Record<string, string> = { beginner: 'Beginner', elementary: 'Elementary', intermediate: 'Intermediate', advanced: 'Advanced' };
 
 /** The tutor's prepared activities for this call's student (absent for the student / a solo call). */
 export interface PickerPrepared {
@@ -47,7 +51,7 @@ function PreparedPickRow({ a, onPick }: { a: PreparedActivity; onPick: (id: stri
     <div className={`act-prep-row${used ? ' used' : ''}`}>
       <div className="act-prep-top">
         <button type="button" className="pm-row act-sheet-row act-prep-start" onClick={() => onPick(preparedActivityId(a.id), a)} data-testid="activity-picker-row" data-activity={preparedActivityId(a.id)} data-prepared="1">
-          <span className="act-prep-icon" aria-hidden="true">{ACTIVITY_KIND_INFO[a.spec.kind].icon}</span>
+          <span className="act-prep-icon" aria-hidden="true">{ACTIVITY_KIND_INFO[a.spec.kind]?.icon ?? '🎲'}</span>
           <span className="pm-main">
             <span className="pm-title">
               {a.spec.title}
@@ -91,135 +95,207 @@ export function ActivityPickerSheet({
   onClose,
   prepared,
   focus = null,
+  bests = {},
+  games: givenGames = null,
 }: {
-  /** Opened from 📋 This lesson's directions item: scroll to the 🧭 cities. */
+  /** Opened from 📋 This lesson's directions item: open 交通 at the 🧭 cities. */
   focus?: 'directions' | null;
   running: string | null;
   onPick: (id: string, prepared?: PreparedActivity) => void;
   onClose: () => void;
   prepared?: PickerPrepared | null;
+  /** The student's best per game (GET /api/calls/:id/game-bests); empty offline. */
+  bests?: Readonly<Record<string, GameBest>>;
+  /** The games (default: the bundled ones, `menuGames()`). */
+  games?: MenuGame[] | null;
 }) {
+  const games = useMemo(() => givenGames ?? menuGames(), [givenGames]);
+  const [category, setCategory] = useState<GameCategory | null>(focus === 'directions' ? 'transport' : null);
+  const [query, setQuery] = useState('');
   const ready = prepared?.activities.filter((a) => a.status === 'ready') ?? [];
   const used = prepared?.activities.filter((a) => a.status === 'used') ?? [];
   const from = ready[0]?.source_label ?? used[0]?.source_label ?? null;
-  const directionsRef = useRef<HTMLElement | null>(null);
+  const directionsRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (focus === 'directions') directionsRef.current?.scrollIntoView?.({ block: 'start' });
   }, [focus]);
+  const open = (c: GameCategory) => {
+    setCategory(c);
+    listRef.current?.scrollTo?.({ top: 0 });
+    track('call.games_menu_open', { category: c, count: games.filter((g) => g.category === c).length });
+  };
+  const found = useMemo(() => searchGames(games, query), [games, query]);
+  const searching = query.trim().length > 0;
+  // One event per search (once the typing settles).
+  const searched = useRef(false);
+  useEffect(() => {
+    if (!searching) {
+      searched.current = false;
+      return;
+    }
+    const t = setTimeout(() => {
+      if (searched.current) return;
+      searched.current = true;
+      track('call.games_menu_open', { category: 'search', count: found.length });
+    }, 800);
+    return () => clearTimeout(t);
+  }, [searching, found.length]);
+  const recent = recentGames(games, bests);
+  const cat = category ? gameCategoryInfo(category) : null;
+  const inCat = category ? gamesIn(games, category) : [];
   return (
     <div className="call-sheet-backdrop" onClick={onClose}>
       <div className="call-sheet act-sheet" role="dialog" aria-label="Activities" onClick={(e) => e.stopPropagation()} data-testid="activity-picker">
         <div className="pm-head">
-          <h2>🎲 Activities for two</h2>
+          {cat && !searching ? (
+            <button type="button" className="gm-back" onClick={() => setCategory(null)} data-testid="games-back" aria-label="Back to all games">‹ All games</button>
+          ) : (
+            <h2>🎲 Games for two</h2>
+          )}
           <button type="button" className="call-panel-close" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <p className="call-muted">Short exercises you do together — either of you can start one; both see it, each with your own part. The tutor can restart or swap roles; the result is kept with the lesson.</p>
+        <input
+          type="search"
+          className="gm-search"
+          placeholder="Search games — English or 中文"
+          aria-label="Search games"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          data-testid="games-search"
+        />
         {running && <p className="act-sheet-note">“{running}” is running — starting another ends it (its result is kept).</p>}
-        <div className="act-sheet-list">
-          {prepared && (
-            <section className="act-sheet-group act-prepared" data-testid="activity-picker-prepared">
-              <h3>
-                <span aria-hidden="true">⭐</span> {preparedSectionTitle(prepared.studentName)}
-                <span className="act-sheet-blurb">{from ? `${from} · ` : ''}only you see this list</span>
-              </h3>
-              {prepared.loading && <p className="act-prep-empty">Loading…</p>}
-              {!prepared.loading && ready.length === 0 && used.length === 0 && !prepared.preparing && (
-                <p className="act-prep-empty">Nothing prepared yet — activities written from your last lessons with them (new words, corrections, mix-ups).</p>
+        <div className="act-sheet-list" ref={listRef}>
+          {searching ? (
+            <section className="act-sheet-group" data-testid="games-search-results">
+              {found.length === 0 ? (
+                <p className="act-prep-empty">No game called “{query.trim()}”.</p>
+              ) : (
+                found.map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} showCategory />)
               )}
-              {[...ready, ...used.slice(0, 4)].map((a) => (
-                <PreparedPickRow key={a.id} a={a} onPick={onPick} />
-              ))}
-              <div className="act-prep-foot">
-                {prepared.preparing ? (
-                  <span className="act-prep-working" data-testid="activity-picker-preparing">
-                    <span className="act-dots" aria-hidden="true" /> Preparing from the last lessons… about a minute
-                  </span>
-                ) : (
-                  <button type="button" className="act-secondary act-prep-more" onClick={prepared.onMakeMore} disabled={!prepared.canPrepare} data-testid="activity-picker-make-more">
-                    {ready.length + used.length === 0 ? '🎲 Prepare from last lesson' : '↻ Make more'}
-                  </button>
-                )}
-                {prepared.error && <span className="act-prep-error">{prepared.error}</span>}
-              </div>
             </section>
-          )}
-          <section className="act-sheet-group">
-            <h3><span aria-hidden="true">{ACTIVITY_KIND_INFO.review.icon}</span> {ACTIVITY_KIND_INFO.review.name} <span className="act-sheet-blurb">{ACTIVITY_KIND_INFO.review.blurb}</span></h3>
-            <button type="button" className="pm-row act-sheet-row" onClick={() => onPick(REVIEW_ACTIVITY_ID)} data-testid="activity-picker-row" data-activity={REVIEW_ACTIVITY_ID}>
-              <span className="pm-main">
-                <span className="pm-title">Recordings &amp; flagged cards<span className="act-sheet-zh"> · 一起听</span></span>
-                <span className="act-sheet-summary">What needs the tutor’s ear — every clip plays on both devices; the tutor marks Listened / Needs work.</span>
-              </span>
-            </button>
-          </section>
-          <section className="act-sheet-group" data-testid="activity-picker-directions" ref={directionsRef}>
-            <h3><span aria-hidden="true">{ACTIVITY_KIND_INFO.directions.icon}</span> {ACTIVITY_KIND_INFO.directions.name} <span className="act-sheet-blurb">{ACTIVITY_KIND_INFO.directions.blurb}</span></h3>
-            <p className="act-sheet-note-small">The walker needs a computer (mouse + keyboard); the map works anywhere. Start easy.</p>
-            {DIRECTIONS_GAMES.map((g) => (
-              <button key={g.city} type="button" className="pm-row act-sheet-row" onClick={() => onPick(directionsActivityId(g.city))} data-testid="activity-picker-row" data-activity={directionsActivityId(g.city)}>
-                <span className="pm-main">
-                  <span className="pm-title">{g.title}<span className="act-sheet-zh"> · {g.title_zh}</span></span>
-                  <span className="pm-meta"><span className={`act-level dir-level-${g.level}`}>{DIRECTIONS_LEVEL_LABEL[g.level]}</span> 3D city walk · web</span>
-                  <span className="act-sheet-summary">{g.summary}</span>
-                </span>
-              </button>
-            ))}
-          </section>
-          {ACTIVITY_KINDS.map((kind) => {
-            const info = ACTIVITY_KIND_INFO[kind];
-            const items = ACTIVITY_CATALOGUE.filter((a) => a.kind === kind);
-            if (items.length === 0) return null;
-            if (kind === 'scenario') return <ScenarioGroups key={kind} items={items} onPick={onPick} />;
-            return (
-              <section key={kind} className="act-sheet-group">
-                <h3><span aria-hidden="true">{info.icon}</span> {info.name} <span className="act-sheet-blurb">{info.blurb}</span></h3>
-                {items.map((a) => (
-                  <button key={a.id} type="button" className="pm-row act-sheet-row" onClick={() => onPick(a.id)} data-testid="activity-picker-row" data-activity={a.id}>
-                    <span className="pm-main">
-                      <span className="pm-title">{a.kind === 'scenario' ? `${a.emoji} ` : ''}{a.title}{a.title_zh ? <span className="act-sheet-zh"> · {a.title_zh}</span> : null}</span>
-                      <span className="pm-meta"><span className="act-level">{LEVEL[a.level] ?? a.level}</span> {a.topic}</span>
-                      <span className="act-sheet-summary">{a.summary}</span>
-                    </span>
-                  </button>
-                ))}
+          ) : cat ? (
+            <section className="act-sheet-group" data-testid="games-category" data-category={cat.id}>
+              <h3 className="gm-cat-head">
+                <span aria-hidden="true">{cat.emoji}</span> {cat.name} <span className="act-sheet-zh" lang="zh">{cat.zh}</span>
+                <span className="gm-cat-stars head" data-testid="games-category-stars">★ {categoryStars(games, cat.id, bests).stars}/{categoryStars(games, cat.id, bests).possible}</span>
+              </h3>
+              {inCat.filter((g) => !g.web_only).map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} />)}
+              {inCat.some((g) => g.web_only) && (
+                <div className="act-sheet-group" data-testid="activity-picker-directions" ref={directionsRef}>
+                  <h4 className="gm-sub"><span aria-hidden="true">{ACTIVITY_KIND_INFO.directions.icon}</span> {ACTIVITY_KIND_INFO.directions.name}</h4>
+                  <p className="act-sheet-note-small">The walker needs a computer (mouse + keyboard); the map works anywhere. Start easy.</p>
+                  {inCat.filter((g) => g.web_only).map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} />)}
+                </div>
+              )}
+            </section>
+          ) : (
+            <>
+              {prepared && (
+                <section className="act-sheet-group act-prepared" data-testid="activity-picker-prepared">
+                  <h3>
+                    <span aria-hidden="true">⭐</span> {preparedSectionTitle(prepared.studentName)}
+                    <span className="act-sheet-blurb">{from ? `${from} · ` : ''}only you see this list</span>
+                  </h3>
+                  {prepared.loading && <p className="act-prep-empty">Loading…</p>}
+                  {!prepared.loading && ready.length === 0 && used.length === 0 && !prepared.preparing && (
+                    <p className="act-prep-empty">Nothing prepared yet — activities written from your last lessons with them (new words, corrections, mix-ups).</p>
+                  )}
+                  {[...ready, ...used.slice(0, 4)].map((a) => (
+                    <PreparedPickRow key={a.id} a={a} onPick={onPick} />
+                  ))}
+                  <div className="act-prep-foot">
+                    {prepared.preparing ? (
+                      <span className="act-prep-working" data-testid="activity-picker-preparing">
+                        <span className="act-dots" aria-hidden="true" /> Preparing from the last lessons… about a minute
+                      </span>
+                    ) : (
+                      <button type="button" className="act-secondary act-prep-more" onClick={prepared.onMakeMore} disabled={!prepared.canPrepare} data-testid="activity-picker-make-more">
+                        {ready.length + used.length === 0 ? '🎲 Prepare from last lesson' : '↻ Make more'}
+                      </button>
+                    )}
+                    {prepared.error && <span className="act-prep-error">{prepared.error}</span>}
+                  </div>
+                </section>
+              )}
+              {recent.length > 0 && (
+                <section className="act-sheet-group" data-testid="games-recent">
+                  <h3>Recently played</h3>
+                  <div className="gm-recent">
+                    {recent.map((g) => (
+                      <button key={g.id} type="button" className="gm-recent-chip" onClick={() => onPick(g.id)} data-testid="games-recent-game" data-activity={g.id}>
+                        <span aria-hidden="true">{g.emoji}</span>
+                        <span className="gm-recent-title">{g.title}</span>
+                        <span className="gm-stars" aria-label={`best ${bests[g.id]?.best_stars ?? 0} of 3 stars`}>{starText(bests[g.id]?.best_stars ?? 0)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {GAME_GROUPS.map((grp) => {
+                const cats = GAME_CATEGORIES.filter((c) => c.group === grp.id && games.some((g) => g.category === c.id));
+                if (cats.length === 0) return null;
+                return (
+                  <section key={grp.id} className="act-sheet-group" data-testid="games-group" data-group={grp.id}>
+                    <h3>
+                      <span lang="zh">{grp.zh}</span> <span className="act-sheet-blurb">{grp.name}</span>
+                    </h3>
+                    <div className="gm-grid">
+                      {cats.map((c) => {
+                        const t = categoryStars(games, c.id, bests);
+                        return (
+                          <button key={c.id} type="button" className="gm-cat" onClick={() => open(c.id)} data-testid="games-cat" data-category={c.id}>
+                            <span className="gm-cat-emoji" aria-hidden="true">{c.emoji}</span>
+                            <span className="gm-cat-zh" lang="zh">{c.zh}</span>
+                            <span className="gm-cat-name">{c.name}</span>
+                            <span className="gm-cat-meta">
+                              {t.count} game{t.count === 1 ? '' : 's'} · <span className="gm-cat-stars" data-testid="games-cat-stars">★ {t.stars}/{t.possible}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+              <section className="act-sheet-group">
+                <h3><span aria-hidden="true">{ACTIVITY_KIND_INFO.review.icon}</span> {ACTIVITY_KIND_INFO.review.name} <span className="act-sheet-blurb">{ACTIVITY_KIND_INFO.review.blurb}</span></h3>
+                <button type="button" className="pm-row act-sheet-row" onClick={() => onPick(REVIEW_ACTIVITY_ID)} data-testid="activity-picker-row" data-activity={REVIEW_ACTIVITY_ID}>
+                  <span className="pm-main">
+                    <span className="pm-title">Recordings &amp; flagged cards<span className="act-sheet-zh"> · 一起听</span></span>
+                    <span className="act-sheet-summary">What needs the tutor’s ear — every clip plays on both devices; the tutor marks Listened / Needs work.</span>
+                  </span>
+                </button>
               </section>
-            );
-          })}
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function PickRow({ a, onPick }: { a: ActivitySpec; onPick: (id: string) => void }) {
+/** One game: emoji, titles, level, summary, his best ★ and how often he played it. */
+function GameRow({ g, best, onPick, showCategory = false }: { g: MenuGame; best?: GameBest; onPick: (id: string) => void; showCategory?: boolean }) {
+  const plays = best?.plays ?? 0;
+  const ci = gameCategoryInfo(g.category);
   return (
-    <button type="button" className="pm-row act-sheet-row" onClick={() => onPick(a.id)} data-testid="activity-picker-row" data-activity={a.id}>
+    <button type="button" className="pm-row act-sheet-row gm-row" onClick={() => onPick(g.id)} data-testid="activity-picker-row" data-activity={g.id}>
+      <span className="gm-row-emoji" aria-hidden="true">{g.emoji}</span>
       <span className="pm-main">
-        <span className="pm-title">{a.kind === 'scenario' ? `${a.emoji} ` : ''}{a.title}{a.title_zh ? <span className="act-sheet-zh"> · {a.title_zh}</span> : null}</span>
-        <span className="pm-meta"><span className="act-level">{LEVEL[a.level] ?? a.level}</span> {a.topic}</span>
-        <span className="act-sheet-summary">{a.summary}</span>
+        <span className="pm-title">{g.title}{g.title_zh ? <span className="act-sheet-zh" lang="zh"> · {g.title_zh}</span> : null}</span>
+        <span className="pm-meta">
+          <span className="act-level">{g.level}</span>
+          {g.travel_step ? <span className="gm-step">Step {g.travel_step}</span> : null}
+          {showCategory ? <span className="gm-step">{ci.emoji} {ci.name}</span> : null}
+          {g.web_only ? ' 3D city walk · web' : ''}
+        </span>
+        <span className="act-sheet-summary">{g.summary}</span>
+      </span>
+      <span className="gm-best" data-testid="game-best" data-stars={best?.best_stars ?? 0} data-plays={plays}>
+        <span className={`gm-stars${plays ? '' : ' none'}`} aria-label={`best ${best?.best_stars ?? 0} of 3 stars`}>{starText(best?.best_stars ?? 0)}</span>
+        <span className="gm-plays">{plays ? `played ×${plays}` : 'new'}</span>
       </span>
     </button>
-  );
-}
-
-/** 🎬 Scenario games: one collapsed sub-list per category (life, travel in step order), so ~45 games stay browsable. */
-function ScenarioGroups({ items, onPick }: { items: ActivitySpec[]; onPick: (id: string) => void }) {
-  const info = ACTIVITY_KIND_INFO.scenario;
-  return (
-    <section className="act-sheet-group" data-testid="activity-picker-scenarios">
-      <h3><span aria-hidden="true">{info.icon}</span> {info.name} <span className="act-sheet-blurb">{info.blurb}</span></h3>
-      {GAME_CATEGORIES.map((c) => {
-        const games = items.filter((a) => a.category === c);
-        if (games.length === 0) return null;
-        const ci = GAME_CATEGORY_INFO[c];
-        return (
-          <details key={c} className="act-sheet-cat" data-testid="activity-picker-category" data-category={c}>
-            <summary><span aria-hidden="true">{ci.icon}</span> {ci.name} <span className="act-sheet-zh">· {ci.zh}</span> <span className="act-sheet-blurb">{games.length}</span></summary>
-            {games.map((a) => <PickRow key={a.id} a={a} onPick={onPick} />)}
-          </details>
-        );
-      })}
-    </section>
   );
 }

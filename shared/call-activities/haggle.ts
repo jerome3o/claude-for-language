@@ -156,6 +156,9 @@ export function stepHaggle(s: ActivitySession, spec: HaggleSpec, action: Activit
         answer: price === null ? HAGGLE_WALKED : String(price),
         detail: haggleDetail(good, offers, price),
         by,
+        // The stars ARE the score (★★★ at the aim): `roundStars` reads them straight off (./stars.ts).
+        items_right: haggleStars(good, price),
+        items_total: 3,
       },
     ].sort((x, y) => x.round - y.round),
   });

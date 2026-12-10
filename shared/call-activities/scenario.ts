@@ -35,22 +35,8 @@ export const SCENARIO_MAX_TEXT = 20;
 /** The longest field id an action may name. */
 export const SCENARIO_MAX_ID = 40;
 
-export const GAME_CATEGORIES: GameCategory[] = ['social', 'food', 'shopping', 'transport', 'home', 'health', 'services', 'school_work', 'seasons', 'travel', 'drills'];
-
-/** How each category is shown in the picker (life, travel, drills). */
-export const GAME_CATEGORY_INFO: Record<GameCategory, { icon: string; zh: string; name: string }> = {
-  social: { icon: '👋', zh: '基本交际', name: 'Meeting people' },
-  food: { icon: '🍜', zh: '吃饭', name: 'Eating & drinking' },
-  shopping: { icon: '🛍', zh: '购物', name: 'Shopping & paying' },
-  transport: { icon: '🚇', zh: '交通', name: 'Getting around' },
-  home: { icon: '🏠', zh: '住', name: 'Home & housing' },
-  health: { icon: '🩺', zh: '健康', name: 'Health' },
-  services: { icon: '🏦', zh: '办事', name: 'Errands & services' },
-  school_work: { icon: '🎓', zh: '学校和工作', name: 'School & work' },
-  seasons: { icon: '🏮', zh: '天气和节日', name: 'Weather & festivals' },
-  travel: { icon: '✈️', zh: '旅游', name: 'A trip to China' },
-  drills: { icon: '🔢', zh: '练习', name: 'Word & number games' },
-};
+/** The categories a spec may name (`GameCategory`; ./games.ts has their menu info). */
+const CATEGORY_IDS: GameCategory[] = ['social', 'food', 'shopping', 'transport', 'home', 'health', 'services', 'school_work', 'seasons', 'travel', 'drills'];
 
 export type ScenarioVerdict = 'right' | 'wrong' | 'missing';
 
@@ -60,11 +46,8 @@ export const SCENARIO_REASON: Record<Exclude<ScenarioVerdict, 'right'>, string> 
   wrong: 'not what was said',
 };
 
-/**
- * Stars for a round (or anything scored as items right / items total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else none.
- * Generic — every kind that reports `items_right` / `items_total` can use it.
- */
-export function starsFor(right: number, total: number): number {
+/** Stars for a round: ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else none — the same rule as ./games.ts `starsFor` (kept here: no import cycle). */
+function starsFor(right: number, total: number): number {
   if (!(total > 0)) return 0;
   if (right >= total) return 3;
   const share = right / total;
@@ -427,7 +410,7 @@ export function scenarioSpecProblems(spec: ScenarioSpec): string[] {
   if (!LEVELS.includes(spec.level)) p.push(`unknown level ${spec.level}`);
   if (spec.tutor_role !== 'b') p.push('tutor_role must be b');
   if (!spec.emoji || !spec.emoji.trim()) p.push('needs an emoji');
-  if (!GAME_CATEGORIES.includes(spec.category)) p.push(`unknown category ${spec.category}`);
+  if (!CATEGORY_IDS.includes(spec.category)) p.push(`unknown category ${spec.category}`);
   const travel = spec.category === 'travel';
   if (travel && !(Number.isInteger(spec.travel_step) && (spec.travel_step as number) >= 1 && (spec.travel_step as number) <= 14)) p.push('travel needs travel_step 1–14');
   if (!travel && spec.travel_step !== undefined) p.push('travel_step is only for category travel');

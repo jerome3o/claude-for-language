@@ -3,7 +3,7 @@ import { pressJoin } from './fixtures/calls';
 
 /**
  * 🧾 Fighting to pay the bill (抢着买单) — docs/VIDEO_CALLS.md "In-call activities → Paying the bill".
- * Two people in one call: the student has 3–4 strategies / gestures in English (each with a 💡 Chinese peek),
+ * Two people in one call: the student has 3–4 strategies / gestures in English (EN / 中文 switch: English only by default),
  * the tutor plays the friend from a Chinese console, ticks what he pulls off in Chinese (it lights up on his
  * card) and says who paid; both see the result and the answer key; the summary shows the key for the game.
  */
@@ -50,7 +50,7 @@ async function seed(request: APIRequestContext, tag: string, name: string) {
 const strat = (page: Page, id: string) => page.locator(`[data-testid="bill-strategy"][data-id="${id}"]`);
 const tick = (page: Page, id: string) => page.locator(`[data-testid="bill-tick"][data-id="${id}"]`);
 
-test('paying the bill: strategies in English with a Chinese peek, the friend ticks and ends, the answer key; started from 📋 This lesson', async ({ browser, request }) => {
+test('paying the bill: strategies in English (EN / 中文), the friend ticks and ends, the answer key; started from 📋 This lesson', async ({ browser, request }) => {
   test.setTimeout(180_000);
   const tutor = await seed(request, 'tutor', '王老师');
   const student = await seed(request, 'student', 'Jerome');
@@ -72,13 +72,16 @@ test('paying the bill: strategies in English with a Chinese peek, the friend tic
   await expect(tp.getByTestId('bill-view')).toHaveAttribute('data-view', 'friend');
   await expect(sp.getByTestId('activity-role-badge')).toContainText('You try to pay');
 
-  // The guest: 4 strategies in English, no Chinese until a 💡 peek (one at a time); no console.
+  // The guest: 4 strategies, EN by default — English only (no 💡 peeks any more); 中文 shows them in Chinese; no console.
   await expect(sp.getByTestId('bill-strategy')).toHaveCount(4);
   await expect(sp.getByTestId('bill-goal')).toContainText('Make sure YOU pay');
-  await expect(sp.getByTestId('bill-card').locator('.bk-hz')).toHaveCount(0);
+  await expect(sp.getByTestId('bill-card').locator('[lang="zh"], .bk-py')).toHaveCount(0);
+  await expect(sp.getByTestId('bill-peek')).toHaveCount(0);
   await expect(sp.getByTestId('bill-console')).toHaveCount(0);
-  await strat(sp, 'insist').getByTestId('bill-peek').click();
+  await sp.getByTestId('bill-lang-zh').click();
   await expect(strat(sp, 'insist')).toContainText('这次我请！');
+  await expect(strat(sp, 'insist').locator('.bk-card-en')).toHaveCount(0);
+  await sp.getByTestId('bill-lang-en').click();
   await expect(strat(sp, 'grab').locator('.bk-hz')).toHaveCount(0);
   // The friend: the stance and the tick list in Chinese; the guest can't tick or end.
   await expect(tp.getByTestId('bill-stance')).toContainText('你是小李');

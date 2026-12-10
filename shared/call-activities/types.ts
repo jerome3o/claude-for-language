@@ -62,8 +62,10 @@ interface SpecBase {
   role_names: { a: string; b: string };
   /** The role the tutor takes when the session starts (the student gets the other). */
   tutor_role: ActivityRole;
-  /** The picker's sub-menu (scenario games always carry one; other kinds may). */
+  /** The picker sub-menu (./menu.ts `gameCategoryOf`; the older specs get theirs from `GAME_CATEGORY_BY_ID`). */
   category?: GameCategory;
+  /** 1–14: where on the trip a `travel` game sits (the travel menu is ordered by it). */
+  travel_step?: number;
 }
 
 /** A describes the thing in Chinese (without saying it); B picks it from up to `DESCRIBE_OPTION_COUNT`. */

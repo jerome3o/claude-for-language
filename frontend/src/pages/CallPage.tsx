@@ -27,9 +27,7 @@ import { loadCallPopups, saveCallPopups, useCallWordPopups } from '../hooks/useC
 import { CallWordPopup } from '../components/calls/CallWordPopup';
 import { callPopupsLabel } from '@shared/conversation';
 import { CallTimerPill } from '../components/calls/CallTimerPill';
-import { CallGoalsChip, CallGoalsPanel } from '../components/calls/CallGoalsPanel';
-import { useCallGoals } from '../hooks/useCallGoals';
-import { GOALS_MENU_LABEL, LESSON_PLAN_MENU_LABEL, lessonPlanFreshlyDone, mayActOnGoals } from '@shared/calls';
+import { LESSON_PLAN_MENU_LABEL, lessonPlanFreshlyDone } from '@shared/calls';
 import { LessonPlanBoundary, LessonPlanChip, LessonPlanPanel } from '../components/calls/CallLessonPlan';
 import {
   arrangeTiles,
@@ -77,6 +75,7 @@ import { MaterialTile } from '../components/calls/MaterialTile';
 import { PresentMaterialSheet } from '../components/calls/PresentMaterialSheet';
 import { ActivityTile } from '../components/calls/activities/ActivityTile';
 import { ActivityPickerSheet } from '../components/calls/activities/ActivityPickerSheet';
+import { useGameBests } from '../hooks/useGameBests';
 import { usePreparedActivities } from '../hooks/usePreparedActivities';
 import './CallPage.css';
 
@@ -192,6 +191,12 @@ export function CallPage() {
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [presentOpen, setPresentOpen] = useState(false);
   const [activitiesOpen, setActivitiesOpen] = useState(false);
+  // 🎲 The student's best per game: the menu's ★, the tile's "New best!" (fresh each time the menu opens).
+  const gameBests = useGameBests(callId);
+  const refetchBests = gameBests.refetch;
+  useEffect(() => {
+    if (activitiesOpen) void refetchBests();
+  }, [activitiesOpen, refetchBests]);
   /** The picker opened from 📋 This lesson's directions item: scrolled to the 🧭 cities. */
   const [pickerFocus, setPickerFocus] = useState<'directions' | null>(null);
   // A device problem in the call is shown until dismissed (a new problem shows again).
@@ -417,17 +422,6 @@ export function CallPage() {
   // Activities prepared for this student from their earlier lessons — the tutor's list (docs/VIDEO_CALLS.md "Prepared activities").
   const callRelId = detail?.call.relationship_id ?? null;
   const prep = usePreparedActivities(callRelId, { enabled: iLead && !!callRelId, source: 'call' });
-  // ---- 🎯 structures to use (shared/calls/goals.ts): the list both see, auto-ticks from the student's own speech.
-  const goalsState = useCallGoals({
-    callId,
-    live: call.phase === 'live',
-    myUserId: user!.id,
-    goals: call.goals,
-    goalsAction: call.goalsAction,
-    micOn: call.micOn,
-    micTrack: call.localStream?.getAudioTracks()[0] ?? null,
-  });
-  const [goalsOpen, setGoalsOpen] = useState(false);
   // ---- 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): their audio → words I don't know.
   const [popupsOn, setPopupsOn] = useState(loadCallPopups);
   const wordPopups = useCallWordPopups({
@@ -439,49 +433,6 @@ export function CallPage() {
     micOn: call.micOn,
     soundsOn,
   });
-  const [goalsFlashAt, setGoalsFlashAt] = useState(0);
-  const toggleGoals = useCallback((how: 'chip' | 'menu' | 'auto') => {
-    setGoalsOpen((open) => {
-      if (!open) track('call.goals_open', { how, role: goalsState.isStudent ? 'student' : 'tutor', goals: call.goals?.goals.length ?? 0 });
-      return !open;
-    });
-  }, [goalsState.isStudent, call.goals]);
-  // Opens by itself for the student once per call, near the start (dismissible; remembered on the device).
-  const hasGoals = (call.goals?.goals.length ?? 0) > 0;
-  useEffect(() => {
-    if (call.phase !== 'live' || !goalsState.isStudent || !hasGoals) return;
-    const key = `call-goals-opened:${callId}`;
-    try {
-      if (localStorage.getItem(key)) return;
-      localStorage.setItem(key, '1');
-    } catch {
-      /* private mode: open it anyway */
-    }
-    setGoalsOpen(true);
-    track('call.goals_open', { how: 'auto', role: 'student', goals: call.goals?.goals.length ?? 0 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [call.phase, goalsState.isStudent, hasGoals, callId]);
-  // A structure just used: a soft chime on both devices and the chip flashes.
-  const usedRef = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    const goals = call.goals;
-    if (!goals) return;
-    const used = new Set(goals.goals.filter((g) => g.status === 'used').map((g) => g.id));
-    const before = usedRef.current;
-    usedRef.current = used;
-    if (!before) return; // the first list (a join / rejoin) never chimes
-    const fresh = goals.goals.filter((g) => used.has(g.id) && !before.has(g.id));
-    if (!fresh.length) return;
-    if (soundsRef.current) playChime('goal', call.devicePrefs.speakerId ?? null);
-    setGoalsFlashAt(Date.now());
-    for (const g of fresh) track('call.goals_tick', { by: g.used?.by ?? 'auto', mine: goalsState.isStudent, source: g.source });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [call.goals]);
-  useEffect(() => {
-    if (!goalsFlashAt) return;
-    const t = setTimeout(() => setGoalsFlashAt(0), 3000);
-    return () => clearTimeout(t);
-  }, [goalsFlashAt]);
   // ---- 📋 this lesson (shared/calls/lessonPlan.ts): the checklist both see; the room ticks an item when its activity is finished.
   const [planOpen, setPlanOpen] = useState(false);
   const [planFlashAt, setPlanFlashAt] = useState(0);
@@ -492,7 +443,7 @@ export function CallPage() {
     planRef.current = plan;
     const fresh = lessonPlanFreshlyDone(before, plan);
     if (!fresh.length || !plan) return;
-    // The 🎯 goal's ding and flash, on both devices.
+    // A soft ding and a flash, on both devices.
     if (soundsRef.current) playChime('goal', call.devicePrefs.speakerId ?? null);
     setPlanFlashAt(Date.now());
     // Counted once: by the device whose action finished the activity (a hand tick is counted at the tap).
@@ -953,6 +904,7 @@ export function CallPage() {
           active={stageTiles.includes('activity')}
           now={call.roomNow}
           updateReady={updateReady}
+          bests={gameBests.bests}
         />
       ) : null,
     },
@@ -1006,9 +958,8 @@ export function CallPage() {
           onFinished={onTimerFinished}
           openSignal={timerOpenSignal}
         />
-        <CallGoalsChip goals={call.goals} open={goalsOpen} onToggle={() => { toggleGoals('chip'); setPlanOpen(false); }} flash={goalsFlashAt > 0} />
         <LessonPlanBoundary>
-          <LessonPlanChip plan={call.lessonPlan} open={planOpen} onToggle={() => { setPlanOpen((o) => !o); setGoalsOpen(false); }} flash={planFlashAt > 0} />
+          <LessonPlanChip plan={call.lessonPlan} open={planOpen} onToggle={() => setPlanOpen((o) => !o)} flash={planFlashAt > 0} />
         </LessonPlanBoundary>
         <div className="call-view-wrap">
           {theyOwnView && <span className="call-view-note" data-testid="they-own-view">{theyLookAroundText(otherName)}</span>}
@@ -1069,21 +1020,6 @@ export function CallPage() {
           </div>
         )}
         {wordPopups.popup && <CallWordPopup popup={wordPopups.popup} onDismiss={wordPopups.dismiss} />}
-        {goalsOpen && call.goals && (
-          <CallGoalsPanel
-            goals={call.goals}
-            isStudent={goalsState.isStudent}
-            canTick={mayActOnGoals({ kind: 'tick' }, call.myUserId, call.tutorId, call.goals.student_id)}
-            canUntick={mayActOnGoals({ kind: 'untick' }, call.myUserId, call.tutorId, call.goals.student_id)}
-            listenStatus={goalsState.listenStatus}
-            startedAt={call.startedAt}
-            onAction={(a) => {
-              call.goalsAction(a);
-              if (a.kind === 'remove' || a.kind === 'move' || a.kind === 'untick') track('call.goals_edit', { action: a.kind });
-            }}
-            onClose={() => setGoalsOpen(false)}
-          />
-        )}
         {planOpen && call.lessonPlan && (
           <LessonPlanBoundary>
             <LessonPlanPanel
@@ -1190,6 +1126,7 @@ export function CallPage() {
               : null
           }
           focus={pickerFocus}
+          bests={gameBests.bests}
           onPick={(id, prepared) => {
             startActivityById(id, prepared);
             setActivitiesOpen(false);
@@ -1275,8 +1212,7 @@ export function CallPage() {
             <div className="call-more-menu" role="menu" onClick={() => setMoreOpen(false)}>
               <button type="button" role="menuitem" onClick={() => setPresentOpen(true)} data-testid="menu-present-material">📑 Present material</button>
               <button type="button" role="menuitem" onClick={() => setActivitiesOpen(true)} data-testid="menu-activities">🎲 Activities</button>
-              {call.goals && <button type="button" role="menuitem" onClick={() => { setGoalsOpen(false); toggleGoals('menu'); }} data-testid="menu-goals">{GOALS_MENU_LABEL}</button>}
-              {call.lessonPlan && <button type="button" role="menuitem" onClick={() => { setGoalsOpen(false); setPlanOpen(true); }} data-testid="menu-lesson-plan">{LESSON_PLAN_MENU_LABEL}</button>}
+              {call.lessonPlan && <button type="button" role="menuitem" onClick={() => setPlanOpen(true)} data-testid="menu-lesson-plan">{LESSON_PLAN_MENU_LABEL}</button>}
               {canControlTimer(call.myUserId, call.tutorId) && (
                 <button type="button" role="menuitem" onClick={() => setTimerOpenSignal((n) => n + 1)} data-testid="menu-timer">{TIMER_BUTTON_LABEL}</button>
               )}

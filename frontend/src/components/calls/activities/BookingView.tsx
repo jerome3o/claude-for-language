@@ -30,6 +30,7 @@ import {
   type BookingSpec,
 } from '@shared/call-activities';
 import { track } from '../../../services/analytics';
+import { CardLangToggle, Say, useCardLanguage, type CardShow } from '../../../hooks/useCardLanguage';
 import { TileErrorBoundary } from '../TileErrorBoundary';
 import type { BodyProps } from './ActivityViews';
 
@@ -51,22 +52,18 @@ export function BookingView(p: BodyProps & { spec: BookingSpec }) {
   );
 }
 
-/** 拼 / EN toggles (per device). */
-function useGloss() {
-  const [py, setPy] = useState(true);
-  const [en, setEn] = useState(false);
-  return { py, en, toggles: (
-    <span className="bk-toggles">
-      <button type="button" className={`arr-toggle${py ? ' on' : ''}`} aria-pressed={py} onClick={() => setPy(!py)} data-testid="booking-toggle-py">拼</button>
-      <button type="button" className={`arr-toggle${en ? ' on' : ''}`} aria-pressed={en} onClick={() => setEn(!en)} data-testid="booking-toggle-en">EN</button>
-    </span>
-  ) };
+/** The console's EN / 中文 (useCardLanguage, the tutor's side): 中文 = hanzi + pinyin, EN = the English; both after Confirm. */
+function useGloss(reveal: boolean) {
+  const [lang, setLang] = useCardLanguage('b');
+  const show: CardShow = reveal ? 'both' : lang;
+  return { show, py: show !== 'en', en: show !== 'zh', toggles: reveal ? null : <CardLangToggle lang={lang} set={setLang} testId="booking-console-lang" /> };
 }
 
+/** A console word: hanzi (+ pinyin when `py`) and the English when `en`; English only = EN (`en` without `py`). */
 function Words({ w, py, en, className = '' }: { w: ActivityWord; py: boolean; en: boolean; className?: string }) {
   return (
     <span className={`bk-words ${className}`}>
-      <span className="bk-hz" lang="zh">{w.hanzi}</span>
+      {(py || !en) && <span className="bk-hz" lang="zh">{w.hanzi}</span>}
       {py && w.pinyin && <span className="bk-py">{w.pinyin}</span>}
       {en && w.english && <span className="bk-en">{w.english}</span>}
     </span>
@@ -127,34 +124,25 @@ function BookingInner({ session: s, me, role, act, can, spec }: BodyProps & { sp
 // ------------------------------------------------------------------ the caller
 
 /**
- * The caller's card is ENGLISH while the call goes on — he works the Chinese out himself instead of reading it
- * out (Dec 2026). 💡 中文 peeks at
- * the Chinese (per device, off by default); after Confirm every line shows its Chinese — the answer key.
+ * The caller's card: EN by default — English ONLY, he works the Chinese out himself instead of reading it out;
+ * the EN / 中文 switch (useCardLanguage, per device) shows hanzi with pinyin instead. After Confirm every line
+ * shows both — the answer key.
  */
 function CallerSide({ s, spec, deal, checks }: { s: ActivitySession; spec: BookingSpec; deal: BookingDeal; checks: BookingFieldCheck[] | null }) {
-  // The peek belongs to ONE call: a new call, a swap or a restart starts in English again (Dec 2026 — a peek
-  // left on carried the Chinese into the next call).
-  const peekKey = `${s.session_id}:${s.round}:${s.data.deal ?? 0}`;
-  const [hintFor, setHintFor] = useState<string | null>(null);
-  const hint = hintFor === peekKey;
-  const setHint = (on: boolean) => setHintFor(on ? peekKey : null);
+  const [lang, setLang] = useCardLanguage('a');
   const reveal = s.phase === 'reveal';
-  const zh = hint || reveal;
+  const show: CardShow = reveal ? 'both' : lang;
   const filled = bookingFilled(spec, s.round, s.data.form);
   const verdict = (field: string) => checks?.find((c) => c.field === field)?.verdict;
   return (
     <div className="bk-caller">
-      <div className="bk-card" data-testid="booking-card" data-lang={zh ? 'zh' : 'en'}>
+      <div className="bk-card" data-testid="booking-card" data-lang={show}>
         <div className="bk-card-head">
           <span className="bk-card-title">
-            Call {spec.business.english} and book — in Chinese:
-            <span className="bk-card-sub" lang="zh">{spec.business.hanzi}{zh ? ` · ${spec.business.pinyin}` : ''}</span>
+            {show !== 'zh' && <>Call {spec.business.english} and book — in Chinese</>}
+            {show !== 'en' && <span className="bk-card-sub" lang="zh">{spec.business.hanzi} · {spec.business.pinyin}</span>}
           </span>
-          {!reveal && (
-            <button type="button" className={`arr-toggle bk-hint${hint ? ' on' : ''}`} aria-pressed={hint} onClick={() => setHint(!hint)} title="Peek at the Chinese" data-testid="booking-toggle-zh">
-              💡 中文
-            </button>
-          )}
+          {!reveal && <CardLangToggle lang={lang} set={setLang} testId="booking-lang" />}
         </div>
         <ul className="bk-card-lines">
           {deal.card.map((l, i) => {
@@ -163,11 +151,7 @@ function CallerSide({ s, spec, deal, checks }: { s: ActivitySession; spec: Booki
               // data-want / data-ok: the caller's own details in the form's encoding (the E2E fills the form from them).
               <li key={i} className={v ? (v === 'right' ? 'right' : 'wrong') : ''} data-testid="booking-card-line" data-field={l.field} data-want={deal.wants.find((w) => w.field === l.field)?.want} data-ok={deal.wants.find((w) => w.field === l.field)?.ok.join('|')}>
                 <span className="bk-card-icon" aria-hidden="true">{iconOf(spec.fields.find((f) => f.id === l.field))}</span>
-                <span className="bk-words">
-                  <span className="bk-card-en" data-testid="booking-card-en">{l.english}</span>
-                  {zh && <span className="bk-hz" lang="zh">{l.hanzi}</span>}
-                  {zh && l.pinyin && <span className="bk-py">{l.pinyin}</span>}
-                </span>
+                <Say w={l} show={show} />
               </li>
             );
           })}
@@ -177,38 +161,31 @@ function CallerSide({ s, spec, deal, checks }: { s: ActivitySession; spec: Booki
       {s.phase === 'play' && (
         <p className="bk-progress" data-testid="booking-progress">
           <span className="act-dots" aria-hidden="true" />
-          <span><span lang="zh">{spec.business.hanzi}</span> is filling in your booking · {filled.filled} / {filled.total} — they press ✓ Confirm when it’s booked</span>
+          <span>{show === 'en' ? spec.business.english : <span lang="zh">{spec.business.hanzi}</span>} is filling in your booking · {filled.filled} / {filled.total} — they press ✓ Confirm when it’s booked</span>
         </p>
       )}
-      {/* The caller's useful sentences are ENGLISH too — their Chinese only with 💡 (or after Confirm). */}
-      <Phrases title="Useful sentences" words={spec.caller_phrases} testId="booking-caller-phrases" englishFirst zh={zh} />
+      {/* The caller's useful sentences follow the card's language too. */}
+      <Phrases title="Useful sentences" words={spec.caller_phrases} testId="booking-caller-phrases" show={show} />
     </div>
   );
 }
 
 /**
- * A phrase list. `englishFirst` (the caller's / the student's side): each phrase shows its English, and its
- * Chinese + pinyin only while `zh` (the 💡 peek, or the answer key after the check) — the student makes the
- * Chinese himself instead of reading a script (Dec 2026).
+ * A phrase list in the card's language (useCardLanguage): EN = the English only (the student makes the Chinese
+ * himself instead of reading a script), 中文 = hanzi + pinyin, both = the answer key after the check.
  */
-export function Phrases({ title, words, testId, open = false, englishFirst = false, zh = true }: { title: string; words: ActivityWord[]; testId: string; open?: boolean; englishFirst?: boolean; zh?: boolean }) {
+export function Phrases({ title, words, testId, open = false, show = 'both' }: { title: string; words: ActivityWord[]; testId: string; open?: boolean; show?: CardShow }) {
   return (
-    <details className="arr-words bk-phrases" open={open} data-testid={testId} data-lang={englishFirst && !zh ? 'en' : 'zh'}>
+    <details className="arr-words bk-phrases" open={open} data-testid={testId} data-lang={show}>
       <summary>💬 {title}</summary>
       <ul>
-        {words.map((w, i) => (englishFirst ? (
+        {words.map((w, i) => (
           <li key={i} className="now">
-            <span className="arr-word-en bk-phrase-en">{w.english}</span>
-            {zh && <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>}
-            {zh && <span className="arr-word-py">{w.pinyin}</span>}
+            {show !== 'en' && <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>}
+            {show !== 'en' && <span className="arr-word-py">{w.pinyin}</span>}
+            {show !== 'zh' && <span className={show === 'en' ? 'arr-word-en bk-phrase-en' : 'arr-word-en'}>{w.english}</span>}
           </li>
-        ) : (
-          <li key={i} className="now">
-            <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>
-            <span className="arr-word-py">{w.pinyin}</span>
-            <span className="arr-word-en">{w.english}</span>
-          </li>
-        )))}
+        ))}
       </ul>
     </details>
   );
@@ -224,7 +201,7 @@ function StaffSide({ s, spec, deal, checks, act, mayEdit }: {
   act: BodyProps['act'];
   mayEdit: boolean;
 }) {
-  const g = useGloss();
+  const g = useGloss(s.phase === 'reveal');
   const form = s.data.form ?? {};
   const fields = bookingFormFields(spec, s.round);
   const set = (field: string, value: string) => act({ type: 'booking_set', field, value });
@@ -248,7 +225,7 @@ function StaffSide({ s, spec, deal, checks, act, mayEdit }: {
               <ul>
                 {notes.map(({ f, o }) => (
                   <li key={`${f.id}:${o.id}`}>
-                    <span className="bk-hz" lang="zh">{o.hanzi}</span> <span className="bk-note" lang="zh">{o.note!.hanzi}</span>
+                    {g.py && <><span className="bk-hz" lang="zh">{o.hanzi}</span> <span className="bk-note" lang="zh">{o.note!.hanzi}</span></>}
                     {g.py && <span className="bk-py"> {o.pinyin} · {o.note!.pinyin}</span>}
                     {g.en && <span className="bk-en"> {o.english}: {o.note!.english}</span>}
                   </li>
@@ -256,7 +233,7 @@ function StaffSide({ s, spec, deal, checks, act, mayEdit }: {
               </ul>
             </div>
           )}
-          <Phrases title="Phrasebook" words={spec.staff_phrases} testId="booking-staff-phrases" />
+          <Phrases title="Phrasebook" words={spec.staff_phrases} testId="booking-staff-phrases" show={g.show} />
         </div>
         <form className="bk-form" data-testid="booking-form" onSubmit={(e) => e.preventDefault()}>
           <h4 className="bk-h4">Booking 预订单</h4>

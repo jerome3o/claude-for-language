@@ -22,8 +22,14 @@ import {
   rolesOf,
   rolesSwappedNotice,
   scenarioTally,
+  isNewBest,
+  playIsSession,
+  playScore,
   scoreOf,
+  sessionBest,
+  starText,
   totalRounds,
+  type GameBest,
   type ActivityAction,
   type ActivityRole,
   type ActivitySession,
@@ -35,11 +41,11 @@ import { ActivityBody, NeededWords } from './ActivityViews';
 import { reviewClipKey } from './ReviewView';
 import { BillAnswerKey } from './BillView';
 import { Stars } from './ScenarioView';
-import { useScenarioLang } from './useScenarioLang';
-import { track } from '../../../services/analytics';
 import { DirectionsActivity } from '../directions/DirectionsActivity';
 import type { PoseBus } from '../directions/poseBus';
 import type { DirectionsPose } from '@shared/call-activities';
+import { ConfettiBurst } from '../../ConfettiBurst';
+import { track } from '../../../services/analytics';
 import './activities.css';
 
 export interface ActivityTileProps {
@@ -55,6 +61,8 @@ export interface ActivityTileProps {
   now?: () => number;
   /** A newer version of the app is downloaded and waiting (the reload is held back during a call). */
   updateReady?: boolean;
+  /** 🎲 The student's best per game (the ★ before this session decides "New best!"). */
+  bests?: Readonly<Record<string, GameBest>>;
 }
 
 /** The text the asker's "play" plays for this round (quiz audio / the dictation word). */
@@ -64,7 +72,7 @@ export function audioFor(s: ActivitySession): string | null {
   return null;
 }
 
-export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false }: ActivityTileProps) {
+export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests }: ActivityTileProps) {
   const speak = useLessonSpeak();
   const mine = rolesOf(session, myUserId);
   const solo = mine.length === 2;
@@ -72,9 +80,8 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   const role: ActivityRole = solo ? viewAs : (mine[0] ?? 'b');
   const [menu, setMenu] = useState(false);
   const can = (a: ActivityAction) => reduceActivity(session, a, myUserId, 0) !== null;
-  // 🎬 Scenario games: the student's card in EN shows no Chinese anywhere — the title bar's 中文 title included.
-  const [lang] = useScenarioLang(role);
-  const hideZh = session.spec.kind === 'scenario' && !solo && lang === 'en' && session.phase === 'play';
+  // 🎬 Scenario games: the student plays from English (he makes the Chinese) — no 中文 title in the bar while playing.
+  const hideZh = session.spec.kind === 'scenario' && !solo && role === 'a' && session.phase === 'play';
 
   // 🎬 Scenario games: one `call.scenario_end` when the summary is reached (from the host's device / the solo player).
   const endSent = useRef<string | null>(null);
@@ -85,6 +92,13 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
     const t = scenarioTally(session.results);
     track('call.scenario_end', { scenario: sp.id, rounds: t.rounds, right: t.right, total: t.total, stars: t.stars, role: solo ? 'solo' : role });
   }, [session, myUserId, solo, role]);
+  // 🎲 His best at this game BEFORE this session (taken once per session, while nothing is scored yet).
+  const startBest = useRef<{ id: string; stars: number | null } | null>(null);
+  if (startBest.current?.id !== session.session_id || (startBest.current.stars === null && session.results.length === 0)) {
+    startBest.current = { id: session.session_id, stars: bests?.[session.spec.id]?.best_stars ?? null };
+  }
+  const bestBefore = startBest.current.stars;
+  const sideOf = solo ? 'solo' : role;
 
   // Roles swapped (same session, my role changed): say so on each side for a few seconds.
   const [swapNote, setSwapNote] = useState<string | null>(null);
@@ -202,8 +216,11 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
             {swapNote && <span className="act-swap-note" role="status" data-testid="activity-swap-note">⇄ {swapNote}</span>}
           </div>
         )}
+        {session.phase === 'reveal' && !playIsSession(session.spec.kind) && (
+          <PlayStars session={session} round={session.round} bestBefore={bestBefore} side={sideOf} />
+        )}
         {session.phase === 'done' ? (
-          <ActivityDone session={session} canRestart={can({ type: 'restart' })} act={act} close={close} />
+          <ActivityDone session={session} canRestart={can({ type: 'restart' })} act={act} close={close} bestBefore={bestBefore} side={sideOf} />
         ) : (
           <ActivityBody session={session} me={myUserId} role={role} host={host} act={act} can={can} speak={speak} now={now} />
         )}
@@ -231,11 +248,42 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
 const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario']);
 
-function ActivityDone({ session, canRestart, act, close }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void }) {
+/**
+ * ★ for the play that just ended — a round (most games) or the whole session (one-question kinds, on the
+ * results) — with "New best!" and a small burst when it beats his best before this session.
+ */
+function PlayStars({ session, round, bestBefore, side, whole = false }: { session: ActivitySession; round: number; bestBefore: number | null; side: string; whole?: boolean }) {
+  const score = whole ? sessionBest(session) : playScore(session, round);
+  // The results: this session's best play beat his best before it. A round: `isNewBest` (also beats earlier rounds).
+  const fresh = !!score && score.stars > 0 && (whole ? score.stars > (bestBefore ?? 0) : isNewBest(bestBefore, session, round));
+  const sent = useRef<string | null>(null);
+  const key = `${session.session_id}:${whole ? 'all' : round}`;
+  useEffect(() => {
+    if (!fresh || !score || sent.current === key) return;
+    sent.current = key;
+    track('call.game_best', { activity_kind: session.spec.kind, stars: score.stars, role: side });
+  }, [fresh, key, score, session.spec.kind, side]);
+  if (!score) return null;
+  return (
+    <div className="gm-round-stars" data-testid="activity-stars" data-stars={score.stars} data-new-best={fresh ? '1' : '0'}>
+      <span className="gm-stars" aria-label={`${score.stars} of 3 stars`}>{starText(score.stars)}</span>
+      {session.spec.kind !== 'haggle' && <span className="gm-round-stars-pct">{score.right} / {score.total} right</span>}
+      {fresh && (
+        <span className="gm-new-best" role="status" data-testid="activity-new-best">
+          🏆 New best!
+          <ConfettiBurst testId="activity-best-burst" />
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ActivityDone({ session, canRestart, act, close, bestBefore, side }: { session: ActivitySession; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void; bestBefore: number | null; side: string }) {
   const sum = activitySummary(session);
   return (
     <div className="act-done" data-testid="activity-done">
       <div className="act-done-head">🎉 Finished!</div>
+      <PlayStars session={session} round={session.round} bestBefore={bestBefore} side={side} whole />
       {sum.arrange ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.arrange.items_right} / {sum.arrange.items_total} things in the right place</div>
       ) : sum.booking ? (

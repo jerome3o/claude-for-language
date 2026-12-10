@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,6 +80,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calls.ActivityPhases
 import dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession
 import dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySpec
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities
+import dev.jeromeswannack.chineselearning.lab.core.calls.CallGames
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.study.AddChunkExisting
 import dev.jeromeswannack.chineselearning.lab.ui.study.AddChunkSheet
@@ -127,6 +129,8 @@ data class ActivityActions(
     val scenarioEnded: (rounds: Int, right: Int, total: Int, stars: Int, role: String) -> Unit = { _, _, _, _, _ -> },
     /** The room's clock on this device (timed games: 🔢 Numbers). */
     val now: () -> Long = { System.currentTimeMillis() },
+    /** 🎲 A new best was shown ([stars] 1–3; [role] a | b | solo) — analytics. */
+    val gameBest: (kind: String, stars: Int, role: String) -> Unit = { _, _, _ -> },
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
@@ -168,9 +172,14 @@ fun ActivityTile(
     seed: ActivityUiSeed = ActivityUiSeed(),
     /** The tutor's "Show for student", in the header before ✕. */
     headerAction: (@Composable () -> Unit)? = null,
+    /** 🎲 The student's best per game (GET /api/calls/:id/game-bests): the ★ before this session decides "New best!". */
+    bests: Map<String, CallGames.GameBest> = emptyMap(),
 ) {
     val mine = CallActivities.rolesOf(s, me)
     val solo = mine.size == 2
+    // His best at this game BEFORE this session (taken once per session, while nothing is scored yet).
+    var startBest by remember(s.sessionId) { mutableStateOf<Int?>(bests[s.spec.id]?.bestStars) }
+    if (startBest == null && s.results.isEmpty() && bests[s.spec.id] != null) startBest = bests[s.spec.id]?.bestStars
     var viewAs by rememberSaveable(s.sessionId) { mutableStateOf(seed.viewAs ?: s.spec.tutorRole) }
     // The role whose screen I see: mine; both in a solo call (switchable); a stranger sees B's.
     val role = when {
@@ -243,7 +252,12 @@ fun ActivityTile(
                         label = "activity-round",
                     ) { _ ->
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (s.phase == ActivityPhases.DONE) DoneBody(v)
+                            val side = if (solo) "solo" else role
+                            if (s.phase == ActivityPhases.REVEAL && !CallGames.playIsSession(s.spec.kind)) PlayStars(s, startBest, side, whole = false, actions)
+                            if (s.phase == ActivityPhases.DONE) {
+                                PlayStars(s, startBest, side, whole = true, actions)
+                                DoneBody(v)
+                            }
                             else when (s.spec.kind) {
                                 ActivityKinds.DESCRIBE -> DescribeBody(v)
                                 ActivityKinds.INFO_GAP -> InfoGapBody(v, seed.cellSheet)
@@ -1229,6 +1243,30 @@ private fun DoneBody(v: ActivityView) {
     }
 }
 
+/**
+ * ★ for the play that just ended — a round (most games) or the whole session (one-question kinds, on the
+ * results) — with "New best!" and a burst when it beats his best before this session (web: PlayStars).
+ */
+@Composable
+private fun PlayStars(s: ActivitySession, bestBefore: Int?, side: String, whole: Boolean, actions: ActivityActions) {
+    val score = (if (whole) CallGames.sessionBest(s.spec.kind, s.results) else CallGames.playScore(s.spec.kind, s.results, s.round)) ?: return
+    val fresh = score.stars > 0 && (if (whole) score.stars > (bestBefore ?: 0) else CallGames.isNewBest(bestBefore, s.spec.kind, s.results, s.round))
+    val key = "${s.sessionId}:${if (whole) "all" else s.round}"
+    LaunchedEffect(key, fresh) { if (fresh) actions.gameBest(s.spec.kind, score.stars, side) }
+    Box(contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFFBEB)).border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp).testTag("activity-stars"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(CallGames.starText(score.stars), color = Color(0xFFF59E0B), fontSize = 26.sp, modifier = Modifier.semantics { contentDescription = "${score.stars} of 3 stars" })
+            if (s.spec.kind != ActivityKinds.HAGGLE) Text("${score.right} / ${score.total} right", color = Color(0xFF92400E), fontSize = 14.sp)
+            if (fresh) Text("🏆 New best!", color = Color(0xFFB45309), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("activity-new-best"))
+        }
+        if (fresh) dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst(key = key, colors = Palette.Confetti, modifier = Modifier.matchParentSize())
+    }
+}
+
 /** 🧭 Directions and other computer-browser games: say so, never try to play it here. */
 @Composable
 private fun WebOnlyBody(v: ActivityView) {
@@ -1245,76 +1283,167 @@ private fun UnknownBody(v: ActivityView) {
 // ------------------------------------------------------------------ picker
 
 /**
- * ⋯ → 🎲 Activities: the bundled activities grouped by kind (ACTIVITY_KIND_INFO), each with its level,
- * topic and one line of what you do. Starting one while another runs replaces it (its result is kept).
+ * ⋯ → 🎲 Games (web ActivityPickerSheet.tsx; docs/VIDEO_CALLS.md "The games menu & stars"): the tutor's prepared
+ * section first, then SUB-MENUS — a grid of categories (生活 · 旅游 · 练习, `CallGames`) each with its game count and
+ * the ★ he has earned out of those possible; a category lists its games with his best ★ and how often he played
+ * each. "Recently played" and a search (English or Chinese title) sit on top; Review together at the end.
+ * Starting one while another runs replaces it (its result is kept).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActivityPickerSheet(
     running: ActivitySession?,
     /** The tutor's "For <student> · from last lesson" (null for the student / a solo call). */
     prepared: PickerPreparedUi? = null,
     preparedActions: PickerPreparedActions = PickerPreparedActions(),
+    /** The student's best per game (empty offline / before it loads). */
+    bests: Map<String, CallGames.GameBest> = emptyMap(),
+    /** A category (or "search") was opened, with how many games it showed — analytics. */
+    onCategory: (String, Int) -> Unit = { _, _ -> },
+    /** Screenshots: open on a category / with a search typed. */
+    initialCategory: String? = null,
+    initialQuery: String = "",
     onPick: (String) -> Unit,
 ) {
+    val games = remember { CallGames.menuGames() }
+    var category by rememberSaveable { mutableStateOf(initialCategory) }
+    var query by rememberSaveable { mutableStateOf(initialQuery) }
+    val searching = query.isNotBlank()
+    LaunchedEffect(searching) {
+        if (!searching) return@LaunchedEffect
+        kotlinx.coroutines.delay(800)
+        onCategory("search", CallGames.search(games, query).size)
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         if (running != null && running.phase != ActivityPhases.DONE) {
             InlineNotice("“${running.spec.title}” is running. Starting another ends the current one (its result is kept).", kind = NoticeKind.Info, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        Hint("Two-person exercises you play together, live. Either of you can start one; roles are set for you, and the tutor can restart or swap them.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        // Prepared for this student from their previous lessons — the tutor's, first (docs/VIDEO_CALLS.md "Prepared activities").
-        if (prepared != null) PreparedPickerSection(prepared, preparedActions)
-        // Review together: built per call from what needs the tutor's ear (not in the catalogue).
-        CallActivities.KIND_INFO[ActivityKinds.REVIEW]?.let { info ->
-            PickerKindHeader(info.icon, info.name, info.blurb)
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
-                    .border(1.dp, if (running?.spec?.id == CallActivities.REVIEW_ACTIVITY_ID) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
-                    .bouncyClickable(pressedScale = 0.98f) { onPick(CallActivities.REVIEW_ACTIVITY_ID) }.padding(14.dp).testTag("pick-${CallActivities.REVIEW_ACTIVITY_ID}"),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text("Recordings & flagged cards · 一起听", color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text("What needs the tutor’s ear — every clip plays on both devices; the tutor marks Listened / Needs work.", color = Lab.colors.muted, fontSize = 13.sp)
+        if (category != null && !searching) {
+            Text(
+                "‹ All games", color = Lab.colors.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).bouncyClickable { category = null }.padding(horizontal = 8.dp, vertical = 12.dp).testTag("games-back"),
+            )
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it.take(60) },
+            singleLine = true,
+            placeholder = { Text("Search games — English or 中文", fontSize = 16.sp) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("games-search"),
+        )
+        when {
+            searching -> {
+                val found = CallGames.search(games, query)
+                if (found.isEmpty()) Hint("No game called “${query.trim()}”.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                found.forEach { GameRow(it, bests[it.id], running?.spec?.id == it.id, showCategory = true, onPick = onPick) }
+            }
+            category != null -> {
+                val c = CallGames.categoryInfo(category!!)
+                val t = CallGames.categoryStars(games, c.id, bests)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp).testTag("games-category"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(c.emoji, fontSize = 22.sp)
+                    Column(Modifier.weight(1f)) {
+                        Text(c.zh, color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(c.name, color = Lab.colors.muted, fontSize = 13.sp)
+                    }
+                    Text("★ ${t.stars}/${t.possible}", color = Color(0xFFB45309), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                CallGames.gamesIn(games, c.id).forEach { GameRow(it, bests[it.id], running?.spec?.id == it.id, onPick = onPick) }
+            }
+            else -> {
+                // Prepared for this student from their previous lessons — the tutor's, first (docs/VIDEO_CALLS.md "Prepared activities").
+                if (prepared != null) PreparedPickerSection(prepared, preparedActions)
+                val recent = CallGames.recentGames(games, bests)
+                if (recent.isNotEmpty()) {
+                    PickerKindHeader("🕘", "Recently played", "Your best so far")
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).testTag("games-recent"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        recent.forEach { g ->
+                            Column(
+                                Modifier.widthIn(max = 160.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(Lab.colors.card)
+                                    .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(12.dp)).bouncyClickable(pressedScale = 0.97f) { onPick(g.id) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp).testTag("recent-${g.id}"),
+                            ) {
+                                Text("${g.emoji} ${g.title}", color = Lab.colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(CallGames.starText(bests[g.id]?.bestStars ?: 0), color = Color(0xFFF59E0B), fontSize = 15.sp)
+                            }
+                        }
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val cols = if (maxWidth >= 600.dp) 3 else 2
+                    Column {
+                        for (grp in CallGames.GROUPS) {
+                            val cats = CallGames.CATEGORIES.filter { c -> c.group == grp.id && games.any { it.category == c.id } }
+                            if (cats.isEmpty()) continue
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(grp.zh, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(grp.name, color = Lab.colors.muted, fontSize = 12.sp)
+                            }
+                            cats.chunked(cols).forEach { line ->
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    line.forEach { c ->
+                                        val t = CallGames.categoryStars(games, c.id, bests)
+                                        Column(
+                                            Modifier.weight(1f).heightIn(min = 92.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+                                                .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(16.dp))
+                                                .bouncyClickable(pressedScale = 0.97f) { category = c.id; onCategory(c.id, t.count) }
+                                                .padding(12.dp).testTag("games-cat-${c.id}"),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                                        ) {
+                                            Text(c.emoji, fontSize = 24.sp)
+                                            Text(c.zh, color = Lab.colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                            Text(c.name, color = Lab.colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${t.count} game${if (t.count == 1) "" else "s"} · ★ ${t.stars}/${t.possible}", color = Color(0xFFB45309), fontSize = 12.sp)
+                                        }
+                                    }
+                                    repeat(cols - line.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Review together: built per call from what needs the tutor's ear (not in the catalogue).
+                CallActivities.KIND_INFO[ActivityKinds.REVIEW]?.let { info ->
+                    PickerKindHeader(info.icon, info.name, info.blurb)
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+                            .border(1.dp, if (running?.spec?.id == CallActivities.REVIEW_ACTIVITY_ID) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
+                            .bouncyClickable(pressedScale = 0.98f) { onPick(CallActivities.REVIEW_ACTIVITY_ID) }.padding(14.dp).testTag("pick-${CallActivities.REVIEW_ACTIVITY_ID}"),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text("Recordings & flagged cards · 一起听", color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("What needs the tutor’s ear — every clip plays on both devices; the tutor marks Listened / Needs work.", color = Lab.colors.muted, fontSize = 13.sp)
+                    }
+                }
             }
         }
-        for (kind in ActivityKinds.ALL) {
-            val specs = dev.jeromeswannack.chineselearning.lab.core.calls.ActivityCatalogue.ALL.filter { it.kind == kind }
-            if (specs.isEmpty()) continue
-            val info = CallActivities.KIND_INFO[kind]
-            PickerKindHeader(info?.icon ?: "🎲", info?.name ?: kind, info?.blurb.orEmpty())
-            // 🎬 Scenario games: one collapsed sub-list per category (~45 games stay browsable).
-            val groups: List<Pair<String?, List<ActivitySpec>>> = if (kind == ActivityKinds.SCENARIO) {
-                dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.CATEGORIES.map { c -> c to specs.filter { it.category == c } }.filter { it.second.isNotEmpty() }
-            } else listOf(null to specs)
-            for ((cat, list) in groups) {
-            var open by remember(cat) { mutableStateOf(cat == null) }
-            if (cat != null) {
-                val ci = dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.CATEGORY_INFO[cat]
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).bouncyClickable { open = !open }.padding(horizontal = 18.dp).testTag("pick-category-$cat"),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(if (open) "▾" else "▸", color = Lab.colors.muted, fontSize = 14.sp)
-                    Text("${ci?.icon.orEmpty()} ${ci?.name ?: cat} · ${ci?.zh.orEmpty()}", color = Lab.colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text("${list.size}", color = Lab.colors.muted, fontSize = 13.sp)
-                }
+    }
+}
+
+/** One game: emoji, titles, level (+ travel step), summary, his best ★ and how often he played it. */
+@Composable
+private fun GameRow(g: CallGames.MenuGame, best: CallGames.GameBest?, running: Boolean, showCategory: Boolean = false, onPick: (String) -> Unit) {
+    val plays = best?.plays ?: 0
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+            .border(1.dp, if (running) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
+            .bouncyClickable(pressedScale = 0.98f) { onPick(g.id) }.padding(14.dp).testTag("pick-${g.id}"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(g.emoji, fontSize = 22.sp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(g.title, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            g.titleZh?.let { Text(it, color = Lab.colors.ink, fontSize = 15.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill(g.level, Lab.colors.faint, Lab.colors.muted)
+                g.travelStep?.let { Pill("Step $it", Lab.colors.faint, Lab.colors.muted) }
+                if (showCategory) CallGames.categoryInfo(g.category).let { Pill("${it.emoji} ${it.name}", Lab.colors.faint, Lab.colors.muted) }
             }
-            if (open) list.forEach { sp ->
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
-                        .border(1.dp, if (running?.spec?.id == sp.id) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
-                        .bouncyClickable(pressedScale = 0.98f) { onPick(sp.id) }.padding(14.dp).testTag("pick-${sp.id}"),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text((if (sp.kind == ActivityKinds.SCENARIO) "${sp.emoji.orEmpty()} " else "") + sp.title, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Pill(sp.level.replaceFirstChar { it.uppercase() }, Lab.colors.faint, Lab.colors.muted)
-                    }
-                    sp.titleZh?.let { Text(it, color = Lab.colors.ink, fontSize = 15.sp) }
-                    Text(sp.topic, color = Lab.colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(sp.summary, color = Lab.colors.muted, fontSize = 13.sp)
-                }
-            }
-            }
+            Text(g.summary, color = Lab.colors.muted, fontSize = 13.sp)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(CallGames.starText(best?.bestStars ?: 0), color = if (plays > 0) Color(0xFFF59E0B) else Lab.colors.cardBorder, fontSize = 16.sp)
+            Text(if (plays > 0) "played ×$plays" else "new", color = Lab.colors.muted, fontSize = 11.sp)
         }
     }
 }
