@@ -1,3 +1,5 @@
+import type { CharScore } from '@shared/recordings/queue';
+import type { ToneCheckMode, ToneCheckResult } from '@shared/pronunciation/toneCheck';
 import type { NewCardOrderInfo, NewCardOrderUpdate, StudyBudget, StudyBudgetInfo, StudyBudgetUpdate } from '@shared/decks';
 import type { AskLanguage } from '@shared/study/askClaude';
 import type { SentenceStyle } from '@shared/study/sentenceStyle';
@@ -1007,6 +1009,39 @@ export async function transcribeAudio(audioBlob: Blob, opts: { liveError?: strin
   }
 
   return response.json();
+}
+
+/** POST /api/pronunciation/assess (the live tone check; shared/pronunciation/toneCheck.ts). */
+export type PronunciationAssessResponse =
+  | { checked: true; status: string; score: number; char_scores: CharScore[]; mode: string; result: ToneCheckResult | null }
+  | { checked: false; reason: string };
+
+/** The take + the expected hanzi → Azure's per-character scores (services/toneCheck.ts gives up after 4 s). */
+export async function assessPronunciation(take: Blob, reference: string, mode: string, signal?: AbortSignal): Promise<PronunciationAssessResponse> {
+  const formData = new FormData();
+  const ext = take.type.includes('mp4') ? 'm4a' : take.type.includes('ogg') ? 'ogg' : take.type.includes('wav') ? 'wav' : 'webm';
+  formData.append('file', take, `take.${ext}`);
+  formData.append('reference', reference);
+  formData.append('mode', mode);
+  const headers: Record<string, string> = {};
+  if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
+  const response = await fetch(`${API_PATH}/pronunciation/assess`, { method: 'POST', credentials: 'include', headers, body: formData, signal });
+  if (response.status === 401) {
+    authEvents.onUnauthorized('/api/pronunciation/assess');
+    throw new Error('Unauthorized');
+  }
+  if (response.status === 429) return { checked: false, reason: 'busy' };
+  if (!response.ok) throw new Error('Tone check failed');
+  return response.json();
+}
+
+/** "Tone check" (null = back to the default, fussy) → the mode now in effect. */
+export async function updateToneCheck(tone_check: ToneCheckMode | null): Promise<ToneCheckMode> {
+  const data = await fetchJSON<{ tone_check: ToneCheckMode }>('/profile/tone-check', {
+    method: 'PUT',
+    body: JSON.stringify({ tone_check }),
+  });
+  return data.tone_check;
 }
 
 // ============ AI Generation ============

@@ -18,6 +18,7 @@ import { SignOutSection } from '../components/settings/SignOutSection';
 import { FeedbackSettingsSection } from '../components/settings/FeedbackSettingsSection';
 import { DayRolloverSetting } from '../components/settings/DayRolloverSetting';
 import { SentenceStyleSetting } from '../components/settings/SentenceStyleSetting';
+import { ToneCheckSetting } from '../components/settings/ToneCheckSetting';
 import { readStudyBudget, readStudyBudgetInfo, writeStudyBudget } from '../services/studyBudget';
 import { readWordTagsOn, writeWordTagsOn } from '../services/wordTags';
 import { readNewCharShimmerOn, writeNewCharShimmerOn } from '../services/newCharacters';
@@ -847,6 +848,7 @@ function SpokenAnswerSection() {
           ? 'On the typing cards, 🎤 checks what you said as soon as you stop.'
           : 'On the typing cards, 🎤 shows what you said first — Retry, Edit or Submit it.'}
       </p>
+      <ToneCheckSetting />
       <HardModeSetting />
       <SentencesByEarSetting />
       <SentenceStyleSetting />

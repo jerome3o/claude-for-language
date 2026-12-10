@@ -138,6 +138,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'study_sessions', sql: `DELETE FROM study_sessions WHERE user_id = ?1` },
   { label: 'tutor_recording_marks', sql: `DELETE FROM tutor_recording_marks WHERE tutor_id = ?1 OR review_event_id IN ${EVENTS}` },
   { label: 'recording_checks', sql: `DELETE FROM recording_checks WHERE user_id = ?1 OR review_event_id IN ${EVENTS}` },
+  { label: 'pronunciation_assessments', sql: `DELETE FROM pronunciation_assessments WHERE user_id = ?1` },
   { label: 'review_events', sql: `DELETE FROM review_events WHERE id IN ${EVENTS}` },
   { label: 'daily_activities', sql: `DELETE FROM daily_activities WHERE user_id = ?1` },
   { label: 'daily_counts', sql: `DELETE FROM daily_counts WHERE user_id = ?1` },

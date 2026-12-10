@@ -3,6 +3,7 @@ import { STUDY_BUDGET_CHANGED, writeStudyBudget } from '../services/studyBudget'
 import { writeNewCardOrder } from '../services/newCardOrder';
 import { writeDayRolloverHour } from '../services/studyDay';
 import { writeSentenceStyle } from '../services/sentenceStyle';
+import { writeToneCheckMode } from '../services/toneCheck';
 import { writeBurySiblings } from '../services/burySiblings';
 import { writeSkipHandwriting } from '../services/skipHandwriting';
 import { writeRevisionBoxMinutes } from '../services/revisionBox';
@@ -91,6 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       writeNewCardOrder(userData as { new_card_order?: unknown });
       writeDayRolloverHour(userData);
       writeSentenceStyle(userData);
+      writeToneCheckMode(userData);
       writeBurySiblings(userData as { bury_siblings?: unknown });
       writeSkipHandwriting(userData as { skip_handwriting?: unknown });
       writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
@@ -182,6 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeNewCardOrder(userData as { new_card_order?: unknown });
         writeDayRolloverHour(userData);
         writeSentenceStyle(userData);
+        writeToneCheckMode(userData);
         writeBurySiblings(userData as { bury_siblings?: unknown });
         writeSkipHandwriting(userData as { skip_handwriting?: unknown });
         writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });

@@ -51,6 +51,8 @@ const AI_PATHS: RegExp[] = [
   // Claude threads (docs/CHAT.md "Claude threads"): new chats, messages, retries.
   /^\/api\/claude\/threads(\/|$)/,
   /^\/api\/transcribe(\/|$)/,
+  // The live tone check of a spoken answer (one Azure Pronunciation Assessment; F0 limits kept in services/pronunciation/budget.ts).
+  /^\/api\/pronunciation\/assess$/,
   /^\/api\/notes\/[^/]+\/ask$/,
   // Multiple-choice options (services/multiple-choice.ts): one small model call per note — on a card, or
   // ahead of study from the sync (≤ 20 notes a call, one call per sync). `ai`, not `jobs`: the sync's

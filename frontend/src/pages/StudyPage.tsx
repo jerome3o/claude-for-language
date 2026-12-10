@@ -145,7 +145,10 @@ import { playFanfare } from '../utils/fanfare';
 import { getTodayReviewSummary } from '../db/database';
 import { DEFAULT_TTS_SPEED } from '../types';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { devicePinyinLine, spokenPinyinLine } from '../utils/autoPinyin';
+import { autoPinyin, devicePinyinLine, spokenPinyinLine } from '../utils/autoPinyin';
+import { readToneCheckMode, startToneCheck } from '../services/toneCheck';
+import { spokenToneCheck, useToneCheckTick } from '../components/study/ToneCheck';
+import { toneCheckedVerdict, toneCheckOutcome, toneCheckReference, toneCheckSyllables } from '@shared/pronunciation/toneCheck';
 import { AnswerDiff as AnswerDiffView } from '../components/study/AnswerDiff';
 import { NewCharsLabel, shimmerText } from '../components/study/NewCharShimmer';
 import { CardControlSheet, type CardControlMode, type CardControlTarget } from '../components/cardControls/CardControlSheet';
@@ -960,6 +963,11 @@ export function StudyCard({
     online: aiAvailable,
     currentTake: audioBlob,
     where,
+    // The tone check (docs/STUDY_SESSION.md "Tone check"): the take goes to Azure the moment it ends, beside its
+    // transcript, against the expected hanzi — the example he picked, else the card's word. Never awaited.
+    onTake: (take, { practice }) => {
+      void startToneCheck(take, toneCheckReference(card.note.hanzi, practice ? null : chosenExample?.hanzi), readToneCheckMode());
+    },
     onResult: ({ text, transcript, submit, again, reviewed, practice }) => {
       if (practice) {
         // Practice: shown as "You said" (spoken check, the yellow decal for a sentence), then the
@@ -2022,6 +2030,68 @@ export function StudyCard({
     return slots.every(s => s.status === 'right' || s.status === 'given') ? null : slots;
   })();
 
+  // The tone check of the spoken answer / 🎤 Say it practice (shared/pronunciation/toneCheck.ts): the check of the take
+  // the card keeps, when it speaks for what he said. A failed one turns an accepted spoken answer ✗ (close / wrong)
+  // everywhere the verdict counts — the answer's colour, Hard mode, the pass suggestion — never a rating by itself.
+  useToneCheckTick();
+  const answerTone = (() => {
+    if (!isTypingCard || mcAnswered) return null;
+    let transcript = '';
+    let source: 'spoken' | 'practice';
+    let exampleHanzi: string | null = null;
+    if (answerWasSpoken && userAnswer.trim()) {
+      transcript = userAnswer.trim();
+      source = 'spoken';
+      exampleHanzi = chosenExample?.hanzi ?? null;
+    } else if (canSayPractice && practiceSaid) {
+      transcript = practiceSaid;
+      source = 'practice';
+    } else return null;
+    const alts: string[] = card.note.alternatives ? (() => { try { return JSON.parse(card.note.alternatives!) as string[]; } catch { return []; } })() : [];
+    const verdict = checkSpokenAnswer(transcript, card.note.hanzi, alts, card.note.pinyin);
+    const sentenceAttempt = isProductionSentenceAttempt({ cardType: card.card_type, hanzi: card.note.hanzi, transcript, verdict });
+    const take = spoken.keptTake();
+    const { state, fits } = spokenToneCheck({ take, word: card.note.hanzi, exampleHanzi, verdict, sentenceAttempt });
+    return { state, fits, take, verdict, source, exampleHanzi, reference: toneCheckReference(card.note.hanzi, exampleHanzi) };
+  })();
+  const answerToneResult = answerTone?.source === 'spoken' && answerTone.state?.status === 'done' ? answerTone.state.result : null;
+  const answerToneChecking = answerTone?.source === 'spoken' && answerTone.state?.status === 'checking';
+  const answerToneSyllables = useMemo(
+    () => (answerTone ? toneCheckSyllables(answerTone.reference, answerTone.exampleHanzi ? chosenExample?.pinyin : card.note.pinyin, (t) => autoPinyin(t)) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [answerTone?.reference, answerTone?.exampleHanzi, card.note.pinyin],
+  );
+  // study.tone_check: once per take, when its check has settled and the answer is on screen (enums and counts only).
+  const toneTrackedRef = useRef(new WeakSet<Blob>());
+  useEffect(() => {
+    if (!flipped || !answerTone?.take || toneTrackedRef.current.has(answerTone.take)) return;
+    const st = answerTone.state;
+    if (st?.status === 'checking') return;
+    if (!st && answerTone.fits) return; // nothing asked (Off)
+    toneTrackedRef.current.add(answerTone.take);
+    const result = st?.status === 'done' ? st.result : null;
+    const outcome = toneCheckOutcome(result);
+    track('study.tone_check', {
+      card_type: card.card_type,
+      verdict: outcome,
+      ...(outcome === 'unchecked' ? { reason: !st ? 'not_fitting' : st.status === 'unchecked' ? st.reason : 'nothing_heard' } : {}),
+      mode: st?.mode ?? readToneCheckMode(),
+      flagged_n: result ? result.chars.filter((c) => c.issue).length : 0,
+      chars_n: result ? result.chars.length : 0,
+      ms: st ? st.ms : 0,
+      changed: !!result && !result.pass && isAcceptedVerdict(answerTone.verdict),
+      practice: answerTone.source === 'practice',
+      ...(where ? { where } : {}),
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flipped, answerTone?.take, answerTone?.state?.status]);
+  const playToneReference = (issue: string) => {
+    track('study.tone_check_play', { card_type: card.card_type, issue, ...(where ? { where } : {}) });
+    const ex = answerTone?.exampleHanzi ? chosenExample : null;
+    if (ex) playAudio(ex.audio_url, ex.hanzi, API_BASE);
+    else playRecordingAtIndex(0);
+  };
+
   // The typed / said answer as the device judges it (null = nothing typed, or a grid).
   const localAnswerVerdict: AnswerVerdict | null = (() => {
     if (!isTypingCard || mcAnswered) return null;
@@ -2063,8 +2133,8 @@ export function StudyCard({
       const verdict = answerWasSpoken
         ? checkSpokenAnswer(userAnswer.trim(), card.note.hanzi, alts, card.note.pinyin)
         : checkTypedAnswer(userAnswer.trim(), card.note.hanzi, alts);
-      // A sentence Claude checked: its verdict (correct / acceptable = Got it).
-      return passSuggestion({ answerVerdict: sentenceCheckedVerdict(verdict, sentenceCheck.check?.verdict) });
+      // A sentence Claude checked: its verdict (correct / acceptable = Got it). A failed tone check: Not yet.
+      return passSuggestion({ answerVerdict: toneCheckedVerdict(sentenceCheckedVerdict(verdict, sentenceCheck.check?.verdict), answerWasSpoken ? answerToneResult : null) });
     }
     return passSuggestion({ take: isSpeakingCard && audioBlob ? takeComparison : null });
   })();
@@ -2116,7 +2186,7 @@ export function StudyCard({
     reading: aiAvailable && (productionInstant.status === 'loading' || (productionInstant.status === 'idle' && !productionIsExample)),
   });
   const spokenAnswerAccepted = !!spokenBack && spokenBack.source === 'spoken'
-    && isAcceptedVerdict(sentenceCheckedVerdict(spokenBack.verdict, sentenceCheck.check?.verdict));
+    && isAcceptedVerdict(toneCheckedVerdict(sentenceCheckedVerdict(spokenBack.verdict, sentenceCheck.check?.verdict), answerToneResult));
 
   // Hard mode: the question's own answer, checked on the question (shared/study/hardMode.ts) — the same
   // checks the answer side uses: typed / spoken verdict, the grid all right, a read card's "You said".
@@ -2124,11 +2194,14 @@ export function StudyCard({
   const questionVerdict: AnswerVerdict | null = (() => {
     if (!feedbackOpen || !isTypingCard) return null;
     if (!userAnswer.trim()) return null;
-    return mcAnswered ? (mcBackSlots ? 'wrong' : 'exact') : sentenceCheck.verdict;
+    if (mcAnswered) return mcBackSlots ? 'wrong' : 'exact';
+    // A spoken answer: its tone check too (a failed one = ≈ / ✗).
+    return answerWasSpoken && sentenceCheck.verdict ? toneCheckedVerdict(sentenceCheck.verdict, answerToneResult) : sentenceCheck.verdict;
   })();
   const questionResult = (() => {
     if (!feedbackOpen) return null;
-    if (isTypingCard && questionVerdict && sentenceCheck.checking) return 'checking' as const;
+    // The tone check is at most a few seconds behind the take (then "Tones not checked"): Hard mode's verdict waits for it.
+    if (isTypingCard && questionVerdict && (sentenceCheck.checking || (answerWasSpoken && answerToneChecking))) return 'checking' as const;
     if (isTypingCard) return questionVerdict ? hardModeQuestionResult({ answerVerdict: questionVerdict }) : null;
     if (!hasTake) return null;
     const take: HardModeTake = takeComparison && !isTranscribing && !readCheck.checking
@@ -2320,6 +2393,7 @@ export function StudyCard({
               source: spokenBack.source,
               where,
             }}
+            toneCheck={answerTone?.state ? { state: answerTone.state, syllables: answerToneSyllables, onPlay: playToneReference } : null}
           />
           {/* The word used in a sentence: the example he translated (to compare) + the instant read of his sentence. */}
           {productionAttempt && (
