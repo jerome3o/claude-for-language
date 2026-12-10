@@ -1,5 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.ui.study
 
+import dev.jeromeswannack.chineselearning.lab.core.ToneCheck
+import dev.jeromeswannack.chineselearning.lab.core.ToneChange
 import dev.jeromeswannack.chineselearning.lab.core.auth.SessionRules
 import dev.jeromeswannack.chineselearning.lab.ui.explorer.CharTap
 import dev.jeromeswannack.chineselearning.lab.ui.explorer.TapWord
@@ -455,6 +457,8 @@ fun CardStage(
     var chosenExampleKey by remember(view.presentation) { mutableStateOf(start.exampleKey) }
     LaunchedEffect(view.presentation, chosenExampleKey) { actions.onCardExample(view.presentation, chosenExampleKey) }
     val chosenExample = ProductionSentence.chosen(productionExamples, chosenExampleKey)
+    // The tone check's reference (docs/STUDY_SESSION.md "Tone check"): the picked example, else the card's word.
+    LaunchedEffect(view.presentation, chosenExample?.hanzi) { actions.onToneReference(view.presentation, chosenExample?.hanzi) }
     val productionWhere: Map<String, Any> = if (pass != null) mapOf("where" to "homework") else emptyMap()
     /** `study.production_sentence_said` for a checked spoken answer (enums only). */
     fun trackProductionSaid(answerText: String, v: AnswerKey.Verdict) {
@@ -680,15 +684,26 @@ fun CardStage(
         }
     }
 
+    // The tone check of the spoken answer (core ToneCheck; docs/STUDY_SESSION.md "Tone check"): the check of the take
+    // it was said in, when it speaks for what he said. A failed one turns an accepted spoken answer ✗ (close / wrong)
+    // where the verdict counts — Hard mode, the pass suggestion, the answer's colour — never a rating by itself.
+    val answerTone: ToneCheckUi? = if (typing && mcSlots == null && answer.isNotBlank() && answerIsSpoken(answer) && ui.extras.spoken.result?.practice != true) {
+        val v0 = checkAnswer(answer)
+        ui.extras.spoken.result?.takePath?.let { ui.extras.toneChecks[it] }
+            .forAnswer(note.hanzi, chosenExample?.hanzi, v0, ProductionSentence.isAttempt(view.card.cardType, note.hanzi, answer.trim(), v0))
+    } else null
+    fun toneVerdict(v: AnswerKey.Verdict): AnswerKey.Verdict = if (answerTone != null) ToneCheck.checkedVerdict(v, answerTone.result) else v
+
     // Hard mode: the question's own answer, checked on the question (core HardMode) — the same checks the
     // answer side uses: the typed / spoken verdict, the grid all right, a read card's "You said".
     val take = ui.extras.take
     // A typing card's verdict on the question (null = not a typing card / nothing typed).
     val questionVerdict: AnswerKey.Verdict? = if (!feedbackOpen || !typing || answer.isBlank()) null
-        else mcSlots?.let { if (MultipleChoice.allRight(it)) AnswerKey.Verdict.EXACT else AnswerKey.Verdict.WRONG } ?: cardVerdict(checkAnswer(answer))
+        else mcSlots?.let { if (MultipleChoice.allRight(it)) AnswerKey.Verdict.EXACT else AnswerKey.Verdict.WRONG } ?: toneVerdict(cardVerdict(checkAnswer(answer)))
     val questionResult: String? = when {
         !feedbackOpen -> null
-        typing && questionVerdict != null && sentenceChecking -> "checking"
+        // The tone check is at most a few seconds behind the take (then "Tones not checked"): Hard mode waits for it.
+        typing && questionVerdict != null && (sentenceChecking || answerTone?.checking == true) -> "checking"
         typing -> questionVerdict?.let { HardMode.questionResult(it) }
         !take.hasTake -> null
         else -> when (val t = take.transcription) {
@@ -1185,7 +1200,7 @@ fun CardStage(
                     val suggested = when {
                         // Hard mode, given up: Not yet (Got it is locked).
                         passGotItLocked -> "wrong"
-                        typing && answer.isNotBlank() -> if (partialMc) "wrong" else verdict?.let { Homework.passSuggestion(it) }
+                        typing && answer.isNotBlank() -> if (partialMc) "wrong" else verdict?.let { Homework.passSuggestion(toneVerdict(it)) }
                         !typing -> readTake?.let { Homework.passSuggestion(null, it.isMatch, it.containsExpected) }
                         else -> null
                     }
@@ -1621,6 +1636,36 @@ private fun CardBack(
         canSayPractice && practiceSaid != null -> Triple(practiceSaid, AnswerKey.checkSpoken(practiceSaid, note.hanzi, view.alternatives, note.pinyin), "practice")
         else -> null
     }
+    // The tone check of the take on the row (core ToneCheck; docs/STUDY_SESSION.md "Tone check"), when it speaks for
+    // what he said (the example he picked, else the word; never a sentence of his own).
+    val rowTakePath = ui.extras.spoken.result?.takePath
+    val rowTone: ToneCheckUi? = spokenRow?.let { (transcript, v, source) ->
+        val ex = if (source == "spoken") productionExample?.hanzi else null
+        rowTakePath?.let { ui.extras.toneChecks[it] }.forAnswer(note.hanzi, ex, v, ProductionSentence.isAttempt(view.card.cardType, note.hanzi, transcript, v))
+    }
+    val rowToneFits = spokenRow?.let { (transcript, v, source) ->
+        val t = rowTakePath?.let { ui.extras.toneChecks[it] }
+        t == null || ToneCheck.fits(t.reference, note.hanzi, if (source == "spoken") productionExample?.hanzi else null, v, ProductionSentence.isAttempt(view.card.cardType, note.hanzi, transcript, v))
+    } ?: true
+    val toneSyllables = remember(rowTone?.reference, productionExample?.pinyin, note.pinyin) {
+        rowTone?.let { t -> ToneCheck.syllables(t.reference, if (t.reference != note.hanzi.trim()) productionExample?.pinyin else note.pinyin) { ToneChange.autoPinyin(it) } } ?: emptyList()
+    }
+    // study.tone_check once per take, when it has settled and the answer is on screen.
+    LaunchedEffect(rowTakePath, rowTone?.status, rowToneFits) {
+        val path = rowTakePath ?: return@LaunchedEffect
+        val (_, v, source) = spokenRow ?: return@LaunchedEffect
+        ToneCheckTracking.settled(path, rowTone ?: rowTakePath.let { ui.extras.toneChecks[it] }.takeIf { !rowToneFits }, rowToneFits, v, view.card.cardType, source == "practice",
+            if (pass != null) mapOf("where" to "homework") else emptyMap(), dev.jeromeswannack.chineselearning.lab.data.ToneCheckStore.mode.value)
+    }
+    val toneArgs = rowTone?.let { t ->
+        ToneCheckRowArgs(t, toneSyllables) { issue ->
+            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.tone_check_play", mapOf("card_type" to view.card.cardType, "issue" to issue) + (if (pass != null) mapOf("where" to "homework") else emptyMap()))
+            val ex = productionExample?.takeIf { t.reference != note.hanzi.trim() }
+            if (ex != null) onPlayExample(ex) else actions.onPlayWord(false)
+        }
+    }
+    // The spoken answer's verdict with its tone check: the answer's colour and the right moment follow it.
+    val spokenShownVerdict = if (spokenAnswer && verdict != null && rowTone?.result != null) ToneCheck.checkedVerdict(verdict, rowTone.result) else verdict
     val main: @Composable () -> Unit = {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
             if (typed != null && verdict != null && mcSlots != null && !MultipleChoice.allRight(mcSlots)) {
@@ -1631,7 +1676,7 @@ private fun CardBack(
             } else {
                 // The hanzi: non-typing cards, and a spoken answer — the card's answer once, green when it
                 // counts (the row under the meaning says why).
-                val color = if (spokenAnswer) spokenAnswerColor(AnswerKey.isAccepted(verdict!!)) else Lab.colors.ink
+                val color = if (spokenAnswer) spokenAnswerColor(AnswerKey.isAccepted(spokenShownVerdict!!)) else Lab.colors.ink
                 Box(if (spokenAnswer) Modifier.testTag("$SPOKEN_ANSWER_TAG-${AnswerKey.verdictName(verdict!!)}") else Modifier) {
                     TappableHanzi(note.hanzi, hanziSize(note.hanzi) * (if (spokenAnswer) 0.7f else 0.85f), color, onChar, newChars = newChars)
                 }
@@ -1669,7 +1714,7 @@ private fun CardBack(
                     Box(
                         (if (source == "practice") Modifier.testTag(PRACTICE_YOU_SAID_TAG) else Modifier)
                             // A spoken answer judged right: the "right" moment over its row (core RightMoment).
-                            .then(if (source == "spoken" && AnswerKey.isAccepted(v)) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = transcript, celebrated = celebrated) else Modifier),
+                            .then(if (source == "spoken" && AnswerKey.isAccepted(rowTone?.result?.let { ToneCheck.checkedVerdict(v, it) } ?: v)) Modifier.rightMoment(dev.jeromeswannack.chineselearning.lab.core.RightMoment.TYPED_ANSWER, key = transcript, celebrated = celebrated) else Modifier),
                     ) {
                         // No ▶ here (Jerome, Nov 2026: a big ▶ pinned to the side "is weirdly placed"): the take plays from
                         // ⋯ → "Play my recording".
@@ -1691,7 +1736,7 @@ private fun CardBack(
                                 },
                             )
                         }
-                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample, target = target)
+                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample, target = target, toneCheck = toneArgs)
                     }
                 }
                 // The word used in a sentence: the example he translated (to compare) + the instant read of his sentence.

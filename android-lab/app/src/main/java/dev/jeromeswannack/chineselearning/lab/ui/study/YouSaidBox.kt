@@ -676,6 +676,12 @@ fun SpokenResultRow(
      * never his transcript's pinyin: that waits behind a tap on what he said. The web's `YouSaidRow target`.
      */
     target: SpokenTargetArgs? = null,
+    /**
+     * The tone check of this take (docs/STUDY_SESSION.md "Tone check"; the web's `YouSaidRow toneCheck`): the expected
+     * characters coloured ✓ / tone ✗ / sound ✗ under the row; a failed check makes the row's verdict the why
+     * ("Tones: 只 should be zhǐ (3rd)").
+     */
+    toneCheck: ToneCheckRowArgs? = null,
 ) {
     val tr = remember(target, transcript, correct, verdict) {
         target?.let { ProductionSentence.spokenTarget(it.cardType, correct, it.pinyin, it.alternatives, transcript, verdict, it.example) }
@@ -704,8 +710,12 @@ fun SpokenResultRow(
     val toggleHisPinyin: (() -> Unit)? = if (tr != null && tr.showTarget && fullPinyin.isNotEmpty()) {
         { target?.onHisPinyin?.invoke(!hisPinyin, tr.target.kind); hisPinyin = !hisPinyin }
     } else null
-    val state = if (asSentence) "sentence" else SpokenAnswerResult.stateName(r.state)
-    val tone = if (toned != null) sentenceToneColour(toned) else if (asSentence) YouSaidTone.MATCH else when (r.state) {
+    // A failed tone check: the row is ≈ (tones only) / ✗ whatever the transcript said, and its chip says why.
+    val toneFail = toneCheck?.state?.result?.takeIf { !it.pass }
+    val toneLine = toneFail?.let { dev.jeromeswannack.chineselearning.lab.core.ToneCheck.label(it, toneCheck.syllables) }.orEmpty()
+    val toneOnly = toneFail != null && toneFail.chars.all { it.issue == null || it.issue == "tone" }
+    val state = if (toneFail != null) (if (toneOnly) "close" else "wrong") else if (asSentence) "sentence" else SpokenAnswerResult.stateName(r.state)
+    val tone = if (toneFail != null) (if (toneOnly) YouSaidTone.CONTAINS else YouSaidTone.MISS) else if (toned != null) sentenceToneColour(toned) else if (asSentence) YouSaidTone.MATCH else when (r.state) {
         SpokenAnswerResult.State.MATCH, SpokenAnswerResult.State.SOUND -> YouSaidTone.MATCH
         SpokenAnswerResult.State.CONTAINS, SpokenAnswerResult.State.CLOSE -> YouSaidTone.CONTAINS
         SpokenAnswerResult.State.WRONG -> YouSaidTone.MISS
@@ -716,12 +726,14 @@ fun SpokenResultRow(
     val chipWords = if (toned != null) "${dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceWordPill(correct)} — ${dev.jeromeswannack.chineselearning.lab.core.InstantFeedback.sentenceToneChip(toned, sentenceExample)}" else r.chip
     val targetLabel = if (tr != null && tr.showTarget) " ${if (onExample) ProductionSentence.EXAMPLE_LABEL else ProductionSentence.TARGET_ANSWER_LABEL}: ${tr.target.hanzi}." else ""
     val label = when {
+        toneFail != null -> "You said ${transcript.trim()}. $toneLine."
         asSentence -> "You said ${transcript.trim()}${if (fullPinyin.isNotEmpty()) " ($fullPinyin)" else ""}. $chipWords.$targetLabel"
         tr != null -> ProductionSentence.spokenTargetLabel(tr, fullPinyin)
         else -> SpokenAnswerResult.label(r, correct, fullPinyin)
     }
+    Column(modifier.fillMaxWidth()) {
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
             // The one result surface, compact or not, in every state (core ResultState; was: the full row boxed with a
             // thicker yellow outline for "contains", the compact row bare — two looks for the same result).
@@ -762,7 +774,24 @@ fun SpokenResultRow(
             }
             // What he was trying to say: the answer, or the example he picked (its word picked out), its pinyin in words.
             if (tr != null && tr.showTarget) SpokenTargetLine(tr, target?.onPlayExample)
-            if (toned != null) {
+            if (toneFail != null) Row(
+                Modifier
+                    .align(Alignment.CenterVertically)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(style.chip)
+                    .padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)
+                    .testTag(SPOKEN_RESULT_CHIP_TAG),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    if (toneOnly) YouSaidApproxIcon else Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = style.chipInk,
+                    modifier = Modifier.size(14.dp).testTag("$YOU_SAID_VERDICT_TAG-${if (toneOnly) "approx" else "close"}"),
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(toneLine, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = style.chipInk, textAlign = TextAlign.Center)
+            } else if (toned != null) {
                 Box(Modifier.align(Alignment.CenterVertically)) { SentenceWordPill(correct) }
                 Box(Modifier.align(Alignment.CenterVertically).testTag(SPOKEN_RESULT_CHIP_TAG)) { SentenceToneChip(toned, sentenceExample) }
             } else Row(
@@ -787,5 +816,8 @@ fun SpokenResultRow(
         if (sides) Box(Modifier.size(RESULT_ACTION_TARGET), contentAlignment = Alignment.Center) {
             coach?.let { YouSaidRound(Icons.Rounded.Edit, YOU_SAID_COACH_LABEL, tone, YOU_SAID_COACH_TAG, it) }
         }
+    }
+    // Under the row: the expected characters, each ✓ / tone ✗ / sound ✗ (or "Checking tones…" / "Tones not checked").
+    toneCheck?.let { ToneCheckStrip(it, Modifier.padding(top = 4.dp)) }
     }
 }

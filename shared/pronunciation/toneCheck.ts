@@ -170,12 +170,12 @@ export function toneCheckFits(input: {
 /**
  * The syllable he should have said for each Han character of `reference`: the written pinyin when it lines up one
  * syllable per character (the card's own, right for 多音字), else the device's (`auto`), with the 一 / 不 tone
- * changes; null where neither lines up.
+ * changes, lower case; null where neither lines up.
  */
 export function toneCheckSyllables(reference: string, pinyin?: string | null, auto?: (text: string) => string): Array<string | null> {
   const chars = hanChars(reference);
   const written = pinyin ? pinyinSyllables(applyYiBuToneChanges(reference, pinyin)) : null;
-  if (written && written.length === chars.length) return written;
+  if (written && written.length === chars.length) return written.map((x) => x.toLowerCase());
   const device = deviceSyllables(chars, auto);
   if (device && device.length === chars.length) {
     const changed = pinyinSyllables(applyYiBuToneChanges(chars.join(''), device.join(' ')));
