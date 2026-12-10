@@ -436,7 +436,7 @@ to One-off or Long-term before sending:
   a student who already has a copy alone (`already_had`).
 
 **Default due date** (`defaultHomeworkDueDate`, ported to Kotlin as `HomeworkPlan.defaultHomeworkDueDate`
-and parity-tested): the student's **next logged lesson** — the earliest lesson-log day after today, at most
+and parity-tested): the student's **next lesson** — the earliest lesson-log day or **scheduled lesson** day (docs/VIDEO_CALLS.md "Scheduled lessons") after today, at most
 `NEXT_LESSON_WINDOW_DAYS` (14) ahead (a lesson notes entry dated in the future counts) — else **in two days**
 (`DEFAULT_DUE_IN_DAYS`, the same as drafts and the API's own fallback). The sheet offers it as a
 "Next lesson · Thu 1 Oct" chip; the library Assign sheet, which sends to several students at once, uses the

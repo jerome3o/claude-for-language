@@ -2,7 +2,31 @@
  * The provider order lists on /admin/audio (stored clips, live playback):
  * pure moves so the page and its tests agree.
  */
-import { TTS_PROVIDERS, type TtsConfig, type TtsProviderId } from '@shared/tts';
+import { TTS_PROVIDERS, type TtsConfig, type TtsPoolVoice, type TtsProviderId } from '@shared/tts';
+
+/**
+ * Put a voice in the pool or take it out (the voice pool on /admin/audio, docs/AUDIO.md "Voice pool").
+ * The house voice can't be taken out; the pool keeps the catalogue's order; a voice keeps its speed factor.
+ */
+export function togglePoolVoice(
+  pool: readonly TtsPoolVoice[],
+  id: string,
+  on: boolean,
+  house: string,
+  catalogueOrder: readonly string[],
+): TtsPoolVoice[] {
+  if (!on && id === house) return [...pool];
+  const has = pool.some((v) => v.id === id);
+  const next = on ? (has ? [...pool] : [...pool, { id, speed_factor: 1 }]) : pool.filter((v) => v.id !== id);
+  if (!next.some((v) => v.id === house)) next.unshift({ id: house, speed_factor: 1 });
+  const rank = (vid: string) => (vid === house ? -1 : catalogueOrder.includes(vid) ? catalogueOrder.indexOf(vid) : catalogueOrder.length);
+  return next.sort((a, b) => rank(a.id) - rank(b.id));
+}
+
+/** Set one pool voice's speed factor (a voice not in the pool is left alone). */
+export function setPoolSpeed(pool: readonly TtsPoolVoice[], id: string, factor: number): TtsPoolVoice[] {
+  return pool.map((v) => (v.id === id ? { ...v, speed_factor: factor } : v));
+}
 
 /** Move `id` one step up (-1) or down (+1); unchanged at the ends or when absent. */
 export function moveProvider(order: readonly TtsProviderId[], id: TtsProviderId, dir: -1 | 1): TtsProviderId[] {
@@ -42,6 +66,7 @@ function normalise(c: TtsConfig) {
     live_order: c.live_order,
     upgrade_backup_clips: c.upgrade_backup_clips,
     upgrade_backup_window_days: c.upgrade_backup_window_days ?? null,
+    voice_pool: (c.voice_pool ?? []).map((v) => ({ id: v.id, speed_factor: v.speed_factor })),
     providers: Object.fromEntries(
       TTS_PROVIDERS.map((id) => {
         const p = c.providers[id];

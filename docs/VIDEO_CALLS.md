@@ -1262,7 +1262,8 @@ older games). Each sits in its category of the games menu (`category`, travel by
   actor's role; the value is validated — a known option, a number / digits / a time, ≤ 20 chars; the room's token bucket limits it).
   **✓ Check** = `reveal`, either player: every field right / wrong / missing on both screens; result `items_right` / `items_total`
   (fields), `correct` = all right, `detail` one line per field, `variant`. **Stars** per round (`starsFor`, generic for any kind with
-  items right / total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else ☆.
+  items right / total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else ☆. A checked round shows its ★ ONCE — the tile's generic
+  stars line (with "🏆 New best!" + confetti); the check itself shows only "n / m right" (web `ScenarioView`, Lab `ScenarioTile`).
 - **EN / 中文** (per viewer, remembered on the device per side — web `useCardLanguage` (hooks/useCardLanguage.tsx, shared with the other card games), Lab
   `ScenarioLangStore`): the **student starts in EN = English ONLY** (card, labels, chips, phrases, the round title, the tile's
   title bar — no hanzi, no pinyin, no peek); **中文** = hanzi with pinyin under; **the tutor starts in 中文**. After ✓ Check the
@@ -1649,6 +1650,60 @@ API: `GET /api/push/config` (`public_key`, `call_alerts`, `subscriptions`), `POS
 /api/push/subscriptions`, `POST /api/push/test`, `PUT /api/profile/call-alerts`; `call_alerts` is on
 `/api/auth/me`.
 
+## 📞 Scheduled lessons: the "join the lesson" banner (Dec 2026)
+
+The learner asked: "My tutor can plan lesson times, and when the lesson time is on I get a little banner in
+the web app to join the lesson." There is no seriousness to a slot — it only decides **when a banner shows**.
+No reminders, attendance, billing or calendar sync.
+
+- **A slot** = { relationship, start (UTC ISO), duration (default 60 min), optional note } — table
+  `scheduled_lessons` (migration 0183). The tutor plans, moves and cancels; **both** people list them; nobody
+  else sees anything (the API checks the relationship, `worker/src/routes/scheduled-lessons.ts`). Times are
+  stored as UTC and shown in the viewer's own time zone. **Repeat weekly × N** (up to 26) just creates N rows
+  (one `series_id`), keeping the planner's wall-clock time across daylight-saving changes (the request carries
+  the planner's IANA `time_zone`; `weeklyLessonStarts`).
+- **Why not the lesson log**: `tutor_lesson_log` records lessons that HAPPENED; its newest row anchors "since
+  last lesson" in Insights and logging copies notes into the student's lesson notes. Future rows there would
+  break both, so slots have their own small table. The homework **default due date** ("the next lesson",
+  `defaultHomeworkDueDate`) reads both: logged lessons and scheduled ones (web Send homework sheet, MCP send
+  tools, Lab send sheet).
+- **The time rule — ONE pure function**: `shared/calls/scheduledLessons.ts` (`pickLessonBanner`, `nextLesson`,
+  `upcomingLessons`, `lessonBannerOpen`), ported to the Lab as `core/…/calls/ScheduledLessons.kt` and
+  parity-tested (`parity/fixtures/scheduled-lessons.ts` → `ScheduledLessonsParityTest`). The banner shows from
+  **10 minutes before the start until the end** (`LESSON_BANNER_LEAD_MS`): "📞 Lesson with Minghui in 5 min"
+  before the start, "📞 Lesson with Minghui now" after. Epoch milliseconds throughout, so DST never moves a
+  window. Not for a lesson dismissed with ✕ (remembered on the device, per lesson), nor for a relationship
+  whose call I'm already in, nor one the call banner ("Minghui is calling — Join") already announces.
+- **Where**: a slim bar above every main screen, for the student AND the tutor (web
+  `components/lessons/LessonBanner.tsx`, rendered once in `App.tsx` in the page flow, so it pushes the page
+  down and never covers anything; Lab `ui/calls/LessonBanner.kt` in the shell's top slot). Not on full-screen
+  pages (`isImmersiveRoute`) — never over a study session's rating buttons, never in a call. Sheets keep their
+  footer at the bottom; the bar is at the top.
+- **Join** joins the relationship's live call when there is one, otherwise starts it (`POST /api/calls`, the
+  same as 📹 Video call, which also notifies the other person). Offline it says "You're offline — joining the
+  lesson needs the network." The list itself works offline: the last synced list is kept on the device (web
+  localStorage per account, refreshed every 5 min while visible; Lab SharedPreferences, refreshed by the shell).
+- **"📅 Next lesson: Thu 9:00"**: on the student's Home ("Next lesson with Minghui: Today 9:00"), on the
+  tutor's student page (under the header) and on the student's tutor page.
+- **Planning**: the tutor's student page has a **Lessons** section — upcoming slots (🗑 to cancel) and
+  **＋ Add** (date, time, length 30 / 45 / 60 / 90 min, repeat weekly × N, note; the Save row in
+  `.sheet-footer`, Lab `LabFormSheet`). MCP: `schedule_lesson` (student by name or relationship_id; local
+  date + time + time_zone or ISO), `list_scheduled_lessons`, `update_scheduled_lesson`,
+  `cancel_scheduled_lesson`, and the learner's `list_my_scheduled_lessons` (docs/MCP.md). Scheduling is not
+  sending content, so the create-then-send `confirm` rule does not apply — but the student must be named.
+- **Analytics**: `lesson_slot.created` (server; count, repeat, duration_minutes) and `lesson_banner.join`
+  (phase, role, live = a call was already on, offline).
+
+API (both sides read; the tutor writes):
+- `GET /api/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — mine in every active relationship, not
+  ended (include_past: also the last 30 days); each row has `my_role`, `other_user_id`, `other_user_name`
+- `GET /api/relationships/:relId/scheduled-lessons[?include_past=1]` → `{ lessons, now }`
+- `POST /api/relationships/:relId/scheduled-lessons` `{ starts_at (ISO with Z / offset) | date + time + time_zone,
+  duration_minutes? (5–240), note? (≤ 500), repeat_weekly_count? (1–26), time_zone? }` → 201 `{ lessons }`;
+  400 with a reason (in the past, > a year ahead, no zone, bad zone); 403 for the student
+- `PATCH /api/scheduled-lessons/:id` `{ starts_at | date + time + time_zone, duration_minutes?, note? }` → `{ lesson }`
+- `DELETE /api/scheduled-lessons/:id` → `{ success }`
+
 ## The native Lab app (android-lab/)
 
 The Lab app is a second client of the same API, room protocol and upload routes
@@ -1823,3 +1878,4 @@ summary, corrections, card-standard vocabulary). Processing is readiness-driven
 - **Drawing on a shared screen**: both people draw — the viewer over the other person's share, the sharer on their own screen tile (share bar → ✏️ Draw on it); pens default to a colour per role (`defaultAnnotColor`), **Keep** (`annot_mode`, shared) stops fading. The viewer draws / pings over the other person's share (`components/calls/AnnotationLayer.tsx`, `annot*` room messages, never stored); the sharer sees it on their preview and in a Document PiP mini window on Chrome desktop (`services/calls/annotationPip.ts`) — a browser can't draw on the real screen; the Lab app draws over every app (`ScreenAnnotationOverlay.kt`)
 - **🎯 Structures to use** (docs/VIDEO_CALLS.md "Structures to use", `shared/calls/goals.ts`, Lab `CallGoals.kt` parity-tested): 3–5 structures from the student's mini lessons per call (`services/calls/goals.ts` `initCallGoals`, `call_goals` migration 0159), the room's `goals` messages (`welcome.goals`; add / remove / move anyone, tick / untick the tutor, heard / checked only the student), the chip "🎯 1/4" + panel (`CallGoalsPanel.tsx`, Lab `CallGoalsUi.kt`), auto-tick from the student's own mic over Soniox real-time (`goalListener.ts` / `GoalListener.kt`, `POST /api/transcribe/live { purpose: 'call' }`) + one model check `POST /api/calls/:id/goals/check` (cost guard `ai`); review page / report / homework notes get the summary
 - **Finding the call** (docs/VIDEO_CALLS.md): `shared/calls/alerts.ts` decides the "📹 <name> is calling — Join" banner (Home card, a bar on every normal page — `components/calls/CallAlerts.tsx` in App.tsx —, the student / tutor page, the chat) and the in-app ring; `POST /api/calls` also sends Web Push (`services/push/`, WebCrypto VAPID + aes128gcm; `public/push-sw.js` in the service worker), "Missed video call" when they never joined. `GET /api/push/config`, `POST|DELETE /api/push/subscriptions`, `POST /api/push/test`, `PUT /api/profile/call-alerts { call_alerts: ring|silent }` (Settings → Video call alerts)
+- **📞 Scheduled lessons** (docs/VIDEO_CALLS.md "Scheduled lessons", `shared/calls/scheduledLessons.ts`, Lab `ScheduledLessons.kt` parity-tested): tutor-planned slots (`scheduled_lessons`, migration 0183, `routes/scheduled-lessons.ts`) → the "📞 Lesson with <name> now · Join" bar (web `components/lessons/LessonBanner.tsx` in `App.tsx`; Lab `ui/calls/LessonBanner.kt` in the shell) from 10 min before until the end, "Next lesson" lines, the tutor's Lessons section; MCP `schedule_lesson` / `list_scheduled_lessons` / `update_scheduled_lesson` / `cancel_scheduled_lesson` / `list_my_scheduled_lessons`

@@ -62,6 +62,7 @@ paginated history explorer. Pages: `/connections/:relId/insights`, `/history`, `
   inserted into the STUDENT's `lesson_notes` prefixed `[From tutor <name>, <date>]` so they feed
   the daily reader and other AI context
 - `DELETE /api/relationships/:relId/lesson-log/:id`
+- Planned lesson TIMES are not the log: the student page's **Lessons** section (`components/lessons/ScheduledLessonsSection.tsx`) and `/api/relationships/:relId/scheduled-lessons` — they show both people a "📞 Lesson with … now · Join" banner around the lesson (docs/VIDEO_CALLS.md "Scheduled lessons")
 - `GET /api/relationships/:relId/insights?from&to` - totals, `struggling` (ranked, with the wrong
   characters typed), `going_well`, `activity` (lessons/readers/quests), `recordings` (+ marks),
   plus the `range` used and `since_lesson`

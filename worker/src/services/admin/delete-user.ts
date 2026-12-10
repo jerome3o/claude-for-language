@@ -247,6 +247,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'conversations', sql: `DELETE FROM conversations WHERE id IN ${CONVERSATIONS}` },
   { label: 'shared_decks', sql: `DELETE FROM shared_decks WHERE relationship_id IN ${REL}` },
   { label: 'student_summaries', sql: `DELETE FROM student_summaries WHERE relationship_id IN ${REL}` },
+  { label: 'scheduled_lessons', sql: `DELETE FROM scheduled_lessons WHERE tutor_id = ?1 OR student_id = ?1 OR created_by = ?1 OR relationship_id IN ${REL}` },
   { label: 'tutor_lesson_log', sql: `DELETE FROM tutor_lesson_log WHERE tutor_id = ?1 OR student_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'student_profiles', sql: `DELETE FROM student_profiles WHERE tutor_id = ?1 OR student_id = ?1 OR relationship_id IN ${REL}` },
   // Group classes (experimental prototype, migration 0124): groups the user teaches, their memberships elsewhere.

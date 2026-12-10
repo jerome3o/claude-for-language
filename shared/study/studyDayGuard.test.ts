@@ -42,6 +42,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'frontend/src/pages/tutor/tutor-shared.tsx': [2, 'tutor-side "Today / Yesterday" of a timestamp'],
   'shared/chats/bubbles.ts': [1, 'chat day pills at a fixed offset'],
   'shared/calls/pages.ts': [1, 'call board pages: same calendar day'],
+  'shared/calls/scheduledLessons.ts': [1, 'weekly lesson repeats: wall-clock date arithmetic in the planner\'s zone (T00:00Z)'],
   'shared/progress/daily.ts': [2, "the progress SQL's date(): already shifted by offset − rollover"],
   'shared/meme-review/validate.ts': [1, 'monthly issue coverage window'],
   'shared/meme-review/rules.ts': [1, 'monthly issue coverage window'],
@@ -62,6 +63,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'mcp-server/src/index.ts': [1, 'a comment naming what not to use'],
   // Kotlin
   'android-lab/app/src/main/java/dev/jeromeswannack/chineselearning/lab/ui/teaching/DatePickerSheet.kt': [2, 'date picker (UTC millis by contract)'],
+  'android-lab/app/src/main/java/dev/jeromeswannack/chineselearning/lab/ui/calls/LessonBanner.kt': [1, 'tutor-side lesson date picker (no past dates)'],
   'android-lab/app/src/main/java/dev/jeromeswannack/chineselearning/lab/ui/teaching/TutorPagesKit.kt': [1, 'tutor-side relative dates'],
   'android-lab/app/src/main/java/dev/jeromeswannack/chineselearning/lab/ui/teaching/TeachingFormat.kt': [2, 'tutor-side relative dates'],
   'android-lab/app/src/main/java/dev/jeromeswannack/chineselearning/lab/ui/teaching/StudentPageSections.kt': [2, 'tutor-side labels (the server sends the student\'s day)'],

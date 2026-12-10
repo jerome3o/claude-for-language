@@ -71,6 +71,7 @@ function seed(db: SqliteD1) {
   exec(db, "INSERT INTO message_reactions (id, message_id, user_id, emoji) VALUES ('r-1', 'm-1', ?, '👍')", STUDENT);
   exec(db, "INSERT INTO card_flags (id, relationship_id, student_id, tutor_id, note_id, message) VALUES ('f-1', 'rel-1', ?, ?, 's-note', 'help')", STUDENT, TUTOR);
   exec(db, "INSERT INTO tutor_lesson_log (id, relationship_id, tutor_id, student_id, lesson_at) VALUES ('ll-1', 'rel-1', ?, ?, '2026-09-20')", TUTOR, STUDENT);
+  exec(db, "INSERT INTO scheduled_lessons (id, relationship_id, tutor_id, student_id, starts_at, duration_minutes, ends_at, created_by) VALUES ('sl-1', 'rel-1', ?, ?, '2026-12-10T09:00:00.000Z', 60, '2026-12-10T10:00:00.000Z', ?)", TUTOR, STUDENT, TUTOR);
   exec(db, "INSERT INTO student_summaries (id, relationship_id, range_from, range_to, narrative_en, narrative_zh, stats_json) VALUES ('ss-1', 'rel-1', 'a', 'b', 'en', 'zh', '{}')");
   exec(db, "INSERT INTO tutor_note_jobs (id, relationship_id, tutor_id, student_id, notes) VALUES ('job-1', 'rel-1', ?, ?, 'notes')", TUTOR, STUDENT);
   exec(db, "INSERT INTO student_profiles (relationship_id, tutor_id, student_id, body) VALUES ('rel-1', ?, ?, 'Adult beginner')", TUTOR, STUDENT);
@@ -186,7 +187,7 @@ describe('deleteUserAccount', () => {
       .toEqual([{ assigned_by: null, library_item_id: null, assigned_relationship_id: null }]);
     // The relationship and everything in it are gone (incl. the student's messages there).
     expect(db.rows('SELECT COUNT(*) AS n FROM claude_learner_memory')[0]).toEqual({ n: 0 });
-    for (const table of ['tutor_relationships', 'conversations', 'messages', 'shared_decks', 'shared_readers', 'card_flags', 'calls', 'call_recording_pieces', 'call_transcript_segments', 'tutor_note_jobs', 'student_profiles', 'student_summaries', 'tutor_lesson_log', 'homework_assignments', 'tutor_recording_marks']) {
+    for (const table of ['tutor_relationships', 'conversations', 'messages', 'shared_decks', 'shared_readers', 'card_flags', 'calls', 'call_recording_pieces', 'call_transcript_segments', 'tutor_note_jobs', 'student_profiles', 'student_summaries', 'tutor_lesson_log', 'scheduled_lessons', 'homework_assignments', 'tutor_recording_marks']) {
       expect(db.rows(`SELECT COUNT(*) AS n FROM ${table}`)[0], table).toEqual({ n: 0 });
     }
     // The bystander is untouched.

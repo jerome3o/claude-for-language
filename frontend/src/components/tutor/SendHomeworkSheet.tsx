@@ -6,6 +6,8 @@ import { assignHomework } from '../../api/homework';
 import { hasFsrs, hasOneOff, type HomeworkMode } from '@shared/homework';
 import { studyToday } from '../../services/studyDay';
 import { getLessonLog } from '../../api/insights';
+import { listRelationshipScheduledLessons } from '../../api/scheduledLessons';
+import { SCHEDULED_LESSONS_KEY } from '../../hooks/useScheduledLessons';
 import { lessonWhere, sendDefaults, sendHow } from './sendHomework';
 import { HomeworkModePicker } from './HomeworkModePicker';
 import { listLibrary } from '../../api/lessonEditor';
@@ -62,7 +64,12 @@ export function SendHomeworkSheet({ relId, studentName, sharedDecks, assignedLes
   // How they do it (docs/HOMEWORK.md "Defaults"): Both — a one-off pass by a date, then long-term review —
   // due at the student's next logged lesson, else in two days, until the tutor picks otherwise.
   const lessonLogQuery = useQuery({ queryKey: ['lessonLog', relId], queryFn: () => getLessonLog(relId), retry: 1 });
-  const defaults = useMemo(() => sendDefaults(studyToday(), lessonLogQuery.data ?? []), [lessonLogQuery.data]);
+  // The next lesson is a logged one or a scheduled one (docs/VIDEO_CALLS.md "Scheduled lessons").
+  const scheduledQuery = useQuery({ queryKey: [...SCHEDULED_LESSONS_KEY, 'rel', relId], queryFn: () => listRelationshipScheduledLessons(relId), retry: 1 });
+  const defaults = useMemo(
+    () => sendDefaults(studyToday(), [...(lessonLogQuery.data ?? []), ...(scheduledQuery.data ?? []).map((l) => ({ lesson_at: l.starts_at }))]),
+    [lessonLogQuery.data, scheduledQuery.data],
+  );
   const [mode, setMode] = useState<HomeworkMode>(defaults.mode);
   const [chosenDue, setDueDate] = useState<string | null>(null);
   const dueDate = chosenDue ?? defaults.dueDate;

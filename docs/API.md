@@ -216,6 +216,13 @@ add-as-card goes through `POST /api/decks/:id/notes` (content service). E2E seed
 - `POST /api/picture-hunts/:id/retry` · `DELETE /api/picture-hunts/:id` (plays + picture)
 - `POST /api/picture-hunts/plays` `{ plays }` → `{ accepted, stored, rejected, hunts }` (idempotent by play id)
 
+### Scheduled lessons (`worker/src/routes/scheduled-lessons.ts`; docs/VIDEO_CALLS.md "Scheduled lessons")
+Planned lesson times of a tutor relationship — they only decide when the "📞 Lesson with <name> now · Join" banner shows.
+- `GET /api/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — mine (either side) in every active relationship, not ended yet
+- `GET /api/relationships/:relId/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — either side of that relationship
+- `POST /api/relationships/:relId/scheduled-lessons` `{ starts_at | date + time + time_zone, duration_minutes?, note?, repeat_weekly_count?, time_zone? }` → 201 `{ lessons }` (tutor only)
+- `PATCH /api/scheduled-lessons/:id` `{ starts_at | date + time + time_zone, duration_minutes?, note? }` → `{ lesson }` · `DELETE /api/scheduled-lessons/:id` (tutor only)
+
 ### Debug reports: web app vs Lab app (`worker/src/routes/debug-reports.ts`, `services/debug-reports.ts`, `shared/debug/`)
 When the two apps disagree about what is due, each uploads a **study-state report** built from its
 local store with the SAME functions its home screen and study queue use — web:
