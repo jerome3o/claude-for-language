@@ -1,7 +1,7 @@
 /** API client for video calls (worker routes/calls.ts). */
 
 import { API_BASE, getAuthHeaders, authEvents, devWorkerOrigin } from './client';
-import type { GameBest } from '@shared/call-activities';
+import type { GameBest, GameRoundVerdict } from '@shared/call-activities';
 import type { CallDetail, CallJoinInfo, CallListItem, CallInfo, CallReportWord } from '../types/calls';
 
 const API_PATH = `${API_BASE}/api`;
@@ -53,6 +53,18 @@ export function checkCallGoal(
 /** 🎲 The call's student's best per in-call game (the games menu's ★). */
 export function getGameBests(callId: string): Promise<{ student_id: string; bests: GameBest[] }> {
   return request(`/calls/${callId}/game-bests`);
+}
+
+/**
+ * 🎲 Game feedback: a finished round from the student's device (what his mic heard, his English) → the round's ✓ / ●.
+ * A short timeout: the chip is only worth showing while the round is still on screen.
+ */
+export function postGameRound(
+  callId: string,
+  body: { session_id: string; activity_id: string; activity_title: string; round: number; round_title: string; heard: string; english: string[] },
+  signal?: AbortSignal,
+): Promise<{ verdict: GameRoundVerdict; waiting: number }> {
+  return request(`/calls/${callId}/game-feedback`, { method: 'POST', body: JSON.stringify(body), signal });
 }
 
 export function listCalls(opts: { relationshipId?: string; live?: boolean } = {}): Promise<{ calls: CallListItem[] }> {

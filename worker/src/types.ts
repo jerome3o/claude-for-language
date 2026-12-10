@@ -157,7 +157,9 @@ export type CallProcessingMessage =
   // The lesson report over all the lesson's calls (services/calls/lessons.ts).
   | { kind: 'lesson_report'; lessonId: string }
   // Prepared in-call activities for the next lesson (services/prepared-activities/run.ts).
-  | { kind: 'prepare_activities'; jobId: string };
+  | { kind: 'prepare_activities'; jobId: string }
+  // 🎲 Game feedback: every waiting item of the call in one model call (services/calls/game-feedback.ts).
+  | { kind: 'game_feedback'; callId: string };
 
 /** Background generation of a quest world (one Claude call + repair rounds). */
 export interface PictureHuntJobMessage {

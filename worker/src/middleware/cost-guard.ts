@@ -80,6 +80,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/ocr\/words$/,
   // 🎯 Structures in a video call: is the structure really used in what he said (one small model call)?
   /^\/api\/calls\/[^/]+\/goals\/check$/,
+  // 🎲 Game feedback: a round's instant read (one Jev request, ~$0.0001) and the later batched model call it queues.
+  /^\/api\/calls\/[^/]+\/game-feedback$/,
   // The Spanish app (docs/SPANISH_APP.md): a new Spanish note — Claude fills its empty fields (one
   // structured call), then its es-ES clips are made on es-jobs.
   /^\/api\/es\/notes$/,
