@@ -118,6 +118,10 @@ data class StudentPageUi(
     val dailyBudget: (@Composable () -> Unit)? = null,
     /** "Most recent homework" (docs/HOMEWORK.md §9) — the first thing on the page. */
     val recentHomework: (@Composable () -> Unit)? = null,
+    /** "📅 Next lesson: Thu 9:00" (ui/calls/LessonBanner.kt) — under the student's about card. */
+    val nextLesson: (@Composable () -> Unit)? = null,
+    /** "Lessons": planned lesson times + ＋ Add (TutorLessonsSection) — before the prepared activities. */
+    val scheduledLessons: (@Composable () -> Unit)? = null,
     /** "🎲 Ready for next lesson" (PreparedActivitiesSection) — after Needs attention. */
     val preparedActivities: (@Composable () -> Unit)? = null,
     /** "What <student> has covered" (CoverageSection) — after the student profile. */
@@ -260,6 +264,7 @@ private fun LazyListScope.studentColumn(ui: StudentPageUi, actions: StudentPageA
             dev.jeromeswannack.chineselearning.lab.ui.profile.PersonAbout(ui.about, ui.timeZone, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), now = now)
         }
     }
+    ui.nextLesson?.let { line -> item(key = "next-lesson") { line() } }
     if (ui.liveCallId != null) item(key = "live") {
         dev.jeromeswannack.chineselearning.lab.ui.calls.InlineCallBanner(ui.liveCallId, ui.liveCallTitle, ui.liveCallIncoming) { actions.open(Routes.call(ui.liveCallId)) }
     }
@@ -305,6 +310,7 @@ private fun LazyListScope.studentColumn(ui: StudentPageUi, actions: StudentPageA
         }
     }
     // Activities prepared for the next call from this student's previous lessons (docs/VIDEO_CALLS.md "Prepared activities").
+    ui.scheduledLessons?.let { section -> item(key = "lessons") { section() } }
     ui.preparedActivities?.let { section -> item(key = "prepared-activities") { section() } }
     item(key = "flags") { FlaggedCardsSection(ui.flags.data?.flags, ui.flags.error, actions.flags, now) }
     val claude = ui.claude.data
