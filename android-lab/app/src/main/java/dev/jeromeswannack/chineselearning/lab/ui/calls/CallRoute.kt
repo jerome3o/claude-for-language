@@ -494,6 +494,7 @@ fun CallRoute(nav: LabNav, id: String) {
                 errandDone = vm.controller::errandDone,
                 haggleEnded = vm.controller::haggleEnded,
                 billEnded = vm.controller::billEnded,
+                scenarioEnded = vm.controller::scenarioEnded,
                 now = vm.controller::roomNow,
                 gameBest = vm.controller::gameBest,
             ),

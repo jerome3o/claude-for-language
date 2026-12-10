@@ -164,7 +164,7 @@ const DEFAULT_STATE: PeerMediaState = { mic: true, cam: true, screen: false, rec
  */
 const PERSIST_EVERY_MS = 400;
 /** Activity actions a device may send in a stream (drags, typing, offers, ticks): each takes a token from its move budget. */
-const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set']);
+const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set']);
 
 export class CallRoom extends DurableObject<Env> {
   private board: BoardItem[] | null = null;

@@ -1304,6 +1304,15 @@ class CallController(
         )
     }
 
+    /** 🎬 Scenario games: the summary was reached (`call.scenario_end`; from the host's device / the solo player). */
+    fun scenarioEnded(rounds: Int, right: Int, total: Int, stars: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.scenario_end",
+            mapOf("scenario" to spec.id, "rounds" to rounds, "right" to right, "total" to total, "stars" to stars, "role" to role),
+        )
+    }
+
     /** 💰 Haggling: a round ended on a deal or a walk-away, from the device that ended it (`call.haggle_end`). */
     fun haggleEnded(round: Int, outcome: String, stars: Int, pct: Int, role: String) {
         val spec = _state.value.activity?.spec ?: return

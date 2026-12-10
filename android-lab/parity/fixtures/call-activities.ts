@@ -122,6 +122,24 @@ import {
   yearReading,
   type BookingSpec,
   type ArrangeSpec,
+  type ScenarioSpec,
+  ALL_SCENARIOS,
+  SCENARIO_SAMPLE,
+  normTime,
+  scenarioChecks,
+  scenarioDeal,
+  scenarioDealOf,
+  scenarioDetail,
+  scenarioFilled,
+  scenarioIsRight,
+  scenarioRoundLine,
+  scenarioSetValue,
+  scenarioSpecProblems,
+  scenarioSummary,
+  scenarioTally,
+  scenarioUsed,
+  scenarioValueWords,
+  starsFor,
   type ActivitySession,
   type ActivitySpec,
   type ReviewItem,
@@ -155,7 +173,7 @@ const ACTION_TYPES = [
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
   'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set',
   'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'errand_set',
-  'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'bogus',
+  'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'scenario_set', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -240,6 +258,9 @@ const garbage: Raw[] = [
   { type: 'bill_tick' }, { type: 'bill_tick', strategy: 'insist' }, { type: 'bill_tick', strategy: 'insist', on: 'yes' }, { type: 'bill_tick', strategy: 5, on: true },
   { type: 'bill_tick', strategy: 'x'.repeat(41), on: true }, { type: 'bill_tick', strategy: 'constructor', on: true }, { type: 'bill_end' }, { type: 'bill_end', payer: 'c' },
   { type: 'bill_end', payer: 1 }, { type: 'bill_end', payer: 'AA' },
+  { type: 'scenario_set' }, { type: 'scenario_set', field: 'cups' }, { type: 'scenario_set', field: 3, value: 'c2' }, { type: 'scenario_set', field: 'cups', value: 2 },
+  { type: 'scenario_set', field: 'total', value: null }, { type: 'scenario_set', field: 'constructor', value: 'x' }, { type: 'scenario_set', field: 'x'.repeat(41), value: '1' },
+  { type: 'scenario_set', field: 'total', value: '1'.repeat(21) }, { type: 'scenario_set', field: 'pickup', value: '25:00' }, { type: 'scenario_set', field: 'number', value: '04.25' },
 ];
 
 function actionPool(s: ActivitySession): Raw[] {
@@ -258,6 +279,23 @@ function actionPool(s: ActivitySession): Raw[] {
         out.push({ type: 'haggle_offer', side, price });
       }
       out.push({ type: 'haggle_deal' }, { type: 'haggle_deal' }, { type: 'haggle_walk' });
+      break;
+    }
+    case 'scenario': {
+      const deal = scenarioDealOf(s);
+      const fields = deal?.round.fields ?? [];
+      for (let i = 0; i < 8 && fields.length; i++) {
+        const f = pick(fields);
+        const roll = r();
+        const right = Array.isArray(f.answer) ? f.answer.join(',') : f.answer;
+        if (roll < 0.4) out.push({ type: 'scenario_set', field: f.id, value: right });
+        else if (roll < 0.5) out.push({ type: 'scenario_set', field: f.id, value: '' });
+        else if (roll < 0.7 && f.options?.length) {
+          const ids = f.options.map((o) => o.id);
+          out.push({ type: 'scenario_set', field: f.id, value: f.type === 'multi' ? ids.filter(() => r() < 0.5).reverse().join(',') : pick(ids) });
+        } else if (roll < 0.9) out.push({ type: 'scenario_set', field: f.id, value: pick(['0', '24', '024', '15', '15.0', '9:5', '9:05', '15:30', '1530', '25:00', ' 18 ', 'abc', 'c1,c2', '0425', '425']) });
+        else out.push({ type: 'scenario_set', field: pick(['cups', 'size', 'sugar', 'ice', 'total', 'wait', 'pickup', 'number', 'nope']), value: pick(['c2', 'large', '24', '15:30']) });
+      }
       break;
     }
     case 'bill': {
@@ -466,6 +504,21 @@ function happy(s: ActivitySession): [string, Raw][] {
       steps.push([B, { type: 'reveal' }], [B, { type: 'booking_set', field: 'day', value: '1' }], [H, { type: 'next' }]);
       break;
     }
+    case 'scenario': {
+      // Both fill in their own form (one field wrong every other round, a time typed as 9:05), each tries the
+      // other's form (refused), ✓ Check by either, a change after the check (refused), Next.
+      const deal = scenarioDealOf(s);
+      if (!deal) break;
+      deal.round.fields.forEach((f, i) => {
+        let v = Array.isArray(f.answer) ? f.answer.join(',') : f.answer;
+        if (f.type === 'time') v = v.replace(/^0/, '');
+        if (i === s.round + 1) v = f.type === 'choice' ? (f.options?.find((o) => o.id !== f.answer)?.id ?? v) : f.type === 'multi' ? '' : '9';
+        steps.push([f.by === 'a' ? A : B, { type: 'scenario_set', field: f.id, value: v }]);
+        steps.push([f.by === 'a' ? B : A, { type: 'scenario_set', field: f.id, value: v }]);
+      });
+      steps.push([pick([A, B]), { type: 'reveal' }], [A, { type: 'scenario_set', field: deal.round.fields[0]?.id ?? 'x', value: '' }], [H, { type: 'next' }]);
+      break;
+    }
     case 'errand': {
       // Both fill in their own form (one field wrong every other task, typed loosely), each tries the other's
       // form (refused), Done by either, a change after Done (refused), Next.
@@ -537,13 +590,21 @@ function snapshot(s: ActivitySession | null) {
     words_all: wordsYouNeeded(s),
     numbers_item: s.spec.kind === 'numbers' && s.phase !== 'done' ? numbersItemAt(s, s.data.seq ?? 0) : null,
     numbers_left: s.spec.kind === 'numbers' ? numbersSecondsLeft(s, s.updated_at + 30_000) : null,
+    scenario_deal: s.spec.kind === 'scenario' && s.phase !== 'done' ? scenarioDealOf(s) : null,
   };
 }
 
 const runs = [];
+/** The scenario games are data on one engine: the first two get every run, the rest one happy run each (keeps the file small). */
+const fullScenarios = ACTIVITY_CATALOGUE.filter((x) => x.kind === 'scenario').slice(0, 1).map((x) => x.id);
 for (const spec of ACTIVITY_CATALOGUE) {
+  // The other scenario games' deals and checks are covered by scenario_deals.
+  if (spec.kind === 'scenario' && !fullScenarios.includes(spec.id)) continue;
+  const light = false;
   for (const [si, st] of starts.entries()) {
+    if (light && si > 0) continue;
     for (const mode of ['happy', 'random'] as const) {
+      if (light && mode === 'random') continue;
       const sessionId = `${spec.id}-${si}-${mode}`;
       let s = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock });
       const start = { session_id: sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock };
@@ -1024,6 +1085,116 @@ const billOddRuns = billOdd.slice(2).map((spec) => {
   return { spec, first, steps };
 });
 
+// ---- 🎬 scenario games: deals, values, checks, stars, tallies, odd specs.
+const scenarioDeals = [];
+for (const spec of [SCENARIO_SAMPLE, ...ALL_SCENARIOS]) {
+  const sample = spec === SCENARIO_SAMPLE;
+  for (let i = 0; i < (sample ? 12 : 1); i++) {
+    const sid = `sc-${Math.floor(r() * 1e9).toString(36)}`;
+    const usedPool = spec.rounds.map((x) => x.id);
+    for (let round = 0; round <= spec.rounds.length; round++) {
+      const deal = i % 5;
+      const used = usedPool.filter(() => r() < 0.4);
+      if (r() < 0.1) used.push('nope');
+      const d = scenarioDeal(spec, sid, round, deal, used)!;
+      const forms = [];
+      for (let k = 0; k < (sample ? 4 : 2); k++) {
+        const form: Record<string, string> = {};
+        for (const f of d.round.fields) {
+          const roll = r();
+          if (roll < 0.15) continue;
+          if (roll < 0.55) form[f.id] = Array.isArray(f.answer) ? f.answer.join(',') : f.answer;
+          else if (roll < 0.75 && f.options?.length) form[f.id] = f.type === 'multi' ? f.options.filter(() => r() < 0.4).map((o) => o.id).join(',') : pick(f.options).id;
+          else form[f.id] = pick(['0', '24', '024', '24.00', '18', '15:30', '09:30', '0425', '425', 'x', '']);
+        }
+        const checks = scenarioChecks(d.round, form);
+        forms.push({ form, checks, detail: scenarioDetail(d.round, checks), filled_a: scenarioFilled(d.round, form, 'a'), filled_b: scenarioFilled(d.round, form, 'b') });
+      }
+      const samples = ['', '0', '24', '024', '-25', '-0', '24.5', '1530', '15:30', '9:05', ' 9:05 ', '23:59', '24:00', '0425', '0425 ', 'c1', 'c3,c1', 'c1,,c3', 'large', 'coconut', 'x'.repeat(21), '１２'];
+      const values = d.round.fields.flatMap((f) => (sample ? samples : [Array.isArray(f.answer) ? f.answer.join(',') : f.answer, '', '-25', '0', ...(f.options ?? []).slice(0, 2).map((o) => o.id)])
+        .map((v) => ({ field: f.id, v, set: scenarioSetValue(f, v), right: scenarioIsRight(f, v), words: scenarioValueWords(f, v) })));
+      scenarioDeals.push({ id: spec.id, ...(spec === SCENARIO_SAMPLE ? { spec } : {}), sid, round, deal, used, out: d, forms, values });
+    }
+  }
+}
+const milk = SCENARIO_SAMPLE;
+const scenarioTimes = ['9:05', '09:05', ' 9:05 ', '\u30009:05', '9：05', '24:00', '23:59', '0:00', '9:5', '905', '', 'ab:cd', '123:00'].map((v) => ({ v, out: normTime(v) }));
+const scenarioStars = [[0, 0], [0, 4], [1, 4], [2, 5], [2, 4], [3, 4], [7, 10], [69, 100], [70, 100], [39, 100], [40, 100], [4, 4], [5, 4], [3, -1]].map(([a, b]) => ({ a, b, out: starsFor(a, b) }));
+const scenarioResults = [
+  [], [{ round: 0, correct: null, skipped: true, variant: 'r2', detail: ['几杯 ✗ x'] }],
+  [{ round: 0, correct: false, items_right: 3, items_total: 5, variant: 'r1', detail: ['几杯 ✓ 两杯', '甜度 ✗ 全糖 — should be 半糖', ' ✗ odd'] }, { round: 1, correct: false, items_right: 1, detail: ['甜度 ✗ again', '多少钱 ✗ not filled in — 15元'] }, { round: 2, correct: true, items_total: 2, items_right: 2, variant: 'zz' }, { round: 3, correct: true, items_total: 4, items_right: 4, variant: 'r4' }],
+];
+const scenarioTallies = scenarioResults.map((results) => ({
+  results,
+  tally: scenarioTally(results as never),
+  summary: scenarioSummary({ spec: milk, results: results as never }),
+  lines: results.map((x) => scenarioRoundLine(milk, x as never)),
+  used: [scenarioUsed(results as never), scenarioUsed(results as never, 0)],
+}));
+const clone = (x: ScenarioSpec): ScenarioSpec => JSON.parse(JSON.stringify(x));
+const scenarioOdd: ScenarioSpec[] = [];
+{
+  const a = clone(milk);
+  a.id = 'milk tea';
+  a.category = 'travel';
+  a.rounds = a.rounds.slice(0, 3);
+  a.rounds[0].fields = a.rounds[0].fields.filter((f) => f.by === 'b');
+  a.rounds[1].fields[0].answer = 'nope';
+  a.rounds[1].card[0].hanzi = '我要一杯（大杯）奶茶…';
+  a.rounds[1].card[1].pinyin = 'wu2 tang2';
+  a.rounds[2].fields[3].answer = 'abc';
+  a.rounds[2].fields[3].digits = true;
+  a.phrases.a = a.phrases.a.slice(0, 2);
+  a.role_names = { a: 'Guest', b: a.role_names.b };
+  scenarioOdd.push(a);
+  const b = clone(milk);
+  b.id = 'sc-odd-b';
+  b.level = 'expert' as never;
+  b.tutor_role = 'a';
+  b.travel_step = 3;
+  b.emoji = ' ';
+  b.title_zh = '';
+  b.rounds[0].id = 'R 1';
+  b.rounds[1].id = b.rounds[2].id;
+  b.rounds[0].card = b.rounds[0].card.slice(0, 1);
+  b.rounds[0].console[0].english = ' ';
+  b.rounds[0].fields[0].options = b.rounds[0].fields[0].options!.slice(0, 2);
+  b.rounds[0].fields[1].type = 'multi';
+  b.rounds[0].fields[2].answer = ['half', 'half', 'zzz'];
+  b.rounds[0].fields[3].id = b.rounds[0].fields[2].id;
+  b.rounds[0].fields[4].options = [{ id: 'x', hanzi: 'x', pinyin: 'x', english: 'x' }];
+  b.rounds[3].fields[1].answer = '9:30';
+  b.rounds[3].fields[2].answer = '0'.repeat(21);
+  b.rounds[3].fields[0].options![0].id = 'Bad Id';
+  b.rounds[3].fields[0].label.pinyin = 'Zài B3 chūkǒu, ni3 hao3';
+  b.rounds[2].fields = [...b.rounds[2].fields, ...b.rounds[1].fields, ...b.rounds[0].fields].map((f, i) => ({ ...f, id: `f${i}` }));
+  b.rounds[1].fields[0].type = 'colour' as never;
+  scenarioOdd.push(b);
+}
+// Plays (and must not crash): two rounds with the same field ids, a field by nobody, a multi.
+const scenarioPlayable: ScenarioSpec = clone(milk);
+scenarioPlayable.id = 'sc-play';
+scenarioPlayable.rounds = scenarioPlayable.rounds.slice(0, 2);
+scenarioPlayable.rounds[0].fields[0] = { ...scenarioPlayable.rounds[0].fields[0], type: 'multi', answer: ['c3', 'c1'] };
+scenarioPlayable.rounds[1].fields[0] = { ...scenarioPlayable.rounds[1].fields[0], by: 'c' as never };
+const scenarioPlayRuns = (() => {
+  const out = [];
+  for (const present of [[T, S], [T]]) {
+    let s = startActivity(scenarioPlayable, { sessionId: `play-${present.length}`, starter: T, tutor: T, present, names: NAMES, now: 5 });
+    const first = s;
+    const steps = [];
+    for (let i = 0; i < 60; i++) {
+      const actor = pick([T, S, X, s.roles.a, s.roles.b]);
+      const action = r() < 0.15 ? pick(garbage) : pick(actionPool(s));
+      const next = reduceActivity(s, action as never, actor, 10 + i);
+      steps.push({ actor, action, now: 10 + i, session: next, view: snapshot(next) });
+      if (next) s = next;
+    }
+    out.push({ first, steps });
+  }
+  return out;
+})();
+
 const tallies = [
   [], [{ round: 0, correct: null, skipped: true }], [{ round: 0, correct: true, items_right: 3, items_total: 3 }, { round: 1, correct: false, items_right: 2 }, { round: 2, correct: false, items_total: 5 }],
 ];
@@ -1064,6 +1235,14 @@ writeFileSync(
     bill_keys: billKeys,
     bill_odd: billOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec as never), total: totalRounds(spec as never) })),
     bill_odd_runs: billOddRuns,
+    scenario_ids: ALL_SCENARIOS.map((x) => x.id),
+    scenario_sample: SCENARIO_SAMPLE,
+    scenario_deals: scenarioDeals,
+    scenario_times: scenarioTimes,
+    scenario_stars: scenarioStars,
+    scenario_tallies: scenarioTallies,
+    scenario_odd: scenarioOdd.map((spec) => ({ spec, problems: scenarioSpecProblems(spec), via: validateActivitySpec(spec), total: totalRounds(spec) })),
+    scenario_playable: { spec: scenarioPlayable, runs: scenarioPlayRuns },
     numbers_spec: NUMBERS_SPEC,
     numbers_readings: numbersReadings,
     numbers_deals: numbersDeals,

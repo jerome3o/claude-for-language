@@ -75,9 +75,8 @@ test('games menu: categories → games, search, back; a game’s stars and New b
   // ---- The menu on his phone: categories, nothing played yet.
   await openMenu(sp);
   await expect(sp.getByTestId('games-recent')).toHaveCount(0);
-  for (const id of ['social', 'food', 'shopping', 'transport', 'home', 'travel', 'drills']) await expect(cat(sp, id)).toBeVisible();
-  // Categories with no games yet are hidden.
-  await expect(cat(sp, 'health')).toHaveCount(0);
+  // Every category has games now (the 🎬 scenario games fill the life and travel ones).
+  for (const id of ['social', 'food', 'shopping', 'transport', 'home', 'health', 'services', 'school_work', 'seasons', 'travel', 'drills']) await expect(cat(sp, id)).toBeVisible();
   await expect(cat(sp, 'food')).toContainText('吃饭');
   await expect(cat(sp, 'food').getByTestId('games-cat-stars')).toHaveText(/★ 0\/\d+/);
   // Rows live in the sub-menus, not on the top level.

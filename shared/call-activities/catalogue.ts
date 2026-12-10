@@ -15,6 +15,8 @@ import { validateHaggleSpec } from './haggle';
 import { HAGGLE_MARKETS } from './haggle-markets';
 import { validateBillSpec } from './bill';
 import { BILL_SPEC } from './bill-situations';
+import { scenarioSpecProblems } from './scenario';
+import { ALL_SCENARIOS } from './scenarios';
 import type { ActivityKind, ActivitySpec } from './types';
 
 const HAND_WRITTEN: ActivitySpec[] = [
@@ -312,7 +314,7 @@ export const NUMBERS_SPEC: ActivitySpec = {
   max_rounds: 12,
 };
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC];
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC, ...ALL_SCENARIOS];
 
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
@@ -334,6 +336,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   errand: { icon: '🚕', name: 'Real-life errands', blurb: 'Call a Didi, check into a hotel — a task card in English, a console in Chinese' },
   haggle: { icon: '💰', name: 'Haggling', blurb: 'One buys with an aim and a tactic, the other sells with a secret lowest price' },
   bill: { icon: '🧾', name: 'Fight to pay the bill', blurb: 'Strategies in English, say them in Chinese — the friend has a stance' },
+  scenario: { icon: '🎬', name: 'Everyday situations', blurb: 'A secret card each — ask for what you need, note it down, ✓ Check' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -398,6 +401,9 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'bill':
       p.push(...validateBillSpec(spec));
+      break;
+    case 'scenario':
+      p.push(...scenarioSpecProblems(spec));
       break;
   }
   return p;

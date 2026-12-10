@@ -663,6 +663,29 @@
 .bl-end-btns .act-primary { min-height: 44px; }
 .bl-key-en { display: block; font-weight: 600; font-size: 0.9rem; color: #374151; }
 
+/* 🎬 Scenario games: the EN / 中文 switch, stars, both sides' cards after the check. */
+.sc-role { display: block; font-weight: 700; }
+.sc-setup { display: block; font-weight: 400; font-size: 0.85rem; margin-top: 0.1rem; }
+.sc-console { padding: 0; overflow: hidden; }
+.sc-console .sc-lines { padding: 0.5rem 0.6rem; }
+.sc-console-head { border-radius: 0; }
+.sc-console-head .sc-setup, .sc-console-head .bk-words .sc-en-main { color: #e2e8f0; }
+.sc-lines li .sc-en-main { font-size: 1.05rem; color: #111827; }
+.sc-lines li .bk-hz { font-size: 1.15rem; }
+.sc-typed { display: flex; align-items: center; gap: 0.5rem; }
+.sc-input { max-width: 180px; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.sc-unit { font-weight: 600; color: #374151; }
+.sc-stars { color: #f59e0b; letter-spacing: 0.05em; font-size: 1.1rem; }
+.sc-stars.big { font-size: 1.6rem; }
+.sc-stars-off { color: #d1d5db; }
+.sc-check .act-verdict { display: flex; align-items: center; gap: 0.5rem; justify-content: center; flex-wrap: wrap; }
+.sc-key { width: 100%; max-width: 900px; }
+.sc-key-cols { display: grid; grid-template-columns: 1fr; gap: 0.6rem; margin-top: 0.4rem; }
+@container (min-width: 760px) { .sc-key-cols { grid-template-columns: 1fr 1fr; } }
+.sc-key-col { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; padding: 0.5rem; }
+.sc-sign { min-width: 44px; min-height: 44px; font-size: 1.1rem; font-weight: 700; }
+.act-sheet-cat { border-top: 1px solid #e5e7eb; }
+.act-sheet-cat > summary { min-height: 44px; display: flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.25rem; cursor: pointer; font-weight: 600; }
 /* 🎲 The games menu (ActivityPickerSheet): categories → games, ★ bests, recent, search. */
 .gm-search { width: 100%; box-sizing: border-box; font-size: 1rem; padding: 0.55rem 0.75rem; border: 1px solid #d1d5db; border-radius: 10px; background: #fff; color: #111827; min-height: 44px; }
 .gm-back { border: none; background: none; color: #2563eb; font-size: 1rem; font-weight: 600; padding: 0.4rem 0.2rem; min-height: 44px; cursor: pointer; }

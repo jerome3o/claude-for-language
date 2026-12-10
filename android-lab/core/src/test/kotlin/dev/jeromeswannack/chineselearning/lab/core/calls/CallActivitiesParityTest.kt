@@ -143,6 +143,10 @@ class CallActivitiesParityTest {
         v["numbers_left"]?.takeIf { it !is JsonNull }?.let {
             assertEquals(it.jsonPrimitive.int, Numbers.secondsLeft(s, s.updatedAt + 30_000), "$label numbersSecondsLeft")
         }
+        if (s.spec.kind == ActivityKinds.SCENARIO && s.phase != ActivityPhases.DONE) {
+            val want = v["scenario_deal"]?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(ScenarioDeal.serializer(), it) }
+            assertEquals(want, Scenarios.dealOf(s), "$label scenarioDealOf")
+        }
     }
 
     /** Replays [steps] from [first] in Kotlin; every session (or refusal) must equal the TS one. */
@@ -178,7 +182,8 @@ class CallActivitiesParityTest {
 
     @Test fun everyCatalogueRunMatches() {
         val runs = root["runs"]!!.jsonArray
-        assertTrue(runs.size >= ActivityCatalogue.ALL.size * 12)
+        // Scenario games beyond the first two get one run each (they are data on one engine).
+        assertTrue(runs.size >= ActivityCatalogue.ALL.count { it.kind != ActivityKinds.SCENARIO } * 12 + 12)
         val seen = HashSet<String>()
         var applied = 0
         for (runEl in runs) {
@@ -199,7 +204,8 @@ class CallActivitiesParityTest {
             checkView("$label start", run["first_view"], first)
             applied += replay(label, first, run["steps"]!!.jsonArray, run["first"]!!.jsonObject["spec"])
         }
-        assertEquals(ActivityCatalogue.ALL.map { it.id }.toSet(), seen)
+        // Every catalogue spec but the scenario games beyond the first (data on one engine — scenariosMatch deals them all).
+        assertEquals(ActivityCatalogue.ALL.filter { it.kind != ActivityKinds.SCENARIO }.map { it.id }.toSet() + ActivityCatalogue.ALL.first { it.kind == ActivityKinds.SCENARIO }.id, seen)
         assertTrue(applied > 3000, "applied $applied")
     }
 
@@ -435,6 +441,77 @@ class CallActivitiesParityTest {
             assertEquals(a, ActivityAction.parse(a.toJson()))
         }
         assertEquals("""{"type":"errand_set","field":"colour","value":"white"}""", ActivityAction.ErrandSet("colour", "white").toJson().toString())
+    }
+
+    @Test fun scenariosMatch() {
+        // The scenario games are exactly the TS data (ScenarioPacks.kt is generated) and in the catalogue.
+        assertEquals(strs(root["scenario_ids"]), ScenarioPacks.SPECS.map { it.id })
+        assertTrue(ScenarioPacks.SPECS.isNotEmpty() && ScenarioPacks.SPECS.all { it in ActivityCatalogue.ALL })
+        for (sp in ScenarioPacks.SPECS) assertEquals(emptyList(), Scenarios.validate(sp), sp.id)
+        fun word(e: JsonElement?) = e?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(ActivityWord.serializer(), it) }
+        val deals = root["scenario_deals"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(deals.size > 100)
+        for (o in deals) {
+            val sp = o["spec"]?.let(::spec) ?: CallActivities.find(s(o["id"])!!)!!
+            val sid = s(o["sid"])!!
+            val round = o["round"]!!.jsonPrimitive.int
+            val tag = "scenario ${sp.id} $sid $round"
+            val want = j.decodeFromJsonElement(ScenarioDeal.serializer(), o["out"]!!)
+            val got = Scenarios.deal(sp, sid, round, o["deal"]!!.jsonPrimitive.int, strs(o["used"]))
+            assertEquals(want, got, tag)
+            got!!
+            for (f in o["forms"]!!.jsonArray.map { it.jsonObject }) {
+                val form = f["form"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+                val checks = j.decodeFromJsonElement(ListSerializer(ScenarioFieldCheck.serializer()), f["checks"]!!)
+                assertEquals(checks, Scenarios.checks(got.round, form), "$tag checks $form")
+                assertEquals(strs(f["detail"]), Scenarios.detail(got.round, checks), "$tag detail")
+                for (side in listOf("a", "b")) {
+                    val fl = f["filled_$side"]!!.jsonObject
+                    assertEquals(fl["filled"]!!.jsonPrimitive.int to fl["total"]!!.jsonPrimitive.int, Scenarios.filled(got.round, form, side), "$tag filled $side")
+                }
+            }
+            for (t in o["values"]!!.jsonArray.map { it.jsonObject }) {
+                val f = Scenarios.field(got.round, s(t["field"])!!)!!
+                val v = s(t["v"])!!
+                assertEquals(s(t["set"]), Scenarios.setValue(f, v), "$tag set $t")
+                assertEquals(t["right"]!!.jsonPrimitive.boolean, Scenarios.isRight(f, v), "$tag right $t")
+                assertEquals(word(t["words"]), Scenarios.valueWords(f, v), "$tag words $t")
+            }
+        }
+        for (o in root["scenario_times"]!!.jsonArray.map { it.jsonObject }) assertEquals(s(o["out"]), Scenarios.normTime(s(o["v"])!!), "normTime $o")
+        for (o in root["scenario_stars"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(o["out"]!!.jsonPrimitive.int, Scenarios.starsFor(o["a"]!!.jsonPrimitive.int, o["b"]!!.jsonPrimitive.int), "starsFor $o")
+        }
+        val milk = spec(root["scenario_sample"]!!)
+        assertEquals(emptyList(), Scenarios.validate(milk))
+        for (o in root["scenario_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            val t = o["tally"]!!.jsonObject
+            assertEquals(ScenarioTally(t["right"]!!.jsonPrimitive.int, t["total"]!!.jsonPrimitive.int, t["stars"]!!.jsonPrimitive.int, t["rounds"]!!.jsonPrimitive.int), Scenarios.tally(results))
+            assertEquals(j.decodeFromJsonElement(ScenarioSummary.serializer(), o["summary"]!!), Scenarios.summary(milk, results))
+            assertEquals(strs(o["lines"]), results.map { Scenarios.roundLine(milk, it) })
+            val used = o["used"]!!.jsonArray
+            assertEquals(strs(used[0]), Scenarios.used(results))
+            assertEquals(strs(used[1]), Scenarios.used(results, 0))
+        }
+        for (o in root["scenario_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), Scenarios.validate(sp), "odd ${sp.id}")
+            assertEquals(strs(o["via"]), CallActivities.validate(sp), "odd via ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        val play = root["scenario_playable"]!!.jsonObject
+        val playSpec = play["spec"]!!
+        for ((k, run) in play["runs"]!!.jsonArray.withIndex()) {
+            val o = run.jsonObject
+            val first = CallActivities.parseSession(o["first"]!!)!!
+            assertEquals(norm(o["first"]!!), enc(first), "playable $k start")
+            replay("playable $k", first, o["steps"]!!.jsonArray, playSpec)
+        }
+        for (a in listOf(ActivityAction.ScenarioSet("cups", "c2"), ActivityAction.ScenarioSet("total", ""), ActivityAction.ScenarioSet("pickup", "15:30"))) {
+            assertEquals(a, ActivityAction.parse(a.toJson()))
+        }
+        assertEquals("""{"type":"scenario_set","field":"size","value":"large"}""", ActivityAction.ScenarioSet("size", "large").toJson().toString())
     }
 
     @Test fun numbersMatches() {

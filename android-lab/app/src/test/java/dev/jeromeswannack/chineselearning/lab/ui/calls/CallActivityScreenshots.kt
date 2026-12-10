@@ -361,6 +361,39 @@ class CallActivityScreenshots : LabScreenshotTest() {
     @Config(qualifiers = UNFOLDED)
     @Test fun errandHotelSoloUnfolded() = shot("lab-act-84-errand-hotel-solo-unfolded", T, start("errand-hotel", solo = true), solo = true)
 
+    // ---- 🎬 scenario games: the student (A) has the English-only card + his notes, the tutor (B) the Chinese console
+    /** Both forms filled with the answers — one of the tutor's choices wrong. */
+    private fun scenarioFilled(base: ActivitySession): ActivitySession {
+        val deal = dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.dealOf(base)!!
+        var s = base
+        var wrong = false
+        for (f in deal.round.fields) {
+            var v = dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.answerIds(f).joinToString(",")
+            if (!wrong && f.by == "b" && f.type == "choice") {
+                v = f.options.orEmpty().firstOrNull { it.id != v }?.id ?: v
+                wrong = true
+            }
+            s = s.byRole(f.by, ActivityAction.ScenarioSet(f.id, v))
+        }
+        return s
+    }
+    private val tea = start("sc-milk-tea")
+    private val teaChecked = scenarioFilled(tea).byRole("a", ActivityAction.Reveal)
+
+    @Test fun scenarioStudent() = shot("lab-act-90-scenario-student-en", S, tea)
+
+    @Config(qualifiers = TALL)
+    @Test fun scenarioTutorTall() = shot("lab-act-91-scenario-tutor-zh-whole", T, scenarioFilled(tea))
+
+    @Config(qualifiers = TALL)
+    @Test fun scenarioCheckStudent() = shot("lab-act-92-scenario-check-student", S, teaChecked)
+
+    @Test fun scenarioDone() = shot("lab-act-93-scenario-done", S, teaChecked.by(T, ActivityAction.Finish))
+
+    /** A solo test call: the card and the console side by side on the unfolded Fold. */
+    @Config(qualifiers = UNFOLDED)
+    @Test fun scenarioSoloUnfolded() = shot("lab-act-94-scenario-solo-unfolded", T, start("sc-milk-tea", solo = true), solo = true)
+
     // ---- 💰 haggling (讨价还价): the student buys (A), the tutor sells (B)
     private val haggle = start("haggle-night-market")
         .byRole("b", ActivityAction.HaggleOfferAct("b", 120.0))

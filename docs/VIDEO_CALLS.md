@@ -1237,6 +1237,54 @@ gestures in English, but I don't know the Chinese words for them." Kind `bill`, 
   (started from 📋 This lesson's extras, ticks live on his card, the key, the summary); Lab parity (`payBillMatches` + the
   catalogue runs), `ui/calls/BillTile.kt`, Roborazzi `lab-act-74…77`.
 
+### 🎬 Scenario games: everyday situations + a trip to China (生活场景 · 旅游场景) — Dec 2026
+
+Jerome, from his tutor's list of everyday-life and travel situations: one game per situation, each asymmetric ("one side inputs
+data, the other asks for it"), scored, with stars. Kind `scenario` (ids `sc-<slug>`). Every round is **DATA** — no per-game
+logic: the engine is `shared/call-activities/scenario.ts`, the games are the pack files in `shared/call-activities/scenarios/`
+(aggregated as `ALL_SCENARIOS` by `scenarios/index.ts`, appended to `ACTIVITY_CATALOGUE`). **45 games, 225 rounds** in five packs:
+`social_seasons`, `food_shopping`, `transport_home_health`, `services_school_work`, `travel` (steps 1–14, minus 6 / 11 which are
+older games). Each sits in its category of the games menu (`category`, travel by `travel_step`) with its stars and best.
+
+- **A spec** (`ScenarioSpec`): `emoji`, `category` (`GameCategory`: social · food · shopping · transport · home · health · services ·
+  school_work · seasons · travel (+ `travel_step` 1–14) · drills — the picker's sub-menus; `category?` is on every spec's base),
+  `roles` / `setup` (a word per side), `phrases` (4–8 per side), and **4–6 rounds**. A **round** (`ScenarioRound`): a `title`, the
+  STUDENT's secret `card` (2–6 lines — a task, in English), the TUTOR's secret `console` (2–8 lines, natural Chinese), and 2–6
+  **fields**, at least one `by: 'a'` (the student notes what she tells him) and one `by: 'b'` (she notes what he tells her). A
+  field is `choice` (one option id), `multi` (every id, nothing else), `number` (compared numerically — `'038'` = 38, `'-25'` for
+  零下二十五度; `digits: true` compares the digit STRING: phone tails, room numbers with a leading 0) or `time` (`'HH:MM'`, `'9:05'` =
+  `'09:05'`); `unit` shows beside a number.
+- **The deal**: round *r* plays one of the spec's rounds no other result of the session has played (seeded from session id, *r*,
+  `data.deal` — FNV-1a + xorshift32 like the engine's shuffle), so nothing repeats until every round is used; choice / multi options
+  are shuffled from the same seed (both screens, same order). A checked or skipped round records its round id in the result's
+  `variant`; a revealed round shows the round it recorded. Swap / restart deal afresh (`data.deal = v`), like errands.
+- **Play**: either player sets a field of HIS OWN form (`scenario_set { field, value }`, `''` clears; the field's `by` must be the
+  actor's role; the value is validated — a known option, a number / digits / a time, ≤ 20 chars; the room's token bucket limits it).
+  **✓ Check** = `reveal`, either player: every field right / wrong / missing on both screens; result `items_right` / `items_total`
+  (fields), `correct` = all right, `detail` one line per field, `variant`. **Stars** per round (`starsFor`, generic for any kind with
+  items right / total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else ☆.
+- **EN / 中文** (per viewer, remembered on the device per side — web `useCardLanguage` (hooks/useCardLanguage.tsx, shared with the other card games), Lab
+  `ScenarioLangStore`): the **student starts in EN = English ONLY** (card, labels, chips, phrases, the round title, the tile's
+  title bar — no hanzi, no pinyin, no peek); **中文** = hanzi with pinyin under; **the tutor starts in 中文**. After ✓ Check the
+  answer key shows **both languages**: his card, her console (🔑 Both sides' cards) and every field (Right / Got).
+- **Inputs**: big chips for choice / multi; a number pad input (`inputMode`) for number / time — a time is typed `1530` → `15:30`
+  (a phone pad has no colon), a number has a **±** button (no minus on the pad).
+- **Kept**: `scenario { category, rounds, fields_right, fields_total, stars, missed }`; the review page shows "n/m details right ·
+  s ★" and "Got lost: …"; the homework agent's notes get a line.
+- **Validation** (`scenarioSpecProblems`, run over every registered spec in `scenario.test.ts` and the Lab parity test): id formats
+  and uniqueness, 4–6 rounds, 2–6 fields with an `a` and a `b`, answers in their 3–6 options, numbers / `HH:MM`, every word with all
+  three parts, hanzi without `/ ( ) [ ] | … _`, pinyin without tone numbers, `travel_step` iff travel.
+- **Never breaks the call**: `ScenarioView` sits in its own `TileErrorBoundary`; no model, no TTS.
+- **Analytics**: `call.scenario_end` (`scenario` id, `rounds`, `right`, `total`, `stars`, `role`) from the host's device / the solo
+  player when the summary is reached.
+- **Tests**: `shared/call-activities/scenario.test.ts` (deal, check, values, stars, engine, validation of every pack; a stable sample
+  spec `scenario-sample.ts`, not in the catalogue); E2E `e2e/tests/video-call-scenario.spec.ts` (two players, EN-only card, 中文
+  console, ✓ Check on both, stars, the next round's other variant, the summary kept). Lab: `core/…/calls/Scenarios.kt` (port,
+  parity-tested `scenariosMatch` + the catalogue runs), `ScenarioPacks.kt` (generated by `android-lab/parity/gen-scenario-packs.ts`;
+  the parity test fails when it is stale), `ui/calls/ScenarioTile.kt`, Roborazzi `lab-act-90…94`.
+- **Adding games**: drop a pack in `shared/call-activities/scenarios/`, import it in `index.ts`, run the unit tests (the validator),
+  regenerate `ScenarioPacks.kt` (command at the top of `gen-scenario-packs.ts`).
+
 ### 🧭 Directions (city walk) — a live 3D game in the call (Dec 2026, web only)
 
 Jerome: "a live mini game in the video call where I control a 3D character". The **walker** (role `a`, the

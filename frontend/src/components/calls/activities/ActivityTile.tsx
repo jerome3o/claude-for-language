@@ -21,6 +21,7 @@ import {
   roleBadge,
   rolesOf,
   rolesSwappedNotice,
+  scenarioTally,
   isNewBest,
   playIsSession,
   playScore,
@@ -39,6 +40,7 @@ import { getAudioUrl } from '../../../api/client';
 import { ActivityBody, NeededWords } from './ActivityViews';
 import { reviewClipKey } from './ReviewView';
 import { BillAnswerKey } from './BillView';
+import { Stars } from './ScenarioView';
 import { DirectionsActivity } from '../directions/DirectionsActivity';
 import type { PoseBus } from '../directions/poseBus';
 import type { DirectionsPose } from '@shared/call-activities';
@@ -78,6 +80,18 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   const role: ActivityRole = solo ? viewAs : (mine[0] ?? 'b');
   const [menu, setMenu] = useState(false);
   const can = (a: ActivityAction) => reduceActivity(session, a, myUserId, 0) !== null;
+  // 🎬 Scenario games: the student plays from English (he makes the Chinese) — no 中文 title in the bar while playing.
+  const hideZh = session.spec.kind === 'scenario' && !solo && role === 'a' && session.phase === 'play';
+
+  // 🎬 Scenario games: one `call.scenario_end` when the summary is reached (from the host's device / the solo player).
+  const endSent = useRef<string | null>(null);
+  useEffect(() => {
+    const sp = session.spec;
+    if (sp.kind !== 'scenario' || session.phase !== 'done' || session.host !== myUserId || endSent.current === session.session_id) return;
+    endSent.current = session.session_id;
+    const t = scenarioTally(session.results);
+    track('call.scenario_end', { scenario: sp.id, rounds: t.rounds, right: t.right, total: t.total, stars: t.stars, role: solo ? 'solo' : role });
+  }, [session, myUserId, solo, role]);
   // 🎲 His best at this game BEFORE this session (taken once per session, while nothing is scored yet).
   const startBest = useRef<{ id: string; stars: number | null } | null>(null);
   if (startBest.current?.id !== session.session_id || (startBest.current.stars === null && session.results.length === 0)) {
@@ -133,7 +147,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   const total = totalRounds(session.spec);
   const score = scoreOf(session);
   // Arrange the room / Book by phone score things / details, not rounds.
-  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : session.spec.kind === 'numbers' ? numbersTally(session.results) : session.spec.kind === 'errand' ? errandTally(session.results) : null;
+  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : session.spec.kind === 'numbers' ? numbersTally(session.results) : session.spec.kind === 'errand' ? errandTally(session.results) : session.spec.kind === 'scenario' ? scenarioTally(session.results) : null;
   const host = session.host === myUserId;
   const controls: [string, ActivityAction, string][] = [
     ['Skip this round', { type: 'skip' }, 'activity-skip'],
@@ -146,10 +160,10 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   return (
     <div className="call-tile-body act" data-testid="activity-tile" data-kind={session.spec.kind} data-phase={session.phase} data-round={session.round}>
       <div className="act-bar">
-        <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : info.icon}</span>
+        <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : session.spec.kind === 'scenario' ? session.spec.emoji : info.icon}</span>
         <span className="act-title" title={session.spec.title}>
           {session.spec.title}
-          {session.spec.title_zh && <span className="act-title-zh">{session.spec.title_zh}</span>}
+          {session.spec.title_zh && !hideZh && <span className="act-title-zh">{session.spec.title_zh}</span>}
         </span>
         {session.phase !== 'done' && total > 1 && session.spec.kind !== 'review' && session.spec.kind !== 'numbers' && <span className="act-progress" data-testid="activity-progress">{session.round + 1} / {total}</span>}
         {tally
@@ -228,10 +242,11 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   errand: { a: '🙋', b: '🗂' },
   haggle: { a: '🛍', b: '🏪' },
   bill: { a: '🧾', b: '🍽' },
+  scenario: { a: '🙋', b: '🗂' },
 };
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill']);
+const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario']);
 
 /**
  * ★ for the play that just ended — a round (most games) or the whole session (one-question kinds, on the
@@ -273,6 +288,10 @@ function ActivityDone({ session, canRestart, act, close, bestBefore, side }: { s
         <div className="act-done-score" data-testid="activity-done-score">{sum.arrange.items_right} / {sum.arrange.items_total} things in the right place</div>
       ) : sum.booking ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.booking.fields_right} / {sum.booking.fields_total} details booked right</div>
+      ) : sum.scenario ? (
+        <div className="act-done-score" data-testid="activity-done-score">
+          <Stars n={sum.scenario.rounds > 0 ? Math.round(sum.scenario.stars / sum.scenario.rounds) : 0} big /> {sum.scenario.fields_right} / {sum.scenario.fields_total} details right · {sum.scenario.stars} ★ over {sum.scenario.rounds} round{sum.scenario.rounds === 1 ? '' : 's'}
+        </div>
       ) : sum.errand ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.errand.fields_right} / {sum.errand.fields_total} details right</div>
       ) : sum.numbers ? (

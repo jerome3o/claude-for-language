@@ -144,6 +144,7 @@ object PreparedActivities {
             ActivityKinds.ERRAND -> spec.tasks.orEmpty().forEach { t -> out += "${t.titleZh} — ${t.title}" }
             ActivityKinds.HAGGLE -> spec.goods.orEmpty().forEach { g -> out += "${g.emoji} ${g.item.hanzi} — ${g.item.english}" }
             ActivityKinds.BILL -> spec.situations.orEmpty().forEach { sit -> out += "${sit.emoji} ${sit.title.hanzi} — ${sit.title.english}" }
+            ActivityKinds.SCENARIO -> spec.scenarioRounds.orEmpty().forEach { r -> out += "${r.title.hanzi} — ${r.title.english}" }
         }
         if (out.size > max) return out.take(max - 1) + "… and ${out.size - (max - 1)} more"
         return out
