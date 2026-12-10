@@ -7,12 +7,19 @@
  * - GET  /api/admin/audio/settings → { settings, defaults, catalogue, providers[], effective }
  * - PUT  /api/admin/audio/settings   { …partial settings } → the same (400 + problems)
  * - POST /api/admin/audio/sample     { provider, voice?, text?, speed? } → { audio_base64, content_type, … }
+ * - GET  /api/admin/audio/minimax-voices → MiniMax's own "Chinese (Mandarin)_" system voices (Get Voice API), each
+ *        marked curated / in the pool / excluded and why (docs/AUDIO.md "Voice pool")
+ * - POST /api/admin/audio/pool-sample  { voice, speed_factor? } → the pool sample sentence in that voice at the card
+ *        speed, made once (MiniMax, limiter, interactive) and kept in R2 `voice-samples/pool-v1/…`
  */
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import { adminMiddleware } from '../middleware/auth';
 import {
   DEFAULT_TTS_CONFIG,
+  MINIMAX_POOL_VOICES,
+  POOL_SPEED_FACTOR_MAX,
+  POOL_SPEED_FACTOR_MIN,
   TTS_PROVIDERS,
   TTS_PROVIDER_NAMES,
   TTS_VOICE_CATALOGUE,
@@ -23,8 +30,10 @@ import {
   type TtsConfig,
   type TtsProviderId,
 } from '@shared/tts';
-import { buildStoredClipPolicy, loadTtsConfig, saveTtsConfig, ttsSettingsUpdatedAt, clearTtsConfigCache } from '../services/tts/config';
-import { configuredProviders, listAzureVoices } from '../services/tts/providers';
+import { effectiveVoicePool, poolVoiceSpeed, voicePoolExclusion } from '@shared/tts/voicePool';
+import { buildStoredClipPolicy, voicePoolSpecs, loadTtsConfig, saveTtsConfig, ttsSettingsUpdatedAt, clearTtsConfigCache } from '../services/tts/config';
+import { configuredProviders, listAzureVoices, listMiniMaxSystemVoices, type MiniMaxSystemVoice } from '../services/tts/providers';
+import { fakeClip } from '../services/audio-lessons/fake';
 import { limiterStub } from '../services/tts/limiter';
 import { bytesToBase64, callProviderTTS } from '../services/audio';
 import { houseSpeed } from '../services/tts/settings';
@@ -35,6 +44,14 @@ const routes = new Hono<{ Bindings: Env }>();
 routes.use('/admin/audio/*', adminMiddleware);
 
 export const SAMPLE_TEXT = '你好！我们今天学习新的生词。';
+/** The ONE everyday sentence every pool voice is auditioned with (same line → a fair comparison). */
+export const POOL_SAMPLE_TEXT = '我们明天早上一起去公园散步吧。';
+/** Bump when POOL_SAMPLE_TEXT or the model changes, so the kept samples are made again. */
+export const POOL_SAMPLE_VERSION = 1;
+
+export function poolSampleKey(voice: string, speed: number): string {
+  return `voice-samples/pool-v${POOL_SAMPLE_VERSION}/${voice.replace(/[^A-Za-z0-9_-]+/g, '_')}-${speed}.mp3`;
+}
 
 function iso(ms: number | null | undefined): string | null {
   return ms ? new Date(ms).toISOString() : null;
@@ -145,10 +162,17 @@ async function settingsView(env: Env) {
         TTS_PROVIDERS.map((id) => [id, { cards: id === 'minimax' ? speed : providerRate(config.providers[id], speed), conversations: config.providers[id].conversation_rate }]),
       ),
     },
+    // docs/AUDIO.md "Voice pool": the curated voices, and the pool as it runs (house voice first, speed + hash).
+    voice_pool: {
+      catalogue: MINIMAX_POOL_VOICES,
+      effective: voicePoolSpecs(config, env),
+      sample_text: POOL_SAMPLE_TEXT,
+    },
     updated_at: meta.updated_at,
     updated_by: meta.updated_by,
   };
 }
+
 
 routes.get('/admin/audio/settings', async (c) => {
   const view = await settingsView(c.env);
@@ -180,7 +204,7 @@ routes.put('/admin/audio/settings', async (c) => {
   await Promise.all(
     TTS_PROVIDERS.map((id) => limiterStub(c.env, id)?.snapshot({ provider: id, maxRpm: config.providers[id].max_rpm }).catch(() => null)),
   );
-  console.log(JSON.stringify({ type: 'tts_settings', event: 'updated', stored_order: config.stored_order, live_order: config.live_order, upgrade: config.upgrade_backup_clips, upgrade_window_days: config.upgrade_backup_window_days }));
+  console.log(JSON.stringify({ type: 'tts_settings', event: 'updated', stored_order: config.stored_order, live_order: config.live_order, upgrade: config.upgrade_backup_clips, upgrade_window_days: config.upgrade_backup_window_days, voice_pool: config.voice_pool.length }));
   return c.json(await settingsView(c.env));
 });
 
@@ -222,6 +246,78 @@ routes.post('/admin/audio/sample', async (c) => {
     rate: isFixedRateVoice(provider, voice) ? null : rate,
     bytes: out.bytes.byteLength,
   });
+});
+
+/** E2E stand-in for MiniMax's voice list (checked FIRST under E2E_TEST_MODE): a few real ids, kept and left out. */
+const E2E_MINIMAX_VOICES: MiniMaxSystemVoice[] = [
+  ...MINIMAX_POOL_VOICES.map((v) => ({ voice_id: v.id, voice_name: v.name, description: v.note ? [v.note] : [] })),
+  { voice_id: 'Chinese (Mandarin)_Sweet_Lady', voice_name: 'Sweet Lady', description: ['A sweet young lady'] },
+  { voice_id: 'Chinese (Mandarin)_Crisp_Girl', voice_name: 'Crisp Girl', description: ['A lively teenage girl'] },
+  { voice_id: 'Chinese (Mandarin)_HK_Flight_Attendant', voice_name: 'HK Flight Attendant', description: ['A flight attendant'] },
+  { voice_id: 'Chinese (Mandarin)_Southern_Young_Man', voice_name: 'Southern Young Man', description: ['A young man from the south'] },
+  { voice_id: 'Cantonese_ProfessionalHost (F)', voice_name: 'Professional Host (F)', description: ['Cantonese'] },
+];
+
+/**
+ * MiniMax's Mandarin system voices, live (Get Voice API — no TTS, no cost): each with MiniMax's own
+ * description, whether it is curated (`MINIMAX_POOL_VOICES`), in the pool, and — when the curation
+ * rule keeps it out — why. `missing_from_minimax`: curated ids MiniMax no longer lists.
+ */
+routes.get('/admin/audio/minimax-voices', async (c) => {
+  const listed = c.env.E2E_TEST_MODE === 'true'
+    ? { ok: true as const, voices: E2E_MINIMAX_VOICES }
+    : await listMiniMaxSystemVoices(c.env);
+  if (!listed.ok) return c.json({ error: `Couldn't list MiniMax voices: ${listed.error}` }, listed.error === 'not configured' ? 503 : 502);
+  const config = await loadTtsConfig(c.env);
+  const pool = new Set(effectiveVoicePool(config).map((v) => v.id));
+  const curated = new Set(MINIMAX_POOL_VOICES.map((v) => v.id));
+  const mandarin = listed.voices.filter((v) => v.voice_id.startsWith('Chinese (Mandarin)_'));
+  const voices = mandarin.map((v) => ({
+    ...v,
+    curated: curated.has(v.voice_id),
+    in_pool: pool.has(v.voice_id),
+    excluded: voicePoolExclusion({ id: v.voice_id, name: v.voice_name, description: v.description }),
+  }));
+  return c.json({
+    voices,
+    total_system_voices: listed.voices.length,
+    other_languages: listed.voices.length - mandarin.length,
+    missing_from_minimax: [...curated].filter((id) => !mandarin.some((v) => v.voice_id === id)),
+  });
+});
+
+/**
+ * ▶ next to a pool voice: the ONE pool sample sentence in that voice at the card speed (× the
+ * factor given), made once with MiniMax (`callProviderTTS`: limiter, interactive) and kept in R2,
+ * so playing it again costs nothing. Cost-guard group `tts`.
+ */
+routes.post('/admin/audio/pool-sample', async (c) => {
+  const body = await c.req.json<{ voice?: unknown; speed_factor?: unknown }>().catch(() => ({} as { voice?: unknown; speed_factor?: unknown }));
+  const config = await loadTtsConfig(c.env);
+  const house = config.providers.minimax.voices.default;
+  const voice = typeof body.voice === 'string' ? body.voice.trim() : '';
+  if (!voice || (voice !== house && !MINIMAX_POOL_VOICES.some((v) => v.id === voice))) return c.json({ error: 'voice must be one of the curated Mandarin voices' }, 400);
+  const factor = body.speed_factor === undefined ? 1 : body.speed_factor;
+  if (typeof factor !== 'number' || !Number.isFinite(factor) || factor < POOL_SPEED_FACTOR_MIN || factor > POOL_SPEED_FACTOR_MAX) {
+    return c.json({ error: `speed_factor must be between ${POOL_SPEED_FACTOR_MIN} and ${POOL_SPEED_FACTOR_MAX}` }, 400);
+  }
+  const speed = poolVoiceSpeed(houseSpeed(c.env), { speed_factor: factor });
+  if (c.env.E2E_TEST_MODE === 'true') {
+    return c.json({ audio_base64: bytesToBase64(fakeClip(POOL_SAMPLE_TEXT, speed)), content_type: 'audio/mpeg', voice, speed, text: POOL_SAMPLE_TEXT, cached: false });
+  }
+  const key = poolSampleKey(voice, speed);
+  const stored = await c.env.AUDIO_BUCKET.get(key).catch(() => null);
+  if (stored) {
+    const bytes = new Uint8Array(await stored.arrayBuffer());
+    return c.json({ audio_base64: bytesToBase64(bytes), content_type: 'audio/mpeg', voice, speed, text: POOL_SAMPLE_TEXT, cached: true });
+  }
+  if (!configuredProviders(c.env).minimax) return c.json({ error: 'MiniMax is not configured (MINIMAX_API_KEY)' }, 503);
+  const out = await callProviderTTS(c.env, 'minimax', { text: POOL_SAMPLE_TEXT, voice, rate: speed }, { priority: 'interactive', maxRpm: config.providers.minimax.max_rpm });
+  if (!out.ok) {
+    return c.json({ error: out.account ? `MiniMax account problem: ${out.reason}` : out.reason, rate_limited: out.rateLimited, retry_after_ms: out.retryAfterMs ?? null }, out.rateLimited ? 503 : 502);
+  }
+  await c.env.AUDIO_BUCKET.put(key, out.bytes, { httpMetadata: { contentType: out.mime } });
+  return c.json({ audio_base64: bytesToBase64(out.bytes), content_type: out.mime, voice, speed, text: POOL_SAMPLE_TEXT, cached: false });
 });
 
 export default routes;

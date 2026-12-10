@@ -41,7 +41,7 @@ describe('admin tools', () => {
     expect([...tools.keys()].sort()).toEqual([
       'admin_card_state', 'admin_create_es_invite', 'admin_delete_user', 'admin_es_voice_samples', 'admin_get_user', 'admin_handle_access_request', 'admin_inspect_user_decks', 'admin_list_access_requests',
       'admin_list_users', 'admin_preview_delete_user', 'admin_set_can_invite', 'admin_set_role', 'admin_set_user_voice_gender',
-      'audio_backfill_run', 'audio_backfill_status', 'audio_lessons_rerender', 'audio_retry_failed', 'audio_settings_get', 'audio_settings_update', 'audio_tts_compare',
+      'audio_backfill_run', 'audio_backfill_status', 'audio_lessons_rerender', 'audio_minimax_voices', 'audio_retry_failed', 'audio_settings_get', 'audio_settings_update', 'audio_tts_compare',
     ]);
   });
 
@@ -62,6 +62,21 @@ describe('admin tools', () => {
       { method: 'GET', path: '/api/admin/audio/settings?azure_voices=1', body: undefined },
       { method: 'PUT', path: '/api/admin/audio/settings', body: { stored_order: ['minimax', 'azure'], providers: { azure: { max_rpm: 12 } } } },
       { method: 'PUT', path: '/api/admin/audio/settings', body: { reset: true } },
+    ]);
+  });
+
+  it('voice pool: update PUTs voice_pool; audio_minimax_voices is a read-only GET', async () => {
+    const { ctx, tools, calls } = fakeContext({
+      'PUT /api/admin/audio/settings': (body) => ({ settings: body }),
+      'GET /api/admin/audio/minimax-voices': () => ({ voices: [{ voice_id: 'Chinese (Mandarin)_News_Anchor', curated: true, excluded: null }] }),
+    });
+    registerAdminTools(ctx);
+    const pool = ['Chinese (Mandarin)_Radio_Host', { id: 'Chinese (Mandarin)_News_Anchor', speed_factor: 0.95 }];
+    await tools.get('audio_settings_update')!({ voice_pool: pool });
+    expect(text(await tools.get('audio_minimax_voices')!({}))).toContain('News_Anchor');
+    expect(calls).toEqual([
+      { method: 'PUT', path: '/api/admin/audio/settings', body: { voice_pool: pool } },
+      { method: 'GET', path: '/api/admin/audio/minimax-voices', body: undefined },
     ]);
   });
 

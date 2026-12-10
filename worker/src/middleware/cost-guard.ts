@@ -145,6 +145,8 @@ export function costGroupFor(method: string, path: string): CostGroup | null {
   if (m === 'GET' && path === '/api/es/voices/samples') return 'tts';
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
   if (path === '/api/practice/tts') return 'tts';
+  // The admin's voice-pool ▶ (docs/AUDIO.md "Voice pool"): one MiniMax call the first time per voice + speed, then R2.
+  if (path === '/api/admin/audio/pool-sample') return 'tts';
   if (path === '/api/auth/email/start') return 'email';
   if (JOB_PATHS.some((re) => re.test(path))) return 'jobs';
   if (AI_PATHS.some((re) => re.test(path))) return 'ai';

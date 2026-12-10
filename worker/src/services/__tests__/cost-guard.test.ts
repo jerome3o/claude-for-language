@@ -73,6 +73,9 @@ describe('which requests count', () => {
     expect(costGroupFor('POST', '/api/lessons/answer-check/ask')).toBe('ai');
     expect(costGroupFor('POST', '/api/lessons/choice-correction')).toBe('ai');
     expect(costGroupFor('POST', '/api/practice/tts')).toBe('tts');
+    // The admin's voice-pool ▶: a MiniMax call the first time (docs/AUDIO.md "Voice pool"); the voice list is a free read.
+    expect(costGroupFor('POST', '/api/admin/audio/pool-sample')).toBe('tts');
+    expect(costGroupFor('GET', '/api/admin/audio/minimax-voices')).toBeNull();
     expect(costGroupFor('POST', '/api/audio-lessons')).toBe('jobs');
     expect(costGroupFor('POST', '/api/readers/generate')).toBe('jobs');
     expect(costGroupFor('POST', '/api/picture-hunts/upload')).toBe('jobs');

@@ -115,4 +115,62 @@ test.describe('admin: audio providers', () => {
       await resetSettings(request, admin.token);
     }
   });
+
+  test('voice pool: plays a sample, ticks voices with a speed, saves; the house voice stays in', async ({ page, request }) => {
+    const M = 'Chinese (Mandarin)_';
+    const admin = await seedAdmin(request);
+    await resetSettings(request, admin.token);
+    try {
+      await page.goto(`/admin/audio?session_token=${admin.token}`);
+      const pool = page.getByTestId('voice-pool');
+      await expect(pool).toBeVisible();
+      await expect(page.getByTestId('voice-pool-count')).toHaveText('1 voice');
+
+      // The house voice: ticked and can't be unticked.
+      const house = page.getByTestId(`pool-voice-${M}Radio_Host`).getByRole('checkbox');
+      await expect(house).toBeChecked();
+      await expect(house).toBeDisabled();
+      // Nothing that isn't plain Mandarin is offered.
+      await expect(pool.getByText('Sweet Lady')).toHaveCount(0);
+
+      // ▶ a sample (the E2E stand-in: no provider call).
+      const sample = page.waitForResponse((r) => r.url().includes('/api/admin/audio/pool-sample') && r.request().method() === 'POST');
+      await page.getByTestId(`pool-play-${M}News_Anchor`).click();
+      expect((await sample).status()).toBe(200);
+
+      // Tick two voices, slow one down.
+      await page.getByTestId(`pool-voice-${M}News_Anchor`).getByRole('checkbox').check();
+      await page.getByTestId(`pool-voice-${M}Gentleman`).getByRole('checkbox').check();
+      await page.getByTestId(`pool-speed-${M}News_Anchor`).selectOption('0.9');
+      await expect(page.getByTestId('voice-pool-count')).toHaveText('3 voices');
+      await expect(page.getByTestId('voice-pool-balance')).toContainText('1 female · 2 male');
+      await page.getByTestId('audio-save').click();
+      await expect(page.getByText(/^Saved/)).toBeVisible();
+
+      await page.reload();
+      await expect(page.getByTestId(`pool-voice-${M}News_Anchor`).getByRole('checkbox')).toBeChecked();
+      await expect(page.getByTestId(`pool-speed-${M}News_Anchor`)).toHaveValue('0.9');
+      const res = await request.get(`${API}/api/admin/audio/settings`, { headers: { Authorization: `Bearer ${admin.token}` } });
+      const body = (await res.json()) as { settings: { voice_pool: Array<{ id: string; speed_factor: number }> } };
+      expect(body.settings.voice_pool).toEqual([
+        { id: `${M}Radio_Host`, speed_factor: 1 },
+        { id: `${M}News_Anchor`, speed_factor: 0.9 },
+        { id: `${M}Gentleman`, speed_factor: 1 },
+      ]);
+
+      // MiniMax's own list (the E2E stand-in): a sweet / regional voice is marked as left out.
+      await page.getByTestId('voice-pool-check').click();
+      await expect(page.getByTestId('voice-pool-minimax')).toContainText('Sweet Lady');
+      await expect(page.getByTestId('voice-pool-minimax')).toContainText('left out');
+
+      // A voice outside the curated list is refused by the API.
+      const bad = await request.put(`${API}/api/admin/audio/settings`, {
+        headers: { Authorization: `Bearer ${admin.token}`, 'content-type': 'application/json' },
+        data: JSON.stringify({ voice_pool: [`${M}Sweet_Lady`] }),
+      });
+      expect(bad.status()).toBe(400);
+    } finally {
+      await resetSettings(request, admin.token);
+    }
+  });
 });
