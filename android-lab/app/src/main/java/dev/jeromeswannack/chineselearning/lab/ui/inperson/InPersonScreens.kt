@@ -213,7 +213,7 @@ fun InPersonGameScreen(ui: InPersonGameUi, actions: InPersonGameActions, now: ()
             ui.ended -> Result(ui, actions)
             playing -> {
                 if (game.record) RecordingBar(ui, actions, now)
-                if (ui.lobby?.guestHere == false) Text(InPerson.lobbyLine(ui.lobby, game.record), color = Color(0xFF78350F), fontSize = 15.sp, modifier = Modifier.fillMaxWidth().background(Color(0xFFFEF3C7)).padding(horizontal = 16.dp, vertical = 8.dp))
+                if (ui.lobby?.guestHere == false) Text(InPerson.lobbyLine(ui.lobby!!, game.record), color = Color(0xFF78350F), fontSize = 15.sp, modifier = Modifier.fillMaxWidth().background(Color(0xFFFEF3C7)).padding(horizontal = 16.dp, vertical = 8.dp))
                 ActivityTile(ui.session!!, InPerson.HOST, actions.activity.copy(close = { confirmEnd = true }), Modifier.weight(1f), bests = ui.bests)
             }
             else -> Lobby(ui, actions)
