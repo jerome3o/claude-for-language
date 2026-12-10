@@ -55,8 +55,9 @@ His best at each game is kept exactly as in a call (`call_game_bests`, `recordGa
 - **Live games**: 🛋️ Arrange the room's moves are ordinary actions (the room's move budget throttles them); 🧭 the city
   walk's walker pose (`pose { session_id, p }`, ~10 Hz) is relayed to the other phone exactly as the CallRoom does it
   (walker only, `sanitizePose`, `poseBucket`, never stored). The 3D game chunk is lazy (only loaded when a city walk is
-  played). Touch controls for phones are being built separately (`claude/phone-game-controls`); until they land the
-  walker needs a computer, as in a call.
+  played). Both pages play it with the call's own components, so the phone controls come with them (docs/VIDEO_CALLS.md
+  "🧭 Directions"): the walker gets the on-screen joystick + drag-to-look + the E / ride / ask buttons on a phone,
+  the guide's map zooms, and Arrange the room is tap-to-place on touch — on either side, host or guest.
 - **Protocol** (`shared/in-person/index.ts`): client → room `hello { guest_key?, name? }` (guest, first frame), `name`,
   `ready { name? }`, `action { session_id, action }`, `pose`, `end` (host only), `ping`; room → client
   `welcome { side, server_time, game, lobby, session, guest_key? }`, `state { server_time, lobby, session }`, `pose`,
@@ -156,6 +157,7 @@ route without a host socket, a deleted game writes no best and purges, a new lin
 open-games cap, account deletion purges the rooms, the pose relay, the recording's store / owner-only read / delete);
 `security-log.test.ts` (`/api/play/join` 404 → `token.invalid`); `e2e/tests/in-person-games.spec.ts` (host + guest in
 two browsers: QR / link, the recording notice, a refused second phone, Ready, a round of Describe & guess, the 🎙 bar,
-End, the result with the recording and its upload, the dead link; "Remove guest · new link" mid-game; the guest page
+End, the result with the recording and its upload, the dead link; "Remove guest · new link" mid-game; the 🧭 city walk
+on two touch phones (the walker's joystick); the guest page
 only calls `/api/play/*`); Lab `InPersonParityTest`, Roborazzi
 `lab-in-person-01…05`.

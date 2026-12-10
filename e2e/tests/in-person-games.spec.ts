@@ -14,7 +14,7 @@ const LAUNCH = process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_C
 const PHONE = { width: 412, height: 915 };
 
 test.use({
-  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], ...LAUNCH },
+  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], ...LAUNCH },
 });
 
 async function seedHost(request: APIRequestContext): Promise<string> {
@@ -24,8 +24,8 @@ async function seedHost(request: APIRequestContext): Promise<string> {
   return ((await res.json()) as { session_token: string }).session_token;
 }
 
-async function openHost(browser: Browser, token: string): Promise<Page> {
-  const ctx = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 2, permissions: ['microphone', 'clipboard-read', 'clipboard-write'] });
+async function openHost(browser: Browser, token: string, touch = false): Promise<Page> {
+  const ctx = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 2, permissions: ['microphone', 'clipboard-read', 'clipboard-write'], ...(touch ? { isMobile: true, hasTouch: true } : {}) });
   const page = await ctx.newPage();
   await page.goto(`/?session_token=${token}`);
   await page.locator('.header').waitFor({ timeout: 30000 });
@@ -164,6 +164,30 @@ test('in person: "Remove guest · new link" during the game puts the wrong phone
   const { page: right } = await openGuest(browser, newLink);
   await expect(right.getByTestId('play-game')).toBeVisible({ timeout: 60000 });
   await expect(right.getByTestId('describe-option')).toHaveCount(8);
+});
+
+test('in person: the 🧭 city walk on two phones — the walker gets the on-screen joystick, the guide the map', async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const host = await openHost(browser, await seedHost(request), true);
+  await host.goto('/in-person');
+  await host.getByTestId('in-person-pick').click();
+  await host.getByTestId('games-search').fill('directions:clocktower');
+  await host.locator('[data-testid="activity-picker-row"][data-activity="directions:clocktower"]').click();
+  await host.getByTestId('in-person-record').uncheck();
+  await host.getByTestId('in-person-start').click();
+  await expect(host.getByTestId('in-person-lobby')).toContainText('Waiting', { timeout: 20000 });
+  const link = (await host.getByTestId('in-person-link').getAttribute('data-link'))!;
+  const gctx = await browser.newContext({ viewport: PHONE, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const guest = await gctx.newPage();
+  const u = new URL(link);
+  await guest.goto(`${u.pathname}${u.hash}`);
+  await expect(guest.getByTestId('play-ready')).toBeEnabled({ timeout: 60000 });
+  await guest.getByTestId('play-ready').click();
+  // The learner walks (role a), the guest guides (the tutor's side) — each with the phone controls of #918.
+  await expect(host.getByTestId('activity-tile')).toHaveAttribute('data-kind', 'directions', { timeout: 15000 });
+  await expect(host.getByTestId('directions-touch')).toBeVisible({ timeout: 60000 });
+  await expect(guest.getByTestId('activity-tile')).toHaveAttribute('data-kind', 'directions', { timeout: 15000 });
+  await expect(guest.getByTestId('directions-touch')).toHaveCount(0);
 });
 
 test('in person: a wrong or old link shows "This game is over"; the guest API refuses a bad token', async ({ browser, request }) => {

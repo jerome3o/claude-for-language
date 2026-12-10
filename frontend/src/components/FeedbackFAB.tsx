@@ -151,6 +151,8 @@ export function FeedbackFAB() {
   // A video call fills the screen and has its own controls where the FAB would sit; so does the homework pass,
   // and a chat (its 🎤 / Send button is in that corner).
   if (/^\/(calls|homework|audio-lessons|group-class|watch)\/[^/]+\/?$/.test(location.pathname)) return null;
+  // 🤝 An in-person game: the game fills the screen (the city walk's ⏩ / ride buttons sit in that corner).
+  if (/^\/in-person\/[^/]+\/?$/.test(location.pathname)) return null;
   if (/^\/connections\/[^/]+\/chat\/[^/]+\/?$/.test(location.pathname)) return null;
   // 📝 The reader word recap: a pass like the homework one, Got it sits in that corner.
   if (/^\/readers\/[^/]+\/recap\/?$/.test(location.pathname)) return null;
