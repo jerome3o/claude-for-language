@@ -246,6 +246,12 @@ class SentenceActions(
      * function = no server side here (the device voice, as before).
      */
     val ensureAudio: (suspend (sentenceId: String) -> String?)? = null,
+    /**
+     * 🔁 New audio in a sentence's long-press menu (docs/AUDIO.md "New audio on one sentence"): the row's clip
+     * remade now; [NewAudioResult.Ready] carries the new key (already on the device). `where` = list | round
+     * (analytics). Null = no server side here (no action in the menu).
+     */
+    val newAudio: (suspend (sentenceId: String, where: String) -> NewAudioResult)? = null,
     val cachedExplanation: suspend (SentenceRow) -> SentenceExplanation? = { null },
     val explain: suspend (SentenceRow) -> SentenceExplanation = { error("offline") },
     /** The English this device holds for a row without one (offline), or null. */
@@ -389,6 +395,13 @@ fun SentenceList(
         }
     }
 
+    // 🔁 New audio (the long-press menu): made, the sheet closes and the new clip plays.
+    val newAudio = rememberSentenceNewAudio(s.newAudio, online, "list") { _, key ->
+        val row = hiding
+        hiding = null
+        onPlay(key, row?.hanzi.orEmpty())
+    }
+
     fun generate(count: Int, keep: Boolean = false, customPrompt: String? = null) {
         menu = false
         generating = true
@@ -477,7 +490,12 @@ fun SentenceList(
             }
         }
         hiding?.let { row ->
-            SentenceHideSheet(row.hanzi, row.translation, onHide = { reason -> hiding = null; history?.onHide?.invoke(row.key, reason); undoKey = row.key }, onDismiss = { hiding = null })
+            SentenceHideSheet(
+                row.hanzi, row.translation,
+                onHide = { reason -> hiding = null; history?.onHide?.invoke(row.key, reason); undoKey = row.key },
+                onDismiss = { hiding = null; newAudio.reset() },
+                newAudio = newAudio.controlFor(row.sentenceId),
+            )
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

@@ -420,6 +420,45 @@ pump at a time (a lease in the limiter DO). Crons (`wrangler.toml`, UTC):
   00:00 UTC in GMT) → night mode for 7 h (batch may use 90 %) and start the pump;
 - `37 * * * *`: nudge the pump, so the backlog keeps draining by day at low priority.
 
+## New audio on one sentence (Dec 2026)
+
+Jerome, on a card's back: 没有咖啡了他只好喝茶 "pauses after 他 instead of after 了". The long-press menu of an
+example sentence (docs/STUDY_SESSION.md "Sentence practice history") offered only Hide; now it also has **🔁 New
+audio**, in both apps, on the answer side's list and in the Sentence round.
+
+- **Endpoint** `POST /api/sentences/:id/regenerate-audio` (`worker/src/index.ts` → `services/tts/remake.ts`
+  `remakeSentenceClip`) → `200 { status: 'ready', audio_url }` · `503 { status: 'busy', retry_after_ms }` (Retry-After)
+  · `502 { status: 'failed' }`. Only the owner of the sentence's note (`db.getNoteSentenceById`, 404 otherwise —
+  tutors have no sentence-set view of a student's notes). The card's own sentence (`<note>-card`) works too: its
+  clip is the note's clue clip, and row + note stay one clip.
+- **The same stored-clip path**: `ensureClip(…, { force: true, priority: 'interactive', maxWaitMs: 8 s })` — the
+  provider's limiter at interactive priority (`callProviderTTS`), a fresh R2 key swapped in only while the row still
+  points at the old one, every row sharing the old key moved, the old object deleted once unreferenced,
+  `updated_at` bumped so both apps' syncs carry the new key. **First provider only**: `stayOnBusy` (TTSOptions /
+  EnsureClipOptions) keeps a BUSY first provider (rate limit, our limiter's wait) from being swapped for a backup's
+  voice — the remake answers "busy" instead; an account-paused first provider still falls through to the next, as
+  everywhere. Nothing is queued: the learner taps again.
+- **Cost**: the `tts` cost-guard group (`costGroupFor`) and on top **30 remakes an hour per user**
+  (`CLIP_REMAKE_PER_HOUR`, `isClipRemake`, the D1 `rate_limit_counters` window — a stuck finger can't remake a
+  thousand clips); 429 "You've made new audio 30 times in the last hour…". `cost-guard.test.ts`.
+- **E2E**: under `E2E_TEST_MODE` the maker is a stand-in checked FIRST (`e2eRemakeTts`: a silent MP3 stored under a
+  fresh key, provider `minimax`), so the swap, the sync and the device cache run for real.
+- **Devices**: web `services/sentence-sets.ts` `remakeSentenceAudio` + `components/study/useSentenceNewAudio.ts`
+  (the sheet: `SentenceHideSheet` `newAudio`); Lab `CardTools.remakeSentenceAudio`, `StudyViewModel.remakeSentenceAudio`,
+  `ui/study/SentenceNewAudio.kt`, `SentenceHideUi.kt`. Offline → "Needs a connection", nothing asked (a 30 s timeout
+  on the web). Made → the new key on the device's row (and the note's clue clip for the card's own sentence), the
+  clip downloaded into the audio cache before it plays, the old key's cached file dropped; the sheet closes and
+  the new clip plays. Analytics `study.sentence_new_audio { outcome: ready | busy | failed | offline | limited,
+  where: list | round, ms }`.
+- **The pause itself** was the TEXT, not the voice: the clip is read from the row's `hanzi` as stored (no provider
+  or route strips punctuation), and the sentence had no comma between its clauses. The generators asked for it:
+  the sentence-set prompt's "One clause. At most one comma, only for … 因为…所以…" and the simple top-up's "one
+  clause, no comma, about 5–10 characters" (which also makes a comma-less sentence count as Simple) led the model to
+  run two clauses together; the card-sentence prompt (`/api/notes/:id/generate-sentence-clue`) said "Do NOT use
+  commas … the text-to-speech system may cut off at commas". All three now say: two clauses ALWAYS have their
+  comma (没有咖啡了，他只好喝茶。); to keep a sentence simple drop the second clause, never the comma. Stored
+  sentences are not rewritten; 🔁 New audio does not change the text either (edit or hide the sentence).
+
 ## Lesson audio prefetch
 
 Oct 2026: in a homework mini lesson in the Lab app, a scramble's answer played a few seconds after
@@ -652,6 +691,9 @@ part follows. CLAUDE.md keeps only the cross-cutting rules and points here.
   unreferenced, `updated_at` bumped. Background clips go through **`tts-queue`**
   (`services/tts/queue.ts`); the backlog (missing → Google → old voice) drains via the pump,
   nightly at London midnight + hourly crons. Admin: MCP `audio_backfill_status` / `audio_backfill_run` / `audio_retry_failed`.
+
+- `POST /api/sentences/:id/regenerate-audio` — 🔁 New audio: one sentence row's clip remade now by the first stored-clip
+  provider (owner only; `tts` group + 30 an hour; "New audio on one sentence" above).
 
 ### Conversation voices (`worker/src/routes/conversation-voices.ts`, `services/conversation-voices.ts`)
 - `GET /api/conversation-audio` - the account's conversation-audio prefs + the active provider, its default speed, speed steps, voices (with the deliveries each supports)

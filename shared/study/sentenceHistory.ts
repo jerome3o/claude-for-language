@@ -266,6 +266,17 @@ export const SENTENCE_HIDE_HINT = 'It won’t come up in the Sentence round or t
 export const SENTENCE_HIDDEN_TOAST = 'Sentence hidden';
 export const SENTENCE_SHOW_AGAIN = 'Show again';
 
+/**
+ * 🔁 New audio, in the same long-press menu (docs/AUDIO.md "New audio on one sentence"; Lab: core
+ * SentenceHistory.NEW_AUDIO…): the sentence's clip made again now by the first stored-clip provider, then played.
+ */
+export const SENTENCE_NEW_AUDIO = '🔁 New audio';
+export const SENTENCE_NEW_AUDIO_HINT = 'Sounds wrong? Make this sentence’s audio again.';
+export const SENTENCE_NEW_AUDIO_MAKING = 'Making new audio…';
+export const SENTENCE_NEW_AUDIO_OFFLINE = 'Needs a connection';
+export const SENTENCE_NEW_AUDIO_BUSY = 'The voice is busy — try again in a minute.';
+export const SENTENCE_NEW_AUDIO_FAILED = 'Couldn’t make new audio — try again later.';
+
 /** The list's ⋯: "Show hidden (2)". */
 export function showHiddenLabel(count: number): string {
   return `Show hidden (${count})`;

@@ -41,6 +41,7 @@ import { parseVoiceGender, chatReadAloudVoice, chatReadAloudSpeed } from '@share
 import { cachedConversationTTS } from './services/tts-cache';
 import { enqueueClip, enqueueNoteClips, handleTtsBatch, type TtsQueueMessage } from './services/tts/queue';
 import { ensureClip } from './services/tts/clips';
+import { remakeSentenceClip } from './services/tts/remake';
 import { runAudioCron } from './services/tts/cron';
 import { calculateSM2 } from './services/sm2';
 import {
@@ -1607,7 +1608,7 @@ app.post('/api/notes/:id/generate-sentence-clue', async (c) => {
       // No body or invalid JSON — that's fine, use default
     }
 
-    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. IMPORTANT: Do NOT use commas or semicolons in the sentence — write a single clause with no internal punctuation breaks (only a final period/question mark is OK). This is critical because the text-to-speech system may cut off at commas. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
+    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. Prefer a single clause. If the sentence has two clauses, write the Chinese comma (，) between them — never run two clauses together without it: the audio is read from this text and pauses where the punctuation is. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
 
     const response = await client.messages.create({
       model: SONNET_MODEL, thinking: { type: 'disabled' },
@@ -1737,6 +1738,31 @@ app.post('/api/sentences/:id/ensure-audio', async (c) => {
   } catch (error) {
     console.error('[sentence-audio] ensure failed for', id, error);
     return c.json({ status: 'failed', audio_url: null });
+  }
+});
+
+/**
+ * 🔁 New audio (docs/AUDIO.md "New audio on one sentence"): remake one sentence row's clip now with the
+ * first stored-clip provider (services/tts/remake.ts) — the long-press menu on an example sentence, both apps.
+ * Owner only (404 otherwise). Cost guard: `tts` group + CLIP_REMAKE_PER_HOUR (middleware/cost-guard.ts).
+ * → 200 { status: 'ready', audio_url } · 503 { status: 'busy', retry_after_ms, error } · 502 { status: 'failed', error }
+ */
+app.post('/api/sentences/:id/regenerate-audio', async (c) => {
+  const userId = c.get('user').id;
+  const id = c.req.param('id');
+  const sentence = await db.getNoteSentenceById(c.env.DB, id, userId);
+  if (!sentence) return c.json({ error: 'Sentence not found' }, 404);
+  try {
+    const result = await remakeSentenceClip(c.env, id);
+    if (result.status === 'ready') return c.json({ status: 'ready', audio_url: result.audio_url });
+    if (result.status === 'busy') {
+      c.header('Retry-After', String(Math.ceil(result.retry_after_ms / 1000)));
+      return c.json({ status: 'busy', retry_after_ms: result.retry_after_ms, error: 'The voice is busy — try again in a minute.' }, 503);
+    }
+    return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
+  } catch (error) {
+    console.error('[sentence-audio] remake failed for', id, error);
+    return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
   }
 });
 

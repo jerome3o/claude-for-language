@@ -247,6 +247,8 @@ fun SentenceRoundPage(
     checkMeaning: suspend (dev.jeromeswannack.chineselearning.lab.core.AnswerCheckInput) -> dev.jeromeswannack.chineselearning.lab.core.AnswerCheck? = { null },
     /** Screenshot tests: listen exercises already answered (exercise id → take). */
     initialListenTakes: Map<String, ListenTake> = emptyMap(),
+    /** 🔁 New audio in the long-press / ⋯ menu ([SentenceActions.newAudio]); null = no action. */
+    newAudio: (suspend (sentenceId: String, where: String) -> NewAudioResult)? = null,
 ) {
     // The listening round asks for English sentences: the card's own one, with no English on the note, is looked
     // up by the card while the question is up ([rememberRoundClueEnglish]) — never here: the round used to wait for
@@ -664,9 +666,20 @@ fun SentenceRoundPage(
             onCancel = { Analytics.track("study.sentence_round", mapOf("action" to "skip_cancel", "got" to progress.got, "needed" to progress.needed)) },
         )
     }
+    // 🔁 New audio: made, the sheet closes and the new clip plays (the rows follow the card's sentences).
+    val remake = rememberSentenceNewAudio(newAudio, online, "round") { _, key ->
+        val row = hiding?.let { byKey[it.key] }
+        hiding = null
+        onPlay(key, row?.hanzi.orEmpty())
+    }
     hiding?.let { ex ->
         val row = byKey[ex.key]
-        if (row != null) SentenceHideSheet(row.hanzi, row.translation, onHide = { reason -> hiding = null; onHide(ex.key, reason); undoKey = ex.key }, onDismiss = { hiding = null })
+        if (row != null) SentenceHideSheet(
+            row.hanzi, row.translation,
+            onHide = { reason -> hiding = null; onHide(ex.key, reason); undoKey = ex.key },
+            onDismiss = { hiding = null; remake.reset() },
+            newAudio = remake.controlFor(row.sentenceId),
+        )
     }
 }
 

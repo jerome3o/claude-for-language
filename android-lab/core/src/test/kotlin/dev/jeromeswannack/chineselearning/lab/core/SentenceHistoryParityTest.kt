@@ -171,6 +171,12 @@ class SentenceHistoryParityTest {
         assertEquals(c.s("hideHint"), SentenceHistory.HIDE_HINT)
         assertEquals(c.s("hiddenToast"), SentenceHistory.HIDDEN_TOAST)
         assertEquals(c.s("showAgain"), SentenceHistory.SHOW_AGAIN)
+        assertEquals(c.s("newAudio"), SentenceHistory.NEW_AUDIO)
+        assertEquals(c.s("newAudioHint"), SentenceHistory.NEW_AUDIO_HINT)
+        assertEquals(c.s("newAudioMaking"), SentenceHistory.NEW_AUDIO_MAKING)
+        assertEquals(c.s("newAudioOffline"), SentenceHistory.NEW_AUDIO_OFFLINE)
+        assertEquals(c.s("newAudioBusy"), SentenceHistory.NEW_AUDIO_BUSY)
+        assertEquals(c.s("newAudioFailed"), SentenceHistory.NEW_AUDIO_FAILED)
         assertEquals(c["showHidden"]!!.jsonArray.map { it.str }, listOf(0, 1, 7).map(SentenceHistory::showHiddenLabel))
     }
 }

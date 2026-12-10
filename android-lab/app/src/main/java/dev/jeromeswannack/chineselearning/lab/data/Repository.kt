@@ -548,6 +548,11 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
 
     private fun fileName(key: String) = key.removePrefix("/api/audio/").replace(Regex("[^A-Za-z0-9._-]"), "_")
 
+    /** Drops one clip from the offline cache (a clip replaced by 🔁 New audio: its old key is gone on the server too). */
+    fun forgetClip(key: String?) {
+        if (!key.isNullOrBlank()) runCatching { File(audioDir, fileName(key)).delete() }
+    }
+
     /** Downloads one clip into the offline cache (no-op when it is there); throws [HttpException] (404 = gone from the server). */
     suspend fun cacheClip(key: String): File = withContext(Dispatchers.IO) {
         cachedAudio(key) ?: File(audioDir, fileName(key)).also { api.download(Config.audioUrl(key, api.baseUrl), it) }
