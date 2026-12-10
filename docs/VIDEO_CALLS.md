@@ -853,6 +853,8 @@ The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by 
 | 💰 **Haggling** (`haggle`, 讨价还价) | The student buys with an English card (an aim, a walk-away price, a tactic); the tutor sells from a Chinese console with a secret lowest price; one live price board; a deal or a walk-away, scored by how close to the floor (below). | night market 夜市 (elementary, 5 things); antiques market 古玩市场 (intermediate, 4 things) |
 | 🧾 **Paying the bill** (`bill`, 抢着买单) | The student has 3–4 strategies / gestures in English (EN / 中文 switch); the tutor plays the friend with a stance, ticks what he pulls off in Chinese and says who paid (below). | 6 situations: a colleague, a friend's parents, a first date, an old classmate, a client, a flatmate |
 
+**🤝 In person** — every game below can also be played on two phones side by side with no call: the guest opens a link on their phone (no account), the host's phone records. docs/IN_PERSON_GAMES.md.
+
 ### 🎲 The games menu, stars & EN / 中文 (Dec 2026)
 
 Jerome: "there will be a lot of games, so fold them into sub-menus … every game should have a high score / stars / some

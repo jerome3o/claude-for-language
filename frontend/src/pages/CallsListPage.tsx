@@ -101,6 +101,13 @@ export function CallsListPage() {
                 <span className="calls-row-meta" style={{ display: 'block' }}>{starting === 'solo' ? 'Starting…' : 'Try the camera, whiteboard and a transcript'}</span>
               </span>
             </button>
+            <Link to="/in-person" className="calls-row" style={{ textDecoration: 'none' }} data-testid="calls-in-person">
+              <span className="calls-row-icon" aria-hidden="true">🤝</span>
+              <span className="calls-row-main">
+                <span className="calls-row-title">Games in person</span>
+                <span className="calls-row-meta" style={{ display: 'block' }}>Sitting together? Play a call game on both phones — no call</span>
+              </span>
+            </Link>
           </div>
           {error && <p className="cr-error">{error}</p>}
         </section>

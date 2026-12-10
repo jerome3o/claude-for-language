@@ -202,6 +202,14 @@ export const STORAGE_PREFIXES: StoragePrefix[] = [
     protectedReason: PERSON_MADE + ' (a recorded conversation; the session delete and account deletion remove it)',
   },
   {
+    prefix: 'in-person-audio/',
+    what: '🤝 In-person games: the host\'s recording of a game played on two phones (`in-person-audio/<user>/<game>.<ext>`), private to him (docs/IN_PERSON_GAMES.md)',
+    writtenBy: 'services/in-person storeInPersonAudio (PUT /api/in-person/:id/audio, IN_PERSON_AUDIO_PREFIX)',
+    referencedBy: ['in_person_games.audio_key'],
+    collectable: false,
+    protectedReason: PERSON_MADE + ' (a recorded game; deleting the game and account deletion remove it)',
+  },
+  {
     prefix: 'es-monologue/',
     what: 'The Spanish app\'s 一分钟独白: a learner\'s one-minute monologue recordings (`es-monologue/<user>/<id>.wav`), kept so she can hear her progress, private to her (docs/SPANISH_APP.md "一分钟独白")',
     writtenBy: 'routes/es/monologue.ts POST /api/es/monologue (services/es/monologue/store.ts esMonologueKey)',
@@ -328,6 +336,7 @@ export const REFERENCE_SOURCES: ReferenceSource[] = [
   { source: 'user_audio.audio_key', sql: 'SELECT audio_key AS v FROM user_audio WHERE audio_key IS NOT NULL' },
   { source: 'user_audio.track_key', sql: 'SELECT track_key AS v FROM user_audio WHERE track_key IS NOT NULL' },
   { source: 'conversation_sessions.audio_key', sql: 'SELECT audio_key AS v FROM conversation_sessions WHERE audio_key IS NOT NULL' },
+  { source: 'in_person_games.audio_key', sql: 'SELECT audio_key AS v FROM in_person_games WHERE audio_key IS NOT NULL' },
   { source: 'es_monologues.audio_key', sql: 'SELECT audio_key AS v FROM es_monologues WHERE audio_key IS NOT NULL' },
   { source: 'podcast_episodes.audio_key', sql: 'SELECT audio_key AS v FROM podcast_episodes WHERE audio_key IS NOT NULL' },
   { source: 'meme_issues.issue', sql: 'SELECT issue AS v FROM meme_issues WHERE issue IS NOT NULL' },

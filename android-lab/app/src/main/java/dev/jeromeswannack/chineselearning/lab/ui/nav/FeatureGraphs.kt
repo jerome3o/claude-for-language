@@ -1,5 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.nav
 
+import dev.jeromeswannack.chineselearning.lab.ui.inperson.inPersonGraph
 import dev.jeromeswannack.chineselearning.lab.ui.conversation.conversationGraph
 import dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.heldCardsGraph
 import androidx.navigation.NavGraphBuilder
@@ -83,6 +84,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     coachGraph(nav)         // "/coach"      H
     analyzeGraph(nav)       // "/analyze"    H
     callsGraph(nav)         // "/calls", "/calls/:id/review"  J
+    inPersonGraph(nav)      // "/in-person", "/in-person/:id" — 🤝 Games in person (docs/IN_PERSON_GAMES.md)
     profileGraph(nav)       // "/profile"     D
     pictureHuntGraph(nav)   // "/picture-hunt", "/picture-hunt/:id"  H
     todayGraph(nav)         // "/today/lessons[/:id]", "/today/reader" — Lab-only today split

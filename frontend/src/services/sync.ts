@@ -55,6 +55,7 @@ import { flushAudioLessonFeedback } from './audioLessonFeedback';
 import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
 import { flushConversationSessions } from './conversation/sessions';
+import { flushInPersonAudio } from './inPerson/recording';
 import { flushClaudeOutbox } from './claudeThreads';
 import { applyPendingNotePrefs, uploadPendingNotePrefs } from './longTerm';
 import { syncPictureHunts } from './pictureHunts';
@@ -649,6 +650,13 @@ class SyncService {
       if (conv.sent > 0) console.log('[Sync] Conversations saved:', conv.sent);
     } catch (err) {
       console.error('[Sync] Conversation upload failed:', err);
+    }
+    try {
+      // 🤝 In-person games' recordings (docs/IN_PERSON_GAMES.md "Recording"); one PUT per game, replacing.
+      const ip = await flushInPersonAudio();
+      if (ip.sent > 0) console.log('[Sync] In-person recordings uploaded:', ip.sent);
+    } catch (err) {
+      console.error('[Sync] In-person recording upload failed:', err);
     }
     try {
       // In-app feedback written offline (docs/FEEDBACK.md); idempotent by client id.

@@ -66,7 +66,17 @@ const SESSION_KEY = 'analytics-session';
 
 // ─── preference ────────────────────────────────────────────────────────────
 
+/**
+ * 🤝 The in-person guest page (docs/IN_PERSON_GAMES.md, play.html): someone with no account — this page
+ * load records nothing (and never touches the stored preference, which may be a real user's on this browser).
+ */
+let pageDisabled = false;
+export function disableAnalyticsForPage(): void {
+  pageDisabled = true;
+}
+
 export function isSharingUsage(): boolean {
+  if (pageDisabled) return false;
   try {
     return localStorage.getItem(PREF_KEY) !== '0';
   } catch {

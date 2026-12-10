@@ -1381,6 +1381,8 @@ fun ActivityPickerSheet(
     /** Screenshots: open on a category / with a search typed. */
     initialCategory: String? = null,
     initialQuery: String = "",
+    /** Review together at the end (only in a call between a tutor and her student; not 🤝 in person). */
+    review: Boolean = true,
     /** 🇨🇳 Chinese only: the next game started costs a round a star for English (this phone's switch); null hides it. */
     chineseOnly: Boolean = true,
     onChineseOnly: ((Boolean) -> Unit)? = null,
@@ -1499,7 +1501,7 @@ fun ActivityPickerSheet(
                     }
                 }
                 // Review together: built per call from what needs the tutor's ear (not in the catalogue).
-                CallActivities.KIND_INFO[ActivityKinds.REVIEW]?.let { info ->
+                if (review) CallActivities.KIND_INFO[ActivityKinds.REVIEW]?.let { info ->
                     PickerKindHeader(info.icon, info.name, info.blurb)
                     Column(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)

@@ -97,9 +97,15 @@ export function ActivityPickerSheet({
   focus = null,
   bests = {},
   games: givenGames = null,
+  title = '🎲 Games for two',
+  review = true,
   chineseOnly = true,
   onChineseOnly,
 }: {
+  /** The sheet's heading (🤝 In person: "Games in person"). */
+  title?: string;
+  /** Show Review together (only in a call between a tutor and her student). */
+  review?: boolean;
   /** Opened from 📋 This lesson's directions item: open 交通 at the 🧭 cities. */
   focus?: 'directions' | null;
   running: string | null;
@@ -156,7 +162,7 @@ export function ActivityPickerSheet({
           {cat && !searching ? (
             <button type="button" className="gm-back" onClick={() => setCategory(null)} data-testid="games-back" aria-label="Back to all games">‹ All games</button>
           ) : (
-            <h2>🎲 Games for two</h2>
+            <h2>{title}</h2>
           )}
           <button type="button" className="call-panel-close" onClick={onClose} aria-label="Close">✕</button>
         </div>
@@ -272,7 +278,7 @@ export function ActivityPickerSheet({
                   </section>
                 );
               })}
-              <section className="act-sheet-group">
+              {review && <section className="act-sheet-group">
                 <h3><span aria-hidden="true">{ACTIVITY_KIND_INFO.review.icon}</span> {ACTIVITY_KIND_INFO.review.name} <span className="act-sheet-blurb">{ACTIVITY_KIND_INFO.review.blurb}</span></h3>
                 <button type="button" className="pm-row act-sheet-row" onClick={() => onPick(REVIEW_ACTIVITY_ID)} data-testid="activity-picker-row" data-activity={REVIEW_ACTIVITY_ID}>
                   <span className="pm-main">
@@ -280,7 +286,7 @@ export function ActivityPickerSheet({
                     <span className="act-sheet-summary">What needs the tutor’s ear — every clip plays on both devices; the tutor marks Listened / Needs work.</span>
                   </span>
                 </button>
-              </section>
+              </section>}
             </>
           )}
         </div>

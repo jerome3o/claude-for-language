@@ -105,6 +105,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'call_goals', sql: `DELETE FROM call_goals WHERE call_id IN ${CALLS} OR student_id = ?1` },
   // 🎲 The student's best per in-call game (migration 0178).
   { label: 'call_game_bests', sql: `DELETE FROM call_game_bests WHERE user_id = ?1` },
+  // 🤝 In-person games the user hosted (migration 0187; their recordings are collected below).
+  { label: 'in_person_games', sql: `DELETE FROM in_person_games WHERE host_id = ?1` },
   // 🎧 Tone ear's sentence frames per tone-mate group (migration 0179).
   { label: 'tone_ear_sentences', sql: `DELETE FROM tone_ear_sentences WHERE user_id = ?1` },
 
@@ -395,6 +397,8 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT audio_key AS k FROM user_audio WHERE user_id = ?1`,
     `SELECT track_key AS k FROM user_audio WHERE user_id = ?1 AND track_key IS NOT NULL`,
     `SELECT audio_key AS k FROM conversation_sessions WHERE user_id = ?1`,
+    // 🤝 In-person games' recordings (in-person-audio/<user>/<game>.<ext>).
+    `SELECT audio_key AS k FROM in_person_games WHERE host_id = ?1`,
     // The Spanish app's 一分钟独白 recordings (es-monologue/<user>/<id>.wav).
     `SELECT audio_key AS k FROM es_monologues WHERE user_id = ?1`,
     `SELECT image_url AS k FROM roleplay_messages WHERE session_id IN (SELECT id FROM roleplay_sessions WHERE user_id = ?1)`,
@@ -456,8 +460,39 @@ export async function previewUserDeletion(db: D1Database, userId: string, guard:
   return { user, blockers: deletionBlockers(user, guard), will_delete, will_keep, r2_objects: keys.length };
 }
 
+/**
+ * 🤝 The in-person games whose PlayRoom may still hold something (docs/IN_PERSON_GAMES.md): open ones, and any ended in
+ * the last day (a room purges itself when a game ends; this catches one whose purge failed).
+ */
+async function inPersonRoomsToPurge(db: D1Database, userId: string, now = Date.now()): Promise<string[]> {
+  const rows = await db
+    .prepare("SELECT id FROM in_person_games WHERE host_id = ?1 AND (status != 'ended' OR COALESCE(ended_at, 0) > ?2 OR expires_at > ?2 - 86400000) LIMIT 500")
+    .bind(userId, now)
+    .all<{ id: string }>();
+  return (rows.results ?? []).map((r) => r.id);
+}
+
+/** End and forget those rooms (after the rows are gone, so nothing in them can write again). Never throws. */
+export async function purgeInPersonRooms(env: Pick<Env, 'PLAY_ROOM'>, ids: string[]): Promise<number> {
+  const ns = env.PLAY_ROOM;
+  if (!ns || ids.length === 0) return 0;
+  const done = await Promise.all(
+    ids.map((id) =>
+      ns
+        .get(ns.idFromName(id))
+        .purge()
+        .then(() => 1)
+        .catch((err: unknown) => {
+          console.error('[delete-user] in-person room purge failed:', err);
+          return 0;
+        }),
+    ),
+  );
+  return done.reduce<number>((a, b) => a + b, 0);
+}
+
 export async function deleteUserAccount(
-  env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>,
+  env: Pick<Env, 'DB' | 'AUDIO_BUCKET'> & Partial<Pick<Env, 'PLAY_ROOM'>>,
   userId: string,
   guard: DeletionGuardInput & { confirmEmail: string | null | undefined },
   bg?: { waitUntil(p: Promise<unknown>): void }
@@ -471,7 +506,7 @@ export async function deleteUserAccount(
     throw new AccountDeletionError('Type the account\'s email exactly to confirm the deletion.', 400);
   }
 
-  const [kept, keys] = await Promise.all([countAll(env.DB, userId, KEEP_COUNTS), collectR2Keys(env.DB, userId)]);
+  const [kept, keys, rooms] = await Promise.all([countAll(env.DB, userId, KEEP_COUNTS), collectR2Keys(env.DB, userId), inPersonRoomsToPurge(env.DB, userId)]);
 
   // One transaction: all of it or none of it.
   const results = await env.DB.batch(DELETE_STEPS.map((s) => env.DB.prepare(s.sql).bind(userId)));
@@ -482,6 +517,8 @@ export async function deleteUserAccount(
   });
   if (!deleted.users) throw new AccountDeletionError('The account was not deleted (it may already be gone).', 409);
 
+  // 🤝 Their in-person games' rooms: closed and emptied (names, answers, the guest seat).
+  await purgeInPersonRooms(env, rooms);
   const cleanup = deleteR2Keys(env.AUDIO_BUCKET, keys);
   let r2Deleted = keys.length;
   if (bg) bg.waitUntil(cleanup);

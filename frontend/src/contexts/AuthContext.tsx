@@ -20,6 +20,7 @@ import { EmailSignInSheet } from '../components/auth/EmailSignInSheet';
 import { clearSignedOut, markSignedOut } from '../services/signedOut';
 import { countUnsynced } from '../services/unsyncedData';
 import { clearAccountData } from '../db/database';
+import { clearInPersonData } from '../services/inPerson/recording';
 import { accountSwitchFor, unsyncedTotal, type AccountRef, type UnsyncedCounts } from '@shared/auth/session';
 
 const SESSION_TOKEN_KEY = 'session_token';
@@ -174,7 +175,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIsLoading(false);
             return;
           }
-          if (decision === 'switch') await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
+          if (decision === 'switch') {
+            await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
+            await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
+          }
         }
         writeOwner(userData);
         try { sessionStorage.removeItem(SWITCH_PENDING_KEY); } catch { /* storage unavailable */ }
@@ -310,6 +314,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionToken(parked);
     }
     await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
+    await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
     writeOwner(next);
     try { sessionStorage.removeItem(SWITCH_PENDING_KEY); } catch { /* storage unavailable */ }
     localStorage.setItem(CACHED_USER_KEY, JSON.stringify(next));
