@@ -438,6 +438,9 @@ describe('CallRoom: haggling at a market (讨价还价)', () => {
     await act(t, { type: 'haggle_offer', side: 'b', price: 60 });
     await act(s, { type: 'haggle_deal' });
     for (const ws of [t, s]) expect(ws.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', results: [{ round: 0, correct: true, answer: '60', by: STUDENT }] });
+    // 🎲 The STUDENT's best at this game is kept at once (haggling's ★ are its stars); the tutor keeps none.
+    const bests = db.rows<{ user_id: string; activity_id: string; best_stars: number; plays: number }>('SELECT user_id, activity_id, best_stars, plays FROM call_game_bests');
+    expect(bests).toEqual([{ user_id: STUDENT, activity_id: 'haggle-night-market', best_stars: 3, plays: 1 }]);
 
     await act(t, { type: 'finish' });
     await say(t, { type: 'activity_close', session_id: started.session_id });
@@ -445,6 +448,43 @@ describe('CallRoom: haggling at a market (讨价还价)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].kind).toBe('haggle');
     expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, haggle: { market: '夜市', rounds: 1, deals: 1, on_target: 1, walked: 0 } });
+  });
+});
+
+describe('CallRoom: 🎲 game bests', () => {
+  it('a one-question kind scores the session; a session counts once; a new session plays again; the endpoint helpers find the student', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    const spec = findActivity('describe-food-1') as DescribeSpec;
+    for (let n = 0; n < 2; n++) {
+      await say(t, { type: 'activity_start', activity_id: 'describe-food-1' });
+      const started = t.of('activity').at(-1)!.session!;
+      const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+      // Round 1 right, round 2 wrong (n = 0); both right (n = 1).
+      await act(t, { type: 'pick', option: spec.items[0].hanzi });
+      await act(t, { type: 'next' });
+      const opts = t.of('activity').at(-1)!.session!.data.options!;
+      await act(t, { type: 'pick', option: n === 0 ? opts.find((o) => o !== spec.items[1].hanzi)! : spec.items[1].hanzi });
+    }
+    expect(db.rows('SELECT user_id, best_stars, best_pct, plays FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3, best_pct: 100, plays: 2 }]);
+    const { callStudentId, listGameBests } = await import('../../services/calls/game-bests');
+    expect(await callStudentId(db as never, { relationship_id: 'rel-1' }, TUTOR)).toBe(STUDENT);
+    expect(await callStudentId(db as never, { relationship_id: 'rel-1' }, STUDENT)).toBe(STUDENT);
+    expect(await callStudentId(db as never, { relationship_id: null }, TUTOR)).toBe(TUTOR);
+    expect((await listGameBests(db as never, STUDENT)).map((b) => b.activity_id)).toEqual(['describe-food-1']);
+    void s;
+  });
+
+  it('a solo call keeps the caller’s own best', async () => {
+    newCall('solo', null);
+    const { join, say } = await openRoom('solo');
+    const me = join(TUTOR, 'c1');
+    await say(me, { type: 'activity_start', activity_id: 'describe-food-1' });
+    const started = me.of('activity').at(-1)!.session!;
+    const spec = findActivity('describe-food-1') as DescribeSpec;
+    await say(me, { type: 'activity_action', session_id: started.session_id, action: { type: 'pick', option: spec.items[0].hanzi } });
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: TUTOR, best_stars: 3 }]);
   });
 });
 

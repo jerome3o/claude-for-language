@@ -103,6 +103,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   // In-call activities (migration 0094): results of the user's calls, and any they hosted.
   { label: 'call_activities', sql: `DELETE FROM call_activities WHERE call_id IN ${CALLS} OR started_by = ?1` },
   { label: 'call_goals', sql: `DELETE FROM call_goals WHERE call_id IN ${CALLS} OR student_id = ?1` },
+  // 🎲 The student's best per in-call game (migration 0178).
+  { label: 'call_game_bests', sql: `DELETE FROM call_game_bests WHERE user_id = ?1` },
 
   // Video calls (no foreign keys): segments → chunks → pieces → calls.
   // 🎧 Real voices lesson sources of those pieces (ref 'call:<piece id>').

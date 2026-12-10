@@ -14,3 +14,4 @@ export * from './haggle';
 export * from './haggle-markets';
 export * from './bill';
 export * from './bill-situations';
+export * from './games';

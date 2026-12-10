@@ -3,7 +3,7 @@
  *
  * Jerome: "3 or 4 things in English that you could say, or kind of strategies or gestures in English, but I
  * don't know the Chinese words for them." The GUEST (a) sees the situation, a goal and 3–4 strategies /
- * gestures in ENGLISH, each with its own 💡 to peek at the Chinese; a strategy the friend ticks lights up ✓
+ * gestures — EN by default (English ONLY; the EN / 中文 switch shows hanzi + pinyin instead); a strategy the friend ticks lights up ✓
  * live. The FRIEND (b) plays the other diner from a Chinese console (who they are, their stance, lines), ticks
  * each strategy the guest pulled off in Chinese and ends the round with who paid. Both then see the result and
  * the Chinese of every strategy (the answer key); the summary shows the key for the whole game.
@@ -11,7 +11,7 @@
  * The view sits in its own error boundary, so a bad session can only blank this part of the tile, never the call.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   BILL_PAYERS,
   BILL_PAYER_TEXT,
@@ -27,6 +27,7 @@ import {
   type BillStrategy,
 } from '@shared/call-activities';
 import { track } from '../../../services/analytics';
+import { CardLangToggle, useCardLanguage, type CardShow } from '../../../hooks/useCardLanguage';
 import { TileErrorBoundary } from '../TileErrorBoundary';
 import type { BodyProps } from './ActivityViews';
 
@@ -108,49 +109,41 @@ function ZhLine({ w, en = false }: { w: ActivityWord; en?: boolean }) {
 // ------------------------------------------------------------------ the guest's card (English)
 
 function GuestCard({ s, spec, sit }: { s: ActivitySession; spec: BillSpec; sit: BillSituation }) {
-  const [peek, setPeek] = useState<Record<string, boolean>>({});
-  const [scenePeek, setScenePeek] = useState(false);
+  const [lang, setLang] = useCardLanguage('a');
   const reveal = s.phase === 'reveal';
+  const show: CardShow = reveal ? 'both' : lang;
+  const zh = show !== 'en';
+  const en = show !== 'zh';
   const used = s.data.used ?? [];
   return (
     <div className="bk-caller">
-      <div className="bk-card bl-card" data-testid="bill-card">
+      <div className="bk-card bl-card" data-testid="bill-card" data-lang={show}>
         <div className="bk-card-head">
           <span className="bk-card-title">
-            {sit.emoji} {sit.title.english}
-            <span className="bk-card-sub">{sit.scene.english}</span>
+            {sit.emoji} {en ? sit.title.english : <span lang="zh">{sit.title.hanzi}</span>}
+            {en && <span className="bk-card-sub">{sit.scene.english}</span>}
           </span>
-          {!reveal && (
-            <button type="button" className={`arr-toggle bk-hint${scenePeek ? ' on' : ''}`} aria-pressed={scenePeek} onClick={() => setScenePeek(!scenePeek)} title="Peek at the Chinese" data-testid="bill-toggle-scene">
-              💡 中文
-            </button>
-          )}
+          {!reveal && <CardLangToggle lang={lang} set={setLang} testId="bill-lang" />}
         </div>
-        {(scenePeek || reveal) && <p className="bl-scene-zh"><ZhLine w={sit.scene} /></p>}
+        {zh && <p className="bl-scene-zh"><ZhLine w={sit.scene} /></p>}
         <p className="bl-goal" data-testid="bill-goal">
-          🎯 <b>{sit.goal_say.english}</b>
-          {(scenePeek || reveal) && <> <ZhLine w={sit.goal_say} /></>}
+          🎯 {en && <b>{sit.goal_say.english}</b>}
+          {zh && <> <ZhLine w={sit.goal_say} /></>}
         </p>
         <p className="bl-intro">Fight for the bill in Chinese — try these (and act them out):</p>
         <ul className="bl-strats">
           {billStrategies(spec, s.round).map((t) => {
             const on = used.includes(t.id);
-            const open = !!peek[t.id] || reveal;
             return (
               <li key={t.id} className={`bl-strat${on ? ' used' : ''}`} data-testid="bill-strategy" data-id={t.id} data-used={on ? '1' : '0'}>
                 <span className="bl-strat-emoji" aria-hidden="true">{t.emoji}</span>
                 <span className="bk-words">
-                  <span className="bk-card-en">{t.english}</span>
+                  {en && <span className="bk-card-en">{t.english}</span>}
                   {t.gesture && <span className="bl-gesture">👐 {t.gesture}</span>}
-                  {open && t.say.map((w, i) => <ZhLine key={i} w={w} en={reveal} />)}
+                  {zh && t.say.map((w, i) => <ZhLine key={i} w={w} en={reveal} />)}
                 </span>
                 <span className="bl-strat-side">
                   {on && <span className="bl-landed" data-testid="bill-landed">✓ landed</span>}
-                  {!reveal && (
-                    <button type="button" className={`arr-toggle bk-hint${peek[t.id] ? ' on' : ''}`} aria-pressed={!!peek[t.id]} onClick={() => setPeek({ ...peek, [t.id]: !peek[t.id] })} title="Peek at the Chinese" data-testid="bill-peek">
-                      💡
-                    </button>
-                  )}
                 </span>
               </li>
             );
@@ -172,27 +165,26 @@ function FriendConsole({ s, spec, sit, can, act, end }: {
   act: BodyProps['act'];
   end: (payer: BillPayer) => void;
 }) {
-  const [py, setPy] = useState(true);
-  const [en, setEn] = useState(false);
+  const [lang, setLang] = useCardLanguage('b');
+  const show: CardShow = s.phase === 'reveal' ? 'both' : lang;
+  const py = show !== 'en';
+  const en = show !== 'zh';
   const used = s.data.used ?? [];
   const Gloss = ({ w }: { w: ActivityWord }) => (
     <span className="bk-words">
-      <span className="bk-hz" lang="zh">{w.hanzi}</span>
+      {py && <span className="bk-hz" lang="zh">{w.hanzi}</span>}
       {py && <span className="bk-py">{w.pinyin}</span>}
       {en && <span className="bk-en">{w.english}</span>}
     </span>
   );
   return (
-    <div className="bk-staff" data-testid="bill-console">
+    <div className="bk-staff" data-testid="bill-console" data-lang={show}>
       <div className="bk-console-head">
         <span className="bk-ring" aria-hidden="true">🍽</span>
         <span className="bk-console-title">
           <span className="bk-hz" lang="zh">{sit.title.hanzi}</span> <span className="bk-incoming">· 账单 ¥{sit.amount}</span>
         </span>
-        <span className="bk-toggles">
-          <button type="button" className={`arr-toggle${py ? ' on' : ''}`} aria-pressed={py} onClick={() => setPy(!py)} data-testid="bill-toggle-py">拼</button>
-          <button type="button" className={`arr-toggle${en ? ' on' : ''}`} aria-pressed={en} onClick={() => setEn(!en)} data-testid="bill-toggle-en">EN</button>
-        </span>
+        {s.phase !== 'reveal' && <CardLangToggle lang={lang} set={setLang} testId="bill-console-lang" />}
       </div>
       <div className="bk-notes bl-stance" data-testid="bill-stance">
         <h4 className="bk-h4" lang="zh">你的角色 · your part</h4>
@@ -217,7 +209,7 @@ function FriendConsole({ s, spec, sit, can, act, end }: {
             >
               <span className="bl-tick-box" aria-hidden="true">{on ? '✓' : ''}</span>
               <span className="bl-tick-text">
-                <span className="bk-hz" lang="zh">{t.emoji} {t.say[0]?.hanzi}</span>
+                {py ? <span className="bk-hz" lang="zh">{t.emoji} {t.say[0]?.hanzi}</span> : <span aria-hidden="true">{t.emoji} </span>}
                 {py && <span className="bk-py">{t.say[0]?.pinyin}</span>}
                 <span className="bk-en">{t.english}</span>
                 {t.say.length > 1 && <span className="bl-also" lang="zh">也可以：{t.say.slice(1).map((w) => w.hanzi).join(' ')}</span>}
@@ -247,9 +239,9 @@ function FriendConsole({ s, spec, sit, can, act, end }: {
         <ul>
           {spec.host_phrases.map((w, i) => (
             <li key={i} className="now">
-              <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>
-              <span className="arr-word-py">{w.pinyin}</span>
-              <span className="arr-word-en">{w.english}</span>
+              {py && <span className="arr-word-hanzi" lang="zh">{w.hanzi}</span>}
+              {py && <span className="arr-word-py">{w.pinyin}</span>}
+              {en && <span className="arr-word-en">{w.english}</span>}
             </li>
           ))}
         </ul>

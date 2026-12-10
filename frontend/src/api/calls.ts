@@ -1,6 +1,7 @@
 /** API client for video calls (worker routes/calls.ts). */
 
 import { API_BASE, getAuthHeaders, authEvents, devWorkerOrigin } from './client';
+import type { GameBest } from '@shared/call-activities';
 import type { CallDetail, CallJoinInfo, CallListItem, CallInfo, CallReportWord } from '../types/calls';
 
 const API_PATH = `${API_BASE}/api`;
@@ -47,6 +48,11 @@ export function checkCallGoal(
   body: { name: string; line?: string | null; meaning?: string | null; fixed: string[]; sentence: string },
 ): Promise<{ ok: boolean; reason?: string; cached?: boolean }> {
   return request(`/calls/${callId}/goals/check`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** 🎲 The call's student's best per in-call game (the games menu's ★). */
+export function getGameBests(callId: string): Promise<{ student_id: string; bests: GameBest[] }> {
+  return request(`/calls/${callId}/game-bests`);
 }
 
 export function listCalls(opts: { relationshipId?: string; live?: boolean } = {}): Promise<{ calls: CallListItem[] }> {
