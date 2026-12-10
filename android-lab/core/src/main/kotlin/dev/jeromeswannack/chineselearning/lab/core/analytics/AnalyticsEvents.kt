@@ -183,6 +183,8 @@ object AnalyticsEvents {
         ev("call.directions_touch", "calls", listOf("city")),
         ev("call.prepared_activity_start", "calls", listOf("activity_kind", "position")),
         ev("call.layout", "calls", listOf("preset")),
+        ev("lesson_slot.created", "calls", listOf("count", "repeat", "duration_minutes"), server = true),
+        ev("lesson_banner.join", "calls", listOf("live", "phase", "role", "offline")),
         ev("call.view_mode", "calls", listOf("mode")),
         ev("call.view_bring", "calls", listOf("mode")),
         ev("call.view_join", "calls", emptyList()),

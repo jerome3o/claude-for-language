@@ -34,6 +34,8 @@ import { SendHomeworkSheet } from '../components/tutor/SendHomeworkSheet';
 import { FlaggedCardsSection } from '../components/tutor/FlaggedCardsSection';
 import { ClaudeChatsSection } from '../components/tutor/ClaudeChatsSection';
 import { LessonNotesSection } from '../components/tutor/LessonNotesSection';
+import { NextLessonLine } from '../components/lessons/NextLessonLine';
+import { ScheduledLessonsSection } from '../components/lessons/ScheduledLessonsSection';
 import { StudentProfileSection } from '../components/tutor/StudentProfileSection';
 import { PreparedActivitiesSection } from '../components/tutor/PreparedActivitiesSection';
 import { CoverageSection } from '../components/tutor/CoverageSection';
@@ -466,6 +468,7 @@ export function ConnectionDetailPage() {
               </div>
             </div>
           </div>
+          <NextLessonLine relationshipId={relId} role="tutor" />
           {(otherUser.about || otherUser.time_zone) && (
             <div className="td-person-about" data-testid="person-about">
               <PersonAbout about={otherUser.about} timeZone={otherUser.time_zone} compact />
@@ -511,6 +514,9 @@ export function ConnectionDetailPage() {
               />
             </section>
           )}
+
+          {/* Planned lesson times: when the "📞 Lesson with … now · Join" banner shows (docs/VIDEO_CALLS.md "Scheduled lessons") */}
+          <ScheduledLessonsSection relId={relId!} studentName={otherName} />
 
           {/* Activities prepared for the next call from this student's previous lessons (docs/VIDEO_CALLS.md "Prepared activities") */}
           <PreparedActivitiesSection relId={relId!} studentName={otherName} />
@@ -724,6 +730,7 @@ export function ConnectionDetailPage() {
             <PersonAbout about={otherUser.about} timeZone={otherUser.time_zone} />
           </div>
         )}
+        {!isClaudeRelationship && <NextLessonLine relationshipId={relId} />}
 
         {liveCallBanner}
         <div className="td-actions">

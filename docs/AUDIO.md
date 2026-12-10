@@ -18,7 +18,7 @@ so the pipeline got a provider layer and an admin page.
 | The providers (HTTP + decode + error classification) | `services/tts/providers.ts`: `minimaxProvider`, `azureProvider` (`buildAzureSsml`, `classifyAzureError`), `googleProvider` |
 | Limiter + account pause per provider | `durable/tts-limiter.ts`, one instance per `idFromName('minimax' \| 'azure' \| 'google')` |
 | Calls + fallback order | `services/audio.ts`: `callProviderTTS` (slot → call → report), `synthesizeOrdered`, `shouldTryNextProvider`, `combineProviderFailures` |
-| Admin | `routes/audio-settings.ts` (`GET|PUT /api/admin/audio/settings`, `POST /api/admin/audio/sample`), page `/admin/audio`, MCP `audio_settings_get` / `audio_settings_update` |
+| Admin | `routes/audio-settings.ts` (`GET|PUT /api/admin/audio/settings`, `POST /api/admin/audio/sample`, voice pool: `GET /api/admin/audio/minimax-voices`, `POST /api/admin/audio/pool-sample`), page `/admin/audio`, MCP `audio_settings_get` / `audio_settings_update` / `audio_minimax_voices` |
 
 **Settings** (`TtsConfig`):
 - `stored_order` — providers tried, in order, for clips that are **kept**: stored clips (word, card
@@ -29,6 +29,7 @@ so the pipeline got a provider layer and an admin page.
 - `upgrade_backup_clips` (default **on**) — see "Current" below.
 - `upgrade_backup_window_days` (1–60, default **null** = no limit) — with the upgrade on, remake only the
   backup clips of notes that come up within N days; see "Upgrade window" below.
+- `voice_pool` (default **[Radio Host]**) — the MiniMax voices new sentence clips are spread over; see "Voice pool" below.
 - per provider: `enabled`, `max_rpm` (hard cap; the limiter learns below it), `voices` for the roles
   `default` / `female` / `male`, `speed_factor`.
 A provider that is disabled or has no secrets is skipped at run time (still listed in the order).
@@ -121,7 +122,66 @@ one, so it counted as `old_voice` and the pump remade it — **with MiniMax** (~
 - **Counts**: `kinds.*.backup_kept` = the kept backup clips (outside the window when there is one),
   counted in `current`, not in `backlog`; `stored_clips.kept_backup_providers` names the providers.
 
-**Voices.** Stored clips use each provider's `default` voice. Conversation lines and chat
+### Voice pool (Dec 2026)
+
+Jerome: "I kind of want a diversity of accents… I only want Mandarin ones… keep them normal." Until Dec 2026 every
+stored clip was the one house voice (Radio Host). Now new **sentence** clips are spread over a pool of plain,
+standard-Mandarin MiniMax voices that he picks by ear; **word clips keep the house voice** (the card's own word stays
+in one familiar voice for tone work; the variety is in the example sentences, where hearing different speakers is
+the point).
+
+| Piece | Where |
+|---|---|
+| Curated voices (id, plain name, gender, one-line note) | `shared/tts/config.ts` `MINIMAX_POOL_VOICES` |
+| The curation rule, the effective pool, the pick | `shared/tts/voicePool.ts`: `voicePoolExclusion`, `effectiveVoicePool`, `pickPoolVoice` (tests `voicePool.test.ts`) |
+| Setting | `TtsConfig.voice_pool: [{ id, speed_factor }]` (default `[Radio Host]`), validated by `mergeTtsConfig` (curated ids only, ≤ 12, factor 0.8–1.2) |
+| "Current" + making clips | `services/tts/config.ts` `voicePoolSpecs` → `StoredClipPolicy.pool`; `services/tts/clips.ts` `poolVoiceFor`; `services/audio.ts` `TTSOptions.poolVoice` (tests `tts-voice-pool.test.ts`) |
+| Admin | `/admin/audio` → **Voice pool** card; `GET /api/admin/audio/minimax-voices`, `POST /api/admin/audio/pool-sample`; MCP `audio_settings_update { voice_pool }`, `audio_minimax_voices` |
+
+- **Which voices may be in it.** Only MiniMax's `Chinese (Mandarin)_…` system voices, kept to adult, neutral, clear
+  speakers: Radio Host (house), News Anchor, Male Announcer, Gentleman, Sincere Adult, Reliable Executive, Gentle Youth,
+  Mature Woman, Kind-hearted Auntie, Warm-hearted Aunt. Left out by `voicePoolExclusion` (matched on the id, the name
+  and MiniMax's description): Cantonese; dialects / regional accents (HK Flight Attendant, Southern Young Man, anything
+  describing a dialect or region); children, teens and every "Boy" / "Girl" voice (Crisp Girl, Soft Girl, Intellectual
+  Girl, Bashful Girl…, Straightforward Boy, Pure-hearted Boy); elderly voices (Humorous Elder, Kind-hearted Elder,
+  Gentle Senior); cute / sweet / soft / breathy / whispering styles (Sweet Lady, Warm Bestie, Cute Spirit, Lyrical Voice,
+  Wise Women — the last by the denylist, its name gives nothing away); character / role voices (Stubborn Friend,
+  Unrestrained Young Man, Arrogant Miss). The older non-"Chinese (Mandarin)" ids (presenter_female, female-yujie…) are
+  not offered. A test keeps the curated list clean of every rule.
+- **Which voice a sentence gets.** `pickPoolVoice(pool, sentence text)`: FNV-1a of the text, so a sentence keeps its
+  voice (the tutor's note and every student copy, a remade clip). With both genders in the pool, half the sentences go
+  to each, then a voice of that gender; so a male-heavy pool still sounds balanced. Applies to sentence-set rows and
+  card sentence clues (`kind` `sentence` / `clue`) made by `ensureClip`; never to words; a pool of one voice changes
+  nothing (no `poolVoice` is passed).
+- **Speed.** Every pool voice speaks at the card speed (0.6, or `TTS_SPEED_OVERRIDE`) × its `speed_factor` (default 1;
+  0.8–1.2 for a voice that is noticeably faster or slower), MiniMax's `voice_setting.speed`.
+- **Never stale (the rule that matters).** Each pool voice's settings hash is `settingsHash(model, voice, speed)` — the
+  house voice's own formula, so the house voice's hash is unchanged — and every pool hash is in `acceptableHashes`.
+  So **adding voices marks no existing clip stale** and triggers no re-generation of the 100k+ clips; a MiniMax clip
+  in any pool voice on the current model is current. Taking a voice OUT of the pool, or changing its speed factor,
+  makes that voice's clips `old_voice` (remade by the backfill in a voice still in the pool) — say so before doing it.
+  Changing the house voice is unchanged (every clip remade).
+- **Backups.** The pool is MiniMax-only: when Azure stands in, it speaks its own default voice and records its own
+  hash, exactly as before (`synthesizeOrdered` applies the pool voice to MiniMax only).
+- **The per-user voice gender** (`users.voice_gender`, `admin_set_user_voice_gender`) is unaffected: it is the
+  *sender's* voice when their chat messages are read aloud (and the learner's part in audio lessons), through the
+  conversation voices, never a stored clip. Stored clips are shared (one clip per sentence row, shared with student
+  copies), so they cannot follow a per-user preference.
+- **Admin page** (`/admin/audio` → Voice pool): every curated voice with a ▶ sample, a checkbox and, when ticked, a
+  speed factor; the house voice is always ticked; "In the pool: n female · m male"; **Check MiniMax's voice list**
+  shows MiniMax's live list with what the rule leaves out and why. Saved with the other settings (sticky Save).
+- **Samples**: `POST /api/admin/audio/pool-sample { voice, speed_factor? }` → `POOL_SAMPLE_TEXT`
+  (我们明天早上一起去公园散步吧。) in that voice at the card speed × factor, through `callProviderTTS` (MiniMax's limiter,
+  interactive), made ONCE and kept in R2 `voice-samples/pool-v1/<voice>-<speed>.mp3` (the page also keeps it for the
+  visit), so replaying costs nothing. Cost-guard group `tts`. E2E stand-in (silent clip) checked first.
+- **MiniMax's list**: `GET /api/admin/audio/minimax-voices` calls `POST https://api.minimax.io/v1/get_voice
+  { voice_type: "system" }` (key in the Authorization header, never logged) and returns the `Chinese (Mandarin)_` voices
+  with MiniMax's description, `curated`, `in_pool`, `excluded` (the reason) and `missing_from_minimax`. No TTS cost.
+  E2E stand-in checked first.
+- **Devices**: nothing changes. Both apps play stored clips by R2 key (web `cachedAudio`, Lab `files/audio/<key>`); a
+  sentence clip in another voice is just another key.
+
+**Voices.** Stored clips use each provider's `default` voice (sentence clips: a pool voice, above). Conversation lines and chat
 read-aloud still pick a MiniMax catalogue voice (`shared/lesson/voices.ts`, `shared/chats/voice.ts`
 — unchanged on both apps); MiniMax speaks it as is, another provider maps it by the catalogue
 voice's **gender** to its `female` / `male` voice (`voiceRole`, `providerVoice` in
