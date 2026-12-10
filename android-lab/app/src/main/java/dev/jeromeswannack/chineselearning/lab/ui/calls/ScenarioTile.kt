@@ -60,7 +60,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
  * 🎬 Scenario games — web components/calls/activities/ScenarioView.tsx; docs/VIDEO_CALLS.md "Scenario games".
  * The student (a) has his secret card and his notes, the tutor (b) her console and her form. Each side has an
  * EN / 中文 switch (remembered on this device per side): the student starts in EN — English ONLY, no hanzi, no
- * pinyin — the tutor in 中文 (hanzi with pinyin). ✓ Check (either) marks every field on both screens with stars;
+ * pinyin — the tutor in 中文 (hanzi with pinyin). ✓ Check (either) marks every field on both screens (the ★ are the tile's);
  * then both cards and every field show in Chinese + pinyin + English (the answer key).
  *
  * Dealt from the session (Scenarios.dealOf) — the same as the web and the room. Never crashes the call: every
@@ -357,8 +357,8 @@ private fun Typed(s: ActivitySession, f: ScenarioField, value: String, mayEdit: 
 private fun CheckList(s: ActivitySession, round: ScenarioRound, checks: List<ScenarioFieldCheck>) {
     val right = checks.count { it.verdict == Scenarios.RIGHT }
     val all = right == checks.size
+    // The round's ★ are the tile's one stars line (PlayStars, with "New best!"): only the count here.
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("scenario-score")) {
-        StarsText(Scenarios.starsFor(right, checks.size), size = 28)
         Text("${if (all) "🎉 " else ""}$right / ${checks.size} right", color = if (all) S_RIGHT else S_WRONG, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }
     val spec = s.spec
