@@ -25,7 +25,10 @@ import './ToneCheck.css';
 /** Re-render whenever a tone check lands (they live outside React, keyed by take). */
 export function useToneCheckTick(): number {
   const [tick, bump] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => onToneCheckChange(bump), []);
+  useEffect(() => {
+    const off = onToneCheckChange(bump);
+    return () => { off(); };
+  }, []);
   return tick;
 }
 

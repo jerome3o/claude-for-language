@@ -4329,7 +4329,8 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
   the tone check is out — at most ~4 s after the take), the homework pass's Got it / Not yet suggestion. **It never
   rates the card**: the rating buttons are as they were, and he rates as he likes (the same as any ✗ spoken answer).
   A Claude-checked sentence (Hard mode) is tone-checked on top of Claude's verdict.
-- **Shown in the "You said" row** (web `YouSaidRow toneCheck` + `components/study/ToneCheck.tsx` `ToneCheckStrip`;
+- **Shown in the "You said" row** — only when the transcript ACCEPTED the answer (where the check can change the
+  verdict; a wrong answer's row already says what differs, and stays as compact as before) (web `YouSaidRow toneCheck` + `components/study/ToneCheck.tsx` `ToneCheckStrip`;
   Lab `SpokenResultRow(toneCheck)` + `ui/study/ToneCheckUi.kt`): under the row, the EXPECTED characters, each coloured
   ✓ (green) / **tone** ✗ (yellow) / **sound** ✗ (red) / **missed** (red, dotted), a flagged one with the pinyin he
   should have said (the card's own pinyin when it lines up per character, else the device's, with the 一 / 不 changes —

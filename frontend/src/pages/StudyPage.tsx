@@ -2393,7 +2393,8 @@ export function StudyCard({
               source: spokenBack.source,
               where,
             }}
-            toneCheck={answerTone?.state ? { state: answerTone.state, syllables: answerToneSyllables, onPlay: playToneReference } : null}
+            // Only where it can change the verdict: an answer the transcript accepted (a wrong one says so already).
+            toneCheck={answerTone?.state && isAcceptedVerdict(spokenBack.verdict) ? { state: answerTone.state, syllables: answerToneSyllables, onPlay: playToneReference } : null}
           />
           {/* The word used in a sentence: the example he translated (to compare) + the instant read of his sentence. */}
           {productionAttempt && (

@@ -1657,7 +1657,8 @@ private fun CardBack(
         ToneCheckTracking.settled(path, rowTone ?: rowTakePath.let { ui.extras.toneChecks[it] }.takeIf { !rowToneFits }, rowToneFits, v, view.card.cardType, source == "practice",
             if (pass != null) mapOf("where" to "homework") else emptyMap(), dev.jeromeswannack.chineselearning.lab.data.ToneCheckStore.mode.value)
     }
-    val toneArgs = rowTone?.let { t ->
+    // Shown only where it can change the verdict: an answer the transcript accepted (a wrong one says so already).
+    val toneArgs = rowTone?.takeIf { spokenRow != null && AnswerKey.isAccepted(spokenRow.second) }?.let { t ->
         ToneCheckRowArgs(t, toneSyllables) { issue ->
             dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.tone_check_play", mapOf("card_type" to view.card.cardType, "issue" to issue) + (if (pass != null) mapOf("where" to "homework") else emptyMap()))
             val ex = productionExample?.takeIf { t.reference != note.hanzi.trim() }
