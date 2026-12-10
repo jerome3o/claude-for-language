@@ -286,6 +286,16 @@ testAuth.post('/call-lesson-report', async (c) => {
 });
 
 /**
+ * POST /api/test/game-feedback — run the call queue's `game_feedback` job now (the stand-in answers; E2E + screenshots
+ * don't wait for the queue). Body: { call_id }.
+ */
+testAuth.post('/game-feedback', async (c) => {
+  const b = await c.req.json<{ call_id: string }>();
+  const { runGameFeedback } = await import('../services/calls/game-feedback');
+  return c.json(await runGameFeedback(c.env, b.call_id));
+});
+
+/**
  * POST /api/test/chat-auto-check — run the chat auto-check on a message with a
  * canned answer instead of Claude (E2E + screenshots): the real store +
  * `message_updated` path. Body: { message_id, result? } where result is the

@@ -192,6 +192,11 @@ Endpoints (rows live in `quests`):
 - `POST /api/quests/:id/complete` - Record a finished play-through (`{ moves }`)
 - `DELETE /api/quests/:id` - Delete a quest
 
+### Tone ear (`worker/src/routes/tone-ear.ts`, `services/tone-ear.ts`, page at `/practice/tones`; docs/TONES.md)
+
+- `GET /api/tone-ear/sentences` → `{ sets: [{ groupKey, sentences: [{ id, frame, fills: [{ hanzi, sentence, pinyin, translation }], ambiguous }] }], pending }` — every ready tone-mate group's In a sentence frames
+- `POST /api/tone-ear/sentences` → the same + `queued` — opening Tone ear: queues the groups without frames (his exact tone mates, studied first, at most 6 a day) on the `sentence-set-queue` (`{ kind: 'tone_ear' }`); cost guard `ai`; E2E: written at once by the stand-in
+
 ### Picture hunt (看图找词; `worker/src/services/picture-hunt.ts`, `routes/picture-hunts.ts`, page at `/picture-hunt`, play at `/picture-hunt/:id`)
 Type the Chinese names of things in a picture; each right answer lights up that object. Built like quests on
 **`picture-hunt-queue`** (`runPictureHuntJob`, `progress` breadcrumb, stale builds marked failed after 20 min, Retry):

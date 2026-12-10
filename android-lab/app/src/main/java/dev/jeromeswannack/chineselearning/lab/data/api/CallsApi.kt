@@ -146,6 +146,8 @@ data class CallDetailDto(
     val activities: List<CallActivityDto> = emptyList(),
     /** 🎯 Structures the student aimed to use in the lesson (shared/calls/goals.ts CallGoal JSON; parse with core CallGoals). */
     val goals: JsonArray = JsonArray(emptyList()),
+    /** 🎲 Game feedback for the lesson's in-call games (shared/call-activities/gameFeedback.ts), oldest first. */
+    val game_feedback: List<dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback.Item> = emptyList(),
 )
 
 /** One in-call activity's record (worker services/calls/activities.ts `CallActivityResult`); [summary] = core ActivitySummary. */
@@ -263,6 +265,23 @@ suspend fun Api.checkCallGoal(id: String, body: GoalCheckBody): GoalCheckDto = p
 data class GameBestsDto(val student_id: String = "", val bests: List<dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest> = emptyList())
 
 suspend fun Api.gameBests(id: String): GameBestsDto = get("${callPath(id)}/game-bests")
+
+/** 🎲 Game feedback: a finished round from the student's phone (POST /api/calls/:id/game-feedback). */
+@Serializable
+data class GameRoundBody(
+    val session_id: String,
+    val activity_id: String,
+    val activity_title: String,
+    val round: Int,
+    val round_title: String,
+    val heard: String,
+    val english: List<String>,
+)
+
+@Serializable
+data class GameRoundResultDto(val verdict: String = "none", val waiting: Int = 0)
+
+suspend fun Api.postGameRound(id: String, body: GameRoundBody): GameRoundResultDto = post("${callPath(id)}/game-feedback", body)
 
 /** Homework is made once per LESSON: an existing (not failed / cancelled) job for any of its calls comes back with `existing`. */
 suspend fun Api.makeCallHomework(id: String): CallHomeworkResultDto = post("${callPath(id)}/homework", CallHomeworkRequest())

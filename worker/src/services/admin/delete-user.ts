@@ -105,6 +105,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'call_goals', sql: `DELETE FROM call_goals WHERE call_id IN ${CALLS} OR student_id = ?1` },
   // 🎲 The student's best per in-call game (migration 0178).
   { label: 'call_game_bests', sql: `DELETE FROM call_game_bests WHERE user_id = ?1` },
+  // 🎧 Tone ear's sentence frames per tone-mate group (migration 0179).
+  { label: 'tone_ear_sentences', sql: `DELETE FROM tone_ear_sentences WHERE user_id = ?1` },
 
   // Video calls (no foreign keys): segments → chunks → pieces → calls.
   // 🎧 Real voices lesson sources of those pieces (ref 'call:<piece id>').

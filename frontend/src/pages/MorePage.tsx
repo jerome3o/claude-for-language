@@ -163,6 +163,7 @@ export function MorePage() {
           <NavRow icon="✍️" label="Write characters (preview)" desc="Stroke order, checked stroke by stroke" to="/practice/strokes" />
           <NavRow icon="🎮" label="Quests" desc="Carry out instructions in a tiny world" to="/quests" />
           <NavRow icon="🔎" label="Picture hunt" desc="看图找词 · Name what you see in a picture" to="/picture-hunt" />
+          <NavRow icon="🎧" label="Tone ear (听声调)" desc="Hear a word, tap which one — your words that differ by tone" to="/practice/tones" />
           <NavRow icon="📅" label="Dates by ear (听日期)" desc="Hear a date, tap it in — how many in a minute?" to="/practice/dates" />
           <NavRow icon="💬" label="Conversation helper (beta)" desc="Talking with someone? New words pop up as they say them" to="/conversation" />
           <NavRow icon="📱" label="Phone practice" desc="手机练习 · Book trains, order food, call a car on a Chinese phone" to="/phone" />

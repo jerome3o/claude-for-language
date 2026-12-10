@@ -187,14 +187,18 @@ class CallViewModel(private val app: LabApp, val callId: String) : ViewModel() {
     }
 
     /** 🇬🇧 Chinese only (docs/VIDEO_CALLS.md "the English check"): my mic → English flags while a game runs. */
-    val englishCheck = dev.jeromeswannack.chineselearning.lab.data.calls.GameEnglishCheck(app, media.mic, viewModelScope, send = { a -> controller.act(a) })
+    val englishCheck = dev.jeromeswannack.chineselearning.lab.data.calls.GameEnglishCheck(app, media.mic, viewModelScope, send = { a -> controller.act(a) }, callId = callId)
 
     init {
         viewModelScope.launch {
-            kotlinx.coroutines.flow.combine(controller.state, myId) { s, id -> listOf(s.activity, s.phase == CallPhase.LIVE, s.micOn && s.hasMic, id.ifEmpty { s.myUserId }) }
+            kotlinx.coroutines.flow.combine(controller.state, myId) { s, id ->
+                val me = id.ifEmpty { s.myUserId }
+                // 🎲 Game feedback: the student's phone (no tutor in the call, or I am not the tutor).
+                listOf(s.activity, s.phase == CallPhase.LIVE, s.micOn && s.hasMic, me, s.tutorId.isNullOrEmpty() || s.tutorId != me)
+            }
                 .distinctUntilChanged()
-                .collect { (a, live, mic, id) ->
-                    app.safely("english check") { englishCheck.update(a as dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession?, live as Boolean, mic as Boolean, id as String) }
+                .collect { (a, live, mic, id, student) ->
+                    app.safely("english check") { englishCheck.update(a as dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession?, live as Boolean, mic as Boolean, id as String, student as Boolean) }
                 }
         }
     }
@@ -310,6 +314,7 @@ fun CallRoute(nav: LabNav, id: String) {
     val wordPopup by vm.wordPopups.popup.collectAsStateWithLifecycle()
     val chineseOnly by vm.englishCheck.chineseOnly.collectAsStateWithLifecycle()
     val englishState by vm.englishCheck.state.collectAsStateWithLifecycle()
+    val roundVerdicts by vm.englishCheck.verdicts.collectAsStateWithLifecycle()
     val askScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK && r.data != null) vm.controller.startScreenShare(r.data!!)
     }
@@ -377,6 +382,7 @@ fun CallRoute(nav: LabNav, id: String) {
             wordPopup = wordPopup,
             chineseOnly = chineseOnly,
             englishCheck = englishState,
+            roundVerdicts = roundVerdicts,
         ),
         CallActions(
             onBack = nav::back,

@@ -391,6 +391,23 @@ export function appPinyin(hanzi: string, readings: Readonly<Record<string, strin
 }
 
 /**
+ * `appPinyin` of `before + word + after` with the word read as `wordPinyin` (its card's own reading — 🎧 Tone ear's
+ * filled sentences, docs/TONES.md: the word's tones must be the card's, never pinyin-pro's guess). The rest is the
+ * segmenter's words; the line is joined by word and capitalised like `appPinyin` (`wordsPinyinLine`).
+ */
+export function appPinyinWithWord(before: string, word: string, wordPinyin: string, after: string): string {
+  const words = (text: string) => (text ? segmentChinese(digitsToHanzi(text), segmentDictionary(), { pinyinOf: runSyllables }) : []);
+  try {
+    const all = [...words(before), { text: word, pinyin: wordPinyin.toLowerCase() }, ...words(after)];
+    const line = wordsPinyinRaw(all);
+    if (line) return casedPinyinLine(before + word + after, pinyinWithoutHanzi(line));
+  } catch {
+    // The plain line below.
+  }
+  return appPinyin(before + word + after);
+}
+
+/**
  * `appPinyin`, with CC-CEDICT (the `CHAR_DICT` assets, `pinyinSources`) asked for any character pinyin-pro doesn't
  * know — its first reading goes in the line instead of the character being left out.
  */

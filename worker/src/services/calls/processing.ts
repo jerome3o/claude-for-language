@@ -24,6 +24,7 @@ import { lessonGoals } from './goals';
 import { advanceLessonProcessing, getLesson, lessonCalls, lessonMaterial } from './lessons';
 import { prepareAfterLesson, runPrepareJob } from '../prepared-activities/run';
 import { enqueueRealVoicesIndex } from '../real-voices/job';
+import { runGameFeedback } from './game-feedback';
 
 export async function advanceCallProcessing(env: Env, callId: string): Promise<void> {
   const call = await getCall(env.DB, callId);
@@ -282,4 +283,5 @@ export async function handleCallQueueMessage(env: Env, body: CallProcessingMessa
   else if (body.kind === 'report') await processReport(env, body.callId);
   else if (body.kind === 'lesson_report') await processLessonReport(env, body.lessonId);
   else if (body.kind === 'prepare_activities') await runPrepareJob(env, body.jobId);
+  else if (body.kind === 'game_feedback') await runGameFeedback(env, body.callId);
 }

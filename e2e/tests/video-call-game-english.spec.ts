@@ -134,6 +134,8 @@ test('Chinese only: English in a round is flagged on both screens and costs a st
   await sp.getByTestId('games-chinese-only-switch').uncheck();
   await pickGame(sp, 'bill-dinner');
   for (const p of [tp, sp]) await expect(p.getByTestId('activity-chinese-only')).toHaveCount(0, { timeout: 15000 });
-  await sp.waitForTimeout(500);
-  expect(await sp.evaluate(() => typeof (window as unknown as { __gameEnglishSay?: unknown }).__gameEnglishSay)).toBe('undefined');
+  // (The student's mic still listens — 🎲 game feedback — but English is no longer flagged.)
+  await say(sp, '这个 how do you say 杯子');
+  await sp.waitForTimeout(1500);
+  for (const p of [tp, sp]) await expect(p.getByTestId('game-english')).toHaveCount(0);
 });
