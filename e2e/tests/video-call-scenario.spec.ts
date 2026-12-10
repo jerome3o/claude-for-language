@@ -149,7 +149,7 @@ test('milk tea: an English card vs a Chinese console; ✓ Check marks both forms
   }
   for (const [id, want] of hers.slice(1)) await fill(tp, id, want);
 
-  // Either checks — here the tutor. Both screens: right / wrong per field, stars, both cards in both languages.
+  // Either checks — here the tutor. Both screens: right / wrong per field, the stars once, both cards in both languages.
   await tp.getByTestId('scenario-check-btn').click();
   const total = mine.length + hers.length;
   const right = total - 1;
@@ -159,8 +159,12 @@ test('milk tea: an English card vs a Chinese console; ✓ Check marks both forms
     await expect(p.locator(`[data-testid="scenario-check-row"][data-field="${firstId}"]`)).toHaveAttribute('data-verdict', /wrong|missing/);
     await expect(p.getByTestId('scenario-answer-key')).toBeVisible();
     await expect(p.locator('[data-testid="scenario-answer-key"] .bk-hz').first()).toBeVisible();
+    // The round's stars show ONCE: the tile's line (with "New best!"), not a second line beside the check.
+    await expect(p.getByTestId('activity-stars')).toHaveCount(1);
+    await expect(p.getByTestId('scenario-stars')).toHaveCount(0);
+    await expect(p.locator('[data-testid="activity-tile"] [aria-label$="of 3 stars"]')).toHaveCount(1);
   }
-  const stars = Number(await sp.locator('[data-testid="scenario-score"] [data-testid="scenario-stars"]').getAttribute('data-stars'));
+  const stars = Number(await sp.getByTestId('activity-stars').getAttribute('data-stars'));
   expect(stars).toBe(right / total >= 0.7 ? 2 : right / total >= 0.4 ? 1 : 0);
   // After the check the student's own card shows its Chinese too (the answer key).
   await expect(sp.getByTestId('scenario-side-a')).toHaveAttribute('data-lang', 'both');

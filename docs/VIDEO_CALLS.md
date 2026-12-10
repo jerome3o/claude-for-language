@@ -905,6 +905,69 @@ by `android-lab/parity/fixtures/call-games.ts`).
   specs; `e2e/tests/fixtures/games-menu.ts` starts a game through the menu's search); Lab `CallGamesParityTest`, Roborazzi
   `lab-act-26b…26d`.
 
+### 🇨🇳 Chinese only: the English check (Dec 2026)
+
+Jerome: "When playing a game on a video call, we should check whether any English was used to negotiate or ask what
+words mean, and flag that in the results / score — lose a star, or a little flag that says it doesn't really count
+because you used English — so it forces you to just use Chinese."
+
+- **The switch** — the games menu (web `ActivityPickerSheet`, Lab `ActivityPickerSheet`) has **🇨🇳 Chinese only (English
+  costs a star)**, per device (`call-games-chinese-only`, web localStorage / Lab `ConversationStore` switch), **ON by
+  default**. It is sent with the start: `activity_start { activity_id, chinese_only: true }` → the session carries
+  `chinese_only: true` and `english: []` (`startActivity`'s `chineseOnly`; never on a role-play or Review together, which
+  have no score). One switch for every game (not one per game): the starter's switch decides for the game started.
+- **Listening** — while a game with `chinese_only` runs (not `done`), the call is live, I hold a role and my mic is on,
+  MY OWN mic streams to **Soniox real-time with language identification** — the conversation helper's stream (web
+  `ConversationStream` + `hooks/useGameEnglishCheck.ts`, its own MediaRecorder; Lab `data/calls/GameEnglishCheck.kt` + a
+  fourth `MicTap` consumer feeding a `ConversationListener`), a temporary `{ purpose: 'call' }` key per segment. Each
+  person's device only reports their own mic, so there is no diarization and both people are checked (the tutor's web
+  client streams too; so does the Lab). Muted = nothing streamed. No key, no live provider, Soniox down → the tile says
+  "🇬🇧 English check unavailable right now — the game plays on as normal" and nothing else changes; the game is never
+  blocked. Cost: ≈ $0.12 an hour of game per unmuted mic (when 🔔 Word pop-ups are on too, the mic is streamed twice —
+  a follow-up could share one stream).
+- **The one rule** — `shared/call-activities/englishCheck.ts` (Lab `core/…/calls/GameEnglish.kt`, parity-tested by
+  `parity/fixtures/game-english.ts` → `GameEnglishParityTest`). Final tokens are folded into English RUNS (tokens labelled
+  `en`, or Latin text with no label; Han text or another label ends a run; spaces / punctuation / digits only split words;
+  `<end>` ends it); a run is a **stretch that counts** when it has `minWords` counted words — not fillers / loanwords
+  (`ENGLISH_IGNORE_WORDS`: OK, yeah, bye, sorry, WeChat, app, KTV…), not single letters, not ALL-CAPS acronyms, not a
+  Capitalised word inside the stretch (a name) — its words have Soniox confidence ≥ `minConfidence` (low-confidence
+  words are dropped as noise) and the counted words have ≥ `minLetters` letters. `ENGLISH_RULE_CALL` = 2 words, 0.5, 5
+  letters. "我想 order 一杯咖啡" and "OK 好的" don't count; "这个 how do you say 杯子" does.
+- **The room** — the device sends `activity_action { type: 'english', text, words }` (throttled like the form games).
+  The engine (`reduceActivity`, `mayAct`: either player, not role-plays / review) keeps it only while a round is being
+  PLAYED (`phase === 'play'`, `chinese_only`), at most `MAX_ENGLISH_FLAGS` (30): `english[] { id: en<v>, round, by,
+  text (≤ 120), words, at }`. English after ✓ Check / at the results costs nothing. `english_dismiss { id }` — **"That
+  wasn't English"**, either player, any phase (also on the results) — sets `dismissed_by`. Reset round / swap roles drop
+  that round's flags; Play again drops them all.
+- **Stars** (`shared/call-activities/stars.ts` + `games.ts`, Lab `CallGames.kt`, parity-tested): a play with counted
+  (not dismissed) English loses **one star** (never below 0) — the round's for round games, the session's for the
+  one-question kinds (describe, quiz, dictation, build, directions). `GameScore` carries `english` (flags in the play) and
+  `penalty` (stars lost, 0 / 1); `sessionBest`, `playScore`, `isNewBest` and `englishStarsLost` all apply it, so the
+  CallRoom's `call_game_bests` keeps the reduced stars (`recordGameBest` re-runs when the flags change, and the MAX
+  takes the star back after a dismiss). The summary gets `english { flags, dismissed, stars_lost, lines }` ("Round 2 ·
+  Jerome: “how do you say”") and a scenario summary's stars are reduced too. Known limit (pre-existing, not new): for the
+  one-question kinds the best is written as rounds come in and keeps its MAX, so English in a later round of an already
+  recorded ★★★ session does not lower the stored best.
+- **On screen** (web `ActivityTile` `EnglishFlags`, Lab `EnglishFlags`): a 🇨🇳 in the tile's title bar; during the round
+  a small blue card **🇬🇧 English used ×N** — "This round loses a ⭐" (the game, for one-question kinds) — with each
+  stretch, who said it ("you" / the name) and **That wasn't English**; at the round's end the stars line says **−1 ⭐ for
+  English**; on the results every flag of the game (with its round). A dismissed line is struck through "✓ not counted".
+  The English text is shown only to the two people in the call and kept with the lesson (the summary); it never goes to
+  analytics.
+- **Analytics** — `call.game_english { activity_kind, words, role }`, `call.game_english_dismiss { activity_kind, mine,
+  phase }`, `call.game_english_listen { state, reason }` — never the words.
+- **Tests** — `shared/call-activities/englishCheck.test.ts`, `games.test.ts` ("Chinese only"),
+  `worker/src/durable/__tests__/call-room-activities.test.ts` (best 2★ with English, 3★ after the dismiss; refused
+  without the switch), `e2e/tests/video-call-game-english.spec.ts` (two browsers; seam `window.__gameEnglishTest = true`
+  → no stream, `window.__gameEnglishSay(text)` feeds a sentence as Soniox tokens through the shared rule), Lab
+  `GameEnglishParityTest`, `CallGamesParityTest`, `CallActivitiesParityTest` (English actions in the catalogue runs),
+  Roborazzi `lab-act-95…96`.
+- **Follow-ups** — (1) **"Say it in Chinese"** and natural-Chinese hints come with the after-the-call game feedback
+  (each English stretch → how to say it in Chinese), not in the instant result. (2) **In person** (`claude/in-person-games`,
+  one host phone hearing both people and the room): reuse `foldEnglishMessage` with `ENGLISH_RULE_IN_PERSON` (3 words,
+  confidence 0.7, 9 letters) on the host's single stream, attribute flags to the round only (no speaker), and keep the
+  same result UI and dismiss — background noise is the reason for the stricter rule.
+
 ### Arrange the room (摆一摆)
 
 An asymmetric-information game: Jerome has to understand where things go from what his tutor says.
@@ -1264,7 +1327,8 @@ older games). Each sits in its category of the games menu (`category`, travel by
   actor's role; the value is validated — a known option, a number / digits / a time, ≤ 20 chars; the room's token bucket limits it).
   **✓ Check** = `reveal`, either player: every field right / wrong / missing on both screens; result `items_right` / `items_total`
   (fields), `correct` = all right, `detail` one line per field, `variant`. **Stars** per round (`starsFor`, generic for any kind with
-  items right / total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else ☆.
+  items right / total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else ☆. A checked round shows its ★ ONCE — the tile's generic
+  stars line (with "🏆 New best!" + confetti); the check itself shows only "n / m right" (web `ScenarioView`, Lab `ScenarioTile`).
 - **EN / 中文** (per viewer, remembered on the device per side — web `useCardLanguage` (hooks/useCardLanguage.tsx, shared with the other card games), Lab
   `ScenarioLangStore`): the **student starts in EN = English ONLY** (card, labels, chips, phrases, the round title, the tile's
   title bar — no hanzi, no pinyin, no peek); **中文** = hanzi with pinyin under; **the tutor starts in 中文**. After ✓ Check the
@@ -1651,6 +1715,60 @@ API: `GET /api/push/config` (`public_key`, `call_alerts`, `subscriptions`), `POS
 /api/push/subscriptions`, `POST /api/push/test`, `PUT /api/profile/call-alerts`; `call_alerts` is on
 `/api/auth/me`.
 
+## 📞 Scheduled lessons: the "join the lesson" banner (Dec 2026)
+
+The learner asked: "My tutor can plan lesson times, and when the lesson time is on I get a little banner in
+the web app to join the lesson." There is no seriousness to a slot — it only decides **when a banner shows**.
+No reminders, attendance, billing or calendar sync.
+
+- **A slot** = { relationship, start (UTC ISO), duration (default 60 min), optional note } — table
+  `scheduled_lessons` (migration 0183). The tutor plans, moves and cancels; **both** people list them; nobody
+  else sees anything (the API checks the relationship, `worker/src/routes/scheduled-lessons.ts`). Times are
+  stored as UTC and shown in the viewer's own time zone. **Repeat weekly × N** (up to 26) just creates N rows
+  (one `series_id`), keeping the planner's wall-clock time across daylight-saving changes (the request carries
+  the planner's IANA `time_zone`; `weeklyLessonStarts`).
+- **Why not the lesson log**: `tutor_lesson_log` records lessons that HAPPENED; its newest row anchors "since
+  last lesson" in Insights and logging copies notes into the student's lesson notes. Future rows there would
+  break both, so slots have their own small table. The homework **default due date** ("the next lesson",
+  `defaultHomeworkDueDate`) reads both: logged lessons and scheduled ones (web Send homework sheet, MCP send
+  tools, Lab send sheet).
+- **The time rule — ONE pure function**: `shared/calls/scheduledLessons.ts` (`pickLessonBanner`, `nextLesson`,
+  `upcomingLessons`, `lessonBannerOpen`), ported to the Lab as `core/…/calls/ScheduledLessons.kt` and
+  parity-tested (`parity/fixtures/scheduled-lessons.ts` → `ScheduledLessonsParityTest`). The banner shows from
+  **10 minutes before the start until the end** (`LESSON_BANNER_LEAD_MS`): "📞 Lesson with Minghui in 5 min"
+  before the start, "📞 Lesson with Minghui now" after. Epoch milliseconds throughout, so DST never moves a
+  window. Not for a lesson dismissed with ✕ (remembered on the device, per lesson), nor for a relationship
+  whose call I'm already in, nor one the call banner ("Minghui is calling — Join") already announces.
+- **Where**: a slim bar above every main screen, for the student AND the tutor (web
+  `components/lessons/LessonBanner.tsx`, rendered once in `App.tsx` in the page flow, so it pushes the page
+  down and never covers anything; Lab `ui/calls/LessonBanner.kt` in the shell's top slot). Not on full-screen
+  pages (`isImmersiveRoute`) — never over a study session's rating buttons, never in a call. Sheets keep their
+  footer at the bottom; the bar is at the top.
+- **Join** joins the relationship's live call when there is one, otherwise starts it (`POST /api/calls`, the
+  same as 📹 Video call, which also notifies the other person). Offline it says "You're offline — joining the
+  lesson needs the network." The list itself works offline: the last synced list is kept on the device (web
+  localStorage per account, refreshed every 5 min while visible; Lab SharedPreferences, refreshed by the shell).
+- **"📅 Next lesson: Thu 9:00"**: on the student's Home ("Next lesson with Minghui: Today 9:00"), on the
+  tutor's student page (under the header) and on the student's tutor page.
+- **Planning**: the tutor's student page has a **Lessons** section — upcoming slots (🗑 to cancel) and
+  **＋ Add** (date, time, length 30 / 45 / 60 / 90 min, repeat weekly × N, note; the Save row in
+  `.sheet-footer`, Lab `LabFormSheet`). MCP: `schedule_lesson` (student by name or relationship_id; local
+  date + time + time_zone or ISO), `list_scheduled_lessons`, `update_scheduled_lesson`,
+  `cancel_scheduled_lesson`, and the learner's `list_my_scheduled_lessons` (docs/MCP.md). Scheduling is not
+  sending content, so the create-then-send `confirm` rule does not apply — but the student must be named.
+- **Analytics**: `lesson_slot.created` (server; count, repeat, duration_minutes) and `lesson_banner.join`
+  (phase, role, live = a call was already on, offline).
+
+API (both sides read; the tutor writes):
+- `GET /api/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — mine in every active relationship, not
+  ended (include_past: also the last 30 days); each row has `my_role`, `other_user_id`, `other_user_name`
+- `GET /api/relationships/:relId/scheduled-lessons[?include_past=1]` → `{ lessons, now }`
+- `POST /api/relationships/:relId/scheduled-lessons` `{ starts_at (ISO with Z / offset) | date + time + time_zone,
+  duration_minutes? (5–240), note? (≤ 500), repeat_weekly_count? (1–26), time_zone? }` → 201 `{ lessons }`;
+  400 with a reason (in the past, > a year ahead, no zone, bad zone); 403 for the student
+- `PATCH /api/scheduled-lessons/:id` `{ starts_at | date + time + time_zone, duration_minutes?, note? }` → `{ lesson }`
+- `DELETE /api/scheduled-lessons/:id` → `{ success }`
+
 ## The native Lab app (android-lab/)
 
 The Lab app is a second client of the same API, room protocol and upload routes
@@ -1825,3 +1943,4 @@ summary, corrections, card-standard vocabulary). Processing is readiness-driven
 - **Drawing on a shared screen**: both people draw — the viewer over the other person's share, the sharer on their own screen tile (share bar → ✏️ Draw on it); pens default to a colour per role (`defaultAnnotColor`), **Keep** (`annot_mode`, shared) stops fading. The viewer draws / pings over the other person's share (`components/calls/AnnotationLayer.tsx`, `annot*` room messages, never stored); the sharer sees it on their preview and in a Document PiP mini window on Chrome desktop (`services/calls/annotationPip.ts`) — a browser can't draw on the real screen; the Lab app draws over every app (`ScreenAnnotationOverlay.kt`)
 - **🎯 Structures to use** (docs/VIDEO_CALLS.md "Structures to use", `shared/calls/goals.ts`, Lab `CallGoals.kt` parity-tested): 3–5 structures from the student's mini lessons per call (`services/calls/goals.ts` `initCallGoals`, `call_goals` migration 0159), the room's `goals` messages (`welcome.goals`; add / remove / move anyone, tick / untick the tutor, heard / checked only the student), the chip "🎯 1/4" + panel (`CallGoalsPanel.tsx`, Lab `CallGoalsUi.kt`), auto-tick from the student's own mic over Soniox real-time (`goalListener.ts` / `GoalListener.kt`, `POST /api/transcribe/live { purpose: 'call' }`) + one model check `POST /api/calls/:id/goals/check` (cost guard `ai`); review page / report / homework notes get the summary
 - **Finding the call** (docs/VIDEO_CALLS.md): `shared/calls/alerts.ts` decides the "📹 <name> is calling — Join" banner (Home card, a bar on every normal page — `components/calls/CallAlerts.tsx` in App.tsx —, the student / tutor page, the chat) and the in-app ring; `POST /api/calls` also sends Web Push (`services/push/`, WebCrypto VAPID + aes128gcm; `public/push-sw.js` in the service worker), "Missed video call" when they never joined. `GET /api/push/config`, `POST|DELETE /api/push/subscriptions`, `POST /api/push/test`, `PUT /api/profile/call-alerts { call_alerts: ring|silent }` (Settings → Video call alerts)
+- **📞 Scheduled lessons** (docs/VIDEO_CALLS.md "Scheduled lessons", `shared/calls/scheduledLessons.ts`, Lab `ScheduledLessons.kt` parity-tested): tutor-planned slots (`scheduled_lessons`, migration 0183, `routes/scheduled-lessons.ts`) → the "📞 Lesson with <name> now · Join" bar (web `components/lessons/LessonBanner.tsx` in `App.tsx`; Lab `ui/calls/LessonBanner.kt` in the shell) from 10 min before until the end, "Next lesson" lines, the tutor's Lessons section; MCP `schedule_lesson` / `list_scheduled_lessons` / `update_scheduled_lesson` / `cancel_scheduled_lesson` / `list_my_scheduled_lessons`

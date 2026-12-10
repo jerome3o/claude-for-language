@@ -164,7 +164,7 @@ const DEFAULT_STATE: PeerMediaState = { mic: true, cam: true, screen: false, rec
  */
 const PERSIST_EVERY_MS = 400;
 /** Activity actions a device may send in a stream (drags, typing, offers, ticks): each takes a token from its move budget. */
-const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set']);
+const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'english']);
 
 export class CallRoom extends DurableObject<Env> {
   private board: BoardItem[] | null = null;
@@ -398,7 +398,7 @@ export class CallRoom extends DurableObject<Env> {
     }
   }
 
-  private async startActivityFor(ws: WebSocket, a: Attachment, activityId: string): Promise<void> {
+  private async startActivityFor(ws: WebSocket, a: Attachment, activityId: string, chineseOnly = false): Promise<void> {
     // 🧭 Directions: built from a city (shared/directions/), not in the catalogue.
     let spec: ActivitySpec | null = findActivity(activityId) ?? buildDirectionsSpec(activityId);
     if (activityId === REVIEW_ACTIVITY_ID) {
@@ -444,6 +444,8 @@ export class CallRoom extends DurableObject<Env> {
       present: present.map(({ a: p }) => p.userId),
       names,
       now: Date.now(),
+      // 🇨🇳 Chinese only: the starter's games-menu switch (English costs a round a star).
+      chineseOnly,
     });
     await this.ctx.storage.put('activity', session);
     this.broadcast({ type: 'activity', session, from: a.clientId, name: a.name });
@@ -1117,7 +1119,7 @@ export class CallRoom extends DurableObject<Env> {
         return;
       }
       case 'activity_start': {
-        await this.startActivityFor(ws, a, typeof msg.activity_id === 'string' ? msg.activity_id : '');
+        await this.startActivityFor(ws, a, typeof msg.activity_id === 'string' ? msg.activity_id : '', msg.chinese_only === true);
         return;
       }
       case 'activity_action': {
@@ -1152,9 +1154,11 @@ export class CallRoom extends DurableObject<Env> {
           const mark = reviewMarkOf(next, next.round);
           if (item && mark) await applyReviewMark(this.env.DB, item, a.userId, mark.status, mark.comment);
         }
-        if (next.phase === 'done' && cur.phase !== 'done') await this.keepActivity(next);
-        // 🎲 A round just scored: keep the student's best at this game (the picker's ★).
-        if (next.results !== base.results) await this.keepGameBest(next);
+        // 🇬🇧 A flag dismissed on the results: the lesson's record follows.
+        const englishChanged = next.english !== base.english;
+        if ((next.phase === 'done' && cur.phase !== 'done') || (englishChanged && next.phase === 'done')) await this.keepActivity(next);
+        // 🎲 A round just scored (or English cost / gave back a star): keep the student's best at this game (the picker's ★).
+        if (next.results !== base.results || englishChanged) await this.keepGameBest(next);
         // 📋 This lesson: the item this activity does ticks itself once a round of it is finished.
         await this.lessonPlanAfter(next, a);
         return;

@@ -1,8 +1,13 @@
 /**
- * "Stop showing this sentence" (docs/STUDY_SESSION.md "Sentence practice history"; words in
- * shared/study/sentenceHistory.ts): long-press or ⋯ on an example sentence — in the Sentence round or
- * the answer side's list — opens this sheet; a reason chip (weird / wrong / not useful / too rare)
- * hides it for him at once (an event, offline-first). The caller shows the Undo toast.
+ * The long-press menu of an example sentence (docs/STUDY_SESSION.md "Sentence practice history"; words in
+ * shared/study/sentenceHistory.ts): long-press or ⋯ on a sentence — in the Sentence round or the answer side's
+ * list — opens this sheet.
+ *
+ * - **🔁 New audio** (when the caller passes `newAudio`; docs/AUDIO.md "New audio on one sentence"): the
+ *   sentence's clip made again now, then played. "Making new audio…" while it works; offline the button is
+ *   off with "Needs a connection".
+ * - **🙈 Stop showing this sentence**: a reason chip (weird / wrong / not useful / too rare) hides it for him at
+ *   once (an event, offline-first). The caller shows the Undo toast.
  */
 import { useEffect } from 'react';
 import {
@@ -10,16 +15,34 @@ import {
   SENTENCE_HIDE_REASONS,
   SENTENCE_HIDE_REASON_LABEL,
   SENTENCE_HIDE_TITLE,
+  SENTENCE_NEW_AUDIO,
+  SENTENCE_NEW_AUDIO_HINT,
+  SENTENCE_NEW_AUDIO_MAKING,
+  SENTENCE_NEW_AUDIO_OFFLINE,
   type SentenceHideReason,
 } from '@shared/study/sentenceHistory';
 import '../cardControls/cardControls.css';
 import './SentenceRound.css';
 
-export function SentenceHideSheet({ hanzi, translation, onHide, onClose }: {
+/** The 🔁 New audio row's state, kept by the caller (`useSentenceNewAudio`). */
+export interface SentenceNewAudioControl {
+  /** Making it now (the button shows "Making new audio…"). */
+  making: boolean;
+  /** No connection: the button is off, "Needs a connection". */
+  offline: boolean;
+  /** The last try's problem, in words (busy / failed / the hourly cap). */
+  error?: string | null;
+  /** "🔁 New audio", or "🔁 New audio · another voice" with a voice pool of 2+ (`sentenceNewAudioLabel`). */
+  label?: string;
+  onNewAudio: () => void;
+}
+
+export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudio }: {
   hanzi: string;
   translation?: string | null;
   onHide: (reason: SentenceHideReason) => void;
   onClose: () => void;
+  newAudio?: SentenceNewAudioControl;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -28,14 +51,51 @@ export function SentenceHideSheet({ hanzi, translation, onHide, onClose }: {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  const sentence = (
+    <>
+      <p className="sentence-hide-sentence" lang="zh-CN">{hanzi}</p>
+      {translation && <p className="sentence-hide-en">{translation}</p>}
+    </>
+  );
   return (
     <>
       <div className="cc-backdrop" onClick={onClose} role="presentation" />
-      <div className="cc-sheet" role="dialog" aria-label={SENTENCE_HIDE_TITLE} data-testid="sentence-hide-sheet">
+      <div className="cc-sheet" role="dialog" aria-label={newAudio ? 'Sentence actions' : SENTENCE_HIDE_TITLE} data-testid="sentence-hide-sheet">
         <div className="cc-grip" aria-hidden="true" />
-        <div className="cc-title"><span aria-hidden="true">🙈</span> {SENTENCE_HIDE_TITLE}</div>
-        <p className="sentence-hide-sentence" lang="zh-CN">{hanzi}</p>
-        {translation && <p className="sentence-hide-en">{translation}</p>}
+        {newAudio ? (
+          <>
+            {sentence}
+            <div className="sentence-new-audio">
+              <button
+                type="button"
+                className="btn btn-secondary btn-block sentence-new-audio-btn"
+                onClick={newAudio.onNewAudio}
+                disabled={newAudio.making || newAudio.offline}
+                aria-busy={newAudio.making}
+                data-testid="sentence-new-audio"
+              >
+                {newAudio.making ? (
+                  <>
+                    <span className="sentence-new-audio-spinner" aria-hidden="true" /> {SENTENCE_NEW_AUDIO_MAKING}
+                  </>
+                ) : newAudio.label ?? SENTENCE_NEW_AUDIO}
+              </button>
+              <p
+                className={`sentence-new-audio-note${newAudio.error && !newAudio.offline ? ' is-error' : ''}`}
+                role={newAudio.error ? 'status' : undefined}
+                data-testid="sentence-new-audio-note"
+              >
+                {newAudio.offline ? SENTENCE_NEW_AUDIO_OFFLINE : newAudio.error || SENTENCE_NEW_AUDIO_HINT}
+              </p>
+            </div>
+            <div className="cc-title sentence-hide-section"><span aria-hidden="true">🙈</span> {SENTENCE_HIDE_TITLE}</div>
+          </>
+        ) : (
+          <>
+            <div className="cc-title"><span aria-hidden="true">🙈</span> {SENTENCE_HIDE_TITLE}</div>
+            {sentence}
+          </>
+        )}
         <p className="cc-explain">{SENTENCE_HIDE_HINT}</p>
         <div className="sentence-hide-reasons">
           {SENTENCE_HIDE_REASONS.map((r) => (

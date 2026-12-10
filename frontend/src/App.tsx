@@ -11,6 +11,7 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { FeedbackFAB } from './components/FeedbackFAB';
 import { FeedbackProvider } from './components/feedback/FeedbackProvider';
 import { CallAlerts } from './components/calls/CallAlerts';
+import { LessonBanner } from './components/lessons/LessonBanner';
 import { ReaderRecapOffer } from './components/readerRecap/ReaderRecapOffer';
 import { SignedOutBanner } from './components/auth/SignedOutBanner';
 import { MovedBanner } from './components/MovedBanner';
@@ -816,6 +817,8 @@ function App() {
                 <SignedOutBanner />
                 {/* Old web address only: "The app has moved", its button live once everything has uploaded. */}
                 <MovedBanner />
+                {/* "📞 Lesson with <name> now · Join" around a scheduled lesson (docs/VIDEO_CALLS.md "Scheduled lessons"). */}
+                <LessonBanner />
                 <AppRoutes />
                 <OfflineBanner />
                 <FeedbackFAB />

@@ -2288,7 +2288,8 @@ sentence as a clue to the word … Variety and amount is key."*
     `CardTools.topUpListening`) now asks for notes with fewer than five natural sentences OR fewer than two simple
     ones (`listenTopUpPlan`; the server counts again on its rows, `getNoteSentenceTexts` + `listenTopUpCounts`, and
     the job once more before writing). A `want: 'simple'` job (`SentenceSetMessage.want`) adds `simpleSentencePrompt`
-    to the generator's user message: one clause, no comma, about 5–10 characters (never over the Simple limit),
+    to the generator's user message: one clause (so no comma — never two clauses run together with the comma left
+    out, Dec 2026), about 5–10 characters (never over the Simple limit),
     HSK 1–2 everyday words besides the word, with English, tagged core (3 sentences when asked only for simple ones).
     **+ More sentences** passes `want: 'simple'` to the generate route while the note has fewer than two simple
     ones (`listenMoreWant`). Older apps send no `want` and get what they got.
@@ -3116,6 +3117,14 @@ are a resume point's `listen_shown` keys and the last Listen-in-context set save
   hidden for him at once (never offered in the round, not listed on the answer side, not counted by the gate
   or "more sentences"), with an Undo toast. The answer side list's ⋯ → **Show hidden (N)** lists them with
   **Show again**. Never the homework pass.
+- **🔁 New audio** (Dec 2026, Jerome: a sentence that "pauses after 他 instead of after 了"): the same long-press /
+  ⋯ sheet opens with the sentence, then **🔁 New audio** ("Sounds wrong? Make this sentence's audio again."),
+  then the hide section. A tap remakes THAT sentence's stored clip now ("Making new audio…" + spinner), the sheet
+  closes and the new clip plays; later plays and offline use get it. Offline the button is off with "Needs a
+  connection"; a busy voice / failure / the hourly cap leaves a line in the sheet. Both apps, the answer side's
+  list and the Sentence round (web `components/study/useSentenceNewAudio.ts`, Lab `ui/study/SentenceNewAudio.kt`).
+  Endpoint, provider and cost rules: docs/AUDIO.md "New audio on one sentence". Analytics
+  `study.sentence_new_audio { outcome, where, ms }`.
 - Rules: `shared/study/sentenceHistory.ts` (+ `pickRoundExercises` in `sentenceRound.ts`), Lab
   `core/…/SentenceHistory.kt`, parity-tested (`parity/fixtures/sentence-history.ts`). Web
   `services/sentencePractice.ts`, `components/study/SentenceHideSheet.tsx`, `SentenceRound.tsx`,

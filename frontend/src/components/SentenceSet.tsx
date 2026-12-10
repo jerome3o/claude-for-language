@@ -40,6 +40,7 @@ import { hideSentence, recordSentenceAttempt, unhideSentence, useSentenceStats }
 import { useLongPress } from './chat/useLongPress';
 import { UndoToast } from './upNext/UpNextBoard';
 import { SentenceHideSheet } from './study/SentenceHideSheet';
+import { useSentenceNewAudio } from './study/useSentenceNewAudio';
 import { naturalSentencesFirst } from '@shared/study/sentenceFocus';
 import { sentenceLevel, SENTENCE_LEVEL_LABELS } from '@shared/study/sentenceLevel';
 import { canonicalSentenceKey, isCardSentenceRow, withCardSentence, type NoteCardSentenceFields } from '@shared/study/cardSentence';
@@ -232,7 +233,7 @@ export function SentenceSet({
   const stats = useSentenceStats(noteId);
   const isHidden = (key: string) => historyOn && !!stats?.get(sentenceHistoryKey(key))?.hidden;
   const [showHidden, setShowHidden] = useState(false);
-  const [hiding, setHiding] = useState<{ key: string; hanzi: string; translation: string | null } | null>(null);
+  const [hiding, setHiding] = useState<{ key: string; hanzi: string; translation: string | null; audio_url: string | null } | null>(null);
   const [hiddenUndo, setHiddenUndo] = useState<string | null>(null);
   const longPress = useLongPress();
   const hideRow = (key: string, reason: SentenceHideReason) => {
@@ -245,6 +246,17 @@ export function SentenceSet({
   const startStage = pass ? 1 : 0;
   const { isOnline } = useNetwork();
   const { isPlaying, play } = useNoteAudio('sentence-set');
+  // 🔁 New audio (the long-press menu): the row's new clip, played at once and kept for this card's later plays
+  // (the card's own sentence may be drawn from the note's fields, which only change with the next sync).
+  const [newClip, setNewClip] = useState<Record<string, string>>({});
+  const newAudio = useSentenceNewAudio('list', (row, url) => {
+    setHiding(null);
+    setNewClip((prev) => ({ ...prev, [row.id]: url }));
+    setSentences((prev) => prev.map((s) => (s.id === row.id ? { ...s, audio_url: url } : s)));
+    const hanzi = noteRows.find((r) => r.id === row.id)?.hanzi ?? '';
+    setPlayingId(row.id);
+    play(url, hanzi, API_BASE);
+  });
 
   const [sentences, setSentences] = useState<LocalNoteSentence[]>([]);
   const [loading, setLoading] = useState(true);
@@ -335,6 +347,7 @@ export function SentenceSet({
     setShowHidden(false);
     setFetchedEnglish({});
     setEnglishFailed({});
+    setNewClip({});
     englishFetching.current = new Set();
     setOpen(compact || defaultOpen);
     void load();
@@ -525,7 +538,7 @@ export function SentenceSet({
         {historyOn && !isHidden(row.key) && (
           <button
             className="sentence-set-tool"
-            onClick={() => setHiding({ key: row.key, hanzi: row.hanzi, translation: row.translation })}
+            onClick={() => setHiding({ key: row.key, hanzi: row.hanzi, translation: row.translation, audio_url: row.audio_url })}
             data-testid="sentence-set-hide"
             aria-label={SENTENCE_HIDE_TITLE}
             title={SENTENCE_HIDE_TITLE}
@@ -553,7 +566,7 @@ export function SentenceSet({
       // reveals hanzi → pinyin → English like every row.
       pinyin: sentence.pinyin?.trim() ? sentence.pinyin : devicePinyinLine(sentence.hanzi) || null,
       translation,
-      audio_url: sentence.audio_url,
+      audio_url: newClip[sentence.id] ?? sentence.audio_url,
       focus: fromCard ? 'from_card' : sentence.focus,
       focus_note: sentence.focus_note,
       explanation: sentence.explanation,
@@ -854,7 +867,7 @@ export function SentenceSet({
                 className={`sentence-set-row${isFullyShown ? ' is-open' : ''}${row.fromCard ? ' is-from-card' : ''}${mark ? ` is-round is-round-${mark.outcome}` : ''}`}
                 data-round={mark?.outcome}
                 data-key={row.key}
-                {...(historyOn ? longPress.bind(() => setHiding({ key: row.key, hanzi: row.hanzi, translation: row.translation })) : {})}
+                {...(historyOn ? longPress.bind(() => setHiding({ key: row.key, hanzi: row.hanzi, translation: row.translation, audio_url: row.audio_url })) : {})}
               >
                 <div className="sentence-set-body">
                   {/* ONE line per row while it is collapsed (Jerome, Nov 2026: "Tap to reveal, EN, From the card — I feel
@@ -1015,7 +1028,8 @@ export function SentenceSet({
           hanzi={hiding.hanzi}
           translation={hiding.translation}
           onHide={(reason) => hideRow(hiding.key, reason)}
-          onClose={() => setHiding(null)}
+          onClose={() => { setHiding(null); newAudio.reset(); }}
+          newAudio={newAudio.control({ id: hiding.key, audio_url: hiding.audio_url })}
         />
       )}
       {hiddenUndo && (

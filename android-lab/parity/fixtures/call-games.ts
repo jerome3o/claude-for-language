@@ -10,6 +10,7 @@ import {
   GAME_CATEGORIES,
   GAME_GROUPS,
   categoryStars,
+  englishStarsLost,
   gameCategoryOf,
   gamesIn,
   isNewBest,
@@ -24,6 +25,7 @@ import {
   type ActivityRoundResult,
   type ActivitySpec,
   type GameBest,
+  type GameEnglishFlag,
 } from '../../../shared/call-activities';
 
 const OUT = process.argv[2];
@@ -62,20 +64,37 @@ function randomResults(): ActivityRoundResult[] {
   return out;
 }
 
-const sessions = Array.from({ length: 300 }, () => {
+/** 🇬🇧 Chinese only: some sessions carry English flags (some dismissed). */
+function randomEnglish(): GameEnglishFlag[] {
+  if (r() < 0.4) return [];
+  return Array.from({ length: 1 + int(4) }, (_, i) => ({
+    id: `en${i}`,
+    round: int(6),
+    by: 's',
+    text: 'how much',
+    words: 2,
+    at: i,
+    ...(r() < 0.3 ? { dismissed_by: r() < 0.8 ? 't' : '' } : {}),
+  }));
+}
+
+const sessions = Array.from({ length: 400 }, () => {
   const kind = KINDS[int(KINDS.length)];
   const results = randomResults();
   const round = int(6);
   const before = r() < 0.3 ? null : int(4);
   const spec = { kind } as ActivitySpec;
+  const english = randomEnglish();
   return {
     kind,
     results,
     round,
     before,
-    best: sessionBest({ spec, results }),
-    play: playScore({ spec, results }, round),
-    new_best: isNewBest(before, { spec, results }, round),
+    english,
+    best: sessionBest({ spec, results, english }),
+    play: playScore({ spec, results, english }, round),
+    new_best: isNewBest(before, { spec, results, english }, round),
+    lost: englishStarsLost({ spec, results, english }),
     round_stars: results.map((x) => roundStars(kind, x)),
   };
 });

@@ -131,6 +131,47 @@ export const minimaxProvider: TtsProvider = {
   },
 };
 
+/** One MiniMax system voice as its Get Voice API lists it. */
+export interface MiniMaxSystemVoice {
+  voice_id: string;
+  voice_name: string;
+  description: string[];
+}
+
+/**
+ * MiniMax's own system voices (Get Voice API, `voice_type: "system"`; read-only, no TTS cost):
+ * the admin's live view of what MiniMax offers, for curating the voice pool (docs/AUDIO.md
+ * "Voice pool"). The key goes in the Authorization header and is never logged.
+ */
+export async function listMiniMaxSystemVoices(env: Env, fetcher: typeof fetch = fetch): Promise<{ ok: true; voices: MiniMaxSystemVoice[] } | { ok: false; error: string }> {
+  if (!env.MINIMAX_API_KEY) return { ok: false, error: 'not configured' };
+  try {
+    const res = await fetcher('https://api.minimax.io/v1/get_voice', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.MINIMAX_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice_type: 'system' }),
+    });
+    if (!res.ok) return { ok: false, error: `http ${res.status}` };
+    const data = (await res.json()) as {
+      system_voice?: Array<{ voice_id?: unknown; voice_name?: unknown; description?: unknown }> | null;
+      base_resp?: { status_code?: number; status_msg?: string };
+    };
+    if (data.base_resp && data.base_resp.status_code !== 0 && data.base_resp.status_code !== undefined) {
+      return { ok: false, error: `base_resp ${data.base_resp.status_code} ${data.base_resp.status_msg ?? ''}`.trim() };
+    }
+    const voices = (data.system_voice ?? [])
+      .filter((v) => typeof v?.voice_id === 'string')
+      .map((v) => ({
+        voice_id: v.voice_id as string,
+        voice_name: typeof v.voice_name === 'string' ? v.voice_name : '',
+        description: Array.isArray(v.description) ? v.description.filter((d): d is string => typeof d === 'string') : typeof v.description === 'string' ? [v.description] : [],
+      }));
+    return { ok: true, voices };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message.slice(0, 120) : 'network' };
+  }
+}
+
 // ---------------- Azure Speech ----------------
 
 export const AZURE_OUTPUT_FORMAT = 'audio-24khz-96kbitrate-mono-mp3';

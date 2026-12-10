@@ -18,3 +18,4 @@ export * from './scenario';
 export * from './scenarios';
 export * from './scenario-sample';
 export * from './games';
+export * from './englishCheck';

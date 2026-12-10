@@ -282,12 +282,13 @@ describe('reader tools', () => {
       'POST /api/student-copies/update',
       'GET /api/relationships',
       'GET /api/relationships/rel-1/lesson-log',
+      'GET /api/relationships/rel-1/scheduled-lessons',
       'POST /api/relationships/rel-1/homework',
     ]);
     expect(calls[0].body).toEqual({ spec: validReader });
     expect(calls[2].body).toEqual({ kind: 'reader', source_id: 'new-1' });
     // Sent as homework: both, due at the next logged lesson.
-    expect(calls[5].body).toEqual({ items: [{ kind: 'reader', source_id: 'new-1', mode: 'both', due_date: '2026-10-01' }], today: '2026-09-28' });
+    expect(calls[6].body).toEqual({ items: [{ kind: 'reader', source_id: 'new-1', mode: 'both', due_date: '2026-10-01' }], today: '2026-09-28' });
   });
 
   it('generate_reader posts the decks source and tells the model to poll', async () => {
@@ -365,6 +366,7 @@ describe('lesson library tools', () => {
       'GET /api/relationships',
       'GET /api/lesson-library/lib-1/assignments',
       'GET /api/relationships/rel-1/lesson-log',
+      'GET /api/relationships/rel-1/scheduled-lessons',
       'POST /api/relationships/rel-1/homework',
       'GET /api/lesson-library/lib-1/assignments',
       'PUT /api/lesson-library/lib-1',
@@ -372,10 +374,10 @@ describe('lesson library tools', () => {
       'GET /api/relationships/rel-1/student-lessons',
     ]);
     // No lesson coming up → due in two days; mode both.
-    expect(calls[4].body).toEqual({ items: [{ kind: 'lesson', source_id: 'lib-1', mode: 'both', due_date: '2026-09-30' }], today: '2026-09-28' });
+    expect(calls[5].body).toEqual({ items: [{ kind: 'lesson', source_id: 'lib-1', mode: 'both', due_date: '2026-09-30' }], today: '2026-09-28' });
     // tags omitted → not sent, so the API keeps the current ones
-    expect(calls[6].body).toEqual({ spec: lesson });
-    expect(calls[7].body).toEqual({ relationship_ids: ['rel-1'] });
+    expect(calls[7].body).toEqual({ spec: lesson });
+    expect(calls[8].body).toEqual({ relationship_ids: ['rel-1'] });
   });
 });
 
@@ -463,6 +465,7 @@ describe('student deck tools', () => {
       'POST /api/decks/deck-1/notes/batch?check=sync',
       'GET /api/decks/deck-1',
       'GET /api/relationships/rel-1/lesson-log',
+      'GET /api/relationships/rel-1/scheduled-lessons',
       'POST /api/relationships/rel-1/homework',
     ]);
     expect(calls[2].body).toEqual({
@@ -473,7 +476,7 @@ describe('student deck tools', () => {
       ],
     });
     // A real homework assignment: both (one-off pass + long-term), due at the next logged lesson, top of the queue.
-    expect(calls[5].body).toEqual({ items: [{ kind: 'deck', source_id: 'deck-1', mode: 'both', due_date: '2026-10-01', priority: 'core' }], today: '2026-09-28' });
+    expect(calls[6].body).toEqual({ items: [{ kind: 'deck', source_id: 'deck-1', mode: 'both', due_date: '2026-10-01', priority: 'core' }], today: '2026-09-28' });
     expect(result.message).toContain('as one-off homework due Thu 1 Oct, then in long-term review');
     expect(result.message).toMatch(/^SENT to /);
     expect(result.message).toContain('still generating in the background');

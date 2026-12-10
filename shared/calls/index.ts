@@ -19,3 +19,4 @@ export * from './timer';
 export * from './chime';
 export * from './goals';
 export * from './lessonPlan';
+export * from './scheduledLessons';

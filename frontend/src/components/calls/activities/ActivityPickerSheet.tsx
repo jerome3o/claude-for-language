@@ -99,6 +99,8 @@ export function ActivityPickerSheet({
   games: givenGames = null,
   title = '🎲 Games for two',
   review = true,
+  chineseOnly = true,
+  onChineseOnly,
 }: {
   /** The sheet's heading (🤝 In person: "Games in person"). */
   title?: string;
@@ -114,6 +116,9 @@ export function ActivityPickerSheet({
   bests?: Readonly<Record<string, GameBest>>;
   /** The games (default: the bundled ones, `menuGames()`). */
   games?: MenuGame[] | null;
+  /** 🇨🇳 Chinese only: the next game started costs a round a star for English (this device's switch). */
+  chineseOnly?: boolean;
+  onChineseOnly?: (on: boolean) => void;
 }) {
   const games = useMemo(() => givenGames ?? menuGames(), [givenGames]);
   const [category, setCategory] = useState<GameCategory | null>(focus === 'directions' ? 'transport' : null);
@@ -170,6 +175,15 @@ export function ActivityPickerSheet({
           onChange={(e) => setQuery(e.target.value)}
           data-testid="games-search"
         />
+        {onChineseOnly && (
+          <label className="gm-chinese-only" data-testid="games-chinese-only">
+            <input type="checkbox" checked={chineseOnly} onChange={(e) => onChineseOnly(e.target.checked)} data-testid="games-chinese-only-switch" />
+            <span>
+              <span className="gm-chinese-only-title">🇨🇳 Chinese only <span className="gm-chinese-only-sub">(English costs a star)</span></span>
+              <span className="gm-chinese-only-note">{chineseOnly ? 'Your mic listens for English while you play — two or more English words in a round cost it one ⭐.' : 'Off — English is not checked in the next game.'}</span>
+            </span>
+          </label>
+        )}
         {running && <p className="act-sheet-note">“{running}” is running — starting another ends it (its result is kept).</p>}
         <div className="act-sheet-list" ref={listRef}>
           {searching ? (

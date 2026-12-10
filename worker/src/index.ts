@@ -41,6 +41,8 @@ import { parseVoiceGender, chatReadAloudVoice, chatReadAloudSpeed } from '@share
 import { cachedConversationTTS } from './services/tts-cache';
 import { enqueueClip, enqueueNoteClips, handleTtsBatch, type TtsQueueMessage } from './services/tts/queue';
 import { ensureClip } from './services/tts/clips';
+import { remakeSentenceClip } from './services/tts/remake';
+import { storedClipPolicy } from './services/tts/config';
 import { runAudioCron } from './services/tts/cron';
 import { calculateSM2 } from './services/sm2';
 import {
@@ -136,6 +138,7 @@ import onboardingRoutes from './routes/onboarding';
 import { signInGoogleUser } from './services/google-sign-in';
 import { isPlausibleInviteToken, userMayInvite, normalizeEmail } from './db/invite-queries';
 import insightsRoutes from './routes/insights';
+import scheduledLessonsRoutes from './routes/scheduled-lessons';
 import recordingNotesRoutes from './routes/recording-notes';
 import cardFlagsRoutes from './routes/card-flags';
 import claudeChatsRoutes from './routes/claude-chats';
@@ -637,6 +640,9 @@ app.get('/api/auth/me', async (c) => {
     // The voices this account's conversation exercises use (its own selection,
     // else the admin's, else the shipped defaults) — cached on the device.
     conversation_voices: (await getConversationVoiceSettings(c.env.DB, user.id).catch(() => null))?.enabled ?? null,
+    // How many voices new sentence clips are spread over (docs/AUDIO.md "Voice pool"; 1 = the house voice only):
+    // 🔁 New audio says "· another voice" with 2+ (it then picks another pool voice) — cached on the device.
+    sentence_voice_pool: await storedClipPolicy(c.env).then((p) => Math.max(1, p.pool?.length ?? 1)).catch(() => 1),
     // Speed / delivery / voices of conversation exercises + where clips come from now
     // (docs/AUDIO.md "Conversation audio") — cached on the device for offline playback.
     conversation_audio: await (async () => {
@@ -729,6 +735,8 @@ app.route('/api', onboardingRoutes); // GET /api/me/onboarding, POST /api/decks/
 
 // Tutor "Student Insights" (lesson log, insights, summaries, recording marks, history)
 app.route('/api', insightsRoutes);
+// Scheduled lessons: the "📞 Lesson with <name> now · Join" banner (routes/scheduled-lessons.ts, docs/VIDEO_CALLS.md)
+app.route('/api', scheduledLessonsRoutes);
 
 // Student side of recording marks: unseen tutor notes on my recordings (routes/recording-notes.ts)
 app.route('/api', recordingNotesRoutes);
@@ -1612,7 +1620,7 @@ app.post('/api/notes/:id/generate-sentence-clue', async (c) => {
       // No body or invalid JSON — that's fine, use default
     }
 
-    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. IMPORTANT: Do NOT use commas or semicolons in the sentence — write a single clause with no internal punctuation breaks (only a final period/question mark is OK). This is critical because the text-to-speech system may cut off at commas. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
+    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. Prefer a single clause. If the sentence has two clauses, write the Chinese comma (，) between them — never run two clauses together without it: the audio is read from this text and pauses where the punctuation is. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
 
     const response = await client.messages.create({
       model: SONNET_MODEL, thinking: { type: 'disabled' },
@@ -1742,6 +1750,31 @@ app.post('/api/sentences/:id/ensure-audio', async (c) => {
   } catch (error) {
     console.error('[sentence-audio] ensure failed for', id, error);
     return c.json({ status: 'failed', audio_url: null });
+  }
+});
+
+/**
+ * 🔁 New audio (docs/AUDIO.md "New audio on one sentence"): remake one sentence row's clip now with the
+ * first stored-clip provider (services/tts/remake.ts) — the long-press menu on an example sentence, both apps.
+ * Owner only (404 otherwise). Cost guard: `tts` group + CLIP_REMAKE_PER_HOUR (middleware/cost-guard.ts).
+ * → 200 { status: 'ready', audio_url } · 503 { status: 'busy', retry_after_ms, error } · 502 { status: 'failed', error }
+ */
+app.post('/api/sentences/:id/regenerate-audio', async (c) => {
+  const userId = c.get('user').id;
+  const id = c.req.param('id');
+  const sentence = await db.getNoteSentenceById(c.env.DB, id, userId);
+  if (!sentence) return c.json({ error: 'Sentence not found' }, 404);
+  try {
+    const result = await remakeSentenceClip(c.env, id);
+    if (result.status === 'ready') return c.json({ status: 'ready', audio_url: result.audio_url });
+    if (result.status === 'busy') {
+      c.header('Retry-After', String(Math.ceil(result.retry_after_ms / 1000)));
+      return c.json({ status: 'busy', retry_after_ms: result.retry_after_ms, error: 'The voice is busy — try again in a minute.' }, 503);
+    }
+    return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
+  } catch (error) {
+    console.error('[sentence-audio] remake failed for', id, error);
+    return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
   }
 });
 
