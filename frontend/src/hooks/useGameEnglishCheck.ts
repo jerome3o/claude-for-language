@@ -157,7 +157,7 @@ export function useGameEnglishCheck(o: UseGameEnglishCheckInput): GameCheck {
     postGameRound(callIdRef.current, { session_id: s.session_id, activity_id: s.spec.id, activity_title: s.spec.title, round: prev.round, round_title: roundTitle(s.spec, prev.round), ...body }, ctl.signal)
       .then((r) => {
         setVerdicts((v) => ({ ...v, [key]: r.verdict }));
-        track('call.game_round_check', { verdict: r.verdict, activity_kind: s.spec.kind, english: body.english.length, ms: Date.now() - started });
+        track('call.game_round_check', { verdict: r.verdict, activity_kind: s.spec.kind, english_count: body.english.length, ms: Date.now() - started });
       })
       .catch(() => setVerdicts((v) => {
         const { [key]: _gone, ...rest } = v;

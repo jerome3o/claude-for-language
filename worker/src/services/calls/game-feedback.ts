@@ -289,7 +289,7 @@ export async function runGameFeedback(env: Env, callId: string, deps: GameFeedba
   }
   if (!answers) {
     await env.DB.prepare(`UPDATE call_game_feedback SET status = 'failed', claim = NULL, updated_at = datetime('now') WHERE claim = ?`).bind(claim).run();
-    void trackServer('call.game_feedback_ready', { items: rows.length, ok: false, ms: Date.now() - started }, { env, userId: null });
+    void trackServer('server.game_feedback', { items: rows.length, ok: false, ms: Date.now() - started }, { env, userId: null });
     return { done: 0, failed: rows.length };
   }
   const byId = new Map(answers.map((a) => [a.id, a]));
@@ -301,6 +301,6 @@ export async function runGameFeedback(env: Env, callId: string, deps: GameFeedba
       .prepare(`UPDATE call_game_feedback SET status = 'done', claim = NULL, natural = ?, better_hanzi = ?, better_pinyin = ?, better_english = ?, hint = ?, updated_at = datetime('now') WHERE id = ? AND claim = ?`)
       .bind(natural, better, better ? appPinyin(better) : null, better ? a.better_english || null : null, a.hint || null, r.id, claim);
   }));
-  void trackServer('call.game_feedback_ready', { items: rows.length, ok: true, ms: Date.now() - started }, { env, userId: null });
+  void trackServer('server.game_feedback', { items: rows.length, ok: true, ms: Date.now() - started }, { env, userId: null });
   return { done: rows.length, failed: 0 };
 }

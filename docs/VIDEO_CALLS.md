@@ -1012,8 +1012,8 @@ not as homework, so we can review the mistakes." Rules in `shared/call-activitie
   items are card-based — note, recording, reference clip, a real mark — so game items need their own source and mark;
   a modest but separate change); "Game feedback ready" on the calls list.
 - **Privacy** — no `student_profiles`; the text goes to TypeSafe (Jev, a named processor) and Anthropic, stays in D1 for
-  the two people of the call; analytics `call.game_round_check { verdict, activity_kind, english, ms }`,
-  `call.game_feedback_ready { items, ok, ms }` (server), `call.game_feedback_view { items, ready, waiting, role }` — never
+  the two people of the call; analytics `call.game_round_check { verdict, activity_kind, english_count, ms }`,
+  `server.game_feedback { items, ok, ms }`, `call.game_feedback_view { items, ready, waiting, role }` — never
   the words.
 - **Tests** — `shared/call-activities/gameFeedback.test.ts`, `worker/src/services/__tests__/game-feedback.test.ts` (the
   round → verdict / rows / safety-net job, the job: one batch, pinyin, clean untouched, failure, validation),

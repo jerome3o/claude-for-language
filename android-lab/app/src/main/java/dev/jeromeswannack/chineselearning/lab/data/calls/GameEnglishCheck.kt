@@ -128,7 +128,7 @@ class GameEnglishCheck(
             }.getOrNull()
             if (r == null) { _verdicts.value = _verdicts.value - k; return@launch }
             _verdicts.value = _verdicts.value + (k to r.verdict)
-            app.analytics.track("call.game_round_check", mapOf("verdict" to r.verdict, "activity_kind" to s.spec.kind, "english" to body.english.size, "ms" to (System.currentTimeMillis() - started)))
+            app.analytics.track("call.game_round_check", mapOf("verdict" to r.verdict, "activity_kind" to s.spec.kind, "english_count" to body.english.size, "ms" to (System.currentTimeMillis() - started)))
         }
     }
 
