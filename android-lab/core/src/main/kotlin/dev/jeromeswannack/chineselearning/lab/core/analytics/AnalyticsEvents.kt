@@ -180,6 +180,7 @@ object AnalyticsEvents {
         ev("call.directions_unavailable", "calls", listOf("reason", "role")),
         ev("call.directions_ride", "calls", listOf("city", "ride")),
         ev("call.directions_ask", "calls", listOf("city")),
+        ev("call.directions_touch", "calls", listOf("city")),
         ev("call.prepared_activity_start", "calls", listOf("activity_kind", "position")),
         ev("call.layout", "calls", listOf("preset")),
         ev("call.view_mode", "calls", listOf("mode")),

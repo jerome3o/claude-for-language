@@ -270,6 +270,13 @@ class CallActivityScreenshots : LabScreenshotTest() {
         solo = true,
     )
 
+    /** On a phone: tap a thing in the tray (it lifts), then tap its spot — the shoes are lifted, two things already placed. */
+    @Test fun arrangeTraySelected() = shot(
+        "lab-act-49-arrange-tray-selected-student", S,
+        start("arrange-bedroom-1").byRole("a", ActivityAction.ArrangeMove("lamp", 31.0, 11.0)).byRole("a", ActivityAction.ArrangeMove("book", 84.0, 30.0)),
+        seed = ActivityUiSeed(arrangeSelected = "shoes"),
+    )
+
     // ---- 📞 book by phone (打电话预订): the student calls (A), the tutor takes the booking (B)
     /** The second call (seven details), the staff's form filled from the card — the first choice, or the alternative when it is full; the phone one digit off. */
     private fun bookingFilled(base: ActivitySession, wrongPhone: Boolean = true): ActivitySession {

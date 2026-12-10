@@ -153,6 +153,8 @@ data class ActivityUiSeed(
     val hostMenu: Boolean = false,
     /** Show the "Roles swapped — now …" banner as if the roles had just swapped. */
     val swapNotice: Boolean = false,
+    /** Arrange the room: this thing is selected (lifted in the tray / ringed in the room). */
+    val arrangeSelected: String? = null,
 )
 
 /**
@@ -266,7 +268,7 @@ fun ActivityTile(
                                 ActivityKinds.QUIZ -> QuizBody(v)
                                 ActivityKinds.DICTATION -> DictationBody(v)
                                 ActivityKinds.REVIEW -> ReviewBody(v, wide)
-                                ActivityKinds.ARRANGE -> ArrangeBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.ARRANGE -> ArrangeBody(v.s, v.me, v.role, v.actions, wide, seed.arrangeSelected)
                                 ActivityKinds.BOOKING -> BookingBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.NUMBERS -> NumbersBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.ERRAND -> ErrandBody(v.s, v.me, v.role, v.actions, wide)
@@ -1267,10 +1269,10 @@ private fun PlayStars(s: ActivitySession, bestBefore: Int?, side: String, whole:
     }
 }
 
-/** 🧭 Directions and other computer-browser games: say so, never try to play it here. */
+/** 🧭 Directions and other web-only games: say so, never try to play it here. */
 @Composable
 private fun WebOnlyBody(v: ActivityView) {
-    InlineNotice("This game runs on a computer browser — join the call from a laptop to play “${v.spec.title}”. The call itself is fine here.", kind = NoticeKind.Info)
+    InlineNotice("This game runs in a web browser — join the call from the web app (on this phone or a computer) to play “${v.spec.title}”. The call itself is fine here.", kind = NoticeKind.Info)
     PrimaryPill("Close", Modifier.height(52.dp)) { v.actions.close() }
 }
 

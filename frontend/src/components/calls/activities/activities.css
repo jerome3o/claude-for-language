@@ -316,10 +316,20 @@
   cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; transition: transform 0.12s;
 }
 .arr-tray-piece:not(:disabled):active { transform: scale(0.96); }
-.arr-tray-piece.on { border-color: #4f46e5; background: #eef2ff; }
+.arr-tray-piece.on { border-color: #4f46e5; background: #eef2ff; transform: translateY(-6px) scale(1.06); box-shadow: 0 8px 16px rgba(79, 70, 229, 0.28); }
 .arr-tray-piece.lifting { opacity: 0.35; }
 .arr-tray-piece:disabled { cursor: default; opacity: 0.8; }
 .arr-tray-label { font-size: 0.85rem; color: #374151; }
+/* A phone: the tray is one row that scrolls sideways (a sideways swipe scrolls it, an upward drag lifts a thing
+   out — touch-action: pan-x), bigger targets, and the room uses the whole width. */
+@container (max-width: 699px) {
+  .arr-tray { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; justify-content: safe center; scroll-snap-type: x proximity; overscroll-behavior-x: contain; padding: 0.7rem 0.5rem 0.5rem; scrollbar-width: thin; }
+  .arr-tray-piece { flex: none; scroll-snap-align: center; touch-action: pan-x; }
+}
+@media (pointer: coarse) {
+  .arr-tray-piece { min-width: 64px; min-height: 64px; }
+  .arr-tray-piece svg { width: 50px; height: 50px; }
+}
 .arr-float { position: fixed; z-index: 50; transform: translate(-50%, -50%); pointer-events: none; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25)); }
 .arr-selbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.4rem; margin-top: 0.4rem; }
 .arr-selname { font-weight: 600; color: #3730a3; }
