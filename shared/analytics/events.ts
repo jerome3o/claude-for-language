@@ -232,6 +232,8 @@ export const ANALYTICS_EVENTS = {
   'call.directions_ask': e('calls', '🧭 Directions: the walker asked a passer-by the way (E). city = the map id.', ['city']),
   'call.prepared_activity_start': e('calls', 'The tutor started one of the activities prepared for this student from earlier lessons (⋯ → 🎲 Activities → "For <student> · from last lesson").', ['activity_kind', 'position']),
   'call.layout': e('calls', 'Changed the call layout (▦).', ['preset']),
+  'lesson_slot.created': e('calls', 'A tutor scheduled lesson slots for a student (count = rows made; repeat = weekly × N; duration_minutes), from the app or MCP (docs/VIDEO_CALLS.md "Scheduled lessons").', ['count', 'repeat', 'duration_minutes'], { server: true }),
+  'lesson_banner.join': e('calls', 'Tapped Join on the "📞 Lesson with <name> now" banner (live = a call was already on and was joined; phase = soon | now; role = tutor | student; offline = no network, nothing opened).', ['live', 'phase', 'role', 'offline']),
   'call.view_mode': e('calls', 'Switched between "Same view" and "My own view" in a call.', ['mode']),
   'call.view_bring': e('calls', '"Bring <name> to my view": made my view the shared one and invited the other person.', ['mode']),
   'call.view_join': e('calls', 'Joined the other person’s view from their invitation.', []),

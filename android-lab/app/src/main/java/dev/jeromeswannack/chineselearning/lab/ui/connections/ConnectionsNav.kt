@@ -89,8 +89,10 @@ fun TutorPageRoute(nav: LabNav, relId: String, section: String? = null) {
         val openChat = { convId: String -> nav.open(Routes.chat(relId, convId)) }
         val call = dev.jeromeswannack.chineselearning.lab.ui.calls.relationshipCallBanner(nav, relId, Routes.connection(relId))
         val boardPages = dev.jeromeswannack.chineselearning.lab.ui.calls.lessonBoardPageCount(nav.app, relId)
+        val planned by nav.app.scheduledLessons.lessons.collectAsStateWithLifecycle()
+        val nextLesson = dev.jeromeswannack.chineselearning.lab.ui.calls.nextLessonText(planned, System.currentTimeMillis(), relationshipId = relId)
         TutorPageScreen(
-            (if (call == null) ui else ui.copy(liveCallId = call.callId, liveCallTitle = call.title, liveCallIncoming = call.kind == dev.jeromeswannack.chineselearning.lab.core.calls.CallAlerts.Kind.INCOMING)).copy(boardPages = boardPages),
+            (if (call == null) ui else ui.copy(liveCallId = call.callId, liveCallTitle = call.title, liveCallIncoming = call.kind == dev.jeromeswannack.chineselearning.lab.core.calls.CallAlerts.Kind.INCOMING)).copy(boardPages = boardPages, nextLesson = nextLesson),
             TutorPageActions(
                 onBack = nav::back,
                 onMessage = { vm.message(openChat) },
