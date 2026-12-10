@@ -32,15 +32,15 @@ import {
   type AzureConfig,
   type PronunciationResult,
 } from './pronunciation/azure';
+import { azureUsage, AZURE_MONTHLY_BUDGET_MS, AZURE_REQUESTS_PER_MINUTE, sha256Hex } from './pronunciation/budget';
+import { findLiveAssessment } from './pronunciation/live-assess';
+
+export { AZURE_MONTHLY_BUDGET_MS, AZURE_REQUESTS_PER_MINUTE };
 
 export interface RecordingCheckMessage {
   eventId: string;
 }
 
-/** Stay a little under F0's 20 / minute. */
-export const AZURE_REQUESTS_PER_MINUTE = 18;
-/** F0 gives 5 audio hours a month; keep half an hour in reserve. */
-export const AZURE_MONTHLY_BUDGET_MS = 4.5 * 60 * 60 * 1000;
 /** Transient failures (network, 5xx) before a check gives up. */
 export const MAX_CHECK_ATTEMPTS = 4;
 /** Opening the queue starts at most this many missing checks. */
@@ -117,10 +117,6 @@ interface CheckRow {
   score_note: string | null;
 }
 
-function monthStart(now: Date): string {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
-}
-
 export type CheckOutcome = 'gone' | 'done' | 'already_done' | 'failed';
 
 export async function runRecordingCheck(env: Env, eventId: string, deps: CheckDeps = {}): Promise<CheckOutcome> {
@@ -186,7 +182,11 @@ export async function runRecordingCheck(env: Env, eventId: string, deps: CheckDe
   let scoreNote: string | null = null;
   let result: PronunciationResult | null = null;
   let audioMs: number | null = null;
-  if (!cfg) scoreNote = 'not_configured';
+  // A take already assessed live while he waited (the tone check on a spoken answer, same bytes, same reference):
+  // its result is reused — Azure is not paid twice (services/pronunciation/live-assess.ts).
+  const live = await findLiveAssessment(db, ev.user_id, await sha256Hex(bytes), ev.hanzi).catch(() => null);
+  if (live) result = live;
+  else if (!cfg) scoreNote = 'not_configured';
   else {
     const audio = toAzureAudio(bytes);
     if ('unsupported' in audio) scoreNote = `unsupported_audio: ${audio.unsupported}`;
@@ -194,13 +194,8 @@ export async function runRecordingCheck(env: Env, eventId: string, deps: CheckDe
     else if (audio.durationMs < 200) scoreNote = 'too_short';
     else {
       const t = now();
-      const usage = await db
-        .prepare(
-          `SELECT (SELECT COALESCE(SUM(audio_ms), 0) FROM recording_checks WHERE scored_at >= ?) AS month_ms,
-                  (SELECT COUNT(*) FROM recording_checks WHERE scored_at >= ?) AS last_minute`
-        )
-        .bind(monthStart(t), new Date(t.getTime() - 60_000).toISOString())
-        .first<{ month_ms: number; last_minute: number }>();
+      // The Azure free tier is shared with the live tone check: both tables count (pronunciation/budget.ts).
+      const usage = await azureUsage(db, t);
       if ((usage?.month_ms ?? 0) + audio.durationMs > AZURE_MONTHLY_BUDGET_MS) scoreNote = 'over_budget';
       else if ((usage?.last_minute ?? 0) >= AZURE_REQUESTS_PER_MINUTE) {
         throw new RetryLater(20 + Math.floor(Math.random() * 20), 'azure per-minute limit');
@@ -252,7 +247,7 @@ export async function runRecordingCheck(env: Env, eventId: string, deps: CheckDe
   });
   void trackServer(
     'server.recording_check',
-    { scored: !!result, match: transcript == null ? null : transcriptMatches(transcript, ev.hanzi), note: result ? null : (scoreNote?.split(":")[0] ?? null), audio_ms: result ? audioMs : null },
+    { scored: !!result, match: transcript == null ? null : transcriptMatches(transcript, ev.hanzi), note: result ? (live ? 'live' : null) : (scoreNote?.split(":")[0] ?? null), audio_ms: result ? audioMs : null },
     { env, userId: ev.user_id }
   ).catch(() => undefined);
   return 'done';

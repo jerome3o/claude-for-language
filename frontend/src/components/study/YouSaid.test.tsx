@@ -120,6 +120,34 @@ describe('YouSaidRow', () => {
   const marks = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('.spoken-mark')].map((m) => `${m.textContent}:${m.dataset.mark}`);
   const chip = (el: HTMLElement) => q(el, 'spoken-result-chip')!;
 
+  describe('the tone check', () => {
+    const failed = { status: 'done' as const, reference: '只有', mode: 'fussy' as const, ms: 900, charScores: [], result: { pass: false, chars: [{ char: '只', score: 62, issue: 'tone' as const }, { char: '有', score: 97, issue: null }] } };
+    it('a tone flagged: the transcript matched, the row is ≈ and says why; the character plays the reference', () => {
+      const play = vi.fn();
+      const el = render(<YouSaidRow transcript="只有" correct="只有" verdict="exact" toneCheck={{ state: failed, syllables: ['zhǐ', 'yǒu'], onPlay: play }} />);
+      expect(q(el, 'spoken-result')!.dataset.state).toBe('close');
+      expect(q(el, 'spoken-result')!.dataset.toneCheck).toBe('fail');
+      expect(chip(el).textContent).toBe('Tones: 只 should be zhǐ (3rd)');
+      const cells = [...el.querySelectorAll<HTMLElement>('[data-testid="tone-check-char"]')];
+      expect(cells.map((c) => c.dataset.issue)).toEqual(['tone', 'ok']);
+      expect(cells[0].textContent).toBe('只zhǐtone');
+      act(() => cells[0].click());
+      expect(play).toHaveBeenCalledWith('tone');
+      expect(q(el, 'spoken-result-label')!.textContent).toBe('You said 只有. Tones: 只 should be zhǐ (3rd).');
+    });
+    it('passed: ✓ Match stays, every character green', () => {
+      const ok = { ...failed, result: { pass: true, chars: [{ char: '只', score: 95, issue: null }, { char: '有', score: 97, issue: null }] } };
+      const el = render(<YouSaidRow transcript="只有" correct="只有" verdict="exact" toneCheck={{ state: ok, syllables: ['zhǐ', 'yǒu'] }} />);
+      expect(chip(el).textContent).toBe('Match');
+      expect(q(el, 'tone-check')!.dataset.status).toBe('pass');
+    });
+    it('not checked: the transcript decides, a small note says so', () => {
+      const el = render(<YouSaidRow transcript="只有" correct="只有" verdict="exact" toneCheck={{ state: { status: 'unchecked', reference: '只有', mode: 'fussy', reason: 'timeout', ms: 4000 }, syllables: [] }} />);
+      expect(chip(el).textContent).toBe('Match');
+      expect(q(el, 'tone-check')!.textContent).toBe('Tones not checked');
+    });
+  });
+
   it('exact: ✓ Match, nothing marked, ▶ but no ✎', () => {
     const play = vi.fn();
     const el = render(<YouSaidRow transcript="狼" correct="狼" verdict="exact" onPlay={play} onCoach={() => {}} />);

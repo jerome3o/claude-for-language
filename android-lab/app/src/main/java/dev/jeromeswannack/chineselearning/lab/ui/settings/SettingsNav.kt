@@ -51,6 +51,8 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                     DayRolloverSettingsCard(app)
                     // "Example sentence style" (core SentenceStyle, everyday by default).
                     SentenceStyleSettingsCard(app)
+                    // "Tone check" (core ToneCheck, fussy by default): how a spoken answer's tones are judged.
+                    ToneCheckSettingsCard(app)
                     dev.jeromeswannack.chineselearning.lab.ui.study.AskClaudeLanguageSettings(app)
                     dev.jeromeswannack.chineselearning.lab.ui.study.SpokenAnswerSettings(app)
                     // Suspend & snooze: sibling burying + the held cards list (core CardHolds).

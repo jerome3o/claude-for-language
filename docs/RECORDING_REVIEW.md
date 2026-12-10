@@ -53,10 +53,44 @@ counts rows stamped in the last minute (stamped `scoring` before the call, so pa
 see it) → over it the message is retried 20–40 s later; `AZURE_MONTHLY_BUDGET_MS` (4.5 h) sums
 `audio_ms` this UTC month → over it, no more scores until the 1st. A 429 frees the slot and retries
 in 60 s; 401/403 is recorded (`azure_auth`), not retried. Takes over 30 s are not scored. Nothing
-here runs while the learner waits: study is never blocked.
+here runs while the learner waits: study is never blocked. The guards are shared with the live tone check below (both tables count), and a take it
+already scored live is reused, not sent again.
 
 Secrets: `AZURE_SPEECH_KEY` + `AZURE_SPEECH_REGION` (same as Azure TTS). Without them the queue still
 works from transcripts, ratings and flags (`scoring: false` in the response).
+
+## Live tone check (the learner's spoken answers, Dec 2026)
+
+The same assessment now also runs WHILE HE STUDIES: a spoken answer on a typing card is sent to
+`POST /api/pronunciation/assess` the moment the take ends, with the expected hanzi as `ReferenceText`, and a wrong tone
+makes the answer ✗ (docs/STUDY_SESSION.md "Tone check"; the verdict rule is `shared/pronunciation/toneCheck.ts`).
+
+- **One Azure client**: `services/pronunciation/live-assess.ts` calls `assessPronunciation` / `parseAzureResult`
+  (`pronunciation/azure.ts`) and `toAzureAudio` (`audio-convert.ts`) exactly as the queue does — not a fork. The
+  E2E stand-in (`fakeLiveAssessment`: every character 96) is checked FIRST under `E2E_TEST_MODE`.
+- **One budget**: `services/pronunciation/budget.ts` (`azureUsage`, `azureBudgetBlock`) sums `recording_checks` AND
+  `pronunciation_assessments` (migration 0184) for both guards — 18 requests a minute (`AZURE_REQUESTS_PER_MINUTE`),
+  4.5 audio hours a UTC month (`AZURE_MONTHLY_BUDGET_MS`). The live row is stamped `scored_at` + `audio_ms` BEFORE the
+  call, so a parallel queue delivery sees it. Over the month → `{ checked: false, reason: 'over_budget' }`; the minute
+  full or an Azure 429 → `busy` (the slot freed; a live check is never queued — a late answer is no use mid-study);
+  not configured / a bad key → `not_configured`; MP4 / too long / too short → `unsupported_audio` / `too_long` /
+  `too_short`; any other failure → `failed`. Every one is a 200 with a reason: the device shows "Tones not checked".
+  The device stops waiting after 4 s anyway; the server gives Azure at most 10 s.
+- **Not paid twice**: each live result is stored with the take's SHA-256 and the reference. When the take is uploaded
+  with its review (`POST /api/audio/upload` → `recording-check-queue`), `runRecordingCheck` hashes the R2 bytes and
+  reuses a finished live result for the same bytes + the card's hanzi (`findLiveAssessment`) — score and
+  `char_scores` copied into `recording_checks`, no Azure call, `audio_ms` / `scored_at` left NULL on that row so the
+  month is not counted twice (`server.recording_check` `note: 'live'`). A take checked against a picked example
+  sentence (another reference) is still scored by the queue against the card's word. The same take asked twice (a
+  retry) is answered from the stored row, free.
+- **Expected monthly use** (production analytics, 30 days to 10 Dec 2026): 847 spoken-answer takes
+  (`study.answer_spoken`) and 1,187 background checks (`server.recording_check`). Spoken answers are short — 2–4 s —
+  so the live check adds ≈ 847 × 3 s ≈ **42 min a month** (≤ 57 min at 4 s), and most of those takes are then reused
+  by the background check instead of being scored again. Read-card takes stay on the queue (≈ 1 h). Together ≈ 1.5–2 h
+  of the 4.5 h budget (5 h F0), with room for a heavier month; a busy session is ≈ one take every 10 s — 6 requests a
+  minute against the 18 kept. If the month runs out, the live check says "Tones not checked" until the 1st.
+- Privacy: the row holds the learner's own scores (no audio; only the hash), is read only by his own requests and his
+  own background check, and is deleted with the account (`services/admin/delete-user.ts`).
 
 ## API
 

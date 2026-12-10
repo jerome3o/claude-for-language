@@ -217,6 +217,8 @@ import { getRevisionBoxMinutes } from './services/revision-box';
 import dayRolloverRoutes from './routes/day-rollover';
 import sentenceStyleRoutes from './routes/sentence-style';
 import { getSentenceStyle } from './services/sentence-style';
+import pronunciationRoutes from './routes/pronunciation';
+import { getToneCheckMode } from './services/pronunciation/setting';
 import cardForgetsRoutes from './routes/card-forgets';
 import studyQueueRoutes from './routes/study-queue';
 import sentencePracticeRoutes from './routes/sentence-practice';
@@ -637,6 +639,8 @@ app.get('/api/auth/me', async (c) => {
     day_rollover_hour: await getDayRolloverHour(c.env.DB, user.id).catch(() => null),
     // "Example sentence style" (standard / everyday / casual; shared/study/sentenceStyle.ts) — cached on the device.
     sentence_style: await getSentenceStyle(c.env.DB, user.id).catch(() => null),
+    // "Tone check" (fussy / normal / off; shared/pronunciation/toneCheck.ts) — cached on the device.
+    tone_check: await getToneCheckMode(c.env.DB, user.id).catch(() => null),
     // Legacy "revisit later" settings (gone Oct 2026): fixed defaults for older app builds that still read them.
     revisit_settings: LEGACY_REVISIT_SETTINGS,
     // The voices this account's conversation exercises use (its own selection,
@@ -806,6 +810,7 @@ app.route('/api', skipHandwritingRoutes); // "Skip handwriting exercises" — PU
 app.route('/api', revisionBoxRoutes); // "Revision a day" (Today's revision) — PUT /api/profile/revision-box
 app.route('/api', dayRolloverRoutes); // "New day starts at" — PUT /api/profile/day-rollover
 app.route('/api', sentenceStyleRoutes); // "Example sentence style" — PUT /api/profile/sentence-style
+app.route('/api', pronunciationRoutes); // "Tone check" — POST /api/pronunciation/assess, PUT /api/profile/tone-check
 app.route('/api', studyBumpsRoutes); // "⚡ Study it today" — GET/POST/DELETE /api/me/bumps, POST /api/relationships/:relId/student-bumps
 app.route('/api', upNextRoutes); // "Up next" — GET/POST/DELETE /api/me/up-next, PUT /api/me/up-next/order, /api/relationships/:relId/student-up-next…
 app.route('/api', audioBackfillRoutes); // /api/admin/audio/* (docs/AUDIO.md)
@@ -5029,6 +5034,8 @@ app.get('/api/sync/changes', async (c) => {
     day_rollover_hour: await getDayRolloverHour(c.env.DB, userId).catch(() => null),
     // "Example sentence style" (default everyday; shared/study/sentenceStyle.ts) — Settings shows it offline.
     sentence_style: await getSentenceStyle(c.env.DB, userId).catch(() => null),
+    // "Tone check" (default fussy; shared/pronunciation/toneCheck.ts) — the device's spoken answers follow it.
+    tone_check: await getToneCheckMode(c.env.DB, userId).catch(() => null),
     // "Forget this card": every live forget (a short list, sent whole; the device keeps its own
     // not-yet-uploaded ones on top and replays the cards whose forgets changed). shared/scheduler.
     card_forgets: await listForgets(c.env.DB, userId).catch(() => null),

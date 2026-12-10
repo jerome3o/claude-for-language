@@ -191,6 +191,8 @@ class StudyActions(
     val onCardSpoken: (presentation: Int, spokenText: String?, spokenReviewed: Boolean, practiceSaid: String?) -> Unit = { _, _, _, _ -> },
     /** "Or say a sentence": the English example picked on the question (the resume point carries it). */
     val onCardExample: (presentation: Int, exampleKey: String?) -> Unit = { _, _ -> },
+    /** The tone check's reference: the picked example's hanzi (null = the card's word). */
+    val onToneReference: (presentation: Int, exampleHanzi: String?) -> Unit = { _, _ -> },
     /** "Or say a sentence": the examples as this showing froze them (core ProductionSentence.shownKeys; the resume point carries them). */
     val onCardProductionShown: (presentation: Int, keys: List<String>) -> Unit = { _, _ -> },
     val sendFlag: suspend (FlagTutor, String) -> Boolean = { _, _ -> false },
@@ -351,6 +353,7 @@ fun StudyRoute(
             onOpenPath = { path -> onOpen(path) },
             onCardSpoken = vm::onCardSpoken,
             onCardExample = vm::onCardExample,
+            onToneReference = vm::onToneReference,
             onCardProductionShown = vm::onCardProductionShown,
             onPlayMyRecording = vm::playMyRecording,
             onPlayTutorModel = vm::playTutorModel,

@@ -220,6 +220,8 @@ data class CardExtras(
     val ask: AskUi = AskUi(),
     /** Say the answer on a typing card (🎤). */
     val spoken: SpokenUi = SpokenUi(),
+    /** The tone check of each spoken take, by its file path (docs/STUDY_SESSION.md "Tone check"; core ToneCheck). */
+    val toneChecks: Map<String, ToneCheckUi> = emptyMap(),
     /** The ⋯ sheet's top row: the word's other cards with their status (core SiblingStatus); null until worked out. */
     val siblings: SiblingsUi? = null,
     /** One other card's small sheet while it is open. */
@@ -253,6 +255,8 @@ data class SpokenResult(
     val reviewed: Boolean = false,
     /** "🎤 Say it" practice after 👁 Show answer with no attempt: shown as "You said" only, never the answer. */
     val practice: Boolean = false,
+    /** The take this answer was said in (its tone check: [CardExtras.toneChecks]). */
+    val takePath: String? = null,
 )
 
 /**

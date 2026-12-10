@@ -1,0 +1,73 @@
+/* The tone check in the "You said" row (ToneCheck.tsx): compact, one line of the expected characters. */
+.tone-check {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin-top: 0.25rem;
+  width: 100%;
+}
+.tone-check-label,
+.tone-check-note {
+  font-size: 0.8125rem;
+  color: var(--color-text-light);
+  line-height: 1.5rem;
+}
+.tone-check-note {
+  display: block;
+  margin-top: 0.125rem;
+  text-align: center;
+}
+.tone-check-chars {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.25rem;
+}
+.tone-check-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 1.75rem;
+  padding: 0 0.125rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  line-height: 1.1;
+}
+button.tone-check-cell {
+  cursor: pointer;
+  min-height: 2.75rem;
+  padding: 0.125rem 0.25rem;
+  background: color-mix(in srgb, var(--tc-tone) 12%, transparent);
+}
+button.tone-check-cell:active {
+  transform: scale(0.96);
+}
+.tone-check-cell--ok { --tc-tone: var(--result-right); --tc-ink: var(--result-right-ink); }
+.tone-check-cell--tone { --tc-tone: var(--result-close); --tc-ink: var(--result-close-ink); }
+.tone-check-cell--sound,
+.tone-check-cell--missing { --tc-tone: var(--result-wrong); --tc-ink: var(--result-wrong-ink); }
+.tone-check-char {
+  font-size: 1.25rem;
+  color: var(--tc-ink);
+}
+.tone-check-cell--missing .tone-check-char {
+  text-decoration: underline dotted;
+}
+.tone-check-pinyin {
+  font-size: 0.8125rem;
+  color: var(--tc-ink);
+  font-weight: 600;
+}
+.tone-check-kind {
+  font-size: 0.6875rem;
+  color: var(--tc-ink);
+  text-transform: lowercase;
+}
+.tone-check-ok {
+  font-size: 0.6875rem;
+  color: var(--tc-ink);
+}
