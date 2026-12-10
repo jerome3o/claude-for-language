@@ -301,7 +301,7 @@ function EnglishFlags({ session, me, act, round }: { session: ActivitySession; m
   if (flags.length === 0) return null;
   const kept = flags.filter((f) => !f.dismissed_by);
   const roundGame = !playIsSession(session.spec.kind);
-  const costs = session.phase === 'done' ? null : kept.length === 0 ? null : roundGame ? 'This round loses a ⭐' : 'The game loses a ⭐';
+  const costs = session.phase !== 'play' ? null : kept.length === 0 ? null : roundGame ? 'This round loses a ⭐' : 'The game loses a ⭐';
   return (
     <div className={`gm-english${kept.length === 0 ? ' cleared' : ''}`} data-testid="game-english" data-count={kept.length}>
       <div className="gm-english-head">

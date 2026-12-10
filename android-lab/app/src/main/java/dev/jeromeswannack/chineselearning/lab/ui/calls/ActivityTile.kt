@@ -1303,7 +1303,7 @@ private fun EnglishFlags(v: ActivityView, round: Int?) {
                 if (cleared) "🇬🇧 No English counted" else "🇬🇧 English used ×${kept.size}",
                 color = if (cleared) Color(0xFF166534) else Color(0xFF1E3A8A), fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("game-english-flag"),
             )
-            if (!cleared && s.phase != ActivityPhases.DONE) Text(if (roundGame) "This round loses a ⭐" else "The game loses a ⭐", color = Color(0xFF92400E), fontSize = 13.sp)
+            if (!cleared && s.phase == ActivityPhases.PLAY) Text(if (roundGame) "This round loses a ⭐" else "The game loses a ⭐", color = Color(0xFF92400E), fontSize = 13.sp)
         }
         flags.forEach { f ->
             val gone = !f.dismissedBy.isNullOrEmpty()

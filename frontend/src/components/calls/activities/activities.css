@@ -727,7 +727,7 @@
 .card-lang button.on { background: #2563eb; color: #fff; }
 
 /* 🇨🇳 Chinese only — the games menu switch and the English flags (useGameEnglishCheck, ActivityTile EnglishFlags). */
-.gm-chinese-only { display: flex; align-items: flex-start; gap: 0.6rem; margin: 0.5rem 0 0.2rem; padding: 0.55rem 0.7rem; border: 1px solid #fecaca; border-radius: 12px; background: #fff5f5; cursor: pointer; min-height: 44px; }
+.gm-chinese-only { flex: none; display: flex; align-items: flex-start; gap: 0.6rem; margin: 0.5rem 0 0.2rem; padding: 0.55rem 0.7rem; border: 1px solid #fecaca; border-radius: 12px; background: #fff5f5; cursor: pointer; min-height: 44px; }
 .gm-chinese-only input { width: 22px; height: 22px; margin: 0.1rem 0 0; flex: none; accent-color: #dc2626; }
 .gm-chinese-only > span { display: flex; flex-direction: column; gap: 0.1rem; }
 .gm-chinese-only-title { font-weight: 700; font-size: 1rem; color: #111827; }
