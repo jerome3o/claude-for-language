@@ -153,7 +153,7 @@ export function InPersonPage() {
               <p className="ip-setup-roles">
                 You play <strong>{spec.role_names[spec.tutor_role === 'a' ? 'b' : 'a']}</strong>; they play <strong>{spec.role_names[spec.tutor_role]}</strong> (swap any time).
               </p>
-              {spec.kind === 'directions' && <p className="ip-muted">🧭 The walker needs a computer for now (mouse + keyboard); the map works on a phone.</p>}
+              {spec.kind === 'directions' && <p className="ip-muted">🧭 On a phone the walker gets an on-screen joystick; the guide's map pinches to zoom.</p>}
               <label className="ip-check">
                 <input type="checkbox" checked={record && isRecordingSupported()} disabled={!isRecordingSupported()} onChange={(e) => setRecord(e.target.checked)} data-testid="in-person-record" />
                 <span>
