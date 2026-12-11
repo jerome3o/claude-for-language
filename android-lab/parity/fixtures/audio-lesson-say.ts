@@ -13,8 +13,12 @@ import {
   sayDots,
   sayHomeworkDone,
   sayHomeworkNote,
+  sayAccepted,
   sayBadgeLabel,
   sayListenStop,
+  sayModelRange,
+  sayNotChinese,
+  sayTakeChars,
   sayModeDefault,
   sayPointReached,
   sayReduce,
@@ -64,12 +68,49 @@ const SENTENCES = [
   },
 ];
 
+/** Open answers: an any_of point and a respond point (the judge's verdicts are events of their own). */
+const ANY_OF = { hanzi: '我很好。', answers: ['我很好。', '还不错。', '挺好的。'], takes: ['我很好', '还不错', '挺好的', '我不好', '很好', '还行吧', '挺好'] };
+const RESPOND = {
+  hanzi: '我周末去爬山了。',
+  question: '你周末做了什么？',
+  expect: 'says what they did at the weekend',
+  examples: [{ hanzi: '我周末去爬山了。' }, { hanzi: '我周末在家看书了。', english: 'I read at home.' }],
+  takes: ['我周末去爬山了', '我周末在家看书了', '我周末跟朋友吃饭', '我明天去爬山', 'I went hiking', 'I went to 公园', '我去了park', '嗯我周末看电影了', '周末'],
+};
+const VERDICTS = [
+  { ok: true },
+  { ok: true, reason: 'Answers the question.' },
+  { ok: true, reason: 'Fine.', better_zh: '我周末跟朋友吃饭了。', better_pinyin: 'Wǒ zhōumò gēn péngyou chīfàn le.' },
+  { ok: false, reason: 'About tomorrow.', better_zh: '我周末去爬山了。' },
+  { ok: false, reason: '  ' },
+  { ok: false },
+  { ok: null },
+  { ok: null, better_zh: '不该说' },
+  { ok: true, better_zh: '  ', better_pinyin: 'x' },
+];
+
 function points(n: number): AudioLessonSayPoint[] {
   return Array.from({ length: n }, (_, i) => {
     const s = SENTENCES[i % SENTENCES.length];
     const times = int(1, 3);
     const at = 10_000 + i * 20_000 + int(0, 500) * 24;
     const before = r() < 0.7;
+    const kind = int(0, 3);
+    if (kind === 2) {
+      return {
+        index: i, at_ms: at, resume_ms: at + int(125, 400) * 24, model_start_ms: before ? at - 2400 : at + 6000, model_end_ms: before ? at : at + 8400,
+        check: 'any_of', hanzi: ANY_OF.hanzi, answers: ANY_OF.answers, times, max_tries: int(times, times + 3), listen_ms: pick([2000, 6000]), chapter: i,
+      };
+    }
+    if (kind === 3) {
+      const rt = int(1, 2);
+      return {
+        index: i, at_ms: at, resume_ms: at + 9600, model_start_ms: at + 10_000, model_end_ms: at + 12_000,
+        check: 'respond', hanzi: RESPOND.hanzi, question: RESPOND.question, expect: RESPOND.expect, examples: RESPOND.examples,
+        example_ranges: [{ start_ms: at + 10_000, end_ms: at + 12_000 }, { start_ms: at + 12_700, end_ms: at + 15_000 }],
+        times: rt, max_tries: int(rt, rt + 2), listen_ms: 6000, chapter: i,
+      };
+    }
     return {
       index: i,
       at_ms: at,
@@ -87,13 +128,15 @@ function points(n: number): AudioLessonSayPoint[] {
 }
 
 function takesFor(p: AudioLessonSayPoint): string[] {
+  if (p.check === 'any_of') return ANY_OF.takes;
+  if (p.check === 'respond') return RESPOND.takes;
   return SENTENCES.find((s) => s.hanzi === p.hanzi)!.takes;
 }
 
-const scenarios = Array.from({ length: 40 }, (_, k) => {
+const scenarios = Array.from({ length: 80 }, (_, k) => {
   const pts = points(int(1, 4));
   const mode: SayMode = k % 9 === 8 ? 'passive' : 'handsfree';
-  const initial: SayPointProgress[] | null = k % 7 === 3 ? [{ right: 2, tries: 3, first: 'wrong', done: true, outcome: 'passed' }] : null;
+  const initial: SayPointProgress[] | null = k % 7 === 3 ? [{ right: 2, tries: 3, first: 'wrong', done: true, outcome: 'passed', last: null }] : null;
   let m: SayMachine = newSayMachine(pts.length, mode, initial);
   const events: SayEvent[] = [];
   const results: unknown[] = [];
@@ -105,7 +148,8 @@ const scenarios = Array.from({ length: 40 }, (_, k) => {
     } else {
       const p = pts[m.turn.point];
       const roll = r();
-      e = roll < 0.7 ? { type: 'heard', text: pick(takesFor(p)) } : roll < 0.85 ? { type: 'silence' } : roll < 0.9 ? { type: 'heard', text: pick(['', '  ', '嗯']) } : roll < 0.95 ? { type: 'unavailable' } : { type: 'stop' };
+      if (m.turn.pending !== null && roll < 0.85) e = { type: 'judged', verdict: pick(VERDICTS) };
+      else e = roll < 0.7 ? { type: 'heard', text: pick(takesFor(p)) } : roll < 0.85 ? { type: 'silence' } : roll < 0.9 ? { type: 'heard', text: pick(['', '  ', '嗯']) } : roll < 0.93 ? { type: 'judged', verdict: pick(VERDICTS) } : roll < 0.96 ? { type: 'unavailable' } : { type: 'stop' };
     }
     const out = sayReduce(m, pts, e);
     m = out.machine;
@@ -149,16 +193,37 @@ for (let i = 0; i < 240; i++) {
   };
   stops.push({ ...o, stop: sayListenStop(o) });
 }
+// Open answers: the take ends as soon as ANY accepted sentence is said; an open answer is timed as a long one (`chars`).
+for (const [hanzi, answers, takes, chars] of [[ANY_OF.hanzi, ANY_OF.answers, ANY_OF.takes, 4], [RESPOND.hanzi, RESPOND.examples.map((e) => e.hanzi), RESPOND.takes, 20]] as const) {
+  for (const text of takes) {
+    for (const [elapsedMs, sinceChangeMs, sinceVoiceMs] of [[1200, 200, 100], [5000, 2500, 2600], [9000, 3100, 3200], [23_000, 100, 100], [21_000, 100, 100]] as const) {
+      const o = { elapsedMs, sinceChangeMs, text, listenMs: 6000, hanzi, sinceVoiceMs, answers: [...answers], chars };
+      stops.push({ ...o, stop: sayListenStop(o) });
+    }
+  }
+}
+
+const respondPoint = points(1)[0];
+const openPoints = [
+  { index: 0, at_ms: 1000, resume_ms: 9000, model_start_ms: 9500, model_end_ms: 11_000, check: 'respond', hanzi: RESPOND.hanzi, question: RESPOND.question, expect: RESPOND.expect, examples: RESPOND.examples, times: 1, max_tries: 3, listen_ms: 6000, chapter: 0, example_ranges: [{ start_ms: 9500, end_ms: 11_000 }, { start_ms: 11_700, end_ms: 13_000 }, { start_ms: 13_600, end_ms: 15_000 }] },
+  { index: 1, at_ms: 1000, resume_ms: 9000, model_start_ms: 500, model_end_ms: 1000, check: 'any_of', hanzi: ANY_OF.hanzi, answers: ANY_OF.answers, times: 1, max_tries: 3, listen_ms: 6000, chapter: 0 },
+  { ...respondPoint, index: 2 },
+] as AudioLessonSayPoint[];
+const ranges = openPoints.flatMap((p) => [0, 1, 2, 3, 4, 7].map((attempt) => ({ point: p.index, attempt, range: sayModelRange(p, attempt) })));
+const accepted = openPoints.map((p) => sayAccepted(p));
+const takeChars = openPoints.map((p) => sayTakeChars(p));
+const notChinese = ['我周末去爬山了', 'I went hiking', 'I went to 公园', '我去了park', '', '  ', 'OK 好', '好 OK OK', 'ok好吗', '１２３'].map((text) => ({ text, out: sayNotChinese(text) }));
 // Without a voice meter at all (undefined).
 stops.push({ elapsedMs: 6000, sinceChangeMs: 0, text: '', listenMs: 6000, hanzi: '我打算去爬山。', stop: sayListenStop({ elapsedMs: 6000, sinceChangeMs: 0, text: '', listenMs: 6000, hanzi: '我打算去爬山。' }) });
 // The take's timing per sentence (the quiet gap and the overtime scale with its Han characters).
 const timing = [...SENTENCES.map((x) => x.hanzi), '', '好', 'OK 好的', '一'.repeat(40), '一'.repeat(120)].map((hanzi) => ({ hanzi, quietMs: sayQuietMs(hanzi), overtimeMs: sayOvertimeMs(hanzi) }));
 
-const progressCases: SayPointProgress[][] = [
+const progressCases: SayPointProgress[][] = ([
   [],
   [{ right: 1, tries: 1, first: 'right', done: true, outcome: 'passed' }, { right: 0, tries: 2, first: 'silence', done: true, outcome: 'skipped' }],
   [{ right: 0, tries: 6, first: 'wrong', done: true, outcome: 'gave_up' }, { right: 3, tries: 3, first: 'right', done: true, outcome: 'passed' }, { right: 0, tries: 0, first: null, done: false, outcome: null }],
-];
+  [{ right: 1, tries: 1, first: 'unjudged', done: true, outcome: 'passed', last: { said: '我周末去游泳', ok: true, state: 'unjudged' } }, { right: 1, tries: 2, first: 'wrong', done: true, outcome: 'passed' }],
+] as Array<Array<Partial<SayPointProgress>>>).map((ps) => ps.map((p) => ({ last: null, ...p }) as SayPointProgress));
 const summaries = progressCases.map((p) => {
   const summary = saySummary(p);
   return { progress: p, summary, note: sayHomeworkNote(summary), done: [false, true].map((ended) => sayHomeworkDone(ended, summary)) };
@@ -173,6 +238,11 @@ const savedInputs: unknown[] = [
   { v: 1, audio_version: 'v1', progress: 'nope' },
   { v: 1, audio_version: 'v1', progress: [{ right: 2.7, tries: -1, first: 'maybe', done: true, outcome: 'passed' }, null, { done: false, outcome: 'passed', first: 'silence' }, 7] },
   { v: 1, audio_version: null, progress: [{ right: 1, tries: 1, first: 'right', done: true, outcome: 'nope' }] },
+  { v: 1, audio_version: 'v1', progress: [
+    { right: 1, tries: 1, first: 'unjudged', done: true, outcome: 'passed', last: { said: '我周末去游泳', ok: true, state: 'unjudged', reason: 'x' } },
+    { last: { said: '我', ok: 'yes', state: 'judged' } },
+    { last: { said: '我', ok: false, state: 'judged', reason: '', better_zh: '我去了。', better_pinyin: 7 } },
+  ] },
 ];
 const saved = savedInputs.flatMap((raw) => ['v1', null].map((version) => ({ raw, version, points: 3, out: readSaySaved(raw, version, 3) })));
 
@@ -193,6 +263,11 @@ writeFileSync(
     badges: [-1, 0, 1, 2, 16, 60].map((n) => ({ n, label: sayBadgeLabel(n) })),
     scenarios,
     reachPoints: reachPts,
+    openPoints,
+    ranges,
+    accepted,
+    takeChars,
+    notChinese,
     reached,
     stops,
     summaries,

@@ -127,8 +127,13 @@ export type LessonCue = 'say';
  * just the pause.
  */
 export interface SayMarker {
-  /** How a take is judged: "repeat" = say this sentence (the spoken-answer rule). Future kinds are added here. */
-  check: 'repeat';
+  /**
+   * How a take is judged (shared/audio-lesson/say.ts `judgeTake`): "repeat" = say this sentence (the spoken-answer
+   * rule); "any_of" = say any one of `answers` (the same rule); "respond" = answer `question` — judged by MEANING
+   * (an example said = right at once; else the device asks the server's judge, POST /api/audio-lessons/:id/say/:n/judge).
+   */
+  check: SayCheck;
+  /** The model sentence (repeat / any_of; respond: its first example). */
   hanzi: string;
   pinyin?: string;
   english?: string;
@@ -140,6 +145,29 @@ export interface SayMarker {
   listen_ms: number;
   /** Index in `segments` of the model sentence (the player plays it again from the file). */
   model_segment: number;
+  /** any_of: every accepted sentence (the model first). */
+  answers?: string[];
+  /** respond: the question / prompt, spoken in the teacher voice (and its pinyin, shown). */
+  question?: string;
+  question_pinyin?: string;
+  /** respond: what a valid answer must do, in English (for the judge, and shown as the task). */
+  expect?: string;
+  /** respond: good answers (rendered after the turn; one is played after a miss). */
+  examples?: SayExample[];
+  /** respond: a word or structure the answer must use ("了", "要是…就…"). */
+  must_use?: string;
+  /** respond: index in `segments` of each example (the player plays one again from the file). */
+  example_segments?: number[];
+}
+
+/** The ways a say turn's take is judged (composed-limits.ts `COMPOSED_SAY_CHECKS`). */
+export type SayCheck = 'repeat' | 'any_of' | 'respond';
+
+/** A respond turn's example answer. */
+export interface SayExample {
+  hanzi: string;
+  pinyin?: string;
+  english?: string;
 }
 
 export interface PauseSegment {
@@ -362,7 +390,8 @@ export interface AudioLessonSayPoint {
   /** The model sentence in the file (said before the pause, or after it with model_before false). */
   model_start_ms: number;
   model_end_ms: number;
-  check: 'repeat';
+  check: SayCheck;
+  /** The model sentence (repeat / any_of; respond: its first example). */
   hanzi: string;
   pinyin?: string;
   english?: string;
@@ -370,6 +399,16 @@ export interface AudioLessonSayPoint {
   max_tries: number;
   listen_ms: number;
   chapter: number;
+  /** any_of: every accepted sentence (the model first). */
+  answers?: string[];
+  /** respond: the question (spoken), its pinyin, what a valid answer must do (English), good answers, a must-use word. */
+  question?: string;
+  question_pinyin?: string;
+  expect?: string;
+  examples?: SayExample[];
+  must_use?: string;
+  /** respond: each example in the file, in order (a miss plays one; model_start / model_end = the first). */
+  example_ranges?: Array<{ start_ms: number; end_ms: number }>;
 }
 
 // ---------- The API's shapes (worker routes/audio-lessons.ts) ----------

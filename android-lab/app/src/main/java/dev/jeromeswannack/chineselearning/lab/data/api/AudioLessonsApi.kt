@@ -105,7 +105,18 @@ object AudioLessonPaths {
     fun retry(id: String) = "/api/audio-lessons/${enc(id)}/retry"
     fun companion(id: String) = "/api/audio-lessons/${enc(id)}/companion-lesson"
     const val LISTENED = "/api/audio-lessons/listened"
+    fun sayJudge(id: String, index: Int) = "/api/audio-lessons/${enc(id)}/say/$index/judge"
 }
+
+/** Say it back: a "respond" turn's answer for the judge, and its verdict (`POST …/say/:n/judge`). */
+@Serializable
+data class SayJudgeBody(val said: String)
+
+@Serializable
+data class SayJudgeDto(val ok: Boolean, val reason_en: String = "", val better_zh: String? = null, val better_pinyin: String? = null)
+
+/** 503 = can't judge now (the turn plays an example instead). */
+suspend fun Api.judgeSayAnswer(id: String, index: Int, said: String): SayJudgeDto = post<SayJudgeBody, SayJudgeDto>(AudioLessonPaths.sayJudge(id, index), SayJudgeBody(said))
 
 suspend fun Api.audioLessons(): List<AudioLessonDto> = get<AudioLessonListDto>(AudioLessonPaths.LIST).lessons
 suspend fun Api.audioLesson(id: String): AudioLessonDto = get<AudioLessonEnvelopeDto>(AudioLessonPaths.lesson(id)).lesson

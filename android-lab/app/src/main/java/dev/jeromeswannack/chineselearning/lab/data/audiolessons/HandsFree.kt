@@ -11,7 +11,9 @@ import dev.jeromeswannack.chineselearning.lab.core.SayMachine
 import dev.jeromeswannack.chineselearning.lab.core.SaySummary
 import dev.jeromeswannack.chineselearning.lab.core.SayTake
 import dev.jeromeswannack.chineselearning.lab.core.SayTurn
+import dev.jeromeswannack.chineselearning.lab.core.SayVerdict
 import dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics
+import dev.jeromeswannack.chineselearning.lab.data.api.judgeSayAnswer
 import dev.jeromeswannack.chineselearning.lab.data.api.liveTranscriptionSession
 import dev.jeromeswannack.chineselearning.lab.data.api.transcribe
 import dev.jeromeswannack.chineselearning.lab.ui.study.LiveSessionCache
@@ -21,6 +23,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.study.SonioxStream
 import dev.jeromeswannack.chineselearning.lab.ui.study.VoiceRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +41,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * again from the file, 很好, and on. The pure rules are core AudioLessonSay (parity-tested with
  * shared/audio-lesson/say.ts); this runs its steps. The microphone needs [HandsFreeService] (a microphone
  * foreground service) started while the app is on screen — the player screen starts it.
+ *
+ * Open answers: a "respond" turn the phone can't decide asks the server's judge ([HandsFreeJudge] — a "thinking"
+ * blip meanwhile; offline / failing → unjudged, an example plays) and may say the judge's better version (the
+ * practice TTS; the model from the file when it can't be spoken).
  */
 
 /** What the screen shows of the hands-free turns. */
@@ -45,7 +52,7 @@ data class HandsFreeUi(
     /** The lesson has turns. */
     val available: Boolean = false,
     val on: Boolean = false,
-    /** idle / cue / listening / checking / feedback / model / praise. */
+    /** idle / cue / listening / checking / judging / feedback / model / better / praise. */
     val phase: String = HandsFree.IDLE,
     val point: AudioLessonSayPoint? = null,
     val turn: SayTurn? = null,
@@ -76,6 +83,22 @@ interface HandsFreeSounds {
     suspend fun buzz()
     suspend fun praise()
     suspend fun notice()
+    /** respond: "thinking…" while the judge decides (two soft blips). */
+    suspend fun thinking() {}
+}
+
+/** respond turns: the server's judge, and its better version spoken (fakeable). */
+interface HandsFreeJudge {
+    /** The judge's verdict about a take; ok null = it couldn't judge (offline, an error, a timeout). Never throws. */
+    suspend fun judge(lessonId: String, index: Int, said: String): SayVerdict
+    /** Says [text] (the practice TTS, cached); false = it couldn't (offline / TTS failing). */
+    suspend fun speak(text: String): Boolean
+}
+
+/** No judge here: every respond answer the phone can't decide is unjudged (an example plays). */
+object NoHandsFreeJudge : HandsFreeJudge {
+    override suspend fun judge(lessonId: String, index: Int, said: String) = SayVerdict(null)
+    override suspend fun speak(text: String) = false
 }
 
 /** One take's result. */
@@ -104,6 +127,7 @@ class HandsFree(
     private val mic: HandsFreeMic,
     private val store: Store,
     private val now: () -> Long = System::currentTimeMillis,
+    private val judge: HandsFreeJudge = NoHandsFreeJudge,
 ) {
     /** Where the switch and the progress are kept (AudioLessonPrefs in the app). */
     interface Store {
@@ -150,7 +174,7 @@ class HandsFree(
         val index = machine.turn?.point ?: shown
         val point = index?.let { points.getOrNull(it) }
         val progress = index?.let { machine.progress.getOrNull(it) }
-        val turn = machine.turn ?: if (point != null && progress != null) SayTurn(point.index, progress.right, progress.tries, 0) else null
+        val turn = machine.turn ?: if (point != null && progress != null) SayTurn(point.index, progress.right, progress.tries, 0, null) else null
         _ui.update {
             it.copy(
                 available = points.isNotEmpty(),
@@ -195,7 +219,14 @@ class HandsFree(
         }
         r.take?.let { t ->
             take = t
-            Analytics.track("audio_lesson.say_attempt", mapOf("ok" to t.ok, "attempt" to t.attempt, "mode" to (point?.check ?: "repeat"), "state" to t.state))
+            // One event per decided take (a respond take waiting for the judge is counted when its verdict comes).
+            if (t.state != "judging") {
+                val (outcome, by) = takeOutcome(t)
+                Analytics.track(
+                    "audio_lesson.say_attempt",
+                    mapOf("ok" to t.ok, "attempt" to t.attempt, "mode" to (point?.check ?: "repeat"), "state" to t.state, "outcome" to outcome, "judge" to by, "better" to (t.betterZh != null)),
+                )
+            }
         }
         r.done?.let { d ->
             Analytics.track("audio_lesson.say_point_done", mapOf("right_first_time" to d.rightFirstTime, "tries" to d.tries, "outcome" to d.outcome))
@@ -205,12 +236,13 @@ class HandsFree(
         publish(take = take)
         if (r.steps.isNotEmpty()) {
             val g = generation
-            job = scope.launch { run(r.steps, point, g) }
+            val t = r.take
+            job = scope.launch { run(r.steps, point, g, t) }
         }
         onChanged()
     }
 
-    private suspend fun run(steps: List<String>, point: AudioLessonSayPoint?, g: Int) {
+    private suspend fun run(steps: List<String>, point: AudioLessonSayPoint?, g: Int, take: SayTake?) {
         for (step in steps) {
             if (g != generation) return
             when (step) {
@@ -218,7 +250,35 @@ class HandsFree(
                 AudioLessonSay.CUE -> { publish(phase = CUE); sounds.turnChime() }
                 AudioLessonSay.DING -> { publish(phase = FEEDBACK); sounds.ding() }
                 AudioLessonSay.BUZZ -> { publish(phase = FEEDBACK); sounds.buzz() }
-                AudioLessonSay.MODEL -> if (point != null) { publish(phase = MODEL); playRange(point.modelStartMs, point.modelEndMs, g) }
+                AudioLessonSay.MODEL -> if (point != null) {
+                    publish(phase = MODEL)
+                    val range = AudioLessonSay.modelRange(point, take?.attempt ?: 1)
+                    playRange(range.startMs, range.endMs, g)
+                }
+                AudioLessonSay.BETTER -> if (point != null) {
+                    publish(phase = BETTER)
+                    val better = take?.betterZh
+                    val spoken = take != null && better != null && judge.speak(if (take.ok) AudioLessonSay.BETTER_LEAD + better else better)
+                    if (!spoken && g == generation) {
+                        publish(phase = MODEL)
+                        val range = AudioLessonSay.modelRange(point, take?.attempt ?: 1)
+                        playRange(range.startMs, range.endMs, g)
+                    }
+                }
+                AudioLessonSay.JUDGE -> {
+                    val id = lessonId
+                    if (point == null || take == null || id == null) return
+                    publish(phase = JUDGING)
+                    val verdict = coroutineScope {
+                        val blip = launch { sounds.thinking() }
+                        val v = judge.judge(id, point.index, take.said)
+                        blip.join()
+                        v
+                    }
+                    if (g != generation) return
+                    dispatch(SayEvent.Judged(verdict))
+                    return
+                }
                 AudioLessonSay.PRAISE -> { publish(phase = PRAISE); sounds.praise() }
                 AudioLessonSay.NOTICE -> { publish(notice = NOTICE_LINE); sounds.notice() }
                 AudioLessonSay.RESUME -> {
@@ -272,7 +332,7 @@ class HandsFree(
         publish(phase = LISTENING, live = "")
         while (g == generation) {
             val t = now()
-            val why = AudioLessonSay.listenStop(t - started, t - changedAt, text, point.listenMs, point.hanzi, voiceAt?.let { t - it })
+            val why = AudioLessonSay.listenStop(t - started, t - changedAt, text, point.listenMs, point.hanzi, voiceAt?.let { t - it }, AudioLessonSay.accepted(point), AudioLessonSay.takeChars(point))
             if (why != null) break
             delay(150)
         }
@@ -344,9 +404,18 @@ class HandsFree(
         const val FEEDBACK = "feedback"
         const val MODEL = "model"
         const val PRAISE = "praise"
+        const val JUDGING = "judging"
+        const val BETTER = "better"
         /** The engine ticks every 250 ms: a jump longer than this is a seek. */
         const val STEP_MS = 1500.0
         const val NOTICE_LINE = "Listening isn't available right now — the lesson just pauses at your turns."
+
+        /** `takeOutcome` (web useHandsFree): the analytics outcome + who judged a decided take. */
+        fun takeOutcome(t: SayTake): Pair<String, String> = when {
+            t.state == "silence" -> "silence" to "none"
+            t.state == "unjudged" -> "unjudged" to "model"
+            else -> (if (t.ok) "right" else "wrong") to (if (t.state == "judged") "model" else "local")
+        }
 
         fun unavailableReason(r: String): String = when (r) {
             "offline" -> "offline"
@@ -468,5 +537,58 @@ class HeadsetMic(private val context: Context) {
         if (!active || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         active = false
         runCatching { context.getSystemService(AudioManager::class.java)?.clearCommunicationDevice() }
+    }
+}
+
+/**
+ * The real judge: `POST /api/audio-lessons/:id/say/:n/judge` (worker services/audio-lessons/say-judge.ts — Jev as a router,
+ * Claude when unsure), within [TIMEOUT_MS]; the better version through the practice TTS (cached, [LessonMedia]) played
+ * as media. Offline / any failure → unjudged / not spoken: the turn never waits on the network.
+ */
+class AppHandsFreeJudge(private val app: dev.jeromeswannack.chineselearning.lab.LabApp) : HandsFreeJudge {
+    private val media by lazy { dev.jeromeswannack.chineselearning.lab.data.lessons.LessonMedia(app.filesDir, app.repo.api) }
+
+    override suspend fun judge(lessonId: String, index: Int, said: String): SayVerdict {
+        if (!app.online.value) return SayVerdict(null)
+        return try {
+            withTimeoutOrNull(TIMEOUT_MS) {
+                val r = app.repo.api.judgeSayAnswer(lessonId, index, said)
+                SayVerdict(r.ok, r.reason_en, r.better_zh?.ifBlank { null }, r.better_pinyin?.ifBlank { null })
+            } ?: SayVerdict(null)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            SayVerdict(null)
+        }
+    }
+
+    override suspend fun speak(text: String): Boolean {
+        val file = try {
+            withTimeoutOrNull(6_000) { media.tts(text, online = app.online.value) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            null
+        } ?: return false
+        val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val player = runCatching {
+            android.media.MediaPlayer().apply {
+                setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                setDataSource(file.absolutePath)
+                setOnCompletionListener { done.complete(true) }
+                setOnErrorListener { _, _, _ -> done.complete(false); true }
+                prepare()
+                start()
+            }
+        }.getOrNull() ?: return false
+        return try {
+            withTimeoutOrNull(15_000) { done.await() } ?: true
+        } finally {
+            runCatching { player.release() }
+        }
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 9_000L
     }
 }

@@ -16,6 +16,9 @@
  *   POST   /audio-lessons/:id/companion-lesson  { unlock?: 'audio' | 'manual', prompt? } → 202 { companion }
  *          (its companion mini lesson, written on audio-lesson-queue; 200 + existing when it was already started)
  *   POST   /audio-lessons/listened   { events: [{ audio_lesson_id, listened_at }] } → { listened, unlocked_lessons }
+ *   POST   /audio-lessons/:id/say/:index/judge  { said } → { ok, reason_en, better_zh?, better_pinyin?, by } — a "respond"
+ *          turn's answer judged by meaning (services/audio-lessons/say-judge.ts: Jev as a router, Claude when unsure);
+ *          503 when it can't judge now (the device then plays an example: "unjudged")
  *
  * Every summary carries `listened_at` and `companion` (services/lesson-unlock.ts).
  */
@@ -35,6 +38,9 @@ import { startAudioLessonJob } from '../services/audio-lessons/start';
 import { trackServer } from '../services/analytics/server-events';
 import { audioLessonUnlockInfo, recordAudioListened, MAX_UNLOCK_EVENTS } from '../services/lesson-unlock';
 import { requestCompanionLesson, runCompanionJob, type CompanionJobMessage } from '../services/companion-lesson';
+import { judgeSayResponse, sayJudgeInput } from '../services/audio-lessons/say-judge';
+import { StructuredCallError } from '../services/structured-call';
+import type { AudioLessonSayPoint } from '@shared/audio-lesson';
 
 /** Lessons being made at once per account. */
 export const MAX_ACTIVE_AUDIO_LESSONS = 3;
@@ -169,6 +175,38 @@ routes.post('/audio-lessons/listened', async (c) => {
   if (!body || !Array.isArray(body.events)) return c.json({ error: 'events array is required' }, 400);
   if (body.events.length > MAX_UNLOCK_EVENTS) return c.json({ error: `At most ${MAX_UNLOCK_EVENTS} events at a time` }, 400);
   return c.json(await recordAudioListened(c.env.DB, uid, body.events as Array<Record<string, unknown>>));
+});
+
+// Say it back — a "respond" turn's answer judged by meaning (docs/AUDIO_LESSONS.md "Say it back — open answers").
+// The turn is read from the caller's own lesson (never from the request), so nothing else can be sent to the judge.
+routes.post('/audio-lessons/:id/say/:index/judge', async (c) => {
+  const uid = userId(c);
+  if (!uid) return c.json({ error: 'Unauthorized' }, 401);
+  const index = Number(c.req.param('index'));
+  if (!Number.isInteger(index) || index < 0) return c.json({ error: 'No such turn in this lesson' }, 404);
+  const row = await c.env.DB.prepare('SELECT timeline_json FROM audio_lessons WHERE id = ? AND user_id = ?').bind(c.req.param('id'), uid).first<{ timeline_json: string | null }>();
+  if (!row) return c.json({ error: 'Not found' }, 404);
+  let points: AudioLessonSayPoint[] = [];
+  try {
+    const t = row.timeline_json ? (JSON.parse(row.timeline_json) as { say_points?: AudioLessonSayPoint[] }) : {};
+    points = Array.isArray(t.say_points) ? t.say_points : [];
+  } catch {
+    points = [];
+  }
+  const body = await c.req.json<{ said?: unknown }>().catch(() => ({} as { said?: unknown }));
+  const picked = sayJudgeInput(points[index], body.said);
+  if ('error' in picked) return c.json({ error: picked.error }, points[index] ? 400 : 404);
+  const started = Date.now();
+  try {
+    const v = await judgeSayResponse(c.env, picked.input);
+    await trackServer('server.audio_lesson_say_judged', { ok: v.ok, by: v.by, route: v.route, cached: v.cached, better: !!v.better_zh, ms: Date.now() - started }, { env: c.env, userId: uid });
+    return c.json({ ok: v.ok, reason_en: v.reason_en, ...(v.better_zh ? { better_zh: v.better_zh, better_pinyin: v.better_pinyin ?? '' } : {}), by: v.by });
+  } catch (error) {
+    const retryable = !(error instanceof StructuredCallError) || error.retryable;
+    console.warn('[say-judge] failed:', error instanceof Error ? error.message : error);
+    await trackServer('server.audio_lesson_say_judged', { ok: null, by: 'none', route: 'none', cached: false, better: false, ms: Date.now() - started }, { env: c.env, userId: uid });
+    return c.json({ error: "Couldn't check that answer right now", retryable }, 503);
+  }
 });
 
 /** Queue the companion job (E2E_TEST_MODE: run it right here, fake model). */

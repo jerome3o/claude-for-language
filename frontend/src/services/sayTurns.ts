@@ -5,8 +5,10 @@
  * arpeggio) and the spoken notice when listening can't work. Sounds are Web Audio (no asset, nothing to
  * download — they work offline) and never join the playback bus (docs/AUDIO.md: sound effects are exempt).
  */
-import { readSaySaved, saySaved, SAY_NOTICE, SAY_PRAISE, type SayPointProgress } from '@shared/audio-lesson/say';
+import { readSaySaved, saySaved, SAY_BETTER_LEAD, SAY_NOTICE, SAY_PRAISE, type SayPointProgress, type SayVerdict } from '@shared/audio-lesson/say';
 import { speakFallback } from './audioCache';
+import { getTTSWithCache } from './ttsCache';
+import { judgeSayAnswer } from '../api/audioLessons';
 
 const MODE_KEY = 'audio-lesson-handsfree-off-v1';
 const progressKey = (lessonId: string) => `audio-lesson-say-v1:${lessonId}`;
@@ -120,4 +122,60 @@ export async function playPraise(): Promise<void> {
 /** Listening can't work: said once (English device voice), best effort. */
 export async function speakNotice(): Promise<void> {
   await speakWithin(SAY_NOTICE, 'en-US', 7000);
+}
+
+/** respond: "thinking…" — two soft quick blips while the judge decides (so the silence isn't a mystery). */
+export async function playThinking(): Promise<void> {
+  tone(784, 0, 0.09, 0.08);
+  tone(988, 0.14, 0.09, 0.08);
+  await wait(260);
+}
+
+/** How long the judge may take before the answer is taken as unjudged (an example plays instead). */
+export const SAY_JUDGE_TIMEOUT_MS = 9000;
+
+/**
+ * respond: ask the server's judge (POST /api/audio-lessons/:id/say/:n/judge). Never throws and never hangs: offline,
+ * an error or a timeout → `{ ok: null }` (unjudged).
+ */
+export async function judgeSay(lessonId: string, index: number, said: string, online: boolean): Promise<SayVerdict> {
+  if (!online) return { ok: null };
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), SAY_JUDGE_TIMEOUT_MS);
+  try {
+    const r = await judgeSayAnswer(lessonId, index, said, controller.signal);
+    if (typeof r.ok !== 'boolean') return { ok: null };
+    return { ok: r.ok, reason: r.reason_en, ...(r.better_zh ? { better_zh: r.better_zh, better_pinyin: r.better_pinyin } : {}) };
+  } catch {
+    return { ok: null };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * The judge's better version, spoken by the practice TTS (cached on the device; after a right answer led by
+ * "更自然的说法："). False when it can't be played (offline / TTS failing) — the player plays the model instead.
+ */
+export async function speakBetter(text: string, afterRight: boolean, signal: () => boolean): Promise<boolean> {
+  try {
+    const blob = await Promise.race([getTTSWithCache(afterRight ? `${SAY_BETTER_LEAD}${text}` : text), wait(6000).then(() => null)]);
+    if (!blob || signal()) return false;
+    const url = URL.createObjectURL(blob);
+    try {
+      const el = new Audio(url);
+      await new Promise<void>((resolve) => {
+        const limit = window.setTimeout(resolve, 15_000);
+        const done = () => { window.clearTimeout(limit); resolve(); };
+        el.onended = done;
+        el.onerror = done;
+        el.play().catch(done);
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }

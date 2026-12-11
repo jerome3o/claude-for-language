@@ -30,6 +30,8 @@ class AppHandsFreeSounds(private val context: Context) : HandsFreeSounds {
     override suspend fun turnChime() = play(listOf(Tone(1046.5, 0.0, 0.18, 0.18)), 260)
     override suspend fun ding() = play(listOf(Tone(1568.0, 0.0, 0.45, 0.22), Tone(3136.0, 0.0, 0.25, 0.05)), 450)
     override suspend fun buzz() = play(listOf(Tone(196.0, 0.0, 0.32, 0.12, triangle = true, endFreq = 165.0)), 420)
+    /** respond: "thinking…" — two soft quick blips while the judge decides. */
+    override suspend fun thinking() = play(listOf(Tone(784.0, 0.0, 0.09, 0.08), Tone(988.0, 0.14, 0.09, 0.08)), 260)
 
     override suspend fun praise() {
         val done = CompletableDeferred<Unit>()
