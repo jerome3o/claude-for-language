@@ -62,13 +62,13 @@ export function fakeLiveAssessment(reference: string): PronunciationResult {
     fluency: 95,
     completeness: 100,
     recognized: reference,
-    char_scores: chars.map((char) => ({ char, score: 96, error: 'None' as const })),
+    char_scores: chars.map((char) => ({ char, score: 96, error: 'None' as const, initial_score: 97, final_score: 95 })),
     status: 'Success',
   };
 }
 
-function respond(r: PronunciationResult, mode: ToneCheckMode): LiveAssessResponse {
-  return { checked: true, status: r.status, score: r.score, char_scores: r.char_scores, mode, result: judgeToneCheck(r, mode) };
+function respond(r: PronunciationResult, mode: ToneCheckMode, tones: number[] | null = null): LiveAssessResponse {
+  return { checked: true, status: r.status, score: r.score, char_scores: r.char_scores, mode, result: judgeToneCheck(r, mode, tones) };
 }
 
 export async function liveAssess(
@@ -77,15 +77,17 @@ export async function liveAssess(
   bytes: Uint8Array,
   reference: string,
   mode: ToneCheckMode,
-  deps: LiveAssessDeps = {}
+  deps: LiveAssessDeps = {},
+  /** The expected tone per Han character of `reference` (0 = unknown), from the card's pinyin; null = not sent. */
+  tones: number[] | null = null
 ): Promise<{ response: LiveAssessResponse; audioMs: number | null; callMs: number | null }> {
-  if (env.E2E_TEST_MODE === 'true') return { response: respond(fakeLiveAssessment(reference), mode), audioMs: null, callMs: null };
+  if (env.E2E_TEST_MODE === 'true') return { response: respond(fakeLiveAssessment(reference), mode, tones), audioMs: null, callMs: null };
 
   const db = env.DB;
   const sha = await sha256Hex(bytes);
   // The same take asked again (a retry after a timeout): the stored answer, free.
   const earlier = await findLiveAssessment(db, userId, sha, reference);
-  if (earlier) return { response: respond(earlier, mode), audioMs: null, callMs: null };
+  if (earlier) return { response: respond(earlier, mode, tones), audioMs: null, callMs: null };
 
   const cfg = azureConfig(env);
   if (!cfg) return { response: { checked: false, reason: 'not_configured' }, audioMs: null, callMs: null };
@@ -102,9 +104,9 @@ export async function liveAssess(
   const id = crypto.randomUUID();
   await db
     .prepare(
-      `INSERT INTO pronunciation_assessments (id, user_id, audio_sha256, reference, status, audio_ms, scored_at) VALUES (?, ?, ?, ?, 'scoring', ?, ?)`
+      `INSERT INTO pronunciation_assessments (id, user_id, audio_sha256, reference, status, audio_ms, scored_at, expected_tones) VALUES (?, ?, ?, ?, 'scoring', ?, ?, ?)`
     )
-    .bind(id, userId, sha, reference, audio.durationMs, t.toISOString())
+    .bind(id, userId, sha, reference, audio.durationMs, t.toISOString(), tones ? tones.join(' ') : null)
     .run();
   const started = Date.now();
   let result: PronunciationResult;
@@ -137,7 +139,7 @@ export async function liveAssess(
     )
     .bind(result.status, result.score, result.fluency, result.completeness, JSON.stringify(result.char_scores), id)
     .run();
-  return { response: respond(result, mode), audioMs: audio.durationMs, callMs: Date.now() - started };
+  return { response: respond(result, mode, tones), audioMs: audio.durationMs, callMs: Date.now() - started };
 }
 
 /**
@@ -148,7 +150,7 @@ export async function findLiveAssessment(db: D1Database, userId: string, sha: st
   const row = await db
     .prepare(
       `SELECT recognition, score, fluency, completeness, char_scores FROM pronunciation_assessments
-       WHERE user_id = ? AND audio_sha256 = ? AND reference = ? AND status = 'done' ORDER BY created_at DESC LIMIT 1`
+       WHERE user_id = ? AND audio_sha256 = ? AND reference = ? AND status = 'done' AND source IS NULL ORDER BY created_at DESC LIMIT 1`
     )
     .bind(userId, sha, reference)
     .first<{ recognition: string | null; score: number | null; fluency: number | null; completeness: number | null; char_scores: string | null }>();
