@@ -388,6 +388,8 @@ export interface Note {
   sentence_clue_pinyin: string | null;  // Pinyin for sentence clue
   sentence_clue_translation: string | null;  // English translation of sentence clue
   sentence_clue_audio_url: string | null;  // Audio for sentence clue
+  /** A Spanish-app note's English gloss (migration 0176, docs/SPANISH_APP.md); absent / null on Chinese notes. */
+  english_gloss?: string | null;
   multiple_choice_options: string | null;  // JSON: per-character multiple choice alternatives
   pinyin_only: number;  // 0 or 1 — when set, meaning_to_hanzi cards auto-show multiple choice
   alternatives: string | null;  // JSON array of acceptable alternative hanzi answers

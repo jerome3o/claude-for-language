@@ -10,6 +10,12 @@
  *                    (sign-up is invite-only and happens in the app); the grant is
  *                    issued to the client the user approved
  *
+ * Two connectors, one flow (docs/MCP.md "Two connectors"): the app comes from the resource the
+ * client names — `<origin>/mcp` = the Chinese app's account, `<origin>/es/mcp` = the Spanish app's
+ * (西语口语) — and is carried through Google in the provider's stored request, never in the form.
+ * The approval page says which account; the callback looks up only that app's account; the grant's
+ * props carry the app.
+ *
  * The CSRF / browser binding is the oauth provider's consent + upstream helpers
  * (`beginConsent` / `approveConsent` / `beginUpstream` / `finishUpstream`): each
  * step's handle works once, for ten minutes, only in the browser holding its
@@ -26,7 +32,8 @@ import {
   type AuthRequest,
   type OAuthHelpers,
 } from '@cloudflare/workers-oauth-provider';
-import type { Env, Props } from '../types.js';
+import type { Env, McpApp, Props } from '../types.js';
+import { appForResource } from './provider.js';
 import {
   PAGE_SECURITY_HEADERS,
   renderConsentPage,
@@ -68,9 +75,10 @@ function redirect(location: string, headers: Headers): Response {
 const START_AGAIN = 'This sign-in link expired, was already used, or was opened in a different browser. Go back to Claude and connect again.';
 
 /** An AuthorizationError from the provider: redirect only when it says that's safe, else render. */
-function authorizationFailure(error: unknown): Response {
+function authorizationFailure(error: unknown, app: McpApp = 'zh'): Response {
   if (error instanceof AuthorizationError) {
     if (error.redirectTo) return redirect(error.redirectTo, new Headers());
+    if (app === 'es') return page(renderMessagePage('无法连接', `连接没有成功：请回到 Claude 重新连接。（${error.description || START_AGAIN}）`, 'es'), 400);
     return page(renderMessagePage("Can't connect", error.description || START_AGAIN), 400);
   }
   throw error;
@@ -133,6 +141,8 @@ export function createOAuthApp() {
     version: '1.0.0',
     transport: 'Streamable HTTP with OAuth 2.1',
     endpoint: '/mcp',
+    // The Spanish app's account (西语口语): docs/MCP.md "Two connectors".
+    es_endpoint: '/es/mcp',
   }));
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
@@ -143,8 +153,10 @@ export function createOAuthApp() {
     try {
       authRequest = await oauth.parseAuthRequest(c.req.raw);
     } catch (error) {
-      recordMcpOAuthFailure(c, 'bad_request');
-      return authorizationFailure(error);
+      // The resource the client asked for (unvalidated: only picks the page's language and the log's app).
+      const askedApp = appForResource(c.req.query('resource'));
+      recordMcpOAuthFailure(c, 'bad_request', null, askedApp);
+      return authorizationFailure(error, askedApp);
     }
     const secret = await consentSecret(c.env);
     if (await oauth.isConsentRemembered(c.req.raw, authRequest, { secret })) {
@@ -152,7 +164,7 @@ export function createOAuthApp() {
     }
     const details = await oauth.describeConsent(authRequest);
     const consent = await oauth.beginConsent(authRequest);
-    return page(renderConsentPage(details, consent.handle), 200, consent.headers);
+    return page(renderConsentPage(details, consent.handle, '/authorize', appForResource(authRequest.resource)), 200, consent.headers);
   });
 
   app.post('/authorize', async (c) => {
@@ -191,21 +203,25 @@ export function createOAuthApp() {
       return redirect(authorizationErrorRedirect(original, 'access_denied'), headers);
     }
 
+    // Which app's account: the resource this grant is for (`/es/mcp` = the Spanish app).
+    const mcpApp = appForResource(original.resource);
     const google = await fetchGoogleUser(c.env, code, c.req.url);
     if (!google) {
-      recordMcpOAuthFailure(c, 'google_failed');
-      return page(renderMessagePage('Google sign-in failed', 'Something went wrong signing in with Google. Go back to Claude and try connecting again.'), 502, headers);
+      recordMcpOAuthFailure(c, 'google_failed', null, mcpApp);
+      return page(mcpApp === 'es'
+        ? renderMessagePage('Google 登录失败', '用 Google 登录时出了问题。请回到 Claude 重新连接。', 'es')
+        : renderMessagePage('Google sign-in failed', 'Something went wrong signing in with Google. Go back to Claude and try connecting again.'), 502, headers);
     }
 
-    const user = await findMcpUser(c.env.DB, google);
+    const user = await findMcpUser(c.env.DB, google, mcpApp);
     if (!user) {
       // Never create an account here: sign-up is invite-only, in the app.
-      recordMcpOAuthFailure(c, 'refused', google.email);
+      recordMcpOAuthFailure(c, 'refused', google.email, mcpApp);
       if (google.email) {
-        await recordAccessRequest(c.env.DB, { email: google.email, name: google.name, picture_url: google.picture })
+        await recordAccessRequest(c.env.DB, { email: google.email, name: google.name, picture_url: google.picture, verified: google.verified_email === true }, mcpApp)
           .catch((err) => console.error('[mcp oauth] Failed to record access request:', err instanceof Error ? err.message : 'unknown'));
       }
-      return page(renderInviteOnlyPage(google.email), 403, headers);
+      return page(renderInviteOnlyPage(google.email, mcpApp), 403, headers);
     }
     await touchMcpUser(c.env.DB, user, google);
 
@@ -214,7 +230,7 @@ export function createOAuthApp() {
       userId: user.id,
       metadata: { label: user.name || user.email || 'User' },
       scope: original.scope,
-      props: { userId: user.id, userEmail: user.email, userName: user.name, grantedAt: Date.now() } satisfies Props,
+      props: { userId: user.id, userEmail: user.email, userName: user.name, grantedAt: Date.now(), ...(mcpApp === 'es' ? { app: mcpApp } : {}) } satisfies Props,
     });
     return redirect(redirectTo, headers);
   });
