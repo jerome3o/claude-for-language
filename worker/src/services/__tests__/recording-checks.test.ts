@@ -110,8 +110,8 @@ describe('Azure pronunciation assessment client', () => {
     expect(params).toMatchObject({ ReferenceText: '银行', GradingSystem: 'HundredMark', EnableMiscue: 'True' });
     expect(res.score).toBe(71.5);
     expect(res.char_scores).toEqual([
-      { char: '银', score: 48, error: 'Mispronunciation', tone_suspect: true },
-      { char: '行', score: 95, error: 'None' },
+      { char: '银', score: 48, error: 'Mispronunciation', tone_suspect: true, initial_score: 96, final_score: 31, final_tone: 2 },
+      { char: '行', score: 95, error: 'None', initial_score: 94, final_score: 96, final_tone: 2 },
     ]);
   });
   it('maps HTTP errors to kinds', async () => {

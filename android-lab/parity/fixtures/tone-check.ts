@@ -10,7 +10,16 @@ import type { CharScore } from '../../../shared/recordings/queue';
 import type { AnswerVerdict } from '../../../shared/cards/answer';
 import {
   DEFAULT_TONE_CHECK,
+  FUSSY_FINAL_SCORE,
+  FUSSY_TONE_LINES,
   FUSSY_TONE_SCORE,
+  fussyToneLine,
+  toneCheckBarFill,
+  toneCheckCharA11y,
+  toneCheckCharDetail,
+  toneCheckPassMark,
+  toneCheckTonesWire,
+  toneContextOf,
   NORMAL_CHAR_SCORE,
   TONE_CHECK_COPY,
   TONE_CHECK_MODES,
@@ -42,6 +51,16 @@ const ERRORS = ['None', 'Mispronunciation', 'Omission', 'Insertion'] as const;
 const SCORES: Array<number | null> = [null, 0, 55.5, 69.9, 70, 79.9, 80, 84, 89.9, 90, 95, 100];
 const chars: CharScore[] = [];
 for (const error of ERRORS) for (const score of SCORES) for (const tone_suspect of [false, true]) chars.push({ char: '只', score, error, ...(tone_suspect ? { tone_suspect } : {}) });
+// The recalibrated rule: the final's own score, Azure's lexicon tone (neutral = never a tone flag).
+for (const score of [79.9, 80, 82, 84.9, 85, 88]) {
+  for (const final_score of [undefined, 40, 74.9, 75, 80]) {
+    for (const final_tone of [undefined, 3, 5]) {
+      chars.push({ char: '是', score, error: 'None', tone_suspect: true, ...(final_score != null ? { final_score, initial_score: 95 } : {}), ...(final_tone != null ? { final_tone } : {}) });
+    }
+  }
+}
+/** Expected tone + what follows, as judgeToneCheck passes them (undefined = none given). */
+const CONTEXTS: Array<{ tone?: number | null; nextTone?: number | null } | undefined> = [undefined, { tone: 4, nextTone: 4 }, { tone: 5 }, { tone: 3, nextTone: 5 }, { tone: null, nextTone: null }];
 
 const takes: Array<{ status: string; char_scores: CharScore[] }> = [
   { status: 'Success', char_scores: [{ char: '只', score: 84, error: 'None', tone_suspect: true }, { char: '有', score: 97, error: 'None', tone_suspect: true }] },
@@ -52,6 +71,40 @@ const takes: Array<{ status: string; char_scores: CharScore[] }> = [
   { status: 'NoMatch', char_scores: [{ char: '只', score: null, error: 'Omission' }] },
   { status: 'InitialSilenceTimeout', char_scores: [] },
   { status: 'Success', char_scores: [{ char: '是', score: 92, error: 'Mispronunciation', tone_suspect: true }, { char: '的', score: 88, error: 'None' }] },
+  // 牛舍是牛睡觉的地方。 said right: a run of 4th tones into a neutral 的, 80–88 with the finals weakest.
+  {
+    status: 'Success',
+    char_scores: [
+      { char: '牛', score: 94, error: 'None', initial_score: 96, final_score: 93, final_tone: 2 },
+      { char: '舍', score: 90, error: 'None', tone_suspect: true, initial_score: 95, final_score: 88, final_tone: 4 },
+      { char: '是', score: 84, error: 'None', tone_suspect: true, initial_score: 93, final_score: 79, final_tone: 4 },
+      { char: '牛', score: 93, error: 'None', tone_suspect: true, initial_score: 95, final_score: 92, final_tone: 2 },
+      { char: '睡', score: 82, error: 'None', tone_suspect: true, initial_score: 92, final_score: 77, final_tone: 4 },
+      { char: '觉', score: 85, error: 'None', tone_suspect: true, initial_score: 94, final_score: 80, final_tone: 4 },
+      { char: '的', score: 80, error: 'None', initial_score: 92, final_score: 72, final_tone: 5 },
+      { char: '地', score: 88, error: 'None', tone_suspect: true, initial_score: 93, final_score: 85, final_tone: 4 },
+      { char: '方', score: 86, error: 'None', initial_score: 90, final_score: 84, final_tone: 5 },
+    ],
+  },
+  // …with 睡 clearly wrong (its final ≈ 40), and 是 a near miss.
+  {
+    status: 'Success',
+    char_scores: [
+      { char: '是', score: 83, error: 'None', tone_suspect: true, initial_score: 95, final_score: 70, final_tone: 4 },
+      { char: '睡', score: 64, error: 'None', tone_suspect: true, initial_score: 95, final_score: 40, final_tone: 4 },
+      { char: '觉', score: 85, error: 'None', tone_suspect: true, initial_score: 94, final_score: 80, final_tone: 4 },
+      { char: '的', score: 70, error: 'None', tone_suspect: true, initial_score: 92, final_score: 60 },
+    ],
+  },
+];
+/** What judgeToneCheck may be given per take: nothing, the card's syllables, or tones (0 = unknown). */
+const takeSyllables: Array<{ syllables?: Array<string | null>; tones?: number[] } | null> = [
+  null,
+  { syllables: ['niú', 'shè', 'shì', 'niú', 'shuì', 'jiào', 'de', 'dì', 'fang'] },
+  { syllables: ['shì', 'shuì', 'jiào', 'de'] },
+  { tones: [4, 4, 4, 5] },
+  { tones: [0, 0, 4, 5] },
+  { syllables: ['zhi', 'yǒu'] },
 ];
 
 const VERDICTS: AnswerVerdict[] = ['exact', 'punctuation_only', 'equivalent', 'alternative', 'sound', 'contains', 'dropped', 'close', 'wrong'];
@@ -80,6 +133,8 @@ const syllableCases: Array<{ reference: string; pinyin: string | null; auto: boo
 
 const labelCases: Array<{ result: ToneCheckResult | null; syllables: Array<string | null> }> = [
   { result: null, syllables: [] },
+  { result: { pass: false, chars: [{ char: '是', score: 70, issue: 'tone' }, { char: '睡', score: 70, issue: 'tone' }] }, syllables: ['shì', 'shuì'] },
+  { result: { pass: false, chars: [{ char: '是', score: 70, issue: 'tone' }, { char: '睡', score: 70, issue: 'tone' }] }, syllables: [null, 'shuì'] },
   { result: results[1], syllables: ['zhǐ'] },
   { result: results[2], syllables: ['zhǐ', 'yǒu'] },
   { result: results[2], syllables: [null, null] },
@@ -118,6 +173,12 @@ writeFileSync(
       modes: TONE_CHECK_MODES,
       default: DEFAULT_TONE_CHECK,
       fussy_tone_score: FUSSY_TONE_SCORE,
+      fussy_final_score: FUSSY_FINAL_SCORE,
+      fussy_tone_lines: FUSSY_TONE_LINES,
+      lines: [null, 1, 2, 3, 4, 5].flatMap((tone) => [null, 1, 4, 5].map((next) => ({
+        tone, next, context: toneContextOf(next), line: fussyToneLine(tone, next),
+        marks: TONE_CHECK_MODES.map((m) => toneCheckPassMark(m, tone, next)),
+      }))),
       normal_char_score: NORMAL_CHAR_SCORE,
       note: TONE_CHECK_NOTE,
       checking: TONES_CHECKING,
@@ -125,8 +186,17 @@ writeFileSync(
       tones_label: TONES_LABEL,
       copy: TONE_CHECK_MODES.map((m) => ({ mode: m, label: TONE_CHECK_COPY[m].label, description: TONE_CHECK_COPY[m].description })),
       read: [null, '', 'fussy', 'normal', 'off', 'Fussy', 'strict'].map((v) => ({ v, is: isToneCheckMode(v), mode: toneCheckModeOf(v) })),
-      chars: chars.flatMap((c) => TONE_CHECK_MODES.map((mode) => ({ c, mode, issue: toneCheckCharIssue(c, mode) }))),
-      takes: takes.flatMap((t) => TONE_CHECK_MODES.map((mode) => ({ t, mode, result: judgeToneCheck(t, mode) }))),
+      chars: chars.flatMap((c) => TONE_CHECK_MODES.flatMap((mode) => CONTEXTS.map((ctx) => ({ c, mode, ctx: ctx ?? null, issue: toneCheckCharIssue(c, mode, ctx) })))),
+      takes: takes.flatMap((t) =>
+        TONE_CHECK_MODES.flatMap((mode) =>
+          takeSyllables.map((given) => ({ t, mode, given, result: judgeToneCheck(t, mode, given?.syllables ?? given?.tones ?? undefined) }))
+        )
+      ),
+      wires: [[], [null, null], ['shì', null, 'de'], ['niú', 'shè']].map((syl) => ({ syl, out: toneCheckTonesWire(syl) })),
+      details: takes.flatMap((t) => {
+        const r = judgeToneCheck(t, 'fussy');
+        return (r?.chars ?? []).flatMap((c) => [null, 'shì', 'de'].map((syl) => ({ c, syl, fill: toneCheckBarFill(c), a11y: toneCheckCharA11y(c), detail: toneCheckCharDetail(c, syl) })));
+      }),
       verdicts: VERDICTS.flatMap((v) => results.map((r) => ({ v, r, out: toneCheckedVerdict(v, r), outcome: toneCheckOutcome(r) }))),
       references: [['银行', '我去银行取钱。'], ['银行', null], ['银行', '  '], [' 银行 ', null]].map(([w, e]) => ({ w, e, out: toneCheckReference(w as string, e) })),
       fits: fitsCases.flatMap((f) => VERDICTS.map((v) => ({ ...f, v, out: toneCheckFits({ ...f, verdict: v }) }))),

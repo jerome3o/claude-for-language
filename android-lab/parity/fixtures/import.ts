@@ -18,6 +18,7 @@ const pinyinInputs = [
   'píngguǒ', "xi'an", "Xi'an", 'zhuangyuan', 'apple', 'yíhuìr', 'nǚ\'ér', 'nv3er2', 'er2', 'r', 'ê', 'an', 'ma', 'mama', 'zhong1guo2ren2',
   'ZHONG1', 'Ni3', 'nǐ3', 'a5', 'hao3!', 'hao3a', 'x5', 'lu:4', 'jiǔ', 'lüè', 'lve4', 'huār', 'wanr2', 'ping2-guo3', 'píng·guǒ', 'shi4, bu2 shi4',
   'Hello World', 'yī èr sān', 'iPhone', 'tian1 an1 men2', '', '  ', 'q', 'zh', 'chuang1hu', 'xiong2mao1', 'NI HAO', 'Nǐ Hǎo', 'ni3 hao3.', '“ni3”',
+  'sheng1ri4', 'shēngrì', 'yi4dian3r', 'er4shi2', 'ri4ben3', 'ren4shi5', 'er2qie3', 'nar3',
 ];
 const pinyin = pinyinInputs.map((s) => ({
   s,

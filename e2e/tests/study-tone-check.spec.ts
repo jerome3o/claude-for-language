@@ -6,8 +6,9 @@ test.beforeEach(async ({ context }) => skipFirstCardExplainer(context));
 
 /**
  * The tone check (docs/STUDY_SESSION.md "Tone check"): a spoken answer whose transcript MATCHES the card (只有 heard as
- * 只有) is still ✗ when Azure marks a tone wrong — the answer red, the row ≈ with the why ("Tones: 只 should be zhǐ
- * (3rd)"), the expected characters coloured, the rating buttons untouched. Azure is never called: the assessment is
+ * 只有) is still ✗ when Azure marks a tone wrong — the answer red, the row ≈ with the (honest) why ("Tones: 只 may be
+ * off — should be zhǐ (3rd)"), each expected character a bar to its score with the pass line, a tap on one showing its
+ * numbers, the rating buttons untouched. A neutral tone (the card's pinyin) is never a tone problem. Azure is never called: the assessment is
  * answered by the spec (a flagged tone; a dead network) or by the worker's E2E stand-in (all right).
  * The helpers are the ones of study-speak-answer.spec.ts (Soniox faked in the page).
  */
@@ -200,8 +201,8 @@ test('a tone Azure marks wrong makes a matching transcript ✗, with the tone la
       json: {
         checked: true, status: 'Success', score: 74, mode: 'fussy', result: null,
         char_scores: [
-          { char: '只', score: 62, error: 'None', tone_suspect: true },
-          { char: '有', score: 96, error: 'None', tone_suspect: true },
+          { char: '只', score: 62, error: 'None', tone_suspect: true, initial_score: 95, final_score: 41, final_tone: 3 },
+          { char: '有', score: 96, error: 'None', tone_suspect: true, initial_score: 97, final_score: 95, final_tone: 3 },
         ],
       },
     });
@@ -216,18 +217,59 @@ test('a tone Azure marks wrong makes a matching transcript ✗, with the tone la
   const said = page.getByTestId('spoken-result');
   await expect(said).toHaveAttribute('data-tone-check', 'fail');
   await expect(said).toHaveAttribute('data-state', 'close');
-  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Tones: 只 should be zhǐ (3rd)');
+  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Tones: 只 may be off — should be zhǐ (3rd)');
   const chars = said.getByTestId('tone-check-char');
   await expect(chars).toHaveCount(2);
   await expect(chars.nth(0)).toHaveAttribute('data-issue', 'tone');
   await expect(chars.nth(0)).toContainText('zhǐ');
-  await expect(chars.nth(0)).toContainText('tone');
+  await expect(chars.nth(0)).toContainText('tone?');
   await expect(chars.nth(1)).toHaveAttribute('data-issue', 'ok');
-  // The reference was the card's word, and the ✗ never rates the card: the buttons are all there.
+  // Each tile is a bar to its score with the pass line, and says so to a screen reader.
+  await expect(chars.nth(0)).toHaveAttribute('data-score', '62');
+  await expect(chars.nth(0)).toHaveAttribute('data-line', '85');
+  await expect(chars.nth(0)).toHaveAttribute('aria-label', '只 62 of 100, needs 85 — the tone may be off');
+  // The reference was the card's word with its expected tones, and the ✗ never rates the card.
   expect(asked.length).toBe(1);
   expect(asked[0]).toContain('只有');
+  expect(asked[0]).toMatch(/name="tones"\r\n\r\n3 3\r\n/);
   for (const r of [/^Again/, /^Hard/, /^Good/, /^Easy/]) await expect(page.getByRole('button', { name: r }).first()).toBeEnabled();
-  await chars.nth(0).click(); // plays the card's clip (never throws)
+  // Tap a tile → its numbers: the score and the line, the weaker part, the pinyin, ▶ (never throws).
+  await chars.nth(0).click();
+  const detail = said.getByTestId('tone-check-detail');
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText('62 of 100');
+  await expect(detail).toContainText('Needs 85');
+  await expect(detail).toContainText('The vowel / tone part');
+  await expect(detail).toContainText('41 · weakest');
+  await expect(detail).toContainText('Should be zhǐ (3rd)');
+  await detail.getByTestId('tone-check-detail-play').click();
+  await chars.nth(0).click();
+  await expect(detail).toHaveCount(0);
+});
+
+test('a neutral tone is never a tone problem: 地方 with a weak 方 (fang) passes Fussy', async ({ page, request }) => {
+  await fakeSoniox(page, 'ok', ['地方']);
+  await page.route('**/api/pronunciation/assess', (route) => route.fulfill({
+    json: {
+      checked: true, status: 'Success', score: 84, mode: 'fussy', result: null,
+      char_scores: [
+        { char: '地', score: 90, error: 'None', tone_suspect: true, initial_score: 94, final_score: 88, final_tone: 4 },
+        { char: '方', score: 81, error: 'None', tone_suspect: true, initial_score: 93, final_score: 62, final_tone: 1 },
+      ],
+    },
+  }));
+  await seed(page, request, { hanzi: '地方', pinyin: 'dìfang', english: 'place' }, { meaningOnly: true });
+  await nextTypingCard(page);
+  await page.getByTestId('spoken-mic').click();
+  await expect(page.getByTestId('spoken-live')).toContainText('地方', { timeout: 10000 });
+  await page.getByTestId('spoken-mic').click();
+  await expect(page.getByTestId('spoken-review')).toBeVisible({ timeout: 8000 });
+  await page.getByTestId('spoken-review-submit').click();
+  const said = page.getByTestId('spoken-result');
+  await expect(said).toHaveAttribute('data-tone-check', 'pass', { timeout: 10000 });
+  await expect(said.getByTestId('spoken-result-chip')).toHaveText('Match');
+  const chars = said.getByTestId('tone-check-char');
+  await expect(chars.nth(1)).toHaveAttribute('data-line', '80'); // a neutral syllable's line is the Normal one
 });
 
 test('every tone right (the worker’s E2E stand-in): ✓ Match and "Tones ✓"', async ({ page, request }) => {

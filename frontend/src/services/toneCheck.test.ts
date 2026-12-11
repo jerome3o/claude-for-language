@@ -45,6 +45,17 @@ describe('startToneCheck', () => {
     expect(normal?.status === 'done' && normal.result.pass).toBe(true);
   });
 
+  it('sends the expected tones and judges with them: a neutral syllable is never a tone problem', async () => {
+    const assess = vi.fn(async (_t: Blob, _r: string, _m: string, _s: AbortSignal, _tones: string) => zhiyou(84));
+    const s = await startToneCheck(new Blob(['c']), '只有', 'fussy', { assess, isOnline: () => true }, ['zhi', 'yǒu']);
+    expect(assess.mock.calls[0][4]).toBe('5 3');
+    expect(s?.status === 'done' && s.result.pass).toBe(true);
+    expect(s?.status === 'done' && s.result.chars[0]).toMatchObject({ tone: 5, line: 80, issue: null });
+    // No syllables known: nothing sent, Azure's lexicon decides.
+    await startToneCheck(new Blob(['d']), '只有', 'fussy', { assess, isOnline: () => true });
+    expect(assess.mock.calls[1][4]).toBe('');
+  });
+
   it('Off asks nothing', async () => {
     const assess = vi.fn();
     expect(await startToneCheck(new Blob(['a']), '只有', 'off', { assess })).toBeNull();

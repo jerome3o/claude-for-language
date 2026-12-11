@@ -121,19 +121,51 @@ describe('YouSaidRow', () => {
   const chip = (el: HTMLElement) => q(el, 'spoken-result-chip')!;
 
   describe('the tone check', () => {
-    const failed = { status: 'done' as const, reference: '只有', mode: 'fussy' as const, ms: 900, charScores: [], result: { pass: false, chars: [{ char: '只', score: 62, issue: 'tone' as const }, { char: '有', score: 97, issue: null }] } };
-    it('a tone flagged: the transcript matched, the row is ≈ and says why; the character plays the reference', () => {
-      const play = vi.fn();
-      const el = render(<YouSaidRow transcript="只有" correct="只有" verdict="exact" toneCheck={{ state: failed, syllables: ['zhǐ', 'yǒu'], onPlay: play }} />);
+    const failed = {
+      status: 'done' as const, reference: '只有', mode: 'fussy' as const, ms: 900, charScores: [],
+      result: { pass: false, chars: [{ char: '只', score: 62, issue: 'tone' as const, line: 85, tone: 3, initial_score: 95, final_score: 48 }, { char: '有', score: 97, issue: null, line: 85, tone: 3 }] },
+    };
+    it('a tone flagged: the transcript matched, the row is ≈ and says (honestly) why', () => {
+      const el = render(<YouSaidRow transcript="只有" correct="只有" verdict="exact" toneCheck={{ state: failed, syllables: ['zhǐ', 'yǒu'] }} />);
       expect(q(el, 'spoken-result')!.dataset.state).toBe('close');
       expect(q(el, 'spoken-result')!.dataset.toneCheck).toBe('fail');
-      expect(chip(el).textContent).toBe('Tones: 只 should be zhǐ (3rd)');
+      expect(chip(el).textContent).toBe('Tones: 只 may be off — should be zhǐ (3rd)');
       const cells = [...el.querySelectorAll<HTMLElement>('[data-testid="tone-check-char"]')];
       expect(cells.map((c) => c.dataset.issue)).toEqual(['tone', 'ok']);
-      expect(cells[0].textContent).toBe('只zhǐtone');
+      expect(cells[0].textContent).toBe('只zhǐtone?');
+      expect(q(el, 'spoken-result-label')!.textContent).toBe('You said 只有. Tones: 只 may be off — should be zhǐ (3rd).');
+    });
+    it('each tile is a bar to its score with the line, labelled; tapping one opens its numbers, ▶ plays', () => {
+      const play = vi.fn();
+      const open = vi.fn();
+      const el = render(<YouSaidRow transcript="只有" correct="只有" verdict="exact" toneCheck={{ state: failed, syllables: ['zhǐ', 'yǒu'], onPlay: play, onOpen: open }} />);
+      const cells = [...el.querySelectorAll<HTMLElement>('[data-testid="tone-check-char"]')];
+      expect(cells[0].style.getPropertyValue('--tc-fill')).toBe('62%');
+      expect(cells[0].style.getPropertyValue('--tc-line')).toBe('85%');
+      expect(cells[0].getAttribute('aria-label')).toBe('只 62 of 100, needs 85 — the tone may be off');
+      expect(cells[1].getAttribute('aria-label')).toBe('有 97 of 100, needs 85 — sounded fine');
+      expect(q(el, 'tone-check-detail')).toBeNull();
       act(() => cells[0].click());
+      expect(open).toHaveBeenCalledWith('tone');
+      const detail = q(el, 'tone-check-detail')!;
+      expect(detail.textContent).toContain('62 of 100');
+      expect(detail.textContent).toContain('Needs 85');
+      expect(detail.textContent).toContain('The vowel / tone part48 · weakest');
+      expect(detail.textContent).toContain('The consonant95');
+      expect(detail.textContent).toContain('Should be zhǐ (3rd)');
+      act(() => q(el, 'tone-check-detail-play')!.click());
       expect(play).toHaveBeenCalledWith('tone');
-      expect(q(el, 'spoken-result-label')!.textContent).toBe('You said 只有. Tones: 只 should be zhǐ (3rd).');
+      act(() => cells[0].click());
+      expect(q(el, 'tone-check-detail')).toBeNull();
+    });
+    it('a missed character is an empty tile with a dash', () => {
+      const missed = { ...failed, result: { pass: false, chars: [{ char: '只', score: null, issue: 'missing' as const, line: 85 }, { char: '有', score: 97, issue: null, line: 85 }] } };
+      const el = render(<YouSaidRow transcript="有" correct="只有" verdict="exact" toneCheck={{ state: missed, syllables: ['zhǐ', 'yǒu'] }} />);
+      const cell = el.querySelector<HTMLElement>('[data-testid="tone-check-char"]')!;
+      expect(cell.dataset.issue).toBe('missing');
+      expect(cell.style.getPropertyValue('--tc-fill')).toBe('0%');
+      expect(cell.textContent).toBe('只–');
+      expect(cell.getAttribute('aria-label')).toBe('只 not heard');
     });
     it('passed: ✓ Match stays, every character green', () => {
       const ok = { ...failed, result: { pass: true, chars: [{ char: '只', score: 95, issue: null }, { char: '有', score: 97, issue: null }] } };
