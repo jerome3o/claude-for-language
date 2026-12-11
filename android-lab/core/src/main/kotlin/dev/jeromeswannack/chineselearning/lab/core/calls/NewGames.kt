@@ -3,14 +3,14 @@ package dev.jeromeswannack.chineselearning.lab.core.calls
 import kotlinx.serialization.builtins.ListSerializer
 
 /*
- * GENERATED from shared/call-activities/showme-packs.ts + twenty-packs.ts — the content of 👉 Show me (指一指) and
- * ❓ Twenty questions (猜猜我是谁). Do not edit by hand: change the TypeScript and regenerate
+ * GENERATED from shared/call-activities/showme-packs.ts + twenty-packs.ts + shop-packs.ts + draw-packs.ts — the content of
+ * 👉 Show me (指一指), ❓ Twenty questions (猜猜我是谁), 🛒 Shopkeeper (卖东西) and ✏️ Draw what I say (我说你画). Do not edit by hand: change the TypeScript and regenerate
  * (android-lab/parity/gen-new-games.ts; CallActivitiesParityTest checks this is exactly the TS data). Kept as the
  * JSON the TS writes, read once.
  */
 
 object NewGames {
-    /** `SHOWME_PACKS` then `TWENTY_PACKS` (they join the catalogue in that order). */
+    /** `SHOWME_PACKS`, `TWENTY_PACKS`, `SHOP_PACKS`, `DRAW_PACKS` (they join the catalogue in that order). */
     val SPECS: List<ActivitySpec> by lazy {
         CallActivities.json.decodeFromString(ListSerializer(ActivitySpec.serializer()), JSON)
     }
@@ -921,6 +921,1271 @@ object NewGames {
     "hanzi": "是长城吗？",
     "pinyin": "Shì Chángchéng ma?",
     "english": "Is it the Great Wall? (a guess)"
+   }
+  ]
+ },
+ {
+  "id": "shop-little-shop",
+  "kind": "shop",
+  "title": "Shopkeeper: a little shop",
+  "title_zh": "卖东西",
+  "level": "beginner",
+  "topic": "Shopping",
+  "summary": "One sells the real things on the table — names and prices typed in Chinese on a price board; the other buys from a shopping list, within a budget, and haggles.",
+  "role_names": {
+   "a": "Buyer",
+   "b": "Seller"
+  },
+  "tutor_role": "b",
+  "category": "shopping",
+  "emoji": "🛒",
+  "lists": [
+   {
+    "title": {
+     "hanzi": "买点儿吃的喝的",
+     "pinyin": "mǎi diǎnr chī de hē de",
+     "english": "Something to eat and drink"
+    },
+    "wants": [
+     {
+      "emoji": "🥤",
+      "hanzi": "喝的东西",
+      "pinyin": "hē de dōngxi",
+      "english": "something to drink"
+     },
+     {
+      "emoji": "🍪",
+      "hanzi": "吃的东西",
+      "pinyin": "chī de dōngxi",
+      "english": "something to eat"
+     }
+    ],
+    "budget": 30,
+    "aim_pct": 20,
+    "tips": [
+     {
+      "hanzi": "一瓶水：两三块。",
+      "pinyin": "Yì píng shuǐ: liǎng sān kuài.",
+      "english": "A bottle of water: 2–3 yuan."
+     },
+     {
+      "hanzi": "一个苹果：三四块。",
+      "pinyin": "Yí gè píngguǒ: sān sì kuài.",
+      "english": "An apple: 3–4 yuan."
+     },
+     {
+      "hanzi": "一杯咖啡：二十块左右。",
+      "pinyin": "Yì bēi kāfēi: èrshí kuài zuǒyòu.",
+      "english": "A coffee: about 20 yuan."
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "买文具",
+     "pinyin": "mǎi wénjù",
+     "english": "Stationery"
+    },
+    "wants": [
+     {
+      "emoji": "✏️",
+      "hanzi": "写字的东西",
+      "pinyin": "xiě zì de dōngxi",
+      "english": "something to write with"
+     },
+     {
+      "emoji": "📒",
+      "hanzi": "可以写字的本子",
+      "pinyin": "kěyǐ xiě zì de běnzi",
+      "english": "something to write on"
+     },
+     {
+      "emoji": "🟥",
+      "hanzi": "红色的东西",
+      "pinyin": "hóngsè de dōngxi",
+      "english": "something red"
+     }
+    ],
+    "budget": 40,
+    "aim_pct": 20,
+    "tips": [
+     {
+      "hanzi": "一支笔：五块左右。",
+      "pinyin": "Yì zhī bǐ: wǔ kuài zuǒyòu.",
+      "english": "A pen: about 5 yuan."
+     },
+     {
+      "hanzi": "一个本子：十块左右。",
+      "pinyin": "Yí gè běnzi: shí kuài zuǒyòu.",
+      "english": "A notebook: about 10 yuan."
+     },
+     {
+      "hanzi": "先说贵一点儿，他会讲价。",
+      "pinyin": "Xiān shuō guì yìdiǎnr, tā huì jiǎngjià.",
+      "english": "Start a bit high — he will haggle."
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "买三样东西",
+     "pinyin": "mǎi sān yàng dōngxi",
+     "english": "Three things"
+    },
+    "wants": [
+     {
+      "emoji": "⚪",
+      "hanzi": "圆的东西",
+      "pinyin": "yuán de dōngxi",
+      "english": "something round"
+     },
+     {
+      "emoji": "🧸",
+      "hanzi": "软的东西",
+      "pinyin": "ruǎn de dōngxi",
+      "english": "something soft"
+     },
+     {
+      "emoji": "🔹",
+      "hanzi": "比手机小的东西",
+      "pinyin": "bǐ shǒujī xiǎo de dōngxi",
+      "english": "something smaller than a phone"
+     }
+    ],
+    "budget": 50,
+    "aim_pct": 20,
+    "tips": [
+     {
+      "hanzi": "小东西：五到十块。",
+      "pinyin": "Xiǎo dōngxi: wǔ dào shí kuài.",
+      "english": "Small things: 5–10 yuan."
+     },
+     {
+      "hanzi": "他说太贵了，可以便宜一点儿。",
+      "pinyin": "Tā shuō tài guì le, kěyǐ piányi yìdiǎnr.",
+      "english": "If he says it’s too dear, you can drop a little."
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "买礼物",
+     "pinyin": "mǎi lǐwù",
+     "english": "A present"
+    },
+    "wants": [
+     {
+      "emoji": "🎁",
+      "hanzi": "送给朋友的礼物",
+      "pinyin": "sòng gěi péngyou de lǐwù",
+      "english": "a present for a friend"
+     },
+     {
+      "emoji": "👜",
+      "hanzi": "可以装东西的",
+      "pinyin": "kěyǐ zhuāng dōngxi de",
+      "english": "something to carry things in"
+     }
+    ],
+    "budget": 100,
+    "aim_pct": 25,
+    "tips": [
+     {
+      "hanzi": "一个包：五十到八十块。",
+      "pinyin": "Yí gè bāo: wǔshí dào bāshí kuài.",
+      "english": "A bag: 50–80 yuan."
+     },
+     {
+      "hanzi": "一个杯子：二三十块。",
+      "pinyin": "Yí gè bēizi: èr sānshí kuài.",
+      "english": "A cup: 20–30 yuan."
+     },
+     {
+      "hanzi": "礼物可以说贵一点儿。",
+      "pinyin": "Lǐwù kěyǐ shuō guì yìdiǎnr.",
+      "english": "A present can be priced a bit higher."
+     }
+    ]
+   }
+  ],
+  "buyer_phrases": [
+   {
+    "hanzi": "这个多少钱？",
+    "pinyin": "Zhège duōshao qián?",
+    "english": "How much is this?"
+   },
+   {
+    "hanzi": "太贵了！",
+    "pinyin": "Tài guì le!",
+    "english": "Too expensive!"
+   },
+   {
+    "hanzi": "便宜一点儿吧。",
+    "pinyin": "Piányi yìdiǎnr ba.",
+    "english": "Make it a bit cheaper."
+   },
+   {
+    "hanzi": "十块行吗？",
+    "pinyin": "Shí kuài xíng ma?",
+    "english": "Would ten yuan be OK?"
+   },
+   {
+    "hanzi": "我买两个，便宜点儿吧。",
+    "pinyin": "Wǒ mǎi liǎng gè, piányi diǎnr ba.",
+    "english": "I’ll buy two — give me a better price."
+   },
+   {
+    "hanzi": "我只有二十块。",
+    "pinyin": "Wǒ zhǐ yǒu èrshí kuài.",
+    "english": "I’ve only got twenty yuan."
+   },
+   {
+    "hanzi": "好，我要了。",
+    "pinyin": "Hǎo, wǒ yào le.",
+    "english": "OK, I’ll take it."
+   }
+  ],
+  "vendor_phrases": [
+   {
+    "hanzi": "你要什么？",
+    "pinyin": "Nǐ yào shénme?",
+    "english": "What would you like?"
+   },
+   {
+    "hanzi": "这个质量很好。",
+    "pinyin": "Zhège zhìliàng hěn hǎo.",
+    "english": "This is good quality."
+   },
+   {
+    "hanzi": "不能再便宜了。",
+    "pinyin": "Bù néng zài piányi le.",
+    "english": "I can’t go any lower."
+   },
+   {
+    "hanzi": "最低十五块。",
+    "pinyin": "Zuì dī shíwǔ kuài.",
+    "english": "Fifteen yuan at the lowest."
+   },
+   {
+    "hanzi": "好吧，卖给你。",
+    "pinyin": "Hǎo ba, mài gěi nǐ.",
+    "english": "All right, it’s yours."
+   },
+   {
+    "hanzi": "还要别的吗？",
+    "pinyin": "Hái yào bié de ma?",
+    "english": "Anything else?"
+   }
+  ]
+ },
+ {
+  "id": "shop-bargain-hard",
+  "kind": "shop",
+  "title": "Shopkeeper: bigger buys",
+  "title_zh": "卖东西：讲价",
+  "level": "intermediate",
+  "topic": "Shopping",
+  "summary": "Bigger buys and a tighter budget: the seller prices what is around you in Chinese, the buyer has to get everything on the list and bargain hard.",
+  "role_names": {
+   "a": "Buyer",
+   "b": "Seller"
+  },
+  "tutor_role": "b",
+  "category": "shopping",
+  "emoji": "🛒",
+  "lists": [
+   {
+    "title": {
+     "hanzi": "搬家",
+     "pinyin": "bānjiā",
+     "english": "Moving in"
+    },
+    "wants": [
+     {
+      "emoji": "🍳",
+      "hanzi": "厨房用的东西",
+      "pinyin": "chúfáng yòng de dōngxi",
+      "english": "something for the kitchen"
+     },
+     {
+      "emoji": "🪑",
+      "hanzi": "可以坐的东西",
+      "pinyin": "kěyǐ zuò de dōngxi",
+      "english": "something to sit on"
+     },
+     {
+      "emoji": "🔌",
+      "hanzi": "用电的东西",
+      "pinyin": "yòng diàn de dōngxi",
+      "english": "something electric"
+     }
+    ],
+    "budget": 300,
+    "aim_pct": 30,
+    "tips": [
+     {
+      "hanzi": "一把椅子：一百块左右。",
+      "pinyin": "Yì bǎ yǐzi: yìbǎi kuài zuǒyòu.",
+      "english": "A chair: about 100 yuan."
+     },
+     {
+      "hanzi": "一个锅：八十块左右。",
+      "pinyin": "Yí gè guō: bāshí kuài zuǒyòu.",
+      "english": "A pan: about 80 yuan."
+     },
+     {
+      "hanzi": "他要买好几样，可以打折。",
+      "pinyin": "Tā yào mǎi hǎo jǐ yàng, kěyǐ dǎzhé.",
+      "english": "He’s buying several things — you can give a discount."
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "出去旅行",
+     "pinyin": "chūqu lǚxíng",
+     "english": "Off on a trip"
+    },
+    "wants": [
+     {
+      "emoji": "🧳",
+      "hanzi": "旅行用的东西",
+      "pinyin": "lǚxíng yòng de dōngxi",
+      "english": "something for the trip"
+     },
+     {
+      "emoji": "🥪",
+      "hanzi": "路上吃的",
+      "pinyin": "lùshang chī de",
+      "english": "something to eat on the way"
+     },
+     {
+      "emoji": "📷",
+      "hanzi": "可以拍照的东西",
+      "pinyin": "kěyǐ pāizhào de dōngxi",
+      "english": "something to take photos with"
+     }
+    ],
+    "budget": 500,
+    "aim_pct": 30,
+    "tips": [
+     {
+      "hanzi": "相机很贵，先说三百。",
+      "pinyin": "Xiàngjī hěn guì, xiān shuō sānbǎi.",
+      "english": "A camera is dear — start at 300."
+     },
+     {
+      "hanzi": "吃的东西不能便宜太多。",
+      "pinyin": "Chī de dōngxi bù néng piányi tài duō.",
+      "english": "Don’t drop much on food."
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "给家人买礼物",
+     "pinyin": "gěi jiārén mǎi lǐwù",
+     "english": "Presents for the family"
+    },
+    "wants": [
+     {
+      "emoji": "💐",
+      "hanzi": "给妈妈的礼物",
+      "pinyin": "gěi māma de lǐwù",
+      "english": "a present for Mum"
+     },
+     {
+      "emoji": "🧸",
+      "hanzi": "给小孩儿的礼物",
+      "pinyin": "gěi xiǎoháir de lǐwù",
+      "english": "a present for a child"
+     },
+     {
+      "emoji": "💎",
+      "hanzi": "贵一点儿的东西",
+      "pinyin": "guì yìdiǎnr de dōngxi",
+      "english": "something a bit special"
+     }
+    ],
+    "budget": 400,
+    "aim_pct": 25,
+    "tips": [
+     {
+      "hanzi": "好东西可以说质量好。",
+      "pinyin": "Hǎo dōngxi kěyǐ shuō zhìliàng hǎo.",
+      "english": "Say the good things are good quality."
+     },
+     {
+      "hanzi": "他说别的店便宜，你就说我们的更好。",
+      "pinyin": "Tā shuō bié de diàn piányi, nǐ jiù shuō wǒmen de gèng hǎo.",
+      "english": "If he says another shop is cheaper, say yours is better."
+     }
+    ]
+   }
+  ],
+  "buyer_phrases": [
+   {
+    "hanzi": "这个多少钱？",
+    "pinyin": "Zhège duōshao qián?",
+    "english": "How much is this?"
+   },
+   {
+    "hanzi": "太贵了！",
+    "pinyin": "Tài guì le!",
+    "english": "Too expensive!"
+   },
+   {
+    "hanzi": "便宜一点儿吧。",
+    "pinyin": "Piányi yìdiǎnr ba.",
+    "english": "Make it a bit cheaper."
+   },
+   {
+    "hanzi": "十块行吗？",
+    "pinyin": "Shí kuài xíng ma?",
+    "english": "Would ten yuan be OK?"
+   },
+   {
+    "hanzi": "我买两个，便宜点儿吧。",
+    "pinyin": "Wǒ mǎi liǎng gè, piányi diǎnr ba.",
+    "english": "I’ll buy two — give me a better price."
+   },
+   {
+    "hanzi": "我只有二十块。",
+    "pinyin": "Wǒ zhǐ yǒu èrshí kuài.",
+    "english": "I’ve only got twenty yuan."
+   },
+   {
+    "hanzi": "好，我要了。",
+    "pinyin": "Hǎo, wǒ yào le.",
+    "english": "OK, I’ll take it."
+   }
+  ],
+  "vendor_phrases": [
+   {
+    "hanzi": "你要什么？",
+    "pinyin": "Nǐ yào shénme?",
+    "english": "What would you like?"
+   },
+   {
+    "hanzi": "这个质量很好。",
+    "pinyin": "Zhège zhìliàng hěn hǎo.",
+    "english": "This is good quality."
+   },
+   {
+    "hanzi": "不能再便宜了。",
+    "pinyin": "Bù néng zài piányi le.",
+    "english": "I can’t go any lower."
+   },
+   {
+    "hanzi": "最低十五块。",
+    "pinyin": "Zuì dī shíwǔ kuài.",
+    "english": "Fifteen yuan at the lowest."
+   },
+   {
+    "hanzi": "好吧，卖给你。",
+    "pinyin": "Hǎo ba, mài gěi nǐ.",
+    "english": "All right, it’s yours."
+   },
+   {
+    "hanzi": "还要别的吗？",
+    "pinyin": "Hái yào bié de ma?",
+    "english": "Anything else?"
+   }
+  ]
+ },
+ {
+  "id": "draw-things-places",
+  "kind": "draw",
+  "title": "Draw what I say: things & places",
+  "title_zh": "我说你画",
+  "level": "beginner",
+  "topic": "Describing a picture",
+  "summary": "One sees a picture and describes it in Chinese — what, how many, where, which colour; the other draws it on their phone. Then compare.",
+  "role_names": {
+   "a": "Describer",
+   "b": "Drawer"
+  },
+  "tutor_role": "b",
+  "category": "drills",
+  "emoji": "✏️",
+  "scenes": [
+   {
+    "title": {
+     "hanzi": "太阳和花",
+     "pinyin": "tàiyáng hé huā",
+     "english": "Sun and flowers"
+    },
+    "ground": "grass",
+    "things": [
+     {
+      "id": "sun",
+      "emoji": "☀️",
+      "word": {
+       "hanzi": "太阳",
+       "pinyin": "tàiyáng",
+       "english": "sun"
+      },
+      "count": 1,
+      "where": "top_right",
+      "say": {
+       "hanzi": "右上角有一个太阳。",
+       "pinyin": "Yòushàngjiǎo yǒu yí gè tàiyáng.",
+       "english": "There’s a sun in the top right corner."
+      }
+     },
+     {
+      "id": "flower",
+      "emoji": "🌷",
+      "word": {
+       "hanzi": "花",
+       "pinyin": "huā",
+       "english": "flower"
+      },
+      "count": 3,
+      "where": "bottom_left",
+      "say": {
+       "hanzi": "左下角有三朵花。",
+       "pinyin": "Zuǒxiàjiǎo yǒu sān duǒ huā.",
+       "english": "There are three flowers in the bottom left corner."
+      }
+     },
+     {
+      "id": "cat",
+      "emoji": "🐱",
+      "word": {
+       "hanzi": "猫",
+       "pinyin": "māo",
+       "english": "cat"
+      },
+      "count": 1,
+      "where": "middle",
+      "say": {
+       "hanzi": "中间有一只猫。",
+       "pinyin": "Zhōngjiān yǒu yì zhī māo.",
+       "english": "There’s a cat in the middle."
+      }
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "红色的圆",
+     "pinyin": "hóngsè de yuán",
+     "english": "Red circles"
+    },
+    "ground": "none",
+    "things": [
+     {
+      "id": "circle",
+      "shape": "circle",
+      "colour": "red",
+      "word": {
+       "hanzi": "圆",
+       "pinyin": "yuán",
+       "english": "circle"
+      },
+      "count": 2,
+      "where": "left",
+      "say": {
+       "hanzi": "左边有两个红色的圆。",
+       "pinyin": "Zuǒbian yǒu liǎng gè hóngsè de yuán.",
+       "english": "On the left there are two red circles."
+      }
+     },
+     {
+      "id": "square",
+      "shape": "square",
+      "colour": "blue",
+      "word": {
+       "hanzi": "正方形",
+       "pinyin": "zhèngfāngxíng",
+       "english": "square"
+      },
+      "count": 1,
+      "where": "right",
+      "say": {
+       "hanzi": "右边有一个蓝色的正方形。",
+       "pinyin": "Yòubian yǒu yí gè lánsè de zhèngfāngxíng.",
+       "english": "On the right there’s a blue square."
+      }
+     },
+     {
+      "id": "triangle",
+      "shape": "triangle",
+      "colour": "yellow",
+      "word": {
+       "hanzi": "三角形",
+       "pinyin": "sānjiǎoxíng",
+       "english": "triangle"
+      },
+      "count": 3,
+      "where": "top",
+      "say": {
+       "hanzi": "上面有三个黄色的三角形。",
+       "pinyin": "Shàngmiàn yǒu sān gè huángsè de sānjiǎoxíng.",
+       "english": "At the top there are three yellow triangles."
+      }
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "桌子上的水果",
+     "pinyin": "zhuōzi shang de shuǐguǒ",
+     "english": "Fruit on the table"
+    },
+    "ground": "table",
+    "things": [
+     {
+      "id": "apple",
+      "emoji": "🍎",
+      "word": {
+       "hanzi": "苹果",
+       "pinyin": "píngguǒ",
+       "english": "apple"
+      },
+      "count": 3,
+      "where": "middle",
+      "say": {
+       "hanzi": "桌子中间有三个苹果。",
+       "pinyin": "Zhuōzi zhōngjiān yǒu sān gè píngguǒ.",
+       "english": "In the middle of the table there are three apples."
+      }
+     },
+     {
+      "id": "banana",
+      "emoji": "🍌",
+      "word": {
+       "hanzi": "香蕉",
+       "pinyin": "xiāngjiāo",
+       "english": "banana"
+      },
+      "count": 2,
+      "where": "left",
+      "say": {
+       "hanzi": "左边有两根香蕉。",
+       "pinyin": "Zuǒbian yǒu liǎng gēn xiāngjiāo.",
+       "english": "On the left there are two bananas."
+      }
+     },
+     {
+      "id": "coffee",
+      "emoji": "☕",
+      "word": {
+       "hanzi": "咖啡",
+       "pinyin": "kāfēi",
+       "english": "coffee"
+      },
+      "count": 1,
+      "where": "right",
+      "say": {
+       "hanzi": "右边有一杯咖啡。",
+       "pinyin": "Yòubian yǒu yì bēi kāfēi.",
+       "english": "On the right there’s a cup of coffee."
+      }
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "天上和地上",
+     "pinyin": "tiānshang hé dìshang",
+     "english": "In the sky, on the ground"
+    },
+    "ground": "grass",
+    "things": [
+     {
+      "id": "bird",
+      "emoji": "🐦",
+      "word": {
+       "hanzi": "鸟",
+       "pinyin": "niǎo",
+       "english": "bird"
+      },
+      "count": 2,
+      "where": "top_left",
+      "say": {
+       "hanzi": "左上角有两只鸟。",
+       "pinyin": "Zuǒshàngjiǎo yǒu liǎng zhī niǎo.",
+       "english": "There are two birds in the top left corner."
+      }
+     },
+     {
+      "id": "cloud",
+      "emoji": "☁️",
+      "word": {
+       "hanzi": "云",
+       "pinyin": "yún",
+       "english": "cloud"
+      },
+      "count": 1,
+      "where": "top_right",
+      "say": {
+       "hanzi": "右上角有一朵云。",
+       "pinyin": "Yòushàngjiǎo yǒu yì duǒ yún.",
+       "english": "There’s a cloud in the top right corner."
+      }
+     },
+     {
+      "id": "dog",
+      "emoji": "🐶",
+      "word": {
+       "hanzi": "狗",
+       "pinyin": "gǒu",
+       "english": "dog"
+      },
+      "count": 1,
+      "where": "bottom_right",
+      "say": {
+       "hanzi": "右下角有一只狗。",
+       "pinyin": "Yòuxiàjiǎo yǒu yì zhī gǒu.",
+       "english": "There’s a dog in the bottom right corner."
+      }
+     },
+     {
+      "id": "tree",
+      "emoji": "🌳",
+      "word": {
+       "hanzi": "树",
+       "pinyin": "shù",
+       "english": "tree"
+      },
+      "count": 1,
+      "where": "bottom_left",
+      "say": {
+       "hanzi": "左下角有一棵树。",
+       "pinyin": "Zuǒxiàjiǎo yǒu yì kē shù.",
+       "english": "There’s a tree in the bottom left corner."
+      }
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "星星和心",
+     "pinyin": "xīngxing hé xīn",
+     "english": "Stars and a heart"
+    },
+    "ground": "none",
+    "things": [
+     {
+      "id": "star",
+      "shape": "star",
+      "colour": "yellow",
+      "word": {
+       "hanzi": "星星",
+       "pinyin": "xīngxing",
+       "english": "star"
+      },
+      "count": 4,
+      "where": "top",
+      "say": {
+       "hanzi": "上面有四颗黄色的星星。",
+       "pinyin": "Shàngmiàn yǒu sì kē huángsè de xīngxing.",
+       "english": "At the top there are four yellow stars."
+      }
+     },
+     {
+      "id": "heart",
+      "shape": "heart",
+      "colour": "red",
+      "word": {
+       "hanzi": "心",
+       "pinyin": "xīn",
+       "english": "heart"
+      },
+      "count": 1,
+      "where": "middle",
+      "say": {
+       "hanzi": "中间有一个红色的心。",
+       "pinyin": "Zhōngjiān yǒu yí gè hóngsè de xīn.",
+       "english": "In the middle there’s a red heart."
+      }
+     },
+     {
+      "id": "circle",
+      "shape": "circle",
+      "colour": "green",
+      "word": {
+       "hanzi": "圆",
+       "pinyin": "yuán",
+       "english": "circle"
+      },
+      "count": 2,
+      "where": "bottom",
+      "say": {
+       "hanzi": "下面有两个绿色的圆。",
+       "pinyin": "Xiàmiàn yǒu liǎng gè lǜsè de yuán.",
+       "english": "At the bottom there are two green circles."
+      }
+     }
+    ]
+   }
+  ],
+  "describer_phrases": [
+   {
+    "hanzi": "左边有一个苹果。",
+    "pinyin": "Zuǒbian yǒu yí gè píngguǒ.",
+    "english": "On the left there’s an apple."
+   },
+   {
+    "hanzi": "上面有两只鸟。",
+    "pinyin": "Shàngmiàn yǒu liǎng zhī niǎo.",
+    "english": "At the top there are two birds."
+   },
+   {
+    "hanzi": "右下角有一只狗。",
+    "pinyin": "Yòuxiàjiǎo yǒu yì zhī gǒu.",
+    "english": "In the bottom right corner there’s a dog."
+   },
+   {
+    "hanzi": "它是红色的。",
+    "pinyin": "Tā shì hóngsè de.",
+    "english": "It’s red."
+   },
+   {
+    "hanzi": "画得很好！",
+    "pinyin": "Huà de hěn hǎo!",
+    "english": "Nicely drawn!"
+   },
+   {
+    "hanzi": "再大一点儿。",
+    "pinyin": "Zài dà yìdiǎnr.",
+    "english": "A bit bigger."
+   },
+   {
+    "hanzi": "往左一点儿。",
+    "pinyin": "Wǎng zuǒ yìdiǎnr.",
+    "english": "A bit more to the left."
+   }
+  ]
+ },
+ {
+  "id": "draw-rooms-streets",
+  "kind": "draw",
+  "title": "Draw what I say: a desk, a park, a wall",
+  "title_zh": "我说你画：难一点儿",
+  "level": "intermediate",
+  "topic": "Describing a picture",
+  "summary": "Busier pictures with 放着 · 挂着 · 停着 and more colours — describe every thing in Chinese and see how close the drawing comes.",
+  "role_names": {
+   "a": "Describer",
+   "b": "Drawer"
+  },
+  "tutor_role": "b",
+  "category": "drills",
+  "emoji": "✏️",
+  "scenes": [
+   {
+    "title": {
+     "hanzi": "我的书桌",
+     "pinyin": "wǒ de shūzhuō",
+     "english": "My desk"
+    },
+    "ground": "table",
+    "things": [
+     {
+      "id": "laptop",
+      "emoji": "💻",
+      "word": {
+       "hanzi": "电脑",
+       "pinyin": "diànnǎo",
+       "english": "computer"
+      },
+      "count": 1,
+      "where": "middle",
+      "say": {
+       "hanzi": "桌子中间放着一台电脑。",
+       "pinyin": "Zhuōzi zhōngjiān fàngzhe yì tái diànnǎo.",
+       "english": "A computer sits in the middle of the desk."
+      }
+     },
+     {
+      "id": "books",
+      "emoji": "📚",
+      "word": {
+       "hanzi": "书",
+       "pinyin": "shū",
+       "english": "books"
+      },
+      "count": 1,
+      "where": "left",
+      "say": {
+       "hanzi": "电脑左边有一摞书。",
+       "pinyin": "Diànnǎo zuǒbian yǒu yí luò shū.",
+       "english": "To the left of the computer there’s a pile of books."
+      }
+     },
+     {
+      "id": "coffee",
+      "emoji": "☕",
+      "word": {
+       "hanzi": "咖啡",
+       "pinyin": "kāfēi",
+       "english": "coffee"
+      },
+      "count": 1,
+      "where": "right",
+      "say": {
+       "hanzi": "电脑右边有一杯咖啡。",
+       "pinyin": "Diànnǎo yòubian yǒu yì bēi kāfēi.",
+       "english": "To the right of the computer there’s a cup of coffee."
+      }
+     },
+     {
+      "id": "pencil",
+      "emoji": "✏️",
+      "word": {
+       "hanzi": "铅笔",
+       "pinyin": "qiānbǐ",
+       "english": "pencil"
+      },
+      "count": 2,
+      "where": "bottom",
+      "say": {
+       "hanzi": "电脑前面有两支铅笔。",
+       "pinyin": "Diànnǎo qiánmiàn yǒu liǎng zhī qiānbǐ.",
+       "english": "In front of the computer there are two pencils."
+      }
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "公园里",
+     "pinyin": "gōngyuán li",
+     "english": "In the park"
+    },
+    "ground": "grass",
+    "things": [
+     {
+      "id": "tree",
+      "emoji": "🌳",
+      "word": {
+       "hanzi": "树",
+       "pinyin": "shù",
+       "english": "tree"
+      },
+      "count": 2,
+      "where": "left",
+      "say": {
+       "hanzi": "左边有两棵大树。",
+       "pinyin": "Zuǒbian yǒu liǎng kē dà shù.",
+       "english": "On the left there are two big trees."
+      }
+     },
+     {
+      "id": "bike",
+      "emoji": "🚲",
+      "word": {
+       "hanzi": "自行车",
+       "pinyin": "zìxíngchē",
+       "english": "bicycle"
+      },
+      "count": 1,
+      "where": "middle",
+      "say": {
+       "hanzi": "树的右边停着一辆自行车。",
+       "pinyin": "Shù de yòubian tíngzhe yí liàng zìxíngchē.",
+       "english": "To the right of the trees a bicycle is parked."
+      }
+     },
+     {
+      "id": "balloon",
+      "emoji": "🎈",
+      "word": {
+       "hanzi": "气球",
+       "pinyin": "qìqiú",
+       "english": "balloon"
+      },
+      "count": 3,
+      "where": "top_right",
+      "say": {
+       "hanzi": "右上角飞着三个气球。",
+       "pinyin": "Yòushàngjiǎo fēizhe sān gè qìqiú.",
+       "english": "Three balloons are flying in the top right corner."
+      }
+     },
+     {
+      "id": "duck",
+      "emoji": "🦆",
+      "word": {
+       "hanzi": "鸭子",
+       "pinyin": "yāzi",
+       "english": "duck"
+      },
+      "count": 2,
+      "where": "bottom_right",
+      "say": {
+       "hanzi": "右下角有两只鸭子在游泳。",
+       "pinyin": "Yòuxiàjiǎo yǒu liǎng zhī yāzi zài yóuyǒng.",
+       "english": "Two ducks are swimming in the bottom right corner."
+      }
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "墙上",
+     "pinyin": "qiáng shang",
+     "english": "On the wall"
+    },
+    "ground": "wall",
+    "things": [
+     {
+      "id": "clock",
+      "emoji": "🕒",
+      "word": {
+       "hanzi": "钟",
+       "pinyin": "zhōng",
+       "english": "clock"
+      },
+      "count": 1,
+      "where": "top",
+      "say": {
+       "hanzi": "墙的上面挂着一个钟。",
+       "pinyin": "Qiáng de shàngmiàn guàzhe yí gè zhōng.",
+       "english": "A clock hangs at the top of the wall."
+      }
+     },
+     {
+      "id": "picture",
+      "emoji": "🖼️",
+      "word": {
+       "hanzi": "画",
+       "pinyin": "huà",
+       "english": "picture"
+      },
+      "count": 1,
+      "where": "left",
+      "say": {
+       "hanzi": "左边挂着一幅画。",
+       "pinyin": "Zuǒbian guàzhe yì fú huà.",
+       "english": "A picture hangs on the left."
+      }
+     },
+     {
+      "id": "window",
+      "emoji": "🪟",
+      "word": {
+       "hanzi": "窗户",
+       "pinyin": "chuānghu",
+       "english": "window"
+      },
+      "count": 1,
+      "where": "right",
+      "say": {
+       "hanzi": "右边有一扇窗户。",
+       "pinyin": "Yòubian yǒu yí shàn chuānghu.",
+       "english": "On the right there’s a window."
+      }
+     },
+     {
+      "id": "plant",
+      "emoji": "🪴",
+      "word": {
+       "hanzi": "植物",
+       "pinyin": "zhíwù",
+       "english": "plant"
+      },
+      "count": 1,
+      "where": "bottom_right",
+      "say": {
+       "hanzi": "窗户下面放着一盆植物。",
+       "pinyin": "Chuānghu xiàmiàn fàngzhe yì pén zhíwù.",
+       "english": "A pot plant stands under the window."
+      }
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "颜色和形状",
+     "pinyin": "yánsè hé xíngzhuàng",
+     "english": "Colours and shapes"
+    },
+    "ground": "none",
+    "things": [
+     {
+      "id": "square",
+      "shape": "square",
+      "colour": "orange",
+      "word": {
+       "hanzi": "正方形",
+       "pinyin": "zhèngfāngxíng",
+       "english": "square"
+      },
+      "count": 1,
+      "where": "top_left",
+      "say": {
+       "hanzi": "左上角有一个橙色的正方形。",
+       "pinyin": "Zuǒshàngjiǎo yǒu yí gè chéngsè de zhèngfāngxíng.",
+       "english": "In the top left corner there’s an orange square."
+      }
+     },
+     {
+      "id": "triangle",
+      "shape": "triangle",
+      "colour": "purple",
+      "word": {
+       "hanzi": "三角形",
+       "pinyin": "sānjiǎoxíng",
+       "english": "triangle"
+      },
+      "count": 2,
+      "where": "middle",
+      "say": {
+       "hanzi": "中间有两个紫色的三角形。",
+       "pinyin": "Zhōngjiān yǒu liǎng gè zǐsè de sānjiǎoxíng.",
+       "english": "In the middle there are two purple triangles."
+      }
+     },
+     {
+      "id": "star",
+      "shape": "star",
+      "colour": "blue",
+      "word": {
+       "hanzi": "星星",
+       "pinyin": "xīngxing",
+       "english": "star"
+      },
+      "count": 3,
+      "where": "bottom_right",
+      "say": {
+       "hanzi": "右下角有三颗蓝色的星星。",
+       "pinyin": "Yòuxiàjiǎo yǒu sān kē lánsè de xīngxing.",
+       "english": "In the bottom right corner there are three blue stars."
+      }
+     },
+     {
+      "id": "circle",
+      "shape": "circle",
+      "colour": "black",
+      "word": {
+       "hanzi": "圆",
+       "pinyin": "yuán",
+       "english": "circle"
+      },
+      "count": 1,
+      "where": "right",
+      "say": {
+       "hanzi": "右边有一个黑色的圆。",
+       "pinyin": "Yòubian yǒu yí gè hēisè de yuán.",
+       "english": "On the right there’s a black circle."
+      }
+     }
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "厨房的桌子",
+     "pinyin": "chúfáng de zhuōzi",
+     "english": "The kitchen table"
+    },
+    "ground": "table",
+    "things": [
+     {
+      "id": "noodles",
+      "emoji": "🍜",
+      "word": {
+       "hanzi": "面",
+       "pinyin": "miàn",
+       "english": "noodles"
+      },
+      "count": 1,
+      "where": "middle",
+      "say": {
+       "hanzi": "桌子中间有一碗面。",
+       "pinyin": "Zhuōzi zhōngjiān yǒu yì wǎn miàn.",
+       "english": "In the middle of the table there’s a bowl of noodles."
+      }
+     },
+     {
+      "id": "chopsticks",
+      "emoji": "🥢",
+      "word": {
+       "hanzi": "筷子",
+       "pinyin": "kuàizi",
+       "english": "chopsticks"
+      },
+      "count": 1,
+      "where": "right",
+      "say": {
+       "hanzi": "碗的右边放着一双筷子。",
+       "pinyin": "Wǎn de yòubian fàngzhe yì shuāng kuàizi.",
+       "english": "A pair of chopsticks lies to the right of the bowl."
+      }
+     },
+     {
+      "id": "egg",
+      "emoji": "🥚",
+      "word": {
+       "hanzi": "鸡蛋",
+       "pinyin": "jīdàn",
+       "english": "egg"
+      },
+      "count": 2,
+      "where": "left",
+      "say": {
+       "hanzi": "左边有两个鸡蛋。",
+       "pinyin": "Zuǒbian yǒu liǎng gè jīdàn.",
+       "english": "On the left there are two eggs."
+      }
+     },
+     {
+      "id": "fish",
+      "emoji": "🐟",
+      "word": {
+       "hanzi": "鱼",
+       "pinyin": "yú",
+       "english": "fish"
+      },
+      "count": 1,
+      "where": "top",
+      "say": {
+       "hanzi": "上面有一条鱼。",
+       "pinyin": "Shàngmiàn yǒu yì tiáo yú.",
+       "english": "At the top there’s a fish."
+      }
+     }
+    ]
+   }
+  ],
+  "describer_phrases": [
+   {
+    "hanzi": "左边有一个苹果。",
+    "pinyin": "Zuǒbian yǒu yí gè píngguǒ.",
+    "english": "On the left there’s an apple."
+   },
+   {
+    "hanzi": "上面有两只鸟。",
+    "pinyin": "Shàngmiàn yǒu liǎng zhī niǎo.",
+    "english": "At the top there are two birds."
+   },
+   {
+    "hanzi": "右下角有一只狗。",
+    "pinyin": "Yòuxiàjiǎo yǒu yì zhī gǒu.",
+    "english": "In the bottom right corner there’s a dog."
+   },
+   {
+    "hanzi": "它是红色的。",
+    "pinyin": "Tā shì hóngsè de.",
+    "english": "It’s red."
+   },
+   {
+    "hanzi": "画得很好！",
+    "pinyin": "Huà de hěn hǎo!",
+    "english": "Nicely drawn!"
+   },
+   {
+    "hanzi": "再大一点儿。",
+    "pinyin": "Zài dà yìdiǎnr.",
+    "english": "A bit bigger."
+   },
+   {
+    "hanzi": "往左一点儿。",
+    "pinyin": "Wǎng zuǒ yìdiǎnr.",
+    "english": "A bit more to the left."
    }
   ]
  }
