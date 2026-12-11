@@ -32,7 +32,15 @@ export interface SynthRequest {
   lessonFormat?: boolean;
   /** MiniMax only: `voice_setting.emotion` (conversation delivery). */
   emotion?: string;
+  /**
+   * MiniMax only: 16 kHz mono WAV instead of the stored-clip MP3 — what Azure's pronunciation assessment takes (the
+   * tone-check calibration, services/pronunciation/calibration.ts). Never stored.
+   */
+  wav16k?: boolean;
 }
+
+/** MiniMax's encode for the tone-check calibration: lossless 16 kHz mono, as Azure's short-audio API wants. */
+export const WAV16K_MINIMAX_AUDIO_SETTING = { format: 'wav', sample_rate: 16000, channel: 1 } as const;
 
 /** MiniMax's encode for audio lessons: MPEG-2 Layer III at 24 kHz, like Azure's and Google's. */
 export const LESSON_MINIMAX_AUDIO_SETTING = { format: 'mp3', sample_rate: 24000, bitrate: 64000, channel: 1 } as const;
@@ -90,7 +98,7 @@ export const minimaxProvider: TtsProvider = {
           stream: false,
           voice_setting: { voice_id: req.voice, speed: req.rate, ...(req.emotion ? { emotion: req.emotion } : {}) },
           // Pin the encode: a service-side default change is inaudible in logs but very audible on the phone.
-          audio_setting: req.lessonFormat ? { ...LESSON_MINIMAX_AUDIO_SETTING } : { ...TTS_AUDIO_SETTING },
+          audio_setting: req.wav16k ? { ...WAV16K_MINIMAX_AUDIO_SETTING } : req.lessonFormat ? { ...LESSON_MINIMAX_AUDIO_SETTING } : { ...TTS_AUDIO_SETTING },
         }),
       });
       if (!response.ok) {
@@ -123,7 +131,7 @@ export const minimaxProvider: TtsProvider = {
           account,
         };
       }
-      return { ok: true, bytes: decodeMiniMaxAudio(audioData), mime: 'audio/mpeg' };
+      return { ok: true, bytes: decodeMiniMaxAudio(audioData), mime: req.wav16k ? 'audio/wav' : 'audio/mpeg' };
     } catch (error) {
       console.error('[TTS] MiniMax request failed:', error);
       return { ok: false, permanent: false, rateLimited: false, reason: 'network', network: true };

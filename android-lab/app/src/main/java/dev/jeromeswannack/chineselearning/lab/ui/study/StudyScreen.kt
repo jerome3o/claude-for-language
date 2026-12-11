@@ -192,7 +192,7 @@ class StudyActions(
     /** "Or say a sentence": the English example picked on the question (the resume point carries it). */
     val onCardExample: (presentation: Int, exampleKey: String?) -> Unit = { _, _ -> },
     /** The tone check's reference: the picked example's hanzi (null = the card's word). */
-    val onToneReference: (presentation: Int, exampleHanzi: String?) -> Unit = { _, _ -> },
+    val onToneReference: (presentation: Int, exampleHanzi: String?, examplePinyin: String?) -> Unit = { _, _, _ -> },
     /** "Or say a sentence": the examples as this showing froze them (core ProductionSentence.shownKeys; the resume point carries them). */
     val onCardProductionShown: (presentation: Int, keys: List<String>) -> Unit = { _, _ -> },
     val sendFlag: suspend (FlagTutor, String) -> Boolean = { _, _ -> false },

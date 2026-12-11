@@ -42,10 +42,20 @@ export function hasToneInfo(text: string): boolean {
   return /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(text.normalize('NFC')) || /[a-zü][1-5]\b/i.test(text);
 }
 
+/** A syllable written with an erhua "r" on the end (nǎr, wánr) — not "er" itself (èr, zhèr). */
+function isErhuaForm(s: string): boolean {
+  return s.endsWith('r') && s.length > 2 && !FINAL_SET.has(s) && !s.endsWith('er');
+}
+
+/** An erhua piece ends a run or comes before a consonant: shengri is sheng|ri, not shengr|i. */
+function erhuaMayEnd(s: string, end: number): boolean {
+  return end >= s.length || !'aeiouüê'.includes(s[end]);
+}
+
 function isSyllable(plain: string): boolean {
   const s = plain.toLowerCase().replace(/^'/, '');
   if (!s) return false;
-  const core = s.endsWith('r') && s.length > 2 && !FINAL_SET.has(s) && !s.endsWith('er') ? s.slice(0, -1) : s;
+  const core = isErhuaForm(s) ? s.slice(0, -1) : s;
   for (const ini of INITIALS) {
     if (core.startsWith(ini) && FINAL_SET.has(core.slice(ini.length))) return true;
   }
@@ -65,6 +75,7 @@ export function segmentPinyin(run: string): string[] | null {
     for (let len = Math.min(SYLLABLE_MAX, s.length - start); len >= 1; len--) {
       const piece = s.slice(start, start + len);
       if (!isSyllable(piece)) continue;
+      if (isErhuaForm(piece) && !erhuaMayEnd(s, start + len)) continue;
       const rest = go(start + len);
       if (rest) {
         best = [piece, ...rest];

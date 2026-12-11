@@ -32,8 +32,17 @@ export interface CharScore {
   /** 0–100, null when Azure gave no score (an omitted word). */
   score: number | null;
   error: CharErrorType;
-  /** The weakest part of the syllable was its tone (Azure's SAPI phoneme carries the tone digit). */
+  /**
+   * The weakest part of the syllable was its toned final (Azure's SAPI final carries the tone digit) and that final
+   * is not a neutral tone. A heuristic: the final carries the vowel too.
+   */
   tone_suspect?: boolean;
+  /** Azure's phoneme scores inside the syllable (absent on older rows): its consonant (none for 爱 ài)… */
+  initial_score?: number;
+  /** …and its final — the vowel + tone part. */
+  final_score?: number;
+  /** The tone Azure's own lexicon put on the final (1–4, 5 = neutral). The card's pinyin wins over it. */
+  final_tone?: number;
 }
 
 export type WeakKind = 'tone' | 'sound' | 'missing' | 'extra';
