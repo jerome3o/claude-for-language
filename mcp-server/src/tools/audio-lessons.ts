@@ -74,6 +74,12 @@ export function lessonForChat(l: AudioLessonDetail, transcript: 'none' | 'chines
             check: p.check,
             times: p.times,
             max_tries: p.max_tries,
+            // any_of: the accepted sentences; respond: the question, what a valid answer does, the examples.
+            ...(p.answers?.length ? { answers: p.answers } : {}),
+            ...(p.question ? { question: p.question } : {}),
+            ...(p.expect ? { expect: p.expect } : {}),
+            ...(p.examples?.length ? { examples: p.examples.map((e) => e.hanzi) } : {}),
+            ...(p.must_use ? { must_use: p.must_use } : {}),
           })),
         }
       : {}),

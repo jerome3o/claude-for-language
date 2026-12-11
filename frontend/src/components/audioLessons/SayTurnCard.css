@@ -90,6 +90,38 @@
 
 .say-card-said.is-right { color: #86efac; }
 .say-card-said.is-wrong { color: #fca5a5; }
+.say-card-said.is-judging,
+.say-card-said.is-unjudged { color: #e2e8f0; }
+
+/* Open answers: the question, the judge's reason, the better version, an example. */
+.say-card-question .say-card-hanzi {
+  font-size: 1.4rem;
+}
+
+.say-card-reason {
+  color: #cbd5e1;
+  font-size: 0.95rem;
+}
+
+.say-card-better,
+.say-card-example {
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 1.05rem;
+  color: #f1f5f9;
+}
+
+.say-card-better-hanzi {
+  font-size: 1.2rem;
+}
+
+.say-card-better-label {
+  color: #94a3b8;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
 
 .say-card-foot {
   display: flex;

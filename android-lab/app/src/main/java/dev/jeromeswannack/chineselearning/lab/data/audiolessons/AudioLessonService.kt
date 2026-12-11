@@ -150,6 +150,7 @@ class AudioLessonEngine(
     musicTrack: MusicTrack = ExoMusicTrack(context),
     handsFreeSounds: HandsFreeSounds? = null,
     handsFreeMic: HandsFreeMic? = null,
+    handsFreeJudge: HandsFreeJudge? = null,
 ) {
     private val prefs = AudioLessonPrefs(context)
     private val handler = Handler(Looper.getMainLooper())
@@ -236,6 +237,7 @@ class AudioLessonEngine(
             override fun progress(id: String, version: String?, points: Int) = prefs.sayProgress(id, version, points)
             override fun save(id: String, version: String?, progress: List<dev.jeromeswannack.chineselearning.lab.core.SayPointProgress>) = prefs.saveSayProgress(id, version, progress)
         },
+        judge = handsFreeJudge ?: ((context.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp)?.let { AppHandsFreeJudge(it) } ?: NoHandsFreeJudge),
     ).also { hf ->
         // Hands-free off / the lesson gone: the microphone service stops (only the player screen starts it).
         hf.onChanged = {

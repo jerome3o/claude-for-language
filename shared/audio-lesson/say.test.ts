@@ -194,7 +194,7 @@ describe('the hands-free machine', () => {
     expect(r.steps).toEqual([['pause', 'cue', 'listen'], ['ding', 'listen'], ['buzz', 'model', 'listen'], ['ding', 'praise', 'resume']]);
     expect(r.takes).toEqual(['1:✓:match', '2:✕:wrong', '3:✓:match']);
     expect(r.done).toEqual(['0:passed:3:true']);
-    expect(r.m.progress[0]).toEqual({ right: 2, tries: 3, first: 'right', done: true, outcome: 'passed' });
+    expect(r.m.progress[0]).toEqual({ right: 2, tries: 3, first: 'right', done: true, outcome: 'passed', last: { said: '我打算去爬山。', ok: true, state: 'match' } });
     expect(r.m.turn).toBeNull();
   });
 
@@ -230,7 +230,7 @@ describe('the hands-free machine', () => {
 
   it('passive, done points and a turn in progress ignore reach', () => {
     expect(run(newSayMachine(2, 'passive'), [{ type: 'reach', point: 0 }]).steps).toEqual([[]]);
-    const done = newSayMachine(2, 'handsfree', [{ right: 2, tries: 2, first: 'right', done: true, outcome: 'passed' }]);
+    const done = newSayMachine(2, 'handsfree', [{ right: 2, tries: 2, first: 'right', done: true, outcome: 'passed', last: null }]);
     expect(run(done, [{ type: 'reach', point: 0 }]).steps).toEqual([[]]);
     expect(run(newSayMachine(2, 'handsfree'), [{ type: 'reach', point: 0 }, { type: 'reach', point: 1 }]).steps[1]).toEqual([]);
     expect(run(newSayMachine(2, 'handsfree'), [{ type: 'reach', point: 9 }]).steps).toEqual([[]]);
@@ -266,7 +266,7 @@ describe('the hands-free machine', () => {
     expect(setSayMode(m, 'passive').turn).toBeNull();
     m = run(m, [{ type: 'heard', text: SENT }, { type: 'heard', text: SENT }]).m;
     const reset = resetSayProgress(m);
-    expect(reset.progress[0]).toEqual({ right: 0, tries: 0, first: 'right', done: false, outcome: null });
+    expect(reset.progress[0]).toEqual({ right: 0, tries: 0, first: 'right', done: false, outcome: null, last: null });
     expect(sayModeDefault(2, false)).toBe('handsfree');
     expect(sayModeDefault(2, true)).toBe('passive');
     expect(sayModeDefault(0, false)).toBe('passive');
@@ -277,12 +277,12 @@ describe('the hands-free machine', () => {
       { type: 'reach', point: 0 }, { type: 'heard', text: SENT }, { type: 'heard', text: SENT },
       { type: 'reach', point: 1 }, { type: 'heard', text: '你好' }, { type: 'heard', text: '周末快乐' },
     ]);
-    expect(saySummary(r.m.progress)).toEqual({ points: 2, done: 2, right_first_time: 1, passed: 2, gave_up: 0, skipped: 0, line: '1 / 2 right first time' });
+    expect(saySummary(r.m.progress)).toEqual({ points: 2, done: 2, right_first_time: 1, passed: 2, gave_up: 0, skipped: 0, unjudged: 0, line: '1 / 2 right first time' });
     expect(sayDots(1, 3)).toBe('●○○');
     // Voice-only homework: done at the end of the lesson or once every turn is done; the note for the tutor.
     expect(sayHomeworkNote(saySummary(r.m.progress))).toBe('🎧 Said back: 1 / 2 right first time');
     expect(sayHomeworkDone(false, saySummary(r.m.progress))).toBe(true);
-    const half = saySummary([r.m.progress[0], { right: 0, tries: 0, first: null, done: false, outcome: null }]);
+    const half = saySummary([r.m.progress[0], { right: 0, tries: 0, first: null, done: false, outcome: null, last: null }]);
     expect(sayHomeworkDone(false, half)).toBe(false);
     expect(sayHomeworkDone(true, half)).toBe(true);
     expect(sayHomeworkNote(half)).toBe('🎧 Said back: 1 / 2 right first time · 1 not reached');

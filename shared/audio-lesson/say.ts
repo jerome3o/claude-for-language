@@ -12,10 +12,16 @@
  * feed events into `sayReduce` and run the STEPS it returns, in order. Ported to Lab core
  * `AudioLessonSay.kt`, parity-tested (android-lab/parity/fixtures/audio-lesson-say.ts).
  *
- * Extending: a point's `check` says how a take is judged. Only "repeat" exists (say this exact sentence);
- * a new kind adds a case to `judgeTake` — the machine itself does not change.
+ * Checks: a point's `check` says how a take is judged (`judgeTake`):
+ * - "repeat": say this exact sentence (the spoken-answer rule);
+ * - "any_of": any one of the point's `answers` (the same rule, `practiseAgainstVersions`);
+ * - "respond": answer an open question. Decided ON THE DEVICE when it is clear — one of the examples said (right),
+ *   no Chinese at all / mostly English (wrong); otherwise the machine asks for a `judge` step: the player asks the
+ *   server's judge (POST /api/audio-lessons/:id/say/:n/judge — Jev as a ROUTER, Claude when unsure) and feeds the
+ *   verdict back as `judged`. A judge that can't answer (offline, an error, a timeout) → `judged` with ok null:
+ *   "unjudged" — accepted without a ding or a buzz, an example played so he still hears a model; never stuck.
  */
-import { practiseSentence } from '../coach/practise';
+import { practiseAgainstVersions } from '../coach/practise';
 import type { AudioLessonSayPoint } from './types';
 
 export type SayMode = 'handsfree' | 'passive';
@@ -25,19 +31,37 @@ export type SayMode = 'handsfree' | 'passive';
  * - pause: stop the lesson audio (and the music);
  * - cue: the short "your turn" chime;
  * - listen: open the microphone for one take (always the LAST step: its result is the next event);
+ * - judge: respond only — a short "thinking" blip, then ask the server's judge about the take (always the LAST
+ *   step: its verdict is the next event, `judged`; offline / a failure → `judged` with ok null);
  * - ding / buzz: right / wrong;
- * - model: play the model sentence from the file again (model_start_ms → model_end_ms);
+ * - model: play the model sentence from the file again (`sayModelRange`: model_start_ms → model_end_ms; respond:
+ *   one of the examples);
+ * - better: respond only — say the judge's better version of what he said (`take.better_zh`, the practice TTS;
+ *   after a right answer led by "更自然的说法："); when it can't be spoken (offline / TTS failing) the player
+ *   plays the model instead;
  * - praise: "很好" — the target reached;
  * - notice: "Listening isn't available — the lesson will just pause at your turns" (once);
  * - resume: carry on from the point's resume_ms.
  */
-export type SayStep = 'pause' | 'cue' | 'listen' | 'ding' | 'buzz' | 'model' | 'praise' | 'notice' | 'resume';
+export type SayStep = 'pause' | 'cue' | 'listen' | 'judge' | 'ding' | 'buzz' | 'model' | 'better' | 'praise' | 'notice' | 'resume';
+
+/** The judge's answer about a respond take (ok null = unjudged: offline, failed, timed out). */
+export interface SayVerdict {
+  ok: boolean | null;
+  /** A short English reason ("Answers the question, past tense with 了."). */
+  reason?: string;
+  /** A corrected / more natural version of what he said — only when one is worth hearing. */
+  better_zh?: string;
+  better_pinyin?: string;
+}
 
 export type SayEvent =
   /** Playback reached a point's `at_ms` by playing (not by seeking past it). */
   | { type: 'reach'; point: number }
   /** A take was transcribed. A blank text is silence. */
   | { type: 'heard'; text: string }
+  /** respond: the judge's verdict about the take waiting for one (ok null = it couldn't judge). */
+  | { type: 'judged'; verdict: SayVerdict }
   /** The take ended with nothing said (the listen window ran out). */
   | { type: 'silence' }
   /** No transcription now (offline, the microphone failed, both transcription paths failed). */
@@ -50,14 +74,29 @@ export type SayEvent =
 /** How a point ended: right `times` times, ran out of tries, or nothing said twice. */
 export type SayOutcome = 'passed' | 'gave_up' | 'skipped';
 
+/** A take's first-ever result at a point: right / wrong / silence, or unjudged (a respond answer the judge couldn't check). */
+export type SayFirst = 'right' | 'wrong' | 'silence' | 'unjudged';
+
+/** The last decided take at a point (kept with the progress: the turn card shows it after a reload). */
+export interface SayLastTake {
+  said: string;
+  ok: boolean;
+  state: string;
+  reason?: string;
+  better_zh?: string;
+  better_pinyin?: string;
+}
+
 export interface SayPointProgress {
   /** Right takes / all takes (a silence counts as a take) in the last turn at this point. */
   right: number;
   tries: number;
-  /** The very first take at this point, ever: right / wrong / silence (null = never tried). */
-  first: 'right' | 'wrong' | 'silence' | null;
+  /** The very first take at this point, ever (null = never tried). */
+  first: SayFirst | null;
   done: boolean;
   outcome: SayOutcome | null;
+  /** The last decided take here (null = none yet). */
+  last: SayLastTake | null;
 }
 
 export interface SayTurn {
@@ -66,6 +105,8 @@ export interface SayTurn {
   tries: number;
   /** Silences in a row (two in a row → move on). */
   silences: number;
+  /** respond: the take waiting for the judge (what he said, tidied); null = none. */
+  pending: string | null;
 }
 
 export interface SayMachine {
@@ -84,10 +125,18 @@ export interface SayTake {
   /** What was said, tidied like a spoken answer ("" for a silence). */
   said: string;
   ok: boolean;
-  /** The spoken result's state (match / sound / contains / close / wrong), or "silence". */
+  /**
+   * The spoken result's state (match / sound / contains / close / wrong), or "silence"; respond: "judging" (waiting
+   * for the judge), "judged" (the judge's verdict — `ok`), "unjudged" (it couldn't judge: accepted, no ding), "not_chinese",
+   * or the spoken state when an example was said.
+   */
   state: string;
   /** Which take this was at the point (1-based). */
   attempt: number;
+  /** respond: the judge's short reason and better version (when it gave them). */
+  reason?: string;
+  better_zh?: string;
+  better_pinyin?: string;
 }
 
 export interface SayResult {
@@ -107,12 +156,18 @@ export const SAY_QUIET_MS = 1300;
 export const SAY_OVERTIME_MS = 5000;
 
 export const SAY_PRAISE = '很好';
+/** Said before the judge's better version after a RIGHT answer ("a more natural way to say it:"). */
+export const SAY_BETTER_LEAD = '更自然的说法：';
+/** respond: the device's reasons when it decides alone. */
+export const SAY_REASON_NOT_CHINESE = 'Answer in Chinese.';
+export const SAY_REASON_EXAMPLE = 'That is one of the example answers.';
+export const SAY_REASON_UNJUDGED = "Couldn't check this one — here is an example answer.";
 export const SAY_NOTICE = "Listening isn't available right now — the lesson will just pause at your turns.";
 export const SAY_LABEL = 'Hands-free';
 export const SAY_TURN_LABEL = 'Your turn';
 
 export function emptyProgress(): SayPointProgress {
-  return { right: 0, tries: 0, first: null, done: false, outcome: null };
+  return { right: 0, tries: 0, first: null, done: false, outcome: null, last: null };
 }
 
 export function newSayMachine(points: number, mode: SayMode, progress?: readonly SayPointProgress[] | null): SayMachine {
@@ -124,37 +179,115 @@ function normalizeProgress(raw: unknown): SayPointProgress {
   if (!raw || typeof raw !== 'object') return emptyProgress();
   const r = raw as Record<string, unknown>;
   const int = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
-  const first = r.first === 'right' || r.first === 'wrong' || r.first === 'silence' ? r.first : null;
+  const first = r.first === 'right' || r.first === 'wrong' || r.first === 'silence' || r.first === 'unjudged' ? r.first : null;
   const outcome = r.outcome === 'passed' || r.outcome === 'gave_up' || r.outcome === 'skipped' ? r.outcome : null;
-  return { right: int(r.right), tries: int(r.tries), first, done: r.done === true, outcome: r.done === true ? outcome : null };
+  return { right: int(r.right), tries: int(r.tries), first, done: r.done === true, outcome: r.done === true ? outcome : null, last: normalizeLast(r.last) };
+}
+
+function normalizeLast(raw: unknown): SayLastTake | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.said !== 'string' || typeof r.ok !== 'boolean' || typeof r.state !== 'string') return null;
+  const out: SayLastTake = { said: r.said, ok: r.ok, state: r.state };
+  if (typeof r.reason === 'string' && r.reason) out.reason = r.reason;
+  if (typeof r.better_zh === 'string' && r.better_zh) out.better_zh = r.better_zh;
+  if (typeof r.better_pinyin === 'string' && r.better_pinyin) out.better_pinyin = r.better_pinyin;
+  return out;
+}
+
+/** The sentences a take is checked against on the device: repeat [hanzi]; any_of its answers; respond its examples. */
+export function sayAccepted(point: Pick<AudioLessonSayPoint, 'hanzi' | 'check' | 'answers' | 'examples'>): string[] {
+  if (point.check === 'any_of' && point.answers?.length) return point.answers;
+  if (point.check === 'respond' && point.examples?.length) return point.examples.map((e) => e.hanzi);
+  return [point.hanzi];
+}
+
+const HAN_CHAR = /\p{Script=Han}/u;
+
+/** respond: no Chinese at all, or more English words than Chinese characters — "Answer in Chinese". */
+export function sayNotChinese(text: string): boolean {
+  let han = 0;
+  for (const c of text) if (HAN_CHAR.test(c)) han++;
+  const latinWords = (text.match(/[A-Za-z]+/g) ?? []).length;
+  return han === 0 || latinWords > han;
+}
+
+/** How a take was judged: decided (ok), or `ask` — respond only, the server's judge must say. */
+export interface SayJudgement {
+  ok: boolean;
+  said: string;
+  state: string;
+  reason?: string;
+  /** respond: not decided on the device — ask the judge. */
+  ask?: boolean;
 }
 
 /**
  * Judge one take at a point. "repeat": the take must be the sentence, by the spoken-answer rule
  * (`practiseSentence`, the Coach's "Practise saying it" — tidied, homophones by sound, one swallowed
- * little word forgiven). An unknown check (a plan made by a newer app) is judged as "repeat".
+ * little word forgiven). "any_of": any one of the answers, by the same rule (`practiseAgainstVersions`).
+ * "respond": an example said → right; no Chinese / mostly English → wrong ("Answer in Chinese."); else `ask`.
+ * An unknown check (a plan made by a newer app) is judged as "repeat".
  */
-export function judgeTake(point: Pick<AudioLessonSayPoint, 'hanzi' | 'check'>, text: string): { ok: boolean; said: string; state: string } {
-  const p = practiseSentence(text, point.hanzi);
-  return { ok: p.result.accepted, said: p.said, state: p.result.state };
+export function judgeTake(point: Pick<AudioLessonSayPoint, 'hanzi' | 'check' | 'answers' | 'examples'>, text: string): SayJudgement {
+  const [target, ...others] = sayAccepted(point);
+  const p = practiseAgainstVersions(text, target, others);
+  if (point.check !== 'respond') return { ok: p.result.accepted, said: p.said, state: p.result.state };
+  if (p.result.accepted) return { ok: true, said: p.said, state: p.result.state, reason: SAY_REASON_EXAMPLE };
+  if (sayNotChinese(p.said)) return { ok: false, said: p.said, state: 'not_chinese', reason: SAY_REASON_NOT_CHINESE };
+  return { ok: false, said: p.said, state: 'judging', ask: true };
 }
 
 function finish(m: SayMachine, turn: SayTurn, outcome: SayOutcome): { machine: SayMachine; done: NonNullable<SayResult['done']> } {
   const progress = m.progress.slice();
   const prev = progress[turn.point] ?? emptyProgress();
-  progress[turn.point] = { right: turn.right, tries: turn.tries, first: prev.first, done: true, outcome };
+  progress[turn.point] = { right: turn.right, tries: turn.tries, first: prev.first, done: true, outcome, last: prev.last };
   return {
     machine: { ...m, turn: null, progress },
     done: { point: turn.point, outcome, tries: turn.tries, right_first_time: prev.first === 'right' },
   };
 }
 
-function recordFirst(m: SayMachine, point: number, first: 'right' | 'wrong' | 'silence'): SayMachine {
+function recordFirst(m: SayMachine, point: number, first: SayFirst): SayMachine {
   const prev = m.progress[point] ?? emptyProgress();
   if (prev.first) return m;
   const progress = m.progress.slice();
   progress[point] = { ...prev, first };
   return { ...m, progress };
+}
+
+function recordLast(m: SayMachine, take: SayTake): SayMachine {
+  const prev = m.progress[take.point];
+  if (!prev) return m;
+  const last: SayLastTake = { said: take.said, ok: take.ok, state: take.state };
+  if (take.reason) last.reason = take.reason;
+  if (take.better_zh) last.better_zh = take.better_zh;
+  if (take.better_pinyin) last.better_pinyin = take.better_pinyin;
+  const progress = m.progress.slice();
+  progress[take.point] = { ...prev, last };
+  return { ...m, progress };
+}
+
+/**
+ * A decided take → the machine and the steps. `t` already counts the take (tries + 1). ok null = unjudged (respond:
+ * the judge couldn't say) — accepted, no ding / buzz, the model (an example) played.
+ */
+function decide(m: SayMachine, point: AudioLessonSayPoint, t: SayTurn, take: SayTake, ok: boolean | null): SayResult {
+  const accepted = ok !== false;
+  const turn: SayTurn = { ...t, right: t.right + (accepted ? 1 : 0), silences: 0, pending: null };
+  const base = recordLast(recordFirst(m, t.point, ok === null ? 'unjudged' : ok ? 'right' : 'wrong'), take);
+  const better: SayStep[] = take.better_zh ? ['better'] : [];
+  if (accepted && turn.right >= point.times) {
+    const f = finish(base, turn, 'passed');
+    const steps: SayStep[] = ok === null ? ['model', 'resume'] : ['ding', 'praise', ...better, 'resume'];
+    return { machine: f.machine, steps, take, done: f.done };
+  }
+  if (!accepted && turn.tries >= point.max_tries) {
+    const f = finish(base, turn, 'gave_up');
+    return { machine: f.machine, steps: ['buzz', better.length ? 'better' : 'model', 'resume'], take, done: f.done };
+  }
+  const steps: SayStep[] = ok === null ? ['model', 'listen'] : ok ? ['ding', ...better, 'listen'] : ['buzz', better.length ? 'better' : 'model', 'listen'];
+  return { machine: { ...base, turn }, steps, take };
 }
 
 /** One event in → the machine after it and the steps to run. Unknown / out-of-place events change nothing. */
@@ -168,34 +301,47 @@ export function sayReduce(m: SayMachine, points: readonly AudioLessonSayPoint[],
         if (m.noticeGiven) return { machine: m, steps: [] };
         return { machine: { ...m, noticeGiven: true }, steps: ['notice'] };
       }
-      return { machine: { ...m, turn: { point: e.point, right: 0, tries: 0, silences: 0 } }, steps: ['pause', 'cue', 'listen'] };
+      return { machine: { ...m, turn: { point: e.point, right: 0, tries: 0, silences: 0, pending: null } }, steps: ['pause', 'cue', 'listen'] };
     }
     case 'heard': {
       const t = m.turn;
       const point = t ? points[t.point] : undefined;
-      if (!t || !point) return { machine: m, steps: [] };
+      if (!t || !point || t.pending !== null) return { machine: m, steps: [] };
       if (!e.text.trim()) return sayReduce(m, points, { type: 'silence' });
       const j = judgeTake(point, e.text);
-      const turn: SayTurn = { ...t, tries: t.tries + 1, right: t.right + (j.ok ? 1 : 0), silences: 0 };
-      const take: SayTake = { point: t.point, said: j.said, ok: j.ok, state: j.state, attempt: turn.tries };
-      const base = recordFirst(m, t.point, j.ok ? 'right' : 'wrong');
-      if (j.ok && turn.right >= point.times) {
-        const f = finish(base, turn, 'passed');
-        return { machine: f.machine, steps: ['ding', 'praise', 'resume'], take, done: f.done };
+      const counted: SayTurn = { ...t, tries: t.tries + 1, silences: 0 };
+      if (j.ask) {
+        // respond, not clear on the device: the judge decides (the next event is `judged`).
+        const take: SayTake = { point: t.point, said: j.said, ok: false, state: 'judging', attempt: counted.tries };
+        return { machine: { ...m, turn: { ...counted, pending: j.said } }, steps: ['judge'], take };
       }
-      if (!j.ok && turn.tries >= point.max_tries) {
-        const f = finish(base, turn, 'gave_up');
-        return { machine: f.machine, steps: ['buzz', 'model', 'resume'], take, done: f.done };
+      const take: SayTake = { point: t.point, said: j.said, ok: j.ok, state: j.state, attempt: counted.tries, ...(j.reason ? { reason: j.reason } : {}) };
+      return decide(m, point, counted, take, j.ok);
+    }
+    case 'judged': {
+      const t = m.turn;
+      const point = t ? points[t.point] : undefined;
+      if (!t || !point || t.pending === null) return { machine: m, steps: [] };
+      const v = e.verdict;
+      const ok = v.ok === true ? true : v.ok === false ? false : null;
+      const take: SayTake = { point: t.point, said: t.pending, ok: ok !== false, state: ok === null ? 'unjudged' : 'judged', attempt: t.tries };
+      const reason = ok === null ? SAY_REASON_UNJUDGED : (v.reason ?? '').trim();
+      if (reason) take.reason = reason;
+      const better = ok === null ? '' : (v.better_zh ?? '').trim();
+      if (better) {
+        take.better_zh = better;
+        const py = (v.better_pinyin ?? '').trim();
+        if (py) take.better_pinyin = py;
       }
-      return { machine: { ...base, turn }, steps: j.ok ? ['ding', 'listen'] : ['buzz', 'model', 'listen'], take };
+      return decide(m, point, { ...t, pending: null }, take, ok);
     }
     case 'silence': {
       const t = m.turn;
       const point = t ? points[t.point] : undefined;
-      if (!t || !point) return { machine: m, steps: [] };
+      if (!t || !point || t.pending !== null) return { machine: m, steps: [] };
       const turn: SayTurn = { ...t, tries: t.tries + 1, silences: t.silences + 1 };
       const take: SayTake = { point: t.point, said: '', ok: false, state: 'silence', attempt: turn.tries };
-      const base = recordFirst(m, t.point, 'silence');
+      const base = recordLast(recordFirst(m, t.point, 'silence'), take);
       if (turn.silences >= SAY_MAX_SILENCES || turn.tries >= point.max_tries) {
         const f = finish(base, turn, 'skipped');
         return { machine: f.machine, steps: ['model', 'resume'], take, done: f.done };
@@ -229,6 +375,16 @@ export function resetSayProgress(m: SayMachine): SayMachine {
 }
 
 /**
+ * The stretch of the file the `model` step plays: the model sentence — respond: one of the examples, a different one
+ * each take (`attempt` 1-based), the first when the file has no example ranges.
+ */
+export function sayModelRange(point: Pick<AudioLessonSayPoint, 'model_start_ms' | 'model_end_ms' | 'example_ranges'>, attempt: number): { start_ms: number; end_ms: number } {
+  const ranges = point.example_ranges ?? [];
+  if (ranges.length) return ranges[Math.max(0, attempt - 1) % ranges.length];
+  return { start_ms: point.model_start_ms, end_ms: point.model_end_ms };
+}
+
+/**
  * Which point playback reached between two positions: the first point whose `at_ms` lies in
  * (prevMs, nowMs] — only when the audio PLAYED there (a jump of more than `maxStepMs` is a seek, which
  * never starts a turn). -1 when none.
@@ -251,7 +407,7 @@ export function sayPointReached(points: readonly Pick<AudioLessonSayPoint, 'at_m
  * threshold), null = nothing yet. It covers a take with no live words (transcribed by upload after it
  * ends): his voice keeps the take open, quiet after it ends it.
  */
-export function sayListenStop(o: { elapsedMs: number; sinceChangeMs: number; text: string; listenMs: number; hanzi: string; sinceVoiceMs?: number | null }): 'match' | 'quiet' | 'timeout' | null {
+export function sayListenStop(o: { elapsedMs: number; sinceChangeMs: number; text: string; listenMs: number; hanzi: string; sinceVoiceMs?: number | null; answers?: readonly string[] }): 'match' | 'quiet' | 'timeout' | null {
   const text = o.text.trim();
   if (!text) {
     const voice = o.sinceVoiceMs;
@@ -259,7 +415,8 @@ export function sayListenStop(o: { elapsedMs: number; sinceChangeMs: number; tex
     if (o.elapsedMs >= o.listenMs + SAY_OVERTIME_MS) return 'timeout';
     return voice >= SAY_QUIET_MS ? 'quiet' : null;
   }
-  if (judgeTake({ hanzi: o.hanzi, check: 'repeat' }, text).ok) return 'match';
+  // Already right: the sentence (or, any_of / respond, any accepted sentence — `answers`, from `sayAccepted`).
+  if (judgeTake({ hanzi: o.hanzi, check: 'any_of', answers: o.answers?.length ? [...o.answers] : [o.hanzi] }, text).ok) return 'match';
   if (o.sinceChangeMs >= SAY_QUIET_MS) return 'quiet';
   if (o.elapsedMs >= o.listenMs + SAY_OVERTIME_MS) return 'timeout';
   return null;
@@ -273,6 +430,8 @@ export interface SaySummary {
   passed: number;
   gave_up: number;
   skipped: number;
+  /** respond points whose first answer the judge couldn't check (offline). */
+  unjudged: number;
   /** "12 / 14 right first time". */
   line: string;
 }
@@ -288,6 +447,7 @@ export function saySummary(progress: readonly SayPointProgress[]): SaySummary {
     passed: count((p) => p.outcome === 'passed'),
     gave_up: count((p) => p.outcome === 'gave_up'),
     skipped: count((p) => p.outcome === 'skipped'),
+    unjudged: count((p) => p.first === 'unjudged'),
     line: `${first} / ${n} right first time`,
   };
 }

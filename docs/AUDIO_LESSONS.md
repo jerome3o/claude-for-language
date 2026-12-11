@@ -479,8 +479,9 @@ composed plan can hand him the microphone: a **`say` block**, and the players' *
   "times"? (right takes needed, 1–5, default 3), "max_tries"? (times–10, default 6), "listen_ms"? (how long the
   microphone waits for him to START, 2000–20000, default 6000), "model_before"? (true: the model sentence before his
   turn — he repeats it; false: after it — he recalls it first), "check"? ("repeat"), "rate"?, "voice"?, "after_ms"? }`,
-  ≤ 60 say blocks. **`check`** names how a take is judged: only `"repeat"` (say this exact sentence) exists; a stored
-  plan without it is "repeat", and a new kind is a new case in `judgeTake` (say.ts) — the machine doesn't change.
+  ≤ 60 say blocks. **`check`** names how a take is judged: `"repeat"` (say this exact sentence; a stored plan without
+  it is "repeat"), `"any_of"` / `"respond"` (open answers — the next section). A new kind is a new case in `judgeTake`
+  (say.ts).
 - **In the file** a say block compiles to: a **chime** (`SpeechSegment` `voice: "cue"`, `cue: "say"` — two soft
   rising bell notes, ~0.65 s, synthesised by the worker, `services/audio-lessons/cue.ts`, encoded like a lesson clip:
   never TTS, never in the transcript, one part however many turns), 250 ms, the **prompt** (teacher voice, normal
@@ -555,13 +556,76 @@ composed plan can hand him the microphone: a **`say` block**, and the players' *
   `say-01…05`; E2E `audio-lesson-say.spec.ts` (a lesson with two turns made through the API, hands-free on, Chromium's
   fake microphone, the upload stand-in answering a right then a wrong take → ✓ badge, ✕ take, the summary
   "1 / 2 right first time", kept after a reload, ↺ Practise again, hands-free off).
-- **Ideas for later (Jerome floated them; NOT built)**: several accepted answers per point (`answers: [...]`, any one
-  counts); open prompts ("describe the situation", "tell me about your weekend") judged by MEANING — Jev as a router
-  only (docs/INSTANT_FEEDBACK.md: clean → ✓ at once, flagged / unsure → Claude), never as a grade — a new `check` kind;
-  conditional branches (got it badly wrong → play an extra explanation clip before the retry).
+- **Ideas for later (Jerome floated them; NOT built)**: conditional branches (got it badly wrong → play an extra
+  explanation clip before the retry). (Several accepted answers and open questions judged by meaning were built — the
+  next section.)
 - **Voice-only homework**: a tutor sends a ready audio lesson as homework (kind `audio_lesson`, docs/HOMEWORK.md §13): the
   student gets their own copy; it is done at the end of the lesson or once every turn is done, and the done note tells
   the tutor how the turns went ("🎧 Said back: 12 / 14 right first time").
+
+### Say it back — open answers (Dec 2026)
+
+Jerome, about the hands-free turns (lying in bed, phone locked, no hands): "it could just ask me questions and I have to
+give it a valid response". Two more `check` kinds on the `say` block — the machine (say.ts, Lab `AudioLessonSay.kt`,
+parity-tested) is the same; only `judgeTake` and two steps are new.
+
+- **`"any_of"`** — several right answers: `answers: [2–6 Chinese sentences]` (`COMPOSED_SAY.minAnswers / maxAnswers`),
+  any one counts by the same spoken-answer rule (`practiseAgainstVersions` — Lab `CoachPractise.practiseVersions`).
+  `hanzi` = the model played (default the first answer; added to the accepted list), `question`? spoken instead of the
+  prompt. Deterministic, offline. The take ends early as soon as ANY of them is said (`sayListenStop`'s `answers`,
+  from `sayAccepted`). The card shows the model and "or 还不错。 · 挺好的。".
+- **`"respond"`** — an open question he answers in his own words: `question` (Chinese, spoken by the teacher voice,
+  ≤ 60 characters), `english`? (the question's English, shown), `expect` (English, ≤ 200: what a valid answer must do,
+  for the judge — "says what they did at the weekend, in the past tense"), `examples: [1–4]` (strings or lines; every
+  one must contain `must_use`), `must_use`? (a word or structure: "了", "要是…就…" — `usesAll`, every piece in order),
+  `times` default 1, `max_tries` default 3, `prompt`? said before the question (none by default), `model_before` is
+  refused (the examples come after). **In the file**: chime, the question, a pause `sayGapMs(first example) + 2.5 s`
+  (time to think), then "比如：" and every example (`example_segments` → the point's `example_ranges`; `model_start /
+  end` = the first) — so a podcast listener hears good answers after the pause.
+- **Judging a respond take** (`judgeTake`): an example said (spoken-answer rule) → ✓ at once on the device ("That is
+  one of the example answers."); no Chinese at all or more English words than Chinese characters (`sayNotChinese`) → ✕
+  at once ("Answer in Chinese."); anything else → the step **`judge`**: the player plays a short "thinking" blip (two
+  soft notes, so the silence isn't a mystery) and asks the server — `POST /api/audio-lessons/:id/say/:index/judge
+  { said }` (the turn is read from the caller's OWN lesson, never from the request) → `{ ok, reason_en, better_zh?,
+  better_pinyin?, by }` — then feeds the verdict back as the event `judged`. While it waits, takes / silences are
+  ignored; a late verdict after he took over changes nothing (`turn.pending`).
+- **The judge** (`services/audio-lessons/say-judge.ts`): **Jev as a ROUTER only** (docs/INSTANT_FEEDBACK.md) —
+  `instantFeedback` on the `oral` surface with the task ("Answer this question… A valid answer: …"): `clean` → ✓ at
+  once (Jev never says ✕; a wrong ✓ is cheap here — practice, and the examples play anyway); `flagged` / `unsure` / no
+  read → **Claude**: `structuredCall`, forced tool `judge_answer`, thinking off, `SONNET_MODEL` then `HAIKU_MODEL` on the
+  last of 2 attempts, 9 s, no SDK retries → `{ ok, reason_en (≤ 15 words), better_zh }` — better_zh is HIS answer
+  corrected or made more natural, only when it helps (his own sentence handed back is dropped); its pinyin is the app's
+  (`appPinyin`), never the model's. An answer without `must_use` never takes Jev's ✓ (Jev isn't asked). Claude's
+  verdicts are cached for everyone in `lesson_answer_checks` (`say_respond`, `SAY_JUDGE_VERSION`). Claude failing → 503
+  (`retryable`). `E2E_TEST_MODE`: `fakeSayJudge` FIRST (明天 / 不对 → ✕ + the first example as the better version; 吧 → ✓
+  + a better version; else ✓). Cost guard: the `ai` group. `server.audio_lesson_say_judged { ok, by: jev | claude |
+  stand_in | none, route, cached, better, ms }`.
+- **After the verdict** (`decide` in say.ts): ✓ → ding (+ **`better`**: "更自然的说法：" + better_zh, when the judge gave
+  one) → listen, or the last right one → ding · 很好 · better · resume; ✕ → buzz · better (else **model** = an example:
+  `sayModelRange`, a different example each take) · listen / resume on the last try. **Unjudged** — offline, an
+  error, a 503 or no answer in 9 s (web `SAY_JUDGE_TIMEOUT_MS`, Lab `AppHandsFreeJudge`): the answer is ACCEPTED
+  without a ding or a buzz (`first: 'unjudged'`, state `unjudged`, "Couldn't check this one — here is an example
+  answer."), an example plays, and the turn moves on — never stuck. The `better` step speaks through the practice TTS
+  (`POST /api/practice/tts`, cached on the device — web `speakBetter` / `getTTSWithCache`, Lab `LessonMedia.tts` +
+  MediaPlayer as media); when it can't (offline / TTS failing) the player plays the example from the file instead.
+- **Kept**: each point's progress carries `last` — the last decided take (`said, ok, state, reason?, better_zh?,
+  better_pinyin?`) — on the device with the rest (web localStorage, Lab `AudioLessonPrefs`); the summary counts
+  `unjudged` ("· 1 not checked").
+- **The turn card** (web `SayTurnCard`, Lab `SayTurnCard.kt`): the question (hanzi + pinyin), its English, "Use 了";
+  never the answer before he tries; after a take "你说的 …" with ✓ / ✕ / ⋯ (Thinking…) / · (Not checked), the judge's
+  reason, the better version ("More natural" after a ✓, "Better" after a ✕) or "For example …".
+- **Analytics**: `audio_lesson.say_attempt` gains `outcome` (right | wrong | unjudged | silence), `judge` (local |
+  model | none) and `better` — once per decided take (a take waiting for the judge is counted when its verdict comes);
+  `mode` is the check kind. Never what he said.
+- **Dry run / MCP**: `say_points` carry `check` and, for these kinds, `answers` / `question`, `expect`, `examples`,
+  `must_use`; `get_audio_lesson` lists them the same way.
+- **Tests**: `shared/audio-lesson/say-open.test.ts` (compile, validation messages, the dry run, the machine: any_of,
+  an example said, not Chinese, judge ✓ with a better version, ✕ then the last try, unjudged, a late verdict, example
+  ranges, the kept last take); worker `routes/__tests__/say-judge.test.ts` (Jev clean → no Claude, flagged / no read →
+  Claude, must_use, failure → 503, the stand-in, the tool answer's checks, owner only, the cost group); MCP
+  `audio-lessons.test.ts`; web `SayTurnCard.test.tsx`; Lab `AudioLessonSayParityTest` (80 seeded scenarios with any_of /
+  respond points and verdicts, model ranges, notChinese), `HandsFreeTest` (judge → better spoken → on; unjudged /
+  unspoken → examples from the file), Roborazzi `say-06…08`; E2E `audio-lesson-say-respond.spec.ts`.
 
 ## Music
 

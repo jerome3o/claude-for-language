@@ -53,6 +53,18 @@ export function retryAudioLesson(id: string): Promise<{ lesson: AudioLessonSumma
   return json(`/audio-lessons/${encodeURIComponent(id)}/retry`, { method: 'POST' });
 }
 
+/** Say it back: a "respond" turn's answer judged by meaning (503 = can't judge now — the player plays an example). */
+export interface SayJudgeReply {
+  ok: boolean;
+  reason_en: string;
+  better_zh?: string;
+  better_pinyin?: string;
+}
+
+export function judgeSayAnswer(id: string, index: number, said: string, signal?: AbortSignal): Promise<SayJudgeReply> {
+  return json(`/audio-lessons/${encodeURIComponent(id)}/say/${index}/judge`, { method: 'POST', body: JSON.stringify({ said }), signal });
+}
+
 export function deleteAudioLesson(id: string): Promise<{ ok: true }> {
   return json(`/audio-lessons/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }

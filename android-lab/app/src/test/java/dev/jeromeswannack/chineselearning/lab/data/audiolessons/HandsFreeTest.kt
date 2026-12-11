@@ -1,7 +1,10 @@
 package dev.jeromeswannack.chineselearning.lab.data.audiolessons
 
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonSayPoint
+import dev.jeromeswannack.chineselearning.lab.core.SayExample
 import dev.jeromeswannack.chineselearning.lab.core.SayPointProgress
+import dev.jeromeswannack.chineselearning.lab.core.SayRange
+import dev.jeromeswannack.chineselearning.lab.core.SayVerdict
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -37,6 +40,14 @@ class HandsFreeTest {
         override suspend fun buzz() { log += "buzz" }
         override suspend fun praise() { log += "很好" }
         override suspend fun notice() { log += "notice" }
+        override suspend fun thinking() { log += "thinking" }
+    }
+
+    private class FakeJudge(val log: MutableList<String>) : HandsFreeJudge {
+        val verdicts = ArrayDeque<SayVerdict>()
+        var speaks = true
+        override suspend fun judge(lessonId: String, index: Int, said: String): SayVerdict { log += "judge $said"; return verdicts.removeFirstOrNull() ?: SayVerdict(null) }
+        override suspend fun speak(text: String): Boolean { log += "say $text"; return speaks }
     }
 
     private class FakeMic(val log: MutableList<String>) : HandsFreeMic {
@@ -64,11 +75,23 @@ class HandsFreeTest {
 
     private class Rig(scope: TestScope, store: MemStore = MemStore()) {
         val log = mutableListOf<String>()
+        val judged = mutableListOf<String>()
         val audio = FakeAudio()
         val mic = FakeMic(log)
+        val judge = FakeJudge(judged)
         val store = store
-        val hf = HandsFree(scope.backgroundScope, audio, FakeSounds(log), mic, store, now = { scope.testScheduler.currentTime })
+        val hf = HandsFree(scope.backgroundScope, audio, FakeSounds(log), mic, store, now = { scope.testScheduler.currentTime }, judge = judge)
     }
+
+    /** An open question ("respond"): the examples are after the pause. */
+    private val respondPoints = listOf(
+        AudioLessonSayPoint(
+            0, atMs = 10_000, resumeMs = 18_000, modelStartMs = 19_000, modelEndMs = 21_000, check = "respond", hanzi = "我周末去爬山了。",
+            times = 1, maxTries = 2, listenMs = 2000, question = "你周末做了什么？", expect = "says what they did at the weekend",
+            examples = listOf(SayExample("我周末去爬山了。"), SayExample("我周末在家看书了。")),
+            exampleRanges = listOf(SayRange(19_000, 21_000), SayRange(21_700, 24_000)),
+        ),
+    )
 
     private fun TestScope.rig(store: MemStore = MemStore()) = Rig(this, store).also { it.hf.load("al1", "v1", points, "composed") }
 
@@ -87,7 +110,46 @@ class HandsFreeTest {
         assertNull(ui.point)
         assertEquals(listOf(true, false), ui.done)
         assertEquals("1 / 2 right first time", ui.summary.line)
-        assertEquals(SayPointProgress(2, 3, "right", true, "passed"), r.store.saved["al1/v1"]!![0])
+        assertEquals(SayPointProgress(2, 3, "right", true, "passed"), r.store.saved["al1/v1"]!![0].copy(last = null))
+        assertEquals(true, r.store.saved["al1/v1"]!![0].last?.ok)
+    }
+
+    @Test fun respondAsksTheJudgeSaysTheBetterVersionThenCarriesOn() = runTest(StandardTestDispatcher()) {
+        val r = Rig(this).also { it.hf.load("al2", "v1", respondPoints, "composed") }
+        r.mic.takes += listOf(TakeOutcome.Text("我明天去爬山"), TakeOutcome.Text("我周末跟朋友吃饭"))
+        r.judge.verdicts += listOf(
+            SayVerdict(false, "That's about tomorrow.", "我周末去爬山了。", "Wǒ zhōumò qù páshān le."),
+            SayVerdict(true, "Answers the question.", "我周末跟朋友吃饭了。"),
+        )
+        r.hf.onPosition(9_900, true)
+        r.hf.onPosition(10_100, true)
+        advanceTimeBy(60_000)
+        assertEquals(listOf("chime", "mic", "thinking", "buzz", "mic", "thinking", "ding", "很好"), r.log)
+        assertEquals(listOf("judge 我明天去爬山", "say 我周末去爬山了。", "judge 我周末跟朋友吃饭", "say 更自然的说法：我周末跟朋友吃饭了。"), r.judged)
+        // No model from the file (the better version was spoken), then on from the end of the pause.
+        assertEquals(listOf("pause", "seek 18000", "play@18000"), r.audio.calls)
+        val saved = r.store.saved["al2/v1"]!![0]
+        assertEquals("passed", saved.outcome)
+        assertEquals("wrong", saved.first)
+        assertEquals("我周末跟朋友吃饭了。", saved.last?.betterZh)
+    }
+
+    @Test fun respondUnjudgedOrUnspokenPlaysAnExampleFromTheFile() = runTest(StandardTestDispatcher()) {
+        val r = Rig(this).also { it.hf.load("al2", "v1", respondPoints, "composed") }
+        r.judge.speaks = false
+        r.mic.takes += listOf(TakeOutcome.Text("我周末去游泳"), TakeOutcome.Text("我周末看电视"))
+        // ✕ with a better version that can't be spoken (offline TTS): the first example; then the judge can't answer: unjudged.
+        r.judge.verdicts += SayVerdict(false, "Say what you did.", "我周末去游泳了。")
+        r.hf.onPosition(9_900, true)
+        r.hf.onPosition(10_100, true)
+        advanceTimeBy(60_000)
+        assertEquals(listOf("chime", "mic", "thinking", "buzz", "mic", "thinking"), r.log)
+        // The first example after the miss, the second (take 2) for the unjudged answer, then on.
+        assertEquals(listOf("pause", "seek 19000", "play@19000", "pause", "seek 21700", "play@21700", "pause", "seek 18000", "play@18000"), r.audio.calls)
+        val saved = r.store.saved["al2/v1"]!![0]
+        assertEquals("passed", saved.outcome)
+        assertEquals("unjudged", saved.last?.state)
+        assertEquals(1, r.hf.ui.value.summary.points)
     }
 
     @Test fun silenceRepromptsOnceThenMovesOn() = runTest(StandardTestDispatcher()) {

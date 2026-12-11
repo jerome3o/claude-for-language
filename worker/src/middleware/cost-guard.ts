@@ -83,6 +83,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/instant-feedback$/,
   // A tapped pill's 1–2 line reason (one small model call, cached per answer + pill).
   /^\/api\/instant-feedback\/explain$/,
+  // Say it back, a "respond" turn's answer judged by meaning (one Jev request; one small Claude call when unsure).
+  /^\/api\/audio-lessons\/[^/]+\/say\/\d+\/judge$/,
   // "You said" in English (docs/STUDY_SESSION.md "You said in English"): one small model call per new sentence (cached
   // for everyone); a model call also counts against the per-user hourly cap YOU_SAID_EN_PER_HOUR (the route's own).
   /^\/api\/you-said\/english$/,

@@ -17,7 +17,10 @@ const DETAIL = {
     { start_ms: 4, lang: 'zh', voice: 'recording', text: '我昨天去了公园走路。', chapter: 1, label: '你在课上说的' },
   ],
   speakers: [], usage: null, for_relationship_id: null,
-  say_points: [{ index: 0, at_ms: 125_000, resume_ms: 130_000, model_start_ms: 123_000, model_end_ms: 125_000, check: 'repeat', hanzi: '我去邮局。', english: "I'm going to the post office.", times: 3, max_tries: 6, listen_ms: 6000, chapter: 1 }],
+  say_points: [
+    { index: 0, at_ms: 125_000, resume_ms: 130_000, model_start_ms: 123_000, model_end_ms: 125_000, check: 'repeat', hanzi: '我去邮局。', english: "I'm going to the post office.", times: 3, max_tries: 6, listen_ms: 6000, chapter: 1 },
+    { index: 1, at_ms: 185_000, resume_ms: 195_000, model_start_ms: 196_000, model_end_ms: 198_000, check: 'respond', hanzi: '我去邮局寄信。', question: '你去邮局做什么？', expect: 'says why they go to the post office', examples: [{ hanzi: '我去邮局寄信。' }], must_use: '去', times: 1, max_tries: 3, listen_ms: 6000, chapter: 1 },
+  ],
 };
 
 const FEED = { url: 'https://api.example/api/podcast/TOKEN/feed.xml', podcast_url: 'podcast://api.example/api/podcast/TOKEN/feed.xml', apple_url: 'pcast://api.example/api/podcast/TOKEN/feed.xml', created_at: '2026-10-07', rotated_at: null, last_fetched_at: null, fetch_count: 0 };
@@ -86,7 +89,10 @@ describe('audio lesson tools', () => {
     // A lesson clip (real audio from the recorded lesson) says so.
     expect(out.lesson.transcript).toEqual(['这是一个新词。', '邮局 — post office', '🎙 你在课上说的: 我昨天去了公园走路。']);
     // Say turns (hands-free in the app).
-    expect(out.lesson.say_points).toEqual([{ at: '2:05', hanzi: '我去邮局。', english: "I'm going to the post office.", check: 'repeat', times: 3, max_tries: 6 }]);
+    expect(out.lesson.say_points).toEqual([
+      { at: '2:05', hanzi: '我去邮局。', english: "I'm going to the post office.", check: 'repeat', times: 3, max_tries: 6 },
+      { at: '3:05', hanzi: '我去邮局寄信。', check: 'respond', times: 1, max_tries: 3, question: '你去邮局做什么？', expect: 'says why they go to the post office', examples: ['我去邮局寄信。'], must_use: '去' },
+    ]);
   });
 
   it('get_audio_lesson_feed: the signed-in user’s feed link from the API', async () => {

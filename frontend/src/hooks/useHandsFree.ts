@@ -8,12 +8,17 @@
  * Eyes-free: nothing needs a tap. The page shows the turn for whoever looks (`SayTurnCard`). The web can't
  * listen with the screen off, so the page keeps it on (Wake Lock) while hands-free is on and says so.
  * Offline / no microphone / transcription failing: one notice and the turns become plain pauses.
+ * A "respond" turn (an open question) that the device can't decide asks the server's judge (`judge` step: a
+ * "thinking" blip, then the verdict; offline / failing → unjudged: an example plays) and may say the judge's better
+ * version (`better`, the practice TTS — the model instead when it can't be spoken).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   newSayMachine,
   resetSayProgress,
+  sayAccepted,
   sayListenStop,
+  sayModelRange,
   sayModeDefault,
   sayPointReached,
   sayReduce,
@@ -28,11 +33,18 @@ import type { AudioLessonDetail, AudioLessonSayPoint } from '@shared/audio-lesso
 import { useVoiceDictation } from './useVoiceDictation';
 import { track } from '../services/analytics';
 import {
-  playBuzz, playDing, playPraise, playTurnChime, readHandsFreeOff, readSayProgress, speakNotice, writeHandsFreeOff, writeSayProgress,
+  judgeSay, playBuzz, playDing, playPraise, playThinking, playTurnChime, readHandsFreeOff, readSayProgress, speakBetter, speakNotice, writeHandsFreeOff, writeSayProgress,
 } from '../services/sayTurns';
 
-/** What the turn is doing now (the card's words). */
-export type HandsFreePhase = 'idle' | 'cue' | 'listening' | 'checking' | 'feedback' | 'model' | 'praise';
+/** What the turn is doing now (the card's words). judging: a respond answer is with the judge; better: its better version plays. */
+export type HandsFreePhase = 'idle' | 'cue' | 'listening' | 'checking' | 'judging' | 'feedback' | 'model' | 'better' | 'praise';
+
+/** The analytics outcome of a decided take (`audio_lesson.say_attempt`). */
+function takeOutcome(take: SayTake): { outcome: string; judge: string } {
+  if (take.state === 'silence') return { outcome: 'silence', judge: 'none' };
+  if (take.state === 'unjudged') return { outcome: 'unjudged', judge: 'model' };
+  return { outcome: take.ok ? 'right' : 'wrong', judge: take.state === 'judged' ? 'model' : 'local' };
+}
 
 /** The web recorder's meter (average spectrum 0–1) at which a sound counts as his voice. */
 const VOICE_LEVEL = 0.12;
@@ -137,6 +149,7 @@ export function useHandsFree({ lesson, audio, ready, online }: HandsFreeOptions)
           text: live.current.text,
           listenMs: point.listen_ms,
           hanzi: point.hanzi,
+          answers: sayAccepted(point),
           sinceVoiceMs: live.current.voiceAt === null ? null : now - live.current.voiceAt,
         });
         if (why) {
@@ -176,8 +189,10 @@ export function useHandsFree({ lesson, audio, ready, online }: HandsFreeOptions)
   }, [audio]);
 
   const dispatchRef = useRef<(e: SayEvent) => void>(() => {});
+  const onlineRef = useRef(online ?? true);
+  onlineRef.current = online ?? (typeof navigator === 'undefined' ? true : navigator.onLine !== false);
 
-  const run = useCallback(async (steps: SayStep[], point: AudioLessonSayPoint | undefined, g: number) => {
+  const run = useCallback(async (steps: SayStep[], point: AudioLessonSayPoint | undefined, g: number, take: SayTake | undefined) => {
     for (const step of steps) {
       if (gen.current !== g) return;
       const a = audio();
@@ -200,9 +215,29 @@ export function useHandsFree({ lesson, audio, ready, online }: HandsFreeOptions)
         case 'model':
           if (point) {
             setPhase('model');
-            await playRange(point.model_start_ms, point.model_end_ms, g);
+            const range = sayModelRange(point, take?.attempt ?? 1);
+            await playRange(range.start_ms, range.end_ms, g);
           }
           break;
+        case 'better':
+          if (point) {
+            setPhase('better');
+            const spoken = take?.better_zh ? await speakBetter(take.better_zh, take.ok, () => gen.current !== g) : false;
+            if (!spoken && gen.current === g) {
+              setPhase('model');
+              const range = sayModelRange(point, take?.attempt ?? 1);
+              await playRange(range.start_ms, range.end_ms, g);
+            }
+          }
+          break;
+        case 'judge': {
+          if (!point || !take) return;
+          setPhase('judging');
+          const [verdict] = await Promise.all([judgeSay(lessonId, point.index, take.said, onlineRef.current), playThinking()]);
+          if (gen.current !== g) return;
+          dispatchRef.current({ type: 'judged', verdict });
+          return;
+        }
         case 'praise':
           setPhase('praise');
           await playPraise();
@@ -236,7 +271,7 @@ export function useHandsFree({ lesson, audio, ready, online }: HandsFreeOptions)
       setPhase('idle');
       setShown(null);
     }
-  }, [audio, listen, playRange]);
+  }, [audio, listen, playRange, lessonId]);
 
   const dispatch = useCallback((e: SayEvent) => {
     const before = machineRef.current;
@@ -246,7 +281,10 @@ export function useHandsFree({ lesson, audio, ready, online }: HandsFreeOptions)
     const point = pointIndex === undefined ? undefined : pointsRef.current[pointIndex];
     if (r.take) {
       setLastTake(r.take);
-      track('audio_lesson.say_attempt', { ok: r.take.ok, attempt: r.take.attempt, mode: point?.check ?? 'repeat', state: r.take.state });
+      // One event per decided take (a respond take waiting for the judge is counted when its verdict comes).
+      if (r.take.state !== 'judging') {
+        track('audio_lesson.say_attempt', { ok: r.take.ok, attempt: r.take.attempt, mode: point?.check ?? 'repeat', state: r.take.state, ...takeOutcome(r.take), better: !!r.take.better_zh });
+      }
     }
     if (e.type === 'reach' && r.machine.turn) {
       setLastTake(null);
@@ -257,7 +295,7 @@ export function useHandsFree({ lesson, audio, ready, online }: HandsFreeOptions)
       const s = saySummary(r.machine.progress);
       if (s.done === s.points) track('audio_lesson.say_summary', { points: s.points, right_first_time: s.right_first_time, passed: s.passed });
     }
-    if (r.steps.length) void run(r.steps, point, gen.current);
+    if (r.steps.length) void run(r.steps, point, gen.current, r.take);
   }, [run, setMachine]);
   dispatchRef.current = dispatch;
 
@@ -332,7 +370,7 @@ export function useHandsFree({ lesson, audio, ready, online }: HandsFreeOptions)
   const shownIndex = machine.turn?.point ?? shown;
   const turnPoint = shownIndex !== null && shownIndex !== undefined ? points[shownIndex] ?? null : null;
   const shownProgress = shownIndex !== null && shownIndex !== undefined ? machine.progress[shownIndex] : undefined;
-  const turn = machine.turn ?? (turnPoint && shownProgress ? { point: turnPoint.index, right: shownProgress.right, tries: shownProgress.tries, silences: 0 } : null);
+  const turn = machine.turn ?? (turnPoint && shownProgress ? { point: turnPoint.index, right: shownProgress.right, tries: shownProgress.tries, silences: 0, pending: null } : null);
   return {
     points,
     machine,

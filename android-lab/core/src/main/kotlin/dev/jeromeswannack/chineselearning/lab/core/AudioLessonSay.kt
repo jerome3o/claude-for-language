@@ -22,9 +22,10 @@ import kotlin.math.min
  * shared/audio-lesson/say.ts, parity-tested (parity/fixtures/audio-lesson-say.ts → AudioLessonSayParityTest).
  *
  * The player (data/audiolessons/HandsFree.kt, in the background service) feeds events into [AudioLessonSay.reduce]
- * and runs the STEPS it returns, in order: pause · cue · listen (always last) · ding · buzz · model · praise ·
- * notice · resume. A take is judged by the spoken-answer rule ([CoachPractise.practise]: tones / homophones by
- * sound / one swallowed 了 forgiven). Only the check "repeat" exists; a new kind adds a case to [AudioLessonSay.judge].
+ * and runs the STEPS it returns, in order: pause · cue · listen (always last) · judge (respond; always last) · ding ·
+ * buzz · model · better · praise · notice · resume. A take is judged by the spoken-answer rule ([CoachPractise.practise]:
+ * tones / homophones by sound / one swallowed 了 forgiven): "repeat" = the sentence, "any_of" = any of its answers,
+ * "respond" = an example (right), no Chinese (wrong), else the server's judge decides ([SayEvent.Judged]).
  */
 
 /** AudioLessonSayPoint — a turn as the server timed it on the file (`say_points` of a lesson's detail). */
@@ -43,9 +44,39 @@ data class AudioLessonSayPoint(
     @SerialName("max_tries") val maxTries: Int = 6,
     @SerialName("listen_ms") val listenMs: Long = 6000,
     val chapter: Int = 0,
+    /** any_of: every accepted sentence (the model first). */
+    val answers: List<String>? = null,
+    /** respond: the question (spoken), its pinyin, what a valid answer must do, good answers, a must-use word. */
+    val question: String? = null,
+    @SerialName("question_pinyin") val questionPinyin: String? = null,
+    val expect: String? = null,
+    val examples: List<SayExample>? = null,
+    @SerialName("must_use") val mustUse: String? = null,
+    /** respond: each example in the file. */
+    @SerialName("example_ranges") val exampleRanges: List<SayRange>? = null,
 )
 
-/** SayPointProgress — the last turn at a point and its very first take ever ("right" / "wrong" / "silence"). */
+@Serializable
+data class SayExample(val hanzi: String, val pinyin: String? = null, val english: String? = null)
+
+@Serializable
+data class SayRange(@SerialName("start_ms") val startMs: Long, @SerialName("end_ms") val endMs: Long)
+
+/** SayLastTake — the last decided take at a point (kept with the progress). */
+@Serializable
+data class SayLastTake(
+    val said: String,
+    val ok: Boolean,
+    val state: String,
+    val reason: String? = null,
+    @SerialName("better_zh") val betterZh: String? = null,
+    @SerialName("better_pinyin") val betterPinyin: String? = null,
+)
+
+/** SayVerdict — the judge's answer about a respond take (ok null = unjudged). */
+data class SayVerdict(val ok: Boolean?, val reason: String? = null, val betterZh: String? = null, val betterPinyin: String? = null)
+
+/** SayPointProgress — the last turn at a point, its very first take ever ("right" / "wrong" / "silence" / "unjudged") and the last take. */
 @Serializable
 data class SayPointProgress(
     val right: Int = 0,
@@ -53,9 +84,11 @@ data class SayPointProgress(
     val first: String? = null,
     val done: Boolean = false,
     val outcome: String? = null,
+    val last: SayLastTake? = null,
 )
 
-data class SayTurn(val point: Int, val right: Int, val tries: Int, val silences: Int)
+/** [pending]: respond — the take waiting for the judge (what he said, tidied). */
+data class SayTurn(val point: Int, val right: Int, val tries: Int, val silences: Int, val pending: String? = null)
 
 data class SayMachine(
     /** "handsfree" | "passive". */
@@ -69,20 +102,30 @@ data class SayMachine(
 sealed interface SayEvent {
     data class Reach(val point: Int) : SayEvent
     data class Heard(val text: String) : SayEvent
+    data class Judged(val verdict: SayVerdict) : SayEvent
     data object Silence : SayEvent
     data object Unavailable : SayEvent
     data object Stop : SayEvent
     data object Available : SayEvent
 }
 
-/** SayTake — what the last take was (state: the spoken result's state, or "silence"). */
-data class SayTake(val point: Int, val said: String, val ok: Boolean, val state: String, val attempt: Int)
+/** SayTake — what the last take was (state: the spoken result's state, "silence"; respond: judging / judged / unjudged / not_chinese). */
+data class SayTake(
+    val point: Int,
+    val said: String,
+    val ok: Boolean,
+    val state: String,
+    val attempt: Int,
+    val reason: String? = null,
+    val betterZh: String? = null,
+    val betterPinyin: String? = null,
+)
 
 data class SayDone(val point: Int, val outcome: String, val tries: Int, val rightFirstTime: Boolean)
 
 data class SayResult(val machine: SayMachine, val steps: List<String>, val take: SayTake? = null, val done: SayDone? = null)
 
-data class SaySummary(val points: Int, val done: Int, val rightFirstTime: Int, val passed: Int, val gaveUp: Int, val skipped: Int, val line: String)
+data class SaySummary(val points: Int, val done: Int, val rightFirstTime: Int, val passed: Int, val gaveUp: Int, val skipped: Int, val line: String, val unjudged: Int = 0)
 
 object AudioLessonSay {
     const val HANDSFREE = "handsfree"
@@ -91,6 +134,8 @@ object AudioLessonSay {
     const val PAUSE = "pause"
     const val CUE = "cue"
     const val LISTEN = "listen"
+    const val JUDGE = "judge"
+    const val BETTER = "better"
     const val DING = "ding"
     const val BUZZ = "buzz"
     const val MODEL = "model"
@@ -108,6 +153,11 @@ object AudioLessonSay {
     const val OVERTIME_MS = 5000L
 
     const val PRAISE_TEXT = "很好"
+    /** `SAY_BETTER_LEAD`: before the better version after a right answer. */
+    const val BETTER_LEAD = "更自然的说法："
+    const val REASON_NOT_CHINESE = "Answer in Chinese."
+    const val REASON_EXAMPLE = "That is one of the example answers."
+    const val REASON_UNJUDGED = "Couldn't check this one — here is an example answer."
     const val NOTICE_TEXT = "Listening isn't available right now — the lesson will just pause at your turns."
     const val LABEL = "Hands-free"
     const val TURN_LABEL = "Your turn"
@@ -118,7 +168,7 @@ object AudioLessonSay {
     fun newMachine(points: Int, mode: String, progress: List<SayPointProgress>? = null): SayMachine =
         SayMachine(mode = mode, progress = List(max(0, points)) { i -> progress?.getOrNull(i)?.let(::normalize) ?: emptyProgress() })
 
-    private val FIRSTS = setOf("right", "wrong", "silence")
+    private val FIRSTS = setOf("right", "wrong", "silence", "unjudged")
     private val OUTCOMES = setOf(PASSED, GAVE_UP, SKIPPED)
 
     private fun normalize(p: SayPointProgress): SayPointProgress = SayPointProgress(
@@ -127,6 +177,7 @@ object AudioLessonSay {
         first = p.first?.takeIf { it in FIRSTS },
         done = p.done,
         outcome = if (p.done) p.outcome?.takeIf { it in OUTCOMES } else null,
+        last = p.last?.let { l -> l.copy(reason = l.reason?.ifEmpty { null }, betterZh = l.betterZh?.ifEmpty { null }, betterPinyin = l.betterPinyin?.ifEmpty { null }) },
     )
 
     /** `normalizeProgress` over raw JSON (the device's saved copy). */
@@ -144,21 +195,61 @@ object AudioLessonSay {
             first = str(o["first"])?.takeIf { it in FIRSTS },
             done = done,
             outcome = if (done) str(o["outcome"])?.takeIf { it in OUTCOMES } else null,
+            last = normalizeLast(o["last"]),
         )
     }
 
-    /** `judgeTake`: "repeat" (and any unknown check) = the sentence by the spoken-answer rule. */
-    fun judge(point: AudioLessonSayPoint, text: String): Triple<Boolean, String, String> {
-        val p = CoachPractise.practise(text, point.hanzi)
-        return Triple(p.result.accepted, p.said, SpokenAnswerResult.stateName(p.result.state))
+    /** `normalizeLast`. */
+    private fun normalizeLast(raw: JsonElement?): SayLastTake? {
+        val o = raw as? JsonObject ?: return null
+        fun str(e: JsonElement?): String? = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val said = str(o["said"]) ?: return null
+        val ok = (o["ok"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: return null
+        val state = str(o["state"]) ?: return null
+        return SayLastTake(said, ok, state, str(o["reason"])?.ifEmpty { null }, str(o["better_zh"])?.ifEmpty { null }, str(o["better_pinyin"])?.ifEmpty { null })
     }
 
-    private fun judgeHanzi(hanzi: String, text: String): Boolean = CoachPractise.practise(text, hanzi).result.accepted
+    /** `sayAccepted`: repeat [hanzi]; any_of its answers; respond its examples. */
+    fun accepted(point: AudioLessonSayPoint): List<String> = when {
+        point.check == "any_of" && !point.answers.isNullOrEmpty() -> point.answers
+        point.check == "respond" && !point.examples.isNullOrEmpty() -> point.examples.map { it.hanzi }
+        else -> listOf(point.hanzi)
+    }
+
+    private val latinWord = Regex("[A-Za-z]+")
+
+    /** `sayNotChinese`: no Chinese at all, or more English words than Chinese characters. */
+    fun notChinese(text: String): Boolean {
+        var han = 0
+        text.codePoints().forEach { if (Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN) han++ }
+        return han == 0 || latinWord.findAll(text).count() > han
+    }
+
+    /** `SayJudgement`: decided (ok), or [ask] — respond only, the server's judge must say. */
+    data class Judgement(val ok: Boolean, val said: String, val state: String, val reason: String? = null, val ask: Boolean = false)
+
+    /** `judgeTake`: repeat (and any unknown check) = the sentence; any_of = any answer; respond = an example / not Chinese / ask. */
+    fun judge(point: AudioLessonSayPoint, text: String): Judgement {
+        val all = accepted(point)
+        val v = CoachPractise.practiseVersions(text, all.first(), all.drop(1)).practised
+        val state = SpokenAnswerResult.stateName(v.result.state)
+        if (point.check != "respond") return Judgement(v.result.accepted, v.said, state)
+        if (v.result.accepted) return Judgement(true, v.said, state, REASON_EXAMPLE)
+        if (notChinese(v.said)) return Judgement(false, v.said, "not_chinese", REASON_NOT_CHINESE)
+        return Judgement(false, v.said, "judging", ask = true)
+    }
+
+    /** `sayModelRange`: the model sentence — respond: one of the examples, a different one each take. */
+    fun modelRange(point: AudioLessonSayPoint, attempt: Int): SayRange {
+        val ranges = point.exampleRanges.orEmpty()
+        if (ranges.isNotEmpty()) return ranges[max(0, attempt - 1) % ranges.size]
+        return SayRange(point.modelStartMs, point.modelEndMs)
+    }
 
     private fun finish(m: SayMachine, turn: SayTurn, outcome: String): Pair<SayMachine, SayDone> {
         val progress = m.progress.toMutableList()
         val prev = progress.getOrNull(turn.point) ?: emptyProgress()
-        if (turn.point < progress.size) progress[turn.point] = SayPointProgress(turn.right, turn.tries, prev.first, true, outcome)
+        if (turn.point < progress.size) progress[turn.point] = SayPointProgress(turn.right, turn.tries, prev.first, true, outcome, prev.last)
         return m.copy(turn = null, progress = progress) to SayDone(turn.point, outcome, turn.tries, prev.first == "right")
     }
 
@@ -168,6 +259,35 @@ object AudioLessonSay {
         val progress = m.progress.toMutableList()
         progress[point] = prev.copy(first = first)
         return m.copy(progress = progress)
+    }
+
+    private fun recordLast(m: SayMachine, take: SayTake): SayMachine {
+        val prev = m.progress.getOrNull(take.point) ?: return m
+        val progress = m.progress.toMutableList()
+        progress[take.point] = prev.copy(last = SayLastTake(take.said, take.ok, take.state, take.reason, take.betterZh, take.betterPinyin))
+        return m.copy(progress = progress)
+    }
+
+    /** `decide`: a decided take (ok null = unjudged) → the machine and the steps. [t] already counts the take. */
+    private fun decide(m: SayMachine, point: AudioLessonSayPoint, t: SayTurn, take: SayTake, ok: Boolean?): SayResult {
+        val accepted = ok != false
+        val turn = t.copy(right = t.right + (if (accepted) 1 else 0), silences = 0, pending = null)
+        val base = recordLast(recordFirst(m, t.point, if (ok == null) "unjudged" else if (ok) "right" else "wrong"), take)
+        val better = if (take.betterZh != null) listOf(BETTER) else emptyList()
+        if (accepted && turn.right >= point.times) {
+            val (machine, done) = finish(base, turn, PASSED)
+            return SayResult(machine, if (ok == null) listOf(MODEL, RESUME) else listOf(DING, PRAISE) + better + RESUME, take, done)
+        }
+        if (!accepted && turn.tries >= point.maxTries) {
+            val (machine, done) = finish(base, turn, GAVE_UP)
+            return SayResult(machine, listOf(BUZZ, if (better.isNotEmpty()) BETTER else MODEL, RESUME), take, done)
+        }
+        val steps = when (ok) {
+            null -> listOf(MODEL, LISTEN)
+            true -> listOf(DING) + better + LISTEN
+            false -> listOf(BUZZ, if (better.isNotEmpty()) BETTER else MODEL, LISTEN)
+        }
+        return SayResult(base.copy(turn = turn), steps, take)
     }
 
     /** `sayReduce`: one event in → the machine after it and the steps to run. */
@@ -186,27 +306,37 @@ object AudioLessonSay {
             is SayEvent.Heard -> {
                 val t = m.turn ?: return SayResult(m, emptyList())
                 val point = points.getOrNull(t.point) ?: return SayResult(m, emptyList())
+                if (t.pending != null) return SayResult(m, emptyList())
                 if (JsJson.trim(e.text).isEmpty()) return reduce(m, points, SayEvent.Silence)
-                val (ok, said, state) = judge(point, e.text)
-                val turn = t.copy(tries = t.tries + 1, right = t.right + (if (ok) 1 else 0), silences = 0)
-                val take = SayTake(t.point, said, ok, state, turn.tries)
-                val base = recordFirst(m, t.point, if (ok) "right" else "wrong")
-                if (ok && turn.right >= point.times) {
-                    val (machine, done) = finish(base, turn, PASSED)
-                    return SayResult(machine, listOf(DING, PRAISE, RESUME), take, done)
+                val j = judge(point, e.text)
+                val counted = t.copy(tries = t.tries + 1, silences = 0)
+                if (j.ask) {
+                    val take = SayTake(t.point, j.said, false, "judging", counted.tries)
+                    return SayResult(m.copy(turn = counted.copy(pending = j.said)), listOf(JUDGE), take)
                 }
-                if (!ok && turn.tries >= point.maxTries) {
-                    val (machine, done) = finish(base, turn, GAVE_UP)
-                    return SayResult(machine, listOf(BUZZ, MODEL, RESUME), take, done)
-                }
-                return SayResult(base.copy(turn = turn), if (ok) listOf(DING, LISTEN) else listOf(BUZZ, MODEL, LISTEN), take)
+                return decide(m, point, counted, SayTake(t.point, j.said, j.ok, j.state, counted.tries, j.reason), j.ok)
+            }
+            is SayEvent.Judged -> {
+                val t = m.turn ?: return SayResult(m, emptyList())
+                val point = points.getOrNull(t.point) ?: return SayResult(m, emptyList())
+                val said = t.pending ?: return SayResult(m, emptyList())
+                val ok = e.verdict.ok
+                val reason = if (ok == null) REASON_UNJUDGED else JsJson.trim(e.verdict.reason ?: "")
+                val better = if (ok == null) "" else JsJson.trim(e.verdict.betterZh ?: "")
+                val betterPinyin = if (better.isEmpty()) "" else JsJson.trim(e.verdict.betterPinyin ?: "")
+                val take = SayTake(
+                    t.point, said, ok != false, if (ok == null) "unjudged" else "judged", t.tries,
+                    reason.ifEmpty { null }, better.ifEmpty { null }, betterPinyin.ifEmpty { null },
+                )
+                return decide(m, point, t.copy(pending = null), take, ok)
             }
             SayEvent.Silence -> {
                 val t = m.turn ?: return SayResult(m, emptyList())
                 val point = points.getOrNull(t.point) ?: return SayResult(m, emptyList())
+                if (t.pending != null) return SayResult(m, emptyList())
                 val turn = t.copy(tries = t.tries + 1, silences = t.silences + 1)
                 val take = SayTake(t.point, "", false, "silence", turn.tries)
-                val base = recordFirst(m, t.point, "silence")
+                val base = recordLast(recordFirst(m, t.point, "silence"), take)
                 if (turn.silences >= MAX_SILENCES || turn.tries >= point.maxTries) {
                     val (machine, done) = finish(base, turn, SKIPPED)
                     return SayResult(machine, listOf(MODEL, RESUME), take, done)
@@ -239,15 +369,16 @@ object AudioLessonSay {
         return -1
     }
 
-    /** `sayListenStop`: "match" / "quiet" / "timeout", null = keep listening. */
-    fun listenStop(elapsedMs: Long, sinceChangeMs: Long, text: String, listenMs: Long, hanzi: String, sinceVoiceMs: Long?): String? {
+    /** `sayListenStop`: "match" / "quiet" / "timeout", null = keep listening. [answers]: every accepted sentence ([accepted]). */
+    fun listenStop(elapsedMs: Long, sinceChangeMs: Long, text: String, listenMs: Long, hanzi: String, sinceVoiceMs: Long?, answers: List<String>? = null): String? {
         val t = JsJson.trim(text)
         if (t.isEmpty()) {
             if (sinceVoiceMs == null) return if (elapsedMs >= listenMs) "timeout" else null
             if (elapsedMs >= listenMs + OVERTIME_MS) return "timeout"
             return if (sinceVoiceMs >= QUIET_MS) "quiet" else null
         }
-        if (judgeHanzi(hanzi, t)) return "match"
+        val all = answers?.takeIf { it.isNotEmpty() } ?: listOf(hanzi)
+        if (CoachPractise.practiseVersions(t, all.first(), all.drop(1)).practised.result.accepted) return "match"
         if (sinceChangeMs >= QUIET_MS) return "quiet"
         if (elapsedMs >= listenMs + OVERTIME_MS) return "timeout"
         return null
@@ -264,6 +395,7 @@ object AudioLessonSay {
             gaveUp = progress.count { it.outcome == GAVE_UP },
             skipped = progress.count { it.outcome == SKIPPED },
             line = "$first / ${progress.size} right first time",
+            unjudged = progress.count { it.first == "unjudged" },
         )
     }
 
@@ -285,6 +417,16 @@ object AudioLessonSay {
                     put("first", p.first?.let { JsonPrimitive(it) } ?: JsonNull)
                     put("done", p.done)
                     put("outcome", p.outcome?.let { JsonPrimitive(it) } ?: JsonNull)
+                    put("last", p.last?.let { l ->
+                        buildJsonObject {
+                            put("said", l.said)
+                            put("ok", l.ok)
+                            put("state", l.state)
+                            l.reason?.let { put("reason", it) }
+                            l.betterZh?.let { put("better_zh", it) }
+                            l.betterPinyin?.let { put("better_pinyin", it) }
+                        }
+                    } ?: JsonNull)
                 })
             }
         })

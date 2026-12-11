@@ -4,6 +4,7 @@ import dev.jeromeswannack.chineselearning.lab.core.AudioLessonChapter
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonSay
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonSayPoint
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonTranscriptLine
+import dev.jeromeswannack.chineselearning.lab.core.SayExample
 import dev.jeromeswannack.chineselearning.lab.core.SayPointProgress
 import dev.jeromeswannack.chineselearning.lab.core.SayTake
 import dev.jeromeswannack.chineselearning.lab.core.SayTurn
@@ -79,6 +80,35 @@ class SayItBackScreenshots : LabScreenshotTest() {
         val progress = listOf(SayPointProgress(3, 3, "right", true, "passed"), SayPointProgress(3, 5, "wrong", true, "passed"))
         AudioLessonPlayerScreen(
             ui(base.copy(done = listOf(true, true), summary = AudioLessonSay.summary(progress)), position = 180_000, ended = true),
+            AudioLessonPlayerActions(),
+        )
+    }
+
+    /** An open question ("respond"): judged by meaning. */
+    private val question = AudioLessonSayPoint(
+        0, 9_000, 18_000, 19_000, 21_000, check = "respond", hanzi = "我周末去爬山了。", english = "What did you do at the weekend?", times = 1, maxTries = 3, listenMs = 6000,
+        question = "你周末做了什么？", questionPinyin = "Nǐ zhōumò zuò le shénme?", expect = "says what they did at the weekend", mustUse = "了",
+        examples = listOf(SayExample("我周末去爬山了。"), SayExample("我周末在家看书了。")),
+    )
+    private val respondBase = base.copy(points = listOf(question), done = listOf(false), summary = AudioLessonSay.summary(listOf(SayPointProgress())))
+
+    @Test fun respondRight() = shoot("say-06-respond-right") {
+        AudioLessonPlayerScreen(
+            ui(respondBase.copy(phase = HandsFree.BETTER, point = question, turn = SayTurn(0, 1, 1, 0), take = SayTake(0, "我周末跟朋友吃饭", true, "judged", 1, "Answers the question.", "我周末跟朋友吃饭了。", "Wǒ zhōumò gēn péngyou chīfàn le."))),
+            AudioLessonPlayerActions(),
+        )
+    }
+
+    @Test fun respondNeedsWork() = shoot("say-07-respond-better") {
+        AudioLessonPlayerScreen(
+            ui(respondBase.copy(phase = HandsFree.FEEDBACK, point = question, turn = SayTurn(0, 0, 1, 0), take = SayTake(0, "我明天去爬山", false, "judged", 1, "That's about tomorrow — the question asks about last weekend.", "我周末去爬山了。", "Wǒ zhōumò qù páshān le."))),
+            AudioLessonPlayerActions(),
+        )
+    }
+
+    @Test fun respondUnjudged() = shoot("say-08-respond-unjudged") {
+        AudioLessonPlayerScreen(
+            ui(respondBase.copy(phase = HandsFree.MODEL, point = question, turn = SayTurn(0, 1, 1, 0), take = SayTake(0, "我周末去游泳了", true, "unjudged", 1, AudioLessonSay.REASON_UNJUDGED))),
             AudioLessonPlayerActions(),
         )
     }

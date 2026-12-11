@@ -58,10 +58,12 @@ export const COMPOSED_LIMITS = {
 
 /**
  * A `say` block (docs/AUDIO_LESSONS.md "Say it back"): the lesson stops, the learner SAYS the line and
- * the player checks it. `check` names how a take is judged — only "repeat" (say this exact sentence,
- * judged like a spoken answer) so far; stored plans keep working when more kinds are added.
+ * the player checks it. `check` names how a take is judged — "repeat" (say this exact sentence, judged like a
+ * spoken answer), "any_of" (any one of several accepted sentences, the same rule), "respond" (answer an open
+ * question; judged by meaning: an example said = right, else the server's judge — Jev as a router, Claude when
+ * unsure). Stored plans keep working when more kinds are added.
  */
-export const COMPOSED_SAY_CHECKS = ['repeat'] as const;
+export const COMPOSED_SAY_CHECKS = ['repeat', 'any_of', 'respond'] as const;
 export type ComposedSayCheck = (typeof COMPOSED_SAY_CHECKS)[number];
 
 export const COMPOSED_SAY = {
@@ -84,6 +86,23 @@ export const COMPOSED_SAY = {
   minGapMs: 3000,
   maxGapMs: 12_000,
   after: 1200,
+  /** any_of: accepted sentences. */
+  minAnswers: 2,
+  maxAnswers: 6,
+  /** respond: the question (Chinese, spoken), what a valid answer must do (English, for the judge), examples. */
+  maxQuestionChars: 60,
+  maxExpectChars: 200,
+  minExamples: 1,
+  maxExamples: 4,
+  maxMustUseChars: 20,
+  /** respond: right answers needed / takes, by default (one good answer is the point). */
+  respondTimes: 1,
+  respondMaxTries: 3,
+  /** respond: extra time in the file's pause to think of an answer (passive listening). */
+  respondThinkMs: 2500,
+  /** respond: said before the examples after the turn ("for example:"), and the gap between them. */
+  examplesLead: '比如：',
+  exampleGapMs: 700,
 } as const;
 
 /** Defaults: the pause after each kind of block, and the macros' timing. */

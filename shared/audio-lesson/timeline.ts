@@ -73,6 +73,18 @@ export function buildTimeline(script: AudioLessonScript, clipFrames: Map<string,
       };
       if (marker.pinyin) point.pinyin = marker.pinyin;
       if (marker.english) point.english = marker.english;
+      if (marker.answers?.length) point.answers = [...marker.answers];
+      if (marker.question) point.question = marker.question;
+      if (marker.question_pinyin) point.question_pinyin = marker.question_pinyin;
+      if (marker.expect) point.expect = marker.expect;
+      if (marker.examples?.length) point.examples = marker.examples.map((e) => ({ ...e }));
+      if (marker.must_use) point.must_use = marker.must_use;
+      if (marker.example_segments?.length) {
+        point.example_ranges = marker.example_segments.map((i) => {
+          const [start, end] = spans[i] ?? [at, at];
+          return { start_ms: ms(start), end_ms: ms(end) };
+        });
+      }
       return point;
     });
   }

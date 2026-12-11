@@ -45,6 +45,10 @@ class AudioLessonSayParityTest {
         "unavailable" -> SayEvent.Unavailable
         "available" -> SayEvent.Available
         "stop" -> SayEvent.Stop
+        "judged" -> o["verdict"]!!.jsonObject.let { v ->
+            val ok = v["ok"]?.let { if (it is JsonNull) null else it.jsonPrimitive.boolean }
+            SayEvent.Judged(SayVerdict(ok, str(v["reason"]), str(v["better_zh"]), str(v["better_pinyin"])))
+        }
         else -> fail("unknown event $o")
     }
 
@@ -55,7 +59,7 @@ class AudioLessonSayParityTest {
         val turn = expected["turn"]
         if (turn == null || turn is JsonNull) assertEquals(null, actual.turn, "$where turn")
         else turn.jsonObject.let { t ->
-            assertEquals(SayTurn(t["point"]!!.jsonPrimitive.int, t["right"]!!.jsonPrimitive.int, t["tries"]!!.jsonPrimitive.int, t["silences"]!!.jsonPrimitive.int), actual.turn, "$where turn")
+            assertEquals(SayTurn(t["point"]!!.jsonPrimitive.int, t["right"]!!.jsonPrimitive.int, t["tries"]!!.jsonPrimitive.int, t["silences"]!!.jsonPrimitive.int, str(t["pending"])), actual.turn, "$where turn")
         }
         assertEquals(progressList(expected["progress"]), actual.progress, "$where progress")
     }
@@ -71,7 +75,7 @@ class AudioLessonSayParityTest {
     @Test
     fun theMachineMatchesEventForEvent() {
         val scenarios = fixture["scenarios"]!!.jsonArray
-        assertTrue(scenarios.size >= 40)
+        assertTrue(scenarios.size >= 80)
         for ((k, sc) in scenarios.withIndex()) {
             val s = sc.jsonObject
             val pts = points(s["points"]!!)
@@ -92,7 +96,10 @@ class AudioLessonSayParityTest {
                         if (take == null || take is JsonNull) assertEquals(null, out.take, "$where take")
                         else take.jsonObject.let { t ->
                             assertEquals(
-                                SayTake(t["point"]!!.jsonPrimitive.int, t["said"]!!.jsonPrimitive.content, t["ok"]!!.jsonPrimitive.boolean, t["state"]!!.jsonPrimitive.content, t["attempt"]!!.jsonPrimitive.int),
+                                SayTake(
+                                    t["point"]!!.jsonPrimitive.int, t["said"]!!.jsonPrimitive.content, t["ok"]!!.jsonPrimitive.boolean, t["state"]!!.jsonPrimitive.content, t["attempt"]!!.jsonPrimitive.int,
+                                    str(t["reason"]), str(t["better_zh"]), str(t["better_pinyin"]),
+                                ),
                                 out.take,
                                 "$where take",
                             )
@@ -113,6 +120,22 @@ class AudioLessonSayParityTest {
             assertEquals(sum["passed"]!!.jsonPrimitive.int, mine.passed)
             assertEquals(sum["gave_up"]!!.jsonPrimitive.int, mine.gaveUp)
             assertEquals(sum["skipped"]!!.jsonPrimitive.int, mine.skipped)
+            assertEquals(sum["unjudged"]!!.jsonPrimitive.int, mine.unjudged)
+        }
+    }
+
+    @Test
+    fun openAnswersModelRangesAcceptedAndNotChinese() {
+        val pts = points(fixture["openPoints"]!!)
+        for (c in fixture["ranges"]!!.jsonArray.map { it.jsonObject }) {
+            val p = pts[c["point"]!!.jsonPrimitive.int]
+            val r = c["range"]!!.jsonObject
+            assertEquals(SayRange(r["start_ms"]!!.jsonPrimitive.long, r["end_ms"]!!.jsonPrimitive.long), AudioLessonSay.modelRange(p, c["attempt"]!!.jsonPrimitive.int), "modelRange($c)")
+        }
+        val accepted = fixture["accepted"]!!.jsonArray.map { a -> a.jsonArray.map { it.jsonPrimitive.content } }
+        assertEquals(accepted, pts.map { AudioLessonSay.accepted(it) })
+        for (c in fixture["notChinese"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(c["out"]!!.jsonPrimitive.boolean, AudioLessonSay.notChinese(c["text"]!!.jsonPrimitive.content), "notChinese($c)")
         }
     }
 
@@ -133,6 +156,7 @@ class AudioLessonSayParityTest {
             val got = AudioLessonSay.listenStop(
                 c["elapsedMs"]!!.jsonPrimitive.long, c["sinceChangeMs"]!!.jsonPrimitive.long, c["text"]!!.jsonPrimitive.content,
                 c["listenMs"]!!.jsonPrimitive.long, c["hanzi"]!!.jsonPrimitive.content, voice,
+                c["answers"]?.jsonArray?.map { it.jsonPrimitive.content },
             )
             assertEquals(str(c["stop"]), got, "listenStop($c)")
         }
@@ -143,7 +167,7 @@ class AudioLessonSayParityTest {
         for (c in fixture["summaries"]!!.jsonArray.map { it.jsonObject }) {
             val s = AudioLessonSay.summary(progressList(c["progress"])!!)
             val e = c["summary"]!!.jsonObject
-            assertEquals(SaySummary(e["points"]!!.jsonPrimitive.int, e["done"]!!.jsonPrimitive.int, e["right_first_time"]!!.jsonPrimitive.int, e["passed"]!!.jsonPrimitive.int, e["gave_up"]!!.jsonPrimitive.int, e["skipped"]!!.jsonPrimitive.int, e["line"]!!.jsonPrimitive.content), s)
+            assertEquals(SaySummary(e["points"]!!.jsonPrimitive.int, e["done"]!!.jsonPrimitive.int, e["right_first_time"]!!.jsonPrimitive.int, e["passed"]!!.jsonPrimitive.int, e["gave_up"]!!.jsonPrimitive.int, e["skipped"]!!.jsonPrimitive.int, e["line"]!!.jsonPrimitive.content, e["unjudged"]!!.jsonPrimitive.int), s)
             // Voice-only homework: the done rule and the note to the tutor.
             assertEquals(c["note"]!!.jsonPrimitive.content, AudioLessonSay.homeworkNote(s))
             assertEquals(c["done"]!!.jsonArray.map { it.jsonPrimitive.boolean }, listOf(false, true).map { AudioLessonSay.homeworkDone(it, s) })
@@ -160,7 +184,10 @@ class AudioLessonSayParityTest {
             assertEquals(c["mode"]!!.jsonPrimitive.content, AudioLessonSay.modeDefault(c["points"]!!.jsonPrimitive.int, c["off"]!!.jsonPrimitive.boolean))
         }
         // What the phone keeps reads back as it was.
-        val progress = listOf(SayPointProgress(1, 2, "wrong", true, "passed"), SayPointProgress())
+        val progress = listOf(
+            SayPointProgress(1, 2, "wrong", true, "passed", SayLastTake("我周末去游泳", false, "judged", "Past tense.", "我周末去游泳了。", "Wǒ zhōumò qù yóuyǒng le.")),
+            SayPointProgress(),
+        )
         assertEquals(progress, AudioLessonSay.readSaved(AudioLessonSay.saved("v1", progress), "v1", 2))
     }
 }

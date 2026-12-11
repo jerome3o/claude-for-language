@@ -200,12 +200,26 @@ export interface ClipBlock extends BlockBase {
  * sentence, then a pause. Hands-free, the player stops there, listens, checks the take (the spoken-answer
  * rule) and dings, until `times` right takes or `max_tries`; listening passively it is just the pause.
  */
-export interface SayBlock extends BlockBase, ComposedLine {
+export interface SayBlock extends BlockBase, Partial<ComposedLine> {
   type: 'say';
-  /** How a take is judged; only "repeat" (this exact sentence) so far — the default. */
+  /**
+   * How a take is judged: "repeat" (default — say `hanzi`), "any_of" (say any one of `answers`; `hanzi` = the model,
+   * default the first answer), "respond" (answer `question`; judged by meaning against `expect`; `examples` are
+   * played after the turn).
+   */
   check?: ComposedSayCheck;
-  /** Said (teacher voice) before the turn; default "你来说：". */
+  /** Said (teacher voice) before the turn; default "你来说：" (respond: nothing before the question). */
   prompt?: string;
+  /** any_of: 2–6 accepted sentences. */
+  answers?: string[];
+  /** any_of / respond: the question, spoken in the teacher voice instead of the prompt (respond: required). */
+  question?: string;
+  /** respond: what a valid answer must do, in English (for the judge; e.g. "says what they did at the weekend, past tense"). */
+  expect?: string;
+  /** respond: 1–4 good answers (strings or lines), played after the turn and after a miss. */
+  examples?: Array<string | ComposedLine>;
+  /** respond: a word or structure the answer must use ("了", "要是…就…"). */
+  must_use?: string;
   /** Right takes needed (1–5, default 3). */
   times?: number;
   /** Takes before moving on (times–10, default 6). */
@@ -291,6 +305,28 @@ export function sayGapMs(hanzi: string, rate: number): number {
   const said = (han * 260) / (rate > 0 ? rate : 0.6) + 300;
   const ms = Math.round((said * 1.2 + 1800) / 100) * 100;
   return Math.min(COMPOSED_SAY.maxGapMs, Math.max(COMPOSED_SAY.minGapMs, ms));
+}
+
+/** A say block's model line: `hanzi` (repeat; any_of when given), else any_of's first answer. */
+function sayModelLine(block: SayBlock): ComposedLine {
+  if (str(block.hanzi)) return { hanzi: block.hanzi, pinyin: block.pinyin, english: block.english };
+  const first = (block.answers ?? []).find((a) => str(a));
+  return { hanzi: first ?? '', english: block.english };
+}
+
+/** any_of: every accepted sentence, the model first, without duplicates. */
+function sayAnswersOf(block: SayBlock): string[] {
+  const out: string[] = [];
+  for (const a of [sayModelLine(block).hanzi, ...(block.answers ?? [])]) {
+    const t = typeof a === 'string' ? a.trim() : '';
+    if (t && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
+
+/** respond: the examples as lines (pinyin made when left out). */
+function sayExamplesOf(block: SayBlock): Array<{ hanzi: string; pinyin: string; english: string }> {
+  return (block.examples ?? []).map((e) => lineOf(typeof e === 'string' ? { hanzi: e } : e));
 }
 
 function lineOf(l: ComposedLine): { hanzi: string; pinyin: string; english: string } {
@@ -562,38 +598,76 @@ class Composer {
         return;
       }
       case 'say': {
-        // The chime ("your turn"), the prompt, the model sentence, then the turn's own pause — the
-        // player stops at its start (hands-free) or plays through it (passive). model_before false:
-        // the model comes after the pause, as the answer.
-        const l = lineOf(block);
+        // The chime ("your turn"), the prompt (or the question), the model sentence, then the turn's own
+        // pause — the player stops at its start (hands-free) or plays through it (passive). model_before
+        // false: the model comes after the pause, as the answer. respond: the question, the pause, then
+        // "比如：" and every example (a miss plays one of them again).
+        const check = block.check ?? 'repeat';
+        const respond = check === 'respond';
+        const examples = respond ? sayExamplesOf(block) : [];
+        const l = respond ? examples[0] : lineOf(sayModelLine(block));
         const rate = composedRate(block.rate, 'slow');
+        const normal = composedRate(undefined, 'normal');
         const voice = block.voice ?? 'teacher';
         this.ensureChapter();
         const cue: SpeechSegment = { kind: 'speech', lang: 'zh', voice: 'cue', text: '🔔', rate: 1, chapter: this.b.ch, cue: 'say' };
         this.b.segments.push(cue);
         this.pause(250);
-        const prompt = (block.prompt ?? '').trim() || COMPOSED_SAY.defaultPrompt;
-        this.zh('teacher', { hanzi: prompt, pinyin: autoLinePinyin(prompt) }, composedRate(undefined, 'normal'));
-        this.pause(400);
-        const modelBefore = block.model_before !== false;
+        const question = (block.question ?? '').trim();
+        const prompt = (block.prompt ?? '').trim() || (respond || question ? '' : COMPOSED_SAY.defaultPrompt);
+        if (prompt) {
+          this.zh('teacher', { hanzi: prompt, pinyin: autoLinePinyin(prompt) }, normal);
+          this.pause(question ? 250 : 400);
+        }
+        const questionLine = question ? { hanzi: question, pinyin: autoLinePinyin(question), english: respond ? (block.english ?? '').trim() : '' } : null;
+        if (questionLine) {
+          this.zh('teacher', questionLine.english ? questionLine : { hanzi: questionLine.hanzi, pinyin: questionLine.pinyin }, normal);
+          this.pause(400);
+        }
+        const modelBefore = !respond && block.model_before !== false;
         let modelSegment = -1;
         if (modelBefore) {
           modelSegment = this.b.segments.length;
           this.zh(voice, l, rate);
         }
+        const times = block.times ?? (respond ? COMPOSED_SAY.respondTimes : COMPOSED_SAY.times);
         const marker: SayMarker = {
-          check: block.check ?? 'repeat',
+          check,
           hanzi: l.hanzi,
-          times: block.times ?? COMPOSED_SAY.times,
-          max_tries: block.max_tries ?? Math.max(COMPOSED_SAY.maxTries, block.times ?? COMPOSED_SAY.times),
+          times,
+          max_tries: block.max_tries ?? Math.max(respond ? COMPOSED_SAY.respondMaxTries : COMPOSED_SAY.maxTries, times),
           listen_ms: block.listen_ms ?? COMPOSED_SAY.listenMs,
           model_segment: modelSegment,
         };
         if (l.pinyin) marker.pinyin = l.pinyin;
-        if (l.english) marker.english = l.english;
-        const turn: PauseSegment = { kind: 'pause', ms: sayGapMs(l.hanzi, rate), chapter: this.b.ch, say: marker };
+        // respond: the English shown is the question's (the examples carry their own).
+        const shownEnglish = respond ? (block.english ?? '').trim() : l.english;
+        if (shownEnglish) marker.english = shownEnglish;
+        if (check === 'any_of') marker.answers = sayAnswersOf(block);
+        if (questionLine) {
+          marker.question = questionLine.hanzi;
+          if (questionLine.pinyin) marker.question_pinyin = questionLine.pinyin;
+        }
+        if (respond) {
+          marker.expect = (block.expect ?? '').trim();
+          marker.examples = examples.map((e) => ({ hanzi: e.hanzi, ...(e.pinyin ? { pinyin: e.pinyin } : {}), ...(e.english ? { english: e.english } : {}) }));
+          const must = (block.must_use ?? '').trim();
+          if (must) marker.must_use = must;
+        }
+        const gap = respond ? Math.min(COMPOSED_SAY.maxGapMs, sayGapMs(l.hanzi, rate) + COMPOSED_SAY.respondThinkMs) : sayGapMs(l.hanzi, rate);
+        const turn: PauseSegment = { kind: 'pause', ms: gap, chapter: this.b.ch, say: marker };
         this.b.segments.push(turn);
-        if (!modelBefore) {
+        if (respond) {
+          this.zh('teacher', { hanzi: COMPOSED_SAY.examplesLead, pinyin: autoLinePinyin(COMPOSED_SAY.examplesLead) }, normal);
+          this.pause(250);
+          marker.example_segments = [];
+          examples.forEach((e, i) => {
+            if (i > 0) this.pause(COMPOSED_SAY.exampleGapMs);
+            marker.example_segments!.push(this.b.segments.length);
+            this.zh(voice, e, rate);
+          });
+          marker.model_segment = marker.example_segments[0];
+        } else if (!modelBefore) {
           marker.model_segment = this.b.segments.length;
           this.zh(voice, l, rate);
         }
@@ -885,16 +959,69 @@ class Checker {
         return;
       }
       case 'say': {
-        this.line(where, b);
         if (b.check !== undefined && !(COMPOSED_SAY_CHECKS as readonly unknown[]).includes(b.check)) {
-          this.push(`${where}.check: one of ${COMPOSED_SAY_CHECKS.join(', ')} (say this exact sentence) — leave it out for "repeat"`);
+          this.push(`${where}.check: one of ${COMPOSED_SAY_CHECKS.join(', ')} — "repeat" (say this exact sentence; the default), "any_of" (any one of "answers"), "respond" (answer "question")`);
+          return;
         }
+        const check = (b.check ?? 'repeat') as ComposedSayCheck;
+        if (check === 'repeat') {
+          this.line(where, b);
+          if (b.answers !== undefined) this.push(`${where}.answers: only with check "any_of"`);
+        } else if (check === 'any_of') {
+          if (b.hanzi !== undefined) this.zhText(`${where}.hanzi`, b.hanzi);
+          this.pinyin(`${where}.pinyin`, b.pinyin);
+          this.english(`${where}.english`, b.english);
+          const answers = b.answers;
+          if (!Array.isArray(answers) || answers.length < COMPOSED_SAY.minAnswers || answers.length > COMPOSED_SAY.maxAnswers) {
+            this.push(`${where}.answers: ${COMPOSED_SAY.minAnswers}–${COMPOSED_SAY.maxAnswers} accepted sentences (Chinese strings) — any one of them counts`);
+          } else {
+            answers.forEach((a, i) => this.zhText(`${where}.answers[${i}]`, a));
+            const keys = answers.filter(str).map((a) => a.replace(/[\p{P}\s]/gu, ''));
+            if (new Set(keys).size < keys.length) this.push(`${where}.answers: the same sentence twice`);
+          }
+        } else {
+          // respond: an open question, judged by meaning.
+          if (b.hanzi !== undefined || b.pinyin !== undefined) this.push(`${where}: a respond turn has no "hanzi" — put the question in "question" and good answers in "examples"`);
+          if (b.answers !== undefined) this.push(`${where}.answers: only with check "any_of" (a respond turn takes "examples")`);
+          if (!str(b.question)) this.push(`${where}.question: the question or prompt in Chinese is required (spoken by the teacher voice), e.g. "你周末做了什么？"`);
+          if (!str(b.expect)) this.push(`${where}.expect: required — in English, what a valid answer must do (e.g. "says what they did at the weekend, in the past tense, a full sentence")`);
+          else if (b.expect.length > COMPOSED_SAY.maxExpectChars) this.push(`${where}.expect: at most ${COMPOSED_SAY.maxExpectChars} characters`);
+          else if (!/[A-Za-z]/.test(b.expect)) this.push(`${where}.expect: write it in English`);
+          this.english(`${where}.english`, b.english);
+          const ex = b.examples;
+          if (!Array.isArray(ex) || ex.length < COMPOSED_SAY.minExamples || ex.length > COMPOSED_SAY.maxExamples) {
+            this.push(`${where}.examples: ${COMPOSED_SAY.minExamples}–${COMPOSED_SAY.maxExamples} good answers (Chinese strings or { hanzi, pinyin?, english? }) — played after the turn and after a miss`);
+          } else {
+            ex.forEach((e, i) => {
+              if (typeof e === 'string') this.zhText(`${where}.examples[${i}]`, e);
+              else this.line(`${where}.examples[${i}]`, e);
+            });
+          }
+          if (b.must_use !== undefined) {
+            if (!str(b.must_use) || !hasHan(b.must_use) || [...b.must_use].length > COMPOSED_SAY.maxMustUseChars || /[A-Za-z]/.test(b.must_use)) {
+              this.push(`${where}.must_use: a Chinese word or structure (≤ ${COMPOSED_SAY.maxMustUseChars} characters), e.g. "了" or "要是…就…"`);
+            } else if (Array.isArray(ex)) {
+              ex.forEach((e, i) => {
+                const h = typeof e === 'string' ? e : (e as { hanzi?: unknown } | null)?.hanzi;
+                if (str(h) && !usesAll(h, b.must_use as string)) this.push(`${where}.examples[${i}]: doesn't use "${b.must_use}" (must_use) — every example should`);
+              });
+            }
+          }
+          if (b.model_before === true) this.push(`${where}.model_before: a respond turn plays its examples after the turn`);
+        }
+        if (check !== 'respond' && (b.expect !== undefined || b.examples !== undefined || b.must_use !== undefined)) {
+          this.push(`${where}: "expect", "examples" and "must_use" belong to check "respond"`);
+        }
+        if (b.question !== undefined && check !== 'repeat') {
+          this.zhText(`${where}.question`, b.question);
+          if (str(b.question) && [...b.question].length > COMPOSED_SAY.maxQuestionChars) this.push(`${where}.question: at most ${COMPOSED_SAY.maxQuestionChars} characters`);
+        } else if (b.question !== undefined) this.push(`${where}.question: only with check "any_of" or "respond" (a repeat turn says "prompt")`);
         if (b.prompt !== undefined) {
           this.zhText(`${where}.prompt`, b.prompt);
           if (str(b.prompt) && [...b.prompt].length > COMPOSED_SAY.maxPromptChars) this.push(`${where}.prompt: a short line (at most ${COMPOSED_SAY.maxPromptChars} characters), e.g. "你来说：" or "你应该说："`);
         }
         this.count(`${where}.times`, b.times, 1, COMPOSED_SAY.maxTimes);
-        const times = isInt(b.times, 1, COMPOSED_SAY.maxTimes) ? (b.times as number) : COMPOSED_SAY.times;
+        const times = isInt(b.times, 1, COMPOSED_SAY.maxTimes) ? (b.times as number) : check === 'respond' ? COMPOSED_SAY.respondTimes : COMPOSED_SAY.times;
         this.count(`${where}.max_tries`, b.max_tries, times, COMPOSED_SAY.maxTriesLimit);
         if (b.listen_ms !== undefined && !isInt(b.listen_ms, COMPOSED_SAY.minListenMs, COMPOSED_SAY.maxListenMs)) {
           this.push(`${where}.listen_ms: whole milliseconds ${COMPOSED_SAY.minListenMs}–${COMPOSED_SAY.maxListenMs}`);
@@ -916,6 +1043,21 @@ class Checker {
         return;
     }
   }
+}
+
+/**
+ * A respond turn's `must_use` in a sentence: every piece of it ("要是…就…" → 要是, 就), in order. Pure (the
+ * validator checks the examples with it; the judge sends an answer without it to Claude, never Jev's quick ✓).
+ */
+export function usesAll(sentence: string, mustUse: string): boolean {
+  const pieces = mustUse.split(/…+|\.{2,}|\s+/).map((p) => p.trim()).filter(Boolean);
+  let from = 0;
+  for (const p of pieces) {
+    const at = sentence.indexOf(p, from);
+    if (at < 0) return false;
+    from = at + p.length;
+  }
+  return true;
 }
 
 /** The plan's own shape (blocks, fields, limits) — before compiling. */
@@ -965,7 +1107,11 @@ export interface ComposedPreview {
   /** The transcript as the player shows it, timed with estimated clip lengths (a lesson clip: "🎙 label" + what was said). */
   transcript: Array<{ at: string; text: string; pinyin?: string; english?: string; repeat?: string; clip?: string }>;
   /** The learner's turns (say blocks), timed with the estimate. */
-  say_points: Array<{ at: string; hanzi: string; pinyin?: string; english?: string; check: string; times: number; max_tries: number; listen_ms: number; model: 'before' | 'after' }>;
+  say_points: Array<{
+    at: string; hanzi: string; pinyin?: string; english?: string; check: string; times: number; max_tries: number; listen_ms: number; model: 'before' | 'after';
+    /** any_of: the accepted sentences; respond: the question, what a valid answer does, the examples, the must-use word. */
+    answers?: string[]; question?: string; expect?: string; examples?: string[]; must_use?: string;
+  }>;
   /** Distinct clips to record (the TTS cost) and script segments. */
   clips: number;
   segments: number;
@@ -1038,6 +1184,11 @@ export function previewComposedLesson(
       max_tries: p.max_tries,
       listen_ms: p.listen_ms,
       model: p.model_start_ms < p.at_ms ? ('before' as const) : ('after' as const),
+      ...(p.answers ? { answers: p.answers } : {}),
+      ...(p.question ? { question: p.question } : {}),
+      ...(p.expect ? { expect: p.expect } : {}),
+      ...(p.examples ? { examples: p.examples.map((e) => e.hanzi) } : {}),
+      ...(p.must_use ? { must_use: p.must_use } : {}),
     })),
     clips: unique.length,
     segments: script.segments.length,
@@ -1073,7 +1224,12 @@ export function composedPlanLines(plan: ComposedPlan): Array<{ hanzi: string; pi
       case 'exchange': b.lines.forEach(add); break;
       case 'retell': retellSentences(b).forEach(add); break;
       case 'recall': add({ hanzi: b.hanzi, pinyin: b.pinyin, english: b.english }); break;
-      case 'say': add(b); break;
+      case 'say':
+        if (b.check === 'respond') {
+          if (str(b.question)) add({ hanzi: b.question, english: b.english });
+          sayExamplesOf(b).forEach(add);
+        } else add(sayModelLine(b));
+        break;
       default: break;
     }
   }
