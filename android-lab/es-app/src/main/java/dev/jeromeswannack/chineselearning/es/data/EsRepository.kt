@@ -180,11 +180,14 @@ class EsRepository(
         val decks = coroutineScope { list.map { d -> async { gate.withPermit { api.deck(d.id) } } }.awaitAll() }.filterNotNull()
         val notes = decks.flatMap { d -> d.notes.map { noteEntity(it, d.id) } }
         val serverCards = decks.flatMap { d -> d.notes.flatMap { n -> n.cards.map { CardEntity(it.id, n.id, d.id, it.card_type) } } }
+        val glosses = decks.flatMap { d -> d.notes.mapNotNull { n -> n.english_gloss?.trim()?.takeIf { it.isNotEmpty() }?.let { EsNoteGlossEntity(n.id, it) } } }
         db.withTransaction {
             dao.clearDecks()
             dao.upsertDecks(decks.map(::deckEntity))
             dao.clearNotes()
             notes.chunked(500).forEach { dao.upsertNotes(it) }
+            dao.clearGlosses()
+            glosses.chunked(500).forEach { dao.upsertGlosses(it) }
             val keep = serverCards.mapTo(HashSet()) { it.id }
             val placed = dao.cardPlacements().associateBy { it.id }
             placed.keys.filter { it !in keep }.chunked(500).forEach { dao.deleteCards(it) }
@@ -294,6 +297,11 @@ class EsRepository(
 
     suspend fun notesById(ids: Collection<String>): Map<String, NoteEntity> = withContext(Dispatchers.IO) {
         ids.toList().chunked(500).flatMap { dao.notes(it) }.associateBy { it.id }
+    }
+
+    /** Note id → its English gloss (only the notes that have one). */
+    suspend fun englishGlosses(noteIds: Collection<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        noteIds.toList().chunked(500).flatMap { dao.glosses(it) }.associate { it.noteId to it.english }
     }
 
     // ---------------- audio (offline: every clip is downloaded after a sync) ----------------
