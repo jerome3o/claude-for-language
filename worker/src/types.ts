@@ -279,7 +279,7 @@ export interface User {
   sentence_style?: string | null;
   /** "Tone check" (migration 0184): fussy | normal | off; NULL = fussy (shared/pronunciation/toneCheck.ts). */
   tone_check?: string | null;
-  // JSON "Listening speed" (shared/study/listeningSpeed.ts; migration 0189), NULL = as made.
+  // JSON "Listening speed" (shared/study/listeningSpeed.ts; migration 0190), NULL = as made.
   listening_speed?: string | null;
   /** JSON array of the conversation voices this account plays (migration 0078);
    * NULL = the admin's selection, else the shipped defaults (shared/lesson/voices.ts). */

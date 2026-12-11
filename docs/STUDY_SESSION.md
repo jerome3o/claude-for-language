@@ -4355,7 +4355,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
 ## Listening speed (how fast card audio plays)
 
 Jerome (Dec 2026): "I'm getting better at hearing things — I'd like to start speeding the audio up, and keep speeding
-it up a little over time." Settings → Study → **Listening speed** (per account, `users.listening_speed`, migration 0189):
+it up a little over time." Settings → Study → **Listening speed** (per account, `users.listening_speed`, migration 0190):
 
 - A slider **50 % – 100 % of natural speech** (5-point steps), or **"As made"** (the default: each clip at the speed it
   was made — older clips 60 %, newer ones 80 % since the card speed went to 0.8). Every stored card clip — the word,

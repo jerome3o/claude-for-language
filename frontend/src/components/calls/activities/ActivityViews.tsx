@@ -36,6 +36,8 @@ import { BillView } from './BillView';
 import { ScenarioView } from './ScenarioView';
 import { ShowMeView } from './ShowMeView';
 import { TwentyView } from './TwentyView';
+import { ShopView } from './ShopView';
+import { DrawView } from './DrawView';
 
 // Lazy: the 🤝 in-person guest page (no account) renders these views and never adds a card.
 const AddChunkModal = lazy(() => import('../../AddChunkModal').then((m) => ({ default: m.AddChunkModal })));
@@ -101,6 +103,10 @@ export function ActivityBody(p: BodyProps) {
       return <ShowMeView {...p} spec={p.session.spec} />;
     case 'twenty':
       return <TwentyView {...p} spec={p.session.spec} />;
+    case 'shop':
+      return <ShopView {...p} spec={p.session.spec} />;
+    case 'draw':
+      return <DrawView {...p} spec={p.session.spec} />;
     default:
       // A kind from a newer room: never crash — say so.
       return (

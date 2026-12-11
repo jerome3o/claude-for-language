@@ -601,6 +601,54 @@ describe('CallRoom: 👉 show me (指一指) + ❓ twenty questions (猜猜我�
   });
 });
 
+describe('CallRoom: 🛒 shopkeeper (卖东西) + ✏️ draw what I say (我说你画)', () => {
+  it('shop: the tutor sells, the student buys and counters; done shopping is scored and kept', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'shop-little-shop' });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(s, { type: 'shop_item', name: '水', price: 5 });
+    expect(t.of('activity').at(-1)!.session!.data.items).toEqual([]);
+    await act(t, { type: 'shop_item', name: '矿泉水', price: 5 });
+    await act(t, { type: 'shop_item', name: '饼干', price: 10 });
+    const items = s.of('activity').at(-1)!.session!.data.items!;
+    await act(s, { type: 'shop_offer', item: items[0].id, side: 'a', price: 4 });
+    await act(t, { type: 'shop_deal', item: items[0].id });
+    await act(s, { type: 'shop_offer', item: items[1].id, side: 'a', price: 8 });
+    await act(t, { type: 'shop_deal', item: items[1].id });
+    await act(s, { type: 'shop_assign', item: items[0].id, want: 0 });
+    await act(s, { type: 'shop_assign', item: items[1].id, want: 1 });
+    await act(s, { type: 'reveal' });
+    // 15 → 12 is 20% off (aim 20) → ★★★.
+    expect(t.of('activity').at(-1)!.session!.results).toMatchObject([{ correct: true, answer: '20', items_right: 3 }]);
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3 }]);
+    await act(s, { type: 'finish' });
+    await say(s, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ summary_json: string }>('SELECT summary_json FROM call_activities');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ shop: { rounds: 1, done: 1, avg_off: 20 } });
+  });
+
+  it('draw: the tutor draws (strokes travel to both), done, the student ticks; a bad stroke is refused', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'draw-things-places' });
+    const started = s.of('activity').at(-1)!.session!;
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(s, { type: 'draw_stroke', c: 0, p: [10, 10, 20, 20] });
+    await act(t, { type: 'draw_stroke', c: 0, p: [10, 10, 2000, 20] });
+    await act(t, { type: 'draw_stroke', c: 1, p: [800, 100, 820, 120, 840, 100] });
+    expect(s.of('activity').at(-1)!.session!.data.strokes).toEqual([{ c: 1, p: [800, 100, 820, 120, 840, 100] }]);
+    await act(t, { type: 'reveal' });
+    for (const id of ['sun:what', 'sun:where', 'flower:what', 'flower:count', 'flower:where', 'cat:what', 'cat:where']) await act(s, { type: 'draw_tick', item: id, on: true });
+    expect(t.of('activity').at(-1)!.session!.results).toMatchObject([{ items_right: 7, items_total: 7, correct: true }]);
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3 }]);
+  });
+});
+
 describe('CallRoom: errands (🚕 打滴滴 · 🏨 酒店)', () => {
   it('each fills only their own form; values checked, floods dropped; Done (either) scores both forms; close keeps the summary', async () => {
     vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });

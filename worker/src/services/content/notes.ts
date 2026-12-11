@@ -20,7 +20,7 @@ import type { Background, CreateNoteOptions, NoteInput, NotePatch, UpdateNoteOpt
 import { dropStaleIssues, queueNoteCheck } from '../card-check';
 import { clearWordTags, queueWordTags } from '../word-tags-ai';
 import { deleteUnreferencedNoteImages, illustrateNewNotes } from '../note-images';
-import { cardTextProblems } from '@shared/cards';
+import { cardTextProblems, sentenceScriptProblem } from '@shared/cards';
 import { toLongTermPref } from '@shared/decks/long-term';
 
 /**
@@ -33,7 +33,9 @@ export function noteInputProblem(input: Partial<NoteInput>): string | null {
   if (!input.pinyin?.trim()) return 'pinyin is required';
   if (!input.english?.trim()) return 'english is required';
   const problems = cardTextProblems({ hanzi: input.hanzi.trim(), pinyin: input.pinyin, sentence_clue: input.sentence_clue });
-  return problems.length ? problems.map(p => p.message).join('; ') : null;
+  if (problems.length) return problems.map(p => p.message).join('; ');
+  // The example sentence is Chinese characters only (shared/cards/sentenceScript.ts): a stray foreign word is read aloud.
+  return input.sentence_clue ? sentenceScriptProblem(input.sentence_clue, { word: input.hanzi }) : null;
 }
 
 function cleanInput(input: NoteInput): NoteInput {
@@ -170,6 +172,11 @@ export async function updateNote(
   }
   const problems = cardTextProblems({ hanzi: patch.hanzi?.trim(), pinyin: patch.pinyin, sentence_clue: patch.sentence_clue });
   if (problems.length) throw new ContentError(problems.map(p => p.message).join('; '));
+  // A NEW example sentence must be Chinese characters only (an unchanged old one never blocks another edit).
+  if (patch.sentence_clue && patch.sentence_clue.trim() !== (before.sentence_clue ?? '').trim()) {
+    const script = sentenceScriptProblem(patch.sentence_clue, { word: patch.hanzi ?? before.hanzi });
+    if (script) throw new ContentError(script);
+  }
 
   const note = await db.updateNote(env.DB, noteId, {
     hanzi: patch.hanzi?.trim(),

@@ -1,5 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { structuredCall } from './structured-call';
+import { sentenceScriptProblem } from '@shared/cards/sentenceScript';
 import { isContrivedSentence } from '@shared/study/sentenceFocus';
 import { SIMPLE_SENTENCE_MAX_HAN, simpleSentenceMaxHan, simpleSentenceProblems } from '@shared/study/sentenceSimplicity';
 import { simpleLevelMaxHan } from '@shared/study/sentenceLevel';
@@ -131,6 +132,7 @@ HARD REQUIREMENTS
 4. Pinyin uses tone marks (nǐ hǎo), never tone numbers. Multi-syllable words stay together (zhège, not zhè ge).
 5. The English translation is natural English, not a gloss.
 6. Every sentence is something a native speaker would naturally say or write in real life. Use the word in its most common meaning(s) and its usual collocations. Never build a sentence to show off another word: no sentence exists to squeeze in a look-alike, a homophone, a similar-sounding word, a near-synonym or another word sharing a character with the target. If a sentence sounds like a textbook exercise rather than something people say, replace it.
+7. The Chinese is written in Chinese characters only: never an English, French or any other foreign word inside it (她能原谅你一次就不错了, never 她connais原谅你一次就不错了) — the voice reads the letters aloud. Digits are fine; so are loan words Chinese really writes in letters (KTV, WiFi).
 
 KEEP THEM SIMPLE
 - Every sentence is short and easy to follow by ear: about 6-14 Chinese characters, never more than ${SIMPLE_SENTENCE_MAX_HAN} (a long target word may add its own length).
@@ -298,6 +300,8 @@ export function keepSimpleSentences(
   const structures = input.structures || [];
   return sentences
     .filter((s) => !word || bare(s.hanzi).includes(word))
+    // Chinese characters only: a stray foreign word (她connais原谅你…) is read aloud and missing from the pinyin.
+    .filter((s) => !sentenceScriptProblem(s.hanzi, { word: input.hanzi }))
     .filter((s) => !!input.customPrompt || simpleSentenceProblems(s.hanzi, input.hanzi).length === 0)
     .map((s) => {
       const listed = s.structure ? structures.find((x) => x.name === s.structure) : undefined;
