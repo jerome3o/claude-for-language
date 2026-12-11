@@ -240,11 +240,22 @@ export function registerAdminTools(ctx: ToolContext): void {
             enabled: z.boolean().optional(),
             max_rpm: z.number().int().min(1).max(600).optional().describe('Hard cap on requests per minute (Azure F0 allows 20 / 60 s).'),
             voices: z.object({ default: z.string().optional(), female: z.string().optional(), male: z.string().optional() }).optional(),
-            speed_factor: z.number().min(0).max(2).optional().describe('Card clips: rate = 1 + (app speed 0.6 − 1) × factor.'),
+            speed_factor: z.number().min(0).max(2).optional().describe('Card clips: rate = 1 + (card speed − 1) × factor (Azure 0.75: 0.8 → 0.85, 0.6 → 0.7).'),
             conversation_rate: z.number().min(0.25).max(2).optional().describe("The provider's own rate for conversation exercises when the learner hasn't picked one (1 = natural; sounds natural ~0.6–1.2; defaults MiniMax 0.85, Azure 0.75, Google 0.8)."),
           }),
         )
         .optional(),
+      card_speed: z
+        .number()
+        .min(0.5)
+        .max(1)
+        .optional()
+        .describe('The speed NEW stored clips (words, card sentences, example sentences) are made at, MiniMax\'s scale (1 = natural; default 0.8 since Dec 2026, 0.6 before). Clips made at an accepted_card_speeds speed stay current — changing it never remakes a clip; the devices play every clip at the learner\'s listening speed.'),
+      accepted_card_speeds: z
+        .array(z.number().min(0.5).max(2))
+        .max(4)
+        .optional()
+        .describe('Older card speeds whose clips stay current (default [0.6]). Taking a speed OUT makes every clip made at it old voice — the backfill would remake them all (~165k for 0.6): never without Jerome asking.'),
       voice_pool: z
         .array(
           z.union([
@@ -266,7 +277,7 @@ export function registerAdminTools(ctx: ToolContext): void {
       guard(async () => {
         if (reset) return jsonResult(await api.put('/api/admin/audio/settings', { reset: true }));
         const body = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
-        if (Object.keys(body).length === 0) return errorResult('Nothing to change: pass stored_order, live_order, upgrade_backup_clips, upgrade_backup_window_days, providers, voice_pool or reset.');
+        if (Object.keys(body).length === 0) return errorResult('Nothing to change: pass stored_order, live_order, upgrade_backup_clips, upgrade_backup_window_days, providers, voice_pool, card_speed, accepted_card_speeds or reset.');
         return jsonResult(await api.put('/api/admin/audio/settings', body));
       })
   );

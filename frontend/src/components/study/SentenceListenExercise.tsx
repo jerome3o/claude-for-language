@@ -46,6 +46,7 @@ import { SENTENCE_HIDE_TITLE } from '@shared/study/sentenceHistory';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import { resolveNoteAudioSource } from '../../hooks/useAudio';
 import { createAudioPlayer } from '../../utils/audioPlayback';
+import { listeningRateFor } from '../../services/listeningSpeed';
 import { getCachedAudio } from '../../services/audioCache';
 import { checkLessonAnswer } from '../../services/answerCheck';
 import { track } from '../../services/analytics';
@@ -124,7 +125,8 @@ export function SentenceListenExercise({
     if (!playerRef.current) playerRef.current = createAudioPlayer();
     const player = playerRef.current;
     const id = player.claim();
-    player.setRate(rate);
+    // "Listening speed" (services/listeningSpeed.ts): 1× here is his listening speed for this clip; 🐢 slows that.
+    player.setRate(rate * listeningRateFor(url));
     const offline = !latest.current.online;
     const source: Promise<Blob | string | null> = offline ? getCachedAudio(url).catch(() => null) : resolveNoteAudioSource(url, API_BASE).catch(() => null);
     void source.then((src) => {

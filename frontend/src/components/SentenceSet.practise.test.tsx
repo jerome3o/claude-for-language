@@ -4,7 +4,7 @@
  * translate mode (EN) takes the sentence on the device, asks Claude's answer check about anything
  * else, falls back to "Check online…" without one, and reveals the Chinese; only right takes count.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { instantRoute } from '@shared/instant-feedback';
@@ -108,6 +108,11 @@ async function render(practise = true) {
   await act(async () => root.render(<SentenceSet noteId="n1" word="银行" compact practise={practise} showingKey="c1" onPractiseRight={onRight} onRowCount={onCount} />));
   await flush();
 }
+
+// The first import of SentenceSet is slow on a cold run (it pulls in the whole sentence UI): once, up front.
+beforeAll(async () => {
+  await import('./SentenceSet');
+}, 60_000);
 
 beforeEach(() => {
   host = document.createElement('div');

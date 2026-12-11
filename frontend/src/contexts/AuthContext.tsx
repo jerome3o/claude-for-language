@@ -4,6 +4,7 @@ import { writeNewCardOrder } from '../services/newCardOrder';
 import { writeDayRolloverHour } from '../services/studyDay';
 import { writeSentenceStyle } from '../services/sentenceStyle';
 import { writeToneCheckMode } from '../services/toneCheck';
+import { writeListeningSpeed } from '../services/listeningSpeed';
 import { writeBurySiblings } from '../services/burySiblings';
 import { writeSkipHandwriting } from '../services/skipHandwriting';
 import { writeRevisionBoxMinutes } from '../services/revisionBox';
@@ -96,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       writeDayRolloverHour(userData);
       writeSentenceStyle(userData);
       writeToneCheckMode(userData);
+      writeListeningSpeed(userData as { listening_speed?: unknown });
       writeBurySiblings(userData as { bury_siblings?: unknown });
       writeSkipHandwriting(userData as { skip_handwriting?: unknown });
       writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
@@ -193,6 +195,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeDayRolloverHour(userData);
         writeSentenceStyle(userData);
         writeToneCheckMode(userData);
+        writeListeningSpeed(userData as { listening_speed?: unknown });
+      writeListeningSpeed(userData as { listening_speed?: unknown });
         writeBurySiblings(userData as { bury_siblings?: unknown });
         writeSkipHandwriting(userData as { skip_handwriting?: unknown });
         writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });

@@ -539,3 +539,72 @@
 .sentence-round-word:active {
   background: rgba(37, 99, 235, 0.18);
 }
+
+/* 🔁 New audio → pick a voice + speed (SentenceAudioPicker.tsx; docs/AUDIO.md "Pick the voice and speed") */
+.sentence-pick-title {
+  margin-top: 0.5rem;
+}
+.sentence-pick-label {
+  display: block;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  margin: 0.75rem 0 0.35rem;
+}
+.sentence-pick-voices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.sentence-pick-voice {
+  min-height: 40px;
+  padding: 0.4rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border, #d1d5db);
+  background: var(--surface, #fff);
+  color: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.sentence-pick-voice.is-on {
+  border-color: var(--primary, #2563eb);
+  background: var(--primary-light, #eff6ff);
+  font-weight: 600;
+}
+.sentence-pick-now {
+  font-weight: 400;
+  opacity: 0.75;
+  font-size: 0.8125rem;
+}
+.sentence-pick-slider {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+.sentence-pick-slider input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  accent-color: var(--primary, #2563eb);
+}
+.sentence-pick-note {
+  font-size: 0.8125rem;
+  margin: 0.25rem 0 0;
+}
+.sentence-pick-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.sentence-pick-actions .btn {
+  flex: 1;
+  min-height: 44px;
+}
+.sentence-pick-footer {
+  display: flex;
+  gap: 0.5rem;
+}
+.sentence-pick-footer .btn {
+  flex: 1;
+  min-height: 44px;
+}

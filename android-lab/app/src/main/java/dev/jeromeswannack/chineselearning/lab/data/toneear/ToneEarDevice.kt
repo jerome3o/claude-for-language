@@ -141,7 +141,8 @@ class ToneEarAppHost(private val app: LabApp) : ToneEarHost {
     override fun playWord(key: String?, rate: Float) {
         stopPlayer()
         if (key == null) return
-        app.audio.playClip(key, online(), rate.toDouble())
+        // Tone ear judges pitch at the speed it was made: never the listening speed (docs/AUDIO.md "Listening speed").
+        app.audio.playClip(key, online(), rate.toDouble(), listening = false)
     }
 
     override fun playSentence(text: String, rate: Float) {

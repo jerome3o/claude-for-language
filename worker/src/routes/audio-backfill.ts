@@ -114,7 +114,7 @@ export function upgradeWindowView(
 routes.get('/admin/audio/backfill', async (c) => {
   const now = Date.now();
   const config = await loadTtsConfig(c.env);
-  const settings = ttsSettings(c.env, config.providers.minimax.voices.default);
+  const settings = ttsSettings(c.env, config.providers.minimax.voices.default, config);
   const policy = await storedClipPolicy(c.env);
   const upgradeWindow = await upgradeWindowFor(c.env.DB, policy.upgradeWindow, now, c.env.ADMIN_EMAIL);
   // Read-only "what would a window of N days cost?" (whatever the settings are now).
@@ -304,7 +304,7 @@ routes.post('/admin/audio/compare', async (c) => {
   } catch {
     // default text
   }
-  const settings = ttsSettings(c.env);
+  const settings = ttsSettings(c.env, undefined, await loadTtsConfig(c.env));
   const out: Array<{ model: string; speed: number; seconds: number | null; error?: string }> = [];
   for (const model of ['speech-02-hd', TTS_MODEL]) {
     for (const speed of [settings.speed, 1]) {

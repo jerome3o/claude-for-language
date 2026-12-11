@@ -163,6 +163,12 @@ describe('rate limits', () => {
     expect(isClipRemake('POST', '/api/sentences/s1-card/regenerate-audio')).toBe(true);
     expect(isClipRemake('POST', '/api/sentences/s1/ensure-audio')).toBe(false);
     expect(isClipRemake('POST', '/api/practice/tts')).toBe(false);
+    // The voice + speed picker: a preview is a provider call, "Use this" counts too; choices / discard are free.
+    expect(isClipRemake('POST', '/api/sentences/s1/audio-preview')).toBe(true);
+    expect(isClipRemake('POST', '/api/sentences/s1-card/audio-preview/use')).toBe(true);
+    expect(isClipRemake('POST', '/api/sentences/s1/audio-preview/discard')).toBe(false);
+    expect(isClipRemake('GET', '/api/sentences/s1/audio-choices')).toBe(false);
+    expect(costGroupFor('POST', '/api/sentences/s1/audio-preview')).toBe('tts');
     const a = app({ id: 'u1' });
     for (let i = 0; i < CLIP_REMAKE_PER_HOUR; i++) expect((await post(a, '/api/sentences/s1/regenerate-audio')).status).toBe(200);
     const res = await post(a, '/api/sentences/s2/regenerate-audio');

@@ -293,6 +293,22 @@ export function AdminAudioPage() {
           </span>
         </label>
 
+        <label className="audio-field audio-window-field">
+          <span>Card speed — new stored clips (MiniMax's scale, 1 = natural)</span>
+          <select
+            value={draft.card_speed ?? 0.8}
+            onChange={(e) => update((c) => { c.card_speed = Number(e.target.value); })}
+            data-testid="audio-card-speed"
+          >
+            {[0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1].map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+          <span className="audio-muted">
+            Words, card sentences and example sentences made from now on. Clips made at {(draft.accepted_card_speeds ?? []).join(', ') || 'no older speed'} stay
+            current (never remade); the devices play every clip at the learner's listening speed whatever it was made at
+            (docs/AUDIO.md "Card speed").
+          </span>
+        </label>
+
         <BacklogCard />
 
         <div className="page-footer audio-footer">

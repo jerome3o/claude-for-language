@@ -247,13 +247,10 @@ class SentenceActions(
      */
     val ensureAudio: (suspend (sentenceId: String) -> String?)? = null,
     /**
-     * 🔁 New audio in a sentence's long-press menu (docs/AUDIO.md "New audio on one sentence"): the row's clip
-     * remade now; [NewAudioResult.Ready] carries the new key (already on the device). `where` = list | round
-     * (analytics). Null = no server side here (no action in the menu).
+     * 🔁 New audio in a sentence's long-press menu (docs/AUDIO.md "Pick the voice and speed"): the voice + speed
+     * picker's steps ([SentencePickOps]). Null = no server side here (no action in the menu).
      */
-    val newAudio: (suspend (sentenceId: String, where: String) -> NewAudioResult)? = null,
-    /** Its label: "🔁 New audio", or "· another voice" with a voice pool of 2+ (core SentenceHistory.newAudioLabel). */
-    val newAudioLabel: String = SentenceHistory.NEW_AUDIO,
+    val newAudio: SentencePickOps? = null,
     val cachedExplanation: suspend (SentenceRow) -> SentenceExplanation? = { null },
     val explain: suspend (SentenceRow) -> SentenceExplanation = { error("offline") },
     /** The English this device holds for a row without one (offline), or null. */
@@ -398,7 +395,7 @@ fun SentenceList(
     }
 
     // 🔁 New audio (the long-press menu): made, the sheet closes and the new clip plays.
-    val newAudio = rememberSentenceNewAudio(s.newAudio, online, "list", s.newAudioLabel) { _, key ->
+    val newAudio = rememberSentenceNewAudio(s.newAudio, online, "list") { _, key ->
         val row = hiding
         hiding = null
         onPlay(key, row?.hanzi.orEmpty())

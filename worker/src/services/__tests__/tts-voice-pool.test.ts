@@ -9,7 +9,7 @@ import { createSqliteD1, type SqliteD1 } from './sqlite-d1';
 import { backfillCounts, selectBackfill } from '../tts/backfill';
 import { backfillFinds, clipIsCurrent, ensureClip, poolVoiceFor, type TtsFn } from '../tts/clips';
 import { clipSignature, settingsHash, TTS_MODEL, ttsSettings } from '../tts/settings';
-import { buildStoredClipPolicy, clearTtsConfigCache, saveTtsConfig, voicePoolSpecs, type StoredClipPolicy } from '../tts/config';
+import { buildStoredClipPolicy, clearTtsConfigCache, saveTtsConfig, storedClipHash, voicePoolSpecs, type StoredClipPolicy } from '../tts/config';
 import { cloneTtsConfig, HOUSE_MINIMAX_VOICE, type TtsConfig } from '@shared/tts';
 import type { TTSOptions } from '../audio';
 import { listMiniMaxSystemVoices } from '../tts/providers';
@@ -68,14 +68,19 @@ function sentence(db: SqliteD1, id: string, noteId: string, hanzi: string, hash:
 describe('the pool in the stored-clip policy', () => {
   it('the house voice hash is unchanged and first; pool voices add their own hashes', () => {
     expect(HOUSE_ONLY.hashes.minimax).toBe(SETTINGS.hash);
-    expect(HOUSE_ONLY.acceptableHashes).toEqual([SETTINGS.hash, HOUSE_ONLY.hashes.azure]);
+    // + the clips made at the older card speed (0.6; docs/AUDIO.md "Card speed") stay current.
+    const house06 = settingsHash(TTS_MODEL, HOUSE_MINIMAX_VOICE, 0.6);
+    expect(HOUSE_ONLY.acceptableHashes).toEqual([SETTINGS.hash, house06, HOUSE_ONLY.hashes.azure, storedClipHash('azure', config(), {}, 0.6)]);
     expect(BIG_POOL.hashes.minimax).toBe(SETTINGS.hash);
     expect(BIG_POOL.pool.map((v) => v.id)).toEqual([HOUSE_MINIMAX_VOICE, `${M}News_Anchor`, `${M}Gentleman`, `${M}Mature_Woman`, `${M}Sincere_Adult`]);
     expect(BIG_POOL.pool[0].hash).toBe(SETTINGS.hash);
     expect(BIG_POOL.acceptableHashes).toContain(settingsHash(TTS_MODEL, `${M}News_Anchor`, SETTINGS.speed));
     // A speed factor goes into the voice's speed (and so its hash).
-    expect(BIG_POOL.pool[4]).toMatchObject({ speed: 0.54, hash: settingsHash(TTS_MODEL, `${M}Sincere_Adult`, 0.54) });
-    expect(BIG_POOL.acceptableHashes).toHaveLength(6);
+    expect(BIG_POOL.pool[4]).toMatchObject({ speed: 0.72, hash: settingsHash(TTS_MODEL, `${M}Sincere_Adult`, 0.72) });
+    // Every pool voice at the older card speed too (0.6 × its factor).
+    expect(BIG_POOL.acceptableHashes).toContain(settingsHash(TTS_MODEL, `${M}Sincere_Adult`, 0.54));
+    expect(BIG_POOL.acceptableHashes).toContain(settingsHash(TTS_MODEL, `${M}News_Anchor`, 0.6));
+    expect(BIG_POOL.acceptableHashes).toHaveLength(12);
   });
 
   it('voicePoolSpecs follows TTS_SPEED_OVERRIDE like the house voice', () => {
