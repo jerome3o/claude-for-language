@@ -117,9 +117,13 @@ export function flushGameFeedbackMarks(post = resolveGameFeedbackItem): Promise<
  * "✓ Got it" / undo: kept on the device at once (the cached history changes too), posted when online. Returns the history
  * with the mark (null when nothing is cached). Never throws.
  */
+let lastAt = 0;
+
 export async function markGameFeedback(id: string, resolved: boolean, online = typeof navigator === 'undefined' || navigator.onLine): Promise<GameHistory | null> {
+  // Strictly increasing, so marks made in the same millisecond still go up in the order they were made.
+  const at = (lastAt = Math.max(Date.now(), lastAt + 1));
   try {
-    await hdb().marks.put({ id, resolved, at: Date.now() });
+    await hdb().marks.put({ id, resolved, at });
   } catch (err) {
     console.error('[game-history] could not save the mark', err);
   }
