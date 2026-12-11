@@ -287,12 +287,12 @@ testAuth.post('/call-lesson-report', async (c) => {
 
 /**
  * POST /api/test/game-feedback — run the call queue's `game_feedback` job now (the stand-in answers; E2E + screenshots
- * don't wait for the queue). Body: { call_id }.
+ * don't wait for the queue). Body: { call_id, in_person? } (🤝 an in-person game's id).
  */
 testAuth.post('/game-feedback', async (c) => {
-  const b = await c.req.json<{ call_id: string }>();
+  const b = await c.req.json<{ call_id: string; in_person?: boolean }>();
   const { runGameFeedback } = await import('../services/calls/game-feedback');
-  return c.json(await runGameFeedback(c.env, b.call_id));
+  return c.json(await runGameFeedback(c.env, b.call_id, {}, { inPerson: b.in_person === true }));
 });
 
 /**

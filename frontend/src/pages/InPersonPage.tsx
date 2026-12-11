@@ -8,11 +8,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { findActivity, starText, type GameBest } from '@shared/call-activities';
 import { buildDirectionsSpec } from '@shared/directions/spec';
-import { guestLink, inPersonGames } from '@shared/in-person';
+import { IN_PERSON_ENGLISH_CAVEAT, guestLink, inPersonGames } from '@shared/in-person';
 import { ActivityPickerSheet } from '../components/calls/activities/ActivityPickerSheet';
 import { useGameHistory } from '../hooks/useGameHistory';
 import { createInPersonGame, getInPersonBests, listInPersonGames, type InPersonGame } from '../api/inPerson';
-import { isRecordingSupported, prepareMic } from '../services/inPerson/recording';
+import { askMic, isRecordingSupported, prepareMic } from '../services/inPerson/recording';
 import { track } from '../services/analytics';
 // The call's sheet and tile styles (the picker, the game tile).
 import './CallPage.css';
@@ -20,6 +20,16 @@ import '../components/inPerson/inPerson.css';
 
 const RECORD_KEY = 'in-person-record';
 export const linkKey = (id: string) => `in-person-link:${id}`;
+
+/** 🇨🇳 Chinese only in person: its own switch on this phone, ON by default (the host can turn it off in the setup). */
+const CHINESE_ONLY_KEY = 'in-person-chinese-only';
+function loadChineseOnly(): boolean {
+  try {
+    return localStorage.getItem(CHINESE_ONLY_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
 
 function loadRecord(): boolean {
   try {
@@ -40,6 +50,7 @@ export function InPersonPage() {
   const [picking, setPicking] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   const [record, setRecord] = useState(loadRecord);
+  const [chineseOnly, setChineseOnly] = useState(loadChineseOnly);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bests, setBests] = useState<Record<string, GameBest>>({});
@@ -66,19 +77,22 @@ export function InPersonPage() {
     try {
       try {
         localStorage.setItem(RECORD_KEY, record ? '1' : '0');
+        localStorage.setItem(CHINESE_ONLY_KEY, chineseOnly ? '1' : '0');
       } catch {
         /* private mode */
       }
-      const res = await createInPersonGame(chosen, record);
-      // Ask for the microphone now, from this tap (it records once they press Ready).
+      const scored = !!spec && spec.kind !== 'roleplay';
+      const res = await createInPersonGame(chosen, record, chineseOnly && scored);
+      // Ask for the microphone now, from this tap (it records once they press Ready; it listens for 🇬🇧 / 🎲 in a scored game).
       if (record) await prepareMic(res.game.id);
+      else if (scored) await askMic();
       const link = guestLink(res.app_url || window.location.origin, res.token);
       try {
         sessionStorage.setItem(linkKey(res.game.id), link);
       } catch {
         /* private mode: the page offers a new link */
       }
-      track('in_person.start', { activity_kind: res.game.kind, record });
+      track('in_person.start', { activity_kind: res.game.kind, record, chinese_only: chineseOnly && scored });
       navigate(`/in-person/${res.game.id}`, { state: { link } });
     } catch (err) {
       setError(navigator.onLine === false ? 'You’re offline — an in-person game needs the internet on both phones.' : err instanceof Error ? err.message : 'Couldn’t start it');
@@ -165,6 +179,16 @@ export function InPersonPage() {
                   <span className="ip-muted block">They’re told before they press Ready. Only you can play it back.</span>
                 </span>
               </label>
+              {spec.kind !== 'roleplay' && (
+                <label className="ip-check" data-testid="in-person-chinese-only">
+                  <input type="checkbox" checked={chineseOnly} onChange={(e) => setChineseOnly(e.target.checked)} data-testid="in-person-chinese-only-switch" />
+                  <span>
+                    🇨🇳 Chinese only <span className="ip-muted">(English costs a star)</span>
+                    <span className="ip-muted block">Your phone listens for English while you play — and gives you a quick ✓ / ● per round, with tips after the game in its 🕘 History.</span>
+                    <span className="ip-muted block" data-testid="in-person-caveat">{IN_PERSON_ENGLISH_CAVEAT}</span>
+                  </span>
+                </label>
+              )}
               {error && <p className="ip-error" role="alert">{error}</p>}
               <div className="sheet-footer ip-setup-footer">
                 <button type="button" className="ip-secondary" onClick={() => setChosen(null)} disabled={busy}>Cancel</button>

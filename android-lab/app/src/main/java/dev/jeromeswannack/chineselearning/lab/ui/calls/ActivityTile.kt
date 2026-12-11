@@ -187,6 +187,8 @@ fun ActivityTile(
     englishCheck: String = "off",
     /** 🎲 Game feedback: this round's chip (good | later | checking | none; null = none) — the student's phone. */
     roundVerdict: String? = null,
+    /** 🤝 In person: ONE phone in a room listens — the flags carry the caveat; the ● says the tips come in the game's history. */
+    inPerson: Boolean = false,
 ) {
     val mine = CallActivities.rolesOf(s, me)
     val solo = mine.size == 2
@@ -267,14 +269,14 @@ fun ActivityTile(
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             val side = if (solo) "solo" else role
                             if (s.phase == ActivityPhases.REVEAL && !CallGames.playIsSession(s.spec.kind)) PlayStars(s, startBest, side, whole = false, actions)
-                            if (s.phase == ActivityPhases.REVEAL && (roundVerdict == "good" || roundVerdict == "later")) RoundVerdict(roundVerdict)
+                            if (s.phase == ActivityPhases.REVEAL && (roundVerdict == "good" || roundVerdict == "later")) RoundVerdict(roundVerdict, inPerson)
                             if (s.chineseOnly == true && s.phase != ActivityPhases.DONE) {
-                                EnglishFlags(v, if (CallGames.playIsSession(s.spec.kind)) null else s.round)
+                                EnglishFlags(v, if (CallGames.playIsSession(s.spec.kind)) null else s.round, inPerson)
                                 if (englishCheck == "unavailable") Hint("🇬🇧 English check unavailable right now — the game plays on as normal.", Modifier.testTag("game-english-unavailable"))
                             }
                             if (s.phase == ActivityPhases.DONE) {
                                 PlayStars(s, startBest, side, whole = true, actions)
-                                if (s.chineseOnly == true) EnglishFlags(v, null)
+                                if (s.chineseOnly == true) EnglishFlags(v, null, inPerson)
                                 DoneBody(v)
                             }
                             else when (s.spec.kind) {
@@ -1316,7 +1318,7 @@ private fun PlayStars(s: ActivitySession, bestBefore: Int?, side: String, whole:
  * English" (either player) to dismiss a false positive (the star comes back).
  */
 @Composable
-private fun EnglishFlags(v: ActivityView, round: Int?) {
+private fun EnglishFlags(v: ActivityView, round: Int?, inPerson: Boolean = false) {
     val s = v.s
     val flags = s.english.orEmpty().filter { round == null || it.round == round }
     if (flags.isEmpty()) return
@@ -1335,6 +1337,7 @@ private fun EnglishFlags(v: ActivityView, round: Int?) {
             )
             if (!cleared && s.phase == ActivityPhases.PLAY) Text(if (roundGame) "This round loses a ⭐" else "The game loses a ⭐", color = Color(0xFF92400E), fontSize = 13.sp)
         }
+        if (inPerson) Text(dev.jeromeswannack.chineselearning.lab.core.calls.InPerson.ENGLISH_CAVEAT, color = Lab.colors.muted, fontSize = 12.sp, modifier = Modifier.testTag("game-english-caveat"))
         flags.forEach { f ->
             val gone = !f.dismissedBy.isNullOrEmpty()
             Row(Modifier.fillMaxWidth().testTag("game-english-line"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1359,7 +1362,7 @@ private fun EnglishFlags(v: ActivityView, round: Int?) {
 
 /** 🎲 The round's quick ✓ "Good — move on" / ● "Feedback after the call" (web `gm-verdict`). */
 @Composable
-private fun RoundVerdict(verdict: String) {
+private fun RoundVerdict(verdict: String, inPerson: Boolean = false) {
     val good = verdict == "good"
     Column(
         Modifier.clip(RoundedCornerShape(999.dp)).background(if (good) Color(0xFFF0FDF4) else Color(0xFFFFF7ED))
@@ -1368,7 +1371,7 @@ private fun RoundVerdict(verdict: String) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback.VERDICT_LABEL[verdict] ?: "", color = if (good) Color(0xFF166534) else Color(0xFF9A3412), fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        if (!good) Text("tips on what you said, on the lesson page", color = Color(0xFF9A3412), fontSize = 12.sp)
+        if (!good) Text(if (inPerson) "tips after the game, in its 🕘 History" else "tips on what you said, on the lesson page", color = Color(0xFF9A3412), fontSize = 12.sp)
     }
 }
 

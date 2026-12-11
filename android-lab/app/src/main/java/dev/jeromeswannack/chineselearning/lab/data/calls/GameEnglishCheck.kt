@@ -8,9 +8,11 @@ import dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities
 import dev.jeromeswannack.chineselearning.lab.core.calls.GameEnglish
 import dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback
+import dev.jeromeswannack.chineselearning.lab.core.calls.InPerson
 import dev.jeromeswannack.chineselearning.lab.data.api.GameRoundBody
 import dev.jeromeswannack.chineselearning.lab.data.api.callListenSession
 import dev.jeromeswannack.chineselearning.lab.data.api.postGameRound
+import dev.jeromeswannack.chineselearning.lab.data.api.postInPersonGameRound
 import dev.jeromeswannack.chineselearning.lab.data.calls.rtc.MicTap
 import dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationListener
 import dev.jeromeswannack.chineselearning.lab.data.conversation.ConversationStore
@@ -39,7 +41,14 @@ class GameEnglishCheck(
     private val send: (ActivityAction) -> Unit,
     /** 🎲 The call (its finished rounds are sent there). */
     private val callId: String = "",
+    /**
+     * 🤝 In person (docs/IN_PERSON_GAMES.md): the game's id — ONE phone in a room hears both people: the stricter
+     * [GameEnglish.RULE_IN_PERSON], the room writes each flag as "someone"'s, rounds go to POST /api/in-person/:id/game-feedback
+     * ([InPerson.roundToSend]) and the details land in the game's 🕘 history.
+     */
+    private val inPersonGameId: String = "",
 ) {
+    private val rule = if (inPersonGameId.isNotEmpty()) GameEnglish.RULE_IN_PERSON else GameEnglish.RULE_CALL
     /** 🎲 Each finished round's chip: "<session>:<round>" → good | later | none | checking. */
     private val _verdicts = MutableStateFlow<Map<String, String>>(emptyMap())
     val verdicts: StateFlow<Map<String, String>> = _verdicts
@@ -88,7 +97,7 @@ class GameEnglishCheck(
             onUtterance = { u -> hear(u.text) },
             onMessage = { raw ->
                 val stretches = synchronized(lock) {
-                    val (st, out) = GameEnglish.foldMessage(fold, raw, GameEnglish.RULE_CALL)
+                    val (st, out) = GameEnglish.foldMessage(fold, raw, rule)
                     fold = st
                     out
                 }
@@ -115,16 +124,18 @@ class GameEnglishCheck(
     private fun roundEnded(s: ActivitySession?) {
         val was = prev
         prev = s?.let { Triple(it.sessionId, it.round, it.phase) }
-        if (was == null || was.third != ActivityPhases.PLAY || s == null || !isStudent || callId.isEmpty()) return
+        val inPerson = inPersonGameId.isNotEmpty()
+        if (was == null || was.third != ActivityPhases.PLAY || s == null || !isStudent || (callId.isEmpty() && !inPerson)) return
         if (s.sessionId != was.first || (s.round == was.second && s.phase == ActivityPhases.PLAY)) return
         val k = key(was.first, was.second)
         val said = synchronized(lock) { speech.remove(k) ?: emptyList<String>() }
-        val body = GameFeedback.roundToSend(s, was.second, me, said) ?: return
+        val body = (if (inPerson) InPerson.roundToSend(s, was.second, said) else GameFeedback.roundToSend(s, was.second, me, said)) ?: return
         _verdicts.value = _verdicts.value + (k to "checking")
         val started = System.currentTimeMillis()
         scope.launch {
             val r = runCatching {
-                app.repo.api.postGameRound(callId, GameRoundBody(s.sessionId, s.spec.id, s.spec.title, was.second, CallActivities.roundTitle(s.spec, was.second), body.heard, body.english))
+                val round = GameRoundBody(s.sessionId, s.spec.id, s.spec.title, was.second, CallActivities.roundTitle(s.spec, was.second), body.heard, body.english)
+                if (inPerson) app.repo.api.postInPersonGameRound(inPersonGameId, round) else app.repo.api.postGameRound(callId, round)
             }.getOrNull()
             if (r == null) { _verdicts.value = _verdicts.value - k; return@launch }
             _verdicts.value = _verdicts.value + (k to r.verdict)
@@ -151,7 +162,7 @@ class GameEnglishCheck(
         listener = null
         sessionId = null
         val rest = synchronized(lock) {
-            val (st, out) = GameEnglish.flush(fold, GameEnglish.RULE_CALL)
+            val (st, out) = GameEnglish.flush(fold, rule)
             fold = st
             out
         }

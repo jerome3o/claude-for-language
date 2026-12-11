@@ -967,10 +967,10 @@ because you used English — so it forces you to just use Chinese."
   `GameEnglishParityTest`, `CallGamesParityTest`, `CallActivitiesParityTest` (English actions in the catalogue runs),
   Roborazzi `lab-act-95…96`.
 - **Follow-ups** — (1) **"Say it in Chinese"** and natural-Chinese hints come with the after-the-call game feedback
-  (each English stretch → how to say it in Chinese — "🎲 Game feedback" below), not in the instant result. (2) **In person** (`claude/in-person-games`,
-  one host phone hearing both people and the room): reuse `foldEnglishMessage` with `ENGLISH_RULE_IN_PERSON` (3 words,
-  confidence 0.7, 9 letters) on the host's single stream, attribute flags to the round only (no speaker), and keep the
-  same result UI and dismiss — background noise is the reason for the stricter rule.
+  (each English stretch → how to say it in Chinese — "🎲 Game feedback" below), not in the instant result. (2) **In person** — done (Dec 2026): the host's one
+  phone streams with `ENGLISH_RULE_IN_PERSON` (3 words, confidence 0.7, 9 letters), the room writes each flag as
+  "someone"'s, the same result UI and dismiss (the guest page can dismiss too), with a one-phone caveat — docs/IN_PERSON_GAMES.md
+  "🇨🇳 Chinese only & 🎲 game feedback in person".
 
 ### 🎲 Game feedback: a quick ✓ now, the details after the call (Dec 2026)
 

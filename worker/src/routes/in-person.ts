@@ -20,6 +20,7 @@
  *   GET    /api/play/:id/ws?ticket=       WebSocket into the PlayRoom (host or guest, by the ticket)
  *   GET|HEAD /api/in-person-audio/:id     the recording — to its owner only (media token `?mt=` or Bearer)
  */
+import { pickGameRound, recordGameRound } from '../services/calls/game-feedback';
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import { createJoinTicket, verifyJoinTicket } from '../services/calls/ticket';
@@ -75,11 +76,11 @@ inPerson.get('/in-person/bests', async (c) => {
 });
 
 inPerson.post('/in-person', async (c) => {
-  const body = (await c.req.json().catch(() => null)) as { activity_id?: unknown; record?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { activity_id?: unknown; record?: unknown; chinese_only?: unknown } | null;
   try {
     const user = c.get('user');
-    const { row, token } = await createInPersonGame(c.env.DB, user.id, body?.activity_id, body?.record !== false);
-    void trackServer('server.in_person_created', { activity_kind: row.kind, record: row.record === 1 }, { env: c.env, userId: user.id });
+    const { row, token } = await createInPersonGame(c.env.DB, user.id, body?.activity_id, body?.record !== false, Date.now(), body?.chinese_only === true);
+    void trackServer('server.in_person_created', { activity_kind: row.kind, record: row.record === 1, chinese_only: row.chinese_only === 1 }, { env: c.env, userId: user.id });
     return c.json({ game: viewOf(row), token, app_url: resolveFrontendUrl(c.req.raw, c.env) });
   } catch (error) {
     return fail(c, error);
@@ -129,6 +130,25 @@ inPerson.post('/in-person/:id/end', async (c) => {
     }
     await markEnded(c.env.DB, row.id);
     return c.json({ game: viewOf((await getRow(c.env.DB, row.id)) ?? row) });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+/**
+ * 🎲 Game feedback in person (docs/IN_PERSON_GAMES.md "🇨🇳 Chinese only & 🎲 game feedback"): a finished round from the
+ * HOST's phone — what its one mic heard during the round (both people and the room), his typed answer, the round's English
+ * flags → { verdict, waiting } (one Jev read, a router — never a grade). His own game only (the guest has no session and
+ * can't reach this). Cost guard `ai`. The items wait for the after-game feedback, which lands in his 🕘 game history.
+ */
+inPerson.post('/in-person/:id/game-feedback', async (c) => {
+  try {
+    const user = c.get('user');
+    const row = await requireOwnGame(c.env.DB, user.id, c.req.param('id'));
+    if (!row.session_id) return c.json({ error: 'The game hasn’t started' }, 409);
+    const picked = pickGameRound(await c.req.json().catch(() => null));
+    if ('problem' in picked) return c.json({ error: picked.problem }, 400);
+    return c.json(await recordGameRound(c.env, { id: row.id, lesson_id: null, inPerson: true }, user.id, picked.round));
   } catch (error) {
     return fail(c, error);
   }

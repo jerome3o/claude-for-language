@@ -940,3 +940,4 @@
 @media (min-width: 640px) {
   .dw-compare { grid-template-columns: 1fr 1fr; }
 }
+.gm-english-caveat { margin: 0.25rem 0 0; font-size: 0.8rem; color: #6b7280; }

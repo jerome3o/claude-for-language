@@ -30,6 +30,13 @@ import { buildDirectionsSpec } from '../directions/spec';
 export const IN_PERSON_HOST = 'host';
 export const IN_PERSON_GUEST = 'guest';
 export type InPersonSide = typeof IN_PERSON_HOST | typeof IN_PERSON_GUEST;
+/**
+ * 🇬🇧 Who an English flag is from in person: ONE phone (the host's) hears both people and the room, and it can't tell who
+ * spoke, so the room writes the host's flags as said by "someone" (`names[IN_PERSON_SOMEONE] = 'someone'`).
+ */
+export const IN_PERSON_SOMEONE = 'someone';
+/** The caveat shown with the Chinese-only switch and every English flag in person. */
+export const IN_PERSON_ENGLISH_CAVEAT = '🎙 One phone in a room — background noise can trip this.';
 
 /** The guest link's secret: 32 random bytes (256 bits), base64url → 43 characters. */
 export const IN_PERSON_TOKEN_BYTES = 32;
@@ -107,7 +114,7 @@ export function inPersonSpec(activityId: unknown): ActivitySpec | null {
  * tutor plays in a call; they're the one who already speaks Chinese), the learner the other role. The
  * learner is the HOST: he alone restarts, resets a round and swaps roles (the engine's `mayAct`).
  */
-export function startInPerson(spec: ActivitySpec, o: { sessionId: string; hostName: string; guestName: string; now: number }): ActivitySession {
+export function startInPerson(spec: ActivitySpec, o: { sessionId: string; hostName: string; guestName: string; now: number; chineseOnly?: boolean }): ActivitySession {
   const s = startActivity(spec, {
     sessionId: o.sessionId,
     starter: IN_PERSON_GUEST,
@@ -115,8 +122,39 @@ export function startInPerson(spec: ActivitySpec, o: { sessionId: string; hostNa
     present: [IN_PERSON_HOST],
     names: { [IN_PERSON_HOST]: o.hostName || 'Host', [IN_PERSON_GUEST]: o.guestName || 'Guest' },
     now: o.now,
+    chineseOnly: o.chineseOnly === true,
   });
-  return { ...s, host: IN_PERSON_HOST };
+  // 🇬🇧 "someone" says the English flags (one phone can't tell who spoke).
+  return { ...s, host: IN_PERSON_HOST, ...(s.chinese_only ? { names: { ...s.names, [IN_PERSON_SOMEONE]: 'someone' } } : {}) };
+}
+
+/**
+ * 🇬🇧 The host's English flag as the room keeps it: said by "someone" (one phone can't tell who spoke). Every other session
+ * change is untouched. `before` is the session the action was applied to.
+ */
+export function attributeInPersonEnglish(before: ActivitySession, after: ActivitySession): ActivitySession {
+  const old = before.english?.length ?? 0;
+  const list = after.english ?? [];
+  if (list.length <= old) return after;
+  return { ...after, english: list.map((f, i) => (i >= old && f.by === IN_PERSON_HOST ? { ...f, by: IN_PERSON_SOMEONE } : f)) };
+}
+
+/**
+ * 🎲 What a finished round sends from the host's phone in person (null = nothing to check): everything the one mic heard
+ * during it (both people and the room — the feedback is told so), his typed dictation answer, and the round's English
+ * flags (said by "someone"; dismissed ones out).
+ */
+export function inPersonRoundToSend(
+  s: Pick<ActivitySession, 'spec' | 'results' | 'english'>,
+  round: number,
+  speech: readonly string[],
+): { heard: string; english: string[] } | null {
+  const result = s.results.find((r) => r.round === round);
+  if (!result || result.skipped) return null;
+  const typed = s.spec.kind === 'dictation' && result.by === IN_PERSON_HOST && typeof result.answer === 'string' ? result.answer : '';
+  const heard = [...speech, typed].map((t) => t.trim()).filter(Boolean).join(' ');
+  const english = (s.english ?? []).filter((f) => f.round === round && !f.dismissed_by).map((f) => f.text);
+  return heard || english.length ? { heard, english } : null;
 }
 
 /** The session with `host` mapped to the learner's real id (for his best at the game; the guest stays `guest`). */
@@ -185,6 +223,9 @@ const ACTION_FIELDS: Record<string, Record<string, 'string' | 'number' | 'boolea
   draw_undo: {},
   draw_clear: {},
   draw_tick: { item: 'string', on: 'boolean' },
+  // 🇬🇧 Chinese only: the host's phone reports English (the room refuses it from the guest); either dismisses a flag.
+  english: { text: 'string', words: 'number' },
+  english_dismiss: { id: 'string' },
 };
 
 /** Most numbers a `points` field may carry (✏️ a stroke: DRAW_MAX_POINTS x, y pairs). */
@@ -277,6 +318,13 @@ export interface PlayGameInfo {
   host_name: string;
   /** The host's phone records the audio of the game (the guest is told before Ready). */
   record: boolean;
+  /** 🇨🇳 Chinese only: English costs a round a star (the host's phone listens for it). */
+  chinese_only?: boolean;
+  /**
+   * 🎙 The host's phone transcribes what's said during the game (a scored game: 🎲 feedback on his Chinese, and the English
+   * check) — the guest is told before Ready.
+   */
+  transcribed?: boolean;
 }
 
 /** Messages a player's page sends. */

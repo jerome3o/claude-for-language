@@ -8,6 +8,7 @@
  * device too — never on first sight (a reload doesn't replay it).
  */
 
+import { IN_PERSON_ENGLISH_CAVEAT } from '@shared/in-person';
 import { requestCallReload } from '../../../services/calls/callReload';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -81,6 +82,11 @@ export interface ActivityTileProps {
   englishCheck?: EnglishCheckState;
   /** 🎲 Game feedback: this round's ✓ "Good — move on" / ● "Feedback after the call" (the student's device; null = none). */
   roundVerdict?: GameRoundVerdict | 'checking' | null;
+  /**
+   * 🤝 In person: ONE phone (the host's) in a room listens — the English flags carry the caveat ("background noise can trip
+   * this") and the ● says the tips come in the game's history (there is no lesson page).
+   */
+  inPerson?: boolean;
 }
 
 /** The text the asker's "play" plays for this round (quiz audio / the dictation word). */
@@ -90,7 +96,7 @@ export function audioFor(s: ActivitySession): string | null {
   return null;
 }
 
-export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests, englishCheck = 'off', roundVerdict = null, speak: speakOverride, canClose = true, doneNote, guest = false }: ActivityTileProps) {
+export function ActivityTile({ session, myUserId, act, close, poses, sendPose, active = true, now, updateReady = false, bests, englishCheck = 'off', roundVerdict = null, speak: speakOverride, canClose = true, doneNote, guest = false, inPerson = false }: ActivityTileProps) {
   const lessonSpeak = useLessonSpeak();
   const speak = speakOverride ?? lessonSpeak;
   const mine = rolesOf(session, myUserId);
@@ -245,17 +251,17 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
         {session.phase === 'reveal' && (roundVerdict === 'good' || roundVerdict === 'later') && (
           <div className={`gm-verdict ${roundVerdict}`} role="status" data-testid="game-round-verdict" data-verdict={roundVerdict}>
             {GAME_VERDICT_LABEL[roundVerdict]}
-            {roundVerdict === 'later' && <span className="gm-verdict-sub">tips on what you said, on the lesson page</span>}
+            {roundVerdict === 'later' && <span className="gm-verdict-sub">{inPerson ? 'tips after the game, in its 🕘 History' : 'tips on what you said, on the lesson page'}</span>}
           </div>
         )}
         {session.chinese_only && session.phase !== 'done' && (
-          <EnglishFlags session={session} me={myUserId} act={act} round={playIsSession(session.spec.kind) ? null : session.round} />
+          <EnglishFlags session={session} me={myUserId} act={act} round={playIsSession(session.spec.kind) ? null : session.round} inPerson={inPerson} />
         )}
         {session.chinese_only && session.phase !== 'done' && englishCheck === 'unavailable' && (
           <p className="gm-english-off" role="status" data-testid="game-english-unavailable">🇬🇧 English check unavailable right now — the game plays on as normal.</p>
         )}
         {session.phase === 'done' ? (
-          <ActivityDone session={session} me={myUserId} canRestart={can({ type: 'restart' })} act={act} close={close} bestBefore={bestBefore} side={sideOf} note={doneNote} canClose={canClose} />
+          <ActivityDone session={session} me={myUserId} canRestart={can({ type: 'restart' })} act={act} close={close} bestBefore={bestBefore} side={sideOf} note={doneNote} canClose={canClose} inPerson={inPerson} />
         ) : (
           <ActivityBody session={session} me={myUserId} role={role} host={host} act={act} can={can} speak={speak} now={now} />
         )}
@@ -324,7 +330,7 @@ function PlayStars({ session, round, bestBefore, side, whole = false }: { sessio
  * results). "🇬🇧 English used ×N", each stretch with who said it, and "That wasn't English" (either player) to
  * dismiss a false positive (the star comes back).
  */
-function EnglishFlags({ session, me, act, round }: { session: ActivitySession; me: string; act: (a: ActivityAction) => void; round: number | null }) {
+function EnglishFlags({ session, me, act, round, inPerson = false }: { session: ActivitySession; me: string; act: (a: ActivityAction) => void; round: number | null; inPerson?: boolean }) {
   const flags = (session.english ?? []).filter((f) => round === null || f.round === round);
   if (flags.length === 0) return null;
   const kept = flags.filter((f) => !f.dismissed_by);
@@ -340,6 +346,7 @@ function EnglishFlags({ session, me, act, round }: { session: ActivitySession; m
         )}
         {costs && <span className="gm-english-cost">{costs}</span>}
       </div>
+      {inPerson && <p className="gm-english-caveat" data-testid="game-english-caveat">{IN_PERSON_ENGLISH_CAVEAT}</p>}
       <ul className="gm-english-lines">
         {flags.map((f) => {
           const canDismiss = !f.dismissed_by && reduceActivity(session, { type: 'english_dismiss', id: f.id }, me, 0) !== null;
@@ -370,13 +377,13 @@ function EnglishFlags({ session, me, act, round }: { session: ActivitySession; m
   );
 }
 
-function ActivityDone({ session, me, canRestart, act, close, bestBefore, side, note, canClose = true }: { session: ActivitySession; me: string; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void; bestBefore: number | null; side: string; note?: string; canClose?: boolean }) {
+function ActivityDone({ session, me, canRestart, act, close, bestBefore, side, note, canClose = true, inPerson = false }: { session: ActivitySession; me: string; canRestart: boolean; act: (a: ActivityAction) => void; close: () => void; bestBefore: number | null; side: string; note?: string; canClose?: boolean; inPerson?: boolean }) {
   const sum = activitySummary(session);
   return (
     <div className="act-done" data-testid="activity-done">
       <div className="act-done-head">🎉 Finished!</div>
       <PlayStars session={session} round={session.round} bestBefore={bestBefore} side={side} whole />
-      {session.chinese_only && <EnglishFlags session={session} me={me} act={act} round={null} />}
+      {session.chinese_only && <EnglishFlags session={session} me={me} act={act} round={null} inPerson={inPerson} />}
       {sum.arrange ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.arrange.items_right} / {sum.arrange.items_total} things in the right place</div>
       ) : sum.booking ? (
