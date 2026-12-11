@@ -15,6 +15,7 @@ import {
   TONE_CHECK_TIMEOUT_MS,
   judgeToneCheck,
   toneCheckModeOf,
+  toneCheckTonesWire,
   type ToneCheckMode,
   type ToneCheckResult,
   type ToneCheckUnchecked,
@@ -55,7 +56,7 @@ export type ToneCheckState =
   | { status: 'unchecked'; reference: string; mode: ToneCheckMode; reason: ToneCheckUnchecked; ms: number };
 
 export interface ToneCheckDeps {
-  assess?: (take: Blob, reference: string, mode: ToneCheckMode, signal: AbortSignal) => Promise<PronunciationAssessResponse>;
+  assess?: (take: Blob, reference: string, mode: ToneCheckMode, signal: AbortSignal, tones: string) => Promise<PronunciationAssessResponse>;
   isOnline?: () => boolean;
   now?: () => number;
   timeoutMs?: number;
@@ -88,7 +89,14 @@ function set(take: Blob, state: ToneCheckState) {
  * Start the check of a take (no-op when the mode is Off or it was already asked for this reference). Resolves to
  * the settled state; never rejects, never takes longer than the timeout.
  */
-export function startToneCheck(take: Blob, reference: string, mode: ToneCheckMode = readToneCheckMode(), deps: ToneCheckDeps = {}): Promise<ToneCheckState | null> {
+export function startToneCheck(
+  take: Blob,
+  reference: string,
+  mode: ToneCheckMode = readToneCheckMode(),
+  deps: ToneCheckDeps = {},
+  /** The syllable he should say per Han character (`toneCheckSyllables`): each one's expected tone (neutral = never a tone flag). */
+  syllables: ReadonlyArray<string | null> = []
+): Promise<ToneCheckState | null> {
   if (mode === 'off' || !reference.trim()) return Promise.resolve(null);
   const existing = toneCheckFor(take, reference);
   if (existing && existing.status !== 'checking') return Promise.resolve(existing);
@@ -104,13 +112,13 @@ export function startToneCheck(take: Blob, reference: string, mode: ToneCheckMod
   if (!online) return Promise.resolve(settle({ status: 'unchecked', reference, mode, reason: 'offline', ms: 0 }));
   set(take, { status: 'checking', reference, mode, startedAt });
   const controller = new AbortController();
-  const assess = deps.assess ?? ((t, r, m, s) => assessPronunciation(t, r, m, s));
+  const assess = deps.assess ?? ((t, r, m, s, tones) => assessPronunciation(t, r, m, s, tones));
   return new Promise<ToneCheckState | null>((resolve) => {
     const timer = setTimeout(() => {
       controller.abort();
       resolve(settle({ status: 'unchecked', reference, mode, reason: 'timeout', ms: now() - startedAt }));
     }, deps.timeoutMs ?? TONE_CHECK_TIMEOUT_MS);
-    assess(take, reference, mode, controller.signal)
+    assess(take, reference, mode, controller.signal, toneCheckTonesWire(syllables))
       .then((res) => {
         clearTimeout(timer);
         const ms = now() - startedAt;
@@ -120,7 +128,7 @@ export function startToneCheck(take: Blob, reference: string, mode: ToneCheckMod
           return;
         }
         // Judged here too, with the same rule: the device's mode is what he sees in Settings.
-        const result = judgeToneCheck({ status: res.status, char_scores: res.char_scores }, mode);
+        const result = judgeToneCheck({ status: res.status, char_scores: res.char_scores }, mode, syllables);
         resolve(settle(result
           ? { status: 'done', reference, mode, result, charScores: res.char_scores, ms }
           : { status: 'unchecked', reference, mode, reason: 'nothing_heard', ms }));

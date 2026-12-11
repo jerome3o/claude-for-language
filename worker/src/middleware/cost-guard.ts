@@ -159,6 +159,8 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/clips\/generate$/,
   // Rewriting card explanations: a dry run rewrites a sample, applying starts a job (services/explanation-rewrite.ts).
   /^\/api\/me\/notes\/rewrite-explanations$/,
+  // Tone check calibration (admin): a job rendering ~200 MiniMax clips and scoring them with Azure.
+  /^\/api\/admin\/tone-check\/calibrate$/,
   /^\/api\/clips\/[^/]+\/(learn-more|retry)$/,
 ];
 
