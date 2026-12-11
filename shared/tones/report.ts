@@ -8,6 +8,7 @@
 import { toneWord } from './mates';
 import { emptyToneMatrix, toneAccuracy, toneConfusion, toneConfusionLines, toneName, type ToneConfusionLine, type ToneMatrix } from './confusion';
 import type { ToneEarAnswer } from './answers';
+import { studyDayAtOffset } from '../study/studyDay';
 
 export interface ToneTally {
   answers: number;
@@ -173,15 +174,12 @@ function tallyBy(answers: readonly ToneEarAnswer[], keyOf: (a: ToneEarAnswer) =>
   return out;
 }
 
-const HOUR_MS = 3_600_000;
-
 /**
- * The study day (YYYY-MM-DD) of an answer: its local time (the device's UTC offset, else `fallbackOffsetMin`) minus
- * the rollover hour (shared/study/studyDay.ts's rule: 01:30 with a 4 am rollover is still the day before).
+ * The study day (YYYY-MM-DD) of an answer at the device's UTC offset (else `fallbackOffsetMin`) — shared/study/studyDay.ts
+ * `studyDayAtOffset`: 01:30 with a 4 am rollover is still the day before.
  */
 export function toneAnswerDay(a: Pick<ToneEarAnswer, 'answered_at' | 'tz_offset_min'>, rolloverHour: number, fallbackOffsetMin = 0): string {
-  const offset = a.tz_offset_min ?? fallbackOffsetMin;
-  return new Date(a.answered_at + offset * 60_000 - rolloverHour * HOUR_MS).toISOString().slice(0, 10);
+  return studyDayAtOffset(a.answered_at, rolloverHour, a.tz_offset_min ?? fallbackOffsetMin).key;
 }
 
 export interface ToneWordMiss {
