@@ -148,14 +148,14 @@ describe('YouSaidRow (spoken answer / Say it) — EN', () => {
   });
 
   it('the word alone: no chip', () => {
-    const el = render(<YouSaidRow transcript="银行" correct="银行" verdict="correct" english={{ online: true, cardType: 'meaning_to_hanzi', surface: 'spoken' }} />);
+    const el = render(<YouSaidRow transcript="银行" correct="银行" verdict="exact" english={{ online: true, cardType: 'meaning_to_hanzi', surface: 'spoken' }} />);
     expect(q(el, 'you-said-en')).toBeNull();
   });
 
   it('the Sentence round (word ""): a short sentence take counts; a compact row without the transcript has none', () => {
-    const el = render(<YouSaidRow transcript="我去银行。" correct="我去银行。" verdict="correct" compact={{ transcript: true, pinyin: false }} english={{ online: true, surface: 'sentence_round', word: '' }} />);
+    const el = render(<YouSaidRow transcript="我去银行。" correct="我去银行。" verdict="exact" compact={{ transcript: true, pinyin: false }} english={{ online: true, surface: 'sentence_round', word: '' }} />);
     expect(q(el, 'you-said-en')).not.toBeNull();
-    const plain = render(<YouSaidRow transcript="我去银行。" correct="我去银行。" verdict="correct" compact={{ transcript: false, pinyin: false }} english={{ online: true, surface: 'sentence_round', word: '' }} />);
+    const plain = render(<YouSaidRow transcript="我去银行。" correct="我去银行。" verdict="exact" compact={{ transcript: false, pinyin: false }} english={{ online: true, surface: 'sentence_round', word: '' }} />);
     expect(q(plain, 'you-said-en')).toBeNull();
   });
 });
