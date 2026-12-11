@@ -110,6 +110,8 @@ data class NoteDto(
     val recording_ref: String? = null,
     val recording_at_ms: Long? = null,
     val recording_title: String? = null,
+    /** A Spanish-app note's English gloss (server migration 0176; the Spanish app shows it), or null. */
+    val english_gloss: String? = null,
     val cards: List<CardDto> = emptyList(),
 )
 

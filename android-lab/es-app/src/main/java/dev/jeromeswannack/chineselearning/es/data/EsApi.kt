@@ -63,6 +63,8 @@ data class NewEsNote(
     val explanation: String? = null,
     val sentence: String? = null,
     val sentence_translation: String? = null,
+    /** An optional English gloss (server notes.english_gloss), shown small under the Chinese meaning. */
+    val english: String? = null,
     val deck_id: String? = null,
 )
 
