@@ -95,6 +95,12 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     if (s.scenario) {
       parts.push(`Scenario game (${s.scenario.category}): ${s.scenario.fields_right}/${s.scenario.fields_total} details right over ${s.scenario.rounds} round(s), ${s.scenario.stars} star(s) — each side asked for what was on the other's secret card and noted it down; what got lost: ${s.scenario.missed.join(' ') || '—'}`);
     }
+    if (s.showme) {
+      parts.push(`Show me (listening — the student heard instructions in Chinese and did them): ${s.showme.right}/${s.showme.total} done right over ${s.showme.rounds} level(s); missed: ${s.showme.missed.join(' ') || '—'}`);
+    }
+    if (s.twenty) {
+      parts.push(`Twenty questions (asking yes / no questions in Chinese): ${s.twenty.won}/${s.twenty.rounds} secret(s) guessed${s.twenty.won > 0 ? `, ${s.twenty.questions} question(s) for those` : ''}: ${s.twenty.secrets.join(' ') || '—'}`);
+    }
     for (const l of s.lines) parts.push(`- ${l}`);
   }
   const text = parts.join('\n');

@@ -168,6 +168,14 @@ const ACTION_FIELDS: Record<string, Record<string, 'string' | 'number' | 'boolea
   bill_tick: { strategy: 'string', on: 'boolean' },
   bill_end: { payer: 'string' },
   scenario_set: { field: 'string', value: 'string' },
+  showme_go: {},
+  showme_mark: { ok: 'boolean' },
+  showme_end: {},
+  twenty_reply: { reply: 'string' },
+  twenty_undo: {},
+  twenty_got: {},
+  twenty_guess: { text: 'string' },
+  twenty_give_up: {},
 };
 
 /** Longest string field an action may carry (a dictation draft is MAX_DRAFT_CHARS = 120; ids are short). */
