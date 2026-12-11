@@ -124,6 +124,8 @@ data class StudentPageUi(
     val scheduledLessons: (@Composable () -> Unit)? = null,
     /** "🎲 Ready for next lesson" (PreparedActivitiesSection) — after Needs attention. */
     val preparedActivities: (@Composable () -> Unit)? = null,
+    /** "🎲 Games" — the games the student played, each play's ★ and its feedback, read-only (ui/calls/GameHistoryViews.kt). */
+    val gameHistory: (@Composable () -> Unit)? = null,
     /** "What <student> has covered" (CoverageSection) — after the student profile. */
     val coverage: (@Composable () -> Unit)? = null,
     /** Bring a section into view and flash it (`?section=homework` from the dashboard, "All homework ↓"). */
@@ -312,6 +314,7 @@ private fun LazyListScope.studentColumn(ui: StudentPageUi, actions: StudentPageA
     // Activities prepared for the next call from this student's previous lessons (docs/VIDEO_CALLS.md "Prepared activities").
     ui.scheduledLessons?.let { section -> item(key = "lessons") { section() } }
     ui.preparedActivities?.let { section -> item(key = "prepared-activities") { section() } }
+    ui.gameHistory?.let { section -> item(key = "game-history") { section() } }
     item(key = "flags") { FlaggedCardsSection(ui.flags.data?.flags, ui.flags.error, actions.flags, now) }
     val claude = ui.claude.data
     if (o != null && !(o.is_new && (claude?.total ?: 0) == 0)) item(key = "claude") {

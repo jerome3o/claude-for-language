@@ -4,7 +4,7 @@
  * the picker reads them with `listGameBests` (GET /api/calls/:id/game-bests).
  */
 
-import { menuGames, sessionBest, type ActivitySession, type GameBest } from '@shared/call-activities';
+import { englishStarsLost, menuGames, sessionBest, type ActivitySession, type GameBest, type GamePlaySource } from '@shared/call-activities';
 
 let menuIds: Set<string> | null = null;
 /** Only the menu's games keep a best (not a prepared one-off, not Review together). */
@@ -21,8 +21,27 @@ export function gameStudents(session: Pick<ActivitySession, 'roles'>, tutorId: s
   return [...new Set([session.roles.a, session.roles.b])].filter((id) => id && id !== tutorId);
 }
 
-/** Keep the session's best play for each student (idempotent: a session counts once in `plays`). Returns whether anything was written. */
-export async function recordGameBest(db: D1Database, session: ActivitySession, tutorId: string | null, now = Date.now()): Promise<boolean> {
+/** Where a session was played — its 🕘 history row (`game_plays`). */
+export interface GamePlayWhere {
+  source: GamePlaySource;
+  /** The call id / the in-person game id. */
+  sourceId: string;
+}
+
+/** The other player's first name as the session knows it (null: a solo session / no name). */
+export function partnerFirstName(session: Pick<ActivitySession, 'roles' | 'names'>, userId: string): string | null {
+  const other = session.roles.a === userId ? session.roles.b : session.roles.b === userId ? session.roles.a : null;
+  if (!other || other === userId) return null;
+  const name = (session.names?.[other] ?? '').trim().split(/\s+/)[0] ?? '';
+  return name ? Array.from(name).slice(0, 30).join('') : null;
+}
+
+/**
+ * Keep the session's best play for each student (idempotent: a session counts once in `plays`) and, given `where`, its
+ * 🕘 history row (`game_plays`, one per student and session, replaced as the results change). Returns whether anything
+ * was written.
+ */
+export async function recordGameBest(db: D1Database, session: ActivitySession, tutorId: string | null, now = Date.now(), where?: GamePlayWhere): Promise<boolean> {
   if (!isMenuGame(session.spec.id)) return false;
   const best = sessionBest(session);
   if (!best) return false;
@@ -37,7 +56,18 @@ export async function recordGameBest(db: D1Database, session: ActivitySession, t
        plays = call_game_bests.plays + (CASE WHEN call_game_bests.last_session_id IS excluded.last_session_id THEN 0 ELSE 1 END),
        last_session_id = excluded.last_session_id,
        last_played_at = excluded.last_played_at`;
-  await db.batch(users.map((u) => db.prepare(sql).bind(u, session.spec.id, session.spec.kind, best.stars, best.pct, session.session_id, now)));
+  const stmts = users.map((u) => db.prepare(sql).bind(u, session.spec.id, session.spec.kind, best.stars, best.pct, session.session_id, now));
+  if (where) {
+    const lost = englishStarsLost(session);
+    const playSql = `INSERT INTO game_plays (user_id, session_id, activity_id, kind, title, source, source_id, partner_name, stars, pct, english_lost, played_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, session_id) DO UPDATE SET stars = excluded.stars, pct = excluded.pct, english_lost = excluded.english_lost,
+         partner_name = COALESCE(excluded.partner_name, game_plays.partner_name), updated_at = excluded.updated_at`;
+    for (const u of users) {
+      stmts.push(db.prepare(playSql).bind(u, session.session_id, session.spec.id, session.spec.kind, session.spec.title, where.source, where.sourceId, partnerFirstName(session, u), best.stars, best.pct, lost, session.started_at || now, now));
+    }
+  }
+  await db.batch(stmts);
   return true;
 }
 

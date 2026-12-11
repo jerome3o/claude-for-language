@@ -184,6 +184,11 @@ class LabApp : Application(), androidx.work.Configuration.Provider {
         dev.jeromeswannack.chineselearning.lab.data.calls.ScheduledLessonsStore(this).also { store -> repo.beforeSignOut += { store.clear() } }
     }
 
+    /** 🕘 My game history: the games menu's History and "to go over" (data/calls/GameHistoryStore.kt). */
+    val gameHistory by lazy {
+        dev.jeromeswannack.chineselearning.lab.data.calls.GameHistoryStore(this).also { store -> repo.beforeSignOut += { store.clear() } }
+    }
+
     /** The foreground ChatHub socket (data/chat/ChatLive.kt): instant chat updates + notifications. */
     val chatLive by lazy { dev.jeromeswannack.chineselearning.lab.data.chat.ChatLive(this) }
 

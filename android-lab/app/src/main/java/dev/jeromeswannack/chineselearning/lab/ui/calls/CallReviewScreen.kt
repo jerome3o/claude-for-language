@@ -188,30 +188,7 @@ private fun GameFeedbackCard(items: List<dev.jeromeswannack.chineselearning.lab.
                 if (waiting) Text("↻", color = Lab.colors.accent, fontSize = 20.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).bouncyClickable { actions.onRefresh() }.padding(10.dp))
             }
             Text("What you said in the games, as the microphone heard it — a slip may be the transcription, not you.", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
-            look.forEach { it ->
-                val english = it.kind == "english"
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (english) Color(0xFFEFF6FF) else Color(0xFFFFF7ED)).padding(12.dp).testTag("game-feedback-item"),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text("${it.activityTitle} · round ${it.round + 1}${if (english) " · 🇬🇧 English" else ""}", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
-                    Text("${if (english) "You said" else "Heard as"}: “${it.heard}”", color = Lab.colors.ink, style = MaterialTheme.typography.bodyMedium)
-                    when {
-                        it.status == "done" && !it.betterHanzi.isNullOrEmpty() -> {
-                            Text(if (english) "IN CHINESE" else "MORE NATURAL", color = Color(0xFF166534), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(it.betterHanzi!!, color = Lab.colors.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
-                                Text("▶", color = Lab.colors.accent, fontSize = 16.sp, modifier = Modifier.clip(RoundedCornerShape(999.dp)).bouncyClickable { actions.onSpeak(it.betterHanzi!!) }.padding(horizontal = 12.dp, vertical = 8.dp))
-                            }
-                            it.betterPinyin?.let { p -> Text(p, color = Lab.colors.muted, style = MaterialTheme.typography.bodyMedium) }
-                            it.betterEnglish?.let { e -> Text(e, color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall) }
-                        }
-                        it.status == "pending" || it.status == "working" -> Text("Feedback is being written…", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
-                        it.status == "failed" -> Text("Couldn’t write feedback for this one.", color = Lab.colors.muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (it.status == "done" && !it.hint.isNullOrEmpty()) Text("💡 ${it.hint}", color = Lab.colors.ink, style = MaterialTheme.typography.bodySmall)
-                }
-            }
+            look.forEach { it -> GameFeedbackItemRow(it, actions.onSpeak) }
             if (fine.isNotEmpty()) Text("✓ ${fine.size} said naturally", color = Color(0xFF166534), style = MaterialTheme.typography.bodyMedium)
         }
     }

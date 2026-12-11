@@ -15,7 +15,14 @@ import {
   GAME_GROUPS,
   REVIEW_ACTIVITY_ID,
   activityPreview,
+  categoryGoOver,
   categoryStars,
+  gameHistoryOf,
+  goOverCounts,
+  goOverItems,
+  isWorthALook,
+  playStars,
+  playWhere,
   gameCategoryInfo,
   gamesIn,
   menuGames,
@@ -26,10 +33,14 @@ import {
   starText,
   type GameBest,
   type GameCategory,
+  type GameHistoryItem,
   type MenuGame,
   type PreparedActivity,
 } from '@shared/call-activities';
 import { track } from '../../../services/analytics';
+import type { GameHistoryState } from '../../../hooks/useGameHistory';
+import { useLessonSpeak } from '../../editor/useLessonSpeak';
+import { GameFeedbackItemCard } from '../GameFeedbackItem';
 import './activities.css';
 
 /** The tutor's prepared activities for this call's student (absent for the student / a solo call). */
@@ -89,19 +100,24 @@ function PreparedPickRow({ a, onPick }: { a: PreparedActivity; onPick: (id: stri
   );
 }
 
+const NO_BESTS: Readonly<Record<string, GameBest>> = {};
+
 export function ActivityPickerSheet({
   running,
   onPick,
   onClose,
   prepared,
   focus = null,
-  bests = {},
+  bests: givenBests = NO_BESTS,
   games: givenGames = null,
   title = '🎲 Games for two',
   review = true,
   chineseOnly = true,
   onChineseOnly,
+  history = null,
 }: {
+  /** 🕘 My game history (useGameHistory): each game's plays and feedback, "to go over" counts. Absent: no history (the tutor). */
+  history?: GameHistoryState | null;
   /** The sheet's heading (🤝 In person: "Games in person"). */
   title?: string;
   /** Show Review together (only in a call between a tutor and her student). */
@@ -152,6 +168,43 @@ export function ActivityPickerSheet({
     }, 800);
     return () => clearTimeout(t);
   }, [searching, found.length]);
+  // 🕘 Game history: one game's plays, or every item still to go over (its ids fixed when opened, so a "Got it" stays
+  // in the list with Undo).
+  const [historyOf, setHistoryOf] = useState<string | null>(null);
+  const [goOverIds, setGoOverIds] = useState<string[] | null>(null);
+  const hist = history?.history ?? null;
+  const toGoOver = useMemo(() => (hist ? goOverCounts(hist.feedback) : {}), [hist]);
+  const goOverTotal = Object.values(toGoOver).reduce((a, b) => a + b, 0);
+  // Offline (no bests from the server): the bests kept with the history.
+  const bests = useMemo<Readonly<Record<string, GameBest>>>(
+    () => (Object.keys(givenBests).length || !hist ? givenBests : Object.fromEntries(hist.bests.map((b) => [b.activity_id, b]))),
+    [givenBests, hist],
+  );
+  const hasHistory = (id: string) => !!history && ((bests[id]?.plays ?? 0) > 0 || (toGoOver[id] ?? 0) > 0 || !!hist?.plays.some((p) => p.activity_id === id));
+  const openHistory = (id: string) => {
+    setHistoryOf(id);
+    setQuery(''); // a search result's History: the search gives way to the history
+    listRef.current?.scrollTo?.({ top: 0 });
+    const entries = hist ? gameHistoryOf(hist, id) : [];
+    track('call.game_history_open', { view: 'game', plays: entries.length, to_go_over: toGoOver[id] ?? 0 });
+  };
+  const openGoOver = () => {
+    const ids = hist ? goOverItems(hist.feedback).map((i) => i.id) : [];
+    setGoOverIds(ids);
+    listRef.current?.scrollTo?.({ top: 0 });
+    track('call.game_history_open', { view: 'to_go_over', plays: 0, to_go_over: ids.length });
+  };
+  const historyGame = historyOf ? games.find((g) => g.id === historyOf) ?? null : null;
+  const inSub = !!historyOf || goOverIds !== null;
+  const back = () => {
+    if (historyOf) setHistoryOf(null);
+    else if (goOverIds !== null) setGoOverIds(null);
+    else setCategory(null);
+  };
+  const rowProps = (g: MenuGame) => ({
+    toGoOver: toGoOver[g.id] ?? 0,
+    onHistory: hasHistory(g.id) ? () => openHistory(g.id) : undefined,
+  });
   const recent = recentGames(games, bests);
   const cat = category ? gameCategoryInfo(category) : null;
   const inCat = category ? gamesIn(games, category) : [];
@@ -159,8 +212,8 @@ export function ActivityPickerSheet({
     <div className="call-sheet-backdrop" onClick={onClose}>
       <div className="call-sheet act-sheet" role="dialog" aria-label="Activities" onClick={(e) => e.stopPropagation()} data-testid="activity-picker">
         <div className="pm-head">
-          {cat && !searching ? (
-            <button type="button" className="gm-back" onClick={() => setCategory(null)} data-testid="games-back" aria-label="Back to all games">‹ All games</button>
+          {(cat || inSub) && !searching ? (
+            <button type="button" className="gm-back" onClick={back} data-testid="games-back" aria-label={inSub ? 'Back' : 'Back to all games'}>{inSub ? '‹ Back' : '‹ All games'}</button>
           ) : (
             <h2>{title}</h2>
           )}
@@ -191,21 +244,31 @@ export function ActivityPickerSheet({
               {found.length === 0 ? (
                 <p className="act-prep-empty">No game called “{query.trim()}”.</p>
               ) : (
-                found.map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} showCategory />)
+                found.map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} showCategory {...rowProps(g)} />)
               )}
             </section>
+          ) : historyOf && history ? (
+            <GameHistoryView
+              game={historyGame}
+              id={historyOf}
+              best={bests[historyOf]}
+              history={history}
+              onPick={onPick}
+            />
+          ) : goOverIds !== null && history ? (
+            <GoOverView ids={goOverIds} history={history} onOpenGame={openHistory} />
           ) : cat ? (
             <section className="act-sheet-group" data-testid="games-category" data-category={cat.id}>
               <h3 className="gm-cat-head">
                 <span aria-hidden="true">{cat.emoji}</span> {cat.name} <span className="act-sheet-zh" lang="zh">{cat.zh}</span>
                 <span className="gm-cat-stars head" data-testid="games-category-stars">★ {categoryStars(games, cat.id, bests).stars}/{categoryStars(games, cat.id, bests).possible}</span>
               </h3>
-              {inCat.filter((g) => !g.web_only).map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} />)}
+              {inCat.filter((g) => !g.web_only).map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} {...rowProps(g)} />)}
               {inCat.some((g) => g.web_only) && (
                 <div className="act-sheet-group" data-testid="activity-picker-directions" ref={directionsRef}>
                   <h4 className="gm-sub"><span aria-hidden="true">{ACTIVITY_KIND_INFO.directions.icon}</span> {ACTIVITY_KIND_INFO.directions.name}</h4>
                   <p className="act-sheet-note-small">The walker needs a computer (mouse + keyboard); the map works anywhere. Start easy.</p>
-                  {inCat.filter((g) => g.web_only).map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} />)}
+                  {inCat.filter((g) => g.web_only).map((g) => <GameRow key={g.id} g={g} best={bests[g.id]} onPick={onPick} {...rowProps(g)} />)}
                 </div>
               )}
             </section>
@@ -238,6 +301,13 @@ export function ActivityPickerSheet({
                   </div>
                 </section>
               )}
+              {history && goOverTotal > 0 && (
+                <button type="button" className="gm-goover-entry" onClick={openGoOver} data-testid="games-go-over">
+                  <span aria-hidden="true">🎲</span>
+                  <span className="gm-goover-text">Game feedback to go over</span>
+                  <span className="gm-dot" data-testid="games-go-over-count">{goOverTotal}</span>
+                </button>
+              )}
               {recent.length > 0 && (
                 <section className="act-sheet-group" data-testid="games-recent">
                   <h3>Recently played</h3>
@@ -263,8 +333,10 @@ export function ActivityPickerSheet({
                     <div className="gm-grid">
                       {cats.map((c) => {
                         const t = categoryStars(games, c.id, bests);
+                        const n = categoryGoOver(games, toGoOver, c.id);
                         return (
                           <button key={c.id} type="button" className="gm-cat" onClick={() => open(c.id)} data-testid="games-cat" data-category={c.id}>
+                            {n > 0 && <span className="gm-dot gm-cat-dot" data-testid="games-cat-go-over" aria-label={`${n} game feedback to go over`}>{n}</span>}
                             <span className="gm-cat-emoji" aria-hidden="true">{c.emoji}</span>
                             <span className="gm-cat-zh" lang="zh">{c.zh}</span>
                             <span className="gm-cat-name">{c.name}</span>
@@ -295,12 +367,26 @@ export function ActivityPickerSheet({
   );
 }
 
-/** One game: emoji, titles, level, summary, his best ★ and how often he played it. */
-function GameRow({ g, best, onPick, showCategory = false }: { g: MenuGame; best?: GameBest; onPick: (id: string) => void; showCategory?: boolean }) {
+/** One game: emoji, titles, level, summary, his best ★ and how often he played it; 🕘 its history (with what's to go over). */
+function GameRow({
+  g,
+  best,
+  onPick,
+  showCategory = false,
+  toGoOver = 0,
+  onHistory,
+}: {
+  g: MenuGame;
+  best?: GameBest;
+  onPick: (id: string) => void;
+  showCategory?: boolean;
+  toGoOver?: number;
+  onHistory?: () => void;
+}) {
   const plays = best?.plays ?? 0;
   const ci = gameCategoryInfo(g.category);
-  return (
-    <button type="button" className="pm-row act-sheet-row gm-row" onClick={() => onPick(g.id)} data-testid="activity-picker-row" data-activity={g.id}>
+  const row = (
+    <button type="button" className={`pm-row act-sheet-row gm-row${onHistory ? ' in-wrap' : ''}`} onClick={() => onPick(g.id)} data-testid="activity-picker-row" data-activity={g.id}>
       <span className="gm-row-emoji" aria-hidden="true">{g.emoji}</span>
       <span className="pm-main">
         <span className="pm-title">{g.title}{g.title_zh ? <span className="act-sheet-zh" lang="zh"> · {g.title_zh}</span> : null}</span>
@@ -317,5 +403,135 @@ function GameRow({ g, best, onPick, showCategory = false }: { g: MenuGame; best?
         <span className="gm-plays">{plays ? `played ×${plays}` : 'new'}</span>
       </span>
     </button>
+  );
+  if (!onHistory) return row;
+  return (
+    <div className="gm-row-wrap" data-testid="game-row" data-activity={g.id}>
+      {row}
+      <button
+        type="button"
+        className="gm-hist"
+        onClick={onHistory}
+        data-testid="game-history-open"
+        data-activity={g.id}
+        aria-label={`History of ${g.title}${toGoOver ? ` — ${toGoOver} to go over` : ''}`}
+      >
+        <span aria-hidden="true">🕘</span>
+        <span className="gm-hist-label">History</span>
+        {toGoOver > 0 && <span className="gm-dot" data-testid="game-to-go-over">{toGoOver}</span>}
+      </button>
+    </div>
+  );
+}
+
+function shortWhen(ms: number): string {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+function GotIt({ it, onResolve }: { it: GameHistoryItem; onResolve: GameHistoryState['onResolve'] }) {
+  return it.resolved ? (
+    <button type="button" className="cr-gf-got done" onClick={() => onResolve(it, false)} data-testid="game-feedback-undo">✓ Got it · Undo</button>
+  ) : (
+    <button type="button" className="cr-gf-got" onClick={() => onResolve(it, true)} data-testid="game-feedback-got-it">✓ Got it</button>
+  );
+}
+
+/** 🕘 One game's history: each time he played it (when, where, who with, ★) and that play's game feedback. */
+function GameHistoryView({
+  game,
+  id,
+  best,
+  history,
+  onPick,
+}: {
+  game: MenuGame | null;
+  id: string;
+  best?: GameBest;
+  history: GameHistoryState;
+  onPick: (id: string) => void;
+}) {
+  const speak = useLessonSpeak();
+  const entries = history.history ? gameHistoryOf(history.history, id) : [];
+  const title = game?.title ?? entries[0]?.play.title ?? id;
+  return (
+    <section className="act-sheet-group gm-history" data-testid="game-history" data-activity={id}>
+      <h3 className="gm-cat-head">
+        <span aria-hidden="true">{game?.emoji ?? '🎲'}</span> {title}
+        {game?.title_zh ? <span className="act-sheet-zh" lang="zh">{game.title_zh}</span> : null}
+      </h3>
+      <div className="gm-history-top">
+        <span className="gm-history-best">
+          Best <span className="gm-stars">{starText(best?.best_stars ?? 0)}</span> · played ×{best?.plays ?? entries.length}
+        </span>
+        {game && (
+          <button type="button" className="act-secondary gm-history-play" onClick={() => onPick(id)} data-testid="game-history-play">▶ Play</button>
+        )}
+      </div>
+      {entries.length === 0 && (
+        <p className="act-prep-empty">{history.loading ? 'Loading…' : 'No plays kept yet — the history starts with the next game.'}</p>
+      )}
+      {entries.map(({ play, items }) => {
+        const look = items.filter(isWorthALook);
+        const waiting = items.filter((i) => i.status === 'pending' || i.status === 'working').length;
+        const fine = items.length - look.length - waiting - items.filter((i) => i.status === 'failed').length;
+        return (
+          <div key={play.session_id} className="gm-play" data-testid="game-play" data-source={play.source}>
+            <div className="gm-play-head">
+              <span className="gm-play-when">{shortWhen(play.played_at)}</span>
+              <span className="gm-play-where">{playWhere(play)}</span>
+              <span className="gm-play-stars" data-testid="game-play-stars">{playStars(play)}</span>
+            </div>
+            {look.length > 0 && (
+              <ul className="cr-gf-list">
+                {look.map((it) => (
+                  <GameFeedbackItemCard
+                    key={it.id}
+                    it={it}
+                    speak={speak}
+                    resolved={it.resolved}
+                    where={<>Round {it.round + 1}{it.round_title ? ` · ${it.round_title}` : ''}</>}
+                    action={<GotIt it={it} onResolve={history.onResolve} />}
+                  />
+                ))}
+              </ul>
+            )}
+            {waiting > 0 && <p className="gm-play-note">● Feedback is being written…</p>}
+            {fine > 0 && <p className="gm-play-note ok">✓ {fine} round{fine === 1 ? '' : 's'} said naturally</p>}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** 🎲 Every game-feedback item still to go over, newest first (those marked here stay, with Undo). */
+function GoOverView({ ids, history, onOpenGame }: { ids: string[]; history: GameHistoryState; onOpenGame: (id: string) => void }) {
+  const speak = useLessonSpeak();
+  const byId = new Map((history.history?.feedback ?? []).map((i) => [i.id, i]));
+  const items = ids.map((id) => byId.get(id)).filter((i): i is GameHistoryItem => !!i);
+  const left = items.filter((i) => !i.resolved).length;
+  return (
+    <section className="act-sheet-group gm-history" data-testid="games-go-over-list">
+      <h3>🎲 Game feedback to go over <span className="act-sheet-blurb">{left === 0 ? 'all gone over ✓' : `${left} left`}</span></h3>
+      <p className="act-sheet-note-small">What you said in the games, as the microphone heard it — a slip may be the transcription, not you.</p>
+      <ul className="cr-gf-list">
+        {items.map((it) => (
+          <GameFeedbackItemCard
+            key={it.id}
+            it={it}
+            speak={speak}
+            resolved={it.resolved}
+            where={
+              <button type="button" className="gm-goover-game" onClick={() => onOpenGame(it.activity_id)}>
+                {it.activity_title} · round {it.round + 1}
+              </button>
+            }
+            action={<GotIt it={it} onResolve={history.onResolve} />}
+          />
+        ))}
+      </ul>
+    </section>
   );
 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,8 @@ data class InPersonListUi(
     val loading: Boolean = true,
     val error: String? = null,
     val bests: Map<String, CallGames.GameBest> = emptyMap(),
+    /** 🕘 My game history in the games menu. */
+    val gameHistory: dev.jeromeswannack.chineselearning.lab.ui.calls.GameHistoryUi? = null,
     val starting: Boolean = false,
     val startError: String? = null,
 )
@@ -83,6 +86,8 @@ data class InPersonListActions(
     val onStart: (activityId: String, record: Boolean) -> Unit = { _, _ -> },
     val onOpen: (InPersonGameDto) -> Unit = {},
     val onCategory: (String, Int) -> Unit = { _, _ -> },
+    /** The games menu opened (🕘 refresh the history). */
+    val onOpenGames: () -> Unit = {},
 )
 
 @Composable
@@ -120,7 +125,8 @@ fun InPersonListScreen(ui: InPersonListUi, actions: InPersonListActions, initial
     }
     if (picking) {
         LabBottomSheet(onDismiss = { picking = false }, title = "🤝 Games in person") {
-            ActivityPickerSheet(running = null, bests = ui.bests, onCategory = actions.onCategory, review = false) { id ->
+            LaunchedEffect(Unit) { actions.onOpenGames() }
+            ActivityPickerSheet(running = null, bests = ui.bests, onCategory = actions.onCategory, review = false, history = ui.gameHistory) { id ->
                 picking = false
                 chosen = id
             }
