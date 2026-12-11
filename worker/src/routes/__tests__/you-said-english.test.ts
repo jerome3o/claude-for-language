@@ -85,6 +85,8 @@ describe('POST /api/you-said/english', () => {
     expect(await res.json()).toEqual({ ...fakeYouSaidEnglish('这是我的身份。'), cached: false });
     expect(ai.create).not.toHaveBeenCalled();
     expect(fakeYouSaidEnglish('我想吃饭').translation).toContain('我想吃饭');
+    // A tidied take (no final 。) is the same sentence.
+    expect(fakeYouSaidEnglish('这是我的身份')).toEqual(fakeYouSaidEnglish('这是我的身份。'));
   });
 
   it('400 without Chinese text', async () => {

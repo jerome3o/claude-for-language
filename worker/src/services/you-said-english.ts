@@ -45,7 +45,9 @@ const FAKE: Record<string, YouSaidEnglish> = {
 };
 
 export function fakeYouSaidEnglish(text: string): YouSaidEnglish {
-  return FAKE[text] ?? { translation: `(English of “${text}”)`, alternative: null };
+  // A spoken take arrives tidied (its final 。 dropped): the same sentence either way.
+  const key = text.replace(/[。！？.!?]+$/u, '');
+  return FAKE[`${key}。`] ?? { translation: `(English of “${text}”)`, alternative: null };
 }
 
 async function sha256(text: string): Promise<string> {
