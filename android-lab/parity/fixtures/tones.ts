@@ -12,6 +12,7 @@ import {
   TONE_MODES, buildToneRound, isNewToneBest, markTone, nearTones, toneAccuracy, toneAccuracyPercent, toneAvailability,
   toneConfusion, toneConfusionLines, toneEffectiveMode, toneEligible, toneGroupKey, toneLine, toneMates, toneMissScores,
   toneMissedPairs, tonePinyin, tonePools, toneResultOf, toneRhyme, toneScore, toneSwaps, toneWord, weakTones, withToneRetry,
+  toneAnswerOf, toneContentHash, toneLegacyAnswer, toneLegacyAnswerId, tonePickedNote, sameToneWord,
   type ToneDrillNote, type ToneResult, type ToneSentenceSet,
 } from '../../../shared/tones';
 
@@ -162,6 +163,40 @@ const bests = [
   [{ right: 5, total: 6, streak: 3 }, { right: 6, total: 8, streak: 1 }], [{ right: 5, total: 6, streak: 3 }, { right: 5, total: 7, streak: 3 }],
 ].map(([p, c]) => ({ prev: p, cur: c, best: isNewToneBest(p as never, c as never) }));
 
+// Answers to upload (shared/tones/answers.ts): every question of a few rounds answered, the legacy copies of kept
+// answers (stored ids, blank ids → a content hash), the picked-word lookup and the hash itself.
+const answerRounds = [
+  buildToneRound({ notes: REAL, sentences: SETS, history: [], mode: 'mix', seed: 5, size: 30 }),
+  buildToneRound({ notes: ALL, sentences: SETS, history: [], mode: 'tones', seed: 11, size: 20 }),
+  buildToneRound({ notes: REAL, sentences: SETS, history: [], mode: 'sentence', seed: 2, size: 10 }),
+];
+const answersOf = answerRounds.flatMap((qs, r) => qs.flatMap((q, i) => q.choices.map((_, p) => {
+  const ctx = {
+    id: `a${r}-${i}-${p}`, at: 1_765_000_000_000 + i * 1000 + p, mode: (['mix', 'tones', 'sentence'] as const)[r], roundId: `round${r}`, seed: 5 + r,
+    client: (r % 2 ? 'lab' : 'web') as 'web' | 'lab', replays: (i + p) % 4, slow: (i + p) % 3 === 0, ms: (i + p) % 5 === 0 ? null : 800 + i * 37 + p, tzOffsetMin: r === 1 ? null : 780,
+  };
+  return { q, picked: p, ctx, answer: toneAnswerOf(q, p, ctx, r === 1 ? ALL : REAL) };
+})));
+const legacyResults: ToneResult[] = [
+  ...historyOf(31, 40, REAL),
+  ...historyOf(32, 20, ALL).map((x, i) => ({ ...x, id: i % 2 ? '' : `  ${x.id} ` })),
+  ...(results.filter((x) => x !== null) as ToneResult[]),
+];
+const legacy = legacyResults.map((r) => ({ result: r, id: toneLegacyAnswerId(r), answer: toneLegacyAnswer(r, ALL, 'lab') }));
+const pickedLookups = [
+  { right: false, answerNoteId: 'r1', pickedNoteId: null, pickedPinyin: 'mài', groupKey: '买|卖' },
+  { right: false, answerNoteId: 'r1', pickedNoteId: null, pickedPinyin: 'mài', groupKey: null },
+  { right: false, answerNoteId: 'r15', pickedNoteId: null, pickedPinyin: 'shí', groupKey: '十|事|是' },
+  { right: true, answerNoteId: 'r7', pickedNoteId: null, pickedPinyin: 'shíjiān', groupKey: null },
+  { right: false, answerNoteId: 'r7', pickedNoteId: null, pickedPinyin: 'shí jiàn', groupKey: null },
+  { right: false, answerNoteId: 'r7', pickedNoteId: 'r11', pickedPinyin: 'whatever', groupKey: null },
+  { right: false, answerNoteId: 'r38', pickedNoteId: null, pickedPinyin: 'mǎ', groupKey: '吗|妈|马|骂|麻' },
+  { right: false, answerNoteId: 'r38', pickedNoteId: null, pickedPinyin: 'mǎo', groupKey: null },
+].map((x) => ({ ...x, note: tonePickedNote(x, REAL)?.id ?? null }));
+const sameWords = [['mǎi', 'mai3'], ['shí jiàn', 'shíjiàn'], ["Xī'ān", 'xī ān'], ['mǎi', 'mài'], ['shí', 'shíjiān'], ['', 'mǎi'], ['dōngxi', 'dōngxī']]
+  .map(([a, b]) => ({ a, b, same: sameToneWord(a, b) }));
+const hashes = ['', 'a', '买|卖', '1765000000000|word|k1|r1||0|mǎi|mài', '😀 emoji 你好', 'x'.repeat(500)].map((s) => ({ s, hash: toneContentHash(s) }));
+
 writeFileSync(
   join(OUT, 'tones.json'),
   JSON.stringify({
@@ -172,5 +207,6 @@ writeFileSync(
     retry: { base, steps: retrySteps },
     results: { base, picks, results, missed: toneMissedPairs(base, picks) },
     scores, bests,
+    answers: { of: answersOf, legacy, picked: pickedLookups, same: sameWords, hashes },
   }),
 );

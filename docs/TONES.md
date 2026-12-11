@@ -113,27 +113,67 @@ tone anyway").
 |---|---|---|
 | His words + clips | Dexie `notes` / `cards`, the audio cache (`loadToneDrillWords`) | Room `notes` / `cards`, `repo.cachedAudio` (`ToneEarAppHost.loadWords`) |
 | His answers | Dexie `toneEarResults` (v38, newest 300 kept) | JsonCache `tone-ear/results` |
+| Answers to upload | Dexie `toneEarOutbox` (v39) | the outbox (kind `tone-ear-answer`) |
 | Frames | Dexie `toneEarSentences` (v38) + clips in the media cache | JsonCache `tone-ear/sentences` + `files/tone-ear-clips/` |
 | Settings (mode, show pinyin) + bests per mode | localStorage `tone-ear-settings-v1` / `tone-ear-bests-v1` | prefs `lab-tone-ear` |
 
-Answers are not synced (local only, like the Dates bests).
+The newest 300 answers stay on the device (they steer the next rounds and the end screen, offline); every answer
+also goes to the server (below). Settings and bests stay local.
+
+## Answers on the server
+
+Jerome, Dec 2026: he wants Claude to see his answers and say which tones and words he mishears. Every answer is
+uploaded, offline-first — the round itself makes no network call and never waits on one (the background sync may
+send what is queued at any time):
+
+- **The answer** (`shared/tones/answers.ts` `toneAnswerOf`; Lab `core/…/tones/ToneEarAnswers.kt`, parity-tested): a
+  client id (a UUID, shared with the device's own `ToneResult`), the time + the device's UTC offset, the round's mode /
+  id / seed, the kind and item, what played (note, hanzi, pinyin, English; In a sentence: the filled sentence + its
+  pinyin), the group and strength, the choices as offered, what he picked (pinyin, and the word: the choice's note,
+  or for a Which tones? pinyin the note of his with those tones — `tonePickedNote`), right, whether it was a retry,
+  and the cheap signals: ▶ / 🐢 taps before answering (`replays`), 🐢 0.75× used (`slow`), ms from the question
+  showing to the tap.
+- **The outbox**: web `recordToneAnswer` (Dexie `toneEarOutbox`) uploaded by `flushToneEarOutbox` in every sync and
+  at the end of a round (online), 200 a request; Lab `ToneEarAppHost.record` (the outbox, one item per answer,
+  drained at the end of a round, else by the sync / the background upload). Counted as unsent work before signing out.
+- **Answers kept before this existed** (Jerome played rounds on Lab v0.1511) go up ONCE: `toneLegacyAnswer` — their
+  stored id (else `legacy-<hash of the content>`, `toneContentHash`), the answer's and the picked word's hanzi from his
+  notes on the device, `legacy: true`, no mode / choices / timings. Web `queueLegacyToneAnswers` (in the first
+  flush; flag `tone-ear-legacy-queued-v1`), Lab `ToneEarLegacyUpload` (a feature sync; done mark
+  `tone-ear/legacy-uploaded` in the JsonCache, a failed post is retried next sync). The stored results also hold the
+  answers made after the update — the server lets a full answer replace its own legacy copy, whichever arrives first.
+- **The server** (`worker/src/services/tone-ear-answers.ts`, migration 0191 `tone_ear_answers`, docs/DATABASE.md):
+  `POST /api/me/tone-ear/answers` validates each answer (`cleanToneAnswer`; a malformed one is `rejected`, so the
+  device drops it), stores it idempotently by (user, id), at most 500 a request; `GET /api/me/tone-ear/answers` gives
+  the user's own, newest first. Not a costly path. Deleted with the account.
+- **Claude** reads them through MCP `get_my_tone_ear_results { since?, limit?, mode?, recent? }` (docs/MCP.md): the
+  analysis is `shared/tones/report.ts` `toneEarReport` — totals by mode / kind / study day, the confusion matrix +
+  lines + accuracy (the same `toneConfusion` / `toneConfusionLines` / `toneAccuracy` as the end screen), the same
+  split by the syllable's position (`toneSyllableContexts` / `toneConfusionBy`) and by the tone before / after it
+  (`toneNeighbourRows`: "3rd tone after a 3rd: 2 of 6 right (33%), most often heard as 2nd"), whole-word tone
+  patterns, the words and pairs he misses most (what he picked instead), the signals, and the recent raw answers.
 
 ## Endpoints
 
 - `GET /api/tone-ear/sentences` → `{ sets: ToneSentenceSet[], pending }` — every ready group's frames.
 - `POST /api/tone-ear/sentences` → `{ sets, pending, queued }` — queue the missing groups (capped), then the same.
+- `POST /api/me/tone-ear/answers { answers }` → `{ accepted, stored, rejected }` — the devices' outbox (≤ 500).
+- `GET /api/me/tone-ear/answers?since=&limit=&mode=&kind=` → `{ answers, more, day_rollover_hour }` — newest first.
 
 ## Analytics
 
 `tone_ear.start` (`mode`, `groups`, `questions`, `offline`), `tone_ear.finish` (`mode`, `right`, `total`, `streak`,
-`best`, `ended_early`) — counts and the mode only, never words; server `tone_ear.sentences_queued` (`count`).
+`best`, `ended_early`) — counts and the mode only, never words; server `tone_ear.sentences_queued` (`count`),
+`tone_ear.answers_uploaded` (`count`, `rejected`).
 
 ## Code map
 
 | | Web / worker | Lab |
 |---|---|---|
 | Pairs, swaps, confusion, the round | `shared/tones/` (tests `tones.test.ts`) | `core/…/tones/ToneEar.kt` (`ToneEarParityTest`, `parity/fixtures/tones.ts`) |
-| Device | `frontend/src/services/toneEar.ts` | `data/toneear/ToneEarDevice.kt`, `data/api/ToneEarApi.kt` |
+| Answers to upload, the report | `shared/tones/answers.ts`, `report.ts` (tests `answers.test.ts`) | `core/…/tones/ToneEarAnswers.kt` (`ToneEarParityTest` `answersToUpload`); no report port (server / MCP only) |
+| Device | `frontend/src/services/toneEar.ts` (tests `toneEar.test.ts`) | `data/toneear/ToneEarDevice.kt`, `ToneEarLegacyUpload.kt` (`ToneEarLegacyUploadTest`), `data/api/ToneEarApi.kt` |
+| Answers on the server | `worker/src/services/tone-ear-answers.ts`, `routes/tone-ear.ts`, migration 0191 (tests `routes/__tests__/tone-ear-answers.test.ts`); MCP `mcp-server/src/tools/tone-ear.ts` | — |
 | Screens | `pages/ToneEarPage.tsx` (+ `.css`) | `ui/toneear/ToneEarScreens.kt`, `ToneEarState.kt`, `ToneEarNav.kt` |
 | Frames | `worker/src/services/tone-ear.ts`, `routes/tone-ear.ts`, migration 0179 (tests `tone-ear-sqlite.test.ts`) | — |
-| Tests | e2e `tone-ear.spec.ts` (`?seed=` fixes the round) | `ToneEarGameTest`, Roborazzi `ToneEarScreenshots` |
+| Tests | e2e `tone-ear.spec.ts` (`?seed=` fixes the round; the answers reach the server after the round) | `ToneEarGameTest` (incl. the queued answers + signals), Roborazzi `ToneEarScreenshots` |

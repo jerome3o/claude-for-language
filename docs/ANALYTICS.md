@@ -356,6 +356,8 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `call.bill_end` | `round`, `payer`, `goal_met`, `used`, `total`, `role` | 🧾 Paying the bill: the friend ended a situation (payer = a the guest / b the friend / aa; goal_met = as the guest's card wanted; used / total = strategies pulled off in Chinese; role = friend / solo). |
 | `call.showme_end` | `round`, `right`, `total`, `stars`, `ended`, `role` | 👉 Show me: a level ended (right / total = prompts done right; ended = all / stop; role = caller / doer / solo), from the device whose action ended it. |
 | `call.twenty_end` | `round`, `won`, `questions`, `stars`, `how`, `role` | ❓ Twenty questions: a secret ended (questions = used when guessed; how = typed / spoken / gave_up / out; role = guesser / answerer / solo), from the device whose action ended it. |
+| `call.shop_end` | `round`, `stars`, `off`, `items`, `all`, `role` | 🛒 Shopkeeper: a trip was scored (✓ Done shopping; off = % off the first prices; items = things bought; all = everything on the list within budget; role = buyer / seller / solo), from the device that pressed it. |
+| `call.draw_end` | `round`, `right`, `total`, `role` | ✏️ Draw what I say: a picture's score was final (it moved on; right / total = checklist items ticked), from the describer's device. |
 | `call.numbers_round` | `level`, `tried`, `right`, `solo` | 🔢 Numbers: a timed round ended (sent by the typer's device; level = small / hundreds / wan / price / phone / date). `call.activity_start`'s `scene` is the level the game opens on. |
 | `call.layout` | `preset` | Changed the call layout (▦). |
 | `call.review_open` | — | Opened a call review / lesson report. |
@@ -422,6 +424,7 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `tone_ear.start` | `mode`, `groups`, `questions`, `offline` | Started a 🎧 Tone ear round (docs/TONES.md; `mode` = the mode played, `groups` = his exact tone-mate groups). |
 | `tone_ear.finish` | `mode`, `right`, `total`, `streak`, `best`, `ended_early` | A Tone ear round ended (`best` = a new best for the mode on this device; `ended_early` = ✕). |
 | `tone_ear.sentences_queued` | `count` | Server: opening Tone ear queued In a sentence frames for `count` tone-mate groups (capped per day). |
+| `tone_ear.answers_uploaded` | `count`, `rejected` | Server: a device uploaded Tone ear answers (`count` newly stored, `rejected` = refused as malformed). |
 
 ### lessons
 

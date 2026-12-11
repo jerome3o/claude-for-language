@@ -18,16 +18,21 @@ import dev.jeromeswannack.chineselearning.lab.data.SentenceEntity
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import dev.jeromeswannack.chineselearning.lab.testing.Samples
 import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
-import kotlinx.coroutines.CompletableDeferred
+import androidx.compose.ui.test.assertIsEnabled
+import dev.jeromeswannack.chineselearning.lab.core.ClipChoice
+import dev.jeromeswannack.chineselearning.lab.data.api.AudioChoicesDto
+import dev.jeromeswannack.chineselearning.lab.data.api.AudioPreviewDto
+import dev.jeromeswannack.chineselearning.lab.data.api.AudioVoiceDto
 import org.junit.Test
 import java.io.IOException
 import kotlin.test.assertEquals
 
 /**
- * 🔁 New audio in a sentence's long-press menu (docs/AUDIO.md "New audio on one sentence"; the web's
- * SentenceSet.newAudio.test.tsx): the sheet offers it above the hide reasons; a tap shows "Making new audio…", then
- * the sheet closes and the NEW clip plays; busy / the hourly cap stay in the sheet with a line; offline the button is
- * off with "Needs a connection" and nothing is asked; what a failed ask means; screenshots.
+ * 🔁 New audio in a sentence's long-press menu → pick a voice + speed (docs/AUDIO.md "Pick the voice and speed"; the
+ * web's SentenceSet.newAudio.test.tsx): the menu offers it above the hide reasons; a tap opens the picker (voice chips
+ * with the current one marked, the speed slider at the card speed), ▶ Preview makes a take (not the clip), ↻ Try
+ * again makes another (discarding the one it replaces), ✓ Use this stores it, the sheet closes and the NEW clip plays;
+ * busy / the hourly cap stay in the panel with a line; offline the button is off and nothing is asked; screenshots.
  */
 class SentenceNewAudioTest : LabScreenshotTest() {
     private val note = Samples.note.copy(
@@ -39,17 +44,42 @@ class SentenceNewAudioTest : LabScreenshotTest() {
         SentenceEntity("s1", "n1", 0, "没有咖啡了，他只好喝茶。", "Méiyǒu kāfēi le, tā zhǐhǎo hē chá.", "There was no coffee left, so he had to drink tea.", "generated/s1-sentence_old.mp3", "core", null),
         SentenceEntity("s2", "n1", 1, "下雨了，我们只好在家。", "Xià yǔ le, wǒmen zhǐhǎo zài jiā.", "It rained, so we had to stay home.", "generated/s2.mp3", "core", null),
     )
+    private val voices = listOf(
+        AudioVoiceDto("Chinese (Mandarin)_Radio_Host", "Radio Host", "male"),
+        AudioVoiceDto("Chinese (Mandarin)_News_Anchor", "News Anchor", "female"),
+        AudioVoiceDto("Chinese (Mandarin)_Gentleman", "Gentleman", "male"),
+        AudioVoiceDto("Chinese (Mandarin)_Mature_Woman", "Mature Woman", "female"),
+    )
+    private val choices = AudioChoicesDto(voices, current_voice = voices[0].id, current_speed = 0.6, speed = 0.8)
 
     private val played = mutableListOf<Pair<String?, String>>()
-    private val asked = mutableListOf<Pair<String, String>>()
+    private val previews = mutableListOf<Triple<String, Double, String?>>()
+    private val used = mutableListOf<String>()
+    private val discarded = mutableListOf<String>()
+    private val takePlays = mutableListOf<String>()
 
-    private fun list(online: Boolean = true, label: String = SentenceHistory.NEW_AUDIO, newAudio: suspend (String, String) -> NewAudioResult) {
+    private inner class Ops(val failPreview: ArrayDeque<Exception> = ArrayDeque()) : SentencePickOps {
+        var n = 0
+        override suspend fun choices(sentenceId: String) = choices
+        override suspend fun preview(sentenceId: String, voice: String, speed: Double, discard: String?): AudioPreviewDto {
+            failPreview.removeFirstOrNull()?.let { throw it }
+            previews += Triple(voice, speed, discard)
+            return AudioPreviewDto("ready", "generated/$sentenceId-sentence_take${++n}-r${Math.round(speed * 100)}.mp3", voice, speed)
+        }
+        override suspend fun use(sentenceId: String, key: String): String { used += key; return key }
+        override fun discard(sentenceId: String, key: String) { discarded += key }
+        override fun play(key: String) { takePlays += key }
+        override fun stop() {}
+        override fun listeningTargetPct(): Long? = null
+    }
+
+    private fun list(online: Boolean = true, ops: SentencePickOps = Ops()) {
         compose.setContent {
             LabTheme {
                 Column(Modifier.padding(16.dp)) {
                     SentenceList(
                         note, set, 1, online, null,
-                        SentenceActions(newAudio = { id, where -> asked += id to where; newAudio(id, where) }, newAudioLabel = label),
+                        SentenceActions(newAudio = ops),
                         { key, text -> played += key to text },
                         startShowAll = true,
                         history = SentenceListHistory(emptyMap(), { _, _ -> }, {}),
@@ -66,66 +96,74 @@ class SentenceNewAudioTest : LabScreenshotTest() {
         compose.mainClock.advanceTimeBy(800)
     }
 
-    private fun note() = compose.onNodeWithTag(SentenceHideTags.NEW_AUDIO_NOTE, useUnmergedTree = true)
+    private fun tag(t: String) = compose.onNodeWithTag(t, useUnmergedTree = true)
+    private fun step() { compose.mainClock.advanceTimeBy(800); compose.waitForIdle() }
 
-    @Test fun newAudioMakesThenPlaysTheNewClip() {
-        val gate = CompletableDeferred<NewAudioResult>()
-        list { _, _ -> gate.await() }
+    @Test fun pickPreviewTryAgainUseThenTheNewClipPlays() {
+        list()
         openSheet()
-        note().assertTextEquals(SentenceHistory.NEW_AUDIO_HINT)
+        tag(SentenceHideTags.NEW_AUDIO_NOTE).assertTextEquals(SentenceHistory.NEW_AUDIO_HINT)
         compose.onNodeWithText(SentenceHistory.NEW_AUDIO, useUnmergedTree = true).performClick()
-        compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText(SentenceHistory.NEW_AUDIO_MAKING, useUnmergedTree = true).assertExists()
-        assertEquals(listOf("s1" to "list"), asked)
-        // A second tap while it works asks nothing more.
-        compose.onNodeWithTag(SentenceHideTags.NEW_AUDIO, useUnmergedTree = true).performClick()
-        assertEquals(1, asked.size)
-        gate.complete(NewAudioResult.Ready("generated/s1-sentence_new.mp3"))
-        compose.mainClock.advanceTimeBy(800)
-        compose.waitForIdle()
-        assertEquals(listOf<Pair<String?, String>>("generated/s1-sentence_new.mp3" to "没有咖啡了，他只好喝茶。"), played)
-        assertEquals(0, compose.onAllNodesWithTag(SentenceHideTags.SHEET, useUnmergedTree = true).fetchSemanticsNodes().size)
+        step()
+        tag(SentencePickTags.PICKER).assertExists()
+        compose.onNodeWithText("${ClipChoice.SPEED}: 80% · A little slow", useUnmergedTree = true).assertExists()
+        tag(SentencePickTags.USE).assertIsNotEnabled()
+        tag("${SentencePickTags.VOICE}-1").performClick()
+        tag(SentencePickTags.PREVIEW).performClick()
+        step()
+        assertEquals(listOf(Triple(voices[1].id, 0.8, null as String?)), previews)
+        assertEquals(listOf("generated/s1-sentence_take1-r80.mp3"), takePlays)
+        assertEquals(emptyList(), played) // the sentence's clip is untouched by a preview
+        tag(SentencePickTags.RETRY).performClick()
+        step()
+        assertEquals("generated/s1-sentence_take1-r80.mp3", previews.last().third)
+        tag(SentencePickTags.USE).assertIsEnabled().performClick()
+        step()
+        assertEquals(listOf("generated/s1-sentence_take2-r80.mp3"), used)
+        assertEquals(listOf<Pair<String?, String>>("generated/s1-sentence_take2-r80.mp3" to "没有咖啡了，他只好喝茶。"), played)
+        assertEquals(emptyList(), discarded)
+        assertEquals(0, compose.onAllNodesWithTag(SentencePickTags.PICKER, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
-    @Test fun busyAndTheHourlyCapStayInTheSheet() {
-        val answers = ArrayDeque(listOf<NewAudioResult>(NewAudioResult.Busy, NewAudioResult.Limited("You've made new audio 30 times in the last hour — please wait a little before making more.")))
-        list { _, _ -> answers.removeFirst() }
+    @Test fun busyAndTheHourlyCapStayInThePanelAndBackDiscardsTheTake() {
+        val ops = Ops(ArrayDeque(listOf(HttpException(503, "busy"), HttpException(429, "x", """{"error":"You've made new audio 30 times in the last hour — please wait a little before making more."}"""))))
+        list(ops = ops)
         openSheet()
         compose.onNodeWithText(SentenceHistory.NEW_AUDIO, useUnmergedTree = true).performClick()
-        compose.mainClock.advanceTimeBy(500)
-        note().assertTextEquals(SentenceHistory.NEW_AUDIO_BUSY)
-        compose.onNodeWithText(SentenceHistory.NEW_AUDIO, useUnmergedTree = true).performClick()
-        compose.mainClock.advanceTimeBy(500)
-        note().assertTextEquals("You've made new audio 30 times in the last hour — please wait a little before making more.")
+        step()
+        tag(SentencePickTags.PREVIEW).performClick()
+        step()
+        tag(SentencePickTags.STATUS).assertTextEquals(SentenceHistory.NEW_AUDIO_BUSY)
+        tag(SentencePickTags.PREVIEW).performClick()
+        step()
+        tag(SentencePickTags.STATUS).assertTextEquals("You've made new audio 30 times in the last hour — please wait a little before making more.")
+        tag(SentencePickTags.PREVIEW).performClick()
+        step()
+        tag(SentencePickTags.BACK).performClick()
+        step()
+        assertEquals(listOf("generated/s1-sentence_take1-r80.mp3"), discarded)
         assertEquals(emptyList(), played)
-        compose.onNodeWithTag(SentenceHideTags.SHEET, useUnmergedTree = true).assertExists()
-    }
-
-    @Test fun aVoicePoolSaysAnotherVoice() {
-        assertEquals(SentenceHistory.NEW_AUDIO, SentenceHistory.newAudioLabel(1))
-        assertEquals(SentenceHistory.NEW_AUDIO, SentenceHistory.newAudioLabel(null))
-        list(label = SentenceHistory.newAudioLabel(3)) { _, _ -> NewAudioResult.Busy }
-        openSheet()
-        compose.onNodeWithText(SentenceHistory.NEW_AUDIO_OTHER_VOICE, useUnmergedTree = true).assertExists()
     }
 
     @Test fun offlineTheButtonIsOff() {
-        list(online = false) { _, _ -> NewAudioResult.Ready("x") }
+        list(online = false)
         openSheet()
-        note().assertTextEquals(SentenceHistory.NEW_AUDIO_OFFLINE)
-        compose.onNodeWithTag(SentenceHideTags.NEW_AUDIO, useUnmergedTree = true).assertIsNotEnabled()
-        compose.onNodeWithTag(SentenceHideTags.NEW_AUDIO, useUnmergedTree = true).performClick()
-        assertEquals(emptyList(), asked)
+        tag(SentenceHideTags.NEW_AUDIO_NOTE).assertTextEquals(SentenceHistory.NEW_AUDIO_OFFLINE)
+        tag(SentenceHideTags.NEW_AUDIO).assertIsNotEnabled()
+        tag(SentenceHideTags.NEW_AUDIO).performClick()
+        step()
+        assertEquals(0, compose.onAllNodesWithTag(SentencePickTags.PICKER, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test fun theRoundsMenuHasItToo() {
+        val ops = Ops()
         compose.setContent {
             LabTheme {
                 Box(Modifier.fillMaxSize().padding(12.dp)) {
                     SentenceRoundPage(
                         "只好", true, sentenceRows(note, set), previewSentencePractise(), null, { key, text -> played += key to text }, {}, {},
                         stats = emptyMap(),
-                        newAudio = { id, where -> asked += id to where; NewAudioResult.Ready("generated/$id-new.mp3") },
+                        newAudio = ops,
                     )
                 }
             }
@@ -134,24 +172,27 @@ class SentenceNewAudioTest : LabScreenshotTest() {
         compose.onAllNodesWithTag(SentenceRoundTags.MORE, useUnmergedTree = true)[0].performClick()
         compose.mainClock.advanceTimeBy(800)
         compose.onNodeWithText(SentenceHistory.NEW_AUDIO, useUnmergedTree = true).performClick()
-        compose.mainClock.advanceTimeBy(800)
-        compose.waitForIdle()
-        assertEquals(1, asked.size)
-        assertEquals("round", asked[0].second)
-        assertEquals("generated/${asked[0].first}-new.mp3", played.single().first)
+        step()
+        tag(SentencePickTags.PREVIEW).performClick()
+        step()
+        tag(SentencePickTags.USE).performClick()
+        step()
+        assertEquals(1, used.size)
+        assertEquals(used.single(), played.single().first)
     }
 
-    @Test fun whatAFailedAskMeans() {
-        assertEquals(NewAudioResult.Busy, NewAudioResult.of(HttpException(503, "busy")))
-        assertEquals(NewAudioResult.Limited("Too many"), NewAudioResult.of(HttpException(429, "x", """{"error":"Too many","code":"rate_limited"}""")))
-        assertEquals(NewAudioResult.Failed, NewAudioResult.of(HttpException(502, "x")))
-        assertEquals(NewAudioResult.Offline, NewAudioResult.of(IOException("no route")))
-        assertEquals(SentenceHistory.NEW_AUDIO_FAILED, NewAudioResult.message(NewAudioResult.Limited("")))
-        assertEquals(null, NewAudioResult.message(NewAudioResult.Offline))
-        assertEquals(listOf("ready", "busy", "offline", "limited", "failed"), listOf(NewAudioResult.Ready("k"), NewAudioResult.Busy, NewAudioResult.Offline, NewAudioResult.Limited(""), NewAudioResult.Failed).map { it.outcome })
+    @Test fun whatAFailedStepMeans() {
+        assertEquals(PickOutcome.Busy, PickOutcome.of(HttpException(503, "busy")))
+        assertEquals(PickOutcome.Limited("Too many"), PickOutcome.of(HttpException(429, "x", """{"error":"Too many","code":"rate_limited"}""")))
+        assertEquals(PickOutcome.Gone, PickOutcome.of(HttpException(404, "x")))
+        assertEquals(PickOutcome.Changed, PickOutcome.of(HttpException(409, "x")))
+        assertEquals(PickOutcome.Failed, PickOutcome.of(HttpException(502, "x")))
+        assertEquals(PickOutcome.Offline, PickOutcome.of(IOException("no route")))
+        assertEquals(SentenceHistory.NEW_AUDIO_FAILED, PickOutcome.message(PickOutcome.Limited("")))
+        assertEquals(ClipChoice.CHANGED, PickOutcome.message(PickOutcome.Changed))
     }
 
-    // ---- screenshots (docs/pr-screenshots/sentence-new-audio/)
+    // ---- screenshots (docs/pr-screenshots/audio-voice-speed/)
 
     @Test fun shotSheet() = shoot("sentence-new-audio-01-sheet") {
         Column(Modifier.padding(vertical = 24.dp)) {
@@ -159,9 +200,22 @@ class SentenceNewAudioTest : LabScreenshotTest() {
         }
     }
 
-    @Test fun shotMaking() = shoot("sentence-new-audio-02-making") {
-        Column(Modifier.padding(vertical = 24.dp)) {
-            SentenceHideBody(set[0].hanzi, set[0].translation, {}, {}, NewAudioControl(making = true, offline = false, error = null, onNewAudio = {}))
+    @Test fun shotPicker() = shoot("sentence-new-audio-02-picker") {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
+            SentenceAudioPickerBody(set[0].hanzi, set[0].translation, PickerUi(choices = choices, voice = voices[1].id, speed = 0.75), PickerActions())
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                SentenceAudioPickerFooter(PickerUi(choices = choices, voice = voices[1].id, speed = 0.75), PickerActions())
+            }
+        }
+    }
+
+    @Test fun shotTake() = shoot("sentence-new-audio-03-take") {
+        val ui = PickerUi(choices = choices, voice = voices[1].id, speed = 0.75, take = Triple("generated/s1-sentence_take1-r75.mp3", voices[1].id, 0.75), listeningPct = 70)
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
+            SentenceAudioPickerBody(set[0].hanzi, set[0].translation, ui, PickerActions())
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                SentenceAudioPickerFooter(ui, PickerActions())
+            }
         }
     }
 }

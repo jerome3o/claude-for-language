@@ -358,6 +358,9 @@ fun CallRoute(nav: LabNav, id: String) {
     val preparedUi = preparedPickerUi(preparedCtl?.takeIf { s.isTutor }, other?.displayName)
     val gameBests by vm.bests.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refreshBests() }
+    // 🕘 My game history in the games menu (not the tutor's — she sees his on the student page).
+    val gameHistory = rememberGameHistoryUi(nav.app)
+    val historyScope = androidx.compose.runtime.rememberCoroutineScope()
     val eglContext = vm.media.egl.eglBaseContext
     CallScreen(
         s.copy(myUserId = myId.ifEmpty { s.myUserId }),
@@ -378,6 +381,7 @@ fun CallRoute(nav: LabNav, id: String) {
             presentSheet = presentSheet,
             prepared = preparedUi,
             gameBests = gameBests,
+            gameHistory = gameHistory.takeIf { !s.isTutor },
             wordPopupsOn = wordPopupsOn,
             wordPopup = wordPopup,
             chineseOnly = chineseOnly,
@@ -488,7 +492,7 @@ fun CallRoute(nav: LabNav, id: String) {
             onAddMaterial = { runCatching { pickMaterial.launch(dev.jeromeswannack.chineselearning.lab.data.materials.MaterialUploader.ACCEPT) } },
             onStartActivity = { id -> vm.controller.startActivity(id, chineseOnly = vm.englishCheck.chineseOnly.value) },
             onChineseOnly = vm.englishCheck::setChineseOnly,
-            onOpenGames = vm::refreshBests,
+            onOpenGames = { vm.refreshBests(); if (!s.isTutor) historyScope.launch { loadGameHistory(nav.app) } },
             onGamesCategory = vm.controller::gamesMenuOpened,
             prepared = PickerPreparedActions(
                 start = { a ->

@@ -8,7 +8,7 @@
  *               answer checks, /api/ai/*, idioms, phone-practice persona chats): 60 a minute;
  *    - `tts`  — /api/practice/tts (mostly R2 hits; the TTS limiter paces real calls): 600 a minute;
  *               also 🔁 New audio (POST /api/sentences/:id/regenerate-audio: a real provider call every
- *               time), which on top has its own cap of CLIP_REMAKE_PER_HOUR an hour (a stuck finger can't
+ *               time; its voice + speed picker's /audio-preview and /audio-preview/use), which on top has its own cap of CLIP_REMAKE_PER_HOUR an hour (a stuck finger can't
  *               remake a thousand clips; the hour in D1);
  *    - `jobs` — POSTs that start background generation (audio lessons, readers, picture
  *               hunts, quests, podcast episodes, 📺 Watch transcripts, session notes / homework drafts, meme-review
@@ -44,7 +44,13 @@ export const COST_LIMITS: Record<CostGroup, { perMinute: number; perHour?: numbe
 /** 🔁 New audio: at most this many clip remakes per user an hour (on top of the `tts` group's minute). */
 export const CLIP_REMAKE_PER_HOUR = 30;
 
-const CLIP_REMAKE_PATHS: RegExp[] = [/^\/api\/sentences\/[^/]+\/regenerate-audio$/];
+const CLIP_REMAKE_PATHS: RegExp[] = [
+  /^\/api\/sentences\/[^/]+\/regenerate-audio$/,
+  // 🔁 New audio → pick a voice + speed (docs/AUDIO.md "Pick the voice and speed"): each ▶ Preview / ↻ Try again is a
+  // real MiniMax call; ✓ Use this is counted too (one pick = preview + use). Discarding a take is free.
+  /^\/api\/sentences\/[^/]+\/audio-preview$/,
+  /^\/api\/sentences\/[^/]+\/audio-preview\/use$/,
+];
 
 /** A request that remakes a stored clip with a real provider call (its own hourly cap). Pure. */
 export function isClipRemake(method: string, path: string): boolean {
@@ -162,6 +168,8 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/clips\/generate$/,
   // Rewriting card explanations: a dry run rewrites a sample, applying starts a job (services/explanation-rewrite.ts).
   /^\/api\/me\/notes\/rewrite-explanations$/,
+  // Admin: putting clause commas back into stored sentences (services/sentence-commas/job.ts) — Claude batches + new clips.
+  /^\/api\/admin\/sentence-commas\/runs$/,
   // Tone check calibration (admin): a job rendering ~200 MiniMax clips and scoring them with Azure.
   /^\/api\/admin\/tone-check\/calibrate$/,
   /^\/api\/clips\/[^/]+\/(learn-more|retry)$/,

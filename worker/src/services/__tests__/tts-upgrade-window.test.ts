@@ -18,7 +18,7 @@ import {
 } from '../tts/backfill';
 import { ensureClip, type TtsFn } from '../tts/clips';
 import { clipSignature, ttsSettings } from '../tts/settings';
-import { buildStoredClipPolicy, clearTtsConfigCache, saveTtsConfig, upgradeClipPolicy, type StoredClipPolicy } from '../tts/config';
+import { buildStoredClipPolicy, clearTtsConfigCache, saveTtsConfig, storedClipHash, upgradeClipPolicy, type StoredClipPolicy } from '../tts/config';
 import { handleClipMessage, runPumpTick } from '../tts/queue';
 import { previewDays, previewWindow, upgradeWindowView } from '../../routes/audio-backfill';
 import { cloneTtsConfig, type TtsConfig } from '@shared/tts';
@@ -78,12 +78,15 @@ describe('the upgrade window policy', () => {
   it('upgrade on + a window: backup clips stay current everywhere; the window names the backups to remake', () => {
     const p = policyOf();
     expect(p.acceptable).toEqual(['minimax', 'azure']);
-    expect(p.acceptableHashes).toEqual([p.hashes.minimax, p.hashes.azure]);
-    expect(p.upgradeWindow).toEqual({ days: 5, providers: ['azure'], hashes: [p.hashes.azure], stored: ['azure'] });
+    // Each at the card speed and the older accepted one (0.6; docs/AUDIO.md "Card speed").
+    const minimax06 = storedClipHash('minimax', config(), {}, 0.6);
+    const azure06 = storedClipHash('azure', config(), {}, 0.6);
+    expect(p.acceptableHashes).toEqual([p.hashes.minimax, minimax06, p.hashes.azure, azure06]);
+    expect(p.upgradeWindow).toEqual({ days: 5, providers: ['azure'], hashes: [p.hashes.azure, azure06], stored: ['azure'] });
     expect(p).toMatchObject({ kept: ['azure'], keptStored: ['azure'] });
-    // The upgrade tier's clips are made under the strict policy: Azure is not current for them.
+    // The upgrade tier's clips are made under the strict policy: Azure (at any accepted speed) is not current for them.
     const strict = upgradeClipPolicy(p);
-    expect(strict).toMatchObject({ acceptable: ['minimax'], acceptableHashes: [p.hashes.minimax], kept: [], keptStored: [], upgradeWindow: null });
+    expect(strict).toMatchObject({ acceptable: ['minimax'], acceptableHashes: [p.hashes.minimax, minimax06], kept: [], keptStored: [], upgradeWindow: null });
   });
 
   it('no window = the old behaviour; upgrade off, a paused first provider or no backup = no window', () => {

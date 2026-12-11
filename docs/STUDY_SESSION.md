@@ -3160,14 +3160,19 @@ are a resume point's `listen_shown` keys and the last Listen-in-context set save
   hidden for him at once (never offered in the round, not listed on the answer side, not counted by the gate
   or "more sentences"), with an Undo toast. The answer side list's ⋯ → **Show hidden (N)** lists them with
   **Show again**. Never the homework pass.
-- **🔁 New audio** (Dec 2026, Jerome: a sentence that "pauses after 他 instead of after 了"): the same long-press /
-  ⋯ sheet opens with the sentence, then **🔁 New audio** ("Sounds wrong? Make this sentence's audio again."),
-  then the hide section. A tap remakes THAT sentence's stored clip now ("Making new audio…" + spinner), the sheet
-  closes and the new clip plays; later plays and offline use get it. Offline the button is off with "Needs a
-  connection"; a busy voice / failure / the hourly cap leaves a line in the sheet. Both apps, the answer side's
-  list and the Sentence round (web `components/study/useSentenceNewAudio.ts`, Lab `ui/study/SentenceNewAudio.kt`).
-  Endpoint, provider and cost rules: docs/AUDIO.md "New audio on one sentence". Analytics
-  `study.sentence_new_audio { outcome, where, ms }`.
+- **🔁 New audio** (Dec 2026, Jerome: a sentence that "pauses after 他 instead of after 了"; then "let me choose
+  between a few voices and the speed with a slider, listen to it, regenerate if I want, and then confirm"): the same
+  long-press / ⋯ sheet opens with the sentence, then **🔁 New audio** ("Sounds wrong? Pick a voice and a speed and make
+  it again."), then the hide section. A tap opens the **voice + speed picker** in the same sheet: voice chips (every
+  curated voice, the current one "· now"), a speed slider (slower … natural, starting at the card speed 0.8), **▶
+  Preview** (a take made on the server — NOT the sentence's clip yet — played at once), **↻ Try again** (another
+  take), **✓ Use this** in the sheet's footer (that take becomes the clip; the sheet closes and it plays; later plays
+  and offline use get it), Back. The pick sticks: the backfill never "fixes" it back. Offline the button is off with
+  "Needs a connection"; a busy voice / failure / the hourly cap leaves a line in the panel. Both apps, the answer
+  side's list and the Sentence round (web `components/study/SentenceAudioPicker.tsx`, `useSentenceNewAudio.ts`; Lab
+  `ui/study/SentenceAudioPicker.kt`, `SentenceNewAudio.kt`). Endpoints, the override, cost rules: docs/AUDIO.md
+  "Pick the voice and speed". Analytics `study.sentence_audio_pick { action, outcome, where, voice_index, speed_pct,
+  takes, ms }` (the older one-tap `study.sentence_new_audio` stays in the catalogue for older builds).
 - Rules: `shared/study/sentenceHistory.ts` (+ `pickRoundExercises` in `sentenceRound.ts`), Lab
   `core/…/SentenceHistory.kt`, parity-tested (`parity/fixtures/sentence-history.ts`). Web
   `services/sentencePractice.ts`, `components/study/SentenceHideSheet.tsx`, `SentenceRound.tsx`,
@@ -4346,6 +4351,23 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   review", retry = a Say it again, reviewed = went through the review, edited = ✏️ Edit, practice =
   "Say it" practice; a reviewed take is reported when he decides) and `study.spoken_answer_checked`
   (verdict, retry, reviewed, practice).
+
+## Listening speed (how fast card audio plays)
+
+Jerome (Dec 2026): "I'm getting better at hearing things — I'd like to start speeding the audio up, and keep speeding
+it up a little over time." Settings → Study → **Listening speed** (per account, `users.listening_speed`, migration 0192):
+
+- A slider **50 % – 100 % of natural speech** (5-point steps), or **"As made"** (the default: each clip at the speed it
+  was made — older clips 60 %, newer ones 80 % since the card speed went to 0.8). Every stored card clip — the word,
+  the card's sentence, example sentences, the Sentence round, listening cards, Hard mode's "Sentences by ear" — plays at
+  `target / the clip's own rate` (from its key), pitch kept, offline, nothing remade. Recordings and Tone ear stay 1×.
+- **Speed up slowly** (off by default): +3 points every 14 study days (the 4 am study day) up to his max (default
+  85 %); turning it on while "As made" starts at 60 %. When it steps up, the All done screen says once: "🎧 Audio is
+  now 63% of natural speech — change in Settings".
+- Rules `shared/study/listeningSpeed.ts` (Lab `core/ListeningSpeed.kt`, parity-tested); web
+  `services/listeningSpeed.ts`, `components/settings/ListeningSpeedSetting.tsx`, `hooks/useAudio.ts`; Lab
+  `data/ListeningSpeedStore.kt`, `ui/settings/ListeningSpeedSettings.kt`, `fx/WordAudio.kt`. Full detail and why the
+  default is "As made": docs/AUDIO.md "Listening speed". E2E `sentence-audio-pick.spec.ts`.
 
 ## Tone check (fussy spoken answers)
 

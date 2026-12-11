@@ -1,5 +1,6 @@
 import { Env } from '../types';
 import { TTS_SPEED, TTS_VOICE, houseSpeed } from './tts/settings';
+import { clipRateKeySuffix } from '@shared/study/listeningSpeed';
 import type { TtsPriority } from './tts/bucket';
 import { acquireTtsSlot, reportTts } from './tts/limiter';
 import { clearKnownPause, knownAccountPause, noteKnownPause } from './tts/known-pauses';
@@ -128,9 +129,14 @@ export async function deleteAudio(bucket: R2Bucket, key: string): Promise<void> 
   await bucket.delete(key);
 }
 
-export function getUniqueAudioKey(noteId: string): string {
+/**
+ * A fresh R2 key for a generated clip. `rate` = the speed it was made at (MiniMax's scale) and goes in the key as
+ * `-r80`, so the devices can play every stored clip at one "% of natural speech" (shared/study/listeningSpeed.ts
+ * `clipRateFromKey`; a key without it = an older clip, made at 0.6).
+ */
+export function getUniqueAudioKey(noteId: string, rate?: number): string {
   const id = crypto.randomUUID().split('-')[0];
-  return `generated/${noteId}_${id}.mp3`;
+  return `generated/${noteId}_${id}${rate === undefined ? '' : clipRateKeySuffix(rate)}.mp3`;
 }
 
 export function getRecordingKey(reviewId: string): string {
@@ -369,7 +375,7 @@ export async function generateTTSDetailed(
 ): Promise<TTSOutcome> {
   const config = await loadTtsConfig(env);
   const houseDefaults = options.speed === undefined && options.voiceId === undefined;
-  const speed = options.speed ?? houseSpeed(env);
+  const speed = options.speed ?? houseSpeed(env, config);
   const out = await synthesizeOrdered(env, config.stored_order, text, {
     voiceId: options.voiceId,
     speed,
@@ -384,7 +390,8 @@ export async function generateTTSDetailed(
     if (!out.rateLimited) console.warn('[TTS] no provider could make the clip:', out.reason);
     return out;
   }
-  const key = getUniqueAudioKey(keyId);
+  // The key carries the speed it was asked for on MiniMax's scale (a backup maps it to its own rate, which sounds the same).
+  const key = getUniqueAudioKey(keyId, out.provider === 'minimax' && options.poolVoice ? options.poolVoice.speed : speed);
   await storeAudio(env.AUDIO_BUCKET, key, out.bytes.buffer as ArrayBuffer, out.mime);
   return {
     ok: true,

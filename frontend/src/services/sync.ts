@@ -20,6 +20,7 @@ import { writeNewCardOrder } from './newCardOrder';
 import { writeDayRolloverHour } from './studyDay';
 import { writeSentenceStyle } from './sentenceStyle';
 import { writeToneCheckMode } from './toneCheck';
+import { writeListeningSpeed } from './listeningSpeed';
 import {
   db,
   LocalDeck,
@@ -54,8 +55,10 @@ import { uploadPendingCardFlags } from './cardFlags';
 import { flushAudioLessonFeedback } from './audioLessonFeedback';
 import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
+import { flushToneEarOutbox } from './toneEar';
 import { flushConversationSessions } from './conversation/sessions';
 import { flushInPersonAudio } from './inPerson/recording';
+import { flushGameFeedbackMarks } from './gameHistory';
 import { flushClaudeOutbox } from './claudeThreads';
 import { applyPendingNotePrefs, uploadPendingNotePrefs } from './longTerm';
 import { syncPictureHunts } from './pictureHunts';
@@ -126,6 +129,7 @@ interface SyncChangesResponse {
   /** "Example sentence style" (shared/study/sentenceStyle.ts); older servers omit it. */
   sentence_style?: string | null;
   tone_check?: string | null;
+  listening_speed?: unknown;
   /** Every folder of the account (all kinds), sent whole; older servers omit it. */
   folders?: Folder[] | null;
   /** "⚡ Study it today": every active bump, sent whole (shared/decks/bumps.ts). */
@@ -659,6 +663,20 @@ class SyncService {
       console.error('[Sync] In-person recording upload failed:', err);
     }
     try {
+      // 🎧 Tone ear answers (docs/TONES.md "Answers on the server"); idempotent by client id. Never throws.
+      const tones = await flushToneEarOutbox();
+      if (tones.sent > 0) console.log('[Sync] Tone ear answers uploaded:', tones.sent);
+    } catch (err) {
+      console.error('[Sync] Tone ear answer upload failed:', err);
+    }
+    try {
+      // 🕘 "✓ Got it" on game feedback marked offline (docs/VIDEO_CALLS.md "Game history"); idempotent.
+      const marks = await flushGameFeedbackMarks();
+      if (marks.sent > 0) console.log('[Sync] Game feedback marks sent:', marks.sent);
+    } catch (err) {
+      console.error('[Sync] Game feedback marks failed:', err);
+    }
+    try {
       // In-app feedback written offline (docs/FEEDBACK.md); idempotent by client id.
       const feedback = await flushFeedback();
       if (feedback.sent > 0) console.log('[Sync] Feedback sent:', feedback.sent);
@@ -795,6 +813,8 @@ class SyncService {
     if ('sentence_style' in changes) writeSentenceStyle(changes);
     // "Tone check": how spoken answers are judged, offline too.
     if ('tone_check' in changes) writeToneCheckMode(changes);
+    // "Listening speed": how fast stored card clips play, offline too.
+    if ('listening_speed' in changes) writeListeningSpeed(changes as { listening_speed?: unknown });
     // Folders (decks / lessons / readers): a short list, replaced whole.
     if (changes.folders) await replaceLocalFolders(changes.folders).catch(err => console.error('[Sync] Folders failed:', err));
     // "⚡ Study it today": the server's pocket, this device's pending changes on top.

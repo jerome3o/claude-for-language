@@ -52,6 +52,7 @@ import {
   Note,
 } from '../types';
 import { useAudioRecorder, useNoteAudio } from '../hooks/useAudio';
+import { claimListeningStepNote, listeningTargetToday } from '../services/listeningSpeed';
 import { ensureAudioForNote, isPending, nextAskInMs, reportBrokenClip } from '../services/noteAudioEnsure';
 import { useNativeOutputHold } from '../hooks/useNativeOutputHold';
 import { FirstCardExplainer } from '../components/onboarding/FirstCardExplainer';
@@ -4200,7 +4201,7 @@ export function StudyPage() {
 
   // Today's numbers for the All done screen, and the celebration: once a day, again only
   // when more cards became due and were cleared too (shared/study/celebration.ts).
-  const [today, setToday] = useState<{ reviews: number; correct: number; activeMs: number; celebrate: boolean } | null>(null);
+  const [today, setToday] = useState<{ reviews: number; correct: number; activeMs: number; celebrate: boolean; speedNote?: string | null } | null>(null);
   useEffect(() => {
     if (!isAllDone) {
       setToday(null);
@@ -4216,7 +4217,10 @@ export function StudyPage() {
         playFanfare();
         track('study.celebration', { reviews, active_ms: activeMsToday() });
       }
-      setToday({ reviews, correct, activeMs: activeMsToday(), celebrate });
+      // "Speed up slowly" (Settings → Listening speed) moved the audio up since he last saw it: one quiet line, once.
+      const speedNote = claimListeningStepNote();
+      if (speedNote) track('study.listening_speed_step', { target_pct: Math.round((listeningTargetToday() ?? 0) * 100) });
+      setToday({ reviews, correct, activeMs: activeMsToday(), celebrate, speedNote });
       // Other devices' time for today (and this device's reported), when online.
       await reportStudyTimeIfDue(true);
       if (!cancelled) setToday(t => (t ? { ...t, activeMs: activeMsToday() } : t));
@@ -4341,6 +4345,11 @@ export function StudyPage() {
                 <div className="study-today-line">{todayStudyLine(today.activeMs, today.reviews)}</div>
                 {accuracy != null && <div className="study-today-sub text-light">{accuracy}% right today</div>}
               </div>
+            )}
+            {today?.speedNote && (
+              <p className="text-light mt-1" style={{ fontSize: '0.875rem' }} data-testid="listening-speed-step">
+                🎧 {today.speedNote}
+              </p>
             )}
             <div className="flex flex-col gap-3 items-center mt-4">
               {canUndo && (

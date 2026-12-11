@@ -7,11 +7,13 @@ import android.util.Base64
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.core.HardMode
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneEar
+import dev.jeromeswannack.chineselearning.lab.core.tones.ToneEarAnswer
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneNote
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneQuestion
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneResult
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneScore
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneSentenceSet
+import dev.jeromeswannack.chineselearning.lab.data.api.ToneAnswersBody
 import dev.jeromeswannack.chineselearning.lab.data.api.practiceTts
 import dev.jeromeswannack.chineselearning.lab.data.api.prepareToneSentences
 import dev.jeromeswannack.chineselearning.lab.data.audio.PlaybackBus
@@ -35,7 +37,9 @@ import kotlin.random.Random
  * 🎧 Tone ear on the phone (docs/TONES.md; web services/toneEar.ts): his words and clips from the study mirror (Room
  * notes + the audio cache the study session plays — offline on the train), his answers and the In a sentence frames
  * in the JsonCache ("tone-ear/results", "tone-ear/sentences"), the frames' clips (the practice TTS, kept under
- * files/tone-ear-clips/ by text), and the settings + bests (SharedPreferences "lab-tone-ear").
+ * files/tone-ear-clips/ by text), and the settings + bests (SharedPreferences "lab-tone-ear"). Every answer also goes
+ * in the outbox (`POST /api/me/tone-ear/answers`, idempotent by id), drained after the round or by the sync; the answers
+ * kept before that are uploaded once by [ToneEarLegacyUpload].
  */
 class ToneEarAppHost(private val app: LabApp) : ToneEarHost {
     private val prefs = app.getSharedPreferences("lab-tone-ear", Context.MODE_PRIVATE)
@@ -68,11 +72,16 @@ class ToneEarAppHost(private val app: LabApp) : ToneEarHost {
     override suspend fun history(): List<ToneResult> =
         runCatching { app.cache.get(RESULTS, ListSerializer(ToneResult.serializer())) }.getOrNull().orEmpty()
 
-    override suspend fun record(result: ToneResult) {
+    override suspend fun record(result: ToneResult, answer: ToneEarAnswer) {
         runCatching {
             val all = history() + result
             app.cache.put(RESULTS, "tone-ear", all.takeLast(ToneEar.HISTORY_MAX), ListSerializer(ToneResult.serializer()))
         }
+        runCatching { app.outbox.enqueueJson(OUTBOX_KIND, "POST", ANSWERS_PATH, ToneAnswersBody(listOf(answer)), id = answer.id) }
+    }
+
+    override fun uploadAnswers() {
+        if (online()) app.scope.launch { runCatching { app.outbox.drain() } } else app.scheduleBackgroundUpload()
     }
 
     // ---------------------------------------------------------------- In a sentence
@@ -132,7 +141,8 @@ class ToneEarAppHost(private val app: LabApp) : ToneEarHost {
     override fun playWord(key: String?, rate: Float) {
         stopPlayer()
         if (key == null) return
-        app.audio.playClip(key, online(), rate.toDouble())
+        // Tone ear judges pitch at the speed it was made: never the listening speed (docs/AUDIO.md "Listening speed").
+        app.audio.playClip(key, online(), rate.toDouble(), listening = false)
     }
 
     override fun playSentence(text: String, rate: Float) {
@@ -204,6 +214,8 @@ class ToneEarAppHost(private val app: LabApp) : ToneEarHost {
 
     companion object {
         const val RESULTS = "tone-ear/results"
+        const val OUTBOX_KIND = "tone-ear-answer"
+        const val ANSWERS_PATH = "/api/me/tone-ear/answers"
         const val SENTENCES = "tone-ear/sentences"
     }
 }

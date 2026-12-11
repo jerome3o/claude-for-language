@@ -164,7 +164,7 @@ const DEFAULT_STATE: PeerMediaState = { mic: true, cam: true, screen: false, rec
  */
 const PERSIST_EVERY_MS = 400;
 /** Activity actions a device may send in a stream (drags, typing, offers, ticks): each takes a token from its move budget. */
-const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'showme_mark', 'twenty_reply', 'twenty_guess', 'english']);
+const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'showme_mark', 'twenty_reply', 'twenty_guess', 'shop_offer', 'shop_item', 'shop_assign', 'draw_stroke', 'draw_tick', 'english']);
 
 export class CallRoom extends DurableObject<Env> {
   private board: BoardItem[] | null = null;
@@ -397,7 +397,8 @@ export class CallRoom extends DurableObject<Env> {
   /** Update the student's best at this game (call_game_bests). Never throws. */
   private async keepGameBest(session: ActivitySession): Promise<void> {
     try {
-      await recordGameBest(this.env.DB, session, await this.tutor());
+      const callId = (await this.meta())?.id;
+      await recordGameBest(this.env.DB, session, await this.tutor(), Date.now(), callId ? { source: 'call', sourceId: callId } : undefined);
     } catch (err) {
       console.error('[call-room] game best save failed:', err);
     }

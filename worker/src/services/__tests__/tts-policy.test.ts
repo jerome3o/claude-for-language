@@ -82,13 +82,14 @@ async function run<T>(p: Promise<T>): Promise<T> {
 }
 
 describe('stored clips: MiniMax only, through the limiter', () => {
-  it('makes the clip with speech-2.8-hd, Radio Host, 0.6, the pinned encode', async () => {
+  it('makes the clip with speech-2.8-hd, Radio Host, the card speed 0.8 (Dec 2026), the pinned encode; its key carries -r80', async () => {
     minimaxResponses.push(minimaxOk);
     const out = await run(generateTTSDetailed(env(), '你好', 'n1'));
-    expect(out).toMatchObject({ ok: true, result: { provider: 'minimax', model: 'speech-2.8-hd', voice: 'Chinese (Mandarin)_Radio_Host', speed: 0.6 } });
+    expect(out).toMatchObject({ ok: true, result: { provider: 'minimax', model: 'speech-2.8-hd', voice: 'Chinese (Mandarin)_Radio_Host', speed: 0.8 } });
+    expect(out.ok && out.result.audioKey).toMatch(/^generated\/n1_[0-9a-f]+-r80\.mp3$/);
     expect(calls[0].body).toMatchObject({
       model: 'speech-2.8-hd',
-      voice_setting: { voice_id: 'Chinese (Mandarin)_Radio_Host', speed: 0.6 },
+      voice_setting: { voice_id: 'Chinese (Mandarin)_Radio_Host', speed: 0.8 },
       audio_setting: { format: 'mp3', sample_rate: 32000, bitrate: 128000, channel: 1 },
     });
     expect(stored).toHaveLength(1);

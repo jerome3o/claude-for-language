@@ -9,6 +9,8 @@ import { db } from '../db/database';
 import { pendingOutboxCount } from './chatOutbox';
 import { pendingFeedbackCount } from './feedback';
 import { pendingInPersonCount } from './inPerson/recording';
+import { pendingGameFeedbackMarks } from './gameHistory';
+import { pendingToneEarCount } from './toneEar';
 
 async function safe(n: () => Promise<number>): Promise<number> {
   try {
@@ -19,7 +21,7 @@ async function safe(n: () => Promise<number>): Promise<number> {
 }
 
 export async function countUnsynced(): Promise<UnsyncedCounts> {
-  const [events, readerEvents, lessonEvents, recordings, lessonMedia, callUploads, flags, homework, deletions, upNextOps, chat, feedback, inPerson] = await Promise.all([
+  const [events, readerEvents, lessonEvents, recordings, lessonMedia, callUploads, flags, homework, deletions, upNextOps, chat, feedback, inPerson, gameMarks, toneEar] = await Promise.all([
     safe(() => db.reviewEvents.where('_synced').equals(0).count()),
     safe(() => db.readerReviewEvents.filter((e) => e._synced === 0).count()),
     safe(() => db.customLessonCompletionEvents.filter((e) => e._synced === 0).count()),
@@ -34,10 +36,14 @@ export async function countUnsynced(): Promise<UnsyncedCounts> {
     safe(() => pendingFeedbackCount()),
     // 🤝 In-person games' recordings (docs/IN_PERSON_GAMES.md).
     safe(() => pendingInPersonCount()),
+    // 🕘 "✓ Got it" marks on game feedback.
+    safe(() => pendingGameFeedbackMarks()),
+    // 🎧 Tone ear answers (docs/TONES.md "Answers on the server").
+    safe(() => pendingToneEarCount()),
   ]);
   return {
     reviews: events + readerEvents + lessonEvents,
     recordings: recordings + lessonMedia + (callUploads > 0 ? 1 : 0) + inPerson,
-    other: flags + homework + deletions + upNextOps + chat + feedback,
+    other: flags + homework + deletions + upNextOps + chat + feedback + gameMarks + toneEar,
   };
 }

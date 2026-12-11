@@ -81,6 +81,8 @@ export interface AuthUser {
   sentence_style?: string | null;
   /** "Tone check": fussy | normal | off (NULL = fussy; shared/pronunciation/toneCheck.ts). */
   tone_check?: string | null;
+  /** "Listening speed": { target (fraction of natural speech, null = as made), ramp, ramp_max, ramp_from } (shared/study/listeningSpeed.ts). */
+  listening_speed?: unknown;
   /** Voices this account's conversation exercises use (shared/lesson/voices.ts). */
   conversation_voices?: string[] | null;
   /** Speed / delivery / voices of conversation exercises + where clips come from now (docs/AUDIO.md "Conversation audio"). */
@@ -1117,3 +1119,6 @@ export interface ConversationAudioState {
   provider_name?: string;
   default_speed: number;
 }
+
+/** 🎧 Tone ear answers as uploaded to POST /api/me/tone-ear/answers (shared/tones/answers.ts; migration 0191). */
+export type { ToneEarAnswer, ToneAnswerChoice } from '@shared/tones/answers';

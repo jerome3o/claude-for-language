@@ -292,5 +292,9 @@ export async function inPersonAudioFor(db: D1Database, userId: string, id: strin
 export async function deleteInPersonGame(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, hostId: string, id: string): Promise<void> {
   const row = await requireOwnGame(env.DB, hostId, id);
   if (row.audio_key) await env.AUDIO_BUCKET.delete(row.audio_key).catch(() => undefined);
-  await env.DB.prepare('DELETE FROM in_person_games WHERE id = ?').bind(id).run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM in_person_games WHERE id = ?').bind(id),
+    // 🕘 Its row in his game history.
+    env.DB.prepare("DELETE FROM game_plays WHERE source = 'in_person' AND source_id = ?").bind(id),
+  ]);
 }

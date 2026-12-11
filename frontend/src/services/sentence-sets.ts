@@ -230,13 +230,53 @@ export async function remakeSentenceAudio(
   } finally {
     clearTimeout(timer);
   }
+  await adoptSentenceClip(row, url);
+  return { kind: 'ready', url };
+}
+
+/**
+ * A sentence's new clip on this device: the key on its row (the card's own sentence: its note's clue clip too), the
+ * old key's cached copy dropped, the new one in the audio cache before it plays (offline use gets it).
+ */
+export async function adoptSentenceClip(row: { id: string; audio_url?: string | null }, url: string): Promise<void> {
   await db.noteSentences.update(row.id, { audio_url: url }).catch(() => 0);
   const cardNote = row.id.endsWith(CARD_SENTENCE_SUFFIX) ? row.id.slice(0, -CARD_SENTENCE_SUFFIX.length) : null;
   if (cardNote) await db.notes.update(cardNote, { sentence_clue_audio_url: url }).catch(() => 0);
   if (row.audio_url && row.audio_url !== url) void forgetCachedAudio(row.audio_url);
-  // On the device before it plays (the caller plays it from the cache).
   await getAudioWithCache(url).catch(() => null);
-  return { kind: 'ready', url };
+}
+
+/**
+ * 🔁 New audio → pick a voice + speed (docs/AUDIO.md "Pick the voice and speed"): what a picker step came to. Offline
+ * → nothing asked; 503 busy; 429 the hourly cap (the server's words); 404 the take is gone; 409 the sentence changed.
+ */
+export type SentencePickOutcome<T> =
+  | { kind: 'ready'; value: T }
+  | { kind: 'offline' }
+  | { kind: 'busy' }
+  | { kind: 'limited'; message: string }
+  | { kind: 'gone' }
+  | { kind: 'changed' }
+  | { kind: 'failed' };
+
+/** Run one picker request with the 30 s ceiling and the error mapping above. */
+export async function sentencePickStep<T>(run: (signal: AbortSignal) => Promise<T>, opts: { timeoutMs?: number } = {}): Promise<SentencePickOutcome<T>> {
+  if (!deviceOnline() || isEffectivelyOffline()) return { kind: 'offline' };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? SENTENCE_NEW_AUDIO_TIMEOUT_MS);
+  try {
+    return { kind: 'ready', value: await run(ctrl.signal) };
+  } catch (err) {
+    const status = apiErrorStatus(err);
+    if (status === 503) return { kind: 'busy' };
+    if (status === 429) return { kind: 'limited', message: err instanceof Error ? err.message : '' };
+    if (status === 404) return { kind: 'gone' };
+    if (status === 409) return { kind: 'changed' };
+    if (status === undefined && (ctrl.signal.aborted || !deviceOnline())) return { kind: 'offline' };
+    return { kind: 'failed' };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

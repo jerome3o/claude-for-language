@@ -145,6 +145,8 @@ data class CallScreenInfo(
     val prepared: PickerPreparedUi? = null,
     /** 🎲 The student's best per game (the menu's ★, the tile's "New best!"); empty offline. */
     val gameBests: Map<String, dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest> = emptyMap(),
+    /** 🕘 My game history in the games menu (null for the tutor: she sees his on the student page). */
+    val gameHistory: GameHistoryUi? = null,
     /** 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): on for this phone, and the word on screen. */
     val wordPopupsOn: Boolean = false,
     val wordPopup: dev.jeromeswannack.chineselearning.lab.data.conversation.ShownPopup? = null,
@@ -934,6 +936,7 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
         ActivityPickerSheet(
             s.activity,
             bests = info.gameBests,
+            history = info.gameHistory,
             onCategory = actions.onGamesCategory,
             chineseOnly = info.chineseOnly,
             onChineseOnly = actions.onChineseOnly,

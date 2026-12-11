@@ -94,6 +94,9 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.NoticeKind
 import dev.jeromeswannack.chineselearning.lab.ui.kit.PrimaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
+import dev.jeromeswannack.chineselearning.lab.core.calls.GameHistory
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 
@@ -138,7 +141,7 @@ data class ActivityActions(
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO, ActivityKinds.SHOWME, ActivityKinds.TWENTY)
+private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO, ActivityKinds.SHOWME, ActivityKinds.TWENTY, ActivityKinds.SHOP, ActivityKinds.DRAW)
 
 /** The room the activity tile leaves at its top for the faces box in a top corner (render-only, like the web's CallTiles). */
 val LocalActivityInsetTop = compositionLocalOf { 0.dp }
@@ -291,6 +294,8 @@ fun ActivityTile(
                                 ActivityKinds.SCENARIO -> ScenarioBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.SHOWME -> ShowMeBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.TWENTY -> TwentyBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.SHOP -> ShopBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.DRAW -> DrawBody(v.s, v.me, v.role, v.actions, wide)
                                 in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
@@ -354,18 +359,19 @@ private fun ActivityHeader(v: ActivityView, solo: Boolean, onViewAs: (String) ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else if (s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.TWENTY) s.spec.emoji ?: info?.icon ?: "🎲" else info?.icon ?: "🎲", fontSize = 20.sp)
+        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else if (s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.TWENTY || s.spec.kind == ActivityKinds.SHOP || s.spec.kind == ActivityKinds.DRAW) s.spec.emoji ?: info?.icon ?: "🎲" else info?.icon ?: "🎲", fontSize = 20.sp)
         Column(Modifier.weight(1f)) {
             Text(s.spec.title, color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(progressLabel(s), color = Lab.colors.muted, fontSize = 11.sp, maxLines = 1)
         }
-        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS || s.spec.kind == ActivityKinds.ERRAND || s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME) {
+        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS || s.spec.kind == ActivityKinds.ERRAND || s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.DRAW) {
             // Arrange the room / Book by phone / Numbers score things / details / numbers, not rounds.
             val t = if (s.spec.kind == ActivityKinds.ARRANGE) dev.jeromeswannack.chineselearning.lab.core.calls.ArrangeRoom.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.NUMBERS) dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.ERRAND) dev.jeromeswannack.chineselearning.lab.core.calls.Errands.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.SCENARIO) dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.SHOWME) dev.jeromeswannack.chineselearning.lab.core.calls.ShowMe.tally(s.results)
+            else if (s.spec.kind == ActivityKinds.DRAW) dev.jeromeswannack.chineselearning.lab.core.calls.Draw.tally(s.results)
             else dev.jeromeswannack.chineselearning.lab.core.calls.BookByPhone.tally(s.results).let { it.right to it.total }
             if (t.second > 0) Pill("✓ ${t.first}/${t.second}", if (t.first > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (t.first > 0) Right else Lab.colors.muted)
         } else if (score.scored > 0) Pill("✓ ${score.correct}/${score.scored}", if (score.correct > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (score.correct > 0) Right else Lab.colors.muted)
@@ -435,6 +441,8 @@ internal fun roleBadgeIcon(kind: String, role: String): String = when (kind) {
     ActivityKinds.SCENARIO -> if (role == "a") "🙋" else "🗂"
     ActivityKinds.SHOWME -> if (role == "a") "👂" else "🗣"
     ActivityKinds.TWENTY -> if (role == "a") "🤔" else "🤫"
+    ActivityKinds.SHOP -> if (role == "a") "🛍" else "🏪"
+    ActivityKinds.DRAW -> if (role == "a") "🗣" else "✏️"
     else -> "🎲"
 }
 
@@ -1244,6 +1252,12 @@ private fun DoneBody(v: ActivityView) {
     else if (sum.twenty != null) sum.twenty?.let { tw ->
         Text("${tw.won} / ${tw.rounds} guessed${if (tw.won > 0) " · ${tw.questions} question${if (tw.questions == 1) "" else "s"} for those" else ""}", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
     }
+    else if (sum.shop != null) sum.shop?.let { sh ->
+        Text("${sh.done} / ${sh.rounds} trip${if (sh.rounds == 1) "" else "s"} with everything within budget · ${sh.avgOff}% off on average", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
+    }
+    else if (sum.draw != null) sum.draw?.let { dw ->
+        Text("${dw.right} / ${dw.total} right over ${dw.rounds} picture${if (dw.rounds == 1) "" else "s"}", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
+    }
     else if (sum.scored > 0) Text("${sum.correct} / ${sum.scored} right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
     Text(
         when (v.spec.kind) {
@@ -1399,11 +1413,32 @@ fun ActivityPickerSheet(
     /** 🇨🇳 Chinese only: the next game started costs a round a star for English (this phone's switch); null hides it. */
     chineseOnly: Boolean = true,
     onChineseOnly: ((Boolean) -> Unit)? = null,
+    /** 🕘 My game history (each game's plays + feedback, "to go over"); null: none (the tutor). */
+    history: GameHistoryUi? = null,
+    /** Screenshots: open on a game's history / the "to go over" list. */
+    initialHistoryOf: String? = null,
+    initialGoOver: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     val games = remember { CallGames.menuGames() }
     var category by rememberSaveable { mutableStateOf(initialCategory) }
     var query by rememberSaveable { mutableStateOf(initialQuery) }
+    // 🕘 Game history: one game's plays, or every item to go over (ids fixed when opened, so a "Got it" stays with Undo).
+    val hist = history?.history
+    val toGoOver = remember(hist) { hist?.let { GameHistory.goOverCounts(it.feedback) } ?: emptyMap() }
+    val goOverTotal = toGoOver.values.sum()
+    var historyOf by rememberSaveable { mutableStateOf(initialHistoryOf) }
+    var goOverIds by remember(initialGoOver, hist != null) { mutableStateOf(if (initialGoOver && hist != null) GameHistory.goOverItems(hist.feedback).map { it.id } else null) }
+    // Offline (no bests from the server): the bests kept with the history.
+    val shown = if (bests.isNotEmpty() || hist == null) bests else hist.bests.associateBy { it.activityId }
+    val inSub = historyOf != null || goOverIds != null
+    fun hasHistory(id: String) = history != null && ((shown[id]?.plays ?: 0) > 0 || (toGoOver[id] ?: 0) > 0 || hist?.plays?.any { it.activityId == id } == true)
+    fun openHistory(id: String) {
+        historyOf = id
+        query = "" // a search result's History: the search gives way to the history
+        history?.onOpen?.invoke("game", hist?.let { GameHistory.historyOf(it, id).size } ?: 0, toGoOver[id] ?: 0)
+    }
+    val rowHistory: (CallGames.MenuGame) -> (() -> Unit)? = { g -> if (hasHistory(g.id)) ({ openHistory(g.id) }) else null }
     val searching = query.isNotBlank()
     LaunchedEffect(searching) {
         if (!searching) return@LaunchedEffect
@@ -1414,10 +1449,16 @@ fun ActivityPickerSheet(
         if (running != null && running.phase != ActivityPhases.DONE) {
             InlineNotice("“${running.spec.title}” is running. Starting another ends the current one (its result is kept).", kind = NoticeKind.Info, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        if (category != null && !searching) {
+        if ((category != null || inSub) && !searching) {
             Text(
-                "‹ All games", color = Lab.colors.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 12.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).bouncyClickable { category = null }.padding(horizontal = 8.dp, vertical = 12.dp).testTag("games-back"),
+                if (inSub) "‹ Back" else "‹ All games", color = Lab.colors.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).bouncyClickable {
+                    when {
+                        historyOf != null -> historyOf = null
+                        goOverIds != null -> goOverIds = null
+                        else -> category = null
+                    }
+                }.padding(horizontal = 8.dp, vertical = 12.dp).testTag("games-back"),
             )
         }
         OutlinedTextField(
@@ -1446,11 +1487,13 @@ fun ActivityPickerSheet(
             searching -> {
                 val found = CallGames.search(games, query)
                 if (found.isEmpty()) Hint("No game called “${query.trim()}”.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                found.forEach { GameRow(it, bests[it.id], running?.spec?.id == it.id, showCategory = true, onPick = onPick) }
+                found.forEach { GameRow(it, shown[it.id], running?.spec?.id == it.id, showCategory = true, toGoOver = toGoOver[it.id] ?: 0, onHistory = rowHistory(it), onPick = onPick) }
             }
+            historyOf != null && history != null -> GameHistoryPane(games.firstOrNull { it.id == historyOf }, historyOf!!, shown[historyOf!!], history, onPick)
+            goOverIds != null && history != null -> GoOverPane(goOverIds!!, history) { id -> openHistory(id) }
             category != null -> {
                 val c = CallGames.categoryInfo(category!!)
-                val t = CallGames.categoryStars(games, c.id, bests)
+                val t = CallGames.categoryStars(games, c.id, shown)
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp).testTag("games-category"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(c.emoji, fontSize = 22.sp)
                     Column(Modifier.weight(1f)) {
@@ -1459,12 +1502,17 @@ fun ActivityPickerSheet(
                     }
                     Text("★ ${t.stars}/${t.possible}", color = Color(0xFFB45309), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
-                CallGames.gamesIn(games, c.id).forEach { GameRow(it, bests[it.id], running?.spec?.id == it.id, onPick = onPick) }
+                CallGames.gamesIn(games, c.id).forEach { GameRow(it, shown[it.id], running?.spec?.id == it.id, toGoOver = toGoOver[it.id] ?: 0, onHistory = rowHistory(it), onPick = onPick) }
             }
             else -> {
                 // Prepared for this student from their previous lessons — the tutor's, first (docs/VIDEO_CALLS.md "Prepared activities").
                 if (prepared != null) PreparedPickerSection(prepared, preparedActions)
-                val recent = CallGames.recentGames(games, bests)
+                if (history != null && goOverTotal > 0) GoOverEntry(goOverTotal) {
+                    val ids = hist?.let { GameHistory.goOverItems(it.feedback).map { i -> i.id } } ?: emptyList()
+                    goOverIds = ids
+                    history.onOpen("to_go_over", 0, ids.size)
+                }
+                val recent = CallGames.recentGames(games, shown)
                 if (recent.isNotEmpty()) {
                     PickerKindHeader("🕘", "Recently played", "Your best so far")
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).testTag("games-recent"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1475,7 +1523,7 @@ fun ActivityPickerSheet(
                                     .padding(horizontal = 10.dp, vertical = 8.dp).testTag("recent-${g.id}"),
                             ) {
                                 Text("${g.emoji} ${g.title}", color = Lab.colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(CallGames.starText(bests[g.id]?.bestStars ?: 0), color = Color(0xFFF59E0B), fontSize = 15.sp)
+                                Text(CallGames.starText(shown[g.id]?.bestStars ?: 0), color = Color(0xFFF59E0B), fontSize = 15.sp)
                             }
                         }
                     }
@@ -1493,9 +1541,11 @@ fun ActivityPickerSheet(
                             cats.chunked(cols).forEach { line ->
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     line.forEach { c ->
-                                        val t = CallGames.categoryStars(games, c.id, bests)
+                                        val t = CallGames.categoryStars(games, c.id, shown)
+                                        val dot = GameHistory.categoryGoOver(games, toGoOver, c.id)
+                                        Box(Modifier.weight(1f)) {
                                         Column(
-                                            Modifier.weight(1f).heightIn(min = 92.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+                                            Modifier.fillMaxWidth().heightIn(min = 92.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
                                                 .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(16.dp))
                                                 .bouncyClickable(pressedScale = 0.97f) { category = c.id; onCategory(c.id, t.count) }
                                                 .padding(12.dp).testTag("games-cat-${c.id}"),
@@ -1505,6 +1555,8 @@ fun ActivityPickerSheet(
                                             Text(c.zh, color = Lab.colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                             Text(c.name, color = Lab.colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text("${t.count} game${if (t.count == 1) "" else "s"} · ★ ${t.stars}/${t.possible}", color = Color(0xFFB45309), fontSize = 12.sp)
+                                        }
+                                        if (dot > 0) GoOverDot(dot, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp).testTag("games-cat-go-over-${c.id}"))
                                         }
                                     }
                                     repeat(cols - line.size) { Spacer(Modifier.weight(1f)) }
@@ -1533,12 +1585,22 @@ fun ActivityPickerSheet(
 
 /** One game: emoji, titles, level (+ travel step), summary, his best ★ and how often he played it. */
 @Composable
-private fun GameRow(g: CallGames.MenuGame, best: CallGames.GameBest?, running: Boolean, showCategory: Boolean = false, onPick: (String) -> Unit) {
+private fun GameRow(
+    g: CallGames.MenuGame,
+    best: CallGames.GameBest?,
+    running: Boolean,
+    showCategory: Boolean = false,
+    toGoOver: Int = 0,
+    onHistory: (() -> Unit)? = null,
+    onPick: (String) -> Unit,
+) {
     val plays = best?.plays ?: 0
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
-            .border(1.dp, if (running) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
-            .bouncyClickable(pressedScale = 0.98f) { onPick(g.id) }.padding(14.dp).testTag("pick-${g.id}"),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+            .border(1.dp, if (running) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp)),
+    ) {
+    Row(
+        Modifier.weight(1f).bouncyClickable(pressedScale = 0.98f) { onPick(g.id) }.padding(14.dp).testTag("pick-${g.id}"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(g.emoji, fontSize = 22.sp)
@@ -1556,6 +1618,18 @@ private fun GameRow(g: CallGames.MenuGame, best: CallGames.GameBest?, running: B
             Text(CallGames.starText(best?.bestStars ?: 0), color = if (plays > 0) Color(0xFFF59E0B) else Lab.colors.cardBorder, fontSize = 16.sp)
             Text(if (plays > 0) "played ×$plays" else "new", color = Lab.colors.muted, fontSize = 11.sp)
         }
+    }
+    // 🕘 Its history (with what's still to go over).
+    if (onHistory != null) Box(
+        Modifier.width(64.dp).fillMaxHeight().background(Lab.colors.faint).bouncyClickable { onHistory() }.testTag("history-${g.id}"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("🕘", fontSize = 18.sp)
+            Text("History", color = Lab.colors.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (toGoOver > 0) GoOverDot(toGoOver, Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp))
+    }
     }
 }
 
