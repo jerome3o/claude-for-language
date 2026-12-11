@@ -491,6 +491,10 @@ export function CallReviewPage() {
                       ? `${a.summary.bill.won}/${a.summary.bill.rounds} won · ${a.summary.bill.used}/${a.summary.bill.total} strategies in Chinese`
                       : a.summary.scenario
                       ? `${a.summary.scenario.fields_right}/${a.summary.scenario.fields_total} details right · ${a.summary.scenario.stars} ★`
+                      : a.summary.showme
+                      ? `${a.summary.showme.right}/${a.summary.showme.total} done right`
+                      : a.summary.twenty
+                      ? `${a.summary.twenty.won}/${a.summary.twenty.rounds} guessed`
                       : a.summary.scored > 0 ? `${a.summary.correct}/${a.summary.scored} right` : `${a.summary.played} of ${a.summary.total_rounds}`}
                     {a.summary.finished ? '' : ' · not finished'}
                   </span>
@@ -510,6 +514,12 @@ export function CallReviewPage() {
                 )}
                 {a.summary.haggle && a.summary.haggle.deals > 0 && (
                   <p className="cr-muted">On average {a.summary.haggle.avg_pct}% of the way down to the vendor’s lowest price</p>
+                )}
+                {a.summary.showme && a.summary.showme.missed.length > 0 && (
+                  <p className="cr-muted" lang="zh">Missed: {a.summary.showme.missed.join(' · ')}</p>
+                )}
+                {a.summary.twenty && a.summary.twenty.secrets.length > 0 && (
+                  <p className="cr-muted" lang="zh">Secrets: {a.summary.twenty.secrets.join(' · ')}</p>
                 )}
                 {a.summary.bill && a.summary.bill.phrases.length > 0 && (
                   <p className="cr-muted" lang="zh">Said in Chinese: {a.summary.bill.phrases.join(' · ')}</p>

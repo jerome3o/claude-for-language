@@ -83,6 +83,9 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/instant-feedback$/,
   // A tapped pill's 1–2 line reason (one small model call, cached per answer + pill).
   /^\/api\/instant-feedback\/explain$/,
+  // "You said" in English (docs/STUDY_SESSION.md "You said in English"): one small model call per new sentence (cached
+  // for everyone); a model call also counts against the per-user hourly cap YOU_SAID_EN_PER_HOUR (the route's own).
+  /^\/api\/you-said\/english$/,
   /^\/api\/idioms$/,
   /^\/api\/phone\/persona-reply$/,
   // 💬 Conversation helper: the struggle check (one small model call, only after he asked twice).
@@ -262,6 +265,18 @@ export async function allowPerHour(env: GuardEnv, userId: string, now = Date.now
 /** 🔁 New audio an hour per user (CLIP_REMAKE_PER_HOUR), the same D1 counter. Fails open. */
 export async function allowClipRemake(env: GuardEnv, userId: string, now = Date.now()): Promise<boolean> {
   return allowHourlyCounter(env, `clip_remake:${userId}`, CLIP_REMAKE_PER_HOUR, now);
+}
+
+/**
+ * "You said" in English: at most this many model calls per user an hour (a cached sentence doesn't count). A study
+ * session asks once per spoken sentence, in the background; this only stops a runaway client.
+ */
+export const YOU_SAID_EN_PER_HOUR = 300;
+
+/** One more "You said" English model call for this user this hour? The same D1 counter. Fails open. */
+export async function allowYouSaidEnglish(env: GuardEnv, userId: string, now = Date.now()): Promise<boolean> {
+  if (env.E2E_TEST_MODE === 'true') return true;
+  return allowHourlyCounter(env, `you_said_en:${userId}`, YOU_SAID_EN_PER_HOUR, now);
 }
 
 /** A fixed-window hourly counter in D1 (`rate_limit_counters`, one row per key). Fails open to memory. */

@@ -15,6 +15,7 @@ import { ensureMonthlyMemeIssue, handleMemeIssueMessage, type MemeReviewQueueMes
 import { runMemeLessonJob } from './services/meme-review/lesson';
 import { runIdiomJob, type IdiomQueueMessage } from './services/idioms';
 import messageTranslateRoutes from './routes/message-translate';
+import youSaidEnglishRoutes from './routes/you-said-english';
 import { cors } from 'hono/cors';
 import Anthropic from '@anthropic-ai/sdk';
 import { Env, Rating, User, CardQueue, SentenceBriefExplanation, SentenceSetMessage, QuestGenerationMessage, PictureHuntJobMessage, TutorNotesJobMessage, CreateConversationRequest, CLAUDE_AI_USER_ID, ConversationTTSRequest, ConversationTTSResponse, CheckMessageResponse, GenerateReaderRequest, DifficultyLevel, ImageGenerationMessage, CustomLessonImageMessage, StoryGenerationMessage, VocabularyItem } from './types';
@@ -723,6 +724,7 @@ app.route('/api', toneEarRoutes); // 🎧 Tone ear (docs/TONES.md): GET|POST /ap
 app.route('/api', conversationHelpRoutes); // 💬 Conversation helper (docs/CONVERSATION_HELPER.md): POST /api/conversation-help/struggle, /api/conversation-sessions
 app.route('/api', memeReviewRoutes); // 梗 Meme review (prototype): GET /api/meme-review[/:month], POST …/generate (admin), …/:month/lesson
 app.route('/api', messageTranslateRoutes);
+app.route('/api', youSaidEnglishRoutes); // "You said" in English (docs/STUDY_SESSION.md): POST /api/you-said/english — what a spoken sentence said, in English
 
 // Lesson library, lesson editor and its Claude side-chat (routes/lesson-editor.ts)
 app.route('/api', lessonEditor);

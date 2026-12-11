@@ -15,6 +15,10 @@ import { validateHaggleSpec } from './haggle';
 import { HAGGLE_MARKETS } from './haggle-markets';
 import { validateBillSpec } from './bill';
 import { BILL_SPEC } from './bill-situations';
+import { validateShowMeSpec } from './showme';
+import { SHOWME_PACKS } from './showme-packs';
+import { validateTwentySpec } from './twenty';
+import { TWENTY_PACKS } from './twenty-packs';
 import { scenarioSpecProblems } from './scenario';
 import { ALL_SCENARIOS } from './scenarios';
 import type { ActivityKind, ActivitySpec } from './types';
@@ -314,7 +318,7 @@ export const NUMBERS_SPEC: ActivitySpec = {
   max_rounds: 12,
 };
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC, ...ALL_SCENARIOS];
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC, ...ALL_SCENARIOS, ...SHOWME_PACKS, ...TWENTY_PACKS];
 
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
@@ -337,6 +341,8 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   haggle: { icon: '💰', name: 'Haggling', blurb: 'One buys with an aim and a tactic, the other sells with a secret lowest price' },
   bill: { icon: '🧾', name: 'Fight to pay the bill', blurb: 'Strategies in English, say them in Chinese — the friend has a stance' },
   scenario: { icon: '🎬', name: 'Everyday situations', blurb: 'A secret card each — ask for what you need, note it down, ✓ Check' },
+  showme: { icon: '👉', name: 'Show me', blurb: 'One reads things to find or do in Chinese, the other only listens and does them' },
+  twenty: { icon: '❓', name: 'Twenty questions', blurb: 'One keeps a secret, the other asks yes / no questions in Chinese to guess it' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -404,6 +410,12 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'scenario':
       p.push(...scenarioSpecProblems(spec));
+      break;
+    case 'showme':
+      p.push(...validateShowMeSpec(spec));
+      break;
+    case 'twenty':
+      p.push(...validateTwentySpec(spec));
       break;
   }
   return p;

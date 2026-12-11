@@ -286,7 +286,8 @@ object ActivityCatalogue {
         listOf(NUMBERS) + // 🔢 Numbers: one spec, the level is picked in the game (catalogue.ts NUMBERS_SPEC)
         ErrandScenarios.SPECS + // 🚕 / 🏨 Errands: generated from shared/call-activities/errand-scenarios.ts
         MarketGames.SPECS + // 💰 Haggling + 🧾 Paying the bill: generated from haggle-markets.ts / bill-situations.ts
-        ScenarioPacks.SPECS // 🎬 Scenario games: generated from shared/call-activities/scenarios/ (ALL_SCENARIOS)
+        ScenarioPacks.SPECS + // 🎬 Scenario games: generated from shared/call-activities/scenarios/ (ALL_SCENARIOS)
+        NewGames.SPECS // 👉 Show me + ❓ Twenty questions: generated from showme-packs.ts / twenty-packs.ts
 
     /** `NUMBERS_SPEC`: other features start the game by its id, "numbers". */
     val NUMBERS: ActivitySpec

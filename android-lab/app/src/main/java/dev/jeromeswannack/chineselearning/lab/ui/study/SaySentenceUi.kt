@@ -180,6 +180,7 @@ fun SaySentenceBlock(info: SaySentenceInfo, onCoach: ((String) -> Unit)?) {
                 request = body,
             )
         },
+        english = YouSaidEnglishArgs(online = ui.blocked != "offline", cardType = info.cardType, surface = "say_sentence", where = info.where.takeIf { it == "homework" }),
     )
 }
 
@@ -196,6 +197,8 @@ fun SaySentenceContent(
     onRetry: () -> Unit,
     /** Jev's instant read under a sentence (none when one of the note's examples was said). */
     line: @Composable (SaySentenceTake) -> Unit,
+    /** "You said" in English on a sentence take (docs/STUDY_SESSION.md "You said in English"); null = none. */
+    english: YouSaidEnglishArgs? = null,
 ) {
     val listening = ui.phase == "listening"
     val finishing = ui.phase == "finishing"
@@ -263,7 +266,7 @@ fun SaySentenceContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (take.kind == SaySentence.SENTENCE) {
-                    SpokenResultRow(take.transcript, word, take.verdict, sentence = true, sentenceTone = tone, sentenceExample = exampleMatch)
+                    SpokenResultRow(take.transcript, word, take.verdict, sentence = true, sentenceTone = tone, sentenceExample = exampleMatch, english = english)
                     if (!exampleMatch) line(take)
                 } else if (take.kind == SaySentence.WORD) {
                     // The word itself: "You said" with its pronunciation against the card (🎤 Say it practice's row).
