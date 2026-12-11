@@ -229,7 +229,7 @@ export const ANALYTICS_EVENTS = {
   'call.bill_end': e('calls', '🧾 Paying the bill: the friend ended a round (round = 0-based situation; payer = a (the guest) | b (the friend) | aa; goal_met = it ended the way the guest’s card wanted; used / total = strategies pulled off in Chinese; role = friend | solo).', ['round', 'payer', 'goal_met', 'used', 'total', 'role']),
   'call.games_menu_open': e('calls', '🎲 Games menu: a category of in-call games was opened (category = social | food | shopping | transport | home | health | services | school_work | seasons | travel | drills | search; count = games in it).', ['category', 'count']),
   'call.game_best': e('calls', '🎲 A new best at an in-call game (shown on the round end / results; activity_kind; stars = 1–3; role = a | b | solo — the side of this device).', ['activity_kind', 'stars', 'role']),
-  'in_person.start': e('calls', '🤝 In-person games: made an in-person game (activity_kind; record = the host’s phone records the audio).', ['activity_kind', 'record']),
+  'in_person.start': e('calls', '🤝 In-person games: made an in-person game (activity_kind; record = the host’s phone records the audio; chinese_only = 🇨🇳 English costs a star, the phone listens).', ['activity_kind', 'record', 'chinese_only']),
   'in_person.share': e('calls', '🤝 In-person games: the host showed / sent the guest link (method = qr | copy | share | new_link).', ['method']),
   'in_person.end': e('calls', '🤝 In-person games: the host ended a game (activity_kind; rounds = rounds played; stars = best play 0–3; recorded = a recording was kept; minutes = from start to end).', ['activity_kind', 'rounds', 'stars', 'recorded', 'minutes']),
   'in_person.audio_play': e('calls', '🤝 In-person games: played back a game’s recording (where = result | history).', ['where']),
@@ -670,7 +670,7 @@ export const ANALYTICS_EVENTS = {
   // ── server (written by the worker) ─────────────────────────────────────
   'server.sentence_practice_events': e('server', 'Example-sentence practice events stored (🎤 attempts, hide / show again; docs/STUDY_SESSION.md "Sentence practice history").', ['count'], { server: true }),
   'server.audio_lesson_feedback': e('server', 'Audio-lesson feedback events stored ("Too hard", back / next a section; docs/AUDIO_LESSONS.md "Feedback while listening").', ['count'], { server: true }),
-  'server.in_person_created': e('server', '🤝 An in-person game was made (activity_kind; record).', ['activity_kind', 'record'], { server: true }),
+  'server.in_person_created': e('server', '🤝 An in-person game was made (activity_kind; record; chinese_only).', ['activity_kind', 'record', 'chinese_only'], { server: true }),
   'server.in_person_audio_kept': e('server', '🤝 An in-person game’s recording was stored (bytes).', ['bytes'], { server: true }),
   'server.conversation_audio_kept': e('server', 'A conversation recorded with "🎙 Keep the audio" was stored (bytes).', ['bytes'], { server: true }),
   'server.conversation_saved': e('server', 'A conversation-helper session was saved for the first time (kind = table | call; words; minutes).', ['kind', 'words', 'minutes'], { server: true }),

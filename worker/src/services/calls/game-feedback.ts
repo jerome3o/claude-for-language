@@ -71,7 +71,8 @@ export interface GameRoundOutcome {
 }
 
 /** One finished round from the student's device (see the file comment). Never throws on Jev trouble. */
-export async function recordGameRound(env: Env, call: { id: string; lesson_id?: string | null }, userId: string, r: GameRoundInput): Promise<GameRoundOutcome> {
+/** `call.inPerson`: 🤝 an in-person game — `call.id` is the game's id (its items are kept under it; the job is told so). */
+export async function recordGameRound(env: Env, call: { id: string; lesson_id?: string | null; inPerson?: boolean }, userId: string, r: GameRoundInput): Promise<GameRoundOutcome> {
   let route: 'clean' | 'flagged' | 'unsure' | null = null;
   if (r.heard) {
     try {
@@ -99,7 +100,7 @@ export async function recordGameRound(env: Env, call: { id: string; lesson_id?: 
   // A safety net: the room queues the job when the game ends; this catches a round that arrives after it.
   if (waiting > 0) {
     try {
-      await env.CALL_QUEUE.send({ kind: 'game_feedback', callId: call.id } satisfies CallProcessingMessage, { delaySeconds: 600 });
+      await env.CALL_QUEUE.send({ kind: 'game_feedback', callId: call.id, ...(call.inPerson ? { inPerson: true } : {}) } satisfies CallProcessingMessage, { delaySeconds: 600 });
     } catch (err) {
       console.warn('[game-feedback] enqueue failed:', err instanceof Error ? err.message : err);
     }
@@ -172,6 +173,18 @@ The text is an automatic live transcript, possibly with background noise: treat 
 For SPEECH: natural = true when a native speaker would say it that way in that situation (small slips a listener would not notice count as natural); then better_hanzi = "" unless a clearly more natural way exists. When not natural: better_hanzi = ONE more natural way to say what he meant, in simplified characters, kept close to his words; hint = one short plain sentence (under 15 words) on the one thing to change.
 For ENGLISH: natural = false; better_hanzi = how to say it naturally in Chinese, short, as he would say it in that game; hint = a short note if useful, else "".
 better_english = a short English gloss of better_hanzi ("" when better_hanzi is ""). No pinyin, no slashes or brackets in better_hanzi. Keep everything brief and kind. Answer for every item id with the give_feedback tool.`;
+
+/**
+ * 🤝 In person: ONE phone (the learner's) heard the whole game — him, the other player (usually a Chinese speaker) and the
+ * room. The same task, with that said up front.
+ */
+export const GAME_FEEDBACK_SYSTEM_IN_PERSON = GAME_FEEDBACK_SYSTEM.replace(
+  'after games he played with his tutor in a video call.',
+  'after games he played in person with someone, side by side on two phones.',
+).replace(
+  'The text is an automatic live transcript, possibly with background noise:',
+  'ONE phone heard the whole game: the text may include the other player (often a native speaker), other people nearby and background noise, all in one transcript. Judge only what the learner most likely said; when a SPEECH item reads like the other player or the room rather than him, treat it as natural (natural = true, better_hanzi = ""). ENGLISH items may also be someone else or noise: if it is unlikely to be him asking for help, keep the hint short and neutral. The text is an automatic live transcript:',
+);
 
 const TOOL = {
   name: 'give_feedback',
@@ -251,7 +264,7 @@ export interface GameFeedbackDeps {
  * call, write the answers. A failure marks them `failed` (the review page says so) — never throws. Items left `working`
  * by a run that died are picked up again by a later run after 15 minutes.
  */
-export async function runGameFeedback(env: Env, callId: string, deps: GameFeedbackDeps = {}): Promise<{ done: number; failed: number }> {
+export async function runGameFeedback(env: Env, callId: string, deps: GameFeedbackDeps = {}, opts: { inPerson?: boolean } = {}): Promise<{ done: number; failed: number }> {
   const claim = generateId();
   await env.DB
     .prepare(
@@ -275,7 +288,7 @@ export async function runGameFeedback(env: Env, callId: string, deps: GameFeedba
       answers = await structuredCall({
         apiKey: env.ANTHROPIC_API_KEY,
         model: SONNET_MODEL,
-        system: GAME_FEEDBACK_SYSTEM,
+        system: opts.inPerson ? GAME_FEEDBACK_SYSTEM_IN_PERSON : GAME_FEEDBACK_SYSTEM,
         user: gameFeedbackPrompt(rows),
         tool: TOOL,
         maxTokens: 400 + 160 * rows.length,

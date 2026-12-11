@@ -46,6 +46,8 @@ export interface InPersonRow {
   guest_name: string | null;
   status: InPersonStatus;
   record: number;
+  /** 🇨🇳 Chinese only (migration 0190). */
+  chinese_only?: number;
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
@@ -70,6 +72,8 @@ export interface InPersonGameView {
   guest_name: string | null;
   status: InPersonStatus;
   record: boolean;
+  /** 🇨🇳 Chinese only: English costs a round a star (the host's phone listens). */
+  chinese_only: boolean;
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
@@ -123,6 +127,7 @@ export function viewOf(row: InPersonRow, now = Date.now()): InPersonGameView {
     guest_name: row.guest_name,
     status,
     record: row.record === 1,
+    chinese_only: row.chinese_only === 1,
     created_at: row.created_at,
     started_at: row.started_at,
     ended_at: row.ended_at,
@@ -135,7 +140,7 @@ export function viewOf(row: InPersonRow, now = Date.now()): InPersonGameView {
 }
 
 /** What the guest page is told about the game (no user data beyond the host's first name). */
-export function gameInfoOf(row: Pick<InPersonRow, 'activity_id' | 'record'>, hostName: string): PlayGameInfo | null {
+export function gameInfoOf(row: Pick<InPersonRow, 'activity_id' | 'record' | 'chinese_only'>, hostName: string): PlayGameInfo | null {
   const spec = inPersonSpec(row.activity_id);
   const game = inPersonGames().find((g) => g.id === row.activity_id);
   if (!spec || !game) return null;
@@ -148,6 +153,8 @@ export function gameInfoOf(row: Pick<InPersonRow, 'activity_id' | 'record'>, hos
     guest_role: spec.role_names[spec.tutor_role],
     host_name: firstName(hostName) || 'Your partner',
     record: row.record === 1,
+    chinese_only: row.chinese_only === 1,
+    transcribed: spec.kind !== 'roleplay' && spec.kind !== 'review',
   };
 }
 
@@ -170,7 +177,7 @@ export async function requireOwnGame(db: D1Database, hostId: string, id: string)
 }
 
 /** Make a game: a row and a guest token (returned once, stored hashed). */
-export async function createInPersonGame(db: D1Database, hostId: string, activityId: unknown, record: boolean, now = Date.now()): Promise<{ row: InPersonRow; token: string }> {
+export async function createInPersonGame(db: D1Database, hostId: string, activityId: unknown, record: boolean, now = Date.now(), chineseOnly = false): Promise<{ row: InPersonRow; token: string }> {
   const spec = inPersonSpec(activityId);
   if (!spec) throw new InPersonError('That game can’t be played in person', 400);
   const counts = await db
@@ -189,6 +196,7 @@ export async function createInPersonGame(db: D1Database, hostId: string, activit
     guest_name: null,
     status: 'waiting',
     record: record ? 1 : 0,
+    chinese_only: chineseOnly ? 1 : 0,
     created_at: now,
     started_at: null,
     ended_at: null,
@@ -202,8 +210,8 @@ export async function createInPersonGame(db: D1Database, hostId: string, activit
     audio_ms: null,
   };
   await db
-    .prepare('INSERT INTO in_person_games (id, host_id, activity_id, kind, token_hash, status, record, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(row.id, hostId, row.activity_id, row.kind, row.token_hash, row.status, row.record, now, row.expires_at)
+    .prepare('INSERT INTO in_person_games (id, host_id, activity_id, kind, token_hash, status, record, chinese_only, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(row.id, hostId, row.activity_id, row.kind, row.token_hash, row.status, row.record, row.chinese_only ?? 0, now, row.expires_at)
     .run();
   return { row, token };
 }
@@ -296,5 +304,7 @@ export async function deleteInPersonGame(env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>, 
     env.DB.prepare('DELETE FROM in_person_games WHERE id = ?').bind(id),
     // 🕘 Its row in his game history.
     env.DB.prepare("DELETE FROM game_plays WHERE source = 'in_person' AND source_id = ?").bind(id),
+    // 🎲 Its game feedback (kept under the game's id).
+    env.DB.prepare('DELETE FROM call_game_feedback WHERE call_id = ? AND user_id = ?').bind(id, hostId),
   ]);
 }

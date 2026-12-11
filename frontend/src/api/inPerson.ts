@@ -1,6 +1,6 @@
 /** API client for 🤝 in-person games (worker routes/in-person.ts, docs/IN_PERSON_GAMES.md) — the HOST's side. */
 import { API_BASE, authEvents, devWorkerOrigin, getAuthHeaders } from './client';
-import type { ActivitySummary, GameBest } from '@shared/call-activities';
+import type { ActivitySummary, GameBest, GameRoundVerdict } from '@shared/call-activities';
 import type { InPersonStatus } from '@shared/in-person';
 
 export interface InPersonGame {
@@ -13,6 +13,8 @@ export interface InPersonGame {
   guest_name: string | null;
   status: InPersonStatus;
   record: boolean;
+  /** 🇨🇳 Chinese only: English costs a round a star (the host's phone listens). */
+  chinese_only?: boolean;
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
@@ -42,8 +44,17 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const listInPersonGames = () => call<{ games: InPersonGame[] }>('/in-person').then((r) => r.games);
 export const getInPersonBests = () => call<{ bests: GameBest[] }>('/in-person/bests').then((r) => r.bests);
-export const createInPersonGame = (activityId: string, record: boolean) =>
-  call<{ game: InPersonGame; token: string; app_url?: string }>('/in-person', { method: 'POST', body: JSON.stringify({ activity_id: activityId, record }) });
+export const createInPersonGame = (activityId: string, record: boolean, chineseOnly = false) =>
+  call<{ game: InPersonGame; token: string; app_url?: string }>('/in-person', { method: 'POST', body: JSON.stringify({ activity_id: activityId, record, chinese_only: chineseOnly }) });
+/**
+ * 🎲 Game feedback in person: a finished round from the host's phone (what its one mic heard, his typed answer, the round's
+ * English) → the round's ✓ / ●. The details come after the game, in its 🕘 history.
+ */
+export const postInPersonGameRound = (
+  id: string,
+  body: { session_id: string; activity_id: string; activity_title: string; round: number; round_title: string; heard: string; english: string[] },
+  signal?: AbortSignal,
+) => call<{ verdict: GameRoundVerdict; waiting: number }>(`/in-person/${encodeURIComponent(id)}/game-feedback`, { method: 'POST', body: JSON.stringify(body), signal });
 export const getInPersonGame = (id: string) => call<{ game: InPersonGame }>(`/in-person/${encodeURIComponent(id)}`).then((r) => r.game);
 export const newInPersonLink = (id: string) => call<{ token: string; app_url?: string }>(`/in-person/${encodeURIComponent(id)}/link`, { method: 'POST' });
 export const joinInPersonGame = (id: string) => call<{ ticket: string; ws_path: string }>(`/in-person/${encodeURIComponent(id)}/join`, { method: 'POST' });

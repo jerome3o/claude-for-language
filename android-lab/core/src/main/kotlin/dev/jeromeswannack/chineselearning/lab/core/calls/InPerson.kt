@@ -24,6 +24,23 @@ object InPerson {
     const val GUEST = "guest"
     /** Where the guest page lives; the token rides in the fragment. */
     const val GUEST_PATH = "/play"
+    /** `IN_PERSON_SOMEONE`: who an English flag is from in person (one phone can't tell who spoke). */
+    const val SOMEONE = "someone"
+    /** `IN_PERSON_ENGLISH_CAVEAT`: shown with the Chinese-only switch and every English flag in person. */
+    const val ENGLISH_CAVEAT = "🎙 One phone in a room — background noise can trip this."
+
+    /**
+     * `inPersonRoundToSend` (🎲): what a finished round sends from the host's phone — everything the one mic heard, his typed
+     * dictation answer, the round's kept English flags (anyone's). Null = nothing to check.
+     */
+    fun roundToSend(s: ActivitySession, round: Int, speech: List<String>): GameFeedback.ToSend? {
+        val result = s.results.firstOrNull { it.round == round } ?: return null
+        if (result.skipped == true) return null
+        val typed = if (s.spec.kind == ActivityKinds.DICTATION && result.by == HOST && result.answer != null) result.answer else ""
+        val heard = (speech + typed).map { it.trim { c -> c.isWhitespace() || c == '\uFEFF' } }.filter { it.isNotEmpty() }.joinToString(" ")
+        val english = s.english.orEmpty().filter { it.round == round && it.dismissedBy.isNullOrEmpty() }.map { it.text }
+        return if (heard.isNotEmpty() || english.isNotEmpty()) GameFeedback.ToSend(heard, english) else null
+    }
 
     /** `guestLink`: the guest link for a token on the web app at [origin]. */
     fun guestLink(origin: String, token: String): String = "${origin.trimEnd('/')}$GUEST_PATH#$token"
@@ -48,6 +65,10 @@ object InPerson {
         val guestRole: String,
         val hostName: String,
         val record: Boolean,
+        /** 🇨🇳 Chinese only (English costs a round a star; this phone listens). */
+        val chineseOnly: Boolean = false,
+        /** 🎙 The phone transcribes what's said (a scored game: 🎲 feedback + the English check). */
+        val transcribed: Boolean = false,
     )
 
     /** `lobbyLine`: one line for the host's lobby. */
@@ -91,6 +112,8 @@ object InPerson {
             guestRole = o.s("guest_role") ?: "",
             hostName = o.s("host_name") ?: "",
             record = o.b("record"),
+            chineseOnly = o.b("chinese_only"),
+            transcribed = o.b("transcribed"),
         )
     }
 

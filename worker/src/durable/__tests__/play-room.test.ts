@@ -440,3 +440,60 @@ describe('in-person games: the recording', () => {
     await expect(storeInPersonAudio(env, HOST, row.id, webm, null)).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe('PlayRoom: 🇨🇳 Chinese only & 🎲 game feedback in person', () => {
+  async function openChineseOnly(activityId = 'describe-food-1', chineseOnly = true) {
+    const { row } = await createInPersonGame(db, HOST, activityId, true, Date.now(), chineseOnly);
+    const ctx = fakeCtx();
+    const sent: unknown[] = [];
+    const room = new PlayRoom(ctx as never, { DB: db, E2E_TEST_MODE: 'true', CALL_QUEUE: { send: async (m: unknown) => void sent.push(m) } } as never) as unknown as Room;
+    await room.meta(row.id);
+    let n = 0;
+    const join = (side: 'host' | 'guest') => {
+      const ws = new FakeWs({ clientId: `c${++n}`, side, claimed: side === 'host' });
+      ctx.sockets.push(ws);
+      return ws;
+    };
+    const say = (ws: FakeWs, msg: unknown) => room.webSocketMessage(ws as never, JSON.stringify(msg));
+    const host = join('host');
+    const guest = join('guest');
+    await say(guest, { type: 'hello' });
+    await say(guest, { type: 'ready', name: 'Ana' });
+    return { row, room, host, guest, say, sent };
+  }
+
+  it('the session is Chinese only; the host’s English is flagged as “someone”’s; the guest can’t report English but can dismiss a flag', async () => {
+    const { host, guest, say } = await openChineseOnly();
+    const s = host.last().session!;
+    expect(s.chinese_only).toBe(true);
+    expect(guest.of('welcome')[0].game.chinese_only).toBe(true);
+    expect(s.names.someone).toBe('someone');
+    await say(guest, { type: 'action', session_id: s.session_id, action: { type: 'english', text: 'how do you say this', words: 4 } });
+    expect(host.last().session!.english).toEqual([]);
+    await say(host, { type: 'action', session_id: s.session_id, action: { type: 'english', text: 'how do you say this', words: 4 } });
+    const flags = host.last().session!.english!;
+    expect(flags).toHaveLength(1);
+    expect(flags[0]).toMatchObject({ by: 'someone', text: 'how do you say this', round: 0 });
+    // Bad shapes never reach the engine.
+    await say(host, { type: 'action', session_id: s.session_id, action: { type: 'english', text: 7, words: 4 } });
+    expect(host.last().session!.english).toHaveLength(1);
+    // "That wasn't English" from the guest page.
+    await say(guest, { type: 'action', session_id: s.session_id, action: { type: 'english_dismiss', id: flags[0].id } });
+    expect(host.last().session!.english![0].dismissed_by).toBe('guest');
+  });
+
+  it('Chinese only off: no flags; ending a played game queues the after-game feedback (in person), an unplayed one doesn’t', async () => {
+    const off = await openChineseOnly('describe-food-1', false);
+    const s = off.host.last().session!;
+    expect(s.chinese_only).toBeUndefined();
+    await off.say(off.host, { type: 'action', session_id: s.session_id, action: { type: 'english', text: 'how do you say this', words: 4 } });
+    expect(off.host.last().session!.english ?? []).toEqual([]);
+    const spec = findActivity('describe-food-1') as DescribeSpec;
+    await off.say(off.guest, { type: 'action', session_id: s.session_id, action: { type: 'pick', option: spec.items[0].hanzi } });
+    await off.room.end();
+    expect(off.sent).toEqual([{ kind: 'game_feedback', callId: off.row.id, inPerson: true }]);
+    const unplayed = await openChineseOnly('describe-food-1', true);
+    await unplayed.room.end();
+    expect(unplayed.sent).toEqual([]);
+  });
+});

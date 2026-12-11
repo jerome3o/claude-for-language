@@ -39,6 +39,7 @@ import {
   inPersonSpec,
   isGuestKeyShaped,
   sanitizeGuestName,
+  attributeInPersonEnglish,
   sanitizePlayAction,
   sessionForRecord,
   startInPerson,
@@ -358,7 +359,7 @@ export class PlayRoom extends DurableObject<Env> {
     const spec = inPersonSpec(meta.game.activity_id);
     if (!spec) return;
     const now = Date.now();
-    const session = startInPerson(spec, { sessionId: crypto.randomUUID(), hostName: meta.game.host_name, guestName: l.guestName, now });
+    const session = startInPerson(spec, { sessionId: crypto.randomUUID(), hostName: meta.game.host_name, guestName: l.guestName, now, chineseOnly: meta.game.chinese_only === true });
     await this.ctx.storage.put({ session, lobby: { ...l, status: 'playing' } satisfies LobbyState });
     await this.broadcastState();
     try {
@@ -379,9 +380,13 @@ export class PlayRoom extends DurableObject<Env> {
       return;
     }
     const actor = a.side === 'host' ? IN_PERSON_HOST : IN_PERSON_GUEST;
+    // 🇬🇧 Only the host's phone listens (the guest page has no mic stream): an `english` from the guest is refused.
+    if (action.type === 'english' && a.side !== 'host') return;
     let next: ActivitySession | null = null;
     try {
       next = reduceActivity(cur, action, actor, Date.now());
+      // One phone hears both people and the room: the flag is "someone"'s, not the host's.
+      if (next && action.type === 'english') next = attributeInPersonEnglish(cur, next);
     } catch (err) {
       console.error('[play-room] reduce failed:', err);
       next = null;
@@ -412,6 +417,21 @@ export class PlayRoom extends DurableObject<Env> {
     }
   }
 
+  /**
+   * 🎲 The game was played and ends: write the feedback for its waiting rounds in one go, a minute later (the last round's
+   * read from the host's phone may still be on its way) — the call queue's `game_feedback` job, told it was in person.
+   * Never throws.
+   */
+  private async queueGameFeedback(meta: Meta, session: ActivitySession): Promise<void> {
+    if (session.results.length === 0 || session.spec.kind === 'review' || session.spec.kind === 'roleplay') return;
+    if (!(await this.rowStillThere(meta))) return;
+    try {
+      await this.env.CALL_QUEUE?.send({ kind: 'game_feedback', callId: meta.gameId, inPerson: true }, { delaySeconds: this.env.E2E_TEST_MODE === 'true' ? 0 : 60 });
+    } catch (err) {
+      console.error('[play-room] game feedback enqueue failed:', err);
+    }
+  }
+
   // ---------------------------------------------------------------- end
 
   /** Is the game's D1 row still there (not deleted with the game or the account)? A failed read counts as there. */
@@ -438,6 +458,7 @@ export class PlayRoom extends DurableObject<Env> {
     if (meta && l.status !== 'ended') {
       const session = await this.session();
       if (session) await this.keepResult(meta, session);
+      if (session) await this.queueGameFeedback(meta, session);
       try {
         await markEnded(this.env.DB, meta.gameId);
       } catch (err) {
