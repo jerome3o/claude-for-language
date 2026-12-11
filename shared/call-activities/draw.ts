@@ -255,3 +255,99 @@ export function validateDrawSpec(spec: DrawSpec): string[] {
   spec.describer_phrases.forEach((w, k) => p.push(...wordProblems(w, `phrase ${k + 1}`)));
   return p;
 }
+
+// ------------------------------------------------------------------ drawing the scene, simplifying a stroke
+
+/** Where the copies of a thing go in its cell, and how big (one row of up to 3; 4–5 in two rows). */
+export function drawThingSpots(t: Pick<DrawThing, 'count' | 'where'>): { x: number; y: number; size: number }[] {
+  const { x, y } = drawCellCentre(t.where);
+  const n = Math.max(1, Math.min(5, Math.floor(t.count) || 1));
+  const size = n === 1 ? 140 : n === 2 ? 110 : n === 3 ? 90 : 72;
+  const gap = size * 1.05;
+  const rows = n <= 3 ? [n] : [Math.ceil(n / 2), Math.floor(n / 2)];
+  const out: { x: number; y: number; size: number }[] = [];
+  rows.forEach((k, ri) => {
+    const ry = rows.length === 1 ? y : y + (ri === 0 ? -gap / 2 : gap / 2);
+    for (let i = 0; i < k; i++) out.push({ x: Math.round(x + (i - (k - 1) / 2) * gap), y: Math.round(ry), size });
+  });
+  return out;
+}
+
+/** The corners of a square / triangle / star (a size × size box round cx, cy), whole numbers; a circle / heart has none. */
+export function drawShapePoints(shape: DrawShape, cx: number, cy: number, size: number): [number, number][] {
+  const h = size / 2;
+  switch (shape) {
+    case 'square': {
+      const a = h * 0.86;
+      return [[cx - a, cy - a], [cx + a, cy - a], [cx + a, cy + a], [cx - a, cy + a]].map(([x, y]) => [Math.round(x), Math.round(y)]);
+    }
+    case 'triangle':
+      return [[cx, cy - h], [cx + h, cy + h * 0.8], [cx - h, cy + h * 0.8]].map(([x, y]) => [Math.round(x), Math.round(y)]);
+    case 'star': {
+      const out: [number, number][] = [];
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? h : h * 0.42;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        out.push([Math.round(cx + r * Math.cos(a)), Math.round(cy + r * Math.sin(a))]);
+      }
+      return out;
+    }
+    default:
+      return [];
+  }
+}
+
+/** Ramer–Douglas–Peucker over points [x, y], keeping the ends. */
+function rdp(pts: readonly [number, number][], eps: number): [number, number][] {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Array<boolean>(pts.length).fill(false);
+  keep[0] = true;
+  keep[pts.length - 1] = true;
+  const stack: [number, number][] = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const [ax, ay] = pts[a];
+    const [bx, by] = pts[b];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy);
+    let far = -1;
+    let best = eps;
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = pts[i];
+      const d = len === 0 ? Math.hypot(px - ax, py - ay) : Math.abs(dy * px - dx * py + bx * ay - by * ax) / len;
+      if (d > best) {
+        best = d;
+        far = i;
+      }
+    }
+    if (far >= 0) {
+      keep[far] = true;
+      stack.push([a, far], [far, b]);
+    }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+/**
+ * A finger's line made small enough to send: whole numbers on the canvas, repeated points dropped, simplified
+ * (Ramer–Douglas–Peucker, the tolerance grown until it has at most `max` points). `pts` = x, y, x, y …
+ */
+export function drawSimplify(pts: readonly number[], max: number = DRAW_MAX_POINTS): number[] {
+  const p: [number, number][] = [];
+  for (let i = 0; i + 1 < pts.length; i += 2) {
+    const x = Math.max(0, Math.min(DRAW_W, Math.round(pts[i])));
+    const y = Math.max(0, Math.min(DRAW_H, Math.round(pts[i + 1])));
+    const last = p[p.length - 1];
+    if (!last || last[0] !== x || last[1] !== y) p.push([x, y]);
+  }
+  if (p.length === 0) return [];
+  let eps = 2;
+  let out = rdp(p, eps);
+  for (let k = 0; out.length > Math.max(2, max) && k < 40; k++) {
+    eps *= 1.5;
+    out = rdp(p, eps);
+  }
+  if (out.length > max) out = out.slice(0, max);
+  return out.flat();
+}
