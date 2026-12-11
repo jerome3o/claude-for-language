@@ -138,6 +138,8 @@ import {
   scenarioSummary,
   scenarioTally,
   scenarioUsed,
+  twentySecretOf,
+  showMeSecondsLeft,
   scenarioValueWords,
   starsFor,
   type ActivitySession,
@@ -173,7 +175,8 @@ const ACTION_TYPES = [
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
   'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set',
   'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'errand_set',
-  'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'scenario_set', 'english', 'english_dismiss', 'bogus',
+  'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'scenario_set', 'english', 'english_dismiss',
+  'showme_go', 'showme_mark', 'showme_end', 'twenty_reply', 'twenty_undo', 'twenty_got', 'twenty_guess', 'twenty_give_up', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -264,6 +267,10 @@ const garbage: Raw[] = [
   { type: 'scenario_set' }, { type: 'scenario_set', field: 'cups' }, { type: 'scenario_set', field: 3, value: 'c2' }, { type: 'scenario_set', field: 'cups', value: 2 },
   { type: 'scenario_set', field: 'total', value: null }, { type: 'scenario_set', field: 'constructor', value: 'x' }, { type: 'scenario_set', field: 'x'.repeat(41), value: '1' },
   { type: 'scenario_set', field: 'total', value: '1'.repeat(21) }, { type: 'scenario_set', field: 'pickup', value: '25:00' }, { type: 'scenario_set', field: 'number', value: '04.25' },
+  { type: 'showme_mark' }, { type: 'showme_mark', ok: 'yes' }, { type: 'showme_mark', ok: 1 }, { type: 'showme_mark', ok: null }, { type: 'showme_go', seconds: 5 },
+  { type: 'twenty_reply' }, { type: 'twenty_reply', reply: 'YES' }, { type: 'twenty_reply', reply: 1 }, { type: 'twenty_reply', reply: 'perhaps' },
+  { type: 'twenty_guess' }, { type: 'twenty_guess', text: 7 }, { type: 'twenty_guess', text: '' }, { type: 'twenty_guess', text: '\u3000 \uFEFF' },
+  { type: 'twenty_guess', text: '猫'.repeat(21) }, { type: 'twenty_guess', text: '😀'.repeat(20) }, { type: 'twenty_guess', text: ' 熊猫！ ' }, { type: 'twenty_guess', text: '猫咪' },
 ];
 
 function actionPool(s: ActivitySession): Raw[] {
@@ -305,6 +312,17 @@ function actionPool(s: ActivitySession): Raw[] {
         } else if (roll < 0.9) out.push({ type: 'scenario_set', field: f.id, value: pick(['0', '24', '024', '15', '15.0', '9:5', '9:05', '15:30', '1530', '25:00', ' 18 ', 'abc', 'c1,c2', '0425', '425']) });
         else out.push({ type: 'scenario_set', field: pick(['cups', 'size', 'sugar', 'ice', 'total', 'wait', 'pickup', 'number', 'nope']), value: pick(['c2', 'large', '24', '15:30']) });
       }
+      break;
+    }
+    case 'showme':
+      out.push({ type: 'showme_go' }, { type: 'showme_go' }, { type: 'showme_end' });
+      for (let i = 0; i < 6; i++) out.push({ type: 'showme_mark', ok: r() < 0.7 });
+      break;
+    case 'twenty': {
+      const sec = twentySecretOf(s);
+      for (let i = 0; i < 8; i++) out.push({ type: 'twenty_reply', reply: pick(['yes', 'no', 'maybe'] as const) });
+      out.push({ type: 'twenty_undo' }, { type: 'twenty_got' }, { type: 'twenty_give_up' });
+      out.push({ type: 'twenty_guess', text: pick(['狗', '飞机', ' 猫 ', '熊猫', '手机？', sec?.hanzi ?? '猫', `${sec?.also?.[0] ?? '大象'}`]) });
       break;
     }
     case 'bill': {
@@ -443,6 +461,28 @@ function happy(s: ActivitySession): [string, Raw][] {
       else if (s.round % 3 === 0) steps.push([A, { type: 'haggle_offer', side: 'a', price: g.target }], [A, { type: 'haggle_deal' }], [B, { type: 'haggle_deal' }]);
       else steps.push([B, { type: 'haggle_offer', side: 'b', price: g.target + 1 }], [A, { type: 'haggle_deal' }]);
       steps.push([A, { type: 'haggle_offer', side: 'a', price: 3 }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'showme': {
+      // The doer can't start or mark (refused); the caller starts and marks — one ✗ — every other level stopped early by the doer.
+      const n = spec.levels[s.round]?.prompts.length ?? 0;
+      steps.push([A, { type: 'showme_go' }], [B, { type: 'showme_mark', ok: true }], [B, { type: 'showme_go' }], [B, { type: 'showme_go' }], [A, { type: 'showme_mark', ok: true }]);
+      const marks = s.round % 2 === 0 ? n : 2;
+      for (let i = 0; i < marks; i++) steps.push([B, { type: 'showme_mark', ok: i !== 1 }]);
+      if (s.round % 2 === 1) steps.push([A, { type: 'showme_end' }]);
+      steps.push([B, { type: 'showme_mark', ok: true }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'twenty': {
+      // Replies (one taken back), a wrong typed guess, then: the right guess / a spoken one / give up — by round.
+      const sec = twentySecretOf(s);
+      if (!sec) break;
+      steps.push([A, { type: 'twenty_reply', reply: 'yes' }], [B, { type: 'twenty_reply', reply: 'yes' }], [B, { type: 'twenty_reply', reply: 'no' }], [B, { type: 'twenty_reply', reply: 'maybe' }]);
+      steps.push([B, { type: 'twenty_undo' }], [B, { type: 'twenty_guess', text: '狗' }], [A, { type: 'twenty_guess', text: sec.hanzi === '狗' ? '猫' : '狗' }]);
+      if (s.round % 3 === 0) steps.push([A, { type: 'twenty_guess', text: ` ${sec.hanzi}。` }]);
+      else if (s.round % 3 === 1) steps.push([A, { type: 'twenty_got' }], [B, { type: 'twenty_got' }]);
+      else steps.push([B, { type: 'twenty_give_up' }], [A, { type: 'twenty_give_up' }]);
+      steps.push([A, { type: 'twenty_reply', reply: 'yes' }], [H, { type: 'next' }]);
       break;
     }
     case 'bill': {
@@ -600,6 +640,8 @@ function snapshot(s: ActivitySession | null) {
     numbers_item: s.spec.kind === 'numbers' && s.phase !== 'done' ? numbersItemAt(s, s.data.seq ?? 0) : null,
     numbers_left: s.spec.kind === 'numbers' ? numbersSecondsLeft(s, s.updated_at + 30_000) : null,
     scenario_deal: s.spec.kind === 'scenario' && s.phase !== 'done' ? scenarioDealOf(s) : null,
+    showme_left: s.spec.kind === 'showme' ? showMeSecondsLeft(s, s.updated_at + 30_000) : null,
+    twenty_secret: s.spec.kind === 'twenty' && s.phase !== 'done' ? twentySecretOf(s)?.id ?? null : null,
   };
 }
 
@@ -628,6 +670,8 @@ for (const spec of ACTIVITY_CATALOGUE) {
         clock += 700;
         // Numbers: time runs out — the happy path always, a random walk now and then (else it's refused early).
         if (spec.kind === 'numbers' && (action as { type?: string }).type === 'numbers_end' && (mode === 'happy' || r() < 0.3)) clock += 61_000;
+        // 👉 Show me: now and then the level's clock runs out before a mark (refused after the grace).
+        if (spec.kind === 'showme' && (action as { type?: string }).type === 'showme_mark' && mode === 'random' && r() < 0.06) clock += 125_000;
         const next = reduceActivity(s, action as never, actor, clock);
         steps.push({ actor, action, now: clock, session: next, view: snapshot(next) });
         if (next) s = next;

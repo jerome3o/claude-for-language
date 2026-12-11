@@ -17,7 +17,7 @@
 import { ACTIVITY_CATALOGUE, ACTIVITY_KIND_INFO } from './catalogue';
 import { DIRECTIONS_GAMES, DIRECTIONS_LEVEL_LABEL, directionsActivityId } from './directions';
 import type { ActivityKind, ActivitySession, ActivitySpec, GameCategory } from './types';
-import { englishFlags, playIsSession, roundScore, roundStars, starsAfterEnglish, starsFor, UNSCORED_KINDS } from './stars';
+import { englishFlags, OWN_STAR_KINDS, playIsSession, roundScore, roundStars, starsAfterEnglish, starsFor, UNSCORED_KINDS } from './stars';
 
 /** The three top-level groups of the menu. */
 export type GameGroup = 'life' | 'travel' | 'drills';
@@ -167,7 +167,7 @@ export function searchGames(games: readonly MenuGame[], query: string): MenuGame
 
 // ------------------------------------------------------------------ stars
 
-export { starsFor, SESSION_SCORED_KINDS, roundScore, roundStars, playIsSession, englishFlags, starsAfterEnglish } from './stars';
+export { starsFor, SESSION_SCORED_KINDS, OWN_STAR_KINDS, roundScore, roundStars, playIsSession, englishFlags, starsAfterEnglish } from './stars';
 
 export interface GameScore {
   /** After the English penalty. */
@@ -183,7 +183,7 @@ export interface GameScore {
 }
 
 function scoreOfRight(kind: string, right: number, total: number, english = 0): GameScore {
-  const base = kind === 'haggle' ? Math.max(0, Math.min(3, right)) : starsFor(right, total);
+  const base = OWN_STAR_KINDS.includes(kind) ? Math.max(0, Math.min(3, right)) : starsFor(right, total);
   const stars = starsAfterEnglish(base, english);
   return { stars, pct: total > 0 ? Math.round((100 * right) / total) : 0, right, total, english, penalty: base - stars };
 }
