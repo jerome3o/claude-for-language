@@ -102,10 +102,13 @@ object AudioLessonSay {
     const val GAVE_UP = "gave_up"
     const val SKIPPED = "skipped"
 
-    /** `SAY_MAX_SILENCES`, `SAY_QUIET_MS`, `SAY_OVERTIME_MS`. */
+    /** `SAY_MAX_SILENCES`, `SAY_QUIET_MS` (…`_MAX_MS`, `_PER_CHAR_MS`), `SAY_OVERTIME_MS` (…`_PER_CHAR_MS`). */
     const val MAX_SILENCES = 2
-    const val QUIET_MS = 1300L
-    const val OVERTIME_MS = 5000L
+    const val QUIET_MS = 2200L
+    const val QUIET_MAX_MS = 3000L
+    const val QUIET_PER_CHAR_MS = 50L
+    const val OVERTIME_MS = 6000L
+    const val OVERTIME_PER_CHAR_MS = 800L
 
     const val PRAISE_TEXT = "很好"
     const val NOTICE_TEXT = "Listening isn't available right now — the lesson will just pause at your turns."
@@ -239,18 +242,39 @@ object AudioLessonSay {
         return -1
     }
 
-    /** `sayListenStop`: "match" / "quiet" / "timeout", null = keep listening. */
+    private fun hanCount(hanzi: String): Int = hanzi.count { CoachActions.hasHan(it.toString()) }
+
+    /** `sayQuietMs`: the quiet gap that ends a take — 2 s + 50 ms a character, within 2.2–3 s. */
+    fun quietMs(hanzi: String): Long = (2000L + QUIET_PER_CHAR_MS * hanCount(hanzi)).coerceIn(QUIET_MS, QUIET_MAX_MS)
+
+    /** `sayOvertimeMs`: how long a take may run past listen_ms — 6 s, or 800 ms a character. */
+    fun overtimeMs(hanzi: String): Long = maxOf(OVERTIME_MS, OVERTIME_PER_CHAR_MS * hanCount(hanzi))
+
+    /**
+     * `sayListenStop`: "match" / "quiet" / "timeout", null = keep listening. Voice on the meter keeps a take open
+     * (with live words too); a take accepted only with one little word missing ("dropped") waits for quiet.
+     */
     fun listenStop(elapsedMs: Long, sinceChangeMs: Long, text: String, listenMs: Long, hanzi: String, sinceVoiceMs: Long?): String? {
         val t = JsJson.trim(text)
+        val quiet = quietMs(hanzi)
+        val cap = listenMs + overtimeMs(hanzi)
         if (t.isEmpty()) {
             if (sinceVoiceMs == null) return if (elapsedMs >= listenMs) "timeout" else null
-            if (elapsedMs >= listenMs + OVERTIME_MS) return "timeout"
-            return if (sinceVoiceMs >= QUIET_MS) "quiet" else null
+            if (elapsedMs >= cap) return "timeout"
+            return if (sinceVoiceMs >= quiet) "quiet" else null
         }
-        if (judgeHanzi(hanzi, t)) return "match"
-        if (sinceChangeMs >= QUIET_MS) return "quiet"
-        if (elapsedMs >= listenMs + OVERTIME_MS) return "timeout"
+        val p = CoachPractise.practise(t, hanzi)
+        if (p.result.accepted && p.verdict != AnswerKey.Verdict.DROPPED) return "match"
+        if (sinceChangeMs >= quiet && (sinceVoiceMs == null || sinceVoiceMs >= quiet)) return "quiet"
+        if (elapsedMs >= cap) return "timeout"
         return null
+    }
+
+    /** `sayBadgeLabel`: "🎤 Interactive · 16 turns" on a lesson with turns (list + player header); "" for none. */
+    fun badgeLabel(turns: Int?): String {
+        val n = turns ?: 0
+        if (n <= 0) return ""
+        return "🎤 Interactive · $n ${if (n == 1) "turn" else "turns"}"
     }
 
     /** `saySummary`. */

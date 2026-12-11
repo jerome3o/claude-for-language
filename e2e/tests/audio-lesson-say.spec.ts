@@ -45,9 +45,22 @@ test('hands-free: the lesson stops at each turn, listens, dings / buzzes, carrie
   const made = await request.post(`${API_URL}/api/audio-lessons`, { headers, data: { format: 'composed', plan } });
   expect(made.status()).toBe(202);
   const id = (await made.json()).lesson.id as string;
-  await expect
-    .poll(async () => (await (await request.get(`${API_URL}/api/audio-lessons/${id}`, { headers })).json()).lesson.status, { timeout: 90_000 })
-    .toBe('ready');
+  // A plain listen beside it (no turns) — the list marks only the interactive one.
+  const plainPlan = { version: 1, title: '周末的计划', blocks: [{ type: 'chapter', title: '听' }, { type: 'zh', hanzi: '我打算去爬山。' }] };
+  const plainMade = await request.post(`${API_URL}/api/audio-lessons`, { headers, data: { format: 'composed', plan: plainPlan } });
+  expect(plainMade.status()).toBe(202);
+  const plainId = (await plainMade.json()).lesson.id as string;
+  for (const lessonId of [id, plainId]) {
+    await expect
+      .poll(async () => (await (await request.get(`${API_URL}/api/audio-lessons/${lessonId}`, { headers })).json()).lesson.status, { timeout: 90_000 })
+      .toBe('ready');
+  }
+
+  // The list: "🎤 Interactive · 2 turns" on the lesson with turns, nothing on the plain one.
+  await page.gotoAuthenticated('/audio-lessons');
+  await expect(page.getByTestId(`al-interactive-${id}`)).toHaveText('🎤 Interactive · 2 turns', { timeout: 30000 });
+  await expect(page.getByRole('button', { name: 'Play 周末的计划' })).toBeVisible();
+  await expect(page.getByTestId(`al-interactive-${plainId}`)).toHaveCount(0);
 
   // Transcription: no live key (every take is uploaded); the first take is right, the second is not.
   const heard = ['我打算去爬山', '我打算去吃饭'];
@@ -61,6 +74,7 @@ test('hands-free: the lesson stops at each turn, listens, dings / buzzes, carrie
 
   await page.gotoAuthenticated(`/audio-lessons/${id}`);
   await expect(page.getByText('✓ Saved on this phone · plays offline')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByTestId('al-player-interactive')).toHaveText('🎤 Interactive · 2 turns');
   // Hands-free is on by default for a lesson with turns; the transcript marks each turn.
   await expect(page.getByTestId('al-handsfree')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('al-handsfree-note')).toBeVisible();

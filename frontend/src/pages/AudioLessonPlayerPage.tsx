@@ -39,7 +39,7 @@ import { backSection, feedbackMediaHandlers, listFeedbackEvents, tooHard, type F
 import { flaggedRowIndex, rowIndexAt } from '@shared/audio-lesson/feedback';
 import { useHandsFree } from '../hooks/useHandsFree';
 import { SayTurnCard } from '../components/audioLessons/SayTurnCard';
-import { sayHomeworkDone, sayHomeworkNote } from '@shared/audio-lesson/say';
+import { sayBadgeLabel, sayHomeworkDone, sayHomeworkNote } from '@shared/audio-lesson/say';
 import { recordTargetDone, syncHomework } from '../services/homework';
 import './AudioLessonsPage.css';
 import '../components/lesson/ReadyToUnlock.css';
@@ -554,6 +554,12 @@ export function AudioLessonPlayerPage() {
           <div className="al-player-kind">
             {audioLessonFormatInfo(lesson.format).icon} {audioLessonFormatInfo(lesson.format).kind}
             {lesson.source_label ? ` · ${lesson.source_label}` : ''}
+            {/* A lesson with Say-it-back turns: it will ask him to speak (docs/AUDIO_LESSONS.md "Say it back"). */}
+            {sayBadgeLabel(lesson.say_points?.length ?? lesson.say_count) && (
+              <span className="al-interactive-badge al-interactive-badge-head" data-testid="al-player-interactive">
+                {sayBadgeLabel(lesson.say_points?.length ?? lesson.say_count)}
+              </span>
+            )}
           </div>
           <h1 className="al-player-title">{lesson.title}</h1>
         </div>

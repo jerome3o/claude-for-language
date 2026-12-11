@@ -25,6 +25,7 @@ export function trimLesson(l: AudioLessonSummary) {
     word_count: l.word_count,
     created_at: l.created_at,
     ...(l.source_label ? { source: l.source_label } : {}),
+    ...(l.say_count ? { say_turns: l.say_count } : {}),
     listen_path: `/audio-lessons/${l.id}`,
     ...(l.listened_at ? { listened_at: l.listened_at } : {}),
     ...(l.companion ? { companion: companionForChat(l.companion) } : {}),

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonTimeline
+import dev.jeromeswannack.chineselearning.lab.core.AudioLessonSay
 import dev.jeromeswannack.chineselearning.lab.data.api.AudioLessonDto
 import dev.jeromeswannack.chineselearning.lab.data.platform.Loadable
 import dev.jeromeswannack.chineselearning.lab.ui.kit.ConfirmDialog
@@ -391,6 +392,10 @@ private fun LessonRow(l: AudioLessonDto, saved: Boolean, downloading: Double?, o
             l.source_label?.takeIf { it.isNotBlank() }?.let {
                 Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Color(0xFF6366F1), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("al-source-${l.id}"))
             }
+            // Say-it-back turns: this listen will ask him to speak (docs/AUDIO_LESSONS.md "Say it back").
+            AudioLessonSay.badgeLabel(l.sayTurns).takeIf { it.isNotEmpty() }?.let {
+                InteractiveBadge(it, Modifier.testTag("al-interactive-${l.id}"))
+            }
             val sub = buildString {
                 append(l.statusLine)
                 if (ready && saved) append(" · ✓ On this phone")
@@ -411,6 +416,17 @@ private fun LessonRow(l: AudioLessonDto, saved: Boolean, downloading: Double?, o
             contentAlignment = Alignment.Center,
         ) { Text("🗑️", fontSize = 18.sp) }
     }
+}
+
+/** "🎤 Interactive · 16 turns" — a lesson with Say-it-back turns (`AudioLessonSay.badgeLabel`). */
+@Composable
+fun InteractiveBadge(label: String, modifier: Modifier = Modifier, dark: Boolean = false) {
+    val (bg, fg) = if (dark) Color(0x2EFB923C) to Color(0xFFFDBA74) else Color(0xFFFFEDD5) to Color(0xFF9A3412)
+    Text(
+        label,
+        modifier = modifier.clip(RoundedCornerShape(999.dp)).background(bg).padding(horizontal = 10.dp, vertical = 3.dp),
+        color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+    )
 }
 
 @Composable

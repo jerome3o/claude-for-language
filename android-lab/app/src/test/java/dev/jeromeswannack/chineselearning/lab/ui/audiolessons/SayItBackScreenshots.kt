@@ -10,6 +10,7 @@ import dev.jeromeswannack.chineselearning.lab.core.SayTurn
 import dev.jeromeswannack.chineselearning.lab.data.api.AudioLessonDto
 import dev.jeromeswannack.chineselearning.lab.data.audiolessons.HandsFree
 import dev.jeromeswannack.chineselearning.lab.data.audiolessons.HandsFreeUi
+import dev.jeromeswannack.chineselearning.lab.data.platform.Loadable
 import dev.jeromeswannack.chineselearning.lab.testing.LabScreenshotTest
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -81,6 +82,17 @@ class SayItBackScreenshots : LabScreenshotTest() {
             ui(base.copy(done = listOf(true, true), summary = AudioLessonSay.summary(progress)), position = 180_000, ended = true),
             AudioLessonPlayerActions(),
         )
+    }
+
+    /** The lessons list: an interactive lesson ("🎤 Interactive · 16 turns") beside plain listens. */
+    @Test fun listBadge() = shoot("say-06-list-badge") {
+        val lessons = listOf(
+            lesson.copy(chapters = emptyList(), transcript = emptyList(), say_points = emptyList(), say_count = 16, word_count = 24, source_label = "Mistakes from the 8 Dec lesson"),
+            AudioLessonDto(id = "al8", format = "dialogue", title = "Ordering at a noodle shop", status = "ready", duration_ms = 540_000, word_count = 32, audio_version = "v1"),
+            AudioLessonDto(id = "al7", format = "composed", title = "周末的计划（跟我说）", status = "ready", duration_ms = 95_000, word_count = 8, audio_version = "v1", say_count = 1),
+            AudioLessonDto(id = "al6", format = "sleep", title = "我家旁边有一个邮局", status = "ready", duration_ms = 1_200_000, word_count = 18, audio_version = "v1"),
+        )
+        AudioLessonsScreen(AudioLessonsUi(lessons = Loadable(data = lessons), saved = setOf("al9")), AudioLessonsActions())
     }
 
     @Config(qualifiers = LabScreenshotTest.UNFOLDED)
