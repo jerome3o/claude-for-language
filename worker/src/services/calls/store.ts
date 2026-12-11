@@ -272,6 +272,9 @@ export async function deleteCallRows(db: D1Database, callId: string): Promise<st
     db.prepare('DELETE FROM call_transcript_segments WHERE call_id = ?').bind(callId),
     db.prepare('DELETE FROM call_recording_pieces WHERE call_id = ?').bind(callId),
     db.prepare('DELETE FROM call_activities WHERE call_id = ?').bind(callId),
+    // 🎲 / 🕘 The call's game feedback and the plays it holds in each player's game history.
+    db.prepare('DELETE FROM call_game_feedback WHERE call_id = ?').bind(callId),
+    db.prepare("DELETE FROM game_plays WHERE source = 'call' AND source_id = ?").bind(callId),
     db.prepare('DELETE FROM call_goals WHERE call_id = ?').bind(callId),
     db.prepare('DELETE FROM calls WHERE id = ?').bind(callId),
   ];

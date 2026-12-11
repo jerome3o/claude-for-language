@@ -128,13 +128,17 @@ class InPersonListViewModel(private val app: LabApp) : ViewModel() {
 private fun InPersonListRoute(nav: LabNav) {
     val vm: InPersonListViewModel = viewModel(factory = InPersonListViewModel.Factory(nav.app))
     val ui by vm.ui.collectAsStateWithLifecycle()
+    // 🕘 My game history in the games menu.
+    val gameHistory = dev.jeromeswannack.chineselearning.lab.ui.calls.rememberGameHistoryUi(nav.app)
+    val historyScope = androidx.compose.runtime.rememberCoroutineScope()
     InPersonListScreen(
-        ui,
+        ui.copy(gameHistory = gameHistory),
         InPersonListActions(
             onBack = nav::back,
             onStart = { id, record -> vm.start(id, record) { gameId -> nav.open("/in-person/${Routes.seg(gameId)}") } },
             onOpen = { g -> nav.open("/in-person/${Routes.seg(g.id)}") },
             onCategory = { c, n -> nav.app.analytics.track("call.games_menu_open", mapOf("category" to c, "count" to n)) },
+            onOpenGames = { historyScope.launch { dev.jeromeswannack.chineselearning.lab.ui.calls.loadGameHistory(nav.app) } },
         ),
     )
 }

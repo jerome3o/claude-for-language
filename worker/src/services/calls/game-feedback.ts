@@ -89,7 +89,7 @@ export async function recordGameRound(env: Env, call: { id: string; lesson_id?: 
     const sql = `INSERT INTO call_game_feedback (id, call_id, lesson_id, user_id, item_key, session_id, activity_id, activity_title, round, round_title, kind, heard, route, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id, item_key) DO UPDATE SET heard = excluded.heard, route = excluded.route, status = excluded.status, claim = NULL,
-         natural = NULL, better_hanzi = NULL, better_pinyin = NULL, better_english = NULL, hint = NULL, updated_at = datetime('now')`;
+         natural = NULL, better_hanzi = NULL, better_pinyin = NULL, better_english = NULL, hint = NULL, resolved_at = NULL, updated_at = datetime('now')`;
     await env.DB.batch(rows.map((row) => env.DB.prepare(sql).bind(
       generateId(), call.id, call.lesson_id ?? null, userId, row.key, r.session_id, r.activity_id, r.activity_title, r.round, r.round_title, row.kind, row.heard,
       row.kind === 'speech' ? route ?? 'none' : null, row.status,

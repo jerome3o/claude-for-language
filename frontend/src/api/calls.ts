@@ -1,7 +1,7 @@
 /** API client for video calls (worker routes/calls.ts). */
 
 import { API_BASE, getAuthHeaders, authEvents, devWorkerOrigin } from './client';
-import type { GameBest, GameRoundVerdict } from '@shared/call-activities';
+import type { GameBest, GameHistory, GameRoundVerdict } from '@shared/call-activities';
 import type { CallDetail, CallJoinInfo, CallListItem, CallInfo, CallReportWord } from '../types/calls';
 
 const API_PATH = `${API_BASE}/api`;
@@ -53,6 +53,21 @@ export function checkCallGoal(
 /** 🎲 The call's student's best per in-call game (the games menu's ★). */
 export function getGameBests(callId: string): Promise<{ student_id: string; bests: GameBest[] }> {
   return request(`/calls/${callId}/game-bests`);
+}
+
+/** 🕘 My game history: every play (calls + in person), its game feedback with the "Got it" marks, my bests. */
+export function getMyGameHistory(): Promise<GameHistory> {
+  return request('/me/game-history');
+}
+
+/** 🕘 "✓ Got it" (or undo) on one of my game-feedback items. Idempotent. */
+export function resolveGameFeedbackItem(id: string, resolved: boolean): Promise<{ ok: boolean; resolved: boolean }> {
+  return request(`/me/game-feedback/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: JSON.stringify({ resolved }) });
+}
+
+/** 🕘 A student's game history, for their tutor (read-only). */
+export function getStudentGameHistory(relId: string): Promise<GameHistory> {
+  return request(`/relationships/${encodeURIComponent(relId)}/game-history`);
 }
 
 /**

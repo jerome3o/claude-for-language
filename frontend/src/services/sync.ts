@@ -56,6 +56,7 @@ import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
 import { flushConversationSessions } from './conversation/sessions';
 import { flushInPersonAudio } from './inPerson/recording';
+import { flushGameFeedbackMarks } from './gameHistory';
 import { flushClaudeOutbox } from './claudeThreads';
 import { applyPendingNotePrefs, uploadPendingNotePrefs } from './longTerm';
 import { syncPictureHunts } from './pictureHunts';
@@ -657,6 +658,13 @@ class SyncService {
       if (ip.sent > 0) console.log('[Sync] In-person recordings uploaded:', ip.sent);
     } catch (err) {
       console.error('[Sync] In-person recording upload failed:', err);
+    }
+    try {
+      // 🕘 "✓ Got it" on game feedback marked offline (docs/VIDEO_CALLS.md "Game history"); idempotent.
+      const marks = await flushGameFeedbackMarks();
+      if (marks.sent > 0) console.log('[Sync] Game feedback marks sent:', marks.sent);
+    } catch (err) {
+      console.error('[Sync] Game feedback marks failed:', err);
     }
     try {
       // In-app feedback written offline (docs/FEEDBACK.md); idempotent by client id.

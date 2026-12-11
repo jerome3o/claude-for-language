@@ -20,6 +20,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import dev.jeromeswannack.chineselearning.lab.data.api.studentGameHistory
 import dev.jeromeswannack.chineselearning.lab.data.api.AssignmentPatchBody
 import dev.jeromeswannack.chineselearning.lab.data.api.MyRelationshipsDto
 import dev.jeromeswannack.chineselearning.lab.data.api.studentClaudeThread
@@ -411,6 +412,7 @@ private fun StudentPageRoute(nav: LabNav, relId: String, rel: RelationshipDto, s
                     ),
                 )
             },
+            gameHistory = { StudentGamesSection(app, relId, name) },
             coverage = { CoverageSection(name, coverage.data?.coverage, coverage.loading) },
             dailyBudget = {
                 val info = (budget.data?.budget ?: overview.data?.study_budget)?.toInfo()
@@ -571,4 +573,29 @@ private inline fun <reified T> cached(nav: LabNav, key: String, noinline fetch: 
         },
     )
     return vm.resource
+}
+
+/**
+ * 🕘 The student's games on the student page (GET /api/relationships/:relId/game-history; web GameHistorySection), read-only.
+ * The last read is kept in the JsonCache for the train. Hidden until a game has been played.
+ */
+@Composable
+private fun StudentGamesSection(app: dev.jeromeswannack.chineselearning.lab.LabApp, relId: String, name: String) {
+    val key = "games/student/$relId"
+    val history by androidx.compose.runtime.produceState<dev.jeromeswannack.chineselearning.lab.core.calls.GameHistory.History?>(null, relId) {
+        value = runCatching { app.cache.get<dev.jeromeswannack.chineselearning.lab.core.calls.GameHistory.History>(key) }.getOrNull()
+        if (app.online.value) {
+            app.safely("student game history") { app.repo.api.studentGameHistory(relId) }?.let { fresh ->
+                value = fresh
+                runCatching { app.cache.put(key, "games", fresh) }
+            }
+        }
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val speaker = remember { dev.jeromeswannack.chineselearning.lab.ui.editor.LessonSpeaker(app, scope) }
+    history?.let { h ->
+        dev.jeromeswannack.chineselearning.lab.ui.calls.StudentGameHistory(h, name, onSpeak = { speaker.speak(it) }) { plays, n ->
+            app.analytics.track("call.game_history_open", mapOf("view" to "student_page", "plays" to plays, "to_go_over" to n))
+        }
+    }
 }
