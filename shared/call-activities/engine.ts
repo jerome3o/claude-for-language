@@ -19,6 +19,8 @@ import { scenarioDealOf, scenarioRoundLine, scenarioSummary, stepScenario } from
 import { numbersFinish, numbersRoundData, numbersRoundLine, numbersSummary, stepNumbers } from './numbers';
 import { showMeRoundLine, showMeSummary, stepShowMe } from './showme';
 import { stepTwenty, twentyPick, twentyRoundLine, twentySecretOf, twentySummary } from './twenty';
+import { shopRoundLine, shopSummary, stepShop } from './shop';
+import { drawRoundLine, drawSummary, stepDraw } from './draw';
 import type {
   ActivityAction,
   ActivityRole,
@@ -109,6 +111,10 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.levels.length;
     case 'twenty':
       return spec.secrets.length;
+    case 'shop':
+      return spec.lists.length;
+    case 'draw':
+      return spec.scenes.length;
   }
 }
 
@@ -239,6 +245,10 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: Ac
     case 'twenty':
       // A secret no result has played yet, dealt afresh on every set-up (a swap never keeps the old answerer's secret).
       return { phase: 'play', data: { spot: twentyPick(spec, s.session_id, round, s.v ?? 0, s.results ?? []), replies: [], guesses: [] } };
+    case 'shop':
+      return { phase: 'play', data: { items: [] } };
+    case 'draw':
+      return { phase: 'play', data: { strokes: [], ticks: [] } };
   }
 }
 
@@ -270,6 +280,8 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'scenario':
     case 'showme':
     case 'twenty':
+    case 'shop':
+    case 'draw':
       return ['a', 'b'];
     case 'directions':
       // The guide moves on to the next place (the walker is busy walking).
@@ -302,7 +314,7 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'swap_roles':
       // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap —
       // "我来说吧" (Jerome, Dec 2026). Every other kind: the host alone.
-      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand' || kind === 'haggle' || kind === 'bill' || kind === 'scenario' || kind === 'showme' || kind === 'twenty') && player);
+      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand' || kind === 'haggle' || kind === 'bill' || kind === 'scenario' || kind === 'showme' || kind === 'twenty' || kind === 'shop' || kind === 'draw') && player);
     case 'next':
     case 'skip':
       return host || turnRoles(s).some((r) => holds(s, actor, r));
@@ -317,7 +329,8 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       // Book by phone: the staff confirms the booking (or the host).
       if (kind === 'booking') return b || host;
       // Errands / scenario games: either player says "done" / ✓ Check — both have a form.
-      return (kind === 'info_gap' || kind === 'build' || kind === 'arrange' || kind === 'errand' || kind === 'scenario') && player;
+      // Shopkeeper: either says "done shopping"; Draw what I say: either says "done drawing".
+      return (kind === 'info_gap' || kind === 'build' || kind === 'arrange' || kind === 'errand' || kind === 'scenario' || kind === 'shop' || kind === 'draw') && player;
     case 'draft':
     case 'submit':
       return kind === 'dictation' && b;
@@ -386,6 +399,23 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return kind === 'twenty' && a;
     case 'twenty_give_up':
       return kind === 'twenty' && (a || host);
+    // 🛒 Shopkeeper: the seller puts things up / takes them down; either names a price or accepts the other's (as
+    // their side — checked by the step); the buyer puts a bought thing against a line of his list (or the host).
+    case 'shop_item':
+    case 'shop_remove':
+      return kind === 'shop' && b;
+    case 'shop_offer':
+    case 'shop_deal':
+      return kind === 'shop' && player;
+    case 'shop_assign':
+      return kind === 'shop' && (a || host);
+    // ✏️ Draw what I say: the drawer draws; the describer (or the host) ticks what came out right.
+    case 'draw_stroke':
+    case 'draw_undo':
+    case 'draw_clear':
+      return kind === 'draw' && b;
+    case 'draw_tick':
+      return kind === 'draw' && (a || host);
     // 🇬🇧 The English check: each player's own device reports what their mic heard; either player dismisses a flag.
     case 'english':
     case 'english_dismiss':
@@ -552,6 +582,10 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       return stepShowMe(s, spec, action, now);
     case 'twenty':
       return stepTwenty(s, spec, action);
+    case 'shop':
+      return stepShop(s, spec, action, actor);
+    case 'draw':
+      return stepDraw(s, spec, action);
     case 'describe': {
       if (action.type !== 'pick' || s.phase !== 'play' || typeof action.option !== 'string') return null;
       if (!(d.options ?? []).includes(action.option)) return null;
@@ -866,6 +900,14 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         lines.push(twentyRoundLine(spec, r));
         lines.push(...(r.detail ?? []));
         break;
+      case 'shop':
+        lines.push(shopRoundLine(spec, r));
+        lines.push(...(r.detail ?? []));
+        break;
+      case 'draw':
+        lines.push(drawRoundLine(spec, r));
+        lines.push(...(r.detail ?? []));
+        break;
     }
   }
   const sc = scoreOf(s);
@@ -889,6 +931,8 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
     ...(spec.kind === 'scenario' ? { scenario: scenarioWithEnglish(scenarioSummary({ spec, results: s.results }), s) } : {}),
     ...(spec.kind === 'showme' ? { showme: showMeSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'twenty' ? { twenty: twentySummary({ spec, results: s.results }) } : {}),
+    ...(spec.kind === 'shop' ? { shop: shopSummary({ results: s.results }) } : {}),
+    ...(spec.kind === 'draw' ? { draw: drawSummary({ spec, results: s.results }) } : {}),
     ...(s.chinese_only === true ? { english: englishSummary(s) } : {}),
   };
 }
@@ -948,6 +992,10 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.levels[i] ? `${spec.emoji} ${spec.levels[i].title.hanzi}` : `Level ${i + 1}`;
     case 'twenty':
       return `${spec.emoji} Secret ${i + 1}`;
+    case 'shop':
+      return spec.lists[i] ? `${spec.emoji} ${spec.lists[i].title.hanzi}` : `Trip ${i + 1}`;
+    case 'draw':
+      return spec.scenes[i] ? `${spec.emoji} ${spec.scenes[i].title.hanzi}` : `Scene ${i + 1}`;
   }
 }
 
@@ -989,6 +1037,10 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return role === 'a' ? 'You listen and do it' : 'You read it out';
     case 'twenty':
       return role === 'a' ? 'You ask and guess' : 'You keep the secret';
+    case 'shop':
+      return role === 'a' ? 'You’re shopping' : 'You run the shop';
+    case 'draw':
+      return role === 'a' ? 'You describe' : 'You draw';
   }
 }
 
