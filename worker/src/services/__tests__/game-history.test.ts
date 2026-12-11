@@ -103,10 +103,10 @@ describe('🕘 game history: the read and Got it', () => {
   });
 });
 
-describe('🕘 migration 0188: the plays from before', () => {
+describe('🕘 migration 0189: the plays from before', () => {
   it('backfills in-person games with their stars and call games that kept a best (stars unknown)', async () => {
     const { applyMigrationsFrom } = await import('./sqlite-d1');
-    const old = await createSqliteD1({ stopBefore: '0188_game_history.sql' });
+    const old = await createSqliteD1({ stopBefore: '0189_game_history.sql' });
     old.raw.run('PRAGMA foreign_keys = OFF');
     old.raw.run("INSERT INTO tutor_relationships (id, requester_id, recipient_id, requester_role, status) VALUES ('rel', 'tutor', 'student', 'tutor', 'active')");
     old.raw.run(`INSERT INTO call_activities (id, call_id, lesson_id, relationship_id, activity_id, kind, title, started_by, started_at, updated_at, summary_json) VALUES
@@ -119,7 +119,7 @@ describe('🕘 migration 0188: the plays from before', () => {
     old.raw.run(`INSERT INTO in_person_games (id, host_id, activity_id, kind, token_hash, guest_name, status, record, created_at, started_at, ended_at, expires_at, session_id, summary_json, best_stars) VALUES
       ('g1', 'host', 'bill-dinner', 'bill', 'h1', 'Ana', 'ended', 1, 10, 20, 30, 99, 'sg', '{"title":"Fight to pay","english":{"stars_lost":1}}', 2),
       ('g2', 'host', 'bill-dinner', 'bill', 'h2', NULL, 'waiting', 1, 10, NULL, NULL, 99, NULL, NULL, NULL)`);
-    applyMigrationsFrom(old, '0188_game_history.sql');
+    applyMigrationsFrom(old, '0189_game_history.sql');
     expect(old.rows('SELECT user_id, session_id, source, source_id, partner_name, stars, english_lost, played_at, title FROM game_plays ORDER BY session_id')).toEqual([
       { user_id: 'student', session_id: 'sa', source: 'call', source_id: 'call-1', partner_name: null, stars: null, english_lost: 0, played_at: 100, title: 'Fight to pay' },
       { user_id: 'solo', session_id: 'sc', source: 'call', source_id: 'call-2', partner_name: null, stars: null, english_lost: 0, played_at: 300, title: 'Haggle' },

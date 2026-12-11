@@ -1028,7 +1028,7 @@ Rules in `shared/call-activities/gameHistory.ts` (Lab `core/…/calls/GameHistor
 `parity/fixtures/game-history.ts` → `GameHistoryParityTest`).
 
 - **A play** — every time he plays a menu game, in a call or 🤝 in person, `recordGameBest` (the CallRoom and the
-  PlayRoom, as a session's results change) also keeps a row in **`game_plays`** (migration 0188): when, `source` call /
+  PlayRoom, as a session's results change) also keeps a row in **`game_plays`** (migration 0189): when, `source` call /
   in_person + its id, the other player's FIRST name as the game knew it (the tutor in a call, the guest's typed name in
   person), the session's best ★ after the English penalty, the stars English cost. Same people as the best (never the
   relationship's tutor; in person only the host). Plays from before the table: the in-person games (with their ★) and the
