@@ -128,6 +128,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'card_flags', sql: `DELETE FROM card_flags WHERE student_id = ?1 OR tutor_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'deck_check_jobs', sql: `DELETE FROM deck_check_jobs WHERE user_id = ?1 OR deck_owner_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'explanation_rewrite_jobs', sql: `DELETE FROM explanation_rewrite_jobs WHERE user_id = ?1` },
+  // Putting clause commas back (migration 0188): runs the user started or that looked at their sentences.
+  { label: 'sentence_comma_runs', sql: `DELETE FROM sentence_comma_runs WHERE started_by = ?1 OR scope_user_id = ?1` },
   { label: 'tutor_note_jobs', sql: `DELETE FROM tutor_note_jobs WHERE tutor_id = ?1 OR student_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'notifications', sql: `DELETE FROM notifications WHERE user_id = ?1 OR relationship_id IN ${REL} OR homework_id IN ${HOMEWORK}` },
 
@@ -164,6 +166,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'card_checkpoints', sql: `DELETE FROM card_checkpoints WHERE card_id IN ${CARDS}` },
   { label: 'note_sentences', sql: `DELETE FROM note_sentences WHERE note_id IN ${NOTES}` },
   { label: 'note_sentence_jobs', sql: `DELETE FROM note_sentence_jobs WHERE note_id IN ${NOTES}` },
+  { label: 'sentence_comma_checks', sql: `DELETE FROM sentence_comma_checks WHERE note_id IN ${NOTES}` },
   { label: 'note_questions', sql: `DELETE FROM note_questions WHERE note_id IN ${NOTES}` },
   { label: 'note_audio_recordings', sql: `DELETE FROM note_audio_recordings WHERE note_id IN ${NOTES}` },
   { label: 'cards', sql: `DELETE FROM cards WHERE id IN ${CARDS}` },

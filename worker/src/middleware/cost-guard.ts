@@ -155,6 +155,8 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/clips\/generate$/,
   // Rewriting card explanations: a dry run rewrites a sample, applying starts a job (services/explanation-rewrite.ts).
   /^\/api\/me\/notes\/rewrite-explanations$/,
+  // Admin: putting clause commas back into stored sentences (services/sentence-commas/job.ts) — Claude batches + new clips.
+  /^\/api\/admin\/sentence-commas\/runs$/,
   /^\/api\/clips\/[^/]+\/(learn-more|retry)$/,
 ];
 
