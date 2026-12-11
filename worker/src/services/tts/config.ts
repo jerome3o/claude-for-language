@@ -33,7 +33,7 @@ import {
 import { conversationVoice } from '@shared/lesson/voices';
 import { effectiveVoicePool, poolVoiceSpeed } from '@shared/tts/voicePool';
 import { configuredProviders, AZURE_OUTPUT_FORMAT, TTS_PROVIDER_IMPLS } from './providers';
-import { houseSpeed, otherProviderHash, settingsHash, TTS_MODEL } from './settings';
+import { acceptedOlderCardSpeeds, houseSpeed, otherProviderHash, settingsHash, TTS_MODEL } from './settings';
 import type { AccountProblem } from './account';
 import { forgetKnownAccountPauses } from './known-pauses';
 
@@ -138,9 +138,12 @@ export function activeConversationProvider(policy: Pick<StoredClipPolicy, 'order
   return policy.primaryUnavailable && policy.order[1] ? policy.order[1] : policy.order[0];
 }
 
-/** The settings hash of a stored clip `provider` makes with its default voice at the house speed. */
-export function storedClipHash(provider: TtsProviderId, config: TtsConfig, env: { TTS_SPEED_OVERRIDE?: string } = {}): string {
-  const speed = houseSpeed(env);
+/**
+ * The settings hash of a stored clip `provider` makes with its default voice at the house speed (or at `speed`:
+ * an older card speed whose clips stay current, docs/AUDIO.md "Card speed").
+ */
+export function storedClipHash(provider: TtsProviderId, config: TtsConfig, env: { TTS_SPEED_OVERRIDE?: string } = {}, at?: number): string {
+  const speed = at ?? houseSpeed(env, config);
   if (provider === 'minimax') return settingsHash(TTS_MODEL, config.providers.minimax.voices.default, speed);
   const { voice, rate } = providerVoice(provider, config, { speed });
   const fixed = isFixedRateVoice(provider, voice);
@@ -162,8 +165,8 @@ export interface PoolVoiceSpec {
  * settings hash — `settingsHash(model, voice, speed)`, the house voice's own formula, so the house
  * voice's hash is exactly `storedClipHash('minimax')` and no existing clip changes.
  */
-export function voicePoolSpecs(config: TtsConfig, env: { TTS_SPEED_OVERRIDE?: string } = {}): PoolVoiceSpec[] {
-  const speed = houseSpeed(env);
+export function voicePoolSpecs(config: TtsConfig, env: { TTS_SPEED_OVERRIDE?: string } = {}, at?: number): PoolVoiceSpec[] {
+  const speed = at ?? houseSpeed(env, config);
   return effectiveVoicePool(config).map((v) => {
     const s = poolVoiceSpeed(speed, v);
     return { id: v.id, speed_factor: v.speed_factor, speed: s, hash: settingsHash(TTS_MODEL, v.id, s) };
@@ -230,6 +233,11 @@ export interface StoredClipPolicy {
    * `acceptableHashes` with the house voice's) — so adding a voice never makes a clip stale.
    */
   pool: PoolVoiceSpec[];
+  /**
+   * Every MiniMax hash that is current: the house voice and each pool voice at the card speed AND at every older
+   * accepted card speed (docs/AUDIO.md "Card speed": 0.6 clips stay current while new ones are made at 0.8).
+   */
+  minimaxHashes?: string[];
 }
 
 export interface UpgradeWindowPolicy {
@@ -272,20 +280,31 @@ export function buildStoredClipPolicy(
   // MiniMax's clips are current in the house voice AND in every other pool voice (adding a voice
   // to the pool never makes a clip stale; docs/AUDIO.md "Voice pool").
   const pool = voicePoolSpecs(config, env);
-  const minimaxHashes = [hashes.minimax, ...pool.map((v) => v.hash).filter((h) => h !== hashes.minimax)];
-  const hashesFor = (p: TtsProviderId) => (p === 'minimax' ? minimaxHashes : [hashes[p]]);
+  // Older card speeds (docs/AUDIO.md "Card speed"): clips made at them stay current — the house voice, every pool
+  // voice and each backup's default voice — so changing the speed never remakes a clip.
+  const older = acceptedOlderCardSpeeds(env, config);
+  const olderMinimax = older.flatMap((at) => [storedClipHash('minimax', config, env, at), ...voicePoolSpecs(config, env, at).map((v) => v.hash)]);
+  const minimaxHashes = Array.from(new Set([hashes.minimax, ...pool.map((v) => v.hash), ...olderMinimax]));
+  const hashesFor = (p: TtsProviderId) =>
+    p === 'minimax' ? minimaxHashes : Array.from(new Set([hashes[p], ...older.map((at) => storedClipHash(p, config, env, at))]));
   // Nothing usable: judge clips against MiniMax's settings (the counts stay meaningful).
   const acceptableHashes = acceptable.length ? acceptable.flatMap(hashesFor) : minimaxHashes;
   const backups = order.slice(1).filter((p) => hashes[p] !== hashes[order[0]]);
   const upgradeWindow = windowed && backups.length
-    ? { days: days as number, providers: backups, hashes: backups.map((p) => hashes[p]), stored: storedProviderValues(backups) }
+    ? {
+        days: days as number,
+        providers: backups,
+        // The backups' hashes at the card speed and every older accepted one (never one the first provider also has).
+        hashes: Array.from(new Set(backups.flatMap(hashesFor))).filter((h) => !hashesFor(order[0]).includes(h)),
+        stored: storedProviderValues(backups),
+      }
     : null;
   // Upgrade every backup clip (on, no window, the first provider answering): none kept.
   // Otherwise a backup's clips are current whatever its settings were (a speed change on the
   // stand-in never costs a remake).
   const upgradeAll = config.upgrade_backup_clips && !primaryUnavailable && !windowed;
   const kept = upgradeAll ? [] : order.slice(1);
-  return { order, primary, primaryUnavailable, acceptable, hashes, acceptableHashes, kept, keptStored: storedProviderValues(kept), upgradeWindow, pool };
+  return { order, primary, primaryUnavailable, acceptable, hashes, acceptableHashes, kept, keptStored: storedProviderValues(kept), upgradeWindow, pool, minimaxHashes };
 }
 
 /**
@@ -302,7 +321,7 @@ export function upgradeClipPolicy(policy: StoredClipPolicy): StoredClipPolicy {
   return {
     ...policy,
     acceptable,
-    acceptableHashes: acceptableHashes.length ? acceptableHashes : [policy.hashes.minimax, ...policy.pool.map((v) => v.hash).filter((h) => h !== policy.hashes.minimax)],
+    acceptableHashes: acceptableHashes.length ? acceptableHashes : policy.minimaxHashes ?? [policy.hashes.minimax, ...policy.pool.map((v) => v.hash).filter((h) => h !== policy.hashes.minimax)],
     kept,
     keptStored: storedProviderValues(kept),
     upgradeWindow: null,

@@ -22,7 +22,7 @@ object SentenceHistory {
     const val NEW_AUDIO_OTHER_VOICE = "🔁 New audio · another voice"
     /** `sentenceNewAudioLabel`: the action's label for a voice pool of [poolSize] voices (null = unknown). */
     fun newAudioLabel(poolSize: Int?): String = if (poolSize != null && poolSize >= 2) NEW_AUDIO_OTHER_VOICE else NEW_AUDIO
-    const val NEW_AUDIO_HINT = "Sounds wrong? Make this sentence’s audio again."
+    const val NEW_AUDIO_HINT = "Sounds wrong? Pick a voice and a speed and make it again."
     const val NEW_AUDIO_MAKING = "Making new audio…"
     const val NEW_AUDIO_OFFLINE = "Needs a connection"
     const val NEW_AUDIO_BUSY = "The voice is busy — try again in a minute."

@@ -95,7 +95,8 @@ export function tierCondition(
   const missing = `${k.url} IS NULL`;
   const hashes = hashesOf(ctx);
   const kept = keptCondition(k, ctx.keptStored);
-  const notCurrent = `(${k.settings} IS NULL OR NOT (${hashes.map(() => `${k.settings} LIKE ?`).join(' OR ')}${kept ? ` OR ${kept.sql}` : ''}))`;
+  // A clip picked by hand for its sentence (signature `p…`, docs/AUDIO.md "Pick the voice and speed") is always current.
+  const notCurrent = `(${k.settings} IS NULL OR NOT (${hashes.map(() => `${k.settings} LIKE ?`).join(' OR ')} OR ${k.settings} LIKE 'p%'${kept ? ` OR ${kept.sql}` : ''}))`;
   const hashParams = [...hashes.map((h) => `${h}.%`), ...(kept?.params ?? [])];
   switch (tier) {
     case 'due_soon':

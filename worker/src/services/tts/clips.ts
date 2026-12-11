@@ -17,7 +17,7 @@
 import type { Env } from '../../types';
 import { generateTTSDetailed, type TTSOptions, type TTSOutcome, type TtsTicket } from '../audio';
 import type { TtsPriority } from './bucket';
-import { clipSignature, settingsHash, TTS_MODEL } from './settings';
+import { clipSignature, isPickedSignature, settingsHash, TTS_MODEL } from './settings';
 import { storedClipPolicy, type StoredClipPolicy } from './config';
 import { noteIdOfCardSentence, syncCardSentences } from '../../db/card-sentence';
 import { pickPoolVoice } from '@shared/tts/voicePool';
@@ -106,6 +106,8 @@ export function backfillFinds(
   if (force) return false;
   if (!row.url) return true;
   if (!row.signature) return true;
+  // Picked by hand for its sentence (docs/AUDIO.md "Pick the voice and speed"): never the backfill's.
+  if (isPickedSignature(row.signature)) return false;
   if (isKeptBackupClip(row, policy)) return false;
   return !policy.acceptableHashes.some((h) => row.signature!.startsWith(`${h}.`));
 }
@@ -129,7 +131,9 @@ export function clipIsCurrent(
 ): boolean {
   if (!row.signature) return false;
   if (acceptableSignatures(policy, text).has(row.signature)) return true;
-  if (!isKeptBackupClip(row, policy)) return false;
+  // A clip picked by hand for its sentence (`p…`) or a kept backup's: current whatever its settings hash, as long
+  // as it was made from this very text.
+  if (!isPickedSignature(row.signature) && !isKeptBackupClip(row, policy)) return false;
   const dot = row.signature.indexOf('.');
   return dot > 0 && clipSignature({ hash: row.signature.slice(0, dot) }, text) === row.signature;
 }
@@ -140,7 +144,7 @@ function signatureHashOf(r: { provider: string; voice: string; speed: number; se
   // A maker that doesn't say (tests, old callers): a MiniMax clip in the house voice + speed, or a pool voice at its speed.
   if (r.provider === 'minimax') {
     const h = settingsHash(TTS_MODEL, r.voice, r.speed);
-    if (h === policy.hashes.minimax || (policy.pool ?? []).some((v) => v.hash === h)) return h;
+    if (h === policy.hashes.minimax || (policy.pool ?? []).some((v) => v.hash === h) || (policy.minimaxHashes ?? []).includes(h)) return h;
   }
   return null;
 }
@@ -398,7 +402,7 @@ async function clearClipFailure(db: D1Database, target: ClipTarget): Promise<voi
   await db.prepare('DELETE FROM tts_clip_failures WHERE kind = ? AND target_id = ?').bind(target.kind, target.id).run();
 }
 
-function keyIdFor(target: ClipTarget, row: ClipRow): string {
+export function keyIdFor(target: ClipTarget, row: ClipRow): string {
   return target.kind === 'word' ? row.note_id : target.kind === 'clue' ? `${row.note_id}-sentence` : `${row.id}-sentence`;
 }
 

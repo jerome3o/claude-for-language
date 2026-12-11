@@ -406,8 +406,7 @@ fun StudyRoute(
                 generate = vm::generateSentences,
                 clear = vm::clearSentences,
                 ensureAudio = vm::ensureSentenceAudio,
-                newAudio = vm::remakeSentenceAudio,
-                newAudioLabel = vm.newAudioLabel(),
+                newAudio = vm.sentencePick,
                 cachedExplanation = { r -> tools.cachedExplanation(r.sentenceId, r.hanzi) },
                 explain = { r -> tools.explain(r.sentenceId, r.hanzi, r.pinyin, r.translation) },
                 cachedTranslation = { r -> r.translation ?: tools.cachedRowTranslation(r.sentenceId) },
@@ -707,6 +706,10 @@ private fun DoneView(ui: StudyUi, actions: StudyActions) {
                     style = MaterialTheme.typography.labelLarge, color = Lab.colors.muted,
                 )
                 TodayDoneLine(today)
+                today.speedNote?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text("🎧 $it", style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, textAlign = TextAlign.Center, modifier = Modifier.testTag("listening-speed-step"))
+                }
                 if (ui.stats.leeches.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     Text("${ui.stats.leeches.size} word${if (ui.stats.leeches.size == 1) "" else "s"} needed several tries — they'll be back soon.", style = MaterialTheme.typography.bodyMedium, color = Palette.Again, textAlign = TextAlign.Center)

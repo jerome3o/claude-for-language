@@ -3,9 +3,9 @@
  * shared/study/sentenceHistory.ts): long-press or ⋯ on a sentence — in the Sentence round or the answer side's
  * list — opens this sheet.
  *
- * - **🔁 New audio** (when the caller passes `newAudio`; docs/AUDIO.md "New audio on one sentence"): the
- *   sentence's clip made again now, then played. "Making new audio…" while it works; offline the button is
- *   off with "Needs a connection".
+ * - **🔁 New audio** (when the caller passes `newAudio`; docs/AUDIO.md "Pick the voice and speed"): opens the voice +
+ *   speed picker in this sheet (`SentenceAudioPicker`): ▶ Preview, ↻ Try again, ✓ Use this — then the new clip
+ *   plays. Offline the button is off with "Needs a connection".
  * - **🙈 Stop showing this sentence**: a reason chip (weird / wrong / not useful / too rare) hides it for him at
  *   once (an event, offline-first). The caller shows the Undo toast.
  */
@@ -21,6 +21,7 @@ import {
   SENTENCE_NEW_AUDIO_OFFLINE,
   type SentenceHideReason,
 } from '@shared/study/sentenceHistory';
+import { SentenceAudioPicker } from './SentenceAudioPicker';
 import '../cardControls/cardControls.css';
 import './SentenceRound.css';
 
@@ -32,10 +33,15 @@ export interface SentenceNewAudioControl {
   offline: boolean;
   /** The last try's problem, in words (busy / failed / the hourly cap). */
   error?: string | null;
-  /** "🔁 New audio", or "🔁 New audio · another voice" with a voice pool of 2+ (`sentenceNewAudioLabel`). */
+  /** The button's words ("🔁 New audio"). */
   label?: string;
+  /** Opens the voice + speed picker (docs/AUDIO.md "Pick the voice and speed"). */
   onNewAudio: () => void;
+  /** The picker, when open: it takes the sheet over (the menu comes back with Back). */
+  picker?: SentenceAudioPickerProps | null;
 }
+
+type SentenceAudioPickerProps = Parameters<typeof SentenceAudioPicker>[0];
 
 export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudio }: {
   hanzi: string;
@@ -62,6 +68,12 @@ export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudi
       <div className="cc-backdrop" onClick={onClose} role="presentation" />
       <div className="cc-sheet" role="dialog" aria-label={newAudio ? 'Sentence actions' : SENTENCE_HIDE_TITLE} data-testid="sentence-hide-sheet">
         <div className="cc-grip" aria-hidden="true" />
+        {newAudio?.picker ? (
+          <>
+            {sentence}
+            <SentenceAudioPicker {...newAudio.picker} />
+          </>
+        ) : (<>
         {newAudio ? (
           <>
             {sentence}
@@ -107,6 +119,7 @@ export function SentenceHideSheet({ hanzi, translation, onHide, onClose, newAudi
         <div className="sheet-footer">
           <button type="button" className="btn btn-secondary btn-block" onClick={onClose}>Cancel</button>
         </div>
+        </>)}
       </div>
     </>
   );

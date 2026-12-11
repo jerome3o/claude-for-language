@@ -142,7 +142,7 @@ async function settingsView(env: Env) {
   const problems = Object.fromEntries(providers.map((p) => [p.id, p.account_problem ? ({ code: p.account_problem.code } as unknown as AccountProblem) : null]));
   const policy = buildStoredClipPolicy(config, configured, problems, env);
   const meta = await ttsSettingsUpdatedAt(env.DB);
-  const speed = houseSpeed(env);
+  const speed = houseSpeed(env, config);
   return {
     settings: config,
     defaults: DEFAULT_TTS_CONFIG,
@@ -229,7 +229,7 @@ routes.post('/admin/audio/sample', async (c) => {
   const { problems } = mergeTtsConfig(config, { providers: { [provider]: { voices: { default: voice } } } });
   if (problems.length) return c.json({ error: problems[0] }, 400);
   const text = typeof body.text === 'string' && body.text.trim() ? body.text.trim().slice(0, 200) : SAMPLE_TEXT;
-  const appSpeed = typeof body.speed === 'number' && body.speed >= 0.5 && body.speed <= 2 ? body.speed : houseSpeed(c.env);
+  const appSpeed = typeof body.speed === 'number' && body.speed >= 0.5 && body.speed <= 2 ? body.speed : houseSpeed(c.env, config);
   const rate = provider === 'minimax' ? appSpeed : providerRate(p, appSpeed);
   if (!configuredProviders(c.env)[provider]) {
     return c.json({ error: `${TTS_PROVIDER_NAMES[provider]} is not configured (${missingSecrets(c.env, provider).join(', ')})` }, 503);
@@ -301,7 +301,7 @@ routes.post('/admin/audio/pool-sample', async (c) => {
   if (typeof factor !== 'number' || !Number.isFinite(factor) || factor < POOL_SPEED_FACTOR_MIN || factor > POOL_SPEED_FACTOR_MAX) {
     return c.json({ error: `speed_factor must be between ${POOL_SPEED_FACTOR_MIN} and ${POOL_SPEED_FACTOR_MAX}` }, 400);
   }
-  const speed = poolVoiceSpeed(houseSpeed(c.env), { speed_factor: factor });
+  const speed = poolVoiceSpeed(houseSpeed(c.env, config), { speed_factor: factor });
   if (c.env.E2E_TEST_MODE === 'true') {
     return c.json({ audio_base64: bytesToBase64(fakeClip(POOL_SAMPLE_TEXT, speed)), content_type: 'audio/mpeg', voice, speed, text: POOL_SAMPLE_TEXT, cached: false });
   }

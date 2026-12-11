@@ -76,7 +76,7 @@ describe('POST /api/sentences/:id/regenerate-audio', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { status: string; audio_url: string };
     expect(body.status).toBe('ready');
-    expect(body.audio_url).toMatch(/^generated\/s1-sentence_[0-9a-f]+\.mp3$/);
+    expect(body.audio_url).toMatch(/^generated\/s1-sentence_[0-9a-f]+-r80\.mp3$/);
     const after = row('s1')!;
     expect(after.audio_url).toBe(body.audio_url);
     expect(after.audio_provider).toBe('minimax');

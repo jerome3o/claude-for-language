@@ -1,8 +1,8 @@
 # Audio pipeline (TTS)
 
 By default every clip the app speaks with comes from **MiniMax**, model **`speech-2.8-hd`**, voice
-**`Chinese (Mandarin)_Radio_Host`** (the clear "theatre" voice), speed **0.6**, MP3 32 kHz /
-128 kbps mono (`worker/src/services/tts/settings.ts`). Since Oct 2026 **Azure Speech** is a
+**`Chinese (Mandarin)_Radio_Host`** (the clear "theatre" voice), stored card clips at speed **0.8** (the admin's
+`card_speed`, Dec 2026 — 0.6 before; "Card speed" below), MP3 32 kHz / 128 kbps mono (`worker/src/services/tts/settings.ts`). Since Oct 2026 **Azure Speech** is a
 second provider and Google a third; which one speaks, in what order and in which voices is an
 admin setting (**/admin/audio**, see "Providers" below).
 
@@ -30,6 +30,8 @@ so the pipeline got a provider layer and an admin page.
 - `upgrade_backup_window_days` (1–60, default **null** = no limit) — with the upgrade on, remake only the
   backup clips of notes that come up within N days; see "Upgrade window" below.
 - `voice_pool` (default **[Radio Host]**) — the MiniMax voices new sentence clips are spread over; see "Voice pool" below.
+- `card_speed` (default **0.8**, 0.5–1.0) and `accepted_card_speeds` (default **[0.6]**) — the speed new stored clips are
+  made at and the older speeds whose clips stay current; see "Card speed" below.
 - per provider: `enabled`, `max_rpm` (hard cap; the limiter learns below it), `voices` for the roles
   `default` / `female` / `male`, `speed_factor`.
 A provider that is disabled or has no secrets is skipped at run time (still listed in the order).
@@ -52,6 +54,68 @@ Azure; once MiniMax answers again they become `old_voice` and the pump remakes t
 (upgrade on). Moving another provider FIRST makes the backfill remake every clip with it (upgrade on).
 The R2 `tts-cache/` key is per provider + voice + rate (MiniMax's key unchanged); only clips of a
 provider in the stored order are kept there.
+
+### Card speed (Dec 2026)
+
+Jerome: "Generate new audio at 0.8 rather than 0.6. Faster generation also changes the way they speak." New stored clips
+(word, card sentence, sentence-set rows) are made at MiniMax speed **0.8**; the ~165k clips made at 0.6 are **kept and
+stay current** — no mass remake.
+
+- **Settings**: `TtsConfig.card_speed` (0.5–1.0, default 0.8; `/admin/audio` → "Card speed", MCP `audio_settings_update
+  { card_speed }`) and `accepted_card_speeds` (≤ 4 speeds, default `[0.6]`). The code default is 0.8, so production
+  follows it on deploy with **no settings call** (the stored row has no `card_speed`, `mergeTtsConfig` fills the
+  default). To pin it explicitly later: `audio_settings_update({ card_speed: 0.8 })`; to go back:
+  `audio_settings_update({ card_speed: 0.6 })` (0.8 clips then need `accepted_card_speeds: [0.6, 0.8]` to stay current).
+  `TTS_SPEED_OVERRIDE` (wrangler var, unset) still wins over both. `services/tts/settings.ts` `houseSpeed(env, config)`.
+- **"Accepted older speeds"** (`acceptedOlderCardSpeeds`, `buildStoredClipPolicy`): the house voice, every pool voice
+  (× its factor) and each backup's default voice at every accepted speed are in `acceptableHashes`
+  (`policy.minimaxHashes` for MiniMax) — the same idea as the voice pool's extra hashes. So a 0.6 clip is current in
+  `ensureClip`, the backfill's SQL and the counts (`old_voice` unchanged); a clip at any other speed is still old.
+  Taking 0.6 OUT of the list would make every 0.6 clip old voice (~165k remakes): never without Jerome asking.
+  The upgrade window's backup hashes include the older speeds too (so a due Azure clip at 0.7 is still upgraded).
+- **Azure** keeps its mapping `rate = 1 + (speed − 1) × 0.75`: **0.8 → 0.85** (`<prosody rate="-15%">`), 0.6 → 0.7.
+  Its clips are kept backups anyway ("Backup clips are kept").
+- **Each clip's rate travels in its key**: `getUniqueAudioKey(id, rate)` → `generated/<id>_<rand>-r80.mp3` (the speed
+  asked for on MiniMax's scale: the card speed, a pool voice's speed, or a picked speed); a key without `-r…` is an
+  older clip (0.6). The devices read it (`clipRateFromKey`) for "Listening speed" below — no new column, works offline.
+- **Not changed**: practice / lesson / conversation clips (`TTS_SPEED` 0.6 and their own speeds).
+- Tests: `tts-policy.test.ts` (made at 0.8, key `-r80`), `tts-providers.test.ts` (Azure 0.85; acceptable hashes incl.
+  0.6), `tts-voice-pool.test.ts`, `tts-upgrade-window.test.ts`, `sentence-audio-pick.test.ts` ("the card speed").
+
+### Listening speed (Dec 2026)
+
+Jerome: "I'm getting better at hearing things — I'd like to start speeding the audio up, and keep speeding it up a
+little over time." Settings → Study → **Listening speed**: how fast every STORED card clip plays on the device, as a
+**fraction of natural speech** (not a multiplier, because clips are made at different rates: 0.6, 0.8, or a sentence's
+picked speed). Free, instant, offline: nothing is regenerated.
+
+| Piece | Where |
+|---|---|
+| The rule (target, ramp, clip rate from key, playback rate) | `shared/study/listeningSpeed.ts` (tests `listeningSpeed.test.ts`); Lab `core/ListeningSpeed.kt`, parity-tested (`parity/fixtures/listening-speed.ts` → `ListeningSpeedParityTest`) |
+| Setting | `users.listening_speed` (JSON `{ target, ramp, ramp_max, ramp_from }`, migration 0188, NULL = default); `PUT /api/profile/listening-speed { listening_speed }` (`routes/listening-speed.ts`); carried by `/api/auth/me` and `/api/sync/changes` as `listening_speed` |
+| Web | `services/listeningSpeed.ts` (localStorage mirror), `hooks/useAudio.ts` `useNoteAudio` (`player.setRate(listeningRateFor(key))`), `components/study/SentenceListenExercise.tsx` (× its 🐢), `components/settings/ListeningSpeedSetting.tsx`, `pages/StudyPage.tsx` (the end-screen line) |
+| Lab | `data/ListeningSpeedStore.kt`, `Prefs.listeningSpeed`, `fx/WordAudio.kt` (`play` / `playClip`: `PlaybackParams.setSpeed(x).setPitch(1f)`), `ui/settings/ListeningSpeedSettings.kt`, `StudyScreen.kt` `DoneView` |
+
+- **Playback**: each clip plays at `target / its own rate` (`playbackRateForClip`), clamped **0.5–2.0**, pitch kept
+  (web `applyPlaybackRate` → `preservesPitch`; Lab Sonic time-stretch). A clip's rate comes from its key (`-r80`),
+  **0.6 when the key doesn't say**. Only stored card clips (`generated/…` keys) — a person's recording, a tutor's
+  model take, Tone ear's clips (judging pitch: always 1×) and the device voice fallback are never changed.
+  Covered: the word, the card's sentence, sentence-set sentences, the Sentence round, listening cards, Hard mode's
+  "Sentences by ear" (its 🐢 slows the listening speed further).
+- **Slider**: 50 % – 100 % of natural speech in 5-point steps. **Default "As made"** (`target` null): every clip plays as
+  it was made — the older clips at 60 % (today's experience, nothing changes for him) and the newer ones at 80 % (what
+  he asked for with the faster generation). We chose this over moving the default to 80 % (which would speed every
+  existing clip up 1.33× overnight) or keeping 60 % (which would slow every new clip back down to the old pace and
+  undo the change he asked for). "Back to “As made”" resets it.
+- **"Speed up slowly"** (off by default): +3 points of natural speech (≈ +0.05× at 60 %) every 14 study days (the
+  4 am study day) since `ramp_from`, never past **his max** (default 85 %). Turning it on while "As made" starts at
+  60 % (the speed of nearly every clip he has). Moving the slider / the max or flipping it restarts the count today
+  and keeps what he hears now (turning it off keeps the reached speed). The step is computed on the device, never
+  stored; the session end screen says it once — "🎧 Audio is now 63% of natural speech — change in Settings" — the
+  device remembers the last target it showed (web `listening-speed-seen-v1`, Lab `Prefs.listeningSpeedSeen`).
+- Saving: web like the other study settings (device at once, PUT; offline → "try again when you have a connection");
+  Lab through the Outbox. Analytics `settings.listening_speed { field, target_pct, ramp, ramp_max_pct }`,
+  `study.listening_speed_step { target_pct }`.
 
 ### Upgrade window (Dec 2026)
 
@@ -482,6 +546,9 @@ pump at a time (a lease in the limiter DO). Crons (`wrangler.toml`, UTC):
 
 ## New audio on one sentence (Dec 2026)
 
+> Since "Pick the voice and speed" (below) the menu's 🔁 New audio opens the voice + speed picker; the one-tap remake
+> endpoint below stays for older app builds.
+
 Jerome, on a card's back: 没有咖啡了他只好喝茶 "pauses after 他 instead of after 了". The long-press menu of an
 example sentence (docs/STUDY_SESSION.md "Sentence practice history") offered only Hide; now it also has **🔁 New
 audio**, in both apps, on the answer side's list and in the Sentence round.
@@ -524,6 +591,52 @@ audio**, in both apps, on the answer side's list and in the Sentence round.
   commas … the text-to-speech system may cut off at commas". All three now say: two clauses ALWAYS have their
   comma (没有咖啡了，他只好喝茶。); to keep a sentence simple drop the second clause, never the comma. Stored
   sentences are not rewritten; 🔁 New audio does not change the text either (edit or hide the sentence).
+
+## Pick the voice and speed (Dec 2026)
+
+Jerome: "On the long-press 🔁 New audio for a sentence: let me choose between a few voices and the speed with a slider,
+listen to it, regenerate if I want, and then confirm." 🔁 New audio (above) no longer remakes at once: it opens a small
+panel **in the same sheet** (both apps, the answer side's list and the Sentence round).
+
+- **Voice chips**: every curated pool voice (`MINIMAX_POOL_VOICES`, not only the ticked pool), the clip's current voice
+  marked "· now" and chosen. **Speed slider**: the GENERATION speed, 0.5–1.0 in 0.05 steps, "slower … natural", starting
+  at the admin's card speed (0.8), with words ("80% · A little slow"; `shared/tts/clipChoice.ts`, Lab `ClipChoice`).
+- **▶ Preview** → `POST /api/sentences/:id/audio-preview { voice, speed, discard? }` → `{ status: 'ready', preview_key,
+  voice, speed }` · 503 busy · 502 failed · 400 (not a curated voice / speed out of range). MiniMax only (a backup would
+  speak another voice): `callMiniMaxTTS` → `callProviderTTS` (its limiter, interactive, ≤ 8 s). The take is stored in
+  R2 under a fresh `generated/<row>-sentence_<rand>-r<speed>.mp3` key with `customMetadata` (owner, sentence, voice,
+  speed, model, text hash) and **written to no row**: the sentence keeps playing its old clip. The device plays it (at
+  his listening speed). **↻ Try again** = another preview with the same settings (MiniMax's takes vary); `discard` = the
+  take it replaces, deleted if unreferenced. Changing a chip / the slider after a take shows "Changed — ▶ Preview to
+  hear it" and greys ✓ Use this.
+- **✓ Use this** (the `.sheet-footer` / `SheetScaffold` footer) → `POST /api/sentences/:id/audio-preview/use
+  { preview_key }` → `{ status: 'ready', audio_url }` · 404 gone (not his take of this sentence) · 409 changed (the
+  sentence's text changed since). No provider call: that exact take becomes the clip — `writeClip` (the row only while
+  it still points at its old key) + `moveSharedKey` + the old object deleted once unreferenced, `updated_at` bumped so
+  syncs carry it. The card's own sentence (`<note>-card`) picks its note's clue clip. Then the sheet closes and the new
+  clip plays (web `adoptSentenceClip`, Lab `CardTools.adoptSentenceClip`: the row, the note's clue, the cache).
+- **A per-sentence override that sticks**: the signature is `pickedClipHash(model, voice, speed)` (`p…` instead of
+  `s…`, `services/tts/settings.ts`). `clipIsCurrent` / `backfillFinds` (`services/tts/clips.ts`) and the backfill's SQL
+  (`notCurrent`: `LIKE 'p%'`) treat it as current whatever the admin's voice, pool, card speed or provider order — the
+  backfill, a pool change and the upgrade never "fix" it back. Only an **edited text** remakes it (the text half of the
+  signature must match), in the normal pool voice. 🔁 again replaces it with a new pick.
+- **Student copies**: one clip per sentence row, shared by key — a tutor's pick moves to the student copies sharing the
+  old clip (and a student's pick on his copy moves the tutor's row too, as every 🔁 New audio always did).
+- **Closing without using a take**: `POST /api/sentences/:id/audio-preview/discard { preview_key }` (best effort, free);
+  any take that slips through is unreferenced `generated/` and the storage cleanup collects it after 7 days.
+- **Choices**: `GET /api/sentences/:id/audio-choices` → `{ voices, current_voice, current_speed (from the key),
+  speed (the card speed), min_speed, max_speed, step }`. Owner only on every route (`db.getNoteSentenceById`).
+- **Cost**: preview AND use count against the **30 an hour** remake cap (`CLIP_REMAKE_PATHS`) and the `tts` cost-guard
+  group; choices / discard are free. **E2E**: `e2ePreviewMaker` (a silent clip, length by speed) is checked FIRST.
+  Offline → the menu's button is off, "Needs a connection".
+- **Analytics** `study.sentence_audio_pick { action: open | preview | retry | use | close, outcome, where, voice_index,
+  speed_pct, takes, ms }` (the voice as its index in the curated list, never a name).
+- Code: worker `services/tts/remake.ts` (`sentenceAudioChoices`, `previewSentenceClip`, `useSentencePreview`,
+  `discardSentencePreview`), routes in `index.ts`; web `components/study/SentenceAudioPicker.tsx`,
+  `useSentenceNewAudio.ts`, `SentenceHideSheet.tsx`, `services/sentence-sets.ts` (`sentencePickStep`,
+  `adoptSentenceClip`); Lab `ui/study/SentenceAudioPicker.kt`, `SentenceNewAudio.kt` (`SentencePickOps`, `PickOutcome`),
+  `data/api/SentenceAudioPickApi.kt`, `StudyViewModel.sentencePick`. Tests: `sentence-audio-pick.test.ts`,
+  `cost-guard.test.ts`, `SentenceSet.newAudio.test.tsx`, Lab `SentenceNewAudioTest`, E2E `sentence-audio-pick.spec.ts`.
 
 ## Lesson audio prefetch
 
@@ -760,6 +873,9 @@ part follows. CLAUDE.md keeps only the cross-cutting rules and points here.
 
 - `POST /api/sentences/:id/regenerate-audio` — 🔁 New audio: one sentence row's clip remade now by the first stored-clip
   provider (owner only; `tts` group + 30 an hour; "New audio on one sentence" above).
+- `GET /api/sentences/:id/audio-choices`, `POST /api/sentences/:id/audio-preview`, `…/audio-preview/use`,
+  `…/audio-preview/discard` — pick a voice + speed for one sentence ("Pick the voice and speed" above).
+- `PUT /api/profile/listening-speed` — "Listening speed" ("Listening speed" above).
 
 ### Conversation voices (`worker/src/routes/conversation-voices.ts`, `services/conversation-voices.ts`)
 - `GET /api/conversation-audio` - the account's conversation-audio prefs + the active provider, its default speed, speed steps, voices (with the deliveries each supports)

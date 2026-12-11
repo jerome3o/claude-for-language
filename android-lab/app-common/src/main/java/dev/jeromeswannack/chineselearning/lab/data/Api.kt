@@ -66,6 +66,8 @@ data class MeDto(
     val sentence_style: String? = null,
     /** "Tone check" (fussy | normal | off; core ToneCheck); null from an older server. */
     val tone_check: String? = null,
+    /** "Listening speed" (core ListeningSpeed): { target, ramp, ramp_max, ramp_from }; absent from an older server. */
+    val listening_speed: kotlinx.serialization.json.JsonElement? = null,
     /** Usage analytics on (Settings → Advanced → "Share usage data"; data/analytics/). */
     val share_usage: Boolean = true,
     /** Word checks: "Check new words for mistakes" — the effective switch (on by default for tutors); null from an older server. */
@@ -169,6 +171,8 @@ data class ChangesDto(
     val sentence_style: String? = null,
     /** "Tone check" (fussy | normal | off; core ToneCheck); null from an older server. */
     val tone_check: String? = null,
+    /** "Listening speed" (core ListeningSpeed): { target, ramp, ramp_max, ramp_from }; absent from an older server. */
+    val listening_speed: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @Serializable

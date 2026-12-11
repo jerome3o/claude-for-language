@@ -1977,30 +1977,25 @@ class StudyViewModel(
     }
 
     /**
-     * 🔁 New audio in a sentence's long-press menu (docs/AUDIO.md "New audio on one sentence"): the row's clip remade
-     * now ([CardTools.remakeSentenceAudio]: on the device before it plays); the card shows it. Offline → nothing
-     * asked. `study.sentence_new_audio` with the outcome, where and the wait.
+     * 🔁 New audio in a sentence's long-press menu → pick a voice + speed (docs/AUDIO.md "Pick the voice and speed";
+     * the web's SentenceAudioPicker): the choices, a preview take (not the clip), ✓ Use this ([CardTools.adoptSentenceClip]:
+     * on the device's rows before it plays; the card shows it), a discarded take. Offline the button is off.
      */
-    /** The action's label: "· another voice" with a voice pool of 2+ (the account's, cached from /api/auth/me). */
-    fun newAudioLabel(): String = dev.jeromeswannack.chineselearning.lab.core.SentenceHistory.newAudioLabel(app.prefs.sentenceVoicePool.takeIf { it > 0 })
-
-    suspend fun remakeSentenceAudio(sentenceId: String, where: String): NewAudioResult {
-        val v = currentView() ?: return NewAudioResult.Failed
-        val started = System.currentTimeMillis()
-        val result = if (!app.online.value || studyPrefs.forcedOffline.value) NewAudioResult.Offline
-        else try {
-            tools.remakeSentenceAudio(v.note.id, sentenceId)?.let { NewAudioResult.Ready(it) } ?: NewAudioResult.Failed
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            NewAudioResult.of(e)
-        }
-        app.analytics.track("study.sentence_new_audio", mapOf("outcome" to result.outcome, "where" to where, "ms" to System.currentTimeMillis() - started))
-        if (result is NewAudioResult.Ready) {
+    val sentencePick: SentencePickOps = object : SentencePickOps {
+        override suspend fun choices(sentenceId: String) = tools.sentenceAudioChoices(sentenceId)
+        override suspend fun preview(sentenceId: String, voice: String, speed: Double, discard: String?) =
+            tools.previewSentenceAudio(sentenceId, voice, speed, discard)
+        override suspend fun use(sentenceId: String, key: String): String {
+            val v = currentView() ?: error("no card")
+            val url = tools.useSentenceAudioPreview(v.note.id, sentenceId, key)
             showSentences(v.note.id, withContext(Dispatchers.IO) { repo.dao.sentencesFor(v.note.id) })
             if (sentenceId == CardSentence.id(v.note.id)) withContext(Dispatchers.IO) { repo.dao.note(v.note.id) }?.let(::showNote)
+            return url
         }
-        return result
+        override fun discard(sentenceId: String, key: String) = tools.discardSentenceAudioPreview(sentenceId, key)
+        override fun play(key: String) = app.audio.playClip(key, app.online.value)
+        override fun stop() = app.audio.stop()
+        override fun listeningTargetPct(): Long? = dev.jeromeswannack.chineselearning.lab.data.ListeningSpeedStore.targetToday()?.let { Math.round(it * 100) }
     }
 
     /** "Listen in context": the listening card's question-side numbers, once answered. */
@@ -2348,7 +2343,9 @@ class StudyViewModel(
                 app.sounds.play(Sounds.Sfx.MILESTONE, 0.7f)
                 app.haptics.correct()
             }
-            _ui.update { it.copy(today = TodaySummary(dayStore.activeToday(), summary.reviews, summary.correct, celebrate, readerDone, allClear)) }
+            // "Speed up slowly" (Settings → Listening speed) moved the audio up: one quiet line, once per step.
+            val speedNote = dev.jeromeswannack.chineselearning.lab.data.ListeningSpeedStore.claimStepNote(app)
+            _ui.update { it.copy(today = TodaySummary(dayStore.activeToday(), summary.reviews, summary.correct, celebrate, readerDone, allClear, speedNote)) }
             if (app.online.value) {
                 dayStore.report(repo.api, force = true)
                 _ui.update { u -> u.copy(today = u.today?.copy(activeMs = dayStore.activeToday())) }

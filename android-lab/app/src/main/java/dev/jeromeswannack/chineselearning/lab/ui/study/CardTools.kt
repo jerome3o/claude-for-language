@@ -16,6 +16,10 @@ import dev.jeromeswannack.chineselearning.lab.data.api.CardFlagBody
 import dev.jeromeswannack.chineselearning.lab.data.api.ExplainTextBody
 import dev.jeromeswannack.chineselearning.lab.data.api.ensureSentenceAudio
 import dev.jeromeswannack.chineselearning.lab.data.api.regenerateSentenceAudio
+import dev.jeromeswannack.chineselearning.lab.data.api.sentenceAudioChoices
+import dev.jeromeswannack.chineselearning.lab.data.api.previewSentenceAudio
+import dev.jeromeswannack.chineselearning.lab.data.api.applySentenceAudioPreview
+import dev.jeromeswannack.chineselearning.lab.data.api.discardSentenceAudioPreview
 import dev.jeromeswannack.chineselearning.lab.data.api.topUpSentences
 import dev.jeromeswannack.chineselearning.lab.data.api.FlashcardDraft
 import dev.jeromeswannack.chineselearning.lab.data.api.GenerateAudioOptions
@@ -161,6 +165,40 @@ class CardTools(private val app: LabApp) {
      */
     suspend fun remakeSentenceAudio(noteId: String, sentenceId: String): String? {
         val url = api.regenerateSentenceAudio(sentenceId).audio_url?.takeIf { it.isNotBlank() } ?: return null
+        adoptSentenceClip(noteId, sentenceId, url)
+        return url
+    }
+
+    /** 🔁 New audio → pick a voice + speed (docs/AUDIO.md "Pick the voice and speed"): the choices for this sentence. */
+    suspend fun sentenceAudioChoices(sentenceId: String) = api.sentenceAudioChoices(sentenceId)
+
+    /** A preview take (NOT the sentence's clip); [discard] = the take it replaces. Downloaded so ▶ plays it at once. */
+    suspend fun previewSentenceAudio(sentenceId: String, voice: String, speed: Double, discard: String?): dev.jeromeswannack.chineselearning.lab.data.api.AudioPreviewDto {
+        val take = api.previewSentenceAudio(sentenceId, voice, speed, discard)
+        withContext(Dispatchers.IO) { runCatching { repo.cacheClip(take.preview_key) } }
+        return take
+    }
+
+    /** ✓ Use this: the take becomes the sentence's clip (server), then on the device's rows. Returns its key. */
+    suspend fun useSentenceAudioPreview(noteId: String, sentenceId: String, key: String): String {
+        val url = api.applySentenceAudioPreview(sentenceId, key).audio_url?.takeIf { it.isNotBlank() } ?: key
+        adoptSentenceClip(noteId, sentenceId, url)
+        return url
+    }
+
+    /** A take he didn't use: thrown away (best effort; the storage cleanup gets any that slip through). */
+    fun discardSentenceAudioPreview(sentenceId: String, key: String) {
+        app.scope.launch {
+            runCatching { api.discardSentenceAudioPreview(sentenceId, key) }
+            withContext(Dispatchers.IO) { runCatching { repo.forgetClip(key) } }
+        }
+    }
+
+    /**
+     * A sentence's new clip on this phone: the key on its row (the card's own sentence: its note's clue clip too), the
+     * old key's file dropped, the new one downloaded before it plays.
+     */
+    suspend fun adoptSentenceClip(noteId: String, sentenceId: String, url: String) {
         withContext(Dispatchers.IO) {
             val row = repo.dao.sentencesFor(noteId).firstOrNull { it.id == sentenceId }
             if (row != null && row.audioUrl != url) {
@@ -175,7 +213,6 @@ class CardTools(private val app: LabApp) {
             }
             runCatching { repo.cacheClip(url) }
         }
-        return url
     }
 
     suspend fun clearSet(noteId: String) {

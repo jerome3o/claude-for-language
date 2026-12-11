@@ -148,7 +148,11 @@ describe('which clips are current', () => {
     const c = cfg({ stored_order: ['minimax', 'azure'] });
     const paused = buildStoredClipPolicy(c, ALL, { minimax: { code: 2053 } as never });
     expect(paused).toMatchObject({ primary: 'minimax', primaryUnavailable: true, acceptable: ['minimax', 'azure'] });
-    expect(paused.acceptableHashes).toEqual([paused.hashes.minimax, paused.hashes.azure]);
+    // Each provider's card-speed hash, plus the clips made at the older accepted speed (0.6; docs/AUDIO.md "Card speed").
+    expect(paused.acceptableHashes).toEqual([
+      paused.hashes.minimax, storedClipHash('minimax', c, {}, 0.6),
+      paused.hashes.azure, storedClipHash('azure', c, {}, 0.6),
+    ]);
     const fine = buildStoredClipPolicy(c, ALL, {});
     expect(fine.acceptable).toEqual(['minimax']);
     const noKey = buildStoredClipPolicy(c, { ...ALL, minimax: false }, {});
@@ -255,7 +259,9 @@ describe('the fallback order end to end (mocked fetch, settings in D1)', () => {
     expect(calls).toEqual(['minimax', 'azure']);
     expect(limiterNames).toEqual(['minimax', 'azure']);
     const config = await loadTtsConfig(e);
-    expect(out).toMatchObject({ ok: true, result: { provider: 'azure', voice: 'zh-CN-XiaoxiaoNeural', speed: 0.7, model: 'azure-neural', settingsHash: storedClipHash('azure', config) } });
+    expect(out).toMatchObject({ ok: true, result: { provider: 'azure', voice: 'zh-CN-XiaoxiaoNeural', speed: 0.85, model: 'azure-neural', settingsHash: storedClipHash('azure', config) } });
+    // The key carries the card speed asked for (MiniMax's scale), whoever spoke it.
+    expect(out.ok && out.result.audioKey).toMatch(/-r80\.mp3$/);
     expect(stored).toHaveLength(1);
   });
 

@@ -61,6 +61,18 @@ export interface TtsConfig {
    * Default: just the house voice (= one voice, as before).
    */
   voice_pool: TtsPoolVoice[];
+  /**
+   * The speed NEW stored clips (word, card sentence, sentence-set rows) are made at, on MiniMax's scale (1 = its
+   * natural rate; other providers map it through their `speed_factor`). 0.5–1.0. Default 0.8 since Dec 2026 ("faster
+   * generation also changes the way they speak"); 0.6 before. docs/AUDIO.md "Card speed".
+   */
+  card_speed: number;
+  /**
+   * Older card speeds whose clips stay CURRENT (never remade by the backfill) while new clips are made at
+   * `card_speed`: the house voice, every pool voice and each provider's default voice at these speeds count too.
+   * Default [0.6] — the ~165k clips made before the change. At most 4. docs/AUDIO.md "Card speed".
+   */
+  accepted_card_speeds: number[];
   providers: Record<TtsProviderId, TtsProviderConfig>;
 }
 
@@ -197,6 +209,12 @@ export const DEVICE_SPEECH_RATE = 0.7;
 /** Azure F0 (free) allows 20 requests / 60 s: start well below it. */
 export const AZURE_DEFAULT_MAX_RPM = 15;
 export const RPM_LIMIT = 600;
+/** `card_speed`: what new stored clips may be made at (MiniMax's scale). */
+export const CARD_SPEED_MIN = 0.5;
+export const CARD_SPEED_MAX = 1;
+/** The card speed before Dec 2026: every clip made then (and its key carries no `-r…` rate). */
+export const LEGACY_CARD_SPEED = 0.6;
+export const ACCEPTED_CARD_SPEEDS_MAX = 4;
 /** `upgrade_backup_window_days`: 1–60 days (null = no limit). */
 export const UPGRADE_WINDOW_MIN_DAYS = 1;
 export const UPGRADE_WINDOW_MAX_DAYS = 60;
@@ -207,6 +225,8 @@ export const DEFAULT_TTS_CONFIG: TtsConfig = {
   upgrade_backup_clips: true,
   upgrade_backup_window_days: null,
   voice_pool: [{ id: HOUSE_MINIMAX_VOICE, speed_factor: 1 }],
+  card_speed: 0.8,
+  accepted_card_speeds: [LEGACY_CARD_SPEED],
   providers: {
     minimax: {
       enabled: true,
@@ -219,7 +239,7 @@ export const DEFAULT_TTS_CONFIG: TtsConfig = {
       enabled: true,
       max_rpm: AZURE_DEFAULT_MAX_RPM,
       voices: { default: 'zh-CN-XiaoxiaoNeural', female: 'zh-CN-XiaoxiaoNeural', male: 'zh-CN-YunxiNeural' },
-      // MiniMax 0.6 is slow but not half speed: 0.6 → 0.7 (−30 %), 0.9 → 0.925.
+      // MiniMax 0.6 is slow but not half speed: 0.6 → 0.7 (−30 %), 0.8 → 0.85 (−15 %, the card speed since Dec 2026), 0.9 → 0.925.
       speed_factor: 0.75,
       // Azure's natural pace is brisk: 0.925 (the old 0.9 × factor) was "way too fast".
       conversation_rate: 0.75,
@@ -355,6 +375,18 @@ export function mergeTtsConfig(base: TtsConfig, input: unknown): { config: TtsCo
   if (o.voice_pool !== undefined) {
     const pool = pickVoicePool(o.voice_pool, config.providers.minimax.voices.default, problems);
     if (pool) config.voice_pool = pool;
+  }
+  if (o.card_speed !== undefined) {
+    const n = o.card_speed;
+    if (typeof n !== 'number' || !Number.isFinite(n) || n < CARD_SPEED_MIN || n > CARD_SPEED_MAX) {
+      problems.push(`card_speed must be between ${CARD_SPEED_MIN} and ${CARD_SPEED_MAX} (MiniMax's scale)`);
+    } else config.card_speed = Math.round(n * 100) / 100;
+  }
+  if (o.accepted_card_speeds !== undefined) {
+    const v = o.accepted_card_speeds;
+    if (!Array.isArray(v) || v.length > ACCEPTED_CARD_SPEEDS_MAX || v.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0.5 || n > 2)) {
+      problems.push(`accepted_card_speeds must be a list of at most ${ACCEPTED_CARD_SPEEDS_MAX} speeds, each 0.5–2`);
+    } else config.accepted_card_speeds = Array.from(new Set((v as number[]).map((n) => Math.round(n * 100) / 100)));
   }
   return { config, problems };
 }
