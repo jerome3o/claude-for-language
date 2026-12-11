@@ -79,6 +79,16 @@ describe('audio lesson tools', () => {
     const { tools } = fakeContext();
     const out = JSON.parse(text(await tools.get('list_audio_lessons')!({})));
     expect(out.lessons[0]).toMatchObject({ status: 'speaking', clips_done: 3, clips_total: 40 });
+    // A plain listen carries no turn count.
+    expect(out.lessons[0].say_turns).toBeUndefined();
+  });
+
+  it('a lesson with Say-it-back turns says how many (say_turns)', async () => {
+    const { tools } = fakeContext();
+    const out = JSON.parse(text(await tools.get('get_audio_lesson')!({ id: 'a1' })));
+    expect(out.lesson.say_turns).toBeUndefined(); // the API detail without say_count
+    const { trimLesson } = await import('./audio-lessons');
+    expect(trimLesson({ ...SUMMARY, status: 'ready', say_count: 16 } as never).say_turns).toBe(16);
   });
 
   it('get: chapters as times, the Chinese transcript with repeats folded', async () => {

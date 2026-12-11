@@ -510,14 +510,30 @@ composed plan can hand him the microphone: a **`say` block**, and the players' *
   — the Coach's "Practise saying it": tidied, punctuation ignored, homophones by sound (`checkSpokenAnswer`), the
   erhua 儿 optional, one swallowed 是 / 的 / 了 forgiven (`droppedFunctionChar`), a take containing the sentence
   counts; accepted = `spokenResult(…).accepted`. **When a take ends** (`sayListenStop`): what he said so far is
-  already right (`match`), he spoke and then nothing new for 1.3 s (`quiet`; with no live words — an upload take — the
-  apps' voice meter stands in), nothing at all in listen_ms, or still going 5 s after it (`timeout`).
+  already the WHOLE sentence (`match` — what makes a fast take snappy; a take accepted only with one little word
+  missing, `dropped`, e.g. "…散步" for "…散步了", is no early match: he may be about to say it, so it waits for quiet
+  and is then judged right as before); he spoke and then nothing new for **`sayQuietMs`** — no new word AND nothing
+  voice-loud on the apps' meter (web 0.12 average, Lab 0.18 peak) — 2 s + 50 ms a Han character, within **2.2–3 s**
+  (`quiet`; with no live words — an upload take — the meter alone); nothing at all in listen_ms, or still going
+  **`sayOvertimeMs`** after it — 6 s, or 800 ms a character for a long sentence (1.6× a slow reading at ~2 characters
+  a second: 120 characters → 96 s) — (`timeout`). Why (Jerome, Dec 2026, on the Lab app: "I was still slowly saying
+  the thing when it … cut me off a bit … when I started saying it much faster, it picked it up"): the gap was a flat
+  1.3 s of no NEW TRANSCRIBED WORD, and live words arrive in bursts, so a careful speaker's pause between words — or a
+  word still being said, not yet transcribed — looked like "done". Now his audible voice keeps the take open, the gap
+  is longer and grows with the sentence, and a slow full sentence always fits the cap. (Not built: a per-device
+  "🐢 Give me more time" switch doubling the gap — only if this is still too quick.)
 - **Progress** per lesson and file version on the device (web localStorage `audio-lesson-say-v1:<id>`, Lab
   `AudioLessonPrefs` `say:<id>` — `saySaved` / `readSaySaved`): per point the last turn's right / tries, its very
   first take ever (right / wrong / silence), done and the outcome (passed / gave_up / skipped). A done point is passed
   through (resume mid-lesson); a rebuilt lesson starts afresh. **The summary** after the last turn (or at the end
   with some not reached): "12 / 14 right first time · 12 said right · 2 to practise more", ↺ Practise again (every
   point open again, the first takes kept). The transcript marks each turn's line "🎤 ×3", "🎤 ✓" once done.
+- **Marked in the list** (Jerome, Dec 2026: "which listens will ask me to speak?"): a lesson with turns carries
+  **"🎤 Interactive · 16 turns"** (`sayBadgeLabel`; Lab `AudioLessonSay.badgeLabel`, parity-tested) under its title
+  in the lessons list (web `.al-interactive-badge`, Lab `InteractiveBadge`) and in the player's header. The list's
+  `GET /api/audio-lessons` carries **`say_count`** (absent on a plain listen) — computed in the list's SQL
+  (`json_array_length(timeline_json, '$.say_points')`, composed rows only; no migration); the detail counts its
+  `say_points`. MCP `list_audio_lessons` / `get_audio_lesson` show it as `say_turns`.
 - **Hands-free** starts ON for a lesson with turns until turned off on the device (web `audio-lesson-handsfree-off-v1`,
   Lab `handsfree-off`; `sayModeDefault`); the 🎧 Hands-free chip turns it off (the turns are then the file's pauses).
 - **Web** (`hooks/useHandsFree.ts`, `components/audioLessons/SayTurnCard.tsx`, `services/sayTurns.ts`): watches the
@@ -550,11 +566,14 @@ composed plan can hand him the microphone: a **`say` block**, and the players' *
 - **Tests**: `shared/audio-lesson/say.test.ts` (compile order + the marker, timeline offsets in whole frames,
   model before / after, the chime not in the transcript and not TTS, validation messages, ≤ 60, the preview, the
   machine: right / wrong / homophone / max tries / silence / offline / stop / resume / practise again / summary, when
-  playback reaches a point, when a take ends); worker `composed-audio-lessons.test.ts` "say blocks" (dry run, the job
+  playback reaches a point, when a take ends — a slow speaker not cut off, voice keeping a take open, no early match
+  one little word short, the timing scaling with the sentence —, the list badge); worker "say blocks" also checks the
+  list's `say_count`; worker `composed-audio-lessons.test.ts` "say blocks" (dry run, the job
   makes the chime itself, the detail's points on the file, a valid MP3); MCP `audio-lessons.test.ts`; Lab
   `AudioLessonSayParityTest`, `HandsFreeTest` (the runner with a fake player / sounds / microphone), Roborazzi
-  `say-01…05`; E2E `audio-lesson-say.spec.ts` (a lesson with two turns made through the API, hands-free on, Chromium's
-  fake microphone, the upload stand-in answering a right then a wrong take → ✓ badge, ✕ take, the summary
+  `say-01…06` (06: the list with "🎤 Interactive · 16 turns"); E2E `audio-lesson-say.spec.ts` (a lesson with two turns made through the API, hands-free on, Chromium's
+  fake microphone, the list's "🎤 Interactive · 2 turns" beside a plain lesson with none, the player header's badge,
+  the upload stand-in answering a right then a wrong take → ✓ badge, ✕ take, the summary
   "1 / 2 right first time", kept after a reload, ↺ Practise again, hands-free off).
 - **Ideas for later (Jerome floated them; NOT built)**: conditional branches (got it badly wrong → play an extra
   explanation clip before the retry). (Several accepted answers and open questions judged by meaning were built — the
@@ -589,6 +608,10 @@ parity-tested) is the same; only `judgeTake` and two steps are new.
   { said }` (the turn is read from the caller's OWN lesson, never from the request) → `{ ok, reason_en, better_zh?,
   better_pinyin?, by }` — then feeds the verdict back as the event `judged`. While it waits, takes / silences are
   ignored; a late verdict after he took over changes nothing (`turn.pending`).
+- **When an open take ends**: the same `sayListenStop` rules (voice keeps it open, a 'dropped' match waits), timed by
+  `sayTakeChars` — any_of: its longest answer; respond: its longest example but at least `SAY_RESPOND_MIN_CHARS` (20),
+  i.e. the longest quiet gap (3 s — he may stop to think mid-answer) and 16 s past listen_ms. Both kinds count toward
+  `say_count` ("🎤 Interactive · N turns") like any turn.
 - **The judge** (`services/audio-lessons/say-judge.ts`): **Jev as a ROUTER only** (docs/INSTANT_FEEDBACK.md) —
   `instantFeedback` on the `oral` surface with the task ("Answer this question… A valid answer: …"): `clean` → ✓ at
   once (Jev never says ✕; a wrong ✓ is cheap here — practice, and the examples play anyway); `flagged` / `unsure` / no
@@ -625,7 +648,7 @@ parity-tested) is the same; only `judgeTake` and two steps are new.
   Claude, must_use, failure → 503, the stand-in, the tool answer's checks, owner only, the cost group); MCP
   `audio-lessons.test.ts`; web `SayTurnCard.test.tsx`; Lab `AudioLessonSayParityTest` (80 seeded scenarios with any_of /
   respond points and verdicts, model ranges, notChinese), `HandsFreeTest` (judge → better spoken → on; unjudged /
-  unspoken → examples from the file), Roborazzi `say-06…08`; E2E `audio-lesson-say-respond.spec.ts`.
+  unspoken → examples from the file), Roborazzi `say-07…09`; E2E `audio-lesson-say-respond.spec.ts`.
 
 ## Music
 

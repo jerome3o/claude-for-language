@@ -489,6 +489,11 @@ export interface AudioLessonSummary {
   companion?: AudioLessonCompanion | null;
   /** Composed: what it was made from, shown under the title ("Recap of the 21 Nov lesson"); null = nothing. */
   source_label?: string | null;
+  /**
+   * Hands-free "Say it back" turns in the file (`say_points.length`; absent / 0 = a plain listen). The list
+   * marks such a lesson "🎤 Interactive · N turns" (`sayBadgeLabel`).
+   */
+  say_count?: number;
 }
 
 /** An audio lesson's companion mini lesson: being written / failed, or made (locked or unlocked). */

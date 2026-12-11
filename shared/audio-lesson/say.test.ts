@@ -16,8 +16,11 @@ import {
   sayGapMs,
   sayHomeworkDone,
   sayHomeworkNote,
+  sayBadgeLabel,
   sayListenStop,
   sayModeDefault,
+  sayOvertimeMs,
+  sayQuietMs,
   sayPointReached,
   sayReduce,
   saySaved,
@@ -34,6 +37,7 @@ import {
   type SayEvent,
   type SayMachine,
 } from './index';
+import { COMPOSED_LIMITS } from './composed-limits';
 
 const plan = (blocks: unknown[]): ComposedPlan => ({ version: 1, title: 'Test', blocks: blocks as ComposedBlock[] });
 const SENT = '我打算去爬山。';
@@ -303,16 +307,53 @@ describe('when playback reaches a point; when a take ends', () => {
 
   it('match / quiet / timeout', () => {
     const base = { listenMs: 6000, hanzi: SENT };
+    const quiet = sayQuietMs(SENT);
+    const cap = 6000 + sayOvertimeMs(SENT);
     expect(sayListenStop({ ...base, elapsedMs: 5999, sinceChangeMs: 5999, text: '' })).toBeNull();
     expect(sayListenStop({ ...base, elapsedMs: 6000, sinceChangeMs: 6000, text: '' })).toBe('timeout');
     expect(sayListenStop({ ...base, elapsedMs: 1500, sinceChangeMs: 0, text: '我打算去爬山' })).toBe('match');
-    expect(sayListenStop({ ...base, elapsedMs: 1500, sinceChangeMs: SAY_QUIET_MS - 1, text: '我打算' })).toBeNull();
-    expect(sayListenStop({ ...base, elapsedMs: 1500, sinceChangeMs: SAY_QUIET_MS, text: '我打算' })).toBe('quiet');
-    expect(sayListenStop({ ...base, elapsedMs: 6000 + SAY_OVERTIME_MS, sinceChangeMs: 10, text: '我打算我打算' })).toBe('timeout');
+    expect(sayListenStop({ ...base, elapsedMs: 1500, sinceChangeMs: quiet - 1, text: '我打算' })).toBeNull();
+    expect(sayListenStop({ ...base, elapsedMs: 1500, sinceChangeMs: quiet, text: '我打算' })).toBe('quiet');
+    expect(sayListenStop({ ...base, elapsedMs: cap, sinceChangeMs: 10, text: '我打算我打算' })).toBe('timeout');
     // No live words (an upload take): his voice keeps it open, quiet after it ends it.
     expect(sayListenStop({ ...base, elapsedMs: 7000, sinceChangeMs: 7000, text: '', sinceVoiceMs: 200 })).toBeNull();
-    expect(sayListenStop({ ...base, elapsedMs: 3000, sinceChangeMs: 3000, text: '', sinceVoiceMs: SAY_QUIET_MS })).toBe('quiet');
-    expect(sayListenStop({ ...base, elapsedMs: 6000 + SAY_OVERTIME_MS, sinceChangeMs: 0, text: '', sinceVoiceMs: 10 })).toBe('timeout');
+    expect(sayListenStop({ ...base, elapsedMs: 3000, sinceChangeMs: 3000, text: '', sinceVoiceMs: quiet })).toBe('quiet');
+    expect(sayListenStop({ ...base, elapsedMs: cap, sinceChangeMs: 0, text: '', sinceVoiceMs: 10 })).toBe('timeout');
     expect(sayListenStop({ ...base, elapsedMs: 6000, sinceChangeMs: 0, text: '', sinceVoiceMs: null })).toBe('timeout');
+  });
+
+  it('a slow speaker is not cut off (Jerome, Dec 2026: "it cut me off a bit")', () => {
+    const base = { listenMs: 6000, hanzi: SENT };
+    // The old 1.3 s gap between two words no longer ends the take; the quiet gap is 2.2–3 s.
+    expect(SAY_QUIET_MS).toBeGreaterThanOrEqual(2200);
+    expect(sayListenStop({ ...base, elapsedMs: 4000, sinceChangeMs: 1800, text: '我打算' })).toBeNull();
+    // Still saying the next word (the meter hears him) before it is transcribed: the take stays open.
+    expect(sayListenStop({ ...base, elapsedMs: 5000, sinceChangeMs: 2600, text: '我打算', sinceVoiceMs: 100 })).toBeNull();
+    expect(sayListenStop({ ...base, elapsedMs: 5000, sinceChangeMs: 2600, text: '我打算', sinceVoiceMs: 2600 })).toBe('quiet');
+    // Fast and right still ends at once.
+    expect(sayListenStop({ ...base, elapsedMs: 1200, sinceChangeMs: 0, text: '我打算去爬山', sinceVoiceMs: 0 })).toBe('match');
+    // Only one little word short (…散步 → 了 coming): no early match, it waits for quiet (and is then judged right).
+    const le = { listenMs: 6000, hanzi: '我昨天去公园散步了。' };
+    expect(sayListenStop({ ...le, elapsedMs: 3000, sinceChangeMs: 0, text: '我昨天去公园散步' })).toBeNull();
+    expect(sayListenStop({ ...le, elapsedMs: 3000, sinceChangeMs: 0, text: '我昨天去公园散步了' })).toBe('match');
+    expect(sayListenStop({ ...le, elapsedMs: 6000, sinceChangeMs: sayQuietMs(le.hanzi), text: '我昨天去公园散步' })).toBe('quiet');
+  });
+
+  it('the list badge for a lesson with turns', () => {
+    expect(sayBadgeLabel(16)).toBe('🎤 Interactive · 16 turns');
+    expect(sayBadgeLabel(1)).toBe('🎤 Interactive · 1 turn');
+    expect(sayBadgeLabel(0)).toBe('');
+    expect(sayBadgeLabel(undefined)).toBe('');
+  });
+
+  it('the timing scales with the sentence', () => {
+    expect(sayQuietMs('好')).toBe(SAY_QUIET_MS);
+    expect(sayQuietMs('我昨天去公园散步了。')).toBe(2450);
+    expect(sayQuietMs('一'.repeat(40))).toBe(3000);
+    expect(sayOvertimeMs('我打算去爬山。')).toBe(SAY_OVERTIME_MS);
+    // The longest sentence a block may carry (120): 1.6× a slow reading (2 characters a second) after listen_ms.
+    const longest = '一'.repeat(COMPOSED_LIMITS.maxZhChars);
+    expect(sayOvertimeMs(longest)).toBeGreaterThanOrEqual(1.5 * (COMPOSED_LIMITS.maxZhChars / 2) * 1000);
+    expect(sayOvertimeMs('Hello 你好！')).toBe(SAY_OVERTIME_MS);
   });
 });

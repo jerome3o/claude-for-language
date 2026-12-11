@@ -147,10 +147,13 @@ object AudioLessonSay {
     const val GAVE_UP = "gave_up"
     const val SKIPPED = "skipped"
 
-    /** `SAY_MAX_SILENCES`, `SAY_QUIET_MS`, `SAY_OVERTIME_MS`. */
+    /** `SAY_MAX_SILENCES`, `SAY_QUIET_MS` (…`_MAX_MS`, `_PER_CHAR_MS`), `SAY_OVERTIME_MS` (…`_PER_CHAR_MS`). */
     const val MAX_SILENCES = 2
-    const val QUIET_MS = 1300L
-    const val OVERTIME_MS = 5000L
+    const val QUIET_MS = 2200L
+    const val QUIET_MAX_MS = 3000L
+    const val QUIET_PER_CHAR_MS = 50L
+    const val OVERTIME_MS = 6000L
+    const val OVERTIME_PER_CHAR_MS = 800L
 
     const val PRAISE_TEXT = "很好"
     /** `SAY_BETTER_LEAD`: before the better version after a right answer. */
@@ -369,19 +372,50 @@ object AudioLessonSay {
         return -1
     }
 
-    /** `sayListenStop`: "match" / "quiet" / "timeout", null = keep listening. [answers]: every accepted sentence ([accepted]). */
-    fun listenStop(elapsedMs: Long, sinceChangeMs: Long, text: String, listenMs: Long, hanzi: String, sinceVoiceMs: Long?, answers: List<String>? = null): String? {
+    private fun hanCount(hanzi: String): Int = hanzi.count { CoachActions.hasHan(it.toString()) }
+
+    /** `sayQuietMs`: the quiet gap that ends a take — 2 s + 50 ms a character, within 2.2–3 s ([chars] overrides the count). */
+    fun quietMs(hanzi: String, chars: Int? = null): Long = (2000L + QUIET_PER_CHAR_MS * (chars ?: hanCount(hanzi))).coerceIn(QUIET_MS, QUIET_MAX_MS)
+
+    /** `sayOvertimeMs`: how long a take may run past listen_ms — 6 s, or 800 ms a character ([chars] overrides the count). */
+    fun overtimeMs(hanzi: String, chars: Int? = null): Long = maxOf(OVERTIME_MS, OVERTIME_PER_CHAR_MS * (chars ?: hanCount(hanzi)))
+
+    /** `SAY_RESPOND_MIN_CHARS`: an open answer is timed as at least this long. */
+    const val RESPOND_MIN_CHARS = 20
+
+    /** `sayTakeChars`: repeat — its sentence; any_of — the longest answer; respond — the longest example, at least [RESPOND_MIN_CHARS]. */
+    fun takeChars(point: AudioLessonSayPoint): Int {
+        val longest = accepted(point).maxOfOrNull { hanCount(it) } ?: 0
+        return if (point.check == "respond") maxOf(RESPOND_MIN_CHARS, longest) else longest
+    }
+
+    /**
+     * `sayListenStop`: "match" / "quiet" / "timeout", null = keep listening. Voice on the meter keeps a take open
+     * (with live words too); a take accepted only with one little word missing ("dropped") waits for quiet.
+     * [answers]: every accepted sentence ([accepted]); [chars]: the length the take is timed for ([takeChars]).
+     */
+    fun listenStop(elapsedMs: Long, sinceChangeMs: Long, text: String, listenMs: Long, hanzi: String, sinceVoiceMs: Long?, answers: List<String>? = null, chars: Int? = null): String? {
         val t = JsJson.trim(text)
+        val quiet = quietMs(hanzi, chars)
+        val cap = listenMs + overtimeMs(hanzi, chars)
         if (t.isEmpty()) {
             if (sinceVoiceMs == null) return if (elapsedMs >= listenMs) "timeout" else null
-            if (elapsedMs >= listenMs + OVERTIME_MS) return "timeout"
-            return if (sinceVoiceMs >= QUIET_MS) "quiet" else null
+            if (elapsedMs >= cap) return "timeout"
+            return if (sinceVoiceMs >= quiet) "quiet" else null
         }
         val all = answers?.takeIf { it.isNotEmpty() } ?: listOf(hanzi)
-        if (CoachPractise.practiseVersions(t, all.first(), all.drop(1)).practised.result.accepted) return "match"
-        if (sinceChangeMs >= QUIET_MS) return "quiet"
-        if (elapsedMs >= listenMs + OVERTIME_MS) return "timeout"
+        val p = CoachPractise.practiseVersions(t, all.first(), all.drop(1)).practised
+        if (p.result.accepted && p.verdict != AnswerKey.Verdict.DROPPED) return "match"
+        if (sinceChangeMs >= quiet && (sinceVoiceMs == null || sinceVoiceMs >= quiet)) return "quiet"
+        if (elapsedMs >= cap) return "timeout"
         return null
+    }
+
+    /** `sayBadgeLabel`: "🎤 Interactive · 16 turns" on a lesson with turns (list + player header); "" for none. */
+    fun badgeLabel(turns: Int?): String {
+        val n = turns ?: 0
+        if (n <= 0) return ""
+        return "🎤 Interactive · $n ${if (n == 1) "turn" else "turns"}"
     }
 
     /** `saySummary`. */

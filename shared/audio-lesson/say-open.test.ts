@@ -19,6 +19,10 @@ import {
   sayListenStop,
   sayModelRange,
   sayNotChinese,
+  sayOvertimeMs,
+  sayQuietMs,
+  sayTakeChars,
+  SAY_RESPOND_MIN_CHARS,
   sayReduce,
   saySaved,
   saySummary,
@@ -196,6 +200,19 @@ describe('the machine — any_of', () => {
     expect(r.steps).toEqual([['pause', 'cue', 'listen'], ['ding', 'listen'], ['buzz', 'model', 'listen'], ['ding', 'praise', 'resume']]);
     expect(r.takes.map((t) => t.split(':').slice(0, 2).join(':'))).toEqual(['1:✓', '2:✕', '3:✓']);
     expect(r.done).toEqual(['1:passed:3:true']);
+  });
+
+  it('an open answer is timed as a long one: the longest quiet gap and a generous cap', () => {
+    expect(sayTakeChars(ANY)).toBe(3);
+    expect(sayTakeChars(RESPOND)).toBe(SAY_RESPOND_MIN_CHARS);
+    expect(sayQuietMs('', sayTakeChars(RESPOND))).toBe(3000);
+    expect(sayOvertimeMs('', sayTakeChars(RESPOND))).toBe(16_000);
+    const base = { text: '我周末去', listenMs: 6000, hanzi: RESPOND.hanzi, answers: sayAccepted(RESPOND), chars: sayTakeChars(RESPOND) };
+    // A 2.5 s pause to think mid-answer keeps the take open (a short repeat sentence would have ended).
+    expect(sayListenStop({ ...base, elapsedMs: 5000, sinceChangeMs: 2500, sinceVoiceMs: 2500 })).toBeNull();
+    expect(sayListenStop({ ...base, elapsedMs: 5000, sinceChangeMs: 3000, sinceVoiceMs: 3000 })).toBe('quiet');
+    expect(sayListenStop({ ...base, elapsedMs: 21_999, sinceChangeMs: 10, sinceVoiceMs: 10 })).toBeNull();
+    expect(sayListenStop({ ...base, elapsedMs: 22_000, sinceChangeMs: 10, sinceVoiceMs: 10 })).toBe('timeout');
   });
 
   it('judgeTake and the take-ending rule see every answer', () => {

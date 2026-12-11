@@ -261,6 +261,28 @@
   white-space: nowrap;
 }
 
+/* "🎤 Interactive · 16 turns": a lesson with Say-it-back turns (it will ask him to speak). */
+.al-interactive-badge {
+  align-self: flex-start;
+  display: inline-block;
+  margin: 0.15rem 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  background: #ffedd5;
+  color: #9a3412;
+  white-space: nowrap;
+}
+
+/* In the player's dark header, beside the kind line. */
+.al-interactive-badge-head {
+  margin: 0 0 0 0.4rem;
+  background: rgba(251, 146, 60, 0.18);
+  color: #fdba74;
+}
+
 .al-row-sub {
   font-size: 0.8rem;
   color: var(--color-text-light);

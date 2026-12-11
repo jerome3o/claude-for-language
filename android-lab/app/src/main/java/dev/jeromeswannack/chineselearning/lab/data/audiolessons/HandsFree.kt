@@ -332,7 +332,7 @@ class HandsFree(
         publish(phase = LISTENING, live = "")
         while (g == generation) {
             val t = now()
-            val why = AudioLessonSay.listenStop(t - started, t - changedAt, text, point.listenMs, point.hanzi, voiceAt?.let { t - it }, AudioLessonSay.accepted(point))
+            val why = AudioLessonSay.listenStop(t - started, t - changedAt, text, point.listenMs, point.hanzi, voiceAt?.let { t - it }, AudioLessonSay.accepted(point), AudioLessonSay.takeChars(point))
             if (why != null) break
             delay(150)
         }

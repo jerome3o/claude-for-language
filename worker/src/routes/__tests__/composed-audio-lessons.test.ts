@@ -447,5 +447,12 @@ describe('composed audio lessons — say blocks (docs/AUDIO_LESSONS.md "Say it b
     const frames = parseMp3Frames(file).frames;
     expect(frames.length).toBeGreaterThan(10);
     expect(Math.abs(frames.length * 24 - detail.duration_ms!)).toBeLessThanOrEqual(48);
+    // The list marks it interactive ("🎤 Interactive · 2 turns"): `say_count` from the timeline, cheaply in SQL.
+    expect(detail.say_count).toBe(2);
+    const list = await app(STUDENT)('GET', '/api/audio-lessons');
+    const listed = (list.body.lessons as Array<{ id: string; say_count?: number; format: string }>);
+    expect(listed.find((l) => l.id === id)?.say_count).toBe(2);
+    // A lesson without turns carries no count (a plain listen).
+    expect(listed.filter((l) => l.id !== id).every((l) => l.say_count === undefined)).toBe(true);
   });
 });

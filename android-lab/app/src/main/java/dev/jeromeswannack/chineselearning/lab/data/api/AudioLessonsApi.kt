@@ -52,7 +52,11 @@ data class AudioLessonDto(
     val source_label: String? = null,
     /** A composed lesson's say turns (hands-free mode; docs/AUDIO_LESSONS.md "Say it back"). */
     val say_points: List<AudioLessonSayPoint> = emptyList(),
+    /** How many say turns (the list has no `say_points`): "🎤 Interactive · 16 turns". */
+    val say_count: Int? = null,
 ) {
+    /** The say turns, from the detail's points or the list's count. */
+    val sayTurns: Int get() = say_points.size.takeIf { it > 0 } ?: (say_count ?: 0)
     val ready: Boolean get() = status == "ready"
     val building: Boolean get() = AudioLessonTimeline.isBuilding(status)
     val statusLine: String get() = AudioLessonTimeline.statusLine(status, progress, progress_done, progress_total, error, duration_ms, word_count, size_bytes)

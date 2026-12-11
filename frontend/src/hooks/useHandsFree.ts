@@ -19,6 +19,7 @@ import {
   sayAccepted,
   sayListenStop,
   sayModelRange,
+  sayTakeChars,
   sayModeDefault,
   sayPointReached,
   sayReduce,
@@ -150,6 +151,7 @@ export function useHandsFree({ lesson, audio, ready, online }: HandsFreeOptions)
           listenMs: point.listen_ms,
           hanzi: point.hanzi,
           answers: sayAccepted(point),
+          chars: sayTakeChars(point),
           sinceVoiceMs: live.current.voiceAt === null ? null : now - live.current.voiceAt,
         });
         if (why) {

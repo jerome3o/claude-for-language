@@ -188,6 +188,15 @@ describe('POST /api/audio-lessons/:id/say/:index/judge', () => {
     expect(res.body).toMatchObject({ retryable: false });
   });
 
+  it('open-answer turns count toward say_count ("🎤 Interactive · N turns")', async () => {
+    const a = new Hono<{ Bindings: Env }>();
+    a.use('*', async (c, next) => { c.set('user', { id: 'u1' } as never); await next(); });
+    a.route('/api', audioLessons);
+    const res = await a.request('/api/audio-lessons', {}, { DB: db } as unknown as Env, { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext);
+    const body = (await res.json()) as { lessons: Array<{ id: string; say_count?: number }> };
+    expect(body.lessons.find((l) => l.id === 'al-1')?.say_count).toBe(2);
+  });
+
   it('is in the cost guard\'s ai group', () => {
     expect(costGroupFor('POST', '/api/audio-lessons/al-1/say/0/judge')).toBe('ai');
     expect(costGroupFor('POST', '/api/audio-lessons/al-1/retry')).toBe('jobs');

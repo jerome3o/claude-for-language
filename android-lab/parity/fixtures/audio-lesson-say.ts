@@ -14,9 +14,11 @@ import {
   sayHomeworkDone,
   sayHomeworkNote,
   sayAccepted,
+  sayBadgeLabel,
   sayListenStop,
   sayModelRange,
   sayNotChinese,
+  sayTakeChars,
   sayModeDefault,
   sayPointReached,
   sayReduce,
@@ -24,7 +26,12 @@ import {
   setSayMode,
   SAY_MAX_SILENCES,
   SAY_OVERTIME_MS,
+  SAY_OVERTIME_PER_CHAR_MS,
+  SAY_QUIET_MAX_MS,
   SAY_QUIET_MS,
+  SAY_QUIET_PER_CHAR_MS,
+  sayOvertimeMs,
+  sayQuietMs,
   type SayEvent,
   type SayMachine,
   type SayMode,
@@ -55,6 +62,10 @@ const SENTENCES = [
   { hanzi: '我昨天去公园散步了。', takes: ['我昨天去公园散步了', '我昨天去公园散步', '我昨天去了公园走路', '我明天去公园散步了', '我昨天去公园散布了'] },
   { hanzi: '有点儿贵。', takes: ['有点贵', '有点儿贵', '有点贵了吗', '有一点贵'] },
   { hanzi: '你周末打算做什么？', takes: ['你周末打算做什么', '你周末打算做什么呢', '你周末打算干什么', '周末做什么'] },
+  {
+    hanzi: '我们下个星期六早上八点在学校门口见面，然后一起坐地铁去博物馆参观。',
+    takes: ['我们下个星期六早上八点在学校门口见面然后一起坐地铁去博物馆参观', '我们下个星期六早上八点在学校门口见面', '我们下个星期六早上', 'OK'],
+  },
 ];
 
 /** Open answers: an any_of point and a respond point (the judge's verdicts are events of their own). */
@@ -168,25 +179,27 @@ for (const p of reachPts) for (const d of [-1, 0, 1]) {
 }
 
 const stops: unknown[] = [];
-for (let i = 0; i < 160; i++) {
+for (let i = 0; i < 240; i++) {
   const s = pick(SENTENCES);
   const text = r() < 0.3 ? pick(['', ' ']) : pick(s.takes);
   const listenMs = pick([2000, 6000]);
   const o = {
-    elapsedMs: int(0, 14_000),
-    sinceChangeMs: int(0, 3000),
+    elapsedMs: int(0, i % 4 === 0 ? 45_000 : 14_000),
+    sinceChangeMs: int(0, 4000),
     text,
     listenMs,
     hanzi: s.hanzi,
-    sinceVoiceMs: r() < 0.4 ? null : int(0, 3000),
+    sinceVoiceMs: r() < 0.4 ? null : int(0, 4000),
   };
   stops.push({ ...o, stop: sayListenStop(o) });
 }
-// Open answers: the take ends as soon as ANY accepted sentence is said.
-for (const [hanzi, answers, takes] of [[ANY_OF.hanzi, ANY_OF.answers, ANY_OF.takes], [RESPOND.hanzi, RESPOND.examples.map((e) => e.hanzi), RESPOND.takes]] as const) {
+// Open answers: the take ends as soon as ANY accepted sentence is said; an open answer is timed as a long one (`chars`).
+for (const [hanzi, answers, takes, chars] of [[ANY_OF.hanzi, ANY_OF.answers, ANY_OF.takes, 4], [RESPOND.hanzi, RESPOND.examples.map((e) => e.hanzi), RESPOND.takes, 20]] as const) {
   for (const text of takes) {
-    const o = { elapsedMs: 1200, sinceChangeMs: 200, text, listenMs: 6000, hanzi, sinceVoiceMs: 100, answers: [...answers] };
-    stops.push({ ...o, stop: sayListenStop(o) });
+    for (const [elapsedMs, sinceChangeMs, sinceVoiceMs] of [[1200, 200, 100], [5000, 2500, 2600], [9000, 3100, 3200], [23_000, 100, 100], [21_000, 100, 100]] as const) {
+      const o = { elapsedMs, sinceChangeMs, text, listenMs: 6000, hanzi, sinceVoiceMs, answers: [...answers], chars };
+      stops.push({ ...o, stop: sayListenStop(o) });
+    }
   }
 }
 
@@ -198,9 +211,12 @@ const openPoints = [
 ] as AudioLessonSayPoint[];
 const ranges = openPoints.flatMap((p) => [0, 1, 2, 3, 4, 7].map((attempt) => ({ point: p.index, attempt, range: sayModelRange(p, attempt) })));
 const accepted = openPoints.map((p) => sayAccepted(p));
+const takeChars = openPoints.map((p) => sayTakeChars(p));
 const notChinese = ['我周末去爬山了', 'I went hiking', 'I went to 公园', '我去了park', '', '  ', 'OK 好', '好 OK OK', 'ok好吗', '１２３'].map((text) => ({ text, out: sayNotChinese(text) }));
 // Without a voice meter at all (undefined).
 stops.push({ elapsedMs: 6000, sinceChangeMs: 0, text: '', listenMs: 6000, hanzi: '我打算去爬山。', stop: sayListenStop({ elapsedMs: 6000, sinceChangeMs: 0, text: '', listenMs: 6000, hanzi: '我打算去爬山。' }) });
+// The take's timing per sentence (the quiet gap and the overtime scale with its Han characters).
+const timing = [...SENTENCES.map((x) => x.hanzi), '', '好', 'OK 好的', '一'.repeat(40), '一'.repeat(120)].map((hanzi) => ({ hanzi, quietMs: sayQuietMs(hanzi), overtimeMs: sayOvertimeMs(hanzi) }));
 
 const progressCases: SayPointProgress[][] = ([
   [],
@@ -235,12 +251,22 @@ const defaults = [[0, false], [2, false], [2, true]].map(([n, off]) => ({ points
 writeFileSync(
   join(OUT, 'audio-lesson-say.json'),
   JSON.stringify({
-    constants: { maxSilences: SAY_MAX_SILENCES, quietMs: SAY_QUIET_MS, overtimeMs: SAY_OVERTIME_MS },
+    constants: {
+      maxSilences: SAY_MAX_SILENCES,
+      quietMs: SAY_QUIET_MS,
+      quietMaxMs: SAY_QUIET_MAX_MS,
+      quietPerCharMs: SAY_QUIET_PER_CHAR_MS,
+      overtimeMs: SAY_OVERTIME_MS,
+      overtimePerCharMs: SAY_OVERTIME_PER_CHAR_MS,
+    },
+    timing,
+    badges: [-1, 0, 1, 2, 16, 60].map((n) => ({ n, label: sayBadgeLabel(n) })),
     scenarios,
     reachPoints: reachPts,
     openPoints,
     ranges,
     accepted,
+    takeChars,
     notChinese,
     reached,
     stops,

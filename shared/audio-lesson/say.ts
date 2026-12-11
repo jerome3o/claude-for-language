@@ -22,6 +22,7 @@
  *   "unjudged" — accepted without a ding or a buzz, an example played so he still hears a model; never stuck.
  */
 import { practiseAgainstVersions } from '../coach/practise';
+import { hasHan } from '../coach/actions';
 import type { AudioLessonSayPoint } from './types';
 
 export type SayMode = 'handsfree' | 'passive';
@@ -150,10 +151,23 @@ export interface SayResult {
 
 /** Silence for the whole listen window this many times in a row → move on. */
 export const SAY_MAX_SILENCES = 2;
-/** After speech, this long with no new words ends the take. */
-export const SAY_QUIET_MS = 1300;
-/** A take that is still going after listen_ms gets this much more, then ends anyway. */
-export const SAY_OVERTIME_MS = 5000;
+/**
+ * After speech, this long with nothing new — no new word AND no voice-loud sound on the meter — ends the take
+ * (the shortest gap; a longer sentence gets more, `sayQuietMs`). Jerome (Dec 2026): saying it slowly, he was cut
+ * off at 1.3 s — live words arrive in bursts, so a careful speaker's pauses looked like "done".
+ */
+export const SAY_QUIET_MS = 2200;
+/** The longest quiet gap (a long sentence). */
+export const SAY_QUIET_MAX_MS = 3000;
+/** The quiet gap grows by this much per Han character of the sentence (from 2 s, within the two above). */
+export const SAY_QUIET_PER_CHAR_MS = 50;
+/** A take that is still going after listen_ms gets at least this much more, then ends anyway (`sayOvertimeMs`). */
+export const SAY_OVERTIME_MS = 6000;
+/**
+ * …or this much per Han character when that is more: 1.6× a slow reading (about 2 characters a second), so a
+ * slow full sentence always fits after he starts.
+ */
+export const SAY_OVERTIME_PER_CHAR_MS = 800;
 
 export const SAY_PRAISE = '很好';
 /** Said before the judge's better version after a RIGHT answer ("a more natural way to say it:"). */
@@ -398,27 +412,73 @@ export function sayPointReached(points: readonly Pick<AudioLessonSayPoint, 'at_m
   return -1;
 }
 
+/** How many Han characters the sentence has (what the take's timing scales with). */
+function hanCount(hanzi: string): number {
+  let n = 0;
+  for (const c of hanzi) if (hasHan(c)) n++;
+  return n;
+}
+
+/** The quiet gap that ends a take of this sentence: 2 s + 50 ms a character, within 2.2–3 s. `chars` overrides the count. */
+export function sayQuietMs(hanzi: string, chars?: number): number {
+  return Math.min(SAY_QUIET_MAX_MS, Math.max(SAY_QUIET_MS, 2000 + SAY_QUIET_PER_CHAR_MS * (chars ?? hanCount(hanzi))));
+}
+
+/** How long a take may run past listen_ms: 6 s, or 800 ms a character for a long sentence. `chars` overrides the count. */
+export function sayOvertimeMs(hanzi: string, chars?: number): number {
+  return Math.max(SAY_OVERTIME_MS, SAY_OVERTIME_PER_CHAR_MS * (chars ?? hanCount(hanzi)));
+}
+
 /**
- * When a take ends: 'match' (what he said so far is already right), 'quiet' (he spoke, then nothing new
- * for SAY_QUIET_MS), 'timeout' (nothing at all in listen_ms, or still going SAY_OVERTIME_MS after it);
- * null = keep listening.
+ * An open answer has no expected length: a respond take is timed as if it were at least this long — the longest
+ * quiet gap (3 s: he may stop to think mid-answer) and 16 s past listen_ms.
+ */
+export const SAY_RESPOND_MIN_CHARS = 20;
+
+/**
+ * How many characters a point's take is timed for (`sayQuietMs` / `sayOvertimeMs`): repeat — its sentence; any_of — the
+ * longest accepted sentence; respond — the longest example, at least `SAY_RESPOND_MIN_CHARS`.
+ */
+export function sayTakeChars(point: Pick<AudioLessonSayPoint, 'hanzi' | 'check' | 'answers' | 'examples'>): number {
+  const longest = Math.max(0, ...sayAccepted(point).map(hanCount));
+  return point.check === 'respond' ? Math.max(SAY_RESPOND_MIN_CHARS, longest) : longest;
+}
+
+/**
+ * When a take ends: 'match' (what he said so far is already right), 'quiet' (he spoke, then nothing new for
+ * `sayQuietMs` — no new word and no voice on the meter), 'timeout' (nothing at all in listen_ms, or still going
+ * `sayOvertimeMs` after it); null = keep listening.
  *
  * `sinceVoiceMs`: how long ago the microphone last heard something voice-loud (each app's own meter and
- * threshold), null = nothing yet. It covers a take with no live words (transcribed by upload after it
- * ends): his voice keeps the take open, quiet after it ends it.
+ * threshold), null = nothing yet. His voice keeps a take open — with live words too: a slow speaker is still
+ * saying a word before it is transcribed. With no live words (transcribed by upload after it ends) it is the
+ * only sign of speech.
+ *
+ * The early 'match' needs the whole sentence: a take accepted only because ONE little word is missing
+ * ('dropped' — 了 / 的 / 是 …) waits for quiet, as he may be about to say it (…吃饭 → 了).
  */
-export function sayListenStop(o: { elapsedMs: number; sinceChangeMs: number; text: string; listenMs: number; hanzi: string; sinceVoiceMs?: number | null; answers?: readonly string[] }): 'match' | 'quiet' | 'timeout' | null {
+export function sayListenStop(o: {
+  elapsedMs: number; sinceChangeMs: number; text: string; listenMs: number; hanzi: string; sinceVoiceMs?: number | null;
+  /** any_of / respond: every accepted sentence (`sayAccepted`) — any one ends the take early. */
+  answers?: readonly string[];
+  /** The length the take is timed for (`sayTakeChars`); default the sentence's. */
+  chars?: number;
+}): 'match' | 'quiet' | 'timeout' | null {
   const text = o.text.trim();
+  const quiet = sayQuietMs(o.hanzi, o.chars);
+  const cap = o.listenMs + sayOvertimeMs(o.hanzi, o.chars);
+  const voice = o.sinceVoiceMs ?? null;
   if (!text) {
-    const voice = o.sinceVoiceMs;
-    if (voice === undefined || voice === null) return o.elapsedMs >= o.listenMs ? 'timeout' : null;
-    if (o.elapsedMs >= o.listenMs + SAY_OVERTIME_MS) return 'timeout';
-    return voice >= SAY_QUIET_MS ? 'quiet' : null;
+    if (voice === null) return o.elapsedMs >= o.listenMs ? 'timeout' : null;
+    if (o.elapsedMs >= cap) return 'timeout';
+    return voice >= quiet ? 'quiet' : null;
   }
   // Already right: the sentence (or, any_of / respond, any accepted sentence — `answers`, from `sayAccepted`).
-  if (judgeTake({ hanzi: o.hanzi, check: 'any_of', answers: o.answers?.length ? [...o.answers] : [o.hanzi] }, text).ok) return 'match';
-  if (o.sinceChangeMs >= SAY_QUIET_MS) return 'quiet';
-  if (o.elapsedMs >= o.listenMs + SAY_OVERTIME_MS) return 'timeout';
+  const answers = o.answers?.length ? o.answers : [o.hanzi];
+  const p = practiseAgainstVersions(text, answers[0], answers.slice(1));
+  if (p.result.accepted && p.verdict !== 'dropped') return 'match';
+  if (o.sinceChangeMs >= quiet && (voice === null || voice >= quiet)) return 'quiet';
+  if (o.elapsedMs >= cap) return 'timeout';
   return null;
 }
 
@@ -493,6 +553,16 @@ export function sayHomeworkNote(summary: SaySummary): string {
   if (summary.skipped) bits.push(`${summary.skipped} skipped`);
   if (summary.done < summary.points) bits.push(`${summary.points - summary.done} not reached`);
   return bits.join(' · ');
+}
+
+/**
+ * The badge on a lesson with turns — in the lessons list and the player's header — so he can tell at a glance
+ * which listens will ask him to speak: "🎤 Interactive · 16 turns". "" for a plain listen (0 / none).
+ */
+export function sayBadgeLabel(turns: number | null | undefined): string {
+  const n = typeof turns === 'number' && Number.isFinite(turns) ? Math.floor(turns) : 0;
+  if (n <= 0) return '';
+  return `🎤 Interactive · ${n} ${n === 1 ? 'turn' : 'turns'}`;
 }
 
 /** Hands-free starts ON for a lesson with turns (until he turns it off on this device). */
