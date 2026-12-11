@@ -424,6 +424,9 @@ export function SentencePractiseOutcome({ practise, row, full, onPlayModel, spea
           correct={row.hanzi}
           verdict={practised.verdict}
           compact={view ? { transcript: view.transcript, pinyin: view.pinyin } : undefined}
+          // The Sentence round: what he said, in English (docs/STUDY_SESSION.md "You said in English") — the answer is a
+          // sentence, so any take of three characters counts.
+          english={full ? { online: typeof navigator === 'undefined' || navigator.onLine !== false, surface: 'sentence_round', word: '' } : null}
           testId="sentence-practise-said"
         />
       )}
