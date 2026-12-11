@@ -98,17 +98,20 @@ games menu shows here too.
   it). Never the host's session, cards, decks, chats, e-mail or full name. The guest page sends no cookies or session
   (`credentials: 'omit'`), runs no sync / offline stores / service worker / analytics (`play.html` is its own entry; the
   PWA's register script is stripped from it; the service worker never answers `/play`).
-- **What is kept about the guest**: the name they typed, their answers in this game (the result, in the host's account)
-  and, when the host records, their voice in his recording. The guest page says exactly that before Ready.
+- **What is kept about the guest**: the name they typed, their answers in this game (the result, in the host's account),
+  when the host records, their voice in his recording, and in a scored game what the host's phone transcribed (the game
+  feedback's "heard as" lines may hold their words). The guest page says exactly that before Ready.
 - **What the guest can do**: only actions the engine allows their role (`mayAct`) — the host's controls, ending,
-  releasing the seat and picking another game are refused. Every frame ≤ `MAX_PLAY_MESSAGE_CHARS` (4,000); every action
+  releasing the seat and picking another game are refused; so is reporting English (only the host's phone listens), while
+  "That wasn't English" is allowed. Every frame ≤ `MAX_PLAY_MESSAGE_CHARS` (4,000); every action
   is shape-checked first (`sanitizePlayAction`: a known type, exactly its fields, typed, strings ≤ 200, finite numbers);
   20 frames / s per socket (burst 40), streamed actions also take from the move budget, poses their own bucket; at most 8
   sockets per room, and guest sockets that never said `hello` (beyond the newest two) are dropped so silent pages can't
   lock the real guest out; the name is cleaned (`sanitizeGuestName`, ≤ 30). `POST /api/play/join` is rate-limited per IP
   (`PLAY_RATE_LIMITER`, 30 / min). Bodies are size-checked from `Content-Length` before they are read (join ≤ 1 KB, recordings ≤ 60 MB).
   A host may have at most 10 open games at once and 500 kept (`MAX_OPEN_GAMES`, `MAX_KEPT_GAMES`).
-- **Cost**: no route here calls a model or TTS. The only paid thing a guest can trigger is a quiz / dictation "▶ Play for
+- **Cost**: the only paid route is the host's `POST /in-person/:id/game-feedback` (cost guard `ai`, his own game; see
+  "🇨🇳 Chinese only & 🎲 game feedback"). No other route here calls a model or TTS. The only paid thing a guest can trigger is a quiz / dictation "▶ Play for
   both": the HOST's phone then plays that round's fixed text through the existing cache-first `/api/practice/tts` (its
   own cost guard) — the same as in a call.
 - **Invite-only sign-up is untouched**: a guest never gets an account or a session.
@@ -130,14 +133,59 @@ games menu shows here too.
 - **Another account on the same browser**: unsent recordings count in "Sign out / switch account with unsent work asks
   first" (`pendingInPersonCount`), and switching to a different account clears this device's `in-person-games` store
   (`clearInPersonData`) with the rest of the previous account's data.
-- **Follow-ups (not in this version)**: transcription, Real voices indexing, the live word helper during the game, and
-  the 🇨🇳 Chinese-only English check of the call games (an in-person session never has `chinese_only` on, and the guest's
-  `english_*` actions are not in the allowed shapes).
+- **Follow-ups (not in this version)**: transcribing the KEPT recording after the game (a better transcript than the live
+  stream for the feedback — the call transcription path works on a call's recording pieces, not on an in-person game's one
+  file, so it isn't a cheap reuse), Real voices indexing, the live word helper during the game.
+
+## 🇨🇳 Chinese only & 🎲 game feedback in person (Dec 2026)
+
+Jerome approved bringing the call games' English check and the ✓ / ● + after-game feedback to in-person games, "but caveat
+that it could be background noise". In person there is ONE mic — the host's phone — hearing both people and the room.
+
+- **The switch** — the setup sheet's **🇨🇳 Chinese only (English costs a star)** (web `InPersonPage`, Lab
+  `InPersonListScreen`), ON by default, its own per-phone setting (`in-person-chinese-only`), hidden for role-plays (no
+  score). `POST /api/in-person { …, chinese_only }` → `in_person_games.chinese_only` (migration 0190) → `PlayGameInfo.chinese_only`
+  → `startInPerson(…, { chineseOnly })`: the session carries `chinese_only` and `names.someone = 'someone'`. The caveat
+  "🎙 One phone in a room — background noise can trip this." (`IN_PERSON_ENGLISH_CAVEAT`, Lab `InPerson.ENGLISH_CAVEAT`) is
+  under the switch and on every English flag (host and guest).
+- **Listening** — in a scored game (not a role-play) the host's phone streams its mic to Soniox real-time (the call games'
+  stream: web `useGameEnglishCheck` with `inPersonGameId`, its own `getUserMedia` stream beside the recording; Lab
+  `GameEnglishCheck(inPersonGameId)` on its own `MicTap` capture — the Lab's AudioRecord runs beside the recorder's
+  MediaRecorder). The stricter `ENGLISH_RULE_IN_PERSON` (3 words, confidence 0.7, 9 letters). The mic is asked for at the
+  Start tap (with the recording, or on its own when not recording); refused / no key / Soniox down → the game plays on.
+- **Who said it** — Soniox could split speakers (diarization), but its speakers are anonymous: one phone can't tell which
+  voice is the host and which the guest, so the room writes every English flag as said by **"someone"**
+  (`attributeInPersonEnglish`; the room refuses an `english` action from the guest page — only the host's phone listens).
+  The stars and the results are exactly the call's: a round with counted English loses one ⭐, "−1 ⭐ for English".
+- **"That wasn't English"** — either phone (`english_dismiss` is in the guest's allowed shapes); the star comes back.
+- **✓ / ● per round** — when a round ends the host's phone sends everything its mic heard during it, his typed dictation
+  answer and the round's kept English (`inPersonRoundToSend`, Lab `InPerson.roundToSend`, parity-tested) to
+  **`POST /api/in-person/:id/game-feedback`** (his own game, cost guard `ai`; one Jev read — a router, never a grade, never
+  blocks): ✓ "Good — move on" / ● "tips after the game, in its 🕘 History". Only on the host's phone.
+- **The feedback after the game** — the items are kept in `call_game_feedback` under the game's id; when the game ends the
+  PlayRoom queues the call queue's `game_feedback` job (`inPerson: true`, 60 s later; the safety net 10 min after a round
+  that left one waiting). The prompt (`GAME_FEEDBACK_SYSTEM_IN_PERSON`) says one phone heard the whole game — the other
+  player (often a native speaker), people nearby and noise — so judge only what the learner most likely said and never
+  nitpick a likely mishearing. There's no lesson page in person: the items land in the game's **🕘 History** (the games
+  menu; docs/VIDEO_CALLS.md "🕘 Game history"), under the play "🤝 In person with Ana". The result page says so.
+- **The guest page** — no new data: the flags (with the caveat) and "That wasn't English", nothing of the feedback. The
+  notice before Ready now says (`transcribed`, a scored game): "📝 What's said in this game is transcribed on Jerome's
+  phone — to catch English (it's a Chinese-only game) and to give Jerome feedback on their Chinese. One phone in a room: it
+  may pick up you and anyone nearby." and the kept line names exactly what is kept: "Your name, your answers in this game,
+  the audio recording and its transcript are kept in Jerome's account."
+- **Cost** — the stream ≈ $0.12 an hour of game (the host's phone only); each round's read ≈ $0.0001; one Claude call per
+  game. The guest can't trigger any of it (no `english` from the guest; no session to call the route).
+- **Analytics** — `in_person.start { …, chinese_only }`, `server.in_person_created { …, chinese_only }`; the game's own
+  `call.game_english`, `call.game_english_dismiss`, `call.game_round_check` from the host's phone. Never the words.
+- **Tests** — `shared/in-person/in-person.test.ts` (start, shapes, "someone", round to send), `play-room.test.ts` ("🇨🇳
+  Chinese only & 🎲 game feedback in person"), `game-feedback.test.ts` (the in-person prompt, the queue message),
+  `cost-guard.test.ts`, `e2e/tests/in-person-feedback.spec.ts`, Lab `InPersonParityTest` (`roundToSend`), Roborazzi
+  `lab-in-person-06`.
 
 ## API
 
 Host (signed in): `GET /api/in-person` (his last 30 games) · `GET /api/in-person/bests` · `POST /api/in-person
-{ activity_id, record }` → `{ game, token, app_url }` · `GET /api/in-person/:id` · `POST /api/in-person/:id/link` →
+{ activity_id, record, chinese_only }` → `{ game, token, app_url }` · `POST /api/in-person/:id/game-feedback` (🎲 a round, cost guard `ai`) · `GET /api/in-person/:id` · `POST /api/in-person/:id/link` →
 `{ token, app_url }` · `POST /api/in-person/:id/join` → `{ ticket, ws_path }` · `POST /api/in-person/:id/end` ·
 `PUT /api/in-person/:id/audio?ms=` (raw) or `POST` (multipart) · `DELETE /api/in-person/:id`.
 Public (before auth): `POST /api/play/join { token }` → `{ ticket, ws_path, game }` · `GET /api/play/:id/ws?ticket=` ·

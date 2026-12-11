@@ -83,7 +83,7 @@ data class InPersonListUi(
 
 data class InPersonListActions(
     val onBack: () -> Unit = {},
-    val onStart: (activityId: String, record: Boolean) -> Unit = { _, _ -> },
+    val onStart: (activityId: String, record: Boolean, chineseOnly: Boolean) -> Unit = { _, _, _ -> },
     val onOpen: (InPersonGameDto) -> Unit = {},
     val onCategory: (String, Int) -> Unit = { _, _ -> },
     /** The games menu opened (🕘 refresh the history). */
@@ -95,6 +95,8 @@ fun InPersonListScreen(ui: InPersonListUi, actions: InPersonListActions, initial
     var picking by remember { mutableStateOf(initialPicker) }
     var chosen by remember { mutableStateOf(initialChosen) }
     var record by remember { mutableStateOf(true) }
+    // 🇨🇳 Chinese only in person: ON by default (the host turns it off here).
+    var chineseOnly by remember { mutableStateOf(true) }
     LabScreen(title = "🤝 Games in person", onBack = actions.onBack) {
         item {
             Text(
@@ -150,10 +152,15 @@ fun InPersonListScreen(ui: InPersonListUi, actions: InPersonListActions, initial
                     val myRole = spec.roleNames.of(CallActivities.otherRole(spec.tutorRole))
                     Text("You play $myRole; they play $guestRole (swap any time).", color = Lab.colors.ink, fontSize = 16.sp)
                     ToggleRow("🎙", "Record the audio on this phone", record, desc = "They’re told before they press Ready. Only you can play it back.") { record = it }
+                    val scored = spec.kind != dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.ROLEPLAY
+                    if (scored) ToggleRow(
+                        "🇨🇳", "Chinese only (English costs a star)", chineseOnly,
+                        desc = "Your phone listens for English while you play — and gives you a quick ✓ / ● per round, with tips after the game in its 🕘 History. ${InPerson.ENGLISH_CAVEAT}",
+                    ) { chineseOnly = it }
                     ui.startError?.let { InlineNotice(it, kind = NoticeKind.Error) }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SecondaryPill("Cancel", enabled = !ui.starting) { chosen = null }
-                        PrimaryPill(if (ui.starting) "Starting…" else "Start · show the QR code", Modifier.weight(1f).testTag("in-person-start"), enabled = !ui.starting) { actions.onStart(id, record) }
+                        PrimaryPill(if (ui.starting) "Starting…" else "Start · show the QR code", Modifier.weight(1f).testTag("in-person-start"), enabled = !ui.starting) { actions.onStart(id, record, chineseOnly && spec.kind != dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.ROLEPLAY) }
                     }
                 }
             }
@@ -183,6 +190,9 @@ data class InPersonGameUi(
     val bests: Map<String, CallGames.GameBest> = emptyMap(),
     /** The new link's QR during the game (after "Remove guest · new link"). */
     val inviteOpen: Boolean = false,
+    /** 🇬🇧 This phone's English check (off | connecting | listening | unavailable…) and 🎲 this round's ✓ / ●. */
+    val englishCheck: String = "off",
+    val roundVerdict: String? = null,
 )
 
 data class InPersonGameActions(
@@ -232,7 +242,10 @@ fun InPersonGameScreen(ui: InPersonGameUi, actions: InPersonGameActions, now: ()
                         modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).bouncyClickable { confirmRelease = true }.padding(horizontal = 8.dp, vertical = 12.dp).testTag("in-person-replace-guest"),
                     )
                 }
-                ActivityTile(ui.session!!, InPerson.HOST, actions.activity.copy(close = { confirmEnd = true }), Modifier.weight(1f), bests = ui.bests)
+                ActivityTile(
+                    ui.session!!, InPerson.HOST, actions.activity.copy(close = { confirmEnd = true }), Modifier.weight(1f), bests = ui.bests,
+                    englishCheck = ui.englishCheck, roundVerdict = ui.roundVerdict, inPerson = true,
+                )
             }
             else -> Lobby(ui, actions)
         }

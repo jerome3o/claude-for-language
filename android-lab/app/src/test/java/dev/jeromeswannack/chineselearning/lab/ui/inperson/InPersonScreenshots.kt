@@ -71,6 +71,28 @@ class InPersonScreenshots : LabScreenshotTest() {
         )
     }
 
+    /** 🇨🇳 Chinese only in person: a flag said by "someone", with the one-phone caveat and "That wasn't English". */
+    @Test fun englishInPerson() = shoot("lab-in-person-06-english-caveat") {
+        val base = CallActivities.start(
+            CallActivities.find("bill-dinner")!!,
+            CallActivities.StartOptions("sess-bill", InPerson.GUEST, InPerson.GUEST, listOf(InPerson.HOST), mapOf(InPerson.HOST to "Jerome", InPerson.GUEST to "Li"), t0, chineseOnly = true),
+        )
+        val s = base.copy(
+            host = InPerson.HOST,
+            names = base.names + (InPerson.SOMEONE to "someone"),
+            english = listOf(dev.jeromeswannack.chineselearning.lab.core.calls.GameEnglishFlag("en3", 0, InPerson.SOMEONE, "how do you say my treat", 5, t0)),
+        )
+        InPersonGameScreen(
+            InPersonGameUi(
+                game = game.copy(status = "playing", activity_id = "bill-dinner", chinese_only = true), info = info, link = link, connected = true,
+                lobby = InPerson.Lobby(status = "playing", guestHere = true, guestReady = true, guestName = "Li", hostHere = true),
+                session = s, englishCheck = "listening",
+            ),
+            InPersonGameActions(),
+            now = { t0 + 83_000 },
+        )
+    }
+
     @Test fun result() = shoot("lab-in-person-05-result") {
         val summary = Json.parseToJsonElement("""{"played":1,"scored":1,"correct":1,"total_rounds":2,"lines":["📞 Booked: 星期六 晚上七点 4位 — 6 / 7 details right"]}""")
         InPersonGameScreen(

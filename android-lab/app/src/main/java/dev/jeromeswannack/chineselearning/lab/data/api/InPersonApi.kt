@@ -23,6 +23,8 @@ data class InPersonGameDto(
     val guest_name: String? = null,
     val status: String = "waiting",
     val record: Boolean = true,
+    /** 🇨🇳 Chinese only (English costs a round a star; this phone listens). */
+    val chinese_only: Boolean = false,
     val created_at: Long = 0,
     val started_at: Long? = null,
     val ended_at: Long? = null,
@@ -36,7 +38,7 @@ data class InPersonGameDto(
 
 @Serializable data class InPersonListDto(val games: List<InPersonGameDto> = emptyList())
 @Serializable data class InPersonBestsDto(val bests: List<CallGames.GameBest> = emptyList())
-@Serializable data class InPersonCreateBody(val activity_id: String, val record: Boolean)
+@Serializable data class InPersonCreateBody(val activity_id: String, val record: Boolean, val chinese_only: Boolean = false)
 @Serializable data class InPersonCreatedDto(val game: InPersonGameDto, val token: String, val app_url: String? = null)
 @Serializable data class InPersonGameEnvelope(val game: InPersonGameDto)
 @Serializable data class InPersonLinkDto(val token: String, val app_url: String? = null)
@@ -47,7 +49,9 @@ private fun path(id: String) = "/api/in-person/${enc(id)}"
 
 suspend fun Api.inPersonGames(): List<InPersonGameDto> = get<InPersonListDto>("/api/in-person").games
 suspend fun Api.inPersonBests(): List<CallGames.GameBest> = get<InPersonBestsDto>("/api/in-person/bests").bests
-suspend fun Api.createInPersonGame(activityId: String, record: Boolean): InPersonCreatedDto = post("/api/in-person", InPersonCreateBody(activityId, record))
+suspend fun Api.createInPersonGame(activityId: String, record: Boolean, chineseOnly: Boolean = false): InPersonCreatedDto = post("/api/in-person", InPersonCreateBody(activityId, record, chineseOnly))
+/** 🎲 A finished round from this (the host's) phone → its ✓ / ● (POST /api/in-person/:id/game-feedback); the details land in the game's history. */
+suspend fun Api.postInPersonGameRound(id: String, body: GameRoundBody): GameRoundResultDto = post(path(id) + "/game-feedback", body)
 suspend fun Api.inPersonGame(id: String): InPersonGameDto = get<InPersonGameEnvelope>(path(id)).game
 suspend fun Api.newInPersonLink(id: String): InPersonLinkDto = post(path(id) + "/link")
 suspend fun Api.joinInPersonGame(id: String): InPersonJoinDto = post(path(id) + "/join")
