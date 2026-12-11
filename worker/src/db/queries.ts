@@ -3725,6 +3725,131 @@ export async function setNoteSentenceAudio(
   // (Devices get the whole note's rows whenever one of them changed: getNoteSentencesForUser.)
 }
 
+/**
+ * New punctuation for a note's card sentence (the comma repair, services/sentence-commas — called only by the
+ * content service's `repunctuateSentence`), only while it still says `from`. `pinyin` null = leave the pinyin.
+ * The card row follows (db/card-sentence.ts; a set row now saying the same is merged into it). True = written.
+ */
+export async function repunctuateNoteClue(db: D1Database, noteId: string, from: string, hanzi: string, pinyin: string | null): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `UPDATE notes SET sentence_clue = ?, sentence_clue_pinyin = CASE WHEN ? IS NULL THEN sentence_clue_pinyin ELSE ? END,
+              updated_at = datetime('now')
+        WHERE id = ? AND sentence_clue = ?`
+    )
+    .bind(hanzi, pinyin, pinyin, noteId, from)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return false;
+  await syncCardSentences(db, [noteId]);
+  await db.prepare("UPDATE decks SET updated_at = datetime('now') WHERE id = (SELECT deck_id FROM notes WHERE id = ?)").bind(noteId).run();
+  return true;
+}
+
+/**
+ * New punctuation for one set row (the comma repair; content service only), only while it still says `from`.
+ * Every row of the note is touched (devices replace a note's rows from any sync that mentions it); a row now
+ * saying exactly the card sentence is merged into the card row. Returns the note id, or null when not written.
+ */
+export async function repunctuateNoteSentence(db: D1Database, sentenceId: string, from: string, hanzi: string, pinyin: string | null): Promise<string | null> {
+  const now = new Date().toISOString();
+  const res = await db
+    .prepare(
+      `UPDATE note_sentences SET hanzi = ?, pinyin = CASE WHEN ? IS NULL THEN pinyin ELSE ? END, updated_at = ?
+        WHERE id = ? AND is_card = 0 AND hanzi = ?`
+    )
+    .bind(hanzi, pinyin, pinyin, now, sentenceId, from)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return null;
+  const row = await db.prepare('SELECT note_id FROM note_sentences WHERE id = ?').bind(sentenceId).first<{ note_id: string }>();
+  if (!row) return null;
+  await db.prepare('UPDATE note_sentences SET updated_at = ? WHERE note_id = ?').bind(now, row.note_id).run();
+  await syncCardSentences(db, [row.note_id]);
+  return row.note_id;
+}
+
+/**
+ * A card sentence rewritten without its stray foreign word (the sentence repair; content service only): text,
+ * pinyin and English, only while it still says `from`. True = written.
+ */
+export async function rewriteNoteClue(db: D1Database, noteId: string, from: string, hanzi: string, pinyin: string, translation: string | null): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `UPDATE notes SET sentence_clue = ?, sentence_clue_pinyin = ?, sentence_clue_translation = COALESCE(?, sentence_clue_translation),
+              updated_at = datetime('now')
+        WHERE id = ? AND sentence_clue = ?`
+    )
+    .bind(hanzi, pinyin, translation, noteId, from)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return false;
+  await syncCardSentences(db, [noteId]);
+  await db.prepare("UPDATE decks SET updated_at = datetime('now') WHERE id = (SELECT deck_id FROM notes WHERE id = ?)").bind(noteId).run();
+  return true;
+}
+
+/**
+ * One set row rewritten without its stray foreign word (content service only): text, pinyin, English; its cached
+ * breakdown dropped (the words changed). Every row of the note and the note are touched. Note id, or null.
+ */
+export async function rewriteNoteSentence(db: D1Database, sentenceId: string, from: string, hanzi: string, pinyin: string, translation: string | null): Promise<string | null> {
+  const now = new Date().toISOString();
+  const res = await db
+    .prepare(
+      `UPDATE note_sentences SET hanzi = ?, pinyin = ?, translation = COALESCE(?, translation), explanation = NULL, updated_at = ?
+        WHERE id = ? AND is_card = 0 AND hanzi = ?`
+    )
+    .bind(hanzi, pinyin, translation, now, sentenceId, from)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return null;
+  const row = await db.prepare('SELECT note_id FROM note_sentences WHERE id = ?').bind(sentenceId).first<{ note_id: string }>();
+  if (!row) return null;
+  await db.prepare('UPDATE note_sentences SET updated_at = ? WHERE note_id = ?').bind(now, row.note_id).run();
+  await syncCardSentences(db, [row.note_id]);
+  return row.note_id;
+}
+
+/**
+ * Drop a card sentence that could not be repaired (content service only), only while it still says `from`: the
+ * note keeps no example sentence (its card row goes, the other rows are touched). Returns the old clip key to
+ * clean up, '' when there was none, or null when nothing was written.
+ */
+export async function dropNoteClue(db: D1Database, noteId: string, from: string): Promise<string | null> {
+  const before = await db.prepare('SELECT sentence_clue_audio_url FROM notes WHERE id = ? AND sentence_clue = ?').bind(noteId, from).first<{ sentence_clue_audio_url: string | null }>();
+  if (!before) return null;
+  const res = await db
+    .prepare(
+      `UPDATE notes SET sentence_clue = NULL, sentence_clue_pinyin = NULL, sentence_clue_translation = NULL, sentence_clue_audio_url = NULL,
+              sentence_clue_audio_provider = NULL, sentence_clue_audio_voice = NULL, sentence_clue_audio_model = NULL,
+              sentence_clue_audio_settings = NULL, updated_at = datetime('now')
+        WHERE id = ? AND sentence_clue = ?`
+    )
+    .bind(noteId, from)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return null;
+  await syncCardSentences(db, [noteId]);
+  await db.prepare("UPDATE decks SET updated_at = datetime('now') WHERE id = (SELECT deck_id FROM notes WHERE id = ?)").bind(noteId).run();
+  return before.sentence_clue_audio_url ?? '';
+}
+
+/**
+ * Drop one set row that could not be repaired (content service only), only while it still says `from`. The note
+ * and its other rows are touched (devices replace a note's rows from a sync). Returns the old clip key ('' = none),
+ * or null when nothing was deleted.
+ */
+export async function dropNoteSentence(db: D1Database, sentenceId: string, from: string): Promise<string | null> {
+  const row = await db
+    .prepare('SELECT note_id, audio_url FROM note_sentences WHERE id = ? AND is_card = 0 AND hanzi = ?')
+    .bind(sentenceId, from)
+    .first<{ note_id: string; audio_url: string | null }>();
+  if (!row) return null;
+  const res = await db.prepare('DELETE FROM note_sentences WHERE id = ? AND is_card = 0 AND hanzi = ?').bind(sentenceId, from).run();
+  if ((res.meta?.changes ?? 0) === 0) return null;
+  await db.batch([
+    db.prepare('UPDATE note_sentences SET updated_at = ? WHERE note_id = ?').bind(new Date().toISOString(), row.note_id),
+    db.prepare("UPDATE notes SET updated_at = datetime('now') WHERE id = ?").bind(row.note_id),
+  ]);
+  return row.audio_url ?? '';
+}
+
 // ============ Audio quality (which provider made each clip) ============
 
 export interface AudioQualityCounts {

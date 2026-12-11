@@ -18,6 +18,7 @@
  */
 import type Anthropic from '@anthropic-ai/sdk';
 import { CARD_STANDARD, cardTextProblems } from '@shared/cards/standard';
+import { sentenceScriptProblem } from '@shared/cards/sentenceScript';
 import { normalizeHanziAnswer } from '@shared/lesson/answer-check';
 import { wordFacts, wordStatusIndex } from '@shared/conversation';
 import { segmentTexts } from '@shared/chinese/segment';
@@ -323,7 +324,7 @@ export function withRealLineClue<T extends Pick<RecordingCardItem, 'hanzi' | 'se
   if (!line) return card;
   const text = line.text.trim();
   if (!text || text === card.hanzi || !text.includes(card.hanzi) || Array.from(text).length > MAX_CLUE_CHARS) return card;
-  if (cardTextProblems({ sentence_clue: text }).length > 0) return card;
+  if (cardTextProblems({ sentence_clue: text }).length > 0 || sentenceScriptProblem(text, { word: card.hanzi })) return card;
   const same = (card.sentence_clue ?? '').trim() === text;
   return {
     ...card,

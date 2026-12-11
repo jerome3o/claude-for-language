@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { CARD_STANDARD, EXPLANATION_FIELD_DESCRIPTION, cardTextProblems } from '@shared/cards/standard';
+import { sentenceScriptProblem } from '@shared/cards/sentenceScript';
 import { applyYiBuToneChanges } from '@shared/pinyin/toneChange';
 
 /**
@@ -74,7 +75,8 @@ export function mergeEnrichment(inputs: EnrichInput[], raw: RawEnrichment[]): En
       const ok =
         candidate &&
         candidate.includes(w.hanzi.trim()) &&
-        cardTextProblems({ sentence_clue: candidate }).length === 0;
+        cardTextProblems({ sentence_clue: candidate }).length === 0 &&
+        !sentenceScriptProblem(candidate, { word: w.hanzi });
       if (ok) {
         sentence_clue = candidate;
         sentence_clue_pinyin = applyYiBuToneChanges(candidate, str(got?.sentence_clue_pinyin));
