@@ -3,11 +3,14 @@
  * audio cache — offline on the train), his answers (Dexie `toneEarResults`, they bring missed pairs and tones back),
  * the In a sentence frames (fetched from POST /api/tone-ear/sentences when online, kept in `toneEarSentences`, their
  * practice-TTS clips cached like every lesson clip), and the per-device settings + bests (localStorage).
+ * Every answer also waits in `toneEarOutbox` until the sync (or the end of the round) uploads it to
+ * POST /api/me/tone-ear/answers (idempotent by id) — Claude reads them through MCP `get_my_tone_ear_results`.
  * The round itself is shared/tones (`buildToneRound`), the same on the Lab app.
  */
 import {
-  TONE_HISTORY_MAX, TONE_MODES, isNewToneBest,
-  type ToneDrillNote, type ToneMode, type ToneQuestion, type ToneResult, type ToneScore, type ToneSentenceSet,
+  TONE_HISTORY_MAX, TONE_MODES, isNewToneBest, toneLegacyAnswer,
+  type ToneDrillNote, type ToneEarAnswer, type ToneMode, type ToneNote, type ToneQuestion, type ToneResult, type ToneScore,
+  type ToneSentenceSet,
 } from '@shared/tones';
 import { db } from '../db/database';
 import { API_BASE, authEvents, getAuthHeaders } from '../api/client';
@@ -114,6 +117,120 @@ export async function recordToneResult(r: ToneResult): Promise<void> {
     }
   } catch (e) {
     console.warn('[toneEar] result not kept', e);
+  }
+}
+
+/** A fresh answer id (the device result and the uploaded answer share it). */
+export function newToneAnswerId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `te-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+/**
+ * One answer: kept on the device (it steers later rounds) and queued for upload. Local writes only — the upload runs
+ * in the background sync or after the round (`flushToneEarOutbox`) — the round itself never calls the network.
+ */
+export async function recordToneAnswer(result: ToneResult, answer: ToneEarAnswer): Promise<void> {
+  try {
+    await db.toneEarOutbox.put(answer);
+  } catch (e) {
+    console.warn('[toneEar] answer not queued', e);
+  }
+  await recordToneResult(result);
+}
+
+const LEGACY_KEY = 'tone-ear-legacy-queued-v1';
+
+/**
+ * Once per device: the answers kept here before answers were synced (Dexie `toneEarResults`) go into the outbox
+ * (`toneLegacyAnswer`: their stored id, the hanzi from his notes). An answer already waiting keeps its full version;
+ * the server lets a full answer replace a legacy copy of itself, so the order never matters.
+ */
+export async function queueLegacyToneAnswers(): Promise<number> {
+  try {
+    if (localStorage.getItem(LEGACY_KEY)) return 0;
+  } catch {
+    /* no storage: queue again (the server dedupes) */
+  }
+  const [results, notes] = await Promise.all([db.toneEarResults.toArray(), db.notes.toArray()]);
+  const mine: ToneNote[] = notes.map((n) => ({ id: n.id, hanzi: n.hanzi, pinyin: n.pinyin, english: n.english }));
+  const answers = results.map((r) => toneLegacyAnswer(r, mine, 'web'));
+  let queued = 0;
+  if (answers.length) {
+    await db.transaction('rw', db.toneEarOutbox, async () => {
+      const waiting = new Set(await db.toneEarOutbox.toCollection().primaryKeys());
+      const fresh = answers.filter((a) => !waiting.has(a.id));
+      queued = fresh.length;
+      if (fresh.length) await db.toneEarOutbox.bulkPut(fresh);
+    });
+  }
+  try {
+    localStorage.setItem(LEGACY_KEY, new Date().toISOString());
+  } catch {
+    /* see above */
+  }
+  return queued;
+}
+
+const UPLOAD_BATCH = 200;
+let flushing: Promise<{ sent: number; remaining: number }> | null = null;
+
+/**
+ * Upload the waiting answers, oldest first, in batches (sync, the end of a round). The ones the server stored or
+ * refused as malformed leave the outbox; a network / server error keeps the rest for next time. Never throws.
+ */
+export function flushToneEarOutbox(): Promise<{ sent: number; remaining: number }> {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    let sent = 0;
+    try {
+      await queueLegacyToneAnswers().catch((e) => console.warn('[toneEar] legacy answers not queued', e));
+      for (let round = 0; round < 50; round++) {
+        const batch = await db.toneEarOutbox.orderBy('answered_at').limit(UPLOAD_BATCH).toArray();
+        if (!batch.length) break;
+        let res: Response;
+        try {
+          res = await fetch(`${API_BASE}/api/me/tone-ear/answers`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+            body: JSON.stringify({ answers: batch }),
+          });
+        } catch {
+          break; // offline: next time
+        }
+        if (res.status === 401) {
+          authEvents.onUnauthorized();
+          break;
+        }
+        if (!res.ok) break;
+        const body = (await res.json().catch(() => null)) as { accepted?: string[]; rejected?: string[] } | null;
+        const done = [...(body?.accepted ?? []), ...(body?.rejected ?? [])];
+        if (!done.length) break;
+        await db.toneEarOutbox.bulkDelete(done);
+        sent += body?.accepted?.length ?? 0;
+      }
+    } catch (e) {
+      console.warn('[toneEar] answers not uploaded', e);
+    }
+    return { sent, remaining: await pendingToneEarCount() };
+  })();
+  const p = flushing;
+  void p.finally(() => {
+    if (flushing === p) flushing = null;
+  });
+  return p;
+}
+
+/** Answers waiting to upload (asked before signing out / switching account). */
+export async function pendingToneEarCount(): Promise<number> {
+  try {
+    return await db.toneEarOutbox.count();
+  } catch {
+    return 0;
   }
 }
 

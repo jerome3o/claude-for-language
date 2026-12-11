@@ -112,6 +112,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'in_person_games', sql: `DELETE FROM in_person_games WHERE host_id = ?1` },
   // 🎧 Tone ear's sentence frames per tone-mate group (migration 0179).
   { label: 'tone_ear_sentences', sql: `DELETE FROM tone_ear_sentences WHERE user_id = ?1` },
+  // 🎧 Tone ear answers uploaded by the devices (migration 0191).
+  { label: 'tone_ear_answers', sql: `DELETE FROM tone_ear_answers WHERE user_id = ?1` },
 
   // Video calls (no foreign keys): segments → chunks → pieces → calls.
   // 🎧 Real voices lesson sources of those pieces (ref 'call:<piece id>').
@@ -131,7 +133,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'card_flags', sql: `DELETE FROM card_flags WHERE student_id = ?1 OR tutor_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'deck_check_jobs', sql: `DELETE FROM deck_check_jobs WHERE user_id = ?1 OR deck_owner_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'explanation_rewrite_jobs', sql: `DELETE FROM explanation_rewrite_jobs WHERE user_id = ?1` },
-  // Putting clause commas back (migration 0189): runs the user started or that looked at their sentences.
+  // Putting clause commas back (migration 0190): runs the user started or that looked at their sentences.
   { label: 'sentence_comma_runs', sql: `DELETE FROM sentence_comma_runs WHERE started_by = ?1 OR scope_user_id = ?1` },
   { label: 'tutor_note_jobs', sql: `DELETE FROM tutor_note_jobs WHERE tutor_id = ?1 OR student_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'notifications', sql: `DELETE FROM notifications WHERE user_id = ?1 OR relationship_id IN ${REL} OR homework_id IN ${HOMEWORK}` },

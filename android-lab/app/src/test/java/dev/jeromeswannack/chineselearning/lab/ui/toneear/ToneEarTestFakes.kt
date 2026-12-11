@@ -1,6 +1,7 @@
 package dev.jeromeswannack.chineselearning.lab.ui.toneear
 
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneEar
+import dev.jeromeswannack.chineselearning.lab.core.tones.ToneEarAnswer
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneFill
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneNote
 import dev.jeromeswannack.chineselearning.lab.core.tones.ToneQuestion
@@ -68,6 +69,10 @@ class FakeToneEarHost(
     val played = ArrayList<Pair<String, Float>>()
     val tracked = ArrayList<Pair<String, Map<String, Any?>>>()
     val recorded = ArrayList<ToneResult>()
+    /** The answers queued for upload, and how often the round asked for the upload. */
+    val answers = ArrayList<ToneEarAnswer>()
+    var uploads = 0
+    private var ids = 0
     val bests = HashMap<String, ToneScore>()
     var settings = ToneEarSettings()
     var misses = 0
@@ -78,7 +83,13 @@ class FakeToneEarHost(
     override suspend fun loadSentences() = sentences
     override suspend fun refreshSentences(): ToneSentenceStatus? { refreshed++; return if (online) ToneSentenceStatus(1, sentences.size) else null }
     override suspend fun history() = recorded.toList()
-    override suspend fun record(result: ToneResult) { recorded += result }
+    override suspend fun record(result: ToneResult, answer: ToneEarAnswer) {
+        recorded += result
+        answers += answer
+    }
+    override fun uploadAnswers() { uploads++ }
+    override fun newId() = "id-${++ids}"
+    override fun tzOffsetMin(at: Long) = 780
     override fun prefetch(questions: List<ToneQuestion>, audio: Map<String, String>) {}
     override fun online() = online
     override fun now() = clock()

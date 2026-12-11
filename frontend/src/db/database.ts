@@ -830,6 +830,8 @@ export class ChineseLearningDB extends Dexie {
   /** 🎧 Tone ear (docs/TONES.md): his answers (they steer later rounds) and the In a sentence frames per group. */
   toneEarResults!: Table<import('@shared/tones').ToneResult, string>;
   toneEarSentences!: Table<import('../services/toneEar').LocalToneSentenceSet, string>;
+  /** 🎧 Tone ear answers waiting to upload (services/toneEar.ts `flushToneEarOutbox`; POST /api/me/tone-ear/answers). */
+  toneEarOutbox!: Table<import('@shared/tones').ToneEarAnswer, string>;
 
   // Debug tables
   syncLogs!: Table<SyncLogEntry, string>;
@@ -1341,6 +1343,11 @@ export class ChineseLearningDB extends Dexie {
     this.version(38).stores({
       toneEarResults: 'id, at',
       toneEarSentences: 'groupKey',
+    });
+    // v39: 🎧 Tone ear answers waiting to upload (docs/TONES.md "Answers on the server") — every answer, sent by the
+    // background sync and at the end of a round (a round never waits on it); the answers kept before this are queued once (`queueLegacyToneAnswers`).
+    this.version(39).stores({
+      toneEarOutbox: 'id, answered_at',
     });
   }
 }
