@@ -58,7 +58,7 @@ function validateFill(raw: unknown): FilledCard {
     sentence_translation: str('sentence_translation'),
   };
   if (!card.explanation) throw new Error('explanation is empty');
-  const problems = esCardTextProblems({ meaning: card.meaning, sentence_clue: card.sentence, sentence_clue_translation: card.sentence_translation });
+  const problems = esCardTextProblems({ meaning: card.meaning, explanation: card.explanation, sentence_clue: card.sentence, sentence_clue_translation: card.sentence_translation });
   if (!card.sentence) problems.push({ field: 'sentence_clue', message: 'the example sentence is empty' });
   if (problems.length) throw new Error(problems.map((p) => p.message).join('; '));
   return card;

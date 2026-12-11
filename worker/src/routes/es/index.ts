@@ -7,11 +7,13 @@
  *   GET  /api/es/me                → the es account: id, email, name, picture_url, app, study_lang,
  *                                    support_lang, voice + voices, is_admin, the study settings
  *   PUT  /api/es/me                { voice } → the es-ES voice her clips are made in
- *   POST /api/es/notes             { spanish, meaning?, explanation?, sentence?, sentence_translation?,
+ *   POST /api/es/notes             { spanish, meaning?, english?, explanation?, sentence?, sentence_translation?,
  *                                    deck_id? } → 201 { note (with its 3 cards), deck, filled }:
  *                                    Claude fills the empty fields (Spanish card standard), the
  *                                    content service stores it, es-jobs makes its es-ES clips
  *   GET  /api/es/voices/samples    (admin) → { text, samples: [{ voice, label, gender, url }] }
+ *   /api/es/decks, GET /api/es/notes, /api/es/notes/batch, /api/es/study-today
+ *                                    her library for her own Claude (routes/es/library.ts)
  *   …    /api/es/roleplay/*        情景对话 voice role-play (routes/es/roleplay.ts)
  *   /api/es/captures/*             「我没说出口的话」(routes/es/captures.ts)
  *   /api/es/monologue/*            一分钟独白 the one-minute monologue (routes/es/monologue.ts)
@@ -31,6 +33,7 @@ import { esVoiceSamples } from '../../services/es/tts';
 import { WRONG_APP_BODY } from '../../services/es/app-guard';
 import { getStudyBudgetInfo } from '../../db/queries';
 import { getDayRolloverHour } from '../../services/study-day';
+import esLibrary from './library';
 import roleplayRoutes from './roleplay';
 import esCaptures from './captures';
 import esMonologue from './monologue';
@@ -97,6 +100,7 @@ es.put('/me', async (c) => {
 interface CreateEsNoteBody {
   spanish?: unknown;
   meaning?: unknown;
+  english?: unknown;
   explanation?: unknown;
   sentence?: unknown;
   sentence_translation?: unknown;
@@ -131,6 +135,8 @@ es.post('/notes', async (c) => {
     ...(draft.meaning ? { meaning: draft.meaning } : {}),
     ...(draft.sentence ? { sentence_clue: draft.sentence } : {}),
     ...(draft.sentence_translation ? { sentence_clue_translation: draft.sentence_translation } : {}),
+    ...(str(body.english) ? { english: str(body.english) } : {}),
+    ...(draft.explanation ? { explanation: draft.explanation } : {}),
   });
   if (given.length) return c.json({ error: given.map((p) => p.message).join('; '), problems: given }, 400);
 
@@ -156,6 +162,8 @@ es.post('/notes', async (c) => {
     }
   }
 
+  // The English gloss is never Claude's to write here: kept as she gave it (or none).
+  input = { ...input, english: str(body.english) };
   try {
     const { note, deck } = await createEsNote(c.env, user, str(body.deck_id), input, { bg: background(c) });
     return c.json({ note, deck: { id: deck.id, name: deck.name }, filled }, 201);
@@ -165,6 +173,8 @@ es.post('/notes', async (c) => {
   }
 });
 
+// Her library for her own Claude (MCP `/es/mcp`): decks, notes list / search, cards in bulk, study today.
+es.route('/', esLibrary);
 // 「我没说出口的话」What I couldn't say (routes/es/captures.ts).
 es.route('/captures', esCaptures);
 

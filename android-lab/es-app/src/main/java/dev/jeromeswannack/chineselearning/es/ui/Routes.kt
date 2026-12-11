@@ -82,14 +82,15 @@ fun HomeRoute(
     )
 }
 
-/** Map a card + its note to what the card shows (the Spanish app's use of the note columns). */
-fun studyCardUi(card: QueueCard, note: NoteEntity?): StudyCardUi = StudyCardUi(
+/** Map a card + its note (+ its English gloss) to what the card shows (the Spanish app's use of the note columns). */
+fun studyCardUi(card: QueueCard, note: NoteEntity?, english: String? = null): StudyCardUi = StudyCardUi(
     cardType = card.cardType,
     spanish = note?.hanzi.orEmpty(),
     meaning = note?.english.orEmpty(),
     explanation = note?.funFacts,
     sentence = note?.sentenceClue,
     hasAudio = !note?.audioUrl.isNullOrBlank(),
+    english = english,
 )
 
 @Composable

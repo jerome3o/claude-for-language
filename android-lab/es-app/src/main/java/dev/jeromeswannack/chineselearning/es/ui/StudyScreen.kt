@@ -40,7 +40,8 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 /**
  * One card of a Spanish note. The note's columns as the Spanish app uses them: [spanish] (note.hanzi),
  * [meaning] in Chinese (note.english), [explanation] in Chinese (note.fun_facts), [sentence] a short
- * Spanish sentence (note.sentence_clue).
+ * Spanish sentence (note.sentence_clue), [english] an optional English gloss (note english_gloss), shown
+ * small under the Chinese meaning on the back.
  */
 data class StudyCardUi(
     val cardType: String,
@@ -49,6 +50,7 @@ data class StudyCardUi(
     val explanation: String? = null,
     val sentence: String? = null,
     val hasAudio: Boolean = false,
+    val english: String? = null,
 )
 
 /** [intervals] = the four rating buttons' next intervals (core CardScheduler.intervalPreviews), Chinese. */
@@ -160,15 +162,27 @@ private fun CardFront(card: StudyCardUi, actions: StudyActions) {
 @Composable
 private fun CardBack(card: StudyCardUi, actions: StudyActions) {
     when (card.cardType) {
-        CardTypes.HANZI_TO_MEANING -> BigText(card.meaning, small = true)
+        CardTypes.HANZI_TO_MEANING -> {
+            BigText(card.meaning, small = true)
+            EnglishGloss(card.english)
+        }
         else -> {
             BigText(card.spanish)
             if (card.cardType == CardTypes.MEANING_TO_HANZI) PlayButton(card, actions)
             Text(card.meaning, style = MaterialTheme.typography.titleLarge, color = Lab.colors.ink, textAlign = TextAlign.Center)
+            EnglishGloss(card.english)
         }
     }
     card.sentence?.takeIf { it.isNotBlank() }?.let { Labelled(Zh.STUDY_EXAMPLE, it) }
     card.explanation?.takeIf { it.isNotBlank() }?.let { Labelled(Zh.STUDY_EXPLANATION, it) }
+}
+
+/** The English gloss, small and quiet under the Chinese meaning (nothing when the note has none). */
+@Composable
+internal fun EnglishGloss(english: String?) {
+    val text = english?.trim().orEmpty()
+    if (text.isEmpty()) return
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = Lab.colors.muted, textAlign = TextAlign.Center, modifier = Modifier.testTag("english-gloss"))
 }
 
 @Composable

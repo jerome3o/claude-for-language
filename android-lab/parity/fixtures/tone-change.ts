@@ -12,7 +12,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pinyin } from 'pinyin-pro';
-import { applyYiBuToneChanges, syllableTone } from '../../../shared/pinyin/toneChange';
+import { applyYiBuToneChanges, pinyinSyllables, syllableTone } from '../../../shared/pinyin/toneChange';
 
 const OUT = process.argv[2];
 if (!OUT) throw new Error('usage: tone-change <out-dir>');
@@ -110,5 +110,12 @@ for (const text of corpus()) {
 
 const tones = ['mā', 'má', 'mǎ', 'mà', 'ma', 'lǜ', 'LǛ', 'Ā', 'yi', 'ê', 'é', 'ǖe', 'xx', ''].map(s => ({ s, tone: syllableTone(s) }));
 
-writeFileSync(join(OUT, 'tone-change.json'), JSON.stringify({ cases, auto, tones }));
+/** The syllable cutter: erhua vs an "r" initial (shēngrì = shēng|rì), apostrophes, capitals, junk. */
+const syllables = [
+  'shēngrì', 'Shēngrì', 'shēngrì kuàilè', 'nǎr', 'yìdiǎnr', 'wánr', 'yíhuìr', 'huārduō', 'rènshi', 'érqiě', 'érzi', 'rè',
+  'Rìběn', 'èrshí', "nǚ'ér", 'Ěrduo', 'zhèr', 'shēngrì dàngāo', 'jīnrì', 'mínrè', 'ménrén', 'huánrào', 'dǎoháng', "Xī'ān",
+  'píngān', 'nǐ hǎo', 'ni3 hao3', 'xx', '', 'yī èr sān', 'zhèr de', 'yìdiǎnr ba', 'wánrwánr',
+].map((s) => ({ s, out: pinyinSyllables(s) }));
+
+writeFileSync(join(OUT, 'tone-change.json'), JSON.stringify({ cases, auto, tones, syllables }));
 console.log(`tone-change: ${cases.length} cases, ${auto.length} auto-pinyin strings`);

@@ -106,6 +106,8 @@ const AI_PATHS: RegExp[] = [
   // The Spanish app (docs/SPANISH_APP.md): a new Spanish note — Claude fills its empty fields (one
   // structured call), then its es-ES clips are made on es-jobs.
   /^\/api\/es\/notes$/,
+  // …and her Claude's cards in bulk (MCP es_add_cards; ≤ 50 notes a call, each one's es-ES clips on es-jobs).
+  /^\/api\/es\/notes\/batch$/,
   // 情景对话 (routes/es/roleplay.ts): a new role-play (Claude's opening line + its es-ES clip), each
   // spoken turn (a Claude line + its clip), "结束" (the correction summary).
   /^\/api\/es\/roleplay$/,
@@ -158,6 +160,8 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/clips\/generate$/,
   // Rewriting card explanations: a dry run rewrites a sample, applying starts a job (services/explanation-rewrite.ts).
   /^\/api\/me\/notes\/rewrite-explanations$/,
+  // Tone check calibration (admin): a job rendering ~200 MiniMax clips and scoring them with Azure.
+  /^\/api\/admin\/tone-check\/calibrate$/,
   /^\/api\/clips\/[^/]+\/(learn-more|retry)$/,
 ];
 

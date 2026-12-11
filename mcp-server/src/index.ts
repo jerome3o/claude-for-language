@@ -26,6 +26,7 @@ function introWarningText(spec: unknown): string {
 }
 import { createOAuthApp } from "./oauth/handler.js";
 import { providerCache } from "./oauth/provider.js";
+import { SpanishLearningMCP } from './es-server.js';
 
 import type { Env, Props } from './types.js';
 import { ApiClient, ApiError } from './api.js';
@@ -43,6 +44,7 @@ import { UPDATE_STUDENT_COPIES, updateStudentCopies } from './tools/student-copi
 import { registerAdminTools } from './tools/admin.js';
 import { registerDebugTools } from './tools/debug.js';
 import { registerTranscriptTimingTools } from './tools/transcript-timing.js';
+import { registerToneCheckTools } from './tools/tone-check.js';
 import { registerRealVoicesTools } from './tools/real-voices.js';
 import { registerUsageTools } from './tools/usage.js';
 import { registerSecurityTools } from './tools/security.js';
@@ -146,6 +148,9 @@ export class ChineseLearningMCPv2 extends McpAgent<Env, Record<string, never>, P
   );
 
   async init() {
+    // The OAuth layer already refuses a Spanish-app grant here (token audience + requireLiveUser);
+    // never register a tool for one that slipped through (the mirror of SpanishLearningMCP.init).
+    if (this.props?.app === 'es') return;
     const userId = this.props!.userId;
     // Every write to decks / notes / cards goes through the main API as this
     // user (the worker's content service owns card generation, tombstones,
@@ -1409,6 +1414,8 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
     registerDebugTools(ctx);
     // Is a podcast's / Watch video's transcript timed right? (admin; docs/PODCASTS.md "Checking the timing").
     registerTranscriptTimingTools(ctx);
+    // Calibrating the study tone check from native-like MiniMax clips (admin; docs/STUDY_SESSION.md "Tone check").
+    registerToneCheckTools(ctx);
     registerRealVoicesTools(ctx);
     // Usage analytics: who used which feature, timelines, errors, AI cost (admin only; docs/ANALYTICS.md).
     registerUsageTools(ctx);
@@ -1442,12 +1449,21 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
   }
 }
 
-// OAuth (approval page → Google → existing accounts only) around the /mcp
-// endpoint: src/oauth/. The provider is built per origin so its canonical
-// resource is `<origin>/mcp` in production and under `wrangler dev`.
+// The Spanish app's connector (西语口语, `/es/mcp`): its own agent class and tools (src/es-server.ts).
+export { SpanishLearningMCP } from './es-server.js';
+
+// OAuth (approval page → Google → existing accounts only) around the two MCP
+// endpoints (src/oauth/, docs/MCP.md "Two connectors"): `/mcp` = the Chinese
+// app's account, exactly as before; `/es/mcp` = the Spanish app's account.
+// The provider is built per origin so its canonical resources are
+// `<origin>/mcp` and `<origin>/es/mcp` in production and under `wrangler dev`.
+type McpHandler = Parameters<typeof providerCache>[0]['zh'];
 const oauthApp = createOAuthApp();
 const providerFor = providerCache(
-  ChineseLearningMCPv2.serve("/mcp") as unknown as Parameters<typeof providerCache>[0],
+  {
+    zh: ChineseLearningMCPv2.serve("/mcp") as unknown as McpHandler,
+    es: SpanishLearningMCP.serve("/es/mcp", { binding: "MCP_ES_OBJECT" }) as unknown as McpHandler,
+  },
   // Hono's fetch signature is narrower than ExportedHandler's; same contract at runtime.
   oauthApp as unknown as Parameters<typeof providerCache>[1],
 );

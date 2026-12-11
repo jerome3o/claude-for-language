@@ -69,7 +69,9 @@ CLAUDE.md keeps the rules in short; this is the full reference.
   devices** (Settings, web `components/settings/SignOutSection.tsx` + Lab `SettingsScreen`, in-page
   confirm): `POST /api/auth/logout-all` → `{ signed_out }`, every `auth_sessions` row of the account — and Claude's MCP
   connection: it writes `users.mcp_revoked_at` (migration 0147), and the MCP worker refuses + revokes every OAuth
-  grant made before it (`grantStatus` in `mcp-server/src/oauth/users.ts`; grants carry `props.grantedAt`).
+  grant made before it (`grantStatus` in `mcp-server/src/oauth/users.ts`; grants carry `props.grantedAt`). The
+  same holds per app: `logout-all` with a Spanish-app session stamps the es row, which disconnects the Spanish
+  connector (`/es/mcp`, docs/MCP.md "Two connectors") and only it (the es app has no button for it yet).
 - E2E: `POST /api/test/auth-code { email, challenge, client?, app? }` mints a code without Google (Lab
   `AuthContractTest`, hand-run checks).
 - **One account per (e-mail, app)** (Dec 2026, docs/SPANISH_APP.md "Accounts"): `users.app` 'zh' (this app:

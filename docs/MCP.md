@@ -18,6 +18,58 @@ metadata / issuer follow it) and Google is sent `<origin>/callback` (`oauth/hand
 host it was made on: a connector added with one URL keeps using that URL. The tools still call the API on its
 workers.dev host (`apiBaseUrl`, server-to-server).
 
+### Two connectors: the Chinese app (`/mcp`) and the Spanish app (`/es/mcp`)
+
+An account is (e-mail, app) (docs/SPANISH_APP.md "Accounts"), so the same Google e-mail can have a Chinese-app
+account and a Spanish-app (西语口语) account. The worker serves one MCP endpoint per app, on every host:
+
+| Connector URL | Account | Tools |
+|---|---|---|
+| `https://mcp.jeromelanguage.com/mcp`, `https://chinese-learning-mcp.jeromeswannack.workers.dev/mcp` | the **Chinese** app's (`users.app = 'zh'`) — exactly as before | everything below (`ChineseLearningMCPv2`) |
+| `https://mcp.jeromelanguage.com/es/mcp`, `https://chinese-learning-mcp.jeromeswannack.workers.dev/es/mcp` | the **Spanish** app's (`users.app = 'es'`, matched by google id, else by `app_email` when Google verified it) | only the `es_*` tools (`SpanishLearningMCP`, `src/es-server.ts`, `src/tools/es.ts`) |
+
+**How the app is chosen and kept apart** (`src/oauth/provider.ts`): one authorization server per origin (issuer
+`<origin>`; `/authorize`, `/token`, `/register`, `/callback` and both metadata documents unchanged) with TWO
+protected resources, `<origin>/mcp` and `<origin>/es/mcp` (`OAuthAuthorizationServer` + one `OAuthResourceServer`
+each, `@cloudflare/workers-oauth-provider` 1.2). The client names the resource it connects to (RFC 8707; the 401
+from `/es/mcp` points at `/.well-known/oauth-protected-resource/es/mcp`), the sign-in (`oauth/handler.ts`) resolves
+the account of THAT app (`findMcpUser(db, google, app)`), the approval page says which account (the Spanish one in
+Chinese), and every grant and token is bound to that one resource: a Chinese-app token gets 401 at `/es/mcp` and
+a Spanish one at `/mcp`. The grant's props carry `app: 'es'` (absent = zh), and `requireLiveUser` checks it again
+against the endpoint and the D1 row (`grantStatus(…, app)`: a row of the other app = refused, nothing revoked).
+A client that names no resource, and every grant made before the Spanish connector, is the Chinese app's
+(`defaultResource` / `legacyGrantResource` = `<origin>/mcp`) — tested with a token issued by the previous
+single-resource provider and with a pre-1.x grant that has no stored resource / audience
+(`oauth/__tests__/oauth-flow.test.ts`, which also covers a token used on the other host — workers.dev vs
+mcp.jeromelanguage.com — and the `wrong_app` paths). An es grant with no `app` in its props is refused at the token
+exchange; each agent's `init` registers no tool for the other app's props. Admission is the same: an existing es
+account only (never created here); otherwise an es `access_requests` row (`email_unverified = 1` when Google did not
+verify the address — such a row is only counted, never renamed or re-opened) and a Chinese "请先在 App 里登录" page;
+the es flow's error pages are in Chinese too. Security log rows say `app: 'mcp-es'` for the Spanish connector.
+"Sign out of all devices" (`POST /api/auth/logout-all`) is per account, so with an es session it disconnects the
+Spanish connector only. Its own Durable Object class `SpanishLearningMCP` (binding `MCP_ES_OBJECT`, migration `v3`,
+SQLite-backed). The tools call the API as the Spanish account, so the API's es gate and route allowlist apply.
+
+**Spanish tools** (every reply starts with `account: "西语账号 · 西语口语 (Spanish-app account) · <email>"`; the server
+`instructions` = the account, the workflow and `ES_CARD_STANDARD` + the English-gloss rule; docs/SPANISH_APP.md "Her Claude"):
+
+| Tool | What it does |
+|---|---|
+| `es_account` | Which account this is (`GET /api/es/me`): e-mail, es-ES voice, daily budget |
+| `es_list_decks` / `es_create_deck` | Her decks with counts and the default 「我的西语卡片」 / a new deck (`GET\|POST /api/es/decks`; a second call with the same name returns it, `created: false`) |
+| `es_search_notes` | Her cards matching `q` on the Spanish, the Chinese meaning and the English gloss — accents and case ignored, exact Spanish first; empty `q` = list (`deck_id`, `limit` ≤ 500, `offset`) (`GET /api/es/notes`) |
+| `es_add_cards` | 1–200 cards `{ spanish, meaning, english?, explanation?, sentence?, sentence_translation? }` → `deck_id` \| `deck_name` (found or made) \| her default deck, sent 50 at a time to `POST /api/es/notes/batch` (no Claude call; duplicates of her cards — accents and case ignored, el = un / la = una but never el = la — and repeats skipped and named, cards breaking a HARD rule listed in `failed`); es-ES audio in her voice follows on es-jobs |
+| `es_study_today` | "Practise these today": cards she has first in today's study (`POST /api/es/study-today` → ⚡ bumps, source `mcp`): `kind: review` = the whole card (new ones past the budget), `speaking` = only the 中文 → 西语 card; by `note_ids`, `spanish` or `deck_id` (≤ 50) |
+| `es_list_study_today` / `es_remove_from_study_today` | What is first today (`GET /api/me/bumps`) / take some out (`DELETE /api/me/bumps/:noteId`) |
+
+Not on the Spanish connector (yet): homework assignments with due dates, editing / deleting cards, the tutor tools.
+
+**Setup for the learner** (her own claude.ai account): claude.ai → Settings → Connectors → **Add custom connector**
+→ name it e.g. 西语口语, URL **`https://mcp.jeromelanguage.com/es/mcp`** → Add → Connect → Approve on the
+「西语口语」 page → sign in with the SAME Google account as the Spanish app. Then ask Claude e.g. "把 la cita previa
+加到我的西语卡片" or "今天让我练习这些词的口语". Her Chinese connector (if any) stays as it is; Claude sees both and
+each says which account it acts on.
+
 ### Architecture Overview
 
 Tool modules live in `mcp-server/src/tools/` (`students.ts`, `content.ts`, `apps.ts`) and call the main API
@@ -65,10 +117,11 @@ The flow is **approval page → Google → existing accounts only**, built on th
 - `POST /authorize`: `approveConsent` (handle bound to the browser by a `__Host-` HttpOnly Secure SameSite=Lax cookie,
   single use, 10 min) → `beginUpstream` (Google `state`, also browser-bound) → Google; Cancel → `denyConsent`.
 - `GET /callback`: `finishUpstream` (refused without the state's cookie), Google code → userinfo, then
-  `findMcpUser` (`oauth/users.ts`): by `google_id`, else by email ONLY when `verified_email` — the Chinese app's account only (`users.app = 'zh'`; docs/SPANISH_APP.md). **Never INSERTs a user**
+  `findMcpUser` (`oauth/users.ts`): by `google_id`, else by email ONLY when `verified_email` — the account of the app the
+  request's resource names (`/mcp` = `users.app = 'zh'`, `/es/mcp` = `'es'`; "Two connectors" above). **Never INSERTs a user**
   — sign-up is invite-only in the app; an unknown account gets a 403 "Sign up in the app first" page and an
   `access_requests` row (same rules as the web callback). Google's error bodies are never echoed.
-- `oauth/provider.ts`: resource `<origin>/mcp` (built per origin, cached), S256 PKCE only (the library's 1.2 rule),
+- `oauth/provider.ts`: resources `<origin>/mcp` and `<origin>/es/mcp` (built per origin, cached), S256 PKCE only (the library's 1.2 rule),
   `/register` accepts only `https://claude.ai|claude.com` (+ subdomains) and loopback redirect URIs
   (`oauth/redirect-policy.ts`), and `requireLiveUser` refuses (401) + revokes the grants of a user no longer in D1
   (admin account deletion can't reach `OAUTH_KV`); a refresh for one fails `invalid_grant` (`tokenExchangeCallback`).
@@ -299,6 +352,8 @@ id or an email. Unit-tested in `tools/admin.test.ts`.
 Audio (same file, docs/AUDIO.md): `audio_settings_get` / `audio_settings_update` (provider order for stored / live, voices, enabled, max RPM, upgrade backup clips + `upgrade_backup_window_days`, `voice_pool` — the MiniMax voices new sentence clips are spread over, curated voices only, house voice always in, Jerome picks them by ear (docs/AUDIO.md "Voice pool") —, `reset`; `GET|PUT /api/admin/audio/settings`), `audio_minimax_voices` (read-only, no TTS cost: MiniMax's own "Chinese (Mandarin)_" system voices from its Get Voice API, each `curated` / `in_pool` / `excluded` with the reason; `GET /api/admin/audio/minimax-voices`), `audio_backfill_status` (now with `providers` + `stored_clips`) (read-only: backlog by kind × state, clips by provider / model / voice, limiter, measured clips/min, ETA; `upgrade_window` and, with `upgrade_window_preview_days`, `upgrade_window_preview` — docs/AUDIO.md "Upgrade window"), `audio_backfill_run` (`limit?`: start the pump, queue that many clips now), `audio_retry_failed` (`error_code?`: failed clips due now — account errors by default, one code, or "all" — and probe MiniMax at once), `audio_tts_compare` (old vs current model durations — perceived speed check), `audio_lessons_rerender` (`format` story | sleep | all, `dry_run` default true: ready story / sleep lessons in the old ×3-then-English layout re-rendered in the current one (×3, English, ×2) from their own MP3; `POST /api/admin/audio-lessons/rerender`). API: `GET /api/admin/audio/backfill` (with `account_problem` first), `POST /api/admin/audio/backfill/run`, `POST /api/admin/audio/retry-failed`, `POST /api/admin/audio/compare` (`routes/audio-backfill.ts`).
 
 Transcript timing (`tools/transcript-timing.ts`, admin; docs/PODCASTS.md "Checking the timing"): `list_transcripts_to_verify` (`user?` id / e-mail, `kind?`: ready podcast episodes + Watch videos with segment counts / average length), `verify_transcript_timing` (`kind` podcast | video, `id`, `samples?` 12 — or `job_id`: re-transcribes a sample of lines cut at their stored times, reports similarity, offset per sample, drift per minute and a verdict; waits ≤ ~60 s then returns the job id), `podcast_resegment` (`id`, `dry_run` default true: an old episode's short segments joined into sentence-sized ones). API `routes/transcript-timing.ts`.
+
+Tone check calibration (`tools/tone-check.ts`, admin; docs/STUDY_SESSION.md "Tone check" → Calibration): `tone_check_calibrate` (`sample?` default 200, max 300; `dry_run?` default false — plan only: coverage per tone × context cell, audio estimate, budget share; or `run_id` to read a run's progress) scores a sample of our own MiniMax clips (re-rendered as 16 kHz WAV) through the same Azure path as a spoken answer, in the background, paced by the shared F0 guards and refused / stopped past 60% of the month's Azure audio; `tone_check_stats` (`since?` default 90d, `user?`, `run?`) → native vs real-take syllable score distributions per tone / position / what follows, the current Fussy lines and the suggested ones (native p5). API `routes/tone-check-admin.ts`.
 
 🎧 Real voices (`tools/real-voices.ts`; docs/REAL_VOICES.md): `real_voices_search` (`q`, `limit?`: where a word / phrase is said in the signed-in user's own podcast episodes + Watch videos — source, time, sentence, exact / interpolated word time, the server's lookup ms), `real_voices_backfill` (ADMIN, `dry_run` default true, `limit?`, `inline?`: index every ready episode / video with no index yet; reports the index size). API `routes/real-voices.ts`.
 

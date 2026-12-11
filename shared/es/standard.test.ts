@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ES_CARD_STANDARD, esCardTextProblems } from './standard';
+import { ES_CARD_STANDARD, ES_FIELD_MAX, esCardTextProblems } from './standard';
 import { appOf, parseAppId } from './app';
 import { ES_DEFAULT_VOICE, ES_VOICES, esVoiceFor, parseEsVoice } from './voices';
 
@@ -68,5 +68,27 @@ describe('apps and voices', () => {
     expect(esVoiceFor('es-ES-AlvaroNeural')).toBe('es-ES-AlvaroNeural');
     expect(esVoiceFor('zh-CN-XiaoxiaoNeural')).toBe(ES_DEFAULT_VOICE);
     expect(parseEsVoice('nope')).toBeNull();
+  });
+});
+
+describe('HARD length caps (every write path: the app, a capture, her Claude\'s bulk add)', () => {
+  const at = (n: number, ch = 'a') => ch.repeat(n);
+  it('each field may reach its cap, never pass it', () => {
+    expect(esCardTextProblems({
+      spanish: at(ES_FIELD_MAX.spanish), meaning: at(ES_FIELD_MAX.meaning, '意'), english: at(ES_FIELD_MAX.english),
+      explanation: at(ES_FIELD_MAX.explanation, '说'), sentence_clue: at(ES_FIELD_MAX.sentence_clue), sentence_clue_translation: at(ES_FIELD_MAX.sentence_clue_translation, '句'),
+    })).toEqual([]);
+    const over = esCardTextProblems({
+      spanish: at(ES_FIELD_MAX.spanish + 1), meaning: at(ES_FIELD_MAX.meaning + 1, '意'), english: at(ES_FIELD_MAX.english + 1),
+      explanation: at(ES_FIELD_MAX.explanation + 1, '说'), sentence_clue: at(ES_FIELD_MAX.sentence_clue + 1), sentence_clue_translation: at(ES_FIELD_MAX.sentence_clue_translation + 1, '句'),
+    });
+    expect(fields(over).sort()).toEqual(['english', 'explanation', 'meaning', 'sentence_clue', 'sentence_clue_translation', 'spanish']);
+    expect(over.find((p) => p.field === 'explanation')!.message).toContain('at most 2000');
+  });
+
+  it('counts characters, not UTF-16 units', () => {
+    const meaning = '意' + '😀'.repeat(ES_FIELD_MAX.meaning - 1); // 300 characters, 599 UTF-16 units
+    expect(meaning.length).toBeGreaterThan(ES_FIELD_MAX.meaning);
+    expect(esCardTextProblems({ spanish: 'el piso', meaning })).toEqual([]);
   });
 });

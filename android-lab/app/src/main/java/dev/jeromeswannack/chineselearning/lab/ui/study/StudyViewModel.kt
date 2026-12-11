@@ -64,7 +64,7 @@ class StudyViewModel(
     /** Where a typing card's spoken answer is transcribed (tests pass a fake; default: Soniox live + the upload). */
     newSpokenTranscription: SpokenTranscription? = null,
     /** The tone check's call (tests pass a fake; default: POST /api/pronunciation/assess). */
-    newToneCheck: (suspend (file: java.io.File, mime: String, reference: String, mode: String) -> dev.jeromeswannack.chineselearning.lab.data.api.PronunciationAssessDto)? = null,
+    newToneCheck: (suspend (file: java.io.File, mime: String, reference: String, mode: String, tones: String) -> dev.jeromeswannack.chineselearning.lab.data.api.PronunciationAssessDto)? = null,
 ) : ViewModel() {
     private val repo = app.repo
     private val zone = ZoneId.systemDefault()
@@ -1455,15 +1455,17 @@ class StudyViewModel(
             if (aiAvailable) liveKeys.stream(viewModelScope) { SonioxStream(repo.api.http, it, onUpdate) } else null
         override suspend fun upload(take: java.io.File, mime: String, liveError: String?): String = repo.api.transcribe(take, mime, liveError).text
     }
-    private val toneCheckCall: suspend (java.io.File, String, String, String) -> dev.jeromeswannack.chineselearning.lab.data.api.PronunciationAssessDto =
-        newToneCheck ?: { f, m, r, mode -> repo.api.assessPronunciation(f, m, r, mode) }
-    /** The tone check's reference for this showing: the picked example's hanzi (null = the card's word). */
+    private val toneCheckCall: suspend (java.io.File, String, String, String, String) -> dev.jeromeswannack.chineselearning.lab.data.api.PronunciationAssessDto =
+        newToneCheck ?: { f, m, r, mode, tones -> repo.api.assessPronunciation(f, m, r, mode, tones) }
+    /** The tone check's reference for this showing: the picked example's hanzi (null = the card's word) and pinyin. */
     private var toneExampleHanzi: String? = null
+    private var toneExamplePinyin: String? = null
     private var toneExamplePresentation: Int = -1
 
-    fun onToneReference(presentation: Int, exampleHanzi: String?) {
+    fun onToneReference(presentation: Int, exampleHanzi: String?, examplePinyin: String? = null) {
         toneExamplePresentation = presentation
         toneExampleHanzi = exampleHanzi
+        toneExamplePinyin = examplePinyin
     }
 
     /**
@@ -1477,6 +1479,12 @@ class StudyViewModel(
         if (mode == dev.jeromeswannack.chineselearning.lab.core.ToneCheck.OFF) return
         val example = if (practice || toneExamplePresentation != v.presentation) null else toneExampleHanzi
         val reference = dev.jeromeswannack.chineselearning.lab.core.ToneCheck.reference(v.note.hanzi, example)
+        // The syllable he should say per character: each one's expected tone (a neutral one is never a tone flag).
+        val syllables = runCatching {
+            dev.jeromeswannack.chineselearning.lab.core.ToneCheck.syllables(reference, if (!example.isNullOrBlank()) toneExamplePinyin else v.note.pinyin) {
+                dev.jeromeswannack.chineselearning.lab.core.ToneChange.autoPinyin(it)
+            }
+        }.getOrDefault(emptyList())
         val key = file.path
         fun put(t: ToneCheckUi) = updateExtras(v) { it.copy(toneChecks = it.toneChecks + (key to t)) }
         if (!aiAvailable) {
@@ -1487,7 +1495,9 @@ class StudyViewModel(
         val startedAt = System.currentTimeMillis()
         viewModelScope.launch {
             val outcome = runCatching {
-                kotlinx.coroutines.withTimeoutOrNull(dev.jeromeswannack.chineselearning.lab.core.ToneCheck.TIMEOUT_MS) { toneCheckCall(file, mime, reference, mode) }
+                kotlinx.coroutines.withTimeoutOrNull(dev.jeromeswannack.chineselearning.lab.core.ToneCheck.TIMEOUT_MS) {
+                    toneCheckCall(file, mime, reference, mode, dev.jeromeswannack.chineselearning.lab.core.ToneCheck.tonesWire(syllables))
+                }
             }
             val ms = System.currentTimeMillis() - startedAt
             val res = outcome.getOrNull()
@@ -1495,7 +1505,7 @@ class StudyViewModel(
                 outcome.isFailure -> ToneCheckUi("unchecked", reference, mode, reason = "failed", ms = ms)
                 res == null -> ToneCheckUi("unchecked", reference, mode, reason = "timeout", ms = ms)
                 !res.checked -> ToneCheckUi("unchecked", reference, mode, reason = res.reason?.let { if (it == "too_long" || it == "too_short") "unsupported_audio" else it } ?: "failed", ms = ms)
-                else -> dev.jeromeswannack.chineselearning.lab.core.ToneCheck.judge(res.status, res.char_scores.map { it.toCore() }, mode)
+                else -> dev.jeromeswannack.chineselearning.lab.core.ToneCheck.judge(res.status, res.char_scores.map { it.toCore() }, mode, syllables)
                     ?.let { ToneCheckUi("done", reference, mode, result = it, ms = ms) }
                     ?: ToneCheckUi("unchecked", reference, mode, reason = "nothing_heard", ms = ms)
             }

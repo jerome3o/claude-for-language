@@ -966,7 +966,10 @@ export function StudyCard({
     // The tone check (docs/STUDY_SESSION.md "Tone check"): the take goes to Azure the moment it ends, beside its
     // transcript, against the expected hanzi — the example he picked, else the card's word. Never awaited.
     onTake: (take, { practice }) => {
-      void startToneCheck(take, toneCheckReference(card.note.hanzi, practice ? null : chosenExample?.hanzi), readToneCheckMode());
+      const example = practice ? null : chosenExample;
+      const reference = toneCheckReference(card.note.hanzi, example?.hanzi);
+      const syllables = toneCheckSyllables(reference, example?.hanzi?.trim() ? example.pinyin : card.note.pinyin, (t) => autoPinyin(t));
+      void startToneCheck(take, reference, readToneCheckMode(), {}, syllables);
     },
     onResult: ({ text, transcript, submit, again, reviewed, practice }) => {
       if (practice) {
@@ -2087,6 +2090,9 @@ export function StudyCard({
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flipped, answerTone?.take, answerTone?.state?.status]);
+  const openToneDetail = (issue: string) => {
+    track('study.tone_check_detail', { card_type: card.card_type, issue, ...(where ? { where } : {}) });
+  };
   const playToneReference = (issue: string) => {
     track('study.tone_check_play', { card_type: card.card_type, issue, ...(where ? { where } : {}) });
     const ex = answerTone?.exampleHanzi ? chosenExample : null;
@@ -2396,7 +2402,7 @@ export function StudyCard({
               where,
             }}
             // Only where it can change the verdict: an answer the transcript accepted (a wrong one says so already).
-            toneCheck={answerTone?.state && isAcceptedVerdict(spokenBack.verdict) ? { state: answerTone.state, syllables: answerToneSyllables, onPlay: playToneReference } : null}
+            toneCheck={answerTone?.state && isAcceptedVerdict(spokenBack.verdict) ? { state: answerTone.state, syllables: answerToneSyllables, onPlay: playToneReference, onOpen: openToneDetail } : null}
             english={{ online: aiAvailable, cardType: card.card_type, surface: spokenBack.source, ...(where ? { where } : {}) }}
           />
           {/* The word used in a sentence: the example he translated (to compare) + the instant read of his sentence. */}

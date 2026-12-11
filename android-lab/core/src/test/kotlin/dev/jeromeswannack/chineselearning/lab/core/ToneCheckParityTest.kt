@@ -8,6 +8,8 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -27,20 +29,27 @@ class ToneCheckParityTest {
     private fun str(e: JsonElement?): String? = if (e == null || e is JsonNull) null else e.jsonPrimitive.content
     private fun num(e: JsonElement?): Double? = if (e == null || e is JsonNull) null else e.jsonPrimitive.doubleOrNull
 
+    private fun int(e: JsonElement?): Int? = if (e == null || e is JsonNull) null else e.jsonPrimitive.intOrNull
+
     private fun charScore(o: JsonObject) = ToneCheck.CharScore(
         char = o["char"]!!.jsonPrimitive.content,
         score = num(o["score"]),
         error = o["error"]!!.jsonPrimitive.content,
         toneSuspect = o["tone_suspect"]?.jsonPrimitive?.booleanOrNull ?: false,
+        initialScore = num(o["initial_score"]),
+        finalScore = num(o["final_score"]),
+        finalTone = int(o["final_tone"]),
+    )
+
+    private fun char(o: JsonObject) = ToneCheck.Char(
+        o["char"]!!.jsonPrimitive.content, num(o["score"]), str(o["issue"]),
+        int(o["line"]), int(o["tone"]), num(o["initial_score"]), num(o["final_score"]),
     )
 
     private fun result(e: JsonElement?): ToneCheck.Result? {
         if (e == null || e is JsonNull) return null
         val o = e.jsonObject
-        return ToneCheck.Result(
-            o["pass"]!!.jsonPrimitive.boolean,
-            o["chars"]!!.jsonArray.map { c -> c.jsonObject.let { ToneCheck.Char(it["char"]!!.jsonPrimitive.content, num(it["score"]), str(it["issue"])) } },
-        )
+        return ToneCheck.Result(o["pass"]!!.jsonPrimitive.boolean, o["chars"]!!.jsonArray.map { char(it.jsonObject) })
     }
 
     private fun verdict(name: String) = AnswerKey.Verdict.valueOf(name.uppercase(Locale.ROOT))
@@ -49,6 +58,16 @@ class ToneCheckParityTest {
         assertEquals(fixture["modes"]!!.jsonArray.map { it.jsonPrimitive.content }, ToneCheck.MODES)
         assertEquals(fixture["default"]!!.jsonPrimitive.content, ToneCheck.DEFAULT)
         assertEquals(fixture["fussy_tone_score"]!!.jsonPrimitive.double, ToneCheck.FUSSY_TONE_SCORE)
+        assertEquals(fixture["fussy_final_score"]!!.jsonPrimitive.double, ToneCheck.FUSSY_FINAL_SCORE)
+        val lines = fixture["fussy_tone_lines"]!!.jsonObject.mapValues { (_, v) -> v.jsonArray.map { it.jsonPrimitive.intOrNull!! } }
+        assertEquals(lines, ToneCheck.FUSSY_TONE_LINES)
+        for (r in fixture["lines"]!!.jsonArray.map { it.jsonObject }) {
+            val tone = int(r["tone"])
+            val next = int(r["next"])
+            assertEquals(r["context"]!!.jsonPrimitive.content, ToneCheck.toneContextOf(next))
+            assertEquals(r["line"]!!.jsonPrimitive.intOrNull, ToneCheck.fussyToneLine(tone, next), "$tone $next")
+            assertEquals(r["marks"]!!.jsonArray.map { it.jsonPrimitive.intOrNull }, ToneCheck.MODES.map { ToneCheck.passMark(it, tone, next) }, "$tone $next")
+        }
         assertEquals(fixture["normal_char_score"]!!.jsonPrimitive.double, ToneCheck.NORMAL_CHAR_SCORE)
         assertEquals(fixture["note"]!!.jsonPrimitive.content, ToneCheck.NOTE)
         assertEquals(fixture["checking"]!!.jsonPrimitive.content, ToneCheck.CHECKING)
@@ -70,7 +89,8 @@ class ToneCheckParityTest {
         for (r in fixture["chars"]!!.jsonArray.map { it.jsonObject }) {
             val c = charScore(r["c"]!!.jsonObject)
             val mode = r["mode"]!!.jsonPrimitive.content
-            assertEquals(str(r["issue"]), ToneCheck.charIssue(c, mode), "$c $mode")
+            val ctx = r["ctx"]?.takeIf { it !is JsonNull }?.jsonObject
+            assertEquals(str(r["issue"]), ToneCheck.charIssue(c, mode, int(ctx?.get("tone")), int(ctx?.get("nextTone"))), "$c $mode $ctx")
         }
     }
 
@@ -78,8 +98,35 @@ class ToneCheckParityTest {
         for (r in fixture["takes"]!!.jsonArray.map { it.jsonObject }) {
             val t = r["t"]!!.jsonObject
             val mode = r["mode"]!!.jsonPrimitive.content
-            val got = ToneCheck.judge(t["status"]!!.jsonPrimitive.content, t["char_scores"]!!.jsonArray.map { charScore(it.jsonObject) }, mode)
-            assertEquals(result(r["result"]), got, "$t $mode")
+            val given = r["given"]?.takeIf { it !is JsonNull }?.jsonObject
+            val syllables = given?.get("syllables")?.jsonArray?.map { str(it) }
+            val tones = given?.get("tones")?.jsonArray?.map { it.jsonPrimitive.intOrNull!! }
+            val got = ToneCheck.judge(t["status"]!!.jsonPrimitive.content, t["char_scores"]!!.jsonArray.map { charScore(it.jsonObject) }, mode, syllables, tones)
+            assertEquals(result(r["result"]), got, "$t $mode $given")
+        }
+    }
+
+    @Test fun theBarAndTheNumbers() {
+        for (r in fixture["wires"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(r["out"]!!.jsonPrimitive.content, ToneCheck.tonesWire(r["syl"]!!.jsonArray.map { str(it) }))
+        }
+        val details = fixture["details"]!!.jsonArray.map { it.jsonObject }
+        kotlin.test.assertTrue(details.size >= 30)
+        for (r in details) {
+            val c = char(r["c"]!!.jsonObject)
+            val syl = str(r["syl"])
+            assertEquals(r["fill"]!!.jsonPrimitive.intOrNull, ToneCheck.barFill(c), "$c")
+            assertEquals(r["a11y"]!!.jsonPrimitive.content, ToneCheck.charA11y(c), "$c")
+            val d = r["detail"]!!.jsonObject
+            val want = ToneCheck.Detail(
+                d["char"]!!.jsonPrimitive.content,
+                d["score"]!!.jsonPrimitive.content,
+                d["needs"]!!.jsonPrimitive.content,
+                d["verdict"]!!.jsonPrimitive.content,
+                d["parts"]!!.jsonArray.map { p -> p.jsonObject.let { ToneCheck.Part(it["part"]!!.jsonPrimitive.content, it["label"]!!.jsonPrimitive.content, it["score"]!!.jsonPrimitive.long, it["weakest"]!!.jsonPrimitive.boolean) } },
+                str(d["expected"]),
+            )
+            assertEquals(want, ToneCheck.charDetail(c, syl), "$c $syl")
         }
     }
 

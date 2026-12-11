@@ -458,7 +458,7 @@ fun CardStage(
     LaunchedEffect(view.presentation, chosenExampleKey) { actions.onCardExample(view.presentation, chosenExampleKey) }
     val chosenExample = ProductionSentence.chosen(productionExamples, chosenExampleKey)
     // The tone check's reference (docs/STUDY_SESSION.md "Tone check"): the picked example, else the card's word.
-    LaunchedEffect(view.presentation, chosenExample?.hanzi) { actions.onToneReference(view.presentation, chosenExample?.hanzi) }
+    LaunchedEffect(view.presentation, chosenExample?.hanzi) { actions.onToneReference(view.presentation, chosenExample?.hanzi, chosenExample?.pinyin) }
     val productionWhere: Map<String, Any> = if (pass != null) mapOf("where" to "homework") else emptyMap()
     /** `study.production_sentence_said` for a checked spoken answer (enums only). */
     fun trackProductionSaid(answerText: String, v: AnswerKey.Verdict) {
@@ -1661,8 +1661,15 @@ private fun CardBack(
     }
     // Shown only where it can change the verdict: an answer the transcript accepted (a wrong one says so already).
     val toneArgs = rowTone?.takeIf { spokenRow != null && AnswerKey.isAccepted(spokenRow.second) }?.let { t ->
-        ToneCheckRowArgs(t, toneSyllables) { issue ->
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.tone_check_play", mapOf("card_type" to view.card.cardType, "issue" to issue) + (if (pass != null) mapOf("where" to "homework") else emptyMap()))
+        val whereProps = if (pass != null) mapOf("where" to "homework") else emptyMap()
+        ToneCheckRowArgs(
+            t,
+            toneSyllables,
+            onOpen = { issue ->
+                dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.tone_check_detail", mapOf("card_type" to view.card.cardType, "issue" to issue) + whereProps)
+            },
+        ) { issue ->
+            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.tone_check_play", mapOf("card_type" to view.card.cardType, "issue" to issue) + whereProps)
             val ex = productionExample?.takeIf { t.reference != note.hanzi.trim() }
             if (ex != null) onPlayExample(ex) else actions.onPlayWord(false)
         }

@@ -44,7 +44,7 @@ export interface Env {
   /** Sentence Coach replies in the background (services/coach-replies.ts). */
   /** Coach replies `{ messageId }` and Claude thread turns `{ kind: 'claude_turn', messageId }` (the watchdog). */
   COACH_REPLY_QUEUE?: Queue<import('./services/coach-replies').CoachReplyMessage | import('./services/claude-agent/thread-turn').ClaudeTurnQueueMessage | import('./services/lesson-requests').LessonRequestQueueMessage>;
-  RECORDING_CHECK_QUEUE?: Queue<import('./services/recording-checks').RecordingCheckMessage>;
+  RECORDING_CHECK_QUEUE?: Queue<import('./services/recording-checks').RecordingCheckMessage | import('./services/pronunciation/calibration').CalibrationMessage>;
   /** 成语 Idioms (beta): one generated entry per idiom (services/idioms.ts, docs/IDIOMS.md). */
   IDIOM_QUEUE?: Queue<import('./services/idioms').IdiomQueueMessage>;
   /** 梗 Meme review (prototype): monthly issue deliveries + "make a mini lesson" jobs (services/meme-review/, docs/MEME_REVIEW.md). */
@@ -388,6 +388,8 @@ export interface Note {
   sentence_clue_pinyin: string | null;  // Pinyin for sentence clue
   sentence_clue_translation: string | null;  // English translation of sentence clue
   sentence_clue_audio_url: string | null;  // Audio for sentence clue
+  /** A Spanish-app note's English gloss (migration 0176, docs/SPANISH_APP.md); absent / null on Chinese notes. */
+  english_gloss?: string | null;
   multiple_choice_options: string | null;  // JSON: per-character multiple choice alternatives
   pinyin_only: number;  // 0 or 1 — when set, meaning_to_hanzi cards auto-show multiple choice
   alternatives: string | null;  // JSON array of acceptable alternative hanzi answers

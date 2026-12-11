@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyYiBuToneChanges, syllableTone } from './toneChange';
+import { applyYiBuToneChanges, pinyinSyllables, syllableTone } from './toneChange';
+import { segmentPinyin } from '../import/pinyin';
 
 /** hanzi, raw pinyin (no tone changes, as written in a dictionary), expected. */
 const TABLE: Array<[string, string, string]> = [
@@ -88,5 +89,45 @@ describe('applyYiBuToneChanges', () => {
     expect(syllableTone('mā')).toBe(1);
     expect(syllableTone('ma')).toBe(5);
     expect(syllableTone('lǜ')).toBe(4);
+  });
+});
+
+describe('pinyinSyllables — erhua vs an "r" initial', () => {
+  const CASES: Array<[string, string[]]> = [
+    ['shēngrì', ['shēng', 'rì']],
+    ['Shēngrì', ['Shēng', 'rì']],
+    ['shēngrì kuàilè', ['shēng', 'rì', 'kuài', 'lè']],
+    ['nǎr', ['nǎr']],
+    ['yìdiǎnr', ['yì', 'diǎnr']],
+    ['wánr', ['wánr']],
+    ['yíhuìr', ['yí', 'huìr']],
+    ['huārduō', ['huār', 'duō']],
+    ['rènshi', ['rèn', 'shi']],
+    ['érqiě', ['ér', 'qiě']],
+    ['érzi', ['ér', 'zi']],
+    ['rè', ['rè']],
+    ['Rìběn', ['Rì', 'běn']],
+    ['èrshí', ['èr', 'shí']],
+    ["nǚ'ér", ['nǚ', 'ér']],
+    ['Ěrduo', ['Ěr', 'duo']],
+    ['zhèr', ['zhèr']],
+    ['jīnrì', ['jīn', 'rì']],
+    ['mínrè', ['mín', 'rè']],
+    ['ménrén', ['mén', 'rén']],
+    ['huánrào', ['huán', 'rào']],
+  ];
+  for (const [pinyin, want] of CASES) {
+    it(`${pinyin} → ${want.join('|')}`, () => {
+      expect(pinyinSyllables(pinyin)).toEqual(want);
+    });
+  }
+
+  it('the import splitter agrees (toneless)', () => {
+    expect(segmentPinyin('shengri')).toEqual(['sheng', 'ri']);
+    expect(segmentPinyin('yidianr')).toEqual(['yi', 'dianr']);
+    expect(segmentPinyin('nar')).toEqual(['nar']);
+    expect(segmentPinyin('ershi')).toEqual(['er', 'shi']);
+    expect(segmentPinyin('riben')).toEqual(['ri', 'ben']);
+    expect(segmentPinyin('renshi')).toEqual(['ren', 'shi']);
   });
 });

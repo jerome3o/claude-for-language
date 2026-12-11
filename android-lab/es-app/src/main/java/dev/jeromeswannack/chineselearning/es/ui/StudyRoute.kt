@@ -106,6 +106,7 @@ fun StudyRoute(
 
     var session by remember { mutableStateOf<EsStudySession?>(null) }
     var notes by remember { mutableStateOf<Map<String, NoteEntity>>(emptyMap()) }
+    var glosses by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var current by remember { mutableStateOf<QueueCard?>(null) }
     var ui by remember { mutableStateOf(StudyUi(speakingOnly = speakingOnly)) }
     var shownAt by remember { mutableStateOf(0L) }
@@ -145,7 +146,7 @@ fun StudyRoute(
         shownAt = System.currentTimeMillis()
         if (next == null) finished = true
         ui = if (next == null) StudyUi(done = true, speakingOnly = speakingOnly) else StudyUi(
-            card = studyCardUi(next, notes[next.noteId]),
+            card = studyCardUi(next, notes[next.noteId], glosses[next.noteId]),
             intervals = CardScheduler.intervalPreviews(next.state, shownAt).map { Zh.interval(it.intervalText) },
             remaining = s.remaining,
             speakingOnly = speakingOnly,
@@ -217,6 +218,7 @@ fun StudyRoute(
                 if (onlyNoteIds == null) q else q.copy(dueCards = q.dueCards.filter { it.noteId in onlyNoteIds })
             }
             notes = app.repo.notesById(queue.dueCards.map { it.noteId }.toSet())
+            glosses = app.repo.englishGlosses(notes.keys)
             val counts = StudyQueue.counts(queue.dueCards, queue.reviewedNoteIds)
             app.analytics.track("es.study_start", mapOf("due" to counts.total, "new_cards" to counts.new + counts.secondaryNew, "mode" to mode))
             val s = EsStudySession(queue, StudyQueue.cutoff(now, ZoneId.systemDefault(), app.repo.rolloverHour))
