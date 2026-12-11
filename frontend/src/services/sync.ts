@@ -54,6 +54,7 @@ import { uploadPendingCardFlags } from './cardFlags';
 import { flushAudioLessonFeedback } from './audioLessonFeedback';
 import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
+import { flushToneEarOutbox } from './toneEar';
 import { flushConversationSessions } from './conversation/sessions';
 import { flushInPersonAudio } from './inPerson/recording';
 import { flushClaudeOutbox } from './claudeThreads';
@@ -657,6 +658,13 @@ class SyncService {
       if (ip.sent > 0) console.log('[Sync] In-person recordings uploaded:', ip.sent);
     } catch (err) {
       console.error('[Sync] In-person recording upload failed:', err);
+    }
+    try {
+      // 🎧 Tone ear answers (docs/TONES.md "Answers on the server"); idempotent by client id. Never throws.
+      const tones = await flushToneEarOutbox();
+      if (tones.sent > 0) console.log('[Sync] Tone ear answers uploaded:', tones.sent);
+    } catch (err) {
+      console.error('[Sync] Tone ear answer upload failed:', err);
     }
     try {
       // In-app feedback written offline (docs/FEEDBACK.md); idempotent by client id.

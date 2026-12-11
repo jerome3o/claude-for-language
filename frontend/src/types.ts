@@ -1117,3 +1117,6 @@ export interface ConversationAudioState {
   provider_name?: string;
   default_speed: number;
 }
+
+/** 🎧 Tone ear answers as uploaded to POST /api/me/tone-ear/answers (shared/tones/answers.ts; migration 0189). */
+export type { ToneEarAnswer, ToneAnswerChoice } from '@shared/tones/answers';

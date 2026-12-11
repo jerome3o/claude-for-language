@@ -35,7 +35,8 @@ class ToneEarGameTest : LabScreenshotTest() {
 
     @Test
     fun aWhichWordRoundFromStartToTheEndScreen() {
-        val h = FakeToneEarHost()
+        var now = 1_700_000_000_000L
+        val h = FakeToneEarHost(clock = { now })
         val state = ToneEarState(h)
         compose.setContent { LabTheme { ToneEarGame(state, onBack = {}) } }
         compose.waitForIdle()
@@ -60,9 +61,14 @@ class ToneEarGameTest : LabScreenshotTest() {
         assertEquals(1, state.index)
 
         // 2: wrong — the answer and both words side by side; it waits for Next →, and comes back later.
+        // He heard it again (once slowed down) before answering, 2.5 s after it showed.
         val second = assertNotNull(state.current)
+        tap("tone-ear-replay")
+        tap("tone-ear-slow")
+        now += 2_500
         val wrong = (second.correct + 1) % second.choices.size
         tap("tone-ear-choice-$wrong")
+        tap("tone-ear-replay") // after answering: not counted
         compose.onNodeWithTag("tone-ear-wrong").assertExists()
         compose.onNodeWithTag("tone-ear-side-by-side").performScrollTo()
         tap("tone-ear-side-1")
@@ -78,6 +84,24 @@ class ToneEarGameTest : LabScreenshotTest() {
         assertEquals(2, h.recorded.size)
         assertEquals(listOf(true, false), h.recorded.map { it.right })
 
+        // Each answer is queued for upload with the device result's id, what played, the choices, the signals.
+        assertEquals(h.recorded.map { it.id }, h.answers.map { it.id })
+        val (a1, a2) = h.answers
+        assertEquals(listOf("word", "word"), h.answers.map { it.mode })
+        assertEquals(listOf(0, 2), h.answers.map { it.replays })
+        assertEquals(listOf(false, true), h.answers.map { it.slow })
+        assertEquals(listOf(0L, 2_500L), h.answers.map { it.ms_to_answer })
+        assertEquals(a1.round_id, a2.round_id)
+        assertEquals("lab", a2.client)
+        assertEquals(780, a2.tz_offset_min)
+        assertEquals(4, a2.seed)
+        assertEquals(second.answer.hanzi, a2.hanzi)
+        assertEquals(second.choices[wrong].hanzi, a2.picked_hanzi)
+        assertEquals(second.choices[wrong].noteId, a2.picked_note_id)
+        assertEquals(second.choices.map { it.pinyin }, a2.choices!!.map { it.pinyin })
+        assertEquals(false, a2.legacy)
+        assertEquals(0, h.uploads) // never during the round
+
         // ✕ ends the round: the end screen with the score, the miss, a new best.
         tap("tone-ear-end")
         compose.mainClock.advanceTimeBy(200)
@@ -90,6 +114,7 @@ class ToneEarGameTest : LabScreenshotTest() {
             h.tracked.last(),
         )
         assertEquals(1, h.celebrated)
+        assertEquals(1, h.uploads) // the round's answers go up once it's over
     }
 
     @Test

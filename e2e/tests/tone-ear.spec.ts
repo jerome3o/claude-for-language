@@ -7,7 +7,8 @@ import { test, expect, APIRequestContext, Page } from '@playwright/test';
  * best, his tone ear in plain words). Opening it asks the server for In a sentence frames (the E2E stand-in writes
  * them at once) and fetches their clips; an In a sentence round plays a filled sentence; Which tones? offers pinyin.
  * `?seed=` fixes the round. Clips are mocked (E2E is hermetic): the notes get a clip key in what the API hands the
- * device, /api/audio/* and /api/practice/tts answer a short silent WAV.
+ * device, /api/audio/* and /api/practice/tts answer a short silent WAV. The answers go up to the server once the
+ * round is over (POST /api/me/tone-ear/answers — what Claude reads through MCP get_my_tone_ear_results).
  *
  * TONE_SHOTS=<dir> also saves phone-size screenshots there (PR screenshots).
  */
@@ -112,8 +113,12 @@ async function question(page: Page) {
   return { kind: await q.getAttribute('data-kind'), answer: await q.getAttribute('data-answer'), correct: Number(await q.getAttribute('data-correct')) };
 }
 
-test('Which word?: his tone mates, a right and a wrong answer, side by side, the end screen', async ({ page, request }) => {
-  await setUp(request, page);
+test('Which word?: his tone mates, a right and a wrong answer, side by side, the end screen, the answers uploaded', async ({ page, request }) => {
+  const { token } = await setUp(request, page);
+  const uploads: number[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/api/me/tone-ear/answers')) uploads.push(Date.now());
+  });
   await page.goto('/more');
   await expect(page.getByRole('link', { name: /Tone ear/ })).toBeVisible();
   await page.getByRole('link', { name: /Tone ear/ }).click();
@@ -142,6 +147,7 @@ test('Which word?: his tone mates, a right and a wrong answer, side by side, the
 
   // 2: wrong — the answer, both words side by side, Next →; the miss is asked again later (21 questions).
   const second = await question(page);
+  await page.getByTestId('tone-ear-replay').click(); // heard again before answering
   const wrong = second.correct === 0 ? 1 : 0;
   await page.getByTestId(`tone-ear-choice-${wrong}`).click();
   const shown = page.getByTestId('tone-ear-wrong');
@@ -154,6 +160,8 @@ test('Which word?: his tone mates, a right and a wrong answer, side by side, the
   await shot(page, '05-miss-side-by-side');
   await page.getByTestId('tone-ear-next').click();
   await expect(page.getByTestId('tone-ear-progress')).toContainText('3 / 21');
+  // Nothing goes up during the round.
+  expect(uploads).toEqual([]);
 
   await page.getByRole('button', { name: 'End the round' }).click();
   const done = page.getByTestId('tone-ear-done');
@@ -164,6 +172,19 @@ test('Which word?: his tone mates, a right and a wrong answer, side by side, the
   await expect(page.getByTestId('tone-ear-miss')).toContainText(second.answer!);
   await expect(page.getByTestId('tone-ear-confusion')).toBeVisible();
   await shot(page, '07-end');
+
+  // The round's two answers reached the server (newest first), with what played, what he picked and the replay.
+  type Answer = { kind: string; mode: string; hanzi: string; picked_hanzi: string; right: boolean; replays: number; choices: unknown[]; client: string; round_id: string };
+  await expect
+    .poll(async () => (await api<{ answers: Answer[] }>(request, '/api/me/tone-ear/answers', token)).answers.length, { timeout: 30_000 })
+    .toBe(2);
+  const { answers } = await api<{ answers: Answer[] }>(request, '/api/me/tone-ear/answers', token);
+  expect(answers.map((a) => [a.kind, a.mode, a.right, a.client])).toEqual([['word', 'word', false, 'web'], ['word', 'word', true, 'web']]);
+  expect(answers[0]).toMatchObject({ hanzi: second.answer, replays: 1 });
+  expect(answers[0].picked_hanzi).not.toBe(second.answer);
+  expect(answers[1]).toMatchObject({ hanzi: first.answer, replays: 0 });
+  expect(answers[0].choices.length).toBeGreaterThanOrEqual(2);
+  expect(answers[0].round_id).toBe(answers[1].round_id);
 
   // Again: a new round straight away.
   await page.getByTestId('tone-ear-again').click();

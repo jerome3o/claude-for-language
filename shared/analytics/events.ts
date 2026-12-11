@@ -335,6 +335,7 @@ export const ANALYTICS_EVENTS = {
   'tone_ear.start': e('tone_ear', 'Started a 🎧 Tone ear round (docs/TONES.md; mode = mix | word | tones | sentence — the mode played; groups = his exact tone-mate groups; questions = the round size; offline = no connection).', ['mode', 'groups', 'questions', 'offline']),
   'tone_ear.finish': e('tone_ear', 'Finished a 🎧 Tone ear round (right / total = answers incl. the misses asked again; streak = longest run right; best = a new best for this mode on this device; ended_early = ✕ before the last question).', ['mode', 'right', 'total', 'streak', 'best', 'ended_early']),
   'tone_ear.sentences_queued': e('tone_ear', 'Opening 🎧 Tone ear queued In a sentence frames for his tone-mate groups (count = groups queued, capped per day).', ['count'], { server: true }),
+  'tone_ear.answers_uploaded': e('tone_ear', 'A device uploaded 🎧 Tone ear answers (POST /api/me/tone-ear/answers; count = answers newly stored, rejected = refused as malformed).', ['count', 'rejected'], { server: true }),
   'idioms.open': e('idioms', 'Opened a 成语 idiom page (source = list / search / explorer / related; cached = read from the device).', ['source', 'cached']),
   'idioms.generate': e('idioms', 'An idiom entry started generating (status after the request; retry = Retry after a failure).', ['status', 'retry'], { server: true }),
   'idioms.add_card': e('idioms', '"+ Add as card" from an idiom page.', []),

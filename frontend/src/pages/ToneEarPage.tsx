@@ -7,13 +7,15 @@
  * choice → ✓ at once (the right moment, moves on by itself) or ✗ with the right word (hanzi, pinyin, English, its clip)
  * and both words side by side to replay; a miss comes back a few questions later → the end (score, streak, best, his
  * tone confusions in plain words, the pairs missed, confetti, Again). Offline-first: words + clips from the device
- * (services/toneEar.ts); the round is shared/tones `buildToneRound` (the Lab app plays the same).
+ * (services/toneEar.ts); the round is shared/tones `buildToneRound` (the Lab app plays the same). Each answer is kept
+ * on the device and queued for upload with its replays / 🐢 / time to answer (`toneAnswerOf`); the upload runs after
+ * the round and in the sync, never during it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   TONE_FEW_GROUPS, TONE_MODES, buildToneRound, toneAccuracy, toneAccuracyPercent, toneAvailability, toneConfusion,
-  toneConfusionLines, toneEffectiveMode, toneLine, toneMissedPairs, toneName, tonePools, toneResultOf, toneScore,
+  toneAnswerOf, toneConfusionLines, toneEffectiveMode, toneLine, toneMissedPairs, toneName, tonePools, toneResultOf, toneScore,
   withToneRetry,
   type ToneChoice, type ToneDrillNote, type ToneMode, type ToneQuestion, type ToneResult, type ToneScore, type ToneSentenceSet,
 } from '@shared/tones';
@@ -23,8 +25,8 @@ import { studyFeel } from '../services/studyFeel';
 import { playFanfare } from '../utils/fanfare';
 import { track } from '../services/analytics';
 import {
-  loadToneDrillWords, loadToneHistory, loadToneSentences, prefetchToneRound, readToneBest, readToneEarSettings,
-  recordToneResult, recordToneScore, refreshToneSentences, toneQuestionClip, toneWordClip, writeToneEarSettings,
+  flushToneEarOutbox, loadToneDrillWords, loadToneHistory, loadToneSentences, newToneAnswerId, prefetchToneRound, readToneBest,
+  readToneEarSettings, recordToneAnswer, recordToneScore, refreshToneSentences, toneQuestionClip, toneWordClip, writeToneEarSettings,
   type ToneSentenceStatus,
 } from '../services/toneEar';
 import { getTTSWithCache } from '../services/ttsCache';
@@ -117,6 +119,9 @@ export function ToneEarPage() {
   const [newBest, setNewBest] = useState(false);
   const [endedEarly, setEndedEarly] = useState(false);
   const advance = useRef<number | null>(null);
+  /** The round (its id + seed go up with each answer) and the question on screen's signals. */
+  const round = useRef<{ id: string; seed: number }>({ id: '', seed: 0 });
+  const asked = useRef<{ shownAt: number; replays: number; slow: boolean }>({ shownAt: 0, replays: 0, slow: false });
   const clip = useClipPlayer();
 
   const reload = useCallback(async () => {
@@ -174,6 +179,7 @@ export function ToneEarPage() {
       advance.current = null;
     }
     setIndex(i);
+    asked.current = { shownAt: Date.now(), replays: 0, slow: false };
     if (qs[i]) playQuestion(qs[i]);
   }, [playQuestion]);
 
@@ -184,6 +190,7 @@ export function ToneEarPage() {
     const seed = fixed !== null ? Number(fixed) : Math.floor(Math.random() * 2147483647);
     const qs = buildToneRound({ notes, sentences, history, mode, seed });
     if (!qs.length) return;
+    round.current = { id: newToneAnswerId(), seed };
     setQuestions(qs);
     setPicks(qs.map(() => null));
     setRoundResults([]);
@@ -207,6 +214,8 @@ export function ToneEarPage() {
     track('tone_ear.finish', { mode: roundMode, right: score.right, total: score.total, streak: score.streak, best, ended_early: early });
     if (score.total > 0 && score.right * 2 >= score.total) playFanfare();
     void loadToneHistory().then(setHistory);
+    // The round's answers go up now when there's a connection (else with the next sync).
+    if (navigator.onLine) void flushToneEarOutbox();
   }, [clip, roundMode]);
 
   const next = useCallback(() => {
@@ -216,7 +225,14 @@ export function ToneEarPage() {
 
   const pick = (i: number) => {
     if (!current || answered) return;
-    const result = toneResultOf(current, i, Date.now(), `${Date.now().toString(36)}-${current.id}`);
+    const now = Date.now();
+    const id = newToneAnswerId();
+    const result = toneResultOf(current, i, now, id);
+    const answer = toneAnswerOf(current, i, {
+      id, at: now, mode: roundMode, roundId: round.current.id, seed: round.current.seed, client: 'web',
+      replays: asked.current.replays, slow: asked.current.slow, ms: asked.current.shownAt ? now - asked.current.shownAt : null,
+      tzOffsetMin: -new Date(now).getTimezoneOffset(),
+    }, notes ?? []);
     const nextPicks = [...picks];
     nextPicks[index] = i;
     let qs = questions;
@@ -230,7 +246,7 @@ export function ToneEarPage() {
     setPicks(nextPicks);
     const results = [...roundResults, result];
     setRoundResults(results);
-    void recordToneResult(result);
+    void recordToneAnswer(result, answer);
     // The right word's clip, at once (a right answer hears it again as the reward; a miss hears what it was).
     if (current.answer.noteId && current.kind !== 'sentence') void clip.play(`w:${current.answer.noteId}`, () => toneWordClip(current.answer.noteId, audio));
     if (result.right) {
@@ -420,10 +436,10 @@ export function ToneEarPage() {
       <div className="te-question" data-testid="tone-ear-question" data-kind={current.kind} data-answer={current.answer.hanzi} data-correct={current.correct}>
         <p className="te-prompt">{PROMPT[current.kind]}{current.retry && <span className="te-again"> · again</span>}</p>
         <div className="te-listen">
-          <button type="button" className={`te-play${clip.playing === `q:${current.id}` ? ' is-playing' : ''}`} onClick={() => playQuestion(current)} data-testid="tone-ear-replay">
+          <button type="button" className={`te-play${clip.playing === `q:${current.id}` ? ' is-playing' : ''}`} onClick={() => { if (!answered) asked.current.replays++; playQuestion(current); }} data-testid="tone-ear-replay">
             ▶ <span>Replay</span>
           </button>
-          <button type="button" className="te-slow" onClick={() => playQuestion(current, SLOW_RATE)} data-testid="tone-ear-slow">🐢 {SLOW_RATE}×</button>
+          <button type="button" className="te-slow" onClick={() => { if (!answered) { asked.current.replays++; asked.current.slow = true; } playQuestion(current, SLOW_RATE); }} data-testid="tone-ear-slow">🐢 {SLOW_RATE}×</button>
         </div>
         {current.kind === 'sentence' && current.sentence && !current.sentence.ambiguous && !answered && (
           <p className="te-hint">Only one word fits this sentence — listen for the tone anyway.</p>

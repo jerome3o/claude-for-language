@@ -278,6 +278,7 @@ object AnalyticsEvents {
         ev("tone_ear.start", "tone_ear", listOf("mode", "groups", "questions", "offline")),
         ev("tone_ear.finish", "tone_ear", listOf("mode", "right", "total", "streak", "best", "ended_early")),
         ev("tone_ear.sentences_queued", "tone_ear", listOf("count"), server = true),
+        ev("tone_ear.answers_uploaded", "tone_ear", listOf("count", "rejected"), server = true),
         ev("idioms.open", "idioms", listOf("source", "cached")),
         ev("idioms.generate", "idioms", listOf("status", "retry"), server = true),
         ev("idioms.add_card", "idioms", emptyList()),

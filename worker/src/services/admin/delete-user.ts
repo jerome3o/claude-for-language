@@ -109,6 +109,8 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'in_person_games', sql: `DELETE FROM in_person_games WHERE host_id = ?1` },
   // 🎧 Tone ear's sentence frames per tone-mate group (migration 0179).
   { label: 'tone_ear_sentences', sql: `DELETE FROM tone_ear_sentences WHERE user_id = ?1` },
+  // 🎧 Tone ear answers uploaded by the devices (migration 0189).
+  { label: 'tone_ear_answers', sql: `DELETE FROM tone_ear_answers WHERE user_id = ?1` },
 
   // Video calls (no foreign keys): segments → chunks → pieces → calls.
   // 🎧 Real voices lesson sources of those pieces (ref 'call:<piece id>').

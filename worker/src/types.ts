@@ -1319,3 +1319,9 @@ export interface AppNotification {
   is_read: boolean;
   created_at: string;
 }
+
+/**
+ * 🎧 Tone ear answers (migration 0189 `tone_ear_answers`; docs/TONES.md "Answers on the server"): the wire shape is
+ * shared/tones/answers.ts `ToneEarAnswer`; a stored one also carries `received_at`.
+ */
+export type { ToneEarAnswer, ToneAnswerChoice } from '@shared/tones/answers';
