@@ -3,7 +3,9 @@ import type { CharScore } from '../recordings/queue';
 import {
   DEFAULT_TONE_CHECK,
   FUSSY_FINAL_SCORE,
+  FUSSY_TONE_LINES,
   FUSSY_TONE_SCORE,
+  NORMAL_CHAR_SCORE,
   fussyToneLine,
   judgeToneCheck,
   toneCheckBarFill,
@@ -41,8 +43,47 @@ describe('the setting', () => {
   });
 });
 
+describe('the calibrated lines (Dec 2026: native p5 per tone × what follows, 200 clips)', () => {
+  it('are the native 5th percentiles, never under Normal', () => {
+    expect(FUSSY_TONE_LINES).toEqual({
+      default: [80, 80, 82, 80],
+      before_4th: [80, 87, 82, 80],
+      before_neutral: [80, 80, 85, 80],
+    });
+    expect(FUSSY_FINAL_SCORE).toBe(76);
+    expect(NORMAL_CHAR_SCORE).toBe(80);
+    for (const lines of Object.values(FUSSY_TONE_LINES)) for (const l of lines) expect(l).toBeGreaterThanOrEqual(NORMAL_CHAR_SCORE);
+    // tone (1–4) × the next tone: elsewhere / the end, a 4th, a neutral
+    expect([1, 2, 3, 4].map((t) => fussyToneLine(t, null))).toEqual([80, 80, 82, 80]);
+    expect([1, 2, 3, 4].map((t) => fussyToneLine(t, 1))).toEqual([80, 80, 82, 80]);
+    expect([1, 2, 3, 4].map((t) => fussyToneLine(t, 4))).toEqual([80, 87, 82, 80]);
+    expect([1, 2, 3, 4].map((t) => fussyToneLine(t, 5))).toEqual([80, 80, 85, 80]);
+  });
+  it('a native-like 4th tone at 81 now passes Fussy; a 2nd tone before a 4th at 85 still fails (its line is 87)', () => {
+    // 睡觉 shuìjiào: 睡 a soft 81 with its final weakest (and weak) — failed the old uniform 85, passes the 80 line.
+    const shui = { char: '睡', score: 81, error: 'None' as const, tone_suspect: true, initial_score: 92, final_score: 72, final_tone: 4 };
+    expect(toneCheckCharIssue(shui, 'fussy', { tone: 4, nextTone: 4 })).toBeNull();
+    const shuijiao = judgeToneCheck({ status: 'Success', char_scores: [shui, { char: '觉', score: 90, error: 'None', initial_score: 94, final_score: 88, final_tone: 4 }] }, 'fussy', ['shuì', 'jiào'])!;
+    expect(shuijiao.pass).toBe(true);
+    expect(shuijiao.chars[0]).toMatchObject({ char: '睡', issue: null, line: 80 });
+    // 学校 xuéxiào: 学 (2nd) before a 4th at 85 with a weak final — under its 87 line.
+    const xue = { char: '学', score: 85, error: 'None' as const, tone_suspect: true, initial_score: 94, final_score: 70, final_tone: 2 };
+    const xuexiao = judgeToneCheck({ status: 'Success', char_scores: [xue, { char: '校', score: 92, error: 'None', initial_score: 93, final_score: 91, final_tone: 4 }] }, 'fussy', ['xué', 'xiào'])!;
+    expect(xuexiao.pass).toBe(false);
+    expect(xuexiao.chars[0]).toMatchObject({ char: '学', issue: 'tone', line: 87 });
+    expect(judgeToneCheck({ status: 'Success', char_scores: [xue] }, 'normal', ['xué'])!.pass).toBe(true);
+    // the same 学 elsewhere (before a 1st / at the end) has the 80 line
+    expect(toneCheckCharIssue(xue, 'fussy', { tone: 2, nextTone: null })).toBeNull();
+  });
+  it('the final’s line is 76', () => {
+    const xue = { char: '学', score: 84, error: 'None' as const, tone_suspect: true, initial_score: 94, final_score: 76, final_tone: 2 };
+    expect(toneCheckCharIssue(xue, 'fussy', { tone: 2, nextTone: 4 })).toBeNull();
+    expect(toneCheckCharIssue({ ...xue, final_score: 75.9 }, 'fussy', { tone: 2, nextTone: 4 })).toBe('tone');
+  });
+});
+
 describe('one character', () => {
-  it('fussy flags a tone-suspect syllable under its line (85 until calibrated)', () => {
+  it('fussy flags a tone-suspect syllable under its line (85 when the expected tone is unknown)', () => {
     expect(FUSSY_TONE_SCORE).toBe(85);
     expect(toneCheckCharIssue(ok('只', 82, true), 'fussy')).toBe('tone');
     expect(toneCheckCharIssue(ok('只', FUSSY_TONE_SCORE, true), 'fussy')).toBeNull();
@@ -66,7 +107,7 @@ describe('one character', () => {
     expect(toneCheckCharIssue({ char: '的', score: 88, error: 'Mispronunciation', tone_suspect: true }, 'fussy', { tone: 5 })).toBe('sound');
     // the card's pinyin wins over Azure's lexicon
     expect(toneCheckCharIssue({ ...de, final_tone: 4 }, 'fussy', { tone: 5 })).toBeNull();
-    expect(toneCheckCharIssue({ ...de, final_tone: 5 }, 'fussy', { tone: 4 })).toBe('tone');
+    expect(toneCheckCharIssue({ ...de, final_tone: 5 }, 'fussy', { tone: 2, nextTone: 4 })).toBe('tone'); // 82 under the 87 line
   });
   it('normal keeps the queue’s line (80) for both kinds', () => {
     expect(toneCheckCharIssue(ok('只', 82, true), 'normal')).toBeNull();
@@ -84,9 +125,10 @@ describe('one character', () => {
     expect(toneContextOf(4)).toBe('before_4th');
     expect(toneContextOf(5)).toBe('before_neutral');
     expect(toneContextOf(null)).toBe('default');
-    expect(fussyToneLine(4, 4)).toBe(85);
+    expect(fussyToneLine(4, 4)).toBe(80);
     expect(fussyToneLine(null, null)).toBe(FUSSY_TONE_SCORE);
-    expect(toneCheckPassMark('fussy', 4, 5)).toBe(85);
+    expect(toneCheckPassMark('fussy', 4, 5)).toBe(80);
+    expect(toneCheckPassMark('fussy', 2, 4)).toBe(87);
     expect(toneCheckPassMark('fussy', 5, null)).toBe(80);
     expect(toneCheckPassMark('normal', 4, 4)).toBe(80);
   });
@@ -113,7 +155,8 @@ describe('牛舍是牛睡觉的地方 — a native-like run of 4th tones', () =>
     expect(r.chars.map((x) => x.issue)).toEqual(Array(9).fill(null));
     expect(r.pass).toBe(true);
     expect(r.chars[6]).toMatchObject({ char: '的', tone: 5, line: 80 });
-    expect(r.chars[2]).toMatchObject({ char: '是', tone: 4, line: 85, initial_score: 93, final_score: 79 });
+    expect(r.chars[2]).toMatchObject({ char: '是', tone: 4, line: 80, initial_score: 93, final_score: 79 });
+    expect(r.chars[5]).toMatchObject({ char: '觉', tone: 4, line: 80 }); // before the neutral 的
   });
   it('passes even without the card’s syllables (Azure’s lexicon marks 的 neutral)', () => {
     expect(judgeToneCheck(take, 'fussy')!.pass).toBe(true);
@@ -126,11 +169,16 @@ describe('牛舍是牛睡觉的地方 — a native-like run of 4th tones', () =>
     expect(toneCheckLabel(r, syl)).toBe('Tones: 睡 may be off — should be shuì (4th)');
     expect(judgeToneCheck(wrong, 'normal', syl)!.pass).toBe(false);
   });
-  it('a near miss: under the line with a weak final', () => {
-    const near = { ...take, char_scores: take.char_scores.map((x) => (x.char === '是' ? c('是', 83, 95, 70, 4) : x)) };
+  it('a near miss: under the line with a weak final (the second 牛, a 2nd tone before 睡’s 4th: line 87)', () => {
+    const near = { ...take, char_scores: take.char_scores.map((x, i) => (i === 3 ? c('牛', 85, 95, 70, 2) : x)) };
     const r = judgeToneCheck(near, 'fussy', syl)!;
-    expect(r.chars[2].issue).toBe('tone');
+    expect(r.chars[3]).toMatchObject({ char: '牛', issue: 'tone', line: 87 });
+    expect(r.chars.filter((x) => x.issue).length).toBe(1);
     expect(judgeToneCheck(near, 'normal', syl)!.pass).toBe(true);
+  });
+  it('是 at 83 with a weak final — a near miss under the old 85 — now passes (its line is 80)', () => {
+    const soft = { ...take, char_scores: take.char_scores.map((x) => (x.char === '是' ? c('是', 83, 95, 70, 4) : x)) };
+    expect(judgeToneCheck(soft, 'fussy', syl)!.pass).toBe(true);
   });
 });
 

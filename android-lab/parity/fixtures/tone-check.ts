@@ -52,15 +52,19 @@ const SCORES: Array<number | null> = [null, 0, 55.5, 69.9, 70, 79.9, 80, 84, 89.
 const chars: CharScore[] = [];
 for (const error of ERRORS) for (const score of SCORES) for (const tone_suspect of [false, true]) chars.push({ char: '只', score, error, ...(tone_suspect ? { tone_suspect } : {}) });
 // The recalibrated rule: the final's own score, Azure's lexicon tone (neutral = never a tone flag).
-for (const score of [79.9, 80, 82, 84.9, 85, 88]) {
-  for (const final_score of [undefined, 40, 74.9, 75, 80]) {
+// The calibrated lines' edges (80 / 82 / 85 / 87) and the final's 76.
+for (const score of [79.9, 80, 81, 81.9, 82, 84.9, 85, 86.9, 87, 88]) {
+  for (const final_score of [undefined, 40, 74.9, 75, 75.9, 76, 80]) {
     for (const final_tone of [undefined, 3, 5]) {
       chars.push({ char: '是', score, error: 'None', tone_suspect: true, ...(final_score != null ? { final_score, initial_score: 95 } : {}), ...(final_tone != null ? { final_tone } : {}) });
     }
   }
 }
 /** Expected tone + what follows, as judgeToneCheck passes them (undefined = none given). */
-const CONTEXTS: Array<{ tone?: number | null; nextTone?: number | null } | undefined> = [undefined, { tone: 4, nextTone: 4 }, { tone: 5 }, { tone: 3, nextTone: 5 }, { tone: null, nextTone: null }];
+const CONTEXTS: Array<{ tone?: number | null; nextTone?: number | null } | undefined> = [
+  undefined, { tone: 4, nextTone: 4 }, { tone: 5 }, { tone: 3, nextTone: 5 }, { tone: null, nextTone: null },
+  { tone: 2, nextTone: 4 }, { tone: 3, nextTone: null }, { tone: 1, nextTone: 5 },
+];
 
 const takes: Array<{ status: string; char_scores: CharScore[] }> = [
   { status: 'Success', char_scores: [{ char: '只', score: 84, error: 'None', tone_suspect: true }, { char: '有', score: 97, error: 'None', tone_suspect: true }] },

@@ -44,27 +44,29 @@ export const NORMAL_CHAR_SCORE = WEAK_CHAR_SCORE;
 /**
  * Fussy's tone lines — where these numbers come from:
  *
- * PROVISIONAL DEFAULTS (Dec 2026). The first Fussy rule (#911) failed a tone-suspect syllable under 90 on the claim
- * "natives score ≈ 90+". Jerome's 牛舍是牛睡觉的地方。, said correctly, came back "Tones: 是 睡 觉 +1 more" — a run of
- * 4th tones into a neutral 的, where Azure scores finals lower for natives too, and the 90 line had no measurement
- * behind it. Until `tone_check_calibrate` (admin MCP; services/pronunciation/calibration.ts) has scored our own MiniMax
- * clips — native-like audio — through the same Azure path, the lines are a uniform 85 with the extra evidence of a
- * weak final (FUSSY_FINAL_SCORE). The follow-up sets each line to ≈ the 5th percentile of native syllable scores for
- * that tone and context (`tone_check_stats` → `native.suggested_lines`), so native audio almost never fails.
+ * CALIBRATED (Dec 2026). The first Fussy rule (#911) failed a tone-suspect syllable under 90 on the claim "natives
+ * score ≈ 90+"; Jerome's 牛舍是牛睡觉的地方。, said correctly, came back "Tones: 是 睡 觉 +1 more". The provisional
+ * follow-up was a uniform 85 (+ a weak final under 75). Then `tone_check_calibrate` (admin MCP;
+ * services/pronunciation/calibration.ts) scored 200 of our own MiniMax clips — native-like audio, 1,705 syllables —
+ * through the same Azure path that grades spoken answers: 41% of those native clips failed the uniform 85. Each line
+ * is now the 5th percentile of native syllable scores for that tone × what follows, floored, never under the Normal
+ * line (`tone_check_stats` → `native.suggested`), so native audio almost never fails. Each array is the lines for
+ * tones 1, 2, 3, 4.
  */
 export type ToneContext = 'default' | 'before_4th' | 'before_neutral';
 export const FUSSY_TONE_LINES: Readonly<Record<ToneContext, readonly [number, number, number, number]>> = {
-  default: [85, 85, 85, 85],
-  before_4th: [85, 85, 85, 85],
-  before_neutral: [85, 85, 85, 85],
+  default: [80, 80, 82, 80],
+  before_4th: [80, 87, 82, 80],
+  before_neutral: [80, 80, 85, 80],
 };
-/** The line when the expected tone isn't known (no pinyin lines up, no phonemes). */
+/** The line when the expected tone isn't known (no pinyin lines up, no phonemes) — not calibrated (no tone to look up). */
 export const FUSSY_TONE_SCORE = 85;
 /**
  * Fussy: the final's own phoneme score must ALSO be under this for a tone flag (the stronger evidence — a soft
- * syllable whose final held up is not a wrong tone). PROVISIONAL, like the lines above.
+ * syllable whose final held up is not a wrong tone). Calibrated with the lines: the 5th percentile of native finals
+ * on toned syllables.
  */
-export const FUSSY_FINAL_SCORE = 75;
+export const FUSSY_FINAL_SCORE = 76;
 
 /** What follows a syllable, for its line: a 4th tone, a neutral tone, or anything else / the end. */
 export function toneContextOf(nextTone: number | null | undefined): ToneContext {

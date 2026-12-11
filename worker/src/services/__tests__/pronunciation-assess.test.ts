@@ -19,7 +19,7 @@ import type { Env } from '../../types';
 const FIX = path.resolve(__dirname, '../pronunciation/__fixtures__');
 const WEBM = new Uint8Array(fs.readFileSync(path.join(FIX, 'take-live.webm')));
 
-/** 只有 with 只 a little off by its tone (84: under Fussy's 90, over Normal's 80). */
+/** 只有 with 只 a little off by its tone (81: under Fussy's 82 for a 3rd tone, over Normal's 80). */
 const ZHIYOU = {
   RecognitionStatus: 'Success',
   NBest: [
@@ -32,7 +32,7 @@ const ZHIYOU = {
           AccuracyScore: 90,
           ErrorType: 'None',
           Syllables: [
-            { Syllable: 'zhi3', Grapheme: '只', AccuracyScore: 84, Offset: 100, Duration: 300 },
+            { Syllable: 'zhi3', Grapheme: '只', AccuracyScore: 81, Offset: 100, Duration: 300 },
             { Syllable: 'you3', Grapheme: '有', AccuracyScore: 97, Offset: 400, Duration: 300 },
           ],
           Phonemes: [
@@ -85,8 +85,8 @@ describe('POST /api/pronunciation/assess', () => {
     expect(json.mode).toBe('fussy');
     expect(json.result.pass).toBe(false);
     expect(json.result.chars).toEqual([
-      { char: '只', score: 84, issue: 'tone', line: 85, tone: 3, initial_score: 98, final_score: 70 },
-      { char: '有', score: 97, issue: null, line: 85, tone: 3, initial_score: 98, final_score: 96 },
+      { char: '只', score: 81, issue: 'tone', line: 82, tone: 3, initial_score: 98, final_score: 70 },
+      { char: '有', score: 97, issue: null, line: 82, tone: 3, initial_score: 98, final_score: 96 },
     ]);
     expect(assess).toHaveBeenCalledTimes(1);
     const row = db.rows<Record<string, unknown>>('SELECT * FROM pronunciation_assessments')[0];
@@ -96,7 +96,7 @@ describe('POST /api/pronunciation/assess', () => {
   });
 
   it('a neutral tone (the card’s `tones`) is never a tone problem; the tones are stored', async () => {
-    // 只 at 84 with a weak final, but the device says the expected syllable is neutral (5): not a tone flag.
+    // 只 at 81 with a weak final, but the device says the expected syllable is neutral (5): not a tone flag.
     const res = await post({ file: take(), reference: '只有', tones: '5 3' }, { assess: azure() });
     const json = (await res.json()) as { result: { pass: boolean; chars: Array<{ issue: string | null; tone: number; line: number }> } };
     expect(json.result.pass).toBe(true);
@@ -191,7 +191,7 @@ describe('the background check reuses a live result', () => {
     expect(assess).not.toHaveBeenCalled();
     const row = db.rows<Record<string, unknown>>("SELECT * FROM recording_checks WHERE review_event_id = 'ev'")[0];
     expect(row.score).toBe(90);
-    expect(JSON.parse(String(row.char_scores))[0]).toMatchObject({ char: '只', score: 84, tone_suspect: true });
+    expect(JSON.parse(String(row.char_scores))[0]).toMatchObject({ char: '只', score: 81, tone_suspect: true });
     // Not counted twice: the reused row spends no audio of its own.
     expect(row.audio_ms).toBeNull();
     expect(row.scored_at).toBeNull();

@@ -226,8 +226,8 @@ test('a tone Azure marks wrong makes a matching transcript ✗, with the tone la
   await expect(chars.nth(1)).toHaveAttribute('data-issue', 'ok');
   // Each tile is a bar to its score with the pass line, and says so to a screen reader.
   await expect(chars.nth(0)).toHaveAttribute('data-score', '62');
-  await expect(chars.nth(0)).toHaveAttribute('data-line', '85');
-  await expect(chars.nth(0)).toHaveAttribute('aria-label', '只 62 of 100, needs 85 — the tone may be off');
+  await expect(chars.nth(0)).toHaveAttribute('data-line', '82');
+  await expect(chars.nth(0)).toHaveAttribute('aria-label', '只 62 of 100, needs 82 — the tone may be off');
   // The reference was the card's word with its expected tones, and the ✗ never rates the card.
   expect(asked.length).toBe(1);
   expect(asked[0]).toContain('只有');
@@ -238,7 +238,7 @@ test('a tone Azure marks wrong makes a matching transcript ✗, with the tone la
   const detail = said.getByTestId('tone-check-detail');
   await expect(detail).toBeVisible();
   await expect(detail).toContainText('62 of 100');
-  await expect(detail).toContainText('Needs 85');
+  await expect(detail).toContainText('Needs 82');
   await expect(detail).toContainText('The vowel / tone part');
   await expect(detail).toContainText('41 · weakest');
   await expect(detail).toContainText('Should be zhǐ (3rd)');

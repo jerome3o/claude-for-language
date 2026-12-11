@@ -4398,13 +4398,26 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
     - the final is the weakest phoneme (`tone_suspect`);
     - the syllable scores under its **tone line** (`fussyToneLine(tone, next tone)` — by tone 1–4 and what follows:
       before a 4th, before a neutral, else);
-    - and the final's own phoneme score is under **`FUSSY_FINAL_SCORE` (75)** when Azure gave phonemes.
-    **The numbers** (Dec 2026 recalibration): #911 failed a tone-suspect syllable under 90 on the claim "natives score
-    ≈ 90+" — no measurement behind it, and Jerome's correctly-said 牛舍是牛睡觉的地方。 came back "Tones: 是 睡 觉 +1 more"
-    (a run of 4th tones into a neutral 的, where Azure scores finals lower for natives too). The lines ship as a
-    PROVISIONAL uniform **85** (`FUSSY_TONE_LINES`, `FUSSY_TONE_SCORE`) + the final's 75 until the calibration job below
-    has run in production; a follow-up then sets each line to ≈ the **5th percentile of native scores** for that tone /
-    context (`tone_check_stats` → `native.suggested`), so native-like audio almost never fails.
+    - and the final's own phoneme score is under **`FUSSY_FINAL_SCORE` (76)** when Azure gave phonemes.
+    **The numbers**: #911 failed a tone-suspect syllable under 90 on the claim "natives score ≈ 90+" — no measurement
+    behind it, and Jerome's correctly-said 牛舍是牛睡觉的地方。 came back "Tones: 是 睡 觉 +1 more" (a run of 4th tones
+    into a neutral 的, where Azure scores finals lower for natives too). The next rule was a PROVISIONAL uniform 85 +
+    a final under 75 until the calibration job below had run. **Calibrated (run of Dec 2026, 200 clips — 1,705
+    syllables of our own MiniMax audio scored through the same Azure path that grades spoken answers): 41% of those
+    native clips failed the provisional lines.** The lines are now the **5th percentile of native syllable scores per
+    tone × what follows** (floored, never under Normal's 80; `tone_check_stats` → `native.suggested`), so native-like
+    audio almost never fails — `FUSSY_TONE_LINES` (`shared/pronunciation/toneCheck.ts`, Lab `ToneCheck.kt`):
+
+    | what follows | 1st | 2nd | 3rd | 4th |
+    |---|---|---|---|---|
+    | anything else / the end (`default`) | 80 | 80 | 82 | 80 |
+    | a 4th tone (`before_4th`) | 80 | **87** | 82 | 80 |
+    | a neutral tone (`before_neutral`) | 80 | 80 | 85 | 80 |
+
+    The final's line (`FUSSY_FINAL_SCORE`) is **76** — the 5th percentile of native finals on toned syllables. A
+    syllable whose expected tone isn't known (no pinyin lines up, no lexicon tone) keeps **85** (`FUSSY_TONE_SCORE`,
+    not calibrated). To re-calibrate: run `tone_check_calibrate`, read `tone_check_stats` → `native.suggested`, and
+    change the shared rule + its Kotlin twin (`current` in the stats is read from the rule itself).
   - **Normal** — the queue's conservative rule (`WEAK_CHAR_SCORE`, `shared/recordings/queue.ts`): a character under
     **80** (tone or sound), one Azure calls Mispronunciation, or one left out.
   - **Off** — the transcript decides alone; nothing is sent.
@@ -4437,7 +4450,7 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
   else the Normal 80) — **green** when it passed, **amber** when flagged (**"tone?"** / "sound", with the pinyin he
   should have said — the card's own when it lines up per character, else the device's, with the 一 / 不 changes,
   `toneCheckSyllables`), an **empty dashed tile with "–"** when missed. Each tile's accessible label reads
-  "是 82 of 100, needs 85 — the tone may be off" (`toneCheckCharA11y`). **Tapping a tile opens its numbers**
+  "学 84 of 100, needs 87 — the tone may be off" (`toneCheckCharA11y`). **Tapping a tile opens its numbers**
   (`toneCheckCharDetail`; web `ToneCheckDetail`, Lab `ToneCheckDetailCard`): the score and the line, the weaker part in
   plain words — "the consonant" vs "the vowel / tone part" with their phoneme scores (`initial_score` /
   `final_score` from `parseAzureResult`) — the expected pinyin with its tone, and **▶ Hear it** (the card's audio, or
@@ -4463,13 +4476,14 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
 - Not yet: the read card's take ("You said" box on hanzi → meaning) and the listening card's practice-only "Say it —
   the word or a sentence" are still judged by their transcript (the background queue scores the read card's take for
   the tutor).
-- Tests: `shared/pronunciation/toneCheck.test.ts` (incl. 牛舍是牛睡觉的地方 shaped like Azure's answer: passes Fussy; a
-  final ≈ 40 still flagged; a near miss), `frontend/src/services/toneCheck.test.ts` (offline / timeout / errors / Off /
+- Tests: `shared/pronunciation/toneCheck.test.ts` (the calibrated lines; a native-like 4th tone at 81 passes, a 2nd tone
+  before a 4th at 85 fails its 87; 牛舍是牛睡觉的地方 shaped like Azure's answer: passes Fussy; a final ≈ 40 still flagged;
+  a near miss), `frontend/src/services/toneCheck.test.ts` (offline / timeout / errors / Off /
   the tones sent), worker `tone-calibration.test.ts` (sample, budget, pacing, stats, admin only), `spokenAnswer.test.ts` (the take reaches the check before its transcript), `YouSaid.test.tsx` (the
   tone ✗ row, pass, not checked), worker `pronunciation-assess.test.ts` (endpoint, E2E stand-in, shared guards,
   fallbacks, reuse), E2E `study-tone-check.spec.ts`; Lab `ToneCheckParityTest`, `ToneCheckFlowTest`, Roborazzi
   `ToneCheckScreenshots` (`study-tone-check-01…07`). Screenshots `docs/pr-screenshots/fussy-tones/`,
-  `docs/pr-screenshots/tone-check-calibrate/`.
+  `docs/pr-screenshots/tone-check-calibrate/`, `docs/pr-screenshots/fussy-tone-lines-calibrated/` (the calibrated lines).
 
 ## Voice-first text boxes (say it, or type it — everywhere he would type)
 

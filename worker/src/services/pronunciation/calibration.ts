@@ -478,8 +478,8 @@ export const MIN_CELL_FOR_LINE = 20;
 
 /**
  * Lines from native clips: per tone 1–4 × what follows, the 5th percentile of syllable scores (floored), never
- * above the current default line and never under the Normal line; the final's line likewise from tone-suspect
- * native finals. null where there is too little data.
+ * under the Normal line; the final's line likewise from native finals on toned syllables. null where there is too
+ * little data. The Dec 2026 run's suggestion is what `FUSSY_TONE_LINES` / `FUSSY_FINAL_SCORE` now hold.
  */
 export function suggestLines(native: readonly ScoredChar[]) {
   const contexts: ToneContext[] = ['default', 'before_4th', 'before_neutral'];

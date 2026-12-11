@@ -7,8 +7,8 @@ package dev.jeromeswannack.chineselearning.lab.core
  *   Fussy (THE DEFAULT) — a character whose TONE may be off ([fussyToneIssue]: a real tone, not neutral; the final
  *                         is the weakest phoneme; the syllable under its line [fussyToneLine]; the final itself under
  *                         [FUSSY_FINAL_SCORE]), or any under the Normal rule, makes the spoken answer ✗ even when the
- *                         transcript matched. The lines are PROVISIONAL until `tone_check_calibrate` has scored native
- *                         MiniMax clips (see the TS file for where the numbers come from).
+ *                         transcript matched. The lines are calibrated (Dec 2026) from native MiniMax clips scored by
+ *                         `tone_check_calibrate` (see the TS file for where the numbers come from).
  *   Normal              — the "Needs your ear" queue's rule: under [NORMAL_CHAR_SCORE] (80), Mispronunciation, or
  *                         left out.
  *   Off                 — the transcript decides alone (no call is made).
@@ -28,19 +28,19 @@ object ToneCheck {
     const val NORMAL_CHAR_SCORE = 80.0
 
     /**
-     * Port of FUSSY_TONE_LINES — PROVISIONAL defaults (Dec 2026): a uniform 85 until `tone_check_calibrate` has scored
-     * native MiniMax clips; the follow-up sets each to ≈ the 5th percentile of native scores (`tone_check_stats`).
-     * Keyed by context ("default" | "before_4th" | "before_neutral"), one line per tone 1–4.
+     * Port of FUSSY_TONE_LINES — CALIBRATED (Dec 2026): the 5th percentile of native (MiniMax) syllable scores per
+     * tone × what follows, floored, never under Normal (`tone_check_stats` → `native.suggested`; 200 clips, 1,705
+     * syllables). Keyed by context ("default" | "before_4th" | "before_neutral"), one line per tone 1–4.
      */
     val FUSSY_TONE_LINES: Map<String, List<Int>> = linkedMapOf(
-        "default" to listOf(85, 85, 85, 85),
-        "before_4th" to listOf(85, 85, 85, 85),
-        "before_neutral" to listOf(85, 85, 85, 85),
+        "default" to listOf(80, 80, 82, 80),
+        "before_4th" to listOf(80, 87, 82, 80),
+        "before_neutral" to listOf(80, 80, 85, 80),
     )
-    /** Port of FUSSY_TONE_SCORE: the line when the expected tone isn't known. */
+    /** Port of FUSSY_TONE_SCORE: the line when the expected tone isn't known (not calibrated). */
     const val FUSSY_TONE_SCORE = 85.0
-    /** Port of FUSSY_FINAL_SCORE: the final's own score must also be under this for a tone flag. */
-    const val FUSSY_FINAL_SCORE = 75.0
+    /** Port of FUSSY_FINAL_SCORE: the final's own score must also be under this for a tone flag (native p5). */
+    const val FUSSY_FINAL_SCORE = 76.0
     const val TIMEOUT_MS = 4000L
     const val MAX_REFERENCE = 60
     const val LABEL_MAX = 3
