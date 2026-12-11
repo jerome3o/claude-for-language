@@ -454,7 +454,11 @@ fun SentencePractiseOutcome(
                 )
             }
         } else {
-            SpokenResultRow(t.take.practised.said, row.hanzi, t.take.practised.verdict, compact = view)
+            SpokenResultRow(
+                t.take.practised.said, row.hanzi, t.take.practised.verdict, compact = view,
+                // The Sentence round: what he said, in English — the answer is a sentence, so any take of 3+ characters.
+                english = if (full) YouSaidEnglishArgs(online = roundOnline(), cardType = null, surface = "sentence_round", word = "") else null,
+            )
         }
         if (claude == SentenceClaude.Checking) {
             Text("  ${SentencePractise.CHECKING}", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag(SentencePractiseTags.CHECKING))
@@ -632,4 +636,14 @@ private fun SentenceRowExplainMore(t: SentenceRowTake) {
             more?.alternative?.let { Text("${dev.jeromeswannack.chineselearning.lab.core.AnswerWhy.ALTERNATIVE} $it", color = Lab.colors.ink, fontSize = 14.sp) }
         }
     }
+}
+
+/** Online for the Sentence round's "You said" in English (the app's connection, the forced-offline switch off). */
+@Composable
+private fun roundOnline(): Boolean {
+    val context = LocalContext.current
+    val app = context.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp ?: return false
+    val online by app.online.collectAsState()
+    val forced by StudyPrefs.get(context).forcedOffline.collectAsState()
+    return online && !forced
 }

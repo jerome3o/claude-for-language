@@ -1934,6 +1934,8 @@ export function StudyCard({
           sentence={sentenceAttempt}
           sentenceTone={readSentenceTone}
           sentenceExample={sentenceIsExample}
+          // "You said" in English: a sentence take's EN chip (docs/STUDY_SESSION.md "You said in English").
+          english={{ online: aiAvailable, cardType: card.card_type, surface: 'read', ...(where ? { where } : {}) }}
           footer={sentenceAttempt && !sentenceIsExample ? (
             <InstantFeedbackLine
               surface="read_sentence"
@@ -2401,6 +2403,7 @@ export function StudyCard({
             }}
             // Only where it can change the verdict: an answer the transcript accepted (a wrong one says so already).
             toneCheck={answerTone?.state && isAcceptedVerdict(spokenBack.verdict) ? { state: answerTone.state, syllables: answerToneSyllables, onPlay: playToneReference, onOpen: openToneDetail } : null}
+            english={{ online: aiAvailable, cardType: card.card_type, surface: spokenBack.source, ...(where ? { where } : {}) }}
           />
           {/* The word used in a sentence: the example he translated (to compare) + the instant read of his sentence. */}
           {productionAttempt && (
