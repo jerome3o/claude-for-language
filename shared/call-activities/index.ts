@@ -20,3 +20,4 @@ export * from './scenario-sample';
 export * from './games';
 export * from './englishCheck';
 export * from './gameFeedback';
+export * from './gameHistory';

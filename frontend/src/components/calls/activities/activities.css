@@ -722,6 +722,32 @@
 .gm-recent { display: flex; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.2rem; }
 .gm-recent-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; flex: none; max-width: 150px; min-height: 44px; padding: 0.4rem 0.6rem; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; color: #111827; text-align: left; cursor: pointer; }
 .gm-recent-title { font-size: 0.8rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+/* 🕘 Game history (docs/VIDEO_CALLS.md "Game history"): the row's History button, the "to go over" dots, a game's plays. */
+.gm-row-wrap { display: flex; align-items: stretch; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; overflow: hidden; }
+.gm-row-wrap:hover { border-color: #2563eb; }
+.gm-row.in-wrap { flex: 1; min-width: 0; border: 0; border-radius: 0; }
+.gm-hist { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; border: 0; border-left: 1px solid #e5e7eb; background: #f9fafb; color: #374151; font-size: 1rem; cursor: pointer; position: relative; padding: 0.3rem 0; }
+.gm-hist:hover, .gm-hist:focus-visible { background: #eff6ff; color: #1d4ed8; }
+.gm-hist-label { font-size: 0.7rem; font-weight: 600; }
+.gm-dot { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3rem; height: 1.3rem; padding: 0 0.3rem; border-radius: 999px; background: #ea580c; color: #fff; font-size: 0.75rem; font-weight: 700; line-height: 1; box-sizing: border-box; }
+.gm-hist .gm-dot { position: absolute; top: 4px; right: 6px; }
+.gm-cat { position: relative; }
+.gm-cat-dot { position: absolute; top: 6px; right: 8px; }
+.gm-goover-entry { display: flex; align-items: center; gap: 0.55rem; width: 100%; min-height: 48px; padding: 0.5rem 0.75rem; margin: 0.4rem 0 0.2rem; border: 1px solid #fed7aa; border-radius: 12px; background: #fff7ed; color: #9a3412; font-size: 1rem; font-weight: 700; text-align: left; cursor: pointer; }
+.gm-goover-entry:hover, .gm-goover-entry:focus-visible { border-color: #ea580c; }
+.gm-goover-text { flex: 1; }
+.gm-history-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin: 0.2rem 0 0.5rem; }
+.gm-history-best { font-size: 0.9rem; color: #374151; }
+.gm-history-play { min-height: 44px; }
+.gm-play { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; padding: 0.55rem 0.7rem; margin-bottom: 0.55rem; }
+.gm-play-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.6rem; font-size: 0.95rem; color: #111827; }
+.gm-play-when { font-weight: 700; }
+.gm-play-where { color: #374151; }
+.gm-play-stars { margin-left: auto; color: #b45309; font-weight: 600; white-space: nowrap; }
+.gm-play .cr-gf-list { margin-top: 0.5rem; }
+.gm-play-note { margin: 0.4rem 0 0; font-size: 0.85rem; color: #9a3412; }
+.gm-play-note.ok { color: #166534; }
+.gm-goover-game { border: 0; background: none; padding: 0; color: #1d4ed8; font-size: 0.8rem; text-decoration: underline; cursor: pointer; min-height: 32px; text-align: left; }
 
 /* ★ at a round's end / on the results: the play's stars, "New best!" with a small burst. */
 .gm-round-stars { position: sticky; top: 0; z-index: 3; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); display: flex; align-items: center; justify-content: center; gap: 0.6rem; flex-wrap: wrap; margin: 0.2rem 0 0.4rem; padding: 0.45rem 0.7rem; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a; }
@@ -766,3 +792,11 @@
 .gm-verdict.later { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; }
 .gm-verdict-sub { font-weight: 400; font-size: 0.8rem; color: #9a3412; }
 @media (prefers-reduced-motion: reduce) { .gm-verdict { animation: none; } }
+/* 🕘 The student's games on the tutor's student page (GameHistorySection). */
+.gm-tutor-game { border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; margin-bottom: 0.5rem; }
+.gm-tutor-game > summary { display: flex; align-items: center; gap: 0.5rem; min-height: 48px; padding: 0.4rem 0.75rem; cursor: pointer; }
+.gm-tutor-title { font-weight: 600; flex: 1; min-width: 0; }
+.gm-tutor-meta { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: #6b7280; }
+.gm-tutor-game[open] { padding-bottom: 0.4rem; }
+.gm-tutor-game .gm-play { margin: 0 0.6rem 0.5rem; }
+.gm-tutor-blurb { color: #6b7280; font-size: 0.9rem; margin: 0 0 0.6rem; }

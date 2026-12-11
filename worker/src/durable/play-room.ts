@@ -406,7 +406,7 @@ export class PlayRoom extends DurableObject<Env> {
     }
     try {
       // `guest` is the "tutor" here, so only the learner keeps a best.
-      await recordGameBest(this.env.DB, sessionForRecord(session, meta.hostId), IN_PERSON_GUEST);
+      await recordGameBest(this.env.DB, sessionForRecord(session, meta.hostId), IN_PERSON_GUEST, Date.now(), { source: 'in_person', sourceId: meta.gameId });
     } catch (err) {
       console.error('[play-room] game best save failed:', err);
     }

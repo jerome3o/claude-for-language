@@ -397,7 +397,8 @@ export class CallRoom extends DurableObject<Env> {
   /** Update the student's best at this game (call_game_bests). Never throws. */
   private async keepGameBest(session: ActivitySession): Promise<void> {
     try {
-      await recordGameBest(this.env.DB, session, await this.tutor());
+      const callId = (await this.meta())?.id;
+      await recordGameBest(this.env.DB, session, await this.tutor(), Date.now(), callId ? { source: 'call', sourceId: callId } : undefined);
     } catch (err) {
       console.error('[call-room] game best save failed:', err);
     }

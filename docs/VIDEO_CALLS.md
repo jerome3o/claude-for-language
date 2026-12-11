@@ -1010,9 +1010,8 @@ not as homework, so we can review the mistakes." Rules in `shared/call-activitie
   the game · round, "Heard as: “…”" (or 🇬🇧 "You said: “…”"), **More natural** / **In Chinese** hanzi + ▶ (the device voice)
   + pinyin + English, 💡 the hint; the rounds said naturally fold into "✓ N said naturally". No push, no homework.
 - **Not done (follow-ups)** — ▶ his own take: the game's audio isn't recorded per round (the call recording's pieces
-  could be cut by time later); the next call's **Review together** list doesn't include unresolved game feedback yet (its
-  items are card-based — note, recording, reference clip, a real mark — so game items need their own source and mark;
-  a modest but separate change); "Game feedback ready" on the calls list.
+  could be cut by time later); "Game feedback ready" on the calls list. Unresolved feedback is NOT added to Review
+  together — Jerome: "it can just be a history for each game" — see "🕘 Game history" below.
 - **Privacy** — no `student_profiles`; the text goes to TypeSafe (Jev, a named processor) and Anthropic, stays in D1 for
   the two people of the call; analytics `call.game_round_check { verdict, activity_kind, english_count, ms }`,
   `server.game_feedback { items, ok, ms }`, `call.game_feedback_view { items, ready, waiting, role }` — never
@@ -1021,6 +1020,54 @@ not as homework, so we can review the mistakes." Rules in `shared/call-activitie
   round → verdict / rows / safety-net job, the job: one batch, pinyin, clean untouched, failure, validation),
   `e2e/tests/video-call-game-feedback.spec.ts` (● then ✓ on his screen only; the job via `POST /api/test/game-feedback`;
   the page for both), Lab `GameFeedbackParityTest`.
+
+### 🕘 Game history: every play and its feedback, per game (Dec 2026)
+
+Jerome: "Unresolved feedback doesn't need to be in Review together. Maybe it can just be a history for each game."
+Rules in `shared/call-activities/gameHistory.ts` (Lab `core/…/calls/GameHistory.kt`, parity-tested by
+`parity/fixtures/game-history.ts` → `GameHistoryParityTest`).
+
+- **A play** — every time he plays a menu game, in a call or 🤝 in person, `recordGameBest` (the CallRoom and the
+  PlayRoom, as a session's results change) also keeps a row in **`game_plays`** (migration 0188): when, `source` call /
+  in_person + its id, the other player's FIRST name as the game knew it (the tutor in a call, the guest's typed name in
+  person), the session's best ★ after the English penalty, the stars English cost. Same people as the best (never the
+  relationship's tutor; in person only the host). Plays from before the table: the in-person games (with their ★) and the
+  call games that kept a best (★ unknown → "—") were backfilled by the migration; a session that has feedback but no play
+  gets one made from its items when read.
+- **"✓ Got it"** — `call_game_feedback.resolved_at`. An item is **to go over** when its feedback is written, it is worth a
+  look (English, or speech that wasn't natural) and he hasn't marked it (`isToGoOver`). A re-sent item is to go over again.
+- **In the games menu** (web `ActivityPickerSheet`, Lab `ActivityPickerSheet` + `ui/calls/GameHistoryViews.kt`; his own,
+  so in a call only on the student's / a solo caller's side — the tutor's menu has none): **🎲 Game feedback to go over
+  (N)** on the top level (every item to go over, newest first; one marked there stays with "✓ Got it · Undo", the head says
+  how many are left; the game · round line opens that game's history); a small orange **count on each category tile**; a
+  game he has played gets a **🕘 History** button beside its row (tapping the row still starts the game), with its count.
+  **A game's history**: Best ★ · played ×N, ▶ Play, then each play newest first — date, "📞 Call with 王老师" / "🤝 In
+  person with Ana", ★ (" · −1 ⭐ for English") — with its items (the review page's item card: heard as / you said, more
+  natural / in Chinese + ▶ + pinyin + English, 💡) each with **✓ Got it** (Undo), "● Feedback is being written…" and
+  "✓ N rounds said naturally".
+- **Offline** — the last read is kept on the device (web: its own small IndexedDB `game-history`, `services/gameHistory.ts`;
+  Lab: the JsonCache `games/history`, `data/calls/GameHistoryStore.kt`), so the history, the counts and (when the server's
+  bests can't be fetched) the ★ show on the train. "Got it" changes the cached history at once and is queued (web: marks
+  in that IndexedDB, sent on the next read, when online and by every sync — `flushGameFeedbackMarks`; they count as unsent
+  work at sign-out / account switch, and a different account clears them; Lab: the Outbox, kind `game_feedback_resolve`).
+  The server sets / clears the mark (idempotent); a refused mark (the item went with its call) is dropped.
+- **API** — `GET /api/me/game-history` → `{ plays, feedback, bests }` (his last 300 plays and 500 items);
+  `POST /api/me/game-feedback/:id/resolve { resolved }` (his own item, 404 otherwise); the tutor's read-only
+  `GET /api/relationships/:relId/game-history` (403 for the student, 404 for anyone else). `routes/game-history.ts`,
+  `services/calls/game-history.ts`. No model, nothing paid.
+- **The tutor** — the student page's **🎲 Games** (web `components/tutor/GameHistorySection.tsx`, Lab `StudentGameHistory`
+  on the student page): each game played (played ×N, the count to go over), tap → its plays and feedback, "✓ Gone over"
+  where he marked it. Read-only; no `student_profiles`.
+- **Deleting** a call removes its feedback and its plays; deleting an in-person game its play; deleting the account all of
+  it (and what was kept in calls in their relationships).
+- **Analytics** — `call.game_history_open { view: game | to_go_over | student_page, plays, to_go_over }`,
+  `call.game_feedback_resolve { kind, resolved, offline }` — never the words.
+- **Tests** — `shared/call-activities/gameHistory.test.ts`, `worker/src/services/__tests__/game-history.test.ts` (plays from
+  a call / in person, the partner's name, the English star, the read with a made play, Got it / undo / not his, re-sent,
+  the migration's backfill), `worker/src/routes/__tests__/game-history.test.ts` (his own, the tutor's, refused),
+  `frontend/src/services/gameHistory.test.ts` (offline marks, refused / kept, clear), `e2e/tests/game-history.spec.ts` (a call
+  game → feedback → the menu's counts → Got it, Got it offline sent later, the history offline, the tutor's page), Lab
+  `GameHistoryParityTest`.
 
 ### Arrange the room (摆一摆)
 

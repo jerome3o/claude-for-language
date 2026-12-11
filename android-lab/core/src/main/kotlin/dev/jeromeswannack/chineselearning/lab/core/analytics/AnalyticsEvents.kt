@@ -186,6 +186,8 @@ object AnalyticsEvents {
         ev("call.game_english_dismiss", "calls", listOf("activity_kind", "mine", "phase")),
         ev("call.game_round_check", "calls", listOf("verdict", "activity_kind", "english_count", "ms")),
         ev("call.game_feedback_view", "calls", listOf("items", "ready", "waiting", "role")),
+        ev("call.game_history_open", "calls", listOf("view", "plays", "to_go_over")),
+        ev("call.game_feedback_resolve", "calls", listOf("kind", "resolved", "offline")),
         ev("call.game_english_listen", "calls", listOf("state", "reason")),
         ev("call.activity_word_add", "calls", listOf("activity_kind", "word_kind", "where")),
         ev("call.directions_round", "calls", listOf("city", "outcome", "duration_ms", "lost_pings", "solo")),

@@ -21,6 +21,7 @@ import { clearSignedOut, markSignedOut } from '../services/signedOut';
 import { countUnsynced } from '../services/unsyncedData';
 import { clearAccountData } from '../db/database';
 import { clearInPersonData } from '../services/inPerson/recording';
+import { clearGameHistoryData } from '../services/gameHistory';
 import { accountSwitchFor, unsyncedTotal, type AccountRef, type UnsyncedCounts } from '@shared/auth/session';
 
 const SESSION_TOKEN_KEY = 'session_token';
@@ -178,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (decision === 'switch') {
             await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
             await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
+            await clearGameHistoryData().catch((e) => console.warn('[auth] clearing the game history failed', e));
           }
         }
         writeOwner(userData);
@@ -315,6 +317,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
     await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
+    await clearGameHistoryData().catch((e) => console.warn('[auth] clearing the game history failed', e));
     writeOwner(next);
     try { sessionStorage.removeItem(SWITCH_PENDING_KEY); } catch { /* storage unavailable */ }
     localStorage.setItem(CACHED_USER_KEY, JSON.stringify(next));
