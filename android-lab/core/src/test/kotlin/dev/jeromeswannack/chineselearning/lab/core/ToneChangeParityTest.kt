@@ -50,6 +50,18 @@ class ToneChangeParityTest {
     }
 
     @Test
+    fun pinyinSyllablesMatchTypeScript() {
+        val rows = fixture["syllables"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(rows.size >= 30)
+        for (r in rows) {
+            val s = r["s"]!!.jsonPrimitive.content
+            val out = r["out"]!!
+            val want = if (out is kotlinx.serialization.json.JsonNull) null else out.jsonArray.map { it.jsonPrimitive.content }
+            assertEquals(want, ToneChange.pinyinSyllables(s), s)
+        }
+    }
+
+    @Test
     fun syllableToneMatchesTypeScript() {
         for (t in fixture["tones"]!!.jsonArray.map { it.jsonObject }) {
             val s = t["s"]!!.jsonPrimitive.content

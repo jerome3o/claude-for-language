@@ -56,6 +56,7 @@ object AnalyticsEvents {
         ev("study.spoken_answer_checked", "study", listOf("card_type", "verdict", "retry", "reviewed", "practice", "where")),
         ev("study.tone_check", "study", listOf("card_type", "verdict", "reason", "mode", "flagged_n", "chars_n", "ms", "changed", "practice", "where")),
         ev("study.tone_check_play", "study", listOf("card_type", "issue", "where")),
+        ev("study.tone_check_detail", "study", listOf("card_type", "issue", "where")),
         ev("study.you_said_coach", "study", listOf("card_type", "source", "where")),
         ev("study.you_said_play", "study", listOf("card_type", "where")),
         ev("study.you_said_pinyin", "study", listOf("card_type", "action", "target", "source", "where")),

@@ -44,6 +44,7 @@ import { UPDATE_STUDENT_COPIES, updateStudentCopies } from './tools/student-copi
 import { registerAdminTools } from './tools/admin.js';
 import { registerDebugTools } from './tools/debug.js';
 import { registerTranscriptTimingTools } from './tools/transcript-timing.js';
+import { registerToneCheckTools } from './tools/tone-check.js';
 import { registerRealVoicesTools } from './tools/real-voices.js';
 import { registerUsageTools } from './tools/usage.js';
 import { registerSecurityTools } from './tools/security.js';
@@ -1413,6 +1414,8 @@ Optional \`unlock\` makes the lesson wait LOCKED (never offered, not even in tod
     registerDebugTools(ctx);
     // Is a podcast's / Watch video's transcript timed right? (admin; docs/PODCASTS.md "Checking the timing").
     registerTranscriptTimingTools(ctx);
+    // Calibrating the study tone check from native-like MiniMax clips (admin; docs/STUDY_SESSION.md "Tone check").
+    registerToneCheckTools(ctx);
     registerRealVoicesTools(ctx);
     // Usage analytics: who used which feature, timelines, errors, AI cost (admin only; docs/ANALYTICS.md).
     registerUsageTools(ctx);

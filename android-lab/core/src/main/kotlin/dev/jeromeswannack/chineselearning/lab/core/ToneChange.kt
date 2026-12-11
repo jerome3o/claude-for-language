@@ -100,9 +100,15 @@ object ToneChange {
     /** Port of `toneless`: a syllable without its tone mark, lower case ("Dǎo" → "dao", "lǜ" → "lü"). */
     fun toneless(syllable: String): String = plain(syllable)
 
+    /** Port of `isErhuaForm`: a syllable with an erhua "r" on the end (nǎr, wánr, yìdiǎnr) — not "er" itself. */
+    private fun isErhuaForm(s: String): Boolean = s.endsWith("r") && s.length > 2 && s !in FINALS && !s.endsWith("er")
+
+    /** Port of `erhuaMayEnd`: an "r" before a vowel is the next syllable's initial (shēngrì = shēng|rì). */
+    private fun erhuaMayEnd(s: String, end: Int): Boolean = end >= s.length || s[end] !in "aeiouüê"
+
     private fun isSyllable(s: String): Boolean {
         if (s.isEmpty()) return false
-        val core = if (s.endsWith("r") && s.length > 2 && s !in FINALS && !s.endsWith("er")) s.substring(0, s.length - 1) else s
+        val core = if (isErhuaForm(s)) s.substring(0, s.length - 1) else s
         for (ini in INITIALS) if (core.startsWith(ini) && core.substring(ini.length) in FINALS) return true
         return core in FINALS || core == "ê" || core == "r"
     }
@@ -118,7 +124,8 @@ object ToneChange {
             val start = i + skip
             var len = minOf(7, s.length - start)
             while (len >= 1) {
-                if (isSyllable(s.substring(start, start + len))) {
+                val piece = s.substring(start, start + len)
+                if (isSyllable(piece) && (!isErhuaForm(piece) || erhuaMayEnd(s, start + len))) {
                     val rest = go(start + len)
                     if (rest != null) {
                         best = listOf(skip + len) + rest

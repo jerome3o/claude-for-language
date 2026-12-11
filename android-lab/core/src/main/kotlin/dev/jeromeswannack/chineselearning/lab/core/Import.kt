@@ -59,10 +59,16 @@ object ImportPinyin {
     /** `hasToneInfo`: tone marks, or a tone digit ending a syllable. */
     fun hasToneInfo(text: String): Boolean = MARKED_RE.containsMatchIn(nfc(text)) || DIGIT_TONE.containsMatchIn(text)
 
+    /** Port of `isErhuaForm`: a syllable with an erhua "r" on the end (nǎr, wánr) — not "er" itself. */
+    private fun isErhuaForm(s: String): Boolean = s.endsWith("r") && s.length > 2 && s !in FINAL_SET && !s.endsWith("er")
+
+    /** Port of `erhuaMayEnd`: an erhua piece ends a run or comes before a consonant (shengri = sheng|ri). */
+    private fun erhuaMayEnd(s: String, end: Int): Boolean = end >= s.length || s[end] !in "aeiouüê"
+
     private fun isSyllable(plain: String): Boolean {
         val s = lower(plain).removePrefix("'")
         if (s.isEmpty()) return false
-        val core = if (s.endsWith("r") && s.length > 2 && s !in FINAL_SET && !s.endsWith("er")) s.dropLast(1) else s
+        val core = if (isErhuaForm(s)) s.dropLast(1) else s
         for (ini in INITIALS) {
             if (core.startsWith(ini) && core.substring(ini.length) in FINAL_SET) return true
         }
@@ -84,7 +90,7 @@ object ImportPinyin {
             var len = minOf(SYLLABLE_MAX, s.length - start)
             while (len >= 1) {
                 val piece = s.substring(start, start + len)
-                if (isSyllable(piece)) {
+                if (isSyllable(piece) && (!isErhuaForm(piece) || erhuaMayEnd(s, start + len))) {
                     val rest = go(start + len)
                     if (rest != null) {
                         best = listOf(piece) + rest

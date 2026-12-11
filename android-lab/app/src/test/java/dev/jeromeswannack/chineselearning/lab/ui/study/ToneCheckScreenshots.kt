@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.unit.dp
 import dev.jeromeswannack.chineselearning.lab.core.CardScheduler
 import dev.jeromeswannack.chineselearning.lab.core.CardTypes
@@ -18,9 +21,10 @@ import dev.jeromeswannack.chineselearning.lab.ui.settings.ToneCheckSettingsView
 import org.junit.Test
 
 /**
- * The tone check on a spoken answer (docs/STUDY_SESSION.md "Tone check"): 只有 said and heard as 只有, but Azure marks
- * 只's tone → ≈ "Tones: 只 should be zhǐ (3rd)" with the expected characters coloured; every tone right → ✓ Match
- * with "Tones ✓"; the check couldn't run → ✓ Match + "Tones not checked"; and Settings → Study → Tone check.
+ * The tone check on a spoken answer (docs/STUDY_SESSION.md "Tone check"): 只有 said and heard as 只有, but Azure scores
+ * 只's final low → ≈ "Tones: 只 may be off — should be zhǐ (3rd)", each character a bar to its score with the pass
+ * line; a near miss just under the line; every tone right → ✓ Match with "Tones ✓"; a tile tapped → its numbers; the
+ * check couldn't run → ✓ Match + "Tones not checked"; and Settings → Study → Tone check.
  * `study-tone-check-NN-*`.
  */
 class ToneCheckScreenshots : LabScreenshotTest() {
@@ -43,8 +47,13 @@ class ToneCheckScreenshots : LabScreenshotTest() {
 
     private val actions = StudyActions(onYouSaidCoach = { _, _ -> }, onYouSaidPlay = {})
 
-    private val toneOff = ToneCheckUi("done", "只有", ToneCheck.FUSSY, result = ToneCheck.Result(false, listOf(ToneCheck.Char("只", 62.0, "tone"), ToneCheck.Char("有", 96.0, null))), ms = 900)
-    private val allRight = ToneCheckUi("done", "只有", ToneCheck.FUSSY, result = ToneCheck.Result(true, listOf(ToneCheck.Char("只", 95.0, null), ToneCheck.Char("有", 97.0, null))), ms = 800)
+    private fun judged(zhi: ToneCheck.CharScore) = ToneCheckUi(
+        "done", "只有", ToneCheck.FUSSY, ms = 900,
+        result = ToneCheck.judge("Success", listOf(zhi, ToneCheck.CharScore("有", 96.0, "None", true, 97.0, 95.0, 3)), ToneCheck.FUSSY, listOf("zhǐ", "yǒu")),
+    )
+    private val toneOff = judged(ToneCheck.CharScore("只", 62.0, "None", true, 95.0, 41.0, 3))
+    private val nearMiss = judged(ToneCheck.CharScore("只", 83.0, "None", true, 96.0, 70.0, 3))
+    private val allRight = judged(ToneCheck.CharScore("只", 93.0, "None", true, 97.0, 90.0, 3))
     private val notChecked = ToneCheckUi("unchecked", "只有", ToneCheck.FUSSY, reason = "timeout", ms = 4000)
 
     private fun card(name: String, tone: ToneCheckUi?, dark: Boolean = false) =
@@ -56,6 +65,17 @@ class ToneCheckScreenshots : LabScreenshotTest() {
         compose.onNodeWithTag("$SPOKEN_RESULT_TAG-close", useUnmergedTree = true).assertExists()
     }
     @Test fun toneWrongDark() = card("study-tone-check-02-tone-wrong-dark", toneOff, dark = true)
+    @Test fun nearMiss() {
+        card("study-tone-check-06-near-miss", nearMiss)
+        compose.onNodeWithTag("$TONE_CHECK_TAG-fail", useUnmergedTree = true).assertExists()
+    }
+    @Test fun numbers() {
+        card("study-tone-check-01-tone-wrong", toneOff)
+        compose.onNodeWithTag("$TONE_CHECK_CHAR_TAG-tone", useUnmergedTree = true).performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag(TONE_CHECK_DETAIL_TAG, useUnmergedTree = true).assertExists()
+        compose.onRoot().captureRoboImage("screenshots/study-tone-check-07-numbers.png")
+    }
     @Test fun right() {
         card("study-tone-check-03-right", allRight)
         compose.onNodeWithTag("$TONE_CHECK_TAG-pass", useUnmergedTree = true).assertExists()

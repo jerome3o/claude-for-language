@@ -4,15 +4,18 @@
  *
  *   POST /pronunciation/assess   multipart: `file` (the take, ≤ 2 MB), `reference` (the expected hanzi: the card's
  *                                word or the example he picked, ≤ 60 characters), `mode` (fussy | normal; else the
- *                                account's setting) → `{ checked: true, status, score, char_scores, mode,
- *                                result: { pass, chars: [{ char, score, issue }] } | null }` or
+ *                                account's setting), `tones` (optional: the expected tone per Han character, "4 4 5",
+ *                                0 = unknown — from the card's pinyin; neutral tones are never a tone problem)
+ *                                → `{ checked: true, status, score, char_scores, mode, result: { pass, chars: [{ char,
+ *                                score, issue, line, tone, initial_score, final_score }] } | null }` (char_scores carry
+ *                                `initial_score` / `final_score` / `final_tone` when Azure gave phonemes) or
  *                                `{ checked: false, reason }`. Signed-in only; the result is the caller's own (no
  *                                one else's take can be named). Cost guard: `ai`.
  *   PUT  /profile/tone-check     { tone_check: 'fussy' | 'normal' | 'off' | null } → { tone_check, is_default }
  */
 import { Hono } from 'hono';
 import type { Env } from '../types';
-import { isToneCheckMode, pickToneCheckUpdate, TONE_CHECK_MAX_REFERENCE } from '@shared/pronunciation/toneCheck';
+import { isToneCheckMode, parseToneCheckTones, pickToneCheckUpdate, TONE_CHECK_MAX_REFERENCE } from '@shared/pronunciation/toneCheck';
 import { hanChars } from '@shared/pinyin/wordSyllables';
 import { liveAssess, type LiveAssessDeps } from '../services/pronunciation/live-assess';
 import { getToneCheckMode, setToneCheckMode } from '../services/pronunciation/setting';
@@ -37,11 +40,12 @@ export function pronunciationRoutes(deps: LiveAssessDeps = {}) {
     const bytes = new Uint8Array(await (file as Blob).arrayBuffer());
     if (bytes.byteLength === 0) return c.json({ error: 'The recording is empty' }, 400);
     if (bytes.byteLength > MAX_ASSESS_BYTES) return c.json({ error: 'The recording is too long' }, 413);
+    const tones = parseToneCheckTones(form.get('tones'), hanChars(reference).length);
     const asked = form.get('mode');
     const mode = isToneCheckMode(asked) ? asked : await getToneCheckMode(c.env.DB, user.id).catch(() => 'fussy' as const);
 
     try {
-      const { response, audioMs, callMs } = await liveAssess(c.env, user.id, bytes, reference, mode, deps);
+      const { response, audioMs, callMs } = await liveAssess(c.env, user.id, bytes, reference, mode, deps, tones);
       if (c.env.E2E_TEST_MODE !== 'true') {
         void trackServer(
           'server.pronunciation_assess',
