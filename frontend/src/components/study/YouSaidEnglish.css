@@ -1,0 +1,67 @@
+/* "You said" in English (YouSaidEnglish.tsx; Lab YouSaidEnglishUi.kt): a small EN toggle on the box's header / beside
+   the row's chip, and ONE line of English under the sentence. Quiet: muted ink, no tint of its own — the box keeps its
+   colour. The chip is small to look at but its touch target is 44px (an invisible ring around it). */
+.you-said-en-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-text-light) 45%, transparent);
+  background: transparent;
+  color: var(--color-text-light);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.you-said-en-chip::after {
+  content: '';
+  position: absolute;
+  inset: -0.75rem -0.375rem;
+}
+.you-said-en-chip--on {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-surface);
+}
+.you-said-en-chip:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.you-said-en-line {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  margin-top: 0.375rem;
+  max-width: 100%;
+  font-size: 1rem;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* In the compact row (a flex-wrap line): the English takes a line of its own. */
+.spoken-result-body > .you-said-en-line { flex-basis: 100%; margin-top: 0.125rem; }
+.you-said-en-text { color: var(--color-text); font-style: italic; }
+.you-said-en-also { color: var(--color-text-light); font-size: 0.875rem; }
+.you-said-en-wait { color: var(--color-text-light); font-size: 0.875rem; }
+.you-said-en-retry {
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: none;
+  background: transparent;
+  color: var(--result-wrong-ink);
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* A word of what he said opens the explorer (the study card's explorer, by word). */
+.you-said-tap { cursor: pointer; }

@@ -72,6 +72,18 @@ describe('in-person games', () => {
     expect(sanitizePlayAction({ type: 'arrange_move', item: 'bed', x: 10, y: 20 })).toEqual({ type: 'arrange_move', item: 'bed', x: 10, y: 20 });
     expect(sanitizePlayAction({ type: 'numbers_go', seconds: null })).toEqual({ type: 'numbers_go', seconds: null });
     expect(sanitizePlayAction({ type: 'haggle_offer', side: 'a', price: 30 })).toEqual({ type: 'haggle_offer', side: 'a', price: 30 });
+    // 👉 Show me / ❓ Twenty questions.
+    expect(sanitizePlayAction({ type: 'showme_go' })).toEqual({ type: 'showme_go' });
+    expect(sanitizePlayAction({ type: 'showme_mark', ok: false })).toEqual({ type: 'showme_mark', ok: false });
+    expect(sanitizePlayAction({ type: 'twenty_reply', reply: 'maybe' })).toEqual({ type: 'twenty_reply', reply: 'maybe' });
+    expect(sanitizePlayAction({ type: 'twenty_guess', text: '熊猫' })).toEqual({ type: 'twenty_guess', text: '熊猫' });
+    expect(sanitizePlayAction({ type: 'twenty_got', extra: 1 })).toEqual({ type: 'twenty_got' });
+    // 🛒 Shopkeeper / ✏️ Draw what I say: a stroke's points are an array of numbers, size-capped.
+    expect(sanitizePlayAction({ type: 'shop_item', name: '矿泉水', price: 5 })).toEqual({ type: 'shop_item', name: '矿泉水', price: 5 });
+    expect(sanitizePlayAction({ type: 'shop_offer', item: 'i3', side: 'a', price: 4 })).toEqual({ type: 'shop_offer', item: 'i3', side: 'a', price: 4 });
+    expect(sanitizePlayAction({ type: 'shop_assign', item: 'i3', want: -1 })).toEqual({ type: 'shop_assign', item: 'i3', want: -1 });
+    expect(sanitizePlayAction({ type: 'draw_stroke', c: 2, p: [1, 2, 3, 4] })).toEqual({ type: 'draw_stroke', c: 2, p: [1, 2, 3, 4] });
+    expect(sanitizePlayAction({ type: 'draw_tick', item: 'cat:what', on: true })).toEqual({ type: 'draw_tick', item: 'cat:what', on: true });
     for (const bad of [
       null,
       'pick',
@@ -84,6 +96,17 @@ describe('in-person games', () => {
       { type: 'haggle_offer', side: 'c', price: 1 },
       { type: 'mark', correct: 'yes' },
       { type: 'review_mark', status: 'listened' },
+      { type: 'showme_mark', ok: 'yes' },
+      { type: 'showme_mark' },
+      { type: 'twenty_reply', reply: 1 },
+      { type: 'twenty_guess', text: '猫'.repeat(201) },
+      { type: 'shop_item', name: '水', price: '5' },
+      { type: 'shop_offer', item: 'i3', side: 'c', price: 4 },
+      { type: 'draw_stroke', c: 1, p: Array.from({ length: 130 }, () => 1) },
+      { type: 'draw_stroke', c: 1, p: [1, '2'] },
+      { type: 'draw_stroke', c: 1, p: { 0: 1 } },
+      { type: 'draw_stroke', c: 1, p: [1, Infinity] },
+      { type: 'draw_tick', item: 'cat:what', on: 'yes' },
       { type: 'select', index: 0 },
       { type: '__proto__' },
       { type: 'constructor' },

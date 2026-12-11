@@ -127,6 +127,19 @@ class StudyPrefs private constructor(context: Context) {
         _passHardMode.value = m
     }
 
+    private val _youSaidEnglishOn = MutableStateFlow(sp.getBoolean(dev.jeromeswannack.chineselearning.lab.core.YouSaidEnglish.PREF_KEY, false))
+
+    /**
+     * "You said" in English (docs/STUDY_SESSION.md; the web's services/youSaidEnglishPref.ts): the EN chip on a spoken
+     * sentence's "You said" — on, the English of what he said shows on every such box until he turns it off.
+     */
+    val youSaidEnglishOn: StateFlow<Boolean> = _youSaidEnglishOn
+
+    fun setYouSaidEnglishOn(on: Boolean) {
+        sp.edit().putBoolean(dev.jeromeswannack.chineselearning.lab.core.YouSaidEnglish.PREF_KEY, on).apply()
+        _youSaidEnglishOn.value = on
+    }
+
     companion object {
         private const val SENTENCES_BY_EAR = "sentences_by_ear"
         private const val SENTENCE_GATE = "sentence_gate"

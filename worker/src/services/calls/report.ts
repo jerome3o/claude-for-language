@@ -8,6 +8,7 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { CARD_STANDARD, EXPLANATION_FIELD_DESCRIPTION, cardTextProblems } from '@shared/cards/standard';
+import { sentenceScriptProblem } from '@shared/cards/sentenceScript';
 import { goalsNotes, goalsSummary, mergeTranscript, transcriptToText, type BoardItem, type CallChatMessage, type CallGoal, type GoalsSummary } from '@shared/calls';
 import type { Env } from '../../types';
 import type { CallParticipant, CallRow } from './store';
@@ -231,7 +232,7 @@ export function normalizeReport(raw: Partial<CallReport>, model: string, now = n
       from_call: str(w?.from_call) || undefined,
     };
     if (!word.hanzi || !word.pinyin || !word.english || seen.has(word.hanzi)) continue;
-    if (word.sentence_clue && cardTextProblems({ sentence_clue: word.sentence_clue }).length > 0) {
+    if (word.sentence_clue && (cardTextProblems({ sentence_clue: word.sentence_clue }).length > 0 || sentenceScriptProblem(word.sentence_clue, { word: word.hanzi }))) {
       word.sentence_clue = word.sentence_clue_pinyin = word.sentence_clue_translation = undefined;
     }
     if (cardTextProblems({ hanzi: word.hanzi }).length > 0) continue;

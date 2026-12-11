@@ -2,6 +2,10 @@
 
 .ip-page {
   max-width: 720px;
+  /* A long game title (one line, cut with …) must never widen the page past the phone (Dec 2026). */
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   margin: 0 auto;
   padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
   display: flex;

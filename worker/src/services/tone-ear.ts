@@ -11,6 +11,7 @@
  * queue (`{ kind: 'tone_ear' }`); the job is one `structuredCall`. Stored in D1 `tone_ear_sentences` (migration 0179)
  * per (user, group). E2E_TEST_MODE: the deterministic stand-in, made inline — checked first.
  */
+import { sentenceScriptProblem } from '@shared/cards/sentenceScript';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Env } from '../types';
 import { structuredCall } from './structured-call';
@@ -191,6 +192,8 @@ export function cleanToneSentences(raw: unknown, words: readonly ToneWordInput[]
       const sentence = before + w.hanzi + after;
       const han = sentence.match(HAN)?.length ?? 0;
       if (han < 3 || han > TONE_SENTENCE_MAX_HAN) continue;
+      // Chinese characters only (shared/cards/sentenceScript.ts): a stray foreign word is read aloud.
+      if (sentenceScriptProblem(sentence, { word: w.hanzi })) continue;
       const wordPinyin = (toneLine(w.pinyin) || w.pinyin).replace(/\s+/g, '');
       fills.push({ hanzi: w.hanzi, sentence, pinyin: appPinyinWithWord(before, w.hanzi, wordPinyin, after), translation: rf.english.trim() });
     }

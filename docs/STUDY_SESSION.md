@@ -2987,6 +2987,49 @@ Rules: `shared/cards/answer-diff.ts` (Lab `core/…/AnswerDiff.kt`, parity-teste
 (`AnswerDiffView`, `DiffMarkedText`). `DifferenceCompare` (both apps) is now a thin wrapper over it. Tests:
 `shared/cards/answer-diff.test.ts`, `spoken-result.test.ts`, the components' tests, Lab `AnswerDiffParityTest` + the UI tests.
 
+### You said in English (Dec 2026)
+
+Jerome, on the green box after a spoken sentence ("✓ 身份 · ✓ Good sentence — 这是我的身份 / zhè shì wǒ de shēnfèn"): he
+wants to tap it and quickly see the ENGLISH of what he actually said, "so I know I got across the meaning I thought I was
+getting across" — Chinese being contextual.
+
+- **Where**: every "You said" that can show a sentence in study — the read card's box (`YouSaid` / Lab `YouSaidBox`), the
+  typing card's spoken answer and 🎤 Say it practice (`YouSaidRow` / `SpokenResultRow`, incl. "Or say a sentence" on the
+  English → 汉字 card), the listening card's 🎤 Say it (`SaySentence`, its sentence take) and the Sentence round's local
+  "You said" row (before Claude's check). A surface opts in with the `english` prop (web) / `english: YouSaidEnglishArgs`
+  (Lab); the Coach, clips, podcasts and shadowing don't.
+- **When** (`youSaidIsSentence`, shared/study/youSaidEnglish.ts; Lab core `YouSaidEnglish`, parity-tested by
+  `parity/fixtures/you-said-english.ts`): the take has at least `SENTENCE_ATTEMPT_EXTRA_CHARS` (2) more Chinese characters
+  than the card's word and at least 3 in all — the read card's sentence rule. The word said alone gets nothing (its
+  meaning is on the card). The Sentence round counts against no word (any take of 3+ characters), and a compact round
+  row that doesn't show the transcript (said exactly) has none.
+- **The chip**: a small **EN** pill on the box's header (the row: beside its chip). A tap shows ONE line under the
+  sentence — “the natural English of exactly what was heard” — and, only when the Chinese is genuinely ambiguous, a
+  quieter **Could also mean: …**. Another tap hides it. The choice is **remembered per device** (web localStorage
+  `you_said_english`, `services/youSaidEnglishPref.ts`; Lab `StudyPrefs.youSaidEnglishOn`): on, every sentence's English
+  shows without a tap until he turns it off.
+- **Instant tap**: the translation is asked for in the background as soon as the take is shown (whether or not the line
+  is on), kept in memory per text (`api/youSaidEnglish.ts` / Lab `YouSaidEnglishCache`) and cached for everyone on the
+  server — so the tap normally shows it at once ("Translating…" otherwise). Nothing waits on it: never the review, the
+  verdict or the rating buttons.
+- **Offline** (or a request that never reached the server): "Translation needs a connection" — study itself stays
+  offline-first. A server failure: "Couldn’t translate — tap to try again".
+- **The words** of a sentence take open the explorer (by word, the device's segmenter — no model; source `study`), as on
+  the card's hanzi. On the row, not where a tap on what he said already shows his own pinyin (a target line), and never the
+  grey characters he left out.
+- **Server**: `POST /api/you-said/english { text }` → `{ translation, alternative, cached }` (`routes/you-said-english.ts`,
+  `services/you-said-english.ts`): the E2E stand-in first (`fakeYouSaidEnglish`), then the shared cache
+  (`lesson_answer_checks`, SHA-256 of the text, `YOU_SAID_EN_VERSION`), then the per-user hourly cap
+  (`YOU_SAID_EN_PER_HOUR` = 300 model calls, cached ones free; `rate_limit_counters` key `you_said_en:<user>`), then one
+  small `structuredCall` (docs/AI.md). Cost guard group `ai`. Nothing else judges the sentence with a model (the "Good
+  sentence" verdict is Jev's instant read, which has no translation), so this is its own call.
+- **Analytics**: `study.you_said_english` (action open | close, state ready | loading | offline | failed, surface, card
+  type) and `server.you_said_english` (outcome, cached, alternative, ms) — never the text.
+- Tests: `shared/study/youSaidEnglish.test.ts`, `worker/src/routes/__tests__/you-said-english.test.ts`,
+  `frontend/src/components/study/YouSaidEnglish.test.tsx`, `e2e/tests/you-said-english.spec.ts`, Lab
+  `YouSaidEnglishParityTest`. Follow-ups: the Sentence round's verdict after Claude's check (`DifferenceCompare` /
+  `AnswerCheckBody`) and Hard mode's 🎤 Read it again are other components — no EN there yet.
+
 ### Right, but said differently (Hard mode holds it and shows the difference)
 
 Jerome: "If I submit my spoken version of a translation from English, sometimes I word it differently. It loads for a

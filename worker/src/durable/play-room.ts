@@ -82,7 +82,7 @@ const EMPTY_LOBBY: LobbyState = { status: 'waiting', guestName: '', guestReady: 
 const MESSAGES_PER_SECOND = 20;
 const MAX_SOCKETS = 8;
 /** Activity actions sent in a stream (drags, typing, offers, ticks) — the CallRoom's list. */
-const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'draft']);
+const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'showme_mark', 'twenty_reply', 'twenty_guess', 'shop_offer', 'shop_item', 'shop_assign', 'draw_stroke', 'draw_tick', 'draft']);
 
 export class PlayRoom extends DurableObject<Env> {
   private metaCache: Meta | null = null;

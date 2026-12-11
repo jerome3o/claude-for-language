@@ -29,11 +29,14 @@ export function roundScore(r: Pick<ActivityRoundResult, 'correct' | 'skipped' | 
   return null;
 }
 
-/** A round's stars (null = not scored). Haggling's round score is its own ★ count. */
+/** Kinds whose round score IS its stars (`items_right` of 3): haggling (how close to the floor), twenty questions (how few questions), the shopkeeper (bought it all within budget, how much off). */
+export const OWN_STAR_KINDS: readonly string[] = ['haggle', 'twenty', 'shop'];
+
+/** A round's stars (null = not scored). Haggling's / twenty questions' round score is its own ★ count. */
 export function roundStars(kind: string, r: Pick<ActivityRoundResult, 'correct' | 'skipped' | 'items_right' | 'items_total'>): number | null {
   const sc = roundScore(r);
   if (!sc) return null;
-  if (kind === 'haggle') return Math.max(0, Math.min(3, sc.right));
+  if (OWN_STAR_KINDS.includes(kind)) return Math.max(0, Math.min(3, sc.right));
   return starsFor(sc.right, sc.total);
 }
 

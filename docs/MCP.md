@@ -358,6 +358,8 @@ Tone check calibration (`tools/tone-check.ts`, admin; docs/STUDY_SESSION.md "Ton
 
 🎧 Real voices (`tools/real-voices.ts`; docs/REAL_VOICES.md): `real_voices_search` (`q`, `limit?`: where a word / phrase is said in the signed-in user's own podcast episodes + Watch videos — source, time, sentence, exact / interpolated word time, the server's lookup ms), `real_voices_backfill` (ADMIN, `dry_run` default true, `limit?`, `inline?`: index every ready episode / video with no index yet; reports the index size). API `routes/real-voices.ts`.
 
+Putting clause commas back (`tools/sentence-commas.ts`; docs/AUDIO.md "Putting the commas back"): `repair_sentence_commas` (ADMIN; `scope` = a user id / email or "all", `dry_run` default true, `limit?` — dry run: the before → after sample size, 20, ≤ 50; real run: at most that many sentences, 300, ≤ 5000; waits ~40 s for the run) and `repair_sentence_commas_status` (`run_id?`; none = the last 10 runs). A dry run writes nothing (counts + sample + `estimate_usd`); a real run writes the fixed sentences through the content service and queues their new clips. Sentences with a stray foreign word (她connais原谅你…) are their own class in the same run: rewritten (English corrected, pinyin rebuilt by the app) or dropped — `letters` / `letters_fixed` / `letters_dropped` (docs/AUDIO.md "Stray foreign words"). API `POST /api/admin/sentence-commas/runs`, `GET /api/admin/sentence-commas/runs[/:id]` (`routes/sentence-commas.ts`).
+
 #### Debug tools (`mcp-server/src/tools/debug.ts`)
 
 The signed-in user's own study-state reports (see "Debug reports" above); nothing returns a whole report.
