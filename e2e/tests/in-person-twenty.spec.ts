@@ -65,7 +65,14 @@ test('twenty questions in person: the guest keeps the secret and taps 是 / 不�
   await expect(host.getByTestId('twenty-group')).toBeVisible();
   const secret = (await guest.getByTestId('twenty-secret').locator('.bk-hz').first().textContent())!.trim();
   expect(secret.length).toBeGreaterThan(0);
-  await expect(host.getByTestId('twenty-view')).not.toContainText(secret);
+  // Not on the guesser's screen — leaving out the question helper, a fixed list for the pack whose sample guess
+  // ("是熊猫吗？") may happen to contain the secret (猫 / 熊猫) without giving anything away.
+  const hostText = await host.getByTestId('twenty-view').evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelector('[data-testid="twenty-helper"]')?.remove();
+    return copy.textContent ?? '';
+  });
+  expect(hostText).not.toContain(secret);
 
   // The question helper is there (collapsed) with whole yes / no questions.
   await host.getByTestId('twenty-helper').locator('summary').click();
