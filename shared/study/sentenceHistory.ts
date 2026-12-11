@@ -277,7 +277,7 @@ export const SENTENCE_NEW_AUDIO_OTHER_VOICE = '🔁 New audio · another voice';
 export function sentenceNewAudioLabel(poolSize: number | null | undefined): string {
   return typeof poolSize === 'number' && poolSize >= 2 ? SENTENCE_NEW_AUDIO_OTHER_VOICE : SENTENCE_NEW_AUDIO;
 }
-export const SENTENCE_NEW_AUDIO_HINT = 'Sounds wrong? Make this sentence’s audio again.';
+export const SENTENCE_NEW_AUDIO_HINT = 'Sounds wrong? Pick a voice and a speed and make it again.';
 export const SENTENCE_NEW_AUDIO_MAKING = 'Making new audio…';
 export const SENTENCE_NEW_AUDIO_OFFLINE = 'Needs a connection';
 export const SENTENCE_NEW_AUDIO_BUSY = 'The voice is busy — try again in a minute.';

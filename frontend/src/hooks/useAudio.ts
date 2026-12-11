@@ -3,6 +3,7 @@ import { cancelSpeakFallback, getAudioWithCache, getCachedAudio, speakFallback }
 import { isEffectivelyOffline } from '../services/offlineMode';
 import { createAudioPlayer, holdMic, onStopAllPlayback } from '../utils/audioPlayback';
 import { withMediaCredential } from '../api/mediaToken';
+import { listeningRateFor } from '../services/listeningSpeed';
 
 /**
  * Hook for recording audio using MediaRecorder
@@ -336,6 +337,9 @@ export function useNoteAudio(label: string = 'note', options: { onBroken?: (audi
     }
 
     const playSource = (source: Blob | string) => {
+      // "Listening speed" (services/listeningSpeed.ts): a stored card clip plays at the target share of natural speech
+      // over its own rate, pitch kept; anything else (a recorded pronunciation) at 1×.
+      playerRef.current.setRate(listeningRateFor(audioUrl));
       playerRef.current.play(source, {
         label,
         // The R2 key: lets the Android app keep its own copy of the clip.

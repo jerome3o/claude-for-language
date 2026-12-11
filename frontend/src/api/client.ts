@@ -1,5 +1,6 @@
 import type { CharScore } from '@shared/recordings/queue';
 import type { ToneCheckMode, ToneCheckResult } from '@shared/pronunciation/toneCheck';
+import type { ListeningSpeed } from '@shared/study/listeningSpeed';
 import type { NewCardOrderInfo, NewCardOrderUpdate, StudyBudget, StudyBudgetInfo, StudyBudgetUpdate } from '@shared/decks';
 import type { AskLanguage } from '@shared/study/askClaude';
 import type { SentenceStyle } from '@shared/study/sentenceStyle';
@@ -561,6 +562,40 @@ export async function regenerateSentenceAudio(sentenceId: string, signal?: Abort
   return fetchJSON<{ status: 'ready'; audio_url: string }>(`/sentences/${encodeURIComponent(sentenceId)}/regenerate-audio`, { method: 'POST', signal });
 }
 
+/** 🔁 New audio → pick a voice + speed (docs/AUDIO.md "Pick the voice and speed"): the choices for this sentence. */
+export interface SentenceAudioChoices {
+  voices: Array<{ id: string; name: string; gender: string | null; note: string | null }>;
+  current_voice: string | null;
+  current_speed: number | null;
+  speed: number;
+  min_speed: number;
+  max_speed: number;
+  step: number;
+}
+
+export async function getSentenceAudioChoices(sentenceId: string, signal?: AbortSignal): Promise<SentenceAudioChoices> {
+  return fetchJSON<SentenceAudioChoices>(`/sentences/${encodeURIComponent(sentenceId)}/audio-choices`, { signal });
+}
+
+/** A preview take in that voice at that speed (not the sentence's clip); `discard` = the take it replaces. */
+export async function previewSentenceAudio(
+  sentenceId: string,
+  choice: { voice: string; speed: number; discard?: string | null },
+  signal?: AbortSignal,
+): Promise<{ status: 'ready'; preview_key: string; voice: string; speed: number }> {
+  return fetchJSON(`/sentences/${encodeURIComponent(sentenceId)}/audio-preview`, { method: 'POST', body: JSON.stringify(choice), signal });
+}
+
+/** ✓ Use this: the take becomes the sentence's clip. */
+export async function applySentenceAudioPreview(sentenceId: string, previewKey: string, signal?: AbortSignal): Promise<{ status: 'ready'; audio_url: string }> {
+  return fetchJSON(`/sentences/${encodeURIComponent(sentenceId)}/audio-preview/use`, { method: 'POST', body: JSON.stringify({ preview_key: previewKey }), signal });
+}
+
+/** Throw a take away (the panel closed without using it). Best effort. */
+export async function discardSentenceAudioPreview(sentenceId: string, previewKey: string): Promise<void> {
+  await fetchJSON(`/sentences/${encodeURIComponent(sentenceId)}/audio-preview/discard`, { method: 'POST', body: JSON.stringify({ preview_key: previewKey }) });
+}
+
 export async function generateNoteSentenceSet(
   noteId: string,
   options?: GenerateSentenceSetOptions
@@ -1053,6 +1088,15 @@ export async function updateToneCheck(tone_check: ToneCheckMode | null): Promise
     body: JSON.stringify({ tone_check }),
   });
   return data.tone_check;
+}
+
+/** PUT /api/profile/listening-speed (shared/study/listeningSpeed.ts): null = back to the default ("As made"). */
+export async function updateListeningSpeed(listening_speed: ListeningSpeed | null): Promise<ListeningSpeed> {
+  const data = await fetchJSON<{ listening_speed: ListeningSpeed }>('/profile/listening-speed', {
+    method: 'PUT',
+    body: JSON.stringify({ listening_speed }),
+  });
+  return data.listening_speed;
 }
 
 // ============ AI Generation ============

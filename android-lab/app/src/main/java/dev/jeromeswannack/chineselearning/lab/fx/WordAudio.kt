@@ -55,7 +55,15 @@ class WordAudio(private val context: Context, private val repo: Repository) : Pl
             // A stream from our API carries the session (private recordings need it; Api.mediaHeaders).
             if (file == null) mp.setDataSource(context, android.net.Uri.parse(source), repo.api.mediaHeaders(source))
             else mp.setDataSource(source)
-            mp.setOnPreparedListener { if (player === it && PlaybackBus.mayPlay()) it.start() }
+            // "Listening speed" (data/ListeningSpeedStore): a stored card clip plays at the target share of natural
+            // speech over its own rate, pitch kept; anything else (a recording) at 1×.
+            val rate = dev.jeromeswannack.chineselearning.lab.data.ListeningSpeedStore.rateFor(id)
+            mp.setOnPreparedListener {
+                if (player === it && PlaybackBus.mayPlay()) {
+                    if (rate != 1.0) runCatching { it.playbackParams = it.playbackParams.setSpeed(rate.toFloat()).setPitch(1f) }
+                    it.start()
+                }
+            }
             mp.setOnCompletionListener { if (player === it) { _playingKey.value = null; it.release(); player = null } }
             mp.setOnErrorListener { p, _, _ ->
                 if (player === p) { p.release(); player = null; speak(fallbackText) }
@@ -74,7 +82,7 @@ class WordAudio(private val context: Context, private val repo: Repository) : Pl
      * teaches nothing): the downloaded file, else streamed when online, at [speed] with the pitch kept. No source,
      * or the player fails before it ever played → [onUnavailable] (the exercise becomes a read one).
      */
-    fun playClip(key: String?, online: Boolean, speed: Double = 1.0, onUnavailable: () -> Unit = {}) {
+    fun playClip(key: String?, online: Boolean, speed: Double = 1.0, onUnavailable: () -> Unit = {}, listening: Boolean = true) {
         stop()
         if (!PlaybackBus.mayPlay()) return
         val file = repo.cachedAudio(key)
@@ -92,9 +100,11 @@ class WordAudio(private val context: Context, private val repo: Repository) : Pl
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             if (file == null) mp.setDataSource(context, android.net.Uri.parse(source), repo.api.mediaHeaders(source))
             else mp.setDataSource(source)
+            // 1× here is his listening speed for this clip (data/ListeningSpeedStore); [speed] slows that (🐢).
+            val rate = speed * (if (listening) dev.jeromeswannack.chineselearning.lab.data.ListeningSpeedStore.rateFor(key) else 1.0)
             mp.setOnPreparedListener {
                 started = true
-                if (speed != 1.0) runCatching { it.playbackParams = it.playbackParams.setSpeed(speed.toFloat()).setPitch(1f) }
+                if (rate != 1.0) runCatching { it.playbackParams = it.playbackParams.setSpeed(rate.toFloat()).setPitch(1f) }
                 it.start()
             }
             mp.setOnCompletionListener { if (player === it) { _playingKey.value = null; it.release(); player = null } }

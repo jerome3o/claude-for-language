@@ -219,6 +219,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         me.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         me.sentence_style?.let { prefs.sentenceStyle = it }
         me.tone_check?.let { prefs.toneCheck = it }
+        me.listening_speed?.let { prefs.listeningSpeed = dev.jeromeswannack.chineselearning.lab.core.ListeningSpeed.normalize(it) }
         me.sentence_voice_pool?.let { prefs.sentenceVoicePool = it }
         me.conversation_voices?.let { dev.jeromeswannack.chineselearning.lab.data.lessons.ConversationVoiceCache.put(platform.cache, it) }
         me.conversation_audio?.let { dev.jeromeswannack.chineselearning.lab.data.lessons.ConversationAudioCache.put(platform.cache, it) }
@@ -362,6 +363,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         changes.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         changes.sentence_style?.let { prefs.sentenceStyle = it }
         changes.tone_check?.let { prefs.toneCheck = it }
+        changes.listening_speed?.let { prefs.listeningSpeed = dev.jeromeswannack.chineselearning.lab.core.ListeningSpeed.normalize(it) }
         prefs.changesCursor = Js.parseDate(changes.server_time)
         // New cards may already have events (reviewed on another device).
         changes.cards.mapTo(dirty.ids) { it.id }

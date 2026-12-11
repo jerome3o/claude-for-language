@@ -57,11 +57,16 @@ object SentenceHideTags {
 
 /**
  * The long-press menu of an example sentence (the web's components/study/SentenceHideSheet.tsx; words in core
- * [SentenceHistory]): the sentence; 🔁 New audio when [newAudio] is given (docs/AUDIO.md "New audio on one
- * sentence"); then "Stop showing this sentence" — four reason chips, a chip hides it at once.
+ * [SentenceHistory]): the sentence; 🔁 New audio when [newAudio] is given (docs/AUDIO.md "Pick the voice and speed":
+ * it opens [SentenceAudioPickerSheet]); then "Stop showing this sentence" — four reason chips, a chip hides it at once.
  */
 @Composable
 fun SentenceHideSheet(hanzi: String, translation: String?, onHide: (reason: String) -> Unit, onDismiss: () -> Unit, newAudio: NewAudioControl? = null) {
+    // 🔁 New audio → the voice + speed picker takes the sheet over (Back returns to this menu).
+    newAudio?.picker?.let { args ->
+        SentenceAudioPickerSheet(hanzi, translation, args, newAudio.offline, onDismiss)
+        return
+    }
     LabBottomSheet(onDismiss = onDismiss, title = if (newAudio == null) "🙈 ${SentenceHistory.HIDE_TITLE}" else null) {
         SentenceHideBody(hanzi, translation, onHide, onDismiss, newAudio)
     }

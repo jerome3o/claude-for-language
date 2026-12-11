@@ -44,7 +44,7 @@ import { parseVoiceGender, chatReadAloudVoice, chatReadAloudSpeed } from '@share
 import { cachedConversationTTS } from './services/tts-cache';
 import { enqueueClip, enqueueNoteClips, handleTtsBatch, type TtsQueueMessage } from './services/tts/queue';
 import { ensureClip } from './services/tts/clips';
-import { remakeSentenceClip } from './services/tts/remake';
+import { discardSentencePreview, previewSentenceClip, remakeSentenceClip, sentenceAudioChoices, useSentencePreview } from './services/tts/remake';
 import { storedClipPolicy } from './services/tts/config';
 import { runAudioCron } from './services/tts/cron';
 import { calculateSM2 } from './services/sm2';
@@ -222,6 +222,9 @@ import skipHandwritingRoutes from './routes/skip-handwriting';
 import revisionBoxRoutes from './routes/revision-box';
 import { getRevisionBoxMinutes } from './services/revision-box';
 import dayRolloverRoutes from './routes/day-rollover';
+import listeningSpeedRoutes from './routes/listening-speed';
+import { getListeningSpeed } from './services/listening-speed';
+import { pickClipChoice } from '@shared/tts/clipChoice';
 import sentenceStyleRoutes from './routes/sentence-style';
 import { getSentenceStyle } from './services/sentence-style';
 import pronunciationRoutes from './routes/pronunciation';
@@ -648,6 +651,8 @@ app.get('/api/auth/me', async (c) => {
     sentence_style: await getSentenceStyle(c.env.DB, user.id).catch(() => null),
     // "Tone check" (fussy / normal / off; shared/pronunciation/toneCheck.ts) — cached on the device.
     tone_check: await getToneCheckMode(c.env.DB, user.id).catch(() => null),
+    // "Listening speed" (a fraction of natural speech, null = as made; shared/study/listeningSpeed.ts) — cached on the device.
+    listening_speed: await getListeningSpeed(c.env.DB, user.id).catch(() => null),
     // Legacy "revisit later" settings (gone Oct 2026): fixed defaults for older app builds that still read them.
     revisit_settings: LEGACY_REVISIT_SETTINGS,
     // The voices this account's conversation exercises use (its own selection,
@@ -820,6 +825,7 @@ app.route('/api', cardHoldsRoutes); // Suspend & snooze — GET/POST /api/me/car
 app.route('/api', skipHandwritingRoutes); // "Skip handwriting exercises" — PUT /api/profile/skip-handwriting
 app.route('/api', revisionBoxRoutes); // "Revision a day" (Today's revision) — PUT /api/profile/revision-box
 app.route('/api', dayRolloverRoutes); // "New day starts at" — PUT /api/profile/day-rollover
+app.route('/api', listeningSpeedRoutes); // "Listening speed" — PUT /api/profile/listening-speed
 app.route('/api', sentenceStyleRoutes); // "Example sentence style" — PUT /api/profile/sentence-style
 app.route('/api', pronunciationRoutes); // "Tone check" — POST /api/pronunciation/assess, PUT /api/profile/tone-check
 app.route('/api', studyBumpsRoutes); // "⚡ Study it today" — GET/POST/DELETE /api/me/bumps, POST /api/relationships/:relId/student-bumps
@@ -1805,6 +1811,67 @@ app.post('/api/sentences/:id/regenerate-audio', async (c) => {
     console.error('[sentence-audio] remake failed for', id, error);
     return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
   }
+});
+
+// 🔁 New audio → pick a voice + a speed for one sentence (docs/AUDIO.md "Pick the voice and speed"): the choices,
+// a preview take (not stored as the sentence's clip), "✓ Use this" (that take becomes the clip) and "discard".
+// Owner only, like regenerate-audio. Preview + use: the `tts` cost-guard group + the 30-an-hour remake cap.
+app.get('/api/sentences/:id/audio-choices', async (c) => {
+  const userId = c.get('user').id;
+  const id = c.req.param('id');
+  const sentence = await db.getNoteSentenceById(c.env.DB, id, userId);
+  if (!sentence) return c.json({ error: 'Sentence not found' }, 404);
+  const choices = await sentenceAudioChoices(c.env, id);
+  if (!choices) return c.json({ error: 'Sentence not found' }, 404);
+  return c.json(choices);
+});
+
+app.post('/api/sentences/:id/audio-preview', async (c) => {
+  const userId = c.get('user').id;
+  const id = c.req.param('id');
+  const sentence = await db.getNoteSentenceById(c.env.DB, id, userId);
+  if (!sentence) return c.json({ error: 'Sentence not found' }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  const { voice, speed, problems } = pickClipChoice(body);
+  if (problems.length) return c.json({ error: problems[0], problems }, 400);
+  const discard = typeof (body as { discard?: unknown }).discard === 'string' ? (body as { discard: string }).discard : null;
+  try {
+    const result = await previewSentenceClip(c.env, userId, id, { voice, speed, discard });
+    if (result.status === 'ready') return c.json(result);
+    if (result.status === 'busy') {
+      c.header('Retry-After', String(Math.ceil(result.retry_after_ms / 1000)));
+      return c.json({ status: 'busy', retry_after_ms: result.retry_after_ms, error: 'The voice is busy — try again in a minute.' }, 503);
+    }
+    return c.json({ status: 'failed', error: 'Couldn’t make a preview for this sentence.' }, 502);
+  } catch (error) {
+    console.error('[sentence-audio] preview failed for', id, error);
+    return c.json({ status: 'failed', error: 'Couldn’t make a preview for this sentence.' }, 502);
+  }
+});
+
+app.post('/api/sentences/:id/audio-preview/use', async (c) => {
+  const userId = c.get('user').id;
+  const id = c.req.param('id');
+  const sentence = await db.getNoteSentenceById(c.env.DB, id, userId);
+  if (!sentence) return c.json({ error: 'Sentence not found' }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  const key = typeof (body as { preview_key?: unknown }).preview_key === 'string' ? (body as { preview_key: string }).preview_key : '';
+  if (!key) return c.json({ error: 'preview_key is required' }, 400);
+  const result = await useSentencePreview(c.env, userId, id, key);
+  if (result.status === 'ready') return c.json(result);
+  if (result.status === 'changed') return c.json({ status: 'changed', error: 'The sentence changed — make a new preview.' }, 409);
+  return c.json({ status: 'gone', error: 'That preview is gone — make a new one.' }, 404);
+});
+
+app.post('/api/sentences/:id/audio-preview/discard', async (c) => {
+  const userId = c.get('user').id;
+  const id = c.req.param('id');
+  const sentence = await db.getNoteSentenceById(c.env.DB, id, userId);
+  if (!sentence) return c.json({ error: 'Sentence not found' }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  const key = typeof (body as { preview_key?: unknown }).preview_key === 'string' ? (body as { preview_key: string }).preview_key : '';
+  const discarded = key ? await discardSentencePreview(c.env, userId, id, key).catch(() => false) : false;
+  return c.json({ discarded });
 });
 
 // List a note's sentence set
@@ -5057,6 +5124,8 @@ app.get('/api/sync/changes', async (c) => {
     sentence_style: await getSentenceStyle(c.env.DB, userId).catch(() => null),
     // "Tone check" (default fussy; shared/pronunciation/toneCheck.ts) — the device's spoken answers follow it.
     tone_check: await getToneCheckMode(c.env.DB, userId).catch(() => null),
+    // "Listening speed" (default "as made"; shared/study/listeningSpeed.ts) — the device's stored clips follow it.
+    listening_speed: await getListeningSpeed(c.env.DB, userId).catch(() => null),
     // "Forget this card": every live forget (a short list, sent whole; the device keeps its own
     // not-yet-uploaded ones on top and replays the cards whose forgets changed). shared/scheduler.
     card_forgets: await listForgets(c.env.DB, userId).catch(() => null),

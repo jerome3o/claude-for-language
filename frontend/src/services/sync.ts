@@ -20,6 +20,7 @@ import { writeNewCardOrder } from './newCardOrder';
 import { writeDayRolloverHour } from './studyDay';
 import { writeSentenceStyle } from './sentenceStyle';
 import { writeToneCheckMode } from './toneCheck';
+import { writeListeningSpeed } from './listeningSpeed';
 import {
   db,
   LocalDeck,
@@ -128,6 +129,7 @@ interface SyncChangesResponse {
   /** "Example sentence style" (shared/study/sentenceStyle.ts); older servers omit it. */
   sentence_style?: string | null;
   tone_check?: string | null;
+  listening_speed?: unknown;
   /** Every folder of the account (all kinds), sent whole; older servers omit it. */
   folders?: Folder[] | null;
   /** "⚡ Study it today": every active bump, sent whole (shared/decks/bumps.ts). */
@@ -811,6 +813,8 @@ class SyncService {
     if ('sentence_style' in changes) writeSentenceStyle(changes);
     // "Tone check": how spoken answers are judged, offline too.
     if ('tone_check' in changes) writeToneCheckMode(changes);
+    // "Listening speed": how fast stored card clips play, offline too.
+    if ('listening_speed' in changes) writeListeningSpeed(changes as { listening_speed?: unknown });
     // Folders (decks / lessons / readers): a short list, replaced whole.
     if (changes.folders) await replaceLocalFolders(changes.folders).catch(err => console.error('[Sync] Folders failed:', err));
     // "⚡ Study it today": the server's pocket, this device's pending changes on top.

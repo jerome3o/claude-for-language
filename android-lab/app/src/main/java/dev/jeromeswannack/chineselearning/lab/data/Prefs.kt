@@ -296,6 +296,23 @@ class Prefs(context: Context) {
             ToneCheckStore.mode.value = mode
         }
 
+    /**
+     * "Listening speed" (core ListeningSpeed; Settings → Study, "As made" by default): how fast stored card clips play.
+     * From /api/auth/me, /api/sync/changes or a save; [ListeningSpeedStore.setting] follows it. Study reads it offline.
+     */
+    var listeningSpeed: dev.jeromeswannack.chineselearning.lab.core.ListeningSpeed.Setting
+        get() = dev.jeromeswannack.chineselearning.lab.core.ListeningSpeed.normalize(sp.getString("listening_speed", null))
+        set(v) {
+            val s = dev.jeromeswannack.chineselearning.lab.core.ListeningSpeed.normalize(v.toJson())
+            sp.edit().putString("listening_speed", s.toJson().toString()).apply()
+            ListeningSpeedStore.setting.value = s
+        }
+
+    /** The listening target the phone last showed (the session end screen's "Audio is now …" says each step once). */
+    var listeningSpeedSeen: Double?
+        get() = sp.getString("listening_speed_seen", null)?.toDoubleOrNull()
+        set(v) = sp.edit().putString("listening_speed_seen", v?.toString()).apply()
+
     /** "🎧 Real voices (experimental)" (docs/REAL_VOICES.md): from /api/auth/me or a save; default off (on for admins server-side). */
     var realVoices: Boolean
         get() = sp.getBoolean("real_voices", false)
@@ -311,6 +328,7 @@ class Prefs(context: Context) {
         StudyDayClock.hour.value = dayRolloverHour
         SentenceStyleStore.style.value = sentenceStyle
         ToneCheckStore.mode.value = toneCheck
+        ListeningSpeedStore.setting.value = listeningSpeed
     }
 
     /** Epoch ms of the last full sync (0 = never). */

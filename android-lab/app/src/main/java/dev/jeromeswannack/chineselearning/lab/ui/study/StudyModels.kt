@@ -52,6 +52,8 @@ data class TodaySummary(
     val readerDone: Boolean = false,
     /** Lab "today split": everything for today is done and this is the moment (the second, smaller celebration). */
     val allClear: Boolean = false,
+    /** "Speed up slowly" moved the listening speed since he last saw it: "Audio is now 63% …" (core ListeningSpeed). */
+    val speedNote: String? = null,
 ) {
     val accuracy: Int? get() = if (reviews == 0) null else Math.round(correct * 100f / reviews)
 }

@@ -53,6 +53,8 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                     SentenceStyleSettingsCard(app)
                     // "Tone check" (core ToneCheck, fussy by default): how a spoken answer's tones are judged.
                     ToneCheckSettingsCard(app)
+                    // "Listening speed" (core ListeningSpeed, "As made" by default): how fast stored card clips play.
+                    ListeningSpeedSettingsCard(app)
                     dev.jeromeswannack.chineselearning.lab.ui.study.AskClaudeLanguageSettings(app)
                     dev.jeromeswannack.chineselearning.lab.ui.study.SpokenAnswerSettings(app)
                     // Suspend & snooze: sibling burying + the held cards list (core CardHolds).
