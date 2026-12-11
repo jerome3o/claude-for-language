@@ -40,7 +40,9 @@ no account, no app, nothing installed.
    recording). Past games are listed on `/in-person` with the guest's name, ★ and 🎙.
 
 His best at each game is kept exactly as in a call (`call_game_bests`, `recordGameBest`): the room maps the pseudo id
-`host` back to him, and the guest is the "tutor" there, so only he gets a best.
+`host` back to him, and the guest is the "tutor" there, so only he gets a best. The play also goes into his 🕘 game history
+(`game_plays`, source `in_person`, "🤝 In person with <guest's name>"; docs/VIDEO_CALLS.md "🕘 Game history"), which the
+games menu shows here too.
 
 ## How it works
 

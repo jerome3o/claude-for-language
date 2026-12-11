@@ -7,6 +7,8 @@
 import { useEffect, useRef } from 'react';
 import { gameFeedbackHeadline, gameFeedbackSummary, type GameFeedbackItem } from '@shared/call-activities';
 import { useLessonSpeak } from '../editor/useLessonSpeak';
+import { GameFeedbackItemCard } from './GameFeedbackItem';
+import './gameFeedback.css';
 import { track } from '../../services/analytics';
 
 export function GameFeedbackSection({ items, role }: { items: GameFeedbackItem[]; role: 'student' | 'tutor' }) {
@@ -31,30 +33,7 @@ export function GameFeedbackSection({ items, role }: { items: GameFeedbackItem[]
       <p className="cr-muted">What you said in the games, as the microphone heard it — a slip may be the transcription, not you.</p>
       <ul className="cr-gf-list">
         {toLook.map((it) => (
-          <li key={it.id} className={`cr-gf-item ${it.kind}`} data-testid="game-feedback-item" data-kind={it.kind} data-status={it.status}>
-            <div className="cr-gf-where">
-              {it.activity_title} · round {it.round + 1}
-              {it.kind === 'english' && <span className="cr-gf-tag">🇬🇧 English</span>}
-            </div>
-            <div className="cr-gf-heard">
-              {it.kind === 'english' ? 'You said: ' : 'Heard as: '}
-              <span lang={it.kind === 'english' ? 'en' : 'zh'}>“{it.heard}”</span>
-            </div>
-            {it.status === 'done' && it.better_hanzi ? (
-              <div className="cr-gf-better" data-testid="game-feedback-better">
-                <span className="cr-gf-label">{it.kind === 'english' ? 'In Chinese' : 'More natural'}</span>
-                <span className="cr-gf-hanzi" lang="zh">{it.better_hanzi}</span>
-                <button type="button" className="cr-gf-play" aria-label={`Play ${it.better_hanzi}`} onClick={() => speak(it.better_hanzi!)}>▶</button>
-                {it.better_pinyin && <span className="cr-gf-pinyin">{it.better_pinyin}</span>}
-                {it.better_english && <span className="cr-gf-english">{it.better_english}</span>}
-              </div>
-            ) : it.status === 'pending' || it.status === 'working' ? (
-              <div className="cr-muted">Feedback is being written…</div>
-            ) : it.status === 'failed' ? (
-              <div className="cr-muted">Couldn’t write feedback for this one.</div>
-            ) : null}
-            {it.status === 'done' && it.hint && <div className="cr-gf-hint">💡 {it.hint}</div>}
-          </li>
+          <GameFeedbackItemCard key={it.id} it={it} speak={speak} />
         ))}
       </ul>
       {fine.length > 0 && (

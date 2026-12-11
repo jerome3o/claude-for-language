@@ -77,6 +77,7 @@ import { PresentMaterialSheet } from '../components/calls/PresentMaterialSheet';
 import { ActivityTile } from '../components/calls/activities/ActivityTile';
 import { ActivityPickerSheet } from '../components/calls/activities/ActivityPickerSheet';
 import { useGameBests } from '../hooks/useGameBests';
+import { useGameHistory } from '../hooks/useGameHistory';
 import { usePreparedActivities } from '../hooks/usePreparedActivities';
 import './CallPage.css';
 
@@ -420,6 +421,8 @@ export function CallPage() {
 
   // ---- "Same view" (shared/calls/view.ts): the stage is shared — either of us changes it, both screens follow.
   const iLead = !!call.tutorId && call.tutorId === user!.id;
+  // 🕘 His own game history in the games menu (not the tutor's: hers would be empty; she sees his on the student page).
+  const gameHistory = useGameHistory(activitiesOpen && !iLead);
   // Activities prepared for this student from their earlier lessons — the tutor's list (docs/VIDEO_CALLS.md "Prepared activities").
   const callRelId = detail?.call.relationship_id ?? null;
   const prep = usePreparedActivities(callRelId, { enabled: iLead && !!callRelId, source: 'call' });
@@ -1143,6 +1146,7 @@ export function CallPage() {
           }
           focus={pickerFocus}
           bests={gameBests.bests}
+          history={iLead ? null : gameHistory}
           chineseOnly={chineseOnly}
           onChineseOnly={(on) => {
             setChineseOnly(on);

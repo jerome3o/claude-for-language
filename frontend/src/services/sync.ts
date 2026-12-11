@@ -57,6 +57,7 @@ import { flushFeedback } from './feedback';
 import { flushToneEarOutbox } from './toneEar';
 import { flushConversationSessions } from './conversation/sessions';
 import { flushInPersonAudio } from './inPerson/recording';
+import { flushGameFeedbackMarks } from './gameHistory';
 import { flushClaudeOutbox } from './claudeThreads';
 import { applyPendingNotePrefs, uploadPendingNotePrefs } from './longTerm';
 import { syncPictureHunts } from './pictureHunts';
@@ -665,6 +666,13 @@ class SyncService {
       if (tones.sent > 0) console.log('[Sync] Tone ear answers uploaded:', tones.sent);
     } catch (err) {
       console.error('[Sync] Tone ear answer upload failed:', err);
+    }
+    try {
+      // 🕘 "✓ Got it" on game feedback marked offline (docs/VIDEO_CALLS.md "Game history"); idempotent.
+      const marks = await flushGameFeedbackMarks();
+      if (marks.sent > 0) console.log('[Sync] Game feedback marks sent:', marks.sent);
+    } catch (err) {
+      console.error('[Sync] Game feedback marks failed:', err);
     }
     try {
       // In-app feedback written offline (docs/FEEDBACK.md); idempotent by client id.

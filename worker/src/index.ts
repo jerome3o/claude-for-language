@@ -156,6 +156,7 @@ import wordImportRoutes from './routes/word-import';
 import callsRoutes, { mountCallSocket } from './routes/calls';
 import groupClassesRoutes, { mountGroupSocket } from './routes/group-classes';
 import inPersonRoutes, { mountPlayPublic } from './routes/in-person';
+import gameHistoryRoutes from './routes/game-history';
 import boardPagesRoutes from './routes/board-pages';
 import pushRoutes from './routes/push';
 import { emailPublic, emailPrefs } from './routes/email-prefs';
@@ -776,6 +777,7 @@ app.route('/api', callsRoutes);
 // Group classes (EXPERIMENTAL web prototype, docs/GROUP_CLASSES.md)
 app.route('/api', groupClassesRoutes);
 app.route('/api', inPersonRoutes); // 🤝 In-person games (docs/IN_PERSON_GAMES.md): /api/in-person*
+app.route('/api', gameHistoryRoutes); // 🕘 Game history: GET /api/me/game-history, POST /api/me/game-feedback/:id/resolve, GET /api/relationships/:relId/game-history
 app.route('/api', boardPagesRoutes);
 // Web Push subscriptions + the call-alerts setting (routes/push.ts).
 app.route('/api', pushRoutes);

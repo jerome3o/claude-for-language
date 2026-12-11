@@ -142,7 +142,7 @@ send what is queued at any time):
   flush; flag `tone-ear-legacy-queued-v1`), Lab `ToneEarLegacyUpload` (a feature sync; done mark
   `tone-ear/legacy-uploaded` in the JsonCache, a failed post is retried next sync). The stored results also hold the
   answers made after the update — the server lets a full answer replace its own legacy copy, whichever arrives first.
-- **The server** (`worker/src/services/tone-ear-answers.ts`, migration 0190 `tone_ear_answers`, docs/DATABASE.md):
+- **The server** (`worker/src/services/tone-ear-answers.ts`, migration 0191 `tone_ear_answers`, docs/DATABASE.md):
   `POST /api/me/tone-ear/answers` validates each answer (`cleanToneAnswer`; a malformed one is `rejected`, so the
   device drops it), stores it idempotently by (user, id), at most 500 a request; `GET /api/me/tone-ear/answers` gives
   the user's own, newest first. Not a costly path. Deleted with the account.
@@ -173,7 +173,7 @@ send what is queued at any time):
 | Pairs, swaps, confusion, the round | `shared/tones/` (tests `tones.test.ts`) | `core/…/tones/ToneEar.kt` (`ToneEarParityTest`, `parity/fixtures/tones.ts`) |
 | Answers to upload, the report | `shared/tones/answers.ts`, `report.ts` (tests `answers.test.ts`) | `core/…/tones/ToneEarAnswers.kt` (`ToneEarParityTest` `answersToUpload`); no report port (server / MCP only) |
 | Device | `frontend/src/services/toneEar.ts` (tests `toneEar.test.ts`) | `data/toneear/ToneEarDevice.kt`, `ToneEarLegacyUpload.kt` (`ToneEarLegacyUploadTest`), `data/api/ToneEarApi.kt` |
-| Answers on the server | `worker/src/services/tone-ear-answers.ts`, `routes/tone-ear.ts`, migration 0190 (tests `routes/__tests__/tone-ear-answers.test.ts`); MCP `mcp-server/src/tools/tone-ear.ts` | — |
+| Answers on the server | `worker/src/services/tone-ear-answers.ts`, `routes/tone-ear.ts`, migration 0191 (tests `routes/__tests__/tone-ear-answers.test.ts`); MCP `mcp-server/src/tools/tone-ear.ts` | — |
 | Screens | `pages/ToneEarPage.tsx` (+ `.css`) | `ui/toneear/ToneEarScreens.kt`, `ToneEarState.kt`, `ToneEarNav.kt` |
 | Frames | `worker/src/services/tone-ear.ts`, `routes/tone-ear.ts`, migration 0179 (tests `tone-ear-sqlite.test.ts`) | — |
 | Tests | e2e `tone-ear.spec.ts` (`?seed=` fixes the round; the answers reach the server after the round) | `ToneEarGameTest` (incl. the queued answers + signals), Roborazzi `ToneEarScreenshots` |
