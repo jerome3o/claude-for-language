@@ -287,7 +287,7 @@ object ActivityCatalogue {
         ErrandScenarios.SPECS + // 🚕 / 🏨 Errands: generated from shared/call-activities/errand-scenarios.ts
         MarketGames.SPECS + // 💰 Haggling + 🧾 Paying the bill: generated from haggle-markets.ts / bill-situations.ts
         ScenarioPacks.SPECS + // 🎬 Scenario games: generated from shared/call-activities/scenarios/ (ALL_SCENARIOS)
-        NewGames.SPECS // 👉 Show me + ❓ Twenty questions: generated from showme-packs.ts / twenty-packs.ts
+        NewGames.SPECS // 👉 Show me, ❓ Twenty questions, 🛒 Shopkeeper, ✏️ Draw what I say: generated (parity/gen-new-games.ts)
 
     /** `NUMBERS_SPEC`: other features start the game by its id, "numbers". */
     val NUMBERS: ActivitySpec
