@@ -9,7 +9,7 @@
  * tone confusions in plain words, the pairs missed, confetti, Again). Offline-first: words + clips from the device
  * (services/toneEar.ts); the round is shared/tones `buildToneRound` (the Lab app plays the same). Each answer is kept
  * on the device and queued for upload with its replays / 🐢 / time to answer (`toneAnswerOf`); the upload runs after
- * the round and in the sync, never during it.
+ * the round and in the background sync — the round itself never calls the network.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';

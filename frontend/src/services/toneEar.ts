@@ -131,7 +131,7 @@ export function newToneAnswerId(): string {
 
 /**
  * One answer: kept on the device (it steers later rounds) and queued for upload. Local writes only — the upload runs
- * in the sync or after the round (`flushToneEarOutbox`), never in the middle of one.
+ * in the background sync or after the round (`flushToneEarOutbox`) — the round itself never calls the network.
  */
 export async function recordToneAnswer(result: ToneResult, answer: ToneEarAnswer): Promise<void> {
   try {

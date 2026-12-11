@@ -1345,7 +1345,7 @@ export class ChineseLearningDB extends Dexie {
       toneEarSentences: 'groupKey',
     });
     // v39: 🎧 Tone ear answers waiting to upload (docs/TONES.md "Answers on the server") — every answer, sent by the
-    // background sync (never during a round); the answers kept before this are queued once (`queueLegacyToneAnswers`).
+    // background sync and at the end of a round (a round never waits on it); the answers kept before this are queued once (`queueLegacyToneAnswers`).
     this.version(39).stores({
       toneEarOutbox: 'id, answered_at',
     });

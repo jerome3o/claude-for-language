@@ -123,7 +123,8 @@ also goes to the server (below). Settings and bests stay local.
 ## Answers on the server
 
 Jerome, Dec 2026: he wants Claude to see his answers and say which tones and words he mishears. Every answer is
-uploaded — never during a round, never blocking it (offline-first):
+uploaded, offline-first — the round itself makes no network call and never waits on one (the background sync may
+send what is queued at any time):
 
 - **The answer** (`shared/tones/answers.ts` `toneAnswerOf`; Lab `core/…/tones/ToneEarAnswers.kt`, parity-tested): a
   client id (a UUID, shared with the device's own `ToneResult`), the time + the device's UTC offset, the round's mode /

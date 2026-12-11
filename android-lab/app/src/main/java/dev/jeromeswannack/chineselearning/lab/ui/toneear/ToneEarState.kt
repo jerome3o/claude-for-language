@@ -24,7 +24,7 @@ import java.util.UUID
  * few questions later) → the end (score, streak, best, his confusions in plain words, the pairs missed). The round is
  * core ToneEar.buildRound (parity-tested). Device work goes through [ToneEarHost], so the Compose tests run the real
  * state with a fake host. Each answer is kept (it steers later rounds) and queued for upload with its replays /
- * 🐢 / time to answer (core ToneEarAnswers.answerOf); the upload runs after the round or in the sync, never during it.
+ * 🐢 / time to answer (core ToneEarAnswers.answerOf); the upload runs after the round or in the sync — the round itself never calls the network.
  */
 
 /** His words the drill can play: notes with a clip (offline: one on the phone) and each note's clip key. */
