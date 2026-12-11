@@ -835,7 +835,7 @@ own side; the tutor runs it; the result is kept with the lesson.
   an **IN-CALL ACTIVITIES** block (`activitiesNotes`, `services/calls/activities.ts`), so homework can follow
   up on what went wrong.
 
-The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 errands + 2 💰 markets + 🧾 the bill in the catalogue):
+The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 errands + 2 💰 markets + 🧾 the bill + 2 👉 Show me + 2 ❓ Twenty questions + 2 🛒 Shopkeeper + 2 ✏️ Draw what I say packs in the catalogue, then the 🎬 scenario games):
 
 | Kind | How it works | Samples |
 |---|---|---|
@@ -852,6 +852,10 @@ The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by 
 | 🚕 **Real-life errands** (`errand`) | Both have a form: the student's task card is English (where he is, his phone's last four digits, what he booked, what he had from the minibar) and he notes what he finds out; the tutor's console is Chinese (the order, the car and a map / the arrivals, the room, the bill) and she fills in what he tells her; **✓ Done** checks both forms on both screens (below). | 打滴滴 call a Didi (elementary, 3 tasks); 酒店入住 / 退房 check in & out of a hotel (intermediate, 5 tasks) |
 | 💰 **Haggling** (`haggle`, 讨价还价) | The student buys with an English card (an aim, a walk-away price, a tactic); the tutor sells from a Chinese console with a secret lowest price; one live price board; a deal or a walk-away, scored by how close to the floor (below). | night market 夜市 (elementary, 5 things); antiques market 古玩市场 (intermediate, 4 things) |
 | 🧾 **Paying the bill** (`bill`, 抢着买单) | The student has 3–4 strategies / gestures in English (EN / 中文 switch); the tutor plays the friend with a stance, ticks what he pulls off in Chinese and says who paid (below). | 6 situations: a colleague, a friend's parents, a first date, an old classmate, a client, a flatmate |
+| 👉 **Show me** (`showme`, 指一指) | The caller reads things to find or do in Chinese against a clock and marks each ✓ / ✗; the doer sees only a big 👂 **Listen** screen and does it — in the room (in person) or on camera (below). | beginner (colours & shapes · numbers & the body · where it goes); intermediate (directions · two steps in a row · "the thing that …") — 练习 |
+| ❓ **Twenty questions** (`twenty`, 猜猜我是谁) | One keeps a secret (a person, animal, thing or place); the other asks yes / no questions aloud in Chinese, the answerer taps 是 / 不是 / 不一定; a typed guess; ★ by how few questions (below). | animals & things (beginner, 8 secrets); people & places (intermediate, 8) — 基本交际 |
+| 🛒 **Shopkeeper** (`shop`, 卖东西) | One runs the shop: prices the real things on the table, typing each name in Chinese + a price on a shared price board; the other buys from a shopping list within a budget, haggling (counter / deal) — ★ by everything bought within budget and % haggled off (below). | a little shop (beginner, 4 trips); bigger buys (intermediate, 3 trips) — 购物 |
+| ✏️ **Draw what I say** (`draw`, 我说你画) | The describer sees a little scene and describes it in Chinese; the drawer draws it on a shared canvas (colours, undo, clear); reveal side by side and the describer ticks a checklist made from the scene (what · how many · where · colour) (below). | things & places (beginner, 5 scenes); a desk, a park, a wall (intermediate, 5) — 练习 |
 
 **🤝 In person** — every game below can also be played on two phones side by side with no call: the guest opens a link on their phone (no account), the host's phone records. docs/IN_PERSON_GAMES.md.
 
@@ -1369,6 +1373,126 @@ gestures in English, but I don't know the Chinese words for them." Kind `bill`, 
 - **Tests**: `shared/call-activities/bill.test.ts`; worker `call-room-activities.test.ts`; E2E `e2e/tests/video-call-bill.spec.ts`
   (started from 📋 This lesson's extras, ticks live on his card, the key, the summary); Lab parity (`payBillMatches` + the
   catalogue runs), `ui/calls/BillTile.kt`, Roborazzi `lab-act-74…77`.
+
+### 👉 Show me (指一指) — Dec 2026
+
+Jerome: "one player has a card of things to find / do read in Chinese; the other has to do it in the real room (in
+person) or show it on camera (call) … the doer sees NOTHING but a big Listen screen (forces listening)." Kind `showme`,
+ids `showme-beginner` / `showme-intermediate` (练习). Rules in `shared/call-activities/showme.ts`, packs in
+`showme-packs.ts` (DATA).
+
+- **Roles** — the **doer** (`a`, the student) and the **caller** (`b`, the tutor; in person the guest). Either player may
+  swap (⋯), so he can practise reading them out too.
+- **A round is a level** (6–7 prompts): colours & shapes → numbers & the body → where it goes (beginner); directions &
+  positions → two steps in a row (先…再…) → "the thing that …" (relative clauses with 的) (intermediate). Every prompt
+  works in a room and on camera (a phone, a cup, a pen, a book, colours, the body).
+- **Play** — a level starts `ready`; the caller (or the host) presses **▶ Start · 2:00** (`showme_go`: `ends_at` = now +
+  the spec's `seconds`, 120 / 150). The caller's card shows the prompt on screen big (hanzi + pinyin; the EN / 中文
+  switch shows the English only), **✓ Done it** / **✗ Not quite** (`showme_mark { ok }`, the next prompt comes up), **■ Stop
+  the level** and 💬 lines to say (再说一遍 · 对了！· 不对，再试试). The doer sees **👂 Listen** — "Number 3 of 7 — then do
+  it", the clock and one dot per prompt (✓ / ✗ as they're marked) — never the prompt's text, and a small **■ Stop**. A
+  mark later than the clock + `SHOWME_GRACE_MS` (1.5 s) is refused; time up → either device sends `showme_end`.
+- **The end of a level** (both): "6 / 7 done", the generic ★ (`starsFor` over prompts, `items_right` / `items_total`;
+  a prompt not reached counts as missed) with 🏆 New best, and **every prompt in all three languages** with its mark.
+  **Next level ▸** starts ready again.
+- **Kept** — `showme { rounds, right, total, missed }` (the missed prompts' hanzi); the review page shows "n/m done
+  right" + "Missed: …"; the homework agent's notes get a line. The room's token bucket also limits `showme_mark`.
+- **Analytics**: `call.showme_end` (`round`, `right`, `total`, `stars`, `ended` all / stop, `role` caller / doer / solo)
+  from the device whose action ended the level.
+- **Tests**: `shared/call-activities/showme.test.ts`; worker `call-room-activities.test.ts`; E2E
+  `e2e/tests/video-call-showme.spec.ts` (a call: the doer never sees the prompt, marks live, the key + ★ on both, stop
+  early). Lab: `core/…/calls/ShowMe.kt` (parity-tested through the catalogue runs + `showme_left`), `NewGames.kt`
+  (generated by `android-lab/parity/gen-new-games.ts`), `ui/calls/ShowMeTile.kt`, Roborazzi `lab-act-98…100`.
+
+### ❓ Twenty questions (猜猜我是谁) — Dec 2026
+
+Jerome: "the answerer gets a secret (a person / animal / object / place …); the guesser asks yes / no questions aloud in
+Chinese; the answerer taps big 是 / 不是 / 不一定 buttons (counter of questions, max 20) and ✓ when guessed; the guesser
+can type a guess; stars by questions used." Kind `twenty`, ids `twenty-animals-things` (beginner) /
+`twenty-people-places` (intermediate), in 基本交际. Rules in `shared/call-activities/twenty.ts`, packs in
+`twenty-packs.ts` (DATA).
+
+- **Roles** — the **guesser** (`a`, the student) and the **answerer** (`b`, the tutor; in person the guest). Either may
+  swap — the swap deals **another** secret, so the old answerer never guesses their own.
+- **The deal** — a round is one secret, dealt when the round is set up (`twentyPick`: a seeded pick among the secrets
+  no result has played, seeded by the session, the round and its version; kept in `data.spot`; the result records it
+  in `variant`).
+- **The answerer** sees the secret (emoji, hanzi + pinyin; EN / 中文) and 2–4 facts to lean on (它是黑白的。…), three big
+  buttons **是 / 不是 / 不一定** (`twenty_reply`, one question each, refused at `max_questions` = 20), **↶ Undo**
+  (`twenty_undo`) and **✓ They guessed it!** (`twenty_got`, a spoken guess — that question counts).
+- **The guesser** sees what kind of thing it is (🐾 It's an animal / 是一种动物), the counter "7 / 20 questions" with the
+  last answer big and every answer as a chip (1 是 · 2 不是 …), a **guess box** (`twenty_guess`: the secret or one of its
+  `also` — 猫咪 for 猫 — via `isHanziAnswerCorrect`; a wrong guess costs a question and shows struck through; at 20 he
+  has one last guess), **🏳 Give up**, and a collapsed **💡 Question helper** — whole yes / no questions to change a word
+  in (它是动物吗？它比手机大吗？它会飞吗？你每天用它吗？…; 他在医院工作吗？那儿人多吗？… for intermediate).
+- **Stars** — questions used = replies + wrong guesses + the one that got it: ★★★ ≤ 10, ★★ ≤ 15, ★ any guess within the
+  limit, none if not guessed (`twentyStars`; the round's `items_right` is its stars of 3 — `OWN_STAR_KINDS` in
+  `stars.ts`, like haggling). The end shows the secret in all three languages and "🎉 Guessed in 7 questions".
+- **Kept** — `twenty { rounds, won, questions, secrets }` ("熊猫 ✓"); review page "n/m guessed" + "Secrets: …"; a notes
+  line for the homework agent. The room's token bucket also limits `twenty_reply` / `twenty_guess`.
+- **Analytics**: `call.twenty_end` (`round`, `won`, `questions`, `stars`, `how` typed / spoken / gave_up / out, `role`).
+- **Tests**: `shared/call-activities/twenty.test.ts`; worker `call-room-activities.test.ts`; E2E
+  `e2e/tests/in-person-twenty.spec.ts` (in person: the guest answers on the public page, the host guesses — a wrong
+  guess, the right one, a spoken one, the result). Lab: `core/…/calls/Twenty.kt` (parity-tested through the catalogue
+  runs + `twenty_secret`), `ui/calls/TwentyTile.kt`, Roborazzi `lab-act-101…103`.
+
+### 🛒 Shopkeeper (卖东西) — Dec 2026
+
+Jerome: "one is the seller and prices real objects around them, typing names (hanzi) and prices on a shared price board;
+the buyer has a task card (budget, things to buy, haggle aim) and accepts / counters; scored by bought everything
+within budget + how much haggled." Kind `shop`, ids `shop-little-shop` (beginner, 4 trips) / `shop-bargain-hard`
+(intermediate, 3), in 购物. Rules in `shared/call-activities/shop.ts`, packs in `shop-packs.ts` (DATA). It reuses the
+💰 haggle pieces (`HaggleOffer`, the 🏪 / 🛍 price chips, the haggling phrasebook).
+
+- **Roles** — the **buyer** (`a`, the student) and the **seller** (`b`, the tutor; in person the guest). Either may swap.
+- **A round is a trip**: a shopping list of 2–4 loose lines ("something to drink", "something round", "a present for
+  mum") so the seller can price whatever is really on the table, a budget (¥30 … ¥500) and an aim (20–30 % off).
+- **The seller** types a thing's name in Chinese (`shop_item { name, price }`: 1–12 characters, no duplicates, at most 12
+  things, whole prices ¥1–99 999), sees price ideas for the trip (一瓶水：两三块。…) and the buyer's list, takes a thing
+  down before it's sold (`shop_remove`), and on each thing **🤝 Sell at ¥8** or types a **New price**.
+- **The buyer** sees the list (EN / 中文), the budget, spent so far and the aim; on each thing a **Counter** box
+  (`shop_offer { item, side, price }`) and **🤝 Buy at ¥8** — a deal accepts the OTHER side's last price
+  (`shop_deal`); he ticks which line of the list a bought thing covers (`shop_assign { item, want }`, a chip per line
+  under it; the seller sees it read-only). **✓ Done shopping** (`reveal`, either player) scores the trip.
+- **Stars** (`shopScore`) — 0 unless every line is covered and the total is within budget; then ★★★ at the aim or more
+  off the opening prices, ★★ at half of it, ★ otherwise (the round's `items_right` is its stars of 3 — `OWN_STAR_KINDS`).
+  The end shows each line ✓ / ✗ with what was bought, the spend and "Haggled 18 % off (aim 20 %)".
+- **Kept** — `shop { rounds, done, avg_off }`; review page + notes line. The room's token bucket also limits
+  `shop_item` / `shop_offer` / `shop_assign`.
+- **Analytics**: `call.shop_end` (`round`, `stars`, `off`, `items`, `all`, `role` buyer / seller / solo).
+- **Tests**: `shared/call-activities/shop.test.ts`; worker `call-room-activities.test.ts`; E2E
+  `e2e/tests/video-call-shop.spec.ts` (a call: the tutor puts things up, he counters, both sides deal, assigns, ✓ Done
+  shopping, the ★ on both). Lab: `core/…/calls/Shop.kt` (parity-tested through the catalogue runs), `ui/calls/ShopTile.kt`,
+  Roborazzi `lab-act-104…105`.
+
+### ✏️ Draw what I say (我说你画) — Dec 2026
+
+Jerome: "one sees a simple scene (emoji / SVG composition); the other draws on a shared canvas from the spoken
+description (touch drawing, a few colours, undo, clear); reveal side by side; the describer self-scores an
+auto-generated checklist (count / position / colour)." Kind `draw`, ids `draw-things-places` (beginner, 5 scenes) /
+`draw-rooms-streets` (intermediate, 5), in 练习. Rules in `shared/call-activities/draw.ts`, packs in `draw-packs.ts`
+(DATA).
+
+- **Roles** — the **describer** (`a`, the student) and the **drawer** (`b`, the tutor; in person the guest). Either may
+  swap.
+- **A scene** is DATA: a ground (sky / table / wall …) and 2–4 things, each an emoji word (猫, 苹果) or a coloured shape
+  (红色的圆), a count (1–5) and a place on a 3×3 grid (`top_left` … `bottom_right`, 左上角 … 右下角). The describer's
+  card draws it (`drawThingSpots`, `drawShapePoints`) with the words to say it and 💬 lines (左边有一个苹果。· 它是红色的。· 再大一点儿。).
+- **The drawer** draws with a finger on a 4:3 canvas (1000 × 750 units): 8 colours, ↶ Undo, 🗑 Clear. Each stroke is
+  simplified on the device (`drawSimplify`, Ramer–Douglas–Peucker to ≤ 64 points) and sent as `draw_stroke { c, p }` —
+  whole numbers on the canvas, at most 80 strokes / 2 400 points a picture; the describer sees it appear live.
+- **Reveal** (`reveal`, either) — the scene and the drawing side by side; the checklist (`drawChecklist`: every thing —
+  it's there, how many when more than one, where, the colour of a shape) starts unticked and the describer (or the host)
+  ticks what the drawing got right (`draw_tick { item, on }`); the result follows the ticks live, with the generic ★
+  (`starsFor` over checklist items) and 🏆 New best on both.
+- **Kept** — `draw { rounds, right, total, missed }`; review page + notes line. The in-person sanitizer has a `points`
+  field kind (finite numbers, ≤ `MAX_ACTION_POINTS` = 128); the room's token bucket limits `draw_stroke` / `draw_tick`.
+- **Analytics**: `call.draw_end` (`round`, `right`, `total`, `role` describer / solo), from the describer's device once the
+  picture moves on.
+- **Tests**: `shared/call-activities/draw.test.ts`; worker `call-room-activities.test.ts`; E2E
+  `e2e/tests/in-person-draw.spec.ts` (in person: the guest draws on the public page, strokes appear on the host, undo,
+  reveal, ticks, the score on both). Lab: `core/…/calls/Draw.kt` (parity-tested through the catalogue runs, incl. the
+  simplifier), `ui/calls/DrawTile.kt` (a Compose `Canvas` with drag gestures), Roborazzi `lab-act-106…108`.
 
 ### 🎬 Scenario games: everyday situations + a trip to China (生活场景 · 旅游场景) — Dec 2026
 

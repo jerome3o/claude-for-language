@@ -19,9 +19,9 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario' | 'showme' | 'twenty' | 'shop' | 'draw';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw'];
 
 export type ActivityRole = 'a' | 'b';
 /** 'advanced' (高, HSK5+) came with the scenario games (Dec 2026). */
@@ -665,7 +665,169 @@ export interface ScenarioSpec extends SpecBase {
   rounds: ScenarioRound[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec;
+// ------------------------------------------------------------------ 👉 show me (指一指)
+
+/** 👉 showme: one level of prompts (a round) — colours & shapes, then positions, then relative clauses. */
+export interface ShowMeLevel {
+  /** 颜色和形状 / Colours & shapes. */
+  title: ActivityWord;
+  /** 4–10 things to find / do, said in Chinese by the caller ("找一个红色的东西。"). */
+  prompts: ActivityWord[];
+}
+
+/**
+ * 👉 Show me (指一指): the CALLER (b, the tutor) has a card of things to find or do and reads each one out in
+ * Chinese; the DOER (a, the student) sees nothing but a big "Listen" screen and does it — in the real room
+ * (in person) or on camera (in a call). The caller judges each prompt ✓ / ✗ against a clock; a round is a level.
+ * Rules: ./showme.ts; packs: ./showme-packs.ts.
+ */
+export interface ShowMeSpec extends SpecBase {
+  kind: 'showme';
+  emoji: string;
+  /** How long a level's clock runs (seconds). */
+  seconds: number;
+  levels: ShowMeLevel[];
+  /** What the caller can say (再说一遍 · 对了！· 不对，再试试). */
+  caller_phrases: ActivityWord[];
+}
+
+// ------------------------------------------------------------------ ❓ twenty questions (猜猜我是谁)
+
+/** ❓ twenty: what kind of thing a secret is (the guesser is told). */
+export type TwentyGroup = 'person' | 'animal' | 'thing' | 'place';
+
+/** ❓ twenty: one secret (a round). */
+export interface TwentySecret extends ActivityWord {
+  /** [a-z0-9_]{1,30} */
+  id: string;
+  emoji: string;
+  group: TwentyGroup;
+  /** Other hanzi a typed guess may be (猫咪 for 猫). */
+  also?: string[];
+  /** 2–4 facts the answerer can lean on (它是黑白的。). */
+  facts: ActivityWord[];
+}
+
+/**
+ * ❓ Twenty questions (猜猜我是谁): the ANSWERER (b, the tutor) has a secret — a person, an animal, a thing or a
+ * place; the GUESSER (a, the student) asks yes / no questions aloud in Chinese and the answerer taps 是 / 不是 /
+ * 不一定 (at most `max_questions`). The guesser may type a guess (a wrong one costs a question); the answerer taps
+ * ✓ when a spoken guess is right. Stars by how few questions it took. Rules: ./twenty.ts; packs: ./twenty-packs.ts.
+ */
+export interface TwentySpec extends SpecBase {
+  kind: 'twenty';
+  emoji: string;
+  /** The rounds, played in a seeded order per session. */
+  secrets: TwentySecret[];
+  /** The guesser's question helper (它是…吗？它能…吗？它比…大吗？). */
+  patterns: ActivityWord[];
+  max_questions: number;
+}
+
+// ------------------------------------------------------------------ 🛒 shopkeeper (卖东西)
+
+/** 🛒 shop: one line of the buyer's shopping list ("something to drink"). */
+export interface ShopWant extends ActivityWord {
+  emoji: string;
+}
+
+/** 🛒 shop: one shopping trip (a round). */
+export interface ShopList {
+  /** 买文具 / Buying stationery. */
+  title: ActivityWord;
+  /** 2–4 things to buy — kinds of things, so the seller can price whatever is on the table. */
+  wants: ShopWant[];
+  /** Whole yuan to spend at most. */
+  budget: number;
+  /** The haggle aim: this many percent off the seller's first prices overall for ★★★ (half of it for ★★). */
+  aim_pct: number;
+  /** The seller's console: price ideas for things like these (Chinese, English gloss). */
+  tips: ActivityWord[];
+}
+
+/**
+ * 🛒 Shopkeeper (卖东西): the SELLER (b, the tutor; in person the guest) prices real objects on the table / around them —
+ * types each name in Chinese and a price on a shared board; the BUYER (a, the student) has a shopping list (kinds of
+ * things), a budget and a haggle aim, and buys at the price or counters; each bought thing is put against a line of the
+ * list. ✓ Done shopping scores it: everything bought within budget, and how much was haggled off. Rules: ./shop.ts.
+ */
+export interface ShopSpec extends SpecBase {
+  kind: 'shop';
+  emoji: string;
+  lists: ShopList[];
+  /** Useful sentences for the buyer (这个多少钱？便宜一点儿吧。…). */
+  buyer_phrases: ActivityWord[];
+  /** The seller's phrasebook. */
+  vendor_phrases: ActivityWord[];
+}
+
+/** 🛒 shop: one thing on the price board. */
+export interface ShopItem {
+  /** `i1`, `i2`… in the order they were put up. */
+  id: string;
+  /** What the seller typed (1–12 characters, at least one hanzi). */
+  name: string;
+  /** Every price on it, oldest first: the seller's first is the opening price. */
+  offers: HaggleOffer[];
+  /** The price it was bought at (null = not bought). */
+  sold: number | null;
+  /** Which line of the list it is for (index into `wants`; null = not put against one). */
+  want: number | null;
+}
+
+// ------------------------------------------------------------------ ✏️ draw what I say (我说你画)
+
+/** ✏️ draw: where a thing is in the picture — a 3 × 3 grid. */
+export type DrawWhere = 'top_left' | 'top' | 'top_right' | 'left' | 'middle' | 'right' | 'bottom_left' | 'bottom' | 'bottom_right';
+/** ✏️ draw: a plain shape (drawn as SVG, coloured) instead of an emoji. */
+export type DrawShape = 'circle' | 'square' | 'triangle' | 'star' | 'heart';
+
+/** ✏️ draw: one thing in a scene (1–5 of them, at one place). */
+export interface DrawThing {
+  /** [a-z0-9_]{1,30}, unique in the scene. */
+  id: string;
+  /** What it is (猫 / 苹果 / 圆). */
+  word: ActivityWord;
+  /** An emoji, or a `shape` (then `colour` says which colour it is). */
+  emoji?: string;
+  shape?: DrawShape;
+  /** A `DRAW_COLOURS` id; only with a shape (an emoji has its own colour). */
+  colour?: string;
+  count: number;
+  where: DrawWhere;
+  /** The sentence that says it (桌子上有三个苹果。) — the answer key. */
+  say: ActivityWord;
+}
+
+/** ✏️ draw: one scene to describe (a round). */
+export interface DrawScene {
+  title: ActivityWord;
+  /** What the picture stands on: a table top, grass, a wall, or nothing. */
+  ground: 'table' | 'grass' | 'wall' | 'none';
+  things: DrawThing[];
+}
+
+/**
+ * ✏️ Draw what I say (我说你画): the DESCRIBER (a, the student) sees a simple scene (emoji / shapes at places, counts,
+ * colours) and describes it in Chinese; the DRAWER (b, the tutor; in person the guest) draws it on a shared canvas on
+ * their phone (a few colours, undo, clear). Reveal shows the scene and the drawing side by side; the describer ticks
+ * what came out right from a checklist made from the scene (what, how many, where, which colour). Rules: ./draw.ts.
+ */
+export interface DrawSpec extends SpecBase {
+  kind: 'draw';
+  emoji: string;
+  scenes: DrawScene[];
+  /** Useful sentences for the describer (在左边有… / 上面有…). */
+  describer_phrases: ActivityWord[];
+}
+
+/** ✏️ draw: one stroke on the canvas — a palette colour and its points (x, y pairs; 0–1000 × 0–750, whole numbers). */
+export interface DrawStroke {
+  c: number;
+  p: number[];
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec | ShowMeSpec | TwentySpec | ShopSpec | DrawSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -743,7 +905,22 @@ export interface ActivityRoundData {
   offers?: HaggleOffer[];
   /** bill: the strategies the friend ticked as pulled off in Chinese (ids, in the situation's order). */
   used?: string[];
+  /** showme: the caller's ✓ / ✗ for each prompt so far (in order; `seq` = the prompt on screen). */
+  marks?: boolean[];
+  /** twenty: the answerer's replies so far, oldest first. */
+  replies?: TwentyReply[];
+  /** twenty: the guesser's typed guesses that were wrong (each cost a question). */
+  guesses?: string[];
+  /** shop: the price board — everything the seller put up, in order. */
+  items?: ShopItem[];
+  /** draw: the drawer's strokes, in order. */
+  strokes?: DrawStroke[];
+  /** draw: the checklist items the describer ticked as right (after the reveal). */
+  ticks?: string[];
 }
+
+/** ❓ twenty: what the answerer taps. */
+export type TwentyReply = 'yes' | 'no' | 'maybe';
 
 export interface ActivitySession {
   /** One per start (uuid); actions carry it so a stale action for an old session is ignored. */
@@ -848,6 +1025,32 @@ export type ActivityAction =
   | { type: 'bill_end'; payer: BillPayer }
   // scenario: set one field of MY form ('' clears it; the field's `by` must be my role). Check = `reveal` (either player).
   | { type: 'scenario_set'; field: string; value: string }
+  // showme: start the level's clock (the caller or the host, while ready); the caller marks the prompt on screen;
+  // either player stops the level (the clock ran out, or they're done).
+  | { type: 'showme_go' }
+  | { type: 'showme_mark'; ok: boolean }
+  | { type: 'showme_end' }
+  // twenty: the answerer replies / takes the last reply back / says a spoken guess was right; the guesser types a
+  // guess or gives up.
+  | { type: 'twenty_reply'; reply: TwentyReply }
+  | { type: 'twenty_undo' }
+  | { type: 'twenty_got' }
+  | { type: 'twenty_guess'; text: string }
+  | { type: 'twenty_give_up' }
+  // shop: the seller puts a thing up (name + opening price) or takes an unsold one down; either side names a price on a
+  // thing (as `side`); either accepts the other side's last price on it (bought); the buyer puts a bought thing against
+  // a line of the list (-1 = none). ✓ Done shopping = `reveal` (either player).
+  | { type: 'shop_item'; name: string; price: number }
+  | { type: 'shop_remove'; item: string }
+  | { type: 'shop_offer'; item: string; side: ActivityRole; price: number }
+  | { type: 'shop_deal'; item: string }
+  | { type: 'shop_assign'; item: string; want: number }
+  // draw: the drawer adds a stroke / takes the last back / clears the canvas; Done = `reveal` (either player); the
+  // describer ticks what came out right.
+  | { type: 'draw_stroke'; c: number; p: number[] }
+  | { type: 'draw_undo' }
+  | { type: 'draw_clear' }
+  | { type: 'draw_tick'; item: string; on: boolean }
   // 🇬🇧 the English check (either player, while a round is played, Chinese only on): English my mic heard; and
   // "That wasn't English" (either player, any time) on a flag.
   | { type: 'english'; text: string; words: number }
@@ -882,6 +1085,14 @@ export interface ActivitySummary {
   bill?: { rounds: number; won: number; used: number; total: number; phrases: string[] };
   /** scenario: the game's category, rounds checked, fields right / checked, stars over them (0–3 per round), the fields that went wrong (hanzi labels). */
   scenario?: { category: string; rounds: number; fields_right: number; fields_total: number; stars: number; missed: string[] };
+  /** showme: levels played, prompts done right / tried (every prompt of a played level), the prompts missed (hanzi). */
+  showme?: { rounds: number; right: number; total: number; missed: string[] };
+  /** twenty: secrets played, guessed, questions asked over the guessed ones, the secrets (hanzi, ✓ / ✗). */
+  twenty?: { rounds: number; won: number; questions: number; secrets: string[] };
+  /** shop: trips done, trips with everything bought within budget, the average % haggled off the first prices. */
+  shop?: { rounds: number; done: number; avg_off: number };
+  /** draw: scenes drawn, checklist items ticked right / in them, the items missed (hanzi). */
+  draw?: { rounds: number; right: number; total: number; missed: string[] };
   /** 🇬🇧 Chinese only: English flags kept / dismissed, the stars they cost, one line per kept flag ("Round 2 · Jerome: “what does that mean”"). */
   english?: { flags: number; dismissed: number; stars_lost: number; lines: string[] };
 }

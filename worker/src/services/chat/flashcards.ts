@@ -14,6 +14,7 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import { CARD_STANDARD, cardTextProblems } from '@shared/cards/standard';
+import { sentenceScriptProblem } from '@shared/cards/sentenceScript';
 import { normalizeHanziAnswer } from '@shared/lesson/answer-check';
 import type { Env, TutorRelationship } from '../../types';
 import { FLASHCARD_ITEM_SCHEMA } from '../ai';
@@ -284,7 +285,7 @@ export function normalizeProposedCards(raw: unknown, ids: string[], max: number 
       source_message_id: null,
     };
     const clue = str(o.sentence_clue);
-    if (clue && clue !== hanzi && clue.includes(hanzi) && cardTextProblems({ sentence_clue: clue }).length === 0) {
+    if (clue && clue !== hanzi && clue.includes(hanzi) && cardTextProblems({ sentence_clue: clue }).length === 0 && !sentenceScriptProblem(clue, { word: hanzi })) {
       card.sentence_clue = clue;
       const cluePinyin = str(o.sentence_clue_pinyin);
       const clueTranslation = str(o.sentence_clue_translation);

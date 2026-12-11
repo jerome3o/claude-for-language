@@ -522,8 +522,88 @@ audio**, in both apps, on the answer side's list and in the Sentence round.
   clause, no comma, about 5–10 characters" (which also makes a comma-less sentence count as Simple) led the model to
   run two clauses together; the card-sentence prompt (`/api/notes/:id/generate-sentence-clue`) said "Do NOT use
   commas … the text-to-speech system may cut off at commas". All three now say: two clauses ALWAYS have their
-  comma (没有咖啡了，他只好喝茶。); to keep a sentence simple drop the second clause, never the comma. Stored
-  sentences are not rewritten; 🔁 New audio does not change the text either (edit or hide the sentence).
+  comma (没有咖啡了，他只好喝茶。); to keep a sentence simple drop the second clause, never the comma. 🔁 New
+  audio does not change the text (edit or hide the sentence); the sentences already stored get their commas back
+  from the admin repair below.
+
+## Putting the commas back (Dec 2026)
+
+The stored sentences written under the old prompts (card sentences `notes.sentence_clue` and sentence-set rows
+`note_sentences`) get their missing clause commas back, and a new clip — Jerome approved after #914. A one-off,
+re-runnable ADMIN job: `services/sentence-commas/` (`rules.ts` pure, `job.ts` the run), `routes/sentence-commas.ts`,
+MCP `repair_sentence_commas` / `repair_sentence_commas_status` (docs/MCP.md), tables `sentence_comma_runs` /
+`sentence_comma_checks` (migration 0189).
+
+- **Candidates** (`classifySentence`, pure, unit-tested): SQL narrows to rows with no ，/,/、/； yet; then a
+  sentence whose body (final marks aside) has any clause mark (，、；：or a second sentence) is skipped. A **twin** —
+  the same words WITH a comma elsewhere in the note (the card sentence vs a set row) — fixes it with no model call.
+  Otherwise ≥ 8 Han characters and a clause-join signal: 了 or 吧/啊/呀/呢/嘛 before a pronoun, a linking word inside
+  the sentence (所以 but not 之所以, 但是, 可是, 不过, 然后, 而且, 因此, 否则, 于是, 要不然), an opener (如果, 要是,
+  假如, 虽然, 尽管, 因为, 既然, 即使, 就算, 不管, 无论, 只要, 除非, 为了) with ≥ 4 characters after it, a time clause
+  (的时候 / 以后 / 之后 / 以前 / 之前) before a pronoun.
+- **The model**: batches of 25 in ONE `structuredCall` (`SONNET_MODEL`, forced tool `punctuate_sentences`, thinking
+  off, system prompt cached, the last attempt on `HAIKU_MODEL`): per sentence `changed: false` or the sentence with
+  its comma. ≈ $0.4 per 1,000 sentences sent (≈ 60 input + 30 output tokens each; `estimateCommaUsd`); twins cost
+  nothing. E2E_TEST_MODE: `fakeCommaClient` (a comma at the first signal) is checked before any real call.
+- **The hard check** (`checkCommaFix`): with the punctuation out the characters are IDENTICAL, same order; only ，
+  is inserted (≤ 3, between two characters, never next to another mark or inside quotes) plus at most one 。/？/！
+  at the end of a sentence that had none (a final mark alone = unchanged). Anything else is refused and the
+  sentence keeps its text. **Pinyin** (`punctuatePinyin`): the stored pinyin is lined up with the characters
+  (`alignWordSyllables`) and gets "," after the syllable before each comma (and the final . ? !) — words are never
+  regenerated; a comma that would split a pinyin word refuses the fix; pinyin that can't be lined up (tone
+  numbers …) is left as it was (`pinyin_kept`).
+- **The write** goes through the content service, `repunctuateSentence` (`services/content/sentences.ts`; refuses
+  anything but punctuation), compare-and-set on the text read: a card sentence through `db.repunctuateNoteClue`
+  (notes.updated_at → `/api/sync/changes`; its card row follows via `syncCardSentences`, and a set row now saying
+  the same words is merged into it), a set row through `db.repunctuateNoteSentence` (every row of the note touched →
+  `/api/sentences/changes`; the cached breakdown is kept — same words). The clip is then stale (its signature
+  includes the text): `{ kind: 'clip', priority: 'batch' }` on tts-queue — `ensureClip` through the provider's
+  limiter, the old key swapped and deleted once unreferenced, devices download the new key.
+- **A run**: `POST /api/admin/sentence-commas/runs { scope: <user id / email> | "all", dry_run = true, limit }`
+  (admin; cost guard `jobs`). Card sentences first, then set rows, in id order; on card-check-queue
+  (`{ kind: 'sentence_commas', jobId }`); progress (phase + cursor + counts + sample) saved after every batch; a
+  delivery hands itself on after 45 s. One run at a time (a run touched in the last 15 min is returned instead).
+  - **dry run**: nothing written; counts EVERY candidate in scope (`candidates`, `twins`, `for_model`, `by_signal`),
+    sends the first `limit` (20, ≤ 50) to Claude for a before → after sample, `estimate_usd` for a real run.
+  - **real run**: at most `limit` (300, ≤ 5000) sentences worked on — run again to continue. Each decision is a
+    `sentence_comma_checks` row (fixed / unchanged / rejected, by a hash of the text), so a sentence is never asked
+    about twice (an edited one is looked at again); a failed call records nothing and is asked again next run.
+- Run it on Jerome's account first (dry, then real), then `scope: "all"`.
+
+### Stray foreign words (Dec 2026)
+
+A stored sentence read 她connais原谅你一次就不错了 — a French word inside the hanzi; its pinyin skipped it and the
+voice read it aloud.
+
+- **The rule** (ONE function, `sentenceScriptProblem` / `strayLetters` in `shared/cards/sentenceScript.ts`, unit
+  tested): a Chinese sentence is Han characters, Chinese punctuation and (sparingly) digits. Any other letter run —
+  Latin, accented, full-width, Greek, Cyrillic, kana, hangul … — is a stray foreign word, except the explicit
+  `LOAN_TOKENS` (KTV, WiFi / Wi-Fi, OK, AI, PM2.5, T恤's T, X光's X …; single letters only as capitals) and letters
+  that are part of the card's own word (卡拉OK). `cardTextProblems` does not cover it (and is parity-tested with
+  the Lab app), so this sits beside it.
+- **New sentences can't have one.** Every generator checks it and drops / re-asks through its normal path: the
+  sentence-set generator (`keepSimpleSentences` → structuredCall asks again when nothing is left; its prompt has
+  rule 7), the card-sentence generator (`POST /api/notes/:id/generate-sentence-clue`: asked once more, else 502),
+  🎧 Tone ear (`cleanToneSentences`), the clues of cards made from calls (`calls/report.ts`), chat flashcards,
+  ✨ enrich words and recording cards (the clue is left out). The content service refuses a NEW `sentence_clue` with
+  one on create (`noteInputProblem`) and edit (`updateNote`; an unchanged old clue never blocks another edit), so
+  Claude's card tools, Generate deck and MCP get the message and retry. `CARD_STANDARD` says it too.
+- **The stored ones** are a class of their own in the repair job above (`classifySentence` → `letters`, checked
+  before the comma rules; SQL also picks any row with such a letter via GLOB). They go in the same batches, each
+  marked `[foreign word: "connais" · the card's word: 原谅 · English now: "…"]`; Claude returns the sentence with
+  the word taken out or the obvious Chinese in its place, and `english` when the English no longer matches (else the
+  old English is kept). `checkLettersFix`: no stray letters left, the card standard's HARD rules, the card's word
+  still in it, every Han character of the original kept in order with ≤ 4 added per foreign word. The pinyin is
+  then REBUILT by the app — `appPinyinWithWord` (the card's word read as the card reads it) / `appPinyin`, i.e.
+  `wordsPinyinLine`, word-joined — the only case where the repair makes new pinyin. Written by
+  `rewriteSentenceText` (content service; a set row's cached breakdown is dropped — the words changed) and its clip
+  queued at batch priority. One that can't be validated (or Claude says it can't be saved) is dropped by
+  `dropSentence`: a set row is deleted (the note touched, so devices drop it; the Sentence round's / listening
+  card's normal top-up writes new ones), a card sentence is cleared from its note (its clip deleted once
+  unreferenced).
+- **Report**: `counts.letters` / `letters_fixed` / `letters_dropped` (a dry run: would be), sample rows with
+  `via: 'letters'`, `before` / `after`, `english_before` / `english_after`, `pinyin_after`, outcome `would_fix` /
+  `would_drop` (dry) or `fixed` / `dropped`, and a line in `summary`.
 
 ## Lesson audio prefetch
 
