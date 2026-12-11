@@ -139,6 +139,7 @@ import {
   scenarioTally,
   scenarioUsed,
   twentySecretOf,
+  drawChecklist,
   showMeSecondsLeft,
   scenarioValueWords,
   starsFor,
@@ -176,7 +177,8 @@ const ACTION_TYPES = [
   'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set',
   'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'errand_set',
   'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'scenario_set', 'english', 'english_dismiss',
-  'showme_go', 'showme_mark', 'showme_end', 'twenty_reply', 'twenty_undo', 'twenty_got', 'twenty_guess', 'twenty_give_up', 'bogus',
+  'showme_go', 'showme_mark', 'showme_end', 'twenty_reply', 'twenty_undo', 'twenty_got', 'twenty_guess', 'twenty_give_up',
+  'shop_item', 'shop_remove', 'shop_offer', 'shop_deal', 'shop_assign', 'draw_stroke', 'draw_undo', 'draw_clear', 'draw_tick', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -271,6 +273,17 @@ const garbage: Raw[] = [
   { type: 'twenty_reply' }, { type: 'twenty_reply', reply: 'YES' }, { type: 'twenty_reply', reply: 1 }, { type: 'twenty_reply', reply: 'perhaps' },
   { type: 'twenty_guess' }, { type: 'twenty_guess', text: 7 }, { type: 'twenty_guess', text: '' }, { type: 'twenty_guess', text: '\u3000 \uFEFF' },
   { type: 'twenty_guess', text: '猫'.repeat(21) }, { type: 'twenty_guess', text: '😀'.repeat(20) }, { type: 'twenty_guess', text: ' 熊猫！ ' }, { type: 'twenty_guess', text: '猫咪' },
+  { type: 'shop_item' }, { type: 'shop_item', name: '水' }, { type: 'shop_item', name: 5, price: 5 }, { type: 'shop_item', name: '水', price: '5' }, { type: 'shop_item', name: '水', price: 2.5 },
+  { type: 'shop_item', name: 'water', price: 5 }, { type: 'shop_item', name: '😀水', price: 5 }, { type: 'shop_item', name: '\u3000水\u3000', price: 5 }, { type: 'shop_item', name: '水<b>', price: 5 },
+  { type: 'shop_item', name: '笔'.repeat(13), price: 5 }, { type: 'shop_item', name: '笔', price: 0 }, { type: 'shop_item', name: '笔', price: 100000 }, { type: 'shop_item', name: '本子', price: -0 },
+  { type: 'shop_remove' }, { type: 'shop_remove', item: 7 }, { type: 'shop_remove', item: 'x'.repeat(13) }, { type: 'shop_offer', item: 'i1' }, { type: 'shop_offer', item: 'i1', side: 'c', price: 3 },
+  { type: 'shop_offer', item: 'i1', side: 'a', price: 3.5 }, { type: 'shop_deal' }, { type: 'shop_deal', item: null }, { type: 'shop_assign', item: 'i1' }, { type: 'shop_assign', item: 'i1', want: 0.5 },
+  { type: 'shop_assign', item: 'i1', want: '0' }, { type: 'shop_assign', item: 'i1', want: -2 },
+  { type: 'draw_stroke' }, { type: 'draw_stroke', c: 0 }, { type: 'draw_stroke', c: 0, p: 'x' }, { type: 'draw_stroke', c: 0, p: [1, 'a'] }, { type: 'draw_stroke', c: 8, p: [1, 1] },
+  { type: 'draw_stroke', c: 0.5, p: [1, 1] }, { type: 'draw_stroke', c: '1', p: [1, 1] }, { type: 'draw_stroke', c: 0, p: [1, 1, 1] }, { type: 'draw_stroke', c: 0, p: [] },
+  { type: 'draw_stroke', c: 0, p: [1001, 1] }, { type: 'draw_stroke', c: 0, p: [1, 751] }, { type: 'draw_stroke', c: 0, p: [1.5, 1] }, { type: 'draw_stroke', c: 0, p: [-1, 1] },
+  { type: 'draw_stroke', c: 0, p: Array.from({ length: 130 }, () => 3) }, { type: 'draw_stroke', c: 0, p: [true, 1] }, { type: 'draw_stroke', c: 0, p: [null, 1] },
+  { type: 'draw_tick' }, { type: 'draw_tick', item: 5, on: true }, { type: 'draw_tick', item: 'sun:what', on: 'yes' }, { type: 'draw_tick', item: 'x'.repeat(41), on: true }, { type: 'draw_tick', item: 'nope:what', on: true },
 ];
 
 function actionPool(s: ActivitySession): Raw[] {
@@ -318,6 +331,28 @@ function actionPool(s: ActivitySession): Raw[] {
       out.push({ type: 'showme_go' }, { type: 'showme_go' }, { type: 'showme_end' });
       for (let i = 0; i < 6; i++) out.push({ type: 'showme_mark', ok: r() < 0.7 });
       break;
+    case 'shop': {
+      const items = s.data.items ?? [];
+      const names = ['矿泉水', '饼干', '红笔', '本子', '杯子', '水'];
+      out.push({ type: 'shop_item', name: pick(names), price: pick([3, 5, 10, 25]) }, { type: 'shop_item', name: pick(names), price: pick([4, 8]) });
+      for (const it of items) {
+        out.push({ type: 'shop_offer', item: it.id, side: pick(['a', 'b'] as const), price: pick([2, 3, 4, 5, 8, 9, 20]) }, { type: 'shop_deal', item: it.id });
+        out.push({ type: 'shop_assign', item: it.id, want: pick([-1, 0, 1, 2, 3]) });
+        if (r() < 0.2) out.push({ type: 'shop_remove', item: it.id });
+      }
+      out.push({ type: 'shop_offer', item: 'i0', side: 'a', price: 3 }, { type: 'shop_deal', item: 'nope' });
+      break;
+    }
+    case 'draw': {
+      const scene = spec.scenes[s.round];
+      for (let i = 0; i < 3; i++) {
+        const n = 1 + Math.floor(r() * 5);
+        out.push({ type: 'draw_stroke', c: Math.floor(r() * 9), p: Array.from({ length: n * 2 }, (_, k) => Math.floor(r() * (k % 2 === 0 ? 1010 : 760))) });
+      }
+      out.push({ type: 'draw_undo' }, { type: 'draw_clear' });
+      for (const c of scene ? drawChecklist(scene) : []) if (r() < 0.4) out.push({ type: 'draw_tick', item: c.id, on: r() < 0.7 });
+      break;
+    }
     case 'twenty': {
       const sec = twentySecretOf(s);
       for (let i = 0; i < 8; i++) out.push({ type: 'twenty_reply', reply: pick(['yes', 'no', 'maybe'] as const) });
@@ -444,12 +479,12 @@ function actionPool(s: ActivitySession): Raw[] {
 }
 
 /** The actions that play the round through by the right people (a scripted happy path). */
-function happy(s: ActivitySession): [string, Raw][] {
+function happy(s: ActivitySession): [string, Raw | ((cur: ActivitySession) => Raw)][] {
   const A = s.roles.a;
   const B = s.roles.b;
   const H = s.host;
   const spec = s.spec;
-  const steps: [string, Raw][] = [];
+  const steps: [string, Raw | ((cur: ActivitySession) => Raw)][] = [];
   switch (spec.kind) {
     case 'haggle': {
       const g = spec.goods[s.round];
@@ -471,6 +506,37 @@ function happy(s: ActivitySession): [string, Raw][] {
       for (let i = 0; i < marks; i++) steps.push([B, { type: 'showme_mark', ok: i !== 1 }]);
       if (s.round % 2 === 1) steps.push([A, { type: 'showme_end' }]);
       steps.push([B, { type: 'showme_mark', ok: true }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'shop': {
+      // The buyer can't put things up; the seller puts three up (a name in English and a repeat refused); offers both
+      // ways (his own refused), deals, the list (the seller can't), done shopping by the buyer; the next trip.
+      const list = spec.lists[s.round];
+      if (!list) break;
+      const id = (name: string) => (cur: ActivitySession) => cur.data.items?.find((i) => i.name === name)?.id ?? 'none';
+      steps.push([A, { type: 'shop_item', name: '矿泉水', price: 5 }], [B, { type: 'shop_item', name: 'water', price: 5 }], [B, { type: 'shop_item', name: ' 矿泉水 ', price: 5 }]);
+      steps.push([B, { type: 'shop_item', name: '矿泉水', price: 6 }], [B, { type: 'shop_item', name: '饼干', price: 12 }], [B, { type: 'shop_item', name: '红笔', price: 8 }]);
+      steps.push([A, (c) => ({ type: 'shop_offer', item: id('矿泉水')(c), side: 'a', price: 4 })], [A, (c) => ({ type: 'shop_deal', item: id('矿泉水')(c) })]);
+      steps.push([B, (c) => ({ type: 'shop_deal', item: id('矿泉水')(c) })], [A, (c) => ({ type: 'shop_offer', item: id('饼干')(c), side: 'a', price: 9 })]);
+      steps.push([B, (c) => ({ type: 'shop_offer', item: id('饼干')(c), side: 'b', price: 10 })], [A, (c) => ({ type: 'shop_deal', item: id('饼干')(c) })]);
+      steps.push([B, (c) => ({ type: 'shop_remove', item: id('红笔')(c) })], [B, (c) => ({ type: 'shop_remove', item: id('饼干')(c) })]);
+      steps.push([B, (c) => ({ type: 'shop_assign', item: id('矿泉水')(c), want: 0 })]);
+      steps.push([A, (c) => ({ type: 'shop_assign', item: id('矿泉水')(c), want: 0 })], [A, (c) => ({ type: 'shop_assign', item: id('饼干')(c), want: s.round % 2 })]);
+      steps.push([A, (c) => ({ type: 'shop_assign', item: id('饼干')(c), want: list.wants.length - 1 })]);
+      steps.push([A, { type: 'reveal' }], [B, { type: 'shop_item', name: '杯子', price: 20 }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'draw': {
+      // The describer can't draw; the drawer draws three, takes one back, clears, draws again; Done; the describer
+      // ticks (the drawer can't — unless the host), unticks one; Next.
+      const scene = spec.scenes[s.round];
+      if (!scene) break;
+      const ids = drawChecklist(scene).map((c) => c.id);
+      steps.push([A, { type: 'draw_stroke', c: 0, p: [10, 10, 20, 20] }], [B, { type: 'draw_stroke', c: 1, p: [100, 100, 200, 150, 300, 120] }], [B, { type: 'draw_stroke', c: 2, p: [500, 500] }]);
+      steps.push([B, { type: 'draw_undo' }], [B, { type: 'draw_clear' }], [B, { type: 'draw_clear' }], [B, { type: 'draw_stroke', c: 3, p: [800, 100, 850, 150] }]);
+      steps.push([A, { type: 'draw_tick', item: ids[0], on: true }], [pick([A, B]), { type: 'reveal' }], [B, { type: 'draw_stroke', c: 0, p: [1, 1] }]);
+      ids.forEach((tid, i) => { if ((i + s.round) % 3 !== 1) steps.push([A, { type: 'draw_tick', item: tid, on: true }]); });
+      steps.push([B, { type: 'draw_tick', item: ids[1], on: true }], [A, { type: 'draw_tick', item: ids[0], on: false }], [A, { type: 'draw_tick', item: ids[0], on: false }], [H, { type: 'next' }]);
       break;
     }
     case 'twenty': {
@@ -685,17 +751,17 @@ for (const spec of ACTIVITY_CATALOGUE) {
         let guard = 0;
         while (s.phase !== 'done' && guard++ < 40) {
           const before = s.v;
-          for (const [actor, action] of happy(s)) act(actor, action);
+          for (const [actor, action] of happy(s)) act(actor, typeof action === 'function' ? action(s) : action);
           if (s.v === before) act(s.host, { type: 'skip' });
         }
         // After done: everything refused but restart; then a couple more rounds and finish.
         act(s.host, { type: 'next' });
         act(s.roles.b, { type: 'restart' });
         act(s.host, { type: 'restart' });
-        for (const [actor, action] of happy(s)) act(actor, action);
+        for (const [actor, action] of happy(s)) act(actor, typeof action === 'function' ? action(s) : action);
         act(s.host, { type: 'swap_roles' });
         act(s.host, { type: 'reset_round' });
-        for (const [actor, action] of happy(s)) act(actor, action);
+        for (const [actor, action] of happy(s)) act(actor, typeof action === 'function' ? action(s) : action);
         doJoin(X, null);
         act(s.roles.a, { type: 'finish' });
         act(s.roles.a, { type: 'finish' });

@@ -170,7 +170,7 @@ export function sessionForRecord<S extends Pick<ActivitySession, 'roles'>>(s: S,
  * played in person). The engine decides who may send which (`mayAct`); this only checks the SHAPE, so a
  * hostile frame can't reach the reducer with a field of the wrong type or a huge string.
  */
-const ACTION_FIELDS: Record<string, Record<string, 'string' | 'number' | 'boolean' | 'role' | 'string?' | 'number?' | 'boolean?' | 'number|null?'>> = {
+const ACTION_FIELDS: Record<string, Record<string, 'string' | 'number' | 'boolean' | 'role' | 'string?' | 'number?' | 'boolean?' | 'number|null?' | 'points'>> = {
   next: {},
   skip: {},
   reset_round: {},
@@ -214,10 +214,22 @@ const ACTION_FIELDS: Record<string, Record<string, 'string' | 'number' | 'boolea
   twenty_got: {},
   twenty_guess: { text: 'string' },
   twenty_give_up: {},
+  shop_item: { name: 'string', price: 'number' },
+  shop_remove: { item: 'string' },
+  shop_offer: { item: 'string', side: 'role', price: 'number' },
+  shop_deal: { item: 'string' },
+  shop_assign: { item: 'string', want: 'number' },
+  draw_stroke: { c: 'number', p: 'points' },
+  draw_undo: {},
+  draw_clear: {},
+  draw_tick: { item: 'string', on: 'boolean' },
   // 🇬🇧 Chinese only: the host's phone reports English (the room refuses it from the guest); either dismisses a flag.
   english: { text: 'string', words: 'number' },
   english_dismiss: { id: 'string' },
 };
+
+/** Most numbers a `points` field may carry (✏️ a stroke: DRAW_MAX_POINTS x, y pairs). */
+export const MAX_ACTION_POINTS = 128;
 
 /** Longest string field an action may carry (a dictation draft is MAX_DRAFT_CHARS = 120; ids are short). */
 export const MAX_ACTION_STRING = 200;
@@ -263,6 +275,11 @@ export function sanitizePlayAction(raw: unknown): ActivityAction | null {
       case 'role':
         if (v !== 'a' && v !== 'b') return null;
         break;
+      case 'points':
+        // ✏️ A stroke's points: an array of finite numbers, size-capped (the engine checks they're on the canvas).
+        if (!Array.isArray(v) || v.length > MAX_ACTION_POINTS || !v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e9)) return null;
+        out[k] = v.slice();
+        continue;
       default:
         return null;
     }

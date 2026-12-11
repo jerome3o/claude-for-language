@@ -145,7 +145,7 @@ object CallGames {
     }
 
     /** `OWN_STAR_KINDS`: kinds whose round score IS its stars (`items_right` of 3) — haggling, twenty questions. */
-    val OWN_STAR_KINDS = listOf("haggle", "twenty")
+    val OWN_STAR_KINDS = listOf("haggle", "twenty", "shop")
 
     /** `GameScore`. */
     /** `GameScore`: [stars] after the English penalty; [english] counted flags in the play; [penalty] stars it cost (0 / 1). */

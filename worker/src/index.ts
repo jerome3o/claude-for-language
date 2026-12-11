@@ -188,6 +188,9 @@ import wordTagsRoutes from './routes/word-tags';
 import { maybeBackfillWordTags, runWordTags } from './services/word-tags-ai';
 import { polishExplanations, runRewriteJob, writeExplanation } from './services/explanation-rewrite';
 import { explanationRewriteRoutes } from './routes/explanation-rewrite';
+import { runCommaJob } from './services/sentence-commas/job';
+import { sentenceScriptProblem } from '@shared/cards/sentenceScript';
+import { sentenceCommaRoutes } from './routes/sentence-commas';
 import { prepareNightly } from './services/prepared-activities/run';
 import { enqueueRecordingCheck, runRecordingCheck, RetryLater, type RecordingCheckMessage } from './services/recording-checks';
 import lessonAttemptsRoutes from './routes/lesson-attempts';
@@ -738,6 +741,8 @@ app.route('/api', readerQueueRoutes);
 app.route('/api', pinyinScanRoutes);
 // Card explanations in plain reference style: /api/me/notes/rewrite-explanations (routes/explanation-rewrite.ts)
 app.route('/api', explanationRewriteRoutes);
+// Admin: putting clause commas back into stored sentences — /api/admin/sentence-commas/* (routes/sentence-commas.ts)
+app.route('/api', sentenceCommaRoutes);
 
 // Invite-only sign-up: invites, access requests, can_invite (see routes/invites.ts)
 app.route('/api', invitesRoutes);
@@ -1635,8 +1640,10 @@ app.post('/api/notes/:id/generate-sentence-clue', async (c) => {
       // No body or invalid JSON — that's fine, use default
     }
 
-    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. Prefer a single clause. If the sentence has two clauses, write the Chinese comma (，) between them — never run two clauses together without it: the audio is read from this text and pauses where the punctuation is. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
+    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. Prefer a single clause. If the sentence has two clauses, write the Chinese comma (，) between them — never run two clauses together without it: the audio is read from this text and pauses where the punctuation is. No brackets, slashes or placeholders: one real sentence, the word exactly as written. Chinese characters only — never an English or other foreign word inside the sentence.${bioContext}${modifier}`;
 
+    // A sentence with a stray foreign word (sentenceScriptProblem) is never stored: asked once more, then refused.
+    for (let attempt = 0; attempt < 2; attempt++) {
     const response = await client.messages.create({
       model: SONNET_MODEL, thinking: { type: 'disabled' },
       max_tokens: 400,
@@ -1673,6 +1680,11 @@ app.post('/api/notes/:id/generate-sentence-clue', async (c) => {
 
     const input = toolUseBlock.input as { sentence: string; pinyin: string; translation: string };
     const sentenceClue = input.sentence;
+    const scriptProblem = sentenceScriptProblem(sentenceClue, { word: note.hanzi });
+    if (scriptProblem) {
+      console.warn('[sentence-clue] refused a generated sentence:', scriptProblem);
+      continue;
+    }
     const sentenceCluePinyin = input.pinyin || null;
     const sentenceClueTranslation = input.translation || null;
 
@@ -1687,6 +1699,8 @@ app.post('/api/notes/:id/generate-sentence-clue', async (c) => {
 
     const updatedNote = await db.getNoteById(c.env.DB, id, userId);
     return c.json(updatedNote);
+    }
+    return c.json({ error: 'Claude kept writing the sentence with non-Chinese letters — try again' }, 502);
   } catch (error) {
     console.error('Sentence clue generation error:', error);
     return c.json({ error: 'Failed to generate sentence clue' }, 500);
@@ -6457,6 +6471,10 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
             // Rewriting card explanations (services/explanation-rewrite.ts): progress per batch, so
             // a redelivery resumes; a failure is written to the job row.
             console.log('[Queue] explanation rewrite', body.jobId, await runRewriteJob(env, body.jobId));
+          } else if (body.kind === 'sentence_commas' && body.jobId) {
+            // Putting clause commas back into stored sentences (services/sentence-commas/job.ts): progress is
+            // saved per batch and a long run sends itself again, so a redelivery resumes.
+            console.log('[Queue] sentence commas', body.jobId, await runCommaJob(env, body.jobId));
           }
           message.ack();
         } catch (err) {

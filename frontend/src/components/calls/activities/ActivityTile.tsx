@@ -24,6 +24,7 @@ import {
   rolesSwappedNotice,
   scenarioTally,
   showMeTally,
+  drawTally,
   OWN_STAR_KINDS,
   isNewBest,
   playIsSession,
@@ -171,7 +172,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   const total = totalRounds(session.spec);
   const score = scoreOf(session);
   // Arrange the room / Book by phone score things / details, not rounds.
-  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : session.spec.kind === 'numbers' ? numbersTally(session.results) : session.spec.kind === 'errand' ? errandTally(session.results) : session.spec.kind === 'scenario' ? scenarioTally(session.results) : session.spec.kind === 'showme' ? showMeTally(session.results) : null;
+  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : session.spec.kind === 'numbers' ? numbersTally(session.results) : session.spec.kind === 'errand' ? errandTally(session.results) : session.spec.kind === 'scenario' ? scenarioTally(session.results) : session.spec.kind === 'showme' ? showMeTally(session.results) : session.spec.kind === 'draw' ? drawTally(session.results) : null;
   const host = session.host === myUserId;
   const controls: [string, ActivityAction, string][] = [
     ['Skip this round', { type: 'skip' }, 'activity-skip'],
@@ -185,7 +186,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
     <ActivityGuestContext.Provider value={guest}>
     <div className="call-tile-body act" data-testid="activity-tile" data-kind={session.spec.kind} data-phase={session.phase} data-round={session.round}>
       <div className="act-bar">
-        <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : session.spec.kind === 'scenario' || session.spec.kind === 'showme' || session.spec.kind === 'twenty' ? session.spec.emoji : info.icon}</span>
+        <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : session.spec.kind === 'scenario' || session.spec.kind === 'showme' || session.spec.kind === 'twenty' || session.spec.kind === 'shop' || session.spec.kind === 'draw' ? session.spec.emoji : info.icon}</span>
         <span className="act-title" title={session.spec.title}>
           {session.spec.title}
           {session.spec.title_zh && !hideZh && <span className="act-title-zh">{session.spec.title_zh}</span>}
@@ -286,10 +287,12 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   scenario: { a: '🙋', b: '🗂' },
   showme: { a: '👂', b: '🗣' },
   twenty: { a: '🤔', b: '🤫' },
+  shop: { a: '🛍', b: '🏪' },
+  draw: { a: '🗣', b: '✏️' },
 };
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty']);
+const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw']);
 
 /**
  * ★ for the play that just ended — a round (most games) or the whole session (one-question kinds, on the
@@ -407,6 +410,12 @@ function ActivityDone({ session, me, canRestart, act, close, bestBefore, side, n
         <div className="act-done-score" data-testid="activity-done-score">
           {sum.twenty.won} / {sum.twenty.rounds} guessed{sum.twenty.won > 0 ? ` · ${sum.twenty.questions} question${sum.twenty.questions === 1 ? '' : 's'} for those` : ''}
         </div>
+      ) : sum.shop ? (
+        <div className="act-done-score" data-testid="activity-done-score">
+          {sum.shop.done} / {sum.shop.rounds} trip{sum.shop.rounds === 1 ? '' : 's'} with everything within budget · {sum.shop.avg_off}% off on average
+        </div>
+      ) : sum.draw ? (
+        <div className="act-done-score" data-testid="activity-done-score">{sum.draw.right} / {sum.draw.total} right over {sum.draw.rounds} picture{sum.draw.rounds === 1 ? '' : 's'}</div>
       ) : sum.scored > 0 ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.correct} / {sum.scored} right</div>
       ) : (
