@@ -218,6 +218,8 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         me.real_voices?.let { prefs.realVoices = it }
         me.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         me.sentence_style?.let { prefs.sentenceStyle = it }
+        me.tone_check?.let { prefs.toneCheck = it }
+        me.sentence_voice_pool?.let { prefs.sentenceVoicePool = it }
         me.conversation_voices?.let { dev.jeromeswannack.chineselearning.lab.data.lessons.ConversationVoiceCache.put(platform.cache, it) }
         me.conversation_audio?.let { dev.jeromeswannack.chineselearning.lab.data.lessons.ConversationAudioCache.put(platform.cache, it) }
     }
@@ -359,6 +361,7 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
         changes.revision_box_minutes?.let { prefs.revisionBoxMinutes = it }
         changes.day_rollover_hour?.let { prefs.dayRolloverHour = it }
         changes.sentence_style?.let { prefs.sentenceStyle = it }
+        changes.tone_check?.let { prefs.toneCheck = it }
         prefs.changesCursor = Js.parseDate(changes.server_time)
         // New cards may already have events (reviewed on another device).
         changes.cards.mapTo(dirty.ids) { it.id }
@@ -547,6 +550,11 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
     }
 
     private fun fileName(key: String) = key.removePrefix("/api/audio/").replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    /** Drops one clip from the offline cache (a clip replaced by 🔁 New audio: its old key is gone on the server too). */
+    fun forgetClip(key: String?) {
+        if (!key.isNullOrBlank()) runCatching { File(audioDir, fileName(key)).delete() }
+    }
 
     /** Downloads one clip into the offline cache (no-op when it is there); throws [HttpException] (404 = gone from the server). */
     suspend fun cacheClip(key: String): File = withContext(Dispatchers.IO) {

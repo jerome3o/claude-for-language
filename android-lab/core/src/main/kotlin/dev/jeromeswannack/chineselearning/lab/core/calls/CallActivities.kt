@@ -1,8 +1,11 @@
 package dev.jeromeswannack.chineselearning.lab.core.calls
 
 import dev.jeromeswannack.chineselearning.lab.core.LessonAnswers
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -38,18 +41,27 @@ object ActivityKinds {
     /** Arrange the room (摆一摆): the guide says where things go, the arranger drags them there (ArrangeRoom.kt). */
     const val ARRANGE = "arrange"
     /**
-     * 🧭 Directions (city walk): WEB ONLY by design (a 3D city walked with mouse + keyboard). The Lab
-     * app shows the tile with "This game runs on a computer browser" — never tries to play it.
+     * 🧭 Directions (city walk): WEB ONLY by design (a three.js 3D city — mouse + keyboard on a computer,
+     * on-screen joystick on a phone's browser). The Lab app shows the tile with "This game runs in a web
+     * browser" — never tries to play it.
      */
     const val DIRECTIONS = "directions"
     /** 📞 Book by phone (打电话预订): the caller has a task card, the staff the booking console (BookByPhone.kt). */
     const val BOOKING = "booking"
     /** 🔢 Numbers (听数字): the reader reads numbers out, the typer types them, against the clock (Numbers.kt). */
     const val NUMBERS = "numbers"
-    /** Kinds this app shows but never plays (they need a computer browser). */
+    /** 🚕 / 🏨 Errands (打滴滴 · 酒店): the student's task card in English, the tutor's console in Chinese (Errands.kt). */
+    const val ERRAND = "errand"
+    /** 💰 Haggling at a market (讨价还价): an English card vs a Chinese console, one live price board (Haggle.kt). */
+    const val HAGGLE = "haggle"
+    /** 🧾 Fighting to pay the bill (抢着买单): strategies in English, the friend ticks what was said in Chinese (PayBill.kt). */
+    const val BILL = "bill"
+    /** 🎬 Scenario games (生活场景 · 旅游场景): a secret card each, both forms checked — every round is data (Scenarios.kt). */
+    const val SCENARIO = "scenario"
+    /** Kinds this app shows but never plays (they need the web app). */
     val WEB_ONLY = setOf(DIRECTIONS)
     /** `ACTIVITY_KINDS` (the kinds the catalogue has samples of). */
-    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS)
+    val ALL = listOf(DESCRIBE, INFO_GAP, ROLEPLAY, BUILD, QUIZ, DICTATION, ARRANGE, BOOKING, NUMBERS, ERRAND, HAGGLE, BILL, SCENARIO)
 }
 
 /** `ActivityPhase`. */
@@ -131,8 +143,14 @@ data class QuizQuestion(
     val explanation: String? = null,
 )
 
-/** `ActivitySpec` (all six kinds in one class; [kind] says which fields are used). */
-@Serializable
+/**
+ * `ActivitySpec` (every kind in one class; [kind] says which fields are used). A scenario's `rounds` and `phrases`
+ * have other shapes than arrange's / info_gap's: [ActivitySpecSerializer] reads and writes them as
+ * [scenarioRounds] / [scenarioPhrases] (the JSON keeps the TS names).
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = ActivitySpecSerializer::class)
 data class ActivitySpec(
     val id: String = "",
     val kind: String = "",
@@ -188,11 +206,75 @@ data class ActivitySpec(
     val seconds: Int? = null,
     /** How many rounds Play again allows. */
     @SerialName("max_rounds") val maxRounds: Int? = null,
+    // ---- errand (`ErrandSpec`; venue / business / staff_phrases / caller_phrases above)
+    /** The student's card title (English first). */
+    @SerialName("card_title") val cardTitle: ActivityWord? = null,
+    /** The console's title (Chinese first). */
+    @SerialName("console_title") val consoleTitle: ActivityWord? = null,
+    /** The role badges. */
+    val badges: RolePair? = null,
+    val tasks: List<ErrandTask>? = null,
+    val pickups: List<ErrandPlace>? = null,
+    val destinations: List<ErrandOption>? = null,
+    val colours: List<ErrandOption>? = null,
+    val cars: List<ErrandOption>? = null,
+    val provinces: List<ErrandOption>? = null,
+    @SerialName("room_types") val roomTypes: List<ErrandOption>? = null,
+    val requests: List<ErrandOption>? = null,
+    val minibar: List<ErrandOption>? = null,
+    val problems: List<ErrandOption>? = null,
+    // ---- haggle (`HaggleSpec`)
+    val market: ActivityWord? = null,
+    val goods: List<HaggleGood>? = null,
+    val tactics: List<HaggleTactic>? = null,
+    @SerialName("buyer_phrases") val buyerPhrases: List<ActivityWord>? = null,
+    @SerialName("vendor_phrases") val vendorPhrases: List<ActivityWord>? = null,
+    // ---- bill (`BillSpec`)
+    val strategies: List<BillStrategy>? = null,
+    val situations: List<BillSituation>? = null,
+    @SerialName("guest_phrases") val guestPhrases: List<ActivityWord>? = null,
+    @SerialName("host_phrases") val hostPhrases: List<ActivityWord>? = null,
+    // ---- every kind (optional): the picker's sub-menu (`GameCategory`)
+    val category: String? = null,
+    // ---- scenario (`ScenarioSpec`; category above)
+    /** One emoji for the picker. */
+    val emoji: String? = null,
+    /** 1–14, only for category travel. */
+    @SerialName("travel_step") val travelStep: Int? = null,
+    /** The roles as words (a = the student, b = the tutor). */
+    val roles: ScenarioPair? = null,
+    /** The situation as each side sees it. */
+    val setup: ScenarioPair? = null,
+    /** JSON `phrases` of a scenario (see [ActivitySpecSerializer]). */
+    @SerialName("scenario_phrases") val scenarioPhrases: ScenarioPhrases? = null,
+    /** JSON `rounds` of a scenario (see [ActivitySpecSerializer]). */
+    @SerialName("scenario_rounds") val scenarioRounds: List<ScenarioRound>? = null,
 ) {
     val itemList: List<ActivityItem> get() = items.orEmpty()
     val lineList: List<RoleplayLine> get() = lines.orEmpty()
     val questionList: List<QuizQuestion> get() = questions.orEmpty()
     val rowList: List<InfoGapRow> get() = rows.orEmpty()
+}
+
+/** A scenario's `rounds` / `phrases` ↔ [ActivitySpec.scenarioRounds] / [ActivitySpec.scenarioPhrases] (other kinds untouched). */
+@OptIn(ExperimentalSerializationApi::class)
+object ActivitySpecSerializer : JsonTransformingSerializer<ActivitySpec>(ActivitySpec.generatedSerializer()) {
+    private fun isScenario(o: JsonObject) = (o["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content == ActivityKinds.SCENARIO
+
+    private fun rename(o: JsonObject, from: Map<String, String>): JsonObject = JsonObject(o.entries.associate { (k, v) -> (from[k] ?: k) to v })
+
+    override fun transformDeserialize(element: JsonElement): JsonElement {
+        val o = element as? JsonObject ?: return element
+        if (!isScenario(o)) return element
+        // Never let a scenario's rounds / phrases reach the arrange / info_gap fields (other shapes).
+        return rename(o, mapOf("rounds" to "scenario_rounds", "phrases" to "scenario_phrases", "scenario_rounds" to "x_scenario_rounds", "scenario_phrases" to "x_scenario_phrases"))
+    }
+
+    override fun transformSerialize(element: JsonElement): JsonElement {
+        val o = element as? JsonObject ?: return element
+        if (!isScenario(o)) return element
+        return rename(o, mapOf("scenario_rounds" to "rounds", "scenario_phrases" to "phrases"))
+    }
 }
 
 /** `ActivityRoundResult`. [correct] null = not scored. */
@@ -208,6 +290,8 @@ data class ActivityRoundResult(
     /** arrange: pieces in the right place / pieces in the round. */
     @SerialName("items_right") val itemsRight: Int? = null,
     @SerialName("items_total") val itemsTotal: Int? = null,
+    /** scenario: the id of the round this round dealt. */
+    val variant: String? = null,
 )
 
 /** `ActivityRoundData`: the current round's working state (only the fields the kind uses). */
@@ -243,6 +327,10 @@ data class ActivityRoundData(
     val seq: Int? = null,
     val nums: List<NumbersDone>? = null,
     val attempts: List<String>? = null,
+    /** haggle: the price board — every offer so far, oldest first. */
+    val offers: List<HaggleOffer>? = null,
+    /** bill: the strategies the friend ticked as pulled off in Chinese (in the situation's order). */
+    val used: List<String>? = null,
 )
 
 /** `ActivitySession`. */
@@ -260,6 +348,32 @@ data class ActivitySession(
     @SerialName("started_at") val startedAt: Long = 0,
     @SerialName("updated_at") val updatedAt: Long = 0,
     val v: Int = 0,
+    /** 🇨🇳 Chinese only: English heard during a round costs it a star (the starter's games-menu switch). */
+    @SerialName("chinese_only") val chineseOnly: Boolean? = null,
+    /** 🇬🇧 English heard during the game (`GameEnglish`), oldest first. Only while [chineseOnly]. */
+    val english: List<GameEnglishFlag>? = null,
+)
+
+/** `GameEnglishFlag`: one English stretch someone's own mic heard during a round. */
+@Serializable
+data class GameEnglishFlag(
+    val id: String = "",
+    val round: Int = 0,
+    val by: String = "",
+    val text: String = "",
+    val words: Int = 0,
+    val at: Long = 0,
+    /** "That wasn't English": who dismissed it. */
+    @SerialName("dismissed_by") val dismissedBy: String? = null,
+)
+
+/** `ActivitySummary.english`. */
+@Serializable
+data class EnglishSummary(
+    val flags: Int = 0,
+    val dismissed: Int = 0,
+    @SerialName("stars_lost") val starsLost: Int = 0,
+    val lines: List<String> = emptyList(),
 )
 
 /** `ActivitySummary`. */
@@ -281,6 +395,16 @@ data class ActivitySummary(
     val booking: BookingSummary? = null,
     /** numbers: the level(s), rounds, numbers right / tried, the missed ones. */
     val numbers: NumbersSummary? = null,
+    /** errand: the venue, tasks checked, fields right / total, the fields that went wrong. */
+    val errand: ErrandSummary? = null,
+    /** haggle: the market, things haggled for, deals, on the aim, walk-aways, the average % to the floor. */
+    val haggle: HaggleSummary? = null,
+    /** bill: situations, won, strategies pulled off / offered, their Chinese. */
+    val bill: BillSummary? = null,
+    /** scenario: the category, rounds checked, fields right / total, stars, the fields that went wrong. */
+    val scenario: ScenarioSummary? = null,
+    /** 🇬🇧 Chinese only: flags kept / dismissed, stars lost, one line per kept flag. */
+    val english: EnglishSummary? = null,
 )
 
 /** `ActivityAction`: what a client sends in `activity_action`. Serialises to exactly the TS shape. */
@@ -362,16 +486,48 @@ sealed class ActivityAction(val type: String) {
     data class NumbersAnswer(val value: String?) : ActivityAction("numbers_answer") {
         override fun toJson() = buildJsonObject { put("type", type); value?.let { put("value", it) } }
     }
+    /** errand: fill in a field of MY form ("" clears it; null = not a string, always refused). */
+    data class ErrandSet(val field: String, val value: String?) : ActivityAction("errand_set") {
+        override fun toJson() = buildJsonObject { put("type", type); put("field", field); value?.let { put("value", it) } }
+    }
+    /** scenario: set a field of MY form ("" clears it; null = not a string, always refused). */
+    data class ScenarioSet(val field: String, val value: String?) : ActivityAction("scenario_set") {
+        override fun toJson() = buildJsonObject { put("type", type); put("field", field); value?.let { put("value", it) } }
+    }
     /** numbers (the reader): skip the number on screen. */
     data object NumbersSkip : ActivityAction("numbers_skip")
     /** numbers: time is up on this device's room clock. */
     data object NumbersEnd : ActivityAction("numbers_end")
+    /** haggle: an offer made as [side] (null = not a string); [price] null = not a number (both refused). */
+    data class HaggleOfferAct(val side: String?, val price: Double?) : ActivityAction("haggle_offer") {
+        override fun toJson() = buildJsonObject { put("type", type); side?.let { put("side", it) }; price?.let { putNumber("price", it) } }
+    }
+    /** haggle: accept the other side's last offer. */
+    data object HaggleDeal : ActivityAction("haggle_deal")
+    /** haggle: the buyer walks away (no deal). */
+    data object HaggleWalk : ActivityAction("haggle_walk")
+    /** bill (the friend): tick / untick [strategy] (null = not a string); [on] is TS `on === true`. */
+    data class BillTick(val strategy: String?, val on: Boolean) : ActivityAction("bill_tick") {
+        override fun toJson() = buildJsonObject { put("type", type); strategy?.let { put("strategy", it) }; put("on", on) }
+    }
+    /** bill (the friend): the round ends — [payer] a | b | aa (null = not a string, refused). */
+    data class BillEnd(val payer: String?) : ActivityAction("bill_end") {
+        override fun toJson() = buildJsonObject { put("type", type); payer?.let { put("payer", it) } }
+    }
+    /** 🇬🇧 English my own mic heard ([text] null = not a string; [words] null = not a number — both refused). */
+    data class English(val text: String?, val words: Double?) : ActivityAction("english") {
+        override fun toJson() = buildJsonObject { put("type", type); text?.let { put("text", it) }; words?.let { putNumber("words", it) } }
+    }
+    /** 🇬🇧 "That wasn't English" on flag [id] (null = not a string, refused). */
+    data class EnglishDismiss(val id: String?) : ActivityAction("english_dismiss") {
+        override fun toJson() = buildJsonObject { put("type", type); id?.let { put("id", it) } }
+    }
     /** Anything this build can't represent (unknown type, a field of the wrong type): always refused. */
     data class Invalid(val raw: String) : ActivityAction("invalid")
 
     companion object {
         // Lazy: the subclasses' objects need the sealed class initialised first.
-        private val SIMPLE by lazy { listOf(Next, Skip, ResetRound, SwapRoles, Restart, Finish, Ask, PlayAudio, Reveal, Submit, ClearTiles, Said, LineDone, LineBack, NumbersSkip, NumbersEnd).associateBy { it.type } }
+        private val SIMPLE by lazy { listOf(Next, Skip, ResetRound, SwapRoles, Restart, Finish, Ask, PlayAudio, Reveal, Submit, ClearTiles, Said, LineDone, LineBack, NumbersSkip, NumbersEnd, HaggleDeal, HaggleWalk).associateBy { it.type } }
 
         /** The action in [el], or null when it isn't an object with a string `type` (the engine refuses both). */
         fun parse(el: JsonElement?): ActivityAction? {
@@ -409,7 +565,15 @@ sealed class ActivityAction(val type: String) {
                 "arrange_remove" -> str("item")?.let { ArrangeRemove(it) } ?: bad
                 // TS: field a string; a value that isn't a string is refused by bookingSetValue.
                 "booking_set" -> str("field")?.let { BookingSet(it, str("value")) } ?: bad
+                "errand_set" -> str("field")?.let { ErrandSet(it, str("value")) } ?: bad
+                "scenario_set" -> str("field")?.let { ScenarioSet(it, str("value")) } ?: bad
                 // TS: a level / value that isn't a string is refused by the engine (after its phase checks).
+                // TS: side / price / strategy / payer of the wrong type are refused by the engine.
+                "haggle_offer" -> HaggleOfferAct(str("side"), (o["price"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull)
+                "bill_tick" -> BillTick(str("strategy"), (o["on"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true)
+                "bill_end" -> BillEnd(str("payer"))
+                "english" -> English(str("text"), (o["words"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull)
+                "english_dismiss" -> EnglishDismiss(str("id"))
                 "numbers_level" -> NumbersLevel(str("level"))
                 "numbers_answer" -> NumbersAnswer(str("value"))
                 "numbers_go" -> when (val v = o["seconds"]) {
@@ -445,6 +609,8 @@ object CallActivities {
     const val MAX_DRAFT_CHARS = 120
     /** `MAX_REVIEW_COMMENT_CHARS`. */
     const val MAX_REVIEW_COMMENT_CHARS = 2000
+    /** `MAX_ENGLISH_FLAGS`. */
+    const val MAX_ENGLISH_FLAGS = 30
     /** `REVIEW_ACTIVITY_ID`: what the clients start Review together with (`activity_start`). */
     const val REVIEW_ACTIVITY_ID = "review-together"
 
@@ -508,6 +674,10 @@ object CallActivities {
         ActivityKinds.ARRANGE -> spec.rounds.orEmpty().size
         ActivityKinds.BOOKING -> spec.calls.orEmpty().size
         ActivityKinds.NUMBERS -> spec.maxRounds ?: 0
+        ActivityKinds.ERRAND -> spec.tasks.orEmpty().size
+        ActivityKinds.HAGGLE -> spec.goods.orEmpty().size
+        ActivityKinds.BILL -> spec.situations.orEmpty().size
+        ActivityKinds.SCENARIO -> spec.scenarioRounds.orEmpty().size
         else -> 0
     }
 
@@ -591,6 +761,12 @@ object CallActivities {
         ActivityKinds.ARRANGE -> ActivityPhases.PLAY to ActivityRoundData(board = emptyMap())
         // The deal carries on from round to round (a swap / restart deals fresh details — see step).
         ActivityKinds.BOOKING -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
+        // Errands: both forms empty; the deal carries on from task to task.
+        ActivityKinds.ERRAND -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
+        ActivityKinds.HAGGLE -> ActivityPhases.PLAY to ActivityRoundData(offers = emptyList())
+        ActivityKinds.BILL -> ActivityPhases.PLAY to ActivityRoundData(used = emptyList())
+        // Scenario games: both forms empty; the deal carries on from round to round.
+        ActivityKinds.SCENARIO -> ActivityPhases.PLAY to ActivityRoundData(form = emptyMap(), deal = deal)
         else -> ActivityPhases.PLAY to ActivityRoundData()
     }
 
@@ -610,7 +786,7 @@ object CallActivities {
     fun turnRoles(s: ActivitySession): List<String> = when (s.spec.kind) {
         ActivityKinds.DESCRIBE, ActivityKinds.QUIZ, ActivityKinds.DICTATION -> listOf("a")
         ActivityKinds.ROLEPLAY -> s.spec.lineList.getOrNull(s.round)?.let { listOf(it.speaker) } ?: listOf("a", "b")
-        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS -> listOf("a", "b")
+        ActivityKinds.INFO_GAP, ActivityKinds.BUILD, ActivityKinds.REVIEW, ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO -> listOf("a", "b")
         // A kind this build doesn't know: nobody's turn (the host still may).
         else -> emptyList()
     }
@@ -632,8 +808,10 @@ object CallActivities {
         return when (type) {
             "finish" -> true
             "restart", "reset_round" -> host
+            // 🇬🇧 The English check: each player's own device reports; either player dismisses a flag.
+            "english", "english_dismiss" -> player && kind != ActivityKinds.ROLEPLAY && kind != ActivityKinds.REVIEW
             // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap (TS mayAct).
-            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS) && player)
+            "swap_roles" -> host || ((kind == ActivityKinds.ARRANGE || kind == ActivityKinds.DIRECTIONS || kind == ActivityKinds.BOOKING || kind == ActivityKinds.NUMBERS || kind == ActivityKinds.ERRAND || kind == ActivityKinds.HAGGLE || kind == ActivityKinds.BILL || kind == ActivityKinds.SCENARIO) && player)
             "next", "skip" -> host || myTurn()
             "pick" -> (kind == ActivityKinds.DESCRIBE || kind == ActivityKinds.QUIZ) && b
             "ask", "play_audio", "mark" -> (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) && a
@@ -641,7 +819,8 @@ object CallActivities {
                 if (kind == ActivityKinds.QUIZ || kind == ActivityKinds.DICTATION) a
                 // Book by phone: the staff confirms the booking (or the host).
                 else if (kind == ActivityKinds.BOOKING) b || host
-                else (kind == ActivityKinds.INFO_GAP || kind == ActivityKinds.BUILD || kind == ActivityKinds.ARRANGE) && player
+                // Errands: either player says "done" — both have a form.
+                else (kind == ActivityKinds.INFO_GAP || kind == ActivityKinds.BUILD || kind == ActivityKinds.ARRANGE || kind == ActivityKinds.ERRAND || kind == ActivityKinds.SCENARIO) && player
             "draft", "submit" -> kind == ActivityKinds.DICTATION && b
             "place", "unplace", "clear_tiles", "said" -> kind == ActivityKinds.BUILD && player
             "fill" -> kind == ActivityKinds.INFO_GAP && player
@@ -654,6 +833,15 @@ object CallActivities {
             "numbers_level", "numbers_go", "numbers_end" -> kind == ActivityKinds.NUMBERS && player
             "numbers_answer" -> kind == ActivityKinds.NUMBERS && a
             "numbers_skip" -> kind == ActivityKinds.NUMBERS && (b || host)
+            // Errands: either player fills in their OWN form (the field's role is checked by the step).
+            "errand_set" -> kind == ActivityKinds.ERRAND && player
+            // Scenario games: either player fills in their OWN form (the field's `by` is checked by the step).
+            "scenario_set" -> kind == ActivityKinds.SCENARIO && player
+            // Haggling: either player offers (as their side) and accepts the other side's; the buyer (or host) walks away.
+            "haggle_offer", "haggle_deal" -> kind == ActivityKinds.HAGGLE && player
+            "haggle_walk" -> kind == ActivityKinds.HAGGLE && (a || host)
+            // Paying the bill: the friend (or the host) ticks and ends.
+            "bill_tick", "bill_end" -> kind == ActivityKinds.BILL && (b || host)
             "line_back" -> {
                 if (kind != ActivityKinds.ROLEPLAY) false
                 else {
@@ -675,6 +863,8 @@ object CallActivities {
         val present: List<String>,
         val names: Map<String, String>,
         val now: Long,
+        /** 🇨🇳 Chinese only (the games-menu switch). */
+        val chineseOnly: Boolean = false,
     )
 
     /** `startActivity`: a new session at round 0 (the tutor takes `tutor_role`; alone, one person holds both). */
@@ -689,7 +879,8 @@ object CallActivities {
             sessionId = o.sessionId, spec = spec, roles = roles, host = lead, names = names, round = 0,
             results = emptyList(), startedAt = o.now, updatedAt = o.now, v = 1,
         )
-        return base.atRound(0)
+        val started = base.atRound(0)
+        return if (o.chineseOnly && spec.kind != ActivityKinds.ROLEPLAY && spec.kind != ActivityKinds.REVIEW) started.copy(chineseOnly = true, english = emptyList()) else started
     }
 
     /** `joinActivity`: someone joins a solo-started activity and takes a role. Null = nothing changes. */
@@ -714,6 +905,25 @@ object CallActivities {
         return s.atRound(round)
     }
 
+    /** `dropEnglish`: a round played again (reset, swap) or the whole game (restart) loses its English flags. */
+    private fun dropEnglish(s: ActivitySession, round: Int?): ActivitySession {
+        val e = s.english ?: return s
+        return s.copy(english = if (round == null) emptyList() else e.filter { it.round != round })
+    }
+
+    private fun codePointsTake(s: String, n: Int): String {
+        val sb = StringBuilder()
+        var i = 0
+        var k = 0
+        while (i < s.length && k < n) {
+            val c = Character.charCount(s.codePointAt(i))
+            sb.append(s, i, i + c)
+            i += c
+            k++
+        }
+        return sb.toString()
+    }
+
     private fun step(s: ActivitySession, action: ActivityAction, actor: String, now: Long): ActivitySession? {
         val spec = s.spec
         if (!mayAct(s, actor, action.type)) return null
@@ -731,9 +941,9 @@ object CallActivities {
                 return (if (spec.kind == ActivityKinds.NUMBERS) Numbers.finish(s) else s).copy(phase = ActivityPhases.DONE, data = ActivityRoundData())
             }
             ActivityAction.Restart -> {
-                val r = goTo(s.copy(results = emptyList()), 0)
+                val r = goTo(dropEnglish(s.copy(results = emptyList()), null), 0)
                 // Book by phone / Numbers: a fresh deal (the version is the seed the room picks).
-                return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS) r.copy(data = r.data.copy(deal = s.v)) else r
+                return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS || spec.kind == ActivityKinds.ERRAND || spec.kind == ActivityKinds.SCENARIO) r.copy(data = r.data.copy(deal = s.v)) else r
             }
             ActivityAction.SwapRoles -> {
                 if (done) return null
@@ -741,17 +951,35 @@ object CallActivities {
                 if (spec.kind == ActivityKinds.DIRECTIONS && s.phase == ActivityPhases.REVEAL && s.round + 1 < totalRounds(spec)) {
                     return goTo(s.copy(roles = RolePair(s.roles.b, s.roles.a)), s.round + 1)
                 }
-                val r = s.copy(roles = RolePair(s.roles.b, s.roles.a)).atRound(s.round)
-                return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS) r.copy(data = r.data.copy(deal = s.v)) else r
+                val r = dropEnglish(s, s.round).copy(roles = RolePair(s.roles.b, s.roles.a)).atRound(s.round)
+                return if (spec.kind == ActivityKinds.BOOKING || spec.kind == ActivityKinds.NUMBERS || spec.kind == ActivityKinds.ERRAND || spec.kind == ActivityKinds.SCENARIO) r.copy(data = r.data.copy(deal = s.v)) else r
             }
-            ActivityAction.ResetRound -> return if (done) null else s.copy(results = s.results.filter { it.round != s.round }).atRound(s.round)
+            ActivityAction.ResetRound -> return if (done) null else dropEnglish(s, s.round).copy(results = s.results.filter { it.round != s.round }).atRound(s.round)
             ActivityAction.Skip -> {
                 // Numbers: Skip is per number (`numbers_skip`), never the whole timed round.
                 if (done || spec.kind == ActivityKinds.NUMBERS) return null
                 if (s.phase == ActivityPhases.REVEAL) return goTo(s, s.round + 1)
-                return goTo(s.copy(results = withResult(s.results, ActivityRoundResult(round = s.round, correct = null, skipped = true))), s.round + 1)
+                // Scenario games: a skipped round is "used" too (the deal never brings it back before the others).
+                val variant = if (spec.kind == ActivityKinds.SCENARIO) Scenarios.dealOf(s)?.round?.id else null
+                return goTo(s.copy(results = withResult(s.results, ActivityRoundResult(round = s.round, correct = null, skipped = true, variant = variant?.ifEmpty { null }))), s.round + 1)
             }
             ActivityAction.Next -> return if (s.phase != ActivityPhases.REVEAL) null else goTo(s, s.round + 1)
+            is ActivityAction.English -> {
+                // Only while a round is being played, Chinese only on (TS step).
+                if (s.chineseOnly != true || s.phase != ActivityPhases.PLAY) return null
+                val text = action.text?.let { codePointsTake(it.trim(), GameEnglish.MAX_TEXT) } ?: ""
+                val w = action.words
+                if (text.isEmpty() || w == null || w != Math.floor(w) || w < 1 || w > 60) return null
+                val list = s.english ?: emptyList()
+                if (list.size >= MAX_ENGLISH_FLAGS) return null
+                return s.copy(english = list + GameEnglishFlag("en${s.v}", s.round, actor, text, w.toInt(), now))
+            }
+            is ActivityAction.EnglishDismiss -> {
+                val list = s.english ?: emptyList()
+                val i = if (action.id != null) list.indexOfFirst { it.id == action.id } else -1
+                if (i < 0 || !list[i].dismissedBy.isNullOrEmpty()) return null
+                return s.copy(english = list.mapIndexed { k, f -> if (k == i) f.copy(dismissedBy = actor) else f })
+            }
             else -> Unit
         }
         if (done) return null
@@ -762,6 +990,10 @@ object CallActivities {
             ActivityKinds.ARRANGE -> return ArrangeRoom.step(s, action)
             ActivityKinds.BOOKING -> return BookByPhone.step(s, action)
             ActivityKinds.NUMBERS -> return Numbers.step(s, action, now)
+            ActivityKinds.ERRAND -> return Errands.step(s, action, actor)
+            ActivityKinds.HAGGLE -> return Haggle.step(s, action, actor)
+            ActivityKinds.BILL -> return PayBill.step(s, action)
+            ActivityKinds.SCENARIO -> return Scenarios.step(s, action, actor)
             ActivityKinds.DESCRIBE -> {
                 if (action !is ActivityAction.Pick || s.phase != ActivityPhases.PLAY) return null
                 if (action.option !in d.options.orEmpty()) return null
@@ -797,7 +1029,7 @@ object CallActivities {
                     }
                     return s.copy(
                         phase = ActivityPhases.REVEAL,
-                        results = withResult(s.results, ActivityRoundResult(round = 0, correct = right == blanks.size, answer = "$right/${blanks.size}", detail = detail)),
+                        results = withResult(s.results, ActivityRoundResult(round = 0, correct = right == blanks.size, answer = "$right/${blanks.size}", detail = detail, itemsRight = right, itemsTotal = blanks.size)),
                     )
                 }
                 return null
@@ -1038,6 +1270,22 @@ object CallActivities {
                     lines += Numbers.roundLine(r)
                     lines += r.detail.orEmpty()
                 }
+                ActivityKinds.ERRAND -> {
+                    lines += "${roundTitle(spec, r.round)}: ${r.itemsRight ?: 0}/${r.itemsTotal ?: 0} right"
+                    lines += r.detail.orEmpty()
+                }
+                ActivityKinds.HAGGLE -> {
+                    lines += Haggle.roundLine(spec, r)
+                    lines += r.detail.orEmpty()
+                }
+                ActivityKinds.BILL -> {
+                    lines += PayBill.roundLine(spec, r)
+                    lines += r.detail.orEmpty()
+                }
+                ActivityKinds.SCENARIO -> {
+                    lines += Scenarios.roundLine(spec, r)
+                    lines += r.detail.orEmpty()
+                }
             }
         }
         val sc = scoreOf(s)
@@ -1055,6 +1303,26 @@ object CallActivities {
             arrange = if (spec.kind == ActivityKinds.ARRANGE) ArrangeRoom.summary(spec, s.results) else null,
             booking = if (spec.kind == ActivityKinds.BOOKING) BookByPhone.summary(spec, s.results) else null,
             numbers = if (spec.kind == ActivityKinds.NUMBERS) Numbers.summary(s.results) else null,
+            errand = if (spec.kind == ActivityKinds.ERRAND) Errands.summary(spec, s.results) else null,
+            haggle = if (spec.kind == ActivityKinds.HAGGLE) Haggle.summary(spec, s.results) else null,
+            bill = if (spec.kind == ActivityKinds.BILL) PayBill.summary(spec, s.results) else null,
+            scenario = if (spec.kind == ActivityKinds.SCENARIO) Scenarios.summary(spec, s.results).let { sum ->
+                val lost = if (s.chineseOnly == true) CallGames.englishStarsLost(spec.kind, s.results, s.english.orEmpty()) else 0
+                if (lost > 0) sum.copy(stars = Math.max(0, sum.stars - lost)) else sum
+            } else null,
+            english = if (s.chineseOnly == true) englishSummary(s) else null,
+        )
+    }
+
+    /** `englishSummary`. */
+    private fun englishSummary(s: ActivitySession): EnglishSummary {
+        val all = s.english.orEmpty()
+        val kept = all.filter { it.dismissedBy.isNullOrEmpty() }
+        return EnglishSummary(
+            flags = kept.size,
+            dismissed = all.size - kept.size,
+            starsLost = CallGames.englishStarsLost(s.spec.kind, s.results, all),
+            lines = kept.map { "Round ${it.round + 1} · ${s.names[it.by] ?: "Someone"}: “${it.text}”" },
         )
     }
 
@@ -1070,6 +1338,10 @@ object CallActivities {
         ActivityKinds.ARRANGE -> spec.rounds?.getOrNull(i)?.title ?: "Round ${i + 1}"
         ActivityKinds.BOOKING -> spec.calls?.getOrNull(i)?.let { "${it.titleZh} ${it.title}" } ?: "Call ${i + 1}"
         ActivityKinds.NUMBERS -> "Round ${i + 1}"
+        ActivityKinds.ERRAND -> spec.tasks?.getOrNull(i)?.let { "${it.titleZh} ${it.title}" } ?: "Task ${i + 1}"
+        ActivityKinds.HAGGLE -> spec.goods.orEmpty().getOrNull(i)?.let { "${it.emoji} ${it.item.hanzi}" } ?: "Round ${i + 1}"
+        ActivityKinds.BILL -> spec.situations.orEmpty().getOrNull(i)?.let { "${it.emoji} ${it.title.hanzi}" } ?: "Round ${i + 1}"
+        ActivityKinds.SCENARIO -> "${spec.emoji ?: "undefined"} Round ${i + 1}"
         else -> "Round ${i + 1}"
     }
 
@@ -1086,6 +1358,10 @@ object CallActivities {
         ActivityKinds.ARRANGE -> if (role == "a") "You arrange" else "You guide"
         ActivityKinds.BOOKING -> if (role == "a") "You call to book" else "You take the booking"
         ActivityKinds.NUMBERS -> if (role == "a") "You type" else "You read out"
+        ActivityKinds.ERRAND -> spec.badges?.of(role) ?: "undefined"
+        ActivityKinds.HAGGLE -> if (role == "a") "You’re buying" else "You’re selling"
+        ActivityKinds.BILL -> if (role == "a") "You try to pay" else "You’re the friend"
+        ActivityKinds.SCENARIO -> "You’re the ${spec.roles?.of(role)?.english?.lowercase() ?: "undefined"}"
         else -> "You: ${spec.roleNames.of(role)}"
     }
 
@@ -1144,6 +1420,10 @@ object CallActivities {
         ActivityKinds.DIRECTIONS to ActivityKindInfo("🧭", "Directions (city walk)", "One walks a 3D city, the other has the map and guides in Chinese"),
         ActivityKinds.BOOKING to ActivityKindInfo("📞", "Book by phone", "One calls to book, the other takes the booking on the console"),
         ActivityKinds.NUMBERS to ActivityKindInfo("🔢", "Numbers", "One reads numbers out, the other types them — 2 minutes"),
+        ActivityKinds.ERRAND to ActivityKindInfo("🚕", "Real-life errands", "Call a Didi, check into a hotel — a task card in English, a console in Chinese"),
+        ActivityKinds.HAGGLE to ActivityKindInfo("💰", "Haggling", "One buys with an aim and a tactic, the other sells with a secret lowest price"),
+        ActivityKinds.BILL to ActivityKindInfo("🧾", "Fight to pay the bill", "Strategies in English, say them in Chinese — the friend has a stance"),
+        ActivityKinds.SCENARIO to ActivityKindInfo("🎬", "Everyday situations", "A secret card each — ask for what you need, note it down, ✓ Check"),
     )
 
     /** `validateActivitySpec`: problems with a spec (empty = fine). */
@@ -1179,6 +1459,10 @@ object CallActivities {
             ActivityKinds.ARRANGE -> p += ArrangeRoom.validate(spec)
             ActivityKinds.BOOKING -> p += BookByPhone.validate(spec)
             ActivityKinds.NUMBERS -> p += Numbers.validate(spec)
+            ActivityKinds.ERRAND -> p += Errands.validate(spec)
+            ActivityKinds.HAGGLE -> p += Haggle.validate(spec)
+            ActivityKinds.BILL -> p += PayBill.validate(spec)
+            ActivityKinds.SCENARIO -> p += Scenarios.validate(spec)
         }
         return p
     }

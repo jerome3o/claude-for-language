@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +82,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calls.ActivityPhases
 import dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession
 import dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySpec
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities
+import dev.jeromeswannack.chineselearning.lab.core.calls.CallGames
 import dev.jeromeswannack.chineselearning.lab.ui.kit.InlineNotice
 import dev.jeromeswannack.chineselearning.lab.ui.study.AddChunkExisting
 import dev.jeromeswannack.chineselearning.lab.ui.study.AddChunkSheet
@@ -117,12 +121,24 @@ data class ActivityActions(
     val bookingConfirmed: (round: Int, right: Int, total: Int, role: String) -> Unit = { _, _, _, _ -> },
     /** 🔢 Numbers: a round ended on the typer's device ([tried] / [right] numbers) — analytics. */
     val numbersRound: (level: String, tried: Int, right: Int, solo: Boolean) -> Unit = { _, _, _, _ -> },
+    /** 🚕 / 🏨 Errands: my Done came back ([right] of [total] details; [role] a | b | solo) — analytics. */
+    val errandDone: (round: Int, right: Int, total: Int, role: String) -> Unit = { _, _, _, _ -> },
+    /** 💰 Haggling: a round I ended came back ([outcome] deal | walk; [role] buyer | vendor | solo) — analytics. */
+    val haggleEnded: (round: Int, outcome: String, stars: Int, pct: Int, role: String) -> Unit = { _, _, _, _, _ -> },
+    /** 🧾 Paying the bill: a round I ended came back ([payer] a | b | aa; [role] friend | solo) — analytics. */
+    val billEnded: (round: Int, payer: String, goalMet: Boolean, used: Int, total: Int, role: String) -> Unit = { _, _, _, _, _, _ -> },
+    /** 🎬 Scenario games: the summary was reached on the host's device ([stars] over [rounds]; [role] a | b | solo) — analytics. */
+    val scenarioEnded: (rounds: Int, right: Int, total: Int, stars: Int, role: String) -> Unit = { _, _, _, _, _ -> },
     /** The room's clock on this device (timed games: 🔢 Numbers). */
     val now: () -> Long = { System.currentTimeMillis() },
+    /** 🎲 A new best was shown ([stars] 1–3; [role] a | b | solo) — analytics. */
+    val gameBest: (kind: String, stars: Int, role: String) -> Unit = { _, _, _ -> },
+    /** 🇬🇧 "That wasn't English" tapped ([mine] = my own flag; [phase] play | reveal | done) — analytics. */
+    val englishDismissed: (kind: String, mine: Boolean, phase: String) -> Unit = { _, _, _ -> },
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS)
+private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO)
 
 /** The room the activity tile leaves at its top for the faces box in a top corner (render-only, like the web's CallTiles). */
 val LocalActivityInsetTop = compositionLocalOf { 0.dp }
@@ -141,6 +157,8 @@ data class ActivityUiSeed(
     val hostMenu: Boolean = false,
     /** Show the "Roles swapped — now …" banner as if the roles had just swapped. */
     val swapNotice: Boolean = false,
+    /** Arrange the room: this thing is selected (lifted in the tray / ringed in the room). */
+    val arrangeSelected: String? = null,
 )
 
 /**
@@ -160,9 +178,18 @@ fun ActivityTile(
     seed: ActivityUiSeed = ActivityUiSeed(),
     /** The tutor's "Show for student", in the header before ✕. */
     headerAction: (@Composable () -> Unit)? = null,
+    /** 🎲 The student's best per game (GET /api/calls/:id/game-bests): the ★ before this session decides "New best!". */
+    bests: Map<String, CallGames.GameBest> = emptyMap(),
+    /** 🇬🇧 My mic's English check (Chinese only): "unavailable" shows a quiet note; the game is never blocked. */
+    englishCheck: String = "off",
+    /** 🎲 Game feedback: this round's chip (good | later | checking | none; null = none) — the student's phone. */
+    roundVerdict: String? = null,
 ) {
     val mine = CallActivities.rolesOf(s, me)
     val solo = mine.size == 2
+    // His best at this game BEFORE this session (taken once per session, while nothing is scored yet).
+    var startBest by remember(s.sessionId) { mutableStateOf<Int?>(bests[s.spec.id]?.bestStars) }
+    if (startBest == null && s.results.isEmpty() && bests[s.spec.id] != null) startBest = bests[s.spec.id]?.bestStars
     var viewAs by rememberSaveable(s.sessionId) { mutableStateOf(seed.viewAs ?: s.spec.tutorRole) }
     // The role whose screen I see: mine; both in a solo call (switchable); a stranger sees B's.
     val role = when {
@@ -235,7 +262,18 @@ fun ActivityTile(
                         label = "activity-round",
                     ) { _ ->
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (s.phase == ActivityPhases.DONE) DoneBody(v)
+                            val side = if (solo) "solo" else role
+                            if (s.phase == ActivityPhases.REVEAL && !CallGames.playIsSession(s.spec.kind)) PlayStars(s, startBest, side, whole = false, actions)
+                            if (s.phase == ActivityPhases.REVEAL && (roundVerdict == "good" || roundVerdict == "later")) RoundVerdict(roundVerdict)
+                            if (s.chineseOnly == true && s.phase != ActivityPhases.DONE) {
+                                EnglishFlags(v, if (CallGames.playIsSession(s.spec.kind)) null else s.round)
+                                if (englishCheck == "unavailable") Hint("🇬🇧 English check unavailable right now — the game plays on as normal.", Modifier.testTag("game-english-unavailable"))
+                            }
+                            if (s.phase == ActivityPhases.DONE) {
+                                PlayStars(s, startBest, side, whole = true, actions)
+                                if (s.chineseOnly == true) EnglishFlags(v, null)
+                                DoneBody(v)
+                            }
                             else when (s.spec.kind) {
                                 ActivityKinds.DESCRIBE -> DescribeBody(v)
                                 ActivityKinds.INFO_GAP -> InfoGapBody(v, seed.cellSheet)
@@ -244,9 +282,13 @@ fun ActivityTile(
                                 ActivityKinds.QUIZ -> QuizBody(v)
                                 ActivityKinds.DICTATION -> DictationBody(v)
                                 ActivityKinds.REVIEW -> ReviewBody(v, wide)
-                                ActivityKinds.ARRANGE -> ArrangeBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.ARRANGE -> ArrangeBody(v.s, v.me, v.role, v.actions, wide, seed.arrangeSelected)
                                 ActivityKinds.BOOKING -> BookingBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.NUMBERS -> NumbersBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.ERRAND -> ErrandBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.HAGGLE -> HaggleBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.BILL -> BillBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.SCENARIO -> ScenarioBody(v.s, v.me, v.role, v.actions, wide)
                                 in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
@@ -310,15 +352,17 @@ private fun ActivityHeader(v: ActivityView, solo: Boolean, onViewAs: (String) ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(info?.icon ?: "🎲", fontSize = 20.sp)
+        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else if (s.spec.kind == ActivityKinds.SCENARIO) s.spec.emoji ?: "🎬" else info?.icon ?: "🎲", fontSize = 20.sp)
         Column(Modifier.weight(1f)) {
             Text(s.spec.title, color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(progressLabel(s), color = Lab.colors.muted, fontSize = 11.sp, maxLines = 1)
         }
-        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS) {
+        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS || s.spec.kind == ActivityKinds.ERRAND || s.spec.kind == ActivityKinds.SCENARIO) {
             // Arrange the room / Book by phone / Numbers score things / details / numbers, not rounds.
             val t = if (s.spec.kind == ActivityKinds.ARRANGE) dev.jeromeswannack.chineselearning.lab.core.calls.ArrangeRoom.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.NUMBERS) dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.tally(s.results).let { it.right to it.total }
+            else if (s.spec.kind == ActivityKinds.ERRAND) dev.jeromeswannack.chineselearning.lab.core.calls.Errands.tally(s.results).let { it.right to it.total }
+            else if (s.spec.kind == ActivityKinds.SCENARIO) dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.tally(s.results).let { it.right to it.total }
             else dev.jeromeswannack.chineselearning.lab.core.calls.BookByPhone.tally(s.results).let { it.right to it.total }
             if (t.second > 0) Pill("✓ ${t.first}/${t.second}", if (t.first > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (t.first > 0) Right else Lab.colors.muted)
         } else if (score.scored > 0) Pill("✓ ${score.correct}/${score.scored}", if (score.correct > 0) Right.copy(alpha = 0.14f) else Lab.colors.faint, if (score.correct > 0) Right else Lab.colors.muted)
@@ -382,6 +426,10 @@ internal fun roleBadgeIcon(kind: String, role: String): String = when (kind) {
     ActivityKinds.ARRANGE -> if (role == "a") "🧺" else "🗣"
     ActivityKinds.BOOKING -> if (role == "a") "📞" else "🗂"
     ActivityKinds.NUMBERS -> if (role == "a") "⌨️" else "🗣"
+    ActivityKinds.ERRAND -> if (role == "a") "🙋" else "🗂"
+    ActivityKinds.HAGGLE -> if (role == "a") "🛍" else "🏪"
+    ActivityKinds.BILL -> if (role == "a") "🧾" else "🍽"
+    ActivityKinds.SCENARIO -> if (role == "a") "🙋" else "🗂"
     else -> "🎲"
 }
 
@@ -1165,9 +1213,26 @@ private fun DoneBody(v: ActivityView) {
     val arr = sum.arrange
     val bk = sum.booking
     val nm = sum.numbers
-    if (arr != null) Text("${arr.itemsRight} / ${arr.itemsTotal} things in the right place", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
+    val er = sum.errand
+    val sc = sum.scenario
+    // 🎬 One `call.scenario_end` from the host's device (or the solo player) when the summary is reached.
+    if (sc != null) LaunchedEffect(v.s.sessionId) {
+        if (v.s.host == v.me) v.actions.scenarioEnded(sc.rounds, sc.fieldsRight, sc.fieldsTotal, sc.stars, if (v.s.roles.a == v.s.roles.b) "solo" else v.role)
+    }
+    if (sc != null) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.testTag("activity-done-score")) {
+        StarsText(if (sc.rounds > 0) Math.round(sc.stars.toDouble() / sc.rounds).toInt() else 0, size = 32)
+        Text("${sc.fieldsRight} / ${sc.fieldsTotal} details right · ${sc.stars} ★ over ${sc.rounds} round${if (sc.rounds == 1) "" else "s"}", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    }
+    else if (er != null) Text("${er.fieldsRight} / ${er.fieldsTotal} details right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
+    else if (arr != null) Text("${arr.itemsRight} / ${arr.itemsTotal} things in the right place", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (bk != null) Text("${bk.fieldsRight} / ${bk.fieldsTotal} details booked right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
     else if (nm != null) Text("${nm.right} / ${nm.tried} numbers right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("activity-done-score"))
+    else if (sum.haggle != null) sum.haggle?.let { hg ->
+        Text("${hg.deals} deal${if (hg.deals == 1) "" else "s"} · ${hg.onTarget} on the aim${if (hg.deals > 0) " · ${hg.avgPct}% of the way to the lowest price" else ""}", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
+    }
+    else if (sum.bill != null) sum.bill?.let { bl ->
+        Text("${bl.won} / ${bl.rounds} ended your way · ${bl.used} / ${bl.total} strategies in Chinese", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
+    }
     else if (sum.scored > 0) Text("${sum.correct} / ${sum.scored} right", color = Right, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
     Text(
         when (v.spec.kind) {
@@ -1178,6 +1243,8 @@ private fun DoneBody(v: ActivityView) {
         color = Lab.colors.muted, fontSize = 14.sp,
     )
     WordsNeeded(v, CallActivities.wordsYouNeeded(v.s), where = "summary")
+    // 🧾 The answer key for the whole game: every strategy with its Chinese.
+    if (v.spec.kind == ActivityKinds.BILL) BillAnswerKey(v.spec, null, emptyList())
     if (sum.lines.isNotEmpty()) Card {
         sum.lines.take(24).forEach { l ->
             Text(
@@ -1192,10 +1259,98 @@ private fun DoneBody(v: ActivityView) {
     }
 }
 
+/**
+ * ★ for the play that just ended — a round (most games) or the whole session (one-question kinds, on the
+ * results) — with "New best!" and a burst when it beats his best before this session (web: PlayStars).
+ */
+@Composable
+private fun PlayStars(s: ActivitySession, bestBefore: Int?, side: String, whole: Boolean, actions: ActivityActions) {
+    val english = s.english.orEmpty()
+    val score = (if (whole) CallGames.sessionBest(s.spec.kind, s.results, english) else CallGames.playScore(s.spec.kind, s.results, s.round, english)) ?: return
+    val fresh = score.stars > 0 && (if (whole) score.stars > (bestBefore ?: 0) else CallGames.isNewBest(bestBefore, s.spec.kind, s.results, s.round, english))
+    val key = "${s.sessionId}:${if (whole) "all" else s.round}"
+    LaunchedEffect(key, fresh) { if (fresh) actions.gameBest(s.spec.kind, score.stars, side) }
+    Box(contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFFBEB)).border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 8.dp).testTag("activity-stars"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(CallGames.starText(score.stars), color = Color(0xFFF59E0B), fontSize = 26.sp, modifier = Modifier.semantics { contentDescription = "${score.stars} of 3 stars" })
+            if (s.spec.kind != ActivityKinds.HAGGLE) Text("${score.right} / ${score.total} right", color = Color(0xFF92400E), fontSize = 14.sp)
+            if (score.penalty > 0) Text("−1 ⭐ for English", color = Color(0xFFB91C1C), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("activity-english-penalty"))
+            if (fresh) Text("🏆 New best!", color = Color(0xFFB45309), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("activity-new-best"))
+        }
+        if (fresh) dev.jeromeswannack.chineselearning.lab.ui.fx.ConfettiBurst(key = key, colors = Palette.Confetti, modifier = Modifier.matchParentSize())
+    }
+}
+
+/**
+ * 🇬🇧 Chinese only (web ActivityTile `EnglishFlags`): the English heard — of this round (round games), of the whole
+ * game (one-question kinds, the results) — "🇬🇧 English used ×N", each stretch with who said it, and "That wasn't
+ * English" (either player) to dismiss a false positive (the star comes back).
+ */
+@Composable
+private fun EnglishFlags(v: ActivityView, round: Int?) {
+    val s = v.s
+    val flags = s.english.orEmpty().filter { round == null || it.round == round }
+    if (flags.isEmpty()) return
+    val kept = flags.filter { it.dismissedBy.isNullOrEmpty() }
+    val roundGame = !CallGames.playIsSession(s.spec.kind)
+    val cleared = kept.isEmpty()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (cleared) Color(0xFFF0FDF4) else Color(0xFFEFF6FF))
+            .border(1.dp, if (cleared) Color(0xFFBBF7D0) else Color(0xFFBFDBFE), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp).testTag("game-english"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (cleared) "🇬🇧 No English counted" else "🇬🇧 English used ×${kept.size}",
+                color = if (cleared) Color(0xFF166534) else Color(0xFF1E3A8A), fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("game-english-flag"),
+            )
+            if (!cleared && s.phase == ActivityPhases.PLAY) Text(if (roundGame) "This round loses a ⭐" else "The game loses a ⭐", color = Color(0xFF92400E), fontSize = 13.sp)
+        }
+        flags.forEach { f ->
+            val gone = !f.dismissedBy.isNullOrEmpty()
+            Row(Modifier.fillMaxWidth().testTag("game-english-line"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "“${f.text}”", fontSize = 15.sp, color = if (gone) Lab.colors.muted else Lab.colors.ink,
+                        textDecoration = if (gone) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                    )
+                    val who = if (f.by == v.me) "you" else firstName(s.names[f.by] ?: "them")
+                    Text(if (round == null && roundGame) "$who · round ${f.round + 1}" else who, fontSize = 12.sp, color = Lab.colors.muted)
+                }
+                val dismiss = ActivityAction.EnglishDismiss(f.id)
+                if (gone) Text("✓ not counted", fontSize = 12.sp, color = Color(0xFF166534))
+                else if (v.can(dismiss)) SecondaryPill("That wasn’t English", Modifier.testTag("game-english-dismiss")) {
+                    v.act(dismiss)
+                    v.actions.englishDismissed(s.spec.kind, f.by == v.me, s.phase)
+                }
+            }
+        }
+    }
+}
+
+/** 🎲 The round's quick ✓ "Good — move on" / ● "Feedback after the call" (web `gm-verdict`). */
+@Composable
+private fun RoundVerdict(verdict: String) {
+    val good = verdict == "good"
+    Column(
+        Modifier.clip(RoundedCornerShape(999.dp)).background(if (good) Color(0xFFF0FDF4) else Color(0xFFFFF7ED))
+            .border(1.dp, if (good) Color(0xFF86EFAC) else Color(0xFFFDBA74), RoundedCornerShape(999.dp))
+            .padding(horizontal = 16.dp, vertical = 6.dp).testTag("game-round-verdict"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(dev.jeromeswannack.chineselearning.lab.core.calls.GameFeedback.VERDICT_LABEL[verdict] ?: "", color = if (good) Color(0xFF166534) else Color(0xFF9A3412), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        if (!good) Text("tips on what you said, on the lesson page", color = Color(0xFF9A3412), fontSize = 12.sp)
+    }
+}
+
 /** 🧭 Directions and other computer-browser games: say so, never try to play it here. */
 @Composable
 private fun WebOnlyBody(v: ActivityView) {
-    InlineNotice("This game runs on a computer browser — join the call from a laptop to play “${v.spec.title}”. The call itself is fine here.", kind = NoticeKind.Info)
+    InlineNotice("This game runs in a web browser — join the call from the web app (on this phone or a computer) to play “${v.spec.title}”. The call itself is fine here.", kind = NoticeKind.Info)
     PrimaryPill("Close", Modifier.height(52.dp)) { v.actions.close() }
 }
 
@@ -1208,58 +1363,187 @@ private fun UnknownBody(v: ActivityView) {
 // ------------------------------------------------------------------ picker
 
 /**
- * ⋯ → 🎲 Activities: the bundled activities grouped by kind (ACTIVITY_KIND_INFO), each with its level,
- * topic and one line of what you do. Starting one while another runs replaces it (its result is kept).
+ * ⋯ → 🎲 Games (web ActivityPickerSheet.tsx; docs/VIDEO_CALLS.md "The games menu & stars"): the tutor's prepared
+ * section first, then SUB-MENUS — a grid of categories (生活 · 旅游 · 练习, `CallGames`) each with its game count and
+ * the ★ he has earned out of those possible; a category lists its games with his best ★ and how often he played
+ * each. "Recently played" and a search (English or Chinese title) sit on top; Review together at the end.
+ * Starting one while another runs replaces it (its result is kept).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ActivityPickerSheet(
     running: ActivitySession?,
     /** The tutor's "For <student> · from last lesson" (null for the student / a solo call). */
     prepared: PickerPreparedUi? = null,
     preparedActions: PickerPreparedActions = PickerPreparedActions(),
+    /** The student's best per game (empty offline / before it loads). */
+    bests: Map<String, CallGames.GameBest> = emptyMap(),
+    /** A category (or "search") was opened, with how many games it showed — analytics. */
+    onCategory: (String, Int) -> Unit = { _, _ -> },
+    /** Screenshots: open on a category / with a search typed. */
+    initialCategory: String? = null,
+    initialQuery: String = "",
+    /** Review together at the end (only in a call between a tutor and her student; not 🤝 in person). */
+    review: Boolean = true,
+    /** 🇨🇳 Chinese only: the next game started costs a round a star for English (this phone's switch); null hides it. */
+    chineseOnly: Boolean = true,
+    onChineseOnly: ((Boolean) -> Unit)? = null,
     onPick: (String) -> Unit,
 ) {
+    val games = remember { CallGames.menuGames() }
+    var category by rememberSaveable { mutableStateOf(initialCategory) }
+    var query by rememberSaveable { mutableStateOf(initialQuery) }
+    val searching = query.isNotBlank()
+    LaunchedEffect(searching) {
+        if (!searching) return@LaunchedEffect
+        kotlinx.coroutines.delay(800)
+        onCategory("search", CallGames.search(games, query).size)
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         if (running != null && running.phase != ActivityPhases.DONE) {
             InlineNotice("“${running.spec.title}” is running. Starting another ends the current one (its result is kept).", kind = NoticeKind.Info, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        Hint("Two-person exercises you play together, live. Either of you can start one; roles are set for you, and the tutor can restart or swap them.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        // Prepared for this student from their previous lessons — the tutor's, first (docs/VIDEO_CALLS.md "Prepared activities").
-        if (prepared != null) PreparedPickerSection(prepared, preparedActions)
-        // Review together: built per call from what needs the tutor's ear (not in the catalogue).
-        CallActivities.KIND_INFO[ActivityKinds.REVIEW]?.let { info ->
-            PickerKindHeader(info.icon, info.name, info.blurb)
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
-                    .border(1.dp, if (running?.spec?.id == CallActivities.REVIEW_ACTIVITY_ID) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
-                    .bouncyClickable(pressedScale = 0.98f) { onPick(CallActivities.REVIEW_ACTIVITY_ID) }.padding(14.dp).testTag("pick-${CallActivities.REVIEW_ACTIVITY_ID}"),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text("Recordings & flagged cards · 一起听", color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text("What needs the tutor’s ear — every clip plays on both devices; the tutor marks Listened / Needs work.", color = Lab.colors.muted, fontSize = 13.sp)
-            }
+        if (category != null && !searching) {
+            Text(
+                "‹ All games", color = Lab.colors.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).bouncyClickable { category = null }.padding(horizontal = 8.dp, vertical = 12.dp).testTag("games-back"),
+            )
         }
-        for (kind in ActivityKinds.ALL) {
-            val specs = dev.jeromeswannack.chineselearning.lab.core.calls.ActivityCatalogue.ALL.filter { it.kind == kind }
-            if (specs.isEmpty()) continue
-            val info = CallActivities.KIND_INFO[kind]
-            PickerKindHeader(info?.icon ?: "🎲", info?.name ?: kind, info?.blurb.orEmpty())
-            specs.forEach { sp ->
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
-                        .border(1.dp, if (running?.spec?.id == sp.id) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
-                        .bouncyClickable(pressedScale = 0.98f) { onPick(sp.id) }.padding(14.dp).testTag("pick-${sp.id}"),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(sp.title, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Pill(sp.level.replaceFirstChar { it.uppercase() }, Lab.colors.faint, Lab.colors.muted)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it.take(60) },
+            singleLine = true,
+            placeholder = { Text("Search games — English or 中文", fontSize = 16.sp) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("games-search"),
+        )
+        if (onChineseOnly != null) Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFF5F5))
+                .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(12.dp)).bouncyClickable(pressedScale = 0.99f) { onChineseOnly(!chineseOnly) }
+                .padding(horizontal = 12.dp, vertical = 8.dp).testTag("games-chinese-only"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("🇨🇳 Chinese only (English costs a star)", color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (chineseOnly) "Your mic listens for English while you play — two or more English words in a round cost it one ⭐." else "Off — English is not checked in the next game.",
+                    color = Lab.colors.muted, fontSize = 13.sp,
+                )
+            }
+            Switch(checked = chineseOnly, onCheckedChange = { onChineseOnly(it) }, colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFFDC2626)))
+        }
+        when {
+            searching -> {
+                val found = CallGames.search(games, query)
+                if (found.isEmpty()) Hint("No game called “${query.trim()}”.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                found.forEach { GameRow(it, bests[it.id], running?.spec?.id == it.id, showCategory = true, onPick = onPick) }
+            }
+            category != null -> {
+                val c = CallGames.categoryInfo(category!!)
+                val t = CallGames.categoryStars(games, c.id, bests)
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp).testTag("games-category"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(c.emoji, fontSize = 22.sp)
+                    Column(Modifier.weight(1f)) {
+                        Text(c.zh, color = Lab.colors.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(c.name, color = Lab.colors.muted, fontSize = 13.sp)
                     }
-                    sp.titleZh?.let { Text(it, color = Lab.colors.ink, fontSize = 15.sp) }
-                    Text(sp.topic, color = Lab.colors.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(sp.summary, color = Lab.colors.muted, fontSize = 13.sp)
+                    Text("★ ${t.stars}/${t.possible}", color = Color(0xFFB45309), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                CallGames.gamesIn(games, c.id).forEach { GameRow(it, bests[it.id], running?.spec?.id == it.id, onPick = onPick) }
+            }
+            else -> {
+                // Prepared for this student from their previous lessons — the tutor's, first (docs/VIDEO_CALLS.md "Prepared activities").
+                if (prepared != null) PreparedPickerSection(prepared, preparedActions)
+                val recent = CallGames.recentGames(games, bests)
+                if (recent.isNotEmpty()) {
+                    PickerKindHeader("🕘", "Recently played", "Your best so far")
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).testTag("games-recent"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        recent.forEach { g ->
+                            Column(
+                                Modifier.widthIn(max = 160.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).background(Lab.colors.card)
+                                    .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(12.dp)).bouncyClickable(pressedScale = 0.97f) { onPick(g.id) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp).testTag("recent-${g.id}"),
+                            ) {
+                                Text("${g.emoji} ${g.title}", color = Lab.colors.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(CallGames.starText(bests[g.id]?.bestStars ?: 0), color = Color(0xFFF59E0B), fontSize = 15.sp)
+                            }
+                        }
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val cols = if (maxWidth >= 600.dp) 3 else 2
+                    Column {
+                        for (grp in CallGames.GROUPS) {
+                            val cats = CallGames.CATEGORIES.filter { c -> c.group == grp.id && games.any { it.category == c.id } }
+                            if (cats.isEmpty()) continue
+                            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(grp.zh, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(grp.name, color = Lab.colors.muted, fontSize = 12.sp)
+                            }
+                            cats.chunked(cols).forEach { line ->
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    line.forEach { c ->
+                                        val t = CallGames.categoryStars(games, c.id, bests)
+                                        Column(
+                                            Modifier.weight(1f).heightIn(min = 92.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+                                                .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(16.dp))
+                                                .bouncyClickable(pressedScale = 0.97f) { category = c.id; onCategory(c.id, t.count) }
+                                                .padding(12.dp).testTag("games-cat-${c.id}"),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                                        ) {
+                                            Text(c.emoji, fontSize = 24.sp)
+                                            Text(c.zh, color = Lab.colors.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                            Text(c.name, color = Lab.colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${t.count} game${if (t.count == 1) "" else "s"} · ★ ${t.stars}/${t.possible}", color = Color(0xFFB45309), fontSize = 12.sp)
+                                        }
+                                    }
+                                    repeat(cols - line.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Review together: built per call from what needs the tutor's ear (not in the catalogue).
+                if (review) CallActivities.KIND_INFO[ActivityKinds.REVIEW]?.let { info ->
+                    PickerKindHeader(info.icon, info.name, info.blurb)
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+                            .border(1.dp, if (running?.spec?.id == CallActivities.REVIEW_ACTIVITY_ID) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
+                            .bouncyClickable(pressedScale = 0.98f) { onPick(CallActivities.REVIEW_ACTIVITY_ID) }.padding(14.dp).testTag("pick-${CallActivities.REVIEW_ACTIVITY_ID}"),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text("Recordings & flagged cards · 一起听", color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("What needs the tutor’s ear — every clip plays on both devices; the tutor marks Listened / Needs work.", color = Lab.colors.muted, fontSize = 13.sp)
+                    }
                 }
             }
+        }
+    }
+}
+
+/** One game: emoji, titles, level (+ travel step), summary, his best ★ and how often he played it. */
+@Composable
+private fun GameRow(g: CallGames.MenuGame, best: CallGames.GameBest?, running: Boolean, showCategory: Boolean = false, onPick: (String) -> Unit) {
+    val plays = best?.plays ?: 0
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(Lab.colors.card)
+            .border(1.dp, if (running) Lab.colors.accent else Lab.colors.cardBorder, RoundedCornerShape(16.dp))
+            .bouncyClickable(pressedScale = 0.98f) { onPick(g.id) }.padding(14.dp).testTag("pick-${g.id}"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(g.emoji, fontSize = 22.sp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(g.title, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            g.titleZh?.let { Text(it, color = Lab.colors.ink, fontSize = 15.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill(g.level, Lab.colors.faint, Lab.colors.muted)
+                g.travelStep?.let { Pill("Step $it", Lab.colors.faint, Lab.colors.muted) }
+                if (showCategory) CallGames.categoryInfo(g.category).let { Pill("${it.emoji} ${it.name}", Lab.colors.faint, Lab.colors.muted) }
+            }
+            Text(g.summary, color = Lab.colors.muted, fontSize = 13.sp)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(CallGames.starText(best?.bestStars ?: 0), color = if (plays > 0) Color(0xFFF59E0B) else Lab.colors.cardBorder, fontSize = 16.sp)
+            Text(if (plays > 0) "played ×$plays" else "new", color = Lab.colors.muted, fontSize = 11.sp)
         }
     }
 }

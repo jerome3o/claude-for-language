@@ -111,6 +111,11 @@ export interface SpokenAnswerDeps {
   onResult(answer: SpokenAnswer): void;
   /** The live stream was refused (key etc.): reason as given, for the key cache. */
   onLiveError?(reason: string): void;
+  /**
+   * The take just ended (before its transcript): the tone check starts here, in parallel with the transcript
+   * (services/toneCheck.ts; docs/STUDY_SESSION.md "Tone check"). Never awaited.
+   */
+  onTake?(take: Blob, info: { again: boolean; practice: boolean }): void;
   track(result: SpokenResult, props: { via: string; live_error: string; speech_ms: number; ms: number; auto_submit: boolean; retry: boolean; reviewed: boolean; edited: boolean; practice: boolean }): void;
   now?(): number;
 }
@@ -293,6 +298,9 @@ export class SpokenAnswerController {
       this.stoppedAt = this.now();
       this.speechMs = this.stoppedAt - this.startedAt;
     }
+    try {
+      this.deps.onTake?.(take, { again: this.state.again, practice: this.state.practice });
+    } catch { /* the tone check never stands in the transcript's way */ }
     const live = this.live;
     this.live = null;
     const outcome = await transcribeTakeOutcome({

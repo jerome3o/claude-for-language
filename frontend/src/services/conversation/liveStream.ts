@@ -2,7 +2,7 @@
  * 💬 Conversation helper — one live transcription stream (docs/CONVERSATION_HELPER.md): a microphone
  * (or, in a video call, the other person's audio track) streamed to Soniox real-time, folded into
  * finished utterances with their speaker (shared/conversation/speech.ts). Same path as a study take and
- * the call's structure listener (services/calls/goalListener.ts): a temporary key from
+ * the call’s structure listener (removed Dec 2026): a temporary key from
  * POST /api/transcribe/live { purpose: 'call' } (a 30-minute session), the key on the connection,
  * webm/Opus chunks from a MediaRecorder of the track. Only text comes back; no audio is kept.
  *
@@ -56,6 +56,8 @@ export interface ConversationStreamOptions {
   /** The provisional tail (faint live line). */
   onPartial?: (text: string, speaker: string | null) => void;
   onState?: (state: StreamState, reason?: string) => void;
+  /** Every Soniox message as it arrives (raw JSON) — the game English check reads the tokens' `language`. */
+  onMessage?: (raw: string) => void;
   createSocket?: (url: string, protocols?: string[]) => SocketLike;
   createRecorder?: (track: MediaStreamTrack) => RecorderLike;
   now?: () => number;
@@ -200,6 +202,11 @@ export class ConversationStream {
     };
     socket.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
+      try {
+        this.opts.onMessage?.(ev.data);
+      } catch (err) {
+        console.error('[conversation] message handler failed:', err);
+      }
       const r = foldConversationSpeech(seg.speech, ev.data, this.opts.fixedSpeaker ?? null);
       seg.speech = r.state;
       this.emit(r.utterances.map((u) => wallClock(u, seg.startedAt)));

@@ -162,6 +162,25 @@ class CallActivityScreenshots : LabScreenshotTest() {
         LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(roleplay) {} } }
     }
 
+    /** 🎲 The games menu with his bests: recently played, the categories' ★; then 吃饭 opened; then a search. */
+    private val bests = listOf(
+        dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest("booking-restaurant", 2, 75, 3, 300),
+        dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest("bill-dinner", 3, 100, 1, 200),
+        dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest("errand-didi", 1, 50, 2, 100),
+    ).associateBy { it.activityId }
+
+    @Test fun gamesMenu() = shoot("lab-act-26b-games-menu") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests) {} } }
+    }
+
+    @Test fun gamesMenuCategory() = shoot("lab-act-26c-games-category") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, initialCategory = "food") {} } }
+    }
+
+    @Test fun gamesMenuSearch() = shoot("lab-act-26d-games-search") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, initialQuery = "滴滴") {} } }
+    }
+
     @Test fun moreMenu() = shoot("lab-act-27-more-menu") {
         LabCard { Column { CallMoreMenu(state(S, describe), info(S), CallActions(), close = {}) } }
     }
@@ -251,6 +270,13 @@ class CallActivityScreenshots : LabScreenshotTest() {
         solo = true,
     )
 
+    /** On a phone: tap a thing in the tray (it lifts), then tap its spot — the shoes are lifted, two things already placed. */
+    @Test fun arrangeTraySelected() = shot(
+        "lab-act-49-arrange-tray-selected-student", S,
+        start("arrange-bedroom-1").byRole("a", ActivityAction.ArrangeMove("lamp", 31.0, 11.0)).byRole("a", ActivityAction.ArrangeMove("book", 84.0, 30.0)),
+        seed = ActivityUiSeed(arrangeSelected = "shoes"),
+    )
+
     // ---- 📞 book by phone (打电话预订): the student calls (A), the tutor takes the booking (B)
     /** The second call (seven details), the staff's form filled from the card — the first choice, or the alternative when it is full; the phone one digit off. */
     private fun bookingFilled(base: ActivitySession, wrongPhone: Boolean = true): ActivitySession {
@@ -310,6 +336,115 @@ class CallActivityScreenshots : LabScreenshotTest() {
     /** A solo test call: the reader and the typer side by side on the unfolded Fold. */
     @Config(qualifiers = UNFOLDED)
     @Test fun numbersSoloUnfolded() = shot("lab-act-64-numbers-solo-unfolded", T, start("numbers", solo = true).at("a", ActivityAction.NumbersGo(120.0)), solo = true)
+
+    // ---- 🚕 / 🏨 errands: the student (A) has the English card + his notes, the tutor (B) the console
+    /** Both forms filled from the deal — one of the student's notes wrong (the colour / a digit). */
+    private fun errandFilled(base: ActivitySession, oneWrong: Boolean = true): ActivitySession {
+        val deal = dev.jeromeswannack.chineselearning.lab.core.calls.Errands.dealOf(base)!!
+        var s = base
+        for (f in deal.fields) {
+            var v = f.want
+            if (oneWrong && f.by == "a" && f.type == "choice") v = f.options.firstOrNull { it.id != f.want }?.id ?: v
+            s = s.byRole(f.by, ActivityAction.ErrandSet(f.id, v))
+        }
+        return s
+    }
+    private val didi = start("errand-didi").byRole("b", ActivityAction.Skip)
+    private val didiChecked = errandFilled(didi).byRole("a", ActivityAction.Reveal)
+    private val hotelOut = start("errand-hotel").byRole("b", ActivityAction.Skip).byRole("b", ActivityAction.Skip).byRole("b", ActivityAction.Skip)
+
+    @Test fun errandDidiStudent() = shot("lab-act-80-errand-didi-student", S, didi)
+
+    @Config(qualifiers = TALL)
+    @Test fun errandDidiTutorTall() = shot("lab-act-81-errand-didi-tutor-whole", T, didi)
+
+    @Config(qualifiers = TALL)
+    @Test fun errandDidiCheckStudent() = shot("lab-act-82-errand-didi-check-student", S, didiChecked)
+
+    @Config(qualifiers = TALL)
+    @Test fun errandHotelCheckoutTutor() = shot("lab-act-83-errand-hotel-checkout-tutor", T, errandFilled(hotelOut, oneWrong = false))
+
+    /** A solo test call (the hotel, checking in): the card and the console side by side on the unfolded Fold. */
+    @Config(qualifiers = UNFOLDED)
+    @Test fun errandHotelSoloUnfolded() = shot("lab-act-84-errand-hotel-solo-unfolded", T, start("errand-hotel", solo = true), solo = true)
+
+    // ---- 🎬 scenario games: the student (A) has the English-only card + his notes, the tutor (B) the Chinese console
+    /** Both forms filled with the answers — one of the tutor's choices wrong. */
+    private fun scenarioFilled(base: ActivitySession): ActivitySession {
+        val deal = dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.dealOf(base)!!
+        var s = base
+        var wrong = false
+        for (f in deal.round.fields) {
+            var v = dev.jeromeswannack.chineselearning.lab.core.calls.Scenarios.answerIds(f).joinToString(",")
+            if (!wrong && f.by == "b" && f.type == "choice") {
+                v = f.options.orEmpty().firstOrNull { it.id != v }?.id ?: v
+                wrong = true
+            }
+            s = s.byRole(f.by, ActivityAction.ScenarioSet(f.id, v))
+        }
+        return s
+    }
+    private val tea = start("sc-milk-tea")
+    private val teaChecked = scenarioFilled(tea).byRole("a", ActivityAction.Reveal)
+
+    @Test fun scenarioStudent() = shot("lab-act-90-scenario-student-en", S, tea)
+
+    @Config(qualifiers = TALL)
+    @Test fun scenarioTutorTall() = shot("lab-act-91-scenario-tutor-zh-whole", T, scenarioFilled(tea))
+
+    @Config(qualifiers = TALL)
+    @Test fun scenarioCheckStudent() = shot("lab-act-92-scenario-check-student", S, teaChecked)
+
+    @Test fun scenarioDone() = shot("lab-act-93-scenario-done", S, teaChecked.by(T, ActivityAction.Finish))
+
+    /** A solo test call: the card and the console side by side on the unfolded Fold. */
+    @Config(qualifiers = UNFOLDED)
+    @Test fun scenarioSoloUnfolded() = shot("lab-act-94-scenario-solo-unfolded", T, start("sc-milk-tea", solo = true), solo = true)
+
+    // ---- 💰 haggling (讨价还价): the student buys (A), the tutor sells (B)
+    private val haggle = start("haggle-night-market")
+        .byRole("b", ActivityAction.HaggleOfferAct("b", 120.0))
+        .byRole("a", ActivityAction.HaggleOfferAct("a", 40.0))
+        .byRole("b", ActivityAction.HaggleOfferAct("b", 90.0))
+    private val haggleDeal = haggle.byRole("a", ActivityAction.HaggleOfferAct("a", 55.0)).byRole("b", ActivityAction.HaggleOfferAct("b", 60.0)).byRole("a", ActivityAction.HaggleDeal)
+
+    @Test fun haggleBuyer() = shot("lab-act-70-haggle-buyer-student", S, haggle)
+    @Config(qualifiers = TALL)
+    @Test fun haggleVendor() = shot("lab-act-71-haggle-vendor-tutor-whole", T, haggle)
+    @Config(qualifiers = TALL)
+    @Test fun haggleDealBuyer() = shot("lab-act-72-haggle-deal-student", S, haggleDeal)
+
+    @Config(qualifiers = UNFOLDED)
+    @Test fun haggleSoloUnfolded() = shot("lab-act-73-haggle-solo-unfolded", T, start("haggle-antiques", solo = true).byRole("b", ActivityAction.HaggleOfferAct("b", 260.0)), solo = true)
+
+    // ---- 🧾 paying the bill (抢着买单): the student tries to pay (A), the tutor plays the friend (B)
+    private val bill = start("bill-dinner").byRole("b", ActivityAction.BillTick("thanks", true))
+    private val billEnded = bill.byRole("b", ActivityAction.BillTick("insist", true)).byRole("b", ActivityAction.BillEnd("a"))
+
+    @Config(qualifiers = TALL)
+    @Test fun billGuest() = shot("lab-act-74-bill-guest-student", S, bill)
+    @Config(qualifiers = TALL)
+    @Test fun billFriend() = shot("lab-act-75-bill-friend-tutor", T, bill)
+    @Config(qualifiers = TALL)
+    @Test fun billResult() = shot("lab-act-76-bill-result-student", S, billEnded)
+    @Config(qualifiers = TALL)
+    @Test fun billDone() = shot("lab-act-77-bill-done-student", S, billEnded.byRole("a", ActivityAction.Finish))
+
+    // ---- 🇨🇳 Chinese only: English heard during the bill round (the student asked in English), the −1 ⭐, the menu switch
+    private val billCn = CallActivities.start(CallActivities.find("bill-dinner")!!, CallActivities.StartOptions("sess-bill-cn", S, T, listOf(T, S), names, t0, chineseOnly = true))
+        .byRole("a", ActivityAction.English("how do you say it's my treat", 6.0))
+        .byRole("b", ActivityAction.BillTick("thanks", true))
+    private val billCnEnded = billCn.byRole("b", ActivityAction.BillTick("insist", true)).byRole("b", ActivityAction.BillTick("grab", true))
+        .byRole("b", ActivityAction.BillTick(CallActivities.find("bill-dinner")!!.situations!![0].strategies.first { it !in setOf("thanks", "insist", "grab") }, true))
+        .byRole("b", ActivityAction.BillEnd("a"))
+
+    @Config(qualifiers = TALL)
+    @Test fun englishFlagPlaying() = shot("lab-act-95-english-flag-student", S, billCn)
+    @Config(qualifiers = TALL)
+    @Test fun englishFlagResult() = shot("lab-act-96-english-result-tutor", T, billCnEnded)
+    @Test fun englishMenuSwitch() = shoot("lab-act-97-games-chinese-only") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, chineseOnly = true, onChineseOnly = {}) {} } }
+    }
 
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */

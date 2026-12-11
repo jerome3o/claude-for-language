@@ -18,7 +18,7 @@
 export type LessonPlanStart = { kind: 'activity'; activity_id: string } | { kind: 'directions' };
 
 export interface LessonPlanItemDef {
-  /** Stable id — also the analytics `item` (an enum): numbers | directions | booking. */
+  /** Stable id — also the analytics `item` (an enum): numbers | directions | booking | errand | haggle | bill. */
   id: string;
   emoji: string;
   title: string;
@@ -30,6 +30,8 @@ export interface LessonPlanItemDef {
   /** …or any activity id starting with this ("directions:" = any city). */
   activity_prefix?: string;
   start: LessonPlanStart;
+  /** An extra ("If there’s time"): listed below the rest and ticks itself the same, but not counted in done / total. */
+  optional?: boolean;
 }
 
 export interface LessonPlanDone {
@@ -87,6 +89,38 @@ export const LESSON_PLAN_DEFAULT: LessonPlanItemDef[] = [
     activity_ids: ['booking-restaurant'],
     start: { kind: 'activity', activity_id: 'booking-restaurant' },
   },
+  {
+    // Dec 2026: "other games: calling a Didi, checking into and checking out of hotels" — either one does it.
+    id: 'errand',
+    emoji: '🚕',
+    title: 'A real-life errand',
+    title_zh: '打滴滴 · 住酒店',
+    note: 'a Didi or the hotel',
+    activity_ids: ['errand-didi', 'errand-hotel'],
+    start: { kind: 'activity', activity_id: 'errand-didi' },
+    optional: true,
+  },
+  {
+    id: 'haggle',
+    emoji: '💰',
+    title: 'Haggle at a market',
+    title_zh: '讨价还价',
+    note: 'the night market',
+    activity_ids: [],
+    activity_prefix: 'haggle-',
+    start: { kind: 'activity', activity_id: 'haggle-night-market' },
+    optional: true,
+  },
+  {
+    id: 'bill',
+    emoji: '🧾',
+    title: 'Fight to pay the bill',
+    title_zh: '抢着买单',
+    note: 'strategies in English',
+    activity_ids: ['bill-dinner'],
+    start: { kind: 'activity', activity_id: 'bill-dinner' },
+    optional: true,
+  },
 ];
 
 export const LESSON_PLAN_TITLE = '📋 This lesson';
@@ -96,12 +130,17 @@ export const LESSON_PLAN_SOON_LABEL = 'coming soon';
 export const LESSON_PLAN_WEB_ONLY_LABEL = 'on the web — start it from the tutor’s screen';
 export const LESSON_PLAN_TICK_LABEL = '✓ Tick';
 export const LESSON_PLAN_UNTICK_LABEL = 'Untick';
+/** The heading over the optional items. */
+export const LESSON_PLAN_EXTRAS_LABEL = 'If there’s time';
 /** At most this many items (a stored plan is cut to it). */
 export const LESSON_PLAN_MAX = 8;
 
 /** A fresh plan (nothing done) from the item definitions. */
 export function makeLessonPlan(defs: readonly LessonPlanItemDef[] = LESSON_PLAN_DEFAULT): LessonPlan {
-  return { items: defs.slice(0, LESSON_PLAN_MAX).map((d) => ({ ...d, activity_ids: [...d.activity_ids], start: { ...d.start }, done: null })), v: 0 };
+  return {
+    items: defs.slice(0, LESSON_PLAN_MAX).map(({ optional, ...d }) => ({ ...d, activity_ids: [...d.activity_ids], start: { ...d.start }, ...(optional ? { optional: true } : {}), done: null })),
+    v: 0,
+  };
 }
 
 /** Does this activity id do this item? */
@@ -210,6 +249,7 @@ export function sanitizeLessonPlan(raw: unknown): LessonPlan | null {
       activity_ids: ids,
       ...(prefix ? { activity_prefix: prefix } : {}),
       start,
+      ...(o.optional === true ? { optional: true } : {}),
       done,
     });
   }
@@ -217,10 +257,17 @@ export function sanitizeLessonPlan(raw: unknown): LessonPlan | null {
   return { items, v };
 }
 
-/** Done / total. */
+/** Done / total — the items that aren't optional (an extra never makes a lesson look unfinished). */
 export function lessonPlanProgress(plan: LessonPlan | null): { done: number; total: number } {
   if (!plan) return { done: 0, total: 0 };
-  return { done: plan.items.filter((i) => i.done).length, total: plan.items.length };
+  const core = plan.items.filter((i) => !i.optional);
+  return { done: core.filter((i) => i.done).length, total: core.length };
+}
+
+/** The items in the order the list shows them: the core ones, then the extras ("If there’s time"). */
+export function lessonPlanSections(plan: LessonPlan | null): { core: LessonPlanItem[]; extras: LessonPlanItem[] } {
+  const items = plan?.items ?? [];
+  return { core: items.filter((i) => !i.optional), extras: items.filter((i) => i.optional) };
 }
 
 /** The top-bar chip: "📋 This lesson 1/3" (null = no plan / an empty one: no chip). */
@@ -293,6 +340,9 @@ export function lessonPlanHeadline(plan: LessonPlan | null): string | null {
 export function lessonPlanNotes(plan: LessonPlan | null): string {
   const head = lessonPlanHeadline(plan);
   if (!plan || !head) return '';
-  const lines = plan.items.map((i) => `- ${i.done ? '✓' : '✗'} ${i.title} (${i.title_zh})${i.done ? (i.done.how === 'manual' ? ' — ticked by hand' : ' — done in the call') : ' — not done'}`);
+  const { core, extras } = lessonPlanSections(plan);
+  const line = (i: LessonPlanItem) => `- ${i.done ? '✓' : '✗'} ${i.title} (${i.title_zh})${i.done ? (i.done.how === 'manual' ? ' — ticked by hand' : ' — done in the call') : ' — not done'}`;
+  // Extras only when done (an extra not played is not news).
+  const lines = [...core.map(line), ...extras.filter((i) => i.done).map((i) => `${line(i)} (extra)`)];
   return [`LESSON CHECKLIST (${head})`, ...lines].join('\n');
 }

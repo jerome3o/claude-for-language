@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
-import { bookingDealOf, findActivity, type DescribeSpec } from '@shared/call-activities';
+import { bookingDealOf, errandDealOf, findActivity, type BillSpec, type DescribeSpec } from '@shared/call-activities';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -398,5 +398,214 @@ describe('CallRoom: book by phone (打电话预订)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].kind).toBe('booking');
     expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, booking: { venue: 'restaurant', calls: 1, fields_right: 4, fields_total: 4, missed: [] } });
+  });
+});
+
+describe('CallRoom: haggling at a market (讨价还价)', () => {
+  it('the student buys, the tutor sells; offers on one board for both, bad ones refused, a flood dropped; a deal is scored and kept', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'haggle-night-market' });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('haggle');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR });
+    expect(started.data).toEqual({ offers: [] });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+
+    await act(t, { type: 'haggle_offer', side: 'b', price: 120 });
+    await act(s, { type: 'haggle_offer', side: 'a', price: 40 });
+    expect(s.of('activity').at(-1)!.session!.data.offers).toEqual([{ by: 'b', price: 120 }, { by: 'a', price: 40 }]);
+    const v = t.of('activity').at(-1)!.session!.v;
+    // Refused: an offer as the other side, bad prices, accepting your own offer.
+    for (const bad of [
+      { type: 'haggle_offer', side: 'b', price: 30 },
+      { type: 'haggle_offer', side: 'a', price: 0 },
+      { type: 'haggle_offer', side: 'a', price: 12.5 },
+      { type: 'haggle_offer', side: 'a', price: '50' },
+      { type: 'haggle_deal' },
+    ]) await act(s, bad);
+    expect(t.of('activity').at(-1)!.session!.v).toBe(v);
+
+    // An offer flood: at most ARRANGE_MOVES_PER_SECOND land a second.
+    vi.setSystemTime(Date.now() + 1500);
+    for (let i = 0; i < 40; i++) await act(t, { type: 'haggle_offer', side: 'b', price: 100 - i });
+    const landed = t.of('activity').at(-1)!.session!.v - v;
+    expect(landed).toBeGreaterThan(0);
+    expect(landed).toBeLessThanOrEqual(10);
+    vi.setSystemTime(Date.now() + 1500);
+    await act(t, { type: 'haggle_offer', side: 'b', price: 60 });
+    await act(s, { type: 'haggle_deal' });
+    for (const ws of [t, s]) expect(ws.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', results: [{ round: 0, correct: true, answer: '60', by: STUDENT }] });
+    // 🎲 The STUDENT's best at this game is kept at once (haggling's ★ are its stars); the tutor keeps none.
+    const bests = db.rows<{ user_id: string; activity_id: string; best_stars: number; plays: number }>('SELECT user_id, activity_id, best_stars, plays FROM call_game_bests');
+    expect(bests).toEqual([{ user_id: STUDENT, activity_id: 'haggle-night-market', best_stars: 3, plays: 1 }]);
+
+    await act(t, { type: 'finish' });
+    await say(t, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe('haggle');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, haggle: { market: '夜市', rounds: 1, deals: 1, on_target: 1, walked: 0 } });
+  });
+});
+
+describe('CallRoom: 🎲 game bests', () => {
+  it('a one-question kind scores the session; a session counts once; a new session plays again; the endpoint helpers find the student', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    const spec = findActivity('describe-food-1') as DescribeSpec;
+    for (let n = 0; n < 2; n++) {
+      await say(t, { type: 'activity_start', activity_id: 'describe-food-1' });
+      const started = t.of('activity').at(-1)!.session!;
+      const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+      // Round 1 right, round 2 wrong (n = 0); both right (n = 1).
+      await act(t, { type: 'pick', option: spec.items[0].hanzi });
+      await act(t, { type: 'next' });
+      const opts = t.of('activity').at(-1)!.session!.data.options!;
+      await act(t, { type: 'pick', option: n === 0 ? opts.find((o) => o !== spec.items[1].hanzi)! : spec.items[1].hanzi });
+    }
+    expect(db.rows('SELECT user_id, best_stars, best_pct, plays FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3, best_pct: 100, plays: 2 }]);
+    const { callStudentId, listGameBests } = await import('../../services/calls/game-bests');
+    expect(await callStudentId(db as never, { relationship_id: 'rel-1' }, TUTOR)).toBe(STUDENT);
+    expect(await callStudentId(db as never, { relationship_id: 'rel-1' }, STUDENT)).toBe(STUDENT);
+    expect(await callStudentId(db as never, { relationship_id: null }, TUTOR)).toBe(TUTOR);
+    expect((await listGameBests(db as never, STUDENT)).map((b) => b.activity_id)).toEqual(['describe-food-1']);
+    void s;
+  });
+
+  it('a solo call keeps the caller’s own best', async () => {
+    newCall('solo', null);
+    const { join, say } = await openRoom('solo');
+    const me = join(TUTOR, 'c1');
+    await say(me, { type: 'activity_start', activity_id: 'describe-food-1' });
+    const started = me.of('activity').at(-1)!.session!;
+    const spec = findActivity('describe-food-1') as DescribeSpec;
+    await say(me, { type: 'activity_action', session_id: started.session_id, action: { type: 'pick', option: spec.items[0].hanzi } });
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: TUTOR, best_stars: 3 }]);
+  });
+
+  it('🇬🇧 Chinese only: English in the round costs the best a star; “That wasn’t English” gives it back', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'bill-dinner', chinese_only: true });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.chinese_only).toBe(true);
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(s, { type: 'english', text: 'how do you say that', words: 4 });
+    expect(t.of('activity').at(-1)!.session!.english).toMatchObject([{ round: 0, by: STUDENT, text: 'how do you say that', words: 4 }]);
+    const spec = findActivity('bill-dinner') as BillSpec;
+    for (const id of spec.situations[0].strategies) await act(t, { type: 'bill_tick', strategy: id, on: true });
+    await act(t, { type: 'bill_end', payer: 'a' });
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 2 }]);
+    // After the check: English is no longer counted (the round is over).
+    await act(t, { type: 'english', text: 'well played', words: 2 });
+    expect(t.of('activity').at(-1)!.session!.english).toHaveLength(1);
+    const id = t.of('activity').at(-1)!.session!.english![0].id;
+    await act(t, { type: 'english_dismiss', id });
+    expect(s.of('activity').at(-1)!.session!.english![0].dismissed_by).toBe(TUTOR);
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3 }]);
+  });
+
+  it('a game started without Chinese only refuses English', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'bill-dinner' });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.chinese_only).toBeUndefined();
+    await say(t, { type: 'activity_action', session_id: started.session_id, action: { type: 'english', text: 'how much', words: 2 } });
+    expect(t.of('activity').at(-1)!.session!.english).toBeUndefined();
+  });
+});
+
+describe('CallRoom: fighting to pay the bill (抢着买单)', () => {
+  it('the tutor plays the friend: ticks and ends; the student cannot; the summary keeps the Chinese pulled off', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'bill-dinner' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('bill');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+
+    await act(s, { type: 'bill_tick', strategy: 'insist', on: true });
+    await act(s, { type: 'bill_end', payer: 'a' });
+    expect(t.of('activity').at(-1)!.session!.data.used).toEqual([]);
+    await act(t, { type: 'bill_tick', strategy: 'insist', on: true });
+    await act(t, { type: 'bill_tick', strategy: 'aa', on: true }); // not on this card
+    await act(t, { type: 'bill_tick', strategy: 'thanks', on: true });
+    expect(s.of('activity').at(-1)!.session!.data.used).toEqual(['thanks', 'insist']);
+    await act(t, { type: 'bill_end', payer: 'a' });
+    expect(s.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', results: [{ round: 0, correct: true, answer: 'a', items_right: 2, items_total: 4 }] });
+
+    await act(s, { type: 'finish' });
+    await say(s, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, bill: { rounds: 1, won: 1, used: 2, total: 4, phrases: ['你帮了我那么多忙，这顿我请。', '这次我请！'] } });
+  });
+});
+
+describe('CallRoom: errands (🚕 打滴滴 · 🏨 酒店)', () => {
+  it('each fills only their own form; values checked, floods dropped; Done (either) scores both forms; close keeps the summary', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'errand-didi' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('errand');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR }); // the student is the passenger, the tutor drives
+    expect(started.data).toEqual({ form: {}, deal: 0 });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    const deal = errandDealOf(started)!;
+    const want = (id: string) => deal.fields.find((f) => f.id === id)!.want;
+    expect(deal.fields.map((f) => `${f.by}:${f.id}`)).toEqual(['b:last4', 'a:plate', 'a:colour']);
+
+    await act(t, { type: 'errand_set', field: 'last4', value: want('last4') });
+    await act(s, { type: 'errand_set', field: 'plate', value: want('plate').toLowerCase() });
+    expect(t.of('activity').at(-1)!.session!.data.form).toEqual({ last4: want('last4'), plate: want('plate').toLowerCase() });
+    const v = t.of('activity').at(-1)!.session!.v;
+
+    // Refused: the other side's field, a field this task doesn't have, a value the field can't take, garbage.
+    const bad: [FakeWs, unknown][] = [
+      [s, { type: 'errand_set', field: 'last4', value: '0000' }],
+      [t, { type: 'errand_set', field: 'colour', value: want('colour') }],
+      [t, { type: 'errand_set', field: 'pickup', value: 'north' }],
+      [s, { type: 'errand_set', field: 'colour', value: 'tartan' }],
+      [s, { type: 'errand_set', field: 'colour' }],
+      [s, { type: 'errand_set', field: { toString: 'colour' }, value: 'white' }],
+    ];
+    for (const [ws, action] of bad) await act(ws, action);
+    expect(t.of('activity').at(-1)!.session!.v).toBe(v);
+
+    // A typing flood: at most ARRANGE_MOVES_PER_SECOND land a second.
+    vi.setSystemTime(Date.now() + 1500);
+    for (let i = 0; i < 40; i++) await act(s, { type: 'errand_set', field: 'plate', value: `A${i}` });
+    const landed = t.of('activity').at(-1)!.session!.v - v;
+    expect(landed).toBeGreaterThan(0);
+    expect(landed).toBeLessThanOrEqual(10);
+    vi.setSystemTime(Date.now() + 1500);
+    await act(s, { type: 'errand_set', field: 'plate', value: want('plate') });
+    await act(s, { type: 'errand_set', field: 'colour', value: want('colour') });
+
+    // Done by the passenger: both see both forms checked.
+    await act(s, { type: 'reveal' });
+    for (const ws of [t, s]) {
+      expect(ws.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', data: { wrong: [] }, results: [{ round: 0, correct: true, answer: '3/3', items_right: 3, items_total: 3, by: STUDENT }] });
+    }
+
+    await act(t, { type: 'finish' });
+    await say(t, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe('errand');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, errand: { venue: 'didi', tasks: 1, fields_right: 3, fields_total: 3, missed: [] } });
   });
 });

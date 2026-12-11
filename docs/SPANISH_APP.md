@@ -344,7 +344,8 @@ cached), Azure neural ≈ 100 characters ≈ $0.0016 → **≈ $0.006–0.009 a 
 
 **结束** (`POST /api/es/roleplay/:id/end`, `services/es/roleplay/summary.ts`): one `structuredCall` (forced tool
 `write_roleplay_feedback`, thinking off, validated, retried with the reason, the last attempt on Haiku) over the
-transcript → `{ overall, corrections: [{ said, better, meaning, why }] }` — the overall line, meaning and why in
+transcript → `{ overall, corrections: [{ said, better, meaning, why, tag }] }` (`tag`: the error taxonomy, wave 3 — recorded
+in `es_corrections` for 我的常见错误) — the overall line, meaning and why in
 Chinese; `said` = '' for a useful phrase she didn't use. `validateEsRolePlaySummary` makes every `better` a text
 the Spanish card standard accepts, so **"＋ 加成口语卡片"** (`POST /api/es/notes { spanish: better, meaning,
 explanation: why }` — Claude writes the example sentence) never fails on it.
@@ -384,10 +385,91 @@ auto-send. A take stops by itself after 60 s (`EsRecorder.onLimit`). A silent ta
 nothing was heard — it is never uploaded (Whisper invents words on silence); an uploaded transcript is never sent
 by itself (发送).
 
+## 跟读 shadowing (wave 3)
+
+She hears a sentence of **her own cards**, says it right after the voice, then compares her take with the original.
+For a learner whose listening is good this is the fastest way to get the words out. Home → 练习 → **🎧 跟读** (with
+the number of sentences she has).
+
+**Which sentences** (`shared/es/shadow.ts`, Kotlin port core `es/EsShadow.kt`, parity-tested by
+`parity/fixtures/es-shadow.ts` → `EsShadowParityTest`): a note's example sentence (`sentence_clue` with its clip) or a
+note that is itself a sentence / longer phrase (3–30 words, with its clip); the same text twice is kept once. A
+sitting has 8 (`ES_SHADOW_SET_SIZE`), in this order: what she marked **还要练** (longest ago first) → sentences of words
+she has already studied (a card past new) that she hasn't shadowed → shadowed before today (oldest first) → words she
+hasn't met yet → what she already did today. Notes newest first, so what she is learning now comes early.
+
+**One sentence** (`es-app/…/es/ui/shadow/`): the Spanish (and its Chinese; **隐藏文字** hides the text until she has
+said it) · **0.75× / 1×** (MediaPlayer `PlaybackParams`: slower, same pitch) · **▶ 听一遍再跟读** plays the clip and
+then opens the microphone by itself (▶ 只听 / 🎤 直接跟读 too) · ⏹ 说完了 → **对比一下**: what we heard lined up with the
+sentence (the speaking card's Spanish answer check `checkEsAnswer` and its marks, with the same "仅供参考" caveat and
+unsure words) · **▶ 原声**, **▶ 我的**, **▶ 连着听** (the original at her speed, a short pause, then her take) ·
+🎤 再跟读一次 · her own rating **还要练 / 跟上了** → the next one; at the end "再来一组".
+
+Recording is the shared `EsRecorder` (Soniox live, Spanish-only hints, the upload fallback, silence never uploaded,
+thrown away on ON_STOP). **Offline**: the clips are on the phone (every sync downloads `sentence_clue_audio_url` too),
+the take is recorded, and the card says it can't hear the words now — compare by ear (重试 transcribes later).
+Ratings, the speed and the text toggle stay **on the phone** (`ShadowStore`, `filesDir/es-shadow.json`, cleared with
+the account): practice, not review events — nothing is uploaded and FSRS never sees it. No server route.
+
+## 动词变位 spoken conjugation drills (wave 3)
+
+Given a Chinese sentence + the verb + the tense — 「昨天我去了超市」· *ir* · 简单过去时 — she **says the Spanish
+sentence** ("Ayer fui al supermercado.") against a timer. Short sentences, not isolated forms. Home → 练习 → **🔤 动词变位**.
+
+**The engine** (`shared/es/conjugation.ts`, Kotlin port core `es/EsConjugation.kt`): deterministic, the six persons
+(**vosotros included** — Castilian) of the **presente, pretérito indefinido, pretérito imperfecto, presente de
+subjuntivo**. Regular -ar / -er / -ir + the irregularities of `ES_VERBS` (~95 common verbs): whole tenses (ser, ir,
+estar, dar, ver, saber, haber, oír), stem changes (e→ie, o→ue, u→ue jugar, e→i; -ir verbs' small change in the
+indefinido's él / ellos and the subjuntivo's nosotros / vosotros: durmió, sintamos), irregular yo forms that carry the
+subjunctive (tengo → tenga), strong preterites (tuve, hice / hizo, dijeron), and the spelling rules that keep the
+sound (busqué, llegué, empecé, cojo, elijo, sigo, conozco, conduzco, construyo, leyó / leíste). A verb outside the table
+is conjugated as regular with those spelling rules; a reflexive verb carries its pronouns ("me levanté"). It also
+names a form: `esIdentifyForm('ir', 'iba')` → imperfecto, yo / él — every accent counts there ("de" is never dé, "se" never sé).
+
+**The drill sets** (`shared/es/drills.ts`, data): ⚖️ **简单过去时 vs 过去未完成时** (pairs: "ayer fui" / "de pequeña
+iba", "lo supe ayer" / "no lo sabía" — FIRST), 📅 简单过去时, 🕰️ 过去未完成时, 🔁 现在时（不规则）, 🌱 **虚拟式现在时**
+(marked 进阶, last). The contrast set shows the verb but **not the tense** (`hideTense`: choosing it is the exercise). 14–22 prompts each, every set drills vosotros; Spain usage (the indefinido only with ayer / la
+semana pasada…, never "hoy / esta mañana", where Spain uses the perfecto). Each prompt is a template ("Ayer {v} al
+supermercado.") filled by the engine, so every answer is the engine's form (tests check each answer passes the
+Spanish card standard). The verb table and the sets are **generated** into core `es/EsConjugationData.kt`
+(`android-lab/parity/gen-es-conjugation.ts`; `EsConjugationParityTest` fails when it is stale); the engine and the
+check are ported by hand and parity-tested over every verb × tense and ~1,200 seeded takes
+(`parity/fixtures/es-conjugation.ts`).
+
+**The check** (`checkEsDrill`, Kotlin `EsDrills.check`): the Spanish answer check of her words against the answer,
+**the verb form deciding** — `right` (form + sentence) / `verb_ok` (the form; the rest differs: counts as right) /
+`no_pronoun` (a reflexive form without its pronoun — "Ayer levanté…": 差一点：少了「me」, not counted) / `other_form` (another
+form of the same verb, named only on an exact match: "你说的「iba」是 过去未完成时 · 我/他") / `wrong` (the verb isn't there) /
+`empty`. The form counts when one of her words IS it, or when the word lined up in its place differs only by a
+stress-neutral accent (sé heard as "se"); a "se" elsewhere never does. An item may list other right phrasings (`alt`:
+"estaba durmiendo" for "dormía"). Capitals and punctuation never matter; a stress-moving accent is another word (fue ≠ fui).
+
+**A run** (`es-app/…/es/ui/drills/`; `DrillSession` is the pure state machine, unit-tested): the set shuffled; on each
+prompt the microphone opens at once and the timer runs (**6 / 10 / 15 秒 / 不计时**, remembered); ⏹ 说完了 — or the
+time runs out, and what she said so far is checked → a **ding** (right) or **buzz** (wrong), short tones made on the
+phone (`DrillChime`, AudioTrack, offline) · 🔥 **连对** streak · the answer with its verb form marked, what we heard, the
+form she said · **其实我说对了** when the recogniser got it wrong (it counts as right) · 🎤 再说一次 (practice: the first
+answer is the score) · a whole sentence right moves on by itself after 1.6 s. At the end: the score, the best streak,
+the sentences she missed and **再练错的**. Leaving the app (ON_STOP) throws the take away, and nothing restarts in the
+background: the auto-advance and the next prompt's microphone wait until the app is on screen again (she taps 🎤 开始说);
+跟读 likewise never plays a clip that finished downloading, or opens the microphone after one, while she is away. Per set her best streak and last score stay on the phone (`DrillStore`,
+`filesDir/es-drills.json`, cleared with the account); nothing goes to the server.
+
+**Offline — self-check**: without a connection (at the start, or a take that comes back offline / signed out), and
+without microphone permission, she says it aloud, taps **看答案** (or the time runs out) and decides: **我说对了 / 没说对**.
+A take that can't be transcribed once (failed) is self-checked for that prompt only.
+
 ## Cost guard and analytics
 
-`POST /api/es/notes` and the role-play's `POST /api/es/roleplay`, `…/:id/turns`, `…/:id/end` are in the **`ai`**
+`POST /api/es/notes`, the role-play's `POST /api/es/roleplay`, `…/:id/turns`, `…/:id/end`, the monologue's
+`POST /api/es/monologue`, `…/:id/retry`, `…/:id/corrections/:i/card` and `POST /api/es/errors/:tag/review` are in the **`ai`**
 cost group and `GET /api/es/voices/samples` (TTS the first time) in the **`tts`** group (`costGroupFor`, tested).
+
+跟读 and 动词变位 add no endpoint (transcription is the existing `/api/transcribe*`, in its group). Analytics:
+`es.shadow_start { sentences }`, `es.shadow_take { via, verdict, duration_ms, speed }`, `es.shadow_play { which, speed }`,
+`es.shadow_rated { rating }`, `es.shadow_end { practised, duration_ms }`, `es.drill_start { set, mode, timer }`,
+`es.drill_answer { set, tense, result, ms, mode }`, `es.drill_end { set, answered, right, best_streak, duration_ms, done }`,
+`es.drill_overruled { set, tense }` (其实我说对了).
 
 Analytics: wave 1 records the existing server event **`server.content_created { kind: 'note', count: 1,
 via: 'es' }`** for every Spanish note. The `es.*` catalogue events (and an `es-android` platform) are
@@ -460,10 +542,128 @@ Cost guard (`ai`): `POST /api/es/captures`, `/transcribe`, `/:id/retry`. Analyti
 `es.capture_processed { outcome, attempts }`. Tests: `services/__tests__/es-captures-sqlite.test.ts`, es-app
 `CaptureRulesTest`, `CaptureStoreTest`, `EsRepositoryTest` (bump), `CaptureScreenshots`.
 
+## 一分钟独白 one-minute monologue (wave 3)
+
+One topic a day, she talks about it for about a minute, and gets back her mistakes with better phrasings (Chinese
+explanations, each one tap from a speaking card) and a **fluency indicator computed deterministically** — never by a
+model. Her recordings are **kept**, so she can hear last week against today.
+
+**Topics** (`shared/es/monologue.ts` `ES_MONOLOGUE_TOPICS`: 28 everyday Spain-life prompts in Chinese + Spanish, A2 / B1 —
+"Cuéntame tu fin de semana", "Háblame de tu barrio", "Cuéntame una vez que tuviste que hacer un trámite en España"…; the
+app's copy in `ui/monologue/MonologueZh.kt`, checked by `MonologueRulesTest`). The day's topic = the list in turn, one per
+**study day** (days since 1970-01-01 of her study day — rollover hour included — mod the list: `esMonologueTopicFor` /
+`MonologueZh.topicFor`, the same rule); **换一个题目** moves to the next. It shows offline; Home's row shows it.
+
+**On the phone** (`es-app/…/ui/monologue/`): 首页 → 🎙️ 一分钟独白 → today's topic → **🎤 开始说**: the shared `EsRecorder`
+(Soniox live, hinted **Spanish only**, as in the role-play) with its cap raised to **75 s** for this screen
+(`maxTakeMs = MonologueZh.MAX_MS`; the take then stops by itself as if she tapped ⏹), a clock, the meter and her words as
+she speaks → **⏹ 说完了**. A take under 5 s ("说得太短了") or a quiet one (`EsTranscript.Silent`, "没听到你说的话") is not
+sent. Otherwise the WAV moves out of the recorder's cache into `files/es-monologues/` (`MonologueStore`, the **outbox** —
+offline on the train the take waits, "等联网后上传", and goes up the next time the screen opens online or from its row; the
+newest 30 recordings stay on the phone for ▶ offline) and is uploaded with the live transcript and its unsure words. The
+answer (≈ 10–30 s, "正在分析…") opens **独白反馈**: the fluency card (**词/分钟** large, **停顿**, **填充词**, words, length,
+longest pause), ▶ 我的录音, Claude's overall line, the corrections (你说的 → 更好的说法, meaning, why, the error-type chip,
+**＋ 加成口语卡片**), and **我们听到你说** (the transcript, unsure words underlined, the "仅供参考" caveat). Under the topic:
+**语速变化** (bars of words per minute, newest right), **听听进步** (▶ 上周 / ▶ 最近: her latest analysed monologue and the newest
+one at least six days older — "比一周前每分钟多说 N 个词 🎉"), and **以前的独白** (date · wpm · pauses; tap → its feedback; an
+older recording is downloaded with her session to play). 删除这段录音 deletes it (server + phone; cards made from it stay).
+Leaving the app mid-take throws the take away (ON_STOP).
+
+**Fluency, deterministic** (`shared/es/monologue.ts`, computed by the worker from the uploaded WAV + the transcript, tested):
+- **words** = her words without fillers; **fillers** = filler sounds and phrases (eh, em, mmm, ah, uh, o sea, 嗯, 呃, 那个,
+  就是) — words that are also real words (pues, bueno, este) are never counted;
+- **pauses** from the recording's loudness: 50 ms frames, a frame is silent under max(≈ −34 dBFS, 12 % of her speaking level
+  = the 90th percentile of the frames' peaks); from her first loud frame to her last (`speech_ms`), every silent run
+  ≥ **0.7 s** is a pause (count, longest, share of the time);
+- **wpm** = words ÷ `speech_ms` (pauses included: speech rate), null under 3 s; when the loud part is under 40 % of the take
+  (a quiet microphone) the take's length is used instead, never a wild number.
+The model never sees or writes these numbers (its prompt says the app measures fluency itself).
+
+**On the server** (migration **0177** `es_monologues`; `routes/es/monologue.ts`, `services/es/monologue/`):
+
+| Route | |
+|---|---|
+| `GET /api/es/monologue` | her monologues newest first (≤ 200): `{ id, topic_id, study_day, recorded_at, duration_ms, status, error, fluency, corrections, has_audio }` |
+| `POST /api/es/monologue` | multipart `id, topic_id, study_day, recorded_at, duration_ms, transcript?, unsure?` (JSON array) + `audio` → **201 `{ monologue }`** analysed (200 for an id already analysed; 202 while another request analyses it; 503 / 502 `{ error, retryable, monologue }` — the recording is kept, 重试). Content-Length checked first (≤ 4 MB); only the recorder's **16-bit PCM WAV** (sniffed from the bytes, sample rate 8–48 kHz; 415 otherwise), its length read from the WAV: ≤ 80 s (413) and within max(2 s, 10 %) of `duration_ms` (400 `bad_duration`); 409 for another account's id (the recording just stored is removed again, as when the insert fails) |
+| `GET /api/es/monologue/:id` | the detail: + `transcript`, `unsure`, `feedback`, `added` (corrections made into cards) |
+| `GET /api/es/monologue/:id/audio` | her recording (`applyStoredFileHeaders`), **owner only** (another account gets 404) |
+| `POST /api/es/monologue/:id/retry` | a failed (or stuck) one analysed again (what was heard and the fluency are kept: only Claude is asked again) |
+| `POST /api/es/monologue/:id/corrections/:i/card` | "＋ 加成口语卡片": 201 `{ note_id, deck }` / 200 `{ note_id, already: true }` — claimed on its `es_corrections` row (a double tap never makes two notes), the role-play's `makeCorrectionCard` |
+| `DELETE /api/es/monologue/:id` | the recording (R2) and its corrections go; cards made from it stay |
+
+**One analysis** (`analyze.ts`, in the upload request — one model call of ≈ 10–30 s, like the role-play's 结束): the row is
+CLAIMED first (`claimed_at` + a `claim_token`, 5 min — longer than the worst run; the row shows `pending` again), so a double
+upload never asks Claude twice, and every write of the run (what was heard, failed, and — in ONE `db.batch` — its corrections
++ ready) applies only while it still holds the claim: a run whose claim was taken over, or whose monologue was deleted
+meanwhile, writes nothing → (1) the transcript: the phone's live text,
+else the stored recording transcribed here (`takeProviders(env, 'es')`: Whisper told Spanish, then Soniox) → (2) the fluency
+→ both saved before the model call → (3) Claude's feedback (`feedback.ts`: `structuredCall`, forced tool
+`write_monologue_feedback`, thinking off, `SONNET_MODEL`, two attempts of ≤ 45 s and no SDK retry, validated — every `better` a Spanish card text, a Chinese `why`,
+each item **tagged** — retried with the reason, the last attempt on Haiku; the same "我们听到的是「…」" caution for unsure or
+maybe-misheard spans as the role-play) → its corrections recorded in `es_corrections` (dated when she spoke) → ready. Nothing
+heard → a fixed Chinese line, no model call. Failures: 503 retryable / 502 declined, the row `failed` with a Chinese `error`.
+The phone waits up to 180 s for this answer (its upload / 重试 use a longer read timeout than the app's 60 s); a phone whose
+answer was lost simply uploads the same id again and gets the stored result (or 202). The outbox lets a take go only when the
+answer carries the monologue (2xx, or the route's own 502 / 503 with its body): a 429 from the cost guard or a bodiless 5xx
+means nothing was stored, so the take stays on the phone and goes up again.
+
+**R2**: `es-monologue/<user>/<id>.wav` — person-made, never collected, in **both registries**: `STORAGE_PREFIXES`
+(`referencedBy: es_monologues.audio_key`) and `shared/media/access.ts` `OWN_ROUTE_MEDIA_PREFIXES` (`GET /api/audio/*` never
+serves it; only its own owner-only route does). Deleted with the account (`delete-user.ts` lists its keys) and by DELETE.
+
+**Cost per monologue** (estimate): Soniox live ≈ 75 s ≈ $0.003 (when live gave nothing, a transcription here instead:
+Whisper on Workers AI, ≈ free); Claude Sonnet ≈ 1.5k input + ≈ 600–900 output tokens ≈ **$0.012–0.018**; R2 ≈ 2.4 MB a
+recording (≈ 0.9 GB a year at one a day, ≈ $0.01 a month). **≈ $0.015–0.02 a monologue.** Each "＋ 加成口语卡片" ≈ $0.003
+(the example sentence) + its es-ES clips.
+
+**E2E stand-ins** (checked first under `E2E_TEST_MODE`): the transcription (`FAKE_MONOLOGUE_TRANSCRIPT`) and the feedback
+(`fakeEsMonologueFeedback`). Analytics: `es.monologue_take { duration_ms, via, result }`, `es.monologue_feedback { result,
+corrections, wpm, pauses }`, `es.monologue_play { which, result }`, `es.monologue_card_added { ok }`, server
+`es.monologue_analyzed { outcome, corrections, transcribed }`. Cost guard (`ai`): `POST /api/es/monologue`, `/:id/retry`,
+`/:id/corrections/:i/card`.
+
+## 我的常见错误 error tracking (wave 3)
+
+**One taxonomy** — `shared/es/errors.ts` `ES_ERROR_TYPES` (the app's copy `ui/errors/ErrorsZh.kt`, checked by
+`MonologueRulesTest`): the mistakes typical of a Chinese speaker — **ser_estar**, **por_para**, **articles** (Chinese has
+none), **gender_agreement** (noun gender, article / adjective agreement) — plus **verb_tense** (tense, mood, conjugation) and
+**preposition**, and **other** (word choice, unnatural phrasing, a useful phrase she didn't use). Each has a Chinese title
+and a one-line "why it is hard" for her.
+
+**Tagging**: the role-play's 结束 summary and the monologue's feedback ask Claude for a `tag` on every correction (an enum in
+the tool schema, `ES_ERROR_TAG_GUIDE`); `validateEsRolePlaySummary` keeps it (unknown or missing → `other`, so summaries made
+before tags still read). After 结束 / an analysis, the corrections are stored once in **`es_corrections`** (migration 0177;
+deterministic ids). A correction **counts** as her mistake only when her words were there, it is not a maybe-misheard
+"我们听到的是…" item, and its `said` is really in what she said (her transcript / her role-play lines, compared without case or
+punctuation: never a model's paraphrase) — `countsAsEsMistake`; a recognition error is never counted against her. Not tagged: 「我没说出口的话」
+captures (what she could not say is not a mistake) and speaking-card takes (no model call there).
+
+**Counts over time**: `GET /api/es/errors` → `{ types: [{ tag, total, recent, weekly: [8 numbers, oldest first],
+with_cards }], total, weeks }` (7-day windows ending now, `esWeeklyCounts`); `GET /api/es/errors/:tag` → her sentences of
+that kind, newest first (≤ 50; 404 for a tag that isn't ours).
+
+**专项练习** (`POST /api/es/errors/:tag/review` → `{ note_ids, made, failed }`, `services/es/errors/review.ts`): her newest
+counted mistakes of that kind (≤ `ES_FOCUS_REVIEW_MAX` = 8, one per distinct `better`) as speaking cards — a card already
+made (role-play or monologue "＋ 加成口语卡片", an earlier practice) is reused, the others are made now (claimed one by one;
+`makeCorrectionCard` with `fill: false`: no model call — the speaking card needs only the Spanish, its meaning and the why);
+a card she deleted is never made again; a role-play correction is also claimed in the role-play's own store, so its
+"＋ 加成口语卡片" never makes a second card — and their **speaking cards are bumped to today with the existing bumps**
+(`addBumps`, card-level `meaning_to_hanzi`, `planned`, source `other`: the same "⚡ Study it today" pocket 「我没说出口的话」
+uses; a new bump id per practice, so practising the same kind again re-opens a bump she already finished). **No new scheduler**: the phone syncs (the notes and bumps come down) and opens a speaking-only sitting of just those
+notes (`StudyRoute(speakingOnly = true, onlyNoteIds = …)`); ratings are ordinary review events and FSRS takes it from there.
+Cost guard (`ai`): `POST /api/es/errors/:tag/review`.
+
+**On the phone** (`es-app/…/ui/errors/`): 首页 → 🧩 我的常见错误 → the kinds, most frequent first (emoji, title, "共 N 次 · 这周
+M 次", 8 weekly bars) → one kind: its Chinese explanation, the weekly bars, **🎯 开始专项练习** ("用你说错的句子做口语卡片，最多 8
+张，今天就练") and her sentences (source chip 情景对话 / 一分钟独白, date, 你说的 → 更好的说法, meaning, why, ✓ 已有口语卡片).
+Online only (a calm "需要联网" otherwise). Analytics: `es.errors_view { total, types }`, `es.errors_review { tag, cards, result }`.
+
 ## Code map
 
 - `shared/es/` — `app.ts` (AppId, `appOf`), `standard.ts` (card standard), `voices.ts` (voices, Soniox hints), `answer.ts` (the speaking card's answer check, ported to core `es/EsAnswer.kt`),
-  `roleplay.ts` (情景对话: scenarios, levels, request / summary checks)
+  `roleplay.ts` (情景对话: scenarios, levels, request / summary checks), `shadow.ts` (跟读: which sentences, the order),
+  `conjugation.ts` (动词变位's engine), `drills.ts` (the drill sets + the verb-focused check) — ported to core `es/EsShadow.kt`,
+  `EsConjugation.kt`, `EsDrills.kt` (+ generated `EsConjugationData.kt`)
 - `worker/src/db/migrations/0172_es_accounts.sql`
 - `worker/src/services/google-sign-in.ts` — the callback's account decision, per app
 - `worker/src/services/es/` — `app-guard.ts` (allowlist), `scope.ts` (zh-only SQL), `tts.ts`, `jobs.ts`, `fill.ts`
@@ -477,9 +677,14 @@ Cost guard (`ai`): `POST /api/es/captures`, `/transcribe`, `/:id/retry`. Analyti
 - `mcp-server/src/es-server.ts`, `mcp-server/src/tools/es.ts` — the Spanish connector (`/es/mcp`)
 - `worker/src/services/es/captures/` — `store.ts` (all `es_captures` SQL), `write.ts` (Claude), `job.ts`, `transcribe.ts`
 - `worker/src/db/migrations/0175_es_captures.sql`, `shared/es/captures.ts`
-- App: `android-lab/es-app/…/es/audio/` (EsRecorder), `ui/SpeakingCard.kt` + `ui/StudyRoute.kt` (口语卡片), `ui/roleplay/` (情景对话)
+- 一分钟独白 / 我的常见错误: `shared/es/monologue.ts` (topics, fluency, WAV pauses), `shared/es/errors.ts` (the taxonomy),
+  `worker/src/db/migrations/0177_es_monologue_errors.sql`, `routes/es/monologue.ts`, `routes/es/errors.ts`,
+  `services/es/monologue/` (`store.ts`, `analyze.ts`, `feedback.ts`), `services/es/errors/` (`store.ts`, `review.ts`);
+  app `ui/monologue/`, `ui/errors/`; tests `services/__tests__/es-monologue-errors-sqlite.test.ts`, `shared/es/monologue.test.ts`,
+  es-app `MonologueRulesTest`, `MonologueScreenshots`
+- App: `android-lab/es-app/…/es/audio/` (EsRecorder), `ui/SpeakingCard.kt` + `ui/StudyRoute.kt` (口语卡片), `ui/roleplay/` (情景对话), `ui/shadow/` (跟读), `ui/drills/` (动词变位)
 - Tests: `worker/src/services/__tests__/es-accounts-sqlite.test.ts`, `es-jobs-sqlite.test.ts`, `es-roleplay-sqlite.test.ts`,
-  `shared/es/standard.test.ts`, `shared/es/answer.test.ts`, `shared/es/roleplay.test.ts`; the harness's `__tests__/harness|memory|privacy.test.ts` cover `es_roleplay`
+  `shared/es/standard.test.ts`, `shared/es/answer.test.ts`, `shared/es/roleplay.test.ts`, `shared/es/shadow|conjugation|drills.test.ts`, core `EsShadowParityTest` / `EsConjugationParityTest`, es-app `ShadowTest`, `DrillSessionTest`, `ShadowDrillScreenshots`; the harness's `__tests__/harness|memory|privacy.test.ts` cover `es_roleplay`
 
 ## Not in wave 1
 

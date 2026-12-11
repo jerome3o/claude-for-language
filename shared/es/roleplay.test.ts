@@ -69,13 +69,15 @@ describe('情景对话: the summary', () => {
   const good = {
     overall: '你说得很清楚！注意名词的阴阳性。',
     corrections: [
-      { said: 'Quiero un cita', better: 'Quería pedir una cita', meaning: '我想预约', why: 'cita 是阴性名词，要用 una；quería 更礼貌。' },
-      { said: '', better: '¿Me lo puede repetir, por favor?', meaning: '您能再说一遍吗？', why: '没听懂时用这句。' },
+      { said: 'Quiero un cita', better: 'Quería pedir una cita', meaning: '我想预约', why: 'cita 是阴性名词，要用 una；quería 更礼貌。', tag: 'gender_agreement' },
+      { said: '', better: '¿Me lo puede repetir, por favor?', meaning: '您能再说一遍吗？', why: '没听懂时用这句。', tag: 'other' },
     ],
   };
 
   it('a good summary passes as it is; every better is a valid Spanish card text', () => {
     expect(validateEsRolePlaySummary(good)).toEqual(good);
+    // A summary from before error tags (or a tag that isn't ours): 'other'.
+    expect(validateEsRolePlaySummary({ ...good, corrections: [{ ...good.corrections[0], tag: undefined }] }).corrections[0].tag).toBe('other');
     expect(parseStoredEsRolePlaySummary(JSON.stringify(good))).toEqual(good);
     expect(validateEsRolePlaySummary({ overall: '很好！', corrections: [] })).toEqual({ overall: '很好！', corrections: [] });
   });

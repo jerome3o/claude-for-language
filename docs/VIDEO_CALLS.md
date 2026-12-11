@@ -397,7 +397,14 @@ so a tab opened before a deploy runs the OLD app for the whole lesson — and ca
 - An activity tile whose kind this app doesn't know says "This activity needs a newer version of the app" with a
   **↻ Reload to play it** button (the same reload).
 - **Before joining** a reload costs nothing: the pre-join screen asks the service worker for an update, and if a new
-  version is waiting it reloads at once — nobody starts a lesson on an old build.
+  version is waiting it reloads at once — nobody starts a lesson on an old build. If the new version is still
+  **downloading**, **Join** waits for it ("Getting the newest version…", at most 15 s — `PREJOIN_UPDATE_WAIT_MS`; it stops
+  waiting as soon as nothing is installing). Why (9 Dec 2026): a browser tab opened at the start of the lesson ran a
+  build from the day before — the download of the new one finished a few seconds after Join, the update reload is held
+  back during a call, so the whole lesson played the old activities (the booking card in Chinese, a surname without its
+  character).
+- **During the call**, once a new version is waiting, the activity tile says so at its top: "A newer version of the app is
+  ready — the games may have changed. **↻ Reload (you rejoin)**" (`activity-update-ready`).
 - Analytics: `call.reload { where: menu | activity, update }`. Web only (the Lab app updates as an APK).
 - Tests: `services/calls/callReload.test.ts`; E2E `call-lesson-plan.spec.ts` (⋯ → ↻ Reload → back in, checklist kept).
 
@@ -828,7 +835,7 @@ own side; the tutor runs it; the result is kept with the lesson.
   an **IN-CALL ACTIVITIES** block (`activitiesNotes`, `services/calls/activities.ts`), so homework can follow
   up on what went wrong.
 
-The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers in the catalogue):
+The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 errands + 2 💰 markets + 🧾 the bill in the catalogue):
 
 | Kind | How it works | Samples |
 |---|---|---|
@@ -842,6 +849,178 @@ The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by 
 | 🛋️ **Arrange the room** (`arrange`, 摆一摆) | The tutor guides in Chinese from a target layout; the student drags the things from a tray into the empty room; she watches his board live; **Check** scores it (below). | bedroom, my desk (beginner); kitchen, classroom, bathroom, living room, set the table, park (elementary); fruit stall, shop shelf, bookcase, street corner (intermediate) |
 | 🔢 **Numbers** (`numbers`, 听数字) | The tutor reads numbers out (she sees the digits + how to say them), the student types each one on a number pad against a 2-minute clock; a summary of what he typed and missed (below). | one spec, six levels: 0–99, 100–9,999, 万, prices, phone numbers, years · dates · times |
 | 📞 **Book by phone** (`booking`, 打电话预订) | The student calls with a task card (day, time, how many, his name…); the tutor takes the booking on a console (what is full, seats / rooms, dishes to order ahead, a phrasebook) and fills in the form; **Confirm booking** checks every field on both screens (below). | book a table 打电话订位 (elementary); book a hotel room 打电话订房 (intermediate) |
+| 🚕 **Real-life errands** (`errand`) | Both have a form: the student's task card is English (where he is, his phone's last four digits, what he booked, what he had from the minibar) and he notes what he finds out; the tutor's console is Chinese (the order, the car and a map / the arrivals, the room, the bill) and she fills in what he tells her; **✓ Done** checks both forms on both screens (below). | 打滴滴 call a Didi (elementary, 3 tasks); 酒店入住 / 退房 check in & out of a hotel (intermediate, 5 tasks) |
+| 💰 **Haggling** (`haggle`, 讨价还价) | The student buys with an English card (an aim, a walk-away price, a tactic); the tutor sells from a Chinese console with a secret lowest price; one live price board; a deal or a walk-away, scored by how close to the floor (below). | night market 夜市 (elementary, 5 things); antiques market 古玩市场 (intermediate, 4 things) |
+| 🧾 **Paying the bill** (`bill`, 抢着买单) | The student has 3–4 strategies / gestures in English (EN / 中文 switch); the tutor plays the friend with a stance, ticks what he pulls off in Chinese and says who paid (below). | 6 situations: a colleague, a friend's parents, a first date, an old classmate, a client, a flatmate |
+
+**🤝 In person** — every game below can also be played on two phones side by side with no call: the guest opens a link on their phone (no account), the host's phone records. docs/IN_PERSON_GAMES.md.
+
+### 🎲 The games menu, stars & EN / 中文 (Dec 2026)
+
+Jerome: "there will be a lot of games, so fold them into sub-menus … every game should have a high score / stars / some
+reward, so I can see where I'm at with each one … on the asymmetric cards the English button should show ONLY English, so
+I have to translate it myself." Rules in `shared/call-activities/games.ts` (Lab `core/…/calls/CallGames.kt`, parity-tested
+by `android-lab/parity/fixtures/call-games.ts`).
+
+- **The menu** (⋯ → 🎲 Activities; web `ActivityPickerSheet.tsx`, Lab `ActivityPickerSheet` in `ui/calls/ActivityTile.kt`):
+  the tutor's ⭐ prepared section first (unchanged), **Recently played** (his last 6 games, newest first, with their ★),
+  then a **grid of categories** in three groups — **生活** (👋 基本交际 Meeting people, 🍜 吃饭, 🛍️ 购物, 🚇 交通, 🏠 住, 🩺 健康,
+  🏦 办事, 🎓 学校和工作, 🏮 天气和节日), **旅游** (✈️ a trip to China, ordered by `travel_step` 1–14) and **练习** (🔤 word & number
+  drills). Each tile: emoji, Chinese + English name, game count, **★ earned / possible** (his best per game, 3 each).
+  Tapping one lists its games: emoji, titles, level (+ "Step N" for travel), summary, his **best ★** and **played ×N**
+  ("new" if never). **Search** (English or Chinese title, or the id) works from anywhere; **‹ All games** goes back.
+  Categories with no games are hidden; 2 columns on a phone, 3 from 640 px. Review together stays at the end of the top
+  level; the 🧭 city walks sit in 交通 under their own heading (web only — the Lab menu doesn't list them), and 📋 This
+  lesson's Directions row opens 交通 there.
+- **Where a game sits** — `gameCategoryOf(spec)`: the spec's own `category` / `travel_step` (`SpecBase`, the new scenario
+  games carry them), else `GAME_CATEGORY_BY_ID` for the older specs (errand-didi → 交通, errand-hotel and booking-hotel →
+  旅游 step 6, haggle-night-market → 购物, haggle-antiques → 旅游 step 11, bill-dinner / booking-restaurant /
+  roleplay-restaurant → 吃饭, roleplay-directions → 交通, info-gap-weekend → 基本交际), else by kind (arrange → 住, directions →
+  交通, describe / quiz / dictation / build / numbers → 练习).
+- **Stars** — one generic rule, `starsFor(right, total)`: ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else none, over a round's
+  `items_right` / `items_total` (`roundScore`; a round without them counts ✓ as 1/1, ✗ as 0/1; skipped = not scored).
+  Fields right / fields (booking, errand, scenario), pieces in place (arrange), numbers right (numbers), blanks right (info
+  gap), strategies pulled off (bill); **haggling's own ★ score is its stars** (`items_right` = `haggleStars`, of 3). Where a
+  round is a single question (describe, quiz, dictation, build, directions — `SESSION_SCORED_KINDS`) the PLAY is the whole
+  session; everywhere else a round is a play. Role-plays and Review together have no score.
+- **At the end of a play** the tile shows its ★ and "n / m right" (`PlayStars`): at each round's reveal for the round games,
+  on the results for all (the session's best play). When it beats his best before this session (`isNewBest`: the stored best
+  when the session started, and any earlier round of this session) — **🏆 New best!** with a small confetti burst, on both
+  screens.
+- **Kept server-side for the STUDENT** — `call_game_bests` (migration 0178: user, game, best ★, best %, plays, last played).
+  The CallRoom updates it whenever a session's results change (`recordGameBest`, `services/calls/game-bests.ts`: the best
+  play of the session; a session counts once in `plays`; only menu games — not a prepared one-off, not Review together), for
+  every role holder who isn't the relationship's tutor (a solo call: the caller). **`GET /api/calls/:id/game-bests`** →
+  `{ student_id, bests }` for the call's student — to him, and to his tutor (a member of the call; the relationship names the
+  student). The menu fetches it each time it opens; offline it is empty (no ★, nothing breaks).
+- **EN / 中文** on the asymmetric cards (errand, booking, haggle, bill — and the scenario games): one switch per viewer,
+  remembered per device and per side (web `hooks/useCardLanguage.tsx`, Lab `ui/calls/CardLanguage.kt`). The **student's
+  card defaults to EN = English ONLY** — card lines, field labels, chips, phrases and the title: no hanzi, no pinyin, and the
+  old 💡 peeks are gone; **中文** shows hanzi with pinyin instead. The **tutor's console defaults to 中文** (hanzi + pinyin);
+  EN shows its English. **After the check the answer key shows both**, whatever the switch says.
+- **Analytics** — `call.games_menu_open { category, count }` (a category or a search), `call.game_best { activity_kind,
+  stars, role }`.
+- **Tests** — `shared/call-activities/games.test.ts`; `worker/src/durable/__tests__/call-room-activities.test.ts` ("🎲 game
+  bests"); `e2e/tests/video-call-games-menu.spec.ts` (+ the stars / EN-only checks in the errand, booking, haggle and bill
+  specs; `e2e/tests/fixtures/games-menu.ts` starts a game through the menu's search); Lab `CallGamesParityTest`, Roborazzi
+  `lab-act-26b…26d`.
+
+### 🇨🇳 Chinese only: the English check (Dec 2026)
+
+Jerome: "When playing a game on a video call, we should check whether any English was used to negotiate or ask what
+words mean, and flag that in the results / score — lose a star, or a little flag that says it doesn't really count
+because you used English — so it forces you to just use Chinese."
+
+- **The switch** — the games menu (web `ActivityPickerSheet`, Lab `ActivityPickerSheet`) has **🇨🇳 Chinese only (English
+  costs a star)**, per device (`call-games-chinese-only`, web localStorage / Lab `ConversationStore` switch), **ON by
+  default**. It is sent with the start: `activity_start { activity_id, chinese_only: true }` → the session carries
+  `chinese_only: true` and `english: []` (`startActivity`'s `chineseOnly`; never on a role-play or Review together, which
+  have no score). One switch for every game (not one per game): the starter's switch decides for the game started.
+- **Listening** — while a game with `chinese_only` runs (not `done`), the call is live, I hold a role and my mic is on,
+  MY OWN mic streams to **Soniox real-time with language identification** — the conversation helper's stream (web
+  `ConversationStream` + `hooks/useGameEnglishCheck.ts`, its own MediaRecorder; Lab `data/calls/GameEnglishCheck.kt` + a
+  fourth `MicTap` consumer feeding a `ConversationListener`), a temporary `{ purpose: 'call' }` key per segment. Each
+  person's device only reports their own mic, so there is no diarization and both people are checked (the tutor's web
+  client streams too; so does the Lab). Muted = nothing streamed. No key, no live provider, Soniox down → the tile says
+  "🇬🇧 English check unavailable right now — the game plays on as normal" and nothing else changes; the game is never
+  blocked. Cost: ≈ $0.12 an hour of game per unmuted mic (when 🔔 Word pop-ups are on too, the mic is streamed twice —
+  a follow-up could share one stream).
+- **The one rule** — `shared/call-activities/englishCheck.ts` (Lab `core/…/calls/GameEnglish.kt`, parity-tested by
+  `parity/fixtures/game-english.ts` → `GameEnglishParityTest`). Final tokens are folded into English RUNS (tokens labelled
+  `en`, or Latin text with no label; Han text or another label ends a run; spaces / punctuation / digits only split words;
+  `<end>` ends it); a run is a **stretch that counts** when it has `minWords` counted words — not fillers / loanwords
+  (`ENGLISH_IGNORE_WORDS`: OK, yeah, bye, sorry, WeChat, app, KTV…), not single letters, not ALL-CAPS acronyms, not a
+  Capitalised word inside the stretch (a name) — its words have Soniox confidence ≥ `minConfidence` (low-confidence
+  words are dropped as noise) and the counted words have ≥ `minLetters` letters. `ENGLISH_RULE_CALL` = 2 words, 0.5, 5
+  letters. "我想 order 一杯咖啡" and "OK 好的" don't count; "这个 how do you say 杯子" does.
+- **The room** — the device sends `activity_action { type: 'english', text, words }` (throttled like the form games).
+  The engine (`reduceActivity`, `mayAct`: either player, not role-plays / review) keeps it only while a round is being
+  PLAYED (`phase === 'play'`, `chinese_only`), at most `MAX_ENGLISH_FLAGS` (30): `english[] { id: en<v>, round, by,
+  text (≤ 120), words, at }`. English after ✓ Check / at the results costs nothing. `english_dismiss { id }` — **"That
+  wasn't English"**, either player, any phase (also on the results) — sets `dismissed_by`. Reset round / swap roles drop
+  that round's flags; Play again drops them all.
+- **Stars** (`shared/call-activities/stars.ts` + `games.ts`, Lab `CallGames.kt`, parity-tested): a play with counted
+  (not dismissed) English loses **one star** (never below 0) — the round's for round games, the session's for the
+  one-question kinds (describe, quiz, dictation, build, directions). `GameScore` carries `english` (flags in the play) and
+  `penalty` (stars lost, 0 / 1); `sessionBest`, `playScore`, `isNewBest` and `englishStarsLost` all apply it, so the
+  CallRoom's `call_game_bests` keeps the reduced stars (`recordGameBest` re-runs when the flags change, and the MAX
+  takes the star back after a dismiss). The summary gets `english { flags, dismissed, stars_lost, lines }` ("Round 2 ·
+  Jerome: “how do you say”") and a scenario summary's stars are reduced too. Known limit (pre-existing, not new): for the
+  one-question kinds the best is written as rounds come in and keeps its MAX, so English in a later round of an already
+  recorded ★★★ session does not lower the stored best.
+- **On screen** (web `ActivityTile` `EnglishFlags`, Lab `EnglishFlags`): a 🇨🇳 in the tile's title bar; during the round
+  a small blue card **🇬🇧 English used ×N** — "This round loses a ⭐" (the game, for one-question kinds) — with each
+  stretch, who said it ("you" / the name) and **That wasn't English**; at the round's end the stars line says **−1 ⭐ for
+  English**; on the results every flag of the game (with its round). A dismissed line is struck through "✓ not counted".
+  The English text is shown only to the two people in the call and kept with the lesson (the summary); it never goes to
+  analytics.
+- **Analytics** — `call.game_english { activity_kind, words, role }`, `call.game_english_dismiss { activity_kind, mine,
+  phase }`, `call.game_english_listen { state, reason }` — never the words.
+- **Tests** — `shared/call-activities/englishCheck.test.ts`, `games.test.ts` ("Chinese only"),
+  `worker/src/durable/__tests__/call-room-activities.test.ts` (best 2★ with English, 3★ after the dismiss; refused
+  without the switch), `e2e/tests/video-call-game-english.spec.ts` (two browsers; seam `window.__gameEnglishTest = true`
+  → no stream, `window.__gameEnglishSay(text)` feeds a sentence as Soniox tokens through the shared rule), Lab
+  `GameEnglishParityTest`, `CallGamesParityTest`, `CallActivitiesParityTest` (English actions in the catalogue runs),
+  Roborazzi `lab-act-95…96`.
+- **Follow-ups** — (1) **"Say it in Chinese"** and natural-Chinese hints come with the after-the-call game feedback
+  (each English stretch → how to say it in Chinese — "🎲 Game feedback" below), not in the instant result. (2) **In person** (`claude/in-person-games`,
+  one host phone hearing both people and the room): reuse `foldEnglishMessage` with `ENGLISH_RULE_IN_PERSON` (3 words,
+  confidence 0.7, 9 letters) on the host's single stream, attribute flags to the round only (no speaker), and keep the
+  same result UI and dismiss — background noise is the reason for the stricter rule.
+
+### 🎲 Game feedback: a quick ✓ now, the details after the call (Dec 2026)
+
+Jerome: "Were the Chinese things you said natural? Give some hints. Speed matters: I need to know quickly whether I can
+move on — a little green tick that says 'that was good, move on', or a little orange one that says feedback is being
+generated. It must NOT make you wait in the call or the game. The feedback should come back later, tied to the lesson,
+not as homework, so we can review the mistakes." Rules in `shared/call-activities/gameFeedback.ts` (Lab
+`core/…/calls/GameFeedback.kt`, parity-tested by `parity/fixtures/game-feedback.ts`).
+
+- **Listening** — on the STUDENT's device (no tutor in the call, or I'm not the relationship's tutor) the English check's
+  stream (above) also runs in games WITHOUT Chinese only (any scored game I play in; never role-plays / Review together),
+  and every finished utterance said while a round is being played is kept for that round (web `useGameEnglishCheck`,
+  Lab `GameEnglishCheck`). The tutor's speech is never checked.
+- **At each round's end** (played → revealed / skipped past / finished; `gameRoundToSend`): what his mic heard during the
+  round, + his typed answer in dictation, + his kept English stretches of the round go to **`POST /api/calls/:id/game-
+  feedback`** (the call's student only; cost guard `ai`) — fire and forget, nothing waits on it. The worker reads the
+  Chinese with ONE Jev request (`instantFeedback`, surface `coach_check`, spoken — a ROUTER, never a grade, per
+  docs/INSTANT_FEEDBACK.md; cached; E2E stand-in first) and answers the round's chip (`gameRoundVerdict`):
+  **✓ Good — move on** (route `clean`, no English — a wrong ✓ is cheap in a practice game) or **● Feedback after the call**
+  ("tips on what you said, on the lesson page": flagged, unsure, Jev unavailable / timed out, or any English). Shown on
+  his screen at the round's reveal (web `gm-verdict`, Lab `RoundVerdict`), never on the tutor's; never removes a star.
+  A failed request shows no chip.
+- **Kept** — `call_game_feedback` (migration 0186): one row per item (`item_key` = `<session>:<round>:speech` /
+  `:en:<n>`, re-sent = replaced), with the call, the lesson, the game, the round, `heard`, Jev's `route` and a `status`:
+  `clean` (fine as said — never sent to Claude), `pending` → `working` → `done` / `failed`.
+- **The details, later** — the call queue's **`game_feedback`** job (`services/calls/game-feedback.ts` `runGameFeedback`;
+  the existing `call-processing-queue`, a new message kind — no new queue), queued by the CallRoom when a game that was
+  played ends (finished, closed, replaced, someone leaves, the call ends; 60 s later so the last round's request is in)
+  and, as a safety net, 10 minutes after any round that left an item waiting. It claims every waiting item of the call
+  (≤ 30) and makes ONE `structuredCall` (Sonnet, forced `give_feedback` tool, thinking off, validated, retried; E2E
+  stand-in `fakeGameFeedback` FIRST): per item, natural or not, a more natural way to say it (hanzi; pinyin by the app's
+  word-joined helper with 一 / 不 changes, `appPinyin`), a short English gloss, one short hint — and for English, how to say
+  it in Chinese. The prompt says the text is a live transcript with possible background noise: judge what he most likely
+  said, "heard as …", never nitpick what may be a mishearing. A failed call marks the items `failed` (said on the page);
+  items a dead run left `working` are picked up again after 15 minutes. Cost: one call per lesson's games, ≈ 1–2k tokens in
+  / ≈ 0.2k out per item batch (≈ $0.01–0.02); each round's read ≈ $0.0001.
+- **On the lesson** — `GET /api/calls/:id` → `game_feedback` (the lesson's calls, the student and his tutor —
+  `requireCall`). The call review page's **🎲 Game feedback** (web `components/calls/GameFeedbackSection.tsx`, Lab
+  `GameFeedbackCard` in `CallReviewScreen.kt`): a quiet headline — "Game feedback is being written…" (the web page polls
+  while it is) / "Game feedback ready · N to look at" / "… · all good" (`gameFeedbackHeadline`); each item to look at —
+  the game · round, "Heard as: “…”" (or 🇬🇧 "You said: “…”"), **More natural** / **In Chinese** hanzi + ▶ (the device voice)
+  + pinyin + English, 💡 the hint; the rounds said naturally fold into "✓ N said naturally". No push, no homework.
+- **Not done (follow-ups)** — ▶ his own take: the game's audio isn't recorded per round (the call recording's pieces
+  could be cut by time later); the next call's **Review together** list doesn't include unresolved game feedback yet (its
+  items are card-based — note, recording, reference clip, a real mark — so game items need their own source and mark;
+  a modest but separate change); "Game feedback ready" on the calls list.
+- **Privacy** — no `student_profiles`; the text goes to TypeSafe (Jev, a named processor) and Anthropic, stays in D1 for
+  the two people of the call; analytics `call.game_round_check { verdict, activity_kind, english_count, ms }`,
+  `server.game_feedback { items, ok, ms }`, `call.game_feedback_view { items, ready, waiting, role }` — never
+  the words.
+- **Tests** — `shared/call-activities/gameFeedback.test.ts`, `worker/src/services/__tests__/game-feedback.test.ts` (the
+  round → verdict / rows / safety-net job, the job: one batch, pinyin, clean untouched, failure, validation),
+  `e2e/tests/video-call-game-feedback.spec.ts` (● then ✓ on his screen only; the job via `POST /api/test/game-feedback`;
+  the page for both), Lab `GameFeedbackParityTest`.
 
 ### Arrange the room (摆一摆)
 
@@ -855,6 +1034,16 @@ An asymmetric-information game: Jerome has to understand where things go from wh
   taps one and then the room; a selected thing has ⟳ Turn (things that face a way, e.g. a chair — 90° a tap; 45° for
   things that can also stand slanting, 斜着放; chopsticks / a book only go round half a turn), ⬇ Under it /
   ⬆ On top (over a table or bed in a top-down room) and ↩ Tray (dragging it off the room does the same).
+- **On a phone (touch)** — tap-to-place is the main way: tap a thing in the tray (it lifts: raised, bigger, ringed),
+  then tap its spot in the room; tap a placed thing to pick it up again (ringed; the room is outlined) and tap the
+  room to move it there. The hint above the room says what a tap does now ("Now tap the room where it goes."). A
+  finger drag carries the thing `LIFT_PX` (56 CSS px; Lab `LIFT` 56 dp) ABOVE the fingertip so the thumb never hides
+  it — the ghost on the room is where it will land, kept on the room while the finger is on it (lifting never drops a
+  thing off the top edge). Placed things have a finger-sized hit area (`.arr-hit`, 2.5 board units round the box —
+  a pair of shoes has a gap). Below 700 px (container) the tray is ONE row that scrolls sideways: a sideways swipe
+  scrolls it (`touch-action: pan-x`), a drag that goes mostly up lifts the thing out; the room uses the whole width.
+  Same board state and Check as the mouse — UI only. Lab: the same (`ArrangeTile.kt`: a sideways-scrolling tray row
+  whose pieces only claim a vertical drag, the lifted look, `LIFT`, `HIT_MARGIN`, the same hints).
 - **Live** — while he drags, the position goes to the room every `ARRANGE_LIVE_MS` (150 ms) plus on the drop,
   as ordinary `activity_action { arrange_move { item, x, y, r?, under? } }` / `arrange_remove { item }`; the
   room runs the engine and broadcasts, so her live board moves with his finger.
@@ -908,7 +1097,11 @@ An asymmetric-information game: Jerome has to understand where things go from wh
   `total`, `role` arranger / guide / solo) from the device that pressed Check.
 - **Lab app**: `core/…/calls/ArrangeRoom.kt` (+ `ArrangeScenes.kt`, generated by `android-lab/parity/gen-arrange-scenes.ts`)
   is parity-tested (verdicts incl. copies swapped / turned / missing, `rotationOk`, `nextTurn`, `bounds`);
-  `ui/calls/ArrangeTile.kt` draws the boards on a Canvas and drags with `awaitEachGesture`.
+  `ui/calls/ArrangeTile.kt` draws the boards on a Canvas and drags with `awaitEachGesture` (touch as on the web: tap-to-place,
+  the lifted tray piece, the drag held `LIFT` above the finger, the sideways-scrolling tray; Roborazzi
+  `lab-act-49-arrange-tray-selected-student`). E2E on a phone: `video-call-arrange.spec.ts` "arrange on a phone"
+  (touch emulation: tap → tap, a finger drag via the DevTools protocol landing under the lifted spot, tap a placed
+  thing to move it, ⬇ Under it, Check 4 / 4).
 - **Add a scene**: a new `ArrangeSpec` in `arrange-scenes.ts` (shapes into `ARRANGE_SHAPES`, words into `WORDS`),
   add it to `ARRANGE_SCENES` (easiest first) and the scene list in `arrange.test.ts`, then regenerate
   `ArrangeScenes.kt` (the command is at the top of `gen-arrange-scenes.ts`) and bump the count in
@@ -923,9 +1116,13 @@ many people, dietary requirements… the reservation needs to be under someone's
 - **Roles** — the **caller** (`a`, the student by default) has a **task card in ENGLISH** while the call goes on, so
   he makes the Chinese himself (Dec 2026; before, he could simply read the Chinese out): "a table for Saturday 6 December · at 7 pm, 7:30 pm is fine too · 4 people · Book
   it under the name Zhang (张) — Zhang of 弓 + 长 … · My number is 138 0571 2946 …" — a surname names its character (a
-  name can't be worked out from English). **💡 中文** (per device, off) peeks at the Chinese lines
+  name can't be worked out from English). The **EN / 中文** switch (see "The games menu, stars & EN / 中文") shows the Chinese lines instead
   ("想订星期六（12月6号）的位子 · 晚上七点，七点半也可以 …"); after **Confirm** every line shows its Chinese + pinyin — the
-  answer key. Under the card: "Anything else they ask — it's up to you."; plus Useful sentences, and while the call
+  answer key. The switch is remembered on the device, and the **Useful
+  sentences** follow it (English only in EN) — Dec 2026: "I want it to be in English so that
+  I don't just end up reading the script". (He still saw Chinese on 9 Dec: his browser tab ran the day-before build —
+  see "↻ Reload" for the pre-join wait that fixes that.) The only Chinese on the card while playing: the restaurant's name and
+  the surname's character (names can't be worked out from English). Under the card: "Anything else they ask — it's up to you."; plus Useful sentences, and while the call
   goes on "竹园饭店 is filling in your booking · 3 / 7 — they press ✓ Confirm when it's booked". The **staff**
   (`b`, the tutor) has the **console**: the calendar (restaurant: days × times, the full ones 满, tap a free time
   to book day + time at once; hotel: the room types × 14 days, 满 where taken), the seats / rooms taken that day,
@@ -1042,7 +1239,187 @@ way… and you have like a 2-minute timer. And we should try and do it each less
   wrong / skip / time up / play again / swap / finish / solo); Lab parity (`numbersMatches` + the catalogue runs);
   E2E `e2e/tests/video-call-numbers.spec.ts` (two people + solo; the round shortened with `window.__numbersSeconds`).
 
-### 🧭 Directions (city walk) — a live 3D game in the call (Dec 2026, web only)
+### 🚕 Real-life errands: 打滴滴 · 🏨 酒店入住 / 退房 (Dec 2026)
+
+From a lesson: "other games: calling a Didi, checking into and checking out of hotels…" — and "I want it to be in English
+so that I don't just end up reading the script". Kind `errand` (`shared/call-activities/errand.ts`, data
+`errand-scenarios.ts`; catalogue ids `errand-didi`, `errand-hotel`). Like Book by phone, but BOTH sides have a form: he gives
+his details and finds things out; she has the information and takes his.
+
+- **Roles** — the **student** (`a`: Passenger / Guest) has a **task card in ENGLISH** (each line has its Chinese + pinyin
+  behind the **EN / 中文** switch (remembered per device; EN = English only); after **✓ Done** every
+  line shows its Chinese: the answer key; lines turn green / red with the check) and **📝 Your notes** — what he finds out,
+  English labels and chips (their Chinese only in 中文), typed digits / a plate. The **tutor** (`b`: Driver / Reception) has
+  the **console in Chinese** (EN / 中文 switch): sections of lines (the order, the car, right now · the arrivals, for this
+  guest · the bill, minibar prices · what you can do), the Didi's **map** (the place from above: its gates, 📍 where the app
+  put the pin, 🚗 the car, 🚫 no stopping, 🅿️ where to meet) or the hotel's **bill** (lines struck through when taken off, the
+  minibar added as she ticks it, the live 一共 total — `errandTotal`), her **form** and the **Phrasebook**. Each sees how far
+  the other's form is ("王老师 has filled in 1 / 2"). His useful sentences are English first.
+- **✓ Done — check it** (`reveal`, either player) scores both forms (`errandChecks`): empty → *not filled in*; not an
+  answer → *not what was said*. Kind to typing: digits ignore spaces; a plate is compared by its letters and digits only
+  (沪A·D7352 = "a d7352" = "D7352"); a surname with 先生 / 女士 counts. The check groups "What the driver got" / "What the
+  passenger found out" (Right / Got / ✓ ✗). **Next task ▸**; either player may swap (⋯) — fresh details.
+- **🚕 打滴滴 (call a Didi)**, three tasks: 司机到了 *the driver is here* (she asks the last four digits 尾号; he asks the plate
+  and the colour) → 找不到人 *the driver can't find you* (the app put the pin at the wrong gate: he says where he is, she says
+  how many minutes) → 这儿不能停车 *no stopping here* (he's at a bus stop / a pedestrian street; she proposes the nearest gate
+  she can stop at, both note it; three of them with suitcases; he changes the destination). Places: 人民公园, 科技馆, 阳光广场,
+  市图书馆 (four gates each, one no-stopping); plates 沪A·D7352 (letters read as letters, digits with 幺); colours, car types.
+- **🏨 酒店入住 / 退房 (the hotel — the Riverside Hotel he books by phone)**, five tasks: 办理入住 *check in* (his surname, room
+  type, nights — she finds him among today's arrivals; he notes the room number, the deposit 押金, when breakfast starts) →
+  入住 · 提要求 *with requests* (a look-alike surname spelled 弓长张 / 立早章 among the arrivals; non-smoking / a higher floor /
+  quiet / an extra bed, and late check-out — the console's policy says 1 pm free / 2 pm +¥100 / 2 pm free / fully booked)
+  → 房间有问题 *a problem with the room* (the air-con, hot water, Wi-Fi, TV, toilet; she sends someone in N minutes or moves
+  him to another room) → 退房 *check out* (what he had from the minibar, an invoice 发票 — none / personal / company; he finds
+  out the total) → 账单不对 *the bill is wrong* (a night too many, a drink he never had or breakfast he didn't eat: he says
+  so, she takes the line off, he notes the right total).
+- **Dealt per session** (`errandDeal(spec, session_id, round, deal)`; FNV + xorshift like Book by phone): the place, the
+  gates, the car, the plate, the phone's last four digits, the minutes; the surname, room, nights, room number, deposit,
+  breakfast, the requests and the policy, the problem and the fix, the minibar, the bill and its error. Nothing dealt is
+  stored. **State**: `data.form` holds BOTH forms (field ids differ), `data.deal`; after Done `data.wrong` and the result
+  (`items_right` / `items_total`, one line per field: "车的颜色 ✗ 黑色 — should be 白色"). Action `errand_set { field, value }`
+  — the field's role must be the sender's (solo: both); the room's token bucket also limits it.
+- **Kept** — the summary adds `errand { venue, tasks, fields_right, fields_total, missed }`; the review page shows "5/7
+  details right · Got lost: 车的颜色"; the homework agent's notes get a "Real-life errand" line.
+- **📋 This lesson** has a 🚕 *A real-life errand* item among the extras (`errand`, optional: either errand ticks it; the row starts the Didi).
+- **Never breaks the call**: the web view sits in its own `TileErrorBoundary`; the Lab body only reads bounded lookups;
+  typing never reaches the call's single-key shortcuts; no model, no TTS — deterministic.
+- **Analytics**: `call.activity_start` (`scene` = the venue); `call.errand_done` (`venue`, `round`, `right`, `total`,
+  `role` a / b / solo) from the device that pressed Done.
+- **Tests**: `shared/call-activities/errand.test.ts` (specs valid; every task × 60 seeds: both forms, answers the fields
+  take, an English card and a Chinese console, a right form scores all right, the bill's total; didi pins / no stopping;
+  kind typing; the state machine, `mayAct`, swap / restart deals, the summary); Lab parity (`errandsMatch` + the
+  catalogue runs); E2E `e2e/tests/video-call-errand.spec.ts` (two people on the Didi; the hotel solo: check in, check out
+  with the live bill).
+- **Lab app**: `core/…/calls/Errands.kt` (+ `ErrandScenarios.kt`, generated by `android-lab/parity/gen-errand-scenarios.ts`)
+  is parity-tested; `ui/calls/ErrandTile.kt` draws the card, the notes, the console, the map, the bill and the check.
+- **Add a task**: a mode in `ERRAND_MODES` and its branch in the venue's deal (TS + Kotlin), a task in the spec; regenerate
+  `ErrandScenarios.kt` when the data changes (the command is at the top of `gen-errand-scenarios.ts`).
+  Roborazzi `lab-act-80…84`.
+
+### 💰 Haggling at a market (讨价还价) — Dec 2026
+
+Bargaining (讲价) the way it goes at a Chinese market — for a trip to China. Kind `haggle`, catalogue
+ids `haggle-night-market` (夜市: a T-shirt, two lanterns, half a kilo of tea, a bag, a toy panda) and `haggle-antiques` (古玩市场: a bead
+bracelet, a vase, a calligraphy scroll, a tea set — bigger numbers). Rules in `shared/call-activities/haggle.ts`, content in
+`haggle-markets.ts` (DATA).
+
+- **Roles** — the **buyer** (`a`, the student) has an **English card**: the thing ("A white T-shirt, size L"), **Aim: ¥60 or
+  less**, **Never pay more than ¥80 — walk away instead**, and a **tactic** with a hint (😱 act shocked at the price, ✌️ buy two
+  for a discount, 🚶 pretend to walk away, 🔍 point out a flaw, 💵 say you only have so much cash, 🎯 ask for the lowest price
+  straight out, 👀 say the stall down the street is cheaper, 🎒 play the poor student, 🤝 promise to come back with friends).
+  The **EN / 中文** switch shows the Chinese of the thing and the tactic instead; after the round the card shows both. The
+  **vendor** (`b`, the tutor) has a **Chinese console** (EN / 中文 switch): the thing, **开价** (the opening price + how it is
+  said), **最低价** (the secret lowest price, "不能再低了"), **他做什么，你就降价** (what makes her drop and how far — "他说太贵了 →
+  可以降到一百", "他要走 → 马上叫他回来"), **你可以说** (lines to say back: 这是纯棉的, 回来回来！好商量, 现金还是微信？) and a
+  phrasebook. Either player may swap (⋯).
+- **The price board** (both): the vendor's live price and the buyer's live offer side by side, big, with how each is said
+  (一百二十块, `priceReading`), the last one ringed, and the trail of every offer (🏪 120 → 🛍 40 → 🏪 90…). Each side types its
+  offer (whole yuan, number pad) — `haggle_offer { side, price }`; the vendor also has **开价 Open at ¥120**. **🤝 成交 Deal
+  at ¥X** accepts the OTHER side's last offer (`haggle_deal`, either player); **🚶 Walk away** (`haggle_walk`, the buyer or the
+  host) ends it with no deal. Pretending to walk away is said in the call ("算了，我再看看") — the console tells her to call him back.
+- **The score** (`hagglePct`): 100% at the vendor's floor or under, 0% at the opening price or over, linear between; ★★★ at or
+  under the aim (the round's ✓), ★★ up to the walk-away price, ★ any deal. Both see "🤝 Deal at ¥60 ★★★ · 86% of the way down
+  from ¥120 to the vendor's lowest, ¥50 · Aim ¥60 · limit ¥80 — on the aim ✓" (a walk-away shows the floor too) and the
+  **answer key** (`haggleKey`: what you want, the tactic's Chinese, the useful sentences — 这个多少钱？太贵了！便宜点儿吧。最低多少钱？
+  算了，我再看看。可以用微信吗？…). Next thing ▸ / Finish ▸.
+- **The guard** (`stepHaggle` + the room): an offer must be made as a side the actor holds, a whole number 1–99,999, not the
+  same as the last offer when that was the same side's; at most `HAGGLE_MAX_OFFERS` (40) a round; you can't accept your own offer.
+  The room's per-device token bucket also limits `haggle_offer`.
+- **State**: `data.offers` (`{ by, price }`, oldest first); the result: `answer` = the price or `walk`, `correct` = on the aim,
+  `detail` = the deal line + the trail. **Kept** — the summary adds `haggle { market, rounds, deals, on_target, walked, avg_pct }`;
+  the review page shows "2 deals · 1 on the aim" + the average; the homework agent's notes get a "Haggling" line.
+- **Never breaks the call**: its own `TileErrorBoundary`; typing never reaches the call's single-key shortcuts; no model, no TTS.
+- **Analytics**: `call.activity_start` (`scene` = night_market / antiques); `call.haggle_end` (`market`, `round`, `outcome`
+  deal / walk, `stars`, `pct`, `role` buyer / vendor / solo) from the device whose action ended the round.
+- **Tests**: `shared/call-activities/haggle.test.ts` (markets valid, tone-mark pinyin, prices leave room, the score, the key,
+  the state machine: offers, deals, walk-aways, the cap, solo, swap, summary, garbage); worker `call-room-activities.test.ts`
+  (roles, refused offers, the flood, the stored summary); E2E `e2e/tests/video-call-haggle.spec.ts` (two people + solo); Lab
+  parity (`haggleMatches` + the catalogue runs).
+- **Lab app**: `core/…/calls/Haggle.kt` (+ `MarketGames.kt`, generated by `android-lab/parity/gen-market-games.ts`) is
+  parity-tested; `ui/calls/HaggleTile.kt` draws the board, the card and the console; Roborazzi `lab-act-70…73`.
+
+### 🧾 Fighting to pay the bill (抢着买单) — Dec 2026
+
+Jerome: "for the offering to pay the bill, you could have 3 or 4 things in English that you could say, or kind of strategies or
+gestures in English, but I don't know the Chinese words for them." Kind `bill`, catalogue id `bill-dinner`; rules in `shared/call-activities/bill.ts`, content in `bill-situations.ts` (DATA).
+
+- **Rounds = situations**, each with a goal for the guest: 🍜 dinner with a colleague who helped you (you pay), 👵 dinner with a
+  friend's parents (try, then **accept graciously** and promise to treat them next time — the elders pay), 💕 a first date (you'd
+  like to pay), 🎓 an old classmate who paid last time (your turn), 💼 hosting a client (you're the host — you must pay), 🍢
+  barbecue with a flatmate who's short of money (split it, AA).
+- **The guest** (`a`, the student) sees the situation, the goal and **3–4 strategies / gestures in ENGLISH** (the **EN / 中文**
+  switch shows their Chinese instead; no per-line 💡 any more): 🙋 insist firmly it's your treat (这次我请！我来我来！你别跟我抢！), 🔄 they paid last time so it's your
+  turn (上次是你请的，这次该我了), 🏃 sneak off and pay at the counter before the bill comes (我去一下洗手间。…… 服务员，买单！), ✋ grab
+  the bill (给我给我！), 📱 scan the QR code first (我扫过了！), ➗ suggest AA (我们AA吧。一人一半吧), 🙏 it's to thank them for their help,
+  🏠 they're the guest (你是客人，怎么能让你付钱呢？), 🙇 accept graciously and promise next time (那就不好意思了，谢谢！下次一定我请). A
+  strategy the friend ticks lights up **✓ landed** on his card at once.
+- **The friend** (`b`, the tutor) has a **Chinese console**: 你的角色 (who they are and their stance — "你是小李……他抢了两三次以后，你
+  才让他付"; "你是长辈，一定是你付钱……"), the tick list (each strategy's main Chinese line + the others, "✓ 他说了" = `bill_tick {
+  strategy, on }`), 你可以说 (lines), a phrasebook, and **最后谁买单？** — 他买单了 / 我买单了 / AA制 (`bill_end { payer: a | b | aa }`,
+  the friend or the host).
+- **The end of a round** (both): who paid and whether that's what the card wanted (the round's ✓), "2 / 4 strategies pulled off
+  in Chinese", and the **answer key** — every strategy of the situation with all its Chinese (✓ on the ones he pulled off). The
+  **summary** shows "2 / 2 ended your way · 3 / 8 strategies in Chinese" and the answer key for every strategy of the game.
+- **State**: `data.used` (strategy ids, in the card's order); the result: `answer` = the payer, `items_right` / `items_total` =
+  strategies, `detail` = who paid + one ✓ / · line per strategy. **Kept** — `bill { rounds, won, used, total, phrases }`
+  (phrases = the Chinese of what he pulled off); the review page shows "Said in Chinese: 这次我请！· …"; the homework agent's
+  notes get a line. The room's token bucket also limits `bill_tick`.
+- **Never breaks the call**: its own `TileErrorBoundary`; no model, no TTS.
+- **Analytics**: `call.bill_end` (`round`, `payer`, `goal_met`, `used`, `total`, `role` friend / solo).
+- **Tests**: `shared/call-activities/bill.test.ts`; worker `call-room-activities.test.ts`; E2E `e2e/tests/video-call-bill.spec.ts`
+  (started from 📋 This lesson's extras, ticks live on his card, the key, the summary); Lab parity (`payBillMatches` + the
+  catalogue runs), `ui/calls/BillTile.kt`, Roborazzi `lab-act-74…77`.
+
+### 🎬 Scenario games: everyday situations + a trip to China (生活场景 · 旅游场景) — Dec 2026
+
+Jerome, from his tutor's list of everyday-life and travel situations: one game per situation, each asymmetric ("one side inputs
+data, the other asks for it"), scored, with stars. Kind `scenario` (ids `sc-<slug>`). Every round is **DATA** — no per-game
+logic: the engine is `shared/call-activities/scenario.ts`, the games are the pack files in `shared/call-activities/scenarios/`
+(aggregated as `ALL_SCENARIOS` by `scenarios/index.ts`, appended to `ACTIVITY_CATALOGUE`). **45 games, 225 rounds** in five packs:
+`social_seasons`, `food_shopping`, `transport_home_health`, `services_school_work`, `travel` (steps 1–14, minus 6 / 11 which are
+older games). Each sits in its category of the games menu (`category`, travel by `travel_step`) with its stars and best.
+
+- **A spec** (`ScenarioSpec`): `emoji`, `category` (`GameCategory`: social · food · shopping · transport · home · health · services ·
+  school_work · seasons · travel (+ `travel_step` 1–14) · drills — the picker's sub-menus; `category?` is on every spec's base),
+  `roles` / `setup` (a word per side), `phrases` (4–8 per side), and **4–6 rounds**. A **round** (`ScenarioRound`): a `title`, the
+  STUDENT's secret `card` (2–6 lines — a task, in English), the TUTOR's secret `console` (2–8 lines, natural Chinese), and 2–6
+  **fields**, at least one `by: 'a'` (the student notes what she tells him) and one `by: 'b'` (she notes what he tells her). A
+  field is `choice` (one option id), `multi` (every id, nothing else), `number` (compared numerically — `'038'` = 38, `'-25'` for
+  零下二十五度; `digits: true` compares the digit STRING: phone tails, room numbers with a leading 0) or `time` (`'HH:MM'`, `'9:05'` =
+  `'09:05'`); `unit` shows beside a number.
+- **The deal**: round *r* plays one of the spec's rounds no other result of the session has played (seeded from session id, *r*,
+  `data.deal` — FNV-1a + xorshift32 like the engine's shuffle), so nothing repeats until every round is used; choice / multi options
+  are shuffled from the same seed (both screens, same order). A checked or skipped round records its round id in the result's
+  `variant`; a revealed round shows the round it recorded. Swap / restart deal afresh (`data.deal = v`), like errands.
+- **Play**: either player sets a field of HIS OWN form (`scenario_set { field, value }`, `''` clears; the field's `by` must be the
+  actor's role; the value is validated — a known option, a number / digits / a time, ≤ 20 chars; the room's token bucket limits it).
+  **✓ Check** = `reveal`, either player: every field right / wrong / missing on both screens; result `items_right` / `items_total`
+  (fields), `correct` = all right, `detail` one line per field, `variant`. **Stars** per round (`starsFor`, generic for any kind with
+  items right / total): ★★★ all right, ★★ ≥ 70 %, ★ ≥ 40 %, else ☆. A checked round shows its ★ ONCE — the tile's generic
+  stars line (with "🏆 New best!" + confetti); the check itself shows only "n / m right" (web `ScenarioView`, Lab `ScenarioTile`).
+- **EN / 中文** (per viewer, remembered on the device per side — web `useCardLanguage` (hooks/useCardLanguage.tsx, shared with the other card games), Lab
+  `ScenarioLangStore`): the **student starts in EN = English ONLY** (card, labels, chips, phrases, the round title, the tile's
+  title bar — no hanzi, no pinyin, no peek); **中文** = hanzi with pinyin under; **the tutor starts in 中文**. After ✓ Check the
+  answer key shows **both languages**: his card, her console (🔑 Both sides' cards) and every field (Right / Got).
+- **Inputs**: big chips for choice / multi; a number pad input (`inputMode`) for number / time — a time is typed `1530` → `15:30`
+  (a phone pad has no colon), a number has a **±** button (no minus on the pad).
+- **Kept**: `scenario { category, rounds, fields_right, fields_total, stars, missed }`; the review page shows "n/m details right ·
+  s ★" and "Got lost: …"; the homework agent's notes get a line.
+- **Validation** (`scenarioSpecProblems`, run over every registered spec in `scenario.test.ts` and the Lab parity test): id formats
+  and uniqueness, 4–6 rounds, 2–6 fields with an `a` and a `b`, answers in their 3–6 options, numbers / `HH:MM`, every word with all
+  three parts, hanzi without `/ ( ) [ ] | … _`, pinyin without tone numbers, `travel_step` iff travel.
+- **Never breaks the call**: `ScenarioView` sits in its own `TileErrorBoundary`; no model, no TTS.
+- **Analytics**: `call.scenario_end` (`scenario` id, `rounds`, `right`, `total`, `stars`, `role`) from the host's device / the solo
+  player when the summary is reached.
+- **Tests**: `shared/call-activities/scenario.test.ts` (deal, check, values, stars, engine, validation of every pack; a stable sample
+  spec `scenario-sample.ts`, not in the catalogue); E2E `e2e/tests/video-call-scenario.spec.ts` (two players, EN-only card, 中文
+  console, ✓ Check on both, stars, the next round's other variant, the summary kept). Lab: `core/…/calls/Scenarios.kt` (port,
+  parity-tested `scenariosMatch` + the catalogue runs), `ScenarioPacks.kt` (generated by `android-lab/parity/gen-scenario-packs.ts`;
+  the parity test fails when it is stale), `ui/calls/ScenarioTile.kt`, Roborazzi `lab-act-90…94`.
+- **Adding games**: drop a pack in `shared/call-activities/scenarios/`, import it in `index.ts`, run the unit tests (the validator),
+  regenerate `ScenarioPacks.kt` (command at the top of `gen-scenario-packs.ts`).
+
+### 🧭 Directions (city walk) — a live 3D game in the call (Dec 2026, web only — computers and phones)
 
 Jerome: "a live mini game in the video call where I control a 3D character". The **walker** (role `a`, the
 student by default) walks a 3D Chinese street scene in the browser; the **guide** (role `b`, the tutor, the host)
@@ -1105,11 +1482,31 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   it, Next place ▸. The map (SVG, `CityMap.tsx`, no three.js — works on a phone and without WebGL): north up, every
   named building and landmark labelled in Chinese (pinyin + English on hover), the start (起), the pulsing target, his
   arrow (purple when he's underground, blue on the footbridge), the 🆘 ping, and **What's around the target**
-  (`nearbyNotes`: the nearest landmarks as 北边 / 东南边… + metres).
+  (`nearbyNotes`: the nearest landmarks as 北边 / 东南边… + metres). **Zoom**: drag to pan, pinch, the wheel,
+  double-tap, or ＋ − ⤢ (whole city) — up to 6× (`useMapZoom`, the svg's viewBox; `data-zoom`), so a big city's
+  labels are readable on a phone. On a phone the guide also has 🗺 Map / 👀 view / Both (stacked).
 - **The walker's screen**: the 3D view with the goal (Chinese; 拼 / EN shows pinyin + English), a compass word
   ("朝东北 facing NE"), the timer, 🆘 I'm lost, ↺ Back to start. **Click to walk**: pointer lock, mouse to look,
   W A S D / ↑ ↓ to move, ← → to turn, Shift to run, **E** (or F) to get on / off a bike or ask a passer-by the way, Esc
   frees the mouse (drag-to-look works without the lock).
+- **On a phone / tablet** (`(pointer: coarse)`, `walkInput()` = `touch`; Dec 2026 — so it can be played on the phone in a
+  call, or in person): the walker's view fills the tile and **on-screen controls** sit over it
+  (`directions/TouchControls.tsx`): a **joystick for the left thumb** that appears where the thumb lands (the lower
+  part of the left half; a dashed 走 ring shows where) — push up to walk (analogue: part-way is slower, `stickVector`
+  in `touchInput.ts`, dead zone + eased response, a small axis snapped to 0), left / right to turn (steer on a ride);
+  it follows the thumb past its edge. **Drag anywhere else to look** (turn + up / down) — both at once (multitouch).
+  **Hold ⏩** (76 px) to run / go faster on a ride (Shift); the context action (骑车 / 下车 / 问路) is a 56 px button
+  above it; 🆘 / ↺ Back to start / 拼 / 🌙 are a column of 48 px buttons on the right. The overlay takes every touch
+  (`touch-action: none`, no long-press menu), so the page never scrolls or pinch-zooms; everything lets go on pause.
+  The controls only write a `TouchInput` (outside React, like the pose bus) that the engine adds to the keys every
+  walking step — the SAME movement code (`moveWalker`), no second physics; a tap never asks for pointer lock; a
+  keyboard keeps working. First touch of a game: `call.directions_touch`. One-handed: the left thumb alone can walk
+  and turn. (No left-handed swap yet.)
+- **Performance**: pixel ratio ≤ 1.25; the engine smooths its frame time (`__directionsStats.frameMs`) and, if a
+  device can't keep up while walking (> 45 ms a frame, checked every 2 s after a 3 s settle), lowers the pixel ratio
+  by a fifth at a time down to 0.6 (`dpr`) — fewer pixels, the same city; never raised again in that game. Headless
+  phone emulation (SwiftShader, software WebGL on a shared CI box) logs its numbers in the phone E2E; a real phone's
+  GPU is far faster.
 - **Practise alone**: in a solo (test) call one screen shows both — the 3D view with the target marked (a red ring and
   beam) next to the map — so it can be tried without a partner.
 - **The 3D view** (`components/calls/directions/game/`, three.js only — the `vendor-three` chunk — in a lazy chunk with
@@ -1153,13 +1550,16 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
     sideways on every click into the city. Walking runs in 50 ms steps with frames of up to 1 s, so a slow
     laptop / software WebGL walks at the same speed and never steps through a wall or past a target.
   - It never touches the peer connection, media or recording: messages only.
-- **Phones and the Lab app**: a phone's walker sees "This game runs on a computer browser" (no 3D at all); a phone
-  guide gets the map. The Lab app shows the tile with the same sentence (`ActivityKinds.WEB_ONLY`), never plays it —
+- **Phones and the Lab app**: a phone's browser plays it (on-screen controls, above); only a device with neither a
+  touch screen nor a mouse sees "This game needs a touch screen or a mouse" (the guide still has the map). The Lab
+  app shows the tile with "This game runs in a web browser — join the call from the web app (on this phone or a
+  computer)…" (`ActivityKinds.WEB_ONLY`), never plays it —
   and any unknown kind from a newer room parses harmlessly (`CallActivitiesUnknownKindTest`). The web's
   `ActivityTile` likewise renders an unknown kind as "needs a newer version" instead of crashing.
 - **Analytics**: `call.activity_start` (`activity_kind: directions`), `call.directions_round` (city, outcome
   found / skipped, duration_ms, lost_pings, solo — once per round from the guide's side), `call.directions_unavailable`
-  (reason nowebgl / lost / crash / not_desktop, role), `call.directions_ride` (city, ride), `call.directions_ask` (city).
+  (reason nowebgl / lost / crash / not_desktop = neither touch nor mouse, role), `call.directions_ride` (city, ride),
+  `call.directions_ask` (city), `call.directions_touch` (city — the walker used the touch controls, once a game).
 - **Tests**: `shared/directions/cities.test.ts` (every landmark reachable from every start with the real movement
   rules — a breadth-first walk, `reach.ts`; no start inside a wall; doors on streets; the city one piece; the big
   landmark seen from > 60 % of the walkable city), `world.test.ts` (walls, sliding, the footbridge and its stairs,
@@ -1169,7 +1569,10 @@ guides him there in Chinese (往前走、在第二个路口左转、过天桥、
   flood limited, signalling unaffected); E2E `e2e/tests/video-call-directions.spec.ts` (two people: walk with the
   keyboard → the guide's arrow moves → arriving finishes the round for both → Next → 🆘 → walking keys don't change
   the call layout → close: no engine alive, video tiles still there; a forced crash shows the game's own box and
-  Restart; solo: hidden tab = no frames, 10 start / close cycles leave no engine behind; a phone walker gets the message;
+  Restart; solo: hidden tab = no frames, 10 start / close cycles leave no engine behind; on a phone (touch emulation,
+  real touch events through the DevTools protocol) the walker walks with the joystick while looking with a second
+  finger, the guide's map follows and he arrives, the guide's map zooms (＋ / ⤢); alone on a phone: part-way = slower,
+  full = walking speed, hold ⏩ = running (`__directionsStats.kmh`), ↺, a pinch never zooms the page;
   each new city alone: renders with people, traffic and rides, < 60 meshes, day ↔ night, disposed; riding: E on the bike
   by Riverside's start → > 18 km/h, the map's 🚲 badge → E off). `cities.test.ts` also checks every ride is parked on flat
   ground someone can reach, and that the harder cities' trips are long; `world.test.ts` that a ride can't take stairs;
@@ -1242,7 +1645,14 @@ track and my own mic stream to Soniox separately, and a word they say that I don
 over the stage with a soft ding; the review page lists the call's words ("🔔 Words that popped up"). Details:
 docs/CONVERSATION_HELPER.md "In a video call".
 
-## Structures to use: goals for the conversation (Nov 2026)
+## Structures to use: goals for the conversation (Nov 2026) — REMOVED from calls (Dec 2026)
+
+> **Removed from the call screens (Dec 2026).** Jerome didn't use it and found it confusing, so the 🎯 top-bar chip, the
+> ⋯ menu item, the auto-open, the panel, the goal ding, the student-phone listener and the review page's "🎯 Structures
+> you used" are gone (web and Lab). The server side is left in place so nothing breaks — the room still keeps a `goals`
+> list (`initCallGoals`, `goals` messages), `POST /api/calls/:id/goals/check` and `call_goals` still exist, and the shared
+> rules (`shared/calls/goals.ts`, Lab `CallGoals.kt`) stay parity-tested — but no client shows or acts on them. The text
+> below describes the feature as it was.
 
 Jerome: "a few sentence structures I should be trying to use, that I've had homework for or studied in the last
 couple of weeks, as reminders … over the lesson I should have a goal to use them … it'd be cool if they got ticked
@@ -1318,12 +1728,16 @@ off when used naturally." Rules in `shared/calls/goals.ts` (Lab `core/…/calls/
 Jerome: "a little list of things to do each lesson … the number practice, play one of the direction games, and then
 … the booking a dinner one … a little goal thing that popped up in the lesson and dings when you do it." Rules in
 `shared/calls/lessonPlan.ts` (Lab `core/…/calls/CallLessonPlan.kt`, parity-tested by
-`parity/fixtures/calls-lesson-plan.ts`). The 🎯 structures to use are unchanged; this sits beside them.
+`parity/fixtures/calls-lesson-plan.ts`). (The 🎯 structures to use that sat beside it were removed in Dec 2026.)
 
 - **The list is data** — `LESSON_PLAN_DEFAULT`: 🔢 **Numbers** (2 minutes, activity `numbers`), 🧭 **A directions game**
   (any `directions:<city>`), 📞 **Book a table by phone** (`booking-restaurant`). Each item names the activity ids that do
   it (`activity_ids` / `activity_prefix`) and what a tap does (`start`: an activity, or the Directions picker). Change the
-  list there; no tutor editing UI yet.
+  list there; no tutor editing UI yet. **Extras** (`optional: true`, Dec 2026): 🚕 **A real-life errand** (`errand-didi` or `errand-hotel`; the row starts
+  the Didi), 💰 **Haggle at a market** (any `haggle-…`) and 🧾
+  **Fight to pay the bill** (`bill-dinner`) are listed below the rest under **If there’s time** (`LESSON_PLAN_EXTRAS_LABEL`,
+  `lessonPlanSections`); they tick themselves and ding like the others but never count in the 1/3 (`lessonPlanProgress` counts
+  the core items only), and the notes agent's block lists an extra only when it was done ("(extra)").
 - **The room** makes the call's plan on the first join (`initLessonPlan`, `services/calls/lesson-plan.ts`: an earlier call
   of the same lesson's plan, so a dropped connection keeps its ticks; else the default), keeps it in storage
   (`lessonPlan`, `welcome.lesson_plan`) and broadcasts `lesson_plan { plan, from }` to both. **Auto-tick**: after every
@@ -1334,7 +1748,7 @@ Jerome: "a little list of things to do each lesson … the number practice, play
 - **Where** — the top-bar chip **📋 This lesson 1/3** both people see ("📋 1/3" on a phone), collapsed by default; it opens
   a small panel over the stage (`components/calls/CallLessonPlan.tsx`: a bottom card on phones, top-left ≥ 640 px — the 🎯
   panel is top-right) and ⋯ → 📋 This lesson. Each row: a circle to tick / untick by hand, and the row itself starts the
-  activity for both (Directions opens ⋯ → 🎲 Activities scrolled to the 🧭 cities). Starting closes the panel so the
+  activity for both (Directions opens ⋯ → 🎲 Activities at 交通, scrolled to the 🧭 cities). Starting closes the panel so the
   activity tile is never covered. A newly ticked item plays the 🎯 goal's chime (`CHIME_TONES.goal`; call sounds off =
   silent) and flashes the chip on both devices. Wrapped in its own error boundary: a failure hides the checklist, never
   the call.
@@ -1346,7 +1760,7 @@ Jerome: "a little list of things to do each lesson … the number practice, play
 - **After the call** — `GET /api/calls/:id` returns the lesson's `lesson_plan` (`lessonPlanOf`: done in any call of the
   lesson = done) → the review page's **📋 This lesson: 2/3 done**; the notes agent's input gets a "LESSON CHECKLIST (This
   lesson: 2/3 done)" block (`lessonPlanNotes`, `services/tutor-notes-submit.ts`).
-- **Analytics** — `call.lesson_plan_item { item: numbers | directions | booking, how: auto | manual }` (manual at the tap;
+- **Analytics** — `call.lesson_plan_item { item: numbers | directions | booking | errand, how: auto | manual }` (manual at the tap;
   auto once, from the device whose action finished the activity).
 - **Tests** — `shared/calls/lessonPlan.test.ts`; `worker/src/durable/__tests__/call-room-goals.test.ts` ("📋 this lesson":
   welcome, confirm ticks for both, no second tick, hand tick / untick by either, saved, carried to the next call of the
@@ -1394,6 +1808,60 @@ and ONE pure rule set, `shared/calls/alerts.ts` (the Lab app's `CallAlerts.kt` i
 API: `GET /api/push/config` (`public_key`, `call_alerts`, `subscriptions`), `POST|DELETE
 /api/push/subscriptions`, `POST /api/push/test`, `PUT /api/profile/call-alerts`; `call_alerts` is on
 `/api/auth/me`.
+
+## 📞 Scheduled lessons: the "join the lesson" banner (Dec 2026)
+
+The learner asked: "My tutor can plan lesson times, and when the lesson time is on I get a little banner in
+the web app to join the lesson." There is no seriousness to a slot — it only decides **when a banner shows**.
+No reminders, attendance, billing or calendar sync.
+
+- **A slot** = { relationship, start (UTC ISO), duration (default 60 min), optional note } — table
+  `scheduled_lessons` (migration 0183). The tutor plans, moves and cancels; **both** people list them; nobody
+  else sees anything (the API checks the relationship, `worker/src/routes/scheduled-lessons.ts`). Times are
+  stored as UTC and shown in the viewer's own time zone. **Repeat weekly × N** (up to 26) just creates N rows
+  (one `series_id`), keeping the planner's wall-clock time across daylight-saving changes (the request carries
+  the planner's IANA `time_zone`; `weeklyLessonStarts`).
+- **Why not the lesson log**: `tutor_lesson_log` records lessons that HAPPENED; its newest row anchors "since
+  last lesson" in Insights and logging copies notes into the student's lesson notes. Future rows there would
+  break both, so slots have their own small table. The homework **default due date** ("the next lesson",
+  `defaultHomeworkDueDate`) reads both: logged lessons and scheduled ones (web Send homework sheet, MCP send
+  tools, Lab send sheet).
+- **The time rule — ONE pure function**: `shared/calls/scheduledLessons.ts` (`pickLessonBanner`, `nextLesson`,
+  `upcomingLessons`, `lessonBannerOpen`), ported to the Lab as `core/…/calls/ScheduledLessons.kt` and
+  parity-tested (`parity/fixtures/scheduled-lessons.ts` → `ScheduledLessonsParityTest`). The banner shows from
+  **10 minutes before the start until the end** (`LESSON_BANNER_LEAD_MS`): "📞 Lesson with Minghui in 5 min"
+  before the start, "📞 Lesson with Minghui now" after. Epoch milliseconds throughout, so DST never moves a
+  window. Not for a lesson dismissed with ✕ (remembered on the device, per lesson), nor for a relationship
+  whose call I'm already in, nor one the call banner ("Minghui is calling — Join") already announces.
+- **Where**: a slim bar above every main screen, for the student AND the tutor (web
+  `components/lessons/LessonBanner.tsx`, rendered once in `App.tsx` in the page flow, so it pushes the page
+  down and never covers anything; Lab `ui/calls/LessonBanner.kt` in the shell's top slot). Not on full-screen
+  pages (`isImmersiveRoute`) — never over a study session's rating buttons, never in a call. Sheets keep their
+  footer at the bottom; the bar is at the top.
+- **Join** joins the relationship's live call when there is one, otherwise starts it (`POST /api/calls`, the
+  same as 📹 Video call, which also notifies the other person). Offline it says "You're offline — joining the
+  lesson needs the network." The list itself works offline: the last synced list is kept on the device (web
+  localStorage per account, refreshed every 5 min while visible; Lab SharedPreferences, refreshed by the shell).
+- **"📅 Next lesson: Thu 9:00"**: on the student's Home ("Next lesson with Minghui: Today 9:00"), on the
+  tutor's student page (under the header) and on the student's tutor page.
+- **Planning**: the tutor's student page has a **Lessons** section — upcoming slots (🗑 to cancel) and
+  **＋ Add** (date, time, length 30 / 45 / 60 / 90 min, repeat weekly × N, note; the Save row in
+  `.sheet-footer`, Lab `LabFormSheet`). MCP: `schedule_lesson` (student by name or relationship_id; local
+  date + time + time_zone or ISO), `list_scheduled_lessons`, `update_scheduled_lesson`,
+  `cancel_scheduled_lesson`, and the learner's `list_my_scheduled_lessons` (docs/MCP.md). Scheduling is not
+  sending content, so the create-then-send `confirm` rule does not apply — but the student must be named.
+- **Analytics**: `lesson_slot.created` (server; count, repeat, duration_minutes) and `lesson_banner.join`
+  (phase, role, live = a call was already on, offline).
+
+API (both sides read; the tutor writes):
+- `GET /api/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — mine in every active relationship, not
+  ended (include_past: also the last 30 days); each row has `my_role`, `other_user_id`, `other_user_name`
+- `GET /api/relationships/:relId/scheduled-lessons[?include_past=1]` → `{ lessons, now }`
+- `POST /api/relationships/:relId/scheduled-lessons` `{ starts_at (ISO with Z / offset) | date + time + time_zone,
+  duration_minutes? (5–240), note? (≤ 500), repeat_weekly_count? (1–26), time_zone? }` → 201 `{ lessons }`;
+  400 with a reason (in the past, > a year ahead, no zone, bad zone); 403 for the student
+- `PATCH /api/scheduled-lessons/:id` `{ starts_at | date + time + time_zone, duration_minutes?, note? }` → `{ lesson }`
+- `DELETE /api/scheduled-lessons/:id` → `{ success }`
 
 ## The native Lab app (android-lab/)
 
@@ -1569,3 +2037,4 @@ summary, corrections, card-standard vocabulary). Processing is readiness-driven
 - **Drawing on a shared screen**: both people draw — the viewer over the other person's share, the sharer on their own screen tile (share bar → ✏️ Draw on it); pens default to a colour per role (`defaultAnnotColor`), **Keep** (`annot_mode`, shared) stops fading. The viewer draws / pings over the other person's share (`components/calls/AnnotationLayer.tsx`, `annot*` room messages, never stored); the sharer sees it on their preview and in a Document PiP mini window on Chrome desktop (`services/calls/annotationPip.ts`) — a browser can't draw on the real screen; the Lab app draws over every app (`ScreenAnnotationOverlay.kt`)
 - **🎯 Structures to use** (docs/VIDEO_CALLS.md "Structures to use", `shared/calls/goals.ts`, Lab `CallGoals.kt` parity-tested): 3–5 structures from the student's mini lessons per call (`services/calls/goals.ts` `initCallGoals`, `call_goals` migration 0159), the room's `goals` messages (`welcome.goals`; add / remove / move anyone, tick / untick the tutor, heard / checked only the student), the chip "🎯 1/4" + panel (`CallGoalsPanel.tsx`, Lab `CallGoalsUi.kt`), auto-tick from the student's own mic over Soniox real-time (`goalListener.ts` / `GoalListener.kt`, `POST /api/transcribe/live { purpose: 'call' }`) + one model check `POST /api/calls/:id/goals/check` (cost guard `ai`); review page / report / homework notes get the summary
 - **Finding the call** (docs/VIDEO_CALLS.md): `shared/calls/alerts.ts` decides the "📹 <name> is calling — Join" banner (Home card, a bar on every normal page — `components/calls/CallAlerts.tsx` in App.tsx —, the student / tutor page, the chat) and the in-app ring; `POST /api/calls` also sends Web Push (`services/push/`, WebCrypto VAPID + aes128gcm; `public/push-sw.js` in the service worker), "Missed video call" when they never joined. `GET /api/push/config`, `POST|DELETE /api/push/subscriptions`, `POST /api/push/test`, `PUT /api/profile/call-alerts { call_alerts: ring|silent }` (Settings → Video call alerts)
+- **📞 Scheduled lessons** (docs/VIDEO_CALLS.md "Scheduled lessons", `shared/calls/scheduledLessons.ts`, Lab `ScheduledLessons.kt` parity-tested): tutor-planned slots (`scheduled_lessons`, migration 0183, `routes/scheduled-lessons.ts`) → the "📞 Lesson with <name> now · Join" bar (web `components/lessons/LessonBanner.tsx` in `App.tsx`; Lab `ui/calls/LessonBanner.kt` in the shell) from 10 min before until the end, "Next lesson" lines, the tutor's Lessons section; MCP `schedule_lesson` / `list_scheduled_lessons` / `update_scheduled_lesson` / `cancel_scheduled_lesson` / `list_my_scheduled_lessons`

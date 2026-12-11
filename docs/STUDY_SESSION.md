@@ -2288,7 +2288,8 @@ sentence as a clue to the word … Variety and amount is key."*
     `CardTools.topUpListening`) now asks for notes with fewer than five natural sentences OR fewer than two simple
     ones (`listenTopUpPlan`; the server counts again on its rows, `getNoteSentenceTexts` + `listenTopUpCounts`, and
     the job once more before writing). A `want: 'simple'` job (`SentenceSetMessage.want`) adds `simpleSentencePrompt`
-    to the generator's user message: one clause, no comma, about 5–10 characters (never over the Simple limit),
+    to the generator's user message: one clause (so no comma — never two clauses run together with the comma left
+    out, Dec 2026), about 5–10 characters (never over the Simple limit),
     HSK 1–2 everyday words besides the word, with English, tagged core (3 sentences when asked only for simple ones).
     **+ More sentences** passes `want: 'simple'` to the generate route while the note has fewer than two simple
     ones (`listenMoreWant`). Older apps send no `want` and get what they got.
@@ -3116,6 +3117,14 @@ are a resume point's `listen_shown` keys and the last Listen-in-context set save
   hidden for him at once (never offered in the round, not listed on the answer side, not counted by the gate
   or "more sentences"), with an Undo toast. The answer side list's ⋯ → **Show hidden (N)** lists them with
   **Show again**. Never the homework pass.
+- **🔁 New audio** (Dec 2026, Jerome: a sentence that "pauses after 他 instead of after 了"): the same long-press /
+  ⋯ sheet opens with the sentence, then **🔁 New audio** ("Sounds wrong? Make this sentence's audio again."),
+  then the hide section. A tap remakes THAT sentence's stored clip now ("Making new audio…" + spinner), the sheet
+  closes and the new clip plays; later plays and offline use get it. Offline the button is off with "Needs a
+  connection"; a busy voice / failure / the hourly cap leaves a line in the sheet. Both apps, the answer side's
+  list and the Sentence round (web `components/study/useSentenceNewAudio.ts`, Lab `ui/study/SentenceNewAudio.kt`).
+  Endpoint, provider and cost rules: docs/AUDIO.md "New audio on one sentence". Analytics
+  `study.sentence_new_audio { outcome, where, ms }`.
 - Rules: `shared/study/sentenceHistory.ts` (+ `pickRoundExercises` in `sentenceRound.ts`), Lab
   `core/…/SentenceHistory.kt`, parity-tested (`parity/fixtures/sentence-history.ts`). Web
   `services/sentencePractice.ts`, `components/study/SentenceHideSheet.tsx`, `SentenceRound.tsx`,
@@ -3901,6 +3910,9 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   is submitted. Nothing heard → "Didn't catch anything — tap 🎤 to try again, or type it".
 - **Offline**: the 🎤 stays, dimmed; a tap says "Saying the answer needs a connection — type it
   instead." Typing is never blocked.
+- **Tones are checked too** (Dec 2026): the take is also scored by Azure Pronunciation Assessment against the expected
+  hanzi, and with Settings → Study → "Tone check" on Fussy (the default) a tone that doesn't sound native makes the
+  answer ✗ even when the transcript matched — see "Tone check" below.
 - **Homophones** (`shared/cards/answer.ts` `checkSpokenAnswer`, Lab `AnswerKey.checkSpoken`,
   parity-tested by `parity/fixtures/spoken-answer.ts`): speech can't tell 由 / 油 / 游 apart, so a
   spoken answer whose hanzi differ but whose pinyin WITH TONES matches the card's (the app's
@@ -4291,6 +4303,72 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
   review", retry = a Say it again, reviewed = went through the review, edited = ✏️ Edit, practice =
   "Say it" practice; a reviewed take is reported when he decides) and `study.spoken_answer_checked`
   (verdict, retry, reviewed, practice).
+
+## Tone check (fussy spoken answers)
+
+Jerome (Dec 2026): "Is the transcription trying to correct for errors? I would like it to be really fussy. If it
+thinks I've pronounced the tone wrong, I would like it to be wrong." It was: a spoken answer was checked only from a
+TRANSCRIPT, and speech recognisers autocorrect toward real words, so a wrong tone usually came back as the right
+characters and was marked ✓ (docs/RECORDING_REVIEW.md says the same of the tutor's queue). Now every spoken answer on a
+typing card (Say the answer, 🎤 Say it again, 🎤 Say it practice — meaning → 汉字 and audio → 汉字) is ALSO scored by
+**Azure Speech Pronunciation Assessment** (scripted, zh-CN — the same `services/pronunciation/azure.ts` the "Needs your
+ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes the answer wrong.
+
+- **When**: the moment the take ends (`SpokenAnswerDeps.onTake`, Lab `StudyViewModel.stopSpokenAnswer` →
+  `startToneCheck`), in parallel with its transcript — not after it. The reference is **the example he picked** under
+  "Or say a sentence" (a known text), else **the card's word** (`toneCheckReference`). A check made against the example
+  doesn't speak for a take that was just the word; a check made against the word doesn't speak for a sentence of his
+  own (no known text: skipped) — `toneCheckFits`. Inserted extras (words around the word) are never held against him.
+- **The rule** — ONE pure function, `shared/pronunciation/toneCheck.ts` (`judgeToneCheck` / `toneCheckCharIssue`;
+  Lab core `ToneCheck.kt`, parity-tested by `parity/fixtures/tone-check.ts` → `ToneCheckParityTest`). Settings →
+  Study → **"Tone check"** (per account, `users.tone_check`, migration 0184, NULL = Fussy; `PUT
+  /api/profile/tone-check`; `/api/auth/me` + `/api/sync/changes` carry it, cached on the device so it works offline):
+  - **Fussy (default)** — a character Azure marks **tone** (the weakest phoneme of its syllable is the toned final,
+    `tone_suspect`) scoring **under 90** fails, and so does anything under the Normal rule. Why 90: native speakers
+    score ≈ 90+ on Azure's zh-CN accuracy and a clearly wrong tone pulls a character well under 70
+    (docs/RECORDING_REVIEW.md), so under 90 = "not a native-sounding tone" — exactly the 70–90 band a transcriber
+    autocorrects. The strict line is for TONES only: a slightly soft initial or final (80–90) is not failed.
+  - **Normal** — the queue's conservative rule (`WEAK_CHAR_SCORE`, `shared/recordings/queue.ts`): a character under
+    **80** (tone or sound), one Azure calls Mispronunciation, or one left out.
+  - **Off** — the transcript decides alone; nothing is sent.
+  A take Azure recognised nothing in is **not checked** (never a ✗ for that).
+- **The verdict** (`toneCheckedVerdict`): a failed check turns an ACCEPTED spoken answer into `close` (only tones off)
+  or `wrong` (a sound / a missed character) — even when the transcript matched. It feeds everything the spoken
+  verdict feeds: the answer's colour and the right moment, Hard mode's question check (which shows "checking" while
+  the tone check is out — at most ~4 s after the take), the homework pass's Got it / Not yet suggestion. **It never
+  rates the card**: the rating buttons are as they were, and he rates as he likes (the same as any ✗ spoken answer).
+  A Claude-checked sentence (Hard mode) is tone-checked on top of Claude's verdict.
+- **Shown in the "You said" row** — only when the transcript ACCEPTED the answer (where the check can change the
+  verdict; a wrong answer's row already says what differs, and stays as compact as before) (web `YouSaidRow toneCheck` + `components/study/ToneCheck.tsx` `ToneCheckStrip`;
+  Lab `SpokenResultRow(toneCheck)` + `ui/study/ToneCheckUi.kt`): under the row, the EXPECTED characters, each coloured
+  ✓ (green) / **tone** ✗ (yellow) / **sound** ✗ (red) / **missed** (red, dotted), a flagged one with the pinyin he
+  should have said (the card's own pinyin when it lines up per character, else the device's, with the 一 / 不 changes —
+  `toneCheckSyllables`) and a small "tone" / "sound" label; **tapping a flagged character plays the reference clip**
+  (the card's audio, or the picked example's). A failed check makes the row ≈ / ✗ and its chip says why:
+  **"Tones: 只 should be zhǐ (3rd)"** (`toneCheckLabel`: Tones / Sound / Missed groups, at most three characters named,
+  "+N more"). A pass shows "Tones ✓" with every character green, the transcript's chip unchanged.
+- **Never blocks study** (offline-first rule): offline → "Tones not checked" at once, no request; no answer within
+  **4 s** of the take's end (`TONE_CHECK_TIMEOUT_MS`), over the Azure budget, Azure busy / failing, an unsupported
+  recording → "Tones not checked" and the transcript's verdict stands; "Checking tones…" (a small muted line) while it
+  is out. Nothing waits on it to move on; a late answer after the timeout is dropped. Results are kept per take (web: a
+  WeakMap on the take's Blob, so a card back from the Coach shows the same verdict; Lab: `CardExtras.toneChecks` by the
+  take's file). After a reload / process death the check is gone (the take is restored from storage): the row shows
+  no tone line.
+- **Budget**: the live check counts against the SAME Azure F0 guards as the background check
+  (`services/pronunciation/budget.ts`: 18 requests a minute, 4.5 audio hours a month, both tables summed) — see
+  docs/RECORDING_REVIEW.md "Live tone check" for the expected monthly use; when the take is uploaded with its review,
+  the background check reuses the live result instead of paying twice.
+- Analytics: `study.tone_check { card_type, verdict: pass | tone | sound | unchecked, reason, mode, flagged_n,
+  chars_n, ms, changed, practice, where }` once per take, `study.tone_check_play { card_type, issue, where }`,
+  `settings.tone_check { mode, from }`, server `server.pronunciation_assess { result, audio_ms, ms, chars_n }`.
+- Not yet: the read card's take ("You said" box on hanzi → meaning) and the listening card's practice-only "Say it —
+  the word or a sentence" are still judged by their transcript (the background queue scores the read card's take for
+  the tutor).
+- Tests: `shared/pronunciation/toneCheck.test.ts`, `frontend/src/services/toneCheck.test.ts` (offline / timeout /
+  errors / Off), `spokenAnswer.test.ts` (the take reaches the check before its transcript), `YouSaid.test.tsx` (the
+  tone ✗ row, pass, not checked), worker `pronunciation-assess.test.ts` (endpoint, E2E stand-in, shared guards,
+  fallbacks, reuse), E2E `study-tone-check.spec.ts`; Lab `ToneCheckParityTest`, `ToneCheckFlowTest`, Roborazzi
+  `ToneCheckScreenshots` (`study-tone-check-01…05`). Screenshots `docs/pr-screenshots/fussy-tones/`.
 
 ## Voice-first text boxes (say it, or type it — everywhere he would type)
 

@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +29,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +39,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.kit.LabBottomSheet
 import dev.jeromeswannack.chineselearning.lab.ui.kit.SecondaryPill
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
 import dev.jeromeswannack.chineselearning.lab.ui.theme.Lab
+import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 import kotlinx.coroutines.delay
 
 /** Test tags of "Stop showing this sentence". */
@@ -44,25 +51,29 @@ object SentenceHideTags {
     const val HIDE_TOOL = "sentence-set-hide"
     const val SHOW_HIDDEN = "sentence-set-show-hidden"
     const val UNHIDE = "sentence-set-unhide"
+    const val NEW_AUDIO = "sentence-new-audio"
+    const val NEW_AUDIO_NOTE = "sentence-new-audio-note"
 }
 
 /**
- * "Stop showing this sentence" (the web's components/study/SentenceHideSheet.tsx; words in core
- * [SentenceHistory]): the sentence, why — four reason chips; a chip hides it at once.
+ * The long-press menu of an example sentence (the web's components/study/SentenceHideSheet.tsx; words in core
+ * [SentenceHistory]): the sentence; 🔁 New audio when [newAudio] is given (docs/AUDIO.md "New audio on one
+ * sentence"); then "Stop showing this sentence" — four reason chips, a chip hides it at once.
  */
 @Composable
-fun SentenceHideSheet(hanzi: String, translation: String?, onHide: (reason: String) -> Unit, onDismiss: () -> Unit) {
-    LabBottomSheet(onDismiss = onDismiss, title = "🙈 ${SentenceHistory.HIDE_TITLE}") {
-        SentenceHideBody(hanzi, translation, onHide, onDismiss)
+fun SentenceHideSheet(hanzi: String, translation: String?, onHide: (reason: String) -> Unit, onDismiss: () -> Unit, newAudio: NewAudioControl? = null) {
+    LabBottomSheet(onDismiss = onDismiss, title = if (newAudio == null) "🙈 ${SentenceHistory.HIDE_TITLE}" else null) {
+        SentenceHideBody(hanzi, translation, onHide, onDismiss, newAudio)
     }
 }
 
 /** The sheet's body (screenshots draw it on its own). */
 @Composable
-fun SentenceHideBody(hanzi: String, translation: String?, onHide: (reason: String) -> Unit, onDismiss: () -> Unit) {
+fun SentenceHideBody(hanzi: String, translation: String?, onHide: (reason: String) -> Unit, onDismiss: () -> Unit, newAudio: NewAudioControl? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(SentenceHideTags.SHEET), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(hanzi, color = Lab.colors.ink, fontSize = 20.sp)
         if (!translation.isNullOrBlank()) Text(translation, color = Lab.colors.muted, fontSize = 15.sp)
+        if (newAudio != null) NewAudioRow(newAudio)
         Text(SentenceHistory.HIDE_HINT, color = Lab.colors.muted, fontSize = 14.sp)
         SentenceHistory.HIDE_REASONS.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,6 +90,45 @@ fun SentenceHideBody(hanzi: String, translation: String?, onHide: (reason: Strin
         }
         SecondaryPill("Cancel", Modifier.fillMaxWidth(), onClick = onDismiss)
     }
+}
+
+/** 🔁 New audio (with its spinner while it works), its line, then the hide section's heading. */
+@Composable
+private fun NewAudioRow(c: NewAudioControl) {
+    val enabled = !c.making && !c.offline
+    Spacer(Modifier.height(4.dp))
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
+            .border(1.dp, Lab.colors.cardBorder, RoundedCornerShape(14.dp))
+            .bouncyClickable(enabled, 0.97f, role = Role.Button) { c.onNewAudio() }
+            .semantics { if (!enabled) disabled() }
+            .testTag(SentenceHideTags.NEW_AUDIO),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (c.making) {
+            CircularProgressIndicator(Modifier.size(16.dp), color = Lab.colors.accent, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            if (c.making) SentenceHistory.NEW_AUDIO_MAKING else c.label,
+            color = if (c.offline) Lab.colors.muted else Lab.colors.ink,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 16.sp,
+        )
+    }
+    Text(
+        when {
+            c.offline -> SentenceHistory.NEW_AUDIO_OFFLINE
+            c.error != null -> c.error
+            else -> SentenceHistory.NEW_AUDIO_HINT
+        },
+        color = if (c.error != null && !c.offline) Palette.Again else Lab.colors.muted,
+        fontSize = 14.sp,
+        modifier = Modifier.testTag(SentenceHideTags.NEW_AUDIO_NOTE),
+    )
+    HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Lab.colors.cardBorder)
+    Text("🙈 ${SentenceHistory.HIDE_TITLE}", color = Lab.colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
 }
 
 /** "Sentence hidden · Undo" at the bottom, gone by itself after a few seconds. */

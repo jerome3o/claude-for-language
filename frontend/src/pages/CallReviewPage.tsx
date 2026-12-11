@@ -23,9 +23,10 @@ import { BoardSnapshot } from '../components/calls/Whiteboard';
 import { CallHomeworkSection } from '../components/calls/CallHomeworkSection';
 import { getRelationship } from '../api/client';
 import { getMyRoleInRelationship } from '../types';
-import { formatOffset, goalsSummary, groupTurns, lessonPlanHeadline, type TranscriptSegment } from '@shared/calls';
+import { formatOffset, groupTurns, lessonPlanHeadline, type TranscriptSegment } from '@shared/calls';
 import type { CallDetail, CallProcessingStatus, CallReportWord } from '../types/calls';
 import { CallPopupWords } from '../components/conversation/CallPopupWords';
+import { GameFeedbackSection } from '../components/calls/GameFeedbackSection';
 import './CallPage.css';
 import './CallReviewPage.css';
 
@@ -46,7 +47,9 @@ function isBusy(detail: CallDetail | undefined): boolean {
   if (!detail) return false;
   const s = detail.call.processing_status;
   return detail.call.status === 'live' || s === 'waiting_uploads' || s === 'transcribing' || s === 'summarizing'
-    || (detail.call.status === 'ended' && s === 'none' && detail.pieces.some((p) => p.status !== 'done' && p.status !== 'failed'));
+    || (detail.call.status === 'ended' && s === 'none' && detail.pieces.some((p) => p.status !== 'done' && p.status !== 'failed'))
+    // 🎲 Game feedback still being written (the page shows it when it lands).
+    || (detail.game_feedback ?? []).some((g) => g.status === 'pending' || g.status === 'working');
 }
 
 function durationText(detail: CallDetail): string {
@@ -374,35 +377,6 @@ export function CallReviewPage() {
           </section>
         )}
 
-        {(detail.goals ?? []).length > 0 && (() => {
-          const sum = goalsSummary(detail.goals ?? []);
-          return (
-            <section className="detail-section cr-section" data-testid="review-goals">
-              <h2>🎯 Structures you used</h2>
-              <p className="cr-muted">{sum.used.length} of {(detail.goals ?? []).length} used in the conversation — the ones not used yet come first in the next call.</p>
-              <ul className="cr-goals">
-                {sum.used.map((u) => (
-                  <li key={u.name} className="used">
-                    <span className="cr-goal-name" lang="zh">✓ {u.name}</span>
-                    {u.text ? <span className="cr-goal-said" lang="zh">“{u.text}”</span> : <span className="cr-muted">ticked by your tutor</span>}
-                  </li>
-                ))}
-                {sum.near.map((n) => (
-                  <li key={n.name} className="near">
-                    <span className="cr-goal-name" lang="zh">○ {n.name}</span>
-                    <span className="cr-muted">Close, not quite: <span lang="zh">“{n.text}”</span></span>
-                  </li>
-                ))}
-                {sum.not_tried.map((n) => (
-                  <li key={n} className="untried">
-                    <span className="cr-goal-name" lang="zh">○ {n}</span>
-                    <span className="cr-muted">Not tried yet</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })()}
 
         <CallPopupWords callId={callId} />
 
@@ -492,6 +466,8 @@ export function CallReviewPage() {
           )
         )}
 
+        {(detail.game_feedback ?? []).length > 0 && <GameFeedbackSection items={detail.game_feedback ?? []} role={iAmTutor ? 'tutor' : 'student'} />}
+
         {(detail.activities ?? []).length > 0 && (
           <section className="detail-section cr-section" data-testid="review-activities">
             <h2>Activities</h2>
@@ -507,6 +483,14 @@ export function CallReviewPage() {
                       ? `${a.summary.booking.fields_right}/${a.summary.booking.fields_total} booked right`
                       : a.summary.numbers
                       ? `${a.summary.numbers.right}/${a.summary.numbers.tried} numbers right`
+                      : a.summary.errand
+                      ? `${a.summary.errand.fields_right}/${a.summary.errand.fields_total} details right`
+                      : a.summary.haggle
+                      ? `${a.summary.haggle.deals} deal${a.summary.haggle.deals === 1 ? '' : 's'} · ${a.summary.haggle.on_target} on the aim`
+                      : a.summary.bill
+                      ? `${a.summary.bill.won}/${a.summary.bill.rounds} won · ${a.summary.bill.used}/${a.summary.bill.total} strategies in Chinese`
+                      : a.summary.scenario
+                      ? `${a.summary.scenario.fields_right}/${a.summary.scenario.fields_total} details right · ${a.summary.scenario.stars} ★`
                       : a.summary.scored > 0 ? `${a.summary.correct}/${a.summary.scored} right` : `${a.summary.played} of ${a.summary.total_rounds}`}
                     {a.summary.finished ? '' : ' · not finished'}
                   </span>
@@ -517,6 +501,18 @@ export function CallReviewPage() {
                 )}
                 {a.summary.booking && a.summary.booking.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Lost on the phone: {a.summary.booking.missed.join(' · ')}</p>
+                )}
+                {a.summary.scenario && a.summary.scenario.missed.length > 0 && (
+                  <p className="cr-muted" lang="zh">Got lost: {a.summary.scenario.missed.join(' · ')}</p>
+                )}
+                {a.summary.errand && a.summary.errand.missed.length > 0 && (
+                  <p className="cr-muted" lang="zh">Got lost: {a.summary.errand.missed.join(' · ')}</p>
+                )}
+                {a.summary.haggle && a.summary.haggle.deals > 0 && (
+                  <p className="cr-muted">On average {a.summary.haggle.avg_pct}% of the way down to the vendor’s lowest price</p>
+                )}
+                {a.summary.bill && a.summary.bill.phrases.length > 0 && (
+                  <p className="cr-muted" lang="zh">Said in Chinese: {a.summary.bill.phrases.join(' · ')}</p>
                 )}
                 {a.summary.numbers && a.summary.numbers.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Numbers missed: {a.summary.numbers.missed.length}</p>

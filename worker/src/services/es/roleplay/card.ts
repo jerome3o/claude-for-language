@@ -25,13 +25,22 @@ export class EsCardError extends Error {
   }
 }
 
-/** Makes the note; throws `EsCardError` (the route answers with its status). */
-export async function makeCorrectionCard(env: Env, user: User, c: EsRolePlayCorrection, bg?: ExecutionContext): Promise<{ noteId: string; deck: { id: string; name: string } }> {
+/**
+ * Makes the note; throws `EsCardError` (the route answers with its status). `fill: false` (专项练习 making several
+ * at once) skips Claude's example sentence: the speaking card needs only the Spanish, its meaning and the why.
+ */
+export async function makeCorrectionCard(
+  env: Env,
+  user: User,
+  c: Pick<EsRolePlayCorrection, 'better' | 'meaning' | 'why'>,
+  bg?: ExecutionContext,
+  opts: { fill?: boolean } = {},
+): Promise<{ noteId: string; deck: { id: string; name: string } }> {
   const draft: EsCardDraft = { spanish: c.better.trim(), meaning: c.meaning.trim() || null, explanation: cardExplanation(c.why) };
   const given = esCardTextProblems({ spanish: draft.spanish, ...(draft.meaning ? { meaning: draft.meaning } : {}) });
   if (given.length) throw new EsCardError(given.map((p) => p.message).join('; '), 400, false);
   let input: EsNoteInput = { spanish: draft.spanish, meaning: draft.meaning ?? '', explanation: draft.explanation, sentence: null, sentence_translation: null };
-  if (esDraftNeedsFill(draft)) {
+  if (opts.fill !== false && esDraftNeedsFill(draft)) {
     const fill = esFiller(env);
     if (fill) {
       try {

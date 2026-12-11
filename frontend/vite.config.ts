@@ -73,6 +73,31 @@ function strokeDataPlugin(): Plugin {
   }
 }
 
+/**
+ * 🤝 In-person games' guest page (docs/IN_PERSON_GAMES.md): a second entry, play.html, served at /play —
+ * Cloudflare Pages serves /play from play.html; the dev server needs telling (it would hand /play to the app).
+ */
+function playPagePlugin(): Plugin {
+  return {
+    name: 'play-page',
+    enforce: 'post',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url && /^\/play\/?(\?|$)/.test(req.url)) req.url = '/play.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+        next();
+      });
+    },
+    // No service worker on the guest page (the PWA plugin adds its register script to every page).
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        if (!ctx.filename.endsWith('play.html')) return html;
+        return html.replace(/<script[^>]*id="vite-plugin-pwa:register-sw"[^>]*><\/script>/, '');
+      },
+    },
+  }
+}
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -98,6 +123,8 @@ export default defineConfig({
         // 🥽 VR worlds' physics (Rapier, ~2 MB with its wasm inlined, docs/VR_WORLDS.md): only for
         // whoever opens a world — kept once fetched (below), never precached for everyone.
         globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js'],
+        // 🤝 The in-person guest page is its own document (play.html), never the app's shell.
+        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/],
         // Web Push (call alerts): the push / notificationclick handlers — public/push-sw.js.
         importScripts: ['push-sw.js'],
         runtimeCaching: [
@@ -123,7 +150,8 @@ export default defineConfig({
           },
           {
             // API calls - network first with 10s timeout, fallback to cache
-            urlPattern: /^.*\/api\/(?!audio).*/i,
+            // (Not a 🤝 in-person recording: owner-only media, never kept in a cache by URL.)
+            urlPattern: /^.*\/api\/(?!audio|in-person-audio).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
@@ -156,6 +184,8 @@ export default defineConfig({
         ],
       },
     }),
+    // After the PWA plugin, so its register script can be taken off the guest page.
+    playPagePlugin(),
   ],
   server: {
     // E2E on other ports (e2e/playwright.config.ts E2E_WEB_PORT / E2E_API_PORT).
@@ -172,6 +202,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     rollupOptions: {
+      // The app, and 🤝 the in-person guest page (docs/IN_PERSON_GAMES.md).
+      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html') },
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],

@@ -827,6 +827,9 @@ export class ChineseLearningDB extends Dexie {
   claudeThreads!: Table<import('../services/claudeThreads').LocalClaudeThread, string>;
   claudeMessages!: Table<import('../services/claudeThreads').LocalClaudeMessage, string>;
   claudeOutbox!: Table<import('../services/claudeThreads').ClaudeOutboxEntry, string>;
+  /** 🎧 Tone ear (docs/TONES.md): his answers (they steer later rounds) and the In a sentence frames per group. */
+  toneEarResults!: Table<import('@shared/tones').ToneResult, string>;
+  toneEarSentences!: Table<import('../services/toneEar').LocalToneSentenceSet, string>;
 
   // Debug tables
   syncLogs!: Table<SyncLogEntry, string>;
@@ -1332,6 +1335,12 @@ export class ChineseLearningDB extends Dexie {
       claudeThreads: 'id, client_id, last_message_at',
       claudeMessages: 'id, thread_id, client_id',
       claudeOutbox: 'client_id, thread_id, created_at',
+    });
+    // v38: 🎧 Tone ear (docs/TONES.md) — his answers on this device (the newest TONE_HISTORY_MAX are kept; they bring
+    // missed pairs and tones back) and the In a sentence frames fetched for his tone-mate groups (played offline).
+    this.version(38).stores({
+      toneEarResults: 'id, at',
+      toneEarSentences: 'groupKey',
     });
   }
 }

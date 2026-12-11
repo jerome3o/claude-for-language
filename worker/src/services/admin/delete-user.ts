@@ -103,6 +103,12 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   // In-call activities (migration 0094): results of the user's calls, and any they hosted.
   { label: 'call_activities', sql: `DELETE FROM call_activities WHERE call_id IN ${CALLS} OR started_by = ?1` },
   { label: 'call_goals', sql: `DELETE FROM call_goals WHERE call_id IN ${CALLS} OR student_id = ?1` },
+  // 🎲 The student's best per in-call game (migration 0178).
+  { label: 'call_game_bests', sql: `DELETE FROM call_game_bests WHERE user_id = ?1` },
+  // 🤝 In-person games the user hosted (migration 0187; their recordings are collected below).
+  { label: 'in_person_games', sql: `DELETE FROM in_person_games WHERE host_id = ?1` },
+  // 🎧 Tone ear's sentence frames per tone-mate group (migration 0179).
+  { label: 'tone_ear_sentences', sql: `DELETE FROM tone_ear_sentences WHERE user_id = ?1` },
 
   // Video calls (no foreign keys): segments → chunks → pieces → calls.
   // 🎧 Real voices lesson sources of those pieces (ref 'call:<piece id>').
@@ -136,6 +142,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'study_sessions', sql: `DELETE FROM study_sessions WHERE user_id = ?1` },
   { label: 'tutor_recording_marks', sql: `DELETE FROM tutor_recording_marks WHERE tutor_id = ?1 OR review_event_id IN ${EVENTS}` },
   { label: 'recording_checks', sql: `DELETE FROM recording_checks WHERE user_id = ?1 OR review_event_id IN ${EVENTS}` },
+  { label: 'pronunciation_assessments', sql: `DELETE FROM pronunciation_assessments WHERE user_id = ?1` },
   { label: 'review_events', sql: `DELETE FROM review_events WHERE id IN ${EVENTS}` },
   { label: 'daily_activities', sql: `DELETE FROM daily_activities WHERE user_id = ?1` },
   { label: 'daily_counts', sql: `DELETE FROM daily_counts WHERE user_id = ?1` },
@@ -150,6 +157,9 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
 
   // The Spanish app's 「我没说出口的话」: her own words (they point at her notes, so before them).
   { label: 'es_captures', sql: `DELETE FROM es_captures WHERE user_id = ?1 OR note_id IN ${NOTES}` },
+  // 一分钟独白 (her recordings: their R2 files are listed below) and 我的常见错误.
+  { label: 'es_monologues', sql: `DELETE FROM es_monologues WHERE user_id = ?1` },
+  { label: 'es_corrections', sql: `DELETE FROM es_corrections WHERE user_id = ?1` },
   // Decks → notes → cards and everything hanging off them.
   { label: 'card_checkpoints', sql: `DELETE FROM card_checkpoints WHERE card_id IN ${CARDS}` },
   { label: 'note_sentences', sql: `DELETE FROM note_sentences WHERE note_id IN ${NOTES}` },
@@ -241,6 +251,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'conversations', sql: `DELETE FROM conversations WHERE id IN ${CONVERSATIONS}` },
   { label: 'shared_decks', sql: `DELETE FROM shared_decks WHERE relationship_id IN ${REL}` },
   { label: 'student_summaries', sql: `DELETE FROM student_summaries WHERE relationship_id IN ${REL}` },
+  { label: 'scheduled_lessons', sql: `DELETE FROM scheduled_lessons WHERE tutor_id = ?1 OR student_id = ?1 OR created_by = ?1 OR relationship_id IN ${REL}` },
   { label: 'tutor_lesson_log', sql: `DELETE FROM tutor_lesson_log WHERE tutor_id = ?1 OR student_id = ?1 OR relationship_id IN ${REL}` },
   { label: 'student_profiles', sql: `DELETE FROM student_profiles WHERE tutor_id = ?1 OR student_id = ?1 OR relationship_id IN ${REL}` },
   // Group classes (experimental prototype, migration 0124): groups the user teaches, their memberships elsewhere.
@@ -386,6 +397,10 @@ async function collectR2Keys(db: D1Database, userId: string): Promise<string[]> 
     `SELECT audio_key AS k FROM user_audio WHERE user_id = ?1`,
     `SELECT track_key AS k FROM user_audio WHERE user_id = ?1 AND track_key IS NOT NULL`,
     `SELECT audio_key AS k FROM conversation_sessions WHERE user_id = ?1`,
+    // 🤝 In-person games' recordings (in-person-audio/<user>/<game>.<ext>).
+    `SELECT audio_key AS k FROM in_person_games WHERE host_id = ?1`,
+    // The Spanish app's 一分钟独白 recordings (es-monologue/<user>/<id>.wav).
+    `SELECT audio_key AS k FROM es_monologues WHERE user_id = ?1`,
     `SELECT image_url AS k FROM roleplay_messages WHERE session_id IN (SELECT id FROM roleplay_sessions WHERE user_id = ?1)`,
     `SELECT audio_url AS k FROM homework_recordings WHERE homework_id IN ${HOMEWORK}`,
     `SELECT audio_feedback_url AS k FROM homework_feedback WHERE tutor_id = ?1 OR homework_id IN ${HOMEWORK}`,
@@ -445,8 +460,39 @@ export async function previewUserDeletion(db: D1Database, userId: string, guard:
   return { user, blockers: deletionBlockers(user, guard), will_delete, will_keep, r2_objects: keys.length };
 }
 
+/**
+ * 🤝 The in-person games whose PlayRoom may still hold something (docs/IN_PERSON_GAMES.md): open ones, and any ended in
+ * the last day (a room purges itself when a game ends; this catches one whose purge failed).
+ */
+async function inPersonRoomsToPurge(db: D1Database, userId: string, now = Date.now()): Promise<string[]> {
+  const rows = await db
+    .prepare("SELECT id FROM in_person_games WHERE host_id = ?1 AND (status != 'ended' OR COALESCE(ended_at, 0) > ?2 OR expires_at > ?2 - 86400000) LIMIT 500")
+    .bind(userId, now)
+    .all<{ id: string }>();
+  return (rows.results ?? []).map((r) => r.id);
+}
+
+/** End and forget those rooms (after the rows are gone, so nothing in them can write again). Never throws. */
+export async function purgeInPersonRooms(env: Pick<Env, 'PLAY_ROOM'>, ids: string[]): Promise<number> {
+  const ns = env.PLAY_ROOM;
+  if (!ns || ids.length === 0) return 0;
+  const done = await Promise.all(
+    ids.map((id) =>
+      ns
+        .get(ns.idFromName(id))
+        .purge()
+        .then(() => 1)
+        .catch((err: unknown) => {
+          console.error('[delete-user] in-person room purge failed:', err);
+          return 0;
+        }),
+    ),
+  );
+  return done.reduce<number>((a, b) => a + b, 0);
+}
+
 export async function deleteUserAccount(
-  env: Pick<Env, 'DB' | 'AUDIO_BUCKET'>,
+  env: Pick<Env, 'DB' | 'AUDIO_BUCKET'> & Partial<Pick<Env, 'PLAY_ROOM'>>,
   userId: string,
   guard: DeletionGuardInput & { confirmEmail: string | null | undefined },
   bg?: { waitUntil(p: Promise<unknown>): void }
@@ -460,7 +506,7 @@ export async function deleteUserAccount(
     throw new AccountDeletionError('Type the account\'s email exactly to confirm the deletion.', 400);
   }
 
-  const [kept, keys] = await Promise.all([countAll(env.DB, userId, KEEP_COUNTS), collectR2Keys(env.DB, userId)]);
+  const [kept, keys, rooms] = await Promise.all([countAll(env.DB, userId, KEEP_COUNTS), collectR2Keys(env.DB, userId), inPersonRoomsToPurge(env.DB, userId)]);
 
   // One transaction: all of it or none of it.
   const results = await env.DB.batch(DELETE_STEPS.map((s) => env.DB.prepare(s.sql).bind(userId)));
@@ -471,6 +517,8 @@ export async function deleteUserAccount(
   });
   if (!deleted.users) throw new AccountDeletionError('The account was not deleted (it may already be gone).', 409);
 
+  // 🤝 Their in-person games' rooms: closed and emptied (names, answers, the guest seat).
+  await purgeInPersonRooms(env, rooms);
   const cleanup = deleteR2Keys(env.AUDIO_BUCKET, keys);
   let r2Deleted = keys.length;
   if (bg) bg.waitUntil(cleanup);

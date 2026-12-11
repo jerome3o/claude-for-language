@@ -50,6 +50,24 @@ function setup(opts: { live?: ReturnType<typeof fakeLive> | null; upload?: () =>
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('SpokenAnswerController', () => {
+  it('the take goes to the tone check the moment it ends, before its transcript; a throwing hook never blocks it', async () => {
+    const t = setup();
+    const order: string[] = [];
+    t.deps.onTake = vi.fn((take: Blob, info: { again: boolean; practice: boolean }) => { order.push('take'); expect(take).toBe(t.take); expect(info).toEqual({ again: false, practice: false }); });
+    const onResult = t.deps.onResult;
+    t.deps.onResult = (a) => { order.push('result'); onResult(a); };
+    await t.c.start();
+    t.c.stop();
+    await flush();
+    expect(order).toEqual(['take', 'result']);
+    const b = setup();
+    b.deps.onTake = () => { throw new Error('boom'); };
+    await b.c.start();
+    b.c.stop();
+    await flush();
+    expect(b.results).toEqual([{ text: '油', submit: true }]);
+  });
+
   it('review skipped (Settings): streams live, interim text shows, stop → the final text is submitted', async () => {
     const t = setup();
     await t.c.start();

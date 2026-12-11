@@ -21,6 +21,8 @@ import dev.jeromeswannack.chineselearning.lab.data.api.studyNote
 import dev.jeromeswannack.chineselearning.lab.data.api.transcribe
 import dev.jeromeswannack.chineselearning.lab.data.api.liveTranscriptionSession
 import dev.jeromeswannack.chineselearning.lab.fx.Sounds
+import dev.jeromeswannack.chineselearning.lab.data.api.assessPronunciation
+import dev.jeromeswannack.chineselearning.lab.core.CardSentence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,6 +63,8 @@ class StudyViewModel(
     newRecorder: ((kotlinx.coroutines.CoroutineScope) -> VoiceRecorder)? = null,
     /** Where a typing card's spoken answer is transcribed (tests pass a fake; default: Soniox live + the upload). */
     newSpokenTranscription: SpokenTranscription? = null,
+    /** The tone check's call (tests pass a fake; default: POST /api/pronunciation/assess). */
+    newToneCheck: (suspend (file: java.io.File, mime: String, reference: String, mode: String) -> dev.jeromeswannack.chineselearning.lab.data.api.PronunciationAssessDto)? = null,
 ) : ViewModel() {
     private val repo = app.repo
     private val zone = ZoneId.systemDefault()
@@ -1451,6 +1455,54 @@ class StudyViewModel(
             if (aiAvailable) liveKeys.stream(viewModelScope) { SonioxStream(repo.api.http, it, onUpdate) } else null
         override suspend fun upload(take: java.io.File, mime: String, liveError: String?): String = repo.api.transcribe(take, mime, liveError).text
     }
+    private val toneCheckCall: suspend (java.io.File, String, String, String) -> dev.jeromeswannack.chineselearning.lab.data.api.PronunciationAssessDto =
+        newToneCheck ?: { f, m, r, mode -> repo.api.assessPronunciation(f, m, r, mode) }
+    /** The tone check's reference for this showing: the picked example's hanzi (null = the card's word). */
+    private var toneExampleHanzi: String? = null
+    private var toneExamplePresentation: Int = -1
+
+    fun onToneReference(presentation: Int, exampleHanzi: String?) {
+        toneExamplePresentation = presentation
+        toneExampleHanzi = exampleHanzi
+    }
+
+    /**
+     * The tone check (docs/STUDY_SESSION.md "Tone check"; web services/toneCheck.ts `startToneCheck`): the take goes to
+     * Azure the moment it ends, beside its transcript, against the expected hanzi (the example he picked, else the
+     * card's word). Never awaited by anything: offline → not checked at once; no answer within [ToneCheck.TIMEOUT_MS]
+     * → not checked; any error → not checked. Off → nothing is sent.
+     */
+    private fun startToneCheck(v: CardView, file: java.io.File, mime: String, practice: Boolean) {
+        val mode = app.prefs.toneCheck
+        if (mode == dev.jeromeswannack.chineselearning.lab.core.ToneCheck.OFF) return
+        val example = if (practice || toneExamplePresentation != v.presentation) null else toneExampleHanzi
+        val reference = dev.jeromeswannack.chineselearning.lab.core.ToneCheck.reference(v.note.hanzi, example)
+        val key = file.path
+        fun put(t: ToneCheckUi) = updateExtras(v) { it.copy(toneChecks = it.toneChecks + (key to t)) }
+        if (!aiAvailable) {
+            put(ToneCheckUi("unchecked", reference, mode, reason = "offline"))
+            return
+        }
+        put(ToneCheckUi("checking", reference, mode))
+        val startedAt = System.currentTimeMillis()
+        viewModelScope.launch {
+            val outcome = runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(dev.jeromeswannack.chineselearning.lab.core.ToneCheck.TIMEOUT_MS) { toneCheckCall(file, mime, reference, mode) }
+            }
+            val ms = System.currentTimeMillis() - startedAt
+            val res = outcome.getOrNull()
+            val t = when {
+                outcome.isFailure -> ToneCheckUi("unchecked", reference, mode, reason = "failed", ms = ms)
+                res == null -> ToneCheckUi("unchecked", reference, mode, reason = "timeout", ms = ms)
+                !res.checked -> ToneCheckUi("unchecked", reference, mode, reason = res.reason?.let { if (it == "too_long" || it == "too_short") "unsupported_audio" else it } ?: "failed", ms = ms)
+                else -> dev.jeromeswannack.chineselearning.lab.core.ToneCheck.judge(res.status, res.char_scores.map { it.toCore() }, mode)
+                    ?.let { ToneCheckUi("done", reference, mode, result = it, ms = ms) }
+                    ?: ToneCheckUi("unchecked", reference, mode, reason = "nothing_heard", ms = ms)
+            }
+            if (currentView()?.presentation == v.presentation) put(t)
+        }
+    }
+
     private var spokenStream: LiveStream? = null
     private var spokenJob: Job? = null
     /** Bumped by every spoken take / cancel / new card: an older result never lands. */
@@ -1563,6 +1615,8 @@ class StudyViewModel(
         take = file
         takeGeneration++
         val mime = recorder.mime
+        // The tone check starts now, beside the transcript (never awaited).
+        runCatching { startToneCheck(v, file, mime, _ui.value.extras.spoken.practice) }
         updateSpoken(v) { it.copy(phase = SpokenPhase.FINISHING) }
         val live = stream?.let { s -> viewModelScope.async { s.finish() } }
         spokenJob = viewModelScope.launch {
@@ -1667,7 +1721,7 @@ class StudyViewModel(
                 "retry" to true, "reviewed" to r.reviewed, "practice" to true,
             ) + where())
         }
-        updateSpoken(v) { SpokenUi(result = r.copy(seq = ++spokenSeq)) }
+        updateSpoken(v) { SpokenUi(result = r.copy(seq = ++spokenSeq, takePath = take?.path)) }
         // Then the card's own clip once, as the card turns back — like Record again.
         if (r.again) playWordAfterRecordAgain(v)
     }
@@ -1920,6 +1974,33 @@ class StudyViewModel(
             answer.status == "queued" -> SentenceAudioWait.COMING
             else -> null
         }
+    }
+
+    /**
+     * 🔁 New audio in a sentence's long-press menu (docs/AUDIO.md "New audio on one sentence"): the row's clip remade
+     * now ([CardTools.remakeSentenceAudio]: on the device before it plays); the card shows it. Offline → nothing
+     * asked. `study.sentence_new_audio` with the outcome, where and the wait.
+     */
+    /** The action's label: "· another voice" with a voice pool of 2+ (the account's, cached from /api/auth/me). */
+    fun newAudioLabel(): String = dev.jeromeswannack.chineselearning.lab.core.SentenceHistory.newAudioLabel(app.prefs.sentenceVoicePool.takeIf { it > 0 })
+
+    suspend fun remakeSentenceAudio(sentenceId: String, where: String): NewAudioResult {
+        val v = currentView() ?: return NewAudioResult.Failed
+        val started = System.currentTimeMillis()
+        val result = if (!app.online.value || studyPrefs.forcedOffline.value) NewAudioResult.Offline
+        else try {
+            tools.remakeSentenceAudio(v.note.id, sentenceId)?.let { NewAudioResult.Ready(it) } ?: NewAudioResult.Failed
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NewAudioResult.of(e)
+        }
+        app.analytics.track("study.sentence_new_audio", mapOf("outcome" to result.outcome, "where" to where, "ms" to System.currentTimeMillis() - started))
+        if (result is NewAudioResult.Ready) {
+            showSentences(v.note.id, withContext(Dispatchers.IO) { repo.dao.sentencesFor(v.note.id) })
+            if (sentenceId == CardSentence.id(v.note.id)) withContext(Dispatchers.IO) { repo.dao.note(v.note.id) }?.let(::showNote)
+        }
+        return result
     }
 
     /** "Listen in context": the listening card's question-side numbers, once answered. */

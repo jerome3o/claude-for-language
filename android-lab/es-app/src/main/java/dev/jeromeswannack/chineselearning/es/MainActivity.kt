@@ -27,7 +27,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.LabTheme
 import kotlinx.coroutines.launch
 import java.security.SecureRandom
 
-enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS, CAPTURE, CAPTURES, ROLEPLAY }
+enum class EsRoute { HOME, STUDY, SPEAKING, SETTINGS, CAPTURE, CAPTURES, ROLEPLAY, SHADOW, DRILLS, MONOLOGUE, ERRORS, FOCUS }
 
 /**
  * The sign-in gate and the three screens. Sign-in is the Lab's PKCE code exchange (AuthExchange,
@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
     private var route by mutableStateOf(EsRoute.HOME)
     private var captureSaved by mutableStateOf(false)
+    /** 我的常见错误 → 专项练习: the notes of the sitting. */
+    private var focusNotes by mutableStateOf<Set<String>>(emptySet())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -59,13 +61,16 @@ class MainActivity : ComponentActivity() {
                 if (!signedIn) {
                     SignInScreen(authError, busy, ::startSignIn)
                 } else {
-                    BackHandler(enabled = route != EsRoute.HOME) { route = EsRoute.HOME }
+                    BackHandler(enabled = route != EsRoute.HOME) { route = if (route == EsRoute.FOCUS) EsRoute.ERRORS else EsRoute.HOME }
                     when (route) {
                         EsRoute.HOME -> HomeRoute(
                             app, onStudy = { route = EsRoute.STUDY }, onSettings = { route = EsRoute.SETTINGS }, onSignIn = ::startSignIn,
                             onCapture = { route = EsRoute.CAPTURE }, onCaptures = { captureSaved = false; route = EsRoute.CAPTURES },
                             onSpeaking = { route = EsRoute.SPEAKING },
                             onRolePlay = { route = EsRoute.ROLEPLAY },
+                            onShadow = { route = EsRoute.SHADOW }, onDrills = { route = EsRoute.DRILLS },
+                            onMonologue = { route = EsRoute.MONOLOGUE },
+                            onErrors = { route = EsRoute.ERRORS },
                         )
                         // 「我没说出口的话」: the quick capture, then its list.
                         EsRoute.CAPTURE -> CaptureInputRoute(app, onBack = { route = EsRoute.HOME }, onSaved = { captureSaved = true; route = EsRoute.CAPTURES })
@@ -73,6 +78,16 @@ class MainActivity : ComponentActivity() {
                         EsRoute.STUDY -> StudyRoute(app, onExit = { route = EsRoute.HOME })
                         EsRoute.SPEAKING -> StudyRoute(app, onExit = { route = EsRoute.HOME }, speakingOnly = true)
                         EsRoute.ROLEPLAY -> dev.jeromeswannack.chineselearning.es.ui.roleplay.RolePlayRoute(app, onExit = { route = EsRoute.HOME })
+                        // 跟读 and 动词变位 (ui/shadow, ui/drills).
+                        EsRoute.SHADOW -> dev.jeromeswannack.chineselearning.es.ui.shadow.ShadowRoute(app, onExit = { route = EsRoute.HOME })
+                        EsRoute.DRILLS -> dev.jeromeswannack.chineselearning.es.ui.drills.DrillsRoute(app, onExit = { route = EsRoute.HOME })
+                        EsRoute.MONOLOGUE -> dev.jeromeswannack.chineselearning.es.ui.monologue.MonologueRoute(app, onExit = { route = EsRoute.HOME })
+                        EsRoute.ERRORS -> dev.jeromeswannack.chineselearning.es.ui.errors.ErrorsRoute(
+                            app, onExit = { route = EsRoute.HOME },
+                            onPractice = { ids -> focusNotes = ids; route = EsRoute.FOCUS },
+                        )
+                        // 专项练习: a speaking-only sitting of just those cards; back → 我的常见错误.
+                        EsRoute.FOCUS -> StudyRoute(app, onExit = { route = EsRoute.ERRORS }, speakingOnly = true, onlyNoteIds = focusNotes)
                         EsRoute.SETTINGS -> SettingsRoute(app, onBack = { route = EsRoute.HOME }, onSignedOut = {
                             signedIn = false
                             route = EsRoute.HOME

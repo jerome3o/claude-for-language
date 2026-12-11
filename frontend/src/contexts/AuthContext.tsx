@@ -3,6 +3,7 @@ import { STUDY_BUDGET_CHANGED, writeStudyBudget } from '../services/studyBudget'
 import { writeNewCardOrder } from '../services/newCardOrder';
 import { writeDayRolloverHour } from '../services/studyDay';
 import { writeSentenceStyle } from '../services/sentenceStyle';
+import { writeToneCheckMode } from '../services/toneCheck';
 import { writeBurySiblings } from '../services/burySiblings';
 import { writeSkipHandwriting } from '../services/skipHandwriting';
 import { writeRevisionBoxMinutes } from '../services/revisionBox';
@@ -10,6 +11,7 @@ import { writeRealVoicesEnabled } from '../services/realVoices';
 import type { StudyBudgetInfo } from '@shared/decks';
 import { writeConversationVoices } from '../services/conversationVoices';
 import { writeConversationAudio } from '../services/conversationAudio';
+import { writeSentenceVoicePool } from '../services/sentenceVoicePool';
 import { AuthUser } from '../types';
 import { setSharingUsage } from '../services/analytics';
 import { API_PATH, getCurrentUser, logout as apiLogout, logoutAllDevices as apiLogoutAllDevices, getLoginUrl, authEvents, setSessionToken, clearSessionToken, refreshMediaTokenIfDue } from '../api/client';
@@ -18,6 +20,7 @@ import { EmailSignInSheet } from '../components/auth/EmailSignInSheet';
 import { clearSignedOut, markSignedOut } from '../services/signedOut';
 import { countUnsynced } from '../services/unsyncedData';
 import { clearAccountData } from '../db/database';
+import { clearInPersonData } from '../services/inPerson/recording';
 import { accountSwitchFor, unsyncedTotal, type AccountRef, type UnsyncedCounts } from '@shared/auth/session';
 
 const SESSION_TOKEN_KEY = 'session_token';
@@ -91,12 +94,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       writeNewCardOrder(userData as { new_card_order?: unknown });
       writeDayRolloverHour(userData);
       writeSentenceStyle(userData);
+      writeToneCheckMode(userData);
       writeBurySiblings(userData as { bury_siblings?: unknown });
       writeSkipHandwriting(userData as { skip_handwriting?: unknown });
       writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
       writeRealVoicesEnabled(userData as { real_voices?: unknown });
       writeConversationVoices(userData.conversation_voices);
       writeConversationAudio(userData.conversation_audio);
+      writeSentenceVoicePool(userData as { sentence_voice_pool?: unknown });
       if (typeof userData.share_usage === 'boolean') setSharingUsage(userData.share_usage);
       localStorage.setItem(CACHED_USER_KEY, JSON.stringify(userData));
       writeOwner(userData);
@@ -170,7 +175,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setIsLoading(false);
             return;
           }
-          if (decision === 'switch') await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
+          if (decision === 'switch') {
+            await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
+            await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
+          }
         }
         writeOwner(userData);
         try { sessionStorage.removeItem(SWITCH_PENDING_KEY); } catch { /* storage unavailable */ }
@@ -182,12 +190,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         writeNewCardOrder(userData as { new_card_order?: unknown });
         writeDayRolloverHour(userData);
         writeSentenceStyle(userData);
+        writeToneCheckMode(userData);
         writeBurySiblings(userData as { bury_siblings?: unknown });
         writeSkipHandwriting(userData as { skip_handwriting?: unknown });
         writeRevisionBoxMinutes(userData as { revision_box_minutes?: unknown });
         writeRealVoicesEnabled(userData as { real_voices?: unknown });
         writeConversationVoices(userData.conversation_voices);
         writeConversationAudio(userData.conversation_audio);
+      writeSentenceVoicePool(userData as { sentence_voice_pool?: unknown });
         if (typeof userData.share_usage === 'boolean') setSharingUsage(userData.share_usage);
         localStorage.setItem(CACHED_USER_KEY, JSON.stringify(userData));
       } catch (err) {
@@ -304,6 +314,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionToken(parked);
     }
     await clearAccountData().catch((e) => console.warn('[auth] clearing the previous account failed', e));
+    await clearInPersonData().catch((e) => console.warn('[auth] clearing in-person recordings failed', e));
     writeOwner(next);
     try { sessionStorage.removeItem(SWITCH_PENDING_KEY); } catch { /* storage unavailable */ }
     localStorage.setItem(CACHED_USER_KEY, JSON.stringify(next));

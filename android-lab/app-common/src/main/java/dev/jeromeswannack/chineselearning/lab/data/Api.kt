@@ -64,12 +64,16 @@ data class MeDto(
     val day_rollover_hour: Int? = null,
     /** "Example sentence style" (standard | everyday | casual; core SentenceStyle); null from an older server. */
     val sentence_style: String? = null,
+    /** "Tone check" (fussy | normal | off; core ToneCheck); null from an older server. */
+    val tone_check: String? = null,
     /** Usage analytics on (Settings → Advanced → "Share usage data"; data/analytics/). */
     val share_usage: Boolean = true,
     /** Word checks: "Check new words for mistakes" — the effective switch (on by default for tutors); null from an older server. */
     val card_check: Boolean? = null,
     /** The account's own choice (null = the default). */
     val card_check_setting: Boolean? = null,
+    /** How many voices new sentence clips are spread over (docs/AUDIO.md "Voice pool"); null from an older server. */
+    val sentence_voice_pool: Int? = null,
 )
 
 @Serializable
@@ -165,6 +169,8 @@ data class ChangesDto(
     val day_rollover_hour: Int? = null,
     /** "Example sentence style" (standard | everyday | casual; core SentenceStyle); null from an older server. */
     val sentence_style: String? = null,
+    /** "Tone check" (fussy | normal | off; core ToneCheck); null from an older server. */
+    val tone_check: String? = null,
 )
 
 @Serializable

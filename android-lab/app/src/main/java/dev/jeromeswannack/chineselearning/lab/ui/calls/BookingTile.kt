@@ -117,7 +117,8 @@ internal fun BookingBody(s: ActivitySession, me: String, role: String, actions: 
 
     Column(Modifier.fillMaxWidth().testTag("booking-view"), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            "📞 Call ${s.round + 1} of ${calls.size} · ${call?.titleZh.orEmpty()} ${call?.title.orEmpty()}",
+            // The caller sees no Chinese while playing but the names: the call's title in English only.
+            "📞 Call ${s.round + 1} of ${calls.size} · ${if (solo || role == "b" || reveal) "${call?.titleZh.orEmpty()} " else ""}${call?.title.orEmpty()}",
             color = Lab.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         )
         if (solo) {
@@ -183,9 +184,12 @@ private fun Words(w: ActivityWord, py: Boolean, en: Boolean, size: Int = 18, col
 @Composable
 private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<BookingFieldCheck>?) {
     val spec = s.spec
-    var hint by remember { mutableStateOf(false) }
+    // EN (default) = English ONLY; 中文 = hanzi + pinyin; both after Confirm (CardLanguage, remembered on this phone).
+    var lang by rememberCardLanguage("a")
     val reveal = s.phase == ActivityPhases.REVEAL
-    val zh = hint || reveal
+    val shown = cardShow(lang, reveal)
+    val zh = shown != CardLanguage.EN
+    val enOn = shown != CardLanguage.ZH
     val business = spec.business ?: ActivityWord()
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PAPER).border(1.dp, PAPER_EDGE, RoundedCornerShape(14.dp)).padding(12.dp).testTag("booking-card"),
@@ -193,16 +197,10 @@ private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<Booki
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Call ${business.english} and book — in Chinese:", color = PAPER_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (zh) "${business.hanzi} · ${business.pinyin}" else business.hanzi, color = PAPER_INK.copy(alpha = 0.8f), fontSize = 13.sp)
+                if (enOn) Text("Call ${business.english} and book — in Chinese", color = PAPER_INK, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                if (zh) Text("${business.hanzi} · ${business.pinyin}", color = PAPER_INK.copy(alpha = 0.8f), fontSize = if (enOn) 13.sp else 17.sp)
             }
-            if (!reveal) Box(
-                Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
-                    .background(if (hint) ACCENT else Color.White)
-                    .border(1.dp, if (hint) ACCENT else Color(0xFFC7D2FE), RoundedCornerShape(22.dp))
-                    .bouncyClickable { hint = !hint }.padding(horizontal = 12.dp).testTag("booking-toggle-zh"),
-                contentAlignment = Alignment.Center,
-            ) { Text("💡 中文", color = if (hint) Color.White else ACCENT, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+            if (!reveal) CardLangToggle(lang, "booking-lang") { lang = it }
         }
         deal.card.forEach { l ->
             val v = checks?.firstOrNull { it.field == l.field }?.verdict
@@ -214,7 +212,7 @@ private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<Booki
             ) {
                 Text(iconOf(BookByPhone.field(spec, l.field)), fontSize = 18.sp, modifier = Modifier.width(26.dp))
                 Column {
-                    Text(l.english, color = if (zh) Lab.colors.muted else Color(0xFF1F2937), fontSize = if (zh) 13.sp else 17.sp)
+                    if (enOn) Text(l.english, color = if (zh) Lab.colors.muted else Color(0xFF1F2937), fontSize = if (zh) 13.sp else 17.sp)
                     if (zh) Text(l.hanzi, color = Color(0xFF1F2937), fontSize = 19.sp)
                     if (zh && l.pinyin.isNotEmpty()) Text(l.pinyin, color = Lab.colors.muted, fontSize = 13.sp)
                 }
@@ -224,13 +222,18 @@ private fun CallerSide(s: ActivitySession, deal: BookingDeal, checks: List<Booki
     }
     if (s.phase == ActivityPhases.PLAY) {
         val f = BookByPhone.filled(spec, s.round, s.data.form)
-        Text("${business.hanzi} is filling in your booking · ${f.filled} / ${f.total} — they press ✓ Confirm when it’s booked", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag("booking-progress"))
+        Text("${if (enOn) business.english else business.hanzi} is filling in your booking · ${f.filled} / ${f.total} — they press ✓ Confirm when it’s booked", color = Lab.colors.muted, fontSize = 14.sp, modifier = Modifier.testTag("booking-progress"))
     }
-    Phrases("💬 Useful sentences", spec.callerPhrases.orEmpty())
+    // The caller's useful sentences follow the card's language too.
+    Phrases("💬 Useful sentences", spec.callerPhrases.orEmpty(), englishFirst = true, zh = zh, en = enOn)
 }
 
+/**
+ * A phrase list. [englishFirst] (the student's side): each phrase shows its English, and its Chinese + pinyin
+ * only while [zh] (the 💡 peek, or the answer key after the check) — he makes the Chinese himself (Dec 2026).
+ */
 @Composable
-private fun Phrases(title: String, words: List<ActivityWord>) {
+internal fun Phrases(title: String, words: List<ActivityWord>, englishFirst: Boolean = false, zh: Boolean = true, en: Boolean = true) {
     var open by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFFFFBEB)).border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(12.dp)),
@@ -239,7 +242,13 @@ private fun Phrases(title: String, words: List<ActivityWord>) {
             Text("${if (open) "▾" else "▸"} $title", color = PAPER_INK, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            words.forEach { Words(it, py = true, en = true, size = 17, color = PAPER_INK) }
+            words.forEach {
+                if (englishFirst) Column(Modifier.testTag("phrase-en")) {
+                    if (en) Text(it.english, color = PAPER_INK, fontSize = 16.sp)
+                    if (zh) Text(it.hanzi, color = PAPER_INK, fontSize = 17.sp)
+                    if (zh && it.pinyin.isNotEmpty()) Text(it.pinyin, color = Lab.colors.muted, fontSize = 13.sp)
+                } else Words(it, py = true, en = true, size = 17, color = PAPER_INK)
+            }
         }
     }
 }
@@ -250,8 +259,11 @@ private fun Phrases(title: String, words: List<ActivityWord>) {
 @Composable
 private fun StaffSide(s: ActivitySession, deal: BookingDeal, checks: List<BookingFieldCheck>?, mayEdit: Boolean, act: (ActivityAction, ActivityFeel?) -> Unit) {
     val spec = s.spec
-    var py by remember { mutableStateOf(true) }
-    var en by remember { mutableStateOf(false) }
+    // EN / 中文 (CardLanguage, the tutor's side): 中文 = hanzi + pinyin, EN adds the English; both after the check.
+    var lang by rememberCardLanguage("b")
+    val shown = cardShow(lang, s.phase == ActivityPhases.REVEAL)
+    val py = shown != CardLanguage.EN
+    val en = shown != CardLanguage.ZH
     val form = s.data.form.orEmpty()
     val set: (String, String) -> Unit = { f, v -> act(ActivityAction.BookingSet(f, v), ActivityFeel.TICK) }
     val business = spec.business ?: ActivityWord()
@@ -264,7 +276,7 @@ private fun StaffSide(s: ActivitySession, deal: BookingDeal, checks: List<Bookin
             Text(business.hanzi, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Text(listOfNotNull(business.pinyin.takeIf { py }, business.english.takeIf { en }, "incoming call").joinToString(" · "), color = Color(0xFFCBD5E1), fontSize = 12.sp)
         }
-        GlossToggles(py, en, { py = !py }, { en = !en }, dark = true)
+        if (s.phase != ActivityPhases.REVEAL) CardLangToggle(lang, "booking-console-lang") { lang = it }
     }
     Availability(s, deal, form, mayEdit, set)
     val notes = spec.fields.orEmpty().flatMap { f -> f.options.orEmpty().filter { it.note != null } }

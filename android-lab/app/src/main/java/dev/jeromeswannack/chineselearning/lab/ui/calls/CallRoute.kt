@@ -36,10 +36,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.jeromeswannack.chineselearning.lab.LabApp
 import dev.jeromeswannack.chineselearning.lab.data.api.callListenSession
-import dev.jeromeswannack.chineselearning.lab.data.api.checkCallGoal
 import dev.jeromeswannack.chineselearning.lab.data.api.CallDetailDto
 import dev.jeromeswannack.chineselearning.lab.data.api.endCall
 import dev.jeromeswannack.chineselearning.lab.data.api.getCall
+import dev.jeromeswannack.chineselearning.lab.data.api.gameBests
 import dev.jeromeswannack.chineselearning.lab.data.api.joinCall
 import dev.jeromeswannack.chineselearning.lab.data.api.explainSentenceText
 import dev.jeromeswannack.chineselearning.lab.data.calls.AudioRoute
@@ -103,13 +103,6 @@ class CallViewModel(private val app: LabApp, val callId: String) : ViewModel() {
             layout = layout,
             viewModes = PrefsCallLayoutStore(app.getSharedPreferences("lab-calls", Context.MODE_PRIVATE)),
             chime = { kind -> chimes.play(kind) },
-            // 🎯 Structures to use: the student's own speech (his mic, streamed to Soniox while the call has goals) and the check.
-            goalListener = dev.jeromeswannack.chineselearning.lab.data.calls.CallGoalListener(app.repo.api.http, media.mic, viewModelScope, { app.repo.api.callListenSession() }),
-            checkGoal = { goal, sentence ->
-                runCatching {
-                    app.repo.api.checkCallGoal(callId, dev.jeromeswannack.chineselearning.lab.data.api.GoalCheckBody(goal.name, goal.line, goal.meaning, goal.fixed, sentence)).ok
-                }.getOrNull()
-            },
         ),
         viewModelScope,
     )
@@ -146,6 +139,15 @@ class CallViewModel(private val app: LabApp, val callId: String) : ViewModel() {
     /** The tutor's activities prepared for this student (⋯ → 🎲 Activities' first section; docs/VIDEO_CALLS.md "Prepared activities"). */
     private val _prepared = MutableStateFlow<dev.jeromeswannack.chineselearning.lab.ui.teaching.PreparedActivitiesController?>(null)
     val prepared: StateFlow<dev.jeromeswannack.chineselearning.lab.ui.teaching.PreparedActivitiesController?> = _prepared.asStateFlow()
+
+    /** 🎲 The student's best per game (GET /api/calls/:id/game-bests): the menu's ★ and the tile's "New best!". Online only; empty otherwise. */
+    private val _bests = MutableStateFlow<Map<String, dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest>>(emptyMap())
+    val bests: StateFlow<Map<String, dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest>> = _bests.asStateFlow()
+    fun refreshBests() {
+        viewModelScope.launch {
+            runCatching { app.repo.api.gameBests(callId) }.onSuccess { r -> _bests.value = r.bests.associateBy { it.activityId } }
+        }
+    }
 
     /** Made once the call is known to be the tutor's call with this relationship's student. */
     fun preparedFor(relId: String?) {
@@ -184,7 +186,25 @@ class CallViewModel(private val app: LabApp, val callId: String) : ViewModel() {
         }
     }
 
+    /** 🇬🇧 Chinese only (docs/VIDEO_CALLS.md "the English check"): my mic → English flags while a game runs. */
+    val englishCheck = dev.jeromeswannack.chineselearning.lab.data.calls.GameEnglishCheck(app, media.mic, viewModelScope, send = { a -> controller.act(a) }, callId = callId)
+
+    init {
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(controller.state, myId) { s, id ->
+                val me = id.ifEmpty { s.myUserId }
+                // 🎲 Game feedback: the student's phone (no tutor in the call, or I am not the tutor).
+                listOf(s.activity, s.phase == CallPhase.LIVE, s.micOn && s.hasMic, me, s.tutorId.isNullOrEmpty() || s.tutorId != me)
+            }
+                .distinctUntilChanged()
+                .collect { (a, live, mic, id, student) ->
+                    app.safely("english check") { englishCheck.update(a as dev.jeromeswannack.chineselearning.lab.core.calls.ActivitySession?, live as Boolean, mic as Boolean, id as String, student as Boolean) }
+                }
+        }
+    }
+
     override fun onCleared() {
+        englishCheck.release()
         wordPopups.release()
         overlay.hide()
         runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
@@ -292,6 +312,9 @@ fun CallRoute(nav: LabNav, id: String) {
     val presentSheet by vm.materials.sheet.collectAsStateWithLifecycle()
     val wordPopupsOn by vm.wordPopups.on.collectAsStateWithLifecycle()
     val wordPopup by vm.wordPopups.popup.collectAsStateWithLifecycle()
+    val chineseOnly by vm.englishCheck.chineseOnly.collectAsStateWithLifecycle()
+    val englishState by vm.englishCheck.state.collectAsStateWithLifecycle()
+    val roundVerdicts by vm.englishCheck.verdicts.collectAsStateWithLifecycle()
     val askScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK && r.data != null) vm.controller.startScreenShare(r.data!!)
     }
@@ -333,6 +356,8 @@ fun CallRoute(nav: LabNav, id: String) {
     LaunchedEffect(d?.call?.relationship_id, s.isTutor) { if (s.isTutor) vm.preparedFor(d?.call?.relationship_id) }
     val preparedCtl by vm.prepared.collectAsStateWithLifecycle()
     val preparedUi = preparedPickerUi(preparedCtl?.takeIf { s.isTutor }, other?.displayName)
+    val gameBests by vm.bests.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refreshBests() }
     val eglContext = vm.media.egl.eglBaseContext
     CallScreen(
         s.copy(myUserId = myId.ifEmpty { s.myUserId }),
@@ -352,8 +377,12 @@ fun CallRoute(nav: LabNav, id: String) {
             materialSource = vm.materials,
             presentSheet = presentSheet,
             prepared = preparedUi,
+            gameBests = gameBests,
             wordPopupsOn = wordPopupsOn,
             wordPopup = wordPopup,
+            chineseOnly = chineseOnly,
+            englishCheck = englishState,
+            roundVerdicts = roundVerdicts,
         ),
         CallActions(
             onBack = nav::back,
@@ -435,12 +464,6 @@ fun CallRoute(nav: LabNav, id: String) {
                 onSounds = { on -> vm.controller.setCallSounds(on); nav.app.haptics.tick() },
                 roomNow = vm.controller::roomNow,
             ),
-            // 🎯 Structures to use (core CallGoals).
-            goals = GoalActions(
-                onAction = { vm.controller.goalsAction(it) },
-                onOpen = { open, how -> vm.controller.setGoalsOpen(open, how) },
-                onSpeak = { text -> vm.speaker.speak(text) },
-            ),
             // 📋 This lesson (core CallLessonPlan).
             lessonPlan = LessonPlanActions(onAction = { vm.controller.lessonPlanAction(it) }),
             // "Same view" (core CallView): the top bar chip's menu and the invitation.
@@ -463,10 +486,13 @@ fun CallRoute(nav: LabNav, id: String) {
             onOpenPresent = { vm.materials.openSheet() },
             onPresent = { mid -> vm.controller.presentMaterial(mid) },
             onAddMaterial = { runCatching { pickMaterial.launch(dev.jeromeswannack.chineselearning.lab.data.materials.MaterialUploader.ACCEPT) } },
-            onStartActivity = { id -> vm.controller.startActivity(id) },
+            onStartActivity = { id -> vm.controller.startActivity(id, chineseOnly = vm.englishCheck.chineseOnly.value) },
+            onChineseOnly = vm.englishCheck::setChineseOnly,
+            onOpenGames = vm::refreshBests,
+            onGamesCategory = vm.controller::gamesMenuOpened,
             prepared = PickerPreparedActions(
                 start = { a ->
-                    vm.controller.startActivity(dev.jeromeswannack.chineselearning.lab.core.calls.PreparedActivities.activityId(a.id), a.spec.kind)
+                    vm.controller.startActivity(dev.jeromeswannack.chineselearning.lab.core.calls.PreparedActivities.activityId(a.id), a.spec.kind, chineseOnly = vm.englishCheck.chineseOnly.value)
                     preparedCtl?.markUsed(a)
                 },
                 makeMore = { preparedCtl?.prepare() },
@@ -490,7 +516,13 @@ fun CallRoute(nav: LabNav, id: String) {
                 arrangeChecked = vm.controller::arrangeChecked,
                 bookingConfirmed = vm.controller::bookingConfirmed,
                 numbersRound = vm.controller::numbersRound,
+                errandDone = vm.controller::errandDone,
+                haggleEnded = vm.controller::haggleEnded,
+                billEnded = vm.controller::billEnded,
+                scenarioEnded = vm.controller::scenarioEnded,
                 now = vm.controller::roomNow,
+                gameBest = vm.controller::gameBest,
+                englishDismissed = { kind, mine, phase -> nav.app.analytics.track("call.game_english_dismiss", mapOf("activity_kind" to kind, "mine" to mine, "phase" to phase)) },
             ),
         ),
         video = { handle, mirror, contain, overlay, onFrameSize, modifier -> RtcVideo(handle as? VideoTrack, eglContext, mirror, contain, overlay, onFrameSize, modifier) },

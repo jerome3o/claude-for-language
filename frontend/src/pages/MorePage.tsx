@@ -142,6 +142,7 @@ export function MorePage() {
               <NavRow icon="✦" label="Ask Claude / Coach" desc="Ask, check or translate — in your Chats" to="/chats?compose=1" />
               <NavRow icon="🔍" label="Sentence Breakdown" desc="Split any sentence into words" to="/analyze" />
               <NavRow icon="📱" label="Phone practice" desc="手机练习 · Real-life tasks on a simulated Chinese phone" to="/phone" />
+              <NavRow icon="🤝" label="Games in person" desc="A game for two on both your phones — they scan a QR code" to="/in-person" />
               <NavRow icon="📅" label="Dates by ear (听日期)" desc="Hear a date, tap it in — how many in a minute?" to="/practice/dates" />
               <NavRow icon="📺" label="Watch" desc="追剧 · Chinese TV on YouTube, line by line" to="/watch" />
               <NavRow icon="🎧" label="My audio" desc="Your own audio files, transcribed — real voices for your words" to="/my-audio" />
@@ -163,8 +164,10 @@ export function MorePage() {
           <NavRow icon="✍️" label="Write characters (preview)" desc="Stroke order, checked stroke by stroke" to="/practice/strokes" />
           <NavRow icon="🎮" label="Quests" desc="Carry out instructions in a tiny world" to="/quests" />
           <NavRow icon="🔎" label="Picture hunt" desc="看图找词 · Name what you see in a picture" to="/picture-hunt" />
+          <NavRow icon="🎧" label="Tone ear (听声调)" desc="Hear a word, tap which one — your words that differ by tone" to="/practice/tones" />
           <NavRow icon="📅" label="Dates by ear (听日期)" desc="Hear a date, tap it in — how many in a minute?" to="/practice/dates" />
           <NavRow icon="💬" label="Conversation helper (beta)" desc="Talking with someone? New words pop up as they say them" to="/conversation" />
+          <NavRow icon="🤝" label="Games in person" desc="Play a game for two on both your phones — they scan a QR code" to="/in-person" />
           <NavRow icon="📱" label="Phone practice" desc="手机练习 · Book trains, order food, call a car on a Chinese phone" to="/phone" />
           <NavRow icon="📜" label="成语 Idioms (beta)" desc="The story behind each idiom, and how to use it" to="/idioms" />
           <NavRow icon="🌀" label="梗 Meme review · prototype" desc="What the Chinese internet said this month — with real sources" to="/meme-review" />

@@ -143,6 +143,10 @@ class CallActivitiesParityTest {
         v["numbers_left"]?.takeIf { it !is JsonNull }?.let {
             assertEquals(it.jsonPrimitive.int, Numbers.secondsLeft(s, s.updatedAt + 30_000), "$label numbersSecondsLeft")
         }
+        if (s.spec.kind == ActivityKinds.SCENARIO && s.phase != ActivityPhases.DONE) {
+            val want = v["scenario_deal"]?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(ScenarioDeal.serializer(), it) }
+            assertEquals(want, Scenarios.dealOf(s), "$label scenarioDealOf")
+        }
     }
 
     /** Replays [steps] from [first] in Kotlin; every session (or refusal) must equal the TS one. */
@@ -178,7 +182,8 @@ class CallActivitiesParityTest {
 
     @Test fun everyCatalogueRunMatches() {
         val runs = root["runs"]!!.jsonArray
-        assertTrue(runs.size >= ActivityCatalogue.ALL.size * 12)
+        // Scenario games beyond the first two get one run each (they are data on one engine).
+        assertTrue(runs.size >= ActivityCatalogue.ALL.count { it.kind != ActivityKinds.SCENARIO } * 12 + 12)
         val seen = HashSet<String>()
         var applied = 0
         for (runEl in runs) {
@@ -192,6 +197,7 @@ class CallActivitiesParityTest {
                 CallActivities.StartOptions(
                     sessionId = s(st["session_id"])!!, starter = s(st["starter"])!!, tutor = s(st["tutor"]),
                     present = strs(st["present"]), names = st["names"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }, now = st["now"]!!.jsonPrimitive.long,
+                    chineseOnly = st["chinese_only"]?.jsonPrimitive?.content == "true",
                 ),
             )
             val label = "$id (${s(run["label"])})"
@@ -199,7 +205,8 @@ class CallActivitiesParityTest {
             checkView("$label start", run["first_view"], first)
             applied += replay(label, first, run["steps"]!!.jsonArray, run["first"]!!.jsonObject["spec"])
         }
-        assertEquals(ActivityCatalogue.ALL.map { it.id }.toSet(), seen)
+        // Every catalogue spec but the scenario games beyond the first (data on one engine — scenariosMatch deals them all).
+        assertEquals(ActivityCatalogue.ALL.filter { it.kind != ActivityKinds.SCENARIO }.map { it.id }.toSet() + ActivityCatalogue.ALL.first { it.kind == ActivityKinds.SCENARIO }.id, seen)
         assertTrue(applied > 3000, "applied $applied")
     }
 
@@ -377,6 +384,137 @@ class CallActivitiesParityTest {
         assertEquals("""{"type":"booking_set","field":"party","value":"4"}""", ActivityAction.BookingSet("party", "4").toJson().toString())
     }
 
+    @Test fun errandsMatch() {
+        // The errands are exactly the TS data (ErrandScenarios.kt is generated) and in the catalogue.
+        assertEquals(listOf("errand-didi", "errand-hotel"), ErrandScenarios.SPECS.map { it.id })
+        assertTrue(ErrandScenarios.SPECS.all { it in ActivityCatalogue.ALL })
+        for (o in root["errand_digits"]!!.jsonArray.map { it.jsonObject }) assertEquals(word(o["out"]), Errands.digitsWords(s(o["d"])!!), "digitsWords $o")
+        val deals = root["errand_deals"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(deals.size > 250)
+        for (o in deals) {
+            val sp = CallActivities.find(s(o["id"])!!)!!
+            val sid = s(o["sid"])!!
+            val round = o["round"]!!.jsonPrimitive.int
+            val tag = "errand ${sp.id} $sid $round"
+            val want = j.decodeFromJsonElement(ErrandDeal.serializer(), o["out"]!!)
+            val got = Errands.deal(sp, sid, round, o["deal"]!!.jsonPrimitive.int)
+            assertEquals(want, got, tag)
+            for (f in o["forms"]!!.jsonArray.map { it.jsonObject }) {
+                val form = f["form"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+                val checks = j.decodeFromJsonElement(ListSerializer(ErrandFieldCheck.serializer()), f["checks"]!!)
+                assertEquals(checks, Errands.checks(got, form), "$tag checks $form")
+                assertEquals(strs(f["detail"]), Errands.detail(got, checks), "$tag detail")
+                assertEquals(f["total"]!!.jsonPrimitive.int, Errands.total(got, form), "$tag total $form")
+                for (side in listOf("a", "b")) {
+                    val fl = f["filled_$side"]!!.jsonObject
+                    assertEquals(Errands.Filled(fl["filled"]!!.jsonPrimitive.int, fl["total"]!!.jsonPrimitive.int), Errands.filled(got, form, side), "$tag filled $side")
+                }
+            }
+            for (t in o["texts"]!!.jsonArray.map { it.jsonObject }) {
+                val f = Errands.field(got, s(t["field"])!!)!!
+                val v = s(t["v"])!!
+                assertEquals(s(t["out"]), Errands.valueText(f, v), "$tag text $t")
+                assertEquals(s(t["norm"]), Errands.norm(f, v), "$tag norm $t")
+                assertEquals(s(t["set"]), Errands.setValue(f, v), "$tag set $t")
+            }
+        }
+        for (o in root["errand_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), CallActivities.validate(sp), "odd ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        for (o in root["errand_playable"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            for (d in o["deals"]!!.jsonArray.map { it.jsonObject }) {
+                val round = d["round"]!!.jsonPrimitive.int
+                val i = d["i"]!!.jsonPrimitive.int
+                assertEquals(j.decodeFromJsonElement(ErrandDeal.serializer(), d["out"]!!), Errands.deal(sp, "p$i", round, i), "playable ${sp.id} $round $i")
+            }
+        }
+        val didi = CallActivities.find("errand-didi")!!
+        for (o in root["errand_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            val t = o["tally"]!!.jsonObject
+            assertEquals(BookByPhone.Tally(t["right"]!!.jsonPrimitive.int, t["total"]!!.jsonPrimitive.int), Errands.tally(results))
+            assertEquals(j.decodeFromJsonElement(ErrandSummary.serializer(), o["summary"]!!), Errands.summary(didi, results))
+        }
+        for (a in listOf(ActivityAction.ErrandSet("last4", "2946"), ActivityAction.ErrandSet("requests", ""), ActivityAction.ErrandSet("plate", "沪A·D7352"))) {
+            assertEquals(a, ActivityAction.parse(a.toJson()))
+        }
+        assertEquals("""{"type":"errand_set","field":"colour","value":"white"}""", ActivityAction.ErrandSet("colour", "white").toJson().toString())
+    }
+
+    @Test fun scenariosMatch() {
+        // The scenario games are exactly the TS data (ScenarioPacks.kt is generated) and in the catalogue.
+        assertEquals(strs(root["scenario_ids"]), ScenarioPacks.SPECS.map { it.id })
+        assertTrue(ScenarioPacks.SPECS.isNotEmpty() && ScenarioPacks.SPECS.all { it in ActivityCatalogue.ALL })
+        for (sp in ScenarioPacks.SPECS) assertEquals(emptyList(), Scenarios.validate(sp), sp.id)
+        fun word(e: JsonElement?) = e?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(ActivityWord.serializer(), it) }
+        val deals = root["scenario_deals"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(deals.size > 100)
+        for (o in deals) {
+            val sp = o["spec"]?.let(::spec) ?: CallActivities.find(s(o["id"])!!)!!
+            val sid = s(o["sid"])!!
+            val round = o["round"]!!.jsonPrimitive.int
+            val tag = "scenario ${sp.id} $sid $round"
+            val want = j.decodeFromJsonElement(ScenarioDeal.serializer(), o["out"]!!)
+            val got = Scenarios.deal(sp, sid, round, o["deal"]!!.jsonPrimitive.int, strs(o["used"]))
+            assertEquals(want, got, tag)
+            got!!
+            for (f in o["forms"]!!.jsonArray.map { it.jsonObject }) {
+                val form = f["form"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+                val checks = j.decodeFromJsonElement(ListSerializer(ScenarioFieldCheck.serializer()), f["checks"]!!)
+                assertEquals(checks, Scenarios.checks(got.round, form), "$tag checks $form")
+                assertEquals(strs(f["detail"]), Scenarios.detail(got.round, checks), "$tag detail")
+                for (side in listOf("a", "b")) {
+                    val fl = f["filled_$side"]!!.jsonObject
+                    assertEquals(fl["filled"]!!.jsonPrimitive.int to fl["total"]!!.jsonPrimitive.int, Scenarios.filled(got.round, form, side), "$tag filled $side")
+                }
+            }
+            for (t in o["values"]!!.jsonArray.map { it.jsonObject }) {
+                val f = Scenarios.field(got.round, s(t["field"])!!)!!
+                val v = s(t["v"])!!
+                assertEquals(s(t["set"]), Scenarios.setValue(f, v), "$tag set $t")
+                assertEquals(t["right"]!!.jsonPrimitive.boolean, Scenarios.isRight(f, v), "$tag right $t")
+                assertEquals(word(t["words"]), Scenarios.valueWords(f, v), "$tag words $t")
+            }
+        }
+        for (o in root["scenario_times"]!!.jsonArray.map { it.jsonObject }) assertEquals(s(o["out"]), Scenarios.normTime(s(o["v"])!!), "normTime $o")
+        for (o in root["scenario_stars"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(o["out"]!!.jsonPrimitive.int, Scenarios.starsFor(o["a"]!!.jsonPrimitive.int, o["b"]!!.jsonPrimitive.int), "starsFor $o")
+        }
+        val milk = spec(root["scenario_sample"]!!)
+        assertEquals(emptyList(), Scenarios.validate(milk))
+        for (o in root["scenario_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            val t = o["tally"]!!.jsonObject
+            assertEquals(ScenarioTally(t["right"]!!.jsonPrimitive.int, t["total"]!!.jsonPrimitive.int, t["stars"]!!.jsonPrimitive.int, t["rounds"]!!.jsonPrimitive.int), Scenarios.tally(results))
+            assertEquals(j.decodeFromJsonElement(ScenarioSummary.serializer(), o["summary"]!!), Scenarios.summary(milk, results))
+            assertEquals(strs(o["lines"]), results.map { Scenarios.roundLine(milk, it) })
+            val used = o["used"]!!.jsonArray
+            assertEquals(strs(used[0]), Scenarios.used(results))
+            assertEquals(strs(used[1]), Scenarios.used(results, 0))
+        }
+        for (o in root["scenario_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), Scenarios.validate(sp), "odd ${sp.id}")
+            assertEquals(strs(o["via"]), CallActivities.validate(sp), "odd via ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        val play = root["scenario_playable"]!!.jsonObject
+        val playSpec = play["spec"]!!
+        for ((k, run) in play["runs"]!!.jsonArray.withIndex()) {
+            val o = run.jsonObject
+            val first = CallActivities.parseSession(o["first"]!!)!!
+            assertEquals(norm(o["first"]!!), enc(first), "playable $k start")
+            replay("playable $k", first, o["steps"]!!.jsonArray, playSpec)
+        }
+        for (a in listOf(ActivityAction.ScenarioSet("cups", "c2"), ActivityAction.ScenarioSet("total", ""), ActivityAction.ScenarioSet("pickup", "15:30"))) {
+            assertEquals(a, ActivityAction.parse(a.toJson()))
+        }
+        assertEquals("""{"type":"scenario_set","field":"size","value":"large"}""", ActivityAction.ScenarioSet("size", "large").toJson().toString())
+    }
+
     @Test fun numbersMatches() {
         // The spec is in the catalogue under the id other features start it by.
         assertEquals(spec(root["numbers_spec"]!!), CallActivities.find("numbers"))
@@ -427,6 +565,74 @@ class CallActivitiesParityTest {
     @Test fun reviewActionsReadBack() {
         for (a in listOf(ActivityAction.Select(2), ActivityAction.PlayClip("reference"), ActivityAction.MarkReview("needs_work", "shí"), ActivityAction.MarkReview("listened")))
             assertEquals(a, ActivityAction.parse(a.toJson()))
+    }
+
+    @Test fun haggleMatches() {
+        assertEquals(2, MarketGames.SPECS.count { it.kind == ActivityKinds.HAGGLE })
+        assertTrue(MarketGames.SPECS.all { it in ActivityCatalogue.ALL })
+        for (o in root["haggle_vectors"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = CallActivities.find(s(o["id"])!!)!!
+            val round = o["round"]!!.jsonPrimitive.int
+            val g = sp.goods!![round]
+            for (p in o["pct"]!!.jsonArray.map { it.jsonObject }) {
+                val price = p["p"]!!.jsonPrimitive.int
+                assertEquals(p["pct"]!!.jsonPrimitive.int, Haggle.pct(g, price), "pct ${sp.id} $round $price")
+                assertEquals(p["stars"]!!.jsonPrimitive.int, Haggle.stars(g, price), "stars ${sp.id} $round $price")
+            }
+            assertEquals(j.decodeFromJsonElement(ListSerializer(ActivityWord.serializer()), o["key"]!!), Haggle.key(sp, round), "key ${sp.id} $round")
+        }
+        assertEquals(0, Haggle.stars(CallActivities.find("haggle-night-market")!!.goods!![0], null))
+        for (o in root["haggle_odd_pct"]!!.jsonArray.map { it.jsonObject }) {
+            val g = j.decodeFromJsonElement(HaggleGood.serializer(), o["g"]!!)
+            assertEquals(o["pct"]!!.jsonPrimitive.int, Haggle.pct(g, o["p"]!!.jsonPrimitive.int), "odd pct $o")
+        }
+        val night = CallActivities.find("haggle-night-market")!!
+        for (o in root["haggle_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            assertEquals(j.decodeFromJsonElement(HaggleSummary.serializer(), o["summary"]!!), Haggle.summary(night, results), "summary $o")
+            assertEquals(o["prices"]!!.jsonArray.map { p -> p.takeIf { it !is JsonNull }?.jsonPrimitive?.int }, results.map { Haggle.dealPrice(it) }, "prices $o")
+        }
+        for (o in root["haggle_boards"]!!.jsonArray.map { it.jsonObject }) {
+            val offers = j.decodeFromJsonElement(ListSerializer(HaggleOffer.serializer()), o["offers"]!!)
+            fun offer(e: JsonElement?) = e?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(HaggleOffer.serializer(), it) }
+            assertEquals(offer(o["latest"]), Haggle.latest(offers))
+            assertEquals(offer(o["a"]), Haggle.lastBy(offers, "a"))
+            assertEquals(offer(o["b"]), Haggle.lastBy(offers, "b"))
+        }
+        for (o in root["haggle_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), CallActivities.validate(sp), "odd ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        for (a in listOf(ActivityAction.HaggleOfferAct("a", 60.0), ActivityAction.HaggleDeal, ActivityAction.HaggleWalk)) assertEquals(a, ActivityAction.parse(a.toJson()))
+    }
+
+    @Test fun payBillMatches() {
+        val bill = CallActivities.find("bill-dinner")!!
+        for (o in root["bill_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            assertEquals(j.decodeFromJsonElement(BillSummary.serializer(), o["summary"]!!), PayBill.summary(bill, results), "summary $o")
+            assertEquals(o["payers"]!!.jsonArray.map { s(it) }, results.map { PayBill.payerOf(it) }, "payers $o")
+        }
+        val keys = root["bill_keys"]!!.jsonObject
+        assertEquals(strs(keys["all"]), PayBill.key(bill, null).map { it.id })
+        for (o in keys["rounds"]!!.jsonArray.map { it.jsonObject }) {
+            val round = o["round"]!!.jsonPrimitive.int
+            assertEquals(strs(o["key"]), PayBill.key(bill, round).map { it.id }, "key $round")
+            assertEquals(strs(o["strategies"]), PayBill.strategies(bill, round).map { it.id }, "strategies $round")
+        }
+        for (o in root["bill_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), CallActivities.validate(sp), "odd ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        for (run in root["bill_odd_runs"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(run["spec"]!!)
+            val first = CallActivities.start(sp, CallActivities.StartOptions("odd-${sp.id}", "tutor-1", "tutor-1", listOf("tutor-1", "student-1"), mapOf("tutor-1" to "Minghui", "student-1" to "Jerome"), 5))
+            assertEquals(norm(run["first"]!!), enc(first), "odd ${sp.id} start")
+            replay("odd ${sp.id}", first, run["steps"]!!.jsonArray)
+        }
+        for (a in listOf(ActivityAction.BillTick("insist", true), ActivityAction.BillTick("grab", false), ActivityAction.BillEnd("aa"))) assertEquals(a, ActivityAction.parse(a.toJson()))
     }
 
     @Test fun oddSpecsMatch() {

@@ -1,4 +1,5 @@
 import { test, expect, APIRequestContext, Browser, Page } from '@playwright/test';
+import { pickGame } from './fixtures/games-menu';
 import { pressJoin } from './fixtures/calls';
 
 /**
@@ -44,7 +45,7 @@ async function joinCall(page: Page, callId: string) {
 async function startActivity(page: Page, id: string) {
   await page.getByLabel('More').click();
   await page.getByTestId('menu-activities').click();
-  await page.locator(`[data-testid="activity-picker-row"][data-activity="${id}"]`).click();
+  await pickGame(page, id);
 }
 
 async function seed(request: APIRequestContext, tag: string, name: string) {
@@ -88,7 +89,7 @@ test('book by phone: the tutor takes the booking, Confirm scores every field on 
   await expect(tp.getByTestId('activity-role-badge')).toContainText('You take the booking');
   // Asymmetric: the caller has the card, not the console; the staff has the console + form, not the card.
   await expect(sp.getByTestId('booking-card-line')).toHaveCount(4);
-  await expect(sp.getByTestId('booking-card')).toContainText('竹园饭店');
+  await expect(sp.getByTestId('booking-card')).toContainText('Bamboo Garden Restaurant');
   await expect(sp.getByTestId('booking-form')).toHaveCount(0);
   await expect(sp.getByTestId('booking-calendar')).toHaveCount(0);
   await expect(tp.getByTestId('booking-card')).toHaveCount(0);
@@ -96,14 +97,19 @@ test('book by phone: the tutor takes the booking, Confirm scores every field on 
   await expect(tp.getByTestId('booking-calendar')).toBeVisible();
   await expect(tp.getByTestId('booking-staff-phrases')).toContainText('请问几位？');
   await expect(sp.getByTestId('booking-progress')).toContainText('0 / 4');
-  // The caller's card is in English while the call goes on (he says it in Chinese himself); 💡 中文 peeks.
+  // The caller's card is EN by default — English only (he says it in Chinese himself); 中文 shows hanzi + pinyin instead.
   await expect(sp.getByTestId('booking-card')).toHaveAttribute('data-lang', 'en');
-  await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(0);
+  await expect(sp.locator('[data-testid="booking-card"] [lang="zh"], [data-testid="booking-card"] .bk-py')).toHaveCount(0);
   await expect(sp.locator('[data-testid="booking-card-line"][data-field="surname"]')).toContainText('Book it under the name');
-  await sp.getByTestId('booking-toggle-zh').click();
+  await sp.getByTestId('booking-lang-zh').click();
   await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(4);
-  await sp.getByTestId('booking-toggle-zh').click();
+  await expect(sp.locator('[data-testid="booking-card-line"] .bk-card-en')).toHaveCount(0);
+  await expect(sp.getByTestId('booking-caller-phrases')).toHaveAttribute('data-lang', 'zh');
+  await sp.getByTestId('booking-lang-en').click();
   await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(0);
+  // The useful sentences are English too (Dec 2026: "I want it to be in English so I don't just read the script").
+  await expect(sp.getByTestId('booking-caller-phrases')).toHaveAttribute('data-lang', 'en');
+  await expect(sp.locator('[data-testid="booking-caller-phrases"] .arr-word-hanzi')).toHaveCount(0);
 
   // The tutor books what she "hears": the day + time from the calendar, the party size, the name — one wrong number.
   const w = await wants(sp);
@@ -134,13 +140,18 @@ test('book by phone: the tutor takes the booking, Confirm scores every field on 
     await expect(p.locator('[data-testid="booking-check-row"][data-field="day"]')).toContainText('日期');
   }
   await expect(sp.getByTestId('activity-score')).toHaveText('✓ 3/4');
-  // After Confirm the card shows its Chinese — the answer key.
-  await expect(sp.getByTestId('booking-card')).toHaveAttribute('data-lang', 'zh');
+  // 🎲 3/4 = ★★ (≥ 70%) — a new best.
+  await expect(sp.getByTestId('activity-stars')).toHaveAttribute('data-stars', '2');
+  await expect(sp.getByTestId('activity-new-best')).toBeVisible();
+  // After Confirm the card shows both languages — the answer key.
+  await expect(sp.getByTestId('booking-card')).toHaveAttribute('data-lang', 'both');
   await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(4);
 
   // Next call: harder (seven fields), the form empty again.
   await sp.getByTestId('activity-next').click();
   for (const p of [tp, sp]) await expect(p.getByTestId('booking-view')).toHaveAttribute('data-round', '1', { timeout: 10000 });
+  await expect(sp.getByTestId('booking-card')).toHaveAttribute('data-lang', 'en');
+  await expect(sp.locator('[data-testid="booking-card-line"] .bk-hz')).toHaveCount(0);
   await expect(tp.getByTestId('booking-field')).toHaveCount(7);
   await expect(tp.locator('[data-testid="booking-field"][data-filled="1"]')).toHaveCount(0);
 
@@ -174,7 +185,7 @@ test('book by phone alone: a solo test call shows the card and the console side 
   await expect(page.getByTestId('booking-solo-caller')).toBeVisible();
   await expect(page.getByTestId('booking-solo-staff')).toBeVisible();
   await expect(page.getByTestId('activity-role')).toHaveText('Both sides');
-  await expect(page.getByTestId('booking-card')).toContainText('江边酒店');
+  await expect(page.getByTestId('booking-card')).toContainText('Riverside Hotel');
   const w = await wants(page);
   await chip(page, 'checkin', w.checkin.want).click();
   await chip(page, 'checkout', w.checkout.want).click();

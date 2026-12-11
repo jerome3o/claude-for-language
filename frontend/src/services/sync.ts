@@ -19,6 +19,7 @@ import { writeStudyBudget } from './studyBudget';
 import { writeNewCardOrder } from './newCardOrder';
 import { writeDayRolloverHour } from './studyDay';
 import { writeSentenceStyle } from './sentenceStyle';
+import { writeToneCheckMode } from './toneCheck';
 import {
   db,
   LocalDeck,
@@ -54,6 +55,7 @@ import { flushAudioLessonFeedback } from './audioLessonFeedback';
 import { flushRecapAdds } from './wordRecap';
 import { flushFeedback } from './feedback';
 import { flushConversationSessions } from './conversation/sessions';
+import { flushInPersonAudio } from './inPerson/recording';
 import { flushClaudeOutbox } from './claudeThreads';
 import { applyPendingNotePrefs, uploadPendingNotePrefs } from './longTerm';
 import { syncPictureHunts } from './pictureHunts';
@@ -123,6 +125,7 @@ interface SyncChangesResponse {
   day_rollover_hour?: number | null;
   /** "Example sentence style" (shared/study/sentenceStyle.ts); older servers omit it. */
   sentence_style?: string | null;
+  tone_check?: string | null;
   /** Every folder of the account (all kinds), sent whole; older servers omit it. */
   folders?: Folder[] | null;
   /** "⚡ Study it today": every active bump, sent whole (shared/decks/bumps.ts). */
@@ -649,6 +652,13 @@ class SyncService {
       console.error('[Sync] Conversation upload failed:', err);
     }
     try {
+      // 🤝 In-person games' recordings (docs/IN_PERSON_GAMES.md "Recording"); one PUT per game, replacing.
+      const ip = await flushInPersonAudio();
+      if (ip.sent > 0) console.log('[Sync] In-person recordings uploaded:', ip.sent);
+    } catch (err) {
+      console.error('[Sync] In-person recording upload failed:', err);
+    }
+    try {
       // In-app feedback written offline (docs/FEEDBACK.md); idempotent by client id.
       const feedback = await flushFeedback();
       if (feedback.sent > 0) console.log('[Sync] Feedback sent:', feedback.sent);
@@ -783,6 +793,8 @@ class SyncService {
     if ('day_rollover_hour' in changes) writeDayRolloverHour(changes);
     // "Example sentence style": shown by Settings offline (the server writes the sentences).
     if ('sentence_style' in changes) writeSentenceStyle(changes);
+    // "Tone check": how spoken answers are judged, offline too.
+    if ('tone_check' in changes) writeToneCheckMode(changes);
     // Folders (decks / lessons / readers): a short list, replaced whole.
     if (changes.folders) await replaceLocalFolders(changes.folders).catch(err => console.error('[Sync] Folders failed:', err));
     // "⚡ Study it today": the server's pocket, this device's pending changes on top.

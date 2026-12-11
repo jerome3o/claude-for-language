@@ -44,6 +44,8 @@ import {
 import { closePiece, forceClosePieces, listPieces, registerPiece, storeChunk } from '../services/calls/recording';
 import { advanceCallProcessing, reprocessCall } from '../services/calls/processing';
 import { listCallActivities } from '../services/calls/activities';
+import { callStudentId, listGameBests } from '../services/calls/game-bests';
+import { listGameFeedback, pickGameRound, recordGameRound } from '../services/calls/game-feedback';
 import { checkStructureUse, lessonGoals } from '../services/calls/goals';
 import { lessonPlanOf } from '../services/calls/lesson-plan';
 import { matchStructure } from '@shared/calls';
@@ -134,7 +136,7 @@ calls.get('/calls/:id', async (c) => {
     // other, shared/calls/lessons.ts): transcript, recordings, board, chat and the one report.
     const material = call.lesson_id ? await lessonMaterial(c.env.DB, call.lesson_id) : null;
     const lessonCallIds = material ? material.calls.map((x) => x.id) : [call.id];
-    const [participants, pieces, segments, activities, goals, lessonPlan] = await Promise.all([
+    const [participants, pieces, segments, activities, goals, lessonPlan, gameFeedback] = await Promise.all([
       getParticipants(c.env.DB, call),
       listPieces(c.env.DB, ...lessonCallIds),
       material
@@ -146,6 +148,7 @@ calls.get('/calls/:id', async (c) => {
       listCallActivities(c.env.DB, lessonCallIds).catch(() => []),
       lessonGoals(c.env.DB, lessonCallIds).catch(() => []),
       lessonPlanOf(c.env.DB, lessonCallIds).catch(() => null),
+      listGameFeedback(c.env.DB, lessonCallIds).catch(() => []),
     ]);
     const { board_json, chat_json, summary_json, board_text, diagnostics_json, lesson_plan_json: _plan, ...rest } = call;
     const lessonReport = material?.lesson.summary_json ?? null;
@@ -186,6 +189,8 @@ calls.get('/calls/:id', async (c) => {
       goals,
       /** 📋 This lesson's checklist (shared/calls/lessonPlan.ts; null = none): done in any call of the lesson = done. */
       lesson_plan: lessonPlan,
+      /** 🎲 Game feedback for the lesson's in-call games (shared/call-activities/gameFeedback.ts), oldest first. */
+      game_feedback: gameFeedback,
       pieces: await Promise.all(pieces.map(async (p) => ({
         id: p.id,
         call_id: p.call_id,
@@ -208,6 +213,36 @@ calls.get('/calls/:id', async (c) => {
 });
 
 // A recap of the lesson (the MCP get_lesson_for_recap → a composed audio lesson): call members only (404).
+/** 🎲 The call's student's best per game (the games menu's ★): to him, or to his tutor. */
+calls.get('/calls/:id/game-bests', async (c) => {
+  try {
+    const me = c.get('user').id;
+    const call = await requireCall(c.env.DB, c.req.param('id'), me);
+    const studentId = await callStudentId(c.env.DB, call, me);
+    return c.json({ student_id: studentId, bests: await listGameBests(c.env.DB, studentId) });
+  } catch (error) {
+    return errorResponse(c, error, 'Failed to load game scores');
+  }
+});
+
+/**
+ * 🎲 Game feedback (services/calls/game-feedback.ts): a finished game round from the student's device — what his mic
+ * heard him say, his English stretches → { verdict: good | later | none, waiting }. Only the call's student (a member
+ * who isn't the relationship's tutor; a solo call: the caller) — his tutor's speech is not checked.
+ */
+calls.post('/calls/:id/game-feedback', async (c) => {
+  try {
+    const me = c.get('user').id;
+    const call = await requireCall(c.env.DB, c.req.param('id'), me);
+    if ((await callStudentId(c.env.DB, call, me)) !== me) return c.json({ error: 'Only the student’s rounds get game feedback' }, 403);
+    const picked = pickGameRound(await c.req.json().catch(() => null));
+    if ('problem' in picked) return c.json({ error: picked.problem }, 400);
+    return c.json(await recordGameRound(c.env, call, me, picked.round));
+  } catch (error) {
+    return errorResponse(c, error, 'Failed to check the round');
+  }
+});
+
 calls.get('/calls/:id/recap', async (c) => {
   try {
     const max = Number(c.req.query('max_segments'));

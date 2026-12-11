@@ -113,7 +113,7 @@ export type ClientMessage =
    * running one), act in the running one (`session_id` must match), close it (its result is kept
    * with the lesson). The room runs the state machine and answers with `activity` to everyone.
    */
-  | { type: 'activity_start'; activity_id: string }
+  | { type: 'activity_start'; activity_id: string; /** 🇨🇳 Chinese only: English costs a round a star (the games-menu switch). */ chinese_only?: boolean }
   | { type: 'activity_action'; session_id: string; action: ActivityAction }
   | { type: 'activity_close'; session_id?: string }
   /**

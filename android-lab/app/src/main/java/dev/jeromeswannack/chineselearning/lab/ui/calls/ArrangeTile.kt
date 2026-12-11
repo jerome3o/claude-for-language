@@ -10,10 +10,23 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -76,8 +89,10 @@ import dev.jeromeswannack.chineselearning.lab.ui.theme.Palette
 
 /*
  * Arrange the room (摆一摆) — web components/calls/activities/ArrangeView.tsx; docs/VIDEO_CALLS.md
- * "In-call activities → Arrange the room". The arranger (a) drags the round's things from the tray into
- * the room (or taps one, then the room); while dragging, its spot goes to the room every LIVE_MS so the
+ * "In-call activities → Arrange the room". The arranger (a) taps a thing in the tray (it lifts), then the
+ * spot in the room — or drags it in; a finger carries the thing LIFT above the fingertip so it stays in sight,
+ * and the tray is one row that scrolls sideways (a sideways swipe scrolls, an upward drag lifts a thing out).
+ * Tapping a placed thing picks it up: tap the room to move it. While dragging, its spot goes to the room every LIVE_MS so the
  * guide (b) sees his board move next to her target and the sentences she can say. Check (either) rings
  * the wrong things on both screens with a ghost where they belong. Solo: both sides at once.
  *
@@ -89,6 +104,12 @@ private val INK = Color(0xFF3D3A35)
 private val RIGHT = Palette.Good
 private val WRONG = Palette.Again
 private val ACCENT = Color(0xFF4F46E5)
+
+/** A finger carries the thing this far above the fingertip (web LIFT_PX = 56 CSS px), so it stays in sight. */
+private val LIFT = 56.dp
+
+/** A placed thing is easy to hit: this margin (board units) round its box (web `.arr-hit`, 2.5). */
+private const val HIT_MARGIN = 2.5f
 
 /** "#rrggbb" → Color (anything else: the ink). */
 private fun hex(s: String): Color {
@@ -221,7 +242,7 @@ private fun Thumb(p: ArrangePiece, size: Int = 44) {
 
 /** The arrange body: my side (solo: both, side by side when there is room). */
 @Composable
-internal fun ArrangeBody(s: ActivitySession, me: String, role: String, actions: ActivityActions, wide: Boolean) {
+internal fun ArrangeBody(s: ActivitySession, me: String, role: String, actions: ActivityActions, wide: Boolean, initialSel: String? = null) {
     val spec = s.spec
     val solo = s.roles.a == s.roles.b && s.roles.a == me
     val reveal = s.phase == ActivityPhases.REVEAL
@@ -246,7 +267,7 @@ internal fun ArrangeBody(s: ActivitySession, me: String, role: String, actions: 
         Text("${rounds.getOrNull(s.round)?.title.orEmpty()} · ${ArrangeRoom.roundPieces(spec, s.round).size} things", color = Lab.colors.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         val mayMove = s.phase == ActivityPhases.PLAY && CallActivities.mayAct(s, me, "arrange_move")
         if (solo) {
-            val arranger: @Composable (Modifier) -> Unit = { m -> Column(m.sidePanel()) { SideTitle("🧺 Arranger"); ArrangerSide(s, mayMove, ::act) } }
+            val arranger: @Composable (Modifier) -> Unit = { m -> Column(m.sidePanel()) { SideTitle("🧺 Arranger"); ArrangerSide(s, mayMove, ::act, initialSel) } }
             val guide: @Composable (Modifier) -> Unit = { m -> Column(m.sidePanel()) { SideTitle("🗣 Guide"); GuideSide(s, actions, live = false) } }
             if (wide) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 arranger(Modifier.weight(1f))
@@ -255,7 +276,7 @@ internal fun ArrangeBody(s: ActivitySession, me: String, role: String, actions: 
                 arranger(Modifier.fillMaxWidth())
                 guide(Modifier.fillMaxWidth())
             }
-        } else if (role == "a") ArrangerSide(s, mayMove, ::act)
+        } else if (role == "a") ArrangerSide(s, mayMove, ::act, initialSel)
         else GuideSide(s, actions, live = true)
 
         if (reveal && result != null) CheckResult(spec, s.round, s.data.board.orEmpty(), result.itemsRight ?: 0, result.itemsTotal ?: 0)
@@ -278,14 +299,17 @@ private data class DragState(val id: String, val fromTray: Boolean, val root: Of
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAction, ActivityFeel?) -> Unit) {
+private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAction, ActivityFeel?) -> Unit, initialSel: String? = null) {
     val spec = s.spec
     val reveal = s.phase == ActivityPhases.REVEAL
     val roomBoard = s.data.board.orEmpty()
     var labels by remember { mutableStateOf(false) }
-    var sel by remember(s.sessionId, s.round, s.phase) { mutableStateOf<String?>(null) }
+    var sel by remember(s.sessionId, s.round, s.phase) { mutableStateOf(initialSel) }
     var drag by remember { mutableStateOf<DragState?>(null) }
     var boardRect by remember { mutableStateOf(Rect.Zero) }
+    var sideOrigin by remember { mutableStateOf(Offset.Zero) }
+    val liftPx = with(LocalDensity.current) { LIFT.toPx() }
+    val thumbHalfPx = with(LocalDensity.current) { 28.dp.toPx() }
     var lastLive by remember { mutableStateOf(0L) }
     // Where I just put things, until the room's board agrees (null = I sent it back to the tray).
     val pending = remember(s.sessionId, s.round, s.phase) { mutableStateMapOf<String, ArrangePos?>() }
@@ -299,9 +323,14 @@ private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAct
     val h = (spec.room?.h ?: 70).toFloat()
     val pieces = ArrangeRoom.roundPieces(spec, s.round)
 
-    fun toBoard(root: Offset): Offset? {
+    /**
+     * The board spot under the finger ([root], root px; null off the room), the thing held [lift] px above
+     * it — kept on the board while the finger is on it, so lifting never drops a thing off the top edge.
+     */
+    fun toBoard(root: Offset, lift: Float = 0f): Offset? {
         if (boardRect.width <= 0f || !boardRect.contains(root)) return null
-        return Offset(((root.x - boardRect.left) / boardRect.width * ArrangeRoom.BOARD_W).coerceIn(0f, 100f), ((root.y - boardRect.top) / boardRect.height * h).coerceIn(0f, h))
+        val y = maxOf(boardRect.top, root.y - lift)
+        return Offset(((root.x - boardRect.left) / boardRect.width * ArrangeRoom.BOARD_W).coerceIn(0f, 100f), ((y - boardRect.top) / boardRect.height * h).coerceIn(0f, h))
     }
     fun place(id: String, at: Offset, r: Int, wantUnder: Boolean) {
         val x = ArrangeRoom.unit(at.x.toDouble())
@@ -315,7 +344,7 @@ private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAct
         act(ActivityAction.ArrangeRemove(id), ActivityFeel.TICK)
     }
     fun live(d: DragState) {
-        val at = toBoard(d.root) ?: return
+        val at = toBoard(d.root, liftPx) ?: return
         val now = System.currentTimeMillis()
         if (now - lastLive < ArrangeRoom.LIVE_MS) return
         lastLive = now
@@ -324,18 +353,25 @@ private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAct
         act(ActivityAction.ArrangeMove(d.id, x.toDouble(), y.toDouble(), d.r.toDouble(), d.under && ArrangeRoom.underFixtureAt(spec, x, y) != null), null)
     }
     fun drop(d: DragState) {
-        val at = toBoard(d.root)
+        val at = toBoard(d.root, liftPx)
         if (at != null) place(d.id, at, d.r, d.under) else if (!d.fromTray) remove(d.id)
         sel = null
     }
     val curBoard by rememberUpdatedState(board)
     val curSel by rememberUpdatedState(sel)
 
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { sideOrigin = it.positionInRoot() }) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (reveal) "Checked — see what moved." else if (mayMove) "Drag things into the room (or tap one, then tap the room)." else "Their room, live.",
-                color = Lab.colors.muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                when {
+                    reveal -> "Checked — see what moved."
+                    !mayMove -> "Their room, live."
+                    sel != null && board[sel] == null -> "Now tap the room where it goes."
+                    sel != null -> "Tap the room to move it there — or turn it, or send it back."
+                    else -> "Tap a thing, then tap the room — or drag it in."
+                },
+                color = Lab.colors.muted, fontSize = 13.sp, modifier = Modifier.weight(1f).testTag("arrange-hint"),
             )
             Box(
                 Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp)).background(if (labels) ACCENT else Lab.colors.faint)
@@ -344,12 +380,12 @@ private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAct
             ) { Text("字 Labels", color = if (labels) Color.White else Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
         }
         val dragging = drag
-        val ghostAt = dragging?.let { toBoard(it.root) }
+        val ghostAt = dragging?.let { toBoard(it.root, liftPx) }
         ArrangeBoard(
             spec, s.round,
             BoardView(
                 board = board, wrong = if (reveal) s.data.wrong.orEmpty() else null, labels = labels,
-                hide = dragging?.takeIf { !it.fromTray }?.id, selected = sel,
+                hide = dragging?.id, // its live copy on the room would double the ghost selected = sel,
                 ghost = if (dragging != null && ghostAt != null) Triple(dragging.id, ghostAt, dragging.r) else null,
             ),
             Modifier
@@ -366,7 +402,7 @@ private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAct
                         val hit = ArrangeRoom.roundPieces(spec, s.round).lastOrNull { p ->
                             val pos = curBoard[p.id] ?: return@lastOrNull false
                             val b = boxOf(p, pos.r)
-                            Math.abs(bx - pos.x) <= b.width / 2 + 1 && Math.abs(by - pos.y) <= b.height / 2 + 1
+                            Math.abs(bx - pos.x) <= b.width / 2 + HIT_MARGIN && Math.abs(by - pos.y) <= b.height / 2 + HIT_MARGIN
                         }
                         if (hit == null) {
                             // The room: with a thing selected, a tap puts it here; a drag scrolls the tile.
@@ -410,10 +446,16 @@ private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAct
         }
         if (!reveal) {
             val tray = pieces.filter { board[it.id] == null || (drag?.id == it.id && drag?.fromTray == true) }
-            FlowRow(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFFAF7F1)).border(2.dp, Color(0xFFD6CFC2), RoundedCornerShape(14.dp)).padding(8.dp).heightIn(min = 64.dp).testTag("arrange-tray"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            // One row that scrolls sideways (a sideways swipe scrolls it; an upward drag lifts a thing out),
+            // centred while it fits.
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFFAF7F1)).border(2.dp, Color(0xFFD6CFC2), RoundedCornerShape(14.dp)).testTag("arrange-tray"),
+            ) {
+            val viewport = maxWidth
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).widthIn(min = viewport).padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp).heightIn(min = 72.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (tray.isEmpty()) Text(if (mayMove) "Everything is in the room — say 好了 and Check." else "Everything is in the room.", color = Lab.colors.muted, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
                 for (p in tray) TrayPiece(
@@ -425,6 +467,18 @@ private fun ArrangerSide(s: ActivitySession, mayMove: Boolean, act: (ActivityAct
                     },
                 )
             }
+            }
+        }
+    }
+        // Off the room, the thing being dragged floats above the finger (on the room the board draws it).
+        val floating = drag
+        if (floating != null && toBoard(floating.root, liftPx) == null) {
+            val p = ArrangeRoom.piece(spec, floating.id)
+            if (p != null) Box(
+                Modifier.zIndex(5f).offset {
+                    IntOffset((floating.root.x - sideOrigin.x - thumbHalfPx).roundToInt(), (floating.root.y - sideOrigin.y - liftPx - thumbHalfPx).roundToInt())
+                }.alpha(0.9f),
+            ) { Thumb(p, 56) }
         }
     }
 }
@@ -434,7 +488,11 @@ private fun TrayPiece(p: ArrangePiece, labels: Boolean, selected: Boolean, lifti
     var origin by remember { mutableStateOf(Offset.Zero) }
     Column(
         Modifier
-            .widthIn(min = 56.dp).heightIn(min = 56.dp)
+            // Selected = lifted: up a little, a touch bigger, a shadow.
+            .offset(y = if (selected) (-6).dp else 0.dp)
+            .graphicsLayer { val k = if (selected) 1.06f else 1f; scaleX = k; scaleY = k }
+            .shadow(if (selected) 8.dp else 0.dp, RoundedCornerShape(12.dp))
+            .widthIn(min = 64.dp).heightIn(min = 64.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) Color(0xFFEEF2FF) else Color.White)
             .border(if (selected) 2.dp else 1.dp, if (selected) ACCENT else Color(0xFFD1D5DB), RoundedCornerShape(12.dp))
@@ -443,13 +501,28 @@ private fun TrayPiece(p: ArrangePiece, labels: Boolean, selected: Boolean, lifti
             .pointerInput(enabled, p.id) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    val slop = awaitTouchSlopOrCancellation(down.id) { c, _ -> c.consume() }
-                    if (slop == null) { onTap(); return@awaitEachGesture }
-                    var at = origin + slop.position
+                    // Not consumed until it's clearly a drag up / down: a sideways swipe is the tray's scroll.
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var total = Offset.Zero
+                    var last = down
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                        if (c.changedToUp()) {
+                            if (!c.isConsumed && total.getDistance() <= viewConfiguration.touchSlop) { c.consume(); onTap() }
+                            return@awaitEachGesture
+                        }
+                        if (c.isConsumed) return@awaitEachGesture
+                        total += c.positionChange()
+                        last = c
+                        if (total.getDistance() > viewConfiguration.touchSlop) {
+                            if (abs(total.x) > abs(total.y)) return@awaitEachGesture // sideways: let the tray scroll
+                            c.consume()
+                            break
+                        }
+                    }
+                    var at = origin + last.position
                     onDrag(at, false)
-                    drag(slop.id) { c ->
+                    drag(down.id) { c ->
                         c.consume()
                         at = origin + c.position
                         onDrag(at, false)

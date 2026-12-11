@@ -555,7 +555,6 @@ class CallController(
         if (!restore && gotMic) prefs.micOff = false
         if (!media.hasMic) diag("media", "microphone: ${(r.micProblem ?: MediaProblem.NO_DEVICE).name.lowercase()}")
         if (!media.hasCamera) diag("media", "camera: ${(r.cameraProblem ?: MediaProblem.NO_DEVICE).name.lowercase()}")
-        if (gotMic) updateGoalListening()
         if (gotMic && _state.value.phase == CallPhase.LIVE) diag("media", "microphone added mid-call")
         if (gotCam && _state.value.phase == CallPhase.LIVE) diag("media", "camera added mid-call")
         media.setMicEnabled(_state.value.micOn)
@@ -820,7 +819,6 @@ class CallController(
         if (finished) return
         finished = true
         _state.update { it.copy(phase = next, error = message ?: it.error) }
-        updateGoalListening()
         runCatching { deps.recorder.stop() }
         _state.update { it.copy(recording = false) }
         closeLink()
@@ -1065,7 +1063,6 @@ class CallController(
         prefs.micOff = !next
         _state.update { it.copy(micOn = next) }
         broadcastState { it.copy(mic = next) }
-        updateGoalListening()
     }
 
     /** Camera on / off. Without a camera it tries to add one. */
@@ -1251,7 +1248,7 @@ class CallController(
     }
 
     /** ⋯ → 🎲 Activities: start one (replaces a running one); the room answers with `activity` to both. */
-    fun startActivity(activityId: String, kind: String? = null) {
+    fun startActivity(activityId: String, kind: String? = null, chineseOnly: Boolean = false) {
         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
             "call.activity_start",
             mapOf(
@@ -1262,10 +1259,12 @@ class CallController(
                 // Numbers: the level the game opens on (the level played is in call.numbers_round).
                 "scene" to dev.jeromeswannack.chineselearning.lab.core.calls.CallActivities.find(activityId)?.let {
                     it.scene ?: it.venue ?: dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.DEFAULT_LEVEL.takeIf { _ -> it.kind == dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.NUMBERS }
+                        // 💰 / 🧾: the market / the set, from the id (night_market, antiques, dinner) — as the web.
+                        ?: it.id.replace(Regex("^(haggle|bill)-"), "").replace('-', '_').takeIf { _ -> it.kind == dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.HAGGLE || it.kind == dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.BILL }
                 },
             ),
         )
-        room?.send(CallProtocol.activityStart(activityId))
+        room?.send(CallProtocol.activityStart(activityId, chineseOnly))
     }
 
     /** Arrange the room: my Check came back with [right] of [total] pieces in place (`call.activity_check`). */
@@ -1283,6 +1282,51 @@ class CallController(
         dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
             "call.booking_confirm",
             mapOf("venue" to spec.venue, "round" to round, "right" to right, "total" to total, "role" to role),
+        )
+    }
+
+    /** 🚕 / 🏨 Errands: my Done came back with [right] of [total] details right (`call.errand_done`). */
+    /** 🎲 Games menu: a category (or a search) was opened, with how many games it showed. */
+    fun gamesMenuOpened(category: String, count: Int) {
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.games_menu_open", mapOf("category" to category, "count" to count))
+    }
+
+    /** 🎲 A new best at a game was shown on this device ([role] a | b | solo). */
+    fun gameBest(kind: String, stars: Int, role: String) {
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.game_best", mapOf("activity_kind" to kind, "stars" to stars, "role" to role))
+    }
+
+    fun errandDone(round: Int, right: Int, total: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.errand_done",
+            mapOf("venue" to spec.venue, "round" to round, "right" to right, "total" to total, "role" to role),
+        )
+    }
+
+    /** 🎬 Scenario games: the summary was reached (`call.scenario_end`; from the host's device / the solo player). */
+    fun scenarioEnded(rounds: Int, right: Int, total: Int, stars: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.scenario_end",
+            mapOf("scenario" to spec.id, "rounds" to rounds, "right" to right, "total" to total, "stars" to stars, "role" to role),
+        )
+    }
+
+    /** 💰 Haggling: a round ended on a deal or a walk-away, from the device that ended it (`call.haggle_end`). */
+    fun haggleEnded(round: Int, outcome: String, stars: Int, pct: Int, role: String) {
+        val spec = _state.value.activity?.spec ?: return
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.haggle_end",
+            mapOf("market" to spec.id.removePrefix("haggle-").replace('-', '_'), "round" to round, "outcome" to outcome, "stars" to stars, "pct" to pct, "role" to role),
+        )
+    }
+
+    /** 🧾 Paying the bill: the friend ended a round (`call.bill_end`; payer a | b | aa). */
+    fun billEnded(round: Int, payer: String, goalMet: Boolean, used: Int, total: Int, role: String) {
+        dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track(
+            "call.bill_end",
+            mapOf("round" to round, "payer" to payer, "goal_met" to goalMet, "used" to used, "total" to total, "role" to role),
         )
     }
 
@@ -1614,92 +1658,16 @@ class CallController(
         return room?.send(CallProtocol.lessonPlan(action)) ?: false
     }
 
-    // ------------------------------------------------------------ 🎯 structures to use (core CallGoals)
+    // ------------------------------------------------------------ 🎯 structures to use (removed Dec 2026)
 
-    private var goalsAutoOpened = false
-    private val goalsChecked = HashSet<String>()
-
-    /** The room's list changed: a structure just used chimes (both phones) and flashes the chip; the student's sheet opens once. */
+    /**
+     * The room still sends its `goals` list (the server data stays so nothing breaks), but the call no longer
+     * shows, opens, chimes, listens for or checks it (Jerome: "confusing — I don't use it"). Kept in state only.
+     */
     private fun goalsArrived(goals: CallGoals.Goals?, welcome: Boolean = false) {
         val before = _state.value.goals
         if (goals != null && before != null && !welcome && goals.v < before.v) return
         _state.update { it.copy(goals = goals) }
-        if (goals != null && before != null && !welcome) {
-            val was = before.goals.filter { it.status == CallGoals.Status.USED }.map { it.id }.toSet()
-            val fresh = goals.goals.filter { it.status == CallGoals.Status.USED && it.id !in was }
-            if (fresh.isNotEmpty()) {
-                if (_state.value.callSounds) deps.chime(CallChime.Kind.GOAL)
-                val flash = BoardNotice(now(), "🎯")
-                _state.update { it.copy(goalsFlash = flash) }
-                scope.launch { delay(3_000); _state.update { if (it.goalsFlash == flash) it.copy(goalsFlash = null) else it } }
-                for (g in fresh) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.goals_tick", mapOf("by" to (g.used?.by ?: "auto"), "mine" to _state.value.goalsMine, "source" to g.source))
-            }
-        }
-        val s = _state.value
-        if (!goalsAutoOpened && s.goalsMine && (goals?.goals?.isNotEmpty() == true)) {
-            goalsAutoOpened = true
-            _state.update { it.copy(goalsOpen = true) }
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.goals_open", mapOf("how" to "auto", "role" to "student", "goals" to (goals.goals.size)))
-        }
-        runGoalChecks()
-        updateGoalListening()
-    }
-
-    /** Add / remove / move (anyone), tick / untick (the tutor); the room checks and answers `goals` to both. */
-    fun goalsAction(action: CallGoals.Action): Boolean {
-        when (action) {
-            is CallGoals.Action.Add -> dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.goals_add", mapOf("fixed" to (CallGoals.parseGoalPattern(action.text)?.second?.size ?: 0)))
-            is CallGoals.Action.Remove, is CallGoals.Action.Move, is CallGoals.Action.Untick -> dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.goals_edit", mapOf("action" to action.kind))
-            else -> {}
-        }
-        return room?.send(CallProtocol.goals(action)) ?: false
-    }
-
-    fun setGoalsOpen(open: Boolean, how: String = "chip") {
-        val s = _state.value
-        if (open && !s.goalsOpen) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.goals_open", mapOf("how" to how, "role" to if (s.goalsMine) "student" else "tutor", "goals" to (s.goals?.goals?.size ?: 0)))
-        _state.update { it.copy(goalsOpen = open) }
-    }
-
-    /** One of his utterances (the listener, off the main thread): the goals it holds go to the room as `heard`. */
-    fun goalUtterance(text: String) {
-        val goals = _state.value.goals ?: return
-        if (!_state.value.goalsMine) return
-        for (g in CallGoals.goalsHeardIn(text, goals.goals).take(2)) room?.send(CallProtocol.goals(CallGoals.Action.HeardIt(g.id, text)))
-    }
-
-    /** Every goal being checked with my sentence: one check each → `checked` (no answer = the words' match counts). */
-    private fun runGoalChecks() {
-        val s = _state.value
-        if (!s.goalsMine || s.phase != CallPhase.LIVE) return
-        for (g in s.goals?.goals.orEmpty()) {
-            val text = g.checking?.text ?: continue
-            if (g.status != CallGoals.Status.CHECKING || !goalsChecked.add("${g.id}\u0000$text")) continue
-            scope.launch {
-                val started = now()
-                val verdict = runCatching { deps.checkGoal(g, text) }.getOrNull()
-                dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.goals_check", mapOf("ok" to (verdict ?: true), "cached" to false, "answered" to (verdict != null), "ms" to (now() - started)))
-                room?.send(CallProtocol.goals(CallGoals.Action.Checked(g.id, text, verdict ?: true)))
-            }
-        }
-    }
-
-    /** Listen only on the student's own phone, live, with an open goal and the mic on (core CallGoals.goalListenStatus). */
-    private fun updateGoalListening() {
-        val listener = deps.goalListener ?: return
-        val s = _state.value
-        val status = s.goalsListen
-        val listen = !finished && (status == "listening" || status == "unavailable")
-        if (listen) listener.start(
-            onUtterance = { text -> scope.launch { goalUtterance(text) } },
-            onState = { st -> scope.launch {
-                _state.update { it.copy(goalsListener = st) }
-                if (st == "listening" || st == "unavailable") dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.goals_listen", mapOf("state" to st, "reason" to null))
-            } },
-        ) else {
-            listener.stop()
-            if (s.goalsListener != "idle") _state.update { it.copy(goalsListener = "idle") }
-        }
     }
 
     // ------------------------------------------------------------ lesson materials (round 4 PR 5)

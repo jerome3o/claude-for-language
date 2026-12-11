@@ -55,6 +55,8 @@ Each note has a **History** button showing:
 - `PUT /api/profile/study-budget` - `{ new_cards_per_day?, secondary_cards_per_day? }` the account's global daily new-card budget (0–200, `null` = default; 400 with `problems`) → `StudyBudgetInfo`; current values on `/api/auth/me` and `/api/sync/changes` (`study_budget`)
 - `PUT /api/profile/day-rollover` - `{ day_rollover_hour: 0–6 | null }` (null = the default, 4 am; 400 + `problems`) → `{ day_rollover_hour, is_default }`; on `/api/auth/me` and `/api/sync/changes` as `day_rollover_hour` (docs/STUDY_SESSION.md "When does a new day start")
 - `PUT /api/profile/sentence-style` - `{ sentence_style: 'standard' | 'everyday' | 'casual' | null }` (null = the default, everyday; 400 + `problems`) → `{ sentence_style, is_default }`; on `/api/auth/me` and `/api/sync/changes` as `sentence_style`. New example sentences only (docs/STUDY_SESSION.md "Example sentence style")
+- `PUT /api/profile/tone-check` - `{ tone_check: 'fussy' | 'normal' | 'off' | null }` (null = the default, fussy; 400 + `problems`) → `{ tone_check, is_default }`; on `/api/auth/me` and `/api/sync/changes` as `tone_check` (docs/STUDY_SESSION.md "Tone check")
+- `POST /api/pronunciation/assess` - the live tone check of a spoken answer (`routes/pronunciation.ts`, `services/pronunciation/live-assess.ts`): multipart `file` (the take, ≤ 2 MB), `reference` (the expected hanzi, ≤ 60 characters, must hold Chinese), `mode` (fussy | normal; else the account's) → `{ checked: true, status, score, char_scores: [{ char, score, error, tone_suspect }], mode, result: { pass, chars: [{ char, score, issue: 'tone' | 'sound' | 'missing' | null }] } | null }` or `{ checked: false, reason: over_budget | busy | unsupported_audio | too_long | too_short | not_configured | failed }` (always 200 for those). Signed-in only, the caller's own take; cost guard `ai`; the Azure F0 guards are shared with the "Needs your ear" check (docs/RECORDING_REVIEW.md "Live tone check"); E2E stand-in first
 - `PUT /api/profile/new-card-order` - `{ new_characters_first?, new_words_first?, most_common_first?, sentences_last?, known_characters_english_first?, everyday_first?, new_words_by_ear? }` (true / false, null = that default) or `{ reset: true }` → `NewCardOrderInfo` (400 + `problems`); on `/api/auth/me` and `/api/sync/changes` as `new_card_order`
 - `GET|PUT /api/relationships/:relId/student-study-budget` - tutor only: the student's budget (+ `top_deck` for the hint) / set it `{ new_cards_per_day?, secondary_cards_per_day? }` (null = default) → `{ budget, changed, message_sent }`; posts a chat message from the tutor
 - `GET|PUT /api/profile` - The editable profile (`routes/profile.ts`, `services/profile.ts`, validation `shared/profile`): `{ name?, bio?, about?, time_zone? }` (400 + `problems`; `name: null` = back to the Google name) → `{ name, picture_url, picture_source: google|upload|none, name_custom, google_name, google_picture_url, bio, about, time_zone }`
@@ -190,6 +192,11 @@ Endpoints (rows live in `quests`):
 - `POST /api/quests/:id/complete` - Record a finished play-through (`{ moves }`)
 - `DELETE /api/quests/:id` - Delete a quest
 
+### Tone ear (`worker/src/routes/tone-ear.ts`, `services/tone-ear.ts`, page at `/practice/tones`; docs/TONES.md)
+
+- `GET /api/tone-ear/sentences` → `{ sets: [{ groupKey, sentences: [{ id, frame, fills: [{ hanzi, sentence, pinyin, translation }], ambiguous }] }], pending }` — every ready tone-mate group's In a sentence frames
+- `POST /api/tone-ear/sentences` → the same + `queued` — opening Tone ear: queues the groups without frames (his exact tone mates, studied first, at most 6 a day) on the `sentence-set-queue` (`{ kind: 'tone_ear' }`); cost guard `ai`; E2E: written at once by the stand-in
+
 ### Picture hunt (看图找词; `worker/src/services/picture-hunt.ts`, `routes/picture-hunts.ts`, page at `/picture-hunt`, play at `/picture-hunt/:id`)
 Type the Chinese names of things in a picture; each right answer lights up that object. Built like quests on
 **`picture-hunt-queue`** (`runPictureHuntJob`, `progress` breadcrumb, stale builds marked failed after 20 min, Retry):
@@ -213,6 +220,13 @@ add-as-card goes through `POST /api/decks/:id/notes` (content service). E2E seed
 - `POST /api/picture-hunts` `{ prompt, deck_ids?, use_learning_words? }` → 202 · `POST /api/picture-hunts/upload?caption=` (raw JPEG/PNG/WebP or multipart `picture`, ≤ 6 MB) → 202 — both 503 without `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`
 - `POST /api/picture-hunts/:id/retry` · `DELETE /api/picture-hunts/:id` (plays + picture)
 - `POST /api/picture-hunts/plays` `{ plays }` → `{ accepted, stored, rejected, hunts }` (idempotent by play id)
+
+### Scheduled lessons (`worker/src/routes/scheduled-lessons.ts`; docs/VIDEO_CALLS.md "Scheduled lessons")
+Planned lesson times of a tutor relationship — they only decide when the "📞 Lesson with <name> now · Join" banner shows.
+- `GET /api/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — mine (either side) in every active relationship, not ended yet
+- `GET /api/relationships/:relId/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — either side of that relationship
+- `POST /api/relationships/:relId/scheduled-lessons` `{ starts_at | date + time + time_zone, duration_minutes?, note?, repeat_weekly_count?, time_zone? }` → 201 `{ lessons }` (tutor only)
+- `PATCH /api/scheduled-lessons/:id` `{ starts_at | date + time + time_zone, duration_minutes?, note? }` → `{ lesson }` · `DELETE /api/scheduled-lessons/:id` (tutor only)
 
 ### Debug reports: web app vs Lab app (`worker/src/routes/debug-reports.ts`, `services/debug-reports.ts`, `shared/debug/`)
 When the two apps disagree about what is due, each uploads a **study-state report** built from its

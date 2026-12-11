@@ -5,7 +5,7 @@
  */
 
 import { requestCallReload } from '../../../services/calls/callReload';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, createContext, lazy, useContext, useEffect, useRef, useState } from 'react';
 import {
   blanksFor,
   builtText,
@@ -23,7 +23,6 @@ import {
   type RoleplaySpec,
   wordsYouNeeded,
 } from '@shared/call-activities';
-import { AddChunkModal } from '../../AddChunkModal';
 import { track } from '../../../services/analytics';
 import { answerDiff } from '@shared/cards/answer-diff';
 import { AnswerDiffChars } from '../../study/AnswerDiff';
@@ -31,6 +30,16 @@ import { ReviewView } from './ReviewView';
 import { ArrangeView } from './ArrangeView';
 import { BookingView } from './BookingView';
 import { NumbersView } from './NumbersView';
+import { ErrandView } from './ErrandView';
+import { HaggleView } from './HaggleView';
+import { BillView } from './BillView';
+import { ScenarioView } from './ScenarioView';
+
+// Lazy: the 🤝 in-person guest page (no account) renders these views and never adds a card.
+const AddChunkModal = lazy(() => import('../../AddChunkModal').then((m) => ({ default: m.AddChunkModal })));
+
+/** 🤝 The in-person guest page (docs/IN_PERSON_GAMES.md): no account, so no "+ Add as card". */
+export const ActivityGuestContext = createContext(false);
 
 export interface BodyProps {
   session: ActivitySession;
@@ -78,6 +87,14 @@ export function ActivityBody(p: BodyProps) {
       return <BookingView {...p} spec={p.session.spec} />;
     case 'numbers':
       return <NumbersView {...p} spec={p.session.spec} />;
+    case 'errand':
+      return <ErrandView {...p} spec={p.session.spec} />;
+    case 'haggle':
+      return <HaggleView {...p} spec={p.session.spec} />;
+    case 'bill':
+      return <BillView {...p} spec={p.session.spec} />;
+    case 'scenario':
+      return <ScenarioView {...p} spec={p.session.spec} />;
     default:
       // A kind from a newer room: never crash — say so.
       return (
@@ -164,6 +181,7 @@ function DescribeView({ session: s, role, act, can, speak, spec }: BodyProps & {
  */
 export function NeededWords({ session, round, where }: { session: ActivitySession; round?: number; where: 'round' | 'summary' }) {
   const words = wordsYouNeeded(session, round);
+  const guest = useContext(ActivityGuestContext);
   const [adding, setAdding] = useState<NeededWord | null>(null);
   const [added, setAdded] = useState<Set<string>>(() => new Set());
   if (words.length === 0) return null;
@@ -175,13 +193,16 @@ export function NeededWords({ session, round, where }: { session: ActivitySessio
           <li key={w.hanzi} className={`act-needed-row ${w.kind}`} data-testid="needed-word" data-kind={w.kind}>
             <span className="act-needed-hanzi">{w.hanzi}</span>
             <span className="act-needed-gloss">{[w.pinyin, w.english].filter(Boolean).join(' · ')}</span>
-            <button type="button" className="act-needed-add" onClick={() => setAdding(w)} disabled={added.has(w.hanzi)} data-testid="needed-word-add">
-              {added.has(w.hanzi) ? '✓ Added' : '+ Add as card'}
-            </button>
+            {!guest && (
+              <button type="button" className="act-needed-add" onClick={() => setAdding(w)} disabled={added.has(w.hanzi)} data-testid="needed-word-add">
+                {added.has(w.hanzi) ? '✓ Added' : '+ Add as card'}
+              </button>
+            )}
           </li>
         ))}
       </ul>
-      {adding && (
+      {adding && !guest && (
+        <Suspense fallback={null}>
         <AddChunkModal
           source="other"
           deckSource="practice"
@@ -192,6 +213,7 @@ export function NeededWords({ session, round, where }: { session: ActivitySessio
             track('call.activity_word_add', { activity_kind: session.spec.kind, word_kind: adding.kind, where });
           }}
         />
+        </Suspense>
       )}
     </div>
   );

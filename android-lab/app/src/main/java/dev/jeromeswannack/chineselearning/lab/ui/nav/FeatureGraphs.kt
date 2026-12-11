@@ -1,5 +1,6 @@
 package dev.jeromeswannack.chineselearning.lab.ui.nav
 
+import dev.jeromeswannack.chineselearning.lab.ui.inperson.inPersonGraph
 import dev.jeromeswannack.chineselearning.lab.ui.conversation.conversationGraph
 import dev.jeromeswannack.chineselearning.lab.ui.cardcontrols.heldCardsGraph
 import androidx.navigation.NavGraphBuilder
@@ -29,6 +30,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.teaching.teachingGraph
 import dev.jeromeswannack.chineselearning.lab.ui.teaching.homeworkLibraryGraph
 import dev.jeromeswannack.chineselearning.lab.ui.strokes.strokesGraph
 import dev.jeromeswannack.chineselearning.lab.ui.dates.datesGraph
+import dev.jeromeswannack.chineselearning.lab.ui.toneear.toneEarGraph
 import dev.jeromeswannack.chineselearning.lab.ui.quests.questsGraph
 import dev.jeromeswannack.chineselearning.lab.ui.coach.coachGraph
 import dev.jeromeswannack.chineselearning.lab.ui.claude.claudeThreadGraph
@@ -73,6 +75,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     chatGraph(nav)          // "/connections/:relId/chat/:convId" E
     strokesGraph(nav)       // "/practice/strokes" H
     datesGraph(nav)         // "/practice/dates"  📅 Dates by ear
+    toneEarGraph(nav)       // "/practice/tones"  🎧 Tone ear
     lessonsGraph(nav)       // "/lessons", "/lesson-attempts"  B
     lessonReplayGraph(nav)  // "/lessons/:id/play" (▶ Do it again / ▶ Start)
     revisionPoolGraph(nav)  // "/revision" (🔁 Today's revision)
@@ -81,6 +84,7 @@ fun NavGraphBuilder.featureGraphs(nav: LabNav) {
     coachGraph(nav)         // "/coach"      H
     analyzeGraph(nav)       // "/analyze"    H
     callsGraph(nav)         // "/calls", "/calls/:id/review"  J
+    inPersonGraph(nav)      // "/in-person", "/in-person/:id" — 🤝 Games in person (docs/IN_PERSON_GAMES.md)
     profileGraph(nav)       // "/profile"     D
     pictureHuntGraph(nav)   // "/picture-hunt", "/picture-hunt/:id"  H
     todayGraph(nav)         // "/today/lessons[/:id]", "/today/reader" — Lab-only today split

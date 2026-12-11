@@ -213,7 +213,7 @@ describe('CallRoom: 📋 this lesson', () => {
   it('welcome carries the checklist; finishing Book by phone ticks it for both; a hand tick by either; saved; the next call of the lesson carries it on', async () => {
     const { room, join, say, welcome } = await openRoom('c1');
     const w = await welcome(STUDENT);
-    expect(w.lesson_plan!.items.map((i) => [i.id, i.done])).toEqual([['numbers', null], ['directions', null], ['booking', null]]);
+    expect(w.lesson_plan!.items.map((i) => [i.id, i.done])).toEqual([['numbers', null], ['directions', null], ['booking', null], ['errand', null], ['haggle', null], ['bill', null]]);
     const t = join(TUTOR, 'ct');
     const s = join(STUDENT, 'cs');
     // Started (from the checklist or the picker): not done yet.

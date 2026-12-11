@@ -19,12 +19,27 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario'];
 
 export type ActivityRole = 'a' | 'b';
-export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate';
+/** 'advanced' (高, HSK5+) came with the scenario games (Dec 2026). */
+export type ActivityLevel = 'beginner' | 'elementary' | 'intermediate' | 'advanced';
+
+/** Picker sub-menu a game sits in. Life (生活) categories, travel (旅游), and drills (练习: numbers, quizzes…). */
+export type GameCategory =
+  | 'social' // 基本交际 Meeting people
+  | 'food' // 吃饭 Eating & drinking
+  | 'shopping' // 购物 Shopping & paying
+  | 'transport' // 交通 Getting around
+  | 'home' // 住 Home & housing
+  | 'health' // 健康 Health
+  | 'services' // 办事 Errands & services (bank, SIM, post, haircut, gym)
+  | 'school_work' // 学校和工作 School & work
+  | 'seasons' // 天气和节日 Weather & festivals
+  | 'travel' // 旅游 A trip to China (ordered by travel_step 1–14)
+  | 'drills'; // 练习 Word & number games (the older non-scenario kinds)
 
 /** A word / phrase with its reading and meaning. */
 export interface ActivityWord {
@@ -47,6 +62,10 @@ interface SpecBase {
   role_names: { a: string; b: string };
   /** The role the tutor takes when the session starts (the student gets the other). */
   tutor_role: ActivityRole;
+  /** The picker sub-menu (./menu.ts `gameCategoryOf`; the older specs get theirs from `GAME_CATEGORY_BY_ID`). */
+  category?: GameCategory;
+  /** 1–14: where on the trip a `travel` game sits (the travel menu is ordered by it). */
+  travel_step?: number;
 }
 
 /** A describes the thing in Chinese (without saying it); B picks it from up to `DESCRIBE_OPTION_COUNT`. */
@@ -376,7 +395,277 @@ export interface NumbersDone {
   ok: boolean;
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec;
+// ------------------------------------------------------------------ errands (🚕 打滴滴 · 🏨 酒店入住 / 退房)
+
+/** How an errand form field is filled in: an option, several options, typed digits / a number plate / a surname. */
+export type ErrandFieldType = 'choice' | 'multi' | 'digits' | 'plate' | 'surname';
+
+/** An option of a choice / multi field, or a thing in the scenario's data (a colour, a room type, a minibar drink…). */
+export interface ErrandOption extends ActivityWord {
+  id: string;
+  /** Hotel: a room's price a night / a minibar item's price (yuan). */
+  price?: number;
+  /** How the card says it when it differs from the label (无烟 → "无烟房", 空调 → "房间的空调坏了"). */
+  say?: ActivityWord;
+}
+
+/** A place a Didi picks you up at (a park, a museum…): its gates / doors on a small map. */
+export interface ErrandSpot {
+  id: string;
+  /** "北门" — the gate / door. */
+  name: ActivityWord;
+  /** "地铁站A口旁边" — what is next to it. */
+  near: ActivityWord;
+  /** On the console's map (0–100 each way; the place is the block in the middle). */
+  x: number;
+  y: number;
+  /** A car may stop here (a bus stop / a no-stopping gate may not). */
+  stop: boolean;
+  /** Why a car can't stop here ("是公交车站"). */
+  why?: ActivityWord;
+}
+
+export interface ErrandPlace {
+  id: string;
+  name: ActivityWord;
+  spots: ErrandSpot[];
+}
+
+/** One task (a round): what kind of call it is — the venue's deal makes the details (`errandDeal`). */
+export interface ErrandTask {
+  title: string;
+  title_zh: string;
+  /** didi: arrived | wrong_pin | no_stop · hotel: checkin | requests | problem | checkout | bill. */
+  mode: string;
+}
+
+/**
+ * 🚕 打滴滴 / 🏨 酒店入住·退房 — a real-life errand on the phone / at the desk: the STUDENT (a) has a task card
+ * in ENGLISH (💡 peeks at the Chinese; the Chinese is the answer key after the check) and notes what he
+ * finds out; the TUTOR (b) has a console in Chinese (the order and the car with a map / the arrivals, the
+ * room and the bill) and fills in what the student tells them. Done → both forms checked on both screens.
+ * Every task is dealt per session (`errandDeal`). Rules: ./errand.ts; data: ./errand-scenarios.ts.
+ */
+export interface ErrandSpec extends SpecBase {
+  kind: 'errand';
+  /** didi | hotel (the deal, analytics, the summary). */
+  venue: string;
+  /** The business (fictional): 滴滴打车 / 江边酒店. */
+  business: ActivityWord;
+  /** The student's card title, ENGLISH first ("Your Didi is here — the driver is calling"). */
+  card_title: ActivityWord;
+  /** The console's title (Chinese first). */
+  console_title: ActivityWord;
+  /** The role badges ("You're the passenger" / "You're the driver"). */
+  badges: { a: string; b: string };
+  tasks: ErrandTask[];
+  /** The tutor's phrasebook (Chinese first). */
+  staff_phrases: ActivityWord[];
+  /** Useful sentences for the student (English first; the Chinese behind 💡). */
+  caller_phrases: ActivityWord[];
+  // ---- didi
+  pickups?: ErrandPlace[];
+  destinations?: ErrandOption[];
+  colours?: ErrandOption[];
+  cars?: ErrandOption[];
+  /** Number-plate provinces (沪 Hù …). */
+  provinces?: ErrandOption[];
+  // ---- hotel
+  room_types?: ErrandOption[];
+  requests?: ErrandOption[];
+  minibar?: ErrandOption[];
+  problems?: ErrandOption[];
+}
+
+// ------------------------------------------------------------------ haggling at a market (讨价还价)
+
+/** 💰 haggle: a way to get the price down — the buyer's card says it in English, the Chinese is the answer key. */
+export interface HaggleTactic {
+  id: string;
+  emoji: string;
+  /** What to do, in English ("Say it's too expensive and ask for it cheaper"). */
+  english: string;
+  /** A little more on how (English). */
+  hint: string;
+  /** How to say it (the 💡 peek and the answer key). */
+  say: ActivityWord[];
+}
+
+/** 💰 haggle: one thing to buy (a round). Prices are whole yuan; the price on the board is the TOTAL for `item`. */
+export interface HaggleGood {
+  emoji: string;
+  /** What is bought, with its measure word / how many (一件T恤, 两把扇子). */
+  item: ActivityWord;
+  /** The buyer's card: what they want (English; the Chinese is the 💡 peek). */
+  want: ActivityWord;
+  /** The vendor's opening price. */
+  list: number;
+  /** The vendor's secret lowest price ("不能再低了"). */
+  floor: number;
+  /** The buyer's aim: this or less is a good deal. */
+  target: number;
+  /** The buyer's walk-away price: never pay more. */
+  limit: number;
+  /** The tactic the buyer's card asks for this round (a `HaggleTactic` id). */
+  tactic: string;
+  /** Vendor console: what makes you drop and how far (Chinese, English gloss). */
+  drops: ActivityWord[];
+  /** Vendor console: things to say back for this thing (Chinese). */
+  lines: ActivityWord[];
+}
+
+/**
+ * 💰 Haggling at a market (讨价还价, also 讲价): the BUYER (a, the student) has an English card — the thing,
+ * an aim and a walk-away price, a tactic to use; the VENDOR (b, the tutor) has a Chinese console — the opening
+ * price, the secret lowest price, what makes them drop, counter-offer lines. Both see one live price board
+ * (offers typed as numbers). A round ends on a deal (either accepts the other's last offer) or the buyer
+ * walking away; the score is how close the deal came to the vendor's floor. Rules: ./haggle.ts.
+ */
+export interface HaggleSpec extends SpecBase {
+  kind: 'haggle';
+  /** The market (夜市 night market…). */
+  market: ActivityWord;
+  goods: HaggleGood[];
+  tactics: HaggleTactic[];
+  /** Useful sentences for the buyer (the answer key's common part). */
+  buyer_phrases: ActivityWord[];
+  /** The vendor's phrasebook. */
+  vendor_phrases: ActivityWord[];
+}
+
+/** haggle: one offer on the price board — who (role) and how much (whole yuan). */
+export interface HaggleOffer {
+  by: ActivityRole;
+  price: number;
+}
+
+// ------------------------------------------------------------------ fighting to pay the bill (抢着买单)
+
+/** Who paid in the end: the guest (a, the student), the friend (b, the tutor), or split (AA). */
+export type BillPayer = 'a' | 'b' | 'aa';
+
+/** 🧾 bill: a strategy or gesture to win (or lose gracefully) the fight for the bill. */
+export interface BillStrategy {
+  id: string;
+  emoji: string;
+  /** What to do, in English ("Insist firmly that it's your treat"). */
+  english: string;
+  /** A gesture to go with it (English); '' = none. */
+  gesture: string;
+  /** How to say it in Chinese (the 💡 peek, the friend's tick list, the answer key) — the first is the main line. */
+  say: ActivityWord[];
+}
+
+/** 🧾 bill: one social situation (a round). */
+export interface BillSituation {
+  emoji: string;
+  /** 和同事吃饭 / Dinner with a colleague. */
+  title: ActivityWord;
+  /** The guest's card: where you are, who with (English; the Chinese is the peek). */
+  scene: ActivityWord;
+  /** How it should end (the guest's goal). */
+  goal: BillPayer;
+  /** The goal as the guest's card says it ("Make sure YOU pay — it's your treat"). */
+  goal_say: ActivityWord;
+  /** The strategies on the guest's card (3–4 ids of the spec's `strategies`). */
+  strategies: string[];
+  /** The friend's console: who they are and their stance (Chinese, English gloss). */
+  stance: ActivityWord;
+  /** The friend's console: what they can say (Chinese). */
+  lines: ActivityWord[];
+  /** The bill (¥), for the story. */
+  amount: number;
+}
+
+/**
+ * 🧾 Fighting to pay the bill (抢着买单): the GUEST (a, the student) has 3–4 strategies / gestures in English, each
+ * with a 💡 Chinese peek; the FRIEND (b, the tutor) plays the other diner with a stance in Chinese, ticks every
+ * strategy the guest pulled off in Chinese, and ends the round with who paid. Rounds are situations (a colleague,
+ * a friend's parents, a date…). Every round's end and the summary show the Chinese of each strategy. Rules: ./bill.ts.
+ */
+export interface BillSpec extends SpecBase {
+  kind: 'bill';
+  strategies: BillStrategy[];
+  situations: BillSituation[];
+  /** Useful sentences for the guest. */
+  guest_phrases: ActivityWord[];
+  /** The friend's phrasebook. */
+  host_phrases: ActivityWord[];
+}
+
+// ------------------------------------------------------------------ scenario games (生活场景 · 旅游场景)
+
+export interface ScenarioOption extends ActivityWord {
+  /** [a-z0-9_]{1,30} */
+  id: string;
+}
+
+export interface ScenarioLine extends ActivityWord {
+  /** One emoji, optional. */
+  icon?: string;
+}
+
+export type ScenarioFieldType = 'choice' | 'multi' | 'number' | 'time';
+
+export interface ScenarioField {
+  /** [a-z0-9_]{1,30}, unique within the round. */
+  id: string;
+  /** Whose form: 'a' = the STUDENT writes down what the tutor told him; 'b' = the TUTOR notes what the student told her. */
+  by: 'a' | 'b';
+  /** The question, e.g. {hanzi:'一共多少钱？', pinyin:'Yígòng duōshao qián?', english:'How much altogether?'} */
+  label: ActivityWord;
+  type: ScenarioFieldType;
+  /** choice / multi: 3–6 options INCLUDING plausible distractors (every answer id must be here). */
+  options?: ScenarioOption[];
+  /**
+   * choice: one option id. multi: option ids, order-free, ALL must be picked and nothing else.
+   * number: a decimal string ('38', '12.5', '2946'), compared numerically (use `digits` for a phone tail).
+   * time: 'HH:MM' 24h ('15:30').
+   */
+  answer: string | string[];
+  /** number: the unit, shown beside the input, e.g. {hanzi:'元', pinyin:'yuán', english:'yuan'}. */
+  unit?: ActivityWord;
+  /** number: true = compare as a digit STRING (phone tails, room numbers with a leading 0, ticket codes). */
+  digits?: boolean;
+}
+
+export interface ScenarioRound {
+  /** 'r1', 'r2', … unique within the spec. */
+  id: string;
+  /** Short name of this variant, e.g. {hanzi:'两杯奶茶', pinyin:'liǎng bēi nǎichá', english:'Two milk teas'} */
+  title: ActivityWord;
+  /** The STUDENT's secret card: what he knows / wants. 2–6 lines. */
+  card: ScenarioLine[];
+  /** The TUTOR's secret console: what she knows. 2–8 lines. */
+  console: ScenarioLine[];
+  /** 2–6 fields in total; at least one by 'a' AND at least one by 'b'. */
+  fields: ScenarioField[];
+}
+
+/**
+ * 🎬 A scenario game (docs/VIDEO_CALLS.md "In-call activities → Scenario games"): one everyday-life or travel
+ * situation as an information gap. The STUDENT (a) has a secret card (a task, in English by default) and notes
+ * what the tutor tells him; the TUTOR (b) has a secret console (Chinese) and notes what the student tells her.
+ * ✓ Check marks every field on both screens. Every round is DATA; ./scenario.ts deals and scores it.
+ */
+export interface ScenarioSpec extends SpecBase {
+  kind: 'scenario';
+  /** One emoji for the picker. */
+  emoji: string;
+  category: GameCategory;
+  /** 1–14, only for category 'travel'. */
+  travel_step?: number;
+  /** a = the student, b = the tutor (tutor_role is always 'b'). Shown as badges. */
+  roles: { a: ActivityWord; b: ActivityWord };
+  /** One line each: the situation as that side sees it. */
+  setup: { a: ActivityWord; b: ActivityWord };
+  /** 4–8 useful sentences per side (a = what the student might say, b = what the tutor might say). */
+  phrases: { a: ActivityWord[]; b: ActivityWord[] };
+  /** 4–6 variants; each round of play deals one (seeded), never repeating within a session until all are used. */
+  rounds: ScenarioRound[];
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -398,6 +687,8 @@ export interface ActivityRoundResult {
   /** arrange: pieces in the right place / pieces in the round. */
   items_right?: number;
   items_total?: number;
+  /** scenario: the id of the `ScenarioRound` this round dealt (the deal never repeats one until all are used). */
+  variant?: string;
 }
 
 /** The current round's working state, per kind (only the fields the kind uses). */
@@ -436,9 +727,9 @@ export interface ActivityRoundData {
   board?: Record<string, ArrangePos>;
   /** arrange: after Check, the pieces not in the right place; booking: after Confirm, the fields not right. */
   wrong?: string[];
-  /** booking: the staff's form so far, field id → value (see `bookingSetValue`). */
+  /** booking: the staff's form so far, field id → value (see `bookingSetValue`); errand: BOTH forms (each field has its role). */
   form?: Record<string, string>;
-  /** booking / numbers: which deal of details / numbers this round plays (a swap / restart deals fresh ones). */
+  /** booking / numbers / errand: which deal of details / numbers this round plays (a swap / restart deals fresh ones). */
   deal?: number;
   /** numbers: the level (`NumbersLevel`), the round length (s), when the round ends (room time, ms). */
   level?: string;
@@ -448,6 +739,10 @@ export interface ActivityRoundData {
   seq?: number;
   nums?: NumbersDone[];
   attempts?: string[];
+  /** haggle: the price board — every offer so far, oldest first (the last of each side is its live one). */
+  offers?: HaggleOffer[];
+  /** bill: the strategies the friend ticked as pulled off in Chinese (ids, in the situation's order). */
+  used?: string[];
 }
 
 export interface ActivitySession {
@@ -469,6 +764,27 @@ export interface ActivitySession {
   updated_at: number;
   /** Bumped on every applied action — a client ignores a session older than the one it has. */
   v: number;
+  /** 🇨🇳 Chinese only (the starter's games-menu switch): English heard during a round costs that round a star. */
+  chinese_only?: boolean;
+  /** 🇬🇧 English heard during the game (englishCheck.ts), oldest first. Only while `chinese_only`. */
+  english?: GameEnglishFlag[];
+}
+
+/** One English stretch someone said during a round (their own device heard it on their own mic). */
+export interface GameEnglishFlag {
+  /** `en<v>` — unique in the session. */
+  id: string;
+  /** The round being played when it was heard. */
+  round: number;
+  /** Who said it (user id). */
+  by: string;
+  /** What was heard (≤ MAX_ENGLISH_TEXT characters) — shown to the two people in the call, kept with the lesson. */
+  text: string;
+  /** Counted words. */
+  words: number;
+  at: number;
+  /** "That wasn't English": who dismissed it (the star comes back). */
+  dismissed_by?: string | null;
 }
 
 /** Actions a client sends (`activity_action`). Which role may send which is checked by the engine. */
@@ -519,7 +835,23 @@ export type ActivityAction =
   | { type: 'numbers_go'; seconds?: number | null }
   | { type: 'numbers_answer'; value: string }
   | { type: 'numbers_skip' }
-  | { type: 'numbers_end' };
+  | { type: 'numbers_end' }
+  // errand: fill in one field of MY form ('' clears it; the field's role must be mine). Done = `reveal` (either player).
+  | { type: 'errand_set'; field: string; value: string }
+  // haggle: an offer on the board made as `side` (the role it is made as — a solo call holds both); accept the
+  // other side's last offer (a deal, either player); walk away (the buyer, or the host — no deal).
+  | { type: 'haggle_offer'; side: ActivityRole; price: number }
+  | { type: 'haggle_deal' }
+  | { type: 'haggle_walk' }
+  // bill (the friend, or the host): tick / untick a strategy the guest pulled off in Chinese; end the round with who paid.
+  | { type: 'bill_tick'; strategy: string; on: boolean }
+  | { type: 'bill_end'; payer: BillPayer }
+  // scenario: set one field of MY form ('' clears it; the field's `by` must be my role). Check = `reveal` (either player).
+  | { type: 'scenario_set'; field: string; value: string }
+  // 🇬🇧 the English check (either player, while a round is played, Chinese only on): English my mic heard; and
+  // "That wasn't English" (either player, any time) on a flag.
+  | { type: 'english'; text: string; words: number }
+  | { type: 'english_dismiss'; id: string };
 
 /** What an activity left behind: kept with the lesson (review page, homework agent). */
 export interface ActivitySummary {
@@ -542,10 +874,22 @@ export interface ActivitySummary {
   booking?: { venue: string; calls: number; fields_right: number; fields_total: number; missed: string[] };
   /** numbers: the level(s) played, rounds, numbers right / tried, the missed ones ("2,005 两千零五 — typed 2,500 ✗"). */
   numbers?: { level: string; rounds: number; tried: number; right: number; missed: string[] };
+  /** errand: the venue, tasks checked, fields right / checked in them, the fields that went wrong (hanzi labels). */
+  errand?: { venue: string; tasks: number; fields_right: number; fields_total: number; missed: string[] };
+  /** haggle: the market, things haggled for, deals made, deals at or under the aim, walk-aways, the average % of the way to the vendor's floor over the deals. */
+  haggle?: { market: string; rounds: number; deals: number; on_target: number; walked: number; avg_pct: number };
+  /** bill: situations played, how many ended the way the guest wanted, strategies pulled off / offered, the Chinese of the ones pulled off. */
+  bill?: { rounds: number; won: number; used: number; total: number; phrases: string[] };
+  /** scenario: the game's category, rounds checked, fields right / checked, stars over them (0–3 per round), the fields that went wrong (hanzi labels). */
+  scenario?: { category: string; rounds: number; fields_right: number; fields_total: number; stars: number; missed: string[] };
+  /** 🇬🇧 Chinese only: English flags kept / dismissed, the stars they cost, one line per kept flag ("Round 2 · Jerome: “what does that mean”"). */
+  english?: { flags: number; dismissed: number; stars_lost: number; lines: string[] };
 }
 
 /** Limits. */
 export const MAX_DRAFT_CHARS = 120;
 export const MAX_REVIEW_COMMENT_CHARS = 2000;
+/** 🇬🇧 At most this many English flags a session (more are refused — the round has lost its star anyway). */
+export const MAX_ENGLISH_FLAGS = 30;
 /** The id the clients start the Review activity with (`activity_start { activity_id: REVIEW_ACTIVITY_ID }`). */
 export const REVIEW_ACTIVITY_ID = 'review-together';

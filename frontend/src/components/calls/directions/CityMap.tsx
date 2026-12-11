@@ -2,10 +2,11 @@
  * 🧭 Directions: the guide's map — a top-down SVG drawn from the same city data as the 3D view
  * (shared/directions/), north up. Labels in Chinese (pinyin + English on hover), the big landmark,
  * the target dot, where the walker started, the walker's live arrow (from the pose bus) and a ping
- * when they press 🆘. No three.js here: it works on a phone, and when WebGL doesn't.
+ * when they press 🆘. No three.js here: it works on a phone, and when WebGL doesn't. Pinch / drag /
+ * the wheel / double-tap / ＋ − ⤢ zoom and pan it (a big city on a phone: labels readable).
  * Lazily loaded with the city data. docs/VIDEO_CALLS.md "In-call activities → Directions".
  */
-import { memo, useEffect, useId, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
 import { poseRide } from '@shared/call-activities';
 import { findCity } from '@shared/directions/cities';
 import { CELL, compileCity, nearbyNotes, type CityDef, type CityWorld, type LandmarkIcon } from '@shared/directions/world';
@@ -40,12 +41,147 @@ export default function CityMap({ cityId, targetId, startId, poses, lost, notes 
   const city = findCity(cityId);
   const world = useMemo(() => (city ? compileCity(city) : null), [city]);
   if (!city || !world) return <p className="act-muted">This city isn’t available in this version of the app.</p>;
+  return <CityMapInner city={city} world={world} targetId={targetId} startId={startId} poses={poses} lost={lost} notes={notes} />;
+}
+
+/** Zoom (≥ 1 = the whole city) and the centre of the view, in world units. */
+interface MapView {
+  z: number;
+  cx: number;
+  cy: number;
+}
+const MAX_ZOOM = 6;
+
+/** Pan / pinch / wheel / double-tap zoom over an SVG whose full extent is `full` (pure maths + pointer bookkeeping). */
+function useMapZoom(full: { x: number; y: number; w: number; h: number }) {
+  const home: MapView = { z: 1, cx: full.x + full.w / 2, cy: full.y + full.h / 2 };
+  const [view, setView] = useState<MapView>(home);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
+
+  const clamp = useCallback((v: MapView): MapView => {
+    const z = Math.max(1, Math.min(MAX_ZOOM, v.z));
+    const w = full.w / z;
+    const h = full.h / z;
+    const cx = Math.max(full.x + w / 2, Math.min(full.x + full.w - w / 2, v.cx));
+    const cy = Math.max(full.y + h / 2, Math.min(full.y + full.h - h / 2, v.cy));
+    return { z, cx, cy };
+  }, [full.x, full.y, full.w, full.h]);
+
+  /** World units per CSS px and the svg's box (preserveAspectRatio meet: the content is centred). */
+  const metrics = () => {
+    const el = svgRef.current;
+    const r = el?.getBoundingClientRect();
+    if (!r || r.width <= 0 || r.height <= 0) return null;
+    const v = viewRef.current;
+    const s = Math.max(full.w / v.z / r.width, full.h / v.z / r.height);
+    return { r, s };
+  };
+  /** Zoom by `f` keeping the world point under the screen point (px, py) where it is. */
+  const zoomAt = (f: number, px?: number, py?: number) => {
+    const m = metrics();
+    const v = viewRef.current;
+    if (!m) return;
+    const ox = px === undefined ? 0 : px - (m.r.left + m.r.width / 2);
+    const oy = py === undefined ? 0 : py - (m.r.top + m.r.height / 2);
+    const wx = v.cx + ox * m.s;
+    const wy = v.cy + oy * m.s;
+    const z = Math.max(1, Math.min(MAX_ZOOM, v.z * f));
+    const s2 = (m.s * v.z) / z;
+    const next = clamp({ z, cx: wx - ox * s2, cy: wy - oy * s2 });
+    viewRef.current = next;
+    setView(next);
+  };
+  const panBy = (dx: number, dy: number) => {
+    const m = metrics();
+    if (!m) return;
+    const v = viewRef.current;
+    const next = clamp({ ...v, cx: v.cx - dx * m.s, cy: v.cy - dy * m.s });
+    viewRef.current = next;
+    setView(next);
+  };
+
+  const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* gone */
+    }
+    // Double-tap / double-click: zoom in there.
+    const now = performance.now();
+    const t = lastTap.current;
+    if (pointers.current.size === 1 && t && now - t.t < 320 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 30) {
+      lastTap.current = null;
+      zoomAt(2, e.clientX, e.clientY);
+    } else lastTap.current = { t: now, x: e.clientX, y: e.clientY };
+  };
+  const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const ps = pointers.current;
+    const prev = ps.get(e.pointerId);
+    if (!prev) return;
+    if (ps.size === 1) {
+      panBy(e.clientX - prev.x, e.clientY - prev.y);
+      ps.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      return;
+    }
+    // Two fingers: pinch about their midpoint (and pan with it).
+    const [a, b] = [...ps.entries()].slice(0, 2);
+    const other = a[0] === e.pointerId ? b[1] : a[1];
+    const d0 = Math.hypot(prev.x - other.x, prev.y - other.y);
+    const d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+    ps.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (d0 > 4 && d1 > 4) zoomAt(d1 / d0, (e.clientX + other.x) / 2, (e.clientY + other.y) / 2);
+    panBy((e.clientX - prev.x) / 2, (e.clientY - prev.y) / 2);
+  };
+  const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    pointers.current.delete(e.pointerId);
+  };
+  const onWheel = (e: ReactWheelEvent<SVGSVGElement>) => {
+    if (!Number.isFinite(e.deltaY) || e.deltaY === 0) return;
+    zoomAt(Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * 0.002), e.clientX, e.clientY);
+  };
+
+  const w = full.w / view.z;
+  const h = full.h / view.z;
+  return {
+    svgRef,
+    view,
+    viewBox: `${view.cx - w / 2} ${view.cy - h / 2} ${w} ${h}`,
+    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onLostPointerCapture: onPointerUp, onWheel },
+    zoomIn: () => zoomAt(1.6),
+    zoomOut: () => zoomAt(1 / 1.6),
+    reset: () => {
+      viewRef.current = home;
+      setView(home);
+    },
+  };
+}
+
+function CityMapInner({ city, world, targetId, startId, poses, lost, notes }: Required<Omit<CityMapProps, 'cityId'>> & { city: CityDef; world: CityWorld }) {
   const target = world.landmarks.find((l) => l.id === targetId) ?? null;
   const start = world.spawns.find((s) => s.id === startId) ?? null;
   const fs = Math.max(world.width, world.depth) / 34;
+  const full = useMemo(() => ({ x: -4, y: -4, w: world.width + 8, h: world.depth + 8 }), [world]);
+  const zoom = useMapZoom(full);
   return (
     <div className="dir-mapwrap" data-testid="directions-map">
-      <svg className="dir-map" viewBox={`-4 -4 ${world.width + 8} ${world.depth + 8}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`Map of ${city.name_en}`}>
+      <div className="dir-mapbox">
+      <svg
+        ref={zoom.svgRef}
+        className="dir-map"
+        viewBox={zoom.viewBox}
+        preserveAspectRatio="xMidYMid meet"
+        role="img"
+        aria-label={`Map of ${city.name_en}`}
+        data-zoom={zoom.view.z.toFixed(2)}
+        data-testid="directions-map-svg"
+        {...zoom.handlers}
+      >
         <StaticLayer city={city} world={world} fs={fs} />
         {start && (
           <g className="dir-start" transform={`translate(${start.x} ${start.z})`} data-testid="directions-map-start">
@@ -66,6 +202,12 @@ export default function CityMap({ cityId, targetId, startId, poses, lost, notes 
           <path d={`M0 ${-fs * 0.95} L${fs * 0.3} ${-fs * 0.5} L${-fs * 0.3} ${-fs * 0.5} Z`} />
         </g>
       </svg>
+      <div className="dir-zoom" role="group" aria-label="Zoom the map">
+        <button type="button" onClick={zoom.zoomIn} disabled={zoom.view.z >= MAX_ZOOM} aria-label="Zoom in" data-testid="directions-map-zoom-in">＋</button>
+        <button type="button" onClick={zoom.zoomOut} disabled={zoom.view.z <= 1} aria-label="Zoom out" data-testid="directions-map-zoom-out">−</button>
+        <button type="button" onClick={zoom.reset} disabled={zoom.view.z <= 1} aria-label="Show the whole city" data-testid="directions-map-fit">⤢</button>
+      </div>
+      </div>
       {notes && target && <Around world={world} targetId={target.id} />}
     </div>
   );

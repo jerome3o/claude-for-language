@@ -278,6 +278,9 @@ describe('the status-based middleware', () => {
     expect(classifyResponse({ ...base, path: '/api/auth/me', route: '/api/auth/me', status: 401, hasBearer: false })).toBeNull();
     expect(classifyResponse({ ...base, path: '/api/podcast/x/feed.xml', route: '/api/podcast/:token/feed.xml', status: 404, hasBearer: false })).toEqual({ kind: 'token.invalid', pathClass: '/api/podcast/:token/feed.xml' });
     expect(classifyResponse({ ...base, path: '/api/audio/x', route: '/api/audio/*', status: 403, hasBearer: false })).toEqual({ kind: 'token.invalid', pathClass: '/api/audio/*' });
+    // 🤝 A wrong / old in-person guest link.
+    expect(classifyResponse({ ...base, method: 'POST', path: '/api/play/join', route: '/api/play/join', status: 404, hasBearer: false })).toEqual({ kind: 'token.invalid', pathClass: '/api/play/join' });
+    expect(classifyResponse({ ...base, method: 'POST', path: '/api/play/join', route: '/api/play/join', status: 200, hasBearer: false })).toBeNull();
     expect(classifyResponse({ ...base, path: '/api/invites/x/redeem', route: '/api/invites/:id/redeem', status: 410 })).toEqual({ kind: 'invite.invalid', pathClass: 'unusable' });
   });
 });

@@ -10,7 +10,8 @@ export interface Env {
   AI: Ai;
   IMAGE_QUEUE: Queue<ImageGenerationMessage | CustomLessonImageMessage | import('./services/lesson-images').LessonImageMessage | import('./services/note-images').NoteImageMessage>;
   STORY_QUEUE: Queue<StoryGenerationMessage>;
-  SENTENCE_SET_QUEUE: Queue<SentenceSetMessage>;
+  /** Sentence sets, and 🎧 Tone ear's sentence frames (`{ kind: 'tone_ear' }`, services/tone-ear.ts). */
+  SENTENCE_SET_QUEUE: Queue<SentenceSetMessage | import('./services/tone-ear').ToneEarJobMessage>;
   QUEST_QUEUE: Queue<QuestGenerationMessage>;
   /** Picture hunts: picture → objects found → named (services/picture-hunt.ts). */
   PICTURE_HUNT_QUEUE: Queue<PictureHuntJobMessage>;
@@ -21,6 +22,8 @@ export interface Env {
   CHAT_HUB: DurableObjectNamespace<import('./durable/chat-hub').ChatHub>;
   /** Group classes (EXPERIMENTAL prototype, docs/GROUP_CLASSES.md): one GroupRoom per live group session. Optional = absent in tests. */
   GROUP_ROOM?: DurableObjectNamespace<import('./durable/group-room').GroupRoom>;
+  /** 🤝 In-person games (docs/IN_PERSON_GAMES.md): one PlayRoom per game. */
+  PLAY_ROOM?: DurableObjectNamespace<import('./durable/play-room').PlayRoom>;
   /** 'off' switches the group-class prototype off (every /api/groups route answers 404). */
   GROUP_CLASSES?: string;
   TUTOR_NOTES_QUEUE: Queue<TutorNotesJobMessage>;
@@ -28,6 +31,8 @@ export interface Env {
   AUDIO_LESSON_QUEUE: Queue<import('./services/audio-lessons/job').AudioLessonJobMessage | import('./services/companion-lesson').CompanionJobMessage | import('./services/podcasts/job').PodcastEpisodeMessage | import('./services/podcasts/lesson').PodcastLessonMessage>;
   /** Workers rate-limit binding for the podcast feed (wrangler.toml [[ratelimits]]); absent in tests. */
   PODCAST_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
+  /** 🤝 The in-person guest page's POST /api/play/join, per IP. */
+  PLAY_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
   /** Per-user rate limits on costly endpoints (middleware/cost-guard.ts); absent in tests → in-memory windows. */
   AI_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
   TTS_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
@@ -157,7 +162,9 @@ export type CallProcessingMessage =
   // The lesson report over all the lesson's calls (services/calls/lessons.ts).
   | { kind: 'lesson_report'; lessonId: string }
   // Prepared in-call activities for the next lesson (services/prepared-activities/run.ts).
-  | { kind: 'prepare_activities'; jobId: string };
+  | { kind: 'prepare_activities'; jobId: string }
+  // 🎲 Game feedback: every waiting item of the call in one model call (services/calls/game-feedback.ts).
+  | { kind: 'game_feedback'; callId: string };
 
 /** Background generation of a quest world (one Claude call + repair rounds). */
 export interface PictureHuntJobMessage {
@@ -270,6 +277,8 @@ export interface User {
   day_rollover_hour?: number | null;
   /** "Example sentence style" (migration 0155): standard | everyday | casual; NULL = everyday (shared/study/sentenceStyle.ts). */
   sentence_style?: string | null;
+  /** "Tone check" (migration 0184): fussy | normal | off; NULL = fussy (shared/pronunciation/toneCheck.ts). */
+  tone_check?: string | null;
   /** JSON array of the conversation voices this account plays (migration 0078);
    * NULL = the admin's selection, else the shipped defaults (shared/lesson/voices.ts). */
   conversation_voices?: string | null;

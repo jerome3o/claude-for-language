@@ -10,6 +10,10 @@
  * - **watch** (the guide's "his view"): the same city from the walker's pose, smoothed — with his
  *   ride under him when the pose says he's on one.
  *
+ * On a phone the on-screen controls (../TouchControls.tsx) write a joystick, look drags and the
+ * hold-to-go-faster button into a TouchInput (`hooks.input`); every walking step adds them to the
+ * keys, so touch and keyboard drive the SAME movement rules.
+ *
  * Around him the city lives (./life.ts: people, cars, buses, scooters — ambience, each screen its
  * own) under a day / dusk / night sky (`setTime`).
  *
@@ -45,6 +49,7 @@ import { buildCityScene, type CityScene } from './scene';
 import { buildLife, type Life } from './life';
 import { Rides, type Ride } from './rides';
 import type { PoseBus, PoseSample } from '../poseBus';
+import type { TouchInput } from '../touchInput';
 
 /** The longest step walk() takes at once (seconds). */
 const WALK_STEP_S = 0.05;
@@ -75,6 +80,8 @@ export interface EngineHooks {
   onContextLost: () => void;
   /** watch mode: where the walker is. */
   poses?: PoseBus;
+  /** walk: the on-screen controls (a phone). The keyboard keeps working alongside. */
+  input?: TouchInput;
 }
 
 /** The light for each time of day: sky / fog colour, hemisphere, ambient, sun. */
@@ -90,6 +97,11 @@ interface Stats {
   disposed: number;
   live: number;
   frames: number;
+  /** The last running engine: its smoothed time between frames (ms) and its pixel ratio (lowered when slow). */
+  frameMs?: number;
+  dpr?: number;
+  /** The walker's speed now (km/h, smoothed — on foot too; the HUD shows it only on a ride). */
+  kmh?: number;
   /** The last city built: what lives in it (people, vehicles, rides), its meshes and triangles. */
   city?: { id: string; people: number; vehicles: number; rides: number; calls: number; triangles: number };
 }
@@ -104,7 +116,13 @@ const KEYS: Record<string, string> = {
   ArrowLeft: 'turnL', ArrowRight: 'turnR', ShiftLeft: 'run', ShiftRight: 'run', KeyE: 'use', KeyF: 'use',
 };
 const MAX_DPR = 1.25;
+/** The pixel ratio never goes below this when a slow device lowers it. */
+const MIN_DPR = 0.6;
+/** Slower than this between frames (ms, smoothed) while walking: render fewer pixels. */
+const SLOW_FRAME_MS = 45;
 const SENSITIVITY = 0.0022;
+/** A look drag on a touch screen: radians per CSS px (a drag across a folded phone ≈ 130°). */
+const TOUCH_LOOK = 0.0055;
 
 function typingInto(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -141,6 +159,9 @@ export class DirectionsEngine {
   private disposed = false;
   private lastT = 0;
   private lastRender = 0;
+  private dpr = 1;
+  private frameMs = 0;
+  private dprCheckAt = 0;
   private keys = new Set<string>();
   private pos: WalkerPos = { x: 0, y: 0, z: 0 };
   private eyeY = 0;
@@ -184,7 +205,8 @@ export class DirectionsEngine {
     stats().created++;
     stats().live++;
     try {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+      this.dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      this.renderer.setPixelRatio(this.dpr);
       this.camera = new PerspectiveCamera(70, 1, 0.1, 600);
       this.camera.rotation.order = 'YXZ';
       this.scene.background = new Color('#dbe8f5');
@@ -255,7 +277,10 @@ export class DirectionsEngine {
     this.fit();
 
     if (mode === 'walk') {
-      this.on(host, 'click', () => this.lock());
+      // On a touch screen the controls overlay takes the touches; a tap never asks for pointer lock.
+      this.on(host, 'click', () => {
+        if (!this.hooks.input) this.lock();
+      });
       this.on(document, 'pointerlockchange', () => {
         const locked = document.pointerLockElement === this.canvas;
         // Chrome sends one bogus mousemove as the lock takes hold (the cursor's jump to the centre, e.g.
@@ -523,6 +548,7 @@ export class DirectionsEngine {
     if (paused) {
       this.stop();
       this.keys.clear();
+      this.hooks.input?.reset();
       this.dragging = false;
       this.unlock();
     } else {
@@ -560,10 +586,34 @@ export class DirectionsEngine {
       this.update(dt);
       this.renderer.render(this.scene, this.camera);
       stats().frames++;
+      this.measure(dt * 1000, t);
     } catch (err) {
       this.fail(err);
     }
   };
+
+  /**
+   * Frame time (smoothed) → a lower pixel ratio when a phone (or a slow laptop) can't keep up while
+   * walking: fewer pixels, the same city. Checked every 2 s, never below MIN_DPR, never raised again.
+   */
+  private measure(ms: number, t: number): void {
+    if (!(ms > 0) || ms > 500) return; // the first frame after a pause, a hidden tab
+    this.frameMs = this.frameMs ? this.frameMs * 0.9 + ms * 0.1 : ms;
+    const s = stats();
+    s.frameMs = Math.round(this.frameMs * 10) / 10;
+    s.dpr = this.dpr;
+    if (this.mode !== 'walk' || t < this.dprCheckAt) return;
+    if (this.dprCheckAt === 0) {
+      this.dprCheckAt = t + 3000; // let it settle (shaders compile on the first frames)
+      return;
+    }
+    this.dprCheckAt = t + 2000;
+    if (this.frameMs > SLOW_FRAME_MS && this.dpr > MIN_DPR) {
+      this.dpr = Math.max(MIN_DPR, Math.round(this.dpr * 0.8 * 100) / 100);
+      this.renderer.setPixelRatio(this.dpr);
+      s.dpr = this.dpr;
+    }
+  }
 
   private renderOnce(): void {
     if (this.disposed) return;
@@ -593,6 +643,14 @@ export class DirectionsEngine {
 
   /** Walks `dt` in steps of at most WALK_STEP_S, so a long frame never skips through a wall or a target. */
   private walk(dt: number): void {
+    const inp = this.hooks.input;
+    if (inp) {
+      const [lx, ly] = inp.takeLook();
+      if (lx || ly) {
+        this.yaw -= lx * TOUCH_LOOK;
+        this.pitch = Math.max(-1.3, Math.min(1.3, this.pitch - ly * TOUCH_LOOK));
+      }
+    }
     let left = dt;
     while (left > 1e-6) {
       const step = Math.min(WALK_STEP_S, left);
@@ -600,6 +658,7 @@ export class DirectionsEngine {
       left -= step;
     }
     this.eyeY += (this.pos.y - this.eyeY) * Math.min(1, dt * 14);
+    stats().kmh = Math.round(this.kmh);
     this.emit(false);
     this.pushHud();
   }
@@ -607,8 +666,11 @@ export class DirectionsEngine {
   private walkStep(dt: number): void {
     const k = this.keys;
     const ride = this.riding;
-    const turn = (k.has('turnL') ? 1 : 0) - (k.has('turnR') ? 1 : 0);
-    const fwd = (k.has('fwd') ? 1 : 0) - (k.has('back') ? 1 : 0);
+    // The keys, plus the joystick on a touch screen: its x turns (steers a ride), its y walks — analogue.
+    const inp = this.hooks.input;
+    const run = k.has('run') || inp?.boost === true;
+    const turn = (k.has('turnL') ? 1 : 0) - (k.has('turnR') ? 1 : 0) - (inp?.stickX ?? 0);
+    const fwd = Math.max(-1, Math.min(1, (k.has('fwd') ? 1 : 0) - (k.has('back') ? 1 : 0) + (inp?.stickY ?? 0)));
     const side = (k.has('right') ? 1 : 0) - (k.has('left') ? 1 : 0);
     // On a ride, A / D steer (no stepping sideways on a bike).
     const steer = ride ? turn - side : turn;
@@ -617,8 +679,10 @@ export class DirectionsEngine {
     let moved = 0;
     if (fwd || step) {
       const len = Math.hypot(fwd, step);
-      const v = ride ? (k.has('run') ? RIDE[ride.def.kind].fast : RIDE[ride.def.kind].speed) * (fwd < 0 ? 0.35 : 1) : k.has('run') ? WALKER.run : WALKER.walk;
-      const speed = v * dt;
+      // Keys are full speed; a joystick part-way is slower (len < 1).
+      const mag = Math.min(1, len);
+      const v = ride ? (run ? RIDE[ride.def.kind].fast : RIDE[ride.def.kind].speed) * (fwd < 0 ? 0.35 : 1) : run ? WALKER.run : WALKER.walk;
+      const speed = v * dt * mag;
       const fx = -Math.sin(this.yaw);
       const fz = -Math.cos(this.yaw);
       const rx = Math.cos(this.yaw);

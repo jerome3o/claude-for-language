@@ -143,9 +143,16 @@ data class CallScreenInfo(
     val activitySeed: ActivityUiSeed = ActivityUiSeed(),
     /** The tutor's activities prepared for this student (⋯ → 🎲 Activities, first section); null otherwise. */
     val prepared: PickerPreparedUi? = null,
+    /** 🎲 The student's best per game (the menu's ★, the tile's "New best!"); empty offline. */
+    val gameBests: Map<String, dev.jeromeswannack.chineselearning.lab.core.calls.CallGames.GameBest> = emptyMap(),
     /** 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): on for this phone, and the word on screen. */
     val wordPopupsOn: Boolean = false,
     val wordPopup: dev.jeromeswannack.chineselearning.lab.data.conversation.ShownPopup? = null,
+    /** 🇨🇳 Chinese only: the games menu's switch (per phone) and my mic's English check state (off | listening | unavailable …). */
+    val chineseOnly: Boolean = true,
+    val englishCheck: String = "off",
+    /** 🎲 Game feedback: each finished round's chip ("<session>:<round>" → good | later | none | checking; the student's phone). */
+    val roundVerdicts: Map<String, String> = emptyMap(),
 )
 
 data class CallActions(
@@ -211,8 +218,13 @@ data class CallActions(
     val onAddMaterial: () -> Unit = {},
     /** In-call activities: ⋯ → 🎲 Activities → start one; the tile's actions. */
     val onStartActivity: (String) -> Unit = {},
+    /** 🇨🇳 The games menu's "Chinese only" switch. */
+    val onChineseOnly: (Boolean) -> Unit = {},
     /** The prepared section: start one (as `prepared:<id>`), ↻ Make more, 👁 previewed. */
     val prepared: PickerPreparedActions = PickerPreparedActions(),
+    /** 🎲 The games menu opened (fetch the bests afresh) / a category in it opened (analytics). */
+    val onOpenGames: () -> Unit = {},
+    val onGamesCategory: (String, Int) -> Unit = { _, _ -> },
     /** ⋯ → 🎲 Activities (the screen opens the picker). */
     val onOpenActivities: () -> Unit = {},
     val activity: ActivityActions = ActivityActions(),
@@ -225,8 +237,6 @@ data class CallActions(
     val view: ViewActions = ViewActions(),
     /** The call timer, "… joined / left" toasts and call sounds (CallTimerUi.kt). */
     val timer: TimerActions = TimerActions(),
-    /** 🎯 Structures to use (CallGoalsUi.kt). */
-    val goals: GoalActions = GoalActions(),
     /** 📋 This lesson (CallLessonPlanUi.kt): tick / untick by hand; the screen starts items with [onStartActivity]. */
     val lessonPlan: LessonPlanActions = LessonPlanActions(),
     /** ⋯ → 📋 This lesson (the screen opens the sheet). */
@@ -717,6 +727,9 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                         endInset = if (wide && role == CallLayout.Role.STAGE && !focusedHere) 40.dp else 0.dp,
                         compact = role != CallLayout.Role.STAGE,
                         seed = info.activitySeed,
+                        bests = info.gameBests,
+                        englishCheck = info.englishCheck,
+                        roundVerdict = info.roundVerdicts["${activity.sessionId}:${activity.round}"],
                     )
                 }
             })
@@ -768,8 +781,6 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                 }
                 // The call timer (core CallTimer): both see it; the tutor runs it.
                 CallTimerPill(s.timer, s.runsTimer, flashing = s.timeUp != null, roomNow = actions.timer.roomNow) { timerSheet = true; actions.onTick() }
-                // 🎯 Structures to use (core CallGoals): both see the count; the sheet lists them.
-                CallGoalsChip(s.goals, flashing = s.goalsFlash != null) { actions.goals.onOpen(!s.goalsOpen, "chip"); actions.onTick() }
                 // 📋 This lesson (core CallLessonPlan): both see the count; the sheet is the checklist.
                 LessonPlanChip(s.lessonPlan, flashing = s.lessonPlanFlash != null) { planSheet = !planSheet; actions.onTick() }
                 // "Same view" (core CallView): what both see, and the way out.
@@ -898,9 +909,6 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
             ), close = { viewMenu = false })
         }
         info.wordPopup?.let { p -> CallWordPopupCard(p, actions.onDismissWordPopup) }
-        if (s.goalsOpen && s.goals != null) LabBottomSheet(onDismiss = { actions.goals.onOpen(false, "chip") }, title = CallGoals.GOALS_TITLE) {
-            CallGoalsSheet(s, actions.goals.copy(onAction = { actions.onTick(); actions.goals.onAction(it) }))
-        }
         if (planSheet && s.lessonPlan != null) LabBottomSheet(onDismiss = { planSheet = false }, title = CallLessonPlan.TITLE) {
             LessonPlanSheet(
                 s.lessonPlan,
@@ -921,9 +929,14 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
     if (more) LabBottomSheet(onDismiss = { more = false }, title = "Call") {
         CallMoreMenu(s, info, actions.copy(onOpenPresent = { presentOpen = true; actions.onOpenPresent() }, onOpenActivities = { activitiesOpen = true }, timer = actions.timer.copy(onOpenTimer = { timerSheet = true }), onOpenLessonPlan = { planSheet = true }), close = { more = false })
     }
-    if (activitiesOpen) LabBottomSheet(onDismiss = { activitiesOpen = false }, title = "Activities") {
+    if (activitiesOpen) LabBottomSheet(onDismiss = { activitiesOpen = false }, title = "Games") {
+        LaunchedEffect(Unit) { actions.onOpenGames() }
         ActivityPickerSheet(
             s.activity,
+            bests = info.gameBests,
+            onCategory = actions.onGamesCategory,
+            chineseOnly = info.chineseOnly,
+            onChineseOnly = actions.onChineseOnly,
             onPick = { id -> actions.onStartActivity(id); actions.onTick(); activitiesOpen = false },
             prepared = info.prepared,
             preparedActions = actions.prepared.copy(start = { a -> actions.prepared.start(a); actions.onTick(); activitiesOpen = false }),
@@ -1094,11 +1107,6 @@ fun CallMoreMenu(s: CallState, info: CallScreenInfo, actions: CallActions, close
     // In-call activities: two-person mini lessons played together.
     NavRow("🎲", "Activities", desc = s.activity?.let { "Now: ${it.spec.title}" } ?: "Describe & guess, role-play, quiz, dictation… — together", onClick = { close(); actions.onOpenActivities() })
     RowDivider()
-    // 🎯 Structures to use (core CallGoals): the student's goals for this call.
-    if (s.goals != null) {
-        NavRow("🎯", "Structures to use", desc = CallGoals.chipAria(s.goals), onClick = { close(); actions.goals.onOpen(true, "menu") })
-        RowDivider()
-    }
     // 📋 This lesson (core CallLessonPlan): the lesson's checklist.
     if (s.lessonPlan != null) {
         NavRow("📋", "This lesson", desc = CallLessonPlan.chipAria(s.lessonPlan), onClick = { close(); actions.onOpenLessonPlan() })

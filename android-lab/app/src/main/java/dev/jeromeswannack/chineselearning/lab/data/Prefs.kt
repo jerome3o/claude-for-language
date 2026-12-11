@@ -268,12 +268,32 @@ class Prefs(context: Context) {
      * /api/sync/changes or a save; [SentenceStyleStore.style] follows it. Only Settings reads it — the server
      * writes the sentences.
      */
+    /**
+     * `/api/auth/me` `sentence_voice_pool` (docs/AUDIO.md "Voice pool"; 0 = unknown): with 2+ the sentence long-press
+     * menu says "🔁 New audio · another voice" (core SentenceHistory.newAudioLabel).
+     */
+    var sentenceVoicePool: Int
+        get() = sp.getInt("sentence_voice_pool", 0)
+        set(v) = sp.edit().putInt("sentence_voice_pool", v).apply()
+
     var sentenceStyle: String
         get() = dev.jeromeswannack.chineselearning.lab.core.SentenceStyle.of(sp.getString("sentence_style", null))
         set(v) {
             val style = dev.jeromeswannack.chineselearning.lab.core.SentenceStyle.of(v)
             sp.edit().putString("sentence_style", style).apply()
             SentenceStyleStore.style.value = style
+        }
+
+    /**
+     * "Tone check" (core ToneCheck; Settings → Study, fussy by default): how a spoken answer's tones are judged. From
+     * /api/auth/me, /api/sync/changes or a save; [ToneCheckStore.mode] follows it. Study reads it offline.
+     */
+    var toneCheck: String
+        get() = dev.jeromeswannack.chineselearning.lab.core.ToneCheck.modeOf(sp.getString("tone_check", null))
+        set(v) {
+            val mode = dev.jeromeswannack.chineselearning.lab.core.ToneCheck.modeOf(v)
+            sp.edit().putString("tone_check", mode).apply()
+            ToneCheckStore.mode.value = mode
         }
 
     /** "🎧 Real voices (experimental)" (docs/REAL_VOICES.md): from /api/auth/me or a save; default off (on for admins server-side). */
@@ -290,6 +310,7 @@ class Prefs(context: Context) {
         dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionBox.state.value = revisionBoxMinutes
         StudyDayClock.hour.value = dayRolloverHour
         SentenceStyleStore.style.value = sentenceStyle
+        ToneCheckStore.mode.value = toneCheck
     }
 
     /** Epoch ms of the last full sync (0 = never). */

@@ -7,6 +7,9 @@
  *    - `ai`   — model calls a person waits for (Ask Claude, Coach, Explain, transcription,
  *               answer checks, /api/ai/*, idioms, phone-practice persona chats): 60 a minute;
  *    - `tts`  — /api/practice/tts (mostly R2 hits; the TTS limiter paces real calls): 600 a minute;
+ *               also 🔁 New audio (POST /api/sentences/:id/regenerate-audio: a real provider call every
+ *               time), which on top has its own cap of CLIP_REMAKE_PER_HOUR an hour (a stuck finger can't
+ *               remake a thousand clips; the hour in D1);
  *    - `jobs` — POSTs that start background generation (audio lessons, readers, picture
  *               hunts, quests, podcast episodes, 📺 Watch transcripts, session notes / homework drafts, meme-review
  *               lessons, clips: generate / retry / learn-more): 10 a
@@ -38,6 +41,16 @@ export const COST_LIMITS: Record<CostGroup, { perMinute: number; perHour?: numbe
   email: { perMinute: 5 },
 };
 
+/** 🔁 New audio: at most this many clip remakes per user an hour (on top of the `tts` group's minute). */
+export const CLIP_REMAKE_PER_HOUR = 30;
+
+const CLIP_REMAKE_PATHS: RegExp[] = [/^\/api\/sentences\/[^/]+\/regenerate-audio$/];
+
+/** A request that remakes a stored clip with a real provider call (its own hourly cap). Pure. */
+export function isClipRemake(method: string, path: string): boolean {
+  return method.toUpperCase() === 'POST' && CLIP_REMAKE_PATHS.some((re) => re.test(path));
+}
+
 export const DEFAULT_DAILY_AI_COST_CAP_USD = 10;
 /** How long one isolate trusts a user's spend total before asking D1 again. */
 export const COST_CACHE_MS = 60_000;
@@ -51,12 +64,17 @@ const AI_PATHS: RegExp[] = [
   // Claude threads (docs/CHAT.md "Claude threads"): new chats, messages, retries.
   /^\/api\/claude\/threads(\/|$)/,
   /^\/api\/transcribe(\/|$)/,
+  // The live tone check of a spoken answer (one Azure Pronunciation Assessment; F0 limits kept in services/pronunciation/budget.ts).
+  /^\/api\/pronunciation\/assess$/,
   /^\/api\/notes\/[^/]+\/ask$/,
   // Multiple-choice options (services/multiple-choice.ts): one small model call per note — on a card, or
   // ahead of study from the sync (≤ 20 notes a call, one call per sync). `ai`, not `jobs`: the sync's
   // calls must never use up the 30-an-hour job budget of audio lessons / readers.
   /^\/api\/notes\/[^/]+\/generate-multiple-choice$/,
   /^\/api\/notes\/multiple-choice\/prefetch$/,
+  // 🎧 Tone ear (docs/TONES.md): opening it queues a few groups' sentence frames (one small call each, capped per day).
+  // `ai`, not `jobs`, for the same reason: opening a practice page must not use up the job budget.
+  /^\/api\/tone-ear\/sentences$/,
   /^\/api\/lessons\/answer-check(\/|$)/,
   /^\/api\/lessons\/choice-correction$/,
   /^\/api\/lessons\/sentence-feedback$/,
@@ -80,6 +98,8 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/ocr\/words$/,
   // 🎯 Structures in a video call: is the structure really used in what he said (one small model call)?
   /^\/api\/calls\/[^/]+\/goals\/check$/,
+  // 🎲 Game feedback: a round's instant read (one Jev request, ~$0.0001) and the later batched model call it queues.
+  /^\/api\/calls\/[^/]+\/game-feedback$/,
   // The Spanish app (docs/SPANISH_APP.md): a new Spanish note — Claude fills its empty fields (one
   // structured call), then its es-ES clips are made on es-jobs.
   /^\/api\/es\/notes$/,
@@ -96,6 +116,13 @@ const AI_PATHS: RegExp[] = [
   /^\/api\/es\/captures$/,
   /^\/api\/es\/captures\/transcribe$/,
   /^\/api\/es\/captures\/[^/]+\/retry$/,
+  // 一分钟独白 (routes/es/monologue.ts): a new recording (transcribed when the phone had no text, then Claude's
+  // feedback), a 重试, and "＋ 加成口语卡片" (Claude fills its example sentence).
+  /^\/api\/es\/monologue$/,
+  /^\/api\/es\/monologue\/[^/]+\/retry$/,
+  /^\/api\/es\/monologue\/[^/]+\/corrections\/\d+\/card$/,
+  // 我的常见错误 → 专项练习: her corrections made into notes (their es-ES clips on es-jobs).
+  /^\/api\/es\/errors\/[^/]+\/review$/,
 ];
 
 const JOB_PATHS: RegExp[] = [
@@ -140,6 +167,9 @@ export function costGroupFor(method: string, path: string): CostGroup | null {
   if (m === 'GET' && path === '/api/es/voices/samples') return 'tts';
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
   if (path === '/api/practice/tts') return 'tts';
+  if (isClipRemake(m, path)) return 'tts';
+  // The admin's voice-pool ▶ (docs/AUDIO.md "Voice pool"): one MiniMax call the first time per voice + speed, then R2.
+  if (path === '/api/admin/audio/pool-sample') return 'tts';
   if (path === '/api/auth/email/start') return 'email';
   if (JOB_PATHS.some((re) => re.test(path))) return 'jobs';
   if (AI_PATHS.some((re) => re.test(path))) return 'ai';
@@ -160,6 +190,10 @@ export function secondsUntilUtcMidnight(now: number): number {
   const d = new Date(now);
   const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
   return Math.max(1, Math.ceil((next - now) / 1000));
+}
+
+export function clipRemakeLimitMessage(): string {
+  return `You've made new audio ${CLIP_REMAKE_PER_HOUR} times in the last hour — please wait a little before making more.`;
 }
 
 export function rateLimitMessage(group: CostGroup, window: 'minute' | 'hour'): string {
@@ -220,7 +254,16 @@ export async function allowPerMinute(env: GuardEnv, group: CostGroup, userId: st
 
 /** Jobs an hour: a fixed-window counter in D1 (one row per user). Fails open. */
 export async function allowPerHour(env: GuardEnv, userId: string, now = Date.now()): Promise<boolean> {
-  const limit = COST_LIMITS.jobs.perHour!;
+  return allowHourlyCounter(env, `jobs:${userId}`, COST_LIMITS.jobs.perHour!, now);
+}
+
+/** 🔁 New audio an hour per user (CLIP_REMAKE_PER_HOUR), the same D1 counter. Fails open. */
+export async function allowClipRemake(env: GuardEnv, userId: string, now = Date.now()): Promise<boolean> {
+  return allowHourlyCounter(env, `clip_remake:${userId}`, CLIP_REMAKE_PER_HOUR, now);
+}
+
+/** A fixed-window hourly counter in D1 (`rate_limit_counters`, one row per key). Fails open to memory. */
+async function allowHourlyCounter(env: GuardEnv, key: string, limit: number, now: number): Promise<boolean> {
   const window = Math.floor(now / 3_600_000);
   try {
     const row = await env.DB.prepare(
@@ -230,12 +273,12 @@ export async function allowPerHour(env: GuardEnv, userId: string, now = Date.now
          window_start = excluded.window_start
        RETURNING count`,
     )
-      .bind(`jobs:${userId}`, window)
+      .bind(key, window)
       .first<{ count: number }>();
     return (row?.count ?? 1) <= limit;
   } catch (err) {
     console.warn('[cost-guard] hourly counter unavailable:', err instanceof Error ? err.message : err);
-    return memoryAllow(`h:jobs:${userId}`, limit, 3_600_000, now);
+    return memoryAllow(`h:${key}`, limit, 3_600_000, now);
   }
 }
 
@@ -303,6 +346,11 @@ export async function costGuard(c: Context<{ Bindings: Env }>, next: Next): Prom
   if (group === 'jobs' && !(await allowPerHour(env, user.id, now))) {
     console.warn(JSON.stringify({ type: 'cost_guard', reason: 'per_hour', group, user_id: user.id }));
     return tooMany(c, { error: rateLimitMessage(group, 'hour'), code: 'rate_limited', retry_after: 3600 - Math.floor((now % 3_600_000) / 1000) }, { reason: 'per_hour', group, userId: user.id, email: user.email });
+  }
+
+  if (isClipRemake(c.req.method, c.req.path) && !(await allowClipRemake(env, user.id, now))) {
+    console.warn(JSON.stringify({ type: 'cost_guard', reason: 'clip_remake_hour', group, user_id: user.id }));
+    return tooMany(c, { error: clipRemakeLimitMessage(), code: 'rate_limited', retry_after: 3600 - Math.floor((now % 3_600_000) / 1000) }, { reason: 'clip_remake_hour', group, userId: user.id, email: user.email });
   }
 
   const isAdmin = !!user.is_admin || (!!env.ADMIN_EMAIL && !!user.email && user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase());

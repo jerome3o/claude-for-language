@@ -34,6 +34,8 @@ export function useSpokenAnswer(opts: {
   onResult: (answer: SpokenAnswer) => void;
   /** 'homework' on a homework pass word (analytics only). */
   where?: 'homework';
+  /** The take just ended, before its transcript (the tone check starts here). */
+  onTake?: (take: Blob, info: { again: boolean; practice: boolean }) => void;
 }) {
   const [state, setState] = useState<SpokenAnswerState>(IDLE_SPOKEN);
   const latest = useRef(opts);
@@ -56,6 +58,7 @@ export function useSpokenAnswer(opts: {
     tidy: (text) => (latest.current.answer ? tidySpokenTranscript(text, latest.current.answer) : text),
     onState: setState,
     onResult: (answer) => latest.current.onResult(answer),
+    onTake: (take, info) => latest.current.onTake?.(take, info),
     onLiveError: (reason) => {
       console.warn('[spoken answer] live transcription gave nothing, uploaded instead:', reason);
       if (liveFailureInvalidatesKey(reason)) resetLiveSessionCache();

@@ -47,6 +47,7 @@
   }
 }
 .call-plan-count { color: #93c5fd; font-variant-numeric: tabular-nums; }
+.call-plan-extras { margin: 0.7rem 0 0.35rem; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: #94a3b8; }
 .call-plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
 .call-plan-item {
   display: flex;

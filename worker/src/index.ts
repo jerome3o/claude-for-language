@@ -3,6 +3,8 @@ import oneChatRoutes, { mountMergedConversations } from './routes/one-chat';
 import coachRoutes from './routes/coach';
 import idiomsRoutes from './routes/idioms';
 import phoneRoutes from './routes/phone';
+import toneEarRoutes from './routes/tone-ear';
+import { runToneSentenceJob, type ToneEarJobMessage } from './services/tone-ear';
 import conversationHelpRoutes, { conversationAudioPublic } from './routes/conversation-help';
 import addWordsRoutes from './routes/add-words';
 import { runLessonRequest, type LessonRequestQueueMessage } from './services/lesson-requests';
@@ -41,6 +43,8 @@ import { parseVoiceGender, chatReadAloudVoice, chatReadAloudSpeed } from '@share
 import { cachedConversationTTS } from './services/tts-cache';
 import { enqueueClip, enqueueNoteClips, handleTtsBatch, type TtsQueueMessage } from './services/tts/queue';
 import { ensureClip } from './services/tts/clips';
+import { remakeSentenceClip } from './services/tts/remake';
+import { storedClipPolicy } from './services/tts/config';
 import { runAudioCron } from './services/tts/cron';
 import { calculateSM2 } from './services/sm2';
 import {
@@ -136,6 +140,7 @@ import onboardingRoutes from './routes/onboarding';
 import { signInGoogleUser } from './services/google-sign-in';
 import { isPlausibleInviteToken, userMayInvite, normalizeEmail } from './db/invite-queries';
 import insightsRoutes from './routes/insights';
+import scheduledLessonsRoutes from './routes/scheduled-lessons';
 import recordingNotesRoutes from './routes/recording-notes';
 import cardFlagsRoutes from './routes/card-flags';
 import claudeChatsRoutes from './routes/claude-chats';
@@ -149,6 +154,7 @@ import { segmentReader } from './services/reader-words';
 import wordImportRoutes from './routes/word-import';
 import callsRoutes, { mountCallSocket } from './routes/calls';
 import groupClassesRoutes, { mountGroupSocket } from './routes/group-classes';
+import inPersonRoutes, { mountPlayPublic } from './routes/in-person';
 import boardPagesRoutes from './routes/board-pages';
 import pushRoutes from './routes/push';
 import { emailPublic, emailPrefs } from './routes/email-prefs';
@@ -211,6 +217,8 @@ import { getRevisionBoxMinutes } from './services/revision-box';
 import dayRolloverRoutes from './routes/day-rollover';
 import sentenceStyleRoutes from './routes/sentence-style';
 import { getSentenceStyle } from './services/sentence-style';
+import pronunciationRoutes from './routes/pronunciation';
+import { getToneCheckMode } from './services/pronunciation/setting';
 import cardForgetsRoutes from './routes/card-forgets';
 import studyQueueRoutes from './routes/study-queue';
 import sentencePracticeRoutes from './routes/sentence-practice';
@@ -631,11 +639,16 @@ app.get('/api/auth/me', async (c) => {
     day_rollover_hour: await getDayRolloverHour(c.env.DB, user.id).catch(() => null),
     // "Example sentence style" (standard / everyday / casual; shared/study/sentenceStyle.ts) — cached on the device.
     sentence_style: await getSentenceStyle(c.env.DB, user.id).catch(() => null),
+    // "Tone check" (fussy / normal / off; shared/pronunciation/toneCheck.ts) — cached on the device.
+    tone_check: await getToneCheckMode(c.env.DB, user.id).catch(() => null),
     // Legacy "revisit later" settings (gone Oct 2026): fixed defaults for older app builds that still read them.
     revisit_settings: LEGACY_REVISIT_SETTINGS,
     // The voices this account's conversation exercises use (its own selection,
     // else the admin's, else the shipped defaults) — cached on the device.
     conversation_voices: (await getConversationVoiceSettings(c.env.DB, user.id).catch(() => null))?.enabled ?? null,
+    // How many voices new sentence clips are spread over (docs/AUDIO.md "Voice pool"; 1 = the house voice only):
+    // 🔁 New audio says "· another voice" with 2+ (it then picks another pool voice) — cached on the device.
+    sentence_voice_pool: await storedClipPolicy(c.env).then((p) => Math.max(1, p.pool?.length ?? 1)).catch(() => 1),
     // Speed / delivery / voices of conversation exercises + where clips come from now
     // (docs/AUDIO.md "Conversation audio") — cached on the device for offline playback.
     conversation_audio: await (async () => {
@@ -657,6 +670,9 @@ app.route('/api/test', testAuth);
 mountCallSocket(app);
 // Group classes (EXPERIMENTAL prototype): the GroupRoom WebSocket + leave beacon (see routes/group-classes.ts).
 mountGroupSocket(app);
+// 🤝 In-person games (docs/IN_PERSON_GAMES.md): the guest's join (by the link's token), the PlayRoom socket (a ticket),
+// the owner-only recording — public routes (routes/in-person.ts).
+mountPlayPublic(app);
 // Chat live socket: authenticated by a one-minute `live` ticket (see routes/chat-live.ts).
 mountLiveSocket(app);
 // "Turn off chat emails" links: the signed token in the URL is the credential (routes/email-prefs.ts).
@@ -700,6 +716,7 @@ app.route('/api', idiomsRoutes); // 成语 Idioms (beta): GET|POST /api/idioms, 
 app.route('/api', clipsRoutes); // 🎬 Clips (experimental): GET|POST /api/clips, /generate, /events, /:id/learn-more
 app.route('/api', addWordsRoutes); // ＋ Add tab (docs/ADD_TAB.md): POST /api/ocr/words (photo → Chinese lines), POST /api/ai/english-words
 app.route('/api', phoneRoutes); // 📱 Phone practice (docs/PHONE_PRACTICE.md): POST /api/phone/persona-reply
+app.route('/api', toneEarRoutes); // 🎧 Tone ear (docs/TONES.md): GET|POST /api/tone-ear/sentences — In a sentence frames for his tone mates
 app.route('/api', conversationHelpRoutes); // 💬 Conversation helper (docs/CONVERSATION_HELPER.md): POST /api/conversation-help/struggle, /api/conversation-sessions
 app.route('/api', memeReviewRoutes); // 梗 Meme review (prototype): GET /api/meme-review[/:month], POST …/generate (admin), …/:month/lesson
 app.route('/api', messageTranslateRoutes);
@@ -725,6 +742,8 @@ app.route('/api', onboardingRoutes); // GET /api/me/onboarding, POST /api/decks/
 
 // Tutor "Student Insights" (lesson log, insights, summaries, recording marks, history)
 app.route('/api', insightsRoutes);
+// Scheduled lessons: the "📞 Lesson with <name> now · Join" banner (routes/scheduled-lessons.ts, docs/VIDEO_CALLS.md)
+app.route('/api', scheduledLessonsRoutes);
 
 // Student side of recording marks: unseen tutor notes on my recordings (routes/recording-notes.ts)
 app.route('/api', recordingNotesRoutes);
@@ -747,6 +766,7 @@ app.route('/api', wordImportRoutes);
 app.route('/api', callsRoutes);
 // Group classes (EXPERIMENTAL web prototype, docs/GROUP_CLASSES.md)
 app.route('/api', groupClassesRoutes);
+app.route('/api', inPersonRoutes); // 🤝 In-person games (docs/IN_PERSON_GAMES.md): /api/in-person*
 app.route('/api', boardPagesRoutes);
 // Web Push subscriptions + the call-alerts setting (routes/push.ts).
 app.route('/api', pushRoutes);
@@ -790,6 +810,7 @@ app.route('/api', skipHandwritingRoutes); // "Skip handwriting exercises" — PU
 app.route('/api', revisionBoxRoutes); // "Revision a day" (Today's revision) — PUT /api/profile/revision-box
 app.route('/api', dayRolloverRoutes); // "New day starts at" — PUT /api/profile/day-rollover
 app.route('/api', sentenceStyleRoutes); // "Example sentence style" — PUT /api/profile/sentence-style
+app.route('/api', pronunciationRoutes); // "Tone check" — POST /api/pronunciation/assess, PUT /api/profile/tone-check
 app.route('/api', studyBumpsRoutes); // "⚡ Study it today" — GET/POST/DELETE /api/me/bumps, POST /api/relationships/:relId/student-bumps
 app.route('/api', upNextRoutes); // "Up next" — GET/POST/DELETE /api/me/up-next, PUT /api/me/up-next/order, /api/relationships/:relId/student-up-next…
 app.route('/api', audioBackfillRoutes); // /api/admin/audio/* (docs/AUDIO.md)
@@ -1607,7 +1628,7 @@ app.post('/api/notes/:id/generate-sentence-clue', async (c) => {
       // No body or invalid JSON — that's fine, use default
     }
 
-    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. IMPORTANT: Do NOT use commas or semicolons in the sentence — write a single clause with no internal punctuation breaks (only a final period/question mark is OK). This is critical because the text-to-speech system may cut off at commas. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
+    const prompt = `Create a short, simple Chinese example sentence (5-10 characters) that uses the word/character "${note.hanzi}" (${note.pinyin}, meaning: ${note.english}) in a natural context. The sentence should help disambiguate this word from homophones. Prefer a single clause. If the sentence has two clauses, write the Chinese comma (，) between them — never run two clauses together without it: the audio is read from this text and pauses where the punctuation is. No brackets, slashes or placeholders: one real sentence, the word exactly as written.${bioContext}${modifier}`;
 
     const response = await client.messages.create({
       model: SONNET_MODEL, thinking: { type: 'disabled' },
@@ -1737,6 +1758,31 @@ app.post('/api/sentences/:id/ensure-audio', async (c) => {
   } catch (error) {
     console.error('[sentence-audio] ensure failed for', id, error);
     return c.json({ status: 'failed', audio_url: null });
+  }
+});
+
+/**
+ * 🔁 New audio (docs/AUDIO.md "New audio on one sentence"): remake one sentence row's clip now with the
+ * first stored-clip provider (services/tts/remake.ts) — the long-press menu on an example sentence, both apps.
+ * Owner only (404 otherwise). Cost guard: `tts` group + CLIP_REMAKE_PER_HOUR (middleware/cost-guard.ts).
+ * → 200 { status: 'ready', audio_url } · 503 { status: 'busy', retry_after_ms, error } · 502 { status: 'failed', error }
+ */
+app.post('/api/sentences/:id/regenerate-audio', async (c) => {
+  const userId = c.get('user').id;
+  const id = c.req.param('id');
+  const sentence = await db.getNoteSentenceById(c.env.DB, id, userId);
+  if (!sentence) return c.json({ error: 'Sentence not found' }, 404);
+  try {
+    const result = await remakeSentenceClip(c.env, id);
+    if (result.status === 'ready') return c.json({ status: 'ready', audio_url: result.audio_url });
+    if (result.status === 'busy') {
+      c.header('Retry-After', String(Math.ceil(result.retry_after_ms / 1000)));
+      return c.json({ status: 'busy', retry_after_ms: result.retry_after_ms, error: 'The voice is busy — try again in a minute.' }, 503);
+    }
+    return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
+  } catch (error) {
+    console.error('[sentence-audio] remake failed for', id, error);
+    return c.json({ status: 'failed', error: 'Couldn’t make new audio for this sentence.' }, 502);
   }
 });
 
@@ -4988,6 +5034,8 @@ app.get('/api/sync/changes', async (c) => {
     day_rollover_hour: await getDayRolloverHour(c.env.DB, userId).catch(() => null),
     // "Example sentence style" (default everyday; shared/study/sentenceStyle.ts) — Settings shows it offline.
     sentence_style: await getSentenceStyle(c.env.DB, userId).catch(() => null),
+    // "Tone check" (default fussy; shared/pronunciation/toneCheck.ts) — the device's spoken answers follow it.
+    tone_check: await getToneCheckMode(c.env.DB, userId).catch(() => null),
     // "Forget this card": every live forget (a short list, sent whole; the device keeps its own
     // not-yet-uploaded ones on top and replays the cards whose forgets changed). shared/scheduler.
     card_forgets: await listForgets(c.env.DB, userId).catch(() => null),
@@ -5877,6 +5925,7 @@ app.get('*', async (c) => {
 // The video-call room (Durable Object class must be exported from the entry module)
 export { CallRoom } from './durable/call-room';
 export { GroupRoom } from './durable/group-room';
+export { PlayRoom } from './durable/play-room';
 export { ChatHub } from './durable/chat-hub';
 export { TtsLimiter } from './durable/tts-limiter';
 
@@ -6608,6 +6657,16 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
     } else if (queueName === 'sentence-set-queue') {
       // Pre-generate a note's sentence set so study never waits on the AI
       for (const message of batch.messages) {
+        // 🎧 Tone ear: one tone-mate group's sentence frames (services/tone-ear.ts, docs/TONES.md).
+        if ((message.body as { kind?: string }).kind === 'tone_ear') {
+          try {
+            console.log('[Queue] tone ear', await runToneSentenceJob(env, message.body as unknown as ToneEarJobMessage));
+          } catch (err) {
+            console.error('[Queue] tone ear crashed', err);
+          }
+          message.ack();
+          continue;
+        }
         const { noteId, count, kind, sentenceId, force, round, reason, want, attempt: priorAttempt } = message.body as SentenceSetMessage;
 
         // Clip-only messages from before tts-queue existed: hand them over (docs/AUDIO.md).

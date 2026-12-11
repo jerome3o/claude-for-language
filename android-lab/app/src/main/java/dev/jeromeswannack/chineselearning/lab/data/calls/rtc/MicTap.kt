@@ -25,6 +25,8 @@ class MicTap {
     @Volatile private var listener: ((ShortArray) -> Unit)? = null
     /** 🔔 Word pop-ups (data/conversation/CallWordPopups.kt): my own speech, for the struggle rules. */
     @Volatile private var popups: ((ShortArray) -> Unit)? = null
+    /** 🇬🇧 The game English check (data/calls/GameEnglishCheck.kt): my own speech while a Chinese-only game runs. */
+    @Volatile private var english: ((ShortArray) -> Unit)? = null
     @Volatile private var consumer: ((ShortArray) -> Unit)? = null
     @Volatile private var lastWebRtcAt = 0L
     private var webrtcConverter: Pair<Pair<Int, Int>, PcmTo48kMono>? = null
@@ -51,8 +53,15 @@ class MicTap {
         rewire()
     }
 
+    /** A fourth consumer (🇬🇧 the game English check); null stops it. */
+    @Synchronized
+    fun setEnglishListener(onPcm: ((ShortArray) -> Unit)?) {
+        english = onPcm
+        rewire()
+    }
+
     private fun rewire() {
-        val all = listOfNotNull(recorder, listener, popups)
+        val all = listOfNotNull(recorder, listener, popups, english)
         consumer = when (all.size) {
             0 -> null
             1 -> all[0]

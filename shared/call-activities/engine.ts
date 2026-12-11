@@ -12,6 +12,10 @@
 import { isHanziAnswerCorrect } from '../lesson/answer-check';
 import { arrangeSummary, stepArrange } from './arrange';
 import { bookingSummary, stepBooking } from './booking';
+import { errandSummary, stepErrand } from './errand';
+import { haggleRoundLine, haggleSummary, stepHaggle } from './haggle';
+import { billRoundLine, billSummary, stepBill } from './bill';
+import { scenarioDealOf, scenarioRoundLine, scenarioSummary, stepScenario } from './scenario';
 import { numbersFinish, numbersRoundData, numbersRoundLine, numbersSummary, stepNumbers } from './numbers';
 import type {
   ActivityAction,
@@ -26,7 +30,9 @@ import type {
   DirectionsSpec,
   InfoGapSpec,
 } from './types';
-import { DESCRIBE_OPTION_COUNT, MAX_DRAFT_CHARS, MAX_REVIEW_COMMENT_CHARS } from './types';
+import { DESCRIBE_OPTION_COUNT, MAX_DRAFT_CHARS, MAX_ENGLISH_FLAGS, MAX_REVIEW_COMMENT_CHARS } from './types';
+import { MAX_ENGLISH_TEXT } from './englishCheck';
+import { englishStarsLost } from './games';
 
 // ------------------------------------------------------------------ seeded shuffle
 
@@ -89,6 +95,14 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.calls.length;
     case 'numbers':
       return spec.max_rounds;
+    case 'errand':
+      return spec.tasks.length;
+    case 'haggle':
+      return spec.goods.length;
+    case 'bill':
+      return spec.situations.length;
+    case 'scenario':
+      return spec.rounds.length;
   }
 }
 
@@ -203,6 +217,16 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: Ac
     case 'numbers':
       // The level, the timer and the deal carry on from round to round; the starter presses Start.
       return { phase: 'ready', data: numbersRoundData(spec, s.data) };
+    case 'errand':
+      // Both forms empty; the deal carries on from task to task (a swap / restart deals fresh details).
+      return { phase: 'play', data: { form: {}, deal: s.data?.deal ?? 0 } };
+    case 'haggle':
+      return { phase: 'play', data: { offers: [] } };
+    case 'bill':
+      return { phase: 'play', data: { used: [] } };
+    case 'scenario':
+      // Both forms empty; the deal carries on from round to round (a swap / restart deals fresh rounds).
+      return { phase: 'play', data: { form: {}, deal: s.data?.deal ?? 0 } };
   }
 }
 
@@ -228,6 +252,10 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'arrange':
     case 'booking':
     case 'numbers':
+    case 'errand':
+    case 'haggle':
+    case 'bill':
+    case 'scenario':
       return ['a', 'b'];
     case 'directions':
       // The guide moves on to the next place (the walker is busy walking).
@@ -260,7 +288,7 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'swap_roles':
       // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap —
       // "我来说吧" (Jerome, Dec 2026). Every other kind: the host alone.
-      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers') && player);
+      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand' || kind === 'haggle' || kind === 'bill' || kind === 'scenario') && player);
     case 'next':
     case 'skip':
       return host || turnRoles(s).some((r) => holds(s, actor, r));
@@ -274,7 +302,8 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       if (kind === 'quiz' || kind === 'dictation') return a;
       // Book by phone: the staff confirms the booking (or the host).
       if (kind === 'booking') return b || host;
-      return (kind === 'info_gap' || kind === 'build' || kind === 'arrange') && player;
+      // Errands / scenario games: either player says "done" / ✓ Check — both have a form.
+      return (kind === 'info_gap' || kind === 'build' || kind === 'arrange' || kind === 'errand' || kind === 'scenario') && player;
     case 'draft':
     case 'submit':
       return kind === 'dictation' && b;
@@ -311,6 +340,26 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return kind === 'numbers' && a;
     case 'numbers_skip':
       return kind === 'numbers' && (b || host);
+    // Errands: either player fills in their OWN form (the field's role is checked by the step).
+    case 'errand_set':
+      return kind === 'errand' && player;
+    // Scenario games: either player fills in their OWN form (the field's `by` is checked by the step).
+    case 'scenario_set':
+      return kind === 'scenario' && player;
+    // Haggling: either player makes offers (as their side) and accepts the other side's; the buyer (or the host) walks away.
+    case 'haggle_offer':
+    case 'haggle_deal':
+      return kind === 'haggle' && player;
+    case 'haggle_walk':
+      return kind === 'haggle' && (a || host);
+    // Paying the bill: the friend (or the host) ticks what the guest pulled off and says who paid.
+    case 'bill_tick':
+    case 'bill_end':
+      return kind === 'bill' && (b || host);
+    // 🇬🇧 The English check: each player's own device reports what their mic heard; either player dismisses a flag.
+    case 'english':
+    case 'english_dismiss':
+      return player && kind !== 'roleplay' && kind !== 'review';
     case 'line_back': {
       if (kind !== 'roleplay') return false;
       const prev = s.spec.kind === 'roleplay' ? s.spec.lines[s.round - 1] : undefined;
@@ -333,6 +382,8 @@ export interface StartOptions {
   present: string[];
   names: Record<string, string>;
   now: number;
+  /** 🇨🇳 Chinese only: English heard during a round costs it a star (the starter's games-menu switch). */
+  chineseOnly?: boolean;
 }
 
 /**
@@ -348,7 +399,8 @@ export function startActivity(spec: ActivitySpec, o: StartOptions): ActivitySess
   const names: Record<string, string> = {};
   for (const p of people) names[p] = o.names[p] ?? 'Someone';
   const base = { session_id: o.sessionId, spec, roles, host: lead, names, round: 0, results: [], started_at: o.now, updated_at: o.now, v: 1 };
-  return { ...base, ...roundData(base, 0, o.now) };
+  const english = o.chineseOnly === true && spec.kind !== 'roleplay' && spec.kind !== 'review' ? { chinese_only: true, english: [] } : {};
+  return { ...base, ...roundData(base, 0, o.now), ...english };
 }
 
 /**
@@ -377,6 +429,12 @@ function goTo(s: ActivitySession, round: number, now: number): ActivitySession {
   return { ...s, round, ...roundData(s, round, now) };
 }
 
+/** 🇬🇧 A round played again (reset, swap) or the whole game (restart): its English flags go with it. */
+function dropEnglish(s: ActivitySession, round: number | null): ActivitySession {
+  if (s.english === undefined) return s;
+  return { ...s, english: round === null ? [] : s.english.filter((f) => f.round !== round) };
+}
+
 function step(s: ActivitySession, action: ActivityAction, actor: string, now: number): ActivitySession | null {
   const spec = s.spec;
   if (!mayAct(s, actor, action.type)) return null;
@@ -392,9 +450,9 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       // Numbers: a round being played is kept.
       return { ...(spec.kind === 'numbers' ? numbersFinish(s) : s), phase: 'done', data: {} };
     case 'restart': {
-      const r = goTo({ ...s, results: [] }, 0, now);
+      const r = goTo(dropEnglish({ ...s, results: [] }, null), 0, now);
       // Book by phone / Numbers: a fresh deal (the version number is as good a seed as any — the room picks it).
-      return spec.kind === 'booking' || spec.kind === 'numbers' ? { ...r, data: { ...r.data, deal: s.v } } : r;
+      return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' || spec.kind === 'scenario' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }
     case 'swap_roles': {
       if (s.phase === 'done') return null;
@@ -403,20 +461,41 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       if (spec.kind === 'directions' && s.phase === 'reveal' && s.round + 1 < totalRounds(spec)) {
         return goTo({ ...s, roles: { a: s.roles.b, b: s.roles.a } }, s.round + 1, now);
       }
-      const r = { ...s, roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
-      return spec.kind === 'booking' || spec.kind === 'numbers' ? { ...r, data: { ...r.data, deal: s.v } } : r;
+      const r = { ...dropEnglish(s, s.round), roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
+      return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' || spec.kind === 'scenario' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }
     case 'reset_round':
       if (s.phase === 'done') return null;
-      return { ...s, results: s.results.filter((r) => r.round !== s.round), ...roundData(s, s.round, now) };
+      return { ...dropEnglish(s, s.round), results: s.results.filter((r) => r.round !== s.round), ...roundData(s, s.round, now) };
     case 'skip':
       // Numbers: Skip is per number (`numbers_skip`), never the whole timed round.
       if (s.phase === 'done' || spec.kind === 'numbers') return null;
       if (s.phase === 'reveal') return goTo(s, s.round + 1, now);
-      return goTo({ ...s, results: withResult(s.results, { round: s.round, correct: null, skipped: true }) }, s.round + 1, now);
+      {
+        // Scenario games: a skipped round is "used" too (the deal never brings it back before the others).
+        const variant = spec.kind === 'scenario' ? scenarioDealOf(s)?.round.id : undefined;
+        return goTo({ ...s, results: withResult(s.results, { round: s.round, correct: null, skipped: true, ...(variant ? { variant } : {}) }) }, s.round + 1, now);
+      }
     case 'next':
       if (s.phase !== 'reveal') return null;
       return goTo(s, s.round + 1, now);
+    case 'english': {
+      // Only while a round is being played, Chinese only on; the text is what the speaker's own mic heard.
+      if (s.chinese_only !== true || s.phase !== 'play') return null;
+      const text = typeof action.text === 'string' ? Array.from(action.text.trim()).slice(0, MAX_ENGLISH_TEXT).join('') : '';
+      const words = action.words;
+      if (!text || typeof words !== 'number' || !Number.isInteger(words) || words < 1 || words > 60) return null;
+      const list = s.english ?? [];
+      if (list.length >= MAX_ENGLISH_FLAGS) return null;
+      return { ...s, english: [...list, { id: `en${s.v}`, round: s.round, by: actor, text, words, at: now }] };
+    }
+    case 'english_dismiss': {
+      // "That wasn't English" — either player, any phase (also on the results): the star comes back.
+      const list = s.english ?? [];
+      const i = typeof action.id === 'string' ? list.findIndex((f) => f.id === action.id) : -1;
+      if (i < 0 || list[i].dismissed_by) return null;
+      return { ...s, english: list.map((f, k) => (k === i ? { ...f, dismissed_by: actor } : f)) };
+    }
     default:
       break;
   }
@@ -431,6 +510,14 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       return stepBooking(s, spec, action);
     case 'numbers':
       return stepNumbers(s, spec, action, now);
+    case 'errand':
+      return stepErrand(s, spec, action, actor);
+    case 'haggle':
+      return stepHaggle(s, spec, action, actor);
+    case 'bill':
+      return stepBill(s, spec, action);
+    case 'scenario':
+      return stepScenario(s, spec, action, actor);
     case 'describe': {
       if (action.type !== 'pick' || s.phase !== 'play' || typeof action.option !== 'string') return null;
       if (!(d.options ?? []).includes(action.option)) return null;
@@ -456,7 +543,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
           const got = d.answers?.[cellKey(ri, ci)];
           return `${row.label} · ${spec.columns[ci] ?? ''}: ${got ? `wrote ${got}${got === c.value ? ' ✓' : ` ✗ (right: ${c.value})`}` : `left blank (right: ${c.value})`}`;
         }));
-        return { ...s, phase: 'reveal', results: withResult(s.results, { round: 0, correct: right === blanks.length, answer: `${right}/${blanks.length}`, detail }) };
+        return { ...s, phase: 'reveal', results: withResult(s.results, { round: 0, correct: right === blanks.length, answer: `${right}/${blanks.length}`, detail, items_right: right, items_total: blanks.length }) };
       }
       return null;
     }
@@ -721,6 +808,22 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         lines.push(numbersRoundLine(r));
         lines.push(...(r.detail ?? []));
         break;
+      case 'errand':
+        lines.push(`${roundTitle(spec, r.round)}: ${r.items_right ?? 0}/${r.items_total ?? 0} right`);
+        lines.push(...(r.detail ?? []));
+        break;
+      case 'haggle':
+        lines.push(haggleRoundLine(spec, r));
+        lines.push(...(r.detail ?? []));
+        break;
+      case 'bill':
+        lines.push(billRoundLine(spec, r));
+        lines.push(...(r.detail ?? []));
+        break;
+      case 'scenario':
+        lines.push(scenarioRoundLine(spec, r));
+        lines.push(...(r.detail ?? []));
+        break;
     }
   }
   const sc = scoreOf(s);
@@ -738,7 +841,30 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
     ...(spec.kind === 'arrange' ? { arrange: arrangeSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'booking' ? { booking: bookingSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'numbers' ? { numbers: numbersSummary(s.results) } : {}),
+    ...(spec.kind === 'errand' ? { errand: errandSummary({ spec, results: s.results }) } : {}),
+    ...(spec.kind === 'haggle' ? { haggle: haggleSummary({ spec, results: s.results }) } : {}),
+    ...(spec.kind === 'bill' ? { bill: billSummary({ spec, results: s.results }) } : {}),
+    ...(spec.kind === 'scenario' ? { scenario: scenarioWithEnglish(scenarioSummary({ spec, results: s.results }), s) } : {}),
+    ...(s.chinese_only === true ? { english: englishSummary(s) } : {}),
   };
+}
+
+/** 🇬🇧 The summary's English block: flags kept / dismissed, the stars they cost, a line per kept flag. */
+function englishSummary(s: ActivitySession): NonNullable<ActivitySummary['english']> {
+  const all = s.english ?? [];
+  const kept = all.filter((f) => !f.dismissed_by);
+  return {
+    flags: kept.length,
+    dismissed: all.length - kept.length,
+    stars_lost: englishStarsLost(s),
+    lines: kept.map((f) => `Round ${f.round + 1} · ${s.names[f.by] ?? 'Someone'}: “${f.text}”`),
+  };
+}
+
+/** A scenario summary's stars after the English penalty. */
+function scenarioWithEnglish(sum: NonNullable<ActivitySummary['scenario']>, s: ActivitySession): NonNullable<ActivitySummary['scenario']> {
+  const lost = s.chinese_only === true ? englishStarsLost(s) : 0;
+  return lost > 0 ? { ...sum, stars: Math.max(0, sum.stars - lost) } : sum;
 }
 
 /** A short name for round `i` (for "skipped" lines and progress). */
@@ -766,6 +892,14 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.calls[i] ? `${spec.calls[i].title_zh} ${spec.calls[i].title}` : `Call ${i + 1}`;
     case 'numbers':
       return `Round ${i + 1}`;
+    case 'errand':
+      return spec.tasks[i] ? `${spec.tasks[i].title_zh} ${spec.tasks[i].title}` : `Task ${i + 1}`;
+    case 'haggle':
+      return spec.goods[i] ? `${spec.goods[i].emoji} ${spec.goods[i].item.hanzi}` : `Round ${i + 1}`;
+    case 'bill':
+      return spec.situations[i] ? `${spec.situations[i].emoji} ${spec.situations[i].title.hanzi}` : `Round ${i + 1}`;
+    case 'scenario':
+      return `${spec.emoji} Round ${i + 1}`;
   }
 }
 
@@ -795,6 +929,14 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return role === 'a' ? 'You call to book' : 'You take the booking';
     case 'numbers':
       return role === 'a' ? 'You type' : 'You read out';
+    case 'errand':
+      return spec.badges[role];
+    case 'haggle':
+      return role === 'a' ? 'You’re buying' : 'You’re selling';
+    case 'bill':
+      return role === 'a' ? 'You try to pay' : 'You’re the friend';
+    case 'scenario':
+      return `You’re the ${spec.roles[role].english.toLowerCase()}`;
   }
 }
 

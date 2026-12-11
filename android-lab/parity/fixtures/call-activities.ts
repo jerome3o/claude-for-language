@@ -41,6 +41,19 @@ import {
   wordsYouNeeded,
   ARRANGE_SHAPES,
   ARRANGE_SCENES,
+  HAGGLE_MARKETS,
+  BILL_SPEC,
+  billKey,
+  billPayerOf,
+  billStrategies,
+  billSummary,
+  haggleDealPrice,
+  haggleKey,
+  haggleLastBy,
+  haggleLatest,
+  hagglePct,
+  haggleStars,
+  haggleSummary,
   arrangeShapeOps,
   arrangeBounds,
   arrangeNextTurn,
@@ -76,6 +89,20 @@ import {
   weekdayOf,
   NUMBERS_LEVELS,
   NUMBERS_SPEC,
+  ERRAND_SCENARIOS,
+  digitsWords,
+  errandChecks,
+  errandDeal,
+  errandDealOf,
+  errandDetail,
+  errandFilled,
+  errandNorm,
+  errandSetValue,
+  errandSummary,
+  errandTally,
+  errandTotal,
+  errandValueText,
+  type ErrandSpec,
   dateReading,
   groupThousands,
   numberReading,
@@ -95,6 +122,24 @@ import {
   yearReading,
   type BookingSpec,
   type ArrangeSpec,
+  type ScenarioSpec,
+  ALL_SCENARIOS,
+  SCENARIO_SAMPLE,
+  normTime,
+  scenarioChecks,
+  scenarioDeal,
+  scenarioDealOf,
+  scenarioDetail,
+  scenarioFilled,
+  scenarioIsRight,
+  scenarioRoundLine,
+  scenarioSetValue,
+  scenarioSpecProblems,
+  scenarioSummary,
+  scenarioTally,
+  scenarioUsed,
+  scenarioValueWords,
+  starsFor,
   type ActivitySession,
   type ActivitySpec,
   type ReviewItem,
@@ -127,7 +172,8 @@ const ACTION_TYPES = [
   'next', 'skip', 'reset_round', 'swap_roles', 'restart', 'finish', 'pick', 'ask', 'play_audio', 'reveal', 'mark',
   'draft', 'submit', 'place', 'unplace', 'clear_tiles', 'said', 'fill', 'line_done', 'line_back',
   'select', 'play_clip', 'review_mark', 'arrange_move', 'arrange_remove', 'booking_set',
-  'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'bogus',
+  'numbers_level', 'numbers_go', 'numbers_answer', 'numbers_skip', 'numbers_end', 'errand_set',
+  'haggle_offer', 'haggle_deal', 'haggle_walk', 'bill_tick', 'bill_end', 'scenario_set', 'english', 'english_dismiss', 'bogus',
 ] as const;
 
 // ---- shuffles
@@ -203,6 +249,21 @@ const garbage: Raw[] = [
   { type: 'booking_set' }, { type: 'booking_set', field: 'day' }, { type: 'booking_set', field: 3, value: '1' }, { type: 'booking_set', field: 'day', value: 3 },
   { type: 'booking_set', field: 'day', value: null }, { type: 'booking_set', field: 'constructor', value: 'x' }, { type: 'booking_set', field: 'x'.repeat(41), value: '1' },
   { type: 'booking_set', field: 'party', value: '04' }, { type: 'booking_set', field: 'surname', value: '王'.repeat(30) }, { type: 'booking_set', field: 'diet', value: 'veg,,beef' },
+  { type: 'errand_set' }, { type: 'errand_set', field: 'last4' }, { type: 'errand_set', field: 4, value: '1' }, { type: 'errand_set', field: 'last4', value: 1234 },
+  { type: 'errand_set', field: 'colour', value: null }, { type: 'errand_set', field: 'constructor', value: 'x' }, { type: 'errand_set', field: 'x'.repeat(41), value: '1' },
+  { type: 'errand_set', field: 'plate', value: '沪A·D7352'.repeat(4) }, { type: 'errand_set', field: 'requests', value: 'late,,quiet' }, { type: 'errand_set', field: 'room', value: 'castle' },
+  { type: 'haggle_offer' }, { type: 'haggle_offer', side: 'a' }, { type: 'haggle_offer', side: 'a', price: '50' }, { type: 'haggle_offer', side: 'c', price: 50 },
+  { type: 'haggle_offer', side: 'a', price: 0 }, { type: 'haggle_offer', side: 'b', price: 12.5 }, { type: 'haggle_offer', side: 'a', price: 100000 }, { type: 'haggle_offer', side: 'a', price: true },
+  { type: 'haggle_offer', side: null, price: 30 }, { type: 'haggle_offer', side: 'b', price: -0 }, { type: 'haggle_offer', side: 'a', price: 99999 }, { type: 'haggle_deal', price: 3 },
+  { type: 'bill_tick' }, { type: 'bill_tick', strategy: 'insist' }, { type: 'bill_tick', strategy: 'insist', on: 'yes' }, { type: 'bill_tick', strategy: 5, on: true },
+  { type: 'bill_tick', strategy: 'x'.repeat(41), on: true }, { type: 'bill_tick', strategy: 'constructor', on: true }, { type: 'bill_end' }, { type: 'bill_end', payer: 'c' },
+  { type: 'bill_end', payer: 1 }, { type: 'bill_end', payer: 'AA' },
+  { type: 'english' }, { type: 'english', text: 5, words: 2 }, { type: 'english', text: 'how much', words: '2' }, { type: 'english', text: 'how much', words: 2.5 },
+  { type: 'english', text: 'how much', words: 61 }, { type: 'english', text: '  ', words: 2 }, { type: 'english', text: 'x'.repeat(119) + '😀' + 'yz', words: 3 },
+  { type: 'english_dismiss' }, { type: 'english_dismiss', id: 3 }, { type: 'english_dismiss', id: 'nope' },
+  { type: 'scenario_set' }, { type: 'scenario_set', field: 'cups' }, { type: 'scenario_set', field: 3, value: 'c2' }, { type: 'scenario_set', field: 'cups', value: 2 },
+  { type: 'scenario_set', field: 'total', value: null }, { type: 'scenario_set', field: 'constructor', value: 'x' }, { type: 'scenario_set', field: 'x'.repeat(41), value: '1' },
+  { type: 'scenario_set', field: 'total', value: '1'.repeat(21) }, { type: 'scenario_set', field: 'pickup', value: '25:00' }, { type: 'scenario_set', field: 'number', value: '04.25' },
 ];
 
 function actionPool(s: ActivitySession): Raw[] {
@@ -211,7 +272,47 @@ function actionPool(s: ActivitySession): Raw[] {
     { type: 'next' }, { type: 'skip' }, { type: 'reset_round' }, { type: 'swap_roles' }, { type: 'finish' }, { type: 'reveal' },
   ];
   if (r() < 0.15) out.push({ type: 'restart' });
+  // 🇬🇧 Chinese only: English heard, a flag dismissed.
+  if (s.chinese_only) {
+    out.push({ type: 'english', text: pick([' how do you say ', 'too expensive', 'what does that mean']), words: pick([2, 3, 4, 0]) });
+    const ids = (s.english ?? []).map((f) => f.id);
+    out.push({ type: 'english_dismiss', id: ids.length ? pick(ids) : 'en1' });
+  }
   switch (spec.kind) {
+    case 'haggle': {
+      const g = spec.goods[s.round];
+      const last = haggleLatest(s.data.offers);
+      for (let i = 0; i < 5; i++) {
+        const side = pick(['a', 'b'] as const);
+        const price = r() < 0.2 && last ? last.price : g ? Math.max(1, Math.round(g.floor * 0.6 + r() * (g.list - g.floor * 0.6))) : 50;
+        out.push({ type: 'haggle_offer', side, price });
+      }
+      out.push({ type: 'haggle_deal' }, { type: 'haggle_deal' }, { type: 'haggle_walk' });
+      break;
+    }
+    case 'scenario': {
+      const deal = scenarioDealOf(s);
+      const fields = deal?.round.fields ?? [];
+      for (let i = 0; i < 8 && fields.length; i++) {
+        const f = pick(fields);
+        const roll = r();
+        const right = Array.isArray(f.answer) ? f.answer.join(',') : f.answer;
+        if (roll < 0.4) out.push({ type: 'scenario_set', field: f.id, value: right });
+        else if (roll < 0.5) out.push({ type: 'scenario_set', field: f.id, value: '' });
+        else if (roll < 0.7 && f.options?.length) {
+          const ids = f.options.map((o) => o.id);
+          out.push({ type: 'scenario_set', field: f.id, value: f.type === 'multi' ? ids.filter(() => r() < 0.5).reverse().join(',') : pick(ids) });
+        } else if (roll < 0.9) out.push({ type: 'scenario_set', field: f.id, value: pick(['0', '24', '024', '15', '15.0', '9:5', '9:05', '15:30', '1530', '25:00', ' 18 ', 'abc', 'c1,c2', '0425', '425']) });
+        else out.push({ type: 'scenario_set', field: pick(['cups', 'size', 'sugar', 'ice', 'total', 'wait', 'pickup', 'number', 'nope']), value: pick(['c2', 'large', '24', '15:30']) });
+      }
+      break;
+    }
+    case 'bill': {
+      const ids = [...(spec.situations[s.round]?.strategies ?? []), pick(spec.strategies).id, 'nope'];
+      for (let i = 0; i < 4; i++) out.push({ type: 'bill_tick', strategy: pick(ids), on: r() < 0.7 });
+      out.push({ type: 'bill_end', payer: pick(['a', 'b', 'aa'] as const) });
+      break;
+    }
     case 'describe':
       for (const o of s.data.options ?? []) out.push({ type: 'pick', option: o });
       out.push({ type: 'pick', option: spec.items[s.round]?.hanzi ?? '苹果' }, { type: 'pick', option: '不在' });
@@ -278,6 +379,22 @@ function actionPool(s: ActivitySession): Raw[] {
       }
       break;
     }
+    case 'errand': {
+      const deal = errandDealOf(s)!;
+      for (let i = 0; i < 8; i++) {
+        const roll = r();
+        const f = deal.fields.length ? pick(deal.fields) : null;
+        if (!f) break;
+        if (roll < 0.4) out.push({ type: 'errand_set', field: f.id, value: pick(f.ok) });
+        else if (roll < 0.5) out.push({ type: 'errand_set', field: f.id, value: '' });
+        else if (roll < 0.65 && f.options.length) {
+          const ids = f.options.map((o) => o.id);
+          out.push({ type: 'errand_set', field: f.id, value: f.type === 'multi' ? ids.filter(() => r() < 0.5).reverse().join(',') : pick(ids) });
+        } else if (roll < 0.85) out.push({ type: 'errand_set', field: f.id, value: pick(['0', '12', ' 1208 ', 'a d7352', '王先生', '沪A·D7352', 'abc', 'late', 'white,red', '１２']) });
+        else out.push({ type: 'errand_set', field: pick(['pickup', 'last4', 'plate', 'colour', 'surname', 'room', 'total', 'remove']), value: pick(['1', 'north', 'white', '李', 'night1']) });
+      }
+      break;
+    }
     case 'numbers': {
       const seq = s.data.seq ?? 0;
       const it = numbersItemAt(s, seq);
@@ -316,6 +433,26 @@ function happy(s: ActivitySession): [string, Raw][] {
   const spec = s.spec;
   const steps: [string, Raw][] = [];
   switch (spec.kind) {
+    case 'haggle': {
+      const g = spec.goods[s.round];
+      if (!g) break;
+      // The vendor opens, the buyer goes low, they meet; odd rounds the buyer walks away, every third the vendor accepts.
+      steps.push([A, { type: 'haggle_deal' }], [B, { type: 'haggle_offer', side: 'b', price: g.list }], [B, { type: 'haggle_offer', side: 'b', price: g.list }]);
+      steps.push([A, { type: 'haggle_offer', side: 'a', price: Math.max(1, g.floor - 10) }], [A, { type: 'haggle_offer', side: 'b', price: 5 }], [B, { type: 'haggle_offer', side: 'b', price: g.limit }]);
+      if (s.round % 2 === 1) steps.push([B, { type: 'haggle_walk' }], [A, { type: 'haggle_walk' }]);
+      else if (s.round % 3 === 0) steps.push([A, { type: 'haggle_offer', side: 'a', price: g.target }], [A, { type: 'haggle_deal' }], [B, { type: 'haggle_deal' }]);
+      else steps.push([B, { type: 'haggle_offer', side: 'b', price: g.target + 1 }], [A, { type: 'haggle_deal' }]);
+      steps.push([A, { type: 'haggle_offer', side: 'a', price: 3 }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'bill': {
+      const sit = spec.situations[s.round];
+      if (!sit) break;
+      steps.push([A, { type: 'bill_tick', strategy: sit.strategies[0], on: true }], [B, { type: 'bill_tick', strategy: sit.strategies[sit.strategies.length - 1], on: true }]);
+      steps.push([B, { type: 'bill_tick', strategy: sit.strategies[0], on: true }], [B, { type: 'bill_tick', strategy: sit.strategies[0], on: true }], [B, { type: 'bill_tick', strategy: sit.strategies[1], on: s.round % 2 === 0 }]);
+      steps.push([A, { type: 'bill_end', payer: 'a' }], [B, { type: 'bill_end', payer: (['a', 'b', 'aa'] as const)[s.round % 3] }], [B, { type: 'bill_tick', strategy: sit.strategies[1], on: true }], [H, { type: 'next' }]);
+      break;
+    }
     case 'describe': {
       const opts = s.data.options ?? [];
       steps.push([B, { type: 'pick', option: s.round % 2 === 0 ? spec.items[s.round].hanzi : opts.find((o) => o !== spec.items[s.round].hanzi) ?? opts[0] }]);
@@ -376,6 +513,36 @@ function happy(s: ActivitySession): [string, Raw][] {
       steps.push([B, { type: 'reveal' }], [B, { type: 'booking_set', field: 'day', value: '1' }], [H, { type: 'next' }]);
       break;
     }
+    case 'scenario': {
+      // Both fill in their own form (one field wrong every other round, a time typed as 9:05), each tries the
+      // other's form (refused), ✓ Check by either, a change after the check (refused), Next.
+      const deal = scenarioDealOf(s);
+      if (!deal) break;
+      deal.round.fields.forEach((f, i) => {
+        let v = Array.isArray(f.answer) ? f.answer.join(',') : f.answer;
+        if (f.type === 'time') v = v.replace(/^0/, '');
+        if (i === s.round + 1) v = f.type === 'choice' ? (f.options?.find((o) => o.id !== f.answer)?.id ?? v) : f.type === 'multi' ? '' : '9';
+        steps.push([f.by === 'a' ? A : B, { type: 'scenario_set', field: f.id, value: v }]);
+        steps.push([f.by === 'a' ? B : A, { type: 'scenario_set', field: f.id, value: v }]);
+      });
+      steps.push([pick([A, B]), { type: 'reveal' }], [A, { type: 'scenario_set', field: deal.round.fields[0]?.id ?? 'x', value: '' }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'errand': {
+      // Both fill in their own form (one field wrong every other task, typed loosely), each tries the other's
+      // form (refused), Done by either, a change after Done (refused), Next.
+      const deal = errandDealOf(s)!;
+      deal.fields.forEach((f, i) => {
+        let v = f.ok[f.ok.length - 1];
+        if (f.type === 'digits' && i % 2 === 0) v = ` ${v.slice(0, 2)} ${v.slice(2)} `;
+        if (f.type === 'surname') v = `${v}先生`;
+        if (i === s.round + 1) v = f.type === 'choice' ? (f.options.find((o) => o.id !== f.want)?.id ?? v) : f.type === 'multi' ? '' : '9';
+        steps.push([f.by === 'a' ? A : B, { type: 'errand_set', field: f.id, value: v }]);
+        steps.push([f.by === 'a' ? B : A, { type: 'errand_set', field: f.id, value: f.want }]);
+      });
+      steps.push([pick([A, B]), { type: 'reveal' }], [A, { type: 'errand_set', field: deal.fields[0]?.id ?? 'x', value: '' }], [H, { type: 'next' }]);
+      break;
+    }
     case 'numbers': {
       // Pick a level, start, one right (as shown), one wrong then skipped, the reader tries to type (refused),
       // one right, one wrong left on screen; time up (the runner moves the clock past the end); Play again.
@@ -406,14 +573,14 @@ function happy(s: ActivitySession): [string, Raw][] {
   return steps;
 }
 
-interface StartCase { label: string; starter: string; tutor: string | null; present: string[]; join?: { user: string; tutor: string | null } }
+interface StartCase { label: string; starter: string; tutor: string | null; present: string[]; join?: { user: string; tutor: string | null }; chinese_only?: boolean }
 const starts: StartCase[] = [
-  { label: 'tutor starts', starter: T, tutor: T, present: [T, S] },
+  { label: 'tutor starts', starter: T, tutor: T, present: [T, S], chinese_only: true },
   { label: 'student starts', starter: S, tutor: T, present: [S, T] },
   { label: 'no tutor', starter: S, tutor: null, present: [T, S] },
   { label: 'solo then student joins', starter: T, tutor: T, present: [T], join: { user: S, tutor: T } },
   { label: 'solo student then tutor joins', starter: S, tutor: T, present: [S], join: { user: T, tutor: T } },
-  { label: 'solo, nobody joins', starter: T, tutor: null, present: [] },
+  { label: 'solo, nobody joins', starter: T, tutor: null, present: [], chinese_only: true },
 ];
 
 let clock = 1_760_000_000_000;
@@ -432,16 +599,24 @@ function snapshot(s: ActivitySession | null) {
     words_all: wordsYouNeeded(s),
     numbers_item: s.spec.kind === 'numbers' && s.phase !== 'done' ? numbersItemAt(s, s.data.seq ?? 0) : null,
     numbers_left: s.spec.kind === 'numbers' ? numbersSecondsLeft(s, s.updated_at + 30_000) : null,
+    scenario_deal: s.spec.kind === 'scenario' && s.phase !== 'done' ? scenarioDealOf(s) : null,
   };
 }
 
 const runs = [];
+/** The scenario games are data on one engine: the first two get every run, the rest one happy run each (keeps the file small). */
+const fullScenarios = ACTIVITY_CATALOGUE.filter((x) => x.kind === 'scenario').slice(0, 1).map((x) => x.id);
 for (const spec of ACTIVITY_CATALOGUE) {
+  // The other scenario games' deals and checks are covered by scenario_deals.
+  if (spec.kind === 'scenario' && !fullScenarios.includes(spec.id)) continue;
+  const light = false;
   for (const [si, st] of starts.entries()) {
+    if (light && si > 0) continue;
     for (const mode of ['happy', 'random'] as const) {
+      if (light && mode === 'random') continue;
       const sessionId = `${spec.id}-${si}-${mode}`;
-      let s = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock });
-      const start = { session_id: sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock };
+      let s = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock, chineseOnly: st.chinese_only });
+      const start = { session_id: sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: clock, chinese_only: st.chinese_only === true };
       const steps: { actor: string; action?: Raw; join?: { user: string; name: string; tutor: string | null }; now: number; session: ActivitySession | null; view: unknown }[] = [];
       const doJoin = (user: string, tutor: string | null) => {
         clock += 1000;
@@ -459,6 +634,10 @@ for (const spec of ACTIVITY_CATALOGUE) {
       };
       if (st.join && mode === 'happy') doJoin(st.join.user, st.join.tutor);
       if (mode === 'happy') {
+        // 🇬🇧 English in the first round (Chinese only: a flag; else refused), and one dismissed.
+        act(s.roles.a, { type: 'english', text: 'how do you say', words: 4 });
+        act(s.roles.b, { type: 'english', text: 'what does that mean', words: 4 });
+        if (s.english?.length) act(s.host, { type: 'english_dismiss', id: s.english[s.english.length - 1].id });
         let guard = 0;
         while (s.phase !== 'done' && guard++ < 40) {
           const before = s.v;
@@ -486,7 +665,7 @@ for (const spec of ACTIVITY_CATALOGUE) {
           if (s.phase === 'done' && r() < 0.5) act(s.host, { type: 'restart' });
         }
       }
-      const first = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: start.now });
+      const first = startActivity(spec, { sessionId, starter: st.starter, tutor: st.tutor, present: st.present, names: NAMES, now: start.now, chineseOnly: st.chinese_only });
       // The spec never changes within a run: steps carry the session without it (the test puts `first.spec` back) —
       // the scenes of Arrange the room made the file too big for the test JVM otherwise.
       const slim = steps.map((st) => (st.session ? { ...st, session: { ...st.session, spec: undefined } } : st));
@@ -777,6 +956,49 @@ const bookingTallies = [
   [{ round: 0, correct: false, items_right: 3, items_total: 4, detail: ['日期 ✓ 周六 1/2', '人数 ✗ booked 3 — asked 4', ' ✗ odd'] }, { round: 1, correct: false, items_right: 1, detail: ['人数 ✗ again', '电话 ✗ not filled in — asked 138'] }, { round: 2, correct: true, items_total: 2 }],
 ];
 
+// ---- 🚕 / 🏨 errands: deals, forms, values, totals, tallies.
+const errandDeals = [];
+for (const spec of ERRAND_SCENARIOS) {
+  for (let i = 0; i < 24; i++) {
+    const sid = `er-${Math.floor(r() * 1e9).toString(36)}`;
+    for (let round = -1; round <= spec.tasks.length; round++) {
+      const deal = i % 4;
+      const d = errandDeal(spec, sid, round, deal);
+      const forms = [];
+      for (let k = 0; k < 4; k++) {
+        const form: Record<string, string> = {};
+        for (const f of d.fields) {
+          const roll = r();
+          if (roll < 0.15) continue;
+          if (roll < 0.6) form[f.id] = pick(f.ok);
+          else if (roll < 0.75 && f.options.length) form[f.id] = f.type === 'multi' ? f.options.filter(() => r() < 0.4).map((o) => o.id).join(',') : pick(f.options).id;
+          else form[f.id] = pick(['0', '9', ` ${f.want} `, `${f.want}先生`, f.want.toLowerCase(), '', 'abc', '沪A·D7352', '１２']);
+        }
+        const checks = errandChecks(d, form);
+        forms.push({ form, checks, detail: errandDetail(d, checks), total: errandTotal(d, form), filled_a: errandFilled(d, form, 'a'), filled_b: errandFilled(d, form, 'b') });
+      }
+      const texts = d.fields.flatMap((f) => [...f.ok, '', '0', ' 1 2 ', 'a d·7', '王先生', 'white', 'late,quiet', 'x'].map((v) => ({ field: f.id, v, out: errandValueText(f, v), norm: errandNorm(f, v), set: errandSetValue(f, v) })));
+      errandDeals.push({ id: spec.id, sid, round, deal, out: d, forms, texts });
+    }
+  }
+}
+const didiSpec = ERRAND_SCENARIOS[0];
+const errandOdd: ErrandSpec[] = [
+  { ...didiSpec, id: 'er-odd-1', venue: 'boat', business: { hanzi: '', pinyin: '', english: '' }, tasks: [{ title: '', title_zh: '', mode: 'sail' }], caller_phrases: [], badges: { a: '', b: 'x' } },
+  { ...didiSpec, id: 'er-odd-2', pickups: [{ ...didiSpec.pickups![0], spots: didiSpec.pickups![0].spots.map((sp, i) => ({ ...sp, stop: true, id: i === 1 ? 'north' : sp.id, x: i === 2 ? 140 : sp.x })) }], colours: [], cars: [{ id: 'a,b', hanzi: 'x', pinyin: '', english: '' }] },
+  { ...ERRAND_SCENARIOS[1], id: 'er-odd-3', requests: ERRAND_SCENARIOS[1].requests!.filter((x) => x.id !== 'late'), minibar: ERRAND_SCENARIOS[1].minibar!.map((m) => ({ ...m, price: 0 })), room_types: [{ id: 'one', hanzi: '单人房', pinyin: '', english: '' }] },
+];
+// Odd specs that still deal (and must not crash): no data at all, a place with one stop.
+const errandPlayable: ErrandSpec[] = [
+  { ...didiSpec, id: 'er-play-1', pickups: [{ ...didiSpec.pickups![0], spots: didiSpec.pickups![0].spots.map((sp, i) => ({ ...sp, stop: i === 0 })) }] },
+  { ...didiSpec, id: 'er-play-2', destinations: [] },
+  { ...ERRAND_SCENARIOS[1], id: 'er-play-3', minibar: ERRAND_SCENARIOS[1].minibar!.slice(0, 1) },
+];
+const errandTallies = [
+  [], [{ round: 0, correct: null, skipped: true, detail: ['车牌号 ✗ x'] }],
+  [{ round: 0, correct: false, items_right: 3, items_total: 4, detail: ['车牌号 ✓ AD7352', '上车点 ✗ 北门 — should be 东门', ' ✗ odd'] }, { round: 1, correct: false, items_right: 1, detail: ['上车点 ✗ again', '手机尾号 ✗ not filled in — 2946'] }, { round: 2, correct: true, items_total: 2 }],
+];
+
 // ---- 🔢 numbers
 const numbersInts = [0, 1, 2, 3, 9, 10, 11, 12, 15, 19, 20, 21, 22, 30, 99, 100, 101, 102, 105, 110, 111, 115, 119, 120, 200, 202, 210, 220, 222, 250, 300, 999,
   1000, 1001, 1002, 1010, 1011, 1020, 1100, 1110, 1200, 2000, 2002, 2005, 2020, 2200, 2222, 3580, 3508, 9999, 10000, 10001, 10002, 10010, 10100, 10200,
@@ -807,6 +1029,185 @@ const numbersTallies = [
   [{ round: 0, correct: null, answer: 'phone', items_right: 0, items_total: 30, detail: Array.from({ length: 30 }, (_, i) => `${i} — skipped ✗`) }],
 ].map((results) => ({ results, tally: numbersTally(results as never), summary: numbersSummary(results as never) }));
 
+// ---- 💰 haggle / 🧾 bill: the score helpers, the answer keys, the summaries, odd specs.
+const night = HAGGLE_MARKETS[0];
+const haggleVectors = HAGGLE_MARKETS.flatMap((spec) => spec.goods.map((g, round) => ({
+  id: spec.id,
+  round,
+  pct: [0, 1, g.floor - 1, g.floor, g.target, g.target + 1, g.limit, Math.round((g.list + g.floor) / 2), g.list - 1, g.list, g.list + 50].map((p) => ({ p, pct: hagglePct(g, p), stars: haggleStars(g, p) })),
+  key: haggleKey(spec, round),
+})));
+const haggleOddGoods = [{ ...night.goods[0], list: 50, floor: 50 }, { ...night.goods[0], list: 40, floor: 60 }, { ...night.goods[0], list: 7, floor: 2 }];
+const haggleOddPct = haggleOddGoods.flatMap((g) => [1, 2, 3, 4, 5, 6, 7, 49, 50, 51, 60, 61].map((p) => ({ g, p, pct: hagglePct(g, p) })));
+const haggleResults = [
+  [], [{ round: 0, correct: null, skipped: true, answer: '60' }],
+  [{ round: 0, correct: true, answer: '60' }, { round: 1, correct: false, answer: 'walk' }, { round: 2, correct: false, answer: '299' }, { round: 3, correct: false, answer: '007' }, { round: 9, correct: true, answer: '1' }, { round: 4, correct: false, answer: '123456' }, { round: 4, correct: false, answer: '' }],
+];
+const haggleTallies = haggleResults.map((results) => ({
+  results,
+  summary: haggleSummary({ spec: night, results: results as never }),
+  prices: results.map((x) => haggleDealPrice(x as never)),
+}));
+const boards = [[], [{ by: 'a', price: 3 }], [{ by: 'b', price: 120 }, { by: 'a', price: 40 }, { by: 'b', price: 90 }]] as const;
+const haggleBoards = boards.map((offers) => ({ offers, latest: haggleLatest(offers as never), a: haggleLastBy(offers as never, 'a'), b: haggleLastBy(offers as never, 'b') }));
+const haggleOdd = [
+  { ...night, id: 'hg-odd-1', market: { hanzi: '', pinyin: '', english: '' }, goods: [], buyer_phrases: [] },
+  {
+    ...night,
+    id: 'hg-odd-2',
+    tactics: [...night.tactics, night.tactics[0], { id: 'x', emoji: '', english: '', hint: '', say: [] }, { id: '', emoji: '', english: 'e', hint: '', say: [{ hanzi: '好', pinyin: '', english: 'ok' }] }],
+    goods: [{ ...night.goods[0], list: 10, floor: 20, tactic: 'nope' }, { ...night.goods[1], list: 0 }, { ...night.goods[2], drops: [], item: { hanzi: '', pinyin: '', english: '' } }, { ...night.goods[3], target: 300, limit: 300 }],
+    vendor_phrases: [],
+  },
+];
+const billResults = [
+  [], [{ round: 0, correct: true, skipped: true, answer: 'a' }],
+  [{ round: 0, correct: true, answer: 'a', items_right: 2, items_total: 4, detail: ['x', '✓ a', '· b', '✓ c', '✓ d', '✓ e'] }, { round: 1, correct: false, answer: 'aa', items_right: 1, detail: ['x', '✓ a'] }, { round: 2, correct: false, answer: 'zz' }, { round: 7, correct: true, answer: 'b', items_total: 3, detail: ['✓ a', '✓ b'] }, { round: 3, correct: true, answer: 'b', detail: ['y', '✓ a', '✓ b', '✓ c'] }],
+];
+const billTallies = billResults.map((results) => ({
+  results,
+  summary: billSummary({ spec: BILL_SPEC, results: results as never }),
+  payers: results.map((x) => billPayerOf(x as never)),
+}));
+const billKeys = { all: billKey(BILL_SPEC, null).map((t) => t.id), rounds: [-1, 0, 1, 2, 3, 4, 5, 6, 99].map((round) => ({ round, key: billKey(BILL_SPEC, round).map((t) => t.id), strategies: billStrategies(BILL_SPEC, round).map((t) => t.id) })) };
+const billOdd = [
+  { ...BILL_SPEC, id: 'bl-odd-1', situations: [], guest_phrases: [] },
+  {
+    ...BILL_SPEC,
+    id: 'bl-odd-2',
+    strategies: [...BILL_SPEC.strategies, BILL_SPEC.strategies[0], { id: 'x', emoji: '', english: '', gesture: '', say: [{ hanzi: '好', pinyin: '', english: '' }] }, { id: 'y'.repeat(41), emoji: '', english: 'e', gesture: '', say: [] }],
+    situations: [
+      { ...BILL_SPEC.situations[0], strategies: ['insist', 'insist', 'nope'], goal: 'c' as never, amount: 0 },
+      { ...BILL_SPEC.situations[1], strategies: ['insist', 'grab'], lines: [], title: { hanzi: '', pinyin: '', english: '' } },
+      { ...BILL_SPEC.situations[2], strategies: ['insist', 'grab', 'aa', 'scan', 'turn'] },
+    ],
+    host_phrases: [],
+  },
+  // Plays: a situation whose card names an unknown strategy (left out of the card and the ticks).
+  { ...BILL_SPEC, id: 'bl-odd-3', situations: [{ ...BILL_SPEC.situations[0], strategies: ['insist', 'nope', 'grab', 'insist'] }] },
+];
+const billOddRuns = billOdd.slice(2).map((spec) => {
+  let s = startActivity(spec, { sessionId: `odd-${spec.id}`, starter: T, tutor: T, present: [T, S], names: NAMES, now: 5 });
+  const first = s;
+  const steps = [];
+  for (const [actor, action] of [[T, { type: 'bill_tick', strategy: 'nope', on: true }], [T, { type: 'bill_tick', strategy: 'grab', on: true }], [T, { type: 'bill_tick', strategy: 'insist', on: true }], [T, { type: 'bill_end', payer: 'aa' }]] as [string, Raw][]) {
+    const next = reduceActivity(s, action as never, actor, 10 + steps.length);
+    steps.push({ actor, action, now: 10 + steps.length, session: next, view: snapshot(next) });
+    if (next) s = next;
+  }
+  return { spec, first, steps };
+});
+
+// ---- 🎬 scenario games: deals, values, checks, stars, tallies, odd specs.
+const scenarioDeals = [];
+for (const spec of [SCENARIO_SAMPLE, ...ALL_SCENARIOS]) {
+  const sample = spec === SCENARIO_SAMPLE;
+  for (let i = 0; i < (sample ? 12 : 1); i++) {
+    const sid = `sc-${Math.floor(r() * 1e9).toString(36)}`;
+    const usedPool = spec.rounds.map((x) => x.id);
+    for (let round = 0; round <= spec.rounds.length; round++) {
+      const deal = i % 5;
+      const used = usedPool.filter(() => r() < 0.4);
+      if (r() < 0.1) used.push('nope');
+      const d = scenarioDeal(spec, sid, round, deal, used)!;
+      const forms = [];
+      for (let k = 0; k < (sample ? 4 : 2); k++) {
+        const form: Record<string, string> = {};
+        for (const f of d.round.fields) {
+          const roll = r();
+          if (roll < 0.15) continue;
+          if (roll < 0.55) form[f.id] = Array.isArray(f.answer) ? f.answer.join(',') : f.answer;
+          else if (roll < 0.75 && f.options?.length) form[f.id] = f.type === 'multi' ? f.options.filter(() => r() < 0.4).map((o) => o.id).join(',') : pick(f.options).id;
+          else form[f.id] = pick(['0', '24', '024', '24.00', '18', '15:30', '09:30', '0425', '425', 'x', '']);
+        }
+        const checks = scenarioChecks(d.round, form);
+        forms.push({ form, checks, detail: scenarioDetail(d.round, checks), filled_a: scenarioFilled(d.round, form, 'a'), filled_b: scenarioFilled(d.round, form, 'b') });
+      }
+      const samples = ['', '0', '24', '024', '-25', '-0', '24.5', '1530', '15:30', '9:05', ' 9:05 ', '23:59', '24:00', '0425', '0425 ', 'c1', 'c3,c1', 'c1,,c3', 'large', 'coconut', 'x'.repeat(21), '１２'];
+      const values = d.round.fields.flatMap((f) => (sample ? samples : [Array.isArray(f.answer) ? f.answer.join(',') : f.answer, '', '-25', '0', ...(f.options ?? []).slice(0, 2).map((o) => o.id)])
+        .map((v) => ({ field: f.id, v, set: scenarioSetValue(f, v), right: scenarioIsRight(f, v), words: scenarioValueWords(f, v) })));
+      scenarioDeals.push({ id: spec.id, ...(spec === SCENARIO_SAMPLE ? { spec } : {}), sid, round, deal, used, out: d, forms, values });
+    }
+  }
+}
+const milk = SCENARIO_SAMPLE;
+const scenarioTimes = ['9:05', '09:05', ' 9:05 ', '\u30009:05', '9：05', '24:00', '23:59', '0:00', '9:5', '905', '', 'ab:cd', '123:00'].map((v) => ({ v, out: normTime(v) }));
+const scenarioStars = [[0, 0], [0, 4], [1, 4], [2, 5], [2, 4], [3, 4], [7, 10], [69, 100], [70, 100], [39, 100], [40, 100], [4, 4], [5, 4], [3, -1]].map(([a, b]) => ({ a, b, out: starsFor(a, b) }));
+const scenarioResults = [
+  [], [{ round: 0, correct: null, skipped: true, variant: 'r2', detail: ['几杯 ✗ x'] }],
+  [{ round: 0, correct: false, items_right: 3, items_total: 5, variant: 'r1', detail: ['几杯 ✓ 两杯', '甜度 ✗ 全糖 — should be 半糖', ' ✗ odd'] }, { round: 1, correct: false, items_right: 1, detail: ['甜度 ✗ again', '多少钱 ✗ not filled in — 15元'] }, { round: 2, correct: true, items_total: 2, items_right: 2, variant: 'zz' }, { round: 3, correct: true, items_total: 4, items_right: 4, variant: 'r4' }],
+];
+const scenarioTallies = scenarioResults.map((results) => ({
+  results,
+  tally: scenarioTally(results as never),
+  summary: scenarioSummary({ spec: milk, results: results as never }),
+  lines: results.map((x) => scenarioRoundLine(milk, x as never)),
+  used: [scenarioUsed(results as never), scenarioUsed(results as never, 0)],
+}));
+const clone = (x: ScenarioSpec): ScenarioSpec => JSON.parse(JSON.stringify(x));
+const scenarioOdd: ScenarioSpec[] = [];
+{
+  const a = clone(milk);
+  a.id = 'milk tea';
+  a.category = 'travel';
+  a.rounds = a.rounds.slice(0, 3);
+  a.rounds[0].fields = a.rounds[0].fields.filter((f) => f.by === 'b');
+  a.rounds[1].fields[0].answer = 'nope';
+  a.rounds[1].card[0].hanzi = '我要一杯（大杯）奶茶…';
+  a.rounds[1].card[1].pinyin = 'wu2 tang2';
+  a.rounds[2].fields[3].answer = 'abc';
+  a.rounds[2].fields[3].digits = true;
+  a.phrases.a = a.phrases.a.slice(0, 2);
+  a.role_names = { a: 'Guest', b: a.role_names.b };
+  scenarioOdd.push(a);
+  const b = clone(milk);
+  b.id = 'sc-odd-b';
+  b.level = 'expert' as never;
+  b.tutor_role = 'a';
+  b.travel_step = 3;
+  b.emoji = ' ';
+  b.title_zh = '';
+  b.rounds[0].id = 'R 1';
+  b.rounds[1].id = b.rounds[2].id;
+  b.rounds[0].card = b.rounds[0].card.slice(0, 1);
+  b.rounds[0].console[0].english = ' ';
+  b.rounds[0].fields[0].options = b.rounds[0].fields[0].options!.slice(0, 2);
+  b.rounds[0].fields[1].type = 'multi';
+  b.rounds[0].fields[2].answer = ['half', 'half', 'zzz'];
+  b.rounds[0].fields[3].id = b.rounds[0].fields[2].id;
+  b.rounds[0].fields[4].options = [{ id: 'x', hanzi: 'x', pinyin: 'x', english: 'x' }];
+  b.rounds[3].fields[1].answer = '9:30';
+  b.rounds[3].fields[2].answer = '0'.repeat(21);
+  b.rounds[3].fields[0].options![0].id = 'Bad Id';
+  b.rounds[3].fields[0].label.pinyin = 'Zài B3 chūkǒu, ni3 hao3';
+  b.rounds[2].fields = [...b.rounds[2].fields, ...b.rounds[1].fields, ...b.rounds[0].fields].map((f, i) => ({ ...f, id: `f${i}` }));
+  b.rounds[1].fields[0].type = 'colour' as never;
+  scenarioOdd.push(b);
+}
+// Plays (and must not crash): two rounds with the same field ids, a field by nobody, a multi.
+const scenarioPlayable: ScenarioSpec = clone(milk);
+scenarioPlayable.id = 'sc-play';
+scenarioPlayable.rounds = scenarioPlayable.rounds.slice(0, 2);
+scenarioPlayable.rounds[0].fields[0] = { ...scenarioPlayable.rounds[0].fields[0], type: 'multi', answer: ['c3', 'c1'] };
+scenarioPlayable.rounds[1].fields[0] = { ...scenarioPlayable.rounds[1].fields[0], by: 'c' as never };
+const scenarioPlayRuns = (() => {
+  const out = [];
+  for (const present of [[T, S], [T]]) {
+    let s = startActivity(scenarioPlayable, { sessionId: `play-${present.length}`, starter: T, tutor: T, present, names: NAMES, now: 5 });
+    const first = s;
+    const steps = [];
+    for (let i = 0; i < 60; i++) {
+      const actor = pick([T, S, X, s.roles.a, s.roles.b]);
+      const action = r() < 0.15 ? pick(garbage) : pick(actionPool(s));
+      const next = reduceActivity(s, action as never, actor, 10 + i);
+      steps.push({ actor, action, now: 10 + i, session: next, view: snapshot(next) });
+      if (next) s = next;
+    }
+    out.push({ first, steps });
+  }
+  return out;
+})();
+
 const tallies = [
   [], [{ round: 0, correct: null, skipped: true }], [{ round: 0, correct: true, items_right: 3, items_total: 3 }, { round: 1, correct: false, items_right: 2 }, { round: 2, correct: false, items_total: 5 }],
 ];
@@ -833,6 +1234,28 @@ writeFileSync(
     booking_values: bookingValues,
     booking_odd: bookingOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
     booking_playable: { spec: bookingPlayable, problems: validateActivitySpec(bookingPlayable), deals: Array.from({ length: 30 }, (_, i) => bookingDeal(bookingPlayable, `p${i}`, 0, i)) },
+    errand_deals: errandDeals,
+    errand_odd: errandOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
+    errand_playable: errandPlayable.map((spec) => ({ spec, deals: spec.tasks.flatMap((_, round) => Array.from({ length: 8 }, (__, i) => ({ round, i, out: errandDeal(spec, `p${i}`, round, i) }))) })),
+    errand_tallies: errandTallies.map((results) => ({ results, tally: errandTally(results as never), summary: errandSummary({ spec: didiSpec, results: results as never }) })),
+    errand_digits: ['1208', '0571', '', '1a2'].map((d) => ({ d, out: digitsWords(d) })),
+    haggle_vectors: haggleVectors,
+    haggle_odd_pct: haggleOddPct,
+    haggle_tallies: haggleTallies,
+    haggle_boards: haggleBoards,
+    haggle_odd: haggleOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec as never), total: totalRounds(spec as never) })),
+    bill_tallies: billTallies,
+    bill_keys: billKeys,
+    bill_odd: billOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec as never), total: totalRounds(spec as never) })),
+    bill_odd_runs: billOddRuns,
+    scenario_ids: ALL_SCENARIOS.map((x) => x.id),
+    scenario_sample: SCENARIO_SAMPLE,
+    scenario_deals: scenarioDeals,
+    scenario_times: scenarioTimes,
+    scenario_stars: scenarioStars,
+    scenario_tallies: scenarioTallies,
+    scenario_odd: scenarioOdd.map((spec) => ({ spec, problems: scenarioSpecProblems(spec), via: validateActivitySpec(spec), total: totalRounds(spec) })),
+    scenario_playable: { spec: scenarioPlayable, runs: scenarioPlayRuns },
     numbers_spec: NUMBERS_SPEC,
     numbers_readings: numbersReadings,
     numbers_deals: numbersDeals,
