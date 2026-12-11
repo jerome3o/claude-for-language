@@ -458,7 +458,7 @@ fun CardStage(
     LaunchedEffect(view.presentation, chosenExampleKey) { actions.onCardExample(view.presentation, chosenExampleKey) }
     val chosenExample = ProductionSentence.chosen(productionExamples, chosenExampleKey)
     // The tone check's reference (docs/STUDY_SESSION.md "Tone check"): the picked example, else the card's word.
-    LaunchedEffect(view.presentation, chosenExample?.hanzi) { actions.onToneReference(view.presentation, chosenExample?.hanzi) }
+    LaunchedEffect(view.presentation, chosenExample?.hanzi) { actions.onToneReference(view.presentation, chosenExample?.hanzi, chosenExample?.pinyin) }
     val productionWhere: Map<String, Any> = if (pass != null) mapOf("where" to "homework") else emptyMap()
     /** `study.production_sentence_said` for a checked spoken answer (enums only). */
     fun trackProductionSaid(answerText: String, v: AnswerKey.Verdict) {
@@ -1660,8 +1660,15 @@ private fun CardBack(
     }
     // Shown only where it can change the verdict: an answer the transcript accepted (a wrong one says so already).
     val toneArgs = rowTone?.takeIf { spokenRow != null && AnswerKey.isAccepted(spokenRow.second) }?.let { t ->
-        ToneCheckRowArgs(t, toneSyllables) { issue ->
-            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.tone_check_play", mapOf("card_type" to view.card.cardType, "issue" to issue) + (if (pass != null) mapOf("where" to "homework") else emptyMap()))
+        val whereProps = if (pass != null) mapOf("where" to "homework") else emptyMap()
+        ToneCheckRowArgs(
+            t,
+            toneSyllables,
+            onOpen = { issue ->
+                dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.tone_check_detail", mapOf("card_type" to view.card.cardType, "issue" to issue) + whereProps)
+            },
+        ) { issue ->
+            dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("study.tone_check_play", mapOf("card_type" to view.card.cardType, "issue" to issue) + whereProps)
             val ex = productionExample?.takeIf { t.reference != note.hanzi.trim() }
             if (ex != null) onPlayExample(ex) else actions.onPlayWord(false)
         }
@@ -1683,7 +1690,7 @@ private fun CardBack(
                     TappableHanzi(note.hanzi, hanziSize(note.hanzi) * (if (spokenAnswer) 0.7f else 0.85f), color, onChar, newChars = newChars)
                 }
             }
-            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session", notePinyin = note.pinyin, examples = exampleSentences) }
+            KeepTaps { TranscriptionLine(ui.extras.take.transcription, note.hanzi, actions.onRetryTranscription, onCoach = { actions.onYouSaidCoach(it, "read") }, checking = readChecking, claude = readClaude, celebrated = celebrated, cardType = view.card.cardType, english = note.english, where = if (pass != null) "homework" else "session", notePinyin = note.pinyin, examples = exampleSentences, online = ui.aiAvailable) }
             Spacer(Modifier.height(8.dp))
             Text(note.pinyin, style = MaterialTheme.typography.titleLarge, color = Lab.colors.accent, textAlign = TextAlign.Center)
             if (ui.extras.tutorNotes.isNotEmpty()) {
@@ -1738,7 +1745,11 @@ private fun CardBack(
                                 },
                             )
                         }
-                        SpokenResultRow(transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample, target = target, toneCheck = toneArgs)
+                        SpokenResultRow(
+                            transcript, note.hanzi, v, onCoach = { actions.onYouSaidCoach(transcript, source) }, sentence = productionAttempt, sentenceTone = productionTone, sentenceExample = productionIsExample, target = target, toneCheck = toneArgs,
+                            // "You said" in English on a sentence take (docs/STUDY_SESSION.md "You said in English").
+                            english = YouSaidEnglishArgs(online = ui.aiAvailable, cardType = view.card.cardType, surface = source, where = if (pass != null) "homework" else null),
+                        )
                     }
                 }
                 // The word used in a sentence: the example he translated (to compare) + the instant read of his sentence.
@@ -2850,6 +2861,8 @@ private fun TranscriptionLine(
     notePinyin: String = "",
     /** The note's example sentences: saying one of them is a ✓ sentence with no instant read. */
     examples: List<String> = emptyList(),
+    /** Online with AI: "You said" in English can be asked for (docs/STUDY_SESSION.md "You said in English"). */
+    online: Boolean = false,
 ) {
     if (t == null) return
     Spacer(Modifier.height(6.dp))
@@ -2892,6 +2905,7 @@ private fun TranscriptionLine(
                 restored = restored?.swap,
                 sentenceTone = tone,
                 sentenceExample = isExample,
+                english = YouSaidEnglishArgs(online = online, cardType = cardType, surface = "read", where = where.takeIf { it == "homework" }),
             )
         }
     }

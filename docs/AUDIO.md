@@ -92,7 +92,7 @@ picked speed). Free, instant, offline: nothing is regenerated.
 | Piece | Where |
 |---|---|
 | The rule (target, ramp, clip rate from key, playback rate) | `shared/study/listeningSpeed.ts` (tests `listeningSpeed.test.ts`); Lab `core/ListeningSpeed.kt`, parity-tested (`parity/fixtures/listening-speed.ts` → `ListeningSpeedParityTest`) |
-| Setting | `users.listening_speed` (JSON `{ target, ramp, ramp_max, ramp_from }`, migration 0188, NULL = default); `PUT /api/profile/listening-speed { listening_speed }` (`routes/listening-speed.ts`); carried by `/api/auth/me` and `/api/sync/changes` as `listening_speed` |
+| Setting | `users.listening_speed` (JSON `{ target, ramp, ramp_max, ramp_from }`, migration 0189, NULL = default); `PUT /api/profile/listening-speed { listening_speed }` (`routes/listening-speed.ts`); carried by `/api/auth/me` and `/api/sync/changes` as `listening_speed` |
 | Web | `services/listeningSpeed.ts` (localStorage mirror), `hooks/useAudio.ts` `useNoteAudio` (`player.setRate(listeningRateFor(key))`), `components/study/SentenceListenExercise.tsx` (× its 🐢), `components/settings/ListeningSpeedSetting.tsx`, `pages/StudyPage.tsx` (the end-screen line) |
 | Lab | `data/ListeningSpeedStore.kt`, `Prefs.listeningSpeed`, `fx/WordAudio.kt` (`play` / `playClip`: `PlaybackParams.setSpeed(x).setPitch(1f)`), `ui/settings/ListeningSpeedSettings.kt`, `StudyScreen.kt` `DoneView` |
 

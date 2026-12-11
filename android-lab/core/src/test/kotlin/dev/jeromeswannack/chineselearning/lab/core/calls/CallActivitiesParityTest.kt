@@ -143,6 +143,12 @@ class CallActivitiesParityTest {
         v["numbers_left"]?.takeIf { it !is JsonNull }?.let {
             assertEquals(it.jsonPrimitive.int, Numbers.secondsLeft(s, s.updatedAt + 30_000), "$label numbersSecondsLeft")
         }
+        v["showme_left"]?.takeIf { it !is JsonNull }?.let {
+            assertEquals(it.jsonPrimitive.int, ShowMe.secondsLeft(s, s.updatedAt + 30_000), "$label showMeSecondsLeft")
+        }
+        if (s.spec.kind == ActivityKinds.TWENTY && s.phase != ActivityPhases.DONE) {
+            assertEquals(s(v["twenty_secret"]), Twenty.secretOf(s)?.id, "$label twentySecretOf")
+        }
         if (s.spec.kind == ActivityKinds.SCENARIO && s.phase != ActivityPhases.DONE) {
             val want = v["scenario_deal"]?.takeIf { it !is JsonNull }?.let { j.decodeFromJsonElement(ScenarioDeal.serializer(), it) }
             assertEquals(want, Scenarios.dealOf(s), "$label scenarioDealOf")

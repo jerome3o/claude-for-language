@@ -15,6 +15,7 @@ import { ensureMonthlyMemeIssue, handleMemeIssueMessage, type MemeReviewQueueMes
 import { runMemeLessonJob } from './services/meme-review/lesson';
 import { runIdiomJob, type IdiomQueueMessage } from './services/idioms';
 import messageTranslateRoutes from './routes/message-translate';
+import youSaidEnglishRoutes from './routes/you-said-english';
 import { cors } from 'hono/cors';
 import Anthropic from '@anthropic-ai/sdk';
 import { Env, Rating, User, CardQueue, SentenceBriefExplanation, SentenceSetMessage, QuestGenerationMessage, PictureHuntJobMessage, TutorNotesJobMessage, CreateConversationRequest, CLAUDE_AI_USER_ID, ConversationTTSRequest, ConversationTTSResponse, CheckMessageResponse, GenerateReaderRequest, DifficultyLevel, ImageGenerationMessage, CustomLessonImageMessage, StoryGenerationMessage, VocabularyItem } from './types';
@@ -206,6 +207,8 @@ import { isUserAudioMessage, runUserAudioJob } from './services/user-audio';
 import { isRealVoicesIndexMessage, runRealVoicesIndex, runRealVoicesBackfillCron, REAL_VOICES_BACKFILL_CRON } from './services/real-voices/job';
 import { realVoicesEnabled, realVoicesSetting } from './services/real-voices/setting';
 import { runTimingCheckJob } from './services/transcript-timing/job';
+import { runCalibration, type CalibrationMessage } from './services/pronunciation/calibration';
+import toneCheckAdminRoutes from './routes/tone-check-admin';
 import audioSettingsRoutes from './routes/audio-settings';
 import studyTimeRoutes from './routes/study-time';
 import foldersRoutes from './routes/folders';
@@ -725,6 +728,7 @@ app.route('/api', toneEarRoutes); // 🎧 Tone ear (docs/TONES.md): GET|POST /ap
 app.route('/api', conversationHelpRoutes); // 💬 Conversation helper (docs/CONVERSATION_HELPER.md): POST /api/conversation-help/struggle, /api/conversation-sessions
 app.route('/api', memeReviewRoutes); // 梗 Meme review (prototype): GET /api/meme-review[/:month], POST …/generate (admin), …/:month/lesson
 app.route('/api', messageTranslateRoutes);
+app.route('/api', youSaidEnglishRoutes); // "You said" in English (docs/STUDY_SESSION.md): POST /api/you-said/english — what a spoken sentence said, in English
 
 // Lesson library, lesson editor and its Claude side-chat (routes/lesson-editor.ts)
 app.route('/api', lessonEditor);
@@ -820,6 +824,7 @@ app.route('/api', pronunciationRoutes); // "Tone check" — POST /api/pronunciat
 app.route('/api', studyBumpsRoutes); // "⚡ Study it today" — GET/POST/DELETE /api/me/bumps, POST /api/relationships/:relId/student-bumps
 app.route('/api', upNextRoutes); // "Up next" — GET/POST/DELETE /api/me/up-next, PUT /api/me/up-next/order, /api/relationships/:relId/student-up-next…
 app.route('/api', audioBackfillRoutes); // /api/admin/audio/* (docs/AUDIO.md)
+app.route('/api', toneCheckAdminRoutes); // /api/admin/tone-check/* (docs/STUDY_SESSION.md "Tone check" → Calibration)
 app.route('/api', transcriptTimingRoutes); // /api/admin/transcript-timing*, /api/admin/podcasts/episodes/:id/resegment (docs/PODCASTS.md "Checking the timing")
 app.route('/api', userAudioRoutes); // 🎧 My audio: /api/my-audio* (docs/REAL_VOICES.md "My audio")
 app.route('/api', recordingCardsRoutes); // ✨ Make flashcards from a recording: /api/recording-cards* (docs/REAL_VOICES.md "Flashcards from a recording")
@@ -6470,6 +6475,18 @@ async function handleQueueBatch(batch: MessageBatch<StoryGenerationMessage | Ima
       // "Needs your ear": transcribe + score a pronunciation take. Paced for Azure's free tier
       // (one consumer, a per-minute count in D1); RetryLater = come back after a delay.
       for (const message of batch.messages) {
+        const calibration = message.body as unknown as CalibrationMessage;
+        if (calibration?.kind === 'tone_calibration') {
+          // Tone check calibration (admin; services/pronunciation/calibration.ts): a run paces itself by re-sending
+          // its own message, so this one is acked either way.
+          try {
+            console.log('[Queue] tone calibration', calibration.runId, await runCalibration(env, calibration.runId));
+          } catch (err) {
+            console.error('[Queue] tone calibration crashed:', calibration.runId, err);
+          }
+          message.ack();
+          continue;
+        }
         const { eventId } = message.body as RecordingCheckMessage;
         try {
           console.log('[Queue] recording check', eventId, await runRecordingCheck(env, eventId));

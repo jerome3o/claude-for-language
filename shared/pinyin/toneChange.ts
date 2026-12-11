@@ -74,9 +74,24 @@ const FINALS = new Set([
   'ua', 'uo', 'uai', 'ui', 'uan', 'un', 'uang', 'ueng', 'ue', 'üe', 'üan', 'ün',
 ]);
 
+/** A syllable written with an erhua "r" on the end (nǎr, wánr, yìdiǎnr) — not "er" itself (èr, zhèr). */
+function isErhuaForm(s: string): boolean {
+  return s.endsWith('r') && s.length > 2 && !FINALS.has(s) && !s.endsWith('er');
+}
+
+const VOWELS = new Set([...'aeiouüê']);
+
+/**
+ * May an erhua piece end at `end` of `s`? Only at the end of the run, or before a consonant (or an apostrophe):
+ * an "r" before a vowel is the next syllable's initial — shēngrì is shēng|rì, not shēngr|ì (Tone ear, Dec 2026).
+ */
+function erhuaMayEnd(s: string, end: number): boolean {
+  return end >= s.length || !VOWELS.has(s[end]);
+}
+
 function isSyllable(s: string): boolean {
   if (!s) return false;
-  const core = s.endsWith('r') && s.length > 2 && !FINALS.has(s) && !s.endsWith('er') ? s.slice(0, -1) : s;
+  const core = isErhuaForm(s) ? s.slice(0, -1) : s;
   for (const ini of INITIALS) if (core.startsWith(ini) && FINALS.has(core.slice(ini.length))) return true;
   return FINALS.has(core) || core === 'ê' || core === 'r';
 }
@@ -92,7 +107,9 @@ function segmentLengths(run: string): number[] | null {
     const skip = s[i] === "'" ? 1 : 0;
     const start = i + skip;
     for (let len = Math.min(7, s.length - start); len >= 1; len--) {
-      if (!isSyllable(s.slice(start, start + len))) continue;
+      const piece = s.slice(start, start + len);
+      if (!isSyllable(piece)) continue;
+      if (isErhuaForm(piece) && !erhuaMayEnd(s, start + len)) continue;
       const rest = go(start + len);
       if (rest) {
         best = [skip + len, ...rest];

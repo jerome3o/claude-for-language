@@ -44,7 +44,7 @@ export interface Env {
   /** Sentence Coach replies in the background (services/coach-replies.ts). */
   /** Coach replies `{ messageId }` and Claude thread turns `{ kind: 'claude_turn', messageId }` (the watchdog). */
   COACH_REPLY_QUEUE?: Queue<import('./services/coach-replies').CoachReplyMessage | import('./services/claude-agent/thread-turn').ClaudeTurnQueueMessage | import('./services/lesson-requests').LessonRequestQueueMessage>;
-  RECORDING_CHECK_QUEUE?: Queue<import('./services/recording-checks').RecordingCheckMessage>;
+  RECORDING_CHECK_QUEUE?: Queue<import('./services/recording-checks').RecordingCheckMessage | import('./services/pronunciation/calibration').CalibrationMessage>;
   /** 成语 Idioms (beta): one generated entry per idiom (services/idioms.ts, docs/IDIOMS.md). */
   IDIOM_QUEUE?: Queue<import('./services/idioms').IdiomQueueMessage>;
   /** 梗 Meme review (prototype): monthly issue deliveries + "make a mini lesson" jobs (services/meme-review/, docs/MEME_REVIEW.md). */
@@ -279,7 +279,7 @@ export interface User {
   sentence_style?: string | null;
   /** "Tone check" (migration 0184): fussy | normal | off; NULL = fussy (shared/pronunciation/toneCheck.ts). */
   tone_check?: string | null;
-  // JSON "Listening speed" (shared/study/listeningSpeed.ts; migration 0188), NULL = as made.
+  // JSON "Listening speed" (shared/study/listeningSpeed.ts; migration 0189), NULL = as made.
   listening_speed?: string | null;
   /** JSON array of the conversation voices this account plays (migration 0078);
    * NULL = the admin's selection, else the shipped defaults (shared/lesson/voices.ts). */

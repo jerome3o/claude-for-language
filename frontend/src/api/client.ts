@@ -1061,12 +1061,14 @@ export type PronunciationAssessResponse =
   | { checked: false; reason: string };
 
 /** The take + the expected hanzi → Azure's per-character scores (services/toneCheck.ts gives up after 4 s). */
-export async function assessPronunciation(take: Blob, reference: string, mode: string, signal?: AbortSignal): Promise<PronunciationAssessResponse> {
+export async function assessPronunciation(take: Blob, reference: string, mode: string, signal?: AbortSignal, tones?: string): Promise<PronunciationAssessResponse> {
   const formData = new FormData();
   const ext = take.type.includes('mp4') ? 'm4a' : take.type.includes('ogg') ? 'ogg' : take.type.includes('wav') ? 'wav' : 'webm';
   formData.append('file', take, `take.${ext}`);
   formData.append('reference', reference);
   formData.append('mode', mode);
+  // The expected tone per character, from the card's pinyin ("4 4 5"): a neutral tone is never a tone problem.
+  if (tones) formData.append('tones', tones);
   const headers: Record<string, string> = {};
   if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
   const response = await fetch(`${API_PATH}/pronunciation/assess`, { method: 'POST', credentials: 'include', headers, body: formData, signal });

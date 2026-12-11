@@ -2987,6 +2987,49 @@ Rules: `shared/cards/answer-diff.ts` (Lab `core/…/AnswerDiff.kt`, parity-teste
 (`AnswerDiffView`, `DiffMarkedText`). `DifferenceCompare` (both apps) is now a thin wrapper over it. Tests:
 `shared/cards/answer-diff.test.ts`, `spoken-result.test.ts`, the components' tests, Lab `AnswerDiffParityTest` + the UI tests.
 
+### You said in English (Dec 2026)
+
+Jerome, on the green box after a spoken sentence ("✓ 身份 · ✓ Good sentence — 这是我的身份 / zhè shì wǒ de shēnfèn"): he
+wants to tap it and quickly see the ENGLISH of what he actually said, "so I know I got across the meaning I thought I was
+getting across" — Chinese being contextual.
+
+- **Where**: every "You said" that can show a sentence in study — the read card's box (`YouSaid` / Lab `YouSaidBox`), the
+  typing card's spoken answer and 🎤 Say it practice (`YouSaidRow` / `SpokenResultRow`, incl. "Or say a sentence" on the
+  English → 汉字 card), the listening card's 🎤 Say it (`SaySentence`, its sentence take) and the Sentence round's local
+  "You said" row (before Claude's check). A surface opts in with the `english` prop (web) / `english: YouSaidEnglishArgs`
+  (Lab); the Coach, clips, podcasts and shadowing don't.
+- **When** (`youSaidIsSentence`, shared/study/youSaidEnglish.ts; Lab core `YouSaidEnglish`, parity-tested by
+  `parity/fixtures/you-said-english.ts`): the take has at least `SENTENCE_ATTEMPT_EXTRA_CHARS` (2) more Chinese characters
+  than the card's word and at least 3 in all — the read card's sentence rule. The word said alone gets nothing (its
+  meaning is on the card). The Sentence round counts against no word (any take of 3+ characters), and a compact round
+  row that doesn't show the transcript (said exactly) has none.
+- **The chip**: a small **EN** pill on the box's header (the row: beside its chip). A tap shows ONE line under the
+  sentence — “the natural English of exactly what was heard” — and, only when the Chinese is genuinely ambiguous, a
+  quieter **Could also mean: …**. Another tap hides it. The choice is **remembered per device** (web localStorage
+  `you_said_english`, `services/youSaidEnglishPref.ts`; Lab `StudyPrefs.youSaidEnglishOn`): on, every sentence's English
+  shows without a tap until he turns it off.
+- **Instant tap**: the translation is asked for in the background as soon as the take is shown (whether or not the line
+  is on), kept in memory per text (`api/youSaidEnglish.ts` / Lab `YouSaidEnglishCache`) and cached for everyone on the
+  server — so the tap normally shows it at once ("Translating…" otherwise). Nothing waits on it: never the review, the
+  verdict or the rating buttons.
+- **Offline** (or a request that never reached the server): "Translation needs a connection" — study itself stays
+  offline-first. A server failure: "Couldn’t translate — tap to try again".
+- **The words** of a sentence take open the explorer (by word, the device's segmenter — no model; source `study`), as on
+  the card's hanzi. On the row, not where a tap on what he said already shows his own pinyin (a target line), and never the
+  grey characters he left out.
+- **Server**: `POST /api/you-said/english { text }` → `{ translation, alternative, cached }` (`routes/you-said-english.ts`,
+  `services/you-said-english.ts`): the E2E stand-in first (`fakeYouSaidEnglish`), then the shared cache
+  (`lesson_answer_checks`, SHA-256 of the text, `YOU_SAID_EN_VERSION`), then the per-user hourly cap
+  (`YOU_SAID_EN_PER_HOUR` = 300 model calls, cached ones free; `rate_limit_counters` key `you_said_en:<user>`), then one
+  small `structuredCall` (docs/AI.md). Cost guard group `ai`. Nothing else judges the sentence with a model (the "Good
+  sentence" verdict is Jev's instant read, which has no translation), so this is its own call.
+- **Analytics**: `study.you_said_english` (action open | close, state ready | loading | offline | failed, surface, card
+  type) and `server.you_said_english` (outcome, cached, alternative, ms) — never the text.
+- Tests: `shared/study/youSaidEnglish.test.ts`, `worker/src/routes/__tests__/you-said-english.test.ts`,
+  `frontend/src/components/study/YouSaidEnglish.test.tsx`, `e2e/tests/you-said-english.spec.ts`, Lab
+  `YouSaidEnglishParityTest`. Follow-ups: the Sentence round's verdict after Claude's check (`DifferenceCompare` /
+  `AnswerCheckBody`) and Hard mode's 🎤 Read it again are other components — no EN there yet.
+
 ### Right, but said differently (Hard mode holds it and shows the difference)
 
 Jerome: "If I submit my spoken version of a translation from English, sometimes I word it differently. It loads for a
@@ -4312,7 +4355,7 @@ The typing cards (meaning → hanzi, audio → hanzi) have a **🎤** beside the
 ## Listening speed (how fast card audio plays)
 
 Jerome (Dec 2026): "I'm getting better at hearing things — I'd like to start speeding the audio up, and keep speeding
-it up a little over time." Settings → Study → **Listening speed** (per account, `users.listening_speed`, migration 0188):
+it up a little over time." Settings → Study → **Listening speed** (per account, `users.listening_speed`, migration 0189):
 
 - A slider **50 % – 100 % of natural speech** (5-point steps), or **"As made"** (the default: each clip at the speed it
   was made — older clips 60 %, newer ones 80 % since the card speed went to 0.8). Every stored card clip — the word,
@@ -4345,15 +4388,41 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
   Lab core `ToneCheck.kt`, parity-tested by `parity/fixtures/tone-check.ts` → `ToneCheckParityTest`). Settings →
   Study → **"Tone check"** (per account, `users.tone_check`, migration 0184, NULL = Fussy; `PUT
   /api/profile/tone-check`; `/api/auth/me` + `/api/sync/changes` carry it, cached on the device so it works offline):
-  - **Fussy (default)** — a character Azure marks **tone** (the weakest phoneme of its syllable is the toned final,
-    `tone_suspect`) scoring **under 90** fails, and so does anything under the Normal rule. Why 90: native speakers
-    score ≈ 90+ on Azure's zh-CN accuracy and a clearly wrong tone pulls a character well under 70
-    (docs/RECORDING_REVIEW.md), so under 90 = "not a native-sounding tone" — exactly the 70–90 band a transcriber
-    autocorrects. The strict line is for TONES only: a slightly soft initial or final (80–90) is not failed.
+  - **Fussy (default)** — a character whose **tone may be off** fails, and so does anything under the Normal rule.
+    Azure gives **no tone score for zh-CN**: "tone" is a heuristic (the weakest phoneme of the syllable is its toned
+    final, `tone_suspect`) and the final carries the vowel too, so a tone flag needs ALL of (`fussyToneIssue`):
+    - the expected syllable has a real tone — **a neutral tone (的 了 吗 呢 吧 们 子, the second syllable of 地方 dìfang …)
+      is never a tone problem**, only a sound / a missed one under the Normal rule. The expected tone is the card's
+      pinyin (the device sends it with the take as `tones`, "4 4 5"), else Azure's own lexicon (the final's digit;
+      a neutral final is never `tone_suspect` either);
+    - the final is the weakest phoneme (`tone_suspect`);
+    - the syllable scores under its **tone line** (`fussyToneLine(tone, next tone)` — by tone 1–4 and what follows:
+      before a 4th, before a neutral, else);
+    - and the final's own phoneme score is under **`FUSSY_FINAL_SCORE` (75)** when Azure gave phonemes.
+    **The numbers** (Dec 2026 recalibration): #911 failed a tone-suspect syllable under 90 on the claim "natives score
+    ≈ 90+" — no measurement behind it, and Jerome's correctly-said 牛舍是牛睡觉的地方。 came back "Tones: 是 睡 觉 +1 more"
+    (a run of 4th tones into a neutral 的, where Azure scores finals lower for natives too). The lines ship as a
+    PROVISIONAL uniform **85** (`FUSSY_TONE_LINES`, `FUSSY_TONE_SCORE`) + the final's 75 until the calibration job below
+    has run in production; a follow-up then sets each line to ≈ the **5th percentile of native scores** for that tone /
+    context (`tone_check_stats` → `native.suggested`), so native-like audio almost never fails.
   - **Normal** — the queue's conservative rule (`WEAK_CHAR_SCORE`, `shared/recordings/queue.ts`): a character under
     **80** (tone or sound), one Azure calls Mispronunciation, or one left out.
   - **Off** — the transcript decides alone; nothing is sent.
   A take Azure recognised nothing in is **not checked** (never a ✗ for that).
+- **Calibration** (admin; `services/pronunciation/calibration.ts`, `routes/tone-check-admin.ts`, MCP
+  `tone_check_calibrate { sample, dry_run }` / `tone_check_stats { since, user, run }`): the job takes a sample (default
+  200, max 300) of our own **MiniMax clips** — note word clips and example-sentence clips with pinyin that lines up,
+  picked greedily so every (tone × what follows) cell fills, 4th-4th runs and neutral tones included — and scores
+  each through the SAME Azure path as a live take. The stored clips are MP3, which Azure's short-audio REST API doesn't
+  take and a Worker can't decode, so each clip's text is rendered again with its own MiniMax voice / model at the
+  house speed as **16 kHz WAV** (`SynthRequest.wav16k`, through `callProviderTTS`, batch priority). Each result is a
+  `pronunciation_assessments` row with **`source = 'native'`** (`expected_tones`, `calibration_run_id`, `clip_kind`;
+  migration 0188) — counted against the shared F0 guards (18 a minute: the run re-sends its own message on the
+  recording-check queue with a delay; it is refused up front, or stops, when the month's Azure audio would pass
+  **60% of the budget**). `tone_check_stats` reports native vs real-take syllable scores (n, p5, p10, p25, median,
+  mean) per expected tone, per position (single / first / middle / last), per tone × what follows, the finals per
+  tone, the share each side the CURRENT Fussy rule would flag, and the suggested lines.
+
 - **The verdict** (`toneCheckedVerdict`): a failed check turns an ACCEPTED spoken answer into `close` (only tones off)
   or `wrong` (a sound / a missed character) — even when the transcript matched. It feeds everything the spoken
   verdict feeds: the answer's colour and the right moment, Hard mode's question check (which shows "checking" while
@@ -4362,13 +4431,20 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
   A Claude-checked sentence (Hard mode) is tone-checked on top of Claude's verdict.
 - **Shown in the "You said" row** — only when the transcript ACCEPTED the answer (where the check can change the
   verdict; a wrong answer's row already says what differs, and stays as compact as before) (web `YouSaidRow toneCheck` + `components/study/ToneCheck.tsx` `ToneCheckStrip`;
-  Lab `SpokenResultRow(toneCheck)` + `ui/study/ToneCheckUi.kt`): under the row, the EXPECTED characters, each coloured
-  ✓ (green) / **tone** ✗ (yellow) / **sound** ✗ (red) / **missed** (red, dotted), a flagged one with the pinyin he
-  should have said (the card's own pinyin when it lines up per character, else the device's, with the 一 / 不 changes —
-  `toneCheckSyllables`) and a small "tone" / "sound" label; **tapping a flagged character plays the reference clip**
-  (the card's audio, or the picked example's). A failed check makes the row ≈ / ✗ and its chip says why:
-  **"Tones: 只 should be zhǐ (3rd)"** (`toneCheckLabel`: Tones / Sound / Missed groups, at most three characters named,
-  "+N more"). A pass shows "Tones ✓" with every character green, the transcript's chip unchanged.
+  Lab `SpokenResultRow(toneCheck)` + `ui/study/ToneCheckUi.kt`): under the row, the EXPECTED characters, each a tile
+  whose background **fills from the bottom like a bar to its Azure score** (0–100, `toneCheckBarFill`) with a **thin
+  dashed line at the pass mark** of the current mode (`toneCheckPassMark`: Fussy's tone line for a toned syllable,
+  else the Normal 80) — **green** when it passed, **amber** when flagged (**"tone?"** / "sound", with the pinyin he
+  should have said — the card's own when it lines up per character, else the device's, with the 一 / 不 changes,
+  `toneCheckSyllables`), an **empty dashed tile with "–"** when missed. Each tile's accessible label reads
+  "是 82 of 100, needs 85 — the tone may be off" (`toneCheckCharA11y`). **Tapping a tile opens its numbers**
+  (`toneCheckCharDetail`; web `ToneCheckDetail`, Lab `ToneCheckDetailCard`): the score and the line, the weaker part in
+  plain words — "the consonant" vs "the vowel / tone part" with their phoneme scores (`initial_score` /
+  `final_score` from `parseAzureResult`) — the expected pinyin with its tone, and **▶ Hear it** (the card's audio, or
+  the picked example's). A failed check makes the row ≈ / ✗ and its chip says why, honest that a tone flag is a
+  guess: **"Tones: 是 may be off — should be shì (4th)"**, several → "Tones may be off: 是 shì (4th), 睡 shuì (4th)"
+  (`toneCheckLabel`: Tones / Sound / Missed groups, at most three characters named, "+N more"). A pass shows
+  "Tones ✓", the transcript's chip unchanged.
 - **Never blocks study** (offline-first rule): offline → "Tones not checked" at once, no request; no answer within
   **4 s** of the take's end (`TONE_CHECK_TIMEOUT_MS`), over the Azure budget, Azure busy / failing, an unsupported
   recording → "Tones not checked" and the transcript's verdict stands; "Checking tones…" (a small muted line) while it
@@ -4381,16 +4457,19 @@ ear" queue uses, not a fork) against the expected hanzi, and a wrong tone makes 
   docs/RECORDING_REVIEW.md "Live tone check" for the expected monthly use; when the take is uploaded with its review,
   the background check reuses the live result instead of paying twice.
 - Analytics: `study.tone_check { card_type, verdict: pass | tone | sound | unchecked, reason, mode, flagged_n,
-  chars_n, ms, changed, practice, where }` once per take, `study.tone_check_play { card_type, issue, where }`,
+  chars_n, ms, changed, practice, where }` once per take, `study.tone_check_detail { card_type, issue, where }` (a
+  tile's numbers opened), `study.tone_check_play { card_type, issue, where }`,
   `settings.tone_check { mode, from }`, server `server.pronunciation_assess { result, audio_ms, ms, chars_n }`.
 - Not yet: the read card's take ("You said" box on hanzi → meaning) and the listening card's practice-only "Say it —
   the word or a sentence" are still judged by their transcript (the background queue scores the read card's take for
   the tutor).
-- Tests: `shared/pronunciation/toneCheck.test.ts`, `frontend/src/services/toneCheck.test.ts` (offline / timeout /
-  errors / Off), `spokenAnswer.test.ts` (the take reaches the check before its transcript), `YouSaid.test.tsx` (the
+- Tests: `shared/pronunciation/toneCheck.test.ts` (incl. 牛舍是牛睡觉的地方 shaped like Azure's answer: passes Fussy; a
+  final ≈ 40 still flagged; a near miss), `frontend/src/services/toneCheck.test.ts` (offline / timeout / errors / Off /
+  the tones sent), worker `tone-calibration.test.ts` (sample, budget, pacing, stats, admin only), `spokenAnswer.test.ts` (the take reaches the check before its transcript), `YouSaid.test.tsx` (the
   tone ✗ row, pass, not checked), worker `pronunciation-assess.test.ts` (endpoint, E2E stand-in, shared guards,
   fallbacks, reuse), E2E `study-tone-check.spec.ts`; Lab `ToneCheckParityTest`, `ToneCheckFlowTest`, Roborazzi
-  `ToneCheckScreenshots` (`study-tone-check-01…05`). Screenshots `docs/pr-screenshots/fussy-tones/`.
+  `ToneCheckScreenshots` (`study-tone-check-01…07`). Screenshots `docs/pr-screenshots/fussy-tones/`,
+  `docs/pr-screenshots/tone-check-calibrate/`.
 
 ## Voice-first text boxes (say it, or type it — everywhere he would type)
 

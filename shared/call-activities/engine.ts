@@ -17,6 +17,8 @@ import { haggleRoundLine, haggleSummary, stepHaggle } from './haggle';
 import { billRoundLine, billSummary, stepBill } from './bill';
 import { scenarioDealOf, scenarioRoundLine, scenarioSummary, stepScenario } from './scenario';
 import { numbersFinish, numbersRoundData, numbersRoundLine, numbersSummary, stepNumbers } from './numbers';
+import { showMeRoundLine, showMeSummary, stepShowMe } from './showme';
+import { stepTwenty, twentyPick, twentyRoundLine, twentySecretOf, twentySummary } from './twenty';
 import type {
   ActivityAction,
   ActivityRole,
@@ -103,6 +105,10 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.situations.length;
     case 'scenario':
       return spec.rounds.length;
+    case 'showme':
+      return spec.levels.length;
+    case 'twenty':
+      return spec.secrets.length;
   }
 }
 
@@ -190,7 +196,7 @@ export function builtText(spec: BuildSpec, round: number, placed: readonly numbe
   return placed.map((i) => tiles[i] ?? '').join('');
 }
 
-function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: ActivityRoundData }, round: number, now = 0): { phase: ActivitySession['phase']; data: ActivityRoundData } {
+function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: ActivityRoundData; v?: number; results?: readonly ActivityRoundResult[] }, round: number, now = 0): { phase: ActivitySession['phase']; data: ActivityRoundData } {
   const spec = s.spec;
   switch (spec.kind) {
     case 'describe':
@@ -227,6 +233,12 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: Ac
     case 'scenario':
       // Both forms empty; the deal carries on from round to round (a swap / restart deals fresh rounds).
       return { phase: 'play', data: { form: {}, deal: s.data?.deal ?? 0 } };
+    case 'showme':
+      // The caller starts the level's clock.
+      return { phase: 'ready', data: { seq: 0, marks: [] } };
+    case 'twenty':
+      // A secret no result has played yet, dealt afresh on every set-up (a swap never keeps the old answerer's secret).
+      return { phase: 'play', data: { spot: twentyPick(spec, s.session_id, round, s.v ?? 0, s.results ?? []), replies: [], guesses: [] } };
   }
 }
 
@@ -256,6 +268,8 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'haggle':
     case 'bill':
     case 'scenario':
+    case 'showme':
+    case 'twenty':
       return ['a', 'b'];
     case 'directions':
       // The guide moves on to the next place (the walker is busy walking).
@@ -288,7 +302,7 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'swap_roles':
       // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap —
       // "我来说吧" (Jerome, Dec 2026). Every other kind: the host alone.
-      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand' || kind === 'haggle' || kind === 'bill' || kind === 'scenario') && player);
+      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand' || kind === 'haggle' || kind === 'bill' || kind === 'scenario' || kind === 'showme' || kind === 'twenty') && player);
     case 'next':
     case 'skip':
       return host || turnRoles(s).some((r) => holds(s, actor, r));
@@ -356,6 +370,22 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'bill_tick':
     case 'bill_end':
       return kind === 'bill' && (b || host);
+    // 👉 Show me: the caller (or the host) starts the clock and marks; either player stops the level.
+    case 'showme_go':
+    case 'showme_mark':
+      return kind === 'showme' && (b || host);
+    case 'showme_end':
+      return kind === 'showme' && player;
+    // ❓ Twenty questions: the answerer replies / undoes / says it was guessed; the guesser guesses or gives up (or the host).
+    case 'twenty_reply':
+    case 'twenty_undo':
+      return kind === 'twenty' && b;
+    case 'twenty_got':
+      return kind === 'twenty' && (b || host);
+    case 'twenty_guess':
+      return kind === 'twenty' && a;
+    case 'twenty_give_up':
+      return kind === 'twenty' && (a || host);
     // 🇬🇧 The English check: each player's own device reports what their mic heard; either player dismisses a flag.
     case 'english':
     case 'english_dismiss':
@@ -473,7 +503,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       if (s.phase === 'reveal') return goTo(s, s.round + 1, now);
       {
         // Scenario games: a skipped round is "used" too (the deal never brings it back before the others).
-        const variant = spec.kind === 'scenario' ? scenarioDealOf(s)?.round.id : undefined;
+        const variant = spec.kind === 'scenario' ? scenarioDealOf(s)?.round.id : spec.kind === 'twenty' ? twentySecretOf(s)?.id : undefined;
         return goTo({ ...s, results: withResult(s.results, { round: s.round, correct: null, skipped: true, ...(variant ? { variant } : {}) }) }, s.round + 1, now);
       }
     case 'next':
@@ -518,6 +548,10 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       return stepBill(s, spec, action);
     case 'scenario':
       return stepScenario(s, spec, action, actor);
+    case 'showme':
+      return stepShowMe(s, spec, action, now);
+    case 'twenty':
+      return stepTwenty(s, spec, action);
     case 'describe': {
       if (action.type !== 'pick' || s.phase !== 'play' || typeof action.option !== 'string') return null;
       if (!(d.options ?? []).includes(action.option)) return null;
@@ -824,6 +858,14 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         lines.push(scenarioRoundLine(spec, r));
         lines.push(...(r.detail ?? []));
         break;
+      case 'showme':
+        lines.push(showMeRoundLine(spec, r));
+        lines.push(...(r.detail ?? []));
+        break;
+      case 'twenty':
+        lines.push(twentyRoundLine(spec, r));
+        lines.push(...(r.detail ?? []));
+        break;
     }
   }
   const sc = scoreOf(s);
@@ -845,6 +887,8 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
     ...(spec.kind === 'haggle' ? { haggle: haggleSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'bill' ? { bill: billSummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'scenario' ? { scenario: scenarioWithEnglish(scenarioSummary({ spec, results: s.results }), s) } : {}),
+    ...(spec.kind === 'showme' ? { showme: showMeSummary({ spec, results: s.results }) } : {}),
+    ...(spec.kind === 'twenty' ? { twenty: twentySummary({ spec, results: s.results }) } : {}),
     ...(s.chinese_only === true ? { english: englishSummary(s) } : {}),
   };
 }
@@ -900,6 +944,10 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.situations[i] ? `${spec.situations[i].emoji} ${spec.situations[i].title.hanzi}` : `Round ${i + 1}`;
     case 'scenario':
       return `${spec.emoji} Round ${i + 1}`;
+    case 'showme':
+      return spec.levels[i] ? `${spec.emoji} ${spec.levels[i].title.hanzi}` : `Level ${i + 1}`;
+    case 'twenty':
+      return `${spec.emoji} Secret ${i + 1}`;
   }
 }
 
@@ -937,6 +985,10 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return role === 'a' ? 'You try to pay' : 'You’re the friend';
     case 'scenario':
       return `You’re the ${spec.roles[role].english.toLowerCase()}`;
+    case 'showme':
+      return role === 'a' ? 'You listen and do it' : 'You read it out';
+    case 'twenty':
+      return role === 'a' ? 'You ask and guess' : 'You keep the secret';
   }
 }
 
