@@ -38,7 +38,7 @@ function config(pool: Array<string | { id: string; speed_factor: number }> = [HO
 
 const policyOf = (c: TtsConfig): StoredClipPolicy => buildStoredClipPolicy(c, ALL, {});
 const HOUSE_ONLY = policyOf(config());
-const BIG_POOL = policyOf(config([HOUSE_MINIMAX_VOICE, `${M}News_Anchor`, `${M}Gentleman`, `${M}Mature_Woman`, { id: `${M}Sincere_Adult`, speed_factor: 0.9 }]));
+const BIG_POOL = policyOf(config([HOUSE_MINIMAX_VOICE, `${M}Kind-hearted_Antie`, `${M}Gentleman`, `${M}Warm-HeartedAunt`, { id: `${M}Sincere_Adult`, speed_factor: 0.9 }]));
 
 function seed(db: SqliteD1) {
   exec(db, "INSERT INTO users (id, email, name, role, last_opened_at) VALUES ('jerome', 'jerome@example.com', 'J', 'student', ?)", new Date(NOW - 3600_000).toISOString());
@@ -72,14 +72,14 @@ describe('the pool in the stored-clip policy', () => {
     const house06 = settingsHash(TTS_MODEL, HOUSE_MINIMAX_VOICE, 0.6);
     expect(HOUSE_ONLY.acceptableHashes).toEqual([SETTINGS.hash, house06, HOUSE_ONLY.hashes.azure, storedClipHash('azure', config(), {}, 0.6)]);
     expect(BIG_POOL.hashes.minimax).toBe(SETTINGS.hash);
-    expect(BIG_POOL.pool.map((v) => v.id)).toEqual([HOUSE_MINIMAX_VOICE, `${M}News_Anchor`, `${M}Gentleman`, `${M}Mature_Woman`, `${M}Sincere_Adult`]);
+    expect(BIG_POOL.pool.map((v) => v.id)).toEqual([HOUSE_MINIMAX_VOICE, `${M}Kind-hearted_Antie`, `${M}Gentleman`, `${M}Warm-HeartedAunt`, `${M}Sincere_Adult`]);
     expect(BIG_POOL.pool[0].hash).toBe(SETTINGS.hash);
-    expect(BIG_POOL.acceptableHashes).toContain(settingsHash(TTS_MODEL, `${M}News_Anchor`, SETTINGS.speed));
+    expect(BIG_POOL.acceptableHashes).toContain(settingsHash(TTS_MODEL, `${M}Kind-hearted_Antie`, SETTINGS.speed));
     // A speed factor goes into the voice's speed (and so its hash).
     expect(BIG_POOL.pool[4]).toMatchObject({ speed: 0.72, hash: settingsHash(TTS_MODEL, `${M}Sincere_Adult`, 0.72) });
     // Every pool voice at the older card speed too (0.6 × its factor).
     expect(BIG_POOL.acceptableHashes).toContain(settingsHash(TTS_MODEL, `${M}Sincere_Adult`, 0.54));
-    expect(BIG_POOL.acceptableHashes).toContain(settingsHash(TTS_MODEL, `${M}News_Anchor`, 0.6));
+    expect(BIG_POOL.acceptableHashes).toContain(settingsHash(TTS_MODEL, `${M}Kind-hearted_Antie`, 0.6));
     expect(BIG_POOL.acceptableHashes).toHaveLength(12);
   });
 
@@ -116,7 +116,7 @@ describe('adding voices to the pool makes NO clip stale', () => {
   });
 
   it('a clip in any pool voice is current; once its voice leaves the pool it is old_voice', async () => {
-    const anchor = settingsHash(TTS_MODEL, `${M}News_Anchor`, SETTINGS.speed);
+    const anchor = settingsHash(TTS_MODEL, `${M}Kind-hearted_Antie`, SETTINGS.speed);
     sentence(db, 's-anchor', 'n0', '今天天气很好。', anchor);
     expect((await backfillCounts(db, { now: NOW, settingsHash: SETTINGS.hash, acceptableHashes: BIG_POOL.acceptableHashes, keptStored: BIG_POOL.keptStored })).backlog).toBe(0);
     expect(clipIsCurrent(BIG_POOL, { provider: 'minimax', signature: clipSignature({ hash: anchor }, '今天天气很好。') }, '今天天气很好。')).toBe(true);
@@ -168,7 +168,7 @@ describe('ensureClip with a pool', () => {
       AUDIO_BUCKET: { head: async (k: string) => (bucket.has(k) ? { key: k } : null), delete: async (k: string) => void bucket.delete(k), put: async () => {} },
     } as unknown as Env;
     clearTtsConfigCache();
-    await saveTtsConfig(db, config([HOUSE_MINIMAX_VOICE, `${M}News_Anchor`, `${M}Gentleman`, `${M}Mature_Woman`]), null);
+    await saveTtsConfig(db, config([HOUSE_MINIMAX_VOICE, `${M}Kind-hearted_Antie`, `${M}Gentleman`, `${M}Warm-HeartedAunt`]), null);
     note(db, 'n', '见面', null, { text: '我们明天见面吧。', hash: null });
     sentence(db, 's', 'n', '他每天早上跑步。', null);
   });
@@ -178,7 +178,7 @@ describe('ensureClip with a pool', () => {
     expect(await ensureClip(env, { kind: 'clue', id: 'n' }, { priority: 'batch', tts })).toEqual({ status: 'generated' });
     exec(db, "UPDATE notes SET audio_url = NULL, audio_settings = NULL WHERE id = 'n'");
     expect(await ensureClip(env, { kind: 'word', id: 'n' }, { priority: 'batch', tts })).toEqual({ status: 'generated' });
-    const policy = buildStoredClipPolicy(config([HOUSE_MINIMAX_VOICE, `${M}News_Anchor`, `${M}Gentleman`, `${M}Mature_Woman`]), { minimax: true, azure: false, google: false }, {});
+    const policy = buildStoredClipPolicy(config([HOUSE_MINIMAX_VOICE, `${M}Kind-hearted_Antie`, `${M}Gentleman`, `${M}Warm-HeartedAunt`]), { minimax: true, azure: false, google: false }, {});
     expect(calls[0].options.poolVoice).toEqual(poolVoiceFor('sentence', '他每天早上跑步。', policy));
     expect(calls[1].options.poolVoice).toEqual(poolVoiceFor('clue', '我们明天见面吧。', policy));
     expect(calls[2].options.poolVoice).toBeUndefined();

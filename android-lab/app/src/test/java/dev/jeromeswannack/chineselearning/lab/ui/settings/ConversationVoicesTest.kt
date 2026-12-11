@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class ConversationVoicesTest {
-    private val f = "Chinese (Mandarin)_News_Anchor"
+    private val f = "Chinese (Mandarin)_Kind-hearted_Antie"
     private val m = "Chinese (Mandarin)_Male_Announcer"
     private val m2 = "presenter_male"
 
@@ -33,7 +33,7 @@ class ConversationVoicesTest {
         assertEquals(listOf(f, m), ok)
         assertNull(none)
         // Turning one on keeps the catalogue order.
-        assertEquals(listOf(f, "presenter_female", m), VoiceSettingsLogic.toggle(listOf(m, f), "presenter_female").first)
+        assertEquals(listOf("presenter_female", f, m), VoiceSettingsLogic.toggle(listOf(m, f), "presenter_female").first)
     }
 
     @Test fun filtersByGenderStyleAccentAndOnOnly() {
@@ -77,7 +77,7 @@ class ConversationVoicesTest {
 
         server.enqueue(MockResponse().setBody("""{"audio_base64":"SUQz","content_type":"audio/mpeg"}"""))
         assertEquals("SUQz", api.conversationVoiceSample(f).audio_base64)
-        assertEquals("/api/conversation-voices/sample?voice=Chinese%20%28Mandarin%29_News_Anchor", server.takeRequest().path)
+        assertEquals("/api/conversation-voices/sample?voice=Chinese%20%28Mandarin%29_Kind-hearted_Antie", server.takeRequest().path)
         server.shutdown()
     }
 }

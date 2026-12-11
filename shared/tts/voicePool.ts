@@ -13,6 +13,8 @@ import {
   MINIMAX_VOICES,
   POOL_SPEED_FACTOR_MAX,
   POOL_SPEED_FACTOR_MIN,
+  REMOVED_MINIMAX_VOICES,
+  removedVoiceReason,
   type TtsConfig,
   type TtsPoolVoice,
 } from './config';
@@ -64,6 +66,8 @@ export function voiceWords(text: string): string {
 /** Why this voice may not be in the pool (null = it may). Only "Chinese (Mandarin)_" voices are standard Mandarin. */
 export function voicePoolExclusion(voice: { id: string; name?: string | null; description?: string | readonly string[] | null; note?: string | null }): string | null {
   if (!voice.id.startsWith('Chinese (Mandarin)_')) return 'not one of MiniMax’s "Chinese (Mandarin)" voices';
+  const removed = removedVoiceReason(voice.id);
+  if (removed) return removed;
   const denied = VOICE_POOL_DENYLIST[voice.id];
   if (denied) return denied;
   const description = Array.isArray(voice.description) ? voice.description.join(' ') : (voice.description ?? '');
@@ -78,13 +82,13 @@ export type PoolGender = 'female' | 'male';
 
 /** A pool voice's gender: the curated catalogue, else the MiniMax role catalogue, else its id. */
 export function poolVoiceGender(id: string): PoolGender {
-  const known = MINIMAX_POOL_VOICES.find((v) => v.id === id) ?? MINIMAX_VOICES.find((v) => v.id === id);
+  const known = MINIMAX_POOL_VOICES.find((v) => v.id === id) ?? MINIMAX_VOICES.find((v) => v.id === id) ?? REMOVED_MINIMAX_VOICES.find((v) => v.id === id);
   if (known) return known.gender;
   return /female|woman|women|lady|aunt|antie|girl/i.test(id) ? 'female' : 'male';
 }
 
 export function poolVoiceName(id: string): string {
-  return MINIMAX_POOL_VOICES.find((v) => v.id === id)?.name ?? MINIMAX_VOICES.find((v) => v.id === id)?.name ?? id.replace(/^Chinese \(Mandarin\)_/, '').replace(/_/g, ' ');
+  return MINIMAX_POOL_VOICES.find((v) => v.id === id)?.name ?? MINIMAX_VOICES.find((v) => v.id === id)?.name ?? REMOVED_MINIMAX_VOICES.find((v) => v.id === id)?.name ?? id.replace(/^Chinese \(Mandarin\)_/, '').replace(/_/g, ' ');
 }
 
 /**

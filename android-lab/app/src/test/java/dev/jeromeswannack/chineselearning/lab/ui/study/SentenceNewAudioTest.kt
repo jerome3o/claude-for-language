@@ -45,10 +45,15 @@ class SentenceNewAudioTest : LabScreenshotTest() {
         SentenceEntity("s2", "n1", 1, "下雨了，我们只好在家。", "Xià yǔ le, wǒmen zhǐhǎo zài jiā.", "It rained, so we had to stay home.", "generated/s2.mp3", "core", null),
     )
     private val voices = listOf(
+        // The curated catalogue (shared/tts/config.ts MINIMAX_POOL_VOICES) since News Anchor / Mature Woman were removed by ear.
         AudioVoiceDto("Chinese (Mandarin)_Radio_Host", "Radio Host", "male"),
-        AudioVoiceDto("Chinese (Mandarin)_News_Anchor", "News Anchor", "female"),
+        AudioVoiceDto("Chinese (Mandarin)_Kind-hearted_Antie", "Kind-hearted Auntie", "female"),
+        AudioVoiceDto("Chinese (Mandarin)_Male_Announcer", "Male Announcer", "male"),
         AudioVoiceDto("Chinese (Mandarin)_Gentleman", "Gentleman", "male"),
-        AudioVoiceDto("Chinese (Mandarin)_Mature_Woman", "Mature Woman", "female"),
+        AudioVoiceDto("Chinese (Mandarin)_Sincere_Adult", "Sincere Adult", "male"),
+        AudioVoiceDto("Chinese (Mandarin)_Reliable_Executive", "Reliable Executive", "male"),
+        AudioVoiceDto("Chinese (Mandarin)_Gentle_Youth", "Gentle Youth", "male"),
+        AudioVoiceDto("Chinese (Mandarin)_Warm-HeartedAunt", "Warm-hearted Aunt", "female"),
     )
     private val choices = AudioChoicesDto(voices, current_voice = voices[0].id, current_speed = 0.6, speed = 0.8)
 

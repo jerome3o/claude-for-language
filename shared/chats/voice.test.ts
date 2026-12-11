@@ -7,7 +7,7 @@ const M = 'Chinese (Mandarin)_';
 describe('chatReadAloudVoice', () => {
   it('maps male / female to the first voice of that gender in the shipped selection', () => {
     expect(chatReadAloudVoice({ senderGender: 'male' })).toBe(`${M}Male_Announcer`);
-    expect(chatReadAloudVoice({ senderGender: 'female' })).toBe(`${M}News_Anchor`);
+    expect(chatReadAloudVoice({ senderGender: 'female' })).toBe('presenter_female');
   });
 
   it('uses the app voice for other / not set', () => {
@@ -31,7 +31,14 @@ describe('chatReadAloudVoice', () => {
   it("keeps a role-play chat's persona voice for Claude's lines only", () => {
     expect(chatReadAloudVoice({ senderGender: null, fromAi: true, personaVoice: `${M}Gentle_Youth` })).toBe(`${M}Gentle_Youth`);
     expect(chatReadAloudVoice({ senderGender: null, fromAi: true, personaVoice: 'not-a-voice' })).toBe(DEFAULT_LESSON_VOICE);
-    expect(chatReadAloudVoice({ senderGender: 'female', fromAi: false, personaVoice: `${M}Gentle_Youth` })).toBe(`${M}News_Anchor`);
+    expect(chatReadAloudVoice({ senderGender: 'female', fromAi: false, personaVoice: `${M}Gentle_Youth` })).toBe('presenter_female');
+    // A persona voice removed by ear (Dec 2026) is not kept: the shipped voice of the gender instead.
+    expect(chatReadAloudVoice({ senderGender: null, fromAi: true, personaVoice: `${M}News_Anchor` })).toBe(DEFAULT_LESSON_VOICE);
+  });
+
+  it('never reads in a voice removed by ear, even from an old selection', () => {
+    const enabled = [`${M}News_Anchor`, `${M}Mature_Woman`, `${M}Kind-hearted_Antie`, `${M}Male_Announcer`];
+    expect(chatReadAloudVoice({ senderGender: 'female', enabled })).toBe(`${M}Kind-hearted_Antie`);
   });
 
   it('falls back when the selection is too small to use', () => {

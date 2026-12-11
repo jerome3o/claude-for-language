@@ -73,7 +73,7 @@ const SET = [
 ];
 const VOICES = [
   { id: 'Chinese (Mandarin)_Radio_Host', name: 'Radio Host', gender: 'male', note: null },
-  { id: 'Chinese (Mandarin)_News_Anchor', name: 'News Anchor', gender: 'female', note: null },
+  { id: 'Chinese (Mandarin)_Kind-hearted_Antie', name: 'Kind-hearted Auntie', gender: 'female', note: null },
 ];
 vi.mock('../services/sentence-sets', () => ({
   getLocalNoteSentences: vi.fn(async () => SET),

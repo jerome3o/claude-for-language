@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_TTS_CONFIG, HOUSE_MINIMAX_VOICE, MINIMAX_POOL_VOICES, cloneTtsConfig, mergeTtsConfig, parseStoredTtsConfig } from './config';
+import { DEFAULT_MINIMAX_FEMALE_VOICE, DEFAULT_TTS_CONFIG, HOUSE_MINIMAX_VOICE, MINIMAX_POOL_VOICES, MINIMAX_VOICES, REMOVED_MINIMAX_VOICES, cloneTtsConfig, mergeTtsConfig, parseStoredTtsConfig } from './config';
 import { effectiveVoicePool, pickPoolVoice, poolVoiceGender, poolVoiceSpeed, voicePoolExclusion, voiceWords } from './voicePool';
 
 const M = 'Chinese (Mandarin)_';
@@ -15,7 +15,7 @@ describe('voice pool curation', () => {
 
   it('the house voice is curated and male; both genders are offered', () => {
     expect(MINIMAX_POOL_VOICES[0].id).toBe(HOUSE_MINIMAX_VOICE);
-    expect(MINIMAX_POOL_VOICES.filter((v) => v.gender === 'female').length).toBeGreaterThanOrEqual(3);
+    expect(MINIMAX_POOL_VOICES.filter((v) => v.gender === 'female').length).toBeGreaterThanOrEqual(2);
     expect(MINIMAX_POOL_VOICES.filter((v) => v.gender === 'male').length).toBeGreaterThanOrEqual(3);
   });
 
@@ -57,6 +57,64 @@ describe('voice pool curation', () => {
   });
 });
 
+describe('voices removed by ear (Dec 2026)', () => {
+  const NEWS = `${M}News_Anchor`;
+  const MATURE = `${M}Mature_Woman`;
+  // The pool Jerome set in production (Dec 2026).
+  const PROD_POOL = ['Radio_Host', 'Male_Announcer', 'Gentleman', 'Sincere_Adult', 'Reliable_Executive', 'Gentle_Youth', 'Kind-hearted_Antie', 'Warm-HeartedAunt']
+    .map((n) => ({ id: `${M}${n}`, speed_factor: 1 }));
+
+  it('are listed with a reason and offered nowhere (pool chips, role voices)', () => {
+    expect(REMOVED_MINIMAX_VOICES.map((v) => v.id)).toEqual([NEWS, MATURE]);
+    for (const id of [NEWS, MATURE]) {
+      expect(MINIMAX_POOL_VOICES.some((v) => v.id === id)).toBe(false);
+      expect(MINIMAX_VOICES.some((v) => v.id === id)).toBe(false);
+      expect(voicePoolExclusion({ id })).toMatch(/removed by ear/);
+    }
+    expect(voicePoolExclusion({ id: NEWS, name: 'News Anchor', description: ['Professional female anchor'] })).toMatch(/Cantonese/);
+  });
+
+  it('the female role default is Kind-hearted Auntie, a curated voice', () => {
+    expect(DEFAULT_MINIMAX_FEMALE_VOICE).toBe(`${M}Kind-hearted_Antie`);
+    expect(DEFAULT_TTS_CONFIG.providers.minimax.voices.female).toBe(DEFAULT_MINIMAX_FEMALE_VOICE);
+    expect(MINIMAX_VOICES.some((v) => v.id === DEFAULT_MINIMAX_FEMALE_VOICE && v.gender === 'female')).toBe(true);
+    expect(MINIMAX_POOL_VOICES.some((v) => v.id === DEFAULT_MINIMAX_FEMALE_VOICE)).toBe(true);
+  });
+
+  it('a settings write naming one is refused (pool and role voices)', () => {
+    expect(mergeTtsConfig(DEFAULT_TTS_CONFIG, { voice_pool: [HOUSE_MINIMAX_VOICE, NEWS] }).problems[0]).toMatch(/removed by ear/);
+    expect(mergeTtsConfig(DEFAULT_TTS_CONFIG, { voice_pool: [MATURE] }).problems[0]).toMatch(/removed by ear/);
+    const role = mergeTtsConfig(DEFAULT_TTS_CONFIG, { providers: { minimax: { voices: { female: NEWS } } } });
+    expect(role.problems[0]).toMatch(/voices\.female.*removed by ear/);
+    expect(role.config.providers.minimax.voices.female).toBe(DEFAULT_MINIMAX_FEMALE_VOICE);
+  });
+
+  it('a stored row still naming one reads as the default; the rest is kept', () => {
+    const stored = cloneTtsConfig();
+    stored.voice_pool = [...PROD_POOL, { id: MATURE, speed_factor: 1 }];
+    stored.providers.minimax.voices.female = NEWS;
+    stored.providers.minimax.max_rpm = 40;
+    const read = parseStoredTtsConfig(JSON.stringify(stored));
+    expect(read.providers.minimax.voices.female).toBe(DEFAULT_MINIMAX_FEMALE_VOICE);
+    expect(read.providers.minimax.voices.default).toBe(HOUSE_MINIMAX_VOICE);
+    expect(read.providers.minimax.max_rpm).toBe(40);
+    // The pool loses only the removed voice — never falls back to [house] (that would make 7 voices' clips stale).
+    expect(read.voice_pool).toEqual(PROD_POOL);
+  });
+
+  it("production's stored pool stays valid as it is", () => {
+    const stored = cloneTtsConfig();
+    stored.voice_pool = PROD_POOL;
+    expect(mergeTtsConfig(DEFAULT_TTS_CONFIG, { voice_pool: PROD_POOL }).problems).toEqual([]);
+    expect(parseStoredTtsConfig(JSON.stringify(stored)).voice_pool).toEqual(PROD_POOL);
+  });
+
+  it('their gender and name are still known (an old clip / stored setting)', () => {
+    expect(poolVoiceGender(NEWS)).toBe('female');
+    expect(poolVoiceGender(MATURE)).toBe('female');
+  });
+});
+
 describe('voice pool settings', () => {
   it('default = the house voice only (one voice, as before)', () => {
     expect(DEFAULT_TTS_CONFIG.voice_pool).toEqual([{ id: HOUSE_MINIMAX_VOICE, speed_factor: 1 }]);
@@ -67,8 +125,8 @@ describe('voice pool settings', () => {
 
   it('the house voice is always in the effective pool, first', () => {
     const c = cloneTtsConfig();
-    c.voice_pool = [{ id: `${M}News_Anchor`, speed_factor: 1 }];
-    expect(effectiveVoicePool(c).map((v) => v.id)).toEqual([HOUSE_MINIMAX_VOICE, `${M}News_Anchor`]);
+    c.voice_pool = [{ id: `${M}Kind-hearted_Antie`, speed_factor: 1 }];
+    expect(effectiveVoicePool(c).map((v) => v.id)).toEqual([HOUSE_MINIMAX_VOICE, `${M}Kind-hearted_Antie`]);
   });
 
   it('validates: curated voices only, no repeats, factor 0.8–1.2, bare ids allowed', () => {
@@ -91,7 +149,7 @@ describe('voice pool settings', () => {
 describe('pickPoolVoice', () => {
   const pool = effectiveVoicePool({
     ...cloneTtsConfig(),
-    voice_pool: [HOUSE_MINIMAX_VOICE, `${M}Gentleman`, `${M}Sincere_Adult`, `${M}News_Anchor`, `${M}Mature_Woman`].map((id) => ({ id, speed_factor: 1 })),
+    voice_pool: [HOUSE_MINIMAX_VOICE, `${M}Gentleman`, `${M}Sincere_Adult`, `${M}Kind-hearted_Antie`, `${M}Warm-HeartedAunt`].map((id) => ({ id, speed_factor: 1 })),
   });
   const sentences = Array.from({ length: 400 }, (_, i) => `我们第${i}次一起去公园散步。`);
 

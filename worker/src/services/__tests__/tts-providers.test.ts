@@ -361,9 +361,16 @@ describe('conversation audio (docs/AUDIO.md "Conversation audio")', () => {
   it('speaks a provider\'s own voice at its own conversation rate, mapping other voices by gender', () => {
     expect(conversationProviderVoice('azure', c, { voiceId: 'zh-CN-YunjianNeural' })).toEqual({ voice: 'zh-CN-YunjianNeural', rate: 0.75 });
     expect(conversationProviderVoice('azure', c, { voiceId: 'presenter_male', speed: 0.9 })).toEqual({ voice: 'zh-CN-YunxiNeural', rate: 0.9 });
-    expect(conversationProviderVoice('minimax', c, { voiceId: 'zh-CN-XiaoyiNeural', speed: 0.5 })).toEqual({ voice: 'Chinese (Mandarin)_News_Anchor', rate: 0.5 });
+    expect(conversationProviderVoice('minimax', c, { voiceId: 'zh-CN-XiaoyiNeural', speed: 0.5 })).toEqual({ voice: 'Chinese (Mandarin)_Kind-hearted_Antie', rate: 0.5 });
     expect(conversationProviderVoice('azure', c, { voiceId: 'zh-CN-YunxiNeural', speed: 0.3 }).rate).toBe(0.6);
     expect(conversationProviderVoice('minimax', c, { voiceId: 'presenter_male' }).rate).toBe(0.85);
+  });
+  it('a voice removed by ear (an older app asking): MiniMax speaks it as it is (its clip is cached), a backup by its gender', () => {
+    const NEWS = 'Chinese (Mandarin)_News_Anchor';
+    expect(conversationProviderVoice('minimax', c, { voiceId: NEWS, speed: 0.8 })).toEqual({ voice: NEWS, rate: 0.8 });
+    expect(conversationProviderVoice('azure', c, { voiceId: NEWS, speed: 0.8 }).voice).toBe('zh-CN-XiaoxiaoNeural');
+    expect(conversationProviderVoice('azure', c, { voiceId: 'Chinese (Mandarin)_Mature_Woman', speed: 0.8 }).voice).toBe('zh-CN-XiaoxiaoNeural');
+    expect(voiceRole('Chinese (Mandarin)_Mature_Woman', c)).toBe('female');
   });
   it('adds the delivery the voice supports', () => {
     expect(conversationProviderVoice('azure', c, { voiceId: 'zh-CN-XiaoxiaoNeural', delivery: 'calm' }).style).toBe('calm');

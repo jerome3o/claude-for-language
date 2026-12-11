@@ -209,18 +209,18 @@ object Clips {
     /** Port of `CLIP_VOICE_IDS` (the first default lesson voices; teacher = the app voice). */
     val VOICE_IDS: Map<String, String?> = mapOf(
         "teacher" to null,
-        "female" to "Chinese (Mandarin)_News_Anchor",
+        "female" to "presenter_female",
         "male" to "Chinese (Mandarin)_Male_Announcer",
         "narrator" to "audiobook_male_1",
     )
 
     /** Story speakers in turn: female, male, then the next voices of each pool. */
     private val SPEAKER_VOICES: List<String?> = listOf(
-        "Chinese (Mandarin)_News_Anchor",
-        "Chinese (Mandarin)_Male_Announcer",
         "presenter_female",
-        "presenter_male",
+        "Chinese (Mandarin)_Male_Announcer",
         "audiobook_female_1",
+        "presenter_male",
+        "Chinese (Mandarin)_Kind-hearted_Antie",
         "Chinese (Mandarin)_Gentleman",
     )
 

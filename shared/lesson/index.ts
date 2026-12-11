@@ -12,7 +12,7 @@ export {
   resolveConversationVoices, conversationVoicesFor, conversationSeed, conversationVoicePools, conversationVoice,
   validateConversationVoiceSelection, speakerGender,
   CONVERSATION_VOICES, DEFAULT_CONVERSATION_VOICE_IDS, CONVERSATION_TTS_SPEED, CONVERSATION_LINE_GAP_MS, VOICE_SAMPLE_TEXT,
-  LESSON_VOICE_IDS, LESSON_VOICE_POOLS, DEFAULT_LESSON_VOICE,
+  LESSON_VOICE_IDS, PLAYABLE_LESSON_VOICE_IDS, LESSON_VOICE_POOLS, DEFAULT_LESSON_VOICE,
 } from './voices';
 export type { ConversationVoice, VoiceAge, VoiceAccent, VoiceStyle, VoiceFamily, ResolveVoicesOptions } from './voices';
 export * from './answer-check';

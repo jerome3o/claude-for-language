@@ -6,7 +6,7 @@ import conversationVoices from '../conversation-voices';
 import { voiceSampleKey } from '../../services/conversation-voices';
 import type { Env } from '../../types';
 
-const F = 'Chinese (Mandarin)_News_Anchor';
+const F = 'Chinese (Mandarin)_Kind-hearted_Antie';
 const F2 = 'presenter_female';
 const M = 'Chinese (Mandarin)_Male_Announcer';
 const M2 = 'presenter_male';

@@ -80,7 +80,7 @@ class ChatVoiceParityTest {
     @Test
     fun deviceGenderFollowsTheVoice() {
         assertEquals("male", ChatVoice.deviceGender("presenter_male"))
-        assertEquals("female", ChatVoice.deviceGender("Chinese (Mandarin)_News_Anchor"))
+        assertEquals("female", ChatVoice.deviceGender("Chinese (Mandarin)_Kind-hearted_Antie"))
         assertEquals(null, ChatVoice.deviceGender(ChatVoice.DEFAULT_VOICE))
         assertEquals(null, ChatVoice.deviceGender("junk"))
     }

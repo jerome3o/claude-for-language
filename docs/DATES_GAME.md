@@ -41,7 +41,7 @@ through `applyYiBuToneChanges` and the line is joined by word (`wordsPinyinRaw` 
 ## Audio — the practice TTS, prefetched
 
 - No endpoint of its own (so no cost-guard group): every clip is `POST /api/practice/tts` with the item's hanzi, a
-  voice from `DATES_VOICES` (Radio Host, News Anchor, Male Announcer, Presenter female — varied per item) and
+  voice from `DATES_VOICES` (Radio Host, Kind-hearted Auntie, Male Announcer, Presenter female — varied per item; Kind-hearted Auntie replaced News Anchor in Dec 2026, which `/api/practice/tts` still serves for an item already on a device) and
   `DATES_TTS_SPEED` (0.9). Cached on the device by text + voice + speed (web `getTTSWithCache` / the media cache;
   Lab `files/dates-clips/`) and on the server in R2 `tts-cache/`.
 - **The feed** (web `DatesFeed` in `services/datesGame.ts`, Lab `DatesFeed` in `data/dates/DatesDevice.kt`) keeps

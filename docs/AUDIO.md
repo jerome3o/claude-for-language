@@ -33,7 +33,8 @@ so the pipeline got a provider layer and an admin page.
 - `card_speed` (default **0.8**, 0.5–1.0) and `accepted_card_speeds` (default **[0.6]**) — the speed new stored clips are
   made at and the older speeds whose clips stay current; see "Card speed" below.
 - per provider: `enabled`, `max_rpm` (hard cap; the limiter learns below it), `voices` for the roles
-  `default` / `female` / `male`, `speed_factor`.
+  `default` / `female` / `male`, `speed_factor`. MiniMax's `female` default is **Kind-hearted Auntie** since Dec 2026
+  (`DEFAULT_MINIMAX_FEMALE_VOICE`; News Anchor before — see "Voices removed by ear").
 A provider that is disabled or has no secrets is skipped at run time (still listed in the order).
 
 **Fallback.** Each provider in the order is tried through ITS limiter. An **account pause** (no
@@ -203,8 +204,8 @@ the point).
 | Admin | `/admin/audio` → **Voice pool** card; `GET /api/admin/audio/minimax-voices`, `POST /api/admin/audio/pool-sample`; MCP `audio_settings_update { voice_pool }`, `audio_minimax_voices` |
 
 - **Which voices may be in it.** Only MiniMax's `Chinese (Mandarin)_…` system voices, kept to adult, neutral, clear
-  speakers: Radio Host (house), News Anchor, Male Announcer, Gentleman, Sincere Adult, Reliable Executive, Gentle Youth,
-  Mature Woman, Kind-hearted Auntie, Warm-hearted Aunt. Left out by `voicePoolExclusion` (matched on the id, the name
+  speakers: Radio Host (house), Male Announcer, Gentleman, Sincere Adult, Reliable Executive, Gentle Youth,
+  Kind-hearted Auntie, Warm-hearted Aunt (News Anchor and Mature Woman until Dec 2026: removed by ear, below). Left out by `voicePoolExclusion` (matched on the id, the name
   and MiniMax's description): Cantonese; dialects / regional accents (HK Flight Attendant, Southern Young Man, anything
   describing a dialect or region); children, teens and every "Boy" / "Girl" voice (Crisp Girl, Soft Girl, Intellectual
   Girl, Bashful Girl…, Straightforward Boy, Pure-hearted Boy); elderly voices (Humorous Elder, Kind-hearted Elder,
@@ -244,6 +245,49 @@ the point).
   E2E stand-in checked first.
 - **Devices**: nothing changes. Both apps play stored clips by R2 key (web `cachedAudio`, Lab `files/audio/<key>`); a
   sentence clip in another voice is just another key.
+
+### Voices removed by ear (Dec 2026)
+
+Jerome tried every voice in the 🔁 New audio picker and wanted two **gone from the app entirely**: **News Anchor**
+(`Chinese (Mandarin)_News_Anchor`, "speaks Cantonese-sounding Mandarin") and **Mature Woman**
+(`Chinese (Mandarin)_Mature_Woman`, "sounds weird").
+
+- **One list**: `REMOVED_MINIMAX_VOICES` in `shared/tts/config.ts` (id, name, gender, reason). They are kept there,
+  not just deleted, so nobody adds them back: `voicePoolExclusion` returns the reason first, so `audio_minimax_voices`
+  / the admin's **Check MiniMax's voice list** show them as `excluded: "removed by ear (Dec 2026): sounds Cantonese"`
+  / `"… sounds weird"`.
+- **Offered nowhere**: not in `MINIMAX_POOL_VOICES` (the pool card on `/admin/audio` and the 🔁 New audio picker's
+  chips — both apps read the chips from `GET /api/sentences/:id/audio-choices`, the Lab has no copy), not in
+  `MINIMAX_VOICES` (the role dropdowns), not in the conversation catalogue (`shared/lesson/voices.ts` /
+  Lab `ConversationVoices.kt`: Settings → Conversation voices, conversation rotation, chat read-aloud, role-play persona
+  voices, clips), not in the card "Regenerate audio" voice lists (web `MINIMAX_VOICES` in `frontend/src/types.ts`,
+  Lab `CardExtrasLogic.kt` / `ChatApi.kt`), not in `DATES_VOICES` (→ Kind-hearted Auntie) nor the audio lessons'
+  MiniMax speakers (→ Kind-hearted Auntie + Presenter female). The default female conversation / chat voice is now
+  the first shipped one, **Presenter (female)**; a learner's saved selection or per-conversation pick naming a
+  removed voice is simply ignored (unknown id). An old card-regenerate request naming one gets the house voice.
+- **Refused by every settings write**: `mergeTtsConfig` answers `… was removed by ear …` for a pool entry or a role
+  voice (`PUT /api/admin/audio/settings`, MCP `audio_settings_update` → 400); the picker's preview refuses them (not
+  curated).
+- **A stored setting still naming one keeps working**: `parseStoredTtsConfig` drops it before validating — a role
+  voice reads as that role's default, a pool entry is left out and **the rest of the pool is kept** (never the
+  fall-back to `[house]`, which would make every other pool voice's clips `old_voice`). Production's row had
+  `female: "Chinese (Mandarin)_News_Anchor"` explicitly: it reads as Kind-hearted Auntie from the deploy on, with no
+  settings call. Saving the settings once (or `audio_settings_update({ providers: { minimax: { voices: { female:
+  "Chinese (Mandarin)_Kind-hearted_Antie" } } } })`) makes the row say so.
+- **No remake.** The MiniMax `female` role voice is in no stored clip's settings hash (stored clips are the `default`
+  voice, the pool voices and the accepted older speeds; `storedClipHash`, `voicePoolSpecs`), so changing it marks no
+  clip `old_voice` (tested: the policy's acceptable hashes are identical with News Anchor or Kind-hearted Auntie as
+  `female`). It only names the voice a female speaker maps to on MiniMax when another provider's voice id is asked for,
+  and the admin's ▶ female sample. Changing the conversation / chat / Dates / clip defaults makes new practice clips
+  lazily (prefetch, first play), a handful per lesson / chat — no backfill.
+- **Clips already made in them keep playing**: stored clips play by R2 key (devices + `GET /api/audio`); a clip he
+  picked in one (a `p…` signature) stays current whatever the settings; previews are untouched. `POST
+  /api/practice/tts` still **serves** a removed voice (`PLAYABLE_LESSON_VOICE_IDS`; `conversationProviderVoice`
+  keeps it as it is on MiniMax, by its gender on a backup) — an older app version or an item already stored on a
+  device (a Dates round) asks for it and gets its cached clip, never a 400. New code never asks.
+- Tests: `shared/tts/voicePool.test.ts` ("voices removed by ear"), `shared/lesson/voices.test.ts`,
+  `shared/chats/voice.test.ts`, `shared/study/listeningSpeed.test.ts`, worker `sentence-audio-pick.test.ts` ("voices
+  removed by ear"), `tts-providers.test.ts`, E2E `admin-audio.spec.ts`, `sentence-audio-pick.spec.ts`.
 
 **Voices.** Stored clips use each provider's `default` voice (sentence clips: a pool voice, above). Conversation lines and chat
 read-aloud still pick a MiniMax catalogue voice (`shared/lesson/voices.ts`, `shared/chats/voice.ts`
@@ -678,8 +722,9 @@ Jerome: "On the long-press 🔁 New audio for a sentence: let me choose between 
 listen to it, regenerate if I want, and then confirm." 🔁 New audio (above) no longer remakes at once: it opens a small
 panel **in the same sheet** (both apps, the answer side's list and the Sentence round).
 
-- **Voice chips**: every curated pool voice (`MINIMAX_POOL_VOICES`, not only the ticked pool), the clip's current voice
-  marked "· now" and chosen. **Speed slider**: the GENERATION speed, 0.5–1.0 in 0.05 steps, "slower … natural", starting
+- **Voice chips**: every curated pool voice (`MINIMAX_POOL_VOICES`, not only the ticked pool; News Anchor and Mature
+  Woman were removed by ear in Dec 2026, "Voices removed by ear" above), the clip's current voice marked "· now" and
+  chosen (none when its voice is no longer a chip). **Speed slider**: the GENERATION speed, 0.5–1.0 in 0.05 steps, "slower … natural", starting
   at the admin's card speed (0.8), with words ("80% · A little slow"; `shared/tts/clipChoice.ts`, Lab `ClipChoice`).
 - **▶ Preview** → `POST /api/sentences/:id/audio-preview { voice, speed, discard? }` → `{ status: 'ready', preview_key,
   voice, speed }` · 503 busy · 502 failed · 400 (not a curated voice / speed out of range). MiniMax only (a backup would
