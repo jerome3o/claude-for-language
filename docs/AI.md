@@ -71,6 +71,12 @@ without a tap — the better version (`POST /api/lessons/sentence-fix { fast: tr
 `services/sentence-making.ts`: `structuredCall` on `HAIKU_MODEL`, thinking off, 2 attempts, no larger fallback, 12 s;
 cached for everyone with the tapped fix, "nothing to change" cached too; ~$0.002 a new sentence; cost guard `ai`) —
 docs/INSTANT_FEEDBACK.md "The better version, automatically".
+A spoken SENTENCE's **"You said" in English** (the EN chip; docs/STUDY_SESSION.md "You said in English") is its own
+small call, since Jev's read carries no translation: `POST /api/you-said/english` → `translateYouSaid`
+(`services/you-said-english.ts`): `structuredCall` on `HAIKU_MODEL` (last attempt `SONNET_MODEL`), thinking off, forced
+`give_translation` { translation, alternative }, 2 attempts, 15 s, the system prompt cached; asked in the background as
+soon as the take shows; cached for everyone in `lesson_answer_checks` (SHA-256 of the text); E2E stand-in
+`fakeYouSaidEnglish` first; cost guard `ai` + `YOU_SAID_EN_PER_HOUR` model calls a user an hour.
 
 ### Calling Claude reliably (read before adding a Claude call)
 - **Sonnet 5 and Opus 5 think by default** when `thinking` is omitted, and thinking tokens count against

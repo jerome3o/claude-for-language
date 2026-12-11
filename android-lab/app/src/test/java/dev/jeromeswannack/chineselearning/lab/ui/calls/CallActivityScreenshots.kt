@@ -446,6 +446,30 @@ class CallActivityScreenshots : LabScreenshotTest() {
         LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, chineseOnly = true, onChineseOnly = {}) {} } }
     }
 
+    // ---- 👉 show me (指一指): the tutor calls (B), the student only listens (A); the clock started 30 s before "now"
+    private fun ActivitySession.atNow(role: String, a: ActivityAction, dt: Long) = CallActivities.reduce(this, a, roles.of(role), nowMs + dt) ?: error("refused $a")
+    private val showMe = start("showme-beginner").atNow("b", ActivityAction.ShowMeGo, -30_000)
+        .atNow("b", ActivityAction.ShowMeMark(true), -20_000).atNow("b", ActivityAction.ShowMeMark(false), -10_000)
+    private val showMeEnded: ActivitySession by lazy {
+        var s = showMe
+        repeat(5) { s = s.atNow("b", ActivityAction.ShowMeMark(true), -5_000) }
+        s
+    }
+
+    @Test fun showMeCaller() = shot("lab-act-98-showme-caller-tutor", T, showMe)
+    @Test fun showMeDoer() = shot("lab-act-99-showme-doer-student", S, showMe)
+    @Config(qualifiers = TALL)
+    @Test fun showMeResult() = shot("lab-act-100-showme-result-student", S, showMeEnded)
+
+    // ---- ❓ twenty questions (猜猜我是谁): the student guesses (A), the tutor keeps the secret (B)
+    private val twenty = start("twenty-animals-things").byRole("b", ActivityAction.TwentyReply("yes")).byRole("b", ActivityAction.TwentyReply("no"))
+        .byRole("b", ActivityAction.TwentyReply("maybe")).byRole("a", ActivityAction.TwentyGuess("飞机")).byRole("b", ActivityAction.TwentyReply("yes"))
+    private val twentyGuessed = twenty.byRole("a", ActivityAction.TwentyGuess(dev.jeromeswannack.chineselearning.lab.core.calls.Twenty.secretOf(twenty)!!.hanzi))
+
+    @Test fun twentyGuesser() = shot("lab-act-101-twenty-guesser-student", S, twenty)
+    @Test fun twentyAnswerer() = shot("lab-act-102-twenty-answerer-tutor", T, twenty)
+    @Test fun twentyResult() = shot("lab-act-103-twenty-guessed-student", S, twentyGuessed)
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

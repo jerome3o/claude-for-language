@@ -141,8 +141,11 @@ object CallGames {
     /** `roundStars`. */
     fun roundStars(kind: String, r: ActivityRoundResult): Int? {
         val (right, total) = roundScore(r) ?: return null
-        return if (kind == "haggle") right.coerceIn(0, 3) else starsFor(right, total)
+        return if (kind in OWN_STAR_KINDS) right.coerceIn(0, 3) else starsFor(right, total)
     }
+
+    /** `OWN_STAR_KINDS`: kinds whose round score IS its stars (`items_right` of 3) — haggling, twenty questions. */
+    val OWN_STAR_KINDS = listOf("haggle", "twenty")
 
     /** `GameScore`. */
     /** `GameScore`: [stars] after the English penalty; [english] counted flags in the play; [penalty] stars it cost (0 / 1). */
@@ -156,7 +159,7 @@ object CallGames {
     fun starsAfterEnglish(stars: Int, english: Int): Int = if (english > 0) Math.max(0, stars - 1) else stars
 
     private fun scoreOf(kind: String, right: Int, total: Int, english: Int = 0): Score {
-        val base = if (kind == "haggle") right.coerceIn(0, 3) else starsFor(right, total)
+        val base = if (kind in OWN_STAR_KINDS) right.coerceIn(0, 3) else starsFor(right, total)
         val stars = starsAfterEnglish(base, english)
         return Score(stars, if (total > 0) Js.round(100.0 * right / total).toInt() else 0, right, total, english, base - stars)
     }

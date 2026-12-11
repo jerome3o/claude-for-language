@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
-import { bookingDealOf, errandDealOf, findActivity, type BillSpec, type DescribeSpec } from '@shared/call-activities';
+import { bookingDealOf, errandDealOf, findActivity, type BillSpec, type DescribeSpec, type TwentySpec } from '@shared/call-activities';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -549,6 +549,55 @@ describe('CallRoom: fighting to pay the bill (抢着买单)', () => {
     const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
     expect(rows).toHaveLength(1);
     expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, bill: { rounds: 1, won: 1, used: 2, total: 4, phrases: ['你帮了我那么多忙，这顿我请。', '这次我请！'] } });
+  });
+});
+
+describe('CallRoom: 👉 show me (指一指) + ❓ twenty questions (猜猜我是谁)', () => {
+  it('show me: the tutor calls and marks against the clock; the student only stops it; the best counts prompts', async () => {
+    vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'showme-beginner' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started).toMatchObject({ phase: 'ready', roles: { a: STUDENT, b: TUTOR } });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(s, { type: 'showme_go' });
+    expect(t.of('activity').at(-1)!.session!.phase).toBe('ready');
+    await act(t, { type: 'showme_go' });
+    expect(s.of('activity').at(-1)!.session!.data.ends_at).toBe(1_800_000_000_000 + 120_000);
+    await act(s, { type: 'showme_mark', ok: true });
+    expect(t.of('activity').at(-1)!.session!.data.marks).toEqual([]);
+    for (let i = 0; i < 5; i++) await act(t, { type: 'showme_mark', ok: true });
+    await act(s, { type: 'showme_end' });
+    expect(t.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', results: [{ items_right: 5, items_total: 7 }] });
+    // 5 / 7 = 71% → ★★ for the student.
+    expect(db.rows('SELECT user_id, activity_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, activity_id: 'showme-beginner', best_stars: 2 }]);
+  });
+
+  it('twenty questions: the tutor answers, the student guesses; the summary keeps the secret', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(t, { type: 'activity_start', activity_id: 'twenty-animals-things' });
+    const started = s.of('activity').at(-1)!.session!;
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    await act(s, { type: 'twenty_reply', reply: 'yes' });
+    await act(t, { type: 'twenty_reply', reply: 'yes' });
+    await act(t, { type: 'twenty_reply', reply: 'no' });
+    await act(t, { type: 'twenty_guess', text: '猫' });
+    const now = s.of('activity').at(-1)!.session!;
+    expect(now.data.replies).toEqual(['yes', 'no']);
+    const spec = findActivity('twenty-animals-things') as TwentySpec;
+    const secret = spec.secrets[now.data.spot!];
+    await act(s, { type: 'twenty_guess', text: secret.hanzi });
+    expect(t.of('activity').at(-1)!.session!.results).toMatchObject([{ correct: true, answer: '3', items_right: 3, variant: secret.id }]);
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3 }]);
+    await act(s, { type: 'finish' });
+    await say(s, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ summary_json: string }>('SELECT summary_json FROM call_activities');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ twenty: { rounds: 1, won: 1, questions: 3, secrets: [`${secret.hanzi} ✓`] } });
   });
 });
 

@@ -75,6 +75,12 @@ describe('in-person games', () => {
     expect(sanitizePlayAction({ type: 'arrange_move', item: 'bed', x: 10, y: 20 })).toEqual({ type: 'arrange_move', item: 'bed', x: 10, y: 20 });
     expect(sanitizePlayAction({ type: 'numbers_go', seconds: null })).toEqual({ type: 'numbers_go', seconds: null });
     expect(sanitizePlayAction({ type: 'haggle_offer', side: 'a', price: 30 })).toEqual({ type: 'haggle_offer', side: 'a', price: 30 });
+    // 👉 Show me / ❓ Twenty questions.
+    expect(sanitizePlayAction({ type: 'showme_go' })).toEqual({ type: 'showme_go' });
+    expect(sanitizePlayAction({ type: 'showme_mark', ok: false })).toEqual({ type: 'showme_mark', ok: false });
+    expect(sanitizePlayAction({ type: 'twenty_reply', reply: 'maybe' })).toEqual({ type: 'twenty_reply', reply: 'maybe' });
+    expect(sanitizePlayAction({ type: 'twenty_guess', text: '熊猫' })).toEqual({ type: 'twenty_guess', text: '熊猫' });
+    expect(sanitizePlayAction({ type: 'twenty_got', extra: 1 })).toEqual({ type: 'twenty_got' });
     for (const bad of [
       null,
       'pick',
@@ -87,6 +93,10 @@ describe('in-person games', () => {
       { type: 'haggle_offer', side: 'c', price: 1 },
       { type: 'mark', correct: 'yes' },
       { type: 'review_mark', status: 'listened' },
+      { type: 'showme_mark', ok: 'yes' },
+      { type: 'showme_mark' },
+      { type: 'twenty_reply', reply: 1 },
+      { type: 'twenty_guess', text: '猫'.repeat(201) },
       { type: 'select', index: 0 },
       { type: '__proto__' },
       { type: 'constructor' },

@@ -54,6 +54,12 @@ games menu shows here too.
 - **No user data in the session.** The two people are the pseudo ids **`host`** / **`guest`** (`IN_PERSON_HOST` /
   `IN_PERSON_GUEST`, `shared/in-person/index.ts`); `names` holds the host's first name and the guest's typed name.
   `startInPerson` gives the guest the spec's `tutor_role` and makes `host` the session host.
+- **Games made for two phones side by side** (Dec 2026): 👉 **Show me** (the guest reads things to find / do in the
+  room, the host's phone shows only 👂 Listen) and ❓ **Twenty questions** (the guest keeps the secret and taps 是 / 不是 /
+  不一定, the host asks aloud and guesses) — docs/VIDEO_CALLS.md. Their actions (`showme_go` / `showme_mark { ok }` /
+  `showme_end`, `twenty_reply { reply }` / `twenty_undo` / `twenty_got` / `twenty_guess { text }` / `twenty_give_up`) are
+  in `sanitizePlayAction`'s shapes; the result line says "6 / 7 done right" / "2 / 3 guessed". The page is never wider
+  than the phone, however long the game's title (`.ip-page` width 100 %, min-width 0).
 - **Live games**: 🛋️ Arrange the room's moves are ordinary actions (the room's move budget throttles them); 🧭 the city
   walk's walker pose (`pose { session_id, p }`, ~10 Hz) is relayed to the other phone exactly as the CallRoom does it
   (walker only, `sanitizePose`, `poseBucket`, never stored). The 3D game chunk is lazy (only loaded when a city walk is

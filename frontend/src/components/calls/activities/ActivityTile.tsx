@@ -23,6 +23,8 @@ import {
   rolesOf,
   rolesSwappedNotice,
   scenarioTally,
+  showMeTally,
+  OWN_STAR_KINDS,
   isNewBest,
   playIsSession,
   playScore,
@@ -169,7 +171,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
   const total = totalRounds(session.spec);
   const score = scoreOf(session);
   // Arrange the room / Book by phone score things / details, not rounds.
-  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : session.spec.kind === 'numbers' ? numbersTally(session.results) : session.spec.kind === 'errand' ? errandTally(session.results) : session.spec.kind === 'scenario' ? scenarioTally(session.results) : null;
+  const tally = session.spec.kind === 'arrange' ? arrangeTally(session.results) : session.spec.kind === 'booking' ? bookingTally(session.results) : session.spec.kind === 'numbers' ? numbersTally(session.results) : session.spec.kind === 'errand' ? errandTally(session.results) : session.spec.kind === 'scenario' ? scenarioTally(session.results) : session.spec.kind === 'showme' ? showMeTally(session.results) : null;
   const host = session.host === myUserId;
   const controls: [string, ActivityAction, string][] = [
     ['Skip this round', { type: 'skip' }, 'activity-skip'],
@@ -183,7 +185,7 @@ export function ActivityTile({ session, myUserId, act, close, poses, sendPose, a
     <ActivityGuestContext.Provider value={guest}>
     <div className="call-tile-body act" data-testid="activity-tile" data-kind={session.spec.kind} data-phase={session.phase} data-round={session.round}>
       <div className="act-bar">
-        <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : session.spec.kind === 'scenario' ? session.spec.emoji : info.icon}</span>
+        <span className="act-icon" aria-hidden="true">{session.spec.kind === 'errand' && session.spec.venue === 'hotel' ? '🏨' : session.spec.kind === 'scenario' || session.spec.kind === 'showme' || session.spec.kind === 'twenty' ? session.spec.emoji : info.icon}</span>
         <span className="act-title" title={session.spec.title}>
           {session.spec.title}
           {session.spec.title_zh && !hideZh && <span className="act-title-zh">{session.spec.title_zh}</span>}
@@ -282,10 +284,12 @@ const BADGE_ICON: Partial<Record<ActivitySession['spec']['kind'], Record<Activit
   haggle: { a: '🛍', b: '🏪' },
   bill: { a: '🧾', b: '🍽' },
   scenario: { a: '🙋', b: '🗂' },
+  showme: { a: '👂', b: '🗣' },
+  twenty: { a: '🤔', b: '🤫' },
 };
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario']);
+const BOTH_SIDES = new Set<ActivitySession['spec']['kind']>(['arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty']);
 
 /**
  * ★ for the play that just ended — a round (most games) or the whole session (one-question kinds, on the
@@ -306,7 +310,7 @@ function PlayStars({ session, round, bestBefore, side, whole = false }: { sessio
   return (
     <div className="gm-round-stars" data-testid="activity-stars" data-stars={score.stars} data-new-best={fresh ? '1' : '0'}>
       <span className="gm-stars" aria-label={`${score.stars} of 3 stars`}>{starText(score.stars)}</span>
-      {session.spec.kind !== 'haggle' && <span className="gm-round-stars-pct">{score.right} / {score.total} right</span>}
+      {!OWN_STAR_KINDS.includes(session.spec.kind) && <span className="gm-round-stars-pct">{score.right} / {score.total} right</span>}
       {score.penalty > 0 && <span className="gm-english-penalty" data-testid="activity-english-penalty">−1 ⭐ for English</span>}
       {fresh && (
         <span className="gm-new-best" role="status" data-testid="activity-new-best">
@@ -396,6 +400,12 @@ function ActivityDone({ session, me, canRestart, act, close, bestBefore, side, n
       ) : sum.bill ? (
         <div className="act-done-score" data-testid="activity-done-score">
           {sum.bill.won} / {sum.bill.rounds} ended your way · {sum.bill.used} / {sum.bill.total} strategies in Chinese
+        </div>
+      ) : sum.showme ? (
+        <div className="act-done-score" data-testid="activity-done-score">{sum.showme.right} / {sum.showme.total} done right over {sum.showme.rounds} level{sum.showme.rounds === 1 ? '' : 's'}</div>
+      ) : sum.twenty ? (
+        <div className="act-done-score" data-testid="activity-done-score">
+          {sum.twenty.won} / {sum.twenty.rounds} guessed{sum.twenty.won > 0 ? ` · ${sum.twenty.questions} question${sum.twenty.questions === 1 ? '' : 's'} for those` : ''}
         </div>
       ) : sum.scored > 0 ? (
         <div className="act-done-score" data-testid="activity-done-score">{sum.correct} / {sum.scored} right</div>

@@ -40,6 +40,12 @@ import './YouSaid.css';
 import { ToneCheckStrip, type ToneCheckStripProps } from './ToneCheck';
 import { toneCheckLabel } from '@shared/pronunciation/toneCheck';
 import { RightMoment } from './RightMoment';
+import { YouSaidEnChip, YouSaidEnLine, useYouSaidEnglish, type YouSaidEnglishProps } from './YouSaidEnglish';
+import { ExplorableText } from '../explorer/ExplorableText';
+import { useExplorer } from '../explorer/ExplorerContext';
+import { tapItemAt } from '../explorer/tapItem';
+import { isLookupChar } from '../../services/charDict';
+import { loadSegmenter, segmenterReady } from '../../services/chineseSegmenter';
 import './AnswerDiff.css';
 
 /** `sentence`: a read card's word used in a sentence of his own (shared/instant-feedback `isSentenceAttempt`) — a match. */
@@ -105,6 +111,11 @@ export interface YouSaidProps {
    * recogniser wrote characters that sound exactly like it — that word gets a dotted underline and "heard as 编".
    */
   restored?: RestoredSwap | null;
+  /**
+   * "You said" in English (docs/STUDY_SESSION.md "You said in English"): a take that is a sentence gets the EN chip on
+   * the header, the English line under the pinyin, and its words open the explorer. Omitted = none.
+   */
+  english?: YouSaidEnglishProps | null;
 }
 
 /** A sentence tone → the box's colour class (`.you-said--<x>`; `neutral` = the default grey). */
@@ -220,7 +231,8 @@ function RoundButton({ icon, label, onClick, testId }: { icon: string; label: st
   );
 }
 
-export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = false, onCoach, onPlay, checking = false, claude = null, expected, celebrate, sentence = false, footer, sentenceTone = null, sentenceExample = false, restored = null }: YouSaidProps) {
+export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = false, onCoach, onPlay, checking = false, claude = null, expected, celebrate, sentence = false, footer, sentenceTone = null, sentenceExample = false, restored = null, english = null }: YouSaidProps) {
+  const en = useYouSaidEnglish(hanzi, expected ?? '', english);
   const device: YouSaidState = isMatch ? 'match' : containsExpected ? (sentence ? 'sentence' : 'contains') : tonesOff ? 'close' : 'miss';
   const state: YouSaidState = claude ? claude.state : device;
   const diff = expected && hanzi && (state === 'close' || state === 'miss') ? answerDiff(hanzi, expected) : null;
@@ -262,6 +274,7 @@ export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = f
             {claude ? READ_TAKE_CHIP[claude.state] : YOU_SAID_VERDICT[state]}
           </span>
         )}
+        <YouSaidEnChip en={en} />
       </div>
       {diff && diffLine ? (
         <>
@@ -272,13 +285,20 @@ export function YouSaid({ hanzi, pinyin, isMatch, containsExpected, tonesOff = f
           <div className="you-said-pinyin" data-testid="you-said-pinyin">
             <AnswerDiffPinyin diff={diff} said={hanzi} className="you-said-pinyin-line" testId="you-said-pinyin-marked" accepted={claude?.state === 'match'} />
           </div>
+          <YouSaidEnLine en={en} />
           <div className="you-said-reason" data-testid="you-said-reason">{diffLine}</div>
           <AnswerWhy why={why} more={answerMore(whyCheck, why ?? claude?.reason ?? null, hanzi, expected ?? '')} surface="read_take" />
         </>
       ) : (
         <>
-          <div className="you-said-hanzi" lang="zh-CN" data-testid="you-said-hanzi">{restored && hanzi ? <RestoredHanzi hanzi={hanzi} swap={restored} /> : (hanzi || '…')}</div>
+          <div className="you-said-hanzi" lang="zh-CN" data-testid="you-said-hanzi">
+            {restored && hanzi ? <RestoredHanzi hanzi={hanzi} swap={restored} />
+              // A sentence: each word opens the explorer (the study card's, by word — never a model).
+              : en.eligible ? <ExplorableText text={hanzi} source="study" tapClassName="you-said-tap" />
+                : (hanzi || '…')}
+          </div>
           {pinyin && <div className="you-said-pinyin" data-testid="you-said-pinyin">{tidyPinyin(pinyin)}</div>}
+          <YouSaidEnLine en={en} />
           {restored && hanzi && (
             <div className="you-said-restored-hint" data-testid="you-said-restored-hint">
               <span lang="zh-CN">{restored.word}</span> — {restoredHint(restored)}
@@ -376,6 +396,11 @@ export interface YouSaidRowProps {
    * sound ✗ under the row; a failed check makes the row's verdict the why ("Tones: 只 should be zhǐ (3rd)").
    */
   toneCheck?: ToneCheckStripProps | null;
+  /**
+   * "You said" in English (docs/STUDY_SESSION.md "You said in English"): a take that is a sentence gets the EN chip beside
+   * the row's chip, the English line under it, and its words open the explorer. Omitted = none.
+   */
+  english?: YouSaidEnglishProps | null;
   testId?: string;
 }
 
@@ -430,7 +455,7 @@ function TargetHanzi({ r }: { r: SpokenTargetResult }) {
  * has its own icon and words; a screen reader hears the whole row as one sentence
  * (`spokenResultLabel`). Lab: `SpokenResultRow` in ui/study/YouSaidBox.kt.
  */
-export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, sentenceTone = null, sentenceExample = false, target, toneCheck = null, testId = 'spoken-result' }: YouSaidRowProps) {
+export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, compact, sentence = false, sentenceTone = null, sentenceExample = false, target, toneCheck = null, english = null, testId = 'spoken-result' }: YouSaidRowProps) {
   // The study card: the take against what he was trying to say (the picked example, else the word).
   const targetKey = target ? `${target.cardType}\n${target.pinyin ?? ''}\n${(target.alternatives ?? []).join('|')}\n${target.example?.key ?? ''}\n${target.example?.hanzi ?? ''}\n${target.example?.pinyin ?? ''}` : '';
   const tr = useMemo<SpokenTargetResult | null>(
@@ -464,11 +489,27 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
   const showHanzi = !compact || compact.transcript;
   const pinyinShown = showHanzi ? pinyin : '';
   const coach = r.coach ? onCoach : undefined;
+  // "You said" in English: only where the row shows what he said.
+  const en = useYouSaidEnglish(compact && !compact.transcript ? '' : transcript, correct, english);
+  const explorer = useExplorer();
   const toggleHisPinyin = tr?.showTarget && fullPinyin ? (e: MouseEvent) => {
     e.stopPropagation();
     track('study.you_said_pinyin', { card_type: target!.cardType, action: hisPinyin ? 'close' : 'open', target: tr.target.kind, source: target!.source ?? 'spoken', ...(target!.where ? { where: target!.where } : {}) });
     setHisPinyin((v) => !v);
   } : undefined;
+  // A sentence's words open the explorer (by word, the device's words; no model) — unless a tap on what he said already
+  // shows his pinyin (a target line). Characters he left out (grey, `missing`) are not his words: not tappable.
+  const said = r.chars.filter((c) => c.mark !== 'missing').map((c) => c.char).join('');
+  const tapWord = en.eligible && !toggleHisPinyin && said ? (e: MouseEvent, index: number) => {
+    e.stopPropagation();
+    const open = () => {
+      const item = tapItemAt(said, index);
+      if (item && (item.kind === 'word' || isLookupChar(item.char))) explorer.open(item, { source: 'study', cardHanzi: correct });
+    };
+    if (segmenterReady()) open();
+    else void loadSegmenter().finally(open);
+  } : undefined;
+  let saidIndex = 0;
   return (
     <div
       className={`spoken-result spoken-result--${stateClass}${toned ? ` spoken-result--tone-${toned}` : ''}${compact ? ' spoken-result--compact' : ''}`}
@@ -495,9 +536,21 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
               onClick={toggleHisPinyin}
               title={toggleHisPinyin ? (hisPinyin ? 'Hide your pinyin' : 'Show your pinyin') : undefined}
             >
-              {r.chars.length === 0 ? '…' : r.chars.map((c, i) => (
-                <span key={i} className={`spoken-mark spoken-mark--${c.mark}${'word' in c && c.word ? ' spoken-mark--word' : ''}`} data-mark={c.mark} data-word={'word' in c && c.word ? 'true' : undefined}>{c.char}</span>
-              ))}
+              {r.chars.length === 0 ? '…' : r.chars.map((c, i) => {
+                const at = c.mark === 'missing' ? -1 : saidIndex++;
+                const tap = tapWord && at >= 0 && /\p{Script=Han}/u.test(c.char) ? tapWord : undefined;
+                return (
+                  <span
+                    key={i}
+                    className={`spoken-mark spoken-mark--${c.mark}${'word' in c && c.word ? ' spoken-mark--word' : ''}${tap ? ' you-said-tap' : ''}`}
+                    data-mark={c.mark}
+                    data-word={'word' in c && c.word ? 'true' : undefined}
+                    onClick={tap ? (e) => tap(e, at) : undefined}
+                  >
+                    {c.char}
+                  </span>
+                );
+              })}
             </span>
           )}
           {pinyinShown && (
@@ -545,6 +598,8 @@ export function YouSaidRow({ transcript, correct, verdict, onPlay, onCoach, comp
             {r.chip}
           </span>
         )}
+        <YouSaidEnChip en={en} />
+        <YouSaidEnLine en={en} />
         {toneCheck && <ToneCheckStrip {...toneCheck} />}
       </div>
       {coach

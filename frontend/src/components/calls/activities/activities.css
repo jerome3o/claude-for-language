@@ -800,4 +800,79 @@
 .gm-tutor-game[open] { padding-bottom: 0.4rem; }
 .gm-tutor-game .gm-play { margin: 0 0.6rem 0.5rem; }
 .gm-tutor-blurb { color: #6b7280; font-size: 0.9rem; margin: 0 0 0.6rem; }
+
+/* ------------------------------------------------------------------ 👉 Show me (指一指) */
+.sm { display: flex; flex-direction: column; gap: 0.6rem; max-width: 640px; margin: 0 auto; width: 100%; }
+.sm-caller, .sm-doer { display: flex; flex-direction: column; gap: 0.6rem; }
+.sm-clockrow { flex-wrap: wrap; }
+.sm-dots { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.sm-dot { width: 1.4rem; height: 1.4rem; border-radius: 999px; border: 2px solid #d1d5db; background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; }
+.sm-dot.now { border-color: #6366f1; box-shadow: 0 0 0 3px #e0e7ff; }
+.sm-dot.ok { border-color: #16a34a; background: #dcfce7; color: #166534; }
+.sm-dot.no { border-color: #f87171; background: #fef2f2; color: #b91c1c; }
+.sm-go { font-size: 1.1rem; min-height: 52px; padding: 0 1.5rem; }
+.sm-card { padding: 0.75rem; }
+.sm-prompt { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.4rem 0.2rem 0.2rem; }
+.sm-prompt-hz { font-size: 1.75rem; line-height: 1.3; color: #111827; font-weight: 600; }
+.sm-prompt .bk-py { font-size: 1rem; }
+.sm-prompt-en { font-size: 1.35rem; line-height: 1.35; color: #111827; }
+.sm-marks { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.sm-mark { min-height: 64px; border-radius: 16px; font-size: 1.15rem; font-weight: 700; cursor: pointer; border: 2px solid; }
+.sm-mark.ok { background: #dcfce7; border-color: #16a34a; color: #14532d; }
+.sm-mark.no { background: #fff; border-color: #fca5a5; color: #991b1b; }
+.sm-mark:disabled { opacity: 0.45; cursor: default; }
+.sm-listen { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.4rem; min-height: 46vh; border-radius: 24px; background: radial-gradient(circle at 50% 35%, #eef2ff, #c7d2fe); color: #1e1b4b; text-align: center; padding: 1.5rem 1rem; }
+.sm-listen.ready { min-height: 30vh; background: #f5f3ff; }
+.sm-ear { font-size: 4.5rem; line-height: 1; animation: act-breathe 2.2s ease-in-out infinite; }
+.sm-listen-big { font-size: 2.6rem; font-weight: 800; letter-spacing: 0.02em; }
+.sm-listen-sub { font-size: 1rem; color: #3730a3; max-width: 26rem; }
+.sm-key-mark { display: inline-block; width: 1.3rem; font-weight: 700; }
+.hg-key li[data-mark='no'] .sm-key-mark { color: #b91c1c; }
+.hg-key li[data-mark='ok'] .sm-key-mark { color: #15803d; }
+@media (prefers-reduced-motion: reduce) { .sm-ear { animation: none; } }
+
+/* ------------------------------------------------------------------ ❓ Twenty questions (猜猜我是谁) */
+.tw { display: flex; flex-direction: column; gap: 0.6rem; max-width: 640px; margin: 0 auto; width: 100%; }
+.tw-guesser, .tw-answerer { display: flex; flex-direction: column; gap: 0.6rem; }
+.tw-counter { display: flex; flex-direction: column; gap: 0.35rem; align-items: center; }
+.tw-count { display: flex; align-items: baseline; gap: 0.4rem; }
+.tw-count-n { font-size: 2.2rem; font-weight: 800; font-variant-numeric: tabular-nums; color: #1f2937; }
+.tw-count-n.low { color: #d97706; }
+.tw-count-n.out { color: #dc2626; }
+.tw-count-of { font-size: 1rem; color: #4b5563; }
+.tw-last { margin-left: 0.5rem; font-size: 1.4rem; font-weight: 800; padding: 0.1rem 0.7rem; border-radius: 999px; }
+.tw-last.yes, .tw-chip.yes { background: #dcfce7; color: #166534; }
+.tw-last.no, .tw-chip.no { background: #fee2e2; color: #991b1b; }
+.tw-last.maybe, .tw-chip.maybe { background: #fef3c7; color: #92400e; }
+.tw-log { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem; }
+.tw-chip { font-size: 0.85rem; padding: 0.15rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+.tw-chip.guess { background: #f3f4f6; color: #374151; }
+.tw-guess { display: flex; flex-direction: column; gap: 0.3rem; }
+.tw-guess.wrong .tw-guess-input { border-color: #f87171; animation: tw-shake 0.35s; }
+.tw-guess-label { font-size: 0.85rem; font-weight: 600; color: #374151; }
+.tw-guess-row { display: flex; gap: 0.5rem; }
+.tw-guess-input { flex: 1; min-width: 0; font-size: 1.15rem; min-height: 48px; padding: 0 0.75rem; border: 2px solid #c7d2fe; border-radius: 12px; }
+.tw-guess-row .act-primary { min-height: 48px; padding: 0 1.1rem; }
+.tw-wrong { margin: 0; color: #b91c1c; font-size: 0.9rem; }
+.tw-helper ul { grid-template-columns: 1fr; }
+.tw-secret-word { display: flex; align-items: center; gap: 0.75rem; padding: 0.3rem 0; }
+.tw-secret-word .bk-hz { font-size: 1.8rem; font-weight: 700; }
+.tw-secret-word .bk-card-en { font-size: 1.3rem; }
+.tw-secret-word.big { justify-content: center; }
+.tw-secret-emoji { font-size: 3rem; line-height: 1; }
+.tw-facts { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.95rem; }
+.tw-replies { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
+.tw-reply { min-height: 76px; border-radius: 16px; border: 2px solid; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; cursor: pointer; padding: 0.3rem; }
+.tw-reply-zh { font-size: 1.6rem; font-weight: 800; }
+.tw-reply-en { font-size: 0.72rem; line-height: 1.2; }
+.tw-reply.yes { background: #dcfce7; border-color: #16a34a; color: #14532d; }
+.tw-reply.no { background: #fee2e2; border-color: #ef4444; color: #7f1d1d; }
+.tw-reply.maybe { background: #fef3c7; border-color: #f59e0b; color: #78350f; }
+.tw-reply:disabled { opacity: 0.45; cursor: default; }
+.tw-result:not(.won) { border-color: #fde68a; background: #fffbeb; }
+@keyframes tw-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .tw-guess.wrong .tw-guess-input { animation: none; } }
+@media (min-width: 640px) {
+  .tw-reply { min-height: 88px; }
+}
 .gm-english-caveat { margin: 0.25rem 0 0; font-size: 0.8rem; color: #6b7280; }
