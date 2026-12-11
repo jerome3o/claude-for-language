@@ -31,7 +31,7 @@ export const FLASHCARD_ITEM_SCHEMA = {
     pinyin: { type: 'string', description: 'Pinyin with tone marks (e.g., nǐ hǎo). Use tone marks, NOT tone numbers. Spaces between words, not syllables.' },
     english: { type: 'string', description: 'ONE clear English meaning (the one this card teaches). Other senses go in fun_facts after "Also:".' },
     fun_facts: { type: 'string', description: `REQUIRED in practice. ${EXPLANATION_FIELD_DESCRIPTION} Never a critique of the learner. ${CARD_STANDARD_SHORT}` },
-    sentence_clue: { type: 'string', description: 'For a WORD or short phrase card: one short natural example sentence containing the word exactly as written (prefer a single clause; no brackets, slashes, ellipses or blanks). Omit when hanzi is already a full sentence.' },
+    sentence_clue: { type: 'string', description: 'For a WORD or short phrase card: one short natural example sentence containing the word exactly as written (prefer a single clause; no brackets, slashes, ellipses or blanks; Chinese characters only, no foreign word inside). Omit when hanzi is already a full sentence.' },
     sentence_clue_pinyin: { type: 'string', description: 'Pinyin (tone marks) for sentence_clue.' },
     sentence_clue_translation: { type: 'string', description: 'English translation of sentence_clue.' },
   },

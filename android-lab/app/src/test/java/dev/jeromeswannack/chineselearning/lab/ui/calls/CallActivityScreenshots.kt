@@ -470,6 +470,30 @@ class CallActivityScreenshots : LabScreenshotTest() {
     @Test fun twentyAnswerer() = shot("lab-act-102-twenty-answerer-tutor", T, twenty)
     @Test fun twentyResult() = shot("lab-act-103-twenty-guessed-student", S, twentyGuessed)
 
+    // ---- 🛒 shopkeeper (卖东西): the student buys (A), the tutor sells (B)
+    private val shop: ActivitySession by lazy {
+        var s = start("shop-little-shop").byRole("b", ActivityAction.ShopItemAct("矿泉水", 5.0)).byRole("b", ActivityAction.ShopItemAct("饼干", 12.0))
+        val water = s.data.items!!.first { it.name == "矿泉水" }.id
+        val cookie = s.data.items!!.first { it.name == "饼干" }.id
+        s = s.byRole("a", ActivityAction.ShopOffer(water, "a", 3.0)).byRole("b", ActivityAction.ShopOffer(water, "b", 4.0)).byRole("a", ActivityAction.ShopDeal(water))
+        s.byRole("a", ActivityAction.ShopAssign(water, 0.0)).byRole("a", ActivityAction.ShopOffer(cookie, "a", 8.0))
+    }
+
+    @Config(qualifiers = TALL)
+    @Test fun shopBuyer() = shot("lab-act-104-shop-buyer-student", S, shop)
+    @Config(qualifiers = TALL)
+    @Test fun shopSeller() = shot("lab-act-105-shop-seller-tutor", T, shop)
+
+    // ---- ✏️ draw what I say (我说你画): the student describes (A), the tutor draws (B)
+    private val draw = start("draw-things-places").byRole("b", ActivityAction.DrawStrokeAct(1.0, listOf(780.0, 60.0, 880.0, 80.0, 900.0, 180.0, 800.0, 200.0, 780.0, 60.0)))
+        .byRole("b", ActivityAction.DrawStrokeAct(3.0, listOf(120.0, 520.0, 140.0, 640.0, 180.0, 700.0)))
+    private val drawn = draw.byRole("a", ActivityAction.Reveal).byRole("a", ActivityAction.DrawTick("sun:what", true)).byRole("a", ActivityAction.DrawTick("sun:where", true))
+
+    @Test fun drawDescriber() = shot("lab-act-106-draw-describer-student", S, draw)
+    @Test fun drawDrawer() = shot("lab-act-107-draw-drawer-tutor", T, draw)
+    @Config(qualifiers = TALL)
+    @Test fun drawResult() = shot("lab-act-108-draw-result-student", S, drawn)
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

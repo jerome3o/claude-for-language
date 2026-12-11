@@ -174,6 +174,10 @@ export function GameResult({ summary, stars }: { summary: ActivitySummary | null
       <div className="ip-result-score">
         {summary.twenty
           ? `${summary.twenty.won} / ${summary.twenty.rounds} guessed`
+          : summary.shop
+            ? `${summary.shop.done} / ${summary.shop.rounds} within budget · ${summary.shop.avg_off}% off`
+            : summary.draw
+              ? `${summary.draw.right} / ${summary.draw.total} drawn right`
           : summary.showme
             ? `${summary.showme.right} / ${summary.showme.total} done right`
             : summary.scored > 0 ? `${summary.correct} / ${summary.scored} right` : `${summary.played} of ${summary.total_rounds} rounds played`}

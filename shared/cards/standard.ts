@@ -35,7 +35,7 @@ fun_facts — the card's explanation (the apps label it "Explanation")
 - For a single word, character or short saying: explain each character (what it means, how they combine), then how the word is used.
 - Then what helps most: the common mistake, the contrast with a look-alike or homophone, register, and the alternatives that were kept off the card.
 
-sentence_clue — one short natural sentence containing the word exactly as written; prefer a single clause (a Chinese comma is fine where the language wants one). HARD: no brackets, slashes, ellipses or blanks. Give sentence_clue_pinyin and sentence_clue_translation with it.`;
+sentence_clue — one short natural sentence containing the word exactly as written; prefer a single clause (a Chinese comma is fine where the language wants one). HARD: no brackets, slashes, ellipses or blanks, and Chinese characters only — never an English or other foreign word inside it (loan words Chinese writes in letters, like KTV or WiFi, are fine). Give sentence_clue_pinyin and sentence_clue_translation with it.`;
 
 /** One paragraph for tool descriptions and short prompts. */
 export const CARD_STANDARD_SHORT =

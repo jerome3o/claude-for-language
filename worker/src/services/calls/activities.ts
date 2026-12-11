@@ -98,6 +98,12 @@ export function activitiesNotes(results: Pick<CallActivityResult, 'summary'>[], 
     if (s.showme) {
       parts.push(`Show me (listening — the student heard instructions in Chinese and did them): ${s.showme.right}/${s.showme.total} done right over ${s.showme.rounds} level(s); missed: ${s.showme.missed.join(' ') || '—'}`);
     }
+    if (s.shop) {
+      parts.push(`Shopkeeper (buying real things priced in Chinese, haggling): ${s.shop.done}/${s.shop.rounds} trip(s) with everything on the list bought within budget; on average ${s.shop.avg_off}% off the first prices`);
+    }
+    if (s.draw) {
+      parts.push(`Draw what I say (the student described a picture in Chinese, the other drew it): ${s.draw.right}/${s.draw.total} details came out right over ${s.draw.rounds} picture(s); what got lost: ${s.draw.missed.join(' · ') || '—'}`);
+    }
     if (s.twenty) {
       parts.push(`Twenty questions (asking yes / no questions in Chinese): ${s.twenty.won}/${s.twenty.rounds} secret(s) guessed${s.twenty.won > 0 ? `, ${s.twenty.questions} question(s) for those` : ''}: ${s.twenty.secrets.join(' ') || '—'}`);
     }

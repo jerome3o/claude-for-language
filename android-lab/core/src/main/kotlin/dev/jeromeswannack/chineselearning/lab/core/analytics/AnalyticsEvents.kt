@@ -180,6 +180,8 @@ object AnalyticsEvents {
         ev("call.bill_end", "calls", listOf("round", "payer", "goal_met", "used", "total", "role")),
         ev("call.showme_end", "calls", listOf("round", "right", "total", "stars", "ended", "role")),
         ev("call.twenty_end", "calls", listOf("round", "won", "questions", "stars", "how", "role")),
+        ev("call.shop_end", "calls", listOf("round", "stars", "off", "items", "all", "role")),
+        ev("call.draw_end", "calls", listOf("round", "right", "total", "role")),
         ev("call.games_menu_open", "calls", listOf("category", "count")),
         ev("call.game_best", "calls", listOf("activity_kind", "stars", "role")),
         ev("in_person.start", "calls", listOf("activity_kind", "record")),
