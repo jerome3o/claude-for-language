@@ -185,6 +185,7 @@ export function SaySentence({ cardId, cardType, word, pinyin, english, alternati
               sentence
               sentenceTone={tone}
               sentenceExample={exampleMatch}
+              english={{ online, cardType, surface: 'say_sentence', ...(where === 'homework' ? { where } : {}) }}
               testId="say-sentence-result"
             />
             <ProductionSentenceResult
