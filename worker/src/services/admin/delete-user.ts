@@ -105,7 +105,7 @@ export const DELETE_STEPS: Array<{ label: string; sql: string }> = [
   { label: 'call_goals', sql: `DELETE FROM call_goals WHERE call_id IN ${CALLS} OR student_id = ?1` },
   // 🎲 The student's best per in-call game (migration 0178).
   { label: 'call_game_bests', sql: `DELETE FROM call_game_bests WHERE user_id = ?1` },
-  // 🎲 Game feedback (migration 0186): his, and what was kept in his calls; 🕘 his game history (migration 0189).
+  // 🎲 Game feedback (migration 0186): his, and what was kept in his calls; 🕘 his game history (migration 0190).
   { label: 'call_game_feedback', sql: `DELETE FROM call_game_feedback WHERE user_id = ?1 OR call_id IN ${CALLS}` },
   { label: 'game_plays', sql: `DELETE FROM game_plays WHERE user_id = ?1 OR (source = 'call' AND source_id IN ${CALLS})` },
   // 🤝 In-person games the user hosted (migration 0187; their recordings are collected below).
