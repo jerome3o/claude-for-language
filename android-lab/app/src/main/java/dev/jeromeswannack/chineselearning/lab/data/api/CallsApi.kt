@@ -266,6 +266,13 @@ data class GameBestsDto(val student_id: String = "", val bests: List<dev.jeromes
 
 suspend fun Api.gameBests(id: String): GameBestsDto = get("${callPath(id)}/game-bests")
 
+/** 🕘 My game history (GET /api/me/game-history): every play, its game feedback with the "Got it" marks, my bests. */
+suspend fun Api.myGameHistory(): dev.jeromeswannack.chineselearning.lab.core.calls.GameHistory.History = get("/api/me/game-history")
+
+/** 🕘 A student's game history, for their tutor (read-only). */
+suspend fun Api.studentGameHistory(relId: String): dev.jeromeswannack.chineselearning.lab.core.calls.GameHistory.History =
+    get("/api/relationships/${java.net.URLEncoder.encode(relId, "UTF-8")}/game-history")
+
 /** 🎲 Game feedback: a finished round from the student's phone (POST /api/calls/:id/game-feedback). */
 @Serializable
 data class GameRoundBody(

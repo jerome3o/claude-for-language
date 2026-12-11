@@ -10,6 +10,7 @@ import { findActivity, starText, type GameBest } from '@shared/call-activities';
 import { buildDirectionsSpec } from '@shared/directions/spec';
 import { guestLink, inPersonGames } from '@shared/in-person';
 import { ActivityPickerSheet } from '../components/calls/activities/ActivityPickerSheet';
+import { useGameHistory } from '../hooks/useGameHistory';
 import { createInPersonGame, getInPersonBests, listInPersonGames, type InPersonGame } from '../api/inPerson';
 import { isRecordingSupported, prepareMic } from '../services/inPerson/recording';
 import { track } from '../services/analytics';
@@ -43,6 +44,8 @@ export function InPersonPage() {
   const [error, setError] = useState<string | null>(null);
   const [bests, setBests] = useState<Record<string, GameBest>>({});
   const [history, setHistory] = useState<InPersonGame[] | null>(null);
+  // 🕘 His game history in the games menu (calls and in person).
+  const gameHistory = useGameHistory(picking);
 
   useEffect(() => {
     getInPersonBests()
@@ -128,6 +131,7 @@ export function InPersonPage() {
           running={null}
           games={games}
           bests={bests}
+          history={gameHistory}
           review={false}
           title="🤝 Games in person"
           onClose={() => setPicking(false)}

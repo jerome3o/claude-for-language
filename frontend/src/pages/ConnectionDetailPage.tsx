@@ -38,6 +38,7 @@ import { NextLessonLine } from '../components/lessons/NextLessonLine';
 import { ScheduledLessonsSection } from '../components/lessons/ScheduledLessonsSection';
 import { StudentProfileSection } from '../components/tutor/StudentProfileSection';
 import { PreparedActivitiesSection } from '../components/tutor/PreparedActivitiesSection';
+import { GameHistorySection } from '../components/tutor/GameHistorySection';
 import { CoverageSection } from '../components/tutor/CoverageSection';
 import { DailyBudgetSection } from '../components/tutor/DailyBudgetSection';
 import { StudentUpNextLink } from '../components/upNext/StudentUpNextLink';
@@ -520,6 +521,9 @@ export function ConnectionDetailPage() {
 
           {/* Activities prepared for the next call from this student's previous lessons (docs/VIDEO_CALLS.md "Prepared activities") */}
           <PreparedActivitiesSection relId={relId!} studentName={otherName} />
+
+          {/* 🕘 The games the student played (calls + in person), each play's ★ and its game feedback — read-only */}
+          <GameHistorySection relId={relId!} studentName={otherName} />
 
           {/* Cards the student flagged for me, with a reply box */}
           <FlaggedCardsSection relId={relId!} role="tutor" />

@@ -19,7 +19,7 @@
  * while "As made" starts it at 60 % (the speed of nearly every clip he has). The step is computed, never stored;
  * the session end screen says once when it moved ("Audio is now 63% of natural speech — change in Settings").
  *
- * The account's setting is `users.listening_speed` (JSON, NULL = the default; migration 0190), carried by
+ * The account's setting is `users.listening_speed` (JSON, NULL = the default; migration 0192), carried by
  * `/api/auth/me` and `/api/sync/changes` as `listening_speed`, changed by `PUT /api/profile/listening-speed`.
  *
  * Ported to the Lab app (core ListeningSpeed.kt), parity-tested (parity/fixtures/listening-speed.ts).
