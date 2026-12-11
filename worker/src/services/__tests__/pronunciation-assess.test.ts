@@ -85,14 +85,26 @@ describe('POST /api/pronunciation/assess', () => {
     expect(json.mode).toBe('fussy');
     expect(json.result.pass).toBe(false);
     expect(json.result.chars).toEqual([
-      { char: '只', score: 84, issue: 'tone' },
-      { char: '有', score: 97, issue: null },
+      { char: '只', score: 84, issue: 'tone', line: 85, tone: 3, initial_score: 98, final_score: 70 },
+      { char: '有', score: 97, issue: null, line: 85, tone: 3, initial_score: 98, final_score: 96 },
     ]);
     expect(assess).toHaveBeenCalledTimes(1);
     const row = db.rows<Record<string, unknown>>('SELECT * FROM pronunciation_assessments')[0];
     expect(row).toMatchObject({ user_id: 'u1', reference: '只有', status: 'done', recognition: 'Success' });
     expect(Number(row.audio_ms)).toBeGreaterThan(1900);
     expect(String(row.audio_sha256)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('a neutral tone (the card’s `tones`) is never a tone problem; the tones are stored', async () => {
+    // 只 at 84 with a weak final, but the device says the expected syllable is neutral (5): not a tone flag.
+    const res = await post({ file: take(), reference: '只有', tones: '5 3' }, { assess: azure() });
+    const json = (await res.json()) as { result: { pass: boolean; chars: Array<{ issue: string | null; tone: number; line: number }> } };
+    expect(json.result.pass).toBe(true);
+    expect(json.result.chars[0]).toMatchObject({ issue: null, tone: 5, line: 80 });
+    expect(db.rows<{ expected_tones: string; source: string | null }>('SELECT expected_tones, source FROM pronunciation_assessments')[0]).toEqual({ expected_tones: '5 3', source: null });
+    // Malformed tones are ignored (Azure's own lexicon decides).
+    const bad = (await (await post({ file: take(new Uint8Array([...WEBM, 0])), reference: '只有', tones: '5' }, { assess: azure() })).json()) as { result: { pass: boolean } };
+    expect(bad.result.pass).toBe(false);
   });
 
   it('normal passes the same take; the account setting is the default mode', async () => {

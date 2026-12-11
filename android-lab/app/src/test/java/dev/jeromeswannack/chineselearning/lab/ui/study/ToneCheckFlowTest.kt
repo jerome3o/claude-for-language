@@ -35,6 +35,7 @@ class ToneCheckFlowTest {
     private lateinit var app: LabApp
     private val fake = SpokenAnswerTest.FakeTranscription().apply { live = "只有" }
     private var calls = mutableListOf<String>()
+    private var sentTones = mutableListOf<String>()
     private var answer: suspend () -> PronunciationAssessDto = {
         PronunciationAssessDto(true, "Success", 90.0, listOf(CharScoreDto("只", 84.0, "None", true), CharScoreDto("有", 97.0, "None", true)))
     }
@@ -67,7 +68,7 @@ class ToneCheckFlowTest {
             app, null,
             newRecorder = { scope -> SpokenAnswerTest.FakeRecorder(app, scope) },
             newSpokenTranscription = fake,
-            newToneCheck = { _, _, reference, mode -> calls += "$reference/$mode"; answer() },
+            newToneCheck = { _, _, reference, mode, tones -> calls += "$reference/$mode"; sentTones += tones; answer() },
         )
         return dev.jeromeswannack.chineselearning.lab.testing.awaitOnMain(describe = { "no card: ${vm.ui.value}" }) {
             vm.takeIf { it.ui.value.phase is StudyPhase.Showing }
@@ -92,10 +93,25 @@ class ToneCheckFlowTest {
         vm.stopSpokenAnswer()
         waitFor("the answer and its check") { vm.tone()?.status == "done" }
         assertEquals(listOf("只有/fussy"), calls)
+        assertEquals(listOf("3 3"), sentTones, "the expected tones from the card's pinyin go with the take")
         val t = vm.tone()!!
         assertEquals(false, t.result!!.pass)
         assertEquals(listOf("tone", null), t.result!!.chars.map { it.issue })
         assertEquals("只有", vm.ui.value.extras.spoken.result!!.text, "the answer itself is the transcript, unchanged")
+    }
+
+    @Test
+    fun aNeutralToneIsNeverAToneProblem() = runBlocking {
+        app.repo.dao.upsertNotes(listOf(NoteEntity("n1", "d1", "只有", "zhǐyou", "only", null, null, null, null, null, null, null, null, null)))
+        answer = { PronunciationAssessDto(true, "Success", 90.0, listOf(CharScoreDto("只", 95.0, "None", false), CharScoreDto("有", 82.0, "None", true, 95.0, 60.0, 3))) }
+        val vm = session()
+        vm.startSpokenAnswer()
+        vm.stopSpokenAnswer()
+        waitFor("the check") { vm.tone()?.status == "done" }
+        assertEquals(listOf("3 5"), sentTones)
+        val t = vm.tone()!!
+        assertEquals(true, t.result!!.pass, "有 written neutral here: Azure's lexicon tone loses to the card's pinyin")
+        assertEquals(listOf(85, 80), t.result!!.chars.map { it.line })
     }
 
     @Test

@@ -532,7 +532,7 @@ The stored sentences written under the old prompts (card sentences `notes.senten
 `note_sentences`) get their missing clause commas back, and a new clip — Jerome approved after #914. A one-off,
 re-runnable ADMIN job: `services/sentence-commas/` (`rules.ts` pure, `job.ts` the run), `routes/sentence-commas.ts`,
 MCP `repair_sentence_commas` / `repair_sentence_commas_status` (docs/MCP.md), tables `sentence_comma_runs` /
-`sentence_comma_checks` (migration 0188).
+`sentence_comma_checks` (migration 0189).
 
 - **Candidates** (`classifySentence`, pure, unit-tested): SQL narrows to rows with no ，/,/、/； yet; then a
   sentence whose body (final marks aside) has any clause mark (，、；：or a second sentence) is skipped. A **twin** —

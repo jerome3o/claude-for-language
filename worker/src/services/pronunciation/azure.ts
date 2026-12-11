@@ -92,23 +92,53 @@ function errType(w: AzWord): CharErrorType {
   return e === 'Mispronunciation' || e === 'Omission' || e === 'Insertion' ? e : 'None';
 }
 
-/** Was the weakest phoneme inside this syllable its tone (SAPI final with a tone digit)? */
-function toneSuspect(syl: AzSyllable | undefined, phonemes: AzPhoneme[]): boolean {
-  if (!syl || !phonemes.length) return false;
+/** The phonemes of one syllable: its consonant (none for 爱 ài), its toned final, and whether the final is weakest. */
+export interface SyllablePhonemes {
+  initial: number | null;
+  final: number | null;
+  /** The final's tone digit (1–4, 5 = neutral) in Azure's lexicon. */
+  tone: number | null;
+  /** The weakest phoneme is the final, and it is not a neutral tone (`tone_suspect`). */
+  finalWeakest: boolean;
+}
+
+/**
+ * The phonemes inside this syllable (SAPI zh-CN: an initial without a digit, then the final with its tone digit, e.g.
+ * "sh" + "iii 4"). Null when they can't be told apart (no timings and more than one syllable's worth).
+ */
+export function syllablePhonemes(syl: AzSyllable | undefined, phonemes: AzPhoneme[]): SyllablePhonemes | null {
+  if (!syl || !phonemes.length) return null;
   let inside = phonemes;
   if (typeof syl.Offset === 'number' && typeof syl.Duration === 'number') {
     const s = syl.Offset;
     const e = syl.Offset + syl.Duration;
     const within = phonemes.filter((p) => typeof p.Offset === 'number' && p.Offset >= s && p.Offset < e);
     if (within.length) inside = within;
-    else return false;
+    else return null;
   } else if (phonemes.length > 4) {
-    return false; // can't tell which phonemes belong to this syllable
+    return null; // can't tell which phonemes belong to this syllable
   }
   let worst: AzPhoneme | null = null;
   for (const p of inside) if (!worst || (acc(p) ?? 100) < (acc(worst) ?? 100)) worst = p;
-  return !!worst && /[1-5]\s*$/.test(worst.Phoneme ?? '') && (acc(worst) ?? 100) < 100;
+  const toned = (p: AzPhoneme) => /[1-5]\s*$/.test(p.Phoneme ?? '');
+  const finals = inside.filter(toned);
+  const initials = inside.filter((p) => !toned(p));
+  const min = (ps: AzPhoneme[]) => {
+    const xs = ps.map(acc).filter((x): x is number => x != null);
+    return xs.length ? Math.min(...xs) : null;
+  };
+  const last = finals[finals.length - 1];
+  const digit = last ? Number(/([1-5])\s*$/.exec(last.Phoneme ?? '')?.[1]) : NaN;
+  const tone = Number.isFinite(digit) ? digit : null;
+  return {
+    initial: min(initials),
+    final: min(finals),
+    tone,
+    finalWeakest: !!worst && toned(worst) && (acc(worst) ?? 100) < 100 && tone !== 5,
+  };
 }
+
+const r1 = (x: number) => Math.round(x * 10) / 10;
 
 /** Azure's words → one score per reference character (in order). */
 export function parseAzureResult(res: AzureResponse, reference: string): PronunciationResult {
@@ -139,7 +169,13 @@ export function parseAzureResult(res: AzureResponse, reference: string): Pronunc
       const charErr: CharErrorType =
         error === 'Mispronunciation' && syl && acc(syl) != null && (acc(syl) as number) >= 90 ? 'None' : error;
       const cs: CharScore = { char, score: score == null ? null : Math.round(score * 10) / 10, error: charErr };
-      if (charErr !== 'Omission' && charErr !== 'Insertion' && toneSuspect(syl, phonemes)) cs.tone_suspect = true;
+      if (charErr !== 'Omission' && charErr !== 'Insertion') {
+        const ph = syllablePhonemes(syl, phonemes);
+        if (ph?.finalWeakest) cs.tone_suspect = true;
+        if (ph?.initial != null) cs.initial_score = r1(ph.initial);
+        if (ph?.final != null) cs.final_score = r1(ph.final);
+        if (ph?.tone != null) cs.final_tone = ph.tone;
+      }
       chars.push(cs);
     });
   }

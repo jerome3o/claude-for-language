@@ -13,6 +13,12 @@ Not in calls: the pair-finding logic is a pure shared module so a later in-call 
 ## Finding the pairs — `shared/tones/mates.ts`
 
 Pure, reusing the app's pinyin cutter (`pinyinSyllables` / `syllableTone` / `toneless` in `shared/pinyin/toneChange.ts`).
+The cutter takes the longest valid syllable with backtracking; an erhua "r" (nǎr, wánr, yìdiǎnr) may only END a
+syllable at the end of the word or before a consonant — before a vowel the "r" is the next syllable's initial, so
+joined pinyin like **shēngrì** cuts as shēng|rì, not shēngr|ì (Dec 2026: 生日-type words missed their tone-mates).
+`èrshí` stays èr|shí, `nǚ'ér` nǚ|ér, `Ěrduo` Ěr|duo, `rènshi` rèn|shi; the import splitter (`shared/import/pinyin.ts`
+`segmentPinyin`) follows the same rule. Lab `ToneChange.kt` / `Import.kt`, parity-tested (`tone-change.json`
+`syllables`, `import.json`).
 
 - `toneWord(pinyin)` → toneless syllables (lower case, ü kept, `v` = ü) + tones (1–4, **5 = neutral, a tone of its
   own**); null for tone numbers or text that isn't pinyin. Case, spaces and apostrophes don't matter.

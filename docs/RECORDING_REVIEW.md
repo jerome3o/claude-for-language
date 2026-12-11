@@ -68,6 +68,11 @@ makes the answer ✗ (docs/STUDY_SESSION.md "Tone check"; the verdict rule is `s
 - **One Azure client**: `services/pronunciation/live-assess.ts` calls `assessPronunciation` / `parseAzureResult`
   (`pronunciation/azure.ts`) and `toAzureAudio` (`audio-convert.ts`) exactly as the queue does — not a fork. The
   E2E stand-in (`fakeLiveAssessment`: every character 96) is checked FIRST under `E2E_TEST_MODE`.
+- **Phonemes** (Dec 2026): `parseAzureResult` also returns each character's `initial_score` (the consonant),
+  `final_score` (the vowel + tone part) and `final_tone` (Azure's lexicon tone digit); `tone_suspect` is never set on a
+  neutral-tone final. The tone-check calibration job (admin `tone_check_calibrate`) scores native-like MiniMax clips
+  through this same client into `pronunciation_assessments` with `source = 'native'` — counted against the same
+  budget, never more than 60% of the month.
 - **One budget**: `services/pronunciation/budget.ts` (`azureUsage`, `azureBudgetBlock`) sums `recording_checks` AND
   `pronunciation_assessments` (migration 0184) for both guards — 18 requests a minute (`AZURE_REQUESTS_PER_MINUTE`),
   4.5 audio hours a UTC month (`AZURE_MONTHLY_BUDGET_MS`). The live row is stamped `scored_at` + `audio_ms` BEFORE the

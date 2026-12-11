@@ -159,6 +159,8 @@ const JOB_PATHS: RegExp[] = [
   /^\/api\/me\/notes\/rewrite-explanations$/,
   // Admin: putting clause commas back into stored sentences (services/sentence-commas/job.ts) — Claude batches + new clips.
   /^\/api\/admin\/sentence-commas\/runs$/,
+  // Tone check calibration (admin): a job rendering ~200 MiniMax clips and scoring them with Azure.
+  /^\/api\/admin\/tone-check\/calibrate$/,
   /^\/api\/clips\/[^/]+\/(learn-more|retry)$/,
 ];
 

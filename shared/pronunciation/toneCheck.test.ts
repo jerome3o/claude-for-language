@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { CharScore } from '../recordings/queue';
 import {
   DEFAULT_TONE_CHECK,
+  FUSSY_FINAL_SCORE,
   FUSSY_TONE_SCORE,
+  fussyToneLine,
   judgeToneCheck,
+  toneCheckBarFill,
+  toneCheckCharA11y,
+  toneCheckCharDetail,
+  toneCheckPassMark,
+  toneContextOf,
   pickToneCheckUpdate,
   toneCheckCharIssue,
   toneCheckedVerdict,
@@ -35,15 +42,34 @@ describe('the setting', () => {
 });
 
 describe('one character', () => {
-  it('fussy flags a tone a native would not make (under 90)', () => {
-    expect(toneCheckCharIssue(ok('只', 86, true), 'fussy')).toBe('tone');
+  it('fussy flags a tone-suspect syllable under its line (85 until calibrated)', () => {
+    expect(FUSSY_TONE_SCORE).toBe(85);
+    expect(toneCheckCharIssue(ok('只', 82, true), 'fussy')).toBe('tone');
     expect(toneCheckCharIssue(ok('只', FUSSY_TONE_SCORE, true), 'fussy')).toBeNull();
+    expect(toneCheckCharIssue(ok('只', 86, true), 'fussy')).toBeNull();
     // A weak-ish SOUND is not a tone: only the queue's line holds for it.
-    expect(toneCheckCharIssue(ok('只', 86), 'fussy')).toBeNull();
+    expect(toneCheckCharIssue(ok('只', 82), 'fussy')).toBeNull();
     expect(toneCheckCharIssue(ok('只', 70), 'fussy')).toBe('sound');
   });
+  it('fussy needs the final itself to be weak when Azure gave phonemes', () => {
+    const soft = { ...ok('是', 82, true), initial_score: 90, final_score: 78 };
+    expect(toneCheckCharIssue(soft, 'fussy')).toBeNull();
+    const weak = { ...soft, final_score: FUSSY_FINAL_SCORE - 1 };
+    expect(toneCheckCharIssue(weak, 'fussy')).toBe('tone');
+  });
+  it('a neutral tone is never a tone problem — only a sound / missed one under the Normal rule', () => {
+    const de = { ...ok('的', 82, true), final_score: 60 };
+    expect(toneCheckCharIssue(de, 'fussy', { tone: 5 })).toBeNull();
+    expect(toneCheckCharIssue({ ...de, final_tone: 5 }, 'fussy')).toBeNull(); // Azure's own lexicon says neutral
+    expect(toneCheckCharIssue({ ...de, score: 70 }, 'fussy', { tone: 5 })).toBe('sound');
+    expect(toneCheckCharIssue({ ...de, score: 70 }, 'normal', { tone: 5 })).toBe('sound');
+    expect(toneCheckCharIssue({ char: '的', score: 88, error: 'Mispronunciation', tone_suspect: true }, 'fussy', { tone: 5 })).toBe('sound');
+    // the card's pinyin wins over Azure's lexicon
+    expect(toneCheckCharIssue({ ...de, final_tone: 4 }, 'fussy', { tone: 5 })).toBeNull();
+    expect(toneCheckCharIssue({ ...de, final_tone: 5 }, 'fussy', { tone: 4 })).toBe('tone');
+  });
   it('normal keeps the queue’s line (80) for both kinds', () => {
-    expect(toneCheckCharIssue(ok('只', 86, true), 'normal')).toBeNull();
+    expect(toneCheckCharIssue(ok('只', 82, true), 'normal')).toBeNull();
     expect(toneCheckCharIssue(ok('只', 72, true), 'normal')).toBe('tone');
     expect(toneCheckCharIssue(ok('只', 72), 'normal')).toBe('sound');
   });
@@ -53,6 +79,58 @@ describe('one character', () => {
     expect(toneCheckCharIssue({ char: '是', score: null, error: 'Omission' }, 'fussy')).toBe('missing');
     expect(toneCheckCharIssue({ char: '的', score: 40, error: 'Insertion' }, 'fussy')).toBeNull();
     expect(toneCheckCharIssue(ok('只', 10, true), 'off')).toBeNull();
+  });
+  it('the lines and the pass mark', () => {
+    expect(toneContextOf(4)).toBe('before_4th');
+    expect(toneContextOf(5)).toBe('before_neutral');
+    expect(toneContextOf(null)).toBe('default');
+    expect(fussyToneLine(4, 4)).toBe(85);
+    expect(fussyToneLine(null, null)).toBe(FUSSY_TONE_SCORE);
+    expect(toneCheckPassMark('fussy', 4, 5)).toBe(85);
+    expect(toneCheckPassMark('fussy', 5, null)).toBe(80);
+    expect(toneCheckPassMark('normal', 4, 4)).toBe(80);
+  });
+});
+
+/**
+ * Jerome's take of 牛舍是牛睡觉的地方。 (Dec 2026), shaped like Azure's answer: said right, a run of 4th tones into a
+ * neutral 的 scoring 80–88 with the finals weakest. #911's Fussy rule (tone-suspect under 90) failed 是 睡 觉 的.
+ */
+describe('牛舍是牛睡觉的地方 — a native-like run of 4th tones', () => {
+  const syl = ['niú', 'shè', 'shì', 'niú', 'shuì', 'jiào', 'de', 'dì', 'fang'];
+  const c = (char: string, score: number, initial: number, final: number, tone: number): CharScore => ({
+    char, score, error: 'None', tone_suspect: final < initial && tone !== 5, initial_score: initial, final_score: final, final_tone: tone,
+  });
+  const take = {
+    status: 'Success',
+    char_scores: [
+      c('牛', 94, 96, 93, 2), c('舍', 90, 95, 88, 4), c('是', 84, 93, 79, 4), c('牛', 93, 95, 92, 2),
+      c('睡', 82, 92, 77, 4), c('觉', 85, 94, 80, 4), c('的', 80, 92, 72, 5), c('地', 88, 93, 85, 4), c('方', 86, 90, 84, 5),
+    ],
+  };
+  it('passes Fussy', () => {
+    const r = judgeToneCheck(take, 'fussy', syl)!;
+    expect(r.chars.map((x) => x.issue)).toEqual(Array(9).fill(null));
+    expect(r.pass).toBe(true);
+    expect(r.chars[6]).toMatchObject({ char: '的', tone: 5, line: 80 });
+    expect(r.chars[2]).toMatchObject({ char: '是', tone: 4, line: 85, initial_score: 93, final_score: 79 });
+  });
+  it('passes even without the card’s syllables (Azure’s lexicon marks 的 neutral)', () => {
+    expect(judgeToneCheck(take, 'fussy')!.pass).toBe(true);
+  });
+  it('a clearly wrong tone (final ≈ 40) is still flagged', () => {
+    const wrong = { ...take, char_scores: take.char_scores.map((x) => (x.char === '睡' ? c('睡', 64, 95, 40, 4) : x)) };
+    const r = judgeToneCheck(wrong, 'fussy', syl)!;
+    expect(r.pass).toBe(false);
+    expect(r.chars.filter((x) => x.issue).map((x) => [x.char, x.issue])).toEqual([['睡', 'tone']]);
+    expect(toneCheckLabel(r, syl)).toBe('Tones: 睡 may be off — should be shuì (4th)');
+    expect(judgeToneCheck(wrong, 'normal', syl)!.pass).toBe(false);
+  });
+  it('a near miss: under the line with a weak final', () => {
+    const near = { ...take, char_scores: take.char_scores.map((x) => (x.char === '是' ? c('是', 83, 95, 70, 4) : x)) };
+    const r = judgeToneCheck(near, 'fussy', syl)!;
+    expect(r.chars[2].issue).toBe('tone');
+    expect(judgeToneCheck(near, 'normal', syl)!.pass).toBe(true);
   });
 });
 
@@ -129,7 +207,7 @@ describe('the words', () => {
   });
   it('the why', () => {
     const r = { pass: false, chars: [{ char: '只', score: 62, issue: 'tone' as const }, { char: '有', score: 97, issue: null }] };
-    expect(toneCheckLabel(r, ['zhǐ', 'yǒu'])).toBe('Tones: 只 should be zhǐ (3rd)');
+    expect(toneCheckLabel(r, ['zhǐ', 'yǒu'])).toBe('Tones: 只 may be off — should be zhǐ (3rd)');
     expect(toneCheckLabel({ pass: true, chars: [] })).toBe('');
     const mixed = {
       pass: false,
@@ -140,7 +218,29 @@ describe('the words', () => {
         { char: '生', score: 60, issue: 'tone' as const },
       ],
     };
-    expect(toneCheckLabel(mixed, ['wǒ', 'shì', 'xué', 'shēng'])).toBe('Tones: 是 should be shì (4th) · Sound: 我 should be wǒ · Missed: 学 (xué) +1 more');
-    expect(toneCheckLabel({ pass: false, chars: [{ char: '只', score: 60, issue: 'tone' }] }, [null])).toBe('Tones: 只 was off');
+    expect(toneCheckLabel(mixed, ['wǒ', 'shì', 'xué', 'shēng'])).toBe('Tones: 是 may be off — should be shì (4th) · Sound: 我 should be wǒ · Missed: 学 (xué) +1 more');
+    expect(toneCheckLabel({ pass: false, chars: [{ char: '只', score: 60, issue: 'tone' }] }, [null])).toBe('Tones: 只 may be off');
+    const two = { pass: false, chars: [{ char: '是', score: 70, issue: 'tone' as const }, { char: '睡', score: 70, issue: 'tone' as const }] };
+    expect(toneCheckLabel(two, ['shì', 'shuì'])).toBe('Tones may be off: 是 shì (4th), 睡 shuì (4th)');
+  });
+  it('the bar, its label and the tap-for-numbers sheet', () => {
+    const c = { char: '是', score: 82.4, issue: 'tone' as const, line: 85, tone: 4, initial_score: 93, final_score: 70.6 };
+    expect(toneCheckBarFill(c)).toBe(82);
+    expect(toneCheckBarFill({ score: null, issue: 'missing' })).toBe(0);
+    expect(toneCheckBarFill({ score: 140, issue: null })).toBe(100);
+    expect(toneCheckCharA11y(c)).toBe('是 82 of 100, needs 85 — the tone may be off');
+    expect(toneCheckCharA11y({ char: '了', score: null, issue: 'missing' })).toBe('了 not heard');
+    expect(toneCheckCharDetail(c, 'shì')).toEqual({
+      char: '是',
+      score: '82 of 100',
+      needs: 'Needs 85',
+      verdict: 'The tone may be off',
+      parts: [
+        { part: 'initial', label: 'the consonant', score: 93, weakest: false },
+        { part: 'final', label: 'the vowel / tone part', score: 71, weakest: true },
+      ],
+      expected: 'Should be shì (4th)',
+    });
+    expect(toneCheckCharDetail({ char: '好', score: 95, issue: null }, null)).toMatchObject({ verdict: 'Sounded fine', parts: [], expected: null, needs: 'Needs 80' });
   });
 });
