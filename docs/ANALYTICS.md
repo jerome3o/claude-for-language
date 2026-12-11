@@ -424,6 +424,7 @@ Generated from `shared/analytics/events.ts` (the source of truth — regenerate 
 | `tone_ear.start` | `mode`, `groups`, `questions`, `offline` | Started a 🎧 Tone ear round (docs/TONES.md; `mode` = the mode played, `groups` = his exact tone-mate groups). |
 | `tone_ear.finish` | `mode`, `right`, `total`, `streak`, `best`, `ended_early` | A Tone ear round ended (`best` = a new best for the mode on this device; `ended_early` = ✕). |
 | `tone_ear.sentences_queued` | `count` | Server: opening Tone ear queued In a sentence frames for `count` tone-mate groups (capped per day). |
+| `tone_ear.answers_uploaded` | `count`, `rejected` | Server: a device uploaded Tone ear answers (`count` newly stored, `rejected` = refused as malformed). |
 
 ### lessons
 

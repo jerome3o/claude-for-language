@@ -198,6 +198,8 @@ Endpoints (rows live in `quests`):
 
 - `GET /api/tone-ear/sentences` → `{ sets: [{ groupKey, sentences: [{ id, frame, fills: [{ hanzi, sentence, pinyin, translation }], ambiguous }] }], pending }` — every ready tone-mate group's In a sentence frames
 - `POST /api/tone-ear/sentences` → the same + `queued` — opening Tone ear: queues the groups without frames (his exact tone mates, studied first, at most 6 a day) on the `sentence-set-queue` (`{ kind: 'tone_ear' }`); cost guard `ai`; E2E: written at once by the stand-in
+- `POST /api/me/tone-ear/answers { answers: ToneEarAnswer[] }` → `{ accepted, stored, rejected }` — the devices' outbox (shared/tones/answers.ts; ≤ 500 a request, idempotent by client id, malformed ones `rejected` so the device stops retrying; a full answer replaces its own legacy copy); not a costly path. `trackServer('tone_ear.answers_uploaded')`
+- `GET /api/me/tone-ear/answers?since=&limit=&mode=&kind=` → `{ answers (newest first, + received_at), more, day_rollover_hour }` — the signed-in user's own answers (`since` = ms or ISO, `limit` default 500, ≤ 5000); read by MCP `get_my_tone_ear_results`
 
 ### Picture hunt (看图找词; `worker/src/services/picture-hunt.ts`, `routes/picture-hunts.ts`, page at `/picture-hunt`, play at `/picture-hunt/:id`)
 Type the Chinese names of things in a picture; each right answer lights up that object. Built like quests on

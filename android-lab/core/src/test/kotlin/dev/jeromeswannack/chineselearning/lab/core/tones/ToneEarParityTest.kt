@@ -157,4 +157,47 @@ class ToneEarParityTest {
             assertEquals(b["best"]!!.jsonPrimitive.boolean, ToneEar.isNewBest(prev, cur))
         }
     }
+
+    @Test
+    fun answersToUpload() {
+        val a = data["answers"]!!.jsonObject
+        val real = notes(data["notes"]!!.jsonObject["real"]!!)
+        val all = notes(data["notes"]!!.jsonObject["all"]!!)
+        val longOrNull = { e: JsonElement? -> if (e == null || e is JsonNull) null else e.jsonPrimitive.content.toLong() }
+        val intOrNull = { e: JsonElement? -> if (e == null || e is JsonNull) null else e.jsonPrimitive.int }
+        for (x in a["of"]!!.jsonArray.map { it.jsonObject }) {
+            val q = json.decodeFromJsonElement(ToneQuestion.serializer(), x["q"]!!)
+            val c = x["ctx"]!!.jsonObject
+            val ctx = ToneAnswerContext(
+                id = c["id"]!!.jsonPrimitive.content,
+                at = c["at"]!!.jsonPrimitive.content.toLong(),
+                mode = c["mode"]!!.jsonPrimitive.content,
+                roundId = c["roundId"]!!.jsonPrimitive.content,
+                seed = c["seed"]!!.jsonPrimitive.int,
+                client = c["client"]!!.jsonPrimitive.content,
+                replays = c["replays"]!!.jsonPrimitive.int,
+                slow = c["slow"]!!.jsonPrimitive.boolean,
+                ms = longOrNull(c["ms"]),
+                tzOffsetMin = intOrNull(c["tzOffsetMin"]),
+            )
+            val vocab = if (ctx.roundId == "round1") all else real
+            same(x["answer"]!!, ToneEarAnswers.answerOf(q, x["picked"]!!.jsonPrimitive.int, ctx, vocab), ToneEarAnswer.serializer(), "answerOf ${ctx.id}")
+        }
+        for (x in a["legacy"]!!.jsonArray.map { it.jsonObject }) {
+            val r = json.decodeFromJsonElement(ToneResult.serializer(), x["result"]!!)
+            assertEquals(x["id"]!!.jsonPrimitive.content, ToneEarAnswers.legacyAnswerId(r), "legacyAnswerId ${r.id}")
+            same(x["answer"]!!, ToneEarAnswers.legacyAnswer(r, all, "lab"), ToneEarAnswer.serializer(), "legacyAnswer ${r.id}")
+        }
+        for (x in a["picked"]!!.jsonArray.map { it.jsonObject }) {
+            val str = { k: String -> x[k]!!.let { if (it is JsonNull) null else it.jsonPrimitive.content } }
+            val got = ToneEarAnswers.pickedNote(x["right"]!!.jsonPrimitive.boolean, str("answerNoteId"), str("pickedNoteId"), str("pickedPinyin")!!, str("groupKey"), real)
+            assertEquals(str("note"), got?.id, "pickedNote $x")
+        }
+        for (x in a["same"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(x["same"]!!.jsonPrimitive.boolean, ToneEarAnswers.sameToneWord(x["a"]!!.jsonPrimitive.content, x["b"]!!.jsonPrimitive.content), "same $x")
+        }
+        for (x in a["hashes"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(x["hash"]!!.jsonPrimitive.content, ToneEarAnswers.contentHash(x["s"]!!.jsonPrimitive.content))
+        }
+    }
 }
