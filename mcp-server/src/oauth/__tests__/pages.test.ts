@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, renderConsentPage, renderInviteOnlyPage } from '../pages.js';
+import { escapeHtml, renderConsentPage, renderInviteOnlyPage, renderMessagePage } from '../pages.js';
 import { checkClientRegistration, isAllowedRedirectUri } from '../redirect-policy.js';
 import { consentSecret } from '../handler.js';
 
@@ -33,6 +33,25 @@ describe('renderConsentPage', () => {
   it('invite-only page escapes the email', () => {
     expect(renderInviteOnlyPage('<b>@x.com')).toContain('&#60;b&#62;@x.com');
     expect(escapeHtml(`&<>"'\``)).toBe('&#38;&#60;&#62;&#34;&#39;&#96;');
+  });
+
+  it('the Spanish connector says, in Chinese, that it is the Spanish-app account (and escapes the same way)', () => {
+    const html = renderConsentPage({ ...details, clientName: '<b>Claude</b>' }, 'h', '/authorize', 'es');
+    expect(html).toContain('想连接你的「西语口语」账号');
+    expect(html).toContain('不是中文学习账号');
+    expect(html).toContain('<html lang="zh">');
+    expect(html).toContain('&#60;b&#62;Claude');
+    expect(html).not.toContain('<b>Claude');
+    expect(html).toContain('value="approve"');
+    const invite = renderInviteOnlyPage('<i>@x.com', 'es');
+    expect(invite).toContain('还没有「西语口语」账号');
+    expect(invite).toContain('&#60;i&#62;@x.com');
+    expect(renderConsentPage(details, 'h')).toContain('<html lang="en">');
+    const msg = renderMessagePage('无法连接', '<b>x</b>', 'es');
+    expect(msg).toContain('西语口语 · Spanish app');
+    expect(msg).toContain('<html lang="zh">');
+    expect(msg).toContain('&#60;b&#62;x');
+    expect(renderMessagePage("Can't connect", 'y')).toContain('汉语学习 · Chinese Learning');
   });
 });
 

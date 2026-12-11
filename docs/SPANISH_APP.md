@@ -49,7 +49,7 @@ Every lookup by e-mail / Google id was given its app:
 | `resolveSignup` (`services/signup.ts`): invite token / e-mail-bound invite **of that app**; legacy `pending_invitations` (tutor e-mails) only for zh; ADMIN_EMAIL for both | the sign-in's app |
 | `recordAccessRequest` / `markAccessRequestApprovedByEmail` (`db/invite-queries.ts`), `access_requests.app`, UNIQUE (email, app) | the sign-in's app |
 | Tutor connecting by e-mail (`POST /api/relationships`, `getUserByEmail`) | zh only |
-| MCP sign-in (`mcp-server/src/oauth/users.ts`: by google id, by e-mail, its access request) | zh only |
+| MCP sign-in (`mcp-server/src/oauth/users.ts`: by google id, by e-mail, its access request) | the connector's: `/mcp` = zh, `/es/mcp` = es ("Her Claude") |
 | Admin user refs (`resolveUserRef`, every `/api/admin/users/:ref/*` + MCP admin tools): a plain e-mail = the zh account; **`es:<email>`** = the es account; an id = either | as named |
 | Account deletion (`delete-user.ts`: confirm e-mail, access requests; the ADMIN_EMAIL guard compares the zh `email` only, so the admin's es account can be deleted) | the account's |
 | E-mails (chat / homework notifications read `users.email` by id) | es rows have none → no e-mail |
@@ -118,6 +118,15 @@ Its own `onError`: a failure answers only that request (`500 { error, code: 'es_
   given). No `deck_id` = her default deck, made on first use ("我的西语卡片", found by `decks.source_key = 'es-default'`,
 so two first notes at once still make one deck). Then the content service
   stores it and es-jobs makes its clips (`audio_url` / `sentence_clue_audio_url` arrive on a later sync).
+- `POST /api/es/notes` also takes **`english`** (the gloss; kept as given, never written by Claude).
+- **Her library** (`routes/es/library.ts`, `services/content/es-library.ts`; what her own Claude uses — "Her Claude"):
+  `GET /api/es/decks` → `{ decks: [{ id, name, description, is_default, note_count, new_notes }] }` ·
+  `POST /api/es/decks { name, description? }` → 201 `{ deck, created }` (her deck with that name → 200, `created: false`) ·
+  `GET /api/es/notes?q=&deck_id=&limit=&offset=` → `{ total, matched, notes: [{ id, spanish, meaning, english, explanation,
+  sentence, sentence_translation, has_audio, deck_id, deck_name, status }] }` ·
+  `POST /api/es/notes/batch { cards (≤ 50), deck_id? | deck_name?, skip_duplicates? }` → 201 `{ deck, created, skipped, failed }` ·
+  `POST /api/es/study-today { note_ids? | spanish? | deck_id?, kind: review | speaking }` → `{ kind, added, already, not_found,
+  not_found_spanish, bumps }`.
 - **`GET /api/es/voices/samples`** (admin, either app) → `{ text, samples: [{ voice, label, gender, url, error? }] }`
   — the sample line in each voice, public MP3 links (`/api/es-voice-samples/<voice>.mp3`), made
   once with Azure and kept. MCP: **`admin_es_voice_samples`**.
@@ -137,11 +146,46 @@ rules the content service enforces). The note columns are reused:
 | `english` | the meaning in Chinese (must contain Chinese) |
 | `fun_facts` | the explanation in Chinese |
 | `sentence_clue` / `sentence_clue_translation` | a short Spanish sentence (no Chinese) / its Chinese; `sentence_clue_pinyin` NULL |
+| `english_gloss` (migration 0176) | an optional short English gloss (no Chinese, ≤ 120 characters), shown small under the Chinese meaning on the card back; NULL on every Chinese-app note |
 
 The three cards are the usual three: Spanish → meaning, meaning → Spanish, audio → Spanish.
 Write path: `services/content/es-notes.ts` `createEsNote` (the content service — the ONE write path;
 an es account and its own deck only). Claude fill: `services/es/fill.ts` (`structuredCall`, forced
 tool, thinking off, validated against the HARD rules; `SONNET_MODEL`; **E2E stand-in checked first**).
+
+## Her Claude (the MCP server's Spanish connector)
+
+Her own Claude (claude.ai) connects to **`https://mcp.jeromelanguage.com/es/mcp`** (docs/MCP.md "Two connectors" —
+setup steps there): it signs in as her **Spanish** account (same Google e-mail; never the Chinese one), offers only
+the `es_*` tools and says in every reply which account it acts on ("西语账号 · 西语口语").
+
+- **Cards in bulk**: `es_add_cards` → `POST /api/es/notes/batch` (≤ 50 a call; the tool sends more in chunks). No
+  Claude call on the server — her Claude wrote every field; each card is checked against the Spanish card standard
+  (`esNoteInputProblem`, incl. the English gloss) and stored by `createEsNote` (the content service: 3 cards, es-ES
+  clips on es-jobs in HER voice). Refused cards are listed with the reason; the rest are added.
+- **Duplicates**: `shared/es/match.ts` — `EsDuplicateIndex` over ALL her notes: case and accents ignored, ñ kept,
+  ¿¡ and end punctuation ignored; a leading article counts by gender and number only (el = un, la = una, los = unos,
+  las = unas; "el piso" = "Un piso"), never el = la ("el capital" ≠ "la capital", "el cometa" ≠ "la cometa"); a note
+  without an article matches either ("piso" = "el piso"). A duplicate or a repeat within the batch is skipped and
+  named with the note she has (`skip_duplicates: false` adds it anyway).
+- **Length caps** (HARD, `ES_FIELD_MAX` in `shared/es/standard.ts`, every write path): spanish ≤ 300, meaning ≤ 300
+  (a capture's note carries her whole sentence, `CAPTURE_MAX_CHARS`), english ≤ 120, explanation ≤ 2000, sentence ≤ 300,
+  its translation ≤ 300 characters. **Search**: `esNoteMatches` / `esMatchRank` — every query word in the Spanish, the Chinese meaning or the
+  English gloss; exact Spanish first.
+- **Practice for today** (the simplest thing that shows in her daily study now): `es_study_today` →
+  `POST /api/es/study-today` → ⚡ bumps (`services/study-bumps.ts`, source `mcp`): `review` = a whole-note bump
+  (`planned`: its new cards over the budget, due cards first, one early review), `speaking` = a card-level bump of the
+  中文 → 西语 card (`meaning_to_hanzi`). ≤ 50 notes a call. Full homework (assignments, due dates) is not in this —
+  out of scope for now.
+- **The app** keeps the server's bumps (`EsBumps`, synced every time, offline after) and passes them to core
+  `StudyQueue.build` (`bumps`) and `EsStudySession` → `selectNext` (`bumpedCardIds`) — the Lab's queue: those cards
+  lead today's session. The English gloss comes down with the notes (`NoteDto.english_gloss`)
+  into the app's own table `es_note_glosses` (EsDatabase v2, `EsMigrations.MIGRATION_1_2`) and shows small under the
+  Chinese meaning on the card back. Tests: `EsClaudeCardsTest`, `EsMigrationTest`, `EsEnglishGlossScreenshots`.
+- Cost guard: `POST /api/es/notes/batch` is in the **`ai`** group with `POST /api/es/notes`.
+- Analytics (server): `es.cards_added { count, skipped, failed }`, `es.deck_created`, `es.study_today_set { kind, count, already }`.
+- Worker tests: `services/__tests__/es-library-sqlite.test.ts`; MCP: `mcp-server/src/tools/es.test.ts`,
+  `src/oauth/__tests__/oauth-flow.test.ts` ("the Spanish connector").
 
 ## Skipped jobs (the Chinese app's background work never touches Spanish notes)
 
@@ -627,6 +671,10 @@ Online only (a calm "需要联网" otherwise). Analytics: `es.errors_view { tota
 - `worker/src/routes/es/index.ts` — `/api/es/*`; `routes/es/roleplay.ts` — 情景对话; `routes/es/captures.ts` — 「我没说出口的话」
 - `worker/src/services/es/roleplay/` — `turn.ts` (the harness turn + E2E model), `speech.ts` (her voice), `summary.ts` (结束),
   `card.ts` (＋ 加成口语卡片); `worker/src/services/claude-agent/contexts/es-roleplay.ts` — the `es_roleplay` context
+- `worker/src/routes/es/library.ts` — her library (decks, notes, batch, study today)
+- `worker/src/services/content/es-library.ts` — decks / list / batch add / study today; `shared/es/match.ts` — search + duplicates
+- `worker/src/db/migrations/0176_es_note_english.sql` — `notes.english_gloss`
+- `mcp-server/src/es-server.ts`, `mcp-server/src/tools/es.ts` — the Spanish connector (`/es/mcp`)
 - `worker/src/services/es/captures/` — `store.ts` (all `es_captures` SQL), `write.ts` (Claude), `job.ts`, `transcribe.ts`
 - `worker/src/db/migrations/0175_es_captures.sql`, `shared/es/captures.ts`
 - 一分钟独白 / 我的常见错误: `shared/es/monologue.ts` (topics, fluency, WAV pauses), `shared/es/errors.ts` (the taxonomy),

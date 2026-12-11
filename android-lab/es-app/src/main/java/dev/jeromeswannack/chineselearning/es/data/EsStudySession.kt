@@ -11,7 +11,8 @@ import kotlin.random.Random
 /**
  * One sitting over today's queue (built once by `StudyQueue.build`), picking each card with core
  * `StudyQueue.selectNext` — the web's / Lab's card priority: learning cards due now → new + review mix →
- * learning cards on cooldown due today, shown at once (no waiting screen). After a rating the card's new
+ * learning cards on cooldown due today, shown at once (no waiting screen); ⚡ bumped cards ("first today",
+ * set by her own Claude) lead the new + review mix. After a rating the card's new
  * state (replayed from its events) decides: still learning and due before the study day ends → back in the
  * queue; otherwise done for today. Pure: no Android, no database.
  */
@@ -20,11 +21,13 @@ class EsStudySession(queue: BuiltQueue, private val cutoff: StudyCutoff, private
     private val reviewedNoteIds = queue.reviewedNoteIds.toMutableSet()
     private val recentNoteIds = ArrayList<String>()
     private var lastRatedCardId: String? = null
+    /** "⚡ first today" (her Claude's es_study_today): these cards come first, as in the Lab app and the web. */
+    private val bumpedCardIds: Set<String> = queue.bumped.mapTo(HashSet()) { it.id }
 
     val remaining: Int get() = cards.size
 
     fun next(nowMs: Long): QueueCard? =
-        StudyQueue.selectNext(cards, reviewedNoteIds, recentNoteIds, lastRatedCardId, nowMs, cutoff, random)
+        StudyQueue.selectNext(cards, reviewedNoteIds, recentNoteIds, lastRatedCardId, nowMs, cutoff, random, bumpedCardIds)
 
     /** [card] was rated; [state] = its state replayed from all its events (null = the card is gone). */
     fun rated(card: QueueCard, state: ComputedCardState?) {
