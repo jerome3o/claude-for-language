@@ -46,7 +46,7 @@ export interface InPersonRow {
   guest_name: string | null;
   status: InPersonStatus;
   record: number;
-  /** 🇨🇳 Chinese only (migration 0190). */
+  /** 🇨🇳 Chinese only (migration 0191). */
   chinese_only?: number;
   created_at: number;
   started_at: number | null;

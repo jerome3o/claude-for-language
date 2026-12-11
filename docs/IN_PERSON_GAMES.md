@@ -150,7 +150,7 @@ that it could be background noise". In person there is ONE mic — the host's ph
 
 - **The switch** — the setup sheet's **🇨🇳 Chinese only (English costs a star)** (web `InPersonPage`, Lab
   `InPersonListScreen`), ON by default, its own per-phone setting (`in-person-chinese-only`), hidden for role-plays (no
-  score). `POST /api/in-person { …, chinese_only }` → `in_person_games.chinese_only` (migration 0190) → `PlayGameInfo.chinese_only`
+  score). `POST /api/in-person { …, chinese_only }` → `in_person_games.chinese_only` (migration 0191) → `PlayGameInfo.chinese_only`
   → `startInPerson(…, { chineseOnly })`: the session carries `chinese_only` and `names.someone = 'someone'`. The caveat
   "🎙 One phone in a room — background noise can trip this." (`IN_PERSON_ENGLISH_CAVEAT`, Lab `InPerson.ENGLISH_CAVEAT`) is
   under the switch and on every English flag (host and guest).
