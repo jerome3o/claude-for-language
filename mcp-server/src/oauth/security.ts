@@ -10,7 +10,7 @@
  * (`SecurityLogWriter`): a loop of failed attempts is at most one write per aggregate every 10 s.
  */
 import { SecurityLogWriter, buildSecurityRow } from '../../../shared/security/log';
-import type { Env } from '../types.js';
+import type { Env, McpApp } from '../types.js';
 
 export type McpOAuthFailure = 'refused' | 'state_invalid' | 'bad_request' | 'google_failed';
 
@@ -28,7 +28,11 @@ export function resetMcpSecurityLog(): void {
   writer = new SecurityLogWriter();
 }
 
-export function recordMcpOAuthFailure(c: HonoLike, reason: McpOAuthFailure, email?: string | null, now = Date.now()): void {
+/**
+ * `app`: which connector — 'mcp' (the Chinese app's `/mcp`, as before) or 'mcp-es' (the Spanish app's
+ * `/es/mcp`); null = not known yet (a request refused before its resource was read).
+ */
+export function recordMcpOAuthFailure(c: HonoLike, reason: McpOAuthFailure, email?: string | null, app: McpApp | null = null, now = Date.now()): void {
   try {
     const req = c.req.raw;
     const cf = ((req as unknown as { cf?: Record<string, unknown> }).cf ?? {}) as Record<string, unknown>;
@@ -44,7 +48,7 @@ export function recordMcpOAuthFailure(c: HonoLike, reason: McpOAuthFailure, emai
       path: new URL(req.url).pathname,
       pathClass: reason,
       email: email ?? null,
-      app: 'mcp',
+      app: app === 'es' ? 'mcp-es' : 'mcp',
     });
     const writes = writer.take(row, now);
     if (!writes.length) return;

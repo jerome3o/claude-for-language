@@ -24,12 +24,12 @@ describe("the MCP server's security log writer", () => {
     const { db, sql } = fakeDb();
     const waits: Promise<unknown>[] = [];
     const t0 = Date.parse('2026-12-09T10:00:00Z');
-    for (let i = 0; i < 200; i++) recordMcpOAuthFailure(ctxFor(db, waits), 'state_invalid', null, t0 + i * 20);
+    for (let i = 0; i < 200; i++) recordMcpOAuthFailure(ctxFor(db, waits), 'state_invalid', null, null, t0 + i * 20);
     await Promise.all(waits);
     expect(waits.length).toBe(1);
     expect(sql.length).toBeLessThanOrEqual(4);
     // After the window, the held-back hits are written with the next one.
-    recordMcpOAuthFailure(ctxFor(db, waits), 'state_invalid', null, t0 + 15_000);
+    recordMcpOAuthFailure(ctxFor(db, waits), 'state_invalid', null, null, t0 + 15_000);
     await Promise.all(waits);
     expect(waits.length).toBe(2);
   });

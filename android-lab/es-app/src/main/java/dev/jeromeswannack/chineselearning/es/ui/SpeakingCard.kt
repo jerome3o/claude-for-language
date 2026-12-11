@@ -180,6 +180,7 @@ internal fun SpeakingBack(card: StudyCardUi, speak: SpeakUi, actions: StudyActio
         textAlign = TextAlign.Center, lineHeight = 36.sp, modifier = Modifier.fillMaxWidth().testTag("speak-model"),
     )
     Text(card.meaning, style = MaterialTheme.typography.titleMedium, color = Lab.colors.muted, textAlign = TextAlign.Center)
+    EnglishGloss(card.english)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         if (card.hasAudio) SecondaryPill(Zh.SPEAK_PLAY_MODEL, Modifier.weight(1f).testTag("play"), horizontalPadding = 8.dp, onClick = actions.onPlay)
         else Text(Zh.STUDY_NO_AUDIO, style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.weight(1f).align(Alignment.CenterVertically), textAlign = TextAlign.Center)

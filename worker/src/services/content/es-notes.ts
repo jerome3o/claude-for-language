@@ -28,6 +28,8 @@ export interface EsNoteInput {
   explanation?: string | null;
   sentence?: string | null;
   sentence_translation?: string | null;
+  /** An optional English gloss (notes.english_gloss, migration 0176), shown small under the Chinese meaning. */
+  english?: string | null;
 }
 
 /** The deck a Spanish note goes to when the app names none (made on first use). */
@@ -40,6 +42,8 @@ export function esNoteInputProblem(input: Partial<EsNoteInput>): string | null {
     meaning: input.meaning ?? '',
     sentence_clue: input.sentence ?? null,
     sentence_clue_translation: input.sentence_translation ?? null,
+    english: input.english ?? null,
+    explanation: input.explanation ?? null,
   });
   return problems.length ? problems.map((p) => p.message).join('; ') : null;
 }
@@ -125,6 +129,12 @@ export async function createEsNote(
     sentence_clue_pinyin: null,
     sentence_clue_translation: sentence ? clean(input.sentence_translation) : null,
   });
+  const gloss = clean(input.english);
+  if (gloss) {
+    // The English gloss is the Spanish app's own column (db/queries createNote is shared with the Chinese app).
+    await env.DB.prepare('UPDATE notes SET english_gloss = ? WHERE id = ?').bind(gloss, note.id).run();
+    note.english_gloss = gloss;
+  }
   await enqueueEsNoteAudio(env, note.id, opts.bg);
   void trackServer('server.content_created', { kind: 'note', count: 1, via: 'es' }, { env, userId: user.id });
   return { note, deck };

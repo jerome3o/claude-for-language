@@ -25,7 +25,9 @@ id = "7477802c478b4d67ac8586f32bc42936"
 # Durable Object for MCP Agent state (SQLite-backed required by McpAgent)
 [durable_objects]
 bindings = [
-  { name = "MCP_OBJECT", class_name = "ChineseLearningMCPv2" }
+  { name = "MCP_OBJECT", class_name = "ChineseLearningMCPv2" },
+  # The Spanish app's connector (/es/mcp, docs/MCP.md "Two connectors").
+  { name = "MCP_ES_OBJECT", class_name = "SpanishLearningMCP" }
 ]
 
 # v1 migration created non-SQLite class, v2 creates SQLite-backed class
@@ -36,6 +38,11 @@ new_classes = ["ChineseLearningMCP"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["ChineseLearningMCPv2"]
+
+# v3: the Spanish app's MCP agent (SQLite-backed, as McpAgent requires).
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["SpanishLearningMCP"]
 
 [vars]
 ENVIRONMENT = "production"
