@@ -1403,6 +1403,7 @@ fun ActivityPickerSheet(
 ) {
     val games = remember { CallGames.menuGames() }
     var category by rememberSaveable { mutableStateOf(initialCategory) }
+    var query by rememberSaveable { mutableStateOf(initialQuery) }
     // 🕘 Game history: one game's plays, or every item to go over (ids fixed when opened, so a "Got it" stays with Undo).
     val hist = history?.history
     val toGoOver = remember(hist) { hist?.let { GameHistory.goOverCounts(it.feedback) } ?: emptyMap() }
@@ -1415,10 +1416,10 @@ fun ActivityPickerSheet(
     fun hasHistory(id: String) = history != null && ((shown[id]?.plays ?: 0) > 0 || (toGoOver[id] ?: 0) > 0 || hist?.plays?.any { it.activityId == id } == true)
     fun openHistory(id: String) {
         historyOf = id
+        query = "" // a search result's History: the search gives way to the history
         history?.onOpen?.invoke("game", hist?.let { GameHistory.historyOf(it, id).size } ?: 0, toGoOver[id] ?: 0)
     }
     val rowHistory: (CallGames.MenuGame) -> (() -> Unit)? = { g -> if (hasHistory(g.id)) ({ openHistory(g.id) }) else null }
-    var query by rememberSaveable { mutableStateOf(initialQuery) }
     val searching = query.isNotBlank()
     LaunchedEffect(searching) {
         if (!searching) return@LaunchedEffect

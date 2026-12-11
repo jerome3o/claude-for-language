@@ -183,6 +183,7 @@ export function ActivityPickerSheet({
   const hasHistory = (id: string) => !!history && ((bests[id]?.plays ?? 0) > 0 || (toGoOver[id] ?? 0) > 0 || !!hist?.plays.some((p) => p.activity_id === id));
   const openHistory = (id: string) => {
     setHistoryOf(id);
+    setQuery(''); // a search result's History: the search gives way to the history
     listRef.current?.scrollTo?.({ top: 0 });
     const entries = hist ? gameHistoryOf(hist, id) : [];
     track('call.game_history_open', { view: 'game', plays: entries.length, to_go_over: toGoOver[id] ?? 0 });
