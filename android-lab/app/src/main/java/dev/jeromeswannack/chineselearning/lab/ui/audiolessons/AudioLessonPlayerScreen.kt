@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonMusic
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonTimeline
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonFormats
+import dev.jeromeswannack.chineselearning.lab.core.AudioLessonSay
 import dev.jeromeswannack.chineselearning.lab.core.AudioLessonTranscriptRow
 import dev.jeromeswannack.chineselearning.lab.data.api.AudioLessonDto
 import dev.jeromeswannack.chineselearning.lab.ui.kit.bouncyClickable
@@ -245,6 +246,10 @@ private fun PlayerTop(ui: AudioLessonPlayerUi, actions: AudioLessonPlayerActions
                 val source = lesson.source_label?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
                 Text("${info.icon} ${info.kind}$source", color = AlColors.muted, fontSize = 13.sp)
                 Text(lesson.title, color = AlColors.bright, fontSize = 21.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+                // Say-it-back turns: it will ask him to speak (docs/AUDIO_LESSONS.md "Say it back").
+                AudioLessonSay.badgeLabel(lesson.sayTurns).takeIf { it.isNotEmpty() }?.let {
+                    InteractiveBadge(it, Modifier.padding(top = 4.dp).testTag("al-player-interactive"), dark = true)
+                }
             }
         }
     }

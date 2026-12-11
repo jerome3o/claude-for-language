@@ -66,6 +66,27 @@ class AudioLessonSayParityTest {
         assertEquals(c["maxSilences"]!!.jsonPrimitive.int, AudioLessonSay.MAX_SILENCES)
         assertEquals(c["quietMs"]!!.jsonPrimitive.long, AudioLessonSay.QUIET_MS)
         assertEquals(c["overtimeMs"]!!.jsonPrimitive.long, AudioLessonSay.OVERTIME_MS)
+        assertEquals(c["quietMaxMs"]!!.jsonPrimitive.long, AudioLessonSay.QUIET_MAX_MS)
+        assertEquals(c["quietPerCharMs"]!!.jsonPrimitive.long, AudioLessonSay.QUIET_PER_CHAR_MS)
+        assertEquals(c["overtimePerCharMs"]!!.jsonPrimitive.long, AudioLessonSay.OVERTIME_PER_CHAR_MS)
+    }
+
+    @Test
+    fun badge() {
+        val cases = fixture["badges"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (c in cases) assertEquals(c["label"]!!.jsonPrimitive.content, AudioLessonSay.badgeLabel(c["n"]!!.jsonPrimitive.int), "badge($c)")
+    }
+
+    @Test
+    fun takeTiming() {
+        val cases = fixture["timing"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (c in cases) {
+            val hanzi = c["hanzi"]!!.jsonPrimitive.content
+            assertEquals(c["quietMs"]!!.jsonPrimitive.long, AudioLessonSay.quietMs(hanzi), "quietMs($hanzi)")
+            assertEquals(c["overtimeMs"]!!.jsonPrimitive.long, AudioLessonSay.overtimeMs(hanzi), "overtimeMs($hanzi)")
+        }
     }
 
     @Test

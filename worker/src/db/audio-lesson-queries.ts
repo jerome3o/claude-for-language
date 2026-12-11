@@ -51,6 +51,8 @@ export interface AudioLessonRow {
   updated_at: string | null;
   /** Only from `listAudioLessons`: a composed lesson's `input.source.label` ("Recap of the 21 Nov lesson"). */
   source_label?: string | null;
+  /** Only from `listAudioLessons`: a composed lesson's `timeline_json.say_points` length (null = none / not built). */
+  say_count?: number | null;
   /** Only from `listReadyAudioLessons`: the script's `speakers` (the podcast feed names a dialogue's lines). */
   speakers_json?: string | null;
 }
@@ -100,7 +102,18 @@ export function lessonSummary(row: AudioLessonRow): AudioLessonSummary {
     created_at: row.created_at,
     finished_at: row.finished_at,
     source_label: row.source_label ?? parse<AudioLessonInput>(row.input_json, {}).source?.label ?? null,
+    ...sayCount(row),
   };
+}
+
+/** The lesson's say turns: the list's computed column, else counted from the timeline (the detail). */
+function sayCount(row: AudioLessonRow): { say_count?: number } {
+  let n = typeof row.say_count === 'number' ? row.say_count : 0;
+  if (row.say_count == null && row.format === 'composed' && row.timeline_json) {
+    const points = parse<{ say_points?: unknown }>(row.timeline_json, {}).say_points;
+    n = Array.isArray(points) ? points.length : 0;
+  }
+  return n > 0 ? { say_count: n } : {};
 }
 
 /** A story lesson's "the text was cut" line, from its plan. */
@@ -163,7 +176,8 @@ export async function listAudioLessons(db: D1Database, userId: string, limit = 1
       `SELECT id, user_id, title, format, status, NULL AS input_json, progress, progress_done, progress_total, error, NULL AS agent_transcript, rounds,
          NULL AS plan_json, NULL AS script_json, NULL AS timeline_json, words_json, audio_key, duration_ms, size_bytes, NULL AS usage_json, zh_provider,
          for_relationship_id, created_at, started_at, finished_at, updated_at,
-         CASE WHEN format = 'composed' AND json_valid(input_json) THEN json_extract(input_json, '$.source.label') END AS source_label
+         CASE WHEN format = 'composed' AND json_valid(input_json) THEN json_extract(input_json, '$.source.label') END AS source_label,
+         CASE WHEN format = 'composed' AND json_valid(timeline_json) THEN json_array_length(timeline_json, '$.say_points') END AS say_count
        FROM audio_lessons WHERE user_id = ? AND format IS NOT NULL ORDER BY created_at DESC LIMIT ?`,
     )
     .bind(userId, limit)
