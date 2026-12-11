@@ -39,7 +39,7 @@ was kind of hard to hear — maybe slow the audio a little." On the app's scale 
 The Azure male speaker is now **Yunyang** (`zh-CN-YunyangNeural`, the newsreader — steady, full voice, every
 syllable articulated) instead of Yunxi (a young, lighter, quicker voice that was the one hard to hear next to
 Xiaoxiao); Yunxi stays the second male voice when both speakers are men (`voices.ts`; story lessons' speakers use the
-same table). MiniMax keeps Male Announcer / News Anchor, Google Wavenet B / A. Loudness is NOT normalised between
+same table). MiniMax keeps Male Announcer and, since Dec 2026, Kind-hearted Auntie (News Anchor before: removed by ear, docs/AUDIO.md "Voices removed by ear"), Google Wavenet B / A. Loudness is NOT normalised between
 speakers: the Worker can't decode MP3 cheaply to measure it (an mp3gain-style `global_gain` shift would be possible
 without decoding, but needs a measurement first) — the providers' voices are mastered to similar levels, and the
 problem was the voice and the pace. Not compared by ear in the build container (no TTS keys there): the voice was

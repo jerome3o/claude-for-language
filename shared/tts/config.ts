@@ -92,10 +92,29 @@ export interface TtsVoiceOption {
   fixed_rate?: boolean;
 }
 
+/**
+ * MiniMax voices taken OUT of the app by ear (Jerome, Dec 2026, after trying them in the 🔁 New audio picker): never
+ * offered again — not a pool voice, not a role voice, not a conversation / chat / lesson voice, not a card voice —
+ * and refused by every settings write. Kept here (not just deleted) so they are not re-added later:
+ * `voicePoolExclusion` reports the reason (`audio_minimax_voices` → `excluded`). Clips already made in them keep
+ * playing: stored clips play by R2 key, a picked take stays current (`p…` hash), `/api/practice/tts` still serves
+ * an old request for one (an older app / a stored item) as it is. A stored setting that still names one is read as
+ * the default (`parseStoredTtsConfig`). docs/AUDIO.md "Voices removed by ear".
+ */
+export const REMOVED_MINIMAX_VOICES: ReadonlyArray<{ id: string; name: string; gender: 'female' | 'male'; reason: string }> = [
+  { id: 'Chinese (Mandarin)_News_Anchor', name: 'News Anchor', gender: 'female', reason: 'removed by ear (Dec 2026): sounds Cantonese' },
+  { id: 'Chinese (Mandarin)_Mature_Woman', name: 'Mature Woman', gender: 'female', reason: 'removed by ear (Dec 2026): sounds weird' },
+];
+
+/** Why this voice was removed from the app (null = it wasn't). */
+export function removedVoiceReason(id: string): string | null {
+  return REMOVED_MINIMAX_VOICES.find((v) => v.id === id)?.reason ?? null;
+}
+
 /** The MiniMax voices offered per role (the full lesson catalogue stays in shared/lesson/voices.ts). */
 export const MINIMAX_VOICES: readonly TtsVoiceOption[] = [
   { id: 'Chinese (Mandarin)_Radio_Host', name: 'Radio Host', gender: 'male', note: 'The app’s voice since Oct 2026' },
-  { id: 'Chinese (Mandarin)_News_Anchor', name: 'News Anchor', gender: 'female' },
+  { id: 'Chinese (Mandarin)_Kind-hearted_Antie', name: 'Kind-hearted Auntie', gender: 'female', note: 'The female voice since Dec 2026' },
   { id: 'presenter_female', name: 'Presenter (female)', gender: 'female' },
   { id: 'audiobook_female_1', name: 'Audiobook narrator (female)', gender: 'female' },
   { id: 'Chinese (Mandarin)_Male_Announcer', name: 'Male Announcer', gender: 'male' },
@@ -107,6 +126,13 @@ export const MINIMAX_VOICES: readonly TtsVoiceOption[] = [
 export const HOUSE_MINIMAX_VOICE = 'Chinese (Mandarin)_Radio_Host';
 
 /**
+ * MiniMax's `female` role voice (a female speaker another provider's voice is mapped to; the admin's samples).
+ * Kind-hearted Auntie since Dec 2026 (News Anchor before: removed by ear). Never a stored clip's voice, so
+ * changing it remakes nothing.
+ */
+export const DEFAULT_MINIMAX_FEMALE_VOICE = 'Chinese (Mandarin)_Kind-hearted_Antie';
+
+/**
  * The MiniMax voices that may go in the voice pool (docs/AUDIO.md "Voice pool"): MiniMax's own
  * "Chinese (Mandarin)_" system voices (platform.minimax.io → System voice IDs; the admin's
  * `GET /api/admin/audio/minimax-voices` lists them live), kept to adult, neutral, clear standard
@@ -115,17 +141,16 @@ export const HOUSE_MINIMAX_VOICE = 'Chinese (Mandarin)_Radio_Host';
  * Cute Spirit), elderly caricatures (Humorous Elder, Kind-hearted Elder, Gentle Senior),
  * sweet / soft / breathy female voices (Sweet Lady, Soft Girl, Warm Bestie, Wise Women) and
  * character / performance voices (Lyrical Voice, Stubborn Friend, Unrestrained Young Man, Arrogant
- * Miss). `voicePoolExclusion` (shared/tts/voicePool.ts) is the rule; a test keeps this list clean.
+ * Miss); and, by ear, the voices in `REMOVED_MINIMAX_VOICES` (News Anchor, Mature Woman).
+ * `voicePoolExclusion` (shared/tts/voicePool.ts) is the rule; a test keeps this list clean.
  */
 export const MINIMAX_POOL_VOICES: readonly TtsVoiceOption[] = [
   { id: HOUSE_MINIMAX_VOICE, name: 'Radio Host', gender: 'male', note: 'The house voice: every clip until now' },
-  { id: 'Chinese (Mandarin)_News_Anchor', name: 'News Anchor', gender: 'female', note: 'Newsreader, crisp and neutral' },
   { id: 'Chinese (Mandarin)_Male_Announcer', name: 'Male Announcer', gender: 'male', note: 'Announcer, crisp and neutral' },
   { id: 'Chinese (Mandarin)_Gentleman', name: 'Gentleman', gender: 'male', note: 'Formal, clear adult man' },
   { id: 'Chinese (Mandarin)_Sincere_Adult', name: 'Sincere Adult', gender: 'male', note: 'Plain, friendly adult man' },
   { id: 'Chinese (Mandarin)_Reliable_Executive', name: 'Reliable Executive', gender: 'male', note: 'Steady, businesslike man' },
   { id: 'Chinese (Mandarin)_Gentle_Youth', name: 'Gentle Youth', gender: 'male', note: 'Calm young adult man' },
-  { id: 'Chinese (Mandarin)_Mature_Woman', name: 'Mature Woman', gender: 'female', note: 'Adult woman, low register: listen first' },
   { id: 'Chinese (Mandarin)_Kind-hearted_Antie', name: 'Kind-hearted Auntie', gender: 'female', note: 'Friendly middle-aged woman' },
   { id: 'Chinese (Mandarin)_Warm-HeartedAunt', name: 'Warm-hearted Aunt', gender: 'female', note: 'Friendly middle-aged woman' },
 ];
@@ -231,7 +256,7 @@ export const DEFAULT_TTS_CONFIG: TtsConfig = {
     minimax: {
       enabled: true,
       max_rpm: 55,
-      voices: { default: HOUSE_MINIMAX_VOICE, female: 'Chinese (Mandarin)_News_Anchor', male: 'Chinese (Mandarin)_Male_Announcer' },
+      voices: { default: HOUSE_MINIMAX_VOICE, female: DEFAULT_MINIMAX_FEMALE_VOICE, male: 'Chinese (Mandarin)_Male_Announcer' },
       speed_factor: 1,
       conversation_rate: 0.85,
     },
@@ -364,7 +389,9 @@ export function mergeTtsConfig(base: TtsConfig, input: unknown): { config: TtsCo
               }
               const v = typeof voice === 'string' ? voice.trim() : '';
               const known = TTS_VOICE_CATALOGUE[id].some((x) => x.id === v);
-              if (!v || (!known && !VOICE_PATTERN[id].test(v))) problems.push(`providers.${id}.voices.${role}: "${String(voice)}" is not a ${TTS_PROVIDER_NAMES[id]} voice`);
+              const removed = removedVoiceReason(v);
+              if (removed) problems.push(`providers.${id}.voices.${role}: "${v}" was ${removed}`);
+              else if (!v || (!known && !VOICE_PATTERN[id].test(v))) problems.push(`providers.${id}.voices.${role}: "${String(voice)}" is not a ${TTS_PROVIDER_NAMES[id]} voice`);
               else target.voices[role as TtsVoiceRole] = v;
             }
           }
@@ -409,6 +436,11 @@ function pickVoicePool(v: unknown, house: string, problems: string[]): TtsPoolVo
       problems.push('voice_pool: every entry needs a voice id');
       continue;
     }
+    const removed = removedVoiceReason(id);
+    if (removed) {
+      problems.push(`voice_pool: "${id}" was ${removed}`);
+      continue;
+    }
     if (id !== house && !MINIMAX_POOL_VOICES.some((x) => x.id === id)) {
       problems.push(`voice_pool: "${id}" is not one of the curated Mandarin voices`);
       continue;
@@ -432,11 +464,42 @@ function pickVoicePool(v: unknown, house: string, problems: string[]): TtsPoolVo
   return problems.length === before ? out : undefined;
 }
 
+/**
+ * A stored row may still name a voice removed since it was saved (`REMOVED_MINIMAX_VOICES`; production had
+ * `female: News Anchor` explicitly): drop it so the default takes its place — a role voice → the default for that
+ * role, a pool entry → left out (the rest of the pool kept, so no other pool voice's clips turn stale).
+ */
+function withoutRemovedVoices(stored: unknown): unknown {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return stored;
+  const o = { ...(stored as Record<string, unknown>) };
+  if (Array.isArray(o.voice_pool)) {
+    o.voice_pool = o.voice_pool.filter((e) => {
+      const id = typeof e === 'string' ? e : e && typeof e === 'object' ? (e as { id?: unknown }).id : null;
+      return !(typeof id === 'string' && removedVoiceReason(id.trim()));
+    });
+  }
+  if (o.providers && typeof o.providers === 'object' && !Array.isArray(o.providers)) {
+    const providers = { ...(o.providers as Record<string, unknown>) };
+    for (const [pid, raw] of Object.entries(providers)) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const p = { ...(raw as Record<string, unknown>) };
+      if (p.voices && typeof p.voices === 'object' && !Array.isArray(p.voices)) {
+        p.voices = Object.fromEntries(
+          Object.entries(p.voices as Record<string, unknown>).filter(([, v]) => !(typeof v === 'string' && removedVoiceReason(v.trim()))),
+        );
+      }
+      providers[pid] = p;
+    }
+    o.providers = providers;
+  }
+  return o;
+}
+
 /** A stored row → a usable config (bad or missing parts fall back to the defaults, never throw). */
 export function parseStoredTtsConfig(raw: string | null | undefined): TtsConfig {
   if (!raw) return cloneTtsConfig();
   try {
-    const { config, problems } = mergeTtsConfig(DEFAULT_TTS_CONFIG, JSON.parse(raw));
+    const { config, problems } = mergeTtsConfig(DEFAULT_TTS_CONFIG, withoutRemovedVoices(JSON.parse(raw)));
     if (problems.length) console.warn('[tts-config] stored settings had problems (defaults used for those parts):', problems);
     return config;
   } catch {

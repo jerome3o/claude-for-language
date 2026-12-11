@@ -130,38 +130,45 @@ test.describe('admin: audio providers', () => {
       const house = page.getByTestId(`pool-voice-${M}Radio_Host`).getByRole('checkbox');
       await expect(house).toBeChecked();
       await expect(house).toBeDisabled();
-      // Nothing that isn't plain Mandarin is offered.
+      // Nothing that isn't plain Mandarin is offered, nor the voices removed by ear (Dec 2026).
       await expect(pool.getByText('Sweet Lady')).toHaveCount(0);
+      await expect(page.getByTestId(`pool-voice-${M}News_Anchor`)).toHaveCount(0);
+      await expect(page.getByTestId(`pool-voice-${M}Mature_Woman`)).toHaveCount(0);
+      // MiniMax's female role voice is Kind-hearted Auntie (News Anchor is no longer an option).
+      await expect(page.getByTestId('provider-voice-minimax-female')).toHaveValue(`${M}Kind-hearted_Antie`);
+      await expect(page.getByTestId('provider-voice-minimax-female').locator(`option[value="${M}News_Anchor"]`)).toHaveCount(0);
 
       // ▶ a sample (the E2E stand-in: no provider call).
       const sample = page.waitForResponse((r) => r.url().includes('/api/admin/audio/pool-sample') && r.request().method() === 'POST');
-      await page.getByTestId(`pool-play-${M}News_Anchor`).click();
+      await page.getByTestId(`pool-play-${M}Kind-hearted_Antie`).click();
       expect((await sample).status()).toBe(200);
 
       // Tick two voices, slow one down.
-      await page.getByTestId(`pool-voice-${M}News_Anchor`).getByRole('checkbox').check();
+      await page.getByTestId(`pool-voice-${M}Kind-hearted_Antie`).getByRole('checkbox').check();
       await page.getByTestId(`pool-voice-${M}Gentleman`).getByRole('checkbox').check();
-      await page.getByTestId(`pool-speed-${M}News_Anchor`).selectOption('0.9');
+      await page.getByTestId(`pool-speed-${M}Kind-hearted_Antie`).selectOption('0.9');
       await expect(page.getByTestId('voice-pool-count')).toHaveText('3 voices');
       await expect(page.getByTestId('voice-pool-balance')).toContainText('1 female · 2 male');
       await page.getByTestId('audio-save').click();
       await expect(page.getByText(/^Saved/)).toBeVisible();
 
       await page.reload();
-      await expect(page.getByTestId(`pool-voice-${M}News_Anchor`).getByRole('checkbox')).toBeChecked();
-      await expect(page.getByTestId(`pool-speed-${M}News_Anchor`)).toHaveValue('0.9');
+      await expect(page.getByTestId(`pool-voice-${M}Kind-hearted_Antie`).getByRole('checkbox')).toBeChecked();
+      await expect(page.getByTestId(`pool-speed-${M}Kind-hearted_Antie`)).toHaveValue('0.9');
       const res = await request.get(`${API}/api/admin/audio/settings`, { headers: { Authorization: `Bearer ${admin.token}` } });
       const body = (await res.json()) as { settings: { voice_pool: Array<{ id: string; speed_factor: number }> } };
       expect(body.settings.voice_pool).toEqual([
         { id: `${M}Radio_Host`, speed_factor: 1 },
-        { id: `${M}News_Anchor`, speed_factor: 0.9 },
         { id: `${M}Gentleman`, speed_factor: 1 },
+        { id: `${M}Kind-hearted_Antie`, speed_factor: 0.9 },
       ]);
 
       // MiniMax's own list (the E2E stand-in): a sweet / regional voice is marked as left out.
       await page.getByTestId('voice-pool-check').click();
       await expect(page.getByTestId('voice-pool-minimax')).toContainText('Sweet Lady');
       await expect(page.getByTestId('voice-pool-minimax')).toContainText('left out');
+      // …and a voice removed by ear says so (so nobody adds it back).
+      await expect(page.getByTestId('voice-pool-minimax')).toContainText('removed by ear (Dec 2026): sounds Cantonese');
 
       // A voice outside the curated list is refused by the API.
       const bad = await request.put(`${API}/api/admin/audio/settings`, {
@@ -169,6 +176,15 @@ test.describe('admin: audio providers', () => {
         data: JSON.stringify({ voice_pool: [`${M}Sweet_Lady`] }),
       });
       expect(bad.status()).toBe(400);
+      // So is a voice removed by ear, in the pool or as a role voice.
+      for (const data of [{ voice_pool: [`${M}Radio_Host`, `${M}News_Anchor`] }, { providers: { minimax: { voices: { female: `${M}Mature_Woman` } } } }]) {
+        const removed = await request.put(`${API}/api/admin/audio/settings`, {
+          headers: { Authorization: `Bearer ${admin.token}`, 'content-type': 'application/json' },
+          data: JSON.stringify(data),
+        });
+        expect(removed.status()).toBe(400);
+        expect(JSON.stringify(await removed.json())).toContain('removed by ear');
+      }
     } finally {
       await resetSettings(request, admin.token);
     }

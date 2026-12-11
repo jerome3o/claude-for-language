@@ -60,7 +60,7 @@ import { ClaudeContextError, discussTurns, proposedFlashcards, runClaudeTurn } f
 import { analyzeSentence } from './services/sentence';
 import { coachSentence } from './services/sentence-coach';
 import { StructuredCallError } from './services/structured-call';
-import { LESSON_VOICE_IDS } from '@shared/lesson';
+import { PLAYABLE_LESSON_VOICE_IDS } from '@shared/lesson';
 import { ensureMcOptions, loadOwnNotes, mcCharacters, MC_PREFETCH_MAX, notesNeedingMc, runMcPrefetch } from './services/multiple-choice';
 import { SONNET_MODEL } from './services/models';
 import { explainSentence } from './services/sentence-explain';
@@ -178,7 +178,7 @@ import lessonImagesRoutes from './routes/lesson-images';
 import conversationVoicesRoutes from './routes/conversation-voices';
 import { getConversationVoiceSettings } from './services/conversation-voices';
 import { conversationAudioSource, getConversationAudioPrefs } from './services/conversation-audio';
-import { conversationVoiceProvider, isConversationDelivery } from '@shared/tts';
+import { conversationVoiceProvider, isConversationDelivery, removedVoiceReason } from '@shared/tts';
 import studentProfileRoutes from './routes/student-profile';
 import preparedActivitiesRoutes from './routes/prepared-activities';
 import studentStudyBudgetRoutes from './routes/student-study-budget';
@@ -1522,7 +1522,8 @@ app.post('/api/notes/:id/generate-audio', async (c) => {
     if (body?.provider === 'minimax' || body?.provider === 'gtts') {
       preferProvider = body.provider;
     }
-    if (body?.voiceId && typeof body.voiceId === 'string') {
+    // A voice removed by ear (an older app's list / "Random") → the house voice.
+    if (body?.voiceId && typeof body.voiceId === 'string' && !removedVoiceReason(body.voiceId)) {
       voiceId = body.voiceId;
     }
   } catch {
@@ -2866,7 +2867,8 @@ app.post('/api/notes/:id/audio', async (c) => {
       if (body.speed !== undefined) {
         speed = Math.max(0.3, Math.min(1.5, body.speed));
       }
-      if (body.voiceId && typeof body.voiceId === 'string') {
+      // A voice removed by ear (an older app's list / "Random") → the house voice.
+      if (body.voiceId && typeof body.voiceId === 'string' && !removedVoiceReason(body.voiceId)) {
         voiceId = body.voiceId;
       }
       if (body.speakerName && typeof body.speakerName === 'string') {
@@ -5526,8 +5528,9 @@ app.post('/api/practice/tts', async (c) => {
   const conversation = kind === 'conversation';
   // Conversation exercises speak each speaker in its own voice — only the
   // lesson voices (and, for a conversation line, the providers' conversation
-  // voices) are allowed: a request can never name an arbitrary voice.
-  if (voice_id !== undefined && !LESSON_VOICE_IDS.has(voice_id) && !(conversation && conversationVoiceProvider(voice_id))) {
+  // voices) are allowed: a request can never name an arbitrary voice. A voice removed by ear
+  // (REMOVED_MINIMAX_VOICES) is still SERVED for an older app / a stored item (PLAYABLE_LESSON_VOICE_IDS).
+  if (voice_id !== undefined && !PLAYABLE_LESSON_VOICE_IDS.has(voice_id) && !(conversation && conversationVoiceProvider(voice_id))) {
     return c.json({ error: 'Unknown voice' }, 400);
   }
   if (delivery !== undefined && !isConversationDelivery(delivery)) return c.json({ error: 'Unknown delivery' }, 400);

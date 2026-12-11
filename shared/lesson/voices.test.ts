@@ -6,6 +6,7 @@ import {
   DEFAULT_CONVERSATION_VOICE_IDS,
   DEFAULT_LESSON_VOICE,
   LESSON_VOICE_IDS,
+  PLAYABLE_LESSON_VOICE_IDS,
   conversationSeed,
   conversationVoice,
   conversationVoicePools,
@@ -15,7 +16,7 @@ import {
 } from './voices';
 import type { ConversationSpeaker } from './types';
 
-const F = 'Chinese (Mandarin)_News_Anchor';
+const F = 'Chinese (Mandarin)_Kind-hearted_Antie';
 const F2 = 'presenter_female';
 const M = 'Chinese (Mandarin)_Male_Announcer';
 const M2 = 'presenter_male';
@@ -46,6 +47,16 @@ describe('the voice catalogue', () => {
     for (const v of CONVERSATION_VOICES) expect(LESSON_VOICE_IDS.has(v.id)).toBe(true);
     expect(LESSON_VOICE_IDS.has(DEFAULT_LESSON_VOICE)).toBe(true);
     expect(LESSON_VOICE_IDS.has('Chinese (Mandarin)_Made_Up')).toBe(false);
+  });
+  it('offers / picks no voice removed by ear, but the TTS endpoint still serves one (an older app, a stored item)', () => {
+    for (const id of ['Chinese (Mandarin)_News_Anchor', 'Chinese (Mandarin)_Mature_Woman']) {
+      expect(conversationVoice(id)).toBeUndefined();
+      expect(LESSON_VOICE_IDS.has(id)).toBe(false);
+      expect(PLAYABLE_LESSON_VOICE_IDS.has(id)).toBe(true);
+      expect([...conversationVoicePools(null).female, ...conversationVoicePools([id, F, M]).female]).not.toContain(id);
+    }
+    for (const id of LESSON_VOICE_IDS) expect(PLAYABLE_LESSON_VOICE_IDS.has(id)).toBe(true);
+    expect(PLAYABLE_LESSON_VOICE_IDS.has('Chinese (Mandarin)_Made_Up')).toBe(false);
   });
   it('plays conversations at 0.9 with a short turn-taking gap', () => {
     expect(CONVERSATION_TTS_SPEED).toBe(0.9);

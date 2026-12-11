@@ -18,6 +18,7 @@
  */
 
 import type { ConversationExerciseSpec, ConversationSpeaker, LessonVoice } from './types';
+import { REMOVED_MINIMAX_VOICES } from '../tts/config';
 
 /** The app's default voice (Radio Host — Jerome's pick for clarity). Kept in
  * sync with DEFAULT_MINIMAX_VOICE in the worker and frontend. */
@@ -68,10 +69,11 @@ function v(
 
 /** Every voice a conversation may be spoken in, female first, clearest first.
  * MiniMax publishes an id and a name per system voice; gender, age, accent and
- * style are our reading of the name (and the sample), for filtering. */
+ * style are our reading of the name (and the sample), for filtering.
+ * News Anchor and Mature Woman were taken out by ear (Dec 2026,
+ * `REMOVED_MINIMAX_VOICES` in shared/tts/config.ts): never offered or picked. */
 export const CONVERSATION_VOICES: readonly ConversationVoice[] = [
   // ---- female ----
-  v(`${M}News_Anchor`, 'News Anchor', 'female', 'adult', 'newsreader', true, 'Newsreader — crisp, neutral standard Mandarin'),
   v('presenter_female', 'Presenter (female)', 'female', 'adult', 'newsreader', true, 'TV host — clear and neutral'),
   v('audiobook_female_1', 'Audiobook narrator (female)', 'female', 'adult', 'neutral', true, 'Narrator — even, unhurried, teacher-like'),
   v(`${M}Kind-hearted_Antie`, 'Kind-hearted Auntie', 'female', 'adult', 'warm', true, 'Friendly middle-aged woman — good for shopkeepers, neighbours'),
@@ -84,7 +86,6 @@ export const CONVERSATION_VOICES: readonly ConversationVoice[] = [
   v(`${M}Crisp_Girl`, 'Crisp Girl', 'female', 'young', 'youthful', false, 'Teenage girl'),
   v(`${M}Cute_Spirit`, 'Cute Spirit', 'female', 'child', 'character', false, 'Cartoon character voice'),
   v(`${M}Lyrical_Voice`, 'Lyrical Voice', 'female', 'adult', 'character', false, 'Sing-song, lyrical — a performance voice'),
-  v(`${M}Mature_Woman`, 'Mature Woman', 'female', 'adult', 'soft', false, 'Low, “mature” register — listen before turning on'),
   v(`${M}HK_Flight_Attendant`, 'HK Flight Attendant', 'female', 'adult', 'neutral', false, 'Hong Kong accent', 'hong_kong'),
   v(`${M}Arrogant_Miss`, 'Arrogant Miss', 'female', 'young', 'character', false, 'Role-play character voice'),
   v('female-chengshu', 'Mature woman (classic)', 'female', 'adult', 'soft', false, 'Low, “mature” register — listen before turning on'),
@@ -127,6 +128,16 @@ export const DEFAULT_CONVERSATION_VOICE_IDS: readonly string[] = CONVERSATION_VO
 export const LESSON_VOICE_IDS: ReadonlySet<string> = new Set([
   DEFAULT_LESSON_VOICE,
   ...CONVERSATION_VOICES.map(x => x.id),
+]);
+
+/**
+ * What `POST /api/practice/tts` still SERVES: every lesson voice plus the voices removed by ear, so an older
+ * app or an item stored on a device before the removal (a Dates round, a cached lesson) still plays — never
+ * picked or offered (LESSON_VOICE_IDS is what code picks from).
+ */
+export const PLAYABLE_LESSON_VOICE_IDS: ReadonlySet<string> = new Set([
+  ...LESSON_VOICE_IDS,
+  ...REMOVED_MINIMAX_VOICES.map(x => x.id),
 ]);
 
 /** The shipped pools by gender (catalogue order). */

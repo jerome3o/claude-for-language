@@ -136,6 +136,10 @@ test('long-press a sentence → 🔁 New audio → voice + speed → Preview →
   const picker = page.getByTestId('sentence-audio-picker');
   await expect(picker).toBeVisible();
   await expect(page.getByTestId('sentence-pick-voice-1')).toBeVisible({ timeout: 15000 });
+  // The voices removed by ear (Dec 2026) are no chip.
+  await expect(picker.getByText('News Anchor')).toHaveCount(0);
+  await expect(picker.getByText('Mature Woman')).toHaveCount(0);
+  await expect(picker.getByText('Kind-hearted Auntie')).toBeVisible();
   await expect(page.getByTestId('sentence-pick-speed-label')).toHaveText('80% · A little slow');
   await expect(page.getByTestId('sentence-pick-use')).toBeDisabled();
   await page.getByTestId('sentence-pick-voice-1').click();
@@ -148,7 +152,7 @@ test('long-press a sentence → 🔁 New audio → voice + speed → Preview →
   await page.getByTestId('sentence-pick-preview').click();
   await expect(page.getByTestId('sentence-pick-status')).toHaveText('Making a take…');
   await expect(page.getByTestId('sentence-pick-retry')).toBeVisible({ timeout: 20000 });
-  expect(previews[0]).toMatchObject({ voice: 'Chinese (Mandarin)_News_Anchor', speed: 0.7, discard: null });
+  expect(previews[0]).toMatchObject({ voice: 'Chinese (Mandarin)_Male_Announcer', speed: 0.7, discard: null });
   await expect.poll(() => clipFetches.some((u) => /-sentence_[0-9a-f]+-r70\.mp3/.test(u)), { timeout: 10000 }).toBe(true);
   expect((await sentences()).find((r) => r.id === rowId)!.audio_url).toBe(before.audio_url);
   await expect(page.getByTestId('sentence-pick-use')).toBeEnabled();
@@ -189,7 +193,7 @@ test('Listening speed: the slider saves a share of natural speech; a stored clip
   const { token, deck, note } = await seed(request);
   const rowId = `${note.id}-card`;
   // A clip made at 0.7 for the card's sentence (the picker's API, as the first test drives it through the UI).
-  const take = await api<{ preview_key: string }>(request, `/api/sentences/${rowId}/audio-preview`, { method: 'POST', token, data: { voice: 'Chinese (Mandarin)_News_Anchor', speed: 0.7 } });
+  const take = await api<{ preview_key: string }>(request, `/api/sentences/${rowId}/audio-preview`, { method: 'POST', token, data: { voice: 'Chinese (Mandarin)_Kind-hearted_Antie', speed: 0.7 } });
   await api(request, `/api/sentences/${rowId}/audio-preview/use`, { method: 'POST', token, data: { preview_key: take.preview_key } });
 
   await recordPlays(page);

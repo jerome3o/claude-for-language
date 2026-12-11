@@ -41,7 +41,6 @@ object ConversationVoices {
     /** CONVERSATION_VOICES, same order. */
     val ALL: List<ConversationVoice> = listOf(
         // ---- female ----
-        v("${M}News_Anchor", "News Anchor", "female", "adult", "newsreader", true, "Newsreader — crisp, neutral standard Mandarin"),
         v("presenter_female", "Presenter (female)", "female", "adult", "newsreader", true, "TV host — clear and neutral"),
         v("audiobook_female_1", "Audiobook narrator (female)", "female", "adult", "neutral", true, "Narrator — even, unhurried, teacher-like"),
         v("${M}Kind-hearted_Antie", "Kind-hearted Auntie", "female", "adult", "warm", true, "Friendly middle-aged woman — good for shopkeepers, neighbours"),
@@ -54,7 +53,6 @@ object ConversationVoices {
         v("${M}Crisp_Girl", "Crisp Girl", "female", "young", "youthful", false, "Teenage girl"),
         v("${M}Cute_Spirit", "Cute Spirit", "female", "child", "character", false, "Cartoon character voice"),
         v("${M}Lyrical_Voice", "Lyrical Voice", "female", "adult", "character", false, "Sing-song, lyrical — a performance voice"),
-        v("${M}Mature_Woman", "Mature Woman", "female", "adult", "soft", false, "Low, “mature” register — listen before turning on"),
         v("${M}HK_Flight_Attendant", "HK Flight Attendant", "female", "adult", "neutral", false, "Hong Kong accent", "hong_kong"),
         v("${M}Arrogant_Miss", "Arrogant Miss", "female", "young", "character", false, "Role-play character voice"),
         v("female-chengshu", "Mature woman (classic)", "female", "adult", "soft", false, "Low, “mature” register — listen before turning on"),

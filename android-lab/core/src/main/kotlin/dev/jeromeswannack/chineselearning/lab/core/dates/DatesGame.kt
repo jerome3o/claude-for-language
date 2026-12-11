@@ -26,7 +26,7 @@ object Dates {
     /** Port of DATES_VOICES (every id is a practice-TTS voice). */
     val VOICES = listOf(
         "Chinese (Mandarin)_Radio_Host",
-        "Chinese (Mandarin)_News_Anchor",
+        "Chinese (Mandarin)_Kind-hearted_Antie",
         "Chinese (Mandarin)_Male_Announcer",
         "presenter_female",
     )

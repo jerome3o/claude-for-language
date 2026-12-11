@@ -147,9 +147,12 @@ describe('clip choice (pick a voice + speed for one sentence)', () => {
   });
 
   it('only curated voices and speeds in range', () => {
-    expect(pickClipChoice({ voice: 'Chinese (Mandarin)_News_Anchor', speed: 0.75 })).toEqual({ voice: 'Chinese (Mandarin)_News_Anchor', speed: 0.75, problems: [] });
+    expect(pickClipChoice({ voice: 'Chinese (Mandarin)_Kind-hearted_Antie', speed: 0.75 })).toEqual({ voice: 'Chinese (Mandarin)_Kind-hearted_Antie', speed: 0.75, problems: [] });
+    // Removed by ear (Dec 2026): no longer a chip, refused.
+    expect(pickClipChoice({ voice: 'Chinese (Mandarin)_News_Anchor', speed: 0.75 }).problems.length).toBe(1);
+    expect(pickClipChoice({ voice: 'Chinese (Mandarin)_Mature_Woman', speed: 0.75 }).problems.length).toBe(1);
     expect(pickClipChoice({ voice: 'Cantonese_X', speed: 0.75 }).problems.length).toBe(1);
-    expect(pickClipChoice({ voice: 'Chinese (Mandarin)_News_Anchor', speed: 1.5 }).problems).toContain('speed must be 0.5 – 1.0');
+    expect(pickClipChoice({ voice: 'Chinese (Mandarin)_Kind-hearted_Antie', speed: 1.5 }).problems).toContain('speed must be 0.5 – 1.0');
     expect(pickClipChoice(null).problems.length).toBe(2);
   });
 });

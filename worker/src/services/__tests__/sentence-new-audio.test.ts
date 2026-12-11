@@ -138,7 +138,7 @@ describe('remakeSentenceClip', () => {
 
 describe('with a voice pool (docs/AUDIO.md "Voice pool")', () => {
   const M = 'Chinese (Mandarin)_';
-  const POOL = [HOUSE_MINIMAX_VOICE, `${M}News_Anchor`, `${M}Gentleman`];
+  const POOL = [HOUSE_MINIMAX_VOICE, `${M}Kind-hearted_Antie`, `${M}Gentleman`];
   const usePool = async () => {
     await saveTtsConfig(db as unknown as D1Database, { ...cloneTtsConfig(), voice_pool: POOL.map((id) => ({ id, speed_factor: 1 })) } as TtsConfig, null);
     clearTtsConfigCache();

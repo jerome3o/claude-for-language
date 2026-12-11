@@ -251,6 +251,9 @@ routes.post('/admin/audio/sample', async (c) => {
 /** E2E stand-in for MiniMax's voice list (checked FIRST under E2E_TEST_MODE): a few real ids, kept and left out. */
 const E2E_MINIMAX_VOICES: MiniMaxSystemVoice[] = [
   ...MINIMAX_POOL_VOICES.map((v) => ({ voice_id: v.id, voice_name: v.name, description: v.note ? [v.note] : [] })),
+  // Removed by ear (REMOVED_MINIMAX_VOICES): still in MiniMax's list, shown as excluded with the reason.
+  { voice_id: 'Chinese (Mandarin)_News_Anchor', voice_name: 'News Anchor', description: ['Professional female anchor'] },
+  { voice_id: 'Chinese (Mandarin)_Mature_Woman', voice_name: 'Mature Woman', description: ['A mature woman'] },
   { voice_id: 'Chinese (Mandarin)_Sweet_Lady', voice_name: 'Sweet Lady', description: ['A sweet young lady'] },
   { voice_id: 'Chinese (Mandarin)_Crisp_Girl', voice_name: 'Crisp Girl', description: ['A lively teenage girl'] },
   { voice_id: 'Chinese (Mandarin)_HK_Flight_Attendant', voice_name: 'HK Flight Attendant', description: ['A flight attendant'] },

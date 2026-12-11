@@ -23,7 +23,8 @@ export interface RoleVoice {
 /** Two voices per gender: [first speaker of that gender, second]. */
 const SPEAKER_VOICES: Record<TtsProviderId, Record<Gender, [string, string]>> = {
   minimax: {
-    female: ['Chinese (Mandarin)_News_Anchor', 'presenter_female'],
+    // Kind-hearted Auntie since Dec 2026 (News Anchor before: removed by ear, shared/tts/config.ts REMOVED_MINIMAX_VOICES).
+    female: ['Chinese (Mandarin)_Kind-hearted_Antie', 'presenter_female'],
     male: ['Chinese (Mandarin)_Male_Announcer', 'presenter_male'],
   },
   azure: {

@@ -304,7 +304,6 @@ val MINIMAX_VOICES: List<Pair<String, String>> = listOf(
     "Chinese (Mandarin)_Cute_Spirit" to "Cute Spirit (Female)",
     "Chinese (Mandarin)_Lyrical_Voice" to "Lyrical Voice (Female)",
     "Chinese (Mandarin)_Kind-hearted_Antie" to "Kind-hearted Auntie",
-    "Chinese (Mandarin)_News_Anchor" to "News Anchor",
     "Chinese (Mandarin)_Radio_Host" to "Radio Host",
 )
 

@@ -80,7 +80,7 @@ export interface ClipUtterance {
 
 /**
  * The voice of each named voice. teacher = the app voice (no voice_id); female / male / narrator
- * = the first default-on lesson voices (News Anchor, Male Announcer, Audiobook narrator).
+ * = the first default-on lesson voices (Presenter (female), Male Announcer) and the Audiobook narrator.
  */
 export const CLIP_VOICE_IDS: Record<ClipVoiceName, string | null> = {
   teacher: null,

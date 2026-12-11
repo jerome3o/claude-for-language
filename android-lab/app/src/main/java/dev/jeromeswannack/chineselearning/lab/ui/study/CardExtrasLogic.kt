@@ -49,7 +49,6 @@ val MINIMAX_VOICES = listOf(
     MiniMaxVoice("Chinese (Mandarin)_Cute_Spirit", "Cute Spirit (Female)"),
     MiniMaxVoice("Chinese (Mandarin)_Lyrical_Voice", "Lyrical Voice (Female)"),
     MiniMaxVoice("Chinese (Mandarin)_Kind-hearted_Antie", "Kind-hearted Auntie"),
-    MiniMaxVoice("Chinese (Mandarin)_News_Anchor", "News Anchor"),
     MiniMaxVoice("Chinese (Mandarin)_Radio_Host", "Radio Host"),
 )
 

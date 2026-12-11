@@ -36,7 +36,7 @@ export const DATES_SLOW_RATE = 0.75;
  */
 export const DATES_VOICES: readonly string[] = [
   DEFAULT_LESSON_VOICE, // Radio Host (male) — the app's voice
-  'Chinese (Mandarin)_News_Anchor', // female
+  'Chinese (Mandarin)_Kind-hearted_Antie', // female (News Anchor until Dec 2026: removed by ear)
   'Chinese (Mandarin)_Male_Announcer', // male
   'presenter_female', // female
 ];

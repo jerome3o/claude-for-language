@@ -20,6 +20,7 @@ import {
   isFixedRateVoice,
   parseStoredTtsConfig,
   providerRate,
+  REMOVED_MINIMAX_VOICES,
   usableOrder,
   clampConversationRate,
   conversationVoiceGender,
@@ -87,7 +88,8 @@ export async function ttsSettingsUpdatedAt(db: D1Database): Promise<{ updated_at
 /** The role a requested MiniMax voice plays: the app's own voice, or a speaker of a gender. */
 export function voiceRole(requested: string | undefined, config: TtsConfig): TtsVoiceRole {
   if (!requested || requested === config.providers.minimax.voices.default) return 'default';
-  return conversationVoice(requested)?.gender ?? (/female/i.test(requested) ? 'female' : /male/i.test(requested) ? 'male' : 'default');
+  const known = conversationVoice(requested)?.gender ?? REMOVED_MINIMAX_VOICES.find((v) => v.id === requested)?.gender;
+  return known ?? (/female/i.test(requested) ? 'female' : /male/i.test(requested) ? 'male' : 'default');
 }
 
 /**
@@ -122,7 +124,9 @@ export function conversationProviderVoice(
 ): { voice: string; rate: number; style?: string; emotion?: string } {
   const p = config.providers[provider];
   let voice: string;
-  if (req.voiceId && conversationVoiceProvider(req.voiceId) === provider) voice = req.voiceId;
+  // A voice removed by ear is still spoken as it is by MiniMax for an older app's request (its clip is cached).
+  const removed = !!req.voiceId && REMOVED_MINIMAX_VOICES.some((v) => v.id === req.voiceId);
+  if (req.voiceId && (conversationVoiceProvider(req.voiceId) === provider || (removed && provider === 'minimax'))) voice = req.voiceId;
   else {
     const gender = (req.voiceId && conversationVoiceGender(req.voiceId)) || voiceRole(req.voiceId, config);
     voice = p.voices[gender === 'female' || gender === 'male' ? gender : 'default'];
