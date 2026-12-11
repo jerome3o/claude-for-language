@@ -285,7 +285,7 @@ private fun SentenceToneChip(toneName: String, example: Boolean) {
 }
 
 @Composable
-private fun YouSaidHead(tone: YouSaidTone? = null, state: String? = null, label: String? = null) {
+private fun YouSaidHead(tone: YouSaidTone? = null, state: String? = null, label: String? = null, en: YouSaidEnglishView? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("You said", fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = Lab.colors.muted)
         if (tone != null && state != null) {
@@ -318,6 +318,7 @@ private fun YouSaidHead(tone: YouSaidTone? = null, state: String? = null, label:
                 Text(label ?: youSaidVerdictLabel(state), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = style.chipInk)
             }
         }
+        en?.let { YouSaidEnChip(it) }
     }
 }
 
@@ -381,7 +382,13 @@ fun YouSaidBox(
      * recogniser wrote characters that sound exactly like it — that word underlined, "heard as 编" under the pinyin.
      */
     restored: AnswerKey.RestoredSwap? = null,
+    /**
+     * "You said" in English (docs/STUDY_SESSION.md "You said in English"; the web's `YouSaid english`): a take that is a
+     * sentence gets the EN chip on the header, the English line under the pinyin, and its words open the explorer.
+     */
+    english: YouSaidEnglishArgs? = null,
 ) {
+    val en = rememberYouSaidEnglish(r.transcribedHanzi, expected ?: "", english)
     val device = if (r.isMatch) "match" else if (r.containsExpected) (if (sentence) "sentence" else "contains") else if (r.tonesOff) "close" else "miss"
     val state = claude?.state ?: device
     val diff = remember(r.transcribedHanzi, expected, state) {
@@ -405,9 +412,10 @@ fun YouSaidBox(
                 Text("You said", fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = Lab.colors.muted, modifier = Modifier.align(Alignment.CenterVertically))
                 expected?.let { Box(Modifier.align(Alignment.CenterVertically)) { SentenceWordPill(it) } }
                 Box(Modifier.align(Alignment.CenterVertically)) { SentenceToneChip(toned, sentenceExample) }
+                YouSaidEnChip(en, Modifier.align(Alignment.CenterVertically))
             }
-        } else if (waiting) YouSaidHead(tone, "checking", label = ReadTakeCheck.CHECKING)
-        else YouSaidHead(tone, state, label = claude?.let { ReadTakeCheck.CHIP[it.state] })
+        } else if (waiting) YouSaidHead(tone, "checking", label = ReadTakeCheck.CHECKING, en = en)
+        else YouSaidHead(tone, state, label = claude?.let { ReadTakeCheck.CHIP[it.state] }, en = en)
         Spacer(Modifier.size(4.dp))
         if (diff != null && diffLine != null) {
             DiffMarkedText(diff.cells(), 22.sp, tag = YOU_SAID_DIFF_TAG, label = AnswerDiff.label(diff, diffLine, AnswerDiff.YOU_SAID))
@@ -415,6 +423,13 @@ fun YouSaidBox(
             val marked = restored?.let { restoredHanzi(r.transcribedHanzi, it, Lab.colors.muted) }
             if (marked != null) {
                 Text(marked, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, textAlign = TextAlign.Center, modifier = Modifier.testTag(YOU_SAID_RESTORED_TAG))
+            } else if (en.eligible) {
+                // A sentence: each word opens the explorer (the study card's, by word — never a model).
+                dev.jeromeswannack.chineselearning.lab.ui.explorer.ExplorableText(
+                    r.transcribedHanzi, source = "study", context = expected,
+                    fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag(YOU_SAID_HANZI_TAG),
+                )
             } else {
                 Text(r.transcribedHanzi.ifEmpty { "…" }, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Medium, color = Lab.colors.ink, textAlign = TextAlign.Center)
             }
@@ -433,6 +448,8 @@ fun YouSaidBox(
                 Text("${restored.word} — ${AnswerKey.restoredHint(restored)}", fontSize = 13.sp, lineHeight = 18.sp, color = Lab.colors.muted, textAlign = TextAlign.Center)
             }
         }
+        // What he said, in English (the EN chip on).
+        YouSaidEnLine(en)
         // ONE line: what differs (the slim diff), else Claude's one-line reason.
         (diffLine ?: claude?.reason?.reason?.takeIf { it.isNotBlank() })?.let { line ->
             Spacer(Modifier.size(6.dp))
@@ -454,6 +471,7 @@ fun YouSaidBox(
 /** Claude's verdict on a read take the device couldn't accept (core ReadTakeCheck): the box's state + its reason. */
 data class ReadTakeClaude(val state: String, val reason: ReadTakeCheck.Reason)
 
+const val YOU_SAID_HANZI_TAG = "you-said-hanzi"
 const val YOU_SAID_REASON_TAG = "you-said-reason"
 const val YOU_SAID_TIP_TAG = "you-said-tip"
 const val YOU_SAID_DIFF_TAG = "you-said-diff"
@@ -540,13 +558,13 @@ private fun spokenCellKind(mark: SpokenAnswerResult.Mark): String = when (mark) 
  * the answer's character in grey; the words around a contained answer muted. Drawn by [DiffMarkedText].
  */
 @Composable
-private fun SpokenMarkedText(r: SpokenAnswerResult.Result, fontSize: androidx.compose.ui.unit.TextUnit) =
-    SpokenMarkedCells(r.chars, fontSize)
+private fun SpokenMarkedText(r: SpokenAnswerResult.Result, fontSize: androidx.compose.ui.unit.TextUnit, onCellTap: ((Int) -> Unit)? = null) =
+    SpokenMarkedCells(r.chars, fontSize, onCellTap = onCellTap)
 
 @Composable
-internal fun SpokenMarkedCells(chars: List<SpokenAnswerResult.Cell>, fontSize: androidx.compose.ui.unit.TextUnit, tag: String = SPOKEN_RESULT_HANZI_TAG) =
+internal fun SpokenMarkedCells(chars: List<SpokenAnswerResult.Cell>, fontSize: androidx.compose.ui.unit.TextUnit, tag: String = SPOKEN_RESULT_HANZI_TAG, onCellTap: ((Int) -> Unit)? = null) =
     // The row merges its parts under ONE sentence that names every mark (core SpokenAnswerResult.label).
-    DiffMarkedText(chars.map { DiffCell(it.char, spokenCellKind(it.mark)) }, fontSize, tag = tag, label = "")
+    DiffMarkedText(chars.map { DiffCell(it.char, spokenCellKind(it.mark)) }, fontSize, tag = tag, label = "", onCellTap = onCellTap)
 
 /** The study card's own facts for the row's target (`SpokenResultRow` `target`; the web's `SpokenTargetProps`). */
 data class SpokenTargetArgs(
@@ -682,6 +700,11 @@ fun SpokenResultRow(
      * ("Tones: 只 should be zhǐ (3rd)").
      */
     toneCheck: ToneCheckRowArgs? = null,
+    /**
+     * "You said" in English (docs/STUDY_SESSION.md "You said in English"; the web's `YouSaidRow english`): a take that
+     * is a sentence gets the EN chip beside the row's chip, the English line under it, and its words open the explorer.
+     */
+    english: YouSaidEnglishArgs? = null,
 ) {
     val tr = remember(target, transcript, correct, verdict) {
         target?.let { ProductionSentence.spokenTarget(it.cardType, correct, it.pinyin, it.alternatives, transcript, verdict, it.example) }
@@ -709,6 +732,20 @@ fun SpokenResultRow(
     val pinyin = if (showHanzi && (compact == null || compact.pinyin) && (tr?.showTarget != true || hisPinyin)) fullPinyin else ""
     val toggleHisPinyin: (() -> Unit)? = if (tr != null && tr.showTarget && fullPinyin.isNotEmpty()) {
         { target?.onHisPinyin?.invoke(!hisPinyin, tr.target.kind); hisPinyin = !hisPinyin }
+    } else null
+    // "You said" in English: only where the row shows what he said.
+    val en = rememberYouSaidEnglish(if (compact != null && !compact.transcript) "" else transcript, correct, english)
+    // A sentence's words open the explorer (by word, the device's words; no model) — unless a tap on what he said already
+    // shows his pinyin (a target line). Characters he left out (grey, MISSING) are not his words: not tappable.
+    val explore = if (en.eligible) dev.jeromeswannack.chineselearning.lab.ui.explorer.rememberExplorerTap("study", context = correct) else null
+    val saidCells = r.chars
+    val onCellTap: ((Int) -> Unit)? = if (en.eligible && toggleHisPinyin == null && explore != null) { i ->
+        val cell = saidCells.getOrNull(i)
+        if (cell != null && cell.mark != SpokenAnswerResult.Mark.MISSING) {
+            val said = saidCells.filter { it.mark != SpokenAnswerResult.Mark.MISSING }.joinToString("") { it.char }
+            val at = saidCells.take(i).count { it.mark != SpokenAnswerResult.Mark.MISSING }
+            dev.jeromeswannack.chineselearning.lab.ui.explorer.TapWord.itemAt(said, at)?.let(explore)
+        }
     } else null
     // A failed tone check: the row is ≈ (tones only) / ✗ whatever the transcript said, and its chip says why.
     val toneFail = toneCheck?.state?.result?.takeIf { !it.pass }
@@ -765,8 +802,8 @@ fun SpokenResultRow(
                 if (tr != null) {
                     // The card's word's place in a picked example: bold (weight only; the marks stay colour).
                     val cells = r.chars.mapIndexed { i, c -> DiffCell(c.char, spokenCellKind(c.mark), bold = tr.chars.getOrNull(i)?.word == true) }
-                    DiffMarkedText(cells, if (compact != null) 17.sp else 22.sp, tag = SPOKEN_RESULT_HANZI_TAG, label = "")
-                } else SpokenMarkedText(r, if (compact != null) 17.sp else 22.sp)
+                    DiffMarkedText(cells, if (compact != null) 17.sp else 22.sp, tag = SPOKEN_RESULT_HANZI_TAG, label = "", onCellTap = onCellTap)
+                } else SpokenMarkedText(r, if (compact != null) 17.sp else 22.sp, onCellTap = onCellTap)
             }
             if (pinyin.isNotBlank()) {
                 if (diff != null) DiffPinyinLine(diff, transcript, Modifier.align(Alignment.CenterVertically), fontSize = if (compact != null) 13.sp else 14.sp, tag = SPOKEN_RESULT_PINYIN_TAG)
@@ -812,6 +849,9 @@ fun SpokenResultRow(
                 Spacer(Modifier.width(3.dp))
                 Text(r.chip, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = style.chipInk, textAlign = TextAlign.Center)
             }
+            YouSaidEnChip(en, Modifier.align(Alignment.CenterVertically))
+            // What he said, in English (the EN chip on): a line of its own.
+            YouSaidEnLine(en)
         }
         if (sides) Box(Modifier.size(RESULT_ACTION_TARGET), contentAlignment = Alignment.Center) {
             coach?.let { YouSaidRound(Icons.Rounded.Edit, YOU_SAID_COACH_LABEL, tone, YOU_SAID_COACH_TAG, it) }

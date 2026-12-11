@@ -15,6 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -148,6 +152,8 @@ fun DiffMarkedText(
     fontWeight: FontWeight = FontWeight.Medium,
     /** The node's content description (default: [diffCellsLabel]; "" = none — a parent row that merges says it all). */
     label: String? = null,
+    /** A tap on a cell (its index in [cells]) — "You said" sentences open the tapped word in the explorer. */
+    onCellTap: ((Int) -> Unit)? = null,
 ) {
     val colors = Lab.colors
     val text = remember(cells, accepted, colors) {
@@ -168,12 +174,28 @@ fun DiffMarkedText(
         }
     }
     val description = label ?: remember(cells) { diffCellsLabel(cells) }
+    var layout by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val tap = onCellTap?.let { onTap ->
+        Modifier.pointerInput(cells, onTap) {
+            detectTapGestures(onTap = tap@{ pos ->
+                val l = layout ?: return@tap
+                // The UTF-16 offset under the finger → the cell it falls in.
+                val offset = l.getOffsetForPosition(pos)
+                var at = 0
+                for ((i, c) in cells.withIndex()) {
+                    if (offset < at + c.text.length) { onTap(i); return@tap }
+                    at += c.text.length
+                }
+            })
+        }
+    } ?: Modifier
     Text(
         text,
         fontSize = fontSize,
         lineHeight = fontSize * 1.45f,
         fontWeight = fontWeight,
-        modifier = (if (description.isEmpty()) modifier else modifier.semantics { contentDescription = description }).testTag(tag),
+        onTextLayout = { layout = it },
+        modifier = (if (description.isEmpty()) modifier else modifier.semantics { contentDescription = description }).then(tap).testTag(tag),
     )
 }
 
