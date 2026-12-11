@@ -52,7 +52,7 @@ class ToneCheckScreenshots : LabScreenshotTest() {
         result = ToneCheck.judge("Success", listOf(zhi, ToneCheck.CharScore("有", 96.0, "None", true, 97.0, 95.0, 3)), ToneCheck.FUSSY, listOf("zhǐ", "yǒu")),
     )
     private val toneOff = judged(ToneCheck.CharScore("只", 62.0, "None", true, 95.0, 41.0, 3))
-    private val nearMiss = judged(ToneCheck.CharScore("只", 83.0, "None", true, 96.0, 70.0, 3))
+    private val nearMiss = judged(ToneCheck.CharScore("只", 81.0, "None", true, 96.0, 70.0, 3)) // under its 82 line (a 3rd tone), over Normal's 80
     private val allRight = judged(ToneCheck.CharScore("只", 93.0, "None", true, 97.0, 90.0, 3))
     private val notChecked = ToneCheckUi("unchecked", "只有", ToneCheck.FUSSY, reason = "timeout", ms = 4000)
 

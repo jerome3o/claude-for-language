@@ -37,7 +37,7 @@ class ToneCheckFlowTest {
     private var calls = mutableListOf<String>()
     private var sentTones = mutableListOf<String>()
     private var answer: suspend () -> PronunciationAssessDto = {
-        PronunciationAssessDto(true, "Success", 90.0, listOf(CharScoreDto("只", 84.0, "None", true), CharScoreDto("有", 97.0, "None", true)))
+        PronunciationAssessDto(true, "Success", 90.0, listOf(CharScoreDto("只", 81.0, "None", true), CharScoreDto("有", 97.0, "None", true)))
     }
 
     @Before

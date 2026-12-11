@@ -113,14 +113,16 @@ describe('the stats', () => {
   it('rates how often the current Fussy rule fails a side', () => {
     const row = (score: number, final: number) => ({
       recognition: 'Success',
-      expected_tones: '4 4',
-      char_scores: JSON.stringify([{ char: '睡', score, error: 'None', tone_suspect: true, final_score: final }, { char: '觉', score: 95, error: 'None' }]),
+      expected_tones: '2 4',
+      char_scores: JSON.stringify([{ char: '学', score, error: 'None', tone_suspect: true, final_score: final }, { char: '校', score: 95, error: 'None' }]),
     });
-    const s = sideStats([row(82, 77), row(82, 60)]);
+    // 学 (2nd) before a 4th: its line is 87, and the final's 76 — 85 with a final of 77 passes, of 60 fails.
+    const s = sideStats([row(85, 77), row(85, 60)]);
     expect(s.rows).toBe(2);
     expect(s.fussy_fail_rate).toBe(0.5);
     expect(s.fussy_tone_flag_rate).toBe(0.25);
-    expect(s.by_tone['4'].n).toBe(4);
+    expect(s.by_tone['2'].n).toBe(2);
+    expect(s.by_tone['4'].n).toBe(2);
   });
 });
 
