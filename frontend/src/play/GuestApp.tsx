@@ -254,8 +254,14 @@ export function GuestApp() {
               🎙 <strong>{game.host_name}’s phone is recording the audio of this game</strong> — so they can listen back to how they did. Only they can play it.
             </p>
           )}
+          {game.transcribed && (
+            <p className="pl-recording" role="note" data-testid="play-transcript-notice">
+              📝 <strong>What’s said in this game is transcribed on {game.host_name}’s phone</strong>
+              {game.chinese_only ? ' — to catch English (it’s a Chinese-only game) and' : ' —'} to give {game.host_name} feedback on their Chinese. One phone in a room: it may pick up you and anyone nearby.
+            </p>
+          )}
           <p className="ip-muted" data-testid="play-kept-notice">
-            Nothing is installed and you don’t need an account. Your name, your answers in this game{game.record ? ' and the audio recording' : ''} are kept in {game.host_name}’s account. Nothing else.
+            Nothing is installed and you don’t need an account. {keptLine(game)} are kept in {game.host_name}’s account. Nothing else.
           </p>
           <div className="pl-footer">
             <button
@@ -299,11 +305,20 @@ export function GuestApp() {
             sendPose={room.sendPose}
             active
             doneNote={`${game.host_name} keeps the result. Thanks for playing!`}
+            inPerson
           />
         </TileErrorBoundary>
       </div>
     </div>
   );
+}
+
+/** "Your name, your answers in this game, the audio recording and its transcript" — exactly what is kept. */
+function keptLine(game: Pick<PlayGameInfo, 'record' | 'transcribed'>): string {
+  const parts = ['Your name', 'your answers in this game'];
+  if (game.record) parts.push('the audio recording');
+  if (game.transcribed) parts.push(game.record ? 'its transcript' : 'the transcript of what’s said');
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 function GuestShell({ children }: { children: ReactNode }) {

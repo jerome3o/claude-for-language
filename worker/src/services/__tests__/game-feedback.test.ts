@@ -95,3 +95,19 @@ describe('🎲 game feedback: the job', () => {
     expect(fakeGameFeedback([{ id: 'x', kind: 'speech', heard: '好的' }])).toEqual([{ id: 'x', natural: true, better_hanzi: '', better_english: '', hint: '' }]);
   });
 });
+
+describe('🎲 game feedback in person (🤝 one phone in a room)', () => {
+  it('the prompt says one phone heard everyone; a round from the host is kept under the game and its safety net says in person', async () => {
+    const { GAME_FEEDBACK_SYSTEM, GAME_FEEDBACK_SYSTEM_IN_PERSON } = await import('../calls/game-feedback');
+    expect(GAME_FEEDBACK_SYSTEM_IN_PERSON).not.toBe(GAME_FEEDBACK_SYSTEM);
+    expect(GAME_FEEDBACK_SYSTEM_IN_PERSON).toContain('in person with someone');
+    expect(GAME_FEEDBACK_SYSTEM_IN_PERSON).toContain('ONE phone heard the whole game');
+    expect(GAME_FEEDBACK_SYSTEM_IN_PERSON).toContain('Never correct what is most likely a mishearing');
+    const r = pickGameRound({ session_id: 's1', activity_id: 'bill-dinner', activity_title: 'Fight to pay the bill', round: 0, heard: '我们乱去吃饭', english: ['how much is it'] });
+    if (!('round' in r)) throw new Error('bad');
+    expect(await recordGameRound(env(), { id: 'game-1', lesson_id: null, inPerson: true }, 'host-user', r.round)).toEqual({ verdict: 'later', waiting: 2 });
+    expect(sent).toEqual([{ body: { kind: 'game_feedback', callId: 'game-1', inPerson: true }, opts: { delaySeconds: 600 } }]);
+    expect(db.rows('SELECT call_id, user_id FROM call_game_feedback')).toEqual([{ call_id: 'game-1', user_id: 'host-user' }, { call_id: 'game-1', user_id: 'host-user' }]);
+    expect(await runGameFeedback(env(), 'game-1', {}, { inPerson: true })).toEqual({ done: 2, failed: 0 });
+  });
+});

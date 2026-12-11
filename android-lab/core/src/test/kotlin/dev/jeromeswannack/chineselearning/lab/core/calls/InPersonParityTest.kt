@@ -24,6 +24,29 @@ class InPersonParityTest {
         assertEquals(root["host"]!!.jsonPrimitive.content, InPerson.HOST)
         assertEquals(root["guest"]!!.jsonPrimitive.content, InPerson.GUEST)
         assertEquals(root["path"]!!.jsonPrimitive.content, InPerson.GUEST_PATH)
+        assertEquals(root["someone"]!!.jsonPrimitive.content, InPerson.SOMEONE)
+        assertEquals(root["caveat"]!!.jsonPrimitive.content, InPerson.ENGLISH_CAVEAT)
+    }
+
+    @Test fun roundToSend() {
+        val j = CallActivities.json
+        val sends = root["sends"]!!.jsonArray
+        var some = 0
+        for (c in sends) {
+            val o = c.jsonObject
+            val s = ActivitySession(
+                spec = CallActivities.find(o["spec_id"]!!.jsonPrimitive.content)!!,
+                results = o["results"]!!.jsonArray.map { j.decodeFromJsonElement(ActivityRoundResult.serializer(), it) },
+                english = o["english"]!!.jsonArray.map { j.decodeFromJsonElement(GameEnglishFlag.serializer(), it) },
+            )
+            val want = o["out"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.jsonObject?.let { w ->
+                GameFeedback.ToSend(w["heard"]!!.jsonPrimitive.content, w["english"]!!.jsonArray.map { it.jsonPrimitive.content })
+            }
+            val got = InPerson.roundToSend(s, o["round"]!!.jsonPrimitive.content.toInt(), o["speech"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertEquals(want, got, "roundToSend $o")
+            if (got != null) some++
+        }
+        kotlin.test.assertTrue(some > 20, "some $some")
     }
 
     @Test fun guestLinks() {
@@ -44,9 +67,11 @@ class InPersonParityTest {
     }
 
     @Test fun parsesTheRoom() {
-        val w = InPerson.parseServer("""{"type":"welcome","side":"host","server_time":5,"game":{"activity_id":"describe-food-1","title":"T","title_zh":null,"emoji":"🎯","summary":"S","guest_role":"Guesser","host_name":"J","record":true},"lobby":{"status":"waiting","guest_here":true,"guest_ready":false,"guest_name":"Li","knocks":1,"host_here":true},"session":null}""")
+        val w = InPerson.parseServer("""{"type":"welcome","side":"host","server_time":5,"game":{"activity_id":"describe-food-1","title":"T","title_zh":null,"emoji":"🎯","summary":"S","guest_role":"Guesser","host_name":"J","record":true,"chinese_only":true,"transcribed":true},"lobby":{"status":"waiting","guest_here":true,"guest_ready":false,"guest_name":"Li","knocks":1,"host_here":true},"session":null}""")
         assertIs<InPerson.ServerMessage.Welcome>(w)
         assertEquals("Guesser", w.game?.guestRole)
+        assertEquals(true, w.game?.chineseOnly)
+        assertEquals(true, w.game?.transcribed)
         assertEquals(1, w.lobby.knocks)
         assertNull(w.session)
         assertEquals(InPerson.ServerMessage.Refused("taken"), InPerson.parseServer("""{"type":"refused","reason":"taken"}"""))

@@ -283,5 +283,5 @@ export async function handleCallQueueMessage(env: Env, body: CallProcessingMessa
   else if (body.kind === 'report') await processReport(env, body.callId);
   else if (body.kind === 'lesson_report') await processLessonReport(env, body.lessonId);
   else if (body.kind === 'prepare_activities') await runPrepareJob(env, body.jobId);
-  else if (body.kind === 'game_feedback') await runGameFeedback(env, body.callId);
+  else if (body.kind === 'game_feedback') await runGameFeedback(env, body.callId, {}, { inPerson: body.inPerson === true });
 }

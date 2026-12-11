@@ -13,6 +13,7 @@ import { TileErrorBoundary } from '../components/calls/TileErrorBoundary';
 import { GameResult, InviteCard, RecordingBar, RecordingPlayer } from '../components/inPerson/InPersonParts';
 import { deleteInPersonGame, endInPersonGame, getInPersonGame, joinInPersonGame, newInPersonLink, playSocketUrl, type InPersonGame } from '../api/inPerson';
 import { usePlayRoom } from '../hooks/usePlayRoom';
+import { roundKey, useGameEnglishCheck } from '../hooks/useGameEnglishCheck';
 import { startRecording, stopRecording } from '../services/inPerson/recording';
 import { track } from '../services/analytics';
 import { linkKey } from './InPersonPage';
@@ -84,6 +85,41 @@ export function InPersonGamePage() {
 
   // Leaving the page stops the recording (it is kept and uploaded).
   useEffect(() => () => void stopRecording(), []);
+
+  // 🇬🇧 / 🎲 Chinese only & game feedback (docs/IN_PERSON_GAMES.md): in a scored game this phone's mic — ONE mic in a room,
+  // hearing both people — streams for the English check and each round's ✓ / ●; its own stream (the recording, if any, has
+  // another), closed when the game isn't being played.
+  const scored = !!session && session.spec.kind !== 'roleplay' && session.spec.kind !== 'review';
+  const listen = playing && !ended && scored;
+  const [listenTrack, setListenTrack] = useState<MediaStreamTrack | null>(null);
+  useEffect(() => {
+    if (!listen || !navigator.mediaDevices?.getUserMedia) return;
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    navigator.mediaDevices
+      .getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } })
+      .then((s) => {
+        if (cancelled) return s.getTracks().forEach((t) => t.stop());
+        stream = s;
+        setListenTrack(s.getAudioTracks()[0] ?? null);
+      })
+      .catch(() => setListenTrack(null));
+    return () => {
+      cancelled = true;
+      stream?.getTracks().forEach((t) => t.stop());
+      setListenTrack(null);
+    };
+  }, [listen]);
+  const gameCheck = useGameEnglishCheck({
+    session,
+    me: IN_PERSON_HOST,
+    live: listen,
+    micTrack: listenTrack,
+    micOn: !!listenTrack,
+    act: room.act,
+    isStudent: true,
+    inPersonGameId: game?.id,
+  });
 
   const end = async () => {
     if (ending) return;
@@ -158,6 +194,9 @@ export function InPersonGamePage() {
         </div>
         <h1 className="ip-h1">🎉 {game.guest_name ? `Played with ${game.guest_name}` : 'Game over'}</h1>
         <GameResult summary={summary} stars={stars} />
+        {summary && summary.played > 0 && game.kind !== 'roleplay' && (
+          <p className="ip-muted" data-testid="in-person-feedback-note">🎲 Feedback on what you said — a more natural way, English → Chinese — is written in a minute or two: 🎲 Pick a game → this game’s 🕘 History.</p>
+        )}
         {game.record && (
           <section className="ip-section">
             <h2>🎙 The recording</h2>
@@ -253,7 +292,10 @@ export function InPersonGamePage() {
                 poses={room.poseBus}
                 sendPose={room.sendPose}
                 active
-                doneNote="Kept in your games in person — with the recording."
+                doneNote={`Kept in your games in person${game.record ? ' — with the recording' : ''}. Feedback on what you said comes in the game’s 🕘 History.`}
+                englishCheck={gameCheck.state}
+                roundVerdict={gameCheck.verdicts[roundKey(session!.session_id, session!.round)] ?? null}
+                inPerson
               />
             </TileErrorBoundary>
           </div>

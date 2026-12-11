@@ -21,7 +21,7 @@ object GameEnglish {
 
     /** `ENGLISH_RULE_CALL`. */
     val RULE_CALL = Rule(2, 0.5, 5)
-    /** `ENGLISH_RULE_IN_PERSON` (follow-up: the in-person host phone). */
+    /** `ENGLISH_RULE_IN_PERSON` (the in-person host phone: one mic in a room). */
     val RULE_IN_PERSON = Rule(3, 0.7, 9)
 
     /** `MAX_ENGLISH_TEXT`. */

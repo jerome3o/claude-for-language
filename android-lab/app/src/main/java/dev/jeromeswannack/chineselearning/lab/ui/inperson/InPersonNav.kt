@@ -97,14 +97,14 @@ class InPersonListViewModel(private val app: LabApp) : ViewModel() {
         }
     }
 
-    fun start(activityId: String, record: Boolean, go: (String) -> Unit) {
+    fun start(activityId: String, record: Boolean, chineseOnly: Boolean = false, go: (String) -> Unit) {
         if (_ui.value.starting) return
         _ui.update { it.copy(starting = true, startError = null) }
         viewModelScope.launch {
-            runCatching { app.repo.api.createInPersonGame(activityId, record) }
+            runCatching { app.repo.api.createInPersonGame(activityId, record, chineseOnly) }
                 .onSuccess { r ->
                     InPersonLinks.put(r.game.id, InPerson.guestLink(r.app_url ?: DEFAULT_APP_URL, r.token))
-                    app.analytics.track("in_person.start", mapOf("activity_kind" to r.game.kind, "record" to record))
+                    app.analytics.track("in_person.start", mapOf("activity_kind" to r.game.kind, "record" to record, "chinese_only" to chineseOnly))
                     app.haptics.tick()
                     _ui.update { it.copy(starting = false) }
                     go(r.game.id)
@@ -135,7 +135,7 @@ private fun InPersonListRoute(nav: LabNav) {
         ui.copy(gameHistory = gameHistory),
         InPersonListActions(
             onBack = nav::back,
-            onStart = { id, record -> vm.start(id, record) { gameId -> nav.open("/in-person/${Routes.seg(gameId)}") } },
+            onStart = { id, record, chineseOnly -> vm.start(id, record, chineseOnly) { gameId -> nav.open("/in-person/${Routes.seg(gameId)}") } },
             onOpen = { g -> nav.open("/in-person/${Routes.seg(g.id)}") },
             onCategory = { c, n -> nav.app.analytics.track("call.games_menu_open", mapOf("category" to c, "count" to n)) },
             onOpenGames = { historyScope.launch { dev.jeromeswannack.chineselearning.lab.ui.calls.loadGameHistory(nav.app) } },
@@ -155,6 +155,32 @@ class InPersonGameViewModel(private val app: LabApp, private val id: String) : V
     /** The host stopped the recording on purpose: don't start it again by itself. */
     var recStopped = false
         private set
+
+    /**
+     * 🇬🇧 / 🎲 Chinese only & game feedback in person (docs/IN_PERSON_GAMES.md): in a scored game this phone's mic — ONE mic
+     * in a room, hearing both people — streams for the English check (the stricter rule; the room writes the flags as
+     * "someone"'s) and each finished round's ✓ / ● (the details land in the game's 🕘 history). Its own capture
+     * ([MicTap]'s AudioRecord), beside the recording; started once the microphone may be used ([micAllowed]).
+     */
+    private val mic = dev.jeromeswannack.chineselearning.lab.data.calls.rtc.MicTap()
+    private val check = dev.jeromeswannack.chineselearning.lab.data.calls.GameEnglishCheck(app, mic, viewModelScope, send = { a -> act(a) }, inPersonGameId = id)
+    val englishState: StateFlow<String> = check.state
+    val verdicts: StateFlow<Map<String, String>> = check.verdicts
+    private var micAllowed = false
+
+    /** The microphone may be used now (RECORD_AUDIO granted): listen while a scored game is played. */
+    fun allowMic(granted: Boolean) {
+        micAllowed = granted
+        listen()
+    }
+
+    private fun listen() {
+        val u = _ui.value
+        val s = u.session
+        val playing = u.lobby?.status == "playing" && s != null && !u.ended
+        val scored = s != null && s.spec.kind != dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.ROLEPLAY && s.spec.kind != dev.jeromeswannack.chineselearning.lab.core.calls.ActivityKinds.REVIEW
+        check.update(s, live = playing && scored, micOn = micAllowed, myId = InPerson.HOST, student = true)
+    }
 
     init {
         viewModelScope.launch {
@@ -189,11 +215,13 @@ class InPersonGameViewModel(private val app: LabApp, private val id: String) : V
                         }
                         else -> Unit
                     }
+                    listen()
                 }
             },
             onStatus = { open, fatal -> _ui.update { it.copy(connected = open, fatal = fatal ?: it.fatal) } },
             onEnded = {
                 viewModelScope.launch {
+                    check.release()
                     recStopped = true
                     recorder.stop()
                     app.scheduleBackgroundUpload()
@@ -246,6 +274,7 @@ class InPersonGameViewModel(private val app: LabApp, private val id: String) : V
 
     fun end() {
         viewModelScope.launch {
+            check.release()
             recStopped = true
             recorder.stop()
             app.scheduleBackgroundUpload()
@@ -311,6 +340,7 @@ class InPersonGameViewModel(private val app: LabApp, private val id: String) : V
     }
 
     override fun onCleared() {
+        check.release()
         socket?.close()
         runCatching { player?.release() }
         // Leaving the game stops the recording (it is kept and uploaded).
@@ -340,13 +370,24 @@ private fun InPersonGameRoute(nav: LabNav, id: String) {
     LaunchedEffect(playing, ui.game?.record) {
         if (playing && ui.game?.record == true && !ui.recording && !vm.recStopped) record()
     }
+    // 🇬🇧 / 🎲 The English check and game feedback listen once the microphone may be used (asked with the recording, or
+    // here for a game that doesn't record).
+    val listenPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> vm.allowMic(granted) }
+    LaunchedEffect(playing) {
+        if (!playing) return@LaunchedEffect
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.allowMic(true)
+        else if (ui.game?.record != true) listenPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    LaunchedEffect(ui.recording) { if (ui.recording) vm.allowMic(true) }
+    val englishState by vm.englishState.collectAsStateWithLifecycle()
+    val verdicts by vm.verdicts.collectAsStateWithLifecycle()
     // The recording clock ticks once a second.
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(ui.recording) {
         while (ui.recording && isActive) { delay(1000); tick++ }
     }
     InPersonGameScreen(
-        ui,
+        ui.copy(englishCheck = englishState, roundVerdict = ui.session?.let { verdicts[dev.jeromeswannack.chineselearning.lab.data.calls.GameEnglishCheck.key(it.sessionId, it.round)] }),
         InPersonGameActions(
             onBack = nav::back,
             onEnd = vm::end,

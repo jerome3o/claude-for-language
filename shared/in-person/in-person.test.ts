@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { findActivity, reduceActivity } from '../call-activities';
+import { findActivity, reduceActivity, type ActivitySpec } from '../call-activities';
 import {
   IN_PERSON_GUEST,
   IN_PERSON_HOST,
+  IN_PERSON_SOMEONE,
+  attributeInPersonEnglish,
+  inPersonRoundToSend,
   firstName,
   guestLink,
   inPersonGames,
@@ -120,5 +123,48 @@ describe('in-person games', () => {
     expect(lobbyLine(l, { record: true })).toMatch(/open the link/);
     expect(lobbyLine({ ...l, guest_here: true, guest_name: 'Li' }, { record: true })).toMatch(/Li opened the link/);
     expect(lobbyLine({ ...l, status: 'ended' }, { record: false })).toMatch(/ended/);
+  });
+});
+
+describe('🇨🇳 Chinese only & 🎲 game feedback in person', () => {
+  const spec = findActivity('bill-dinner') as ActivitySpec;
+  const start = (chineseOnly: boolean) => startInPerson(spec, { sessionId: 's1', hostName: 'Jerome', guestName: 'Ana', now: 1, chineseOnly });
+
+  it('starts Chinese only when asked, with "someone" to say the flags', () => {
+    expect(start(true)).toMatchObject({ chinese_only: true, english: [], names: { host: 'Jerome', guest: 'Ana', someone: 'someone' } });
+    const off = start(false);
+    expect(off.chinese_only).toBeUndefined();
+    expect(off.names).toEqual({ host: 'Jerome', guest: 'Ana' });
+  });
+
+  it('English and its dismiss pass the shape check; bad shapes don’t', () => {
+    expect(sanitizePlayAction({ type: 'english', text: 'how much', words: 2 })).toEqual({ type: 'english', text: 'how much', words: 2 });
+    expect(sanitizePlayAction({ type: 'english', text: 'how much' })).toBeNull();
+    expect(sanitizePlayAction({ type: 'english', text: 'x'.repeat(300), words: 2 })).toBeNull();
+    expect(sanitizePlayAction({ type: 'english_dismiss', id: 'en3' })).toEqual({ type: 'english_dismiss', id: 'en3' });
+    expect(sanitizePlayAction({ type: 'english_dismiss', id: 3 })).toBeNull();
+  });
+
+  it('the host’s flag is “someone”’s; other changes untouched', () => {
+    const s = start(true);
+    const next = reduceActivity(s, { type: 'english', text: 'how do you say', words: 3 }, IN_PERSON_HOST, 5)!;
+    const out = attributeInPersonEnglish(s, next);
+    expect(out.english).toEqual([expect.objectContaining({ by: IN_PERSON_SOMEONE, text: 'how do you say' })]);
+    expect(attributeInPersonEnglish(next, next)).toBe(next);
+  });
+
+  it('a finished round sends everything the phone heard, his typed answer and the round’s kept flags', () => {
+    const s = {
+      spec,
+      results: [{ round: 0, correct: true }, { round: 1, correct: null, skipped: true }],
+      english: [
+        { id: 'e1', round: 0, by: IN_PERSON_SOMEONE, text: 'how much', words: 2, at: 1 },
+        { id: 'e2', round: 0, by: IN_PERSON_SOMEONE, text: 'noise', words: 2, at: 2, dismissed_by: 'guest' },
+        { id: 'e3', round: 1, by: IN_PERSON_SOMEONE, text: 'other round', words: 2, at: 3 },
+      ],
+    };
+    expect(inPersonRoundToSend(s, 0, [' 这次我请客 ', '不用不用'])).toEqual({ heard: '这次我请客 不用不用', english: ['how much'] });
+    expect(inPersonRoundToSend(s, 1, ['我'])).toBeNull();
+    expect(inPersonRoundToSend({ ...s, english: [] }, 0, [])).toBeNull();
   });
 });

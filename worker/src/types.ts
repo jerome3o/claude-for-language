@@ -164,7 +164,7 @@ export type CallProcessingMessage =
   // Prepared in-call activities for the next lesson (services/prepared-activities/run.ts).
   | { kind: 'prepare_activities'; jobId: string }
   // 🎲 Game feedback: every waiting item of the call in one model call (services/calls/game-feedback.ts).
-  | { kind: 'game_feedback'; callId: string };
+  | { kind: 'game_feedback'; callId: string; /** 🤝 an in-person game's id (callId), one phone in a room */ inPerson?: boolean };
 
 /** Background generation of a quest world (one Claude call + repair rounds). */
 export interface PictureHuntJobMessage {

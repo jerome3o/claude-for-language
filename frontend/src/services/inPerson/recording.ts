@@ -89,6 +89,21 @@ export async function prepareMic(gameId: string): Promise<boolean> {
   }
 }
 
+/**
+ * Ask for the microphone without recording (from the Start tap — the permission prompt needs one on some phones): the game
+ * then listens for 🇬🇧 English / 🎲 game feedback with its own stream. The stream is closed again at once.
+ */
+export async function askMic(): Promise<boolean> {
+  if (!navigator.mediaDevices?.getUserMedia) return false;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+    s.getTracks().forEach((t) => t.stop());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Start recording the game (asks for the microphone if it isn't open yet). Returns whether it records. */
 export async function startRecording(gameId: string): Promise<boolean> {
   if (active?.gameId === gameId && active.recorder && active.recorder.state !== 'inactive') return true;
