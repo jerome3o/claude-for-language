@@ -19,3 +19,20 @@ A take made and played: ▶ Play it again / ↻ Try again, ✓ Use this enabled.
 
 ![After Use this](web-06-after-use.png)
 ✓ Use this: the sheet closes and the sentence plays its new clip.
+
+## Lab app (Roborazzi, `ListeningSpeedScreenshots`, `SentenceNewAudioTest`)
+
+![Lab: Listening speed, As made](lab-01-listening-as-made.png)
+Settings → Study → Listening speed, default "As made".
+
+![Lab: Listening speed with Speed up slowly](lab-02-listening-speed-up.png)
+63 % after one step, "Speed up slowly" on, its max slider.
+
+![Lab: the sentence menu](lab-03-menu.png)
+The sentence's long-press menu with 🔁 New audio.
+
+![Lab: the picker](lab-04-picker.png)
+The voice + speed picker (footer: Back · ✓ Use this, off until there is a take).
+
+![Lab: a take ready](lab-05-take.png)
+A take ready: Play it again / Try again, ✓ Use this; the note says it plays at his listening speed.
