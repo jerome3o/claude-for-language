@@ -13,3 +13,6 @@ The player's header shows the same badge beside the lesson kind.
 
 ![Lab list](say-06-list-badge.png)
 Lab app (Roborazzi `say-06-list-badge`): the same badge in the native lessons list.
+
+![Lab player header](say-01-player-header-lab.png)
+Lab app (Roborazzi `say-01-listening`): the badge under the title in the player header, during a turn.
