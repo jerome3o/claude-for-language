@@ -240,6 +240,10 @@ export const ANALYTICS_EVENTS = {
   'call.draw_end': e('calls', '✏️ Draw what I say: a picture’s score was final (it moved on; sent once, by the describer’s device; round = 0-based; right / total = checklist items ticked right; role = describer | solo).', ['round', 'right', 'total', 'role']),
   'call.games_menu_open': e('calls', '🎲 Games menu: a category of in-call games was opened (category = social | food | shopping | transport | home | health | services | school_work | seasons | travel | drills | search; count = games in it).', ['category', 'count']),
   'call.game_best': e('calls', '🎲 A new best at an in-call game (shown on the round end / results; activity_kind; stars = 1–3; role = a | b | solo — the side of this device).', ['activity_kind', 'stars', 'role']),
+  'call.guest_link_created': e('calls', '🔗 Guest links: the host made a link for someone without an account to join this call (max_guests = 1–4 people it admits; where = prejoin | in_call | calls_page).', ['max_guests', 'where']),
+  'call.guest_link_action': e('calls', '🔗 Guest links: the host acted on the link or a guest (action = copy | share | revoke | decline | remove | invite).', ['action']),
+  'call.guest_admitted': e('calls', '🔗 Guest links: the host let a waiting guest into the call (waited_ms = how long they waited in the lobby).', ['waited_ms']),
+  'call.guest_joined': e('calls', '🔗 Guest links: a guest is in the call — their camera / microphone reached the host (seen on the host’s device).', []),
   'in_person.start': e('calls', '🤝 In-person games: made an in-person game (activity_kind; record = the host’s phone records the audio; chinese_only = 🇨🇳 English costs a star, the phone listens).', ['activity_kind', 'record', 'chinese_only']),
   'in_person.share': e('calls', '🤝 In-person games: the host showed / sent the guest link (method = qr | copy | share | new_link).', ['method']),
   'in_person.end': e('calls', '🤝 In-person games: the host ended a game (activity_kind; rounds = rounds played; stars = best play 0–3; recorded = a recording was kept; minutes = from start to end).', ['activity_kind', 'rounds', 'stars', 'recorded', 'minutes']),
@@ -683,6 +687,7 @@ export const ANALYTICS_EVENTS = {
   // ── server (written by the worker) ─────────────────────────────────────
   'server.sentence_practice_events': e('server', 'Example-sentence practice events stored (🎤 attempts, hide / show again; docs/STUDY_SESSION.md "Sentence practice history").', ['count'], { server: true }),
   'server.audio_lesson_feedback': e('server', 'Audio-lesson feedback events stored ("Too hard", back / next a section; docs/AUDIO_LESSONS.md "Feedback while listening").', ['count'], { server: true }),
+  'server.call_guest_joined': e('server', '🔗 Someone without an account opened a video-call guest link and entered the lobby (max_guests of the link).', ['max_guests'], { server: true }),
   'server.in_person_created': e('server', '🤝 An in-person game was made (activity_kind; record; chinese_only).', ['activity_kind', 'record', 'chinese_only'], { server: true }),
   'server.in_person_audio_kept': e('server', '🤝 An in-person game’s recording was stored (bytes).', ['bytes'], { server: true }),
   'server.conversation_audio_kept': e('server', 'A conversation recorded with "🎙 Keep the audio" was stored (bytes).', ['bytes'], { server: true }),

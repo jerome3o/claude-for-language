@@ -235,6 +235,10 @@ data class CallState(
     val lessonPlan: dev.jeromeswannack.chineselearning.lab.core.calls.CallLessonPlan.Plan? = null,
     /** An item was just ticked: the chip flashes (a transient note; its id makes it flash again). */
     val lessonPlanFlash: BoardNotice? = null,
+    /** 🔗 Guests waiting / in the call (only the host hears them; core CallGuests, docs/VIDEO_CALLS.md "Guest links"). */
+    val guests: List<dev.jeromeswannack.chineselearning.lab.core.calls.CallGuests.Entry> = emptyList(),
+    /** The room's last refusal (e.g. "The call holds two people…" after Admit) — the guest sheet shows it. */
+    val roomError: BoardNotice? = null,
 ) {
     /** I am the student whose speech ticks the structures. */
     val goalsMine: Boolean get() = goals?.studentId != null && goals.studentId == myUserId
@@ -883,8 +887,8 @@ class CallController(
                 _state.update { it.copy(phase = CallPhase.LIVE) }
                 if (wantRecord && !deps.recorder.recording) startRecording()
                 flushDiag()
-                // Round 5: who may stop the other person's share (and run the timer).
-                _state.update { it.copy(tutorId = msg.tutorId) }
+                // Round 5: who may stop the other person's share (and run the timer). 🔗 The guests (the host's).
+                _state.update { it.copy(tutorId = msg.tutorId, guests = msg.guests) }
                 presence(CallChime.Event.Welcome(msg.peers.map { CallChime.PeerRef(it.clientId, it.userId, it.name) }))
                 timerArrived(msg.timer)
                 goalsArrived(msg.goals, welcome = true)
@@ -895,6 +899,9 @@ class CallController(
                 else if (_state.value.viewMode == CallView.ViewMode.SAME) myViewMine()?.let { sendView(it) }
             }
             is ServerMessage.PeerJoined -> {
+                if (dev.jeromeswannack.chineselearning.lab.core.calls.CallGuests.isGuestUserId(msg.peer.userId)) {
+                    dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.guest_joined", emptyMap())
+                }
                 presence(CallChime.Event.Joined(CallChime.PeerRef(msg.peer.clientId, msg.peer.userId, msg.peer.name)))
                 _state.update { it.copy(pages = BoardPages.peerJoined(it.pages, msg.peer.clientId)) }
                 peerAnnounced(msg.peer)
@@ -935,7 +942,11 @@ class CallController(
             }
             is ServerMessage.PageSummon -> applyPages(BoardPages.summoned(_state.value.pages, msg.name, msg.page))
             // The room refuses a page action (the last page, too many pages): say why.
-            is ServerMessage.Error -> if (now() - pageActionAt < PAGE_ERROR_WINDOW_MS) notice(msg.message) else diag("room", "error: ${msg.message}")
+            is ServerMessage.Error -> {
+                _state.update { it.copy(roomError = BoardNotice(now(), msg.message)) }
+                if (now() - pageActionAt < PAGE_ERROR_WINDOW_MS) notice(msg.message) else diag("room", "error: ${msg.message}")
+            }
+            is ServerMessage.Guests -> _state.update { it.copy(guests = msg.guests) }
             // Annotations go to the shared screen's store (no target), the current material page's, or nowhere (another page).
             is ServerMessage.Annot -> slotFor(msg.target)?.let { upsertAnnot(it, msg.stroke, msg.from, msg.name) }
             is ServerMessage.AnnotClear -> slotFor(msg.target)?.let { slot -> editSlot(slot) { it.copy(strokes = emptyMap(), texts = emptyMap(), pings = emptyList()) } }
@@ -1106,6 +1117,28 @@ class CallController(
         applyEncoding()
         broadcastState { it.copy(screen = false) }
         deps.layout?.setMySharing(false)
+    }
+
+    // ------------------------------------------------------------ 🔗 guests (docs/VIDEO_CALLS.md "Guest links")
+
+    /** Let a waiting guest in (the room checks I'm the host, present, with room in the call; the seat is claimed in D1). */
+    fun admitGuest(guestId: String): Boolean {
+        val g = _state.value.guests.firstOrNull { it.id == guestId }
+        val sent = room?.send(CallProtocol.guestAdmit(guestId)) == true
+        if (sent) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.guest_admitted", mapOf("waited_ms" to g?.let { (now() - it.since).coerceAtLeast(0) }))
+        return sent
+    }
+
+    fun declineGuest(guestId: String): Boolean {
+        val sent = room?.send(CallProtocol.guestDecline(guestId)) == true
+        if (sent) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.guest_link_action", mapOf("action" to "decline"))
+        return sent
+    }
+
+    fun removeGuest(guestId: String): Boolean {
+        val sent = room?.send(CallProtocol.guestRemove(guestId)) == true
+        if (sent) dev.jeromeswannack.chineselearning.lab.data.analytics.Analytics.track("call.guest_link_action", mapOf("action" to "remove"))
+        return sent
     }
 
     fun commitBoard(op: BoardOp) {

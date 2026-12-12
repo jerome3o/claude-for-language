@@ -16,13 +16,20 @@ export const DEFAULT_STUN: IceServer[] = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
 ];
 
-export async function getIceServers(env: { TURN_KEY_ID?: string; TURN_KEY_API_TOKEN?: string }): Promise<{ iceServers: IceServer[]; turn: boolean }> {
+/** How long minted TURN credentials live (a member's call); a guest's are capped by its link (routes/guest-calls.ts). */
+export const TURN_TTL_SECONDS = 6 * 3600;
+
+export async function getIceServers(
+  env: { TURN_KEY_ID?: string; TURN_KEY_API_TOKEN?: string },
+  opts: { ttlSeconds?: number } = {},
+): Promise<{ iceServers: IceServer[]; turn: boolean }> {
+  const ttl = Math.max(60, Math.min(TURN_TTL_SECONDS, Math.floor(opts.ttlSeconds ?? TURN_TTL_SECONDS)));
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return { iceServers: DEFAULT_STUN, turn: false };
   try {
     const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ttl: 6 * 3600 }),
+      body: JSON.stringify({ ttl }),
     });
     if (!res.ok) throw new Error(`TURN credentials: HTTP ${res.status}`);
     const body = (await res.json()) as { iceServers?: IceServer | IceServer[] };

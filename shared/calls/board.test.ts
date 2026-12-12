@@ -67,3 +67,27 @@ describe('capBoardSize', () => {
     expect(capBoardSize(items)).toBe(items);
   });
 });
+
+describe('sanitizeLiveStroke (board_live off the wire)', () => {
+  it('passes a good stroke (clamped, rounded), keeps null as "ended", drops every malformed shape', async () => {
+    const { sanitizeLiveStroke, MAX_STROKE_POINTS } = await import('./board');
+    expect(sanitizeLiveStroke({ id: 's1', color: '#1f2937', width: 10, points: [[0.123456, 2], [-1, 0.5]] })).toEqual({ id: 's1', color: '#1f2937', width: 10, points: [[0.1235, 1], [0, 0.5]] });
+    expect(sanitizeLiveStroke(null)).toBeNull();
+    for (const bad of [
+      { id: 's1', color: '#1f2937', width: 10, points: 5 },
+      { id: 's1', color: '#1f2937', width: 10, points: [] },
+      { id: 's1', color: '#1f2937', width: 10, points: [['a', 'b']] },
+      { id: 's1', color: 'red', width: 10, points: [[0, 0]] },
+      { id: 's1', color: '#1f2937', width: 1e9, points: [[0, 0]] },
+      { id: '', color: '#1f2937', width: 10, points: [[0, 0]] },
+      { color: '#1f2937', width: 10, points: [[0, 0]] },
+      'stroke',
+      42,
+      undefined,
+    ]) {
+      expect(sanitizeLiveStroke(bad), JSON.stringify(bad)).toBeUndefined();
+    }
+    const long = sanitizeLiveStroke({ id: 's1', color: '#1f2937', width: 4, points: Array.from({ length: MAX_STROKE_POINTS + 50 }, () => [0.5, 0.5]) });
+    expect(long!.points.length).toBe(MAX_STROKE_POINTS);
+  });
+});

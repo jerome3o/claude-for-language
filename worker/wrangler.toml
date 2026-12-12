@@ -282,6 +282,14 @@ type = "ratelimit"
 namespace_id = "5414"
 simple = { limit = 30, period = 60 }
 
+# 🔗 Guest links for video calls: the public guest routes (POST /api/guest-calls/*), 10 a minute per IP / token / seat
+# (routes/guest-calls.ts `rateLimited` and the cost guard's `guest` group, COST_LIMITS.guest — keep them equal).
+[[unsafe.bindings]]
+name = "GUEST_CALL_RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "5415"
+simple = { limit = 10, period = 60 }
+
 # Workers AI (for speech-to-text transcription)
 [ai]
 binding = "AI"

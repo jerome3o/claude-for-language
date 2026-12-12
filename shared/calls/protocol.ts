@@ -18,6 +18,7 @@ import type { SharedView, StageView, ViewMode } from './view';
 import type { CallTimer, CallTimerAction } from './timer';
 import type { CallGoals, CallGoalsAction } from './goals';
 import type { LessonPlan, LessonPlanAction } from './lessonPlan';
+import type { GuestEntry, GuestStatus } from './guests';
 
 export interface CallPeer {
   client_id: string;
@@ -151,7 +152,14 @@ export type ClientMessage =
   | { type: 'ping'; t: number }
   /** I'm leaving (the call goes on for the other person): I stop counting as present at once. */
   | { type: 'leave' }
-  | { type: 'end' };
+  | { type: 'end' }
+  /**
+   * 🔗 Guest links (./guests.ts): the HOST lets a waiting guest in, turns them away, or removes one
+   * from the call. The room refuses them from anyone else.
+   */
+  | { type: 'guest_admit'; guest_id: string }
+  | { type: 'guest_decline'; guest_id: string }
+  | { type: 'guest_remove'; guest_id: string };
 
 /** Room → client. */
 export type ServerMessage =
@@ -198,6 +206,10 @@ export type ServerMessage =
       goals?: CallGoals | null;
       /** 📋 This lesson's checklist (./lessonPlan.ts; absent from an older room, null = none). */
       lesson_plan?: LessonPlan | null;
+      /** 🔗 To the host: the guests waiting / in the call (./guests.ts; absent = none). */
+      guests?: GuestEntry[];
+      /** 🔗 To a guest: this socket is a guest's (it gets a reduced welcome: no lesson data, only this call's pages). */
+      guest?: boolean;
     }
   | { type: 'peer_joined'; peer: CallPeer }
   | { type: 'peer_left'; client_id: string }
@@ -249,7 +261,13 @@ export type ServerMessage =
   | { type: 'pong'; t: number; server_time: number }
   | { type: 'ended'; by: string }
   | { type: 'replaced' }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  /** 🔗 To the host: who is waiting / in the call now (after every change). */
+  | { type: 'guests'; guests: GuestEntry[] }
+  /** 🔗 To a guest's socket: where it stands (`host` = the host's first name). Before a final state the room closes the socket with GUEST_CLOSE_CODES. */
+  | { type: 'guest_status'; status: GuestStatus; host: string }
+  /** 🔗 To a guest: the host made them an invite to the app (a /join link — their own to open or not). */
+  | { type: 'guest_invite'; url: string; host: string };
 
 export const MAX_CHAT_LENGTH = 1000;
 export const MAX_CHAT_MESSAGES = 500;

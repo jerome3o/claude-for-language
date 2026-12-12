@@ -459,6 +459,15 @@ export class PeerLink {
     }
   }
 
+  /** New ICE servers (fresh TURN credentials) for the next gathering — an ICE restart uses them. */
+  setIceServers(iceServers: RTCIceServer[]): void {
+    try {
+      this.pc.setConfiguration({ ...this.pc.getConfiguration(), iceServers });
+    } catch {
+      /* a closed connection, or a browser that refuses: the old ones stay */
+    }
+  }
+
   close(): void {
     this.closed = true;
     if (this.restartTimer) clearTimeout(this.restartTimer);

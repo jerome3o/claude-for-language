@@ -51,13 +51,14 @@ export function CallsListPage() {
     .map((r) => ({ rel: r, other: getOtherUserInRelationship(r, user!.id) }))
     .filter(({ other }) => other.id !== CLAUDE_AI_USER_ID);
 
-  const start = async (relationshipId: string | null) => {
-    setStarting(relationshipId ?? 'solo');
+  const start = async (relationshipId: string | null, opts: { guest?: boolean } = {}) => {
+    setStarting(opts.guest ? 'guest' : relationshipId ?? 'solo');
     setError(null);
     try {
-      const { call } = await createCall({ relationship_id: relationshipId });
+      const { call } = await createCall({ relationship_id: relationshipId, ...(opts.guest ? { title: 'Call with a guest' } : {}) });
       track('call.start', { solo: !relationshipId });
-      navigate(`/calls/${call.id}`);
+      // 🔗 A call with a guest: the call page opens with the invite sheet (docs/VIDEO_CALLS.md "Guest links").
+      navigate(`/calls/${call.id}${opts.guest ? '?guest=1' : ''}`);
     } catch (err) {
       trackError('call_start', err);
       setError(err instanceof Error ? err.message : 'Could not start the call');
@@ -99,6 +100,13 @@ export function CallsListPage() {
               <span className="calls-row-main">
                 <span className="calls-row-title">Test call on your own</span>
                 <span className="calls-row-meta" style={{ display: 'block' }}>{starting === 'solo' ? 'Starting…' : 'Try the camera, whiteboard and a transcript'}</span>
+              </span>
+            </button>
+            <button type="button" className="calls-row" style={{ textAlign: 'left', cursor: 'pointer' }} disabled={starting !== null} onClick={() => void start(null, { guest: true })} data-testid="calls-with-guest">
+              <span className="calls-row-icon" aria-hidden="true">🔗</span>
+              <span className="calls-row-main">
+                <span className="calls-row-title">Call with a guest</span>
+                <span className="calls-row-meta" style={{ display: 'block' }}>{starting === 'guest' ? 'Starting…' : 'Someone without the app joins from a link — you let them in'}</span>
               </span>
             </button>
             <Link to="/in-person" className="calls-row" style={{ textDecoration: 'none' }} data-testid="calls-in-person">

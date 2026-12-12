@@ -1,0 +1,87 @@
+/* 🔗 Guest links: the host's invite sheet and the "is waiting" prompt (docs/VIDEO_CALLS.md "Guest links"). */
+.gl-sheet {
+  --sheet-pad: 1rem;
+  --sheet-footer-bg: #fff;
+  max-height: 88dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.gl-intro { margin: 0; font-size: 0.95rem; line-height: 1.4; }
+.gl-link { display: flex; flex-direction: column; gap: 0.5rem; }
+.gl-url {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  font-size: 1rem;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  background: #f9fafb;
+  color: #111827;
+}
+.gl-meta { margin: 0; font-size: 0.875rem; color: #4b5563; }
+.gl-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.gl-row .btn { min-height: 44px; flex: 1 1 8rem; }
+.gl-make { display: flex; flex-direction: column; gap: 0.5rem; }
+.gl-label { font-weight: 600; font-size: 0.95rem; }
+.gl-seg { display: flex; gap: 0.5rem; }
+.gl-seg button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #111827;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.gl-seg button.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+.gl-small { font-size: 0.85rem; }
+.gl-guests { display: flex; flex-direction: column; gap: 0.4rem; }
+.gl-guests h3 { margin: 0.25rem 0 0; font-size: 0.95rem; }
+.gl-guest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 10px;
+  background: #f3f4f6;
+}
+.gl-guest-name { font-weight: 600; overflow-wrap: anywhere; }
+.gl-guest-status { font-size: 0.85rem; color: #6b7280; }
+.gl-guest-actions { margin-left: auto; display: flex; gap: 0.4rem; }
+.gl-guest-actions .btn { min-height: 40px; }
+.gl-full { flex-basis: 100%; }
+.gl-footer { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.gl-footer .btn { flex: 1 1 10rem; }
+
+/* "<name> is waiting — Admit / Decline", over the call. */
+.gl-prompt {
+  position: fixed;
+  left: 50%;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  z-index: 40;
+  width: min(30rem, calc(100vw - 1.5rem));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 14px;
+  background: #fff;
+  color: #111827;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  animation: gl-pop 0.25s ease-out;
+}
+.gl-prompt-text { font-size: 1rem; overflow-wrap: anywhere; flex: 1 1 10rem; }
+.gl-prompt-actions { display: flex; gap: 0.4rem; }
+.gl-prompt-actions .btn { min-height: 44px; }
+@keyframes gl-pop {
+  from { transform: translate(-50%, -8px); opacity: 0; }
+  to { transform: translate(-50%, 0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .gl-prompt { animation: none; } }

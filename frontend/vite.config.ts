@@ -84,6 +84,8 @@ function playPagePlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url && /^\/play\/?(\?|$)/.test(req.url)) req.url = '/play.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+        // 🔗 A video-call guest's page (docs/VIDEO_CALLS.md "Guest links"): /g → g.html (the token is in the fragment).
+        if (req.url && /^\/g\/?(\?|$)/.test(req.url)) req.url = '/g.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
         next();
       });
     },
@@ -91,7 +93,7 @@ function playPagePlugin(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html, ctx) {
-        if (!ctx.filename.endsWith('play.html')) return html;
+        if (!ctx.filename.endsWith('play.html') && !ctx.filename.endsWith('/g.html')) return html;
         return html.replace(/<script[^>]*id="vite-plugin-pwa:register-sw"[^>]*><\/script>/, '');
       },
     },
@@ -122,9 +124,11 @@ export default defineConfig({
         // characters a VR window draws — never precached for everyone; kept once fetched (below).
         // 🥽 VR worlds' physics (Rapier, ~2 MB with its wasm inlined, docs/VR_WORLDS.md): only for
         // whoever opens a world — kept once fetched (below), never precached for everyone.
-        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js'],
+        // 🔗 The video-call guest page (g.html) is never precached: a service worker must never serve it.
+        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js', '**/g.html'],
         // 🤝 The in-person guest page is its own document (play.html), never the app's shell.
-        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/],
+        // 🔗 …and nor is the video-call guest page (g.html, /g).
+        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/g(\/|\.html)?$/],
         // Web Push (call alerts): the push / notificationclick handlers — public/push-sw.js.
         importScripts: ['push-sw.js'],
         runtimeCaching: [
@@ -150,8 +154,9 @@ export default defineConfig({
           },
           {
             // API calls - network first with 10s timeout, fallback to cache
-            // (Not a 🤝 in-person recording: owner-only media, never kept in a cache by URL.)
-            urlPattern: /^.*\/api\/(?!audio|in-person-audio).*/i,
+            // (Not a 🤝 in-person recording: owner-only media, never kept in a cache by URL. Never the 🔗 video-call
+            // guest endpoints: they carry a guest credential and its invite link — nothing of them in any cache.)
+            urlPattern: /^.*\/api\/(?!audio|in-person-audio|guest-calls).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
@@ -203,7 +208,8 @@ export default defineConfig({
     outDir: 'dist',
     rollupOptions: {
       // The app, and 🤝 the in-person guest page (docs/IN_PERSON_GAMES.md).
-      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html') },
+      // 🔗 …and the video-call guest page (docs/VIDEO_CALLS.md "Guest links").
+      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html'), g: path.resolve(__dirname, 'g.html') },
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],

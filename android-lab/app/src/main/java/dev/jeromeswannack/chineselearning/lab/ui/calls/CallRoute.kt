@@ -155,6 +155,9 @@ class CallViewModel(private val app: LabApp, val callId: String) : ViewModel() {
         _prepared.value = dev.jeromeswannack.chineselearning.lab.ui.teaching.PreparedActivitiesController(app, viewModelScope, relId, source = "call")
     }
 
+    /** 🔗 Guest links (GuestLinksController): the host's link for this call, kept in memory with its address. */
+    val guestLinks = GuestLinksController({ app.repo.api }, viewModelScope, callId)
+
     /** Round 4 PR 5: lesson materials in the call — the material tile's pages and the "📑 Present material" sheet. */
     val materials = dev.jeromeswannack.chineselearning.lab.ui.materials.CallMaterials(app, viewModelScope)
 
@@ -353,6 +356,9 @@ fun CallRoute(nav: LabNav, id: String) {
     BackHandler(enabled = s.phase == CallPhase.LIVE) { confirmLeave = true }
 
     val other = d?.participants?.firstOrNull { it.id != myId }
+    // 🔗 Guest links: only for my own solo call.
+    val guestUi by vm.guestLinks.ui.collectAsStateWithLifecycle()
+    val mySoloCall = d != null && d.call.relationship_id == null && myId.isNotEmpty() && d.call.created_by == myId
     LaunchedEffect(d?.call?.relationship_id, s.isTutor) { if (s.isTutor) vm.preparedFor(d?.call?.relationship_id) }
     val preparedCtl by vm.prepared.collectAsStateWithLifecycle()
     val preparedUi = preparedPickerUi(preparedCtl?.takeIf { s.isTutor }, other?.displayName)
@@ -387,9 +393,37 @@ fun CallRoute(nav: LabNav, id: String) {
             chineseOnly = chineseOnly,
             englishCheck = englishState,
             roundVerdicts = roundVerdicts,
+            guestLinks = guestUi.takeIf { mySoloCall },
         ),
         CallActions(
             onBack = nav::back,
+            guests = GuestLinkActions(
+                onOpen = vm.guestLinks::refresh,
+                onMaxGuests = { n -> vm.guestLinks.setMaxGuests(n); nav.app.haptics.tick() },
+                onMake = { vm.guestLinks.make(if (s.phase == CallPhase.LIVE) "in_call" else "prejoin") },
+                onCopy = {
+                    guestUi.url?.let { url ->
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Guest link", url))
+                        vm.guestLinks.copied()
+                        nav.app.haptics.tick()
+                    }
+                },
+                onShare = {
+                    guestUi.url?.let { url ->
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(android.content.Intent.EXTRA_SUBJECT, "Join my video call")
+                            .putExtra(android.content.Intent.EXTRA_TEXT, "Join my video call — no account needed: $url")
+                        runCatching { context.startActivity(android.content.Intent.createChooser(send, "Share the call link")) }
+                        vm.guestLinks.shared()
+                    }
+                },
+                onRevoke = vm.guestLinks::revoke,
+                onAdmit = { g -> vm.controller.admitGuest(g); nav.app.haptics.tick() },
+                onDecline = { g -> vm.controller.declineGuest(g); nav.app.haptics.tick() },
+                onRemove = { g -> vm.controller.removeGuest(g); nav.app.haptics.tick() },
+                onInviteToApp = vm.guestLinks::inviteToApp,
+            ),
             onAllowMedia = { askFor(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA) },
             onOpenSettings = ::openAppSettings,
             onJoin = { record -> vm.controller.join(record); nav.app.haptics.tick() },

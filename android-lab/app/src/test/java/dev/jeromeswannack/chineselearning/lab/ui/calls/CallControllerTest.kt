@@ -11,6 +11,7 @@ import dev.jeromeswannack.chineselearning.lab.core.calls.CallSignal
 import dev.jeromeswannack.chineselearning.lab.core.calls.CallView
 import dev.jeromeswannack.chineselearning.lab.core.calls.LiveStroke
 import dev.jeromeswannack.chineselearning.lab.core.calls.PeerMediaState
+import dev.jeromeswannack.chineselearning.lab.core.calls.CallGuests
 import dev.jeromeswannack.chineselearning.lab.core.calls.ServerMessage
 import dev.jeromeswannack.chineselearning.lab.data.api.CallJoinDto
 import dev.jeromeswannack.chineselearning.lab.data.api.IceServerDto
@@ -530,6 +531,26 @@ class CallControllerTest {
     }
 
     // ------------------------------------------------------------ round 2: keeping the call through dropouts
+
+    /** 🔗 Guest links: the host's list arrives in welcome and `guests`; Admit / Decline / Remove go to the room; a refusal is kept for the sheet. */
+    @Test fun guestsListAndHostControls() = runTest(UnconfinedTestDispatcher()) {
+        val rig = liveRig(emptyList())
+        rig.room.handlers.onMessage(welcome().copy(guests = listOf(CallGuests.Entry("g1", "Ana", CallGuests.Status.WAITING, 5))))
+        runCurrent()
+        assertEquals(listOf("g1"), rig.controller.state.value.guests.map { it.id })
+        rig.room.sent.clear()
+        assertTrue(rig.controller.admitGuest("g1"))
+        assertTrue(rig.controller.declineGuest("g2"))
+        assertTrue(rig.controller.removeGuest("g3"))
+        assertEquals(listOf("guest_admit", "guest_decline", "guest_remove"), rig.room.types())
+        assertEquals(listOf("g1", "g2", "g3"), rig.room.sent.map { it["guest_id"]!!.jsonPrimitive.content })
+        rig.room.handlers.onMessage(ServerMessage.Guests(listOf(CallGuests.Entry("g1", "Ana", CallGuests.Status.IN_CALL, 5))))
+        runCurrent()
+        assertEquals(CallGuests.Status.IN_CALL, rig.controller.state.value.guests.single().status)
+        rig.room.handlers.onMessage(ServerMessage.Error("The call holds two people — remove the other guest before admitting Bo."))
+        runCurrent()
+        assertTrue(rig.controller.state.value.roomError!!.text.startsWith("The call holds two people"))
+    }
 
     private fun TestScope.liveRig(peers: List<CallPeer>): Rig {
         val rig = Rig(this)

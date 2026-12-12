@@ -32,6 +32,7 @@ fun NavGraphBuilder.callsGraph(nav: LabNav) {
             CallsListActions(
                 onBack = nav::back,
                 onStart = { rel -> vm.start(rel) { id -> nav.open(Routes.call(id)) } },
+                onStartWithGuest = { vm.start(null, guest = true) { id -> nav.open(Routes.call(id)) } },
                 onOpen = { c -> nav.open(if (c.status == "live") Routes.call(c.id) else Routes.callReview(c.id)) },
                 onRefresh = vm::refresh,
             ),

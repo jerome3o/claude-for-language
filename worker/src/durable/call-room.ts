@@ -104,7 +104,20 @@ import {
   sanitizeLessonPlan,
   sanitizeLessonPlanAction,
   type LessonPlan,
+  GUEST_CLOSE_CODES,
+  admitProblem,
+  admitProblemMessage,
+  guestMayReceive,
+  guestMaySend,
+  guestUserId,
+  guestVisiblePageIds,
+  hostFirstName,
+  sanitizeGuestName,
+  type GuestEntry,
+  type GuestStatus,
+  sanitizeLiveStroke,
 } from '@shared/calls';
+import { admitGuest, closeGuestSeat } from '../services/calls/guest-links';
 import { initCallGoals, saveCallGoals } from '../services/calls/goals';
 import { initLessonPlan, saveLessonPlan } from '../services/calls/lesson-plan';
 import { markCallEnded, saveRoomSnapshot } from '../services/calls/store';
@@ -141,6 +154,29 @@ interface Attachment {
   left?: boolean;
   /** Secret for the pagehide beacon (`POST /api/calls/:id/leave`). */
   leaveToken?: string;
+  /** 🔗 A guest's socket (no account; docs/VIDEO_CALLS.md "Guest links"). Absent = a member of the call. */
+  guest?: GuestAttach;
+}
+
+/**
+ * A guest's seat in the room. A guest socket is only ever IN THE CALL (`inCall`: gets the room's
+ * messages, may send the guest allowlist) while it holds a seat (the host admitted them), the host
+ * is present and the call has room; otherwise it sits in the lobby and hears only `guest_status`.
+ */
+interface GuestAttach {
+  id: string;
+  linkId: string;
+  /** The link's expiry (epoch ms): the socket is closed at it at the latest. */
+  exp: number;
+  /** The host's first name (the guest's page words). */
+  host: string;
+  /** Holds a seat: the host admitted them (now, or before a reconnect). */
+  seated: boolean;
+  inCall: boolean;
+  /** Epoch ms the socket arrived. */
+  since: number;
+  /** The host made them an app invite. */
+  invited?: boolean;
 }
 
 /** A page this call opened or wrote on (→ call_board_pages). */
@@ -164,6 +200,10 @@ const DEFAULT_STATE: PeerMediaState = { mic: true, cam: true, screen: false, rec
  */
 const PERSIST_EVERY_MS = 400;
 /** Activity actions a device may send in a stream (drags, typing, offers, ticks): each takes a token from its move budget. */
+/** 🔗 Guests' seats / links are re-read from D1 at least this often while guests are here. */
+const GUEST_RECHECK_MS = 2 * 60_000;
+/** 🔗 TURN credential fetches one guest seat may make (the page refreshes them every ~20 min; a 2 h link ≈ 6). */
+const GUEST_ICE_FETCHES = 12;
 const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'showme_mark', 'twenty_reply', 'twenty_guess', 'shop_offer', 'shop_item', 'shop_assign', 'draw_stroke', 'draw_tick', 'english']);
 
 export class CallRoom extends DurableObject<Env> {
@@ -271,6 +311,11 @@ export class CallRoom extends DurableObject<Env> {
 
   /** The page a socket looks at (a gone page → the opening page). */
   private viewOf(a: Attachment): string {
+    if (a.guest) {
+      const visible = this.guestPageSet();
+      if (a.page && visible.has(a.page)) return a.page;
+      return visible.has(this.opening) ? this.opening : ([...visible].pop() ?? '');
+    }
     return this.hasPage(a.page) ? a.page : this.opening;
   }
 
@@ -405,6 +450,11 @@ export class CallRoom extends DurableObject<Env> {
   }
 
   private async startActivityFor(ws: WebSocket, a: Attachment, activityId: string, chineseOnly = false): Promise<void> {
+    // 🔗 Games write results / bests to the account and may play its recordings: never with a guest in the call.
+    if (this.allSockets().some(({ a: g }) => g.guest?.inCall)) {
+      this.send(ws, { type: 'error', message: 'Games are off while a guest is in the call' });
+      return;
+    }
     // 🧭 Directions: built from a city (shared/directions/), not in the catalogue.
     let spec: ActivitySpec | null = findActivity(activityId) ?? buildDirectionsSpec(activityId);
     if (activityId === REVIEW_ACTIVITY_ID) {
@@ -655,7 +705,16 @@ export class CallRoom extends DurableObject<Env> {
       .map(({ a }) => ({ client_id: a.clientId, user_id: a.userId, name: a.name, sel: a.sel ?? null }));
   }
 
+  /**
+   * The sockets IN THE CALL: every member's, and a guest's only while it is in the call (admitted,
+   * the host present). Everything that relays or broadcasts goes through this, so a guest in the
+   * lobby never hears the call. `allSockets` = every socket (lobby guests included).
+   */
   private sockets(): { ws: WebSocket; a: Attachment }[] {
+    return this.allSockets().filter(({ a }) => !a.guest || a.guest.inCall);
+  }
+
+  private allSockets(): { ws: WebSocket; a: Attachment }[] {
     return this.ctx
       .getWebSockets()
       .map((ws) => ({ ws, a: ws.deserializeAttachment() as Attachment | null }))
@@ -706,7 +765,8 @@ export class CallRoom extends DurableObject<Env> {
       return { present: [], ended: true };
     }
     const now = Date.now();
-    const all = this.sockets();
+    // Members only: a guest (in the lobby or the call) never keeps a call alive or counts as "in it" for the banners.
+    const all = this.allSockets().filter(({ a }) => !a.guest);
     const [createdAt, firstKnownAt, emptySince, joined] = await Promise.all([
       this.ctx.storage.get<number>('createdAt'),
       this.ctx.storage.get<number>('firstKnownAt'),
@@ -739,13 +799,36 @@ export class CallRoom extends DurableObject<Env> {
       return { present: [], ended: true };
     }
     await this.ctx.storage.put('emptySince', plan.emptySince);
-    if (plan.wakeAt !== null) await this.ctx.storage.setAlarm(plan.wakeAt);
+    // 🔗 A guest link's end: its guests are closed at it (the alarm wakes for it if nothing sooner does).
+    const guestEnds = this.allSockets().filter(({ a }) => a.guest && !a.left).map(({ a }) => a.guest!.exp);
+    // …and every GUEST_RECHECK_MS while guests are here (their seat and link are re-read from D1).
+    const wakeAt = guestEnds.length ? Math.min(plan.wakeAt ?? Infinity, now + GUEST_RECHECK_MS, Math.max(now + 1000, Math.min(...guestEnds))) : plan.wakeAt;
+    if (wakeAt !== null && Number.isFinite(wakeAt)) await this.ctx.storage.setAlarm(wakeAt);
     return { present: plan.present, ended: false };
   }
 
   private send(ws: WebSocket, msg: ServerMessage): void {
+    let out: ServerMessage | null = msg;
+    let toGuest = false;
     try {
-      ws.send(JSON.stringify(msg));
+      const a = ws.deserializeAttachment() as Attachment | null;
+      // 🔗 A guest hears only what a guest may: never the host's lesson data, only this call's board pages.
+      toGuest = !!a?.guest;
+      if (toGuest) out = this.forGuest(msg);
+    } catch {
+      out = null;
+    }
+    if (!out) return;
+    let json = JSON.stringify(out);
+    if (toGuest) {
+      // 🔗 A guest never sees a member's internal user id (peers, chat, carets, board ops, the text CRDT's sites):
+      // it is replaced by this room's random alias — and the alias back in what the guest sends (`webSocketMessage`).
+      const host = this.callMeta?.created_by;
+      if (!host || !this.guestAlias) return; // context not loaded: send nothing rather than leak
+      json = json.split(host).join(this.guestAlias);
+    }
+    try {
+      ws.send(json);
     } catch {
       /* socket already closing */
     }
@@ -770,10 +853,12 @@ export class CallRoom extends DurableObject<Env> {
     await this.loadPages();
 
     const instance = request.headers.get('X-Instance') || undefined;
+    // 🔗 A guest (no account): the worker checked its credential + ticket and passes its seat.
+    if (request.headers.get('X-Guest-Id')) return this.acceptGuest(request, instance);
     // Same user again: the new socket replaces the old. From the same page load it is
     // just a reconnect (the old socket is a dead one) — closed quietly; from anywhere
     // else (a reload, a second device) the old page is told it was replaced.
-    const existing = this.sockets();
+    const existing = this.allSockets().filter(({ a }) => !a.guest);
     for (const { ws, a } of existing) {
       if (a.userId === userId) {
         this.markLeft(ws, a);
@@ -850,8 +935,11 @@ export class CallRoom extends DurableObject<Env> {
       timer: sanitizeTimer(await this.ctx.storage.get<CallTimer | null>('timer')),
       goals: await this.goals(),
       lesson_plan: await this.lessonPlan(),
+      ...(this.allSockets().some(({ a }) => a.guest && !a.left) && (await this.isHost(userId).catch(() => false)) ? { guests: this.guestList() } : {}),
     });
     this.broadcast({ type: 'peer_joined', peer: this.peerOf(attachment) }, server);
+    // 🔗 The host is back: a guest who holds a seat comes (back) into the call.
+    await this.syncGuests().catch((err) => console.error('[call-room] guest sync failed:', err));
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -878,6 +966,15 @@ export class CallRoom extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const a = ws.deserializeAttachment() as Attachment | null;
     if (!a || typeof raw !== 'string' || raw.length > 256_000) return;
+    if (this.callIdKnown === null) this.callIdKnown = (await this.ctx.storage.get<string>('callId')) ?? '';
+    // 🔗 Guests here: their context (the host, the alias). A guest: only its allowlist, only while its link and seat
+    // work (checked on every message — pings come every 10 s — and in D1 every GUEST_RECHECK_MS).
+    if (a.guest || this.allSockets().some(({ a: x }) => x.guest && !x.left)) await this.ensureGuestCtx();
+    if (a.guest) {
+      if (!(await this.guestGate(ws, a, raw))) return;
+      // The alias it knows the host by → the host's id (its text ops refer to his characters).
+      if (this.guestAlias && this.callMeta?.created_by) raw = raw.split(this.guestAlias).join(this.callMeta.created_by);
+    }
     // 🧭 Directions poses come ~10 times a second: the cheapest path, and a hard size bound before parsing.
     if (raw.startsWith('{"type":"pose"')) {
       if (raw.length > MAX_POSE_MESSAGE_CHARS) return;
@@ -928,7 +1025,7 @@ export class CallRoom extends DurableObject<Env> {
         await this.loadPages();
         // No page = an older client, which only knows the page it was welcomed on.
         const pageId = msg.page === undefined ? this.viewOf(a) : sanitizePageId(msg.page);
-        if (!this.hasPage(pageId)) return;
+        if (!this.hasPage(pageId) || (a.guest && !this.guestPageSet().has(pageId))) return;
         const doc = await this.getDoc(pageId);
         const accepted: TextOp[] = [];
         for (const raw of msg.ops) {
@@ -969,7 +1066,7 @@ export class CallRoom extends DurableObject<Env> {
       case 'page_open': {
         await this.loadPages();
         const pageId = sanitizePageId(msg.page);
-        if (!this.hasPage(pageId)) {
+        if (!this.hasPage(pageId) || (a.guest && !this.guestPageSet().has(pageId))) {
           this.send(ws, { type: 'pages', pages: this.pageMetas() });
           return;
         }
@@ -1178,9 +1275,14 @@ export class CallRoom extends DurableObject<Env> {
         await this.logRoom(`${a.name} closed the activity “${cur.spec.title}”`, a);
         return;
       }
-      case 'board_live':
-        this.broadcast({ type: 'board_live', from: a.userId, stroke: msg.stroke ?? null }, ws);
+      case 'board_live': {
+        // A stroke being drawn: the same shape rules as a finished one — a malformed one (`points: 5`) is dropped,
+        // never relayed into the other person's Draw tab.
+        const stroke = sanitizeLiveStroke(msg.stroke ?? null);
+        if (stroke === undefined) return;
+        this.broadcast({ type: 'board_live', from: a.userId, stroke }, ws);
         return;
+      }
       case 'chat': {
         const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, MAX_CHAT_LENGTH) : '';
         if (!text) return;
@@ -1244,6 +1346,11 @@ export class CallRoom extends DurableObject<Env> {
         return;
       case 'end':
         await this.endCall(a, 'End for everyone');
+        return;
+      case 'guest_admit':
+      case 'guest_decline':
+      case 'guest_remove':
+        await this.guestControl(ws, a, msg.type, typeof msg.guest_id === 'string' ? msg.guest_id.slice(0, 64) : '');
         return;
     }
   }
@@ -1489,9 +1596,9 @@ export class CallRoom extends DurableObject<Env> {
   /** Someone left on purpose (Leave, closing the tab): not present from now on; the call goes on. */
   private async leaveSocket(ws: WebSocket, a: Attachment, how: string): Promise<void> {
     if (!a.left) {
-      await this.logRoom(`${a.name} left (${how}) — the call goes on`, a);
+      await this.logRoom(`${a.name}${a.guest ? ' (guest)' : ''} left (${how}) — the call goes on`, a);
       this.markLeft(ws, a);
-      this.broadcast({ type: 'peer_left', client_id: a.clientId }, ws);
+      if (!a.guest || a.guest.inCall) this.broadcast({ type: 'peer_left', client_id: a.clientId }, ws);
     }
     try {
       ws.close(1000, 'Left the call');
@@ -1503,7 +1610,7 @@ export class CallRoom extends DurableObject<Env> {
 
   /** The pagehide beacon (`POST /api/calls/:id/leave`): the socket's client id + its leave token. */
   async leave(clientId: string, token: string): Promise<boolean> {
-    const hit = this.sockets().find(({ a }) => a.clientId === clientId && !!a.leaveToken && a.leaveToken === token);
+    const hit = this.allSockets().find(({ a }) => a.clientId === clientId && !!a.leaveToken && a.leaveToken === token);
     if (!hit) return false;
     await this.leaveSocket(hit.ws, hit.a, 'closed the page');
     return true;
@@ -1529,7 +1636,7 @@ export class CallRoom extends DurableObject<Env> {
     const a = ws.deserializeAttachment() as Attachment | null;
     if (a && !a.left) {
       await this.logRoom(`${a.name}'s connection closed`, a);
-      this.broadcast({ type: 'peer_left', client_id: a.clientId }, ws);
+      if (!a.guest || a.guest.inCall) this.broadcast({ type: 'peer_left', client_id: a.clientId }, ws);
     }
     await this.afterLeave(ws);
   }
@@ -1539,8 +1646,11 @@ export class CallRoom extends DurableObject<Env> {
   }
 
   private async afterLeave(leaving: WebSocket): Promise<void> {
+    let wasGuest = false;
     try {
-      const gone = (leaving.deserializeAttachment() as Attachment | null)?.clientId;
+      const att = leaving.deserializeAttachment() as Attachment | null;
+      const gone = att?.clientId;
+      wasGuest = !!att?.guest;
       if (gone) this.moveBudget.delete(gone);
     } catch {
       /* no attachment */
@@ -1552,12 +1662,15 @@ export class CallRoom extends DurableObject<Env> {
     } catch (err) {
       console.error('[call-room] snapshot on leave failed:', err);
     }
-    await this.reconcile(leaving);
+    const { ended } = await this.reconcile(leaving);
+    // 🔗 The guests follow (a guest left → the host's list; the host left → they wait). Never breaks the leave.
+    if (!ended) await this.syncGuests(wasGuest).catch((err) => console.error('[call-room] guest sync failed:', err));
   }
 
   async alarm(): Promise<void> {
     try {
-      await this.reconcile();
+      const { ended } = await this.reconcile();
+      if (!ended) await this.syncGuests().catch((err) => console.error('[call-room] guest sync failed:', err));
     } catch (err) {
       // The runtime retries a throwing alarm only a few times, then the room never wakes again
       // and the call stays live. Arm our own retry instead.
@@ -1606,15 +1719,17 @@ export class CallRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAlarm();
     try {
       await this.logRoom(by ? `${by.name} ended the call for everyone (${how})` : `Call ended ${how}`, by);
+      if (this.allSockets().some(({ a }) => a.guest)) await this.ensureGuestCtx();
       this.broadcast({ type: 'ended', by: by?.userId ?? '' });
+      for (const { ws, a } of this.allSockets()) if (a.guest && !a.guest.inCall) this.send(ws, { type: 'guest_status', status: 'ended', host: a.guest.host });
       await this.snapshot();
     } catch (err) {
       console.error('[call-room] end: snapshot failed (ending anyway):', err);
     }
     await this.finishEnd();
-    for (const { ws } of this.sockets()) {
+    for (const { ws, a } of this.allSockets()) {
       try {
-        ws.close(1000, 'Call ended');
+        ws.close(a.guest ? GUEST_CLOSE_CODES.ended : 1000, 'Call ended');
       } catch {
         /* already closed */
       }
@@ -1662,6 +1777,509 @@ export class CallRoom extends DurableObject<Env> {
     } catch (err) {
       console.error('[call-room] processing kick failed:', err);
     }
+  }
+
+  // ---------------------------------------------------------------- 🔗 guests (docs/VIDEO_CALLS.md "Guest links")
+
+  /** The call's host: the member who made it (guest links exist only for a host's own solo call). */
+  private async hostId(): Promise<string | null> {
+    return (await this.meta())?.created_by ?? null;
+  }
+
+  private async isHost(userId: string): Promise<boolean> {
+    return !!userId && userId === (await this.hostId());
+  }
+
+  /** The board pages a guest may see: only pages made in this call (never the host's earlier writing). */
+  private guestPageSet(): Set<string> {
+    return new Set(guestVisiblePageIds(this.pages ?? [], this.callMeta?.id ?? this.callIdKnown ?? ''));
+  }
+
+  /** The call's id (from storage, once per wake) — what a guest's visible pages are keyed by. */
+  private callIdKnown: string | null = null;
+
+  /** A member's name as a guest sees it: the first name only. */
+  private nameForGuest(name: unknown): string {
+    return hostFirstName(typeof name === 'string' ? name : '');
+  }
+
+  /**
+   * What of a room message a guest may get (null = nothing). The rules are `guestMayReceive`
+   * (shared/calls/guests.ts); here: the page list cut to this call's pages, and names cut to first
+   * names, pictures dropped.
+   */
+  private forGuest(msg: ServerMessage): ServerMessage | null {
+    const visible = this.guestPageSet();
+    if (!guestMayReceive(msg as { type: string; page?: unknown; target?: unknown }, visible)) return null;
+    const peer = (p: CallPeer): CallPeer => ({ ...p, name: this.nameForGuest(p.name), picture_url: null });
+    switch (msg.type) {
+      case 'pages':
+        return { ...msg, pages: msg.pages.filter((p) => visible.has(p.id)) };
+      case 'peer_joined':
+        return { ...msg, peer: peer(msg.peer) };
+      case 'chat':
+        return { ...msg, message: { ...msg.message, name: this.nameForGuest(msg.message.name) } };
+      case 'page_deleted':
+        return { ...msg, by: this.nameForGuest(msg.by) };
+      case 'welcome':
+        return {
+          ...msg,
+          peers: msg.peers.map(peer),
+          chat: msg.chat.map((m) => ({ ...m, name: this.nameForGuest(m.name) })),
+          text_cursors: (msg.text_cursors ?? []).map((c) => ({ ...c, name: this.nameForGuest(c.name) })),
+          pages: (msg.pages ?? []).filter((p) => visible.has(p.id)),
+        };
+      default:
+        if ('name' in msg && typeof (msg as { name?: unknown }).name === 'string') return { ...msg, name: this.nameForGuest((msg as { name: string }).name) } as ServerMessage;
+        return msg;
+    }
+  }
+
+  /** The guests as the host's apps list them. */
+  private guestList(): GuestEntry[] {
+    return this.allSockets()
+      .filter(({ a }) => a.guest && !a.left)
+      .map(({ a }) => ({
+        id: a.guest!.id,
+        name: a.name,
+        status: a.guest!.inCall ? ('in_call' as const) : a.guest!.seated ? ('held' as const) : ('waiting' as const),
+        since: a.guest!.since,
+        ...(a.guest!.invited ? { invited: true } : {}),
+      }))
+      .sort((x, y) => x.since - y.since);
+  }
+
+  private async sendGuestList(): Promise<void> {
+    const host = await this.hostId();
+    const guests = this.guestList();
+    for (const { ws, a } of this.sockets()) if (!a.guest && a.userId === host) this.send(ws, { type: 'guests', guests });
+  }
+
+  /** In the call besides `userId`: present members and guests in the call. */
+  private othersInCall(userId: string, now = Date.now()): number {
+    return this.presentSockets(now).filter(({ a }) => a.userId !== userId).length;
+  }
+
+  private hostPresent(hostId: string | null, now = Date.now()): boolean {
+    return !!hostId && this.presentSockets(now).some(({ a }) => !a.guest && a.userId === hostId);
+  }
+
+  /** A guest socket arriving (the worker checked the credential, the link and the ticket). Lands in the lobby. */
+  private async acceptGuest(request: Request, instance: string | undefined): Promise<Response> {
+    const guestId = (request.headers.get('X-Guest-Id') || '').slice(0, 64);
+    const linkId = (request.headers.get('X-Guest-Link') || '').slice(0, 64);
+    const exp = Number(request.headers.get('X-Guest-Exp'));
+    const now = Date.now();
+    if (!guestId || !linkId || !Number.isFinite(exp)) return new Response('Missing guest', { status: 400 });
+    if (exp <= now || ((await this.ctx.storage.get<string[]>('revokedLinks')) ?? []).includes(linkId)) return new Response('This link no longer works', { status: 410 });
+    const hostId = (await this.ensureGuestCtx()) ? await this.hostId() : null;
+    if (!hostId) return new Response('Not found', { status: 404 });
+    const userId = guestUserId(guestId);
+    // The same guest again (a reload, a dropped socket): the new socket replaces the old one quietly.
+    for (const { ws, a } of this.allSockets()) {
+      if (a.userId !== userId) continue;
+      if (a.guest?.inCall && !a.left) this.broadcast({ type: 'peer_left', client_id: a.clientId }, ws);
+      this.markLeft(ws, a);
+      try {
+        ws.close(4001, 'Reconnected');
+      } catch {
+        /* already closed */
+      }
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    const host = sanitizeGuestName(request.headers.get('X-Guest-Host') ? decodeURIComponent(request.headers.get('X-Guest-Host')!) : '') ?? 'the host';
+    const attachment: Attachment = {
+      clientId: crypto.randomUUID(),
+      userId,
+      name: sanitizeGuestName(decodeURIComponent(request.headers.get('X-Guest-Name') || '')) ?? 'Guest',
+      picture: null,
+      state: { ...DEFAULT_STATE },
+      ...(instance ? { instance } : {}),
+      seen: now,
+      leaveToken: crypto.randomUUID(),
+      guest: { id: guestId, linkId, exp, host, seated: request.headers.get('X-Guest-Seated') === '1', inCall: false, since: now },
+    };
+    this.ctx.acceptWebSocket(server, [userId]);
+    server.serializeAttachment(attachment);
+    await this.logRoom(`${attachment.name} (guest) is waiting to be let in`, attachment);
+    this.send(server, { type: 'guest_status', status: attachment.guest!.seated && !this.hostPresent(hostId, now) ? 'host_away' : 'waiting', host });
+    await this.syncGuests();
+    await this.reconcile();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /**
+   * Every message of a guest's socket passes here first: closed at the link's end / revocation, and
+   * only the guest allowlist goes on (in the lobby: ping + leave). A drawing on a material never.
+   */
+  private async guestGate(ws: WebSocket, a: Attachment, raw: string): Promise<boolean> {
+    const g = a.guest!;
+    const now = Date.now();
+    if (g.exp <= now) {
+      await this.dropGuest(ws, a, 'expired');
+      return false;
+    }
+    if (((await this.ctx.storage.get<string[]>('revokedLinks')) ?? []).includes(g.linkId)) {
+      await this.dropGuest(ws, a, 'revoked');
+      return false;
+    }
+    // The seat and link as D1 has them (at most every GUEST_RECHECK_MS): a revoke whose RPC never arrived still ends it.
+    await this.recheckSeats();
+    if ((ws.deserializeAttachment() as Attachment | null)?.left) return false;
+    let msg: { type?: unknown; target?: unknown };
+    try {
+      msg = JSON.parse(raw) as typeof msg;
+    } catch {
+      return false;
+    }
+    if (!msg || typeof msg !== 'object' || !guestMaySend(msg.type, g.inCall)) {
+      // Still alive (a lobby ping): the heartbeat counts.
+      if (!a.left && now - (a.seen ?? 0) >= PRESENCE_SEEN_WRITE_MS) {
+        a.seen = now;
+        ws.serializeAttachment(a);
+      }
+      return false;
+    }
+    if (typeof msg.type === 'string' && msg.type.startsWith('annot') && msg.target) return false;
+    return true;
+  }
+
+  /** Admit / decline / remove — the host's only (`guest_admit`, `guest_decline`, `guest_remove`). */
+  private async guestControl(ws: WebSocket, a: Attachment, type: 'guest_admit' | 'guest_decline' | 'guest_remove', guestId: string): Promise<void> {
+    const hostId = await this.hostId();
+    if (a.guest || a.userId !== hostId) {
+      this.send(ws, { type: 'error', message: admitProblemMessage('not_host', 'them') });
+      return;
+    }
+    const target = this.allSockets().find(({ a: t }) => t.guest?.id === guestId && !t.left);
+    const callId = this.callMeta?.id ?? '';
+    if (type === 'guest_admit') {
+      if (!target) {
+        this.send(ws, { type: 'error', message: admitProblemMessage('gone', 'They') });
+        return;
+      }
+      const g = target.a.guest!;
+      const now = Date.now();
+      const local = admitProblem({
+        byHost: true,
+        hostPresent: this.hostPresent(hostId, now),
+        othersInCall: this.othersInCall(hostId!, now),
+        link: g.exp <= now ? 'expired' : 'active',
+        seated: g.seated,
+        waiting: !g.inCall,
+        capacity: MAX_CALL_PEERS,
+      });
+      if (local) {
+        if (local !== 'gone') this.send(ws, { type: 'error', message: admitProblemMessage(local, target.a.name) });
+        return;
+      }
+      // The seat: one atomic claim in D1 (the link on, not expired, a seat left).
+      const claimed = g.seated ? 'ok' : await admitGuest(this.env.DB, g.id, g.linkId, now);
+      if (claimed !== 'ok') {
+        this.send(ws, { type: 'error', message: admitProblemMessage(claimed, target.a.name) });
+        if (claimed === 'expired' || claimed === 'revoked') await this.dropGuest(target.ws, target.a, claimed);
+        return;
+      }
+      const fresh = target.ws.deserializeAttachment() as Attachment;
+      if (!fresh?.guest || fresh.left) return;
+      fresh.guest.seated = true;
+      target.ws.serializeAttachment(fresh);
+      await this.logRoom(`${a.name} let ${fresh.name} (guest) in`, a);
+      // Checked again after the D1 claim (someone may have come in meanwhile): a full call keeps them seated, waiting.
+      if (!(await this.activateGuest(target.ws, fresh))) this.send(ws, { type: 'error', message: admitProblemMessage('call_full', fresh.name) });
+      await this.sendGuestList();
+      return;
+    }
+    const status = type === 'guest_decline' ? 'declined' : 'removed';
+    // The credential dies with the seat (the guest endpoints read this row), socket or not.
+    if (guestId && callId) await closeGuestSeat(this.env.DB, guestId, callId, status);
+    if (target) {
+      if (status === 'declined' && target.a.guest!.seated) {
+        // An admitted guest is removed, not declined.
+        await closeGuestSeat(this.env.DB, guestId, callId, 'removed');
+        await this.dropGuest(target.ws, target.a, 'removed');
+      } else await this.dropGuest(target.ws, target.a, status);
+      await this.logRoom(`${a.name} ${status === 'declined' ? 'turned away' : 'removed'} ${target.a.name} (guest)`, a);
+    }
+    await this.sendGuestList();
+  }
+
+  /** A guest's socket comes into the call: the reduced welcome, and the host sees them join. */
+  private async activateGuest(ws: WebSocket, a: Attachment): Promise<boolean> {
+    // Room for them right now (the capacity is re-checked here, after any await that came before).
+    const hostId = await this.hostId();
+    if (!hostId || !this.hostPresent(hostId) || 1 + this.othersInCall(hostId) >= MAX_CALL_PEERS) return false;
+    await this.ensureGuestCtx();
+    // A game in progress is closed (kept): games never run with a guest (they write to the account).
+    const cur = await this.activity();
+    if (cur) {
+      await this.keepActivity(cur);
+      await this.ctx.storage.put('activity', null);
+      this.broadcast({ type: 'activity', session: null });
+    }
+    a.guest!.inCall = true;
+    a.page = (await this.ensureGuestPage()) ?? undefined;
+    a.sel = null;
+    ws.serializeAttachment(a);
+    await this.load();
+    const page = this.viewOf(a);
+    const others = this.presentSockets().filter(({ ws: w }) => w !== ws);
+    const kept = (await this.annotPersist()) ? ((await this.ctx.storage.get<KeptAnnotations>('annots')) ?? emptyKept()) : undefined;
+    const visible = this.guestPageSet();
+    this.send(ws, {
+      type: 'welcome',
+      guest: true,
+      client_id: a.clientId,
+      server_time: Date.now(),
+      started_at: (await this.ctx.storage.get<number>('startedAt')) ?? Date.now(),
+      peers: others.map(({ a: o }) => this.peerOf(o)),
+      board: this.board!,
+      chat: this.chat!,
+      ...(page ? { text: (await this.getDoc(page)).snapshot(), text_cursors: this.cursorsExcept(ws, page), page } : {}),
+      annot_persist: await this.annotPersist(),
+      ...(kept ? { annots: kept } : {}),
+      activity: null,
+      pages: this.pageMetas(),
+      page_views: Object.fromEntries(others.filter(({ a: o }) => visible.has(this.viewOf(o))).map(({ a: o }) => [o.clientId, this.viewOf(o)])),
+      leave_token: a.leaveToken,
+      tutor_id: null,
+      shown: null,
+      view: null,
+      timer: null,
+      goals: null,
+      lesson_plan: null,
+    });
+    this.broadcast({ type: 'peer_joined', peer: this.peerOf(a) }, ws);
+    return true;
+  }
+
+  /**
+   * The call's own board page for a guest: the opening page when this call made it, else the newest
+   * page made in this call, else a new one (and the host moves onto it) — never the host's earlier pages.
+   */
+  private async ensureGuestPage(): Promise<string | null> {
+    await this.loadPages();
+    await this.meta();
+    const visible = this.guestPageSet();
+    if (visible.has(this.opening)) return this.opening;
+    const last = [...visible].pop();
+    if (last) return last;
+    const callId = this.callMeta?.id;
+    if (!callId || !this.scope) return null;
+    try {
+      const page = await insertPage(this.env.DB, this.scope, { position: this.pages!.length + 1, callId });
+      this.pages!.push(page);
+      this.docs.set(page.id, new TextDoc('room', null));
+      this.link(page.id, false);
+      this.markDirty('pages');
+      this.broadcast({ type: 'pages', pages: this.pageMetas() });
+      const hostId = await this.hostId();
+      for (const { ws, a } of this.sockets()) if (!a.guest && a.userId === hostId) await this.openPage(ws, a, page.id);
+      return page.id;
+    } catch (err) {
+      console.error('[call-room] guest page failed:', err);
+      return null;
+    }
+  }
+
+  /** A guest's socket leaves for good: told why (the page shows it), then closed with that code. */
+  private async dropGuest(ws: WebSocket, a: Attachment, status: Exclude<GuestStatus, 'waiting' | 'host_away' | 'full' | 'invalid'>): Promise<void> {
+    if (a.left) return;
+    const wasIn = !!a.guest?.inCall;
+    this.markLeft(ws, a);
+    if (wasIn) this.broadcast({ type: 'peer_left', client_id: a.clientId }, ws);
+    this.send(ws, { type: 'guest_status', status, host: a.guest?.host ?? 'the host' });
+    try {
+      ws.close(GUEST_CLOSE_CODES[status], status);
+    } catch {
+      /* already closed */
+    }
+    await this.logRoom(`${a.name} (guest) is out: ${status}`, a);
+  }
+
+  /**
+   * Where the guests stand after any change: closed at the link's end or after 45 s of silence; out
+   * of the call (back to "waiting for the host") while the host isn't present — a guest is never in a
+   * call the host isn't in; a seated guest comes back in when the host is present and there is room.
+   * Then the host's list.
+   */
+  private async syncGuests(listChanged = false): Promise<void> {
+    const guests = this.allSockets().filter(({ a }) => a.guest && !a.left);
+    if (guests.length === 0) {
+      // No guest here: nothing to do (and no D1 read) — unless one just left: then the host's list empties.
+      if (listChanged) await this.sendGuestList();
+      return;
+    }
+    await this.ensureGuestCtx();
+    await this.recheckSeats();
+    const now = Date.now();
+    const hostId = await this.hostId();
+    const revoked = (await this.ctx.storage.get<string[]>('revokedLinks')) ?? [];
+    const hostHere = this.hostPresent(hostId, now);
+    for (const { ws, a } of guests) {
+      if ((ws.deserializeAttachment() as Attachment | null)?.left) continue;
+      const g = a.guest!;
+      if (g.exp <= now) {
+        await this.dropGuest(ws, a, 'expired');
+        continue;
+      }
+      if (revoked.includes(g.linkId)) {
+        await this.dropGuest(ws, a, 'revoked');
+        continue;
+      }
+      if (now - (a.seen ?? 0) > PRESENCE_TIMEOUT_MS || ws.readyState !== WebSocket.OPEN) {
+        if (g.inCall) this.broadcast({ type: 'peer_left', client_id: a.clientId }, ws);
+        this.markLeft(ws, a);
+        try {
+          ws.close(4003, 'No answer for a while');
+        } catch {
+          /* already closed */
+        }
+        continue;
+      }
+      if (g.inCall && !hostHere) {
+        g.inCall = false;
+        ws.serializeAttachment(a);
+        this.broadcast({ type: 'peer_left', client_id: a.clientId }, ws);
+        this.send(ws, { type: 'guest_status', status: 'host_away', host: g.host });
+      }
+    }
+    if (hostHere && hostId) {
+      for (const { ws, a } of this.allSockets().filter(({ a: x }) => x.guest?.seated && !x.guest.inCall && !x.left).sort((x, y) => x.a.guest!.since - y.a.guest!.since)) {
+        if (1 + this.othersInCall(hostId, now) >= MAX_CALL_PEERS) break;
+        await this.activateGuest(ws, a);
+      }
+    }
+    await this.sendGuestList();
+  }
+
+  /** This room's alias for the host's user id in what guests see (random, kept in storage). */
+  private guestAlias: string | null = null;
+
+  /** What guest-facing work needs: the call (its host) and the alias. False when D1 can't say who the host is. */
+  private async ensureGuestCtx(): Promise<boolean> {
+    if (!this.callMeta) {
+      try {
+        await this.meta();
+      } catch (err) {
+        console.error('[call-room] call lookup failed:', err);
+      }
+    }
+    if (!this.guestAlias) {
+      let alias = await this.ctx.storage.get<string>('guestAlias');
+      if (!alias) {
+        alias = `m${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+        await this.ctx.storage.put('guestAlias', alias);
+      }
+      this.guestAlias = alias;
+    }
+    return !!this.callMeta?.created_by;
+  }
+
+  /** When the guests' seats were last read from D1 (in memory: a woken room reads them again at once). */
+  private seatsCheckedAt = 0;
+
+  /**
+   * Re-read every guest's seat, link and call from D1 (at most every GUEST_RECHECK_MS unless forced) and drop
+   * whoever may no longer be here: link revoked / expired / gone, declined, removed, the call ended. So a revoke
+   * whose RPC to this room failed still ends within minutes. A D1 failure keeps everyone (and tries again soon).
+   */
+  private async recheckSeats(force = false): Promise<void> {
+    const now = Date.now();
+    if (!force && now - this.seatsCheckedAt < GUEST_RECHECK_MS) return;
+    const guests = this.allSockets().filter(({ a }) => a.guest && !a.left);
+    if (guests.length === 0) return;
+    this.seatsCheckedAt = now;
+    const ids = [...new Set(guests.map(({ a }) => a.guest!.id))].slice(0, 50);
+    let rows: Array<{ id: string; status: string; revoked_at: number | null; expires_at: number; call_status: string | null }>;
+    try {
+      const res = await this.env.DB
+        .prepare(
+          `SELECT g.id, g.status, l.revoked_at, l.expires_at, c.status AS call_status
+             FROM call_guests g JOIN call_guest_links l ON l.id = g.link_id LEFT JOIN calls c ON c.id = g.call_id
+            WHERE g.id IN (${ids.map(() => '?').join(',')})`,
+        )
+        .bind(...ids)
+        .all<{ id: string; status: string; revoked_at: number | null; expires_at: number; call_status: string | null }>();
+      rows = res.results ?? [];
+    } catch (err) {
+      console.error('[call-room] guest seat check failed:', err);
+      this.seatsCheckedAt = now - GUEST_RECHECK_MS + 15_000;
+      return;
+    }
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    for (const { ws, a } of guests) {
+      const r = byId.get(a.guest!.id);
+      const why: Exclude<GuestStatus, 'waiting' | 'host_away' | 'full' | 'invalid'> | null = !r
+        ? 'revoked'
+        : r.revoked_at !== null
+          ? 'revoked'
+          : r.expires_at <= now
+            ? 'expired'
+            : r.status === 'declined'
+              ? 'declined'
+              : r.status === 'removed'
+                ? 'removed'
+                : r.call_status !== 'live'
+                  ? 'ended'
+                  : null;
+      if (why) {
+        if (why === 'revoked') {
+          const known = (await this.ctx.storage.get<string[]>('revokedLinks')) ?? [];
+          if (!known.includes(a.guest!.linkId)) await this.ctx.storage.put('revokedLinks', [...known, a.guest!.linkId].slice(-50));
+        }
+        await this.dropGuest(ws, a, why);
+      }
+    }
+  }
+
+  /**
+   * RPC (`POST /api/guest-calls/ice-servers`): may this guest get TURN credentials now? Only while IN the call
+   * (admitted, the host here), and at most GUEST_ICE_FETCHES a seat (the page refreshes them every ~20 min).
+   */
+  async guestIceAllowed(callId: string, guestId: string): Promise<boolean> {
+    await this.remember(callId);
+    await this.ensureGuestCtx();
+    await this.recheckSeats(true);
+    const hit = this.allSockets().find(({ a }) => a.guest?.id === guestId && !a.left && a.guest.inCall);
+    if (!hit) return false;
+    const key = `iceFetches:${guestId}`;
+    const n = (await this.ctx.storage.get<number>(key)) ?? 0;
+    if (n >= GUEST_ICE_FETCHES) return false;
+    await this.ctx.storage.put(key, n + 1);
+    return true;
+  }
+
+  /** RPC: the host turned links off (or made a new one): their guests are out at once, and stay out. */
+  async revokeGuestLinks(callId: string, linkIds: string[]): Promise<number> {
+    if (linkIds.length === 0) return 0;
+    await this.remember(callId);
+    await this.ensureGuestCtx();
+    const known = (await this.ctx.storage.get<string[]>('revokedLinks')) ?? [];
+    await this.ctx.storage.put('revokedLinks', [...new Set([...known, ...linkIds])].slice(-50));
+    let dropped = 0;
+    for (const { ws, a } of this.allSockets()) {
+      if (a.guest && !a.left && linkIds.includes(a.guest.linkId)) {
+        await this.dropGuest(ws, a, 'revoked');
+        dropped++;
+      }
+    }
+    await this.sendGuestList();
+    return dropped;
+  }
+
+  /** RPC: the host made a guest an app invite — it goes to that guest's page only. */
+  async guestInvite(callId: string, guestId: string, url: string): Promise<boolean> {
+    await this.remember(callId);
+    await this.ensureGuestCtx();
+    const hit = this.allSockets().find(({ a }) => a.guest?.id === guestId && !a.left);
+    if (!hit) return false;
+    hit.a.guest!.invited = true;
+    hit.ws.serializeAttachment(hit.a);
+    this.send(hit.ws, { type: 'guest_invite', url, host: hit.a.guest!.host });
+    await this.sendGuestList();
+    return true;
   }
 
   /** RPC from the worker when a call is ended over HTTP (e.g. nobody is in the room). */

@@ -154,6 +154,7 @@ import charsRoutes from './routes/chars';
 import { segmentReader } from './services/reader-words';
 import wordImportRoutes from './routes/word-import';
 import callsRoutes, { mountCallSocket } from './routes/calls';
+import guestLinkRoutes, { mountGuestCallPublic } from './routes/guest-calls';
 import groupClassesRoutes, { mountGroupSocket } from './routes/group-classes';
 import inPersonRoutes, { mountPlayPublic } from './routes/in-person';
 import gameHistoryRoutes from './routes/game-history';
@@ -685,6 +686,9 @@ mountGroupSocket(app);
 // 🤝 In-person games (docs/IN_PERSON_GAMES.md): the guest's join (by the link's token), the PlayRoom socket (a ticket),
 // the owner-only recording — public routes (routes/in-person.ts).
 mountPlayPublic(app);
+// 🔗 Video-call guests (no account): peek / join the lobby by the link's token (in the BODY), then their own
+// credential for the room ticket, TURN (once let in) and their invite (routes/guest-calls.ts, docs/VIDEO_CALLS.md "Guest links").
+mountGuestCallPublic(app);
 // Chat live socket: authenticated by a one-minute `live` ticket (see routes/chat-live.ts).
 mountLiveSocket(app);
 // "Turn off chat emails" links: the signed token in the URL is the credential (routes/email-prefs.ts).
@@ -779,6 +783,7 @@ app.route('/api', wordImportRoutes);
 
 // Video calls (experimental): rooms, recording uploads, transcripts, lesson report
 app.route('/api', callsRoutes);
+app.route('/api', guestLinkRoutes); // 🔗 Guest links: /api/calls/:id/guest-link, /api/calls/:id/guests/:guestId/invite (routes/guest-calls.ts)
 // Group classes (EXPERIMENTAL web prototype, docs/GROUP_CLASSES.md)
 app.route('/api', groupClassesRoutes);
 app.route('/api', inPersonRoutes); // 🤝 In-person games (docs/IN_PERSON_GAMES.md): /api/in-person*
