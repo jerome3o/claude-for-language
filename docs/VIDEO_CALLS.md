@@ -1984,12 +1984,28 @@ first is removed or leaves. A guest who reloads keeps their seat (the credential
   (`seatProblem`, checked on every use). Room sockets need a one-minute ticket bought with it (`POST
   /api/guest-calls/ticket`), scoped `guest-call:<call id>` — it can never open a member's socket (`/api/calls/:id/ws`
   checks the plain call id) or another call's.
-- **Rate limits**: peek / join per IP and per token hash (`GUEST_CALL_RATE_LIMITER`, 30 a minute); join and TURN in the
-  cost guard's `guest` group (per IP / per seat, 10 a minute, `guestCostGuard`); one link makes at most 20 lobby
-  entries (`MAX_GUEST_JOINS_PER_LINK`, one atomic INSERT…WHERE COUNT).
-- **TURN only after admission**: `POST /api/guest-calls/ice-servers` answers 403 until the guest's row is `admitted`.
+- **Rate limits**: 10 a minute everywhere — peek / join / ticket per IP and per token hash (`rateLimited`), join and
+  TURN in the cost guard's `guest` group (per IP / per seat, `guestCostGuard`), both on `GUEST_CALL_RATE_LIMITER`
+  (`simple = { limit = 10 }`, equal to `COST_LIMITS.guest`, test-enforced); one link makes at most 20 lobby entries
+  (`MAX_GUEST_JOINS_PER_LINK`, one atomic INSERT…WHERE COUNT).
+- **TURN only while in the call, short-lived**: `POST /api/guest-calls/ice-servers` answers only when the guest's row
+  is `admitted` AND the CallRoom says the guest is in the call right now (`guestIceAllowed`, which re-reads the seat
+  from D1 and allows at most 12 fetches a seat). The credentials are minted for min(the link's time left, 30 min)
+  (`getIceServers(env, { ttlSeconds })`; a link with < 1 min left gets none); the page fetches fresh ones every 20 min
+  and hands them to the connection (`PeerLink.setIceServers`) for the next ICE restart.
 - **Seats**: claimed atomically when the host admits (`UPDATE … SET admitted_count = admitted_count + 1 WHERE
   revoked_at IS NULL AND expires_at > now AND admitted_count < max_guests`) — two admits can't take the last seat.
+  The call's capacity is checked again after that claim (`activateGuest`): if someone got in meanwhile, the guest
+  stays seated, waiting for room.
+- **One live link per call**: a new link turns the old ones off and is inserted in ONE D1 batch, and a partial unique
+  index (`idx_call_guest_links_one_on`, `call_id WHERE revoked_at IS NULL`) refuses a second live link.
+- **Revoking can't be lost**: `DELETE /guest-link` tells the room about every turned-off link of the call (idempotent)
+  and answers **502** when the room can't be reached (the host's app shows it; pressing again retries). Independently,
+  the room re-reads every guest's seat, link and call from D1 at least every 2 minutes while guests are here (on any
+  guest message when due, and on its alarm, which wakes at least that often) and drops anyone whose link is revoked /
+  expired / gone, who was declined / removed, or whose call ended. A D1 failure keeps everyone and retries in 15 s.
+- **Service worker**: the guest endpoints (`/api/guest-calls/*`) are excluded from the app service worker's API cache,
+  and `g.html` is never precached (an installed app's worker never serves `/g`).
 
 ### In the CallRoom
 
@@ -2007,15 +2023,20 @@ IN the call; `allSockets()` is everything.
   guest sockets at once (code 4014) and remembers the link as revoked; expiry closes them on their next message (pings
   every 10 s), the room's alarm (armed for the earliest link end) or any look (4013). Declined 4011, removed 4012,
   call ended 4015 — the guest page treats them as final.
-- **What a guest may send** in the call (`GUEST_IN_CALL_MESSAGES`): signalling, media state, chat, the drawing and
-  text boards (only pages it may see), drawings on a shared screen. Never: End, activities / poses, materials,
-  goals, the checklist, the timer, the shared view / show, page management, diagnostics, guest controls.
+- **What a guest may send** in the call (`GUEST_IN_CALL_MESSAGES`) — exactly what the /g page uses: signalling, media
+  state, chat, the text board (typing, its caret, turning to a page it may see). Never: the drawing board
+  (`board` / `board_live`) or drawings on a shared screen (`annot*` — an `annot_clear` would wipe the host's), End,
+  activities / poses, materials, goals, the checklist, the timer, the shared view / show, page management,
+  diagnostics, guest controls. (A stroke being drawn is now sanitised for members too — `sanitizeLiveStroke`: a
+  malformed `board_live` like `{ points: 5 }` used to reach the other person's Draw tab and break it.)
 - **What a guest receives** (`guestMayReceive` + `forGuest`): a reduced `welcome` (`guest: true`; no activity,
   goals, checklist, timer, view, tutor), no `activity` / `goals` / `lesson_plan` / `material*` / `pose` / `view` /
   `shown` / `timer` / `guests` messages, no drawings on a material, page messages only for **pages made in this call**
   (`guestVisiblePageIds`: the host's board keeps every earlier call's writing — a guest never sees it; when the call
   opened on an earlier page, admitting the first guest makes a fresh page for the call and moves the host onto it),
-  members' names cut to their first name and no pictures.
+  members' names cut to their first name and no pictures, and **no member's internal user id**: every guest-bound
+  message has the host's user id replaced by the room's random alias (`guestAlias`, peers, chat, carets, board ops and
+  the text CRDT's sites alike), mapped back in what the guest sends — so the shared text stays one document.
 - **Games are off with a guest in the call** (they write results / bests to the account and Review together plays
   his recordings): `activity_start` is refused, a running game is closed (kept) on admission, and ⋯ hides 🎲
   Activities. Recording is each person's own mic as before (the guest has none); the guest sees the host's ● REC.

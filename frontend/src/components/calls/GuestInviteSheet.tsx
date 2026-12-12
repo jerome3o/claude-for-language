@@ -127,7 +127,7 @@ export function GuestInviteSheet({
     else track('call.guest_link_action', { action });
   };
 
-  const past = (status?.guests ?? []).filter((g) => g.admitted_at !== null);
+  const past = (status?.guests ?? []).filter((g) => g.admitted_at !== null && g.status === 'admitted');
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   return (
@@ -266,7 +266,8 @@ export function GuestAppInvites({ callId, status: given, onChange }: { callId: s
     getGuestLink(callId).then(setLoaded).catch(() => setLoaded(null));
   }, [callId, given]);
   const status = given ?? loaded;
-  const past = (status?.guests ?? []).filter((g) => g.admitted_at !== null);
+  // Only someone who was let in and not removed (a declined / removed guest is never invited from here).
+  const past = (status?.guests ?? []).filter((g) => g.admitted_at !== null && g.status === 'admitted');
   if (!status?.can_invite || past.length === 0) return null;
   const invite = async (guestId: string) => {
     try {

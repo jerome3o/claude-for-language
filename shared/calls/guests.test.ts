@@ -115,8 +115,16 @@ describe('guest links: what a guest may send and receive (scope)', () => {
   });
 
   it('in the call: media, chat, the board — never activities, materials, goals, the timer, ending the call or page management', () => {
-    for (const t of ['signal', 'state', 'chat', 'board', 'board_live', 'text', 'text_cursor', 'page_open', 'annot', 'annot_ping', 'ping', 'leave']) expect(guestMaySend(t, true)).toBe(true);
+    for (const t of ['signal', 'state', 'chat', 'text', 'text_cursor', 'page_open', 'ping', 'leave']) expect(guestMaySend(t, true)).toBe(true);
     for (const t of [
+      // The drawing board and screen drawings: the guest page has neither (an annot_clear would wipe the host's).
+      'board',
+      'board_live',
+      'annot',
+      'annot_text',
+      'annot_text_delete',
+      'annot_ping',
+      'annot_clear',
       'end',
       'activity_start',
       'activity_action',

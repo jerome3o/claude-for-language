@@ -119,25 +119,20 @@ export function guestCredentialFrom(header: string | null | undefined): string |
 }
 
 /**
- * Room messages a guest's socket may send once it is in the call. Everything else is dropped:
- * activities, the lesson's goals / checklist, materials, the timer, the shared view, "show",
- * ending the call for everyone, board page management, diagnostics. In the lobby only
- * `ping` and `leave` count (GUEST_LOBBY_MESSAGES).
+ * Room messages a guest's socket may send once it is in the call — exactly what the /g page uses:
+ * signalling, its media state, chat, and the text board (typing, its caret, turning to a page it may
+ * see). Everything else is dropped: the drawing board and drawings on a shared screen (the guest page
+ * has neither; an `annot_clear` would wipe the host's), activities, the lesson's goals / checklist,
+ * materials, the timer, the shared view, "show", ending the call for everyone, board page management,
+ * diagnostics, guest controls. In the lobby only `ping` and `leave` count (GUEST_LOBBY_MESSAGES).
  */
 export const GUEST_IN_CALL_MESSAGES: ReadonlySet<string> = new Set([
   'signal',
   'state',
   'chat',
-  'board',
-  'board_live',
   'text',
   'text_cursor',
   'page_open',
-  'annot',
-  'annot_text',
-  'annot_text_delete',
-  'annot_ping',
-  'annot_clear',
   'ping',
   'leave',
 ]);

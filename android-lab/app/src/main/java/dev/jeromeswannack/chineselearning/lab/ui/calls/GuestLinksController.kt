@@ -35,7 +35,8 @@ class GuestLinksController(private val api: () -> Api, private val scope: Corout
                             loaded = true,
                             error = null,
                             canInvite = r.can_invite,
-                            pastGuests = r.guests.filter { it.admitted_at != null },
+                            // Someone declined / removed is never invited from here (the server refuses too).
+                            pastGuests = r.guests.filter { it.admitted_at != null && it.status == "admitted" },
                         )
                     }
                 }

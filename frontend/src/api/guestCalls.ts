@@ -123,9 +123,9 @@ export async function guestTicket(credential: string): Promise<CallJoinInfo> {
   return { ticket: t.ticket, ws_path: t.ws_path, ice_servers: [], turn: false };
 }
 
-/** STUN + TURN — only once the host has let this guest in. */
+/** STUN + TURN — only while this guest is in the call; the credentials live ≤ 30 min (`ttl_s`), so the page refreshes them. */
 export const guestIceServers = (credential: string) =>
-  guestRequest<{ ice_servers: RTCIceServer[]; turn: boolean }>('/guest-calls/ice-servers', { method: 'POST', credential });
+  guestRequest<{ ice_servers: RTCIceServer[]; turn: boolean; ttl_s?: number }>('/guest-calls/ice-servers', { method: 'POST', credential });
 
 export const guestMe = (credential: string) =>
   guestRequest<{ status: string; host: string; expires_at: number; invite_url: string | null }>('/guest-calls/me', { method: 'GET', credential });

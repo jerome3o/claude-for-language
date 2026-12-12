@@ -30,6 +30,8 @@ import { acquireMedia, type MediaProblem } from '../services/calls/mediaAccess';
 import { GuestApiError, guestIceServers, guestMe, guestTicket, joinGuestCall, peekGuestCall, type GuestLobby } from '../api/guestCalls';
 
 const LOBBY_KEY = 'guest-call-lobby';
+/** Fresh TURN credentials this often while in the call (they live 30 min on the server). */
+const GUEST_TURN_REFRESH_MS = 20 * 60_000;
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 
 export type GuestPhase = 'checking' | 'name' | 'devices' | 'joining' | 'lobby' | 'in_call' | 'left' | 'final';
@@ -403,6 +405,22 @@ export function useGuestCall(token: string | null) {
     roomRef.current?.send({ type: 'state', state: stateRef.current });
   }, []);
   const sendChat = useCallback((text: string) => roomRef.current?.send({ type: 'chat', text }) ?? false, []);
+
+  // TURN credentials live ≤ 30 min (the server's GUEST_TURN_TTL_S): fresh ones well before, for the next ICE restart.
+  useEffect(() => {
+    if (phase !== 'in_call' || !lobby) return;
+    const t = setInterval(() => {
+      guestIceServers(lobby.credential)
+        .then((r) => {
+          iceRef.current = r.ice_servers;
+          linkRef.current?.setIceServers(r.ice_servers);
+        })
+        .catch(() => {
+          /* not in the call right now / offline: the current ones stay */
+        });
+    }, GUEST_TURN_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [phase, lobby]);
 
   // After the call ended: the host may still make an invite for a few minutes (it shows here).
   useEffect(() => {

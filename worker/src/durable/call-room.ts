@@ -115,6 +115,7 @@ import {
   sanitizeGuestName,
   type GuestEntry,
   type GuestStatus,
+  sanitizeLiveStroke,
 } from '@shared/calls';
 import { admitGuest, closeGuestSeat } from '../services/calls/guest-links';
 import { initCallGoals, saveCallGoals } from '../services/calls/goals';
@@ -199,6 +200,10 @@ const DEFAULT_STATE: PeerMediaState = { mic: true, cam: true, screen: false, rec
  */
 const PERSIST_EVERY_MS = 400;
 /** Activity actions a device may send in a stream (drags, typing, offers, ticks): each takes a token from its move budget. */
+/** 🔗 Guests' seats / links are re-read from D1 at least this often while guests are here. */
+const GUEST_RECHECK_MS = 2 * 60_000;
+/** 🔗 TURN credential fetches one guest seat may make (the page refreshes them every ~20 min; a 2 h link ≈ 6). */
+const GUEST_ICE_FETCHES = 12;
 const THROTTLED_ACTIONS = new Set<unknown>(['arrange_move', 'booking_set', 'numbers_answer', 'haggle_offer', 'bill_tick', 'errand_set', 'scenario_set', 'showme_mark', 'twenty_reply', 'twenty_guess', 'shop_offer', 'shop_item', 'shop_assign', 'draw_stroke', 'draw_tick', 'english']);
 
 export class CallRoom extends DurableObject<Env> {
@@ -796,23 +801,34 @@ export class CallRoom extends DurableObject<Env> {
     await this.ctx.storage.put('emptySince', plan.emptySince);
     // 🔗 A guest link's end: its guests are closed at it (the alarm wakes for it if nothing sooner does).
     const guestEnds = this.allSockets().filter(({ a }) => a.guest && !a.left).map(({ a }) => a.guest!.exp);
-    const wakeAt = guestEnds.length ? Math.min(plan.wakeAt ?? Infinity, Math.max(now + 1000, Math.min(...guestEnds))) : plan.wakeAt;
+    // …and every GUEST_RECHECK_MS while guests are here (their seat and link are re-read from D1).
+    const wakeAt = guestEnds.length ? Math.min(plan.wakeAt ?? Infinity, now + GUEST_RECHECK_MS, Math.max(now + 1000, Math.min(...guestEnds))) : plan.wakeAt;
     if (wakeAt !== null && Number.isFinite(wakeAt)) await this.ctx.storage.setAlarm(wakeAt);
     return { present: plan.present, ended: false };
   }
 
   private send(ws: WebSocket, msg: ServerMessage): void {
     let out: ServerMessage | null = msg;
+    let toGuest = false;
     try {
       const a = ws.deserializeAttachment() as Attachment | null;
       // 🔗 A guest hears only what a guest may: never the host's lesson data, only this call's board pages.
-      if (a?.guest) out = this.forGuest(msg);
+      toGuest = !!a?.guest;
+      if (toGuest) out = this.forGuest(msg);
     } catch {
       out = null;
     }
     if (!out) return;
+    let json = JSON.stringify(out);
+    if (toGuest) {
+      // 🔗 A guest never sees a member's internal user id (peers, chat, carets, board ops, the text CRDT's sites):
+      // it is replaced by this room's random alias — and the alias back in what the guest sends (`webSocketMessage`).
+      const host = this.callMeta?.created_by;
+      if (!host || !this.guestAlias) return; // context not loaded: send nothing rather than leak
+      json = json.split(host).join(this.guestAlias);
+    }
     try {
-      ws.send(JSON.stringify(out));
+      ws.send(json);
     } catch {
       /* socket already closing */
     }
@@ -951,8 +967,14 @@ export class CallRoom extends DurableObject<Env> {
     const a = ws.deserializeAttachment() as Attachment | null;
     if (!a || typeof raw !== 'string' || raw.length > 256_000) return;
     if (this.callIdKnown === null) this.callIdKnown = (await this.ctx.storage.get<string>('callId')) ?? '';
-    // 🔗 A guest: only its allowlist, only while its link works (checked on every message — pings come every 10 s).
-    if (a.guest && !(await this.guestGate(ws, a, raw))) return;
+    // 🔗 Guests here: their context (the host, the alias). A guest: only its allowlist, only while its link and seat
+    // work (checked on every message — pings come every 10 s — and in D1 every GUEST_RECHECK_MS).
+    if (a.guest || this.allSockets().some(({ a: x }) => x.guest && !x.left)) await this.ensureGuestCtx();
+    if (a.guest) {
+      if (!(await this.guestGate(ws, a, raw))) return;
+      // The alias it knows the host by → the host's id (its text ops refer to his characters).
+      if (this.guestAlias && this.callMeta?.created_by) raw = raw.split(this.guestAlias).join(this.callMeta.created_by);
+    }
     // 🧭 Directions poses come ~10 times a second: the cheapest path, and a hard size bound before parsing.
     if (raw.startsWith('{"type":"pose"')) {
       if (raw.length > MAX_POSE_MESSAGE_CHARS) return;
@@ -1253,9 +1275,14 @@ export class CallRoom extends DurableObject<Env> {
         await this.logRoom(`${a.name} closed the activity “${cur.spec.title}”`, a);
         return;
       }
-      case 'board_live':
-        this.broadcast({ type: 'board_live', from: a.userId, stroke: msg.stroke ?? null }, ws);
+      case 'board_live': {
+        // A stroke being drawn: the same shape rules as a finished one — a malformed one (`points: 5`) is dropped,
+        // never relayed into the other person's Draw tab.
+        const stroke = sanitizeLiveStroke(msg.stroke ?? null);
+        if (stroke === undefined) return;
+        this.broadcast({ type: 'board_live', from: a.userId, stroke }, ws);
         return;
+      }
       case 'chat': {
         const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, MAX_CHAT_LENGTH) : '';
         if (!text) return;
@@ -1692,6 +1719,7 @@ export class CallRoom extends DurableObject<Env> {
     await this.ctx.storage.deleteAlarm();
     try {
       await this.logRoom(by ? `${by.name} ended the call for everyone (${how})` : `Call ended ${how}`, by);
+      if (this.allSockets().some(({ a }) => a.guest)) await this.ensureGuestCtx();
       this.broadcast({ type: 'ended', by: by?.userId ?? '' });
       for (const { ws, a } of this.allSockets()) if (a.guest && !a.guest.inCall) this.send(ws, { type: 'guest_status', status: 'ended', host: a.guest.host });
       await this.snapshot();
@@ -1844,7 +1872,7 @@ export class CallRoom extends DurableObject<Env> {
     const now = Date.now();
     if (!guestId || !linkId || !Number.isFinite(exp)) return new Response('Missing guest', { status: 400 });
     if (exp <= now || ((await this.ctx.storage.get<string[]>('revokedLinks')) ?? []).includes(linkId)) return new Response('This link no longer works', { status: 410 });
-    const hostId = await this.hostId();
+    const hostId = (await this.ensureGuestCtx()) ? await this.hostId() : null;
     if (!hostId) return new Response('Not found', { status: 404 });
     const userId = guestUserId(guestId);
     // The same guest again (a reload, a dropped socket): the new socket replaces the old one quietly.
@@ -1896,6 +1924,9 @@ export class CallRoom extends DurableObject<Env> {
       await this.dropGuest(ws, a, 'revoked');
       return false;
     }
+    // The seat and link as D1 has them (at most every GUEST_RECHECK_MS): a revoke whose RPC never arrived still ends it.
+    await this.recheckSeats();
+    if ((ws.deserializeAttachment() as Attachment | null)?.left) return false;
     let msg: { type?: unknown; target?: unknown };
     try {
       msg = JSON.parse(raw) as typeof msg;
@@ -1955,7 +1986,8 @@ export class CallRoom extends DurableObject<Env> {
       fresh.guest.seated = true;
       target.ws.serializeAttachment(fresh);
       await this.logRoom(`${a.name} let ${fresh.name} (guest) in`, a);
-      await this.activateGuest(target.ws, fresh);
+      // Checked again after the D1 claim (someone may have come in meanwhile): a full call keeps them seated, waiting.
+      if (!(await this.activateGuest(target.ws, fresh))) this.send(ws, { type: 'error', message: admitProblemMessage('call_full', fresh.name) });
       await this.sendGuestList();
       return;
     }
@@ -1974,7 +2006,11 @@ export class CallRoom extends DurableObject<Env> {
   }
 
   /** A guest's socket comes into the call: the reduced welcome, and the host sees them join. */
-  private async activateGuest(ws: WebSocket, a: Attachment): Promise<void> {
+  private async activateGuest(ws: WebSocket, a: Attachment): Promise<boolean> {
+    // Room for them right now (the capacity is re-checked here, after any await that came before).
+    const hostId = await this.hostId();
+    if (!hostId || !this.hostPresent(hostId) || 1 + this.othersInCall(hostId) >= MAX_CALL_PEERS) return false;
+    await this.ensureGuestCtx();
     // A game in progress is closed (kept): games never run with a guest (they write to the account).
     const cur = await this.activity();
     if (cur) {
@@ -2015,6 +2051,7 @@ export class CallRoom extends DurableObject<Env> {
       lesson_plan: null,
     });
     this.broadcast({ type: 'peer_joined', peer: this.peerOf(a) }, ws);
+    return true;
   }
 
   /**
@@ -2074,11 +2111,14 @@ export class CallRoom extends DurableObject<Env> {
       if (listChanged) await this.sendGuestList();
       return;
     }
+    await this.ensureGuestCtx();
+    await this.recheckSeats();
     const now = Date.now();
     const hostId = await this.hostId();
     const revoked = (await this.ctx.storage.get<string[]>('revokedLinks')) ?? [];
     const hostHere = this.hostPresent(hostId, now);
     for (const { ws, a } of guests) {
+      if ((ws.deserializeAttachment() as Attachment | null)?.left) continue;
       const g = a.guest!;
       if (g.exp <= now) {
         await this.dropGuest(ws, a, 'expired');
@@ -2114,10 +2154,108 @@ export class CallRoom extends DurableObject<Env> {
     await this.sendGuestList();
   }
 
+  /** This room's alias for the host's user id in what guests see (random, kept in storage). */
+  private guestAlias: string | null = null;
+
+  /** What guest-facing work needs: the call (its host) and the alias. False when D1 can't say who the host is. */
+  private async ensureGuestCtx(): Promise<boolean> {
+    if (!this.callMeta) {
+      try {
+        await this.meta();
+      } catch (err) {
+        console.error('[call-room] call lookup failed:', err);
+      }
+    }
+    if (!this.guestAlias) {
+      let alias = await this.ctx.storage.get<string>('guestAlias');
+      if (!alias) {
+        alias = `m${[...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+        await this.ctx.storage.put('guestAlias', alias);
+      }
+      this.guestAlias = alias;
+    }
+    return !!this.callMeta?.created_by;
+  }
+
+  /** When the guests' seats were last read from D1 (in memory: a woken room reads them again at once). */
+  private seatsCheckedAt = 0;
+
+  /**
+   * Re-read every guest's seat, link and call from D1 (at most every GUEST_RECHECK_MS unless forced) and drop
+   * whoever may no longer be here: link revoked / expired / gone, declined, removed, the call ended. So a revoke
+   * whose RPC to this room failed still ends within minutes. A D1 failure keeps everyone (and tries again soon).
+   */
+  private async recheckSeats(force = false): Promise<void> {
+    const now = Date.now();
+    if (!force && now - this.seatsCheckedAt < GUEST_RECHECK_MS) return;
+    const guests = this.allSockets().filter(({ a }) => a.guest && !a.left);
+    if (guests.length === 0) return;
+    this.seatsCheckedAt = now;
+    const ids = [...new Set(guests.map(({ a }) => a.guest!.id))].slice(0, 50);
+    let rows: Array<{ id: string; status: string; revoked_at: number | null; expires_at: number; call_status: string | null }>;
+    try {
+      const res = await this.env.DB
+        .prepare(
+          `SELECT g.id, g.status, l.revoked_at, l.expires_at, c.status AS call_status
+             FROM call_guests g JOIN call_guest_links l ON l.id = g.link_id LEFT JOIN calls c ON c.id = g.call_id
+            WHERE g.id IN (${ids.map(() => '?').join(',')})`,
+        )
+        .bind(...ids)
+        .all<{ id: string; status: string; revoked_at: number | null; expires_at: number; call_status: string | null }>();
+      rows = res.results ?? [];
+    } catch (err) {
+      console.error('[call-room] guest seat check failed:', err);
+      this.seatsCheckedAt = now - GUEST_RECHECK_MS + 15_000;
+      return;
+    }
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    for (const { ws, a } of guests) {
+      const r = byId.get(a.guest!.id);
+      const why: Exclude<GuestStatus, 'waiting' | 'host_away' | 'full' | 'invalid'> | null = !r
+        ? 'revoked'
+        : r.revoked_at !== null
+          ? 'revoked'
+          : r.expires_at <= now
+            ? 'expired'
+            : r.status === 'declined'
+              ? 'declined'
+              : r.status === 'removed'
+                ? 'removed'
+                : r.call_status !== 'live'
+                  ? 'ended'
+                  : null;
+      if (why) {
+        if (why === 'revoked') {
+          const known = (await this.ctx.storage.get<string[]>('revokedLinks')) ?? [];
+          if (!known.includes(a.guest!.linkId)) await this.ctx.storage.put('revokedLinks', [...known, a.guest!.linkId].slice(-50));
+        }
+        await this.dropGuest(ws, a, why);
+      }
+    }
+  }
+
+  /**
+   * RPC (`POST /api/guest-calls/ice-servers`): may this guest get TURN credentials now? Only while IN the call
+   * (admitted, the host here), and at most GUEST_ICE_FETCHES a seat (the page refreshes them every ~20 min).
+   */
+  async guestIceAllowed(callId: string, guestId: string): Promise<boolean> {
+    await this.remember(callId);
+    await this.ensureGuestCtx();
+    await this.recheckSeats(true);
+    const hit = this.allSockets().find(({ a }) => a.guest?.id === guestId && !a.left && a.guest.inCall);
+    if (!hit) return false;
+    const key = `iceFetches:${guestId}`;
+    const n = (await this.ctx.storage.get<number>(key)) ?? 0;
+    if (n >= GUEST_ICE_FETCHES) return false;
+    await this.ctx.storage.put(key, n + 1);
+    return true;
+  }
+
   /** RPC: the host turned links off (or made a new one): their guests are out at once, and stay out. */
   async revokeGuestLinks(callId: string, linkIds: string[]): Promise<number> {
     if (linkIds.length === 0) return 0;
     await this.remember(callId);
+    await this.ensureGuestCtx();
     const known = (await this.ctx.storage.get<string[]>('revokedLinks')) ?? [];
     await this.ctx.storage.put('revokedLinks', [...new Set([...known, ...linkIds])].slice(-50));
     let dropped = 0;
@@ -2134,6 +2272,7 @@ export class CallRoom extends DurableObject<Env> {
   /** RPC: the host made a guest an app invite — it goes to that guest's page only. */
   async guestInvite(callId: string, guestId: string, url: string): Promise<boolean> {
     await this.remember(callId);
+    await this.ensureGuestCtx();
     const hit = this.allSockets().find(({ a }) => a.guest?.id === guestId && !a.left);
     if (!hit) return false;
     hit.a.guest!.invited = true;

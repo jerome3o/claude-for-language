@@ -99,6 +99,19 @@ export function sanitizeBoardOp(raw: unknown, by: string): BoardOp | null {
   }
 }
 
+/**
+ * A stroke being drawn (`board_live`), off the wire: the same shape rules as a finished stroke (an id, a
+ * #rrggbb colour, a width 0–80, points = [x, y] number pairs clamped to 0..1, at most MAX_STROKE_POINTS).
+ * `null` = "my stroke ended" (a valid message); `undefined` = malformed — the room drops it, so a bad
+ * shape (`points: 5`) never reaches anyone's Draw tab.
+ */
+export function sanitizeLiveStroke(raw: unknown): { id: string; color: string; width: number; points: BoardPoint[] } | null | undefined {
+  if (raw === null) return null;
+  const op = sanitizeBoardOp(raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>), type: 'stroke' } : raw, '');
+  if (!op || op.type !== 'stroke') return undefined;
+  return { id: op.id, color: op.color, width: op.width, points: op.points };
+}
+
 /** Apply one op to the list of items on the board (pure; returns a new list). */
 export function applyBoardOp(items: readonly BoardItem[], op: BoardOp): BoardItem[] {
   switch (op.type) {

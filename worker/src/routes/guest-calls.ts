@@ -16,8 +16,9 @@
  *   POST   /guest-calls/peek { token }           → { host, expires_at } | 404 / 410 { error, reason, host? }
  *   POST   /guest-calls/join { token, name }     → { credential, guest_id, call_id, host, name, expires_at } — into the lobby
  *   POST   /guest-calls/ticket                   Bearer gc_… → { ticket, ws_path } — a one-minute ticket for the room socket
- *   POST   /guest-calls/ice-servers              Bearer gc_… → { ice_servers, turn } — ONLY once the host let them in
- *                                                  (TURN costs money: cost guard `guest`)
+ *   POST   /guest-calls/ice-servers              Bearer gc_… → { ice_servers, turn, ttl_s } — ONLY while the guest is in the
+ *                                                  call (the CallRoom says), ≤ 12 a seat; credentials live ≤ 30 min and never
+ *                                                  past the link (TURN costs money: cost guard `guest`)
  *   GET    /guest-calls/me                       Bearer gc_… → { status, host, expires_at, invite_url }
  *   GET    /guest-calls/:callId/ws?ticket=       the CallRoom socket for that guest (lobby first)
  *
@@ -37,6 +38,7 @@ import {
   listCallGuests,
   peekGuestLink,
   revokeCallLinks,
+  revokedCallLinks,
   seatProblem,
   sha256Hex,
   type GuestSeat,
@@ -46,8 +48,7 @@ import { createJoinTicket, verifyJoinTicket } from '../services/calls/ticket';
 import { getIceServers } from '../services/calls/ice';
 import { forwardableHeaders } from '../services/http/trusted-headers';
 import { resolveFrontendUrl } from '../services/hosts';
-import { allowRequest } from '../services/podcast-feed';
-import { guestCostGuard } from '../middleware/cost-guard';
+import { allowPerMinute, guestCostGuard } from '../middleware/cost-guard';
 import { trackServer } from '../services/analytics/server-events';
 import { createInvite, userMayInvite } from '../db/invite-queries';
 
@@ -64,13 +65,19 @@ function fail(c: Context, error: unknown): Response {
 
 const room = (env: Env, callId: string) => env.CALL_ROOM!.get(env.CALL_ROOM!.idFromName(callId));
 
-/** Disconnect the guests of links that were just turned off (best effort: the room also refuses them by itself). */
-async function disconnectLinks(env: Env, callId: string, linkIds: string[]): Promise<void> {
-  if (!env.CALL_ROOM || linkIds.length === 0) return;
+/**
+ * Disconnect the guests of links that were turned off. False when the room couldn't be told (the revoke answers
+ * 502 then, so the host's app shows it and can try again; the room also re-reads every guest's link from D1 at
+ * least every two minutes, so a lost RPC never keeps a guest in for long).
+ */
+async function disconnectLinks(env: Env, callId: string, linkIds: string[]): Promise<boolean> {
+  if (!env.CALL_ROOM || linkIds.length === 0) return true;
   try {
     await room(env, callId).revokeGuestLinks(callId, linkIds);
+    return true;
   } catch (err) {
     console.error('[guest-calls] room revoke failed:', err instanceof Error ? err.message : 'failed');
+    return false;
   }
 }
 
@@ -98,9 +105,11 @@ guestLinks.post('/calls/:id/guest-link', async (c) => {
     const callId = c.req.param('id');
     const body = (await c.req.json().catch(() => ({}))) as { max_guests?: unknown };
     const { link, token, revoked } = await createGuestLink(c.env.DB, user.id, callId, body.max_guests);
-    await disconnectLinks(c.env, callId, revoked);
+    // A lost RPC: the new link still works (its address is only in this answer); the old link's guests are dropped by
+    // the room's own D1 check within minutes.
+    const disconnected = await disconnectLinks(c.env, callId, revoked);
     // The token is in this answer once (the fragment of `url`); only its hash is kept.
-    return c.json({ link, url: guestLinkUrl(resolveFrontendUrl(c.req.raw, c.env), token) }, 201);
+    return c.json({ link, url: guestLinkUrl(resolveFrontendUrl(c.req.raw, c.env), token), ...(disconnected ? {} : { disconnect_pending: true }) }, 201);
   } catch (error) {
     return fail(c, error);
   }
@@ -113,7 +122,10 @@ guestLinks.delete('/calls/:id/guest-link', async (c) => {
     const call = await c.env.DB.prepare('SELECT created_by FROM calls WHERE id = ?').bind(callId).first<{ created_by: string }>();
     if (!call || call.created_by !== user.id) return c.json({ error: 'Call not found' }, 404);
     const revoked = await revokeCallLinks(c.env.DB, user.id, callId);
-    await disconnectLinks(c.env, callId, revoked);
+    // The room hears about every link of the call that is off (idempotent), so pressing again after a failure works.
+    if (!(await disconnectLinks(c.env, callId, await revokedCallLinks(c.env.DB, callId)))) {
+      return c.json({ error: 'The link is off, but the guests in the call couldn’t be disconnected yet — try again.', revoked: revoked.length }, 502);
+    }
     return c.json({ revoked: revoked.length });
   } catch (error) {
     return fail(c, error);
@@ -130,9 +142,10 @@ guestLinks.post('/calls/:id/guests/:guestId/invite', async (c) => {
     const call = await c.env.DB.prepare('SELECT created_by FROM calls WHERE id = ?').bind(callId).first<{ created_by: string }>();
     if (!call || call.created_by !== user.id) return c.json({ error: 'Call not found' }, 404);
     const guest = await c.env.DB
-      .prepare(`SELECT id, display_name, status, invite_id FROM call_guests WHERE id = ? AND call_id = ? AND status IN ('admitted', 'removed') AND admitted_at IS NOT NULL`)
+      .prepare(`SELECT id, display_name, status, invite_id FROM call_guests WHERE id = ? AND call_id = ? AND status = 'admitted' AND admitted_at IS NOT NULL`)
       .bind(guestId, callId)
       .first<{ id: string; display_name: string; status: string; invite_id: string | null }>();
+    // Someone the host declined or removed is never invited from here.
     if (!guest) return c.json({ error: 'Only someone who was in the call can be invited from here' }, 404);
     const frontend = resolveFrontendUrl(c.req.raw, c.env);
     let inviteId = guest.invite_id;
@@ -167,11 +180,15 @@ function clientIp(c: Context): string {
   return c.req.header('CF-Connecting-IP') ?? 'unknown';
 }
 
-/** Per IP, and per token (whatever IPs it comes from): a guess at a 256-bit token is hopeless; this keeps floods off D1. */
+/**
+ * Per IP, and per token (whatever IPs it comes from), 10 a minute each (GUEST_CALL_RATE_LIMITER, the same window as
+ * the cost guard's `guest` group): a guess at a 256-bit token is hopeless; this keeps floods off D1. E2E_TEST_MODE
+ * passes (every local request shares one "IP").
+ */
 async function rateLimited(c: Context<{ Bindings: Env }>, token?: string): Promise<boolean> {
-  const limiter = { PODCAST_RATE_LIMITER: c.env.GUEST_CALL_RATE_LIMITER };
-  if (!(await allowRequest(limiter, `gcall:ip:${clientIp(c)}`))) return true;
-  if (token && isGuestTokenShaped(token) && !(await allowRequest(limiter, `gcall:tok:${(await sha256Hex(token)).slice(0, 24)}`))) return true;
+  if (c.env.E2E_TEST_MODE === 'true') return false;
+  if (!(await allowPerMinute(c.env, 'guest', `gcall:ip:${clientIp(c)}`))) return true;
+  if (token && isGuestTokenShaped(token) && !(await allowPerMinute(c.env, 'guest', `gcall:tok:${(await sha256Hex(token)).slice(0, 24)}`))) return true;
   return false;
 }
 
@@ -201,6 +218,8 @@ async function seatFor(c: Context<{ Bindings: Env }>): Promise<{ seat: GuestSeat
 }
 
 const ticketScope = (callId: string) => `guest-call:${callId}`;
+/** A guest's TURN credentials live at most this long (and never past the link): GUEST_TURN_REFRESH_MS on the page. */
+export const GUEST_TURN_TTL_S = 30 * 60;
 
 export function mountGuestCallPublic(app: Hono<{ Bindings: Env }>): void {
   app.post('/api/guest-calls/peek', async (c) => {
@@ -247,8 +266,15 @@ export function mountGuestCallPublic(app: Hono<{ Bindings: Env }>): void {
     if (guest.status !== 'admitted') return c.json({ error: 'Wait to be let in' }, 403);
     const guarded = await guestCostGuard(c, `guest:${guest.id}`);
     if (guarded) return guarded;
-    const ice = await getIceServers(c.env);
-    return c.json({ ice_servers: ice.iceServers, turn: ice.turn });
+    // Only while the guest is IN the call right now (the room knows), a handful of times a seat.
+    if (!c.env.CALL_ROOM) return c.json({ error: 'Video calls are not set up on this server' }, 503);
+    const allowed = await room(c.env, guest.call_id).guestIceAllowed(guest.call_id, guest.id).catch(() => false);
+    if (!allowed) return c.json({ error: 'Not in the call right now' }, 403);
+    // Credentials that die with the link at the latest, and within GUEST_TURN_TTL_S (the page refreshes them).
+    const ttl = Math.min(GUEST_TURN_TTL_S, Math.floor((got.seat.link.expires_at - Date.now()) / 1000));
+    if (ttl < 60) return c.json({ error: 'This link is about to expire', reason: 'expired' }, 410);
+    const ice = await getIceServers(c.env, { ttlSeconds: ttl });
+    return c.json({ ice_servers: ice.iceServers, turn: ice.turn, ttl_s: ttl });
   });
 
   app.get('/api/guest-calls/me', async (c) => {

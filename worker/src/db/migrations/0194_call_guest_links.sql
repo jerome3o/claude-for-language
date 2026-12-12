@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS call_guest_links (
 
 CREATE INDEX IF NOT EXISTS idx_call_guest_links_call ON call_guest_links (call_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_call_guest_links_host ON call_guest_links (host_id);
+-- At most ONE link per call that isn't turned off (an expired one is turned off when the next is made, in the same
+-- transaction): two links can never both be live.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_call_guest_links_one_on ON call_guest_links (call_id) WHERE revoked_at IS NULL;
 
 -- call_guests: one person who opened a link and typed a name (only what the call log needs).
 --   display_name     what they typed (plain text, ≤ 40 characters, shown as text only).

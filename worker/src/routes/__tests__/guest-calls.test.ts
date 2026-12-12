@@ -51,10 +51,16 @@ const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} }
 
 /** The CallRoom as the routes see it: what they asked of it. */
 const roomCalls: Array<{ method: string; args: unknown[] }> = [];
+const roomState = { inCall: true, revokeFails: false };
 const fakeRoom = {
   revokeGuestLinks: async (...args: unknown[]) => {
     roomCalls.push({ method: 'revokeGuestLinks', args });
+    if (roomState.revokeFails) throw new Error('room unreachable');
     return 0;
+  },
+  guestIceAllowed: async (...args: unknown[]) => {
+    roomCalls.push({ method: 'guestIceAllowed', args });
+    return roomState.inCall;
   },
   guestInvite: async (...args: unknown[]) => {
     roomCalls.push({ method: 'guestInvite', args });
@@ -90,6 +96,8 @@ const T0 = Date.parse('2026-12-12T10:00:00Z');
 beforeEach(async () => {
   resetCostGuard();
   roomCalls.splice(0);
+  roomState.inCall = true;
+  roomState.revokeFails = false;
   db = await createSqliteD1();
   exec("INSERT INTO users (id, email, google_id, name, role) VALUES ('host-1', 'host@example.com', 'g-1', 'Jordan Example', 'student')");
   exec("INSERT INTO users (id, email, google_id, name, role) VALUES ('other-1', 'other@example.com', 'g-2', 'Someone Else', 'tutor')");
@@ -175,7 +183,11 @@ describe('the guest’s endpoints', () => {
     expect(await admitGuest(db, lobby.guest_id, (await linkForToken(db, token))!.id)).toBe('ok');
     const ice2 = await call('POST', '/api/guest-calls/ice-servers', { auth: lobby.credential });
     expect(ice2.status).toBe(200);
-    expect(await ice2.json()).toMatchObject({ turn: false });
+    expect(await ice2.json()).toMatchObject({ turn: false, ttl_s: 1800 });
+    expect(roomCalls.find((x) => x.method === 'guestIceAllowed')?.args).toEqual(['call-solo', lobby.guest_id]);
+    // Admitted, but not in the call right now (the room says so): no TURN.
+    roomState.inCall = false;
+    expect((await call('POST', '/api/guest-calls/ice-servers', { auth: lobby.credential })).status).toBe(403);
     const me = await call('GET', '/api/guest-calls/me', { auth: lobby.credential });
     expect(await me.json()).toMatchObject({ status: 'admitted', host: 'Jordan', invite_url: null });
   });
@@ -302,6 +314,92 @@ describe('scope', () => {
 
   it('GuestLinkError carries the friendly reason', () => {
     expect(new GuestLinkError('x', 410, 'expired').reason).toBe('expired');
+  });
+});
+
+describe('review fixes', () => {
+  async function seatedGuest(minutesLeft?: number) {
+    const { token, link } = await createGuestLink(db, 'host-1', 'call-solo', 1, Date.now());
+    if (minutesLeft !== undefined) exec('UPDATE call_guest_links SET expires_at = ? WHERE id = ?', Date.now() + minutesLeft * 60_000, link.id);
+    const lobby = await joinGuestLobby(db, token, 'Ana');
+    await admitGuest(db, lobby.guest_id, link.id);
+    return { token, link, lobby };
+  }
+
+  it('TURN credentials live ≤ 30 min and never past the link; a link about to end gets none', async () => {
+    const realFetch = globalThis.fetch;
+    const ttls: number[] = [];
+    globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+      ttls.push(JSON.parse(init?.body ?? '{}').ttl);
+      return new Response(JSON.stringify({ iceServers: { urls: ['turn:turn.example:3478'], username: 'u', credential: 'c' } }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const e = { ...env(), TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't' } as Env;
+      const ask = (cred: string) => worker.fetch(new Request('http://localhost/api/guest-calls/ice-servers', { method: 'POST', headers: { Authorization: `Bearer ${cred}` } }), e, ctx);
+      const long = await seatedGuest();
+      const r1 = await ask(long.lobby.credential);
+      expect(r1.status).toBe(200);
+      expect(await r1.json()).toMatchObject({ turn: true, ttl_s: 1800 });
+      exec('DELETE FROM call_guest_links');
+      const short = await seatedGuest(10);
+      const r2 = await ask(short.lobby.credential);
+      const b2 = (await r2.json()) as { ttl_s: number };
+      expect(b2.ttl_s).toBeLessThanOrEqual(600);
+      expect(b2.ttl_s).toBeGreaterThan(590);
+      expect(ttls).toEqual([1800, b2.ttl_s]); // what Cloudflare was asked for
+      exec('DELETE FROM call_guest_links');
+      const ending = await seatedGuest(0.5);
+      expect((await ask(ending.lobby.credential)).status).toBe(410);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('a revoke the room never heard answers 502 (the host retries); the retry tells the room every turned-off link', async () => {
+    const { link } = await seatedGuest();
+    roomState.revokeFails = true;
+    const res = await call('DELETE', '/api/calls/call-solo/guest-link', { auth: hostSession });
+    expect(res.status).toBe(502);
+    // The link is off in D1 all the same (the room's own D1 check drops its guests within minutes).
+    expect(db.rows<{ revoked_at: number | null }>('SELECT revoked_at FROM call_guest_links')[0].revoked_at).not.toBeNull();
+    roomState.revokeFails = false;
+    roomCalls.splice(0);
+    const again = await call('DELETE', '/api/calls/call-solo/guest-link', { auth: hostSession });
+    expect(again.status).toBe(200);
+    expect(roomCalls.find((x) => x.method === 'revokeGuestLinks')?.args).toEqual(['call-solo', [link.id]]);
+  });
+
+  it('a new link replaces the old one in ONE transaction; the database never holds two live links for a call', async () => {
+    const a = await createGuestLink(db, 'host-1', 'call-solo', 1, Date.now());
+    const b = await createGuestLink(db, 'host-1', 'call-solo', 1, Date.now());
+    const live = db.rows<{ id: string }>('SELECT id FROM call_guest_links WHERE call_id = ? AND revoked_at IS NULL', ['call-solo']);
+    expect(live.map((r) => r.id)).toEqual([b.link.id]);
+    expect(b.revoked).toEqual([a.link.id]);
+    // The partial unique index refuses a second live link outright…
+    expect(() => exec("INSERT INTO call_guest_links (id, call_id, host_id, token_hash, max_guests, admitted_count, created_at, expires_at) VALUES ('x', 'call-solo', 'host-1', 'h', 1, 0, 1, 2)")).toThrow();
+    // …and a failed insert leaves the old link as it was (the revoke rolls back with it).
+    const before = db.rows('SELECT id, revoked_at FROM call_guest_links ORDER BY created_at');
+    const realBatch = db.batch.bind(db);
+    (db as unknown as { batch: unknown }).batch = async (stmts: D1PreparedStatement[]) => realBatch([...stmts, db.prepare('INSERT INTO no_such_table VALUES (1)')]);
+    await expect(createGuestLink(db, 'host-1', 'call-solo', 1, Date.now())).rejects.toThrow();
+    (db as unknown as { batch: unknown }).batch = realBatch;
+    expect(db.rows('SELECT id, revoked_at FROM call_guest_links ORDER BY created_at')).toEqual(before);
+  });
+
+  it('a removed or declined guest is never invited to the app', async () => {
+    exec('UPDATE users SET can_invite = 1 WHERE id = ?', 'host-1');
+    const { lobby } = await seatedGuest();
+    await closeGuestSeat(db, lobby.guest_id, 'call-solo', 'removed');
+    expect((await call('POST', `/api/calls/call-solo/guests/${lobby.guest_id}/invite`, { auth: hostSession })).status).toBe(404);
+    const listed = (await (await call('GET', '/api/calls/call-solo/guest-link', { auth: hostSession })).json()) as { guests: Array<{ status: string }> };
+    expect(listed.guests[0].status).toBe('removed');
+  });
+
+  it('the guest routes’ limit and the cost guard’s `guest` group agree: 10 a minute', async () => {
+    const { COST_LIMITS } = await import('../../middleware/cost-guard');
+    expect(COST_LIMITS.guest.perMinute).toBe(10);
+    const toml = (await import('node:fs')).readFileSync(new URL('../../../wrangler.toml', import.meta.url), 'utf8');
+    expect(toml).toMatch(/name = "GUEST_CALL_RATE_LIMITER"\s+type = "ratelimit"\s+namespace_id = "\d+"\s+simple = \{ limit = 10, period = 60 \}/);
   });
 });
 

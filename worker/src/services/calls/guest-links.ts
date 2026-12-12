@@ -145,7 +145,9 @@ export async function createGuestLink(
   now = Date.now(),
 ): Promise<{ link: GuestLinkView; token: string; revoked: string[] }> {
   await requireHostCall(db, hostId, callId);
-  const revoked = await revokeCallLinks(db, hostId, callId, now);
+  // The links this turns off (their guests are disconnected by the caller).
+  const active = await db.prepare('SELECT id FROM call_guest_links WHERE call_id = ? AND revoked_at IS NULL').bind(callId).all<{ id: string }>();
+  const revoked = (active.results ?? []).map((r) => r.id);
   const token = newGuestSecret();
   const row: GuestLinkRow = {
     id: crypto.randomUUID(),
@@ -158,13 +160,17 @@ export async function createGuestLink(
     expires_at: now + GUEST_LINK_TTL_MS,
     revoked_at: null,
   };
-  await db
-    .prepare(
-      `INSERT INTO call_guest_links (id, call_id, host_id, token_hash, max_guests, admitted_count, created_at, expires_at, revoked_at)
-       VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL)`,
-    )
-    .bind(row.id, row.call_id, row.host_id, row.token_hash, row.max_guests, row.created_at, row.expires_at)
-    .run();
+  // One transaction: the old links off AND the new one in, or neither (the partial unique index
+  // idx_call_guest_links_one_on refuses a second link with revoked_at NULL for the call).
+  await db.batch([
+    db.prepare('UPDATE call_guest_links SET revoked_at = ? WHERE call_id = ? AND revoked_at IS NULL').bind(now, callId),
+    db
+      .prepare(
+        `INSERT INTO call_guest_links (id, call_id, host_id, token_hash, max_guests, admitted_count, created_at, expires_at, revoked_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL)`,
+      )
+      .bind(row.id, row.call_id, row.host_id, row.token_hash, row.max_guests, row.created_at, row.expires_at),
+  ]);
   return { link: viewOfLink(row, now), token, revoked };
 }
 
@@ -175,6 +181,12 @@ export async function currentGuestLink(db: D1Database, hostId: string, callId: s
     .bind(callId, hostId, now)
     .first<GuestLinkRow>();
   return row ? viewOfLink(row, now) : null;
+}
+
+/** Every link of the call that was turned off (the room is told again — idempotent — on each revoke). */
+export async function revokedCallLinks(db: D1Database, callId: string): Promise<string[]> {
+  const res = await db.prepare('SELECT id FROM call_guest_links WHERE call_id = ? AND revoked_at IS NOT NULL ORDER BY created_at DESC LIMIT 50').bind(callId).all<{ id: string }>();
+  return (res.results ?? []).map((r) => r.id);
 }
 
 /** Turn off every link of the call that is still on; returns their ids. */

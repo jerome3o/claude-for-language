@@ -124,7 +124,8 @@ export default defineConfig({
         // characters a VR window draws — never precached for everyone; kept once fetched (below).
         // 🥽 VR worlds' physics (Rapier, ~2 MB with its wasm inlined, docs/VR_WORLDS.md): only for
         // whoever opens a world — kept once fetched (below), never precached for everyone.
-        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js'],
+        // 🔗 The video-call guest page (g.html) is never precached: a service worker must never serve it.
+        globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js', '**/g.html'],
         // 🤝 The in-person guest page is its own document (play.html), never the app's shell.
         // 🔗 …and nor is the video-call guest page (g.html, /g).
         navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/g(\/|\.html)?$/],
@@ -153,8 +154,9 @@ export default defineConfig({
           },
           {
             // API calls - network first with 10s timeout, fallback to cache
-            // (Not a 🤝 in-person recording: owner-only media, never kept in a cache by URL.)
-            urlPattern: /^.*\/api\/(?!audio|in-person-audio).*/i,
+            // (Not a 🤝 in-person recording: owner-only media, never kept in a cache by URL. Never the 🔗 video-call
+            // guest endpoints: they carry a guest credential and its invite link — nothing of them in any cache.)
+            urlPattern: /^.*\/api\/(?!audio|in-person-audio|guest-calls).*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
