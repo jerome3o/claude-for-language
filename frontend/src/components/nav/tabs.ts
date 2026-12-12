@@ -91,6 +91,8 @@ const IMMERSIVE = [
   /^\/lessons\/[^/]+\/(edit|print|play)\/?$/,
   // 🔁 Today's revision (docs/STUDY_SESSION.md "Today's revision"): the lesson player.
   /^\/revision\/?$/,
+  // 📚 The homework stack (docs/HOMEWORK.md "Homework stack (experimental)"): one exercise per card.
+  /^\/homework-stack\/?$/,
   /^\/coach\/[^/]+\/lesson\/[^/]+\/?$/,
   /^\/coach\/quick\/?$/,
   /^\/connections\/[^/]+\/chat(\/|$)/,

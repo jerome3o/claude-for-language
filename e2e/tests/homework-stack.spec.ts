@@ -1,0 +1,143 @@
+import { test, expect, APIRequestContext, Page } from '@playwright/test';
+
+/**
+ * 📚 The homework stack (experimental; shared/homework/stack.ts, docs/HOMEWORK.md "Homework stack (experimental)"):
+ * every open homework lesson's exercises as ONE pile of cards.
+ * - Home shows "📚 Homework stack · N exercises" (notes and the talk-for-a-minute oral_expression left out);
+ * - a miss comes back 3 cards later ("🔁 Back again"), the 2nd miss from a lesson offers its explanation;
+ * - a lesson whose cards are all right completes its assignment (the tutor's sees it as done);
+ * - leaving keeps everything: the stack resumes where it was, and the last lesson completes too.
+ */
+
+const API = process.env.E2E_API_URL || 'http://localhost:8787';
+
+async function api<T = unknown>(request: APIRequestContext, path: string, opts: { method?: string; token?: string; data?: unknown } = {}): Promise<T> {
+  const res = await request.fetch(`${API}${path}`, {
+    method: opts.method ?? 'GET',
+    headers: { 'content-type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+    data: opts.data === undefined ? undefined : JSON.stringify(opts.data),
+  });
+  if (!res.ok()) throw new Error(`${opts.method ?? 'GET'} ${path} → ${res.status()} ${(await res.text()).slice(0, 200)}`);
+  return (await res.json()) as T;
+}
+
+async function seedUser(request: APIRequestContext, tag: string, name: string) {
+  const email = `stack-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.e2e`;
+  const r = await api<{ user: { id: string }; session_token: string }>(request, '/api/test/auth', { method: 'POST', data: { email, name } });
+  return { id: r.user.id, email, token: r.session_token };
+}
+
+const choice = (question: string, right: string, wrong: string) => ({ type: 'choice', question, options: [{ hanzi: right }, { hanzi: wrong }], correct: 0 });
+const note = (title: string, body: string) => ({ type: 'note', title, body });
+
+/** Answer the choice card on top: the option with `text`, then Continue. */
+async function pick(page: Page, question: string, text: string) {
+  const card = page.getByTestId('hw-stack-card');
+  await expect(card).toContainText(question, { timeout: 20_000 });
+  await card.locator('.contrast-option', { hasText: text }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+}
+
+test('homework stack: open → answer → miss → it comes back → explanation offer → leave → resume → assignments complete', async ({ page, request }) => {
+  test.setTimeout(180_000);
+  const tutor = await seedUser(request, 'tutor', 'Minghui');
+  const student = await seedUser(request, 'student', 'Jerome');
+  const rel = await api<{ data: { id: string } }>(request, '/api/relationships', { method: 'POST', token: tutor.token, data: { recipient_email: student.email, role: 'tutor' } });
+  const relId = rel.data.id;
+  await api(request, `/api/relationships/${relId}/accept`, { method: 'POST', token: student.token });
+  const today = new Date().toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+
+  // The tutor's lesson (due today): an intro note, two questions and a "talk for a minute" — 2 cards.
+  const lib = await api<{ id: string }>(request, '/api/lesson-library', {
+    method: 'POST', token: tutor.token,
+    data: { spec: { title: '把字句 · 我把书放好了', icon: '🧩', sections: [{ exercises: [
+      note('把 + object + verb + result', '把 moves the object before the verb: 我把书放在桌子上了。'),
+      choice('Which one is a 把 sentence?', '我把书放在桌子上了。', '我书把放在桌子上了。'),
+      choice('Which one means "I closed the door"?', '我把门关上了。', '我把门开了。'),
+      { type: 'oral_expression', prompt: 'Talk for a minute about tidying your room, using 把.' },
+    ] }] } },
+  });
+  const sent = await api<{ assignments: Array<{ id: string; target_id: string }> }>(request, `/api/relationships/${relId}/homework`, {
+    method: 'POST', token: tutor.token,
+    data: { today, items: [{ kind: 'lesson', source_id: lib.id, mode: 'one_off', due_date: today }] },
+  });
+  const tutorAssignment = sent.assignments[0];
+
+  // His own lesson, set as his homework for tomorrow: a note and three questions — 3 cards.
+  const made = await api<{ lesson?: { id: string }; id?: string }>(request, '/api/custom-lessons', {
+    method: 'POST', token: student.token,
+    data: { spec: { title: '了 · 我吃了饭', icon: '🍜', sections: [{ exercises: [
+      note('了 after the verb', '了 marks a finished action: 我吃了饭。'),
+      choice('Which one means "I ate"?', '我吃了饭。', '我吃饭了吗？'),
+      choice('Which one means "he went"?', '他去了。', '他去吗？'),
+      choice('Which one means "she bought it"?', '她买了。', '她买吗？'),
+    ] }] } },
+  });
+  const ownLesson = made.lesson?.id ?? made.id!;
+  const self = await api<{ assignments: Array<{ id: string }> }>(request, '/api/me/homework', { method: 'POST', token: student.token, data: { items: [{ kind: 'lesson', target_id: ownLesson, due_date: tomorrow }], today } });
+  const selfAssignment = self.assignments[0];
+
+  await page.goto(`/?session_token=${student.token}`);
+  const entry = page.getByTestId('hw-stack-entry');
+  await expect(entry).toBeVisible({ timeout: 30_000 });
+  await expect(entry).toContainText('Homework stack · 5 exercises');
+  // The old list is still there: By assignment.
+  await expect(page.getByTestId('home-hw-row-wrap').filter({ hasText: '把字句' })).toBeVisible();
+  await expect(page.getByTestId('hw-stack-entry-by-assignment')).toBeVisible();
+  await entry.click();
+  await expect(page).toHaveURL(/\/homework-stack/);
+  await expect(page.getByTestId('hw-stack-left')).toHaveText('5 exercises left', { timeout: 20_000 });
+
+  // No intro note first: the oldest lesson's first QUESTION, then the next lesson's (interleaved).
+  await expect(page.getByTestId('hw-stack-source')).toContainText('把字句');
+  await pick(page, 'Which one is a 把 sentence?', '我把书放在桌子上了。');
+  await expect(page.getByTestId('hw-stack-left')).toHaveText('4 exercises left');
+  // A miss: back in 3 cards.
+  await pick(page, 'Which one means "I ate"?', '我吃饭了吗？');
+  await expect(page.getByTestId('hw-stack-flash')).toHaveText('↻ Back in 3 cards');
+  await expect(page.getByTestId('hw-stack-left')).toHaveText('4 exercises left');
+  // The tutor's lesson's last card: the lesson is done (its talk-for-a-minute left out).
+  await pick(page, 'Which one means "I closed the door"?', '我把门关上了。');
+  await expect(page.getByTestId('hw-stack-flash')).toContainText('done — it counts as homework');
+  // A second miss from 了: its explanation is offered.
+  await pick(page, 'Which one means "he went"?', '他去吗？');
+  await expect(page.getByTestId('hw-stack-offer')).toContainText('Two misses from “了 · 我吃了饭”');
+  await page.getByTestId('hw-stack-offer-open').click();
+  await expect(page.getByTestId('hw-stack-explain-sheet')).toContainText('了 marks a finished action');
+  await page.getByTestId('hw-stack-explain-close').click();
+  await expect(page.getByTestId('hw-stack-explain-sheet')).toHaveCount(0);
+  await pick(page, 'Which one means "she bought it"?', '她买了。');
+  // The first miss is back, three cards later.
+  await expect(page.getByTestId('hw-stack-card')).toContainText('Which one means "I ate"?');
+  await expect(page.getByTestId('hw-stack-again')).toHaveText('🔁 Back again');
+  await expect(page.getByTestId('hw-stack-left')).toHaveText('2 exercises left');
+
+  // The tutor's assignment is complete on the server (she sees it).
+  await expect.poll(async () => {
+    const view = await api<{ assignments: Array<{ id: string; status: string }> }>(request, `/api/relationships/${relId}/homework?today=${today}`, { token: tutor.token });
+    return view.assignments.find((a) => a.id === tutorAssignment.id)?.status;
+  }, { timeout: 30_000 }).toBe('done');
+
+  // Leave mid-stack: nothing is lost.
+  await page.getByTestId('hw-stack-close').click();
+  await page.goto('/homework');
+  await expect(page.getByTestId('hw-stack-entry')).toContainText('Homework stack · 2 exercises', { timeout: 20_000 });
+  await page.getByTestId('hw-stack-entry').click();
+  await expect(page.getByTestId('hw-stack-resumed')).toContainText('Picking up where you left off · 2 exercises left', { timeout: 20_000 });
+  await expect(page.getByTestId('hw-stack-card')).toContainText('Which one means "I ate"?');
+  await pick(page, 'Which one means "I ate"?', '我吃了饭。');
+  await pick(page, 'Which one means "he went"?', '他去了。');
+  await expect(page.getByTestId('hw-stack-empty')).toBeVisible();
+  await expect(page.getByTestId('hw-stack-empty')).toContainText('Stack cleared');
+
+  // His own homework is complete too, and the lesson's run carries what was missed first time.
+  await expect.poll(async () => {
+    const mine = await api<{ assignments: Array<{ id: string; status: string }> }>(request, '/api/me/homework', { token: student.token });
+    return mine.assignments.find((a) => a.id === selfAssignment.id)?.status;
+  }, { timeout: 30_000 }).toBe('done');
+  await expect.poll(async () => {
+    const list = await api<{ lessons: Array<{ id: string; completions?: Array<{ outcome: { keys: string[]; missed: string[] } | null }> }> }>(request, '/api/custom-lessons?status=all', { token: student.token });
+    return list.lessons.find((l) => l.id === ownLesson)?.completions?.[0]?.outcome?.missed ?? null;
+  }, { timeout: 30_000 }).toEqual(['s0e1', 's0e2']);
+});

@@ -99,6 +99,8 @@ data class HomeworkListUi(
     val skipped: List<HomeworkItemView> = emptyList(),
     /** The retry bar of each lesson with a run in progress here (a lesson homework row's bar). */
     val runBars: Map<String, RetryBar?> = emptyMap(),
+    /** 📚 Exercises in the homework stack (0 = no entry). */
+    val stackCount: Int = 0,
 )
 
 /** The /homework list's row menus and "Bring back". */
@@ -131,6 +133,8 @@ fun HomeworkListScreen(ui: HomeworkListUi, onBack: (() -> Unit)?, onOpen: (Strin
             item { LoadingState() }
             return@LabScreen
         }
+        // 📚 The homework stack (experimental): the lessons below as one pile of cards.
+        if (ui.stackCount > 0) item { HomeworkStackEntry(ui.stackCount, onOpen = { onOpenRoute("${dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.ROUTE}?from=homework") }) }
         item { SectionHeader("To do") }
         item {
             if (ui.todo.isEmpty()) {

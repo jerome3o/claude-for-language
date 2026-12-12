@@ -818,6 +818,8 @@ export class ChineseLearningDB extends Dexie {
   lessonUnlocks!: Table<LocalLessonUnlock, string>;
   /** Half-done mini lesson runs, one per lesson (services/lessonRuns.ts). */
   lessonRuns!: Table<import('../services/lessonRuns').SavedLessonRun, string>;
+  /** 📚 The homework stack on this device: where it stands and its answers (services/homeworkStack.ts). */
+  homeworkStack!: Table<import('../services/homeworkStack').SavedHomeworkStack, string>;
   // The character dictionary (services/charDict.ts): records + "More about 字" per character
   charDict!: Table<LocalCharDictEntry, string>;
   charExplanations!: Table<LocalCharExplanation, string>;
@@ -1348,6 +1350,11 @@ export class ChineseLearningDB extends Dexie {
     // background sync and at the end of a round (a round never waits on it); the answers kept before this are queued once (`queueLegacyToneAnswers`).
     this.version(39).stores({
       toneEarOutbox: 'id, answered_at',
+    });
+    // v40: 📚 The homework stack (docs/HOMEWORK.md "Homework stack (experimental)") — one row: the stack's order,
+    // what was answered right / missed, and each lesson's answers until that lesson is finished (services/homeworkStack.ts).
+    this.version(40).stores({
+      homeworkStack: 'id',
     });
   }
 }
