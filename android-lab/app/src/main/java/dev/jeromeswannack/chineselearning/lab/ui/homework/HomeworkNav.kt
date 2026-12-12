@@ -23,6 +23,8 @@ import kotlinx.coroutines.launch
 
 /** `/homework` (the list) and `/homework/:id` (the one-off pass, immersive). Package E. */
 fun NavGraphBuilder.homeworkGraph(nav: LabNav) {
+    // 📚 The homework stack (experimental): every homework lesson's exercises as one pile of cards.
+    homeworkStackGraph(nav)
     composable(Routes.route(Routes.homework())) {
         val vm: HomeworkListViewModel = viewModel(factory = HomeworkListViewModel.Factory(nav.app))
         val ui by vm.ui.collectAsStateWithLifecycle()

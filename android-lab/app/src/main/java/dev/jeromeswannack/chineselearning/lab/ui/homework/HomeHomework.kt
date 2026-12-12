@@ -96,6 +96,8 @@ data class HomeHomeworkUi(
     val lessonRows: List<HomeHomeworkRow> = emptyList(),
     /** The retry bar of each lesson with a run in progress on this phone, by lesson id (no entry = no bar). */
     val runBars: Map<String, dev.jeromeswannack.chineselearning.lab.core.RetryBar?> = emptyMap(),
+    /** 📚 Exercises in the homework stack (core HomeworkStack; 0 = no entry). */
+    val stackCount: Int = 0,
 )
 
 class HomeHomeworkActions(
@@ -106,6 +108,8 @@ class HomeHomeworkActions(
     val onAll: () -> Unit = {},
     val onMessage: (HomeHomeworkUi) -> Unit = {},
     val onNotes: () -> Unit = {},
+    /** 📚 The homework stack's entry. */
+    val onStack: () -> Unit = {},
 )
 
 @Composable
@@ -148,6 +152,8 @@ fun CompactHomeworkCard(ui: HomeHomeworkUi, actions: HomeHomeworkActions) {
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).bouncyClickable(onClick = actions.onAll).padding(horizontal = 10.dp, vertical = 10.dp),
             )
         }
+        // 📚 The homework stack (experimental): every homework lesson's exercises as one pile of cards; the rows below are "By assignment".
+        HomeworkStackEntry(ui.stackCount, onOpen = actions.onStack, onByAssignment = actions.onAll, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         ui.card.rows.forEachIndexed { i, row ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 46.dp, end = 16.dp), color = Lab.colors.faint)
             SlimRow(row, onMenu = actions.onMenu?.takeIf { row.kind != "revision_pool" }?.let { m -> { m(row) } }) { actions.onOpen(row.route) }
@@ -276,6 +282,8 @@ class HomeHomeworkSource(private val app: LabApp) {
         .combine(dev.jeromeswannack.chineselearning.lab.data.lessons.LessonProgressStore.changes) { inputs, _ -> inputs }
         // "Revision a day": Today's revision follows the setting.
         .combine(dev.jeromeswannack.chineselearning.lab.data.lessons.RevisionBox.state) { inputs, _ -> inputs }
+        // 📚 The homework stack's answers: its count follows.
+        .combine(app.cache.observe<dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.Saved>(dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.KEY)) { inputs, stack -> inputs.copy(stack = stack) }
         .mapLatest { withContext(Dispatchers.IO) { build(it) } }
 
     private data class Inputs(
@@ -284,6 +292,7 @@ class HomeHomeworkSource(private val app: LabApp) {
         val sources: TutorCardSources?,
         val notifications: List<NotificationDto>?,
         val lessons: List<dev.jeromeswannack.chineselearning.lab.data.lessons.LessonEntry> = emptyList(),
+        val stack: dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.Saved? = null,
     )
 
     /** The legacy "From <tutor>" pick (newest shared deck / lesson + unread message), web useHomework. */
@@ -357,6 +366,12 @@ class HomeHomeworkSource(private val app: LabApp) {
             unreadFrom = p?.tutorName,
             lessonRows = HomeHomework.rows(todo, longTerm, sizes, lessons, runBars).filter(HomeHomework::isLessonRow),
             runBars = runBars,
+            stackCount = runCatching {
+                val stackPool = dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.pool(
+                    assignments, events, input.lessons, dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey(), app.prefs.skipHandwriting,
+                )
+                dev.jeromeswannack.chineselearning.lab.data.homework.HomeworkStackData.count(stackPool, input.stack)
+            }.getOrDefault(0),
         )
     }
 }
@@ -380,6 +395,7 @@ fun HomeHomeworkSlot(nav: LabNav) {
             onAll = { nav.open(Routes.homework()) },
             onMessage = { u -> val m = u.unread; val rel = u.unreadRelId; if (m != null && rel != null) nav.open(Routes.chat(rel, m.conversationId)) },
             onNotes = { nav.open(Routes.tutorNotes()) },
+            onStack = { nav.open("${dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.ROUTE}?from=home") },
         ),
     )
 }

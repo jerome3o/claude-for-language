@@ -389,6 +389,55 @@ decks becomes an ordinary assignment of his own — the same `assignments` row, 
 - Analytics: `homework.self_set { action: add | remove | undo, kind, due_in, from }` (web + Lab),
   `server.homework_self_assigned { kind, mode, count }`.
 
+## 3h. Homework stack (experimental) (Jerome, Dec 2026)
+
+"The list feels like too much" (~14 overdue homeworks and lessons). He wants homework to feel like **flashcards**: a
+stack he can pick up and put down, 1–2 cards at a time; no preambles (an explanation only once he gets a few wrong);
+everything mashed together as "N exercises"; missed ones back a few cards later, not piled up at the end; no "talk for a
+minute" cards; keep some of each lesson's order. He wants to experiment, so the stack is a **view over the existing
+assignments**: nothing migrated, nothing deleted, the old list one tap away.
+
+- **Entry**: Home's homework card and the top of `/homework` show **"📚 Homework stack · N exercises"** → `/homework-stack`
+  (web `components/homework/HomeworkStackEntry.tsx`, Lab `HomeworkStackEntry` in `ui/homework/HomeworkStackScreen.kt`). The
+  rows below it are the old list — **By assignment ›** (→ `/homework`). Hidden when the stack is empty.
+- **The pool** (web `services/homeworkStack.ts` `loadStackSources`, Lab `data/homework/HomeworkStackData.kt`): every
+  exercise of the open **lesson** homework — the tutor's and self-set (§3f; the `/homework` To do list) — and of the new
+  lessons a tutor sent for long-term review (Home's "🎓 … new" rows); locked lessons and lessons not on the device wait.
+  Each card remembers its source: `<lesson id>#s<section>e<index>` + the assignment id. **Left out**: notes (intro /
+  explanation screens — offered on demand instead), the free-speaking **`oral_expression`** type ("talk for a minute",
+  `STACK_HIDDEN_TYPES`), handwriting when "Skip handwriting" is on. Word lists, readers, links and audio lessons are not
+  exercises: they stay under By assignment.
+- **The order** (`stackOrder`, shared/homework/stack.ts): lessons oldest / most overdue first (due date, none last; then
+  sent; then id); the oldest **3** are interleaved one exercise at a time, each keeping its own order (a lesson still
+  builds up); when one runs out the next oldest joins. Deterministic.
+- **Missed cards come back** (`answerStack`): a wrong answer goes back **3 cards later** ("↻ Back in 3 cards"), at the end
+  when fewer remain; it shows "🔁 Back again"; it is done once answered right. **Later ›** (`laterStack`) puts a card he
+  can't do now at the bottom — no miss, nothing recorded (the way out on a train without a mic).
+- **Explanations on demand**: the **2nd miss from one lesson** in the stack offers its explanation once ("Two misses from
+  “…” — want its explanation?" · Show explanation · Not now); **💡 Explain** on every card opens it any time. The notes shown
+  (`stackExplanation`): those before the exercise in its section, else the nearest earlier section's, else all of the
+  lesson's. 💬 Ask Claude works on the card's own lesson exercise.
+- **Saved after every answer, resumes where it was**: web IndexedDB `homeworkStack` (Dexie v40), Lab JsonCache
+  `homework/stack` — the stack's state (queue, done, missed, misses per lesson, offered) and each lesson's answers (attempt
+  rows, a miss come back numbered `retry: n`). On open it is reconciled with the live pool (`reconcileStack`): cards keep
+  their place, lessons finished elsewhere drop out, new ones join at the end. "Picking up where you left off · N left".
+- **It still counts as homework**: when every card of a lesson is right, its answers become ONE run of that lesson
+  (`stackLessonResult`: score from first answers, time, outcome = missed first time) recorded through the ordinary
+  completion — web `completeCustomLesson`, Lab `TodayData.completeLesson` (`source: homework_stack`) — so the completion
+  event (attempt + outcome) uploads with the sync, the homework `done` is recorded for its assignment (the tutor sees it
+  done exactly as before), and a lesson with misses comes back as a revision in a week. A lesson whose only exercises are
+  left out never completes through the stack (do it By assignment).
+- **Offline**: everything comes from the device. No pooled exercise needs the network to be answered: the ones Claude
+  checks (translate, listen & translate, speak, make a sentence) check themselves offline as in the lesson player, and the
+  recorded `oral_expression` (whose check waits on an upload) is not in the stack. Anything else he can't do now → Later ›.
+- **Not in the stack (experiment)**: ↺ Undo, the instant ✓ on "Make a sentence" (its Claude check runs as usual).
+- **Rules**: `shared/homework/stack.ts` (unit tests `stack.test.ts`), Lab core `HomeworkStack.kt`, parity-tested
+  (`android-lab/parity/fixtures/homework-stack.ts` → `HomeworkStackParityTest`). Screens: web `pages/HomeworkStackPage.tsx`,
+  Lab `ui/homework/HomeworkStackScreen.kt` (`HomeworkStackScreenshots`, `HomeworkStackDataTest`). E2E
+  `homework-stack.spec.ts`.
+- Analytics: `homework_stack.open { exercises, lessons, resumed, from }`, `homework_stack.answer { exercise_type, right,
+  again, left, lesson_done }`, `homework_stack.explain { trigger: offer | button, action: shown | opened | dismissed }`.
+
 ## 4. Tutor flow (student page)
 
 1. **Lesson notes** (replaces "Session notes"): one entry per lesson — date, title, and its homework

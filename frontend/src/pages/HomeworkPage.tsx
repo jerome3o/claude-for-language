@@ -10,6 +10,7 @@ import { isSelfAssignment } from '@shared/homework';
 import { track } from '../services/analytics';
 import { readHomeworkSnapshot, type HomeworkView } from '../components/home/useHomework';
 import { Loading } from '../components/Loading';
+import { HomeworkStackEntry } from '../components/homework/HomeworkStackEntry';
 import '../components/homework/homework.css';
 
 const DONE_LIMIT = 10;
@@ -45,6 +46,9 @@ export function HomeworkPage() {
         <p className="hw-muted">
           One-off practice your tutor set — or you set yourself with 📌 Add to my homework on <Link to="/lessons">Mini Lessons</Link> — with a date to have it done by. It isn&rsquo;t spaced repetition: go through each item once.
         </p>
+
+        {/* 📚 The homework stack (experimental): the lessons below as one pile of cards. */}
+        <HomeworkStackEntry from="homework" />
 
         <section className="card hw-section" aria-label="To do">
           <h2>To do</h2>

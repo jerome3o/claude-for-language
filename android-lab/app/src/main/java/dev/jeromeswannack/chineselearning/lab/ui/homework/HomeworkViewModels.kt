@@ -45,11 +45,11 @@ class HomeworkListViewModel(app: LabApp) : ViewModel() {
             .onStart { emit(HomeHomeworkUi()) }
 
     val ui: StateFlow<HomeworkListUi> = combine(HomeworkStore.observe(app.cache), card) { data, c ->
-        if (data == null) HomeworkListUi(loaded = true, lessons = c.lessonRows, runBars = c.runBars)
+        if (data == null) HomeworkListUi(loaded = true, lessons = c.lessonRows, runBars = c.runBars, stackCount = c.stackCount)
         else {
             val today = dev.jeromeswannack.chineselearning.lab.data.StudyDayClock.todayKey()
             val sorted = Homework.sortHomeworkItems(Homework.toHomeworkItems(data.first, data.second, today))
-            HomeworkListUi(true, sorted.todo, sorted.done, today, c.lessonRows, sorted.skipped, c.runBars)
+            HomeworkListUi(true, sorted.todo, sorted.done, today, c.lessonRows, sorted.skipped, c.runBars, c.stackCount)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeworkListUi())
 

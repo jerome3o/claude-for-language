@@ -28,6 +28,7 @@ import { RowMenuButton, useRowActions, useRowPress, type RowActionsFrom, type Ro
 import { useSkipHandwriting } from '../settings/SkipHandwritingSetting';
 import { readRevisionBoxMinutes, REVISION_BOX_CHANGED } from '../../services/revisionBox';
 import { coveredLessons, loadPoolState, poolSummary } from '../../services/revisionPool';
+import { HomeworkStackEntry } from '../homework/HomeworkStackEntry';
 import '../homework/homework.css';
 
 function truncate(text: string, max: number): string {
@@ -232,6 +233,8 @@ export function HomeworkHomeCard({ view }: { view: HomeworkView }) {
           {model.more > 0 ? `+${model.more} more ›` : 'All ›'}
         </Link>
       </div>
+      {/* 📚 The homework stack (experimental): every homework lesson's exercises as one pile of cards; the rows below are "By assignment". */}
+      <HomeworkStackEntry from="home" byAssignment />
       {model.rows.length > 0 && (
         <div className="hw-slim-list">
           {model.rows.map((row) => <HomeworkRowSlim key={row.key} row={row} onMenu={row.kind === 'revision_pool' ? undefined : menu.onMenu} />)}
