@@ -20,3 +20,4 @@ export * from './chime';
 export * from './goals';
 export * from './lessonPlan';
 export * from './scheduledLessons';
+export * from './guests';

@@ -276,6 +276,9 @@ export async function deleteCallRows(db: D1Database, callId: string): Promise<st
     db.prepare('DELETE FROM call_game_feedback WHERE call_id = ?').bind(callId),
     db.prepare("DELETE FROM game_plays WHERE source = 'call' AND source_id = ?").bind(callId),
     db.prepare('DELETE FROM call_goals WHERE call_id = ?').bind(callId),
+    // 🔗 Its guest links and the names of the guests who used them.
+    db.prepare('DELETE FROM call_guests WHERE call_id = ?').bind(callId),
+    db.prepare('DELETE FROM call_guest_links WHERE call_id = ?').bind(callId),
     db.prepare('DELETE FROM calls WHERE id = ?').bind(callId),
   ];
   for (const id of ids) stmts.push(db.prepare('DELETE FROM call_recording_chunks WHERE piece_id = ?').bind(id));

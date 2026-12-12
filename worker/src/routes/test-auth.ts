@@ -286,6 +286,16 @@ testAuth.post('/call-lesson-report', async (c) => {
 });
 
 /**
+ * POST /api/test/guest-link-expire — 🔗 make a call's guest links (or one) expired NOW, as if two hours had passed
+ * (E2E + screenshots of the guest page's "This link has expired"). Body: { call_id }.
+ */
+testAuth.post('/guest-link-expire', async (c) => {
+  const b = await c.req.json<{ call_id: string }>();
+  const res = await c.env.DB.prepare('UPDATE call_guest_links SET expires_at = ?, created_at = created_at - 7200000 WHERE call_id = ?').bind(Date.now() - 1000, b.call_id).run();
+  return c.json({ expired: res.meta?.changes ?? 0 });
+});
+
+/**
  * POST /api/test/game-feedback — run the call queue's `game_feedback` job now (the stand-in answers; E2E + screenshots
  * don't wait for the queue). Body: { call_id, in_person? } (🤝 an in-person game's id).
  */

@@ -283,4 +283,17 @@ class CallProtocolTest {
         assertEquals("""{"type":"goals","action":{"kind":"heard","id":"g1","text":"我一到家就睡觉"}}""", CallProtocol.goals(CallGoals.Action.HeardIt("g1", "我一到家就睡觉")))
         assertEquals("""{"type":"goals","action":{"kind":"move","id":"g1","to":0}}""", CallProtocol.goals(CallGoals.Action.Move("g1", 0)))
     }
+
+    @Test fun parsesGuestsAndSendsGuestControls() {
+        val m = CallProtocol.parseServer("""{"type":"guests","guests":[{"id":"g1","name":"Ana","status":"waiting","since":5},{"id":"g2","name":"Bo","status":"in_call","since":6,"invited":true},{"id":"bad","status":"nope"}]}""")
+        assertIs<ServerMessage.Guests>(m)
+        assertEquals(listOf(CallGuests.Entry("g1", "Ana", CallGuests.Status.WAITING, 5), CallGuests.Entry("g2", "Bo", CallGuests.Status.IN_CALL, 6, invited = true)), m.guests)
+        val w = CallProtocol.parseServer("""{"type":"welcome","client_id":"c1","server_time":1,"started_at":1,"peers":[],"board":[],"chat":[],"guests":[{"id":"g1","name":"Ana","status":"held","since":1}]}""")
+        assertIs<ServerMessage.Welcome>(w)
+        assertEquals(CallGuests.Status.HELD, w.guests.single().status)
+        assertNull(CallProtocol.parseServer("""{"type":"guests"}"""))
+        assertEquals("""{"type":"guest_admit","guest_id":"g1"}""", CallProtocol.guestAdmit("g1"))
+        assertEquals("""{"type":"guest_decline","guest_id":"g1"}""", CallProtocol.guestDecline("g1"))
+        assertEquals("""{"type":"guest_remove","guest_id":"g1"}""", CallProtocol.guestRemove("g1"))
+    }
 }

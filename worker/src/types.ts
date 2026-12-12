@@ -33,6 +33,8 @@ export interface Env {
   PODCAST_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
   /** 🤝 The in-person guest page's POST /api/play/join, per IP. */
   PLAY_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
+  /** 🔗 Guest links for video calls: the public guest routes, per IP / token / seat (routes/guest-calls.ts). */
+  GUEST_CALL_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
   /** Per-user rate limits on costly endpoints (middleware/cost-guard.ts); absent in tests → in-memory windows. */
   AI_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;
   TTS_RATE_LIMITER?: import('./services/podcast-feed').RateLimiterBinding;

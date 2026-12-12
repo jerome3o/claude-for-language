@@ -84,6 +84,8 @@ function playPagePlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url && /^\/play\/?(\?|$)/.test(req.url)) req.url = '/play.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+        // 🔗 A video-call guest's page (docs/VIDEO_CALLS.md "Guest links"): /g → g.html (the token is in the fragment).
+        if (req.url && /^\/g\/?(\?|$)/.test(req.url)) req.url = '/g.html' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
         next();
       });
     },
@@ -91,7 +93,7 @@ function playPagePlugin(): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html, ctx) {
-        if (!ctx.filename.endsWith('play.html')) return html;
+        if (!ctx.filename.endsWith('play.html') && !ctx.filename.endsWith('/g.html')) return html;
         return html.replace(/<script[^>]*id="vite-plugin-pwa:register-sw"[^>]*><\/script>/, '');
       },
     },
@@ -124,7 +126,8 @@ export default defineConfig({
         // whoever opens a world — kept once fetched (below), never precached for everyone.
         globIgnores: ['**/noto-sans-sc-*.woff2', '**/react-three-rapier*.js'],
         // 🤝 The in-person guest page is its own document (play.html), never the app's shell.
-        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/],
+        // 🔗 …and nor is the video-call guest page (g.html, /g).
+        navigateFallbackDenylist: [/^\/play(\/|\.html)?$/, /^\/g(\/|\.html)?$/],
         // Web Push (call alerts): the push / notificationclick handlers — public/push-sw.js.
         importScripts: ['push-sw.js'],
         runtimeCaching: [
@@ -203,7 +206,8 @@ export default defineConfig({
     outDir: 'dist',
     rollupOptions: {
       // The app, and 🤝 the in-person guest page (docs/IN_PERSON_GAMES.md).
-      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html') },
+      // 🔗 …and the video-call guest page (docs/VIDEO_CALLS.md "Guest links").
+      input: { main: path.resolve(__dirname, 'index.html'), play: path.resolve(__dirname, 'play.html'), g: path.resolve(__dirname, 'g.html') },
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],

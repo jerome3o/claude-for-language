@@ -221,7 +221,7 @@ private fun callPath(id: String) = "/api/calls/${enc(id)}"
 
 suspend fun Api.listCalls(): List<CallListItemDto> = get<CallsListDto>("/api/calls").calls
 
-suspend fun Api.createCall(relationshipId: String?): CallInfoDto = post<NewCallRequest, NewCallDto>("/api/calls", NewCallRequest(relationshipId)).call
+suspend fun Api.createCall(relationshipId: String?, title: String? = null): CallInfoDto = post<NewCallRequest, NewCallDto>("/api/calls", NewCallRequest(relationshipId, title)).call
 
 suspend fun Api.getCall(id: String): CallDetailDto = get(callPath(id))
 

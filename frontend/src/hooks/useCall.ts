@@ -49,6 +49,7 @@ import { sanitizeCallGoals, sanitizeLessonPlan, type CallGoals, type CallGoalsAc
 import { chimeNeedsTick, chimeStep, EMPTY_CHIME_STATE, sanitizeTimer, type CallTimer, type CallTimerAction, type ChimeAlert, type ChimeEvent, type ChimeState } from '@shared/calls';
 import { DEFAULT_ANNOT_PERSIST, announceDevice, deviceOnWhenOpened, CAMERA_ON_AT_START, type AnnotStroke, type AnnotText, type SharedView, type StageView, type ViewMode } from '@shared/calls';
 import { materialTarget, type PresentedMaterial } from '@shared/materials';
+import { isGuestUserId, type GuestEntry } from '@shared/calls';
 import type { ActivityAction, ActivitySession, DirectionsPose } from '@shared/call-activities';
 import { PoseBus } from '../components/calls/directions/poseBus';
 import {
@@ -228,6 +229,10 @@ export function useCall(callId: string, myUserId: string) {
   const stopScreenShareRef = useRef<() => Promise<void>>(async () => {});
   // A presented lesson material (round 4): what is shown, and the drawings / text on its current page.
   const [presenting, setPresenting] = useState<PresentedMaterial | null>(null);
+  /** 🔗 Guests waiting / in the call (only the host hears them; docs/VIDEO_CALLS.md "Guest links"). */
+  const [guests, setGuests] = useState<GuestEntry[]>([]);
+  /** The room's last refusal (e.g. "The call holds two people…" after Admit) — the guest panel shows it. */
+  const [roomError, setRoomError] = useState<{ message: string; at: number } | null>(null);
   const presentingRef = useRef<PresentedMaterial | null>(null);
   const materialAnnotRef = useRef<AnnotationStore | null>(null);
   if (!materialAnnotRef.current) materialAnnotRef.current = new AnnotationStore();
@@ -522,6 +527,7 @@ export function useCall(callId: string, myUserId: string) {
         presence({ type: 'welcome', peers: msg.peers });
         setSharedView(msg.view ?? null);
         setViewWelcome((n) => n + 1);
+        setGuests(msg.guests ?? []);
         roomRef.current?.send({ type: 'state', state: stateRef.current });
         flushDiag();
         if (msg.peers.length > 0) openLink(msg.peers[0]);
@@ -531,6 +537,7 @@ export function useCall(callId: string, myUserId: string) {
         setPhase('live');
         return;
       case 'peer_joined':
+        if (isGuestUserId(msg.peer.user_id)) trackUsage('call.guest_joined', {});
         presence({ type: 'joined', peer: msg.peer });
         textRef.current?.setPeer(msg.peer.client_id, msg.peer.name, msg.peer.user_id);
         openLink(msg.peer);
@@ -589,6 +596,7 @@ export function useCall(callId: string, myUserId: string) {
         return;
       case 'error':
         textRef.current?.notify(msg.message);
+        setRoomError({ message: msg.message, at: Date.now() });
         return;
       case 'annot':
         annotStoreFor(msg.target)?.upsert(msg.stroke, msg.from, Date.now(), msg.name);
@@ -653,6 +661,9 @@ export function useCall(callId: string, myUserId: string) {
         return;
       case 'chat':
         setChat((c) => (c.some((m) => m.id === msg.message.id) ? c : [...c, msg.message]));
+        return;
+      case 'guests':
+        setGuests(msg.guests);
         return;
       case 'ended':
         void finish('ended');
@@ -734,6 +745,13 @@ export function useCall(callId: string, myUserId: string) {
     if (!sent) await endCallApi(callId).catch(() => {});
     await finish('ended');
   }, [callId, finish]);
+
+  // ---------------------------------------------------------------- 🔗 guests
+
+  /** Let a waiting guest in / turn them away / take one out of the call (the room checks I'm the host). */
+  const guestAction = useCallback((action: 'admit' | 'decline' | 'remove', guestId: string): boolean => {
+    return roomRef.current?.send({ type: `guest_${action}` as 'guest_admit', guest_id: guestId }) ?? false;
+  }, []);
 
   // ---------------------------------------------------------------- controls
 
@@ -1104,6 +1122,7 @@ export function useCall(callId: string, myUserId: string) {
     sendAnnotation, sendPing, clearAnnotations, annotPersist, setAnnotationsKept, sendAnnotText, deleteAnnotText,
     presenting, presentMaterial, turnMaterialPage, stopPresenting, materialAnnotations: materialAnnotRef.current, materialAnnot,
     activity, startActivity, actInActivity, closeActivity, sendPose, poseBus: poseBusRef.current,
+    guests, guestAction, roomError,
     tutorId, sharedView, viewWelcome, sendView, reserveViewCid, lastViewCid, announceViewMode, stopTheirShare, shareStoppedBy, dismissShareStopped,
     screenSurface, timer, timerAction, roomNow, goals, goalsFrom, goalsAction, lessonPlan: lessonPlan?.plan ?? null, lessonPlanFrom: lessonPlan?.from ?? null, lessonPlanAction, selfClientId, presenceAlerts, dismissPresenceAlert,
     hasCamera: !!localStream?.getVideoTracks().length,

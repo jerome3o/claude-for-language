@@ -155,6 +155,8 @@ data class CallScreenInfo(
     val englishCheck: String = "off",
     /** 🎲 Game feedback: each finished round's chip ("<session>:<round>" → good | later | none | checking; the student's phone). */
     val roundVerdicts: Map<String, String> = emptyMap(),
+    /** 🔗 Guest links (GuestLinksUi.kt): non-null on MY OWN solo call — the only call a guest link can be for. */
+    val guestLinks: GuestLinksUi? = null,
 )
 
 data class CallActions(
@@ -243,6 +245,8 @@ data class CallActions(
     val lessonPlan: LessonPlanActions = LessonPlanActions(),
     /** ⋯ → 📋 This lesson (the screen opens the sheet). */
     val onOpenLessonPlan: () -> Unit = {},
+    /** 🔗 Invite a guest: the link (make / copy / share / turn off) and the guests (admit / decline / remove / invite). */
+    val guests: GuestLinkActions = GuestLinkActions(),
 )
 
 /** Screenshots: where the shared-screen drawing tools start (round 4). */
@@ -281,6 +285,8 @@ fun CallScreen(
     initialTimerSheet: Boolean = false,
     /** Screenshots: 📋 This lesson's sheet open. */
     initialLessonPlanSheet: Boolean = false,
+    /** Screenshots: 🔗 the "Invite a guest" sheet open. */
+    initialGuestSheet: Boolean = false,
 ) {
     when {
         info.loading -> Center { Text("Loading the call…", color = OnDark) }
@@ -291,8 +297,8 @@ fun CallScreen(
         }
         s.phase == CallPhase.LEFT -> Left(s, info, actions)
         s.phase == CallPhase.ENDED || s.phase == CallPhase.ERROR -> Ended(s, actions)
-        s.phase == CallPhase.PREJOIN || s.phase == CallPhase.JOINING -> PreJoin(s, info, actions, video)
-        else -> Live(s, info, actions, video, nowMs, initialPanel, layout, initialAnnotating, initialEndConfirm, initialSplitMenu, initialAnnot, initialMaterial, initialPresentSheet, initialViewMenu, initialTimerSheet, initialLessonPlanSheet)
+        s.phase == CallPhase.PREJOIN || s.phase == CallPhase.JOINING -> PreJoin(s, info, actions, video, initialGuestSheet, nowMs)
+        else -> Live(s, info, actions, video, nowMs, initialPanel, layout, initialAnnotating, initialEndConfirm, initialSplitMenu, initialAnnot, initialMaterial, initialPresentSheet, initialViewMenu, initialTimerSheet, initialLessonPlanSheet, initialGuestSheet)
     }
 }
 
@@ -454,8 +460,15 @@ private val Letterbox = Brush.radialGradient(listOf(Color(0xFF26303C), Color(0xF
 // ---------------------------------------------------------------- pre-join
 
 @Composable
-private fun PreJoin(s: CallState, info: CallScreenInfo, actions: CallActions, video: VideoSlot) {
+private fun PreJoin(s: CallState, info: CallScreenInfo, actions: CallActions, video: VideoSlot, initialGuestSheet: Boolean = false, nowMs: () -> Long = System::currentTimeMillis) {
     var record by rememberSaveable { mutableStateOf(s.recordSupported) }
+    // 🔗 Invite a guest (my own solo call): the sheet, from the call-start screen.
+    var guestSheet by remember { mutableStateOf(initialGuestSheet && info.guestLinks != null) }
+    val guestLinks = info.guestLinks
+    if (guestSheet && guestLinks != null) LabBottomSheet(onDismiss = { guestSheet = false }, title = "🔗 Invite a guest") {
+        LaunchedEffect(Unit) { actions.guests.onOpen() }
+        GuestInviteSheet(guestLinks, s.guests, null, nowMs(), actions.guests, inCall = false)
+    }
     var localFrame by remember { mutableStateOf<VideoFit.Size?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Dark).windowInsetsPadding(WindowInsets.safeDrawing)) {
         val wide = maxWidth >= 640.dp
@@ -498,6 +511,7 @@ private fun PreJoin(s: CallState, info: CallScreenInfo, actions: CallActions, vi
                     enabled = s.phase != CallPhase.JOINING,
                 ) { actions.onJoin(record && s.recordSupported) }
                 if (!s.mediaReady && s.mediaError == null) Text("Allow the camera and microphone so they can see and hear you.", color = MutedDark, style = MaterialTheme.typography.bodySmall)
+                if (info.guestLinks != null) SecondaryPill("🔗 Invite a guest", Modifier.fillMaxWidth().height(52.dp)) { guestSheet = true }
             }
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -532,8 +546,10 @@ fun layoutForPanel(panel: CallPanel, wide: Boolean): CallLayout.Layout {
 }
 
 @Composable
-private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video: VideoSlot, nowMs: () -> Long, initialPanel: CallPanel, holder: CallLayoutHolder?, initialAnnotating: Boolean = false, initialEndConfirm: Boolean = false, initialSplitMenu: CallLayout.TileId? = null, initialAnnot: AnnotUiSeed = AnnotUiSeed(), initialMaterial: MaterialUiSeed = MaterialUiSeed(), initialPresentSheet: Boolean = false, initialViewMenu: Boolean = false, initialTimerSheet: Boolean = false, initialLessonPlanSheet: Boolean = false) {
+private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video: VideoSlot, nowMs: () -> Long, initialPanel: CallPanel, holder: CallLayoutHolder?, initialAnnotating: Boolean = false, initialEndConfirm: Boolean = false, initialSplitMenu: CallLayout.TileId? = null, initialAnnot: AnnotUiSeed = AnnotUiSeed(), initialMaterial: MaterialUiSeed = MaterialUiSeed(), initialPresentSheet: Boolean = false, initialViewMenu: Boolean = false, initialTimerSheet: Boolean = false, initialLessonPlanSheet: Boolean = false, initialGuestSheet: Boolean = false) {
     var seenChat by rememberSaveable { mutableIntStateOf(0) }
+    // 🔗 ⋯ → Invite a guest (my own solo call), and the "is waiting" banner's tap.
+    var guestSheet by remember { mutableStateOf(initialGuestSheet && info.guestLinks != null) }
     var more by remember { mutableStateOf(false) }
     // "Same view": the top bar chip's menu.
     var viewMenu by remember { mutableStateOf(initialViewMenu) }
@@ -646,7 +662,7 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
                             WaitingDots()
                             Spacer(Modifier.height(12.dp))
                             Text("Waiting for $otherName to join…", color = OnDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-                            Text(if (info.relationshipId != null) "They got a Join link in your chat." else "A test call — try the whiteboard and the chat.", color = MutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                            Text(if (info.relationshipId != null) "They got a Join link in your chat." else if (info.guestLinks != null) "Send a guest the link (⋯ → 🔗 Invite a guest) — you let them in." else "A test call — try the whiteboard and the chat.", color = MutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -927,9 +943,16 @@ private fun Live(s: CallState, info: CallScreenInfo, actions: CallActions, video
         if (layoutSheet) LabBottomSheet(onDismiss = { layoutSheet = false }, title = "Layout") {
             CallLayoutMenu(layout, available, first, onAction = { dispatch(it); actions.onTick() }, close = { layoutSheet = false })
         }
+        // 🔗 "<name> is waiting — Admit / Decline" over the call (the sheet lists everyone).
+        if (info.guestLinks != null && !guestSheet) GuestWaitingBanner(s.guests, actions.guests, onOpen = { guestSheet = true }, modifier = Modifier.align(Alignment.TopCenter))
+    }
+    val guestLinks = info.guestLinks
+    if (guestSheet && guestLinks != null) LabBottomSheet(onDismiss = { guestSheet = false }, title = "🔗 Invite a guest") {
+        LaunchedEffect(Unit) { actions.guests.onOpen() }
+        GuestInviteSheet(guestLinks, s.guests, s.roomError?.takeIf { now - it.id < 15_000 }?.text, now, actions.guests, inCall = true)
     }
     if (more) LabBottomSheet(onDismiss = { more = false }, title = "Call") {
-        CallMoreMenu(s, info, actions.copy(onOpenPresent = { presentOpen = true; actions.onOpenPresent() }, onOpenActivities = { activitiesOpen = true }, timer = actions.timer.copy(onOpenTimer = { timerSheet = true }), onOpenLessonPlan = { planSheet = true }), close = { more = false })
+        CallMoreMenu(s, info, actions.copy(guests = actions.guests.copy(onOpen = { guestSheet = true }), onOpenPresent = { presentOpen = true; actions.onOpenPresent() }, onOpenActivities = { activitiesOpen = true }, timer = actions.timer.copy(onOpenTimer = { timerSheet = true }), onOpenLessonPlan = { planSheet = true }), close = { more = false })
     }
     if (activitiesOpen) LabBottomSheet(onDismiss = { activitiesOpen = false }, title = "Games") {
         LaunchedEffect(Unit) { actions.onOpenGames() }
@@ -1107,9 +1130,16 @@ fun CallMoreMenu(s: CallState, info: CallScreenInfo, actions: CallActions, close
     // Round 4 PR 5: a PDF / PowerPoint / picture on the stage for both of you (web: first in the ⋯ menu).
     NavRow("📑", "Present material", desc = if (s.presenting != null) "Now: ${s.presenting.title}" else "A PDF, slides or a picture — you both see it", onClick = { close(); actions.onOpenPresent() })
     RowDivider()
-    // In-call activities: two-person mini lessons played together.
-    NavRow("🎲", "Activities", desc = s.activity?.let { "Now: ${it.spec.title}" } ?: "Describe & guess, role-play, quiz, dictation… — together", onClick = { close(); actions.onOpenActivities() })
-    RowDivider()
+    // 🔗 Invite a guest (my own solo call; GuestLinksUi.kt).
+    if (info.guestLinks != null) {
+        NavRow("🔗", "Invite a guest" + if (s.guests.isNotEmpty()) " (${s.guests.size})" else "", desc = "Someone without the app joins from a link — you let them in", onClick = { close(); actions.guests.onOpen() })
+        RowDivider()
+    }
+    // In-call activities: two-person mini lessons played together — not while a guest is in the call (they write to the account).
+    if (s.guests.none { it.status == dev.jeromeswannack.chineselearning.lab.core.calls.CallGuests.Status.IN_CALL }) {
+        NavRow("🎲", "Activities", desc = s.activity?.let { "Now: ${it.spec.title}" } ?: "Describe & guess, role-play, quiz, dictation… — together", onClick = { close(); actions.onOpenActivities() })
+        RowDivider()
+    }
     // 📋 This lesson (core CallLessonPlan): the lesson's checklist.
     if (s.lessonPlan != null) {
         NavRow("📋", "This lesson", desc = CallLessonPlan.chipAria(s.lessonPlan), onClick = { close(); actions.onOpenLessonPlan() })

@@ -63,6 +63,8 @@ object CallProtocol {
             goals = CallGoals.parse(o["goals"]),
             // 📋 This lesson (core CallLessonPlan; absent / null = none).
             lessonPlan = CallLessonPlan.parse(o["lesson_plan"]),
+            // 🔗 To the host: the guests waiting / in the call (core CallGuests; absent = none).
+            guests = CallGuests.parseEntries(o["guests"]),
         )
         "text" -> o.str("from")?.let { from -> ServerMessage.Text(from, (o["ops"] as? JsonArray)?.mapNotNull { CallTextDoc.sanitizeOp(it) }.orEmpty(), o.str("page")) }
         "text_cursor" -> parseCursor(o)?.let { ServerMessage.TextCursorMsg(it, o.str("page")) }
@@ -115,6 +117,8 @@ object CallProtocol {
         "goals" -> CallGoals.parse(o["goals"])?.let { ServerMessage.Goals(it, o.str("from")) }
         // 📋 This lesson's checklist after a change (core CallLessonPlan); [from] = the client whose message caused it.
         "lesson_plan" -> CallLessonPlan.parse(o["plan"])?.let { ServerMessage.LessonPlan(it, o.str("from")) }
+        // 🔗 To the host: who is waiting / in the call now (core CallGuests).
+        "guests" -> if (o["guests"] !is JsonArray) null else ServerMessage.Guests(CallGuests.parseEntries(o["guests"]))
         else -> null
     } }
 
@@ -205,6 +209,10 @@ object CallProtocol {
     /** "Bring <name> here": move the other person to [page]. */
     fun pageSummon(page: String): String = buildJsonObject { put("type", "page_summon"); put("page", page) }.toString()
     fun ping(t: Long): String = buildJsonObject { put("type", "ping"); put("t", t) }.toString()
+    /** 🔗 The host lets a waiting guest in / turns them away / takes one out of the call (the room checks it's the host). */
+    fun guestAdmit(guestId: String): String = buildJsonObject { put("type", "guest_admit"); put("guest_id", guestId) }.toString()
+    fun guestDecline(guestId: String): String = buildJsonObject { put("type", "guest_decline"); put("guest_id", guestId) }.toString()
+    fun guestRemove(guestId: String): String = buildJsonObject { put("type", "guest_remove"); put("guest_id", guestId) }.toString()
     fun end(): String = buildJsonObject { put("type", "end") }.toString()
     /** I'm leaving (the call goes on for the other person): the room stops counting me as present at once. */
     /** Round 5, the tutor only: put [view] on the student's stage (null = stop showing); [follow] = a page turn of what is shown. */
@@ -287,6 +295,8 @@ sealed interface ServerMessage {
         val goals: CallGoals.Goals? = null,
         /** 📋 This lesson's checklist (core CallLessonPlan; null = none / an older room). */
         val lessonPlan: CallLessonPlan.Plan? = null,
+        /** 🔗 To the host: the guests waiting / in the call (core CallGuests; empty = none). */
+        val guests: List<CallGuests.Entry> = emptyList(),
     ) : ServerMessage
     /** [page] = the board page the ops belong to (null from an older room). */
     data class Text(val from: String, val ops: List<TextOp>, val page: String? = null) : ServerMessage
@@ -337,4 +347,6 @@ sealed interface ServerMessage {
     data class Goals(val goals: CallGoals.Goals, val from: String? = null) : ServerMessage
     /** 📋 This lesson's checklist after a change; [from] = the client whose message caused it. */
     data class LessonPlan(val plan: CallLessonPlan.Plan, val from: String? = null) : ServerMessage
+    /** 🔗 To the host: the guests waiting / in the call after a change (core CallGuests). */
+    data class Guests(val guests: List<CallGuests.Entry>) : ServerMessage
 }

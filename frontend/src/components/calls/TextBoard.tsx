@@ -94,7 +94,7 @@ function MirrorContent({ text, decorations, hovered }: { text: string; decoratio
   return <>{out}</>;
 }
 
-function SelectionHelper({ text }: { text: string }) {
+function SelectionHelper({ text, guest = false }: { text: string; guest?: boolean }) {
   const [py, setPy] = useState<string | null>(null);
   const [explained, setExplained] = useState<SentenceBriefExplanation | null>(null);
   const [busy, setBusy] = useState(false);
@@ -114,7 +114,7 @@ function SelectionHelper({ text }: { text: string }) {
     <div className="tb-helper" data-testid="text-board-helper">
       <span className="tb-helper-hanzi" lang="zh">{text}</span>
       {py && <span className="tb-helper-pinyin">{py}</span>}
-      {explained ? (
+      {guest ? null : explained ? (
         <span className="tb-helper-gloss">{explained.words.map((w) => `${w.hanzi} ${w.gloss}`).join(' · ')}</span>
       ) : (
         <button
@@ -182,9 +182,15 @@ export function TextBoard({
   session,
   placeholder,
   gloss,
+  guest = false,
 }: {
   session: TextBoardSession;
   placeholder?: string;
+  /**
+   * 🔗 A guest's board (the /g page, no account): no Meaning lookups (an account's API), no page management, no
+   * follow / bring — just this call's pages to read and type on.
+   */
+  guest?: boolean;
   /**
    * Tab-complete for this call (off when absent). Tests pass their own `fetchGloss` (and
    * `localGloss`; with a custom fetcher the device gloss is off unless given).
@@ -524,7 +530,7 @@ export function TextBoard({
           </button>
         )}
       </div>
-      {selected && <SelectionHelper text={selected} />}
+      {selected && <SelectionHelper text={selected} guest={guest} />}
       {(session.remoteCarets.length > 0 || gloss) && (
         <div className="tb-people">
           {session.remoteCarets.map((c) => (
@@ -575,17 +581,17 @@ export function TextBoard({
           )}
         </div>
       )}
-      {session.pages.length > 0 && <FollowBar session={session} />}
+      {session.pages.length > 0 && !guest && <FollowBar session={session} />}
       {session.pages.length > 0 && (
         <BoardPageStrip
           pages={session.pages}
           current={session.page}
           people={session.others.map((o) => ({ key: o.clientId, name: o.name, color: o.color, page: o.page }))}
           onOpen={(id) => { track('call.board_page', { action: 'open' }); session.openPage(id); }}
-          onNew={() => { track('call.board_page', { action: 'new' }); session.newPage(); }}
-          onRename={(id, title) => { track('call.board_page', { action: 'rename' }); session.renamePage(id, title); }}
-          onDuplicate={(id) => { track('call.board_page', { action: 'duplicate' }); session.duplicatePage(id); }}
-          onDelete={(id) => { track('call.board_page', { action: 'delete' }); session.deletePage(id); }}
+          onNew={guest ? undefined : () => { track('call.board_page', { action: 'new' }); session.newPage(); }}
+          onRename={guest ? undefined : (id, title) => { track('call.board_page', { action: 'rename' }); session.renamePage(id, title); }}
+          onDuplicate={guest ? undefined : (id) => { track('call.board_page', { action: 'duplicate' }); session.duplicatePage(id); }}
+          onDelete={guest ? undefined : (id) => { track('call.board_page', { action: 'delete' }); session.deletePage(id); }}
         />
       )}
     </div>

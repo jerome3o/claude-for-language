@@ -82,11 +82,12 @@ class CallsListViewModel(private val app: LabApp) : ViewModel() {
 
     fun refresh() = calls.refresh()
 
-    fun start(relationshipId: String?, go: (String) -> Unit) {
+    /** [guest] = 🔗 a call with a guest: a solo call whose pre-join screen offers "Invite a guest" (docs/VIDEO_CALLS.md "Guest links"). */
+    fun start(relationshipId: String?, guest: Boolean = false, go: (String) -> Unit) {
         if (local.value.starting != null) return
-        local.update { it.copy(starting = relationshipId ?: "solo", error = null) }
+        local.update { it.copy(starting = if (guest) "guest" else relationshipId ?: "solo", error = null) }
         viewModelScope.launch {
-            attempt { app.repo.api.createCall(relationshipId) }
+            attempt { app.repo.api.createCall(relationshipId, if (guest) "Call with a guest" else null) }
                 .onSuccess { app.haptics.tick(); go(it.id); calls.refresh() }
                 .onFailure { e -> local.update { it.copy(error = e.userMessage()) } }
             local.update { it.copy(starting = null) }

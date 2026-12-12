@@ -22,6 +22,13 @@ export interface RoomHandlers {
   onJoinInfo?: (info: CallJoinInfo) => void;
   /** A fatal error (the call ended, access refused) — no more reconnects. */
   onFatal: (message: string) => void;
+  /**
+   * 🔗 How to get a ticket (default: `POST /api/calls/:id/join` with the session). The guest page passes its own
+   * (`POST /api/guest-calls/ticket` with its guest credential).
+   */
+  join?: () => Promise<CallJoinInfo>;
+  /** 🔗 The room closed a guest's socket for good (GUEST_CLOSE_CODES: declined / removed / expired / revoked / ended). */
+  onFinalClose?: (code: number) => void;
 }
 
 export class CallRoomSocket {
@@ -53,12 +60,12 @@ export class CallRoomSocket {
     this.handlers.onStatus(this.attempt === 0 && !this.everOpened ? 'connecting' : 'reconnecting');
     let info: CallJoinInfo;
     try {
-      info = await joinCall(this.callId);
+      info = await (this.handlers.join ? this.handlers.join() : joinCall(this.callId));
     } catch (err) {
       this.connecting = false;
       const status = (err as { status?: number }).status;
       // Access / ended errors are final, and so is a first join that keeps failing.
-      if (status === 404 || status === 409 || status === 403 || (!this.everOpened && this.attempt >= 3)) {
+      if (status === 404 || status === 409 || status === 403 || status === 401 || status === 410 || (!this.everOpened && this.attempt >= 3)) {
         this.closed = true;
         this.handlers.onFatal(err instanceof Error ? `Could not join the call: ${err.message}` : 'Could not join the call');
         return;
@@ -113,6 +120,13 @@ export class CallRoomSocket {
       if (event.code === 4000) {
         this.closed = true;
         this.handlers.onFatal('You joined this call from another tab or device.');
+        return;
+      }
+      // 🔗 A guest turned away / removed / whose link ended (shared/calls/guests.ts GUEST_CLOSE_CODES): final.
+      if (event.code >= 4011 && event.code <= 4019) {
+        this.closed = true;
+        this.handlers.onStatus('closed');
+        this.handlers.onFinalClose?.(event.code);
         return;
       }
       this.scheduleReconnect();

@@ -74,6 +74,7 @@ import { MediaProblemCard } from '../components/calls/MediaProblemCard';
 import { DevicesSheet } from '../components/calls/DevicesSheet';
 import { MaterialTile } from '../components/calls/MaterialTile';
 import { PresentMaterialSheet } from '../components/calls/PresentMaterialSheet';
+import { GuestAppInvites, GuestInviteSheet, GuestLobbyPrompt } from '../components/calls/GuestInviteSheet';
 import { ActivityTile } from '../components/calls/activities/ActivityTile';
 import { ActivityPickerSheet } from '../components/calls/activities/ActivityPickerSheet';
 import { useGameBests } from '../hooks/useGameBests';
@@ -192,6 +193,8 @@ export function CallPage() {
   const [endConfirm, setEndConfirm] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [presentOpen, setPresentOpen] = useState(false);
+  // 🔗 Invite a guest (docs/VIDEO_CALLS.md "Guest links"): opened at once for "Call with a guest" (?guest=1).
+  const [guestOpen, setGuestOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('guest') === '1');
   const [activitiesOpen, setActivitiesOpen] = useState(false);
   // 🎲 The student's best per game: the menu's ★, the tile's "New best!" (fresh each time the menu opens).
   const gameBests = useGameBests(callId);
@@ -425,6 +428,9 @@ export function CallPage() {
   const gameHistory = useGameHistory(activitiesOpen && !iLead);
   // Activities prepared for this student from their earlier lessons — the tutor's list (docs/VIDEO_CALLS.md "Prepared activities").
   const callRelId = detail?.call.relationship_id ?? null;
+  /** 🔗 Guest links are for my own solo calls. */
+  const guestLinksHere = !!detail && !detail.call.relationship_id && detail.call.created_by === user!.id;
+  const guestInCall = call.guests.some((g) => g.status === 'in_call');
   const prep = usePreparedActivities(callRelId, { enabled: iLead && !!callRelId, source: 'call' });
   // ---- 🔔 Word pop-ups (docs/CONVERSATION_HELPER.md "In a video call"): their audio → words I don't know.
   const [popupsOn, setPopupsOn] = useState(loadCallPopups);
@@ -678,6 +684,7 @@ export function CallPage() {
           ) : (
             <p className="call-muted">The transcript and lesson notes appear on the call page in a few minutes.</p>
           )}
+          {guestLinksHere && <GuestAppInvites callId={callId} />}
           <div className="call-ended-actions">
             <button type="button" className="btn btn-primary" onClick={() => navigate(`/calls/${callId}/review`)}>Transcript &amp; notes</button>
             <Link to="/calls" className="btn btn-secondary">All calls</Link>
@@ -745,8 +752,14 @@ export function CallPage() {
           {call.mediaPending && !call.mediaProblems.audio && !call.mediaProblems.video && (
             <p className="call-muted">Your browser will ask to use the camera and microphone — choose Allow.</p>
           )}
+          {guestLinksHere && (
+            <button type="button" className="btn btn-secondary call-join-btn" onClick={() => setGuestOpen(true)} data-testid="prejoin-invite-guest">
+              🔗 Invite a guest
+            </button>
+          )}
         </div>
         {devicesSheet}
+        {guestOpen && guestLinksHere && <GuestInviteSheet callId={callId} guests={call.guests} where="prejoin" onClose={() => setGuestOpen(false)} />}
       </div>
     );
   }
@@ -794,8 +807,8 @@ export function CallPage() {
         </div>
       ) : (
         <div className="call-tile-body call-waiting" data-testid="call-waiting">
-          <p>Waiting for {otherName} to join…</p>
-          <p className="call-muted">They got a Join link in your chat.</p>
+          <p>{guestLinksHere ? 'Waiting for your guest…' : `Waiting for ${otherName} to join…`}</p>
+          <p className="call-muted">{guestLinksHere ? 'Send them the link (⋯ → 🔗 Invite a guest) — you let them in.' : 'They got a Join link in your chat.'}</p>
         </div>
       ),
     },
@@ -1170,6 +1183,10 @@ export function CallPage() {
         />
       )}
       {devicesSheet}
+      {guestOpen && guestLinksHere && (
+        <GuestInviteSheet callId={callId} guests={call.guests} roomError={call.roomError} where="in_call" onAction={call.guestAction} onClose={() => setGuestOpen(false)} />
+      )}
+      {guestLinksHere && !guestOpen && <GuestLobbyPrompt guests={call.guests} onAction={call.guestAction} onOpen={() => setGuestOpen(true)} />}
 
       <div className="call-controls" role="toolbar" aria-label="Call controls">
         <button type="button" className={`call-btn${call.micOn && call.hasMic ? '' : ' off'}`} onClick={call.toggleMic} aria-label={!call.hasMic ? 'Turn microphone on' : call.micOn ? 'Mute' : 'Unmute'} title={!call.hasMic ? 'Turn microphone on' : call.micOn ? 'Mute' : 'Unmute'} data-testid="call-mic">{call.micOn && call.hasMic ? '🎙️' : '🔇'}</button>
@@ -1236,7 +1253,9 @@ export function CallPage() {
           {moreOpen && (
             <div className="call-more-menu" role="menu" onClick={() => setMoreOpen(false)}>
               <button type="button" role="menuitem" onClick={() => setPresentOpen(true)} data-testid="menu-present-material">📑 Present material</button>
-              <button type="button" role="menuitem" onClick={() => setActivitiesOpen(true)} data-testid="menu-activities">🎲 Activities</button>
+              {guestLinksHere && <button type="button" role="menuitem" onClick={() => setGuestOpen(true)} data-testid="menu-invite-guest">🔗 Invite a guest{call.guests.length ? ` (${call.guests.length})` : ''}</button>}
+              {/* Games write to the account (results, bests): not while a guest is in the call. */}
+              {!guestInCall && <button type="button" role="menuitem" onClick={() => setActivitiesOpen(true)} data-testid="menu-activities">🎲 Activities</button>}
               {call.lessonPlan && <button type="button" role="menuitem" onClick={() => setPlanOpen(true)} data-testid="menu-lesson-plan">{LESSON_PLAN_MENU_LABEL}</button>}
               {canControlTimer(call.myUserId, call.tutorId) && (
                 <button type="button" role="menuitem" onClick={() => setTimerOpenSignal((n) => n + 1)} data-testid="menu-timer">{TIMER_BUTTON_LABEL}</button>

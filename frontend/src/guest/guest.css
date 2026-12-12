@@ -1,0 +1,145 @@
+/* 🔗 A video-call guest's page (g.html) — a plain page on any phone browser; the call itself dark. Mobile first. */
+
+html, body { background: #f8fafc; color: #111827; color-scheme: light; }
+body { margin: 0; }
+
+.gc-page {
+  max-width: 560px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.gc-brand { font-size: 0.9rem; font-weight: 600; color: #2563eb; }
+.gc-h1 { font-size: 1.4rem; margin: 0; overflow-wrap: anywhere; }
+.gc-lead { margin: 0; font-size: 1.05rem; color: #374151; }
+.gc-muted { margin: 0; font-size: 0.9rem; color: #6b7280; }
+.gc-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fef3c7; color: #78350f; font-size: 0.95rem; }
+.gc-error { margin: 0; color: #b91c1c; font-weight: 600; }
+.gc-link { background: none; border: none; padding: 0; color: #2563eb; font: inherit; text-decoration: underline; cursor: pointer; min-height: 44px; }
+.gc-form { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+.gc-field { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.gc-field input {
+  min-height: 48px;
+  padding: 0 12px;
+  font-size: 1rem;
+  border-radius: 12px;
+  border: 1px solid #d1d5db;
+  background: #fff;
+  color: #111827;
+}
+.gc-footer { position: sticky; bottom: 0; margin-top: auto; padding: 10px 0 calc(6px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, #f8fafc 30%); }
+.gc-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 12px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.gc-primary:disabled { opacity: 0.5; cursor: default; }
+
+.gc-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #111827;
+}
+.gc-preview-small { width: 9rem; aspect-ratio: 3 / 4; margin: 1.5rem auto 0.5rem; }
+.gc-preview-video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gc-preview-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 3rem; color: #fff; }
+
+.gc-lobby { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
+.gc-dots { display: flex; gap: 8px; }
+.gc-dots span { width: 10px; height: 10px; border-radius: 50%; background: #2563eb; animation: gc-dot 1.2s infinite ease-in-out; }
+.gc-dots span:nth-child(2) { animation-delay: 0.2s; }
+.gc-dots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes gc-dot { 0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .gc-dots span { animation: none; opacity: 0.6; } }
+
+.gc-final { display: flex; flex-direction: column; gap: 12px; margin-top: 2rem; text-align: center; align-items: center; }
+.gc-final-emoji { font-size: 3rem; }
+
+.gc-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  text-align: left;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* ---- in the call (dark) */
+.gc-call { position: fixed; inset: 0; display: flex; flex-direction: column; background: #0b0f17; color: #f9fafb; }
+.gc-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.gc-call .gc-remote { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gc-remote-empty { display: flex; align-items: center; justify-content: center; font-size: 1.1rem; color: #d1d5db; padding: 1rem; text-align: center; }
+.gc-remote-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.gc-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+  background: linear-gradient(rgba(0, 0, 0, 0.55), transparent);
+  font-weight: 600;
+}
+.gc-topname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-rec { padding: 2px 8px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 0.8rem; }
+.gc-reconnect { padding: 2px 8px; border-radius: 999px; background: #f59e0b; color: #111827; font-size: 0.8rem; }
+.gc-call .gc-self {
+  position: absolute;
+  inset: auto;
+  right: 12px;
+  bottom: 12px;
+  width: 6.5rem;
+  aspect-ratio: 3 / 4;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+.gc-invite-float { position: absolute; left: 12px; right: 8rem; bottom: 12px; }
+.gc-panel {
+  height: 50dvh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px 16px 0 0;
+  overflow: hidden;
+}
+.gc-panel-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; }
+.gc-panel-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.gc-controls { position: static; justify-content: center; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+
+.gc-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.gc-chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+.gc-chat-msg { display: flex; flex-direction: column; max-width: 85%; padding: 6px 10px; border-radius: 12px; background: #f3f4f6; color: #111827; }
+.gc-chat-msg.mine { align-self: flex-end; background: #dbeafe; }
+.gc-chat-name { font-size: 0.8rem; font-weight: 600; color: #4b5563; }
+.gc-chat-text { font-size: 1rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.gc-chat-form { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid #e5e7eb; }
+.gc-chat-form input { flex: 1; min-height: 44px; padding: 0 10px; font-size: 1rem; border-radius: 10px; border: 1px solid #d1d5db; color: #111827; background: #fff; }
+.gc-send { width: auto; min-height: 44px; }

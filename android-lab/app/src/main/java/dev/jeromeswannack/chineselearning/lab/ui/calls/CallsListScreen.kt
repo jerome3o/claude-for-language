@@ -53,6 +53,8 @@ data class CallsListActions(
     val onBack: (() -> Unit)? = null,
     /** null = a solo test call. */
     val onStart: (String?) -> Unit = {},
+    /** 🔗 A call with a guest (someone without the app joins from a link). */
+    val onStartWithGuest: () -> Unit = {},
     val onOpen: (CallListItemDto) -> Unit = {},
     val onRefresh: () -> Unit = {},
 )
@@ -87,6 +89,13 @@ fun CallsListScreen(ui: CallsListUi, actions: CallsListActions) {
                     desc = if (ui.starting == "solo") "Starting…" else "Try the camera, whiteboard and a transcript",
                     enabled = ui.starting == null && ui.online,
                     onClick = { actions.onStart(null) },
+                )
+                RowDivider()
+                NavRow(
+                    "🔗", "Call with a guest",
+                    desc = if (ui.starting == "guest") "Starting…" else "Someone without the app joins from a link — you let them in",
+                    enabled = ui.starting == null && ui.online,
+                    onClick = actions.onStartWithGuest,
                 )
             }
         }

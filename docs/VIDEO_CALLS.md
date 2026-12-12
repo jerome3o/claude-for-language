@@ -1939,6 +1939,98 @@ Jerome: "a little list of things to do each lesson … the number practice, play
   confirm → 1/3 on both; hand tick / untick; the directions picker; reload keeps it; the review says 2/3); Lab
   `CallsLessonPlanParityTest`, Roborazzi `lab-calls-lesson-plan-01…03` + `CallLessonPlanScreenshots.sheetActions`.
 
+## 🔗 Guest links: someone without an account joins the call (Dec 2026)
+
+Jerome meets people on other apps (language exchanges) and wants to move the call into this one without the other
+person needing an account. The host makes a **guest link** for one of his own calls; the guest opens it on any
+browser, types a name, waits in a lobby, and the host lets them in.
+
+**The host** (web and Lab): Video calls → **🔗 Call with a guest** (a solo call titled "Call with a guest"; the web
+opens the sheet at once, `/calls/:id?guest=1`), or **🔗 Invite a guest** on the pre-join screen or in ⋯ of any of
+his own SOLO calls (never a tutor relationship's call: its board pages, activities and lesson data are the two
+people's, and it already has its second person). The sheet: how many people the link lets in (1–4, default 1),
+**Make the link** → its address, **Copy** / **Share…** (Web Share API / the Android share sheet), **Turn off the
+link**, "works until 14:32 · 1 h 59 min left". A guest knocking → **"<name> is waiting — Admit / Decline"** over the
+call (web `GuestLobbyPrompt`, Lab `GuestWaitingBanner`); the sheet lists every guest (Admit / Decline / Remove) and,
+for someone who was in the call, **Invite <name> to the app** (the normal invite flow — `can_invite`, one use, 14
+days; the invite shows on that guest's page only, also after the call ends while the link works; the web's end
+screen has the button too). Making a new link turns the previous one off (one working link per call).
+
+**The guest** (web only, `/g#<token>` = `frontend/g.html` → `src/guest/`, its own entry like the in-person `/play`:
+no sign-in, no sync, no stores, no service worker, no analytics): "<host> invited you to a video call" → a name →
+camera / microphone (join without them is fine) → **the lobby** ("Waiting for <host first name> to let you in") →
+the call: the host's video, their own camera, mute / camera, 💬 chat, 📝 the board (only this call's page — below),
+Leave (Rejoin while the link works). Every end is a plain message, never a crash: link expired / turned off / used
+up / not let in / removed / the call ended / a link that never existed (`guestStatusMessage`).
+
+**One at a time.** The call is still two people (`MAX_CALL_PEERS`, the web's and the Lab's call screens are 1:1).
+`max_guests` is how many *different* people the link may let in over its two hours (a partner switching from phone
+to laptop types their name again and takes the second seat); a second guest waits as "waiting for room" until the
+first is removed or leaves. A guest who reloads keeps their seat (the credential in the tab's sessionStorage).
+
+### Security design
+
+- **The token** (`shared/calls/guests.ts`, `services/calls/guest-links.ts`): 256 bits from `crypto.getRandomValues`,
+  base64url; only its SHA-256 is stored (`call_guest_links.token_hash`); it travels in the page's URL **fragment**
+  (never sent to a server, wiped from the address bar into sessionStorage) and then only in POST bodies
+  (`/api/guest-calls/peek`, `/join`). Never logged, never in analytics (`server.call_guest_joined` carries only
+  `max_guests`) or error reports. Looked up by its hash (an index), then compared again in constant time
+  (`timingSafeEqual`). Expires 2 h after it was made (`GUEST_LINK_TTL_MS`); revoked = `revoked_at`.
+- **The credential**: joining the lobby returns `gc_` + 256 random bits (only its SHA-256 stored in `call_guests`),
+  sent only as `Authorization: Bearer gc_…` to the guest endpoints. It is **not a session**: `getSessionWithUser`
+  never matches it, so every authed route answers 401 — `routes/__tests__/guest-calls.test.ts` walks the REAL app's
+  route table (every route behind the auth middleware — hundreds) with an admitted guest's credential. It works only for
+  its own call, and dies with the link (expiry / revocation), the call ending, or a decline / removal
+  (`seatProblem`, checked on every use). Room sockets need a one-minute ticket bought with it (`POST
+  /api/guest-calls/ticket`), scoped `guest-call:<call id>` — it can never open a member's socket (`/api/calls/:id/ws`
+  checks the plain call id) or another call's.
+- **Rate limits**: peek / join per IP and per token hash (`GUEST_CALL_RATE_LIMITER`, 30 a minute); join and TURN in the
+  cost guard's `guest` group (per IP / per seat, 10 a minute, `guestCostGuard`); one link makes at most 20 lobby
+  entries (`MAX_GUEST_JOINS_PER_LINK`, one atomic INSERT…WHERE COUNT).
+- **TURN only after admission**: `POST /api/guest-calls/ice-servers` answers 403 until the guest's row is `admitted`.
+- **Seats**: claimed atomically when the host admits (`UPDATE … SET admitted_count = admitted_count + 1 WHERE
+  revoked_at IS NULL AND expires_at > now AND admitted_count < max_guests`) — two admits can't take the last seat.
+
+### In the CallRoom
+
+A guest socket arrives through `GET /api/guest-calls/:callId/ws` (the worker re-checks the seat and passes it as
+`X-Guest-*` headers — never the credential or the token) and sits **in the lobby**: it hears only `guest_status`
+and may send only `ping` / `leave`. Every relay goes through `sockets()`, which returns members and guests that are
+IN the call; `allSockets()` is everything.
+- **Admit / Decline / Remove** (`guest_admit` / `guest_decline` / `guest_remove`) are the host's only (the call's
+  `created_by`), checked by `admitProblem`: the host present, the call not full, the link alive, a seat claimed in D1.
+- **Never in a call the host isn't in**: when the host has no present socket the guest is taken out of the call
+  (`peer_left` + `guest_status: host_away`, its messages dropped) and comes back by itself when the host returns
+  (its seat is kept). Guests never keep a call alive and never count as "in the call" for the banners
+  (`reconcile` plans on members only).
+- **Link ends → out**: revocation (`revokeGuestLinks` RPC from `DELETE /guest-link` or a new link) closes the link's
+  guest sockets at once (code 4014) and remembers the link as revoked; expiry closes them on their next message (pings
+  every 10 s), the room's alarm (armed for the earliest link end) or any look (4013). Declined 4011, removed 4012,
+  call ended 4015 — the guest page treats them as final.
+- **What a guest may send** in the call (`GUEST_IN_CALL_MESSAGES`): signalling, media state, chat, the drawing and
+  text boards (only pages it may see), drawings on a shared screen. Never: End, activities / poses, materials,
+  goals, the checklist, the timer, the shared view / show, page management, diagnostics, guest controls.
+- **What a guest receives** (`guestMayReceive` + `forGuest`): a reduced `welcome` (`guest: true`; no activity,
+  goals, checklist, timer, view, tutor), no `activity` / `goals` / `lesson_plan` / `material*` / `pose` / `view` /
+  `shown` / `timer` / `guests` messages, no drawings on a material, page messages only for **pages made in this call**
+  (`guestVisiblePageIds`: the host's board keeps every earlier call's writing — a guest never sees it; when the call
+  opened on an earlier page, admitting the first guest makes a fresh page for the call and moves the host onto it),
+  members' names cut to their first name and no pictures.
+- **Games are off with a guest in the call** (they write results / bests to the account and Review together plays
+  his recordings): `activity_start` is refused, a running game is closed (kept) on admission, and ⋯ hides 🎲
+  Activities. Recording is each person's own mic as before (the guest has none); the guest sees the host's ● REC.
+  Nothing else of the account is reachable: no card making, Claude, gloss, homework, materials — the guest page
+  has no account and the API refuses its credential.
+- **Stored**: the link row and each guest's typed name + status (the call log); the call's chat keeps their
+  messages under `guest:<id>`. Deleted with the call and the account.
+
+Analytics: `call.guest_link_created { max_guests, where }`, `call.guest_link_action { action }`, `call.guest_admitted
+{ waited_ms }`, `call.guest_joined` (web + Lab, the host's device), `server.call_guest_joined { max_guests }`.
+Tests: `shared/calls/guests.test.ts`, `worker/src/routes/__tests__/guest-calls.test.ts` (token / expiry / revocation /
+seats / scope / the route walk), `worker/src/durable/__tests__/call-room-guests.test.ts` (lobby isolation, admission,
+host away, revoke / expiry, what a guest may send and see), `e2e/tests/guest-call-link.spec.ts`, Lab
+`CallGuestsParityTest`, `CallProtocolTest`, `CallControllerTest`, Roborazzi `lab-calls-guest-*`.
+
 ## Finding the call (banners, ring, notifications)
 
 The person being called must notice. Every signal comes from ONE list, `GET /api/calls?live=1`,
@@ -2207,5 +2299,6 @@ summary, corrections, card-standard vocabulary). Processing is readiness-driven
 - **Screen share sound + no mirror** (docs/VIDEO_CALLS.md "Screen share: sound", `shared/calls/share.ts`, Lab `CallShare.kt` parity-tested): `getDisplayMedia(displayCaptureOptions())` asks for the tab's / system's sound (`suppressLocalAudioPlayback: false`, `systemAudio: 'include'`, never the call's own tab); the sound rides a SECOND audio transceiver (4th m-line, added by renegotiation for a 3-m-line peer) — never mixed into the mic or the recording — played by the viewer's own `<audio>` (`CallAudio`), `state.screen_audio`; no sound (window / macOS screen / Safari / Firefox / the Lab app) → the sharer's note "Sound isn't shared — share a Chrome tab and tick 'Also share tab audio'". The SHARER's screen tile is a compact card (`SharingCard`: You're sharing your screen · ⏹ Stop sharing · ✏️ Draw on it · 👁 Show it here, `myShareTile`) instead of a mirror; the viewer's stage is unchanged
 - **Drawing on a shared screen**: both people draw — the viewer over the other person's share, the sharer on their own screen tile (share bar → ✏️ Draw on it); pens default to a colour per role (`defaultAnnotColor`), **Keep** (`annot_mode`, shared) stops fading. The viewer draws / pings over the other person's share (`components/calls/AnnotationLayer.tsx`, `annot*` room messages, never stored); the sharer sees it on their preview and in a Document PiP mini window on Chrome desktop (`services/calls/annotationPip.ts`) — a browser can't draw on the real screen; the Lab app draws over every app (`ScreenAnnotationOverlay.kt`)
 - **🎯 Structures to use** (docs/VIDEO_CALLS.md "Structures to use", `shared/calls/goals.ts`, Lab `CallGoals.kt` parity-tested): 3–5 structures from the student's mini lessons per call (`services/calls/goals.ts` `initCallGoals`, `call_goals` migration 0159), the room's `goals` messages (`welcome.goals`; add / remove / move anyone, tick / untick the tutor, heard / checked only the student), the chip "🎯 1/4" + panel (`CallGoalsPanel.tsx`, Lab `CallGoalsUi.kt`), auto-tick from the student's own mic over Soniox real-time (`goalListener.ts` / `GoalListener.kt`, `POST /api/transcribe/live { purpose: 'call' }`) + one model check `POST /api/calls/:id/goals/check` (cost guard `ai`); review page / report / homework notes get the summary
+- **🔗 Guest links** (docs/VIDEO_CALLS.md "Guest links", `shared/calls/guests.ts`, Lab `CallGuests.kt` parity-tested): someone without an account joins the host's own solo call from `/g#<token>` (`frontend/g.html`, `src/guest/`); `routes/guest-calls.ts` (host: `GET|POST|DELETE /api/calls/:id/guest-link`, `POST /api/calls/:id/guests/:guestId/invite`; public: `/api/guest-calls/peek|join|ticket|ice-servers|me`, `/api/guest-calls/:callId/ws`), `services/calls/guest-links.ts` (hashed token + `gc_` credential, atomic seats), `call_guest_links` / `call_guests` (migration 0194); the CallRoom keeps guests in a lobby until the host admits (`guest_admit|decline|remove`, `guests` / `guest_status` / `guest_invite`), filters what they send and receive, takes them out while the host is away, disconnects them when the link ends; web `components/calls/GuestInviteSheet.tsx`, Lab `ui/calls/GuestLinksUi.kt`
 - **Finding the call** (docs/VIDEO_CALLS.md): `shared/calls/alerts.ts` decides the "📹 <name> is calling — Join" banner (Home card, a bar on every normal page — `components/calls/CallAlerts.tsx` in App.tsx —, the student / tutor page, the chat) and the in-app ring; `POST /api/calls` also sends Web Push (`services/push/`, WebCrypto VAPID + aes128gcm; `public/push-sw.js` in the service worker), "Missed video call" when they never joined. `GET /api/push/config`, `POST|DELETE /api/push/subscriptions`, `POST /api/push/test`, `PUT /api/profile/call-alerts { call_alerts: ring|silent }` (Settings → Video call alerts)
 - **📞 Scheduled lessons** (docs/VIDEO_CALLS.md "Scheduled lessons", `shared/calls/scheduledLessons.ts`, Lab `ScheduledLessons.kt` parity-tested): tutor-planned slots (`scheduled_lessons`, migration 0183, `routes/scheduled-lessons.ts`) → the "📞 Lesson with <name> now · Join" bar (web `components/lessons/LessonBanner.tsx` in `App.tsx`; Lab `ui/calls/LessonBanner.kt` in the shell) from 10 min before until the end, "Next lesson" lines, the tutor's Lessons section; MCP `schedule_lesson` / `list_scheduled_lessons` / `update_scheduled_lesson` / `cancel_scheduled_lesson` / `list_my_scheduled_lessons`

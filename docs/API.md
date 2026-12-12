@@ -225,6 +225,22 @@ add-as-card goes through `POST /api/decks/:id/notes` (content service). E2E seed
 - `POST /api/picture-hunts/:id/retry` · `DELETE /api/picture-hunts/:id` (plays + picture)
 - `POST /api/picture-hunts/plays` `{ plays }` → `{ accepted, stored, rejected, hunts }` (idempotent by play id)
 
+### 🔗 Guest links for video calls (`worker/src/routes/guest-calls.ts`, `services/calls/guest-links.ts`; docs/VIDEO_CALLS.md "Guest links")
+The host (signed in; his own live SOLO call only):
+- `GET /api/calls/:id/guest-link` → `{ link | null, guests, can_invite, allowed }` — the link that still works (never its token) and the call's guests
+- `POST /api/calls/:id/guest-link` `{ max_guests: 1–4 }` → 201 `{ link, url }` — `url` = `<app>/g#<token>`, shown ONCE (only the hash is stored); the call's previous link is turned off and its guests disconnected
+- `DELETE /api/calls/:id/guest-link` → `{ revoked }` — turned off now; its guests are disconnected (the CallRoom's `revokeGuestLinks`)
+- `POST /api/calls/:id/guests/:guestId/invite` → 201 `{ url, delivered }` — "Invite <name> to the app": a normal invite (needs `can_invite`; one use, 14 days) for someone who was in the call, shown on that guest's page only
+
+The guest (NO account; public, before the auth middleware; rate-limited per IP and per token, `GUEST_CALL_RATE_LIMITER`):
+- `POST /api/guest-calls/peek` `{ token }` → `{ host, expires_at }` | 404 `{ reason: invalid }` | 410 `{ reason: expired | revoked | full | ended, host }`
+- `POST /api/guest-calls/join` `{ token, name }` → 201 `{ credential, guest_id, call_id, host, name, expires_at }` — into the lobby (cost guard `guest`)
+- `POST /api/guest-calls/ticket` (`Authorization: Bearer gc_…`) → `{ ticket, ws_path }` — a one-minute ticket scoped `guest-call:<call>`
+- `POST /api/guest-calls/ice-servers` (Bearer `gc_…`) → `{ ice_servers, turn }` — only once the host let them in (403 before; cost guard `guest`)
+- `GET /api/guest-calls/me` (Bearer `gc_…`) → `{ status, host, expires_at, invite_url }`
+- `GET /api/guest-calls/:callId/ws?ticket=` — the CallRoom socket (lobby first)
+- E2E only: `POST /api/test/guest-link-expire { call_id }`
+
 ### Scheduled lessons (`worker/src/routes/scheduled-lessons.ts`; docs/VIDEO_CALLS.md "Scheduled lessons")
 Planned lesson times of a tutor relationship — they only decide when the "📞 Lesson with <name> now · Join" banner shows.
 - `GET /api/scheduled-lessons[?include_past=1]` → `{ lessons, now }` — mine (either side) in every active relationship, not ended yet

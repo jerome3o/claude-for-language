@@ -43,6 +43,9 @@ export function classifyResponse(input: { method: string; path: string; route: s
   }
   // 🤝 The in-person guest link: a wrong / old / ended token (docs/IN_PERSON_GAMES.md).
   if (route === '/api/play/join' && status === 404) return { kind: 'token.invalid', pathClass: route };
+  // 🔗 A video-call guest link / credential that doesn't work (docs/VIDEO_CALLS.md "Guest links").
+  if ((route === '/api/guest-calls/peek' || route === '/api/guest-calls/join') && status === 404) return { kind: 'token.invalid', pathClass: route };
+  if (route.startsWith('/api/guest-calls/') && status === 401) return { kind: 'token.invalid', pathClass: route };
   if (route === '/api/invites/:id/public' && status === 404) return { kind: 'invite.invalid', pathClass: 'invalid' };
   if (route === '/api/invites/:id/redeem' && (status === 404 || status === 410 || status === 403)) {
     return { kind: 'invite.invalid', pathClass: status === 404 ? 'invalid' : status === 410 ? 'unusable' : 'email_mismatch' };
