@@ -136,6 +136,8 @@ object NavRules {
         Regex("^/lessons/[^/]+/(edit|print|play)/?$"),
         // 🔁 Today's revision: the lesson player.
         Regex("^/revision/?$"),
+        // 📚 The homework stack: one exercise per card.
+        Regex("^/homework-stack/?$"),
         Regex("^/coach/[^/]+/lesson/[^/]+/?$"),
         Regex("^/connections/[^/]+/chat(/|$)"),
         Regex("^/join/"),
