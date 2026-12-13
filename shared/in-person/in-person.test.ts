@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { findActivity, reduceActivity, type ActivitySpec } from '../call-activities';
+import { findActivity, meetDealOf, meetSolution, reduceActivity, type ActivitySpec } from '../call-activities';
 import {
   IN_PERSON_GUEST,
   IN_PERSON_HOST,
@@ -66,6 +66,19 @@ describe('in-person games', () => {
     expect(reduceActivity(s, { type: 'swap_roles' }, IN_PERSON_GUEST, 2)).toBeNull();
     expect(reduceActivity(s, { type: 'swap_roles' }, IN_PERSON_HOST, 2)).not.toBeNull();
     expect(sessionForRecord(s, 'u1').roles).toEqual(spec.tutor_role === 'b' ? { a: 'u1', b: 'guest' } : { a: 'guest', b: 'u1' });
+  });
+
+  it('📍 Let’s meet in person: the guest is the friend (diary + form), the host invites; the guest writes and confirms', () => {
+    expect(isInPersonGame('meet-friend')).toBe(true);
+    const spec = inPersonSpec('meet-friend')!;
+    let s = startInPerson(spec, { sessionId: 's1', hostName: 'Jerome', guestName: 'Li', now: 1 });
+    expect(s.roles).toEqual({ a: IN_PERSON_HOST, b: IN_PERSON_GUEST });
+    const sol = meetSolution(meetDealOf(s)!);
+    expect(reduceActivity(s, sanitizePlayAction({ type: 'booking_set', field: 'day', value: sol.day })!, IN_PERSON_HOST, 2)).toBeNull();
+    for (const [field, value] of Object.entries(sol)) s = reduceActivity(s, sanitizePlayAction({ type: 'booking_set', field, value })!, IN_PERSON_GUEST, 2) ?? s;
+    expect(s.data.form).toEqual(sol);
+    s = reduceActivity(s, { type: 'reveal' }, IN_PERSON_GUEST, 2)!;
+    expect(s.results[0]).toMatchObject({ correct: true, items_right: 3, items_total: 3 });
   });
 
   it('checks the shape of every action', () => {

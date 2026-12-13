@@ -52,15 +52,15 @@ export function BookingView(p: BodyProps & { spec: BookingSpec }) {
   );
 }
 
-/** The console's EN / 中文 (useCardLanguage, the tutor's side): 中文 = hanzi + pinyin, EN = the English; both after Confirm. */
-function useGloss(reveal: boolean) {
+/** The console's EN / 中文 (useCardLanguage, the tutor's side): 中文 = hanzi + pinyin, EN = the English; both after Confirm. (📍 Let's meet's friend side too.) */
+export function useGloss(reveal: boolean) {
   const [lang, setLang] = useCardLanguage('b');
   const show: CardShow = reveal ? 'both' : lang;
   return { show, py: show !== 'en', en: show !== 'zh', toggles: reveal ? null : <CardLangToggle lang={lang} set={setLang} testId="booking-console-lang" /> };
 }
 
 /** A console word: hanzi (+ pinyin when `py`) and the English when `en`; English only = EN (`en` without `py`). */
-function Words({ w, py, en, className = '' }: { w: ActivityWord; py: boolean; en: boolean; className?: string }) {
+export function Words({ w, py, en, className = '' }: { w: ActivityWord; py: boolean; en: boolean; className?: string }) {
   return (
     <span className={`bk-words ${className}`}>
       {(py || !en) && <span className="bk-hz" lang="zh">{w.hanzi}</span>}
@@ -463,6 +463,38 @@ function TypedField({ f, value, set, mayEdit }: { f: BookingField; value: string
 
 function BookingCheck({ spec, checks }: { spec: BookingSpec; checks: BookingFieldCheck[] }) {
   const right = checks.filter((c) => c.verdict === 'right').length;
+  return (
+    <CheckList
+      prefix="booking"
+      score={`${right === checks.length ? '🎉 ' : ''}${right} / ${checks.length} booked right`}
+      allRight={right === checks.length}
+      rows={checks.map((c) => ({
+        field: c.field,
+        verdict: c.verdict,
+        label: spec.fields.find((x) => x.id === c.field)?.label,
+        first: ['Asked', c.asked],
+        second: ['Booked', c.booked],
+        why: c.verdict === 'right' ? undefined : BOOKING_REASON[c.verdict],
+      }))}
+    />
+  );
+}
+
+/** One row of a field-by-field check: ✓ / ✗, the Chinese label, two values ("Asked" / "Booked") and why it's wrong. */
+export interface CheckRow {
+  field: string;
+  verdict: string;
+  label?: ActivityWord;
+  first: [string, string];
+  second: [string, string];
+  why?: string;
+}
+
+/**
+ * The field-by-field check under the card / console, on both screens (📞 Book by phone, 📍 Let's meet): the score line
+ * and a row per field. Test ids: `${prefix}-check`, `${prefix}-score`, `${prefix}-check-row` (data-field, data-verdict).
+ */
+export function CheckList({ prefix, score, allRight, rows }: { prefix: string; score: string; allRight: boolean; rows: CheckRow[] }) {
   // The check appears below the card / console: bring it into view once.
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -473,29 +505,24 @@ function BookingCheck({ spec, checks }: { spec: BookingSpec; checks: BookingFiel
     }
   }, []);
   return (
-    <div className="bk-check" ref={ref} data-testid="booking-check">
-      <p className={`act-verdict ${right === checks.length ? 'right' : 'wrong'}`} data-testid="booking-score">
-        {right === checks.length ? '🎉 ' : ''}{right} / {checks.length} booked right
-      </p>
+    <div className="bk-check" ref={ref} data-testid={`${prefix}-check`}>
+      <p className={`act-verdict ${allRight ? 'right' : 'wrong'}`} data-testid={`${prefix}-score`}>{score}</p>
       <ul className="bk-check-list">
-        {checks.map((c) => {
-          const f = spec.fields.find((x) => x.id === c.field);
-          return (
-            <li key={c.field} className={c.verdict === 'right' ? 'right' : 'wrong'} data-testid="booking-check-row" data-field={c.field} data-verdict={c.verdict}>
-              <span className="bk-check-mark" aria-hidden="true">{c.verdict === 'right' ? '✓' : '✗'}</span>
-              <span className="bk-check-label">
-                <span lang="zh">{f?.label.hanzi ?? c.field}</span>
-                <span className="bk-py">{f?.label.pinyin}</span>
-                <span className="bk-en">{f?.label.english}</span>
-              </span>
-              <span className="bk-check-vals">
-                <span><span className="bk-check-k">Asked</span> <span lang="zh">{c.asked}</span></span>
-                <span><span className="bk-check-k">Booked</span> <span lang="zh">{c.booked}</span></span>
-                {c.verdict !== 'right' && <span className="bk-check-why">{BOOKING_REASON[c.verdict]}</span>}
-              </span>
-            </li>
-          );
-        })}
+        {rows.map((c) => (
+          <li key={c.field} className={c.verdict === 'right' ? 'right' : 'wrong'} data-testid={`${prefix}-check-row`} data-field={c.field} data-verdict={c.verdict}>
+            <span className="bk-check-mark" aria-hidden="true">{c.verdict === 'right' ? '✓' : '✗'}</span>
+            <span className="bk-check-label">
+              <span lang="zh">{c.label?.hanzi ?? c.field}</span>
+              <span className="bk-py">{c.label?.pinyin}</span>
+              <span className="bk-en">{c.label?.english}</span>
+            </span>
+            <span className="bk-check-vals">
+              <span><span className="bk-check-k">{c.first[0]}</span> <span lang="zh">{c.first[1]}</span></span>
+              <span><span className="bk-check-k">{c.second[0]}</span> <span lang="zh">{c.second[1]}</span></span>
+              {c.why && <span className="bk-check-why">{c.why}</span>}
+            </span>
+          </li>
+        ))}
       </ul>
     </div>
   );

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CallRoom } from '../call-room';
 import { createSqliteD1, type SqliteD1 } from '../../services/__tests__/sqlite-d1';
 import { type ServerMessage } from '@shared/calls';
-import { bookingDealOf, errandDealOf, findActivity, type BillSpec, type DescribeSpec, type TwentySpec } from '@shared/call-activities';
+import { bookingDealOf, errandDealOf, findActivity, meetDealOf, meetSolution, type BillSpec, type DescribeSpec, type TwentySpec } from '@shared/call-activities';
 
 // Node 20 (CI) has no global WebSocket; the room only reads WebSocket.OPEN.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === 'undefined') {
@@ -646,6 +646,47 @@ describe('CallRoom: 🛒 shopkeeper (卖东西) + ✏️ draw what I say (我说
     for (const id of ['sun:what', 'sun:where', 'flower:what', 'flower:count', 'flower:where', 'cat:what', 'cat:where']) await act(s, { type: 'draw_tick', item: id, on: true });
     expect(t.of('activity').at(-1)!.session!.results).toMatchObject([{ items_right: 7, items_total: 7, correct: true }]);
     expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3 }]);
+  });
+});
+
+describe('CallRoom: 📍 let’s meet (约个时间见面)', () => {
+  it('the tutor is the friend and writes the plan, the student invites; bad values refused; Confirm scores both; a best; close keeps the summary', async () => {
+    const { join, say } = await openRoom('c1');
+    const t = join(TUTOR, 'ct');
+    const s = join(STUDENT, 'cs');
+    await say(s, { type: 'activity_start', activity_id: 'meet-friend' });
+    const started = t.of('activity').at(-1)!.session!;
+    expect(started.spec.kind).toBe('meet');
+    expect(started.roles).toEqual({ a: STUDENT, b: TUTOR }); // the student invites, the tutor is the friend
+    expect(started.data).toEqual({ form: {}, deal: 0 });
+    const act = (ws: FakeWs, action: unknown) => say(ws, { type: 'activity_action', session_id: started.session_id, action });
+    const deal = meetDealOf(started)!;
+    const sol = meetSolution(deal);
+
+    // Refused: the inviter writing, a field this level doesn't ask, values the form can't take.
+    await act(s, { type: 'booking_set', field: 'day', value: sol.day });
+    for (const bad of [
+      { type: 'booking_set', field: 'spot', value: 'star-door' },
+      { type: 'booking_set', field: 'day', value: '30' },
+      { type: 'booking_set', field: 'time', value: '19:10' },
+      { type: 'booking_set', field: 'place', value: 'nowhere' },
+    ]) await act(t, bad);
+    expect(t.of('activity').at(-1)!.session!.data.form).toEqual({});
+
+    for (const [field, value] of Object.entries(sol)) await act(t, { type: 'booking_set', field, value });
+    expect(s.of('activity').at(-1)!.session!.data.form).toEqual(sol);
+    await act(s, { type: 'reveal' });
+    expect(t.of('activity').at(-1)!.session!.phase).toBe('play');
+    await act(t, { type: 'reveal' });
+    for (const ws of [t, s]) {
+      expect(ws.of('activity').at(-1)!.session).toMatchObject({ phase: 'reveal', data: { wrong: [] }, results: [{ round: 0, correct: true, answer: '3/3', items_right: 3, items_total: 3 }] });
+    }
+    expect(db.rows('SELECT user_id, best_stars FROM call_game_bests')).toEqual([{ user_id: STUDENT, best_stars: 3 }]);
+    await act(t, { type: 'finish' });
+    await say(t, { type: 'activity_close', session_id: started.session_id });
+    const rows = db.rows<{ kind: string; summary_json: string }>('SELECT kind, summary_json FROM call_activities');
+    expect(rows[0].kind).toBe('meet');
+    expect(JSON.parse(rows[0].summary_json)).toMatchObject({ finished: true, meet: { rounds: 1, fields_right: 3, fields_total: 3, clashes: 0, missed: [] } });
   });
 });
 

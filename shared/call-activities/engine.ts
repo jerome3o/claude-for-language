@@ -21,6 +21,7 @@ import { showMeRoundLine, showMeSummary, stepShowMe } from './showme';
 import { stepTwenty, twentyPick, twentyRoundLine, twentySecretOf, twentySummary } from './twenty';
 import { shopRoundLine, shopSummary, stepShop } from './shop';
 import { drawRoundLine, drawSummary, stepDraw } from './draw';
+import { meetRoundLine, meetSummary, stepMeet } from './meet';
 import type {
   ActivityAction,
   ActivityRole,
@@ -115,6 +116,8 @@ export function totalRounds(spec: ActivitySpec): number {
       return spec.lists.length;
     case 'draw':
       return spec.scenes.length;
+    case 'meet':
+      return spec.levels.length;
   }
 }
 
@@ -249,6 +252,9 @@ function roundData(s: Pick<ActivitySession, 'spec' | 'session_id'> & { data?: Ac
       return { phase: 'play', data: { items: [] } };
     case 'draw':
       return { phase: 'play', data: { strokes: [], ticks: [] } };
+    case 'meet':
+      // The friend's form empty; the deal carries on from level to level (a swap / restart deals fresh details).
+      return { phase: 'play', data: { form: {}, deal: s.data?.deal ?? 0 } };
   }
 }
 
@@ -282,6 +288,7 @@ export function turnRoles(s: Pick<ActivitySession, 'spec' | 'round'>): ActivityR
     case 'twenty':
     case 'shop':
     case 'draw':
+    case 'meet':
       return ['a', 'b'];
     case 'directions':
       // The guide moves on to the next place (the walker is busy walking).
@@ -314,7 +321,7 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'swap_roles':
       // The asymmetric games (Arrange the room, Directions, Book by phone): either player may swap —
       // "我来说吧" (Jerome, Dec 2026). Every other kind: the host alone.
-      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand' || kind === 'haggle' || kind === 'bill' || kind === 'scenario' || kind === 'showme' || kind === 'twenty' || kind === 'shop' || kind === 'draw') && player);
+      return host || ((kind === 'arrange' || kind === 'directions' || kind === 'booking' || kind === 'numbers' || kind === 'errand' || kind === 'haggle' || kind === 'bill' || kind === 'scenario' || kind === 'showme' || kind === 'twenty' || kind === 'shop' || kind === 'draw' || kind === 'meet') && player);
     case 'next':
     case 'skip':
       return host || turnRoles(s).some((r) => holds(s, actor, r));
@@ -326,8 +333,8 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
       return (kind === 'quiz' || kind === 'dictation') && a;
     case 'reveal':
       if (kind === 'quiz' || kind === 'dictation') return a;
-      // Book by phone: the staff confirms the booking (or the host).
-      if (kind === 'booking') return b || host;
+      // Book by phone: the staff confirms the booking; 📍 Let's meet: the friend confirms the plan (or the host).
+      if (kind === 'booking' || kind === 'meet') return b || host;
       // Errands / scenario games: either player says "done" / ✓ Check — both have a form.
       // Shopkeeper: either says "done shopping"; Draw what I say: either says "done drawing".
       return (kind === 'info_gap' || kind === 'build' || kind === 'arrange' || kind === 'errand' || kind === 'scenario' || kind === 'shop' || kind === 'draw') && player;
@@ -355,8 +362,9 @@ export function mayAct(s: Pick<ActivitySession, 'spec' | 'round' | 'roles' | 'ho
     case 'arrange_move':
     case 'arrange_remove':
       return kind === 'arrange' && a;
+    // The form: Book by phone's staff, 📍 Let's meet's friend.
     case 'booking_set':
-      return kind === 'booking' && b;
+      return (kind === 'booking' || kind === 'meet') && b;
     // Numbers: either player picks the level / starts the clock / ends it when time is up; the typer
     // answers; the reader (or the host) skips.
     case 'numbers_level':
@@ -512,7 +520,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
     case 'restart': {
       const r = goTo(dropEnglish({ ...s, results: [] }, null), 0, now);
       // Book by phone / Numbers: a fresh deal (the version number is as good a seed as any — the room picks it).
-      return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' || spec.kind === 'scenario' ? { ...r, data: { ...r.data, deal: s.v } } : r;
+      return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' || spec.kind === 'scenario' || spec.kind === 'meet' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }
     case 'swap_roles': {
       if (s.phase === 'done') return null;
@@ -522,7 +530,7 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
         return goTo({ ...s, roles: { a: s.roles.b, b: s.roles.a } }, s.round + 1, now);
       }
       const r = { ...dropEnglish(s, s.round), roles: { a: s.roles.b, b: s.roles.a }, ...roundData(s, s.round, now) };
-      return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' || spec.kind === 'scenario' ? { ...r, data: { ...r.data, deal: s.v } } : r;
+      return spec.kind === 'booking' || spec.kind === 'numbers' || spec.kind === 'errand' || spec.kind === 'scenario' || spec.kind === 'meet' ? { ...r, data: { ...r.data, deal: s.v } } : r;
     }
     case 'reset_round':
       if (s.phase === 'done') return null;
@@ -586,6 +594,8 @@ function step(s: ActivitySession, action: ActivityAction, actor: string, now: nu
       return stepShop(s, spec, action, actor);
     case 'draw':
       return stepDraw(s, spec, action);
+    case 'meet':
+      return stepMeet(s, spec, action);
     case 'describe': {
       if (action.type !== 'pick' || s.phase !== 'play' || typeof action.option !== 'string') return null;
       if (!(d.options ?? []).includes(action.option)) return null;
@@ -908,6 +918,10 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
         lines.push(drawRoundLine(spec, r));
         lines.push(...(r.detail ?? []));
         break;
+      case 'meet':
+        lines.push(meetRoundLine(spec, r));
+        lines.push(...(r.detail ?? []));
+        break;
     }
   }
   const sc = scoreOf(s);
@@ -933,6 +947,7 @@ export function activitySummary(s: ActivitySession): ActivitySummary {
     ...(spec.kind === 'twenty' ? { twenty: twentySummary({ spec, results: s.results }) } : {}),
     ...(spec.kind === 'shop' ? { shop: shopSummary({ results: s.results }) } : {}),
     ...(spec.kind === 'draw' ? { draw: drawSummary({ spec, results: s.results }) } : {}),
+    ...(spec.kind === 'meet' ? { meet: meetSummary({ results: s.results }) } : {}),
     ...(s.chinese_only === true ? { english: englishSummary(s) } : {}),
   };
 }
@@ -996,6 +1011,8 @@ export function roundTitle(spec: ActivitySpec, i: number): string {
       return spec.lists[i] ? `${spec.emoji} ${spec.lists[i].title.hanzi}` : `Trip ${i + 1}`;
     case 'draw':
       return spec.scenes[i] ? `${spec.emoji} ${spec.scenes[i].title.hanzi}` : `Scene ${i + 1}`;
+    case 'meet':
+      return spec.levels[i] ? `${spec.emoji} ${spec.levels[i].title.hanzi}` : `Level ${i + 1}`;
   }
 }
 
@@ -1041,6 +1058,8 @@ export function roleBadge(spec: ActivitySpec, role: ActivityRole): string {
       return role === 'a' ? 'You’re shopping' : 'You run the shop';
     case 'draw':
       return role === 'a' ? 'You describe' : 'You draw';
+    case 'meet':
+      return role === 'a' ? 'You invite your friend' : 'You’re the friend';
   }
 }
 

@@ -491,6 +491,33 @@
   background: linear-gradient(to bottom, rgba(248, 250, 252, 0), #f8fafc 35%);
 }
 
+/* 📍 Let's meet (约个时间见面) — Book by phone's card / console / chips, plus the friend's diary and the time picker. */
+.mt-head { background: #134e4a; }
+.mt-head .bk-incoming { color: #99f6e4; }
+.mt-diary { padding: 0.5rem 0.5rem 0.4rem; }
+.mt-days { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.mt-day-wrap { display: flex; flex-direction: column; gap: 0.2rem; }
+.mt-week { font-size: 0.75rem; font-weight: 700; color: #0f766e; margin-top: 0.15rem; }
+.mt-day {
+  display: grid; grid-template-columns: 3.6rem 1fr; gap: 0.5rem; align-items: center; width: 100%; min-height: 44px;
+  padding: 0.3rem 0.5rem; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; color: #111827; text-align: left; font: inherit; cursor: pointer;
+}
+.mt-day:disabled { cursor: default; }
+.mt-day.today { background: #f8fafc; color: #6b7280; }
+.mt-day.sel { border-color: #4f46e5; background: #eef2ff; box-shadow: inset 0 0 0 1px #4f46e5; }
+.mt-day-label { display: flex; flex-direction: column; line-height: 1.15; }
+.mt-day-wd { font-weight: 700; }
+.mt-day-date { font-size: 0.75rem; color: #6b7280; font-variant-numeric: tabular-nums; }
+.mt-day-busy { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; }
+.mt-busy { display: inline-block; padding: 0.1rem 0.45rem; border-radius: 8px; background: #fee2e2; color: #7f1d1d; font-size: 0.9rem; }
+.mt-busy-time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.mt-free { font-size: 0.85rem; color: #15803d; }
+.mt-time { display: flex; flex-direction: column; gap: 0.35rem; }
+.mt-place { align-items: flex-start; text-align: left; }
+.mt-spots { color: #0f766e; }
+.bk-chip.on .mt-spots { color: #ccfbf1; }
+.mt-hint { margin: 0; font-size: 0.9rem; color: #6b7280; }
+
 /* 🔢 Numbers (听数字) — the reader's big number, the typer's number pad, a shared countdown. */
 .num { width: 100%; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 0.6rem; }
 .num-levels { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; width: 100%; }

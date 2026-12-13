@@ -19,9 +19,9 @@
  * catalogue version as the room (and generated activities can come later).
  */
 
-export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario' | 'showme' | 'twenty' | 'shop' | 'draw';
+export type ActivityKind = 'describe' | 'info_gap' | 'roleplay' | 'build' | 'quiz' | 'dictation' | 'review' | 'arrange' | 'directions' | 'booking' | 'numbers' | 'errand' | 'haggle' | 'bill' | 'scenario' | 'showme' | 'twenty' | 'shop' | 'draw' | 'meet';
 /** The kinds the catalogue has samples of (`review` is built per call, `directions` from a city — neither in the catalogue). */
-export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw'];
+export const ACTIVITY_KINDS: ActivityKind[] = ['describe', 'info_gap', 'roleplay', 'build', 'quiz', 'dictation', 'arrange', 'booking', 'numbers', 'errand', 'haggle', 'bill', 'scenario', 'showme', 'twenty', 'shop', 'draw', 'meet'];
 
 export type ActivityRole = 'a' | 'b';
 /** 'advanced' (高, HSK5+) came with the scenario games (Dec 2026). */
@@ -827,7 +827,93 @@ export interface DrawStroke {
   p: number[];
 }
 
-export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec | ShowMeSpec | TwentySpec | ShopSpec | DrawSpec;
+// ------------------------------------------------------------------ 📍 let's meet (约个时间见面)
+
+/** 📍 meet: a meeting spot at a place (电影院门口). `id` is unique across the spec. */
+export interface MeetSpot extends ActivityWord {
+  id: string;
+}
+
+/** 📍 meet: a place the friend knows (星光电影院), with where you can meet there. */
+export interface MeetPlace extends ActivityWord {
+  id: string;
+  emoji: string;
+  spots: MeetSpot[];
+}
+
+/** 📍 meet: the part of the day a plan's "都可以" covers (上午 09:00–12:00, 下午 13:00–18:00, 晚上 18:00–21:00). */
+export type MeetPeriod = 'morning' | 'afternoon' | 'evening';
+
+/** 📍 meet: something to do together (看电影). */
+export interface MeetPlan extends ActivityWord {
+  id: string;
+  emoji: string;
+  /** The places it can be done at (place ids, 1+). */
+  places: string[];
+  /** The times it suits ("HH:MM", on the quarter hour, 08:00–21:45): the card's first choice is one of them. */
+  times: string[];
+  /** The part of the day a "下午都可以" card means for this plan. */
+  period: MeetPeriod;
+}
+
+/** 📍 meet: something the friend should bring (伞), and why (天气预报说会下雨). */
+export interface MeetThing extends ActivityWord {
+  id: string;
+  emoji: string;
+  why: ActivityWord;
+  /** The plans it fits (plan ids); none = any plan. */
+  plans?: string[];
+}
+
+/**
+ * 📍 meet: how a card's day and time are put (`meetDeal`):
+ * - `plain` — one day, one time;
+ * - `two_times` — "两点或者三点" (either; with clashes on, one of them may be busy);
+ * - `range` — "下午都可以" (any free time in the plan's part of the day; with clashes on, part of it is busy);
+ * - `day_clash` — "星期六不行的话，星期天也可以": the first day is busy at that time;
+ * - `time_clash` — "三点不行的话，五点也可以": the first time is busy that day;
+ * - `weekend` — "这个周末，星期六或者星期天都行" (relative days only; with clashes on, one of them may be busy).
+ */
+export type MeetPattern = 'plain' | 'two_times' | 'range' | 'day_clash' | 'time_clash' | 'weekend';
+
+/** 📍 meet: one level (a round), easy → hard. */
+export interface MeetLevel {
+  title: ActivityWord;
+  /** `week`: the diary is this week (today + 6) and the card says 明天 / 星期六; `relative`: the diary runs to next
+   *  Sunday and the card says 明天 / 后天 / 这个星期五 / 下个星期三 / 这个周末. */
+  days: 'week' | 'relative';
+  /** Ask for the meeting spot (门口 / 里面 / 地铁站A出口). */
+  spot: boolean;
+  /** Ask the friend to bring something: never (the default), on about half the deals, or always. */
+  bring: 'never' | 'sometimes' | 'always';
+  /** Busy slots in the friend's diary may clash with the card's first choice (day_clash / time_clash need it). */
+  clash: boolean;
+  /** The card patterns this level deals from (repeats weight them). */
+  patterns: MeetPattern[];
+}
+
+/**
+ * 📍 Let's meet (约个时间见面): the INVITER (a, the student) has a plan card — what to do, which day, what time, where,
+ * the exact meeting spot (and at some levels something to bring); the FRIEND (b, the tutor; in person the guest) has a
+ * diary for the week with busy slots that can clash with the first suggestion, and the places they know with their
+ * meeting spots, and writes the plan down. ✓ Confirm checks it field by field. Rules: ./meet.ts; data: ./meet-scenarios.ts.
+ */
+export interface MeetSpec extends SpecBase {
+  kind: 'meet';
+  emoji: string;
+  plans: MeetPlan[];
+  places: MeetPlace[];
+  things: MeetThing[];
+  /** What the friend's diary is busy with (上课 / 加班 / 看牙医…). */
+  busy: ActivityWord[];
+  levels: MeetLevel[];
+  /** Useful sentences for the inviter (你什么时候有空？…). */
+  inviter_phrases: ActivityWord[];
+  /** The friend's phrasebook (那天我有事 / 改到…吧 / 不见不散…). */
+  friend_phrases: ActivityWord[];
+}
+
+export type ActivitySpec = DescribeSpec | InfoGapSpec | RoleplaySpec | BuildSpec | QuizSpec | DictationSpec | ReviewSpec | ArrangeSpec | DirectionsSpec | BookingSpec | NumbersSpec | ErrandSpec | HaggleSpec | BillSpec | ScenarioSpec | ShowMeSpec | TwentySpec | ShopSpec | DrawSpec | MeetSpec;
 
 /**
  * `ready`: the round is set up, the asker hasn't pushed it yet (quiz, dictation);
@@ -889,7 +975,7 @@ export interface ActivityRoundData {
   board?: Record<string, ArrangePos>;
   /** arrange: after Check, the pieces not in the right place; booking: after Confirm, the fields not right. */
   wrong?: string[];
-  /** booking: the staff's form so far, field id → value (see `bookingSetValue`); errand: BOTH forms (each field has its role). */
+  /** booking: the staff's form so far, field id → value (see `bookingSetValue`); meet: the friend's (`meetSetValue`); errand: BOTH forms (each field has its role). */
   form?: Record<string, string>;
   /** booking / numbers / errand: which deal of details / numbers this round plays (a swap / restart deals fresh ones). */
   deal?: number;
@@ -1005,6 +1091,7 @@ export type ActivityAction =
   | { type: 'arrive' }
   | { type: 'lost' }
   // booking (the staff): fill in one field of the form ('' clears it). Confirm = `reveal`.
+  // booking_set: a field of the form — 📞 Book by phone (the staff) and 📍 Let's meet (the friend) share it.
   | { type: 'booking_set'; field: string; value: string }
   // numbers: pick the level / start the clock (either player, while ready); the typer answers; the
   // reader skips; anyone ends the round once the room clock has run out.
@@ -1093,6 +1180,8 @@ export interface ActivitySummary {
   shop?: { rounds: number; done: number; avg_off: number };
   /** draw: scenes drawn, checklist items ticked right / in them, the items missed (hanzi). */
   draw?: { rounds: number; right: number; total: number; missed: string[] };
+  /** meet: levels confirmed, fields right / checked in them, diary clashes dealt / sorted out (day + time right), the fields that went wrong (hanzi labels). */
+  meet?: { rounds: number; fields_right: number; fields_total: number; clashes: number; clashes_solved: number; missed: string[] };
   /** 🇬🇧 Chinese only: English flags kept / dismissed, the stars they cost, one line per kept flag ("Round 2 · Jerome: “what does that mean”"). */
   english?: { flags: number; dismissed: number; stars_lost: number; lines: string[] };
 }
