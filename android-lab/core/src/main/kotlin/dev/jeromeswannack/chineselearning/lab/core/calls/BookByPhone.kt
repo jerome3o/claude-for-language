@@ -237,7 +237,7 @@ object BookByPhone {
         return Slot(m.groupValues[1].toInt(), m.groupValues[2].toInt())
     }
 
-    private fun periodOf(h: Int): ActivityWord = when {
+    fun periodOf(h: Int): ActivityWord = when {
         h < 5 -> ActivityWord("凌晨", "língchén")
         h < 9 -> ActivityWord("早上", "zǎoshang")
         h < 12 -> ActivityWord("上午", "shàngwǔ")
@@ -298,7 +298,7 @@ object BookByPhone {
     // ------------------------------------------------------------------ the deal
 
     /** A seeded uint32 stream: FNV-1a of [key], then xorshift32 (the engine's shuffle). */
-    private class Stream(key: String) {
+    internal class Stream(key: String) {
         private var x: Int = CallActivities.hash32(key).toInt().let { if (it == 0) 1 else it }
 
         fun next(): Long {

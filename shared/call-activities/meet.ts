@@ -259,6 +259,7 @@ export function meetDayWords(d: MeetDay, mode: MeetLevel['days']): ActivityWord 
 export function meetPeriodSlots(period: MeetPeriod): string[] {
   const p = MEET_PERIODS[period];
   const out: string[] = [];
+  if (!p) return out;
   for (let m = meetMinutes(p.from); m < meetMinutes(p.to); m += 15) out.push(meetClock(m));
   return out;
 }
@@ -308,6 +309,8 @@ export function meetDeal(spec: MeetSpec, sessionId: string, round: number, deal 
   const t1 = plan.times[int(plan.times.length)];
   const d1 = 1 + int(count - 1);
   const m1 = meetMinutes(t1);
+  // A plan's part of the day ("下午都可以"); an unknown one (a broken spec) reads as the afternoon.
+  const period: MeetPeriod = MEET_PERIODS[plan.period] ? plan.period : 'afternoon';
 
   // The card's days / times, what the diary must have busy (one forced block) and what it must leave free.
   let combos: MeetCombo[] = [];
@@ -328,11 +331,11 @@ export function meetDeal(spec: MeetSpec, sessionId: string, round: number, deal 
       break;
     }
     case 'range': {
-      const slots = meetPeriodSlots(plan.period);
+      const slots = meetPeriodSlots(period);
       combos = [{ day: d1, times: slots }];
       const clash = level.clash && int(2) === 0;
       if (clash) {
-        const p = MEET_PERIODS[plan.period];
+        const p = MEET_PERIODS[period];
         const start = meetMinutes(p.starts[int(p.starts.length)]);
         forced = { day: d1, from: start, to: start + p.len, at: start };
         for (const t of slots) if (meetMinutes(t) < start || meetMinutes(t) >= start + p.len) free.push({ day: d1, t });
@@ -446,7 +449,7 @@ export function meetDeal(spec: MeetSpec, sessionId: string, round: number, deal 
       break;
     }
     case 'range': {
-      const p = MEET_PERIODS[plan.period].word;
+      const p = MEET_PERIODS[period].word;
       line('time', [p, w('都可以', 'dōu kěyǐ', '')], `any time ${p.english}`);
       break;
     }
