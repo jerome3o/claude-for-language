@@ -356,7 +356,7 @@ function FormRow({ f, spec, deal, value, form, set, mayEdit, py, en, verdict }: 
       body = (
         <div className="bk-chips">
           {Array.from({ length: hi - lo + 1 }, (_, i) => String(lo + i)).map((n) => (
-            <button key={n} type="button" className={`bk-chip num${value === n ? ' on' : ''}`} disabled={!mayEdit} onClick={() => choose(n)} data-testid="booking-chip" data-value={n}>{n}</button>
+            <button key={n} type="button" className={`bk-chip bk-num${value === n ? ' on' : ''}`} disabled={!mayEdit} onClick={() => choose(n)} data-testid="booking-chip" data-value={n}>{n}</button>
           ))}
         </div>
       );

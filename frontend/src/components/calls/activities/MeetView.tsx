@@ -141,7 +141,7 @@ function InviterSide({ s, spec, deal, checks }: { s: ActivitySession; spec: Meet
   const verdict = (field: string) => checks?.find((c) => c.field === field)?.verdict;
   return (
     <div className="bk-caller">
-      <div className="bk-card mt-card" data-testid="meet-card" data-lang={show} data-solution={JSON.stringify(meetSolution(deal))}>
+      <div className="bk-card mt-card" data-testid="meet-card" data-lang={show} data-solution={JSON.stringify(meetSolution(deal))} data-first={deal.combos[0] ? `${deal.combos[0].day}@${deal.combos[0].times[0]}` : ''}>
         <div className="bk-card-head">
           <span className="bk-card-title">
             {show !== 'zh' && <>Invite your friend out — in Chinese</>}
@@ -149,6 +149,7 @@ function InviterSide({ s, spec, deal, checks }: { s: ActivitySession; spec: Meet
           </span>
           {!reveal && <CardLangToggle lang={lang} set={setLang} testId="meet-lang" />}
         </div>
+        {/* data-solution / data-first: a right plan and the first suggestion, in the form's encoding (the E2E fills the form from them). */}
         <ul className="bk-card-lines">
           {deal.card.map((l, i) => {
             const v = verdict(l.field);
@@ -296,14 +297,14 @@ function FormRow({ field, spec, deal, form, set, mayEdit, py, en, verdict }: {
         <div className="mt-time">
           <div className="bk-chips" role="group" aria-label="Hour">
             {HOURS.map((h) => (
-              <button key={h} type="button" className={`bk-chip num${hh === h ? ' on' : ''}`} disabled={!mayEdit} onClick={() => set('time', hh === h ? '' : `${pad(h)}:${pad(mm >= 0 ? mm : 0)}`)} data-testid="meet-hour" data-value={h}>
+              <button key={h} type="button" className={`bk-chip bk-num${hh === h ? ' on' : ''}`} disabled={!mayEdit} onClick={() => set('time', hh === h ? '' : `${pad(h)}:${pad(mm >= 0 ? mm : 0)}`)} data-testid="meet-hour" data-value={h}>
                 {h}点
               </button>
             ))}
           </div>
           <div className="bk-chips" role="group" aria-label="Minutes">
             {MEET_MINUTES.map((m) => (
-              <button key={m} type="button" className={`bk-chip num${mm === m ? ' on' : ''}`} disabled={!mayEdit || hh < 0} onClick={() => set('time', `${pad(hh)}:${pad(m)}`)} data-testid="meet-minute" data-value={m}>
+              <button key={m} type="button" className={`bk-chip bk-num${mm === m ? ' on' : ''}`} disabled={!mayEdit || hh < 0} onClick={() => set('time', `${pad(hh)}:${pad(m)}`)} data-testid="meet-minute" data-value={m}>
                 :{pad(m)}{m === 15 ? ' 一刻' : m === 30 ? ' 半' : ''}
               </button>
             ))}

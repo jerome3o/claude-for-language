@@ -462,6 +462,7 @@
   font-size: 1rem; cursor: pointer; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15;
 }
 .bk-chip.day { min-width: 52px; }
+.bk-chip.bk-num { font-variant-numeric: tabular-nums; }
 .bk-chip-sub { font-size: 0.72rem; color: #6b7280; }
 .bk-chip.on { border-color: #4f46e5; background: #4f46e5; color: #fff; }
 .bk-chip.on .bk-chip-sub { color: #e0e7ff; }

@@ -27,6 +27,7 @@
 import { applyYiBuToneChanges } from '../pinyin/toneChange';
 import { sentenceCasePinyin, wordsPinyinRaw } from '../lesson/answerCheck';
 import { addDays, weekdayOf } from '../dates/calendar';
+import type { CalendarDate } from '../dates/types';
 import { BOOKING_MAX_ID, BOOKING_YEAR, numberWords, parseSlot, periodOf, seededStream } from './booking';
 import type {
   ActivityAction,
@@ -227,10 +228,9 @@ export const meetThing = (spec: Pick<MeetSpec, 'things'>, id: string): MeetThing
 /** The place a spot belongs to (null when none). */
 export const meetSpotPlace = (spec: Pick<MeetSpec, 'places'>, spotId: string): MeetPlace | null => spec.places.find((p) => p.spots.some((s) => s.id === spotId)) ?? null;
 
-/** The diary's days: `count` from (2027, month, day), weekdays from the Dates calendar, week 0 until the first Sunday. */
-export function meetCalendar(month: number, day: number, count: number): MeetDay[] {
-  const today = { year: BOOKING_YEAR, month, day };
-  const wd0 = weekdayOf(BOOKING_YEAR, month, day);
+/** The diary's days: `count` from `today`, weekdays from the Dates calendar, week 0 until the first Sunday. */
+export function meetCalendar(today: CalendarDate, count: number): MeetDay[] {
+  const wd0 = weekdayOf(today.year, today.month, today.day);
   const out: MeetDay[] = [];
   for (let i = 0; i < count; i++) {
     const d = addDays(today, i);
@@ -286,10 +286,14 @@ export function meetDeal(spec: MeetSpec, sessionId: string, round: number, deal 
   const int = (n: number) => (n > 0 ? next() % n : 0);
   const month = 1 + int(12);
   const dom = 1 + int(28);
-  const wd0 = weekdayOf(BOOKING_YEAR, month, dom);
   const mode: MeetLevel['days'] = level?.days ?? 'week';
+  let today: CalendarDate = { year: BOOKING_YEAR, month, day: dom };
+  // `week`: today is a Monday (the first from the dealt date on), so 明天 … 星期天 are all this week — a bare 星期四 never
+  // has to mean next week's. `relative`: any day, and the diary runs to next Sunday.
+  if (mode === 'week') today = addDays(today, (8 - weekdayOf(today.year, today.month, today.day)) % 7);
+  const wd0 = weekdayOf(today.year, today.month, today.day);
   const count = mode === 'week' ? 7 : 7 - wd0 + 8;
-  const days = meetCalendar(month, dom, count);
+  const days = meetCalendar(today, count);
   const empty: MeetDeal = { days, mode, pattern: 'plain', plan: '', place: '', spot: '', thing: '', combos: [], busy: [], places: [], fields: [], card: [], clash: false };
   if (!level || spec.plans.length === 0 || level.patterns.length === 0) return empty;
 

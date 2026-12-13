@@ -145,7 +145,7 @@ describe("let's meet: words", () => {
 
   it('days: the Dates calendar (Monday-first weeks), 明天 / 后天 / 这个星期X / 下个星期X', () => {
     // Friday 3 December 2027 … next Sunday 12 December: 10 days.
-    const days = meetCalendar(12, 3, 10);
+    const days = meetCalendar({ year: 2027, month: 12, day: 3 }, 10);
     expect(days[0]).toEqual({ offset: 0, month: 12, day: 3, weekday: weekdayOf(2027, 12, 3), week: 0 });
     expect(days[0].weekday).toBe(5);
     expect(days.map((d) => d.week)).toEqual([0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
@@ -158,7 +158,7 @@ describe("let's meet: words", () => {
     expect(meetWeekdayWord(2)).toEqual({ hanzi: '星期二', pinyin: "xīngqī'èr", english: 'Tuesday' });
     expect(meetWeekdayWord(1).pinyin).toBe('xīngqīyī');
     // Monday 6 December 2027: 这个星期四.
-    const mon = meetCalendar(12, 6, 14);
+    const mon = meetCalendar({ year: 2027, month: 12, day: 6 }, 14);
     expect(meetDayWords(mon[3], 'relative')).toEqual({ hanzi: '这个星期四', pinyin: 'zhège xīngqīsì', english: 'this Thursday' });
     expect(meetDayWords(mon[7], 'relative')).toMatchObject({ hanzi: '下个星期一' });
   });
@@ -184,6 +184,9 @@ describe("let's meet: the deal", () => {
     for (const { round, deal } of deals()) {
       const level = spec.levels[round];
       expect(deal.days.length).toBe(level.days === 'week' ? 7 : 7 - (deal.days[0].weekday) + 8);
+      // A week-mode diary is Monday → Sunday (a bare 星期X is this week's); a relative one runs to next Sunday.
+      if (level.days === 'week') expect(deal.days.map((d) => d.weekday)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      if (level.days === 'week') expect(deal.days.every((d) => d.week === 0)).toBe(true);
       expect(deal.days[deal.days.length - 1].weekday === 7 || level.days === 'week').toBe(true);
       expect(level.patterns).toContain(deal.pattern);
       seen.add(`${round}:${deal.pattern}:${deal.clash}:${deal.thing !== ''}`);
