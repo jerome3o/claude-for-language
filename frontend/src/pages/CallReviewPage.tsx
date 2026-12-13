@@ -499,6 +499,8 @@ export function CallReviewPage() {
                       ? `${a.summary.shop.done}/${a.summary.shop.rounds} within budget · ${a.summary.shop.avg_off}% off`
                       : a.summary.draw
                       ? `${a.summary.draw.right}/${a.summary.draw.total} drawn right`
+                      : a.summary.meet
+                      ? `${a.summary.meet.fields_right}/${a.summary.meet.fields_total} agreed right${a.summary.meet.clashes > 0 ? ` · ${a.summary.meet.clashes_solved}/${a.summary.meet.clashes} clashes sorted out` : ''}`
                       : a.summary.scored > 0 ? `${a.summary.correct}/${a.summary.scored} right` : `${a.summary.played} of ${a.summary.total_rounds}`}
                     {a.summary.finished ? '' : ' · not finished'}
                   </span>
@@ -521,6 +523,9 @@ export function CallReviewPage() {
                 )}
                 {a.summary.showme && a.summary.showme.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Missed: {a.summary.showme.missed.join(' · ')}</p>
+                )}
+                {a.summary.meet && a.summary.meet.missed.length > 0 && (
+                  <p className="cr-muted" lang="zh">Got lost: {a.summary.meet.missed.join(' · ')}</p>
                 )}
                 {a.summary.draw && a.summary.draw.missed.length > 0 && (
                   <p className="cr-muted" lang="zh">Got lost: {a.summary.draw.missed.join(' · ')}</p>

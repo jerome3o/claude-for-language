@@ -65,6 +65,26 @@ import {
   arrangeRoundPieces,
   underFixtureAt,
   BOOKING_SCENARIOS,
+  MEET_SPEC,
+  meetCalendar,
+  meetChecks,
+  meetDayShort,
+  meetDayWords,
+  meetDeal,
+  meetDealOf,
+  meetDetail,
+  meetFilled,
+  meetFormBusy,
+  meetLine,
+  meetPeriodSlots,
+  meetSetValue,
+  meetSolution,
+  meetSummary,
+  meetTimeRuns,
+  meetTimeWords,
+  meetValueText,
+  meetWeekdayWord,
+  type MeetSpec,
   bookingCalendar,
   bookingChecks,
   bookingValueFull,
@@ -414,6 +434,23 @@ function actionPool(s: ActivitySession): Raw[] {
       for (const id of Object.keys(s.data.board ?? {})) out.push({ type: 'arrange_remove', item: id });
       break;
     }
+    case 'meet': {
+      const deal = meetDealOf(s)!;
+      const sol = meetSolution(deal);
+      const spots = spec.places.flatMap((p) => p.spots.map((x) => x.id));
+      for (let i = 0; i < 8; i++) {
+        const roll = r();
+        const f = deal.fields.length ? pick(deal.fields) : 'day';
+        if (roll < 0.35 && sol[f] !== undefined) out.push({ type: 'booking_set', field: f, value: sol[f] });
+        else if (roll < 0.45) out.push({ type: 'booking_set', field: f, value: '' });
+        else if (roll < 0.6 && deal.combos.length) {
+          const c = pick(deal.combos);
+          out.push(r() < 0.5 ? { type: 'booking_set', field: 'day', value: String(c.day) } : { type: 'booking_set', field: 'time', value: pick(c.times) });
+        } else if (roll < 0.75) out.push({ type: 'booking_set', field: f, value: pick([...deal.places, ...spots.slice(0, 4), 'umbrella', 'cash', '0', '3', '07', '13', '19:15', '13:00', '07:45', '22:00', '19:10', 'x']) });
+        else out.push({ type: 'booking_set', field: pick(['day', 'time', 'place', 'spot', 'bring', 'party', 'nope']), value: pick(['1', '2', '19:00', deal.place, spots[0], 'water']) });
+      }
+      break;
+    }
     case 'booking': {
       const deal = bookingDealOf(s)!;
       const fields = spec.fields;
@@ -524,6 +561,24 @@ function happy(s: ActivitySession): [string, Raw | ((cur: ActivitySession) => Ra
       steps.push([A, (c) => ({ type: 'shop_assign', item: id('矿泉水')(c), want: 0 })], [A, (c) => ({ type: 'shop_assign', item: id('饼干')(c), want: s.round % 2 })]);
       steps.push([A, (c) => ({ type: 'shop_assign', item: id('饼干')(c), want: list.wants.length - 1 })]);
       steps.push([A, { type: 'reveal' }], [B, { type: 'shop_item', name: '杯子', price: 20 }], [H, { type: 'next' }]);
+      break;
+    }
+    case 'meet': {
+      // The friend writes the plan: in a clash round the busy first suggestion first (then the fallback on even rounds),
+      // one field wrong every other level; the inviter tries to write / confirm (refused); Confirm; a change after it
+      // (refused); Next.
+      const deal = meetDealOf(s)!;
+      const sol = meetSolution(deal);
+      const first = deal.combos[0];
+      if (deal.clash && first) steps.push([B, { type: 'booking_set', field: 'day', value: String(first.day) }], [B, { type: 'booking_set', field: 'time', value: first.times[0] }]);
+      deal.fields.forEach((f, i) => {
+        if (deal.clash && (f === 'day' || f === 'time') && s.round % 2 === 1) return;
+        let v = sol[f] ?? '';
+        if (i === s.round + 2) v = f === 'place' ? (deal.places.find((x) => x !== deal.place) ?? v) : f === 'bring' ? 'cash' : '';
+        steps.push([B, { type: 'booking_set', field: f, value: v }]);
+      });
+      steps.push([A, { type: 'booking_set', field: 'place', value: deal.place }], [A, { type: 'reveal' }]);
+      steps.push([B, { type: 'reveal' }], [B, { type: 'booking_set', field: 'day', value: '1' }], [H, { type: 'next' }]);
       break;
     }
     case 'draw': {
@@ -1023,6 +1078,88 @@ for (const spec of BOOKING_SCENARIOS) {
     }
   }
 }
+// ---- 📍 Let's meet: words, deals, values, checks, odd specs.
+const meetWords = {
+  times: ['00:00', '08:00', '09:15', '10:45', '11:30', '12:00', '12:30', '13:00', '14:00', '15:30', '17:45', '18:00', '19:15', '20:10', '21:45', '23:30', 'x'].flatMap((t) => [true, false].map((period) => ({ t, period, out: meetTimeWords(t, period) }))),
+  weekdays: [1, 2, 3, 4, 5, 6, 7].map((wd) => ({ wd, out: meetWeekdayWord(wd) })),
+  calendars: [[2027, 12, 3, 10], [2027, 12, 27, 14], [2028, 2, 25, 8], [2027, 6, 7, 7]].map(([y, m, d, n]) => {
+    const days = meetCalendar({ year: y, month: m, day: d }, n);
+    return { y, m, d, n, out: days, short: days.map(meetDayShort), week: days.map((x) => meetDayWords(x, 'week')), relative: days.map((x) => meetDayWords(x, 'relative')) };
+  }),
+  slots: (['morning', 'afternoon', 'evening', 'night'] as const).map((p) => ({ p, out: meetPeriodSlots(p as never) })),
+  runs: [[], ['14:00', '15:00'], ['13:00', '13:15', '13:30', '16:00', '16:15', '16:30', '16:45'], ['13:00', '13:15'], ['09:00', 'x', '09:15', '09:00', '09:30', '25:00']].map((ts) => ({ ts, out: meetTimeRuns(ts) })),
+  lines: [
+    [{ hanzi: '一起', pinyin: 'yīqǐ', english: '' }, { hanzi: '看电影', pinyin: 'kàn diànyǐng', english: '' }],
+    [{ hanzi: '不见不散', pinyin: 'bù jiàn bù sàn', english: '' }, '！'],
+    [{ hanzi: '在', pinyin: 'zài', english: '' }, { hanzi: '地铁站A出口', pinyin: 'dìtiězhàn A chūkǒu', english: '' }, { hanzi: '见', pinyin: 'jiàn', english: '' }, '。'],
+    [{ hanzi: '星期一', pinyin: 'xīngqīyī', english: '' }, { hanzi: '不行的话', pinyin: 'bù xíng de huà', english: '' }, '，', { hanzi: '一楼', pinyin: 'yī lóu', english: '' }],
+    [{ hanzi: '', pinyin: '  ', english: '' }],
+  ].map((pieces) => ({ pieces, out: meetLine(pieces, 'e') })),
+};
+const meetDeals = [];
+for (let i = 0; i < 40; i++) {
+  const sid = `mt-${Math.floor(r() * 1e9).toString(36)}`;
+  for (let round = -1; round <= MEET_SPEC.levels.length; round++) {
+    const deal = i % 3;
+    const d = meetDeal(MEET_SPEC, sid, round, deal);
+    const sol = meetSolution(d);
+    const forms: Record<string, string>[] = [sol];
+    if (d.combos[0]) forms.push({ ...sol, day: String(d.combos[0].day), time: d.combos[0].times[0] });
+    for (let k = 0; k < 3; k++) {
+      const form: Record<string, string> = {};
+      for (const f of d.fields) {
+        const roll = r();
+        if (roll < 0.15) continue;
+        if (roll < 0.55 && sol[f] !== undefined) form[f] = sol[f];
+        else if (f === 'day') form[f] = String(Math.floor(r() * (d.days.length + 1)));
+        else if (f === 'time') form[f] = d.combos.length && r() < 0.5 ? pick(pick(d.combos).times) : pick(['09:00', '14:00', '15:30', '19:15', '13:45']);
+        else form[f] = pick([...d.places, 'star-door', 'people-south', 'umbrella', 'water', 'x', '']);
+      }
+      forms.push(form);
+    }
+    const scored = forms.map((form) => {
+      const checks = meetChecks(MEET_SPEC, d, form);
+      return { form, checks, detail: meetDetail(checks), filled: meetFilled(d, form), busy: meetFormBusy(d, form) };
+    });
+    const values = ['day', 'time', 'place', 'spot', 'bring', 'nope'].flatMap((field) => ['', '0', '1', '6', '07', '13', String(d.days.length), '-1', '08:00', '21:45', '22:00', '07:45', '13:15', '19:10', '9:00', d.place, d.spot, 'star-door', 'people-south', 'umbrella', 'car', ...d.places].map((v) => ({ field, v, out: meetSetValue(MEET_SPEC, d, field, v), text: meetValueText(MEET_SPEC, d, field, v) })));
+    meetDeals.push({ sid, round, deal, out: d, solution: sol, forms: scored, values });
+  }
+}
+const meetOdd: MeetSpec[] = [
+  {
+    ...MEET_SPEC,
+    id: 'mt-odd-1',
+    emoji: '',
+    places: [MEET_SPEC.places[0], { ...MEET_SPEC.places[1], id: MEET_SPEC.places[0].id, hanzi: '', spots: [] }, { ...MEET_SPEC.places[2], spots: [{ id: 'x'.repeat(41), hanzi: 'a', pinyin: '', english: 'a' }, { id: 'star-door', hanzi: 'a', pinyin: 'a', english: 'a' }] }],
+    plans: [
+      { ...MEET_SPEC.plans[0], places: ['nowhere'], times: ['13:00', '07:00', '19:10', '20:00'], period: 'night' as never },
+      { ...MEET_SPEC.plans[0], times: [] },
+      { ...MEET_SPEC.plans[1], id: 'lonely', places: [] },
+    ],
+    things: [{ ...MEET_SPEC.things[2], plans: ['nope'] }, { ...MEET_SPEC.things[2], why: { hanzi: '', pinyin: '', english: '' } }],
+    busy: [],
+    levels: [
+      { ...MEET_SPEC.levels[0], title: { hanzi: '', pinyin: '', english: '' }, days: 'month' as never, bring: 'often' as never, patterns: ['day_clash', 'weekend', 'zigzag' as never] },
+      { ...MEET_SPEC.levels[1], patterns: [] },
+    ],
+    inviter_phrases: [],
+  },
+  { ...MEET_SPEC, id: 'mt-odd-2', levels: [], plans: [] },
+];
+// Odd specs that still deal (must not crash): no plans, a plan with no places, a level with no patterns.
+const meetPlayable = [
+  { ...MEET_SPEC, id: 'mt-play-1', plans: [] },
+  { ...MEET_SPEC, id: 'mt-play-2', plans: [{ ...MEET_SPEC.plans[0], places: [] }] },
+  { ...MEET_SPEC, id: 'mt-play-3', levels: [{ ...MEET_SPEC.levels[2], patterns: [] }, { ...MEET_SPEC.levels[2], bring: 'sometimes' as const, patterns: ['range', 'weekend', 'two_times'] as never }], busy: [], things: [] },
+].map((spec) => ({ spec, deals: [0, 1].flatMap((round) => Array.from({ length: 12 }, (_, i) => ({ round, i, out: meetDeal(spec, `p${i}`, round, i) }))) }));
+const meetTallies = [
+  [],
+  [{ round: 0, correct: null, skipped: true }],
+  [{ round: 0, correct: true, items_right: 3, items_total: 3, variant: 'plain', detail: ['日期 ✓ 周二 1/2'] },
+    { round: 1, correct: false, items_right: 3, items_total: 4, variant: 'clash:day_clash', detail: ['日期 ✗ 周三 1/3: you were busy then — it works: 周四 1/4', '时间 ✓ 15:00', '地方 ✓ 东方影城', '在哪儿见 ✓ 影城门口'] },
+    { round: 2, correct: true, items_right: 5, items_total: 5, variant: 'clash:time_clash', detail: ['日期 ✓ 周五 1/5', '时间 ✓ 17:00'] },
+    { round: 3, correct: false, items_total: 2, variant: 'clash:x', detail: ['时间 ✓ x', '在哪儿见 ✗ x'] }],
+].map((results) => ({ results, summary: meetSummary({ results: results as never }) }));
 const bookingValues = [];
 for (const spec of BOOKING_SCENARIOS) {
   for (const f of spec.fields) {
@@ -1344,6 +1481,11 @@ writeFileSync(
     booking_values: bookingValues,
     booking_odd: bookingOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
     booking_playable: { spec: bookingPlayable, problems: validateActivitySpec(bookingPlayable), deals: Array.from({ length: 30 }, (_, i) => bookingDeal(bookingPlayable, `p${i}`, 0, i)) },
+    meet_words: meetWords,
+    meet_deals: meetDeals,
+    meet_odd: meetOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
+    meet_playable: meetPlayable,
+    meet_tallies: meetTallies,
     errand_deals: errandDeals,
     errand_odd: errandOdd.map((spec) => ({ spec, problems: validateActivitySpec(spec), total: totalRounds(spec) })),
     errand_playable: errandPlayable.map((spec) => ({ spec, deals: spec.tasks.flatMap((_, round) => Array.from({ length: 8 }, (__, i) => ({ round, i, out: errandDeal(spec, `p${i}`, round, i) }))) })),

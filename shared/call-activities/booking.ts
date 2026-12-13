@@ -171,8 +171,8 @@ export function parseSlot(t: string): { h: number; m: number } | null {
   return m ? { h: Number(m[1]), m: Number(m[2]) } : null;
 }
 
-/** The part of the day a time is said with (晚上). */
-function periodOf(h: number): { hanzi: string; pinyin: string } {
+/** The part of the day a time is said with (晚上) — 📍 Let's meet reads its times with it too. */
+export function periodOf(h: number): { hanzi: string; pinyin: string } {
   if (h < 5) return { hanzi: '凌晨', pinyin: 'língchén' };
   if (h < 9) return { hanzi: '早上', pinyin: 'zǎoshang' };
   if (h < 12) return { hanzi: '上午', pinyin: 'shàngwǔ' };
@@ -260,8 +260,8 @@ export interface BookingDeal {
   sold_out: string[];
 }
 
-/** A seeded uint32 stream (FNV-1a of the key, then xorshift32) — the same as the engine's shuffle. */
-function stream(key: string): () => number {
+/** A seeded uint32 stream (FNV-1a of the key, then xorshift32) — the same as the engine's shuffle (📍 Let's meet deals with it too). */
+export function seededStream(key: string): () => number {
   let x = 0x811c9dc5;
   for (let i = 0; i < key.length; i++) {
     x ^= key.charCodeAt(i);
@@ -293,7 +293,7 @@ const timeGridOf = (spec: BookingSpec): BookingField | null => spec.fields.find(
  */
 export function bookingDeal(spec: BookingSpec, sessionId: string, round: number, deal = 0): BookingDeal {
   const call = spec.calls[round];
-  const next = stream(`${sessionId}:${round}:${deal}:booking`);
+  const next = seededStream(`${sessionId}:${round}:${deal}:booking`);
   const int = (n: number) => (n > 0 ? next() % n : 0);
   const between = (r: [number, number] | undefined, lo: number, hi: number) => {
     const a = r ? r[0] : lo;

@@ -23,6 +23,8 @@ import { validateShopSpec } from './shop';
 import { SHOP_PACKS } from './shop-packs';
 import { validateDrawSpec } from './draw';
 import { DRAW_PACKS } from './draw-packs';
+import { validateMeetSpec } from './meet';
+import { MEET_SPECS } from './meet-scenarios';
 import { scenarioSpecProblems } from './scenario';
 import { ALL_SCENARIOS } from './scenarios';
 import type { ActivityKind, ActivitySpec } from './types';
@@ -322,7 +324,7 @@ export const NUMBERS_SPEC: ActivitySpec = {
   max_rounds: 12,
 };
 
-export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC, ...ALL_SCENARIOS, ...SHOWME_PACKS, ...TWENTY_PACKS, ...SHOP_PACKS, ...DRAW_PACKS];
+export const ACTIVITY_CATALOGUE: ActivitySpec[] = [...HAND_WRITTEN, ...ARRANGE_SCENES, ...BOOKING_SCENARIOS, NUMBERS_SPEC, ...ERRAND_SCENARIOS, ...HAGGLE_MARKETS, BILL_SPEC, ...ALL_SCENARIOS, ...SHOWME_PACKS, ...TWENTY_PACKS, ...SHOP_PACKS, ...DRAW_PACKS, ...MEET_SPECS];
 
 export function findActivity(id: string): ActivitySpec | null {
   return ACTIVITY_CATALOGUE.find((a) => a.id === id) ?? null;
@@ -349,6 +351,7 @@ export const ACTIVITY_KIND_INFO: Record<ActivityKind, { icon: string; name: stri
   twenty: { icon: '❓', name: 'Twenty questions', blurb: 'One keeps a secret, the other asks yes / no questions in Chinese to guess it' },
   shop: { icon: '🛒', name: 'Shopkeeper', blurb: 'One prices the real things around you in Chinese, the other shops from a list within a budget and haggles' },
   draw: { icon: '✏️', name: 'Draw what I say', blurb: 'One describes a picture in Chinese, the other draws it — then compare' },
+  meet: { icon: '📍', name: 'Let’s meet', blurb: 'One invites with a plan card, the other checks the diary, negotiates and writes the plan down' },
 };
 
 /** Problems with a spec (empty = fine). Used by the catalogue test; ready for generated specs later. */
@@ -428,6 +431,9 @@ export function validateActivitySpec(spec: ActivitySpec): string[] {
       break;
     case 'draw':
       p.push(...validateDrawSpec(spec));
+      break;
+    case 'meet':
+      p.push(...validateMeetSpec(spec));
       break;
   }
   return p;

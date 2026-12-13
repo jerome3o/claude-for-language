@@ -7,6 +7,8 @@ export * from './arrange-scenes';
 export * from './directions';
 export * from './booking';
 export * from './booking-scenarios';
+export * from './meet';
+export * from './meet-scenarios';
 export * from './numbers';
 export * from './errand';
 export * from './errand-scenarios';

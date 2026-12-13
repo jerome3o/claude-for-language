@@ -149,6 +149,7 @@ object PreparedActivities {
             ActivityKinds.TWENTY -> spec.secrets.orEmpty().forEach { t -> out += "${t.emoji} ${t.hanzi} — ${t.english}" }
             ActivityKinds.SHOP -> spec.lists.orEmpty().forEach { l -> out += "${l.title.hanzi} — ${l.title.english}" }
             ActivityKinds.DRAW -> spec.scenes.orEmpty().forEach { sc -> out += "${sc.title.hanzi} — ${sc.title.english}" }
+            ActivityKinds.MEET -> spec.meetLevels.orEmpty().forEach { l -> out += "${l.title.hanzi} — ${l.title.english}" }
         }
         if (out.size > max) return out.take(max - 1) + "… and ${out.size - (max - 1)} more"
         return out

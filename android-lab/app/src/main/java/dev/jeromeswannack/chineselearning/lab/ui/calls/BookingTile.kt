@@ -145,10 +145,10 @@ internal fun BookingBody(s: ActivitySession, me: String, role: String, actions: 
     }
 }
 
-private fun Modifier.panel() = this.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.04f)).border(1.dp, Color(0x22000000), RoundedCornerShape(14.dp)).padding(8.dp)
+internal fun Modifier.panel() = this.clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.04f)).border(1.dp, Color(0x22000000), RoundedCornerShape(14.dp)).padding(8.dp)
 
 @Composable
-private fun PanelTitle(t: String) = Text(t, color = Lab.colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+internal fun PanelTitle(t: String) = Text(t, color = Lab.colors.ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
 
 /** 拼 / EN (per device). */
 @Composable
@@ -400,24 +400,24 @@ private fun FormRow(
                 val from = if (f.type == "checkout") dayF?.let { form[it.id]?.toIntOrNull() } ?: -1 else -1
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     deal.days.filter { f.type == "day" || it.offset > from }.forEach { d ->
-                        Chip(if (d.offset == 0) "今天" else BookByPhone.SHORT_WEEKDAYS[d.weekday], "${d.month}/${d.day}", value == "${d.offset}", mayEdit) { choose("${d.offset}") }
+                        FormChip(if (d.offset == 0) "今天" else BookByPhone.SHORT_WEEKDAYS[d.weekday], "${d.month}/${d.day}", value == "${d.offset}", mayEdit) { choose("${d.offset}") }
                     }
                 }
             }
             "time" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                f.slots.orEmpty().forEach { t -> Chip(t, null, value == t, mayEdit) { choose(t) } }
+                f.slots.orEmpty().forEach { t -> FormChip(t, null, value == t, mayEdit) { choose(t) } }
             }
             "count" -> {
                 val lo = f.min ?: 1
                 val hi = Math.min(f.max ?: 12, lo + 15)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (n in lo..hi) Chip("$n", null, value == "$n", mayEdit) { choose("$n") }
+                    for (n in lo..hi) FormChip("$n", null, value == "$n", mayEdit) { choose("$n") }
                 }
             }
             "surname", "phone" -> TypedField(s, f, value, mayEdit, set)
             "choice" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 f.options.orEmpty().forEach { o ->
-                    Chip(o.hanzi, listOfNotNull(o.pinyin.takeIf { py }, o.english.takeIf { en }).joinToString(" · ").ifEmpty { null }, value == o.id, mayEdit) { choose(o.id) }
+                    FormChip(o.hanzi, listOfNotNull(o.pinyin.takeIf { py }, o.english.takeIf { en }).joinToString(" · ").ifEmpty { null }, value == o.id, mayEdit) { choose(o.id) }
                 }
             }
             "multi" -> {
@@ -425,7 +425,7 @@ private fun FormRow(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     f.options.orEmpty().forEach { o ->
                         val picked = o.id in on
-                        Chip(if (picked) "✓ ${o.hanzi}" else o.hanzi, listOfNotNull(o.pinyin.takeIf { py }, o.english.takeIf { en }).joinToString(" · ").ifEmpty { null }, picked, mayEdit) {
+                        FormChip(if (picked) "✓ ${o.hanzi}" else o.hanzi, listOfNotNull(o.pinyin.takeIf { py }, o.english.takeIf { en }).joinToString(" · ").ifEmpty { null }, picked, mayEdit) {
                             val next = if (picked) on - o.id else on + o.id
                             set(f.id, f.options.orEmpty().map { it.id }.filter { it in next }.joinToString(","))
                         }
@@ -436,8 +436,9 @@ private fun FormRow(
     }
 }
 
+/** A form chip (📞 Book by phone, 📍 Let's meet). */
 @Composable
-private fun Chip(label: String, sub: String?, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+internal fun FormChip(label: String, sub: String?, on: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
             .background(if (on) ACCENT else Lab.colors.card)
@@ -482,30 +483,41 @@ private fun TypedField(s: ActivitySession, f: BookingField, value: String, mayEd
 @Composable
 private fun CheckList(s: ActivitySession, checks: List<BookingFieldCheck>) {
     val right = checks.count { it.verdict == BookByPhone.RIGHT }
-    val all = right == checks.size
-    Text(
-        "${if (all) "🎉 " else ""}$right / ${checks.size} booked right",
-        color = if (all) RIGHT else WRONG, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("booking-score"),
-    )
-    Column(Modifier.fillMaxWidth().testTag("booking-check"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        checks.forEach { c ->
+    FieldCheckList(
+        score = "${if (right == checks.size) "🎉 " else ""}$right / ${checks.size} booked right",
+        allRight = right == checks.size,
+        tag = "booking",
+        rows = checks.map { c ->
             val f = BookByPhone.field(s.spec, c.field)
-            val ok = c.verdict == BookByPhone.RIGHT
+            FieldCheckRow(c.field, c.verdict == BookByPhone.RIGHT, f?.label ?: ActivityWord(c.field), "Asked" to c.asked, "Booked" to c.booked, BookByPhone.REASON[c.verdict])
+        },
+    )
+}
+
+/** One row of a field-by-field check (📞 Book by phone, 📍 Let's meet): ✓ / ✗, the label, two values, why it's wrong. */
+internal data class FieldCheckRow(val field: String, val ok: Boolean, val label: ActivityWord, val first: Pair<String, String>, val second: Pair<String, String>, val why: String?)
+
+/** The check under the card / console on both screens — the web's CheckList (BookingView.tsx). Tags: `$tag-score`, `$tag-check`. */
+@Composable
+internal fun FieldCheckList(score: String, allRight: Boolean, tag: String, rows: List<FieldCheckRow>) {
+    Text(score, color = if (allRight) RIGHT else WRONG, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("$tag-score"))
+    Column(Modifier.fillMaxWidth().testTag("$tag-check"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEach { c ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background((if (ok) RIGHT else WRONG).copy(alpha = 0.08f))
-                    .border(1.dp, (if (ok) RIGHT else WRONG).copy(alpha = 0.45f), RoundedCornerShape(10.dp)).padding(8.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background((if (c.ok) RIGHT else WRONG).copy(alpha = 0.08f))
+                    .border(1.dp, (if (c.ok) RIGHT else WRONG).copy(alpha = 0.45f), RoundedCornerShape(10.dp)).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(if (ok) "✓" else "✗", color = if (ok) RIGHT else WRONG, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(18.dp))
+                Text(if (c.ok) "✓" else "✗", color = if (c.ok) RIGHT else WRONG, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(18.dp))
                 Column(Modifier.width(86.dp)) {
-                    Text(f?.label?.hanzi ?: c.field, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(f?.label?.pinyin.orEmpty(), color = Lab.colors.muted, fontSize = 12.sp)
-                    Text(f?.label?.english.orEmpty(), color = Lab.colors.muted, fontSize = 11.sp)
+                    Text(c.label.hanzi, color = Lab.colors.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(c.label.pinyin, color = Lab.colors.muted, fontSize = 12.sp)
+                    Text(c.label.english, color = Lab.colors.muted, fontSize = 11.sp)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Asked  ${c.asked}", color = Lab.colors.ink, fontSize = 15.sp)
-                    Text("Booked  ${c.booked}", color = Lab.colors.ink, fontSize = 15.sp)
-                    if (!ok) Text(BookByPhone.REASON[c.verdict].orEmpty(), color = WRONG, fontSize = 13.sp)
+                    Text("${c.first.first}  ${c.first.second}", color = Lab.colors.ink, fontSize = 15.sp)
+                    Text("${c.second.first}  ${c.second.second}", color = Lab.colors.ink, fontSize = 15.sp)
+                    if (!c.ok && c.why != null) Text(c.why, color = WRONG, fontSize = 13.sp)
                 }
             }
         }

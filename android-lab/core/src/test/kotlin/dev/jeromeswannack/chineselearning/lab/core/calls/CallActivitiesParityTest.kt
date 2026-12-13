@@ -390,6 +390,75 @@ class CallActivitiesParityTest {
         assertEquals("""{"type":"booking_set","field":"party","value":"4"}""", ActivityAction.BookingSet("party", "4").toJson().toString())
     }
 
+    @Test fun letsMeetMatches() {
+        // The spec is exactly the TS data (NewGames.kt is generated) and in the catalogue.
+        val meet = CallActivities.find("meet-friend")!!
+        assertTrue(meet in ActivityCatalogue.ALL)
+        assertEquals(ActivityKinds.MEET, meet.kind)
+        assertEquals(3, meet.meetLevels!!.size)
+        assertEquals(12, meet.places!!.size)
+        val w = root["meet_words"]!!.jsonObject
+        for (o in w["times"]!!.jsonArray.map { it.jsonObject }) {
+            assertEquals(word(o["out"]), LetsMeet.timeWords(s(o["t"])!!, o["period"]!!.jsonPrimitive.boolean), "timeWords $o")
+        }
+        for (o in w["weekdays"]!!.jsonArray.map { it.jsonObject }) assertEquals(word(o["out"]), LetsMeet.weekdayWord(o["wd"]!!.jsonPrimitive.int))
+        for (o in w["calendars"]!!.jsonArray.map { it.jsonObject }) {
+            val got = LetsMeet.calendar(dev.jeromeswannack.chineselearning.lab.core.dates.CalendarDate(o["y"]!!.jsonPrimitive.int, o["m"]!!.jsonPrimitive.int, o["d"]!!.jsonPrimitive.int), o["n"]!!.jsonPrimitive.int)
+            assertEquals(j.decodeFromJsonElement(ListSerializer(MeetDay.serializer()), o["out"]!!), got, "calendar $o")
+            assertEquals(strs(o["short"]), got.map(LetsMeet::dayShort))
+            assertEquals(o["week"]!!.jsonArray.map(::word), got.map { LetsMeet.dayWords(it, "week") })
+            assertEquals(o["relative"]!!.jsonArray.map(::word), got.map { LetsMeet.dayWords(it, "relative") })
+        }
+        for (o in w["slots"]!!.jsonArray.map { it.jsonObject }) assertEquals(strs(o["out"]), LetsMeet.periodSlots(s(o["p"])!!), "slots $o")
+        for (o in w["runs"]!!.jsonArray.map { it.jsonObject }) assertEquals(s(o["out"]), LetsMeet.timeRuns(strs(o["ts"])), "runs $o")
+        for (o in w["lines"]!!.jsonArray.map { it.jsonObject }) {
+            val pieces = o["pieces"]!!.jsonArray.map { e -> if (e is JsonObject) LetsMeet.Piece.Word(word(e)) else LetsMeet.Piece.Punct(e.jsonPrimitive.content) }
+            assertEquals(word(o["out"]), LetsMeet.line(pieces, "e"), "line $o")
+        }
+
+        // Every deal: the card, the diary, the right plan, scored forms, values and their texts.
+        val deals = root["meet_deals"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(deals.size > 100)
+        for (o in deals) {
+            val sid = s(o["sid"])!!
+            val round = o["round"]!!.jsonPrimitive.int
+            val tag = "meet $sid $round"
+            val got = LetsMeet.deal(meet, sid, round, o["deal"]!!.jsonPrimitive.int)
+            assertEquals(j.decodeFromJsonElement(MeetDeal.serializer(), o["out"]!!), got, tag)
+            assertEquals(o["solution"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }, LetsMeet.solution(got), "$tag solution")
+            for (f in o["forms"]!!.jsonArray.map { it.jsonObject }) {
+                val form = f["form"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+                val checks = j.decodeFromJsonElement(ListSerializer(MeetFieldCheck.serializer()), f["checks"]!!)
+                assertEquals(checks, LetsMeet.checks(meet, got, form), "$tag checks $form")
+                assertEquals(strs(f["detail"]), LetsMeet.detail(checks), "$tag detail")
+                val filled = f["filled"]!!.jsonObject
+                assertEquals(LetsMeet.Filled(filled["filled"]!!.jsonPrimitive.int, filled["total"]!!.jsonPrimitive.int), LetsMeet.filled(got, form), "$tag filled")
+                val busy = f["busy"]!!.let { if (it is JsonNull) null else j.decodeFromJsonElement(MeetBusy.serializer(), it) }
+                assertEquals(busy, LetsMeet.formBusy(got, form), "$tag busy $form")
+            }
+            for (v in o["values"]!!.jsonArray.map { it.jsonObject }) {
+                assertEquals(s(v["out"]), LetsMeet.setValue(meet, got, s(v["field"])!!, s(v["v"])), "$tag setValue $v")
+                assertEquals(s(v["text"]), LetsMeet.valueText(meet, got.days, s(v["field"])!!, s(v["v"])!!), "$tag text $v")
+            }
+        }
+        for (o in root["meet_odd"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(o["spec"]!!)
+            assertEquals(strs(o["problems"]), CallActivities.validate(sp), "odd ${sp.id}")
+            assertEquals(o["total"]!!.jsonPrimitive.int, CallActivities.totalRounds(sp))
+        }
+        for (p in root["meet_playable"]!!.jsonArray.map { it.jsonObject }) {
+            val sp = spec(p["spec"]!!)
+            for (d in p["deals"]!!.jsonArray.map { it.jsonObject }) {
+                val i = d["i"]!!.jsonPrimitive.int
+                assertEquals(j.decodeFromJsonElement(MeetDeal.serializer(), d["out"]!!), LetsMeet.deal(sp, "p$i", d["round"]!!.jsonPrimitive.int, i), "playable ${sp.id} $d")
+            }
+        }
+        for (o in root["meet_tallies"]!!.jsonArray.map { it.jsonObject }) {
+            val results = j.decodeFromJsonElement(ListSerializer(ActivityRoundResult.serializer()), o["results"]!!)
+            assertEquals(j.decodeFromJsonElement(MeetSummary.serializer(), o["summary"]!!), LetsMeet.summary(results))
+        }
+    }
+
     @Test fun errandsMatch() {
         // The errands are exactly the TS data (ErrandScenarios.kt is generated) and in the catalogue.
         assertEquals(listOf("errand-didi", "errand-hotel"), ErrandScenarios.SPECS.map { it.id })

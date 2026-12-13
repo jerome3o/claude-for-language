@@ -835,7 +835,7 @@ own side; the tutor runs it; the result is kept with the lesson.
   an **IN-CALL ACTIVITIES** block (`activitiesNotes`, `services/calls/activities.ts`), so homework can follow
   up on what went wrong.
 
-The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 errands + 2 💰 markets + 🧾 the bill + 2 👉 Show me + 2 ❓ Twenty questions + 2 🛒 Shopkeeper + 2 ✏️ Draw what I say packs in the catalogue, then the 🎬 scenario games):
+The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by phone scenarios + 🔢 Numbers + 2 errands + 2 💰 markets + 🧾 the bill + 2 👉 Show me + 2 ❓ Twenty questions + 2 🛒 Shopkeeper + 2 ✏️ Draw what I say packs + 📍 Let's meet in the catalogue, then the 🎬 scenario games):
 
 | Kind | How it works | Samples |
 |---|---|---|
@@ -856,6 +856,7 @@ The activities (9 hand-written samples + 12 Arrange the room scenes + 2 Book by 
 | ❓ **Twenty questions** (`twenty`, 猜猜我是谁) | One keeps a secret (a person, animal, thing or place); the other asks yes / no questions aloud in Chinese, the answerer taps 是 / 不是 / 不一定; a typed guess; ★ by how few questions (below). | animals & things (beginner, 8 secrets); people & places (intermediate, 8) — 基本交际 |
 | 🛒 **Shopkeeper** (`shop`, 卖东西) | One runs the shop: prices the real things on the table, typing each name in Chinese + a price on a shared price board; the other buys from a shopping list within a budget, haggling (counter / deal) — ★ by everything bought within budget and % haggled off (below). | a little shop (beginner, 4 trips); bigger buys (intermediate, 3 trips) — 购物 |
 | ✏️ **Draw what I say** (`draw`, 我说你画) | The describer sees a little scene and describes it in Chinese; the drawer draws it on a shared canvas (colours, undo, clear); reveal side by side and the describer ticks a checklist made from the scene (what · how many · where · colour) (below). | things & places (beginner, 5 scenes); a desk, a park, a wall (intermediate, 5) — 练习 |
+| 📍 **Let's meet** (`meet`, 约个时间见面) | The student invites a friend out with a plan card (what, which day, what time, where, the exact spot, sometimes something to bring); the tutor is the friend with a diary whose busy slots clash with the first suggestion, the places she knows and their meeting spots, and writes the plan down; **✓ Confirm the plan** checks every field on both (below). | one spec, three levels: 约朋友 (beginner: day · time · place) → 在哪儿见？ (+ the spot, always a clash) → 下个星期见 (relative days, flexible times, something to bring) — 基本交际 |
 
 **🤝 In person** — every game below can also be played on two phones side by side with no call: the guest opens a link on their phone (no account), the host's phone records. docs/IN_PERSON_GAMES.md.
 
@@ -1540,6 +1541,65 @@ auto-generated checklist (count / position / colour)." Kind `draw`, ids `draw-th
   `e2e/tests/in-person-draw.spec.ts` (in person: the guest draws on the public page, strokes appear on the host, undo,
   reveal, ticks, the score on both). Lab: `core/…/calls/Draw.kt` (parity-tested through the catalogue runs, incl. the
   simplifier), `ui/calls/DrawTile.kt` (a Compose `Canvas` with drag gestures), Roborazzi `lab-act-106…108`.
+
+### 📍 Let's meet (约个时间见面) — Dec 2026
+
+Jerome: "a game that's like 'meet me at this place at this time'. One side has the place they want to meet; the other side
+puts in the time and the place they're going to meet at. Maybe they should bring something — probably not." The 📞 Book by
+phone mechanics in a making-plans setting. Kind `meet`, id `meet-friend`, 📍 in 👋 基本交际 (found by "meet" or 见面). Rules
+in `shared/call-activities/meet.ts`, data in `meet-scenarios.ts`.
+
+- **Roles** — the **inviter** (`a`, the student) and the **friend** (`b`, the tutor; in person the guest's phone). Either may
+  swap (fresh details).
+- **The inviter's card** — English by default (EN / 中文, Book by phone's switch; the answer key after Confirm): what to do
+  (一起看电影 / 喝咖啡 / 吃火锅 / 逛公园 / 去博物馆 / 逛街), the day, the time (read naturally: 下午三点半, 晚上七点一刻, 两点), the
+  place (12 fictional places: 星光电影院, 街角咖啡店, 人民公园…), the meeting spot (电影院门口, 售票处, 地铁站A出口, 南门…) and at
+  the top level something to bring and why (记得带伞，天气预报说会下雨 · 学生证 · 身份证 · 零钱 · 充电宝…). Some cards are
+  flexible — "下午两点或者三点", "下午都可以" (any free quarter hour of that part of the day), "这个周末，星期六或者星期天都行" —
+  and some carry a fallback: "星期六不行的话，星期天也可以" / "三点不行的话，五点也可以". Under it: "If your friend is busy, find
+  another time on your card.", Useful sentences (你什么时候有空？我们在哪儿见？不见不散…) and "Your friend is writing the plan
+  down · n / m".
+- **The friend's side** — the **diary** (a row per day, busy slots like "13:30–15:30 上钢琴课 a piano lesson", 本周 / 下周 when it
+  runs into next week; a row picks the day), the **Phrasebook** (那天我有事 · 那天我不行，星期天可以吗？ · 三点我要上课，改到五点吧 ·
+  你是说下个星期三吗？ · 不见不散…) and **the plan** form: day chips, the time as hour chips (8点–21点) + :00 / :15 一刻 / :30 半 /
+  :45, the four places she knows (each chip lists its spots), the chosen place's spots, things to bring. A day + time the diary
+  is busy at shows **⚠ 我那时候有事 — 上课 14:00–16:00** (`meetFormBusy`: the form and the diary only, never the card).
+  **✓ Confirm the plan — 就这么定了** (the friend, or the host).
+- **Levels** (rounds; `MeetLevel`): 1 约朋友 — days said as 明天 / 星期六 (the diary is Monday → Sunday, so a bare 星期四 is this
+  week's), day + time + place, plain or "两点或者三点", no clash; 2 在哪儿见？ — + the meeting spot, **always a clash** (a day or a
+  time fallback); 3 下个星期见 — relative days (明天 / 后天 / 这个星期五 / 下个星期三 — the Monday-first week, as the 📅 Dates game's
+  下个星期X; the diary runs to next Sunday), + something to bring, a clash or a flexible card (`two_times`, `range`, `weekend`).
+- **Dealt per session** (`meetDeal(spec, session_id, round, deal)`; Book by phone's FNV + xorshift stream, the random calls in
+  a fixed order): "today" (2027), the plan, place, spot, thing, the card's first choice and fallback, the diary — the clash
+  block first (kept off every answer that must stay free), then everyday busy blocks that never cover one — and the friend's
+  four places. Nothing dealt is stored; `data.deal` (the version on a swap / restart) gives fresh details.
+- **Lines** — every card line goes through `meetLine`: pieces whose pinyin is spaced by word, joined with `wordsPinyinRaw`
+  (the card standard's one joiner), then `applyYiBuToneChanges` over the line (一起 yìqǐ, 一刻 yí kè, 不行 bù xíng) and
+  capitalised only as a sentence. One o'clock is never said (the tone rule reads 一点 as yìdiǎn) — `validateMeetSpec` keeps plan
+  times off 13:xx. Days and weekdays come from `shared/dates/calendar.ts`.
+- **The check** (`meetChecks`) per field on both screens — **It works** / **Agreed** / ✓ ✗ + why: the day is right when the card
+  names it and the diary has a free answer on it, *you were busy then* when the card names it but the diary is busy at every
+  time it accepts there (the clash's first choice), else *not what they asked for*; the time against the card's days (only the
+  agreed day when that is right): right when accepted and free, *busy* when accepted but busy, else wrong; place / spot / thing
+  the card's. "It works" lists the answers the diary allows ("周日 12/19", "16:00–17:45").
+- **State**: `data.form` (day offset, "HH:MM", a place id, a spot id, a thing id), `data.deal`; the shared form action
+  **`booking_set { field, value }`** (the friend while playing; a field this level doesn't ask, a value it can't take or no
+  change → refused; the room's token bucket limits it as for Book by phone); after Confirm `data.wrong` and the result
+  (`items_right` / `items_total`, a detail line per field, `variant` = the pattern, "clash:" first when the diary clashed).
+- **Kept** — `meet { rounds, fields_right, fields_total, clashes, clashes_solved, missed }`; the generic ★ over details right;
+  the review page "6/7 agreed right · 0/1 clashes sorted out", the notes agent a "Let's meet" line, 🕘 game history and bests
+  like every game.
+- **Analytics**: `call.activity_start` (`activity_kind: meet`); `call.meet_confirm` (`round`, `right`, `total`, `clash`,
+  `solved`, `role` friend / solo) from the device that confirmed.
+- **Shared with Book by phone**: the seeded stream, `numberWords` / `periodOf` / `parseSlot`, the `booking_set` action, the
+  web's `Phrases` / `Words` / `useGloss` / `CheckList` and the Lab's `FormChip` / `Phrases` / `FieldCheckList`.
+- **Tests**: `shared/call-activities/meet.test.ts` (the spec, words / days / times / lines and the pinyin standard on every
+  phrase and every dealt line, deal determinism, every level × 80 seeds: fields, a right answer always free, clashes exactly
+  where the level says, the check's busy / flexible / wrong cases, form values, the state machine, the summary);
+  `shared/in-person/in-person.test.ts`; worker `call-room-activities.test.ts`; E2E `e2e/tests/video-call-meet.spec.ts` (a
+  call: menu search, asymmetric screens, EN / 中文, level 1 right on both, level 2's clash warning and "you were busy then",
+  the stored summary; in person: the guest's phone is the friend). Lab: `core/…/calls/LetsMeet.kt` (parity-tested:
+  `letsMeetMatches` + the catalogue runs), `ui/calls/MeetTile.kt`, Roborazzi `lab-act-110…114`.
 
 ### 🎬 Scenario games: everyday situations + a trip to China (生活场景 · 旅游场景) — Dec 2026
 

@@ -3,14 +3,14 @@ package dev.jeromeswannack.chineselearning.lab.core.calls
 import kotlinx.serialization.builtins.ListSerializer
 
 /*
- * GENERATED from shared/call-activities/showme-packs.ts + twenty-packs.ts + shop-packs.ts + draw-packs.ts — the content of
- * 👉 Show me (指一指), ❓ Twenty questions (猜猜我是谁), 🛒 Shopkeeper (卖东西) and ✏️ Draw what I say (我说你画). Do not edit by hand: change the TypeScript and regenerate
+ * GENERATED from shared/call-activities/showme-packs.ts + twenty-packs.ts + shop-packs.ts + draw-packs.ts + meet-scenarios.ts — the
+ * content of 👉 Show me (指一指), ❓ Twenty questions (猜猜我是谁), 🛒 Shopkeeper (卖东西), ✏️ Draw what I say (我说你画) and 📍 Let's meet (约个时间见面). Do not edit by hand: change the TypeScript and regenerate
  * (android-lab/parity/gen-new-games.ts; CallActivitiesParityTest checks this is exactly the TS data). Kept as the
  * JSON the TS writes, read once.
  */
 
 object NewGames {
-    /** `SHOWME_PACKS`, `TWENTY_PACKS`, `SHOP_PACKS`, `DRAW_PACKS` (they join the catalogue in that order). */
+    /** `SHOWME_PACKS`, `TWENTY_PACKS`, `SHOP_PACKS`, `DRAW_PACKS`, `MEET_SPECS` (they join the catalogue in that order). */
     val SPECS: List<ActivitySpec> by lazy {
         CallActivities.json.decodeFromString(ListSerializer(ActivitySpec.serializer()), JSON)
     }
@@ -2186,6 +2186,778 @@ object NewGames {
     "hanzi": "往左一点儿。",
     "pinyin": "Wǎng zuǒ yìdiǎnr.",
     "english": "A bit more to the left."
+   }
+  ]
+ },
+ {
+  "id": "meet-friend",
+  "kind": "meet",
+  "emoji": "📍",
+  "title": "Let’s meet",
+  "title_zh": "约个时间见面",
+  "level": "elementary",
+  "topic": "Making plans",
+  "category": "social",
+  "summary": "One invites a friend out with a plan card — what, which day, what time, where and exactly where to meet; the friend checks the diary, says when they’re busy, and writes the plan down. Then both check it.",
+  "role_names": {
+   "a": "Inviter",
+   "b": "Friend"
+  },
+  "tutor_role": "b",
+  "plans": [
+   {
+    "id": "film",
+    "emoji": "🎬",
+    "hanzi": "看电影",
+    "pinyin": "kàn diànyǐng",
+    "english": "see a film",
+    "places": [
+     "star-cinema",
+     "east-cinema"
+    ],
+    "times": [
+     "14:00",
+     "15:30",
+     "18:30",
+     "19:00",
+     "19:15",
+     "19:30",
+     "20:00",
+     "21:00"
+    ],
+    "period": "evening"
+   },
+   {
+    "id": "coffee",
+    "emoji": "☕",
+    "hanzi": "喝咖啡",
+    "pinyin": "hē kāfēi",
+    "english": "have a coffee",
+    "places": [
+     "corner-cafe",
+     "deer-cafe"
+    ],
+    "times": [
+     "10:00",
+     "10:30",
+     "11:30",
+     "14:00",
+     "14:30",
+     "15:00",
+     "15:15",
+     "16:00"
+    ],
+    "period": "afternoon"
+   },
+   {
+    "id": "hotpot",
+    "emoji": "🍲",
+    "hanzi": "吃火锅",
+    "pinyin": "chī huǒguō",
+    "english": "have hotpot",
+    "places": [
+     "wang-hotpot",
+     "sichuan-hotpot"
+    ],
+    "times": [
+     "11:00",
+     "12:00",
+     "17:30",
+     "18:00",
+     "18:30",
+     "19:00",
+     "19:15",
+     "20:00"
+    ],
+    "period": "evening"
+   },
+   {
+    "id": "park",
+    "emoji": "🌳",
+    "hanzi": "逛公园",
+    "pinyin": "guàng gōngyuán",
+    "english": "go for a walk in the park",
+    "places": [
+     "people-park",
+     "lake-park"
+    ],
+    "times": [
+     "09:00",
+     "09:30",
+     "10:00",
+     "10:30",
+     "11:00",
+     "15:00",
+     "16:00",
+     "16:30"
+    ],
+    "period": "morning"
+   },
+   {
+    "id": "museum",
+    "emoji": "🏛",
+    "hanzi": "去博物馆",
+    "pinyin": "qù bówùguǎn",
+    "english": "go to the museum",
+    "places": [
+     "city-museum",
+     "science-museum"
+    ],
+    "times": [
+     "09:30",
+     "10:00",
+     "10:30",
+     "11:00",
+     "14:00",
+     "14:15",
+     "15:00",
+     "16:00"
+    ],
+    "period": "afternoon"
+   },
+   {
+    "id": "shopping",
+    "emoji": "🛍",
+    "hanzi": "逛街",
+    "pinyin": "guàngjiē",
+    "english": "go shopping",
+    "places": [
+     "east-mall",
+     "walk-street"
+    ],
+    "times": [
+     "10:00",
+     "10:30",
+     "11:00",
+     "11:30",
+     "14:00",
+     "14:30",
+     "15:00",
+     "16:00",
+     "19:00"
+    ],
+    "period": "afternoon"
+   }
+  ],
+  "places": [
+   {
+    "id": "star-cinema",
+    "emoji": "🎬",
+    "hanzi": "星光电影院",
+    "pinyin": "Xīngguāng Diànyǐngyuàn",
+    "english": "Starlight Cinema",
+    "spots": [
+     {
+      "id": "star-door",
+      "hanzi": "电影院门口",
+      "pinyin": "diànyǐngyuàn ménkǒu",
+      "english": "outside the cinema"
+     },
+     {
+      "id": "star-tickets",
+      "hanzi": "售票处",
+      "pinyin": "shòupiàochù",
+      "english": "at the ticket desk"
+     },
+     {
+      "id": "star-metro",
+      "hanzi": "地铁站A出口",
+      "pinyin": "dìtiězhàn A chūkǒu",
+      "english": "at Exit A of the metro station"
+     }
+    ]
+   },
+   {
+    "id": "east-cinema",
+    "emoji": "🎞",
+    "hanzi": "东方影城",
+    "pinyin": "Dōngfāng Yǐngchéng",
+    "english": "Eastern Cineplex",
+    "spots": [
+     {
+      "id": "east-cinema-door",
+      "hanzi": "影城门口",
+      "pinyin": "yǐngchéng ménkǒu",
+      "english": "outside the cineplex"
+     },
+     {
+      "id": "east-cinema-hall",
+      "hanzi": "一楼大厅",
+      "pinyin": "yī lóu dàtīng",
+      "english": "in the hall on the ground floor"
+     },
+     {
+      "id": "east-cinema-metro",
+      "hanzi": "地铁站B出口",
+      "pinyin": "dìtiězhàn B chūkǒu",
+      "english": "at Exit B of the metro station"
+     }
+    ]
+   },
+   {
+    "id": "corner-cafe",
+    "emoji": "☕",
+    "hanzi": "街角咖啡店",
+    "pinyin": "Jiējiǎo Kāfēidiàn",
+    "english": "Corner Café",
+    "spots": [
+     {
+      "id": "corner-inside",
+      "hanzi": "咖啡店里面",
+      "pinyin": "kāfēidiàn lǐmiàn",
+      "english": "inside the café"
+     },
+     {
+      "id": "corner-door",
+      "hanzi": "咖啡店门口",
+      "pinyin": "kāfēidiàn ménkǒu",
+      "english": "outside the café"
+     },
+     {
+      "id": "corner-bus",
+      "hanzi": "公交站",
+      "pinyin": "gōngjiāozhàn",
+      "english": "at the bus stop"
+     }
+    ]
+   },
+   {
+    "id": "deer-cafe",
+    "emoji": "🦌",
+    "hanzi": "小鹿咖啡",
+    "pinyin": "Xiǎolù Kāfēi",
+    "english": "Little Deer Coffee",
+    "spots": [
+     {
+      "id": "deer-inside",
+      "hanzi": "店里面",
+      "pinyin": "diàn lǐmiàn",
+      "english": "inside"
+     },
+     {
+      "id": "deer-window",
+      "hanzi": "靠窗的位子",
+      "pinyin": "kào chuāng de wèizi",
+      "english": "at a table by the window"
+     },
+     {
+      "id": "deer-door",
+      "hanzi": "店门口",
+      "pinyin": "diàn ménkǒu",
+      "english": "outside the door"
+     }
+    ]
+   },
+   {
+    "id": "wang-hotpot",
+    "emoji": "🍲",
+    "hanzi": "老王火锅",
+    "pinyin": "Lǎo Wáng Huǒguō",
+    "english": "Old Wang’s Hotpot",
+    "spots": [
+     {
+      "id": "wang-door",
+      "hanzi": "火锅店门口",
+      "pinyin": "huǒguōdiàn ménkǒu",
+      "english": "outside the hotpot place"
+     },
+     {
+      "id": "wang-inside",
+      "hanzi": "店里面",
+      "pinyin": "diàn lǐmiàn",
+      "english": "inside — whoever gets there first gets a table"
+     },
+     {
+      "id": "wang-metro",
+      "hanzi": "地铁站C出口",
+      "pinyin": "dìtiězhàn C chūkǒu",
+      "english": "at Exit C of the metro station"
+     }
+    ]
+   },
+   {
+    "id": "sichuan-hotpot",
+    "emoji": "🌶",
+    "hanzi": "老四川火锅",
+    "pinyin": "Lǎo Sìchuān Huǒguō",
+    "english": "Old Sichuan Hotpot",
+    "spots": [
+     {
+      "id": "sichuan-door",
+      "hanzi": "店门口",
+      "pinyin": "diàn ménkǒu",
+      "english": "outside the door"
+     },
+     {
+      "id": "sichuan-crossing",
+      "hanzi": "路口",
+      "pinyin": "lùkǒu",
+      "english": "at the crossing"
+     }
+    ]
+   },
+   {
+    "id": "people-park",
+    "emoji": "🌳",
+    "hanzi": "人民公园",
+    "pinyin": "Rénmín Gōngyuán",
+    "english": "People’s Park",
+    "spots": [
+     {
+      "id": "people-south",
+      "hanzi": "南门",
+      "pinyin": "nánmén",
+      "english": "at the south gate"
+     },
+     {
+      "id": "people-north",
+      "hanzi": "北门",
+      "pinyin": "běimén",
+      "english": "at the north gate"
+     },
+     {
+      "id": "people-lake",
+      "hanzi": "湖边",
+      "pinyin": "húbiān",
+      "english": "by the lake"
+     }
+    ]
+   },
+   {
+    "id": "lake-park",
+    "emoji": "🦆",
+    "hanzi": "湖滨公园",
+    "pinyin": "Húbīn Gōngyuán",
+    "english": "Lakeside Park",
+    "spots": [
+     {
+      "id": "lake-east",
+      "hanzi": "东门",
+      "pinyin": "dōngmén",
+      "english": "at the east gate"
+     },
+     {
+      "id": "lake-carpark",
+      "hanzi": "停车场",
+      "pinyin": "tíngchēchǎng",
+      "english": "in the car park"
+     },
+     {
+      "id": "lake-tree",
+      "hanzi": "大树下面",
+      "pinyin": "dà shù xiàmiàn",
+      "english": "under the big tree"
+     }
+    ]
+   },
+   {
+    "id": "city-museum",
+    "emoji": "🏛",
+    "hanzi": "市博物馆",
+    "pinyin": "Shì Bówùguǎn",
+    "english": "City Museum",
+    "spots": [
+     {
+      "id": "museum-door",
+      "hanzi": "博物馆门口",
+      "pinyin": "bówùguǎn ménkǒu",
+      "english": "outside the museum"
+     },
+     {
+      "id": "museum-tickets",
+      "hanzi": "售票处",
+      "pinyin": "shòupiàochù",
+      "english": "at the ticket desk"
+     },
+     {
+      "id": "museum-metro",
+      "hanzi": "地铁站D出口",
+      "pinyin": "dìtiězhàn D chūkǒu",
+      "english": "at Exit D of the metro station"
+     }
+    ]
+   },
+   {
+    "id": "science-museum",
+    "emoji": "🔭",
+    "hanzi": "科技馆",
+    "pinyin": "Kējìguǎn",
+    "english": "Science Museum",
+    "spots": [
+     {
+      "id": "science-door",
+      "hanzi": "科技馆门口",
+      "pinyin": "kējìguǎn ménkǒu",
+      "english": "outside the science museum"
+     },
+     {
+      "id": "science-hall",
+      "hanzi": "一楼大厅",
+      "pinyin": "yī lóu dàtīng",
+      "english": "in the hall on the ground floor"
+     }
+    ]
+   },
+   {
+    "id": "east-mall",
+    "emoji": "🛍",
+    "hanzi": "东方商场",
+    "pinyin": "Dōngfāng Shāngchǎng",
+    "english": "Eastern Mall",
+    "spots": [
+     {
+      "id": "mall-door",
+      "hanzi": "商场门口",
+      "pinyin": "shāngchǎng ménkǒu",
+      "english": "outside the mall"
+     },
+     {
+      "id": "mall-cafe",
+      "hanzi": "一楼咖啡店",
+      "pinyin": "yī lóu kāfēidiàn",
+      "english": "in the café on the ground floor"
+     },
+     {
+      "id": "mall-metro",
+      "hanzi": "地铁站A出口",
+      "pinyin": "dìtiězhàn A chūkǒu",
+      "english": "at Exit A of the metro station"
+     }
+    ]
+   },
+   {
+    "id": "walk-street",
+    "emoji": "🚶",
+    "hanzi": "步行街",
+    "pinyin": "Bùxíngjiē",
+    "english": "the pedestrian street",
+    "spots": [
+     {
+      "id": "street-crossing",
+      "hanzi": "路口",
+      "pinyin": "lùkǒu",
+      "english": "at the crossing"
+     },
+     {
+      "id": "street-clock",
+      "hanzi": "大钟下面",
+      "pinyin": "dà zhōng xiàmiàn",
+      "english": "under the big clock"
+     }
+    ]
+   }
+  ],
+  "things": [
+   {
+    "id": "umbrella",
+    "emoji": "☂️",
+    "hanzi": "伞",
+    "pinyin": "sǎn",
+    "english": "an umbrella",
+    "why": {
+     "hanzi": "天气预报说会下雨",
+     "pinyin": "tiānqì yùbào shuō huì xià yǔ",
+     "english": "the forecast says rain"
+    }
+   },
+   {
+    "id": "jacket",
+    "emoji": "🧥",
+    "hanzi": "外套",
+    "pinyin": "wàitào",
+    "english": "a jacket",
+    "why": {
+     "hanzi": "天气预报说会降温",
+     "pinyin": "tiānqì yùbào shuō huì jiàngwēn",
+     "english": "the forecast says it’ll get colder"
+    }
+   },
+   {
+    "id": "student-card",
+    "emoji": "🎓",
+    "hanzi": "学生证",
+    "pinyin": "xuéshēngzhèng",
+    "english": "their student card",
+    "why": {
+     "hanzi": "学生票便宜一半",
+     "pinyin": "xuéshēng piào piányi yíbàn",
+     "english": "student tickets are half price"
+    },
+    "plans": [
+     "film",
+     "museum"
+    ]
+   },
+   {
+    "id": "id-card",
+    "emoji": "🪪",
+    "hanzi": "身份证",
+    "pinyin": "shēnfènzhèng",
+    "english": "their ID card",
+    "why": {
+     "hanzi": "进门要看身份证",
+     "pinyin": "jìn mén yào kàn shēnfènzhèng",
+     "english": "they check ID at the door"
+    },
+    "plans": [
+     "museum"
+    ]
+   },
+   {
+    "id": "water",
+    "emoji": "💧",
+    "hanzi": "水",
+    "pinyin": "shuǐ",
+    "english": "some water",
+    "why": {
+     "hanzi": "我们要走很多路",
+     "pinyin": "wǒmen yào zǒu hěn duō lù",
+     "english": "we’ll walk a lot"
+    },
+    "plans": [
+     "park",
+     "shopping",
+     "museum"
+    ]
+   },
+   {
+    "id": "cash",
+    "emoji": "🪙",
+    "hanzi": "零钱",
+    "pinyin": "língqián",
+    "english": "some small change",
+    "why": {
+     "hanzi": "那儿只收现金",
+     "pinyin": "nàr zhǐ shōu xiànjīn",
+     "english": "they only take cash there"
+    },
+    "plans": [
+     "hotpot",
+     "park"
+    ]
+   },
+   {
+    "id": "power-bank",
+    "emoji": "🔋",
+    "hanzi": "充电宝",
+    "pinyin": "chōngdiànbǎo",
+    "english": "a power bank",
+    "why": {
+     "hanzi": "我们要玩一天",
+     "pinyin": "wǒmen yào wán yì tiān",
+     "english": "we’ll be out all day"
+    },
+    "plans": [
+     "shopping",
+     "park"
+    ]
+   }
+  ],
+  "busy": [
+   {
+    "hanzi": "上课",
+    "pinyin": "shàngkè",
+    "english": "class"
+   },
+   {
+    "hanzi": "加班",
+    "pinyin": "jiābān",
+    "english": "working late"
+   },
+   {
+    "hanzi": "开会",
+    "pinyin": "kāihuì",
+    "english": "a meeting"
+   },
+   {
+    "hanzi": "看牙医",
+    "pinyin": "kàn yáyī",
+    "english": "the dentist"
+   },
+   {
+    "hanzi": "健身",
+    "pinyin": "jiànshēn",
+    "english": "the gym"
+   },
+   {
+    "hanzi": "陪妈妈",
+    "pinyin": "péi māma",
+    "english": "time with Mum"
+   },
+   {
+    "hanzi": "上钢琴课",
+    "pinyin": "shàng gāngqín kè",
+    "english": "a piano lesson"
+   },
+   {
+    "hanzi": "同事聚餐",
+    "pinyin": "tóngshì jùcān",
+    "english": "dinner with colleagues"
+   },
+   {
+    "hanzi": "打篮球",
+    "pinyin": "dǎ lánqiú",
+    "english": "basketball"
+   }
+  ],
+  "levels": [
+   {
+    "title": {
+     "hanzi": "约朋友",
+     "pinyin": "yuē péngyou",
+     "english": "Make a plan"
+    },
+    "days": "week",
+    "spot": false,
+    "bring": "never",
+    "clash": false,
+    "patterns": [
+     "plain",
+     "plain",
+     "two_times"
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "在哪儿见？",
+     "pinyin": "Zài nǎr jiàn?",
+     "english": "Where shall we meet?"
+    },
+    "days": "week",
+    "spot": true,
+    "bring": "never",
+    "clash": true,
+    "patterns": [
+     "day_clash",
+     "time_clash"
+    ]
+   },
+   {
+    "title": {
+     "hanzi": "下个星期见",
+     "pinyin": "xià gè xīngqī jiàn",
+     "english": "See you next week"
+    },
+    "days": "relative",
+    "spot": true,
+    "bring": "always",
+    "clash": true,
+    "patterns": [
+     "day_clash",
+     "time_clash",
+     "two_times",
+     "range",
+     "weekend"
+    ]
+   }
+  ],
+  "inviter_phrases": [
+   {
+    "hanzi": "你什么时候有空？",
+    "pinyin": "Nǐ shénme shíhou yǒu kòng?",
+    "english": "When are you free?"
+   },
+   {
+    "hanzi": "我们一起去看电影吧！",
+    "pinyin": "Wǒmen yìqǐ qù kàn diànyǐng ba!",
+    "english": "Let’s go and see a film!"
+   },
+   {
+    "hanzi": "星期六下午你有空吗？",
+    "pinyin": "Xīngqīliù xiàwǔ nǐ yǒu kòng ma?",
+    "english": "Are you free on Saturday afternoon?"
+   },
+   {
+    "hanzi": "三点怎么样？",
+    "pinyin": "Sān diǎn zěnmeyàng?",
+    "english": "How about three o’clock?"
+   },
+   {
+    "hanzi": "那天不行的话，星期天也可以。",
+    "pinyin": "Nà tiān bù xíng de huà, xīngqītiān yě kěyǐ.",
+    "english": "If that day doesn’t work, Sunday is fine too."
+   },
+   {
+    "hanzi": "我们在哪儿见？",
+    "pinyin": "Wǒmen zài nǎr jiàn?",
+    "english": "Where shall we meet?"
+   },
+   {
+    "hanzi": "我们在地铁站A出口见吧。",
+    "pinyin": "Wǒmen zài dìtiězhàn A chūkǒu jiàn ba.",
+    "english": "Let’s meet at Exit A of the metro station."
+   },
+   {
+    "hanzi": "下午都可以。",
+    "pinyin": "Xiàwǔ dōu kěyǐ.",
+    "english": "Any time in the afternoon is fine."
+   },
+   {
+    "hanzi": "记得带伞。",
+    "pinyin": "Jìde dài sǎn.",
+    "english": "Remember to bring an umbrella."
+   },
+   {
+    "hanzi": "好，不见不散！",
+    "pinyin": "Hǎo, bú jiàn bú sàn!",
+    "english": "Great — see you there!"
+   }
+  ],
+  "friend_phrases": [
+   {
+    "hanzi": "好啊！哪天？",
+    "pinyin": "Hǎo a! Nǎ tiān?",
+    "english": "Sure! Which day?"
+   },
+   {
+    "hanzi": "几点？",
+    "pinyin": "Jǐ diǎn?",
+    "english": "What time?"
+   },
+   {
+    "hanzi": "那天我有事。",
+    "pinyin": "Nà tiān wǒ yǒu shì.",
+    "english": "I’m busy that day."
+   },
+   {
+    "hanzi": "那天我不行，星期天可以吗？",
+    "pinyin": "Nà tiān wǒ bù xíng, xīngqītiān kěyǐ ma?",
+    "english": "That day doesn’t work for me — is Sunday OK?"
+   },
+   {
+    "hanzi": "三点我要上课，改到五点吧。",
+    "pinyin": "Sān diǎn wǒ yào shàngkè, gǎi dào wǔ diǎn ba.",
+    "english": "I have class at three — let’s make it five."
+   },
+   {
+    "hanzi": "我们在哪儿见？",
+    "pinyin": "Wǒmen zài nǎr jiàn?",
+    "english": "Where shall we meet?"
+   },
+   {
+    "hanzi": "在门口见还是在里面见？",
+    "pinyin": "Zài ménkǒu jiàn háishi zài lǐmiàn jiàn?",
+    "english": "Meet outside or inside?"
+   },
+   {
+    "hanzi": "要带什么吗？",
+    "pinyin": "Yào dài shénme ma?",
+    "english": "Should I bring anything?"
+   },
+   {
+    "hanzi": "你是说下个星期三吗？",
+    "pinyin": "Nǐ shì shuō xià gè xīngqīsān ma?",
+    "english": "You mean next Wednesday?"
+   },
+   {
+    "hanzi": "我确认一下：星期六下午三点，电影院门口见。",
+    "pinyin": "Wǒ quèrèn yíxià: xīngqīliù xiàwǔ sān diǎn, diànyǐngyuàn ménkǒu jiàn.",
+    "english": "Let me check: Saturday at 3 pm, outside the cinema."
+   },
+   {
+    "hanzi": "好的，不见不散！",
+    "pinyin": "Hǎo de, bú jiàn bú sàn!",
+    "english": "OK — see you there!"
    }
   ]
  }

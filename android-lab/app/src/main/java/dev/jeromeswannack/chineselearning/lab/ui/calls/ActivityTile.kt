@@ -141,7 +141,7 @@ data class ActivityActions(
 )
 
 /** Kinds whose solo view shows both sides at once (no "viewing as" switch). */
-private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO, ActivityKinds.SHOWME, ActivityKinds.TWENTY, ActivityKinds.SHOP, ActivityKinds.DRAW)
+private val BOTH_SIDES = setOf(ActivityKinds.ARRANGE, ActivityKinds.BOOKING, ActivityKinds.NUMBERS, ActivityKinds.ERRAND, ActivityKinds.HAGGLE, ActivityKinds.BILL, ActivityKinds.SCENARIO, ActivityKinds.SHOWME, ActivityKinds.TWENTY, ActivityKinds.SHOP, ActivityKinds.DRAW, ActivityKinds.MEET)
 
 /** The room the activity tile leaves at its top for the faces box in a top corner (render-only, like the web's CallTiles). */
 val LocalActivityInsetTop = compositionLocalOf { 0.dp }
@@ -298,6 +298,7 @@ fun ActivityTile(
                                 ActivityKinds.TWENTY -> TwentyBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.SHOP -> ShopBody(v.s, v.me, v.role, v.actions, wide)
                                 ActivityKinds.DRAW -> DrawBody(v.s, v.me, v.role, v.actions, wide)
+                                ActivityKinds.MEET -> MeetBody(v.s, v.me, v.role, v.actions, wide)
                                 in ActivityKinds.WEB_ONLY -> WebOnlyBody(v)
                                 else -> UnknownBody(v)
                             }
@@ -361,12 +362,12 @@ private fun ActivityHeader(v: ActivityView, solo: Boolean, onViewAs: (String) ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else if (s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.TWENTY || s.spec.kind == ActivityKinds.SHOP || s.spec.kind == ActivityKinds.DRAW) s.spec.emoji ?: info?.icon ?: "🎲" else info?.icon ?: "🎲", fontSize = 20.sp)
+        Text(if (s.spec.kind == ActivityKinds.ERRAND && s.spec.venue == "hotel") "🏨" else if (s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.TWENTY || s.spec.kind == ActivityKinds.SHOP || s.spec.kind == ActivityKinds.DRAW || s.spec.kind == ActivityKinds.MEET) s.spec.emoji ?: info?.icon ?: "🎲" else info?.icon ?: "🎲", fontSize = 20.sp)
         Column(Modifier.weight(1f)) {
             Text(s.spec.title, color = Lab.colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(progressLabel(s), color = Lab.colors.muted, fontSize = 11.sp, maxLines = 1)
         }
-        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS || s.spec.kind == ActivityKinds.ERRAND || s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.DRAW) {
+        if (s.spec.kind == ActivityKinds.ARRANGE || s.spec.kind == ActivityKinds.BOOKING || s.spec.kind == ActivityKinds.NUMBERS || s.spec.kind == ActivityKinds.ERRAND || s.spec.kind == ActivityKinds.SCENARIO || s.spec.kind == ActivityKinds.SHOWME || s.spec.kind == ActivityKinds.DRAW || s.spec.kind == ActivityKinds.MEET) {
             // Arrange the room / Book by phone / Numbers score things / details / numbers, not rounds.
             val t = if (s.spec.kind == ActivityKinds.ARRANGE) dev.jeromeswannack.chineselearning.lab.core.calls.ArrangeRoom.tally(s.results).let { it.right to it.total }
             else if (s.spec.kind == ActivityKinds.NUMBERS) dev.jeromeswannack.chineselearning.lab.core.calls.Numbers.tally(s.results).let { it.right to it.total }
@@ -445,6 +446,7 @@ internal fun roleBadgeIcon(kind: String, role: String): String = when (kind) {
     ActivityKinds.TWENTY -> if (role == "a") "🤔" else "🤫"
     ActivityKinds.SHOP -> if (role == "a") "🛍" else "🏪"
     ActivityKinds.DRAW -> if (role == "a") "🗣" else "✏️"
+    ActivityKinds.MEET -> if (role == "a") "🙋" else "📅"
     else -> "🎲"
 }
 
@@ -1256,6 +1258,9 @@ private fun DoneBody(v: ActivityView) {
     }
     else if (sum.shop != null) sum.shop?.let { sh ->
         Text("${sh.done} / ${sh.rounds} trip${if (sh.rounds == 1) "" else "s"} with everything within budget · ${sh.avgOff}% off on average", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
+    }
+    else if (sum.meet != null) sum.meet?.let { mt ->
+        Text("${mt.fieldsRight} / ${mt.fieldsTotal} details agreed right${if (mt.clashes > 0) " · ${mt.clashesSolved} / ${mt.clashes} diary clash${if (mt.clashes == 1) "" else "es"} sorted out" else ""}", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))
     }
     else if (sum.draw != null) sum.draw?.let { dw ->
         Text("${dw.right} / ${dw.total} right over ${dw.rounds} picture${if (dw.rounds == 1) "" else "s"}", color = Right, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("activity-done-score"))

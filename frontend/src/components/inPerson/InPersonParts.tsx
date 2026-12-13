@@ -178,6 +178,8 @@ export function GameResult({ summary, stars }: { summary: ActivitySummary | null
             ? `${summary.shop.done} / ${summary.shop.rounds} within budget · ${summary.shop.avg_off}% off`
             : summary.draw
               ? `${summary.draw.right} / ${summary.draw.total} drawn right`
+            : summary.meet
+              ? `${summary.meet.fields_right} / ${summary.meet.fields_total} agreed right`
           : summary.showme
             ? `${summary.showme.right} / ${summary.showme.total} done right`
             : summary.scored > 0 ? `${summary.correct} / ${summary.scored} right` : `${summary.played} of ${summary.total_rounds} rounds played`}
