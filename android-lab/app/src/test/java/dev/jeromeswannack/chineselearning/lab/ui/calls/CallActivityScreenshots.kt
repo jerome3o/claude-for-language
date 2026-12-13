@@ -494,6 +494,39 @@ class CallActivityScreenshots : LabScreenshotTest() {
     @Config(qualifiers = TALL)
     @Test fun drawResult() = shot("lab-act-108-draw-result-student", S, drawn)
 
+    // ---- 📍 let's meet (约个时间见面): the student invites (A), the tutor is the friend (B)
+    private val LM = dev.jeromeswannack.chineselearning.lab.core.calls.LetsMeet
+    private fun ActivitySession.write(form: Map<String, String>): ActivitySession {
+        var s = this
+        for ((f, v) in form) s = s.byRole("b", ActivityAction.BookingSet(f, v))
+        return s
+    }
+    private val meet = start("meet-friend")
+    /** Level 2 (always a diary clash): the friend writes the busy first suggestion — the ⚠ shows. */
+    private val meetClash: ActivitySession by lazy {
+        val s = meet.write(LM.solution(LM.dealOf(meet)!!)).byRole("b", ActivityAction.Reveal).byRole("b", ActivityAction.Next)
+        val d = LM.dealOf(s)!!
+        val first = d.combos.first()
+        s.write(mapOf("day" to "${first.day}", "time" to first.times.first(), "place" to d.place))
+    }
+    /** …then picks the wrong spot and confirms: ✗ busy, ✗ spot, ✓ the rest. */
+    private val meetChecked: ActivitySession by lazy {
+        val d = LM.dealOf(meetClash)!!
+        val other = LM.place(meetClash.spec, d.place)!!.spots.first { it.id != d.spot }.id
+        meetClash.write(mapOf("spot" to other)).byRole("b", ActivityAction.Reveal)
+    }
+
+    @Test fun meetInviter() = shot("lab-act-110-meet-inviter-student", S, meet)
+    @Config(qualifiers = TALL)
+    @Test fun meetFriend() = shot("lab-act-111-meet-friend-tutor", T, meet.write(mapOf("day" to LM.solution(LM.dealOf(meet)!!).getValue("day"))))
+    @Config(qualifiers = TALL)
+    @Test fun meetClashFriend() = shot("lab-act-112-meet-clash-friend-tutor", T, meetClash)
+    @Config(qualifiers = TALL)
+    @Test fun meetResult() = shot("lab-act-113-meet-result-student", S, meetChecked)
+    @Test fun meetMenu() = shoot("lab-act-114-meet-games-search") {
+        LabCard { Column(Modifier.verticalScroll(rememberScrollState())) { ActivityPickerSheet(null, bests = bests, initialQuery = "见面") {} } }
+    }
+
     private companion object {
         /** A tall phone, to see a whole tile in one picture. */
         const val TALL = "w412dp-h1900dp-xxhdpi"

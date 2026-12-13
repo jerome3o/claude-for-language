@@ -62,7 +62,9 @@ games menu shows here too.
   (the guest runs the shop: types the names and prices of the real things on the table; the host buys from the list
   and haggles — `shop_item` / `shop_remove` / `shop_offer` / `shop_deal` / `shop_assign`) and ✏️ **Draw what I say** (the
   host describes the scene, the guest draws it with a finger — `draw_stroke { c, p }` with a size-capped `points` field,
-  `draw_undo` / `draw_clear`, `draw_tick { item, on }`). The page is never wider
+  `draw_undo` / `draw_clear`, `draw_tick { item, on }`) and 📍 **Let's meet** (the host invites with the plan card; the
+  guest's page is the friend — the diary, the places and the form, `booking_set { field, value }` like Book by phone,
+  ✓ Confirm — the result line says "3 / 3 agreed right"). The page is never wider
   than the phone, however long the game's title (`.ip-page` width 100 %, min-width 0).
 - **Live games**: 🛋️ Arrange the room's moves are ordinary actions (the room's move budget throttles them); 🧭 the city
   walk's walker pose (`pose { session_id, p }`, ~10 Hz) is relayed to the other phone exactly as the CallRoom does it
