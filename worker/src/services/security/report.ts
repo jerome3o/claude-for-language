@@ -13,13 +13,15 @@
  */
 import { PROBE_KINDS, addDays, utcDay, type SecurityKind } from '@shared/security/log';
 import { accessRequestSpamReason } from '@shared/security/accessRequestSpam';
+import { GOOGLE_ASNS, MICROSOFT_ASNS, isRealCodeGuess, knownTrafficSource, type KnownTrafficSource } from '@shared/security/knownTraffic';
 import type { Env } from '../../types';
 import { dailyCostCap } from '../../middleware/cost-guard';
 import { sendEmail } from '../email';
 import { loadTtsConfig } from '../tts/config';
 import { providerStatuses } from '../../routes/audio-settings';
 import { LEGACY_WEB_ORIGIN } from '../hosts';
-import { renderReportHtml, renderReportText, reportSubject } from './report-render';
+import { knownTrafficWhat, renderReportHtml, renderReportText, reportSubject } from './report-render';
+import { cleanErrorText } from './middleware';
 
 export { renderReportHtml, renderReportText, reportSubject } from './report-render';
 
@@ -74,6 +76,19 @@ export interface TrendMetric {
   /** One value per day of the window (oldest first); `prev_daily` the same for the window before. */
   daily: number[];
   prev_daily: number[];
+  /** A security-log number while the log has no data for the window before (it did not exist yet): no comparison. */
+  no_baseline: boolean;
+}
+
+/** One known source's rows (shared/security/knownTraffic.ts), counted apart instead of flagged. */
+export interface KnownTrafficLine {
+  source: KnownTrafficSource;
+  label: string;
+  count: number;
+  prev: number;
+  ips: number;
+  networks: string[];
+  kinds: { kind: string; count: number }[];
 }
 
 export interface SecurityReport {
@@ -83,10 +98,20 @@ export interface SecurityReport {
   app_url: string;
   /** The "Key numbers" (KEY_METRICS order). */
   trends: TrendMetric[];
+  /**
+   * Whether the window before can be compared with: the security log's first day, and whether it holds anything
+   * for the window before (false the first week after the log was added — "no data last week", never "up from 0").
+   */
+  baseline: { security_log_since: string | null; prev_has_security_log: boolean };
+  /** Play's pre-launch robot, CI runners…: left out of the key numbers, probing and flags, counted here. */
+  known_traffic: KnownTrafficLine[];
   health: {
     requests: { total: number; prev_total: number; by_class: Record<string, number>; errors_5xx: number; prev_errors_5xx: number; error_rate_pct: number };
-    top_5xx_routes: { route: string; count: number }[];
+    /** `error`: the latest thrown error's class on that route (`detail.error` of http.5xx, cleaned at write time). */
+    top_5xx_routes: { route: string; count: number; error: string | null }[];
     job_failures: { job: string; failed: number }[];
+    /** Distinct error texts of the sentence-set jobs that gave up (cleaned: no quoted text, numbers or learner text). */
+    sentence_job_errors: { error: string; count: number }[];
     tts: { providers: TtsProviderLine[] | null; clip_failures_waiting: number | null };
     ai: {
       spend_usd: number;
@@ -97,7 +122,10 @@ export interface SecurityReport {
       max_user_day: { who: string; day: string; usd: number } | null;
     };
     cost_guard_trips: { reason: string; who: string; count: number }[];
+    /** Real crashes only (`crashKind`): uncaught exceptions, freezes, crash / native crash / ANR exit records. */
     crashes: { client: string; count: number }[];
+    /** Android ending the app for its own reasons (low memory, freezer, signaled, other…): sent by older Lab builds, not crashes. */
+    system_kills: { reason: string; count: number }[];
     errors_shown: number;
     log_overflow: { kind: string; count: number }[];
   };
@@ -108,6 +136,8 @@ export interface SecurityReport {
     access_requests: { email: string; attempts: number; status: string; country: string | null; last_seen_at: string }[];
     /** Requests of the generated bot shape seen in the window (shared/security/accessRequestSpam.ts): counted, not listed. */
     access_requests_likely_bots: number;
+    /** Unverified requests (an address only typed into the e-mail-code form) typed only by known traffic: counted, not listed. */
+    access_requests_robot_typed: number;
     refused_sign_ins: { reason: string; count: number }[];
     invites_created: number;
     invites_used: number;
@@ -143,6 +173,8 @@ export const FLAG_RULES = {
   errorRateMinRequests: 200,
   mcpOauthFailures: 5,
   scannerSpikeMin: 100,
+  /** A blocked CSP host is flagged only when this many different people / IPs hit it (one is usually an extension). */
+  cspHostMinSources: 2,
   aiCapShare: 0.8,
 };
 
@@ -154,23 +186,29 @@ export const FAILED_SIGNIN_KINDS: SecurityKind[] = [
 ];
 const UNAUTHORIZED_KINDS: SecurityKind[] = ['auth.no_session', 'auth.invalid_session'];
 
+/** How each known traffic source is named in the e-mail. */
+export const KNOWN_TRAFFIC_LABEL: Record<KnownTrafficSource, string> = {
+  play_prelaunch_robot: "Google Play's pre-launch robot",
+  ci_runner: 'CI test runners',
+};
+
 /**
  * The e-mail's "Key numbers", in order: what each row is, its group and which way is good. The values come from
  * `buildSecurityReport` (one per-day query per source, both windows at once). A new row = a line here + its series there.
  */
-export const KEY_METRICS: { key: string; label: string; group: string; better: TrendBetter; unit: 'count' | 'usd' }[] = [
-  { key: 'active_users', label: 'Active people', group: 'Use & health', better: 'higher', unit: 'count' },
-  { key: 'requests', label: 'Requests', group: 'Use & health', better: 'neutral', unit: 'count' },
-  { key: 'errors_5xx', label: '5xx errors', group: 'Use & health', better: 'lower', unit: 'count' },
-  { key: 'auth_401', label: '401s', group: 'Use & health', better: 'lower', unit: 'count' },
-  { key: 'failed_jobs', label: 'Failed jobs', group: 'Use & health', better: 'lower', unit: 'count' },
-  { key: 'crashes', label: 'Crashes', group: 'Use & health', better: 'lower', unit: 'count' },
-  { key: 'ai_cost', label: 'AI cost', group: 'Use & health', better: 'lower', unit: 'usd' },
-  { key: 'sign_ins', label: 'Sign-ins', group: 'Access & security', better: 'neutral', unit: 'count' },
-  { key: 'failed_sign_ins', label: 'Failed sign-ins', group: 'Access & security', better: 'lower', unit: 'count' },
-  { key: 'access_requests', label: 'Access requests', group: 'Access & security', better: 'neutral', unit: 'count' },
-  { key: 'csp', label: 'CSP reports', group: 'Access & security', better: 'lower', unit: 'count' },
-  { key: 'scanner_hits', label: 'Scanner hits', group: 'Access & security', better: 'lower', unit: 'count' },
+export const KEY_METRICS: { key: string; label: string; group: string; better: TrendBetter; unit: 'count' | 'usd'; source: 'security_log' | 'app' }[] = [
+  { key: 'active_users', label: 'Active people', group: 'Use & health', better: 'higher', unit: 'count', source: 'app' },
+  { key: 'requests', label: 'Requests', group: 'Use & health', better: 'neutral', unit: 'count', source: 'security_log' },
+  { key: 'errors_5xx', label: '5xx errors', group: 'Use & health', better: 'lower', unit: 'count', source: 'security_log' },
+  { key: 'auth_401', label: '401s', group: 'Use & health', better: 'lower', unit: 'count', source: 'security_log' },
+  { key: 'failed_jobs', label: 'Failed jobs', group: 'Use & health', better: 'lower', unit: 'count', source: 'app' },
+  { key: 'crashes', label: 'Crashes', group: 'Use & health', better: 'lower', unit: 'count', source: 'app' },
+  { key: 'ai_cost', label: 'AI cost', group: 'Use & health', better: 'lower', unit: 'usd', source: 'app' },
+  { key: 'sign_ins', label: 'Sign-ins', group: 'Access & security', better: 'neutral', unit: 'count', source: 'security_log' },
+  { key: 'failed_sign_ins', label: 'Failed sign-ins', group: 'Access & security', better: 'lower', unit: 'count', source: 'security_log' },
+  { key: 'access_requests', label: 'Access requests', group: 'Access & security', better: 'neutral', unit: 'count', source: 'app' },
+  { key: 'csp', label: 'CSP reports', group: 'Access & security', better: 'lower', unit: 'count', source: 'security_log' },
+  { key: 'scanner_hits', label: 'Scanner hits', group: 'Access & security', better: 'lower', unit: 'count', source: 'security_log' },
 ];
 
 /**
@@ -182,16 +220,37 @@ export const KEY_METRICS: { key: string; label: string; group: string; better: T
  */
 export const KNOWN_BENIGN_CSP_HOSTS = ['static.cloudflareinsights.com'] as const;
 
-/** Is this CSP log row's `path_class` ("<directive> <blocked origin>") a known, harmless block? Pure. */
+/**
+ * App bundles whose keyword blocks (eval / inline, path_class "<directive> <keyword> via <bundle>", routes/csp-report.ts)
+ * are known and harmless:
+ * - eruda: the opt-in debug console (Settings → debug tools); it evaluates what you type, which the CSP blocks on purpose.
+ */
+export const KNOWN_BENIGN_CSP_BUNDLES = ['eruda'] as const;
+
+/** Is this CSP log row's `path_class` ("<directive> <blocked origin>[ via <bundle>]") a known, harmless block? Pure. */
 export function isKnownBenignCsp(pathClass: string): boolean {
-  const blocked = pathClass.trim().split(/\s+/)[1] ?? '';
-  let host = blocked.toLowerCase();
+  const parts = pathClass.trim().split(/\s+/);
+  const blocked = parts[1] ?? '';
+  if (parts[2] === 'via' && (KNOWN_BENIGN_CSP_BUNDLES as readonly string[]).includes((parts[3] ?? '').toLowerCase())) return true;
+  return (KNOWN_BENIGN_CSP_HOSTS as readonly string[]).includes(cspBlockedHost(blocked) ?? '');
+}
+
+/** The host a CSP block names ("https://cdn.example/x.js" → "cdn.example"), or null for a keyword (inline, eval, data…). Pure. */
+export function cspBlockedHost(blocked: string): string | null {
   try {
-    host = new URL(blocked).hostname.toLowerCase();
+    const u = new URL(blocked);
+    return u.hostname ? u.hostname.toLowerCase() : null;
   } catch {
-    /* not a URL ('inline', 'data', 'eval'…): never a known host */
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(blocked) ? blocked.toLowerCase() : null;
   }
-  return (KNOWN_BENIGN_CSP_HOSTS as readonly string[]).includes(host);
+}
+
+/**
+ * A CSP path class as the e-mail shows it: origins without their scheme ("font-src https://cdn.example" →
+ * "font-src cdn.example"), so mail clients don't turn a blocked — possibly hostile — host into a link. Pure.
+ */
+export function cspDisplay(pathClass: string): string {
+  return pathClass.replace(/\b[a-z][a-z0-9+.-]*:\/\//gi, '').replace(/\/(?=\s|$)/g, '');
 }
 
 /** The window ending on `toDay` (inclusive) and the same length before it. */
@@ -222,9 +281,46 @@ async function one<T>(db: D1Database, sql: string, ...params: unknown[]): Promis
 const num = (v: unknown): number => Number(v) || 0;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-/** Job tables whose rows end 'failed' / 'error': [label, table, time column]. A query that fails is skipped. */
-const JOB_TABLES: [string, string, string][] = [
-  ['audio lessons', 'audio_lessons', 'COALESCE(updated_at, created_at)'],
+/** Exit-record reasons (Lab CrashLog.kt `reasonName`) that are our bug: counted as crashes. */
+export const CRASH_EXIT_REASONS = ['crash', 'crash_native', 'anr'];
+/** Exit-record reasons that are Android ending the app for its own reasons (Lab CrashLog.kt `SYSTEM_KILLS`): never crashes. */
+export const SYSTEM_KILL_REASONS = ['low_memory', 'signaled', 'other', 'freezer', 'unknown', 'dependency_died'];
+
+/**
+ * What a `crash_reports` row is. Pure. A crash: an uncaught exception, a main-thread freeze, or a system exit record
+ * (`exit_info`) of a crash / native crash / ANR. A system kill: an exit record of Android freeing memory (older Lab
+ * builds still send these). Anything else (a crash screen the person sent on, an exit reason we don't count) is neither.
+ */
+export function crashKind(source: string | null | undefined, reason: string | null | undefined): 'crash' | 'system_kill' | 'other' {
+  const s = String(source ?? '').toLowerCase();
+  const r = String(reason ?? '').toLowerCase();
+  if (s === 'uncaught' || s === 'freeze') return 'crash';
+  if (s === 'exit_info') return CRASH_EXIT_REASONS.includes(r) ? 'crash' : SYSTEM_KILL_REASONS.includes(r) ? 'system_kill' : 'other';
+  return 'other';
+}
+
+/** A sentence-set job only counts as failed once it gave up: below this many attempts it retries by itself. */
+export const SENTENCE_JOB_GIVE_UP_ATTEMPTS = 3;
+
+/**
+ * An audio lesson that failed and was replaced: a LATER lesson of the same person, from the same source, is ready.
+ * Same source = the same video lesson / call (a composed recap), else the same request (format + input), or — for the
+ * first audio lessons — the same deck / lesson note. Used as `NOT (…)` on the failed row `t`.
+ */
+const AUDIO_LESSON_REPLACED = `EXISTS (SELECT 1 FROM audio_lessons b WHERE b.user_id = t.user_id AND b.status IN ('ready', 'done')
+    AND COALESCE(b.created_at, '') > COALESCE(t.created_at, '') AND (
+      (json_valid(t.input_json) AND json_extract(t.input_json, '$.source.call_id') IS NOT NULL AND json_valid(b.input_json) AND json_extract(b.input_json, '$.source.call_id') = json_extract(t.input_json, '$.source.call_id'))
+      OR (json_valid(t.input_json) AND json_extract(t.input_json, '$.source.lesson_id') IS NOT NULL AND json_valid(b.input_json) AND json_extract(b.input_json, '$.source.lesson_id') = json_extract(t.input_json, '$.source.lesson_id'))
+      OR (t.input_json IS NOT NULL AND b.input_json = t.input_json AND b.format IS t.format)
+      OR (t.input_json IS NULL AND t.lesson_note_id IS NOT NULL AND b.lesson_note_id = t.lesson_note_id)
+      OR (t.input_json IS NULL AND t.lesson_note_id IS NULL AND t.deck_id IS NOT NULL AND b.deck_id = t.deck_id)))`;
+
+/**
+ * Job tables whose rows end 'failed' / 'error': [label, table, time column, extra condition on the failed row `t`].
+ * A query that fails is skipped. Sentence-set jobs have their own query (gave up only; first sets and top-ups apart).
+ */
+const JOB_TABLES: [string, string, string, string?][] = [
+  ['audio lessons', 'audio_lessons', 'COALESCE(updated_at, created_at)', `NOT ${AUDIO_LESSON_REPLACED}`],
   ['readers', 'graded_readers', 'created_at'],
   ['picture hunts', 'picture_hunts', 'COALESCE(updated_at, created_at)'],
   ['quests', 'quests', 'created_at'],
@@ -233,7 +329,6 @@ const JOB_TABLES: [string, string, string][] = [
   ['watch videos', 'watch_videos', 'COALESCE(updated_at, created_at)'],
   ['my audio', 'user_audio', 'COALESCE(updated_at, created_at)'],
   ['clips', 'clips', 'COALESCE(updated_at, created_at)'],
-  ['sentence sets', 'note_sentence_jobs', 'COALESCE(updated_at, created_at)'],
   ['deck checks', 'deck_check_jobs', 'COALESCE(updated_at, created_at)'],
   ['explanation rewrites', 'explanation_rewrite_jobs', 'COALESCE(updated_at, created_at)'],
 ];
@@ -284,11 +379,30 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   const inWindow = (day: string) => dayIndex.get(day)?.prev === false;
   const [psFrom] = sqlBounds(pFrom, pTo);
 
+  // Is there anything to compare with? The first week after the log was added has nothing for the week before.
+  const logSince = (await one<{ d: string | null }>(db, `SELECT MIN(day) AS d FROM security_events`))?.d ?? null;
+  const prevHasLog = logSince !== null && logSince <= pTo;
+
+  // Known traffic (shared/security/knownTraffic.ts — Play's pre-launch robot, CI runners): network AND user agent.
+  // SQL narrows to Google / Microsoft network rows (a superset of the rule's network test); `knownTrafficSource`
+  // decides. Successful sign-ins are never set aside. Every per-visitor query below leaves these rows out
+  // (`notKnown`) and they are counted on their own "Known traffic" line instead.
+  const knownNetAsns = [...GOOGLE_ASNS, ...MICROSOFT_ASNS].map(Number).filter(Number.isInteger);
+  const known = (await all<{ id: number; day: string; kind: string; ip: string; email: string | null; asn: number | null; as_org: string | null; user_agent: string | null; n: number }>(db,
+    `SELECT id, day, kind, ip, email, asn, as_org, user_agent, count AS n FROM security_events
+      WHERE day BETWEEN ? AND ? AND ip != '' AND user_agent IS NOT NULL AND kind != 'signin.success'
+        AND (asn IN (${knownNetAsns.join(', ')}) OR lower(as_org) LIKE 'google%' OR lower(as_org) LIKE 'microsoft%')`, pFrom, to))
+    .map((r) => ({ ...r, source: knownTrafficSource(r) }))
+    .filter((r): r is typeof r & { source: KnownTrafficSource } => r.source !== null);
+  /** The known rows' ids, bound as ONE JSON parameter (any number of rows) to `notKnown`. */
+  const knownIds = JSON.stringify(known.map((r) => num(r.id)));
+  const notKnown = (alias = '') => `${alias}id NOT IN (SELECT value FROM json_each(?))`;
+
   // The security log: requests by status class, 401s, CSP, sign-ins, failed sign-ins, scanner hits.
   const dailyKinds: SecurityKind[] = ['http.request', 'csp.violation', 'signin.success', 'probe.not_found', ...UNAUTHORIZED_KINDS, ...FAILED_SIGNIN_KINDS];
   const secDaily = await all<{ day: string; kind: string; cls: string; n: number }>(db,
     `SELECT day, kind, CASE WHEN kind IN ('http.request', 'csp.violation') THEN path_class ELSE '' END AS cls, SUM(count) AS n
-       FROM security_events WHERE day BETWEEN ? AND ? AND kind IN (${dailyKinds.map(() => '?').join(', ')}) GROUP BY day, kind, cls`, pFrom, to, ...dailyKinds);
+       FROM security_events WHERE day BETWEEN ? AND ? AND kind IN (${dailyKinds.map(() => '?').join(', ')}) AND ${notKnown()} GROUP BY day, kind, cls`, pFrom, to, ...dailyKinds, knownIds);
   const byClass: Record<string, number> = {};
   let prevTotal = 0;
   let prev5xx = 0;
@@ -313,12 +427,20 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   // ── Health ──────────────────────────────────────────────────────────
   const total = Object.values(byClass).reduce((a, b) => a + b, 0);
   const errors5xx = byClass['5xx'] ?? 0;
-  const top5xx = (await all<{ route: string; n: number }>(db, `SELECT path_class AS route, SUM(count) AS n FROM security_events WHERE kind = 'http.5xx' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC, route LIMIT 5`, from, to)).map((r) => ({ route: r.route, count: num(r.n) }));
+  // Each top route with the latest error class it threw (`detail.error`, written by the middleware since Dec 2026).
+  const top5xx = (await all<{ route: string; n: number; error: string | null }>(db,
+    `SELECT s.path_class AS route, SUM(s.count) AS n,
+            (SELECT json_extract(e.detail, '$.error') FROM security_events e
+              WHERE e.kind = 'http.5xx' AND e.path_class = s.path_class AND e.day BETWEEN ? AND ? AND json_valid(e.detail) AND json_extract(e.detail, '$.error') IS NOT NULL
+              ORDER BY e.last_at DESC LIMIT 1) AS error
+       FROM security_events s WHERE s.kind = 'http.5xx' AND s.day BETWEEN ? AND ? GROUP BY s.path_class ORDER BY n DESC, route LIMIT 5`, from, to, from, to))
+    .map((r) => ({ route: r.route, count: num(r.n), error: r.error ? String(r.error).slice(0, 80) : null }));
 
   // Failed jobs per table and day, both windows (one query per table, as before).
   const jobFailures: { job: string; failed: number }[] = [];
-  for (const [label, table, col] of JOB_TABLES) {
-    const rows = await all<{ day: string; n: number }>(db, `SELECT substr(datetime(${col}), 1, 10) AS day, COUNT(*) AS n FROM ${table} WHERE status IN ('failed', 'error') AND datetime(${col}) >= ? AND datetime(${col}) < ? GROUP BY day`, psFrom, sTo);
+  for (const [label, table, col, extra] of JOB_TABLES) {
+    const c = col.replace(/\b(updated_at|created_at)\b/g, 't.$1');
+    const rows = await all<{ day: string; n: number }>(db, `SELECT substr(datetime(${c}), 1, 10) AS day, COUNT(*) AS n FROM ${table} t WHERE t.status IN ('failed', 'error') AND datetime(${c}) >= ? AND datetime(${c}) < ?${extra ? ` AND ${extra}` : ''} GROUP BY day`, psFrom, sTo);
     let failed = 0;
     for (const r of rows) {
       bump('failed_jobs', r.day, num(r.n));
@@ -326,6 +448,29 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
     }
     if (failed > 0) jobFailures.push({ job: label, failed });
   }
+  // Sentence-set jobs: failed only once they gave up (attempts ≥ 3: below that they retry by themselves); a failed
+  // top-up (the note already has a set) is counted apart from a failed first set; the error texts are listed.
+  const sentenceTime = `datetime(COALESCE(j.updated_at, j.created_at))`;
+  const sentenceFailed = `j.status = 'error' AND j.attempts >= ${SENTENCE_JOB_GIVE_UP_ATTEMPTS} AND ${sentenceTime} >= ? AND ${sentenceTime} < ?`;
+  const sentenceRows = await all<{ day: string; top_up: number; n: number }>(db,
+    `SELECT substr(${sentenceTime}, 1, 10) AS day,
+            CASE WHEN EXISTS (SELECT 1 FROM note_sentences ns WHERE ns.note_id = j.note_id AND ns.is_card = 0) THEN 1 ELSE 0 END AS top_up,
+            COUNT(*) AS n
+       FROM note_sentence_jobs j WHERE ${sentenceFailed} GROUP BY day, top_up`, psFrom, sTo);
+  const sentenceFailures = { first: 0, top_up: 0 };
+  for (const r of sentenceRows) {
+    bump('failed_jobs', r.day, num(r.n));
+    if (inWindow(r.day)) sentenceFailures[num(r.top_up) ? 'top_up' : 'first'] += num(r.n);
+  }
+  if (sentenceFailures.first) jobFailures.push({ job: 'sentence sets', failed: sentenceFailures.first });
+  if (sentenceFailures.top_up) jobFailures.push({ job: 'sentence top-ups', failed: sentenceFailures.top_up });
+  const sentenceErrorCounts = new Map<string, number>();
+  for (const r of await all<{ error: string | null; n: number }>(db,
+    `SELECT j.error, COUNT(*) AS n FROM note_sentence_jobs j WHERE ${sentenceFailed} GROUP BY j.error`, sFrom, sTo)) {
+    const text = (cleanErrorText(r.error ?? '') || 'no error text').slice(0, 80);
+    sentenceErrorCounts.set(text, (sentenceErrorCounts.get(text) ?? 0) + num(r.n));
+  }
+  const sentenceJobErrors = [...sentenceErrorCounts].map(([error, count]) => ({ error, count })).sort((a, b) => b.count - a.count || a.error.localeCompare(b.error));
 
   const tts = await (deps.tts ?? defaultTts)(env);
   const clipFailures = await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM tts_clip_failures`);
@@ -375,13 +520,23 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       WHERE s.kind = 'cost_guard.trip' AND s.day BETWEEN ? AND ? GROUP BY reason, who ORDER BY n DESC LIMIT 10`, from, to))
     .map((r) => ({ reason: r.reason, who: r.who ?? '?', count: num(r.n) }));
 
+  // Only real crashes count (`crashKind`); system kills from older Lab builds are counted apart, the rest left out.
   const crashByClient = new Map<string, number>();
-  for (const r of await all<{ client: string; day: string; n: number }>(db,
-    `SELECT client, substr(datetime(created_at), 1, 10) AS day, COUNT(*) AS n FROM crash_reports WHERE datetime(created_at) >= ? AND datetime(created_at) < ? GROUP BY client, day`, psFrom, sTo)) {
-    bump('crashes', r.day, num(r.n));
-    if (inWindow(r.day)) crashByClient.set(r.client, (crashByClient.get(r.client) ?? 0) + num(r.n));
+  const killsByReason = new Map<string, number>();
+  for (const r of await all<{ client: string; source: string | null; reason: string | null; day: string; n: number }>(db,
+    `SELECT client, source, reason, substr(datetime(created_at), 1, 10) AS day, COUNT(*) AS n FROM crash_reports
+      WHERE datetime(created_at) >= ? AND datetime(created_at) < ? GROUP BY client, source, reason, day`, psFrom, sTo)) {
+    const kind = crashKind(r.source, r.reason);
+    if (kind === 'crash') {
+      bump('crashes', r.day, num(r.n));
+      if (inWindow(r.day)) crashByClient.set(r.client, (crashByClient.get(r.client) ?? 0) + num(r.n));
+    } else if (kind === 'system_kill' && inWindow(r.day)) {
+      const reason = String(r.reason).toLowerCase();
+      killsByReason.set(reason, (killsByReason.get(reason) ?? 0) + num(r.n));
+    }
   }
   const crashes = [...crashByClient].map(([client, count]) => ({ client, count })).sort((a, b) => b.count - a.count || a.client.localeCompare(b.client));
+  const systemKills = [...killsByReason].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
   const overflow = (await all<{ kind: string; n: number }>(db, `SELECT path_class AS kind, SUM(count) AS n FROM security_events WHERE kind = 'log.overflow' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC`, from, to))
     .map((r) => ({ kind: r.kind, count: num(r.n) }));
 
@@ -391,50 +546,61 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   const signIns = (await all<{ method: string; n: number; users: number }>(db,
     `SELECT path_class AS method, SUM(count) AS n, COUNT(DISTINCT COALESCE(user_id, email)) AS users FROM security_events WHERE kind = 'signin.success' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC`, from, to))
     .map((r) => ({ method: r.method || 'unknown', count: num(r.n), users: num(r.users) }));
-  const seenRequests = await all<{ email: string; attempts: number; status: string; last_seen_at: string; country: string | null }>(db,
-    `SELECT a.email, a.attempts, a.status, a.last_seen_at,
+  const seenRequests = await all<{ email: string; attempts: number; status: string; last_seen_at: string; country: string | null; email_unverified: number | null }>(db,
+    `SELECT a.email, a.attempts, a.status, a.last_seen_at, a.email_unverified,
             (SELECT s.country FROM security_events s WHERE s.email = a.email AND s.kind IN ('signin.refused', 'mcp_oauth.failed') AND s.country IS NOT NULL ORDER BY s.last_at DESC LIMIT 1) AS country
        FROM access_requests a WHERE datetime(a.last_seen_at) >= ? AND datetime(a.last_seen_at) < ? ORDER BY a.last_seen_at DESC LIMIT 500`, sFrom, sTo);
-  // Likely bots (the generated address shape) are counted apart so they never crowd out a real person.
+  // Addresses typed by known traffic (Play's robot typing made-up addresses into e-mail-code sign-in) and by nobody else.
+  const knownEmails = [...new Set(known.map((r) => r.email).filter((e): e is string => !!e))];
+  const otherEmails = knownEmails.length
+    ? new Set((await all<{ email: string }>(db,
+      `SELECT DISTINCT email FROM security_events WHERE day BETWEEN ? AND ? AND email IN (SELECT value FROM json_each(?)) AND ${notKnown()}`,
+      pFrom, to, JSON.stringify(knownEmails), knownIds)).map((r) => r.email))
+    : new Set<string>();
+  const robotTypedEmails = new Set(knownEmails.filter((e) => !otherEmails.has(e)));
+  /** An address only typed into the e-mail-code form (never proven), and only ever by known traffic. */
+  const isRobotTyped = (r: { email: string; email_unverified?: number | null }) => num(r.email_unverified) === 1 && robotTypedEmails.has(String(r.email).trim().toLowerCase());
+  // Likely bots (the generated address shape) and robot-typed requests are counted apart so they never crowd out a real person.
   const likelyBots = seenRequests.filter((r) => accessRequestSpamReason(r) !== null).length;
-  const realRequests = seenRequests.filter((r) => accessRequestSpamReason(r) === null);
+  const robotTyped = seenRequests.filter((r) => accessRequestSpamReason(r) === null && isRobotTyped(r)).length;
+  const realRequests = seenRequests.filter((r) => accessRequestSpamReason(r) === null && !isRobotTyped(r));
   for (const r of realRequests) bump('access_requests', String(r.last_seen_at).slice(0, 10), 1);
-  for (const r of await all<{ email: string; last_seen_at: string }>(db,
-    `SELECT email, last_seen_at FROM access_requests WHERE datetime(last_seen_at) >= ? AND datetime(last_seen_at) < ? LIMIT 500`, psFrom, sFrom)) {
-    if (accessRequestSpamReason(r) === null) bump('access_requests', String(r.last_seen_at).slice(0, 10), 1);
+  for (const r of await all<{ email: string; last_seen_at: string; email_unverified: number | null }>(db,
+    `SELECT email, last_seen_at, email_unverified FROM access_requests WHERE datetime(last_seen_at) >= ? AND datetime(last_seen_at) < ? LIMIT 500`, psFrom, sFrom)) {
+    if (accessRequestSpamReason(r) === null && !isRobotTyped(r)) bump('access_requests', String(r.last_seen_at).slice(0, 10), 1);
   }
   const accessRequests = realRequests
     .slice(0, 20)
     .map((r) => ({ email: r.email, attempts: num(r.attempts), status: r.status, country: r.country ?? null, last_seen_at: r.last_seen_at }));
   const refused = (await all<{ reason: string; n: number }>(db,
     `SELECT CASE WHEN kind = 'mcp_oauth.failed' THEN 'mcp:' || path_class ELSE path_class END AS reason, SUM(count) AS n FROM security_events
-      WHERE day BETWEEN ? AND ? AND (kind = 'signin.refused' OR (kind = 'mcp_oauth.failed' AND path_class = 'refused')) GROUP BY reason ORDER BY n DESC`, from, to))
+      WHERE day BETWEEN ? AND ? AND (kind = 'signin.refused' OR (kind = 'mcp_oauth.failed' AND path_class = 'refused')) AND ${notKnown()} GROUP BY reason ORDER BY n DESC`, from, to, knownIds))
     .map((r) => ({ reason: r.reason || 'invite_only', count: num(r.n) }));
   const invitesCreated = num((await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM invites WHERE datetime(created_at) >= ? AND datetime(created_at) < ?`, sFrom, sTo))?.n);
   const invitesUsed = num((await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM invite_redemptions WHERE datetime(redeemed_at) >= ? AND datetime(redeemed_at) < ?`, sFrom, sTo))?.n);
-  const emailCode = (await all<{ kind: string; n: number }>(db, `SELECT kind, SUM(count) AS n FROM security_events WHERE kind LIKE 'email_code.%' AND day BETWEEN ? AND ? GROUP BY kind ORDER BY kind`, from, to))
+  const emailCode = (await all<{ kind: string; n: number }>(db, `SELECT kind, SUM(count) AS n FROM security_events WHERE kind LIKE 'email_code.%' AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY kind ORDER BY kind`, from, to, knownIds))
     .map((r) => ({ kind: r.kind.replace('email_code.', ''), count: num(r.n) }));
 
   // ── Probing ─────────────────────────────────────────────────────────
-  const totalsNow = await all<{ kind: string; n: number }>(db, `SELECT kind, SUM(count) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND day BETWEEN ? AND ? GROUP BY kind`, from, to);
-  const totalsPrev = await all<{ kind: string; n: number }>(db, `SELECT kind, SUM(count) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND day BETWEEN ? AND ? GROUP BY kind`, pFrom, pTo);
+  const totalsNow = await all<{ kind: string; n: number }>(db, `SELECT kind, SUM(count) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY kind`, from, to, knownIds);
+  const totalsPrev = await all<{ kind: string; n: number }>(db, `SELECT kind, SUM(count) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY kind`, pFrom, pTo, knownIds);
   const prevMap = new Map(totalsPrev.map((r) => [r.kind, num(r.n)]));
   const totals = PROBE_KINDS.map((k) => ({ kind: k, count: num(totalsNow.find((r) => r.kind === k)?.n), prev: prevMap.get(k) ?? 0 }))
     .filter((t) => t.count > 0 || t.prev > 0)
     .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
-  const distinct = async (f: string, t: string) => num((await one<{ n: number }>(db, `SELECT COUNT(DISTINCT ip) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ?`, f, t))?.n);
+  const distinct = async (f: string, t: string) => num((await one<{ n: number }>(db, `SELECT COUNT(DISTINCT ip) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? AND ${notKnown()}`, f, t, knownIds))?.n);
   const distinctIps = await distinct(from, to);
   const prevDistinctIps = await distinct(pFrom, pTo);
 
   const ipRows = await all<{ ip: string; n: number; country: string | null; as_org: string | null; kinds: string }>(db,
     `SELECT ip, SUM(count) AS n, MAX(country) AS country, MAX(as_org) AS as_org, GROUP_CONCAT(DISTINCT kind) AS kinds
-       FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ?
-      GROUP BY ip ORDER BY n DESC, ip LIMIT 10`, from, to);
+       FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? AND ${notKnown()}
+      GROUP BY ip ORDER BY n DESC, ip LIMIT 10`, from, to, knownIds);
   const topIps: SecurityReport['probing']['top_ips'] = [];
   for (const r of ipRows) {
     const paths = await all<{ path: string; n: number }>(db,
-      `SELECT path, SUM(count) AS n FROM security_events WHERE ip = ? AND user_id IS NULL AND kind IN (${PROBE_SQL_LIST}) AND path IS NOT NULL AND day BETWEEN ? AND ? GROUP BY path ORDER BY n DESC, path LIMIT 3`, r.ip, from, to);
-    const seen = await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM security_events WHERE ip = ? AND day BETWEEN ? AND ?`, r.ip, pFrom, pTo);
+      `SELECT path, SUM(count) AS n FROM security_events WHERE ip = ? AND user_id IS NULL AND kind IN (${PROBE_SQL_LIST}) AND path IS NOT NULL AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY path ORDER BY n DESC, path LIMIT 3`, r.ip, from, to, knownIds);
+    const seen = await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM security_events WHERE ip = ? AND day BETWEEN ? AND ? AND ${notKnown()}`, r.ip, pFrom, pTo, knownIds);
     topIps.push({
       ip: r.ip,
       count: num(r.n),
@@ -442,21 +608,46 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       as_org: r.as_org ?? null,
       kinds: String(r.kinds ?? '').split(',').filter(Boolean).sort(),
       paths: paths.map((p) => p.path),
-      is_new: num(seen?.n) === 0,
+      // With no log data for the week before, nothing can be called new.
+      is_new: prevHasLog && num(seen?.n) === 0,
     });
   }
   const netRows = await all<{ network: string; n: number; ips: number }>(db,
     `SELECT COALESCE(as_org, CASE WHEN asn IS NOT NULL THEN 'AS' || asn END, 'unknown') AS network, SUM(count) AS n, COUNT(DISTINCT ip) AS ips
-       FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? GROUP BY network ORDER BY n DESC, network LIMIT 5`, from, to);
+       FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY network ORDER BY n DESC, network LIMIT 5`, from, to, knownIds);
   const prevNets = new Set((await all<{ network: string }>(db,
-    `SELECT DISTINCT COALESCE(as_org, CASE WHEN asn IS NOT NULL THEN 'AS' || asn END, 'unknown') AS network FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ?`, pFrom, pTo)).map((r) => r.network));
-  const topNetworks = netRows.map((r) => ({ network: r.network, count: num(r.n), ips: num(r.ips), is_new: !prevNets.has(r.network) }));
+    `SELECT DISTINCT COALESCE(as_org, CASE WHEN asn IS NOT NULL THEN 'AS' || asn END, 'unknown') AS network FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? AND ${notKnown()}`, pFrom, pTo, knownIds)).map((r) => r.network));
+  const topNetworks = netRows.map((r) => ({ network: r.network, count: num(r.n), ips: num(r.ips), is_new: prevHasLog && !prevNets.has(r.network) }));
   const topCountries = (await all<{ country: string; n: number }>(db,
-    `SELECT COALESCE(country, '??') AS country, SUM(count) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? GROUP BY country ORDER BY n DESC, country LIMIT 5`, from, to))
+    `SELECT COALESCE(country, '??') AS country, SUM(count) AS n FROM security_events WHERE kind IN (${PROBE_SQL_LIST}) AND ip != '' AND user_id IS NULL AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY country ORDER BY n DESC, country LIMIT 5`, from, to, knownIds))
     .map((r) => ({ country: r.country, count: num(r.n) }));
   const scannerHits = (await all<{ family: string; n: number; ips: number }>(db,
-    `SELECT path_class AS family, SUM(count) AS n, COUNT(DISTINCT ip) AS ips FROM security_events WHERE kind = 'probe.not_found' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC, family`, from, to))
+    `SELECT path_class AS family, SUM(count) AS n, COUNT(DISTINCT ip) AS ips FROM security_events WHERE kind = 'probe.not_found' AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY path_class ORDER BY n DESC, family`, from, to, knownIds))
     .map((r) => ({ family: r.family, count: num(r.n), ips: num(r.ips) }));
+
+  // ── Known traffic: one line per source, this window and the one before ──
+  const knownBy = new Map<KnownTrafficSource, { count: number; prev: number; ips: Set<string>; nets: Set<string>; kinds: Map<string, number> }>();
+  for (const r of known) {
+    const at = dayIndex.get(r.day);
+    if (!at) continue;
+    let k = knownBy.get(r.source);
+    if (!k) knownBy.set(r.source, (k = { count: 0, prev: 0, ips: new Set(), nets: new Set(), kinds: new Map() }));
+    if (at.prev) {
+      k.prev += num(r.n);
+      continue;
+    }
+    k.count += num(r.n);
+    k.ips.add(r.ip);
+    k.nets.add(r.as_org || (r.asn ? `AS${r.asn}` : 'unknown'));
+    k.kinds.set(r.kind, (k.kinds.get(r.kind) ?? 0) + num(r.n));
+  }
+  const knownTraffic: KnownTrafficLine[] = (Object.keys(KNOWN_TRAFFIC_LABEL) as KnownTrafficSource[])
+    .flatMap((source) => {
+      const k = knownBy.get(source);
+      if (!k || (!k.count && !k.prev)) return [];
+      const kinds = [...k.kinds].map(([kind, count]) => ({ kind, count })).sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
+      return [{ source, label: KNOWN_TRAFFIC_LABEL[source], count: k.count, prev: k.prev, ips: k.ips.size, networks: [...k.nets].sort(), kinds }];
+    });
 
   const report: SecurityReport = {
     window: w,
@@ -468,8 +659,10 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       const sum = (xs: number[]) => fix(xs.reduce((a, b) => a + b, 0));
       // People are counted once per window, not once per day.
       const [now, prev] = m.key === 'active_users' ? [activeNow.size, activePrev.size] : [sum(s.cur), sum(s.prev)];
-      return { ...m, now, prev, daily: s.cur.map(fix), prev_daily: s.prev.map(fix) };
+      return { ...m, now, prev, daily: s.cur.map(fix), prev_daily: s.prev.map(fix), no_baseline: m.source === 'security_log' && !prevHasLog };
     }),
+    baseline: { security_log_since: logSince, prev_has_security_log: prevHasLog },
+    known_traffic: knownTraffic,
     health: {
       requests: {
         total,
@@ -481,6 +674,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       },
       top_5xx_routes: top5xx,
       job_failures: jobFailures,
+      sentence_job_errors: sentenceJobErrors,
       tts: { providers: tts, clip_failures_waiting: clipFailures ? num(clipFailures.n) : null },
       ai: {
         spend_usd: round2(num(aiTotals?.usd)),
@@ -492,6 +686,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       },
       cost_guard_trips: costTrips,
       crashes,
+      system_kills: systemKills,
       errors_shown: errorsShown,
       log_overflow: overflow,
     },
@@ -500,6 +695,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       sign_ins: signIns,
       access_requests: accessRequests,
       access_requests_likely_bots: likelyBots,
+      access_requests_robot_typed: robotTyped,
       refused_sign_ins: refused,
       invites_created: invitesCreated,
       invites_used: invitesUsed,
@@ -516,32 +712,72 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
     },
     flags: [],
   };
-  report.flags = await computeFlags(db, report);
+  report.flags = await computeFlags(db, report, knownIds);
   return report;
 }
 
-/** The "Things to look at" rules. Each fires with one plain line; ordered high → info. */
-async function computeFlags(db: D1Database, r: SecurityReport): Promise<ReportFlag[]> {
+/** `ip_many_accounts`: the kinds that tie an IP to an account, and those of them that are a failure. */
+const ACCOUNT_KINDS = ['signin.success', 'signin.refused', 'email_code.verify_failed', 'email_code.unknown_email', 'email_code.locked', 'email_code.sent', 'mcp_oauth.failed'];
+const ACCOUNT_FAILURE_KINDS = new Set(['signin.refused', 'email_code.verify_failed', 'email_code.unknown_email', 'email_code.locked', 'mcp_oauth.failed']);
+
+/**
+ * An attempt that cannot be guessing anyone's account: an address nobody has an account for (`unknown_email`), or a
+ * code typed when none was live (`no_live_code` — nothing was sent, so there is nothing to guess). An IP whose every
+ * attempt is one of these, with no success, is at most an FYI (`ip_many_accounts`).
+ */
+export function isHarmlessAccountAttempt(kind: string, pathClass: string): boolean {
+  return kind === 'email_code.unknown_email' || (kind === 'email_code.verify_failed' && !isRealCodeGuess(pathClass));
+}
+
+/**
+ * The "Things to look at" rules. Each fires with one plain line; ordered high → info. Known traffic (`knownIds`, the
+ * JSON id list from the build) is left out of every per-visitor rule and gets its own FYI line.
+ */
+async function computeFlags(db: D1Database, r: SecurityReport, knownIds = '[]'): Promise<ReportFlag[]> {
   const { from_day: from, to_day: to, prev_from_day: pFrom, prev_to_day: pTo } = r.window;
   const flags: ReportFlag[] = [];
   const total = (kind: string) => r.probing.totals.find((t) => t.kind === kind) ?? { count: 0, prev: 0 };
+  const trend = (key: string) => r.trends.find((t) => t.key === key);
+  const notKnown = (alias = '') => `${alias}id NOT IN (SELECT value FROM json_each(?))`;
+  const baseline = r.baseline.prev_has_security_log;
 
-  // E-mail codes guessed for one address.
-  for (const row of await all<{ email: string; n: number }>(db,
-    `SELECT email, SUM(count) AS n FROM security_events WHERE kind = 'email_code.verify_failed' AND email IS NOT NULL AND day BETWEEN ? AND ? GROUP BY email HAVING n >= ? ORDER BY n DESC LIMIT 5`,
-    from, to, FLAG_RULES.emailCodeFailures)) {
-    flags.push({ rule: 'email_code_failures', severity: 'high', message: `${row.email}: ${num(row.n)} wrong sign-in codes — someone may be guessing codes for this account.` });
+  // E-mail codes guessed for one address: only wrong tries at a code that existed (`isRealCodeGuess`) — a code typed
+  // when none was live (`no_live_code`: never sent, expired, already locked) cannot be guessing.
+  const guesses = new Map<string, number>();
+  for (const row of await all<{ email: string; path_class: string; n: number }>(db,
+    `SELECT email, path_class, SUM(count) AS n FROM security_events WHERE kind = 'email_code.verify_failed' AND email IS NOT NULL AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY email, path_class`,
+    from, to, knownIds)) {
+    if (isRealCodeGuess(row.path_class)) guesses.set(row.email, (guesses.get(row.email) ?? 0) + num(row.n));
   }
-  // One IP signing in / failing as many different accounts — only when some of it FAILED (the
-  // owner signing in to a few test accounts from home is not an attack).
-  for (const row of await all<{ ip: string; n: number; country: string | null; as_org: string | null }>(db,
-    `SELECT ip, COUNT(DISTINCT COALESCE(email, user_id)) AS n, MAX(country) AS country, MAX(as_org) AS as_org FROM security_events
-      WHERE kind IN ('signin.success', 'signin.refused', 'email_code.verify_failed', 'email_code.unknown_email', 'email_code.locked', 'email_code.sent', 'mcp_oauth.failed')
-        AND ip != '' AND COALESCE(email, user_id) IS NOT NULL AND day BETWEEN ? AND ?
-      GROUP BY ip
-     HAVING n >= ? AND SUM(CASE WHEN kind IN ('signin.refused', 'email_code.verify_failed', 'email_code.unknown_email', 'email_code.locked', 'mcp_oauth.failed') THEN 1 ELSE 0 END) > 0
-      ORDER BY n DESC LIMIT 5`, from, to, FLAG_RULES.accountsPerIp)) {
-    flags.push({ rule: 'ip_many_accounts', severity: 'high', message: `${row.ip} (${[row.country, row.as_org].filter(Boolean).join(', ') || 'unknown network'}) signed in or tried to as ${num(row.n)} different accounts — a shared network, or someone trying accounts.` });
+  for (const [email, n] of [...guesses].filter(([, n]) => n >= FLAG_RULES.emailCodeFailures).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5)) {
+    flags.push({ rule: 'email_code_failures', severity: 'high', message: `${email}: ${n} wrong sign-in codes — someone may be guessing codes for this account.` });
+  }
+  // One IP signing in / failing as many different accounts — only when some of it FAILED (the owner signing in to a
+  // few test accounts from home is not an attack). When every attempt is harmless (`isHarmlessAccountAttempt`: an
+  // unknown address, no live code) and none succeeded, it is an FYI: nobody can have been guessed.
+  const perIp = new Map<string, { accounts: Set<string>; failed: boolean; harmless: boolean; country: string | null; as_org: string | null }>();
+  for (const row of await all<{ ip: string; kind: string; path_class: string; who: string; country: string | null; as_org: string | null }>(db,
+    `SELECT ip, kind, path_class, COALESCE(email, user_id) AS who, MAX(country) AS country, MAX(as_org) AS as_org FROM security_events
+      WHERE kind IN (${ACCOUNT_KINDS.map((k) => `'${k}'`).join(', ')})
+        AND ip != '' AND COALESCE(email, user_id) IS NOT NULL AND day BETWEEN ? AND ? AND ${notKnown()}
+      GROUP BY ip, kind, path_class, who`, from, to, knownIds)) {
+    let p = perIp.get(row.ip);
+    if (!p) perIp.set(row.ip, (p = { accounts: new Set(), failed: false, harmless: true, country: null, as_org: null }));
+    p.accounts.add(row.who);
+    if (ACCOUNT_FAILURE_KINDS.has(row.kind)) p.failed = true;
+    if (!isHarmlessAccountAttempt(row.kind, row.path_class)) p.harmless = false;
+    p.country = p.country ?? row.country ?? null;
+    p.as_org = p.as_org ?? row.as_org ?? null;
+  }
+  const manyAccounts = [...perIp]
+    .filter(([, p]) => p.failed && p.accounts.size >= FLAG_RULES.accountsPerIp)
+    .sort((a, b) => b[1].accounts.size - a[1].accounts.size || a[0].localeCompare(b[0]))
+    .slice(0, 5);
+  for (const [ip, p] of manyAccounts) {
+    const where = [p.country, p.as_org].filter(Boolean).join(', ') || 'unknown network';
+    flags.push(p.harmless
+      ? { rule: 'ip_many_accounts', severity: 'info', message: `${ip} (${where}) tried ${p.accounts.size} addresses at e-mail sign-in, none with an account or a live code — nothing to guess, nobody got in.` }
+      : { rule: 'ip_many_accounts', severity: 'high', message: `${ip} (${where}) signed in or tried to as ${p.accounts.size} different accounts — a shared network, or someone trying accounts.` });
   }
   // Admin routes by non-admins: high for a signed-in non-admin account, or many anonymous hits.
   const admin = total('admin.denied');
@@ -549,7 +785,7 @@ async function computeFlags(db: D1Database, r: SecurityReport): Promise<ReportFl
     const who = await all<{ who: string; n: number; signed_in: number }>(db,
       `SELECT COALESCE(s.email, s.user_id, s.ip) AS who, SUM(s.count) AS n, MAX(CASE WHEN s.user_id IS NOT NULL AND COALESCE(u.is_admin, 0) = 0 THEN 1 ELSE 0 END) AS signed_in
          FROM security_events s LEFT JOIN users u ON u.id = s.user_id
-        WHERE s.kind = 'admin.denied' AND s.day BETWEEN ? AND ? GROUP BY who ORDER BY n DESC LIMIT 5`, from, to);
+        WHERE s.kind = 'admin.denied' AND s.day BETWEEN ? AND ? AND ${notKnown('s.')} GROUP BY who ORDER BY n DESC LIMIT 5`, from, to, knownIds);
     const accounts = who.filter((w) => num(w.signed_in) > 0);
     const anonymous = who.filter((w) => num(w.signed_in) === 0).reduce((n, w) => n + num(w.n), 0);
     const severity = accounts.length > 0 || anonymous >= FLAG_RULES.anonymousAdminHits ? 'high' : 'info';
@@ -557,21 +793,21 @@ async function computeFlags(db: D1Database, r: SecurityReport): Promise<ReportFl
   }
   // Invite tokens guessed.
   for (const row of await all<{ ip: string; n: number }>(db,
-    `SELECT ip, SUM(count) AS n FROM security_events WHERE kind = 'invite.invalid' AND path_class = 'invalid' AND ip != '' AND day BETWEEN ? AND ? GROUP BY ip HAVING n >= ? ORDER BY n DESC LIMIT 3`,
-    from, to, FLAG_RULES.inviteGuessesPerIp)) {
+    `SELECT ip, SUM(count) AS n FROM security_events WHERE kind = 'invite.invalid' AND path_class = 'invalid' AND ip != '' AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY ip HAVING n >= ? ORDER BY n DESC LIMIT 3`,
+    from, to, knownIds, FLAG_RULES.inviteGuessesPerIp)) {
     flags.push({ rule: 'invite_guessing', severity: 'high', message: `${row.ip} tried ${num(row.n)} invite links that don't exist — guessing invite tokens (they are 32 random bytes, so it can't work, but it is someone trying).` });
   }
-  // 401 spike.
-  const s401 = total('auth.invalid_session').count + total('auth.no_session').count;
-  const p401 = total('auth.invalid_session').prev + total('auth.no_session').prev;
-  if (s401 >= FLAG_RULES.spike401Min && s401 >= FLAG_RULES.spikeFactor * Math.max(1, p401)) {
+  // 401 spike (the "401s" key number: known traffic aside). Not without last week's log to compare with.
+  const s401 = trend('auth_401')?.now ?? 0;
+  const p401 = trend('auth_401')?.prev ?? 0;
+  if (baseline && s401 >= FLAG_RULES.spike401Min && s401 >= FLAG_RULES.spikeFactor * Math.max(1, p401)) {
     flags.push({ rule: 'auth_401_spike', severity: 'medium', message: `401s (no or bad session) went from ${p401} to ${s401} — a signed-out app retrying, or someone trying tokens.` });
   }
   // Error rate.
   const req = r.health.requests;
   if ((req.total >= FLAG_RULES.errorRateMinRequests && req.error_rate_pct > FLAG_RULES.errorRatePct) || req.errors_5xx >= 50) {
     const top = r.health.top_5xx_routes[0];
-    flags.push({ rule: 'error_rate', severity: 'medium', message: `${req.errors_5xx} server errors (${req.error_rate_pct}% of requests)${top ? `, most from ${top.route} (${top.count})` : ''} — something is failing for people.` });
+    flags.push({ rule: 'error_rate', severity: 'medium', message: `${req.errors_5xx} server errors (${req.error_rate_pct}% of requests)${top ? `, most from ${top.route} (${top.count}${top.error ? `, ${top.error}` : ''})` : ''} — something is failing for people.` });
   }
   // TTS provider paused.
   for (const p of r.health.tts.providers ?? []) {
@@ -592,15 +828,29 @@ async function computeFlags(db: D1Database, r: SecurityReport): Promise<ReportFl
   if (mcp.count >= FLAG_RULES.mcpOauthFailures) {
     flags.push({ rule: 'mcp_oauth_failures', severity: 'medium', message: `${mcp.count} failed MCP (Claude connector) sign-ins — expired links, or someone without an account trying to connect.` });
   }
-  // CSP: an origin blocked this week that wasn't last week (known, harmless blocks aside: KNOWN_BENIGN_CSP_HOSTS).
-  const cspNow = await all<{ blocked: string; n: number }>(db, `SELECT path_class AS blocked, SUM(count) AS n FROM security_events WHERE kind = 'csp.violation' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC`, from, to);
+  // CSP: an origin blocked this week that wasn't last week (known, harmless blocks aside: KNOWN_BENIGN_CSP_HOSTS /
+  // _BUNDLES). A blocked HOST is only flagged when ≥ 2 different people / IPs hit it — one browser alone is usually an
+  // extension (a font or script it injects); those are one FYI line. Without last week's log nothing can be called
+  // new: then an FYI. Hosts are shown without their scheme (`cspDisplay`).
+  const cspNow = await all<{ blocked: string; n: number; sources: number }>(db,
+    `SELECT path_class AS blocked, SUM(count) AS n, COUNT(DISTINCT COALESCE(user_id, NULLIF(ip, ''))) AS sources
+       FROM security_events WHERE kind = 'csp.violation' AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY path_class ORDER BY n DESC, path_class`, from, to, knownIds);
   const cspPrev = new Set((await all<{ blocked: string }>(db, `SELECT DISTINCT path_class AS blocked FROM security_events WHERE kind = 'csp.violation' AND day BETWEEN ? AND ?`, pFrom, pTo)).map((x) => x.blocked));
-  for (const c of cspNow.filter((x) => !cspPrev.has(x.blocked) && !isKnownBenignCsp(x.blocked)).slice(0, 3)) {
-    flags.push({ rule: 'csp_new_origin', severity: 'medium', message: `CSP blocked something new: ${c.blocked} (${num(c.n)}×) — an origin missing from frontend/public/_headers, or an injected script / extension.` });
+  const cspNew = cspNow.filter((x) => !cspPrev.has(x.blocked) && !isKnownBenignCsp(x.blocked));
+  const oneBrowser = cspNew.filter((x) => cspBlockedHost(x.blocked.trim().split(/\s+/)[1] ?? '') !== null && num(x.sources) < FLAG_RULES.cspHostMinSources);
+  for (const c of cspNew.filter((x) => !oneBrowser.includes(x)).slice(0, 3)) {
+    const what = cspDisplay(c.blocked);
+    flags.push(baseline
+      ? { rule: 'csp_new_origin', severity: 'medium', message: `CSP blocked something new: ${what} (${num(c.n)}×) — an origin missing from frontend/public/_headers, or an injected script / extension.` }
+      : { rule: 'csp_new_origin', severity: 'info', message: `CSP blocked ${what} (${num(c.n)}×) — no log data last week to tell whether it is new; an origin missing from frontend/public/_headers, or an injected script / extension.` });
   }
-  // Scanner spike.
+  if (oneBrowser.length) {
+    const hosts = [...new Set(oneBrowser.map((x) => cspBlockedHost(x.blocked.trim().split(/\s+/)[1] ?? '') ?? ''))].sort();
+    flags.push({ rule: 'csp_one_browser', severity: 'info', message: `CSP blocked ${hosts.length} host(s) for one browser only (${hosts.slice(0, 3).join(', ')}${hosts.length > 3 ? ', …' : ''}) — usually a browser extension; flagged once a second person or IP hits it.` });
+  }
+  // Scanner spike. Not without last week's log to compare with.
   const scan = total('probe.not_found');
-  if (scan.count >= FLAG_RULES.scannerSpikeMin && scan.count >= FLAG_RULES.spikeFactor * Math.max(1, scan.prev)) {
+  if (baseline && scan.count >= FLAG_RULES.scannerSpikeMin && scan.count >= FLAG_RULES.spikeFactor * Math.max(1, scan.prev)) {
     flags.push({ rule: 'scanner_spike', severity: 'info', message: `Scanner hits on paths we don't serve went from ${scan.prev} to ${scan.count} (${r.probing.scanner_hits.slice(0, 3).map((s) => s.family).join(', ')}) — background internet noise unless one IP dominates.` });
   }
   // The log hit its cap.
@@ -612,8 +862,15 @@ async function computeFlags(db: D1Database, r: SecurityReport): Promise<ReportFl
   if (pending.length) flags.push({ rule: 'access_requests', severity: 'info', message: `${pending.length} pending access request(s) (${pending.slice(0, 3).map((a) => a.email).join(', ')}) — approve or dismiss with admin_list_access_requests.` });
   const crashTotal = r.health.crashes.reduce((n, c) => n + c.count, 0);
   if (crashTotal) flags.push({ rule: 'crashes', severity: 'info', message: `${crashTotal} crash / freeze report(s) from the apps — see list_crash_reports / recent_errors.` });
+  const kills = r.health.system_kills.reduce((n, k) => n + k.count, 0);
+  if (kills) flags.push({ rule: 'system_kills', severity: 'info', message: `${kills} system kill(s), not crashes (${r.health.system_kills.map((k) => `${k.reason} ${k.count}`).join(', ')}) — Android ending the app in the background; older Lab builds still report them.` });
   const jobs = r.health.job_failures.reduce((n, j) => n + j.failed, 0);
   if (jobs) flags.push({ rule: 'job_failures', severity: 'info', message: `${jobs} background job(s) failed (${r.health.job_failures.map((j) => `${j.job} ${j.failed}`).join(', ')}).` });
+  // Known traffic: counted apart, never an alarm.
+  const knownNow = r.known_traffic.filter((k) => k.count > 0);
+  if (knownNow.length) {
+    flags.push({ rule: 'known_traffic', severity: 'info', message: `Known traffic, left out of the numbers: ${knownNow.map((k) => `${k.label} ×${k.count} (${knownTrafficWhat(k)})`).join(', ')} — our own testing or Google's, not an attacker.` });
+  }
 
   const order = { high: 0, medium: 1, info: 2 } as const;
   return flags.sort((a, b) => order[a.severity] - order[b.severity]);

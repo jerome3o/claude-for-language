@@ -167,11 +167,18 @@ or duplicate hour never sends twice. Every number is compared with the same wind
 
 **Data** (`report.ts`, `buildSecurityReport`): the flags (`computeFlags`) and the sections below, plus `trends` — the
 "Key numbers" (`KEY_METRICS`: active people, requests, 5xx, 401s, failed jobs, crashes, AI cost, sign-ins, failed
-sign-ins (`FAILED_SIGNIN_KINDS`), access requests (likely bots aside), CSP reports (known harmless hosts aside), scanner
-hits), each with this window's and last window's total and a value per day of both. The per-day values come from ONE
+sign-ins (`FAILED_SIGNIN_KINDS`), access requests (likely bots and robot-typed requests aside), CSP reports (known
+harmless hosts aside), scanner hits), each with this window's and last window's total and a value per day of both;
+known traffic (below) is left out of all of them. The per-day values come from ONE
 grouped query per source over both windows (security log, `usage_events`, `crash_reports`, `access_requests`, each job
 table — fewer queries than before), and the old totals are derived from them. A new key number = a line in
-`KEY_METRICS` + its `bump(...)` in the build; which way is good (`better: lower | higher | neutral`) sets the colour.
+`KEY_METRICS` + its `bump(...)` in the build; which way is good (`better: lower | higher | neutral`) sets the colour,
+and `source: 'security_log'` marks a number read from the security log (see "No data last week").
+- **No data last week** (`baseline`): when the security log holds nothing at all for the window before (it did not
+  exist yet — the week after it was added), every security-log key number has `no_baseline` and reads "no data last
+  week" (prev shown as "–", no ▲ / "new"), a line under the key numbers says when the log started, the 401 and scanner
+  spike flags do not fire, a CSP origin "not seen last week" is only an FYI, and nothing in Probing is marked NEW. The
+  numbers from older tables (active people, jobs, crashes, AI cost, access requests) compare as usual.
 
 **The e-mail** (`report-render.ts`, pure; HTML + the plain text SendGrid sends with it, and the MCP tool's text),
 top to bottom:
@@ -182,10 +189,13 @@ top to bottom:
 2. **Key numbers** — this week, last week, ▲ / ▼ with a short % ("new" from zero, "–" both zero; red = worse, green =
    better, grey = neither: `trendDelta`) and a bar per day: last week's 7 in grey, then this week's 7 in blue, one scale
    per row (`barHeights`: the largest = full height, any non-zero day ≥ 2 px). Plain text: a block-character sparkline.
-3. **Details** — Health (server errors + top routes, failed jobs, TTS providers, AI spend + top spenders vs the cap,
-   cost guard, crashes / errors shown, the log's overflow), Accounts & access (new accounts, sign-ins by method, refused
-   sign-ins, access requests, likely bots, invites, e-mail codes), Probing (totals per kind, top IPs with country /
-   network / kinds / paths and a NEW badge, top networks, countries, scanner families). Each list is its top 5 with a small
+3. **Details** — Health (server errors + top routes, each with the latest error class it threw (`detail.error`),
+   failed jobs, why sentence-set jobs gave up (their distinct error texts through `cleanErrorText`: no quoted text,
+   numbers, ids or learner text), TTS providers, AI spend + top spenders vs the cap, cost guard, crashes / errors shown
+   and the system kills counted apart, the log's overflow), Accounts & access (new accounts, sign-ins by method, refused
+   sign-ins, access requests, likely bots (the generated shape + addresses typed only by known traffic), invites, e-mail
+   codes), Probing (totals per kind, top IPs with country / network / kinds / paths and a NEW badge, top networks,
+   countries, scanner families, and the **Known traffic** row: per source, its count, IPs, networks and what it did). Each list is its top 5 with a small
    bar and "+N more"; a quiet item is one "✓ all quiet" row.
 
 Gmail-safe by construction (Gmail strips SVG and scripts, and clips a body over ~100 KB): tables and inline styles
@@ -193,18 +203,39 @@ only, bars are sized `<div>`s in table cells, no images or external chart servic
 `prefers-color-scheme` block (classes) for clients that honour it; the seeded test keeps the HTML under 80 KB.
 E-mails and IPs are shown as before (admin only). The rules (`computeFlags`, `FLAG_RULES`; the layout never changes
 what counts as a finding):
-- ≥ 5 wrong e-mail codes for one address; one IP used with ≥ 3 accounts when at least one attempt FAILED (the owner's
-  test accounts alone are not an alarm); admin-route attempts (high for a signed-in non-admin account or ≥ 20
+- ≥ 5 wrong e-mail codes for one address — only real guesses (`isRealCodeGuess`: `wrong_code`, a code that existed; a
+  code typed when none was live, `no_live_code`, cannot be guessing); one IP used with ≥ 3 accounts when at least one
+  attempt FAILED (the owner's test accounts alone are not an alarm) — only an FYI when every attempt from it is an
+  unknown address or `no_live_code` and none succeeded (`isHarmlessAccountAttempt`: nothing to guess); admin-route attempts (high for a signed-in non-admin account or ≥ 20
   anonymous hits, else info); ≥ 10 unknown invite tokens from one IP; 401s ≥ 50 and ≥ 2× the window before; 5xx > 1 %
   (≥ 200 requests) or ≥ 50; a TTS provider account-paused; cost-guard refusals; a person-day ≥ 80 % of the AI cap; a
   CSP-blocked origin not seen the window before (except the known, harmless ones in `KNOWN_BENIGN_CSP_HOSTS` — see
   "Known CSP blocks" below); ≥ 5 failed MCP sign-ins; scanner hits ≥ 100 and doubled; the log's daily cap reached;
-  pending access requests, crash reports, failed background jobs (info).
+  pending access requests (likely real ones only), crash reports, failed background jobs, known traffic (info).
+- **What counts as a failure** (the "Crashes" and "Failed jobs" key numbers and their FYI lines):
+  - crashes (`crashKind`): an `uncaught` exception, a `freeze`, or an `exit_info` record with reason `crash`,
+    `crash_native` or `anr`. An `exit_info` of `low_memory` / `signaled` / `other` / `freezer` (and `unknown`,
+    `dependency_died`) is Android ending a background app — older Lab builds still send them — so it is counted apart
+    as an FYI ("N system kill(s), not crashes"). Anything else (`last_crash_screen`, a copy the person sent on) is neither.
+  - sentence-set jobs: only once they gave up (`attempts` ≥ 3, `SENTENCE_JOB_GIVE_UP_ATTEMPTS`; below that they retry
+    by themselves); a failed top-up (the note already has a set) is its own line, "sentence top-ups".
+  - audio lessons: not a failure that a LATER ready lesson of the same person from the same source replaced (the same
+    video lesson / call for a recap, else the same format + input, or for the first audio lessons the same deck /
+    lesson note).
+- **CSP**: a blocked host is flagged only when ≥ 2 different people / IPs hit it (`FLAG_RULES.cspHostMinSources`); a
+  host only one browser hit (usually an extension injecting a font or script) is one FYI line, "CSP blocked N host(s)
+  for one browser only". A keyword block (inline / eval) is flagged as before. Hosts are shown without their scheme
+  (`cspDisplay`), so a mail client never turns a blocked host into a link.
+- Known traffic is left out of every per-visitor rule, the probing lists, the e-mail-code / refused sign-in details and
+  the key numbers, and counted on its own FYI line "Known traffic, left out of the numbers: Google Play's pre-launch
+  robot ×N (e-mail sign-in tries), CI test runners ×M (401s)".
 - Probing counts anonymous rows only (no user id) for distinct IPs / top IPs / networks / countries; `[new]` / NEW = not
   seen the window before. (Deploy runs are not included.)
 
-**Known CSP blocks** (`KNOWN_BENIGN_CSP_HOSTS` in `worker/src/services/security/report.ts`; still logged and counted,
-never flagged as new):
+**Known CSP blocks** (`KNOWN_BENIGN_CSP_HOSTS` and `KNOWN_BENIGN_CSP_BUNDLES` in
+`worker/src/services/security/report.ts`; still logged, never in the CSP key number, never flagged as new):
+- `script-src eval via eruda` (any keyword block `via eruda`) — the **opt-in debug console** (?debug=1) probes
+  `new Function`, which the CSP refuses on purpose.
 - `https://static.cloudflareinsights.com` — **Cloudflare Web Analytics' beacon**. Cloudflare Pages injects its
   `beacon.min.js` into the pages by itself when Web Analytics is enabled for the Pages project; it is not ours. The
   app has its own privacy-safe analytics (this document), so the CSP keeps blocking it on purpose — do not add it to
@@ -215,7 +246,11 @@ never flagged as new):
 A new harmless origin goes in that list with a line here saying what it is and why it stays blocked.
 
 **Known traffic** (`knownTrafficSource` in `shared/security/knownTraffic.ts`, Dec 2026): rows from sources we know,
-named by network AND user agent (a browser on the same network is never matched):
+named by network AND user agent (a browser on the same network is never matched). The report (`buildSecurityReport`)
+asks SQL only for rows on Google / Microsoft networks (`GOOGLE_ASNS` / `MICROSOFT_ASNS` or an `as_org` starting with
+"Google" / "Microsoft" — a superset), lets `knownTrafficSource` decide, and leaves those rows out of every other query
+(`id NOT IN json_each(?)`, one parameter however many rows) — a successful sign-in is never set aside. Each source is
+counted on the FYI line and the Probing "Known traffic" row (`known_traffic`: count, last week's, IPs, networks, kinds):
 - `play_prelaunch_robot` — **Google Play's pre-launch report**: every Lab build on main goes to Play's internal track
   and Play runs it on Firebase Test Lab devices (Google LLC addresses, the Lab app's `okhttp/…` user agent). Its robot
   typed made-up addresses into "Sign in with e-mail" plus random codes — the 7–13 Dec report's "36 wrong codes for
@@ -225,13 +260,18 @@ named by network AND user agent (a browser on the same network is never matched)
   `shared/testing/networkGuard.ts`) — placeholder ids like `/api/notes/n1/audio`, all 401.
 `isRealCodeGuess(pathClass)` is the matching rule for wrong codes: only `wrong_code` (a code existed) can be someone
 guessing; `no_live_code` / `raced` / `system_account` cannot.
+**Robot-typed access requests**: an access request with `email_unverified = 1` (the address was only typed into the
+e-mail-code form, never proven) whose address appears in the log only in known-traffic rows is counted apart
+(`access_requests_robot_typed`, shown with the likely bots), like the generated `name.12345@gmail.com` shape
+(`suspected_spam`); neither is listed, in the "Access requests" key number, or in the pending-requests flag. An
+unverified address also typed from anywhere else, and every Google-verified request, stays listed.
 
 **On demand** (admin only, `routes/security.ts`): `GET /api/admin/security/report?days=7&format=json|text|html` (the last
 `days` days, today included), `POST /api/admin/security/report/send?days=7` (e-mail it now),
 `GET /api/admin/security/events?kind=&ip=&email=&days=&limit=` (the raw rows; `kind` may be a prefix like `signin.`).
 MCP: `security_report { days }` (the text) and `security_events { kind, ip, email, days, limit }`
 (`mcp-server/src/tools/security.ts`). Tests: `worker/src/services/security/__tests__/` (helper, caps, retention, every
-instrumented path, admin-only, the report snapshot + rules + key numbers, the e-mail's delta / colour / bar-scaling helpers, the cron), `mcp-server/src/tools/security.test.ts`.
+instrumented path, admin-only, the report snapshot + rules + key numbers, known traffic / real code guesses / robot-typed requests / no baseline, the e-mail's delta / colour / bar-scaling helpers, the cron), `mcp-server/src/tools/security.test.ts`.
 
 ## How it is sent
 

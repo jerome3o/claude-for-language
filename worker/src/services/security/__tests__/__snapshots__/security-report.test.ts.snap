@@ -4,7 +4,7 @@ exports[`buildSecurityReport > builds every section from the seeded week (snapsh
 "HEALTH & SECURITY REPORT
 30 Nov – 6 Dec 2026 (7 days, UTC) · vs 23 Nov – 29 Nov
 
-STATUS: 11 things need attention (4 high · 7 medium · 4 FYI)
+STATUS: 11 things need attention (4 high · 7 medium · 6 FYI)
 
 NEEDS ACTION
 1. [high] victim@example.com: 6 wrong sign-in codes
@@ -22,7 +22,7 @@ NEEDS ACTION
 5. [medium] 401s (no or bad session) went from 10 to 60
    Why: a signed-out app retrying, or someone trying tokens.
    Look: MCP security_events { kind: "auth.invalid_session" }
-6. [medium] 18 server errors (1.39% of requests), most from POST /api/readers/generate (12)
+6. [medium] 18 server errors (1.39% of requests), most from POST /api/readers/generate (12, Error: D1_ERROR: too many SQL variables at offset #)
    Why: something is failing for people.
    Look: MCP recent_errors
 7. [medium] MiniMax is paused (1008: insufficient balance)
@@ -34,7 +34,7 @@ NEEDS ACTION
 9. [medium] student@x.test spent $8.50 of AI on 2026-12-03 (daily cap $10)
    Why: close to the limit.
    Look: MCP ai_usage
-10. [medium] CSP blocked something new: script-src-elem https://evil.example (3×)
+10. [medium] CSP blocked something new: script-src-elem evil.example (4×)
    Why: an origin missing from frontend/public/_headers, or an injected script / extension.
    Look: frontend/public/_headers https://github.com/jerome3o/claude-for-language/blob/main/frontend/public/_headers
 11. [medium] The security log hit its daily row cap (probe.not_found ×37 not stored individually)
@@ -45,7 +45,9 @@ FYI
 - Scanner hits on paths we don't serve went from 0 to 165 (wordpress, dotenv) → MCP security_events { kind: "probe.not_found" }
 - 1 pending access request(s) (stranger@example.com) → https://chinese-learning-2x9.pages.dev/admin
 - 2 crash / freeze report(s) from the apps → MCP list_crash_reports
+- 2 system kill(s), not crashes (freezer 1, low_memory 1) → MCP list_crash_reports
 - 1 background job(s) failed (audio lessons 1) → MCP recent_errors
+- Known traffic, left out of the numbers: Google Play's pre-launch robot ×15 (e-mail sign-in tries), CI test runners ×80 (401s) → https://github.com/jerome3o/claude-for-language/blob/main/docs/ANALYTICS.md#security-log--weekly-report
 
 KEY NUMBERS — this week vs last; bars = one per day, last week | this week
   Use & health
@@ -60,12 +62,12 @@ KEY NUMBERS — this week vs last; bars = one per day, last week | this week
 - Sign-ins: 9 (last week 0) ▲ new   ······· | ···█▄··
 - Failed sign-ins: 9 (last week 0) ▲ new (worse)   ······· | ····▂█·
 - Access requests: 1 (last week 0) ▲ new   ······· | ····█··
-- CSP reports: 4 (last week 1) ▲ 300% (worse)   ·····▂· | ·····█·
+- CSP reports: 5 (last week 1) ▲ 400% (worse)   ·····▂· | ·····█·
 - Scanner hits: 165 (last week 0) ▲ new (worse)   ······· | ·····█·
 
 HEALTH
 - Server errors: 18 of 1,298 requests (1.39%) · 4xx 80
-    POST /api/readers/generate 12
+    POST /api/readers/generate 12 (Error: D1_ERROR: too many SQL variables at offset #)
     GET /api/decks/:id 6
 - Background jobs: 1 failure
     audio lessons 1
@@ -76,7 +78,7 @@ HEALTH
     background jobs $0.40
 - Cost guard: 4 refusals
     student@x.test · per_minute:ai 4
-- Crashes & errors: lab 2 · 1 error shown to people
+- Crashes & errors: lab 2 · 1 error shown to people · 2 system kills (not crashes: freezer 1, low_memory 1)
 - Log over its cap: probe.not_found 37
 
 ACCOUNTS & ACCESS
@@ -89,12 +91,12 @@ ACCOUNTS & ACCESS
     mcp:refused 1
 - Access requests: 1 pending
     stranger@example.com 2× (BR · pending)
-- Likely bots: 2 generated name.12345@gmail.com sign-ups (not pinged, listed apart on the admin page)
+- Likely bots: 2 generated name.12345@gmail.com sign-ups (not pinged, listed apart on the admin page) · 1 unverified address typed only by known traffic (Play's pre-launch robot)
 - Invites: 2 created · 1 used
 - E-mail codes: sent 2 · unknown_email 3 · verify_failed 6
 
 PROBING
-- By kind: 4 anonymous IPs (last week 1)
+- By kind: 4 anonymous IPs (last week 1) · known traffic aside
     probe.not_found 165 (last week 0)
     auth.invalid_session 60 (last week 10)
     invite.invalid 12 (last week 0)
@@ -116,6 +118,9 @@ PROBING
 - Scanner paths:
     wordpress 140 (1 IP)
     dotenv 25 (1 IP)
+- Known traffic: not counted above (network + user agent, shared/security/knownTraffic.ts)
+    Google Play's pre-launch robot 15 (1 IP, Google LLC · e-mail sign-in tries · last week 0)
+    CI test runners 80 (1 IP, Microsoft Corporation · 401s · last week 5)
 
 Counts from the security log are approximate (hits are batched per server instance; a few can be lost).
 More: MCP security_report { days } · security_events { kind, ip, email, days } · admin_list_access_requests · recent_errors · list_crash_reports · ai_usage
