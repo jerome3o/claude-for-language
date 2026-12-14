@@ -4056,6 +4056,56 @@ export async function getNoteSentencesForUser(
   };
 }
 
+/** Notes per page of `/api/sentences/changes?limit=` (a note holds up to 120 rows; ~12 is usual). */
+export const SENTENCE_PAGE_NOTES = 150;
+export const SENTENCE_PAGE_MAX_NOTES = 500;
+
+/**
+ * One page of the sentence sync: the rows of at most `limit` notes, by note id after `after` — a whole note's
+ * rows are always on one page. With `since`, the notes whose rows or note changed since then (as
+ * getNoteSentencesForUser); without, every note of the user that has rows (a full download, page by page).
+ * `next` is the last note id when the page is full (ask again with `after` = next), else null.
+ *
+ * Why pages (Dec 2026): a full download of a big collection (thousands of notes × their sets) answered 500
+ * every time — past D1's 50 MB result limit and the Worker's memory — and a device whose cursor was reset
+ * (an offline "clear this set") asked for it on every sync, forever.
+ */
+export async function getNoteSentencesPage(
+  db: D1Database,
+  userId: string,
+  opts: { since?: string | null; after?: string | null; limit?: number }
+): Promise<{ sentences: NoteSentence[]; noteIds: string[]; next: string | null }> {
+  const limit = Math.max(1, Math.min(SENTENCE_PAGE_MAX_NOTES, Math.floor(opts.limit ?? SENTENCE_PAGE_NOTES)));
+  const after = opts.after ?? '';
+  const idsSql = opts.since
+    ? `SELECT id FROM (
+         SELECT ns.note_id AS id FROM note_sentences ns
+           JOIN notes n ON ns.note_id = n.id JOIN decks d ON n.deck_id = d.id
+          WHERE d.user_id = ?1 AND ns.updated_at > ?2
+         UNION
+         SELECT n.id FROM notes n JOIN decks d ON n.deck_id = d.id
+          WHERE d.user_id = ?1 AND datetime(n.updated_at) >= datetime(?2)
+       ) WHERE id > ?3 ORDER BY id LIMIT ?4`
+    : `SELECT n.id FROM notes n JOIN decks d ON n.deck_id = d.id
+        WHERE d.user_id = ?1 AND n.id > ?3 AND EXISTS (SELECT 1 FROM note_sentences ns WHERE ns.note_id = n.id)
+        ORDER BY n.id LIMIT ?4`;
+  const idRows = await db.prepare(idsSql).bind(userId, opts.since ?? null, after, limit).all<{ id: string }>();
+  const noteIds = (idRows.results ?? []).map((r) => r.id);
+  const sentences: NoteSentence[] = [];
+  if (noteIds.length) {
+    // D1: at most 100 bound parameters per statement.
+    const stmts: D1PreparedStatement[] = [];
+    for (let i = 0; i < noteIds.length; i += 90) {
+      const chunk = noteIds.slice(i, i + 90);
+      stmts.push(
+        db.prepare(`SELECT * FROM note_sentences WHERE note_id IN (${chunk.map(() => '?').join(',')}) ORDER BY note_id, position`).bind(...chunk)
+      );
+    }
+    for (const res of await db.batch<NoteSentence>(stmts)) sentences.push(...((res.results ?? []) as NoteSentence[]));
+  }
+  return { sentences, noteIds, next: noteIds.length >= limit ? noteIds[noteIds.length - 1] : null };
+}
+
 // ============ Quests (tile-map mini-games) ============
 
 /** Row as stored — `world` is the QuestWorld JSON blob. */
@@ -4211,23 +4261,27 @@ export async function getNotesNeedingSentenceSets(
     )
   `;
 
-  // 1. Notes the caller explicitly asked for (the current study queue)
-  if (priorityNoteIds.length > 0) {
-    const ids = priorityNoteIds.slice(0, 200);
-    const placeholders = ids.map(() => '?').join(',');
+  // 1. Notes the caller explicitly asked for (the current study queue), in the caller's order. D1 refuses a
+  // statement with more than 100 bound parameters: the web sends up to 120 ids, so they go in chunks (Dec 2026:
+  // every prefetch of a learner with 99+ upcoming notes answered 500, "too many SQL variables").
+  const ids = [...new Set(priorityNoteIds)].slice(0, 200);
+  for (let i = 0; i < ids.length && results.length < limit; i += 90) {
+    const chunk = ids.slice(i, i + 90);
+    const placeholders = chunk.map(() => '?').join(',');
     const priority = await db
       .prepare(`
         SELECT n.id FROM notes n
         JOIN decks d ON n.deck_id = d.id
         WHERE d.user_id = ? AND n.id IN (${placeholders}) AND ${isEligible}
-        LIMIT ?
       `)
-      .bind(userId, ...ids, limit)
+      .bind(userId, ...chunk)
       .all<{ id: string }>();
-    for (const row of priority.results) {
-      if (!seen.has(row.id)) {
-        seen.add(row.id);
-        results.push(row);
+    const eligible = new Set((priority.results ?? []).map((r) => r.id));
+    for (const id of chunk) {
+      if (results.length >= limit) break;
+      if (eligible.has(id) && !seen.has(id)) {
+        seen.add(id);
+        results.push({ id });
       }
     }
   }

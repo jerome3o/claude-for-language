@@ -62,6 +62,30 @@ class CrashLogTest {
     }
 
     @Test
+    fun onlyCrashesAndKillsWhileInUseAreReported() {
+        val visible = 200
+        val perceptible = 230
+        val cached = 400
+        // Crashes, native crashes, ANRs, start-up failures and the CPU limit: always.
+        for (reason in listOf(4, 5, 6, 7, 9)) assertTrue(CrashLog.worthReporting(reason, cached), "reason $reason")
+        // System kills (signaled, low memory, other = "isolated not needed", freezer…) of a cached app: never.
+        for (reason in listOf(0, 2, 3, 12, 13, 14)) assertFalse(CrashLog.worthReporting(reason, cached), "reason $reason")
+        // …but while it was on screen, or playing audio, they are worth knowing.
+        assertTrue(CrashLog.worthReporting(3, visible))
+        assertTrue(CrashLog.worthReporting(2, perceptible))
+        // The user swiping it away (10), an update (11), the app's own exit (1): never.
+        for (reason in listOf(1, 10, 11)) assertFalse(CrashLog.worthReporting(reason, visible), "reason $reason")
+    }
+
+    @Test
+    fun aWatchdogThatOversleptWasPausedNotFrozen() {
+        assertFalse(CrashLog.watchdogWasPaused(CrashLog.FREEZE_MS))
+        assertFalse(CrashLog.watchdogWasPaused(CrashLog.FREEZE_MS + 400))
+        assertTrue(CrashLog.watchdogWasPaused(CrashLog.FREEZE_MS + 5_000))
+        assertTrue(CrashLog.watchdogWasPaused(4 * 60 * 60_000L))
+    }
+
+    @Test
     fun aCrashLoopKeepsOnlyTheFirstFew() {
         repeat(8) { CrashLog.recordNonFatal(app, "0.999", RuntimeException("again $it")) }
         assertEquals(5, CrashLog.pending(app).size)

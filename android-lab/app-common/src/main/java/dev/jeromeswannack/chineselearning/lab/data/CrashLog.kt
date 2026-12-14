@@ -141,10 +141,8 @@ object CrashLog {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
         val am = context.getSystemService(ActivityManager::class.java) ?: return emptyList()
         val seen = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(EXIT_SEEN, 0)
-        // Every way the system ended us that isn't the user or an update (low memory, freezer… say a lot too).
-        val wanted = setOf(0, 2, 3, 4, 5, 6, 7, 9, 12, 13, 14)
         return am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
-            .filter { it.timestamp > seen && it.reason in wanted }
+            .filter { it.timestamp > seen && worthReporting(it.reason, it.importance) }
             .map { info ->
                 val trace = if (info.reason == ApplicationExitInfo.REASON_ANR || info.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
                     runCatching { info.traceInputStream?.use { s -> String(s.readNBytesCompat(MAX_TRACE)) } }.getOrNull()
@@ -162,6 +160,25 @@ object CrashLog {
                     if (trace != null) put("trace", trace)
                 }
             }
+    }
+
+    /** Reasons that are always our bug: crash, native crash, ANR, start-up failure, the CPU / resource limit. */
+    private val ALWAYS_REPORTED = setOf(4, 5, 6, 7, 9)
+
+    /** Reasons the system gives when it ends a process for its own reasons (unknown, signaled, low memory, other, freezer…). */
+    private val SYSTEM_KILLS = setOf(0, 2, 3, 12, 13, 14)
+
+    /**
+     * Whether a system exit record is worth a crash report. Crashes / ANRs always; a system kill (low memory,
+     * "signaled", "isolated not needed", the freezer…) only when the app was in use — visible, or perceptible
+     * (audio playing in the background). Killing a CACHED app is how Android frees memory, not a bug: Dec 2026's
+     * weekly report counted 7 "crashes" that were all cached-app kills (`ISOLATED NOT NEEDED`, a vendor's
+     * `LowMemQuick`) or a false freeze.
+     */
+    fun worthReporting(reason: Int, importance: Int): Boolean = when (reason) {
+        in ALWAYS_REPORTED -> true
+        in SYSTEM_KILLS -> importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE
+        else -> false
     }
 
     private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
@@ -550,6 +567,16 @@ object CrashLog {
 
     const val FREEZE_MS = 2_000L
 
+    /** Extra wait before a freeze is believed (a main thread catching up after a pause answers within it). */
+    const val FREEZE_GRACE_MS = 500L
+
+    /**
+     * True when the watchdog's own sleep of [FREEZE_MS] took much longer ([sleptMs], uptime): the process was
+     * paused, so the main thread missing the check says nothing. Dec 2026: a "freeze" whose trace showed the
+     * main thread idle in `nativePollOnce`, reported hours later — the app had been frozen in the background.
+     */
+    fun watchdogWasPaused(sleptMs: Long): Boolean = sleptMs > FREEZE_MS + 1_000L
+
     @Volatile
     private var watchdog: Thread? = null
 
@@ -562,9 +589,16 @@ object CrashLog {
             while (true) {
                 val ran = java.util.concurrent.atomic.AtomicBoolean(false)
                 main.post { ran.set(true) }
+                val slept = android.os.SystemClock.uptimeMillis()
                 Thread.sleep(FREEZE_MS)
                 if (ran.get()) continue
-                val started = System.currentTimeMillis() - FREEZE_MS
+                // The whole process was paused (Android's cached-app freezer, the device asleep): this thread
+                // overslept too, and the main thread simply hasn't had its turn since it woke. Not a freeze.
+                if (watchdogWasPaused(android.os.SystemClock.uptimeMillis() - slept)) continue
+                // A moment's grace: a main thread just catching up after a pause is not stuck.
+                Thread.sleep(FREEZE_GRACE_MS)
+                if (ran.get()) continue
+                val started = System.currentTimeMillis() - FREEZE_MS - FREEZE_GRACE_MS
                 var written: String? = null
                 if (reported < 3) {
                     reported++

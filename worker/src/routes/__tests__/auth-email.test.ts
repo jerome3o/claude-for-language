@@ -170,6 +170,8 @@ describe('start: the same neutral answer, admitted or not', () => {
     expect(mail).toBeTruthy();
     const payload = JSON.parse(mail!.body);
     expect(payload.personalizations[0].to[0].email).toBe('mei@example.com');
+    // Links are never rewritten into SendGrid's click-tracking redirects (services/email.ts).
+    expect(payload.tracking_settings).toEqual({ click_tracking: { enable: false, enable_text: false } });
     expect(payload.subject).toContain('登录验证码');
     const text: string = payload.content[0].value;
     expect(text).toMatch(/\d{3} \d{3}/);

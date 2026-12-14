@@ -48,6 +48,12 @@ export async function sendEmail(
       name: FROM_NAME,
     },
     subject,
+    // No click tracking: SendGrid would rewrite every link (app links, invites — whose tokens are bearer
+    // secrets — and the plain URLs in the weekly health report's text) into its own redirect domain. Dec 2026's
+    // report showed CSP hosts such as "font-src https://…" as SendGrid tracking links.
+    tracking_settings: {
+      click_tracking: { enable: false, enable_text: false },
+    },
     content: [
       {
         type: 'text/plain',

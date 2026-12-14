@@ -159,6 +159,17 @@ describe('the index: build, search, access, clips', () => {
     expect((await search(db, 'jerome', '火车站')).matches).toEqual([]);
   });
 
+  it('finds a long phrase (17+ characters: past D1\'s 50-byte LIKE pattern limit)', async () => {
+    const line = '我们明天下午三点在学校门口见面然后一起去图书馆看书吧。';
+    const epB = await seedPodcast(db, store.bucket, { user: 'jerome', guid: 'long', lines: [line] });
+    db.raw.exec(`INSERT INTO podcast_episode_users (user_id, episode_id) VALUES ('jerome', '${epB}')`);
+    expect(await runRealVoicesIndex(env, 'podcast', epB)).toMatchObject({ status: 'indexed', segments: 1 });
+    const phrase = '明天下午三点在学校门口见面然后一起去图书馆';
+    expect(new TextEncoder().encode(`%${phrase}%`).length).toBeGreaterThan(50);
+    const r = await search(db, 'jerome', phrase);
+    expect(r.matches.map((m) => [m.source_id, m.char_start])).toEqual([[epB, 2]]);
+  });
+
   it('only shows sources the learner has', async () => {
     expect((await search(db, 'other', '银行')).matches).toEqual([]);
     expect(await sourceForUser(db, 'other', `podcast:${epA}`)).toBeNull();

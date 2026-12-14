@@ -61,6 +61,28 @@ export function classifyResponse(input: { method: string; path: string; route: s
   return null;
 }
 
+/**
+ * What a thrown error was, for the http.5xx row's detail (`{ error }`), so the weekly report can say WHY a
+ * route failed — Dec 2026's had 150 server errors and no way to tell them apart without the Workers logs.
+ * The error's name and message with everything that could be data taken out: quoted text, numbers, ids,
+ * e-mail addresses and URLs; anything not plain ASCII (learner text) dropped. At most 80 characters.
+ */
+export function serverErrorClass(err: unknown): string | null {
+  if (!err) return null;
+  const name = err instanceof Error ? err.name || 'Error' : typeof err;
+  const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const cleaned = String(message)
+    .replace(/https?:\/\/\S+/g, '<url>')
+    .replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '<email>')
+    .replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '<q>')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
+    .replace(/\b\d+\b/g, '#')
+    .replace(/[^\x20-\x7e]+/g, '…')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${name}: ${cleaned}`.slice(0, 80);
+}
+
 export const securityLog: MiddlewareHandler = async (c: Context, next: Next) => {
   await next();
   try {
@@ -70,7 +92,11 @@ export const securityLog: MiddlewareHandler = async (c: Context, next: Next) => 
     const env = c.env as { DB?: D1Database } | undefined;
     const user = c.get('user') as { id?: string; email?: string | null } | undefined;
     recordSecurityEvent(env, ctx, { kind: 'http.request', ip: '', pathClass: statusClass(status), request: null, path: null });
-    if (status >= 500) recordSecurityEvent(env, ctx, { kind: 'http.5xx', ip: '', pathClass: `${c.req.method} ${route}`, request: null, path: null, status });
+    if (status >= 500) {
+      // A handler that threw (Hono's default 500): what it threw, so the report can say why.
+      const error = serverErrorClass(c.error);
+      recordSecurityEvent(env, ctx, { kind: 'http.5xx', ip: '', pathClass: `${c.req.method} ${route}`, request: null, path: null, status, detail: error ? { error } : null });
+    }
     if (c.get('securityRecorded')) return;
     const found = classifyResponse({
       method: c.req.method,

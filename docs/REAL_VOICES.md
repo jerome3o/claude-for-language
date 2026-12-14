@@ -119,7 +119,7 @@ characters), then
 1. a one-word query (one segmenter word, or one character): `WHERE term = ?` on the term table — at most
    `PER_SOURCE` (6) matches per source (a window function), newest sources first, up to 240 candidates;
 2. any query longer than one character, also: its **rarest character** (the shipped frequency list) with
-   `text LIKE '%query%'` — phrases ("一起去看"), and a word inside a longer word (银行 in 银行卡, `exact: false`).
+   `instr(text, query)` (not LIKE: D1 refuses a LIKE pattern over 50 bytes, i.e. 17+ Chinese characters) — phrases ("一起去看"), and a word inside a longer word (银行 in 银行卡, `exact: false`).
 Each candidate gets the match's own times (token times, else interpolated), and `orderRealVoiceMatches`
 picks the list: whole-word matches first, sentences of 1.5–20 s, newest sources, one per segment, round-robin
 over sources, each preferring a speaker it hasn't shown. **No FTS5**: the trigram tokenizer would serve

@@ -451,21 +451,26 @@ class Repository(context: Context, val db: LabDatabase, val api: Api, val prefs:
      */
     suspend fun pullSentenceChanges(): Int = withContext(Dispatchers.IO) { sentencesMutex.withLock {
         val since = prefs.sentencesCursor
-        val page = api.sentences(since)
-        // Every note listed (or with rows here) is replaced whole: a shorter set, a removed card sentence.
-        val touched = (page.note_ids.orEmpty() + page.sentences.map { it.note_id }).toSet()
-        if (touched.isNotEmpty() || since == null) {
-            db.withTransaction {
-                // A full dump is everything the account has: rows of any other note are stale.
-                if (since == null) dao.deleteAllSentences() else touched.chunked(500).forEach { dao.deleteSentencesOf(it) }
-                page.sentences.chunked(500).forEach { chunk ->
-                    dao.upsertSentences(chunk.map { SentenceEntity(it.id, it.note_id, it.position, it.hanzi, it.pinyin, it.translation, it.audio_url, it.focus, it.focus_note, isCard = it.is_card == 1) })
+        val result = SentencePaging.pull(
+            fetch = { after -> api.sentences(since, after, SentencePaging.PAGE_NOTES) },
+            apply = { page, first ->
+                // Every note listed (or with rows here) is replaced whole: a shorter set, a removed card sentence.
+                val touched = (page.note_ids.orEmpty() + page.sentences.map { it.note_id }).toSet()
+                val clearAll = since == null && first
+                if (touched.isNotEmpty() || clearAll) {
+                    db.withTransaction {
+                        // A full download is everything the account has: rows of any other note are stale.
+                        if (clearAll) dao.deleteAllSentences() else touched.chunked(500).forEach { dao.deleteSentencesOf(it) }
+                        page.sentences.chunked(500).forEach { chunk ->
+                            dao.upsertSentences(chunk.map { SentenceEntity(it.id, it.note_id, it.position, it.hanzi, it.pinyin, it.translation, it.audio_url, it.focus, it.focus_note, isCard = it.is_card == 1) })
+                        }
+                        dao.deleteOrphanSentences()
+                    }
                 }
-                dao.deleteOrphanSentences()
-            }
-        }
-        page.server_time?.let { prefs.sentencesCursor = it }
-        page.sentences.size
+            },
+        )
+        result.cursor?.let { prefs.sentencesCursor = it }
+        result.rows
     } }
 
     // ---------------- state ----------------
