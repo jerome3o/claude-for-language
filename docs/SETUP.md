@@ -1,5 +1,7 @@
 # Setup Guide
 
+> **Running your own separate copy from a fork?** Follow [SELF_HOSTING.md](./SELF_HOSTING.md) instead — it is current and covers every account, key, resource and hard-coded address. Parts of this page (the frontend being served by the worker, setting `ANTHROPIC_API_KEY` with `wrangler secret put`) are out of date: the frontend is on Cloudflare Pages and `deploy.yml` pushes every worker secret from GitHub on each deploy.
+
 This guide covers how to set up the Chinese Learning App for local development and production deployment.
 
 ## Prerequisites
