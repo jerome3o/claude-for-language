@@ -214,7 +214,7 @@ what counts as a finding):
   pending access requests (likely real ones only), crash reports, failed background jobs, known traffic (info).
 - **What counts as a failure** (the "Crashes" and "Failed jobs" key numbers and their FYI lines):
   - crashes (`crashKind`): an `uncaught` exception, a `freeze`, or an `exit_info` record with reason `crash`,
-    `crash_native` or `anr`. An `exit_info` of `low_memory` / `signaled` / `other` / `freezer` (and `unknown`,
+    `crash_native`, `anr`, `initialization_failure` or `excessive_resource_usage`. An `exit_info` of `low_memory` / `signaled` / `other` / `freezer` (and `unknown`,
     `dependency_died`) is Android ending a background app — older Lab builds still send them — so it is counted apart
     as an FYI ("N system kill(s), not crashes"). Anything else (`last_crash_screen`, a copy the person sent on) is neither.
   - sentence-set jobs: only once they gave up (`attempts` ≥ 3, `SENTENCE_JOB_GIVE_UP_ATTEMPTS`; below that they retry
