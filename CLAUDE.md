@@ -428,6 +428,10 @@ npm run typecheck      # worker + frontend + mcp-server
 npm run test:e2e       # Playwright (starts worker + frontend); npm run test:e2e:ui to debug
 ```
 
+**Unit tests never reach the network**: the web app's vitest setup refuses every real `fetch` (as offline;
+`shared/testing/networkGuard.ts`) and blanks `VITE_API_URL`; the Lab's test JVMs block our production hosts
+(`ProductionApiGuard.kt`). Mock `fetch` / use a `MockWebServer` for anything a test must answer.
+
 **E2E Test Auth**: specs use `/api/test/auth` (and other `/api/test/*` seeders), which only work with
 `E2E_TEST_MODE=true` in `worker/.dev.vars`; `?session_token=` logs the browser in on the dev server.
 
