@@ -161,26 +161,45 @@ A new kind = one line in `SECURITY_KINDS` (+ `PROBE_KINDS` if it is probing) and
 (`securityReportDue`) e-mails the 7 full UTC days before to `ADMIN_EMAIL` through SendGrid (`kind: security_report`;
 skipped in `E2E_TEST_MODE` or without `SENDGRID_API_KEY`), text + HTML, then the hourly jobs carry on. Once a week:
 the app_keys row `security_report_sent:<last day>` is claimed before sending (a failed send gives it back), so a retried
-or duplicate hour never sends twice. Every number is compared with the same window before; the header says the counts
-are approximate. Sections:
-1. **Things to look at** — `computeFlags`, each with a one-line reason (`FLAG_RULES` thresholds): ≥ 5 wrong e-mail codes
-   for one address; one IP used with ≥ 3 accounts when at least one attempt FAILED (the owner's test accounts alone are
-   not an alarm); admin-route attempts (high for a signed-in non-admin account or ≥ 20 anonymous hits, else info); ≥ 10 unknown
-   invite tokens from one IP; 401s ≥ 50 and ≥ 2× the window before; 5xx > 1 % (≥ 200 requests) or ≥ 50; a TTS provider
-   account-paused; cost-guard refusals; a person-day ≥ 80 % of the AI cap; a CSP-blocked origin not seen the window
-   before (except the known, harmless ones in `KNOWN_BENIGN_CSP_HOSTS` — see "Known CSP blocks" below); ≥ 5 failed MCP sign-ins; scanner hits ≥ 100 and doubled; the log's daily cap reached; pending access requests,
-   crash reports, failed background jobs (info).
-2. **Health** — requests by status class, 5xx rate + the top erroring routes, failed background jobs (audio lessons,
-   readers, picture hunts, quests, session notes, podcasts, Watch, My audio, clips, sentence sets, deck checks,
-   explanation rewrites), TTS providers (`providerStatuses`: paused + until when) + clips waiting to retry, AI spend
-   (`server.ai_call`) vs the window before, top spenders, the highest person-day vs the daily cap, cost-guard refusals,
-   crash reports by client, `error.shown` count, the log's overflow. (Deploy runs are not included.)
-3. **Accounts & access** — new accounts, sign-ins by method (`google:web` …, later `email_code`), refused sign-ins by
-   reason (incl. MCP), access requests (e-mail, country, attempts, status), invites created / used, e-mail-code counts.
-4. **Probing** — totals per kind (vs before, everyone), then — anonymous rows only (no user id, so the people using the
-   app don't crowd it) — distinct IPs, the top 10 IPs with country, network, kinds and the paths they hit (`[new]` = not
-   seen the window before), top networks / countries; scanner families.
-5. **Detail** — where to look next (MCP tools / admin paths).
+or duplicate hour never sends twice. Every number is compared with the same window before; the counts are approximate.
+
+**Data** (`report.ts`, `buildSecurityReport`): the flags (`computeFlags`) and the sections below, plus `trends` — the
+"Key numbers" (`KEY_METRICS`: active people, requests, 5xx, 401s, failed jobs, crashes, AI cost, sign-ins, failed
+sign-ins (`FAILED_SIGNIN_KINDS`), access requests (likely bots aside), CSP reports (known harmless hosts aside), scanner
+hits), each with this window's and last window's total and a value per day of both. The per-day values come from ONE
+grouped query per source over both windows (security log, `usage_events`, `crash_reports`, `access_requests`, each job
+table — fewer queries than before), and the old totals are derived from them. A new key number = a line in
+`KEY_METRICS` + its `bump(...)` in the build; which way is good (`better: lower | higher | neutral`) sets the colour.
+
+**The e-mail** (`report-render.ts`, pure; HTML + the plain text SendGrid sends with it, and the MCP tool's text),
+top to bottom:
+1. **Status** — "All quiet" or "N things need attention (high · medium · FYI)"; then **Needs action** — only the high
+   and medium flags, one line each (the part of the message before " — " in bold, the reason muted) with **where to
+   look** (`FLAG_WHERE`: an app page link — Admin → access requests, Audio settings —, `frontend/public/_headers` on
+   GitHub, or the MCP tool to ask Claude for); then **FYI** — the info flags, one line each. The subject line is unchanged.
+2. **Key numbers** — this week, last week, ▲ / ▼ with a short % ("new" from zero, "–" both zero; red = worse, green =
+   better, grey = neither: `trendDelta`) and a bar per day: last week's 7 in grey, then this week's 7 in blue, one scale
+   per row (`barHeights`: the largest = full height, any non-zero day ≥ 2 px). Plain text: a block-character sparkline.
+3. **Details** — Health (server errors + top routes, failed jobs, TTS providers, AI spend + top spenders vs the cap,
+   cost guard, crashes / errors shown, the log's overflow), Accounts & access (new accounts, sign-ins by method, refused
+   sign-ins, access requests, likely bots, invites, e-mail codes), Probing (totals per kind, top IPs with country /
+   network / kinds / paths and a NEW badge, top networks, countries, scanner families). Each list is its top 5 with a small
+   bar and "+N more"; a quiet item is one "✓ all quiet" row.
+
+Gmail-safe by construction (Gmail strips SVG and scripts, and clips a body over ~100 KB): tables and inline styles
+only, bars are sized `<div>`s in table cells, no images or external chart services; one 600 px column; a
+`prefers-color-scheme` block (classes) for clients that honour it; the seeded test keeps the HTML under 80 KB.
+E-mails and IPs are shown as before (admin only). The rules (`computeFlags`, `FLAG_RULES`; the layout never changes
+what counts as a finding):
+- ≥ 5 wrong e-mail codes for one address; one IP used with ≥ 3 accounts when at least one attempt FAILED (the owner's
+  test accounts alone are not an alarm); admin-route attempts (high for a signed-in non-admin account or ≥ 20
+  anonymous hits, else info); ≥ 10 unknown invite tokens from one IP; 401s ≥ 50 and ≥ 2× the window before; 5xx > 1 %
+  (≥ 200 requests) or ≥ 50; a TTS provider account-paused; cost-guard refusals; a person-day ≥ 80 % of the AI cap; a
+  CSP-blocked origin not seen the window before (except the known, harmless ones in `KNOWN_BENIGN_CSP_HOSTS` — see
+  "Known CSP blocks" below); ≥ 5 failed MCP sign-ins; scanner hits ≥ 100 and doubled; the log's daily cap reached;
+  pending access requests, crash reports, failed background jobs (info).
+- Probing counts anonymous rows only (no user id) for distinct IPs / top IPs / networks / countries; `[new]` / NEW = not
+  seen the window before. (Deploy runs are not included.)
 
 **Known CSP blocks** (`KNOWN_BENIGN_CSP_HOSTS` in `worker/src/services/security/report.ts`; still logged and counted,
 never flagged as new):
@@ -198,7 +217,7 @@ A new harmless origin goes in that list with a line here saying what it is and w
 `GET /api/admin/security/events?kind=&ip=&email=&days=&limit=` (the raw rows; `kind` may be a prefix like `signin.`).
 MCP: `security_report { days }` (the text) and `security_events { kind, ip, email, days, limit }`
 (`mcp-server/src/tools/security.ts`). Tests: `worker/src/services/security/__tests__/` (helper, caps, retention, every
-instrumented path, admin-only, the report snapshot + rules, the cron), `mcp-server/src/tools/security.test.ts`.
+instrumented path, admin-only, the report snapshot + rules + key numbers, the e-mail's delta / colour / bar-scaling helpers, the cron), `mcp-server/src/tools/security.test.ts`.
 
 ## How it is sent
 

@@ -1,57 +1,123 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`buildSecurityReport > builds every section from the seeded week (snapshot of the text the admin gets) 1`] = `
-"Health & security report — 2026-11-30 to 2026-12-06 (7 days, UTC; compared with the 7 days before)
-Counts from the security log are approximate (hits are batched per server instance; a few can be lost).
+"HEALTH & SECURITY REPORT
+30 Nov – 6 Dec 2026 (7 days, UTC) · vs 23 Nov – 29 Nov
 
-## Things to look at
-- [high] victim@example.com: 6 wrong sign-in codes — someone may be guessing codes for this account.
-- [high] 203.0.113.50 (VN, Example Datacenter) signed in or tried to as 4 different accounts — a shared network, or someone trying accounts.
-- [high] 3 request(s) to admin routes by non-admins (student@x.test ×3) — refused, but worth knowing who.
-- [high] 198.51.100.23 tried 12 invite links that don't exist — guessing invite tokens (they are 32 random bytes, so it can't work, but it is someone trying).
-- [medium] 401s (no or bad session) went from 10 to 60 — a signed-out app retrying, or someone trying tokens.
-- [medium] 18 server errors (1.39% of requests), most from POST /api/readers/generate (12) — something is failing for people.
-- [medium] MiniMax is paused (1008: insufficient balance) — new audio waits or falls back to the next provider.
-- [medium] The cost guard refused 4 request(s) (student@x.test per_minute:ai ×4) — heavy use or a runaway client.
-- [medium] student@x.test spent $8.50 of AI on 2026-12-03 (daily cap $10) — close to the limit.
-- [medium] CSP blocked something new: script-src-elem https://evil.example (3×) — an origin missing from frontend/public/_headers, or an injected script / extension.
-- [medium] The security log hit its daily row cap (probe.not_found ×37 not stored individually) — something was flooding.
-- [info] Scanner hits on paths we don't serve went from 0 to 165 (wordpress, dotenv) — background internet noise unless one IP dominates.
-- [info] 1 pending access request(s) (stranger@example.com) — approve or dismiss with admin_list_access_requests.
-- [info] 2 crash / freeze report(s) from the apps — see list_crash_reports / recent_errors.
-- [info] 1 background job(s) failed (audio lessons 1).
+STATUS: 11 things need attention (4 high · 7 medium · 4 FYI)
 
-## Health
-- Requests: 1298 (↑ from 902) · 4xx 80 · 5xx 18 (1.4%, ↑ from 2)
-- Top erroring routes: POST /api/readers/generate 12 · GET /api/decks/:id 6
-- Failed background jobs: audio lessons 1
-- TTS: MiniMax PAUSED (1008: insufficient balance, until 2026-12-07 08:00 UTC) · Azure Speech ok
-- AI spend: $10.15 over 3 calls (previous $3.00) · top: student@x.test $8.50, admin@x.test $1.25, background jobs $0.40
-- AI cap: $10.00 per person a day · highest day $8.50 (student@x.test, 2026-12-03) · cost-guard refusals 4
-- Crash reports: lab 2 · errors shown to people: 1
-- Security log over its daily cap: probe.not_found 37
+NEEDS ACTION
+1. [high] victim@example.com: 6 wrong sign-in codes
+   Why: someone may be guessing codes for this account.
+   Look: MCP security_events { kind: "email_code." }
+2. [high] 203.0.113.50 (VN, Example Datacenter) signed in or tried to as 4 different accounts
+   Why: a shared network, or someone trying accounts.
+   Look: MCP security_events { ip: "…" }
+3. [high] 3 request(s) to admin routes by non-admins (student@x.test ×3)
+   Why: refused, but worth knowing who.
+   Look: MCP security_events { kind: "admin.denied" }
+4. [high] 198.51.100.23 tried 12 invite links that don't exist
+   Why: guessing invite tokens (they are 32 random bytes, so it can't work, but it is someone trying).
+   Look: MCP security_events { kind: "invite.invalid" }
+5. [medium] 401s (no or bad session) went from 10 to 60
+   Why: a signed-out app retrying, or someone trying tokens.
+   Look: MCP security_events { kind: "auth.invalid_session" }
+6. [medium] 18 server errors (1.39% of requests), most from POST /api/readers/generate (12)
+   Why: something is failing for people.
+   Look: MCP recent_errors
+7. [medium] MiniMax is paused (1008: insufficient balance)
+   Why: new audio waits or falls back to the next provider.
+   Look: Audio settings https://chinese-learning-2x9.pages.dev/admin/audio
+8. [medium] The cost guard refused 4 request(s) (student@x.test per_minute:ai ×4)
+   Why: heavy use or a runaway client.
+   Look: MCP security_events { kind: "cost_guard.trip" }
+9. [medium] student@x.test spent $8.50 of AI on 2026-12-03 (daily cap $10)
+   Why: close to the limit.
+   Look: MCP ai_usage
+10. [medium] CSP blocked something new: script-src-elem https://evil.example (3×)
+   Why: an origin missing from frontend/public/_headers, or an injected script / extension.
+   Look: frontend/public/_headers https://github.com/jerome3o/claude-for-language/blob/main/frontend/public/_headers
+11. [medium] The security log hit its daily row cap (probe.not_found ×37 not stored individually)
+   Why: something was flooding.
+   Look: MCP security_events { kind: "log.overflow" }
 
-## Accounts & access
+FYI
+- Scanner hits on paths we don't serve went from 0 to 165 (wordpress, dotenv) → MCP security_events { kind: "probe.not_found" }
+- 1 pending access request(s) (stranger@example.com) → https://chinese-learning-2x9.pages.dev/admin
+- 2 crash / freeze report(s) from the apps → MCP list_crash_reports
+- 1 background job(s) failed (audio lessons 1) → MCP recent_errors
+
+KEY NUMBERS — this week vs last; bars = one per day, last week | this week
+  Use & health
+- Active people: 1 (last week 0) ▲ new (better)   ······· | ···█···
+- Requests: 1,298 (last week 902) ▲ 44%   ····▆·· | ····█··
+- 5xx errors: 18 (last week 2) ▲ 800% (worse)   ····▁·· | ····█··
+- 401s: 60 (last week 10) ▲ 500% (worse)   ·····▁· | ······█
+- Failed jobs: 1 (last week 0) ▲ new (worse)   ······· | ··█····
+- Crashes: 2 (last week 0) ▲ new (worse)   ······· | ···██··
+- AI cost: $10.15 (last week $3.00) ▲ 238% (worse)   ··▃···· | ···█▁▁·
+  Access & security
+- Sign-ins: 9 (last week 0) ▲ new   ······· | ···█▄··
+- Failed sign-ins: 9 (last week 0) ▲ new (worse)   ······· | ····▂█·
+- Access requests: 1 (last week 0) ▲ new   ······· | ····█··
+- CSP reports: 4 (last week 1) ▲ 300% (worse)   ·····▂· | ·····█·
+- Scanner hits: 165 (last week 0) ▲ new (worse)   ······· | ·····█·
+
+HEALTH
+- Server errors: 18 of 1,298 requests (1.39%) · 4xx 80
+    POST /api/readers/generate 12
+    GET /api/decks/:id 6
+- Background jobs: 1 failure
+    audio lessons 1
+- Text-to-speech: MiniMax PAUSED (1008: insufficient balance, until 2026-12-07 08:00 UTC) · Azure Speech ok
+- AI: $10.15 over 3 calls (last week $3.00) · cap $10.00 a person a day · highest day $8.50 (student@x.test, 2026-12-03)
+    student@x.test $8.50
+    admin@x.test $1.25
+    background jobs $0.40
+- Cost guard: 4 refusals
+    student@x.test · per_minute:ai 4
+- Crashes & errors: lab 2 · 1 error shown to people
+- Log over its cap: probe.not_found 37
+
+ACCOUNTS & ACCESS
 - New accounts: student@x.test
-- Sign-ins: google:web 6 (2 people) · google:lab 3 (1 person)
-- Refused sign-ins: invite_only 2 · mcp:refused 1
-- Access requests: stranger@example.com (BR, 2×, pending)
-- Likely bot sign-ups (generated name.12345@gmail.com addresses, not pinged, listed apart on the admin page): 2
+- Sign-ins: 9 sign-ins
+    google:web 6 (2 people)
+    google:lab 3 (1 person)
+- Refused sign-ins: 3 refusals
+    invite_only 2
+    mcp:refused 1
+- Access requests: 1 pending
+    stranger@example.com 2× (BR · pending)
+- Likely bots: 2 generated name.12345@gmail.com sign-ups (not pinged, listed apart on the admin page)
 - Invites: 2 created · 1 used
 - E-mail codes: sent 2 · unknown_email 3 · verify_failed 6
 
-## Probing
-- By kind: probe.not_found 165 (↑ from 0) · auth.invalid_session 60 (↑ from 10) · invite.invalid 12 (↑ from 0) · email_code.verify_failed 6 (↑ from 0) · admin.denied 3 (↑ from 0) · email_code.unknown_email 3 (↑ from 0) · signin.refused 2 (↑ from 0) · mcp_oauth.failed 1 (↑ from 0)
-- Distinct IPs: 4 (↑ from 1)
-- [new] 203.0.113.7 — 165 hits · NL, Example Hosting BV · probe.not_found · /wp-login.php /.env
-- 198.51.100.23 — 72 hits · US, Example Cloud · auth.invalid_session, invite.invalid · /api/sync/changes /api/invites/:id/public
-- [new] 203.0.113.50 — 9 hits · VN, Example Datacenter · email_code.unknown_email, email_code.verify_failed
-- [new] 203.0.113.99 — 3 hits · BR, Example Mobile · mcp_oauth.failed, signin.refused
-- Networks: [new] Example Hosting BV 165 (1 IP) · Example Cloud 72 (1 IP) · [new] Example Datacenter 9 (1 IP) · [new] Example Mobile 2 (1 IP) · [new] unknown 1 (1 IP)
+PROBING
+- By kind: 4 anonymous IPs (last week 1)
+    probe.not_found 165 (last week 0)
+    auth.invalid_session 60 (last week 10)
+    invite.invalid 12 (last week 0)
+    email_code.verify_failed 6 (last week 0)
+    admin.denied 3 (last week 0)
+    +3 more
+- Top IPs: anonymous only · "new" = not seen last week
+    [new] 203.0.113.7 165 (NL, Example Hosting BV · probe.not_found · /wp-login.php /.env)
+    198.51.100.23 72 (US, Example Cloud · auth.invalid_session, invite.invalid · /api/sync/changes /api/invites/:id/public)
+    [new] 203.0.113.50 9 (VN, Example Datacenter · email_code.unknown_email, email_code.verify_failed)
+    [new] 203.0.113.99 3 (BR, Example Mobile · mcp_oauth.failed, signin.refused)
+- Networks:
+    [new] Example Hosting BV 165 (1 IP)
+    Example Cloud 72 (1 IP)
+    [new] Example Datacenter 9 (1 IP)
+    [new] Example Mobile 2 (1 IP)
+    [new] unknown 1 (1 IP)
 - Countries: NL 165 · US 72 · VN 9 · BR 3
-- Scanner paths: wordpress 140 (1 IP) · dotenv 25 (1 IP)
+- Scanner paths:
+    wordpress 140 (1 IP)
+    dotenv 25 (1 IP)
 
-## Detail
-- MCP: security_report { days } · security_events { kind, ip, email, days } · admin_list_access_requests · recent_errors · list_crash_reports · ai_usage · audio_backfill_status
-- API: GET /api/admin/security/report?days=7 · GET /api/admin/security/events?ip=…"
+Counts from the security log are approximate (hits are batched per server instance; a few can be lost).
+More: MCP security_report { days } · security_events { kind, ip, email, days } · admin_list_access_requests · recent_errors · list_crash_reports · ai_usage
+API: GET /api/admin/security/report?days=7 · GET /api/admin/security/events?ip=…"
 `;
