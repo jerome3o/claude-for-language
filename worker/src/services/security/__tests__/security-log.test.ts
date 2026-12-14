@@ -358,7 +358,7 @@ describe('admin routes', () => {
     await writeSecurityRow(db, buildSecurityRow({ kind: 'probe.not_found', at: Date.now(), ip: '203.0.113.7', pathClass: 'wordpress', path: '/wp-login.php' }), 40);
     const call = makeApp('admin-1');
     const json = (await (await call('/api/admin/security/report?days=7')).json()) as { text: string; subject: string; probing: { top_ips: { ip: string }[] } };
-    expect(json.text).toContain('## Probing');
+    expect(json.text).toContain('\nPROBING\n');
     expect(json.probing.top_ips.map((i) => i.ip)).toEqual(['203.0.113.7', '203.0.113.99']);
     const text = await (await call('/api/admin/security/report?format=text')).text();
     expect(text).toContain('wordpress 40');
