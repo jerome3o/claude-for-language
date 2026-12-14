@@ -14,6 +14,7 @@
  * images (bars are sized table cells); one 600px column; a `prefers-color-scheme` block for clients that honour it.
  * What counts as a finding is decided in report.ts (`computeFlags`); this file only lays it out.
  */
+import { addDays } from '@shared/security/log';
 import type { ReportFlag, SecurityReport, TrendBetter, TrendMetric } from './report';
 
 // ── Pure helpers (tested) ───────────────────────────────────────────────
@@ -357,8 +358,8 @@ function barsHtml(m: TrendMetric, r: SecurityReport): string {
   const both = m.daily.length <= 14;
   const values = both ? [...m.prev_daily, ...m.daily] : m.daily;
   const days = both
-    ? [...m.prev_daily.map((_, i) => addDaysIso(r.window.prev_from_day, i)), ...m.daily.map((_, i) => addDaysIso(r.window.from_day, i))]
-    : m.daily.map((_, i) => addDaysIso(r.window.from_day, i));
+    ? [...m.prev_daily.map((_, i) => addDays(r.window.prev_from_day, i)), ...m.daily.map((_, i) => addDays(r.window.from_day, i))]
+    : m.daily.map((_, i) => addDays(r.window.from_day, i));
   const MAX = 22;
   const hs = barHeights(values, MAX);
   const width = both ? 4 : Math.max(1, Math.floor(84 / values.length) - 1);
@@ -372,8 +373,6 @@ function barsHtml(m: TrendMetric, r: SecurityReport): string {
   });
   return `<table role="presentation" cellpadding="0" cellspacing="1" border="0" align="right" height="${MAX}"><tr valign="bottom">${cells.join('')}</tr></table>`;
 }
-
-const addDaysIso = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 function linkOrTool(rule: string, r: SecurityReport): string {
   const w = whereFor(rule, r.app_url);
