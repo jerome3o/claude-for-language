@@ -435,7 +435,7 @@ describe('counting what is really wrong: crashes, server-error causes, CSP, sent
   it('crashes: only uncaught exceptions, freezes and crash / native crash / ANR exit records; system kills counted apart', async () => {
     expect(crashKind('uncaught', null)).toBe('crash');
     expect(crashKind('freeze', null)).toBe('crash');
-    for (const r of ['crash', 'crash_native', 'anr', 'ANR']) expect(crashKind('exit_info', r), r).toBe('crash');
+    for (const r of ['crash', 'crash_native', 'anr', 'ANR', 'initialization_failure', 'excessive_resource_usage']) expect(crashKind('exit_info', r), r).toBe('crash');
     for (const r of ['low_memory', 'signaled', 'other', 'freezer']) expect(crashKind('exit_info', r), r).toBe('system_kill');
     expect(crashKind('last_crash_screen', null)).toBe('other'); // a crash the person sent on again
     expect(crashKind('exit_info', 'reason_42')).toBe('other');

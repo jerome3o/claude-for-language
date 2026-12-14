@@ -282,13 +282,13 @@ const num = (v: unknown): number => Number(v) || 0;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /** Exit-record reasons (Lab CrashLog.kt `reasonName`) that are our bug: counted as crashes. */
-export const CRASH_EXIT_REASONS = ['crash', 'crash_native', 'anr'];
+export const CRASH_EXIT_REASONS = ['crash', 'crash_native', 'anr', 'initialization_failure', 'excessive_resource_usage'];
 /** Exit-record reasons that are Android ending the app for its own reasons (Lab CrashLog.kt `SYSTEM_KILLS`): never crashes. */
 export const SYSTEM_KILL_REASONS = ['low_memory', 'signaled', 'other', 'freezer', 'unknown', 'dependency_died'];
 
 /**
  * What a `crash_reports` row is. Pure. A crash: an uncaught exception, a main-thread freeze, or a system exit record
- * (`exit_info`) of a crash / native crash / ANR. A system kill: an exit record of Android freeing memory (older Lab
+ * (`exit_info`) of a crash / native crash / ANR / failed start / excessive resource use. A system kill: an exit record of Android freeing memory (older Lab
  * builds still send these). Anything else (a crash screen the person sent on, an exit reason we don't count) is neither.
  */
 export function crashKind(source: string | null | undefined, reason: string | null | undefined): 'crash' | 'system_kill' | 'other' {
