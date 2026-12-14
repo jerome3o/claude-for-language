@@ -15,7 +15,7 @@
  * What counts as a finding is decided in report.ts (`computeFlags`); this file only lays it out.
  */
 import { addDays } from '@shared/security/log';
-import type { ReportFlag, SecurityReport, TrendBetter, TrendMetric } from './report';
+import type { KnownTrafficLine, ReportFlag, SecurityReport, TrendBetter, TrendMetric } from './report';
 
 // ── Pure helpers (tested) ───────────────────────────────────────────────
 
@@ -48,16 +48,22 @@ export function formatValue(n: number, unit: 'count' | 'usd'): string {
 
 export interface TrendDelta {
   arrow: '▲' | '▼' | '';
-  /** "44%", "new" (from zero), "same", or "–" (zero both weeks). */
+  /** "44%", "new" (from zero), "same", "–" (zero both weeks), or "no data last week" (nothing to compare with). */
   text: string;
   tone: Tone;
 }
 
-/** This window against the one before: arrow, a short percentage, and whether that is good news. Pure. */
-export function trendDelta(now: number, prev: number, better: TrendBetter): TrendDelta {
+export const NO_BASELINE_TEXT = 'no data last week';
+
+/**
+ * This window against the one before: arrow, a short percentage, and whether that is good news. `noBaseline`: the
+ * window before has no data at all (the security log did not exist yet) — never "new" / "up from 0". Pure.
+ */
+export function trendDelta(now: number, prev: number, better: TrendBetter, noBaseline = false): TrendDelta {
   const n = finite(now);
   const p = finite(prev);
   const diff = n - p;
+  if (noBaseline) return { arrow: '', text: n === 0 ? '–' : NO_BASELINE_TEXT, tone: 'neutral' };
   if (Math.abs(diff) < 1e-9) return { arrow: '', text: n === 0 ? '–' : 'same', tone: 'neutral' };
   const up = diff > 0;
   let text: string;
@@ -88,6 +94,17 @@ export function sparkText(values: number[]): string {
   return h.map((x) => (x === 0 ? '·' : BLOCKS[x - 1])).join('');
 }
 
+/** What a known source did, in a few words ("e-mail sign-in tries, 401s"). Pure. */
+export function knownTrafficWhat(k: Pick<KnownTrafficLine, 'kinds'>): string {
+  const word = (kind: string) =>
+    kind.startsWith('email_code.') ? 'e-mail sign-in tries'
+      : kind.startsWith('auth.') ? '401s'
+        : kind === 'probe.not_found' ? 'unknown routes'
+          : kind === 'rate.limited' ? 'rate limits'
+            : kind;
+  return [...new Set(k.kinds.map((x) => word(x.kind)))].join(', ');
+}
+
 /** A flag's message is "what — why": the headline and the reason, for a one-line list. */
 export function splitFlag(message: string): { head: string; why: string } {
   const i = message.indexOf(' — ');
@@ -114,6 +131,7 @@ export const FLAG_WHERE: Record<string, { label: string; path?: string; url?: st
   scanner_spike: { label: 'scanner hits', mcp: 'security_events { kind: "probe.not_found" }' },
   log_overflow: { label: 'the overflow rows', mcp: 'security_events { kind: "log.overflow" }' },
   access_requests: { label: 'Admin → access requests', path: '/admin' },
+  known_traffic: { label: 'docs/ANALYTICS.md "Known traffic"', url: 'https://github.com/jerome3o/claude-for-language/blob/main/docs/ANALYTICS.md#security-log--weekly-report' },
   crashes: { label: 'crash reports', mcp: 'list_crash_reports' },
   job_failures: { label: 'recent errors', mcp: 'recent_errors' },
 };
@@ -224,14 +242,24 @@ export function detailSections(r: SecurityReport): DetailSection[] {
   accounts.push(a.access_requests.length
     ? { label: 'Access requests', value: `${a.access_requests.filter((x) => x.status === 'pending').length} pending`, ...top(a.access_requests, (x) => ({ name: x.email, count: x.attempts, display: `${x.attempts}×`, note: `${x.country ?? '??'} · ${x.status}` })) }
     : { label: 'Access requests', value: 'none', quiet: true });
-  if (a.access_requests_likely_bots) accounts.push({ label: 'Likely bots', value: `${formatCount(a.access_requests_likely_bots)} generated name.12345@gmail.com sign-ups (not pinged, listed apart on the admin page)` });
+  if (a.access_requests_likely_bots || a.access_requests_robot_typed) {
+    accounts.push({
+      label: 'Likely bots',
+      value: [
+        a.access_requests_likely_bots ? `${formatCount(a.access_requests_likely_bots)} generated name.12345@gmail.com sign-up${a.access_requests_likely_bots === 1 ? '' : 's'} (not pinged, listed apart on the admin page)` : '',
+        a.access_requests_robot_typed ? `${formatCount(a.access_requests_robot_typed)} unverified address${a.access_requests_robot_typed === 1 ? '' : 'es'} typed only by known traffic (Play's pre-launch robot)` : '',
+      ].filter(Boolean).join(' · '),
+    });
+  }
   accounts.push({ label: 'Invites', value: `${a.invites_created} created · ${a.invites_used} used`, quiet: !a.invites_created && !a.invites_used });
   if (a.email_code.length) accounts.push({ label: 'E-mail codes', value: a.email_code.map((e) => `${e.kind} ${formatCount(e.count)}`).join(' · ') });
 
   const probing: DetailRow[] = [];
-  if (!p.totals.length) probing.push({ label: 'Probing', value: 'nothing refused or probed', quiet: true });
+  const baseline = r.baseline.prev_has_security_log;
+  const lastWeek = (n: number) => (baseline ? `last week ${formatCount(n)}` : NO_BASELINE_TEXT);
+  if (!p.totals.length) probing.push({ label: 'Probing', value: `nothing refused or probed${r.known_traffic.length ? ' (known traffic aside)' : ''}`, quiet: true });
   else {
-    probing.push({ label: 'By kind', value: `${formatCount(p.distinct_ips)} anonymous IPs (last week ${formatCount(p.prev_distinct_ips)})`, ...top(p.totals, (t) => ({ name: t.kind, count: t.count, note: `last week ${formatCount(t.prev)}` })) });
+    probing.push({ label: 'By kind', value: `${formatCount(p.distinct_ips)} anonymous IPs (${lastWeek(p.prev_distinct_ips)})${r.known_traffic.length ? ' · known traffic aside' : ''}`, ...top(p.totals, (t) => ({ name: t.kind, count: t.count, note: lastWeek(t.prev) })) });
     if (p.top_ips.length) {
       probing.push({
         label: 'Top IPs',
@@ -242,6 +270,17 @@ export function detailSections(r: SecurityReport): DetailSection[] {
     if (p.top_networks.length) probing.push({ label: 'Networks', value: '', ...top(p.top_networks, (n) => ({ name: n.network, count: n.count, isNew: n.is_new, note: `${n.ips} IP${n.ips === 1 ? '' : 's'}` })) });
     if (p.top_countries.length) probing.push({ label: 'Countries', value: p.top_countries.map((c) => `${c.country} ${formatCount(c.count)}`).join(' · ') });
     if (p.scanner_hits.length) probing.push({ label: 'Scanner paths', value: '', ...top(p.scanner_hits, (s) => ({ name: s.family, count: s.count, note: `${s.ips} IP${s.ips === 1 ? '' : 's'}` })) });
+  }
+  if (r.known_traffic.length) {
+    probing.push({
+      label: 'Known traffic',
+      value: 'not counted above (network + user agent, shared/security/knownTraffic.ts)',
+      ...top(r.known_traffic, (k) => ({
+        name: k.label,
+        count: k.count,
+        note: [k.count ? `${k.ips} IP${k.ips === 1 ? '' : 's'}, ${k.networks.join(', ')}` : '', k.count ? knownTrafficWhat(k) : '', lastWeek(k.prev)].filter(Boolean).join(' · '),
+      })),
+    });
   }
 
   return [
@@ -301,13 +340,16 @@ export function renderReportText(r: SecurityReport): string {
   }
 
   out.push('', `KEY NUMBERS — this ${weekWord(r)} vs last; bars = one per day, last ${weekWord(r)} | this ${weekWord(r)}`);
+  const since = noBaselineNote(r);
+  if (since) out.push(`  (${since})`);
   let group = '';
   for (const m of r.trends) {
     if (m.group !== group) out.push(`  ${(group = m.group)}`);
-    const d = trendDelta(m.now, m.prev, m.better);
+    const d = trendDelta(m.now, m.prev, m.better, m.no_baseline);
     const change = d.arrow ? `${d.arrow} ${d.text}${d.tone === 'neutral' ? '' : d.tone === 'bad' ? ' (worse)' : ' (better)'}` : d.text;
     const spark = sparkPair(m);
-    out.push(`- ${m.label}: ${formatValue(m.now, m.unit)} (last ${weekWord(r)} ${formatValue(m.prev, m.unit)}) ${change}${spark ? `   ${spark}` : ''}`);
+    const before = m.no_baseline ? NO_BASELINE_TEXT : `last ${weekWord(r)} ${formatValue(m.prev, m.unit)}`;
+    out.push(`- ${m.label}: ${formatValue(m.now, m.unit)} (${before})${m.no_baseline ? '' : ` ${change}`}${spark ? `   ${spark}` : ''}`);
   }
 
   for (const s of detailSections(r)) {
@@ -326,6 +368,13 @@ export function renderReportText(r: SecurityReport): string {
     'API: GET /api/admin/security/report?days=7 · GET /api/admin/security/events?ip=…',
   );
   return out.join('\n');
+}
+
+/** The line under the key numbers when some of them have nothing to compare with (the log is new). */
+function noBaselineNote(r: SecurityReport): string {
+  if (!r.trends.some((m) => m.no_baseline)) return '';
+  const since = r.baseline.security_log_since;
+  return `"${NO_BASELINE_TEXT}": the security log ${since ? `started on ${fmtDay(since)}` : 'has no data yet'}, so its numbers have nothing to compare with`;
 }
 
 /** Last window's days then this window's, one shared scale ("·▁▃ | ▅█▂"); only this window's past 14 days. */
@@ -415,19 +464,23 @@ function keyNumbersHtml(r: SecurityReport): string {
       group = m.group;
       rows.push(`<tr><td colspan="5" class="mu" style="padding:10px 4px 2px;font-size:11px;font-weight:600;color:${C.muted}">${esc(group)}</td></tr>`);
     }
-    const d = trendDelta(m.now, m.prev, m.better);
-    const change = d.arrow ? `<span style="color:${TONE_COLOR[d.tone]};font-weight:600;white-space:nowrap">${d.arrow}&nbsp;${esc(d.text)}</span>` : `<span style="color:${C.muted}">${esc(d.text)}</span>`;
+    const d = trendDelta(m.now, m.prev, m.better, m.no_baseline);
+    const change = d.arrow
+      ? `<span style="color:${TONE_COLOR[d.tone]};font-weight:600;white-space:nowrap">${d.arrow}&nbsp;${esc(d.text)}</span>`
+      : d.text === NO_BASELINE_TEXT
+        ? `<span style="color:${C.muted};font-size:11px;white-space:normal;line-height:1.2;display:inline-block">no data<br>last week</span>`
+        : `<span style="color:${C.muted}">${esc(d.text)}</span>`;
     const td = (cls: string, style: string, html: string) => `<td class="${cls}" style="padding:5px 4px;border-bottom:1px solid ${C.line};${style}">${html}</td>`;
     rows.push(`<tr>${[
       td('tx ln', `color:${C.text};white-space:normal`, esc(m.label)),
       td('tx ln', `text-align:right;font-weight:700;color:${C.text}`, esc(formatValue(m.now, m.unit))),
-      td('mu ln', `text-align:right;color:${C.muted}`, esc(formatValue(m.prev, m.unit))),
+      td('mu ln', `text-align:right;color:${C.muted}`, m.no_baseline ? '–' : esc(formatValue(m.prev, m.unit))),
       td('ln', 'text-align:right;font-size:13px', change),
       td('ln', 'padding-left:6px', barsHtml(m, r)),
     ].join('')}</tr>`);
   }
   const sw = (c: string) => `<span style="display:inline-block;width:9px;height:9px;background-color:${c};vertical-align:middle"></span>`;
-  const legend = `<div class="mu" style="font-size:12px;color:${C.muted};padding:8px 4px 0;line-height:1.5">Bars: one per day, ${sw(BAR_COLOR.prev)} last ${weekWord(r)} then ${sw(BAR_COLOR.now)} this ${weekWord(r)}, one scale per row. <span style="color:${TONE_COLOR.bad}">▲▼ red</span> = worse, <span style="color:${TONE_COLOR.good}">green</span> = better, grey = neither. CSP excludes known harmless hosts.</div>`;
+  const legend = `<div class="mu" style="font-size:12px;color:${C.muted};padding:8px 4px 0;line-height:1.5">Bars: one per day, ${sw(BAR_COLOR.prev)} last ${weekWord(r)} then ${sw(BAR_COLOR.now)} this ${weekWord(r)}, one scale per row. <span style="color:${TONE_COLOR.bad}">▲▼ red</span> = worse, <span style="color:${TONE_COLOR.good}">green</span> = better, grey = neither. CSP excludes known harmless hosts${r.known_traffic.length ? '; known traffic is left out' : ''}.${noBaselineNote(r) ? ` ${esc(noBaselineNote(r))}.` : ''}</div>`;
   return `<tr><td style="padding:0 16px"><table ${TABLE} width="100%" style="border-collapse:collapse;font-size:14px;white-space:nowrap">${rows.join('\n')}</table>${legend}</td></tr>`;
 }
 

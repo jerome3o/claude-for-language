@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createSqliteD1, type SqliteD1 } from '../../__tests__/sqlite-d1';
-import { buildSecurityReport, isKnownBenignCsp, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, KEY_METRICS, type TtsProviderLine } from '../report';
+import { buildSecurityReport, isHarmlessAccountAttempt, isKnownBenignCsp, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, KEY_METRICS, type TtsProviderLine } from '../report';
 import { FLAG_WHERE, barHeights, formatCount, formatValue, reportStatus, sparkText, splitFlag, trendDelta } from '../report-render';
 import { buildSecurityRow, writeSecurityRow, type SecurityKind } from '@shared/security/log';
 import type { Env } from '../../../types';
@@ -24,7 +24,7 @@ const PAUSED: TtsProviderLine[] = [
   { id: 'azure', name: 'Azure Speech', available: true, problem: null, paused_until: null },
 ];
 
-async function ev(kind: SecurityKind, daysAgo: number, count: number, o: { ip?: string; country?: string; asOrg?: string; path?: string; pathClass?: string; email?: string; userId?: string; status?: number } = {}) {
+async function ev(kind: SecurityKind, daysAgo: number, count: number, o: { ip?: string; country?: string; asn?: number; asOrg?: string; userAgent?: string; path?: string; pathClass?: string; email?: string; userId?: string; status?: number } = {}) {
   await writeSecurityRow(db, buildSecurityRow({ kind, at: at(daysAgo), ...o }), count);
 }
 
@@ -85,6 +85,19 @@ async function seed() {
   // Cloudflare Web Analytics' beacon, injected by Pages: known and harmless, never "new" (KNOWN_BENIGN_CSP_HOSTS).
   await ev('csp.violation', 2, 4, { ip: '192.0.2.10', pathClass: 'script-src-elem https://static.cloudflareinsights.com', path: '/' });
   await ev('log.overflow', 2, 37, { pathClass: 'probe.not_found' });
+  // Known traffic (shared/security/knownTraffic.ts): counted on its own line, left out of every number and flag above.
+  // Google Play's pre-launch robot — the Lab app's okhttp from Google's network — typing made-up addresses into
+  // e-mail-code sign-in (no code ever existed: no_live_code); one IP, three addresses.
+  const robot = { ip: '66.102.8.10', country: 'US', asn: 15169, asOrg: 'Google LLC', userAgent: 'okhttp/4.12.0' };
+  for (const email of ['test@example.com', 'robot1@example.com', 'robot2@example.com']) {
+    await ev('email_code.unknown_email', 1, 2, { ...robot, pathClass: 'invite_only', email });
+    await ev('email_code.verify_failed', 1, 3, { ...robot, pathClass: 'no_live_code', email });
+  }
+  run("INSERT INTO access_requests (id, email, name, first_seen_at, last_seen_at, attempts, status, email_unverified) VALUES ('ar4', 'test@example.com', NULL, '2026-12-06 07:00:00', '2026-12-06 07:40:00', 2, 'pending', 1)");
+  // A CI runner's unit tests reaching production with placeholder ids (HappyDOM from Microsoft's network): 401s.
+  const ci = { ip: '20.42.73.5', country: 'US', asn: 8075, asOrg: 'Microsoft Corporation', userAgent: 'Mozilla/5.0 (X11; Linux x64) AppleWebKit/537.36 (KHTML, like Gecko) HappyDOM/20.6.0' };
+  await ev('auth.no_session', 3, 80, { ...ci, pathClass: '/api/notes/:id/audio', path: '/api/notes/n1/audio' });
+  await ev('auth.no_session', 10, 5, { ...ci, pathClass: '/api/notes/:id/audio', path: '/api/notes/n1/audio' });
 }
 
 const env = (extra: Partial<Env> = {}) => ({ DB: db, AI_DAILY_COST_CAP_USD: '10', ...extra }) as unknown as Env;
@@ -117,6 +130,17 @@ describe('buildSecurityReport', () => {
     expect(report.accounts.sign_ins).toEqual([{ method: 'google:web', count: 6, users: 2 }, { method: 'google:lab', count: 3, users: 1 }]);
     expect(report.accounts.access_requests).toEqual([{ email: 'stranger@example.com', attempts: 2, status: 'pending', country: 'BR', last_seen_at: '2026-12-04 09:00:00' }]);
     expect(report.accounts.access_requests_likely_bots).toBe(2);
+    expect(report.accounts.access_requests_robot_typed).toBe(1); // test@example.com, typed only by Play's robot
+    // Known traffic, per source — and none of it in the numbers above (401s 60, failed sign-ins 9, the top IPs).
+    expect(report.known_traffic).toEqual([
+      { source: 'play_prelaunch_robot', label: "Google Play's pre-launch robot", count: 15, prev: 0, ips: 1, networks: ['Google LLC'], kinds: [{ kind: 'email_code.verify_failed', count: 9 }, { kind: 'email_code.unknown_email', count: 6 }] },
+      { source: 'ci_runner', label: 'CI test runners', count: 80, prev: 5, ips: 1, networks: ['Microsoft Corporation'], kinds: [{ kind: 'auth.no_session', count: 80 }] },
+    ]);
+    expect(report.probing.top_ips.map((i) => i.ip)).not.toContain('66.102.8.10');
+    expect(report.probing.top_ips.map((i) => i.ip)).not.toContain('20.42.73.5');
+    expect(report.accounts.email_code).toEqual([{ kind: 'sent', count: 2 }, { kind: 'unknown_email', count: 3 }, { kind: 'verify_failed', count: 6 }]);
+    expect(report.baseline).toEqual({ security_log_since: '2026-11-27', prev_has_security_log: true });
+    expect(report.trends.every((m) => !m.no_baseline)).toBe(true);
     expect(report.accounts).toMatchObject({ invites_created: 2, invites_used: 1 });
     expect(report.probing.top_ips[0]).toMatchObject({ ip: '203.0.113.7', count: 165, country: 'NL', is_new: true, paths: ['/wp-login.php', '/.env'] });
     expect(report.probing.top_ips.find((i) => i.ip === '198.51.100.23')).toMatchObject({ count: 72, is_new: false, kinds: ['auth.invalid_session', 'invite.invalid'] });
@@ -145,7 +169,7 @@ describe('buildSecurityReport', () => {
     expect(rules).toEqual([
       'email_code_failures', 'ip_many_accounts', 'admin_attempts', 'invite_guessing',
       'auth_401_spike', 'error_rate', 'tts_paused', 'cost_guard', 'ai_near_cap', 'csp_new_origin', 'log_overflow',
-      'scanner_spike', 'access_requests', 'crashes', 'job_failures',
+      'scanner_spike', 'access_requests', 'crashes', 'job_failures', 'known_traffic',
     ]);
     const msg = (rule: string) => report.flags.find((f) => f.rule === rule)!.message;
     expect(msg('email_code_failures')).toContain('victim@example.com: 6 wrong sign-in codes');
@@ -156,6 +180,8 @@ describe('buildSecurityReport', () => {
     expect(report.flags.filter((f) => f.rule === 'csp_new_origin').map((f) => f.message).join(' ')).not.toContain('cloudflareinsights');
     expect(msg('auth_401_spike')).toContain('went from 10 to 60');
     expect(msg('access_requests')).toBe('1 pending access request(s) (stranger@example.com) — approve or dismiss with admin_list_access_requests.');
+    expect(msg('known_traffic')).toBe("Known traffic, left out of the numbers: Google Play's pre-launch robot ×15 (e-mail sign-in tries), CI test runners ×80 (401s) — our own testing or Google's, not an attacker.");
+    expect(report.flags.find((f) => f.rule === 'known_traffic')?.severity).toBe('info');
     expect(reportSubject(report)).toBe('Health & security: 11 things to look at (30 Nov – 6 Dec)');
   });
 
@@ -235,9 +261,148 @@ describe('buildSecurityReport', () => {
   it('the plain text has the same structure: status, action list with where to look, key numbers with a sparkline', async () => {
     const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => PAUSED, now: NOW });
     const text = renderReportText(report);
-    expect(text).toContain('STATUS: 11 things need attention (4 high · 7 medium · 4 FYI)');
+    expect(text).toContain('STATUS: 11 things need attention (4 high · 7 medium · 5 FYI)');
     expect(text).toContain('1. [high] victim@example.com: 6 wrong sign-in codes\n   Why: someone may be guessing codes for this account.\n   Look: MCP security_events { kind: "email_code." }');
     expect(text).toContain('- 401s: 60 (last week 10) ▲ 500% (worse)   ·····▁· | ······█');
+  });
+});
+
+describe('not crying wolf: known traffic, real code guesses, robot-typed requests, no baseline', () => {
+  const ROBOT = { country: 'US', asn: 15169, asOrg: 'Google LLC', userAgent: 'okhttp/4.12.0' };
+  const CI = { country: 'US', asn: 8075, asOrg: 'Microsoft Corporation', userAgent: 'okhttp/4.12.0' };
+  const BROWSER = 'Mozilla/5.0 (Linux; Android 14; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Mobile Safari/537.36';
+  const build = () => buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => [], now: NOW });
+  /** A fresh database with one health counter last week, so the window before has security-log data. */
+  async function fresh() {
+    db = await createSqliteD1();
+    await ev('http.request', 10, 100, { pathClass: '2xx' });
+  }
+
+  it('e-mail code failures count only real guesses (wrong_code), never no_live_code', async () => {
+    await fresh();
+    const net = { ip: '203.0.113.60', country: 'FR', asOrg: 'Example ISP', userAgent: BROWSER };
+    await ev('email_code.verify_failed', 2, 9, { ...net, pathClass: 'no_live_code', email: 'nobody@example.com' });
+    await ev('email_code.verify_failed', 2, 4, { ...net, pathClass: 'wrong_code', email: 'someone@example.com' });
+    await ev('email_code.verify_failed', 2, 3, { ...net, pathClass: 'no_live_code', email: 'someone@example.com' });
+    expect((await build()).flags.filter((f) => f.rule === 'email_code_failures')).toEqual([]);
+    await ev('email_code.verify_failed', 3, 1, { ...net, pathClass: 'wrong_code', email: 'someone@example.com' });
+    const report = await build();
+    expect(report.flags.filter((f) => f.rule === 'email_code_failures').map((f) => [f.severity, f.message])).toEqual([
+      ['high', 'someone@example.com: 5 wrong sign-in codes — someone may be guessing codes for this account.'],
+    ]);
+    expect(isHarmlessAccountAttempt('email_code.verify_failed', 'no_live_code')).toBe(true);
+    expect(isHarmlessAccountAttempt('email_code.verify_failed', 'wrong_code')).toBe(false);
+    expect(isHarmlessAccountAttempt('email_code.unknown_email', 'invite_only')).toBe(true);
+    expect(isHarmlessAccountAttempt('signin.refused', 'invite_only')).toBe(false);
+  });
+
+  it('one IP typing only unknown addresses / no live code, with no success, is an FYI — not high', async () => {
+    await fresh();
+    const net = { ip: '203.0.113.61', country: 'DE', asOrg: 'Example Hosting', userAgent: BROWSER };
+    for (const email of ['x1@example.com', 'x2@example.com', 'x3@example.com', 'x4@example.com']) {
+      await ev('email_code.unknown_email', 2, 1, { ...net, pathClass: 'invite_only', email });
+      await ev('email_code.verify_failed', 2, 1, { ...net, pathClass: 'no_live_code', email });
+    }
+    const flag = (await build()).flags.find((f) => f.rule === 'ip_many_accounts');
+    expect(flag).toEqual({ rule: 'ip_many_accounts', severity: 'info', message: '203.0.113.61 (DE, Example Hosting) tried 4 addresses at e-mail sign-in, none with an account or a live code — nothing to guess, nobody got in.' });
+    // A code really sent to one of the accounts from there (or a wrong code, or a success) makes it high again.
+    await ev('email_code.sent', 2, 1, { ...net, email: 'x5@example.com' });
+    expect((await build()).flags.find((f) => f.rule === 'ip_many_accounts')).toMatchObject({ severity: 'high' });
+  });
+
+  it("known traffic is counted on its own line and left out of the 401 spike, the IP / failed sign-in flags and the key numbers — a browser on the same networks never is", async () => {
+    await fresh();
+    // Play's robot: three addresses from one Google IP; CI runners: 401s from Azure, 300 of them.
+    for (const email of ['test@example.com', 'a@example.com', 'b@example.com']) {
+      await ev('email_code.unknown_email', 2, 2, { ...ROBOT, ip: '66.102.8.20', pathClass: 'invite_only', email });
+      await ev('email_code.verify_failed', 2, 4, { ...ROBOT, ip: '66.102.8.20', pathClass: 'no_live_code', email });
+    }
+    await ev('email_code.rate_limited', 2, 2, { ...ROBOT, ip: '66.102.8.21', pathClass: 'ip_hour' });
+    await ev('auth.no_session', 3, 300, { ...CI, ip: '20.42.73.6', pathClass: '/api/notes/:id/audio', path: '/api/notes/n1/audio' });
+    await ev('auth.invalid_session', 3, 40, { ...CI, ip: '20.42.73.7', userAgent: 'node', pathClass: '/api/sync/changes', path: '/api/sync/changes' });
+    let report = await build();
+    expect(report.flags.map((f) => [f.rule, f.severity])).toEqual([['known_traffic', 'info']]);
+    expect(report.known_traffic.map((k) => [k.source, k.count, k.ips])).toEqual([['play_prelaunch_robot', 20, 2], ['ci_runner', 340, 2]]);
+    expect(report.flags[0].message).toBe("Known traffic, left out of the numbers: Google Play's pre-launch robot ×20 (e-mail sign-in tries), CI test runners ×340 (401s) — our own testing or Google's, not an attacker.");
+    const t = Object.fromEntries(report.trends.map((m) => [m.key, m]));
+    expect(t.auth_401.now).toBe(0);
+    expect(t.failed_sign_ins.now).toBe(0);
+    expect(report.probing.totals).toEqual([]);
+    expect(report.probing.top_ips).toEqual([]);
+    expect(report.accounts.email_code).toEqual([]);
+    const text = renderReportText(report);
+    expect(text).toContain("- Known traffic: not counted above (network + user agent, shared/security/knownTraffic.ts)\n    Google Play's pre-launch robot 20 (2 IPs, Google LLC · e-mail sign-in tries · last week 0)\n    CI test runners 340 (2 IPs, Microsoft Corporation · 401s · last week 0)");
+    expect(text).toContain('nothing refused or probed (known traffic aside)');
+    expect(renderReportHtml(report)).toContain('Known traffic, left out of the numbers');
+
+    // The same networks with a browser's user agent — a person on Google Fi, a VPN on Azure — count as before.
+    await ev('auth.no_session', 3, 200, { ...CI, ip: '20.42.73.8', userAgent: BROWSER, pathClass: '/api/sync/changes', path: '/api/sync/changes' });
+    for (const email of ['p1@example.com', 'p2@example.com', 'p3@example.com']) {
+      await ev('email_code.verify_failed', 2, 2, { ...ROBOT, ip: '66.102.8.30', userAgent: BROWSER, pathClass: 'wrong_code', email });
+    }
+    report = await build();
+    expect(report.flags.map((f) => [f.rule, f.severity])).toEqual([['ip_many_accounts', 'high'], ['auth_401_spike', 'medium'], ['known_traffic', 'info']]);
+    expect(report.flags.find((f) => f.rule === 'auth_401_spike')?.message).toContain('went from 0 to 200');
+    expect(report.trends.find((m) => m.key === 'failed_sign_ins')?.now).toBe(6);
+    expect(report.known_traffic.map((k) => k.count)).toEqual([20, 340]);
+  });
+
+  it('access requests: unverified addresses typed only by the robot are counted apart; only real ones raise the pending flag', async () => {
+    await fresh();
+    const req = (id: string, email: string, unverified: 0 | 1) =>
+      db.raw.run(`INSERT INTO access_requests (id, email, first_seen_at, last_seen_at, attempts, status, email_unverified) VALUES ('${id}', '${email}', '2026-12-04 08:00:00', '2026-12-04 08:00:00', 1, 'pending', ${unverified})`);
+    // Typed by Play's robot only: robot-typed.
+    req('r1', 'test@example.com', 1);
+    await ev('email_code.unknown_email', 2, 2, { ...ROBOT, ip: '66.102.8.40', pathClass: 'invite_only', email: 'test@example.com' });
+    // Typed by the robot AND from an ordinary network: a person may have typed it too — listed.
+    req('r2', 'shared@example.com', 1);
+    await ev('email_code.unknown_email', 2, 1, { ...ROBOT, ip: '66.102.8.40', pathClass: 'invite_only', email: 'shared@example.com' });
+    await ev('email_code.unknown_email', 2, 1, { ip: '198.51.100.70', country: 'GB', asOrg: 'Example Broadband', userAgent: BROWSER, pathClass: 'invite_only', email: 'shared@example.com' });
+    // Unverified, typed from an ordinary network: listed.
+    req('r3', 'typed@example.com', 1);
+    // A Google sign-in refusal (verified by Google): listed, whatever the robot did.
+    req('r4', 'verified@example.com', 0);
+    // The generated bot shape: counted apart as before.
+    req('r5', 'jordanlee.24680@gmail.com', 0);
+    const report = await build();
+    expect(report.accounts.access_requests.map((a) => a.email).sort()).toEqual(['shared@example.com', 'typed@example.com', 'verified@example.com']);
+    expect(report.accounts).toMatchObject({ access_requests_robot_typed: 1, access_requests_likely_bots: 1 });
+    expect(report.trends.find((m) => m.key === 'access_requests')?.now).toBe(3);
+    expect(report.flags.find((f) => f.rule === 'access_requests')?.message).toMatch(/^3 pending access request\(s\)/);
+    expect(report.flags.find((f) => f.rule === 'access_requests')?.message).not.toContain('test@example.com');
+    expect(renderReportText(report)).toContain("- Likely bots: 1 generated name.12345@gmail.com sign-up (not pinged, listed apart on the admin page) · 1 unverified address typed only by known traffic (Play's pre-launch robot)");
+  });
+
+  it('no security-log data last week: "no data last week", never "new" or a spike', async () => {
+    db = await createSqliteD1();
+    // The log starts this week (4 Dec): a 401 burst, a scanner, a CSP block — all would be "up from 0".
+    await ev('http.request', 3, 500, { pathClass: '2xx' });
+    await ev('auth.invalid_session', 3, 80, { ip: '198.51.100.80', country: 'US', asOrg: 'Example Cloud', userAgent: BROWSER, pathClass: '/api/sync/changes', path: '/api/sync/changes' });
+    await ev('probe.not_found', 2, 150, { ip: '203.0.113.90', country: 'NL', asOrg: 'Example Hosting BV', pathClass: 'wordpress', path: '/wp-login.php' });
+    await ev('csp.violation', 2, 2, { ip: '192.0.2.10', pathClass: 'script-src-elem https://evil.example', path: '/study' });
+    // An app number with last week's data still compares as before.
+    db.raw.run("INSERT INTO users (id, email, name, role) VALUES ('stu-9', 'learner@x.test', 'Learner', 'student')");
+    db.raw.run("INSERT INTO crash_reports (id, user_id, client, source, created_at) VALUES ('c9', 'stu-9', 'lab', 'crash', '2026-11-25 20:00:00')");
+    const report = await build();
+    expect(report.baseline).toEqual({ security_log_since: '2026-12-04', prev_has_security_log: false });
+    expect(report.flags.map((f) => [f.rule, f.severity])).toEqual([['csp_new_origin', 'info']]);
+    expect(report.flags[0].message).toContain('no log data last week');
+    const t = Object.fromEntries(report.trends.map((m) => [m.key, m]));
+    expect(['requests', 'errors_5xx', 'auth_401', 'sign_ins', 'failed_sign_ins', 'csp', 'scanner_hits'].every((k) => t[k].no_baseline)).toBe(true);
+    expect(['active_users', 'failed_jobs', 'crashes', 'ai_cost', 'access_requests'].some((k) => t[k].no_baseline)).toBe(false);
+    expect(report.probing.top_ips.every((i) => !i.is_new)).toBe(true);
+    expect(report.probing.top_networks.every((n) => !n.is_new)).toBe(true);
+    expect(trendDelta(80, 0, 'lower', true)).toEqual({ arrow: '', text: 'no data last week', tone: 'neutral' });
+    expect(trendDelta(0, 0, 'lower', true)).toEqual({ arrow: '', text: '–', tone: 'neutral' });
+    const text = renderReportText(report);
+    expect(text).toContain('("no data last week": the security log started on 4 Dec, so its numbers have nothing to compare with)');
+    expect(text).toContain('- 401s: 80 (no data last week)   ');
+    expect(text).toContain('- Crashes: 0 (last week 1) ▼ 100% (better)');
+    expect(text).toContain('auth.invalid_session 80 (no data last week)');
+    expect(text).not.toMatch(/401s[^\n]*new/);
+    const html = renderReportHtml(report);
+    expect(html).toMatch(/>401s<\/td><td[^>]*>80<\/td><td[^>]*>–<\/td><td[^>]*><span[^>]*>no data<br>last week<\/span>/);
+    expect(html).not.toContain('>NEW<');
   });
 });
 
@@ -261,7 +426,7 @@ describe('the Monday cron', () => {
     expect(await runWeeklySecurityReport(env({ ADMIN_EMAIL: 'admin@x.test' } as Partial<Env>), NOW, { send, tts })).toMatchObject({ sent: false, reason: 'no_sendgrid' });
     expect(send).not.toHaveBeenCalled();
     const res = await runWeeklySecurityReport(env({ ADMIN_EMAIL: 'admin@x.test', SENDGRID_API_KEY: 'k' } as Partial<Env>), NOW, { send, tts });
-    expect(res).toMatchObject({ sent: true, flags: 15 });
+    expect(res).toMatchObject({ sent: true, flags: 16 });
     const [key, params] = send.mock.calls[0] as unknown as [string, { to: string; subject: string; textContent: string; htmlContent: string; kind: string }];
     expect(key).toBe('k');
     expect(params).toMatchObject({ to: 'admin@x.test', kind: 'security_report', subject: 'Health & security: 11 things to look at (30 Nov – 6 Dec)' });
@@ -347,8 +512,8 @@ describe('the e-mail\'s pure helpers', () => {
     const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => PAUSED, now: NOW });
     for (const f of report.flags) expect(FLAG_WHERE[f.rule], f.rule).toBeDefined();
     expect(splitFlag('a — b — c')).toEqual({ head: 'a', why: 'b — c' });
-    expect(reportStatus(report)).toEqual({ level: 'high', title: '11 things need attention', detail: '4 high · 7 medium · 4 FYI' });
-    expect(reportStatus({ ...report, flags: report.flags.filter((f) => f.severity === 'info') })).toEqual({ level: 'quiet', title: 'All quiet', detail: 'Nothing needs action this week · 4 FYI' });
+    expect(reportStatus(report)).toEqual({ level: 'high', title: '11 things need attention', detail: '4 high · 7 medium · 5 FYI' });
+    expect(reportStatus({ ...report, flags: report.flags.filter((f) => f.severity === 'info') })).toEqual({ level: 'quiet', title: 'All quiet', detail: 'Nothing needs action this week · 5 FYI' });
     expect(reportStatus({ ...report, flags: report.flags.filter((f) => f.rule === 'cost_guard') })).toMatchObject({ level: 'medium', title: '1 thing needs attention' });
   });
 });

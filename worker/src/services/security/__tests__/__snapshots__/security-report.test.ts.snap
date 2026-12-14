@@ -4,7 +4,7 @@ exports[`buildSecurityReport > builds every section from the seeded week (snapsh
 "HEALTH & SECURITY REPORT
 30 Nov – 6 Dec 2026 (7 days, UTC) · vs 23 Nov – 29 Nov
 
-STATUS: 11 things need attention (4 high · 7 medium · 4 FYI)
+STATUS: 11 things need attention (4 high · 7 medium · 5 FYI)
 
 NEEDS ACTION
 1. [high] victim@example.com: 6 wrong sign-in codes
@@ -46,6 +46,7 @@ FYI
 - 1 pending access request(s) (stranger@example.com) → https://chinese-learning-2x9.pages.dev/admin
 - 2 crash / freeze report(s) from the apps → MCP list_crash_reports
 - 1 background job(s) failed (audio lessons 1) → MCP recent_errors
+- Known traffic, left out of the numbers: Google Play's pre-launch robot ×15 (e-mail sign-in tries), CI test runners ×80 (401s) → https://github.com/jerome3o/claude-for-language/blob/main/docs/ANALYTICS.md#security-log--weekly-report
 
 KEY NUMBERS — this week vs last; bars = one per day, last week | this week
   Use & health
@@ -89,12 +90,12 @@ ACCOUNTS & ACCESS
     mcp:refused 1
 - Access requests: 1 pending
     stranger@example.com 2× (BR · pending)
-- Likely bots: 2 generated name.12345@gmail.com sign-ups (not pinged, listed apart on the admin page)
+- Likely bots: 2 generated name.12345@gmail.com sign-ups (not pinged, listed apart on the admin page) · 1 unverified address typed only by known traffic (Play's pre-launch robot)
 - Invites: 2 created · 1 used
 - E-mail codes: sent 2 · unknown_email 3 · verify_failed 6
 
 PROBING
-- By kind: 4 anonymous IPs (last week 1)
+- By kind: 4 anonymous IPs (last week 1) · known traffic aside
     probe.not_found 165 (last week 0)
     auth.invalid_session 60 (last week 10)
     invite.invalid 12 (last week 0)
@@ -116,6 +117,9 @@ PROBING
 - Scanner paths:
     wordpress 140 (1 IP)
     dotenv 25 (1 IP)
+- Known traffic: not counted above (network + user agent, shared/security/knownTraffic.ts)
+    Google Play's pre-launch robot 15 (1 IP, Google LLC · e-mail sign-in tries · last week 0)
+    CI test runners 80 (1 IP, Microsoft Corporation · 401s · last week 5)
 
 Counts from the security log are approximate (hits are batched per server instance; a few can be lost).
 More: MCP security_report { days } · security_events { kind, ip, email, days } · admin_list_access_requests · recent_errors · list_crash_reports · ai_usage
