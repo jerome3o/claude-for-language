@@ -6,7 +6,7 @@
  * simple rules that flag what to look at, each with a one-line plain explanation.
  *
  * - `buildSecurityReport(env, { fromDay, toDay })` → the data (the admin route's JSON);
- * - `renderReportText` / `renderReportHtml` → the e-mail bodies (and the MCP tool's text);
+ * - `renderReportText` / `renderReportHtml` (report-render.ts, re-exported) → the e-mail bodies (and the MCP tool's text);
  * - `runWeeklySecurityReport(env, now)` → Monday's 07:37 UTC run of the existing hourly cron
  *   (`securityReportDue`): the 7 full UTC days before today, e-mailed to ADMIN_EMAIL once a week
  *   (claimed in app_keys; skipped in E2E_TEST_MODE / without SendGrid).
@@ -18,6 +18,10 @@ import { dailyCostCap } from '../../middleware/cost-guard';
 import { sendEmail } from '../email';
 import { loadTtsConfig } from '../tts/config';
 import { providerStatuses } from '../../routes/audio-settings';
+import { LEGACY_WEB_ORIGIN } from '../hosts';
+import { renderReportHtml, renderReportText, reportSubject } from './report-render';
+
+export { renderReportHtml, renderReportText, reportSubject } from './report-render';
 
 /**
  * No cron of its own (the Free plan caps cron triggers per account): the existing hourly cron
@@ -55,9 +59,30 @@ export interface ReportFlag {
   message: string;
 }
 
+/** Which way is good for a key number: drives the ▲ / ▼ colour (red = worse, green = better, grey = neither). */
+export type TrendBetter = 'lower' | 'higher' | 'neutral';
+
+/** One row of the e-mail's "Key numbers" table: this window vs the one before, with a value per day of each. */
+export interface TrendMetric {
+  key: string;
+  label: string;
+  group: string;
+  better: TrendBetter;
+  unit: 'count' | 'usd';
+  now: number;
+  prev: number;
+  /** One value per day of the window (oldest first); `prev_daily` the same for the window before. */
+  daily: number[];
+  prev_daily: number[];
+}
+
 export interface SecurityReport {
   window: ReportWindow;
   generated_at: string;
+  /** The web app's address, for the e-mail's "where to look" links. */
+  app_url: string;
+  /** The "Key numbers" (KEY_METRICS order). */
+  trends: TrendMetric[];
   health: {
     requests: { total: number; prev_total: number; by_class: Record<string, number>; errors_5xx: number; prev_errors_5xx: number; error_rate_pct: number };
     top_5xx_routes: { route: string; count: number }[];
@@ -122,6 +147,31 @@ export const FLAG_RULES = {
 };
 
 const PROBE_SQL_LIST = PROBE_KINDS.map((k) => `'${k}'`).join(', ');
+
+/** The kinds the "Failed sign-ins" key number adds up (Google refusals, broken OAuth round trips, code exchanges, MCP, e-mail codes). */
+export const FAILED_SIGNIN_KINDS: SecurityKind[] = [
+  'signin.refused', 'oauth.state_mismatch', 'oauth.error', 'auth.exchange_refused', 'mcp_oauth.failed', 'email_code.verify_failed', 'email_code.locked',
+];
+const UNAUTHORIZED_KINDS: SecurityKind[] = ['auth.no_session', 'auth.invalid_session'];
+
+/**
+ * The e-mail's "Key numbers", in order: what each row is, its group and which way is good. The values come from
+ * `buildSecurityReport` (one per-day query per source, both windows at once). A new row = a line here + its series there.
+ */
+export const KEY_METRICS: { key: string; label: string; group: string; better: TrendBetter; unit: 'count' | 'usd' }[] = [
+  { key: 'active_users', label: 'Active people', group: 'Use & health', better: 'higher', unit: 'count' },
+  { key: 'requests', label: 'Requests', group: 'Use & health', better: 'neutral', unit: 'count' },
+  { key: 'errors_5xx', label: '5xx errors', group: 'Use & health', better: 'lower', unit: 'count' },
+  { key: 'auth_401', label: '401s', group: 'Use & health', better: 'lower', unit: 'count' },
+  { key: 'failed_jobs', label: 'Failed jobs', group: 'Use & health', better: 'lower', unit: 'count' },
+  { key: 'crashes', label: 'Crashes', group: 'Use & health', better: 'lower', unit: 'count' },
+  { key: 'ai_cost', label: 'AI cost', group: 'Use & health', better: 'lower', unit: 'usd' },
+  { key: 'sign_ins', label: 'Sign-ins', group: 'Access & security', better: 'neutral', unit: 'count' },
+  { key: 'failed_sign_ins', label: 'Failed sign-ins', group: 'Access & security', better: 'lower', unit: 'count' },
+  { key: 'access_requests', label: 'Access requests', group: 'Access & security', better: 'neutral', unit: 'count' },
+  { key: 'csp', label: 'CSP reports', group: 'Access & security', better: 'lower', unit: 'count' },
+  { key: 'scanner_hits', label: 'Scanner hits', group: 'Access & security', better: 'lower', unit: 'count' },
+];
 
 /**
  * Hosts whose CSP blocks are known and harmless, so `csp_new_origin` never flags them (they still count in the
@@ -215,36 +265,100 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   const [pFrom, pTo] = [w.prev_from_day, w.prev_to_day];
   const [sFrom, sTo] = sqlBounds(from, to);
   const [iFrom, iTo] = isoBounds(from, to);
-  const [ipFrom, ipTo] = isoBounds(pFrom, pTo);
+  const [ipFrom] = isoBounds(pFrom, pTo);
 
-  const kindSum = async (kinds: SecurityKind[], f: string, t: string): Promise<number> => {
-    const r = await one<{ n: number }>(db, `SELECT COALESCE(SUM(count), 0) AS n FROM security_events WHERE day BETWEEN ? AND ? AND kind IN (${kinds.map(() => '?').join(', ')})`, f, t, ...kinds);
-    return num(r?.n);
+  // ── Per-day series (the "Key numbers"): both windows in one query per source ──
+  const dayIndex = new Map<string, { prev: boolean; i: number }>();
+  for (let i = 0; i < w.days; i++) {
+    dayIndex.set(addDays(from, i), { prev: false, i });
+    dayIndex.set(addDays(pFrom, i), { prev: true, i });
+  }
+  const series = new Map<string, { cur: number[]; prev: number[] }>();
+  const bump = (key: string, day: string, n: number) => {
+    const at = dayIndex.get(day);
+    if (!at) return;
+    let s = series.get(key);
+    if (!s) series.set(key, (s = { cur: new Array(w.days).fill(0), prev: new Array(w.days).fill(0) }));
+    (at.prev ? s.prev : s.cur)[at.i] += n;
   };
+  const inWindow = (day: string) => dayIndex.get(day)?.prev === false;
+  const [psFrom] = sqlBounds(pFrom, pTo);
+
+  // The security log: requests by status class, 401s, CSP, sign-ins, failed sign-ins, scanner hits.
+  const dailyKinds: SecurityKind[] = ['http.request', 'csp.violation', 'signin.success', 'probe.not_found', ...UNAUTHORIZED_KINDS, ...FAILED_SIGNIN_KINDS];
+  const secDaily = await all<{ day: string; kind: string; cls: string; n: number }>(db,
+    `SELECT day, kind, CASE WHEN kind IN ('http.request', 'csp.violation') THEN path_class ELSE '' END AS cls, SUM(count) AS n
+       FROM security_events WHERE day BETWEEN ? AND ? AND kind IN (${dailyKinds.map(() => '?').join(', ')}) GROUP BY day, kind, cls`, pFrom, to, ...dailyKinds);
+  const byClass: Record<string, number> = {};
+  let prevTotal = 0;
+  let prev5xx = 0;
+  for (const r of secDaily) {
+    const n = num(r.n);
+    if (r.kind === 'http.request') {
+      bump('requests', r.day, n);
+      if (r.cls === '5xx') bump('errors_5xx', r.day, n);
+      if (inWindow(r.day)) byClass[r.cls] = (byClass[r.cls] ?? 0) + n;
+      else if (dayIndex.has(r.day)) {
+        prevTotal += n;
+        if (r.cls === '5xx') prev5xx += n;
+      }
+    } else if (r.kind === 'csp.violation') {
+      if (!isKnownBenignCsp(r.cls)) bump('csp', r.day, n);
+    } else if (r.kind === 'signin.success') bump('sign_ins', r.day, n);
+    else if (r.kind === 'probe.not_found') bump('scanner_hits', r.day, n);
+    else if ((UNAUTHORIZED_KINDS as string[]).includes(r.kind)) bump('auth_401', r.day, n);
+    if ((FAILED_SIGNIN_KINDS as string[]).includes(r.kind)) bump('failed_sign_ins', r.day, n);
+  }
 
   // ── Health ──────────────────────────────────────────────────────────
-  const reqRows = await all<{ path_class: string; n: number }>(db, `SELECT path_class, SUM(count) AS n FROM security_events WHERE kind = 'http.request' AND day BETWEEN ? AND ? GROUP BY path_class`, from, to);
-  const byClass: Record<string, number> = {};
-  for (const r of reqRows) byClass[r.path_class] = num(r.n);
   const total = Object.values(byClass).reduce((a, b) => a + b, 0);
-  const prevTotal = await kindSum(['http.request'], pFrom, pTo);
   const errors5xx = byClass['5xx'] ?? 0;
-  const prev5xx = num((await one<{ n: number }>(db, `SELECT COALESCE(SUM(count), 0) AS n FROM security_events WHERE kind = 'http.request' AND path_class = '5xx' AND day BETWEEN ? AND ?`, pFrom, pTo))?.n);
   const top5xx = (await all<{ route: string; n: number }>(db, `SELECT path_class AS route, SUM(count) AS n FROM security_events WHERE kind = 'http.5xx' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC, route LIMIT 5`, from, to)).map((r) => ({ route: r.route, count: num(r.n) }));
 
+  // Failed jobs per table and day, both windows (one query per table, as before).
   const jobFailures: { job: string; failed: number }[] = [];
   for (const [label, table, col] of JOB_TABLES) {
-    const r = await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM ${table} WHERE status IN ('failed', 'error') AND datetime(${col}) >= ? AND datetime(${col}) < ?`, sFrom, sTo);
-    if (num(r?.n) > 0) jobFailures.push({ job: label, failed: num(r?.n) });
+    const rows = await all<{ day: string; n: number }>(db, `SELECT substr(datetime(${col}), 1, 10) AS day, COUNT(*) AS n FROM ${table} WHERE status IN ('failed', 'error') AND datetime(${col}) >= ? AND datetime(${col}) < ? GROUP BY day`, psFrom, sTo);
+    let failed = 0;
+    for (const r of rows) {
+      bump('failed_jobs', r.day, num(r.n));
+      if (inWindow(r.day)) failed += num(r.n);
+    }
+    if (failed > 0) jobFailures.push({ job: label, failed });
   }
 
   const tts = await (deps.tts ?? defaultTts)(env);
   const clipFailures = await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM tts_clip_failures`);
 
-  const aiTotals = await one<{ usd: number; calls: number }>(db,
-    `SELECT COALESCE(SUM(COALESCE(json_extract(props, '$.cost_usd'), 0)), 0) AS usd, COUNT(*) AS calls FROM usage_events WHERE event = 'server.ai_call' AND ts >= ? AND ts < ?`, iFrom, iTo);
-  const aiPrev = await one<{ usd: number }>(db,
-    `SELECT COALESCE(SUM(COALESCE(json_extract(props, '$.cost_usd'), 0)), 0) AS usd FROM usage_events WHERE event = 'server.ai_call' AND ts >= ? AND ts < ?`, ipFrom, ipTo);
+  // usage_events, one pass over both windows: active people (app events), errors shown, AI calls and cost.
+  const usageDaily = await all<{ day: string; user_id: string | null; srv: number; errors: number; ai_calls: number; usd: number }>(db,
+    `SELECT substr(ts, 1, 10) AS day, user_id, CASE WHEN platform = 'server' THEN 1 ELSE 0 END AS srv,
+            SUM(CASE WHEN event = 'error.shown' THEN 1 ELSE 0 END) AS errors,
+            SUM(CASE WHEN event = 'server.ai_call' THEN 1 ELSE 0 END) AS ai_calls,
+            SUM(CASE WHEN event = 'server.ai_call' THEN COALESCE(json_extract(props, '$.cost_usd'), 0) ELSE 0 END) AS usd
+       FROM usage_events WHERE ts >= ? AND ts < ? GROUP BY day, user_id, srv`, ipFrom, iTo);
+  const activeNow = new Set<string>();
+  const activePrev = new Set<string>();
+  const activeByDay = new Map<string, Set<string>>();
+  let errorsShown = 0;
+  const aiTotals = { usd: 0, calls: 0 };
+  const aiPrev = { usd: 0 };
+  for (const r of usageDaily) {
+    if (!dayIndex.has(r.day)) continue;
+    const cur = inWindow(r.day);
+    if (r.user_id && !num(r.srv)) {
+      (cur ? activeNow : activePrev).add(r.user_id);
+      if (!activeByDay.has(r.day)) activeByDay.set(r.day, new Set());
+      activeByDay.get(r.day)!.add(r.user_id);
+    }
+    bump('ai_cost', r.day, num(r.usd));
+    if (cur) {
+      errorsShown += num(r.errors);
+      aiTotals.usd += num(r.usd);
+      aiTotals.calls += num(r.ai_calls);
+    } else aiPrev.usd += num(r.usd);
+  }
+  for (const [day, users] of activeByDay) bump('active_users', day, users.size);
   const aiUsers = await all<{ who: string | null; usd: number }>(db,
     `SELECT COALESCE(u.email, e.user_id, 'background jobs') AS who, SUM(COALESCE(json_extract(e.props, '$.cost_usd'), 0)) AS usd
        FROM usage_events e LEFT JOIN users u ON u.id = e.user_id
@@ -261,10 +375,13 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       WHERE s.kind = 'cost_guard.trip' AND s.day BETWEEN ? AND ? GROUP BY reason, who ORDER BY n DESC LIMIT 10`, from, to))
     .map((r) => ({ reason: r.reason, who: r.who ?? '?', count: num(r.n) }));
 
-  const crashes = (await all<{ client: string; n: number }>(db,
-    `SELECT client, COUNT(*) AS n FROM crash_reports WHERE datetime(created_at) >= ? AND datetime(created_at) < ? GROUP BY client ORDER BY n DESC`, sFrom, sTo))
-    .map((r) => ({ client: r.client, count: num(r.n) }));
-  const errorsShown = num((await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM usage_events WHERE event = 'error.shown' AND ts >= ? AND ts < ?`, iFrom, iTo))?.n);
+  const crashByClient = new Map<string, number>();
+  for (const r of await all<{ client: string; day: string; n: number }>(db,
+    `SELECT client, substr(datetime(created_at), 1, 10) AS day, COUNT(*) AS n FROM crash_reports WHERE datetime(created_at) >= ? AND datetime(created_at) < ? GROUP BY client, day`, psFrom, sTo)) {
+    bump('crashes', r.day, num(r.n));
+    if (inWindow(r.day)) crashByClient.set(r.client, (crashByClient.get(r.client) ?? 0) + num(r.n));
+  }
+  const crashes = [...crashByClient].map(([client, count]) => ({ client, count })).sort((a, b) => b.count - a.count || a.client.localeCompare(b.client));
   const overflow = (await all<{ kind: string; n: number }>(db, `SELECT path_class AS kind, SUM(count) AS n FROM security_events WHERE kind = 'log.overflow' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC`, from, to))
     .map((r) => ({ kind: r.kind, count: num(r.n) }));
 
@@ -280,8 +397,13 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
        FROM access_requests a WHERE datetime(a.last_seen_at) >= ? AND datetime(a.last_seen_at) < ? ORDER BY a.last_seen_at DESC LIMIT 500`, sFrom, sTo);
   // Likely bots (the generated address shape) are counted apart so they never crowd out a real person.
   const likelyBots = seenRequests.filter((r) => accessRequestSpamReason(r) !== null).length;
-  const accessRequests = seenRequests
-    .filter((r) => accessRequestSpamReason(r) === null)
+  const realRequests = seenRequests.filter((r) => accessRequestSpamReason(r) === null);
+  for (const r of realRequests) bump('access_requests', String(r.last_seen_at).slice(0, 10), 1);
+  for (const r of await all<{ email: string; last_seen_at: string }>(db,
+    `SELECT email, last_seen_at FROM access_requests WHERE datetime(last_seen_at) >= ? AND datetime(last_seen_at) < ? LIMIT 500`, psFrom, sFrom)) {
+    if (accessRequestSpamReason(r) === null) bump('access_requests', String(r.last_seen_at).slice(0, 10), 1);
+  }
+  const accessRequests = realRequests
     .slice(0, 20)
     .map((r) => ({ email: r.email, attempts: num(r.attempts), status: r.status, country: r.country ?? null, last_seen_at: r.last_seen_at }));
   const refused = (await all<{ reason: string; n: number }>(db,
@@ -339,6 +461,15 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   const report: SecurityReport = {
     window: w,
     generated_at: new Date(deps.now ?? Date.now()).toISOString(),
+    app_url: (env.FRONTEND_URL || LEGACY_WEB_ORIGIN).replace(/\/+$/, ''),
+    trends: KEY_METRICS.map((m) => {
+      const s = series.get(m.key) ?? { cur: new Array(w.days).fill(0), prev: new Array(w.days).fill(0) };
+      const fix = (v: number) => (m.unit === 'usd' ? round2(v) : v);
+      const sum = (xs: number[]) => fix(xs.reduce((a, b) => a + b, 0));
+      // People are counted once per window, not once per day.
+      const [now, prev] = m.key === 'active_users' ? [activeNow.size, activePrev.size] : [sum(s.cur), sum(s.prev)];
+      return { ...m, now, prev, daily: s.cur.map(fix), prev_daily: s.prev.map(fix) };
+    }),
     health: {
       requests: {
         total,
@@ -486,114 +617,6 @@ async function computeFlags(db: D1Database, r: SecurityReport): Promise<ReportFl
 
   const order = { high: 0, medium: 1, info: 2 } as const;
   return flags.sort((a, b) => order[a.severity] - order[b.severity]);
-}
-
-// ── Rendering ──────────────────────────────────────────────────────────
-
-const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 1000) / 10}%` : '–');
-const delta = (now: number, prev: number) => (prev === now ? '=' : now > prev ? `↑ from ${prev}` : `↓ from ${prev}`);
-const usd = (n: number) => `$${n.toFixed(2)}`;
-
-/** The report's sections as plain lines: [title, lines][] (the text and the HTML render the same content). */
-export function reportSections(r: SecurityReport): { title: string; lines: string[] }[] {
-  const h = r.health;
-  const a = r.accounts;
-  const p = r.probing;
-  const req = h.requests;
-
-  const health: string[] = [
-    `Requests: ${req.total} (${delta(req.total, req.prev_total)}) · 4xx ${req.by_class['4xx'] ?? 0} · 5xx ${req.errors_5xx} (${pct(req.errors_5xx, req.total)}, ${delta(req.errors_5xx, req.prev_errors_5xx)})`,
-  ];
-  if (h.top_5xx_routes.length) health.push(`Top erroring routes: ${h.top_5xx_routes.map((x) => `${x.route} ${x.count}`).join(' · ')}`);
-  health.push(h.job_failures.length ? `Failed background jobs: ${h.job_failures.map((j) => `${j.job} ${j.failed}`).join(' · ')}` : 'Failed background jobs: none');
-  if (h.tts.providers === null) health.push('TTS: status unavailable');
-  else {
-    health.push(`TTS: ${h.tts.providers.length ? h.tts.providers.map((t) => `${t.name} ${t.problem ? `PAUSED (${t.problem}${t.paused_until ? `, until ${t.paused_until.slice(0, 16).replace('T', ' ')} UTC` : ''})` : t.available ? 'ok' : 'unavailable'}`).join(' · ') : 'no provider configured'}${h.tts.clip_failures_waiting ? ` · ${h.tts.clip_failures_waiting} clips waiting to retry` : ''}`);
-  }
-  const ai = h.ai;
-  health.push(`AI spend: ${usd(ai.spend_usd)} over ${ai.calls} calls (previous ${usd(ai.prev_spend_usd)})${ai.top_users.length ? ` · top: ${ai.top_users.map((u) => `${u.who} ${usd(u.usd)}`).join(', ')}` : ''}`);
-  health.push(`AI cap: ${ai.daily_cap_usd === null ? 'off' : `${usd(ai.daily_cap_usd)} per person a day`}${ai.max_user_day ? ` · highest day ${usd(ai.max_user_day.usd)} (${ai.max_user_day.who}, ${ai.max_user_day.day})` : ''} · cost-guard refusals ${h.cost_guard_trips.reduce((n, t) => n + t.count, 0)}`);
-  health.push(`Crash reports: ${h.crashes.length ? h.crashes.map((c) => `${c.client} ${c.count}`).join(' · ') : 'none'} · errors shown to people: ${h.errors_shown}`);
-  if (h.log_overflow.length) health.push(`Security log over its daily cap: ${h.log_overflow.map((o) => `${o.kind} ${o.count}`).join(' · ')}`);
-
-  const accounts: string[] = [
-    `New accounts: ${a.new_accounts.length ? a.new_accounts.map((u) => u.email ?? u.name ?? '?').join(', ') : 'none'}`,
-    `Sign-ins: ${a.sign_ins.length ? a.sign_ins.map((s) => `${s.method} ${s.count} (${s.users} ${s.users === 1 ? 'person' : 'people'})`).join(' · ') : 'none recorded'}`,
-    `Refused sign-ins: ${a.refused_sign_ins.length ? a.refused_sign_ins.map((x) => `${x.reason} ${x.count}`).join(' · ') : 'none'}`,
-  ];
-  if (a.access_requests.length) {
-    accounts.push(`Access requests: ${a.access_requests.map((x) => `${x.email} (${x.country ?? '??'}, ${x.attempts}×, ${x.status})`).join(' · ')}`);
-  } else accounts.push('Access requests: none');
-  if (a.access_requests_likely_bots) {
-    accounts.push(`Likely bot sign-ups (generated name.12345@gmail.com addresses, not pinged, listed apart on the admin page): ${a.access_requests_likely_bots}`);
-  }
-  accounts.push(`Invites: ${a.invites_created} created · ${a.invites_used} used`);
-  if (a.email_code.length) accounts.push(`E-mail codes: ${a.email_code.map((e) => `${e.kind} ${e.count}`).join(' · ')}`);
-
-  const probing: string[] = [];
-  probing.push(p.totals.length ? `By kind: ${p.totals.map((t) => `${t.kind} ${t.count} (${delta(t.count, t.prev)})`).join(' · ')}` : 'Nothing refused or probed.');
-  probing.push(`Distinct IPs: ${p.distinct_ips} (${delta(p.distinct_ips, p.prev_distinct_ips)})`);
-  for (const ip of p.top_ips) {
-    probing.push(`${ip.is_new ? '[new] ' : ''}${ip.ip} — ${ip.count} hits · ${[ip.country, ip.as_org].filter(Boolean).join(', ') || 'unknown network'} · ${ip.kinds.join(', ')}${ip.paths.length ? ` · ${ip.paths.join(' ')}` : ''}`);
-  }
-  if (p.top_networks.length) probing.push(`Networks: ${p.top_networks.map((n) => `${n.is_new ? '[new] ' : ''}${n.network} ${n.count} (${n.ips} IP${n.ips === 1 ? '' : 's'})`).join(' · ')}`);
-  if (p.top_countries.length) probing.push(`Countries: ${p.top_countries.map((c) => `${c.country} ${c.count}`).join(' · ')}`);
-  if (p.scanner_hits.length) probing.push(`Scanner paths: ${p.scanner_hits.map((s) => `${s.family} ${s.count} (${s.ips} IP${s.ips === 1 ? '' : 's'})`).join(' · ')}`);
-
-  const look = r.flags.length ? r.flags.map((f) => `[${f.severity}] ${f.message}`) : ['Nothing unusual.'];
-  const more = [
-    'MCP: security_report { days } · security_events { kind, ip, email, days } · admin_list_access_requests · recent_errors · list_crash_reports · ai_usage · audio_backfill_status',
-    'API: GET /api/admin/security/report?days=7 · GET /api/admin/security/events?ip=…',
-  ];
-  return [
-    { title: 'Things to look at', lines: look },
-    { title: 'Health', lines: health },
-    { title: 'Accounts & access', lines: accounts },
-    { title: 'Probing', lines: probing },
-    { title: 'Detail', lines: more },
-  ];
-}
-
-const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-
-export function reportSubject(r: SecurityReport): string {
-  const serious = r.flags.filter((f) => f.severity !== 'info').length;
-  const head = serious ? `${serious} thing${serious === 1 ? '' : 's'} to look at` : 'all quiet';
-  return `Health & security: ${head} (${fmtDay(r.window.from_day)} – ${fmtDay(r.window.to_day)})`;
-}
-
-export function renderReportText(r: SecurityReport): string {
-  const out = [
-    `Health & security report — ${r.window.from_day} to ${r.window.to_day} (${r.window.days} day${r.window.days === 1 ? '' : 's'}, UTC; compared with the ${r.window.days} days before)`,
-    'Counts from the security log are approximate (hits are batched per server instance; a few can be lost).',
-  ];
-  for (const s of reportSections(r)) {
-    out.push('', `## ${s.title}`, ...s.lines.map((l) => `- ${l}`));
-  }
-  return out.join('\n');
-}
-
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-export function renderReportHtml(r: SecurityReport): string {
-  const color = { high: '#b42318', medium: '#b54708', info: '#475467' } as const;
-  const parts: string[] = [
-    '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:14px;line-height:1.45;color:#1d2939;max-width:720px">',
-    `<h2 style="font-size:18px;margin:0 0 4px">Health &amp; security report</h2>`,
-    `<p style="margin:0 0 12px;color:#475467">${esc(r.window.from_day)} to ${esc(r.window.to_day)} (${r.window.days} days, UTC) · compared with the ${r.window.days} days before · counts are approximate</p>`,
-  ];
-  for (const s of reportSections(r)) {
-    parts.push(`<h3 style="font-size:15px;margin:16px 0 6px">${esc(s.title)}</h3><ul style="margin:0;padding-left:18px">`);
-    for (const line of s.lines) {
-      const m = /^\[(high|medium|info)\] (.*)$/.exec(line);
-      parts.push(m
-        ? `<li><strong style="color:${color[m[1] as keyof typeof color]}">${m[1]}</strong> ${esc(m[2])}</li>`
-        : `<li>${esc(line)}</li>`);
-    }
-    parts.push('</ul>');
-  }
-  parts.push('<p style="margin-top:16px;color:#667085;font-size:12px">Admin only — IPs and e-mails from the security log (kept 90 days). docs/ANALYTICS.md "Security log &amp; weekly report".</p></div>');
-  return parts.join('\n');
 }
 
 export type WeeklyReportResult = { sent: boolean; reason?: string; flags: number; subject: string };

@@ -8,7 +8,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createSqliteD1, type SqliteD1 } from '../../__tests__/sqlite-d1';
-import { buildSecurityReport, isKnownBenignCsp, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, type TtsProviderLine } from '../report';
+import { buildSecurityReport, isKnownBenignCsp, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, KEY_METRICS, type TtsProviderLine } from '../report';
+import { FLAG_WHERE, barHeights, formatCount, formatValue, reportStatus, sparkText, splitFlag, trendDelta } from '../report-render';
 import { buildSecurityRow, writeSecurityRow, type SecurityKind } from '@shared/security/log';
 import type { Env } from '../../../types';
 
@@ -119,6 +120,22 @@ describe('buildSecurityReport', () => {
     expect(report.accounts).toMatchObject({ invites_created: 2, invites_used: 1 });
     expect(report.probing.top_ips[0]).toMatchObject({ ip: '203.0.113.7', count: 165, country: 'NL', is_new: true, paths: ['/wp-login.php', '/.env'] });
     expect(report.probing.top_ips.find((i) => i.ip === '198.51.100.23')).toMatchObject({ count: 72, is_new: false, kinds: ['auth.invalid_session', 'invite.invalid'] });
+    // The key numbers: this week, last week and a value per day of each (30 Nov … 6 Dec; 23 … 29 Nov).
+    const t = Object.fromEntries(report.trends.map((m) => [m.key, m]));
+    expect(report.trends.map((m) => m.key)).toEqual(KEY_METRICS.map((m) => m.key));
+    expect(t.requests).toMatchObject({ now: 1298, prev: 902, daily: [0, 0, 0, 0, 1298, 0, 0], prev_daily: [0, 0, 0, 0, 902, 0, 0] });
+    expect(t.errors_5xx).toMatchObject({ now: 18, prev: 2, better: 'lower' });
+    expect(t.auth_401).toMatchObject({ now: 60, prev: 10, daily: [0, 0, 0, 0, 0, 0, 60], prev_daily: [0, 0, 0, 0, 0, 10, 0] });
+    expect(t.failed_sign_ins).toMatchObject({ now: 9, prev: 0 }); // 2 refused + 6 wrong codes + 1 MCP
+    expect(t.sign_ins).toMatchObject({ now: 9, prev: 0 });
+    expect(t.csp).toMatchObject({ now: 4, prev: 1 }); // the Cloudflare beacon's 4 are left out
+    expect(t.scanner_hits).toMatchObject({ now: 165, prev: 0 });
+    expect(t.failed_jobs).toMatchObject({ now: 1, prev: 0, daily: [0, 0, 1, 0, 0, 0, 0] });
+    expect(t.crashes).toMatchObject({ now: 2, prev: 0 });
+    expect(t.access_requests).toMatchObject({ now: 1, prev: 0 }); // the two bots are not counted
+    expect(t.ai_cost).toMatchObject({ now: 10.15, prev: 3, unit: 'usd', daily: [0, 0, 0, 8.5, 1.25, 0.4, 0] });
+    expect(t.active_users).toMatchObject({ now: 1, prev: 0, better: 'higher' });
+    expect(report.app_url).toBe('https://chinese-learning-2x9.pages.dev');
     expect(renderReportText(report)).toMatchSnapshot();
   });
 
@@ -168,7 +185,14 @@ describe('buildSecurityReport', () => {
     const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => [], now: NOW });
     expect(report.flags).toEqual([]);
     expect(reportSubject(report)).toBe('Health & security: all quiet (30 Nov – 6 Dec)');
-    expect(renderReportText(report)).toContain('- Nothing unusual.');
+    expect(renderReportText(report)).toContain('STATUS: All quiet (Nothing needs action this week)');
+    expect(renderReportText(report)).not.toContain('NEEDS ACTION');
+    const html = renderReportHtml(report);
+    expect(html).toContain('All quiet');
+    expect(html).not.toContain('Needs action');
+    // Quiet items collapse to one "all quiet" row each.
+    expect(html).toContain('none in 0 requests');
+    expect(html).toContain('nothing refused or probed');
   });
 
   it('renders HTML with everything escaped', async () => {
@@ -177,7 +201,43 @@ describe('buildSecurityReport', () => {
     const html = renderReportHtml(report);
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
-    expect(html).toContain('<strong style="color:#b42318">high</strong>');
+    expect(html).not.toContain('<img src=x>');
+    expect(html).toContain('/&lt;img src=x&gt;');
+  });
+
+  it('renders Gmail-safe HTML: the headline first, key numbers with bars, links to where to look', async () => {
+    const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => PAUSED, now: NOW });
+    const html = renderReportHtml(report);
+    // Order: status, then the action list, then the key numbers, then the details.
+    const at = (s: string) => html.indexOf(s);
+    expect(at('11 things need attention')).toBeGreaterThan(0);
+    expect(at('11 things need attention')).toBeLessThan(at('>Needs action<'));
+    expect(at('>Needs action<')).toBeLessThan(at('>FYI<'));
+    expect(at('>FYI<')).toBeLessThan(at('>Key numbers<'));
+    expect(at('>Key numbers<')).toBeLessThan(at('Accounts &amp; access'));
+    // No script, no SVG, no external images or stylesheets — Gmail strips or blocks them.
+    expect(html).not.toMatch(/<script|<svg|<img|<link|url\(/i);
+    // Links to where to look: an app page for access requests / TTS, the MCP tool otherwise.
+    expect(html).toContain('href="https://chinese-learning-2x9.pages.dev/admin/audio"');
+    expect(html).toContain('href="https://chinese-learning-2x9.pages.dev/admin"');
+    expect(html).toContain('security_events { kind: &quot;email_code.&quot; }');
+    // Key numbers: 401s went from 10 to 60 (red ▲), and 14 bars a row (last week then this week).
+    expect(html).toMatch(/>401s<\/td><td[^>]*>60<\/td><td[^>]*>10<\/td><td[^>]*><span style="color:#c4320a[^"]*">▲&nbsp;500%<\/span>/);
+    const row = html.slice(at('>5xx errors<'), at('>401s<'));
+    expect((row.match(/<div style="width:4px;height:/g) ?? []).length).toBe(14);
+    // Far below Gmail's ~100 KB clipping point.
+    expect(html.length).toBeLessThan(80_000);
+    expect(row).toContain('title="Fri 4 Dec: 18"');
+    // Every line in the action list says severity first.
+    expect(html).toContain('text-transform:uppercase;color:#c4320a">high</span>');
+  });
+
+  it('the plain text has the same structure: status, action list with where to look, key numbers with a sparkline', async () => {
+    const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => PAUSED, now: NOW });
+    const text = renderReportText(report);
+    expect(text).toContain('STATUS: 11 things need attention (4 high · 7 medium · 4 FYI)');
+    expect(text).toContain('1. [high] victim@example.com: 6 wrong sign-in codes\n   Why: someone may be guessing codes for this account.\n   Look: MCP security_events { kind: "email_code." }');
+    expect(text).toContain('- 401s: 60 (last week 10) ▲ 500% (worse)   ·····▁· | ······█');
   });
 });
 
@@ -205,8 +265,8 @@ describe('the Monday cron', () => {
     const [key, params] = send.mock.calls[0] as unknown as [string, { to: string; subject: string; textContent: string; htmlContent: string; kind: string }];
     expect(key).toBe('k');
     expect(params).toMatchObject({ to: 'admin@x.test', kind: 'security_report', subject: 'Health & security: 11 things to look at (30 Nov – 6 Dec)' });
-    expect(params.textContent).toContain('2026-11-30 to 2026-12-06');
-    expect(params.htmlContent).toContain('<h3');
+    expect(params.textContent).toContain('30 Nov – 6 Dec 2026');
+    expect(params.htmlContent).toContain('Key numbers');
     // A retried / duplicate run of the same week sends nothing.
     expect(await runWeeklySecurityReport(env({ ADMIN_EMAIL: 'admin@x.test', SENDGRID_API_KEY: 'k' } as Partial<Env>), NOW + 60_000, { send, tts })).toMatchObject({ sent: false, reason: 'already_sent' });
     expect(send).toHaveBeenCalledTimes(1);
@@ -240,4 +300,55 @@ describe('the Monday cron', () => {
     expect(await run(Date.parse('2026-12-07T08:37:00Z'))).toEqual([]);
     expect(await run(Date.parse('2026-12-08T07:37:00Z'))).toEqual([]);
   }, 180_000);
+});
+
+describe('the e-mail\'s pure helpers', () => {
+  it('trendDelta: arrow, short text and red / green by which way is good', () => {
+    expect(trendDelta(60, 10, 'lower')).toEqual({ arrow: '▲', text: '500%', tone: 'bad' });
+    expect(trendDelta(5, 10, 'lower')).toEqual({ arrow: '▼', text: '50%', tone: 'good' });
+    expect(trendDelta(12, 10, 'higher')).toEqual({ arrow: '▲', text: '20%', tone: 'good' });
+    expect(trendDelta(8, 10, 'higher')).toEqual({ arrow: '▼', text: '20%', tone: 'bad' });
+    expect(trendDelta(1400, 1000, 'neutral')).toEqual({ arrow: '▲', text: '40%', tone: 'neutral' });
+    // Zero last week: "new", never Infinity %.
+    expect(trendDelta(3, 0, 'lower')).toEqual({ arrow: '▲', text: 'new', tone: 'bad' });
+    expect(trendDelta(0, 4, 'lower')).toEqual({ arrow: '▼', text: '100%', tone: 'good' });
+    // Both zero / unchanged.
+    expect(trendDelta(0, 0, 'lower')).toEqual({ arrow: '', text: '–', tone: 'neutral' });
+    expect(trendDelta(7, 7, 'lower')).toEqual({ arrow: '', text: 'same', tone: 'neutral' });
+    // Very large and very small changes stay short.
+    expect(trendDelta(5_000_000, 10, 'lower').text).toBe('>999%');
+    expect(trendDelta(100_001, 100_000, 'lower').text).toBe('<1%');
+    // Not a number counts as zero.
+    expect(trendDelta(Number.NaN, 0, 'lower')).toEqual({ arrow: '', text: '–', tone: 'neutral' });
+  });
+
+  it('barHeights: one scale, tallest = max, small values still visible, all-zero stays flat', () => {
+    expect(barHeights([0, 5, 10], 20)).toEqual([0, 10, 20]);
+    expect(barHeights([0, 0, 0], 20)).toEqual([0, 0, 0]);
+    expect(barHeights([], 20)).toEqual([]);
+    // A huge day does not hide a tiny one (min 2px), and the scale holds for very large numbers.
+    expect(barHeights([1, 1_000_000_000], 22)).toEqual([2, 22]);
+    expect(barHeights([250_000, 500_000, 1_000_000], 20)).toEqual([5, 10, 20]);
+    expect(barHeights([-3, Number.NaN, Infinity, 4], 10)).toEqual([0, 0, 0, 10]);
+  });
+
+  it('sparkText and the number formats', () => {
+    expect(sparkText([0, 1, 4, 8])).toBe('·▁▄█');
+    expect(sparkText([0, 0])).toBe('··');
+    expect(formatCount(1298)).toBe('1,298');
+    expect(formatCount(12_345)).toBe('12.3k');
+    expect(formatCount(4_500_000)).toBe('4.5M');
+    expect(formatCount(2_000_000_000)).toBe('2B');
+    expect(formatValue(10.149, 'usd')).toBe('$10.15');
+    expect(formatValue(12_500, 'usd')).toBe('$12.5k');
+  });
+
+  it('every flag rule has somewhere to look, and the headline counts only what needs action', async () => {
+    const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => PAUSED, now: NOW });
+    for (const f of report.flags) expect(FLAG_WHERE[f.rule], f.rule).toBeDefined();
+    expect(splitFlag('a — b — c')).toEqual({ head: 'a', why: 'b — c' });
+    expect(reportStatus(report)).toEqual({ level: 'high', title: '11 things need attention', detail: '4 high · 7 medium · 4 FYI' });
+    expect(reportStatus({ ...report, flags: report.flags.filter((f) => f.severity === 'info') })).toEqual({ level: 'quiet', title: 'All quiet', detail: 'Nothing needs action this week · 4 FYI' });
+    expect(reportStatus({ ...report, flags: report.flags.filter((f) => f.rule === 'cost_guard') })).toMatchObject({ level: 'medium', title: '1 thing needs attention' });
+  });
 });

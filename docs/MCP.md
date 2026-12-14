@@ -389,7 +389,7 @@ Admin only; docs/ANALYTICS.md "Security log & weekly report".
 
 | Tool | What it does |
 |------|--------------|
-| `security_report` | The weekly health & security report on demand (`days`, default 7, today included): things to look at, health, accounts & access, probing — plain text |
+| `security_report` | The weekly health & security report on demand (`days`, default 7, today included): status + what needs action, key numbers vs the window before (with a per-day sparkline), health, accounts & access, probing — plain text |
 | `security_events` | The security log's raw aggregate rows (`kind` or prefix, `ip`, `email`, `days`, `limit`) |
 
 The MCP server's own OAuth pages write `mcp_oauth.failed` rows to the same log (`src/oauth/security.ts`).
