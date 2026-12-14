@@ -217,7 +217,8 @@ invite) and in `EmailSignInSheet` — the signed-out banner's Sign in and "Sign 
 for someone who last signed in with a code. Six digits submit by themselves; "Send a new code" after 60 s (same
 challenge); "Use a different e-mail". Lab: `ui/home/EmailSignInPanel.kt` (`EmailSignInController`) on the sign-in
 screen and `EmailSignInDialog` from the banner (`Prefs.lastSignInMethod`), `data/EmailSignIn.kt` for the calls,
-`MainActivity.onEmailReady` → `AuthExchange.exchange` → `completeSignIn`. Analytics `auth.email_code { step:
+`MainActivity.onEmailReady` → `AuthExchange.exchange` → `completeSignIn`. On a Firebase Test Lab device (Google Play's pre-launch robot, `firebase.test.lab` system setting) the Lab app sends no
+sign-in request at all — e-mail or Google (`data/TestLabDevice.kt`, android-lab/PLAY.md). Analytics `auth.email_code { step:
 start | verify, outcome }`.
 
 **E2E**: `E2E_TEST_MODE` is checked first — nothing is e-mailed; the code is kept in the isolate

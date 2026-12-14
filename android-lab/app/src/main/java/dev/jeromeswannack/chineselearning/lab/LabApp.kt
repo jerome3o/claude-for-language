@@ -86,6 +86,8 @@ class LabApp : Application(), androidx.work.Configuration.Provider {
         runCatching { dev.jeromeswannack.chineselearning.lab.data.CrashLog.install(this, version) }
         runCatching { dev.jeromeswannack.chineselearning.lab.data.CrashLog.uploadInBackground(this, version) }
         runCatching { dev.jeromeswannack.chineselearning.lab.data.CrashLog.startFreezeWatchdog(this, version) }
+        // Google Play's pre-launch robot (Firebase Test Lab) never sends sign-in requests (data/TestLabDevice.kt).
+        dev.jeromeswannack.chineselearning.lab.data.TestLabDevice.active = dev.jeromeswannack.chineselearning.lab.data.TestLabDevice.detect(this)
         prefs = Prefs(this)
         repo = Repository(this, LabDatabase.open(this), Api(tokenProvider = { prefs.sessionToken }), prefs)
         // The run's API host (data/ApiHosts.kt) for code without the repository: crash uploads, chat avatars.
