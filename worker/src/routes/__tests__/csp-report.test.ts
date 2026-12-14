@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import cspReport, { blockedOrigin, summarizeCspReport } from '../csp-report';
+import cspReport, { blockedOrigin, sourceAsset, summarizeCspReport } from '../csp-report';
 
 describe('CSP reports', () => {
   it('keeps only the directive, the blocked origin / keyword and the page path', () => {
@@ -18,6 +18,7 @@ describe('CSP reports', () => {
       blocked: 'wss://stt-rt.soniox.com',
       page: '/connections/abc/chat',
       source: 'https://chinese-learning-2x9.pages.dev',
+      asset: 'index',
       line: 12,
       disposition: 'report',
     });
@@ -31,6 +32,17 @@ describe('CSP reports', () => {
     expect(blockedOrigin('data:image/png;base64,AAAA')).toBe('data');
     expect(summarizeCspReport({})).toBeNull();
     expect(summarizeCspReport('x')).toBeNull();
+  });
+
+  it('names the app bundle behind a keyword block (eval / inline)', () => {
+    expect(sourceAsset('https://app.example/assets/eruda-DzNTdoHw.js')).toBe('eruda');
+    expect(sourceAsset('https://app.example/assets/jszip.min-DCCzNFLZ.js')).toBe('jszip.min');
+    expect(sourceAsset('https://app.example/assets/pdf.worker.min-ABCDEF12.mjs')).toBe('pdf.worker.min');
+    expect(sourceAsset('https://app.example/sw.js')).toBe('');
+    expect(sourceAsset('chrome-extension://abc/content.js')).toBe('');
+    expect(sourceAsset(undefined)).toBe('');
+    expect(summarizeCspReport({ 'csp-report': { 'effective-directive': 'script-src', 'blocked-uri': 'eval', 'source-file': 'https://app.example/assets/eruda-DzNTdoHw.js' } }))
+      .toMatchObject({ blocked: 'eval', asset: 'eruda' });
   });
 
   it('answers 204 to anything and logs one line per report', async () => {

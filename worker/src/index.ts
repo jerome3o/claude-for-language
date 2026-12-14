@@ -2013,20 +2013,33 @@ app.delete('/api/notes/:id/sentences', async (c) => {
  * Offline sync: every sentence the user owns that changed since `since`, whole notes at a time (the card's
  * own sentence row included, migration 0154). The client replaces all local rows for each note in
  * `note_ids` (older clients: each note_id that appears in `sentences`).
+ *
+ * Paged (Dec 2026) when the client sends `limit` (notes per page): `next` is set while more notes follow —
+ * ask again with `after=<next>` and the SAME `since`, keep the FIRST page's `server_time` as the new cursor,
+ * and store it only after the last page. A full download (no `since`) clears the device's rows on the first
+ * page only. Without `limit` (older apps) everything comes in one answer, as before.
  */
 app.get('/api/sentences/changes', async (c) => {
   const userId = c.get('user').id;
   const since = c.req.query('since') || null;
+  const limitParam = c.req.query('limit');
+  const after = c.req.query('after') || null;
   // Before the query: a set written while it runs is newer than the next cursor.
   const serverTime = new Date().toISOString();
-  // The card sentence rows of the notes changed since the cursor are made to match their notes first
-  // (db/card-sentence.ts): whatever wrote a note's card sentence, its row comes down with this sync.
-  await reconcileCardSentencesForUser(c.env.DB, userId, since).catch((err) =>
-    console.error('[sentences] card sentence reconcile failed', err)
-  );
-  // Rows written before the pinyin check (services/sentence-pinyin.ts): a bounded, throttled pass over
-  // this user's — a corrected note's rows are bumped past the cursor, so they come down in THIS sync.
-  await repairUserSentencePinyinSoon(c.env.DB, userId, pinyinSources(c.env));
+  if (!after) {
+    // The card sentence rows of the notes changed since the cursor are made to match their notes first
+    // (db/card-sentence.ts): whatever wrote a note's card sentence, its row comes down with this sync.
+    await reconcileCardSentencesForUser(c.env.DB, userId, since).catch((err) =>
+      console.error('[sentences] card sentence reconcile failed', err)
+    );
+    // Rows written before the pinyin check (services/sentence-pinyin.ts): a bounded, throttled pass over
+    // this user's — a corrected note's rows are bumped past the cursor, so they come down in THIS sync.
+    await repairUserSentencePinyinSoon(c.env.DB, userId, pinyinSources(c.env));
+  }
+  if (limitParam) {
+    const page = await db.getNoteSentencesPage(c.env.DB, userId, { since, after, limit: Number(limitParam) || undefined });
+    return c.json({ sentences: page.sentences, note_ids: page.noteIds, next: page.next, server_time: serverTime });
+  }
   const { sentences, noteIds } = await db.getNoteSentencesForUser(c.env.DB, userId, since);
   // note_ids: every note whose rows these are (a note with none left included) — replace them whole.
   return c.json({ sentences, note_ids: noteIds, server_time: serverTime });

@@ -102,6 +102,21 @@ new build then arrives as a normal Play update (usually within minutes).
      because of Play. A failure shows as a **warning annotation** on the run ("Play upload
      skipped/failed — upload the first bundle manually"); a missing secret as a notice.
 
+## Play's pre-launch report (the robot that tries to sign in)
+
+Play runs a **pre-launch report** on every bundle uploaded to a testing track: a robot taps through the app on
+Firebase Test Lab devices, from Google LLC addresses with the app's own `okhttp/…` user agent. The app is
+invite-only, so all it can do is the sign-in screen — in Dec 2026 it typed made-up addresses (`test@example.com`,
+`learner2026@gmail.com`, …) into "Sign in with e-mail" plus random codes, and opened Google sign-in with the test
+device's generated Google account. Nobody got in and no code was ever sent, but it showed up in the weekly security
+report as "wrong sign-in codes" / "one IP, several accounts" and left pending access requests.
+
+Firebase Test Lab sets the system setting `firebase.test.lab` = `"true"` on its devices; on such a device the app
+sends **no sign-in request at all** (`data/TestLabDevice.kt`: e-mail sign-in and the Google button answer "Sign-in is
+turned off on Google's automated test devices."). A real phone never has the setting. The report itself is then
+mostly a sign-in screen; it can be switched off in Play Console (Test and release → Testing → Pre-launch report →
+Settings) — optional, nothing in CI depends on it.
+
 ## versionCode
 
 `versionCode` = the workflow's **run number** (`APP_VERSION_CODE: ${{ github.run_number }}`, read

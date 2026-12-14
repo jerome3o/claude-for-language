@@ -6,13 +6,13 @@
  *   for that exact term: one range of the WITHOUT ROWID table, at most PER_SOURCE per source,
  *   newest sources first — one query.
  * - Any query longer than one character also reads the index for its RAREST character (the shipped
- *   frequency list) with `text LIKE '%query%'` — phrases, and a word inside a longer word (银行 in
+ *   frequency list) with `instr(text, query)` — phrases, and a word inside a longer word (银行 in
  *   银行卡) — after the whole-word matches.
  * Access (my podcast episodes, my Watch videos, my lessons, my own sources) is part of each query.
  * - With a card (`note_id`) made in a lesson (notes.source_call_id) or ✨ from a recording (notes.recording_ref):
  *   the moments of THAT lesson (every call of it) / recording are read first, by a query limited to its
  *   sources, and marked `preferred`.
- * (No FTS5: the tests' SQLite (sql.js) has no FTS5, and the rarest-character + LIKE path is one
+ * (No FTS5: the tests' SQLite (sql.js) has no FTS5, and the rarest-character + instr path is one
  * indexed query too.)
  */
 import { characterRank, type FrequencyIndex } from '@shared/decks/frequency';
@@ -55,7 +55,11 @@ interface HitRow {
 /** At most this many matches per source are read (variety: one long episode never fills the list). */
 export const PER_SOURCE = 6;
 
-/** `groups` > 0: only sources of those groups (bound from ?4 / ?5 on). */
+/**
+ * `groups` > 0: only sources of those groups (bound from ?4 / ?5 on). A phrase is matched with `instr`, not
+ * LIKE: D1 refuses a LIKE pattern over 50 bytes ("LIKE or GLOB pattern too complex"), i.e. any query of 17+
+ * Chinese characters — Dec 2026's GET /api/real-voices 500s (a sentence card asking for its sentence).
+ */
 function hitSql(like: boolean, groups = 0, includeOwn = false): string {
   const first = like ? 5 : 4;
   // A preferred "group" is an event id (a lesson's call) or a whole source ref (✨ the recording a card was made from).
@@ -74,7 +78,7 @@ function hitSql(like: boolean, groups = 0, includeOwn = false): string {
     FROM (
       SELECT t.src, t.idx, t.char_start, t.word, ROW_NUMBER() OVER (PARTITION BY t.src ORDER BY t.idx, t.char_start) AS rn
         FROM real_audio_terms t${like ? ' JOIN real_audio_segments g0 ON g0.src = t.src AND g0.idx = t.idx' : ''}
-       WHERE t.term = ?1${like ? " AND g0.text LIKE ?4 ESCAPE '\\'" : ''}
+       WHERE t.term = ?1${like ? ' AND instr(g0.text, ?4) > 0' : ''}
     ) h
     JOIN real_audio_sources s ON s.rid = h.src
     JOIN real_audio_segments g ON g.src = h.src AND g.idx = h.idx
@@ -82,9 +86,6 @@ function hitSql(like: boolean, groups = 0, includeOwn = false): string {
     ORDER BY h.src DESC, h.rn LIMIT ?3`;
 }
 
-function likePattern(q: string): string {
-  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
 
 /** The query's character the fewest segments are likely to have (highest frequency rank). */
 export function rarestChar(q: string, freq: FrequencyIndex | null): string {
@@ -166,7 +167,7 @@ export async function searchRealVoices(
   return { q, matches, total: candidates.length, sources: new Set(candidates.map((c) => c.src)).size };
 }
 
-/** Matches of a phrase / a word inside a longer word (rarest character + LIKE). */
+/** Matches of a phrase / a word inside a longer word (rarest character + instr). */
 async function phraseHits(
   db: D1Database,
   userId: string,
@@ -181,7 +182,7 @@ async function phraseHits(
 ): Promise<void> {
   {
     const driver = rarestChar(q, freq);
-    const rows = await db.prepare(hitSql(true, groups.length, includeOwn)).bind(driver, userId, CANDIDATES, likePattern(q), ...groups).all<HitRow>();
+    const rows = await db.prepare(hitSql(true, groups.length, includeOwn)).bind(driver, userId, CANDIDATES, q, ...groups).all<HitRow>();
     const doneSeg = new Set<string>();
     for (const r of rows.results ?? []) {
       const segKey = `${r.src}:${r.idx}`;

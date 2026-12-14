@@ -40,6 +40,9 @@ import { getSentenceStats, requestMoreSentencesBatch } from './sentencePractice'
  */
 
 const SENTENCE_SYNC_KEY = 'sentenceSetsLastSync';
+/** Notes per page of the sentence sync, and a ceiling on pages per run (150 × 400 = 60,000 notes). */
+const SENTENCE_SYNC_PAGE_NOTES = 150;
+const SENTENCE_SYNC_MAX_PAGES = 400;
 const PREFETCH_LAST_RUN_KEY = 'sentenceSetsLastPrefetch';
 // One top-up per hour is plenty: each sweep queues a batch server-side, and
 // several syncs can fire in a single session.
@@ -333,51 +336,71 @@ export async function ensureSentenceSetForNote(noteId: string): Promise<void> {
  */
 export async function syncSentenceSets(): Promise<{ synced: number }> {
   const since = localStorage.getItem(SENTENCE_SYNC_KEY);
-  const query = since ? `?since=${encodeURIComponent(since)}` : '';
-
-  const response = await fetch(`${API_BASE}/api/sentences/changes${query}`, {
-    headers: getAuthHeaders(),
-    credentials: 'include',
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to sync sentence sets: ${response.status}`);
-  }
-  const data = (await response.json()) as {
-    sentences: NoteSentence[];
-    /** Every note these rows are for, a note left with none included (null / absent on a full dump). */
-    note_ids?: string[] | null;
-    server_time: string;
-  };
-
-  const sentences = data.sentences || [];
-  // Group by note so each touched note's local rows are replaced wholesale — that also drops rows the
-  // server no longer has (a shorter new set, a removed card sentence: `note_ids` lists that note too).
-  const byNote = new Map<string, NoteSentence[]>();
-  for (const noteId of data.note_ids ?? []) byNote.set(noteId, []);
-  for (const sentence of sentences) {
-    const list = byNote.get(sentence.note_id);
-    if (list) list.push(sentence);
-    else byNote.set(sentence.note_id, [sentence]);
-  }
-  if (byNote.size > 0 || !since) {
-    await db.transaction('rw', db.noteSentences, async () => {
-      // A full dump is everything the account has: rows of any other note are stale.
-      if (!since) await db.noteSentences.clear();
-      for (const [noteId, rows] of byNote) {
-        if (since) {
-          const existing = await db.noteSentences.where('note_id').equals(noteId).primaryKeys();
-          if (existing.length > 0) await db.noteSentences.bulkDelete(existing);
-        }
-        if (rows.length > 0) await db.noteSentences.bulkPut(rows.map(toLocal));
-      }
+  // Page by page (the server's `limit` / `after` / `next`): a full download of a big collection in one answer
+  // was too large for the server (Dec 2026). The FIRST page's server_time becomes the cursor, stored only
+  // once the last page is in — an interrupted run starts again from the old cursor.
+  let after: string | null = null;
+  let cursor: string | null = null;
+  let synced = 0;
+  let complete = false;
+  for (let page = 0; page < SENTENCE_SYNC_MAX_PAGES; page++) {
+    const params = new URLSearchParams({ limit: String(SENTENCE_SYNC_PAGE_NOTES) });
+    if (since) params.set('since', since);
+    if (after) params.set('after', after);
+    const response = await fetch(`${API_BASE}/api/sentences/changes?${params.toString()}`, {
+      headers: getAuthHeaders(),
+      credentials: 'include',
     });
+    if (!response.ok) {
+      throw new Error(`Failed to sync sentence sets: ${response.status}`);
+    }
+    const data = (await response.json()) as {
+      sentences: NoteSentence[];
+      /** Every note these rows are for, a note left with none included. */
+      note_ids?: string[] | null;
+      /** Set while more notes follow: ask again with `after` = this. */
+      next?: string | null;
+      server_time: string;
+    };
+    cursor ??= data.server_time;
+
+    const sentences = data.sentences || [];
+    synced += sentences.length;
+    // Group by note so each touched note's local rows are replaced wholesale — that also drops rows the
+    // server no longer has (a shorter new set, a removed card sentence: `note_ids` lists that note too).
+    const byNote = new Map<string, NoteSentence[]>();
+    for (const noteId of data.note_ids ?? []) byNote.set(noteId, []);
+    for (const sentence of sentences) {
+      const list = byNote.get(sentence.note_id);
+      if (list) list.push(sentence);
+      else byNote.set(sentence.note_id, [sentence]);
+    }
+    const clearAll = !since && page === 0;
+    if (byNote.size > 0 || clearAll) {
+      await db.transaction('rw', db.noteSentences, async () => {
+        // A full download is everything the account has: rows of any other note are stale.
+        if (clearAll) await db.noteSentences.clear();
+        for (const [noteId, rows] of byNote) {
+          if (!clearAll) {
+            const existing = await db.noteSentences.where('note_id').equals(noteId).primaryKeys();
+            if (existing.length > 0) await db.noteSentences.bulkDelete(existing);
+          }
+          if (rows.length > 0) await db.noteSentences.bulkPut(rows.map(toLocal));
+        }
+      });
+    }
+    if (!data.next || data.next === after) {
+      complete = true;
+      break;
+    }
+    after = data.next;
   }
 
   // Drop sets whose note is gone (deleted decks/notes clean themselves up).
   await pruneOrphanedSentences();
 
-  localStorage.setItem(SENTENCE_SYNC_KEY, data.server_time);
-  return { synced: sentences.length };
+  if (complete && cursor) localStorage.setItem(SENTENCE_SYNC_KEY, cursor);
+  return { synced };
 }
 
 /** Remove cached sentences whose note no longer exists locally. */

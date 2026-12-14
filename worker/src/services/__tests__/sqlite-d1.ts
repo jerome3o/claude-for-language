@@ -68,9 +68,25 @@ export async function createSqliteD1(opts: { stopBefore?: string } = {}): Promis
   // past 100 messages stopped loading because of one IN (…) list).
   const D1_MAX_PARAMS = 100;
 
+  // D1 refuses a LIKE / GLOB pattern longer than 50 BYTES ("LIKE or GLOB pattern too complex"); plain SQLite
+  // allows 50,000. A bound value used as a pattern ('%…%' or '…%') that is longer fails here too (Dec 2026:
+  // 🎧 Real voices answered 500 for any phrase of 17+ Chinese characters). Approximate: any such string param of a
+  // statement with LIKE / GLOB counts.
+  const D1_MAX_LIKE_PATTERN_BYTES = 50;
+  const utf8 = new TextEncoder();
+  function checkLikePatterns(sql: string, params: SqlValue[]) {
+    if (!/\b(LIKE|GLOB)\b/i.test(sql)) return;
+    for (const p of params) {
+      if (typeof p === 'string' && /%$|^%/.test(p) && utf8.encode(p).length > D1_MAX_LIKE_PATTERN_BYTES) {
+        throw new Error('D1_ERROR: LIKE or GLOB pattern too complex: SQLITE_ERROR');
+      }
+    }
+  }
+
   function statement(sql: string, params: SqlValue[] = []): D1PreparedStatement & { _exec(): unknown } {
     checkD1Limits(sql);
     if (params.length > D1_MAX_PARAMS) throw new Error(`D1_ERROR: too many SQL variables (${params.length} bound): SQLITE_ERROR`);
+    checkLikePatterns(sql, params);
     const stmt = {
       bind: (...p: unknown[]) => statement(sql, p.map((v) => (v === undefined ? null : v)) as SqlValue[]),
       first: async <T,>(col?: string) => {

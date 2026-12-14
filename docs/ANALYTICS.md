@@ -128,7 +128,7 @@ long ids / tokens / e-mails in it become `:id` / `:email`), status, user id, e-m
 
 | Kind | path_class | Written by |
 |---|---|---|
-| `http.request` / `http.5xx` | status class / `METHOD route` | the middleware (`services/security/middleware.ts`, `app.use('*')`), every request — the health counters (ip `''`) |
+| `http.request` / `http.5xx` | status class / `METHOD route` | the middleware (`services/security/middleware.ts`, `app.use('*')`), every request — the health counters (ip `''`). A 5xx from a handler that THREW carries `detail.error`: the error's name + message with quoted text, numbers, ids, e-mails, URLs and non-ASCII taken out (`serverErrorClass`), so `security_events kind=http.5xx` says why a route failed |
 | `probe.not_found` | scanner family: `wordpress`, `dotenv`, `vcs`, `cloud_creds`, `phpmyadmin`, `php`, `admin_panel`, `java_actuator`, `cgi`, `backup`, `debug`, `traversal`, `api_unknown`, `other` | the middleware: a route nothing serves (the SPA catch-all counts) — `/`, `/favicon.ico`, `/robots.txt`, `/.well-known/*` are ignored |
 | `auth.no_session` / `auth.invalid_session` | route | the middleware: a 401 without / with a Bearer token (`/api/auth/me` without one is normal and skipped) |
 | `access.forbidden` / `admin.denied` | route | the middleware: a 403; a 401 / 403 on `/api/admin/*` (with the user + e-mail) |
@@ -136,7 +136,7 @@ long ids / tokens / e-mails in it become `:id` / `:email`), status, user id, e-m
 | `token.invalid` | route | the middleware: 401 / 403 from a signed-link / feed / media route, 404 from a podcast feed token |
 | `invite.invalid` | `invalid` / `unusable` / `email_mismatch` | the middleware (`/api/invites/:id/public` 404, `/redeem` 404 / 410 / 403) |
 | `cost_guard.trip` | `reason:group` | `middleware/cost-guard.ts` (each 429) |
-| `csp.violation` | `directive blocked-origin` | `routes/csp-report.ts` |
+| `csp.violation` | `directive blocked-origin`, plus ` via <bundle>` for a keyword block (eval / inline) from one of the app's own `/assets/` scripts — e.g. `script-src eval via eruda` is the opt-in debug console (?debug=1), which probes `new Function` and catches the refusal | `routes/csp-report.ts` |
 | `signin.success` / `signin.refused` | `google:web` / `google:lab` / `google:desktop`; `invite_only` / `email_mismatch` | the Google callback (`index.ts`, around `signInGoogleUser`; `app` = zh / es) — a refusal is an access request (or an invite whose last use was just taken) |
 | `oauth.state_mismatch` / `oauth.error` | `mismatch` / `no_cookie`; `oauth_error` / `missing_params` / `wrong_app` / `auth_failed` | the Google callback |
 | `auth.exchange_refused` | `invalid_request` / `invalid_code` / `expired` / `nonce_mismatch` | `POST /api/auth/exchange` (PKCE) |
@@ -159,7 +159,9 @@ A new kind = one line in `SECURITY_KINDS` (+ `PROBE_KINDS` if it is probing) and
 **The weekly report** (`worker/src/services/security/report.ts`; deterministic, no model): no cron trigger of its own
 (the Free plan caps cron triggers per account) — the existing hourly cron's run on Monday at 07:37 UTC
 (`securityReportDue`) e-mails the 7 full UTC days before to `ADMIN_EMAIL` through SendGrid (`kind: security_report`;
-skipped in `E2E_TEST_MODE` or without `SENDGRID_API_KEY`), text + HTML, then the hourly jobs carry on. Once a week:
+skipped in `E2E_TEST_MODE` or without `SENDGRID_API_KEY`), text + HTML, then the hourly jobs carry on. Every e-mail
+we send has SendGrid's click tracking OFF (`services/email.ts` `tracking_settings`): otherwise the report's plain
+hosts ("font-src https://…") and every app / invite link become SendGrid redirect links. Once a week:
 the app_keys row `security_report_sent:<last day>` is claimed before sending (a failed send gives it back), so a retried
 or duplicate hour never sends twice. Every number is compared with the same window before; the counts are approximate.
 

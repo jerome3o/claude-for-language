@@ -36,6 +36,22 @@ function pagePath(value: unknown): string {
   }
 }
 
+/**
+ * Which of the app's own bundles did it (`https://app/assets/eruda-DzNTdoHw.js` → `eruda`): the name before
+ * the build hash of a script under /assets/, else ''. A keyword block (eval / inline) has no origin to tell
+ * its source by — Dec 2026's `script-src eval` came from the opt-in debug console (Eruda, ?debug=1), whose
+ * start-up probes `new Function` and catches the refusal.
+ */
+export function sourceAsset(value: unknown): string {
+  if (typeof value !== 'string' || !value) return '';
+  try {
+    const m = /^\/assets\/([A-Za-z][A-Za-z0-9_.]*?)(?:-[A-Za-z0-9_]+)?\.m?js$/.exec(new URL(value).pathname);
+    return m ? m[1].slice(0, 30) : '';
+  } catch {
+    return '';
+  }
+}
+
 /** The fields worth logging from one report (report-uri `csp-report` or Reporting API `body`). */
 export function summarizeCspReport(raw: unknown): Record<string, string | number> | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -49,6 +65,7 @@ export function summarizeCspReport(raw: unknown): Record<string, string | number
     blocked: blockedOrigin(o['blocked-uri'] ?? o.blockedURL),
     page: pagePath(o['document-uri'] ?? o.documentURL),
     source: blockedOrigin(o['source-file'] ?? o.sourceFile),
+    asset: sourceAsset(o['source-file'] ?? o.sourceFile),
     line: Number(o['line-number'] ?? o.lineNumber ?? 0) || 0,
     disposition: String(o.disposition ?? '').slice(0, 10),
   };
@@ -71,7 +88,9 @@ app.post('/csp-report', async (c) => {
       // at most ONE row per request (a crafted batch must not fill the day's budget).
       if (!logged) {
         logged = true;
-        recordFromContext(c, { kind: 'csp.violation', pathClass: `${s.directive} ${s.blocked || '?'}`.slice(0, 120), path: String(s.page || '') || null, method: null });
+        // A keyword block (eval / inline…) names the app bundle that did it: "script-src eval via eruda".
+        const via = s.asset && !String(s.blocked).includes('://') ? ` via ${s.asset}` : '';
+        recordFromContext(c, { kind: 'csp.violation', pathClass: `${s.directive} ${s.blocked || '?'}${via}`.slice(0, 120), path: String(s.page || '') || null, method: null });
       }
     }
   }

@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 import { createSqliteD1, type SqliteD1 } from '../../__tests__/sqlite-d1';
 import { authMiddleware, adminMiddleware } from '../../../middleware/auth';
 import { costGuard, resetCostGuard } from '../../../middleware/cost-guard';
-import { securityLog, classifyResponse } from '../middleware';
+import { securityLog, classifyResponse, serverErrorClass } from '../middleware';
 import { pruneSecurityEvents, recordFromContext, recordSecurityEvent, resetSecurityLog } from '../log';
 import cspReport from '../../../routes/csp-report';
 import authSession from '../../../routes/auth-session';
@@ -212,6 +212,9 @@ describe('the status-based middleware', () => {
     app.get('/api/decks/:id', (c) => c.json({ error: 'Not your deck' }, 403));
     app.get('/api/limited', (c) => c.json({ error: 'slow down' }, 429));
     app.post('/api/boom', (c) => c.json({ error: 'boom' }, 500));
+    app.get('/api/throws', () => {
+      throw new Error('D1_ERROR: too many SQL variables at offset 412: SQLITE_ERROR');
+    });
     app.get('/api/admin/thing', adminMiddleware, (c) => c.json({ ok: true }));
     app.get('/api/invites/:id/public', (c) => c.json({ error: 'Invite not found' }, 404));
     app.get('/api/handled', (c) => {
@@ -268,6 +271,25 @@ describe('the status-based middleware', () => {
     expect(health.find((r) => r.kind === 'http.5xx')).toMatchObject({ path_class: 'POST /api/boom', count: 1, ip: '' });
     // http.request is coalesced per isolate: the first hit of each class is written at once.
     expect(health.filter((r) => r.kind === 'http.request').map((r) => r.path_class).sort()).toEqual(['2xx', '4xx', '5xx']);
+  });
+
+  it('a handler that threw: its 5xx row says what it threw (no data)', async () => {
+    const call = makeApp();
+    expect((await call('/api/throws', { token: 'tok-stu' })).status).toBe(500);
+    await call('/api/boom', { method: 'POST', token: 'tok-stu' });
+    const rows = db.rows<{ path_class: string; detail: string | null }>("SELECT path_class, detail FROM security_events WHERE kind = 'http.5xx' ORDER BY path_class");
+    expect(rows).toEqual([
+      { path_class: 'GET /api/throws', detail: JSON.stringify({ error: 'Error: D1_ERROR: too many SQL variables at offset #: SQLITE_ERROR' }) },
+      { path_class: 'POST /api/boom', detail: null }, // answered 500 itself: nothing thrown
+    ]);
+  });
+
+  it('serverErrorClass keeps the kind of error and drops anything that could be data', () => {
+    expect(serverErrorClass(null)).toBeNull();
+    expect(serverErrorClass(new TypeError("Cannot read properties of undefined (reading 'hanzi')"))).toBe('TypeError: Cannot read properties of undefined (reading <q>)');
+    expect(serverErrorClass(new Error('no such note 3f2b1c9a-1111-4a2b-9c3d-123456789abc for a@b.test at https://x.test/a?t=1'))).toBe('Error: no such note <id> for <email> at <url>');
+    expect(serverErrorClass(new Error('bad hanzi 我去银行'))).toBe('Error: bad hanzi …');
+    expect(serverErrorClass(new Error('x'.repeat(200)))!.length).toBe(80);
   });
 
   it('classifyResponse leaves ordinary traffic alone', () => {
