@@ -1,6 +1,11 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, afterEach, vi } from 'vitest';
 import { db } from '../db/database';
+import { installFetchGuard } from '@shared/testing/networkGuard';
+
+// Unit tests never use the network: an unmocked fetch fails at once, as offline (shared/testing/networkGuard.ts).
+// PR Checks runs these with VITE_API_URL = production; vitest.config.ts blanks it, this catches anything else.
+installFetchGuard({ blockAllHttp: true });
 
 // Reset database before each test
 beforeEach(async () => {

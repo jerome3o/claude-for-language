@@ -193,6 +193,18 @@ never flagged as new):
 
 A new harmless origin goes in that list with a line here saying what it is and why it stays blocked.
 
+**Known traffic** (`knownTrafficSource` in `shared/security/knownTraffic.ts`, Dec 2026): rows from sources we know,
+named by network AND user agent (a browser on the same network is never matched):
+- `play_prelaunch_robot` — **Google Play's pre-launch report**: every Lab build on main goes to Play's internal track
+  and Play runs it on Firebase Test Lab devices (Google LLC addresses, the Lab app's `okhttp/…` user agent). Its robot
+  typed made-up addresses into "Sign in with e-mail" plus random codes — the 7–13 Dec report's "36 wrong codes for
+  test@example.com" and "a Google IP tried several accounts" (no code was ever sent: `no_live_code`; nobody got in).
+- `ci_runner` — **tests on GitHub's runners (Microsoft / Azure)** that reached production: the Lab app's Robolectric
+  tests (`okhttp`, stopped 9 Dec by `ProductionApiGuard.kt`) and the web app's unit tests (`HappyDOM`, stopped by
+  `shared/testing/networkGuard.ts`) — placeholder ids like `/api/notes/n1/audio`, all 401.
+`isRealCodeGuess(pathClass)` is the matching rule for wrong codes: only `wrong_code` (a code existed) can be someone
+guessing; `no_live_code` / `raced` / `system_account` cannot.
+
 **On demand** (admin only, `routes/security.ts`): `GET /api/admin/security/report?days=7&format=json|text|html` (the last
 `days` days, today included), `POST /api/admin/security/report/send?days=7` (e-mail it now),
 `GET /api/admin/security/events?kind=&ip=&email=&days=&limit=` (the raw rows; `kind` may be a prefix like `signin.`).
