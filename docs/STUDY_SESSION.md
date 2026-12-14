@@ -3208,6 +3208,10 @@ device can make the same row from a note it cached earlier), **`is_card = 1`**, 
   card row; top-ups append after it.
 - **Sync**: `/api/sentences/changes` hands out whole notes (every row of a note one of whose rows — or the note —
   changed) plus `note_ids` (a note left with no row included), so a removed card sentence leaves every device.
+  **Paged** (Dec 2026): both apps send `limit` (150 notes) and follow `next` with `after=` and the same `since`,
+  keep the FIRST page's `server_time` and store it only after the last page — a full download of a big collection
+  in one answer was too large for D1 (50 MB result limit) and the Worker, and a device whose cursor an offline
+  "clear this set" had reset asked for it on every sync (web `syncSentenceSets`, Lab `data/SentencePaging.kt`).
 - **Transition**: the `notes.sentence_clue*` columns stay as a mirror the worker keeps identical to the row (API
   responses, older builds, MCP). Drop them once no supported build reads them (web: next deploy; Lab: once every
   installed Lab build is ≥ the one with Room v14) — then the API projects `sentence_clue*` from the row and the
@@ -4814,7 +4818,7 @@ later.
 - `GET /api/notes/:id/sentences` - List a note's sentence set
 - `POST /api/notes/:id/sentences/generate` - Generate a set (`{ count?: 3-10, customPrompt?, keepExisting? }`)
 - `DELETE /api/notes/:id/sentences` - Delete a note's set
-- `GET /api/sentences/changes?since=` - Offline sync: `{ sentences, note_ids, server_time }` — every row of every note one of whose rows (or the note) changed since a timestamp, the card row included (reconciled with the note first); replace each listed note's rows whole
+- `GET /api/sentences/changes?since=&limit=&after=` - Offline sync: `{ sentences, note_ids, server_time, next }` (with `limit`: at most that many notes' rows, by note id after `after`; `next` set while more follow — `getNoteSentencesPage`) — every row of every note one of whose rows (or the note) changed since a timestamp, the card row included (reconciled with the note first); replace each listed note's rows whole
 - `POST /api/sentences/prefetch` - Queue background generation (`{ note_ids?, limit? }`, default 20/call)
 - `POST /api/sentences/top-up` - `{ note_ids, reason?: fresh | few, counts? }` → `{ queued, note_ids }`: with a reason = the Sentence round's fresh buffer (3–8 more ADDED to any set up to 80, one job in flight per note, no daily limit, clips at interactive priority; docs/STUDY_SESSION.md "The fresh buffer"); without one = listening cards ("Listen in context", docs/STUDY_SESSION.md) — notes with fewer than five sentences (card sentence + set) get a `top_up` job on sentence-set-queue that ADDS sentences after the set (`appendNoteSentences`, rows kept); one job per note a day, never one given up on
 - `POST /api/sentences/:id/ensure-audio` - One set row's clip for a ▶ on a row with none: `{ status: ready|queued|failed, audio_url }` (made now, else queued at interactive priority; both apps show "Audio coming…" and ask again)

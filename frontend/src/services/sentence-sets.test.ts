@@ -249,6 +249,43 @@ describe('syncSentenceSets', () => {
     expect(await getLocalNoteSentences('note-gone')).toHaveLength(0);
   });
 
+  it('downloads page by page and keeps the FIRST page\'s server time as the cursor', async () => {
+    await db.notes.bulkPut([makeNote('note-1'), makeNote('note-2'), makeNote('note-3')]);
+    await putLocalNoteSentences('note-3', [makeSentence({ id: 'stale', note_id: 'note-3' })]);
+    const pages: Record<string, unknown> = {
+      first: { sentences: [makeSentence({ id: 'a', note_id: 'note-1' })], note_ids: ['note-1'], next: 'note-1', server_time: '2026-12-14T10:00:00.000Z' },
+      'note-1': { sentences: [makeSentence({ id: 'b', note_id: 'note-2' })], note_ids: ['note-2'], next: null, server_time: '2026-12-14T10:00:05.000Z' },
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://x');
+      return new Response(JSON.stringify(pages[url.searchParams.get('after') ?? 'first']), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect((await syncSentenceSets()).synced).toBe(2);
+    const urls = fetchMock.mock.calls.map((c) => new URL(String(c[0]), 'http://x'));
+    expect(urls.map((u) => u.searchParams.get('after'))).toEqual([null, 'note-1']);
+    expect(urls.every((u) => u.searchParams.get('limit') === '150' && !u.searchParams.has('since'))).toBe(true);
+    // A full download: the first page cleared the device, the second page did not undo the first.
+    expect((await getLocalNoteSentences('note-1')).map((r) => r.id)).toEqual(['a']);
+    expect((await getLocalNoteSentences('note-2')).map((r) => r.id)).toEqual(['b']);
+    expect(await getLocalNoteSentences('note-3')).toEqual([]);
+    expect(localStorage.getItem('sentenceSetsLastSync')).toBe('2026-12-14T10:00:00.000Z');
+  });
+
+  it('a run cut off between pages keeps the old cursor (the next run starts again)', async () => {
+    await db.notes.put(makeNote('note-1'));
+    localStorage.setItem('sentenceSetsLastSync', '2026-12-01T00:00:00.000Z');
+    let n = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      n += 1;
+      if (n > 1) return new Response('nope', { status: 500 });
+      return new Response(JSON.stringify({ sentences: [makeSentence({ id: 'a' })], note_ids: ['note-1'], next: 'note-1', server_time: '2026-12-14T10:00:00.000Z' }), { status: 200 });
+    }));
+    await expect(syncSentenceSets()).rejects.toThrow();
+    expect(localStorage.getItem('sentenceSetsLastSync')).toBe('2026-12-01T00:00:00.000Z');
+  });
+
   it('leaves local data untouched when the request fails', async () => {
     await db.notes.put(makeNote('note-1'));
     await putLocalNoteSentences('note-1', [makeSentence({ id: 'local' })]);

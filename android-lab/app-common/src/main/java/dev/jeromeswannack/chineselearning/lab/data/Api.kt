@@ -218,7 +218,13 @@ data class SentenceDto(
  * replace them whole. Null on a full dump (no cursor) and from an older server.
  */
 @Serializable
-data class SentencesPageDto(val sentences: List<SentenceDto> = emptyList(), val note_ids: List<String>? = null, val server_time: String? = null)
+data class SentencesPageDto(
+    val sentences: List<SentenceDto> = emptyList(),
+    val note_ids: List<String>? = null,
+    val server_time: String? = null,
+    /** Paged sync (`limit` sent): set while more notes follow — ask again with `after` = this. */
+    val next: String? = null,
+)
 
 class UnauthorizedException : IOException("Signed out")
 /** A non-2xx answer. [body] is the full response body when known (see data/api/Http.kt `serverMessage()`). */
@@ -343,8 +349,11 @@ class Api(
         if (code !in 200..299 && code != 404) throw HttpException(code, "delete failed")
     }
 
-    suspend fun sentences(since: String?): SentencesPageDto =
-        call(request("/api/sentences/changes" + (since?.let { "?since=${enc(it)}" } ?: "")).build(), SentencesPageDto.serializer())
+    /** One page of GET /api/sentences/changes: at most [limit] notes' rows after note id [after] (SentencePaging.kt). */
+    suspend fun sentences(since: String?, after: String? = null, limit: Int? = null): SentencesPageDto {
+        val query = listOfNotNull(since?.let { "since=${enc(it)}" }, after?.let { "after=${enc(it)}" }, limit?.let { "limit=$it" })
+        return call(request("/api/sentences/changes" + (if (query.isEmpty()) "" else "?" + query.joinToString("&"))).build(), SentencesPageDto.serializer())
+    }
 
     /**
      * The headers a request to [url] needs: the session for our own API (so person-made media —
