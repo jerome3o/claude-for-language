@@ -71,16 +71,24 @@ export function serverErrorClass(err: unknown): string | null {
   if (!err) return null;
   const name = err instanceof Error ? err.name || 'Error' : typeof err;
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  const cleaned = String(message)
+  return `${name}: ${cleanErrorText(String(message))}`.slice(0, 80);
+}
+
+/**
+ * An error message with everything that could be data taken out (quoted text, numbers, ids, e-mail addresses,
+ * URLs; anything not plain ASCII — learner text — becomes "…"). Pure; also used by the weekly report for the
+ * stored error texts of failed background jobs.
+ */
+export function cleanErrorText(message: string): string {
+  return String(message)
     .replace(/https?:\/\/\S+/g, '<url>')
     .replace(/[^\s"'<>@]+@[^\s"'<>@]+/g, '<email>')
-    .replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '<q>')
+    .replace(/"[^"]*"|'[^']*'|`[^`]*`|“[^”]*”|「[^」]*」/g, '<q>')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
     .replace(/\b\d+\b/g, '#')
     .replace(/[^\x20-\x7e]+/g, '…')
     .replace(/\s+/g, ' ')
     .trim();
-  return `${name}: ${cleaned}`.slice(0, 80);
 }
 
 export const securityLog: MiddlewareHandler = async (c: Context, next: Next) => {

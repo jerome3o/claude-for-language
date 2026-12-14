@@ -133,6 +133,8 @@ export const FLAG_WHERE: Record<string, { label: string; path?: string; url?: st
   access_requests: { label: 'Admin → access requests', path: '/admin' },
   known_traffic: { label: 'docs/ANALYTICS.md "Known traffic"', url: 'https://github.com/jerome3o/claude-for-language/blob/main/docs/ANALYTICS.md#security-log--weekly-report' },
   crashes: { label: 'crash reports', mcp: 'list_crash_reports' },
+  system_kills: { label: 'crash reports', mcp: 'list_crash_reports' },
+  csp_one_browser: { label: 'CSP events', mcp: 'security_events { kind: "csp.violation" }' },
   job_failures: { label: 'recent errors', mcp: 'recent_errors' },
 };
 
@@ -197,11 +199,14 @@ export function detailSections(r: SecurityReport): DetailSection[] {
 
   const health: DetailRow[] = [];
   health.push(req.errors_5xx
-    ? { label: 'Server errors', value: `${formatCount(req.errors_5xx)} of ${formatCount(req.total)} requests (${req.error_rate_pct}%) · 4xx ${formatCount(req.by_class['4xx'] ?? 0)}`, ...top(h.top_5xx_routes, (x) => ({ name: x.route, count: x.count })) }
+    ? { label: 'Server errors', value: `${formatCount(req.errors_5xx)} of ${formatCount(req.total)} requests (${req.error_rate_pct}%) · 4xx ${formatCount(req.by_class['4xx'] ?? 0)}`, ...top(h.top_5xx_routes, (x) => ({ name: x.route, count: x.count, ...(x.error ? { note: x.error } : {}) })) }
     : { label: 'Server errors', value: `none in ${formatCount(req.total)} requests`, quiet: true });
   health.push(h.job_failures.length
     ? { label: 'Background jobs', value: `${plural(h.job_failures.reduce((n, j) => n + j.failed, 0), 'failure')}`, ...top([...h.job_failures].sort((x, y) => y.failed - x.failed), (j) => ({ name: j.job, count: j.failed })) }
     : { label: 'Background jobs', value: 'none failed', quiet: true });
+  if (h.sentence_job_errors.length) {
+    health.push({ label: 'Sentence errors', value: 'why sentence-set jobs gave up (3 tries)', ...top(h.sentence_job_errors, (e) => ({ name: e.error, count: e.count })) });
+  }
   const tts = h.tts.providers;
   const waiting = h.tts.clip_failures_waiting ? ` · ${plural(h.tts.clip_failures_waiting, 'clip')} waiting to retry` : '';
   if (tts === null) health.push({ label: 'Text-to-speech', value: `status unavailable${waiting}` });
@@ -224,8 +229,10 @@ export function detailSections(r: SecurityReport): DetailSection[] {
     ? { label: 'Cost guard', value: `${plural(trips, 'refusal')}`, ...top(h.cost_guard_trips, (t) => ({ name: `${t.who} · ${t.reason}`, count: t.count })) }
     : { label: 'Cost guard', value: 'no refusals', quiet: true });
   const crashTotal = h.crashes.reduce((n, c) => n + c.count, 0);
-  health.push(crashTotal || h.errors_shown
-    ? { label: 'Crashes & errors', value: `${crashTotal ? h.crashes.map((c) => `${c.client} ${c.count}`).join(' · ') : 'no crash reports'} · ${plural(h.errors_shown, 'error')} shown to people` }
+  const killTotal = h.system_kills.reduce((n, k) => n + k.count, 0);
+  const kills = killTotal ? ` · ${plural(killTotal, 'system kill')} (not crashes: ${h.system_kills.map((k) => `${k.reason} ${k.count}`).join(', ')})` : '';
+  health.push(crashTotal || h.errors_shown || killTotal
+    ? { label: 'Crashes & errors', value: `${crashTotal ? h.crashes.map((c) => `${c.client} ${c.count}`).join(' · ') : 'no crashes'} · ${plural(h.errors_shown, 'error')} shown to people${kills}` }
     : { label: 'Crashes & errors', value: 'no crash reports, no errors shown', quiet: true });
   if (h.log_overflow.length) health.push({ label: 'Log over its cap', value: h.log_overflow.map((o) => `${o.kind} ${formatCount(o.count)}`).join(' · ') });
 

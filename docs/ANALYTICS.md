@@ -189,8 +189,10 @@ top to bottom:
 2. **Key numbers** — this week, last week, ▲ / ▼ with a short % ("new" from zero, "–" both zero; red = worse, green =
    better, grey = neither: `trendDelta`) and a bar per day: last week's 7 in grey, then this week's 7 in blue, one scale
    per row (`barHeights`: the largest = full height, any non-zero day ≥ 2 px). Plain text: a block-character sparkline.
-3. **Details** — Health (server errors + top routes, failed jobs, TTS providers, AI spend + top spenders vs the cap,
-   cost guard, crashes / errors shown, the log's overflow), Accounts & access (new accounts, sign-ins by method, refused
+3. **Details** — Health (server errors + top routes, each with the latest error class it threw (`detail.error`),
+   failed jobs, why sentence-set jobs gave up (their distinct error texts through `cleanErrorText`: no quoted text,
+   numbers, ids or learner text), TTS providers, AI spend + top spenders vs the cap, cost guard, crashes / errors shown
+   and the system kills counted apart, the log's overflow), Accounts & access (new accounts, sign-ins by method, refused
    sign-ins, access requests, likely bots (the generated shape + addresses typed only by known traffic), invites, e-mail
    codes), Probing (totals per kind, top IPs with country / network / kinds / paths and a NEW badge, top networks,
    countries, scanner families, and the **Known traffic** row: per source, its count, IPs, networks and what it did). Each list is its top 5 with a small
@@ -210,14 +212,30 @@ what counts as a finding):
   CSP-blocked origin not seen the window before (except the known, harmless ones in `KNOWN_BENIGN_CSP_HOSTS` — see
   "Known CSP blocks" below); ≥ 5 failed MCP sign-ins; scanner hits ≥ 100 and doubled; the log's daily cap reached;
   pending access requests (likely real ones only), crash reports, failed background jobs, known traffic (info).
+- **What counts as a failure** (the "Crashes" and "Failed jobs" key numbers and their FYI lines):
+  - crashes (`crashKind`): an `uncaught` exception, a `freeze`, or an `exit_info` record with reason `crash`,
+    `crash_native` or `anr`. An `exit_info` of `low_memory` / `signaled` / `other` / `freezer` (and `unknown`,
+    `dependency_died`) is Android ending a background app — older Lab builds still send them — so it is counted apart
+    as an FYI ("N system kill(s), not crashes"). Anything else (`last_crash_screen`, a copy the person sent on) is neither.
+  - sentence-set jobs: only once they gave up (`attempts` ≥ 3, `SENTENCE_JOB_GIVE_UP_ATTEMPTS`; below that they retry
+    by themselves); a failed top-up (the note already has a set) is its own line, "sentence top-ups".
+  - audio lessons: not a failure that a LATER ready lesson of the same person from the same source replaced (the same
+    video lesson / call for a recap, else the same format + input, or for the first audio lessons the same deck /
+    lesson note).
+- **CSP**: a blocked host is flagged only when ≥ 2 different people / IPs hit it (`FLAG_RULES.cspHostMinSources`); a
+  host only one browser hit (usually an extension injecting a font or script) is one FYI line, "CSP blocked N host(s)
+  for one browser only". A keyword block (inline / eval) is flagged as before. Hosts are shown without their scheme
+  (`cspDisplay`), so a mail client never turns a blocked host into a link.
 - Known traffic is left out of every per-visitor rule, the probing lists, the e-mail-code / refused sign-in details and
   the key numbers, and counted on its own FYI line "Known traffic, left out of the numbers: Google Play's pre-launch
   robot ×N (e-mail sign-in tries), CI test runners ×M (401s)".
 - Probing counts anonymous rows only (no user id) for distinct IPs / top IPs / networks / countries; `[new]` / NEW = not
   seen the window before. (Deploy runs are not included.)
 
-**Known CSP blocks** (`KNOWN_BENIGN_CSP_HOSTS` in `worker/src/services/security/report.ts`; still logged and counted,
-never flagged as new):
+**Known CSP blocks** (`KNOWN_BENIGN_CSP_HOSTS` and `KNOWN_BENIGN_CSP_BUNDLES` in
+`worker/src/services/security/report.ts`; still logged, never in the CSP key number, never flagged as new):
+- `script-src eval via eruda` (any keyword block `via eruda`) — the **opt-in debug console** (?debug=1) probes
+  `new Function`, which the CSP refuses on purpose.
 - `https://static.cloudflareinsights.com` — **Cloudflare Web Analytics' beacon**. Cloudflare Pages injects its
   `beacon.min.js` into the pages by itself when Web Analytics is enabled for the Pages project; it is not ours. The
   app has its own privacy-safe analytics (this document), so the CSP keeps blocking it on purpose — do not add it to

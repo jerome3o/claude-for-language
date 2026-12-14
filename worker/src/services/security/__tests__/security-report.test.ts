@@ -8,9 +8,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createSqliteD1, type SqliteD1 } from '../../__tests__/sqlite-d1';
-import { buildSecurityReport, isHarmlessAccountAttempt, isKnownBenignCsp, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, KEY_METRICS, type TtsProviderLine } from '../report';
+import { buildSecurityReport, crashKind, cspDisplay, isHarmlessAccountAttempt, isKnownBenignCsp, renderReportHtml, renderReportText, reportSubject, runWeeklySecurityReport, securityReportDue, SECURITY_REPORT_CRON, KEY_METRICS, type TtsProviderLine } from '../report';
 import { FLAG_WHERE, barHeights, formatCount, formatValue, reportStatus, sparkText, splitFlag, trendDelta } from '../report-render';
 import { buildSecurityRow, writeSecurityRow, type SecurityKind } from '@shared/security/log';
+import { cleanErrorText } from '../middleware';
 import type { Env } from '../../../types';
 
 // Monday 7 Dec 2026, 07:10 UTC: the report covers Mon 30 Nov – Sun 6 Dec, compared with 23–29 Nov.
@@ -24,7 +25,7 @@ const PAUSED: TtsProviderLine[] = [
   { id: 'azure', name: 'Azure Speech', available: true, problem: null, paused_until: null },
 ];
 
-async function ev(kind: SecurityKind, daysAgo: number, count: number, o: { ip?: string; country?: string; asn?: number; asOrg?: string; userAgent?: string; path?: string; pathClass?: string; email?: string; userId?: string; status?: number } = {}) {
+async function ev(kind: SecurityKind, daysAgo: number, count: number, o: { ip?: string; country?: string; asn?: number; asOrg?: string; userAgent?: string; path?: string; pathClass?: string; email?: string; userId?: string; status?: number; detail?: Record<string, unknown> } = {}) {
   await writeSecurityRow(db, buildSecurityRow({ kind, at: at(daysAgo), ...o }), count);
 }
 
@@ -38,7 +39,10 @@ async function seed() {
   run("INSERT INTO access_requests (id, email, name, first_seen_at, last_seen_at, attempts, status) VALUES ('ar3', 'samlee.54321@gmail.com', 'Sam Lee', '2026-12-05 03:05:00', '2026-12-05 03:05:00', 1, 'pending')");
   run("INSERT INTO invites (id, created_by, max_uses, use_count, created_at) VALUES ('inv-a', 'admin-1', 1, 1, '2026-12-01 08:00:00'), ('inv-b', 'admin-1', 5, 0, '2026-12-05 08:00:00'), ('inv-old', 'admin-1', 1, 0, '2026-11-10 08:00:00')");
   run("INSERT INTO invite_redemptions (invite_id, user_id, redeemed_at) VALUES ('inv-a', 'stu-1', '2026-12-02 10:00:00')");
-  run("INSERT INTO crash_reports (id, user_id, client, source, created_at) VALUES ('c1', 'stu-1', 'lab', 'crash', '2026-12-03 20:00:00'), ('c2', 'stu-1', 'lab', 'anr', '2026-12-04 20:00:00')");
+  // Two real crashes (an uncaught exception, an ANR exit record) and two system kills older Lab builds still send.
+  run(`INSERT INTO crash_reports (id, user_id, client, source, reason, created_at) VALUES
+    ('c1', 'stu-1', 'lab', 'uncaught', NULL, '2026-12-03 20:00:00'), ('c2', 'stu-1', 'lab', 'exit_info', 'anr', '2026-12-04 20:00:00'),
+    ('c3', 'stu-1', 'lab', 'exit_info', 'low_memory', '2026-12-04 21:00:00'), ('c4', 'stu-1', 'lab', 'exit_info', 'freezer', '2026-12-05 21:00:00')`);
   run("INSERT INTO audio_lessons (id, user_id, title, status, created_at, updated_at) VALUES ('al1', 'stu-1', 'Lesson', 'failed', '2026-12-02 10:00:00', '2026-12-02 10:05:00')");
   const ai = (id: string, user: string | null, ts: string, cost: number) =>
     run(`INSERT INTO usage_events (id, user_id, ts, received_at, platform, event, props) VALUES ('${id}', ${user ? `'${user}'` : 'NULL'}, '${ts}', '${ts}', 'server', 'server.ai_call', '{"cost_usd":${cost}}')`);
@@ -54,7 +58,7 @@ async function seed() {
   await ev('http.request', 3, 18, { pathClass: '5xx' });
   await ev('http.request', 10, 900, { pathClass: '2xx' });
   await ev('http.request', 10, 2, { pathClass: '5xx' });
-  await ev('http.5xx', 3, 12, { pathClass: 'POST /api/readers/generate' });
+  await ev('http.5xx', 3, 12, { pathClass: 'POST /api/readers/generate', detail: { error: 'Error: D1_ERROR: too many SQL variables at offset #' } });
   await ev('http.5xx', 4, 6, { pathClass: 'GET /api/decks/:id' });
   // A WordPress / .env scanner, new this week.
   const scanner = { ip: '203.0.113.7', country: 'NL', asOrg: 'Example Hosting BV' };
@@ -80,6 +84,7 @@ async function seed() {
   // Cost guard, CSP (one origin old, one new), a day over the row cap.
   await ev('cost_guard.trip', 3, 4, { ip: '192.0.2.44', pathClass: 'per_minute:ai', userId: 'stu-1', email: 'student@x.test' });
   await ev('csp.violation', 2, 3, { ip: '192.0.2.10', pathClass: 'script-src-elem https://evil.example', path: '/study' });
+  await ev('csp.violation', 2, 1, { ip: '192.0.2.44', pathClass: 'script-src-elem https://evil.example', path: '/study' });
   await ev('csp.violation', 2, 1, { ip: '192.0.2.10', pathClass: 'img-src data', path: '/study' });
   await ev('csp.violation', 9, 1, { ip: '192.0.2.10', pathClass: 'img-src data', path: '/study' });
   // Cloudflare Web Analytics' beacon, injected by Pages: known and harmless, never "new" (KNOWN_BENIGN_CSP_HOSTS).
@@ -123,7 +128,14 @@ describe('buildSecurityReport', () => {
     const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => PAUSED, now: NOW });
     expect(report.window).toEqual({ from_day: '2026-11-30', to_day: '2026-12-06', days: 7, prev_from_day: '2026-11-23', prev_to_day: '2026-11-29' });
     expect(report.health.requests).toEqual({ total: 1298, prev_total: 902, by_class: { '2xx': 1200, '4xx': 80, '5xx': 18 }, errors_5xx: 18, prev_errors_5xx: 2, error_rate_pct: 1.39 });
-    expect(report.health.top_5xx_routes[0]).toEqual({ route: 'POST /api/readers/generate', count: 12 });
+    // Each top 5xx route with the error class it threw (detail.error); a route without one says nothing.
+    expect(report.health.top_5xx_routes).toEqual([
+      { route: 'POST /api/readers/generate', count: 12, error: 'Error: D1_ERROR: too many SQL variables at offset #' },
+      { route: 'GET /api/decks/:id', count: 6, error: null },
+    ]);
+    // Real crashes only; the system kills counted apart.
+    expect(report.health.crashes).toEqual([{ client: 'lab', count: 2 }]);
+    expect(report.health.system_kills).toEqual([{ reason: 'freezer', count: 1 }, { reason: 'low_memory', count: 1 }]);
     expect(report.health.job_failures).toEqual([{ job: 'audio lessons', failed: 1 }]);
     expect(report.health.ai).toMatchObject({ spend_usd: 10.15, prev_spend_usd: 3, calls: 3, daily_cap_usd: 10, max_user_day: { who: 'student@x.test', day: '2026-12-03', usd: 8.5 } });
     expect(report.accounts.new_accounts.map((u) => u.email)).toEqual(['student@x.test']);
@@ -152,7 +164,7 @@ describe('buildSecurityReport', () => {
     expect(t.auth_401).toMatchObject({ now: 60, prev: 10, daily: [0, 0, 0, 0, 0, 0, 60], prev_daily: [0, 0, 0, 0, 0, 10, 0] });
     expect(t.failed_sign_ins).toMatchObject({ now: 9, prev: 0 }); // 2 refused + 6 wrong codes + 1 MCP
     expect(t.sign_ins).toMatchObject({ now: 9, prev: 0 });
-    expect(t.csp).toMatchObject({ now: 4, prev: 1 }); // the Cloudflare beacon's 4 are left out
+    expect(t.csp).toMatchObject({ now: 5, prev: 1 }); // the Cloudflare beacon's 4 are left out
     expect(t.scanner_hits).toMatchObject({ now: 165, prev: 0 });
     expect(t.failed_jobs).toMatchObject({ now: 1, prev: 0, daily: [0, 0, 1, 0, 0, 0, 0] });
     expect(t.crashes).toMatchObject({ now: 2, prev: 0 });
@@ -169,13 +181,17 @@ describe('buildSecurityReport', () => {
     expect(rules).toEqual([
       'email_code_failures', 'ip_many_accounts', 'admin_attempts', 'invite_guessing',
       'auth_401_spike', 'error_rate', 'tts_paused', 'cost_guard', 'ai_near_cap', 'csp_new_origin', 'log_overflow',
-      'scanner_spike', 'access_requests', 'crashes', 'job_failures', 'known_traffic',
+      'scanner_spike', 'access_requests', 'crashes', 'system_kills', 'job_failures', 'known_traffic',
     ]);
     const msg = (rule: string) => report.flags.find((f) => f.rule === rule)!.message;
     expect(msg('email_code_failures')).toContain('victim@example.com: 6 wrong sign-in codes');
     expect(msg('ip_many_accounts')).toContain('203.0.113.50 (VN, Example Datacenter)');
     expect(msg('admin_attempts')).toContain('student@x.test ×3');
-    expect(msg('csp_new_origin')).toContain('https://evil.example');
+    // Hosts without their scheme, so a mail client never makes the blocked host a link.
+    expect(msg('csp_new_origin')).toContain('CSP blocked something new: script-src-elem evil.example (4×)');
+    expect(msg('csp_new_origin')).not.toContain('https://');
+    expect(msg('error_rate')).toContain('most from POST /api/readers/generate (12, Error: D1_ERROR: too many SQL variables at offset #)');
+    expect(msg('system_kills')).toBe('2 system kill(s), not crashes (freezer 1, low_memory 1) — Android ending the app in the background; older Lab builds still report them.');
     expect(msg('csp_new_origin')).not.toContain('img-src data');
     expect(report.flags.filter((f) => f.rule === 'csp_new_origin').map((f) => f.message).join(' ')).not.toContain('cloudflareinsights');
     expect(msg('auth_401_spike')).toContain('went from 10 to 60');
@@ -261,7 +277,7 @@ describe('buildSecurityReport', () => {
   it('the plain text has the same structure: status, action list with where to look, key numbers with a sparkline', async () => {
     const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => PAUSED, now: NOW });
     const text = renderReportText(report);
-    expect(text).toContain('STATUS: 11 things need attention (4 high · 7 medium · 5 FYI)');
+    expect(text).toContain('STATUS: 11 things need attention (4 high · 7 medium · 6 FYI)');
     expect(text).toContain('1. [high] victim@example.com: 6 wrong sign-in codes\n   Why: someone may be guessing codes for this account.\n   Look: MCP security_events { kind: "email_code." }');
     expect(text).toContain('- 401s: 60 (last week 10) ▲ 500% (worse)   ·····▁· | ······█');
   });
@@ -380,9 +396,10 @@ describe('not crying wolf: known traffic, real code guesses, robot-typed request
     await ev('auth.invalid_session', 3, 80, { ip: '198.51.100.80', country: 'US', asOrg: 'Example Cloud', userAgent: BROWSER, pathClass: '/api/sync/changes', path: '/api/sync/changes' });
     await ev('probe.not_found', 2, 150, { ip: '203.0.113.90', country: 'NL', asOrg: 'Example Hosting BV', pathClass: 'wordpress', path: '/wp-login.php' });
     await ev('csp.violation', 2, 2, { ip: '192.0.2.10', pathClass: 'script-src-elem https://evil.example', path: '/study' });
+    await ev('csp.violation', 2, 1, { ip: '192.0.2.11', pathClass: 'script-src-elem https://evil.example', path: '/study' });
     // An app number with last week's data still compares as before.
     db.raw.run("INSERT INTO users (id, email, name, role) VALUES ('stu-9', 'learner@x.test', 'Learner', 'student')");
-    db.raw.run("INSERT INTO crash_reports (id, user_id, client, source, created_at) VALUES ('c9', 'stu-9', 'lab', 'crash', '2026-11-25 20:00:00')");
+    db.raw.run("INSERT INTO crash_reports (id, user_id, client, source, created_at) VALUES ('c9', 'stu-9', 'lab', 'uncaught', '2026-11-25 20:00:00')");
     const report = await build();
     expect(report.baseline).toEqual({ security_log_since: '2026-12-04', prev_has_security_log: false });
     expect(report.flags.map((f) => [f.rule, f.severity])).toEqual([['csp_new_origin', 'info']]);
@@ -406,6 +423,132 @@ describe('not crying wolf: known traffic, real code guesses, robot-typed request
   });
 });
 
+describe('counting what is really wrong: crashes, server-error causes, CSP, sentence jobs, audio lessons', () => {
+  const build = () => buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => [], now: NOW });
+  /** A fresh database with one health counter last week (so the window before has security-log data) and one learner. */
+  async function fresh() {
+    db = await createSqliteD1();
+    await ev('http.request', 10, 100, { pathClass: '2xx' });
+    db.raw.run("INSERT INTO users (id, email, name, role) VALUES ('stu-1', 'learner@x.test', 'Learner', 'student')");
+  }
+
+  it('crashes: only uncaught exceptions, freezes and crash / native crash / ANR exit records; system kills counted apart', async () => {
+    expect(crashKind('uncaught', null)).toBe('crash');
+    expect(crashKind('freeze', null)).toBe('crash');
+    for (const r of ['crash', 'crash_native', 'anr', 'ANR']) expect(crashKind('exit_info', r), r).toBe('crash');
+    for (const r of ['low_memory', 'signaled', 'other', 'freezer']) expect(crashKind('exit_info', r), r).toBe('system_kill');
+    expect(crashKind('last_crash_screen', null)).toBe('other'); // a crash the person sent on again
+    expect(crashKind('exit_info', 'reason_42')).toBe('other');
+    await fresh();
+    db.raw.run(`INSERT INTO crash_reports (id, user_id, client, source, reason, created_at) VALUES
+      ('a', 'stu-1', 'lab', 'exit_info', 'crash_native', '2026-12-02 10:00:00'),
+      ('b', 'stu-1', 'lab', 'exit_info', 'low_memory', '2026-12-02 11:00:00'),
+      ('c', 'stu-1', 'lab', 'exit_info', 'low_memory', '2026-12-03 11:00:00'),
+      ('d', 'stu-1', 'lab', 'exit_info', 'signaled', '2026-12-03 12:00:00'),
+      ('e', 'stu-1', 'lab', 'last_crash_screen', NULL, '2026-12-03 13:00:00')`);
+    let report = await build();
+    expect(report.trends.find((m) => m.key === 'crashes')).toMatchObject({ now: 1, daily: [0, 0, 1, 0, 0, 0, 0] });
+    expect(report.health.crashes).toEqual([{ client: 'lab', count: 1 }]);
+    expect(report.health.system_kills).toEqual([{ reason: 'low_memory', count: 2 }, { reason: 'signaled', count: 1 }]);
+    expect(report.flags.map((f) => [f.rule, f.severity])).toEqual([['crashes', 'info'], ['system_kills', 'info']]);
+    expect(report.flags[0].message).toMatch(/^1 crash/);
+    expect(renderReportText(report)).toContain('- Crashes & errors: lab 1 · 0 errors shown to people · 3 system kills (not crashes: low_memory 2, signaled 1)');
+    // Only system kills: no crash flag, no crash in the key number.
+    db.raw.run("DELETE FROM crash_reports WHERE id = 'a'");
+    report = await build();
+    expect(report.trends.find((m) => m.key === 'crashes')?.now).toBe(0);
+    expect(report.flags.map((f) => f.rule)).toEqual(['system_kills']);
+    expect(renderReportText(report)).toContain('- Crashes & errors: no crashes · 0 errors shown to people · 3 system kills');
+  });
+
+  it('server errors: each top route shows the error class it threw', async () => {
+    await fresh();
+    await ev('http.request', 3, 300, { pathClass: '2xx' });
+    await ev('http.request', 3, 9, { pathClass: '5xx' });
+    await ev('http.5xx', 4, 3, { pathClass: 'GET /api/sentences/changes', detail: { error: 'Error: D1_ERROR: string or blob too big' } });
+    await ev('http.5xx', 3, 4, { pathClass: 'GET /api/sentences/changes', detail: { error: 'Error: Worker exceeded memory limit' } });
+    await ev('http.5xx', 3, 2, { pathClass: 'POST /api/messages/:id/words' });
+    const report = await build();
+    expect(report.health.top_5xx_routes).toEqual([
+      { route: 'GET /api/sentences/changes', count: 7, error: 'Error: Worker exceeded memory limit' }, // the latest
+      { route: 'POST /api/messages/:id/words', count: 2, error: null },
+    ]);
+    expect(renderReportText(report)).toContain('    GET /api/sentences/changes 7 (Error: Worker exceeded memory limit)\n    POST /api/messages/:id/words 2\n');
+  });
+
+  it('CSP: eruda is harmless; a blocked host from one browser is an FYI, from two people a flag; hosts shown without a scheme', async () => {
+    expect(isKnownBenignCsp('script-src eval via eruda')).toBe(true);
+    expect(isKnownBenignCsp('script-src inline via main')).toBe(false);
+    expect(cspDisplay('font-src https://at.example-cdn.test')).toBe('font-src at.example-cdn.test');
+    expect(cspDisplay('script-src-elem https://evil.example/x.js')).toBe('script-src-elem evil.example/x.js');
+    expect(cspDisplay('img-src data')).toBe('img-src data');
+    await fresh();
+    await ev('csp.violation', 2, 9, { ip: '192.0.2.10', pathClass: 'script-src eval via eruda', path: '/study' });
+    // One browser with two extension hosts.
+    await ev('csp.violation', 2, 5, { ip: '198.51.100.5', pathClass: 'font-src https://at.example-cdn.test', path: '/chats' });
+    await ev('csp.violation', 2, 5, { ip: '198.51.100.5', pathClass: 'font-src https://cdn.example-ext.test', path: '/chats' });
+    let report = await build();
+    expect(report.trends.find((m) => m.key === 'csp')?.now).toBe(10); // eruda left out
+    expect(report.flags).toEqual([{ rule: 'csp_one_browser', severity: 'info', message: 'CSP blocked 2 host(s) for one browser only (at.example-cdn.test, cdn.example-ext.test) — usually a browser extension; flagged once a second person or IP hits it.' }]);
+    // A second IP hits one of them, and a keyword block of our own bundle: both flagged.
+    await ev('csp.violation', 3, 1, { ip: '203.0.113.5', pathClass: 'font-src https://at.example-cdn.test', path: '/' });
+    await ev('csp.violation', 3, 1, { ip: '198.51.100.5', pathClass: 'script-src inline via main', path: '/' });
+    report = await build();
+    expect(report.flags.map((f) => [f.rule, f.severity, f.message.split(' — ')[0]])).toEqual([
+      ['csp_new_origin', 'medium', 'CSP blocked something new: font-src at.example-cdn.test (6×)'],
+      ['csp_new_origin', 'medium', 'CSP blocked something new: script-src inline via main (1×)'],
+      ['csp_one_browser', 'info', 'CSP blocked 1 host(s) for one browser only (cdn.example-ext.test)'],
+    ]);
+    const html = renderReportHtml(report);
+    expect(html).not.toContain('https://at.example-cdn.test');
+  });
+
+  it('sentence-set jobs: failed only after 3 tries, top-ups apart, the error texts listed without learner content', async () => {
+    await fresh();
+    db.raw.run("INSERT INTO decks (id, user_id, name) VALUES ('d1', 'stu-1', 'HSK 3')");
+    const notes = ['n1', 'n2', 'n3', 'n4', 'n5'];
+    db.raw.run(`INSERT INTO notes (id, deck_id, hanzi, pinyin, english) VALUES ${notes.map((n) => `('${n}', 'd1', '银行', 'yínháng', 'bank')`).join(', ')}`);
+    // n4 already has a set: its failure is a top-up.
+    db.raw.run("INSERT INTO note_sentences (id, note_id, position, hanzi, pinyin, translation, is_card) VALUES ('s4', 'n4', 0, '我去银行。', 'Wǒ qù yínháng.', 'I go to the bank.', 0)");
+    const job = (note: string, attempts: number, error: string) =>
+      db.raw.run(`INSERT INTO note_sentence_jobs (note_id, status, attempts, error, created_at, updated_at) VALUES ('${note}', 'error', ${attempts}, '${error.replace(/'/g, "''")}', '2026-12-03 10:00:00', '2026-12-03 10:00:00')`);
+    job('n1', 1, 'Reply was cut off at 4000 tokens'); // will retry by itself
+    job('n2', 3, 'Reply was cut off at 4000 tokens');
+    job('n3', 4, 'Sentence 2 does not contain "银行": 我去了。');
+    job('n4', 3, 'Reply was cut off at 4000 tokens');
+    db.raw.run("INSERT INTO note_sentence_jobs (note_id, status, attempts, created_at, updated_at) VALUES ('n5', 'done', 5, '2026-12-03 10:00:00', '2026-12-03 10:00:00')");
+    const report = await build();
+    expect(report.health.job_failures).toEqual([{ job: 'sentence sets', failed: 2 }, { job: 'sentence top-ups', failed: 1 }]);
+    expect(report.trends.find((m) => m.key === 'failed_jobs')?.now).toBe(3);
+    expect(report.health.sentence_job_errors).toEqual([
+      { error: 'Reply was cut off at # tokens', count: 2 },
+      { error: 'Sentence # does not contain <q>: …', count: 1 },
+    ]);
+    const text = renderReportText(report);
+    expect(text).toContain('- Sentence errors: why sentence-set jobs gave up (3 tries)\n    Reply was cut off at # tokens 2\n    Sentence # does not contain <q>: … 1');
+    expect(text).not.toContain('银行');
+    expect(cleanErrorText('Bad "我去银行" for note 1b2c3d4e-0000-4000-8000-000000000000 at https://x.test/a')).toBe('Bad <q> for note <id> at <url>');
+  });
+
+  it('audio lessons: a failure that a later ready lesson from the same source replaced is not counted', async () => {
+    await fresh();
+    const lesson = (id: string, status: string, created: string, input: string | null, format: string | null = 'dialogue') =>
+      db.raw.run(`INSERT INTO audio_lessons (id, user_id, title, status, format, input_json, created_at, updated_at) VALUES ('${id}', 'stu-1', 'Lesson', '${status}', ${format ? `'${format}'` : 'NULL'}, ${input ? `'${input}'` : 'NULL'}, '${created}', '${created}')`);
+    const recap = (call: string) => JSON.stringify({ source: { call_id: call, label: 'Recap of the 1 Dec lesson' } });
+    lesson('f1', 'failed', '2026-12-02 10:00:00', recap('call-1')); // replaced by r1 (same call)
+    lesson('r1', 'ready', '2026-12-02 11:00:00', recap('call-1'));
+    lesson('f2', 'failed', '2026-12-02 10:00:00', JSON.stringify({ description: 'ordering coffee' })); // replaced by the same request
+    lesson('r2', 'ready', '2026-12-03 09:00:00', JSON.stringify({ description: 'ordering coffee' }));
+    lesson('f3', 'failed', '2026-12-03 10:00:00', recap('call-2')); // a ready lesson of ANOTHER call does not replace it
+    lesson('r3', 'ready', '2026-12-03 11:00:00', recap('call-3'));
+    lesson('r4', 'ready', '2026-12-01 09:00:00', JSON.stringify({ description: 'at the bank' })); // ready BEFORE: does not replace
+    lesson('f4', 'failed', '2026-12-04 10:00:00', JSON.stringify({ description: 'at the bank' }));
+    const report = await build();
+    expect(report.health.job_failures).toEqual([{ job: 'audio lessons', failed: 2 }]);
+    expect(report.trends.find((m) => m.key === 'failed_jobs')?.daily).toEqual([0, 0, 0, 1, 1, 0, 0]);
+  });
+});
+
 describe('the Monday cron', () => {
   it('adds no cron trigger: the existing hourly one runs it on Monday in the 07 UTC hour', () => {
     const toml = fs.readFileSync(path.resolve(__dirname, '../../../../wrangler.toml'), 'utf8');
@@ -426,7 +569,7 @@ describe('the Monday cron', () => {
     expect(await runWeeklySecurityReport(env({ ADMIN_EMAIL: 'admin@x.test' } as Partial<Env>), NOW, { send, tts })).toMatchObject({ sent: false, reason: 'no_sendgrid' });
     expect(send).not.toHaveBeenCalled();
     const res = await runWeeklySecurityReport(env({ ADMIN_EMAIL: 'admin@x.test', SENDGRID_API_KEY: 'k' } as Partial<Env>), NOW, { send, tts });
-    expect(res).toMatchObject({ sent: true, flags: 16 });
+    expect(res).toMatchObject({ sent: true, flags: 17 });
     const [key, params] = send.mock.calls[0] as unknown as [string, { to: string; subject: string; textContent: string; htmlContent: string; kind: string }];
     expect(key).toBe('k');
     expect(params).toMatchObject({ to: 'admin@x.test', kind: 'security_report', subject: 'Health & security: 11 things to look at (30 Nov – 6 Dec)' });
@@ -512,8 +655,8 @@ describe('the e-mail\'s pure helpers', () => {
     const report = await buildSecurityReport(env(), { toDay: '2026-12-06', days: 7 }, { tts: async () => PAUSED, now: NOW });
     for (const f of report.flags) expect(FLAG_WHERE[f.rule], f.rule).toBeDefined();
     expect(splitFlag('a — b — c')).toEqual({ head: 'a', why: 'b — c' });
-    expect(reportStatus(report)).toEqual({ level: 'high', title: '11 things need attention', detail: '4 high · 7 medium · 5 FYI' });
-    expect(reportStatus({ ...report, flags: report.flags.filter((f) => f.severity === 'info') })).toEqual({ level: 'quiet', title: 'All quiet', detail: 'Nothing needs action this week · 5 FYI' });
+    expect(reportStatus(report)).toEqual({ level: 'high', title: '11 things need attention', detail: '4 high · 7 medium · 6 FYI' });
+    expect(reportStatus({ ...report, flags: report.flags.filter((f) => f.severity === 'info') })).toEqual({ level: 'quiet', title: 'All quiet', detail: 'Nothing needs action this week · 6 FYI' });
     expect(reportStatus({ ...report, flags: report.flags.filter((f) => f.rule === 'cost_guard') })).toMatchObject({ level: 'medium', title: '1 thing needs attention' });
   });
 });

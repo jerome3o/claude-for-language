@@ -21,6 +21,7 @@ import { loadTtsConfig } from '../tts/config';
 import { providerStatuses } from '../../routes/audio-settings';
 import { LEGACY_WEB_ORIGIN } from '../hosts';
 import { knownTrafficWhat, renderReportHtml, renderReportText, reportSubject } from './report-render';
+import { cleanErrorText } from './middleware';
 
 export { renderReportHtml, renderReportText, reportSubject } from './report-render';
 
@@ -106,8 +107,11 @@ export interface SecurityReport {
   known_traffic: KnownTrafficLine[];
   health: {
     requests: { total: number; prev_total: number; by_class: Record<string, number>; errors_5xx: number; prev_errors_5xx: number; error_rate_pct: number };
-    top_5xx_routes: { route: string; count: number }[];
+    /** `error`: the latest thrown error's class on that route (`detail.error` of http.5xx, cleaned at write time). */
+    top_5xx_routes: { route: string; count: number; error: string | null }[];
     job_failures: { job: string; failed: number }[];
+    /** Distinct error texts of the sentence-set jobs that gave up (cleaned: no quoted text, numbers or learner text). */
+    sentence_job_errors: { error: string; count: number }[];
     tts: { providers: TtsProviderLine[] | null; clip_failures_waiting: number | null };
     ai: {
       spend_usd: number;
@@ -118,7 +122,10 @@ export interface SecurityReport {
       max_user_day: { who: string; day: string; usd: number } | null;
     };
     cost_guard_trips: { reason: string; who: string; count: number }[];
+    /** Real crashes only (`crashKind`): uncaught exceptions, freezes, crash / native crash / ANR exit records. */
     crashes: { client: string; count: number }[];
+    /** Android ending the app for its own reasons (low memory, freezer, signaled, other…): sent by older Lab builds, not crashes. */
+    system_kills: { reason: string; count: number }[];
     errors_shown: number;
     log_overflow: { kind: string; count: number }[];
   };
@@ -166,6 +173,8 @@ export const FLAG_RULES = {
   errorRateMinRequests: 200,
   mcpOauthFailures: 5,
   scannerSpikeMin: 100,
+  /** A blocked CSP host is flagged only when this many different people / IPs hit it (one is usually an extension). */
+  cspHostMinSources: 2,
   aiCapShare: 0.8,
 };
 
@@ -211,16 +220,37 @@ export const KEY_METRICS: { key: string; label: string; group: string; better: T
  */
 export const KNOWN_BENIGN_CSP_HOSTS = ['static.cloudflareinsights.com'] as const;
 
-/** Is this CSP log row's `path_class` ("<directive> <blocked origin>") a known, harmless block? Pure. */
+/**
+ * App bundles whose keyword blocks (eval / inline, path_class "<directive> <keyword> via <bundle>", routes/csp-report.ts)
+ * are known and harmless:
+ * - eruda: the opt-in debug console (Settings → debug tools); it evaluates what you type, which the CSP blocks on purpose.
+ */
+export const KNOWN_BENIGN_CSP_BUNDLES = ['eruda'] as const;
+
+/** Is this CSP log row's `path_class` ("<directive> <blocked origin>[ via <bundle>]") a known, harmless block? Pure. */
 export function isKnownBenignCsp(pathClass: string): boolean {
-  const blocked = pathClass.trim().split(/\s+/)[1] ?? '';
-  let host = blocked.toLowerCase();
+  const parts = pathClass.trim().split(/\s+/);
+  const blocked = parts[1] ?? '';
+  if (parts[2] === 'via' && (KNOWN_BENIGN_CSP_BUNDLES as readonly string[]).includes((parts[3] ?? '').toLowerCase())) return true;
+  return (KNOWN_BENIGN_CSP_HOSTS as readonly string[]).includes(cspBlockedHost(blocked) ?? '');
+}
+
+/** The host a CSP block names ("https://cdn.example/x.js" → "cdn.example"), or null for a keyword (inline, eval, data…). Pure. */
+export function cspBlockedHost(blocked: string): string | null {
   try {
-    host = new URL(blocked).hostname.toLowerCase();
+    const u = new URL(blocked);
+    return u.hostname ? u.hostname.toLowerCase() : null;
   } catch {
-    /* not a URL ('inline', 'data', 'eval'…): never a known host */
+    return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(blocked) ? blocked.toLowerCase() : null;
   }
-  return (KNOWN_BENIGN_CSP_HOSTS as readonly string[]).includes(host);
+}
+
+/**
+ * A CSP path class as the e-mail shows it: origins without their scheme ("font-src https://cdn.example" →
+ * "font-src cdn.example"), so mail clients don't turn a blocked — possibly hostile — host into a link. Pure.
+ */
+export function cspDisplay(pathClass: string): string {
+  return pathClass.replace(/\b[a-z][a-z0-9+.-]*:\/\//gi, '').replace(/\/(?=\s|$)/g, '');
 }
 
 /** The window ending on `toDay` (inclusive) and the same length before it. */
@@ -251,9 +281,46 @@ async function one<T>(db: D1Database, sql: string, ...params: unknown[]): Promis
 const num = (v: unknown): number => Number(v) || 0;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-/** Job tables whose rows end 'failed' / 'error': [label, table, time column]. A query that fails is skipped. */
-const JOB_TABLES: [string, string, string][] = [
-  ['audio lessons', 'audio_lessons', 'COALESCE(updated_at, created_at)'],
+/** Exit-record reasons (Lab CrashLog.kt `reasonName`) that are our bug: counted as crashes. */
+export const CRASH_EXIT_REASONS = ['crash', 'crash_native', 'anr'];
+/** Exit-record reasons that are Android ending the app for its own reasons (Lab CrashLog.kt `SYSTEM_KILLS`): never crashes. */
+export const SYSTEM_KILL_REASONS = ['low_memory', 'signaled', 'other', 'freezer', 'unknown', 'dependency_died'];
+
+/**
+ * What a `crash_reports` row is. Pure. A crash: an uncaught exception, a main-thread freeze, or a system exit record
+ * (`exit_info`) of a crash / native crash / ANR. A system kill: an exit record of Android freeing memory (older Lab
+ * builds still send these). Anything else (a crash screen the person sent on, an exit reason we don't count) is neither.
+ */
+export function crashKind(source: string | null | undefined, reason: string | null | undefined): 'crash' | 'system_kill' | 'other' {
+  const s = String(source ?? '').toLowerCase();
+  const r = String(reason ?? '').toLowerCase();
+  if (s === 'uncaught' || s === 'freeze') return 'crash';
+  if (s === 'exit_info') return CRASH_EXIT_REASONS.includes(r) ? 'crash' : SYSTEM_KILL_REASONS.includes(r) ? 'system_kill' : 'other';
+  return 'other';
+}
+
+/** A sentence-set job only counts as failed once it gave up: below this many attempts it retries by itself. */
+export const SENTENCE_JOB_GIVE_UP_ATTEMPTS = 3;
+
+/**
+ * An audio lesson that failed and was replaced: a LATER lesson of the same person, from the same source, is ready.
+ * Same source = the same video lesson / call (a composed recap), else the same request (format + input), or — for the
+ * first audio lessons — the same deck / lesson note. Used as `NOT (…)` on the failed row `t`.
+ */
+const AUDIO_LESSON_REPLACED = `EXISTS (SELECT 1 FROM audio_lessons b WHERE b.user_id = t.user_id AND b.status IN ('ready', 'done')
+    AND COALESCE(b.created_at, '') > COALESCE(t.created_at, '') AND (
+      (json_valid(t.input_json) AND json_extract(t.input_json, '$.source.call_id') IS NOT NULL AND json_valid(b.input_json) AND json_extract(b.input_json, '$.source.call_id') = json_extract(t.input_json, '$.source.call_id'))
+      OR (json_valid(t.input_json) AND json_extract(t.input_json, '$.source.lesson_id') IS NOT NULL AND json_valid(b.input_json) AND json_extract(b.input_json, '$.source.lesson_id') = json_extract(t.input_json, '$.source.lesson_id'))
+      OR (t.input_json IS NOT NULL AND b.input_json = t.input_json AND b.format IS t.format)
+      OR (t.input_json IS NULL AND t.lesson_note_id IS NOT NULL AND b.lesson_note_id = t.lesson_note_id)
+      OR (t.input_json IS NULL AND t.lesson_note_id IS NULL AND t.deck_id IS NOT NULL AND b.deck_id = t.deck_id)))`;
+
+/**
+ * Job tables whose rows end 'failed' / 'error': [label, table, time column, extra condition on the failed row `t`].
+ * A query that fails is skipped. Sentence-set jobs have their own query (gave up only; first sets and top-ups apart).
+ */
+const JOB_TABLES: [string, string, string, string?][] = [
+  ['audio lessons', 'audio_lessons', 'COALESCE(updated_at, created_at)', `NOT ${AUDIO_LESSON_REPLACED}`],
   ['readers', 'graded_readers', 'created_at'],
   ['picture hunts', 'picture_hunts', 'COALESCE(updated_at, created_at)'],
   ['quests', 'quests', 'created_at'],
@@ -262,7 +329,6 @@ const JOB_TABLES: [string, string, string][] = [
   ['watch videos', 'watch_videos', 'COALESCE(updated_at, created_at)'],
   ['my audio', 'user_audio', 'COALESCE(updated_at, created_at)'],
   ['clips', 'clips', 'COALESCE(updated_at, created_at)'],
-  ['sentence sets', 'note_sentence_jobs', 'COALESCE(updated_at, created_at)'],
   ['deck checks', 'deck_check_jobs', 'COALESCE(updated_at, created_at)'],
   ['explanation rewrites', 'explanation_rewrite_jobs', 'COALESCE(updated_at, created_at)'],
 ];
@@ -361,12 +427,20 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   // ── Health ──────────────────────────────────────────────────────────
   const total = Object.values(byClass).reduce((a, b) => a + b, 0);
   const errors5xx = byClass['5xx'] ?? 0;
-  const top5xx = (await all<{ route: string; n: number }>(db, `SELECT path_class AS route, SUM(count) AS n FROM security_events WHERE kind = 'http.5xx' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC, route LIMIT 5`, from, to)).map((r) => ({ route: r.route, count: num(r.n) }));
+  // Each top route with the latest error class it threw (`detail.error`, written by the middleware since Dec 2026).
+  const top5xx = (await all<{ route: string; n: number; error: string | null }>(db,
+    `SELECT s.path_class AS route, SUM(s.count) AS n,
+            (SELECT json_extract(e.detail, '$.error') FROM security_events e
+              WHERE e.kind = 'http.5xx' AND e.path_class = s.path_class AND e.day BETWEEN ? AND ? AND json_valid(e.detail) AND json_extract(e.detail, '$.error') IS NOT NULL
+              ORDER BY e.last_at DESC LIMIT 1) AS error
+       FROM security_events s WHERE s.kind = 'http.5xx' AND s.day BETWEEN ? AND ? GROUP BY s.path_class ORDER BY n DESC, route LIMIT 5`, from, to, from, to))
+    .map((r) => ({ route: r.route, count: num(r.n), error: r.error ? String(r.error).slice(0, 80) : null }));
 
   // Failed jobs per table and day, both windows (one query per table, as before).
   const jobFailures: { job: string; failed: number }[] = [];
-  for (const [label, table, col] of JOB_TABLES) {
-    const rows = await all<{ day: string; n: number }>(db, `SELECT substr(datetime(${col}), 1, 10) AS day, COUNT(*) AS n FROM ${table} WHERE status IN ('failed', 'error') AND datetime(${col}) >= ? AND datetime(${col}) < ? GROUP BY day`, psFrom, sTo);
+  for (const [label, table, col, extra] of JOB_TABLES) {
+    const c = col.replace(/\b(updated_at|created_at)\b/g, 't.$1');
+    const rows = await all<{ day: string; n: number }>(db, `SELECT substr(datetime(${c}), 1, 10) AS day, COUNT(*) AS n FROM ${table} t WHERE t.status IN ('failed', 'error') AND datetime(${c}) >= ? AND datetime(${c}) < ?${extra ? ` AND ${extra}` : ''} GROUP BY day`, psFrom, sTo);
     let failed = 0;
     for (const r of rows) {
       bump('failed_jobs', r.day, num(r.n));
@@ -374,6 +448,29 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
     }
     if (failed > 0) jobFailures.push({ job: label, failed });
   }
+  // Sentence-set jobs: failed only once they gave up (attempts ≥ 3: below that they retry by themselves); a failed
+  // top-up (the note already has a set) is counted apart from a failed first set; the error texts are listed.
+  const sentenceTime = `datetime(COALESCE(j.updated_at, j.created_at))`;
+  const sentenceFailed = `j.status = 'error' AND j.attempts >= ${SENTENCE_JOB_GIVE_UP_ATTEMPTS} AND ${sentenceTime} >= ? AND ${sentenceTime} < ?`;
+  const sentenceRows = await all<{ day: string; top_up: number; n: number }>(db,
+    `SELECT substr(${sentenceTime}, 1, 10) AS day,
+            CASE WHEN EXISTS (SELECT 1 FROM note_sentences ns WHERE ns.note_id = j.note_id AND ns.is_card = 0) THEN 1 ELSE 0 END AS top_up,
+            COUNT(*) AS n
+       FROM note_sentence_jobs j WHERE ${sentenceFailed} GROUP BY day, top_up`, psFrom, sTo);
+  const sentenceFailures = { first: 0, top_up: 0 };
+  for (const r of sentenceRows) {
+    bump('failed_jobs', r.day, num(r.n));
+    if (inWindow(r.day)) sentenceFailures[num(r.top_up) ? 'top_up' : 'first'] += num(r.n);
+  }
+  if (sentenceFailures.first) jobFailures.push({ job: 'sentence sets', failed: sentenceFailures.first });
+  if (sentenceFailures.top_up) jobFailures.push({ job: 'sentence top-ups', failed: sentenceFailures.top_up });
+  const sentenceErrorCounts = new Map<string, number>();
+  for (const r of await all<{ error: string | null; n: number }>(db,
+    `SELECT j.error, COUNT(*) AS n FROM note_sentence_jobs j WHERE ${sentenceFailed} GROUP BY j.error`, sFrom, sTo)) {
+    const text = (cleanErrorText(r.error ?? '') || 'no error text').slice(0, 80);
+    sentenceErrorCounts.set(text, (sentenceErrorCounts.get(text) ?? 0) + num(r.n));
+  }
+  const sentenceJobErrors = [...sentenceErrorCounts].map(([error, count]) => ({ error, count })).sort((a, b) => b.count - a.count || a.error.localeCompare(b.error));
 
   const tts = await (deps.tts ?? defaultTts)(env);
   const clipFailures = await one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM tts_clip_failures`);
@@ -423,13 +520,23 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       WHERE s.kind = 'cost_guard.trip' AND s.day BETWEEN ? AND ? GROUP BY reason, who ORDER BY n DESC LIMIT 10`, from, to))
     .map((r) => ({ reason: r.reason, who: r.who ?? '?', count: num(r.n) }));
 
+  // Only real crashes count (`crashKind`); system kills from older Lab builds are counted apart, the rest left out.
   const crashByClient = new Map<string, number>();
-  for (const r of await all<{ client: string; day: string; n: number }>(db,
-    `SELECT client, substr(datetime(created_at), 1, 10) AS day, COUNT(*) AS n FROM crash_reports WHERE datetime(created_at) >= ? AND datetime(created_at) < ? GROUP BY client, day`, psFrom, sTo)) {
-    bump('crashes', r.day, num(r.n));
-    if (inWindow(r.day)) crashByClient.set(r.client, (crashByClient.get(r.client) ?? 0) + num(r.n));
+  const killsByReason = new Map<string, number>();
+  for (const r of await all<{ client: string; source: string | null; reason: string | null; day: string; n: number }>(db,
+    `SELECT client, source, reason, substr(datetime(created_at), 1, 10) AS day, COUNT(*) AS n FROM crash_reports
+      WHERE datetime(created_at) >= ? AND datetime(created_at) < ? GROUP BY client, source, reason, day`, psFrom, sTo)) {
+    const kind = crashKind(r.source, r.reason);
+    if (kind === 'crash') {
+      bump('crashes', r.day, num(r.n));
+      if (inWindow(r.day)) crashByClient.set(r.client, (crashByClient.get(r.client) ?? 0) + num(r.n));
+    } else if (kind === 'system_kill' && inWindow(r.day)) {
+      const reason = String(r.reason).toLowerCase();
+      killsByReason.set(reason, (killsByReason.get(reason) ?? 0) + num(r.n));
+    }
   }
   const crashes = [...crashByClient].map(([client, count]) => ({ client, count })).sort((a, b) => b.count - a.count || a.client.localeCompare(b.client));
+  const systemKills = [...killsByReason].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
   const overflow = (await all<{ kind: string; n: number }>(db, `SELECT path_class AS kind, SUM(count) AS n FROM security_events WHERE kind = 'log.overflow' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC`, from, to))
     .map((r) => ({ kind: r.kind, count: num(r.n) }));
 
@@ -567,6 +674,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       },
       top_5xx_routes: top5xx,
       job_failures: jobFailures,
+      sentence_job_errors: sentenceJobErrors,
       tts: { providers: tts, clip_failures_waiting: clipFailures ? num(clipFailures.n) : null },
       ai: {
         spend_usd: round2(num(aiTotals?.usd)),
@@ -578,6 +686,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       },
       cost_guard_trips: costTrips,
       crashes,
+      system_kills: systemKills,
       errors_shown: errorsShown,
       log_overflow: overflow,
     },
@@ -698,7 +807,7 @@ async function computeFlags(db: D1Database, r: SecurityReport, knownIds = '[]'):
   const req = r.health.requests;
   if ((req.total >= FLAG_RULES.errorRateMinRequests && req.error_rate_pct > FLAG_RULES.errorRatePct) || req.errors_5xx >= 50) {
     const top = r.health.top_5xx_routes[0];
-    flags.push({ rule: 'error_rate', severity: 'medium', message: `${req.errors_5xx} server errors (${req.error_rate_pct}% of requests)${top ? `, most from ${top.route} (${top.count})` : ''} — something is failing for people.` });
+    flags.push({ rule: 'error_rate', severity: 'medium', message: `${req.errors_5xx} server errors (${req.error_rate_pct}% of requests)${top ? `, most from ${top.route} (${top.count}${top.error ? `, ${top.error}` : ''})` : ''} — something is failing for people.` });
   }
   // TTS provider paused.
   for (const p of r.health.tts.providers ?? []) {
@@ -719,14 +828,25 @@ async function computeFlags(db: D1Database, r: SecurityReport, knownIds = '[]'):
   if (mcp.count >= FLAG_RULES.mcpOauthFailures) {
     flags.push({ rule: 'mcp_oauth_failures', severity: 'medium', message: `${mcp.count} failed MCP (Claude connector) sign-ins — expired links, or someone without an account trying to connect.` });
   }
-  // CSP: an origin blocked this week that wasn't last week (known, harmless blocks aside: KNOWN_BENIGN_CSP_HOSTS).
-  // Without last week's log nothing can be called new: then an FYI.
-  const cspNow = await all<{ blocked: string; n: number }>(db, `SELECT path_class AS blocked, SUM(count) AS n FROM security_events WHERE kind = 'csp.violation' AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY path_class ORDER BY n DESC`, from, to, knownIds);
+  // CSP: an origin blocked this week that wasn't last week (known, harmless blocks aside: KNOWN_BENIGN_CSP_HOSTS /
+  // _BUNDLES). A blocked HOST is only flagged when ≥ 2 different people / IPs hit it — one browser alone is usually an
+  // extension (a font or script it injects); those are one FYI line. Without last week's log nothing can be called
+  // new: then an FYI. Hosts are shown without their scheme (`cspDisplay`).
+  const cspNow = await all<{ blocked: string; n: number; sources: number }>(db,
+    `SELECT path_class AS blocked, SUM(count) AS n, COUNT(DISTINCT COALESCE(user_id, NULLIF(ip, ''))) AS sources
+       FROM security_events WHERE kind = 'csp.violation' AND day BETWEEN ? AND ? AND ${notKnown()} GROUP BY path_class ORDER BY n DESC, path_class`, from, to, knownIds);
   const cspPrev = new Set((await all<{ blocked: string }>(db, `SELECT DISTINCT path_class AS blocked FROM security_events WHERE kind = 'csp.violation' AND day BETWEEN ? AND ?`, pFrom, pTo)).map((x) => x.blocked));
-  for (const c of cspNow.filter((x) => !cspPrev.has(x.blocked) && !isKnownBenignCsp(x.blocked)).slice(0, 3)) {
+  const cspNew = cspNow.filter((x) => !cspPrev.has(x.blocked) && !isKnownBenignCsp(x.blocked));
+  const oneBrowser = cspNew.filter((x) => cspBlockedHost(x.blocked.trim().split(/\s+/)[1] ?? '') !== null && num(x.sources) < FLAG_RULES.cspHostMinSources);
+  for (const c of cspNew.filter((x) => !oneBrowser.includes(x)).slice(0, 3)) {
+    const what = cspDisplay(c.blocked);
     flags.push(baseline
-      ? { rule: 'csp_new_origin', severity: 'medium', message: `CSP blocked something new: ${c.blocked} (${num(c.n)}×) — an origin missing from frontend/public/_headers, or an injected script / extension.` }
-      : { rule: 'csp_new_origin', severity: 'info', message: `CSP blocked ${c.blocked} (${num(c.n)}×) — no log data last week to tell whether it is new; an origin missing from frontend/public/_headers, or an injected script / extension.` });
+      ? { rule: 'csp_new_origin', severity: 'medium', message: `CSP blocked something new: ${what} (${num(c.n)}×) — an origin missing from frontend/public/_headers, or an injected script / extension.` }
+      : { rule: 'csp_new_origin', severity: 'info', message: `CSP blocked ${what} (${num(c.n)}×) — no log data last week to tell whether it is new; an origin missing from frontend/public/_headers, or an injected script / extension.` });
+  }
+  if (oneBrowser.length) {
+    const hosts = [...new Set(oneBrowser.map((x) => cspBlockedHost(x.blocked.trim().split(/\s+/)[1] ?? '') ?? ''))].sort();
+    flags.push({ rule: 'csp_one_browser', severity: 'info', message: `CSP blocked ${hosts.length} host(s) for one browser only (${hosts.slice(0, 3).join(', ')}${hosts.length > 3 ? ', …' : ''}) — usually a browser extension; flagged once a second person or IP hits it.` });
   }
   // Scanner spike. Not without last week's log to compare with.
   const scan = total('probe.not_found');
@@ -742,6 +862,8 @@ async function computeFlags(db: D1Database, r: SecurityReport, knownIds = '[]'):
   if (pending.length) flags.push({ rule: 'access_requests', severity: 'info', message: `${pending.length} pending access request(s) (${pending.slice(0, 3).map((a) => a.email).join(', ')}) — approve or dismiss with admin_list_access_requests.` });
   const crashTotal = r.health.crashes.reduce((n, c) => n + c.count, 0);
   if (crashTotal) flags.push({ rule: 'crashes', severity: 'info', message: `${crashTotal} crash / freeze report(s) from the apps — see list_crash_reports / recent_errors.` });
+  const kills = r.health.system_kills.reduce((n, k) => n + k.count, 0);
+  if (kills) flags.push({ rule: 'system_kills', severity: 'info', message: `${kills} system kill(s), not crashes (${r.health.system_kills.map((k) => `${k.reason} ${k.count}`).join(', ')}) — Android ending the app in the background; older Lab builds still report them.` });
   const jobs = r.health.job_failures.reduce((n, j) => n + j.failed, 0);
   if (jobs) flags.push({ rule: 'job_failures', severity: 'info', message: `${jobs} background job(s) failed (${r.health.job_failures.map((j) => `${j.job} ${j.failed}`).join(', ')}).` });
   // Known traffic: counted apart, never an alarm.
