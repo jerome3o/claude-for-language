@@ -297,6 +297,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startSignIn() {
+        // Play's pre-launch robot on Firebase Test Lab never opens Google sign-in (data/TestLabDevice.kt).
+        if (dev.jeromeswannack.chineselearning.lab.data.TestLabDevice.active) {
+            authError = dev.jeromeswannack.chineselearning.lab.data.TestLabDevice.MESSAGE
+            return
+        }
         app.prefs.lastSignInMethod = "google"
         val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
         val nonce = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)

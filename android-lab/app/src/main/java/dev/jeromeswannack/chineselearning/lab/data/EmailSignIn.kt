@@ -72,6 +72,7 @@ object EmailSignIn {
         "invite_only" -> "This address can't sign in yet. Ask your tutor for their invite link."
         "rate_limited" -> "Too many tries for now. Please wait a few minutes and try again."
         "network" -> "Couldn't reach the server — check your connection and try again."
+        TestLabDevice.REASON -> TestLabDevice.MESSAGE
         else -> "Signing in with an e-mail code isn’t working right now. Please try again later."
     }
 
@@ -104,6 +105,7 @@ object EmailSignIn {
 
     /** POST /api/auth/email/start — the answer is the same whether or not the address may sign in. */
     suspend fun start(api: Api, email: String, challenge: String): StartOutcome {
+        if (TestLabDevice.active) return StartOutcome.Refused(TestLabDevice.REASON) // Play's pre-launch robot (data/TestLabDevice.kt)
         val (status, body) = post(api, START_PATH, buildJsonObject {
             put("email", email)
             put("challenge", challenge)
@@ -114,6 +116,7 @@ object EmailSignIn {
 
     /** POST /api/auth/email/verify → the one-time code for /api/auth/exchange. */
     suspend fun verify(api: Api, email: String, code: String, challenge: String): VerifyOutcome {
+        if (TestLabDevice.active) return VerifyOutcome.Refused(TestLabDevice.REASON)
         val (status, body) = post(api, VERIFY_PATH, buildJsonObject {
             put("email", email)
             put("code", code)
