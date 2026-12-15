@@ -96,6 +96,9 @@ sealed interface TranscriptionUi {
  * [TranscriptionUi.Failed] (shown with a retry), never nothing.
  */
 object TakeTranscription {
+    /** The longest a take's upload may keep it "checking" (the server's own fallbacks take well under this). */
+    const val UPLOAD_CEILING_MS = 45_000L
+
     data class Outcome(val ui: TranscriptionUi, val liveError: String?, val via: String?)
 
     suspend fun outcome(
@@ -123,7 +126,12 @@ object TakeTranscription {
             if (!online()) return Outcome(TranscriptionUi.Offline, liveError, null)
         }
         return try {
-            Outcome(TranscriptionUi.Done(compare(upload(liveError))), liveError, "upload")
+            // A hard ceiling: while a take is checked the take lock holds every advancing control and back ("Checking
+            // what you said…"), and a stalled upload on a bad connection could hold it for minutes (60 s per read) —
+            // the screen looks frozen. Past the ceiling it is "Couldn't transcribe — tap to retry" with the same take.
+            val text = kotlinx.coroutines.withTimeoutOrNull(UPLOAD_CEILING_MS) { upload(liveError) }
+                ?: return Outcome(TranscriptionUi.Failed, liveError, null)
+            Outcome(TranscriptionUi.Done(compare(text)), liveError, "upload")
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: dev.jeromeswannack.chineselearning.lab.data.UnauthorizedException) {

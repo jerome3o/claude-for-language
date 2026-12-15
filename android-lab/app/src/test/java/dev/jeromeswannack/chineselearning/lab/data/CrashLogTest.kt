@@ -78,11 +78,41 @@ class CrashLogTest {
     }
 
     @Test
-    fun aWatchdogThatOversleptWasPausedNotFrozen() {
-        assertFalse(CrashLog.watchdogWasPaused(CrashLog.FREEZE_MS))
-        assertFalse(CrashLog.watchdogWasPaused(CrashLog.FREEZE_MS + 400))
-        assertTrue(CrashLog.watchdogWasPaused(CrashLog.FREEZE_MS + 5_000))
-        assertTrue(CrashLog.watchdogWasPaused(4 * 60 * 60_000L))
+    fun anExitRecordNamesTheScreenAndASwipeAwayOfAFrozenAppIsALowPrioritySignal() {
+        val at = 1_800_000_000_000L
+        val frozen = FreezeRules.Summary(route = "/homework-stack", foreground = true, stall = "m", stallSince = at / 1000 - 15)
+        // The person swiped away the app while its main thread was stuck: reported, with the screen, as user_closed_frozen.
+        val closed = CrashLog.exitItem(13, 400, at, 4242, "remove task", 1, 2, "dev.x", frozen)!!
+        assertEquals("exit_info", closed["source"]!!.jsonPrimitive.content)
+        assertEquals("user_closed_frozen", closed["reason"]!!.jsonPrimitive.content)
+        assertEquals("screen /homework-stack", closed["thread"]!!.jsonPrimitive.content)
+        assertEquals("remove task · main thread blocked for 15 s when closed", closed["description"]!!.jsonPrimitive.content)
+        assertNull(closed["trace"], "a close has no trace to read")
+        // An ordinary swipe-away long after leaving: nothing.
+        assertNull(CrashLog.exitItem(13, 400, at, 1, "remove task", 1, 2, "dev.x", FreezeRules.Summary(route = "/", leftAt = at / 1000 - 600)))
+        // Crashes as before, now with the screen; the trace is read only for them.
+        val anr = CrashLog.exitItem(6, 100, at, 2, "user request after error", 1, 2, "dev.x", FreezeRules.Summary(route = "/study")) { "\"main\" prio=5\n  at a.B.c(B.kt:1)" }!!
+        assertEquals("anr", anr["reason"]!!.jsonPrimitive.content)
+        assertEquals("screen /study", anr["thread"]!!.jsonPrimitive.content)
+        assertTrue(anr["trace"]!!.jsonPrimitive.content.contains("a.B.c"))
+        // A cached-app kill stays unreported; a record without a summary (older build) has no screen.
+        assertNull(CrashLog.exitItem(3, 400, at, 3, null, 1, 2, "dev.x", null))
+        assertNull(CrashLog.exitItem(4, 400, at, 5, "crash", 1, 2, "dev.x", null)!!["thread"])
+    }
+
+    @Test
+    fun theScreenLineListsTheScreenAndTheOnesBeforeNewestFirst() {
+        FreezeWatchdog.resetForTests()
+        assertEquals("Screen: (unknown)", FreezeWatchdog.screenLine())
+        CrashLog.screen("/")
+        CrashLog.screen("/homework")
+        CrashLog.screen("/homework") // the same screen again: one entry
+        CrashLog.screen("/homework-stack")
+        val line = FreezeWatchdog.screenLine(System.currentTimeMillis() + 3_000)
+        assertTrue(line.startsWith("Screen: /homework-stack (opened 3 s ago) · before: /homework ("), line)
+        assertTrue(line.indexOf("/homework (") < line.indexOf(", / ("), line)
+        assertEquals("/homework-stack", FreezeWatchdog.summary().route)
+        FreezeWatchdog.resetForTests()
     }
 
     @Test
@@ -325,12 +355,5 @@ class CrashLogTest {
         assertFalse(CrashLog.coveredByStack(100_000, emptyList()))
         assertFalse(CrashLog.hasStack("1\n(previous run)\nsystem: crash\ncrash\n"))
         assertTrue(CrashLog.hasStack("1\n0.9\nmain\njava.lang.X: y\n\tat a.b.C.d(C.kt:1)\n"))
-    }
-
-    @Test
-    fun aFreezeDumpLeadsWithTheMainThread() {
-        val dump = CrashLog.freezeDump()
-        assertTrue(dump.startsWith("FROZEN main thread"))
-        assertTrue(dump.contains("Other threads:"))
     }
 }

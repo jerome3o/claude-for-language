@@ -78,7 +78,7 @@ android-lab/
 ├── docs/     UI_KIT.md — the shared Compose pieces and how to screenshot them
 ├── app-common/  Android library shared with the Spanish app (same packages as before, moved from app/):
 │                data/Api.kt + api/Http.kt + api/SyncDtos.kt (API client), ApiHosts.kt (custom domain + workers.dev fallback),
-│                AuthExchange.kt, CrashLog.kt + CrashUploadWorker.kt, MirrorEntities.kt (decks / notes / cards /
+│                AuthExchange.kt, CrashLog.kt + CrashUploadWorker.kt + FreezeWatchdog.kt / FreezeRules.kt, MirrorEntities.kt (decks / notes / cards /
 │                review events), ServerConfig.kt; ui/theme/Theme.kt, ui/kit/{Buttons,Rows,States,StudyCard,KitHooks}.kt
 ├── es-app/   the Spanish app — a separate app, see "The Spanish app" below
 └── app/src/main/java/…/lab/
@@ -237,6 +237,36 @@ must be in the shared catalogue (`core/…/analytics/AnalyticsEvents.kt`, parity
 before they are queued. Screen views come from the shell's back stack; events wait in their own
 `analytics.db` and go up after every sync and every minute in front. Settings → Advanced has the
 opt-out switch.
+
+## Crashes and freezes (`app-common/…/data/CrashLog.kt`, `FreezeWatchdog.kt`, `FreezeRules.kt`)
+
+There is no other crash reporting, so the app reports itself (MCP `list_crash_reports`, `recent_errors`):
+
+- **Uncaught exceptions**: the handler writes the stack, POSTs it (`/api/debug/crash`) before the process dies, and the
+  next open shows "Last crash" (`LastCrashActivity`, with "Send to Claude").
+- **Freezes** (`FreezeWatchdog`, rules in `FreezeRules`): a daemon thread pings the main thread every 250 ms on screen (1 s behind) with an
+  **async** message (a frame's sync barrier can't hold it back) and an ordinary one. *Main blocked* = the async ping
+  waited 2 s+: the main thread's stack is **sampled every tick while it is stuck** (the stacks it was stuck in, most
+  frequent first — not one snapshot taken after it recovered). *UI held* = the async ping answers but the ordinary one
+  waits 5 s+ on a lit screen with the app in front: no frame is being drawn (a sync barrier never lifted), with the main
+  looper queue. A held ordinary message with the screen off / the app behind is normal and never reported (Dec 2026's
+  false "freeze" — main idle in `nativePollOnce` at 1 am — was exactly that; the old watchdog used `Handler.post`). The
+  report names the screen (`CrashLog.screen`, from the shell: an analytics route pattern, ids only) and the screens
+  before it, is rewritten as it goes (a freeze the app dies in is uploaded at the next start, and shown on "Last
+  crash"), and goes up when it ends or after 10 s still frozen. At most 3 per process; a paused process (oversleeping
+  watchdog) is never a freeze.
+- **System exit records** (`ApplicationExitInfo`, read at the next start): crashes / ANRs (with the thread dump) /
+  failed starts / the CPU limit always; system kills only while the app was in use. Each names the screen that was
+  showing (`thread` = `screen /study`) from the **process state summary** the watchdog keeps
+  (`ActivityManager.setProcessStateSummary`, ≤ 128 bytes: screen, on screen or not, a freeze going on, when the last
+  one ended). **"I had to kill it"**: the person swiping the app away / Force stop is reported only as
+  `user_closed_frozen` (frozen at that moment, still "on screen" because its pause never ran, or a freeze ended < 2 min
+  before) or `user_closed` (killed < 60 s after leaving the screen — a freeze the watchdog can't see, e.g. a screen that
+  ignores taps, still gets a time and a screen). Low-priority: the weekly report counts them apart, never as crashes
+  (docs/ANALYTICS.md).
+
+If the app freezes: wait ~10 s before closing it (the report is sent at 10 s), or wait for Android's "isn't responding"
+dialog and tap **Close app** — that records an ANR with every thread's stack.
 
 ## Parity: proving the logic matches
 

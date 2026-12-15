@@ -216,7 +216,11 @@ what counts as a finding):
   - crashes (`crashKind`): an `uncaught` exception, a `freeze`, or an `exit_info` record with reason `crash`,
     `crash_native`, `anr`, `initialization_failure` or `excessive_resource_usage`. An `exit_info` of `low_memory` / `signaled` / `other` / `freezer` (and `unknown`,
     `dependency_died`) is Android ending a background app — older Lab builds still send them — so it is counted apart
-    as an FYI ("N system kill(s), not crashes"). Anything else (`last_crash_screen`, a copy the person sent on) is neither.
+    as an FYI ("N system kill(s), not crashes"). An `exit_info` of `user_closed_frozen` / `user_closed` is the PERSON
+    closing the Lab app (swipe-away / Force stop) while it was frozen, or straight after leaving it
+    (`USER_CLOSE_REASONS`; android-lab/README.md "Crashes and freezes") — a freeze signal with its time and screen,
+    counted apart on its own FYI line ("N time(s) the Lab app was closed by the person while frozen…"), never a crash.
+    Anything else (`last_crash_screen`, a copy the person sent on) is none of these.
   - sentence-set jobs: only once they gave up (`attempts` ≥ 3, `SENTENCE_JOB_GIVE_UP_ATTEMPTS`; below that they retry
     by themselves); a failed top-up (the note already has a set) is its own line, "sentence top-ups".
   - audio lessons: not a failure that a LATER ready lesson of the same person from the same source replaced (the same

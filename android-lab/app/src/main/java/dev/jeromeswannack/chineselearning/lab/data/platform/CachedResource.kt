@@ -3,11 +3,14 @@ package dev.jeromeswannack.chineselearning.lab.data.platform
 import dev.jeromeswannack.chineselearning.lab.data.api.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -53,13 +56,22 @@ class CachedResource<T>(
 
     private val status = MutableStateFlow(Status())
 
-    val state: StateFlow<Loadable<T>> = combine(cache.observeEntry(key), status) { entry, s ->
+    /**
+     * The cached copy, decoded once per write and on [Dispatchers.Default] — never in the combine below, which runs on
+     * the ViewModel's scope (Main): it decoded the whole document there on every status change (loading → done), so a
+     * big one (a podcast feed, a chat list) stalled the UI for as long as the JSON took to parse, twice per open.
+     */
+    private val decoded = cache.observeEntry(key)
+        .map { entry -> entry?.updatedAt to entry?.let { cache.decode(serializer, it.json) } }
+        .flowOn(Dispatchers.Default)
+
+    val state: StateFlow<Loadable<T>> = combine(decoded, status) { (updatedAt, data), s ->
         Loadable(
-            data = entry?.let { cache.decode(serializer, it.json) },
+            data = data,
             loading = s.loading,
             error = s.error,
             offline = s.offline,
-            updatedAt = entry?.updatedAt,
+            updatedAt = updatedAt,
         )
     }.stateIn(scope, SharingStarted.Eagerly, Loadable(loading = true))
 

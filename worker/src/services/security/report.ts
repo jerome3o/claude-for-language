@@ -126,6 +126,8 @@ export interface SecurityReport {
     crashes: { client: string; count: number }[];
     /** Android ending the app for its own reasons (low memory, freezer, signaled, other…): sent by older Lab builds, not crashes. */
     system_kills: { reason: string; count: number }[];
+    /** The person closing the Lab app while it was frozen (`user_closed_frozen`) or straight after leaving it (`user_closed`): not crashes. */
+    user_closes: { reason: string; count: number }[];
     errors_shown: number;
     log_overflow: { kind: string; count: number }[];
   };
@@ -285,17 +287,28 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 export const CRASH_EXIT_REASONS = ['crash', 'crash_native', 'anr', 'initialization_failure', 'excessive_resource_usage'];
 /** Exit-record reasons that are Android ending the app for its own reasons (Lab CrashLog.kt `SYSTEM_KILLS`): never crashes. */
 export const SYSTEM_KILL_REASONS = ['low_memory', 'signaled', 'other', 'freezer', 'unknown', 'dependency_died'];
+/**
+ * Exit-record reasons for the PERSON closing the Lab app (swipe-away / Force stop; Lab FreezeRules.kt `userCloseReason`):
+ * `user_closed_frozen` — it was frozen when killed; `user_closed` — killed straight after leaving the screen. A low-priority
+ * signal of a freeze the app couldn't report itself (when and on which screen), never a crash.
+ */
+export const USER_CLOSE_REASONS = ['user_closed_frozen', 'user_closed'];
 
 /**
  * What a `crash_reports` row is. Pure. A crash: an uncaught exception, a main-thread freeze, or a system exit record
  * (`exit_info`) of a crash / native crash / ANR / failed start / excessive resource use. A system kill: an exit record of Android freeing memory (older Lab
- * builds still send these). Anything else (a crash screen the person sent on, an exit reason we don't count) is neither.
+ * builds still send these). A user close: the person killed a frozen app (or killed it straight after leaving it) —
+ * counted apart, never a crash. Anything else (a crash screen the person sent on, an exit reason we don't count) is none of these.
  */
-export function crashKind(source: string | null | undefined, reason: string | null | undefined): 'crash' | 'system_kill' | 'other' {
+export function crashKind(source: string | null | undefined, reason: string | null | undefined): 'crash' | 'system_kill' | 'user_close' | 'other' {
   const s = String(source ?? '').toLowerCase();
   const r = String(reason ?? '').toLowerCase();
   if (s === 'uncaught' || s === 'freeze') return 'crash';
-  if (s === 'exit_info') return CRASH_EXIT_REASONS.includes(r) ? 'crash' : SYSTEM_KILL_REASONS.includes(r) ? 'system_kill' : 'other';
+  if (s === 'exit_info') {
+    if (CRASH_EXIT_REASONS.includes(r)) return 'crash';
+    if (SYSTEM_KILL_REASONS.includes(r)) return 'system_kill';
+    return USER_CLOSE_REASONS.includes(r) ? 'user_close' : 'other';
+  }
   return 'other';
 }
 
@@ -523,6 +536,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
   // Only real crashes count (`crashKind`); system kills from older Lab builds are counted apart, the rest left out.
   const crashByClient = new Map<string, number>();
   const killsByReason = new Map<string, number>();
+  const closesByReason = new Map<string, number>();
   for (const r of await all<{ client: string; source: string | null; reason: string | null; day: string; n: number }>(db,
     `SELECT client, source, reason, substr(datetime(created_at), 1, 10) AS day, COUNT(*) AS n FROM crash_reports
       WHERE datetime(created_at) >= ? AND datetime(created_at) < ? GROUP BY client, source, reason, day`, psFrom, sTo)) {
@@ -533,10 +547,14 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
     } else if (kind === 'system_kill' && inWindow(r.day)) {
       const reason = String(r.reason).toLowerCase();
       killsByReason.set(reason, (killsByReason.get(reason) ?? 0) + num(r.n));
+    } else if (kind === 'user_close' && inWindow(r.day)) {
+      const reason = String(r.reason).toLowerCase();
+      closesByReason.set(reason, (closesByReason.get(reason) ?? 0) + num(r.n));
     }
   }
   const crashes = [...crashByClient].map(([client, count]) => ({ client, count })).sort((a, b) => b.count - a.count || a.client.localeCompare(b.client));
   const systemKills = [...killsByReason].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+  const userCloses = [...closesByReason].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
   const overflow = (await all<{ kind: string; n: number }>(db, `SELECT path_class AS kind, SUM(count) AS n FROM security_events WHERE kind = 'log.overflow' AND day BETWEEN ? AND ? GROUP BY path_class ORDER BY n DESC`, from, to))
     .map((r) => ({ kind: r.kind, count: num(r.n) }));
 
@@ -687,6 +705,7 @@ export async function buildSecurityReport(env: Env, opts: { fromDay?: string; to
       cost_guard_trips: costTrips,
       crashes,
       system_kills: systemKills,
+      user_closes: userCloses,
       errors_shown: errorsShown,
       log_overflow: overflow,
     },
@@ -864,6 +883,8 @@ async function computeFlags(db: D1Database, r: SecurityReport, knownIds = '[]'):
   if (crashTotal) flags.push({ rule: 'crashes', severity: 'info', message: `${crashTotal} crash / freeze report(s) from the apps — see list_crash_reports / recent_errors.` });
   const kills = r.health.system_kills.reduce((n, k) => n + k.count, 0);
   if (kills) flags.push({ rule: 'system_kills', severity: 'info', message: `${kills} system kill(s), not crashes (${r.health.system_kills.map((k) => `${k.reason} ${k.count}`).join(', ')}) — Android ending the app in the background; older Lab builds still report them.` });
+  const closes = r.health.user_closes.reduce((n, k) => n + k.count, 0);
+  if (closes) flags.push({ rule: 'user_closes', severity: 'info', message: `${closes} time(s) the Lab app was closed by the person while frozen or straight after leaving it, not crashes (${r.health.user_closes.map((k) => `${k.reason} ${k.count}`).join(', ')}) — list_crash_reports has when and the screen.` });
   const jobs = r.health.job_failures.reduce((n, j) => n + j.failed, 0);
   if (jobs) flags.push({ rule: 'job_failures', severity: 'info', message: `${jobs} background job(s) failed (${r.health.job_failures.map((j) => `${j.job} ${j.failed}`).join(', ')}).` });
   // Known traffic: counted apart, never an alarm.
