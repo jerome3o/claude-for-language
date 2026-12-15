@@ -90,7 +90,14 @@ fun LabShell(
     // 📞 "Lesson with <name> now · Join" above every normal screen around a scheduled lesson (ui/calls/LessonBanner.kt).
     val lessonBanner = dev.jeromeswannack.chineselearning.lab.ui.calls.rememberLessonBanner(nav, path)
     // Usage analytics: each route change records app.screen_view for the screen left (data/analytics/).
-    LaunchedEffect(entry) { entry?.let { e -> app.analytics.screen(dev.jeromeswannack.chineselearning.lab.data.analytics.AnalyticsScreens.routeOf(e), LabNav.pathOf(e)) } }
+    LaunchedEffect(entry) {
+        entry?.let { e ->
+            val route = dev.jeromeswannack.chineselearning.lab.data.analytics.AnalyticsScreens.routeOf(e)
+            app.analytics.screen(route, LabNav.pathOf(e))
+            // Freeze reports and "closed while frozen" exit records name the screen (a route pattern: ids only).
+            dev.jeromeswannack.chineselearning.lab.data.CrashLog.screen(dev.jeromeswannack.chineselearning.lab.core.analytics.AnalyticsPrivacy.screenName(route))
+        }
+    }
 
     LaunchedEffect(nav) { onNav(nav) }
     val lastRoutes = remember(app) { LastRouteStore(app) }

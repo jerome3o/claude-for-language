@@ -257,7 +257,8 @@ fun ClipPlayer(
         picture = null
         val key = imageKey ?: return@LaunchedEffect
         val file = runCatching { currentActions.picture(key) }.getOrNull() ?: return@LaunchedEffect
-        picture = runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+        // Decoded off the main thread (a full-size scene picture took a noticeable pause there).
+        picture = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull() }
     }
 
     val hearts = remember(clip.id) { mutableStateListOf<Pair<Long, Offset>>() }
