@@ -59,6 +59,13 @@ describe('orderRows', () => {
 });
 
 describe('sameTtsConfig', () => {
+  it('sees a card speed change (it enables Save)', () => {
+    const a = cloneTtsConfig(DEFAULT_TTS_CONFIG);
+    const b = cloneTtsConfig(DEFAULT_TTS_CONFIG);
+    b.card_speed = 0.7;
+    expect(sameTtsConfig(a, b)).toBe(false);
+  });
+
   it('detects a change', () => {
     const a = cloneTtsConfig(DEFAULT_TTS_CONFIG);
     const b = cloneTtsConfig(DEFAULT_TTS_CONFIG);

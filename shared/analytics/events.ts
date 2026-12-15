@@ -38,6 +38,7 @@ export type AnalyticsArea =
   | 'decks'
   | 'add'
   | 'settings'
+  | 'admin'
   | 'feedback'
   | 'notifications'
   | 'errors'
@@ -618,6 +619,19 @@ export const ANALYTICS_EVENTS = {
   'settings.full_sync': e('settings', 'Ran a full sync by hand.', []),
   'settings.debug_report': e('settings', 'Sent a debug report by hand.', []),
   'settings.sign_out_all': e('settings', 'Signed out of all devices (Settings → Sign out of all devices; every session of the account revoked).', []),
+
+  // ── admin (/admin, /admin/audio; the Lab app's Admin hub — docs/AUTH.md "Admin") ──
+  'admin.access_request': e('admin', 'Handled an access request (action = approve | dismiss; likely_bot = it was in the "Likely bots" fold; app = zh | es).', ['action', 'likely_bot', 'app']),
+  'admin.feature_request_approval': e('admin', 'Approved or declined a pending feature request (status = approved | declined).', ['status']),
+  'admin.can_invite': e('admin', 'Turned a user\'s "Can invite" on or off.', ['on']),
+  'admin.user_role': e('admin', 'Changed an account\'s role (role = student | tutor).', ['role']),
+  'admin.user_delete': e('admin', 'Deleting an account: step = preview (the preview opened) | blocked (the server refused: blockers) | deleted.', ['step']),
+  'admin.invite_revoke': e('admin', 'Revoked an invite link from All invites.', []),
+  'admin.storage': e('admin', 'Storage: action = stats | dry_run | cleanup; count = files in the bucket / that could go / deleted.', ['action', 'count']),
+  'admin.recompute_cards': e('admin', 'Recomputed every card state on this device from its review events (count = cards replayed, changed = rows rewritten).', ['count', 'changed']),
+  'admin.audio_settings': e('admin', 'Saved the audio settings (/admin/audio): action = save | reset.', ['action']),
+  'admin.audio_backfill': e('admin', 'The audio backlog: action = run | retry; count = clips queued / failed clips due again.', ['action', 'count']),
+  'admin.audio_sample': e('admin', 'Played a voice sample on /admin/audio (provider = minimax | azure | google; kind = role | pool).', ['provider', 'kind']),
 
   // ── feedback (docs/FEEDBACK.md) ─────────────────────────────────────────
   'feedback.open': e('feedback', 'Opened the Send feedback sheet (via = shake | menu | shortcut | vr | fab | settings).', ['via']),

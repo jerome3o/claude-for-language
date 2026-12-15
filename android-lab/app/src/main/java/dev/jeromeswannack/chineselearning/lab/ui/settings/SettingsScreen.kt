@@ -96,6 +96,8 @@ class SettingsActions(
     val fullSync: () -> Unit = {},
     val checkForUpdates: () -> Unit = {},
     val newFeedback: () -> Unit = {},
+    /** Admins: Mine / Everyone on the feature requests. */
+    val setRequestsEveryone: (Boolean) -> Unit = {},
 )
 
 private val LANDING_OPTIONS = listOf<Pair<String?, String>>(null to "Automatic", "study" to "Study", "students" to "Students", "decks" to "Decks")
@@ -413,6 +415,12 @@ fun requestStatusColor(status: String) = when (status) {
 private fun FeatureRequestsSection(ui: SettingsUi, actions: SettingsActions) {
     SettingsSection("Feature Requests", "Your submitted feedback and feature requests.") {
         SecondaryPill("💬 Send feedback", onClick = actions.newFeedback)
+        if (ui.isAdmin) {
+            dev.jeromeswannack.chineselearning.lab.ui.kit.ChipRow {
+                dev.jeromeswannack.chineselearning.lab.ui.kit.LabChip("Mine", selected = !ui.requestsEveryone) { actions.setRequestsEveryone(false) }
+                dev.jeromeswannack.chineselearning.lab.ui.kit.LabChip("Everyone", selected = ui.requestsEveryone) { actions.setRequestsEveryone(true) }
+            }
+        }
         val list = ui.requests
         when {
             list == null && ui.requestsError != null -> StatusLine(ui.requestsError, error = true)

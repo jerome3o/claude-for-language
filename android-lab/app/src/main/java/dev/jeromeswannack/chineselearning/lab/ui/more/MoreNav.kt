@@ -11,6 +11,7 @@ import dev.jeromeswannack.chineselearning.lab.ui.nav.LabNav
 import dev.jeromeswannack.chineselearning.lab.ui.nav.Routes
 import dev.jeromeswannack.chineselearning.lab.ui.chats.chatsCompose
 import kotlinx.coroutines.launch
+import dev.jeromeswannack.chineselearning.lab.data.api.pendingFeatureRequestCount
 
 /** `/more` — the More tab (shell-owned; features add rows through MoreExtraRows.kt or by landing their route). */
 fun NavGraphBuilder.moreGraph(nav: LabNav) {
@@ -22,6 +23,12 @@ fun NavGraphBuilder.moreGraph(nav: LabNav) {
         var sound by remember { mutableStateOf(app.prefs.soundOn) }
         var haptics by remember { mutableStateOf(app.prefs.hapticsOn) }
         val native = remember { MORE_PATHS.filter(nav::isNative).toSet() }
+        // Admins: the pending feature-request badge on the Admin row (web: MorePage / Header). Best effort, online only.
+        val adminPending by androidx.compose.runtime.produceState(0, app.prefs.isAdmin) {
+            if (app.prefs.isAdmin && app.online.value) {
+                value = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.repo.api.pendingFeatureRequestCount() } }.getOrDefault(0)
+            }
+        }
         MoreScreen(
             ui = MoreUi(
                 userName = app.prefs.userName,
@@ -29,6 +36,7 @@ fun NavGraphBuilder.moreGraph(nav: LabNav) {
                 pictureUrl = app.prefs.userPicture,
                 role = shell?.role ?: dev.jeromeswannack.chineselearning.lab.ui.nav.NavRole(),
                 isAdmin = app.prefs.isAdmin,
+                adminPending = adminPending,
                 sync = sync,
                 pendingWrites = pending.count { it.state == dev.jeromeswannack.chineselearning.lab.data.platform.Outbox.PENDING },
                 pendingRecordings = pending.count { it.state == dev.jeromeswannack.chineselearning.lab.data.platform.Outbox.PENDING && it.filePath != null },

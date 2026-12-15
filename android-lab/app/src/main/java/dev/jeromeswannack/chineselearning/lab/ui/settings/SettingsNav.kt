@@ -128,6 +128,7 @@ fun NavGraphBuilder.settingsGraph(nav: LabNav) {
                 fullSync = { app.analytics.track("settings.full_sync"); app.scope.launch { app.repo.sync(forceFull = true) } },
                 checkForUpdates = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL))) } },
                 newFeedback = { dev.jeromeswannack.chineselearning.lab.data.feedback.FeedbackCenter.open(app, "settings") },
+                setRequestsEveryone = vm::setRequestsEveryone,
             ),
             debugRow = { DebugReportRow(app) },
             shareUsage = { ShareUsageSettings(app) },

@@ -56,6 +56,8 @@ data class MoreUi(
     val pictureUrl: String? = null,
     val role: NavRole = NavRole(),
     val isAdmin: Boolean = false,
+    /** Admins: feature requests waiting for approval (the web header's / More row's badge). */
+    val adminPending: Int = 0,
     val sync: SyncStatus = SyncStatus(),
     /** Outbox writes still waiting to upload (flags, recordings, homework events…). */
     val pendingWrites: Int = 0,
@@ -202,6 +204,21 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
             }
         }
 
+        if (ui.isAdmin) item {
+            // Admins only (the server refuses everyone else): the native Admin hub (ui/admin/).
+            NavSection(
+                "Admin",
+                rows = listOf({
+                    NavRow(
+                        "🛠️", "Admin",
+                        desc = "Access requests, users, invites, audio, storage",
+                        badge = ui.adminPending.takeIf { it > 0 }?.toString(),
+                        onClick = { actions.open(Routes.admin()) },
+                    )
+                }),
+            )
+        }
+
         item {
             NavSection(
                 "Account",
@@ -227,7 +244,7 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
                     Text("Advanced", style = MaterialTheme.typography.titleSmall, color = Lab.colors.muted)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        if (showAdvanced) "Hide" else "Duplicate finder · Sentence coverage" + if (ui.isAdmin) " · Admin" else "",
+                        if (showAdvanced) "Hide" else "Duplicate finder · Sentence coverage",
                         style = MaterialTheme.typography.bodySmall, color = Lab.colors.muted, modifier = Modifier.weight(1f), maxLines = 1,
                     )
                     val turn by animateFloatAsState(if (showAdvanced) 90f else 0f, label = "chevron")
@@ -238,10 +255,6 @@ fun MoreScreen(ui: MoreUi, actions: MoreActions, extraRows: List<@Composable () 
                         row("🪞", "Duplicate Finder", "Find words that appear in more than one deck", Routes.duplicateFinder())()
                         RowDivider()
                         row("💬", "Sentence Coverage", "Example-sentence generation status", Routes.sentenceCoverage())()
-                        if (ui.isAdmin) {
-                            RowDivider()
-                            row("🛠️", "Admin", "Users, invites, feature requests", Routes.admin())()
-                        }
                     }
                 }
             }

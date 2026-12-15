@@ -11,6 +11,7 @@ import { AdminUserSheet } from '../components/admin/AdminUserSheet';
 import { NavRow } from './MorePage';
 import './MorePage.css';
 import './AdminPage.css';
+import { track } from '../services/analytics';
 
 /** Per-user "may invite new people" switch. Admins always may, so theirs is fixed on. */
 function CanInviteToggle({ user, busy, onToggle }: { user: AdminUser; busy: boolean; onToggle: (u: AdminUser) => void }) {
@@ -141,12 +142,14 @@ export function AdminPage() {
     try {
       if (action === 'approve') {
         await approveAccessRequest(req.id);
+        track('admin.access_request', { action: 'approve', likely_bot: !!req.suspected_spam, app: req.app ?? 'zh' });
         setAccessMessage(req.app === 'es'
           ? `${req.name || req.email} can now sign in to the Spanish app with ${req.email} — tell them to try again.`
           : `${req.name || req.email} can now sign in with ${req.email} — tell them to try again.`);
         loadAllInvites();
       } else {
         await dismissAccessRequest(req.id);
+        track('admin.access_request', { action: 'dismiss', likely_bot: !!req.suspected_spam, app: req.app ?? 'zh' });
       }
       setAccessRequests(prev => prev.filter(r => r.id !== req.id));
     } catch (err) {
@@ -200,6 +203,7 @@ export function AdminPage() {
     setCanInviteBusyId(user.id);
     try {
       await setUserCanInvite(user.id, next);
+      track('admin.can_invite', { on: next });
       setUsers(prev => prev.map(u => (u.id === user.id ? { ...u, can_invite: next } : u)));
     } catch (err) {
       console.error('Failed to update can_invite:', err);
@@ -210,6 +214,7 @@ export function AdminPage() {
 
   const handleRevokeInvite = useCallback(async (id: string) => {
     await revokeInvite(id);
+    track('admin.invite_revoke');
     loadAllInvites();
   }, [loadAllInvites]);
 
@@ -240,6 +245,7 @@ export function AdminPage() {
   const handleApproval = useCallback(async (id: string, status: 'approved' | 'declined') => {
     try {
       await approveFeatureRequest(id, status);
+      track('admin.feature_request_approval', { status });
       setPendingRequests(prev => prev.filter(r => r.id !== id));
     } catch (err) {
       console.error('Failed to update approval:', err);
@@ -270,6 +276,7 @@ export function AdminPage() {
     try {
       const stats = await getStorageStats();
       setStorageStats(stats);
+      track('admin.storage', { action: 'stats', count: stats.total_files });
     } catch (err) {
       console.error('Failed to load storage stats:', err);
     } finally {
@@ -283,6 +290,7 @@ export function AdminPage() {
     try {
       const stats = await getOrphanStats();
       setOrphanStats(stats);
+      track('admin.storage', { action: 'dry_run', count: stats.deletable.count });
     } catch (err) {
       console.error('Failed to check orphans:', err);
     } finally {
@@ -307,6 +315,7 @@ export function AdminPage() {
     setCleanupResult(null);
     try {
       const result = await cleanupOrphans();
+      track('admin.storage', { action: 'cleanup', count: result.deleted.count });
       setCleanupResult(
         `Deleted ${result.deleted.count} files (${formatMb(result.deleted.bytes)} MB)` +
         (result.deleted.failed ? ` · ${result.deleted.failed} failed` : '')
@@ -353,6 +362,7 @@ export function AdminPage() {
     setCardFixResult(null);
     try {
       const result = await syncService.fixAllCardStates();
+      track('admin.recompute_cards', { count: result.total, changed: result.fixed });
       setCardFixResult(`Fixed ${result.fixed} of ${result.total} cards${result.errors.length > 0 ? ` (${result.errors.length} errors)` : ''}`);
     } catch (err) {
       console.error('Failed to fix card states:', err);

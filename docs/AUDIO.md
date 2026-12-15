@@ -19,6 +19,7 @@ so the pipeline got a provider layer and an admin page.
 | Limiter + account pause per provider | `durable/tts-limiter.ts`, one instance per `idFromName('minimax' \| 'azure' \| 'google')` |
 | Calls + fallback order | `services/audio.ts`: `callProviderTTS` (slot → call → report), `synthesizeOrdered`, `shouldTryNextProvider`, `combineProviderFailures` |
 | Admin | `routes/audio-settings.ts` (`GET|PUT /api/admin/audio/settings`, `POST /api/admin/audio/sample`, voice pool: `GET /api/admin/audio/minimax-voices`, `POST /api/admin/audio/pool-sample`), page `/admin/audio`, MCP `audio_settings_get` / `audio_settings_update` / `audio_minimax_voices` |
+| Lab app (`/admin/audio`, More → Admin → Audio providers) | `android-lab/…/ui/admin/AdminAudioScreen.kt` + `AdminAudioViewModel.kt` on the same endpoints; the page's validation (`mergeTtsConfig` problems for a whole draft), catalogues, `providerRate`, `effectiveVoicePool` and `utils/ttsOrder.ts` are ported to `core/…/admin/TtsSettings.kt`, parity-tested (`parity/fixtures/tts-admin.ts` → `TtsAdminParityTest`, 600 seeded drafts). Retry failed / Run backfill / Reset ask first there (they cost money or change everything) |
 
 **Settings** (`TtsConfig`):
 - `stored_order` — providers tried, in order, for clips that are **kept**: stored clips (word, card

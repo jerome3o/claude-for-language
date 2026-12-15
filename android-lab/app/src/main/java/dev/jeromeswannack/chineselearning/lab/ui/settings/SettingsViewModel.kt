@@ -60,6 +60,9 @@ data class SettingsUi(
     val audioBusy: Busy = Busy(),
     val requests: List<FeatureRequestDto>? = null,
     val requestsError: String? = null,
+    /** Admins: "Everyone" shows every account's requests and feedback (the web's Mine / Everyone switch). */
+    val isAdmin: Boolean = false,
+    val requestsEveryone: Boolean = false,
     val openRequest: FeatureRequestDetailDto? = null,
     val requestBusy: Busy = Busy(),
 )
@@ -80,6 +83,7 @@ class SettingsViewModel(private val app: LabApp) : ViewModel() {
             reviewCap = app.prefs.reviewLoadCap,
             reviewCapDraft = app.prefs.reviewLoadCap,
             landing = app.prefs.landingPage,
+            isAdmin = app.prefs.isAdmin,
             lastExportAt = store.lastExportAt,
             lastExportSize = store.lastExportSize,
         ),
@@ -280,13 +284,20 @@ class SettingsViewModel(private val app: LabApp) : ViewModel() {
 
     fun loadRequests() = viewModelScope.launch {
         try {
-            val list = call { app.repo.api.featureRequests() }
+            val list = call { app.repo.api.featureRequests(all = _ui.value.isAdmin && _ui.value.requestsEveryone) }
             _ui.update { it.copy(requests = list, requestsError = null) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             _ui.update { it.copy(requestsError = e.userMessage()) }
         }
+    }
+
+    /** Admins: Mine ↔ Everyone. */
+    fun setRequestsEveryone(on: Boolean) {
+        if (on == _ui.value.requestsEveryone) return
+        _ui.update { it.copy(requestsEveryone = on, requests = null, requestsError = null) }
+        loadRequests()
     }
 
     fun openRequest(id: String) = viewModelScope.launch {
