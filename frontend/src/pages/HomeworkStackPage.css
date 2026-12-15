@@ -66,8 +66,30 @@
   margin: 0;
 }
 
+/* The card's shell: carries the wrong answer's shake, so it never fights the card's own turn (study-face-flip). */
+.hw-stack-card-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
+.hw-stack-card-shell.is-shaking {
+  animation: hw-stack-shake 300ms linear;
+}
+
+/* Lab ShakeState's steps (ui/fx/Effects.kt), a little smaller: a nudge, not a scolding. */
+@keyframes hw-stack-shake {
+  0%, 100% { transform: none; }
+  17% { transform: translateX(-12px); }
+  33% { transform: translateX(10px); }
+  50% { transform: translateX(-8px); }
+  67% { transform: translateX(6px); }
+  83% { transform: translateX(-3px); }
+}
+
 /* The card: the study card's frame — one surface, full width. */
 .hw-stack-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
@@ -76,6 +98,83 @@
   border: 1px solid var(--color-border, #e5e7eb);
   background: var(--color-surface, #fff);
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+/* Its verdict, worn by the whole card: the result colour on the edge (one look: index.css --result-*) and a wash
+   that flashes in and fades; the icon in the head (✓ ≈ ✗) so it never relies on colour alone. */
+.hw-stack-card.is-right { --hw-tone: var(--result-right); --hw-ink: var(--result-right-ink); }
+.hw-stack-card.is-close { --hw-tone: var(--result-close); --hw-ink: var(--result-close-ink); }
+.hw-stack-card.is-wrong { --hw-tone: var(--result-wrong); --hw-ink: var(--result-wrong-ink); }
+
+.hw-stack-card.is-right,
+.hw-stack-card.is-close,
+.hw-stack-card.is-wrong {
+  border-color: color-mix(in srgb, var(--hw-tone) 55%, transparent);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06), 0 0 0 1px color-mix(in srgb, var(--hw-tone) 25%, transparent);
+  background-image: linear-gradient(color-mix(in srgb, var(--hw-tone) 5%, transparent), color-mix(in srgb, var(--hw-tone) 5%, transparent));
+  transition: border-color 200ms ease-out, box-shadow 200ms ease-out;
+}
+
+.hw-stack-card.is-right::after,
+.hw-stack-card.is-close::after,
+.hw-stack-card.is-wrong::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--hw-tone) 16%, transparent);
+  opacity: 0;
+  animation: hw-stack-wash 650ms ease-out;
+}
+
+@keyframes hw-stack-wash {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.hw-stack-verdict {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hw-tone) 14%, transparent);
+  color: var(--hw-ink);
+  font-size: 0.95rem;
+  font-weight: 800;
+  animation: hw-stack-verdict-pop 320ms cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.hw-stack-verdict.is-right { --hw-tone: var(--result-right); --hw-ink: var(--result-right-ink); }
+.hw-stack-verdict.is-close { --hw-tone: var(--result-close); --hw-ink: var(--result-close-ink); }
+.hw-stack-verdict.is-wrong { --hw-tone: var(--result-wrong); --hw-ink: var(--result-wrong-ink); }
+
+@keyframes hw-stack-verdict-pop {
+  0% { transform: scale(0.3); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* The small burst from the card's middle (the lesson feedback's ConfettiBurst), over everything, never catching a tap. */
+.hw-stack-card-burst {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: min(100%, 320px);
+  pointer-events: none;
+  z-index: 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-stack-card-shell.is-shaking,
+  .hw-stack-card::after,
+  .hw-stack-verdict { animation: none; }
+  .hw-stack-card-burst { display: none; }
 }
 
 .hw-stack-card-head {
@@ -87,6 +186,7 @@
 }
 
 .hw-stack-source {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

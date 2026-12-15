@@ -20,7 +20,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   lessonFeel, markedChars, SAY_AGAIN_FIX_LABEL, SAY_AGAIN_LABEL, SAY_AGAIN_NOTE, type LessonFeelMoment,
 } from '@shared/lesson/feedback';
+import { stackBannerSignal, stackSignalOfMoment } from '@shared/homework/stack';
 import { ConfettiBurst } from '../ConfettiBurst';
+import { CardVerdict, useCardVerdict } from './CardVerdict';
 import { PractiseSentence } from '../coach/PractiseSentence';
 import { studyFeel } from '../../services/studyFeel';
 import { track } from '../../services/analytics';
@@ -33,24 +35,31 @@ import { AnswerDiffPinyin } from '../study/AnswerDiffPinyin';
 import '../study/AnswerDiff.css';
 import './LessonFeedback.css';
 
-/** Plays a moment's feel once, when mounted, and shows its burst (inside a position: relative parent). */
+/**
+ * Plays a moment's feel once, when mounted, and shows its burst (inside a position: relative parent). On a card of the
+ * 📚 homework stack (CardVerdict.tsx) the card owns a verdict's burst and feel: the moment is told to the card instead.
+ */
 export function LessonFeel({ moment, celebrated = false }: { moment: LessonFeelMoment; celebrated?: boolean }) {
   const { feel, confetti } = lessonFeel(moment, celebrated);
+  const owned = useCardVerdict() ? stackSignalOfMoment(moment) : null;
   const fired = useRef(false);
   useEffect(() => {
     if (fired.current) return;
     fired.current = true;
-    studyFeel(feel);
+    if (!owned) studyFeel(feel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  if (owned) return <CardVerdict signal={owned} />;
   return confetti ? <ConfettiBurst /> : null;
 }
 
-export function ResultBanner({ ok, children, testId }: { ok: boolean; children: ReactNode; testId?: string }) {
+/** ✓ Correct / ✗ Not quite. `partial` = partly right ("3/5 right", matched with misses): the stack's card shows it as close. */
+export function ResultBanner({ ok, partial = false, children, testId }: { ok: boolean; partial?: boolean; children: ReactNode; testId?: string }) {
+  const card = useCardVerdict();
   return (
     <div className={`result-banner lesson-feel-host ${ok ? 'correct' : 'wrong'}`} data-testid={testId ?? 'lesson-result-banner'}>
       {children}
-      {ok && <LessonFeel moment="checked_right" />}
+      {card ? <CardVerdict signal={stackBannerSignal(ok, partial)} /> : ok && <LessonFeel moment="checked_right" />}
     </div>
   );
 }
@@ -165,6 +174,8 @@ export function FeedbackSentence({ hanzi, pinyin, english, speak, exerciseType, 
   const marks = answer ? markedChars(answer, hanzi, 'model').flatMap((m) => Array.from(m.ch).map(() => !m.hit)) : undefined;
   return (
     <>
+      {/* The model sentence is on the answer side: the stack's card turns round (nothing elsewhere). */}
+      <CardVerdict signal="shown" />
       {label && <p className="result-explanation">{label}</p>}
       <div className="translate-ref lesson-feedback-sentence" data-testid={testId}>
         <div className="lesson-feedback-sentence-line">

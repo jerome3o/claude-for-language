@@ -639,7 +639,7 @@ export function MatchExercise(props: {
       </div>
       {done && (
         <>
-          <ResultBanner ok={mistakes === 0}>
+          <ResultBanner ok={mistakes === 0} partial>
             {mistakes === 0 ? '✓ All matched!' : `Matched with ${mistakes} miss${mistakes === 1 ? '' : 'es'}`}
           </ResultBanner>
           <TakeLockActions>

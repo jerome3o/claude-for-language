@@ -59,6 +59,7 @@ import { VoiceTextInput, type DictatedAnswer } from './voice/VoiceTextInput';
 import { TakeLockActions } from './voice/TakeLock';
 import { lessonSpokenCheck, lessonAnswerCorrect, type LessonSpokenCheck } from '@shared/lesson/spoken-check';
 import { FeedbackSentence, ResultBanner, SayItAgain } from './lessons/LessonFeedback';
+import { CardVerdict, useCardVerdict } from './lessons/CardVerdict';
 import { CLAUDE_CHECKING_LINE, EXAMPLE_LABEL, lessonFeel } from '@shared/lesson/feedback';
 import { studyFeel } from '../services/studyFeel';
 import './lesson-exercises.css';
@@ -195,6 +196,8 @@ export function SentenceMakingExercise(props: {
   const lateSink = useLateVerdicts();
   const pending = useRef<{ promise: Promise<LateSentenceVerdict | null>; started: number } | null>(null);
   const instantShown = useRef(false);
+  // On a card of the 📚 homework stack the card owns the verdict's feel (CardVerdict.tsx).
+  const card = useCardVerdict();
 
   const typed = input === 'type';
   const hanzi = words.map(w => w.hanzi);
@@ -209,7 +212,8 @@ export function SentenceMakingExercise(props: {
   useEffect(() => {
     if (screen !== 'instant_ok' || instantShown.current) return;
     instantShown.current = true;
-    studyFeel(lessonFeel('checked_right').feel);
+    if (card) card('right');
+    else studyFeel(lessonFeel('checked_right').feel);
     track('lesson.sentence_instant_shown', { input: inputMode, ms: pending.current ? Date.now() - pending.current.started : 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
@@ -314,6 +318,7 @@ export function SentenceMakingExercise(props: {
         )
       ) : (
         <>
+          <CardVerdict signal="shown" />
           {typed ? (
             <div className="speak-transcript" data-testid="lesson-your-answer">
               <div className="speak-transcript-label">{source === 'spoken' || source === 'edited' ? '🎤 Your sentence' : 'Your sentence'}</div>
@@ -537,6 +542,7 @@ export function WriteHandwritingExercise(props: {
   const [checked, setChecked] = useState(false);
   const result = useRef<WritingExerciseResult | null>(null);
   const [written, setWritten] = useState(false);
+  const card = useCardVerdict();
 
   if (pad === 'strokes') {
     return (
@@ -550,7 +556,7 @@ export function WriteHandwritingExercise(props: {
           english={cues.includes('english') ? answer.english : null}
           initialMode="recall"
           hideCharacters
-          onComplete={r => { result.current = r; setWritten(true); speak(answer.hanzi); if (strokeRunCorrect(r)) studyFeel(lessonFeel('checked_right').feel); }}
+          onComplete={r => { result.current = r; setWritten(true); speak(answer.hanzi); if (card) card(strokeRunCorrect(r) ? 'right' : 'close'); else if (strokeRunCorrect(r)) studyFeel(lessonFeel('checked_right').feel); }}
           onDone={() => {
             const r = result.current;
             if (r) onNext(strokeRunCorrect(r), { handwriting: strokeAnswer(r) });
@@ -678,7 +684,7 @@ export function DictationExercise(props: {
             </>
           )}
           {strokeRun && (
-            <ResultBanner ok={strokeRunCorrect(strokeRun)}>
+            <ResultBanner ok={strokeRunCorrect(strokeRun)} partial>
               {strokeRunCorrect(strokeRun) ? '✓ Written from memory' : '✗ Needed help with some strokes'}
             </ResultBanner>
           )}
@@ -1020,7 +1026,7 @@ export function ConversationExercise(props: {
 
       {allAnswered && (
         <>
-          <ResultBanner ok={score === questions.length}>
+          <ResultBanner ok={score === questions.length} partial={score > 0}>
             {score}/{questions.length} questions right
           </ResultBanner>
           <TakeLockActions>

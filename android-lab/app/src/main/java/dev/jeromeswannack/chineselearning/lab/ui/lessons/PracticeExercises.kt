@@ -157,6 +157,7 @@ fun SentenceMakingView(
     val lateChecks = LocalLateChecks.current
     val pending = remember { arrayOfNulls<LateCheck>(1) }
     var instantShown by remember { mutableStateOf(false) }
+    val cardVerdict = LocalCardVerdict.current
     var selfCheck by remember { mutableStateOf(false) }
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? dev.jeromeswannack.chineselearning.lab.LabApp
     val onlineFlow = remember(app) { app?.online }
@@ -174,7 +175,8 @@ fun SentenceMakingView(
     LaunchedEffect(screen) {
         if (screen != "instant_ok" || instantShown) return@LaunchedEffect
         instantShown = true
-        LessonFeedback.feel(LessonFeedback.CHECKED_RIGHT).feel?.let { env.feel(it) }
+        // On a card of the homework stack the card owns the verdict's feel (LocalCardVerdict).
+        cardVerdict?.invoke(dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.RIGHT) ?: LessonFeedback.feel(LessonFeedback.CHECKED_RIGHT).feel?.let { env.feel(it) }
         Analytics.track("lesson.sentence_instant_shown", mapOf("input" to (source ?: "typed"), "ms" to (pending[0]?.let { System.currentTimeMillis() - it.started } ?: 0L)))
     }
 
@@ -264,6 +266,7 @@ fun SentenceMakingView(
             }
         }
     } else {
+        CardVerdict(dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.SHOWN)
         if (typed) YourAnswer(text.trim(), exact = false, label = if (source == "spoken" || source == "edited") "🎤 Your sentence" else "Your sentence")
         else hw?.strokes?.let { StrokesView(it, "Your sentence") }
         ex.example?.let { example ->
@@ -477,6 +480,8 @@ fun WriteHandwritingView(ex: WriteHandwritingExercise, env: ExerciseEnv, onNext:
             doneLabel = "Continue",
             loader = env.strokeLoader,
         )
+        // The homework stack's card: written from memory = right, with help = close (web WriteHandwritingExercise).
+        run?.let { r -> CardVerdict(if (StrokeQuiz.writtenFromMemory(r)) dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.RIGHT else dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.CLOSE) }
         if (run != null) SayItAgainRow(ex.answer.hanzi, ex.type, "answer", env)
         return
     }
@@ -562,7 +567,7 @@ fun DictationView(ex: DictationExercise, env: ExerciseEnv, onNext: (Boolean, Exe
         }
         strokeRun?.let { r ->
             val ok = StrokeQuiz.writtenFromMemory(r)
-            ResultBanner(ok, if (ok) "✓ Written from memory" else "✗ Needed help with some strokes")
+            ResultBanner(ok, if (ok) "✓ Written from memory" else "✗ Needed help with some strokes", partial = true)
         }
         if (!typed && strokeRun == null) HandwritingCompare(hw, ex.audio, env)
         Reference(ex.audio, env, exerciseType = ex.type)
@@ -849,7 +854,7 @@ fun ConversationView(ex: ConversationExercise, env: ExerciseEnv, onNext: (Boolea
         }
     }
     if (allAnswered) {
-        ResultBanner(score == ex.questions.size, "$score/${ex.questions.size} questions right")
+        ResultBanner(score == ex.questions.size, "$score/${ex.questions.size} questions right", partial = score > 0)
         ActionRow {
             if (!showTranscript) Secondary("Show transcript") { showTranscript = true }
             Primary("Continue") {

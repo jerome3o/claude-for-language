@@ -163,4 +163,42 @@ class HomeworkStackParityTest {
             assertEquals(o["exercise"]!!.str, HomeworkStack.exerciseKey(o["key"]!!.str!!))
         }
     }
+
+    @Test
+    fun cardMomentsMatchTypeScript() {
+        for ((i, x) in fixture()["cards"]!!.jsonArray.withIndex()) {
+            val o = x.jsonObject
+            val reduce = o["reduce"]!!.jsonPrimitive.boolean
+            var face = HomeworkStack.CARD_FRONT
+            val want = o["moments"]!!.jsonArray
+            for ((j, s) in strings(o["signals"]).withIndex()) {
+                val m = HomeworkStack.cardMoment(face, s, reduce)
+                val w = want[j].jsonObject
+                val wf = w["face"]!!.jsonObject
+                assertEquals(wf["flipped"]!!.jsonPrimitive.boolean, m.face.flipped, "cards[$i][$j] flipped")
+                assertEquals(wf["verdict"]?.let { if (it is JsonNull) null else it.str }, m.face.verdict, "cards[$i][$j] verdict")
+                assertEquals(w["flip"]!!.jsonPrimitive.boolean, m.flip, "cards[$i][$j] flip")
+                assertEquals(w["feel"]?.let { if (it is JsonNull) null else it.str }, m.feel, "cards[$i][$j] feel")
+                assertEquals(w["confetti"]!!.jsonPrimitive.int, m.confetti, "cards[$i][$j] confetti")
+                assertEquals(w["shake"]!!.jsonPrimitive.boolean, m.shake, "cards[$i][$j] shake")
+                face = m.face
+            }
+            val correct = o["correct"]?.let { if (it is JsonNull) null else it.jsonPrimitive.boolean }
+            assertEquals(o["advance"]?.let { if (it is JsonNull) null else it.str }, HomeworkStack.advanceFeel(face, correct), "cards[$i] advance")
+        }
+        val w = fixture()["card_words"]!!.jsonObject
+        for (v in w["verdicts"]!!.jsonArray) {
+            val o = v.jsonObject
+            val verdict = o["verdict"]?.let { if (it is JsonNull) null else it.str }
+            assertEquals(o["signal"]?.let { if (it is JsonNull) null else it.str }, HomeworkStack.signalOf(verdict), "verdict $verdict")
+        }
+        for (v in w["moments"]!!.jsonArray) {
+            val o = v.jsonObject
+            assertEquals(o["signal"]?.let { if (it is JsonNull) null else it.str }, HomeworkStack.signalOfMoment(o["moment"]!!.str!!), "moment ${o["moment"]}")
+        }
+        for (v in w["banners"]!!.jsonArray) {
+            val o = v.jsonObject
+            assertEquals(o["signal"]!!.str, HomeworkStack.bannerSignal(o["ok"]!!.jsonPrimitive.boolean, o["partial"]!!.jsonPrimitive.boolean))
+        }
+    }
 }

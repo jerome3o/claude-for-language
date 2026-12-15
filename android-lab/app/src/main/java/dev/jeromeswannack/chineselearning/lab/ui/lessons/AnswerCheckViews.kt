@@ -216,6 +216,8 @@ fun AnswerCheckView(state: LessonAnswerCheckState, answer: String, env: Exercise
     // A real run of one of his lessons: 💬 Ask Claude = the exercise's Claude thread (ExerciseClaude.kt),
     // his answer + the check riding with it; else the old inline "Ask about this" chat.
     val claude = LocalExerciseClaude.current
+    // The stack's card wears Claude's verdict when nothing on the device judged it first.
+    CardVerdict(done?.let { dev.jeromeswannack.chineselearning.lab.core.HomeworkStack.signalOf(it.verdict) })
     FeelBox(moment, env, celebrated, key = "${state.input?.answer}:${done?.verdict}") {
         AnswerCheckCard(
             state.ui, answer, onPlay = env.speak, onRetry = state::retry,
